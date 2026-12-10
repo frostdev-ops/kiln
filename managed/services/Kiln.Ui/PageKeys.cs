@@ -4,7 +4,9 @@
 // (listed in full in the inspector too), rebinding by press (the column says which device it listens for), reset per binding
 // and per owner (asked first), unbind. The model and the capture's rules are PageKeysModel.cs; the bindings and keybinds.json
 // are KeyBindings' (unchanged). Without kiln.ui.widgets today's Keys tab shows instead. Render thread only (the capture's
-// presses arrive on the window thread through UiEngine's capture box).
+// presses arrive on the window thread through UiEngine's capture box). An EMF mod's key setting is a row of its own
+// (EmfKeys.cs): one keyboard key, the Controller column says so, no unbind, and a change goes through the setting's channel as
+// on the Settings page.
 #pragma warning disable KILNX033 // the redesign's own use of its experimental surface
 
 namespace Kiln;
@@ -105,6 +107,7 @@ internal sealed class PageKeys : IKilnPage
     private void Refresh()
     {
         var all = KeyBindings.All;
+        var emf = EmfKeyRows.Collect();
         var menuKey = KeyBindings.MenuKey;
         var stamp = 17L;
         for (var i = 0; i < all.Count; i++)
@@ -117,12 +120,13 @@ internal sealed class PageKeys : IKilnPage
             stamp = stamp * 31 + (b.Description?.GetHashCode() ?? 0);
             stamp = stamp * 31 + (b.Category?.GetHashCode() ?? 0);
         }
+        foreach (var r in emf) stamp = stamp * 31 + HashCode.Combine(r.Id, r.ModName, r.Label, r.Value, r.Default, r.Shared, r.Locked, r.Error);
         // the keyboard layout names punctuation keys (KeyLayout): a switch of layouts shows at once
         stamp = ((stamp * 31 + menuKey.GetHashCode()) * 31 + KilnText.Generation) * 31 + KeyLayout.Stamp().GetHashCode();
-        if (all.Count == _builtCount && stamp == _builtStamp) return;
-        _builtCount = all.Count;
+        if (all.Count + emf.Count == _builtCount && stamp == _builtStamp) return;
+        _builtCount = all.Count + emf.Count;
         _builtStamp = stamp;
-        _groups = KeysModel.Build(all, menuKey, KilnText.T("keyspage.kiln"), KilnText.T("keyspage.menu"));
+        _groups = KeysModel.Build(all, menuKey, KilnText.T("keyspage.kiln"), KilnText.T("keyspage.menu"), emf);
         _clashes = KeysModel.Clashes(_groups);
         _shown = KeysModel.Filter(_groups, _search);
         var text = new Dictionary<string, RowText>(StringComparer.Ordinal);
@@ -258,7 +262,8 @@ internal sealed class PageKeys : IKilnPage
     internal void StartCapture(KeyAction a, KeyDevice device)
     {
         if (!a.Accepts(device)) return;
-        Capture.Arm(a.Id, device);
+        Capture.Arm(a.Id, device, single: a.Emf is not null);
+        _captureEmf = a.Emf;
         _holdFrames = 2;
         _captureName = a.Name;
         _captureMenu = a.Menu;
@@ -268,6 +273,7 @@ internal sealed class PageKeys : IKilnPage
     }
 
     private volatile string _captureName = "";
+    private volatile EmfKeyRow? _captureEmf;  // the EMF setting the capture is for (its press goes to the setting, not to KeyBindings)
     private volatile bool _captureMenu;
 
     private void StopCapture(bool restoreCell = true)
@@ -305,12 +311,33 @@ internal sealed class PageKeys : IKilnPage
     // unloaded) gets nothing: keybinds.json would keep a key for a binding nobody has.
     private void Apply(string id, KeyChord chord)
     {
+        if (_captureEmf is { } row && row.Id == id)
+        {
+            ApplyEmf(row, chord);
+            return;
+        }
         if (id != KeyBindings.MenuId && KeyBindings.Find(id) is null) return;
         var shown = chord.IsPad ? KeysModel.PadWords(chord) : KeyLayout.Show(chord);
         if (KeyBindings.RebindSoon(id, chord))
             Hud.Toast(KilnText.T("keyspage.toast.bound", ("action", _captureName), ("key", shown)), ToastKind.Success, 2.5);
         else if (id == KeyBindings.MenuId)
             Hud.Toast(KilnText.T(chord.IsPad ? "keys.toast.pad_menu" : "keys.toast.wheel_menu", ("key", shown)), ToastKind.Warning, 4);
+    }
+
+    // An EMF mod's key: the setting's text through the Settings page's channel (EmfSettingsStore.Change); the row shows the new
+    // key at once and takes it back when the command cannot be sent.
+    private void ApplyEmf(EmfKeyRow row, KeyChord chord)
+    {
+        if (EmfKeys.NameOf(chord) is not { } name) return;
+        if (EmfKeyRows.Set(row, name, out var why))
+            Hud.Toast(KilnText.T("keyspage.toast.bound", ("action", _captureName), ("key", KeyLayout.Show(chord))), ToastKind.Success, 2.5);
+        else
+            Hud.Toast(why, ToastKind.Warning, 4);
+    }
+
+    private void ResetEmf(EmfKeyRow row)
+    {
+        if (!EmfKeyRows.Reset(row, out var why)) Hud.Toast(why, ToastKind.Warning, 4);
     }
 
     private int _holdFrames;  // frames the page still holds the shell's keys after a capture ended
@@ -322,7 +349,7 @@ internal sealed class PageKeys : IKilnPage
     /// shell's confirmation comes up (the next key is the confirmation's) and when its binding went (its mod unloaded).</summary>
     internal void Tick(ShellPageContext ctx)
     {
-        if (Capture.Armed && (ctx.ModalUp || Capture.Id is not { } waiting || (waiting != KeyBindings.MenuId && KeyBindings.Find(waiting) is null)))
+        if (Capture.Armed && (ctx.ModalUp || Capture.Id is not { } waiting || (Find(waiting) is { Emf: { } e } ? e.Locked is not null : waiting != KeyBindings.MenuId && KeyBindings.Find(waiting) is null)))
             StopCapture();
         if (Capture.Armed && UiEngine.CaptureId != BoxId)
         {
@@ -616,15 +643,17 @@ internal sealed class PageKeys : IKilnPage
             d.Text(cx, cy - th / 2, t, GameTextStyle.UiControl, 19, UiToken.Gold, TextAlign.Center);
             return item.Focused;
         }
-        if (!accepts)
+        if (!accepts && !(a.Emf is not null && keyboard))  // a locked EMF key still shows its key
         {
-            // the menu opens from the pause menu on a controller
-            var t = KilnText.T("keyspage.pause_menu");
+            // an EMF mod's key is a keyboard key; the menu opens from the pause menu on a controller
+            var t = KilnText.T(a.Emf is not null ? "keyspage.keyboard_only" : "keyspage.pause_menu");
             var (_, th) = d.Measure(t, GameTextStyle.UiControl, 19);
             d.Text(cx, cy - th / 2, d.Fit(t, GameTextStyle.UiControl, 19, x1 - x0 - d.U(12)), GameTextStyle.UiControl, 19, UiToken.Muted, TextAlign.Center);
             return item.Focused;
         }
-        KeyFace(d, k, k.IsNone ? "" : text.Face, cx, cy, x1 - x0 - d.U(12), clashingCell, pulse);
+        // a text kiln-emf does not read as a key shows as it is
+        if (a.Emf is { Chord: null } odd && odd.Value.Length > 0 && keyboard) Keycap(d, odd.Value, cx, cy, x1 - x0 - d.U(12));
+        else KeyFace(d, k, k.IsNone ? "" : text.Face, cx, cy, x1 - x0 - d.U(12), clashingCell, pulse);
         return item.Focused;
     }
 
@@ -748,7 +777,8 @@ internal sealed class PageKeys : IKilnPage
         {
             heading = a.Name;
             var def = a.Default.IsNone ? KilnText.T("keyspage.unbound") : a.Default.IsPad ? KeysModel.PadWords(a.Default) : KeyLayout.Show(a.Default);
-            text = KilnText.T(a.Menu ? "keyspage.info.menu_line" : "keyspage.info.line", ("owner", a.Group), ("default", def));
+            if (a.Emf is { DefaultChord: null } odd) def = odd.Default;  // a default kiln-emf does not read as a key shows as written
+            text = KilnText.T(a.Menu ? "keyspage.info.menu_line" : a.Emf is not null ? "keyspage.info.emf_line" : "keyspage.info.line", ("owner", a.Group), ("default", def));
         }
         else
         {
@@ -775,6 +805,9 @@ internal sealed class PageKeys : IKilnPage
             y += d.Paragraph(x0, y, x1 - x0, KilnText.T(why), GameTextStyle.UiSecondary, 19, UiToken.Warn,
                 maxLines: FitLines(2, GameTextStyle.UiSecondary, 19, 1.3f)) + d.U(8);
         }
+        // an EMF key that cannot be changed now says why (no world of this player's, a guest), or why the last change was refused
+        if ((listening ?? a)?.Emf is { } em && (em.Locked ?? em.Error) is { } emWhy)
+            y += d.Paragraph(x0, y, x1 - x0, emWhy, GameTextStyle.UiSecondary, 19, UiToken.Warn, maxLines: FitLines(2, GameTextStyle.UiSecondary, 19, 1.3f)) + d.U(8);
         y += d.U(SystemDraw.InfoSectionGap);
         if (rawId is not null)
         {
@@ -842,12 +875,12 @@ internal sealed class PageKeys : IKilnPage
     // How many buttons the inspector's foot shows (for the room the list above them has).
     private int Buttons(KeyAction? a, bool listening)
     {
-        if (listening) return Capture.Id is { } id && Find(id) is { Menu: false } ? 2 : 1;
+        if (listening) return Capture.Id is { } id && Find(id) is { Menu: false, Emf: null } ? 2 : 1;
         if (_confirmGroup is not null) return 2;
         if (a is null) return 0;
         var n = 1;  // the raw-ID view
-        if (a.Changed) n++;
-        if (!a.Menu && !a.Key.IsNone) n++;
+        if (a.Changed && a.Emf?.Locked is null) n++;
+        if (!a.Menu && !a.Key.IsNone && a.Emf is null) n++;  // a mod's key is never "no key"
         if (GroupOf(a.Id) is { AnyChanged: true }) n++;
         return n;
     }
@@ -864,7 +897,7 @@ internal sealed class PageKeys : IKilnPage
                 StopCapture();
                 UiGameLook.PlaySound(UiSound.Cancel);
             }, false));
-            if (!listening.Menu)
+            if (!listening.Menu && listening.Emf is null)
                 list.Add((KilnText.T("keyspage.unbind") + "##kiln.keys.unbind", UiButtonKind.Secondary, () => Unbind(listening), false));
         }
         else if (_confirmGroup is { } group)
@@ -885,13 +918,14 @@ internal sealed class PageKeys : IKilnPage
         }
         else if (a is not null)
         {
-            if (a.Changed)
+            if (a.Changed && a.Emf?.Locked is null)
                 list.Add((KilnText.T("keyspage.reset") + "##kiln.keys.reset", UiButtonKind.Secondary, () =>
                 {
-                    KeyBindings.ResetSoon(a.Id);
+                    if (a.Emf is { } row) ResetEmf(row);
+                    else KeyBindings.ResetSoon(a.Id);
                     UiGameLook.PlaySound(UiSound.Confirm);
                 }, false));
-            if (!a.Menu && !a.Key.IsNone)
+            if (!a.Menu && !a.Key.IsNone && a.Emf is null)
                 list.Add((KilnText.T("keyspage.unbind") + "##kiln.keys.unbind", UiButtonKind.Secondary, () => Unbind(a), false));
             if (GroupOf(a.Id) is { AnyChanged: true } g)
                 list.Add((TextFit.NoId(KilnText.T("keyspage.reset_owner", ("owner", g.Name))) + "##kiln.keys.resetowner", UiButtonKind.Secondary, () =>
@@ -926,7 +960,8 @@ internal sealed class PageKeys : IKilnPage
         _restoreCell = true;
         if (_groups.FirstOrDefault(g => g.Name == group) is not { } g) return;
         foreach (var a in g.Actions)
-            if (a.Changed) KeyBindings.ResetSoon(a.Id);
+            if (a.Changed && a.Emf is { } row) { if (row.Locked is null) ResetEmf(row); }
+            else if (a.Changed) KeyBindings.ResetSoon(a.Id);
         UiGameLook.PlaySound(UiSound.Confirm);
         Hud.Toast(KilnText.T("keyspage.toast.reset", ("owner", group)), ToastKind.Success, 2.5);
     }
