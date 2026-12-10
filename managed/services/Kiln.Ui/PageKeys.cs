@@ -104,10 +104,24 @@ internal sealed class PageKeys : IKilnPage
 
     // ---- the model ----
 
+    // EMF's key rows are read (and allocated) at most every EmfRowsMs, so the tab bar's dot (AttentionDot, every frame) allocates
+    // nothing in a steady state; a change made on this page reads them again at once
+    internal const long EmfRowsMs = 250;
+    private IReadOnlyList<EmfKeyRow> _emfRows = [];
+    private long _emfRowsAt = long.MinValue;
+
+    private IReadOnlyList<EmfKeyRow> EmfRows()
+    {
+        var now = Environment.TickCount64;
+        if (_emfRowsAt != long.MinValue && now - _emfRowsAt < EmfRowsMs && !Capture.Armed) return _emfRows;  // listening: read each frame, a row that locks ends it
+        _emfRowsAt = now;
+        return _emfRows = EmfKeyRows.Collect();
+    }
+
     private void Refresh()
     {
         var all = KeyBindings.All;
-        var emf = EmfKeyRows.Collect();
+        var emf = EmfRows();
         var menuKey = KeyBindings.MenuKey;
         var stamp = 17L;
         for (var i = 0; i < all.Count; i++)
@@ -329,6 +343,7 @@ internal sealed class PageKeys : IKilnPage
     private void ApplyEmf(EmfKeyRow row, KeyChord chord)
     {
         if (EmfKeys.NameOf(chord) is not { } name) return;
+        _emfRowsAt = long.MinValue;
         if (EmfKeyRows.Set(row, name, out var why))
             Hud.Toast(KilnText.T("keyspage.toast.bound", ("action", _captureName), ("key", KeyLayout.Show(chord))), ToastKind.Success, 2.5);
         else
@@ -337,6 +352,7 @@ internal sealed class PageKeys : IKilnPage
 
     private void ResetEmf(EmfKeyRow row)
     {
+        _emfRowsAt = long.MinValue;
         if (!EmfKeyRows.Reset(row, out var why)) Hud.Toast(why, ToastKind.Warning, 4);
     }
 

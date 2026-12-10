@@ -242,6 +242,25 @@ public sealed class EmfKeyModelTests
     }
 
     [Fact]
+    public void TheSharedWithLineNamesAnEmfModLikeAnyOwnerAndASharedKeyHasNone()
+    {
+        var f6 = KeyChord.Parse("F6");
+        var g = Build([Row("a", "k", "F6", label: "Toggle a"), Row("b", "k", "F6", shared: true, label: "Toggle b")], ("hearth.ledger", "Open ledger", "Hearth", f6, f6, true));
+        var clashes = KeysModel.Clashes(g);
+        var all = g.SelectMany(x => x.Actions).ToDictionary(x => x.Id);
+        // the EMF row is told about the binding, and the binding about the EMF mod (its name is the group)
+        Assert.Equal("Shared with Hearth: Open ledger", KeysModel.SharedLine(KeysModel.SharedWith(all["emf/a/k"], clashes)));
+        Assert.Equal("Shared with Mod a: Toggle a", KeysModel.SharedLine(KeysModel.SharedWith(all["hearth.ledger"], clashes)));
+        // a shared EMF key says nothing and is not named by the others
+        Assert.Equal("", KeysModel.SharedLine(KeysModel.SharedWith(all["emf/b/k"], clashes)));
+        Assert.DoesNotContain("Mod b", KeysModel.SharedLine(KeysModel.SharedWith(all["hearth.ledger"], clashes)));
+        // with two other actions the line is main's "(+1 more)" form
+        var g3 = Build([Row("a", "k", "F6", label: "Toggle a"), Row("c", "k", "F6", label: "Toggle c")], ("hearth.ledger", "Open ledger", "Hearth", f6, f6, true));
+        var all3 = g3.SelectMany(x => x.Actions).ToDictionary(x => x.Id);
+        Assert.EndsWith("(+1 more)", KeysModel.SharedLine(KeysModel.SharedWith(all3["hearth.ledger"], KeysModel.Clashes(g3))));
+    }
+
+    [Fact]
     public void TheCaptureOfAnEmfKeyTakesOnePlainKeyboardKeyAndRefusesTheRest()
     {
         var c = new KeyCapture();
