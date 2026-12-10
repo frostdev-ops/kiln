@@ -129,7 +129,17 @@ public sealed class EmfSettingsServiceTests : IDisposable
         catch (IOException) { }
     }
 
-    private void WriteSchema(string kind) => File.WriteAllText(Path.Combine(Config, ".schema", "emf", Id + ".json"), Schema(kind));
+    // The store parses the schema again only when its time stamp or size changed (EmfSettingsStore.SchemaOf). "client", "server" and
+    // "common" have the same length, and two writes within the file system's time step get the same time, so a rewrite here gives
+    // the file a time of its own: the next read sees a new schema every time, not when the clock has moved.
+    private int _schemaWrites;
+
+    private void WriteSchema(string kind)
+    {
+        var path = Path.Combine(Config, ".schema", "emf", Id + ".json");
+        File.WriteAllText(path, Schema(kind));
+        File.SetLastWriteTimeUtc(path, new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddSeconds(++_schemaWrites));
+    }
     private void WriteIni(string text) => File.WriteAllText(Path.Combine(Config, "emf", Id + ".ini"), text);
     private void Load() => EmfSettingsStore.Read(Mod);
 
