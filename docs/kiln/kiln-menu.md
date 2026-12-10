@@ -149,6 +149,13 @@ and a **Controller** column. The columns have a fixed layout: nothing to drag or
 - **Reset** one binding to its default, or all of an owner's (asked first); or **unbind** it.
 - Actions that share a key are marked **Shared binding**, and the side panel lists them.
 - The menu's own key is a keyboard key or a mouse button and cannot be unbound.
+- **EMF mods' keys**: each `keybind` setting of an EMF mod that kiln-emf has loaded in this game session is a row in a
+  group named after the mod, keyboard only (the Controller column says so). It is one plain key: **Ctrl**, **Shift** and
+  **Alt** with it, a mouse button and a controller button are refused with a note, and it cannot be unbound (the mod
+  needs a key). A change works as on the mod's **Settings** page, only in a world you host (elsewhere the row shows its
+  key and says why it is locked), and **Reset** puts the mod's default back. A key can clash with another mod's key or
+  a Kiln binding on the same key; a key its mod marks `"shared": true` never counts as a clash. A value in the mod's
+  ini that is not a key name EMF reads shows as written and is never a clash.
 
 ### Server
 
