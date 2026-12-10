@@ -20,6 +20,7 @@
 #include "emf_internal.h"
 #include "ini_lock.h"
 #include "nlohmann/json.hpp"
+#include "settings_service.h"
 
 namespace kemf {
 
@@ -51,6 +52,7 @@ struct Store {
     std::vector<SettingDef> defs;
     std::map<std::string, std::string> values;  // every key of the section (declared or not), stored form
     std::filesystem::path ini, mirror;
+    std::string side;  // the mod's side ("server" | "client" | "both" | ""), kept here so a set needs no g_mods_mutex
     // One explicit switch operation, shared by queued snapshots. Acknowledged only after the ini save succeeds, so a
     // busy/failed save retries on the next save, but unrelated saves never undo a later menu switch after success.
     std::shared_ptr<std::atomic<bool>> switch_write;
@@ -58,6 +60,9 @@ struct Store {
 
 std::mutex g_mutex;
 std::map<std::string, Store> g_stores;  // by mod id
+// kiln.emf.settings' generation (settings_service.h): up by one, under g_mutex, whenever a stored value changes or a setting is
+// declared. Read without the lock (the menu asks every frame).
+std::atomic<uint32_t> g_generation{0};
 
 struct Watch {
     Mod* mod;
@@ -261,32 +266,38 @@ bool parse_bool(std::string_view s, bool* out) {
     return false;
 }
 
-// Checks / normalizes `in` for `d`. clamp: an ini value (clamped, not refused). False + why when refused.
-bool normalize(const SettingDef& d, std::string_view in, bool clamp, std::string* out, std::string* why) {
+// Checks / normalizes `in` for `d`. clamp: an ini value (clamped, not refused). False + why (and, when `code` is given, the
+// service's KILN_EMF_SETTINGS_ERR_* for it) when refused.
+bool normalize(const SettingDef& d, std::string_view in, bool clamp, std::string* out, std::string* why, int32_t* code = nullptr) {
     const std::string t(trim(in));
+    auto no = [&](int32_t c, std::string text) {
+        *why = std::move(text);
+        if (code) *code = c;
+        return false;
+    };
     if (d.type == "bool") {
         bool b;
-        if (!parse_bool(t, &b)) return *why = "a switch takes 1/0 (on/off)", false;
+        if (!parse_bool(t, &b)) return no(KILN_EMF_SETTINGS_ERR_NOT_SWITCH, "a switch takes 1/0 (on/off)");
         *out = b ? "1" : "0";
         return true;
     }
     if (d.type == "int" || d.type == "float" || d.type == "slider") {
         double v;
-        if (!parse_num(t, &v)) return *why = "not a number", false;
+        if (!parse_num(t, &v)) return no(KILN_EMF_SETTINGS_ERR_NOT_NUMBER, "not a number");
         if (d.type == "int" && v != std::floor(v)) {
-            if (!clamp) return *why = "a whole number is needed", false;
+            if (!clamp) return no(KILN_EMF_SETTINGS_ERR_NOT_WHOLE, "a whole number is needed");
             v = std::round(v);
         }
         if (d.type == "slider" && d.has_step && d.step > 0) v = d.min + std::round((v - d.min) / d.step) * d.step;
         if (d.has_min && v < d.min) {
-            if (!clamp) return *why = format("below the minimum %s", num_text(d.min, d.whole()).c_str()), false;
+            if (!clamp) return no(KILN_EMF_SETTINGS_ERR_BELOW_MIN, format("below the minimum %s", num_text(d.min, d.whole()).c_str()));
             v = d.min;
         }
         if (d.has_max && v > d.max) {
-            if (!clamp) return *why = format("above the maximum %s", num_text(d.max, d.whole()).c_str()), false;
+            if (!clamp) return no(KILN_EMF_SETTINGS_ERR_ABOVE_MAX, format("above the maximum %s", num_text(d.max, d.whole()).c_str()));
             v = d.max;
         }
-        if (d.type == "int" && std::fabs(v) > 999999999999999.0) return *why = "out of range", false;
+        if (d.type == "int" && std::fabs(v) > 999999999999999.0) return no(KILN_EMF_SETTINGS_ERR_OUT_OF_RANGE, "out of range");
         *out = num_text(v, d.whole());
         return true;
     }
@@ -298,26 +309,26 @@ bool normalize(const SettingDef& d, std::string_view in, bool clamp, std::string
         }
         for (size_t i = 0; i < d.choices.size(); ++i)
             if (iequals(d.choices[i], t)) return *out = std::to_string(i), true;
-        return *why = "not one of its choices", false;
+        return no(KILN_EMF_SETTINGS_ERR_NOT_CHOICE, "not one of its choices");
     }
     if (d.type == "select") {
         for (const auto& [v, l] : d.options)
             if (v == t) return *out = v, true;
         for (const auto& [v, l] : d.options)
             if (iequals(v, t) || iequals(l, t)) return *out = v, true;
-        return *why = "not one of its options", false;
+        return no(KILN_EMF_SETTINGS_ERR_NOT_OPTION, "not one of its options");
     }
     if (d.type == "color") {
         std::string c = lower(t);
         if (c.size() == 4 && c[0] == '#') c = std::string("#") + c[1] + c[1] + c[2] + c[2] + c[3] + c[3];
         if (c.size() != 7 || c[0] != '#' || c.find_first_not_of("0123456789abcdef", 1) != std::string::npos)
-            return *why = "a colour is #rrggbb", false;
+            return no(KILN_EMF_SETTINGS_ERR_NOT_COLOR, "a colour is #rrggbb");
         *out = c;
         return true;
     }
-    // text, keybind / key
-    if (t.find('\n') != std::string::npos) return *why = "no line breaks", false;
-    if (t.size() > 256 || (d.type == "text" && t.size() > d.max_length * 4)) return *why = "too long", false;
+    // text, keybind / key: a line break (or a NUL) would end the ini line
+    if (t.find_first_of(std::string_view("\r\n\0", 3)) != std::string::npos) return no(KILN_EMF_SETTINGS_ERR_LINE_BREAK, "no line breaks");
+    if (t.size() > 256 || (d.type == "text" && t.size() > d.max_length * 4)) return no(KILN_EMF_SETTINGS_ERR_TOO_LONG, "too long");
     *out = t;
     return true;
 }
@@ -486,6 +497,7 @@ void declare(Store& st, SettingDef d, const Mod* m) {
     auto it = std::find_if(st.defs.begin(), st.defs.end(), [&](const SettingDef& x) { return x.key == d.key; });
     if (it != st.defs.end()) *it = d;
     else st.defs.push_back(d);
+    g_generation.fetch_add(1, std::memory_order_release);  // a new or changed declaration: what get answers may differ
     auto v = st.values.find(d.key);
     if (v == st.values.end()) {
         st.values[d.key] = d.def;
@@ -584,28 +596,42 @@ uint32_t api_setting_text(const char* mod, const char* key, char* buf, uint32_t 
     return static_cast<uint32_t>(v.size());
 }
 
-bool set_locked(const char* mod, const char* key, const char* value, std::string* why) {
-    Store* st = store_of(mod ? mod : "");
-    if (!st) return *why = "unknown mod", false;
+// Sets `key` of `st` (a mod's setting_set, the `set` command and kiln.emf.settings all come here). `code`: the service's
+// KILN_EMF_SETTINGS_ERR_* for a refusal of the value or the key, left alone otherwise. Caller holds g_mutex.
+bool set_store(Store* st, std::string_view key, std::string_view value, std::string* why, int32_t* code = nullptr) {
     std::string norm;
-    if (std::string_view(key) == "enabled") {
+    if (key == "enabled") {
         bool b;
-        if (!parse_bool(value, &b)) return *why = "enabled takes 1/0", false;
+        if (!parse_bool(value, &b)) {
+            if (code) *code = KILN_EMF_SETTINGS_ERR_NOT_SWITCH;
+            return *why = "enabled takes 1/0", false;
+        }
         norm = b ? "1" : "0";
         // Always queue an explicit switch, even if memory agrees: the menu may since have changed the file.
+        if (st->values["enabled"] != norm) g_generation.fetch_add(1, std::memory_order_release);
         st->values["enabled"] = norm;
         persist(*st, true);
         queue_change(st->mod, "enabled");
         return true;
     }
     const SettingDef* d = def_of(st, key);
-    if (!d) return *why = std::string("no setting ") + key, false;
-    if (!normalize(*d, value ? value : "", false, &norm, why)) return false;
+    if (!d) {
+        if (code) *code = KILN_EMF_SETTINGS_ERR_NO_SUCH_SETTING;
+        return *why = "no setting " + std::string(key), false;
+    }
+    if (!normalize(*d, value, false, &norm, why, code)) return false;
     if (st->values[d->key] == norm) return true;
     st->values[d->key] = norm;
+    g_generation.fetch_add(1, std::memory_order_release);
     persist(*st);
     queue_change(st->mod, d->key);
     return true;
+}
+
+bool set_locked(const char* mod, const char* key, const char* value, std::string* why) {
+    Store* st = store_of(mod ? mod : "");
+    if (!st) return *why = "unknown mod", false;
+    return set_store(st, key, value ? value : "", why);
 }
 
 bool api_setting_set(const char* mod, const char* key, const char* value) {
@@ -650,6 +676,7 @@ void change_thunk(void* p) {
 void settings_load_mod(Mod* m) {
     std::lock_guard lock(g_mutex);
     Store& st = make_store(m->id, m->origin == "profile");
+    st.side = m->side;
     if (!m->settings_json.empty()) {
         try {
             const json arr = json::parse(m->settings_json);
@@ -802,6 +829,68 @@ void settings_after_step(EmfWorld* w, uint8_t) {
             if (!guarded(wa->mod, "an on_setting_changed callback", &change_thunk, &c)) wa->dead = true;
         }
 }
+
+// ---------------------------------------------------------------------------------------- kiln.emf.settings ----
+namespace {
+
+// A server world runs in this process: a dedicated server always, a client while it hosts (also with the pause menu up).
+// Kiln's session() is any-thread; without it (an older core) nothing counts as hosting and only client mods can be set.
+bool hosting_here() {
+    if (g_side == KILN_SIDE_SERVER) return true;
+    if (!g_api || g_api->size < offsetof(KilnApi, session) + sizeof(void*) || !g_api->session) return false;
+    KilnSessionInfo info{};
+    info.size = sizeof info;
+    return g_api->session(&info) == KILN_OK && info.worlds[KILN_WORLD_SERVER] != 0;
+}
+
+bool name_arg(KilnStr s) { return s.ptr && s.len >= 1 && s.len <= 48; }
+
+KilnResult refused(char* why, uint32_t why_size, KilnResult code, std::string_view text) {
+    copy_cstr(why, why_size, text);
+    return code;
+}
+
+KilnResult KILN_CALL service_set(KilnStr mod, KilnStr key, KilnStr value, char* why, uint32_t why_size) {
+    copy_cstr(why, why_size, "");
+    if (!name_arg(mod) || !name_arg(key) || (value.len && !value.ptr)) return refused(why, why_size, KILN_ERR_INVALID_ARGUMENT, "bad argument");
+    if (value.len > 4096) return refused(why, why_size, KILN_EMF_SETTINGS_ERR_TOO_LONG, "too long");
+    const bool hosting = hosting_here();  // before the lock: it calls into the core
+    std::lock_guard lock(g_mutex);
+    Store* st = store_of(sv(mod));
+    if (!st) return refused(why, why_size, KILN_ERR_NOT_FOUND, "unknown mod");
+    if (iequals(sv(key), "enabled")) return refused(why, why_size, KILN_EMF_SETTINGS_ERR_SWITCH_KEY, "the mod's switch is set on the Mods page");
+    if (!def_of(st, sv(key))) return refused(why, why_size, KILN_EMF_SETTINGS_ERR_NO_SUCH_SETTING, "no setting " + std::string(sv(key)));
+    if (!hosting && st->side != "client")
+        return refused(why, why_size, KILN_ERR_UNAVAILABLE, "locked: only a client mod's settings change while no world is hosted here");
+    std::string text;
+    int32_t code = 0;
+    if (set_store(st, sv(key), sv(value), &text, &code)) return KILN_OK;
+    return refused(why, why_size, code ? code : KILN_ERR_INVALID_ARGUMENT, text);
+}
+
+KilnResult KILN_CALL service_get(KilnStr mod, KilnStr key, char* buf, uint32_t size, uint32_t* out_len) {
+    if (!name_arg(mod) || !name_arg(key) || !out_len || (size && !buf)) return KILN_ERR_INVALID_ARGUMENT;
+    std::lock_guard lock(g_mutex);
+    Store* st = store_of(sv(mod));
+    if (!st || iequals(sv(key), "enabled")) return KILN_ERR_NOT_FOUND;
+    const SettingDef* d = def_of(st, sv(key));
+    if (!d) return KILN_ERR_NOT_FOUND;
+    auto it = st->values.find(d->key);
+    const std::string& v = it == st->values.end() ? d->def : it->second;
+    *out_len = static_cast<uint32_t>(v.size());
+    if (v.size() > size) return KILN_ERR_BUFFER_TOO_SMALL;
+    if (!v.empty()) std::memcpy(buf, v.data(), v.size());
+    if (size > v.size()) buf[v.size()] = '\0';
+    return KILN_OK;
+}
+
+uint32_t KILN_CALL service_generation() { return g_generation.load(std::memory_order_acquire); }
+
+const KilnEmfSettingsApi g_service = {{sizeof(KilnEmfSettingsApi), KILN_EMF_SETTINGS_VERSION}, &service_set, &service_get, &service_generation};
+
+}  // namespace
+
+const KilnEmfSettingsApi* settings_service() { return &g_service; }
 
 void fill_settings(EmfApi* t) {
     t->setting_declare = &api_setting_declare;
