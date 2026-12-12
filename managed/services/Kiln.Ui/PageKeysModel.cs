@@ -10,6 +10,10 @@
 // for their key, a punctuation key is saved by its place, LB / RB / LT / RT held make a combination and alone bind on their
 // release. Escape and the controller's B cancel (the design's Back); a press of the other device is refused, the page says
 // which device it listens for.
+//
+// An EMF mod's `keybind` setting (EmfKeys.cs) is a row too, though no KeyBinding: one keyboard key, no modifiers, no mouse, no
+// controller; its changes go through the setting's own channel (EmfSettingsStore), never keybinds.json. KeysModel.Build takes
+// those rows beside the bindings and KeyAction.Emf marks them.
 #pragma warning disable KILNX033 // the redesign's own use of its experimental surface (tones, hint actions)
 
 namespace Kiln;
@@ -31,17 +35,19 @@ internal enum KeyDevice
 /// <param name="Enabled">The binding fires (a mod may switch it off).</param>
 /// <param name="Window">A window key's mod (<see cref="KeyBinding.WindowOnly"/>); null for every other binding. Window
 /// keys accept only keyboard keys, since mouse and controller inputs navigate their windows.</param>
+/// <param name="Emf">An EMF mod's keybind setting this row stands for (<see cref="EmfKeyRow"/>); null for every binding. Its
+/// <see cref="Key"/> is the setting's key when kiln-emf reads the text as one, else none (the text shows as it is).</param>
 internal sealed record KeyAction(string Id, string Name, string Group, KeyChord Key, KeyChord Default, bool Menu, bool Enabled,
-    string? Window = null)
+    string? Window = null, EmfKeyRow? Emf = null)
 {
     /// <summary>The key differs from the default.</summary>
-    public bool Changed => Key != Default;
+    public bool Changed => Emf is { } e ? e.Changed : Key != Default;
 
     /// <summary>The key shown in a column: the binding's key when it is that device's, else none.</summary>
     public KeyChord On(KeyDevice d) => d == KeyDevice.Controller == Key.IsPad ? Key : KeyChord.None;
 
     /// <summary>The column may be captured into (the menu's key is never a controller button).</summary>
-    public bool Accepts(KeyDevice d) => !((Menu || Window is not null) && d == KeyDevice.Controller);
+    public bool Accepts(KeyDevice d) => Emf is { } e ? d == KeyDevice.Keyboard && e.Locked is null : !((Menu || Window is not null) && d == KeyDevice.Controller);
 }
 
 /// <summary>A group of the Keys page: one owner's actions.</summary>
@@ -55,15 +61,16 @@ internal static partial class KeysModel
 {
     /// <summary>The page's groups: Kiln's first with the menu's key on top, then the other owners by name; each owner's actions
     /// in the order they were registered.</summary>
-    public static IReadOnlyList<KeyGroup> Build(IEnumerable<KeyBinding> bindings, KeyChord menuKey, string kiln, string menuName)
+    public static IReadOnlyList<KeyGroup> Build(IEnumerable<KeyBinding> bindings, KeyChord menuKey, string kiln, string menuName,
+        IEnumerable<EmfKeyRow>? emf = null)
     {
         var all = bindings.ToArray();
-        return WithWindows(Build(all.Select(b => (b.Id, b.Description, b.Category, b.Key, b.Default, b.Enabled)), menuKey, kiln, menuName), all);
+        return WithWindows(Build(all.Select(b => (b.Id, b.Description, b.Category, b.Key, b.Default, b.Enabled)), menuKey, kiln, menuName, emf), all);
     }
 
     /// <summary><see cref="Build(IEnumerable{KeyBinding}, KeyChord, string, string)"/> over plain rows (the tests').</summary>
     public static IReadOnlyList<KeyGroup> Build(IEnumerable<(string Id, string Description, string Category, KeyChord Key, KeyChord Default, bool Enabled)> rows,
-        KeyChord menuKey, string kiln, string menuName)
+        KeyChord menuKey, string kiln, string menuName, IEnumerable<EmfKeyRow>? emf = null)
     {
         var groups = new List<(string Name, List<KeyAction> Actions)>();
         var menu = new KeyAction(KeyBindings.MenuId, menuName, kiln, menuKey, KeyBindings.MenuDefault, true, true);
@@ -78,6 +85,18 @@ internal static partial class KeysModel
                 at = groups.Count - 1;
             }
             groups[at].Actions.Add(new KeyAction(r.Id, NameOf(r.Id, r.Description), groups[at].Name, r.Key, r.Default, false, r.Enabled));
+        }
+        foreach (var r in emf ?? [])
+        {
+            var group = string.IsNullOrWhiteSpace(r.ModName) ? r.ModId : r.ModName.Trim();
+            var at = groups.FindIndex(g => string.Equals(g.Name, group, StringComparison.CurrentCultureIgnoreCase));
+            if (at < 0)
+            {
+                groups.Add((group, []));
+                at = groups.Count - 1;
+            }
+            groups[at].Actions.Add(new KeyAction(r.Id, NameOf(r.Id, r.Label), groups[at].Name, r.Chord ?? KeyChord.None, r.DefaultChord ?? KeyChord.None,
+                false, true, Emf: r));
         }
         var first = groups[0];
         var rest = groups.Skip(1).OrderBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase);
@@ -130,7 +149,7 @@ internal static partial class KeysModel
         var by = new Dictionary<KeyChord, List<KeyAction>>();
         foreach (var a in groups.SelectMany(g => g.Actions))
         {
-            if (a.Key.IsNone || !a.Enabled) continue;
+            if (a.Key.IsNone || !a.Enabled || a.Emf is { Shared: true }) continue;  // a shared EMF key acts on its own object
             if (!by.TryGetValue(a.Key, out var list)) by[a.Key] = list = [];
             list.Add(a);
         }
@@ -139,7 +158,7 @@ internal static partial class KeysModel
 
     /// <summary>The other actions on the same key as <paramref name="a"/> (empty: no clash).</summary>
     public static IReadOnlyList<KeyAction> SharedWith(KeyAction a, IReadOnlyDictionary<KeyChord, IReadOnlyList<KeyAction>> clashes) =>
-        !a.Key.IsNone && a.Enabled && clashes.TryGetValue(a.Key, out var list) ? list.Where(x => x.Id != a.Id).ToArray() : [];
+        !a.Key.IsNone && a.Enabled && a.Emf is not { Shared: true } && clashes.TryGetValue(a.Key, out var list) ? list.Where(x => x.Id != a.Id).ToArray() : [];
 
     /// <summary>What a clashing row's second line says ("Shared with &lt;mod&gt;: &lt;action&gt;", or with "(+N more)" when
     /// several other actions share the key); empty when the action does not clash.</summary>
@@ -213,6 +232,7 @@ internal sealed class KeyCapture
     private readonly object _lock = new();
     private string? _id;
     private KeyDevice _device;
+    private bool _single;    // an EMF mod's key: one plain keyboard key
     private uint _held;      // LB, RB, LT or RT went down in the Controller column: held for a combination, or alone on release
     private long _heldAt;    // when (Clock) it went down
     private bool _heldSeen;  // the render thread's view of the buttons showed it held since
@@ -268,12 +288,15 @@ internal sealed class KeyCapture
         }
     }
 
-    public void Arm(string id, KeyDevice device)
+    /// <summary>Waits for a key for <paramref name="id"/>. <paramref name="single"/>: it takes one plain keyboard key an EMF
+    /// setting can hold (no modifiers, no mouse button, no controller button).</summary>
+    public void Arm(string id, KeyDevice device, bool single = false)
     {
         lock (_lock)
         {
             _id = id;
             _device = device;
+            _single = single && device == KeyDevice.Keyboard;
             _held = 0;
             _refusal = null;
             _refusedAt = long.MinValue;
@@ -302,6 +325,17 @@ internal sealed class KeyCapture
             var pad = PadKeys.IsPad(vk);
             if (!pad && vk == 0x1B) return End(CaptureStep.Cancel);  // Escape
             if (pad && vk == PadKeys.B && (mods & PadKeys.Mods) == 0 && _held == 0) return End(CaptureStep.Cancel);  // B alone: Back
+            if (_single)
+            {
+                // an EMF setting is read with GetAsyncKeyState: a key by its code, as the layout sends it (no place for a
+                // punctuation key), alone; the wheel scrolls the page
+                if (MouseKeys.IsWheel(vk)) return CaptureStep.Pass;
+                if (pad || MouseKeys.IsButton(vk)) return Refuse("keyspage.refused.emf_input");
+                if ((mods & (KeyMods.Ctrl | KeyMods.Shift | KeyMods.Alt)) != 0) return Refuse("keyspage.refused.emf_chord");
+                if (EmfKeys.NameOf(vk) is null) return Refuse("keyspage.refused.emf_key");
+                chord = new KeyChord(vk, KeyMods.None);
+                return End(CaptureStep.Bind);
+            }
             if (_device == KeyDevice.Keyboard)
             {
                 if (pad) return Refuse("keyspage.refused.want_keyboard");

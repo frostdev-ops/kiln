@@ -141,6 +141,7 @@ public sealed unsafe class KeysPageClashTests : IDisposable
     {
         foreach (var b in _bindings) b.Dispose();
         foreach (var (b, key) in _existingKeys) b.Key = key;
+        KeyBindings.Rebind(KeyBindings.MenuId, "Insert");  // the AttentionDot test moves the menu's key; other classes read it
         RestoreSaved();
         if (KilnShell.Provided(ShellSection.Keys) is PageKeys k)
         {
