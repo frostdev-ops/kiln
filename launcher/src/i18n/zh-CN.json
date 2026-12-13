@@ -3410,6 +3410,15 @@
       "noClipboard": "此处没有剪贴板。",
       "copyFailed": "无法复制",
       "openFailed": "无法打开文件夹"
+    },
+    "silent": {
+      "title": "Kiln 未能在此服务器上加载",
+      "body": "已安装 Kiln {version}，但此服务器本次启动时并未加载它：Kiln 的 dinput8.dll 会在每次启动时写入 kiln/logs/proxy.log，而本次启动没有生成该日志。因此，玩家加入的是未加载模组的服务器。",
+      "system32": "Windows 以“优先使用系统映像”设置启动了服务器进程，这可能会阻止 Kiln 加载。“修复”会尝试改为从桌面启动服务器。如果 Kiln 仍未加载，请关闭启动器，再从“开始”菜单重新打开。",
+      "launcherSystem32": "启动启动器的程序（通常是安装程序）为启动器启用了 Windows 的“优先使用系统映像”规则，这可能会阻止 Kiln 的 dinput8.dll 加载。如果“修复”没有帮助，请关闭启动器，再从“开始”菜单重新打开。",
+      "repairHint": "“修复”会先停止服务器，重新安装 Kiln {version}，检查所有文件，然后重新启动服务器。",
+      "noBundle": "“修复”需要一个适用于服务器的 Kiln 运行时包。请前往“运行时”页面。",
+      "repair": "修复"
     }
   },
   "play": {
