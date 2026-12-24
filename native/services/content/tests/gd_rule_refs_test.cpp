@@ -7,11 +7,12 @@
 //  - "none" writes 0, and leaves an id that came from somewhere else (a collider with no material of its own);
 //  - a rule that names the id itself keeps its value, in either order of the two in the rule;
 //  - loca tags, state ids and UI images declared through typedefs are accepted without a line;
-//  - a wrong or missing target is written with one warning, a type only the editor has with one information line;
+//  - a wrong or missing target is written with one warning a rule, a type only the editor has with one information line;
 //  - two mods: the later load order wins each slot with a conflict line, and taking either away gives the other back, then both
 //    gone gives the game's reference and id;
-//  - code writes and resets, and a reset of a code path, take the id with the reference;
-//  - the content sync sends the reference and its id.
+//  - code writes and resets, and a reset of a code path or of a whole list, take the id with the reference;
+//  - the content sync sends the reference and its id, and lists what an older client would refuse;
+//  - a joined client takes the server's ids as they are, and keeps the game's own for a target it lacks.
 // gd_rule_refs_test.sh builds and runs it. No game, no Wine.
 #include "../gamedata_walk.cpp"
 #include "../gamedata_packs.cpp"
@@ -116,7 +117,11 @@ void* near_alloc_between(uintptr_t target, uintptr_t, uintptr_t, size_t n) { ret
 Registry no_items;
 Registry& reg(uint32_t) { return no_items; }
 const Entry* Registry::get(uint32_t) const { return nullptr; }
-const Entry* Registry::lookup(const std::string&) const { return nullptr; }
+std::string mods_item;  // the GUID of an item a mod adds: the item registry has it, no resource does
+const Entry* Registry::lookup(const std::string& key) const {
+    static const Entry added{};
+    return key == mods_item && !key.empty() ? &added : nullptr;
+}
 const Field* Schema::find(const std::string&) const { return nullptr; }
 bool nc_is_new(uint32_t, uint32_t) { return false; }
 
@@ -136,8 +141,10 @@ const GEntry* GRegistry::lookup(const std::string& key) const {
     return nullptr;
 }
 std::vector<const GEntry*> GRegistry::select(const std::string& sel) const {
-    if (const GEntry* e = lookup(sel)) return {e};
-    return {};
+    std::vector<const GEntry*> all;
+    for (const GEntry& e : entries)
+        if (sel == e.name || sel == "Row_*") all.push_back(&e);
+    return all;
 }
 Node root_of(uint32_t, const GEntry& e) { return Node{&types.at("Row"), e.addr}; }
 void buff_guid_note(const uint8_t[16]) {}
@@ -210,7 +217,10 @@ const std::string G_OLD = "11111111-1111-1111-1111-111111111111", G_NEW = "22222
                   P_NEW = "99999999-9999-9999-9999-999999999999", M_NEW = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
                   L_NEW = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb", ST_NEW = "cccccccc-cccc-cccc-cccc-cccccccccccc",
                   I_NEW = "dddddddd-dddd-dddd-dddd-dddddddddddd", NOWHERE = "eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee",
-                  NOWHERE2 = "f0f0f0f0-f0f0-f0f0-f0f0-f0f0f0f0f0f0";
+                  NOWHERE2 = "f0f0f0f0-f0f0-f0f0-f0f0-f0f0f0f0f0f0", NOWHERE3 = "f1f1f1f1-f1f1-f1f1-f1f1-f1f1f1f1f1f1",
+                  NOWHERE4 = "f2f2f2f2-f2f2-f2f2-f2f2-f2f2f2f2f2f2", MODS_ITEM = "f3f3f3f3-f3f3-f3f3-f3f3-f3f3f3f3f3f3",
+                  I_OLD = "f4f4f4f4-f4f4-f4f4-f4f4-f4f4f4f4f4f4", R_OLD = "f5f5f5f5-f5f5-f5f5-f5f5-f5f5f5f5f5f5",
+                  R_NEW = "f6f6f6f6-f6f6-f6f6-f6f6-f6f6f6f6f6f6";
 constexpr uint32_t ELSEWHERE = 0x1234abcd;  // the id a collider holds from its template's material, not from its reference
 
 std::array<uint8_t, 16> gb(const std::string& s) {
@@ -241,7 +251,8 @@ bool have_texture(const uint8_t g[16], uint32_t type) {
 
 // The row's members and where they are. The ids: the game's reference and its number beside it.
 constexpr uint32_t ITEM_REF = 0, ITEM = 16, WORKSHOP = 20, WORKSHOP_ID = 36, SEQUENCE = 40, SEQUENCE_ID = 56, PERKS = 60, PERK_IDS = 92,
-                   MATERIAL = 100, FEEDBACK_ID = 116, MODEL = 120, LOCA = 136, STATE = 152, ICON = 168, SIZE = 184;
+                   MATERIAL = 100, FEEDBACK_ID = 116, MODEL = 120, LOCA = 136, STATE = 152, ICON = 168, PROGRAM = 184, PROGRAM_ID = 200, SIZE = 204;
+constexpr uint32_t ROW_B = 512;  // a second row, for rules on several
 
 std::vector<uint8_t> arena;
 std::vector<uint8_t> pristine;
@@ -260,6 +271,8 @@ void setup() {
     const TType& loca = *ref_type("keen::LocaTag", "keen::LocaTagReference");
     const TType& state = *ref_type("keen::animationgraph::StateId", "keen::animationgraph::StateIdReference");
     const TType& icon = *ref_type("keen::UiImage", "keen::UiImageReference");
+    type("keen::UiTextureResource", K_STRUCT, 56);
+    const TType& program = *ref_type("keen::ImpactDefinition", "keen::ImpactProgramReference");
     TType& perks = type("keen::PerkRefs", K_ARRAY, 32, &perk);
     perks.count = 2;
     TType& ids = type("keen::PerkIds", K_ARRAY, 8, &u32);
@@ -271,11 +284,13 @@ void setup() {
                 {"perkReferences", rec(perks), PERKS},    {"perkIds", rec(ids), PERK_IDS},
                 {"materialOverride", rec(material), MATERIAL}, {"materialFeedbackId", rec(u32), FEEDBACK_ID},
                 {"model", rec(model), MODEL},             {"caption", rec(loca), LOCA},
-                {"state", rec(state), STATE},             {"icon", rec(icon), ICON}};
+                {"state", rec(state), STATE},             {"icon", rec(icon), ICON},
+                {"program", rec(program), PROGRAM},       {"programId", rec(u32), PROGRAM_ID}};
     for (const auto& [t, g] : std::vector<std::pair<std::string, std::string>>{
              {"keen::ItemInfo", G_OLD}, {"keen::ItemInfo", G_NEW}, {"keen::ItemInfo", G_TWO},
              {"keen::actor::ActorSequenceResource", S_OLD}, {"keen::actor::ActorSequenceResource", S_NEW},
-             {"keen::Perk", P_OLD}, {"keen::Perk", P_NEW}, {"keen::RenderMaterialResource", M_NEW}, {"keen::RenderModel", G_OLD}})
+             {"keen::Perk", P_OLD}, {"keen::Perk", P_NEW}, {"keen::RenderMaterialResource", M_NEW}, {"keen::RenderModel", G_OLD},
+             {"keen::UiTextureResource", I_OLD}, {"keen::ImpactProgram", R_OLD}, {"keen::ImpactProgram", R_NEW}})
         resources[{kc::fnv1a(t.data(), t.size()), g}].assign(64, 0);
 
     arena.assign(1 << 16, 0);
@@ -287,13 +302,18 @@ void setup() {
     ref(SEQUENCE, S_OLD), num(SEQUENCE_ID, idof(S_OLD));
     ref(PERKS, P_OLD), num(PERK_IDS, idof(P_OLD));
     num(FEEDBACK_ID, ELSEWHERE);  // materialOverride is none
-    ref(MODEL, G_OLD);
+    ref(MODEL, G_OLD), ref(ICON, I_OLD);
+    ref(PROGRAM, R_OLD), num(PROGRAM_ID, idof(R_OLD));
+    std::copy(arena.begin(), arena.begin() + SIZE, arena.begin() + ROW_B);
     pristine.assign(arena.begin(), arena.begin() + SIZE);
     row.id = 7, row.name = "Row_A", row.addr = reinterpret_cast<uintptr_t>(arena.data());
-    templates.entries = {row};
+    GEntry other = row;
+    other.id = 8, other.name = "Row_B", other.addr = row.addr + ROW_B;
+    templates.entries = {row, other};
     templates.type = &r, templates.root = Root::Plain, templates.available = true, templates.qtype = "Row";
     for (const auto& [o, mod] : std::vector<std::pair<KilnOwner, const char*>>{{21, "a"}, {22, "b"}}) set_owner_label(o, std::string("pack ") + mod);
-    set_owner_label(31, "mod c");
+    set_owner_label(31, "mod c"), set_owner_label(41, "server sync");
+    mods_item = MODS_ITEM;
     res_exists = have_texture;
 }
 
@@ -316,6 +336,7 @@ void pair_is(uint32_t ref, uint32_t id, const std::string& want_ref, uint32_t wa
 }
 void game_is_back(const std::string& what) {
     check(std::equal(pristine.begin(), pristine.end(), arena.begin()), what + ": the row is not the game's");
+    check(std::equal(pristine.begin(), pristine.end(), arena.begin() + ROW_B), what + ": the other row is not the game's");
 }
 
 // ---- data packs, applied as content.cpp applies them
@@ -323,6 +344,7 @@ struct Pack {
     std::string mod;
     KilnOwner owner;
     gjson rule;  // the row's paths, in the pack's order
+    std::string rows = "Row_A";
 };
 std::vector<std::string> pack_errors;
 uint64_t pack_seq(uint64_t mod_index) { return ((mod_index + 1) << 44) | (1ull << 32); }  // packs.cpp pack_base
@@ -337,7 +359,7 @@ void apply_packs(const std::vector<Pack>& packs) {
             std::string err;
             store_flush(&err);
             ApplyResult out;
-            const gjson doc{{"templates", {{"Row_A", p.rule}}}};
+            const gjson doc{{"templates", {{p.rows, p.rule}}}};
             gd_pack_sections(p.owner, pack_seq(i), doc, p.mod + "/content/rules.json", &out);
             for (const std::string& e : out.errors) pack_errors.push_back(p.mod + ": " + e);
             for (const std::string& e : out.warnings) pack_errors.push_back(p.mod + " (warning): " + e);
@@ -356,7 +378,7 @@ void clean() {
     apply_packs({});
     std::lock_guard lock(store_mutex());
     std::string err;
-    store_drop_owner(31);
+    store_drop_owner(31), store_drop_owner(41);
     store_flush(&err);
     g_test_log.clear();
     game_is_back("after taking everything off");
@@ -367,6 +389,23 @@ std::vector<std::string> conflicts() {
     for (const Conflict& c : store_conflicts()) out.push_back(c.what);
     std::sort(out.begin(), out.end());
     return out;
+}
+// the content sync's document on a joined client (ContentSync.Apply: what it had put is off first)
+void server_says(const gjson& row_a) {
+    pack_errors.clear();
+    {
+        std::lock_guard lock(store_mutex());
+        store_drop_owner(41);
+    }
+    gd_owner_gone(41);
+    ApplyResult out;
+    gd_pack_sections(41, sync_seq_base(41, "server sync"), gjson{{"templates", {{"Row_A", row_a}}}}, "server sync", &out);
+    for (const std::string& e : out.errors) pack_errors.push_back("server sync: " + e);
+}
+gjson sent() {
+    gjson doc = gjson::object();
+    gd_export(doc, KILN_CONTENT_EXPORT_GAMEDATA);
+    return doc;
 }
 size_t logged(int level, const std::string& part) {
     size_t n = 0;
@@ -429,23 +468,26 @@ void the_rules_own_id_stays() {
     }
 }
 
-// an id in a struct of its own named by its member, and two clone definitions (the same owner and sequence number, apart only by
-// their source): the one that names the id keeps it, a later one's reference takes it again
+// an id in a struct of its own named by its member, and two clone definitions (the same owner, source and sequence number): the
+// one that names the id keeps it, a later one's reference takes it again
 void named_in_a_struct_and_definitions() {
     apply_packs({A({{"workshopId.value", 8}, {"workshop", W_NEW}})});
     no_errors("an id named by its struct's member");
     pair_is(WORKSHOP, WORKSHOP_ID, W_NEW, 8, "workshopId.value beside workshop");
     clean();
     std::vector<std::string> errs;
-    auto define = [&](const char* name, const std::string& path, const gjson& v) {
+    // a clone of a clone: every definition's fields go on with the last one's source and one sequence number (gamedata_clones.cpp
+    // apply_fields, over the real thing in clone_components_test.cpp)
+    auto define = [&](const std::string& path, const gjson& v) {
         std::lock_guard lock(store_mutex());
-        apply_value(31, 1, KILN_GD_TEMPLATES, row, path, v, std::string("definition ") + name, &errs);
+        apply_value(31, 1, KILN_GD_TEMPLATES, row, path, v, "definition derived", &errs);
         after_changes();
     };
-    define("base", "item", 5);
-    define("base", "itemRef", G_NEW);
+    define("item", 5);
+    define("itemRef", G_NEW);
     pair_is(ITEM_REF, ITEM, G_NEW, 5, "one definition naming both");
-    define("derived", "itemRef", G_TWO);
+    forget_named_ids(31);
+    define("itemRef", G_TWO);
     pair_is(ITEM_REF, ITEM, G_TWO, idof(G_TWO), "a definition derived from it with another reference");
     // one source for two code calls (an object written at one path, twice): the second call's reference takes its id again
     const uint64_t first = next_code_seq();
@@ -459,10 +501,6 @@ void named_in_a_struct_and_definitions() {
     pair_is(ITEM_REF, ITEM, G_NEW, 5, "one code call naming both");
     call(next_code_seq(), "itemRef", G_TWO);
     pair_is(ITEM_REF, ITEM, G_TWO, idof(G_TWO), "a later code call with the same source");
-    // the content sync's numbers are in the code band, one a path: its document's id stays all the same
-    call(kSyncSeq | 1, "item", 6);
-    call(kSyncSeq | 2, "itemRef", G_NEW);
-    pair_is(ITEM_REF, ITEM, G_NEW, 6, "the content sync's id before its reference");
     check(errs.empty(), "no errors");
     clean();
 }
@@ -491,6 +529,40 @@ void what_is_wrong_is_written_and_said() {
     apply_packs({A({{"workshop", NOWHERE2}})});  // no resource of the workshop type at all
     no_errors("a rule on a type only the editor has");
     check(logged(KILN_LOG_INFO, NOWHERE2) == 1 && logged(KILN_LOG_WARN, NOWHERE2) == 0, "an information line, no warning");
+    clean();
+    // a picture nothing has: the line says what it does to the game, and names the mod, the file and the rule
+    apply_packs({A({{"icon", NOWHERE}})});
+    no_errors("a rule on a picture nothing has");
+    check(ref_at(ICON) == NOWHERE, "it is written: " + ref_at(ICON));
+    std::string line;
+    for (const LogLine& l : g_test_log)
+        if (l.level == KILN_LOG_WARN) line += l.text;
+    for (const char* part : {"a/content/rules.json: templates Row_A", "Row_A.icon", NOWHERE.c_str(), "keen::UiTextureResource", "the game stops when it draws"})
+        check(line.find(part) != std::string::npos, std::string("the picture's line says \"") + part + "\": " + line);
+    clean();
+    // an item a mod adds is no resource, and is there
+    apply_packs({A({{"itemRef", MODS_ITEM}})});
+    no_errors("a rule with a mod's new item");
+    pair_is(ITEM_REF, ITEM, MODS_ITEM, idof(MODS_ITEM), "a mod's new item");
+    check(g_test_log.empty(), "nothing is said of an item a mod adds" + (g_test_log.empty() ? std::string() : ": " + g_test_log[0].text));
+    clean();
+}
+
+// one line a rule and GUID, however many entries the rule is on; another rule says its own
+void a_rule_says_it_once() {
+    apply_packs({{"a", 21, {{"model", NOWHERE3}}, "Row_*"}, B({{"model", NOWHERE3}})});
+    check(logged(KILN_LOG_WARN, NOWHERE3) == 2 && logged(KILN_LOG_WARN, "a/content/rules.json: templates Row_*") == 1 &&
+              logged(KILN_LOG_WARN, "b/content/rules.json: templates Row_A") == 1,
+          "one line for a's rule on two rows, one for b's: " + std::to_string(logged(KILN_LOG_WARN, NOWHERE3)));
+    clean();
+    // code: one line a mod, however many entries it writes
+    std::vector<std::string> errs;
+    for (const GEntry& e : templates.entries) {
+        std::lock_guard lock(store_mutex());
+        apply_value(31, next_code_seq(), KILN_GD_TEMPLATES, e, "model", NOWHERE3, "mod c: templates " + e.name + ".model", &errs);
+        after_changes();
+    }
+    check(errs.empty() && logged(KILN_LOG_WARN, NOWHERE3) == 1, "one line for a mod's writes on two rows: " + std::to_string(logged(KILN_LOG_WARN, NOWHERE3)));
     clean();
 }
 
@@ -558,16 +630,95 @@ void code_takes_and_gives_back() {
     pair_is(ITEM_REF, ITEM, G_OLD, 5, "reset of the reference keeps the mod's own id");
     reset("item");
     game_is_back("both reset");
+    // a list of references by its own path: the ids beside each go back too, not one the mod set itself
+    set("perkReferences[0]", P_NEW), set("perkReferences[1]", P_NEW);
+    reset("perkReferences");
+    game_is_back("reset of the list perkReferences");
+    set("perkReferences[0]", P_NEW), set("perkReferences[1]", P_NEW), set("perkIds[1]", 7);
+    reset("perkReferences");
+    pair_is(PERKS, PERK_IDS, P_OLD, idof(P_OLD), "the first perk after a reset of the list");
+    pair_is(PERKS + 16, PERK_IDS + 4, "", 7, "the mod's own id after a reset of the list");
     check(errs.empty(), "no errors");
     clean();
 }
 
 void the_sync_sends_both() {
     apply_packs({A({{"itemRef", G_NEW}})});
-    gjson doc = gjson::object();
-    gd_export(doc, KILN_CONTENT_EXPORT_GAMEDATA);
+    gjson doc = sent();
     const gjson body = doc.value("templates", gjson::object()).value("Row_A", gjson::object());
     check(body.value("itemRef", std::string()) == G_NEW && body.value("item", 0u) == idof(G_NEW), "the content sync sends both: " + doc.dump());
+    check(!doc.contains("@unchecked"), "nothing unchecked: " + doc.dump());
+    clean();
+    // what a client before 33.32 would refuse is listed, for the server to send it apart (UncheckedReferences.cs)
+    apply_packs({A({{"itemRef", G_NEW}, {"model", NOWHERE}, {"workshop", W_NEW}, {"icon", I_NEW}})});
+    doc = sent();
+    const gjson b2 = doc.value("templates", gjson::object()).value("Row_A", gjson::object());
+    check(b2.value("model", std::string()) == NOWHERE && b2.value("workshop", std::string()) == W_NEW && b2.value("workshopId", gjson()) == gjson(idof(W_NEW)),
+          "they are in the document: " + doc.dump());
+    gjson paths = doc.value("@unchecked", gjson::object()).value("templates", gjson::object()).value("Row_A", gjson::array());
+    std::sort(paths.begin(), paths.end());
+    check(paths == gjson{"model", "workshop"}, "and listed: " + doc.dump());
+    // a mod's new item too: no resource
+    apply_packs({A({{"itemRef", MODS_ITEM}})});
+    check(sent().value("@unchecked", gjson::object()).dump() == R"({"templates":{"Row_A":["itemRef"]}})", "a mod's new item: " + sent().dump());
+    // there by now: no longer
+    apply_packs({A({{"model", NOWHERE}})});
+    const std::string model = "keen::RenderModel";
+    const auto added = resources.emplace(std::pair{kc::fnv1a(model.data(), model.size()), NOWHERE}, std::vector<uint8_t>(64)).first;
+    apply_packs({A({{"model", NOWHERE}})});
+    check(!sent().contains("@unchecked"), "a target added since: " + sent().dump());
+    resources.erase(added);
+    clean();
+}
+
+// A joined client: what the server says, and only that.
+void a_joined_client() {
+    // a target this game has not got (the mod is not here): the game's own stays, said once, and it is no error, which would fail
+    // the whole state
+    for (int i = 0; i < 2; ++i) server_says({{"icon", NOWHERE4}, {"model", NOWHERE4}, {"itemRef", G_NEW}, {"item", idof(G_NEW)}});
+    no_errors("a server's reference to a target this game lacks");
+    check(ref_at(ICON) == I_OLD && ref_at(MODEL) == G_OLD, "the game's own picture and model stay: " + ref_at(ICON) + " " + ref_at(MODEL));
+    pair_is(ITEM_REF, ITEM, G_NEW, idof(G_NEW), "the rest of the server's state");
+    check(logged(KILN_LOG_WARN, NOWHERE4) == 2 && logged(KILN_LOG_WARN, "the game stops") == 0 && logged(KILN_LOG_WARN, "keeps its own") == 2,
+          "one line each, and not that the game stops");
+    clean();
+    // a type nothing can check is written
+    server_says({{"workshop", W_NEW}, {"workshopId", idof(W_NEW)}});
+    pair_is(WORKSHOP, WORKSHOP_ID, W_NEW, idof(W_NEW), "the server's workshop");
+    clean();
+    // the server's ids are numbers of its state: one it does not name is the game's there (a rule's own value, or an older Kiln, where
+    // few ids followed)
+    server_says({{"itemRef", G_NEW}, {"sequence", S_NEW}});
+    pair_is(ITEM_REF, ITEM, G_NEW, idof(G_OLD), "a server's reference without an id");
+    pair_is(SEQUENCE, SEQUENCE_ID, S_NEW, idof(S_NEW), "a server's sequence without an id: made here on every Kiln");
+    clean();
+    // as is an id that is never sent
+    server_says({{"program", R_NEW}});
+    pair_is(PROGRAM, PROGRAM_ID, R_NEW, idof(R_NEW), "a server's program");
+    clean();
+    // an item's ids and references come in two sections: the id the server names stays
+    {
+        std::lock_guard lock(store_mutex());
+        std::vector<std::string> errs;
+        apply_value(41, kSyncSeq | 1, KILN_GD_TEMPLATES, row, "sequenceId", 6, "server sync: items Row_A", &errs);
+        apply_value(41, kSyncSeq | 2, KILN_GD_TEMPLATES, row, "sequence", S_NEW, "server sync: itemdata Row_A", &errs);
+        after_changes();
+        check(errs.empty(), "no errors");
+    }
+    pair_is(SEQUENCE, SEQUENCE_ID, S_NEW, 6, "the server's sequence with an id of the server's");
+    clean();
+    // an id the server names stays, in either order
+    server_says({{"item", 5}, {"itemRef", G_NEW}});
+    pair_is(ITEM_REF, ITEM, G_NEW, 5, "the server's id before its reference");
+    // a reference the client puts back to the game's (SyncedMoves.Filter: a sequence it cannot play) takes the server's id back too
+    server_says({{"item", idof(G_NEW)}, {"itemRef", {{"mul", 1}}}});
+    pair_is(ITEM_REF, ITEM, G_OLD, idof(G_OLD), "the game's own instead of the server's");
+    // the game's own put back over a mod of this game's: its id too
+    apply_packs({A({{"itemRef", G_TWO}})});
+    server_says({{"itemRef", {{"mul", 1}}}});
+    pair_is(ITEM_REF, ITEM, G_OLD, idof(G_OLD), "the game's own put back over a mod's");
+    server_says(gjson::object());
+    pair_is(ITEM_REF, ITEM, G_TWO, idof(G_TWO), "the mod's again");
     clean();
 }
 
@@ -586,7 +737,9 @@ int main() {
                                                      {"wrong is written and said", what_is_wrong_is_written_and_said},
                                                      {"two mods", two_mods},
                                                      {"code", code_takes_and_gives_back},
-                                                     {"sync", the_sync_sends_both}};
+                                                     {"once a rule", a_rule_says_it_once},
+                                                     {"sync", the_sync_sends_both},
+                                                     {"a joined client", a_joined_client}};
     for (const auto& [name, fn] : all) {
         const size_t before = failures.size();
         fn();

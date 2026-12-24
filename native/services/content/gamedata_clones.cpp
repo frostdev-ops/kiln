@@ -428,11 +428,14 @@ void apply_fields(Def& d, const GEntry& e) {
     // A clone of a clone takes what the definitions before it say, oldest first, then its own.
     std::vector<std::string> errs;
     const LayerModScope as_mod(d.mod);  // the definitions' owner is shared: these layers are d's mod's
-    for (auto c = chain.rbegin(); c != chain.rend(); ++c)
+    const DefiningMod defining(d.mod);
+    for (auto c = chain.rbegin(); c != chain.rend(); ++c) {
+        forget_named_ids(g_defs_owner);  // an id a definition before this one names gives way to this one's reference
         for (auto& [path, v] : (*c)->fields.items()) {
             if (path.empty() || path[0] == '@') continue;
             if (apply_value(g_defs_owner, 1, d.section, e, path, v, "definition " + d.name, &errs)) g_defs_layered.insert(key);
         }
+    }
     d.applied_fields = errs.empty() ? std::move(inputs) : gjson{};
     d.applied_addr = e.addr;
     d.applied_mod = d.mod;

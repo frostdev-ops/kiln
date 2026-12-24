@@ -1309,6 +1309,24 @@ void test_logic_entity_type_clone() {
               "apply_value {\"reset\": true} on LogicGraphNodeComponent.type reverts both type and typeId.id");
     }
 
+    // A clone of a clone: the first names the id itself and keeps it; the second names only another reference, and its id follows
+    const auto base = define_tmpl({
+        {"guid", "30000000-0000-4000-8000-0000000000b1"}, {"name", "Clone_Logic_OwnId"}, {"base", "Base_Bare"},
+        {"addComponents", {"LogicGraphNodeComponent"}},
+        {"fields", {{"LogicGraphNodeComponent.typeId.id", 5}, {"LogicGraphNodeComponent.type", kLeverLogicTypeGuid}}},
+    }, &rc);
+    const bool based = rc == KILN_OK && base.value("ok", false);
+    const auto derived = define_tmpl({
+        {"guid", "30000000-0000-4000-8000-0000000000b2"}, {"name", "Clone_Logic_Derived"}, {"base", "Clone_Logic_OwnId"},
+        {"fields", {{"LogicGraphNodeComponent.type", kDoorLogicTypeGuid}}},
+    }, &rc);
+    check(based && rc == KILN_OK && derived.value("ok", false), "a clone that names its own typeId, and a clone of it");
+    const GEntry *own = greg(KILN_GD_TEMPLATES).lookup("Clone_Logic_OwnId"), *of_it = greg(KILN_GD_TEMPLATES).lookup("Clone_Logic_Derived");
+    uint32_t own_id = 0, derived_id = 0;
+    check(own && read_field(*own, "LogicGraphNodeComponent.typeId.id", &own_id) && own_id == 5, "the definition's own id stays");
+    check(of_it && read_field(*of_it, "LogicGraphNodeComponent.typeId.id", &derived_id) && derived_id == 0x176ac5deu,
+          "the id of the derived definition's own type: " + std::to_string(derived_id));
+
     // Non-LogicGraphNodeComponent struct with no sibling typeId succeeds safely on set and reset_path
     const auto r_noid = define_tmpl({
         {"guid", "30000000-0000-4000-8000-000000000002"}, {"name", "Clone_Logic_NoId"}, {"base", "Base_Bare"},

@@ -1188,22 +1188,26 @@ std::string types_holding(const uint8_t g[16], uint32_t but) {
 
 // A target that is not there, as a warning or, where nothing can be checked, as a note (`when`: the moment the check is made).
 void say_not_there(const std::string& type_name, uint32_t target, const uint8_t g[16], const std::string& shown, bool is_guid,
-                   const char* when, std::string* warning, std::string* note) {
+                   const char* when, RefSay* say) {
     static const uint32_t kUiTexture = fnv1a(std::string("keen::UiTextureResource"));
     const TType* wanted = type_hash(target);
     const std::string want = wanted ? wanted->name : type_name;
     // Many references name a type of the game's editor that no resource of the game's data has (a loca tag, a workshop, a knowledge
     // object, an entity tag; docs/re/resources.md): what has such a GUID cannot be asked, and one that is right looks no different.
     std::vector<std::array<uint8_t, 16>> any;
-    if (is_guid && (!res_list(target, &any) || any.empty())) {
-        *note = shown + ": the game data here has no resource of the type " + want + " at all, so what has this GUID is not checked";
+    if (is_guid && target != kUiTexture && (!res_list(target, &any) || any.empty())) {
+        say->note = shown + ": the game data here has no resource of the type " + want + " at all, so what has this GUID is not checked";
+        return;
+    }
+    if (say->brief) {
+        say->warning = "not there";
         return;
     }
     const std::string holds = types_holding(g, target);
-    *warning = !holds.empty() ? shown + " is " + holds + ", not a " + want + ": the game finds no " + want + " of that GUID"
-                              : shown + ": nothing in the game or the mods has a " + want + " of that GUID when " + when;
+    say->warning = !holds.empty() ? shown + " is " + holds + ", not a " + want + ": the game finds no " + want + " of that GUID"
+                                  : shown + ": nothing in the game or the mods has a " + want + " of that GUID when " + when;
     // the one case the game does not survive: the UI texture cache stops at a key it has not got (docs/re/resources.md 4)
-    *warning += target == kUiTexture ? "; the game stops when it draws this, unless a mod adds a UI texture of that GUID before" : " (one added later is found)";
+    say->then = target == kUiTexture ? "; the game stops when it draws this, unless a mod adds a UI texture of that GUID before" : " (one added later is found)";
 }
 
 }  // namespace
@@ -1383,8 +1387,10 @@ bool parse_leaf(const Field& f, const gjson& j, const uint8_t* original, uint8_t
                         : std::string();
                 RefSay* say = ref_say();
                 if (!say) return *err = !listed.empty() ? listed : guid_text(g) + " is not a loaded " + f.type_name, false;
+                static const uint32_t kItem = fnv1a(std::string("keen::ItemInfo"));
                 if (!listed.empty()) say->warning = listed;
-                else say_not_there(f.type_name, target, g, guid_text(g), true, "the rule is applied", &say->warning, &say->note);
+                else if (target == kItem && reg(KILN_CONTENT_ITEMS).lookup(guid_text(g))) {}  // an item a mod adds: no resource, and there
+                else say_not_there(f.type_name, target, g, guid_text(g), true, "the rule is applied", say);
             }
         } else if (f.ref) {
             *err = f.type_name + ": Kiln cannot check what this reference points at, so it stays read-only";
@@ -1668,7 +1674,9 @@ BootRef boot_reference(const Field& f, const std::string& s, BootNames* names) {
     static const uint32_t kToolGraph = fnv1a(std::string("keen::anim_graph::tool_graph::AnimationGraph2_0")),
                           kGraph = fnv1a(std::string("keen::anim_graph::runtime_graph::AnimationGraphResource2_0"));
     if (res_data(g, target) || (res_exists && res_exists(g, target)) || (target == kToolGraph && res_data(g, kGraph))) return r;
-    say_not_there(f.type_name, target, g, shown, is_guid, "the patches are written", &r.warning, &r.note);
+    RefSay say;
+    say_not_there(f.type_name, target, g, shown, is_guid, "the patches are written", &say);
+    r.warning = say.warning + say.then, r.note = say.note;
     return r;
 }
 

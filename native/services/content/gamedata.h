@@ -201,9 +201,11 @@ void configs_scan();
 // references, {"mul","add","min","max","raiseOnly","lowerOnly","set"} ops on the original). *reset: {"reset": true}.
 bool parse_leaf(const Field& f, const gjson& v, const uint8_t* original, uint8_t* out, bool* reset, std::string* err);
 // While a LenientRefs stands, this thread's parse_leaf writes a reference whose target's type it cannot confirm and says so in
-// RefSay instead of refusing it (a data rule warns). warning: what looks wrong; note: what nothing can check.
+// RefSay instead of refusing it (a data rule warns). warning: what looks wrong, and then: what comes of it once it is written;
+// note: what nothing can check. brief: only whether there is one, not what (the types that have the GUID are all of them asked).
 struct RefSay {
-    std::string warning, note;
+    std::string warning, then, note;
+    bool brief = false;
 };
 inline RefSay*& ref_say() {
     thread_local RefSay* say = nullptr;
@@ -214,6 +216,16 @@ struct LenientRefs {
     explicit LenientRefs(RefSay* s) : was(ref_say()) { ref_say() = s; }
     ~LenientRefs() { ref_say() = was; }
     LenientRefs(const LenientRefs&) = delete;
+};
+// The mod whose definition is being applied on this thread, for such a line: a definition's values name only the definition.
+struct DefiningMod {
+    static std::string& name() {
+        thread_local std::string mod;
+        return mod;
+    }
+    explicit DefiningMod(const std::string& mod) { name() = mod; }
+    ~DefiningMod() { name().clear(); }
+    DefiningMod(const DefiningMod&) = delete;
 };
 
 // ---- structural edits of a boot resource patch (gamedata_bootstruct.cpp) -----------------------------------------
@@ -411,6 +423,9 @@ void sequence_clone_entries(GRegistry& S, const uint8_t guid[16], const std::str
 // ============================================================================================= changes ==========
 // Applies one value (any JSON for a path) as owner's layer; fans out over [*] and struct objects. Returns the number
 // of leaves changed; *err collects problems.
+// The ids beside references this owner's rules named so far are values like any now: what its next rule's reference writes takes
+// them again (a clone definition derived from another: one owner, source and sequence number for both).
+void forget_named_ids(KilnOwner owner);
 void forget_added(KilnOwner owner, uintptr_t header);  // a config list goes back to what the game has: this owner's added elements are not kept for it
 uint32_t apply_value(KilnOwner owner, uint64_t seq, uint32_t section, const GEntry& e, const std::string& path,
                      const gjson& value, const std::string& source, std::vector<std::string>* errs);

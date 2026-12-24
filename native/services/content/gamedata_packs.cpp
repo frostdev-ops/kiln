@@ -65,7 +65,8 @@ struct NamedId {
     std::string source;
 };
 std::map<std::pair<KilnOwner, uintptr_t>, NamedId> g_named_ids;
-std::set<std::string> g_said_refs;  // what a reference's target was warned about, once per rule, place and GUID
+std::set<std::string> g_said_refs;  // what a reference's target was warned about, once per rule (code: per mod), type and GUID
+std::set<std::pair<std::string, std::string>> g_unconfirmed;  // (type, GUID): targets a rule's value named that Kiln could not confirm
 
 // config adds: (owner, header) -> the configs this owner adds to that array, in order
 struct Added {
@@ -398,15 +399,35 @@ bool drop_adds(KilnOwner owner, uintptr_t header) {
 }
 
 // parse_leaf as a rule's or a code write's value takes it: a reference whose target Kiln cannot confirm is taken, and kiln.log
-// says so once (`where`: the entry and path).
-bool parse_rule_leaf(const Field& f, const gjson& value, const uint8_t* orig, uint8_t* out, bool* reset, std::string* err,
-                     const std::string& source, const std::string& where) {
+// says so once a rule, or once a mod for code (`where`: the first entry and path it is on). *keep: not this one, a joined server's
+// value whose target this game lacks (the mod is not here): the game's own stays, as before a target was taken unconfirmed.
+bool parse_rule_leaf(KilnOwner owner, uint64_t seq, const Field& f, const gjson& value, const uint8_t* orig, uint8_t* out, bool* reset,
+                     bool* keep, std::string* err, const std::string& source, const std::string& where) {
+    *keep = false;
+    if (parse_leaf(f, value, orig, out, reset, err)) {
+        if (f.ref && value.is_string() && !g_unconfirmed.empty()) g_unconfirmed.erase({f.type_name, guid_text(out)});
+        return true;
+    }
+    if (!f.ref) return false;
+    auto parse = [&](RefSay* say) {
+        const LenientRefs lenient(say);
+        return parse_leaf(f, value, orig, out, reset, err);
+    };
     RefSay say;
-    const LenientRefs lenient(&say);
-    if (!parse_leaf(f, value, orig, out, reset, err)) return false;
-    if (const std::string& text = say.warning.empty() ? say.note : say.warning;
-        !text.empty() && g_said_refs.insert(source + "|" + where + "|" + guid_text(out)).second)
-        logf(say.warning.empty() ? KILN_LOG_INFO : KILN_LOG_WARN, "gamedata: %s: %s: %s", source.c_str(), where.c_str(), text.c_str());
+    say.brief = true;
+    if (!parse(&say)) return false;
+    const std::string guid = guid_text(out);
+    g_unconfirmed.insert({f.type_name, guid});
+    if (say.warning.empty() && say.note.empty()) return true;
+    const bool sync = is_sync_seq(seq), code = seq & kCodeSeq;
+    *keep = sync && !say.warning.empty();
+    if (!g_said_refs.insert((code ? std::to_string(owner) : source) + "|" + f.type_name + "|" + guid).second) return true;
+    say = {};
+    parse(&say);
+    const std::string text = say.warning.empty() ? say.note : say.warning + (sync ? ": this game keeps its own there" : say.then);
+    const std::string& mod = DefiningMod::name();
+    logf(say.warning.empty() ? KILN_LOG_INFO : KILN_LOG_WARN, "gamedata: %s%s: %s: %s", source.c_str(),
+         mod.empty() ? "" : (" (mod " + mod + ")").c_str(), where.c_str(), text.c_str());
     return true;
 }
 
@@ -442,8 +463,9 @@ bool add_config(KilnOwner owner, uint64_t seq, uint32_t section, const GEntry& e
     const uintptr_t at = rs[0].node.addr + f.offset;
     uint8_t orig[16], b[16];
     original_bytes(at, f.bytes, orig);  // the config's own value (the exemplar's): an op is computed on it, as on a game value
-    bool reset = false;
-    if (!parse_rule_leaf(f, value, orig, b, &reset, err, source, e.name + "." + r.path)) return false;
+    bool reset = false, keep = false;
+    if (!parse_rule_leaf(owner, seq, f, value, orig, b, &reset, &keep, err, source, e.name + "." + r.path)) return false;
+    if (keep) return true;
     const std::string prefix = r.path.substr(0, r.path.size() - (config_name(r.add_id).size() + (r.add_rest.empty() ? 0 : r.add_rest.size() + 1)));
     std::string ppath = prefix;
     if (!ppath.empty() && ppath.back() == '.') ppath.pop_back();
@@ -775,6 +797,10 @@ void forget_added(KilnOwner owner, uintptr_t header) {
     g_added_exact.erase({owner, header});
 }
 
+void forget_named_ids(KilnOwner owner) {
+    std::erase_if(g_named_ids, [&](const auto& k) { return k.first.first == owner; });
+}
+
 KilnOwner internal_owner() { return g_internal; }
 std::string slot_path(int32_t field) {
     return field >= 0 && static_cast<size_t>(field) < g_paths.size() ? g_paths[static_cast<size_t>(field)] : "?";
@@ -865,10 +891,14 @@ uint32_t apply_value(KilnOwner owner, uint64_t seq, uint32_t section, const GEnt
         const uintptr_t at = r.node.addr + f.offset;
         uint8_t orig[16], b[16];
         original_bytes(at, f.bytes, orig);
-        bool reset = false;
+        bool reset = false, keep = false;
         std::string perr;
-        if (!parse_rule_leaf(f, value, orig, b, &reset, &perr, source, e.name + "." + r.path)) {
+        if (!parse_rule_leaf(owner, seq, f, value, orig, b, &reset, &keep, &perr, source, e.name + "." + r.path)) {
             errs->push_back(std::string(section_name(section)) + " " + e.name + "." + r.path + ": " + perr);
+            continue;
+        }
+        if (keep) {
+            ++n;
             continue;
         }
         // a leaf value, and the ids that follow it below: no path is resolved through them (store_layout_pending). What
@@ -923,20 +953,28 @@ uint32_t apply_value(KilnOwner owner, uint64_t seq, uint32_t section, const GEnt
         std::string id_path;
         Field idf;
         uintptr_t ia = 0;
-        if (f.ref && resolve_beside_id(R, section, e, r, f, &id_path, &idf, &ia) && !named_id(owner, ia, seq, reset ? nullptr : &source)) {
-            if (reset) {
+        const bool type_id = is_logic_entity_type_field(f, r);
+        if (f.ref && resolve_beside_id(R, section, e, r, f, &id_path, &idf, &ia)) {
+            // On a joined client the server's document says what an id is, as a number wherever it is not the game's (gd_export): one it
+            // names stays, whatever the section, and one it does not name is the game's there (an older Kiln's server, where few ids
+            // followed). Only one that is never sent, or that followed before 0.2.0-dev.33.32 on every Kiln, is made here; the
+            // game's own comes back with the game's reference ({"mul": 1}).
+            bool stays = false;
+            if (!is_sync_seq(seq)) stays = named_id(owner, ia, seq, reset ? nullptr : &source);
+            else if (std::memcmp(b, orig, 16) != 0)
+                stays = named_id(owner, ia, seq, nullptr) || !(type_id || identity_field(last_name(id_path)) || beside::followed_before(id_path));
+            if (!stays && reset) {
                 store_drop(owner, ia);
-            } else {
-                uint8_t was[16], id_was[16], ib[16] = {};
-                original_bytes(at, f.bytes, was);
+            } else if (!stays) {
+                uint8_t id_was[16], ib[16] = {};
                 original_bytes(ia, idf.bytes, id_was);
                 uint32_t old = 0;
                 std::memcpy(&old, id_was, 4);
-                const uint32_t id = beside::value(b, was, old);
+                const uint32_t id = beside::value(b, orig, old);
                 std::memcpy(ib, &id, 4);
                 g_named_ids.erase({owner, ia});  // written over: no longer a value some rule named
                 // a logic entity type's id is not sent by the content sync (the type brings it)
-                if (put(owner, seq, section, e, id_path, idf, ia, ib, source) && is_logic_entity_type_field(f, r)) g_info[ia].follow = true;
+                if (put(owner, seq, section, e, id_path, idf, ia, ib, source) && type_id) g_info[ia].follow = true;
             }
         }
         if (section == KILN_GD_SEQUENCES && last_name(r.path) == "time" && r.path.find("events[") != std::string::npos) {
@@ -967,8 +1005,16 @@ bool reset_path(KilnOwner owner, uint32_t section, const GEntry& e, const std::s
                     any = store_drop(owner, ia) || any;
                 continue;
             }
-            enumerate(R.root, root_of(section, e), r.path, 100000, [&](const std::string&, const Node& n, const Field& lf) {
+            enumerate(R.root, root_of(section, e), r.path, 100000, [&](const std::string& at, const Node& n, const Field& lf) {
                 any = store_drop(owner, n.addr + lf.offset) || any;
+                // its id too: a list of references keeps them in a list of their own beside it (perkReferences, perkIds)
+                std::vector<Resolved> one;
+                std::string none, id_path;
+                Field idf;
+                uintptr_t ia = 0;
+                if (lf.ref && resolve(R.root, root_of(section, e), at, &one, &none) && one.size() == 1 && one[0].node.t &&
+                    resolve_beside_id(R, section, e, one[0], lf, &id_path, &idf, &ia) && !named_id(owner, ia, 0, nullptr))
+                    any = store_drop(owner, ia) || any;
             });
         }
     }
@@ -1208,7 +1254,7 @@ uint32_t gd_pack_rollback(KilnOwner owner) {
 void gd_owner_gone(KilnOwner owner) {
     for (auto it = g_added.begin(); it != g_added.end();) it = it->first.first == owner ? g_added.erase(it) : std::next(it);
     std::erase_if(g_added_exact, [&](const auto& k) { return k.first == owner; });
-    std::erase_if(g_named_ids, [&](const auto& k) { return k.first.first == owner; });
+    forget_named_ids(owner);
     const std::string ot = owner_text(owner);
     std::vector<const External*> xs;
     {
@@ -2131,6 +2177,12 @@ uint32_t gd_export(gjson& doc, uint32_t kinds) {
         gjson& body = doc[item_ref ? "itemdata" : section_name(sec)][entry_key(sec, *e)];
         if (!body.contains("@name")) body["@name"] = e->name;
         if (item_ref) body["@refs"] = true;
+        // a target Kiln could not confirm: Kiln before 0.2.0-dev.33.32 refuses it, and with it the whole state. The server sends what
+        // is listed here apart, where such a client does not look (Kiln.Content UncheckedReferences.cs)
+        const auto unchecked = [&](const std::string& path, const Field& f, const uint8_t* b) {
+            if (f.ref && !g_unconfirmed.empty() && g_unconfirmed.count({f.type_name, guid_text(b)}))
+                doc["@unchecked"][item_ref ? "itemdata" : section_name(sec)][entry_key(sec, *e)].push_back(path);
+        };
         if (s.sub == kSubUi) {  // a whole list of rows: the receiver makes the same list
             int32_t crel = 0;
             uint32_t cn = 0;
@@ -2186,12 +2238,15 @@ uint32_t gd_export(gjson& doc, uint32_t kinds) {
                 uint32_t id = 0;
                 uint8_t b[16] = {};
                 if (!idf || !vf || !rdv(d + idf->offset, id) || !leaf_of(vf->type(), &lf) || !rd(d + vf->offset + lf.offset, b, lf.bytes)) continue;
-                body[(prefix.empty() ? "" : prefix + ".") + config_name(id)] = leaf_json(lf, b, true);
+                const std::string path = (prefix.empty() ? "" : prefix + ".") + config_name(id);
+                body[path] = leaf_json(lf, b, true);
+                unchecked(path, lf, b);
                 ++n;
             }
             return;
         }
         body[key] = leaf_json(si.f, s.current, true);
+        unchecked(key, si.f, s.current);
         ++n;
     });
     return n;
@@ -2321,6 +2376,7 @@ void changes_world_reset() {
     g_shared_of.clear();
     g_added_exact.clear();
     g_named_ids.clear();
+    g_unconfirmed.clear();
     g_list_copies.clear();
     g_list_failed.clear();
     g_ui_lists.clear();
