@@ -93,6 +93,11 @@ public sealed partial class Villager
     public VillagerState State => World.TryRead<byte>(Entity, "DynamicActiveNpcState", out var s) ? (VillagerState)s : VillagerState.Invalid;
     /// <summary>Where it stands, null when it is gone.</summary>
     public WorldPosition? Position => World.Position(Entity);
+    /// <summary>The animation graph this villager uses (the one its template names, which a data rule can change), as this
+    /// server serves it: whose it is, its hash, and whether it enters a state (<see cref="AnimationGraphInfo.Enters"/>). Null:
+    /// it is gone, it has none, or this cannot be told here. Since 0.2.0-dev.33.32.</summary>
+    [ServerOnly, TickThreadOnly]
+    public AnimationGraphInfo? AnimationGraph => VillagerMoves.GraphOfVillager(Entity);
     /// <summary>A <see cref="Follow"/> is running for it (false for a <see cref="Stay"/>).</summary>
     public bool IsFollowing => Villagers.IsFollowing(Entity);
 

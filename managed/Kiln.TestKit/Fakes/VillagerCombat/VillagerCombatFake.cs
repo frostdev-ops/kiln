@@ -198,7 +198,7 @@ internal sealed class VillagerCombatState : IVillagerCombatGame
     // The build's own rule without a game: a style without moves that land on a villager (greatsword and hammer in this
     // build) is refused with VillagerMoves' words; the others play (the villager graph's merge is assumed, as in a start with
     // bodies) with their arsenal's fixed id.
-    public string? Moves(VillagerFightStyle style, out Guid arsenal)
+    public string? Moves(EntityId villager, VillagerFightStyle style, out Guid arsenal)
     {
         var s = VillagerMoves.At((int)style);
         arsenal = s is { Landing.Count: > 0 } ? s.Arsenal : Guid.Empty;

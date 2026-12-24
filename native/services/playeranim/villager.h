@@ -38,6 +38,10 @@ struct VillagerMergeResult {
 // merge takes as missing from every type (as kiln.playeranim's own merge has it).
 VillagerMergeResult merge_villager(const Bytes* villager, const Bytes* player, const TypeDb& types, const std::string& missing_field = std::string());
 
+// The state-input ids an animation graph compares (usedInputIds), sorted, once each. Throws when the bytes are not such a graph
+// with these types.
+std::vector<uint32_t> graph_entered_ids(const Bytes& graph, const TypeDb& types);
+
 // Rule 3: FNV-1a-32 of "kiln.villager.<role>".
 uint32_t villager_node_id(std::string_view role);
 

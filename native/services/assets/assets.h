@@ -485,6 +485,7 @@ void store_composed_by(const KilnAssetKey* key, KilnStr mods, uint32_t again);  
 uint32_t store_serves(KilnOwner owner, const KilnAssetKey* key);               // and serves
 std::string store_registry_json();
 std::string store_registry_entry(const std::string& asset_id);  // one entry's JSON, "" when it has no layer
+std::string store_registry_entry(const KilnAssetKey& key);         // the same for a resource's key (kiln_assets_internal.h)
 uint64_t store_registry_generation();                             // moves with every change of a layer
 namespace reg { struct Snapshot; }
 std::shared_ptr<const reg::Snapshot> store_registry_snapshot();  // the built entries (cached per generation)

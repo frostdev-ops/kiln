@@ -672,6 +672,12 @@ timeout.
   `assets.json` entry for it is refused at boot with a kiln.log line naming the key, and `Assets.Override` /
   `Assets.Register` throw `ArgumentException`. Add states in `assets/player-states.json` instead
   ([playeranim.md](playeranim.md)). `KILN_ASSET_PUT_PIN` is for native services only; kiln.playeranim is its one caller.
+- **The villagers' graph** (`402df515-5965-4b01-a17b-17d482a91af4`) is not reserved: a mod may serve its own copy of it.
+  Since 0.2.0-dev.33.32 kiln.playeranim makes its merge from the served bytes and pins it. The pin is taken over the mod's
+  copy because it was made from the copy served at that moment (a pin made from anything else is refused as before); the mod's
+  registration stays beneath it, and Registry Conflicts does not call the two rivals. The pin is there only in a start where
+  a mod uses villager combat or villager states. In such a start the graph is settled before play, so a mod brings its own
+  copy as a file of its package, not with `Assets.Override` from code: that one comes after the pin and is refused.
 - **No save impact**: nothing is written to the game's files or the save; mod resources exist only while the mod runs.
   A removed mod's resources come off; items that referenced only a mod's resources fall back to the vanilla look/name.
 - The merged content map the game is handed, and the per-type key lists it is given, are kept for the session: the game holds on to them.

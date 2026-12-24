@@ -43,7 +43,7 @@ FORMAT = 1
 SYNC_FADE = 0.1  # seconds: a longer blendIn on a pose with "sync" is said (the legs stand still that long); without the key it has no fade
 FILE_NAME = "player-states.json"
 TOP_KEYS = ("format", "states")
-STATE_KEYS = ("clip", "like", "blendIn", "loop", "speed", "kind", "blend", "timed", "sync")
+STATE_KEYS = ("clip", "like", "blendIn", "loop", "speed", "kind", "blend", "timed", "sync", "villagers")
 BLEND_KEYS = ("input", "clips", "smoothing", "circular")
 NAME_MAX = 64  # characters (Unicode code points)
 BLEND_MAX = 5.0  # seconds known to work; longer blends warn, never refuse
@@ -138,7 +138,7 @@ class State:
         self.guid = state_guid(mod, name)
         self.id = fnv_guid(self.guid)
         self.kind = self.machine = None
-        self.pose = self.timed = self.sync = False
+        self.pose = self.timed = self.sync = self.villagers = False
         self.blend = None
         self.status = self.reason = None
         self.warnings = []
@@ -178,6 +178,8 @@ class State:
             out["start"] = f"0x{start_id(self.id):08x}"
         if self.sync:
             out["sync"] = True
+        if self.villagers:
+            out["villagers"] = True
         if self.warnings:
             out["warnings"] = list(self.warnings)
         return out
@@ -354,6 +356,11 @@ def _check_state(st, value):
             problems.append("speed: a number above 0 (a float32)")
         else:
             st.speed = f32(v)
+    if "villagers" in d:
+        if not isinstance(d["villagers"], bool):
+            problems.append("villagers: true or false")
+        else:
+            st.villagers = d["villagers"]
     return problems
 
 

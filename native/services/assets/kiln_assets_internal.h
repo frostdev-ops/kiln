@@ -39,6 +39,11 @@
  * read for its next build asks first: after a 1, its next put on this thread without a new read replaces that copy where it
  * stands. Not a read (kiln_assets.h KILN_ASSET_PUT_GAME_LAYOUT): the next put compares as before.
  * Any thread; takes the store's lock; never throws.
+ *
+ * registry_entry(key, out, cap, out_len) (appended in 0.2.0-dev.33.32; check header.size): registry_json's entry of one
+ * resource alone, built from that key's registrations (registry_json builds, and its reader parses, every entry of every mod).
+ * As registry_json: *out_len without the 0 at the end, KILN_ERR_BUFFER_TOO_SMALL when cap is not above it. KILN_ERR_NOT_FOUND:
+ * no owner has a layer of the key, the game's own is served. Any thread; takes the store's lock.
  */
 #pragma once
 #include <stddef.h>
@@ -70,6 +75,7 @@ typedef struct KilnAssetsInternalApi {
     uint32_t(KILN_CALL* sound_take)(const uint8_t* sound_guid); /* 16 bytes; 0.2.0-dev.33.27 */
     void(KILN_CALL* composed_by)(const KilnAssetKey* key, KilnStr mods, uint32_t again); /* KILN_ASSETS_AGAIN_*; 0.2.0-dev.33.32 */
     uint32_t(KILN_CALL* serves)(KilnOwner owner, const KilnAssetKey* key); /* 0.2.0-dev.33.32 */
+    KilnResult(KILN_CALL* registry_entry)(const KilnAssetKey* key, char* out, size_t cap, size_t* out_len); /* 0.2.0-dev.33.32 */
 } KilnAssetsInternalApi;
 
 #ifdef __cplusplus

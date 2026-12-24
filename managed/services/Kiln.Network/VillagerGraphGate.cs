@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Client and server have to serve the same villager animation graph (since 0.2.0-dev.31.33, villager combat): a fighting villager's
 // sequences, run on the server, send state ids every client's copy of the villager graph must enter the same way. Each side's
-// kiln.playeranim merges the player's combat machines into the villager graph in a start with villager combat bodies, and hashes
-// what it serves (kiln_playeranim.h, villager_graph_hash). HELLO and WELCOME carry that hash; a server with the merge refuses a client
+// kiln.playeranim merges the player's combat machines into the villager graph in a start with villager combat bodies or with mods'
+// states for villagers (since 0.2.0-dev.33.32), and hashes what it serves (kiln_playeranim.h, villager_graph_hash). HELLO and WELCOME carry that hash; a server with the merge refuses a client
 // without it or with another one, as PlayerGraphGate does for the player's graph. A server without it (the game's own villager graph)
 // lets a client with it in: the server never sends a villager a combat state id, and the villager's own states are the same bytes in
 // both graphs, so a player who has a villager combat mod for his own worlds is not kept off other servers (a log line says so). A side
@@ -64,13 +64,13 @@ internal static unsafe class VillagerGraphGate
         if (server == client || server == GameHash) return null;
         var serverPart = server == GameHash ? "the server's villagers have the game's own animations" : "the server's villagers fight with the player's moves";
         var clientPart = client == GameHash ? "yours have the game's own" : server == GameHash ? "yours fight with the player's moves" : "yours have them merged differently";
-        return $"This server's villager animations don't match your game's: {serverPart}, {clientPart} (a mod with villager combat, " +
-               "or another version of it or of the game). Join with the same mods, and restart if you just changed them.";
+        return $"This server's villager animations don't match your game's: {serverPart}, {clientPart} (a mod with villager combat " +
+               "or villager animations, or another version of it or of the game). Join with the same mods, and restart if you just changed them.";
     }
 
     /// <summary>A client with the merge on a server without it (let in): what the log says; null otherwise.</summary>
     internal static string? Note(string server, string client) =>
         server == GameHash && client != GameHash
-            ? $"its game has villager combat's moves in the villager graph ({client}); this server's villagers don't fight with them, so it is let in"
+            ? $"its game has villager combat's moves or a mod's villager animations in the villager graph ({client}); this server's villagers don't use them, so it is let in"
             : null;
 }

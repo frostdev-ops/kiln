@@ -132,7 +132,8 @@ falls back to it). In this build:
 
 `Fight` and `Order` ask first: a style whose moves cannot play here (one refused above, or a start whose villager graph did
 not get the player's combat moves: `anim.villager_states`) is `NotCombatReady` with the reason, and nothing changes (a
-fighter keeps his fight). The villager graph holds every style whenever a body was made, so this build does not check a
+fighter keeps his fight). Since 0.2.0-dev.33.32 the graph judged is the one that villager uses (`Villager.AnimationGraph`: a data
+rule can point its template at another), and the reason names the state it does not enter. The villager graph holds every style whenever a body was made, so this build does not check a
 style against the `Styles` of the villager's own block.
 
 `VillagerCombat` styles supply attack moves only and do not spawn a weapon mesh of their own. To draw a held weapon or
@@ -173,7 +174,8 @@ A value the game cannot hold (negative, not finite, beyond a float, `AttackFrom`
 range give his brain its own values back.
 
 The villager graph has the player's melee moves only: a bow or staff sequence played on him runs its events but has no
-pose of its own in this build (docs/re/villager-ranged.md §4).
+pose of its own in this build (docs/re/villager-ranged.md §4). Since 0.2.0-dev.33.32 a mod can add a state of its own for
+villagers ([animations.md](../modding/animations.md#for-villagers-too)).
 
 ### Choosing each attack
 

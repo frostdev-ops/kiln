@@ -3,7 +3,7 @@
 // tools' harvest swings, Abilities.HarvestSequenceOf of the T1 and T7 axe and pickaxe, and (a control) the tool combat chain that
 // already animates. While each plays, every tick, his ServerAnimationGraphInput is read: the state id the game asks his graph for
 // (animationStateId) and the WantsToMove bool the pickaxe's MineOre pose selects on. Each id seen is checked against the served
-// villager graph (PlayerAnimStates.VillagerEnters, internal, by reflection), with his actor state bits Grounded, Mining and
+// villager graph (PlayerAnimStates.VillagerEnters, by reflection: internal before 33.32), with his actor state bits Grounded, Mining and
 // InRangeCombat (Actor.currentState; the chop requires Grounded, MineOre needs Mining and not InRangeCombat). Then three diagnostics:
 // Mine_Chop_Tree_Interaction3 (no trigger requirement, the same states as the chop), the chop with Grounded written on him, and
 // the pickaxe swing with Mining written on him (does the game's Mining -> MineOre run for a villager).
@@ -59,10 +59,10 @@ public sealed class VillagerHarvestProbeMod : Mod
     // PlayerAnimStates' internal villager contract (Kiln.PlayerAnim), by reflection: a lab probe only
     private static Type? Anim => AppDomain.CurrentDomain.GetAssemblies().Select(a => a.GetType("Kiln.PlayerAnimStates")).FirstOrDefault(t => t != null);
     private static object? Internal(string name) =>
-        Anim?.GetProperty(name, BindingFlags.Static | BindingFlags.NonPublic)?.GetValue(null);
+        Anim?.GetProperty(name, BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)?.GetValue(null);
     private static string Enters(uint id)
     {
-        var m = Anim?.GetMethod("VillagerEnters", BindingFlags.Static | BindingFlags.NonPublic);
+        var m = Anim?.GetMethod("VillagerEnters", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
         return m is null ? "?" : (bool)m.Invoke(null, [id])! ? "enters" : "NOT entered";
     }
 

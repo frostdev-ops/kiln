@@ -54,4 +54,16 @@ public sealed class VillagerGraphGateTests
         Assert.Null(VillagerGraphGate.Note(new Dictionary<string, string>()));
         Assert.Equal(Game, VillagerGraphGate.Properties()[VillagerGraphGate.KeyHash]);
     }
+
+    [Fact]
+    public void Mods_villager_states_change_the_hash_and_the_join_is_refused()
+    {
+        // the merge without and with a mod's state for villagers (native/services/playeranim/tests): two different graphs
+        const string combatOnly = "5df66bcf97328fa8", withStates = "d1b2b3b5eec641e1";
+        Assert.Null(VillagerGraphGate.Describe(withStates, withStates));
+        foreach (var client in new[] { Game, combatOnly })
+            Assert.Contains("or villager animations", VillagerGraphGate.Describe(withStates, client));
+        Assert.Contains("yours have them merged differently", VillagerGraphGate.Describe(combatOnly, withStates));
+        Assert.Contains("a mod's villager animations", VillagerGraphGate.Note(Game, withStates));
+    }
 }
