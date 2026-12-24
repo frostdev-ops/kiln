@@ -4,6 +4,7 @@ graph and a small player-like graph written with kfc.animgraph.Nodes and the bun
 decoded and checked rule by rule. With KILN_VILLAGER_GRAPH and KILN_PLAYER_GRAPH (the game's two graphs, read by path; KILN_TYPES: a type
 dump of the game's exe, else the bundled layouts) the real-graph case runs too. `python3 -m unittest discover -s tools/animcook/tests -p test_villagergraph.py`."""
 import copy
+import json
 import os
 import sys
 import unittest
@@ -13,7 +14,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.path[:0] = [str(ROOT), str(ROOT.parent / "kfc"), str(ROOT.parent / "modelcook")]
 
-from anicook import graphgen as G, playergraph as PG, villagergraph as VG  # noqa: E402
+from anicook import graphgen as G, playergraph as PG, playerstates as PS, villagergraph as VG  # noqa: E402
 from kfc import animgraph as A  # noqa: E402
 from kfc.blob import Decoder  # noqa: E402
 from kfc.blobwrite import Encoder  # noqa: E402
@@ -661,6 +662,79 @@ class Off(Base):
 
 @unittest.skipUnless(os.environ.get("KILN_VILLAGER_GRAPH") and os.environ.get("KILN_PLAYER_GRAPH"),
                      "KILN_VILLAGER_GRAPH and KILN_PLAYER_GRAPH (the game's two graphs) are unset")
+def clip_facts(_guid):
+    """Every clip of the states' tests: on one skeleton, no root motion (a pose takes it)."""
+    return {"hierarchyHash": 0x1122334455667788, "jointCount": 102, "fps": 30, "frameCount": 45, "loop": False, "rootMotion": False, "sequences": True}
+
+
+def mod_states(states, mod="m"):
+    """The text a mod's player-states.json has and its parsed states."""
+    text = json.dumps({"format": 1, "states": states})
+    return text, PS.parse(text, mod, "both", "mod")
+
+
+def villager_state(like, **kw):
+    return dict({"clip": "a", "like": like, "villagers": True}, **kw)
+
+
+class States(Base):
+    """Mods' states with "villagers", merged on top of the combat merge (playergraph.merge with villagers=True)."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.combat, rep = VG.merge(cls.vraw, cls.praw, TYPES)
+        assert rep["graph"] == "merged", rep
+
+    def states(self, states):
+        out, rep = PG.merge(self.combat, TYPES, [mod_states(states)[1]], clip_facts, villagers=True)
+        return out, rep, {s["name"]: s for s in rep["states"]}
+
+    def node(self, value, nid):
+        return next(n["value"] for n in value["nodeDefinitions"] if n["value"]["id"]["value"] == nid)
+
+    def machine_named(self, value, name):
+        return next(n["value"] for n in value["nodeDefinitions"] if n["value"]["type"] == "StateMachine" and n["value"]["debugName"] == name)
+
+    def names(self, value, machine):
+        return [self.node(value, x["value"])["debugName"] for x in self.machine_named(value, machine)["states"]]
+
+    def test_a_state_like_an_attack_joins_its_machine_and_the_wrappers_list(self):
+        out, rep, by = self.states({"swing": villager_state("Attack_st1_01")})
+        self.assertEqual((rep["graph"], by["swing"]["status"]), ("merged", "live"), rep)
+        value = decode(out)
+        self.assertIn("m.swing", self.names(value, "SM_Attack_Sword_Shield_FullBody"))
+        entered = VG.entry_ids(out, TYPES)
+        self.assertIn(int(by["swing"]["id"], 16), entered)
+        self.assertTrue(set(VG.entry_ids(self.combat, TYPES)) < set(entered))
+        # the list on which Main enters Combat takes the id too: without it no villager would get as far as the machine
+        lists = [n["value"] for n in value["nodeDefinitions"] if n["value"]["id"]["value"] == VG.node_id("list")]
+        self.assertEqual(len(lists), 1)
+        self.assertIn(int(by["swing"]["id"], 16), {x["value"] for x in lists[0]["values"]})
+
+    def test_the_block_and_sm_main_are_the_combat_machine(self):
+        out, rep, by = self.states({"guard": villager_state("Block_FullBody"), "guard2": villager_state("SM_Main/Block_FullBody")})
+        self.assertEqual({n: s["status"] for n, s in by.items()}, {"guard": "live", "guard2": "live"}, rep)
+        self.assertEqual({s["machine"] for s in by.values()}, {VG.NAME})
+
+    def test_a_pose_like_parry_goes_beside_the_hit(self):
+        out, rep, by = self.states({"draw": villager_state("Parry_FullBody", kind="pose")})
+        self.assertEqual((by["draw"]["status"], by["draw"]["machine"]), ("live", VG.NAME), rep)
+
+    def test_neighbours_are_judged_on_the_villagers_graph(self):
+        out, rep, by = self.states({"a": villager_state("Run"), "b": villager_state("Stun_Start_FullBody"), "c": villager_state("Nothing_At_All"),
+                                    "d": villager_state("Hit_FullBody"), "e": villager_state("Attack_st1_01")})
+        self.assertEqual({n: s["status"] for n, s in by.items()}, {"a": "refused", "b": "refused", "c": "refused", "d": "refused", "e": "live"}, rep)
+        for n in ("a", "b", "d"):
+            self.assertIn("cannot be a neighbour in the villagers' graph", by[n]["reason"])
+        self.assertIn("no state of the villagers' graph has that name", by["c"]["reason"])
+
+    def test_refused_states_leave_the_combat_graph(self):
+        out, rep, by = self.states({"c": villager_state("Nothing_At_All")})
+        self.assertIsNone(out)
+        self.assertEqual(rep["graph"], "untouched", rep)
+
+
 class Game(unittest.TestCase):
     def test_real_graphs(self):
         import json

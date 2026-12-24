@@ -156,6 +156,7 @@ void villager_start() {
     reads = puts = 0;
     put_bytes.clear();
     g_graphs.clear();
+    g_vstates.clear();
     on_resources_ready(nullptr);
 }
 // kiln.assets' asset registry: one layer of a mod's, served, on the villager graph.
@@ -186,6 +187,7 @@ int enters_villager(uint32_t id) {
     uint32_t out = 9;
     return t_graph_enters(g.b.data(), id, &out) == KILN_OK ? static_cast<int>(out) : -1;
 }
+bool villager_state_tests(const std::string& cases, const std::string& types_json);
 bool villager_tests(const std::string& cases, const std::string& types_json) {
     villager_bin = slurp(cases + "/v1.bin");
     player_bin = slurp(cases + "/p1.bin");
@@ -1300,6 +1302,115 @@ Bytes joint_animation(const TypeDb& db) {
     return b;
 }
 
+// Mods' states with "villagers" in the villagers' graph, on top of the combat merge (test_villager.cpp holds the merged bytes to the
+// Python reference; here is what one start does with them).
+bool villager_state_tests(const std::string& cases, const std::string& types_json) {
+    villager_bin = slurp(cases + "/v1.bin");
+    player_bin = slurp(cases + "/p1.bin");
+    merged_bin = slurp(cases + "/m1.bin");
+    auto db = std::make_unique<TypeDb>();
+    std::string why;
+    const Bytes types_text = slurp(types_json);
+    if (merged_bin.empty() || !TypeDb::from_json(std::string(types_text.begin(), types_text.end()), db.get(), &why)) {
+        std::cout << "FAIL villager state fixtures: " << why << std::endl;
+        return false;
+    }
+    g_db = std::move(db);
+    clip_bin = joint_animation(*g_db);
+    clip_type = g_db->get(kJointAnim)->hash;
+    unserved.clear();
+    caps.header.size = sizeof caps;
+    caps.find = caps_find;
+    caps.report = caps_report;
+    g_caps = &caps;
+    assets.header.size = sizeof assets;
+    assets.resource_read = res_read;
+    assets.resource_put = res_put;
+    g_assets = &assets;
+    g_api = &api;
+    g_cfg = Config{};
+    g_folders.clear();
+    bool all = true;
+    auto say = [&](bool ok, const char* what) {
+        std::cout << (ok ? "PASS" : "FAIL") << " " << what << std::endl;
+        all = all && ok;
+    };
+    auto start = [&](const char* states, bool bodies) {
+        g_mods.clear();
+        g_mods.push_back(load_bytes(states, "m", std::string("both"), std::string("mod"), "player-states.json"));
+        g_states.clear();
+        body_row = bodies;
+        put_rc = KILN_OK;
+        villager_start();
+    };
+    auto status = [](const char* name) {
+        const auto it = g_vstates.find({"m", name});
+        return it == g_vstates.end() ? std::pair<uint32_t, std::string>{99, ""} : it->second;
+    };
+    const uint32_t swing = fnv_guid_text(derive("m", "state", "swing"));
+    const char* two = R"({"format":1,"states":{"swing":{"clip":"a","like":"Attack_st1_01","villagers":true},)"
+                      R"("run":{"clip":"a","like":"Run","villagers":true},"mine":{"clip":"a","like":"Attack_st1_01"}}})";
+    start(two, true);
+    say(g_vstate == KILN_PA_MERGED && puts == 1 && !put_bytes.empty() && put_bytes != merged_bin && t_villager_enters(swing) == 1 &&
+            t_villager_enters(fnv_guid_text(derive("m", "state", "mine"))) == 0 && std::string_view(t_villager_hash().ptr, 16) == graph_hash(put_bytes) &&
+            g_vreport["graphHash"] == graph_hash(put_bytes) && g_vreport["bytes"]["after"] == put_bytes.size(),
+        "villager states: a mod's state is in the put graph over the combat merge, the hash is that graph's");
+    say(status("swing").first == KILN_PA_LIVE && status("run").first == KILN_PA_REFUSED &&
+            status("run").second.find("cannot be a neighbour in the villagers' graph") != std::string::npos && status("mine").first == 99 &&
+            g_vreport["modStates"].size() == 2,
+        "villager states: live, refused with the reason, and a state without the key is not asked");
+    g_states = g_mods[0].states;
+    keep_states();
+    const auto kept = [](const char* name) {
+        for (const KilnPaState& k : g_kept)
+            if (std::string_view(k.name.ptr, k.name.len) == name) return k;
+        return KilnPaState{};
+    };
+    say(kept("swing").villagers == 1 && kept("swing").villager_status == KILN_PA_LIVE && kept("run").villager_status == KILN_PA_REFUSED &&
+            kept("run").villager_reason.len != 0 && kept("mine").villagers == 0 && kept("mine").villager_reason.len == 0,
+        "villager states: the lookup gives each state's status in the villagers' graph");
+    say(seen_villager().source == KILN_PA_SOURCE_KILN && enters_villager(swing) == 1, "villager states: graph_info and graph_enters see them");
+    // no combat bodies: the merge runs for the states alone
+    start(two, false);
+    say(g_vstate == KILN_PA_MERGED && puts == 1 && t_villager_enters(swing) == 1 && status("swing").first == KILN_PA_LIVE,
+        "villager states: without a combat body the graph is merged for them alone");
+    start(R"({"format":1,"states":{"run":{"clip":"a","like":"Run","villagers":true}}})", false);
+    say(g_vstate == KILN_PA_UNTOUCHED && puts == 0 && status("run").first == KILN_PA_REFUSED && t_villager_enters(swing) == 0 &&
+            std::string_view(t_villager_hash().ptr) == kZeroHash && rows["anim.villager_states"].first == KILN_CAP_AVAILABLE,
+        "villager states: with every one refused and no combat body the game's graph stays");
+    start(R"({"format":1,"states":{"run":{"clip":"a","like":"Run","villagers":true}}})", true);
+    say(g_vstate == KILN_PA_MERGED && puts == 1 && put_bytes == merged_bin, "villager states: with every one refused the combat merge is put unchanged");
+    // the put refused, and the merge off by config: unavailable with the reason
+    g_mods.clear();
+    g_mods.push_back(load_bytes(two, "m", std::string("both"), std::string("mod"), "player-states.json"));
+    put_rc = KILN_ERR_UNAVAILABLE;
+    villager_start();
+    say(g_vstate == KILN_PA_OFF && status("swing").first == KILN_PA_UNAVAILABLE && status("swing").second == g_voff_reason && t_villager_enters(swing) == 0,
+        "villager states: a refused put leaves them unavailable with the reason");
+    put_rc = KILN_OK;
+    g_cfg.villager = false;
+    villager_start();
+    say(status("swing").first == KILN_PA_UNAVAILABLE && status("swing").second.find("\"villager\": false") != std::string::npos,
+        "villager states: the config switch leaves them unavailable");
+    g_cfg = Config{};
+    // the numbers a villagers' pose reads are put into actors' places, also when the player's graph is not merged
+    g_state.store(KILN_PA_UNTOUCHED);
+    start(R"({"format":1,"states":{"sway":{"kind":"pose","like":"Parry_FullBody","villagers":true,"blend":{"input":"side","clips":{"1":"a","-1":"b"}}}}})", true);
+    g_states = g_mods[0].states;
+    use_numbers();
+    say(status("sway").first == KILN_PA_LIVE && numbers::status().numbers == 1 + g_creature_timed.size(), "villager states: a blending pose's number is one of the served ones");
+    g_mods.clear(); g_states.clear(); g_kept.clear(); g_vstates.clear();
+    g_vstate.store(KILN_PA_WAITING);
+    use_numbers();
+    body_row = false;
+    clip_bin.clear();
+    clip_type = 0;
+    g_caps = nullptr;
+    g_assets = nullptr;
+    g_db.reset();
+    return all;
+}
+
 void(KILN_CALL* deferred_ready)(void*) = nullptr;
 KilnResult defer_ready(void(KILN_CALL* fn)(void*), void*) {
     deferred_ready = fn;
@@ -1869,7 +1980,7 @@ int main(int argc, char** argv) {
     const bool manifest = t_mod_state(KilnStr{"a", 1}, KilnStr{"slash", 5}, &found) == KILN_OK && found.status == KILN_PA_REFUSED &&
         std::string_view(found.reason.ptr, found.reason.len).find("no \"id\"") != std::string::npos;
     std::cout << (manifest ? "PASS" : "FAIL") << " unreadable manifest uses folder identity and preserves the refusal" << std::endl;
-    const bool villager = argc >= 4 ? villager_tests(argv[2], argv[3]) : true;
+    const bool villager = argc >= 4 ? villager_tests(argv[2], argv[3]) && villager_state_tests(argv[2], argv[3]) : true;
     const bool playback_ok = playback_tests();
     // Multiple OnBoot poses from one mod must fold into a single ModStates entry so Merger does not refuse them as duplicates.
     g_mods.clear(); g_states.clear(); g_kept.clear(); g_errors.clear(); g_folders.clear(); g_dir_of.clear();
