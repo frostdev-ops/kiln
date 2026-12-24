@@ -563,7 +563,7 @@ int main() {
             for (const std::string& l : g_log) n += l.find(a) != std::string::npos;
             return n;
         };
-        const std::string two = "two mods replace the whole resource", more = "more resources are replaced whole";
+        const std::string two = "two mods replace the whole resource", more = "more resource(s) replaced whole";
         const size_t before = lines(two);
         const Key one = key("b0000000-0000-4000-8000-000000000001", item_type);
         g_game[one] = {4200, "G"};
@@ -610,6 +610,8 @@ int main() {
         check(logged(from, two, "\"Villager\""), "its name when it has one");
         g_fake_types = types_was;
         clear();
+        // 40 more at a start: 4 keys are named already, so 12 of them are, and the 28 others are counted
+        g_S = 0;
         for (int i = 0; i < 40; ++i) {
             char g[40];
             std::snprintf(g, sizeof g, "c0000000-0000-4000-8000-%012d", i);
@@ -618,8 +620,16 @@ int main() {
             put(mod_a, k, "A", KILN_ASSET_PUT_OVERRIDE);
             put(mod_b, k, "B", KILN_ASSET_PUT_OVERRIDE);
         }
-        check(lines(two) == 16 && lines(more) == 1,
-              "40 more: 16 lines in all, then one that says there are more: " + std::to_string(lines(two)) + " / " + std::to_string(lines(more)));
+        g_S = 1;
+        from = g_log.size();
+        on_resource_system_ready(1);
+        check(lines(two) == 16 && logged(from, "28 more resource(s)", "not named here"),
+              "16 lines in all, then how many more: " + std::to_string(lines(two)));
+        const Key late = key("c0000000-0000-4000-8000-000000000099", item_type);
+        g_game[late] = {4399, "G"};
+        over(mod_a, late, "A");
+        over(mod_b, late, "B");
+        check(lines(two) == 16 && lines(more) == 1, "a later one adds no line: " + std::to_string(lines(more)));
         clear();
     }
 

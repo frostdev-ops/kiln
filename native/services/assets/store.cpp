@@ -956,11 +956,14 @@ std::string resource_name(uint32_t type, const uint8_t* bytes, size_t size) {
 }
 
 // Two mods replacing one resource whole: one line per resource and start naming it, whose copy is served and whose is not, in
-// the asset registry's words; past kWholeLines only that there are more. Nothing is refused.
+// the asset registry's words; past kWholeLines one line with how many more (the start's count: they are all known at its bind).
+// Nothing is refused.
 constexpr size_t kWholeLines = 16;
 void log_whole() {
     static std::mutex said_mu;
     static std::unordered_set<Key, KeyHash> said;
+    static bool counted = false;
+    size_t more = 0;
     for (const Key& k : std::exchange(t_whole, {})) {
         struct Copy {
             KilnOwner owner;
@@ -1001,9 +1004,7 @@ void log_whole() {
             n = said.size();
         }
         if (n > kWholeLines) {
-            if (n == kWholeLines + 1)
-                LOGW("assets: more resources are replaced whole by two mods than the %zu named above: the launcher's Registry Conflicts "
-                     "names them all", kWholeLines);
+            ++more;
             continue;
         }
         const std::string name = resource_name(k.type, win->bytes, win->size);
@@ -1012,6 +1013,11 @@ void log_whole() {
              winner.c_str(), losers.c_str(),
              older ? "a new-SDK layer sits above old-SDK layers, whatever the load order" : "the later registration wins");
     }
+    if (!more) return;
+    std::lock_guard lock(said_mu);
+    if (!std::exchange(counted, true))
+        LOGW("assets: %zu more resource(s) replaced whole by two mods are not named here: the launcher's Registry Conflicts names "
+             "them all", more);
 }
 
 // Precedence (unchanged by provenance): the content snapshot serves, for each hash, the last registration of it in g_blobs, a
