@@ -920,7 +920,7 @@ void follow_tree_locked() {
     const KilnAssetsInternalApi* X = assets_internal();
     KilnAssetKey key{};
     std::memcpy(key.guid, g_key_guid, 16);
-    key.type = 0xe4b6994fu;  // keen::SkillTreeResource
+    key.type = 0xe4b6994fu;
     if (!X || X->serves(g_owner, &key)) return;
     A->resource_remove(g_owner, &key);
     g_served = false;
