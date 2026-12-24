@@ -834,19 +834,21 @@ def _blend_missing(g, types):
     return None
 
 
-def _accept(g, types, states, clip_facts, report):
+def _accept(g, types, states, clip_facts, report, rules=None):
     """Rules on each state alone, then between states, then per machine (rule 8). -> {machine id: (machine, [(state, neighbour)],
-    nested groups or None)} of what is left."""
+    nested groups or None)} of what is left. `rules`: (like -> state, state -> kind, neighbour) for a graph that is not the player's
+    (graphfrom.py)."""
+    find, kind_of, neighbour = rules or (resolve_like, support, Neighbour)
     neighbours = {}
     pending = []
     for st in sorted((s for s in states if s.status is None), key=PS.State.key):
-        found, why = resolve_like(g, st.like)
+        found, why = find(g, st.like)
         if why:
             st.refuse(why)
             continue
         L, M = found
         st.machine = M["debugName"]
-        kind, why = support(L, M)
+        kind, why = kind_of(L, M)
         if why:
             st.refuse(f"like {st.like!r}: {why}")
             continue
@@ -856,7 +858,7 @@ def _accept(g, types, states, clip_facts, report):
         st.kind = "pose" if st.pose else kind
         lid = L["id"]["value"]
         if lid not in neighbours:
-            neighbours[lid] = Neighbour(g, L, M, kind)
+            neighbours[lid] = neighbour(g, L, M, kind)
         nb = neighbours[lid]
         if nb.error:
             st.refuse(f"like {st.like!r} ({M['debugName']}/{L['debugName']}) cannot be a neighbour: {nb.error}")

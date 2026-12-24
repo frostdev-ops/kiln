@@ -38,6 +38,7 @@ from kfc.blob import Decoder
 from kfc.blobwrite import Encoder
 
 from . import blocks as B, clipops as CO, clips as C, cookpaths as CP, feet as F, graphgen as G, posestack as PS, retarget as RT, skeleton as K
+from . import graphfrom as FR, playergraph as PG
 from .gltfdoc import Doc
 
 TOOL = "animcook"
@@ -552,6 +553,42 @@ class Run:
         except (K.SkeletonError, RT.RetargetError, C.ClipError) as e:
             raise RecipeError(f"{st['gltf']}: {e}") from e
 
+    def clip_facts(self):
+        """playergraph's clip_facts over the clips this cook made, then the game's."""
+        game = PG.ClipFacts(self.t, (), self.k)
+        made = {c["guid"]: c for c in self.clips.values()}
+
+        def facts(guid):
+            if guid not in made:
+                return game(guid)
+            mine = {e["type"]: self.files[e["file"]] for e in self.entries if e["guid"] == guid}
+            if JOINT_ANIM not in mine:
+                return None
+            return dict(game._header(mine[JOINT_ANIM]), rootMotion=made[guid]["rootMotion"],
+                        sequences="keen::AnimationSequenceContainer" in mine)
+
+        return facts
+
+    def from_graph(self, name, st, sk):
+        """A graph step's "from" and "add" (graphfrom.py): the graph as the game that cooks has it, with the mod's states in it."""
+        where = f"graph {name}"
+        source = self.input_guid(st["from"], GRAPH)
+        value, warnings = FR.read_source(self.game(f"{where}, from {st['from']}"), self.t, source)
+        adds = FR.states(self.mod, st["add"])
+        mine = {n: c for n, c in self.clips.items() if c["skeleton"] == sk.guid or sk.source == "game"}
+        for s in adds:
+            if s.clip_ref.startswith("@"):
+                s.clip = self.input_guid(s.clip_ref, JOINT_ANIM).lower()
+            elif s.clip_ref in mine:
+                s.clip = mine[s.clip_ref]["guid"]
+            else:
+                raise RecipeError(f"{where}, state {s.name}: clip {s.clip_ref!r} is not made for its skeleton by an earlier step "
+                                  f"(has {', '.join(mine) or 'none'})")
+        info = FR.add_states(value, self.t, self.mod, adds, self.clip_facts(), len(sk.names))
+        info["warnings"] = warnings + info["warnings"]
+        info["from"] = source
+        return value, info
+
     def graph_step(self, st):
         name = st["name"]
         sk = self.skeleton_ref(st["skeleton"])
@@ -565,7 +602,10 @@ class Run:
             feet = F.read(st["feet"])
             if F.legs_of(feet, sk) is not None and st["skeleton"] not in self.legs_made:
                 raise RecipeError(f"graph {name}: feet: the joints don't hang on each other, and {st['skeleton']!r} is not a skeleton this recipe makes")
-        if "raw" in st:
+        if "from" in st:
+            value, info = self.from_graph(name, st, sk)
+            masks = []
+        elif "raw" in st:
             if st.get("flightRoles") is not None:
                 raise RecipeError(f"graph {name}: flightRoles require declared, cooked states")
             value = json.loads((self.dir / st["raw"]).read_text())
@@ -584,7 +624,7 @@ class Run:
             masks = comp.masks
             if st.get("flightRoles") is not None:
                 info["flightRoles"] = self.flight_roles(st, info["states"], comp.clips)
-        info["poses"], said, refused = PS.check(value, len(sk.names), raw="raw" in st)
+        info["poses"], said, refused = PS.check(value, len(sk.names), raw="raw" in st or "from" in st)  # the game's own nodes are not ours to refuse
         if refused:
             raise RecipeError(f"graph {name}: {said}")
         if said:
