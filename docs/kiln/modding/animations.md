@@ -923,40 +923,78 @@ refused, and another name fixes it.
 ### For villagers too
 
 Since 0.2.0-dev.33.32. The game's villagers on the player's skeleton use one graph of their own, not the player's. With
-`"villagers": true` (in code, `Villagers = true` in `Define` or `DefinePlayerPose`) Kiln adds your state to that graph too, on each player's and server's own
-machine, over its merge of the player's melee moves into it ([villager-moves.md](../services/villager-moves.md)). That
-merge runs when one of your states asks for it, also with no fighting villager in the start.
+`"villagers": true` (in code, `Villagers = true` in `Define` or `DefinePlayerPose`) Kiln adds your state to that graph too, on
+every machine that has your mod, over its own merge of the player's melee moves into it
+([villager-moves.md](../services/villager-moves.md)). That merge runs when one state asks for it, also in a start without a
+fighting villager.
 
-```json
-{ "format": 1, "states": {
-  "war-shout": { "clip": "shout", "like": "Attack_Sword_Shield_01", "villagers": true },
-  "kneel":     { "clip": "kneel", "like": "SM_Main/Parry_FullBody", "kind": "pose", "villagers": true } } }
-```
-
-`like` is looked up in the villagers' graph on its own, and it has less than the player's:
+`like` is looked up in the villagers' graph on its own, and that graph has less than the player's:
 
 | `like` | For villagers |
 |---|---|
 | a state of `SM_Attack_Unarmed_FullBody`, `SM_Attack_Sword_Shield_FullBody`, `SM_Attack_Greatsword_FullBody`, `SM_Attack_Hammer_FullBody` or `SM_Attack_Dual_Daggers_FullBody` | the same place |
 | `Block_FullBody` | the same place; `SM_Main/Block_FullBody` names it too |
 | a pose like `Parry_FullBody` | beside the villagers' hit state: they have no parry |
-| staff, wand, bow, jump attack, dodge, sneak, kick, overlays | refused for villagers; the player's graph still takes it |
+| staff, wand, bow, jump attack, dodge, sneak attack, kick, every overlay | no such place: refused for villagers, and the player's graph still takes it |
+
+An attack, a guard and a pose, whole. `assets/player-states.json`, with three clips of the mod's own cook:
+
+```json
+{
+  "format": 1,
+  "states": {
+    "war-shout":  { "clip": "shout", "like": "Attack_Sword_Shield_01", "villagers": true },
+    "high-guard": { "clip": "guard", "like": "Block_FullBody", "loop": true, "villagers": true },
+    "kneel":      { "clip": "kneel", "like": "SM_Main/Parry_FullBody", "kind": "pose", "villagers": true }
+  }
+}
+```
+
+A villager plays a state as any creature does, through a sequence the mod declares in `OnBoot`. `RequestPose` is for players only.
+
+```csharp
+public sealed class VillagerMovesMod : Mod
+{
+    private const string Id = "my-mod";
+
+    // How long each one lasts when nobody ends it before: the shout as long as its clip, the others up to an hour.
+    public override void OnBoot(BootContext boot)
+    {
+        ActorAnimations.DefineSequence(boot, "war-shout", PlayerAnimStates.GuidOf(Id, "war-shout"), TimeSpan.FromSeconds(1.4));
+        ActorAnimations.DefineSequence(boot, "high-guard", PlayerAnimStates.GuidOf(Id, "high-guard"), TimeSpan.FromMinutes(5));
+        ActorAnimations.DefineSequence(boot, "kneel", PlayerAnimStates.GuidOf(Id, "kneel"), TimeSpan.FromHours(1));
+    }
+
+    // On the server tick. The lease ends the guard or the pose (ActorAnimations.Release); without one, Reason says why.
+    public static AnimationRequest Show(Villager villager, string name)
+    {
+        if (PlayerAnimStates.Find(Id, name) is not { } state) return new(null, $"{name} is no state of {Id}");
+        if (state.VillagerStatus != PlayerAnimStateStatus.Live) return new(null, state.VillagerReason);
+        // a data rule can give a villager another graph: ask the one he uses
+        if (villager.AnimationGraph is { } graph && !graph.Enters(state.Id)) return new(null, $"{graph.DisplayName} does not have {name}");
+        return ActorAnimations.Play(villager.Entity, name);
+    }
+}
+```
 
 - **Status.** `PlayerAnimStates.Find(mod, name)` gives `Status` for the player's graph and `VillagerStatus` with
   `VillagerReason` for the villagers'. One can be live and the other refused.
-- **Playing it on a villager** is the server's, as for any creature: `ActorAnimations.DefineSequence(boot, "kneel",
-  PlayerAnimStates.GuidOf("my-mod", "kneel"), duration)` (or `DefineTimedSequence` for a `timed` state) in `OnBoot`, then
-  `ActorAnimations.Play(villager, "kneel")`. A pose's numbers are set with
-  `ActorAnimations.HoldGraphInput(villager, ActorAnimations.GraphInputId("<name>"), value)`. `RequestPose` stays for
-  players.
-- **`sync`** carries the stride between two of your poses on a villager. From the villager's own walking it does not: that
+- **It plays the move and nothing else.** A hit, a parry or a block that stops damage is the sequence's or the fight's, not the
+  state's. The game's own actions come first, and a villager on the ground stands still while a sequence plays. Kiln's fighting
+  villagers choose from their own moves ([villager-combat.md](../services/villager-combat.md)).
+- **`timed`, `"loop": false` and `blend`** work as for a player's pose. Declare such a pose's sequence with
+  `DefineTimedSequence` when it is `timed` or plays once, and set a blend's numbers with
+  `ActorAnimations.HoldGraphInput(villager.Entity, ActorAnimations.GraphInputId("<name>"), value)`.
+- **`sync`** carries the stride from one of your poses to the next on a villager. From the villager's own walk it does not: that
   change is the game's, with its own short fade.
-- **Which graph is this villager's?** A data rule can point a villager at another graph: `Villager.AnimationGraph` gives
-  the one it uses, with whether it enters a state (`Enters(PlayerAnimStates.IdOf(guid))`).
+- **Which graph.** `Villager.AnimationGraph` is the one a villager uses, or null when Kiln cannot tell.
   `PlayerAnimStates.VillagerEnters(id)` asks Kiln's merged graph only.
-- **Room** is the villagers' graph's own: states are taken in mod and name order, and the ones left out are named in
-  kiln.log.
-- A mod with villager states changes the villagers' graph, so server and clients need it alike, as for player states.
+- **Room** is the villagers' graph's own: states are taken in mod and name order, whatever the load order, and the ones left out
+  are named in kiln.log.
+- **Joining.** The state changes the villagers' graph, so server and players need the mod alike, as for player states. A player
+  without it is told that the server's villager animations don't match and to join with the same mods.
+- **Your own copy of the villagers' graph** (`402df515-5965-4b01-a17b-17d482a91af4`) and these states go together: Kiln adds
+  them to your copy where its moves fit it ([villager-moves.md](../services/villager-moves.md#the-villager-graph)).
 
 ### The clip
 
