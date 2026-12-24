@@ -213,19 +213,17 @@ which only sizes the search for candidates; see [creatures.md](creatures.md), "S
     registry (an item's `staminaCost`) adds a copy of its own after them: the game reads the last copy of a config, so a mod's add
     of the same config there is set aside, and that list is listed in Conflicts.
 - **Read-only**: identity fields (`guid`, `configId`, `configGuid`, `objectId`, `buffTypeId`, `resourceId`, `itemId`,
-  `programId`); BlobStrings (names). References (`TemplateReference`, `ObjectReference<…>`) are writable when Kiln can
-  check the target: a loaded resource of that type, by GUID or by name (`"SpawnTemplate": "Explosion_Player_Spell_IceBolt_1"`),
+  `programId`); BlobStrings (names). References (`TemplateReference`, `ObjectReference<…>`) are writable: Kiln checks
+  the target (a loaded resource of that type), by GUID or by name (`"SpawnTemplate": "Explosion_Player_Spell_IceBolt_1"`),
   including resources kiln.assets serves (new Impact programs, clones). Program references (`impact` of a buff, perk,
   skill node: `ImpactProgramReference`) take a loaded ImpactProgram's GUID; sequence references take a sequence's
-  GUID or sub-sequence name, and a sibling `sequenceId` follows (FNV-1a of the GUID: `"sequences[0].sequence":
-  "My_Cast"` on an item rebinds its trigger). A VFX reference (`VfxComponentResource.vfx`, a sequence's `VfxNotifierEvent`) takes a GUID and is not
+  GUID or sub-sequence name (`"sequences[0].sequence": "My_Cast"` on an item rebinds its trigger). A VFX reference (`VfxComponentResource.vfx`, a sequence's `VfxNotifierEvent`) takes a GUID and is not
   checked on a server, which has no VFX; a client without kiln.vfx keeps only the VFX its game has, and a mod's becomes `"none"`. An item tag
   (`ItemInfo.tags[i].tag`, an `ItemTagReference`) is no resource: it takes a GUID that the item registry's tag list
-  (`ItemRegistryResource.itemTags`) holds, and any other GUID is refused (since 0.2.0-dev.30.7; before, every tag was
-  refused). A logic entity type (`LogicGraphNodeComponent.type`, `ObjectReference<keen::LogicEntityTypeDefinition>`) is
+  (`ItemRegistryResource.itemTags`) holds (since 0.2.0-dev.30.7; before, every tag was refused). A logic entity type (`LogicGraphNodeComponent.type`, `ObjectReference<keen::LogicEntityTypeDefinition>`) is
   an editor-only type cooked into `keen::LogicSystemResource.entityTypes`: it takes a GUID whose FNV-1a-32 hash is
   listed in `LogicSystemResource.entityTypes` (or `"none"` to clear), and sibling `LogicGraphNodeComponent.typeId`
-  (`typeId.id`) follows automatically (`FNV-1a(type GUID)`, or `0` when cleared; not redundantly exported by content sync). A shape's `voxelObject` and a terrain shape's `terrainVoxelObject` take the GUID of a loaded or served
+  (`typeId.id`) follows (the content sync does not send it: the type brings it). A shape's `voxelObject` and a terrain shape's `terrainVoxelObject` take the GUID of a loaded or served
   `keen::VoxelModelResource` of their own kind, as the game's data pairs them: `voxelObject` a shape's model
   (`isTerrain` clear), `terrainVoxelObject` a terrain model (`isTerrain` set). A drop table (`DefaultInventory.defaultInventory`,
   `TransformToLoot.defaultInventory`; since 0.2.0-dev.32.25, kiln#198) is set on a template **clone** only, such as a crop's
@@ -235,7 +233,20 @@ which only sizes the search for candidates; see [creatures.md](creatures.md), "S
   table: setting one there is refused (`{"reset": true}` back to the game's value stays allowed); edit the table itself through
   the drops registry instead. This reference is a server-only edit: joined clients receive neither the definition's table
   reference nor its effective override, so their clone keeps the base template's game table (cleared added tables from
-  `Drops.AddLike` with `Entries.Clear()` / `GameStart` `list: clear` / `fields.entries` give cloned plant/harvest stages a clean loot pool with no copied vanilla stacks). Other references stay read-only.
+  `Drops.AddLike` with `Entries.Clear()` / `GameStart` `list: clear` / `fields.entries` give cloned plant/harvest stages a clean loot pool with no copied vanilla stacks). A reference whose type Kiln has no check for stays read-only.
+  - **A target Kiln cannot confirm is written** (since 0.2.0-dev.33.32; before, it was refused), and kiln.log warns once,
+    naming the rule: a GUID nothing has, or another type's (`is a keen::Perk, not a keen::RenderModel`), an item tag or
+    logic entity type the game does not list, a voxel model of the other kind, a drop table nothing has. A type only the
+    game's editor has (a loca tag, a workshop, an entity tag) gets an information line: nothing has such a resource, so
+    nothing can be checked. **A wrong UI image stops the game when it draws it.** Still refused: a name Kiln does not
+    find, a buff that is not loaded and a skill node the world's tree lacks.
+  - **The id beside a reference** follows it: the game keeps one beside many references and mostly reads only that (a
+    drop table row's `itemRef` / `item`, `workshop` / `workshopId`, `sequence` / `sequenceId`, `perkReferences[i]` /
+    `perkIds[i]`, `materialOverride` / `materialFeedbackId`, ...). It gets FNV-1a of the GUID; `"none"` writes 0 and
+    leaves an id that came from somewhere else; `{"reset": true}` takes both back. Since 0.2.0-dev.33.32 (before, only
+    `sequenceId`, `programId`, `perkIds` and a logic graph's `typeId` followed), so name the reference alone. A rule that
+    names the id too keeps its own value. Two mods on one reference or its id: the later load order wins, with a
+    conflict line.
 - **Lists of rows**: `uiValues`, and a buff's `whileApplied` and `onCreate`, take a JSON list in place of the game's: `"whileApplied": [ { "slot": "Chest", "vfx": "<guid>",
   "offset.orientationOffset.w": 1 } ]`. A field a row does not name is zero, so a rotation has to say its `w`.
 
