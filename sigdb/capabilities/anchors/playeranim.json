@@ -16,9 +16,9 @@
     "native/services/playeranim/numbers.cpp:717-729": "void use(Ids of) {",
     "native/services/playeranim/playback.cpp:60-90": "// Nonplayer actors:",
     "native/services/playeranim/playback.cpp:435-451": {"text": "KilnResult KILN_CALL capture", "offset": 1},
-    "native/services/playeranim/playeranim.cpp:114": "constexpr const char* kVillagerRow",
-    "native/services/playeranim/playeranim.cpp:397": "const char* name = \"",
-    "native/services/playeranim/playeranim.cpp:443": "o[\"capability\"] = {{\"",
+    "native/services/playeranim/playeranim.cpp:115": "constexpr const char* kVillagerRow",
+    "native/services/playeranim/playeranim.cpp:402": "const char* name = \"",
+    "native/services/playeranim/playeranim.cpp:448": "o[\"capability\"] = {{\"",
     "sigdb/symbols/client.d/playeranim.json:6": "\"playeranim/ViewTime\":"
   }
 }
