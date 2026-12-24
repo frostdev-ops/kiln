@@ -90,10 +90,12 @@ playeranim: 269 player states refused (mod alpha: 200, mod beta: 69; first alpha
 ```
 
 ## The villager graph (since 0.2.0-dev.31.33)
-In a start with villager combat bodies (`villagers.combat.body`) the service also merges the player's combat machines (and, since 0.2.0-dev.33.3, the tools' harvest swing) into the
-villager graph `402df515` (villager combat), before the player merge and from the game's own two graphs, and serves it pinned.
-Capability `anim.villager_states`; the table's appended `villager_state`, `villager_graph_hash`, `villager_enters`. The whole
-story is [villager-moves.md](villager-moves.md).
+In a start with villager combat bodies (`villagers.combat.body`), or with a mod's states for villagers (`"villagers": true`,
+since 0.2.0-dev.33.32), the service also merges the player's combat machines (and, since 0.2.0-dev.33.3, the tools' harvest swing)
+into the villager graph `402df515`, then the mods' villager states into that, before the player merge and from the served graphs,
+and serves it pinned. Capability `anim.villager_states`; the table's appended `villager_state`, `villager_graph_hash`,
+`villager_enters`, and since 0.2.0-dev.33.32 `graph_info` and `graph_enters` (any graph resource), with each state's
+`villagers`, `villager_status` and `villager_reason`. The whole story is [villager-moves.md](villager-moves.md).
 
 ## Files
 - `kiln/config/playeranim.json`: `"enabled"` (default true; off turns off both merges), `"villager"` (default true: the villager

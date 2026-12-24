@@ -862,6 +862,7 @@ and guard are states of its own, with their clips written by a script):
 | `timed` | a pose only: `true` places the clip by the server's clock, so every screen shows the same place of it. Always so with `"loop": false`. Since 0.2.0-dev.33.28 |
 | `sync` | a pose only: `true` takes over the place in the stride. While two poses are faded neither moves on, so it has no fade unless you give it a `blendIn` ([a pose that keeps the step](../services/playeranim.md#a-pose-that-keeps-the-step)). Not with `timed` or `"loop": false`. Since 0.2.0-dev.33.31 |
 | `speed` | how fast the clip plays, above 0. Default: the neighbour's, which is 1 in every state of the game |
+| `villagers` | `true`: the state goes into the villagers' graph as well ([for villagers too](#for-villagers-too)). Since 0.2.0-dev.33.32 |
 
 Strict JSON: no comments, no trailing commas, no key twice, no key outside the table. The mod's id comes from its
 `kiln.mod.json`; the file has none. Schema: `schema/player-states.schema.json`.
@@ -918,6 +919,44 @@ The kind follows from the neighbour's machine (the table above), and `cooked/pla
 mod that sets the event plays your state; the proof runs below used copies of the game's own sequences with the GUID changed.
 The graph compares a number made from the GUID (FNV-1a-32 of its 16 bytes): a name whose number the game already uses is
 refused, and another name fixes it.
+
+### For villagers too
+
+Since 0.2.0-dev.33.32. The game's villagers on the player's skeleton use one graph of their own, not the player's. With
+`"villagers": true` (in code, `Villagers = true` in `Define` or `DefinePlayerPose`) Kiln adds your state to that graph too, on each player's and server's own
+machine, over its merge of the player's melee moves into it ([villager-moves.md](../services/villager-moves.md)). That
+merge runs when one of your states asks for it, also with no fighting villager in the start.
+
+```json
+{ "format": 1, "states": {
+  "war-shout": { "clip": "shout", "like": "Attack_Sword_Shield_01", "villagers": true },
+  "kneel":     { "clip": "kneel", "like": "SM_Main/Parry_FullBody", "kind": "pose", "villagers": true } } }
+```
+
+`like` is looked up in the villagers' graph on its own, and it has less than the player's:
+
+| `like` | For villagers |
+|---|---|
+| a state of `SM_Attack_Unarmed_FullBody`, `SM_Attack_Sword_Shield_FullBody`, `SM_Attack_Greatsword_FullBody`, `SM_Attack_Hammer_FullBody` or `SM_Attack_Dual_Daggers_FullBody` | the same place |
+| `Block_FullBody` | the same place; `SM_Main/Block_FullBody` names it too |
+| a pose like `Parry_FullBody` | beside the villagers' hit state: they have no parry |
+| staff, wand, bow, jump attack, dodge, sneak, kick, overlays | refused for villagers; the player's graph still takes it |
+
+- **Status.** `PlayerAnimStates.Find(mod, name)` gives `Status` for the player's graph and `VillagerStatus` with
+  `VillagerReason` for the villagers'. One can be live and the other refused.
+- **Playing it on a villager** is the server's, as for any creature: `ActorAnimations.DefineSequence(boot, "kneel",
+  PlayerAnimStates.GuidOf("my-mod", "kneel"), duration)` (or `DefineTimedSequence` for a `timed` state) in `OnBoot`, then
+  `ActorAnimations.Play(villager, "kneel")`. A pose's numbers are set with
+  `ActorAnimations.HoldGraphInput(villager, ActorAnimations.GraphInputId("<name>"), value)`. `RequestPose` stays for
+  players.
+- **`sync`** carries the stride between two of your poses on a villager. From the villager's own walking it does not: that
+  change is the game's, with its own short fade.
+- **Which graph is this villager's?** A data rule can point a villager at another graph: `Villager.AnimationGraph` gives
+  the one it uses, with whether it enters a state (`Enters(PlayerAnimStates.IdOf(guid))`).
+  `PlayerAnimStates.VillagerEnters(id)` asks Kiln's merged graph only.
+- **Room** is the villagers' graph's own: states are taken in mod and name order, and the ones left out are named in
+  kiln.log.
+- A mod with villager states changes the villagers' graph, so server and clients need it alike, as for player states.
 
 ### The clip
 
@@ -1040,7 +1079,8 @@ A copied client folder also holds the models; a server skips them by their type.
   `Unavailable`) and `Reason`;
 - `FindGameStates(name)`: the game's states of that name, with their machine, kind and the ids that enter them;
 - `GuidOf(mod, name)`: a state's GUID, by the rule alone;
-- `Graph` and `GraphHash`: which graph this side serves;
+- `Graph` and `GraphHash`: which graph this side serves; `VillagerGraph`, `VillagerGraphHash` and `VillagerEnters(id)`, the
+  same for the villagers' graph, and `AnimationGraph(guid)` for any graph resource (since 0.2.0-dev.33.32);
 - the capability is `anim.player_states`: `Capabilities.Is("anim.player_states")` says whether player states work on
   this game build, `Capabilities.Why` says why not, and a mod that cannot do without them can name it under `features` in
   its `kiln.mod.json` (it is then not loaded where they are off, with the reason in kiln.log);

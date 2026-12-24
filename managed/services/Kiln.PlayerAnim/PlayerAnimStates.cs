@@ -34,10 +34,11 @@ public sealed record PlayerAnimState(string Name, string Clip, string Like)
     public float? Speed { get; init; }
 
     /// <summary>The state is for the villagers too: Kiln adds it to the villagers' animation graph (the game's villagers on
-    /// the player's skeleton) as well, and <see cref="Like"/> is looked up there on its own. That graph has the player's
-    /// melee machines, <c>Block_FullBody</c>, <c>Hit_FullBody</c>, <c>Die_FullBody</c> and their like, not the staff, wand,
-    /// bow or jump-attack machines. <see cref="PlayerAnimStateInfo.VillagerStatus"/> says what became of it. The code form of
-    /// <c>"villagers": true</c>. Since 0.2.0-dev.33.32.</summary>
+    /// the player's skeleton) as well, and <see cref="Like"/> is looked up there on its own. There a state may be like a state
+    /// of the player's melee machines (unarmed, sword and shield, greatsword, hammer, dual daggers) or like
+    /// <c>Block_FullBody</c>, and a pose like <c>Parry_FullBody</c> goes beside their hit state.
+    /// <see cref="PlayerAnimStateInfo.VillagerStatus"/> says what became of it. The code form of <c>"villagers": true</c>.
+    /// Since 0.2.0-dev.33.32.</summary>
     public bool Villagers { get; init; }
 }
 
