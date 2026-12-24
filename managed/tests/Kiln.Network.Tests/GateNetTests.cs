@@ -310,16 +310,16 @@ public sealed class GateNetTests
     }
 
     [Fact]
-    public void An_outcome_that_never_comes_is_uncertain_after_ten_seconds()
+    public void An_outcome_that_never_comes_is_uncertain_after_twelve_seconds()
     {
         var native = new FakeNative();
         var send = new FakeSend();
         var server = new GateNetServer(native, send, () => new Ident(), Mods((Mod("yes", 1), e => e.Accept())));
         var p = Peer(3, 7);
         server.OnRequest(p, Request(5, "x[e:7.1].y"), 0);
-        server.Pass([p], 9_999);
+        server.Pass([p], 11_999);  // a native write may say after 10 s that the game never took it: that is the answer then
         Assert.Empty(send.Results);
-        server.Pass([p], 10_001);
+        server.Pass([p], 12_001);
         var r = Assert.Single(send.Results);
         Assert.Equal(6u, r.Outcome);
         Assert.StartsWith("gate:uncertain", r.Reason);

@@ -1002,7 +1002,7 @@ typedef struct KilnSetPlanV1 {
  * snapshot must be the effective origin's: a call by owner 0 (Kiln's managed bridge) names the asking mod in
  * origin_owner; any other caller may name 0 (itself) or itself, never another owner. cancel(ticket) drops the callback
  * (v1 semantics), cancel_owner(owner) drops an owner's queued sets and their callbacks, set_cancel(ticket) ends a queued
- * set Dropped and keeps its callback. A set that did not run within 250 steps ends Dropped. */
+ * set Dropped and keeps its callback. A set that did not run within 10 s ends Dropped. */
 
 #define KILN_SET_REQUEST_DRY_RUN 1u /* KilnSetRequestV1.flags: run and roll back, never commit */
 /* Lab only: accepted when <kiln data>/kiln.items/sets-lab existed when the server started, refused as bad flags

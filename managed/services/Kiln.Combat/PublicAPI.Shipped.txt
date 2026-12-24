@@ -260,6 +260,10 @@ Kiln.DamageOptions.Aggro.get -> float
 Kiln.DamageOptions.Aggro.init -> void
 Kiln.DamageOptions.AsGameHit.get -> bool
 Kiln.DamageOptions.AsGameHit.init -> void
+Kiln.DamageOptions.BlockFrom.get -> Kiln.WorldPosition?
+Kiln.DamageOptions.BlockFrom.init -> void
+Kiln.DamageOptions.Blockable.get -> bool?
+Kiln.DamageOptions.Blockable.init -> void
 Kiln.DamageOptions.DamageOptions() -> void
 Kiln.DamageOptions.Equals(Kiln.DamageOptions? other) -> bool
 Kiln.DamageOptions.ForceInterrupt.get -> bool
@@ -391,6 +395,7 @@ Kiln.EntityHealEvent.HealthAfter.get -> int
 Kiln.EntityHealEvent.Overheal.get -> int
 Kiln.EntityHurtEvent
 Kiln.EntityHurtEvent.DamageByType.get -> Kiln.DamageAmounts
+Kiln.EntityHurtEvent.IsRepeat.get -> bool
 Kiln.EntityHurtEvent.Lethal.get -> bool
 Kiln.EntityKnockbackEvent
 Kiln.EntityKnockbackEvent.Attacker.get -> Kiln.EntityId
@@ -493,8 +498,11 @@ Kiln.HitResult.<Clone>$() -> Kiln.HitResult!
 Kiln.HitResult.Amount.get -> int
 Kiln.HitResult.Amount.init -> void
 Kiln.HitResult.Applied.get -> bool
+Kiln.HitResult.Blocked.get -> bool
 Kiln.HitResult.Deconstruct(out Kiln.HitState State, out Kiln.EntityId Target, out int Amount, out int HealthBefore, out int HealthAfter, out bool KillingBlow, out int Steps) -> void
 Kiln.HitResult.Equals(Kiln.HitResult? other) -> bool
+Kiln.HitResult.Flags.get -> Kiln.HitFlags
+Kiln.HitResult.Flags.init -> void
 Kiln.HitResult.HealthAfter.get -> int
 Kiln.HitResult.HealthAfter.init -> void
 Kiln.HitResult.HealthBefore.get -> int

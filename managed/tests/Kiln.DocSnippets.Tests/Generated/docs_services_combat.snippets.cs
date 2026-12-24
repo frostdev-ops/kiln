@@ -61,7 +61,7 @@ namespace DocSnippets.docs_services_combat_12
     {
         public async Task Run()
         {
-#line 589 "docs/kiln/services/combat.md"
+#line 604 "docs/kiln/services/combat.md"
 Events.On<EntityHurtEvent>(e =>
 {
     if (e.Target != rider) return;

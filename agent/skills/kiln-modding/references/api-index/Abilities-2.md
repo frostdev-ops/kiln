@@ -1,13 +1,5 @@
 # Abilities (Kiln.Abilities): part 2 of 3
 
-## GemCost `0.2.5` — An amount of one item: what a forge action costs, or what Recycle gives.
-- `GemCost()`
-- `GemCost(ItemId Item, int Count)`
-- `Count { get; init; } -> int` — How many; 0 is nothing.
-- `static Free { get; } -> GemCost` — Nothing.
-- `IsFree { get; } -> bool` — True when this is nothing.
-- `Item { get; init; } -> ItemId` — The item.
-
 ## GemCraftAction `0.2.5` — A Shroud Forge's gem actions (the game's `WeaponGemActionType`).
 enum: Socket, Unsocket, Upgrade, Recycle
 
@@ -287,17 +279,27 @@ enum: Hit, Crit, Kill, Backstab, HitTaken, Passive
 - `EndAtRejoin { get; init; } -> bool` — The buff also goes at the player's next join (Living Legends, PR #47 review).
 - `Source { get; init; } -> EntityId` — The impact's root (credit, faction checks), as GrantBuff's `source`; none: the target.
 
+## HarvestDrops `0.2.77` — What a harvesting hit pays (`HarvestHit.Drops`).
+enum: Normal, None
+
+## HarvestHit `0.2.77` — Who strikes and what the strike pays, for `Harvesting.HitWith`.
+- `By { get; init; } -> EntityId` — Who strikes: a player (the harvest is theirs, as with `Harvesting.Hit`), a creature (a mod's own too), or...
+- `Drops { get; init; } -> HarvestDrops` — What the hit pays: the game's own drops (the default), or nothing.
+
 ## Harvesting `0.2.45` — One harvesting hit on one plant, bush, tree, rock or ore vein, credited to a player, so the game makes its own drops: the node's yield, the player's skill bonuses...
-- `const Capability = "abilities.harvest" -> string` — The capability row of `Harvesting.Hit` and `Harvesting.TargetOf`: `abilities.harvest`.
+- `const Capability = "abilities.harvest" -> string` — The capability row of `Harvesting.Hit`, `Harvesting.HitWith` and `Harvesting.TargetOf`: `abilities.harvest`.
 - `static Hit(EntityId entity, EntityId player) -> HarvestResult` — Gives `entity` one harvesting hit credited to `player`: the game makes the drops a player's hit makes (its yield...
+- `static HitWith(EntityId entity, HarvestHit hit) -> HarvestResult` `0.2.77` — Gives `entity` one harvesting hit struck by a player, a creature or nobody, with the game's own drops or none: a...
 - `static TargetOf(EntityId entity) -> HarvestResult` — What `Harvesting.Hit` would hit for `entity` now, without hitting: `HarvestResult.Ok` when it can be harvested, with...
 
 ## HarvestResource `0.2.45` — What a resource node gives when it is hit: the game's kind of gathered resource.
 enum: Other, Wood, Stone
 
-## HarvestResult `0.2.45` — The answer of `Harvesting.Hit` or `Harvesting.TargetOf`: whether the entity was (or can be) harvested with a hit, which entity the hit lands on, and why not.
+## HarvestResult `0.2.45` — The answer of `Harvesting.Hit`, `Harvesting.HitWith` or `Harvesting.TargetOf`: whether the entity was (or can be) harvested with a hit, which entity the hit lands on...
+- `By { get; init; } -> EntityId` `0.2.77` — Who struck, as asked: the player, the creature, or `EntityId.None` for nobody (and from `Harvesting.TargetOf`).
 - `DisplayName { get; init; } -> string` — The name players see for the target (or for `HarvestResult.Entity` when there is no target), never null or empty...
 - `DisplayNameSource { get; init; } -> DisplayNameSource` — Where `HarvestResult.DisplayName` comes from.
+- `Drops { get; init; } -> HarvestDrops` `0.2.77` — What the hit pays, as asked: `HarvestDrops.Normal` the game's own drops, `HarvestDrops.None` nothing.
 - `Entity { get; } -> EntityId` — The entity you asked about.
 - `Impact { get; init; } -> EntityId` — The short-lived impact entity that delivers the hit (`Harvesting.Hit`; it removes itself about a second later).
 - `Ok { get; } -> bool` — True when the hit was sent to the game (`Harvesting.Hit`) or the entity can be harvested now (`Harvesting.TargetOf`).
@@ -516,11 +518,3 @@ enum: None, EntityGone, ImpactGone, Replaced
 - `StackSize { get; init; } -> int` — The program's stack size.
 - `Streams { get; init; } -> int` — The streams the program uses, as bits: OnCollision 1, OnHit 2, OnParry 4, EntityInRange 8.
 - `Variables { get; init; } -> int` — The number of variables.
-
-## ImpactRef — A running Impact program instance: the game's impact id, its program, the entity it runs on and that entity's ImpactHierarchy root (the caster of a player ability...
-- `ImpactRef()`
-- `ImpactRef(uint ImpactId, uint ProgramId, EntityId Self, EntityId Root)`
-- `ImpactId { get; init; } -> uint` — The game's id of the instance.
-- `ProgramId { get; init; } -> uint` — The id of the instance's program (FNV-1a of its GUID's bytes).
-- `Root { get; init; } -> EntityId` — The entity's ImpactHierarchy root: the caster of a player ability; none when it has none.
-- `Self { get; init; } -> EntityId` — The entity the program runs on.

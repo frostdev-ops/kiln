@@ -183,7 +183,7 @@ namespace DocSnippets.docs_modding_animations_6
 {
     public sealed partial class Snippet : Mod
     {
-#line 877 "docs/kiln/modding/animations.md"
+#line 878 "docs/kiln/modding/animations.md"
 // The state's guid, from cooked/thrower.graph.json: states["rock-throw"].guid.
 private static readonly Guid RockThrowState = new("00000000-0000-0000-0000-000000000000");
 
@@ -202,4 +202,32 @@ public AnimationLease? Throw(EntityId creature)
 }
 #line default
     }
+}
+
+namespace DocSnippets.docs_modding_animations_7
+{
+#line 1117 "docs/kiln/modding/animations.md"
+public sealed class VillagerMovesMod : Mod
+{
+    private const string Id = "my-mod";
+
+    // How long each one lasts when nobody ends it before: the shout as long as its clip, the others up to an hour.
+    public override void OnBoot(BootContext boot)
+    {
+        ActorAnimations.DefineSequence(boot, "war-shout", PlayerAnimStates.GuidOf(Id, "war-shout"), TimeSpan.FromSeconds(1.4));
+        ActorAnimations.DefineSequence(boot, "high-guard", PlayerAnimStates.GuidOf(Id, "high-guard"), TimeSpan.FromMinutes(5));
+        ActorAnimations.DefineSequence(boot, "kneel", PlayerAnimStates.GuidOf(Id, "kneel"), TimeSpan.FromHours(1));
+    }
+
+    // On the server tick. The lease ends the guard or the pose (ActorAnimations.Release); without one, Reason says why.
+    public static AnimationRequest Show(Villager villager, string name)
+    {
+        if (PlayerAnimStates.Find(Id, name) is not { } state) return new(null, $"{name} is no state of {Id}");
+        if (state.VillagerStatus != PlayerAnimStateStatus.Live) return new(null, state.VillagerReason);
+        // a data rule can give a villager another graph: ask the one he uses
+        if (villager.AnimationGraph is { } graph && !graph.Enters(state.Id)) return new(null, $"{graph.DisplayName} does not have {name}");
+        return ActorAnimations.Play(villager.Entity, name);
+    }
+}
+#line default
 }

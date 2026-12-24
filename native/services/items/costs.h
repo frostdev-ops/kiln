@@ -28,6 +28,6 @@ namespace kitems {
 // facts and the Durability accessor) now; why not in `why` (160 bytes). The step of the program's last update.
 bool gear_costs_stacks(char* why);
 bool gear_costs_wear(char* why);
-uint64_t gear_last_update_step();
+uint64_t gear_last_update_ms();
 bool gear_switched_off(char* why);
 }  // namespace kitems

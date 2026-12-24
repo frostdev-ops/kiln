@@ -40,6 +40,7 @@
 #endif
 #include "services/kiln_time.h"
 #include "include/kiln_worldstate.h"  // kiln_worldstate_float_value (portable)
+#include "../play_clock.h"
 
 namespace {
 
@@ -803,7 +804,7 @@ std::atomic<int16_t> g_hold[kMaxWeatherLayers];
 std::atomic<uint32_t> g_kiln_changes[kMaxWeatherLayers];
 std::atomic<uint64_t> g_next_ticket{1};
 std::atomic<uint64_t> g_held_rolls{0};
-constexpr uint64_t kWeatherTimeoutSteps = 250;  // ~10 s at 24.5 Hz
+constexpr uint64_t kWeatherTimeoutMs = 10000;
 
 struct WeatherOp {
     uint64_t ticket;
@@ -811,6 +812,7 @@ struct WeatherOp {
     KilnTimeWeatherRequest r;
     uint8_t choice;
     uint64_t submitted;
+    uint64_t at_ms = 0;  // kiln::play_clock when it was queued
     KilnTimeWeatherDoneFn done;
     void* user;
     // the Gate's worldState write (lane G9): a start that leaves the old holds alone (gen-1 writes lie beneath every hold);
@@ -1154,6 +1156,7 @@ KilnResult KILN_CALL weather_set(KilnOwner owner, const KilnTimeWeatherRequest* 
     op.r = *r;
     op.r.size = sizeof(KilnTimeWeatherRequest);
     op.submitted = g_step.load();
+    op.at_ms = kiln::play_clock.ms();
     op.done = done;
     op.user = user;
     if (g_wq.push(op) != KILN_OK) return KILN_ERR_BUFFER_TOO_SMALL;  // a refusal for now: nothing was queued
@@ -1186,7 +1189,7 @@ void weather_pre(uint64_t step) {
     g_step.store(step);
     std::vector<std::pair<KilnTimeWeatherResult, WeatherOp>> done;
     std::vector<WeatherOp> old;
-    g_wq.expire([step](const WeatherOp& op) { return step > op.submitted + kWeatherTimeoutSteps; }, &old);
+    g_wq.expire([played = kiln::play_clock.ms()](const WeatherOp& op) { return played - op.at_ms > kWeatherTimeoutMs; }, &old);
     {
         std::lock_guard lock(g_wmu);
         for (const WeatherOp& op : old) {
@@ -1623,6 +1626,7 @@ KilnResult gate_write_layer(uint32_t layer, const KilnGateBindWrite* w, KilnGate
     op.r.phenomenon = v;
     op.choice = choice;
     op.submitted = g_step.load();
+    op.at_ms = kiln::play_clock.ms();
     op.gate = 1;
     op.gate_ticket = w->bind == KILN_GATE_BIND_ARM ? 0 : w->ticket;
     if (g_wq.push(op) != KILN_OK) return gate_refuse(out, "gate:queue_full: 256 weather requests are waiting"), KILN_OK;
@@ -1773,6 +1777,7 @@ void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
 }
 
 void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
+    kiln::play_clock.tick();
     if (g_need_bind.load(std::memory_order_relaxed)) bind_server_world();
     weather_pre(tick->step);
     if (!g_logged_state) {

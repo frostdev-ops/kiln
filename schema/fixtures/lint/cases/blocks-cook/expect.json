@@ -1,0 +1,37 @@
+{
+  "description": "What a cook would fail on: a clip the glTF has no animation by the name of (an error), and a clips or model file the mod does not have (a warning: a build may make it).",
+  "diagnostics": [
+    {
+      "code": "KL327",
+      "col": 72,
+      "file": "blocks/fox.json",
+      "line": 4,
+      "message": "animation fox-moves: models/fox.gltf has no animation \"Wlak\", so it cannot be cooked and the game goes on without the block; did you mean \"Walk\"?",
+      "severity": "error"
+    },
+    {
+      "code": "KL327",
+      "col": 113,
+      "file": "blocks/fox.json",
+      "line": 5,
+      "message": "animation fox-moves: models/fox.gltf has no animation \"Pounse\", so it cannot be cooked and the game goes on without the block; did you mean \"Pounce\"?",
+      "severity": "error"
+    },
+    {
+      "code": "KL327",
+      "col": 30,
+      "file": "blocks/fox.json",
+      "line": 6,
+      "message": "animation hare-moves: models/hare.glb is not a file of the mod: unless the build makes it, nothing of it is cooked, and the game goes on without the block",
+      "severity": "warning"
+    },
+    {
+      "code": "KL327",
+      "col": 38,
+      "file": "blocks/fox.json",
+      "line": 8,
+      "message": "body fox-body: models/gone.glb is not a file of the mod: unless the build makes it, nothing of it is cooked, and the game goes on without the block",
+      "severity": "warning"
+    }
+  ]
+}

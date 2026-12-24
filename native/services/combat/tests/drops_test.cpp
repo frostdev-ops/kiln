@@ -107,11 +107,11 @@ static void one_container_belongs_to_one_corpse() {
     Corpses cs;
     cs[kCorpse] = fresh();
     Corpse b = fresh();
-    b.step = 10;  // died later, at the same spot
+    b.at_ms = 10;  // died later, at the same spot
     cs[3000] = b;
     Corpse far = fresh();
     far.at = {13, 0, 10};
-    far.step = 20;
+    far.at_ms = 20;
     cs[3001] = far;
     std::vector<uint32_t> report;
     for (auto id : {kCorpse, 3000u, 3001u}) scan(id, cs[id], {}, is_loot, mine_of, report);

@@ -108,19 +108,45 @@ internal sealed class BlockContext(ModBlocks mod, string block)
             }
         }
         if (colon > 0)
-            return Blocks.Find(name[(colon + 1)..], name[..colon])
-                   ?? throw new BlockError(Block, path, $"no block \"{name[(colon + 1)..]}\" in mod {name[..colon]} (is it loaded before this one?)");
-        if (Mod.TryHandle(name, out var h)) return h;
-        var authored = Mod.Authored;
-        if (authored.Pending.TryGetValue(name, out var pending))
         {
-            if (!authored.Compiling.Add(name)) throw new BlockError(Block, path, $"\"{name}\" refers back to itself");
-            try { return pending(); }
-            finally { authored.Compiling.Remove(name); }
+            if (Blocks.Find(name[(colon + 1)..], name[..colon]) is { } other) return other;
+            ThrowIfLeftOut(name, path);
+            if (name[..colon] == Mod.Id && Mod.Authored.Pending.TryGetValue(name[(colon + 1)..], out var mine)) return Compile(mine, name[(colon + 1)..], path);
+            throw new BlockError(Block, path, $"no block \"{name[(colon + 1)..]}\" in mod {name[..colon]} (is it loaded before this one?)");
         }
+        if (Mod.TryHandle(name, out var h)) return h;
+        ThrowIfLeftOut(name, path);
+        var authored = Mod.Authored;
+        if (authored.Pending.TryGetValue(name, out var pending)) return Compile(pending, name, path);
         // a committed boot definition of the mod: in the game since the boot generation, before (and after) its runtime activation
         if (BootHandles.Find(authored.Id, name) is { } boot) return boot;
         throw new BlockError(Block, path, $"no block \"{name}\" in this mod; define it first, or say \"other-mod:{name}\"; there are: {string.Join(", ", Mod.Handles.Keys.Order())}");
+    }
+
+    /// <summary>A block of this mod's data files this one names, compiled now: what is wrong with it is why this one can't be.</summary>
+    public BlockHandle Compile(Func<BlockHandle> pending, string name, string path)
+    {
+        var authored = Mod.Authored;
+        if (!authored.Compiling.Add(name)) throw new BlockError(Block, path, $"\"{name}\" refers back to itself");
+        try { return pending(); }
+        catch (Exception e) when (e is ArgumentException or System.Text.Json.JsonException or NotSupportedException or InvalidOperationException or KeyNotFoundException)
+        {
+            throw new BlockError(Block, path, $"needs \"{name}\", which does not compile: {e.Message}") { Needs = name };
+        }
+        finally { authored.Compiling.Remove(name); }
+    }
+
+    /// <summary>A name that is a left-out block's (bare, "mod:name", or an item's "mod.name"): what names it goes with it.</summary>
+    public void ThrowIfLeftOut(string name, string path)
+    {
+        var colon = name.IndexOf(':');
+        var (mod, local) = colon > 0 ? (name[..colon], name[(colon + 1)..])
+            : name.StartsWith(Mod.Id + ".", StringComparison.Ordinal) && !Mod.Authored.Broken.ContainsKey(name) ? (Mod.Id, name[(Mod.Id.Length + 1)..])
+            : (Mod.Id, name);
+        var ledger = mod == Mod.Id ? Mod.Authored : Blocks.AllMods.FirstOrDefault(m => m.Id == mod);
+        if (ledger == null || !ledger.Broken.TryGetValue(local, out var broken)) return;
+        var needs = mod == Mod.Id ? local : $"{mod}:{local}";
+        throw new BlockError(Block, path, $"needs \"{needs}\", which is left out: {broken.Why}") { Needs = needs };
     }
 }
 
@@ -137,7 +163,7 @@ internal static partial class Compiler
     /// <summary>The dmgMod that makes a level's power (with speedMod 1) this number, as the tooltip shows it.</summary>
     public static double DmgModFor(int power, int level) => GearMath.DmgModFor(power, level);
 
-    private static string Label<T>(string name) => $"{typeof(T).Name.Replace("Block", "").ToLowerInvariant()} {name}";
+    internal static string Label<T>(string name) => $"{typeof(T).Name.Replace("Block", "").ToLowerInvariant()} {name}";
 
     public static BlockHandle<T> Define<T>(ModBlocks mod, string name, T block) where T : class, IBlock
     {
@@ -147,6 +173,7 @@ internal static partial class Compiler
         if (KindApply.NameReserved(mod, name)) throw new BlockError(name, null, "the name belongs to a block kind's pending or applied plan");
         var (handle, low, label) = Lower(mod, name, block);
         low.Commit();
+        mod.Broken.TryRemove(name, out _);
         mod.Handles[name] = handle;
         mod.Lowered[name] = low.Json;
         mod.ReportDirty = true;

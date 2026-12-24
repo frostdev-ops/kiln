@@ -209,17 +209,20 @@ public static unsafe partial class Items
             // moves like a pickup (0.2.0-dev.32.11): kiln.items sets the status bit when it has them and they are on here
             if (!PickupBitReported()) Lower(Caps.MovePickup, CapabilityReason.ServiceOlder, string.Format(older, "moves like a pickup"));
             RefreshMoves();
-            _capabilityTick ??= ServiceTickAccess.Add("kiln.items capabilities", step =>
+            var beat = 0.0;  // seconds since the sets' last heartbeat
+            _capabilityTick ??= ServiceTick.Add("kiln.items capabilities", (in TickInfo tick) =>
             {
-                if (step % 25 != 10) return;
+                beat += tick.LimitSeconds;
+                if (tick.Step % 25 != 10) return;
                 RefreshMoves();
                 RefreshTransfers();
                 RefreshEquip();
                 RefreshGiveEquip();
                 RefreshEquipSets();
                 RefreshEquipLayouts();
-                SetHeartbeat(step);
-                LayoutHeartbeat(step);
+                SetHeartbeat(beat);
+                LayoutHeartbeat(beat);
+                beat = 0;
             });
         }
         // gear (v8): the rows are Kiln.Items' own, followed every 25 steps on a tick of their own (the kit's table has no v3)

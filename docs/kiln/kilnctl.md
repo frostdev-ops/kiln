@@ -364,11 +364,10 @@ previous build where the side has none yet; `--accept <registry.field>` takes a 
 
 Restore a backup with the server stopped: `tar -xzf <backup> -C <dir>` (replaces `savegame/`).
 
-A restore from the launcher that was cut short (`<dir>/.kiln-restore.json` is still there) is taken back by the next `run`
-or `backup` (0.2.0-dev.33.31) or `update` (0.2.0-dev.33.32), which say so. When the world's save files changed since (the
+A restore from the launcher that was cut short (`<dir>/.kiln-restore.json` is still there) is taken back by the next `run`,
+`backup` or `update` (0.2.0-dev.33.31), which say so. When the world's save files changed since (the
 server ran without kilnctl, or files were changed by hand), or Kiln cannot tell, the world stays as it is, and the line says
-which `<backup_dir>/before-restore-<stamp>` holds the one from before the restore (0.2.0-dev.33.32; 33.31 kept it only after
-more than ten minutes of play).
+which `<backup_dir>/before-restore-<stamp>` holds the one from before the restore.
 
 ## Verified
 - `cargo test -p kilnctl`: the same 34 tests by name; `--help` of the root and all 16 earlier subcommands

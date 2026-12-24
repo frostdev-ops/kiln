@@ -510,7 +510,7 @@
         "set": {
           "type": "object",
           "minProperties": 1,
-          "description": "Member path to value. A path: members by name, [i] an element of a list, [*] every element.",
+          "description": "Member path to value. A path: members by name, [i] an element of a list, [*] every element. A value: a number, a bool, an enum member's name, or, for a reference (since 0.2.0-dev.33.32), a GUID, a name or \"none\".",
           "additionalProperties": {
             "anyOf": [
               { "type": ["number", "boolean", "string"] },

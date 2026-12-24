@@ -1821,7 +1821,7 @@
       "writes": [
         {
           "what": "nothing of its own: one rule set on the teleported player only (FallSpeed 0, NoGlider, NoFallDamage; then NoGlider + NoFallDamage while it lands), applied as the calling mod with a 5-minute cap, and the game's teleport (Teleport.To) to the target or back to the start; the landing read (rules.landing) and the client's report choose when the set is lifted",
-          "at": "managed/services/Kiln.Rules/ProtectedTrips.cs:287"
+          "at": "managed/services/Kiln.Rules/ProtectedTrips.cs:293"
         }
       ],
       "api": [
@@ -1831,9 +1831,9 @@
         "ProtectedTeleportResult"
       ],
       "evidence": [
-        "managed/services/Kiln.Rules/ProtectedTrips.cs:232-233",
-        "managed/services/Kiln.Rules/ProtectedTrips.cs:287-312",
-        "managed/services/Kiln.Rules/ProtectedTrips.cs:406-440",
+        "managed/services/Kiln.Rules/ProtectedTrips.cs:238-239",
+        "managed/services/Kiln.Rules/ProtectedTrips.cs:293-318",
+        "managed/services/Kiln.Rules/ProtectedTrips.cs:412-446",
         "managed/services/Kiln.Rules/RulesCapabilities.cs:75-98"
       ],
       "note": "since 0.2.0-dev.32.17. The game writes are the input rows' (rules.no_glider, rules.fall_speed, combat.falls, world.teleport); this row only decides when they start and end. Off, with each missing input named, while any input is off; a joined client without kiln:rules v4's landing report fails a trip closed (Refused with the reason), never a blind wait."
@@ -2355,19 +2355,19 @@
       "writes": [
         {
           "what": "one kiln.gameplay zone per active rule zone (ZoneOverlap.SmallestWins, allowed SteamIDs = the exempt players) denying Build/Break (no building), Terraform (no terraforming) and Loot/Transfer/Craft/Altar/Break (visitors only); the game-side refusal is kiln.gameplay's",
-          "at": "managed/services/Kiln.Rules/RuleZoneRuntime.cs:404"
+          "at": "managed/services/Kiln.Rules/RuleZoneRuntime.cs:406"
         },
         {
           "what": "PlayerRules.NoGlider for each player inside a no-glider zone who is not exempt (kiln.rules' glider gate)",
-          "at": "managed/services/Kiln.Rules/RuleZoneRuntime.cs:428"
+          "at": "managed/services/Kiln.Rules/RuleZoneRuntime.cs:430"
         },
         {
           "what": "a dead player's respawn teleport moved out of a no-respawn zone (TeleportEvent.Target), else Teleport.To after the respawn",
-          "at": "managed/services/Kiln.Rules/RuleZoneRuntime.cs:257"
+          "at": "managed/services/Kiln.Rules/RuleZoneRuntime.cs:259"
         },
         {
           "what": "the zones and last allowed respawn points kept in Kiln.Rules' world data (kiln.saves WorldData, key rule-zones)",
-          "at": "managed/services/Kiln.Rules/RuleZoneRuntime.cs:386"
+          "at": "managed/services/Kiln.Rules/RuleZoneRuntime.cs:388"
         }
       ],
       "api": [
@@ -2385,7 +2385,7 @@
       ],
       "evidence": [
         "managed/services/Kiln.Rules/RuleZoneCore.cs:164-187",
-        "managed/services/Kiln.Rules/RuleZoneRuntime.cs:99-103",
+        "managed/services/Kiln.Rules/RuleZoneRuntime.cs:100-104",
         "managed/services/Kiln.Rules/RuleZones.cs:230-240"
       ],
       "note": "The row rests on exactly these inputs; each rule's own rows (gameplay.build_hooks, gameplay.terraform_hooks, kiln.rules + rules.no_glider, kiln.combat + kiln.world, gameplay.intercept + gameplay.transfer + gameplay.altar_actions) are checked when a zone is set and in RuleZoneInfo.Enforced, not folded into this row (S5 scope). No game write of its own: the writes go through kiln.gameplay, kiln.rules, kiln.world and kiln.saves."

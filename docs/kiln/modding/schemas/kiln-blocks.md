@@ -1886,7 +1886,7 @@ One resource and what to change in it: fields to set, a template's components, l
 | `removeComponents` | array of string |  | A template's (keen::ecs::TemplateResource) components to take out, by type name ("SpawnTime"); one it has not got is skipped. Made first. CurrentTransform, and what an actor needs to live, are refused. min items 1 |
 | `replace` | object |  | List path to the values it holds afterwards, exactly: a list of numbers, bools or enum members. Made after clear, before append. |
 | `resource` | string | yes | The resource's GUID. |
-| `set` | object |  | Member path to value. A path: members by name, [i] an element of a list, [*] every element. |
+| `set` | object |  | Member path to value. A path: members by name, [i] an element of a list, [*] every element. A value: a number, a bool, an enum member's name, or, for a reference (since 0.2.0-dev.33.32), a GUID, a name or "none". |
 | `type` | string | yes | The resource's qualified type name, as keen::BalancingTable. min length 1 |
 
 ## routine

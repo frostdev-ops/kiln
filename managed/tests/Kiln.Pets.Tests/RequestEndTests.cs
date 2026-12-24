@@ -148,7 +148,7 @@ public sealed class RequestEndTests : IDisposable
                 if (settles) _costs.HeldCommit.SetResult(Receipt(cost));
                 break;
         }
-        var r = _t.Run(t, 1500);
+        var r = _t.Run(t, 2000);
         Assert.Equal((refusal == PetRefusal.None, refusal), (r.Ok, r.Refusal));
         Assert.True(_costs.Commits <= 1);
         if (cost == CostState.Refused) Assert.Empty(r.Costs);
@@ -187,9 +187,9 @@ public sealed class RequestEndTests : IDisposable
         _costs.HeldCommit = new TaskCompletionSource<CostReceipt>();
         var t = Revive(pet, Guid.NewGuid());
         ToTheDebit();
-        _t.Step(400);   // kiln.item_costs settles a cost it could not run after 250 steps
+        _t.Step(11 * 60);   // 11 s: kiln.item_costs settles a cost it could not run after 10 s
         Assert.False(t.IsCompleted);
-        _t.Step(400);
+        _t.Step(15 * 60);
         Assert.True(t.IsCompleted, "the revive never ended");
         Assert.Equal(PetRefusal.UncertainCommit, t.Result.Refusal);
     }
@@ -735,7 +735,7 @@ public sealed class RequestEndTests : IDisposable
         Assert.Empty(_t.World.Bodies);
     }
 
-    // the wait for a receipt (PetRoster.CostSettleSteps): one that is there by its last step is the answer, exact; one later is
+    // the wait for a receipt (PetRoster.CostSettleSeconds): one that is there by its last step is the answer, exact; one later is
     // told by kiln.items' own event, under the id the answer holds. The request asked again never asks for a second debit
     [Theory]
     [InlineData(-1, CostState.Committed)]
@@ -751,7 +751,7 @@ public sealed class RequestEndTests : IDisposable
         var id = Guid.NewGuid();
         var t = Revive(pet, id);
         ToTheDebit();   // the step of the debit itself is over
-        _t.Step(PetRoster.CostSettleSteps + offset - 1);
+        _t.Step((int)(PetRoster.CostSettleSeconds * 60) + offset - 1);  // this harness steps at 60 a second
         Assert.Equal(offset > 0, t.IsCompleted);
         var late = Receipt(state) with { RequestId = _costs.Requests[0] };
         _costs.HeldCommit.SetResult(late);

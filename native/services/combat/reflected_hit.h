@@ -94,6 +94,21 @@ inline MaterialLayout check_material_layout(const KilnTypesApi* T, int64_t recor
     out.a = at[0], out.b = at[1], out.ok = true;
     return out;
 }
+// The two fields the conclusion passes a hit on by, from a part to its creature (since 0.2.0-dev.33.31).
+struct PartLayout {
+    int64_t passes = -1, parent = -1;  // CombatFlags.propagateHits (a bool), ImpactHierarchy.parentImpactId (an entity id)
+    bool ok = false;
+};
+inline PartLayout check_part_layout(const KilnTypesApi* T, std::string* why) {
+    PartLayout p;
+    uint32_t a = 0, b = 0;
+    if (!reflected_field(T, "keen::ecs::CombatFlags", "propagateHits", &p.passes, &a) || a != 1 || p.passes < 0)
+        return *why = "no CombatFlags.propagateHits on this build", PartLayout{};
+    if (!reflected_field(T, "keen::ecs::ImpactHierarchy", "parentImpactId", &p.parent, &b) || b != sizeof(uint32_t) || p.parent < 0)
+        return *why = "no ImpactHierarchy.parentImpactId on this build", PartLayout{};
+    p.ok = true;
+    return p;
+}
 inline void read_materials(const uint8_t* rec, const MaterialLayout& m, uint32_t* a, uint32_t* b) {
     *a = *b = 0;
     if (!m.ok) return;

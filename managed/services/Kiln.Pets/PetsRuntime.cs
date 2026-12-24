@@ -249,7 +249,7 @@ internal static partial class PetsRuntime
                 if (Volatile.Read(ref _pendingCount) > 0) DrainEvents();
                 return;
             }
-            var online = roster.StepWithOnline();
+            var online = roster.StepWithOnline(tick.LimitSeconds);
             if (!_testOwned) Publish(roster, online);
         }
         if (Commands.Waiting > 0) FlushCommands();

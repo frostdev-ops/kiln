@@ -355,9 +355,9 @@ internal static class NpcPhysics
         try { got = side["physics"]?["spec"]?.GetValue<string>(); }
         catch (Exception e) when (e is InvalidOperationException or FormatException) { }
         if (got == null)
-            throw new BlockError(ctx.Block, field, $"its model {model} was cooked without cloth or chains: they are cooked into the model when the mod builds (kiln build, or kiln cook in the mod's folder), never while the game runs. A body written in C# is not seen by the cook: put it in blocks/*.json, or the model's cloth in assets/physics.json, and build again");
+            throw new BlockError(ctx.Block, field, $"its model {model} was cooked without cloth or chains: they are cooked into the model when the mod builds (kiln build, or kiln cook in the mod's folder), never while the game runs. A body written in C# is not seen by the cook: put it in blocks/*.json, or the model's cloth in assets/physics.json, and build again") { NotHere = true };
         if (!string.Equals(got, want, StringComparison.Ordinal))
-            throw new BlockError(ctx.Block, field, $"its model {model} was cooked with other cloth or chains than this body asks for: build the mod again (kiln build, or kiln cook in the mod's folder)");
+            throw new BlockError(ctx.Block, field, $"its model {model} was cooked with other cloth or chains than this body asks for: build the mod again (kiln build, or kiln cook in the mod's folder)") { NotHere = true };
     }
 
     /// <summary>One warning per mod and row while a body carries what a held cook feature wrote: the mod's build turned the feature on, and

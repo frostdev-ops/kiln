@@ -15,7 +15,7 @@
       "file": "blocks/looks.json",
       "line": 7,
       "message": "\"cold\" is a status block; this look takes a projectile look (ice-bolt, fireball) (Kiln.Blocks refuses it at load)",
-      "severity": "warning"
+      "severity": "error"
     },
     {
       "code": "KL314",
@@ -23,7 +23,7 @@
       "file": "blocks/looks.json",
       "line": 9,
       "message": "no worn look block \"fireball\" in this mod's blocks/*.json or code (Kiln.Blocks refuses it at load); another mod's is \"mod-id:fireball\"",
-      "severity": "warning"
+      "severity": "error"
     }
   ]
 }

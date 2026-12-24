@@ -334,9 +334,11 @@ enum: None, Container, Door, Station, Altar, Bed, Switch, Portal, Npc, Creature,
 - `static IsActive(EntityId entity) -> bool` — The calling mod has an offer on `entity` (pending or active; EMF's offer_active).
 - `static List() -> IReadOnlyList<(EntityId Entity, string Owner, uint Verb, long Accepts)>` — The offers of every mod: entity, owner mod id ("kiln" for none), verb id, accepts (for admin tools).
 - `static Remove(EntityId entity) -> bool` — Takes your offer off `entity`: Kiln removes only the components it added (within a step or two).
+- `static Replace(EntityId entity, string? text, uint verb, Action<OfferAccepted> handler, OfferOptions? options = null) -> void` `0.2.77` — Takes your offer off `entity` and puts this one on as soon as the game lets it, a step or two later, without your...
 - `static SpawnWithOffer(string template, WorldPosition position, string? text, uint verb, Action<OfferAccepted> handler, OfferOptions? options = null, SpawnOptions? spawn = null) -> Task<EntityId>` — Spawns `template` (as `Spawn.Entity`) and puts an offer on it.
 - `static Status(EntityId entity) -> OfferStatus` — Where the calling mod's offer on `entity` stands.
 - `static TryAdd(EntityId entity, string? text, uint verb, Action<OfferAccepted> handler, out string reason, OfferOptions? options = null) -> bool` — `Offers.Add` that returns false and the reason instead of throwing.
+- `static TryReplace(EntityId entity, string? text, uint verb, Action<OfferAccepted> handler, out string reason, OfferOptions? options = null) -> bool` `0.2.77` — `Offers.Replace` that returns false and the reason instead of throwing.
 
 ## OfferSequences — What the player plays when accepting (interaction sequences).
 - `const ButtonPress = 2942390232 -> uint` — The button press sequence.
@@ -410,6 +412,7 @@ enum: None, InvalidSeat, SeatBusy, RiderBusy, Stale, OutOfRange, Ineligible, Una
 - `BoardingRange { get; init; } -> float` — The maximum distance in metres from the rider to the body during boarding.
 - `Body { get; init; } -> AttachmentEntity` — The captured server entity that carries the rider.
 - `Flight { get; init; } -> RideFlight?` — Optional flight controller selection, defaulting to null for an ordinary ground seat.
+- `GroundBlows { get; init; } -> bool` `0.2.77` — The rider strikes with their weapon as on the ground.
 - `InheritScale { get; init; } -> bool` — Whether the rider inherits the body's scale.
 - `Offset { get; init; } -> AttachmentOffset` — The rider's position in metres and orientation in the selected frame.
 - `Slot { get; init; } -> RideSlot?` `0.2.74` — A slot of the body the rider goes with, from the first step on.
@@ -439,6 +442,7 @@ enum: None, InvalidSeat, SeatBusy, RiderBusy, Stale, OutOfRange, Ineligible, Una
 ## RideSnapshot `0.2.58` — The current state of a seat session.
 - `RideSnapshot()`
 - `RideSnapshot(RideSessionId Id, EntityId Rider, string Owner, RideStatus Status, RideReason Reason)`
+- `GroundBlows { get; init; } -> bool` `0.2.77` — The seat has its rider strike as on the ground (`RideSeat.GroundBlows`).
 - `Id { get; init; } -> RideSessionId` — The exact session identifier, or the default value for a request without a session.
 - `Owner { get; init; } -> string` — The ID of the mod that owns or requested the session, when known.
 - `Placed { get; init; } -> AttachmentOffset` `0.2.74` — Where the server has the rider on the creature's root now, what a `RideSnapshot.Slot` did to them included.

@@ -920,7 +920,7 @@ Two keys:
 
 A staged restore is not made while a restore by the launcher or `kilnctl` that was cut short waits to be put right
 (`<server folder>/.kiln-restore.json` is there, and the server was started without either). The result file says so, and
-the request is renamed to `restore.refused-<stamp>.json`, so that no later start makes it unasked (0.2.0-dev.33.32). Start
+the request is renamed to `restore.refused-<stamp>.json`, so that no later start makes it unasked (0.2.0-dev.33.31). Start
 the server once with the launcher or `kilnctl`, then ask for the restore again.
 
 `kilnctl backup <name>` archives the save folder and then `kiln/data` (sidecars of kiln.saves and kiln.spawn, mods'

@@ -1808,6 +1808,12 @@ class Cli(Base):
                 cooked.unlink()
             with mock.patch.object(animcook, "_types", return_value=(TYPES, None, None)), contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(animcook._recipe_player_states(args, {}), 1)
+            # a player's cook says it and keeps the rest: one refused state costs no creature of the mod
+            said = io.StringIO()
+            with mock.patch.object(animcook, "_types", return_value=(TYPES, None, None)), contextlib.redirect_stdout(said), \
+                    mock.patch.dict(animcook.os.environ, {animcook.B.LEAVE_OUT: "1"}):
+                self.assertEqual(animcook._recipe_player_states(args, {}), 0, said.getvalue())
+            self.assertIn("player state m/bad: REFUSED", said.getvalue())
 
     def test_recipe_with_and_without_player_states(self):
         rec = self.mod / "assets" / "cook.json"

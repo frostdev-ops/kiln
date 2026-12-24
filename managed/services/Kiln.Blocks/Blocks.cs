@@ -15,6 +15,10 @@ public sealed class BlockError(string block, string? field, string problem)
     public string? Field { get; } = field;
     /// <summary>What is wrong with it, in words a mod author can act on.</summary>
     public string Problem { get; } = problem;
+    /// <summary>The block it names that is broken or does not compile: a name of the same mod, or "mod:name".</summary>
+    internal string? Needs { get; init; }
+    /// <summary>What it needs isn't there on this machine (cooked files): the block itself may be right.</summary>
+    internal bool NotHere { get; init; }
 }
 
 /// <summary>
@@ -41,8 +45,12 @@ public static partial class Blocks
     /// <summary>The services blocks compile to are there on this build.</summary>
     public static bool Available => NewContent.Available && Content.GameDataAvailable && Assets.Available;
 
-    /// <summary>Defines a block as the calling mod's. Compiling happens now: what is wrong throws <see cref="BlockError"/> here,
-    /// and the mod does not load with a half-defined block.</summary>
+    /// <summary>Defines a block as the calling mod's. Compiling happens now: what is wrong with the block throws
+    /// <see cref="BlockError"/> here, and the mod does not load with a half-defined block. A block that is right and needs
+    /// another one that is broken, or cooked files that aren't on this computer, is left out instead (since
+    /// 0.2.0-dev.33.31; before, that threw too): the handle's <see cref="BlockHandle.LeftOut"/> says why, kiln.log says it,
+    /// and the mod goes on. Define the name again for a stand-in of your own. Stations, loot tables, quests, dialogues,
+    /// affixes, affix pools and creature visuals have no such handle and still throw.</summary>
     public static BlockHandle<T> Define<T>(string name, T block) where T : class, IBlock
     {
         ArgumentNullException.ThrowIfNull(block);
@@ -56,7 +64,24 @@ public static partial class Blocks
             return mod.Handles.TryGetValue(name, out var active) && active is BlockHandle<T> live ? live : (BlockHandle<T>)committed;
         // a block of a kind a mod registered (by its own type, not by T): compiled by its provider, applied by Kiln
         if (!KindRegistry.IsBuiltIn(block.GetType())) return KindDefine.Define(mod, name, block);
-        return Compiler.Define(mod, name, block);
+        try
+        {
+            return Compiler.Define(mod, name, block);
+        }
+        // the code is right and what it needs is broken or not here: the block is left out and the mod goes on (0.2.0-dev.33.31)
+        catch (BlockError e) when ((e.Needs != null || e.NotHere) && KindTransaction.Current == null
+                                   && LeftOutBlocks.StandIn(mod, name, block, e.Message) is { } standIn)
+        {
+            // a second definition of a name that is in the game: the first one stays, and what names it still finds it
+            var earlier = mod.Handles.ContainsKey(name);
+            if (!earlier) mod.Broken[name] = new(Compiler.Label<T>(name), e.Message, e.Needs);
+            lock (mod.Errors) mod.Errors.Add(e.Message);
+            mod.ReportDirty = true;
+            // one that needs another block is named in that block's line at the data pass too: here it is a warning
+            BlocksBridge.Log(e.Needs != null ? LogLevel.Warn : LogLevel.Error, $"blocks: {mod.Id}: {e.Message} ({(earlier
+                ? "this definition is left out and the one before it stays" : "this block is left out")}, the mod goes on)");
+            return standIn;
+        }
     }
 
     /// <summary>Defines a VFX as the calling mod's. The handle goes in a <c>Vfx</c> field, and to <see cref="Vfx"/>'s calls. The game lists VFX once at start, so one defined here is
@@ -236,7 +261,7 @@ public static partial class Blocks
     /// <summary>The look-ups warned about (once each); tests read it.</summary>
     internal static readonly ConcurrentDictionary<string, byte> Warned = new(StringComparer.Ordinal);
 
-    private static void WarnOnce(string key, string text)
+    internal static void WarnOnce(string key, string text)
     {
         if (Warned.Count < 4096 && Warned.TryAdd(key, 0)) BlocksBridge.Log(LogLevel.Warn, text);
     }
@@ -415,6 +440,8 @@ internal sealed class ModBlocks(string id, ulong owner)
     public readonly ConcurrentDictionary<Guid, (string Key, byte[] Blob, string Listing)> Programs = new();
     public readonly List<string> Errors = new();
     public readonly List<string> Warnings = new();
+    /// <summary>The blocks left out because they are broken, by name (LeftOut.cs).</summary>
+    public readonly ConcurrentDictionary<string, BrokenBlock> Broken = new();
     /// <summary>The legacy ids this mod's blocks hold (kind "item" / "recipe", id) -> the block's label (Items/BlockIdentity.cs).</summary>
     public readonly ConcurrentDictionary<(string Kind, uint Id), string> Identities = new();
     /// <summary>The text of VFX blocks read from data files, by name, until each is compiled: what the boot build read.</summary>
@@ -495,6 +522,7 @@ internal sealed class ModBlocks(string id, ulong owner)
         Handles.Clear();
         Lowered.Clear();
         Programs.Clear();
+        Broken.Clear();
         LateBuilders.Clear();
         lock (Errors) Errors.Clear();
         lock (Warnings) Warnings.Clear();

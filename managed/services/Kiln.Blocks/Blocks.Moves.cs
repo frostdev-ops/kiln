@@ -11,7 +11,7 @@ public static partial class Blocks
     /// A snapshot: it does not change; ask again, or subscribe to <see cref="WeaponMovesApplicationChangedEvent"/>. A weapon with follow-ups applies all
     /// its moves as a generation. A verified rollback keeps the previous generation; an unverifiable rollback revokes the mod's layers.
     /// See <see cref="MoveApplicationResult.Reason"/> and <see cref="MoveApplicationResult.AppliedGeneration"/> for the outcome.</summary>
-    /// <exception cref="ArgumentException">The handle is another mod's, is not the block the mod has under that name now (a reload made a new one), or its moves have no follow-ups.</exception>
+    /// <exception cref="ArgumentException">The handle is another mod's, is not the block the mod has under that name now (a reload made a new one, or it was left out), or its moves have no follow-ups.</exception>
     /// <exception cref="KilnUnavailableException"><c>blocks.move_followups</c> is off here.</exception>
     [AnyThread, RequiresCapability("blocks.move_followups")]
     public static MoveApplicationResult MovesStatus(BlockHandle<WeaponBlock> weapon)
@@ -20,6 +20,7 @@ public static partial class Blocks
         BlockCapabilities.RequireFollowUps(query: true);
         if (BlocksBridge.CallerModId is { } caller && caller != weapon.Mod)
             throw new ArgumentException($"{weapon} is a block of {weapon.Mod}: a mod asks for the status of its own weapons", nameof(weapon));
+        if (weapon.LeftOut != null) throw new ArgumentException(LeftOutBlocks.Gone(weapon), nameof(weapon));
         if (!Mods_.TryGetValue(weapon.Mod, out var mod) || !mod.Handles.TryGetValue(weapon.Name, out var live) || !ReferenceEquals(live, weapon))
             throw new ArgumentException($"{weapon} is not the block {weapon.Mod} has under that name now (the mod reloaded, or the handle was not made by Blocks.Define)", nameof(weapon));
         return MoveApplications.Status(weapon.Mod, weapon.Name)

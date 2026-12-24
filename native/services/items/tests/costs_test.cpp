@@ -178,24 +178,26 @@ void table() {
     check(t.submit(10, take(), 103, &b) == KILN_ITEM_COSTS_REQUEST_CLOSED, "its request id is closed: never a second debit");
     check(t.committed() == 1, "one commit counted");
 
-    // what did not run
+    // what did not run: ten seconds of play, whatever the server's step rate (times are the play clock's, in ms)
     Table w;
     uint64_t x = 0, y = 0, z = 0;
-    w.submit(1, take(1, 5, 21), 10, &x);
+    w.submit(1, take(1, 5, 21), 10, &x, 1000);
     KilnSelectedCost old = take(1, 5, 22);
     old.world_epoch = 2;
-    w.submit(1, old, 10, &y);
-    w.end_queued(12, 12, 3, false, "", 7);
+    w.submit(1, old, 10, &y, 1000);
+    w.end_queued(1100, 1100, 3, false, "", 7);
     check(w.peek(1, y, &r) == KILN_OK && r.state == KILN_COST_REFUSED && r.refusal == KILN_COST_WORLD_ENDED,
           "a queued cost of an older world: REFUSED WORLD_ENDED");
     check(w.peek(1, x, &r) == KILN_OK && r.state == KILN_COST_QUEUED, "a cost of this world waits");
-    w.end_queued(10 + kNotRunSteps + 1, 9, 3, false, "", 8);
+    w.end_queued(1000 + 10 * 1000, 900, 3, false, "", 8);
+    check(w.peek(1, x, &r) == KILN_OK && r.state == KILN_COST_QUEUED, "10 s without the program: still waiting");
+    w.end_queued(1000 + 10 * 1000 + 1, 900, 3, false, "", 8);
     check(w.peek(1, x, &r) == KILN_OK && r.state == KILN_COST_REFUSED && r.refusal == KILN_COST_NOT_RUN,
           "no program update for 10 s since it was submitted: REFUSED NOT_RUN");
-    w.submit(1, take(1, 5, 23), 400, &z);
-    w.end_queued(400 + kNotRunSteps + 1, 400 + kNotRunSteps, 3, false, "", 9);
+    w.submit(1, take(1, 5, 23), 400, &z, 20000);
+    w.end_queued(20000 + 10 * 1000 + 1, 20000 + 10 * 1000, 3, false, "", 9);
     check(w.peek(1, z, &r) == KILN_OK && r.state == KILN_COST_QUEUED, "the program ran since: it keeps waiting its turn");
-    w.end_queued(401, 0, 3, true, "kiln_items_gear was switched off", 9);
+    w.end_queued(20001, 0, 3, true, "kiln_items_gear was switched off", 9);
     check(w.peek(1, z, &r) == KILN_OK && r.state == KILN_COST_REFUSED && r.refusal == KILN_COST_NOT_RUN &&
               std::strstr(r.reason, "switched off") != nullptr,
           "switched off: queued costs end NOT_RUN with the reason");

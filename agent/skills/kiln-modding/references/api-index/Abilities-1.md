@@ -471,3 +471,11 @@ enum: NotFriends, Everyone
 - `ScaleFactor { get; init; } -> double?` — The level scaling of a scaled config; null for an unscaled one.
 - `Text { get; init; } -> string?` — The value as kiln.gamedata writes it when it is not a number: a GUID (a buff, a template), an enum name (`Big`)...
 - `Value { get; init; } -> double` — The base value; 0 when the value is not a number (see `GemConfigValue.Text`).
+
+## GemCost `0.2.5` — An amount of one item: what a forge action costs, or what Recycle gives.
+- `GemCost()`
+- `GemCost(ItemId Item, int Count)`
+- `Count { get; init; } -> int` — How many; 0 is nothing.
+- `static Free { get; } -> GemCost` — Nothing.
+- `IsFree { get; } -> bool` — True when this is nothing.
+- `Item { get; init; } -> ItemId` — The item.

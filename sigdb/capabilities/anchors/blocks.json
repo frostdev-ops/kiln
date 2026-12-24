@@ -20,7 +20,7 @@
     "managed/services/Kiln.Blocks/Blocks.Kinds.cs:15": "KindCapabilities.Require(KindCapabilities.Kinds",
     "managed/services/Kiln.Blocks/Blocks.Kinds.cs:28": "KindCapabilities.Require(KindCapabilities.Compile);\nreturn KindCompiler.Compile(caller, KindOf(block), name, block);",
     "managed/services/Kiln.Blocks/Blocks.Kinds.cs:47": "KindCapabilities.RequireApply",
-    "managed/services/Kiln.Blocks/Blocks.cs:42": "public static bool Available",
+    "managed/services/Kiln.Blocks/Blocks.cs:46": "public static bool Available",
     "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs:10-19": "internal const string WeaponMoves",
     "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs:16-19": "internal static Row MovesRow",
     "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs:21-26": "/// Open on both sides",

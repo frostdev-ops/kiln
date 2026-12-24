@@ -390,3 +390,13 @@ They mark access **before mutation**, carry no old/new bytes and coalesce epochs
 ineligible/server-only components and can be empty without peers; WriteOther alone misses iterator writes.
 They are not a universal every-store change feed. Safe net-change sampling uses borrowed GetComponent values after
 existing WaitWorldJobs S `0x6ca080` / C `0xa2d7d0` (`void(World*)`), already before core Post callbacks.
+
+### The offer id an accept carries **[static]** (server 27410843)
+
+`InteractionOfferRuntime.offerId` (+0x28) is the number of the offer a player accepts. `interaction_offer` (S `0xa8c90`) never
+writes it. The attempt program (S `0xa6840`) takes `AcceptOfferedInteractionEvent` only when the runtime is offered (+0x2d)
+and `offerId` (+0x10 of the event) equals +0x28; on success it stores it in `lastAcceptData.offerId` (+0x24, S `0xa6f59`),
+counts +0x28 up (S `0xa6fb3`, never back to 0) and sends `InteractionAcceptedEvent` with the accepted number (+0x10, S
+`0xa70bf`); else `DeclinedInteraction`. So a runtime that is removed and added again with 0 takes a press that was meant for
+the one before it. `Offers.Replace` starts the new one above the old one's number: the game declines the old press, and Kiln
+ignores an accept of a lower number.

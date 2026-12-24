@@ -78,16 +78,33 @@ static void repeats() {
     CHECK(!consecutive_repeat(next.b, kF, kIgnore, none));
     PendingImpacts held;
     CHECK(held.empty());
-    held.add(swing.b, kF, kIgnore);  // not repeatable: never counts
-    CHECK(held.empty());
-    held.add(tick.b, kF, kIgnore);  // the zone's tick, held for EntityHurtEvent
+    held.add(0xABC, kDoll);  // the zone's tick, held for EntityHurtEvent
     auto pending = [&](uint32_t imp, uint32_t e) { return held.contains(imp, e); };
     CHECK(consecutive_repeat(next.b, kF, kIgnore, pending));    // the zone's next call on the doll: a repeat
     CHECK(!consecutive_repeat(other.b, kF, kIgnore, pending));  // another target of the zone: no repeat
-    PendingImpacts w;
-    w.add(weak.b, kF, kIgnore);  // a weak spot's hit counts for its creature (the root target) too
-    CHECK(w.contains(0xABC, kOther) && w.contains(0xABC, kWeakSpot) && !w.contains(0xDEF, kOther));
+    CHECK(!held.contains(0xDEF, kDoll) && !held.contains(0xABC, kOther));
     std::printf("repeats: done\n");
+}
+
+// What one applied hit counts for: the conclusion's walk from the part it landed on up to its creature.
+static void counted() {
+    constexpr uint32_t kLimb = 4001;
+    const auto walk = [](const Rec& r, uint32_t keeps, uint32_t above_weak_spot) {
+        return counted_entities(r.b, kF, [&](uint32_t e) { return e != keeps; }, [&](uint32_t e) { return e == kWeakSpot ? above_weak_spot : 0; });
+    };
+    const Rec whole(kDoll, kDoll, kArea, kPlayer), alone(kDoll, 0, kArea, kPlayer), weak(kWeakSpot, kOther, kArea, kPlayer);
+    const CountedEntities a = walk(whole, 0, 0), b = walk(alone, 0, 0), c = walk(weak, 0, 0), d = walk(weak, 0, kLimb);
+    CHECK(a.count == 1 && a.id[0] == kDoll);
+    CHECK(b.count == 1 && b.id[0] == kDoll);
+    CHECK(c.count == 2 && c.id[0] == kWeakSpot && c.id[1] == kOther);  // no hierarchy of its own: the root target is next
+    CHECK(d.count == 3 && d.id[0] == kWeakSpot && d.id[1] == kLimb && d.id[2] == kOther);
+    CHECK(walk(weak, kWeakSpot, kLimb).count == 1);  // a piece of armour that keeps its hits
+    CHECK(walk(weak, kLimb, kLimb).count == 2);
+    const CountedEntities loop = counted_entities(weak.b, kF, [](uint32_t) { return true; }, [](uint32_t e) { return e == kWeakSpot ? kLimb : kWeakSpot; });
+    CHECK(loop.count == CountedEntities::kMax);  // a broken hierarchy ends where the game's loop does
+    const Rec nobody(0, 0, kArea, kPlayer);
+    CHECK(walk(nobody, 0, 0).count == 0);
+    std::printf("counted: done\n");
 }
 
 // The fields are read only once every one of them is inside the record (combat.cpp's resolve(), damage_core.h's land):
@@ -109,6 +126,7 @@ static void fields() {
 int main() {
     fields();
     repeats();
+    counted();
     HoldFilter f;
     const Rec doll(100, 100, 7, 7), weakspot(101, 100, 7, 7), other(200, 200, 7, 7), byDoll(200, 200, 100, 100), nothing(0, 0, 0, 0);
     // off (the default, and count 0): every hit is held

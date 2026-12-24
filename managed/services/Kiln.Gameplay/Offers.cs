@@ -77,6 +77,7 @@ public static class Offers
     internal const int VerifySteps = 10, UpkeepSteps = 30;
     private const byte DefaultRange = 32;
     private const int QueueFull = 5; // KILN_ERR_BUFFER_TOO_SMALL
+    private const string NoRoom = "changing components was refused: the change queue is full (kiln error 5)";
 
     internal sealed class Spec
     {
@@ -109,6 +110,12 @@ public static class Offers
         public readonly HashSet<uint> Added = [];
         public bool Removing, Lost, RemovesSent;
         public long Accepts;
+        /// <summary>The offer id the components were put on with, and the highest one seen on them since.</summary>
+        public uint FirstId, LastId;
+        /// <summary>Replace: what goes on once this offer is off.</summary>
+        public (Spec Spec, Action<OfferAccepted> Handler)? Next;
+        /// <summary>The offer is off, and only the full change queue keeps <see cref="Next"/> waiting.</summary>
+        public bool Off => RemovesSent && Pending.Count == 0;
     }
 
     private static readonly Dictionary<uint, Entry> Entries = new();
@@ -168,6 +175,33 @@ public static class Offers
         return e;
     }
 
+    /// <summary>
+    /// Takes your offer off <paramref name="entity"/> and puts this one on as soon as the game lets it, a step or two
+    /// later, without your mod waiting: <see cref="Status"/> says <see cref="OfferStatus.Pending"/> until then. An accept
+    /// of the old offer that is still on its way reaches nobody, never <paramref name="handler"/>. With the same words and
+    /// options only the handler changes; the same words with other options are another offer. Where you have no offer this
+    /// is <see cref="Add"/>. The last call wins, also right after <see cref="Remove"/>. Throws <see cref="InvalidOperationException"/> with the reason when refused
+    /// (another mod's offer is never replaced); <see cref="TryReplace"/> gives the reason instead.
+    /// </summary>
+    public static void Replace(EntityId entity, string? text, uint verb, Action<OfferAccepted> handler, OfferOptions? options = null)
+    {
+        if (!TryReplace(entity, text, verb, handler, out var why, options))
+            throw new InvalidOperationException($"Offers.Replace({entity}): {why}");
+    }
+
+    /// <summary><see cref="Replace"/> that returns false and the reason instead of throwing. A refused call leaves your
+    /// offer as it was.</summary>
+    public static bool TryReplace(EntityId entity, string? text, uint verb, Action<OfferAccepted> handler, out string reason,
+        OfferOptions? options = null)
+    {
+        Gameplay.Used();
+        Services.RequireTickThread("Offers.Replace");
+        ArgumentNullException.ThrowIfNull(handler);
+        var spec = SpecOf(text, verb, options);
+        reason = Swap(entity.Value, spec, ModContext.CurrentMod, handler);
+        return reason.Length == 0;
+    }
+
     /// <summary>Takes your offer off <paramref name="entity"/>: Kiln removes only the components it added (within a step
     /// or two). False when the calling mod has no offer there. Tick thread.</summary>
     public static bool Remove(EntityId entity)
@@ -187,8 +221,10 @@ public static class Offers
         Gameplay.Used();
         SyncWorld();
         var owner = ModContext.CurrentMod;
-        if (!Entries.TryGetValue(entity.Value, out var e) || !ReferenceEquals(e.Owner, owner) || e.Lost || !Present(e))
+        if (!Entries.TryGetValue(entity.Value, out var e) || !ReferenceEquals(e.Owner, owner) ||
+            (e.Lost && e.Next is null) || !Present(e))
             return OfferStatus.None;
+        if (e.Next is not null) return OfferStatus.Pending;  // Replace: the old one is on its way off
         if (e.Removing) return OfferStatus.Removing;
         return e.Pending.Count > 0 ? OfferStatus.Pending : OfferStatus.Active;
     }
@@ -199,8 +235,8 @@ public static class Offers
         Services.RequireTickThread("Offers.List");
         Gameplay.Used();
         SyncWorld();
-        return Entries.Values.Where(e => !e.Removing && !e.Lost && Present(e))
-            .Select(e => (new EntityId(e.Entity), ModInvoke.Name(e.Owner), e.Spec.Verb, e.Accepts)).ToList();
+        return Entries.Values.Where(e => Shown(e) is not null && Present(e))
+            .Select(e => (new EntityId(e.Entity), ModInvoke.Name(e.Owner), Shown(e)!.Verb, e.Next is null ? e.Accepts : 0L)).ToList();
     }
 
     // ------------------------------------------------------------------------------------------- internals ----
@@ -229,10 +265,12 @@ public static class Offers
         };
     }
 
-    /// <summary>InteractionOfferRuntime (56 bytes): isOffered and offerId stay 0, the game's interaction_offer sets them.</summary>
-    internal static byte[] RuntimeBytes(Spec s)
+    /// <summary>InteractionOfferRuntime (56 bytes): isOffered stays 0, the game's interaction_offer sets it. The offer id
+    /// is the number an accept carries: the game counts it up at each one and declines another (docs/re/gameplay.md).</summary>
+    internal static byte[] RuntimeBytes(Spec s, uint id = 0)
     {
         var b = new byte[56];
+        BitConverter.TryWriteBytes(b.AsSpan(40), id);         // offerId
         BitConverter.TryWriteBytes(b.AsSpan(8), s.Sequence);  // defaultSequence
         BitConverter.TryWriteBytes(b.AsSpan(16), s.Verb);     // defaultVerbId
         b[47] = s.LowPriority ? (byte)1 : (byte)0;            // reduceInteractionWeight
@@ -279,7 +317,64 @@ public static class Offers
 
     private static bool Present(Entry e) => e.Removing || e.Pending.Count > 0 ? SameEntity(e) : Complete(e);
 
-    private static string Offer(uint entity, Spec spec, ModContext? owner, Action<OfferAccepted> handler)
+    /// <summary>The offer an entry is showing or about to show; null when it is only on its way off.</summary>
+    private static Spec? Shown(Entry e) => e.Next?.Spec ?? (e.Removing || e.Lost ? null : e.Spec);
+
+    /// <summary>Why <paramref name="spec"/>'s own words can't be shown, else null (and they are registered).</summary>
+    private static string? RegisterText(Spec spec, Entry? leaving)
+    {
+        if (spec.Text is not { } text) return null;
+        var others = Entries.Values.Where(e => e != leaving && SameEntity(e)).Select(Shown).Where(s => s?.Text != null)
+            .Select(s => s!.Verb).ToHashSet();
+        if (!others.Contains(spec.Verb) && others.Count >= OfferTextSync.MaxActive)
+            return "the world's active custom offer-text limit has been reached";
+        return OfferTextSync.Register(spec.Verb, text);
+    }
+
+    private static string Swap(uint entity, Spec spec, ModContext? owner, Action<OfferAccepted> handler)
+    {
+        SyncWorld();
+        // Nothing of the caller's to take off: an Add, with its refusals.
+        if (Lifecycle.Phase == ServerPhase.Idle || owner is { Alive: false } || !Entries.TryGetValue(entity, out var e) ||
+            !ReferenceEquals(e.Owner, owner) || !SameEntity(e) || !World.Exists(entity))
+            return Offer(entity, spec, owner, handler);
+        if (e.Next is { } next ? next.Spec.SameAs(spec) : !e.Removing && !e.Lost && e.Spec.SameAs(spec))
+        {
+            if (e.Next is null) e.Handler = handler;
+            else e.Next = (spec, handler);
+            return "";
+        }
+        if (RegisterText(spec, e) is { } refusal) return refusal;
+        e.Next = (spec, handler);
+        return e.Removing ? "" : TakeOff(e);
+    }
+
+    // What it returns, as Finish and SendRemoves: why the offer that follows could not be put on, else "".
+    private static string TakeOff(Entry e)
+    {
+        e.Removing = true;
+        _textsDirty |= e.Spec.Text != null;
+        if (e.Pending.Count > 0) return "";  // what is queued lands first
+        e.RemovesSent = true;
+        return SendRemoves(e);
+    }
+
+    /// <summary>The offer is off: puts on what <see cref="Replace"/> left to follow it. While the change queue is full that
+    /// waits, and Step comes here again.</summary>
+    private static string Finish(Entry e)
+    {
+        Entries.Remove(e.Entity);
+        if (e.Next is not { } next) return "";
+        e.Next = null;
+        var why = Offer(e.Entity, next.Spec, e.Owner, next.Handler, e.LastId + 1);
+        if (why != NoRoom) return why;
+        // part of it was queued: that lands and comes off again first, and the offer follows that
+        if (!Entries.TryGetValue(e.Entity, out var waits)) Entries[e.Entity] = waits = e;
+        waits.Next = next;
+        return "";
+    }
+
+    private static string Offer(uint entity, Spec spec, ModContext? owner, Action<OfferAccepted> handler, uint id = 0)
     {
         SyncWorld();
         if (Lifecycle.Phase == ServerPhase.Idle) return "no server world is running";
@@ -296,6 +391,12 @@ public static class Offers
             }
             else
             {
+                if (e.Next is { } next && ReferenceEquals(e.Owner, owner))  // Replace's offer, not on yet
+                {
+                    if (!next.Spec.SameAs(spec)) return "its offer is there already: remove it first, then offer again";
+                    e.Next = (spec, handler);
+                    return "";
+                }
                 if (e.Removing) return "an earlier offer is still being taken off it: try again in a moment";
                 if (!ReferenceEquals(e.Owner, owner)) return $"another mod's offer is on it ({ModInvoke.Name(e.Owner)})";
                 if (!e.Spec.SameAs(spec)) return "its offer is there already: remove it first, then offer again";
@@ -306,18 +407,12 @@ public static class Offers
         if (!w.Exists(entity)) return "the entity does not exist";
         if (w.IsPlayer(entity)) return "never a player";
         if (w.Has(entity, InteractionOfferRuntime)) return "it has its own offer from the game (a chest, a bench, a bed...)";
-        if (spec.Text is { } text)
-        {
-            var active = Entries.Values.Where(e => e.Spec.Text != null && !e.Removing && !e.Lost && SameEntity(e)).Select(e => e.Spec.Verb).ToHashSet();
-            if (!active.Contains(spec.Verb) && active.Count >= OfferTextSync.MaxActive)
-                return "the world's active custom offer-text limit has been reached";
-            if (OfferTextSync.Register(spec.Verb, text) is { } refusal) return refusal;
-        }
+        if (RegisterText(spec, null) is { } refusal) return refusal;
 
         var entry = new Entry
         {
             Entity = entity, Reference = w.Reference(entity), WorldSession = Lifecycle.ServerSession,
-            Owner = owner, Spec = spec, Handler = handler,
+            Owner = owner, Spec = spec, Handler = handler, FirstId = id, LastId = id,
         };
         int AddComponent(uint hash, byte[] data)
         {
@@ -326,12 +421,12 @@ public static class Offers
             return result;
         }
 
-        var rc = AddComponent(InteractionOfferRuntime, RuntimeBytes(spec));
+        var rc = AddComponent(InteractionOfferRuntime, RuntimeBytes(spec, id));
         if (rc == 0 && !w.Has(entity, ClientInteractionOffer))
             rc = AddComponent(ClientInteractionOffer, new byte[12]);
         if (rc == 0 && !w.Has(entity, CheckPlayerInRange))
             rc = AddComponent(CheckPlayerInRange, RangeBytes(spec));
-        var reason = rc == 0 ? "" : $"changing components was refused (kiln error {rc})";
+        var reason = rc == 0 ? "" : rc == QueueFull ? NoRoom : $"changing components was refused (kiln error {rc})";
         if (rc != 0)
         {
             if (entry.Pending.Count == 0) return reason;
@@ -365,21 +460,24 @@ public static class Offers
             _textsDirty |= e.Spec.Text != null;
             return false;
         }
-        if (!ReferenceEquals(e.Owner, owner) || e.Removing || e.Lost) return false;
-        e.Removing = true;
-        _textsDirty |= e.Spec.Text != null;
-        if (e.Pending.Count == 0)
+        if (!ReferenceEquals(e.Owner, owner)) return false;
+        if (e.Next is not null)  // the old offer is on its way off already: nothing follows it
         {
-            e.RemovesSent = true;
-            SendRemoves(e);
+            e.Next = null;
+            _textsDirty = true;
+            return true;
         }
+        if (e.Removing || e.Lost) return false;
+        TakeOff(e);
         return true;
     }
 
     /// <summary>Queues the removal of what Kiln added, if the offer is still Kiln's; drops the entry when nothing is left.</summary>
-    private static void SendRemoves(Entry e)
+    private static string SendRemoves(Entry e)
     {
         var w = World;
+        // an accept that is on its way carries at most this id: what follows starts above it
+        if (e.Next is not null && SameEntity(e) && w.ReadRuntime(e.Entity) is { } now) e.LastId = Math.Max(e.LastId, now.Id);
         if (w.Exists(e.Entity) && SameEntity(e) && (!w.Has(e.Entity, InteractionOfferRuntime) || StillOurs(e)))
             foreach (var hash in new[] { InteractionOfferRuntime, ClientInteractionOffer, CheckPlayerInRange })
                 if (e.Added.Contains(hash) && w.Has(e.Entity, hash))
@@ -387,7 +485,7 @@ public static class Offers
                     var rc = w.Change(e.Owner?.Owner ?? 0, e.Entity, hash, null, false);
                     if (rc is 0 or QueueFull) e.Pending.Add(new Change(hash, false) { RetryRemove = rc == QueueFull });
                 }
-        if (e.Pending.Count == 0) Entries.Remove(e.Entity);
+        return e.Pending.Count == 0 ? Finish(e) : "";
     }
 
     private static void Retire(ModContext mod)
@@ -411,11 +509,11 @@ public static class Offers
             return;  // nothing to do (and nothing allocated) without offers
         }
         var w = World;
-        if (Entries.Values.Any(static x => x.Pending.Count > 0))
+        if (Entries.Values.Any(static x => x.Pending.Count > 0 || x.Off))
         {
             foreach (var e in Entries.Values.ToList())
             {
-                if (e.Pending.Count == 0) continue;
+                if (e.Pending.Count == 0 && !e.Off) continue;
                 var exists = w.Exists(e.Entity) && SameEntity(e);
                 for (var i = e.Pending.Count - 1; i >= 0; i--)
                 {
@@ -462,12 +560,10 @@ public static class Offers
                 else if (e.Lost || e.Removing)
                 {
                     e.Removing = true;
-                    if (e.RemovesSent) Entries.Remove(e.Entity);  // the removal round is over (what stayed is the game's)
-                    else
-                    {
-                        e.RemovesSent = true;
-                        SendRemoves(e);
-                    }
+                    var over = e.RemovesSent;  // the removal round (what stayed is the game's)
+                    e.RemovesSent = true;
+                    var why = over ? Finish(e) : SendRemoves(e);
+                    if (why.Length > 0) Log(e, "could not be put on: " + why);
                 }
             }
         }
@@ -525,10 +621,11 @@ public static class Offers
     }
 
     /// <summary>An accepted interaction (the game's InteractionAcceptedEvent): runs the owner's handler.</summary>
-    internal static void OnAccepted(uint guest, uint host)
+    internal static void OnAccepted(uint guest, uint host, uint id = 0)
     {
         SyncWorld();
         if (guest == 0 || !Entries.TryGetValue(host, out var e) || e.Pending.Count > 0 || e.Removing || e.Lost) return;
+        if (id < e.FirstId) return;  // accepted for an offer Replace has taken off since
         if (!Complete(e) || e.Owner is { Alive: false }) return;
         e.Accepts++;
         var h = e.Handler;
@@ -560,8 +657,8 @@ internal interface IOfferWorld
     bool IsPlayer(uint entity);
     WorldPosition? Position(uint entity);
     EntityRef Reference(uint entity);
-    /// <summary>InteractionOfferRuntime's (defaultSequence, defaultVerbId), or null when the entity has none.</summary>
-    (uint Sequence, uint Verb)? ReadRuntime(uint entity);
+    /// <summary>InteractionOfferRuntime's (defaultSequence, defaultVerbId, offerId), or null when the entity has none.</summary>
+    (uint Sequence, uint Verb, uint Id)? ReadRuntime(uint entity);
     /// <summary>Queues an add (data) or a remove; 0 = queued, else the kiln error.</summary>
     int Change(ulong owner, uint entity, uint hash, byte[]? data, bool add);
 }
@@ -583,7 +680,7 @@ internal sealed unsafe class NativeOfferWorld : IOfferWorld
 
     private static readonly uint PlayerInput = Hash("PlayerInput");
     private static readonly ReflectedShape RuntimeLayout = new("keen::ecs::InteractionOfferRuntime",
-        ("defaultSequence.value", sizeof(uint)), ("defaultVerbId.value", sizeof(uint)));
+        ("defaultSequence.value", sizeof(uint)), ("defaultVerbId.value", sizeof(uint)), ("offerId", sizeof(uint)));
     private bool _layoutWarned;
     private WorldTable* _w;
 
@@ -639,7 +736,7 @@ internal sealed unsafe class NativeOfferWorld : IOfferWorld
         catch (KilnUnavailableException) { return new EntityRef(id, 0); }
     }
 
-    public (uint Sequence, uint Verb)? ReadRuntime(uint entity)
+    public (uint Sequence, uint Verb, uint Id)? ReadRuntime(uint entity)
     {
         if (W == null) return null;
         var layout = RuntimeLayout.Get();
@@ -651,7 +748,7 @@ internal sealed unsafe class NativeOfferWorld : IOfferWorld
         uint size = 0;
         var p = (byte*)W->Component(entity, Offers.InteractionOfferRuntime, &size);
         if (p == null || size < layout.Size) return null;
-        return (*(uint*)(p + layout.Offsets[0]), *(uint*)(p + layout.Offsets[1]));
+        return (*(uint*)(p + layout.Offsets[0]), *(uint*)(p + layout.Offsets[1]), *(uint*)(p + layout.Offsets[2]));
     }
 
     public int Change(ulong owner, uint entity, uint hash, byte[]? data, bool add)

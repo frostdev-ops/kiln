@@ -579,7 +579,22 @@ the target (which the engine skips) are not reported (`CombatStatus.RepeatHits`)
 exception: the game records that an impact touched a target only when it applies the hit, so a canceled hit (or one on a
 target in god mode, `SetInvulnerable`) is offered again in each step the swing stays on it (lab: one sword swing, impact
 `0x01000002`, four hurt events in steps 462 to 465 on an invulnerable Vukah, one event on the same Vukah out of god mode).
-Since 0.2.0-dev.33.31 `EntityHurtEvent.IsRepeat` marks those offers.
+Since 0.2.0-dev.33.31 `EntityHurtEvent.IsRepeat` marks those offers. A hit you let through, changed or not, is not made
+again: while it waits its step, kiln.combat answers the game's "already hit?" question for it (since 0.2.0-dev.33.31;
+before, an attack that hits each target once but leaves that to its own filter, such as each tick of Ball Lightning, made
+it a second time and both landed).
+
+**If your mod counts hits or damage** (since 0.2.0-dev.33.31; read from the game's code and tested on a stand-in, not yet seen
+in a running game):
+
+- Such an attack gives one `EntityHurtEvent`, not two, and deals its damage once, as it does without any mod. A mod that threw
+  the second one away itself no longer needs to; comparing `ImpactId` and `Target` still works.
+- Two blows stay two: another `ImpactId`, another target of the same blow, damage over time and each tick of a zone are hits
+  of their own, also while an earlier one waits.
+- A blow on a weak spot counts for the whole creature. A piece of armour with health of its own keeps it: when the same swing
+  reaches the body in a later step, that is a second hit, with a handler or without.
+- While a hurt, heal or knockback handler listens, each tick of a zone comes one server step later after the one before: the
+  game counts the wait from when a tick is applied, and a held one is applied a step late.
 
 **One blow, offered again (`IsRepeat`, since 0.2.0-dev.33.31).** False the first time a blow (one `ImpactId` on one
 `Target`) is offered; true when it comes again because it did not land: a handler canceled it, or the target is in god mode. A
@@ -596,13 +611,14 @@ Events.On<EntityHurtEvent>(e =>
 ```
 
 - **Ending a blow: `e.Amount = 0` without `Cancel()`.** The game applies a hit of 0 and counts the target as hit, so it does not
-  make the blow again; at most one more offer, already on its way, comes and is marked. The hit's reaction and push-back still
-  come: cancel `EntityKnockbackEvent` for those. (Read from the game's code, not yet seen in a running game.)
+  make the blow again. The hit's reaction and push-back still come: cancel `EntityKnockbackEvent` for those. (Read from the
+  game's code, not yet seen in a running game.)
 - Kiln remembers a blow for two steps after its last offer: the game offers a lasting one in every step. Damage over time that
   strikes from the same impact after a pause (90 ms and more in the game's programs) is a new blow each time.
 - A zone spell, or one of the few creature attacks that strike again on a timer, is offered in every step while you cancel it,
   so its later strikes are marked too. With `Amount = 0` they are not.
-- A hit Kiln drops for another rule (a sheltered player, a civilian villager, a pet's target rule) is not marked.
+- A hit Kiln drops for another rule (a sheltered player, a civilian villager, a pet's target rule) is not marked. While the blow
+  lasts it is offered every other step; before 0.2.0-dev.33.31 in every step.
 - `Combat.Damage` hits are never marked. A creature's ordinary swing is one blow per strike.
 
 **Knockback, falls and regeneration.** A knockback event comes from the same one-step hold as the hurt
@@ -1503,7 +1519,8 @@ Combat.OnDamageCalculated((ref DamageCalculation hit) =>
 - **Zone ticks in `EntityHurtEvent`.** Every landed tick of a zone spell raises `EntityHurtEvent` once (since
   0.2.0-dev.32.9; before, only the first tick did and the later ones lowered health unreported). Repeats are judged in
   their own step (left to the game), and a held hit that a Pre finds to be a repeat is dropped as the game would have, so
-  every tick that lands is reported once.
+  every tick that lands is reported once. Since 0.2.0-dev.33.31 this also holds for zones that leave "once per target" to
+  their own filter (Ball Lightning): before, each of their ticks could land and be reported twice.
 - **Matching the hit's events.** `ImpactId` and `Target` are the hit's own: the `EntityHurtEvent` of the same hit carries
   them, with the amount the handlers set. So a mod that wants the base or the crit factor in its hurt handler takes them
   here; per-type amounts are also available directly as `EntityHurtEvent.DamageByType`.

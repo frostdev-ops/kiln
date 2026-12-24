@@ -140,7 +140,12 @@ internal static class PetCompiler
         {
             var at = $"alsoTakes[{i}]";
             if (p.AlsoTakes![i] is not { } more) throw new BlockError(ctx.Block, at, "a creature is missing");
-            also.Add(CreatureOf(ctx, low, more, $"{name}.also{i}", at).Id);
+            try { also.Add(CreatureOf(ctx, low, more, $"{name}.also{i}", at).Id); }
+            catch (BlockError e) when (e.Needs != null)
+            {
+                // it only takes that creature over: without it the pet is still the mod's pet
+                ctx.Warnings.Add((at, $"{e.Problem}; this pet doesn't take it over"));
+            }
         }
 
         // the revive cost: an item of the game or of a mod, as a plain stack

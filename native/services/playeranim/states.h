@@ -92,6 +92,7 @@ struct State {
     bool pose = false;
     bool timed = false;  // a pose placed by the server's clock: it plays once, or loops from a start the server sets
     bool sync = false;   // a pose that begins as far through its clip as the pose before it was through its own
+    bool villagers = false;  // asked for in the villagers' graph too
     bool from_boot = false;  // a mod may also supply states in its file
     bool merge_unavailable = false;  // the merge failed before this state could go live
     std::optional<std::string> kind, machine, status, reason;
@@ -110,7 +111,7 @@ struct State {
     // (name, id) of the numbers of the mod's own it reads, each once, in the order a server fills them.
     std::vector<std::pair<std::string, uint32_t>> numbers() const;
     // The report's line: mod, name, guid, id, kind, like, machine, status, reason, "numbers" when it has any, "start" when it is timed,
-    // "sync" when it begins in the stride.
+    // "sync" when it begins in the stride, "villagers" when it is asked for in the villagers' graph.
     nlohmann::ordered_json entry() const;
 };
 

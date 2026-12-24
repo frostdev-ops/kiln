@@ -1038,7 +1038,7 @@ A trip goes through `ProtectedTrip.Phase`:
    A failed teleport ends the trip as `NotMoved`.
 3. **Streaming**: the player does not fall. The trip waits until the ground round the player is loaded, read from the
    game itself: `MovementCollider.isWorldColliderReady`, the flag the game's collision step tests before it moves a
-   character (0: the step holds the character where it was). On the server it must hold 12 server steps in a row; the
+   character (0: the step holds the character where it was). On the server it must hold 12 server steps in a row and at least 0.4 s; the
    player's game must have seen the trip's teleport (the `TeleportCount` of its client world, the server's count
    replicated, moved on) and report the flag set in its prediction world for 30 of its own steps in a row.
 4. **Landing**: the protection becomes `NoGlider` + `NoFallDamage`: the player falls as in the game, without damage,

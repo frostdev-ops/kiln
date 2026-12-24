@@ -25,6 +25,8 @@ internal static unsafe class RoutineSaves
     private static readonly HashSet<string> Rebind = new(StringComparer.Ordinal);
     // villagers whose saved routine was refused at the restore (VersionMismatch), by owner mod: Routines.Remove clears them
     private static readonly Dictionary<uint, string> Mismatch = new();
+    // villagers whose saved plan is not there because its mod left a block out (RoutineRestore.Wait): bound once it is defined
+    private static readonly HashSet<uint> Waiting = [];
 
     /// <summary>Set by tests that run without a game: where the assignments are kept, instead of the world's data.</summary>
     internal static RoutineBook? TestBook;
@@ -60,6 +62,7 @@ internal static unsafe class RoutineSaves
         if (_restored == world && ReferenceEquals(_book, book))
         {
             if (Rebind.Count > 0) RebindReloaded(t, book);
+            if (Waiting.Count > 0) BindDefined(t, book);
             return null;
         }
         // the plans of data files compile at the data pass: restore once none is due, so no saved plan reads as missing
@@ -68,6 +71,7 @@ internal static unsafe class RoutineSaves
         _book = book;
         Mismatch.Clear();
         Rebind.Clear();
+        Waiting.Clear();
         Restore(t, book, world);
         BindNpcBlocks(t, book);
         return null;
@@ -121,6 +125,7 @@ internal static unsafe class RoutineSaves
             _book = null;
             Rebind.Clear();
             Mismatch.Clear();
+            Waiting.Clear();
             return;
         }
         if (!Book(out var book, out _))
@@ -148,6 +153,7 @@ internal static unsafe class RoutineSaves
         book.Record(after.NpcId, after.Owner, plan, after.Assignment == RoutineAssignmentState.ManualSuspended, after.Revision);
         book.RemovedByOwner.Remove(after.NpcId);
         Mismatch.Remove(after.NpcId);
+        Waiting.Remove(after.NpcId);
         if (!_toldSaving) BlocksBridge.Log(LogLevel.Info, $"routines: the world's saved routines follow the assignments ({book.Assignments.Count} now)");
         _toldSaving = true;
     }
@@ -163,6 +169,7 @@ internal static unsafe class RoutineSaves
         OwnerOf = DefaultOwnerOf;
         Rebind.Clear();
         Mismatch.Clear();
+        Waiting.Clear();
         _tick?.Dispose();
         _tick = null;
     }
@@ -185,13 +192,36 @@ internal static unsafe class RoutineSaves
             var owner = OwnerOf(mod);
             Claim(t, owner, mod);
             foreach (var row in book.Assignments.Where(a => a.Owner == mod).ToList())
-                Apply(t, book, row, RoutineStore.Decide(row, true, RoutineRegistry.Find(row.Key)?.Plan), owner, live: true);
+                Apply(t, book, row, RoutineStore.Decide(row, true, RoutineRegistry.Find(row.Key)?.Plan, BlocksMissing(row.Owner)), owner, live: true);
         }
+    }
+
+    // A plan that was left out is defined now (its mod was repaired and reloaded): its row is bound as at a world start.
+    private static void BindDefined(RoutineNative.Table* t, RoutineBook book)
+    {
+        foreach (var npcId in Waiting.ToList())
+        {
+            if (book.Find(npcId) is not { } row) Waiting.Remove(npcId);
+            else if (RoutineRegistry.Find(row.Key)?.Plan is { } plan && OwnerLoaded(row.Owner) && OwnerOf(row.Owner) is not 0 and var owner)
+            {
+                Claim(t, owner, row.Owner);
+                Apply(t, book, row, RoutineStore.Decide(row, true, plan), owner, live: true);
+            }
+        }
+    }
+
+    // The mod could not make all its blocks in this start: a plan of it that is not defined is not one it gave up. Which
+    // block it was isn't asked: a broken one's old name ("was") and an NPC block's own plan can't be told from here.
+    private static bool BlocksMissing(string mod)
+    {
+        foreach (var m in Blocks.AllMods)
+            if (m.Id == mod) lock (m.Errors) return !m.Broken.IsEmpty || m.Errors.Count > 0;
+        return false;
     }
 
     private static void Restore(RoutineNative.Table* t, RoutineBook book, string? world)
     {
-        var rows = RoutineStore.Restore(book, world, OwnerLoaded, key => RoutineRegistry.Find(key)?.Plan);
+        var rows = RoutineStore.Restore(book, world, OwnerLoaded, key => RoutineRegistry.Find(key)?.Plan, BlocksMissing);
         if (book.LastRevision > 0) t->SetRevisionFloor(book.LastRevision);
         int bound = 0, refused = 0, removed = 0;
         foreach (var mod in rows.Select(r => r.Saved.Owner).Distinct()) Claim(t, OwnerOf(mod), mod);
@@ -209,6 +239,7 @@ internal static unsafe class RoutineSaves
     // (RoutineStore.Restore already changed it for a world start).
     private static int Apply(RoutineNative.Table* t, RoutineBook book, SavedRoutine saved, RoutineRestoreDecision d, ulong owner, bool live)
     {
+        if (Waiting.Remove(saved.NpcId)) Mismatch.Remove(saved.NpcId);
         switch (d.Action)
         {
             case RoutineRestore.Rebind:
@@ -234,6 +265,11 @@ internal static unsafe class RoutineSaves
                 Post(saved, RoutineAssignmentState.Removed, book.LastRevision, d.Reason!);
                 return 2;
             }
+            case RoutineRestore.Wait:
+                Mismatch[saved.NpcId] = saved.Owner;  // Routines.Remove clears it
+                Waiting.Add(saved.NpcId);
+                BlocksBridge.Log(LogLevel.Warn, $"routines: villager 0x{saved.NpcId:x8} is without its routine {saved.Key} in this start: {saved.Owner} left blocks out (see its lines above). The world keeps it for when the mod has it again");
+                return 0;
             default:
                 Mismatch[saved.NpcId] = saved.Owner;
                 Post(saved, RoutineAssignmentState.VersionMismatch, saved.Revision, d.Reason!);

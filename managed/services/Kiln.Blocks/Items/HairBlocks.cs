@@ -85,9 +85,11 @@ internal enum BodyLook { Hair, Beard }
 public static class Barber
 {
     /// <summary>Puts a hair or beard block on a character: a player, or a villager. False: it has no character setup, a handler of
-    /// <see cref="CharacterLookChangingEvent"/> canceled it, or this is not the server world.</summary>
+    /// <see cref="CharacterLookChangingEvent"/> canceled it, this is not the server world, or the block was left out
+    /// (<see cref="BlockHandle.LeftOut"/>: the character then keeps the look it has).</summary>
     public static bool Wear(EntityId character, BlockHandle look) => look switch
     {
+        BlockHandle<HairBlock> or BlockHandle<BeardBlock> when LeftOutBlocks.SkipLook(look, "Barber.Wear") => false,
         BlockHandle<HairBlock> => AppearanceRuntime.WearStyle(character, look.Id, beard: false),
         BlockHandle<BeardBlock> => AppearanceRuntime.WearStyle(character, look.Id, beard: true),
         _ => throw new ArgumentException($"{look} is no hair or beard", nameof(look)),

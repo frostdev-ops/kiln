@@ -6,7 +6,7 @@
 // taken (kiln.item_costs, one request id per operation and world), and only then does the pet become Ready/Live with a new
 // protected body. A cancel or refusal before the debit spends nothing; a failure after it reports its receipt and leaves
 // the pet Downed (no refund is invented); an uncertain receipt ends UncertainCommit with that receipt. A revive always ends:
-// one whose cost has no receipt after CostSettleSteps, or whose steps keep throwing, is answered with what is known.
+// one whose cost has no receipt after CostSettleSeconds, or whose steps keep throwing, is answered with what is known.
 namespace Kiln;
 
 internal sealed partial class PetRoster
@@ -25,7 +25,7 @@ internal sealed partial class PetRoster
         public Task<string?>? Quote;
         public Task<CostReceipt>? Commit;
         public Guid CommitId;         // the debit's request id in kiln.item_costs
-        public ulong CommitStep;
+        public double CommitAt;
         public PetCreatureInfo? Creature;
         public bool CancelRequested;
         public string? Cut;           // the world cut the channel while its debit settled (logout, unload): why
@@ -44,11 +44,11 @@ internal sealed partial class PetRoster
     /// <summary>The wait between two ground searches of that wait: each is world work, never one a step.</summary>
     internal const double PlacementRetrySeconds = 0.25;
 
-    /// <summary>Steps a revive waits for its cost's receipt. kiln.item_costs settles a cost within 250 steps of its world, one
-    /// it never ran too; a receipt that is not there by then may never come (a hosting client back in its menu settles none
-    /// until it hosts a world again, or Kiln.Items faulted), so the revive ends and says the cost is not known. Steps, not the
-    /// world clock, which stands still without a world.</summary>
-    internal const int CostSettleSteps = 600;
+    /// <summary>Seconds a revive waits for its cost's receipt. kiln.item_costs settles a cost within 10 s of its world's
+    /// steps, one it never ran too; a receipt that is not there by then may never come (a hosting client back in its menu
+    /// settles none until it hosts a world again, or Kiln.Items faulted), so the revive ends and says the cost is not known.
+    /// The roster's own steps' time, not the world clock, which stands still without a world.</summary>
+    internal const double CostSettleSeconds = 25;
 
     private void StartRevive(Op op, PetRecord p)
     {
@@ -296,7 +296,7 @@ internal sealed partial class PetRoster
     private void Debit(Op op, Revival rv, PetCostDefinition cost)
     {
         rv.CommitId = GamePetCosts.RequestFor(op.OperationId, _epoch);
-        rv.CommitStep = _steps;
+        rv.CommitAt = _played;
         try { rv.Commit = Costs.Commit(op.Owner, cost, op.Selection, rv.CommitId); }
         catch (Exception e)
         {
@@ -306,7 +306,7 @@ internal sealed partial class PetRoster
     }
 
     /// <summary>Whether the revive waits for no receipt: no debit was submitted, it settled, or it was waited for long enough.</summary>
-    private bool CostSettled(Revival rv) => rv.Commit is not { IsCompleted: false } || _steps - rv.CommitStep >= CostSettleSteps;
+    private bool CostSettled(Revival rv) => rv.Commit is not { IsCompleted: false } || _played - rv.CommitAt >= CostSettleSeconds - 1e-6;  // (sums of sixtieths)
 
     /// <summary>The debit's receipt, kept once in the request's costs unless nothing was taken. A debit without a receipt (it
     /// faulted, or was waited for long enough) is uncertain: nothing says it took nothing. The receipt made for it holds the
@@ -320,7 +320,7 @@ internal sealed partial class PetRoster
             {
                 RequestId = rv.CommitId, Selection = op.Selection, Uncertain = true,
                 Reason = commit.IsCompleted ? $"the cost ended without a receipt ({commit.Exception?.GetBaseException().Message ?? "canceled"})"
-                    : $"the cost had no receipt after {CostSettleSteps} steps",
+                    : $"the cost had no receipt after {CostSettleSeconds:0} s",
             };
         if (receipt.State != CostState.Refused && op.Costs.Count == 0) op.Costs.Add(receipt);
         return receipt;
@@ -337,7 +337,7 @@ internal sealed partial class PetRoster
 
     /// <summary>Ends a running request with its world; false while a revive's debit is still in flight. kiln.item_costs
     /// settles a cost whose world ended too (taken, not known, or never run), so the answer waits for that receipt and holds
-    /// it: a cost that was taken is never left out. It waits <see cref="CostSettleSteps"/> at most: then the cost is not
+    /// it: a cost that was taken is never left out. It waits <see cref="CostSettleSeconds"/> at most: then the cost is not
     /// known.</summary>
     private bool EndWithWorld(Op op, PetRecord p)
     {

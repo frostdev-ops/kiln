@@ -96,6 +96,8 @@ SUPPORTED = {
     "SM_Air_Bow_Overlay": ("overlay", None),
     "SM_Ranged_Attack_Additive": ("overlay", None),
 }
+# The villagers' graph (merge's villagers=True): its combat machine (villagergraph.py) holds what the player's SM_Main does.
+VILLAGER_COMBAT = "kiln.villager.Combat"
 HINTS = {
     "Idle_Block": "the legs while blocking, chosen by movement (a float input), never by a state id; a block pose of your own is "
                   "\"like\": \"Block_FullBody\", which keeps the legs and plays your clip as the guard",
@@ -525,14 +527,22 @@ class Neighbour:
         return {f: e[f] for f in GT_FIELDS}
 
 
-def resolve_like(g, like):
+def resolve_like(g, like, villagers=False, pose=False):
     """-> ((state node, machine node), None) or (None, why)."""
     if "/" in like:
         mname, sname = like.split("/", 1)
+        if villagers and mname == "SM_Main":
+            mname = VILLAGER_COMBAT
         found = g.states_named(sname, mname)
     else:
         sname = like
         found = g.states_named(sname)
+    # a pose's neighbour is Parry_FullBody (PlayerAnimStates.DefinePlayerPose): villagers have no parry, their hit state is alike
+    if not found and villagers and pose and sname == "Parry_FullBody":
+        found = g.states_named("Hit_FullBody", VILLAGER_COMBAT)
+    if not found and villagers:
+        return None, (f"like {like!r}: no state of the villagers' graph has that name (of the player's states it has the unarmed, sword "
+                      "and shield, greatsword, hammer and dual daggers attacks and Block_FullBody)")
     if not found:
         hint = f" ({HINTS[sname]})" if sname in HINTS else ""
         return None, f"like {like!r}: no state of the player's graph has that name{hint}"
@@ -542,9 +552,20 @@ def resolve_like(g, like):
     return found[0], None
 
 
-def support(state, machine):
+def support(state, machine, villagers=False, pose=False):
     """-> (kind, None) or (None, why)."""
     mname, sname = machine["debugName"], state["debugName"]
+    if villagers:
+        if mname == VILLAGER_COMBAT:
+            if pose and sname == "Hit_FullBody":
+                return "state", None
+            mname = "SM_Main"
+        row = SUPPORTED.get(mname)
+        if row is not None and (row[1] is None or sname in row[1]):
+            return row[0], None
+        return None, (f"{machine['debugName']}/{sname} cannot be a neighbour in the villagers' graph: a state may be like any state of "
+                      "SM_Attack_Unarmed_FullBody, SM_Attack_Sword_Shield_FullBody, SM_Attack_Hammer_FullBody, "
+                      "SM_Attack_Greatsword_FullBody, SM_Attack_Dual_Daggers_FullBody, or Block_FullBody")
     row = SUPPORTED.get(mname)
     if row is not None and (row[1] is None or sname in row[1]):
         return row[0], None
@@ -741,9 +762,10 @@ def _finish(report, states, graph, reason=None, raw=None, out=None):
     return (out if graph == "merged" else None), report
 
 
-def merge(raw, types, mods, clip_facts):
+def merge(raw, types, mods, clip_facts, villagers=False):
     """`raw`: the game's graph bytes, or a function that returns them (called only when a state is left to merge). `mods`:
     playerstates.ModStates. `clip_facts(guid)` -> {hierarchyHash, jointCount, fps, frameCount, loop, rootMotion, sequences} or None.
+    `villagers`: `raw` is the villagers' graph with the player's combat machines in it (villagergraph.py).
     -> (merged bytes or None, report)."""
     report = _new_report()
     copies = [(m, [copy.copy(st) for st in m.states]) for m in mods]  # the definitions are not changed: they can be merged again
@@ -776,7 +798,7 @@ def merge(raw, types, mods, clip_facts):
             raise MergeOff("the game's graph does not encode back to its own bytes with this reflection")
         pristine = dec.decode(GRAPH_TYPE, raw)
         g = Graph(value)
-        accepted = _accept(g, types, states, clip_facts, report)
+        accepted = _accept(g, types, states, clip_facts, report, villagers)
         if not accepted:
             return _finish(report, states, "untouched", raw=raw)
         out = _build(g, types, accepted, report)
@@ -836,25 +858,25 @@ def _blend_missing(g, types):
     return None
 
 
-def _accept(g, types, states, clip_facts, report, rules=None):
+def _accept(g, types, states, clip_facts, report, villagers=False, rules=None):
     """Rules on each state alone, then between states, then per machine (rule 8). -> {machine id: (machine, [(state, neighbour)],
     nested groups or None)} of what is left. `rules`: (like -> state, state -> kind, neighbour) for a graph that is not the player's
     (graphfrom.py)."""
-    find, kind_of, neighbour = rules or (resolve_like, support, Neighbour)
+    find, kind_of, neighbour = rules or (None, None, Neighbour)
     neighbours = {}
     pending = []
     for st in sorted((s for s in states if s.status is None), key=PS.State.key):
-        found, why = find(g, st.like)
+        found, why = find(g, st.like) if rules else resolve_like(g, st.like, villagers, st.pose)
         if why:
             st.refuse(why)
             continue
         L, M = found
         st.machine = M["debugName"]
-        kind, why = kind_of(L, M)
+        kind, why = kind_of(L, M) if rules else support(L, M, villagers, st.pose)
         if why:
             st.refuse(f"like {st.like!r}: {why}")
             continue
-        if st.pose and (kind != "state" or st.machine != "SM_Main"):
+        if st.pose and (kind != "state" or st.machine != (VILLAGER_COMBAT if villagers else "SM_Main")):
             st.refuse("a pose needs a full-body neighbour in SM_Main")
             continue
         st.kind = "pose" if st.pose else kind
@@ -937,9 +959,10 @@ def _accept(g, types, states, clip_facts, report, rules=None):
         two = _two_levels(want, plain, free, counted) if want > free > 0 else 0
         full = (f"machine {name} is full: {num} global transitions of its own, {free} left, each for up to {MAX_GLOBAL} nested machines of "
                 f"{MAX_GLOBAL} states ({free * MAX_GLOBAL * MAX_GLOBAL} states), and the states before this one in mod and name order fill them")
-        crowded = (f"machine {name}: the player's graph is full: the game counts its state machines and saved poses in 8 bits "
+        whose = "villagers'" if villagers else "player's"
+        crowded = (f"machine {name}: the {whose} graph is full: the game counts its state machines and saved poses in 8 bits "
                    f"({MAX_COUNTED} at most), and the states before this one in mod and name order take what was left")
-        numbered = (f"machine {name}: the player's graph is full: the game numbers its nodes in 16 bits ({MAX_NODES} at most), and the "
+        numbered = (f"machine {name}: the {whose} graph is full: the game numbers its nodes in 16 bits ({MAX_NODES} at most), and the "
                     f"states before this one in mod and name order take what was left")
         own_ways = []
         for st, nb in plan[mid]:

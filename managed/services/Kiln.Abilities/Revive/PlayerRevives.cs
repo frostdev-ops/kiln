@@ -26,8 +26,8 @@ public static partial class Abilities
     /// registration).</summary>
     internal const uint VarReviveRevived = 4, VarReviveDone = 5;
 
-    /// <summary>Steps a revive waits for its program before it gives up (about 5 s on a dedicated server).</summary>
-    internal const ulong ReviveTimeoutSteps = 120;
+    /// <summary>Seconds a revive waits for its program before it gives up.</summary>
+    internal const double ReviveTimeoutSeconds = 5;
 
     internal const string ReviveClosingText = "the server world is closing: the revive was not started";
 
@@ -52,7 +52,7 @@ public static partial class Abilities
     {
         public required EntityId Impact;
         public required EntityId Player;
-        public required ulong Since;
+        public required double Since;
         public required TaskCompletionSource<PlayerReviveResult> Done;
     }
 
@@ -166,7 +166,7 @@ public static partial class Abilities
         Combat.NoteKilnRevive(player, named);  // its RevivedPlayerEvent (this pair) is Kiln's: PlayerRevivedEvent.Kind KilnRevive
         var p = new PendingRevive
         {
-            Impact = e, Player = player, Since = _removalStep,
+            Impact = e, Player = player, Since = _removalSeconds,
             Done = new TaskCompletionSource<PlayerReviveResult>(TaskCreationOptions.RunContinuationsAsynchronously),
         };
         lock (Revives)
@@ -186,12 +186,12 @@ public static partial class Abilities
     internal enum ReviveState { Waiting, Revived, NotDowned, Gone, WorldClosed, TimedOut }
 
     /// <summary>The revive's state from what was read this step: a server world running, the impact entity there, its done
-    /// flag and its answer (null: not readable yet), and its age in steps.</summary>
-    internal static ReviveState JudgeRevive(bool worldRunning, bool impactExists, bool? done, bool revived, ulong age) =>
+    /// flag and its answer (null: not readable yet), and its age in seconds.</summary>
+    internal static ReviveState JudgeRevive(bool worldRunning, bool impactExists, bool? done, bool revived, double age) =>
         !worldRunning ? ReviveState.WorldClosed
         : done == true ? (revived ? ReviveState.Revived : ReviveState.NotDowned)
         : !impactExists ? ReviveState.Gone
-        : age > ReviveTimeoutSteps ? ReviveState.TimedOut
+        : age > ReviveTimeoutSeconds ? ReviveState.TimedOut
         : ReviveState.Waiting;
 
     internal static string? ReviveReasonOf(ReviveState s) => s switch
@@ -199,7 +199,7 @@ public static partial class Abilities
         ReviveState.NotDowned => "the player was not downed when the revive ran (a respawn or another revive came first)",
         ReviveState.Gone => "the revive's impact went away before its answer was read (canceled or destroyed)",
         ReviveState.WorldClosed => "the server world closed before the revive ran",
-        ReviveState.TimedOut => $"the revive program did not answer within {ReviveTimeoutSteps} steps",
+        ReviveState.TimedOut => $"the revive program did not answer within {ReviveTimeoutSeconds:0} s",
         _ => null,
     };
 
@@ -233,7 +233,7 @@ public static partial class Abilities
                     }
                 }
             }
-            var state = JudgeRevive(running, exists, done, revived, _removalStep - r.Since);
+            var state = JudgeRevive(running, exists, done, revived, _removalSeconds - r.Since);
             if (state == ReviveState.Waiting) continue;
             lock (Revives)
                 if (!Revives.Remove(r.Impact.Value)) continue;

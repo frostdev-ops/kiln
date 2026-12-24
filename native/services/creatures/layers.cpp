@@ -25,12 +25,13 @@
 #include <windows.h>
 
 #include "internal.h"
+#include "../play_clock.h"
 
 namespace kcr {
 
 namespace {
 
-constexpr uint64_t kFreeDelaySteps = 250;  // ~10 s
+constexpr uint64_t kFreeDelayMs = 10000;  // a freed copy waits this long, for whatever still reads it
 
 struct Layer {
     KilnOwner owner;
@@ -74,7 +75,7 @@ struct EntityState {
 std::unordered_map<KilnEntity, EntityState> g_ents;
 struct Pending {
     uint8_t* p;
-    uint64_t at;
+    uint64_t at;  // kiln::play_clock, ms
     bool nearby;
 };
 std::vector<Pending> g_free;
@@ -487,7 +488,7 @@ EntityState* state_of(KilnEntity e, bool create) {
     if (it != g_ents.end()) {
         if (alive(it->second, world())) return &it->second;
         // stale (despawned and the id reused before the Pre check): drop it
-        for (auto& c : it->second.copies) g_free.push_back({c.data, g_step + kFreeDelaySteps, c.nearby});
+        for (auto& c : it->second.copies) g_free.push_back({c.data, kiln::play_clock.ms() + kFreeDelayMs, c.nearby});
         g_ents.erase(it);
     }
     if (!create) return nullptr;
@@ -580,7 +581,7 @@ void retire_copy(KilnEntity e, Copy& c, bool entity_alive) {
         if (s && seh_read(s, &cur, 8) && cur == c.data) seh_write(s, &c.original, 8);
         mark_request(e, MK_AI);
     }
-    g_free.push_back({c.data, g_step + kFreeDelaySteps, c.nearby});
+    g_free.push_back({c.data, kiln::play_clock.ms() + kFreeDelayMs, c.nearby});
     c.data = nullptr;
 }
 
@@ -978,6 +979,7 @@ void request_release(KilnOwner owner) {
 }
 
 void layers_pre() {
+    kiln::play_clock.tick();
     {
         std::vector<KilnOwner> rel;
         {
@@ -992,7 +994,7 @@ void layers_pre() {
             EntityState& st = it->second;
             if (!alive(st, w)) {
                 KC_D("entity %u is gone: %zu value(s) and %zu copy(ies) dropped", st.e, st.fields.size(), st.copies.size());
-                for (auto& c : st.copies) g_free.push_back({c.data, g_step + kFreeDelaySteps, c.nearby});
+                for (auto& c : st.copies) g_free.push_back({c.data, kiln::play_clock.ms() + kFreeDelayMs, c.nearby});
                 it = g_ents.erase(it);
                 continue;
             }
@@ -1027,7 +1029,7 @@ void layers_pre() {
     }
     marks_expire();
     for (auto it = g_free.begin(); it != g_free.end();) {
-        if (g_step >= it->at) {
+        if (kiln::play_clock.ms() >= it->at) {
             free_copy(it->p, it->nearby);
             it = g_free.erase(it);
         } else {

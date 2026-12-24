@@ -77,6 +77,7 @@
 #include "instances.h"
 #include "sets.h"
 #include "stations_logic.h"
+#include "../play_clock.h"
 #include "station_water.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_gameplay.h"
@@ -125,15 +126,15 @@ constexpr const char* kProgram = "kiln_items_stations";
 // 0.2.0-dev.33.17: no fixed caps on what the world holds or what mods ask for. The action queue, the opted-in output
 // stations and the scans of the world's stations and altars all grow (before: 1024 waiting actions, 4096 opted-in
 // stations, 4096 stations and 64 altars in the whole world). What stays bounded is cost per step, not count: the program
-// runs kPerStep actions a step and answers DROPPED for one it did not run within kTimeoutSteps.
+// runs kPerStep actions a step and answers DROPPED for one it did not run within kTimeoutMs.
 constexpr uint32_t kPerStep = 16;
-constexpr uint64_t kTimeoutSteps = 250;      // ~10 s: a request the program did not run is answered DROPPED
+constexpr uint64_t kTimeoutMs = 10000;       // a request the program did not run is answered DROPPED
 constexpr uint64_t kScanEvery = 32;          // steps between scans of the world's stations and altars
 // Not a game limit or a policy: the game's base lists grow (DynamicArrays with a grow function, docs/re/stations.md §1.2).
 // A count read from the game's memory above this is no real base's (it would be more entities than a world holds): the
 // layout was misread, and Kiln refuses the read instead of copying that many entities.
 constexpr uint64_t kImplausibleList = 1u << 20;
-constexpr uint64_t kAfterCraftMaxSteps = 24 * 60 * 60;  // ~1 h of steps: a stop waiting for a cycle's end gives up
+constexpr uint64_t kAfterCraftMaxMs = 60 * 60 * 1000;    // an hour: a stop waiting for a cycle's end gives up
 constexpr uint32_t kRecipeVecInline = KILN_STATIONS_MAX_INPUTS;
 
 template <typename T>
@@ -3594,7 +3595,7 @@ void run_control(const Run& run, Req& q, KilnStationResult* res, bool* keep_wait
                 q.waiting = true;
                 q.start0 = start;
                 q.selected0 = selected;
-                q.waiting_since = current_step();
+                q.waiting_since = kiln::play_clock.ms();
             }
             StopSeen seen;
             seen.present = true;
@@ -3604,12 +3605,12 @@ void run_control(const Run& run, Req& q, KilnStationResult* res, bool* keep_wait
             seen.selected = selected;
             seen.start = start;
             seen.now = g_now.load(std::memory_order_relaxed);
-            switch (waiting_stop_step(&q, seen, current_step() - q.waiting_since, kAfterCraftMaxSteps)) {
+            switch (waiting_stop_step(&q, seen, kiln::play_clock.ms() - q.waiting_since, kAfterCraftMaxMs)) {
             case StopWait::Wait:
                 *keep_waiting = true;
                 return;
             case StopWait::TimedOut:
-                return finish(res, KILN_STATION_TIMED_OUT, "the running cycle did not end within about an hour of steps: nothing written");
+                return finish(res, KILN_STATION_TIMED_OUT, "the running cycle did not end within an hour: nothing written");
             case StopWait::Canceled:
                 return finish(res, KILN_STATION_CANCELED, "the station's recipe was changed to 0x%08x while the stop waited: nothing written",
                               selected);
@@ -4758,6 +4759,7 @@ KilnResult KILN_CALL t_submit(KilnOwner owner, const KilnStationRequest* r, Kiln
         for (uint32_t i = 0; i < q.chest_n; ++i) q.chests[i] = r->chests[i];
     }
     q.submitted = current_step();
+    q.at_ms = kiln::play_clock.ms();
     {
         std::lock_guard lock(g_mu);
         g_incoming.push_back(q);
@@ -4812,6 +4814,7 @@ KilnResult KILN_CALL t_collect(KilnOwner owner, const KilnStationCollect* c, Kil
     q.collect_item = c->item;
     q.collect_flags = c->flags;
     q.submitted = current_step();
+    q.at_ms = kiln::play_clock.ms();
     {
         std::lock_guard lock(g_mu);
         g_incoming.push_back(q);
@@ -7702,7 +7705,7 @@ void stations_pre(uint64_t step) {
         const bool off = g_off.load() || state == KILN_ITEMS_PROGRAM_NONE;
         // one pass (no fixed queue size since 0.2.0-dev.33.17: erasing one at a time would be quadratic)
         drop_if(
-            &g_ready, [&](const Req& q) { return off || step > q.submitted + kTimeoutSteps; },
+            &g_ready, [&, played = kiln::play_clock.ms()](const Req& q) { return off || played - q.at_ms > kTimeoutMs; },
             [&](const Req& q) {
                 KilnStationResult res = result_base(q);
                 finish(&res, off ? KILN_STATION_UNAVAILABLE : KILN_STATION_DROPPED,

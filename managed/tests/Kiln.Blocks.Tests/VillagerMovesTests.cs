@@ -110,6 +110,20 @@ public sealed class VillagerMovesTests : IDisposable
         Assert.Contains("Attack_Dual_Daggers_02", VillagerMoves.WhyNot("dualDaggers"));
         Assert.Null(VillagerMoves.WhyNot("swordAndShield"));
         Assert.Contains("not a fight style", VillagerMoves.WhyNot("bow"));
+        // the graph one villager uses: the villagers' own one with Kiln's merge or the game's is judged as above
+        var villagers = new AnimationGraphInfo(PlayerAnimStates.VillagerGraphId, AnimationGraphSource.Kiln, "", "879f3c947c7cb635");
+        Assert.Null(VillagerMoves.WhyNot("swordAndShield", villagers));
+        // another graph, or a mod's in its place, is judged by itself, and every state it lacks is named
+        var entersIn = VillagerMoves.EntersIn;
+        try
+        {
+            VillagerMoves.EntersIn = (_, _) => false;
+            var why = VillagerMoves.WhyNot("swordAndShield", villagers with { Source = AnimationGraphSource.Mod, Mod = "othermod" });
+            Assert.StartsWith("othermod's villager graph does not enter ", why);
+            foreach (var state in new[] { "Attack_Sword_Shield_01", "Attack_Sword_Shield_02", "Attack_Sword_Shield_03" }) Assert.Contains(state, why);
+            Assert.DoesNotContain("Attack_Heavy", why);  // its hits need a tag: not one of the moves that would be used
+        }
+        finally { VillagerMoves.EntersIn = entersIn; }
     }
 
     [Fact]

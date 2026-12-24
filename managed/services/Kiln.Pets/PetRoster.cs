@@ -122,7 +122,7 @@ internal sealed partial class PetRoster
     private readonly Dictionary<uint, Dictionary<CharacterKey, (string Sha, Dictionary<PetId, (ulong Revision, PetLife Life)> Revisions)>> _receipts = [];
     private int _saveSession = -1;
     private ulong _epoch;
-    private ulong _steps;      // the roster's own steps: they go on where the world clock stands still (no world)
+    private double _played;    // the time of the roster's own steps: it goes on where the world clock stands still (no world)
     private bool _presenceChanged;
     private readonly List<KilnEvent> _events = [];
     // Reusable per-tick scratch buffers (tick-thread only) to avoid per-step LINQ/list/set allocations.
@@ -310,14 +310,14 @@ internal sealed partial class PetRoster
 
     // ---- the step ----
 
-    /// <summary>The service tick (start of a step, tick thread).</summary>
-    public void Step() => _ = StepWithOnline();
+    /// <summary>A step of a sixtieth of a second (tests).</summary>
+    public void Step() => _ = StepWithOnline(1.0 / 60);
 
     /// <summary>Runs one roster step and returns the tick's online-owner snapshot so <see cref="PetsRuntime"/> can reuse it
     /// for view publishing without querying <see cref="IPetWorld.OnlineOwners"/> twice per tick.</summary>
-    internal IReadOnlyList<PetOwner> StepWithOnline()
+    internal IReadOnlyList<PetOwner> StepWithOnline(double seconds)
     {
-        _steps++;
+        _played += seconds;
         if (_world.WorldEpoch != _epoch) WorldChanged();
         if (_ended.Count > 0) SettleEnded();
         IReadOnlyList<PetOwner> online;

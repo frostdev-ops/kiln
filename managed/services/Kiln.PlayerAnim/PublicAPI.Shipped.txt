@@ -103,6 +103,8 @@ Kiln.PlayerAnimPose.Loop.init -> void
 Kiln.PlayerAnimPose.Name.get -> string!
 Kiln.PlayerAnimPose.Name.init -> void
 Kiln.PlayerAnimPose.PlayerAnimPose(string! Name) -> void
+Kiln.PlayerAnimPose.Sync.get -> bool
+Kiln.PlayerAnimPose.Sync.init -> void
 Kiln.PlayerAnimPose.Timed.get -> bool
 Kiln.PlayerAnimPose.Timed.init -> void
 Kiln.PlayerAnimState
@@ -145,6 +147,8 @@ Kiln.PlayerAnimStateInfo.Reason.get -> string!
 Kiln.PlayerAnimStateInfo.Reason.init -> void
 Kiln.PlayerAnimStateInfo.Status.get -> Kiln.PlayerAnimStateStatus
 Kiln.PlayerAnimStateInfo.Status.init -> void
+Kiln.PlayerAnimStateInfo.Sync.get -> bool
+Kiln.PlayerAnimStateInfo.Sync.init -> void
 Kiln.PlayerAnimStateKind
 Kiln.PlayerAnimStateKind.Overlay = 1 -> Kiln.PlayerAnimStateKind
 Kiln.PlayerAnimStateKind.Pose = 2 -> Kiln.PlayerAnimStateKind

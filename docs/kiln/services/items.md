@@ -1243,7 +1243,7 @@ using var plan = Items.PlanSet(player, rings).Plan;              // the steps, w
 | `StaleSnapshot` | no | another process, server world or session of the player, or the inventory changed since the snapshot (also by a decision's handler): nothing ran |
 | `Refused` | no | refused before or during the transaction (`NoRoom`, `UnsupportedCycle`, `UnsupportedBackpack`, `OmittedSlotWouldChange`, `StackMerge`, `SlotType`, `NotHere`, `SnapshotBudgetExceeded`, the game refused a step: `FailedOperation`, `GameError`); after a transaction it was rolled back and compared equal |
 | `CommitRolledBack` | no | the game's commit rolled the transaction back by itself; compared equal to the snapshot |
-| `Dropped` | no | never ran: the world stopped, the asking mod unloaded before it ran, it waited 250 steps |
+| `Dropped` | no | never ran: the world stopped, the asking mod unloaded before it ran, it waited 10 s |
 | `InvariantFailure` | no | neither as asked nor as before, or the game faulted inside it (`MayHaveMutated`) or in a read before it (nothing changed); sets and equips go off until the server, or the hosting player's game, restarts |
 | `Unavailable` | no | sets went off after the call was accepted |
 
@@ -1325,7 +1325,7 @@ The rules (chapter 10 §4.2-4.5):
   set waits for every single request asked before it. 256 sets queued at most (`Refused`, try again).
 - **Ownership.** Kiln.Items submits under Kiln's own owner and names the asking mod as the snapshot's owner, so a
   committed set is reported (`EquipmentSetChangedEvent`) even when the mod unloads first; a mod's sets that did not start
-  end `Dropped` at its unload; its tasks are left alone. A result kiln.items never sends within 400 steps ends the task
+  end `Dropped` at its unload; its tasks are left alone. A result kiln.items never sends within 20 s ends the task
   `Dropped` and switches sets off (a lost result must not hang a mod).
 - **What runs for a server whose mods use no set:** `kiln_items_equip` is equip's program (registered when equip is on);
   sets add an atomic check to it and to equip's Pre, and nothing else: no hook, no snapshot, no decision.
@@ -1439,7 +1439,7 @@ else if (!r.Ok) Log.Info($"{r.Status}: {r.Reason}");         // nothing changed
 | `Stale` | no | a slot or cell does not hold what the layout expects (a **stale cell**), the inventory or a storage changed between the check and the transaction, or the scope is another session's |
 | `Refused` | no | `NotHere` (a cell that is not the player's own backpack or storage, an equipment page, the action bar), `SlotType`, `Filtered` (a storage's filter refuses what would land there), `NoRoom` (an exchange and no free named cell to pass through), `UnsupportedInventory`, `TooManySteps`, the game refused a step (`FailedStep`, `GameError`), the commit's guards; after a transaction: rolled back and compared equal |
 | `CommitRolledBack` | no | the game's commit rolled back by itself; compared equal |
-| `Dropped` | no | never ran (the world stopped, the mod unloaded first, 250 steps) |
+| `Dropped` | no | never ran (the world stopped, the mod unloaded first, 10 s) |
 | `Indeterminate` | no | **the indeterminate result**: neither as asked nor as before after the transaction, or the game faulted inside it. Read the gear and the storages back before retrying; sets, layouts and single equips are off until the server, or the hosting player's game, restarts (`EquipmentSetFaultedEvent`) |
 | `Unavailable` | no | nothing changed: layouts went off after the call, the game faulted in a read before the transaction (sets and layouts then off), or a storage the layout names cannot be changed now |
 | `Unsupported` | no | the requested ranged extension is unavailable on this native service or its capability is off; nothing was submitted |

@@ -444,11 +444,25 @@ internal static class NpcCompiler
             Guid.TryParse(text, out id) && id != Guid.Empty;
     }
 
+    /// <summary>Why the player's cook went on without the block a missing cooked file is of (assets/cooked/left-out.json,
+    /// tools/animcook/anicook/blocks.py), or null.</summary>
+    private static string? CookLeftOut(BlockContext ctx, string mod, Func<string, bool> of)
+    {
+        if (ReadJson(Path.Combine(Cooked(ctx, mod), "left-out.json")) is not JsonObject said) return null;
+        foreach (var (block, why) in said)
+            if (of(block) && why is JsonValue v && v.TryGetValue<string>(out var text))
+                return $"the cook on this computer left out {block}: {text}";
+        return null;
+    }
+
     private static Graph CookedGraph(BlockContext ctx, string mod, string graph, string path, string file)
     {
         var j = ReadJson(Path.Combine(Cooked(ctx, mod), $"{graph}.graph.json"))
-                ?? throw new BlockError(ctx.Block, path, $"its graph {graph} is not cooked: an animation with clips is cooked from {file} when the mod builds (kiln build, or kiln cook in the mod's folder). An animation written in C# is not seen by the cook: put it in blocks/*.json and name it");
-        BlockError Invalid(string field) => new(ctx.Block, path, $"invalid {field} in cooked graph {graph}, cook the mod again");
+                ?? throw new BlockError(ctx.Block, path, $"its graph {graph} is not cooked: " + (CookLeftOut(ctx, mod, b =>
+                    b.StartsWith("animation ", StringComparison.Ordinal) && $"{graph}.".StartsWith($"{b[10..]}.", StringComparison.Ordinal) ||
+                    b.StartsWith("body ", StringComparison.Ordinal) && graph.EndsWith($".{b[5..]}", StringComparison.Ordinal))
+                    ?? $"an animation with clips is cooked from {file} when the mod builds (kiln build, or kiln cook in the mod's folder). An animation written in C# is not seen by the cook: put it in blocks/*.json and name it")) { NotHere = true };
+        BlockError Invalid(string field) => new(ctx.Block, path, $"invalid {field} in cooked graph {graph}, cook the mod again") { NotHere = true };
         static string? Text(JsonNode? node) => node is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
         if (j is not JsonObject || !ResourceId(j["guid"], out var guid) || !ResourceId(j["skeleton"], out var skeleton))
             throw Invalid("graph or skeleton GUID");
@@ -519,13 +533,15 @@ internal static class NpcCompiler
         return new Graph(template, t.AnimationGraph, Guid.Empty, states, [], true);
     }
 
-    private static (Guid Guid, Guid Skeleton, JsonNode? Box) CookedModel(BlockContext ctx, string mod, string model, string path, string file, BodyBlock? body = null)
+    private static (Guid Guid, Guid Skeleton, JsonNode? Box) CookedModel(BlockContext ctx, string mod, string model, string path, string file, BodyBlock? body = null,
+        string? named = null)
     {
         var stem = model.Replace('/', '_');
         var j = ReadJson(Path.Combine(Cooked(ctx, mod), $"{stem}.model.json"))
-                ?? throw new BlockError(ctx.Block, path, $"its model {model} is not cooked: a body with a model is cooked from {file} when the mod builds (kiln build, or kiln cook in the mod's folder). A body written in C# is not seen by the cook: put it in blocks/*.json and name it");
+                ?? throw new BlockError(ctx.Block, path, $"its model {model} is not cooked: " + (CookLeftOut(ctx, mod, b => b == $"body {named}")
+                    ?? $"a body with a model is cooked from {file} when the mod builds (kiln build, or kiln cook in the mod's folder). A body written in C# is not seen by the cook: put it in blocks/*.json and name it")) { NotHere = true };
         if (j is not JsonObject || !ResourceId(j["guid"], out var guid) || !ResourceId(j["skeleton"], out var skeleton))
-            throw new BlockError(ctx.Block, path, $"invalid model or skeleton GUID in cooked model {model}, cook the mod again");
+            throw new BlockError(ctx.Block, path, $"invalid model or skeleton GUID in cooked model {model}, cook the mod again") { NotHere = true };
         if (body != null) NpcPhysics.CheckCooked(ctx, body, j, model, "body");
         return (guid, skeleton, j["boundingBox"]);
     }
@@ -618,7 +634,7 @@ internal static class NpcCompiler
             graph = CookedGraph(ctx, p.Anim.Mod, graphName, "animation", "blocks/*.json");
             if (anim.Feet != null && graph.Feet == null)
                 ctx.Tolerate("animation.feet", $"its cooked graph {graphName} has no foot solver: a Kiln before 0.2.0-dev.33.28 cooked it and did not know the word. Cook the mod again");
-            (model, var modelSkeleton, box) = CookedModel(ctx, p.Body.Mod, ModelName(body.Model!), "body.model", "blocks/*.json", body);
+            (model, var modelSkeleton, box) = CookedModel(ctx, p.Body.Mod, ModelName(body.Model!), "body.model", "blocks/*.json", body, p.Body.Name);
             NpcBodyRig.Cooked(ctx, body, graph, modelSkeleton);
         }
         else
@@ -1079,7 +1095,7 @@ internal static class NpcCompiler
             length = ClipLength(ctx, anim.Mod, anim.Block.Skeleton ?? Stem(anim.Block.Clips!), clip, false);
             // Preserve the fallback for older packs without a clip sidecar, for blends, and for the tolerated empty name the cook makes no clip of.
             if (length == null && !string.IsNullOrEmpty(clip.Name) && File.Exists(Path.Combine(Cooked(ctx, anim.Mod), "clips.json")))
-                throw new BlockError(ctx.Block, $"{path}.length", $"the cooked clips.json has no usable duration for {clip.Name}: cook again, or give the attack a length");
+                throw new BlockError(ctx.Block, $"{path}.length", $"the cooked clips.json has no usable duration for {clip.Name}: cook again, or give the attack a length") { NotHere = true };
         }
         length ??= Math.Max(a.HitAt + 0.5, 1.2);
         if (!float.IsFinite((float)length.Value) || (float)length.Value <= 0)
@@ -1185,8 +1201,8 @@ internal static class NpcCompiler
             }
             else
             {
-                (model, skeleton, box) = CookedModel(ctx, mod, ModelName(body.Block.Model!), "body.model", "blocks/*.json", body.Block);
-                if (box == null) throw new BlockError(ctx.Block, "body.size", "the cooked model has no bounds; cook again");
+                (model, skeleton, box) = CookedModel(ctx, mod, ModelName(body.Block.Model!), "body.model", "blocks/*.json", body.Block, body.Name);
+                if (box == null) throw new BlockError(ctx.Block, "body.size", "the cooked model has no bounds; cook again") { NotHere = true };
             }
             NpcBodyRig.Cooked(ctx, body.Block, graph, skeleton);
             if (box != null) NpcBodyRig.Geometry(ctx, body.Block, box);

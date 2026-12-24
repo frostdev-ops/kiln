@@ -10,15 +10,18 @@ namespace Kiln.PetsTests;
 public sealed class RosterTests : IDisposable
 {
     internal readonly FakeWorld World = new();
-    internal readonly FakeStore Store = new();
+    internal readonly FakeStore Store;
     internal readonly List<KilnEvent> Events = [];
     internal readonly PetRoster Roster;
     internal readonly CharacterKey A = new(0xA, new Guid("aaaaaaaa-0000-0000-0000-00000000000a"));
     internal readonly CharacterKey B = new(0xA, new Guid("bbbbbbbb-0000-0000-0000-00000000000b"));
     internal PetDownedOutcome? DowningAnswer;
 
-    public RosterTests()
+    public RosterTests() : this(new FakeStore()) { }
+
+    private RosterTests(FakeStore store)
     {
+        Store = store;
         PetsRuntime.ResetForTests();
         PetCreatures.ResetForTests();
         PetCreatures.Source = new FakeCreatures();
@@ -707,6 +710,44 @@ public sealed class RosterTests : IDisposable
         Assert.Empty(Roster.Of(A));
         Store.Stage(1, snapshot: true);
         Assert.Equal("{\"schema\":\"one\",\"pets\":[]}", Store.Docs[A]);
+    }
+
+    /// <summary>A start in which the mod left one pet block out (Kiln.Blocks' LeftOut.cs), saved like that, then a start with it:
+    /// the player has the same pet again. The mod's other pet is there all the while.</summary>
+    [Fact]
+    public void A_pet_whose_block_is_left_out_of_one_start_keeps_its_record_through_a_save_of_it()
+    {
+        PetId wolf = default, loyal = default;
+        void Start(bool leftOut, uint revision, Action<RosterTests> then)
+        {
+            using var start = new RosterTests(Store);
+            if (leftOut)
+            {
+                PetsRuntime.ResetForTests();
+                Pets.DefineAs(new PetDefinition { Id = "mod-a:loyal", Creature = "game:enemy_wildbeast_wolf" }, "mod-a");
+            }
+            start.World.Join(A, new WorldPosition(10, 0, 10));
+            start.Step(3);
+            then(start);
+            Store.Stage(revision, snapshot: false);
+            Store.Commit(revision);
+        }
+
+        Start(leftOut: false, 5, s => (wolf, loyal) = (s.Grant(A).Id, s.Grant(A, "mod-a:loyal").Id));
+        for (var revision = 6u; revision < 8; revision++)
+            Start(leftOut: true, revision, s =>
+            {
+                Assert.StartsWith("DefinitionUnknown", s.Do(PetRoster.Kind.Summon, A, wolf).Reason);
+                Assert.True(s.Do(PetRoster.Kind.Summon, A, loyal) is { Ok: true });
+                Assert.Equal("mod-a:wolf", s.Roster.Get(wolf)!.Definition);
+            });
+        Start(leftOut: false, 8, s =>
+        {
+            Assert.True(s.Do(PetRoster.Kind.Dismiss, A, loyal).Ok);  // one is out at a time
+            var again = s.Do(PetRoster.Kind.Summon, A, wolf);
+            Assert.True(again.Ok, again.Reason);
+            Assert.Equal((wolf, "mod-a:wolf"), (again.Pet!.Id, again.Pet.Definition));
+        });
     }
 }
 

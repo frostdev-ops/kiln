@@ -156,30 +156,31 @@ internal static class TamingCompiler
     /// later), so an item still unknown then waits for it instead of being called missing.</summary>
     internal static Func<bool> ItemsReadable { get; set; } = () => Items.Available && Items.All.Count > 0;
 
-    /// <summary>How long a taming waits for the item catalog after content is ready, in service ticks (about 2 minutes).</summary>
-    internal const int MaxWaitTicks = 3000;
+    /// <summary>How long a taming waits for the item catalog after content is ready, in seconds.</summary>
+    internal const double MaxWaitSeconds = 120;
 
     private static readonly object Gate = new();
-    private static readonly List<(TamingDefinition Def, string Mod, string Block, List<(int Index, string Path, string Name, string Written, bool Gear)> Late, Action<string> Problem, int Ticks)> Waiting = new();
+    private static readonly List<(TamingDefinition Def, string Mod, string Block, List<(int Index, string Path, string Name, string Written, bool Gear)> Late, Action<string> Problem, double Seconds)> Waiting = new();
     private static IDisposable? _tick;
+    private static double _unpumped;  // the time since the last pump
 
     /// <summary>The tamings waiting for the item catalog: resolved (or reported) once it is readable (service tick, every 25
-    /// steps; tests call it).</summary>
-    internal static void Pump()
+    /// steps; tests call it). <paramref name="seconds"/>: the time since the last call.</summary>
+    internal static void Pump(double seconds = 0)
     {
         var readable = ItemsReadable();
-        var ready = new List<(TamingDefinition Def, string Mod, string Block, List<(int Index, string Path, string Name, string Written, bool Gear)> Late, Action<string> Problem, int Ticks)>();
+        var ready = new List<(TamingDefinition Def, string Mod, string Block, List<(int Index, string Path, string Name, string Written, bool Gear)> Late, Action<string> Problem, double Seconds)>();
         lock (Gate)
         {
-            for (var i = 0; i < Waiting.Count; i++) Waiting[i] = Waiting[i] with { Ticks = Waiting[i].Ticks + 25 };
-            ready.AddRange(Waiting.Where(w => readable || w.Ticks >= MaxWaitTicks));
-            Waiting.RemoveAll(w => readable || w.Ticks >= MaxWaitTicks);
+            for (var i = 0; i < Waiting.Count; i++) Waiting[i] = Waiting[i] with { Seconds = Waiting[i].Seconds + seconds };
+            ready.AddRange(Waiting.Where(w => readable || w.Seconds >= MaxWaitSeconds));
+            Waiting.RemoveAll(w => readable || w.Seconds >= MaxWaitSeconds);
             if (Waiting.Count == 0) { _tick?.Dispose(); _tick = null; }
         }
-        foreach (var (def, mod, block, late, problem, ticks) in ready)
+        foreach (var (def, mod, block, late, problem, waited) in ready)
         {
-            if (ticks >= MaxWaitTicks && !ItemsReadable())
-                problem($"block {block}: the game's items were not readable {MaxWaitTicks / 25} s after content was ready (the taming {def.Id} is not defined)");
+            if (waited >= MaxWaitSeconds && !ItemsReadable())
+                problem($"block {block}: the game's items were not readable {MaxWaitSeconds:0} s after content was ready (the taming {def.Id} is not defined)");
             else Late(def, mod, block, late, problem);
         }
     }
@@ -365,8 +366,15 @@ internal static class TamingCompiler
             // not readable yet: wait for the catalog rather than call the item missing
             lock (Gate)
             {
+                if (_tick is null) _unpumped = 0;
                 Waiting.Add((def, mod, block, late, problem, 0));
-                _tick ??= ServiceTick.Add("kiln.blocks tamings waiting for items", static (in TickInfo t) => { if (t.Step % 25 == 20) Pump(); });
+                _tick ??= ServiceTick.Add("kiln.blocks tamings waiting for items", static (in TickInfo t) =>
+                {
+                    _unpumped += t.LimitSeconds;
+                    if (t.Step % 25 != 20) return;
+                    Pump(_unpumped);
+                    _unpumped = 0;
+                });
             }
             return;
         }

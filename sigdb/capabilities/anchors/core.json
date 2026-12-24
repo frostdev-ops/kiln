@@ -16,7 +16,7 @@
     "managed/services/Kiln.Hooks/HooksCapabilities.cs:15-17": "/// <summary>Hooks inside",
     "managed/services/Kiln.Hooks/HooksCapabilities.cs:44": "ServiceCaps.Lower(ForeignModules",
     "managed/services/Kiln.Items/ItemsCapabilities.cs:39": "public const string Moves",
-    "managed/services/Kiln.Items/ItemsCapabilities.cs:422": "// items.moves follows",
+    "managed/services/Kiln.Items/ItemsCapabilities.cs:425": "// items.moves follows",
     "managed/services/Kiln.Map/MapGameMarker.cs:88-162": "/// <summary>The game marker",
     "managed/services/Kiln.Network/GateNetNative.cs:217-220": {"text": "/// <summary>The core", "offset": 1},
     "managed/services/Kiln.Players/PlayerIdentity.cs:56": "internal const string PlayersCapability",

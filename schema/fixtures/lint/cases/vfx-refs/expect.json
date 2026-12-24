@@ -8,7 +8,7 @@
       "file": "blocks/fx.json",
       "line": 12,
       "message": "no vfx block \"spork\" in this mod's blocks/*.json or code (Kiln.Blocks refuses it at load); another mod's is \"mod-id:spork\", one of the game's \"game:spork\"",
-      "severity": "warning"
+      "severity": "error"
     },
     {
       "code": "KL314",
@@ -16,7 +16,7 @@
       "file": "blocks/fx.json",
       "line": 13,
       "message": "\"own\" is an effect block; this field takes a VFX",
-      "severity": "warning"
+      "severity": "error"
     },
     {
       "code": "KL323",

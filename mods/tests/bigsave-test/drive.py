@@ -230,12 +230,13 @@ def fourth(zones):
         bot.command("bs forever")
     except labbot.LabBotError:
         pass  # the server may be gone before it answers
-    end = time.time() + 110
-    while pid() and time.time() < end:
+    end = time.time() + 60  # the game closes the world; on a dedicated server the process itself stays, without a world
+    while not (closed := said(r"saves: server world closed \(the game is closing it\)", since)) and pid() and time.time() < end:
         time.sleep(1)
-    gone = not pid()
+    time.sleep(5)
     failed = len(said(r"world write #\d+ FAILED", since))
-    check(gone and failed == 6, f"a world save that never works ends the server after six tries (ended: {gone}, tries: {failed})")
+    check(bool(closed) and failed == 6, f"a world save that never works closes the world after six tries (closed: {bool(closed)}, tries: {failed})")
+    say("INFO", f"the server's process is {'still there' if pid() else 'gone'} after that")
     check(hashlib.sha256(world.read_bytes()).hexdigest() == before, "the world file is still the last good save")
 
 

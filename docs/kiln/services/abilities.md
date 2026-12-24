@@ -294,7 +294,7 @@ local server simulation, so `Abilities.OwnerPlayerOf` returns `EntityId.None` an
   itself. The answer arrives about two steps after the call. `Ok` is the game's own `wasRemoved`: false, with a
   reason, when the entity did not have the buff, when the game refused the helper entity, when the helper went away
   before it was read, when the server world closed meanwhile (the task still completes: a hosted session that ends
-  leaves nothing waiting), or, after 120 steps, when the program never answered. On success
+  leaves nothing waiting), or, after 5 s, when the program never answered. On success
   `BuffRemovedEvent(Target, Buff, Mod)` is posted first. The id overload passes 16 bytes with
   that id's FNV-1a (the game hashes buff references and reads nothing else), so a `GameBuffs.Ids` constant or a listed
   `EntityBuff.Id` works. The game answers at once, but clears the BuffContainer slot and destroys the buff entity one

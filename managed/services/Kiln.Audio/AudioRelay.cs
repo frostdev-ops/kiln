@@ -14,6 +14,10 @@
 // Kiln.Network drops a message id its channel did not register (NetEngine's receive path), so it plays on as before.
 // The pitch (6, since 0.2.0-dev.33.28) is the same. A PlayLoopOn sound is no new message: the server sends the ordinary
 // play to each client that comes near and the ordinary stop to one that goes far.
+// A body in fast flight (FastBody, since 0.2.0-dev.33.31): the check grows with its speed, and so does the radius of a sound
+// that ends by itself; a play ends with the metres to allow (an older client doesn't read them).
+using System.Numerics;
+
 namespace Kiln;
 
 internal static class AudioRelay
@@ -29,7 +33,8 @@ internal static class AudioRelay
     private const ushort MsgPlay = 1, MsgStop = 2, MsgVoice = 3, MsgVolume = 4, MsgPosition = 5, MsgPitch = 6;
     private const float VerifyRadius = 10f;
 
-    internal sealed record PlayMsg(byte Kind, byte Scene, Guid Cue, WorldPosition At, EntityId Entity, float Volume, long FadeNs, uint Token);
+    internal sealed record PlayMsg(byte Kind, byte Scene, Guid Cue, WorldPosition At, EntityId Entity, float Volume, long FadeNs, uint Token,
+        float Check = 0);
     internal sealed record StopMsg(uint Token, long FadeNs);
     internal sealed record VoiceMsg(byte Kind, Guid Line, EntityId Speaker, bool HasPosition, WorldPosition At, uint Token, long FadeNs);
     internal sealed record VolumeMsg(uint Token, float Volume, long FadeNs);  // since 0.2.0-dev.33.28
@@ -58,6 +63,7 @@ internal static class AudioRelay
         public float Radius { get; } = radius;
         public HashSet<object> Hearing { get; } = [];     // the listeners told to play it (Listener.Key)
         public long Session { get; } = Lifecycle.ServerSession;  // the server world it plays in
+        public bool Fast;                                 // on a body in fast flight at the last look (FastBody; under Lock)
     }
 
     /// <summary>A client a loop can be sent to, and where its player is.</summary>
@@ -65,7 +71,10 @@ internal static class AudioRelay
 
     private const long LoopGapNs = 100_000_000;  // the stop of a loop left behind, or whose entity went
     private const double LoopCheckSeconds = 0.5, LoopLeave = 1.5;  // leaves past 1.5 x the radius, so the edge doesn't flicker
-    private static double _loopsAt;
+    // On a fast body: in half a second it is through a loop's radius. The radius stays the same: a client told to play before
+    // its game shows the body would leave the loop hanging where the body was.
+    private const double FastLoopCheckSeconds = 0.1;
+    private static double _loopsAt, _fastLoopsAt = double.MaxValue;
 
     /// <summary>Tests: the Kiln clients and their players' places, an entity's place, and a send to one of them, in place
     /// of kiln.net's and kiln.world's (null: the real ones).</summary>
@@ -160,10 +169,16 @@ internal static class AudioRelay
         .Register<PitchMsg>(MsgPitch, EncodePitch, DecodePitch, static (m, ctx) => { if (!FromOwnServer()) OnPitch(m, ctx); },
             NetDirection.ToClient);
 
-    private static void EncodePlay(PlayMsg m, NetWriter w) =>
+    internal static void EncodePlay(PlayMsg m, NetWriter w)
+    {
         w.Byte(m.Kind).Byte(m.Scene).Guid(m.Cue).Position(m.At).Entity(m.Entity).Single(m.Volume).Int64(m.FadeNs).UInt32(m.Token);
-    private static PlayMsg DecodePlay(ref NetReader r) =>
-        new(r.Byte(), r.Byte(), r.Guid(), r.Position3(), r.Entity(), r.Single(), r.Int64(), r.UInt32());
+        if (m.Check > 0) w.Single(m.Check);  // last: a client from before it stops reading here
+    }
+    internal static PlayMsg DecodePlay(ref NetReader r)
+    {
+        var m = new PlayMsg(r.Byte(), r.Byte(), r.Guid(), r.Position3(), r.Entity(), r.Single(), r.Int64(), r.UInt32());
+        return r.Remaining >= 4 ? m with { Check = r.Single() } : m;
+    }
     private static void EncodeVoice(VoiceMsg m, NetWriter w) =>
         w.Byte(m.Kind).Guid(m.Line).Entity(m.Speaker).Bool(m.HasPosition).Position(m.At).UInt32(m.Token).Int64(m.FadeNs);
     private static VoiceMsg DecodeVoice(ref NetReader r) =>
@@ -179,6 +194,27 @@ internal static class AudioRelay
     internal static double? NowOverride;
 
     private static double Now => NowOverride ?? Environment.TickCount64 / 1000.0;
+
+    /// <summary>Tests: a body's velocity in place of the world's (null: the real one).</summary>
+    internal static Func<EntityId, Vector3?>? VelocityOverride;
+
+    /// <summary>Tests: what <see cref="Play"/> would send to those near, in place of the send (null: the channel).</summary>
+    internal static Action<float, PlayMsg>? NearOverride;
+
+    // Tick thread. The speed a body is counted at (FastBody): 0 when it stands, walks, runs, or says nothing.
+    private static float Speed(EntityId e)
+    {
+        if (e.IsNone) return 0;
+        try
+        {
+            if (VelocityOverride is { } fake) return fake(e) is { } f ? FastBody.Speed(f) : 0;
+            return World.TryRead<Vector3>(e, "Velocity", out var v) ? FastBody.Speed(v) : 0;
+        }
+        catch (Exception)
+        {
+            return 0;
+        }
+    }
 
     private static uint NextToken()
     {
@@ -201,14 +237,21 @@ internal static class AudioRelay
         if (owner is { Alive: false }) owner = null;  // a late call: relayed as before, but nothing here keeps the gone mod
         if (owner is not null) AudioCore.Owner();  // its sounds stop on the clients too when it unloads (Retire)
         var token = NextToken();
-        var m = new PlayMsg(kind, (byte)scene, cue.Cue, at, entity, Math.Clamp(volume, 0f, 1f), fadeNs, token);
+        var speed = kind == KindOn ? Speed(entity) : 0;
+        var check = FastBody.Check(speed, VerifyRadius);
+        var m = new PlayMsg(kind, (byte)scene, cue.Cue, at, entity, Math.Clamp(volume, 0f, 1f), fadeNs, token, check);
+        // A fast body's sound also goes to those it reaches within seconds. Not a looping one: a client without the body would
+        // hear it at the place in the message until it is stopped.
+        var near = radius > 0 ? radius : 60;
+        if (speed > 0 && !CueLoops(cue)) near += speed * FastBody.ReachLead;
         var n = 0;
-        if (_channel is { } ch)
+        if (NearOverride is { } fake && kind is KindAt or KindOn) fake(near, m);
+        else if (_channel is { } ch)
         {
             Services.RequireTickThread("Sound (server relay)");
             n = kind switch
             {
-                KindAt or KindOn => ch.SendNear(at, radius > 0 ? radius : 60, m),
+                KindAt or KindOn => ch.SendNear(at, near, m),
                 Kind2D => ch.SendTo(player, m) ? 1 : 0,
                 _ => ch.SendToAll(m),
             };
@@ -220,7 +263,8 @@ internal static class AudioRelay
             var local = kind switch
             {
                 KindAt => AudioCore.PlayLocal(cue, scene, AudioNative.At, EntityId.None, at, volume, 0),
-                KindOn => AudioCore.PlayLocal(cue, scene, AudioNative.Follow | AudioNative.Verify | AudioNative.At, entity, at, volume, 0, VerifyRadius),
+                KindOn => AudioCore.PlayLocal(cue, scene, AudioNative.Follow | AudioNative.Verify | AudioNative.At, entity, at, volume, 0,
+                    FastBody.Allowed(check, VerifyRadius)),
                 KindMusic => AudioCore.PlayLocal(cue, scene, AudioNative.MusicSlot, EntityId.None, default, volume, fadeNs),
                 Kind2D => player == Client.LocalPlayer ? AudioCore.PlayLocal(cue, scene, 0, EntityId.None, default, volume, 0) : SoundHandle.None,
                 _ => AudioCore.PlayLocal(cue, scene, 0, EntityId.None, default, volume, 0),
@@ -386,16 +430,19 @@ internal static class AudioRelay
         }
     }
 
-    /// <summary>The service tick: twice a second, every PlayLoopOn sound is matched against who is near it now.</summary>
+    /// <summary>The service tick: twice a second, every PlayLoopOn sound is matched against who is near it now; one on a body in
+    /// fast flight ten times a second.</summary>
     internal static void Loops()
     {
         var now = Now;
         uint[] due;
         lock (Lock)
         {
-            if (now < _loopsAt) return;
-            _loopsAt = now + LoopCheckSeconds;
-            due = Tokens.Where(kv => kv.Value.Loop is not null).Select(kv => kv.Key).ToArray();
+            var all = now >= _loopsAt;
+            if (!all && now < _fastLoopsAt) return;
+            if (all) _loopsAt = now + LoopCheckSeconds;
+            _fastLoopsAt = double.MaxValue;  // Hear sets it for a loop that is still on a fast body
+            due = Tokens.Where(kv => kv.Value.Loop is { } l && (all || l.Fast)).Select(kv => kv.Key).ToArray();
         }
         if (due.Length == 0) return;
         var listeners = Listeners();
@@ -440,9 +487,14 @@ internal static class AudioRelay
                 foreach (var key in loop.Hearing) Tell(key, new StopMsg(token, LoopGapNs));
                 return;
             }
-            play = play with { At = at };
+            var speed = Speed(play.Entity);
+            play = play with { At = at, Check = FastBody.Check(speed, VerifyRadius) };
             lock (Lock)
+            {
                 if (loop.Play.Entity == play.Entity) loop.Play = loop.Play with { At = at };  // else a SetPosition came meanwhile
+                loop.Fast = speed > 0;
+                if (loop.Fast) _fastLoopsAt = Math.Min(_fastLoopsAt, Now + FastLoopCheckSeconds);
+            }
         }
         foreach (var listener in listeners)
         {
@@ -486,7 +538,8 @@ internal static class AudioRelay
             try
             {
                 var flags = play.Entity.IsNone ? AudioNative.At : AudioNative.Follow | AudioNative.Verify | AudioNative.At;
-                local = AudioCore.PlayLocal(new SoundId(play.Cue), SoundScene.Game, flags, play.Entity, play.At, play.Volume, 0, VerifyRadius);
+                local = AudioCore.PlayLocal(new SoundId(play.Cue), SoundScene.Game, flags, play.Entity, play.At, play.Volume, 0,
+                    FastBody.Allowed(play.Check, VerifyRadius));
             }
             finally
             {
@@ -731,7 +784,8 @@ internal static class AudioRelay
         var h = m.Kind switch
         {
             KindAt => AudioCore.PlayLocal(cue, scene, AudioNative.At, EntityId.None, m.At, m.Volume, 0),
-            KindOn => AudioCore.PlayLocal(cue, scene, AudioNative.Follow | AudioNative.Verify | AudioNative.At, m.Entity, m.At, m.Volume, 0, VerifyRadius),
+            KindOn => AudioCore.PlayLocal(cue, scene, AudioNative.Follow | AudioNative.Verify | AudioNative.At, m.Entity, m.At, m.Volume, 0,
+                FastBody.Allowed(m.Check, VerifyRadius)),
             KindMusic => AudioCore.PlayLocal(cue, scene, AudioNative.MusicSlot, EntityId.None, default, m.Volume, m.FadeNs),
             _ => AudioCore.PlayLocal(cue, scene, 0, EntityId.None, default, m.Volume, 0),
         };

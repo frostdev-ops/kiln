@@ -128,8 +128,12 @@ constexpr std::array<uint32_t, 3> kSpareFloats = {0x8A0FF150u, 0x168AF2E0u, 0x23
 // Those of them no field of the decoded graph holds: nothing in it reads them.
 std::vector<uint32_t> spare_floats(const Value& graph);
 
+// Which graph the states go into: the player's, or the villagers' with the player's combat machines already in it (villager.h).
+// There kiln.villager.Combat stands where SM_Main does, and a pose like Parry_FullBody goes beside Hit_FullBody.
+enum class MergeGraph { Player, Villagers };
+
 MergeResult merge(const GraphSource& raw, const TypeDb& types, const std::vector<ModStates>& mods, const ClipFactsFn& clip_facts,
-                  const MergeHooks* hooks = nullptr);
+                  const MergeHooks* hooks = nullptr, MergeGraph into = MergeGraph::Player);
 
 // The merged graph for a side that cannot write the seconds since a start (numbers.h, can_count): the clips on the server's clock play by
 // themselves, from the moment the pose comes. The report keeps the merged graph's own hash, by which a client may join.

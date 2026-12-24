@@ -403,6 +403,10 @@ Creature bodies are cooked today (docs/kiln/modding/models.md, Skinned models). 
        map (`0x94a650`): 20 bytes and a bit for each slot, twice the next power of two of the node count. The map doubles past
        4,096 nodes (2,944 today, a nested mod state adds about 4.3) and again past 8,192 and 16,384. More for each player: about
        236,000 at 480 states in `SM_Main`, 787,000 at 2,000.
+     - **A model or graph that isn't there** **[dis]** (client Steam build 27410447; not seen in a running game): a render model that
+       doesn't resolve gives its record handle 0, the set-up is skipped and nothing is drawn. A graph that doesn't resolve makes
+       `0x94be40` answer 2, so the check in front of the evaluation (`0x9400c0`) says no, and `speed/GraphEval` (`0x935870`) never
+       runs for that instance; `0x94dd00` goes through the same check, and `0x94e3a0` leaves when the skeleton (`+0x588`) is 0.
      - **Proof** **[rt]** (lab server svn 1287369, a `1_Player` with no client, the hand slot from the server every 2 steps):
        a state like `Attack_Sword_Shield_02` with the hammer's `Attack_Heavy_01` clip: control (the game's graph) moves the hand
        at most 0.22 m, 0.569 m on average from the reference; merged 1.20 m, 0.116 m from the game's own state with that clip

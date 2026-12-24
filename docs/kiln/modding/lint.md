@@ -605,7 +605,7 @@ quests/tobin.json:21:9: warning KL313: npc tobin: the Survivors list shows this 
 
 ### KL314 block-reference
 
-Warning. A field of a `blocks/*.json` file names a block that no `blocks/*.json` file of the mod defines and the mod's code does not mention, or one of the wrong kind
+Warning; since 0.2.0-dev.33.31 an error where the game is certain to leave the block out: a missing state, and, in a mod with no code of its own (no source file, no DLL, and no project that compiles or references code from elsewhere), a name nothing defines or one of the wrong kind. `kiln pack` does not pack a mod with one of those errors, unless you say `--allow-left-out`. A field of a `blocks/*.json` file names a block that no `blocks/*.json` file of the mod defines and the mod's code does not mention, or one of the wrong kind
 (a status where an effect goes, stats where a look goes, an effect where a VFX goes, an effect where a button's `openWindow` goes). Kiln.Blocks refuses that block at load. A premade's key is fine (`"class": "sword"`), and `other-mod:name` is not checked. Enum-valued fields are no block names, whatever their key: a dig's `"strength": "soft"` is a `DigStrength`, not a strength block, and an affix roll's `"onFail": "downgrade"` is its cost rule (an effect's `onFail` list names effects, and is checked).
 A `vfx` field's `"game:<name>"` and GUIDs are [KL323](#kl323-vfx-reference)'s.
 An animation's `"then"` names a state of the same graph, not a block: one the graph lacks is said as a missing state (a graph from a premade or the game's has states the file doesn't show, so none is
@@ -719,6 +719,13 @@ those particles draw as Kiln's own sprite, without the hook.
 kiln.mod.json:6:29: warning KL326: shaders/build/swirl.spv has a hook that reads the particle's index, the camera or the effect's numbers, new in Kiln 0.2.0-dev.33.28: ...
 ```
 Fix: `"dependencies": { "kiln": ">=0.2.0-dev.33.28" }`, or take the new values out of the hook and build the module again.
+
+### KL327 block-cook
+Error for a clip the glTF has no animation by the name of (a state's, a layer's, a blend's); a warning for a `clips` or `model` file that is not there, since your build may make it. An animation or body block of a `blocks/*.json` names something its cook needs and the mod does not have. A player's game cooks everything else and goes on without that block and what needs it, and its kiln.log says why. `kiln pack` does not pack such a mod, unless you say `--allow-left-out`. It asks once the mod is built, about the files that go into the package, so what only your build makes counts, and a mod that ships its own `assets/cooked` is not asked.
+```text
+blocks/fox.json:4:72: error KL327: animation fox-moves: models/fox.gltf has no animation "Wlak", so it cannot be cooked and the game goes on without the block; did you mean "Walk"?
+```
+Fix: use the animation's name as the file has it, or add the animation or the file. A block written in code is not checked.
 
 ### KL330 material-budget
 Error. More `buildingMaterials` than the game has ids for: 49 across every mod, counted over the mods checked together (a profile); or more `terrainMaterials` than their

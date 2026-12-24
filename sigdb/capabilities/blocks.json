@@ -215,7 +215,7 @@
       "evidence": [
         "managed/services/Kiln.Blocks/Kinds/KindCapabilities.cs:12-26",
         "managed/services/Kiln.Blocks/Kinds/KindCapabilities.cs:40-62",
-        "managed/services/Kiln.Blocks/Blocks.cs:42",
+        "managed/services/Kiln.Blocks/Blocks.cs:46",
         "managed/services/Kiln.Blocks/Blocks.Kinds.cs:15"
       ],
       "confidence": "checked",

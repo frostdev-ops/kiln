@@ -48,7 +48,7 @@
       "file": "blocks/loot.json",
       "line": 15,
       "message": "no loot table block \"no-such-table\" in this mod's blocks/*.json or code (Kiln.Blocks refuses it at load); another mod's is \"mod-id:no-such-table\"",
-      "severity": "warning"
+      "severity": "error"
     },
     {
       "code": "KL314",
@@ -56,7 +56,7 @@
       "file": "blocks/loot.json",
       "line": 16,
       "message": "\"shard\" is an item block; this field takes a loot table",
-      "severity": "warning"
+      "severity": "error"
     },
     {
       "code": "KL104",
@@ -88,7 +88,7 @@
       "file": "blocks/loot.json",
       "line": 27,
       "message": "no loot table block \"no-such-table\" in this mod's blocks/*.json or code (Kiln.Blocks refuses it at load); another mod's is \"mod-id:no-such-table\"",
-      "severity": "warning"
+      "severity": "error"
     },
     {
       "code": "KL314",
@@ -96,7 +96,7 @@
       "file": "blocks/loot.json",
       "line": 28,
       "message": "\"shard\" is an item block; this field takes a loot table",
-      "severity": "warning"
+      "severity": "error"
     },
     {
       "code": "KL210",

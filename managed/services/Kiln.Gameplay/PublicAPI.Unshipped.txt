@@ -1,5 +1,1 @@
 #nullable enable
-Kiln.RideSeat.GroundBlows.get -> bool
-Kiln.RideSeat.GroundBlows.init -> void
-Kiln.RideSnapshot.GroundBlows.get -> bool
-Kiln.RideSnapshot.GroundBlows.init -> void

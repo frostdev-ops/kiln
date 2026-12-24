@@ -545,12 +545,11 @@ namespace Kiln
             var (code, mod, folder) = ModWithFiles("surprise-mod",
                 ("a.json", """{ "effects": { "zap": { "area": { "radius": 1, "effects": null } }, "fine": { "heal": 1 } } }"""),
                 ("b.json", """{ "affixes": { "later": { "name": "Later", "stat": "strength", "tiers": [ { "min": 1, "max": 2 } ] } } }"""));
-            // code that names it gets that block's BlockError, not the exception itself
-            var named = Assert.Throws<BlockError>(() => TestMods.As(code, () => TheBlocks.Define("uses", new EffectBlock { Then = ["zap"] })));
-            Assert.Contains("could not be compiled", named.Message);
+            // code that names it goes on: its own block is left out and says why (0.2.0-dev.33.31; before, zap's BlockError came out of Define)
+            var uses = TestMods.As(code, () => TheBlocks.Define("uses", new EffectBlock { Then = ["zap"] }));
+            Assert.Contains("could not be compiled", uses.LeftOut);
             Assert.Equal(2, DataPass(mod, folder));                            // fine and later: the file's other block and the next file
-            var error = Assert.Single(mod.Errors, e => e.Contains("zap"));
-            Assert.StartsWith("blocks/a.json: ", error);
+            Assert.Single(mod.Errors, e => e.StartsWith("blocks/a.json: ") && e.Contains("zap"));
             Assert.NotNull(TheBlocks.Find("fine", "surprise-mod"));
             Assert.NotNull(Affixes.Find("surprise-mod:later"));
         }

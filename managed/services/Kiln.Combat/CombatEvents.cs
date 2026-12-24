@@ -294,8 +294,8 @@ public sealed class EntityHurtEvent : PendingHitEvent
     /// while the blow lasts. False on the first offer, and for a
     /// <see cref="Combat.Damage(EntityId, int, EntityId, DamageOptions)"/> hit.
     /// <para>To end a blow instead, set <see cref="PendingHitEvent.Amount"/> to 0 and do not cancel: the game then applies a hit
-    /// of 0 and counts the target as hit, so the blow is over (at most one more offer, marked here, was already on its way). Its
-    /// reaction and push-back still come; <see cref="EntityKnockbackEvent"/> can take them out.</para>
+    /// of 0 and counts the target as hit, so the blow is over. Its reaction and push-back still come;
+    /// <see cref="EntityKnockbackEvent"/> can take them out.</para>
     /// <para>A repeat still applies unless you cancel it too: decide about cancelling every time, and do what should happen once
     /// for a blow (a sound, a cost, a count) only when this is false.</para>
     /// <para>One blow is one <see cref="PendingHitEvent.ImpactId"/> on one <see cref="PendingHitEvent.Target"/>. A zone
