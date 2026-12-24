@@ -125,9 +125,28 @@ material, an effect's texture, the item in a table row or a template's model. It
 reference type and a plain `keen::Guid` field both take these; identity fields (`guid`, `objectId`, `itemId`, …)
 stay read-only.
 
-**What sits beside a reference.** The id the game keeps beside some references follows on its own: `sequence` →
-`sequenceId`, `program` → `programId`, `perkReferences[i]` → `perkIds[i]`, a logic entity's `type` → `typeId`. Such an
-id counts as your patch's change too, so another mod's set of it conflicts. **Nothing else is filled in.** A model's
+**What sits beside a reference.** Beside many references the game keeps a number made from the same GUID, and mostly
+reads only that number: the `item` next to an `itemRef` in a table row or a recipe, the `workshopId` next to a
+`workshop`. Kiln writes this id together with the reference, and 0 for `"none"`:
+
+| Reference | Its id, in the same struct |
+|---|---|
+| `itemRef`, `itemRefs[i]`, `requiredItemRef`, `activeSkillUnlockRef` | `item` or `itemId`, `items[i]`, `requiredItem`, `activeSkillUnlock` |
+| `perkReferences[i]`, `buff` | `perkIds[i]`, `buffId` |
+| `sequence`, `deathSequence`, `program` | `sequenceId`, `deathSequenceId`, `programId` |
+| `workshop` or `workshopGuid`, `categoryRef` | `workshopId`, `category` |
+| `type` of a logic entity, of a required crafting prop | `typeId`, `craftingPropId` |
+| `material` or `materialRef` of a collision feedback material | `materialId` |
+| `materialOverride`, `collisionFeedbackMaterial` | `materialFeedbackId` |
+| `product`, `commerceProduct`, `characterPresetReference` | `productId` or `id`, `commerceProductId`, `characterPresetId` |
+| `animation`, `rootMotionAnimation`, `additiveReferenceAnimation` | the same name with `Hash` |
+| `defaultAnimation`, `pose` | `defaultAnimationStateId`, `poseId` |
+
+An id your patch sets itself stays what you set. `"none"` leaves an id alone that was not that reference's. The id counts
+as your patch's change too, so another mod's set of it conflicts.
+
+**Nothing else is filled in**, also not a copy of the id in another struct: a collider without a `materialOverride` of its
+own holds the id of its template's material, so set the collider's `materialOverride` as well. A model's
 material has two more fields that have to fit the new material, its `renderEffectId` and `materialFlags`: set them to
 that material's own `effectId` and `flags` (`python3 tools/kfc/kfc.py decode <material GUID>
 keen::RenderMaterialResource` prints them). The Bronze Sword's model drawn with the workbench's material:
@@ -153,24 +172,27 @@ keen::RenderMaterialResource` prints them). The Bronze Sword's model drawn with 
 (`9c38c7f0-…` is the model `wpn_sword_01`, `39745562-…` the material `npc_props_workbench00`. A dedicated server has
 no use for a look, so the document is [personal](#personal-patches).) In C# a reference is the same string
 (`["materials[0].material"] = "39745562-…"`, or `material.ToString()` for a `Guid`); `materialFlags` is a list of names,
-which `ResourceValue` does not hold, so a patch that has to change the flags belongs in a blocks file.
+which `ResourceValue` does not hold, so a patch that has to change the flags belongs in a blocks file. The example's
+GUIDs, fields and values are the game's own; how it looks has not been checked in the game yet.
 
-**The check of the target** is made when the patch is written, over the resources there are then. Kiln knows no world
-at that point, so it warns (in `kiln.log`, naming the mod, the path and the target) where it cannot tell, and writes the
-reference:
+**The check of the target** is made when the patch is written, over the resources there are then. What looks wrong is
+written all the same, with one warning in `kiln.log` that names the mod, the path and the target:
 
 - nothing has a resource of that GUID yet (one added later is found), or another type has it. The game looks a
   reference up by GUID **and** type, so it finds nothing: a model whose material is missing does not load, a missing
   sound is silent;
+- **a UI image whose GUID is no UI texture: the game stops when it draws it.** Make sure your mod ships the texture;
 - an item tag or a logic entity type the game does not list, a terrain model in a `voxelObject` or the other way round;
-- a buff or skill node: which GUIDs exist is known only in a world;
 - a VFX the game does not have, where kiln.vfx is off: written as no reference, as a data rule does.
 
+What nothing can check at that point is written too, and the log says so as information, not as a warning: a buff or
+skill node (which GUIDs exist is known only in a world), and a type that exists only in the game's editor, such as a
+workshop, a collision feedback material or an entity tag. A wrong GUID there shows no other sign, so look at the line
+when a patch does nothing. A dedicated server loads no models, sounds or UI images and does not check those.
+
 These refuse the patch instead: a value that is no GUID where only a GUID will do (a buff, a skill node, a VFX), a
-name nothing has, `item:<name>.<field>` (read only in a world: give the GUID), a drop table on a game template (it
-keeps its own, as with data rules), and a UI image whose GUID is a resource of another type: the game stops when a UI
-image names a texture it has not got. A UI texture that nothing has at all is only warned about, so make sure your mod
-ships it. A dedicated server loads no models, sounds or UI images and does not check those.
+name nothing has, `item:<name>.<field>` (read only in a world: give the GUID), and a drop table on a game template (it
+keeps its own, as with data rules).
 
 ## In C#
 
