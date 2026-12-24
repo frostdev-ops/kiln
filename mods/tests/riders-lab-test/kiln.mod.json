@@ -1,0 +1,10 @@
+{
+  "id": "riders-lab-test",
+  "name": "33.31 riding and felling server lab",
+  "version": "0.1.0",
+  "apiVersion": "0.2",
+  "entryAssembly": "RidersLabTest.dll",
+  "side": "server",
+  "writes": ["CurrentTransform"],
+  "description": "Lab only: trees felled by a creature, a flying creature held at a place, blockable blows and repeats of a blow, a rider's size after a ride, a creature's chosen model. Driven by drive.py beside it."
+}

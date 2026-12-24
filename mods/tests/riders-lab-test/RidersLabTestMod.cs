@@ -1,0 +1,1156 @@
+// SPDX-License-Identifier: MIT
+// Lab only. /rl commands for drive.py beside this file, run by a lab bot. Each logs lines
+// "riders-lab-test: PASS|FAIL|INFO|SKIP|ERROR <point> <text>" and ends with "riders-lab-test: END <point>".
+//   rl ground            stands the bot on the lab's flat ground
+//   rl trees             trees and rocks felled by a creature, by nobody and by the bot
+//   rl bush              readings of the bushes that are gathered by hand: what they carry, before and after a blow
+//   rl flight            a flying creature held at a place, following a moving place, and released in flight
+//   rl arm               a sword, a shield and an attacker in front of the bot (drive.py then turns the bot to it)
+//   rl blows             blockable hits of a damage kind on the guarding bot and on a creature
+//   rl attacks           creatures attack the bot: how often one blow lands, and EntityHurtEvent.IsRepeat
+//   rl ball once|twice   the game's Ball Lightning on a creature: how often each tick lands, without and with a hit handler
+//   rl seat <size> <way> a ride on a creature of that size; way: end, die, own (the rider was small before) or stay
+//   rl scale             the bot's size now
+//   rl strike            whether a rider strikes, with and without RideSeat.GroundBlows
+//   rl model set|reset   a creature's chosen model
+// Words in data/plant make the mod do the wrong thing on purpose, so every check is seen to fail once.
+using System.Diagnostics;
+using System.Globalization;
+using System.Numerics;
+using System.Runtime.CompilerServices;
+using Kiln;
+
+namespace RidersLabTest;
+
+public sealed class RidersLabTestMod : Mod
+{
+    private const string Tag = "riders-lab";
+    private const string Flyer = "Enemy_Vulture_Hover_Roaming_Coldheights", Fighter = "Enemy_Vukah_Melee",
+        MountName = "Enemy_Scavenger_ColdHeights_SnowSabertooth_Tamed";
+    private const string TreeA = "01abad71-fcf7-4e09-b582-8fd1d15cd597", TreeB = "02b8af9e-9b90-469b-967c-6b097a038348",
+        Rock = "10c61424-af8e-4179-8fff-6b78d5418d06", Copper = "4257b21c-0275-4e13-8f1b-6c0251b38a4d",
+        Hazel = "e54941af-0160-4114-be4a-09c07f29888c", CoffeeFruit = "f4d85a6e-d494-4ab5-9db8-2df115cfc8ee",
+        CoffeeBare = "b2c0486e-3e48-4b99-9d73-db586d00b29e", SkillPlant = "29eaa53e-90d7-4455-929d-152938efa950",
+        Container = "110faff6-9675-4268-b7b3-58848fbd8b21";
+
+    private IDisposable? _cmd;
+    private readonly Queue<double> _wall = new();
+    private HashSet<string> _plant = [];
+    private string _point = "";
+    private bool _busy;
+    private EntityId _bot, _attacker;
+    private RideSessionId _ride;
+    private readonly List<EntityId> _spawned = [];
+
+    // done before each step while set
+    private ulong _press;          // PlayerInput bits the bot holds
+    private ulong _pressed;        // the ones written last, to take out again
+    private EntityId _guardState;  // whose Actor gets the Blocking state bit written (a guard no input can raise)
+    private Func<int, double, bool>? _each;
+    private int _eachStep;
+    private TaskCompletionSource? _eachDone;
+
+    public override void OnLoad()
+    {
+        if (Mods.Side != ModSide.Server) return;
+        Directory.CreateDirectory(Context.DataDirectory);
+        Context.Tick.Pre += Pre;
+        _cmd = Commands.Register("rl", Run, CommandPermission.Everyone, usage: "<point> [arguments]", description: "riders-lab-test (lab)");
+    }
+
+    public override void OnUnload()
+    {
+        // planted: the mod leaves the rider with a size of its own while the ride still lasts
+        if (Plant("keep-unload") && !_bot.IsNone) _ = World.SetTransformScale(_bot, Scale3.Uniform(1.3f));
+        Context.Tick.Pre -= Pre;
+        _cmd?.Dispose();
+    }
+
+    private void Pre(in TickInfo tick)
+    {
+        _wall.Enqueue(tick.WallDeltaMs);
+        while (_wall.Count > 300) _wall.Dequeue();
+        if (!_bot.IsNone && (_press != 0 || _pressed != 0))
+        {
+            var at = Field<ulong>("PlayerInput", "fromClient.digitalInput");
+            if (TryRead<ulong>(_bot, "PlayerInput", at, out var held))
+            {
+                World.WriteRaw(_bot, "PlayerInput", at, held & ~_pressed | _press);
+                _pressed = _press;
+            }
+        }
+        if (!_guardState.IsNone)
+        {
+            var at = Field<ulong>("Actor", "currentState");
+            if (TryRead<ulong>(_guardState, "Actor", at, out var state))
+                World.WriteRaw(_guardState, "Actor", at, state | Bit("keen::actor::StateFlag", "Blocking"));
+        }
+        if (_each is not { } each) return;
+        var done = _eachDone!;
+        try
+        {
+            if (!each(_eachStep++, tick.ClockDelta / 60.0)) return;
+            _each = null;
+            done.SetResult();
+        }
+        catch (Exception x)
+        {
+            _each = null;
+            done.SetException(x);
+        }
+    }
+
+    /// <summary>Runs <paramref name="step"/> before every step (its number, the step's seconds) until it answers true.</summary>
+    private Task Drive(Func<int, double, bool> step)
+    {
+        _eachDone = new TaskCompletionSource();
+        _eachStep = 0;
+        _each = step;
+        return _eachDone.Task;
+    }
+
+    private void Run(CommandContext c)
+    {
+        if (!c.Source.IsPlayer || c.Count == 0 || _busy) return;
+        _bot = c.Source.Player;
+        var file = Path.Combine(Context.DataDirectory, "plant");
+        _plant = File.Exists(file) ? File.ReadAllText(file).Split([' ', ',', '\n', '\r'], StringSplitOptions.RemoveEmptyEntries).ToHashSet() : [];
+        _ = Go([.. c.Args]);
+    }
+
+    private async Task Go(string[] args)
+    {
+        _busy = true;
+        _point = args[0];
+        try
+        {
+            await Steps(2);
+            switch (args[0])
+            {
+                case "ground": await Ground(); break;
+                case "trees": await Trees(); break;
+                case "bush": await Bush(); break;
+                case "flight": await Flight(); break;
+                case "arm": await Arm(); break;
+                case "blows": await Blows(); break;
+                case "attacks": await Attacks(); break;
+                case "ball": await Ball(args.Length > 1 && args[1] == "twice" ? 2 : 1); break;
+                case "seat": await Seat(float.Parse(args[1], CultureInfo.InvariantCulture), args[2]); break;
+                case "scale": await Scale(); break;
+                case "strike": await Strike(); break;
+                case "model": await Model(args[1]); break;
+                default: Say("ERROR", "no such command"); break;
+            }
+        }
+        catch (Exception x)
+        {
+            Say("ERROR", $"the check itself broke: {x.GetType().Name}: {x.Message.ReplaceLineEndings(" ")}");
+            Log.Info(x.ToString());
+        }
+        finally
+        {
+            _busy = false;
+            Say("END", "");
+        }
+    }
+
+    // ---- helpers ----
+
+    private bool Plant(string word) => _plant.Contains(word);
+    private void Say(string verdict, string text) => Log.Info($"riders-lab-test: {verdict} {_point} {text}".TrimEnd());
+    private void Check(bool ok, string text) => Say(ok ? "PASS" : "FAIL", text);
+    private static string F(double v) => v.ToString("0.###", CultureInfo.InvariantCulture);
+    private static string Mm(double metres) => (metres * 1000).ToString("0.000", CultureInfo.InvariantCulture) + " mm";
+
+    private async Task Steps(int n)
+    {
+        for (var i = 0; i < n; i++) await Context.Scheduler.NextTick();
+    }
+
+    private async Task<bool> Until(Func<bool> met, int steps)
+    {
+        for (var i = 0; i < steps; i++)
+        {
+            if (met()) return true;
+            await Context.Scheduler.NextTick();
+        }
+        return met();
+    }
+
+    private static WorldPosition Pos(EntityId e) => (World.Transform(e) ?? throw new InvalidOperationException($"{e} has no place")).Position;
+    private static double Flat(WorldPosition a, WorldPosition b) => double.Hypot(a.X - b.X, a.Z - b.Z);
+    private static double Dist(WorldPosition a, WorldPosition b) => double.Hypot(Flat(a, b), a.Y - b.Y);
+
+    /// <summary>The terrain's height at a place (the top of the highest solid cell of the column around the bot's level).</summary>
+    private static async Task<double> Floor(double x, double z, double near)
+    {
+        var box = Build.BoxAround(new WorldPosition(x, near, z), 0.1, 48, 0.1);
+        if (!Build.TryRead(box, out var cells) || cells is not { Length: > 0 })
+        {
+            await Build.Load(box);
+            if (!Build.TryRead(box, out cells) || cells is not { Length: > 0 }) throw new InvalidOperationException($"no terrain read at {F(x)} {F(z)}");
+        }
+        var top = Array.FindLastIndex(cells, c => !c.IsAir);
+        if (top < 0) throw new InvalidOperationException($"no ground at {F(x)} {F(z)}");
+        if (top / (box.SizeX * box.SizeZ) >= box.SizeY - 2)
+            throw new InvalidOperationException($"no open ground at {F(x)} {F(z)}: rock up to the top of the box (near y {F(near)})");
+        return Build.CornerOf(new CellPos(box.X, box.Y + top / (box.SizeX * box.SizeZ), box.Z)).Y + Build.Grid!.CellSize;
+    }
+
+    /// <summary>A place on the ground beside <paramref name="home"/>.</summary>
+    private static async Task<WorldPosition> On(WorldPosition home, double dx, double dz, double lift = 0) =>
+        new(home.X + dx, await Floor(home.X + dx, home.Z + dz, home.Y) + lift, home.Z + dz);
+
+    private async Task<EntityId> Put(string template, WorldPosition at, float yaw = 0)
+    {
+        var options = new SpawnOptions { Tag = Tag, Flags = SpawnFlags.Transient };
+        var e = await (Guid.TryParse(template, out var id) ? Spawn.Entity(id, at, yaw, options) : Spawn.Entity(template, at, yaw, options));
+        _spawned.Add(e);
+        return e;
+    }
+
+    private void Clear()
+    {
+        foreach (var e in _spawned)
+            if (World.Exists(e)) Spawn.Destroy(e);
+        _spawned.Clear();
+    }
+
+    private static int Field<T>(string component, string path) where T : unmanaged
+    {
+        var type = GameTypes.Find(component) ?? throw new InvalidOperationException($"no reflected type {component}");
+        var offset = 0;
+        foreach (var part in path.Split('.'))
+        {
+            var field = type.Field(part) ?? throw new InvalidOperationException($"no field {component}.{path}");
+            offset += field.Offset;
+            type = field.Type.Resolved;
+        }
+        if (type.Size != Unsafe.SizeOf<T>()) throw new InvalidOperationException($"{component}.{path} has another size");
+        return offset;
+    }
+
+    private static ulong Bit(string type, string name) => 1UL << (int)GameTypes.Find(type)!.EnumValues.Single(e => e.Name == name).Value;
+
+    private static bool TryRead<T>(EntityId e, string component, int offset, out T value) where T : unmanaged
+    {
+        var bytes = World.ReadBytes(e, component);
+        if (bytes is null || bytes.Length < offset + Unsafe.SizeOf<T>()) { value = default; return false; }
+        value = Unsafe.ReadUnaligned<T>(ref bytes[offset]);
+        return true;
+    }
+
+    // ---- the ground ----
+
+    private async Task Ground()
+    {
+        // a new player's waking in the spawn chamber plays first: nothing is asked of a bot in it
+        await Until(() => !Acting().Contains("PodWakeup"), 450);
+        var center = new WorldPosition(3845.25, 810, 1480.25);
+        await Build.Load(Build.BoxAround(center, 20, 30, 20));
+        var y = await Floor(center.X, center.Z, center.Y);
+        var move = await Teleport.To(_bot, center with { Y = y + 0.5 }, new TeleportOptions { FindGround = true });
+        var last = Pos(_bot);
+        var still = 0;
+        await Until(() =>
+        {
+            var p = Pos(_bot);
+            still = Dist(p, last) < 0.01 ? still + 1 : 0;
+            last = p;
+            return still >= 50;
+        }, 600);
+        List<double> around = [];
+        foreach (var dx in new[] { -15, 0, 15, 30 })
+            foreach (var dz in new[] { -18, 0, 18 })
+                around.Add(await Floor(last.X + dx, last.Z + dz, last.Y) - y);
+        var ok = still >= 50 && Math.Abs(last.Y - y) < 2;
+        Say(ok ? "INFO" : "ERROR", $"the bot at {F(last.X)} {F(last.Y)} {F(last.Z)}, terrain {F(y)}, still for {still} steps ({move.Ok}); " +
+                                   $"ground 12 places around: {F(around.Min())} to {F(around.Max())} m from here; the bot plays [{Acting()}]");
+    }
+
+    // ---- 1: trees ----
+
+    // the entity templates the lab's nodes drop (their ResourceNodePickupDrops in the game's data), and the pickup itself
+    private static readonly HashSet<Guid> DropTemplates = new[]
+    {
+        "8d65121b-2a58-4140-8049-998cc6ba613d", "92ec12e5-6c22-4742-b86f-a7db2bb971fc", "bfe913b7-5cb0-4ffe-8f5d-939273d44cff",
+        "9bf5aac3-6ae0-43b1-9f27-18c2f98abfca", "35f34733-b996-4017-bd9f-bba844d90dd2", "b8c05e78-1753-4bba-b907-a2c0d849c65e",
+        "a56d2777-daf1-4164-90d4-b7b12749c723", "8ddaae1f-c7c3-458a-be64-27e9e50356c2",
+    }.Select(Guid.Parse).ToHashSet();
+
+    private static HashSet<EntityId> Near(WorldPosition at, double radius = 8) =>
+        World.Find("CurrentTransform").Where(e => World.Transform(e) is { } t && Flat(t.Position, at) < radius).ToHashSet();
+
+    /// <summary>What has come to be within the radius since <paramref name="before"/>: the dropped items among it, and every
+    /// new entity's name.</summary>
+    private static (int Drops, string Names) Made(WorldPosition at, HashSet<EntityId> before, EntityId node, double radius = 8)
+    {
+        var drops = 0;
+        List<string> names = [];
+        foreach (var e in Near(at, radius))
+        {
+            if (e == node || before.Contains(e)) continue;
+            var i = Spawn.Inspect(e);
+            var drop = World.Has(e, "PickupItem") || i?.Template is { } t && DropTemplates.Contains(t);
+            if (drop) drops++;
+            names.Add($"{(drop ? "*" : "")}{i?.TemplateName ?? "?"}");
+        }
+        return (drops, string.Join(", ", names.GroupBy(n => n).Select(g => $"{g.Count()}x {g.Key}")));
+    }
+
+    private static bool Felled(EntityId e) => !World.Exists(e) || Combat.TryGetHealth(e, out var h) && h.Current <= 0;
+
+    private static string HealthOf(EntityId e) =>
+        !World.Exists(e) ? "gone" : Combat.TryGetHealth(e, out var h) ? $"{h.Current}/{h.Max}" : "none yet";
+
+    // kiln.world's internal template read, the one Harvest asks (a lab mod may look)
+    private static readonly System.Reflection.MethodInfo? TemplateRead = typeof(World).GetMethod("ReadTemplateBytes",
+        System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+
+    private static string Component(EntityId e, string name)
+    {
+        var bytes = World.ReadBytes(e, name);
+        return bytes is null ? "none" : $"{bytes.Length}B {Convert.ToHexString(bytes.AsSpan(0, Math.Min(bytes.Length, 24)))}";
+    }
+
+    private static string Reading(EntityId e)
+    {
+        if (!World.Exists(e)) return "GONE";
+        var template = TemplateRead is null ? "can't be asked" : TemplateRead.Invoke(null, [e, "DefaultInventory"]) is byte[] t ? $"{t.Length} bytes" : "null";
+        var items = Items.Read(e);
+        var setup = World.ReadBytes(e, "InventorySetup");
+        var field = GameTypes.Find("InventorySetup")?.Field("isInitialized");
+        var initialized = setup is null ? "no component" : field is null ? Convert.ToHexString(setup) : $"{setup[field.Value.Offset]}";
+        return $"Has(DefaultInventory)={World.Has(e, "DefaultInventory")} template={template} " +
+               $"inventory=[{(items is null ? "none" : $"initialized {items.Initialized}, {items.Slots.Count} slot(s), {items.Slots.Count(x => x.Count > 0)} filled")}] " +
+               $"InventorySetup.isInitialized={initialized} health={HealthOf(e)} DynamicMiningNode={Component(e, "DynamicMiningNode")} " +
+               $"TargetOf={Harvesting.TargetOf(e).Status}";
+    }
+
+    /// <summary>Waits <paramref name="seconds"/> of the server's own steps.</summary>
+    private Task Seconds(double seconds)
+    {
+        double t = 0;
+        return Drive((_, dt) => (t += dt) >= seconds);
+    }
+
+    // The ripe hazelnut bush, the coffee tree with fruit and the bare stage: what they carry from the spawn on, before
+    // and after a creature's blow, and without any blow. Readings only; the verdict is the trees point's.
+    private async Task Bush()
+    {
+        var home = Pos(_bot);
+        var creature = await Put(Fighter, await On(home, 3, 0, 0.3));
+        await Steps(50);
+        Creatures.Of(creature).AiEnabled = false;
+        List<(string Name, string Strike, EntityId Node, WorldPosition At)> bushes = [];
+        var row = 0;
+        foreach (var (label, template) in new[] { ("ripe hazelnut", Hazel), ("coffee with fruit", CoffeeFruit), ("bare coffee", CoffeeBare) })
+            foreach (var strike in new[] { "creature", "bot", "none" })
+            {
+                var at = await On(home, -10 - 15 * (row % 3), -15 + 15 * (row / 3));
+                row++;
+                bushes.Add(($"{label}, blow by {strike}:", strike, await Put(template, at), at));
+            }
+        void Read(string when)
+        {
+            foreach (var b in bushes) Say("INFO", $"{b.Name} {when}: {Reading(b.Node)}");
+        }
+        await Steps(1);
+        Read("1 step after the spawn");
+        await Seconds(1);
+        Read("1 s");
+        await Seconds(2);
+        Read("3 s, just before the blows");
+        var before = bushes.Select(b => Near(b.At, 7)).ToList();
+        foreach (var b in bushes)
+            if (b.Strike != "none" && World.Exists(b.Node))
+                Say("INFO", $"{b.Name} blow sent: {Harvesting.HitWith(b.Node, new HarvestHit { By = b.Strike == "bot" ? _bot : creature }).Status}");
+        await Steps(2);
+        Read("2 steps after the blows");
+        await Seconds(3);
+        for (var i = 0; i < bushes.Count; i++)
+        {
+            var b = bushes[i];
+            var made = Made(b.At, before[i], b.Node, 7);
+            Say("INFO", $"{b.Name} 6 s: {Reading(b.Node)}; {made.Drops} dropped item(s) [{made.Names}]");
+        }
+        await Seconds(6);
+        foreach (var b in bushes) Say("INFO", $"{b.Name} 12 s: {(World.Exists(b.Node) ? "still in the world, health " + HealthOf(b.Node) : "GONE")}");
+        var wild = World.Find("DynamicMiningNode")
+            .Where(e => !_spawned.Contains(e) && Spawn.Inspect(e)?.Template is { } t && (t == Guid.Parse(Hazel) || t == Guid.Parse(CoffeeFruit)))
+            .OrderBy(e => Dist(Pos(e), home)).ToList();
+        if (wild.Count == 0) Say("INFO", "no wild ripe hazelnut or coffee bush is in the server's world here");
+        else Say("INFO", $"{wild.Count} wild ripe bush(es); the nearest, {Spawn.Inspect(wild[0])?.TemplateName} {F(Dist(Pos(wild[0]), home))} m off: {Reading(wild[0])}");
+        Clear();
+    }
+
+    private (int, uint, uint) Xp() => Progression.Get(_bot) is { } p ? (p.Level, p.Experience, p.ExperiencePending) : (-1, 0u, 0u);
+
+    private async Task Trees()
+    {
+        if (!Capabilities.Is(Harvesting.Capability))
+        {
+            Say("SKIP", $"harvesting is off: {Capabilities.Why(Harvesting.Capability)}");
+            return;
+        }
+        var home = Pos(_bot);
+        var creature = await Put(Fighter, await On(home, 3, 0, 0.3));
+        await Steps(50);
+        Creatures.Of(creature).AiEnabled = false;
+        // one tree nothing ever touches: it must stand at the end, or the lab's ground takes nodes away by itself
+        var untouched = await Put(TreeA, await On(home, -6, 6));
+        var row = 0;
+        Task<WorldPosition> Spot()
+        {
+            var i = row++;
+            return On(home, 8 + 7 * (i % 4), -18 + 7 * (i / 4));
+        }
+
+        // a node that stands for two seconds before anything touches it: one that the game takes away by itself (not on
+        // the ground) would look felled
+        async Task<(EntityId Node, WorldPosition At)> Node(string template, WorldPosition? where = null)
+        {
+            var at = where ?? await Spot();
+            var node = await Put(template, at);
+            await Steps(50);
+            if (!await Until(() => Harvesting.TargetOf(node).Ok, 100) || !World.Exists(node))
+                throw new InvalidOperationException($"{template} did not stay as a harvest target at {F(at.X)} {F(at.Y)} {F(at.Z)}: {Harvesting.TargetOf(node).Reason}");
+            return (node, at);
+        }
+
+        var counted = false;  // the drop count has seen drops, on the plain tree the bot felled first
+        async Task Fell(string label, string template, EntityId by, HarvestDrops drops)
+        {
+            var (node, at) = await Node(template);
+            var before = Near(at);
+            var health = HealthOf(node);
+            var status = "not hit";
+            if (!Plant("stand"))
+                status = Harvesting.HitWith(node, new HarvestHit { By = by, Drops = Plant("drops") ? HarvestDrops.Normal : drops }).Status.ToString();
+            await Steps(100);
+            var made = Made(at, before, node);
+            var felled = Felled(node);
+            var text = $"{label}: {status}, down {felled} (health {health} -> {HealthOf(node)}), {made.Drops} dropped item(s) [{made.Names}]";
+            if (drops == HarvestDrops.None && !counted) Say("SKIP", $"the drop count is not proven here, so nothing was asked: {text}");
+            else Check(felled && (drops == HarvestDrops.None ? made.Drops == 0 : made.Drops > 0), text);
+            if (made.Drops > 0 && drops == HarvestDrops.Normal) counted = true;
+        }
+
+        await Fell("tree felled by the bot", TreeA, _bot, HarvestDrops.Normal);
+        await Fell("tree felled by a creature", TreeA, creature, HarvestDrops.Normal);
+        await Fell("tree felled by nobody", TreeB, default, HarvestDrops.Normal);
+        await Fell("rock broken by a creature", Rock, creature, HarvestDrops.Normal);
+        await Fell("copper node broken by nobody", Copper, default, HarvestDrops.Normal);
+        await Fell("tree felled by a creature without drops", TreeB, creature, HarvestDrops.None);
+        await Fell("tree felled by nobody without drops", TreeA, default, HarvestDrops.None);
+        await Fell("tree felled by the bot without drops", TreeB, _bot, HarvestDrops.None);
+        await Fell("rock broken by a creature without drops", Rock, creature, HarvestDrops.None);
+
+        // the bot's experience for a creature's blow next to it
+        {
+            var (node, _) = await Node(TreeA, await On(home, 4, 5));
+            var before = Xp();
+            Harvesting.HitWith(node, new HarvestHit { By = creature });
+            if (Plant("xp")) await Progression.AddExperience(_bot, 25);
+            await Steps(100);
+            var after = Xp();
+            Check(before.Item1 >= 0 && before == after && Felled(node),
+                $"the bot's experience for a creature's blow 6 m away: (level, points, pending) {before} before, {after} after");
+            var own = await Node(TreeB);
+            Harvesting.HitWith(own.Node, new HarvestHit { By = _bot });
+            await Steps(100);
+            Say("INFO", $"for its own felling: {Xp()} (quests and statistics: no API reads them)");
+        }
+
+        // a canceled blow, then a normal one
+        {
+            var (node, at) = await Node(TreeA);
+            var before = Near(at);
+            var health = HealthOf(node);
+            var seen = 0;
+            using (Events.On<EntityHurtEvent>(e =>
+                   {
+                       if (e.Target != node) return;
+                       seen++;
+                       if (!Plant("nocancel")) e.Cancel();
+                   }))
+            {
+                Harvesting.HitWith(node, new HarvestHit { By = creature });
+                await Steps(100);
+            }
+            var kept = Made(at, before, node);
+            var stands = !Felled(node) && kept.Drops == 0;
+            Check(seen > 0 && stands, $"a canceled blow: {seen} hurt event(s), the tree stands with nothing on the ground: {stands} " +
+                                      $"(health {health} -> {HealthOf(node)}, {kept.Drops} dropped item(s) [{kept.Names}], DynamicMiningNode {Component(node, "DynamicMiningNode")})");
+            Harvesting.HitWith(node, new HarvestHit { By = creature });
+            await Steps(100);
+            var made = Made(at, before, node);
+            Check(Felled(node) && made.Drops > 0, $"the next blow on that tree: down {Felled(node)} (health {HealthOf(node)}), {made.Drops} dropped item(s)");
+        }
+
+        // what the review says is not harvested
+        async Task Refused(string label, string template, EntityId by, HarvestDrops drops)
+        {
+            var at = await Spot();
+            var node = await Put(Plant("ripe") ? TreeA : template, at);
+            await Steps(75);
+            if (!World.Exists(node)) throw new InvalidOperationException($"{label}: it did not stay in the world");
+            var before = Near(at);
+            var health = HealthOf(node);
+            var r = Harvesting.HitWith(node, new HarvestHit { By = by, Drops = drops });
+            await Steps(50);
+            var made = Made(at, before, node);
+            Check(r.Status == HarvestStatus.NotHarvestable && !Felled(node),
+                $"{label}: {r.Status}, still standing {!Felled(node)} (health {health} -> {HealthOf(node)}), {made.Drops} dropped item(s): {r.Reason}");
+        }
+
+        await Refused("ripe hazelnut bush", Hazel, creature, HarvestDrops.Normal);
+        await Refused("coffee tree with fruit", CoffeeFruit, creature, HarvestDrops.Normal);
+        await Refused("coffee tree without fruit", CoffeeBare, creature, HarvestDrops.Normal);
+        await Refused("skill point plant, by a creature", SkillPlant, creature, HarvestDrops.Normal);
+        await Refused("skill point plant, by nobody", SkillPlant, default, HarvestDrops.Normal);
+        await Refused("node with an inventory of its own, without drops", Container, creature, HarvestDrops.None);
+
+        var standing = World.Exists(untouched) && !Felled(untouched);
+        Say(standing ? "INFO" : "ERROR", $"the tree nothing touched: {(standing ? "stands" : "gone or felled, so the ground takes nodes away and the lines above prove nothing")}");
+        Clear();
+        await Hundred(home);
+        Clear();
+    }
+
+    private async Task Hundred(WorldPosition home)
+    {
+        var count = Plant("overflow") ? 300 : 100;
+        var creature = await Put(Fighter, await On(home, 3, 0, 0.3));
+        await Steps(50);
+        Creatures.Of(creature).AiEnabled = false;
+        List<EntityId> trees = [];
+        for (var i = 0; i < count; i++)
+            trees.Add(await Put(TreeA, await On(home, 7 + 3 * (i % 10), -15 + 3 * (i / 10))));
+        await Until(() => trees.All(t => Harvesting.TargetOf(t).Ok), 250);
+        await Steps(100);
+        var ready = trees.Count(t => World.Exists(t) && Harvesting.TargetOf(t).Ok);
+        var usual = _wall.TakeLast(50).Order().ElementAt(25);
+        var hit = 0;
+        var clock = Stopwatch.StartNew();
+        foreach (var tree in trees.Skip(Plant("few") ? 1 : 0))
+            if (Harvesting.HitWith(tree, new HarvestHit { By = creature }).Ok)
+                hit++;
+        clock.Stop();
+        _wall.Clear();
+        await Steps(15);
+        var worst = _wall.Max();
+        await Steps(150);
+        var down = trees.Count(Felled);
+        Check(down == count && ready == count,
+            $"{count} trees in one step: {ready} ready, {hit} hit, {down} down; the calls took {F(clock.Elapsed.TotalMilliseconds)} ms, " +
+            $"a step before {F(usual)} ms (median), the longest of the 15 after {F(worst)} ms");
+    }
+
+    // ---- 2: flight ----
+
+    private async Task Flight()
+    {
+        if (!Capabilities.Is("creature_control.flight"))
+        {
+            Say("SKIP", $"creature flight is off: {Capabilities.Why("creature_control.flight")}");
+            return;
+        }
+        var home = Pos(_bot);
+        var flyer = await Put(Flyer, home with { X = home.X - 5, Y = home.Y + 12 });
+        if (!await Until(() => World.Has(flyer, "DynamicFlying"), 250))
+        {
+            Say("ERROR", "the flyer got no flight body");
+            return;
+        }
+        await Steps(100);
+        var request = CreatureControl.Acquire(EntityRef.Of(flyer), ControlRole.PetFollow, CreatureControl.NewRequestId());
+        if (!request.Ok)
+        {
+            Say("ERROR", $"no control lease: {request.Reason}");
+            return;
+        }
+        var lease = request.Lease;
+        var active = await CreatureControl.WaitActive(lease, 5);
+        var grant = CreatureControl.Inspect(lease);
+        if (!active.Ok || grant is null)
+        {
+            Say("ERROR", $"the lease never became active: {active.Reason}");
+            return;
+        }
+        var started = CreatureControl.StartFlight(grant, new FlightProfile(6, 4, 20, 14));
+        if (!await Until(() => CreatureControl.InspectFlight(grant).Phase == FlightPhase.Airborne, 300))
+        {
+            Say("ERROR", $"no take-off: {started.Result}, {CreatureControl.InspectFlight(grant).Phase}");
+            return;
+        }
+        var refused = 0;
+        void Order(WorldPosition place, float? max)
+        {
+            var r = CreatureControl.DriveFlightVelocity(grant, new FlightVelocity(Vector3.Zero, Vector3.UnitX) { Place = place, MaxMetresPerSecond = max });
+            if (r != FlightResult.Accepted && refused++ == 0) Say("INFO", $"an order was refused: {r}");
+        }
+
+        // held at a place
+        {
+            var here = Pos(flyer);
+            var place = here with { X = here.X + 8, Y = here.Y + 2 };
+            double t = 0, worstAxis = 0, sum = 0;
+            var n = 0;
+            await Drive((_, dt) =>
+            {
+                var p = Pos(flyer);
+                if (t > 6)
+                {
+                    worstAxis = Math.Max(worstAxis, Math.Max(Math.Abs(p.X - place.X), Math.Max(Math.Abs(p.Y - place.Y), Math.Abs(p.Z - place.Z))));
+                    sum += Dist(p, place);
+                    n++;
+                }
+                Order(Plant("place") ? place with { X = place.X + 0.5 } : place, 4);
+                t += dt;
+                return t >= 26;
+            });
+            var at = Pos(flyer);
+            Check(refused == 0 && n > 100 && worstAxis <= 0.0006,
+                $"held at a place 8.2 m off, max 4 m/s: over {n} steps (20 s, from 6 s on, {F(20.0 / Math.Max(1, n) * 1000)} ms a step) worst on one axis {Mm(worstAxis)}, " +
+                $"mean distance {Mm(sum / Math.Max(1, n))}, last off by x {Mm(at.X - place.X)} y {Mm(at.Y - place.Y)} z {Mm(at.Z - place.Z)}, {refused} orders refused");
+        }
+
+        // one order, then none
+        {
+            var place = Pos(flyer) with { X = Pos(flyer).X + 1 };
+            double t = 0, soon = 0;
+            await Drive((i, dt) =>
+            {
+                if (i == 0 && !Plant("one")) Order(place, null);
+                if (i == 3) soon = Dist(Pos(flyer), place);
+                t += dt;
+                return t >= 3;
+            });
+            Check(Dist(Pos(flyer), place) <= 0.005, $"one order 1 m away (no maximum), then none: {Mm(soon)} from the place 3 steps later, {Mm(Dist(Pos(flyer), place))} 3 s later");
+        }
+
+        // a place that moves, and PositionAhead
+        var velocity = new Vector3(3, 0, 1.5f);
+        {
+            var start = Pos(flyer);
+            double t = 0;
+            List<double> lag = [], ahead = [];
+            WorldPosition? said = null, saidBefore = null;
+            var none = 0;
+            WorldPosition Along(double seconds) => new(start.X + velocity.X * seconds, start.Y, start.Z + velocity.Z * seconds);
+            await Drive((_, dt) =>
+            {
+                var p = Pos(flyer);
+                var against = Plant("ahead") ? saidBefore : said;
+                if (against is { } a) ahead.Add(Dist(p, a));
+                if (t > 3) lag.Add(Dist(p, Along(t)));
+                saidBefore = said;
+                said = CreatureControl.ReadFlight(grant).PositionAhead;
+                if (said is null) none++;
+                Order(Along(Plant("moving") ? t : t + 2 * dt), 8);
+                t += dt;
+                return t >= 10;
+            });
+            var turn = 0.0;
+            said = saidBefore = null;
+            var straight = ahead.Count;
+            await Drive((i, _) =>
+            {
+                var p = Pos(flyer);
+                var against = Plant("ahead") ? saidBefore : said;
+                if (against is { } a) ahead.Add(Dist(p, a));
+                saidBefore = said;
+                said = CreatureControl.ReadFlight(grant).PositionAhead;
+                if (said is null) none++;
+                turn += 0.05;
+                var v = new Vector3((float)Math.Cos(turn), 0, (float)Math.Sin(turn));
+                CreatureControl.DriveFlightVelocity(grant, new FlightVelocity(5 * v, v));
+                return i >= 120;
+            });
+            lag.Sort();
+            var median = lag[lag.Count / 2];
+            Check(refused == 0 && median <= 0.005 && lag[^1] <= 0.07,
+                $"a place moving at {F(velocity.Length())} m/s, aimed two steps ahead: distance from it over {lag.Count} steps median {Mm(median)}, worst {Mm(lag[^1])}");
+            ahead.Sort();
+            Check(ahead.Count > 200 && none <= 3 && ahead[^1] <= 0.002,
+                $"PositionAhead against where the body is a step later: {ahead.Count} steps ({straight} straight, the rest turning at 5 m/s), median {Mm(ahead[ahead.Count / 2])}, worst {Mm(ahead[^1])}, {none} times none");
+        }
+
+        // released in the middle of a flight
+        {
+            var start = Pos(flyer);
+            double t = 0;
+            await Drive((_, dt) =>
+            {
+                Order(new WorldPosition(start.X - velocity.X * (t + 2 * dt), start.Y, start.Z - velocity.Z * (t + 2 * dt)), 8);
+                t += dt;
+                return t >= 4;
+            });
+            Creatures.Of(flyer).AiEnabled = false;
+            var last = Pos(flyer);
+            double usual = 0;
+            var drift = Plant("drift");
+            if (!drift) _ = CreatureControl.Release(lease);
+            List<(double Step, double Flat, double Dt, double Y)> moves = [];
+            var again = start;
+            await Drive((i, dt) =>
+            {
+                var p = Pos(flyer);
+                if (i > 0) moves.Add((Dist(last, p), Flat(last, p), dt, p.Y - last.Y));
+                last = p;
+                if (drift) Order(new WorldPosition(p.X - velocity.X * 2 * dt, p.Y, p.Z - velocity.Z * 2 * dt), 8);
+                if (i == 1 && Plant("jump")) _ = Teleport.To(flyer, p with { X = p.X + 3 }, new TeleportOptions { FindGround = false });
+                return i >= 100;
+            });
+            usual = velocity.Length() * moves.Average(m => m.Dt);
+            var biggest = moves.Take(25).Max(m => m.Flat);
+            var tail = moves.TakeLast(25).ToList();
+            var speed = tail.Sum(m => m.Flat) / tail.Sum(m => m.Dt);
+            Check(biggest <= 2 * usual,
+                $"released at {F(velocity.Length())} m/s: the longest sideways step of the next second {F(biggest)} m (a step at that speed {F(usual)} m)");
+            Check(speed <= 0.5, $"released: sideways speed 3 to 4 s later {F(speed)} m/s (height change over 4 s {F(moves.Sum(m => m.Y))} m)");
+            if (drift) _ = CreatureControl.Release(lease);
+        }
+        Clear();
+    }
+
+    // ---- 3: blows ----
+
+    private async Task Arm()
+    {
+        var home = Pos(_bot);
+        var sword = await Items.Give(_bot, "Weapon_T1_1H_Sword_01");
+        var shield = Items.Lookup("Shield_T1_DPS") is { } item ? (await Items.GiveEquip(_bot, item.Id, 1, EquipmentSlot.Shield)).ToString() : "no such item";
+        Say("INFO", $"sword: {sword.Status}; shield: {shield}");
+        _attacker = await Put(Fighter, await On(home, 2, 0, 0.3), 270);
+        await Steps(50);
+        Creatures.Of(_attacker).AiEnabled = false;
+        await Steps(50);
+        var at = Pos(_attacker);
+        Say("INFO", $"attacker {F(at.X)} {F(at.Y)} {F(at.Z)}");
+    }
+
+    private record struct Outcome(HitResult Result, int Before, int After, int Hurt)
+    {
+        public readonly bool Landed => After < Before && !Result.Blocked;
+        public readonly bool Stopped => After == Before && Result.Blocked;
+        public override readonly string ToString() => $"{Result.State}{(Result.Blocked ? " blocked" : "")}, health {Before} -> {After}, {Hurt} hurt event(s), flags {Result.Flags}";
+    }
+
+    private async Task<Outcome> Blow(EntityId target, EntityId attacker, DamageOptions? options)
+    {
+        Combat.Heal(target, 100000);
+        await Steps(15);
+        var before = Combat.GetHealth(target)!.Value.Current;
+        var hurt = 0;
+        HitResult r;
+        using (Events.On<EntityHurtEvent>(e => { if (e.Target == target) hurt++; }))
+        {
+            r = await Combat.DamageOfKind(target, 20, DamageType.Cut, attacker, options);
+            await Steps(3);
+        }
+        return new Outcome(r, before, Combat.GetHealth(target)!.Value.Current, hurt);
+    }
+
+    private async Task<bool> Guard(bool up)
+    {
+        if (Plant("flip")) up = !up;
+        _guardState = default;
+        _press = up ? Bit("PlayerInputType", "Block") : 0;
+        await Until(() => PlayerStates.Is(_bot, PlayerStateId.Blocking) == up, 75);
+        await Steps(10);
+        return PlayerStates.Is(_bot, PlayerStateId.Blocking);
+    }
+
+    private async Task Blows()
+    {
+        var front = Pos(_attacker);
+        var me = Pos(_bot);
+        var behind = new WorldPosition(2 * me.X - front.X, me.Y, 2 * me.Z - front.Z);
+        var bit = false;
+        var up = await Guard(true);
+        if (!up && !Plant("flip"))
+        {
+            Say("INFO", "the held block key raised no guard; writing the Blocking state bit instead");
+            bit = true;
+            _guardState = _bot;
+            await Steps(10);
+            up = PlayerStates.Is(_bot, PlayerStateId.Blocking);
+        }
+        Say("INFO", $"the bot's guard is up: {up}{(bit ? " (state bit written by the lab)" : " (by the game, from the block key)")}");
+        async Task Raise(bool wanted)
+        {
+            if (!bit) { await Guard(wanted); return; }
+            if (Plant("flip")) wanted = !wanted;
+            _guardState = wanted ? _bot : default;
+            await Steps(30);
+        }
+        var flip = Plant("flip");
+
+        await Raise(false);
+        var o = await Blow(_bot, _attacker, null);
+        Check(o.Result.State == HitState.Applied && o.Landed, $"no guard, Blockable unset: {o}");
+        o = await Blow(_bot, _attacker, new DamageOptions { Blockable = true });
+        Check(o.Result.State == HitState.Applied && o.Landed, $"no guard, Blockable true: {o}");
+        await Raise(true);
+        o = await Blow(_bot, _attacker, new DamageOptions { Blockable = true });
+        Check(o.Result.State == HitState.Applied && o.Stopped, $"guard up, Blockable true: {o}");
+        o = await Blow(_bot, _attacker, null);
+        Check(o.Result.State == HitState.Dropped && o.Stopped, $"guard up, Blockable unset: {o}");
+        o = await Blow(_bot, _attacker, new DamageOptions { Blockable = flip });
+        Check(o.Result.State == HitState.Applied && o.Landed, $"guard up, Blockable false: {o}");
+        o = await Blow(_bot, _attacker, new DamageOptions { Blockable = true, BlockFrom = flip ? front : behind });
+        Check(o.Result.State == HitState.Applied && o.Landed, $"guard up, Blockable true from behind: {o}");
+
+        // two in one step, from the front and from behind: each its own answer
+        Combat.Heal(_bot, 100000);
+        await Raise(true);
+        var a = Combat.DamageOfKind(_bot, 20, DamageType.Cut, _attacker, new DamageOptions { Blockable = true, BlockFrom = front });
+        var b = Combat.DamageOfKind(_bot, 20, DamageType.Cut, _attacker, new DamageOptions { Blockable = true, BlockFrom = behind });
+        var (ra, rb) = (await a, await b);
+        Check(ra.Blocked && !rb.Blocked, $"two hits in one step, front then behind: front {ra.State} blocked {ra.Blocked} {ra.HealthBefore}->{ra.HealthAfter}; behind {rb.State} blocked {rb.Blocked} {rb.HealthBefore}->{rb.HealthAfter}");
+        _press = 0;
+        _guardState = default;
+        await Steps(25);
+
+        // a creature as the target; it faces the attacker
+        var home = Pos(_bot);
+        var target = await Put(Fighter, await On(front, 2, 0, 0.3), 270);
+        await Steps(50);
+        Creatures.Of(target).AiEnabled = false;
+        await Steps(50);
+        foreach (var (label, options) in new (string, DamageOptions?)[] { ("unset", null), ("true", new DamageOptions { Blockable = true }), ("false", new DamageOptions { Blockable = false }) })
+        {
+            o = await Blow(target, _attacker, options);
+            Check(o.Result.State == HitState.Applied && (flip ? o.Stopped : o.Landed), $"creature without a guard, Blockable {label}: {o}");
+        }
+        _guardState = target;
+        await Steps(10);
+        o = await Blow(target, _attacker, new DamageOptions { Blockable = true });
+        var held = TryRead<ulong>(target, "Actor", Field<ulong>("Actor", "currentState"), out var state) && (state & Bit("keen::actor::StateFlag", "Blocking")) != 0;
+        if (held) Check(o.Stopped && !flip, $"creature with the Blocking state bit written by the lab, Blockable true: {o}");
+        else Say("SKIP", $"a creature's guard: the written state bit does not stay, so nothing was asked ({o})");
+        _guardState = default;
+        Clear();
+        _attacker = default;
+    }
+
+    private sealed record Offer(ulong Step, bool Repeat);
+
+    private async Task Attacks()
+    {
+        var home = Pos(_bot);
+        var foes = new List<EntityId>();
+        foreach (var dx in new[] { 2.5, -2.5 }) foes.Add(await Put(Fighter, await On(home, dx, 0, 0.3), dx > 0 ? 270 : 90));
+        Dictionary<uint, int> damaged = [];
+        Dictionary<uint, List<Offer>> offers = [];
+        var how = "watch";
+        var doubled = Plant("double");
+        using var landed = Events.On<EntityDamagedEvent>(e =>
+        {
+            if (e.Target != _bot || !foes.Contains(e.Attacker)) return;
+            damaged[e.ImpactId] = damaged.GetValueOrDefault(e.ImpactId) + (doubled && how == "through" ? 2 : 1);
+        });
+
+        async Task Phase(string name, int seconds)
+        {
+            how = name;
+            damaged = [];
+            offers = [];
+            double t = 0;
+            await Drive((i, dt) =>
+            {
+                if (i % 12 == 0) Combat.Heal(_bot, 100000);
+                if (i % 100 == 0)  // the attackers back within reach: a blow pushes the bot
+                    foreach (var foe in foes)
+                        if (World.Exists(foe) && Flat(Pos(foe), Pos(_bot)) > 6)
+                            _ = Teleport.To(foe, Pos(_bot) with { X = Pos(_bot).X + 2.5 }, new TeleportOptions { FindGround = true });
+                t += dt;
+                return t >= seconds;
+            });
+            await Steps(10);
+        }
+
+        // no EntityHurtEvent handler at all: what the game does by itself
+        await Phase("watch", 30);
+        var (blows, most) = (damaged.Count, damaged.Count == 0 ? 0 : damaged.Values.Max());
+        Say("INFO", $"no hurt handler, 30 s: {blows} blows landed, at most {most} damaged event(s) per blow");
+
+        void Handler(EntityHurtEvent e)
+        {
+            if (e.Target != _bot || !foes.Contains(e.Attacker)) return;
+            if (!offers.TryGetValue(e.ImpactId, out var list)) offers[e.ImpactId] = list = [];
+            list.Add(new Offer(e.Step, Plant("repeat") ? !e.IsRepeat : e.IsRepeat));
+            if (how == "cancel") e.Cancel();
+            else if (how == "zero") e.Amount = 0;
+        }
+
+        using var sub = Events.On<EntityHurtEvent>(Handler);
+        await Phase("through", 40);
+        var offered = offers.Count == 0 ? 0 : offers.Values.Max(l => l.Count);
+        var hit = damaged.Count == 0 ? 0 : damaged.Values.Max();
+        var repeats = offers.Values.SelectMany(l => l).Count(o => o.Repeat);
+        var text = $"a handler that lets the blow through, 40 s: {damaged.Count} blows, at most {offered} hurt event(s) and {hit} damaged event(s) per blow, " +
+                   $"{offers.Values.Count(l => l.Count > 1)} blows offered twice or more, {damaged.Values.Count(v => v > 1)} landed twice or more, {repeats} marked IsRepeat";
+        if (damaged.Count < 3) Say("SKIP", "one blow lands once: fewer than 3 blows came, nothing was asked: " + text);
+        else Check(offered == 1 && hit == 1 && repeats == 0, text);
+
+        await Phase("cancel", 30);
+        var wrong = 0;
+        var again = 0;
+        foreach (var list in offers.Values)
+            for (var i = 0; i < list.Count; i++)
+            {
+                var soon = i > 0 && list[i].Step - list[i - 1].Step <= 2;
+                if (soon) again++;
+                if (list[i].Repeat != soon) wrong++;
+            }
+        text = $"a handler that cancels, 30 s: {offers.Count} blows, {offers.Values.Sum(l => l.Count)} offers, {again} of them again within 2 steps, " +
+               $"{wrong} with the wrong IsRepeat, {damaged.Count} blows landed";
+        if (offers.Count < 3) Say("SKIP", "IsRepeat: fewer than 3 blows came, nothing was asked: " + text);
+        else if (again == 0 && wrong == 0 && damaged.Count == 0) Say("SKIP", "IsRepeat true: no canceled blow was offered again, only false was seen: " + text);
+        else Check(wrong == 0 && damaged.Count == 0, text);
+
+        await Phase("zero", 30);
+        offered = offers.Count == 0 ? 0 : offers.Values.Max(l => l.Count);
+        var unmarked = offers.Values.Sum(l => (l.Count > 0 && l[0].Repeat ? 1 : 0) + l.Skip(1).Count(o => !o.Repeat));
+        text = $"a handler that sets Amount = 0, 30 s: {offers.Count} blows, at most {offered} offer(s) per blow, {offers.Values.Count(l => l.Count > 1)} offered twice, {unmarked} with the wrong IsRepeat";
+        if (offers.Count < 3) Say("SKIP", "Amount = 0: fewer than 3 blows came, nothing was asked: " + text);
+        else Check(offered <= 2 && unmarked == 0, text);
+        Clear();
+    }
+
+    // ---- 3b: a zone that asks again every tick ----
+
+    // the entity templates that run Ball Lightning's program (c27c41b9)
+    private static readonly string[] Orbs =
+    [
+        "14347212-efd8-4099-a2e1-7baa6d1be403", "9c0d69ee-3feb-4c55-b11f-8b639d009ccd",
+        "07bf6e32-1966-4fe9-b4df-f038cc278242", "2366fc40-91ed-479a-8d21-7dfc27bc604e",
+    ];
+
+    private sealed record Cast(int Ticks, int MostLanded, int MostOffered, double Lost, string PerTick);
+
+    /// <summary>One orb on the creature, cast by the bot's own hand as far as the game's program is concerned: what
+    /// landed, grouped into the zone's ticks (500 ms apart; a second landing of one tick comes in the next step).</summary>
+    private async Task<Cast> Orb(string template, EntityId foe, bool handler)
+    {
+        List<(ulong Step, int Lost)> landed = [];
+        List<ulong> offered = [];
+        Combat.Heal(foe, 100000);
+        await Steps(25);
+        using var damaged = Events.On<EntityDamagedEvent>(e =>
+        {
+            if (e.Target == foe) landed.Add((e.Step, e.HealthBefore - e.HealthAfter));
+        });
+        using var hurt = handler ? Events.On<EntityHurtEvent>(e => { if (e.Target == foe) offered.Add(e.Step); }) : null;
+        var at = Pos(foe);
+        var orb = await Abilities.RunImpact(Guid.Parse(template), at with { Y = at.Y + 1 }, new ImpactOptions { Root = _bot });
+        double t = 0;
+        await Drive((i, dt) =>
+        {
+            if (Combat.GetHealth(foe) is { } h && h.Current < h.Max / 2) Combat.Heal(foe, 100000);
+            t += dt;
+            return t >= 8;
+        });
+        if (World.Exists(orb)) Spawn.Destroy(orb);
+        await Steps(50);
+
+        List<List<(ulong Step, int Lost)>> ticks = [];
+        foreach (var hit in landed)
+            if (ticks.Count > 0 && hit.Step - ticks[^1][^1].Step <= 3) ticks[^1].Add(hit);
+            else ticks.Add([hit]);
+        var most = 0;
+        for (var i = 0; i < offered.Count;)
+        {
+            var n = 1;
+            while (i + n < offered.Count && offered[i + n] - offered[i + n - 1] <= 3) n++;
+            most = Math.Max(most, n);
+            i += n;
+        }
+        return new Cast(ticks.Count, ticks.Count == 0 ? 0 : ticks.Max(k => k.Count), most,
+            ticks.Count == 0 ? 0 : ticks.Average(k => (double)k.Sum(h => h.Lost)),
+            string.Join(" ", ticks.Take(16).Select(k => string.Join("+", k.Select(h => h.Lost)))));
+    }
+
+    private async Task Ball(int expected)
+    {
+        var home = Pos(_bot);
+        var foe = await Spawn.Entity(Fighter, await On(home, 8, 0, 0.3), 270, new SpawnOptions { Tag = Tag, Flags = SpawnFlags.Transient, Level = 35 });
+        _spawned.Add(foe);
+        await Steps(75);
+        Creatures.Of(foe).AiEnabled = false;
+        await Steps(50);
+        var template = "";
+        Cast? plain = null;
+        foreach (var candidate in Orbs)
+        {
+            var cast = await Orb(candidate, foe, false);
+            Say("INFO", $"template {candidate[..8]}, no handler: {cast.Ticks} tick(s) landed on the creature");
+            if (cast.Ticks < 3) continue;
+            (template, plain) = (candidate, cast);
+            break;
+        }
+        if (plain is null)
+        {
+            Say("SKIP", "Ball Lightning: no orb the lab can start hit the creature, so nothing was asked");
+            Clear();
+            return;
+        }
+        var held = await Orb(template, foe, true);
+        Say("INFO", $"health lost per tick without a handler: {plain.PerTick}");
+        Say("INFO", $"health lost per tick with a handler that lets it through: {held.PerTick}");
+        Check(plain.MostLanded == 1,
+            $"Ball Lightning without a handler: {plain.Ticks} ticks, at most {plain.MostLanded} landing(s) per tick, mean {F(plain.Lost)} health per tick");
+        Check(held.Ticks >= 3 && held.MostLanded == expected,
+            $"Ball Lightning with a handler (expected to land {(expected == 1 ? "once" : "twice")} per tick): {held.Ticks} ticks, at most {held.MostLanded} landing(s) " +
+            $"and {held.MostOffered} hurt event(s) per tick, mean {F(held.Lost)} health per tick ({F(held.Lost / Math.Max(0.001, plain.Lost))} times without a handler)");
+        Clear();
+    }
+
+    // ---- 4: seats ----
+
+    private float Size(EntityId e) => World.Transform(e)?.Scale.X ?? float.NaN;
+
+    private async Task Scale()
+    {
+        if (Plant("keep")) await World.SetTransformScale(_bot, Scale3.Uniform(1.3f));
+        await Steps(25);
+        Say("INFO", $"size {F(Size(_bot))}");
+    }
+
+    private async Task<(RideSnapshot Ride, EntityId Mount)> Board(float size, bool groundBlows)
+    {
+        var mount = await Put(MountName, await On(Pos(_bot), 3, 0, 0.3));
+        await Steps(50);
+        Creatures.Of(mount).AiEnabled = false;
+        await World.SetTransformScale(mount, Scale3.Uniform(size));
+        await Steps(50);
+        var body = Attachments.Capture(EntityRef.Of(mount)) ?? throw new InvalidOperationException("the mount can't be captured");
+        var ride = RideSeats.Board(new RideSeat(body, new AttachmentOffset(new Vector3(0, 2, 0), Quaternion.Identity), 10, true) { GroundBlows = groundBlows }, _bot);
+        if (ride.Status != RideStatus.Refused)
+            await Until(() => RideSeats.Inspect(ride.Id).Status == RideStatus.Active, 150);
+        _ride = ride.Id;
+        var now = ride.Status == RideStatus.Refused ? ride : RideSeats.Inspect(ride.Id);
+        await Steps(50);
+        return (now, mount);
+    }
+
+    private async Task Seat(float size, string way)
+    {
+        if (way == "own")
+        {
+            await World.SetTransformScale(_bot, Scale3.Uniform(0.8f));
+            await Steps(25);
+        }
+        var own = Size(_bot);
+        var (ride, mount) = await Board(size, false);
+        var riding = Size(_bot);
+        if (ride.Status != RideStatus.Active)
+        {
+            Say("ERROR", $"no ride: {ride.Status}, {ride.Reason}");
+            return;
+        }
+        Check(Math.Abs(riding - size) < 0.02f, $"on a mount of size {F(size)} the rider (own size {F(own)}) has size {F(riding)}");
+        if (way == "stay") return;
+        if (way == "die") await Combat.Kill(mount);
+        else RideSeats.End(ride.Id);
+        await Steps(100);
+        if (Plant("keep")) await World.SetTransformScale(_bot, Scale3.Uniform(1.3f));
+        await Steps(10);
+        var status = RideSeats.Inspect(ride.Id);
+        var after = Size(_bot);
+        Check(status.Status == RideStatus.Ended && Math.Abs(after - own) < 0.01f,
+            $"mount size {F(size)}, {(way == "die" ? "the mount died" : "got off")}: ride {status.Status} ({status.Reason}), rider size {F(after)}, before the ride {F(own)}");
+        if (way == "own") await World.SetTransformScale(_bot, Scale3.Uniform(1));
+        Clear();
+    }
+
+    private string Acting() => PlayerStates.Read(_bot)?.Action?.SequenceName ?? "";
+
+    /// <summary>The attack key down for a second: every action the player plays in it and in the second after.</summary>
+    private async Task<List<string>> Swing()
+    {
+        List<string> seen = [];
+        var already = Acting();
+        double t = 0;
+        var held = Bit("PlayerInputType", "MainhandAction") | Bit("PlayerInputType", "MainhandAction_Hold");
+        await Drive((i, dt) =>
+        {
+            _press = i == 0 ? Bit("PlayerInputType", "MainhandAction") | Bit("PlayerInputType", "MainhandAction_Tap") : t < 1.2 ? held : 0;
+            var now = Acting();
+            if (now.Length > 0 && now != already && !seen.Contains(now)) seen.Add(now);
+            t += dt;
+            return t >= 3;
+        });
+        return seen;
+    }
+
+    private async Task Strike()
+    {
+        await Items.Give(_bot, "Weapon_T1_1H_Sword_01");
+        await Steps(25);
+        var foot = await Swing();
+        Say("INFO", $"on foot the attack key plays: [{string.Join(", ", foot)}]");
+        if (foot.Count == 0)
+        {
+            Say("SKIP", "GroundBlows: this bot can't strike even on foot, so nothing was asked");
+            return;
+        }
+        var results = new List<(bool Ground, bool Echo, List<string> Played)>();
+        foreach (var ground in new[] { false, true })
+        {
+            var (ride, _) = await Board(1, ground && !Plant("noblows"));
+            if (ride.Status != RideStatus.Active)
+            {
+                Say("ERROR", $"no ride: {ride.Status}, {ride.Reason}");
+                return;
+            }
+            var played = await Swing();
+            results.Add((ground, RideSeats.Inspect(ride.Id).GroundBlows, played));
+            RideSeats.End(ride.Id);
+            await Steps(75);
+            Clear();
+        }
+        var (without, with) = (results[0], results[1]);
+        Say("INFO", $"seated without GroundBlows: [{string.Join(", ", without.Played)}]; with: [{string.Join(", ", with.Played)}]");
+        Check(with.Echo, $"the seat reads GroundBlows back: {with.Echo}");
+        if (foot.SequenceEqual(without.Played))
+            Say("SKIP", $"GroundBlows strikes: the attack played the same from the saddle without it, so this bot can't tell them apart");
+        else
+            Check(foot.SequenceEqual(with.Played), $"with GroundBlows the rider strikes as on foot: {foot.SequenceEqual(with.Played)}");
+    }
+
+    // ---- 5: creature models ----
+
+    private async Task Model(string what)
+    {
+        if (!CreatureModels.Available)
+        {
+            Say("SKIP", $"creature models are off: {Capabilities.Why(CreatureModels.Capability)}");
+            return;
+        }
+        var wanted = Creatures.Template(Fighter)?.Model ?? throw new InvalidOperationException("no model to choose");
+        if (what == "set")
+        {
+            var creature = await Put(MountName, await On(Pos(_bot), 4, 0, 0.3));
+            await Steps(50);
+            Creatures.Of(creature).AiEnabled = false;
+            if (!Plant("model")) Creatures.Of(creature).Model = GameModelRef.Model(wanted);
+            await Steps(25);
+            var known = CreatureModels.TryGet(creature, out var info);
+            Check(known && info.Chosen == GameModelRef.Model(wanted), $"the server takes another creature's model: {(known ? $"chosen {info.Chosen}, {info.State}" : "not known")}");
+            _attacker = creature;
+            Say("INFO", $"model {creature.Value} {wanted:D}");
+        }
+        else
+        {
+            if (!Plant("model")) Creatures.Of(_attacker).Model = GameModelRef.None;
+            await Steps(25);
+            var known = CreatureModels.TryGet(_attacker, out var info);
+            Check(known && info.Chosen == GameModelRef.None && !Plant("model"), $"the model taken back: {(known ? $"chosen {info.Chosen}, {info.State}" : "not known")}");
+            Clear();
+        }
+    }
+}
