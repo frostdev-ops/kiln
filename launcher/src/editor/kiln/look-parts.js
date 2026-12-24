@@ -252,11 +252,22 @@ export function readIndex(raw) {
 export function readModLooks(raw) {
   const out = { items: new Map(), colors: new Map(), presets: new Map(), keys: new Map(), mods: [] };
   if (!raw || typeof raw !== 'object') return out;
+  const materialsMap = (v) => {
+    if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+    const m = {};
+    for (const [k, val] of Object.entries(v)) {
+      if (typeof val === 'string' && val.trim()) m[k] = val.trim();
+    }
+    return Object.keys(m).length ? m : null;
+  };
   const entry = (m) => {
     if (!m) return null;
     if (typeof m === 'string') return m.startsWith('item:') ? { item: m.slice(5) } : null;
     if (typeof m.item === 'string') return { item: m.item.replace(/^item:/, '') };
-    if (typeof m.gltf === 'string' && m.gltf) return { gltf: m.gltf, morphs: names(m.morphs), attach: m.attach ?? null };
+    if (typeof m.gltf === 'string' && m.gltf) {
+      const mats = materialsMap(m.materials);
+      return { gltf: m.gltf, morphs: names(m.morphs), attach: m.attach ?? null, ...(mats ? { materials: mats } : {}) };
+    }
     return null;
   };
   const add = (map, kind, e) => {
@@ -434,24 +445,46 @@ export function resolveModel(input, index, modLooks = NO_MODS) {
 
   // what one candidate draws with the masks raised: {model, morphs[, source]}, {model: null} (the game draws nothing
   // there either), or {why, detail} (this launcher can't draw it: the next candidate takes the slot)
+  // On body slots 0..14, Kiln's visuals.body_masks extends morph targets and Jaw variants beyond Beard to every body slot
+  // (EyeBrow, Head, Hair, Neck..Feet); vanilla items and non-Jaw mod variants stay under the slot's base mask.
+  const bodySlotMask = (slot, hides) => {
+    const base = slotMask(slot, hides, table);
+    return isBodySlot(slot) ? [...new Set([...base, ...JAWS])] : base;
+  };
+  const modMorphsOf = (shapes, slot, blend, hides) => {
+    const has = new Set(shapes ?? []);
+    return bodySlotMask(slot, hides).filter((f) => blend.has(f) && has.has(f)).sort(byFlag).slice(0, MAX_MORPHS);
+  };
   const drawOf = (w, slot, blend) => {
     if (w.gltf) {
-      // a mod's own model: its variant for the raised fits (the same rule as the game's), else the plain file
-      const have = slotMask(slot, w.it.hideMask, table).filter((f) => blend.has(f));
-      const v = (w.variants ?? []).find((e) => sameSet(have, e.mask));
+      // a mod's own model: its variant for the raised fits (including JawNN on body slots when a variant names one),
+      // else the base-mask variant, else the plain file
+      const baseHave = slotMask(slot, w.it.hideMask, table).filter((f) => blend.has(f));
+      const hasJawVariant = isBodySlot(slot) && slot !== 'beard'
+        && (w.variants ?? []).some((e) => (e.mask ?? []).some((f) => JAWS.includes(f)));
+      const have = hasJawVariant ? bodySlotMask(slot, w.it.hideMask).filter((f) => blend.has(f)) : baseHave;
+      let v = (w.variants ?? []).find((e) => sameSet(have, e.mask));
+      if (!v && hasJawVariant) v = (w.variants ?? []).find((e) => sameSet(baseHave, e.mask));
       const file = v ? v.model : w.gltf;
-      if (file?.gltf) return { model: { kind: 'gltf', url: file.gltf, attach: file.attach ?? null }, morphs: morphsOf(file.morphs, slot, blend, w.it.hideMask, table) };
+      if (file?.gltf) {
+        return {
+          model: { kind: 'gltf', url: file.gltf, attach: file.attach ?? null, ...(file.materials ? { materials: file.materials } : {}) },
+          morphs: modMorphsOf(file.morphs, slot, blend, w.it.hideMask),
+        };
+      }
       const viaItem = file?.item ? gameItemNamed(file.item) : null;
       const key = viaItem ? chooseModel(viaItem, slot, blend, table) : null;
       const m = key ? index.models.get(key) : null;
-      if (m) return { source: 'like', model: { kind: 'game', key }, morphs: morphsOf(m.blendShapes, slot, blend, w.it.hideMask, table) };
+      if (m) return { source: 'like', model: { kind: 'game', key }, morphs: modMorphsOf(m.blendShapes, slot, blend, w.it.hideMask) };
       if (viaItem && !key) return { model: null };
       return { why: 'mod-undrawable', detail: w.it.name ?? hex8(w.it.id) };
     }
     const key = chooseModel(w.it, slot, blend, table);
     if (!key) return { model: null };
     const m = index.models.get(key);
-    return m ? { model: { kind: 'game', key }, morphs: morphsOf(m.blendShapes, slot, blend, w.it.hideMask, table) } : { why: 'model-missing', detail: key };
+    if (!m) return { why: 'model-missing', detail: key };
+    const morphs = w.mod ? modMorphsOf(m.blendShapes, slot, blend, w.it.hideMask) : morphsOf(m.blendShapes, slot, blend, w.it.hideMask, table);
+    return { model: { kind: 'game', key }, morphs };
   };
 
   // ---- masks and models: again while a part gave way (its fallback may raise or hide other flags) ----

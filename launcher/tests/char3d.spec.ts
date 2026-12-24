@@ -712,3 +712,34 @@ test("in the look editor: the stand-in until the first frame, then the 3D view; 
   await expect(view.locator("canvas.ke-c3d")).toHaveCount(0);
   await page.evaluate(() => (window as unknown as { __off: () => void }).__off());
 });
+
+test("mod body part with materials mapping draws with the game's skin shader and updates live on skin colour pick", async ({ page }) => {
+  const cm = makeCubeman();
+  await serve(page, cm);
+  await bare(page);
+  const bodyMatGuid = "00000000-0000-0000-0000-00000000b0d1";
+  const st0 = await mount(page, cm.draw({ modArm: true, modArmMaterials: { "*": bodyMatGuid } }));
+  const arm = st0.parts.find((p: { slot: string }) => p.slot === "upperArms");
+  expect(arm).toMatchObject({ kind: "gltf", meshes: ["upperArms:mod:sleeve:cube_body_tint:opaque"] });
+  expect(st0.reports).toEqual([]);
+  await page.evaluate(() => (window as unknown as Win).__cv.view.debug.setDebug("albedo"));
+  const skinAlbedo = srgbRow([242, 232, 224]);
+  const skin = M.tintBytes(COLOURS.skin), brows = M.tintBytes(COLOURS.eyebrows), eyes = M.tintBytes(COLOURS.eyes);
+  const sampleAt = [0.3, 0.95, MOD_SLEEVE.size[2] / 2 + 0.001];
+  near((await pixelAt(page, sampleAt))!, lin255(M.tintAlbedo(skinAlbedo, [1, 0, 0], [skin, brows, eyes], 1)));
+  // skin colour pick updates the mapped mod body part live through kTintColor0 with zero rebuilds
+  const darkSkin = [0.4, 0.25, 0.15];
+  const d1 = cm.draw({ modArm: true, modArmMaterials: { "*": bodyMatGuid } });
+  d1.colors = { ...d1.colors, skin: { ...d1.colors.skin, bytes: tintOf(darkSkin) } };
+  await page.evaluate((d) => (window as unknown as Win).__cv.set({ model: d }), d1);
+  await drawn(page);
+  expect((await stats(page)).textures.builds).toBe(st0.textures.builds);
+  near((await pixelAt(page, sampleAt))!, lin255(M.tintAlbedo(skinAlbedo, [1, 0, 0], [M.tintBytes(darkSkin), brows, eyes], 1)));
+  // exact glTF material name ("red") mapped to game material name ("cube_body_tint") works identically
+  await page.evaluate((d) => (window as unknown as Win).__cv.set({ model: d }), cm.draw({ modArm: true, modArmMaterials: { red: "cube_body_tint" } }));
+  await drawn(page);
+  near((await pixelAt(page, sampleAt))!, lin255(M.tintAlbedo(skinAlbedo, [1, 0, 0], [skin, brows, eyes], 1)));
+  // dispose frees both the mod glTF and the pooled game material cleanly
+  const leftover = await page.evaluate(() => { const v = (window as unknown as Win).__cv.view; v.dispose(); return v.debug.leftover; });
+  expect(leftover).toEqual({ geometries: 0, textures: 0 });
+});

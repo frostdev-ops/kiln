@@ -328,7 +328,46 @@ function makeView({ host, canvas, gpu, renderer, scene3, stage: stage0, ctx, opt
       throw e;
     }
   }
-  /** A mod part's meshes: its glTF (gltf.js) skinned on the character's skeleton in the still pose. */
+  /** Finds a game material in the character art by index key, GUID (with or without braces, any case) or name. */
+  function findArtMaterial(ref) {
+    const mats = s.art?.materials;
+    if (!mats || typeof ref !== 'string') return null;
+    const raw = ref.trim();
+    if (!raw) return null;
+    if (mats[raw]) return { id: raw, mat: mats[raw] };
+    const norm = raw.replace(/^\{|\}$/g, '').toLowerCase();
+    for (const [id, mat] of Object.entries(mats)) {
+      if (!mat || typeof mat !== 'object') continue;
+      if (id.toLowerCase() === norm) return { id, mat };
+      if (typeof mat.guid === 'string' && mat.guid.replace(/^\{|\}$/g, '').toLowerCase() === norm) return { id, mat };
+      if (typeof mat.name === 'string' && mat.name.toLowerCase() === norm) return { id, mat };
+    }
+    return null;
+  }
+  /** The render flags any submesh in the character art uses with `matId` (e.g. DoubleSided, AlphaTested, HashedAlpha). */
+  function submeshFlagsFor(matId) {
+    for (const m of Object.values(s.art?.models ?? {})) {
+      for (const sm of m?.submeshes ?? []) {
+        if (sm?.material === matId && Array.isArray(sm.flags) && sm.flags.length) return sm.flags;
+      }
+    }
+    return null;
+  }
+  /** The target material ref a mod part's `materials` mapping gives to a glTF piece (exact name, case-insensitive, or "*"). */
+  function mappedMaterialRef(materials, materialName) {
+    if (!materials || typeof materials !== 'object') return null;
+    if (materialName) {
+      if (typeof materials[materialName] === 'string') return materials[materialName];
+      const lower = materialName.toLowerCase();
+      for (const [k, v] of Object.entries(materials)) {
+        if (k !== '*' && k.toLowerCase() === lower && typeof v === 'string') return v;
+      }
+    }
+    return typeof materials['*'] === 'string' ? materials['*'] : null;
+  }
+  /** A mod part's meshes: its glTF (gltf.js) skinned on the character's skeleton in the still pose. When `part.materials`
+   *  maps a piece's material name (or "*") to a game material in the character art, draws that piece with the game's
+   *  material shader (tinting skin, eyebrows, eyes and hair/beard gradients like the body). */
   async function buildModPart(part) {
     const held = [], meshes = [];
     const sk = poseOf(s.art, s.draw?.gender).skeleton;
@@ -341,7 +380,33 @@ function makeView({ host, canvas, gpu, renderer, scene3, stage: stage0, ctx, opt
       const model = await modPool.get(key, async () => (await import('./gltf.js')).loadModModel({
         url: part.url, attach: part.attach, skeleton: sk, read: (path, max) => art.bytes(path, at, max),
       }));
+      const gslot = part.gradient === 'beard' ? 'beard' : 'hair';
+      const item = part.tint === 'item';
+      const tints = item ? part.tints ?? null : null;
+      const who = item ? (tints ? `item:${tints.flat().join(',')}` : 'item') : 'body';
       for (const pc of model.pieces) {
+        const ref = mappedMaterialRef(part.materials, pc.materialName);
+        const found = ref ? findArtMaterial(ref) : null;
+        if (found) {
+          const smFlags = submeshFlagsFor(found.id);
+          const baseDesc = materialDesc(found.mat, smFlags);
+          const desc = item && !tints ? untinted(baseDesc) : baseDesc;
+          const hasColor = !!pc.geometry.getAttribute('color');
+          const flags = [...(smFlags ?? [])].sort().join(',');
+          for (const pass of passesOf(desc)) {
+            const mk = `${s.artGen}:${found.id}|${flags}|${pass}|${gslot}|${hasColor ? 'c' : ''}|${who}`;
+            held.push(['mat', mk]);
+            const mat = await matPool.get(mk, () => makeMaterial(desc, pass, gslot, hasColor, tints));
+            const mesh = new THREE.SkinnedMesh(pc.geometry, mat);
+            mesh.bind(skeleton, new THREE.Matrix4());
+            mesh.frustumCulled = false;
+            mesh.name = `${part.slot}:mod:${pc.name}:${desc.name ?? found.id}:${pass}`;
+            if (pass === 'blend') mesh.renderOrder = 1;
+            setMorphs(mesh, part.morphs);
+            meshes.push(mesh);
+          }
+          continue;
+        }
         const mesh = new THREE.SkinnedMesh(pc.geometry, pc.material);
         mesh.bind(skeleton, new THREE.Matrix4());
         mesh.frustumCulled = false;
@@ -499,8 +564,11 @@ function makeView({ host, canvas, gpu, renderer, scene3, stage: stage0, ctx, opt
     return Array.isArray(s.artRaw?.parts) ? drawOfSpike(s.artRaw) : null;
   }
 
-  /** What a part draws: its model (a mod's: its file and joint) and the colours its materials take. */
-  const identity = (p) => `${s.artGen}|${p.model}|${p.attach ?? ''}|${p.gradient}|${p.tint}:${p.tints ? p.tints.flat().join(',') : ''}`;
+  /** What a part draws: its model (a mod's: its file, joint and mapped game materials) and the colours its materials take. */
+  const identity = (p) => {
+    const mats = p.materials ? Object.keys(p.materials).sort().map((k) => `${k}=${p.materials[k]}`).join(';') : '';
+    return `${s.artGen}|${p.model}|${p.attach ?? ''}|${mats}|${p.gradient}|${p.tint}:${p.tints ? p.tints.flat().join(',') : ''}`;
+  };
   const label = (p) => (p.kind === 'gltf' ? `mod model ${p.url}` : `model ${p.model}`);
 
   /** Applies a draw: builds the parts that changed, then swaps them in at once (no half-dressed frames). A part that can't
