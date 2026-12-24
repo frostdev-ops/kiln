@@ -266,7 +266,7 @@ internal sealed class ShippedWaterModel
     public readonly double OriginY;
     public readonly double OriginZ;
 
-    private readonly Dictionary<int, WaterChunkHeader> _headers = [];
+    private readonly Dictionary<int, WaterChunkHeader?> _headers = [];   // null: a chunk without water
     private readonly Func<int, byte[]?> _readHeader;
     private readonly HashSet<int> _parts;
     private readonly Func<byte[], byte[]?> _readBlob;
@@ -300,7 +300,8 @@ internal sealed class ShippedWaterModel
         if ((uint)cx >= (uint)TileCountX || (uint)cz >= (uint)TileCountZ) return true;
         var part = cz * TileCountX + cx;
         if (!_parts.Contains(part)) return true;   // no water resource for this chunk
-        if (GetHeader(part) is not { } header) return false;
+        if (!TryGetHeader(part, out var header)) return false;
+        if (header is null) return true;
         var cellX = Math.Clamp((int)Math.Floor((rx - cx * ChunkMetres) * 2.0), 0, 511);
         var cellZ = Math.Clamp((int)Math.Floor((rz - cz * ChunkMetres) * 2.0), 0, 511);
         var subIdx = (cellZ >> 4) * 32 + (cellX >> 4);
@@ -349,17 +350,18 @@ internal sealed class ShippedWaterModel
         return true;
     }
 
-    private WaterChunkHeader? GetHeader(int part)
+    private bool TryGetHeader(int part, out WaterChunkHeader? header)
     {
-        if (_headers.TryGetValue(part, out var header)) return header;
-        if (_readHeader(part) is not { } bytes) return null;
+        if (_headers.TryGetValue(part, out header)) return true;
+        if (_readHeader(part) is not { } bytes) return false;
         try
         {
-            return _headers[part] = WaterChunkHeader.Parse(bytes);
+            header = _headers[part] = WaterChunkHeader.Parse(bytes);
+            return true;
         }
         catch (InvalidDataException)
         {
-            return null;
+            return false;
         }
     }
 
