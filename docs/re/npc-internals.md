@@ -290,7 +290,9 @@ or `IdParameterEqualsConstantList`, which name the input themselves (`parameterH
 reads its number from the node in `a`, an `IDParameter` whose `parameterHash` is the state input. A state can also be asked for by an overlay
 (`IsOverlayActive`), by a global transition or by a local one only. Of 4,421 states, 3,996 are asked for in one of these ways; of the other 425 the graph goes
 on to 256 by itself, 134 are a machine's first state, and 35 are picked by another condition. `tools/animcook/anicook/graphfrom.py` reads all of these when it
-adds states beside one. **[hyp]**: nothing added this way has been watched in a client.
+adds states beside one. Only a way in from a certain state (a local transition) must stay one: a global transition on the same id holds in the state that follows
+too, and pulls the graph back each time that one is reached (157 states of the 280 graphs without the player's, run in the client's own machine update).
+**[hyp]**: nothing added this way has been watched in a client.
 
 ### 2.6 Proof in the lab **[rt]**
 `Kiln_NpcRe_Stickman`: 6 joints, 2 clips (±30° loop 2 s, 0..−90..0 over 1.5 s), 10 graph nodes, all Kiln's GUIDs, served through kiln.assets; 0 errors (lines from two runs):

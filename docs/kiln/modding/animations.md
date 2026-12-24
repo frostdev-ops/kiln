@@ -869,7 +869,8 @@ The data pack, `content/thrower.json`, points a template at the new graph
 
 That gives every melee Vukah the new graph. For a creature of your own, put the same field on a template clone
 (`templates.add`) and leave the game's alone. The new graph keeps the skeleton of the game's graph it was made from, so
-point only creatures with that skeleton at it.
+point only creatures with that skeleton at it. A creature takes its graph when it comes into the world: one that stood
+there before the rule came keeps the game's until it is loaded again.
 
 Something then has to ask for the state. A sequence of your own does, declared in C#:
 
@@ -894,8 +895,20 @@ public AnimationLease? Throw(EntityId creature)
 
 Such a sequence shows the clip and nothing else ([server actor animation](../services/playeranim.md#server-actor-animation)).
 For a sequence with hits and sounds, copy one of the creature's own in the data pack (`sequences.add`) and set its
-`events[SetAnimationEvent#0].animationName` to the state's guid. The mod's manifest has `"side": "both"`,
-`"clients": "mod"` and, for `DefineSequence`, `"boot": true`: a player needs the mod to cook the graph.
+`events[SetAnimationEvent#0].animationName` to the state's guid.
+
+The mod's manifest:
+
+```json
+{ "side": "both", "clients": "mod", "boot": true, "dependencies": { "kiln": ">=0.2.0-dev.33.32" } }
+```
+
+`boot` is for `DefineSequence`. Every player needs the mod, because their own computer cooks the graph. An older Kiln
+does not know `from` and its cook fails, so ask for the version.
+
+Where the graph could not be cooked, that one computer or server refuses the data rule: kiln.log says that the graph's
+guid `is not a loaded keen::ObjectReference<keen::anim_graph::tool_graph::AnimationGraph2_0>`. The creature keeps the
+game's graph there and moves as always, without your states.
 
 ### The keys
 
@@ -904,12 +917,12 @@ no `/`):
 
 | Key | Meaning |
 |---|---|
-| `like` | the state yours is added beside, `State` or `Machine/State`: yours goes into that machine, is entered the way that one is entered and leaves the way it leaves |
+| `like` | the state yours is added beside, `State` or `Machine/State` (`Machine/State#2` for the second of two with one name): yours goes into that machine, is entered the way that one is entered and leaves the way it leaves |
 | `clip` | a clip of this recipe by its key, for the same skeleton, or `"@input"` (one of the game's clips) |
 | `blendIn` | seconds the fade into it takes; without the key, as for `like` |
 | `loop` | without the key, as your clip is |
 | `speed` | without the key, as `like` plays its clip (1 where only your clip is taken, see below) |
-| `sync` | `true`: it [begins in the stride](#a-state-that-begins-in-the-stride). Both stand still while they are faded, so it has no fade unless `blendIn` gives one |
+| `sync` | `true`: it [begins in the stride](#a-state-that-begins-in-the-stride). Both stand still while they are faded, so it has no fade unless `blendIn` gives one; the cook warns above 0.1 s |
 | `comment` | for you |
 
 A step with `from` takes no `states`, `layers`, `entry`, `slots`, `raw`, `flightRoles` or `feet`: all of that is the
@@ -921,10 +934,10 @@ game graph's.
 python3 tools/animcook/animcook.py graph-states 6d44ec65-6ae2-405f-9f62-12a10d721eb7
 ```
 
-lists them for a graph of your game, and says for each other state why it can't be one. A `like` has to be a state that
-something asks for, by its state id or as an overlay. A state the graph goes to by itself (the end of an attack), the
-first state of a machine, and a state that is entered by a number or a bool alone can't: name the state that is asked
-for. The game's graphs and their ids are also in the `graphs` section of the [catalog](catalogs.md).
+lists them for a graph of your game, by the names `like` takes, and says for each other state why it can't be one. A
+`like` has to be a state that something asks for, by its state id or as an overlay. A state the graph goes to by itself
+(the end of an attack), the first state of a machine, and a state that is entered by a number or a bool alone can't: name
+the state that is asked for. The game's graphs and their ids are also in the `graphs` section of the [catalog](catalogs.md).
 
 `cooked/<name>.graph.json` says each state's `kind`. A `state` is asked for by a `SetAnimationEvent` (which is what
 `DefineSequence` makes), an `overlay` by a `SetAnimationOverlayEvent`, so it needs a sequence copied from one that has
@@ -934,13 +947,19 @@ that event.
 
 - The way in and out, with its conditions and blend times. A condition that needs something besides the state (a bool)
   still needs it.
+- Where `like` is entered from some states only (a chest opens when it is closed), yours is entered from those only. Asked
+  for in another state, it begins once the graph gets to one of them. The cook names them.
+- An `overlay` that is asked for again while it plays begins again. For its own hits the game often has two states and goes
+  from one to the other; yours stays your clip.
 - A pose that is one clip, or a clip over the upper body, is copied with its mask. Where `like` plays a blend by speed, a
   choice by gender or weapon, or a machine of its own, your state plays your clip alone, without that. The cook warns.
 - Your state has one clip: it takes no `blend`.
-- Another machine of the graph with a state that the same id asks for (a second `Idle`, say) does not know yours. The
-  cook warns: `the graph also takes X/Y when its neighbour is asked for`.
-- A machine takes 34 ways in of its own. In one that has none left, your states go into a machine of their own inside
-  it, without `like`'s ways on to other states. The cook warns.
+- What else in the graph looks at `like` does not know yours: another machine with a state for the same id (a second
+  `Idle`, say), a way that is open as long as `like` is asked for, a pose chosen by it. The cook names each:
+  `the graph also takes X/Y when its neighbour is asked for`.
+- A machine takes 34 ways in from anywhere, the game's included. When yours are more than it has left, all your states of
+  that machine go into one of their own inside it, without `like`'s ways on to other states: they last until another state
+  is asked for. From the game's states they all fade in as the first of them by name does. The cook warns.
 
 ### Two mods, one creature
 
@@ -954,10 +973,14 @@ A copy of the villagers' graph (`402df515-5965-4b01-a17b-17d482a91af4`) is made 
 not in the copy. Point templates of your own at the copy rather than replacing the villagers' graph with it: Kiln adds
 its moves and the mods' states to that graph itself.
 
-### After a game update
+### After an update
 
-The graph is cooked again from the new game's. If the state a `like` names is gone, the cook fails with the state's
-name and the names the graph has, and keeps the files of the last good cook.
+After a game update the graph is cooked again from the new game's, as [every cooked file](cooking.md) is: by the launcher,
+and on a dedicated server by `kiln cook`. If the state a `like` names is gone, the cook fails with the state's name and the
+names the graph has, and keeps the files of the last good cook.
+
+A Kiln update alone cooks nothing again. A copy of the villagers' graph therefore has the villager moves of the Kiln that
+cooked it; ask for a newer Kiln in the manifest, and it is cooked again.
 
 ## Player states: states of your own in the player's graph
 

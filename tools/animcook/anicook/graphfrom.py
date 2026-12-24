@@ -14,6 +14,10 @@ Those rules were written for the player's graph, where a neighbour is one of a f
     way out that looks at the neighbour (its id, how far its clip is) looks at the added state instead.
  d. a machine inside a state is reached through that state. Where the state above asks for the neighbour's id and nothing adds the new
     one to it, a further way into it is written, on the added states' ids.
+ e. a neighbour no global transition enters gives the added state its ways in from other states and nothing else: a global one would hold
+    in every state, the added one's own next state included, and begin it again and again. It takes none of the machine's 34.
+ f. an overlay's way out into its twin (the same event again) leads the added state back into itself: the game begins its clip again.
+ g. a machine of ours (nesting) fades in as its first state says; the other added states in it get a warning.
 
 Every node of the game's stays as it was, but for the lists, selects and machines that take the new states."""
 import copy

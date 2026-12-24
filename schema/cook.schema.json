@@ -457,7 +457,7 @@
                   "required": ["like", "clip"],
                   "properties": {
                     "comment": {},
-                    "like": { "type": "string", "minLength": 1, "description": "A state of the graph, \"State\" or \"Machine/State\": yours is asked for by its own id the way that one is, and goes on the way it does." },
+                    "like": { "type": "string", "minLength": 1, "description": "A state of the graph, \"State\", \"Machine/State\" or \"Machine/State#2\" as animcook.py graph-states lists them: yours is asked for by its own id the way that one is, from the states that one is entered from, and goes on the way it does." },
                     "clip": { "type": "string", "minLength": 1, "description": "A clip an earlier step of this recipe made, or an input of type keen::JointAnimation." },
                     "blendIn": { "type": "number", "minimum": 0, "description": "Seconds faded into the state. Default: the other state's; 0 with sync." },
                     "loop": { "type": "boolean", "description": "Default: the clip's." },
