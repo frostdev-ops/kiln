@@ -5,7 +5,6 @@ use crate::*;
 pub use super::kiln_world::*;
 pub const KILN_ASSETS_SERVICE: &[u8] = b"kiln.assets\0";
 pub const KILN_ASSETS_VERSION: u32 = 1;
-pub const KILN_ASSET_PUT_COMPOSED: i32 = 16;
 pub const KILN_ASSET_PUT_GAME_LAYOUT: i32 = 8;
 pub const KILN_ASSET_PUT_NEW: i32 = 1;
 pub const KILN_ASSET_PUT_OVERRIDE: i32 = 2;

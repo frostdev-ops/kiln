@@ -507,7 +507,7 @@ std::set<std::string> g_vfx_required;
 std::map<KilnOwner, std::string> g_vfx_owner_mods;
 // Keys put with KILN_ASSET_PUT_PIN, and the owner that pinned each: process-lived. A pinned key's item is the only item of that key (a
 // pin is refused while another owner has one) and stays: no put, no removal and no revert_owner takes it, the pinning owner's included.
-// With KILN_ASSET_PUT_COMPOSED the pin is taken over other owners' items, which stay beneath it: the pinned one is the served one.
+// But one: a Kiln service's pin composed over the copy served now is taken, right above that copy, which stays beneath it.
 std::unordered_map<Key, KilnOwner, KeyHash> g_pinned;
 std::unordered_map<Key, std::vector<size_t>, KeyHash> g_item_at;  // g_items indices by key
 std::vector<BlobItem> g_blobs;
@@ -1820,17 +1820,30 @@ static KilnResult resource_put(KilnOwner owner, const KilnAssetKey* key, const v
     }
     const auto known = g_item_at.find(k);
     const bool fresh = known == g_item_at.end() || known->second.empty();  // no item has this key yet
-    if ((flags & KILN_ASSET_PUT_PIN) && !fresh)  // the later item of a key is served: a pin over another owner's item could lose to it
-        for (size_t i : known->second)
-            if (g_items[i].owner != owner) {
-                if (flags & KILN_ASSET_PUT_COMPOSED) {  // built from the served bytes: it goes over them, in their stack or above
-                    gen = std::max(gen, g_items[i].gen);
-                    continue;
-                }
-                LOGW("assets: owner %llu resource %s pin refused: owner %llu has an item of that key",
-                     static_cast<unsigned long long>(owner), key_str(k).c_str(), static_cast<unsigned long long>(g_items[i].owner));
+    // Kiln's own override composed over a served copy stands where that copy stands
+    size_t from = SIZE_MAX;
+    uint64_t over = 0;
+    if (flags & KILN_ASSET_PUT_PIN) {
+        // A pin is what is served from then on, and it covers another owner's copy only when it was made from the one served now
+        // (this thread's read of the key says so): nothing of that copy is lost, and no later put comes between them.
+        const ReadCopy read = take_read(k);
+        const ResItem* other = nullptr;
+        if (!fresh)
+            for (size_t i : known->second)
+                if (g_items[i].owner != owner && !g_items[i].skipped) other = &g_items[i];
+        if (other) {
+            const size_t of = own < 0 && (flags & KILN_ASSET_PUT_OVERRIDE) ? read_item_locked(k, read) : SIZE_MAX;
+            const ResView* v = g_res.load(std::memory_order_acquire);
+            const Served* sv = v ? v->key(k) : nullptr;
+            if (of == SIZE_MAX || !sv || sv->data != g_items[of].bytes) {
+                LOGW("assets: owner %llu resource %s pin refused: owner %llu has an item of that key%s", static_cast<unsigned long long>(owner),
+                     key_str(k).c_str(), static_cast<unsigned long long>(other->owner),
+                     own < 0 && read.bytes ? ", and the pinned bytes were not made from the copy served now" : "");
                 return KILN_ERR_UNAVAILABLE;
             }
+            gen = composed_over_locked(owner, k, flags, read, &from, &over);
+        }
+    }
     GameVfx game;
     if (k.type == kVfxType && !(flags & KILN_ASSET_PUT_OVERRIDE) && !g_vfx_stock.count(k) && !game_handle(g_S.load(), k)) {
         std::string why;
@@ -1856,13 +1869,9 @@ static KilnResult resource_put(KilnOwner owner, const KilnAssetKey* key, const v
             return KILN_ERR_UNAVAILABLE;
         }
     }
-    // Kiln's own override composed over a served copy stands where that copy stands
-    size_t from = SIZE_MAX;
-    uint64_t over = 0;
     Changes changes;
     if (t_changes && t_changes->key == k) changes = std::move(t_changes->by);
     t_changes.reset();
-    if (flags & KILN_ASSET_PUT_PIN) forget_read(k);  // the only item of its key: composed over none
     if (own < 0 && (flags & KILN_ASSET_PUT_OVERRIDE) && !(flags & KILN_ASSET_PUT_PIN)) {
         ReadCopy read = take_read(k);
         if (read.back && read.back == owner) read = {read.under, read.under_size, 0, nullptr, 0};
@@ -1883,10 +1892,6 @@ static KilnResult resource_put(KilnOwner owner, const KilnAssetKey* key, const v
     }
     const uint8_t* copy = keep_copy(data, len);
     if (!copy && len) return KILN_ERR_INTERNAL;
-    // A composed pin goes last, also where its owner already had an item before another's: the later item of a key is served.
-    if ((flags & KILN_ASSET_PUT_PIN) && (flags & KILN_ASSET_PUT_COMPOSED) && !fresh &&
-        std::erase_if(g_items, [&](const ResItem& it) { return it.owner == owner && it.key == k; }))
-        reindex_locked();
     bool changed = false;
     const size_t item = put_resource_copy_locked(owner, k, copy, len, flags, gen, mod, &changed);
     g_items[item].over = over, g_items[item].kiln = own < 0, g_items[item].changes = std::move(changes);
@@ -2673,6 +2678,9 @@ std::shared_ptr<const reg::Snapshot> store_registry_snapshot_of(const std::strin
     return std::make_shared<reg::Snapshot>(reg::build(regs, &owner_name, nullptr));
 }
 std::string store_registry_entry(const std::string& asset_id) { return reg::entry_json(*store_registry_snapshot_of(asset_id), asset_id); }
+std::string store_registry_entry(const KilnAssetKey& key) {
+    return store_registry_entry(reg::resource_id("game", key.type, key.guid, key.part, false));
+}
 
 // One owner's layer of one asset off (the Gate's empty override): its resource item of the key, and the blobs it registered for
 // that asset (a retexture's pixels, an icon's); another owner's layers stay.
