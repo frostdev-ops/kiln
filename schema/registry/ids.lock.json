@@ -38917,6 +38917,18 @@
           "properties": {}
         }
       }
+    },
+    "fishing": {
+      "id": 679,
+      "version": "1.0.0",
+      "since": "1.0.0",
+      "history": [
+        {
+          "version": "1.0.0"
+        }
+      ],
+      "fields": {},
+      "retired": {}
     }
   },
   "retiredRegistries": {},
@@ -39505,7 +39517,7 @@
           "joinedClient": "serverOnly",
           "min": 1.401298464324817e-45,
           "max": 3.4028234663852886e+38,
-          "unit": "m/s\u00b2"
+          "unit": "m/s²"
         },
         "turnRate": {
           "kind": "float",

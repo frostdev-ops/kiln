@@ -8,7 +8,6 @@
         "resourceType": "keen::ecs::TemplateResource",
         "name": "name",
         "unnamed": "template_%.8s",
-        "key": "templates",
         "withComponent": [
           "Fishable",
           "FishingSpot"
@@ -17,7 +16,7 @@
       {
         "resourceType": "keen::fishing::FishSpawnTableResource",
         "unnamed": "table_%.8s",
-        "nameFrom": "keen::ecs::FishingSpot.spawnTable",
+        "namedBy": "FishingSpot.spawnTable",
         "namePrefix": "table_"
       }
     ]
@@ -27,7 +26,7 @@
       "paths": [
         "Fishable",
         "FishingSpot",
-        "keen::fishing::FishSpawnTableResource"
+        "fishEntries"
       ],
       "conv": "component",
       "read": "now",
@@ -35,9 +34,9 @@
       "values": {
         "catch": "Fishable",
         "spot": "FishingSpot",
-        "table": "keen::fishing::FishSpawnTableResource"
+        "table": "fishEntries"
       },
-      "evidence": "docs/re/fishing.md 1-2: catch templates carry keen::ecs::Fishable (18 templates), spot templates carry keen::ecs::FishingSpot (30 templates), and spawn tables are keen::fishing::FishSpawnTableResource (30 resources)"
+      "evidence": "docs/re/fishing.md 1-2: catch templates carry keen::ecs::Fishable (18 templates), spot templates keen::ecs::FishingSpot (30), and only a keen::fishing::FishSpawnTableResource (30) has a fishEntries member"
     },
     "isFish": {
       "resourceType": "keen::ecs::TemplateResource",
@@ -174,7 +173,10 @@
       "conv": "fishingCatchCount",
       "read": "now",
       "backend": "live",
-      "evidence": "docs/re/fishing.md 4: WaitForLootFish hardcodes count = 1 before InventoryTransaction::AddItem (server 0x158341, client 0x39c2b1); kiln.fishing applies the per-catch-template factor lazily at the handout call"
+      "evidence": "docs/re/fishing.md 4: WaitForLootFish hardcodes count = 1 before InventoryTransaction::AddItem (server 0x158341, client 0x39c2b1); kiln.fishing applies the per-catch-template factor lazily at the handout call",
+      "needs": [
+        "Fishable"
+      ]
     },
     "spotRadius": {
       "resourceType": "keen::ecs::TemplateResource",

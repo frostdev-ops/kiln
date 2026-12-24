@@ -296,5 +296,12 @@
       "joinedClient": "serverOnly",
       "doc": "Base percentage for rolling a trash/treasure catch on this spawn table (restart; null on catch and spot templates)."
     }
-  }
+  },
+  "entry": {
+    "add": false,
+    "addDoc": "The catches, spots and spawn tables are the game's own; edit them.",
+    "remove": false,
+    "removeDoc": "The game's spots name their spawn tables, and catch items name their catch templates."
+  },
+  "raw": "refused"
 }

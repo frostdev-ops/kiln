@@ -62,6 +62,7 @@ public sealed class TablesTests
     [InlineData("P:Kiln.ItemCosts.WearAvailable", "items.costs.wear")]
     [InlineData("P:Kiln.Taming.Available", "taming.steps")]                // => TamingCaps.StepsOn() => Is(Capability)
     [InlineData("P:Kiln.NativeTaming.Available", "taming.native")]
+    [InlineData("P:Kiln.Fishing.Available", "fishing.catch_count")]
     public void Capability_guards(string property, string row) =>
         Assert.Contains(KilnApis.CapabilityGuards, g => g.StartsWith(property + "=", StringComparison.Ordinal) && g.Substring(property.Length + 1).Split(',').Contains(row));
 
