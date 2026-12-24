@@ -541,7 +541,7 @@ def add_states(value, types, mod, added_states, facts, joints):
     _templates(g, types)
     rules = Rules(g)
     report = PG._new_report()
-    plan = PG._accept(g, types, added_states, facts, report, (rules.resolve, rules.support, rules.neighbour))
+    plan = PG._accept(g, types, added_states, facts, report, rules=(rules.resolve, rules.support, rules.neighbour))
     refused = [st for st in added_states if st.status == "refused"]
     if refused:
         said = [st.reason.replace("the player's graph", "the graph").replace("the player's is", "the graph's is") for st in refused]
