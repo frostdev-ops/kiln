@@ -234,21 +234,26 @@ which only sizes the search for candidates; see [creatures.md](creatures.md), "S
   the drops registry instead. This reference is a server-only edit: joined clients receive neither the definition's table
   reference nor its effective override, so their clone keeps the base template's game table (cleared added tables from
   `Drops.AddLike` with `Entries.Clear()` / `GameStart` `list: clear` / `fields.entries` give cloned plant/harvest stages a clean loot pool with no copied vanilla stacks). A reference whose type Kiln has no check for stays read-only.
-  - **A target Kiln cannot confirm is written** (since 0.2.0-dev.33.32; before, it was refused), and kiln.log warns once,
-    naming the rule: a GUID nothing has, or another type's (`is a keen::Perk, not a keen::RenderModel`), an item tag or
-    logic entity type the game does not list, a voxel model of the other kind, a drop table nothing has. A type only the
-    game's editor has (a loca tag, a workshop, an entity tag) gets an information line: nothing has such a resource, so
-    nothing can be checked. **A wrong UI image stops the game when it draws it.** Still refused: a name Kiln does not
+  - **A target Kiln cannot confirm is written** (since 0.2.0-dev.33.32; before, it was refused), and kiln.log warns once
+    for a rule and GUID, naming the mod, the file and the rule (a definition: its name; code: the mod): a GUID nothing
+    has, or another type's (`is a keen::Perk, not a keen::RenderModel`), an item tag or logic entity
+    type the game does not list, a voxel model of the other kind, a drop table nothing has. A type only the game's
+    editor has (a loca tag, a workshop, an entity tag) gets an information line: nothing has such a resource, so nothing can be checked. **A wrong UI image stops the game when it draws it**, and the warning says so. A dedicated server
+    has no pictures, sounds or models and says nothing about those; clients do. Still refused: a name Kiln does not
     find, a buff that is not loaded and a skill node the world's tree lacks.
+  - **On joined clients** a reference of the server's that this game cannot confirm (the mod that brings the picture or model is
+    not installed here) is not written: the game keeps its own there, with one warning
+    ([sync.md](../sync.md#content-sync)).
   - **The id beside a reference** follows it: the game keeps one beside many references and mostly reads only that (a
     drop table row's `itemRef` / `item`, `workshop` / `workshopId`, `sequence` / `sequenceId`, `perkReferences[i]` /
     `perkIds[i]`, `materialOverride` / `materialFeedbackId`, ...). It gets FNV-1a of the GUID; `"none"` writes 0 and
     leaves an id that came from somewhere else; `{"reset": true}` takes both back. Since 0.2.0-dev.33.32 (before, only
     `sequenceId`, `programId`, `perkIds` and a logic graph's `typeId` followed), so name the reference alone. A rule that
-    names the id too keeps its own value. Two mods on one reference or its id: the later load order wins, with a
-    conflict line.
+    names the id too keeps its own value, and a later rule of the same mod that names the reference takes the id again. Two
+    mods on one reference or its id: the later load order wins, with a conflict line.
 - **Lists of rows**: `uiValues`, and a buff's `whileApplied` and `onCreate`, take a JSON list in place of the game's: `"whileApplied": [ { "slot": "Chest", "vfx": "<guid>",
   "offset.orientationOffset.w": 1 } ]`. A field a row does not name is zero, so a rotation has to say its `w`.
+  Rows have none of the ids above, and a reference in a row that Kiln cannot confirm is still refused.
 
 ### Values
 As in kiln.content: numbers, `true` / `false`, enum names (`"Big"`), flag lists (`["Magic", "AoE"]`, also
