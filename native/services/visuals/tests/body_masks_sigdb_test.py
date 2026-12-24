@@ -29,7 +29,7 @@ from capstone import CS_ARCH_X86, CS_MODE_64, Cs  # noqa: E402
 from capstone.x86_const import X86_OP_IMM  # noqa: E402
 from peimg import Image  # noqa: E402
 from sides import merged  # noqa: E402
-from sigdb_check import Resolver  # noqa: E402
+from sigdb_check import Resolver, parse  # noqa: E402
 
 FEATURE = "visuals.body_masks"
 DEFAULT_BINS = [
@@ -138,7 +138,11 @@ def make_case(steam, path):
         def test_mutations_turn_feature_off(self):
             sel = self.rva("visuals/SelectEquipmentModel")
             mask = self.rva("visuals/GetSlotBlendShapeMask")
-            call = self.rva("@visuals/ApplyBlendShapes.call")
+            res = Resolver(self.image, self.doc)
+            rx, _, _ = parse(self.doc["symbols"]["@visuals/ApplyBlendShapes.call"]["find"][0]["pattern"])
+            hits = res.scan(rx, res.text_lo, res.text_hi)
+            self.assertEqual(len(hits), 1, f"client-{steam}: @visuals/ApplyBlendShapes.call hit count")
+            call = hits[0]
             for at, what in (
                 (sel + 4, "SelectEquipmentModel prologue"),
                 (sel + 0xD4, "SelectEquipmentModel 0x7fff9 mask"),

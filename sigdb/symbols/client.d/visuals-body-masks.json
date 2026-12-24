@@ -38,6 +38,18 @@
         }
       ]
     },
+    "@visuals/GetSlotBlendShapeMask.body": {
+      "comment": "Pins GetSlotBlendShapeMask's entire 112-byte ABI and slot-mask table (prologue, Beard 0x7fff9, Hair 0x7, default 0x1) so a body or calling-convention change turns visuals.body_masks off even though ApplyBlendShapes still captures the rel32 call target.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "visuals/GetSlotBlendShapeMask",
+            "size": 128
+          },
+          "pattern": "41 BA 01 00 00 00 44 0F B6 CA 44 89 11 45 2B CA 74 54 41 83 E9 02 74 44 41 83 E9 0D 74 22 48 8B C1 45 2B CA 74 0C 45 3B CA 75 44 C7 01 01 00 88 03 C3 41 0F BA E0 16 72 36 C7 01 01 00 10 00 C3 41 0F BA E0 16 B8 01 00 10 00 44 0F 43 D0 48 8B C1 41 81 CA 00 00 60 00 44 89 11 C3 C7 01 F9 FF 07 00 48 8B C1 C3 C7 01 07 00 00 00 48 8B C1 C3"
+        }
+      ]
+    },
     "@visuals/ApplyBlendShapes.call": {
       "comment": "ApplyBlendShapes (27410447 0x3880a0) calls visuals/GetSlotBlendShapeMask and masks the returned dword against the character's blendShapeMask (mov edi, [rax]; and edi, ebx; test dil, 1).",
       "find": [
@@ -84,6 +96,7 @@
         "visuals/SelectEquipmentModel",
         "@visuals/SelectEquipmentModel.body",
         "visuals/GetSlotBlendShapeMask",
+        "@visuals/GetSlotBlendShapeMask.body",
         "@visuals/ApplyBlendShapes.call"
       ],
       "constants": [
