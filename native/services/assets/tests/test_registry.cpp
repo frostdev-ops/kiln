@@ -385,6 +385,16 @@ int main() {
         for (const KilnOwner o : {mod_a, mod_b, gen1, newer, content, skills, bootpack, vfx_service}) op_revert_owner(o);
     };
     const std::string gone = "until the next start", covered = "after Kiln's changes of this start";
+    // the conflict list's entry for an asset: "<winner> over <losers>", "" when it is not listed
+    const auto rivals = [](const json& rep, const std::string& id) {
+        for (const json& c : rep["conflicts"])
+            if (c["asset"] == id) {
+                std::string s = c["winner"].get<std::string>() + " over";
+                for (const json& l : c["losers"]) s += " " + l.get<std::string>();
+                return s;
+            }
+        return std::string();
+    };
 
     std::puts("-- 13a: a new-SDK mod's whole copy, then Kiln's changes composed over it: the composed copy is served");
     {
@@ -394,12 +404,14 @@ int main() {
         r = report();
         e = entry(r, item_id);
         check(layers_text(e) == "new-mod, kiln.content*", "the report serves Kiln's layer over the mod's: " + layers_text(e));
+        check(rivals(r, item_id).empty(), "one mod and Kiln's changes in its copy: no conflict listed: " + rivals(r, item_id));
         compose(content, item, "+rows");
         expect(item, "WHOLE+body+rows", "Kiln composes again over its own");
         compose(skills, item, "+skill");
         expect(item, "WHOLE+body+rows+skill", "another service composes over that");
         compose(content, item, "+late");
         expect(item, "WHOLE+body+rows+skill+late", "and the first composes over the second's");
+        check(rivals(report(), item_id).empty(), "two services' changes in one mod's copy: still no conflict");
     }
 
     std::puts("-- 13b: a mod's copy put after Kiln composed: the rule between layers as before, and said");
@@ -407,10 +419,13 @@ int main() {
         const std::string had = read(item);
         over(mod_a, item, "OLD-A");
         expect(item, had, "a later old-SDK mod stays beneath");
+        check(rivals(report(), item_id) == "new-mod over retex-a", "two mods, Kiln on top: listed between the mods: " + rivals(report(), item_id));
         const size_t from = g_log.size();
         over(newer, item, "NEWER");
         expect(item, "NEWER", "a later new-SDK mod is served (the later of one generation)");
         check(logged(from, "newer-mod", covered), "and kiln.log says Kiln's changes are not in it");
+        check(rivals(report(), item_id).find("kiln.content") != std::string::npos,
+              "Kiln's changes covered: listed beneath the winner: " + rivals(report(), item_id));
         op_revert_owner(newer);
         expect(item, had, "that mod gone: the composed copy again");
     }
