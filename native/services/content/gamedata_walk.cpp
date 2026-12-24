@@ -1166,6 +1166,46 @@ uint32_t ref_target(const std::string& type_name, int* voxel_model = nullptr) {
     return 0;
 }
 const uint32_t kDropTableType = fnv1a(std::string("keen::ecs::DefaultInventoryResource"));
+// "a keen::RenderModel": the types that do have a resource of this GUID (three at most; every struct type of the game's
+// reflection is asked, so only for a reference that already is wrong). Empty: nothing has it.
+std::string types_holding(const uint8_t g[16], uint32_t but) {
+    const auto* T = g_api ? static_cast<const KilnTypesApi*>(g_api->service(KilnStr{KILN_TYPES_SERVICE, sizeof(KILN_TYPES_SERVICE) - 1}, 1))
+                          : nullptr;
+    if (!T || !T->type_info || !T->type_count || !T->type_at) return {};
+    std::string out;
+    std::set<uint32_t> asked{but};
+    int found = 0;
+    const uint32_t n = T->type_count();
+    for (uint32_t i = 0; i < n && found < 3; ++i) {
+        KilnTypeInfo info{};
+        info.size = sizeof info;
+        if (T->type_info(T->type_at(i), &info) != KILN_OK || info.kind != KILN_TYPE_STRUCT) continue;
+        if (!asked.insert(info.hash).second || !res_data(g, info.hash)) continue;
+        out += (found++ ? " and a " : "a ") + std::string(info.qualified_name.ptr, info.qualified_name.len);
+    }
+    return out;
+}
+
+// A target that is not there, as a warning or, where nothing can be checked, as a note (`when`: the moment the check is made).
+void say_not_there(const std::string& type_name, uint32_t target, const uint8_t g[16], const std::string& shown, bool is_guid,
+                   const char* when, std::string* warning, std::string* note) {
+    static const uint32_t kUiTexture = fnv1a(std::string("keen::UiTextureResource"));
+    const TType* wanted = type_hash(target);
+    const std::string want = wanted ? wanted->name : type_name;
+    // Many references name a type of the game's editor that no resource of the game's data has (a loca tag, a workshop, a knowledge
+    // object, an entity tag; docs/re/resources.md): what has such a GUID cannot be asked, and one that is right looks no different.
+    std::vector<std::array<uint8_t, 16>> any;
+    if (is_guid && (!res_list(target, &any) || any.empty())) {
+        *note = shown + ": the game data here has no resource of the type " + want + " at all, so what has this GUID is not checked";
+        return;
+    }
+    const std::string holds = types_holding(g, target);
+    *warning = !holds.empty() ? shown + " is " + holds + ", not a " + want + ": the game finds no " + want + " of that GUID"
+                              : shown + ": nothing in the game or the mods has a " + want + " of that GUID when " + when;
+    // the one case the game does not survive: the UI texture cache stops at a key it has not got (docs/re/resources.md 4)
+    *warning += target == kUiTexture ? "; the game stops when it draws this, unless a mod adds a UI texture of that GUID before" : " (one added later is found)";
+}
+
 }  // namespace
 
 bool parse_leaf(const Field& f, const gjson& j, const uint8_t* original, uint8_t* out, bool* reset, std::string* err) {
@@ -1245,8 +1285,9 @@ bool parse_leaf(const Field& f, const gjson& j, const uint8_t* original, uint8_t
                 }
             }
             if (!res_exists || !res_exists(g, kDropTableType)) {
-                *err = guid_text(g) + " is no drop table the game or a mod has (keen::ecs::DefaultInventoryResource)";
-                return false;
+                const std::string why = guid_text(g) + " is no drop table the game or a mod has (keen::ecs::DefaultInventoryResource)";
+                if (!ref_say()) return *err = why, false;
+                ref_say()->warning = why;
             }
             std::memcpy(out, g, 16);
             return true;
@@ -1301,11 +1342,13 @@ bool parse_leaf(const Field& f, const gjson& j, const uint8_t* original, uint8_t
             // terrain models (isTerrain set), loaded or served by kiln.worldtables / kiln.assets (docs/re/building.md 1.2.2)
             const int terrain = voxel_model_terrain(g);
             if (terrain != (voxel_model == 2 ? 1 : 0)) {
-                *err = terrain == -2 ? f.type_name + ": Kiln cannot tell a terrain model from a shape's on this build (keen::VoxelModelResource has no isTerrain)"
-                       : terrain == -1 ? guid_text(g) + " is not a loaded keen::VoxelModelResource"
-                       : terrain == 1 ? guid_text(g) + " is a terrain model (isTerrain set): voxelObject takes a shape's model"
-                                      : guid_text(g) + " is a shape's model (isTerrain clear): terrainVoxelObject takes a terrain model";
-                return false;
+                const std::string why =
+                    terrain == -2 ? f.type_name + ": Kiln cannot tell a terrain model from a shape's on this build (keen::VoxelModelResource has no isTerrain)"
+                    : terrain == -1 ? guid_text(g) + " is not a loaded keen::VoxelModelResource"
+                    : terrain == 1 ? guid_text(g) + " is a terrain model (isTerrain set): voxelObject takes a shape's model"
+                                   : guid_text(g) + " is a shape's model (isTerrain clear): terrainVoxelObject takes a terrain model";
+                if (!ref_say()) return *err = why, false;
+                ref_say()->warning = why;
             }
         } else if (target && f.ref) {
             // the GUID must be a loaded resource of the reference's type (a template the game knows, ...)
@@ -1332,17 +1375,16 @@ bool parse_leaf(const Field& f, const gjson& j, const uint8_t* original, uint8_t
                             (target == kUiTexture && res_exists && res_exists(g, kUiTexture)) ||
                             (target == kToolGraph && res_data(g, kGraph) != 0) ||
                             (target == fnv1a(std::string("keen::ecs::TemplateResource")) && greg(KILN_GD_TEMPLATES).get(fnv1a(g, 16)));
-            if (!ok && target == kItemTag) {
-                *err = guid_text(g) + " is not an item tag the game knows (ItemRegistryResource.itemTags lists none of that GUID)";
-                return false;
-            }
-            if (!ok && target == kLogicEntityType) {
-                *err = guid_text(g) + " is not a logic entity type the game knows (LogicSystemResource.entityTypes has no typeId " + hex8(fnv1a(g, 16)) + ")";
-                return false;
-            }
             if (!ok) {
-                *err = guid_text(g) + " is not a loaded " + f.type_name;
-                return false;
+                const std::string listed =
+                    target == kItemTag ? guid_text(g) + " is not an item tag the game knows (ItemRegistryResource.itemTags lists none of that GUID)"
+                    : target == kLogicEntityType
+                        ? guid_text(g) + " is not a logic entity type the game knows (LogicSystemResource.entityTypes has no typeId " + hex8(fnv1a(g, 16)) + ")"
+                        : std::string();
+                RefSay* say = ref_say();
+                if (!say) return *err = !listed.empty() ? listed : guid_text(g) + " is not a loaded " + f.type_name, false;
+                if (!listed.empty()) say->warning = listed;
+                else say_not_there(f.type_name, target, g, guid_text(g), true, "the rule is applied", &say->warning, &say->note);
             }
         } else if (f.ref) {
             *err = f.type_name + ": Kiln cannot check what this reference points at, so it stays read-only";
@@ -1532,26 +1574,6 @@ const std::array<uint8_t, 16>* find_boot_name(const BootNames::Section& s, const
     return it == s.ids.end() ? nullptr : &it->second;
 }
 
-// "a keen::RenderModel": the types that do have a resource of this GUID (three at most; every struct type of the game's
-// reflection is asked, so only for a reference that already is wrong). Empty: nothing has it.
-std::string types_holding(const uint8_t g[16], uint32_t but) {
-    const auto* T = g_api ? static_cast<const KilnTypesApi*>(g_api->service(KilnStr{KILN_TYPES_SERVICE, sizeof(KILN_TYPES_SERVICE) - 1}, 1))
-                          : nullptr;
-    if (!T || !T->type_info || !T->type_count || !T->type_at) return {};
-    std::string out;
-    std::set<uint32_t> asked{but};
-    int found = 0;
-    const uint32_t n = T->type_count();
-    for (uint32_t i = 0; i < n && found < 3; ++i) {
-        KilnTypeInfo info{};
-        info.size = sizeof info;
-        if (T->type_info(T->type_at(i), &info) != KILN_OK || info.kind != KILN_TYPE_STRUCT) continue;
-        if (!asked.insert(info.hash).second || !res_data(g, info.hash)) continue;
-        out += (found++ ? " and a " : "a ") + std::string(info.qualified_name.ptr, info.qualified_name.len);
-    }
-    return out;
-}
-
 }  // namespace
 
 BootRef boot_reference(const Field& f, const std::string& s, BootNames* names) {
@@ -1646,21 +1668,7 @@ BootRef boot_reference(const Field& f, const std::string& s, BootNames* names) {
     static const uint32_t kToolGraph = fnv1a(std::string("keen::anim_graph::tool_graph::AnimationGraph2_0")),
                           kGraph = fnv1a(std::string("keen::anim_graph::runtime_graph::AnimationGraphResource2_0"));
     if (res_data(g, target) || (res_exists && res_exists(g, target)) || (target == kToolGraph && res_data(g, kGraph))) return r;
-    // not there
-    const TType* wanted = type_hash(target);
-    const std::string want = wanted ? wanted->name : f.type_name;
-    // Many references name a type of the game's editor that no resource of the game's data has (a loca tag, a workshop, a knowledge
-    // object, an entity tag; docs/re/resources.md): what has such a GUID cannot be asked, and one that is right looks no different.
-    std::vector<std::array<uint8_t, 16>> any;
-    if (is_guid && (!res_list(target, &any) || any.empty())) {
-        r.note = shown + ": the game data here has no resource of the type " + want + " at all, so what has this GUID is not checked";
-        return r;
-    }
-    const std::string holds = types_holding(g, target);
-    r.warning = !holds.empty() ? shown + " is " + holds + ", not a " + want + ": the game finds no " + want + " of that GUID"
-                               : shown + ": nothing in the game or the mods has a " + want + " of that GUID when the patches are written";
-    // the one case the game does not survive: the UI texture cache stops at a key it has not got (docs/re/resources.md 4)
-    r.warning += target == kUiTexture ? "; the game stops when it draws this, unless a mod adds a UI texture of that GUID before" : " (one added later is found)";
+    say_not_there(f.type_name, target, g, shown, is_guid, "the patches are written", &r.warning, &r.note);
     return r;
 }
 

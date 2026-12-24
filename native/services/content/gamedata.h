@@ -200,6 +200,21 @@ void configs_scan();
 // Parses a JSON value for a leaf (numbers, bools, enum / flag names, GUID text, names of templates / sequences for
 // references, {"mul","add","min","max","raiseOnly","lowerOnly","set"} ops on the original). *reset: {"reset": true}.
 bool parse_leaf(const Field& f, const gjson& v, const uint8_t* original, uint8_t* out, bool* reset, std::string* err);
+// While a LenientRefs stands, this thread's parse_leaf writes a reference whose target's type it cannot confirm and says so in
+// RefSay instead of refusing it (a data rule warns). warning: what looks wrong; note: what nothing can check.
+struct RefSay {
+    std::string warning, note;
+};
+inline RefSay*& ref_say() {
+    thread_local RefSay* say = nullptr;
+    return say;
+}
+struct LenientRefs {
+    RefSay* was;
+    explicit LenientRefs(RefSay* s) : was(ref_say()) { ref_say() = s; }
+    ~LenientRefs() { ref_say() = was; }
+    LenientRefs(const LenientRefs&) = delete;
+};
 
 // ---- structural edits of a boot resource patch (gamedata_bootstruct.cpp) -----------------------------------------
 // Made in the copy of a resource before its field writes, in this order: remove, add, copy (components), clear, remove,
