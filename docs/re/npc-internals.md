@@ -243,6 +243,13 @@ Reflection knows about 70 node definitions, so more exist than the game's data u
 
 So **a custom graph must define at least Idle, plus Walk and Run if it moves and Fall if it can fall**; these ids are the vocabulary. 530 distinct state ids are used through sequences, shared across creatures. Everything else can be new GUIDs: a state id is not a resource, so nothing has to be registered **[rt]**.
 
+**How a graph asks for a state** **[data]** (dev33.32, the 281 graphs of the dedicated server's data). Most conditions are `IdParameterEqualsConstant`
+or `IdParameterEqualsConstantList`, which name the input themselves (`parameterHash`). Some are `IdEqualsConstant` instead: it holds `comparatorValue` and
+reads its number from the node in `a`, an `IDParameter` whose `parameterHash` is the state input. A state can also be asked for by an overlay
+(`IsOverlayActive`), by a global transition or by a local one only. Of 4,421 states, 3,996 are asked for in one of these ways; of the other 425 the graph goes
+on to 256 by itself, 134 are a machine's first state, and 35 are picked by another condition. `tools/animcook/anicook/graphfrom.py` reads all of these when it
+adds states beside one. **[hyp]**: nothing added this way has been watched in a client.
+
 **Float inputs, by GUID hash, all from `locomotion_animation`** (a graph lists what it wants in `floatParameters`) **[dis]**:
 
 | Hash | Source | Used for |
