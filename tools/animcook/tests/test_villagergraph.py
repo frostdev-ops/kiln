@@ -660,8 +660,6 @@ class Off(Base):
         self.off(vraw=b"\x01\x02", word="")
 
 
-@unittest.skipUnless(os.environ.get("KILN_VILLAGER_GRAPH") and os.environ.get("KILN_PLAYER_GRAPH"),
-                     "KILN_VILLAGER_GRAPH and KILN_PLAYER_GRAPH (the game's two graphs) are unset")
 def clip_facts(_guid):
     """Every clip of the states' tests: on one skeleton, no root motion (a pose takes it)."""
     return {"hierarchyHash": 0x1122334455667788, "jointCount": 102, "fps": 30, "frameCount": 45, "loop": False, "rootMotion": False, "sequences": True}
@@ -735,6 +733,8 @@ class States(Base):
         self.assertEqual(rep["graph"], "untouched", rep)
 
 
+@unittest.skipUnless(os.environ.get("KILN_VILLAGER_GRAPH") and os.environ.get("KILN_PLAYER_GRAPH"),
+                     "KILN_VILLAGER_GRAPH and KILN_PLAYER_GRAPH (the game's two graphs) are unset")
 class Game(unittest.TestCase):
     def test_real_graphs(self):
         import json
