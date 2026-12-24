@@ -154,6 +154,17 @@ def chain(g, m):
     return [w["id"]["value"] for w, _ in FR._above(g, m)]
 
 
+def reads(g, nid, kind, asked_by, listed):
+    """A condition that reads the id `asked_by` by a compare the added state's id does not go into, "not" of one included."""
+    v = g.by_id.get(nid)
+    if v is None:
+        return False
+    ids = FR._compare(g, v, kind)
+    if ids is not None:
+        return nid not in listed and asked_by in ids
+    return v["type"] in ("BoolAnd", "BoolOr", "BoolOrMultiple", "BoolNegate") and any(reads(g, c, kind, asked_by, listed) for c in FR._children(v))
+
+
 def behaves(before, after, state_entry, like_machine, like_state):
     """-> [what differs] between the added state (`state_entry`, add_states' row) and its neighbour."""
     g0, g1 = PG.Graph(before), PG.Graph(after)
@@ -223,15 +234,17 @@ def behaves(before, after, state_entry, like_machine, like_state):
 
     # nothing else of the graph treats it otherwise than the neighbour
     skip = {like_state, *above}
+    mine = {like_machine, *(m["id"]["value"] for _, m in FR._above(g0, M))}
     for m in g0.machines:
         if like_state in chain(g0, m):
             continue  # a machine inside the neighbour's own pose, which the added state does not play
         m1 = g1.by_id[m["id"]["value"]]
+        other = m["id"]["value"] not in mine  # a machine that reads the neighbour's id for itself takes no added state (a warning)
         for e, e1 in zip(m["globalTransitions"][:m["numGlobalTransitions"]], m1["globalTransitions"]):
             to = e["toState"]["value"]
             c = e["conditionNode"]["value"]
-            if to in skip or FR._takes_alone(probe, c, kind, asked_by, listed):
-                continue  # a state of another machine asked for by the same id takes no added state (a warning, not a difference)
+            if to in skip or FR._takes_alone(probe, c, kind, asked_by, listed) or other and reads(probe, c, kind, asked_by, listed):
+                continue
             if not same(old, [[[c]]], new, [[[e1["conditionNode"]["value"]]]]):
                 wrong.append("another state is taken or not taken for it")
                 detail(f"global in {m['debugName']} into {g0.by_id[to]['debugName']}: {old.tell(c)} / {new.tell(e1['conditionNode']['value'])}")
@@ -239,7 +252,7 @@ def behaves(before, after, state_entry, like_machine, like_state):
             c = t["conditionNode"]["value"]
             if t["fromState"]["value"] == like_state or t["toState"]["value"] in skip or not c:
                 continue
-            if FR._takes_alone(probe, c, kind, asked_by, listed):
+            if FR._takes_alone(probe, c, kind, asked_by, listed) or other and reads(probe, c, kind, asked_by, listed):
                 continue
             if not same(old, [[[c]]], new, [[[c]]]):
                 wrong.append("another transition is taken or not taken for it")

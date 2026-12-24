@@ -361,7 +361,7 @@ class Rules:
         if not found:
             names = self.usable()
             return None, (f"like {like!r}: no state of the graph has that name (a game update may have renamed or removed it). It has: "
-                          f"{', '.join(names[:NAMED])}" + (f" and {len(names) - NAMED} more (animcook.py graph-states)" if len(names) > NAMED else ""))
+                          f"{', '.join(names[:NAMED])}" + (f" and {len(names) - NAMED} more (animcook.py graph-states GUID lists them)" if len(names) > NAMED else ""))
         able = [(s, m) for s, m in found if self.can(s, m)]
         if number:
             if not number.isdigit() or not 1 <= int(number) <= len(able):
@@ -509,7 +509,8 @@ def _left_out(g, st, nb, nested):
     for m in g.machines:
         if m["id"]["value"] == nb.machine["id"]["value"]:
             continue
-        for e in m["globalTransitions"][:m["numGlobalTransitions"]]:
+        ways = m["globalTransitions"][:m["numGlobalTransitions"]] + _game_transitions(g, m)
+        for e in ways:
             to = g.by_id.get(e["toState"]["value"])
             if to is not None and _takes_alone(g, e["conditionNode"]["value"], nb.kind, nb.asked_by, listed) \
                     and e["toState"]["value"] not in {w["id"]["value"] for w, _ in _above(g, nb.machine)}:
