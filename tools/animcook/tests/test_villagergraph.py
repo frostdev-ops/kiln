@@ -9,6 +9,7 @@ import os
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -726,6 +727,16 @@ class States(Base):
         for n in ("a", "b", "d"):
             self.assertIn("cannot be a neighbour in the villagers' graph", by[n]["reason"])
         self.assertIn("no state of the villagers' graph has that name", by["c"]["reason"])
+
+    def test_room_is_given_out_in_mod_and_name_order_and_the_rest_are_named(self):
+        # room for one nested machine: 40 poses, as many as it holds are in, by name
+        most = A.MAX_GLOBAL
+        wrapped = PG.Graph(decode(self.combat)).wrapped
+        with mock.patch.object(PG, "MAX_COUNTED", PG.counted_nodes(wrapped) + 1):
+            out, rep, by = self.states({f"p{i:02d}": villager_state("Parry_FullBody", kind="pose") for i in range(40)})
+        self.assertEqual(sorted(n for n, s in by.items() if s["status"] == "live"), [f"p{i:02d}" for i in range(most)])
+        for i in range(most, 40):
+            self.assertIn("the villagers' graph is full", by[f"p{i:02d}"]["reason"])
 
     def test_refused_states_leave_the_combat_graph(self):
         out, rep, by = self.states({"c": villager_state("Nothing_At_All")})
