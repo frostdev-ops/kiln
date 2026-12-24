@@ -81,6 +81,48 @@ def state_cases(o, combat):
                   "rise": s("Parry_FullBody", kind="pose", timed=True)})
 
 
+def already_cases(o, vraw, praw, types=TV.TYPES, types_file=None, attack="Attack_st1_01", name=""):
+    """Rule 8: a copy that holds Kiln's moves already, as it is, with states of its own, and with a part of the moves gone."""
+    s = TV.villager_state
+    combat = VG.merge(vraw, praw, types)[0]
+    o.case(f"a copy that holds Kiln's moves{name}", combat, praw, types=types, types_file=types_file)
+    theirs = PG.merge(combat, types, [TV.mod_states({"cut": s(attack), "hail": s("Parry_FullBody", kind="pose")}, "a")[1]], TV.clip_facts, villagers=True)[0]
+    o.case(f"a copy that holds Kiln's moves and states of its own{name}", theirs, praw, types=types, types_file=types_file)
+    if name:
+        return o.state_case(f"into a copy that holds Kiln's moves and states of its own{name}", theirs, {"swing": s(attack), "guard": s("Block_FullBody")},
+                            types=types, types_file=types_file)
+    o.state_case("into a copy that holds Kiln's moves and states of its own", theirs, {"swing": s(attack), "guard": s("Block_FullBody")})
+    sprint = VG.merge(TV.Villager(with_sprint=True).raw(), praw, types)[0]
+    o.case("a copy that holds Kiln's moves, native sprint", sprint, praw)
+
+    def broken(what, change):
+        value = TV.decode(combat)
+        change(value, {n["value"]["id"]["value"]: n["value"] for n in value["nodeDefinitions"]})
+        value["usedInputIds"]["parameterIds"] = [{"value": x} for x in VG.used_rule([n["value"] for n in value["nodeDefinitions"]])]
+        assert o.case(f"a copy that holds Kiln's moves, {what}", TV.encode(value), praw)["graph"] == "off", what
+
+    def without(role):
+        def change(value, by):
+            value["nodeDefinitions"] = [n for n in value["nodeDefinitions"] if n["value"]["id"]["value"] != VG.node_id(role)]
+        return change
+
+    stun = lambda by: next(v for v in by.values() if v["type"] == "StateMachineState" and v["debugName"] == "Stun_FullBody")
+    machine = lambda by: by[VG.node_id("machine")]
+    for role in ("machine", "list", "layer"):
+        broken(f"without {role}", without(role))
+    broken("the wrapper out of Main", lambda value, by: next(v for v in by.values() if v["type"] == "StateMachine" and v["debugName"] == "Main")["states"].pop())
+    broken("an id off the list", lambda value, by: by[VG.node_id("list")]["values"].pop())
+    broken("the stun out of the machine", lambda value, by: machine(by)["states"].remove(stun(by)["id"]))
+    broken("the layer over nothing", lambda value, by: by[VG.node_id("layer")].update(layer=copy.deepcopy(by[VG.node_id("layer")]["base"])))
+    broken("the stun entered on another node", lambda value, by: next(e for e in machine(by)["globalTransitions"] if e["toState"] == stun(by)["id"]).update(
+        conditionNode={"value": VG.node_id("list")}))
+    changed = TV.decode(combat)  # its own walk: the combat moves are whole without Kiln's
+    for n in changed["nodeDefinitions"]:
+        if n["value"]["type"] == "SelectPoseByBool" and n["value"]["inputB"]["value"] == VG.node_id("walkrun.b"):
+            n["value"]["inputB"] = copy.deepcopy(next(x["value"]["id"] for x in changed["nodeDefinitions"] if x["value"]["type"] == "SampleAnimationClip"))
+    assert o.case("a copy that holds Kiln's moves and a walk of its own", TV.encode(changed), praw)["graph"] == "merged"
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", required=True, type=Path)
@@ -157,6 +199,7 @@ def main():
     s = TV.villager_state
     o.state_case("poses on the clock", VG.merge(numbered, praw, TV.TYPES)[0],
                  {"rise": s("Parry_FullBody", kind="pose", timed=True), "fall": s("Parry_FullBody", kind="pose", loop=False), "swing": s("Attack_st1_01")})
+    already_cases(o, vraw, praw)
     t = copy.deepcopy(TV.TYPES)
     rec = t.get(VG.GRAPH_TYPE)
     rec["fields"] = [f for f in rec["fields"] if f["name"] != "idParameters"]
@@ -177,6 +220,7 @@ def main():
                 "ride": s("SM_Main/Parry_FullBody", kind="pose", sync=True), "rise": s("Parry_FullBody", kind="pose", timed=True),
                 "sway": {"kind": "pose", "like": "Parry_FullBody", "villagers": True, "blend": {"input": "side", "clips": {"1": "x", "-1": "y"}}}},
                 types=types, types_file=tf)
+            already_cases(o, a.villager.read_bytes(), a.player.read_bytes(), types, tf, "Attack_Sword_Shield_01", ", the game's graphs")
             real += ", mods' states: " + ", ".join(f"{x['name']} {x['status']}" + (f" ({x['reason']})" if x["status"] != "live" else "")
                                                    for x in rep["states"])
     (a.out / "villager-cases.json").write_text(json.dumps({"cases": o.cases, "states": o.states}, indent=1))

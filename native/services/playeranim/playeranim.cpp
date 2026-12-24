@@ -839,7 +839,9 @@ void villager_locked() {
         return villager_off((g_vother ? other_copy(over) + " and " : std::string()) + "kiln.assets refused the merged villager graph (resource_put " +
                             std::to_string(rc) + ")");
     }
-    if (g_vother) PA_W("playeranim: villager graph: %s: Kiln's moves are merged into that copy, which is served with them", other_copy(over).c_str());
+    if (g_vother)
+        PA_W("playeranim: villager graph: %s: Kiln's moves are %s", other_copy(over).c_str(),
+             g_vreport.contains("already") ? "in that copy already" : "merged into that copy, which is served with them");
     g_vstate.store(KILN_PA_MERGED);
     g_vhash = g_vreport.value("graphHash", std::string(kZeroHash));
     g_ventered = std::move(r.entered);
@@ -854,7 +856,11 @@ void villager_publish() {
     const int32_t s = g_vstate.load();
     if (s == KILN_PA_MERGED) {
         const ojson& b = g_vreport["bytes"];
-        PA_I("playeranim: villager graph: %zu node(s) of the player's combat machines and harvest swing nested under %s (%zu entry ids), %llu -> %llu bytes, %.0f ms (merge %.1f, "
+        if (g_vreport.contains("already"))
+            PA_I("playeranim: villager graph: a copy with Kiln's moves in it (%zu entry ids), %llu -> %llu bytes, %.0f ms (merge %.1f, put %.1f), hash %s",
+                 g_vreport["entryIds"].get<size_t>(), b["before"].get<unsigned long long>(), b["after"].get<unsigned long long>(), g_vms + g_vput, g_vms, g_vput,
+                 g_vhash.c_str());
+        else PA_I("playeranim: villager graph: %zu node(s) of the player's combat machines and harvest swing nested under %s (%zu entry ids), %llu -> %llu bytes, %.0f ms (merge %.1f, "
              "put %.1f), hash %s",
              g_vreport["nodesAdded"].get<size_t>(), g_vreport["machine"].get<std::string>().c_str(), g_vreport["entryIds"].get<size_t>(),
              b["before"].get<unsigned long long>(), b["after"].get<unsigned long long>(), g_vms + g_vput, g_vms, g_vput, g_vhash.c_str());

@@ -311,6 +311,17 @@ bool villager_tests(const std::string& cases, const std::string& types_json) {
             g_voff_reason.rfind("mod othermod replaces the villagers' graph (402df515) and Kiln's moves don't fit it: ", 0) == 0 &&
             now.source == KILN_PA_SOURCE_MOD && now.mod == "othermod" && now.hash == graph_hash(villager_bin),
         "villager merge: a mod's copy they don't fit is served as it is, and the reason names the mod");
+    // a copy with Kiln's moves in it already (a cook's copy of the game's graph has them): served with them, not refused
+    villager_bin = case_file("a copy that holds Kiln's moves and states of its own", "villager");
+    logged.clear();
+    villager_start();
+    now = seen_villager();
+    say(!villager_bin.empty() && g_vstate == KILN_PA_MERGED && puts == 1 && put_bytes == villager_bin && t_villager_enters(hit) == 1 &&
+            now.source == KILN_PA_SOURCE_KILN && now.mod == "othermod" && g_vrow_text.find("mod othermod's copy") != std::string::npos,
+        "villager merge: a mod's copy that has Kiln's moves already keeps them");
+    say(logged.find("mod othermod replaces the villagers' graph (402df515): Kiln's moves are in that copy already") != std::string::npos &&
+            logged.find("nested under") == std::string::npos,
+        "villager merge: the log says that the copy had them");
     internals.registry_entry = nullptr;
     villager_bin = games;
     // the lab switch and the config switch fail closed
