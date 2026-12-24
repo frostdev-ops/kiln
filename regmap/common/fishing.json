@@ -1,0 +1,313 @@
+{
+  "regmap": 1,
+  "registry": "fishing",
+  "entries": {
+    "kind": "resources",
+    "sources": [
+      {
+        "resourceType": "keen::ecs::TemplateResource",
+        "name": "name",
+        "unnamed": "template_%.8s",
+        "key": "templates",
+        "withComponent": [
+          "Fishable",
+          "FishingSpot"
+        ]
+      },
+      {
+        "resourceType": "keen::fishing::FishSpawnTableResource",
+        "unnamed": "table_%.8s",
+        "nameFrom": "keen::ecs::FishingSpot.spawnTable",
+        "namePrefix": "table_"
+      }
+    ]
+  },
+  "rows": {
+    "kind": {
+      "paths": [
+        "Fishable",
+        "FishingSpot",
+        "keen::fishing::FishSpawnTableResource"
+      ],
+      "conv": "component",
+      "read": "now",
+      "backend": "none",
+      "values": {
+        "catch": "Fishable",
+        "spot": "FishingSpot",
+        "table": "keen::fishing::FishSpawnTableResource"
+      },
+      "evidence": "docs/re/fishing.md 1-2: catch templates carry keen::ecs::Fishable (18 templates), spot templates carry keen::ecs::FishingSpot (30 templates), and spawn tables are keen::fishing::FishSpawnTableResource (30 resources)"
+    },
+    "isFish": {
+      "resourceType": "keen::ecs::TemplateResource",
+      "paths": [
+        "Fishable.isFish"
+      ],
+      "conv": "bool",
+      "read": "now",
+      "backend": "none",
+      "evidence": "docs/re/fishing.md 1-2: Fishable.isFish (+0x00) distinguishes the 16 fish templates from TreasureContainer and TreasureContainer_Shoe"
+    },
+    "wait.min": {
+      "resourceType": "keen::ecs::TemplateResource",
+      "paths": [
+        "Fishable.minTimeUntilVisible"
+      ],
+      "conv": "time",
+      "read": "now",
+      "backend": "live",
+      "evidence": "docs/re/fishing.md 3: WaitForFish (state 16, server 0x1578d0 / client 0x39b840) reads Fishable.minTimeUntilVisible directly from the live template pointer on each cast"
+    },
+    "wait.max": {
+      "resourceType": "keen::ecs::TemplateResource",
+      "paths": [
+        "Fishable.maxTimeUntilVisible"
+      ],
+      "conv": "time",
+      "read": "now",
+      "backend": "live",
+      "evidence": "docs/re/fishing.md 3: WaitForFish (state 16, server 0x1578d0 / client 0x39b840) reads Fishable.maxTimeUntilVisible directly from the live template pointer on each cast"
+    },
+    "biteAttempts.min": {
+      "resourceType": "keen::ecs::TemplateResource",
+      "paths": [
+        "Fishable.minBiteAttempts"
+      ],
+      "conv": "int",
+      "read": "now",
+      "backend": "live",
+      "evidence": "docs/re/fishing.md 3: WaitForFish (state 16, server 0x1578d0 / client 0x39b840) reads Fishable.minBiteAttempts directly from the live template pointer on each cast"
+    },
+    "biteAttempts.max": {
+      "resourceType": "keen::ecs::TemplateResource",
+      "paths": [
+        "Fishable.maxBiteAttempts"
+      ],
+      "conv": "int",
+      "read": "now",
+      "backend": "live",
+      "evidence": "docs/re/fishing.md 3: WaitForFish (state 16, server 0x1578d0 / client 0x39b840) reads Fishable.maxBiteAttempts directly from the live template pointer on each cast"
+    },
+    "fights": {
+      "resourceType": "keen::ecs::TemplateResource",
+      "paths": [
+        "Fishable.fightsToPlay"
+      ],
+      "conv": "int",
+      "read": "now",
+      "backend": "live",
+      "evidence": "docs/re/fishing.md 3: WaitForFish reads Fishable.fightsToPlay from the live template pointer on each cast"
+    },
+    "endurance": {
+      "resourceType": "keen::ecs::TemplateResource",
+      "paths": [
+        "Fishable.endurance"
+      ],
+      "conv": "float",
+      "read": "now",
+      "backend": "live",
+      "evidence": "docs/re/fishing.md 3: WaitForFish reads Fishable.endurance from the live template pointer on each cast"
+    },
+    "power": {
+      "resourceType": "keen::ecs::TemplateResource",
+      "paths": [
+        "Fishable.power"
+      ],
+      "conv": "float",
+      "read": "now",
+      "backend": "live",
+      "evidence": "docs/re/fishing.md 3: WaitForFish reads Fishable.power from the live template pointer on each cast"
+    },
+    "speed": {
+      "resourceType": "keen::ecs::TemplateResource",
+      "paths": [
+        "Fishable.speed"
+      ],
+      "conv": "float",
+      "read": "now",
+      "backend": "live",
+      "evidence": "docs/re/fishing.md 3: WaitForFish reads Fishable.speed from the live template pointer on each cast"
+    },
+    "outbreak.min": {
+      "resourceType": "keen::ecs::TemplateResource",
+      "paths": [
+        "Fishable.minOutbreakDuration"
+      ],
+      "conv": "time",
+      "read": "now",
+      "backend": "live",
+      "evidence": "docs/re/fishing.md 3: WaitForFish reads Fishable.minOutbreakDuration from the live template pointer on each cast"
+    },
+    "outbreak.max": {
+      "resourceType": "keen::ecs::TemplateResource",
+      "paths": [
+        "Fishable.maxOutbreakDuration"
+      ],
+      "conv": "time",
+      "read": "now",
+      "backend": "live",
+      "evidence": "docs/re/fishing.md 3: WaitForFish reads Fishable.maxOutbreakDuration from the live template pointer on each cast"
+    },
+    "qteWindow": {
+      "resourceType": "keen::ecs::TemplateResource",
+      "paths": [
+        "Fishable.quickTimeEventTimeFrame"
+      ],
+      "conv": "time",
+      "read": "now",
+      "backend": "live",
+      "evidence": "docs/re/fishing.md 3: WaitForFish reads Fishable.quickTimeEventTimeFrame from the live template pointer on each cast"
+    },
+    "advancedMinigame": {
+      "resourceType": "keen::ecs::TemplateResource",
+      "paths": [
+        "Fishable.wantsAdvancedMinigame"
+      ],
+      "conv": "bool",
+      "read": "now",
+      "backend": "live",
+      "evidence": "docs/re/fishing.md 3: WaitForFish reads Fishable.wantsAdvancedMinigame from the live template pointer on each cast"
+    },
+    "catchCountFactor": {
+      "resourceType": "keen::ecs::TemplateResource",
+      "conv": "fishingCatchCount",
+      "read": "now",
+      "backend": "live",
+      "evidence": "docs/re/fishing.md 4: WaitForLootFish hardcodes count = 1 before InventoryTransaction::AddItem (server 0x158341, client 0x39c2b1); kiln.fishing applies the per-catch-template factor lazily at the handout call"
+    },
+    "spotRadius": {
+      "resourceType": "keen::ecs::TemplateResource",
+      "paths": [
+        "FishingSpot.radius"
+      ],
+      "conv": "float",
+      "read": "now",
+      "backend": "live",
+      "evidence": "docs/re/fishing.md 3: server_player_fishing reads FishingSpot.radius from the live template pointer when the float lands"
+    },
+    "spawnTable": {
+      "resourceType": "keen::ecs::TemplateResource",
+      "paths": [
+        "FishingSpot.spawnTable"
+      ],
+      "conv": "ref",
+      "read": "now",
+      "backend": "live",
+      "evidence": "docs/re/fishing.md 3: server_player_fishing copies FishingSpot.spawnTable (16-byte GUID) into ServerFishing.selectedSpawnTable when the float lands"
+    },
+    "fish": {
+      "resourceType": "keen::fishing::FishSpawnTableResource",
+      "paths": [
+        "fishEntries"
+      ],
+      "conv": "list",
+      "read": "now",
+      "backend": "boot",
+      "resize": true,
+      "sortBy": "item",
+      "evidence": "docs/re/fishing.md 3: ReadSpawnTable acquires FishSpawnTableResource via ResourceSystem per cast and SpawnTableRoll merges fishEntries with BaitItemSetup.fishBooster using a two-pointer scan requiring ascending item id order"
+    },
+    "fish[].item": {
+      "resourceType": "keen::fishing::FishSpawnTableResource",
+      "paths": [
+        "item"
+      ],
+      "conv": "ref",
+      "read": "now",
+      "backend": "boot",
+      "evidence": "docs/re/fishing.md 1 and 3: FishSpawnEntryResource.item (uint32 ItemId at +0x08)"
+    },
+    "fish[].weight": {
+      "resourceType": "keen::fishing::FishSpawnTableResource",
+      "paths": [
+        "weight"
+      ],
+      "conv": "float",
+      "read": "now",
+      "backend": "boot",
+      "evidence": "docs/re/fishing.md 1 and 3: FishSpawnEntryResource.weight (float at +0x00)"
+    },
+    "fish[].timeOfDay": {
+      "resourceType": "keen::fishing::FishSpawnTableResource",
+      "paths": [
+        "timeFrame"
+      ],
+      "conv": "enum",
+      "read": "now",
+      "backend": "boot",
+      "values": {
+        "allDay": "AllDay",
+        "day": "Day",
+        "night": "Night"
+      },
+      "evidence": "docs/re/fishing.md 1 and 3: FishSpawnEntryResource.timeFrame (FishSpawnTimeFrame: AllDay=0, Day=1, Night=2)"
+    },
+    "shoes": {
+      "resourceType": "keen::fishing::FishSpawnTableResource",
+      "paths": [
+        "shoeEntries"
+      ],
+      "conv": "list",
+      "read": "now",
+      "backend": "boot",
+      "resize": true,
+      "evidence": "docs/re/fishing.md 1 and 3: FishSpawnTableResource.shoeEntries (+0x08), rolled by SpawnTableRoll per cast"
+    },
+    "shoes[].item": {
+      "resourceType": "keen::fishing::FishSpawnTableResource",
+      "paths": [
+        "item"
+      ],
+      "conv": "ref",
+      "read": "now",
+      "backend": "boot",
+      "evidence": "docs/re/fishing.md 1 and 3: ShoeSpawnEntryResource.item (uint32 ItemId at +0x08)"
+    },
+    "shoes[].chance": {
+      "resourceType": "keen::fishing::FishSpawnTableResource",
+      "paths": [
+        "percentage"
+      ],
+      "conv": "float",
+      "read": "now",
+      "backend": "boot",
+      "evidence": "docs/re/fishing.md 1 and 3: ShoeSpawnEntryResource.percentage (float at +0x00)"
+    },
+    "shoes[].timeOfDay": {
+      "resourceType": "keen::fishing::FishSpawnTableResource",
+      "paths": [
+        "timeFrame"
+      ],
+      "conv": "enum",
+      "read": "now",
+      "backend": "boot",
+      "values": {
+        "allDay": "AllDay",
+        "day": "Day",
+        "night": "Night"
+      },
+      "evidence": "docs/re/fishing.md 1 and 3: ShoeSpawnEntryResource.timeFrame (FishSpawnTimeFrame: AllDay=0, Day=1, Night=2)"
+    },
+    "canSpawnTrash": {
+      "resourceType": "keen::fishing::FishSpawnTableResource",
+      "paths": [
+        "canSpawnTrash"
+      ],
+      "conv": "bool",
+      "read": "now",
+      "backend": "boot",
+      "evidence": "docs/re/fishing.md 1 and 3: FishSpawnTableResource.canSpawnTrash (+0x10), read by SpawnTableRoll per cast"
+    },
+    "trashChance": {
+      "resourceType": "keen::fishing::FishSpawnTableResource",
+      "paths": [
+        "trashEntry.percentage"
+      ],
+      "conv": "float",
+      "read": "now",
+      "backend": "boot",
+      "evidence": "docs/re/fishing.md 1 and 3: FishSpawnTableResource.trashEntry.percentage (+0x14), read by SpawnTableRoll per cast"
+    }
+  }
+}
