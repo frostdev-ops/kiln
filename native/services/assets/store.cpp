@@ -946,7 +946,8 @@ std::string resource_name(uint32_t type, const uint8_t* bytes, size_t size) {
         std::memcpy(&len, bytes + f.offset + 4, 4);
         const int64_t at = static_cast<int64_t>(f.offset) + rel;
         if (!rel || !len || len > 128 || at < 0 || static_cast<uint64_t>(at) + len > size) continue;
-        std::string name(reinterpret_cast<const char*>(bytes + at), len);
+        std::string name(len, '\0');
+        std::memcpy(name.data(), bytes + at, len);
         if (!name.back()) name.pop_back();
         for (char& c : name)
             if (static_cast<unsigned char>(c) < 0x20) c = '?';
