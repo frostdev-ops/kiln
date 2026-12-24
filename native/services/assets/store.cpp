@@ -357,11 +357,14 @@ constexpr size_t kReadsMax = 65536;  // only served copies of Kiln's count; a cl
 struct ReadCopy {
     const uint8_t* bytes = nullptr;  // never freed; null: the game's own copy, or no read
     size_t size = 0;
+    KilnOwner back = 0;  // its own owner took it back since: for that one's next put the copy beneath is the one read
+    const uint8_t* under = nullptr;
+    size_t under_size = 0;
 };
 thread_local std::unordered_map<Key, ReadCopy, KeyHash> t_reads;  // the Kiln copy this thread last read, per key
 void note_read(const Key& k, const uint8_t* copy, size_t size) {
     if (t_reads.size() >= kReadsMax) t_reads.clear();
-    t_reads[k] = {copy, size};
+    t_reads[k] = {copy, size, 0, nullptr, 0};
 }
 void forget_read(const Key& k) {  // the game's own copy was read: nearly every read, so no lookup without a note
     if (!t_reads.empty()) t_reads.erase(k);
@@ -1856,7 +1859,8 @@ static KilnResult resource_put(KilnOwner owner, const KilnAssetKey* key, const v
     t_changes.reset();
     if (flags & KILN_ASSET_PUT_PIN) forget_read(k);  // the only item of its key: composed over none
     if (own < 0 && (flags & KILN_ASSET_PUT_OVERRIDE) && !(flags & KILN_ASSET_PUT_PIN)) {
-        const ReadCopy read = take_read(k);
+        ReadCopy read = take_read(k);
+        if (read.back && read.back == owner) read = {read.under, read.under_size, 0, nullptr, 0};
         gen = composed_over_locked(owner, k, flags, read, &from, &over);
         if (over == kLostCopy) {  // it holds the bytes of a copy that is gone: said as such (log_gone)
             t_gone.push_back({k, read.bytes, read.size, owner, std::move(changes)});
@@ -1947,6 +1951,23 @@ KilnResult KILN_CALL op_vfx_resource_put(KilnOwner owner, KilnStr mod, const Kil
     return resource_put(owner, key, data, len, flags, mod.len ? std::string_view(mod.ptr, mod.len) : std::string_view{});
 }
 
+// An owner takes back its own copy, and this thread read that one: the owner's next put is composed over the copy beneath, not
+// over one that is gone. Another service that read it here holds changes that are taken back: its put is refused.
+void read_beneath_locked(KilnOwner owner, const Key& k) {
+    const auto note = t_reads.find(k);
+    const auto at = g_item_at.find(k);
+    if (note == t_reads.end() || at == g_item_at.end()) return;
+    ReadCopy& read = note->second;
+    for (size_t i : at->second) {
+        const ResItem& it = g_items[i];
+        if (it.owner != owner || it.size != read.size || (it.bytes != read.bytes && it.size && std::memcmp(it.bytes, read.bytes, it.size) != 0)) continue;
+        for (size_t j : at->second)
+            if (g_items[j].content == it.over) read.under = g_items[j].bytes, read.under_size = g_items[j].size;
+        read.back = owner;
+        return;
+    }
+}
+
 KilnResult op_resource_remove(KilnOwner owner, const KilnAssetKey* key) {
     if (!key) return KILN_ERR_INVALID_ARGUMENT;
     Key k;
@@ -1960,6 +1981,7 @@ KilnResult op_resource_remove(KilnOwner owner, const KilnAssetKey* key) {
              static_cast<unsigned long long>(owner), key_str(k).c_str(), static_cast<unsigned long long>(p->second));
         return KILN_ERR_UNAVAILABLE;
     }
+    read_beneath_locked(owner, k);
     const size_t n = g_items.size();
     g_items.erase(std::remove_if(g_items.begin(), g_items.end(),
                                  [&](const ResItem& it) { return it.owner == owner && it.key == k; }),

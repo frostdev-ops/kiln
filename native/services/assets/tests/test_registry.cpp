@@ -622,6 +622,20 @@ int main() {
         compose(content, item, "+body");
         store_remove_layer(gen1, ak(item), item_id);
         expect(item, "GAME-ITEM", "as the Gate's empty override does");
+        over(gen1, item, "WHOLE");
+        compose(content, item, "+body");
+        read(item);  // its own copy, by this thread
+        check(remove(content, item) == KILN_OK && put(content, item, "WHOLE+other", kComposed) == KILN_OK, "its own copy read, taken back and put anew");
+        expect(item, "WHOLE+other", "over the mod's copy again");
+        check(remove(gen1, item) == KILN_OK, "that mod's copy removed");
+        expect(item, "GAME-ITEM", "takes it along");
+        compose(content, item, "+body");
+        read(item);
+        check(remove(content, item) == KILN_OK && put(content, item, "GAME-ITEM+other", kComposed) == KILN_OK, "the same over the game's own copy");
+        expect(item, "GAME-ITEM+other", "served");
+        check(remove(content, item) == KILN_OK && put(skills, item, "GAME-ITEM+other+nodes", kComposed) == KILN_ERR_UNAVAILABLE,
+              "another service's copy made in the one taken back is refused");
+        expect(item, "GAME-ITEM", "and the game's own is served");
         clear();
     }
 
