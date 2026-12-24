@@ -62,7 +62,7 @@ while the graph does not enter a state on Sprint, Run entered by one global tran
 skeleton, an id of the copies the villager graph already uses, an entry id the villager graph already compares, no room left in
 `Main`, a field the merge writes that the reflection lacks, a graph that does not encode back to its own bytes, a merged graph
 that fails its checks, or kiln.assets refusing the put (another owner already overrides the villager graph): no merged graph, the
-game's is served, `anim.villager_states` is unavailable with the reason, and villager combat refuses every style.
+game's is served (that owner's copy where an override is the reason), `anim.villager_states` is unavailable with the reason, and villager combat refuses every style.
 
 **Cost:** about 25 ms of a boot (an optimized host build on the game's graphs: 24 ms), once. **Without bodies it costs nothing:** nothing is read, nothing is put, `anim.villager_states` is available ("no villager combat
 bodies in this start"). `kiln/config/playeranim.json`: `"villager": false` turns it off (policy), `"enabled": false` turns off

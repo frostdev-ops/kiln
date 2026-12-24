@@ -237,9 +237,22 @@ assets, never their bytes (they stay in the mods' files and in the blob catalog)
   load order. Among old mods nothing changes (the last registration, as before the Gate): old mods keep their bytes. A layer
   takes its mod's generation when it is registered: the mod's owner's as the Gate composes it (Kiln.Host's order,
   `declare_generation`; a hosted loader's package is 0); an assets.json entry its mod folder's `kiln.mod.json` (or
-  `native.json`); a Kiln service's layer for a mod (kiln.vfx's built VFX) that mod's; Kiln's own layers keep their place (0).
+  `native.json`); a Kiln service's layer for a mod (kiln.vfx's built VFX) that mod's; Kiln's own layers are 0, except the
+  composed ones below.
   The content catalog's served registration and the report's winner follow the same rule, and the conflict line says when a
   new-SDK layer sits above old-SDK ones.
+- **What Kiln composes into a resource** (since 0.2.0-dev.33.32). A Kiln service that reads the served copy, changes it and
+  puts it back (kiln.content's resource patches, restart registry fields and villager bodies, the quest pack, kiln.skills'
+  tree, kiln.worldtables, kiln.surfaces) takes the generation of the copy it read and is served right above it, so a mod's
+  whole copy does not hide those changes, whatever that mod's generation (before, a mod built for the Gate did). Composed
+  over the game's own copy it is generation 0, as before. It holds its source's bytes, so it goes with them: the mod removed
+  or unloaded, or its copy put again with other bytes, and Kiln's changes to that resource are served again from the next
+  start (kiln.log says so). A mod's whole copy put after Kiln's composed one is a later layer like any other: it is served
+  when it is of the same or a newer generation, and kiln.log says once that Kiln's changes are in it only if it was made
+  from the served copy.
+- **Two mods replacing one resource whole**: kiln.log names it once per start (type, its name where it has one, id), which
+  mod is served and which is not, in the words of the registry's conflict line; past 16 resources, one line that there are
+  more. Nothing is refused.
 - **Ids**: `game:<kind>/<resource id>[/<part>]` for what the game has (kinds: model, texture, material, sound, vfx, animation,
   impactProgram, icon, uiImage; `game:resource.<type hash>/<id>` for any other resource), `<mod>:...` for what a mod adds,
   `game:blob/<size>-<h0>-<h1>-<h2>` for a content blob, `<mod>:<kind>/<name>` for a reference a Kiln service declared (a

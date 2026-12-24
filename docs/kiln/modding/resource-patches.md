@@ -269,6 +269,16 @@ comes later in the load order is refused before the game starts, and the report 
 
 Paths are compared as the game reads them: case does not matter, `list[03]` is `list[3]`, and a trailing `.` is dropped.
 
+### A resource another mod replaces whole
+
+A patch is written into the copy Kiln serves. When a mod replaces that resource whole (`"mode": "override"` in
+`assets.json`, `Assets.Override`), the patch goes into the replacement and the game gets both (since 0.2.0-dev.33.32;
+before, the whole copy of a mod built for the Gate hid the patch). The patched copy is made of that mod's bytes, so it goes
+with them: when the mod is removed or unloaded, or puts other bytes, the patch is back at the next start. A whole copy put
+after the game's data was up comes after the patch was written: it is served as it is, and kiln.log says so. Two mods
+replacing one resource whole: one is served (a mod built for the Gate over one that was not, else the later one), and
+kiln.log and the launcher's Registry Conflicts name both ([assets.md](../services/assets.md)).
+
 ## What is checked, and when
 
 Before the game starts (a mistake here keeps your mod's boot content out, or stops the start when your mod says
