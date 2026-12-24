@@ -447,6 +447,22 @@ void named_in_a_struct_and_definitions() {
     pair_is(ITEM_REF, ITEM, G_NEW, 5, "one definition naming both");
     define("derived", "itemRef", G_TWO);
     pair_is(ITEM_REF, ITEM, G_TWO, idof(G_TWO), "a definition derived from it with another reference");
+    // one source for two code calls (an object written at one path, twice): the second call's reference takes its id again
+    const uint64_t first = next_code_seq();
+    auto call = [&](uint64_t seq, const std::string& path, const gjson& v) {
+        std::lock_guard lock(store_mutex());
+        apply_value(31, seq, KILN_GD_TEMPLATES, row, path, v, "mod c: one source", &errs);
+        after_changes();
+    };
+    call(first, "item", 5);
+    call(first, "itemRef", G_NEW);
+    pair_is(ITEM_REF, ITEM, G_NEW, 5, "one code call naming both");
+    call(next_code_seq(), "itemRef", G_TWO);
+    pair_is(ITEM_REF, ITEM, G_TWO, idof(G_TWO), "a later code call with the same source");
+    // the content sync's numbers are in the code band, one a path: its document's id stays all the same
+    call(kSyncSeq | 1, "item", 6);
+    call(kSyncSeq | 2, "itemRef", G_NEW);
+    pair_is(ITEM_REF, ITEM, G_NEW, 6, "the content sync's id before its reference");
     check(errs.empty(), "no errors");
     clean();
 }

@@ -743,10 +743,13 @@ bool resolve_beside_id(const GRegistry& R, uint32_t section, const GEntry& e, co
     return false;
 }
 
-// Whether owner's layer on the id at addr is one a rule named itself (source: only by that rule; nullptr: by any of its).
-bool named_id(KilnOwner owner, uintptr_t addr, const std::string* source) {
+// Whether owner's layer on the id at addr is one a rule named itself. source: the rule writing the reference (nullptr, a reset:
+// any of the owner's); a pack's, a definition's or the content sync's rule is its source, a code write also its call (seq): a
+// later call with the same words is a later write.
+bool named_id(KilnOwner owner, uintptr_t addr, uint64_t seq, const std::string* source) {
     const auto it = g_named_ids.find({owner, addr});
     if (it == g_named_ids.end() || (source && it->second.source != *source)) return false;
+    if (source && (seq & kCodeSeq) && !is_sync_seq(seq) && it->second.seq != seq) return false;
     Slot slot;
     return store_slot_copy(addr, &slot) &&
            std::any_of(slot.layers.begin(), slot.layers.end(), [&](const Layer& l) { return l.owner == owner && l.seq == it->second.seq; });
@@ -928,7 +931,7 @@ uint32_t apply_value(KilnOwner owner, uint64_t seq, uint32_t section, const GEnt
         std::string id_path;
         Field idf;
         uintptr_t ia = 0;
-        if (f.ref && resolve_beside_id(R, section, e, r, f, &id_path, &idf, &ia) && !named_id(owner, ia, reset ? nullptr : &source)) {
+        if (f.ref && resolve_beside_id(R, section, e, r, f, &id_path, &idf, &ia) && !named_id(owner, ia, seq, reset ? nullptr : &source)) {
             if (reset) {
                 store_drop(owner, ia);
             } else {
@@ -968,7 +971,7 @@ bool reset_path(KilnOwner owner, uint32_t section, const GEntry& e, const std::s
                 std::string id_path;
                 Field idf;
                 uintptr_t ia = 0;
-                if (f.ref && resolve_beside_id(R, section, e, r, f, &id_path, &idf, &ia) && !named_id(owner, ia, nullptr))
+                if (f.ref && resolve_beside_id(R, section, e, r, f, &id_path, &idf, &ia) && !named_id(owner, ia, 0, nullptr))
                     any = store_drop(owner, ia) || any;
                 continue;
             }
