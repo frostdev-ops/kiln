@@ -895,7 +895,9 @@ void before_load(void* T) {
             SW("a skill tree reads resource %s, not %s: left alone", guid_str(guid).c_str(), guid_str(g_key_guid).c_str());
             return;
         }
-        if (!g_vanilla.empty() && g_builds == 0 && std::memcmp(g_vanilla_guid, guid, 16) != 0) g_vanilla.clear();  // read early by another GUID
+        // Read again here before a build while nothing of Kiln's is served: kiln.assets puts a build above the mod's whole copy it
+        // was made from only when the putting thread read that copy (an early read is another thread's, or another GUID's).
+        if (!g_served && (g_builds == 0 || g_dirty)) g_vanilla.clear();
         if (g_vanilla.empty()) {
             KilnAssetKey key{};
             std::memcpy(key.guid, guid, 16);
