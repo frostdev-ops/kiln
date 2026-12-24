@@ -8,8 +8,9 @@ using System.Text.Json.Serialization;
 
 namespace Kiln;
 
-/// <summary>A hair style: a <see cref="WornLook"/> on the head. A morph target named <c>Female</c> is its shape on a female head, and <c>Hat</c> and <c>Hood</c> the cut the game
-/// raises under a hat or a hood. It is worn through <see cref="Barber.Wear(EntityId, BlockHandle)"/>.</summary>
+/// <summary>A hair style: a <see cref="WornLook"/> on the head. A morph target named <c>Female</c> is its shape on a female head, <c>Hat</c> and <c>Hood</c> the cut the game
+/// raises under a hat or a hood, and (since 1.0) <c>Jaw01</c>..<c>Jaw16</c> its shape on each of the game's jaw shapes; <see cref="WornLook.Variants"/> take the same flags for whole models.
+/// It is worn through <see cref="Barber.Wear(EntityId, BlockHandle)"/>.</summary>
 public sealed record HairBlock : IBlock, ITweakable
 {
     /// <summary>The hair style's name, as players read it on its item. Required.</summary>

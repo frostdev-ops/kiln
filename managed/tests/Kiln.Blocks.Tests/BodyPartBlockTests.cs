@@ -68,7 +68,7 @@ public sealed class BodyPartBlockTests
         var mod = NewMod("bp-gltf", "mod");
         try
         {
-            // Chest allows Female variant, Hides and Fits; refuses Hat/Hood/Jaw01 variants.
+            // Chest allows Female and Jaw01..Jaw16 variants, Hides and Fits; refuses Hat/Hood variants.
             var chest = new BodyPartBlock
             {
                 Name = "Runic Torso",

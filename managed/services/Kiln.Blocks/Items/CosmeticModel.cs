@@ -178,7 +178,7 @@ public sealed record WornLook : IBlock
     public string? Female { get; init; }
 
     /// <summary>Whole models for what the character wears or is: <c>[Fit.Shield] = "models/coat-shield.glb"</c>, <c>[Fit.Female | Fit.Tight] = …</c>. The most specific one that applies is drawn, and
-    /// <see cref="Model"/> otherwise. Which flags a slot looks at is the game's: the head and feet only <see cref="Fit.Female"/>.</summary>
+    /// <see cref="Model"/> otherwise. Which flags a slot looks at is the game's: armour head and feet only <see cref="Fit.Female"/>; body parts also <c>Jaw01</c>..<c>Jaw16</c> (since 1.0).</summary>
     [JsonConverter(typeof(FitVariantsConverter))]
     public IDictionary<Fit, string> Variants { get; init; } = new Dictionary<Fit, string>();
 
