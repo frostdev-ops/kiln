@@ -192,6 +192,41 @@ void test_no_jaw_bit_or_empty_list_or_null() {
     assert(!kbm::select_jaw_variant(l, live_ops(), reinterpret_cast<uintptr_t>(brow.data()), kFemale, 2, out));
     assert(!kbm::select_jaw_variant(l, live_ops(), reinterpret_cast<uintptr_t>(empty.data()), kJaw03, 2, out));
     assert(!kbm::select_jaw_variant(l, live_ops(), 0, kJaw03, 2, out));
+
+    // Intentional zero-GUID Jaw variant (hides part for a specific jaw shape) still matches and writes all zeros.
+    FakeVm zero_vm{};
+    zero_vm.mask = kJaw03;
+    auto hide_jaw = make_item({zero_vm});
+    std::memset(out, 0x99, sizeof out);
+    assert(kbm::select_jaw_variant(l, live_ops(), reinterpret_cast<uintptr_t>(hide_jaw.data()), kJaw03, 2, out));
+    for (uint8_t b : out) assert(b == 0);
+}
+
+void test_bad_blob_rel_and_bounds() {
+    const auto l = test_layout();
+    // Construct a header whose rel points into the low null-guard page (< 0x10000); copy_in must never be called on it.
+    struct BadReader {
+        uintptr_t hdr_addr;
+        int32_t rel;
+        uint32_t count;
+        int entry_reads = 0;
+        static bool read(uintptr_t addr, void* dst, size_t n, void* user) {
+            auto* r = static_cast<BadReader*>(user);
+            if (addr == r->hdr_addr && n == 8) {
+                std::memcpy(dst, &r->rel, 4);
+                std::memcpy(static_cast<uint8_t*>(dst) + 4, &r->count, 4);
+                return true;
+            }
+            ++r->entry_reads;
+            return false;
+        }
+    };
+    const uintptr_t fake_item = 0x20000;
+    BadReader r{fake_item + l.visual_models_off, -static_cast<int32_t>(0x18000), 1};
+    const kbm::ReadOps ops{&BadReader::read, &r};
+    uint8_t out[16]{};
+    assert(!kbm::select_jaw_variant(l, ops, fake_item, kJaw03, 2, out));
+    assert(r.entry_reads == 0);
 }
 
 }  // namespace
@@ -202,6 +237,7 @@ int main() {
     test_mod_eyebrow_and_body_jaw_variants();
     test_mod_hair_combines_hat_hood_and_jaw();
     test_no_jaw_bit_or_empty_list_or_null();
+    test_bad_blob_rel_and_bounds();
     std::printf("body-masks: PASS\n");
     return 0;
 }

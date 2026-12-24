@@ -14,6 +14,8 @@ namespace kbm {
 inline constexpr uint32_t kMaxVisualModels = 512;
 // kiln-game-value: not a game value: 16-byte UUID size
 inline constexpr size_t kGuidBytes = 16;
+// kiln-game-value: not a game value: Win64 null-guard page floor
+inline constexpr uintptr_t kMinUserAddr = 0x10000;
 
 // All offsets, strides, slot indices and bitmasks resolved from sigdb + kiln.types at on_ready.
 struct BodyMaskLayout {
@@ -63,7 +65,7 @@ inline uint32_t base_slot_mask(const BodyMaskLayout& l, uint8_t visual_slot) noe
 // Returns true and writes the matched 16-byte GUID into out_model when an entry matched; returns false (leaving the game's
 // original choice untouched) for every vanilla item, every mod item without Jaw variants, and when no entry matches want.
 inline bool select_jaw_variant(const BodyMaskLayout& l, const ReadOps& ops, uintptr_t item, uint32_t blend_mask,
-                               uint8_t visual_slot, uint8_t out_model[kGuidBytes]) noexcept {
+                               uint8_t visual_slot, uint8_t out_model[kGuidBytes]) {
     if (!ops.copy_in || !item || !is_expanded_body_slot(l, visual_slot)) return false;
     if ((blend_mask & l.jaw_mask) == 0) return false;
 
@@ -76,8 +78,10 @@ inline bool select_jaw_variant(const BodyMaskLayout& l, const ReadOps& ops, uint
     if (hdr.count == 0 || hdr.rel == 0 || hdr.count > kMaxVisualModels) return false;
 
     const int64_t base_signed = static_cast<int64_t>(hdr_addr) + static_cast<int64_t>(hdr.rel);
-    if (base_signed <= 0) return false;
+    if (base_signed < static_cast<int64_t>(kMinUserAddr)) return false;
     const uintptr_t base = static_cast<uintptr_t>(base_signed);
+    const uintptr_t array_bytes = static_cast<uintptr_t>(hdr.count) * static_cast<uintptr_t>(l.vm_stride);
+    if (base > UINTPTR_MAX - array_bytes) return false;
 
     // First check whether this item declares ANY Jaw variant at all. Vanilla items never do (except Beard, skipped above),
     // so they exit here untouched and can never miss their {Female} or {Hat}/{Hood} models.

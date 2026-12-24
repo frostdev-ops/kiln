@@ -32,6 +32,6 @@ for job in "${jobs[@]}"; do wait "$job"; done
 "$cxx" "${flags[@]}" "${objects[@]}" -o "$out/ready-test"
 for scenario in late early fault held symbols reorder midway server host joined rejoined busy unasked broken \
     once once_still once_unposed once_prop once_refused once_off once_early once_full once_returns once_bones once_crowd \
-    once_slow once_blind; do
+    once_slow once_blind body_masks; do
     "$out/ready-test" "$scenario"
 done

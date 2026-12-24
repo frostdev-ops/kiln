@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: MIT
 // gate: binder visuals (client body-slot Jaw01..Jaw16 mask extension on SelectEquipmentModel and GetSlotBlendShapeMask)
-// gate: raw-function hooks visuals/SelectEquipmentModel and visuals/GetSlotBlendShapeMask via kiln::RawHook (no gameFunctions registry ids assigned)
+// gate: raw-function hooks visuals/SelectEquipmentModel and visuals/GetSlotBlendShapeMask via kiln.hooks raw_detour (no gameFunctions registry ids assigned)
 // Enables Jaw01..Jaw16 head-shape morph targets and look.variants on BodyPartSlot.EyeBrow and all other humanoid body
 // slots (0..body_last, excluding Beard which already has them in vanilla). Both world rendering (body/EquipmentWorker)
-// and in-game previews (preview/AppearancePrefix, preview/Update) go through these two functions. Vanilla items never
-// declare Jaw variants in visualModels, so SelectEquipmentModel's hook leaves every vanilla item untouched.
+// and in-game previews (preview/AppearancePrefix, preview/Update) go through these two functions. Both hooks stay
+// uninstalled until at least one entity has an active custom hair or body-part item override in kiln.visuals, and are
+// revoked when none remain. Even while armed, vanilla items never declare Jaw variants in visualModels so
+// SelectEquipmentModel's hook leaves every vanilla item untouched.
 #include <windows.h>
 
 #include <atomic>
@@ -28,19 +30,38 @@ namespace kbm {
 namespace {
 
 constexpr char kRow[] = "visuals.body_masks";
-// kiln-game-value: not a game value: Win64 null-guard page floor
-constexpr uintptr_t kMinUserAddr = 0x10000;
+constexpr uint32_t kFaultSelect = 1;
+constexpr uint32_t kFaultMask = 2;
 
 const KilnApi* g_api = nullptr;
 KilnOwner g_owner = 0;
 const KilnCapsApi* g_caps = nullptr;
 
+// Written once in body_masks_ready() before hooks can ever be armed; read lock-free by worker threads after g_active acquire.
 BodyMaskLayout g_layout;
-std::atomic<bool> g_ready{false};
-std::atomic<bool> g_faulted{false};
-std::mutex g_mu;
-kiln::RawHook g_select_hook;
-kiln::RawHook g_mask_hook;
+// Continuation pointers written once by the first raw_detour before the link enters the chain; revived links keep the same
+// continuation stub, so subsequent re-arms never mutate these pointers while a worker thread may still be in flight.
+void* g_select_orig = nullptr;
+void* g_mask_orig = nullptr;
+
+std::atomic<bool> g_active{false};
+std::atomic<uint32_t> g_fault_code{0};
+
+// Heap-allocated so static destruction at DLL unload never races hooked game worker threads.
+struct MaskState {
+    std::mutex mu;
+    bool can_arm = false;
+    bool armed = false;
+    bool said_armed = false;
+    bool reported_fault = false;
+    uintptr_t sel_addr = 0;
+    uintptr_t mask_addr = 0;
+    const KilnHooksApi* hooks = nullptr;
+    KilnHandle sel_handle = 0;
+    KilnHandle mask_handle = 0;
+    KilnHandle pre_sub = 0;
+};
+MaskState& g_state = *new MaskState();
 
 KilnStr ks(const char* s) { return KilnStr{s, s ? std::strlen(s) : 0}; }
 
@@ -185,23 +206,31 @@ bool resolve_layout(const KilnTypesApi* types, BodyMaskLayout* out, std::string*
     return true;
 }
 
-bool live_copy_in(uintptr_t addr, void* dst, size_t n, void*) {
+// Called inside guarded_select_post's __try frame: direct memcpy on Win64 avoids nested noinline SEH frames per entry
+// and lets a real access violation reach __except to trip record_fault(). Host tests delegate to kvis::seh::copy_in
+// so fault injection works without SIGSEGV.
+bool guarded_copy_in(uintptr_t addr, void* dst, size_t n, void*) {
     if (addr < kMinUserAddr || !dst) return false;
+#ifdef _WIN32
+    std::memcpy(dst, reinterpret_cast<const void*>(addr), n);
+    return true;
+#else
     return kvis::seh::copy_in(addr, dst, n);
+#endif
 }
 
-void on_fault(const char* what) {
-    if (g_faulted.exchange(true, std::memory_order_acq_rel)) return;
-    g_ready.store(false, std::memory_order_release);
-    logf(KILN_LOG_WARN, "visuals: %s; body-slot Jaw01..Jaw16 masks fall back to vanilla", what);
-    report(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, what);
+// Worker-thread fault path: lock-free, no logging and no kiln.caps report on the game's equipment worker thread.
+void record_fault(uint32_t code) noexcept {
+    uint32_t expected = 0;
+    g_fault_code.compare_exchange_strong(expected, code, std::memory_order_acq_rel, std::memory_order_relaxed);
+    g_active.store(false, std::memory_order_release);
 }
 
 int guarded_select_post(void* out, const void* item, uint32_t blend_mask, uint8_t visual_slot) noexcept {
     __try {
         auto* bytes = static_cast<uint8_t*>(out);
         if (bytes[g_layout.result_ok_off] == 0) return 0;
-        const ReadOps ops{&live_copy_in, nullptr};
+        const ReadOps ops{&guarded_copy_in, nullptr};
         uint8_t model[kGuidBytes]{};
         if (select_jaw_variant(g_layout, ops, reinterpret_cast<uintptr_t>(item), blend_mask, visual_slot, model)) {
             std::memcpy(bytes, model, kGuidBytes);
@@ -222,19 +251,58 @@ int guarded_mask_post(uint32_t* out, uint8_t visual_slot) noexcept {
 }
 
 void* hk_select_equipment_model(void* out, const void* item, uint32_t blend_mask, uint8_t visual_slot) {
-    void* ret = g_select_hook.call<void*>(out, item, blend_mask, visual_slot);
-    if (!g_ready.load(std::memory_order_acquire) || g_faulted.load(std::memory_order_relaxed)) return ret;
+    void* (*orig)(void*, const void*, uint32_t, uint8_t) = nullptr; std::memcpy(&orig, &g_select_orig, sizeof orig);
+    void* ret = orig(out, item, blend_mask, visual_slot);
+    if (!g_active.load(std::memory_order_acquire)) return ret;
+    if (!is_expanded_body_slot(g_layout, visual_slot) || (blend_mask & g_layout.jaw_mask) == 0) return ret;
     if (reinterpret_cast<uintptr_t>(out) < kMinUserAddr || reinterpret_cast<uintptr_t>(item) < kMinUserAddr) return ret;
-    if (guarded_select_post(out, item, blend_mask, visual_slot) < 0) on_fault("SelectEquipmentModel hook faulted");
+    if (guarded_select_post(out, item, blend_mask, visual_slot) < 0) record_fault(kFaultSelect);
     return ret;
 }
 
 uint32_t* hk_get_slot_blend_shape_mask(uint32_t* out, uint8_t visual_slot, uint32_t item_hide_mask) {
-    uint32_t* ret = g_mask_hook.call<uint32_t*>(out, visual_slot, item_hide_mask);
-    if (!g_ready.load(std::memory_order_acquire) || g_faulted.load(std::memory_order_relaxed)) return ret;
-    if (reinterpret_cast<uintptr_t>(out) < kMinUserAddr) return ret;
-    if (guarded_mask_post(out, visual_slot) < 0) on_fault("GetSlotBlendShapeMask hook faulted");
+    uint32_t* (*orig)(uint32_t*, uint8_t, uint32_t) = nullptr; std::memcpy(&orig, &g_mask_orig, sizeof orig);
+    uint32_t* ret = orig(out, visual_slot, item_hide_mask);
+    if (!g_active.load(std::memory_order_acquire)) return ret;
+    if (!is_expanded_body_slot(g_layout, visual_slot) || reinterpret_cast<uintptr_t>(out) < kMinUserAddr) return ret;
+    if (guarded_mask_post(out, visual_slot) < 0) record_fault(kFaultMask);
     return ret;
+}
+
+void revoke_hooks_locked() {
+    g_active.store(false, std::memory_order_release);
+    if (g_state.hooks && g_state.hooks->revoke) {
+        if (g_state.sel_handle) g_state.hooks->revoke(g_state.sel_handle);
+        if (g_state.mask_handle) g_state.hooks->revoke(g_state.mask_handle);
+    }
+    g_state.sel_handle = 0;
+    g_state.mask_handle = 0;
+    g_state.armed = false;
+}
+
+// Control-thread fault drain: revokes both hooks and reports the fault once, unlocked.
+void drain_fault() {
+    const uint32_t code = g_fault_code.load(std::memory_order_acquire);
+    if (code == 0) return;
+    bool notify = false;
+    {
+        std::lock_guard lk(g_state.mu);
+        if (!g_state.reported_fault) {
+            g_state.reported_fault = true;
+            g_state.can_arm = false;
+            revoke_hooks_locked();
+            notify = true;
+        }
+    }
+    if (!notify) return;
+    const char* what =
+        code == kFaultSelect ? "SelectEquipmentModel hook faulted" : "GetSlotBlendShapeMask hook faulted";
+    logf(KILN_LOG_WARN, "visuals: %s; body-slot Jaw01..Jaw16 masks fall back to vanilla", what);
+    report(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, what);
+}
+
+void KILN_CALL on_client_pre(const KilnTickInfo*, void*) {
+    if (g_fault_code.load(std::memory_order_relaxed) != 0) drain_fault();
 }
 
 }  // namespace
@@ -266,6 +334,11 @@ void body_masks_ready(const KilnCapsApi* caps, const KilnTypesApi* types) {
                "visuals/SelectEquipmentModel or visuals/GetSlotBlendShapeMask unresolved");
         return;
     }
+    const KilnHooksApi* hooks = kiln::hooks_v2(g_api);
+    if (!hooks || !hooks->revoke) {
+        report(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING, "kiln.hooks v2 is unavailable");
+        return;
+    }
     std::string why;
     BodyMaskLayout layout{};
     if (!resolve_layout(types, &layout, &why)) {
@@ -274,36 +347,104 @@ void body_masks_ready(const KilnCapsApi* caps, const KilnTypesApi* types) {
         return;
     }
 
-    std::lock_guard lk(g_mu);
-    g_layout = layout;
-    if (!g_select_hook.install(g_api, g_owner, sel_addr, reinterpret_cast<void*>(&hk_select_equipment_model),
-                               "visuals/SelectEquipmentModel")) {
-        const std::string err = g_select_hook.error() ? g_select_hook.error() : "SelectEquipmentModel hook failed";
-        report(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, err);
-        logf(KILN_LOG_WARN, "visuals: SelectEquipmentModel hook failed (%s); body-slot Jaw masks inactive", err.c_str());
-        return;
+    KilnHandle pre_sub = 0;
+    if (g_api->subscribe_world_tick) {
+        (void)g_api->subscribe_world_tick(g_owner, KILN_WORLD_CLIENT, KILN_TICK_PRE, &on_client_pre, nullptr, &pre_sub);
     }
-    if (!g_mask_hook.install(g_api, g_owner, mask_addr, reinterpret_cast<void*>(&hk_get_slot_blend_shape_mask),
-                             "visuals/GetSlotBlendShapeMask")) {
-        const std::string err = g_mask_hook.error() ? g_mask_hook.error() : "GetSlotBlendShapeMask hook failed";
-        g_select_hook.revoke();
-        report(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, err);
-        logf(KILN_LOG_WARN, "visuals: GetSlotBlendShapeMask hook failed (%s); body-slot Jaw masks inactive", err.c_str());
-        return;
+    {
+        std::lock_guard lk(g_state.mu);
+        g_layout = layout;
+        g_state.sel_addr = sel_addr;
+        g_state.mask_addr = mask_addr;
+        g_state.hooks = hooks;
+        g_state.pre_sub = pre_sub;
+        g_state.can_arm = true;
+        g_state.armed = false;
+        g_state.reported_fault = false;
+        g_fault_code.store(0, std::memory_order_release);
+        g_active.store(false, std::memory_order_release);
     }
-    g_faulted.store(false, std::memory_order_release);
-    g_ready.store(true, std::memory_order_release);
-    report(KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, "");
+    report(KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE,
+           "ready on this build; hooks arm while a character wears a custom hair or body part");
     logf(KILN_LOG_INFO,
-         "visuals: body-slot Jaw01..Jaw16 masks active (SelectEquipmentModel 0x%llx, GetSlotBlendShapeMask 0x%llx)",
+         "visuals: body-slot Jaw01..Jaw16 masks ready (SelectEquipmentModel 0x%llx, GetSlotBlendShapeMask 0x%llx; lazy)",
          static_cast<unsigned long long>(sel_addr), static_cast<unsigned long long>(mask_addr));
 }
 
+void body_masks_sync(bool want) {
+    drain_fault();
+    std::string fail_err;
+    bool log_armed = false;
+    uintptr_t sel_addr = 0, mask_addr = 0;
+    {
+        std::lock_guard lk(g_state.mu);
+        const bool target = want && g_state.can_arm && g_fault_code.load(std::memory_order_acquire) == 0;
+        if (target == g_state.armed) return;
+        if (!target) {
+            revoke_hooks_locked();
+            return;
+        }
+        sel_addr = g_state.sel_addr;
+        mask_addr = g_state.mask_addr;
+        const KilnHooksApi* hooks = g_state.hooks;
+        KilnHookOrder sel_ord{};
+        sel_ord.size = sizeof sel_ord;
+        sel_ord.label = ks("visuals/SelectEquipmentModel");
+        void* sel_tmp = nullptr;
+        void** sel_orig_out = g_select_orig ? &sel_tmp : &g_select_orig;
+        const KilnResult rc1 = hooks->raw_detour(
+            g_owner, sel_addr, &sel_ord, reinterpret_cast<void*>(&hk_select_equipment_model), sel_orig_out,
+            &g_state.sel_handle);
+        if (rc1 != KILN_OK) {
+            g_state.sel_handle = 0;
+            g_state.can_arm = false;
+            fail_err = "SelectEquipmentModel hook failed (rc=" + std::to_string(static_cast<int>(rc1)) + ")";
+        } else {
+            KilnHookOrder mask_ord{};
+            mask_ord.size = sizeof mask_ord;
+            mask_ord.label = ks("visuals/GetSlotBlendShapeMask");
+            void* mask_tmp = nullptr;
+            void** mask_orig_out = g_mask_orig ? &mask_tmp : &g_mask_orig;
+            const KilnResult rc2 = hooks->raw_detour(
+                g_owner, mask_addr, &mask_ord, reinterpret_cast<void*>(&hk_get_slot_blend_shape_mask), mask_orig_out,
+                &g_state.mask_handle);
+            if (rc2 != KILN_OK) {
+                g_state.mask_handle = 0;
+                revoke_hooks_locked();
+                g_state.can_arm = false;
+                fail_err = "GetSlotBlendShapeMask hook failed (rc=" + std::to_string(static_cast<int>(rc2)) + ")";
+            } else {
+                g_active.store(true, std::memory_order_release);
+                g_state.armed = true;
+                if (!g_state.said_armed) {
+                    g_state.said_armed = true;
+                    log_armed = true;
+                }
+            }
+        }
+    }
+    if (!fail_err.empty()) {
+        report(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, fail_err);
+        logf(KILN_LOG_WARN, "visuals: %s; body-slot Jaw masks inactive", fail_err.c_str());
+    } else if (log_armed) {
+        logf(KILN_LOG_INFO,
+             "visuals: body-slot Jaw01..Jaw16 masks armed (SelectEquipmentModel 0x%llx, GetSlotBlendShapeMask 0x%llx)",
+             static_cast<unsigned long long>(sel_addr), static_cast<unsigned long long>(mask_addr));
+    }
+}
+
 void body_masks_unload() {
-    g_ready.store(false, std::memory_order_release);
-    std::lock_guard lk(g_mu);
-    g_select_hook.revoke();
-    g_mask_hook.revoke();
+    g_active.store(false, std::memory_order_release);
+    KilnHandle pre_sub = 0;
+    {
+        std::lock_guard lk(g_state.mu);
+        g_state.can_arm = false;
+        revoke_hooks_locked();
+        pre_sub = g_state.pre_sub;
+        g_state.pre_sub = 0;
+    }
+    if (pre_sub && g_api && g_api->unsubscribe) (void)g_api->unsubscribe(pre_sub);
+    drain_fault();
 }
 
 }  // namespace kbm

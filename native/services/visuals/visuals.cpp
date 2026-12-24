@@ -748,6 +748,7 @@ void sync_body_hooks_locked(bool force_disarm) {
 void sync_visual_hooks(bool force_disarm = false) {
     std::lock_guard lk(g_subs.mu);
     sync_body_hooks_locked(force_disarm);
+    kbm::body_masks_sync(!force_disarm && g_subs.ready && g_store.body_mask_entities() > 0);
     const bool want = !force_disarm && g_subs.ready && g_store.active_count() > 0;
     if (want == g_subs.armed) return;
     if (!want) {

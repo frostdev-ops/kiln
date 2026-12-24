@@ -10,6 +10,7 @@ namespace kbm {
 
 void body_masks_init(const KilnApi* api, KilnOwner owner);
 void body_masks_ready(const KilnCapsApi* caps, const KilnTypesApi* types);
+void body_masks_sync(bool want);
 void body_masks_unload();
 
 }  // namespace kbm

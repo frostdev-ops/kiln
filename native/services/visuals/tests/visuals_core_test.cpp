@@ -2410,6 +2410,20 @@ void test_body_part_slots() {
     CHECK_EQ(store.set_batch(looks, batch, 4), KILN_OK);
     CHECK_EQ(store.body_color_entities(), 0u);
     CHECK_EQ(store.hair_color_entities(), 0u);
+    CHECK_EQ(store.body_mask_entities(), 1u);  // custom body-part ITEMs arm visuals.body_masks
+
+    // A second entity with only HIDE or Beard ITEM does not increment body_mask_entities; Hair ITEM does.
+    const uint32_t other = 9999;
+    KilnVisualOverride hide_brow = make_ov(other, KILN_VISUAL_BODY_EYEBROW, KILN_VISUAL_HIDE);
+    KilnVisualOverride beard_item = make_ov(other, KILN_VISUAL_BEARD, KILN_VISUAL_ITEM, 3001);
+    CHECK_EQ(store.set(mod, &hide_brow), KILN_OK);
+    CHECK_EQ(store.set(mod, &beard_item), KILN_OK);
+    CHECK_EQ(store.body_mask_entities(), 1u);
+    KilnVisualOverride hair_item = make_ov(other, KILN_VISUAL_HAIR, KILN_VISUAL_ITEM, 3002);
+    CHECK_EQ(store.set(mod, &hair_item), KILN_OK);
+    CHECK_EQ(store.body_mask_entities(), 2u);
+    CHECK_EQ(store.clear_entity(mod, other, 0), KILN_OK);
+    CHECK_EQ(store.body_mask_entities(), 1u);
 
     // Not valid yet: vanilla body slots stay intact.
     resolve(layout);

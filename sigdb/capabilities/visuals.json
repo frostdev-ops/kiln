@@ -641,7 +641,7 @@
         "native/services/visuals/body_masks_core.h:64"
       ],
       "confidence": "checked",
-      "note": "Since 1.0: client hooks on visuals/SelectEquipmentModel and visuals/GetSlotBlendShapeMask allowing Jaw01..Jaw16 morph targets and look.variants on BodyPartSlot.EyeBrow and all other humanoid body slots (0..body_last, excluding Beard which already has them in vanilla) for both world rendering and in-game previews; vanilla items without Jaw variants stay untouched."
+      "note": "Since 0.2.0-dev.33.34: client hooks on visuals/SelectEquipmentModel and visuals/GetSlotBlendShapeMask armed lazily while an entity has a custom hair or body-part item override in kiln.visuals (uninstalled without a user, revoked when none remain), allowing Jaw01..Jaw16 morph targets and look.variants on BodyPartSlot.EyeBrow and all other humanoid body slots (0..body_last, excluding Beard which already has them in vanilla) for both world rendering and in-game previews; vanilla items without Jaw variants stay untouched. Static proof on six client builds and host tests only; not yet run in a live client."
     },
     "kiln.internal.body_physics": {
       "kind": "service",
