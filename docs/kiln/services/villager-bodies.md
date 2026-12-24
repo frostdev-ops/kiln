@@ -94,6 +94,9 @@ One resource patch of his template, owned by the first mod that names him:
   brain fights only once a mod's order turns Combat on for him alone (kiln.creatures' per-creature features), so a body
   never fights by itself, also where a mod's order or Kiln's brain switch is not there.
 
+The body is written into the template Kiln serves, so a mod that replaces that template whole keeps the body (since
+0.2.0-dev.33.32, [assets.md](assets.md)); remove that mod and the body is back at the next start.
+
 His faction (the players' side), home, bed, routine, dialogue and every component of his own stay. No loot, no XP
 source, no fall, drowning or spawn-time components. Health and level are per villager and not saved: Kiln sets them again
 after a load. A world saved with bodies loads without the mod as plain villagers, and the other way round (lab,

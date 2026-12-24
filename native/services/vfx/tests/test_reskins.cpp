@@ -13,6 +13,7 @@
 #include <vector>
 #include "../cook/vfxcook.h"
 #include "services/kiln_assets.h"
+#include "services/kiln_assets_vfx.h"
 
 #define KV_I(...) ((void)0)
 #define KV_W(...) ((void)0)
@@ -37,6 +38,18 @@ static KilnResult KILN_CALL put(KilnOwner o, const KilnAssetKey* key, const void
     kvb::Guid g; std::memcpy(g.b, key->guid, 16);
     served[g] = o;
     return KILN_OK;
+}
+static std::map<kvb::Guid, std::string> served_for;
+static KilnResult KILN_CALL put_for(KilnOwner o, KilnStr mod, const KilnAssetKey* key, const void* d, size_t n, uint32_t flags) {
+    kvb::Guid g; std::memcpy(g.b, key->guid, 16);
+    served_for[g] = std::string(mod.ptr, mod.len);
+    return put(o, key, d, n, flags);
+}
+static const void* KILN_CALL service(KilnStr name, uint32_t version) {
+    static KilnAssetsVfxApi table{};
+    table.header = {sizeof table, KILN_ASSETS_VFX_VERSION};
+    table.resource_put = put_for;
+    return std::string(name.ptr, name.len) == KILN_ASSETS_VFX_SERVICE && version == 1 ? &table : nullptr;
 }
 static KilnResult KILN_CALL remove(KilnOwner o, const KilnAssetKey* key) {
     kvb::Guid g; std::memcpy(g.b, key->guid, 16);
@@ -69,6 +82,14 @@ int main(int argc, char** argv) {
     require(reskin_release_locked("first") == 0, "explicit unload is idempotent");
     require(reskin_release_locked("second") == 1 && served.empty(), "last unload restores original serving");
     require(reskin_owner_locked("first") == first && next_owner == 102, "reloads reuse serving owners");
+    require(served_for.empty(), "no table that names mods: kiln.assets' plain put");
+    api.service = service;
+    require(reskin_attach_locked("first", game, 8) && served[game] == first && served_for[game] == "first",
+            "kiln.assets is told whose reskin it is, so it stands where that mod's own copies stand");
+    require(reskin_attach_locked("second", game, 9) && reskin_release_locked("first") == 1 && served[game] == second && served_for[game] == "second",
+            "the standby's too");
+    require(reskin_release_locked("second") == 1 && served.empty(), "all released");
+    api.service = nullptr;
     owner_failure = true;
     require(!reskin_owner_locked("failed") && !g_reskin_owners.count("failed"), "failed owner allocation is never cached as global owner zero");
     owner_failure = false;

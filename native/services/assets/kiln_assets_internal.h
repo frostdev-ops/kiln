@@ -28,12 +28,24 @@
  * SoundResource it serves, KILN_ASSETS_SOUND_*. UNKNOWN: no sound Kiln serves a blob for (a game sound, a take of 1 s or
  * less), a start where Kiln cannot see the game's reads (the content file on disk), or a sound a reload gave other bytes after
  * its earlier ones were read (the game may play those). UNREAD: no read since the start: it cannot have been heard. Any thread.
+ *
+ * composed_by(key, mods, again) (appended in 0.2.0-dev.33.32; check header.size): a Kiln service that reads a served resource,
+ * changes it and puts it back says, right before that put and on its thread, whose changes the copy holds (mod ids, ", "
+ * between them): kiln.log names them when the copy goes with the mod's copy it was made from, or a mod's later whole copy
+ * covers it. KILN_ASSETS_AGAIN_*: when the service makes the changes again. Unsaid: the owner's mod, else the service. Never throws.
+ *
+ * serves(owner, key) (appended in 0.2.0-dev.33.32; check header.size): 1 while what the game gets for `key` is the copy this
+ * owner put. 0: it put none, a later copy covers it, or it went with the copy it was made from. A service that keeps what it
+ * read for its next build asks first: after a 1, its next put on this thread without a new read replaces that copy where it
+ * stands. Not a read (kiln_assets.h KILN_ASSET_PUT_GAME_LAYOUT): the next put compares as before.
+ * Any thread; takes the store's lock; never throws.
  */
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
 
 #include "kiln_api.h"
+#include "services/kiln_assets.h"
 
 #define KILN_ASSETS_INTERNAL_SERVICE "kiln.internal.assets"
 #define KILN_ASSETS_INTERNAL_VERSION 1u
@@ -42,6 +54,9 @@
 #define KILN_ASSETS_SOUND_UNREAD 1u
 #define KILN_ASSETS_SOUND_READ 2u
 #define KILN_ASSETS_SOUND_REFUSED 3u /* the game will refuse its bytes (kiln.log says why) */
+
+#define KILN_ASSETS_AGAIN_NEXT_START 0u
+#define KILN_ASSETS_AGAIN_NEXT_WORLD 1u
 
 #ifdef __cplusplus
 extern "C" {
@@ -53,6 +68,8 @@ typedef struct KilnAssetsInternalApi {
     uint32_t(KILN_CALL* carry_now)(const void* data, size_t offset, size_t length); /* 0.2.0-dev.32.14 */
     uint32_t(KILN_CALL* carry_scalars)(const void* data, size_t offset, size_t length, size_t stride, size_t count); /* 0.2.0-dev.32.14 */
     uint32_t(KILN_CALL* sound_take)(const uint8_t* sound_guid); /* 16 bytes; 0.2.0-dev.33.27 */
+    void(KILN_CALL* composed_by)(const KilnAssetKey* key, KilnStr mods, uint32_t again); /* KILN_ASSETS_AGAIN_*; 0.2.0-dev.33.32 */
+    uint32_t(KILN_CALL* serves)(KilnOwner owner, const KilnAssetKey* key); /* 0.2.0-dev.33.32 */
 } KilnAssetsInternalApi;
 
 #ifdef __cplusplus

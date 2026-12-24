@@ -140,6 +140,7 @@ lifetime:
 | Your mod unloads (`kiln mods unload`, a failed reload, a dependency unloading) | Takes the override off within a second. If another mod replaces the same material, the next one in the load order is served | `vfx: <mod>: material <name> no longer replaces <GUID> (the mod unloaded): the game draws its own material again from the next start` |
 | Your mod loads again | Serves it again (the first in the load order wins back its place) | `vfx: <mod>: material <name> replaces <GUID> again (the mod loaded again)` |
 | Two mods replace one material | The first in the load order draws; the second stands by and draws if the first unloads | `vfx: <second>: material <name>: another mod earlier in the load order replaces <GUID> already: that one draws (this one stands by, ...)` |
+| A mod replaces the same material whole in its `assets.json` or with `Assets.Override` | Kiln serves one of the two, by the rule for two mods' copies: a mod built for the Gate over one that is not, else the later one (before 0.2.0-dev.33.32 the reskin always lost to a mod built for the Gate) | `assets: two mods replace the whole resource ...` |
 | The GUID is not a material of this game | Refused against the original game material keys; mod-defined targets are also refused | `materials.<name>.replaces: not a material of this game build (mod-defined materials cannot be replaced)` |
 
 **What only changes at the next start.** The game reads every material once, when it starts, and keeps it. Taking the override off means
