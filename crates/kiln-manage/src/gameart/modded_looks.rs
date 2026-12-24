@@ -420,12 +420,13 @@ impl<'a> Models<'a> {
         };
         let mut e = base;
         if let Some(obj) = e.as_object_mut() {
-            let mut merged = self.by_guid.get(&guid).map(|(_, _, m)| m.clone()).unwrap_or_default();
-            for (k, val) in item_mats {
-                merged.insert(k.clone(), val.clone());
-            }
-            if !merged.is_empty() {
-                obj.insert("materials".into(), json!(merged));
+            let mats = if !item_mats.is_empty() {
+                Some(item_mats)
+            } else {
+                self.by_guid.get(&guid).map(|(_, _, m)| m).filter(|m| !m.is_empty())
+            };
+            if let Some(mats) = mats {
+                obj.insert("materials".into(), json!(mats));
             }
         }
         e
@@ -1264,15 +1265,17 @@ mod tests {
         let skin_guid = "00000000-0000-0000-0000-00000000b0d1";
         let face_guid = "00000000-0000-0000-0000-00000000fac3";
         let blank = glb(&json!({ "asset": { "version": "2.0" } }));
-        for name in ["brow", "brow_jaw3", "ears", "horns", "claws", "multi", "shared"] {
+        for name in ["brow", "brow_jaw3", "ears", "horns", "claws", "multi", "shared", "shared_hint"] {
             put(&dir.join(format!("models/{name}.glb")), &blank);
         }
-        // blocks/*.json gives `ears` its materials and gives `horns` one that assets/cook.json overrides
+        // blocks/*.json gives `ears` its materials and gives `horns` one that assets/cook.json overrides;
+        // `shared_override` gives `shared` a named hint that must NOT bleed into another block's own `worn.materials: {"*": ...}`
         put(&dir.join("blocks/parts.json"), serde_json::to_vec(&json!({
             "format": 1,
             "bodyParts": {
                 "ears": { "name": "Ears", "part": "eyeBrow", "look": { "model": "models/ears.glb", "materials": { "Skin": face_guid } } },
-                "horns": { "name": "Horns", "part": "head", "look": { "model": "models/horns.glb", "materials": { "*": face_guid } } }
+                "horns": { "name": "Horns", "part": "head", "look": { "model": "models/horns.glb", "materials": { "*": face_guid } } },
+                "shared_hint": { "name": "Shared Hint", "part": "hands", "look": { "model": "models/shared_hint.glb", "materials": { "Skin": face_guid } } }
             }
         })).unwrap().as_slice());
         // cook.json overrides `horns`
@@ -1305,7 +1308,9 @@ mod tests {
             "shared_a": { "items": [{ "guid": "10000006-0000-4000-8000-000000000006", "name": "Kiln_SharedA" }], "bodyPart": "Hands",
                 "worn": { "model": g("models/shared"), "materials": { "*": skin_guid } } },
             "shared_b": { "items": [{ "guid": "10000007-0000-4000-8000-000000000007", "name": "Kiln_SharedB" }], "bodyPart": "Hands",
-                "worn": { "model": g("models/shared") } }
+                "worn": { "model": g("models/shared") } },
+            "shared_own": { "items": [{ "guid": "10000008-0000-4000-8000-000000000008", "name": "Kiln_SharedOwn" }], "bodyPart": "Hands",
+                "worn": { "model": g("models/shared_hint"), "materials": { "*": skin_guid } } }
         } });
         put(&report_path(&game, id), serde_json::to_vec(&report).unwrap().as_slice());
         let out = root.join("out/modded");
@@ -1321,6 +1326,8 @@ mod tests {
         // item-level worn.materials does not leak through the per-model cache onto another block using the same glTF
         assert_eq!(item("shared_a")["model"]["materials"], json!({ "*": skin_guid }));
         assert!(item("shared_b")["model"].get("materials").is_none());
+        // item-level worn.materials replaces fallback per-model hints instead of merging under another block's named key
+        assert_eq!(item("shared_own")["model"]["materials"], json!({ "*": skin_guid }));
         let _ = std::fs::remove_dir_all(&root);
     }
 }
