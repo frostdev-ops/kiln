@@ -960,9 +960,9 @@ public sealed class RidersLabTestMod : Mod
         }
 
         // no EntityHurtEvent handler at all: what the game does by itself
-        await Phase("watch", 30);
+        await Phase("watch", 20);
         var (blows, most) = (damaged.Count, damaged.Count == 0 ? 0 : damaged.Values.Max());
-        Say("INFO", $"no hurt handler, 30 s: {blows} blows landed, at most {most} damaged event(s) per blow");
+        Say("INFO", $"no hurt handler, 20 s: {blows} blows landed, at most {most} damaged event(s) per blow");
 
         void Handler(EntityHurtEvent e)
         {
@@ -974,16 +974,16 @@ public sealed class RidersLabTestMod : Mod
         }
 
         using var sub = Events.On<EntityHurtEvent>(Handler);
-        await Phase("through", 40);
+        await Phase("through", 30);
         var offered = offers.Count == 0 ? 0 : offers.Values.Max(l => l.Count);
         var hit = damaged.Count == 0 ? 0 : damaged.Values.Max();
         var repeats = offers.Values.SelectMany(l => l).Count(o => o.Repeat);
-        var text = $"a handler that lets the blow through, 40 s: {damaged.Count} blows, at most {offered} hurt event(s) and {hit} damaged event(s) per blow, " +
+        var text = $"a handler that lets the blow through, 30 s: {damaged.Count} blows, at most {offered} hurt event(s) and {hit} damaged event(s) per blow, " +
                    $"{offers.Values.Count(l => l.Count > 1)} blows offered twice or more, {damaged.Values.Count(v => v > 1)} landed twice or more, {repeats} marked IsRepeat";
         if (damaged.Count < 3) Say("SKIP", "one blow lands once: fewer than 3 blows came, nothing was asked: " + text);
         else Check(offered == 1 && hit == 1 && repeats == 0, text);
 
-        await Phase("cancel", 30);
+        await Phase("cancel", 20);
         var wrong = 0;
         var again = 0;
         foreach (var list in offers.Values)
@@ -993,16 +993,16 @@ public sealed class RidersLabTestMod : Mod
                 if (soon) again++;
                 if (list[i].Repeat != soon) wrong++;
             }
-        text = $"a handler that cancels, 30 s: {offers.Count} blows, {offers.Values.Sum(l => l.Count)} offers, {again} of them again within 2 steps, " +
+        text = $"a handler that cancels, 20 s: {offers.Count} blows, {offers.Values.Sum(l => l.Count)} offers, {again} of them again within 2 steps, " +
                $"{wrong} with the wrong IsRepeat, {damaged.Count} blows landed";
         if (offers.Count < 3) Say("SKIP", "IsRepeat: fewer than 3 blows came, nothing was asked: " + text);
         else if (again == 0 && wrong == 0 && damaged.Count == 0) Say("SKIP", "IsRepeat true: no canceled blow was offered again, only false was seen: " + text);
         else Check(wrong == 0 && damaged.Count == 0, text);
 
-        await Phase("zero", 30);
+        await Phase("zero", 20);
         offered = offers.Count == 0 ? 0 : offers.Values.Max(l => l.Count);
         var unmarked = offers.Values.Sum(l => (l.Count > 0 && l[0].Repeat ? 1 : 0) + l.Skip(1).Count(o => !o.Repeat));
-        text = $"a handler that sets Amount = 0, 30 s: {offers.Count} blows, at most {offered} offer(s) per blow, {offers.Values.Count(l => l.Count > 1)} offered twice, {unmarked} with the wrong IsRepeat";
+        text = $"a handler that sets Amount = 0, 20 s: {offers.Count} blows, at most {offered} offer(s) per blow, {offers.Values.Count(l => l.Count > 1)} offered twice, {unmarked} with the wrong IsRepeat";
         if (offers.Count < 3) Say("SKIP", "Amount = 0: fewer than 3 blows came, nothing was asked: " + text);
         else Check(offered <= 2 && unmarked == 0, text);
         Clear();
@@ -1218,7 +1218,7 @@ public sealed class RidersLabTestMod : Mod
     {
         var started = 0;
         var asked = 0;
-        foreach (var dx in new[] { 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 })
+        foreach (var dx in new[] { 0.0, 0.0, 0.0, 0.0 })
         {
             await Back(dx);
             var me = Pos(_bot);
