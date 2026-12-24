@@ -39,6 +39,7 @@
 #include "../../core/src/gate_schema.g.h"
 #include "../../core/src/services/boot_author_internal.h"
 #include "../../core/src/services/client_gate.h"
+#include "../assets/kiln_assets_internal.h"
 #include "../types/scan.h"
 #include "kiln_api.h"
 #include "merge.h"
@@ -101,7 +102,8 @@ std::vector<uint32_t> g_creature_timed;  // the states of the served ones that a
 // What came of it.
 ojson g_report;
 std::vector<State> g_states;  // by mod id, then name
-std::string g_hash = kZeroHash;
+std::string g_hash = kZeroHash;  // of the merge, the same on both sides (graph_hash)
+std::string g_served, g_vserved;  // of the bytes kiln.assets was given: another one where this side cannot count a timed pose's clock
 const char* g_hash_kept = kZeroHash;
 struct Times {
     double types = 0, facts = 0, merge = 0, put = 0, total = 0;
@@ -492,7 +494,7 @@ void keep_states() {
         s.sync = st.sync ? 1u : 0u;
         s.villagers = st.villagers ? 1u : 0u;
         const auto there = g_vstates.find({st.mod, st.name});
-        s.villager_status = !st.villagers ? 0u : there != g_vstates.end() ? there->second.first : KILN_PA_UNAVAILABLE;
+        s.villager_status = !st.villagers ? 0u : there != g_vstates.end() ? there->second.first : uint32_t{KILN_PA_UNAVAILABLE};
         s.villager_reason = keep_str(st.villagers && there != g_vstates.end() ? there->second.second : std::string());
         g_kept.push_back(s);
     }
@@ -725,6 +727,8 @@ size_t merge_villager_states(const std::vector<ModStates>& asked, Bytes* graph, 
     src.bytes = graph;
     MergeResult res = merge(src, *g_db, asked, facts, nullptr, MergeGraph::Villagers);
     std::string why;
+    std::vector<uint32_t> ids;
+    if (res.graph) ids = graph_entered_ids(*res.graph, *g_db);
     if (res.graph && std::any_of(res.states.begin(), res.states.end(), [](const State& st) { return st.timed && st.status == "live"; }) && !numbers::can_count(&why)) {
         res.graph = without_clock(*res.graph, *g_db, res.states);
         PA_W("playeranim: villagers' poses on the server's clock play by themselves here, from the moment they come: %s", why.c_str());
@@ -746,7 +750,8 @@ size_t merge_villager_states(const std::vector<ModStates>& asked, Bytes* graph, 
         return 0;
     }
     *graph = std::move(*res.graph);
-    *entered = graph_entered_ids(*graph, *g_db);
+    *entered = std::move(ids);
+    g_vreport["graphHash"] = res.report["graphHash"];  // of the merge: a side that plays timed poses by itself serves other bytes
     g_vspare = std::move(res.spare_floats);
     return added;
 }
@@ -796,7 +801,24 @@ void villager_locked() {
         g_vover = over;
         return villager_off(g_vother ? other_copy(over) + " and Kiln's moves don't fit it: " + why : why);
     }
-    const size_t added = wanted ? merge_villager_states(asked, &*r.graph, &r.entered) : 0;
+    size_t added = 0;
+    if (wanted) {
+        // Whatever goes wrong with the mods' states, Kiln's own moves stay: only the states are left out.
+        std::string failed;
+        try {
+            added = merge_villager_states(asked, &*r.graph, &r.entered);
+        } catch (const std::exception& e) {
+            failed = std::string("the merge of the mods' villager states failed: ") + e.what();
+        } catch (...) {
+            failed = "the merge of the mods' villager states faulted";
+        }
+        if (!failed.empty()) {
+            for (const ModStates& m : asked)
+                for (const State& st : m.states) g_vstates[{st.mod, st.name}] = {KILN_PA_UNAVAILABLE, failed};
+            g_vspare.clear();
+            PA_E("playeranim: villager graph: %s: they are left out of it", failed.c_str());
+        }
+    }
     const Clock::time_point t1 = Clock::now();
     g_vms = ms_between(t0, t1);
     if (!bodies && !added) {
@@ -805,11 +827,11 @@ void villager_locked() {
         g_vrow_text = "no villager combat bodies in this start and none of the mods' villager states could be merged: the game's villager graph is served";
         return;
     }
-    g_vreport["graphHash"] = graph_hash(*r.graph);
+    g_vserved = graph_hash(*r.graph);
     g_vreport["bytes"]["after"] = r.graph->size();
     const KilnAssetKey k = key_of(villager_graph_guid(), fnv1a(kGraphType));
-    // composed: built from the served bytes above, so the pin holds over a mod's copy of the graph too
-    const KilnResult rc = g_assets->resource_put(g_self, &k, r.graph->data(), r.graph->size(), KILN_ASSET_PUT_OVERRIDE | KILN_ASSET_PUT_PIN | KILN_ASSET_PUT_COMPOSED);
+    // Built from the served bytes, read on this thread above: so the pin is taken over a mod's copy of the graph too (kiln_assets.h).
+    const KilnResult rc = g_assets->resource_put(g_self, &k, r.graph->data(), r.graph->size(), KILN_ASSET_PUT_OVERRIDE | KILN_ASSET_PUT_PIN);
     g_vput = ms_between(t1, Clock::now());
     g_vover = over;
     if (rc != KILN_OK) {
@@ -837,7 +859,7 @@ void villager_publish() {
              g_vreport["nodesAdded"].get<size_t>(), g_vreport["machine"].get<std::string>().c_str(), g_vreport["entryIds"].get<size_t>(),
              b["before"].get<unsigned long long>(), b["after"].get<unsigned long long>(), g_vms + g_vput, g_vms, g_vput, g_vhash.c_str());
     } else if (s == KILN_PA_UNTOUCHED) {
-        PA_I("playeranim: villager graph: no villager combat bodies in this start: the game's villager graph is untouched");
+        PA_I("playeranim: villager graph: %s", g_vstates.empty() ? "no villager combat bodies in this start: the game's villager graph is untouched" : g_vrow_text.c_str());
     } else if (s == KILN_PA_OFF) {
         const std::string left = !g_vother ? "the game's villager graph is untouched" : g_vover.empty() ? "the served copy stays as it is" : "mod " + g_vover + "'s graph is served as it is";
         PA_E("playeranim: villager graph: off: %s: %s, villagers fight with no moves of their own", g_voff_reason.c_str(), left.c_str());
@@ -929,6 +951,7 @@ void merge_locked() {
         PA_W("playeranim: poses on the server's clock play by themselves here, from the moment they come: %s", why.c_str());
     }
     if (res.graph) {
+        g_served = graph_hash(*res.graph);
         const KilnAssetKey k = key_of(player_graph_guid(), fnv1a(kGraphType));
         const KilnResult rc = g_assets->resource_put(g_self, &k, res.graph->data(), res.graph->size(), KILN_ASSET_PUT_OVERRIDE | KILN_ASSET_PUT_PIN);
         if (rc != KILN_OK) take_back("kiln.assets refused the merged graph (resource_put " + std::to_string(rc) + ")");
@@ -1532,32 +1555,37 @@ struct GraphSeen {
 };
 std::map<std::array<uint8_t, 16>, GraphSeen> g_graphs;
 
-// The served layer of an animation graph in kiln.assets' asset registry: GAME without one, MOD with that mod's id, KILN for a
-// layer of a Kiln service's own.
+// Whose animation graph is served, from kiln.assets' asset registry: GAME without a layer, MOD with that mod's id, KILN for a
+// layer of a Kiln service's own, with the mod whose copy it was made in (the last one beneath it that serves; "": the game's).
 uint32_t served_layer(const Guid& g, std::string* mod) {
-    if (g_assets->header.size < offsetof(KilnAssetsApi, registry_json) + sizeof(void*) || !g_assets->registry_json) return KILN_PA_SOURCE_GAME;
+    const auto* assets = static_cast<const KilnAssetsInternalApi*>(
+        g_api->service({KILN_ASSETS_INTERNAL_SERVICE, sizeof(KILN_ASSETS_INTERNAL_SERVICE) - 1}, KILN_ASSETS_INTERNAL_VERSION));
+    if (!assets || assets->header.size < offsetof(KilnAssetsInternalApi, registry_entry) + sizeof(void*) || !assets->registry_entry)
+        return KILN_PA_SOURCE_GAME;
+    const KilnAssetKey k = key_of(g, fnv1a(kGraphType));
     std::string text;
     KilnResult rc = KILN_ERR_BUFFER_TOO_SMALL;
     for (int attempt = 0; attempt < 3 && rc == KILN_ERR_BUFFER_TOO_SMALL; ++attempt) {
         size_t n = 0;
-        rc = g_assets->registry_json(text.data(), text.size(), &n);
-        if (rc == KILN_ERR_BUFFER_TOO_SMALL) text.resize(n + 4096);  // it may grow before the next call
+        rc = assets->registry_entry(&k, text.data(), text.size(), &n);
+        if (rc == KILN_ERR_BUFFER_TOO_SMALL) text.resize(n + 256);  // it may grow before the next call
         else text.resize(std::min(n, text.size()));
     }
     if (rc != KILN_OK) return KILN_PA_SOURCE_GAME;
-    const ojson doc = ojson::parse(text, nullptr, false);
-    if (!doc.is_object() || !doc.contains("entries")) return KILN_PA_SOURCE_GAME;
-    const std::string tail = ":animation/" + g.text();
-    for (const ojson& e : doc["entries"]) {
-        const std::string id = e.value("id", std::string());
-        if (id.size() < tail.size() || id.compare(id.size() - tail.size(), tail.size(), tail) != 0 || !e.contains("layers")) continue;
-        for (const ojson& layer : e["layers"]) {
-            if (!layer.value("served", false)) continue;
-            *mod = layer.value("mod", std::string());
-            return mod->empty() ? KILN_PA_SOURCE_KILN : KILN_PA_SOURCE_MOD;
-        }
+    const ojson e = ojson::parse(text, nullptr, false);
+    if (!e.is_object() || !e.contains("layers")) return KILN_PA_SOURCE_GAME;
+    const ojson *served = nullptr, *under = nullptr;
+    for (const ojson& layer : e["layers"]) {
+        if (layer.value("served", false)) served = &layer;
+        else if (layer.value("state", std::string()) == "beneath" && !layer.value("mod", std::string()).empty() &&
+                 (!under || layer.value("generation", 0) >= under->value("generation", 0)))
+            under = &layer;
     }
-    return KILN_PA_SOURCE_GAME;
+    if (!served) return KILN_PA_SOURCE_GAME;
+    *mod = served->value("mod", std::string());
+    if (!mod->empty()) return KILN_PA_SOURCE_MOD;
+    if (under) *mod = under->value("mod", std::string());
+    return KILN_PA_SOURCE_KILN;
 }
 
 // The graph as it is served now. KILN_ERR_UNAVAILABLE: not before the game's resource service is up.
@@ -1580,14 +1608,15 @@ KilnResult see_graph(const Guid& g, GraphSeen** out) {
         seen = GraphSeen{};
         seen.served = served;
         std::string mod;
-        const bool villagers = g == villager_graph_guid() && g_vstate.load() == KILN_PA_MERGED && served == g_vhash;
-        if (villagers || (g == player_graph_guid() && g_state.load() == KILN_PA_MERGED && served == g_hash)) {
+        const bool villagers = g == villager_graph_guid() && g_vstate.load() == KILN_PA_MERGED && served == g_vserved;
+        const bool players = g == player_graph_guid() && g_state.load() == KILN_PA_MERGED && served == g_served;
+        if (villagers || players) {
             seen.source = KILN_PA_SOURCE_KILN;
             if (villagers) mod = g_vover;
         } else
             seen.source = served_layer(g, &mod);
         if (!mod.empty()) seen.mod = keep(mod);
-        if (seen.source != KILN_PA_SOURCE_GAME) seen.hash = keep(served);
+        if (seen.source != KILN_PA_SOURCE_GAME) seen.hash = villagers ? keep(g_vhash) : players ? keep(g_hash) : keep(served);
     }
     seen.data = view ? data : nullptr;
     seen.len = view ? len : 0;

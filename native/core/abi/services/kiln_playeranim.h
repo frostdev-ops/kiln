@@ -99,7 +99,7 @@ typedef struct KilnPaGraphInfo {
     uint32_t size;   /* set by the caller */
     uint32_t source; /* KILN_PA_SOURCE_* */
     KilnStr mod;     /* MOD: that mod; KILN: the mod whose graph Kiln merged into; empty otherwise */
-    KilnStr hash;    /* as graph_hash, of the served bytes; "0000000000000000" for the game's own */
+    KilnStr hash;    /* of the served bytes, as graph_hash (for Kiln's own merge that one); "0000000000000000" for the game's own */
 } KilnPaGraphInfo;
 
 /* Qualified once on the server tick; every animation operation rechecks the entity. */

@@ -63,10 +63,12 @@ class Villager:
     """A villager-like graph: Main (no parent) with Idle, Walk, Run and a nested emote machine entered on a BoolOrMultiple, every pose a
     SelectPoseByBool over a male and a female clip on a negated bool; the root an additive layer of a lean blend space over Main.
     `fill`: how many more plain states Main has; `with_sprint`: a Sprint state of its own; `run_takes_sprint`: Run entered on a list of
-    Run and Sprint (the game's own Sprint compare on Run's entry)."""
+    Run and Sprint (the game's own Sprint compare on Run's entry); `number`: a FloatParameter node, which a pose on the clock is copied from."""
 
-    def __init__(self, fill=0, extra_ids=(), skeleton=SKELETON, with_sprint=False, run_takes_sprint=False):
+    def __init__(self, fill=0, extra_ids=(), skeleton=SKELETON, with_sprint=False, run_takes_sprint=False, number=False):
         n = self.n = A.Nodes("villager")
+        if number:
+            n._add("FloatParameter", "number", parameterHash={"value": LEAN})
         self.female = n._add("BoolParameter", "b.female", parameterHash={"value": FEMALE})
         self.male = n._add("BoolNegate", "b.male", input={"value": self.female})
         names = ["Idle", "Walk", "Run"] + [f"Fill{i:02d}" for i in range(fill)] + list(extra_ids)
@@ -737,6 +739,17 @@ class States(Base):
         self.assertEqual(sorted(n for n, s in by.items() if s["status"] == "live"), [f"p{i:02d}" for i in range(most)])
         for i in range(most, 40):
             self.assertIn("the villagers' graph is full", by[f"p{i:02d}"]["reason"])
+
+    def test_the_load_order_of_the_mods_changes_nothing(self):
+        mods = [mod_states({"swing": villager_state("Attack_st1_01"), "draw": villager_state("Parry_FullBody", kind="pose")}, mod)[1] for mod in ("b", "a", "c")]
+        merged = {PG.merge(self.combat, TYPES, order, clip_facts, villagers=True)[0] for order in (mods, mods[::-1], [mods[2], mods[0], mods[1]])}
+        self.assertEqual(len(merged), 1)
+        self.assertNotIn(None, merged)
+        # with room for one state, the same one is left out on every side: the last by mod and name
+        with mock.patch.object(PG, "MAX_COUNTED", PG.counted_nodes(PG.Graph(decode(self.combat)).wrapped) + 1):
+            left = [[(s["mod"], s["name"]) for s in PG.merge(self.combat, TYPES, order, clip_facts, villagers=True)[1]["states"] if s["status"] != "live"]
+                    for order in (mods, mods[::-1])]
+        self.assertEqual(left[0], left[1])
 
     def test_refused_states_leave_the_combat_graph(self):
         out, rep, by = self.states({"c": villager_state("Nothing_At_All")})

@@ -152,6 +152,11 @@ def main():
     o.case("no villager graph", None, praw)
     o.case("no player graph", vraw, None)
     state_cases(o, VG.merge(vraw, praw, TV.TYPES)[0])
+    numbered = TV.Villager(number=True).raw()
+    o.case("a number node of its own", numbered, praw)
+    s = TV.villager_state
+    o.state_case("poses on the clock", VG.merge(numbered, praw, TV.TYPES)[0],
+                 {"rise": s("Parry_FullBody", kind="pose", timed=True), "fall": s("Parry_FullBody", kind="pose", loop=False), "swing": s("Attack_st1_01")})
     t = copy.deepcopy(TV.TYPES)
     rec = t.get(VG.GRAPH_TYPE)
     rec["fields"] = [f for f in rec["fields"] if f["name"] != "idParameters"]
