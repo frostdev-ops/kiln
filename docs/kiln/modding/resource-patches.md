@@ -273,11 +273,15 @@ Paths are compared as the game reads them: case does not matter, `list[03]` is `
 
 A patch is written into the copy Kiln serves. When a mod replaces that resource whole (`"mode": "override"` in
 `assets.json`, `Assets.Override`), the patch goes into the replacement and the game gets both (since 0.2.0-dev.33.32;
-before, the whole copy of a mod built for the Gate hid the patch). The patched copy is made of that mod's bytes, so it goes
-with them: when the mod is removed or unloaded, or puts other bytes, the patch is back at the next start. A whole copy put
-after the game's data was up comes after the patch was written: it is served as it is, and kiln.log says so. Two mods
-replacing one resource whole: one is served (a mod built for the Gate over one that was not, else the later one), and
-kiln.log and the launcher's Registry Conflicts name both ([assets.md](../services/assets.md)).
+before, the whole copy of a mod built for the Gate hid the patch). Neither mod has to do anything for it. What still loses:
+
+- **The replacing mod is removed, unloaded or reloaded while the game runs.** The patched copy is made of its bytes and goes
+  with them; the patch is back at the next start. kiln.log names the resource and your mod.
+- **A whole copy put after the patch was written** (from code, once the game's data is up): it is served as it is, and
+  kiln.log names the resource and both mods. A mod that wants to keep the others' changes reads the served copy
+  (`Assets.ReadResource`), changes that and puts it back.
+- **Two mods replacing one resource whole**: one is served (a mod built for the Gate over one that was not, else the later
+  one), and kiln.log and the launcher's Registry Conflicts name both ([assets.md](../services/assets.md)).
 
 ## What is checked, and when
 
