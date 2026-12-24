@@ -217,6 +217,7 @@ internal static partial class Compiler
             d.VisualModels = variants;
             worn["visualModels"] = new JsonArray(variants.Select(v => (JsonNode)new JsonObject { ["mask"] = new JsonArray(FitNames((Fit)v.Mask).Select(x => (JsonNode)JsonValue.Create(x)!).ToArray()), ["model"] = v.Model }).ToArray());
         }
+        WriteWornMaterials(worn, look);
         // a look like an item's takes the item's hides and fits, unless it says; the rest start from nothing, not from the starter's
         if (look.Hides != null || look.Like == null)
         {

@@ -88,7 +88,7 @@ public enum Fit : uint
     Hat = 1u << 1,
     /// <summary>Raised by a head piece: hair changes to its cut under a hood.</summary>
     Hood = 1u << 2,
-    /// <summary>The face's jaw shape, one of sixteen, raised by the character's head: a beard follows it with a morph target or a variant of that name.</summary>
+    /// <summary>The face's jaw shape, one of sixteen, raised by the character's head: beards, eyebrows, hair and other humanoid body parts follow it with a morph target or a variant of that name (since 1.0 on non-beard body slots).</summary>
     Jaw01 = 1u << 3,
     /// <summary>The face's jaw shape 2 of sixteen, raised by the character's head, as <see cref="Jaw01"/>.</summary>
     Jaw02 = 1u << 4,
