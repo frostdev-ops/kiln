@@ -43,13 +43,9 @@ internal static class WorldIndex
     private static double _placesSeconds, _bossesSeconds;
     private static readonly List<string> ProblemList = new();
     private static readonly ConcurrentDictionary<Guid, TemplateData?> Templates = new();
-    private static readonly object TemplateTableLock = new();
-    private static readonly Dictionary<Guid, int> TemplateIndices = new();
-    private static TemplateData[] _templateSnapshot = [];
     private static volatile SceneInfo? _scene;
     private static volatile IWorldData? _data;
     private static volatile IReadOnlyList<QueryRecord>? _queries;
-    private static int _generation;
 
     /// <summary>Tests: the route a test gives (null: chosen at the build's start, Choose).</summary>
     internal static IWorldData? Data { get; set; }
@@ -113,7 +109,7 @@ internal static class WorldIndex
         }
     }
 
-    private static void Problem(string s)
+    internal static void Problem(string s)
     {
         lock (ProblemList)
             if (ProblemList.Count < 32) ProblemList.Add(s);
@@ -241,7 +237,7 @@ internal static class WorldIndex
         {
             try
             {
-                placements.AddRange(ReadChunk(part, placers.ContainsKey));
+                placements.AddRange(ReadChunk(part, placers.ContainsKey).Where(p => p.Triggers.Count > 0 || placers.ContainsKey(p.Template)));
             }
             catch (Exception e) when (e is InvalidDataException or ArgumentException)
             {
@@ -314,6 +310,18 @@ internal static class WorldIndex
         }
     }
 
+    /// <summary>The world scene, once the places are listed (PlacedIndex).</summary>
+    internal static SceneInfo? Scene => _scene;
+
+    /// <summary>Every placed entity of a chunk, its loot ids included, with its templates read in one batch (PlacedIndex, on
+    /// its own thread).</summary>
+    internal static List<ScenePlacement> EveryPlacement(int part)
+    {
+        var placements = Chunk(part, all: true, want: null, withLoot: true).Placements;
+        Prefetch(placements.Select(p => p.Template));
+        return placements;
+    }
+
     private static (Guid[] Templates, List<ScenePlacement> Placements) Chunk(int part, bool all, Func<Guid, bool>? want, bool withLoot = false)
     {
         var scene = _scene ?? throw new InvalidOperationException("no scene yet");
@@ -349,149 +357,80 @@ internal static class WorldIndex
         }
     }
 
-    // ---- chests & placed things ----
-    // The background scan reads every chunk of the scene once (every placed entity and its loot id) and keeps both the chests
-    // (exact WorldProgress.Chests list) and a compact per-chunk placement index for WorldFinds. Lookups NEVER read chunks
-    // synchronously on the calling (tick) thread: any unindexed chunk is prioritized for the background scan and answered from
-    // memory once indexed.
+    // ---- chests ----
+    // The boss scan reads every chunk of the scene, its loot ids included: it keeps each chunk's chests on the way, so once the
+    // bosses are listed no lookup reads anything. A chunk a lookup needs before the scan came to it is read in that lookup, and
+    // the scan takes the chunks around it next: a player who walks on finds them read.
 
-    /// <summary>One compact placed entity kept in memory for unified box/radius lookups.</summary>
-    internal readonly record struct PlacedRecord(int Chunk, int TemplateIndex, uint LootId, double X, double Y, double Z);
-
-    /// <summary>A chunk's placed entities, or why it did not read (retried off-thread after RetryAt).</summary>
-    internal sealed record PlacedChunk(PlacedRecord[] Items, string? Error = null, long RetryAt = 0);
-
-    /// <summary>A chunk's chests, or why it did not read (retried off-thread after RetryAt).</summary>
+    /// <summary>A chunk's chests, or why it did not read (then a lookup may read it again from RetryAt on).</summary>
     internal sealed record ChestChunk((ScenePlacement P, TemplateData T)[] Chests, string? Error = null, long RetryAt = 0);
 
-    /// <summary>How long a chunk that did not read is left alone before an off-thread retry.</summary>
+    /// <summary>How long a chunk that did not read is left alone before a lookup reads it again.</summary>
     private static readonly TimeSpan ChunkRetry = TimeSpan.FromSeconds(30);
 
     internal static readonly ConcurrentDictionary<int, ChestChunk> ChestChunks = new();
-    internal static readonly ConcurrentDictionary<int, PlacedChunk> PlacedChunks = new();
-    private static readonly ConcurrentDictionary<int, byte> RetryingChunks = new();
     private static readonly ConcurrentQueue<int> Sooner = new();   // chunks the scan takes before the next in line
     private static readonly HashSet<string> ToldEarly = new();     // the mods kiln.log named for asking before the places were read
 
-    private static int RegisterTemplate(TemplateData t)
-    {
-        lock (TemplateTableLock)
-        {
-            if (TemplateIndices.TryGetValue(t.Guid, out var idx)) return idx;
-            idx = _templateSnapshot.Length;
-            var next = new TemplateData[idx + 1];
-            Array.Copy(_templateSnapshot, next, idx);
-            next[idx] = t;
-            TemplateIndices[t.Guid] = idx;
-            Volatile.Write(ref _templateSnapshot, next);
-            return idx;
-        }
-    }
-
-    /// <summary>The scene's chunks for the background scan: in order, those of <see cref="Sooner"/> first.</summary>
+    /// <summary>The scene's chunks for the boss scan: in order, those of <see cref="Sooner"/> first.</summary>
     private static IEnumerable<int> ScanOrder(int global)
     {
         var done = new bool[global + 1];
         for (var next = 0; next <= global;)
         {
             if (!Sooner.TryDequeue(out var part)) part = next++;
-            if (part < 0 || part > global || done[part]) continue;
+            if (done[part]) continue;
             done[part] = true;
             yield return part;
         }
     }
 
-    /// <summary>Reads a chunk on the background worker, keeps its chests and placed records, and returns only the placements
-    /// needed for boss/root indexing. Throws what the read threw.</summary>
+    /// <summary>Reads a chunk and keeps its chests; its placements as the scan needs them. Throws what the read threw.</summary>
     private static List<ScenePlacement> ReadChunk(int part, Func<Guid, bool>? want)
     {
         try
         {
-            var placements = Chunk(part, all: true, want, withLoot: true).Placements;
-            Prefetch(placements.Select(p => p.Template));
-            var placed = new List<PlacedRecord>(placements.Count);
-            var chests = new List<(ScenePlacement P, TemplateData T)>();
-            var bossHits = new List<ScenePlacement>();
-            foreach (var p in placements)
-            {
-                if (TemplateOf(p.Template) is { } t)
-                {
-                    var ti = RegisterTemplate(t);
-                    placed.Add(new PlacedRecord(part, ti, p.LootId, p.Position.X, p.Position.Y, p.Position.Z));
-                    if (p.LootId != 0 && t.IsChest) chests.Add((p, t));
-                }
-                if (p.Triggers.Count > 0 || (want is not null && want(p.Template)))
-                    bossHits.Add(p);
-            }
-            PlacedChunks[part] = new([.. placed]);
-            ChestChunks[part] = new([.. chests]);
-            return bossHits;
+            var placements = Chunk(part, all: false, want, withLoot: true).Placements;
+            Prefetch(placements.Where(p => p.LootId != 0).Select(p => p.Template));   // in one batch, before the scan read them all
+            ChestChunks[part] = new([.. placements.Where(p => p.LootId != 0).Select(p => (P: p, T: TemplateOf(p.Template)!)).Where(c => c.T is { IsChest: true })]);
+            return placements;
         }
         catch (Exception e) when (e is InvalidDataException or ArgumentException)
         {
-            var msg = $"chunk {part} of the world scene did not read: {e.Message}";
-            var retryAt = Environment.TickCount64 + (long)ChunkRetry.TotalMilliseconds;
-            var failedChest = new ChestChunk([], msg, retryAt);
-            var failedPlaced = new PlacedChunk([], msg, retryAt);
-            ChestChunks.AddOrUpdate(part, failedChest, (_, was) => was.Error is null ? was : failedChest);
-            PlacedChunks.AddOrUpdate(part, failedPlaced, (_, was) => was.Error is null ? was : failedPlaced);
+            var failed = new ChestChunk([], $"chunk {part} of the world scene did not read: {e.Message}", Environment.TickCount64 + (long)ChunkRetry.TotalMilliseconds);
+            ChestChunks.AddOrUpdate(part, failed, (_, was) => was.Error is null ? was : failed);
             throw;
         }
     }
 
-    /// <summary>Schedules a single off-thread retry for a failed chunk whose cooldown elapsed (never reads on the calling thread).</summary>
-    private static void ScheduleChunkRetry(int part)
+    private static (ScenePlacement P, TemplateData T)[] ChestsOf(int part)
     {
-        var gen = Volatile.Read(ref _generation);
-        if (!RetryingChunks.TryAdd(part, 0)) return;
-        ThreadPool.QueueUserWorkItem(state =>
+        if (!ChestChunks.TryGetValue(part, out var c) || (c.Error is not null && Environment.TickCount64 >= c.RetryAt))
         {
             try
             {
-                if (Volatile.Read(ref _generation) != gen || _data is null || _scene is null) return;
                 ReadChunk(part, want: null);
             }
             catch (Exception e) when (e is InvalidDataException or ArgumentException)
             {
-                // Recorded in ChestChunks/PlacedChunks with refreshed RetryAt
+                // kept with its reason, thrown below; the scan names it in Problems
             }
-            finally
-            {
-                RetryingChunks.TryRemove(part, out _);
-            }
-        });
+            c = ChestChunks[part];
+        }
+        return c.Error is null ? c.Chests : throw new InvalidDataException(c.Error);
     }
 
-    private static (ScenePlacement P, TemplateData T)[] ChestsOf(int part)
+    /// <summary>The chunks the square around a circle touches.</summary>
+    private static IEnumerable<int> ChestParts(SceneInfo scene, WorldPosition at, double radius)
     {
-        if (!ChestChunks.TryGetValue(part, out var c))
-        {
-            Sooner.Enqueue(part);
-            return [];
-        }
-        if (c.Error is not null)
-        {
-            if (Environment.TickCount64 >= c.RetryAt) ScheduleChunkRetry(part);
-            throw new InvalidDataException(c.Error);
-        }
-        return c.Chests;
-    }
-
-    /// <summary>The regular chunks intersecting a horizontal rectangle.</summary>
-    private static IEnumerable<int> BoxParts(SceneInfo scene, double minX, double minZ, double maxX, double maxZ)
-    {
-        var x0 = (int)Math.Floor(minX / ChunkSize);
-        var x1 = (int)Math.Floor(maxX / ChunkSize);
-        var z0 = (int)Math.Floor(minZ / ChunkSize);
-        var z1 = (int)Math.Floor(maxZ / ChunkSize);
+        var x0 = (int)Math.Floor((at.X - radius) / ChunkSize);
+        var x1 = (int)Math.Floor((at.X + radius) / ChunkSize);
+        var z0 = (int)Math.Floor((at.Z - radius) / ChunkSize);
+        var z1 = (int)Math.Floor((at.Z + radius) / ChunkSize);
         for (var cz = Math.Max(0, z0); cz <= Math.Min(scene.Width - 1, z1); cz++)
             for (var cx = Math.Max(0, x0); cx <= Math.Min(scene.Width - 1, x1); cx++)
                 yield return cz * scene.Width + cx;
     }
-
-    /// <summary>The chunks the square around a circle touches.</summary>
-    private static IEnumerable<int> ChestParts(SceneInfo scene, WorldPosition at, double radius) =>
-        BoxParts(scene, at.X - radius, at.Z - radius, at.X + radius, at.Z + radius);
 
     /// <summary>True while a lookup of this circle would come too early: the places are not listed yet, or the scan still has to
     /// read one of its chunks (which it then takes next). False once nothing is left to wait for, also when a chunk or the whole
@@ -511,30 +450,8 @@ internal static class WorldIndex
         return pending;
     }
 
-    /// <summary>True while any chunk intersecting <paramref name="box"/> is still being indexed in the background.</summary>
-    internal static bool BoxPending(WorldBox box)
-    {
-        EnsureStarted();
-        if (_places is null) return _placesState == WorldIndexState.Building;
-        if (_bossesState != WorldIndexState.Building || _scene is not { Width: > 0 } scene) return false;
-        var pending = false;
-        foreach (var part in BoxParts(scene, box.MinX, box.MinZ, box.MaxX, box.MaxZ))
-            if (!PlacedChunks.ContainsKey(part))
-            {
-                Sooner.Enqueue(part);
-                pending = true;
-            }
-        if (!PlacedChunks.ContainsKey(scene.Global))
-        {
-            Sooner.Enqueue(scene.Global);
-            pending = true;
-        }
-        return pending;
-    }
-
     /// <summary>Chest placements within <paramref name="radius"/> metres (horizontally) of a point, nearest first. Any thread;
-    /// never waits and never reads chunks on the calling thread: chunks not yet indexed are prioritized for the background scan
-    /// and returned once indexed.</summary>
+    /// never waits for the index: empty until the places are listed. A chunk the boss scan did not come to yet is read here.</summary>
     public static List<(ScenePlacement P, TemplateData T)> ChestsNear(WorldPosition at, double radius)
     {
         EnsureStarted();
@@ -544,60 +461,13 @@ internal static class WorldIndex
             return [];
         }
         if (_scene is not { Width: > 0 } scene) return [];
-        if (ChestsPending(at, radius)) ChestsPending(at, radius + ChunkSize);
+        if (ChestsPending(at, radius)) ChestsPending(at, radius + ChunkSize);   // a miss: its chunks are read below, the scan takes the ones around them next
         var found = new List<(ScenePlacement P, TemplateData T)>();
         foreach (var part in ChestParts(scene, at, radius))
             foreach (var c in ChestsOf(part))
                 if (WorldCatalogBuilder.Horizontal(c.P.Position, at) <= radius)
                     found.Add(c);
         found.Sort((a, b) => WorldCatalogBuilder.Horizontal(a.P.Position, at).CompareTo(WorldCatalogBuilder.Horizontal(b.P.Position, at)));
-        return found;
-    }
-
-    /// <summary>Unified non-blocking box lookup over all indexed placements (regular chunks intersecting <paramref name="box"/>
-    /// plus the global chunk). Never reads chunks on the calling thread.</summary>
-    internal static List<(PlacedRecord P, TemplateData T)> FindInBox(WorldBox box, WorldFindKind kind)
-    {
-        EnsureStarted();
-        if (_places is null || _scene is not { Width: > 0 } scene) return [];
-        BoxPending(box);
-        var templates = Volatile.Read(ref _templateSnapshot);
-        if (templates.Length == 0) return [];
-        var matched = new bool[templates.Length];
-        var any = false;
-        for (var i = 0; i < templates.Length; i++)
-        {
-            if (kind.MatchesTemplate(templates[i]))
-            {
-                matched[i] = true;
-                any = true;
-            }
-        }
-        if (!any) return [];
-        var found = new List<(PlacedRecord P, TemplateData T)>();
-        void ScanPart(int part)
-        {
-            if (!PlacedChunks.TryGetValue(part, out var chunk))
-            {
-                Sooner.Enqueue(part);
-                return;
-            }
-            if (chunk.Error is not null)
-            {
-                if (Environment.TickCount64 >= chunk.RetryAt) ScheduleChunkRetry(part);
-                throw new InvalidDataException(chunk.Error);
-            }
-            foreach (var r in chunk.Items)
-            {
-                if ((uint)r.TemplateIndex >= (uint)matched.Length || !matched[r.TemplateIndex]) continue;
-                if (!box.Contains(r.X, r.Y, r.Z)) continue;
-                var tpl = templates[r.TemplateIndex];
-                if (!kind.MatchesPlacement(tpl, r.LootId)) continue;
-                found.Add((r, tpl));
-            }
-        }
-        foreach (var part in BoxParts(scene, box.MinX, box.MinZ, box.MaxX, box.MaxZ)) ScanPart(part);
-        ScanPart(scene.Global);
         return found;
     }
 
@@ -625,7 +495,7 @@ internal static class WorldIndex
     /// <summary>Tests: ends the index's thread and forgets everything it read. No lookup may be running.</summary>
     internal static void Reset()
     {
-        Interlocked.Increment(ref _generation);
+        PlacedIndex.Reset();   // it reads through this index's route: ended first
         _thread?.Join();
         _thread = null;
         _places = null;
@@ -636,14 +506,7 @@ internal static class WorldIndex
         _data = null;
         _placesState = _bossesState = WorldIndexState.NotStarted;
         Templates.Clear();
-        lock (TemplateTableLock)
-        {
-            TemplateIndices.Clear();
-            Volatile.Write(ref _templateSnapshot, []);
-        }
         ChestChunks.Clear();
-        PlacedChunks.Clear();
-        RetryingChunks.Clear();
         Sooner.Clear();
         ToldEarly.Clear();
         lock (ProblemList) ProblemList.Clear();

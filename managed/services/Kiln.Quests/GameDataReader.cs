@@ -61,7 +61,9 @@ internal sealed record TemplateData(Guid Guid, string Name, IReadOnlyCollection<
 {
     public uint LoreTag { get; init; }
     public uint LocaTag { get; init; }
-    public IReadOnlyCollection<string>? ComponentKinds { get; init; }
+    /// <summary>The component kind names a view reports (interned); null when the file reader hashed them into
+    /// <see cref="Components"/> or they did not read.</summary>
+    public string[]? ComponentKinds { get; init; }
 
     public bool Has(string component) => Components.Contains(Fnv.Component(component));
 

@@ -97,17 +97,13 @@ reads the English text from a client catalog installed on the server machine.
 
 ### Chests
 The chests come with the scan that lists the bosses: it reads every 256 m chunk of the world scene once, in the background.
-Asking for any list starts it, and it takes 6 to 23 s (measured in our labs). A chest lookup never waits for it and never
-reads chunks on the tick thread (since 1.0):
+Asking for any list starts it, and it takes 6 to 23 s (measured in our labs). A chest lookup never waits for it:
 
 | When | A chest lookup |
 |---|---|
 | until `PlacesReady` (about a second) | is empty (`Chest` null, `Chests` empty), like `Spires`; this does **not** mean there is no chest. kiln.log names a mod that asked this early, once |
-| until `BossesReady` | answers from memory where the scan has been; an area it has not come to yet returns empty without blocking the tick thread, and the background scan prioritizes those chunks next |
+| until `BossesReady` | answers from memory where the scan has been; an area it has not come to is read in the call, on the tick thread (5 to 115 ms a chunk, measured on a busy server), and the scan takes the chunks around it next |
 | from then on | answers from memory, everywhere |
-
-For pearl clams (which have no scene loot id), fishing spots, lore notes, secret doors, arbitrary templates/components, and
-shipped water or cave queries, see [WorldFinds](world-finds.md).
 
 ```csharp
 // asked once: wait for the scan; in a mod's handler the code after the await is on the tick thread again

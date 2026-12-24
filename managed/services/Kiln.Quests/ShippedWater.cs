@@ -253,7 +253,8 @@ internal sealed class WaterChunkBlob
     }
 }
 
-/// <summary>Pure shipped water reader over parsed chunk headers and lazy LRU-cached WaterChunkData blobs. Callers lock it.</summary>
+/// <summary>Pure shipped water reader: a chunk's header is read the first time it is asked about, its WaterChunkData blob is
+/// kept in a small LRU cache. Callers lock it.</summary>
 internal sealed class ShippedWaterModel
 {
     public const double ChunkMetres = 256.0;
@@ -265,7 +266,9 @@ internal sealed class ShippedWaterModel
     public readonly double OriginY;
     public readonly double OriginZ;
 
-    private readonly WaterChunkHeader?[] _headers;
+    private readonly Dictionary<int, WaterChunkHeader> _headers = [];
+    private readonly Func<int, byte[]?> _readHeader;
+    private readonly HashSet<int> _parts;
     private readonly Func<byte[], byte[]?> _readBlob;
     private readonly Dictionary<int, WaterChunkBlob> _cache = [];
     private readonly LinkedList<int> _lru = new();
@@ -273,14 +276,15 @@ internal sealed class ShippedWaterModel
     private readonly List<ShippedWaterHit> _scratch = new(8);
 
     public ShippedWaterModel(int tileCountX, int tileCountZ, double originX, double originY, double originZ,
-        WaterChunkHeader?[] headers, Func<byte[], byte[]?> readBlob)
+        IEnumerable<int> parts, Func<int, byte[]?> readHeader, Func<byte[], byte[]?> readBlob)
     {
         TileCountX = tileCountX;
         TileCountZ = tileCountZ;
         OriginX = originX;
         OriginY = originY;
         OriginZ = originZ;
-        _headers = headers;
+        _parts = [.. parts];
+        _readHeader = readHeader;
         _readBlob = readBlob;
     }
 
@@ -295,8 +299,8 @@ internal sealed class ShippedWaterModel
         var cz = (int)Math.Floor(rz / ChunkMetres);
         if ((uint)cx >= (uint)TileCountX || (uint)cz >= (uint)TileCountZ) return true;
         var part = cz * TileCountX + cx;
-        var header = _headers[part];
-        if (header is null) return true;
+        if (!_parts.Contains(part)) return true;   // no water resource for this chunk
+        if (GetHeader(part) is not { } header) return false;
         var cellX = Math.Clamp((int)Math.Floor((rx - cx * ChunkMetres) * 2.0), 0, 511);
         var cellZ = Math.Clamp((int)Math.Floor((rz - cz * ChunkMetres) * 2.0), 0, 511);
         var subIdx = (cellZ >> 4) * 32 + (cellX >> 4);
@@ -343,6 +347,20 @@ internal sealed class ShippedWaterModel
             }
         }
         return true;
+    }
+
+    private WaterChunkHeader? GetHeader(int part)
+    {
+        if (_headers.TryGetValue(part, out var header)) return header;
+        if (_readHeader(part) is not { } bytes) return null;
+        try
+        {
+            return _headers[part] = WaterChunkHeader.Parse(bytes);
+        }
+        catch (InvalidDataException)
+        {
+            return null;
+        }
     }
 
     private WaterChunkBlob? GetBlob(int part, WaterChunkHeader header)
@@ -491,16 +509,13 @@ internal static class ShippedWaterRuntime
                 why = $"WaterWorldResource has unexpected grid size {tileX}x{tileZ}";
                 return null;
             }
-            var headers = new WaterChunkHeader?[tileX * tileZ];
+            // the chunks are only listed here: reading all 1,600 headers at once would stall the thread that asked first
+            var keys = new Dictionary<int, AssetKey>();
             foreach (var k in chunks)
-            {
-                if (k.Guid != bestWorld.Guid || k.Part >= (uint)headers.Length) continue;
-                var cBytes = source.ReadResource(k);
-                if (cBytes is null) continue;
-                headers[k.Part] = WaterChunkHeader.Parse(cBytes);
-            }
+                if (k.Guid == bestWorld.Guid && k.Part < (uint)(tileX * tileZ)) keys[(int)k.Part] = k;
             why = "";
-            return new ShippedWaterModel(tileX, tileZ, ox, oy, oz, headers, source.ReadBlob);
+            return new ShippedWaterModel(tileX, tileZ, ox, oy, oz, keys.Keys,
+                part => source.ReadResource(keys[part]), source.ReadBlob);
         }
         catch (Exception e) when (e is InvalidDataException or ArgumentException or NotSupportedException)
         {

@@ -263,10 +263,11 @@ public static unsafe class WorldProgress
 
     /// <summary>The loot chest placed nearest to <paramref name="at"/> within <paramref name="radius"/> metres
     /// (horizontally), with its state when its entity is loaded. Null when there is none. Tick thread.
-    /// <para>Never waits and never reads chunks on the tick thread: like the other lists, chests are indexed once in the
-    /// background, so a null before <see cref="BossesReady"/> does not mean there is no chest (unindexed chunks are
-    /// prioritized for the background scan and answered from memory once ready). A mod that asks once waits first:
-    /// <c>await WorldProgress.WhenReady(bosses: true)</c>.</para></summary>
+    /// <para>Never waits for the game's data: like the other lists, chests are not there until <see cref="PlacesReady"/>, and
+    /// a null before that does not mean there is no chest (kiln.log names a mod that asked too early). A mod that asks once
+    /// waits first: <c>await WorldProgress.WhenReady(bosses: true)</c>. Once <see cref="BossesReady"/> is true every chest is in
+    /// memory; between the two, a lookup in an area that was not read yet reads it on the tick thread (5 to 115 ms measured on
+    /// a busy server).</para></summary>
     /// <exception cref="InvalidDataException">A part of the game's data for this area cannot be read.</exception>
     [TickThreadOnly]
     public static ChestStatus? Chest(WorldPosition at, double radius = 3)

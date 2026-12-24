@@ -17,7 +17,7 @@ Reference `Kiln.Quests` (namespace `Kiln`). One lookup (`WorldFinds.InBox` / `Wo
 ```csharp
 using Kiln;
 
-await WorldFinds.WhenReady(); // indexed once off the game thread
+await WorldFinds.WhenReady(); // the index is built in the background, from the first ask on
 var area = WorldBox.Around(playerPos, 300);
 
 var clams = WorldFinds.InBox(area, WorldFindKind.PearlClams);
@@ -45,13 +45,17 @@ foreach (var found in clams)
 
 ### Threading and performance
 
-The background index reads every template and scene chunk once per process off the game thread (shared with `WorldProgress`). Lookups (`WorldFinds.InBox`, `WorldFinds.Near`, `WorldProgress.Chest`, `WorldProgress.Chests`) **never read chunks on the calling (tick) thread**: if an area is requested before indexing completes, those chunks are prioritized for the background scan and answered from memory once ready (`WorldFinds.Pending(box)` reports whether any chunk in `box` is still waiting).
+The index of placed things starts the first time a mod asks `WorldFinds` for them; a server without such a mod reads and keeps nothing more than before. A background thread of its own reads the world scene, the chunks asked about first, and keeps 20 bytes for each placed thing (some 1.6 million of them, about 32 MB). `WorldFinds.InBox` and `WorldFinds.Near` answer from that memory and never read game data on the thread that calls them.
+
+While the index is being built an answer can be incomplete: a chunk that is not read yet is left out. `WorldFinds.Pending(box)` is true while that is so, and `await WorldFinds.WhenReady()` waits for the whole world. Live state is read once per template for all the results together, so ask for the area you need and pass `includeState: false` when positions are enough.
+
+`WorldProgress.Chest` and `WorldProgress.Chests` behave as in 33.x: in the first seconds after the start, a lookup in an area that is not indexed yet reads it on the calling thread (5 to 115 ms for 250 m). `WorldFinds` with `WorldFindKind.Chests` finds the same chests without that pause.
 
 Every `WorldFind.DisplayName` is non-null and non-empty (localized from `LoreReading.entryName`, `LocaTagComponent`, `MapMarker`, or `BossHealthBar` when present, else derived cleanly from the template name). To refresh live state later on a previously cached `WorldFind`, call `WorldFinds.RefreshState(find)` on the server tick thread.
 
 ## Shipped water
 
-Reads `WaterWorldResource`, `WaterChunkResource` and `WaterChunkData` directly from the archive on disk (182 non-empty chunks, ~8.3 MB total, lazily cached per chunk):
+Reads `WaterWorldResource`, `WaterChunkResource` and `WaterChunkData` directly from the archive on disk (a chunk is read the first time it is asked about, and the last 64 are kept):
 
 ```csharp
 if (WorldFinds.InWater(pos))
@@ -65,7 +69,7 @@ if (water is not null && water.HasWater(col, row))
 
 ## Shipped caves and terrain roofs
 
-Reads baked `VoxelWorldResource` Solid tiles lazily into a bounded LRU cache (32 tiles) and automatically selects the LOD level matching the requested resolution (0.5 m through 32 m):
+Reads baked `VoxelWorldResource` Solid tiles lazily into a bounded LRU cache (64 tiles) and automatically selects the LOD level matching the requested resolution (0.5 m through 32 m):
 
 ```csharp
 if (WorldFinds.RoofAt(pos) is { UnderRoof: true } roof)

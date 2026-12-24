@@ -382,7 +382,7 @@ internal sealed class VoxelWorldModel
     public const int LevelsAt = 0x1040;
     public const int LevelStride = 24;
     public const int RefSize = 32;
-    public const int KeptTiles = 32;
+    public const int KeptTiles = 64;   // a row of the largest mask crosses some 40 tiles
 
     public readonly double OriginX, OriginY, OriginZ;
     public readonly VoxelWorldLevel[] Levels;

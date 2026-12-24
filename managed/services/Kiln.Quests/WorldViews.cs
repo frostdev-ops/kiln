@@ -341,26 +341,25 @@ internal sealed class ViewWorldData(IGameResources keys, int mapPage = RegistryR
         // Presence, not the components' contents, is the Discovery and WorldFinds rule. An individual component read can fail for the
         // same reason as an absent component; the complete kind list distinguishes a known absence from an unread template.
         string? mapUnread = null;
-        HashSet<string>? kindNames = null;
+        List<string>? kindNames = null;
         if (row.Node(ComponentKindsField) is not JsonArray kinds || kinds.Any(k => k is not null && ViewJson.Text(k) is not { Length: > 0 }))
             mapUnread = $"the {TemplateView} view does not read a template's map location components ({row.Reason(ComponentKindsField) ?? "component kinds did not read"})";
         else
         {
-            kindNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            kindNames = [];
             foreach (var k in kinds)
             {
-                var kind = ViewJson.Text(k);
-                if (kind is not { Length: > 0 }) continue;
-                kindNames.Add(kind);
-                var pascal = char.ToUpperInvariant(kind[0]) + kind[1..];
-                comps.Add(Fnv.Component(pascal));
+                if (ViewJson.Text(k) is not { Length: > 0 } kind) continue;
+                if (string.Equals(kind, "location", StringComparison.OrdinalIgnoreCase)) comps.Add(GameLayout.Location);
+                if (string.Equals(kind, "knowledgeTriggerRange", StringComparison.OrdinalIgnoreCase)) comps.Add(GameLayout.KnowledgeTriggerRange);
+                kindNames.Add(string.Intern(kind));   // a few hundred names over some 6,000 templates
             }
         }
         return new TemplateData(guid, Str(name), comps, spawns, bar, marker, kill, killScene)
         {
             LoreTag = lore,
             LocaTag = loca,
-            ComponentKinds = kindNames,
+            ComponentKinds = kindNames?.ToArray(),
             MapLocationUnread = mapUnread,
         };
     }

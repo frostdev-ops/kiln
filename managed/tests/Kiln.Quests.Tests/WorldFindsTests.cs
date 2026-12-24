@@ -108,10 +108,37 @@ public sealed class WorldFindsTests : IDisposable
     }
 
     [Fact]
+    public void Nothing_is_indexed_until_a_mod_asks()
+    {
+        var fake = SetupFindsWorld();
+        var before = fake.Reads.Count;
+
+        // the released chest lookups work from the released index and keep no list of placements
+        Assert.NotEmpty(WorldIndex.ChestsNear(new(55, 10, 52), 50));
+        Assert.Equal(WorldIndexState.NotStarted, PlacedIndex.State);
+        Assert.Empty(PlacedIndex.Chunks);
+
+        var box = new WorldBox(0, 0, 200, 200);
+        _ = WorldFinds.InBox(box, WorldFindKind.FishingSpots);   // asks: the index starts
+        Assert.True(SpinWait.SpinUntil(() => !WorldFinds.Pending(box), TimeSpan.FromSeconds(30)));
+        Assert.Single(WorldFinds.InBox(box, WorldFindKind.FishingSpots));
+        Assert.True(PlacedIndex.Wait(TimeSpan.FromSeconds(30)));
+        Assert.True(WorldFinds.Ready);
+        Assert.Equal(WorldIndexState.Ready, WorldFinds.State);
+        Assert.False(WorldFinds.Pending(new WorldBox(0, 0, 1024, 1024)));
+        Assert.True(fake.Reads.Count > before);
+        Assert.Equal(0, fake.ReadsOnThisThread);
+
+        // every chunk once: the 16 regular ones and the global one
+        Assert.Equal(FakeFindsWorld.Global + 1, PlacedIndex.Chunks.Count);
+    }
+
+    [Fact]
     public void Unified_lookup_finds_all_five_presets_custom_components_and_templates_without_blocking_calling_thread()
     {
         var fake = SetupFindsWorld();
         var all = new WorldBox(0, 0, 1024, 1024);
+        Assert.True(PlacedIndex.Wait(TimeSpan.FromSeconds(30)));
 
         // Chests vs PearlClams: Chests only returns LootId != 0 (preserving WorldProgress.Chests), PearlClams returns LootId == 0
         var chests = WorldFinds.InBox(all, WorldFindKind.Chests);
@@ -140,7 +167,6 @@ public sealed class WorldFindsTests : IDisposable
         // Custom component, exact/wildcard template name, GUID, global chunk, and combinators
         Assert.Equal("Prop_Ancient_Brazier", Assert.Single(WorldFinds.InBox(all, WorldFindKind.ByComponent("lightSource"))).Template);
         Assert.Equal("Prop_Ancient_Brazier", Assert.Single(WorldFinds.InBox(all, WorldFindKind.ByComponent("keen::ecs::LightSource"))).Template);
-        Assert.Equal(2, WorldFinds.InBox(all, WorldFindKind.ByTemplate("*secret*")).Count - 1); // 2 doors + 1 fake shelf = 3; wait check exact count below
         Assert.Equal(3, WorldFinds.InBox(all, WorldFindKind.ByTemplate("*secret*")).Count);
         Assert.Equal(2, WorldFinds.InBox(all, WorldFindKind.ByTemplate(fake.PearlClam)).Count);
         Assert.Equal("MapMarker_Custom_Beacon", Assert.Single(WorldFinds.InBox(all, WorldFindKind.ByComponent("MapMarker"))).Template);

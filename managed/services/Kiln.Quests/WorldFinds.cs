@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Unified lookup of placed things in the shipped world (since 1.0): chests, pearl clams, fishing spots, lore notes,
-// secret doors, or any game template / component. Indexed once off the game thread (WorldIndex.cs) and answered from
-// memory without blocking the tick thread. Works on both dedicated servers and game clients from the game data on disk;
-// live entity state (Opened, Looted, Toggled) is populated automatically when called on the server tick thread while the
-// area is loaded. Evidence: docs/re/world-status.md §13.
+// secret doors, or any game template / component. Indexed once off the game thread (PlacedIndex.cs, from the first ask on)
+// and answered from memory, never reading on the caller's thread. Works on dedicated servers and game clients from the game
+// data on disk; live entity state (Opened, Looted, Toggled) is filled on the server tick thread while the area is loaded.
+// Evidence: docs/re/world-status.md §13.
 using System.Runtime.InteropServices;
 
 namespace Kiln;
@@ -84,9 +84,10 @@ public sealed class WorldFindKind
     /// inventory and a scene loot id).</summary>
     public static WorldFindKind Chests { get; } = new("Chests", static t => t.IsChest, static (_, lootId) => lootId != 0);
 
-    /// <summary>Pearl clams placed in the world (the 99 <c>LootChest_Random_shell</c> placements: loot container with inventory
-    /// placed without a scene loot id, which is why they do not appear in <see cref="WorldProgress.Chests"/>).</summary>
-    public static WorldFindKind PearlClams { get; } = new("Pearl Clams", static t => t.IsChest, static (_, lootId) => lootId == 0);
+    /// <summary>Pearl clams placed in the world (template <c>LootChest_Random_shell</c>; 99 in the shipped world). They have
+    /// no scene loot id, which is why they are not in <see cref="WorldProgress.Chests"/>.</summary>
+    public static WorldFindKind PearlClams { get; } = new("Pearl Clams",
+        static t => string.Equals(t.Name, "LootChest_Random_shell", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>Placed fishing spots (templates carrying the <c>FishingSpot</c> component; 38 in the shipped world).</summary>
     public static WorldFindKind FishingSpots { get; } = new("Fishing Spots", static t => t.IsFishingSpot);
@@ -240,41 +241,50 @@ public sealed record WorldFind(WorldPosition Position, string Template, Guid Tem
 /// is filled on the server tick thread when the area is loaded. Since 1.0.</summary>
 public static partial class WorldFinds
 {
-    /// <summary>True once the background index has finished reading every template and chunk of the shipped world.</summary>
+    /// <summary>True once every chunk of the shipped world is indexed. Asking starts the index.</summary>
     [AnyThread]
-    public static bool Ready => WorldIndex.BossesState == WorldIndexState.Ready;
+    public static bool Ready => State == WorldIndexState.Ready;
 
-    /// <summary>Current state of the background index (<see cref="WorldIndexState"/>).</summary>
+    /// <summary>The state of the index of placed things. It is built in the background from the first ask on (a server without
+    /// a mod that asks builds none) and takes some 32 MB.</summary>
     [AnyThread]
     public static WorldIndexState State
     {
         get
         {
-            WorldIndex.EnsureStarted();
-            return WorldIndex.BossesState;
+            PlacedIndex.EnsureStarted();
+            return PlacedIndex.State;
         }
     }
 
-    /// <summary>Waits off the tick thread until the background index is ready (or failed). False on timeout or failure.</summary>
+    /// <summary>Waits off the tick thread until every chunk is indexed (or the index failed). False on timeout or failure.
+    /// Default timeout: 2 minutes.</summary>
     [AnyThread]
     public static Task<bool> WhenReady(TimeSpan? timeout = null)
     {
-        WorldIndex.EnsureStarted();
-        return Task.Run(() => WorldIndex.Wait(bosses: true, timeout ?? TimeSpan.FromMinutes(2)));
+        PlacedIndex.EnsureStarted();
+        return Task.Run(() => PlacedIndex.Wait(timeout ?? TimeSpan.FromMinutes(2)));
     }
 
-    /// <summary>True while any chunk intersecting <paramref name="box"/> is still being indexed in the background (prioritizes
-    /// those chunks for the background worker). Never waits.</summary>
+    /// <summary>True while a lookup of <paramref name="box"/> would still miss placements: the index has not read one of its
+    /// chunks yet (it reads asked chunks first). False once nothing is left to wait for, also when the index failed. Never
+    /// waits.</summary>
     [AnyThread]
     public static bool Pending(WorldBox box)
     {
         if (!box.IsValid) throw new ArgumentException("box must be finite with min <= max", nameof(box));
-        return WorldIndex.BoxPending(box);
+        PlacedIndex.EnsureStarted();
+        if (WorldIndex.Scene is not { Width: > 0 } scene) return PlacedIndex.State == WorldIndexState.Building;
+        var pending = false;
+        foreach (var part in Parts(scene, box))
+            pending |= PlacedIndex.Pending(part);
+        if (pending) PlacedIndex.EnsureStarted();
+        return pending;
     }
 
-    /// <summary>Every placed thing matching <paramref name="kind"/> inside <paramref name="box"/>. Any thread; never reads
-    /// chunks synchronously on the calling thread (if the background index has not reached a chunk yet, it prioritizes that area
-    /// and returns only indexed chunks until <see cref="Ready"/>). When <paramref name="includeState"/> is true and called on
+    /// <summary>Every placed thing matching <paramref name="kind"/> inside <paramref name="box"/>. Any thread; never reads game
+    /// data on the calling thread: a chunk the index has not read yet is left out and read next, so ask again while
+    /// <see cref="Pending"/> (or wait with <see cref="WhenReady"/>). When <paramref name="includeState"/> is true and called on
     /// the server tick thread, live state (<see cref="WorldFind.Opened"/>, <see cref="WorldFind.Looted"/>,
     /// <see cref="WorldFind.Toggled"/>) is read for loaded entities; off the tick thread or on a client, shipped placements are
     /// returned with <see cref="WorldFind.Loaded"/> false and null state.</summary>
@@ -286,11 +296,8 @@ public static partial class WorldFinds
     {
         if (!box.IsValid) throw new ArgumentException("box must be finite with min <= max", nameof(box));
         ArgumentNullException.ThrowIfNull(kind);
-        var raw = WorldIndex.FindInBox(box, kind);
-        var readLive = includeState && CanReadLiveState();
-        var list = new List<WorldFind>(raw.Count);
-        foreach (var (p, t) in raw)
-            list.Add(BuildFind(new WorldPosition(p.X, p.Y, p.Z), t, p.LootId, readLive));
+        var list = Placed(box, kind);
+        if (includeState) ReadLiveStates(list);
         return list;
     }
 
@@ -305,18 +312,11 @@ public static partial class WorldFinds
         if (!double.IsFinite(radius) || radius < 0)
             throw new ArgumentOutOfRangeException(nameof(radius), radius, "radius must be finite and non-negative");
         ArgumentNullException.ThrowIfNull(kind);
-        var box = WorldBox.Around(at, radius);
-        var raw = WorldIndex.FindInBox(box, kind);
-        var readLive = includeState && CanReadLiveState();
-        var hits = new List<(double Dist, WorldFind Find)>();
-        foreach (var (p, t) in raw)
-        {
-            var pos = new WorldPosition(p.X, p.Y, p.Z);
-            var dist = WorldCatalogBuilder.Horizontal(pos, at);
-            if (dist <= radius) hits.Add((dist, BuildFind(pos, t, p.LootId, readLive)));
-        }
-        hits.Sort((a, b) => a.Dist.CompareTo(b.Dist));
-        return [.. hits.Select(static x => x.Find)];
+        var list = Placed(WorldBox.Around(at, radius), kind);
+        list.RemoveAll(f => WorldCatalogBuilder.Horizontal(f.Position, at) > radius);
+        list.Sort((a, b) => WorldCatalogBuilder.Horizontal(a.Position, at).CompareTo(WorldCatalogBuilder.Horizontal(b.Position, at)));
+        if (includeState) ReadLiveStates(list);
+        return list;
     }
 
     /// <summary>Reads current server-side live state (<see cref="WorldFind.Entity"/>, <see cref="WorldFind.Opened"/>,
@@ -328,23 +328,63 @@ public static partial class WorldFinds
     {
         ArgumentNullException.ThrowIfNull(find);
         Services.RequireTickThread("WorldFinds.RefreshState");
-        if (!CanReadLiveState())
-            return find with { Entity = EntityId.None, Opened = null, Looted = null, Toggled = null };
-        var tpl = WorldIndex.TemplateOf(find.TemplateGuid);
-        ReadLiveState(find.TemplateGuid, find.Position, tpl, out var entity, out var opened, out var looted, out var toggled);
-        return find with { Entity = entity, Opened = opened, Looted = looted, Toggled = toggled };
+        var list = new List<WorldFind> { find with { Entity = EntityId.None, Opened = null, Looted = null, Toggled = null } };
+        ReadLiveStates(list);
+        return list[0];
     }
 
     private static bool CanReadLiveState() =>
         Backend.Current.IsTickThread && SliceGuard.Depth == 0 && World.Available && Spawn.Available;
 
-    private static WorldFind BuildFind(WorldPosition pos, TemplateData t, uint lootId, bool readLive)
+    /// <summary>The regular chunks the box touches, and the global chunk.</summary>
+    private static IEnumerable<int> Parts(WorldIndex.SceneInfo scene, WorldBox box)
     {
-        EntityId entity = EntityId.None;
-        bool? opened = null, looted = null, toggled = null;
-        if (readLive) ReadLiveState(t.Guid, pos, t, out entity, out opened, out looted, out toggled);
-        return new WorldFind(pos, t.Name, t.Guid, t.PrimaryNameTag, lootId, entity, opened, looted, toggled);
+        var x0 = Math.Max(0, (int)Math.Floor(box.MinX / WorldIndex.ChunkSize));
+        var x1 = Math.Min(scene.Width - 1, (int)Math.Floor(box.MaxX / WorldIndex.ChunkSize));
+        var z0 = Math.Max(0, (int)Math.Floor(box.MinZ / WorldIndex.ChunkSize));
+        var z1 = Math.Min(scene.Width - 1, (int)Math.Floor(box.MaxZ / WorldIndex.ChunkSize));
+        for (var cz = z0; cz <= z1; cz++)
+            for (var cx = x0; cx <= x1; cx++)
+                yield return cz * scene.Width + cx;
+        yield return scene.Global;
     }
+
+    /// <summary>The matching placements of the indexed chunks, without live state.</summary>
+    private static List<WorldFind> Placed(WorldBox box, WorldFindKind kind)
+    {
+        var found = new List<WorldFind>();
+        PlacedIndex.EnsureStarted();
+        if (WorldIndex.Scene is not { Width: > 0 } scene) return found;
+        var chunks = new List<PlacedIndex.Chunk>();
+        var pending = false;
+        foreach (var part in Parts(scene, box))
+        {
+            pending |= PlacedIndex.Pending(part);
+            if (!PlacedIndex.Chunks.TryGetValue(part, out var chunk)) continue;
+            if (chunk.Error is not null) throw new InvalidDataException(chunk.Error);
+            chunks.Add(chunk);
+        }
+        if (pending) PlacedIndex.EnsureStarted();
+        // read after the chunks: a chunk is published only once its templates are
+        var templates = PlacedIndex.Templates;
+        var matches = new sbyte[templates.Length];   // 0 unasked, 1 matches, -1 not
+        foreach (var chunk in chunks)
+            foreach (var r in chunk.Items)
+            {
+                ref var m = ref matches[r.Template];
+                if (m == 0) m = kind.MatchesTemplate(templates[r.Template]) ? (sbyte)1 : (sbyte)-1;
+                if (m < 0) continue;
+                var pos = r.Position;
+                if (!box.Contains(pos)) continue;
+                var t = templates[r.Template];
+                if (!kind.MatchesPlacement(t, r.LootId)) continue;
+                found.Add(new WorldFind(pos, t.Name, t.Guid, t.PrimaryNameTag, r.LootId, EntityId.None, null, null, null));
+            }
+        return found;
+    }
+
+    /// <summary>How far a live entity may stand from its placement and still be it.</summary>
+    private const double StateMatchMetres = 1.5;
 
     [StructLayout(LayoutKind.Sequential, Pack = 1)]
     private struct ServerToggleState
@@ -352,24 +392,66 @@ public static partial class WorldFinds
         public byte State;
     }
 
-    private static void ReadLiveState(Guid templateGuid, WorldPosition pos, TemplateData? tpl,
-        out EntityId entity, out bool? opened, out bool? looted, out bool? toggled)
+    /// <summary>Fills entity and state for the loaded ones, in place. Spawn.Find walks every entity of the world, so it runs
+    /// once per template, not once per placement. Server tick thread; does nothing elsewhere.</summary>
+    private static void ReadLiveStates(List<WorldFind> finds)
     {
-        entity = EntityId.None;
-        opened = looted = toggled = null;
-        foreach (var c in Spawn.Find(templateGuid, pos, 1.5, 2))
-            if (!c.IsNone) { entity = c; break; }
-        if (entity.IsNone) return;
-        if ((tpl is null || tpl.IsChest) && WorldProgress.ReadChest(entity, out var chestOpened, out var chestLooted))
+        if (finds.Count == 0 || !CanReadLiveState()) return;
+        foreach (var group in finds.Select(static (f, i) => (f.TemplateGuid, Index: i)).GroupBy(static x => x.TemplateGuid))
+        {
+            var members = group.Select(static x => x.Index).ToList();
+            var template = WorldIndex.TemplateOf(group.Key);
+            // a circle around the group's placements
+            double minX = double.MaxValue, minZ = double.MaxValue, maxX = double.MinValue, maxZ = double.MinValue, y = 0;
+            foreach (var i in members)
+            {
+                var p = finds[i].Position;
+                minX = Math.Min(minX, p.X); maxX = Math.Max(maxX, p.X);
+                minZ = Math.Min(minZ, p.Z); maxZ = Math.Max(maxZ, p.Z);
+                y += p.Y;
+            }
+            var centre = new WorldPosition((minX + maxX) / 2, y / members.Count, (minZ + maxZ) / 2);
+            var reach = 0.0;
+            foreach (var i in members) reach = Math.Max(reach, Distance(finds[i].Position, centre));
+            var live = new List<(EntityId Entity, WorldPosition At)>();
+            foreach (var e in Spawn.Find(group.Key, centre, reach + StateMatchMetres, int.MaxValue))
+                if (!e.IsNone && World.TryGetPosition(e, out var at)) live.Add((e, at));
+            if (live.Count == 0) continue;
+            foreach (var i in members)
+            {
+                var find = finds[i];
+                var entity = EntityId.None;
+                var best = StateMatchMetres;
+                foreach (var (e, at) in live)
+                {
+                    var d = Distance(at, find.Position);
+                    if (d <= best) (entity, best) = (e, d);
+                }
+                if (entity.IsNone) continue;
+                finds[i] = WithState(find, entity, template);
+            }
+        }
+    }
+
+    private static double Distance(WorldPosition a, WorldPosition b)
+    {
+        double dx = a.X - b.X, dy = a.Y - b.Y, dz = a.Z - b.Z;
+        return Math.Sqrt(dx * dx + dy * dy + dz * dz);
+    }
+
+    private static WorldFind WithState(WorldFind find, EntityId entity, TemplateData? template)
+    {
+        bool? opened = null, looted = null, toggled = null;
+        if ((template is null || template.IsChest) && WorldProgress.ReadChest(entity, out var chestOpened, out var chestLooted))
         {
             opened = chestOpened;
             looted = chestLooted;
         }
-        if ((tpl is null || tpl.IsToggleable) && World.TryRead<ServerToggleState>(entity, "ServerToggleState", out var toggle))
+        if ((template is null || template.IsToggleable) && World.TryRead<ServerToggleState>(entity, "ServerToggleState", out var toggle))
         {
-            var isOn = toggle.State != 0;
-            toggled = isOn;
-            opened ??= isOn;
+            toggled = toggle.State != 0;
+            opened ??= toggled;
         }
+        return find with { Entity = entity, Opened = opened, Looted = looted, Toggled = toggled };
     }
 }
