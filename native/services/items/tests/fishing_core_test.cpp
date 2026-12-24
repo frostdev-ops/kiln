@@ -18,12 +18,15 @@ static Guid make_guid(uint8_t tag) {
 }
 
 static void test_classification() {
-    assert(classify_catch(true, true, true, "Fish_T1_Common_01", "Food_T1_raw_fish_01") == KILN_FISHING_KIND_FISH);
-    assert(classify_catch(true, true, false, "TreasureContainer_Shoe", "_Material_TX_Damaged_FurBoot_Fishing") == KILN_FISHING_KIND_BOOT);
-    assert(classify_catch(true, true, false, "TreasureContainer", "Item_Chest_Junk") == KILN_FISHING_KIND_TREASURE);
-    assert(classify_catch(false, false, false, nullptr, "Old_Leather_Boot") == KILN_FISHING_KIND_BOOT);
-    assert(classify_catch(false, false, false, nullptr, "Material_T1_Wood") == KILN_FISHING_KIND_TREASURE);
-    assert(classify_catch(false, false, false, nullptr, nullptr) == KILN_FISHING_KIND_OTHER);
+    const Guid fish_template{1, 2, 3};
+    assert(classify_catch(true, fish_template, "Food_T1_raw_fish_01") == KILN_FISHING_KIND_FISH);
+    assert(classify_catch(true, kBootTemplate, "_Material_TX_Damaged_FurBoot_Fishing") == KILN_FISHING_KIND_BOOT);
+    assert(classify_catch(true, kBootTemplate, "a_mod_item") == KILN_FISHING_KIND_BOOT);
+    assert(classify_catch(true, kTreasureTemplate, "Item_Chest_Junk") == KILN_FISHING_KIND_TREASURE);
+    assert(classify_catch(true, fish_template, "Sunken_Treasure_Crate") == KILN_FISHING_KIND_TREASURE);
+    assert(classify_catch(false, Guid{}, "Old_Leather_Boot") == KILN_FISHING_KIND_BOOT);
+    assert(classify_catch(false, Guid{}, "Consumable_Potion_Health_T7") == KILN_FISHING_KIND_TREASURE);   // a trash table's catch
+    assert(classify_catch(false, Guid{}, nullptr) == KILN_FISHING_KIND_OTHER);
 }
 
 static void test_registry_factor_and_rules_fast_path() {

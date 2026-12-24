@@ -68,19 +68,24 @@ inline bool contains_ci(const char* haystack, const char* needle) {
     return false;
 }
 
-inline uint32_t classify_catch(bool has_fishable_setup, bool has_fishable_comp, bool is_fish,
-                               const char* template_name, const char* item_name) {
-    if (has_fishable_setup && has_fishable_comp) {
-        if (is_fish) return KILN_FISHING_KIND_FISH;
-        if (contains_ci(template_name, "shoe") || contains_ci(template_name, "boot") ||
-            contains_ci(item_name, "shoe") || contains_ci(item_name, "boot"))
-            return KILN_FISHING_KIND_BOOT;
-        return KILN_FISHING_KIND_TREASURE;
+// The game's two catch templates that are no fish (docs/re/fishing.md 2), as keen::Guid memory order.
+// TreasureContainer c08981eb-9f1d-4e68-a8a8-10884ba8fb04, TreasureContainer_Shoe 398cdee9-ddd8-4e8e-8be9-7b99d003614c.
+inline constexpr Guid kTreasureTemplate{0xeb, 0x81, 0x89, 0xc0, 0x1d, 0x9f, 0x68, 0x4e, 0xa8, 0xa8, 0x10, 0x88, 0x4b, 0xa8, 0xfb, 0x04};
+inline constexpr Guid kBootTemplate{0xe9, 0xde, 0x8c, 0x39, 0xd8, 0xdd, 0x8e, 0x4e, 0x8b, 0xe9, 0x7b, 0x99, 0xd0, 0x03, 0x61, 0x4c};
+
+// What was caught. An item with a catch minigame of its own (FishableItemSetup) is a fish, unless that minigame is the
+// boot's or the treasure container's; an item a mod gives another minigame is told by its name. An item without one comes
+// from a trash loot table (potions, rings, gems, weapons): treasure.
+inline uint32_t classify_catch(bool has_fishable_setup, const Guid& catch_template, const char* item_name) {
+    if (has_fishable_setup) {
+        if (catch_template == kBootTemplate) return KILN_FISHING_KIND_BOOT;
+        if (catch_template == kTreasureTemplate) return KILN_FISHING_KIND_TREASURE;
+        if (contains_ci(item_name, "shoe") || contains_ci(item_name, "boot")) return KILN_FISHING_KIND_BOOT;
+        if (contains_ci(item_name, "treasure")) return KILN_FISHING_KIND_TREASURE;
+        return KILN_FISHING_KIND_FISH;
     }
-    if (contains_ci(item_name, "shoe") || contains_ci(item_name, "boot") ||
-        contains_ci(template_name, "shoe") || contains_ci(template_name, "boot"))
-        return KILN_FISHING_KIND_BOOT;
-    if (has_fishable_setup || (item_name && *item_name)) return KILN_FISHING_KIND_TREASURE;
+    if (contains_ci(item_name, "shoe") || contains_ci(item_name, "boot")) return KILN_FISHING_KIND_BOOT;
+    if (item_name && *item_name) return KILN_FISHING_KIND_TREASURE;
     return KILN_FISHING_KIND_OTHER;
 }
 

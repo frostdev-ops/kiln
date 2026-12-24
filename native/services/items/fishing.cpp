@@ -88,13 +88,20 @@ bool cst(const char* name, int64_t* out) {
     return api && api->constant(KilnStr{name, std::strlen(name)}, out) == KILN_OK;
 }
 
+// A struct's own field by its reflected name (base-class fields are not searched: none of the fields read here are a base's).
 int64_t type_field_offset(const KilnTypesApi* types, const char* type_name, const char* field_name) {
-    if (!types || !types->field_offset) return -1;
-    uint32_t off = 0;
-    if (types->field_offset(KilnStr{type_name, std::strlen(type_name)},
-                            KilnStr{field_name, std::strlen(field_name)}, &off) != KILN_OK)
-        return -1;
-    return static_cast<int64_t>(off);
+    if (!types || !types->type_by_name || !types->type_info || !types->type_field) return -1;
+    const KilnType* type = types->type_by_name(KilnStr{type_name, std::strlen(type_name)});
+    KilnTypeInfo info{};
+    info.size = sizeof info;
+    if (!type || types->type_info(type, &info) != KILN_OK) return -1;
+    const size_t n = std::strlen(field_name);
+    for (uint32_t i = 0; i < info.field_count; ++i) {
+        KilnTypeField f{};
+        if (types->type_field(type, i, &f) != KILN_OK || f.name.len != n || std::memcmp(f.name.ptr, field_name, n) != 0) continue;
+        return static_cast<int64_t>(f.offset);
+    }
+    return -1;
 }
 
 void report_row() {
@@ -168,8 +175,8 @@ bool read_catch_frame(const KilnRegisters* regs, CapturedCatch* out, unsigned lo
                 if (gf::content::itemRegistryFind::is_resolved()) {
                     void* item_reg = *reinterpret_cast<void* const*>(iter + static_cast<uintptr_t>(g_lay.iter_items));
                     if (item_reg != nullptr) {
-                        const uintptr_t info = reinterpret_cast<uintptr_t>(
-                            gf::content::itemRegistryFind::call(out->item_id, item_reg));
+                        const auto found = gf::content::itemRegistryFind::call(items_owner(), out->item_id, item_reg);
+                        const uintptr_t info = found.ok() ? reinterpret_cast<uintptr_t>(found.value) : 0;
                         if (info != 0) {
                             if (g_lay.item_fishable_set >= 0 && g_lay.item_fishable_entity >= 0) {
                                 const uint8_t is_set = *reinterpret_cast<const uint8_t*>(info + static_cast<uintptr_t>(g_lay.item_fishable_set));
@@ -224,14 +231,8 @@ void KILN_CALL on_wait_for_loot_fish_add_item(KilnRegisters* regs, void*) {
     }
 
     uint32_t catch_kind = KILN_FISHING_KIND_OTHER;
-    if (!g_engine.lookup_catch_template_kind(cap.catch_template_guid.data(), &catch_kind)) {
-        // Fallback when template kind wasn't explicitly registered: FishableItemSetup items are fish except Shoe/Boot/Treasure.
-        const bool is_fish = cap.has_fishable_setup &&
-                             !fishing_core::contains_ci(cap.item_name, "shoe") &&
-                             !fishing_core::contains_ci(cap.item_name, "boot") &&
-                             !fishing_core::contains_ci(cap.item_name, "treasure");
-        catch_kind = fishing_core::classify_catch(cap.has_fishable_setup, cap.has_fishable_setup, is_fish, nullptr, cap.item_name);
-    }
+    if (!g_engine.lookup_catch_template_kind(cap.catch_template_guid.data(), &catch_kind))
+        catch_kind = fishing_core::classify_catch(cap.has_fishable_setup, cap.catch_template_guid, cap.item_name);
 
     const HookDecision dec = g_engine.evaluate_catch(cap.player, cap.item_id, catch_kind,
                                                      cap.catch_template_guid, cap.spawn_table_guid, cap.base_count);
@@ -265,8 +266,7 @@ bool ensure_hook_installed() {
         return false;
     }
     KilnHandle h = 0;
-    const KilnResult rc = hooks->mid(items_owner(), reinterpret_cast<void*>(g_lay.add_item_call_addr),
-                                     &on_wait_for_loot_fish_add_item, nullptr, 0, &h);
+    const KilnResult rc = hooks->mid(items_owner(), g_lay.add_item_call_addr, 0, &on_wait_for_loot_fish_add_item, nullptr, &h);
     if (rc != KILN_OK || h == 0) {
         trip_fault("failed to install WaitForLootFishAddItemCall mid-hook", static_cast<unsigned long>(rc));
         return false;
