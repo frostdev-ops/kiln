@@ -659,7 +659,9 @@ bool one_scalar_variant(const nlohmann::json& n) {
 Seen set_verdict(const Walk& w, const nlohmann::json& value, std::string* why, bool reference = false) {
     bool unknown = w.unknown;
     for (const auto& [at, n] : w.leaves) {
-        if (reference || one_scalar_variant(*n)) {  // how the view shows a reference says nothing about writing one
+        // how the view shows a reference says nothing about writing one; a list as the value is a flags member's
+        // (check_value), so a view that shows those flags as a list too says nothing against it
+        if (reference || one_scalar_variant(*n) || (value.is_array() && n->is_array())) {
             unknown = true;
             continue;
         }

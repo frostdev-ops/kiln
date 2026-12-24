@@ -272,6 +272,18 @@ gd::BootRef fake_reference(const Field&, const std::string& text, gd::BootNames*
 bool fake_identity(const std::string& member) { return member == "objectId"; }
 const gd::BootRefHooks kFakeRefs{&fake_identity, &fake_reference};
 
+// a flags member set by names, where the start's data view shows the flags as a list: the bytes decide
+void flags_against_view() {
+    std::vector<Seg> segs;
+    std::string err, why;
+    check(segments("flags", &segs, &err), "a flags path");
+    const nlohmann::json view = {{"flags", {"A"}}};
+    Walk w;
+    walk(view, segs, 0, "", &w);
+    check(set_verdict(w, nlohmann::json::array({"B"}), &why) == Seen::Unknown, "a list on a list is left to the write");
+    check(set_verdict(w, nlohmann::json(3), &why) == Seen::Refused, "a number on a list is refused as before");
+}
+
 void reference_sets() {
     using nlohmann::json;
     auto guid = [](char d) {
@@ -888,6 +900,7 @@ int main() {
         limit();
         typed_prepare();
         reference_sets();
+        flags_against_view();
         gear_rule_files();
         personal_patches();
         personal_file_shadowing();
