@@ -244,6 +244,7 @@ bool ir_op(const map::Row& row, const nlohmann::json& v, json* out, std::string*
 // the registry takes none, an IR the registry refuses): it stays a resource patch, as for a mod built before the Gate.
 bool gate_edits(const OldDoc& d, model::Model& m, std::vector<OldWrite>* out, std::string* why) {
     if (!d.components.empty()) return *why = "it changes a template's components, which no registry edit says", false;
+    if (!d.refs.empty()) return *why = "it sets a reference, which no registry edit says", false;
     const map::RegMap& rm = m.regmap();
     const Schema& schema = m.schema();
     struct Reg {
@@ -548,6 +549,10 @@ std::vector<OldWrite> old_writes(const std::vector<OldDoc>& docs, model::Model& 
                     out.push_back(std::move(w));
                 }
                 for (const auto& [spath, svalue] : d.sets) {
+                    if (d.refs.count(spath)) {  // a GUID or a name: not a value of a registry field
+                        if (candidate) not_front("it sets a reference");
+                        continue;
+                    }
                     size_t i = 0;
                     std::string rest;
                     if (!locate(spath, &i, &rest)) {
