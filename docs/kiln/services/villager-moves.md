@@ -85,7 +85,7 @@ the moves, and Registry Conflicts names the two.
 ```
 playeranim: villager graph: mod <id> replaces the villagers' graph (402df515): Kiln's moves are merged into that copy, which is served with them
 playeranim: villager graph: mod <id> replaces the villagers' graph (402df515): Kiln's moves are in that copy already
-playeranim: villager graph: a copy with Kiln's moves in it (63 entry ids), 99000 -> 99840 bytes, ... hash <hash>
+playeranim: villager graph: a copy with Kiln's moves in it (63 entry ids), 98464 -> 98464 bytes, ... hash <hash>
 playeranim: villager graph: off: mod <id> replaces the villagers' graph (402df515) and Kiln's moves don't fit it: <reason>: mod <id>'s graph is served as it is, villagers fight with no moves of their own
 ```
 
