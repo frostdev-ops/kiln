@@ -61,6 +61,29 @@ into `entry = values_base + (handle-1)*8`, `offset = u32(entry)`, `size = u32(en
 client KFC). kiln.assets does not re-implement these: it calls the game's own slot functions (SEH-guarded) to decide
 whether a key is resident and to read a resource's bytes.
 
+### A reference the game cannot follow
+
+`ResourceByKey` matches all 24 bytes of the key, type included (above). A reference to a GUID that only another type has
+is therefore a miss like any missing one: the game never reads the other type's bytes through it. What a miss does is up
+to whoever asked. Known: the UI texture cache stops the game on an unknown key (§4) **[dis]**; a model whose material does
+not resolve fails to load (models.md) **[dis]**; an unknown sound starts nothing (audio.md). Other reference fields were
+not traced. kiln.content's boot resource patches (`set` on a reference, 0.2.0-dev.33.32) rest on this: they warn and
+write. (Client build 189a2b13: UiTextureGet `0xa55590`, the unknown key at `0xa558d8` **[dis]**.)
+
+**The id beside a reference.** Many structs hold a reference and, next to it, a u32 that is the FNV-1a 32 of its 16 GUID
+bytes, 0 for none. The game mostly reads the id only (content.md: a drop table stack's `itemRef` is never read). Over 6,038
+resources of the client's data every such pair agrees where the reference is set, without an exception **[data]**; the
+pairs are the table in `gamedata_bootpatch.cpp` (`kBeside`). With a null reference the id is 0, except where it comes from
+elsewhere: a collider's `materialFeedbackId` without `materialOverride` is the template's
+`CollisionFeedbackMaterialComponent.materialId`, and a recipe's `workshopId` can be set with a null `workshopGuid`. Two
+pairs hold 0 beside a set reference, so the game has to fill them itself: `SignalReceiver.signal` / `signalId` and
+the animation graph inputs' `initialAnimationStateIdReference` / `animationStateId`. Kiln leaves these two alone; what a
+changed reference does there is not traced.
+
+**Types only the editor has.** About 65 reference types name a type no resource of the game has (LocaTag,
+CollisionFeedbackMaterial, StateId, OverlayId, ConfigId, WorkshopDefinition, EntityTag, Notifier, Signal, …) **[data]**:
+only the id made from the GUID counts, and nothing can tell a right GUID from a wrong one.
+
 ## 2. What kiln.assets does for resources **[rt]**
 - **New resource** (`resource_put` without a game key): kiln.assets gives it a synthetic handle (`0x70000000 + n`),
   answers `ResourceByKey` with that handle, `ResourceData` with the mod's bytes, `ResourceKeyOf` with the key, and adds

@@ -22,6 +22,10 @@ std::vector<std::filesystem::path> mod_folder_list() { return g_mod_dirs; }
 // "fixture" is the patched resource; any other text a GUID of its own (by its length), "bad" none
 bool guid_parse(const std::string& s, uint8_t out[16]) {
     if (s == "bad") return false;
+    if (s.size() == 36 && s[8] == '-') {  // a GUID as written, one hex digit repeated (reference_sets): that digit twice, 16 times
+        std::memset(out, (s[0] <= '9' ? s[0] - '0' : (s[0] | 32) - 'a' + 10) * 17, 16);
+        return true;
+    }
     std::memset(out, s == "fixture" ? 1 : static_cast<int>(2 + s.size() % 200), 16);
     return true;
 }
@@ -32,6 +36,9 @@ namespace gd {
 // {name, components}; components Alpha {x, steps: BlobArray<u32>}, Beta, CurrentTransform below keen::ecs::Component.
 bool g_types = false;
 TType scalar, resource, list_u32, tmpl, var_list, variant, comp_base, alpha, beta, transform;
+// reference_sets: a reference, a drop-table reference, a plain GUID, a list of references, "cast" {sequence, sequenceId}, an id in
+// a struct of its own and "reffy" {mat, cast, perkReferences, perkIds, objectId, cfg (a variant), itemRef, item, type, typeId}
+TType refty, table_ref, guidty, list_ref, cast, id_struct, reffy;
 const TType* TType::resolved() const { return this; }
 const TType* TType::inner() const { return reinterpret_cast<const TType*>(inner_rec); }
 const TField* TType::field(const std::string& n) const {
@@ -42,6 +49,7 @@ const TField* TType::field(const std::string& n) const {
 const TType* TField::type() const { return reinterpret_cast<const TType*>(type_rec); }
 const TType* type_named(const std::string& name) {
     if (name == "fixture") return &resource;
+    if (name == "reffy") return g_types ? &reffy : nullptr;
     if (name == "keen::ecs::TemplateResource") return &tmpl;
     if (!g_types) return nullptr;
     if (name == "keen::ItemInfo") return &resource;
@@ -49,6 +57,10 @@ const TType* type_named(const std::string& name) {
     return nullptr;
 }
 bool leaf_of(const TType* t, Field* f) {
+    if (t == &refty || t == &table_ref || t == &guidty) {
+        f->bytes = 16, f->vt = KILN_CV_GUID, f->ref = t != &guidty, f->type_name = t->name;
+        return true;
+    }
     if (t != &scalar) return false;
     f->bytes = 4; f->vt = KILN_CV_INT; return true;
 }
@@ -57,6 +69,18 @@ bool leaf_of(const TType* t, Field* f) {
 bool resolve(Root, Node root, const std::string& path, std::vector<Resolved>* out, std::string* err, bool*) {
     if (path.rfind("missing", 0) == 0) return *err = "no member missing", false;
     if (path.rfind("past", 0) == 0 || path.rfind("empty", 0) == 0) return true;
+    if (root.t == &reffy) {
+        static const std::map<std::string, std::pair<const TType*, size_t>> at = {
+            {"mat", {&refty, 0}},           {"cast.sequence", {&refty, 32}}, {"cast.sequenceId", {&scalar, 48}},
+            {"perkReferences[0]", {&refty, 52}}, {"perkIds[0]", {&scalar, 68}}, {"objectId", {&guidty, 72}},
+            {"cfg.ref", {&refty, 88}},      {"itemRef", {&refty, 104}},      {"item", {&scalar, 120}},
+            {"type", {&refty, 124}},        {"typeId", {&id_struct, 140}},   {"typeId.id", {&scalar, 140}}};
+        const auto it = at.find(path);
+        if (it == at.end()) return *err = "no member " + path, false;
+        out->push_back({});
+        out->back().node = {it->second.first, root.addr + it->second.second}, out->back().path = path;
+        return true;
+    }
     Resolved r{}; r.node = {&scalar, root.addr}; r.path = path; out->push_back(r); return true;
 }
 gjson leaf_json(const Field&, const uint8_t* b, bool) { uint32_t n; std::memcpy(&n, b, 4); return n; }  // baserules.hpp's reads (no base rule here)
@@ -222,6 +246,153 @@ void types() {
     comp(beta, "Beta", 0xb2);
     beta.fields = {{"y", rec(scalar), 0}};
     comp(transform, "CurrentTransform", 0xd4);
+    refty.name = "keen::ObjectReference<keen::RenderMaterialResource>", refty.kind = K_REF, refty.size = 16;
+    table_ref.name = "keen::ecs::DefaultInventoryReference", table_ref.kind = K_REF, table_ref.size = 16;
+    guidty.name = "keen::Guid", guidty.kind = K_GUID, guidty.size = 16;
+    list_ref.name = "keen::BlobArray<keen::PerkReference>", list_ref.kind = K_BLOBARRAY, list_ref.size = 8, list_ref.inner_rec = rec(refty);
+    cast.name = "keen::Cast", cast.kind = K_STRUCT, cast.size = 20;
+    cast.fields = {{"sequence", rec(refty), 0}, {"sequenceId", rec(scalar), 16}};
+    id_struct.name = "keen::LogicEntityTypeId", id_struct.kind = K_STRUCT, id_struct.size = 4, id_struct.fields = {{"id", rec(scalar), 0}};
+    reffy.name = "reffy", reffy.brief = "reffy", reffy.kind = K_STRUCT, reffy.size = 144;
+    reffy.fields = {{"mat", rec(refty), 0},       {"cast", rec(cast), 32},      {"perkReferences", rec(list_ref), 52},
+                    {"perkIds", rec(list_u32), 68}, {"objectId", rec(guidty), 72}, {"cfg", rec(variant), 88},
+                    {"itemRef", rec(refty), 104},   {"item", rec(scalar), 120},    {"type", rec(refty), 124}, {"typeId", rec(id_struct), 140}};
+    alpha.fields.push_back({"table", rec(table_ref), 0});
+}
+
+// A "set" of a reference (what the walker says of a target is faked here: bootrefs_test.cpp is its test): what prepare takes
+// and refuses, what is written and what follows it, two mods, and what the registry stage is told.
+std::vector<uint8_t> g_refs_vanilla(144, 7), g_refs_patched;
+const KilnAssetsApi* g_read_through = nullptr;
+gd::BootRef fake_reference(const Field&, const std::string& text, gd::BootNames*) {
+    gd::BootRef r;
+    g_read_through = gd::early_reads;
+    if (text == "none") return r;
+    if (!guid_parse(text, r.guid)) r.error = "no template named " + text;
+    else if (text[0] == 'e') r.warning = "that target is not there";
+    else if (text[0] == 'f') r.note = "nothing can check that target";
+    return r;
+}
+bool fake_identity(const std::string& member) { return member == "objectId"; }
+const gd::BootRefHooks kFakeRefs{&fake_identity, &fake_reference};
+
+// a flags member set by names, where the start's data view shows the flags as a list: the bytes decide
+void flags_against_view() {
+    std::vector<Seg> segs;
+    std::string err, why;
+    check(segments("flags", &segs, &err), "a flags path");
+    const nlohmann::json view = {{"flags", {"A"}}};
+    Walk w;
+    walk(view, segs, 0, "", &w);
+    check(set_verdict(w, nlohmann::json::array({"B"}), &why) == Seen::Unknown, "a list on a list is left to the write");
+    check(set_verdict(w, nlohmann::json(3), &why) == Seen::Refused, "a number on a list is refused as before");
+}
+
+void reference_sets() {
+    using nlohmann::json;
+    auto guid = [](char d) {
+        std::string s(36, d);
+        for (const int at : {8, 13, 18, 23}) s[static_cast<size_t>(at)] = '-';
+        return s;
+    };
+    const std::string A = guid('a'), B = guid('b');
+    auto doc = [](const json& sets) { return json{{"resource", "reffy-resource"}, {"type", "reffy"}, {"set", sets}}; };
+    auto one = [&](const json& sets) { return accepted(docs_of({{"a", "k", doc(sets)}})); };
+    auto both = [&](const json& a, const json& b) { return docs_of({{"a", "k1", doc(a)}, {"b", "k2", doc(b)}}); };
+    auto bytes_at = [](size_t at, uint8_t v) {
+        if (g_refs_patched.size() < at + 16) return false;
+        for (size_t i = 0; i < 16; ++i)
+            if (g_refs_patched[at + i] != v) return false;
+        return true;
+    };
+    auto u32_at = [](size_t at) {
+        uint32_t v = 0;
+        if (g_refs_patched.size() >= at + 4) std::memcpy(&v, g_refs_patched.data() + at, 4);
+        return v;
+    };
+    auto said = [](int level, const char* text) {
+        return std::count_if(logs.begin(), logs.end(), [&](const auto& line) { return line.first == level && has(line.second, text); });
+    };
+    auto vanilla_id = [](size_t at, uint32_t v) { std::memcpy(g_refs_vanilla.data() + at, &v, 4); };
+    gd::g_types = true;
+    // without the walker there is no check of a target: a reference is refused, as before references
+    gd::boot_ref_hooks = nullptr;
+    check(!one({{"mat", A}}) && has(issue.reason, "NotScalar") && has(issue.reason, "set scalar members"), "no walker, no references");
+    gd::boot_ref_hooks = &kFakeRefs;
+
+    check(one({{"mat", A}}) && one({{"mat", "none"}}) && one({{"mat", {{"set", A}}}}), "a GUID, none, {set}");
+    check(!one({{"mat", 5}}) && has(issue.reason, "a reference takes a GUID"), "a number is no reference");
+    check(!one({{"mat", {{"mul", 2}}}}) && has(issue.reason, "a reference takes a GUID"), "nor an operation");
+    check(!one({{"objectId", A}}) && has(issue.reason, "identity"), "an identity field is read-only");
+    check(refused(docs_of({{"a", "k", templ({{"set", {{"Alpha.table", A}}}})}}), "a", "drop table"), "a game template keeps its drop table");
+
+    run(docs_of({{"a", "k1", doc({{"mat", A}})}}));
+    check(put_count == 1 && faults.empty() && bytes_at(0, 0xaa) && g_refs_patched[32] == 7, "the reference is written, nothing else");
+    check(g_read_through == &asset && gd::early_reads == nullptr, "the walker reads through kiln.assets, and only while it checks");
+    run(docs_of({{"a", "k1", doc({{"mat", "none"}})}}));
+    check(put_count == 1 && bytes_at(0, 0), "none clears it");
+    // the id beside a reference follows it (fnv1a here is 1), also one in a struct of its own
+    run(docs_of({{"a", "k1", doc({{"cast.sequence", A}, {"perkReferences[0]", B}})}}));
+    check(faults.empty() && bytes_at(32, 0xaa) && u32_at(48) == 1 && bytes_at(52, 0xbb) && u32_at(68) == 1, "sequenceId and perkIds follow");
+    run(docs_of({{"a", "k1", doc({{"itemRef", A}, {"type", B}})}}));
+    check(faults.empty() && bytes_at(104, 0xaa) && u32_at(120) == 1 && bytes_at(124, 0xbb) && u32_at(140) == 1, "item and typeId.id follow");
+    // no reference: the id is 0, when it was this reference's; an id from elsewhere (a collider's, its template's material) stays
+    vanilla_id(48, 1), vanilla_id(120, 1);
+    run(docs_of({{"a", "k1", doc({{"cast.sequence", "none"}, {"itemRef", "none"}, {"perkReferences[0]", "none"}})}}));
+    check(faults.empty() && bytes_at(32, 0) && u32_at(48) == 0 && bytes_at(104, 0) && u32_at(120) == 0, "the id of no reference is 0");
+    check(bytes_at(52, 0) && u32_at(68) == 0x07070707, "an id that was not the reference's stays");
+    vanilla_id(48, 0x07070707), vanilla_id(120, 0x07070707);
+    // the patch's own id beside its own reference is the author's, though "item" sorts before "itemRef"
+    run(docs_of({{"a", "k1", doc({{"item", 5}, {"itemRef", A}})}}));
+    check(faults.empty() && bytes_at(104, 0xaa) && u32_at(120) == 5, "an id the patch sets itself stays");
+    // what cannot be written faults its document only
+    run(docs_of({{"a", "k1", doc({{"mat", "bad"}})}, {"b", "k2", doc({{"cast.sequence", B}})}}));
+    check(faults.size() == 1 && faults[0].mod == "a" && has(faults[0].reason, "no template named") && put_count == 1 && bytes_at(32, 0xbb) && g_refs_patched[0] == 7,
+          "a's fault is a's, b is served");
+    // a warning is written and said once
+    logs.clear();
+    run(docs_of({{"a", "k1", doc({{"mat", guid('e')}})}}));
+    check(put_count == 1 && faults.empty() && bytes_at(0, 0xee) && said(KILN_LOG_WARN, "that target is not there") == 1, "a warned reference is written and said once");
+    run(docs_of({{"a", "k1", doc({{"mat", guid('f')}})}}));
+    check(put_count == 1 && faults.empty() && bytes_at(0, 0xff) && said(KILN_LOG_INFO, "nothing can check that target") == 1 &&
+              said(KILN_LOG_WARN, "nothing can check that target") == 0, "what nothing could check is written and is no warning");
+
+    // two mods on one reference: the same one from both, however written, is one; another is refused
+    std::string upper = A;
+    for (char& c : upper) c = c == 'a' ? 'A' : c;
+    check(accepted(both({{"mat", A}}, {{"mat", upper}})) && accepted(both({{"mat", A}}, {{"mat", {{"set", A}}}})), "one GUID, two spellings");
+    check(accepted(both({{"mat", "none"}}, {{"mat", guid('0')}})), "none is the zero GUID");
+    check(refused(both({{"mat", A}}, {{"mat", B}}), "b", "sets this field"), "two references on one field are refused");
+    check(refused(both({{"mat", A}}, {{"mat", "none"}}), "b", "sets this field"), "a clear against a reference too");
+    check(refused(both({{"cast.sequence", A}}, {{"cast.sequenceId", 5}}), "b", "sets this field"), "the id that follows is the first mod's");
+    check(refused(both({{"cast.sequenceId", 5}}, {{"cast.sequence", A}}), "b", "sets this field"), "in either order");
+    check(accepted(both({{"cast.sequence", A}}, {{"cast.sequence", A}})), "the same sequence from both is one");
+    check(refused(both({{"itemRef", A}}, {{"item", 5}}), "b", "sets this field") && refused(both({{"typeId.id", 5}}, {{"type", A}}), "b", "sets this field"),
+          "every id that follows");
+
+    // the registry stage is told which paths set references (a path through a variant: a string that says it is one)
+    issue = {}; issue.size = sizeof(issue);
+    auto plan = prepare(docs_of({{"a", "k1", doc({{"mat", A}, {"cfg.ref", B}, {"cast.sequenceId", 3}})}}), &issue);
+    check(plan.ok, "the plan for the registry stage");
+    if (plan.ok) {
+        const auto below = old_docs(static_cast<const BootPlan*>(plan.plan));
+        check(below.size() == 1 && below[0].refs == std::set<std::string>{"mat", "cfg.ref"} && below[0].sets.size() == 3, "its references are named");
+        plan.destroy(plan.plan);
+    }
+    // through a variant "none" may be an enum's member: the registry stage reads it as before references, and the order stays
+    issue = {}; issue.size = sizeof(issue);
+    plan = prepare(docs_of({{"a", "k1", doc({{"cfg.list[*].mode", "Some"}, {"cfg.list[0].mode", "none"}, {"cfg.ref", B}})}}), &issue);
+    check(plan.ok, "the plan with an enum's none");
+    if (plan.ok) {
+        const auto below = old_docs(static_cast<const BootPlan*>(plan.plan));
+        check(below.size() == 1 && below[0].refs == std::set<std::string>{"cfg.ref"} && below[0].sets.size() == 3 && below[0].sets[1].first == "cfg.list[*].mode" &&
+                  below[0].sets[2].first == "cfg.list[0].mode", "an enum's none is no reference and stays behind its [*]");
+        plan.destroy(plan.plan);
+    }
+    run(docs_of({{"a", "k1", doc({{"cfg.ref", B}})}}));
+    check(faults.empty() && bytes_at(88, 0xbb), "a reference through a variant is written");
+    gd::boot_ref_hooks = nullptr;
+    gd::g_types = false;
 }
 
 // copyComponents, clear and replace: their shapes, the order of the edits, all or nothing, and two mods.
@@ -709,9 +880,15 @@ int main() {
         };
         asset.header.size = sizeof(asset);
         asset.when_resources_ready = [](void(KILN_CALL*)(void*), void*) -> KilnResult { return KILN_OK; };
-        asset.resource_data = [](const KilnAssetKey*, const void** data, size_t* len) -> KilnResult { *data = &vanilla; *len = sizeof vanilla; return KILN_OK; };
-        asset.resource_put = [](KilnOwner, const KilnAssetKey*, const void* data, size_t len, uint32_t flags) -> KilnResult {
+        asset.resource_data = [](const KilnAssetKey* key, const void** data, size_t* len) -> KilnResult {
+            const bool refs = key->guid[0] == 16;  // "reffy-resource" (reference_sets)
+            *data = refs ? static_cast<const void*>(g_refs_vanilla.data()) : &vanilla;
+            *len = refs ? g_refs_vanilla.size() : sizeof vanilla;
+            return KILN_OK;
+        };
+        asset.resource_put = [](KilnOwner, const KilnAssetKey* key, const void* data, size_t len, uint32_t flags) -> KilnResult {
             if (put_fail) return KILN_ERR_UNAVAILABLE;
+            if (key->guid[0] == 16) g_refs_patched.assign(static_cast<const uint8_t*>(data), static_cast<const uint8_t*>(data) + len);
             put_flags = flags;
             if (len >= sizeof patched) std::memcpy(&patched, data, sizeof patched);
             patched_len = len;
@@ -751,6 +928,8 @@ int main() {
         list_remove();
         limit();
         typed_prepare();
+        reference_sets();
+        flags_against_view();
         gear_rule_files();
         personal_patches();
         personal_file_shadowing();

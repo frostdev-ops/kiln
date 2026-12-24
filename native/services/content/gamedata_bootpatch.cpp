@@ -15,6 +15,9 @@
 // path: members by name, "[i]" an element of an existing array, "[*]" every element (gamedata_walk.cpp's forms).
 // value: a plain value (set), or {"mul","add","min","max","raiseOnly","lowerOnly"} on the game's own value (parse_leaf);
 // bool and enum members take a plain value only.
+// A "set" may end in a reference too: a GUID, a name or "none", as kiln.gamedata's data rules spell it. There is no world yet,
+// so its check of the target is gamedata_walk.cpp's boot_reference over the resources served now, which warns where the data
+// rules would refuse what is not loaded; the id the game keeps beside some references follows (beside_of).
 //
 // Two steps, as kiln.knowledge's collector:
 //   prepare (kiln.boot's commit, before the game's entry point): the documents are read and checked against the exe's
@@ -98,6 +101,8 @@ constexpr uint32_t kLayoutOverride = KILN_ASSET_PUT_OVERRIDE | KILN_ASSET_PUT_GA
 struct Set {
     std::string path;
     nlohmann::json value;
+    bool ref = false;    // the path ends in a reference (the types say)
+    bool maybe = false;  // a string through a variant or an optional: whether it names a reference, the bytes say
 };
 struct StructOp {
     char op = 0;                      // '-' removeComponents, '+' addComponents, 'c' copyComponents, 'm' $mergeColliders, 'x' clear, 'd' remove, 'r' replace, 'a' append
@@ -324,11 +329,83 @@ bool type_root(const gd::TType* type, bool tmpl, const std::vector<Seg>& segs, c
     return true;
 }
 
+// A reference's text as the conflict check compares it: one spelling per GUID, "none" and "" the zero GUID.
+std::string ref_text(const std::string& s) {
+    uint8_t g[16] = {};
+    if (s.empty() || s == "none") return guid_text(g);
+    return s.size() == 36 && guid_parse(s, g) ? guid_text(g) : s;
+}
+// A string that says it names a reference, for a path the types cannot follow.
+bool names_reference(const std::string& s) {
+    uint8_t g[16] = {};
+    return s.empty() || s == "none" || s.rfind("item:", 0) == 0 || (s.size() == 36 && guid_parse(s, g));
+}
+// The same, sure of it: "none" and "" may also be an enum's member there (a released patch's), which stays what it was.
+template <class S> bool surely_reference(const S& s) {
+    return s.ref || (s.maybe && names_reference(s.value.template get<std::string>()) && s.value != "none" && s.value != "");
+}
+std::string last_member(const std::string& path) {  // without its index
+    const size_t dot = path.find_last_of('.');
+    const std::string last = dot == std::string::npos ? path : path.substr(dot + 1);
+    return last.substr(0, last.find('['));
+}
+// The ids the game keeps beside its references, each the FNV-1a of the reference's 16 bytes, 0 for none. The game mostly reads the
+// id and never the reference (a drop table's stack, a recipe, a station: docs/re/resources.md), so a reference written alone would
+// change nothing. The members (any case) and their ids, from the game's types and data: every struct with both has this pair, and
+// no value of the game's says otherwise. kiln.gamedata's writes have four of them (apply_value, gamedata_packs.cpp).
+constexpr struct {
+    const char *ref, *id;
+} kBeside[] = {
+    {"sequence", "sequenceId"},
+    {"deathsequence", "deathSequenceId"},
+    {"program", "programId"},
+    {"perkreferences", "perkIds"},
+    {"itemref", "item"},
+    {"itemref", "itemId"},
+    {"itemrefs", "items"},
+    {"requireditemref", "requiredItem"},
+    {"activeskillunlockref", "activeSkillUnlock"},
+    {"type", "typeId"},
+    {"type", "craftingPropId"},
+    {"workshop", "workshopId"},
+    {"workshopguid", "workshopId"},
+    {"buff", "buffId"},
+    {"material", "materialId"},
+    {"materialref", "materialId"},
+    {"materialoverride", "materialFeedbackId"},
+    {"collisionfeedbackmaterial", "materialFeedbackId"},
+    {"product", "productId"},
+    {"product", "id"},
+    {"commerceproduct", "commerceProductId"},
+    {"characterpresetreference", "characterPresetId"},
+    {"categoryref", "category"},
+    {"defaultanimation", "defaultAnimationStateId"},
+    {"pose", "poseId"},
+    {"animation", "animationHash"},
+    {"additivereferenceanimation", "additiveReferenceAnimationHash"},
+    {"rootmotionanimation", "rootMotionAnimationHash"},
+};
+// Where the id of the reference at `path` may be: the first of these that is a plain 4-byte number (an id in a struct of its own
+// is that struct's one member). None is: nothing follows this reference.
+std::vector<std::string> beside_of(const std::string& path) {
+    const size_t dot = path.find_last_of('.');
+    const std::string head = dot == std::string::npos ? "" : path.substr(0, dot + 1);
+    const size_t index = path.find('[', head.size());
+    const std::string at = index == std::string::npos ? "" : path.substr(index), name = folded(last_member(path));
+    std::vector<std::string> out;
+    for (const auto& b : kBeside)
+        if (name == b.ref)
+            for (const char* in : {"", ".id", ".value"}) out.push_back(head + b.id + at + in);
+    return out;
+}
+bool is_id(const Field& f) { return f.vt == KILN_CV_INT && f.enum_kind == KILN_CONTENT_PLAIN && f.bytes == 4; }
+
 // The path against the types alone. true: it ends in `leaf` (checked), or *unknown (a variant or optional on the way:
 // only the bytes can say). false + *err: no such member, not a list, not a scalar. list: it has to end in a list of scalars
-// instead (an append or a replace), and `leaf` is the list's element; any_list: a list of anything (a clear).
+// instead (an append or a replace), and `leaf` is the list's element; any_list: a list of anything (a clear); refs: it may
+// end in a reference too (a set, where the walker is there to check one).
 bool check_types(const gd::TType* root, const std::vector<Seg>& segs, Field* leaf, bool* unknown, std::string* err, bool list = false,
-                 bool any_list = false) {
+                 bool any_list = false, bool refs = false) {
     *unknown = false;
     const gd::TType* t = root->resolved();
     std::string at = root->brief;
@@ -361,8 +438,11 @@ bool check_types(const gd::TType* root, const std::vector<Seg>& segs, Field* lea
             return *err = "NotScalar: " + at + " is a list of " + el->name + ", not of numbers, bools or enum members", false;
         return true;
     }
-    if (!gd::leaf_of(t, leaf) || leaf->ref || leaf->vt == KILN_CV_GUID)
-        return *err = "NotScalar: " + at + " is " + t->name + ", not a number, a bool or an enum (resource patches set scalar members)", false;
+    if (!gd::leaf_of(t, leaf) || (!refs && (leaf->ref || leaf->vt == KILN_CV_GUID)))
+        return *err = "NotScalar: " + at + " is " + t->name +
+                      (refs ? ", not a number, a bool, an enum or a reference (resource patches set these)"
+                            : ", not a number, a bool or an enum (resource patches set scalar members)"),
+               false;
     return true;
 }
 
@@ -633,10 +713,12 @@ bool one_scalar_variant(const nlohmann::json& n) {
 // A set: refused when a place it names is no scalar (no number, for an operation), or when it names no place at all
 // ([*] over an empty list names none and changes nothing: resource-patches.md). [*] keeps the elements that have the
 // path, as gd::resolve does.
-Seen set_verdict(const Walk& w, const nlohmann::json& value, std::string* why) {
+Seen set_verdict(const Walk& w, const nlohmann::json& value, std::string* why, bool reference = false) {
     bool unknown = w.unknown;
     for (const auto& [at, n] : w.leaves) {
-        if (one_scalar_variant(*n)) {
+        // how the view shows a reference says nothing about writing one; a list as the value is a flags member's
+        // (check_value), so a view that shows those flags as a list too says nothing against it
+        if (reference || one_scalar_variant(*n) || (value.is_array() && n->is_array())) {
             unknown = true;
             continue;
         }
@@ -764,7 +846,8 @@ bool check_doc(const ResPatch& rp, const DocPatch& d, ReadFn&& read, FinalFn&& f
         Walk w;
         w.tmpl = rp.tmpl;
         walk(res.value, segs, 0, "", &w);
-        if (set_verdict(w, s.value, &why) == Seen::Refused) return refuse_if_final(rp.res, what, s.path, why);
+        const bool reference = s.ref || (s.maybe && names_reference(s.value.get<std::string>()));
+        if (set_verdict(w, s.value, &why, reference) == Seen::Refused) return refuse_if_final(rp.res, what, s.path, why);
     }
     return true;
 }
@@ -1469,9 +1552,21 @@ KilnResult KILN_CALL prepare_boot(void*, const KilnBootPrepareInputV1* in, KilnB
                 dp.ops.push_back(std::move(op));
             }
         }
-        const nlohmann::json no_sets = nlohmann::json::object();
-        for (const auto& [path, value] : (doc.contains("set") ? doc["set"] : no_sets).items()) {
-            if (!count()) return refused(path, too_many);
+        // "set", and after each reference with an id beside it (beside_of) that id's path: the game's value of it follows the
+        // reference, so it is this mod's change too and claimed as one (build() writes it)
+        struct Change {
+            std::string path;
+            nlohmann::json value;
+            bool follows;
+        };
+        std::vector<Change> changes;
+        if (doc.contains("set"))
+            for (const auto& [path, value] : doc["set"].items()) changes.push_back({path, value, false});
+        for (size_t k = 0; k < changes.size(); ++k) {
+            const std::string path = changes[k].path;  // copies: the list grows below
+            nlohmann::json value = changes[k].value;
+            const bool follows = changes[k].follows;
+            if (!follows && !count()) return refused(path, too_many);
             std::string err;
             std::vector<Seg> segs;
             if (!segments(path, &segs, &err)) return refused(path, err);
@@ -1480,18 +1575,28 @@ KilnResult KILN_CALL prepare_boot(void*, const KilnBootPrepareInputV1* in, KilnB
                 return refused(path, err);
             // a template's path starts at a component (by its type) or at a member of the template
             Field leaf;
-            bool unknown = !types;
+            bool unknown = !types || follows;
             const gd::TType* root = nullptr;
             std::vector<Seg> rest;
-            if (types && (!type_root(type, rp.tmpl, segs, &root, &rest, &err) || !check_types(root, rest, &leaf, &unknown, &err)))
+            if (types && !follows && (!type_root(type, rp.tmpl, segs, &root, &rest, &err) ||
+                                      !check_types(root, rest, &leaf, &unknown, &err, false, false, gd::boot_ref_hooks != nullptr)))
                 return refused(path, err);
-            if (!unknown && !check_value(leaf, value, &err)) return refused(path, err);
+            const bool ref = !unknown && leaf.vt == KILN_CV_GUID;
+            if (ref) {
+                if (value.is_object() && value.size() == 1 && value.contains("set")) value = nlohmann::json(value["set"]);
+                if (!value.is_string()) return refused(path, "a reference takes a GUID, a name or \"none\"");
+                if (gd::boot_ref_hooks->identity(last_member(path))) return refused(path, "read-only (an identity field)");
+                if (const std::string why = gd::drop_table_refusal(leaf, rp.tmpl ? KILN_GD_TEMPLATES : 0, false, gjson()); !why.empty())
+                    return refused(path, why);
+            }
+            if (!unknown && !ref && !check_value(leaf, value, &err)) return refused(path, err);
             if (unknown && is_op(value) && value.empty()) return refused(path, "an empty operation object");
             const std::vector<Seg> place = normalised(segs, rp.tmpl);
             const std::string norm = text_of(place);
             // two mods, one field: the earliest earlier claim on the same members whose indices meet this one's
             FieldClaims& fc = fields[res_key + "|" + base_of(norm)];
-            const std::string ix = index_of(norm), dump = value.dump();
+            const std::string ix = index_of(norm);
+            const std::string dump = ref ? nlohmann::json(ref_text(value.get<std::string>())).dump() : value.dump();
             auto meets = [&](const Claim& c) { return c.mod != d.owner && overlap(c.index, ix) && (c.value != dump || c.index != ix || is_op(value)); };
             const Claim* hit = nullptr;
             uint64_t hit_at = 0;
@@ -1554,8 +1659,24 @@ KilnResult KILN_CALL prepare_boot(void*, const KilnBootPrepareInputV1* in, KilnB
                 starred.push_back({res_key, d.owner, path, listp, "", ""});
                 claim(res_key, listp, RKind::Starred, d.owner, path, "");
             }
-            dp.sets.push_back({path, value});
+            if (follows) continue;
+            dp.sets.push_back({path, value, ref, unknown && value.is_string()});
+            if (!ref) continue;
+            for (const std::string& beside : beside_of(path)) {
+                std::vector<Seg> at, below;
+                const gd::TType* from = nullptr;
+                Field id;
+                bool variant = false;
+                std::string none;
+                if (segments(beside, &at, &none) && type_root(type, rp.tmpl, at, &from, &below, &none) &&
+                    check_types(from, below, &id, &variant, &none) && !variant && is_id(id)) {
+                    changes.push_back({beside, "the id of " + ref_text(value.get<std::string>()), true});
+                    break;
+                }
+            }
         }
+        // the references first: an id beside one that this patch sets itself is then written last, and stays
+        std::stable_partition(dp.sets.begin(), dp.sets.end(), &surely_reference<Set>);
         if (clone != clone_docs.end()) {
             rp.docs.push_back(std::move(dp));
             plan->clones.emplace(clone->second, std::move(rp));
@@ -1592,12 +1713,57 @@ using Sources = std::map<std::string, Source>;
 // and the subsequent quest compiler reads them while building each clone's own private snapshot.
 std::atomic<std::shared_ptr<const Sources>> g_clone_sources;
 
+// One reference a "set" names, at one element of its path (boot_reference: the data rules' words and their check of the
+// target's type, before any world), and the id beside it (beside_of), as bytes to write into the copy at [lo, hi). false +
+// *why: nothing of it can be written. A warning is logged once, and so is what nothing could check.
+bool reference_writes(const ResPatch& rp, const DocPatch& d, const Set& s, const gd::Resolved& r, const Field& f, gd::Root root_kind,
+                      const gd::Node& top, uintptr_t lo, uintptr_t hi, gd::BootNames* names,
+                      std::vector<std::pair<uintptr_t, std::vector<uint8_t>>>* writes, std::string* why) {
+    nlohmann::json v = s.value;
+    if (v.is_object() && v.size() == 1 && v.contains("set")) v = nlohmann::json(v["set"]);
+    if (!v.is_string()) return *why = r.path + ": a reference takes a GUID, a name or \"none\"", false;
+    // a path through a variant gets here unchecked by prepare
+    const std::string member = last_member(r.path);
+    if (gd::boot_ref_hooks->identity(member)) return *why = r.path + " is read-only (an identity field)", false;
+    if (const std::string refusal = gd::drop_table_refusal(f, rp.tmpl ? KILN_GD_TEMPLATES : 0, false, gjson()); !refusal.empty())
+        return *why = refusal, false;
+    const gd::EarlyReads reads(assets());
+    const gd::BootRef ref = gd::boot_ref_hooks->reference(f, v.get<std::string>(), names);
+    if (!ref.error.empty()) return *why = ref.error, false;
+    const std::string& say = ref.warning.empty() ? ref.note : ref.warning;
+    if (!say.empty() && names->said.insert(d.mod + "/" + d.key + "/" + guid_text(rp.res.guid) + "/" + r.path).second)
+        logf(ref.warning.empty() ? KILN_LOG_INFO : KILN_LOG_WARN, "boot: resource patch %s/%s: %s %s \"%s\": %s", d.mod.c_str(), d.key.c_str(), rp.type.c_str(),
+             guid_text(rp.res.guid).c_str(), r.path.c_str(), say.c_str());
+    writes->emplace_back(r.node.addr, std::vector<uint8_t>(ref.guid, ref.guid + 16));
+    for (const std::string& beside : beside_of(r.path)) {
+        std::vector<gd::Resolved> found;
+        std::string err;
+        Field id;
+        if (!gd::resolve(root_kind, top, beside, &found, &err) || found.size() != 1 || !found[0].node.t || !gd::leaf_of(found[0].node.t, &id) || !is_id(id))
+            continue;
+        const uintptr_t at = found[0].node.addr;
+        if (at < lo || at + 4 > hi) continue;
+        // no reference: 0, as everywhere in the game's data, but only for an id that was this reference's (a collider without a
+        // material of its own holds its template's, a recipe its station's: those stay)
+        const bool none = std::all_of(ref.guid, ref.guid + 16, [](uint8_t b) { return !b; });
+        uint32_t was = 0;
+        std::memcpy(&was, reinterpret_cast<const void*>(at), 4);
+        if (none && was != fnv1a(reinterpret_cast<const void*>(r.node.addr), 16)) break;
+        const uint32_t hash = none ? 0u : fnv1a(ref.guid, 16);
+        const uint8_t* bytes = reinterpret_cast<const uint8_t*>(&hash);
+        writes->emplace_back(at, std::vector<uint8_t>(bytes, bytes + 4));
+        break;
+    }
+    return true;
+}
+
 // One build of a resource's copy from the game's bytes, with every document that is not left out: every document's
 // removeComponents, then addComponents, copyComponents, clear, replace and append (kPhases; each on the copy as the one
 // before left it), then every document's "set", with the game's values as the originals. false: document *bad failed
 // (*why says how) and this build is worth nothing. *notes: what each change did, logged for the build that is served.
 bool build(const ResPatch& rp, const gd::TType* type, const uint8_t* data, size_t len, const std::vector<char>& left_out, const Sources& sources,
-           const baserules::Composed* rules, std::vector<uint8_t>* copy, size_t* here, std::vector<std::string>* notes, size_t* bad, std::string* why) {
+           const baserules::Composed* rules, std::vector<uint8_t>* copy, size_t* here, std::vector<std::string>* notes, size_t* bad, std::string* why,
+           gd::BootNames* names) {
     const std::string what = rp.type + " " + guid_text(rp.res.guid);
     copy->assign(data, data + len);
     *here = 0;
@@ -1703,9 +1869,17 @@ bool build(const ResPatch& rp, const gd::TType* type, const uint8_t* data, size_
             std::string bad_value;
             for (const gd::Resolved& r : found) {
                 Field f;
-                if (!r.node.t || !gd::leaf_of(r.node.t, &f) || f.ref || f.vt == KILN_CV_GUID) {
-                    bad_value = "NotScalar: " + r.path + " is not a number, a bool or an enum";
+                if (!r.node.t || !gd::leaf_of(r.node.t, &f) || (!gd::boot_ref_hooks && (f.ref || f.vt == KILN_CV_GUID))) {
+                    bad_value = "NotScalar: " + r.path + " is not a number, a bool, an enum or a reference";
                     break;
+                }
+                if (f.vt == KILN_CV_GUID) {
+                    if (r.node.addr < lo || r.node.addr + f.bytes > hi) {
+                        bad_value = r.path + " lies outside the resource's own bytes";
+                        break;
+                    }
+                    if (!reference_writes(rp, d, s, r, f, root_kind, gd::Node{type->resolved(), lo}, lo, hi, names, &writes, &bad_value)) break;
+                    continue;
                 }
                 if (!check_value(f, s.value, &bad_value)) break;
                 if (r.node.addr < lo || r.node.addr + f.bytes > hi) {
@@ -1779,7 +1953,10 @@ std::vector<registry::boothook::OldDoc> old_docs(const BootPlan* plan) {
             registry::boothook::OldDoc o;
             o.mod = d.mod, o.key = d.key, o.res = rp.res, o.type = rp.type;
             o.personal = d.personal;
-            for (const Set& s : d.sets) o.sets.emplace_back(s.path, s.value);
+            for (const Set& s : d.sets) {
+                o.sets.emplace_back(s.path, s.value);
+                if (surely_reference(s)) o.refs.insert(s.path);
+            }
             for (const StructOp& op : d.ops) {
                 if (op.op == '+' || op.op == 'c' || op.op == '-')
                     for (const std::string& n : op.names) o.components.emplace_back(op.op, n);
@@ -1957,6 +2134,7 @@ void KILN_CALL apply(void*) {
         for (const auto& [id, rp] : plan->clones) donors(*clone_sources, rp);
         g_clone_sources.store(std::move(clone_sources));
     }
+    gd::BootNames names;  // of the resources as they are now, for references given by name
     auto one = [&](const ResPatch& rp) {
         const std::string what = rp.type + " " + guid_text(rp.res.guid);
         const bool is_table = &rp == table;
@@ -2023,7 +2201,7 @@ void KILN_CALL apply(void*) {
         for (;;) {
             size_t bad = 0;
             std::string why;
-            if (build(rp, type, static_cast<const uint8_t*>(data), len, left_out, sources, rules, &copy, &here, &notes, &bad, &why)) break;
+            if (build(rp, type, static_cast<const uint8_t*>(data), len, left_out, sources, rules, &copy, &here, &notes, &bad, &why, &names)) break;
             if (bad == rp.docs.size()) {
                 fault_rules(why);
                 rules = nullptr;
@@ -2061,7 +2239,7 @@ void KILN_CALL apply(void*) {
                 size_t bad = 0;
                 std::string e;
                 if (!build(rp, type, static_cast<const uint8_t*>(data), len, without, sources, rules_front ? nullptr : rules, &copy_front, &here_front,
-                           &notes_front, &bad, &e))
+                           &notes_front, &bad, &e, &names))
                     why = "the resource could not be built without it (" + e + ")";
                 else
                     here_front += H->write(rp.res, rp.type, &copy_front, *rb, &out_front, &notes_front);
@@ -2306,7 +2484,8 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kc_npc_combat_v1(KilnStr block, cons
             return refused("the game villager template layout or size is unavailable");
         size_t changed = 0, bad = 0;
         std::vector<std::string> notes;
-        if (!build(rp, type, data, length, std::vector<char>(rp.docs.size()), *sources, nullptr, &copy, &changed, &notes, &bad, &err))
+        gd::BootNames names;
+        if (!build(rp, type, data, length, std::vector<char>(rp.docs.size()), *sources, nullptr, &copy, &changed, &notes, &bad, &err, &names))
             return refused(err);
         for (const std::string& n : notes) LOGI("%s", n.c_str());
         *result = copy.data();

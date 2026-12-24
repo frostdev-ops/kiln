@@ -17,14 +17,14 @@
       "writes": [
         {
           "what": "every mod's base rules composed into one raise-only change of the game's balancing table (Flame Altar count, build zone size)",
-          "at": "native/services/content/gamedata_bootpatch.cpp:88"
+          "at": "native/services/content/gamedata_bootpatch.cpp:91"
         }
       ],
       "api": [
         "Build.BaseRules"
       ],
       "evidence": [
-        "native/services/content/gamedata_bootpatch.cpp:87-90",
+        "native/services/content/gamedata_bootpatch.cpp:90-93",
         "native/core/abi/services/kiln_base_rules.h:1-12"
       ],
       "confidence": "guess",
@@ -1172,7 +1172,7 @@
         "GameData.Balance"
       ],
       "evidence": [
-        "native/services/content/gamedata_res.cpp:344-356"
+        "native/services/content/gamedata_res.cpp:350-362"
       ],
       "confidence": "checked",
       "note": "reads the BalancingRegistry singleton's resident table pointer; writes to the balancing table go through registry.balance.* and mods.boot.resource_patches"
@@ -2050,9 +2050,9 @@
         {
           "what": "data packs' boot resource patches: field writes, list appends, components added or removed in loaded resources (up to 4096 changes per generation, 64 MiB per resource)",
           "literals": [
-            "native/services/content/gamedata_bootpatch.cpp:91-92 4096 changes / 64 MiB caps (Kiln's, not game values)"
+            "native/services/content/gamedata_bootpatch.cpp:94-95 4096 changes / 64 MiB caps (Kiln's, not game values)"
           ],
-          "at": "native/services/content/gamedata_bootpatch.cpp:87"
+          "at": "native/services/content/gamedata_bootpatch.cpp:90"
         }
       ],
       "api": [
@@ -2060,7 +2060,7 @@
         "GearRules"
       ],
       "evidence": [
-        "native/services/content/gamedata_bootpatch.cpp:79-98"
+        "native/services/content/gamedata_bootpatch.cpp:82-101"
       ],
       "confidence": "guess",
       "note": "fields are found by name in the reflection; the caps literals are Kiln limits, kept only so the write is listed"
