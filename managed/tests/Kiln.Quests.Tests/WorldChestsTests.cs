@@ -110,8 +110,9 @@ public sealed class WorldChestsTests : IDisposable
         Assert.Equal(WorldIndexState.Building, WorldIndex.PlacesState);
 
         fake.IndexGate.Set();
-        Assert.True(WorldIndex.Wait(bosses: false, TimeSpan.FromSeconds(60)));
+        Assert.True(WorldIndex.Wait(bosses: true, TimeSpan.FromSeconds(60)));
         Assert.Equal(FakeChestWorld.LootId(FakeChestWorld.Part(1, 1)), Assert.Single(WorldIndex.ChestsNear(at, 10)).P.LootId);
+        Assert.Equal(0, fake.ReadsOnThisThread);
     }
 
     [Fact]
@@ -134,18 +135,21 @@ public sealed class WorldChestsTests : IDisposable
     }
 
     [Fact]
-    public void Before_the_scan_a_lookup_reads_its_chunk_once_and_the_scan_takes_the_ones_around_it_next()
+    public void Before_the_scan_a_lookup_does_not_read_on_this_thread_and_the_scan_takes_its_area_next()
     {
         var fake = ScanningWorld();
         var at = FakeChestWorld.Centre(20, 20);
 
-        Assert.Single(WorldIndex.ChestsNear(at, 10));
-        Assert.Single(WorldIndex.ChestsNear(at, 10));
-        Assert.NotNull(WorldIndex.ChestById(FakeChestWorld.LootId(FakeChestWorld.Part(20, 20)), at));
-        Assert.Equal(1, fake.ReadsOnThisThread);
+        Assert.Empty(WorldIndex.ChestsNear(at, 10));
+        Assert.Null(WorldIndex.ChestById(FakeChestWorld.LootId(FakeChestWorld.Part(20, 20)), at));
+        Assert.Equal(0, fake.ReadsOnThisThread);   // never stalls the calling (tick) thread
 
         fake.ScanGate.Set();
         Scanned();
+        Assert.Equal(0, fake.ReadsOnThisThread);
+        Assert.Single(WorldIndex.ChestsNear(at, 10));
+        Assert.NotNull(WorldIndex.ChestById(FakeChestWorld.LootId(FakeChestWorld.Part(20, 20)), at));
+
         var scan = fake.Reads.Where(r => r.Thread != Environment.CurrentManagedThreadId).Select(r => r.Part).ToList();
         Assert.Equal(Enumerable.Range(0, FakeChestWorld.Global), scan.Order());   // each once
         var around = from cz in Enumerable.Range(19, 3) from cx in Enumerable.Range(19, 3) select FakeChestWorld.Part(cx, cz);
@@ -153,7 +157,7 @@ public sealed class WorldChestsTests : IDisposable
     }
 
     [Fact]
-    public void A_chunk_that_does_not_read_is_reported_once_and_read_again_only_after_a_while()
+    public void A_chunk_that_does_not_read_is_reported_once_and_retried_off_thread_only_after_a_while()
     {
         var broken = FakeChestWorld.Part(3, 3);
         var fake = NewWorld();
@@ -168,12 +172,23 @@ public sealed class WorldChestsTests : IDisposable
         Assert.Equal(1, fake.ReadsOf(broken));
         Assert.Single(WorldIndex.ChestsNear(FakeChestWorld.Centre(4, 3), 10));
 
-        WorldIndex.ChestChunks[broken] = WorldIndex.ChestChunks[broken] with { RetryAt = 0 };   // the while is over
-        Assert.Throws<InvalidDataException>(() => WorldIndex.ChestsNear(at, 10));
+        // First retry while still broken: scheduled off-thread, never reads on the calling thread
         WorldIndex.ChestChunks[broken] = WorldIndex.ChestChunks[broken] with { RetryAt = 0 };
+        Assert.Throws<InvalidDataException>(() => WorldIndex.ChestsNear(at, 10));
+        var until = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+        while (fake.ReadsOf(broken) < 2 && DateTime.UtcNow < until) Thread.Sleep(5);
+        Assert.Equal(2, fake.ReadsOf(broken));
+        Assert.Equal(0, fake.ReadsOnThisThread);
+
+        // Second retry once fixed: recovers off-thread and subsequent lookup succeeds from memory
         fake.Broken.Clear();
+        WorldIndex.ChestChunks[broken] = WorldIndex.ChestChunks[broken] with { RetryAt = 0 };
+        Assert.Throws<InvalidDataException>(() => WorldIndex.ChestsNear(at, 10));
+        until = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+        while (WorldIndex.ChestChunks[broken].Error is not null && DateTime.UtcNow < until) Thread.Sleep(5);
         Assert.Single(WorldIndex.ChestsNear(at, 10));
         Assert.Equal(3, fake.ReadsOf(broken));
+        Assert.Equal(0, fake.ReadsOnThisThread);
         Assert.Single(WorldIndex.Problems);
     }
 
