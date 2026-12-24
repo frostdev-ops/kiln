@@ -1652,7 +1652,8 @@ public sealed class VillagerCombatStyleTests : IDisposable
     private readonly Func<uint, bool> _enters = VillagerMoves.Enters;
     private readonly Func<string> _why = VillagerMoves.GraphWhy;
     private readonly Func<Guid, ArsenalSpec, string, Guid> _write = VillagerMoves.Write;
-    private readonly Func<EntityId, AnimationGraphInfo?> _graphOf = VillagerMoves.GraphOfVillager;
+    private readonly Func<EntityId, (bool Known, Guid? Graph)> _graphOf = VillagerMoves.TemplateGraph;
+    private readonly Func<Guid, AnimationGraphInfo?> _graphInfo = VillagerMoves.GraphInfo;
     private readonly Func<AnimationGraphInfo, uint, bool> _entersIn = VillagerMoves.EntersIn;
     private readonly List<(Guid Id, string Source)> _written = [];
     private static readonly EntityId Him = new(4660);
@@ -1662,7 +1663,7 @@ public sealed class VillagerCombatStyleTests : IDisposable
         VillagerMoves.Reset();
         VillagerMoves.Graph = () => PlayerAnimGraphState.Merged;
         VillagerMoves.Enters = _ => true;
-        VillagerMoves.GraphOfVillager = _ => null;
+        VillagerMoves.TemplateGraph = _ => (false, null);
         VillagerMoves.Write = (id, _, source) =>
         {
             _written.Add((id, source));
@@ -1676,7 +1677,8 @@ public sealed class VillagerCombatStyleTests : IDisposable
         VillagerMoves.Enters = _enters;
         VillagerMoves.GraphWhy = _why;
         VillagerMoves.Write = _write;
-        VillagerMoves.GraphOfVillager = _graphOf;
+        VillagerMoves.TemplateGraph = _graphOf;
+        VillagerMoves.GraphInfo = _graphInfo;
         VillagerMoves.EntersIn = _entersIn;
         VillagerMoves.Reset();
     }
@@ -1687,7 +1689,8 @@ public sealed class VillagerCombatStyleTests : IDisposable
         var game = new GameVillagerCombat();
         var mods = new AnimationGraphInfo(new Guid("0d8e1b7a-1111-2222-3333-444455556666"), AnimationGraphSource.Mod, "othermod", "879f3c947c7cb635");
         var daggers = VillagerMoves.Find("dualDaggers")!;
-        VillagerMoves.GraphOfVillager = _ => mods;
+        VillagerMoves.TemplateGraph = _ => (true, mods.Graph);
+        VillagerMoves.GraphInfo = g => g == mods.Graph ? mods : null;
         VillagerMoves.EntersIn = (_, id) => id != daggers.Moves[1].StateId;
         var why = game.Moves(Him, VillagerFightStyle.DualDaggers, out var none);
         Assert.Equal(Guid.Empty, none);
@@ -1700,6 +1703,31 @@ public sealed class VillagerCombatStyleTests : IDisposable
         VillagerMoves.EntersIn = (_, _) => true;
         Assert.Null(game.Moves(Him, VillagerFightStyle.DualDaggers, out var arsenal));
         Assert.Equal(daggers.Arsenal, arsenal);
+    }
+
+    [Fact]
+    public void AVillagerWithoutAGraphOrWithOneThatCannotBeReadIsRefused()
+    {
+        var game = new GameVillagerCombat();
+        VillagerMoves.GraphInfo = _ => null;
+        VillagerMoves.TemplateGraph = _ => (true, null);
+        Assert.Contains("has no animation graph", game.Moves(Him, VillagerFightStyle.Unarmed, out var none));
+        Assert.Equal(Guid.Empty, none);
+        Assert.Null(VillagerMoves.GraphOfVillager(Him));
+        // a data rule's graph that is not served here, or that this kiln.playeranim cannot be asked about
+        var other = new Guid("0d8e1b7a-1111-2222-3333-444455556666");
+        VillagerMoves.TemplateGraph = _ => (true, other);
+        Assert.Contains($"{other:D}, which cannot be read here", game.Moves(Him, VillagerFightStyle.Unarmed, out _));
+        // a style that has no moves here keeps its own reason
+        Assert.Equal(VillagerMoves.WhyNot("hammer"), game.Moves(Him, VillagerFightStyle.Hammer, out _));
+        Assert.Empty(_written);
+        // the villagers' own graph is judged by the merge, and so is he whose graph cannot be told (as before this was asked)
+        VillagerMoves.TemplateGraph = _ => (true, PlayerAnimStates.VillagerGraphId);
+        Assert.Null(game.Moves(Him, VillagerFightStyle.Unarmed, out _));
+        VillagerMoves.TemplateGraph = _ => (false, null);
+        Assert.Null(game.Moves(Him, VillagerFightStyle.Unarmed, out _));
+        VillagerMoves.Graph = () => PlayerAnimGraphState.Off;
+        Assert.Equal(VillagerMoves.WhyNot("unarmed"), game.Moves(Him, VillagerFightStyle.Unarmed, out _));
     }
 
     [Fact]

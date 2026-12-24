@@ -165,7 +165,7 @@ public static class VillagerCombat
     /// merge, moves that land; greatsword and hammer in this build); null when they can. A Fight or Order with such a style is
     /// refused (<see cref="VillagerCombatRefusal.NotCombatReady"/>) before anything changes. A seam for the tests.</summary>
     internal static Func<VillagerFightStyle, EntityId, string?> StyleWhyNot =
-        static (s, villager) => VillagerMoves.WhyNot(VillagerMoves.Keys[(int)s], VillagerMoves.GraphOfVillager(villager));
+        static (s, villager) => VillagerMoves.WhyNotOn(villager, VillagerMoves.Keys[(int)s]);
 
     /// <summary>The arsenal of a fight style's moves (<see cref="VillagerMoves.Arsenal"/>: the player's own sequences, written on
     /// the first ask; throws when <see cref="StyleWhyNot"/> has a reason). A fighter always gets it: his body's own arsenal (the

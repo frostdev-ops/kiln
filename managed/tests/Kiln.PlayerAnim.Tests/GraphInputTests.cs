@@ -31,6 +31,7 @@ public sealed unsafe class GraphInputTests : IDisposable
     private static ulong _next;
     private static (int Rc, string Why) _refuse;
     private static Guid _graph;
+    private static int _graphRc;
     private static bool _broken;
     private static nint _why;
     // one table for the process, as the test kit's rule for fake tables says: whoever looked it up may keep the pointer
@@ -51,6 +52,7 @@ public sealed unsafe class GraphInputTests : IDisposable
         _waiting = 0;
         (_next, _refuse, _graph) = (0, (0, ""), new Guid("6f0c2a1e-9b77-4d30-8e51-2d6a0c7b1f44"));
         _broken = false;
+        _graphRc = 0;
         RegistryReads.Override = _views;
         _mod = _kiln.Load<ProbeMod>(new ModManifest("graph-mod"));
         _kiln.Boot();
@@ -88,6 +90,21 @@ public sealed unsafe class GraphInputTests : IDisposable
 
     private AnimationRequest HoldIt(uint input, float value, int priority = 0) =>
         _kiln.As(_mod, () => ActorAnimations.HoldGraphInput(new EntityId(2048), input, value, priority));
+
+    // entity 2048 gives its graph a state, 9 does not
+    [Theory]
+    [InlineData(2048u, 0, true, true)]
+    [InlineData(9u, GraphNumbersNative.NotFound, true, false)]     // no graph, or the creature is gone
+    [InlineData(2048u, GraphNumbersNative.NotFound, false, false)] // it plays one that the template does not tell
+    [InlineData(2048u, 3, false, false)]                           // no layout on this build
+    public void The_template_graph_tells_none_from_not_known(uint entity, int rc, bool known, bool named)
+    {
+        _graphRc = rc;
+        var (is_known, graph) = _kiln.As(_mod, () => (ActorAnimations.TemplateGraph(new EntityId(entity), out var g), g));
+        Assert.Equal((known, named ? _graph : (Guid?)null), (is_known, graph));
+        _graph = Guid.Empty;
+        Assert.Equal((rc == 0 || known, (Guid?)null), _kiln.As(_mod, () => (ActorAnimations.TemplateGraph(new EntityId(entity), out var g), g)));
+    }
 
     [Fact]
     public void A_held_number_reaches_the_native_side_and_its_lease_follows_it()
@@ -334,7 +351,7 @@ public sealed unsafe class GraphInputTests : IDisposable
     private static int NativeGraphOf(uint entity, Guid* graph)
     {
         *graph = _graph;
-        return 0;
+        return _graphRc;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]

@@ -104,9 +104,13 @@ internal static class VillagerMoves
     internal static Func<PlayerAnimGraphState> Graph = () => PlayerAnimStates.VillagerGraph;
     internal static Func<uint, bool> Enters = PlayerAnimStates.VillagerEnters;
     internal static Func<string> GraphWhy = () => Capabilities.Why(PlayerAnimStates.VillagerCapability);
-    /// <summary>The graph one villager really uses (its template's, which a data rule can change); null: it cannot be told.</summary>
-    internal static Func<EntityId, AnimationGraphInfo?> GraphOfVillager = static e =>
-        ActorAnimations.TemplateGraph(e) is { } g ? PlayerAnimStates.AnimationGraph(g) : null;
+    /// <summary>The graph a villager's template names (a data rule can change it): (true, its GUID, or null without one);
+    /// (false, null): that cannot be told here.</summary>
+    internal static Func<EntityId, (bool Known, Guid? Graph)> TemplateGraph = static e => (ActorAnimations.TemplateGraph(e, out var g), g);
+    internal static Func<Guid, AnimationGraphInfo?> GraphInfo = PlayerAnimStates.AnimationGraph;
+    /// <summary>The graph one villager really uses, as this side serves it; null: it has none, or it cannot be told or read
+    /// (<see cref="WhyNotOn"/> says which).</summary>
+    internal static AnimationGraphInfo? GraphOfVillager(EntityId e) => TemplateGraph(e).Graph is { } g ? GraphInfo(g) : null;
     internal static Func<AnimationGraphInfo, uint, bool> EntersIn = static (g, id) => g.Enters(id);
     // The source names the style: Arsenals.DefineFor replaces what the same owner and source wrote before, so one source for every
     // style would remove the first style's arsenal when the second is written.
@@ -120,7 +124,8 @@ internal static class VillagerMoves
     /// that land (greatsword and hammer have none in this build: their hits need a weapon tag), and the villager graph holds the player's
     /// combat machines and enters the state of each of them. <paramref name="graph"/> is the graph one villager really uses
     /// (<see cref="GraphOfVillager"/>): when it is not the villagers' graph, or a mod serves its own in its place, that graph is
-    /// judged and the states it lacks are named; without one (null) the villagers' graph is judged. Any thread.</summary>
+    /// judged and the states it lacks are named; without one (null) the villagers' graph is judged, so for one villager ask
+    /// <see cref="WhyNotOn"/>, which knows why there is none. Any thread.</summary>
     internal static string? WhyNot(string key, AnimationGraphInfo? graph = null)
     {
         var s = Find(key);
@@ -142,6 +147,21 @@ internal static class VillagerMoves
             if (!Enters(m.StateId))
                 return $"the villager graph does not enter {m.State} (0x{m.StateId:x8}), the state of {s.Key}'s {m.Name}: the game's graphs changed";
         return null;
+    }
+
+    /// <summary>Why <paramref name="key"/>'s moves cannot play on this villager, or null when they can: <see cref="WhyNot"/> with the
+    /// graph he uses. No graph on his template, or one that cannot be read here, is a reason of its own: he would stand still.
+    /// Only where Kiln cannot tell his graph at all (capability creatures.animation) is the villagers' graph judged for him.</summary>
+    [TickThreadOnly]
+    internal static string? WhyNotOn(EntityId villager, string key)
+    {
+        if (Find(key) is not { Landing.Count: > 0 }) return WhyNot(key);
+        var (known, graph) = TemplateGraph(villager);
+        if (!known) return WhyNot(key);
+        if (graph is not { } g) return $"this villager's template has no animation graph: the moves of {key} would not play";
+        if (GraphInfo(g) is { } info) return WhyNot(key, info);
+        return g == PlayerAnimStates.VillagerGraphId ? WhyNot(key)
+            : $"this villager's template names the animation graph {g:D}, which cannot be read here: the moves of {key} would not play";
     }
 
     /// <summary>The arsenal of a style: what <c>EnemyArsenalReference.arsenal</c> of a fighting villager is set to. Attacks in the
