@@ -38,6 +38,7 @@ import { isGameActive, useGameActive } from "./gameActive";
 import { pageHidden, subscribePageHidden } from "./pageHidden";
 import { applyingWord } from "./applying";
 import { Stage, flatDrawing, stageInput, wakeStage, type Heat } from "./Stage";
+import { followWindowIdle } from "./windowIdle";
 import { useSeason } from "./season";
 import { cancelForgeEggs, useForgeChord, useForgeEggs } from "./forgeEggs";
 const FestiveHearth = lazy(() => import("./Festive").then((m) => ({ default: m.FestiveHearth })));
@@ -687,6 +688,11 @@ export function AppShell() {
     mark(useWindowActive.getState().active);
     return useWindowActive.subscribe((st) => mark(st.active));
   }, []);
+  // (33.31) in front but untouched for a minute: the endless loops pause and the fire parks until the next input
+  useEffect(() => followWindowIdle((idle) => {
+    root.current?.toggleAttribute("data-window-idle", idle);
+    if (!idle) wakeStage();
+  }), []);
   useEffect(() => {
     const app = root.current, l = light.current;
     if (!torchOn || !app || !l) return;

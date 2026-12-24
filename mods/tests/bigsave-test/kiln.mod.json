@@ -1,0 +1,11 @@
+{
+  "id": "bigsave-test",
+  "name": "big world save lab test",
+  "version": "0.1.0",
+  "apiVersion": "0.2",
+  "entryAssembly": "BigSaveTest.dll",
+  "side": "server",
+  "clients": "none",
+  "boot": true,
+  "description": "Lab only: many Flame Altars with enlarged build zones, a world save right after a load, world saves that fail and are tried again while items move, and what the next start reads. Driven by drive.py beside it (docs/re/saves.md \"Failed saves: the retries\", docs/re/build.md section 16)."
+}

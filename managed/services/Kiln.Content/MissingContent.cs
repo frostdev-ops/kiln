@@ -512,8 +512,10 @@ internal static unsafe class MissingContent
             ["name"] = seen.Name,
             ["base"] = body["base"]?.DeepClone(),
             ["displayName"] = $"[Missing: {label}]",
-            ["description"] = $"This item ({seen.DisplayName ?? seen.Name}) comes from the mod \"{mod}\", which is not installed. " +
-                              "It is kept so that nothing is lost: install the mod again and it is back.",
+            // a mod that is here made its other things: only this one's block was left out (Kiln.Blocks' LeftOut.cs, kiln.log says why)
+            ["description"] = $"This item ({seen.DisplayName ?? seen.Name}) comes from the mod \"{mod}\", " + (Mods.IsLoaded(mod)
+                ? "which could not make it this time. It is kept so that nothing is lost: once the mod can make it, it is back."
+                : "which is not installed. It is kept so that nothing is lost: install the mod again and it is back."),
             ["placeholder"] = new JsonObject { ["mod"] = mod, ["item"] = seen.Name, ["displayName"] = seen.DisplayName },
         };
         foreach (var k in new[] { "fields", "model", "visual", "perks", "weaponType", "impact", "program", "animation", "collectionModel", "iconModel", "refs", "registryId", "registryKind", "registryFields" })

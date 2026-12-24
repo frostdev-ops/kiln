@@ -4,7 +4,7 @@
 
 namespace DocSnippets.docs_services_playeranim_5
 {
-#line 221 "docs/kiln/services/playeranim.md"
+#line 223 "docs/kiln/services/playeranim.md"
 public sealed class Rodeo : Mod
 {
     private readonly Dictionary<EntityId, AnimationLease> _riders = new();
@@ -57,7 +57,7 @@ public sealed class Rodeo : Mod
 
 namespace DocSnippets.docs_services_playeranim_6
 {
-#line 312 "docs/kiln/services/playeranim.md"
+#line 314 "docs/kiln/services/playeranim.md"
 public sealed class Thrown : Mod
 {
     private readonly Dictionary<EntityId, AnimationLease> _down = new();
@@ -85,7 +85,23 @@ public sealed class Thrown : Mod
 
 namespace DocSnippets.docs_services_playeranim_7
 {
-#line 369 "docs/kiln/services/playeranim.md"
+#line 373 "docs/kiln/services/playeranim.md"
+public sealed class Riding : Mod
+{
+    public override void OnBoot(BootContext boot)
+    {
+        var walk = PlayerAnimStates.DefinePlayerPose(boot, new PlayerAnimPose("walk") { Clip = "walk", Sync = true });
+        var carry = PlayerAnimStates.DefinePlayerPose(boot, new PlayerAnimPose("carry") { Clip = "walk-carrying", Sync = true });
+        if (walk.Status == PlayerAnimStateStatus.Refused || carry.Status == PlayerAnimStateStatus.Refused)
+            throw new InvalidOperationException(walk.Reason ?? carry.Reason);
+    }
+}
+#line default
+}
+
+namespace DocSnippets.docs_services_playeranim_8
+{
+#line 423 "docs/kiln/services/playeranim.md"
 public sealed class Bucking : Mod
 {
     public override void OnBoot(BootContext boot)

@@ -5,10 +5,10 @@
 //  - the size first (kCarryIndexMaxBytes; the caller checks it before reading the file too);
 //  - a SAX pass that refuses depth and members beyond the format's shape before a value is built (no object can have more than a few
 //    members, so the parse that follows is linear);
-//  - the header (format, encoder, Kiln build, game build, side), then every record: its shape, its own checksum (an edited or damaged
-//    record is caught as a whole), every path in the rule the cook applies before opening a file (safe_relative_path), every cache key
-//    in exactly the syntax chain_cache_key writes and agreeing with the record's size and format. One bad record: the whole index is not
-//    used. pack.cpp checks the rest against this start (material_plan, the files' bytes, the cache's own entries).
+//  - the header (format, encoder, the version of the code that makes maps), then every record: its shape, its own checksum (an edited or
+//    damaged record is caught as a whole), every path in the rule the cook applies before opening a file (safe_relative_path), every cache
+//    key in exactly the syntax chain_cache_key writes and agreeing with the record's size and format. One bad record: the whole index is
+//    not used. prepare.cpp checks the rest against this start (material_plan, the files' bytes, the cache's own entries).
 // The writer applies the reader's limits: a record the reader would refuse is left out, and a byte budget decides which are written
 // (this start's first, then the others by age), so what it writes is always readable.
 #include <algorithm>
@@ -186,13 +186,11 @@ const char* read_record(const json& o, MaterialRecord* r) {
 
 }  // namespace
 
-std::string carry_index_json(const CarryHeader& header, const std::vector<MaterialRecord>& records) {
+std::string carry_index_json(const std::vector<MaterialRecord>& records) {
     json head = json::object();
     head["format"] = kCarryIndexFormat;
     head["encoder"] = kEncoderVersion;
-    head["kiln"] = header.kiln;
-    head["game"] = header.game;
-    head["side"] = header.side;
+    head["maps"] = kMapsVersion;
     std::string text = head.dump();  // {...}: the list of records is appended before the closing brace
     text.pop_back();
     text += ",\"materials\":[";
@@ -210,7 +208,7 @@ std::string carry_index_json(const CarryHeader& header, const std::vector<Materi
     return text + "]}\n";
 }
 
-bool read_carry_index(const std::string& text, const CarryHeader& header, std::vector<MaterialRecord>* out, std::string* why) {
+bool read_carry_index(const std::string& text, std::vector<MaterialRecord>* out, std::string* why) {
     out->clear();
     try {
         if (text.size() > kCarryIndexMaxBytes) return *why = "larger than " + std::to_string(kCarryIndexMaxBytes >> 20) + " MiB", false;
@@ -218,14 +216,14 @@ bool read_carry_index(const std::string& text, const CarryHeader& header, std::v
         if (!json::sax_parse(text, &shape, json::input_format_t::json, true) || shape.fail) return *why = "not an index of this shape (cut short?)", false;
         const json j = json::parse(text, nullptr, false);
         if (j.is_discarded() || !j.is_object()) return *why = "not JSON (cut short?)", false;
-        if (!only(j, {"format", "encoder", "kiln", "game", "side", "materials"})) return *why = "not an index of this shape", false;
-        uint64_t format = 0;
-        std::string encoder, kiln, game, side;
-        if (!num(j, "format", 1u << 20, &format) || format != kCarryIndexFormat) return *why = "another format", false;
+        uint64_t format = 0, maps = 0;
+        std::string encoder;
+        if (!num(j, "format", 1u << 20, &format) || (format != 1 && format != kCarryIndexFormat)) return *why = "another format", false;
+        // format 1 (vfxcook.h) names the Kiln build, the game build and the side; what they say does not matter to a map
+        const bool shaped = format == 1 ? only(j, {"format", "encoder", "kiln", "game", "side", "materials"}) : only(j, {"format", "encoder", "maps", "materials"});
+        if (!shaped) return *why = "not an index of this shape", false;
         if (!str(j, "encoder", 64, &encoder) || encoder != kEncoderVersion) return *why = "another texture encoder", false;
-        if (!str(j, "kiln", 256, &kiln) || kiln != header.kiln) return *why = "written by another Kiln build", false;
-        if (!str(j, "game", 128, &game) || game != header.game) return *why = "written for another game build", false;
-        if (!str(j, "side", 16, &side) || side != header.side) return *why = "written for the other side", false;
+        if (format == 1 ? kMapsVersion != 1 : !num(j, "maps", UINT32_MAX, &maps) || maps != kMapsVersion) return *why = "maps made by another version of the code", false;
         const json& list = j["materials"];
         if (!list.is_array() || list.size() > kCarryIndexMaxRecords) return *why = "no list of materials, or too long a one", false;
         std::vector<MaterialRecord> records;

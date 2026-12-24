@@ -41,6 +41,7 @@ public sealed class CreatureModelLayersTests : IDisposable
         public Guid? ModelOf(GameModelRef model) => null;
         public Guid? Template(EntityId entity) => Horse;
         public bool InClientWorld(EntityId entity) => false;
+        public string? NativeWhy(uint entity) => null;
         public void Raise(CreatureModelChangedEvent ev) { }
         public void Log(LogLevel level, string text) { }
     }

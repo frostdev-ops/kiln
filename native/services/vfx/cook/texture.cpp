@@ -20,6 +20,9 @@
 #include "vfxcook.h"
 
 namespace kvb {
+
+thread_local std::atomic<int>* t_encode_spare = nullptr;
+
 namespace {
 
 constexpr uint32_t kCategoryTexture = 4010512636u;              // content.category on all 145 textures vanilla VFX name
@@ -92,11 +95,19 @@ void encode_level(const Image& img, uint8_t* dst, uint8_t format = kFormatBc7Srg
                 else bc7enc_compress_block(out, block, &params);
             }
     };
-    const unsigned threads = bh < 16 ? 1u : std::clamp(std::thread::hardware_concurrency(), 1u, 8u);
+    // Block rows over several threads: up to 8 for a caller on its own; a worker of a parallel cook takes what its pool has free.
+    std::atomic<int>* const spare = bh < 16 ? nullptr : t_encode_spare;
+    int taken = spare ? std::max(spare->load(), 0) : 0;
+    while (taken > 0 && !spare->compare_exchange_weak(taken, 0)) taken = std::max(taken, 0);
+    const unsigned threads = bh < 16 ? 1u : t_encode_spare ? 1u + static_cast<unsigned>(taken) : std::clamp(std::thread::hardware_concurrency(), 1u, 8u);
     std::vector<std::thread> pool;
-    for (unsigned i = 1; i < threads; ++i) pool.emplace_back(work);
+    try {
+        for (unsigned i = 1; i < threads; ++i) pool.emplace_back(work);
+    } catch (...) {  // no more threads to be had: the ones there are (this one at least) do the rows
+    }
     work();
     for (auto& t : pool) t.join();
+    if (taken) spare->fetch_add(taken);
 }
 
 uint32_t level_bytes(uint32_t w, uint32_t h, uint32_t block = 16) { return ((w + 3) / 4) * ((h + 3) / 4) * block; }
@@ -105,14 +116,22 @@ bool power_of_two(uint32_t x) { return x && !(x & (x - 1)); }
 
 }  // namespace
 
-bool decode_png(const Bytes& png, uint32_t max_side, RawImage* out, std::string* why) {
+bool png_size(const Bytes& png, uint32_t* w, uint32_t* h) {
     int iw = 0, ih = 0, comp = 0;
     if (png.size() < 8 || std::memcmp(png.data(), "\x89PNG\r\n\x1a\n", 8) != 0 ||
-        !stbi_info_from_memory(png.data(), static_cast<int>(png.size()), &iw, &ih, &comp)) {
+        !stbi_info_from_memory(png.data(), static_cast<int>(png.size()), &iw, &ih, &comp))
+        return false;
+    *w = static_cast<uint32_t>(iw);
+    *h = static_cast<uint32_t>(ih);
+    return true;
+}
+
+bool decode_png(const Bytes& png, uint32_t max_side, RawImage* out, std::string* why) {
+    uint32_t w = 0, h = 0;
+    if (!png_size(png, &w, &h)) {
         *why = "not a PNG";
         return false;
     }
-    const uint32_t w = static_cast<uint32_t>(iw), h = static_cast<uint32_t>(ih);
     if (!power_of_two(w) || !power_of_two(h)) {
         *why = std::to_string(w) + "x" + std::to_string(h) + " is not a power of two on both sides";
         return false;

@@ -69,21 +69,38 @@ inline bool consecutive_repeat(const uint8_t* rec, const HitFields& f, int64_t i
     return already_hit(imp, t) || (rt && already_hit(imp, rt));
 }
 
-// The repeatable hits kiln.combat still holds or is about to put back (one step late): their impact counts as having hit
-// their target (and root target), as it would have in the game's own step. Without it a zone's next call, made while its
-// tick waits for EntityHurtEvent, is no repeat yet; once the held tick lands in the same conclusion it is one, and the
-// game keeps one of the two by size (docs/kiln/services/combat.md "Zone ticks").
+// The entities one applied hit counts for (docs/re/combat.md "A held hit and the programs' own filter"): what it landed on
+// and, while that passes its hits on (CombatFlags.propagateHits), its parent (ImpactHierarchy; without one the root target),
+// up to the root target. A weak spot's hit counts for its creature; a piece of armour with health of its own keeps it, and
+// the same swing's blow on the body behind is another hit. passes(entity) -> bool, parent(entity) -> id, 0 for none.
+struct CountedEntities {
+    static constexpr uint32_t kMax = 6;  // as many as the conclusion's loop
+    uint32_t id[kMax] = {};
+    uint32_t count = 0;
+};
+template <class Passes, class Parent>
+inline CountedEntities counted_entities(const uint8_t* rec, const HitFields& f, Passes&& passes, Parent&& parent) {
+    uint32_t at = 0, root = 0;
+    std::memcpy(&at, rec + f.target, 4);
+    std::memcpy(&root, rec + f.root_target, 4);
+    CountedEntities c;
+    while (at && c.count < CountedEntities::kMax) {
+        c.id[c.count++] = at;
+        if (at == root || !passes(at)) break;
+        const uint32_t up = parent(at), next = up ? up : root;
+        if (next == at) break;
+        at = next;
+    }
+    return c;
+}
+
+// The hits kiln.combat still holds or is about to put back (one step late): their impact counts as having hit the entities
+// above, as it would have in the game's own step. Without it a zone's next call, made while its tick waits for
+// EntityHurtEvent, is no repeat yet; once the held tick lands in the same conclusion it is one, and the game keeps one of
+// the two by size (docs/kiln/services/combat.md "Zone ticks").
 class PendingImpacts {
 public:
-    void add(const uint8_t* rec, const HitFields& f, int64_t ignore_off) {
-        if (!rec[ignore_off]) return;
-        uint32_t t = 0, rt = 0, imp = 0;
-        std::memcpy(&t, rec + f.target, 4);
-        std::memcpy(&rt, rec + f.root_target, 4);
-        std::memcpy(&imp, rec + f.impact, 4);
-        keys_.insert(key(imp, t));
-        if (rt) keys_.insert(key(imp, rt));
-    }
+    void add(uint32_t impact, uint32_t entity) { keys_.insert(key(impact, entity)); }
     bool contains(uint32_t impact, uint32_t entity) const { return keys_.count(key(impact, entity)) != 0; }
     bool empty() const { return keys_.empty(); }
 

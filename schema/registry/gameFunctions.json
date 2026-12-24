@@ -3,7 +3,7 @@
   "registrySchema": 1,
   "registry": "gameFunctions",
   "typeName": "GameFunctions",
-  "version": "0.1.48",
+  "version": "0.1.49",
   "stability": "stable",
   "kind": "function",
   "doc": "Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.",
@@ -2309,6 +2309,43 @@
           "type": "u8",
           "reg": "r8b"
         }
+      ],
+      "returns": "void"
+    },
+    {
+      "id": "render.createInstance",
+      "displayName": "Create Render Instance",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "visuals/CreateInstance",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Makes a render instance of a model at a place and returns its handle, 0 on failure. guid: the model's 16 bytes. transform: the game's render transform, 56 bytes (position, rotation, scale). It takes the instance's own model reference. Call only from inside a client render program that holds RenderScene (the world's thread).",
+      "params": [
+        { "name": "renderer", "reg": "rcx", "type": "opaquePtr" },
+        { "name": "guid", "reg": "rdx", "type": "opaquePtr" },
+        { "name": "transform", "reg": "r8", "type": "opaquePtr" }
+      ],
+      "returns": "u32"
+    },
+    {
+      "id": "render.removeInstances",
+      "displayName": "Remove Render Instances",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "visuals/RemoveInstances",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Removes the render instances of a list of handles and gives their model references back. handles: { u32* data; u64 count }. Call only from inside a client render program that holds RenderScene (the world's thread).",
+      "params": [
+        { "name": "renderer", "reg": "rcx", "type": "opaquePtr" },
+        { "name": "handles", "reg": "rdx", "type": "opaquePtr" }
       ],
       "returns": "void"
     },
@@ -23207,7 +23244,7 @@
       "modes": [
         "call"
       ],
-      "doc": "Takes one reference on a model in the client's model manager and starts loading it. No lock: call only from inside dynamic_render_model's pass.",
+      "doc": "Takes one reference on a model in the client's model manager and starts loading it. No lock: call only from inside a client render program that holds RenderScene (the world's thread).",
       "params": [
         { "name": "models", "reg": "rcx", "type": "opaquePtr" },
         { "name": "guid", "reg": "rdx", "type": "opaquePtr" }
@@ -23225,7 +23262,7 @@
       "modes": [
         "call"
       ],
-      "doc": "Gives one model reference back; the model is freed at once when it was the last. No lock: call only from inside dynamic_render_model's pass.",
+      "doc": "Gives one model reference back; the model is freed at once when it was the last. No lock: call only from inside a client render program that holds RenderScene (the world's thread).",
       "params": [
         { "name": "models", "reg": "rcx", "type": "opaquePtr" },
         { "name": "model", "reg": "rdx", "type": "opaquePtr" }

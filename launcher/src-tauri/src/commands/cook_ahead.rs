@@ -1017,6 +1017,195 @@ print('ok: 1 file(s)')
         assert!(!ahead_of(&w.game.id).running());
     }
 
+    // ---- cook_run itself (commands::cook::run), beside other cooks
+
+    /// A task's progress a test can read, and its Cancel.
+    #[derive(Clone, Default)]
+    struct Shown {
+        said: Arc<Mutex<Vec<String>>>,
+        cancel: Arc<AtomicBool>,
+    }
+
+    impl Progress for Shown {
+        fn report(&mut self, _: Option<f32>, message: &str) {
+            self.said.lock().unwrap().push(message.to_owned());
+        }
+        fn canceled(&self) -> bool {
+            self.cancel.load(Ordering::SeqCst)
+        }
+    }
+
+    /// Work asked for, in a thread of its own.
+    struct Asked<T> {
+        shown: Shown,
+        thread: std::thread::JoinHandle<Result<T, Error>>,
+    }
+
+    const WAITS: &str = "Waiting for the launcher's other work";
+
+    impl<T> Asked<T> {
+        fn says(&self, what: &str) {
+            eventually(what, || self.shown.said.lock().unwrap().iter().any(|l| l.contains(what)));
+        }
+
+        fn cancel(&self) {
+            self.shown.cancel.store(true, Ordering::SeqCst);
+        }
+
+        fn answer(self) -> Result<T, Error> {
+            self.thread.join().unwrap()
+        }
+
+        /// It was canceled: whether while it waited for somebody else's cook.
+        fn canceled_waiting(self) -> bool {
+            let e = self.answer().err().expect("canceled");
+            assert_eq!(e.code, ErrorCode::Canceled, "{e:?}");
+            e.detail.is_some_and(|d| d["kind"] == kiln_manage::cook_turn::WAITING_KIND)
+        }
+    }
+
+    impl World {
+        /// Play's cook, or with `id` "Cook again" of that mod.
+        fn cook(&self, id: Option<&'static str>) -> Asked<serde_json::Value> {
+            let (dirs, game, shown) = (self.dirs.clone(), self.game.clone(), Shown::default());
+            let mut p = shown.clone();
+            let thread = std::thread::spawn(move || {
+                let locate = Locate::from_process(checkout(), None, None);
+                super::super::cook::run(&dirs, &game, id, &locate, &mut p)
+            });
+            Asked { shown, thread }
+        }
+
+        /// The step of a start that comes before its cook.
+        fn step_of_a_start(&self) -> Asked<()> {
+            let (game, shown) = (self.game.clone(), Shown::default());
+            let mut p = shown.clone();
+            Asked { shown, thread: std::thread::spawn(move || super::super::cook::turn_of(&game, &mut p).map(drop)) }
+        }
+
+        /// Another program's hold of the game (kilnctl, a second launcher).
+        fn held_by_another_program(&self) -> kiln_manage::state::HeldLock {
+            kiln_manage::state::lock_game(&self.game.path, Duration::from_secs(5), &|| false).unwrap().expect("a game with Kiln")
+        }
+    }
+
+    /// (mod, whether it is cooked), in the order of their names.
+    fn mods_of(answer: &serde_json::Value) -> Vec<(String, bool)> {
+        let mut m: Vec<_> = answer["mods"].as_array().unwrap().iter()
+            .map(|m| (m["id"].as_str().unwrap().to_owned(), m["ok"].as_bool().unwrap())).collect();
+        m.sort();
+        m
+    }
+
+    #[test]
+    fn play_waits_for_a_cook_again_shows_it_and_cooks_only_what_is_left() {
+        let Some(w) = world("turns", &["horse", "cow"]) else { return };
+        w.hold("horse");
+        let again = w.cook(Some("horse"));
+        eventually("the cook runs", || w.blob("horse") == "half");
+        let play = w.cook(None);
+        play.says(WAITS);
+        play.says("horse name");
+        assert!(!play.thread.is_finished() && w.runs() == ["horse"]);
+        w.release("horse");
+        assert_eq!(mods_of(&again.answer().unwrap()), [("horse".to_string(), true)]);
+        assert_eq!(mods_of(&play.answer().unwrap()), [("cow".to_string(), true), ("horse".to_string(), true)]);
+        assert_eq!(w.runs(), ["horse", "cow"]);
+    }
+
+    /// Play says what its own cook did: "Cook again" of another mod, which waited for it, does not say it once more.
+    #[test]
+    fn a_cook_again_that_waited_answers_with_its_own_mod_only() {
+        let Some(w) = world("own", &["cow"]) else { return };
+        assert_eq!(mods_of(&w.cook(None).answer().unwrap()), [("cow".to_string(), true)]);
+        w.profile(&["cow", "horse"]);
+        w.hold("horse");
+        let play = w.cook(None);
+        eventually("Play cooks", || w.blob("horse") == "half");
+        let again = w.cook(Some("cow"));
+        again.says("horse name");
+        w.release("horse");
+        assert_eq!(mods_of(&play.answer().unwrap()), [("horse".to_string(), true)]);
+        again.says("cow name");
+        assert_eq!(mods_of(&again.answer().unwrap()), [("cow".to_string(), true)]);
+        assert_eq!(w.runs(), ["cow", "horse", "cow"]);
+    }
+
+    /// The game was updated while Play waited: what the other cook made of the old build is not started with.
+    #[test]
+    fn a_game_updated_during_the_wait_is_cooked_for_its_new_build() {
+        let Some(w) = world("updated", &["horse"]) else { return };
+        w.hold("horse");
+        let again = w.cook(Some("horse"));
+        eventually("the cook runs", || w.blob("horse") == "half");
+        let play = w.cook(None);
+        play.says(WAITS);
+        let manifest = w.game.library.as_ref().unwrap().join(format!("steamapps/appmanifest_{}.acf", w.game.app_id));
+        put(manifest.clone(), &std::fs::read_to_string(&manifest).unwrap().replace("\"100\"", "\"200\""));
+        w.release("horse");
+        again.answer().unwrap();
+        assert_eq!(mods_of(&play.answer().unwrap()), [("horse".to_string(), true)]);
+        assert_eq!(w.runs(), ["horse", "horse"]);
+    }
+
+    /// Said at once, not after the lock's own ten seconds; a Cancel then ends the start, it does not go on without the
+    /// cook into a game that another program holds.
+    #[test]
+    fn another_programs_hold_is_said_at_once_and_a_cancel_of_it_is_one_of_the_wait() {
+        let Some(w) = world("another", &["horse"]) else { return };
+        let held = w.held_by_another_program();
+        let asked = Instant::now();
+        let (play, step) = (w.cook(None), w.step_of_a_start());
+        play.says(WAITS);
+        // one of the two has the turn and finds the lock; the other waits for that turn
+        step.says(WAITS);
+        assert!(asked.elapsed() < Duration::from_secs(5), "{:?}", asked.elapsed());
+        assert!(!play.thread.is_finished() && !step.thread.is_finished());
+        play.cancel();
+        step.cancel();
+        assert!(play.canceled_waiting() && step.canceled_waiting());
+        // a step alone, with nobody's turn to wait for: the lock is waited for all the same
+        let step = w.step_of_a_start();
+        step.says(WAITS);
+        assert!(!step.thread.is_finished());
+        drop(held);
+        step.answer().unwrap();
+        assert!(w.runs().is_empty());
+    }
+
+    /// The player cancels Play's own cook, which had waited before: the start goes on without it, as it always did.
+    #[test]
+    fn a_cancel_of_plays_own_cook_after_a_wait_is_no_canceled_wait() {
+        let Some(w) = world("ownstop", &["horse"]) else { return };
+        let held = w.held_by_another_program();
+        w.hold("horse");
+        let play = w.cook(None);
+        std::thread::sleep(Duration::from_millis(500));
+        drop(held);
+        eventually("Play cooks", || w.blob("horse") == "half");
+        play.cancel();
+        assert!(!play.canceled_waiting());
+        assert_eq!(w.blob("horse"), "old");
+    }
+
+    /// A Kiln part that a start has to add first: the install comes after the cook, and no other cook gets between.
+    #[test]
+    fn a_start_with_a_step_before_its_cook_waits_for_the_cook_that_runs() {
+        let Some(w) = world("step", &["horse"]) else { return };
+        w.hold("horse");
+        let again = w.cook(Some("horse"));
+        eventually("the cook runs", || w.blob("horse") == "half");
+        let (step, stopped) = (w.step_of_a_start(), w.step_of_a_start());
+        step.says("horse name");
+        stopped.says(WAITS);
+        stopped.cancel();
+        assert!(stopped.canceled_waiting());
+        assert!(!step.thread.is_finished());
+        w.release("horse");
+        again.answer().unwrap();
+        step.answer().unwrap();
+    }
+
     // ---- the worker's decisions, without a cook
 
     fn round(stop: Stop, cooked: usize) -> Round {

@@ -361,6 +361,34 @@ void recruit_indeterminate() {
           "S1: unanswered for the budget and ten minutes more: INDETERMINATE, may still land (status " + std::to_string(res.status) + ")");
 }
 
+// The registry's ten seconds are seconds: a server at 60 steps a second gives up no sooner than one at 24 (and a server
+// that stood still not before it has made its steps again).
+void recruit_confirmation_is_in_seconds() {
+    roster[0].npc.unlocked = 0;
+    know_results.clear();
+    uint64_t id = 0;
+    const KilnSurvivorRequest r = req(KILN_SURV_OP_RECRUIT, 0);
+    check(t_submit(1, &r, &id) == KILN_OK, "seconds: recruit accepted");
+    step();
+    KilnKnowledgeResult kr{};
+    kr.size = sizeof kr;
+    kr.status = KILN_OK;
+    kr.changed = 1;
+    know_results[granted.back()] = kr;  // granted; the registry never follows
+    KilnSurvivorResult res{};
+    for (int i = 0; i < 9 * 60; ++i) {  // nine seconds at 60 steps a second (540 steps)
+        step();
+        t_ms -= 25;  // step() passes 41 ms
+    }
+    check(!done(id, &res), "seconds: still waiting after 9 s at 60 steps a second");
+    for (int i = 0; i < 2 * 60; ++i) {
+        step();
+        t_ms -= 25;
+    }
+    check(done(id, &res) && std::string(res.reason).rfind("RegistryConfirmationTimeout", 0) == 0,
+          "seconds: given up after 10 s (status " + std::to_string(res.status) + ": " + res.reason + ")");
+}
+
 // S2: two bed requests back to back on the same bed: each reads back its own write
 void beds_one_at_a_time() {
     roster[0].npc.unlocked = 1;
@@ -781,6 +809,7 @@ int main() {
     setup();
     recruit_drains();
     recruit_indeterminate();
+    recruit_confirmation_is_in_seconds();
     beds_one_at_a_time();
     bed_changed_in_step();
     bed_deadline_no_deadlock();

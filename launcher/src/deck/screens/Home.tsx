@@ -282,7 +282,7 @@ export default function Home() {
           title={labelOf(detailMod)}
           updateStatus={updateOf(detailMod)}
           nexusEnabled={nexusEnabled}
-          canToggle={!!mods.profile && !detailMod.found}
+          canToggle={!!mods.profile && mods.paired && !detailMod.found}
           onToggle={() => mods.toggle(detailMod, !detailMod.on)}
           onClose={() => setDetailModKey(null)}
         />
@@ -498,7 +498,7 @@ export default function Home() {
                             className={"deck-d6-row" + (r.on || r.found ? " on" : " off")}
                             data-deck-id={`home-mod-${r.key}`}
                             data-deck-a={r.found ? t("common.open") : t("newLook.deck.toggleMod")}
-                            disabled={!r.found && !mods.profile}
+                            disabled={!r.found && !(mods.profile && mods.paired)}
                             onFocus={() => setFocusModKey(r.key)}
                             onClick={() => (r.found ? nav("/deck/mods") : mods.toggle(r, !r.on))}
                           >

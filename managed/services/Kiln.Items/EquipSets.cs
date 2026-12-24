@@ -199,7 +199,7 @@ public static unsafe partial class Items
     /// planner or the game are results, not exceptions.</returns>
     /// <remarks>Order: FIFO by request with the player's single <see cref="Equip"/> and <see cref="Unequip"/> requests: at
     /// most one set per player and step, only the player's oldest set runs (a later one waits for an earlier one still
-    /// being decided), and a single equip waits for every set requested before it. A set that did not run within 250 steps ends <see cref="EquipmentSetStatus.Dropped"/>, as does
+    /// being decided), and a single equip waits for every set requested before it. A set that did not run within 10 s ends <see cref="EquipmentSetStatus.Dropped"/>, as does
     /// a set whose server world stops, or whose mod unloads before it ran (a set that already ran is still reported).
     /// The player's hotbar, main hand and building materials are never part of a set. Sets are for the current session
     /// only: nothing is saved, and a set of another session is refused.</remarks>
@@ -313,6 +313,7 @@ public static unsafe partial class Items
         public readonly EquipmentSetEntry[] Entries = entries;
         public readonly bool DryRun = dry;
         public readonly ulong Token = token, WorldEpoch = epoch, SubmittedStep = step;
+        public double Waited;  // seconds of heartbeats since kiln.items took it
         public ulong Ticket;
         public bool Retired;
     }
@@ -322,9 +323,9 @@ public static unsafe partial class Items
     private static readonly HashSet<ModContext> SetsWatched = new();
     private static long _nextSet;
 
-    /// <summary>How long Kiln.Items waits for kiln.items' result past its own 250-step limit before it ends the task by
+    /// <summary>How long Kiln.Items waits for kiln.items' result, past its own 10 s limit, before it ends the task by
     /// itself and switches sets off (a lost result must not hang a mod).</summary>
-    internal const ulong SetHeartbeatSteps = 400;
+    internal const double SetHeartbeatSeconds = 20;
 
     private static Task<EquipmentSetResult> SubmitSet(ItemsNative.TableV6* t, ulong owner, ModContext? mod, EntityId player, EquipmentSetScope scope,
         EquipmentSetEntry[] entries, ulong token, ulong epoch, bool dry, EquipmentSetLease? lease, WindowState w, uint lab = 0, bool cancelAtOnce = false)
@@ -504,17 +505,18 @@ public static unsafe partial class Items
         Off(Caps.EquipSets, why ?? "an equipment set failed its check", Caps.Equip, Caps.Instances, Caps.Transaction, Caps.Read);
     }
 
-    // Every 25 steps (the capability tick): a set kiln.items never answered past its own limit ends here, once.
-    internal static void SetHeartbeat(ulong step)
+    // Every 25 steps (the capability tick), with the seconds since the last one: a set kiln.items never answered past its
+    // own limit ends here, once.
+    internal static void SetHeartbeat(double seconds)
     {
         List<(long Key, PendingSet P)> lost = [];
         lock (SetGate)
             foreach (var (k, p) in SetsInFlight)
-                if (p.Ticket != 0 && step > p.SubmittedStep + SetHeartbeatSteps) lost.Add((k, p));
+                if (p.Ticket != 0 && (p.Waited += seconds) > SetHeartbeatSeconds) lost.Add((k, p));
         if (lost.Count == 0) return;
-        SetsFaulted($"kiln.items never reported {lost.Count} equipment set(s) within {SetHeartbeatSteps} steps");
+        SetsFaulted($"kiln.items never reported {lost.Count} equipment set(s) within {SetHeartbeatSeconds:0} s (the first asked at step {lost.Min(l => l.P.SubmittedStep)})");
         foreach (var (k, p) in lost)
-            CompleteSet(k, EquipmentSetResult.NotRun(EquipmentSetStatus.Dropped, $"Dropped: kiln.items never reported the set within {SetHeartbeatSteps} steps",
+            CompleteSet(k, EquipmentSetResult.NotRun(EquipmentSetStatus.Dropped, $"Dropped: kiln.items never reported the set within {SetHeartbeatSeconds:0} s",
                 p.Player, p.DryRun, p.Ticket));
     }
 

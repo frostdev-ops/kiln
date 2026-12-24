@@ -18,7 +18,7 @@ import * as api from "../api/commands";
 import type { GameInstall, LaunchMode, StartTimeline } from "../api/commands";
 import { acceptStatus, invalidateGame, qk, useActiveProfile, useGame, useGameSel, useGameStatus, useLaunchState, useProfiles, useRuntimeChanges, useStartTimeline } from "../api/hooks";
 import { runTask, toast } from "../ui";
-import { bootSnapshotBeforeOnce, cookBeforePlay, cookingNotice } from "./cook";
+import { bootSnapshotBeforeOnce, canceledWaiting, cookBeforePlay, cookingNotice } from "./cook";
 import { notifyLibraryChanged } from "./libraryChanged";
 import { notifyRuntimeRepair } from "./runtimeChange";
 import { activationBusy } from "../api/oneActivation";
@@ -31,7 +31,7 @@ import { isAlreadyStarting, isVanillaStart, quietIsKiln, quietText, seededLaunch
 import { t } from "../i18n";
 // the warning before Play
 import { confirmRollbackVoxelSafety, canceledStart, confirmProfileChoice, isCanceledStart, launchWithPreflight } from "./sfiWarnings";
-import { beginGameFireHold, captureGameActiveEpoch, clearGameLaunchPending, markGameLaunchPending, noteGameRunning } from "./gameActive";
+import { beginGameFireHold, captureGameActiveEpoch, clearGameLaunchPending, markGameLaunchPending, noteGameRunning, onGameStopped } from "./gameActive";
 
 // A shared monotonic clock: changing the system clock while a start is pending cannot restart its grace period.
 const epoch = Date.now(), tick = performance.now();
@@ -84,6 +84,15 @@ function forgetLaunch(gameId: string, opts?: { ifEpoch?: number }): boolean {
   });
   return true;
 }
+
+/** The backend saw the game go (kiln://game "stopped"): the wait for its start is over. A game can close before any
+ *  render saw it running (at once: the status read for "started" already finds it gone), and then nothing else ended the
+ *  wait: "Starting", Play off, until two minutes after Play. A run this window did read (`since`) is left to the
+ *  control's own effect; the late stop of a run from before this Play never comes here (onGameStopped). */
+onGameStopped((gameId) => {
+  const { at, since } = useLaunchMemo.getState();
+  if (at[gameId] !== undefined && since[gameId] === undefined) forgetLaunch(gameId);
+});
 
 export interface PlayControl {
   game: GameInstall | null;
@@ -396,7 +405,7 @@ export async function switchBackFirst(gameId: string, req: api.LaunchRequest): P
   if (!back) return false;
   if (!(await confirmRollbackVoxelSafety(gameId, back.to))) throw canceledStart();
   try {
-    const r = await runTask<api.InstallResult>(() => api.runtimeInstall(gameId, back.to, {}), {
+    const r = await runTask<api.InstallResult>(() => api.runtimeInstall(gameId, back.to, {}, true), {
       done: t("shell.play.kilnInstalled", { version: back.to }), detail: () => t("shell.play.switchBackDetail", { from: back.from }), quiet: true,
     });
     notifyInstall(r);
@@ -404,6 +413,7 @@ export async function switchBackFirst(gameId: string, req: api.LaunchRequest): P
   } catch (e) {
     // a DLL Windows refused (an antivirus, inbox 92): its plain words before the raw error
     const err = api.toKilnError(e), blocked = blockedLine(err, undefined);
+    if (canceledWaiting(err)) throw canceledStart();
     toast.error(blocked ? { ...err, message: `${blocked} ${err.message}` } : e, t("shell.play.switchBackFailed", { to: back.to, from: back.from }));
     return false;
   }
@@ -429,13 +439,14 @@ export async function partsFirst(gameId: string, req: api.LaunchRequest): Promis
   const version = receipt.runtime.version;
   const notice = toast.info(t("shell.play.partsAdding", { parts: names }), t("shell.play.partsAddedDetail"), { ms: 0 });
   try {
-    const r = await runTask<api.InstallResult>(() => api.runtimeInstall(gameId, version, { add: parts }), {
+    const r = await runTask<api.InstallResult>(() => api.runtimeInstall(gameId, version, { add: parts }, true), {
       done: t("shell.play.partsAdded", { parts: names }), detail: () => t("shell.play.partsAddedDetail"), quiet: true,
     });
     notifyInstall(r);
     return true;
   } catch (e) {
     const err = api.toKilnError(e), blocked = blockedLine(err, undefined);
+    if (canceledWaiting(err)) throw canceledStart();
     toast.error(blocked ? { ...err, message: `${blocked} ${err.message}` } : e, t("shell.play.partsFailed", { parts: names }));
     // the start ends here, said once (the canceled start is not toasted again)
     throw canceledStart();
@@ -447,7 +458,7 @@ export async function partsFirst(gameId: string, req: api.LaunchRequest): Promis
 /** What a start does before launch_play, by its mode: with the profile, its cook and then the boot game-data step
  *  (cook_run); a single start with another profile (`once`), only the boot game-data step for that profile's mods
  *  (boot_snapshot_run: it cooks nothing); vanilla and without mods, nothing. Resolves whatever happened: neither step
- *  stops a start. */
+ *  stops a start, except a Cancel while it waits for another cook of the game (it ends as a canceled start). */
 export async function beforeStart(gameId: string, req: api.LaunchRequest, qc?: QueryClient): Promise<void> {
   if (req.mode === "profile") { await applyQueuedBeforePlay(gameId, qc); await cookBeforePlay(gameId, cookingNotice); }
   else if (req.mode === "once" && req.profileId) await bootSnapshotBeforeOnce(gameId, req.profileId);

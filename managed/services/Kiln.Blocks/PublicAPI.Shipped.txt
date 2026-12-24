@@ -802,6 +802,7 @@ Kiln.BlockHandle
 Kiln.BlockHandle.GameName.get -> string!
 Kiln.BlockHandle.Guid.get -> System.Guid
 Kiln.BlockHandle.Id.get -> uint
+Kiln.BlockHandle.LeftOut.get -> string?
 Kiln.BlockHandle.Mod.get -> string!
 Kiln.BlockHandle.Name.get -> string!
 Kiln.BlockHandle<T>

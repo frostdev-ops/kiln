@@ -12,6 +12,9 @@ pub const KILN_PA_OFF: i32 = 0;
 pub const KILN_PA_PENDING: i32 = 2;
 pub const KILN_PA_POSE_NUMBERS: i32 = 3;
 pub const KILN_PA_REFUSED: i32 = 1;
+pub const KILN_PA_SOURCE_GAME: i32 = 0;
+pub const KILN_PA_SOURCE_KILN: i32 = 1;
+pub const KILN_PA_SOURCE_MOD: i32 = 2;
 pub const KILN_PA_UNAVAILABLE: i32 = 3;
 pub const KILN_PA_UNTOUCHED: i32 = 2;
 pub const KILN_PA_WAITING: i32 = 1;
@@ -42,6 +45,20 @@ pub struct KilnPaState {
     pub like: KilnStr,
     pub machine: KilnStr,
     pub reason: KilnStr,
+    pub sync: u32,
+    pub reserved: u32,
+    pub villagers: u32,
+    pub villager_status: u32,
+    pub villager_reason: KilnStr,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnPaGraphInfo {
+    pub size: u32,
+    pub source: u32,
+    pub r#mod: KilnStr,
+    pub hash: KilnStr,
 }
 
 #[repr(C)]
@@ -115,4 +132,6 @@ pub struct KilnPlayerAnimApi {
     pub pose_info: Option<unsafe extern "C" fn(KilnStr, KilnStr, *mut KilnPaPoseInfo) -> KilnResult>,
     pub pose_numbers: Option<unsafe extern "C" fn(*const KilnPaTarget, *const KilnPaSequence, *const KilnPaNumber, u32) -> KilnResult>,
     pub clock: Option<unsafe extern "C" fn(*mut i64) -> KilnResult>,
+    pub graph_info: Option<unsafe extern "C" fn(*const u8, *mut KilnPaGraphInfo) -> KilnResult>,
+    pub graph_enters: Option<unsafe extern "C" fn(*const u8, u32, *mut u32) -> KilnResult>,
 }

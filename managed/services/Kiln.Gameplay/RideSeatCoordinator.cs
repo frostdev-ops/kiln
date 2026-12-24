@@ -49,6 +49,13 @@ internal interface IRideBinding
     void CancelVoluntaryLanding() { }
     bool OwnerAlive { get; }
 
+    // The rider's size as they got on, and whether the entity is still that player (0.2.0-dev.33.31). Null: not known.
+    System.Numerics.Vector3? RiderSize => null;
+    bool? RiderStays => true;
+
+    // RideSeat.GroundBlows (0.2.0-dev.33.31).
+    bool GroundBlows => false;
+
     // Players' flight (0.2.0-dev.33.28). The defaults say no, or nothing.
     AttachmentOffset Offset => default;
 
@@ -67,7 +74,7 @@ internal interface IRideBinding
 
 /// <summary>Owns the reservation and the rollback order. The same transitions serve mod code and operator commands.</summary>
 internal sealed class RideSeatCoordinator(Action<string>? say = null, Action<RiderWay>? show = null, Action<RiderOnSlot>? sit = null,
-    Action<RiderLead>? lead = null)
+    Action<RiderLead>? lead = null, RiderSizes? sizes = null, Action<RiderSeated>? seated = null)
 {
     private const int Capacity = 256;
     private const double BoardSeconds = 2;
@@ -108,6 +115,9 @@ internal sealed class RideSeatCoordinator(Action<string>? say = null, Action<Rid
         if (binding.Slot is { } slot && (reason = ReasonFor(binding, slot, out number)) != RideReason.None) return Refused(reason);
         var id = new RideSessionId(key.World, key.Body, key.Generation, ++_next);
         var entry = new Entry(id, binding);
+        // The size they come with: what a ride of a moment ago still owes them, else what they have now.
+        var owed = sizes?.Take(key.Rider);
+        (entry.Size, entry.Owes) = (owed ?? binding.RiderSize, owed is not null);
         if (binding.Slot is not null) Seat(entry, binding.Slot, number, 0);
         _rides.Add(id, entry);
         try
@@ -225,6 +235,16 @@ internal sealed class RideSeatCoordinator(Action<string>? say = null, Action<Rid
         var flight = entry.Binding.ReadFlight();
         return flight is { Step: not 0, Phase: FlightPhase.Airborne, Result: FlightResult.Accepted } &&
                !(flight.Contact is { } hit && flight.Step < hit.Step + HitSteps);
+    }
+
+    // Players near hear who is seated (RiderSeated.cs), and again for those who came near since.
+    private void Seated(Entry entry, double seconds)
+    {
+        if (seconds > 0) entry.SeatIn -= seconds;
+        if (entry.SeatTold && entry.SeatIn > 0) return;
+        (entry.SeatTold, entry.SeatIn) = (true, SlotAgain);
+        seated?.Invoke(new(entry.Binding.Candidate.Rider, entry.Binding.Candidate.Body,
+            entry.Binding.GroundBlows ? RiderSeated.GroundBlows : (byte)0));
     }
 
     // Each step of an active ride. A ride whose mod never set a lead ends at the first line.
@@ -477,6 +497,14 @@ internal sealed class RideSeatCoordinator(Action<string>? say = null, Action<Rid
         return Close(entry, RideReason.Voluntary, "the rider", detach: false);
     }
 
+    /// <summary>A mod set a size for this entity: on a rider it is what they have after the ride.</summary>
+    internal void Resized(EntityId entity, System.Numerics.Vector3 size)
+    {
+        foreach (var entry in _rides.Values)
+            if (entry.Binding.Candidate.Rider == entity) entry.Size = size;
+        sizes?.Asked(entity, size);
+    }
+
     /// <summary>The body a rider sits on in an active ride seat (kiln.pets: is an owner's mount in the air?), or null.</summary>
     internal EntityId? BodyOf(EntityId rider)
     {
@@ -583,6 +611,7 @@ internal sealed class RideSeatCoordinator(Action<string>? say = null, Action<Rid
                     Close(entry, RideReason.ActionsUnavailable, ActionHold);
                     return;
                 }
+                Seated(entry, 0);
             }
             var currentAttachment = entry.Attachment.Current;
             switch (currentAttachment.Status)
@@ -610,6 +639,7 @@ internal sealed class RideSeatCoordinator(Action<string>? say = null, Action<Rid
                       detach: why != AttachmentReason.Voluntary);
                 return;
             }
+            Seated(entry, seconds);
             Sit(entry, seconds);
             Walk(entry, seconds);
             Follow(entry, currentAttachment.Value);
@@ -679,6 +709,11 @@ internal sealed class RideSeatCoordinator(Action<string>? say = null, Action<Rid
         }
         if (!entry.Follow.Rests && entry.Status == RideStatus.Active)
             sit?.Invoke(new(entry.Binding.Candidate.Rider, entry.Binding.Candidate.Body, BodySlots.Over, RidePlaces.Root, RidePlaces.Root, 0));
+        if (entry.SeatTold)
+        {
+            entry.SeatTold = false;
+            seated?.Invoke(new(entry.Binding.Candidate.Rider, entry.Binding.Candidate.Body, RiderSeated.Over));
+        }
         if (entry.LeadWord != RiderLeadWord.Over)
         {
             entry.LeadWord = RiderLeadWord.Over;
@@ -719,6 +754,9 @@ internal sealed class RideSeatCoordinator(Action<string>? say = null, Action<Rid
                 try { hold.Dispose(); }
                 catch (Exception e) { failure ??= e; }
             }
+            // Nothing carries them now: their own size again. A ride that never held them changed none.
+            if (entry.Size is { } size && (entry.Attachment is not null || entry.Owes))
+                sizes?.Give(entry.Binding.Candidate.Rider, size, () => entry.Binding.RiderStays);
             _rides.Remove(entry.Id);
             entry.Status = RideStatus.Ended;
             if (recordHistory)
@@ -770,9 +808,13 @@ internal sealed class RideSeatCoordinator(Action<string>? say = null, Action<Rid
         internal readonly IRideBinding Binding = binding;
         internal IDisposable? Lease;
         internal IRideActionHold? Hold;
+        internal System.Numerics.Vector3? Size;     // the rider's own, to give back
+        internal bool Owes;                         // from the ride before this one
         internal SlotSeat? Attachment;
         internal readonly SlotFollow Follow = new(binding.SlotPlace);
         internal double SlotIn;                    // seconds until its seat on a slot is told again
+        internal double SeatIn;                    // seconds until it is told again that they are seated
+        internal bool SeatTold;
         internal bool SlotNews;                    // a change of it that nobody was told of yet
         internal FlightLead Lead, LeadTold;        // as the mod set it, and as the rider's game heard it last
         internal RiderLeadWord LeadWord;
@@ -802,6 +844,7 @@ internal sealed class RideSeatCoordinator(Action<string>? say = null, Action<Rid
             MoveLeft = Way is { } left ? TimeSpan.FromSeconds(Math.Min(left.Left, TimeSpan.MaxValue.TotalSeconds / 2)) : default,
             Drive = Binding.DriveMode,
             FlightPhase = Binding.Phase,
+            GroundBlows = Binding.GroundBlows,
         };
     }
 }

@@ -554,6 +554,9 @@ internal static unsafe class SavesRuntime
             case SavesNative.EvFailed:
             {
                 var timeout = (ev.Flags & SavesNative.FlagTimeout) != 0;
+                // The game retries a failed write and snapshots the world again, with no new SAVING event: that snapshot of
+                // the same save is staged again.
+                if (!timeout && ev.SaveSeq != 0 && ev.SaveSeq == _savingSeq) _snapshotSeq = 0;
                 CompleteRequests(ev, false, timeout ? "the game did not accept the save request within 60 s" :
                     $"the game could not write the save (result {ev.Result})");
                 Log(LogLevel.Warn, $"Kiln.Saves: save {(timeout ? "request timed out" : $"write failed (result {ev.Result})")} ({Saves.Text(reason)})");

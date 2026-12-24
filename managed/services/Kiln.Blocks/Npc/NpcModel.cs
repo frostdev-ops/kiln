@@ -132,8 +132,11 @@ public sealed record Clip
     /// <c>CubicIn</c>, <c>CubicOut</c>, <c>QuinticIn</c>, <c>QuinticOut</c>, <c>ExponentialIn</c>, <c>ExponentialOut</c>.
     /// Since 0.2.0-dev.33.28.</summary>
     public string? BlendCurve { get; init; }
-    /// <summary>Begins as far through its clip as the state before it was, instead of at its first picture: a walk into a
-    /// trot keeps the stride. For clips that make the same steps in the same order. Since 0.2.0-dev.33.28.</summary>
+    /// <summary>Takes over the place in the stride: the clip begins as far through as the state before it was through its own,
+    /// instead of at its first picture. While the two are being faded, neither moves on, so use it with no fade or a very
+    /// short one (<see cref="BlendIn"/> under about 0.1; without one it is 0.2). For gaits that change while the body keeps
+    /// running, put them into one state with a blend and change its number. For clips that make the same steps in the same
+    /// order. Since 0.2.0-dev.33.28.</summary>
     public bool? Sync { get; init; }
     /// <summary>On a state of <see cref="AnimationBlock.States"/>: the server's clock says where in its clip it is, so every screen shows the
     /// same place, and it can begin at the same moment as a player's pose. Only for a state that a sequence declared with

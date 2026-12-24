@@ -55,7 +55,7 @@
 .deck-row { width: 100%; min-height: 4.75rem; display: flex; align-items: center; gap: 1.25rem; padding: .75rem 1.5rem; border: 0; border-radius: .75rem;
   background: rgba(255, 190, 140, .045); text-align: left; transition: background .12s; scroll-margin: 1rem; flex: none; }
 .deck-row:focus { background: rgba(255, 170, 100, .13); }
-.deck-row:disabled { opacity: .5; }
+.deck-row:disabled, .deck-row[aria-disabled="true"] { opacity: .5; }
 .deck-row.dim .deck-row-title { color: var(--k-text-1); font-weight: 500; }
 .deck-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: .125rem; }
 .deck-row-title { font-size: 1.5rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

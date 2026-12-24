@@ -111,6 +111,15 @@ public:
         changed(e, before, now, c.fade_ms);
     }
 
+    // The entities something wants drawn otherwise than the game does, in order (for the line that says one doesn't show).
+    void coloured(std::vector<KilnEntity>& out) const {
+        out.clear();
+        for (const auto& [id, e] : entities_) {
+            const auto* w = winner(e);
+            if (w && (!pack(w->second.to).as_drawn() || (w->second.beat_ms && w->second.low < 1.f))) out.push_back(id);
+        }
+    }
+
     bool clear(KilnOwner owner, KilnEntity entity, uint32_t fade_ms, uint64_t now) {
         const auto it = entities_.find(entity);
         if (it == entities_.end()) return false;
@@ -234,6 +243,18 @@ public:
         return true;
     }
 
+    // The upload packed the instance at `index` with its colours (render thread), since it got them.
+    void saw(uint32_t index) noexcept {
+        const uint32_t p = index / kPageSize;
+        if (p >= kPages) return;
+        if (Page* page = dir_[p].load(std::memory_order_acquire)) page->seen[index % kPageSize].store(1, std::memory_order_relaxed);
+    }
+    bool was_seen(uint32_t index) const noexcept {
+        const uint32_t p = index / kPageSize;
+        const Page* page = p < kPages ? dir_[p].load(std::memory_order_acquire) : nullptr;
+        return page && page->seen[index % kPageSize].load(std::memory_order_relaxed) != 0;
+    }
+
     void clear() {
         std::lock_guard lk(write_mu_);
         for (auto& page : owned_)
@@ -244,6 +265,7 @@ public:
 private:
     struct Page {
         std::atomic<uint64_t> slot[kPageSize] = {};
+        std::atomic<uint8_t> seen[kPageSize] = {};
     };
     static uint64_t word(const Packed& p) { return (uint64_t{1} << 63) | (static_cast<uint64_t>(p.tint) << 24) | p.glow; }
 
@@ -261,6 +283,7 @@ private:
         std::atomic<uint64_t>& slot = page->slot[index % kPageSize];
         const uint64_t old = slot.load(std::memory_order_relaxed);
         if (old == w) return;
+        if (!old) page->seen[index % kPageSize].store(0, std::memory_order_relaxed);
         slot.store(w, std::memory_order_release);
         if (!old) used_.fetch_add(1, std::memory_order_release);
         else if (!w) used_.fetch_sub(1, std::memory_order_release);
@@ -307,6 +330,12 @@ public:
             by_index_.erase(index);
             by_entity_.erase(it);
         }
+    }
+
+    // The entity's colours are on an instance that has been packed with them.
+    bool shows(KilnEntity e) const {
+        const auto it = by_entity_.find(e);
+        return it != by_entity_.end() && table_.was_seen(it->second.handle & 0x00FFFFFFu);
     }
 
     // Entities no longer wanted are unmarked and forgotten.

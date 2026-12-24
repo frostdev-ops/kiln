@@ -147,7 +147,7 @@ internal static class CharacterSync
         public readonly int Visit = ++_visits;
         /// <summary>The revisions sent to a remote player that no acknowledgement has named yet (the newest 8).</summary>
         public readonly List<long> Waiting = new();
-        public readonly TimeSpan HelloUntil = Clock() + StorageOfferWindow.Timeout;  // server-owned: its StorageWindow is decided at the join
+        public readonly StorageOfferWindow HelloWindow = new(Clock());  // server-owned: its StorageWindow is decided at the join; stops during a freeze
         public string? StorageOffer;
         public TimeSpan? StorageWaitSince;
         public HashSet<string>? StorageWaitSaid;
@@ -283,6 +283,7 @@ internal static class CharacterSync
                 var vanilla = peer is { State: NetPeerState.Ready } && !peer.HasChannel(ChannelName);
                 if (s.StorageWindow.Poll(Clock(), vanilla) && s.StorageWindow.TimedOut)
                     SavesRuntime.Log(LogLevel.Warn, $"player-storage: {s}: client offer late (15 second timeout); using server candidates, a later offer is not loaded this session");
+                if (s.ServerOwned) s.HelloWindow.Poll(Clock(), false);  // only its time counts: no hello goes to a vanilla peer
                 if (_channel is not null && peer is { State: NetPeerState.Ready } && !vanilla) Greet(s, peer);
             }
             RestoreStorage(s);
@@ -313,15 +314,15 @@ internal static class CharacterSync
     }
 
     /// <summary>Says hello to a ready Kiln peer: without it the client offers nothing. While the offer window is open (a
-    /// character this server owns: for the same fifteen seconds after the join, its profile's kept mod data is asked for
-    /// at this one join only), a hello that did not go out is tried again at the next check, and one that asks for the
-    /// offer is sent again every <see cref="HelloRepeat"/> until the offer is here: kiln.net can report a message sent and
+    /// character this server owns: for the fifteen seconds of its <see cref="Session.HelloWindow"/>, its profile's kept mod
+    /// data is asked for at this one join only), a hello that did not go out is tried again at the next check, and one that
+    /// asks for the offer is sent again every <see cref="HelloRepeat"/> until the offer is here: kiln.net can report a message sent and
     /// still drop it. After the window a hello that asks for the offer goes on every <see cref="HelloLate"/>, at most
     /// <see cref="HelloLateTries"/> times: the offer comes too late to restore from, but it turns the updates on
     /// (<see cref="Decide"/>). Not for a character this server owns: it has no updates to send back.</summary>
     private static void Greet(Session s, NetPeer peer)
     {
-        var over = s.ServerOwned ? Clock() >= s.HelloUntil : s.StorageWindow.Decided;
+        var over = (s.ServerOwned ? s.HelloWindow : s.StorageWindow).Decided;
         if (s.HelloTried)
         {
             if (s.Offered) return;

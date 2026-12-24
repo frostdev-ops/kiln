@@ -138,7 +138,8 @@ def _say_marks(r):
 
 
 def cmd_recipe(a):
-    doc = recipe.load(a.recipe)
+    mod = B.mod_dir_of(a.recipe)
+    doc = B.leaving_out(mod, lambda: recipe.load(a.recipe))
     recipe.out_dir(a.recipe, doc)  # before anything is read or written: a cook writes into the mod's assets/cooked only
     others = [] if a.no_dispatch else recipe.other_tools(doc)
     if a.check:
@@ -149,7 +150,9 @@ def cmd_recipe(a):
     if not recipe.own_steps(doc):
         return _dispatch(a, doc, ["--update-manifest"] if a.update_manifest else []) if others else 0
     k, t = _ctx(a)
-    r = recipe.run(a.recipe, k, t, exe_sha256=t.dump.get("exe_sha256"), update_manifest=a.update_manifest, jobs=_jobs(a), say=_say)
+    r = B.leaving_out(mod, lambda: recipe.run(a.recipe, k, t, exe_sha256=t.dump.get("exe_sha256"), update_manifest=a.update_manifest,
+                                            jobs=_jobs(a), say=_say))
+    B.whole(mod)
     _say_warnings(r)
     _say_steps(r)
     if r["manifest"]["missing"] or r["manifest"]["mismatched"]:
@@ -261,7 +264,8 @@ def cmd_looks(a):
         print("cook needed" if need else "up to date")
         return 1 if need else 0
     k, t = _ctx(a)
-    r = recipe.run(path, k, t, exe_sha256=t.dump.get("exe_sha256"), update_manifest=a.update_manifest, given=doc, jobs=_jobs(a), say=_say)
+    r = B.leaving_out(mod_dir, lambda: recipe.run(path, k, t, exe_sha256=t.dump.get("exe_sha256"), update_manifest=a.update_manifest,
+                                                given=doc, jobs=_jobs(a), say=_say))
     _say_warnings(r)
     _say_steps(r)
     if r["manifest"]["missing"] or r["manifest"]["mismatched"]:

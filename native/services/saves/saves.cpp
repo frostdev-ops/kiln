@@ -14,6 +14,8 @@
 // the game snapshots the world in its next instance tick) and at the start of a step for everything else.
 #include <windows.h>
 #include "snapshot_stage.h"
+#include "save_budget.h"
+#include "terrain_note.h"
 #include "stage_barrier.h"
 #include "restore_transaction.h"
 #include "kiln_boot_collector.hpp"
@@ -66,7 +68,9 @@ struct Offsets {
     int64_t inst_save_block = 0, inst_save_sys = 0, inst_last_request = 0, inst_slot_valid = 0, inst_save2 = 0;
     int64_t ss_state = 0, ss_flags = 0;
     int64_t s2_result = 0, s2_guid = 0, s2_rev_rel = 0, s2_slot = 0;
+    int64_t ss_retries = 0, ss_retry_limit = 0, container_buffer = 0;
 } O;
+bool g_can_retries = false, g_can_buffer = false;
 bool g_can_request = false, g_can_write = false, g_can_load = false, g_can_reason = false, g_can_wait_jobs = false;
 uintptr_t g_ret_autosave = 0, g_ret_shutdown = 0, g_ret_player_left = 0;
 int64_t g_autosave_ns = 0;
@@ -142,6 +146,15 @@ bool read_mem(uintptr_t addr, void* out, size_t n) {
 template <class T>
 bool rd(uintptr_t addr, T* out) {
     return read_mem(addr, out, sizeof(T));
+}
+bool write_mem(uintptr_t addr, const void* data, size_t n) {
+    if (addr < 0x10000) return false;
+    __try {
+        std::memcpy(reinterpret_cast<void*>(addr), data, n);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
 }
 
 // ---- paths ----
@@ -301,6 +314,12 @@ double g_accepted_mono = 0;
 uint32_t g_current_reason = 0;
 uint64_t g_autosaves_logged = 0;
 ksaves::SnapshotStage g_snapshot_stage;
+// The game's save buffer and retry count (save_budget.h). g_fit: the last world file known to hold this world.
+bool g_last_write_worked = false;
+ksaves::WorldSize g_fit{};
+int g_fill_said = 0;
+uint64_t g_full_said_seq = UINT64_MAX;  // the save whose failure was said
+uint32_t g_enlarged = 0, g_left_as_built = 0;  // kiln.build's note for the save being written; 0: none
 std::atomic<bool> g_can_snapshot_stage{false};
 // Kiln.Saves' writer and the game's world write (stage_barrier.h, kiln_saves.h stage_progress): the Save2Thread waits at
 // most kWorldWriteWait (6 s) for the pending manifest before it writes a world file, because the game's shutdown gives its
@@ -489,12 +508,31 @@ struct WriteStack {
 thread_local RequestStack tl_req{};
 thread_local WriteStack tl_write_staged{};
 
+// The server thread, no save running: the game never sets its count of failed writes back (save_budget.h).
+void give_retries(uintptr_t ss) {
+    uint8_t flags = 0;
+    uint64_t counted = 0;
+    if (!rd(ss + static_cast<uintptr_t>(O.ss_flags), &flags) || !rd(ss + static_cast<uintptr_t>(O.ss_retries), &counted) || !counted)
+        return;
+    const auto limit = static_cast<uint64_t>(O.ss_retry_limit);
+    {
+        std::lock_guard lk(g_mu);
+        if (!ksaves::give_retries_back(0, flags, counted, limit, g_last_write_worked)) return;
+    }
+    const uint64_t none = 0;
+    if (write_mem(ss + static_cast<uintptr_t>(O.ss_retries), &none, sizeof none))
+        logf(KILN_LOG_INFO, "saves: the game counted %llu failed world write(s) and never sets the count back by itself; a "
+             "world save has worked since, so it has all %llu retries again", static_cast<unsigned long long>(counted),
+             static_cast<unsigned long long>(limit));
+}
+
 void on_request_before(gf::saves::requestServerSave::BeforeEvent& ev) {
     const auto inst = reinterpret_cast<uintptr_t>(ev.instance);
     if (inst) g_inst.store(inst);
     RequestCtx ctx{};
     ctx.have_ss = inst && rd(inst + static_cast<uintptr_t>(O.inst_save_sys), &ctx.ss) && ctx.ss &&
                   rd(ctx.ss + static_cast<uintptr_t>(O.ss_state), &ctx.before);
+    if (g_can_retries && ctx.have_ss && ctx.before == 0 && g_api->on_tick_thread()) give_retries(ctx.ss);
     if (tl_req.depth < RequestStack::kMax) {
         tl_req.frames[tl_req.depth++] = RequestFrame{ev.instance, ctx};
     }
@@ -541,6 +579,7 @@ void on_request_after(gf::saves::requestServerSave::AfterEvent& ev) {
         g_snapshot_stage.accept(ev);
         g_current_save_seq = seq;
         g_current_reason = reason;
+        g_enlarged = g_left_as_built = 0;
         g_accepted_mono = mono_ms();
         g_st.state = KILN_SAVES_STATE_SAVING;
         g_st.last_reason = reason;
@@ -562,6 +601,40 @@ void on_request_after(gf::saves::requestServerSave::AfterEvent& ev) {
         if (!tl_in_pre) wait_world_jobs();  // the game calls this after its sim step; mods may read game state
         call_pump(KILN_SAVE_EVENT_SAVING);
     }
+}
+
+double mib(uint64_t bytes) { return static_cast<double>(bytes) / (1024.0 * 1024.0); }
+
+// What a player can do about a world that is too full, in both lines below.
+constexpr char kWhatHelps[] = "Fewer enlarged Flame Altars or smaller altar areas make it smaller (back the world up "
+                              "first: blocks outside the areas that are left are not saved any more)";
+
+// A world save above 70 % of the buffer, once per step of ten percent.
+void say_world_size(const ksaves::WorldSize& w, uint64_t buffer, uint32_t enlarged, uint32_t left) {
+    char built[128] = "";
+    if (enlarged)
+        std::snprintf(built, sizeof built, "; Kiln saved %u of the %u enlarged altar area(s) at full size", left, enlarged);
+    logf(ksaves::fill_step(w.bytes, buffer) >= 9 ? KILN_LOG_WARN : KILN_LOG_INFO,
+         "saves: this world save takes %.1f of the %.0f MiB the game has for a save (%llu %%); the records (terrain and "
+         "water) of %u base(s) take %.1f MiB of it%s. A world that no longer fits can't be saved. %s",
+         mib(w.bytes), mib(buffer), static_cast<unsigned long long>(w.bytes * 100 / buffer), w.records, mib(w.record_bytes),
+         built, kWhatHelps);
+}
+
+// The one line for a save that did not fit (the game's own log only says "eof reached").
+void say_world_too_big(const ksaves::WorldSize& fit, uint64_t buffer, uint32_t enlarged, uint32_t left, bool given_back,
+                       uint64_t limit) {
+    char last[192] = "", built[128] = "", then[160] = "The game retries";
+    if (fit.bytes)
+        std::snprintf(last, sizeof last, " The last save that fit took %.1f MiB, %.1f MiB of it the records of %u base(s).",
+                      mib(fit.bytes), mib(fit.record_bytes), fit.records);
+    if (enlarged)
+        std::snprintf(built, sizeof built, " This one had %u of its %u enlarged altar area(s) at full size.", left, enlarged);
+    if (limit)
+        std::snprintf(then, sizeof then, "The game retries %llu times %s, then ends the session without saving",
+                      static_cast<unsigned long long>(limit), given_back ? "with no save that works in between" : "in one session");
+    logf(KILN_LOG_WARN, "saves: this world does not fit the %.0f MiB the game has for a save, so the save failed and the "
+         "world file still holds the save before it.%s%s %s. %s", mib(buffer), last, built, then, kWhatHelps);
 }
 
 void on_write_before(gf::saves::save2WriteWorld::BeforeEvent& ev) {
@@ -590,6 +663,12 @@ void on_write_after(gf::saves::save2WriteWorld::AfterEvent& ev) {
     std::filesystem::path file = world_file_for(slot, guid, rev, have);
     Header h;
     const bool hdr = !file.empty() && read_header(file, &h);
+    ksaves::WorldSize size{};
+    const bool sized = g_can_buffer && result == 0 && hdr && ksaves::read_world_size(file, &size) &&
+                       size.bytes <= static_cast<uint64_t>(O.container_buffer);
+    bool say_size = false, say_full = false;
+    ksaves::WorldSize fit{};
+    uint32_t enlarged = 0, left = 0;
     double dur;
     uint64_t seq, save_seq;
     uint32_t reason;
@@ -616,6 +695,18 @@ void on_write_after(gf::saves::save2WriteWorld::AfterEvent& ev) {
         ev.duration_ms = dur;
         ev.save_seq = save_seq = g_current_save_seq;
         seq = push_event(ev);
+        g_last_write_worked = result == 0;
+        enlarged = g_enlarged;
+        left = g_left_as_built;
+        g_enlarged = g_left_as_built = 0;
+        if (sized) {
+            g_fit = size;
+            say_size = ksaves::say_fill(g_fill_said, size.bytes, static_cast<uint64_t>(O.container_buffer));
+        } else if (g_can_buffer && result == ksaves::kResultBufferFull && save_seq != g_full_said_seq) {
+            g_full_said_seq = save_seq;  // once a save: its retries fail the same way
+            say_full = true;
+        }
+        fit = g_fit;
         if (result == 0) {
             ++g_st.written;
             g_st.revision = rev;
@@ -630,6 +721,7 @@ void on_write_after(gf::saves::save2WriteWorld::AfterEvent& ev) {
             g_st.state = KILN_SAVES_STATE_RUNNING;
         } else {
             ++g_st.failed;
+            g_snapshot_stage.retry(save_seq);  // the retry's snapshot is staged again (snapshot_stage.h)
         }
         n_auto = reason == KILN_SAVE_REASON_AUTOSAVE ? g_autosaves_logged : 0;
     }
@@ -659,8 +751,12 @@ void on_write_after(gf::saves::save2WriteWorld::AfterEvent& ev) {
                  rev, staged.ms, t);
     }
     log_wait_summary(now);
+    const auto buffer = static_cast<uint64_t>(O.container_buffer);
+    if (say_size) say_world_size(size, buffer, enlarged, left);
+    if (say_full)
+        say_world_too_big(fit, buffer, enlarged, left, g_can_retries, static_cast<uint64_t>(O.ss_retry_limit));
     if (result != 0)
-        logf(KILN_LOG_WARN, "saves: world write #%llu FAILED (result %u, %s save #%llu); the game retries up to 4 times",
+        logf(KILN_LOG_WARN, "saves: world write #%llu FAILED (result %u, %s save #%llu); the game retries",
              static_cast<unsigned long long>(seq), result, reason_name(reason), static_cast<unsigned long long>(save_seq));
     else if (reason != KILN_SAVE_REASON_AUTOSAVE || n_auto <= 5 || n_auto % 20 == 0)
         logf(KILN_LOG_INFO, "saves: world written: revision %u, %s, header %s (rev %u, %u), %.1f ms after the request "
@@ -689,8 +785,11 @@ void on_load_observe(const gf::saves::loadSavegameStep::Event& ev) {
     std::filesystem::path file = world_file_for(slot, guid, rev, have);
     Header h;
     const bool hdr = !file.empty() && read_header(file, &h);
+    ksaves::WorldSize size{};
+    const bool sized = g_can_buffer && hdr && ksaves::read_world_size(file, &size);
     {
         std::lock_guard lk(g_mu);
+        if (sized) g_fit = size;
         if (g_client || !file.empty()) g_world_file = file;
         if (g_client) g_save_dir = file.parent_path();  // unknown if several accounts could own this slot
         KilnSaveEvent ev{};
@@ -920,6 +1019,11 @@ void drop_world(const char* why) {
         g_current_save_seq = 0;
         g_current_reason = 0;
         g_snapshot_stage.clear();
+        g_last_write_worked = false;  // a new hosting session starts its own count of failed writes
+        g_fit = {};
+        g_fill_said = 0;
+        g_full_said_seq = UINT64_MAX;
+        g_enlarged = g_left_as_built = 0;
     }
     g_loaded.store(false);
     g_inst.store(0);
@@ -1070,6 +1174,13 @@ const void* KILN_CALL t_gate_table(KilnStr name, uint32_t min_version) {
     return t;
 }
 
+void KILN_CALL t_terrain_note(uint32_t enlarged, uint32_t left_as_built) {
+    std::lock_guard lk(g_mu);
+    g_enlarged = enlarged;
+    g_left_as_built = left_as_built;
+}
+const KilnSavesTerrainApi kTerrainTable = {{sizeof(KilnSavesTerrainApi), KILN_SAVES_TERRAIN_VERSION}, &t_terrain_note};
+
 const KilnSavesApi kTable = {{sizeof(KilnSavesApi), KILN_SAVES_VERSION}, &t_status, &t_request, &t_next_event,
                              &t_set_pump, &t_path, &t_set_pump_interval, &t_stage_progress, &t_gate_table};
 
@@ -1172,6 +1283,14 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
             g_can_request = g_can_reason = false;
         }
     }
+    g_can_buffer = g_can_write && feat("saves.buffer") && cst("saves/container.buffer", &O.container_buffer) &&
+                   O.container_buffer > 0;
+    g_can_retries = g_can_write && g_can_request && feat("saves.retries") && cst("saves/ss.retries", &O.ss_retries) &&
+                    cst("saves/ss.retry_limit", &O.ss_retry_limit) && O.ss_retries > 0 && O.ss_retry_limit > 0;
+    if (g_can_buffer &&
+        api->register_service(owner, KilnStr{KILN_SAVES_TERRAIN_SERVICE, sizeof(KILN_SAVES_TERRAIN_SERVICE) - 1},
+                              &kTerrainTable) != KILN_OK)
+        logf(KILN_LOG_WARN, "saves: kiln.build can't report its terrain pass; the save-size line comes without it");
     KilnHandle h = 0;
     api->subscribe_world(owner, &on_world, nullptr, &h);
     g_log_time = static_cast<const KilnLogApi*>(api->service(KilnStr{KILN_LOG_SERVICE, sizeof(KILN_LOG_SERVICE) - 1}, 1));

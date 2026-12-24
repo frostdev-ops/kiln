@@ -149,7 +149,7 @@ and while suspended), `LastReason`.
   removes its routines from the running world at the next step (event reason `OwnerUnloaded`), but not from the world's
   save: a server stop unloads every mod before its last save, and a mod switched off may come back. A mod reloaded while
   the world runs gets its saved routines bound again as soon as it is back with its plans; at the next world start a
-  saved routine is bound again when its mod and plan are there, else removed (`OwnerMissing`, `DefinitionMissing`).
+  saved routine is bound again when its mod and plan are there, else removed (`OwnerMissing`, `DefinitionMissing`). Since 0.2.0-dev.33.31 it stays saved when its mod is there and left a broken block out: the villager is without the routine until the mod has it again, and kiln.log says so.
 - **Queue.** At most 256 changes wait for the next step; one more answers `QueueFull` before anything changed. A world
   that stops completes what is queued with `WorldStopped`. A mod that unloads is never called back: its queued changes
   are dropped (its tasks are canceled).
@@ -239,6 +239,7 @@ is decided against the plans as defined now:
 | a lower `Version` | refused; kept, suspended as `VersionMismatch` | `Downgrade` |
 | the owner mod is not loaded | removed | `OwnerMissing` |
 | the plan is not defined any more | removed | `DefinitionMissing` |
+| the plan is not defined, and its mod has a broken or left-out block in this start (since 0.2.0-dev.33.31) | stays saved, bound once the plan is defined again | none, a line in kiln.log |
 | the saved book is another world's | removed | `OtherWorld` |
 
 **Raise `Version` when you change a plan** (its windows or its fallback). Renaming a plan keeps its saved assignments

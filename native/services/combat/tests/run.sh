@@ -81,6 +81,24 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -D__fastcall= \
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined \
     -I"$here/../../../core/abi" "$here/hold_test.cpp" -o "$out/hold-test"
 "$out/hold-test"
+# a blow over several steps and the one-step hold (since 0.2.0-dev.33.31): the real hold, put-back and "already hit?"
+# answer cut out of combat.cpp, in the game's step order
+python3 -I - "$here/../combat.cpp" "$out" <<'PYCODE'
+from pathlib import Path
+import sys
+s, out = Path(sys.argv[1]).read_text(), Path(sys.argv[2])
+def cut(a, b):
+    i = s.index(a)
+    return s[i:s.index(b, i)]
+(out / "repeat_hold_types.h").write_text(cut("struct HitBuf {", "struct Kill {") + cut("struct ReqState {", "std::mutex g_mu;"))
+(out / "repeat_hold_under_test.h").write_text(
+    cut("bool god_listed(", "// A villager with a combat body")
+    + cut("// What a held hit counts for", "// kiln.combat.damage: the step")
+    + cut("// A held hit and the game's", "// kiln.creature_control's retired-root deny"))
+PYCODE
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../../core/abi" -I"$out" \
+    "$here/repeat_hold_test.cpp" -o "$out/repeat-hold-test"
+"$out/repeat-hold-test"
 # death drops (drops_core.h): the corpse baseline, second-sighting reports, the claim before a first open (kiln#244)
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined \
     -I"$here/../../../core/abi" "$here/drops_test.cpp" -o "$out/drops-test"

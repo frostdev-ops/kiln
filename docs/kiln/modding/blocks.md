@@ -964,6 +964,17 @@ Which thread runs which handler: [events.md](../events.md#which-thread-runs-a-ha
 | Load | `BlockError` with the block and the field: `block spell bad, cast.manaCost: -1 is less than 0`. A wrong block makes nothing, and the file's other blocks still load. A VFX's fields are checked on a server too; a client's builder also checks what needs its PNGs |
 | Content ready | What the game could not take, by name: `block status x, onApply[0].applies: this game build's data has no status named "0xdeadbeef" (game build 26430625; a newer or older game build may have it)` |
 
+### A broken block is left out, the mod goes on
+Since 0.2.0-dev.33.31 one bad block costs itself and what needs it, and nothing else of the mod:
+
+- In `blocks/*.json`, a block that names a broken one is left out with it. kiln.log has one error line for each cause, with everything that went with it: `blocks: mod: blocks/a.json: block creature fox: ...; left out with it: pet fox-pet`. A pet that only takes a creature over (`alsoTakes`) stays and does without that one.
+- In code, `Blocks.Define` of a block that needs a left-out one, or a creature, body or animation whose cooked files are not there, returns a handle instead of throwing: `handle.LeftOut` says why (null: the block is there), and naming it in another block leaves that one out too. `Guid`, `Id` and `GameName` are the ones the block has when it is there, so an id you keep or compare stays right, but nothing in the game has them now. `Barber.Wear` and `BodyParts.Wear` with such a handle change nothing and return false with one warning; `CreatureHandle.Spawn`, `Routines.Assign` and `Blocks.MovesStatus` throw an `ArgumentException` that names the block and the reason. A `catch (BlockError)` no longer runs for these: ask `LeftOut`. To put something simpler in its place, define the name again: `if (fox.LeftOut != null) fox = Blocks.Define("fox", simpler);`. A second definition of a name that fails leaves the first one in the game. A mistake in the block your code defines still throws `BlockError`. A station, a loot table, a quest, a dialogue, an affix, an affix pool, a creature visual and a knowledge entry have no such handle: defining one still throws.
+- On a player's computer the cook goes on without an animation or body block that fails (a clip that is not in the file, a model it cannot read, a game graph an update changed), and writes why to `assets/cooked/left-out.json`; the line in kiln.log gives that reason. `kiln cook` and `kiln build` in your project fail as before, and so does `kiln cook` on a server.
+
+In a game you join, the server decides which creatures there are. When your game left out one that the server has, you don't see it or see it without its shape or its movement, nothing tells you at the join, and your own kiln.log has the line about the block.
+
+Ids do not move: a block's id follows from the mod and its name. What a save holds of a left-out block is treated as for any block that is not there ([Ids and renames](#ids-and-renames)): items stay as `[Missing: ...]`, a tamed animal's record is kept, and a world is copied before the save that would drop placed things.
+
 ### Values that loaded in 0.2.0-dev.30.6
 
 Since 0.2.0-dev.30.7 the runtime checks every content block as the schema and `kiln lint` do. A few values those refuse loaded in

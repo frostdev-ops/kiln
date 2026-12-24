@@ -108,14 +108,7 @@ html[data-covered] .k-app ::-webkit-scrollbar, html[data-covered] [data-deck-scr
   .k-nav-dia { bottom: 8px; }
   .k-head-right { gap: 8px; }
   .k-head-link, .k-head-state { font-size: 15px; }
-  .k-sheet { left: 10px; right: 10px; top: calc(60px + var(--k-notice-h)); }
-  .k-door.pilot { top: 14px; left: calc(100% - 46px); }
-  .k-hero { left: 20px; top: calc(70px + var(--k-notice-h)); bottom: 20px; width: min(560px, calc(100% - var(--kiln) - 56px)); }
-  .k-hero.with-mods { width: clamp(220px, calc(100% - var(--kiln) - 56px), 920px); }
-  .k-hero .k-title, .k-hero.with-mods .k-title { font-size: clamp(32px, min(7vw, 10vh), 84px); padding-bottom: 4px; }
-  .k-hero-say, .k-hero.with-mods .k-hero-say { font-size: clamp(16px, 2.2vw, 21px); }
-  .k-hero-pop { width: min(340px, calc(100vw - 40px)); }
-  .k-door.play { left: calc(100% - 16px - var(--w)); top: calc(100% - 20px - var(--w) * .88); }
+  .k-hero .k-title { font-size: clamp(32px, min(7vw, 10vh), 84px); padding-bottom: 4px; }
 }
 @media (max-width: 820px) {
   .k-head-state { display: none; }
@@ -462,6 +455,11 @@ button.k-mod-name:focus-visible { outline: 2px solid var(--k-gold-400); outline-
    names keep the room. */
 .k-hero > .k-mods { container: k-play-mods / inline-size; }
 @container k-play-mods (max-width: 639.98px) { .k-mod-outside > span { display: none; } }
+/* a column under 400 px (a window under about 820 px): the names keep the room, the details panel shows the version */
+@container k-play-mods (max-width: 399.98px) {
+  .k-mod { grid-template-columns: 22px 40px minmax(0, 1fr) 88px 30px; }
+  .k-mod-ver { display: none; }
+}
 @container k-play-mods (min-width: 640px) {
   .k-mods-body.has-detail { display: grid; grid-template-columns: minmax(0, 1fr) clamp(280px, 39%, 360px); grid-template-rows: minmax(0, 1fr); min-height: 240px; align-items: stretch; }
   .k-mods-body.has-detail .k-mods-list { height: 100%; }
@@ -475,6 +473,15 @@ button.k-mod-name:focus-visible { outline: 2px solid var(--k-gold-400); outline-
 .k-foot .k-mono { color: var(--k-text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .k-foot .k-link { font-size: 16px; white-space: nowrap; }
 .k-foot .k-select { width: auto; height: 32px; font-size: 15px; }
+/* a window under 1024 px (a scaled display: the block for small viewports above): Play's column starts nearer the edge and
+   ends 20 px before the mouth. The mouth stays where it is, 48 px from the right: the fire is drawn there (shell/Stage.tsx) */
+@media (max-width: 1023px) {
+  .k-hero { left: 20px; }
+  .k-hero, .k-hero.with-mods { width: min(630px, calc(100% - var(--kiln) - 88px)); }
+  .k-hero.with-mods .k-title { font-size: clamp(32px, min(6.4vw, 9.5vh), 104px); }
+  .k-hero-pop { width: min(340px, calc(100vw - 40px)); }
+  .k-foot { left: 20px; right: calc(var(--kiln) + 68px); }
+}
 
 /* ---------------------------------------------------------------- a mod dragged over the window (shell/drop.tsx) */
 /* the niche, larger, over a dimmed window: it never takes the pointer, so the drop lands on the page below */

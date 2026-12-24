@@ -44,9 +44,9 @@
     }
   },
   "declared": {
-    "symbols": 1397,
-    "constants": 1479,
-    "features": 336
+    "symbols": 1399,
+    "constants": 1482,
+    "features": 338
   },
   "features": {
     "abilities.attributes": true,
@@ -308,9 +308,11 @@
     "rules.storage": true,
     "rules.tool_radius": true,
     "rules.zone": true,
+    "saves.buffer": true,
     "saves.load": true,
     "saves.reasons": true,
     "saves.request": true,
+    "saves.retries": true,
     "saves.write": true,
     "settings.daytime": true,
     "settings.live": true,
@@ -2382,6 +2384,7 @@
     "rules/xform.rotation": "0x18",
     "saves/autosave.hi": "0x6",
     "saves/autosave.lo": "0xfc23ac00",
+    "saves/container.buffer": "0x4000000",
     "saves/inst.last_request": "0x17b0",
     "saves/inst.save2": "0x1c8",
     "saves/inst.save_block": "0x18aa",
@@ -2392,6 +2395,8 @@
     "saves/s2.rev_rel": "0x10",
     "saves/s2.slot": "0xe7",
     "saves/ss.flags": "0x70",
+    "saves/ss.retries": "0x498",
+    "saves/ss.retry_limit": "0x5",
     "saves/ss.state": "0x78",
     "settings/daytime.authoritative": "0x59",
     "settings/daytime.changes": "0x24",
@@ -6035,7 +6040,9 @@
       "symbols": {
         "@saves.inst_save2": "static",
         "@saves.load_fields": "static",
+        "@saves.retries": "static",
         "@saves.s2_fields": "static",
+        "@saves.save_buffer": "static",
         "saves/LoadSavegameStep": "static",
         "saves/RequestServerSave": "static",
         "saves/RetAutosave": "static",
@@ -6046,6 +6053,7 @@
       "constants": {
         "saves/autosave.hi": "static",
         "saves/autosave.lo": "static",
+        "saves/container.buffer": "static",
         "saves/inst.last_request": "static",
         "saves/inst.save2": "static",
         "saves/inst.save_block": "static",
@@ -6056,12 +6064,16 @@
         "saves/s2.rev_rel": "static",
         "saves/s2.slot": "static",
         "saves/ss.flags": "static",
+        "saves/ss.retries": "static",
+        "saves/ss.retry_limit": "static",
         "saves/ss.state": "static"
       },
       "features": {
+        "saves.buffer": "static",
         "saves.load": "static",
         "saves.reasons": "static",
         "saves.request": "static",
+        "saves.retries": "static",
         "saves.write": "static"
       }
     },

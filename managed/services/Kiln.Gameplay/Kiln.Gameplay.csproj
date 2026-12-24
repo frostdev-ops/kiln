@@ -24,6 +24,8 @@
     <InternalsVisibleTo Include="Kiln.Build" />
     <!-- 33.x: Kiln.TestKit's GrappleFake puts its scripted world behind GrappleTargets (GrappleTargets.WorldOverride) -->
     <InternalsVisibleTo Include="Kiln.TestKit" />
+    <!-- 0.2.0-dev.33.31: a seat's stages on the kit's programs (RideSeatStagesKitTests) -->
+    <InternalsVisibleTo Include="Kiln.TestKit.Tests" />
     <!-- Kiln.Pets asks which body an owner rides (RideSeats.BodyOf): no catch-up while the mount is in the air -->
     <InternalsVisibleTo Include="Kiln.Pets" />
   </ItemGroup>
@@ -36,6 +38,8 @@
          loses theirs (Kiln.Players, through Kiln.Content's references) -->
     <ProjectReference Include="../Kiln.Content/Kiln.Content.csproj" Private="false" />
     <ProjectReference Include="../Kiln.World/Kiln.World.csproj" Private="false" />
+    <!-- 0.2.0-dev.33.31: a seat's own stages on the game's programs (SeatStages.cs) -->
+    <ProjectReference Include="../Kiln.Systems/Kiln.Systems.csproj" Private="false" />
     <ProjectReference Include="../Kiln.Players/Kiln.Players.csproj" Private="false" />
     <ProjectReference Include="../Kiln.CreatureControl/Kiln.CreatureControl.csproj" Private="false" />
     <ProjectReference Include="../Kiln.Network/Kiln.Network.csproj" Private="false" />

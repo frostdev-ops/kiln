@@ -257,6 +257,7 @@ enum {
 enum {
     KILN_FLIGHT_VELOCITY_ATTITUDE = 1u << 0, /* attitude is set, else the body levels out */
     KILN_FLIGHT_VELOCITY_PIVOT = 1u << 1,    /* only with ATTITUDE: pivot is set, else the body turns about its feet */
+    KILN_FLIGHT_VELOCITY_PLACE = 1u << 2,    /* place and max_mps are set and count instead of the velocity */
 };
 enum { KILN_LAND_AT_SITE = 1u << 0 };            /* site is set, else right below */
 
@@ -283,6 +284,8 @@ enum {
     KILN_FLIGHT_READING_BODY = 1u << 2,           /* body is set: what this flight collides with in the air */
     KILN_FLIGHT_READING_CONTACT = 1u << 3,        /* contact is set: it hit something since the take-off */
     KILN_FLIGHT_READING_PIVOT = 1u << 4,          /* pivot is set: the last order's attitude turns the body about it */
+    KILN_FLIGHT_READING_AHEAD = 1u << 5,          /* ahead, ahead_attitude and ahead_seconds are set */
+    KILN_FLIGHT_READING_PLACE = 1u << 6,          /* place and max_mps are set: the last order named a place */
     /* On the way in, and then the only bit set: a look from outside, for code that follows other mods' flights. The flight
      * keeps the rules it has, no landing answer is prepared for it, and a body the engine flies isn't watched. */
     KILN_FLIGHT_READING_LOOK_ONLY = 1u << 31,
@@ -359,6 +362,17 @@ typedef struct KilnFlightVelocity {
      * step without an attitude the body levels out about its feet. */
     float pivot[3];
     uint32_t reserved;
+    /* A size that ends here is accepted. With KILN_FLIGHT_VELOCITY_PLACE: where the point the order moves is to be once
+     * the step that carries it out has moved the body: the origin between its feet, with a pivot the pivot. In world
+     * metres. Kiln works the velocity out in that step from where the body is then, (place - there) / the step's length
+     * (at most 0.05 s), so nothing of an earlier order is counted twice. velocity_x, y and z must be 0 with it, and
+     * place finite, else KILN_ERR_INVALID_ARGUMENT. What is in the way stops the body as with any velocity. Without a next
+     * order the flight mode goes on from the velocity the body had before that step, or that step's own if it was slower. */
+    KilnVec3 place;
+    float max_mps;      /* with PLACE: the greatest speed, a farther place is flown towards at this speed; 0: none, so a
+                         * place that is old by now is reached in one step however far it is. Not negative and not NaN,
+                         * else KILN_ERR_INVALID_ARGUMENT */
+    uint32_t reserved2;
 } KilnFlightVelocity;
 
 typedef struct KilnFlightLanding {
@@ -400,6 +414,22 @@ typedef struct KilnFlightReading {
     /* A size that ends here is accepted. Then pivot stays out, with its flag. */
     float pivot[3];            /* with KILN_FLIGHT_READING_PIVOT: KilnFlightVelocity.pivot of the last order */
     uint32_t reserved2;
+    /* A size that ends here is accepted. Then everything below stays out, with its flags. */
+    /* With KILN_FLIGHT_READING_AHEAD: where the origin between the body's feet will be once the engine has moved the body
+     * by what Kiln gave it in this step, which is where an order given now starts from: the position in this step plus that
+     * velocity (with the feet's way around a pivot) over ahead_seconds. ahead_seconds is this step's length, at most
+     * 0.05, and 0 where the body is held, because the server doesn't move it, or the step's movement has run. Not counted:
+     * the ground, a wall or an action that moves the body by its clip. Set while Kiln moves the body in the air, not in the
+     * step in which a landing hands it back to the engine. */
+    KilnVec3 ahead;
+    float ahead_attitude[4];   /* x, y, z, w: the rotation this step gives the body: the order's attitude, else the one it
+                                * has now (the game's own turning towards look isn't counted); all zero: not read */
+    float ahead_seconds;
+    uint32_t reserved3;
+    /* With KILN_FLIGHT_READING_PLACE: KilnFlightVelocity.place and max_mps of the last order, as given. */
+    KilnVec3 place;
+    float max_mps;
+    uint32_t reserved4;
 } KilnFlightReading;
 
 typedef struct KilnCreatureControlApi {
@@ -531,14 +561,17 @@ static_assert(sizeof(KilnFlightAuthority) == 40 && offsetof(KilnFlightProfile, d
 static_assert(sizeof(KilnFlightBody) == 32 && sizeof(KilnFlightContact) == 80 && offsetof(KilnFlightContact, position) == 8 &&
               offsetof(KilnFlightContact, entity) == 32 && offsetof(KilnFlightContact, normal) == 44);
 static_assert(sizeof(KilnFlightTakeOff) == 80 && offsetof(KilnFlightTakeOff, profile) == 16 && offsetof(KilnFlightTakeOff, body) == 48 &&
-              sizeof(KilnFlightVelocity) == 104 && offsetof(KilnFlightVelocity, pivot) == 88 &&
+              sizeof(KilnFlightVelocity) == 136 && offsetof(KilnFlightVelocity, pivot) == 88 &&
+              offsetof(KilnFlightVelocity, place) == 104 && offsetof(KilnFlightVelocity, max_mps) == 128 &&
               offsetof(KilnFlightVelocity, authority) == 8 && offsetof(KilnFlightVelocity, velocity_x) == 48 &&
               offsetof(KilnFlightVelocity, attitude) == 72 && sizeof(KilnFlightLanding) == 40 && offsetof(KilnFlightLanding, site) == 16 &&
-              sizeof(KilnLandingCheck) == 48 && offsetof(KilnLandingCheck, step) == 40 && sizeof(KilnFlightReading) == 304 &&
+              sizeof(KilnLandingCheck) == 48 && offsetof(KilnLandingCheck, step) == 40 && sizeof(KilnFlightReading) == 384 &&
               offsetof(KilnFlightReading, step) == 16 && offsetof(KilnFlightReading, velocity) == 32 &&
               offsetof(KilnFlightReading, profile) == 72 && offsetof(KilnFlightReading, landing) == 104 &&
               offsetof(KilnFlightReading, landing_broken) == 152 && offsetof(KilnFlightReading, attitude) == 160 &&
               offsetof(KilnFlightReading, body) == 176 && offsetof(KilnFlightReading, contact) == 208 &&
-              offsetof(KilnFlightReading, pivot) == 288);
+              offsetof(KilnFlightReading, pivot) == 288 && offsetof(KilnFlightReading, ahead) == 304 &&
+              offsetof(KilnFlightReading, ahead_attitude) == 328 && offsetof(KilnFlightReading, ahead_seconds) == 344 &&
+              offsetof(KilnFlightReading, place) == 352 && offsetof(KilnFlightReading, max_mps) == 376);
 #endif
 #endif

@@ -488,6 +488,13 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
             rider_recovery_provider_ready();
             rider_recovery_ready();
             attachments_ready();
+            // Ride seats give a rider their own size back after a ride on a scaled body (RiderSizes.cs, 0.2.0-dev.33.31): a
+            // tracked write of the transform under kiln.world's own name. Before the first server world registers its programs.
+            if (writes_available()) {
+                const KilnStr transform = kstr("CurrentTransform");
+                if (write_declare(g_owner, kstr(KILN_WORLD_SERVICE), &transform, 1) != KILN_OK)
+                    KW_W("tracked writes of CurrentTransform not declared: a rider keeps a mount's size until they join again");
+            }
             rider_focus_ready();  // after it: its Pre runs after the one that publishes who sits
             client_attachment_slots::ready();
             flight_lead::ready();

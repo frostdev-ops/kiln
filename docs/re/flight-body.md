@@ -65,6 +65,61 @@ The program `movement_collider_velocity_actor` (0x100a50) runs after the step an
 
 Kiln orders a new velocity in the next step, so a creature that is still sent into a wall runs into it again.
 
+## The step an order acts in
+
+Read in Kiln's own code for `FlightReading.PositionAhead` and `FlightVelocity.Place` (0.2.0-dev.33.31). One server step
+runs Kiln's tick tasks, then the `Pre` subscribers in the order they subscribed, then the game's own step, which moves the
+bodies. `creature_control` subscribes when its service starts, before the .NET host that runs mods' ticks. So:
+
+- an order a mod gives in step N is turned into the engine's velocity by `flight_pre` of step N + 1, and moves the body in
+  that step;
+- what a mod reads of the body's place in step N + 1 is from before that movement, so a velocity worked out from it takes
+  no account of the order of step N: the same distance is made up twice;
+- `flight_pre` has both the body's place before the movement and the step's length (at most 0.05 s of it move the body),
+  so a velocity it works out there from a place ends there, with nothing in the way.
+
+### How the game moves the body
+
+Read in the server 27410843 (addresses are its own) and compared with the client 27410447 where it hosts. Not measured in a
+running game.
+
+**The length of a step** (0x6755e0, client 0x9dc780): whole clocks of 16,666,667 ns that have passed since the last step,
+three at most, so 0.05 s. The rest of a longer pause moves nothing. That is Kiln's `min(clock_delta / 60, 0.05)`. No step
+runs while no clock has passed or the world is paused.
+
+**The movement** is the program `velocity` (0x96680, client 0x285f20), once per step: `Velocity` times the length of the step
+in 32-bit floats, cut to 1/2^32 m and added to the position, which is 32.32 fixed point. No limit of speed, no damping, no
+smaller steps within it. **A way of 0.5 mm or less on every axis is dropped,** and nothing keeps it for the next step. So a
+velocity under 3 cm/s at 60 steps a second (1 cm/s at 20) never moves a body, while an order with a place catches up as soon
+as more than 0.5 mm is missing: a held body stands within 0.5 mm on each axis.
+
+**What else touches the place or the velocity of a flying body,** in the order the programs run. Kiln's two velocity stores
+are in `locomotion_execution` (0x1dfd50), the last of its writes to `Velocity`:
+
+| Program | For a flying body |
+|---|---|
+| `teleport`, `lerp_transform` | before the stores: a teleport, or an action that moves the body along a line |
+| `gravity_calculate_actor`, `gravity_apply_velocity_actor` | nothing: gravity and its top speed are off with the flag `Flying` |
+| `locomotion_friction` | nothing: only for things without an `Actor` |
+| `apply_pure_root_motion` | takes `Velocity` over while a clip moves the body by its root; the stores are skipped then too |
+| `velocity` | the movement |
+| `hook_pull_impulse`, `locomotion_impulse` | after it, straight to the place: a grapple's pull, and the push of a hit (0x1e28d0) |
+| `locomotion_falling_force_field` | after it: a player who falls onto the body |
+| `resolve_actor_collider` | after it: the sweep from the old place to the new one, and the push out of what it is inside |
+
+So in a step without one of these the body is where `flight_pre` worked it out. With one it is off by that step's push alone,
+because the next `Pre` works the way out from the place the body really has. The sweep covers the whole way however long it
+is; no limit of its length was found. What it does over land that isn't loaded was not read.
+
+**The clip.** The engine's flying step takes any move direction at all (more than 1e-20 on an axis) as flying and none as
+hovering, and starts `Flying.flyingSequence` or `hoverSequence` anew when that changes (0x1da090). So Kiln gives a held body
+no direction from less than 1 mm on until it goes at 0.2 m/s: with one bound, a target that creeps at 2 to 6 cm/s changes it
+in nearly every step.
+
+**The velocity afterwards.** `Velocity` stays on the body, and a step to a place writes the way over the step's length there:
+60 m/s for one metre. `flight_pre` goes on from the velocity before it. When the flight ends in that same step nobody does, and
+the engine goes on from what is there.
+
 ## Kiln's body for a flight
 
 `FlightBody` is one capsule in the creature's own space. Nothing is hooked before the first flight that has one or is read.

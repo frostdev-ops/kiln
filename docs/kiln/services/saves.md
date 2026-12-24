@@ -83,6 +83,9 @@ data (objects are serialized when the mod unloads and read into the new instance
   (`manifests/<R+1>.pending.json`), then the game writes the world file as revision *R+1*; after the write Kiln
   confirms it (`manifests/<R+1>-<file time>.json`).
 - With `Saves.SnapshotStagingAvailable`, Kiln serializes that generation once more at the first safe Post after the request: simulation jobs have finished, and the game's pending snapshot has not run yet. A request after Post waits until the following tick's Post. This catches inventory commits made by that last simulation. `WorldSavingEvent` handlers run once; JSON serialization callbacks can run twice. Later Posts during the background write do not replace the staged generation. Shutdown without another simulation keeps the initial stage.
+- A world write that fails is retried by the game, which takes a new snapshot without a new request. Since
+  0.2.0-dev.33.31 Kiln stages that snapshot too, so the mod data beside the world file is the retry's.
+  `WorldSavingEvent` isn't raised again, and `WorldSavedEvent` comes once per try (`Success` false, then true).
 - This ordering covers native inventory transactions, including container default loot. It does not promise that an arbitrary mod's writes in a later Post callback are captured; make save data changes before the final staging callback.
 - Loading first tries a confirmation with the same revision and known, nonzero world file time (`DataMatch.Exact`).
   Next come that revision's pending manifest and its undated confirmation (`-0.json`), both `Staged`. With no
@@ -917,7 +920,7 @@ Two keys:
 
 A staged restore is not made while a restore by the launcher or `kilnctl` that was cut short waits to be put right
 (`<server folder>/.kiln-restore.json` is there, and the server was started without either). The result file says so, and
-the request is renamed to `restore.refused-<stamp>.json`, so that no later start makes it unasked (0.2.0-dev.33.32). Start
+the request is renamed to `restore.refused-<stamp>.json`, so that no later start makes it unasked (0.2.0-dev.33.31). Start
 the server once with the launcher or `kilnctl`, then ask for the restore again.
 
 `kilnctl backup <name>` archives the save folder and then `kiln/data` (sidecars of kiln.saves and kiln.spawn, mods'

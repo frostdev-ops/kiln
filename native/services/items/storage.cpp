@@ -146,7 +146,7 @@ struct DeathSlice {
 int64_t player_stride = 0, account_offset = 0, id_offset = 0, state_offset = -1;
 std::array<int64_t, 7> binding_offsets{};
 std::array<uint8_t, 128> bindings{};
-uint64_t save_cursor = 0;
+SaveWatch save_watch;
 bool dropped_capture_batch = false;
 uint32_t refused_capture_slots = 0;
 std::vector<ClientActionLayout> client_actions;
@@ -573,27 +573,16 @@ void begin_save() {
         return;
     if (model.drop_complete())
         dropped_capture_batch = true;
-    KilnSaveEvent ev{};
-    ev.size = sizeof ev;
-    uint64_t seq = 0;
-    uint32_t rev = 0;
-    uint8_t guid[16]{};
-    if (saves_api)
-        while (saves_api->next_event(save_cursor, &ev) == KILN_OK) {
-            save_cursor = ev.seq;
-            if (ev.kind == KILN_SAVE_EVENT_SAVING) {
-                seq = ev.seq;
-                rev = ev.revision;
-                std::memcpy(guid, ev.world_guid, 16);
-            }
-        }
-    auto tag = model.begin_batch(seq, rev, step);
+    const SaveIdentity& save = save_watch.collect([](uint64_t after, KilnSaveEvent* ev) {
+        return saves_api && saves_api->next_event(after, ev) == KILN_OK;
+    });
+    auto tag = model.begin_batch(save.seq, save.revision, step);
     FILETIME time{};
     GetSystemTimeAsFileTime(&time);
     ULARGE_INTEGER ticks{};
     ticks.LowPart = time.dwLowDateTime;
     ticks.HighPart = time.dwHighDateTime;
-    model.metadata(tag, static_cast<int64_t>(ticks.QuadPart / 10000ull - 11644473600000ull), guid);
+    model.metadata(tag, static_cast<int64_t>(ticks.QuadPart / 10000ull - 11644473600000ull), save.guid);
 }
 // A character that has never been saved is not read when it joins: its client uploads only the creator's choices and the
 // server spawns it without characters/JoinApply, so there is no characters/Read (docs/re/player-storage.md). True only
@@ -2550,6 +2539,7 @@ void storage_reset() {
     }
     returns.clear();
     model.reset_session();
+    save_watch.forget();
     holder_retries.clear();
     connections = {};
     waiting = {};

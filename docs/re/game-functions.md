@@ -6,7 +6,7 @@ Internal: the game's symbols, registers and types behind every entry, for Kiln's
 
 Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.
 
-- Version: 0.1.48, stable
+- Version: 0.1.49, stable
 - C ABI service: `kiln.gate.functions` (`native/core/abi/services/kiln_gate_functions.h`)
 - C++20 typed bindings: per-area headers `native/core/abi/game_functions/<area>.g.h` or umbrella `native/core/abi/game_functions.g.h` (`namespace kiln::gate::functions`)
 
@@ -82,6 +82,8 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `render.outlineSetDissolveEdge` | Outline Set Dissolve Edge | client | clientMain | internal | call | `ui.self_invisible` | `outline/SetDissolveEdge` | - |
 | `render.outlineInstance` | Outline Instance Lookup | client | clientMain | internal | call | `-` | `outline/Instance` | - |
 | `render.outlineMarkDirty` | Outline Mark Instance Dirty | client | clientMain | internal | call | `ui.mesh_glow` | `outline/MarkDirty` | - |
+| `render.createInstance` | Create Render Instance | client | clientMain | internal | call | `-` | `visuals/CreateInstance` | - |
+| `render.removeInstances` | Remove Render Instances | client | clientMain | internal | call | `-` | `visuals/RemoveInstances` | - |
 | `render.passDeclareUse` | Render Pass Declare Resource Use | client | render | internal | call | `ui.world_faces.depth` | `upscale/client.DeclareUse` | - |
 | `render.passFlushBarriers` | Render Pass Flush Barriers | client | render | internal | call | `-` | `upscale/client.FlushBarriers` | - |
 | `render.cmdChunkAlloc` | Render Command Chunk Alloc | client | render | internal | call | `-` | `upscale/client.CmdChunkAlloc` | - |
@@ -1394,6 +1396,26 @@ Marks a render model instance dirty so the renderer re-packs and uploads its GPU
 - Symbol: `outline/MarkDirty` (client, clientMain, win64)
 - Stability: internal; capability: `ui.mesh_glow`
 - Parameters: renderer: opaquePtr (rcx), instance: opaquePtr (rdx), flags: u8 (r8b)
+- Returns: `void`
+
+### `render.createInstance`
+
+Makes a render instance of a model at a place and returns its handle, 0 on failure. guid: the model's 16 bytes. transform: the game's render transform, 56 bytes (position, rotation, scale). It takes the instance's own model reference. Call only from inside a client render program that holds RenderScene (the world's thread).
+
+- Stable id: `0x003602ab`
+- Symbol: `visuals/CreateInstance` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: renderer: opaquePtr (rcx), guid: opaquePtr (rdx), transform: opaquePtr (r8)
+- Returns: `u32`
+
+### `render.removeInstances`
+
+Removes the render instances of a list of handles and gives their model references back. handles: { u32* data; u64 count }. Call only from inside a client render program that holds RenderScene (the world's thread).
+
+- Stable id: `0x003602ac`
+- Symbol: `visuals/RemoveInstances` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: renderer: opaquePtr (rcx), handles: opaquePtr (rdx)
 - Returns: `void`
 
 ### `render.passDeclareUse`
@@ -7277,7 +7299,7 @@ Draws each dynamic model from the client world's current program slice. Kiln can
 
 ### `visuals.acquireModel`
 
-Takes one reference on a model in the client's model manager and starts loading it. No lock: call only from inside dynamic_render_model's pass.
+Takes one reference on a model in the client's model manager and starts loading it. No lock: call only from inside a client render program that holds RenderScene (the world's thread).
 
 - Stable id: `0x00360295`
 - Symbol: `visuals/AcquireModel` (client, clientMain, win64)
@@ -7287,7 +7309,7 @@ Takes one reference on a model in the client's model manager and starts loading 
 
 ### `visuals.releaseModel`
 
-Gives one model reference back; the model is freed at once when it was the last. No lock: call only from inside dynamic_render_model's pass.
+Gives one model reference back; the model is freed at once when it was the last. No lock: call only from inside a client render program that holds RenderScene (the world's thread).
 
 - Stable id: `0x0036029e`
 - Symbol: `visuals/ReleaseModel` (client, clientMain, win64)

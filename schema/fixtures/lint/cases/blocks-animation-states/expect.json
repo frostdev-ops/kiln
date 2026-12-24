@@ -7,7 +7,7 @@
       "file": "blocks/horse.json",
       "line": 14,
       "message": "no state \"jmup_air\" in this animation (Kiln.Blocks refuses it at load); it has Idle, Walk, jump, jump_air, land, leap, leap_air, typo",
-      "severity": "warning"
+      "severity": "error"
     },
     {
       "code": "KL314",
@@ -15,7 +15,7 @@
       "file": "blocks/horse.json",
       "line": 17,
       "message": "no state \"jmup\" in this animation (Kiln.Blocks refuses it at load); it has Dead, Fall, Idle, IdleCombat, Stagger, Stun, Walk, jump, jump_air, land, leap, leap_air, typo",
-      "severity": "warning"
+      "severity": "error"
     },
     {
       "code": "KL314",
@@ -23,7 +23,7 @@
       "file": "blocks/horse.json",
       "line": 30,
       "message": "no effect block \"missing\" in this mod's blocks/*.json or code (Kiln.Blocks refuses it at load); another mod's is \"mod-id:missing\"",
-      "severity": "warning"
+      "severity": "error"
     }
   ]
 }

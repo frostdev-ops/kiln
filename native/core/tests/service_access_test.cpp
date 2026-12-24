@@ -280,6 +280,14 @@ void managed_host_view() {
     check(api_register_service_services(1, drawn, &holds_tbl) == KILN_OK &&
               api_service_managed_host(drawn, 1) == &holds_tbl && !api_service(drawn, 1),
           "only the host and Kiln services see where slots are drawn");
+    constexpr char model_name[] = "kiln.internal.creature_model";
+    const KilnStr model{model_name, sizeof model_name - 1};
+    check(api_register_service(1, model, &holds_tbl) == KILN_ERR_INVALID_ARGUMENT &&
+              api_register_service_services(2, model, &holds_tbl) == KILN_ERR_INVALID_ARGUMENT,
+          "a mod cannot publish kiln.internal.creature_model ahead of kiln-visuals");
+    check(api_register_service_services(1, model, &holds_tbl) == KILN_OK &&
+              api_service_managed_host(model, 1) == &holds_tbl && !api_service(model, 1),
+          "only the host and Kiln services see why a creature's model isn't showing");
     check(api_register_service_services(1, holds_link, &holds_tbl) == KILN_OK,
           "a Kiln service publishes kiln.internal.player_action_holds_link_v2");
     check(api_service_managed_host(holds_link, 2) == &holds_tbl,

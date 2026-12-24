@@ -1,0 +1,7 @@
+{
+  "format": 1,
+  "states": {
+    "walk": { "clip": "walk", "like": "Block_FullBody", "kind": "pose", "sync": true },
+    "trot": { "clip": "trot", "like": "Block_FullBody", "kind": "pose", "sync": true, "loop": true, "timed": false }
+  }
+}

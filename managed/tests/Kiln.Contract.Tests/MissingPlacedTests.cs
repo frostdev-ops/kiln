@@ -429,6 +429,35 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         Assert.Equal(["chestmod:big_chest"], Missing(OneCopy()));
     }
 
+    /// <summary>A mod that is here and left out one block (Kiln.Blocks' LeftOut.cs), saved like that twice, then repaired: the
+    /// stacks of its item keep their GUID all the while, and the mod's other item is its own.</summary>
+    [Fact]
+    public void An_item_its_loaded_mod_left_out_keeps_its_stacks_over_saves_and_is_the_mods_again_after()
+    {
+        var bow = new Item(ChestItem, "star_bow", Mod: "gemmod");
+        ModsBackend.Current = new LoadedMods("gemmod");
+        WorldWithItems(WorldA, 4, StarGem, bow);
+
+        for (var revision = 5u; revision < 7; revision++)
+        {
+            Items.Add(bow);
+            StartServer(WorldA, revision);
+            var standIn = Assert.Single(Defined).Json;  // in the registry before the game reads the bags and chests
+            Assert.Equal(Gem, Defined[0].Guid);
+            Assert.Equal("[Missing: gemmod:star_gem]", (string?)standIn["displayName"]);
+            Assert.Contains("\"gemmod\", which could not make it this time", (string?)standIn["description"]);
+            NoCopy();
+            Save();
+            Items.Clear();
+        }
+
+        Items.AddRange([StarGem, bow]);
+        StartServer(WorldA, 7);
+        Assert.Empty(Defined);
+        Assert.Contains(AllLines(), l => l.Contains("2 new item(s) recorded, all defined", StringComparison.Ordinal));
+        NoCopy();
+    }
+
     [Fact]
     public void The_things_have_their_players_names_and_a_loaded_mod_is_told_from_a_missing_one()
     {

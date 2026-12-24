@@ -9,6 +9,8 @@ namespace kcm {
 using CurrentEntity = bool (*)(const void* context, uint32_t* id, void* user);
 
 void creatures_init(const KilnApi* api, KilnOwner owner, CurrentEntity current);  // kiln_plugin_main
+// Registers kiln.internal.creature_model (why a change does not show), from kiln_plugin_main.
+KilnResult creatures_register(const KilnApi* api, KilnOwner owner);
 void creatures_ready(const KilnCapsApi* caps);                                    // on_ready: what cannot change later
 void creatures_update();                                                          // then, and when world.ecs_read changes
 void creatures_retire(KilnOwner owner);                                           // a mod is stopping

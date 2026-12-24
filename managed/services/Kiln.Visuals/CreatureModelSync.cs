@@ -36,6 +36,9 @@ internal interface ICreatureModelHost
     Guid? Template(EntityId entity);
     /// <summary>The entity is in this game's client world (streamed in).</summary>
     bool InClientWorld(EntityId entity);
+    /// <summary>native kiln.internal.creature_model: what met the creature and what stopped its change, in words; null when
+    /// this game can't say.</summary>
+    string? NativeWhy(uint entity);
     void Raise(CreatureModelChangedEvent ev);
     void Log(LogLevel level, string text);
     long NowMs { get; }
@@ -45,7 +48,8 @@ internal static class CreatureModelSync
 {
     private const int Ok = VisualsNative.Ok;
     private const uint UnknownModel = 1, Skeleton = 2, NoOwnModel = 6;  // KILN_VISUALS_MODEL_REASON_*
-    private const int UnseenLogMs = 5000, PruneEveryMs = 1000, PollAtOnce = 256, TidyAfterMs = 2000;
+    private const int WaitingLogMs = 5000, PruneEveryMs = 1000, PollAtOnce = 256, TidyAfterMs = 2000;
+    private const int DrawnInFull = 20;  // changed creatures whose line also says what met them: a herd needs it once
 
     /// <summary>What a game watches for one creature it draws.</summary>
     private sealed class Watch
@@ -53,7 +57,8 @@ internal static class CreatureModelSync
         public Guid Template;     // whose look this is: the id can be given to another creature
         public Guid? Drawn;       // the model last seen drawn
         public long Since;        // when the row came to this game
-        public bool Seen, ToldUnseen, ToldRefused, ToldDrawn;
+        public long? InView;      // since when the creature has been in the client world, still waiting for its change
+        public bool ToldWaiting, ToldRefused, ToldDrawn;
     }
 
     private static readonly object Gate = new();
@@ -73,7 +78,7 @@ internal static class CreatureModelSync
     private static int _pollAt;   // where the next poll of more than PollAtOnce creatures goes on
     private static long? _tidyAt; // when native kiln.visuals is asked to take its draw link out, if nothing needs it
     private static long _pruned;
-    private static int _badFrames, _nativeFaults;
+    private static int _badFrames, _nativeFaults, _drawnTold;
     private static bool _started;
     private static int _startGeneration = -1;
     private static NetChannel? _channel;
@@ -104,7 +109,7 @@ internal static class CreatureModelSync
             _pollAt = 0;
             _tidyAt = null;
             _pruned = 0;
-            _badFrames = _nativeFaults = 0;
+            _badFrames = _nativeFaults = _drawnTold = 0;
             _started = false;
             _startGeneration = -1;
             _serverTick?.Dispose();
@@ -443,8 +448,8 @@ internal static class CreatureModelSync
             Watches[entity] = w = new Watch { Template = template };
         w.Since = _host.NowMs;
         _tidyAt = w.Since + TidyAfterMs;
-        w.ToldUnseen = w.ToldRefused = w.ToldDrawn = false;
-        w.Seen = false;
+        w.ToldWaiting = w.ToldRefused = w.ToldDrawn = false;
+        w.InView = null;
         Unsettled.Add(entity);
     }
 
@@ -489,25 +494,24 @@ internal static class CreatureModelSync
             lock (Gate) { Watches.Remove(entity); Unsettled.Remove(entity); }
             return;
         }
-        if (rc != Ok) return;
+        if (rc != Ok)
+        {
+            if (wanted is not null && !watch.ToldWaiting && _host.Available)
+                TellWaiting(entity, watch, $"Kiln can't read its look (code {rc})");
+            return;
+        }
         if (state.State == CreatureModelState.Refused && !watch.ToldRefused)
         {
             watch.ToldRefused = true;
-            _host.Log(LogLevel.Info, $"creature model: {entity} keeps its own look: {ReasonText(state.Reason)}");
+            _host.Log(LogLevel.Info, $"creature model: {entity} keeps its own look: {ReasonText(state.Reason)}" +
+                                     (_host.NativeWhy(entity) is { } more ? $" ({more})" : ""));
         }
+        // Own although another model is chosen: the row isn't in this game's table.
+        var missing = state.State == CreatureModelState.Own && wanted is { } chosen && chosen != state.Own;
+        if (state.State != CreatureModelState.Loading && !missing) watch.InView = null;
+        else if (!watch.ToldWaiting) TellWaiting(entity, watch, missing ? "this game's table has no row for it" : null);
         // No body of this creature was drawn with a row yet. Without a row in this game, Own is read from its template.
-        if (state.Revision == 0 && (wanted is not null || state.State != CreatureModelState.Own))
-        {
-            if (!watch.ToldUnseen && state.State == CreatureModelState.Loading && _host.NowMs - watch.Since >= UnseenLogMs &&
-                _host.InClientWorld(new EntityId(entity)) && !watch.Seen)
-            {
-                watch.ToldUnseen = true;
-                _host.Log(LogLevel.Info,
-                    $"creature model: {entity} is here but the game's drawing program hasn't drawn it for 5 s: its look is unchanged");
-            }
-            return;
-        }
-        watch.Seen = true;
+        if (state.Revision == 0 && (wanted is not null || state.State != CreatureModelState.Own)) return;
         if (watch.Drawn is { } last && last != state.Drawn && _host.Template(new EntityId(entity)) is { } template &&
             template != watch.Template)
         {
@@ -534,13 +538,28 @@ internal static class CreatureModelSync
         if (state.State == CreatureModelState.Chosen && !watch.ToldDrawn)
         {
             watch.ToldDrawn = true;
-            _host.Log(LogLevel.Info, $"creature model: {entity} drawn {_host.NowMs - watch.Since} ms after it was set");
+            // which model, and by which way: with this line a creature that still looks as before was changed, and isn't
+            // drawn as it should be
+            var how = Interlocked.Increment(ref _drawnTold) <= DrawnInFull ? _host.NativeWhy(entity) : null;
+            _host.Log(LogLevel.Info, $"creature model: {entity} drawn {_host.NowMs - watch.Since} ms after it was set, " +
+                                     $"with model {state.Drawn}" + (how is null ? "" : $" ({how})"));
         }
         lock (Gate)
         {
             Unsettled.Remove(entity);
             if (RowLocked(entity) is null && state.State == CreatureModelState.Own) Watches.Remove(entity);
         }
+    }
+
+    // A creature in view for 5 s that still looks as before: one line with what met it and what stopped the change.
+    private static void TellWaiting(uint entity, Watch watch, string? otherwise)
+    {
+        if (!_host.InClientWorld(new EntityId(entity))) { watch.InView = null; return; }
+        watch.InView ??= _host.NowMs;
+        if (_host.NowMs - watch.InView < WaitingLogMs) return;
+        watch.ToldWaiting = true;
+        _host.Log(LogLevel.Info, $"creature model: {entity} has been here for 5 s and its look hasn't changed: " +
+                                 (_host.NativeWhy(entity) ?? otherwise ?? "Kiln can't say why in this game"));
     }
 
     private static CreatureModelRow? RowLocked(uint entity) =>
@@ -750,6 +769,8 @@ internal static class CreatureModelSync
             var template = WorldConcurrent.TemplateForService(Owner, open.Value);
             return template.IsOk ? template.Value : null;
         }
+
+        public string? NativeWhy(uint entity) => CreatureModelNative.Why(entity);
 
         public void Raise(CreatureModelChangedEvent ev) => Events.Post(ev);
 

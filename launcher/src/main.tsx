@@ -32,8 +32,10 @@ import "./theme/newLook-eggs.css";
 
 // Disable TanStack's own focus refetch so useRefetchOnFocus() (hooks.ts) owns the throttled 5s focus refresh without
 // triggering a duplicate burst of IPC calls on every window activation.
+// networkMode "always": every read and every action here is a call to the launcher's own backend. By default TanStack
+// holds them all back while the web view is offline (Wi-Fi off): the Library was never read and Play did nothing.
 const queryClient = new QueryClient({
-  defaultOptions: { queries: { refetchOnWindowFocus: false } },
+  defaultOptions: { queries: { refetchOnWindowFocus: false, networkMode: "always" }, mutations: { networkMode: "always" } },
 });
 
 // a plain browser (development, the Playwright tests): the mock answers every command, so it is there before the first

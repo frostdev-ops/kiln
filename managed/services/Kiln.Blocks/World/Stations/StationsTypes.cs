@@ -457,7 +457,7 @@ public enum StationActionStatus
     Unavailable = 11,
     /// <summary>Not run: the world closed, or the program did not run it in 10 s.</summary>
     Dropped = 12,
-    /// <summary>Stop after the current craft: the cycle did not end within about an hour of steps; nothing was written.</summary>
+    /// <summary>Stop after the current craft: the cycle did not end within an hour; nothing was written.</summary>
     TimedOut = 13,
     /// <summary>Not taken: the action queue was full. Try again in a step. Since 0.2.0-dev.33.17 the queue has no fixed size
     /// and this no longer comes (before, 1024 waiting actions filled it).</summary>

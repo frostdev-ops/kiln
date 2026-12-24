@@ -143,6 +143,7 @@ bool ensure_layout() {
     need(take("keen::RenderModel", "meshes", &l.meshes, 8), "keen::RenderModel.meshes");
     need(take("keen::RenderModel", "lods", &l.lods, 8), "keen::RenderModel.lods");
     need(take("keen::RenderModel", "hierarchy", &l.hierarchy, 16), "keen::RenderModel.hierarchy");
+    if (!take("keen::RenderModel", "jointCount", &l.joint_count, 2) || l.joint_count + 2 > l.model_size) l.joint_count = 0;
     need(take("keen::RenderModelMesh", "materialIndex", &l.mesh_material, 4), "keen::RenderModelMesh.materialIndex");
     need(take("keen::RenderModelMesh", "vertexCount", &l.mesh_vertex_count, 4), "keen::RenderModelMesh.vertexCount");
     need(take("keen::RenderModelMesh", "indexCount", &l.mesh_index_count, 4), "keen::RenderModelMesh.indexCount");
@@ -472,13 +473,16 @@ KilnResult template_own_model(const uint8_t template_guid[16], uint8_t out[16]) 
     return KILN_OK;
 }
 
-KilnResult skeleton(const uint8_t model_guid[16], uint8_t out[16]) {
+KilnResult skeleton(const uint8_t model_guid[16], Skeleton* out) {
     std::vector<uint8_t> copy;
     ModelLayout l;
     const uint32_t reason = model_bytes(model_guid, &copy, &l);
     if (reason == KILN_MODEL_REASON_MODEL_MISSING) return KILN_ERR_NOT_FOUND;
     if (reason != KILN_MODEL_REASON_NONE || !l.ok() || copy.size() < l.model_size) return KILN_ERR_UNAVAILABLE;
-    std::memcpy(out, copy.data() + l.hierarchy, 16);
+    std::memcpy(out->guid, copy.data() + l.hierarchy, 16);
+    uint16_t joints = 0;
+    if (l.joint_count) std::memcpy(&joints, copy.data() + l.joint_count, sizeof joints);
+    out->joints = l.joint_count ? joints : -1;
     return KILN_OK;
 }
 

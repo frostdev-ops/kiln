@@ -122,6 +122,7 @@ struct QueueIdleFlags {
 #include "inventory_kinds_logic.h"
 #include "xfer.h"
 #include "received.h"
+#include "../play_clock.h"
 
 using namespace kitems;
 
@@ -244,7 +245,7 @@ constexpr const char* kName = "kiln.items";
 constexpr const char* kProgramName = "kiln_items";
 constexpr uint32_t kMaxPending = 1024;
 constexpr uint32_t kPerUpdate = 16;       // transactions per sim step
-constexpr uint64_t kTimeoutSteps = 250;   // ~10 s at 24.5 Hz
+constexpr uint64_t kTimeoutMs = 10000;    // a request the program did not run is answered DROPPED
 constexpr uint32_t kMaxCount = 100000;
 
 void logf(int level, const char* fmt, ...) {
@@ -291,6 +292,7 @@ struct Request {
     KilnOwner owner;
     Job job;
     uint64_t submitted;  // step
+    uint64_t at_ms = 0;  // kiln::play_clock when it was queued
 };
 struct Callback {
     KilnItemsDoneFn fn;
@@ -305,12 +307,14 @@ struct MoveRequest {
     KilnOwner owner;
     MoveJob job;
     uint64_t submitted;
+    uint64_t at_ms = 0;
 };
 struct FuelRequest {
     uint64_t ticket;
     KilnOwner owner;
     FuelJob job;
     uint64_t submitted;
+    uint64_t at_ms = 0;
 };
 struct Keep {
     uint64_t handle;
@@ -1184,12 +1188,12 @@ KilnItemsMoveResult move_failure(const MoveRequest& q, int32_t status, const cha
 void expire() {
     if (!g_queue_flags.has_pending()) return;
     const int state = g_program.load(std::memory_order_relaxed);
-    const uint64_t step = g_step.load(std::memory_order_relaxed);
+    const uint64_t step = g_step.load(std::memory_order_relaxed), played = kiln::play_clock.ms();
     std::lock_guard lock(g_mu);
     while (!g_pending.empty()) {
         const Request& q = g_pending.front();
         const bool broken_now = state == KILN_ITEMS_PROGRAM_BROKEN || state == KILN_ITEMS_PROGRAM_NONE;
-        const bool stale = step > q.submitted + kTimeoutSteps;
+        const bool stale = played - q.at_ms > kTimeoutMs;
         if (!broken_now && !stale) break;
         KilnItemsResult r{};
         r.size = sizeof r;
@@ -1208,7 +1212,7 @@ void expire() {
     while (!g_move_pending.empty()) {
         const MoveRequest& q = g_move_pending.front();
         const bool broken_now = state == KILN_ITEMS_PROGRAM_BROKEN || state == KILN_ITEMS_PROGRAM_NONE;
-        const bool stale = step > q.submitted + kTimeoutSteps;
+        const bool stale = played - q.at_ms > kTimeoutMs;
         if (!broken_now && !stale) break;
         g_move_done.push_back(move_failure(q, broken_now ? KILN_ITEMS_UNAVAILABLE : KILN_ITEMS_DROPPED,
                                            broken_now ? "kiln.items' program is off (see kiln.log)"
@@ -1219,7 +1223,7 @@ void expire() {
     while (!g_fuel_pending.empty()) {
         const FuelRequest& q = g_fuel_pending.front();
         const bool broken_now = state == KILN_ITEMS_PROGRAM_BROKEN || state == KILN_ITEMS_PROGRAM_NONE;
-        const bool stale = step > q.submitted + kTimeoutSteps;
+        const bool stale = played - q.at_ms > kTimeoutMs;
         if (!broken_now && !stale) break;
         g_fuel_done.push_back(fuel_failure(q, broken_now ? KILN_ITEMS_UNAVAILABLE : KILN_ITEMS_DROPPED,
                                            broken_now ? "kiln.items' program is off (see kiln.log)"
@@ -1327,6 +1331,7 @@ void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
 
 void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
     g_step.store(tick->step, std::memory_order_relaxed);
+    kiln::play_clock.tick();  // the limits meant in seconds, in every module of this DLL
     {
         float dt = tick->clock_delta > 0 && tick->clock_delta < 60 ? tick->clock_delta / 60.0f : 0.0f;  // the 60 Hz clock
         uint32_t bits;
@@ -1451,6 +1456,7 @@ KilnResult submit(bool take, KilnOwner owner, const KilnItemsRequest* r, KilnIte
         q.job.mark = take_mark;
     }
     q.submitted = g_step.load();
+    q.at_ms = kiln::play_clock.ms();
     {
         std::lock_guard lock(g_mu);
         if (g_pending.size() >= kMaxPending) return KILN_ERR_UNAVAILABLE;
@@ -1498,6 +1504,7 @@ KilnResult fuel_submit(KilnOwner owner, const KilnItemsFuelRequest* r, KilnItems
     q.job.r = *r;
     q.job.r.size = sizeof(KilnItemsFuelRequest);
     q.submitted = g_step.load();
+    q.at_ms = kiln::play_clock.ms();
     {
         std::lock_guard lock(g_mu);
         if (g_fuel_pending.size() >= kMaxPending) return KILN_ERR_UNAVAILABLE;
@@ -1627,6 +1634,7 @@ KilnResult move_submit(KilnOwner owner, const KilnItemsMoveRequest* r, KilnItems
     q.job.r = *r;
     q.job.r.size = sizeof(KilnItemsMoveRequest);
     q.submitted = g_step.load();
+    q.at_ms = kiln::play_clock.ms();
     {
         std::lock_guard lock(g_mu);
         if (g_move_pending.size() >= kMaxPending) return KILN_ERR_UNAVAILABLE;
@@ -1664,6 +1672,7 @@ KilnResult move_within_submit(KilnOwner owner, const KilnItemsMoveRequest* r, Ki
     q.job.source = checked.source;
     q.job.destination = checked.destination;
     q.submitted = g_step.load();
+    q.at_ms = kiln::play_clock.ms();
     {
         std::lock_guard lock(g_mu);
         if (g_move_pending.size() >= kMaxPending) return KILN_ERR_UNAVAILABLE;

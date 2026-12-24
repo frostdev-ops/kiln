@@ -39,14 +39,14 @@ public sealed class RemoveBuffTests
     [Fact]
     public void ARemovalIsJudgedFromWhatItsProgramSaysNow()
     {
-        // the world, the impact entity, done (null: not readable), the game's answer, age in steps
+        // the world, the impact entity, done (null: not readable), the game's answer, age in seconds
         Assert.Equal(Abilities.RemovalState.Waiting, Abilities.Judge(true, true, false, false, 1));
         Assert.Equal(Abilities.RemovalState.Waiting, Abilities.Judge(true, true, null, false, 1));   // its instance is not up yet
         Assert.Equal(Abilities.RemovalState.Removed, Abilities.Judge(true, true, true, true, 2));
         Assert.Equal(Abilities.RemovalState.NotRemoved, Abilities.Judge(true, true, true, false, 2));
         Assert.Equal(Abilities.RemovalState.Gone, Abilities.Judge(true, false, null, false, 2));       // canceled, destroyed
-        Assert.Equal(Abilities.RemovalState.TimedOut, Abilities.Judge(true, true, false, false, Abilities.RemoveTimeoutSteps + 1));
-        Assert.Equal(Abilities.RemovalState.Waiting, Abilities.Judge(true, true, false, false, Abilities.RemoveTimeoutSteps));
+        Assert.Equal(Abilities.RemovalState.TimedOut, Abilities.Judge(true, true, false, false, Abilities.RemoveTimeoutSeconds + 0.1));
+        Assert.Equal(Abilities.RemovalState.Waiting, Abilities.Judge(true, true, false, false, Abilities.RemoveTimeoutSeconds));
         // a closed server world ends everything, whatever was read before
         Assert.Equal(Abilities.RemovalState.WorldClosed, Abilities.Judge(false, true, true, true, 2));
         Assert.Equal(Abilities.RemovalState.WorldClosed, Abilities.Judge(false, false, null, false, 500));

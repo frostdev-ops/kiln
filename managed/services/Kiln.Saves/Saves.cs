@@ -89,7 +89,7 @@ public sealed class WorldSavingEvent : KilnEvent
 /// By then Kiln has confirmed the mod data of this generation; backups made from here are consistent.
 /// </summary>
 /// <remarks>Thread: the tick thread (Pre). Not cancelable; fields are read-only. A failed write is retried by the game
-/// (up to 4 times): a later event with <see cref="Success"/> true follows when a retry works.</remarks>
+/// (up to 5 times): a later event with <see cref="Success"/> true follows when a retry works.</remarks>
 public sealed class WorldSavedEvent : KilnEvent
 {
     internal WorldSavedEvent(SaveReason reason, bool success, uint revision, string? worldId, string? worldFile,

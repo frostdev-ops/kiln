@@ -34,8 +34,8 @@ public static unsafe class Routines
     /// mod's routine is on the villager), <c>WorldStopped</c> (no world runs, or it stopped before the change was made),
     /// <c>Revoked</c>, <c>QueueFull</c> (256 changes already wait for the next step) or <c>WorldLoading</c> (the world's
     /// saved routines are not bound again yet: its data or a mod's data files are not there; try again at a later step).</returns>
-    /// <exception cref="ArgumentException">A plan another mod defined, or one that is no longer defined (its mod was
-    /// reloaded: define it again and use the new handle).</exception>
+    /// <exception cref="ArgumentException">A plan another mod defined, one that is no longer defined (its mod was
+    /// reloaded: define it again and use the new handle), or one that was left out (<see cref="BlockHandle.LeftOut"/>).</exception>
     /// <exception cref="KilnUnavailableException"><c>routines.decisions</c> is off.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread, or not from mod code.</exception>
     [TickThreadOnly, RequiresCapability(Capability)]
@@ -47,6 +47,7 @@ public static unsafe class Routines
         var mod = Mod("Routines.Assign");
         if (!string.Equals(plan.Mod, mod.Info.Id, StringComparison.Ordinal))
             throw new ArgumentException($"the routine {plan} is a plan of mod {plan.Mod}: a mod assigns the plans it defined itself", nameof(plan));
+        if (plan.LeftOut != null) throw new ArgumentException(LeftOutBlocks.Gone(plan), nameof(plan));
         var def = RoutineRegistry.Find(plan)
                   ?? throw new ArgumentException($"the routine {plan} is not defined now (was its mod reloaded? Define it again and use the new handle)", nameof(plan));
         if (Gate(t, mod, npc.NpcId) is { } wait) return wait;

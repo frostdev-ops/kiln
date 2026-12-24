@@ -59,6 +59,9 @@ public sealed partial class PlayerStorageStoreTests
     private static StorageOfferWindow WindowOf(HostedSession hosted) =>
         (StorageOfferWindow)hosted.Session.GetType().GetField("StorageWindow", Hidden)!.GetValue(hosted.Session)!;
 
+    private static StorageOfferWindow HelloWindowOf(HostedSession hosted) =>
+        (StorageOfferWindow)hosted.Session.GetType().GetField("HelloWindow", Hidden)!.GetValue(hosted.Session)!;
+
     /// <summary>Lets the offer window run out, one check a second (one check counts two seconds at most).</summary>
     private static void TimeOut(StorageOfferWindow window)
     {
@@ -105,7 +108,8 @@ public sealed partial class PlayerStorageStoreTests
                 var at = check * 0.5;
                 now = joined + TimeSpan.FromSeconds(at);
                 meanwhile?.Invoke(hosted, at);
-                WindowOf(hosted).Poll(now, false);  // as in Tick: the window first, then the hello
+                WindowOf(hosted).Poll(now, false);  // as in Tick: the windows first, then the hello
+                if (serverOwned) HelloWindowOf(hosted).Poll(now, false);
                 if (at >= readyFrom) greet.Invoke(null, [hosted.Session, peer]);
             }
             return sent;
@@ -134,7 +138,52 @@ public sealed partial class PlayerStorageStoreTests
     {
         Assert.Equal<double>([0, 3, 6, 9, 12], Hellos(serverOwned: true));
         Assert.Equal<double>([0], Hellos(serverOwned: true, imports: false));
+        Assert.Equal<double>([5, 8, 11, 14], Hellos(serverOwned: true, readyFrom: 5));  // a channel that opens late
         Assert.Equal<double>([20], Hellos(serverOwned: true, readyFrom: 20));
+    }
+
+    // A frozen server must not spend a server-owned character's 15-second hello repeat window while it is stalled.
+    [Fact]
+    public void A_frozen_server_does_not_use_up_a_server_owned_characters_hello_window()
+    {
+        using var h = new InstanceHarness();
+        var clock = CharacterSync.Clock;
+        var sender = CharacterSync.HelloSender;
+        var joined = TimeSpan.FromHours(1);
+        var now = joined;
+        var sent = new List<double>();
+        try
+        {
+            InstanceHarness.Store.Storage.Native = null;
+            CharacterSync.Clock = () => now;
+            CharacterSync.HelloSender = (_, _) => { sent.Add((now - joined).TotalSeconds); return true; };
+            var greet = typeof(CharacterSync).GetMethod("Greet", Hidden)!;
+            var peer = ReadyPeer();
+            using var hosted = new HostedSession();
+            hosted.Session.GetType().GetField("ProgressAllowed")!.SetValue(hosted.Session, true);
+            hosted.Session.GetType().GetField("ServerOwned")!.SetValue(hosted.Session, true);
+            hosted.Session.GetType().GetField("ImportRule")!.SetValue(hosted.Session, new PartRule(PartMode.Keep));
+            WindowOf(hosted).Poll(now, true);
+
+            // t = 0: first hello goes out
+            HelloWindowOf(hosted).Poll(now, false);
+            greet.Invoke(null, [hosted.Session, peer]);
+
+            // Server stalls for 20 seconds (past raw 15 s): only CheckLimit (2 s) is counted against HelloWindow.
+            for (var check = 0; check <= 30; check++)
+            {
+                now = joined + TimeSpan.FromSeconds(20 + check * 0.5);
+                HelloWindowOf(hosted).Poll(now, false);
+                greet.Invoke(null, [hosted.Session, peer]);
+            }
+
+            Assert.Equal<double>([0, 20, 23, 26, 29, 32], sent);
+        }
+        finally
+        {
+            CharacterSync.Clock = clock;
+            CharacterSync.HelloSender = sender;
+        }
     }
 
     [Fact]

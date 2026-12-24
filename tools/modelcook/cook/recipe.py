@@ -584,23 +584,37 @@ def _make_models(k, t, plan, jobs, say):
     shared = RU.Shared(mesh for _, _, mesh in models)
     farm = pool.start_models(k, t, models, jobs, _mesh_bytes(models)) if models and jobs != 1 else None
     n = 0
+    failed = []  # models of blocks a player's cook goes on without: all that fail are found in this pass
     try:
         for step in plan:
             if "model" in step:
                 args, kwargs, mesh = step["model"]
                 if say and len(models) > 1:
                     say(f"modelcook: model {n + 1} of {len(models)}")
-                made = farm.result(n) if farm else None
-                if made is None:
-                    made = S.model(k, t, *args, shared=shared, mesh=mesh, **kwargs)
+                try:
+                    made = farm.result(n) if farm else None
+                    if made is None:
+                        made = S.model(k, t, *args, shared=shared, mesh=mesh, **kwargs)
+                except Exception as e:
+                    e.blocks = step["blocks"]
+                    if not e.blocks or isinstance(e, (OSError, MemoryError)):
+                        raise
+                    from anicook import blocks as AB
+                    if not AB.may_leave_out():
+                        raise
+                    failed.append(e)
+                    made = None
                 shared.used(mesh)
                 n += 1
-                yield step, made
+                if made is not None:
+                    yield step, made
             elif "visual" in step:
                 args, kwargs = step["visual"]
                 yield step, S.visual(k, t, *args, **kwargs)
             else:
                 yield step, None
+        if failed:
+            raise AB.all_failed(failed)
     finally:
         if farm:
             farm.close()
@@ -679,7 +693,7 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
             want = {"model": "keen::RenderModel", "visual": "keen::ecs::TemplateResource"}[op]
             if base_id is not None and inputs[base_id]["type"] != want:
                 raise RecipeError(f"step {i} ({op}): base {base_id} is a {inputs[base_id]['type']}, needs {want}")
-            step = {"i": i, "op": op, "st": st, "deferred": deferred}
+            step = {"i": i, "op": op, "st": st, "deferred": deferred, "blocks": AB.blame(doc, st) if AB is not None else []}
             if op == "model":
                 gl = [str(base_dir / st["gltf"])] + [str(base_dir / x) for x in st.get("lods", [])]
                 model_file = model_key(base_dir, st["gltf"], mod_dir)  # the step's own name for it (a loop below takes "key")
@@ -730,6 +744,9 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
                                   dict(name=st.get("name"), stem=st.get("stem"), subdir=out))
             plan.append(step)
     except Exception as e:
+        e.blocks = AB.blame(doc, st) if AB is not None else []
+        if e.blocks and AB.may_leave_out():
+            raise  # the cook starts over without them: nothing is made first
         unreadable = e
 
     boxes = RU.Shared()  # a server's: one mesh's box for all its looks
@@ -742,7 +759,11 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
             if "side" in step:
                 args, kwargs = step["side"]
                 said["sidecar"] = f"{out}/{_stem_of(st)}.model.json"
-                files[said["sidecar"]] = S.server_side(k, t, *args, shared=boxes, **kwargs)
+                try:
+                    files[said["sidecar"]] = S.server_side(k, t, *args, shared=boxes, **kwargs)
+                except Exception as e:
+                    e.blocks = step["blocks"]
+                    raise
             if deferred:
                 deferred_files.update(e["file"] for e in generated)
             else:

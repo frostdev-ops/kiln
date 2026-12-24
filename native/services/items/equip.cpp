@@ -29,6 +29,7 @@
 #include "game_functions/items.g.h"
 #include "game_functions/world.g.h"
 #include "received.h"
+#include "../play_clock.h"
 #include "storage_guard.h"
 #include "gems_logic.h"
 #include "equip_logic.h"
@@ -49,7 +50,7 @@ namespace {
 constexpr const char* kProgram = "kiln_items_equip";
 constexpr uint32_t kMaxPending = 1024;
 constexpr uint32_t kPerPlayerStep = 4;    // requests of one player per step (each is a transaction)
-constexpr uint64_t kTimeoutSteps = 250;   // ~10 s at 24.5 Hz
+constexpr uint64_t kTimeoutMs = 10000;    // a request the program did not run ends DROPPED
 constexpr uint32_t kSelectionSize = 216;  // ecs::SlotSelection (equipment: 20 x InventorySlotId at +0)
 
 #define LOGI(...) items_log(KILN_LOG_INFO, __VA_ARGS__)
@@ -69,6 +70,7 @@ struct Request {
     KilnItemsEquipRequest r;
     KilnItemsGiveEquipRequest give{};
     uint64_t submitted;
+    uint64_t at_ms = 0;  // kiln::play_clock when it was queued
     // The player's session at the submission (kiln.players: the connection handle carries the slot's generation, and
     // the step the session was first seen in game). A player entity is slot + 1: the next player in the slot gets the
     // same id, so a request runs only for the session it was made for. Ids from 1024 on (characters spawned by a lab)
@@ -97,6 +99,7 @@ struct SetRequest {
     KilnOwner submitter = 0;  // who called equip_set (0: Kiln's managed bridge)
     KilnOwner origin = 0;     // the snapshot's owner (the bridge forwards the asking mod's)
     uint64_t submitted = 0;
+    uint64_t at_ms = 0;  // kiln::play_clock when it was queued
     bool session = false;     // a player slot id: the request runs only for this session
     uint32_t handle = 0;
     uint64_t joined_step = 0;
@@ -1127,7 +1130,7 @@ bool same_key(const KilnEventEntityKey& a, const KilnEventEntityKey& b) { return
 
 // The sets' part of equip_pre: ends what has to end, files decisions, verifies the session of what may run this step.
 // `blocked`: per player, the ticket after which its single equips wait this step (setorder.h singles_wait_from: FIFO).
-// `timed_out`: per player, the lowest ticket of a set that ended this Pre because it did not run within 250 steps (a single
+// `timed_out`: per player, the lowest ticket of a set that ended this Pre because it did not run within 10 s (a single
 // equip after it that times out too waited behind it).
 void sets_in_pre(uint64_t step, int state, std::vector<SetFinished>* out, std::vector<std::pair<KilnEntity, uint64_t>>* blocked,
                  std::vector<std::pair<KilnEntity, uint64_t>>* timed_out) {
@@ -1162,8 +1165,8 @@ void sets_in_pre(uint64_t step, int state, std::vector<SetFinished>* out, std::v
             uint32_t refusal = 0;
             if (off) why = "equipment sets are off (see kiln.log)", st = sets::SetStatus::Unavailable;
             else if (r.canceled) why = "canceled before it ran (the asking mod unloaded, or set_cancel)";
-            else if (step > r.submitted + kTimeoutSteps) {
-                why = "the set did not run within 250 steps";
+            else if (kiln::play_clock.ms() - r.at_ms > kTimeoutMs) {
+                why = "the set did not run within 10 s";
                 timed_out->emplace_back(r.job.player, r.ticket);
             }
             else if (r.phase == SetPhase::Deciding && r.decided) {
@@ -1392,7 +1395,7 @@ void equip_pre(uintptr_t world, uint64_t step) {
         std::lock_guard lock(g_mu);
         for (auto i = g_pending.begin(); i != g_pending.end();) {
             const bool off = state == KILN_ITEMS_PROGRAM_NONE || state == KILN_ITEMS_PROGRAM_BROKEN;
-            const bool stale = step > i->submitted + kTimeoutSteps;
+            const bool stale = kiln::play_clock.ms() - i->at_ms > kTimeoutMs;
             if (off || stale) {
                 KilnItemsEquipResult r = result_of(*i, step);
                 // a single equip that waited behind an equipment set of its player (one still waiting, or one that timed out in
@@ -1400,7 +1403,7 @@ void equip_pre(uintptr_t world, uint64_t step) {
                 const bool behind = !off && (i->ticket > blocking_ticket(blocked, i->r.player) || i->ticket > blocking_ticket(timed_out, i->r.player));
                 fail(&r, off ? KILN_ITEMS_UNAVAILABLE : KILN_ITEMS_DROPPED,
                      off      ? "equip is off (see kiln.log)"
-                     : behind ? "waited 250 steps behind an equipment set of player %u that did not run (FIFO): not run"
+                     : behind ? "waited 10 s behind an equipment set of player %u that did not run (FIFO): not run"
                               : "kiln_items_equip did not run for player %u for 10 s",
                      i->r.player);
                 ended.push_back(r);
@@ -1537,6 +1540,7 @@ static KilnResult submit(KilnOwner owner, const KilnItemsEquipRequest* r, const 
     if(give) q.give=*give;
     q.r.size = sizeof(KilnItemsEquipRequest);
     q.submitted = current_step();
+    q.at_ms = kiln::play_clock.ms();
     {
         std::lock_guard lock(g_mu);
         if (g_pending.size() >= kMaxPending) return KILN_ERR_BUFFER_TOO_SMALL;  // a refusal for now, not a missing capability
@@ -1652,6 +1656,7 @@ KilnResult equip_set_submit(KilnOwner owner, const KilnSetRequestV1* r, KilnSetD
     q.submitter = owner;
     q.origin = origin;
     q.submitted = current_step();
+    q.at_ms = kiln::play_clock.ms();
     q.token = r->snapshot_token;
     q.done = done;
     q.user = user;
@@ -1767,6 +1772,7 @@ KilnResult equip_layout_submit(KilnOwner owner, const KilnLayoutRequestV1* r, Ki
     q.submitter = owner;
     q.origin = origin;
     q.submitted = current_step();
+    q.at_ms = kiln::play_clock.ms();
     q.layout_done = done;
     q.user = user;
     if (slot_player(r->player)) {

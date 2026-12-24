@@ -1024,7 +1024,8 @@ struct Req {
     bool waiting = false;
     int64_t start0 = 0;
     uint32_t selected0 = 0;
-    uint64_t waiting_since = 0;
+    uint64_t waiting_since = 0;  // kiln::play_clock, ms
+    uint64_t at_ms = 0;          // kiln::play_clock when it was queued
     uint8_t last_state = 0xff;  // the state seen the step before (a resume from Paused moves the start)
 };
 // Removes the entries of `list` (a std::vector or std::deque) that match, handing each to gone(entry) in order; the rest
@@ -1128,11 +1129,11 @@ inline bool scan_due(bool scanned, uint64_t step, uint64_t last_scan, uint64_t e
 }
 
 // A waiting stop's look at its station this step (updates what it remembers).
-inline StopWait waiting_stop_step(Req* q, const StopSeen& s, uint64_t waited, uint64_t max_steps) {
+inline StopWait waiting_stop_step(Req* q, const StopSeen& s, uint64_t waited, uint64_t max_waited) {
     // Paused -> Running is the same cycle resuming: the game moved its start (now - what it had run); a new cycle
     // follows a state with no cycle in progress, which this stop answers first (Write)
     if (s.present && q->last_state == KILN_STATION_STATE_PAUSED && s.state == KILN_STATION_STATE_RUNNING) q->start0 = s.start;
-    const StopWait w = waiting_stop(s, q->selected0, q->start0, waited, max_steps);
+    const StopWait w = waiting_stop(s, q->selected0, q->start0, waited, max_waited);
     q->last_state = s.state;
     return w;
 }

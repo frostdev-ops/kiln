@@ -236,6 +236,22 @@ public sealed class TamingBlockTests : IDisposable
     }
 
     [Fact]
+    public void An_item_catalog_is_waited_for_two_minutes_not_a_count_of_steps()
+    {
+        var block = Wolf() with { Steps = [TamingStepBlock.Feed("Food_T9_Never_Bait")] };
+        var mod = Mod("tame-j");
+        Compiler.Lower(mod, "t", block).Low.CommitAfter();
+        TamingCompiler.ItemsReadable = () => false;
+        var problems = new List<string>();
+        foreach (var check in mod.ReadyChecks.ToList()) check(problems.Add);
+        TamingCompiler.Pump(119);
+        Assert.Empty(problems);
+        TamingCompiler.Pump(2);
+        Assert.Contains("120 s after content was ready", Assert.Single(problems));
+        Assert.Empty(_defined);
+    }
+
+    [Fact]
     public void A_pet_another_mod_defined_in_code_is_named_by_its_id()
     {
         var (_, json, low) = Lower(Mod("tame-h"), "t", Wolf() with { Pet = "other-mod:hound" });

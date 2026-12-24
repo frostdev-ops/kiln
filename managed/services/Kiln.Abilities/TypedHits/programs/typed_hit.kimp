@@ -1,11 +1,17 @@
 .kimp 1
 ; Kiln's typed hit (Combat.DamageOfKind(target, amount, DamageType, attacker), since 0.2.0-dev.33.23): one hit of one damage kind on one
 ; target, dealt with the game's own applyDamage, so the target's resistances to the kind and its armour apply and players see the
-; game's damage number of the kind. Kiln.Abilities' TypedHits runs it once per call with Abilities.RunProgram at the target,
+; game's damage number of the kind. Kiln.Abilities' TypedHits runs it once per call with Abilities.RunProgram,
 ; Root = the attacker, configs { "Target::value" = the target, "Hit::damageSetup" = the amount in its kind's place,
-; "HitReaction::value", "Pushback::value" = the call's options }.
-; The attacker's stats do not scale it (no damage scale attribute, no attack factor), it cannot crit or be blocked (canCrit,
-; canBeBlocked unconnected), attack category unconnected (Other), as Harvest's hit (harvest_hit.kimp).
+; "HitReaction::value", "Pushback::value" = the call's options, and the guard's three below }.
+; No weapon or skill scales it (no damage scale attribute, no attack factor). The game still reads the striker's own damage
+; modifiers and, canCrit being unconnected, its critical chance; an entity without stats (StandIn) has neither.
+; The guard is the game's (inside applyDamage, docs/re/combat.md "Block and parry"): canBeBlocked true, as unconnected, lets a
+; target that holds its guard towards the striker take stamina instead of health; args[0] wasBlocked says so, read by Kiln.
+; A blockable hit (DamageOptions.Blockable, since 0.2.0-dev.33.31) is struck by this entity itself (StandIn), which Kiln spawns
+; where the blow comes from: the game takes the guard's angle and the push from the striker's place, finds no attacker stat on
+; it, and the hit's root source (credit, threat) stays the attacker. Its category is then Melee, as the game's creature attacks';
+; otherwise Other, what an unconnected category gives. An empty category mask would make applyDamage do nothing.
 ; Its GUID is fixed: TypedHits.Program. Assemble (no game files needed):
 ;   python3 tools/impact/impact.py asm typed_hit.kimp -o typed_hit.bin
 program 6b696c6e-7479-7064-8000-000000000001
@@ -13,21 +19,29 @@ stack 256
 streams none
 
 var $Target::value          ecs.EntityId                         ; set by RunProgram's configs: the target
-var $Root::entityId         ecs.EntityId                         ; the attacker (getRoot: RunProgram's Root)
+var $Striker::entityId      ecs.EntityId                         ; applyDamage's attacker: RunProgram's Root (getRoot), or this entity
+var $StandIn::value         bool                                 ; set by RunProgram's configs: this entity strikes
 var $Target::position       float3
 var $HitNormal::value       float3 = (0, 1, 0)
 var $HitDirection::value    impact.MajorDirection = BackToFront
 var $HitReaction::value     impact.HitReactionType = None        ; set by RunProgram's configs
 var $Pushback::value        impact.PushBackForce = None          ; set by RunProgram's configs
 var $Hit::damageSetup       impact.DamageSetup                   ; set by RunProgram's configs: the amount in its kind's place
+var $AttackCategory::value  impact.AttackCategoryMask = [Other]  ; set by RunProgram's configs: Melee for a blockable hit
+var $CanBeBlocked::value    bool = true                          ; set by RunProgram's configs: false for a hit no guard stops
+var $Hit::wasBlocked        bool                                 ; read by Kiln: 1 = the game's guard took it
 var $Linger::value          Time = 1s                            ; the entity stays until the hit has concluded
 
 code:
-        ecall getRoot($Root::entityId)
+        ecall getRoot($Striker::entityId)
         pop
-        ecall getTransform(_, $Target::position, $Target::value)
+        gload $StandIn::value
+        brf aim
+        ecall getSelf($Striker::entityId)
         pop
-        ecall applyDamage(_, $Root::entityId, $Target::value, $Target::position, $HitNormal::value, $HitDirection::value, _, _, _, _, _, _, $Pushback::value, $HitReaction::value, $Hit::damageSetup, _, _, _, _, _, _, _, _, _, _)
+aim:    ecall getTransform(_, $Target::position, $Target::value)
+        pop
+        ecall applyDamage($Hit::wasBlocked, $Striker::entityId, $Target::value, $Target::position, $HitNormal::value, $HitDirection::value, _, _, _, _, _, _, $Pushback::value, $HitReaction::value, $Hit::damageSetup, $AttackCategory::value, _, _, _, $CanBeBlocked::value, _, _, _, _, _)
         pop
         gload $Linger::value     ; end = now + linger, kept on the stack
         ltime

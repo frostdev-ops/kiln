@@ -82,7 +82,7 @@ CreatureAdminCommands.Register();
   reset` drops them on one creature, and another mod's unload never reverts them (see "Commands").
 - **Despawn**: every Pre, each creature with state is checked by its engine record (the TemplateInfo pointer of its
   entity record); when it is gone (or its id now names another entity) its state is dropped without touching the world.
-  Private copies are freed 250 steps (~10 s) after their slot stopped pointing at them.
+  Private copies are freed 10 s after their slot stopped pointing at them.
 - Setting a value on a gone creature throws `KeyNotFoundException`; a creature without the component (a villager has
   no `DynamicEnemy01BehaviorState`) throws `NotSupportedException`.
 - Reading a value the entity does not have throws `NotSupportedException` naming the value and what the entity is

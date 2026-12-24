@@ -6,6 +6,7 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
+using AffixBlockFace;
 using Xunit;
 
 namespace Kiln.BlockTests;
@@ -548,5 +549,42 @@ public sealed unsafe class RoutinesBindingTests : IDisposable
         // once: the next tick binds nothing again
         RoutineSaves.Tick();
         Assert.Single(Restores);
+    }
+
+    /// <summary>The mod is here and left a block out of this start (LeftOut.cs): a saved routine whose plan is not defined is
+    /// kept through it, bound once the plan is there again, and still goes when the mod removes it.</summary>
+    [Fact]
+    public void A_saved_routine_whose_block_was_left_out_stays_saved_and_is_bound_once_it_is_defined()
+    {
+        var ledger = TheBlocks.ModFor(ModId, () => ModOwner);
+        ledger.Broken["night"] = new BrokenBlock("routine night", "windows: a window needs a task", null);
+        try
+        {
+            var book = UseBook();
+            book.LastRevision = 6;
+            var night = new RoutineBlock { Version = 1, Was = "gone" };   // the saved key is an old name: the broken list can't tell it
+            foreach (var npc in new uint[] { 8, 9 })
+                book.Assignments.Add(new SavedRoutine { NpcId = npc, Owner = ModId, Key = "routine-test:gone", PlanVersion = 1, ContentHash = "x", ManualSuspended = npc == 8, Revision = 6 });
+            RoutineSaves.Tick();
+            RoutineSaves.Tick();
+            Assert.Empty(Restores);
+            Assert.Empty(_events);
+            Assert.Equal([(8u, 6ul), (9u, 6ul)], book.Assignments.Select(a => (a.NpcId, a.Revision)));
+            Assert.Equal(2, _backend.Logged.Count(l => l.Contains("without its routine routine-test:gone in this start", StringComparison.Ordinal)));
+
+            Assert.Equal(new RoutineResult(true, null, 9, 7), Routines.Remove(new Villager(new EntityId(4243), 9)).Result);
+            Assert.Equal([8u], book.Assignments.Select(a => a.NpcId));
+
+            var handle = Define(ledger, "night", night);
+            book.Assignments[0].ContentHash = RoutineRegistry.Find(handle)!.Plan.ContentHash;
+            RoutineSaves.Tick();
+            RoutineSaves.Tick();
+            var r = Assert.Single(Restores);
+            Assert.Equal((8u, 6ul, RoutineNative.RestoreSuspended), (r.NpcId, r.Revision, r.Flags));
+        }
+        finally
+        {
+            ledger.Broken.Clear();
+        }
     }
 }

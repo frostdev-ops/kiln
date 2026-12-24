@@ -6,6 +6,7 @@
 //   (d) reduced motion: no animation longer than 120 ms, Play hovered and pressed, Mods, a menu and the palette;
 //   (e) drawing without the GPU (data-render="software"): no SVG filter, no backdrop-filter;
 //   (f) the 1 Hz clock re-renders ElapsedClock alone (React's commits over 3 s: ≤ 4 outside it, none of them the tick's).
+//   (g) (33.31) in front but untouched for a minute: no running infinite animation, and a pointer move brings them back.
 import { expect, test, type Page } from "@playwright/test";
 
 type Mock = Record<string, (...args: unknown[]) => unknown>;
@@ -119,6 +120,23 @@ test.describe("Hearth Dusk's motion envelope", () => {
       window.dispatchEvent(new Event("focus"));
     });
     await expect(page.locator(".k-app")).not.toHaveAttribute("data-window-blurred", /.*/);
+    await expect.poll(async () => (await running(page, true)).length).toBeGreaterThan(0);
+  });
+
+  test("(g) untouched for a minute: the loops pause, and go on at the next move", async ({ page }) => {
+    await page.clock.install();
+    await playReady(page);
+    const app = page.locator(".k-app");
+    await expect.poll(async () => (await running(page, true)).length).toBeGreaterThan(0);
+    // the clock runs on while the page loads: the minute counts from this move
+    await page.mouse.move(100, 100);
+    await page.clock.fastForward(55_000);
+    await expect(app).not.toHaveAttribute("data-window-idle", /.*/);
+    await page.clock.fastForward(6_000);
+    await expect(app).toHaveAttribute("data-window-idle", /.*/);
+    await expect.poll(async () => (await running(page, true)).join("\n")).toBe("");
+    await page.mouse.move(200, 200);
+    await expect(app).not.toHaveAttribute("data-window-idle", /.*/);
     await expect.poll(async () => (await running(page, true)).length).toBeGreaterThan(0);
   });
 

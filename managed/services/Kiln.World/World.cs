@@ -126,7 +126,9 @@ public static unsafe partial class World
             new Vector3(x.Scale[0], x.Scale[1], x.Scale[2]));
     }
 
-    /// <summary>True if the entity has the per-entity component <paramref name="component"/>.</summary>
+    /// <summary>True if the entity has the per-entity component <paramref name="component"/>. What its template holds for
+    /// every entity of its kind is not on the entity and answers false here: a tree's or rock's <c>MiningNode</c> is such a
+    /// component, and <c>Harvesting.TargetOf</c> is the way to ask whether an entity can be harvested.</summary>
     [TickThreadOnly]
     public static bool Has(EntityId entity, string component)
     {

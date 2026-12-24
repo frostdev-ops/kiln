@@ -466,7 +466,9 @@ fn bench() {
     time(rows, "app_assets_status", app::assets_status);
     time(rows, "engine_status", || run(engines::engine_status(gid.clone())));
     time(rows, "watcher tick (find_game + mtimes)", || {
-        let _ = crate::watch::game_pid(&g, None);
+        let mut processes = kiln_manage::proc::Table::default();
+        processes.look(false);
+        let _ = crate::watch::game_pid(&mut processes, &g, None);
         for f in [kiln_manage::paths::game::BOOT_JSON, kiln_manage::paths::game::MODS_JSON, kiln_manage::paths::game::NATIVE_JSON, kiln_manage::paths::game::PROFILE] {
             let _ = fs::metadata(g.path.join(f));
         }
@@ -562,9 +564,11 @@ fn bench() {
     }
     if let Ok(mut child) = std::process::Command::new(&fake).arg("600").current_dir(&g.path).spawn() {
         std::thread::sleep(Duration::from_millis(300));
-        let pid = crate::watch::game_pid(&g, None);
+        let mut processes = kiln_manage::proc::Table::default();
+        processes.look(false);
+        let pid = crate::watch::game_pid(&mut processes, &g, None);
         assert_eq!(pid, Some(child.id()), "the stand-in game is found");
-        time(rows, "watcher tick, game running", || Ok(crate::watch::game_pid(&g, pid)));
+        time(rows, "watcher tick, game running", || Ok(crate::watch::game_pid(&mut processes, &g, pid)));
         time(rows, "game_status, game running", || run(game::game_status(gid.clone())));
         time(rows, "launch_state, game running", || run(launch::launch_state(gid.clone())));
         let _ = child.kill();

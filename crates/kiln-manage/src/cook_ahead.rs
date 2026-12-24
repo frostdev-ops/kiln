@@ -512,7 +512,7 @@ impl Ahead {
                 &|j| cook::used_elsewhere(dirs, install, &j.folder),
                 &|j, low, line, halt| {
                     let opts = CookOptions { game: Some(install.path.clone()), force: true, clean: true,
-                        limits: Limits::BACKGROUND, low_priority: low, ..CookOptions::default() };
+                        limits: Limits::BACKGROUND, low_priority: low, leave_out: true, ..CookOptions::default() };
                     cook::cook_job(dirs, install, t, &opts, j, line, halt)
                 },
                 &game_runs,

@@ -107,6 +107,7 @@ test.describe("choosing the UI", () => {
 test.describe("controls", () => {
   test("focus moves predictably with the D-pad and stops at the edges", async ({ page }) => {
     await openDeck(page);
+    await expect(page.getByTestId("deck-profile")).toBeVisible(); // Home has read the profile: its column is complete
     // (dev.30) left of the mouth: Crucible's Share and Enter a code (Home's text column); right goes back to the mouth
     await page.keyboard.press("ArrowLeft");
     expect(["crucible-share", "crucible-code"]).toContain(await focused(page));
@@ -198,6 +199,7 @@ test.describe("controls", () => {
       Object.defineProperty(navigator, "getGamepads", { value: () => [p] });
     });
     await openDeck(page);
+    await expect(page.getByTestId("deck-profile")).toBeVisible(); // the profile is read: the Mods rows take focus at once
     const hold = async (i: number, ms = 120) => {
       await page.evaluate((k) => { (window as unknown as { __pad: { buttons: { pressed: boolean; value: number }[] } }).__pad.buttons[k] = { pressed: true, value: 1 }; }, i);
       await page.waitForTimeout(ms);

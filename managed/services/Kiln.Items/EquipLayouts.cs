@@ -107,7 +107,7 @@ public enum GearLayoutStatus
     Refused = 5,
     /// <summary>The game's commit rolled the transaction back by itself, checked: nothing changed.</summary>
     CommitRolledBack = 6,
-    /// <summary>Never ran: the world stopped, the asking mod unloaded first, or it waited 250 steps.</summary>
+    /// <summary>Never ran: the world stopped, the asking mod unloaded first, or it waited 10 s.</summary>
     Dropped = 7,
     /// <summary>The indeterminate result: the transaction left the gear and the storages neither as asked nor as before,
     /// or the game faulted inside it. Read the state back before you retry. Equipment sets, layouts and single equips are
@@ -554,6 +554,7 @@ public static unsafe partial class Items
         public readonly EntityId Player = player;
         public readonly bool DryRun = dry;
         public readonly ulong SubmittedStep = step;
+        public double Waited;  // seconds of heartbeats since kiln.items took it
         public readonly SlotId RangedCell = rangedCell;
         public ulong Ticket;
         public bool Retired;
@@ -676,17 +677,18 @@ public static unsafe partial class Items
         }
     }
 
-    // Every 25 steps (the capability tick): a layout kiln.items never answered past its own limit ends here, once.
-    internal static void LayoutHeartbeat(ulong step)
+    // Every 25 steps (the capability tick), with the seconds since the last one: a layout kiln.items never answered past
+    // its own limit ends here, once.
+    internal static void LayoutHeartbeat(double seconds)
     {
         List<(long Key, PendingLayout P)> lost = [];
         lock (LayoutGate)
             foreach (var (k, p) in LayoutsInFlight)
-                if (p.Ticket != 0 && step > p.SubmittedStep + SetHeartbeatSteps) lost.Add((k, p));
+                if (p.Ticket != 0 && (p.Waited += seconds) > SetHeartbeatSeconds) lost.Add((k, p));
         if (lost.Count == 0) return;
-        SetsFaulted($"kiln.items never reported {lost.Count} equipment layout(s) within {SetHeartbeatSteps} steps");
+        SetsFaulted($"kiln.items never reported {lost.Count} equipment layout(s) within {SetHeartbeatSeconds:0} s (the first asked at step {lost.Min(l => l.P.SubmittedStep)})");
         foreach (var (k, p) in lost)
-            CompleteLayout(k, GearLayoutResult.NotRun(GearLayoutStatus.Dropped, $"Dropped: kiln.items never reported the layout within {SetHeartbeatSteps} steps",
+            CompleteLayout(k, GearLayoutResult.NotRun(GearLayoutStatus.Dropped, $"Dropped: kiln.items never reported the layout within {SetHeartbeatSeconds:0} s",
                 p.Player, p.DryRun) with { Ticket = p.Ticket });
     }
 

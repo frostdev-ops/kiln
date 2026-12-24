@@ -263,9 +263,11 @@ Extension members (C# 14): call them on the receiver (`CostResource.X`), not on 
 ## DamageCalculationHandler `0.2.37` — A handler of `Combat.OnDamageCalculated`: reads the parts of one hit and may change its `DamageCalculation.Amount` and `DamageCalculation.Crit`.
 - `Invoke(ref DamageCalculation hit) -> void`
 
-## DamageOptions — Options for `Combat.Damage`; a hit with a damage kind (`Combat.DamageOfKind`) takes only `DamageOptions.Reaction` and `DamageOptions.PushBack`.
+## DamageOptions — Options for `Combat.Damage`; a hit with a damage kind (`Combat.DamageOfKind`) takes only `DamageOptions.Reaction`, `DamageOptions.PushBack`, `DamageOptions.Blockable`...
 - `Aggro { get; init; } -> float` — Threat for enemy AI (the game's own hits use about 1).
 - `AsGameHit { get; init; } -> bool` — Treat the hit like one the engine produced: no synchronous `EntityHurtEvent`; it is held and reported in the next...
+- `Blockable { get; init; } -> bool?` `0.2.77` — Whether a guard counts against a hit of a damage kind (`Combat.DamageOfKind`), since 0.2.0-dev.33.31.
+- `BlockFrom { get; init; } -> WorldPosition?` `0.2.77` — The place a blockable hit comes from, when that is not where the attacker stands (a tail coming over the head), or...
 - `static readonly Default -> DamageOptions` — Options with every setting at its default.
 - `ForceInterrupt { get; init; } -> bool` — The hit interrupts the target's current action.
 - `NoCredit { get; init; } -> bool` — Clears the target's credit before the hit.
@@ -386,6 +388,7 @@ enum: Cut, Pierce, Blunt, Fire, Ice, Fog, Lightning, Healing, Poison, Wood, Ston
 
 ## EntityHurtEvent — An entity is about to take damage from a hit (Forge: LivingAttackEvent + LivingHurtEvent + LivingDamageEvent in one).
 - `DamageByType { get; } -> DamageAmounts` `0.2.37` — Read-only whole damage points per type, using the engine's post-armour proportions and largest-remainder rounding...
+- `IsRepeat { get; } -> bool` `0.2.77` — This blow was offered for this target a step or two ago and did not land: a handler canceled it, or the target is in...
 - `Lethal { get; } -> bool` — The original amount would kill the target (cancel or lower it to keep the target alive).
 
 ## EntityKnockbackEvent — A hit is about to push an entity back or make it stagger (Forge: LivingKnockBackEvent).
@@ -459,6 +462,8 @@ enum: None, VeryLight, Light, Medium, Heavy, Boss, LongStun, TrapStun, ThrowInto
 - `HitResult(HitState State, EntityId Target, int Amount, int HealthBefore, int HealthAfter, bool KillingBlow, int Steps)`
 - `Amount { get; init; } -> int` — The damage the hit asked for, after any `EntityHurtEvent` handler changed it.
 - `Applied { get; } -> bool` — True when the engine applied the hit to the target (`HitState.Applied`).
+- `Blocked { get; } -> bool` `0.2.77` — The target's guard took the hit (`HitFlags.Blocked`): it cost stamina and no health.
+- `Flags { get; init; } -> HitFlags` `0.2.77` — What the game says happened to a hit of a damage kind (`Combat.DamageOfKind`): the flags of its...
 - `HealthAfter { get; init; } -> int` — The target's health after the hit; -1 when it could not be read.
 - `HealthBefore { get; init; } -> int` — The target's health before the hit; -1 when it could not be read.
 - `KillingBlow { get; init; } -> bool` — The hit took the target from above 0 health to 0 or below.

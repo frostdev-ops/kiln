@@ -4682,7 +4682,7 @@ int32_t shown_workshop(int32_t workshop, bool say) {
     const codefront::Look look;  // gate-writes-loops (F5): the menu hook reads definitions only; Post lands what waits
     std::lock_guard lock(store_mutex());
     for (const DefPtr& d : g_defs) {
-        if (d->kind != KILN_CONTENT_RECIPES || !d->menu_workshop || d->station.rfind("workshop:", 0) != 0) continue;
+        if (d->kind != KILN_CONTENT_RECIPES || d->orphan || !d->menu_workshop || d->station.rfind("workshop:", 0) != 0) continue;  // orphan: its mod is gone
         uint8_t g[16];
         if (guid_parse(lower(d->station.substr(9)), g) && fnv1a(g, 16) == static_cast<uint32_t>(workshop)) {
             static std::set<int32_t> said;

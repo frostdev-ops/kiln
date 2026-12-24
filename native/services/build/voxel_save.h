@@ -24,6 +24,88 @@ using Cells = std::array<uint16_t, 512>;
 using Sizes = std::array<std::array<float, 3>, 6>; // original.sizes, indexed by altar level
 constexpr size_t header_size = 1 + 256 * 16;
 
+// A loaded tile can still lack a 4 m column, or hold one that doesn't read. After two misses and no hit the rest of the
+// column is not tried in this record's pass.
+class DryColumns {
+    static constexpr uint8_t kDry = 2, kRead = UINT8_MAX;
+    std::unordered_map<uint64_t, uint8_t> seen_;  // the column's misses, or kRead
+    static uint64_t key(const Brick& b) { return (uint64_t{static_cast<uint32_t>(b[0])} << 32) | static_cast<uint32_t>(b[2]); }
+
+public:
+    bool dry(const Brick& b) const {
+        const auto it = seen_.find(key(b));
+        return it != seen_.end() && it->second == kDry;
+    }
+    void note(const Brick& b, bool read) {
+        auto& n = seen_[key(b)];
+        if (read) n = kRead;
+        else if (n < kDry) ++n;
+    }
+};
+
+// What one save pass asks the game to load. Reading a brick of a tile that isn't loaded asks for the tile, and the game
+// makes room for it by dropping tiles that nobody used in its last two frames, wherever the players are (150 MiB for
+// everything on the PC, 0.4 to 5 MiB a tile: docs/re/build.md §16). So a pass asks for the first missing tile of each
+// record, as Kiln always has, and for this many more. Everything else is asked for at a later save.
+inline constexpr size_t kMoreTiles = 32;
+
+class PassTiles {
+    std::unordered_map<uint64_t, bool> loaded_;  // the tiles this pass has read from, and whether they were loaded
+    size_t more_ = 0;
+    int32_t bricks_x_, bricks_z_;
+
+public:
+    PassTiles(uint32_t bricks_x = 32, uint32_t bricks_z = 32)
+        : bricks_x_(static_cast<int32_t>(std::max(bricks_x, 1u))), bricks_z_(static_cast<int32_t>(std::max(bricks_z, 1u))) {}
+    enum class State { Untried, Missing, Loaded };
+    uint64_t of(const Brick& b) const {
+        return (uint64_t{static_cast<uint32_t>(b[0] / bricks_x_)} << 32) | static_cast<uint32_t>(b[2] / bricks_z_);
+    }
+    State state(uint64_t tile) const {
+        const auto it = loaded_.find(tile);
+        return it == loaded_.end() ? State::Untried : it->second ? State::Loaded : State::Missing;
+    }
+    bool may_ask_more() const { return more_ < kMoreTiles; }
+    void note(uint64_t tile, bool loaded, bool first_of_record) {
+        const auto [it, is_new] = loaded_.try_emplace(tile, loaded);
+        const bool asked = !loaded && (is_new || it->second);  // the game can drop a loaded tile while the pass runs
+        it->second = loaded;
+        if (asked && !first_of_record) ++more_;
+    }
+    size_t asked() const {
+        return static_cast<size_t>(std::count_if(loaded_.begin(), loaded_.end(), [](const auto& t) { return !t.second; }));
+    }
+};
+
+// Which bricks of one record are read. Up to its first missing one every brick is, as always. After it the record goes on
+// only if this pass has time for that (`go_on`), and only into tiles that are loaded or may still be asked for.
+class RecordReads {
+    PassTiles& tiles_;
+    DryColumns columns_;
+    std::optional<uint64_t> loaded_;  // the tile of the last read, when it was loaded: most reads stay in one
+    bool go_on_, missed_ = false;
+
+public:
+    RecordReads(PassTiles& tiles, bool go_on) : tiles_(tiles), go_on_(go_on) {}
+    // Nothing more of this record is read in this pass.
+    bool stopped() const { return missed_ && !go_on_; }
+    bool may_read(const Brick& b) const {
+        if (!missed_) return true;
+        if (!go_on_ || columns_.dry(b)) return false;
+        const auto tile = tiles_.of(b);
+        if (loaded_ == tile) return true;
+        const auto state = tiles_.state(tile);
+        return state == PassTiles::State::Loaded || (state == PassTiles::State::Untried && tiles_.may_ask_more());
+    }
+    void note(const Brick& b, bool read, bool loaded) {
+        const auto tile = tiles_.of(b);
+        if (!loaded || loaded_ != tile) tiles_.note(tile, loaded, !missed_);
+        loaded_ = loaded ? std::optional(tile) : std::nullopt;
+        if (loaded) columns_.note(b, read);
+        if (!read) missed_ = true;
+    }
+};
+
 struct Box {
     float lo[4], hi[4]; // fourth lanes are padding
     bool touches(const Brick& brick) const {
@@ -55,11 +137,13 @@ inline std::optional<Box> original_zone(const Box& zone, const Sizes& sizes, uin
     return stock;
 }
 
-enum class Status { Invalid, Unresolved, Unchanged, Compacted };
+enum class Status { Invalid, Unchanged, Compacted, Unread }; // Unread: the reader stopped, the record stays as it is
 struct Result {
     Status status = Status::Invalid;
     Bytes bytes; // only a validated replacement is returned
     size_t before = 0, after = 0;
+    // Blocks kept because their baked terrain could not be read this time, and the chunks holding one.
+    size_t unknown_blocks = 0, unknown_chunks = 0;
 };
 
 struct Chunk {
@@ -245,20 +329,28 @@ Result compact(View original, const Box& stock, Reader& reader) {
     cleared.reserve(max_chunks);
     FlatKeySet seen(max_chunks);
     size_t remaining = 0;
+    size_t unknown_blocks = 0, unknown_chunks = 0;
     bool changed = false;
     while (!input.empty()) {
         Chunk chunk;
         if (cleared.size() == 4096 || !read_chunk(input, chunk) || !seen.insert(chunk_key_u64(chunk.key))) return {};
-        uint64_t mask = 0;
+        uint64_t mask = 0, unknown = 0;
         for (unsigned i = 0; i < 64; ++i) {
             const uint64_t bit = uint64_t{1} << i;
             if (!(chunk.present & bit)) continue;
             const Brick brick = chunk.brick(i);
             if (stock.touches(brick)) continue;
             Cells saved, base;
+            if (!reader.baked(brick, base)) {
+                unknown |= bit;
+                continue;
+            }
             if (!decode(chunk.blocks[i], saved, reader)) return {};
-            if (!reader.baked(brick, base)) return {Status::Unresolved, {}};
             if (saved == base) mask |= bit;
+        }
+        if (unknown) {
+            unknown_blocks += static_cast<size_t>(std::popcount(unknown));
+            ++unknown_chunks;
         }
         cleared.push_back(mask);
         if (mask || !chunk.present) changed = true;
@@ -271,9 +363,9 @@ Result compact(View original, const Box& stock, Reader& reader) {
             else out.insert(out.end(), block.begin(), block.end());
         }
     }
-    if (!changed) return {Status::Unchanged, {}};
+    if (!changed) return {Status::Unchanged, {}, 0, 0, unknown_blocks, unknown_chunks};
     if (!validate(original, out, stock, cleared, reader)) return {};
-    return {Status::Compacted, std::move(out), cleared.size(), remaining};
+    return {Status::Compacted, std::move(out), cleared.size(), remaining, unknown_blocks, unknown_chunks};
 }
 
 // ---- Pure-byte, session-scoped compaction cache (Tier 1 exact record + Tier 2 per-chunk reuse) ----
@@ -348,6 +440,7 @@ struct ChunkSummary {
     uint64_t key = 0;      // raw 8-byte v6 chunk key
     uint64_t cleared = 0;  // previously computed cleared-block mask
     Digest128 digest{};    // XXH3-128 of raw chunk bytes (key + 64 blocks)
+    uint64_t unknown = 0;  // blocks kept only because their baked terrain could not be read: read again next time
     uint32_t raw_size = 0; // exact raw byte length of the chunk in original
     uint8_t validated = 0; // 1 when full validate() verified all kept blocks (Compacted); 0 if only Unchanged
 };
@@ -360,6 +453,8 @@ inline const ChunkSummary* find_chunk_summary(const std::vector<ChunkSummary>& s
 
 // Precondition: when prior_chunks is non-null, it was produced for the same stock box, material header,
 // and baked world (enforced by Cache via RegionKey + CacheScope).
+// A reader with stopped() can end its reads at a brick it could not have. A record nothing was proven for before is then
+// left (Status::Unread), at no more cost; with prior_chunks what was proven still goes and the rest waits.
 template<class Reader>
 Result compact_with_prior(View original, const Box& stock, Reader& reader,
                           const std::vector<ChunkSummary>* prior_chunks,
@@ -386,6 +481,8 @@ Result compact_with_prior(View original, const Box& stock, Reader& reader,
     bool changed = false;
     size_t reused_count = 0;
     size_t rebuilt_count = 0;
+    size_t unknown_blocks = 0;
+    size_t unknown_chunks = 0;
 
     while (!input.empty()) {
         const uint8_t* const chunk_begin = input.data();
@@ -397,7 +494,9 @@ Result compact_with_prior(View original, const Box& stock, Reader& reader,
         if (raw_size > UINT32_MAX) return {};
         const Digest128 chunk_digest = digest128(View(chunk_begin, raw_size));
 
-        uint64_t mask = 0;
+        // The same chunk bytes as before: what was proven stays proven, and only the blocks whose baked terrain could
+        // not be read are looked at again. A kept block is always valid, so every block is decided on its own.
+        uint64_t mask = 0, unknown = 0, to_read = chunk.present;
         bool reused = false;
         bool already_validated = false;
         if (prior_chunks && !prior_chunks->empty()) {
@@ -416,33 +515,47 @@ Result compact_with_prior(View original, const Box& stock, Reader& reader,
                     }
                     if (mask_ok) {
                         mask = prev->cleared;
-                        reused = true;
+                        to_read = prev->unknown & chunk.present;
+                        reused = !to_read;
+                        // the blocks kept now are some of those kept, and verified, then
                         already_validated = prev->validated != 0;
                     }
                 }
             }
         }
 
-        if (reused) {
-            ++reused_count;
-        } else {
-            ++rebuilt_count;
-            for (unsigned i = 0; i < 64; ++i) {
-                const uint64_t bit = uint64_t{1} << i;
-                if (!(chunk.present & bit)) continue;
-                const Brick brick = chunk.brick(i);
-                if (stock.touches(brick)) continue;
-                Cells saved, base;
-                if (!decode(chunk.blocks[i], saved, reader)) return {};
-                if (!reader.baked(brick, base)) return {Status::Unresolved, {}};
-                if (saved == base) mask |= bit;
+        if (reused) ++reused_count;
+        else ++rebuilt_count;
+        while (to_read) {
+            const unsigned i = static_cast<unsigned>(std::countr_zero(to_read));
+            const uint64_t bit = uint64_t{1} << i;
+            to_read &= ~bit;
+            const Brick brick = chunk.brick(i);
+            if (stock.touches(brick)) continue;
+            Cells saved, base;
+            if (!reader.baked(brick, base)) {
+                if constexpr (requires { reader.stopped(); }) {
+                    if (!prior_chunks && reader.stopped()) {
+                        Result left;
+                        left.status = Status::Unread;
+                        return left;
+                    }
+                }
+                unknown |= bit;
+                continue;
             }
+            if (!decode(chunk.blocks[i], saved, reader)) return {};
+            if (saved == base) mask |= bit;
+        }
+        if (unknown) {
+            unknown_blocks += static_cast<size_t>(std::popcount(unknown));
+            ++unknown_chunks;
         }
 
         cleared.push_back(mask);
         chunk_validated.push_back(already_validated ? uint8_t{1} : uint8_t{0});
         summaries.push_back(ChunkSummary{
-            key_u64, mask, chunk_digest, static_cast<uint32_t>(raw_size),
+            key_u64, mask, chunk_digest, unknown, static_cast<uint32_t>(raw_size),
             already_validated ? uint8_t{1} : uint8_t{0},
         });
         if (mask || !chunk.present) changed = true;
@@ -462,7 +575,7 @@ Result compact_with_prior(View original, const Box& stock, Reader& reader,
         out_chunks = std::move(summaries);
         out_reused_chunks = reused_count;
         out_rebuilt_chunks = rebuilt_count;
-        return {Status::Unchanged, {}};
+        return {Status::Unchanged, {}, 0, 0, unknown_blocks, unknown_chunks};
     }
     if (!validate_chunks(original, out, stock, cleared, &chunk_validated, reader)) return {};
     for (auto& s : summaries) s.validated = 1;
@@ -471,7 +584,7 @@ Result compact_with_prior(View original, const Box& stock, Reader& reader,
     out_chunks = std::move(summaries);
     out_reused_chunks = reused_count;
     out_rebuilt_chunks = rebuilt_count;
-    return {Status::Compacted, std::move(out), cleared.size(), remaining};
+    return {Status::Compacted, std::move(out), cleared.size(), remaining, unknown_blocks, unknown_chunks};
 }
 
 enum class CacheHit { Cold, Tier1Exact, Tier2Chunk };
@@ -533,7 +646,9 @@ public:
         if (it == index_.end()) return out;
 
         const auto entry_it = it->second;
-        if (entry_it->original_size == out.original_size && entry_it->record_digest == out.record_digest) {
+        // With blocks still unread it is compacted again, chunk by chunk, so that they are read now.
+        if (!entry_it->unknown_blocks && entry_it->original_size == out.original_size &&
+            entry_it->record_digest == out.record_digest) {
             lru_.splice(lru_.begin(), lru_, entry_it);
             out.kind = CacheHit::Tier1Exact;
             out.exact_result = {entry_it->status, entry_it->bytes, entry_it->before, entry_it->after};
@@ -552,7 +667,7 @@ public:
         if (original_size < header_size || !box_key_finite(region.box) || !box_key_finite(region.stock)) return false;
         if (result.status != Status::Compacted && result.status != Status::Unchanged) return false;
 
-        Bytes payload = result.status == Status::Compacted
+        Bytes payload = result.status == Status::Compacted && !result.unknown_blocks
                             ? Bytes(result.bytes.begin(), result.bytes.end())
                             : Bytes{};
         std::vector<ChunkSummary> compact_chunks =
@@ -581,6 +696,7 @@ public:
             result.after,
             std::move(compact_chunks),
             entry_bytes,
+            result.unknown_blocks,
         });
         try {
             index_.emplace(region, lru_.begin());
@@ -627,6 +743,7 @@ private:
         size_t after = 0;
         std::vector<ChunkSummary> chunks;
         size_t accounted_bytes = 0;
+        size_t unknown_blocks = 0;
     };
 
     void erase_key(const RegionKey& region) {

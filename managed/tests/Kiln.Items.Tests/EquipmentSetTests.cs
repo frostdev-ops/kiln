@@ -552,8 +552,10 @@ public sealed unsafe class EquipmentSetTests
             var tcs = new TaskCompletionSource<EquipmentSetResult>();
             Items.TrackSet(tcs, null, new EntityId(1), Scope, OneRing(), false, 41, 7, 100, 12);
             var young = new TaskCompletionSource<EquipmentSetResult>();
+            kiln.Run(() => Items.SetHeartbeat(Items.SetHeartbeatSeconds - 1));
+            Assert.False(tcs.Task.IsCompleted);  // past kiln.items' 10 s, not yet past the backstop's time
             Items.TrackSet(young, null, new EntityId(1), Scope, OneRing(), false, 42, 7, 400, 13);
-            kiln.Run(() => Items.SetHeartbeat(100 + Items.SetHeartbeatSteps + 1));
+            kiln.Run(() => Items.SetHeartbeat(1.5));
             Assert.True(tcs.Task.IsCompleted);
             Assert.Equal(EquipmentSetStatus.Dropped, tcs.Task.Result.Status);
             Assert.False(young.Task.IsCompleted);  // still within its time

@@ -174,6 +174,7 @@ public sealed unsafe class OfferLayoutMappingTests : ManagedReflectionTest
         _bytes = (byte*)NativeMemory.AllocZeroed(32);
         *(uint*)(_bytes + 4) = 456;
         *(uint*)(_bytes + 20) = 123;
+        *(uint*)(_bytes + 24) = 789;
         var world = Alloc<World>();
         world->Header = new ServiceHeader { Size = (uint)sizeof(World), Version = 1 };
         world->Component = &Component;
@@ -190,10 +191,10 @@ public sealed unsafe class OfferLayoutMappingTests : ManagedReflectionTest
         Primitive("uint", 4, GameTypeKind.U32);
         StructType("hash", 4, ("value", "uint", 0));
         StructType("keen::ecs::InteractionOfferRuntime", 32, ("defaultSequence", "hash", 20),
-            (lost ? "gone" : "defaultVerbId", "hash", 4));
+            (lost ? "gone" : "defaultVerbId", "hash", 4), ("offerId", "uint", 24));
         var world = new NativeOfferWorld();
         if (lost) Assert.Null(world.ReadRuntime(1));
-        else Assert.Equal((123u, 456u), world.ReadRuntime(1));
+        else Assert.Equal((123u, 456u, 789u), world.ReadRuntime(1));
         var lookups = Lookups;
         _ = world.ReadRuntime(1);
         Assert.Equal(lookups, Lookups);

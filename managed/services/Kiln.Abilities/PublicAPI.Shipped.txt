@@ -839,16 +839,31 @@ Kiln.GrantOptions.Equals(Kiln.GrantOptions? other) -> bool
 Kiln.GrantOptions.GrantOptions() -> void
 Kiln.GrantOptions.Source.get -> Kiln.EntityId
 Kiln.GrantOptions.Source.init -> void
+Kiln.HarvestDrops
+Kiln.HarvestDrops.None = 1 -> Kiln.HarvestDrops
+Kiln.HarvestDrops.Normal = 0 -> Kiln.HarvestDrops
+Kiln.HarvestHit
+Kiln.HarvestHit.<Clone>$() -> Kiln.HarvestHit!
+Kiln.HarvestHit.By.get -> Kiln.EntityId
+Kiln.HarvestHit.By.init -> void
+Kiln.HarvestHit.Drops.get -> Kiln.HarvestDrops
+Kiln.HarvestHit.Drops.init -> void
+Kiln.HarvestHit.Equals(Kiln.HarvestHit? other) -> bool
+Kiln.HarvestHit.HarvestHit() -> void
 Kiln.HarvestResource
 Kiln.HarvestResource.Other = 0 -> Kiln.HarvestResource
 Kiln.HarvestResource.Stone = 2 -> Kiln.HarvestResource
 Kiln.HarvestResource.Wood = 1 -> Kiln.HarvestResource
 Kiln.HarvestResult
 Kiln.HarvestResult.<Clone>$() -> Kiln.HarvestResult!
+Kiln.HarvestResult.By.get -> Kiln.EntityId
+Kiln.HarvestResult.By.init -> void
 Kiln.HarvestResult.DisplayName.get -> string!
 Kiln.HarvestResult.DisplayName.init -> void
 Kiln.HarvestResult.DisplayNameSource.get -> Kiln.DisplayNameSource
 Kiln.HarvestResult.DisplayNameSource.init -> void
+Kiln.HarvestResult.Drops.get -> Kiln.HarvestDrops
+Kiln.HarvestResult.Drops.init -> void
 Kiln.HarvestResult.Entity.get -> Kiln.EntityId
 Kiln.HarvestResult.Equals(Kiln.HarvestResult? other) -> bool
 Kiln.HarvestResult.Impact.get -> Kiln.EntityId
@@ -2013,6 +2028,9 @@ override Kiln.GemTriggeredEvent.ToString() -> string!
 override Kiln.GrantOptions.Equals(object? obj) -> bool
 override Kiln.GrantOptions.GetHashCode() -> int
 override Kiln.GrantOptions.ToString() -> string!
+override Kiln.HarvestHit.Equals(object? obj) -> bool
+override Kiln.HarvestHit.GetHashCode() -> int
+override Kiln.HarvestHit.ToString() -> string!
 override Kiln.HarvestResult.Equals(object? obj) -> bool
 override Kiln.HarvestResult.GetHashCode() -> int
 override Kiln.HarvestResult.ToString() -> string!
@@ -2290,9 +2308,12 @@ static Kiln.Gems.WithAttribution(Kiln.GemTriggerContext! context, System.Action!
 static Kiln.Gems.WithdrawChestGems(Kiln.EntityId player, Kiln.EntityId holder = default(Kiln.EntityId)) -> int
 static Kiln.GrantOptions.operator !=(Kiln.GrantOptions? left, Kiln.GrantOptions? right) -> bool
 static Kiln.GrantOptions.operator ==(Kiln.GrantOptions? left, Kiln.GrantOptions? right) -> bool
+static Kiln.HarvestHit.operator !=(Kiln.HarvestHit? left, Kiln.HarvestHit? right) -> bool
+static Kiln.HarvestHit.operator ==(Kiln.HarvestHit? left, Kiln.HarvestHit? right) -> bool
 static Kiln.HarvestResult.operator !=(Kiln.HarvestResult? left, Kiln.HarvestResult? right) -> bool
 static Kiln.HarvestResult.operator ==(Kiln.HarvestResult? left, Kiln.HarvestResult? right) -> bool
 static Kiln.Harvesting.Hit(Kiln.EntityId entity, Kiln.EntityId player) -> Kiln.HarvestResult!
+static Kiln.Harvesting.HitWith(Kiln.EntityId entity, Kiln.HarvestHit! hit) -> Kiln.HarvestResult!
 static Kiln.Harvesting.TargetOf(Kiln.EntityId entity) -> Kiln.HarvestResult!
 static Kiln.HitCause.operator !=(Kiln.HitCause? left, Kiln.HitCause? right) -> bool
 static Kiln.HitCause.operator ==(Kiln.HitCause? left, Kiln.HitCause? right) -> bool

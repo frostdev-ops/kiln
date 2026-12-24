@@ -1250,7 +1250,7 @@ await Stations.Select(kiln, 0);                          // no recipe (the game 
   by a later `Resume`, `Select` or `Stop(Now)` of Kiln's on the station that passed its checks (also in the same step;
   that call's message says it withdrew it) and by a player's or a mod's change of the selected recipe (the message names
   the new recipe); if someone stops the station meanwhile, a player too, it answers `Unchanged`. After
-  about an hour of steps it gives up with `TimedOut`, nothing written. A second one on the same station answers
+  an hour it gives up with `TimedOut`, nothing written. A second one on the same station answers
   `Unchanged`. A waiting stop is not saved: a restart forgets it. On a station that runs no cycle it stops at once.
 - `Resume` clears the stop: the station starts a new cycle with its selected recipe when its inputs are there.
 - `Select` writes the selection as the game writes a player's choice in the station's screen. Choices you pass are

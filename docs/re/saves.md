@@ -40,7 +40,7 @@ So a save requested by the timer in tick N is snapshotted in tick N+1, after tha
   id, `+0x1756` u8 slot valid (0 = adventure), `+0x17B0` i64 last save request (ns), `+0x17B8` play time (ns),
   `+0x1820` u8 shutting down, `+0x18AA` u8 "no saves" (requests refused while set), `+0x18C0` u8 new world.
 - **ServerSaveSys**: `+0x08` Save2System*, `+0x70` flags (bit 0 pending, bit 1 enabled, bit 2 world running, bit 3 error),
-  `+0x78` u8 state (0 idle, 1 requested ...), `+0x80` play time copy.
+  `+0x78` u8 state (0 idle, 1 requested ...), `+0x80` play time copy, `+0x498` u64 count of failed tries (below).
 - **Save2System on the dedicated server** is not the client's layout (EMF's `+0xB7287`/`+0xB728C`/`+0xB7294`/`+0xB72A4`
   are client offsets): `+0xDF` u16 world slot id, `+0xE4` u64 result of the last world job (byte 0: 0 = ok; 3 while
   writing), `+0xEC` 16-byte world GUID, `+0xFC` u32 revision (`+0x10` from the GUID; `save2WriteWorld` builds the
@@ -59,6 +59,50 @@ So a save requested by the timer in tick N is snapshotted in tick N+1, after tha
   handle or a hard link doesn't keep the old save. With Steam Cloud the write goes through `ISteamRemoteStorage::FileWrite`;
   how Steam replaces the file isn't known.
 - All of it resolves on both builds without edits (`sigdb/symbols/server.d/saves.json`, 13 constants, 9 symbols).
+
+## The save buffer (client 27410447 / server 27410843, static)
+
+The game has one buffer for a world save: **64 MiB** (`0x4000000`), allocated once when SaveData2 starts (client
+`0x1067fae`/`0x1067fdb` in `0x1067a50`, server `0x98b1ae`/`0x98b1db`; object `+0x1200` data, `+0x1208` capacity;
+sigdb `saves/container.buffer`). The whole container is built in it, then written.
+
+- **Too big to write:** the stream writer is bounded (`0x8a9f30`). Running past the end logs
+  `[savedata2] Blob write stream error: eof reached` (`0x1064000`) and the world write returns KeenResult 11,
+  "eof reached" (`0x8a3f90`). This happens before the world file is opened, so the file keeps the save before.
+- **Too big to read:** loading reads a file into the same buffer and refuses a larger one:
+  `[savedata2] File container '%s' too big (%'u)` (client `0x106de00`), `Steam file '%s' is too big` (`0x106e740`).
+  **So the buffer is not made bigger:** a file over 64 MiB could be written and then not loaded by any game without Kiln
+  (a player, or a dedicated server).
+- **What fills it:** the container is `"SV2C"` (`+0x08` u32 file size, `+0x28` u32 directory offset, `+0x2C` u32 blob
+  count), the blobs, then a directory at the end: 40 bytes, 20 bytes a blob {name offset from the entry, name length,
+  blob offset, size, checksum}, the names. The blobs `base00`, `base01`, ... are one per base record (terrain and
+  water). In two world files looked at (13.7 and 31.2 MB) they were 98-99 % of the file. kiln.saves reads this
+  directory after a save to say how full the buffer is (`save_budget.h`).
+
+## Failed saves: the retries (client 27410447 / server 27410843, static; the retry itself seen in a player's log)
+
+serverSaveTick: an error result sets flags bit 3. With saves enabled (bit 1) and `ss+0x498 < 5` (client `0xe877e7`,
+server `0x7cd6d7`: `cmp rax,5; jae`), it counts, clears bit 3, sets bit 0 and state 1 and logs
+`[server] Failed to Save. Retry %k`; the next tick takes a new snapshot (no new `requestServerSave`). The next failure
+after five retries clears bit 0, leaves state 0 and returns `0x11`; the caller (client `0xe81742`) calls `0xe7dec0`
+with kind 2, which sets the stopping flag (`+0x1820`) and **skips the final save**: what was played since the last good
+save is gone.
+
+**The count is never set back by a save that works.** The only other write to it found (a scan for the displacement) is
+the ServerSaveSys constructor (client `0xe718ae`, server `0x7b6dee`), so five retries have to last a whole hosting
+session. Kiln.saves sets it back to 0 at the next `requestServerSave` with no save running or pending and the last
+world write worked (`give_retries_back`; sigdb `saves/ss.retries`, `saves/ss.retry_limit`). Bit 3 has to be clear too:
+it stays set once the game has given up, and tries can fail before the write (result of the snapshot step), which leaves
+the last write's good result standing.
+
+**What a result of 0 means.** The write (client `0xe39d70`) stores the result at save2 `+0xdc44` only after the container
+is committed (`0x10646c0`, `0x1069c90`) and the file written and closed (`0xf80170`: `WriteFile` in a loop; a write of
+nothing and a failed `CloseHandle` are errors; with Steam a failed `FileWrite` is 0x11). The save thread marks itself done (`+0xdc3c` =
+4, `0xe35b1a`) after the write returns, so Kiln's after-hook has run before the server step sees the result: a retry
+can't start, and a new save can't be accepted, before Kiln has noted how the last write ended.
+
+The sigdb patterns `@saves.save_buffer` and `@saves.retries` match once on each of the six client and five server
+builds on file.
 
 ## What a save looks like (lab, kiln.log)
 
@@ -115,5 +159,6 @@ the player's Steam id instead.
 ## Open questions
 - `inst+0x18AA` (requests refused while set): when is it set? Not seen set on the dedicated server.
 - The dispatcher's message type for the "player left" save (no client in the lab: client checklist).
-- Save2's retry path (serverSaveTick retries up to 4 times on error): never seen; a failed write would show as a
-  `FAILED` event and the next success as `WRITTEN` with the same revision.
+- Not seen in a running game: Kiln's setting the retry count back, its save-size lines, and a retry's mod data and
+  storage batch (unit tests only). The lab for it: `mods/tests/bigsave-test/drive.py` (its first lines say how to run it;
+  it makes a save fail by holding the world file open without sharing it for writing).

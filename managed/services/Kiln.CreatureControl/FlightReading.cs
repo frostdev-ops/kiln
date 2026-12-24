@@ -95,6 +95,20 @@ public readonly record struct FlightVelocity(Vector3 MetresPerSecond, Vector3 Lo
     /// Kiln levels by itself turns about its feet, so to keep the point, give the attitudes back to level too. Since
     /// 0.2.0-dev.33.28.</summary>
     public Vector3? Pivot { get; init; }
+
+    /// <summary>Where to be once the step that carries out this order has moved the body, or null: the order is a velocity.
+    /// The place is for the creature's feet, or for <see cref="Pivot"/> when the order has one. Kiln works the velocity out
+    /// in that step, from where the body is then, so nothing of an earlier order counts twice: order the same place step
+    /// after step and the creature stands on it. <see cref="MetresPerSecond"/> must be zero;
+    /// <see cref="MaxMetresPerSecond"/> limits the way there: always give it. What stands in the way stops the creature as
+    /// with any velocity. Like every flight order it holds for one step; without a next one the creature goes on as fast as
+    /// it was before that step at most. Since 0.2.0-dev.33.31.</summary>
+    public WorldPosition? Place { get; init; }
+
+    /// <summary>The greatest speed towards <see cref="Place"/> in m/s, above zero, or null: none, and the creature is at the
+    /// place after the one step however far it is, at thousands of m/s when the place was an old one. A farther place is
+    /// flown towards in a straight line at this speed. Counts only with a place. Since 0.2.0-dev.33.31.</summary>
+    public float? MaxMetresPerSecond { get; init; }
 }
 
 /// <summary>How a creature comes down. Since 0.2.0-dev.33.28.</summary>
@@ -346,6 +360,31 @@ public readonly record struct FlightReading
     /// <summary>The point of the body the newest order turns it about, or null: its feet, or an order without an attitude.
     /// <see cref="FlightVelocity.Pivot"/> as it was given. Since 0.2.0-dev.33.28.</summary>
     public Vector3? Pivot { get; init; }
+
+    /// <summary>Where the creature's feet will be once this server step has moved it, or null: Kiln isn't moving it in the air
+    /// (on the ground, or a landing hands it back to the game in this step), or nothing was read. An order you give now starts from there, not from where the creature is while the step's mods
+    /// run: work a way to a place out from this. Kiln takes what it gave the engine in this step; the ground, a wall and an
+    /// action that moves the creature by its clip aren't counted. With a <see cref="Pivot"/> the feet's swing round it is in
+    /// here. Since 0.2.0-dev.33.31.</summary>
+    public WorldPosition? PositionAhead { get; init; }
+
+    /// <summary>The rotation this step gives the body: the newest order's <see cref="FlightVelocity.Attitude"/>, else the one
+    /// it has now. The game's own turning towards <see cref="FlightVelocity.Look"/> isn't counted. Null when
+    /// <see cref="PositionAhead"/> is, or the rotation wasn't read. Since 0.2.0-dev.33.31.</summary>
+    public Quaternion? AttitudeAhead { get; init; }
+
+    /// <summary>The seconds counted for <see cref="PositionAhead"/>: the length of this server step, at most 0.05. It is 0
+    /// where the server doesn't move the body, or has moved it already in this step: the creature will be where it is.
+    /// Since 0.2.0-dev.33.31.</summary>
+    public float SecondsAhead { get; init; }
+
+    /// <summary>The place the newest order names, or null: an order without one. <see cref="FlightVelocity.Place"/> as it was
+    /// given. Since 0.2.0-dev.33.31.</summary>
+    public WorldPosition? Place { get; init; }
+
+    /// <summary><see cref="FlightVelocity.MaxMetresPerSecond"/> of the newest order: null without a place, or without a
+    /// greatest speed. It is no limit of the flight's own. Since 0.2.0-dev.33.31.</summary>
+    public float? MaxMetresPerSecond { get; init; }
 }
 
 /// <summary>The flight of a creature went into another phase. Posted on the tick thread at the start of the step in which

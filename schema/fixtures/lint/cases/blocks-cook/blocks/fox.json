@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "animations": {
+    "fox-moves": { "clips": "models/fox.gltf", "idle": "Idle", "walk": "Wlak",
+                   "states": { "pounce": { "blend": { "input": "moveDirection", "clips": { "0": "Pounce", "90": "Pounse" } } } } },
+    "hare-moves": { "clips": "models/hare.glb", "idle": "Idle" }
+  },
+  "bodies": { "fox-body": { "model": "models/gone.glb" } }
+}

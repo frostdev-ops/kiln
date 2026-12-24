@@ -34,9 +34,9 @@ public sealed class StageWriteTests : IDisposable
         int.Parse(Store.FindBundle($"world/mod-{mod}")!.Keys["state"].Json!.Split(':')[1].TrimEnd('}'));
 
     /// <summary>Kiln.Saves' own event handling (Runtime.cs Dispatch), as the native service delivers a save.</summary>
-    private static void Dispatch(uint kind, ulong seq, uint revision, ulong saveSeq = 0, uint unix = 0) =>
+    private static void Dispatch(uint kind, ulong seq, uint revision, ulong saveSeq = 0, uint unix = 0, uint result = 0) =>
         typeof(SavesRuntime).GetMethod("Dispatch", BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null,
-            [new SavesNative.Event { Kind = kind, Seq = seq, Revision = revision, SaveSeq = saveSeq, WorldUnix = unix, Reason = (uint)SaveReason.Autosave }]);
+            [new SavesNative.Event { Kind = kind, Seq = seq, Revision = revision, SaveSeq = saveSeq, WorldUnix = unix, Result = result, Reason = (uint)SaveReason.Autosave }]);
 
     [Fact]
     public void PruningAfterRollbackKeepsTheNextSaveAlreadyStagedByTheWriter()
@@ -94,6 +94,20 @@ public sealed class StageWriteTests : IDisposable
         Written();
         Assert.Equal((3L, 1L), (Writes - writes, Forced - forced));            // the confirmation is written through
         Assert.Empty(Directory.EnumerateFiles(_h.Root, "*.tmp-*", SearchOption.AllDirectories));
+    }
+
+    [Fact]
+    public void ARetriedWorldWriteTakesTheRetrySnapshotsModData()
+    {
+        FiveBundles(1);
+        Dispatch(SavesNative.EvSaving, 401, 1);
+        Dispatch(SavesNative.EvSnapshot, 402, 1, saveSeq: 401);
+        Dispatch(SavesNative.EvFailed, 403, 1, saveSeq: 401, result: 11);
+        Store.GetBundleRaw("world/mod-0", "mod-0").Keys["state"].Json = "{\"v\":70}";   // the world steps on before the retry
+        Dispatch(SavesNative.EvSnapshot, 404, 1, saveSeq: 401);                       // the retry's snapshot
+        Dispatch(SavesNative.EvWritten, 405, 1, saveSeq: 401, unix: 1001);
+        Written();
+        Assert.Equal(70, _h.Bundle(1, "world/mod-0")!["keys"]!["state"]!["v"]!.GetValue<int>());
     }
 
     [Fact]

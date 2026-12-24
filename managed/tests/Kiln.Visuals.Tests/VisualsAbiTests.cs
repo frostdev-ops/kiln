@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
-// Pins Kiln.Visuals managed ABI structs and constants to native/core/abi/services/kiln_visuals.h.
+// Pins Kiln.Visuals managed ABI structs and constants to native/core/abi/services/kiln_visuals.h (and the internal
+// kiln_creature_model.h).
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
@@ -10,12 +11,12 @@ namespace VisualsTests;
 
 public sealed unsafe class VisualsAbiTests
 {
-    private static string HeaderText()
+    private static string HeaderText(string name = "kiln_visuals.h")
     {
         var repo = typeof(VisualsAbiTests).Assembly
             .GetCustomAttributes<AssemblyMetadataAttribute>()
             .Single(a => a.Key == "KilnRepository").Value!;
-        var path = Path.Combine(repo, "native", "core", "abi", "services", "kiln_visuals.h");
+        var path = Path.Combine(repo, "native", "core", "abi", "services", name);
         Assert.True(File.Exists(path), $"missing header {path}");
         return File.ReadAllText(path);
     }
@@ -54,6 +55,17 @@ public sealed unsafe class VisualsAbiTests
         Assert.Equal(64, (int)Marshal.OffsetOf<VisualsNative.TableV2>(nameof(VisualsNative.TableV2.SetEx)));
         Assert.Equal(72, (int)Marshal.OffsetOf<VisualsNative.TableV2>(nameof(VisualsNative.TableV2.SetBatchEx)));
         Assert.Equal(80, (int)Marshal.OffsetOf<VisualsNative.TableV2>(nameof(VisualsNative.TableV2.GetEffectiveEx)));
+    }
+
+    [Fact]
+    public void The_creature_model_reason_table_matches_its_header()
+    {
+        var header = HeaderText("kiln_creature_model.h");
+        Assert.Contains($"#define KILN_CREATURE_MODEL_SERVICE \"{CreatureModelNative.Service}\"", header);
+        Assert.Contains($"#define KILN_CREATURE_MODEL_VERSION {CreatureModelNative.Version}u", header);
+        Assert.Contains("offsetof(KilnCreatureModelApi, why) == 8 && sizeof(KilnCreatureModelApi) == 16", header);
+        Assert.Equal(16, sizeof(CreatureModelNative.Table));
+        Assert.Equal(8, (int)Marshal.OffsetOf<CreatureModelNative.Table>(nameof(CreatureModelNative.Table.Why)));
     }
 
     [Fact]

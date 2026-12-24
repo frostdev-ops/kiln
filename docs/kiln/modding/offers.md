@@ -19,6 +19,8 @@ var bell = await Offers.SpawnWithOffer("Prop_Deco_Steppeprops_Barrel_01", pos, "
 
 Offers.Add(someEntity, null, OfferVerbs.Inspect, a => Log.Info($"{a.Player} looked"),
     new OfferOptions { RangeMeters = 4 });
+// later: other words on the same entity, in one call
+Offers.Replace(someEntity, "Look again", 0, a => Log.Info($"{a.Player} looked twice"));
 
 if (Offers.IsActive(someEntity)) Offers.Remove(someEntity);
 ```
@@ -32,6 +34,8 @@ All calls run on the tick thread, on a server.
 | `Offers.Add(entity, text, verb, handler, options?)` | Adds the offer. Throws `InvalidOperationException` with the reason when refused. |
 | `Offers.TryAdd(entity, text, verb, handler, out reason, options?)` | The same, returns false and the reason. |
 | `Offers.SpawnWithOffer(template, position, text, verb, handler, options?, spawn?)` | Spawns, then adds. |
+| `Offers.Replace(entity, text, verb, handler, options?)` | Takes your offer off and puts this one on as soon as the game lets it (since 0.2.0-dev.33.31). Throws like `Add`. |
+| `Offers.TryReplace(entity, text, verb, handler, out reason, options?)` | The same, returns false and the reason. |
 | `Offers.Remove(entity)` | Takes your offer off. False if you have none there. |
 | `Offers.IsActive(entity)` | You have an offer there (pending or active). |
 | `Offers.Status(entity)` | `None`, `Pending`, `Active` or `Removing`. |
@@ -58,8 +62,13 @@ All calls run on the tick thread, on a server.
   least half its length and 1.25 m: with less, a player at its side can see a prompt that the server then declines.
 - If the entity already had a `CheckPlayerInRange`, that distance decides from where the game offers it; `RangeMeters`
   still decides who may accept.
+- `Replace` does not wait: `Status` says `Pending` until the new offer is on. A player who pressed E on the old one
+  runs neither handler (the old one is on its way off, the new one is not for them). With the same words and options
+  only the handler changes, at once. The same words with another option (a range, say) are another offer: the old one
+  comes off. Where you have no offer it is `Add`; the last `Replace` wins; `Remove` drops a waiting one. If the game has
+  meanwhile put an offer of its own there, `TryReplace` or a line in your log says that yours is not on.
 - One offer per entity. Refused: players, entities with the game's own offer (chests, benches, beds), entities
-  with another mod's offer, and a different offer from you on the same entity (remove it first).
+  with another mod's offer, and a different offer from you on the same entity with `Add` (use `Replace`).
 - Kiln adds `InteractionOfferRuntime`, `ClientInteractionOffer` and `CheckPlayerInRange`, and removes only the
   ones it added. If the game replaced the offer meanwhile, Kiln leaves it alone.
 - When your mod unloads, Kiln removes its offers. Entities that go away drop their offers. When the server world

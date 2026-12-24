@@ -40,7 +40,8 @@ pub const STEAM_SLOW_MS: u64 = 60_000;
 pub const STEAM_WAIT_MS: u64 = 5 * 60_000;
 /// A launcher step ended and no next one began for this long (the cook ended and no launch_play came): the start is over.
 pub const STALLED_MS: u64 = 30_000;
-/// A start that never got as far as asking Steam is forgotten after this long (a cook can take minutes).
+/// A start that never got as far as asking Steam is forgotten after this long without a word of its cook (a cook, and
+/// the one it waits for, can take many minutes).
 pub const FORGET_UNASKED_MS: u64 = 15 * 60_000;
 /// A start Steam took and no game came for this long is forgotten (its launcher timings go): no Proton setup takes
 /// half an hour, and a Play pressed again before that starts a new one anyway.
@@ -474,6 +475,9 @@ pub struct LauncherStart {
     /// so its wait for Steam holds the next start like any other, and a page loaded again knows it was Vanilla.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mode: Option<crate::launch::LaunchMode>,
+    /// When its cook last said something: a start whose cook goes on is not given up ([`FORGET_UNASKED_MS`]).
+    #[serde(skip)]
+    pub heard: u64,
 }
 
 /// A cook job as the start knows it: `<id>@<identity>` and the mod's name.
@@ -485,7 +489,7 @@ impl LauncherStart {
     /// Play was pressed at `now`. `cook`: the keys of the mods due for a cook (None: a start that does not cook).
     pub fn new(now: i64, cook: Option<Vec<String>>, kiln: Option<String>, fingerprint: Option<String>) -> Self {
         let mut s = LauncherStart { began: now, plan: Vec::new(), steps: Vec::new(), kiln, fingerprint, asked: false, seen: false, kept: false, checking: false,
-            direct: false, mode: None };
+            direct: false, mode: None, heard: 0 };
         if let Some(keys) = cook {
             s.plan.push("cook".into());
             s.begin("cook", now);
@@ -518,7 +522,7 @@ impl LauncherStart {
     /// comes after them is never taken for this start:
     /// - Steam was asked and no game came for [`STEAM_FORGET_MS`];
     /// - a launcher step ended and no next one began for [`STALLED_MS`] (the cook ended, no launch_play came);
-    /// - Steam was never asked for [`FORGET_UNASKED_MS`].
+    /// - Steam was never asked, and its cook said nothing, for [`FORGET_UNASKED_MS`].
     ///
     /// The launcher's watcher calls it every round for every game, whatever the window does.
     pub fn keep_tracking(&mut self, running: bool, now: i64) -> bool {
@@ -526,7 +530,7 @@ impl LauncherStart {
         if !self.seen {
             let steam_gone = self.asked && self.steps.iter().find(|s| s.id == "steam").is_some_and(|s| since(s.ms) > STEAM_FORGET_MS as i64);
             let stalled = self.waiting_since().is_some_and(|w| since(w) > STALLED_MS as i64);
-            let unasked = !self.asked && since(0) > FORGET_UNASKED_MS as i64;
+            let unasked = !self.asked && since(self.heard) > FORGET_UNASKED_MS as i64;
             if steam_gone || stalled || unasked {
                 return false;
             }
@@ -621,6 +625,7 @@ impl LauncherStart {
         ended: bool,
     ) {
         let at = self.rel(now);
+        self.heard = at;
         let Some(s) = self.steps.last_mut().filter(|s| s.id == "cook" && s.took_ms.is_none()) else { return };
         if ended {
             let started = s.part_starts.remove(key).unwrap_or(s.part_ms);

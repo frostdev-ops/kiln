@@ -62,7 +62,8 @@ bool base_brick_resolved() {
 // caller (block_runtime.cpp provenance()) latches that and world edits stop until restart. A refused call that did not
 // fault (wrong thread, a capability held at runtime) is 0 since the 0.2.0-dev.32 gf-perf wave; it was -1 before, which
 // stopped world edits for a call that never ran.
-int block_base_brick(uintptr_t editor,const int32_t brick[3],KilnVoxel out[512],KilnOwner owner) {
+int block_base_brick(uintptr_t editor,const int32_t brick[3],KilnVoxel out[512],KilnOwner owner,bool* loaded) {
+    if(loaded)*loaded=false;
     if(!editor || !brick || !out || brick[0]<0 || brick[2]<0)return 0;
     if(!base_brick_resolved())return 0;
     if(brick[1]<0){for(size_t i=0;i<512;++i)out[i]=0xff01;return 1;}
@@ -71,6 +72,7 @@ int block_base_brick(uintptr_t editor,const int32_t brick[3],KilnVoxel out[512],
     const auto acq=gf::build::baseColumnAcquire::call(owner,h,reinterpret_cast<void*>(editor),6u,packed_xz);
     if(!acq.ok())return acq.status==KILN_GF_ERR_FAULTED?-1:0;  // Fault inside acquire has no proven loader unwind: do not release.
     int result=0;
+    if(loaded)*loaded=h[0x90] && field<uintptr_t>(h,0x20); // kiln-game-value: sigdb build/base_column.ready and build/base_column.data
     // A loaded tile can still lack this X/Z column. Require both initialized spans before
     // interpreting a failed Y seek as air. A valid zero-height column has non-null empty spans.
     const auto controls=field<BaseSpan>(h,0x30); // kiln-game-value: sigdb build/base_column.seek

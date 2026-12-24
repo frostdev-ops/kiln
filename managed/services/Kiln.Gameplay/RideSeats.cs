@@ -9,10 +9,14 @@ namespace Kiln;
 [TickThreadOnly]
 public static class RideSeats
 {
-    private static readonly RideSeatCoordinator Seats = new(line => Backend.Current.Log(0, LogLevel.Info, line), RiderViews.Tell, RiderViews.Tell, RiderViews.Tell);
+    private static readonly RiderSizes Sizes = new(SizeOf, WriteSize, line => Backend.Current.Log(0, LogLevel.Info, line));
+    private static readonly RideSeatCoordinator Seats = new(line => Backend.Current.Log(0, LogLevel.Info, line), RiderViews.Tell, RiderViews.Tell, RiderViews.Tell, Sizes, RiderViews.Tell);
     private static readonly Dictionary<ModContext, Func<string?>> Owners = [];
     private static IDisposable? _tick;
     private static int _tickGeneration = -1;
+
+    // A mod that sets a rider's size during a ride means the size they have after it.
+    static RideSeats() => TransformScale.Asked += static (entity, scale) => Seats.Resized(entity, new(scale.X, scale.Y, scale.Z));
 
     /// <summary>Where an admitted rider comes from: a real player (the game's own in-game record) or a kiln.labbot bot
     /// (lab only). kiln.world's admission (attachments.player) decides; this side mirrors it to refuse early.</summary>
@@ -399,9 +403,10 @@ public static class RideSeats
     private static void Pump(in TickInfo tick)
     {
         Seats.Advance(tick.ClockDeltaTime.TotalSeconds, LogFailure);
+        Sizes.Step();
         foreach (var owner in Owners.Keys.ToArray())
             if (!Seats.HasOwner(owner.Owner)) ForgetOwner(owner);
-        if (!Seats.Idle) return;
+        if (!Seats.Idle || !Sizes.Idle) return;
         _tick?.Dispose();
         _tick = null;
         _tickGeneration = -1;
@@ -683,6 +688,31 @@ public static class RideSeats
         }
     }
 
+    private static Vector3? SizeOf(EntityId entity) =>
+        World.Available && World.Transform(entity) is { } at ? at.Scale : null;
+
+    // Under Kiln's own name, which kiln.world declares CurrentTransform for (no mod has to): the rider's own mod may be gone.
+    // A write of World.SetTransformScale's kind, but not one of a mod's: nothing keeps it beside the save.
+    private static unsafe Task<string?> WriteSize(EntityId rider, Vector3 size)
+    {
+        var previous = ModContext.CurrentMod;
+        ModContext.CurrentMod = null;
+        try
+        {
+            var layout = TransformScale.Require();
+            var scale = new Scale3(size.X, size.Y, size.Z);
+            var write = WorldWrites.Submit(WorldWrites.Use("RideSeats", rider), rider, TransformScale.Component, layout.Offset,
+                System.Runtime.InteropServices.MemoryMarshal.AsBytes(new ReadOnlySpan<Scale3>(in scale)), whole: false, change: null,
+                who: WorldNative.Name);
+            return write.ContinueWith(static t => t.Result.Ok ? null : t.Result.ToString(), TaskContinuationOptions.ExecuteSynchronously);
+        }
+        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or ArgumentException)
+        {
+            return Task.FromResult<string?>(e.Message);
+        }
+        finally { ModContext.CurrentMod = previous; }
+    }
+
     private sealed class LiveRide : IRideBinding
     {
         private const PlayerActions RequiredActions = PlayerActions.Movement | PlayerActions.Glider;
@@ -715,6 +745,7 @@ public static class RideSeats
             Candidate = new(seat.Body.World, seat.Body.Id, seat.Body.Key.Generation, rider.Id, owner.Owner, owner.Info.Id);
             _drive = seat.Drive;
             _api = new LiveRideFlightApi(owner.Owner, AsOwner, AsOwner);
+            RiderSize = SizeOf(rider.Id);
             _hasCapturedHeading = CaptureBodyHeading();
             if (seat.Flight is { } flight)
                 _flight = new RideSeatFlightController(seat.Body.Id, flight, _api, _hasCapturedHeading ? _steering.Heading : null);
@@ -724,7 +755,12 @@ public static class RideSeats
         }
 
         public RideCandidate Candidate { get; }
+        public Vector3? RiderSize { get; }
+        public bool? RiderStays => PlayerStates.InputSessionOf(_rider.Id) is not { } now ? null
+            : now.Native.WorldSession == _input.Native.WorldSession && now.Connection == _input.Connection &&
+              now.Native.JoinedStep == _input.Native.JoinedStep;
         public bool IsFlight => _seat.Flight is not null;
+        public bool GroundBlows => _seat.GroundBlows;
         public AttachmentOffset Offset => _seat.Offset;
         public RideSlot? Slot => _seat.Slot;
         public bool OnRoot => _seat.Target.Kind == AttachmentTarget.Root.Kind;

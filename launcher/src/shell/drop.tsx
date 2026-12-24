@@ -21,7 +21,7 @@ import { t, useT } from "../i18n";
 import { useCrucibleUi } from "../crucible/state";
 
 import { offerAdded, offerGreeneye } from "./greeneye";
-import { takePackFiles } from "./modFiles";
+import { followModFiles, takePackFiles } from "./modFiles";
 
 /** "Night Owl", "Night Owl and Dawn Lamp", "3 mods". */
 function names(m: { name: string }[]): string {
@@ -269,10 +269,7 @@ export function DropAnywhere({ add }: { add: (paths: string[]) => void }) {
   useEffect(() => {
     if (loading || !api.isTauri()) return;
     // Once consumed, deliver even when the selected game changed while the request was in flight.
-    const take = () => { void api.modPackageFiles().then((paths) => { if (paths.length) cb.current(paths); }).catch(() => {}); };
-    take();
-    const timer = setInterval(take, 1000);
-    return () => clearInterval(timer);
+    return followModFiles((changed) => api.onKilnEvent("kiln://mod-files", changed), api.modPackageFiles, (paths) => cb.current(paths));
   }, [loading]);
 
   if (!over) return null;

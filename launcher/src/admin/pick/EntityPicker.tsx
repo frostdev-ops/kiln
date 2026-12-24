@@ -23,7 +23,7 @@
 // Looks: the design system's input, plus .ka-pick-* (admin.css); only the launcher's --k-* tokens, so a host's theme
 // layer styles it.
 import { Check, Hash, Inbox, List as ListIcon, Search, SearchX, X } from "lucide-react";
-import { cloneElement, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode } from "react";
+import { cloneElement, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactElement, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useT } from "../../i18n";
 import { IconButton, TextInput, cx } from "../ui";
@@ -193,6 +193,18 @@ export function EntityPicker<T = unknown>(p: EntityPickerProps<T>) {
     const timer = setTimeout(() => setLeaving(false), 130);
     return () => clearTimeout(timer);
   }, [leaving]);
+  // The row under the pointer is the highlighted one only once the pointer moves there: a list that opens, is filtered or
+  // scrolls under a resting pointer makes the browser say "entered" (and "moved", at the same place), and the arrow keys
+  // and Enter then took that row instead of the first. Where the pointer rests: from the press that opened the list, else
+  // from the first word of it (null while the list is closed).
+  const rests = useRef<{ x: number; y: number } | null>(null);
+  useEffect(() => { if (!st.open) rests.current = null; }, [st.open]);
+  const restsAt = (e: MouseEvent) => { rests.current = { x: e.clientX, y: e.clientY }; };
+  const over = (i: number) => (e: MouseEvent) => {
+    const was = rests.current;
+    restsAt(e);
+    if (was && (was.x !== e.clientX || was.y !== e.clientY)) setSt((s) => (s.at === i ? s : { ...s, at: i }));
+  };
   const fade = () => { if (st.open && !reducedMotion()) setLeaving(true); };
   const done = () => { fade(); setText(null); setSt({ open: false, at: -1 }); p.onQuery?.(""); };
   const pick = (o: PickOption<T>) => { p.onChange(o.id, o); done(); };
@@ -285,7 +297,7 @@ export function EntityPicker<T = unknown>(p: EntityPickerProps<T>) {
           return (
             <button key={`${o.id}\u0000${i}`} id={`${id}-opt-${i}`} type="button" role="option" tabIndex={-1} aria-selected={i === st.at} className={cx("ka-pick-row", i === st.at && "sel", isCurrent && "cur")}
               title={ref ?? undefined}
-              onMouseDown={(e) => { e.preventDefault(); if (e.button === 0) pick(o); }} onMouseEnter={() => setSt((s) => (s.at === i ? s : { ...s, at: i }))}>
+              onMouseDown={(e) => { e.preventDefault(); if (e.button === 0) pick(o); }} onMouseMove={over(i)}>
               {p.renderIcon ? <span className="ka-pick-icon">{p.renderIcon(o)}</span> : null}
               <span className="ka-pick-text">
                 <span className={cx("ka-pick-name", o.tone, o.guess && "ka-name-guess")} title={o.guess ? (ref ? `${guessTitle}\n${ref}` : guessTitle) : undefined}>{o.name}</span>
@@ -309,7 +321,7 @@ export function EntityPicker<T = unknown>(p: EntityPickerProps<T>) {
       })}
       {offerTyped ? (
         <button id={`${id}-opt-${flat.length}`} type="button" role="option" tabIndex={-1} aria-selected={st.at === flat.length} className={cx("ka-pick-row ka-pick-typed", st.at === flat.length && "sel")}
-          onMouseDown={(e) => { e.preventDefault(); if (e.button === 0) takeRaw(typed); }} onMouseEnter={() => setSt((s) => (s.at === flat.length ? s : { ...s, at: flat.length }))}>
+          onMouseDown={(e) => { e.preventDefault(); if (e.button === 0) takeRaw(typed); }} onMouseMove={over(flat.length)}>
           <span className="ka-pick-icon"><Hash aria-hidden /></span>
           <span className="ka-pick-text"><span className="ka-pick-name">{t("admin.pick.useTyped", { text: typed })}</span></span>
         </button>
@@ -334,7 +346,7 @@ export function EntityPicker<T = unknown>(p: EntityPickerProps<T>) {
   const host = onBody ? (listHost<HostNode>(frame.current) as HTMLElement | null) ?? document.body : null;
   return (
     <div className={cx("ka-picker", st.open && "open", p.className)} data-mode="list">
-      <div ref={frame} className="ka-pick-box">
+      <div ref={frame} className="ka-pick-box" onMouseDown={restsAt}>
         {selected && p.renderIcon && text === null ? <span key={selected.id} className="ka-pick-icon ka-pick-chosen">{p.renderIcon(selected)}</span> : null}
         <TextInput
           ref={box}

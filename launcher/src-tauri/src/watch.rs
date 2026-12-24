@@ -1,7 +1,8 @@
 //! Background watchers: the game process and its state files (`kiln://game`) and followed log
-//! files (`kiln://log`). `kiln://last-server` comes from the modpack watcher (commands/modpack.rs). One thread, polling every
-//! second; cheap checks only (process list, file mtimes; while the game runs only its own pid), the full status is
-//! computed when something changed.
+//! files (`kiln://log`), and files the system handed the launcher (`kiln://mod-files`). `kiln://last-server` comes from the
+//! modpack watcher (commands/modpack.rs). One thread, polling every second (no file system events, so there is nothing to
+//! fall back from); cheap checks only (one look at the process list for every game, proc::Table; file mtimes; while a
+//! game runs only its own pid), the full status is computed when something changed.
 
 use crate::events::{self, GameEvent, GameEventKind, LogEvent};
 use kiln_manage::Error;
@@ -281,11 +282,11 @@ fn poll_follows(app: &AppHandle) {
 
 // ---------------------------------------------------------------- the loop
 
-/// The game's pid for the watcher. While it runs (`last`), only that pid is checked; a whole /proc scan only to see it
-/// start or end.
-pub(crate) fn game_pid(g: &kiln_manage::game::GameInstall, last: Option<u32>) -> Option<u32> {
+/// The game's pid for the watcher. While it runs (`last`), only that pid is checked; else the round's one look at the
+/// process table (`look`), which every game shares.
+pub(crate) fn game_pid(look: &mut kiln_manage::proc::Table, g: &kiln_manage::game::GameInstall, last: Option<u32>) -> Option<u32> {
     last.and_then(|p| kiln_manage::proc::still_running(p, &g.path, &g.exe))
-        .or_else(|| kiln_manage::proc::find_game(g).ok().flatten())
+        .or_else(|| look.find(&g.path, &g.exe))
         .map(|p| p.pid)
 }
 
@@ -298,6 +299,7 @@ pub fn start(app: AppHandle) {
             let mut profiles: HashMap<String, Followed> = HashMap::new();
             let mut games: Vec<kiln_manage::game::GameInstall> = Vec::new();
             let mut games_at = Instant::now() - Duration::from_secs(60);
+            let mut processes = kiln_manage::proc::Table::default();
             // a changed exe per game, since when (its status goes out once it settled: EXE_SETTLE)
             let mut exe_changed: HashMap<String, Instant> = HashMap::new();
             loop {
@@ -313,6 +315,9 @@ pub fn start(app: AppHandle) {
                     continue;
                 }
                 poll_follows(&app);
+                if crate::commands::mod_files::pending() {
+                    let _ = app.emit(events::MOD_FILES, serde_json::json!({}));
+                }
                 if games_at.elapsed() > Duration::from_secs(10) {
                     games = crate::state::dirs()
                         .and_then(|d| kiln_manage::game::known(&d))
@@ -322,8 +327,11 @@ pub fn start(app: AppHandle) {
                         .collect();
                     games_at = Instant::now();
                 }
+                if !games.is_empty() {
+                    processes.look(crate::commands::launch::start_asked());
+                }
                 for g in &games {
-                    let now = Seen::of(g, game_pid(g, seen.get(&g.id).and_then(|s| s.pid)));
+                    let now = Seen::of(g, game_pid(&mut processes, g, seen.get(&g.id).and_then(|s| s.pid)));
                     crate::commands::launch::observe_stop(g, now.pid);
                     // Rich Presence follows the game from here (its own thread does the rest: never in this loop)
                     crate::community::presence::seen(&g.id, now.pid, now.boot);

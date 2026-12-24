@@ -2,6 +2,7 @@
 #include "../world_save_identity.h"
 
 #include "../new_world.h"
+#include "../save_budget.h"
 #include "services/kiln_saves.h"
 #include <algorithm>
 #include <atomic>
@@ -18,6 +19,8 @@ std::atomic<bool> g_loaded{};
 std::atomic<uintptr_t> g_inst{}, g_save2{};
 std::mutex g_mu;
 KilnSavesStatus g_st{};
+bool g_can_buffer = true;   // the size line reads the file too: a header without a body has no size
+ksaves::WorldSize g_fit{};
 KilnSaveEvent loaded{};
 bool g_client = true;
 fs::path g_world_file, g_save_dir, g_local_dir = "local";

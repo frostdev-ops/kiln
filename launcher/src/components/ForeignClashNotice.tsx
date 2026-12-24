@@ -79,8 +79,8 @@ export function ForeignClashNotice({ game, mods, deck = false }: { game: api.Gam
                 {l.off.map((m) => {
                   const label = t("foreignClashNotice.switchOff", { name: m.name });
                   return deck
-                    ? <DeckButton key={`${m.kind}/${m.id}`} id={`foreign-clash-off-${m.kind}-${m.id}`} onClick={() => off(m.kind, m.id)}>{label}</DeckButton>
-                    : <Button key={`${m.kind}/${m.id}`} size="s" onClick={() => off(m.kind, m.id)}>{label}</Button>;
+                    ? <DeckButton key={`${m.kind}/${m.id}`} id={`foreign-clash-off-${m.kind}-${m.id}`} disabled={!mods.paired} onClick={() => off(m.kind, m.id)}>{label}</DeckButton>
+                    : <Button key={`${m.kind}/${m.id}`} size="s" disabled={!mods.paired} title={mods.paired ? undefined : t("play.say.reading")} onClick={() => off(m.kind, m.id)}>{label}</Button>;
                 })}
                 {pid && (deck
                   ? <DeckButton id={`foreign-clash-ok-${l.key}`} disabled={ack.isPending} onClick={() => ack.mutate({ pid, gameId: game?.id, pair: l.pair })}>{t("foreignClashNotice.markOk")}</DeckButton>

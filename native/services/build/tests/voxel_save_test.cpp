@@ -98,6 +98,16 @@ int main() {
     std::memcpy(&check_word, p + sizeof edited, 2);
     check(check_word == static_cast<uint16_t>(XXH3_64bits(p, sizeof edited)), "kept compressed block check still valid");
     check(compact(expected, stock, reader).status == Status::Unchanged, "second pass stable");
+    // The last check before publication, on its own: a block that touches the original area is never dropped.
+    {
+        Bytes full = header(), dropped = header();
+        chunk(full, 32, {{1}, {1}, {1}});
+        chunk(dropped, 32, {{0}, {1}, {1}});
+        check(!validate(full, dropped, stock, {1}, reader), "a dropped block inside the original area vetoes publication");
+        dropped = header();
+        chunk(dropped, 32, {{1}, {1}, {0}});
+        check(validate(full, dropped, stock, {4}, reader), "a dropped block outside it does not");
+    }
     Cells fill_edit{};
     fill_edit[0] = 0x0100;
     src = header();
@@ -126,10 +136,28 @@ int main() {
     chunk(expected, 64, {{0}, {1}, {3}});
     check(compact(src, stock, reader).bytes == expected, "uniform descriptors decode material plus one and full fill");
     reader = {};
-    reader.base.fill(0xff01);
-    reader.fail_read = 2;
-    const auto missing = compact(src, stock, reader);
-    check(missing.status == Status::Unresolved && missing.bytes.empty(), "missing column cancels even earlier changes");
+    // Decided block by block: an unreadable brick keeps only its own block, the proven ones still go.
+    {
+        Bytes some = header();
+        chunk(some, 64, {{2}, {2}, {2}});   // all three equal the baked brick
+        chunk(some, 96, {{2}});
+        Bytes some_expected = header();
+        chunk(some_expected, 64, {{0}, {2}, {0}});
+        reader = {};
+        reader.base.fill(0xff01);
+        reader.fail_read = 2;
+        const auto partly = compact(some, stock, reader);
+        check(partly.status == Status::Compacted && partly.bytes == some_expected,
+              "one unreadable brick keeps its own block only; the rest of the record still shrinks");
+        check(partly.unknown_blocks == 1 && partly.unknown_chunks == 1 && partly.before == 2 && partly.after == 1,
+              "the blocks and chunks kept for unreadable terrain are counted");
+        // Nothing readable at all: the record stays as it is, and says so.
+        struct Blind : Reader { bool baked(const Brick&, Cells&) { ++reads; return false; } } blind;
+        blind.base.fill(0xff01);
+        const auto none = compact(some, stock, blind);
+        check(none.status == Status::Unchanged && none.bytes.empty() && none.unknown_blocks == 4 && none.unknown_chunks == 2,
+              "a record with no readable terrain is unchanged and counted");
+    }
     reader = {};
     // Two blocks with one different material and identical 16-bit checks (0x21e2).
     Cells collision{};
@@ -442,12 +470,39 @@ int main() {
             Bytes rec = header();
             chunk(rec, 64, {{1}, edit});
 
-            // Cold Unresolved is NOT cached.
-            reader = {};
-            reader.fail_read = 1;
-            const auto unres = safe_cache.compact(base_scope, grown, stock, rec, reader);
-            check(unres.result.status == Status::Unresolved && safe_cache.entry_count() == 0,
-                  "Unresolved is never cached");
+            // A record with unreadable terrain is never served again as it stands: the next pass reads the missing
+            // bricks, and only those.
+            {
+                Cache partial_cache;
+                Bytes two = header();
+                chunk(two, 64, {{1}, {1}});
+                reader = {};
+                reader.fail_read = 2;
+                const auto first = partial_cache.compact(base_scope, grown, stock, two, reader);
+                check(first.result.status == Status::Compacted && first.result.unknown_blocks == 1 && reader.reads == 2,
+                      "first pass keeps the unreadable block");
+                reader = {};
+                const auto second = partial_cache.compact(base_scope, grown, stock, two, reader);
+                check(second.hit == CacheHit::Tier2Chunk && second.result.status == Status::Compacted &&
+                      second.result.unknown_blocks == 0 && second.result.after == 0 && reader.reads == 1,
+                      "the next pass reads only the brick that was missing");
+                reader = {};
+                const auto third = partial_cache.compact(base_scope, grown, stock, two, reader);
+                check(third.hit == CacheHit::Tier1Exact && reader.reads == 0, "a fully resolved record is exact again");
+            }
+            // A brick proven once stays proven for the same chunk bytes, though its terrain is gone later.
+            {
+                Cache proven_cache;
+                Bytes two = header();
+                chunk(two, 64, {{1}, {1}});
+                reader = {};
+                reader.fail_read = 2;
+                (void)proven_cache.compact(base_scope, grown, stock, two, reader);
+                struct Gone : Reader { bool baked(const Brick&, Cells&) { ++reads; return false; } } gone;
+                const auto later = proven_cache.compact(base_scope, grown, stock, two, gone);
+                check(later.result.status == Status::Compacted && later.result.unknown_blocks == 1 && gone.reads == 1,
+                      "a block once proven equal to the baked terrain is not read again");
+            }
 
             // Cold Invalid (truncated) is NOT cached.
             Bytes trunc = rec;
@@ -462,19 +517,19 @@ int main() {
             const auto good = safe_cache.compact(base_scope, grown, stock, rec, reader);
             check(good.result.status == Status::Compacted && safe_cache.entry_count() == 1, "seed valid entry");
 
-            // Tier 2 with Unresolved on a modified chunk rejects AND preserves prior valid entry!
+            // A new chunk with unreadable terrain keeps its blocks and leaves the proven chunk proven.
             Bytes rec2 = rec;
             chunk(rec2, 96, {{1}, edit});
             reader = {};
             reader.fail_read = 1;
             const auto t2_unres = safe_cache.compact(base_scope, grown, stock, rec2, reader);
-            check(t2_unres.result.status == Status::Unresolved && t2_unres.result.bytes.empty(),
-                  "Tier 2 Unresolved on new chunk fails safely");
+            check(t2_unres.result.status == Status::Compacted && t2_unres.result.unknown_blocks == 1 &&
+                  t2_unres.result.unknown_chunks == 1 && t2_unres.reused_chunks == 1,
+                  "an unreadable new chunk is kept; the proven chunk is reused");
             reader = {};
             const auto still_good = safe_cache.compact(base_scope, grown, stock, rec, reader);
-            check(still_good.hit == CacheHit::Tier1Exact && still_good.result.bytes == good.result.bytes &&
-                  reader.reads == 0 && reader.decodes == 0,
-                  "Tier 2 Unresolved leaves prior valid cache entry intact");
+            check(still_good.result.status == Status::Compacted && still_good.result.bytes == good.result.bytes &&
+                  reader.reads == 0, "the record without the new chunk compacts as before, with no new reads");
 
             // Tier 2 with corrupt_decode on modified chunk rejects AND preserves prior valid entry!
             reader = {};
@@ -742,6 +797,104 @@ int main() {
                       "duplicate/truncated Tier 2 failures preserve prior valid cache entry");
             }
         }
+    }
+
+
+    // Terrain that isn't loaded costs two reads a column a record, not one a brick; a column that gave anything is read on.
+    {
+        DryColumns columns;
+        check(!columns.dry({8, 0, 8}), "an untried column is read");
+        columns.note({8, 0, 8}, false);
+        check(!columns.dry({8, 1, 8}), "one miss may be that brick's own");
+        columns.note({8, 1, 8}, false);
+        check(columns.dry({8, 2, 8}) && columns.dry({8, -1, 8}), "two misses and no hit: the rest of the column waits");
+        check(!columns.dry({9, 2, 8}) && !columns.dry({8, 2, 9}), "the columns beside it are read");
+        columns.note({9, 0, 8}, true);
+        columns.note({9, 1, 8}, false);
+        columns.note({9, 2, 8}, false);
+        columns.note({9, 3, 8}, false);
+        check(!columns.dry({9, 4, 8}), "a column that gave a brick is read on");
+        columns.note({10, 0, 8}, false);
+        columns.note({10, 1, 8}, true);
+        columns.note({10, 2, 8}, false);
+        check(!columns.dry({10, 3, 8}), "a later hit counts too");
+    }
+
+    // What one pass asks the game to load: the first missing tile of each record, and kMoreTiles more.
+    {
+        PassTiles tiles(32, 32);
+        check(tiles.of({31, 7, 0}) == tiles.of({0, 0, 31}) && tiles.of({32, 0, 0}) != tiles.of({0, 0, 0}) &&
+              tiles.of({32, 0, 0}) != tiles.of({0, 0, 32}), "a tile is 32 by 32 bricks at every height");
+        RecordReads first(tiles, true);
+        const auto at = [](int tile, int y = 0) { return Brick{tile * 32, y, 0}; };
+        check(first.may_read(at(0)), "a record's first brick is read");
+        first.note(at(0), true, true);
+        first.note(at(1), false, false);
+        check(!first.may_read(at(1, 1)) && first.may_read(at(0, 1)), "a missing tile is asked for once, a loaded one is read on");
+        int asked = 1;
+        for (int t = 2; t < 200; ++t)
+            if (first.may_read(at(t))) first.note(at(t), false, false), ++asked;
+        check(asked == 1 + int(kMoreTiles) && tiles.asked() == size_t(asked), "a pass asks for a bounded number of tiles");
+        check(first.may_read(at(0, 2)) && !first.stopped(), "loaded terrain is still read then");
+        RecordReads second(tiles, true);
+        check(second.may_read(at(300)), "a later record still asks for its own first tile");
+        second.note(at(300), false, false);
+        check(!second.may_read(at(301)) && tiles.asked() == size_t(asked) + 1, "and for no other");
+        RecordReads third(tiles, true);
+        check(third.may_read(at(1)), "a tile that was missing may have come since: the first read of a record tries it");
+        third.note(at(1), true, true);
+        check(third.may_read(at(1, 1)) && tiles.asked() == size_t(asked), "and then it is loaded for the pass");
+        // Column by column inside a loaded tile.
+        third.note({3, 0, 3}, false, true);
+        third.note({3, 1, 3}, false, true);
+        check(!third.may_read({3, 2, 3}) && third.may_read({4, 2, 3}), "a loaded tile without this column: only the column is given up");
+        RecordReads hurried(tiles, false);
+        check(!hurried.stopped() && hurried.may_read(at(0)), "without time for more a record is read as always");
+        hurried.note(at(0), true, true);
+        hurried.note(at(400), false, false);
+        check(hurried.stopped() && !hurried.may_read(at(0, 1)) && !hurried.may_read(at(401)), "up to its first missing brick");
+        PassTiles flat(0, 0);
+        check(flat.of({5, 0, 5}) != flat.of({6, 0, 5}), "an unknown tile size never divides by zero");
+        PassTiles dropped(32, 32);
+        for (uint64_t t = 0; t < kMoreTiles; ++t) {
+            check(dropped.may_ask_more(), "a tile that is loaded costs nothing");
+            dropped.note(t, true, false);
+            dropped.note(t, false, false);
+        }
+        check(!dropped.may_ask_more(), "a loaded tile the game dropped meanwhile counts when it is asked for again");
+    }
+
+    // A reader that stops: nothing proven before, the record is left at no more cost; else what was proven still goes.
+    {
+        struct Stops : Reader {
+            bool halted = false;
+            bool stopped() const { return halted; }
+            bool baked(const Brick& brick, Cells& cells) {
+                if (halted) return false;
+                if (!Reader::baked(brick, cells)) halted = true;
+                return !halted;
+            }
+        };
+        Bytes some = header(), one_left = header();
+        chunk(some, 64, {{1}, {1}, {1}});
+        chunk(one_left, 64, {{0}, {1}, {1}});
+        Cache kept;
+        const CacheScope scope{9, 0x1000, 100, 100};
+        Stops stops;
+        stops.fail_read = 2;
+        const auto left = kept.compact(scope, grown, stock, some, stops);
+        check(left.result.status == Status::Unread && left.result.bytes.empty() && stops.reads == 2 && !stops.decodes &&
+              !kept.entry_count(), "a stopped record is left as it is and not cached");
+        reader = {};
+        reader.fail_read = 2;
+        const auto part = kept.compact(scope, grown, stock, some, reader);
+        check(part.result.status == Status::Compacted && part.result.unknown_blocks == 1, "read on: one block waits");
+        chunk(some, 96, {{1}});
+        stops = {};
+        stops.fail_read = 1;
+        const auto again = kept.compact(scope, grown, stock, some, stops);
+        check(again.result.status == Status::Compacted && again.result.unknown_blocks == 2 && again.result.after == 2 && stops.reads == 1,
+              "stopped with something proven before: that still goes, the rest waits");
     }
 
     std::printf("voxel save: %d checks passed\n", checks);

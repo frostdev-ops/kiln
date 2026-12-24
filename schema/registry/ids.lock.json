@@ -8938,7 +8938,7 @@
     },
     "gameFunctions": {
       "id": 54,
-      "version": "0.1.48",
+      "version": "0.1.49",
       "since": "0.1.0",
       "history": [
         {
@@ -9087,6 +9087,9 @@
         },
         {
           "version": "0.1.48"
+        },
+        {
+          "version": "0.1.49"
         }
       ],
       "fields": {
@@ -26795,6 +26798,49 @@
           "returns": "opaquePtr",
           "returnSize": 0,
           "stackArgs": 1,
+          "tapMasks": []
+        },
+        "render.createInstance": {
+          "id": 683,
+          "since": "0.1.49",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "visuals/CreateInstance",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "renderer:opaquePtr@rcx",
+            "guid:opaquePtr@rdx",
+            "transform:opaquePtr@r8"
+          ],
+          "returns": "u32",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
+        },
+        "render.removeInstances": {
+          "id": 684,
+          "since": "0.1.49",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "visuals/RemoveInstances",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "renderer:opaquePtr@rcx",
+            "handles:opaquePtr@rdx"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
           "tapMasks": []
         }
       },

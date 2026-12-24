@@ -16,17 +16,15 @@ internal static class ItemParts
     {
         var colon = name.IndexOf(':');
         if (colon > 0)
-            return Blocks.Find(name[(colon + 1)..], name[..colon])
-                   ?? throw new BlockError(ctx.Block, path, $"no block \"{name[(colon + 1)..]}\" in mod {name[..colon]} (is it loaded before this one?)");
-        if (ctx.Mod.TryHandle(name, out var h)) return h;
-        var authored = ctx.Mod.Authored;
-        if (authored.Pending.TryGetValue(name, out var pending))
         {
-            if (!authored.Compiling.Add(name)) throw new BlockError(ctx.Block, path, $"\"{name}\" refers back to itself");
-            try { return pending(); }
-            finally { authored.Compiling.Remove(name); }
+            if (Blocks.Find(name[(colon + 1)..], name[..colon]) is { } other) return other;
+            ctx.ThrowIfLeftOut(name, path);
+            if (name[..colon] == ctx.Mod.Id && ctx.Mod.Authored.Pending.TryGetValue(name[(colon + 1)..], out var mine)) return ctx.Compile(mine, name[(colon + 1)..], path);
+            throw new BlockError(ctx.Block, path, $"no block \"{name[(colon + 1)..]}\" in mod {name[..colon]} (is it loaded before this one?)");
         }
-        return null;
+        if (ctx.Mod.TryHandle(name, out var h)) return h;
+        ctx.ThrowIfLeftOut(name, path);
+        return ctx.Mod.Authored.Pending.TryGetValue(name, out var pending) ? ctx.Compile(pending, name, path) : null;
     }
 
     /// <summary>What a part-typed field means.</summary>

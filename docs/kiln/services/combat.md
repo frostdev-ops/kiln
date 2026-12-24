@@ -104,7 +104,8 @@ Combat.SetInvulnerable(player, false);
   `Steps`). The hit applies in the engine's next hit conclusion (the same step when called in Pre); the task completes
   in the next Pre. Damage is "true damage" (armour and resistances are applied by the engine before hits are queued,
   so they do not apply to Kiln hits). `DamageOptions`: `Reaction`, `PushBack`, `Aggro`, `ForceInterrupt`, `Silent`
-  (no HitEvent: no reaction, number or credit for this hit), `NoCredit`, `Source`, `AsGameHit` (see below).
+  (no HitEvent: no reaction, number or credit for this hit), `NoCredit`, `Source`, `AsGameHit` (see below). No guard stops a
+  hit without a damage kind: `Blockable = true` and `BlockFrom` are refused here.
 - **A hit of a damage kind** (since 0.2.0-dev.33.23): `Combat.DamageOfKind(target, amount, DamageType.Poison, attacker)` is
   the game's own hit of that kind, not Kiln's true damage. Kiln.Abilities runs Kiln's small Impact program
   (`TypedHits/programs/typed_hit.kimp`) at the target, which calls the game's `applyDamage` from the attacker with the
@@ -113,19 +114,56 @@ Combat.SetInvulnerable(player, false);
   shroud: the game's armour step leaves poison and lightning as they are, [docs/re/combat.md](../../re/combat.md)
   "Damage computation"); players see the game's damage number of that kind, and the game's hit events and kill credit
   follow. The kinds are `DamageType`'s (`Cut` .. `Explosion`, the game's order). The amount is
-  the number before the target's defences: the attacker's stats do not scale it, and it cannot crit or be blocked. A
-  share of the target's maximum health is `(int)(share * Combat.GetHealth(target)!.Max)`; blocks have it built in
+  the number before the target's defences. No weapon or skill of the attacker scales it, but the game applies the attacker's
+  general damage modifiers (`DamageMod`, those against a kind of target, a hit from behind) and can make it a crit by the
+  attacker's critical chance (with `Blockable = true` neither; these docs said "cannot crit or be blocked" before 33.31, which
+  was wrong). A share of the target's maximum health is `(int)(share * Combat.GetHealth(target)!.Max)`; blocks have it built in
   ([blocks.md](../modding/blocks.md) "Share of maximum health"; `DamageBlock.MaxHealthShareFor(target)` reads what a
-  block's share adds to the next hit on a target). Of `DamageOptions`, only `Reaction` and `PushBack`
-  apply. This hit is always a game hit (`AsGameHit`): `EntityHurtEvent` handlers get it held, in the next Pre. `Silent`,
+  block's share adds to the next hit on a target). Of `DamageOptions`, only `Reaction`, `PushBack`, `Blockable` and
+  `BlockFrom` apply. This hit is always a game hit (`AsGameHit`): `EntityHurtEvent` handlers get it held, in the next Pre. `Silent`,
   `NoCredit`, `ForceInterrupt`, `Source` and `Aggro` are refused with an `ArgumentException`. The task completes
   `Applied` once the game reports the target's health change (`HealthBefore`, `HealthAfter`, `KillingBlow`; `Amount` is
   the amount asked for). It completes `Dropped` when no health changed within 90 steps (the target resisted all of it,
-  god mode, it died or left first) or the target has no health. It needs Kiln.Abilities' programs too
+  god mode, it died or left first), when the target's guard took a hit that did not ask for it (`Blocked` is true then), or when the
+  target has no health. It needs Kiln.Abilities' programs too
   (`KilnUnavailableException` without them). While the game's program registry is still loading, it throws
   `InvalidOperationException`. `Combat.Damage`, without a kind, is unchanged. Reading it back: the task's `HitResult` has the health
   change, and the `EntityDamagedEvent` of the hit has what each kind took after the target's defences
   (`e.DamageByType[DamageType.Poison]`; `e.ProgramId` is Kiln's typed-hit program).
+- **A hit a shield can block** (`DamageOptions.Blockable`, since 0.2.0-dev.33.31). The guard is the game's own: a player or
+  creature that holds its guard towards where the blow comes from loses stamina instead of health, as against an enemy's
+  blow.
+
+  ```csharp
+  if (!Capabilities.Is("kiln.combat")) return;
+  var bite = await Combat.DamageOfKind(player, 40, DamageType.Blunt, creature, new DamageOptions { Blockable = true });
+  if (bite.Blocked) { /* the shield took it: health unchanged */ }
+
+  // the tail comes down from behind: say where from
+  _ = await Combat.DamageOfKind(player, 40, DamageType.Blunt, creature,
+      new DamageOptions { Blockable = true, BlockFrom = tailPosition });
+  ```
+
+  | `Blockable` | what the guard does | the hit |
+  |---|---|---|
+  | `true` | the game checks it from the attacker, or from `BlockFrom` | a melee hit (triggers on melee hits see it); cannot crit, no damage modifier of the attacker |
+  | `false` | nothing: no guard stops it | no melee, ranged or magic hit; the attacker's modifiers and crit count |
+  | unset | the game checks it from the attacker (as it did before 33.31) | the same |
+
+  - `BlockFrom` is the place the blow comes from, when that is not where the attacker stands, or when there is no
+    attacker. Only its direction from the target seen from above counts for the guard, so name a place to the side the blow
+    comes from (straight above has no direction: no guard counts). A blockable hit needs an attacker or a `BlockFrom`. When the
+    attacker is gone by then and no place is named, the hit lands without a guard check and `kiln.log` says so once.
+  - The guard covers 80 degrees to each side of where the target faces: for a player where they aim, for a creature where it
+    looks. Kill credit, threat and the hit's `Attacker` stay the attacker's, whatever `BlockFrom` says; the push-back comes from
+    `BlockFrom`.
+  - A blocked hit has `HitResult.Blocked` true (`Flags` is `HitFlags.Blocked`) and the health unchanged, a step or two later. It is
+    `Applied` with `Blockable = true`; with `Blockable` unset it is `Dropped`, as before 33.31. Like the game's own
+    blocked hits it raises no `EntityHurtEvent` and no `EntityDamagedEvent`. A guard that breaks takes the hit too; the
+    answer does not say that it broke.
+  - **Parry.** A parry in the game is something the defending player does to an attacker, not a check on the attacker's hit,
+    so a hit cannot be made parryable and the answer has no word for it.
+  - Read from the game's code ([docs/re/combat.md](../../re/combat.md) "Block and parry"); not yet seen in a running game.
 - **Kill credit.** The game gives a death's XP to the target's `ExperienceSource.lastHitPlayerId`: the last player whose
   hit landed (or whose summon or guard hit it), not whoever lands the killing blow. A hit with no attacker leaves it as
   it is, so `Kill(target)` alone still credits a player who hit the target earlier. `NoCredit` clears it first: with no
@@ -537,10 +575,51 @@ also holds the record the same swing made on the creature's body, and the engine
 would without a filter (held record by record, the body's record applied alone and the weak spot's was then skipped as
 a repeat: no event, and the smaller damage). The lab cannot aim a swing at a weak spot and Kiln's own hits always have
 the target as their root target, so `native/services/combat/tests/hold_test.cpp` is the proof of this. Repeat hits of an impact that already hit
-the target (which the engine skips) are not reported (`CombatStatus.RepeatHits`). A target in god mode
-(`SetInvulnerable`) is the exception: kiln.combat drops the hit before the game records that the impact touched it, so a
-swing that stays on it is reported again in each step (lab: one sword swing, impact `0x01000002`, four hurt events in
-steps 462 to 465 on an invulnerable Vukah, one event on the same Vukah out of god mode); count by `ImpactId` there.
+the target (which the engine skips) are not reported (`CombatStatus.RepeatHits`). A hit that does not land is the
+exception: the game records that an impact touched a target only when it applies the hit, so a canceled hit (or one on a
+target in god mode, `SetInvulnerable`) is offered again in each step the swing stays on it (lab: one sword swing, impact
+`0x01000002`, four hurt events in steps 462 to 465 on an invulnerable Vukah, one event on the same Vukah out of god mode).
+Since 0.2.0-dev.33.31 `EntityHurtEvent.IsRepeat` marks those offers. A hit you let through, changed or not, is not made
+again: while it waits its step, kiln.combat answers the game's "already hit?" question for it (since 0.2.0-dev.33.31;
+before, an attack that hits each target once but leaves that to its own filter, such as each tick of Ball Lightning, made
+it a second time and both landed).
+
+**If your mod counts hits or damage** (since 0.2.0-dev.33.31; read from the game's code and tested on a stand-in, not yet seen
+in a running game):
+
+- Such an attack gives one `EntityHurtEvent`, not two, and deals its damage once, as it does without any mod. A mod that threw
+  the second one away itself no longer needs to; comparing `ImpactId` and `Target` still works.
+- Two blows stay two: another `ImpactId`, another target of the same blow, damage over time and each tick of a zone are hits
+  of their own, also while an earlier one waits.
+- A blow on a weak spot counts for the whole creature. A piece of armour with health of its own keeps it: when the same swing
+  reaches the body in a later step, that is a second hit, with a handler or without.
+- While a hurt, heal or knockback handler listens, each tick of a zone comes one server step later after the one before: the
+  game counts the wait from when a tick is applied, and a held one is applied a step late.
+
+**One blow, offered again (`IsRepeat`, since 0.2.0-dev.33.31).** False the first time a blow (one `ImpactId` on one
+`Target`) is offered; true when it comes again because it did not land: a handler canceled it, or the target is in god mode. A
+repeat still applies unless you cancel it too:
+
+```csharp
+Events.On<EntityHurtEvent>(e =>
+{
+    if (e.Target != rider) return;
+    e.Cancel();                  // every time, or the repeat lands
+    if (e.IsRepeat) return;
+    Log.Info($"one bite of {e.Amount} on the rider");   // once for the blow
+});
+```
+
+- **Ending a blow: `e.Amount = 0` without `Cancel()`.** The game applies a hit of 0 and counts the target as hit, so it does not
+  make the blow again. The hit's reaction and push-back still come: cancel `EntityKnockbackEvent` for those. (Read from the
+  game's code, not yet seen in a running game.)
+- Kiln remembers a blow for two steps after its last offer: the game offers a lasting one in every step. Damage over time that
+  strikes from the same impact after a pause (90 ms and more in the game's programs) is a new blow each time.
+- A zone spell, or one of the few creature attacks that strike again on a timer, is offered in every step while you cancel it,
+  so its later strikes are marked too. With `Amount = 0` they are not.
+- A hit Kiln drops for another rule (a sheltered player, a civilian villager, a pet's target rule) is not marked. While the blow
+  lasts it is offered every other step; before 0.2.0-dev.33.31 in every step.
+- `Combat.Damage` hits are never marked. A creature's ordinary swing is one blow per strike.
 
 **Knockback, falls and regeneration.** A knockback event comes from the same one-step hold as the hurt
 event (subscribing to `EntityKnockbackEvent` alone turns the hold on). Fall damage never was a hit: the game's
@@ -1440,7 +1519,8 @@ Combat.OnDamageCalculated((ref DamageCalculation hit) =>
 - **Zone ticks in `EntityHurtEvent`.** Every landed tick of a zone spell raises `EntityHurtEvent` once (since
   0.2.0-dev.32.9; before, only the first tick did and the later ones lowered health unreported). Repeats are judged in
   their own step (left to the game), and a held hit that a Pre finds to be a repeat is dropped as the game would have, so
-  every tick that lands is reported once.
+  every tick that lands is reported once. Since 0.2.0-dev.33.31 this also holds for zones that leave "once per target" to
+  their own filter (Ball Lightning): before, each of their ticks could land and be reported twice.
 - **Matching the hit's events.** `ImpactId` and `Target` are the hit's own: the `EntityHurtEvent` of the same hit carries
   them, with the amount the handlers set. So a mod that wants the base or the crit factor in its hurt handler takes them
   here; per-type amounts are also available directly as `EntityHurtEvent.DamageByType`.

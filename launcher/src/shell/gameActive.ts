@@ -62,8 +62,10 @@ export interface GameActiveController {
    *  accepted, false if ignored (stale ifEpoch or non-client). */
   setRunning: (gameId: string, isRunning: boolean, opts?: { flush?: boolean; ifEpoch?: number }) => boolean;
   /** Records an explicit kiln://game "stopped" event: clears running and any pending launch for that game, holding the
-   *  exit grace if a game run or pending launch was active. */
-  noteStopped: (gameId: string) => void;
+   *  exit grace if a game run or pending launch was active. False when it is late, of a run from before the last beginLaunch
+   *  (the watcher copies a run's saves before it says "stopped", and a status read can say sooner that it is gone, so
+   *  Play can be pressed in between): the start under way, and its pending wait, stay as they are. */
+  noteStopped: (gameId: string) => boolean;
   /** Syncs known client installs (pruning removed ones) and non-client installs (e.g. dedicated servers, which never
    *  tear down the hearth fire and are immediately purged if seen before game_list resolved). */
   syncKnownClients: (clientIds: readonly string[], nonClientIds?: readonly string[]) => void;
@@ -82,6 +84,10 @@ export function createGameActiveController(opts: GameActiveOptions = {}): GameAc
   const holds = new Map<number, string>();
   const pending = new Map<string, number>();
   const running = new Set<string>();
+  // runs heard of whose "stopped" has not come yet; and games started again (beginLaunch) before it came: their next
+  // "stopped" is that earlier run's, unless the new run is heard of first (then the earlier one's never comes)
+  const stopDue = new Set<string>();
+  const lateStop = new Set<string>();
   // Independent per-game ordering watermarks driven by a single monotonic sequence:
   // - runEpochs tracks running/stopped/install-removal/non-client transitions (guards setRunning).
   // - launchEpochs tracks launch/pending/clearPending transitions as well as running/stop/removal transitions
@@ -206,6 +212,7 @@ export function createGameActiveController(opts: GameActiveOptions = {}): GameAc
       }
       const token = ++nextToken;
       if (gameId) bumpLaunch(gameId);
+      if (stopDue.has(gameId)) lateStop.add(gameId);
       holds.set(token, gameId);
       cancelGrace();
       sync(callOpts?.flush !== false);
@@ -250,6 +257,8 @@ export function createGameActiveController(opts: GameActiveOptions = {}): GameAc
         if (!running.has(gameId) || callOpts?.ifEpoch === undefined) bumpBoth(gameId);
         cancelGrace();
         running.add(gameId);
+        stopDue.add(gameId);
+        lateStop.delete(gameId);
         if (pending.delete(gameId)) reschedulePendingTimer();
         sync(callOpts?.flush === true);
         return true;
@@ -266,7 +275,9 @@ export function createGameActiveController(opts: GameActiveOptions = {}): GameAc
       return true;
     },
     noteStopped: (gameId) => {
-      if (!gameId || knownNonClients.has(gameId)) return;
+      if (!gameId || knownNonClients.has(gameId)) return false;
+      stopDue.delete(gameId);
+      if (lateStop.delete(gameId)) { bumpRun(gameId); return false; }
       bumpBoth(gameId);
       const wasRunning = running.delete(gameId);
       const wasPending = pending.delete(gameId);
@@ -278,6 +289,7 @@ export function createGameActiveController(opts: GameActiveOptions = {}): GameAc
       } else {
         sync(false);
       }
+      return true;
     },
     syncKnownClients: (clientIds, nonClientIds) => {
       const nextSet = new Set(clientIds);
@@ -320,6 +332,8 @@ export function createGameActiveController(opts: GameActiveOptions = {}): GameAc
         for (const prev of knownClients) {
           if (nextSet.has(prev)) continue;
           bumpBoth(prev);
+          stopDue.delete(prev);
+          lateStop.delete(prev);
           if (running.delete(prev)) {
             droppedRunning = true;
             lastDroppedRunning = prev;
@@ -341,6 +355,8 @@ export function createGameActiveController(opts: GameActiveOptions = {}): GameAc
       holds.clear();
       pending.clear();
       running.clear();
+      stopDue.clear();
+      lateStop.clear();
       epochSeq = 0;
       runEpochs.clear();
       launchEpochs.clear();
@@ -363,7 +379,11 @@ export const beginGameFireHold = (gameId: string) => gameActive.beginLaunch(game
 export const markGameLaunchPending = (gameId: string, remainingMs?: number, opts?: { flush?: boolean; ifEpoch?: number }) => gameActive.markPending(gameId, remainingMs, opts);
 export const clearGameLaunchPending = (gameId: string, opts?: { ifEpoch?: number }) => gameActive.clearPending(gameId, opts);
 export const noteGameRunning = (gameId: string, isRunning: boolean, opts?: { flush?: boolean; ifEpoch?: number }) => gameActive.setRunning(gameId, isRunning, opts);
-export const noteGameStopped = (gameId: string) => gameActive.noteStopped(gameId);
+const stopListeners = new Set<(gameId: string) => void>();
+/** Calls `fn` for each client game the backend says has gone (kiln://game "stopped"), but not for a late stop of a run
+ *  from before the last Play (GameActiveController.noteStopped). */
+export const onGameStopped = (fn: (gameId: string) => void) => { stopListeners.add(fn); };
+export const noteGameStopped = (gameId: string) => { if (gameActive.noteStopped(gameId)) stopListeners.forEach((fn) => fn(gameId)); };
 export const syncKnownClientGames = (clientIds: readonly string[], nonClientIds?: readonly string[]) => gameActive.syncKnownClients(clientIds, nonClientIds);
 export const isGameActive = () => gameActive.isActive();
 

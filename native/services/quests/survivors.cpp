@@ -571,7 +571,7 @@ void step_recruit(Req& r, uint64_t now, uint64_t step) {
             r.stage = 3;
         } else if (past(r, now)) {
             return fail(r, KILN_SURV_TIMED_OUT, "Deadline: the registry did not confirm the unlock in time");
-        } else if (now - r.confirm_ms > 10000 || step - r.confirm_step > 180) {
+        } else if (now - r.confirm_ms > 10000 && step - r.confirm_step > 180) {  // 10 s, and steps in which it could
             return fail(r, KILN_SURV_REFUSED, "RegistryConfirmationTimeout: the NPC registry did not follow the unlock");
         } else {
             return;

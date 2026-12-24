@@ -142,7 +142,7 @@ for this pet; the down itself cannot be refused. `PetDownedEvent` comes only aft
   preview body is prepared (invulnerable, harmless), the cost is taken exactly once, and only then is the pet Ready and
   Live. A channel cut by a logout or an unload once its debit was submitted waits for the exact receipt and answers
   `CanceledCostCommitted` with it. When the server world ends meanwhile, the answer is `WorldEnded`, also with that
-  receipt (`Costs` empty: nothing was taken); the pet stays downed. The wait is at most 600 steps: a cost with no receipt by
+  receipt (`Costs` empty: nothing was taken); the pet stays downed. The wait is at most 25 s: a cost with no receipt by
   then (a hosting client back in its menu settles none until it hosts a world again) is answered as not known, with an
   uncertain receipt that holds the debit's `RequestId`; an `ItemCostSettledEvent` of that id still tells what it did when it
   settles later. The cost goes through the exact-cost adapter

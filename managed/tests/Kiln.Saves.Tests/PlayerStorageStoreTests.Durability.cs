@@ -57,6 +57,23 @@ public sealed partial class PlayerStorageStoreTests
         InstanceHarness.Written();
     }
 
+    // The storage tests share one character, and a storage that reaches the disk late goes to a visit that has ended.
+    [Fact]
+    public void A_visit_closed_in_an_earlier_test_is_not_a_leaver_in_the_next_one()
+    {
+        CharacterKey character;
+        using (new InstanceHarness())
+        using (var hosted = new HostedSession())
+        {
+            character = hosted.Character;
+            hosted.Session.GetType().GetField("LastSent", Hidden)!.SetValue(hosted.Session, 1L);  // only a visit that sent something is kept
+            typeof(CharacterSync).GetMethod("Close", Hidden)!.Invoke(null, [hosted.Session]);
+            Assert.True(CharacterSync.HasLeft(character));
+        }
+        using var next = new InstanceHarness();
+        Assert.False(CharacterSync.HasLeft(character));
+    }
+
     [Fact]
     public void A_world_write_ahead_of_a_slow_writer_is_a_delay_warned_once_summed_up_and_its_catch_up_said()
     {

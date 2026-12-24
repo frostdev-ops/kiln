@@ -90,9 +90,10 @@ int main(){
     resolve_base_release=true;core.refresh_resolution();
     check(kb::block_base_brick(123,brick,voxels)==1 && voxels[0]==0x8002 && voxels[511]==0x8002,"uniform baked brick copied");
     check(lock_count==0 && releases==1,"loader reference and world lock both released");
-    ready=false;check(kb::block_base_brick(123,brick,voxels)==0 && lock_count==0 && releases==2,"unready column unknown with balanced release");ready=true;
+    bool tile=true;
+    ready=false;check(kb::block_base_brick(123,brick,voxels,0,&tile)==0 && !tile && lock_count==0 && releases==2,"unready column unknown with balanced release");ready=true;
     found=false;column_present=false;
-    check(kb::block_base_brick(123,brick,voxels)==0 && lock_count==0 && releases==3,"ready tile without column is unknown");
+    check(kb::block_base_brick(123,brick,voxels,0,&tile)==0 && tile && lock_count==0 && releases==3,"ready tile without column is unknown, and told apart from a tile that isn't loaded");
     column_present=true;payload_present=false;
     check(kb::block_base_brick(123,brick,voxels)==0 && lock_count==0 && releases==4,"truncated column controls are unknown");
     payload_present=true;payload_bytes=0;column_height=0;
@@ -124,8 +125,8 @@ int main(){
     check(kb::block_damage_apply(123,INT64_MAX-20000000000LL,30,c,128,&d),"native damage expiry last safe timestamp accepted");
     acq_mode=1;
     check(kb::block_base_brick(123,brick,voxels)==0 && lock_count==0,"non-fault acquire error returns unknown (0) without latching provenance fault");
-    acq_mode=2;
-    check(kb::block_base_brick(123,brick,voxels)==-1 && lock_count==0,"faulted acquire returns -1 to latch provenance fault");
+    acq_mode=2;tile=true;
+    check(kb::block_base_brick(123,brick,voxels,0,&tile)==-1 && !tile && lock_count==0,"faulted acquire returns -1 to latch provenance fault");
     acq_mode=0;
     gf::bind(nullptr);
     check(kb::block_base_brick(123,brick,voxels)==0 && lock_count==0,"unbound gameFunctions refuses");

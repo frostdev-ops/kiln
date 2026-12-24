@@ -95,6 +95,14 @@ public readonly record struct RideSeat(
     /// <summary>Who steers from the first step on. <see cref="RideSeats.SetDrive"/> changes it. Since 0.2.0-dev.33.28.</summary>
     [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
     public RideDrive Drive { get; init; } = RideDrive.Seat;
+
+    /// <summary>The rider strikes with their weapon as on the ground. Off (the default) they count as falling, as anybody in a
+    /// seat does: the game takes one blow or skill of a blade from them and no other until they stand, and a held attack key
+    /// gives the move for the air instead of the heavy blow. They don't land, take steps or leave the seat by it. For a weapon's
+    /// own skill they still count as in the air, so a leap stays out, and the others work each time. Bows and staves are fired as
+    /// ever; a wand gives its heavy spell for a held key. A player whose game has an older Kiln, or none, keeps today's blows.
+    /// Since 0.2.0-dev.33.31.</summary>
+    public bool GroundBlows { get; init; }
 }
 
 /// <summary>Identifies one ride of one body generation in a server world.</summary>
@@ -231,4 +239,8 @@ public readonly record struct RideSnapshot(
     /// 0.2.0-dev.33.28.</summary>
     [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
     public FlightPhase FlightPhase { get; init; }
+
+    /// <summary>The seat has its rider strike as on the ground (<see cref="RideSeat.GroundBlows"/>). Since
+    /// 0.2.0-dev.33.31.</summary>
+    public bool GroundBlows { get; init; }
 }

@@ -479,6 +479,19 @@ them (dev.27, `shell/cook.ts`, `cook_plan` / `cook_run`, `kiln_manage::cook`; in
   that cook made (its receipt in `kiln/state/cook-receipts` says). That rule is one function, `cook::needs_cook`; the
   record it reads is the game's `kiln/state/cooked.json`. A vanilla start and "play once" do not cook; "play once" with
   another profile still makes the game data for its OnBoot mods (below).
+- **One cook of a game at a time** (0.2.0-dev.33.31, `kiln_manage::cook_turn`). A `cook_run` asked for while another one
+  of the same game runs (Play during a "Cook again", "Cook again" during Play's cook) does not fail on the game's lock: it
+  waits, shows the running cook's progress, gets its result and cooks only what is left (a mod that failed there is not
+  tried again at once; "Cook again" answers with its own mod only, with the running cook's result when that just made
+  it). A waiting Play goes before a waiting "Cook again", which also waits from a Play being pressed until Steam was
+  asked. `boot_snapshot_run` (play once) and the Kiln install a start needs first (a part a mod asks for, the launcher's
+  own Kiln after a test build: `runtime_install` with `forStart`) wait the same way; an install the player asks for by
+  itself is refused after ten seconds, as before. While another program holds the lock (kilnctl, `kiln cook`, a second
+  launcher) the task says "Waiting for the launcher's other work" at once and tries again until the lock is free or the
+  task is canceled. A Cancel while Play waits cancels that start, and the cook that runs goes on; once Play's own cook
+  runs, a Cancel stops that cook and the start goes on, as before. A game updated during the wait is cooked for the build
+  it has then. "Cook again" on a mod whose cook is current cooks nothing
+  on that press: the notice says so, and its "Cook anyway" cooks it.
 - **The game data for OnBoot mods** (dev.28, `kiln_manage::boot_snapshot`, `shell/bootSnapshot.ts`): Play's
   `cook_run` then makes the snapshot of the game's data that `Mod.OnBoot` reads, when an enabled Kiln mod of the start
   has `"boot": true` or `"required"` in its kiln.mod.json (a server leaves out client-only mods). Once per game build:

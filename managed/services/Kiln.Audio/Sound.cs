@@ -239,7 +239,8 @@ public static unsafe class Sound
     /// <summary>A positional sound that follows <paramref name="entity"/> (client: a client-world entity; on a host the
     /// ids equal the server's). It stops when the entity is gone. Server: relayed with the entity's id and position;
     /// a client follows its entity of the same id when that one is within 10 m of the sent position, else plays at the
-    /// position (see docs/kiln/services/audio.md "Entity ids").</summary>
+    /// position (see docs/kiln/services/audio.md "Entity ids"). Since 0.2.0-dev.33.31, on a body moving at 20 m/s or more, the 10 m grow
+    /// by half a second of its travel, and a sound that doesn't loop also goes to the clients it reaches within four seconds.</summary>
     /// <seealso cref="VolumeOf"/>
     public static SoundHandle PlayOn(SoundId cue, EntityId entity, float volume = 1f)
     {

@@ -443,11 +443,39 @@ public sealed unsafe class PoseInputTests
         {
             (new PlayerAnimPose("seat") { Clip = "sit", Loop = false }, ",\"loop\":false}}"),
             (new PlayerAnimPose("seat") { Clip = "sit", Timed = true }, ",\"timed\":true}}"),
+            (new PlayerAnimPose("seat") { Clip = "sit", Sync = false }, "}}"),
         })
         {
             Assert.Equal(PlayerAnimStateStatus.Pending, Declare(kiln, mod, pose).Status);
             Assert.EndsWith("\"blendIn\":0.15" + tail, _json);
         }
+    });
+
+    // The native side reads this text in test_service.cpp and puts the graph its player-states.json twin puts.
+    [Fact]
+    public void A_synced_pose_is_written_as_the_file_writes_it() => Run((kiln, mod) =>
+    {
+        Assert.Equal(PlayerAnimStateStatus.Pending, Declare(kiln, mod, new PlayerAnimPose("walk") { Clip = "x", Sync = true }).Status);
+        Assert.Equal("{\"mod\":\"sway-mod\",\"generation\":7,\"name\":\"walk\",\"pose\":{\"clip\":\"x\",\"like\":\"SM_Main/Parry_FullBody\"," +
+            "\"kind\":\"pose\",\"blendIn\":0,\"sync\":true}}", _json);
+    });
+
+    [Fact]
+    public void Only_a_synced_pose_has_no_fade_of_its_own()
+    {
+        var walk = new PlayerAnimPose("walk") { Clip = "x" };
+        Assert.Equal(0.15f, walk.BlendIn);
+        Assert.Equal(0f, (walk with { Sync = true }).BlendIn);
+        Assert.Equal(0.15f, new PlayerAnimPose("walk") { BlendIn = 0.15f, Sync = true }.BlendIn); // what the author says counts,
+        Assert.Equal(0.05f, new PlayerAnimPose("walk") { Sync = true, BlendIn = 0.05f }.BlendIn); // in either order
+        Assert.Equal(0.3f, (walk with { BlendIn = 0.3f, Sync = false }).BlendIn);
+    }
+
+    [Fact]
+    public void A_state_says_whether_it_begins_in_the_stride() => Run((kiln, mod) =>
+    {
+        Assert.False(PlayerAnimStates.Find(ModId, "seat")!.Sync);
+        Assert.True(PlayerAnimStates.Find(ModId, "walk-synced")!.Sync);
     });
 
     [Fact]
@@ -581,6 +609,7 @@ public sealed unsafe class PoseInputTests
         state->Kind = (uint)PlayerAnimStateKind.Pose;
         *(Str*)((byte*)state + 32) = mod;
         *(Str*)((byte*)state + 48) = name;
+        if (Encoding.UTF8.GetString(name.Ptr, (int)name.Len) == "walk-synced") state->Sync = 1;
         return 0;
     }
 

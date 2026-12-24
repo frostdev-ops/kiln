@@ -2,8 +2,9 @@
 //! A double-click starts the launcher with the file (Windows `"<launcher>" "%1"`, the NSIS installer's association;
 //! Linux `Exec=... %f`, the deb's and the AppImage's entries): this start keeps it in memory for its own window or,
 //! when a launcher already runs (crate::instance), puts it into that one's inbox (`<data>/mod-file-inbox/`). Either way
-//! the window takes it with [`mod_package_files`] (shell/drop.tsx, every second) and hands it to the same flow as a
-//! drop onto the window. Readers take a queued file through one `Claim`, so exactly one of them has it.
+//! the watcher sees it waiting ([`pending`]) and says so (`kiln://mod-files`), and the window takes it with
+//! [`mod_package_files`] (shell/drop.tsx, also once when it opens) and hands it to the same flow as a drop onto the
+//! window. Readers take a queued file through one `Claim`, so exactly one of them has it.
 use kiln_manage::{Error, paths::DataDirs};
 use std::{path::{Path, PathBuf}, sync::Mutex};
 static HELD: Mutex<Vec<String>> = Mutex::new(Vec::new());
@@ -138,6 +139,16 @@ fn clear_stale(p: &Path) {
     if std::fs::symlink_metadata(p).is_ok_and(|m| stale(&m)) { let _ = std::fs::remove_file(p); }
 }
 
+/// Whether a file waits for the window: one this start holds, or one queued in the inbox. The watcher asks each second:
+/// one listing of a folder that is mostly not there.
+pub(crate) fn pending() -> bool {
+    !HELD.lock().unwrap().is_empty() || crate::state::dirs().is_ok_and(|d| queued(&d))
+}
+
+fn queued(d: &DataDirs) -> bool {
+    std::fs::read_dir(inbox(d)).into_iter().flatten().flatten().any(|e| e.path().extension().is_some_and(|x| x == "json"))
+}
+
 fn take_pending(d: &DataDirs, held: &Mutex<Vec<String>>) -> Result<Vec<String>, Error> {
     let queued = take_inbox(d)?; // a refused inbox must not discard this start's held file
     let mut out = std::mem::take(&mut *held.lock().unwrap());
@@ -157,6 +168,20 @@ pub async fn mod_package_files() -> Result<Vec<String>, Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// What the watcher asks each second: only a queued file counts, not a claim or a half-read one left behind.
+    #[test]
+    fn a_queued_file_is_seen_and_leftovers_are_not() {
+        let tmp = kiln_manage::library::TempDir::new(&std::env::temp_dir(), "mod-files-pending").unwrap();
+        let d = DataDirs::at(tmp.path().to_path_buf());
+        assert!(!queued(&d), "no inbox yet");
+        std::fs::create_dir_all(inbox(&d)).unwrap();
+        for left in ["a.claim", "b.reading", "c.kiln-tmp"] {
+            std::fs::write(inbox(&d).join(left), b"").unwrap();
+        }
+        assert!(!queued(&d));
+        queue(&d, "/tmp/horse.kiln").unwrap();
+        assert!(queued(&d));
+    }
     #[test]
     fn file_arguments_keep_mods_and_modpacks_distinct_and_reject_options() {
         let args = |xs: &[&str]| xs.iter().map(|s| s.to_string()).collect::<Vec<_>>();

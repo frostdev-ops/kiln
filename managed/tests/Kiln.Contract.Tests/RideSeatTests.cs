@@ -5,7 +5,7 @@ using Xunit;
 
 namespace Kiln.ContractTests;
 
-public sealed class RideSeatTests
+public sealed partial class RideSeatTests
 {
     [Fact]
     public void SeatTargetDefaultsToRootAndExplicitPointsRequireRiderQualification()
@@ -121,6 +121,9 @@ public sealed class RideSeatTests
         public int Drives { get; private set; }
         public int ValidateCalls { get; private set; }
         public bool SameRider(IRideBinding other) => other.Candidate.Rider == Candidate.Rider;
+        public System.Numerics.Vector3? RiderSize { get; set; }
+        public bool GroundBlows { get; set; }
+        public bool? RiderStays { get; set; } = true;
         public RideReason Validate(bool checkRange)
         {
             ValidateCalls++;

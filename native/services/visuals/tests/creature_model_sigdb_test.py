@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Real-binary qualification of kiln.visuals' creature model change (visuals.creature_model and
-visuals.creature_model_loading) on every archived client build.
+"""Real-binary qualification of kiln.visuals' creature model change (visuals.creature_model,
+visuals.creature_model_loading and visuals.creature_model_static) on every archived client build.
 
 1. tools/sigport/sigdb_check.py --fptool: every symbol resolves, every captured field has the value read from the
    game's code, the second tap's site contract matches, and it sits exactly where attachment hiding does.
 2. Breaking one pattern turns off only the feature that needs it: the loading fields only the wait for the load, the
-   tap or the jump target only the model change (attachment hiding stays).
+   tap or the jump target only the model change (attachment hiding stays), the create, remove or flag function only
+   the change of a creature that is drawn once (the drawing program's creatures keep changing).
 """
 
 from __future__ import annotations
@@ -41,6 +42,8 @@ CONSTANTS = {
     "visuals/drm.component": 0x78,
     "visuals/drm.scene": 0xE0,  # a signed byte: [rbp-0x20]
     "visuals/inst.model": 0x108,
+    "visuals/inst.transform": 0x38,  # the current one; the previous frame's is at 0
+    "visuals/inst.unanimated": 0x13C,
     "visuals/model.guid": 0x18,
     "visuals/model.ready": 0x14,
     "visuals/scene.models": 0x18,
@@ -54,7 +57,8 @@ CONSTANTS = {
     "visuals/meshes.waiting": 0x200,
     "visuals/meshes.error": 0x14,
 }
-FEATURES = ("visuals.creature_model", "visuals.creature_model_loading", "visuals.attachment_draw")
+MODEL_FEATURES = ("visuals.creature_model", "visuals.creature_model_loading", "visuals.creature_model_static")
+FEATURES = (*MODEL_FEATURES, "visuals.attachment_draw")
 
 
 def ensure_fptool() -> Path:
@@ -98,7 +102,7 @@ def main() -> int:
         got_sha = hashlib.sha256(exe.read_bytes()).hexdigest()
         assert got_sha == sha, f"{exe}: sha256 {got_sha} != {sha}"
         report = check(fptool, DEFS, exe)
-        for feature in ("visuals.creature_model", "visuals.creature_model_loading"):
+        for feature in MODEL_FEATURES:
             for symbol in sigsides.merged(DEFS)["features"][feature]["symbols"]:
                 assert report["symbols"].get(symbol, {}).get("ok"), f"{build}: {symbol}: {report['symbols'].get(symbol)}"
         for name, want in {**CONSTANTS, "outline/scene.renderer": renderer}.items():
@@ -112,6 +116,10 @@ def main() -> int:
         assert at == report["symbols"]["visuals/AttachmentHideCall"]["rva"], f"{build}: the two taps are apart"
         jump = report["symbols"]["visuals/ModelChanged"]["rva"]
         assert 0 < at - jump < 0x100, f"{build}: ModelChanged {jump:#x} isn't just before the tap {at:#x}"
+        # create and remove are the functions that take and give back an instance's model reference
+        create, remove = (report["symbols"][f"visuals/{n}Instance{s}"]["rva"] for n, s in (("Create", ""), ("Remove", "s")))
+        for inner, outer in (("visuals/ModelCreate", create), ("visuals/ModelDestroy", remove)):
+            assert 0 < report["symbols"][inner]["rva"] - outer < 0x400, f"{build}: {inner} isn't inside {outer:#x}"
         tested += 1
         print(f"PASS client {build}: tap {at:#x}, jump {jump:#x}")
     assert tested, "no client binary on disk"
@@ -124,6 +132,10 @@ def main() -> int:
             off = broken(fptool, latest, symbol)
             assert not off["visuals.creature_model"], f"breaking {symbol} left the model change on"
             assert off["visuals.attachment_draw"], f"breaking {symbol} turned attachment hiding off"
+        for symbol in ("visuals/CreateInstance", "visuals/RemoveInstances", "visuals/SetUnanimated"):
+            off = broken(fptool, latest, symbol)
+            assert not off["visuals.creature_model_static"], f"breaking {symbol} left drawn-once creatures on"
+            assert off["visuals.creature_model"] and off["visuals.attachment_draw"], f"breaking {symbol} turned more off"
         print("PASS mutations")
     print(f"creature_model_sigdb_test: PASS ({tested} client builds)")
     return 0

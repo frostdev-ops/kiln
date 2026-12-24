@@ -103,12 +103,18 @@ test("Cook again in a mod's menu cooks that mod, and says so or says why not", a
   await page.keyboard.press("Escape");
   await row(page, "New Items").getByLabel("More for New Items").click();
   await page.getByRole("menuitem", { name: "Cook again" }).click();
+  // its cook is current: one press says so and cooks nothing; "Cook anyway" does
+  const current = page.locator(".k-toast", { hasText: "New Items is already cooked" });
+  await expect(current).toBeVisible();
+  expect((await calls(page)).filter((c) => c === "cook_run").length).toBe(0);
+  await current.getByRole("button", { name: "Cook anyway" }).click();
   await expect(page.locator(".k-toast", { hasText: "New Items cooked" })).toBeVisible();
   expect((await calls(page)).filter((c) => c === "cook_run").length).toBe(1);
   // and when the tools refuse: the mod's name, the tools' words, and that the game still runs it without them
   await setCook(page, "new-items", { fails: TOOL_TEXT });
   await row(page, "New Items").getByLabel("More for New Items").click();
   await page.getByRole("menuitem", { name: "Cook again" }).click();
+  await current.getByRole("button", { name: "Cook anyway" }).click();
   const notice = page.locator(".k-toast", { hasText: "New Items was not cooked" });
   await expect(notice).toBeVisible();
   const showAll = notice.getByRole("button", { name: "Show all" });
@@ -320,12 +326,20 @@ test.describe("in the Deck view", () => {
     await mods.locator('[data-deck-id="mod-kiln-new-items"]').focus();
     await expect(page.locator('.deck-hint[data-hint="y"]')).toContainText("Cook again");
     await pad("y");
+    // its cook is current: the notice says so, and its first button cooks it all the same
+    const current = page.getByRole("dialog").filter({ hasText: "New Items is already cooked" });
+    await expect(current).toBeVisible({ timeout: 10_000 });
+    expect((await calls(page)).filter((c) => c === "cook_run").length).toBe(0);
+    await current.getByRole("button", { name: "Cook anyway" }).focus();
+    await pad("a");
     await expect(page.locator(".deck-toast, .k-toast", { hasText: "New Items cooked" }).first()).toBeVisible({ timeout: 10_000 });
     expect((await calls(page)).filter((c) => c === "cook_run").length).toBe(1);
     // the tools refuse: the notice names the mod with their words, on the screen, and B closes it
     await setCook(page, "new-items", { fails: TOOL_TEXT });
     await mods.locator('[data-deck-id="mod-kiln-new-items"]').focus();
     await pad("y");
+    await current.getByRole("button", { name: "Cook anyway" }).focus();
+    await pad("a");
     const notice = page.getByRole("dialog").filter({ hasText: "New Items was not cooked" });
     await expect(notice).toBeVisible({ timeout: 10_000 });
     await expect(notice).toContainText("is not in enshrouded.kfc (game update or wrong side?)");

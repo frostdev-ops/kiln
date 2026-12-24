@@ -17,6 +17,7 @@
 // components marked, the costs counted in the payers and taken on one inventory transaction of the program's own,
 // counted again after the commit, and only then the write: all or nothing.
 #include "gear.h"
+#include "../play_clock.h"
 
 #include <windows.h>
 #include <malloc.h>
@@ -81,7 +82,7 @@ constexpr const char* kProgram = "kiln_items_gear";
 constexpr const char* kFeature = "items.gear";
 constexpr uint32_t kMaxPending = 1024;
 constexpr uint32_t kPerStep = 32;         // writes per sim step (no transaction: a few component writes each)
-constexpr uint64_t kTimeoutSteps = 250;   // ~10 s at 24.5 Hz without a program update: DROPPED
+constexpr uint64_t kTimeoutMs = 10000;    // without a program update: DROPPED
 
 constexpr uint32_t fnv(const char* s) {
     uint32_t h = 0x811c9dc5u;
@@ -122,6 +123,7 @@ struct Req {
     KilnOwner owner;
     KilnItemsGearRequest r;
     uint64_t submitted;
+    uint64_t at_ms = 0;  // kiln::play_clock when it was queued
 };
 struct Callback {
     KilnItemsGearDoneFn fn;
@@ -140,7 +142,7 @@ KilnHandle g_prog = 0;
 std::atomic<int> g_state{KILN_ITEMS_PROGRAM_NONE};
 std::atomic<bool> g_off{false};
 std::atomic<uint32_t> g_pending_n{0};
-std::atomic<uint64_t> g_writes{0}, g_refused{0}, g_last_update{0};
+std::atomic<uint64_t> g_writes{0}, g_refused{0}, g_last_update{0}, g_last_update_ms{0};
 std::atomic<uint8_t> g_replicated{0}, g_saved{0};
 std::once_flag g_layout_once;
 
@@ -447,6 +449,7 @@ struct UpReq {
     KilnOwner owner;
     KilnItemsUpgradeRequest r;
     uint64_t submitted;
+    uint64_t at_ms = 0;  // kiln::play_clock when it was queued
 };
 struct UpCallback {
     KilnItemsUpgradeDoneFn fn;
@@ -980,6 +983,7 @@ void run_costs(const Reader& reader, uint64_t step) {
 
 void KILN_CALL each(KilnProgramCtx* ctx, uint64_t* it, KilnEntity, void*) {
     g_last_update.store(current_step(), std::memory_order_relaxed);
+    g_last_update_ms.store(kiln::play_clock.ms(), std::memory_order_relaxed);
     if (g_off.load() || (g_pending_n.load(std::memory_order_acquire) == 0 && !costs::pending())) return;
     ReceivedTag kiln_work(0, 0);  // items received (0.2.0-dev.32.11): its commits are kiln.items'
     if (!resolve_slots()) return switch_off(KILN_CAP_REASON_FAULTED, "kiln.world did not report kiln_items_gear's iterator slots");
@@ -1106,6 +1110,7 @@ KilnResult enqueue(KilnOwner owner, const KilnItemsGearRequest& request, const C
     q.r = request;
     q.r.size = sizeof(KilnItemsGearRequest);
     q.submitted = current_step();
+    q.at_ms = kiln::play_clock.ms();
     {
         std::lock_guard lock(g_mu);
         if (g_pending.size() >= kMaxPending) return KILN_ERR_BUFFER_TOO_SMALL;
@@ -1692,9 +1697,9 @@ void upgrades_pre(uint64_t step) {
             g_up_done.push_back(up_dropped(g_up_pending.front(), KILN_ITEMS_GEAR_UNAVAILABLE, "gear writes were switched off (see kiln.log)"));
             g_up_pending.pop_front();
         }
-        const uint64_t last = g_last_update.load(std::memory_order_relaxed);
-        while (!g_up_pending.empty() && step > g_up_pending.front().submitted + kTimeoutSteps &&
-               last < g_up_pending.front().submitted + kTimeoutSteps) {
+        const uint64_t last = g_last_update_ms.load(std::memory_order_relaxed), played = kiln::play_clock.ms();
+        while (!g_up_pending.empty() && played - g_up_pending.front().at_ms > kTimeoutMs &&
+               last < g_up_pending.front().at_ms + kTimeoutMs) {
             g_up_done.push_back(up_dropped(g_up_pending.front(), KILN_ITEMS_GEAR_DROPPED, "the server world did not run kiln_items_gear for 10 s"));
             g_up_pending.pop_front();
         }
@@ -1740,8 +1745,8 @@ void results_pre(uint64_t step) {
             g_pending.pop_front();
         }
         // a world that does not run the program: the oldest waiting requests end DROPPED after ~10 s
-        const uint64_t last = g_last_update.load(std::memory_order_relaxed);
-        while (!g_pending.empty() && step > g_pending.front().submitted + kTimeoutSteps && last < g_pending.front().submitted + kTimeoutSteps) {
+        const uint64_t last = g_last_update_ms.load(std::memory_order_relaxed), played = kiln::play_clock.ms();
+        while (!g_pending.empty() && played - g_pending.front().at_ms > kTimeoutMs && last < g_pending.front().at_ms + kTimeoutMs) {
             g_done.push_back(dropped(g_pending.front(), KILN_ITEMS_GEAR_DROPPED, "the server world did not run kiln_items_gear for 10 s"));
             g_pending.pop_front();
         }
@@ -1835,6 +1840,7 @@ KilnResult gear_upgrade(KilnOwner owner, const KilnItemsUpgradeRequest* request,
     q.r.size = sizeof(KilnItemsUpgradeRequest);
     q.r.gear.size = sizeof(KilnItemsGearRequest);
     q.submitted = current_step();
+    q.at_ms = kiln::play_clock.ms();
     {
         std::lock_guard lock(g_mu);
         if (g_pending.size() + g_up_pending.size() >= kMaxPending) return KILN_ERR_UNAVAILABLE;
@@ -1913,7 +1919,7 @@ bool gear_costs_wear(char* why) {
     return no == nullptr;
 }
 
-uint64_t gear_last_update_step() { return g_last_update.load(std::memory_order_relaxed); }
+uint64_t gear_last_update_ms() { return g_last_update_ms.load(std::memory_order_relaxed); }
 
 bool gear_switched_off(char* why) {
     if (!g_off.load()) return false;

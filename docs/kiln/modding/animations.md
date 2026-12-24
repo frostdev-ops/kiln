@@ -316,15 +316,20 @@ The engine has thirteen: `Linear` (without the key), `SmoothStep`, `SmootherStep
 
 #### A state that begins in the stride
 
-Since 0.2.0-dev.33.28. A state begins at the first picture of its clip. With `"sync": true` it begins as far through its
-clip as the state before it was: a walk that changes into a trot four tenths of the way through keeps the legs going.
+Since 0.2.0-dev.33.28. A state begins at the first picture of its clip. With `"sync": true` it takes over the place in
+the stride: it begins as far through its clip as the state before it was. **While the two are being faded, neither moves
+on**, so use it with no fade or a very short one (`blendIn` under about 0.1 s). Write the `blendIn` yourself: without the
+key a creature's state fades over 0.2 s with `sync` too, twelve pictures of standing still at 60 a second (only a
+[player's pose](../services/playeranim.md#a-pose-that-keeps-the-step) with `sync` has no fade by itself). For gaits that
+change while the body keeps running, put them into one state with a `blend` and change
+[its number](#a-creatures-numbers-from-c).
 
 ```json
-"trot": { "clip": "trot", "loop": true, "sync": true }
+"trot": { "clip": "trot", "loop": true, "sync": true, "blendIn": 0 }
 ```
 
-Give it to each state of the gaits that should hand the stride on, and cut their clips so that the same foot lands at the
-same share of the length. It goes by shares, not seconds, so the clips may differ in length.
+Give it to each state that should hand the stride on, and cut their clips so that the same foot lands at the same share of
+the length. It goes by shares, not seconds, so the clips may differ in length.
 Out of a `then` chain it goes by the clip the chain shows at that moment, and `ActorAnimations.Restart` still begins a
 state at its first picture.
 A state that a `then` leads into begins when the clip before it is at its end, so with `sync` it would begin near its own
@@ -398,7 +403,7 @@ a creature glides and tuck while it dives, and in every other state the legs tha
   name them where the layer should play in them.
 - **An entry takes** what a state's clip takes: `clip` or `blend` (blends inside blends too), `speed`, `events`, `loop`
   (without it, as the state of that name) and `sync`. With `sync` its clip begins as far through as the layer's clip before
-  it was. After a state the layer does not name, a replacing layer keeps step with the body while it fades in, as far through
+  it was; what is said of a fade [there](#a-state-that-begins-in-the-stride) goes for the layer's own fade. After a state the layer does not name, a replacing layer keeps step with the body while it fades in, as far through
   its clip as the body is through its own; an adding layer stands at its first picture until it is in, then plays.
 - **It changes over when the body does,** over that state's `blendIn` and `blendCurve`. An entry's own `blendIn` or
   `blendCurve` gives the layer another time or curve into that state: legs that take longer than the body to come forward.
@@ -851,11 +856,13 @@ and guard are states of its own, with their clips written by a script):
 | `clip` | a clip of your mod's cook, by its key in the recipe's [clips](#clips) step; or a clip's GUID written out (`xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx`), one that the game or another mod serves |
 | `like` | the game's state yours is placed like (its **neighbour**): its name, or `Machine/State` when several machines have a state of that name |
 | `blend` | a pose only, instead of `clip`: clips mixed by numbers your mod sets while the pose runs ([a pose that follows numbers](../services/playeranim.md#a-pose-that-follows-numbers)). Known to work up to 4 deep (the game's own graphs go 3 deep); 5 to 8 deep warn and still merge. Deeper than 8 the state is refused: every mod's poses share the player's one graph, each blend inside a blend stacks one pose more in the game's 131,072 bytes, and the game does not check the end. Since 0.2.0-dev.33.28 |
-| `blendIn` | seconds to blend into your state, 0 or more (known to work from 0 to 5; longer blends warn and still merge). Default: the neighbour's |
+| `blendIn` | seconds to blend into your state, 0 or more (known to work from 0 to 5; longer blends warn and still merge). Default: the neighbour's; none with `sync` |
 | `kind` | Set to `"pose"` for a whole-body pose that plays until your mod ends it. Use a supported full-body neighbour in `SM_Main` for `like`, such as `Parry_FullBody`. Omit `kind` for ordinary states. |
 | `loop` | A pose defaults to `true`. With `false` it plays once and holds its last frame ([a pose that plays once](../services/playeranim.md#a-pose-that-plays-once)), since 0.2.0-dev.33.28. Other states default to the clip's own loop flag. |
 | `timed` | a pose only: `true` places the clip by the server's clock, so every screen shows the same place of it. Always so with `"loop": false`. Since 0.2.0-dev.33.28 |
+| `sync` | a pose only: `true` takes over the place in the stride. While two poses are faded neither moves on, so it has no fade unless you give it a `blendIn` ([a pose that keeps the step](../services/playeranim.md#a-pose-that-keeps-the-step)). Not with `timed` or `"loop": false`. Since 0.2.0-dev.33.31 |
 | `speed` | how fast the clip plays, above 0. Default: the neighbour's, which is 1 in every state of the game |
+| `villagers` | `true`: the state goes into the villagers' graph as well ([for villagers too](#for-villagers-too)). Since 0.2.0-dev.33.32 |
 
 Strict JSON: no comments, no trailing commas, no key twice, no key outside the table. The mod's id comes from its
 `kiln.mod.json`; the file has none. Schema: `schema/player-states.schema.json`.
@@ -912,6 +919,82 @@ The kind follows from the neighbour's machine (the table above), and `cooked/pla
 mod that sets the event plays your state; the proof runs below used copies of the game's own sequences with the GUID changed.
 The graph compares a number made from the GUID (FNV-1a-32 of its 16 bytes): a name whose number the game already uses is
 refused, and another name fixes it.
+
+### For villagers too
+
+Since 0.2.0-dev.33.32. The game's villagers on the player's skeleton use one graph of their own, not the player's. With
+`"villagers": true` (in code, `Villagers = true` in `Define` or `DefinePlayerPose`) Kiln adds your state to that graph too, on
+every machine that has your mod, over its own merge of the player's melee moves into it
+([villager-moves.md](../services/villager-moves.md)). That merge runs when one state asks for it, also in a start without a
+fighting villager.
+
+`like` is looked up in the villagers' graph on its own, and that graph has less than the player's:
+
+| `like` | For villagers |
+|---|---|
+| a state of `SM_Attack_Unarmed_FullBody`, `SM_Attack_Sword_Shield_FullBody`, `SM_Attack_Greatsword_FullBody`, `SM_Attack_Hammer_FullBody` or `SM_Attack_Dual_Daggers_FullBody` | the same place |
+| `Block_FullBody` | the same place; `SM_Main/Block_FullBody` names it too |
+| a pose like `Parry_FullBody` | beside the villagers' hit state: they have no parry |
+| staff, wand, bow, jump attack, dodge, sneak attack, kick, every overlay | no such place: refused for villagers, and the player's graph still takes it |
+
+An attack, a guard and a pose, whole. `assets/player-states.json`, with three clips of the mod's own cook:
+
+```json
+{
+  "format": 1,
+  "states": {
+    "war-shout":  { "clip": "shout", "like": "Attack_Sword_Shield_01", "villagers": true },
+    "high-guard": { "clip": "guard", "like": "Block_FullBody", "loop": true, "villagers": true },
+    "kneel":      { "clip": "kneel", "like": "SM_Main/Parry_FullBody", "kind": "pose", "villagers": true }
+  }
+}
+```
+
+A villager plays a state as any creature does, through a sequence the mod declares in `OnBoot`. `RequestPose` is for players only.
+
+```csharp
+public sealed class VillagerMovesMod : Mod
+{
+    private const string Id = "my-mod";
+
+    // How long each one lasts when nobody ends it before: the shout as long as its clip, the others up to an hour.
+    public override void OnBoot(BootContext boot)
+    {
+        ActorAnimations.DefineSequence(boot, "war-shout", PlayerAnimStates.GuidOf(Id, "war-shout"), TimeSpan.FromSeconds(1.4));
+        ActorAnimations.DefineSequence(boot, "high-guard", PlayerAnimStates.GuidOf(Id, "high-guard"), TimeSpan.FromMinutes(5));
+        ActorAnimations.DefineSequence(boot, "kneel", PlayerAnimStates.GuidOf(Id, "kneel"), TimeSpan.FromHours(1));
+    }
+
+    // On the server tick. The lease ends the guard or the pose (ActorAnimations.Release); without one, Reason says why.
+    public static AnimationRequest Show(Villager villager, string name)
+    {
+        if (PlayerAnimStates.Find(Id, name) is not { } state) return new(null, $"{name} is no state of {Id}");
+        if (state.VillagerStatus != PlayerAnimStateStatus.Live) return new(null, state.VillagerReason);
+        // a data rule can give a villager another graph: ask the one he uses
+        if (villager.AnimationGraph is { } graph && !graph.Enters(state.Id)) return new(null, $"{graph.DisplayName} does not have {name}");
+        return ActorAnimations.Play(villager.Entity, name);
+    }
+}
+```
+
+- **Status.** `PlayerAnimStates.Find(mod, name)` gives `Status` for the player's graph and `VillagerStatus` with
+  `VillagerReason` for the villagers'. One can be live and the other refused.
+- **It plays the move and nothing else.** A hit, a parry or a block that stops damage is the sequence's or the fight's, not the
+  state's. The game's own actions come first, and a villager on the ground stands still while a sequence plays. Kiln's fighting
+  villagers choose from their own moves ([villager-combat.md](../services/villager-combat.md)).
+- **`timed`, `"loop": false` and `blend`** work as for a player's pose. Declare such a pose's sequence with
+  `DefineTimedSequence` when it is `timed` or plays once, and set a blend's numbers with
+  `ActorAnimations.HoldGraphInput(villager.Entity, ActorAnimations.GraphInputId("<name>"), value)`.
+- **`sync`** carries the stride from one of your poses to the next on a villager. From the villager's own walk it does not: that
+  change is the game's, with its own short fade.
+- **Which graph.** `Villager.AnimationGraph` is the one a villager uses, or null when Kiln cannot tell.
+  `PlayerAnimStates.VillagerEnters(id)` asks Kiln's merged graph only.
+- **Room** is the villagers' graph's own: states are taken in mod and name order, whatever the load order, and the ones left out
+  are named in kiln.log.
+- **Joining.** The state changes the villagers' graph, so server and players need the mod alike, as for player states. A player
+  without it is told that the server's villager animations don't match and to join with the same mods.
+- **Your own copy of the villagers' graph** (`402df515-5965-4b01-a17b-17d482a91af4`) and these states go together: Kiln adds
+  them to your copy where its moves fit it, or are in it already ([villager-moves.md](../services/villager-moves.md#the-villager-graph)).
 
 ### The clip
 
@@ -1034,7 +1117,8 @@ A copied client folder also holds the models; a server skips them by their type.
   `Unavailable`) and `Reason`;
 - `FindGameStates(name)`: the game's states of that name, with their machine, kind and the ids that enter them;
 - `GuidOf(mod, name)`: a state's GUID, by the rule alone;
-- `Graph` and `GraphHash`: which graph this side serves;
+- `Graph` and `GraphHash`: which graph this side serves; `VillagerGraph`, `VillagerGraphHash` and `VillagerEnters(id)`, the
+  same for the villagers' graph, and `AnimationGraph(guid)` for any graph resource (since 0.2.0-dev.33.32);
 - the capability is `anim.player_states`: `Capabilities.Is("anim.player_states")` says whether player states work on
   this game build, `Capabilities.Why` says why not, and a mod that cannot do without them can name it under `features` in
   its `kiln.mod.json` (it is then not loaded where they are off, with the reason in kiln.log);
@@ -1092,7 +1176,7 @@ need the same mod and boot graph. Check the served state with `Find` after boot.
 - **More states can move others** to another nested machine at a later start. State ids stay, and nothing needs doing. A
   nested state's own `blendIn` counts when the state before it sits in the same nested machine; coming from anywhere else,
   the fade takes the length of the way in of one neighbour: the `like` of the first state in the machine it goes into, not
-  always its own.
+  always its own. Poses with `sync` have nested machines of their own; the way into one takes the shortest `blendIn` in it.
 - **One clip for every weapon.** The game picks the clip of a jump attack or a guard per weapon family; your state plays its
   one clip for every weapon.
 - **No way from one mod state to another** but the next sequence: your states copy the game's transitions, never each

@@ -183,6 +183,7 @@ internal sealed class KitCreatureModelHost(KilnHarness harness) : ICreatureModel
     }
 
     public bool InClientWorld(EntityId entity) => Template(entity) is not null;
+    public string? NativeWhy(uint entity) => Live.NativeWhy(entity);
     public void Raise(CreatureModelChangedEvent ev) => Events.Post(ev);
     public void Log(LogLevel level, string text) => Live.Log(level, text);
 }

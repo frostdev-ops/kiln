@@ -2538,9 +2538,10 @@ export const gameStartSet = (gameId: GameId, settings: StartSettings) => call<Ga
 export const runtimeList = () => call<RuntimeBundle[]>("runtime_list");
 export const runtimeImport = (path: string) => call<RuntimeBundle>("runtime_import", { path });
 export const runtimeStatus = (gameId: GameId) => call<InstallState>("runtime_status", { gameId });
-/** Task result: InstallReceipt. */
-export const runtimeInstall = (gameId: GameId, version: string, options: InstallOptions = {}) =>
-  call<TaskId>("runtime_install", { gameId, version, options });
+/** Task result: InstallReceipt. `forStart`: the install a start needs before its cook: it waits for a cook of the game
+ *  that runs (canceled meanwhile: `detail.kind` `waiting_for_cook`); any other install is refused after ten seconds. */
+export const runtimeInstall = (gameId: GameId, version: string, options: InstallOptions = {}, forStart = false) =>
+  call<TaskId>("runtime_install", { gameId, version, options, forStart });
 export interface UninstallResult {
   removed: number;
   restored: string[];
@@ -4015,6 +4016,8 @@ export interface KilnEvents {
   "kiln://datapack-link": { count: number };
   /** "Install with Kiln" links for one .kiln mod wait in `mod_links` (commands/mod_link.rs). */
   "kiln://mod-link": { count: number };
+  /** (0.2.0-dev.33.31) Files the system handed the launcher wait in `mod_package_files` (shell/modFiles.ts). */
+  "kiln://mod-files": Record<string, never>;
   /** Live status feed updates (status_feed.rs): new release metadata, pack index updates, or announcements. */
   "kiln://status-feed": StatusFeedSnapshot;
   /** (0.2.0-dev.32.35) A destructive MCP tool asks the player ("ask"), or its question is no longer open ("gone"). */

@@ -53,6 +53,7 @@
 // start keeps vanilla villagers (fail closed; a body that can die is deleted by the game) and row villagers.combat.body
 // says why.
 // Nothing here waits, and no lock is held across a call into kiln.boot or kiln.assets.
+#include "../assets/kiln_assets_internal.h"
 #include "../players/progression_internal.h"
 #include <algorithm>
 #include <atomic>
@@ -162,6 +163,21 @@ const KilnAssetsApi* assets() {
                    a->resource_put
                ? a
                : nullptr;
+}
+
+// Whose changes the copy this thread puts next holds: kiln.assets' log lines about it name these mods.
+void name_changes(const KilnAssetKey& key, const std::set<std::string>& mods) {
+    const auto* t = static_cast<const KilnAssetsInternalApi*>(
+        g_api->service(KilnStr{KILN_ASSETS_INTERNAL_SERVICE, sizeof(KILN_ASSETS_INTERNAL_SERVICE) - 1}, KILN_ASSETS_INTERNAL_VERSION));
+    if (!t || t->header.size < offsetof(KilnAssetsInternalApi, composed_by) + sizeof(void*) || !t->composed_by) return;
+    std::string all;
+    for (const std::string& m : mods)
+        if (!m.empty()) all += (all.empty() ? "" : ", ") + m;
+    t->composed_by(&key, KilnStr{all.data(), all.size()}, KILN_ASSETS_AGAIN_NEXT_START);
+}
+void row_mods(const registry::stage::BootResource& rb, std::set<std::string>* mods) {
+    for (const registry::stage::BootField& f : rb.fields)
+        for (const registry::ChainRow& r : f.rows) mods->insert(r.mod);
 }
 
 void row(uint32_t state, uint32_t reason, const std::string& text) {
@@ -2209,6 +2225,13 @@ void KILN_CALL apply(void*) {
         }
         std::string why = reward_refusal(rp.type, data, len, copy);
         if (why.empty()) {
+            std::set<std::string> mods;
+            for (size_t i = 0; i < rp.docs.size(); ++i)
+                if (!left_out[i]) mods.insert(rp.docs[i].mod);
+            if (rules)
+                for (const baserules::Rule& r : record.rules) mods.insert(r.mod);
+            if (rb) row_mods(*rb, &mods);
+            name_changes(rp.res, mods);
             const KilnResult rc = A->resource_put(g_owner, &rp.res, copy.data(), copy.size(), kLayoutOverride);
             if (rc != KILN_OK) why = "kiln.assets refused the patched " + what + " (" + std::to_string(rc) + ")";
         }
@@ -2279,6 +2302,9 @@ void KILN_CALL apply(void*) {
         if (here) {
             std::string why = reward_refusal(rp.type, data, len, copy);
             if (why.empty()) {
+                std::set<std::string> mods;
+                row_mods(rb, &mods);
+                name_changes(rp.res, mods);
                 const KilnResult rc = A->resource_put(g_owner, &rp.res, copy.data(), copy.size(), kLayoutOverride);
                 if (rc != KILN_OK) why = "kiln.assets refused the patched " + what + " (" + std::to_string(rc) + ")";
             }

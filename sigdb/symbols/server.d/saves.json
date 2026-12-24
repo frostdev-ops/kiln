@@ -52,6 +52,16 @@
       "find": [
         {"pattern": "8B 13 48 8B 8F {saves/inst.save2:d32} E8 ?? ?? ?? ?? 0F B6 43 0A"}
       ]
+    },
+    "@saves.save_buffer": {
+      "find": [
+        {"pattern": "48 89 87 ?? ?? 00 00 48 C7 87 ?? ?? 00 00 {saves/container.buffer:d32} F0 FF 87"}
+      ]
+    },
+    "@saves.retries": {
+      "find": [
+        {"pattern": "48 8D 93 {saves/ss.retries:d32} 48 8B 02 48 83 F8 {saves/ss.retry_limit:d8} 73"}
+      ]
     }
   },
   "constants": {
@@ -67,12 +77,17 @@
     "saves/s2.rev_rel": {"min_votes": 1},
     "saves/s2.slot": {"min_votes": 2},
     "saves/autosave.lo": {"min_votes": 1},
-    "saves/autosave.hi": {"min_votes": 1}
+    "saves/autosave.hi": {"min_votes": 1},
+    "saves/container.buffer": {"min_votes": 1},
+    "saves/ss.retries": {"min_votes": 1},
+    "saves/ss.retry_limit": {"min_votes": 1}
   },
   "features": {
     "saves.request": {"symbols": ["saves/RequestServerSave"], "constants": ["saves/inst.save_block", "saves/inst.save_sys", "saves/ss.state", "saves/ss.flags", "saves/inst.last_request"]},
     "saves.write": {"symbols": ["saves/Save2WriteWorld", "@saves.s2_fields"], "constants": ["saves/s2.result", "saves/s2.guid", "saves/s2.rev_rel", "saves/s2.slot"]},
     "saves.load": {"symbols": ["saves/LoadSavegameStep", "@saves.load_fields", "@saves.inst_save2"], "constants": ["saves/inst.slot_valid", "saves/inst.save2"]},
-    "saves.reasons": {"symbols": ["saves/RetAutosave", "saves/RetShutdown", "saves/RetPlayerLeave"], "constants": ["saves/autosave.lo", "saves/autosave.hi"]}
+    "saves.reasons": {"symbols": ["saves/RetAutosave", "saves/RetShutdown", "saves/RetPlayerLeave"], "constants": ["saves/autosave.lo", "saves/autosave.hi"]},
+    "saves.buffer": {"symbols": ["@saves.save_buffer"], "constants": ["saves/container.buffer"]},
+    "saves.retries": {"symbols": ["@saves.retries"], "constants": ["saves/ss.retries", "saves/ss.retry_limit"]}
   }
 }

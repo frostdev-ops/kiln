@@ -62,9 +62,9 @@ class Synth:
     one also entered through local transitions on an overlay and on a list, a state with no overlay of its own, one entered on a list) behind
     the wrapper Staff_Overlay of SM_Ranged_Attack_Additive, entered on an IsOverlayActiveList. `hammer`: how many plain states the hammer
     machine has (it has two more); `overlay_fill`: how many more overlay states SM_Staff_Overlay has (it has four global transitions); `number`: the
-    graph has a node that reads a float input."""
+    graph has a node that reads a float input; `main_fill`: how many more plain states SM_Main has (it has nine global transitions of its own)."""
 
-    def __init__(self, hammer=4, overlay_fill=0, number=False):
+    def __init__(self, hammer=4, overlay_fill=0, number=False, main_fill=0):
         n = self.n = A.Nodes("game")
         if number:
             n._add("FloatParameter", "number", parameterHash={"value": 0x251E8AD4})
@@ -163,6 +163,10 @@ class Synth:
               (main["Sneak_Attack_FullBody"], 0.2, n.id_equals_any("l.sa", SI, [sid("SA.a"), sid("SA.b")])),
               (main["Attack_Skill_Kick_FullBody"], 0.2, n.id_equals("c.kick", SI, sid("Kick"))),
               (main["Melee"], 0.1, self.main_melee_list), (main["Jump"], 0.1, self.main_jump_list)]
+        for i in range(main_fill):
+            nm = f"Main_Fill{i:02d}"
+            main[nm] = n.state(f"s.{nm}", nm, n.pose(f"p.{nm}", self.clip(nm)), "sm.main")
+            mg.append((main[nm], 0.1, n.id_equals(f"c.{nm}", SI, sid(nm))))
         self.t_dr_da = n.transition("t.dr.da", main["DodgeRoll_FullBody"], main["Dodge_Attack_FullBody"], 0.05,
                                     n.id_equals_any("l.dr.da", SI, [sid("DA.a"), sid("DA.b")]))
         self.t_dr_j = n.transition("t.dr.j", main["DodgeRoll_FullBody"], main["Jump"], 0.1, n.id_equals_any("l.dr.j", SI, self.jump_ids))
@@ -1133,6 +1137,162 @@ class TimedPoses(Base):
         self.assertEqual(self.status(rep, "sit")["status"], "live")
 
 
+class SyncPoses(Base):
+    """"sync": a looping pose begins as far through its clip as the one before. The game goes by the flag of the state a change enters in the
+    machine where it happens (measured in the client's code): a state's own inside one machine, a nested machine's wrapper from outside it."""
+    SEAT = {"kind": "pose", "like": "SM_Main/Parry_FullBody", "clip": "x"}
+
+    @classmethod
+    def setUpClass(cls):
+        cls.synth = Synth(main_fill=19, number=True)  # 28 global transitions, as the game's SM_Main has: 6 free; a number for timed poses
+        cls.raw = cls.synth.raw()
+        cls.pristine = decode(cls.raw)
+
+    def poses(self, n, prefix="p", **kw):
+        return {f"{prefix}{i:03d}": dict(self.SEAT, **kw) for i in range(n)}
+
+    def way(self, v, value):
+        """The states the machines take for the state input `value`, from SM_Main down: [(state node, its debug name)]."""
+        by = self.by_id(v)
+        m, out = self.machine(v, "SM_Main"), []
+        while True:
+            for e in m["globalTransitions"][:m["numGlobalTransitions"]]:
+                c = by[e["conditionNode"]["value"]]
+                if value in [x["value"] for x in c.get("values", [])] + [c.get("value", {}).get("value")]:
+                    break
+            else:
+                return out
+            state = by[e["toState"]["value"]]
+            out.append(state)
+            below = by.get(by[state["poseResult"]["value"]]["input"]["value"])
+            if below is None or below["type"] != "StateMachine":
+                return out
+            m = below
+
+    def in_step_on_the_way(self, v, mod_, name):
+        way = self.way(v, PS.State(mod_, name).id)
+        self.assertTrue(way, name)
+        self.assertEqual(way[-1]["id"]["value"], PG.node_id(mod_, name, "state"))
+        return [s["syncStartTime"] for s in way]
+
+    def test_a_pose_begins_in_step(self):
+        states = {"walk": dict(self.SEAT, sync=True, blendIn=0), "sit": self.SEAT}
+        v, rep = self.merged(states)
+        self.assertEqual(self.in_step_on_the_way(v, "m", "walk"), [True])
+        self.assertEqual(self.in_step_on_the_way(v, "m", "sit"), [False])
+        plain, _ = self.merged({"walk": dict(self.SEAT, blendIn=0), "sit": self.SEAT})
+        walk = PG.node_id("m", "walk", "state")
+        changed = [(a["value"]["id"]["value"], sorted(k for k in a["value"] if a["value"][k] != b["value"][k]))
+                   for a, b in zip(plain["nodeDefinitions"], v["nodeDefinitions"]) if a != b]
+        self.assertEqual(changed, [(walk, ["syncStartTime"])], "nothing else of the graph differs")
+        self.assertEqual(self.status(rep, "walk")["status"], "live")
+
+    def test_false_is_the_same_as_no_key(self):
+        out, rep = self.merge(mod({"walk": dict(self.SEAT, sync=False)}))
+        self.assertEqual(out, self.merge(mod({"walk": self.SEAT}))[0])
+        self.assertEqual(rep["graph"], "merged")
+
+    def test_a_long_fade_is_said(self):
+        states = {"long": dict(self.SEAT, sync=True, blendIn=0.3), "short": dict(self.SEAT, sync=True, blendIn=0.1),
+                  "none": dict(self.SEAT, sync=True, blendIn=0), "own": dict(self.SEAT, sync=True), "off": dict(self.SEAT, sync=False, blendIn=0.3),
+                  "seven": dict(self.SEAT, sync=True, blendIn=0.12)}  # 0.12 s: seven pictures
+        _, rep = self.merged(states)
+        for name in states:
+            said = [w for w in self.status(rep, name).get("warnings", []) if "stand still" in w]
+            self.assertEqual(len(said), 1 if name in ("long", "seven") else 0, (name, said))
+        self.assertIn("blendIn 0.3:", self.status(rep, "long")["warnings"][0])
+
+    def fades(self, v, mod_, name):
+        """The seconds each change into the state on its way takes: (by the global transition, by a retrigger)."""
+        entries = {e["toState"]["value"]: e["duration"] for m in v["nodeDefinitions"] if m["value"]["type"] == "StateMachine"
+                   for e in m["value"]["globalTransitions"][:m["value"]["numGlobalTransitions"]]}
+        return [(entries[s["id"]["value"]], s["retriggerBlendDuration"]) for s in self.way(v, PS.State(mod_, name).id)]
+
+    def test_without_a_blend_in_it_has_no_fade(self):
+        v, _ = self.merged({"walk": dict(self.SEAT, sync=True), "slow": dict(self.SEAT, sync=True, blendIn=0.0625), "sit": self.SEAT})
+        self.assertEqual(self.fades(v, "m", "walk"), [(0.0, 0.0)])
+        self.assertEqual(self.fades(v, "m", "slow"), [(0.0625, 0.0625)])
+        neighbour = self.by_id(v)[PG.node_id("m", "sit", "state")]["retriggerBlendDuration"]
+        self.assertGreater(neighbour, 0)
+        self.assertEqual(self.fades(v, "m", "sit")[0][1], neighbour, "a pose without the key keeps its neighbour's")
+
+    def test_a_nested_one_fades_no_longer_than_it_says(self):
+        plain, slow = self.poses(30, "plain", blendIn=0.5), self.poses(3, "slow", sync=True, blendIn=0.0625)
+        for more, want in (({}, 0.0625), ({"walk": dict(self.SEAT, sync=True)}, 0.0)):  # the shortest of a nested machine's poses
+            v, rep = self.merged(dict(plain, **slow, **more))
+            self.assertEqual(rep["machines"][0]["nested"], 2)
+            for name in list(slow) + list(more):
+                self.assertEqual(self.fades(v, "m", name)[0], (want, want), name)
+                self.assertEqual(self.fades(v, "m", name)[1][0], 0.0625 if name in slow else 0.0, name)
+            before, _ = self.merged(self.poses(40, "plain", blendIn=0.5))
+            self.assertEqual(self.fades(v, "m", "plain000"), self.fades(before, "m", "plain000"), "the others' way in is what it was")
+        # two levels: 5 + 2 nested machines, the outer one takes the shortest of both of its own
+        v, _ = self.merged(dict(self.poses(170, "plain"), **self.poses(34, "slow", sync=True, blendIn=0.0625), walk=dict(self.SEAT, sync=True)))
+        self.assertEqual([x[0] for x in self.fades(v, "m", "slow000")], [0.0, 0.0625, 0.0625])
+        self.assertEqual([x[0] for x in self.fades(v, "m", "walk")], [0.0, 0.0, 0.0])
+
+    def test_a_blend_begins_in_step(self):
+        v, _ = self.merged({"sway": dict(BlendedPoses.SWAY, sync=True)})
+        self.assertEqual(self.in_step_on_the_way(v, "m", "sway"), [True])
+
+    def test_what_cannot_begin_in_step_is_said(self):
+        bad = {"once": (dict(self.SEAT, loop=False, sync=True), "sync: a pose placed by the server's clock"),
+               "timed": (dict(self.SEAT, timed=True, sync=True), "sync: a pose placed by the server's clock"),
+               "slash": ({"clip": "x", "like": "Parry_FullBody", "sync": True}, "sync: only a pose"),
+               "slash-off": ({"clip": "x", "like": "Parry_FullBody", "sync": False}, "sync: only a pose"),
+               "word": (dict(self.SEAT, sync="yes"), "sync: true or false"), "one": (dict(self.SEAT, sync=1), "sync: true or false")}
+        v, rep = self.merged(dict({k: x[0] for k, x in bad.items()}, ok=dict(self.SEAT, loop=False, sync=False), also=dict(self.SEAT, timed=False, sync=True)))
+        for name, (_, word) in bad.items():
+            with self.subTest(name=name):
+                self.refused(rep, name, word)
+        for name in ("ok", "also"):
+            self.assertEqual(self.status(rep, name)["status"], "live", self.status(rep, name))
+
+    def test_nested_poses_with_and_without_have_their_own_machines(self):
+        states = dict(self.poses(30, "plain"), **self.poses(5, "step", sync=True))
+        v, rep = self.merged(states)
+        self.assertEqual(rep["machines"][0]["nested"], 2, "a change from another nested machine goes by the wrapper's flag")
+        for name, st in states.items():
+            self.assertEqual(self.in_step_on_the_way(v, "m", name), [st.get("sync", False)] * 2, name)
+        self.assertEqual({self.status(rep, n)["status"] for n in states}, {"live"})
+
+    def test_two_levels_keep_them_apart(self):
+        states = dict(self.poses(170, "plain"), **self.poses(35, "step", sync=True))  # 5 + 2 nested machines, 6 free: an outer for each kind
+        v, rep = self.merged(states)
+        self.assertEqual((rep["machines"][0]["nested"], rep["machines"][0]["outer"]), (7, 2))
+        for name, st in states.items():
+            self.assertEqual(self.in_step_on_the_way(v, "m", name), [st.get("sync", False)] * 3, name)
+        self.assertEqual({self.status(rep, n)["status"] for n in states}, {"live"})
+
+    def test_without_a_free_transition_of_its_own_it_is_said(self):
+        s = Synth(main_fill=24)  # one free global transition: the two kinds can't share it
+        out, rep = self.merge(mod(dict(self.poses(30, "plain"), **self.poses(5, "step", sync=True))), raw=s.raw())
+        for name in (f"step{i:03d}" for i in range(5)):
+            self.refused(rep, name, "no room for a pose that begins in the stride")
+        self.assertEqual({self.status(rep, f"plain{i:03d}")["status"] for i in range(30)}, {"live"})
+        out, rep = self.merge(mod(self.poses(5, "step", sync=True)), raw=s.raw())  # alone, they have it
+        self.assertEqual({s["status"] for s in rep["states"]}, {"live"})
+
+    def test_order_does_not_change_a_byte(self):
+        a = dict(self.poses(30, "a"), walk=dict(self.SEAT, sync=True), trot=dict(self.SEAT, sync=True))
+        b = dict(self.poses(5, "b", sync=True), idle=self.SEAT)
+        first = self.merge(mod(a, "alpha"), mod(b, "beta"))
+        again = self.merge(mod(dict(reversed(list(b.items()))), "beta"), mod(dict(reversed(list(a.items()))), "alpha"))
+        self.assertEqual(first[0], again[0])
+        for name, mod_ in (("walk", "alpha"), ("trot", "alpha"), ("a000", "alpha"), ("b000", "beta"), ("idle", "beta")):
+            self.assertEqual(self.status(first[1], name, mod_)["status"], "live", name)  # or both orders would be equal for nothing
+
+    def test_a_game_without_the_field_refuses_these_only(self):
+        dump = json.loads(json.dumps(TYPES.dump))
+        for t in dump["types"]:
+            for f in t.get("fields") or () if t["name"] == PG.full_type("StateMachineState") else ():
+                if f["name"] == "syncStartTime":
+                    f["name"] = "syncStart"
+        out, rep = self.merge(mod({"walk": dict(self.SEAT, sync=True), "sit": self.SEAT}), types=TypeDb(dump))
+        self.refused(rep, "walk", "has no field syncStartTime (renamed?): a pose cannot begin in the stride")
+        self.assertEqual(self.status(rep, "sit")["status"], "live")
+
+
 class NewFields(Base):
     """A field the game adds to a node type is carried into the new nodes: every new node is a copy of a node of the game's graph."""
     KINDS = ("PoseResult", "StateMachineState", "StateMachine", "IdParameterEqualsConstant", "IdParameterEqualsConstantList", "SampleAnimationClip",
@@ -1648,6 +1808,12 @@ class Cli(Base):
                 cooked.unlink()
             with mock.patch.object(animcook, "_types", return_value=(TYPES, None, None)), contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(animcook._recipe_player_states(args, {}), 1)
+            # a player's cook says it and keeps the rest: one refused state costs no creature of the mod
+            said = io.StringIO()
+            with mock.patch.object(animcook, "_types", return_value=(TYPES, None, None)), contextlib.redirect_stdout(said), \
+                    mock.patch.dict(animcook.os.environ, {animcook.B.LEAVE_OUT: "1"}):
+                self.assertEqual(animcook._recipe_player_states(args, {}), 0, said.getvalue())
+            self.assertIn("player state m/bad: REFUSED", said.getvalue())
 
     def test_recipe_with_and_without_player_states(self):
         rec = self.mod / "assets" / "cook.json"

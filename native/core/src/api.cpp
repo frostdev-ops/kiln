@@ -451,6 +451,9 @@ constexpr std::string_view kFlightLeadService = "kiln.internal.flight_lead";
 // kiln-world says where a body's slots are drawn on a player's own game, for Kiln.Vfx's Vfx.ScreenSlotOf
 // (services/world/drawn_slots.h, since 0.2.0-dev.33.28).
 constexpr std::string_view kDrawnSlotsService = "kiln.internal.drawn_slots";
+// kiln-visuals says in words why a creature's changed model isn't showing, for Kiln.Visuals' log line
+// (abi/services/kiln_creature_model.h, since 0.2.0-dev.33.31).
+constexpr std::string_view kCreatureModelService = "kiln.internal.creature_model";
 const void* KILN_CALL api_service_managed_host(KilnStr name, uint32_t min_version) {
     if (sv(name) == kLibraryObservationsService)
         return g_hooks && min_version <= 1 ? gate::game_functions::observation_table() : nullptr;
@@ -461,7 +464,7 @@ const void* KILN_CALL api_service_managed_host(KilnStr name, uint32_t min_versio
         sv(name) == kHudPanelsHostService || sv(name) == kPlayerHoldsLinkService ||
         sv(name) == kCreatureVisualsHostService || sv(name) == kBodyPhysicsService || sv(name) == kZoneBoxService ||
         sv(name) == kAssetsInternalService || sv(name) == kRiderViewService || sv(name) == kFlightLeadService ||
-        sv(name) == kDrawnSlotsService)
+        sv(name) == kDrawnSlotsService || sv(name) == kCreatureModelService)
         return lookup_service(name, min_version, true);  // a published one only (its owner a Kiln service)
     if (sv(name) == KILN_TASKS_HOST_SERVICE)
         return min_version <= KILN_TASKS_HOST_VERSION ? tasks_svc::host_table() : nullptr;

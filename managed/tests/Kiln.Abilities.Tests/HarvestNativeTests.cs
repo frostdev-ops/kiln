@@ -63,6 +63,8 @@ public sealed unsafe class HarvestNativeTests : IDisposable
         var kind = Type("test::GatherResourceType", GameTypeKind.Enum, 4, values: [("Wood", 9), ("Stone", 17)]);
         Type("keen::ecs::MiningNode", GameTypeKind.Struct, 12, fields: [("resourceType", kind, 8)]);
         Type("keen::ecs::DynamicUpgrade", GameTypeKind.Struct, 12, fields: [("entityId", u32, 8)]);
+        var u8 = Type("test::u8", GameTypeKind.U8, 1);
+        Type("keen::ecs::DynamicMiningNode", GameTypeKind.Struct, 8, fields: [("isInitialized", u8, 5), ("remainingDropCount", u8, 6)]);
         var category = Type("test::WeaponCategoryType", GameTypeKind.Enum, 4, values: [("Skill", 71)]);
         var weapon = Type("test::WeaponCategory", GameTypeKind.Struct, 4, fields: [("categoryType", category, 0)]);
         var guid = Type("test::Guid", GameTypeKind.Guid, 16);
@@ -166,6 +168,37 @@ public sealed unsafe class HarvestNativeTests : IDisposable
         *(nuint*)count = 1;
         if (capacity < 1) return 5;
         Registry.TryWriteBytes(new Span<byte>((void*)keys, 16)); Marshal.WriteInt32(keys, 16, (int)type); return 0;
+    }
+
+    [Fact]
+    public void A_nodes_drop_state_is_read_and_written_at_the_reflected_offsets()
+    {
+        var node = new EntityId(10);
+        Assert.Null(_world.ReadDrops(node));  // no component
+        Assert.False(_world.WriteDrops(node, new NodeDrops(true, 0)));
+        var bytes = new byte[8]; bytes[0] = 0xEE; bytes[5] = 1; bytes[6] = 4; bytes[7] = 0xEE;
+        Component(false, "DynamicMiningNode", bytes);
+        Assert.Equal(new NodeDrops(true, 4), _world.ReadDrops(node));
+        Assert.True(_world.WriteDrops(node, new NodeDrops(true, 0)));
+        Assert.Equal(new byte[] { 0xEE, 0, 0, 0, 0, 1, 0, 0xEE }, World.ReadBytes(node, "DynamicMiningNode"));
+        HarvestWithheld.Clear();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Teaching_loot_and_inventory_nodes_are_told_from_both_component_stores(bool template)
+    {
+        var node = new EntityId(10);
+        Assert.False(_world.Teaches(node));
+        Assert.False(_world.LootsOnDestroy(node));
+        Assert.False(_world.HoldsInventory(node));
+        Component(template, "MiningNodeKnowledge", new byte[24]);
+        Component(template, "RandomLootOnDestroy", new byte[1]);
+        Component(template, "DefaultInventory", new byte[16]);
+        Assert.True(_world.Teaches(node));
+        Assert.True(_world.LootsOnDestroy(node));
+        Assert.True(_world.HoldsInventory(node));
     }
 
     [Theory]

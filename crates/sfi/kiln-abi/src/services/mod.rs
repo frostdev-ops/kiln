@@ -34,6 +34,7 @@ pub mod kiln_combat_shelter;
 pub mod kiln_component_changes;
 pub mod kiln_content;
 pub mod kiln_creature_control;
+pub mod kiln_creature_model;
 pub mod kiln_creatures;
 pub mod kiln_decisions;
 pub mod kiln_eml;
