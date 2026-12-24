@@ -19,6 +19,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -27,6 +28,8 @@
 #include "nlohmann/json.hpp"
 #include "services/kiln_gamedata.h"
 #include "services/kiln_types.h"
+
+struct KilnAssetsApi;
 
 namespace kc {
 
@@ -306,6 +309,42 @@ inline std::string drop_table_refusal(const Field& f, uint32_t section, bool clo
     return "a drop table is set on a template clone of a mod's own; a game template keeps its table (edit the table itself through the "
            "drops registry, or clone the template and point the clone at a table of the mod's own)";
 }
+
+// ============================================================================================= a boot patch's references
+// A resource patch's "set" of a reference (gamedata_bootpatch.cpp) is written before any world: there are no registries, and
+// only what kiln.assets serves can be read. boot_reference (gamedata_walk.cpp) takes parse_leaf's words (a GUID, a name,
+// "none") and makes its check of the target's type there.
+//
+// While an EarlyReads stands, this thread's res_list, res_data and res_exists read through its kiln.assets table; every
+// other reader finds what it did.
+inline thread_local const KilnAssetsApi* early_reads = nullptr;
+struct EarlyReads {
+    const KilnAssetsApi* was;
+    explicit EarlyReads(const KilnAssetsApi* a) : was(early_reads) { early_reads = a; }
+    ~EarlyReads() { early_reads = was; }
+    EarlyReads(const EarlyReads&) = delete;
+};
+// What one start's patches share: the names the resources give (read the first time one is asked) and what was said once.
+struct BootNames {
+    using Map = std::unordered_map<std::string, std::array<uint8_t, 16>>;
+    bool read = false;
+    Map exact, folded;        // templates, sub-sequences, perks
+    Map items, items_folded;  // "item:<name>"
+    std::set<std::string> said;
+};
+struct BootRef {
+    uint8_t guid[16] = {};  // what is written; all zero: no reference
+    std::string error;      // not empty: nothing is written
+    std::string warning;    // not empty: written, and this is said
+};
+BootRef boot_reference(const Field& f, const std::string& text, BootNames* names);
+// The patcher's way to the two: gamedata_bootrefs.cpp sets it. Unset (a host test without the walker) a patch's reference
+// is refused as any member that is no scalar.
+struct BootRefHooks {
+    bool (*identity)(const std::string& member);
+    BootRef (*reference)(const Field& f, const std::string& text, BootNames* names);
+};
+inline const BootRefHooks* boot_ref_hooks = nullptr;
 
 // ============================================================================================= registries =======
 struct GEntry {
