@@ -2800,6 +2800,12 @@ void register_buff(Def& d, uintptr_t world) {
         std::memcpy(rec.data() + fid->offset, &id, 4);
         dress(d, B.type, rec.data(), rec.size());
         put_words(dst, rec.data(), rec.size());
+        // its lists become its own: the copy points at its base's, and a value set on the clone would change the base and every
+        // other clone of it (kiln#387). Refused rather than kept, as an item clone is (newcontent.cpp).
+        if (gd_own_buff_lists && !gd_own_buff_lists(dst, &err)) {
+            buff_refuse(d, KILN_DEFINE_REGISTRATION_FAILED_RETAINED, "its lists cannot be its own: " + err);
+            return;
+        }
         d.data = dst;
         d.rebuild = false;
     }

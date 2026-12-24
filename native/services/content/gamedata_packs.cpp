@@ -1434,8 +1434,8 @@ void own_node(const TType* decl, uintptr_t src, uintptr_t dst, int depth, bool g
     if (!t || depth > 12 || !err->empty()) return;
     const auto copy_near = [&](uintptr_t from, size_t bytes, uintptr_t near, uintptr_t lo, uintptr_t hi) -> uintptr_t {
         auto* mem = static_cast<uint8_t*>(near_alloc_between(near, lo, hi, bytes));
-        if (!mem) *err = "no memory near the item";
-        else if (!rd(from, mem, bytes)) *err = "the base item's list is not readable";
+        if (!mem) *err = "no memory near it for a list";
+        else if (!rd(from, mem, bytes)) *err = "a list of its base is not readable";
         else if (game) store_originals(from, bytes, mem);
         return *err == "" ? reinterpret_cast<uintptr_t>(mem) : 0;
     };
@@ -1547,6 +1547,24 @@ bool gd_own_lists(uintptr_t item, bool game_base, std::string* err) {
     own_node(t, item, item, 0, game_base, err);
     return err->empty();
 }
+
+namespace {
+// A buff clone's record, copied from its base and rebased, points at the base's lists: a value set on a config the base has would
+// be written into the base buff and every clone of it (kiln#387). So it gets its own copy of every list, as an item clone does.
+// What rules changed on the base is not the clone's, as for the record itself (gamedata_clones.cpp register_buff).
+bool own_buff_lists(uintptr_t record, std::string* err) {
+    std::lock_guard lock(store_mutex());
+    const TType* t = type_named("keen::BuffType");
+    if (!t) {
+        *err = "keen::BuffType is not in the reflection yet";
+        return false;
+    }
+    err->clear();
+    own_node(t, record, record, 0, true, err);
+    return err->empty();
+}
+[[maybe_unused]] const bool g_own_buff_lists_hooked = (gd_own_buff_lists = &own_buff_lists, true);
+}  // namespace
 
 namespace {
 // One value below an entry's root (a path of the section's kind: a template's starts at a component) as a store slot of the
