@@ -480,6 +480,7 @@ void set_owner_names(OwnerNameFn fn);
 using ModGenerationFn = int (*)(const std::string& mod);  // a loaded mod's generation by its id (assets.cpp: its kiln.mod.json)
 void set_mod_generations(ModGenerationFn fn);
 uint32_t layer_generation(KilnOwner owner, const std::string& mod, const RegCtx* ctx);
+int owner_generation(KilnOwner owner, const std::string& mod, const RegCtx* ctx);  // the same; -1: Kiln's own layer
 std::string store_registry_json();
 std::string store_registry_entry(const std::string& asset_id);  // one entry's JSON, "" when it has no layer
 uint64_t store_registry_generation();                             // moves with every change of a layer

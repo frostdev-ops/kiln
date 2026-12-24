@@ -10,12 +10,43 @@
 #undef main
 
 #include <fstream>
+#include <thread>
 
 #include "nlohmann/json.hpp"
 #include "registry.h"
+#include "vfx_preflight.h"
 
 namespace {
 using nlohmann::json;
+
+constexpr uint32_t kComposed = KILN_ASSET_PUT_OVERRIDE | KILN_ASSET_PUT_GAME_LAYOUT;  // how Kiln's services put what they composed
+
+// kiln.types for one made-up resource type: a struct whose "name" member is a blob string at +0 (as a TemplateResource's is)
+constexpr uint32_t kFakeNamedType = 0x7e577e57u;
+struct FakeNamed {
+    static const KilnType* handle(uintptr_t n) { return reinterpret_cast<const KilnType*>(n); }
+    static const KilnType* KILN_CALL by_hash(uint32_t hash) { return hash == kFakeNamedType ? handle(1) : nullptr; }
+    static KilnResult KILN_CALL info(const KilnType* t, KilnTypeInfo* out) {
+        *out = {};
+        out->size = sizeof *out;
+        out->kind = t == handle(1) ? KILN_TYPE_STRUCT : KILN_TYPE_BLOB_STRING;
+        out->type_size = 8;
+        out->field_count = t == handle(1) ? 1 : 0;
+        return KILN_OK;
+    }
+    static KilnResult KILN_CALL field(const KilnType* t, uint32_t i, KilnTypeField* out) {
+        if (t != handle(1) || i) return KILN_ERR_NOT_FOUND;
+        *out = {KilnStr{"name", 4}, handle(2), 0};
+        return KILN_OK;
+    }
+    const KilnTypesApi* api(KilnTypesApi* t) {
+        t->header = {sizeof *t, KILN_TYPES_VERSION};
+        t->type_by_hash = &by_hash;
+        t->type_info = &info;
+        t->type_field = &field;
+        return t;
+    }
+};
 
 // the Gate's owner table, as kiln.assets asks it in a game (gate_binder.cpp): owner -> mod, label, generation
 std::map<KilnOwner, OwnerNameRec> g_names;
@@ -326,6 +357,270 @@ int main() {
         set_mod_generations(nullptr);
         g_names[vfx_service].service = false;
         check(read(item) == "GAME-ITEM", "all removed: the game's bytes");
+    }
+
+    // A Kiln service's layer composed over the served copy (the boot patch's writes: patches, combat bodies, registry writes)
+    // takes the generation of the copy it was made from, sits right above it, and goes with it. Before, it was generation 0 and
+    // never served over a new-SDK mod's whole copy.
+    const KilnOwner content = 107, skills = 108, bootpack = 109 /* no name: kiln.quests' per-mod owner */, newer = 110;
+    g_names[content] = {"", "kiln.content", 1, true, true, {}};
+    g_names[skills] = {"", "kiln.skills", 1, true, true, {}};
+    g_names[newer] = {"newer-mod", "newer-mod", 1, true, false, {}};
+    // the writers' way: read what is served, change it, put it back
+    const auto compose = [](KilnOwner o, const Key& k, const std::string& add, uint32_t flags = kComposed) {
+        const std::string was = data(k);
+        check(put(o, k, was + add, flags) == KILN_OK, "composed: " + add);
+    };
+    const auto over = [](KilnOwner o, const Key& k, const std::string& bytes) {
+        check(put(o, k, bytes, KILN_ASSET_PUT_OVERRIDE) == KILN_OK, "a whole copy: " + bytes);
+    };
+    // what resource_read and the game's own handle lookup give (no item of Kiln's behind the handle: the game's own bytes)
+    const auto expect = [](const Key& k, const std::string& want, const std::string& what) {
+        const std::string r = read(k);
+        std::string h = by_handle(g_game[k].handle);
+        if (h == "<not served>") h = g_game[k].bytes;
+        check(r == want && h == want, what + ": " + r + (r == h ? "" : " / by handle " + h));
+    };
+    const auto clear = [&] {
+        for (const KilnOwner o : {mod_a, mod_b, gen1, newer, content, skills, bootpack, vfx_service}) op_revert_owner(o);
+    };
+    const std::string gone = "until the next start", covered = "after Kiln's changes of this start";
+
+    std::puts("-- 13a: a new-SDK mod's whole copy, then Kiln's changes composed over it: the composed copy is served");
+    {
+        over(gen1, item, "WHOLE");
+        compose(content, item, "+body");
+        expect(item, "WHOLE+body", "Kiln's composed copy over a generation-1 mod's");
+        r = report();
+        e = entry(r, item_id);
+        check(layers_text(e) == "new-mod, kiln.content*", "the report serves Kiln's layer over the mod's: " + layers_text(e));
+        compose(content, item, "+rows");
+        expect(item, "WHOLE+body+rows", "Kiln composes again over its own");
+        compose(skills, item, "+skill");
+        expect(item, "WHOLE+body+rows+skill", "another service composes over that");
+        compose(content, item, "+late");
+        expect(item, "WHOLE+body+rows+skill+late", "and the first composes over the second's");
+    }
+
+    std::puts("-- 13b: a mod's copy put after Kiln composed: the rule between layers as before, and said");
+    {
+        const std::string had = read(item);
+        over(mod_a, item, "OLD-A");
+        expect(item, had, "a later old-SDK mod stays beneath");
+        const size_t from = g_log.size();
+        over(newer, item, "NEWER");
+        expect(item, "NEWER", "a later new-SDK mod is served (the later of one generation)");
+        check(logged(from, "newer-mod", covered), "and kiln.log says Kiln's changes are not in it");
+        op_revert_owner(newer);
+        expect(item, had, "that mod gone: the composed copy again");
+    }
+
+    std::puts("-- 13c: the mod the copy was composed from goes: the composed copy goes with it");
+    {
+        const size_t from = g_log.size();
+        op_revert_owner(gen1);
+        expect(item, "OLD-A", "the removed mod's bytes are not served any more");
+        check(logged(from, "22222222-3333-4444-5555-666666666666", gone), "and kiln.log says Kiln's changes are gone until the next start");
+        clear();
+        expect(item, "GAME-ITEM", "all removed: the game's bytes");
+        over(mod_a, item, "OLD-A");
+        compose(content, item, "+body");
+        expect(item, "OLD-A+body", "composed over an old-SDK mod's (served before this rule too)");
+        op_revert_owner(mod_a);
+        expect(item, "GAME-ITEM", "that mod removed: the game's bytes, not the removed mod's");
+        check(!entry(report(), item_id), "and no layer of Kiln's is left");
+        clear();
+    }
+
+    std::puts("-- 13d: the source put again: the same bytes keep the composed copy, other bytes replace it");
+    {
+        over(gen1, item, "WHOLE");
+        compose(content, item, "+body");
+        over(gen1, item, "WHOLE");
+        expect(item, "WHOLE+body", "the same bytes again: Kiln's changes stay");
+        over(gen1, item, "WHOLE2");
+        expect(item, "WHOLE2", "other bytes: the mod's new copy is served");
+        check(layers_text(entry(report(), item_id)) == "new-mod*", "and the stale composed copy is gone: " + layers_text(entry(report(), item_id)));
+        compose(content, item, "+body");
+        check(remove(gen1, item) == KILN_OK, "resource_remove of the source");
+        expect(item, "GAME-ITEM", "takes the composed copy along");
+        over(gen1, item, "WHOLE");
+        compose(content, item, "+body");
+        store_remove_layer(gen1, ak(item), item_id);
+        expect(item, "GAME-ITEM", "as the Gate's empty override does");
+        clear();
+    }
+
+    std::puts("-- 13e: composed over the game's own copy: generation 0, as before");
+    {
+        compose(content, tex, "+body");
+        expect(tex, "GAME-TEX+body", "over the game's copy");
+        const size_t from = g_log.size();
+        over(mod_a, tex, "OLD-A");
+        expect(tex, "OLD-A", "a later old-SDK mod is served");
+        check(logged(from, "retex-a", covered), "said");
+        op_revert_owner(mod_a);
+        over(gen1, tex, "WHOLE");
+        expect(tex, "WHOLE", "a later new-SDK mod too");
+        op_revert_owner(gen1);
+        expect(tex, "GAME-TEX+body", "mods removed: Kiln's composed copy of the game's stays");
+        clear();
+    }
+
+    std::puts("-- 13f: what a composed put is, and is not");
+    {
+        over(gen1, item, "WHOLE");
+        over(content, item, "PLAIN");
+        expect(item, "WHOLE", "a plain put by a service that read nothing stays beneath a new-SDK mod's");
+        clear();
+        over(gen1, item, "WHOLE");  // kiln.worldtables and kiln.surfaces put a plain override of what they read
+        compose(content, item, "+tables", KILN_ASSET_PUT_OVERRIDE);
+        expect(item, "WHOLE+tables", "a plain put composed over a read is served over the copy read");
+        clear();
+        over(gen1, item, "WHOLE");
+        over(mod_a, item, "OLD-A");
+        compose(mod_a, item, "+mine");
+        expect(item, "WHOLE", "a mod composing over another's copy keeps its own generation (the rule between mods)");
+        clear();
+        // a mod puts between Kiln's read and its put: the composed copy stands over its source, not over the later mod
+        over(gen1, item, "WHOLE");
+        const std::string was = data(item);
+        std::thread([&] { over(newer, item, "NEWER"); }).join();
+        check(put(content, item, was + "+body", kComposed) == KILN_OK, "composed after another mod's put");
+        expect(item, "NEWER", "the later mod is still the one served");
+        op_revert_owner(newer);
+        expect(item, "WHOLE+body", "without it: the composed copy");
+        clear();
+        // kiln.skills composes over the copy it read once, and puts again without a new read
+        over(gen1, item, "TREE");
+        const std::string first = data(item);
+        check(put(skills, item, first + "+one", kComposed) == KILN_OK && put(skills, item, first + "+two", kComposed) == KILN_OK, "rebuilt");
+        expect(item, "TREE+two", "a rebuild stands where the first one stood");
+        over(newer, item, "NEWER");
+        check(put(skills, item, first + "+three", kComposed) == KILN_OK, "rebuilt after another mod's put");
+        expect(item, "NEWER", "and does not climb over a mod that came after");
+        op_revert_owner(newer);
+        expect(item, "TREE+three", "without it: the rebuild");
+        op_revert_owner(gen1);
+        expect(item, "GAME-ITEM", "its source gone: gone");
+        clear();
+        // a pack's own owner (no rule names it), composed over, then the pack rolled back
+        compose(bootpack, item, "+quest");
+        compose(content, item, "+body");
+        expect(item, "GAME-ITEM+quest+body", "two composed");
+        op_revert_owner(bootpack);
+        expect(item, "GAME-ITEM", "the first rolled back: what was made over it goes");
+        clear();
+        // the other way round: what was composed second goes alone; three deep, the root's removal takes them all
+        compose(content, item, "+body");
+        compose(bootpack, item, "+quest");
+        op_revert_owner(bootpack);
+        expect(item, "GAME-ITEM+body", "the second rolled back: the first stays");
+        clear();
+        over(gen1, item, "WHOLE");
+        compose(content, item, "+body");
+        compose(bootpack, item, "+quest");
+        compose(skills, item, "+skill");
+        op_revert_owner(gen1);
+        expect(item, "GAME-ITEM", "three composed over one mod's copy, the mod removed");
+        clear();
+    }
+
+    std::puts("-- 13g: an effect's material and a sound's resource (their own paths)");
+    {
+        const Key mat = key("88888888-9999-aaaa-bbbb-cccccccccccc", type_hash("keen::RenderMaterialResource", &ok));
+        const Key vfx = key("99999999-aaaa-bbbb-cccc-dddddddddddd", kVfxType);
+        g_game[mat] = {4101, "GAME-MAT"};
+        g_game[vfx] = {4102, "GAME-VFX"};
+        for (const Key& k : {mat, vfx}) {
+            over(gen1, k, "WHOLE");
+            compose(content, k, "+kiln");
+            expect(k, "WHOLE+kiln", "composed over a mod's copy");
+            op_revert_owner(gen1);
+            expect(k, g_game[k].bytes, "its source gone: the game's");
+            clear();
+        }
+        const bool content_was = g_fake_content;
+        g_fake_content = true;
+        const Key snd = key("a0000000-0000-4000-8000-0000000000ff", kSoundType);
+        const std::string take = take_bytes(4096, 3);
+        g_game[snd] = {4103, sound_resource(::game_hash(take_bytes(64, 9)))};
+        KilnContentHash added{};
+        check(op_blob_add(gen1, take.data(), take.size(), &added) == KILN_OK, "a new-SDK mod's sound take");
+        over(gen1, snd, sound_resource(hk(added)));
+        std::string changed = data(snd);
+        changed[0] = '\x11';
+        check(put(content, snd, changed, kComposed) == KILN_OK, "Kiln's composed copy of the mod's sound");
+        check(read(snd) == changed && game_loads(snd) == "played", "is served and plays: " + game_loads(snd));
+        clear();
+        g_fake_content = content_was;
+    }
+
+    std::puts("-- 13h: two mods replace one resource whole: one line, once, and not too many");
+    {
+        const auto lines = [](const std::string& a) {
+            size_t n = 0;
+            for (const std::string& l : g_log) n += l.find(a) != std::string::npos;
+            return n;
+        };
+        const std::string two = "two mods replace the whole resource", more = "more resources are replaced whole";
+        const size_t before = lines(two);
+        const Key one = key("b0000000-0000-4000-8000-000000000001", item_type);
+        g_game[one] = {4200, "G"};
+        size_t from = g_log.size();
+        over(mod_a, one, "A");
+        compose(content, one, "+k");
+        check(lines(two) == before, "one mod and Kiln's composed copy: no line");
+        over(mod_b, one, "B");
+        check(lines(two) == before + 1 && logged(from, two, "retex-b's layer is served over retex-a's") &&
+                  logged(from, "b0000000-0000-4000-8000-000000000001", "the later registration wins"),
+              "a second mod's whole copy: one line naming the resource, the served mod and the other");
+        over(gen1, one, "C");
+        over(mod_b, one, "B2");
+        check(lines(two) == before + 1, "once per resource and start");
+        clear();
+        // the start's way: both are put before the game's resources are up
+        const Key early = key("b0000000-0000-4000-8000-000000000002", item_type);
+        g_game[early] = {4201, "G"};
+        g_S = 0;
+        from = g_log.size();
+        over(gen1, early, "N");
+        over(mod_a, early, "A");
+        check(lines(two) == before + 1, "pending: nothing said yet");
+        g_S = 1;
+        on_resource_system_ready(1);
+        check(logged(from, "new-mod's layer is served over retex-a's", "new-SDK layer sits above"),
+              "said at the start, the new-SDK mod named as served");
+        clear();
+        // with kiln.types: the resource's name
+        static KilnTypesApi names{};
+        static FakeNamed named;
+        const void* types_was = g_fake_types;
+        g_fake_types = named.api(&names);
+        const Key tpl = key("b0000000-0000-4000-8000-000000000003", kFakeNamedType);
+        std::string body(8, '\0');
+        const int32_t rel = 8;
+        const uint32_t len = 8;
+        std::memcpy(body.data(), &rel, 4);
+        std::memcpy(body.data() + 4, &len, 4);
+        g_game[tpl] = {4202, "G"};
+        from = g_log.size();
+        over(mod_a, tpl, body + "Villager");
+        over(mod_b, tpl, body + "Villager");
+        check(logged(from, two, "\"Villager\""), "its name when it has one");
+        g_fake_types = types_was;
+        clear();
+        for (int i = 0; i < 40; ++i) {
+            char g[40];
+            std::snprintf(g, sizeof g, "c0000000-0000-4000-8000-%012d", i);
+            const Key k = key(g, item_type);
+            g_game[k] = {static_cast<uint32_t>(4300 + i), "G"};
+            put(mod_a, k, "A", KILN_ASSET_PUT_OVERRIDE);
+            put(mod_b, k, "B", KILN_ASSET_PUT_OVERRIDE);
+        }
+        check(lines(two) == 16 && lines(more) == 1,
+              "40 more: 16 lines in all, then one that says there are more: " + std::to_string(lines(two)) + " / " + std::to_string(lines(more)));
+        clear();
     }
 
     std::puts("-- 11: cost (nothing per step: the registry is built when it is read, and kept until a layer changes)");
