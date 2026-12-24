@@ -1,0 +1,177 @@
+{
+  "format": 1,
+  "side": "server",
+  "comment": "Game functions other loaders' mods call or hook, for kiln.gate.functions. Found on client 27410447 and server 27410843.",
+  "symbols": {
+    "world/PlayerSystem": {
+      "comment": "The system that updates every player's actions once a tick. Observe only: no mod hooks its start.",
+      "find": [
+        {
+          "pattern": "48 89 4C 24 08 55 53 48 8D AC 24 C8 F5 FF FF 48 81 EC 38 0B 00 00"
+        }
+      ]
+    },
+    "world/PhysicsRay": {
+      "comment": "Casts a segment (f32[8]: from, 0, to, 0) against solid objects. hitOut (0x80 bytes) +0 is 0 for a hit and 0x1f for none, +0x14 the point.",
+      "find": [
+        {
+          "pattern": "40 53 48 81 EC B0 00 00 00 48 8B D9 48 8B 8A A0 01 00 00"
+        }
+      ]
+    },
+    "world/NotifyTeleport": {
+      "comment": "Queues the 16-byte command that goes before a Teleport for an entity (target at +0xc) in a system's command buffer; false when the buffer is full.",
+      "find": [
+        {
+          "pattern": "40 53 48 83 EC 30 8B C2 41 B9 10 00 00 00 41 8B D8"
+        }
+      ]
+    },
+    "world/EntityRecord": {
+      "comment": "Returns the entity's record (its archetype, storage and row), or null when there is no such entity. Two separate identical bodies exist in the binary (not cross-function ICF); the signature runs into the next function's first two bytes to stay unique.",
+      "find": [
+        {
+          "pattern": "40 53 48 83 EC 20 48 8B 01 89 54 24 38 48 8D 54 24 38 48 8B 58 30 48 8D 8B 48 01 00 00 E8 ?? ?? ?? ?? 48 3B 83 58 01 00 00 73 ?? 48 8B 8B 88 01 00 00 48 8D 04 C1 48 85 C0 74 ?? 48 8B 00 48 83 C4 20 5B C3 33 C0 48 83 C4 20 5B C3 CC CC CC CC 40 53"
+        }
+      ]
+    },
+    "world/SpatialQuery": {
+      "comment": "Lists the entities with a component inside a box. list is {entries, count, capacity, grow, _} with 16-byte entries (entity id first); box f32[8]: low corner, 0, high corner, 0.",
+      "find": [
+        {
+          "pattern": "40 53 0F B6 44 24 38 4D 8B D1 44 8B 4C 24 30 4D 8B D8"
+        }
+      ]
+    },
+    "world/KnowledgeOps": {
+      "comment": "Fills the list of knowledge changes that looting an entity gives, for a LootInteractionEvent. opsOut is {entries, count}.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 18 48 89 7C 24 20 41 56 48 83 EC 30 4C 8B F1 41 8B D9"
+        }
+      ]
+    },
+    "items/AreaLootSystem": {
+      "comment": "Collects loose items near a player, once per player and tick. context[5] is the player's position (s64[3], 32.32), [0x7f] the spatial index, [0x93] knowledge, [0xa9] the event writer.",
+      "find": [
+        {
+          "pattern": "88 54 24 10 48 89 4C 24 08 55 53 57 48 8D AC 24 60 FA FF FF"
+        }
+      ]
+    },
+    "items/LootAction": {
+      "comment": "Handles \"loot this container\" for a player. Read in the code: an ECS system, its context in rcx. Observe only: no mod hooks it.",
+      "find": [
+        {
+          "pattern": "48 89 4C 24 08 55 56 41 54 48 8D AC 24 D0 8B FF FF"
+        }
+      ]
+    },
+    "players/FallDamageSystem": {
+      "comment": "Turns a player's pending fall damage into damage. Observe only: no mod hooks its start.",
+      "find": [
+        {
+          "pattern": "40 55 41 57 48 8D AC 24 08 FF FF FF 48 81 EC F8 01 00 00"
+        }
+      ]
+    },
+    "players/FallDetectionSystem": {
+      "comment": "Notices that a player falls and how far. Observe only: no mod hooks its start.",
+      "find": [
+        {
+          "pattern": "40 55 41 56 48 8D AC 24 58 FF FF FF 48 81 EC A8 01 00 00 41 B8 70 00 00 00 48 8D 54 24 30"
+        }
+      ]
+    },
+    "players/GravitySystem": {
+      "comment": "Applies gravity to moving characters. Observe only: no mod hooks its start.",
+      "find": [
+        {
+          "pattern": "48 89 7C 24 20 55 48 8D 6C 24 A9 48 81 EC F0 00 00 00 41 B8 58 00 00 00"
+        }
+      ]
+    },
+    "players/MotionSystem": {
+      "comment": "Moves players for the tick. Observe only: no mod hooks its start.",
+      "find": [
+        {
+          "pattern": "40 55 56 48 8D AC 24 88 FD FF FF 48 81 EC 78 03 00 00"
+        }
+      ]
+    },
+    "players/GliderSystem": {
+      "comment": "Updates players on the glider. Observe only: no mod hooks its start.",
+      "find": [
+        {
+          "pattern": "40 53 48 81 EC E0 00 00 00 41 B8 80 00 00 00 48 8D 54 24 40"
+        }
+      ]
+    },
+    "world/GroundQuery": {
+      "comment": "Casts a short downward voxel ray under a character (pos.y + 0.25m to -0.5m), writes a 12-byte status/friction result into resultOut (returns resultOut) and optionally writes the hit voxel material id (u8) to material.",
+      "find": [
+        {
+          "pattern": "4C 8B DC 49 89 5B 10 49 89 7B 20 41 56 48 81 EC B0 00 00 00"
+        }
+      ]
+    },
+    "world/WaterDispenserAdd": {
+      "comment": "Registers a water source with the water simulation. desc is 0x18 bytes: f32[3] position (mutated in place by adding the simulation origin offset), entity id, u32 flow, u8 kind, u8 spare, u8 active. A known id is left as it is. Callers are ECS systems (jobWorker).",
+      "find": [
+        {
+          "pattern": "48 83 EC 58 F2 0F 10 0A F3 0F 10 15 ?? ?? ?? ?? 48 8B 09"
+        }
+      ]
+    },
+    "world/WaterDispenserToggle": {
+      "comment": "Turns a registered water source on or off; returns 0 when the id is unknown. Sole caller is an ECS system (jobWorker).",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 08 57 48 83 EC 20 48 8B 19 41 0F B6 F8 89 54 24 38 48 8D 54 24 38 48 8D 8B D8 E4 03 00"
+        }
+      ]
+    },
+    "world/ServerCursorSystem": {
+      "comment": "ECS system that only the world's host runs each tick; takes the standard system context in rcx and returns void.",
+      "find": [
+        {
+          "pattern": "40 55 41 54 48 8D AC 24 D8 E6 FF FF B8 28 1A 00 00"
+        }
+      ]
+    },
+    "players/OutsideZoneTick": {
+      "comment": "Counts down the time a player may stay outside the world's bounds (PlayerState.outsideSafeZoneCountdown) and returns whether the player is outside. row is the per-player row of the player state system. Its only caller is that system, on both sides.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 10 48 89 74 24 18 57 48 83 EC 30 48 8B 51 10"
+        }
+      ]
+    },
+    "@combat/AddToAttribute.call": {
+      "comment": "Adds delta to one attribute (stamina, mana, health...) of a writable attribute component, by the attribute's id hash. combat.costPay calls it for every cost. Separate equal body alongside combat/AttrAdd (no cross-function ICF).",
+      "find": [
+        {
+          "pattern": "E8 {combat/AddToAttribute:rel32} 44 38 6C 24 50 75 ?? 4D 85 F6 74"
+        }
+      ]
+    },
+    "@players/WriteAttributes.call": {
+      "comment": "Returns the writable attribute component of a system's row slot and marks it changed. Separate template instantiation body (no cross-function ICF; all callers operate on Attributes).",
+      "find": [
+        {
+          "pattern": "E8 {players/WriteAttributes:rel32} 48 8D 8F 68 02 00 00 48 89 45 D8"
+        }
+      ]
+    },
+    "@players/WriteMotion.call": {
+      "comment": "Returns the writable movement state (DynamicLocomotion) of a system's row slot and marks it changed. Separate template instantiation body (no cross-function ICF; callers operate on DynamicLocomotion).",
+      "find": [
+        {
+          "pattern": "E8 {players/WriteMotion:rel32} 80 78 59 01 0F 85 ?? ?? ?? ?? 48 8B 55 E8"
+        }
+      ]
+    }
+  },
+  "constants": {},
+  "features": {}
+}

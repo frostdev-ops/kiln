@@ -641,6 +641,77 @@ typedef struct KilnKnowledgeLocalInfo {
     uint32_t reserved;
 } KilnKnowledgeLocalInfo; /* 40 bytes */
 
+/* ------------------------------------------------------------------------- client per-NPC dialogue snapshot --- */
+
+/* local_npc_dialogue_summary / local_npc_dialogue_read (since 1.0, kiln#435): read-only snapshot of the game client's
+ * own per-NPC dialogue evaluation (ui_dialog's record map in G38UiPlayData, feature quests.local_npc_dialogue), without
+ * opening any menu or marking any topic heard. Works in solo, hosted, joined, and on a dedicated server with no mod
+ * there. Cost is bounded by loaded NPCs. Caches drop on world stop, world start, character switch, and entity despawn. */
+enum {
+    KILN_NPC_DLG_OFF = 0,      /* not available here (dedicated server, missing symbols/layout, or faulted) */
+    KILN_NPC_DLG_NO_WORLD = 1, /* no client world (main menu or loading) */
+    KILN_NPC_DLG_LOADING = 2,  /* in a client world, waiting for the first complete snapshot */
+    KILN_NPC_DLG_UNKNOWN = 3,  /* entity absent from the loaded dialog map or record still evaluating */
+    KILN_NPC_DLG_READY = 4,    /* snapshot is ready at knowledge_version */
+};
+enum {
+    KILN_NPC_DLG_WHY_NONE = 0,
+    KILN_NPC_DLG_WHY_NOT_CLIENT = 1, /* dedicated server */
+    KILN_NPC_DLG_WHY_NO_SYMBOLS = 2, /* feature quests.local_npc_dialogue is off on this build */
+    KILN_NPC_DLG_WHY_NO_LAYOUT = 3,  /* sigdb offsets or query layout failed sanity checks */
+    KILN_NPC_DLG_WHY_FAULTED = 4,    /* game memory read or evaluator faulted: off until restart */
+    KILN_NPC_DLG_WHY_NOT_LOADED = 5, /* entity is not in the client's loaded dialogue map */
+    KILN_NPC_DLG_WHY_INCOMPLETE = 6, /* ui_dialog record has not evaluated cleanly yet (status != 2) */
+};
+enum {
+    KILN_NPC_DLG_HEARD_UNKNOWN = 0,
+    KILN_NPC_DLG_HEARD_NO = 1,
+    KILN_NPC_DLG_HEARD_YES = 2,
+};
+enum {
+    KILN_NPC_DLG_OPT_QUEST = 1u << 0, /* option is tied to one or more journal quest steps (quest_count > 0) */
+};
+#define KILN_NPC_DLG_STATIC_HINT_UNKNOWN 0xffu
+
+typedef struct KilnNpcDialogueOption {
+    uint32_t option_id;    /* NpcDialogOptionResource.optionId */
+    uint8_t hint;          /* effective live uiHintType (0 None, 1 Hint, 2 Attention, 3 MainQuest; 0 once heard) */
+    uint8_t static_hint;   /* configured uiHintType from NpcDialog data (0..3, or 0xff if not indexed) */
+    uint8_t heard;         /* KILN_NPC_DLG_HEARD_* */
+    uint8_t flags;         /* KILN_NPC_DLG_OPT_* */
+    uint32_t quest_offset; /* start index in the quest_ids array returned by local_npc_dialogue_read */
+    uint32_t quest_count;  /* number of journal quest entryIds tied to this option */
+} KilnNpcDialogueOption;   /* 16 bytes */
+
+typedef struct KilnNpcDialogueInfo {
+    uint32_t size;                  /* in: sizeof(KilnNpcDialogueInfo) */
+    uint32_t status;                /* KILN_NPC_DLG_* */
+    uint32_t why;                   /* KILN_NPC_DLG_WHY_* */
+    KilnEntity npc;                 /* queried client entity id */
+    uint8_t overhead_hint;          /* record.maxUiHintType (0..3) */
+    uint8_t strongest_option_hint;  /* max live hint across eligible options (0..3) */
+    uint8_t eligible_hint_mask;     /* bit i set if any eligible option has live hint i (0..3) */
+    uint8_t is_flame;               /* 1 if the record is a Flame NPC */
+    uint8_t has_quest_conversation; /* 1 if any eligible option is tied to a journal quest step */
+    uint8_t data_indexed;           /* 1 if journal + dialogue game data was indexed for quest association */
+    uint8_t reserved[2];
+    uint32_t option_count;          /* total eligible options for this NPC */
+    uint32_t quest_id_count;        /* total quest entryIds across all eligible options */
+    uint32_t knowledge_version;     /* client G38Knowledge version at this snapshot */
+    uint32_t reserved2;
+    uint64_t revision;              /* monotonic revision across loaded NPCs */
+} KilnNpcDialogueInfo;              /* 48 bytes */
+
+typedef struct KilnNpcDialogueSummary {
+    uint32_t size;              /* in: sizeof(KilnNpcDialogueSummary) */
+    uint32_t status;            /* KILN_NPC_DLG_OFF / NO_WORLD / LOADING / READY */
+    uint32_t why;               /* KILN_NPC_DLG_WHY_* */
+    uint32_t loaded_npcs;       /* number of NPCs currently in the client's loaded dialogue map */
+    uint32_t knowledge_version; /* client G38Knowledge version */
+    uint32_t reserved;
+    uint64_t revision;          /* monotonic revision; cheap to poll every frame */
+} KilnNpcDialogueSummary;       /* 32 bytes */
+
 typedef struct KilnKnowledgeApi {
     KilnServiceHeader header; /* { sizeof(KilnKnowledgeApi), KILN_KNOWLEDGE_VERSION } */
 
@@ -825,8 +896,27 @@ typedef struct KilnKnowledgeApi {
      * be null with cap 0. INVALID_ARGUMENT: player 0 or above 64, count null, or out null with cap > 0. Any thread. */
     KilnResult(KILN_CALL* experience_guard_get)(KilnOwner owner, KilnEntity player, uint32_t* out, uint32_t cap,
                                                 uint32_t* count);                                               /* +360 */
-} KilnKnowledgeApi; /* 368 bytes since 1.0 (360 since 0.2.0-dev.33.17, 336 since 0.2.0-dev.32.14, 320 since
-                       0.2.0-dev.32.13, 264 since 0.2.0-dev.29, 240 before) */
+
+    /* Appended in 1.0 (check header.size covers it before calling it): npc_workshop_label, the LocaTagId of the roster
+     * entry's profession label (NpcResource.workshopLabel, 0 none) at `index` (the same index as npc()). Tick thread.
+     * INVALID_ARGUMENT: out_label null; WRONG_THREAD; UNAVAILABLE: catalog not ready; NOT_FOUND: index past end. */
+    KilnResult(KILN_CALL* npc_workshop_label)(uint32_t index, uint32_t* out_label);                             /* +368 */
+
+    /* Appended in 1.0 (kiln#435; check header.size covers them before calling): client read-only per-NPC dialogue
+     * snapshot (KilnNpcDialogueSummary / KilnNpcDialogueInfo / KilnNpcDialogueOption above). Any thread.
+     * local_npc_dialogue_summary: current status, loaded NPC count, knowledge_version, and cheap revision.
+     *   If out_npcs != NULL and cap > 0, writes up to cap loaded NPC entity ids; *out_count = total loaded NPCs.
+     *   BUFFER_TOO_SMALL when cap > 0 and cap < total loaded NPCs (first cap written; out still filled).
+     * local_npc_dialogue_read: snapshot of one loaded NPC's eligible dialogue options and quest associations.
+     *   options / quest_ids may be null with cap 0. BUFFER_TOO_SMALL when (option_cap > 0 && option_cap < option_count)
+     *   or (quest_cap > 0 && quest_cap < quest_id_count); out is always filled. */
+    KilnResult(KILN_CALL* local_npc_dialogue_summary)(KilnNpcDialogueSummary* out, KilnEntity* out_npcs, uint32_t cap,
+                                                      uint32_t* out_count);                                      /* +376 */
+    KilnResult(KILN_CALL* local_npc_dialogue_read)(KilnEntity npc, KilnNpcDialogueOption* options, uint32_t option_cap,
+                                                   uint32_t* quest_ids, uint32_t quest_cap,
+                                                   KilnNpcDialogueInfo* out);                                    /* +384 */
+} KilnKnowledgeApi; /* 392 bytes since 1.0 (368 to 384 earlier in 1.0, 360 since 0.2.0-dev.33.17, 336 since 0.2.0-dev.32.14,
+                       320 since 0.2.0-dev.32.13, 264 since 0.2.0-dev.29, 240 before) */
 
 #ifdef __cplusplus
 }

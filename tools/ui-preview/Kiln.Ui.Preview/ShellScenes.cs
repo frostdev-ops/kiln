@@ -139,6 +139,21 @@ internal static unsafe class ShellScenes
         ["ui-kit-empty"] = new(1920, 1080, r => KitSample.Scene(r, "obsidian")),
         ["ui-kit-controller"] = new(1920, 1080, r => KitSample.Scene(r, downs: 2)) { Input = "xbox" },
         ["ui-kit-max"] = new(1920, 1080, r => KitSample.Scene(r)) { UiScale = 1.5f, TextScale = 1.4f },
+        // the full-screen Equipment Manager (EquipmentScenes.cs): six slots, a controller, opened at a slot, all 32, a backpack
+        // with nothing that fits, the largest Kiln size and text scale, 21:9 and 4:3; and its button in the game's menu header
+        ["equipment"] = new(1920, 1080, r => EquipmentScenes.Page(r, 6)),
+        ["equipment-controller"] = new(1920, 1080, r => EquipmentScenes.Page(r, 6)) { Input = "xbox" },
+        ["equipment-at-slot"] = new(1920, 1080, r => EquipmentScenes.Page(r, 20, open: "mod2:slot18")),
+        ["equipment-many"] = new(1920, 1080, r => EquipmentScenes.Page(r, 32)),
+        ["equipment-nothing"] = new(1920, 1080, r => EquipmentScenes.Page(r, 1, fits: false)),
+        ["equipment-max"] = new(1920, 1080, r => EquipmentScenes.Page(r, 32)) { UiScale = 1.5f, TextScale = 1.4f },
+        ["equipment-wide"] = new(3440, 1440, r => EquipmentScenes.Page(r, 12)),
+        ["equipment-wide-max"] = new(3440, 1440, r => EquipmentScenes.Page(r, 32)) { UiScale = 1.5f, TextScale = 1.4f },
+        ["equipment-4x3-max"] = new(1024, 768, r => EquipmentScenes.Page(r, 32)) { UiScale = 1.5f, TextScale = 1.4f },
+        ["equipment-button"] = new(1920, 1080, r => EquipmentScenes.Button(r)),
+        ["equipment-button-controller"] = new(1920, 1080, r => EquipmentScenes.Button(r)) { Input = "xbox" },
+        ["equipment-button-long"] = new(1920, 1080, r => EquipmentScenes.Button(r, "AUSRÜSTUNGSVERWALTUNG DER FLAMMENGEBORENEN")) { UiScale = 1.5f, TextScale = 1.4f },
+        ["equipment-button-wide"] = new(3440, 1440, r => EquipmentScenes.Button(r)),
         // the creative menu (CreativeScenes.cs; Jace's report 12-01: 2560x1440, the default Kiln size, creative mode off, the
         // Items page clipped at its right edge and its list through the frame): off and on at 1440p, at the largest Kiln size and
         // text scale (150 % and 140 %), at 1080p, a controller in the item grid, the Powers and World pages, a search without a

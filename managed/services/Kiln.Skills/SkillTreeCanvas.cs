@@ -795,7 +795,7 @@ public static unsafe class SkillTreeCanvas
         }
     }
 
-    private static void EnsureDrawing()
+    internal static void EnsureDrawing()
     {
         if (Interlocked.Exchange(ref _drawing, 1) != 0 || SourceOverride is not null) return;
         // Kiln's own handler (not the calling mod's: it draws every mod's highlights and must outlive the first one)
@@ -806,12 +806,13 @@ public static unsafe class SkillTreeCanvas
         }
     }
 
-    // render thread: the highlights of the page's last copy at their nodes' places
+    // render thread: the highlights of the page's last copy at their nodes' places, plus named point pools UI (kiln#393)
     internal static void Draw(RenderFrameEvent f)
     {
         var now = Environment.TickCount64;
         var hs = Current(now);
-        if (hs.Count == 0) return;
+        var pools = GameSkillPoolsRuntime.ClientPoolsSnapshot();
+        if (hs.Count == 0 && pools.Count == 0) return;
         var s = Read();
         if (!s.On || !s.Open || !s.HaveCopy) return;
         var frame = FrameOf(s.State, new Vector2(f.Width, f.Height));
@@ -832,6 +833,7 @@ public static unsafe class SkillTreeCanvas
                     break;
             }
         }
+        if (pools.Count > 0) GameSkillPoolsUi.Draw(f, frame, s.Nodes, pools);
     }
 
     // ---- the view ----

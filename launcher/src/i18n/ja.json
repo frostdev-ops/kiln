@@ -4618,7 +4618,14 @@
         "downloaded": "{name} をダウンロードしました",
         "deleteTitle": "このバックアップを削除しますか？",
         "more": "{name} のその他の操作",
-        "failed": "バックアップが完了しませんでした"
+        "failed": "バックアップが完了しませんでした",
+        "reason": {
+          "scheduled": "スケジュール",
+          "startup": "サーバー起動時",
+          "shutdown": "サーバー停止時",
+          "update": "アップデート前",
+          "import": "インポート済み"
+        }
       },
       "settings": {
         "title": "設定",

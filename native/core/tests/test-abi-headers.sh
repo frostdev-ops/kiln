@@ -180,6 +180,11 @@ check_view kiln_preview.h '' \
 cmp -s "$here/../abi/services/kiln_preview.h" "$pub/services/kiln_preview.h" ||
   { echo "abi headers: FAIL the SDK's kiln_preview.h is not the core's (it has no kiln-internal block)" >&2; exit 1; }
 n=$((n + 1))
+check_view kiln_profile.h '' \
+  'KILN_TEST_ASSERT(KILN_PROFILE_VERSION == 1 && KILN_PROFILE_API_V1_SIZE == 88, "kiln.profile v1 prefix stays 88 bytes"); KILN_TEST_ASSERT(offsetof(KilnProfileApi, json) == 80 && offsetof(KilnProfileApi, known_mods) == 88 && sizeof(KilnProfileApi) == 96, "known_mods appended at 88");'
+cmp -s "$here/../abi/services/kiln_profile.h" "$pub/services/kiln_profile.h" ||
+  { echo "abi headers: FAIL the SDK's kiln_profile.h is not the core's (it has no kiln-internal block)" >&2; exit 1; }
+n=$((n + 1))
 # no ABI header has a kiln-internal block (the SDK would strip it from every header the same way; a new one needs its SDK
 # view check here)
 if grep -l -E 'kiln-internal (begin|end)' "$here/../abi"/*.h "$here/../abi"/services/*.h; then

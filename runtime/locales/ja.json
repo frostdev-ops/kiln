@@ -1954,6 +1954,13 @@
       "program": "プログラム {0}",
       "ability": "アビリティ {0}",
       "code": "コード"
+    },
+    "pools": {
+      "header": "ポイントプール",
+      "left": "残り {0}",
+      "over": "超過",
+      "node_cost": "{pool}ポイント: {cost}（残り {available}）",
+      "node_pool": "{pool}（{spent} / {total}）"
     }
   },
   "blocks": {
@@ -2458,6 +2465,34 @@
       "name": "グラフィック",
       "preset_default": "既定",
       "render_scale": "レンダースケール"
+    }
+  },
+  "map_pins": {
+    "heading": "カスタムピン",
+    "place_menu": "カスタムピンを配置",
+    "edit_menu": "ピンを編集 ({name})",
+    "remove_menu": "ピンを削除 ({name})",
+    "title_place": "カスタムピンを配置",
+    "title_edit": "カスタムピンを編集",
+    "mod_missing_short": "(モッド未読み込み)",
+    "mod_missing": "(モッド未読み込み - 代替アイコンを使用中)",
+    "position": "位置: {x}, {z}",
+    "note": "メモ",
+    "colour": "色:",
+    "compass": "コンパスに表示",
+    "world": "ワールドに表示",
+    "save": "保存",
+    "remove": "削除",
+    "cancel": "キャンセル",
+    "color": {
+      "white": "白",
+      "pink": "ピンク",
+      "green": "緑",
+      "lavender": "ラベンダー",
+      "gold": "金",
+      "purple": "紫",
+      "teal": "青緑",
+      "grey": "灰"
     }
   }
 }

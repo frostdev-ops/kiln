@@ -145,11 +145,19 @@ pub(super) fn plan_file(id: &str, layout: Layout, s: &mut Session, bundle: &Path
     // files that stay and that a broken upload left damaged: looked for once per server, and at every repair
     let mut quirks = Quirks::load(&layout);
     let mut broken: BTreeSet<String> = BTreeSet::new();
-    if !quirks.whole || old.as_ref().is_some_and(|o| o.runtime.version == manifest.version) {
-        broken = super::mend::kiln_files(s, files.iter().filter(|f| !f.config && same(f)).map(|f| (f.path.as_str(), f.size)), progress)?.unwrap_or_default();
-        if broken.is_empty() && !quirks.whole {
-            quirks.whole = true;
-            quirks.save(&layout)?;
+    let repair = old.as_ref().is_some_and(|o| o.runtime.version == manifest.version);
+    if !quirks.whole || repair {
+        match super::mend::kiln_files(s, files.iter().filter(|f| !f.config && same(f)).map(|f| (f.path.as_str(), f.size)), progress) {
+            Ok(found) => {
+                broken = found.unwrap_or_default();
+                if broken.is_empty() && !quirks.whole {
+                    quirks.whole = true;
+                    quirks.save(&layout)?;
+                }
+            }
+            Err(e) if repair || e.code == ErrorCode::Canceled => return Err(e),
+            // an update goes on without the look: the next one looks again
+            Err(_) => {}
         }
     }
     let mut upload = Vec::new();

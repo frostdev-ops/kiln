@@ -48,6 +48,7 @@ public sealed class EventSubscriptionSitesTests(ITestOutputHelper output)
         ["Kiln.Abilities LiveGemBackend"] = "GemRegistry's start clears it",
         ["Kiln.Audio AudioRelay"] = "Start clears it",
         ["Kiln.Blocks AbilityRuntime"] = Tick,
+        ["Kiln.Blocks AreaPropRuntime"] = Tick,
         ["Kiln.Blocks BlockRuntime"] = Tick,
         ["Kiln.Blocks BlocksStartup"] = Tick,
         ["Kiln.Blocks ConfigTooltip"] = "GearKeep's start clears it",

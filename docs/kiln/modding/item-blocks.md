@@ -401,7 +401,7 @@ Blocks.Define("ember-charcoal", new RecipeBlock
   "recipes": { "ember-charcoal": { "output": "Material_T1_Charcoal", "makes": 2, "station": "0x4da88f73",
       "needs": { "ember-shard": 2, "Material_T1_Wood_Logs": 1 } } } }
 ```
-The fields are the recipe's as everywhere: `Station`, `Makes`, `Needs`, `Burns`, `Seconds`, `Sheltered`, `Comfort`. `Station` is `"hand"`, a game workshop's id (the workbench is `0x4da88f73`, `StationKind.Workbench.Workshop`), or a station block of this mod, by name or handle. A workshop of a station of your own needs `Seconds`, as for any recipe. The recipe is `<mod id>.<name>` in the game, and its id comes from the mod id and the name, so it stays.
+The fields are the recipe's as everywhere: `Station`, `Makes`, `Needs`, `Burns`, `Seconds`, `Sheltered`, `Comfort`. `Station` is `"hand"`, a game workshop's id (the workbench is `0x4da88f73`, `StationKind.Workbench.Workshop`), a station block, or (since 1.0) a villager block ([npc-blocks.md](npc-blocks.md#a-workshop-profession-label-and-preview-model-of-its-own-since-10)) by name or handle. A timed station with a workshop of its own needs `Seconds`; crafting at a manual bench or villager is instant. The recipe is `<mod id>.<name>` in the game, and its id comes from the mod id and the name, so it stays.
 
 - A game recipe for the same item stays. This is another one, registered beside it (read back from the game's recipe registry; the workbench screen in a player's game is not checked yet).
 - `clients` is `kiln`: Kiln clients get the recipe from the server.

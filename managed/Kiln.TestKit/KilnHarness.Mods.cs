@@ -314,6 +314,38 @@ public sealed partial class KilnHarness
     internal LoadedMod LiveOf(string id) =>
         _mods.Find(id) ?? throw new InvalidOperationException($"mod {id} is not running ({EntryOf(id)?.State.ToString().ToLowerInvariant() ?? "waiting for the first step"})");
 
+    /// <summary>Adds or replaces a cross-loader mod entry visible through <see cref="Mods.Known"/>,
+    /// <see cref="Mods.FindKnown"/>, <see cref="Mods.IsInstalled"/> and <see cref="Mods.IsEnabled"/> in this harness
+    /// (for example a ShroudForge or EML mod). Since 1.0.</summary>
+    public KilnHarness AddKnownMod(KnownModInfo mod)
+    {
+        ThrowIfDisposed();
+        ArgumentNullException.ThrowIfNull(mod);
+        var normalized = string.IsNullOrEmpty(mod.LoaderName)
+            ? mod with { LoaderName = ModLoaderNames.NameOf(mod.Loader) }
+            : mod;
+        _mods.SetExtraKnownMod(normalized);
+        return this;
+    }
+
+    /// <summary>Removes all extra cross-loader mod entries added through <see cref="AddKnownMod"/>. Since 1.0.</summary>
+    public KilnHarness ClearKnownMods()
+    {
+        ThrowIfDisposed();
+        _mods.ClearExtraKnownMods();
+        return this;
+    }
+
+    /// <summary>Every mod visible through <see cref="Mods.Known"/> in this harness. Since 1.0.</summary>
+    public IReadOnlyList<KnownModInfo> KnownMods
+    {
+        get
+        {
+            ThrowIfDisposed();
+            return ((IModsBackend)_mods).Known;
+        }
+    }
+
     // ---- files ----
 
     private string NewModFolder(string id)

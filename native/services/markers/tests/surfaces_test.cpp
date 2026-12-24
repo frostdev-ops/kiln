@@ -12,6 +12,7 @@
 
 #include "check.h"
 #include "compass.h"
+#include "compass_control.h"
 #include "map_list.h"
 #include "select.h"
 #include "services/kiln_caps.h"
@@ -1147,6 +1148,163 @@ void map_delete_row_follows_the_map_and_its_guards() {
     kmk_test::end("issue 163: markers.map_delete is on exactly when markers.map is on and the Remove site's guards hold");
 }
 
+void compass_strip_scale_and_limit() {
+    kmk_test::begin();
+    // 3-arg strip_of: at scale_mul 1.0 exact legacy layout; <1 keeps y anchored at 54*base; >1 scales glyph/text/width
+    // without drifting down, and clamps y away from top edge at extreme scales.
+    const Strip def = strip_of(1920, 1.0f, 1.0f);
+    CHECK(def.cx == 960 && def.y == 54 && def.width == 640 && def.scale == 1.0f);
+    const Strip big = strip_of(1920, 1.0f, 1.5f);
+    CHECK(big.cx == 960 && big.y == 54 && big.width == 960 && big.scale == 1.5f);
+    const Strip small = strip_of(1920, 1.0f, 0.5f);
+    CHECK(small.cx == 960 && small.y == 54 && small.width == 320 && small.scale == 0.5f);
+    const Strip huge = strip_of(1920, 1.0f, 10.0f);
+    CHECK(huge.scale == 8.0f && huge.y == 68.0f && huge.width == 1920.0f * 0.9f);
+    // Extreme or invalid compass scales clamp to sane finite values and never overflow
+    for (float bad : {0.0f, -1.0f, std::numeric_limits<float>::quiet_NaN(), -std::numeric_limits<float>::infinity()}) {
+        const Strip s = strip_of(1920, 1.0f, bad);
+        CHECK(s.scale == 1.0f && s.y == 54.0f && s.width == 640.0f);
+    }
+    for (float big : {100.0f, 1e38f, std::numeric_limits<float>::infinity()}) {
+        const Strip s = strip_of(1920, 1.0f, big);
+        CHECK(std::isfinite(s.y) && std::isfinite(s.width) && s.scale == 8.0f && s.y == 68.0f);
+    }
+    {
+        const Strip tiny = strip_of(1920, 1.0f, 1e-38f);
+        CHECK(tiny.scale == 0.1f && tiny.y == 54.0f && tiny.width == 64.0f);
+    }
+    // CompassControl newest-wins holds + fallback + hidden reset + bad scale normalization
+    CompassControl ctl;
+    CHECK(ctl.scale() == 1.0 && ctl.scale_holder() == 0u);
+    CHECK_EQ(ctl.set_scale(10, 1.5), KILN_OK);
+    CHECK(ctl.scale() == 1.5 && ctl.scale_holder() == 10u);
+    CHECK_EQ(ctl.set_scale(20, 2.0), KILN_OK);
+    CHECK(ctl.scale() == 2.0 && ctl.scale_holder() == 20u);
+    CHECK_EQ(ctl.set_scale(10, 1.25), KILN_OK);  // re-setting makes 10 newest again
+    CHECK(ctl.scale() == 1.25 && ctl.scale_holder() == 10u);
+    CHECK_EQ(ctl.set_scale(10, 0.0), KILN_OK);  // drops 10 -> 20 comes back
+    CHECK(ctl.scale() == 2.0 && ctl.scale_holder() == 20u);
+    ctl.drop_owner(20, true);
+    CHECK(ctl.scale() == 1.0 && ctl.scale_holder() == 0u);
+    CHECK_EQ(ctl.set_scale(20, 1.5), KILN_ERR_REVOKED);
+    // Negative, NaN, tiny, and huge scales normalize to sane values instead of failing
+    CHECK_EQ(ctl.set_scale(10, -1.0), KILN_OK);
+    CHECK(ctl.scale() == 1.0);
+    CHECK_EQ(ctl.set_scale(10, std::numeric_limits<double>::quiet_NaN()), KILN_OK);
+    CHECK(ctl.scale() == 1.0);
+    CHECK_EQ(ctl.set_scale(10, 1e40), KILN_OK);
+    CHECK(ctl.scale() == 8.0);
+    CHECK_EQ(ctl.set_scale(10, std::numeric_limits<double>::infinity()), KILN_OK);
+    CHECK(ctl.scale() == 8.0);
+    CHECK_EQ(ctl.set_scale(10, 1e-30), KILN_OK);
+    CHECK(ctl.scale() == 0.1);
+    CHECK_EQ(ctl.set_scale(10, 0.0), KILN_OK);
+    CHECK(ctl.scale() == 1.0 && ctl.scale_holder() == 0u);
+    {
+        double sc = 0;
+        KilnOwner ho = 99;
+        ctl.get_scale(&sc, &ho);
+        CHECK(sc == 1.0 && ho == 0u);
+        CHECK(!ctl.has_limit());
+        KilnMarkerCompassLimit lim{};
+        lim.size = sizeof lim;
+        lim.flags = KILN_MARKER_COMPASS_MAX_COUNT;
+        lim.max_count = 4;
+        CHECK_EQ(ctl.set_limit(10, &lim), KILN_OK);
+        CHECK(ctl.has_limit());
+        CHECK_EQ(ctl.set_limit(10, nullptr), KILN_OK);
+        CHECK(!ctl.has_limit());
+    }
+    // Strip-wide limit admission: priority first, then distance; KeepPriorityAtLeast exempts important markers
+    // without consuming MaxCount slots meant for non-exempt markers
+    std::vector<ClientRow> rows = {
+        row("mod.a", "near1", KILN_MARKER_COMPASS),
+        row("mod.a", "near2", KILN_MARKER_COMPASS),
+        row("mod.b", "mid",   KILN_MARKER_COMPASS),
+        row("mod.b", "far",   KILN_MARKER_COMPASS),
+        row("mod.c", "boss",  KILN_MARKER_COMPASS),
+    };
+    rows[0].rec.z = 1410;  // 10m
+    rows[1].rec.z = 1420;  // 20m
+    rows[2].rec.z = 1480;  // 80m
+    rows[3].rec.z = 1700;  // 300m
+    rows[4].rec.z = 1900;  // 500m, priority 5 (important)
+    rows[4].rec.priority = 5;
+    std::vector<Candidate> c;
+    for (const auto& r : rows) c.push_back(cand(r));
+    View v = view_all();
+    with_camera(&v, 3670, 820, 1400);
+    v.compass_has_max_count = true;
+    v.compass_max_count = 2;
+    v.compass_has_max_distance = true;
+    v.compass_max_distance = 100.0f;
+    v.compass_has_keep_priority = true;
+    v.compass_keep_priority = 1;
+    std::vector<Admitted> adm;
+    std::vector<uint32_t> order[3];
+    uint32_t hidden = 99;
+    admit(v, c, &adm, order, &hidden);
+    // boss (priority 5, exempt) does NOT consume MaxCount; near1 (10m) and near2 (20m) fill MaxCount=2 -> 3 shown; mid & far hidden -> hidden == 2
+    CHECK(order[kSurfCompass] == (std::vector<uint32_t>{4, 0, 1}));
+    CHECK_EQ(hidden, 2u);
+    CHECK_EQ(adm[2].reason[kSurfCompass], uint32_t{KILN_MARKER_SURFACE_BUDGET});
+    CHECK_EQ(adm[3].reason[kSurfCompass], uint32_t{KILN_MARKER_OUT_OF_RANGE});
+    // With MaxCount = 3, boss + all 3 within-100m normal markers show (4 total); only far (>100m) is hidden
+    v.compass_max_count = 3;
+    admit(v, c, &adm, order, &hidden);
+    CHECK(order[kSurfCompass] == (std::vector<uint32_t>{4, 0, 1, 2}));
+    CHECK_EQ(hidden, 1u);
+    // When MaxCount = 0 with KeepPriorityAtLeast = 1, only important markers stay
+    v.compass_max_count = 0;
+    admit(v, c, &adm, order, &hidden);
+    CHECK(order[kSurfCompass] == (std::vector<uint32_t>{4}));
+    CHECK_EQ(hidden, 4u);
+    // When KeepPriorityAtLeast is disabled, boss is also filtered by MaxDistance
+    v.compass_has_keep_priority = false;
+    v.compass_max_count = 2;
+    admit(v, c, &adm, order, &hidden);
+    CHECK(order[kSurfCompass] == (std::vector<uint32_t>{0, 1}));
+    CHECK_EQ(hidden, 3u);
+    // Issue #427 asker scenario: 3440x1440 ultrawide with 30 markers thinned to 6 nearest within 300m while 2 priority-5 markers stay
+    {
+        const Strip uw_default = strip_of(3440, 1.0f, 1.0f);
+        const Strip uw_scaled = strip_of(3440, 1.0f, 1.33f);
+        CHECK(uw_default.cx == 1720.0f && uw_default.y == 54.0f && uw_default.width == 640.0f && uw_default.scale == 1.0f);
+        CHECK(uw_scaled.cx == 1720.0f && uw_scaled.y == 54.0f && uw_scaled.width == 640.0f * 1.33f && uw_scaled.scale == 1.33f);
+        std::vector<ClientRow> uw_rows;
+        for (int i = 0; i < 28; ++i) {
+            const std::string k = "m" + std::to_string(i);
+            auto r = row("mod.uw", k.c_str(), KILN_MARKER_COMPASS);
+            r.rec.z = 1400.0 + (i + 1) * 20.0;  // 20m .. 560m
+            uw_rows.push_back(std::move(r));
+        }
+        for (int i = 0; i < 2; ++i) {
+            const std::string k = "vip" + std::to_string(i);
+            auto r = row("mod.uw", k.c_str(), KILN_MARKER_COMPASS);
+            r.rec.z = 1900.0 + i * 50.0;  // 500m, 550m
+            r.rec.priority = 5;
+            uw_rows.push_back(std::move(r));
+        }
+        std::vector<Candidate> uw_c;
+        for (const auto& r : uw_rows) uw_c.push_back(cand(r));
+        View uv = view_all();
+        with_camera(&uv, 3670, 820, 1400);
+        uv.compass_has_max_count = true;
+        uv.compass_max_count = 6;
+        uv.compass_has_max_distance = true;
+        uv.compass_max_distance = 300.0f;
+        uv.compass_has_keep_priority = true;
+        uv.compass_keep_priority = 1;
+        admit(uv, uw_c, &adm, order, &hidden);
+        CHECK_EQ(order[kSurfCompass].size(), size_t{8});  // 2 VIP + 6 nearest normal
+        CHECK_EQ(hidden, 22u);
+        // After unload (scale_mul back to 1.0), strip matches default byte-for-byte
+        const Strip uw_after = strip_of(3440, 1.0f, 1.0f);
+        CHECK(std::memcmp(&uw_default, &uw_after, sizeof uw_default) == 0);
+    }
+    kmk_test::end("kiln#427: compass strip scale anchor, newest-wins holds, and strip-wide limit with priority exemption and hidden count");
+}
+
 }  // namespace
 
 int main() {
@@ -1159,6 +1317,7 @@ int main() {
     encoder_and_reuse();
     heading();
     compass_strip();
+    compass_strip_scale_and_limit();
     every_frame_reads_kilns_rows();
     kept_rows_follow_the_post();
     kept_rows_stay_in_their_world();

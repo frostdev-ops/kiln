@@ -522,6 +522,7 @@ enum: Ok, NotAChest, NotPersistent, NoPolicy, NoLock, Busy
 - `Strength { get; init; } -> PartRef<StrengthBlock>?` — What it takes to dig it.
 - `Surface { get; init; } -> PartRef<SurfaceBlock>?` — New pictures for it: a layer written here replaces the game's, the rest stays.
 
-## MenuBlock — The crafting menu a station opens.
+## MenuBlock — The crafting menu a station or villager opens.
 - `Like { get; init; } -> StationKind?` — The station whose menu it opens.
-- `Tabs { get; init; } -> IReadOnlyList<StationMenuTabBlock>?` `0.2.17` — The menu in tabs of its own: each tab a name, the icon of a tab of the menu it is `MenuBlock.Like`, and sets of...
+- `Tabs { get; init; } -> IReadOnlyList<StationMenuTabBlock>?` `0.2.17` — The menu in tabs of its own: each tab a name, the icon of a tab of the menu it is `MenuBlock.Like` (or...
+- `Workshop { get; init; } -> string?` `1.0.0` — A game workshop id (`"0x..."`, such as a `GameWorkshops` constant) whose menu it borrows tabs and icons from...

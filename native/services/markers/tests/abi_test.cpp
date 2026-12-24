@@ -18,14 +18,26 @@ SIZE(KilnMarkerIcon, 304);
 SIZE(KilnMarkerChange, 192);
 SIZE(KilnMarkerVisibility, 208);
 SIZE(KilnMarkerCatalogChange, 280);
-SIZE(KilnMarkersApi, 184);  // 160 before 1.0 (to send_ex)
+SIZE(KilnMarkersApi, 216);  // 160 before 1.0; 184 reads; 216 compass strip controls (kiln#427)
 SIZE(KilnMarkerSpecEx, 128);
+AT(KilnMarkerSpecEx, scale, 124);
 AT(KilnMarkersApi, set_local_ex, 144);
 AT(KilnMarkersApi, send_ex, 152);
 // since 1.0: the reads, appended after send_ex; their record
 AT(KilnMarkersApi, get_local, 160);
 AT(KilnMarkersApi, list_client, 168);
 AT(KilnMarkersApi, list_sent, 176);
+// since 1.0 (kiln#427): compass strip scale and limit
+AT(KilnMarkersApi, set_compass_scale, 184);
+AT(KilnMarkersApi, get_compass_scale, 192);
+AT(KilnMarkersApi, set_compass_limit, 200);
+AT(KilnMarkersApi, get_compass_limit, 208);
+SIZE(KilnMarkerCompassLimit, 24);
+AT(KilnMarkerCompassLimit, flags, 4);
+AT(KilnMarkerCompassLimit, max_count, 8);
+AT(KilnMarkerCompassLimit, max_distance, 12);
+AT(KilnMarkerCompassLimit, keep_priority_at_least, 16);
+AT(KilnMarkerCompassLimit, reserved, 20);
 SIZE(KilnMarkerRecord, 392);
 AT(KilnMarkerRecord, source, 4);
 AT(KilnMarkerRecord, flags, 12);
@@ -42,6 +54,7 @@ AT(KilnMarkerRecord, text_style, 96);
 AT(KilnMarkerRecord, appearance, 104);
 AT(KilnMarkerRecord, image, 112);
 AT(KilnMarkerRecord, shape, 120);
+AT(KilnMarkerRecord, scale, 124);
 AT(KilnMarkerRecord, ns, 128);
 AT(KilnMarkerRecord, key, 193);
 AT(KilnMarkerRecord, text, 258);

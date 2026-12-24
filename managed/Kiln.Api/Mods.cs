@@ -169,6 +169,188 @@ public sealed class ModEntry
 /// <param name="Affected">Every mod id the operation unloaded or loaded (a reload cascades to dependents).</param>
 public sealed record ModOperationResult(bool Ok, string Message, IReadOnlyList<string> Affected);
 
+/// <summary>Which mod loader runs a mod Kiln knows about. Since 1.0.</summary>
+public enum ModLoader
+{
+    /// <summary>A loader name Kiln did not recognize; see <see cref="KnownModInfo.LoaderName"/>.</summary>
+    Unknown = 0,
+    /// <summary>Managed Kiln mod (<c>kiln/mods</c>).</summary>
+    Kiln = 1,
+    /// <summary>Kiln native mod (<c>kiln/native</c>).</summary>
+    Native = 2,
+    /// <summary>Kiln plugin DLL (<c>kiln/plugins</c>).</summary>
+    Plugin = 3,
+    /// <summary>EMF mod (<c>emf/mods</c>).</summary>
+    Emf = 4,
+    /// <summary>Enshrouded Mod Loader (EML) mod.</summary>
+    Eml = 5,
+    /// <summary>ShroudForge mod.</summary>
+    ShroudForge = 6,
+    /// <summary>Shrouded Engine Tweaks (SET) mod.</summary>
+    Set = 7,
+    /// <summary>Greeneye mod.</summary>
+    Greeneye = 8,
+    /// <summary>Flame mod.</summary>
+    Flame = 9,
+    /// <summary>Shroudtopia mod.</summary>
+    Shroudtopia = 10,
+    /// <summary>Enshwick mod.</summary>
+    Enshwick = 11,
+    /// <summary>ShroudLink mod.</summary>
+    ShroudLink = 12,
+    /// <summary>Ember mod.</summary>
+    Ember = 13,
+    /// <summary>Enshrouded ModLoader DLL mod.</summary>
+    DllMod = 14,
+}
+
+/// <summary>One mod Kiln knows about across any loader (installed, switched on for this process, and version).
+/// Read through <see cref="Mods.Known"/>, <see cref="Mods.FindKnown"/>, <see cref="Mods.IsInstalled"/> or
+/// <see cref="Mods.IsEnabled"/>; available in <see cref="Mod.OnBoot"/> as well as <see cref="Mod.OnLoad"/>.
+/// Since 1.0.</summary>
+public sealed record KnownModInfo
+{
+    private readonly string _displayName = "";
+
+    /// <summary>The mod's id as its loader or profile knows it.</summary>
+    public required string Id { get; init; }
+
+    /// <summary>Which loader runs this mod.</summary>
+    public ModLoader Loader { get; init; } = ModLoader.Unknown;
+
+    /// <summary>Canonical lowercase loader name (for example <c>"kiln"</c>, <c>"shroudforge"</c>, <c>"eml"</c>).</summary>
+    public string LoaderName { get; init; } = "";
+
+    /// <summary>Display name of the mod; never null or empty (falls back to <see cref="Id"/>).</summary>
+    public string DisplayName
+    {
+        get => string.IsNullOrWhiteSpace(_displayName) ? (Id ?? "") : _displayName;
+        init => _displayName = value ?? "";
+    }
+
+    /// <summary>Reported version string, or empty when the mod declares none.</summary>
+    public string Version { get; init; } = "";
+
+    /// <summary>True when the mod's files are present on disk.</summary>
+    public bool IsInstalled { get; init; }
+
+    /// <summary>True when the mod is installed and switched on for this process (side and profile taken into account).</summary>
+    public bool IsEnabled { get; init; }
+
+    /// <summary>Alternate ids the mod is known by (for example a folder name or profile id differing from its manifest id).</summary>
+    public IReadOnlyList<string> Aliases { get; init; } = [];
+
+    /// <summary>The loader, id, version and state, for logs.</summary>
+    public override string ToString()
+    {
+        var loader = string.IsNullOrEmpty(LoaderName) ? Loader.ToString().ToLowerInvariant() : LoaderName;
+        var ver = string.IsNullOrEmpty(Version) ? "" : " " + Version;
+        var state = IsEnabled ? "on" : IsInstalled ? "off" : "missing";
+        return $"{loader}:{Id}{ver} ({state})";
+    }
+}
+
+internal static class ModLoaderNames
+{
+    public static ModLoader Parse(string? name) => name?.ToLowerInvariant() switch
+    {
+        "kiln" => ModLoader.Kiln,
+        "native" => ModLoader.Native,
+        "plugin" => ModLoader.Plugin,
+        "emf" => ModLoader.Emf,
+        "eml" => ModLoader.Eml,
+        "shroudforge" => ModLoader.ShroudForge,
+        "set" => ModLoader.Set,
+        "greeneye" => ModLoader.Greeneye,
+        "flame" => ModLoader.Flame,
+        "shroudtopia" => ModLoader.Shroudtopia,
+        "enshwick" => ModLoader.Enshwick,
+        "shroudlink" => ModLoader.ShroudLink,
+        "ember" => ModLoader.Ember,
+        "dllmod" => ModLoader.DllMod,
+        _ => ModLoader.Unknown,
+    };
+
+    public static string NameOf(ModLoader loader) => loader switch
+    {
+        ModLoader.Kiln => "kiln",
+        ModLoader.Native => "native",
+        ModLoader.Plugin => "plugin",
+        ModLoader.Emf => "emf",
+        ModLoader.Eml => "eml",
+        ModLoader.ShroudForge => "shroudforge",
+        ModLoader.Set => "set",
+        ModLoader.Greeneye => "greeneye",
+        ModLoader.Flame => "flame",
+        ModLoader.Shroudtopia => "shroudtopia",
+        ModLoader.Enshwick => "enshwick",
+        ModLoader.ShroudLink => "shroudlink",
+        ModLoader.Ember => "ember",
+        ModLoader.DllMod => "dllmod",
+        _ => "unknown",
+    };
+
+    public static bool MatchesId(KnownModInfo mod, string id)
+    {
+        if (string.Equals(mod.Id, id, StringComparison.OrdinalIgnoreCase)) return true;
+        foreach (var a in mod.Aliases)
+            if (string.Equals(a, id, StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
+    }
+
+    public static IReadOnlyList<KnownModInfo> ParseJson(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return [];
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(json);
+            if (doc.RootElement.ValueKind != System.Text.Json.JsonValueKind.Array) return [];
+            var list = new List<KnownModInfo>();
+            foreach (var el in doc.RootElement.EnumerateArray())
+            {
+                if (el.ValueKind != System.Text.Json.JsonValueKind.Object) continue;
+                if (!el.TryGetProperty("id", out var idEl) || idEl.ValueKind != System.Text.Json.JsonValueKind.String) continue;
+                var id = idEl.GetString();
+                if (string.IsNullOrEmpty(id)) continue;
+                var loaderName = el.TryGetProperty("loader", out var lEl) && lEl.ValueKind == System.Text.Json.JsonValueKind.String
+                    ? lEl.GetString()!.ToLowerInvariant()
+                    : "";
+                var name = el.TryGetProperty("name", out var nEl) && nEl.ValueKind == System.Text.Json.JsonValueKind.String
+                    ? nEl.GetString()!
+                    : id;
+                var version = el.TryGetProperty("version", out var vEl) && vEl.ValueKind == System.Text.Json.JsonValueKind.String
+                    ? vEl.GetString()!
+                    : "";
+                var installed = !el.TryGetProperty("installed", out var iEl) || iEl.ValueKind != System.Text.Json.JsonValueKind.False;
+                var enabled = el.TryGetProperty("enabled", out var eEl) && eEl.ValueKind == System.Text.Json.JsonValueKind.True;
+                List<string>? aliases = null;
+                if (el.TryGetProperty("aliases", out var aEl) && aEl.ValueKind == System.Text.Json.JsonValueKind.Array)
+                {
+                    foreach (var a in aEl.EnumerateArray())
+                        if (a.ValueKind == System.Text.Json.JsonValueKind.String && a.GetString() is { Length: > 0 } s)
+                            (aliases ??= []).Add(s);
+                }
+                list.Add(new KnownModInfo
+                {
+                    Id = id,
+                    Loader = Parse(loaderName),
+                    LoaderName = loaderName,
+                    DisplayName = string.IsNullOrWhiteSpace(name) ? id : name,
+                    Version = version,
+                    IsInstalled = installed,
+                    IsEnabled = enabled,
+                    Aliases = aliases is null ? [] : aliases,
+                });
+            }
+            return list;
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return [];
+        }
+    }
+}
+
 /// <summary>The mod list, per-mod state and inter-mod messages.</summary>
 public static class Mods
 {
@@ -188,6 +370,76 @@ public static class Mods
 
     /// <summary>Every mod Kiln found, in load order (loaded first), then the ones that did not load.</summary>
     public static IReadOnlyList<ModEntry> All => ModsBackend.Current?.All ?? [];
+
+    /// <summary>Every mod Kiln sees across every loader (Kiln, native, plugins, EMF, EML, ShroudForge, SET, Greeneye,
+    /// Flame, Shroudtopia, Enshwick, ShroudLink, Ember, Enshrouded ModLoader): installed, switched on for this process,
+    /// and version. Available in <see cref="Mod.OnBoot"/> as well as <see cref="Mod.OnLoad"/>. Any thread. Since 1.0.</summary>
+    [AnyThread]
+    public static IReadOnlyList<KnownModInfo> Known => ModsBackend.Current?.Known ?? [];
+
+    /// <summary>Finds a mod Kiln sees across any loader (or restricted to <paramref name="loader"/>).
+    /// When <paramref name="loader"/> is null, <paramref name="id"/> may also carry a loader prefix such as
+    /// <c>"shroudforge:skilltree-expanded"</c>. When multiple loaders share an id, an enabled entry is preferred.
+    /// Returns null when no known mod matches. Any thread. Since 1.0.</summary>
+    [AnyThread]
+    public static KnownModInfo? FindKnown(string id, ModLoader? loader = null)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        if (id.Length == 0) return null;
+        string? loaderName = null;
+        var targetId = id;
+        if (loader is null)
+        {
+            var colon = id.IndexOf(':');
+            if (colon > 0 && colon + 1 < id.Length)
+            {
+                var prefix = id[..colon];
+                var parsed = ModLoaderNames.Parse(prefix);
+                if (parsed != ModLoader.Unknown)
+                {
+                    loader = parsed;
+                    loaderName = ModLoaderNames.NameOf(parsed);
+                    targetId = id[(colon + 1)..];
+                }
+            }
+        }
+        else
+        {
+            loaderName = ModLoaderNames.NameOf(loader.Value);
+        }
+        KnownModInfo? best = null;
+        foreach (var m in Known)
+        {
+            if (loader is not null)
+            {
+                var loaderMatch = m.Loader == loader.Value ||
+                    (!string.IsNullOrEmpty(loaderName) && string.Equals(m.LoaderName, loaderName, StringComparison.OrdinalIgnoreCase));
+                if (!loaderMatch) continue;
+            }
+            if (!ModLoaderNames.MatchesId(m, targetId)) continue;
+            if (m.IsEnabled) return m;
+            best ??= m;
+        }
+        return best;
+    }
+
+    /// <summary>True when a mod with <paramref name="id"/> (optionally for <paramref name="loader"/>) is installed on
+    /// disk, whether switched on or off. Available in <see cref="Mod.OnBoot"/> and <see cref="Mod.OnLoad"/>. Any thread.
+    /// Since 1.0.</summary>
+    [AnyThread]
+    public static bool IsInstalled(string id, ModLoader? loader = null) => FindKnown(id, loader)?.IsInstalled == true;
+
+    /// <summary>True when a mod with <paramref name="id"/> (optionally for <paramref name="loader"/>) is installed and
+    /// switched on for this process. Available in <see cref="Mod.OnBoot"/> and <see cref="Mod.OnLoad"/>. Any thread.
+    /// Since 1.0.</summary>
+    [AnyThread]
+    public static bool IsEnabled(string id, ModLoader? loader = null) => FindKnown(id, loader)?.IsEnabled == true;
+
+    /// <summary>The declared version of <paramref name="id"/> (optionally for <paramref name="loader"/>), or null when
+    /// the mod is not known or declares no version. Any thread. Since 1.0.</summary>
+    [AnyThread]
+    public static string? VersionOf(string id, ModLoader? loader = null) =>
+        FindKnown(id, loader) is { Version.Length: > 0 } m ? m.Version : null;
 
     /// <summary>The side this process runs as (from the core: dedicated server or client).</summary>
     public static ModSide Side => ModsBackend.Current?.Side ?? ModSide.Server;
@@ -455,6 +707,16 @@ internal enum ModOperation
 internal interface IModsBackend
 {
     IReadOnlyList<ModEntry> All { get; }
+    IReadOnlyList<KnownModInfo> Known => [.. All.Select(static e => new KnownModInfo
+    {
+        Id = e.Id,
+        Loader = ModLoader.Kiln,
+        LoaderName = "kiln",
+        DisplayName = string.IsNullOrWhiteSpace(e.Name) ? e.Id : e.Name,
+        Version = e.Version,
+        IsInstalled = true,
+        IsEnabled = e.State is ModState.Loaded or ModState.Pending,
+    })];
     ModSide Side { get; }
     ModEntry? Get(string id);
     ModStats Stats(string id);

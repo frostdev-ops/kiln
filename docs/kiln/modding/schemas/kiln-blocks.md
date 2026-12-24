@@ -344,6 +344,7 @@ Everything around the place gets these effects; who is in it is found when it ha
 |---|---|---|---|
 | `affects` | `"enemies"` \| `"friends"` |  | Default enemies. |
 | `effects` | [effects](#effects) | yes |  |
+| `hitProps` | `"none"` \| `"props"` \| `"propsAndPlants"` |  | Whether breakable props in the area also take its damage: none (default, creatures only), props (leaves crops and wild plants alone), or propsAndPlants. Hits run through the game's damage path credited to the caster, so Flame Altar base permissions apply. Since 1.0. |
 | `radius` | number | yes | Metres. |
 | `vfx` | [vfx](#vfx) |  | A VFX where the area is, once. Its size is the VFX's own. |
 
@@ -810,6 +811,7 @@ A creature: its body, animation, AI and behaviour.
 | `spawns` | array of [creatureSpawn](#creaturespawn) |  |  |
 | `stats` | [creatureStats](#creaturestats) |  |  |
 | `tweak` | [tweak](#tweak) |  |  |
+| `visibilityRange` | number |  | Server-only horizontal replication visibility range in metres (0 or omitted: game default — 100 m normal, 200 m with farCulling, infinite with alwaysRelevant). Works with unmodified clients; values above 400 m warn once and run as asked. min 0 |
 | `was` | string |  |  |
 
 ## creatureAttack
@@ -1309,8 +1311,9 @@ The crafting menu a station opens: an existing station's, which lists the statio
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
-| `like` | `"workbench"` \| `"carpenter"` \| `"kitchen"` \| `"forge"` \| `"oven"` \| `"alchemy"` \| `"drying-rack"` \| `"charcoal-kiln"` \| `"kiln"` \| `"smelter"` \| `"fireplace"` \| `"grinder"` \| `"tannery"` \| `"table-saw"` \| `"loom"` |  | Default: the station's kind. With tabs: the menu whose tabs lend theirs their icons. |
+| `like` | `"workbench"` \| `"carpenter"` \| `"kitchen"` \| `"forge"` \| `"oven"` \| `"alchemy"` \| `"drying-rack"` \| `"charcoal-kiln"` \| `"kiln"` \| `"smelter"` \| `"fireplace"` \| `"grinder"` \| `"tannery"` \| `"table-saw"` \| `"loom"` |  | Default: the station's kind (or, on a villager, workshop or the body's workshop). With tabs: the menu whose tabs lend theirs their icons. Not together with workshop. |
 | `tabs` | array of [stationMenuTab](#stationmenutab) |  | The menu in tabs of its own (since 0.2.0-dev.31; capability stationmenus.store). Only for a station with a workshop of its own: the game's stations keep the game's tabs. Recipes are named by their menuKey; one that no tab lists is still made, but not shown. max items 15 |
+| `workshop` | string |  | A game workshop's 0x id (including NPC workshops such as Fisher 0xc4acc104) whose menu tabs and icons this workshop borrows. Not together with like. Since 1.0. Pattern `^0[xX][0-9a-fA-F]{1,8}$`. |
 
 ## menuKey
 
@@ -1430,6 +1433,7 @@ What an item does to what its wearer hits.
 | Key | Type | Required | Notes |
 |---|---|---|---|
 | `effects` | [effects](#effects) | yes |  |
+| `targets` | `"all"` \| `"creatures"` \| `"objects"` |  | Which targets count: all (default: creatures, players and objects), creatures (creatures and players only, via Movement), or objects (objects without Movement). Since 1.0. |
 | `vfx` | [vfx](#vfx) |  | A VFX where each hit lands. |
 
 ## perceptionOffset

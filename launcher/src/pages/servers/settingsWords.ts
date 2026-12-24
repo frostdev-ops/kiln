@@ -19,6 +19,24 @@ export function presetLabel(preset: string): string {
   return hasKey(key) ? t(key) : preset;
 }
 
+/** What a backup on a control-port server was made for: Kiln's own kinds (the Backups page's names) and the Docker
+ *  image's reasons. */
+const BACKUP_KEYS = new Map<string, string>([
+  ["kilnctl", "servers.backups.tarball"], ["mods-off", "servers.backups.modsOff"], ["new-build", "servers.backups.newBuild"],
+  ["missing-content", "servers.backups.missingContent"], ["replaced", "saveBackups.reason.restore"], ["pre-restore", "saveBackups.reason.restore"],
+  ["manual", "saveBackups.reason.manual"], ["launcher", "saveBackups.reason.manual"],
+  ["scheduled", "servers.control.backups.reason.scheduled"], ["startup", "servers.control.backups.reason.startup"],
+  ["shutdown", "servers.control.backups.reason.shutdown"], ["update", "servers.control.backups.reason.update"],
+  ["pre-update", "servers.control.backups.reason.update"], ["import", "servers.control.backups.reason.import"],
+]);
+
+/** A reason an admin typed is shown as it is. */
+export function backupReason(reason: string): string {
+  if (reason === "kiln") return "Kiln.Saves";
+  const key = BACKUP_KEYS.get(reason);
+  return key ? t(key) : reason;
+}
+
 const RIGHT_KEYS: Record<string, string> = {
   canKickBan: "kwDeck.players.rightKickBan", canAccessInventories: "kwDeck.players.rightAccessInventories", canEditBase: "kwDeck.players.rightEditBase",
   canEditWorld: "kwDeck.players.rightEditWorld", canExtendBase: "kwDeck.players.rightExtendBase",

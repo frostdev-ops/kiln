@@ -199,6 +199,115 @@ void shared_reads_still_stop_everything() {
         CHECK(result.applied.empty() && store.layers.empty() && store.next_owner == 0);
     }
 }
+void villager_own_workshop_edits_roster_label_and_crafting_interaction() {
+    Guid source, npcs_guid;
+    CHECK(parse_guid("e7666cd3-e530-4f9d-9586-519e4ab969dc", &source));
+    CHECK(parse_guid(kGuidNpcs, &npcs_guid));
+    const Layout& L = layout();
+    // Synthetic NpcCollection with one base entry (Fisher, workshopId 0xc4acc104, workshopLabel 0xdeadbeef).
+    Bytes npc_col(8 + L.npc_size, 0);
+    put32(npc_col, L.npcs_array, 8 - L.npcs_array);
+    put32(npc_col, L.npcs_array + L.blob_count, 1);
+    put32(npc_col, 8 + L.npc_id, fnv(source));
+    put32(npc_col, 8 + L.npc_workshop, 0xc4acc104u);
+    put32(npc_col, 8 + L.npc_workshop_label, 0xdeadbeefu);
+
+    for (bool has_crafting : {false, true}) {
+        Store store;
+        store.layers.push_back({50, npcs_guid, kTypeNpcs, npc_col});
+        Bytes fisher = has_crafting ? body_fixture::fisher({{"Crafting", 24}, {"CraftingInteraction", 32}})
+                                    : body_fixture::fisher({{"CraftingInteraction", 32}});
+        store.layers.push_back({50, source, kTypeTemplate, fisher});
+
+        std::map<uint32_t, std::string> texts;
+        auto backend = store.backend();
+        backend.text = [&](uint64_t, const TextOut& tx, std::string*) {
+            texts[tx.tag] = tx.json;
+            return true;
+        };
+
+        const Guid ws1 = derive_guid("bakery", "npc-workshop", "baker");
+        const Guid ws2 = derive_guid("smithy", "npc-workshop", "tinker");
+
+        ModInput mod1 = knowledge_mod("bakery");
+        mod1.documents.push_back({{"npcs", {{"baker", {
+            {"template", guid_text(source)}, {"clone", true}, {"names", {{"en", "Bram"}}},
+            {"roster", {{"workshop", "workshop:" + guid_text(ws1)}, {"workshopLabel", {{"en", "Baker"}, {"de", "Bäcker"}}}}},
+        }}}}});
+        ModInput mod2 = knowledge_mod("smithy");
+        mod2.documents.push_back({{"npcs", {{"tinker", {
+            {"template", guid_text(source)}, {"clone", true}, {"names", {{"en", "Gilda"}}},
+            {"roster", {{"workshop", "workshop:" + guid_text(ws2)}}},
+        }}}}});
+        ModInput mod3 = knowledge_mod("legacy");
+        mod3.documents.push_back({{"npcs", {{"forgehand", {
+            {"template", guid_text(source)}, {"clone", true}, {"names", {{"en", "Orin"}}},
+            {"roster", {{"workshop", "0x8dca2c49"}}},
+        }}}}});
+
+        const auto result = bootpack::build({mod1, mod2, mod3}, backend);
+        CHECK(!result.stopped && result.errors.empty() && result.applied.size() == 3);
+
+        // Check final NpcCollection has all three entries with exact workshopId and workshopLabel.
+        const auto npcs_it = std::find_if(store.layers.rbegin(), store.layers.rend(), [](const Store::Layer& l) {
+            return l.type == kTypeNpcs;
+        });
+        CHECK(npcs_it != store.layers.rend());
+        if (npcs_it == store.layers.rend()) continue;
+        const Bytes& nb = npcs_it->bytes;
+
+        const Guid g1 = derive_guid("bakery", "npc", "baker");
+        const Guid g2 = derive_guid("smithy", "npc", "tinker");
+        const Guid g3 = derive_guid("legacy", "npc", "forgehand");
+        const uint8_t* base_before = npc_find(npc_col.data(), npc_col.size(), fnv(source));
+        const uint8_t* base_after = npc_find(nb.data(), nb.size(), fnv(source));
+        const uint8_t* r1 = npc_find(nb.data(), nb.size(), fnv(g1));
+        const uint8_t* r2 = npc_find(nb.data(), nb.size(), fnv(g2));
+        const uint8_t* r3 = npc_find(nb.data(), nb.size(), fnv(g3));
+        CHECK(base_before && base_after && r1 && r2 && r3);
+        if (!base_before || !base_after || !r1 || !r2 || !r3) continue;
+
+        auto rd32 = [](const uint8_t* p) { uint32_t v; std::memcpy(&v, p, 4); return v; };
+        // Base Fisher entry stays byte-for-byte unchanged (workshop, profession label, name, item).
+        CHECK(std::memcmp(base_after, base_before, L.npc_size) == 0);
+        const uint32_t baker_label = fnv(derive_guid("bakery", "npcworkshoplabel", "baker"));
+        const uint32_t gilda_name = fnv(derive_guid("smithy", "npcname", "tinker"));
+        CHECK(rd32(r1 + L.npc_workshop) == fnv(ws1) && rd32(r1 + L.npc_workshop_label) == baker_label);
+        CHECK(texts.count(baker_label) == 1 && texts[baker_label].find("Baker") != std::string::npos &&
+              texts[baker_label].find("Bäcker") != std::string::npos);
+        // Own workshop without workshopLabel falls back to villager's own name tag, never Fisher's label.
+        CHECK(rd32(r2 + L.npc_workshop) == fnv(ws2) && rd32(r2 + L.npc_workshop_label) == gilda_name);
+        // Legacy 0x... workshop keeps Fisher's label and updates workshopId.
+        CHECK(rd32(r3 + L.npc_workshop) == 0x8dca2c49u && rd32(r3 + L.npc_workshop_label) == 0xdeadbeefu);
+        // Base Fisher template itself is never overwritten by any cloned NPC layer.
+        const auto base_tpl = std::find_if(store.layers.rbegin(), store.layers.rend(), [&](const Store::Layer& l) {
+            return l.type == kTypeTemplate && l.guid == source;
+        });
+        CHECK(base_tpl != store.layers.rend() && base_tpl->bytes == fisher);
+
+        // Check CraftingInteraction (and Crafting when present) on each cloned template.
+        auto check_tpl = [&](const Guid& tpl_guid, uint32_t want_wid, const Guid* want_ref) {
+            const auto it = std::find_if(store.layers.rbegin(), store.layers.rend(), [&](const Store::Layer& l) {
+                return l.type == kTypeTemplate && l.guid == tpl_guid;
+            });
+            CHECK(it != store.layers.rend());
+            if (it == store.layers.rend()) return;
+            const size_t ci = body_fixture::component(it->bytes, "CraftingInteraction");
+            CHECK(ci != 0 && body_fixture::get32(it->bytes, ci + L.craft_interact_workshop_id) == want_wid);
+            if (ci && want_ref)
+                CHECK(std::memcmp(it->bytes.data() + ci + L.craft_interact_workshop, want_ref->b, 16) == 0);
+            if (has_crafting) {
+                const size_t cr = body_fixture::component(it->bytes, "Crafting");
+                CHECK(cr != 0 && body_fixture::get32(it->bytes, cr + L.craft_workshop_id) == want_wid);
+                if (cr && want_ref)
+                    CHECK(std::memcmp(it->bytes.data() + cr + L.craft_workshop, want_ref->b, 16) == 0);
+            }
+        };
+        check_tpl(g1, fnv(ws1), &ws1);
+        check_tpl(g2, fnv(ws2), &ws2);
+        check_tpl(g3, 0x8dca2c49u, nullptr);
+    }
+}
 }
 int main() {
     quest_fixture::use();  // the game's quest layouts, as every supported build has them
@@ -207,6 +316,7 @@ int main() {
     combat_is_applied_to_the_selected_block_alone();
     missing_template_refuses_only_its_mod();
     shared_reads_still_stop_everything();
+    villager_own_workshop_edits_roster_label_and_crafting_interaction();
     std::printf("bootpack compile: %d checks, %d failed\n", checks, failures);
     return failures ? 1 : 0;
 }

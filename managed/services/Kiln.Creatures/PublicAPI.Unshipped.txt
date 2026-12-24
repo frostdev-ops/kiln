@@ -44,3 +44,27 @@ static Kiln.Arsenals.FindJobHandler(uint id) -> Kiln.JobHandlerInfo?
 static Kiln.Arsenals.JobHandlers.get -> System.Collections.Generic.IReadOnlyList<Kiln.JobHandlerInfo!>!
 static Kiln.JobHandlerInfo.operator !=(Kiln.JobHandlerInfo? left, Kiln.JobHandlerInfo? right) -> bool
 static Kiln.JobHandlerInfo.operator ==(Kiln.JobHandlerInfo? left, Kiln.JobHandlerInfo? right) -> bool
+Kiln.CreatureNoiseInfo
+Kiln.CreatureNoiseInfo.<Clone>$() -> Kiln.CreatureNoiseInfo!
+Kiln.CreatureNoiseInfo.Creature.get -> Kiln.EntityId
+Kiln.CreatureNoiseInfo.Creature.init -> void
+Kiln.CreatureNoiseInfo.CreatureNoiseInfo() -> void
+Kiln.CreatureNoiseInfo.DisplayName.get -> string!
+Kiln.CreatureNoiseInfo.DisplayName.init -> void
+Kiln.CreatureNoiseInfo.Equals(Kiln.CreatureNoiseInfo? other) -> bool
+Kiln.CreatureNoiseInfo.IsLatestSuspicion.get -> bool
+Kiln.CreatureNoiseInfo.IsLatestSuspicion.init -> void
+Kiln.CreatureNoiseInfo.Position.get -> Kiln.WorldPosition
+Kiln.CreatureNoiseInfo.Position.init -> void
+Kiln.CreatureNoiseInfo.ReactPosition.get -> Kiln.WorldPosition?
+Kiln.CreatureNoiseInfo.ReactPosition.init -> void
+Kiln.CreatureNoiseInfo.Source.get -> Kiln.EntityId
+Kiln.CreatureNoiseInfo.Source.init -> void
+Kiln.CreatureRef.LastNoise.get -> Kiln.CreatureNoiseInfo?
+const Kiln.Creatures.DefaultNoiseAwareness = 0.1 -> float
+override Kiln.CreatureNoiseInfo.Equals(object? obj) -> bool
+override Kiln.CreatureNoiseInfo.GetHashCode() -> int
+override Kiln.CreatureNoiseInfo.ToString() -> string!
+static Kiln.CreatureNoiseInfo.operator !=(Kiln.CreatureNoiseInfo? left, Kiln.CreatureNoiseInfo? right) -> bool
+static Kiln.CreatureNoiseInfo.operator ==(Kiln.CreatureNoiseInfo? left, Kiln.CreatureNoiseInfo? right) -> bool
+static Kiln.Creatures.MakeNoise(Kiln.WorldPosition position, float range, Kiln.EntityId source = default(Kiln.EntityId), float awareness = 0.1, bool sneaking = false) -> void

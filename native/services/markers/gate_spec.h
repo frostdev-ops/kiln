@@ -96,14 +96,14 @@ inline bool spec_from_args(const char* action, const kiln::gate::actions::Args& 
     s.show_icon = a.flag("showIcon", true) ? 1 : 0;
 
     // the appearance tail, as MarkersNative.Extend builds it
-    const bool distance = a.flag("showDistance", false), bar = given(a, "bar"), shape = given(a, "shape");
-    out->appearance = distance || bar || shape;
+    const bool distance = a.flag("showDistance", false), bar = given(a, "bar"), shape = given(a, "shape"), scale = given(a, "scale");
+    out->appearance = distance || bar || shape || scale;
     out->spec.appearance = (distance ? uint32_t{KILN_MARKER_APPEAR_DISTANCE} : 0u) | (bar ? uint32_t{KILN_MARKER_APPEAR_BAR} : 0u) |
-                           (shape ? uint32_t{KILN_MARKER_APPEAR_SHAPE} : 0u);
+                           (shape ? uint32_t{KILN_MARKER_APPEAR_SHAPE} : 0u) | (scale ? uint32_t{KILN_MARKER_APPEAR_SCALE} : 0u);
     out->spec.bar = bar ? to_float(a.number("bar", 0)) : 0.0f;
     out->spec.image = 0;
     out->spec.shape = shape ? index_of(kShapes, a.text("shape", "diamond")) : 0u;
-    out->spec.reserved = 0;
+    out->spec.scale = scale ? to_float(a.number("scale", 0)) : 0.0f;
     if (out->appearance) s.size = sizeof(KilnMarkerSpecEx);
     return true;
 }

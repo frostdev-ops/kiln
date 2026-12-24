@@ -188,6 +188,8 @@ enum: Voxels, Doors
 - `static CanReach(QueryPathRequest request, CancellationToken cancellationToken = default(CancellationToken)) -> Task<QueryReachabilityResult>` — Whether `To` can be walked to from `From`: the same search as `Queries.FindPath`, its route thrown away.
 - `static CellsAvailable { get; } -> bool` `0.2.74` — True when `Queries.GroundHeight` and `Queries.ShapeCast` work here.
 - `static CheckBodyPlacement(BodyPlacementRequest request) -> BodyPlacementResult` `0.2.58` — Checks one body destination in the current server world.
+- `static CollidersInBox(WorldPosition center, WorldPosition halfExtents, EntityId exclude = default(EntityId), int max = 4096) -> EntityQueryResult` `1.0.0` — The entities with a registered collider overlapping the closed axis-aligned box around `center` reaching...
+- `static CollidersInSphere(WorldPosition center, double radius, EntityId exclude = default(EntityId), int max = 4096) -> EntityQueryResult` `1.0.0` — The entities with a registered collider whose origin is at most `radius` metres from `center`, nearest first.
 - `static EntitiesInBox(WorldPosition center, WorldPosition halfExtents, EntityId exclude = default(EntityId), int max = 4096) -> EntityQueryResult` — The entities whose origin is inside the box around `center` that reaches `halfExtents` along each world axis...
 - `static EntitiesInSphere(WorldPosition center, double radius, EntityId exclude = default(EntityId), int max = 4096) -> EntityQueryResult` — The entities whose origin is at most `radius` metres from `center`, nearest first.
 - `static FindPath(QueryPathRequest request, CancellationToken cancellationToken = default(CancellationToken)) -> Task<QueryPathResult>` — `Queries.RequestPath` as a task.
@@ -198,12 +200,15 @@ enum: Voxels, Doors
 - `const MaxBodyPlacementRays = 10 -> int` `0.2.58` — The maximum number of voxel rays asked by one placement check.
 - `const MaxCastLength = 64 -> double` `0.2.74` — The longest `Queries.ShapeCast`, in metres.
 - `const MaxCastSize = 4 -> double` `0.2.74` — The largest ball radius and box half size of `Queries.ShapeCast`, in metres.
+- `const MaxColliderExtent = 256 -> double` `1.0.0` — The largest radius or half-extent, in metres, accepted by `Queries.CollidersInSphere`, `Queries.CollidersInBox`...
 - `const MaxEntities = 4096 -> int` — The most entities an overlap returns.
 - `const MaxPathDistance = 200 -> double` — The farthest apart `From` and `To` of a path request may be, in metres.
 - `const MaxRayLength = 256 -> double` — The longest ray, in metres.
 - `const MaxWaterPoints = 1024 -> int` `0.2.42` — The former water grid point limit, no longer enforced.
 - `const MaxWaterRise = 16 -> double` `0.2.42` — The former water rise limit, no longer enforced.
 - `static PlayableBounds() -> PlayableBoundsReading` `0.2.74` — The box the game keeps players inside, as it last set it in the server world.
+- `static PropsInBox(WorldPosition center, WorldPosition halfExtents, EntityId exclude = default(EntityId), int max = 4096) -> EntityQueryResult` `1.0.0` — Props with a registered collider overlapping the closed axis-aligned box around `center` reaching `halfExtents`...
+- `static PropsInSphere(WorldPosition center, double radius, EntityId exclude = default(EntityId), int max = 4096) -> EntityQueryResult` `1.0.0` — Props with a registered collider whose origin is at most `radius` metres from `center`, nearest first.
 - `static RaycastVoxels(WorldPosition from, WorldPosition to, byte realm = 0) -> VoxelRayResult` — The first voxel surface on the segment from `from` to `to`.
 - `static RayUsage() -> RayBudgetUsage?` `1.0.0` — What the shared ray budget (64 rays and 500 microseconds of ray time a server step by default, for every mod and...
 - `static RequestPath(QueryPathRequest request) -> QueryPathTicket` — Asks for a walking route.

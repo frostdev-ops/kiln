@@ -75,6 +75,7 @@ internal static partial class NpcSpeechEngine
             if (!Network.Available) return;
             // before the channels: a handshake that announces them carries it (the host also checks kiln:npcdialog is there)
             Network.SetHandshakeProperty(SnapshotAckProperty, static () => "1");
+            Network.SetHandshakeProperty(CreatureTalkProperty, static () => "1");
             _channel = Network.Channel(ChannelName, ChannelVersion, required: false, maxMessageBytes: 96 * 1024)
                 .Register<SpeechMsg>(MsgSpeech, EncodeSpeech, DecodeSpeech, static (m, _) => Received(m), NetDirection.ToClient)
                 .Register<SayMsg>(MsgSay, static (m, w) => w.UInt32(m.Npc).String(m.Text).UInt32(m.Ms),
@@ -166,12 +167,14 @@ internal static partial class NpcSpeechEngine
     internal static SpeechResult Set(EntityId npc, string owner, NpcLineKind kind, SpeechMode mode, UiText[] lines, int priority, SpeechPick pick)
     {
         Start();
+        ClassifyEntityIfOnTickThread(npc);
         Book.Set(SpeechLayer.Local, npc.Value, owner, kind, mode, lines, priority, pick);
         return kind == NpcLineKind.Greeting ? Changed(npc.Value) : ChangedLines(npc.Value, kind);
     }
 
     internal static SpeechResult Say(EntityId npc, string owner, UiText text, TimeSpan duration, SayOptions options)
     {
+        ClassifyEntityIfOnTickThread(npc);
         lock (Order)
         {
             var now = Clock();
@@ -306,10 +309,11 @@ internal static partial class NpcSpeechEngine
             else Sent[npc] = eff;
         }
         was ??= SpeechEffect.None;
-        if (eff.Mode != was.Mode || !eff.Lines.Select(SpeechText.Json).SequenceEqual(was.Lines.Select(SpeechText.Json)))
+        if ((eff.Mode != was.Mode || !eff.Lines.Select(SpeechText.Json).SequenceEqual(was.Lines.Select(SpeechText.Json))) &&
+            !IsKnownCreature(npc) && !IsPendingClassification(npc))
             Send(new SpeechMsg(npc, eff.Mode, eff.Lines.Select(SpeechText.Json).ToArray()));
         if (eff.SayUntilMs != was.SayUntilMs || SpeechText.Json(eff.Say) != SpeechText.Json(was.Say))
-            Send(eff.Say is { } s && eff.SayUntilMs > now
+            BroadcastSayMessage(npc, eff.Say is { } s && eff.SayUntilMs > now
                 ? new SayMsg(npc, SpeechText.Json(s), (uint)Math.Clamp(eff.SayUntilMs - now, 1, (long)Npcs.MaxSay.TotalMilliseconds))
                 : new SayMsg(npc, "", 0));
     }
@@ -366,12 +370,13 @@ internal static partial class NpcSpeechEngine
     internal static void Snapshot(NetPeer peer)
     {
         if (!IsHost || _channel is not { } channel || !peer.HasChannel(ChannelName)) return;
-        SnapshotCore(m => SendTo(channel, peer, m));
+        var sp = PeerOf(peer);
+        SnapshotCore(m => SendTo(channel, peer, m), creatureTalk: sp.CreatureTalk);
     }
 
     /// <summary>The snapshot's messages through <paramref name="send"/> (true: it went out). <paramref name="tally"/>: a
     /// round's count of them, and whether all went out.</summary>
-    private static void SnapshotCore(Func<object, bool> send, Tally? tally = null)
+    private static void SnapshotCore(Func<object, bool> send, Tally? tally = null, bool creatureTalk = true)
     {
         if (!IsHost) return;
         lock (Order)
@@ -388,8 +393,10 @@ internal static partial class NpcSpeechEngine
             foreach (var npc in Book.Npcs())
             {
                 var eff = Book.Effective(npc, now);
-                if (eff.Mode != SpeechMode.Game) Put(new SpeechMsg(npc, eff.Mode, eff.Lines.Select(SpeechText.Json).ToArray()));
-                if (eff.Say is { } s && eff.SayUntilMs > now)
+                var creatureOrPending = IsKnownCreature(npc) || IsPendingClassification(npc);
+                if (eff.Mode != SpeechMode.Game && !creatureOrPending)
+                    Put(new SpeechMsg(npc, eff.Mode, eff.Lines.Select(SpeechText.Json).ToArray()));
+                if (eff.Say is { } s && eff.SayUntilMs > now && (creatureTalk || !creatureOrPending))
                     Put(new SayMsg(npc, SpeechText.Json(s), (uint)Math.Clamp(eff.SayUntilMs - now, 1, (long)Npcs.MaxSay.TotalMilliseconds)));
             }
         }

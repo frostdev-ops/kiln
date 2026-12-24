@@ -1325,13 +1325,17 @@ fn a_native_with_a_kiln_natives_hash_is_refused() {
         {"name":"spoof.3aGaqE","argc":4},
         {"name":"spoof.iipg4L","argc":5},
         {"name":"spoof.N20BqY","argc":5},
+        {"name":"spoof.kDzLM4","argc":1},
+        {"name":"spoof.JQzON0","argc":5},
+        {"name":"spoof.k9h2L0","argc":8},
         {"name":"spoof.Fine","argc":0}
     ]}"#).unwrap();
     let report = run(&[d], &opts());
     let hash: Vec<_> = report.diagnostics.iter().filter(|d| d.code == "KL514").collect();
-    assert_eq!(hash.len(), 4, "{}", report.to_text());
+    assert_eq!(hash.len(), 7, "{}", report.to_text());
     for (name, builtin) in [("spoof.XxHpgN7", "kiln.AimPoint"), ("spoof.3aGaqE", "kiln.ZoneGround"), ("spoof.iipg4L", "kiln.ZoneLine"),
-                            ("spoof.N20BqY", "kiln.MaxHealthShare")] {
+                            ("spoof.N20BqY", "kiln.MaxHealthShare"), ("spoof.kDzLM4", "kiln.HasMovement"),
+                            ("spoof.JQzON0", "kiln.AreaProps"), ("spoof.k9h2L0", "kiln.AreaPropNext")] {
         assert!(hash.iter().any(|d| d.message.contains(name) && d.message.contains(builtin)), "{}", report.to_text());
     }
 }

@@ -1,0 +1,289 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "Game functions hosted mods call or hook, for kiln.gate.functions. Found on client 27410447.",
+  "symbols": {
+    "ui/LocaText": {
+      "comment": "Writes the text for a localization key in the player's language into textOut ({bytes, length, FNV-1a 64 hash}) and returns it. The key is the FNV-1a 32 hash of the 16-byte text id.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 10 48 89 74 24 18 55 57 41 55 41 56 41 57 48 8D AC 24 F0 F8 FF FF"
+        }
+      ]
+    },
+    "ui/NineSlice": {
+      "comment": "Draws a picture into a rectangle of a widget with its four borders kept unstretched (frames and box backgrounds). image is a 16-byte UiImageReference, colour {u32 ABGR, f32 brightness}.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 20 57 48 83 EC 30 48 8B F2"
+        }
+      ]
+    },
+    "ui/FillWidget": {
+      "comment": "Sets a widget's size to (1, 1), its parent's whole area, and returns the widget. Read in the code: ui/UiNodeSize(widget + 8, {1, 1}). The mods call it Opaque.",
+      "find": [
+        {
+          "pattern": "40 53 48 83 EC 20 F3 0F 10 0D ?? ?? ?? ?? 48 8B D9"
+        }
+      ]
+    },
+    "ui/Image": {
+      "comment": "Turns a 16-byte UiImageReference into the image id ui.drawImage takes. scratch is caller memory for the answer; returns a pointer to the u32 id.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 60 41 0F 10 10 33 C0 C7 44 24 30 97 69 E8 F9 48 89 44 24 34 48 8B D9 49 8B 48 08 48 8B FA 89 44 24 3C 66 48 0F 7E D0 48 0B C8 0F 10 44 24 30 0F 11 54 24 40 0F 11 44 24 50 75 ?? 48 83 C3 10 EB ?? 48 8B 43 10 48 8D 54 24 40 48 83 C3 10 45 33 C0"
+        }
+      ]
+    },
+    "ui/ImageAspect": {
+      "comment": "Returns width divided by height of a UiImageReference's picture.",
+      "find": [
+        {
+          "pattern": "48 83 EC 68 0F 10 02 48 8B 49 10 48 8D 54 24 40"
+        }
+      ]
+    },
+    "ui/Button": {
+      "comment": "Draws the dialogs' stone button into the current widget and returns true in the frame it is clicked. button is the caller's button record, label a UI text.",
+      "find": [
+        {
+          "pattern": "48 8B C4 55 53 48 8D A8 E8 FC FF FF 48 81 EC 08 04 00 00"
+        }
+      ]
+    },
+    "ui/Slider": {
+      "comment": "Draws the Settings screen's slider row into the current widget; value (f32) is read and written, state (s32) keeps the drag. Returns true when the value changed.",
+      "find": [
+        {
+          "pattern": "40 55 53 56 57 41 55 41 56 48 8D AC 24 98 FA FF FF"
+        }
+      ]
+    },
+    "ui/FancyBox": {
+      "comment": "Draws the framed box the game's dialogs sit in. params starts with {u32 style, f32 alpha}.",
+      "find": [
+        {
+          "pattern": "48 8B C4 55 41 56 48 8D A8 B8 FE FF FF 48 81 EC 38 02 00 00"
+        }
+      ]
+    },
+    "ui/CheckWidgetButton": {
+      "comment": "Asks whether a mouse button is hovering, pressed or released on a widget this frame; writes a u32 state and returns stateOut. The meaning of the state's bits is not described in the mod.",
+      "find": [
+        {
+          "pattern": "40 53 48 83 EC 30 48 8B 05 ?? ?? ?? ?? 48 8B DA 48 8B 49 08 48 8B 50 10"
+        }
+      ]
+    },
+    "ui/OpacityPush": {
+      "comment": "Multiplies the opacity of everything drawn until the matching pop. The pop is a separate function (the mod finds it by its bytes).",
+      "find": [
+        {
+          "pattern": "48 83 EC 38 83 79 08 04 0F 29 74 24 20 0F 28 F1"
+        }
+      ]
+    },
+    "ui/ItemSlotDraw": {
+      "comment": "Draws one inventory slot. *slot is the slot data (+0 page entity, +4 slot index, +8 item id, +0x10 count); style +0x80 is set for the slot a controller has selected. Not Kiln's ui.itemSlot (0xc0fbc0): this is the drawing inside it.",
+      "find": [
+        {
+          "pattern": "48 8B C4 55 41 57 48 8D A8 D8 FD FF FF 48 81 EC 18 03 00 00"
+        }
+      ]
+    },
+    "ui/ItemIcon": {
+      "comment": "Fits an item's icon as a square into rect and draws it into the UI draw list (the recipe grid draws its items this way).",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 10 48 89 6C 24 20 57 48 83 EC 50 49 8B D9"
+        }
+      ]
+    },
+    "ui/DrawListNineSlice": {
+      "comment": "Draws a nine-slice picture straight into a UI draw list.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 10 48 89 6C 24 18 48 89 74 24 20 57 48 81 EC 00 01 00 00"
+        }
+      ]
+    },
+    "ui/CreateDynamicTexture": {
+      "comment": "Uploads RGBA8 pixels as a UI picture and returns its image id. desc is 0x40 bytes: +0x08 pixels, +0x10 byte size, +0x18 a 24-byte key, +0x30 width, +0x34 height, +0x38 format (0x25 = RGBA8). Pictures stay for the session; how to give one back is not known from the mods.",
+      "find": [
+        {
+          "pattern": "40 53 56 57 41 56 41 57 48 81 EC F0 00 00 00 48 83 7A 18 00"
+        }
+      ]
+    },
+    "ui/ResolveAssetSpec": {
+      "comment": "Returns the UI image id of a picture in the game's files (id in the first 16 bytes of assetSpec), loading it if needed; 0 when there is none.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 48 8B 42 08 41 0F B6 F0"
+        }
+      ]
+    },
+    "ui/ProjectToScreen": {
+      "comment": "Turns a world position into UI coordinates with the given view and projection matrices; returns true when it is in front of the camera. clamp keeps the point on screen (f32[4], enabled at +0x10).",
+      "find": [
+        {
+          "pattern": "4C 8B DC 53 48 81 EC 10 01 00 00 F3 0F 10 2D"
+        }
+      ]
+    },
+    "ui/SpatialHud": {
+      "comment": "Draws the HUD elements that stand in the world (waypoint marker, names, quest markers), once a frame.",
+      "find": [
+        {
+          "pattern": "48 89 54 24 10 55 57 41 56 48 8D AC 24 00 FE FF FF"
+        }
+      ]
+    },
+    "ui/HintRow": {
+      "comment": "Draws an action's bound key (key cap or controller button, as the player set it) and its label.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 18 56 48 81 EC A0 02 00 00 80 7A 2F 00"
+        }
+      ]
+    },
+    "ui/HintStyleInit": {
+      "comment": "Fills the style record ui.hintRow and ui.bindingRow take with the game's defaults and returns it.",
+      "find": [
+        {
+          "pattern": "48 83 EC 28 45 33 C0 48 C7 41 2D 00 00 01 00 44 88 41 06"
+        }
+      ]
+    },
+    "ui/BindingRow": {
+      "comment": "Draws the key cap for a binding record (0xc4 bytes) instead of an action: a key the game itself doesn't know.",
+      "find": [
+        {
+          "pattern": "40 55 56 57 48 8D AC 24 E0 FC FF FF 48 81 EC 20 04 00 00"
+        }
+      ]
+    },
+    "ui/DialogInit": {
+      "comment": "Fills a dialog description with the game's defaults (title, text field, up to a few buttons) before it is drawn and returns desc.",
+      "find": [
+        {
+          "pattern": "48 83 EC 28 0F 10 0D ?? ?? ?? ?? 48 C7 41 30 0A 00 00 00"
+        }
+      ]
+    },
+    "ui/EditTextSet": {
+      "comment": "Replaces the text in an edit field's state and puts the cursor at its end. Kiln's chat.editSetText may be the same step for the chat field; this one is a different function.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 10 48 89 6C 24 18 56 57 41 56 B8 40 18 00 00"
+        }
+      ]
+    },
+    "ui/CloseKeyboard": {
+      "comment": "Closes the platform's on-screen keyboard opened for a text field. Client-only (the server binary has no caller).",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 08 48 89 74 24 18 89 54 24 10 57 48 83 EC 50"
+        }
+      ]
+    },
+    "ui/MenuEntryMake": {
+      "comment": "Fills one entry of a context menu (0x50 bytes) for an action.",
+      "find": [
+        {
+          "pattern": "40 53 48 83 EC 30 45 33 D2 66 C7 01 5E 00 4C 89 51 08"
+        }
+      ]
+    },
+    "ui/MenuButton": {
+      "comment": "Draws one entry of a context menu as its stone button; returns true when it was clicked.",
+      "find": [
+        {
+          "pattern": "40 55 53 57 48 8D AC 24 C0 FD FF FF 48 81 EC 40 03 00 00"
+        }
+      ]
+    },
+    "ui/MenuWindow": {
+      "comment": "Draws a context menu with its entries, once a frame while it is open.",
+      "find": [
+        {
+          "pattern": "48 8B C4 57 48 81 EC A0 00 00 00 48 8B 91 B0 00 00 00"
+        }
+      ]
+    },
+    "ui/MapViewportUpdate": {
+      "comment": "Moves and zooms the world map's view from this frame's input, within the map's bounds. Not Kiln's ui/MapViewUpdate (0xdaefb0): the viewport and input part.",
+      "find": [
+        {
+          "pattern": "48 8B C4 48 89 58 20 55 56 57 41 56 41 57 48 8D 68 98"
+        }
+      ]
+    },
+    "ui/MapPulse": {
+      "comment": "Draws the pulsing ring around a point of the map. position packs two f32.",
+      "find": [
+        {
+          "pattern": "48 8B C4 53 48 81 EC C0 00 00 00 0F 29 70 E8 B2 83"
+        }
+      ]
+    },
+    "quests/ById": {
+      "comment": "Returns the journal's quest whose id, or one of whose objectives' ids, is given; null when there is none.",
+      "find": [
+        {
+          "pattern": "48 89 6C 24 18 56 48 8B 05 ?? ?? ?? ?? 48 8B 90 D0 00 00 00"
+        }
+      ]
+    },
+    "quests/ActiveForMarker": {
+      "comment": "Returns the active quest for the id a map marker carries, or null.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 48 83 EC 20 48 8B 05 ?? ?? ?? ?? 33 FF"
+        }
+      ]
+    },
+    "ui/PregameCommand": {
+      "comment": "Handles one command of the main menu's queue (select world, start, join, password). The command number is the first byte.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 18 48 89 74 24 20 55 57 41 55 41 56 41 57 48 8D 6C 24 C9 48 81 EC 00 01 00 00"
+        }
+      ]
+    },
+    "ui/JoinServer": {
+      "comment": "Starts joining a server from the server browser's record of it.",
+      "find": [
+        {
+          "pattern": "40 53 48 83 EC 20 48 8B D9 E8 ?? ?? ?? ?? 48 8B 83 D0 00 00 00"
+        }
+      ]
+    },
+    "ui/StartWorld": {
+      "comment": "Starts the selected world from the session starter's options (offline or hosted).",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 18 56 48 83 EC 20 4C 8B 0D"
+        }
+      ]
+    },
+    "ui/ErrorWindow": {
+      "comment": "Draws the window that reports a lost connection or another session error.",
+      "find": [
+        {
+          "pattern": "48 8B C4 55 56 48 8D A8 48 F9 FF FF 48 81 EC A8 07 00 00"
+        }
+      ]
+    },
+    "ui/HintDivider": {
+      "comment": "Draws the thin 2-unit vertical line between two key hints in the current widget. marginX sets left and right margins, marginY sets top and bottom margins, alpha (0..1) sets opacity.",
+      "find": [
+        {
+          "pattern": "48 8B C4 48 81 EC 98 00 00 00 0F 29 70 E8 48 8D 48 98"
+        }
+      ]
+    }
+  },
+  "constants": {},
+  "features": {}
+}

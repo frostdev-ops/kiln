@@ -323,6 +323,7 @@ static PROFILE_API: KilnProfileApi = KilnProfileApi {
     config_dir: None,
     data_dir: None,
     json: Some(profile_json),
+    known_mods: None,
 };
 fn profile_table() -> *const c_void {
     (&PROFILE_API as *const KilnProfileApi).cast()

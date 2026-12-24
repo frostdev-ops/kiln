@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 
 #[derive(Debug, Clone)]
 pub struct Fail {
-    /// "put", "get", "rename", "rename_to", "remove_file", "remove_dir", "mkdir", "list", "stat", "reconnect"
+    /// "put", "get", "head", "rename", "rename_to", "remove_file", "remove_dir", "mkdir", "list", "stat", "reconnect"
     pub op: &'static str,
     /// The path (the source of a rename; its target for "rename_to") must contain this.
     pub path: String,
@@ -171,6 +171,12 @@ impl Transport for Fake {
         }
         to.write_all(rest).map_err(|e| Error::new(ErrorCode::Io, e.to_string()))?;
         Ok(rest.len() as u64)
+    }
+    fn head(&mut self, p: &RPath, _n: usize) -> Result<Option<Vec<u8>>> {
+        match take_fail(&mut self.0.lock().unwrap(), "head", p.as_str()) {
+            Some(f) => Err(Error::new(f.code, "injected")),
+            None => Ok(None),
+        }
     }
     fn put(&mut self, p: &RPath, offset: u64, from: &mut dyn Read) -> Result<u64> {
         let mut buf = Vec::new();

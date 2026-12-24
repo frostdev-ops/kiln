@@ -68,6 +68,36 @@
       "confidence": "guess",
       "note": "the map's right-click menu (a generic API)"
     },
+    "ui.equipment_manager": {
+      "kind": "managed-row",
+      "sides": [
+        "client"
+      ],
+      "producer": "managed",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "kiln.map",
+          "kiln.ui",
+          "map.open",
+          "map.tabs",
+          "ui.popups",
+          "ui.screens"
+        ]
+      },
+      "writes": [
+        {
+          "what": "opens or switches a tab of the game's menu, only through map.open and map.tabs",
+          "at": "managed/services/Kiln.Map/MenuRoutes.cs:124"
+        }
+      ],
+      "evidence": [
+        "managed/services/Kiln.Map/MenuRoutes.cs:51",
+        "managed/services/Kiln.Map/MenuRoutes.cs:73"
+      ],
+      "confidence": "checked",
+      "note": "the player's full-screen Equipment Manager (Settings > Kiln, off by default): Kiln's own page over the game's menu. It moves items only by asking the server (kiln:storage), whose checks decide; without this row the panel on the Character page stays"
+    },
     "map.canvas": {
       "kind": "sigdb-feature",
       "sides": [

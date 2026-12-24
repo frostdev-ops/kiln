@@ -81,6 +81,14 @@ public abstract class Mod
     [RegistryThreadOnly]
     public virtual void OnRegistry(RegistryContext context) { }
 
+    /// <summary>Called once per process right after the game's base <c>SkillTreeResource</c> (including changes from
+    /// ShroudForge, EML, or other loaders) is readable and before Kiln builds the first world's skill tree, on both
+    /// dedicated servers and clients across every start mode. Use <c>GameTree.For(context)</c> in <c>Kiln.Skills</c> to
+    /// inspect the tree and set node positions and SKILLS page labels from code for nodes this mod's own
+    /// <c>skills/*.json</c> does not edit. Runs on a transient instance; the context expires when this call returns.
+    /// Since 1.0.</summary>
+    public virtual void OnGameTree(GameTreeContext context) { }
+
     /// <summary>Called once before the mod is unloaded (server shutdown, reload, unload of a dependency, or disable).</summary>
     public virtual void OnUnload() { }
 }

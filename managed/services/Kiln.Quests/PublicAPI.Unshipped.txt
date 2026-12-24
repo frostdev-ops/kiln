@@ -1,4 +1,9 @@
 #nullable enable
+Kiln.KnowledgeNpc.WorkshopLabel.get -> string?
+Kiln.KnowledgeNpc.WorkshopLabelIn(string? language) -> string?
+Kiln.KnowledgeNpc.WorkshopLabelSource.get -> Kiln.DisplayNameSource
+Kiln.KnowledgeNpc.WorkshopLabelTag.get -> uint
+Kiln.KnowledgeNpc.WorkshopLabelTag.init -> void
 Kiln.KnowledgeScope.WithheldExperience.get -> System.Collections.Generic.IReadOnlyCollection<uint>!
 static Kiln.Quests.Actions.get -> System.Collections.Generic.IReadOnlyList<Kiln.NamedCodeInfo!>!
 static Kiln.Quests.FindAction(string! name) -> Kiln.NamedCodeInfo?
@@ -247,3 +252,47 @@ static Kiln.WorldFinds.WaterAvailable.get -> bool
 static Kiln.WorldFinds.WaterColumnsAt(double x, double z) -> System.Collections.Generic.IReadOnlyList<Kiln.ShippedWaterHit>!
 static Kiln.WorldFinds.WaterUnavailableReason.get -> string!
 static Kiln.WorldFinds.WhenReady(System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task<bool>!
+Kiln.LocalNpcDialogue
+Kiln.LocalNpcDialogueHint
+Kiln.LocalNpcDialogueHint.Attention = 2 -> Kiln.LocalNpcDialogueHint
+Kiln.LocalNpcDialogueHint.Hint = 1 -> Kiln.LocalNpcDialogueHint
+Kiln.LocalNpcDialogueHint.MainQuest = 3 -> Kiln.LocalNpcDialogueHint
+Kiln.LocalNpcDialogueHint.None = 0 -> Kiln.LocalNpcDialogueHint
+Kiln.LocalNpcDialogueOption
+Kiln.LocalNpcDialogueOption.DisplayName.get -> string!
+Kiln.LocalNpcDialogueOption.Heard.get -> bool?
+Kiln.LocalNpcDialogueOption.Hint.get -> Kiln.LocalNpcDialogueHint
+Kiln.LocalNpcDialogueOption.IsQuestRelated.get -> bool
+Kiln.LocalNpcDialogueOption.OptionId.get -> uint
+Kiln.LocalNpcDialogueOption.QuestIds.get -> System.Collections.Generic.IReadOnlyList<uint>!
+Kiln.LocalNpcDialogueOption.StaticHint.get -> Kiln.LocalNpcDialogueHint?
+Kiln.LocalNpcDialogueSnapshot
+Kiln.LocalNpcDialogueSnapshot.DataIndexed.get -> bool
+Kiln.LocalNpcDialogueSnapshot.DisplayName.get -> string!
+Kiln.LocalNpcDialogueSnapshot.EligibleHintMask.get -> byte
+Kiln.LocalNpcDialogueSnapshot.HasQuestConversation.get -> bool
+Kiln.LocalNpcDialogueSnapshot.HasUnheardQuestConversation.get -> bool
+Kiln.LocalNpcDialogueSnapshot.IsFlame.get -> bool
+Kiln.LocalNpcDialogueSnapshot.IsReady.get -> bool
+Kiln.LocalNpcDialogueSnapshot.KnowledgeVersion.get -> uint
+Kiln.LocalNpcDialogueSnapshot.Npc.get -> Kiln.EntityId
+Kiln.LocalNpcDialogueSnapshot.Options.get -> System.Collections.Generic.IReadOnlyList<Kiln.LocalNpcDialogueOption!>!
+Kiln.LocalNpcDialogueSnapshot.OverheadHint.get -> Kiln.LocalNpcDialogueHint
+Kiln.LocalNpcDialogueSnapshot.Reason.get -> string?
+Kiln.LocalNpcDialogueSnapshot.Revision.get -> ulong
+Kiln.LocalNpcDialogueSnapshot.Status.get -> Kiln.LocalNpcDialogueStatus
+Kiln.LocalNpcDialogueSnapshot.StrongestOptionHint.get -> Kiln.LocalNpcDialogueHint
+Kiln.LocalNpcDialogueStatus
+Kiln.LocalNpcDialogueStatus.NoWorld = 1 -> Kiln.LocalNpcDialogueStatus
+Kiln.LocalNpcDialogueStatus.Off = 0 -> Kiln.LocalNpcDialogueStatus
+Kiln.LocalNpcDialogueStatus.Ready = 3 -> Kiln.LocalNpcDialogueStatus
+Kiln.LocalNpcDialogueStatus.Unknown = 2 -> Kiln.LocalNpcDialogueStatus
+const Kiln.LocalNpcDialogue.Capability = "quests.local_npc_dialogue" -> string!
+override Kiln.LocalNpcDialogueOption.ToString() -> string!
+override Kiln.LocalNpcDialogueSnapshot.ToString() -> string!
+static Kiln.LocalNpcDialogue.Available.get -> bool
+static Kiln.LocalNpcDialogue.Changed -> System.Action<ulong>?
+static Kiln.LocalNpcDialogue.LoadedNpcs() -> System.Collections.Generic.IReadOnlyList<Kiln.EntityId>!
+static Kiln.LocalNpcDialogue.Read(Kiln.EntityId npc) -> Kiln.LocalNpcDialogueSnapshot!
+static Kiln.LocalNpcDialogue.Revision.get -> ulong
+static Kiln.LocalNpcDialogue.Status.get -> Kiln.LocalNpcDialogueStatus

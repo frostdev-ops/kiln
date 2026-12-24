@@ -510,7 +510,18 @@ void hk_visual(void* entry, void* state, uint64_t flag) {
     swap_out(sw, "a node's glow colours could not be put back");
 }
 
+std::atomic<bool> g_hover_track{false};
+std::atomic<uint32_t> g_hovered_node{0};
+std::atomic<uint64_t> g_hovered_at{0};
+
 void hk_tooltip(void* frame, void* state, void* entry) {
+    if (g_hover_track.load(std::memory_order_relaxed) && entry && L.entry_id >= 0) {
+        uint32_t hovered = 0;
+        if (rd(reinterpret_cast<uintptr_t>(entry) + static_cast<uintptr_t>(L.entry_id), &hovered) && hovered) {
+            g_hovered_node.store(hovered, std::memory_order_relaxed);
+            g_hovered_at.store(GetTickCount64(), std::memory_order_release);
+        }
+    }
     NodeColor c;
     uintptr_t bundle = 0;
     int64_t slot = 0;
@@ -802,6 +813,29 @@ KilnResult labels(std::vector<KilnSkillsCanvasLabel>* out) {
         std::snprintf(l.mod, sizeof l.mod, "%s", d.game && !d.changed ? "" : d.owner_id.c_str());
         out->push_back(l);
     }
+    return KILN_OK;
+}
+
+void set_hover_track(bool on) {
+    g_hover_track.store(on, std::memory_order_release);
+    if (!on) {
+        g_hovered_at.store(0, std::memory_order_release);
+        g_hovered_node.store(0, std::memory_order_relaxed);
+    }
+}
+
+KilnResult hovered_node(uint32_t* out_node, int64_t* out_age_ms) {
+    if (!out_node) return KILN_ERR_INVALID_ARGUMENT;
+    const uint64_t at = g_hovered_at.load(std::memory_order_acquire);
+    const uint32_t id = g_hovered_node.load(std::memory_order_relaxed);
+    if (!at || !id) {
+        *out_node = 0;
+        if (out_age_ms) *out_age_ms = -1;
+        return KILN_ERR_NOT_FOUND;
+    }
+    const uint64_t now = GetTickCount64();
+    *out_node = id;
+    if (out_age_ms) *out_age_ms = now >= at ? static_cast<int64_t>(now - at) : 0;
     return KILN_OK;
 }
 

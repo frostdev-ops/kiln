@@ -785,8 +785,9 @@ internal static unsafe partial class UiEngine
         demand += KilnShell.Demand;  // the shell's closing motion, and its re-open after kiln.ui closed the menu on Escape
         demand += ConfirmPanel.Demand;  // a question held by Kiln's confirmation: a frame answers it when its surface is gone
         if (CommandBrowser.Pending.Active) demand++;
-        demand += EquipmentPanel.Demand + (uint)(Ui.Crafting.VisiblePanels + UiInventoryScreens.VisiblePanels);
-        var hover = EquipmentPanel.Demand + (uint)(Ui.Crafting.InteractivePanels + UiInventoryScreens.InteractivePanels);
+        var overlay = EquipmentOverlayHost.Demand;
+        demand += overlay + EquipmentPanel.Demand + (uint)(Ui.Crafting.VisiblePanels + UiInventoryScreens.VisiblePanels);
+        var hover = overlay + EquipmentPanel.Demand + (uint)(Ui.Crafting.InteractivePanels + UiInventoryScreens.InteractivePanels);
         if (hover != _lastHover && UiNative.HasGameUi)
         {
             _lastHover = hover;
@@ -879,6 +880,7 @@ internal static unsafe partial class UiEngine
         DrawWindows(ui, windows);
         Ui.Crafting.DrawPanels(ui);
         EquipmentPanel.Draw(ui);
+        EquipmentOverlay.Draw(ui);
         UiInventoryScreens.Draw(ui);  // panels beside the game's backpack and chest screens
         try
         {
@@ -1195,7 +1197,7 @@ internal static unsafe partial class UiEngine
             // a full-screen, input-less window behind the screens, in the player's look (lighter when it is translucent)
             ui.NextWindowPos(0, 0, 1);
             ui.NextWindowSize(ui.Width, ui.Height, 1);
-            ui.NextWindowAlpha(0.45f * GameColors.Backdrop);
+            ui.NextWindowAlpha((open.Length == 1 && EquipmentManager.Owns(open[0]) ? .14f : .45f) * GameColors.Backdrop);
             const uint dim = ImGuiFlags.NoTitleBar | ImGuiFlags.NoResize | ImGuiFlags.NoMove | ImGuiFlags.NoScrollbar | ImGuiFlags.NoCollapse |
                              ImGuiFlags.NoInputs | ImGuiFlags.NoFocusOnAppearing | ImGuiFlags.NoBringToFrontOnFocus;
             ui.PushStyleRaw(UiStyle.Player);
@@ -1231,6 +1233,7 @@ internal static unsafe partial class UiEngine
             if (!o.Resizable) flags |= ImGuiFlags.NoResize;
             if (!o.TitleBar) flags |= ImGuiFlags.NoTitleBar;
             if (o.FullScreen) flags |= ImGuiFlags.NoTitleBar | ImGuiFlags.NoResize | ImGuiFlags.NoMove | ImGuiFlags.NoSavedSettings;
+            if (EquipmentManager.Owns(s)) flags |= ImGuiFlags.NoBackground;
             var keep = true;
             ui.CurrentScreen = s;
             var chrome = !o.FullScreen && UiWindowChrome.Wears(o.Theme, o.Style, s.Owner, classic);  // the game look's frame (UiWindowChrome.cs)
@@ -1290,15 +1293,26 @@ internal static unsafe partial class UiEngine
         if (playHudOnly && screen == null && Ui.Screens.TryRead(out var current)) screen = current;
         var arranging = HudPanels.Arranging;
         if (!arranging && playHudOnly) hud = HudShown(hud, screen);
+        // Standalone Equipment covers play while the native screen still says InGame.
+        // Suspend only lines that opted into play-only visibility, including their providers.
+        var equipment = playHudOnly && !arranging && EquipmentManager.Capturing;
         var gameLook = UiHudLook.Active;  // the game look's boxes (UiHudLook.cs)
-        foreach (var group in hud.GroupBy(h => h.Anchor))
+        // Outside arrangement, line boxes avoid registered panels and earlier drawn line boxes in deterministic anchor order.
+        var groups = hud.GroupBy(h => h.Anchor).OrderBy(g => g.Key).ToArray();
+        List<UiRect>? obstacles = null;
+        if (!arranging)
+        {
+            var panels = HudPanels.Boxes(includeLines: false);
+            if (panels.Count > 0) obstacles = new List<UiRect>(panels);
+        }
+        foreach (var group in groups)
         {
             var lines = new List<(string Text, Color Color, float W, float H)>();
             var rows = gameLook ? new List<HudRow>() : null;
             foreach (var h in group)
             {
                 if (h.Disposed || h.Owner is { Alive: false } or { Unloading: true } ||
-                    h.PlayHudOnly && screen is { CoversWorld: true }) continue;
+                    h.PlayHudOnly && (equipment || screen is { CoversWorld: true })) continue;
                 var text = h.Text;
 #pragma warning disable KILNX033 // the redesign's line parts
                 var value = h.Value;
@@ -1345,10 +1359,16 @@ internal static unsafe partial class UiEngine
                 }
                 layout = (layout ?? new HudPanelLayout(group.Key, 0, 0)) with { Hidden = true };
             }
-            var drawn = rows != null ? UiHudLook.Draw(group.Key, rows, layout)
-                : UiHudLook.DrawFallback(ui, group.Key, lines, layout);
+            var avoid = !arranging && !measuredOnly && obstacles is { Count: > 0 } ? obstacles : null;
+            var drawn = rows != null ? UiHudLook.Draw(group.Key, rows, layout, avoid)
+                : UiHudLook.DrawFallback(ui, group.Key, lines, layout, avoid);
             if (drawn is { } box)
+            {
                 HudPanels.LineDrawn(group.Key, original ? new(box.Original, box.Original, box.BaseScale, box.BaseScale) : box, measuredOnly);
+                if (!arranging && !measuredOnly && layout is not { Hidden: true } && box.Rect.Width > 0 && box.Rect.Height > 0 &&
+                    (obstacles != null || groups.Length > 1))
+                    (obstacles ??= new List<UiRect>()).Add(box.Rect);
+            }
         }
     }
 
@@ -1456,6 +1476,18 @@ internal static unsafe partial class UiEngine
         var backKey = down && k.Repeat == 0 && (k.Vk == 0x1B || (k.Vk == 0x05 && mods == KeyMods.None));
         if (backKey && ConfirmPanel.KeyBack()) return true;  // a confirmation over a screen first
         if (backKey && UiLetterBoard.KeyBack()) return true;  // an open letter board before its screen
+        if (backKey || (down && k.Repeat == 0 && k.Vk is PadKeys.B or PadKeys.Back))
+        {
+            if (EquipmentOverlayVisit.Active)
+            {
+                EquipmentOverlayVisit.Back(pad ? "controller back" : "keyboard or mouse back");
+                return true;
+            }
+            var owned = EquipmentManager.Capturing;
+            if (owned && EquipmentManager.BlockBack()) return true;
+            EquipmentManager.CancelPending();
+            if (owned) return true;
+        }
         // Escape or plain Mouse4 closes the top Kiln screen (the game does not see it: Kiln has the keyboard while a screen is open)
         if (backKey && !Ui.MenuOpen)
         {
@@ -1470,6 +1502,7 @@ internal static unsafe partial class UiEngine
         if (down && k.Repeat == 0 && !Ui.MenuOpen && !ConfirmPanel.ActiveOnScreens && !UiLetterBoard.IsLive &&
             EmfWindows.TryCloseKey(k.Vk, mods, OpenScreens().LastOrDefault()))
             return true;
+        if (down && EquipmentManager.Capturing) return false;
         // A published table does not prove the game's UI frame hook started. Never take a pad action that has no
         // main-thread delivery path (including a binding with only an OnRelease handler).
         if (pad && !UiKeyDispatch.EnsureStarted()) return false;
@@ -1498,6 +1531,13 @@ internal static unsafe partial class UiEngine
                 continue;
             }
             if (!b.Enabled || !b.Matches(k.Vk, k.Scan, mods, pad)) continue;
+            if (EquipmentOverlayInput.TryPress(b, k.Vk, k.Scan, mods, pad, k.Captured != 0 || consumed,
+                k.Repeat != 0, physical) is bool handled)
+            {
+                consumed |= handled;
+                continue;
+            }
+            if (!EquipmentLauncher.AllowPress(b, k.Vk, k.Scan, mods, k.Captured != 0 || consumed)) continue;
             if (b.WindowOnly && !WindowKeyFires(b.Owner, k.Captured != 0)) continue;  // a mod's window key: in its window only
             // bindings keep working while a mod's own window has the input (its toggle key must close it); only the
             // Kiln menu takes the keys for itself
@@ -1526,7 +1566,8 @@ internal static unsafe partial class UiEngine
             {
                 if (pad)
                 {
-                    if (!UiKeyDispatch.Post(() => { if (!b.Disposed) UiModCalls.Invoke(b.Owner, static a => a(), p, $"key {b.Id}"); }))
+                    var press = EquipmentLauncher.IsBinding(b) ? EquipmentManager.GuardPad(p) : p;
+                    if (!UiKeyDispatch.Post(() => { if (!b.Disposed) UiModCalls.Invoke(b.Owner, static a => a(), press, $"key {b.Id}"); }))
                     {
                         b.LetGo(physical);
                         Interlocked.Decrement(ref b._presses);

@@ -64,11 +64,12 @@ internal static class EquipmentPanel
 
     internal static Visit? Current => Volatile.Read(ref _current);
     private static EquipmentSheet? ValidSheet(Visit visit) =>
-        PlayerStorageMirror.Sheet is { Slots.Length: > 0 } s && s.View == visit.View ? s : null;
+        !EquipmentOverlayHost.Installed && PlayerStorageMirror.Sheet is { Slots.Length: > 0 } s && s.View == visit.View ? s : null;
     internal static uint Demand => Current is { } v && ValidSheet(v) != null ? 1u : 0u;
     internal static uint Capture => Current is { Focused: true } v && ValidSheet(v) != null ? 1u : 0u;
-    private static bool SharedMenu(GameScreen screen) =>
-        screen.State == GameUiState.Play && !screen.PopupOpen && screen.Crafting == null &&
+    private static bool SharedMenu(GameScreen screen) => MenuHud(screen) && screen.Crafting == null;
+    internal static bool MenuHud(GameScreen screen) =>
+        screen.State == GameUiState.Play && !screen.PopupOpen &&
         screen.Hud is HudScreen.InGameMenu or HudScreen.Map or HudScreen.Journal or HudScreen.Character
             or HudScreen.PlayerCrafting or HudScreen.Backpack or HudScreen.SkillTree or HudScreen.Social;
 
@@ -88,6 +89,11 @@ internal static class EquipmentPanel
 
     internal static void SheetChanged()
     {
+        if (EquipmentOverlayHost.Installed)
+        {
+            EquipmentMoves.SheetChanged();
+            EquipmentOverlayHost.SheetChanged();
+        }
         var visit = Current;
         if (visit != null && ValidSheet(visit) == null) Close(visit);
     }
@@ -107,12 +113,18 @@ internal static class EquipmentPanel
     }
 
     private static unsafe void OnTick(GameScreen screen) =>
-        Tick(screen, SharedMenu(screen) && PlayerStorageMirror.Sheet is { Slots.Length: > 0 } &&
+        Tick(screen, MenuHud(screen) && PlayerStorageMirror.Sheet is { Slots.Length: > 0 } &&
             UiWidgets.Available && UiNative.T3 != null && !Ui.MenuOpen);
 
     internal static void Tick(GameScreen screen, bool available = true)
     {
         var visit = Current;
+        if (EquipmentOverlayHost.Installed)  // the player's Equipment Manager shows the slots instead
+        {
+            Close(visit);
+            EquipmentOverlayHost.Tick(screen, available);
+            return;
+        }
         var sheet = PlayerStorageMirror.Sheet;
         var generation = available && sheet is { Slots.Length: > 0 } ? TickMenu(screen) : 0;
         if (generation == 0 || sheet == null)

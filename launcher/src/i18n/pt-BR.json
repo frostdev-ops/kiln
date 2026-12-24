@@ -4689,7 +4689,14 @@
         "downloaded": "{name} baixado",
         "deleteTitle": "Excluir este backup?",
         "more": "Mais para {name}",
-        "failed": "O backup não terminou"
+        "failed": "O backup não terminou",
+        "reason": {
+          "scheduled": "agendado",
+          "startup": "ao iniciar o servidor",
+          "shutdown": "ao parar o servidor",
+          "update": "antes de uma atualização",
+          "import": "importado"
+        }
       },
       "settings": {
         "title": "Configurações",

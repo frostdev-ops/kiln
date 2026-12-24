@@ -68,7 +68,7 @@ public sealed class BodyPartBlockTests
         var mod = NewMod("bp-gltf", "mod");
         try
         {
-            // Chest allows Female variant, Hides and Fits; refuses Hat/Hood/Jaw01 variants.
+            // Chest allows Female and Jaw01..Jaw16 variants, Hides and Fits; refuses Hat/Hood variants.
             var chest = new BodyPartBlock
             {
                 Name = "Runic Torso",
@@ -92,7 +92,7 @@ public sealed class BodyPartBlockTests
             Assert.Single(variants!);
             Assert.Equal(["Female"], variants![0]!["mask"]!.AsArray().Select(n => (string)n!).ToArray());
 
-            // Non-Hair/non-Beard slot refuses Hat/Hood/Jaw variants.
+            // Non-Hair body slots refuse Hat/Hood variants, while accepting Female and Jaw01..16.
             var badChest = new BodyPartBlock
             {
                 Name = "Bad Chest",
@@ -105,7 +105,31 @@ public sealed class BodyPartBlockTests
             };
             Assert.Throws<BlockError>(() => Compiler.Lower(mod, "bad-chest", badChest));
 
-            // Hair slot accepts Hat/Hood/Female variants; Beard slot accepts Jaw01..16 + Female.
+            // EyeBrow and other body slots accept Jaw01..16 variants (since 1.0), and emit materials in worn.
+            var brow = new BodyPartBlock
+            {
+                Name = "Jaw-Fitted Face",
+                Part = BodyPartSlot.EyeBrow,
+                Look = new WornLook
+                {
+                    Model = "models/face.glb",
+                    Female = "models/face_f.glb",
+                    Variants =
+                    {
+                        [Fit.Jaw03] = "models/face_j3.glb",
+                        [Fit.Female | Fit.Jaw03] = "models/face_fj3.glb",
+                    },
+                    Materials = { ["*"] = "11111111-2222-3333-4444-555555555555" },
+                },
+            };
+            var (_, browLow, _) = Compiler.Lower(mod, "jaw-face", brow);
+            var browVms = browLow.Json["worn"]?["visualModels"]?.AsArray();
+            Assert.NotNull(browVms);
+            Assert.Contains(browVms!, v => v!["mask"]!.AsArray().Select(n => (string)n!).SequenceEqual(["Jaw03"]));
+            Assert.Contains(browVms!, v => v!["mask"]!.AsArray().Select(n => (string)n!).SequenceEqual(["Female", "Jaw03"]));
+            Assert.Equal("11111111-2222-3333-4444-555555555555", (string?)browLow.Json["worn"]?["materials"]?["*"]);
+
+            // Hair slot accepts Hat/Hood/Female and Jaw01..16 variants; Beard slot accepts Jaw01..16 + Female.
             var hair = new BodyPartBlock
             {
                 Name = "Braided Hair",
@@ -113,10 +137,27 @@ public sealed class BodyPartBlockTests
                 Look = new WornLook
                 {
                     Model = "models/hair.glb",
-                    Variants = { [Fit.Hood] = "models/hair_hood.glb" },
+                    Variants = { [Fit.Hood] = "models/hair_hood.glb", [Fit.Jaw05] = "models/hair_j5.glb" },
                 },
             };
-            Assert.NotNull(Compiler.Lower(mod, "braided-hair", hair).Low.Json["worn"]?["visualModels"]);
+            var hairVms = Compiler.Lower(mod, "braided-hair", hair).Low.Json["worn"]?["visualModels"]?.AsArray();
+            Assert.NotNull(hairVms);
+            Assert.Contains(hairVms!, v => v!["mask"]!.AsArray().Select(n => (string)n!).SequenceEqual(["Hood", "Jaw05"]));
+
+            var hairBlock = new HairBlock
+            {
+                Name = "Jaw Hair",
+                Look = new WornLook
+                {
+                    Model = "models/hair.glb",
+                    Variants = { [Fit.Jaw02] = "models/hair_j2.glb" },
+                    Materials = { ["strands"] = "22222222-3333-4444-5555-666666666666" },
+                },
+            };
+            var (_, hairBlockLow, _) = Compiler.Lower(mod, "jaw-hair", hairBlock);
+            Assert.Contains(hairBlockLow.Json["worn"]!["visualModels"]!.AsArray(),
+                v => v!["mask"]!.AsArray().Select(n => (string)n!).SequenceEqual(["Jaw02"]));
+            Assert.Equal("22222222-3333-4444-5555-666666666666", (string?)hairBlockLow.Json["worn"]?["materials"]?["strands"]);
 
             var beard = new BodyPartBlock
             {

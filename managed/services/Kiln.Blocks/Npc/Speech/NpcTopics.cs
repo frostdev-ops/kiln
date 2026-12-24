@@ -87,12 +87,24 @@ public sealed record NpcTopic
     /// that set it. A throw is logged; the topic stays.</summary>
     public Action<NpcTopicContext>? OnPick { get; init; }
 
-    /// <summary>Throws when the reply could not be shown or Close has no reply to close after.</summary>
+    /// <summary>Optional game entity screen to open when a player picks this topic (for example
+    /// <see cref="EntityScreenKind.NpcCrafting"/> or <see cref="EntityScreenKind.StationCrafting"/> for a vendor or
+    /// crafting merchant). Picking the topic closes the talk menu and opens the game screen on
+    /// <see cref="OpenScreenTarget"/> (or on the NPC/creature itself when none is set). Since 1.0.</summary>
+    public EntityScreenKind? OpenScreen { get; init; }
+
+    /// <summary>Optional entity whose screen <see cref="OpenScreen"/> opens (<see cref="EntityId.None"/> = the NPC or
+    /// creature this topic belongs to). Useful when a creature merchant delegates to a nearby workshop or station
+    /// entity. Since 1.0.</summary>
+    public EntityId OpenScreenTarget { get; init; }
+
+    /// <summary>Throws when the reply could not be shown, Close has no reply to close after, or OpenScreen is invalid.</summary>
     internal NpcTopic Check()
     {
         if (Reply is not null && SpeechText.Problem(Reply) is { } p) throw new ArgumentException($"topic {Id}'s reply: {p}");
         if (Close && Reply is null) throw new ArgumentException($"topic {Id}: Close ends the dialogue after the Reply, and it has none");
         if (Hint > NpcTopicHint.MainQuest) throw new ArgumentException($"topic {Id}: no hint {(byte)Hint}");
+        if (OpenScreen is { } sc && !Enum.IsDefined(sc)) throw new ArgumentException($"topic {Id}: unknown screen {(int)sc}");
         return this;
     }
 }

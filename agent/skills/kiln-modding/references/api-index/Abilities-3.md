@@ -563,3 +563,9 @@ enum: None, KilnZone, GamePermission, NotLoaded, Budget, Failed, Unsupported `0.
 - `static readonly TntT3 -> TerrainStrength` — A third-tier bomb (TNT T3): 3000, 2500, 2000, 1500, 50.
 - `static readonly TntT4 -> TerrainStrength` — A fourth-tier bomb (TNT T4): 3000, 2500, 2000, 1500, 75.
 - `VeryHard { get; init; } -> int` — Damage to very hard material (granite, iron, gold).
+
+## TriggerTargetNames `1.0.0` — Display names for `TriggerTargets`.
+- `static DisplayName(this TriggerTargets targets) -> string` — The target filter's name for players, in English, never null or empty.
+
+## TriggerTargets `1.0.0` — Which targets a hit or kill trigger runs on (since 1.0).
+enum: All, Creatures, Objects

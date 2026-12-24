@@ -230,4 +230,27 @@ it inside SayLine (or at the draw's return, before the caller runs its leave) wo
 These OnPick guarantees require `npcspeech.close` active on the picking player's client; elsewhere the old immediate
 pick delivery remains. No real-game timing has been measured.
 
+## 8. Non-NPC creatures: why the game's bubble and HUD 26 cannot host them **[dis]** (1.0, kiln#426; client 27410447)
+Static disassembly on client 27410447 checked whether `NpcBubble` or HUD 26 (`NpcDialog`) can be reused directly on a
+creature entity without `NpcDialog`/`DynamicNpcDialog`:
+
+- **Speech bubble (`doNpcUIWindow` `0xc56ec0`, `collect_npc_layer_entries` `0xb3fa90`, `NpcBubble` `0xce03d0`,
+  `BubbleDraw` `0xd26060`)**: `collect_npc_layer_entries` only gathers records from `G38UiPlayData + 0x4673b0`
+  (entities with `NpcDialog` + `DynamicNpcDialog`, filtered against `NpcDirectory + 0x467460`, capped at 16) and a
+  separate non-NPC 10 m list (`+0x466708`) whose entries carry a NULL `NpcDialogRecord*`. `NpcBubble` unconditionally
+  passes the record to `PickLines`, so non-NPC creatures cannot use the game's bubble path.
+  - NPC bubble distance rules measured in `collect_npc_layer_entries` (`0xb3fb47`, `0xb3fbd9`, `0xb3ffe3..0xb3ffff`):
+    `5 + 5 = 10 m` when `maxUiHintType == 0`, `15 + 5 = 20 m` when `maxUiHintType != 0`.
+  - Visual metrics measured in `BubbleDraw` (`0xd26060..0xd26600`): padding `24 x 20` UI units, max width `500` UI
+    units, corner radius `min(min(w, h) * 0.3, 30)`, fade speed `10.0 / s`, bottom-centered pointer tail.
+- **Talk menu HUD 26 (`DialogUpdate` `0xdafa10`, `DialogWindow` `0xb9a150`, `BuildTopics` `0xd8ffc0`)**:
+  `DialogUpdate` looks up `play.target` (`+0x2c50`) in `G38UiPlayData + 0x4673b0` (`call 0xd41980`) and immediately
+  returns `0` if NULL, which makes `doNpcUIWindow` (`0xc57c5e`) return the HUD to `InGame` (`1`). `DialogWindow` and
+  `BuildTopics` also dereference the `NpcDialogRecord*` at `window+0x08` unconditionally.
+- **Kiln's 1.0 implementation**: creature speech bubbles render through `kiln.render` in `kiln-npcspeech.dll`
+  (`creature_bubble.cpp`), tracking client-world `RenderTransform` (reflected from `kiln.types`) and skipping entities
+  with `DynamicNpcDialog`; creature talk menus use Kiln-managed `OfferVerbs.Talk` offers on the server and Kiln's own
+  game-look (`UiStyle.Player`) `UiScreen` on 1.0 clients (gated by `kiln.npc.creature_talk = "1"`). Not yet tested in a
+  live game client.
+
 Scripts and decompiles: `/mnt/Dongus/kiln-wave/dev32/out/lv-talk-close/re/`.

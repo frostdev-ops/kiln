@@ -170,9 +170,10 @@ public sealed unsafe class WindowChromeTests : IDisposable
         Assert.Equal(32, (int)Marshal.OffsetOf<ChromeNative.Line>(nameof(ChromeNative.Line.Value)));
         Assert.Equal(32, sizeof(ChromeNative.Options));
         Assert.Equal(8 + 7 * 8, sizeof(ChromeNative.Table));
-        Assert.Equal(80, sizeof(ChromeNative.Extended));
+        Assert.Equal(88, sizeof(ChromeNative.Extended));
         Assert.Equal(64, (int)Marshal.OffsetOf<ChromeNative.Extended>(nameof(ChromeNative.Extended.ToastsAvoiding)));
         Assert.Equal(72, (int)Marshal.OffsetOf<ChromeNative.Extended>(nameof(ChromeNative.Extended.HudLayout)));
+        Assert.Equal(80, (int)Marshal.OffsetOf<ChromeNative.Extended>(nameof(ChromeNative.Extended.HudLayoutAvoiding)));
         Assert.Equal(64, sizeof(ChromeNative.HudLayout));
         Assert.Equal(16, sizeof(UiRect));
         Assert.Equal(24, (int)Marshal.OffsetOf<ChromeNative.HudLayout>(nameof(ChromeNative.HudLayout.Rect)));
@@ -723,6 +724,22 @@ public sealed unsafe class WindowChromeTests : IDisposable
         layout->AppliedScale = 2.5f;
     }
 
+    private static readonly List<UiRect> HudObstacles = [];
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void LayoutAvoiding(uint anchor, ChromeNative.Line* lines, uint count, ChromeNative.HudLayout* layout,
+        UiRect* panels, uint panelCount)
+    {
+        HudObstacles.Clear();
+        for (uint i = 0; i < panelCount; i++) HudObstacles.Add(panels[i]);
+        _layout = *layout;
+        HudLines.Add((anchor, lines->Text.ToString(), count));
+        layout->Rect = new(100, 120, 300, 100);
+        layout->Original = new(72, 234, 150, 50);
+        layout->BaseScale = 1.25f;
+        layout->AppliedScale = 2.5f;
+    }
+
     [Fact]
     public void Hud_panel_calls_check_each_optional_slot_and_keep_legacy_tables()
     {
@@ -731,22 +748,26 @@ public sealed unsafe class WindowChromeTests : IDisposable
             new("second", ToastKind.Success, 3, HudAnchor.TopLeft, now)];
         UiRect[] boxes = [new(5, 6, 78, 90), new(900, 15, 20, 135)];
         Obstacles.Clear();
+        HudObstacles.Clear();
         var ext = (ChromeNative.Extended*)_table;
         ext->ToastsAvoiding = &Avoid;
         ext->HudLayout = &Layout;
+        ext->HudLayoutAvoiding = &LayoutAvoiding;
         // Short table with trap slots: the old prefix remains usable, neither suffix is callable yet.
         Assert.True(ChromeNative.Available);
         var layout = new HudPanelLayout(HudAnchor.BottomRight, -14, -8, 2);
         HudRow[] rows = [new("A", Color.White), new("B", Color.White)];
-        Assert.Null(UiHudLook.Draw(HudAnchor.TopLeft, rows, layout));
+        Assert.Null(UiHudLook.Draw(HudAnchor.TopLeft, rows, layout, boxes));
         Assert.Equal(2, HudLines.Count);
+        Assert.Empty(HudObstacles);
         Assert.Null(UiHudLook.Draw(HudAnchor.TopLeft, rows, layout with { Hidden = true }));
         Assert.Equal(2, HudLines.Count);
         Assert.Same(items[1], Assert.Single(UiToastsLook.Draw(items, now, boxes)));
         Assert.Empty(Obstacles);
         // A partially extended table can avoid rectangles without a layout entry.
         _table->Header.Size += 8;
-        Assert.Null(UiHudLook.Draw(HudAnchor.TopLeft, rows, layout));
+        Assert.Null(UiHudLook.Draw(HudAnchor.TopLeft, rows, layout, boxes));
+        Assert.Empty(HudObstacles);
         Assert.Same(items[1], Assert.Single(UiToastsLook.Draw(items, now, boxes)));
         Assert.Equal(boxes, Obstacles);
         Assert.Equal(45, items[0].DelayMs);
@@ -756,10 +777,11 @@ public sealed unsafe class WindowChromeTests : IDisposable
         UiToastsLook.Draw(items, now, []);  // removed immediately, no retained obstacles
         Assert.Empty(Obstacles);
         Assert.Equal(2, Seen.Count);
-        // Both slots present: a single operation reports the original and current measured boxes.
+        // 80-byte table: HudLayout works, HudLayoutAvoiding is not called yet.
         _table->Header.Size += 8;
-        var box = UiHudLook.Draw(HudAnchor.TopLeft, rows, layout);
+        var box = UiHudLook.Draw(HudAnchor.TopLeft, rows, layout, boxes);
         Assert.Equal(new HudBox(new(100, 200, 300, 100), new(72, 234, 150, 50), 2.5f, 1.25f), box);
+        Assert.Empty(HudObstacles);
         Assert.Equal((0u, "A", 2u), HudLines[^1]);
         Assert.Equal((64u, 1u, 8u, -14f, -8f, 2f),
             (_layout.Size, _layout.Flags, _layout.Anchor, _layout.OffsetX, _layout.OffsetY, _layout.Scale));
@@ -767,16 +789,141 @@ public sealed unsafe class WindowChromeTests : IDisposable
         Assert.Equal(3u, _layout.Flags);
         UiHudLook.Draw(HudAnchor.TopLeft, rows);
         Assert.Equal(0u, _layout.Flags);
+        // 88-byte table: HudLayoutAvoiding receives borrowed obstacles when non-empty; empty list uses HudLayout.
+        _table->Header.Size += 8;
+        var avoided = UiHudLook.Draw(HudAnchor.TopLeft, rows, layout, boxes);
+        Assert.Equal(new HudBox(new(100, 120, 300, 100), new(72, 234, 150, 50), 2.5f, 1.25f), avoided);
+        Assert.Equal(boxes, HudObstacles);
+        HudObstacles.Clear();
+        var noPanels = UiHudLook.Draw(HudAnchor.TopLeft, rows, layout, []);
+        Assert.Equal(new HudBox(new(100, 200, 300, 100), new(72, 234, 150, 50), 2.5f, 1.25f), noPanels);
+        Assert.Empty(HudObstacles);
         // A host may reserve space for a slot it does not yet implement.
         ext->ToastsAvoiding = null;
         ext->HudLayout = null;
+        ext->HudLayoutAvoiding = null;
         Seen.Clear();
         HudLines.Clear();
-        Assert.Null(UiHudLook.Draw(HudAnchor.TopLeft, rows, layout));
+        Assert.Null(UiHudLook.Draw(HudAnchor.TopLeft, rows, layout, boxes));
         Assert.Equal(2, HudLines.Count);
         Assert.Same(items[1], Assert.Single(UiToastsLook.Draw(items, now, boxes)));
         Assert.Equal(2, Seen.Count);
         Assert.Empty(Obstacles);
+    }
+
+    [Fact]
+    public void Hud_line_box_avoidance_tracks_animating_panel_top_edge_keeps_home_and_stacks_without_overlap()
+    {
+        var home = new UiRect(1628, 925.5f, 220, 46.5f);
+        const float gap = 11f;
+        // Nothing overlaps -> untouched
+        Assert.Equal(home, UiHudLook.AvoidPanels(home, [new(1560, 975, 300, 60)], 1920, 1080, gap, preferUp: true));
+        Assert.Equal(home, UiHudLook.AvoidPanels(home, [], 1920, 1080, gap, preferUp: true));
+        // Animating panel: closed (top 940) -> open (top 600) keeps exact gap and is strictly monotonic
+        var prevY = float.MaxValue;
+        for (var top = 940f; top >= 600f; top -= 20f)
+        {
+            var panel = new UiRect(1560, top, 300, 1020 - top);
+            var got = UiHudLook.AvoidPanels(home, [panel], 1920, 1080, gap, preferUp: true);
+            Assert.Equal(home.X, got.X);
+            Assert.Equal(gap, panel.Y - (got.Y + got.Height), precision: 3);
+            Assert.True(got.Y < prevY);
+            prevY = got.Y;
+        }
+        // Multiple line boxes avoid both the panel and each other
+        var obs = new List<UiRect> { new(1560, 700, 300, 320) };
+        var b1 = UiHudLook.AvoidPanels(new UiRect(1628, 860, 220, 46.5f), obs, 1920, 1080, gap, preferUp: true);
+        obs.Add(b1);
+        var b2 = UiHudLook.AvoidPanels(home, obs, 1920, 1080, gap, preferUp: true);
+        Assert.Equal(gap, obs[0].Y - (b1.Y + b1.Height), precision: 3);
+        Assert.Equal(gap, b1.Y - (b2.Y + b2.Height), precision: 3);
+        // Fallback look preserves Original while moving Rect around a panel
+        var ui = new UiDraw { Frame = new UiNative.Frame { Width = 900, Height = 600, DpiScale = 1 } };
+        _scale = 1;
+        UiNative.T->DrawText = &RecordText;
+        UiNative.T->DrawRect = &RecordRect;
+        UiNative.T->TextSize = &TextSize;
+        DrawnRects.Clear();
+        DrawnRows.Clear();
+        var baseBox = UiHudLook.DrawFallback(ui, HudAnchor.BottomRight, [("Line", Color.White, 100, 20)], null);
+        var panelAtBottom = new UiRect(baseBox.Rect.X - 20, baseBox.Rect.Y + 5, baseBox.Rect.Width + 40, 80);
+        var movedBox = UiHudLook.DrawFallback(ui, HudAnchor.BottomRight, [("Line", Color.White, 100, 20)], null, [panelAtBottom]);
+        Assert.Equal(baseBox.Original, movedBox.Original);
+        Assert.Equal(8f, panelAtBottom.Y - (movedBox.Rect.Y + movedBox.Rect.Height), precision: 3);
+        Assert.Equal(movedBox.Rect, DrawnRects[^1]);
+
+        // End-to-end DrawHud: two anchor groups + registered panel step aside without colliding; while arranging they stay home
+        var prevReady = UiEngine.HudReady;
+        var prevLook = UiWindowChrome.LookOverride;
+        var prevHost = HostAccess.Current;
+        var mod = Mod("htr.test", new Version(1, 0, 0));
+        HostAccess.Current = mod;
+        UiEngine.HudReady = true;
+        UiWindowChrome.LookOverride = UiLook.Kiln;  // exercise deterministic fallback draw in DrawHud
+        try
+        {
+            using var panel = Kiln.Hud.Panel("drawer", new HudPanelOptions { Width = 220, Height = 120, Anchor = HudAnchor.BottomRight });
+            HudPanels.Plan(new UiViewport(900, 600, 1), 991001, covered: false);
+            using var h1 = Kiln.Hud.Show("l1", "Alpha", HudAnchor.BottomRight);
+            using var h2 = Kiln.Hud.Show("l2", "Beta", HudAnchor.BottomCenter);
+            // Place panel so it overlaps both BottomRight and BottomCenter home boxes
+            panel.OccupiedRect = new UiRect(300, 500, 600, 90);
+            DrawnRects.Clear();
+            UiEngine.DrawHud(ui, [h1, h2]);
+            Assert.Equal(2, DrawnRects.Count);
+            // Both line boxes stepped above panel top (y = 500) with 8 px gap
+            foreach (var r in DrawnRects) Assert.True(r.Y + r.Height <= 500f - 8f + 0.1f);
+            // Neither line box overlaps the other
+            Assert.True(DrawnRects[0].X + DrawnRects[0].Width <= DrawnRects[1].X ||
+                        DrawnRects[1].X + DrawnRects[1].Width <= DrawnRects[0].X ||
+                        DrawnRects[0].Y + DrawnRects[0].Height <= DrawnRects[1].Y ||
+                        DrawnRects[1].Y + DrawnRects[1].Height <= DrawnRects[0].Y);
+            // While arranging, line boxes stay at their home positions without avoidance
+            using (var arrange = Kiln.Hud.BeginArrangement())
+            {
+                Assert.NotNull(arrange);
+                DrawnRects.Clear();
+                UiEngine.DrawHud(ui, [h1, h2]);
+                Assert.Contains(DrawnRects, r => r.Y + r.Height > 500f);
+            }
+            // When panel disappears, boxes return to home
+            panel.Visible = false;
+            DrawnRects.Clear();
+            UiEngine.DrawHud(ui, [h1, h2]);
+            Assert.Contains(DrawnRects, r => r.Y + r.Height > 500f);
+
+            // Animated collapsible drawer (HTR scenario): collapsed -> rising -> fully open -> closing -> disposed
+            panel.Visible = true;
+            panel.OccupiedRect = default(UiRect);
+            DrawnRects.Clear();
+            UiEngine.DrawHud(ui, [h1]);
+            var homeBox = Assert.Single(DrawnRects);
+            var prevTop = float.MaxValue;
+            for (var h = 60f; h <= 240f; h += 30f)
+            {
+                var panelTop = 600f - h;
+                panel.OccupiedRect = new UiRect(640, panelTop, 260, h);
+                DrawnRects.Clear();
+                UiEngine.DrawHud(ui, [h1]);
+                var moved = Assert.Single(DrawnRects);
+                Assert.Equal(homeBox.X, moved.X, precision: 3);
+                Assert.Equal(8f, panelTop - (moved.Y + moved.Height), precision: 2);
+                Assert.True(moved.Y < prevTop);
+                prevTop = moved.Y;
+            }
+            panel.Dispose();
+            DrawnRects.Clear();
+            UiEngine.DrawHud(ui, [h1]);
+            Assert.Equal(homeBox, Assert.Single(DrawnRects));
+        }
+        finally
+        {
+            HudPanels.SyncLines([]);
+            mod.Retire();
+            HostAccess.Current = prevHost;
+            UiWindowChrome.LookOverride = prevLook;
+            UiEngine.HudReady = prevReady;
+        }
     }
 
     [Fact]

@@ -329,6 +329,16 @@ bool parse_node(const json& j, NodeDef* d, std::string* why) {
         d->color = j["color"];
     }
     if (!link_color(j, &d->link_color, why)) return false;
+    if (j.contains("pool")) {  // kiln#393
+        if (j["pool"].is_null()) {
+            d->pool.clear();
+        } else if (j["pool"].is_string()) {
+            d->pool = j["pool"].get<std::string>();
+            if (d->pool.size() >= 64) return *why = "\"pool\" must be shorter than 64 bytes", false;
+        } else {
+            return *why = "\"pool\" must be a pool id string (or null)", false;
+        }
+    }
     if (d->type == kRoot) {
         // kiln#355: a mod's root is a start like the game's twelve: the game never takes a root (it is never in a character's list,
         // and its neighbours count it as unlocked from the start), so nothing about taking one applies to it
@@ -361,7 +371,7 @@ bool parse_edit(const json& j, EditDef* d, std::string* why) {
         return *why = "\"node\" must be the game node's \"0x<id>\" (a Kiln node changes through its own definition)", false;
     static const char* const kKnown[] = {"node", "position", "move", "cost", "maxLevel", "type", "class", "like", "program", "configs",
                                          "scales", "refs", "attribute", "amount", "texts", "displayName", "description", "perLevel",
-                                         "icon", "iconFile", "unlocksAbility", "links", "addLinks", "removeLinks", "hidden", "color", "linkColor", "comment"};
+                                         "icon", "iconFile", "unlocksAbility", "links", "addLinks", "removeLinks", "hidden", "color", "linkColor", "pool", "comment"};
     for (auto& [k, _] : j.items()) {
         bool known = false;
         for (const char* n : kKnown) known |= k == n;
@@ -439,6 +449,18 @@ bool parse_edit(const json& j, EditDef* d, std::string* why) {
         look::NodeColor c;
         if (!look::parse_node_color(j["color"], &c, why)) return false;
         d->color = j["color"];
+    }
+    if (j.contains("pool")) {  // kiln#393
+        if (j["pool"].is_null()) {
+            d->has_pool = true;
+            d->pool.clear();
+        } else if (j["pool"].is_string()) {
+            d->has_pool = true;
+            d->pool = j["pool"].get<std::string>();
+            if (d->pool.size() >= 64) return *why = "\"pool\" must be shorter than 64 bytes", false;
+        } else {
+            return *why = "\"pool\" must be a pool id string (or null)", false;
+        }
     }
     return link_color(j, &d->link_color, why);
 }
@@ -1612,6 +1634,101 @@ json summary(const uint8_t* p, size_t len) {
     }
     j["levelMax"] = lm;
     return j;
+}
+
+json base_tree_snapshot(const uint8_t* p, size_t len) {
+    json out = json::object();
+    const Parsed P = parse_header(p, len);
+    if (!P.ok) {
+        out["error"] = P.why;
+        return out;
+    }
+    auto type_name = [](uint8_t t) -> const char* {
+        switch (t) {
+        case kRoot: return "Root";
+        case kAttribute: return "Attribute";
+        case kActive: return "ActiveSkill";
+        case kPassive: return "PassiveSkill";
+        default: return "Unknown";
+        }
+    };
+    auto class_name = [](uint8_t c) -> const char* {
+        switch (c) {
+        case 0: return "Warrior";
+        case 1: return "Mage";
+        case 2: return "Ranger";
+        default: return "Neutral";
+        }
+    };
+    json links_arr = json::array();
+    std::unordered_map<uint32_t, std::pair<uint32_t, uint32_t>> link_ends;
+    for (uint32_t k = 0; k < P.lc; ++k) {
+        const uint8_t* l = p + P.links_off + k * kLink;
+        const uint32_t lid = rd32(l);
+        // kiln-game-value: kiln.types SkillTreeNodeLink.source
+        const uint32_t src = rd32(l + 4);
+        // kiln-game-value: kiln.types SkillTreeNodeLink.target
+        const uint32_t dst = rd32(l + 8);
+        const bool bidir = l[12] != 0;
+        link_ends[lid] = {src, dst};
+        links_arr.push_back({{"id", hex32(lid)}, {"from", hex32(src)}, {"to", hex32(dst)}, {"bidirectional", bidir}});
+    }
+    json nodes_arr = json::array();
+    json roots_arr = json::array();
+    for (uint32_t i = 0; i < P.nc; ++i) {
+        const uint8_t* n = p + P.nodes_off + i * kNode;
+        const uint32_t id = rd32(n + F::id);
+        float x = 0.0f, y = 0.0f;
+        std::memcpy(&x, n + F::pos, 4);
+        std::memcpy(&y, n + F::pos + 4, 4);
+        const uint32_t name_tag = rd32(n + F::name);
+        const uint32_t desc_tag = rd32(n + F::desc);
+        uint16_t cost = 0;
+        std::memcpy(&cost, n + F::cost, 2);
+        const uint8_t type = n[F::type];
+        const uint8_t cls = n[F::cls];
+        const uint8_t max_lvl = n[F::max_level];
+        const uint8_t lvl_idx = n[F::level_index];
+
+        auto read_ends = [&](size_t field) {
+            json arr = json::array();
+            const uint32_t cnt = rd32(n + field + 4);
+            const int64_t t = target(n, field);
+            if (!t || !cnt) return arr;
+            const int64_t abs = static_cast<int64_t>(n - p) + t;
+            if (abs < 0 || static_cast<uint64_t>(abs) + static_cast<uint64_t>(cnt) * 4 > len) return arr;
+            for (uint32_t k = 0; k < cnt; ++k) {
+                const uint32_t lid = rd32(p + abs + k * 4);
+                auto it = link_ends.find(lid);
+                if (it == link_ends.end()) continue;
+                const uint32_t other = (it->second.first == id) ? it->second.second : it->second.first;
+                arr.push_back(hex32(other));
+            }
+            return arr;
+        };
+
+        if (type == kRoot) roots_arr.push_back(hex32(id));
+        nodes_arr.push_back({
+            {"index", i},
+            {"id", hex32(id)},
+            {"type", type_name(type)},
+            {"class", class_name(cls)},
+            {"cost", cost},
+            {"maxLevel", max_lvl},
+            {"levelIndex", max_lvl ? static_cast<int>(lvl_idx) : -1},
+            {"x", x},
+            {"y", y},
+            {"nameTag", hex32(name_tag)},
+            {"descTag", hex32(desc_tag)},
+            {"isRoot", type == kRoot},
+            {"in", read_ends(F::in)},
+            {"out", read_ends(F::out)},
+        });
+    }
+    out["nodes"] = std::move(nodes_arr);
+    out["links"] = std::move(links_arr);
+    out["roots"] = std::move(roots_arr);
+    return out;
 }
 
 json verify(const uint8_t* v, size_t vlen, const uint8_t* n, size_t nlen, const std::set<uint32_t>* edited) {

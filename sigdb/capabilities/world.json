@@ -575,7 +575,7 @@
         "sigdb/symbols/server.d/world.json:631",
         "native/services/world/world.cpp:125",
         "native/services/world/world.cpp:189",
-        "native/services/queries/queries.cpp:343"
+        "native/services/queries/queries.cpp:345"
       ],
       "confidence": "checked",
       "note": "Walks the storage's entity map and the components registry for a component hash; read only."

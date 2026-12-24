@@ -36,7 +36,8 @@ public sealed class BridgeTests : MarkersFixture, IDisposable
     [InlineData("1", 1u)]
     [InlineData("2", 2u)]
     [InlineData("3", 3u)]
-    [InlineData("99", 3u)]
+    [InlineData("4", 4u)]
+    [InlineData("99", 4u)]
     [InlineData("oops", 1u)]
     [InlineData("-2", 1u)]
     public void Schema_property_negotiates_only_announced_support(string? value, uint expected)
@@ -211,8 +212,8 @@ public sealed class BridgeTests : MarkersFixture, IDisposable
         var c = LastUp(1, 0xFFFFFFFF);
         Assert.Equal(2u, s.Route);
         Assert.Equal(2u, c.Route);
-        Assert.Equal(2u, s.RecordSchema);
-        Assert.Equal(2u, c.RecordSchema);
+        Assert.Equal(4u, s.RecordSchema);
+        Assert.Equal(4u, c.RecordSchema);
         Assert.Equal(s.Generation, c.Generation);  // one generation for the epoch pair
         Assert.Equal(100u, s.Entity);
         Assert.Equal(1u | 2u | 4u, s.Flags);

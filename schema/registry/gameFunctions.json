@@ -25944,6 +25944,2145 @@
           "notes": "Once for each foe and each candidate near it, before the test of distance and angle: distance is how many metres away this foe sees this candidate, with all of the game's own factors in it. Kiln multiplies it by what mods set for the candidate, only while alarmed is 0. The ProgramContext is at [rbp + npcai/sight.context]."
         }
       ]
+    },
+    {
+      "id": "ui.locaText",
+      "displayName": "Localized Text",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/LocaText",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Looks up a localized string in the player's language by its localization key (the FNV-1a 32-bit hash of the 16-byte text ID), writes a 24-byte text view ({bytes, length, FNV-1a 64 hash}) into textOut, and returns textOut. Watch out: textOut must point to at least 24 bytes of caller-owned storage and the returned bytes pointer borrows game memory. Kiln's own way: Content.Text (player's language) or Texts.Get / Texts.GetPlain.",
+      "params": [
+        {
+          "name": "textOut",
+          "type": "sretPtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "key",
+          "type": "u32",
+          "reg": "edx"
+        }
+      ],
+      "returns": "opaquePtr"
+    },
+    {
+      "id": "ui.nineSlice",
+      "displayName": "UI Nine Slice",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/NineSlice",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Draws a nine-slice image into a widget's rectangle (rect is four f32 values in UI coordinates, borders is four f32 unstretched border widths, image is a 16-byte UiImageReference, colour packs u32 ABGR and f32 brightness). Watch out: call only on the client main thread while a UI widget tree is open. Kiln's own way: Ui.Window and UiDraw.",
+      "params": [
+        {
+          "name": "widget",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "rect",
+          "type": "constOpaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "image",
+          "type": "constOpaquePtr",
+          "reg": "r8"
+        },
+        {
+          "name": "borders",
+          "type": "constOpaquePtr",
+          "reg": "r9"
+        },
+        {
+          "name": "colour",
+          "type": "u64",
+          "reg": "stack0"
+        }
+      ],
+      "returns": "void",
+      "stackArgs": 1
+    },
+    {
+      "id": "ui.fillWidget",
+      "displayName": "UI Fill Widget",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/FillWidget",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Sets a widget's normalized size to (1, 1) so it fills its parent's whole area, and returns widget. Watch out: widget must be a live UI node on the client main thread during UI construction. Kiln's own way: Ui.Window and UiDraw.",
+      "params": [
+        {
+          "name": "widget",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        }
+      ],
+      "returns": "opaquePtr"
+    },
+    {
+      "id": "ui.image",
+      "displayName": "UI Image",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/Image",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Resolves a 16-byte UiImageReference into the u32 image ID used by ui.drawImage and ui.drawListImage, writing the result into caller-provided scratch memory and returning a pointer to that u32 ID. Watch out: scratch must remain valid while reading the returned ID; call only on the client main thread. Kiln's own way: Ui.LoadImage, Ui.ItemImage, or Ui.ItemImageAsShown.",
+      "params": [
+        {
+          "name": "uiContext",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "scratch",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "image",
+          "type": "constOpaquePtr",
+          "reg": "r8"
+        }
+      ],
+      "returns": "opaquePtr"
+    },
+    {
+      "id": "ui.imageAspect",
+      "displayName": "UI Image Aspect",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/ImageAspect",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Returns the aspect ratio (width divided by height, unitless) of the picture named by a 16-byte UiImageReference. Watch out: returns a fallback ratio when the image is not loaded yet; call only on the client main thread. Kiln's own way: Ui.LoadImage and Ui.ItemImage.",
+      "params": [
+        {
+          "name": "uiRoot",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "image",
+          "type": "constOpaquePtr",
+          "reg": "rdx"
+        }
+      ],
+      "returns": "f32"
+    },
+    {
+      "id": "ui.button",
+      "displayName": "UI Button",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/Button",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Draws the game's stone dialog button into the current UI widget and returns true on the frame it is clicked. button is the caller's persistent button state record and label is a UI text view. Watch out: button state must persist across frames while shown, and calls require an open UI widget scope on the client main thread. Kiln's own way: Ui.Window and UiDraw.Button.",
+      "params": [
+        {
+          "name": "button",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "label",
+          "type": "constOpaquePtr",
+          "reg": "rdx"
+        }
+      ],
+      "returns": "bool"
+    },
+    {
+      "id": "ui.slider",
+      "displayName": "UI Slider",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/Slider",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Draws the Settings screen's slider row into the current UI widget and returns true when the value changed this frame. config holds the slider layout and range, value points to the f32 value read and updated in place, and state points to the caller's persistent s32 drag state. Watch out: value and state must stay valid and persistent across frames while drawn on the client main thread. Kiln's own way: Ui.Window and UiDraw.",
+      "params": [
+        {
+          "name": "config",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "value",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "state",
+          "type": "opaquePtr",
+          "reg": "r8"
+        }
+      ],
+      "returns": "bool"
+    },
+    {
+      "id": "ui.fancyBox",
+      "displayName": "UI Fancy Box",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/FancyBox",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Draws the framed panel background used behind the game's dialogs into widget. params starts with {u32 style, f32 alpha} where alpha is 0 to 1. Watch out: call only on the client main thread with an active widget node. Kiln's own way: Ui.Window and UiDraw.BeginGamePanel.",
+      "params": [
+        {
+          "name": "widget",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "params",
+          "type": "constOpaquePtr",
+          "reg": "rdx"
+        }
+      ],
+      "returns": "void"
+    },
+    {
+      "id": "ui.checkWidgetButton",
+      "displayName": "Check Widget Button",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/CheckWidgetButton",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Queries mouse button interaction on widget for this frame, writes a u32 state word into stateOut, and returns stateOut. button selects the mouse button, sub selects the sub-input, and mask filters interaction flags. Watch out: not all values of the written u32 state word are decoded from game code (byte value 4 marks a click in ui.button, 5 marks interaction in ui.slider). Kiln's own way: Ui.Window and UiDraw.",
+      "params": [
+        {
+          "name": "widget",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "stateOut",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "button",
+          "type": "u8",
+          "reg": "r8b"
+        },
+        {
+          "name": "sub",
+          "type": "u8",
+          "reg": "r9b"
+        },
+        {
+          "name": "mask",
+          "type": "u8",
+          "reg": "stack0"
+        }
+      ],
+      "returns": "opaquePtr",
+      "stackArgs": 1,
+      "notes": "The full enum/bit layout of the u32 written to *stateOut is only partly verified from callers (ui/Button checks byte == 4, ui/Slider checks byte == 5)."
+    },
+    {
+      "id": "ui.opacityPush",
+      "displayName": "UI Opacity Push",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/OpacityPush",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Multiplies the opacity (0 to 1, unitless) of subsequent UI drawing on uiContext until the matching opacity pop runs. Watch out: every push must be balanced with its matching pop on the same frame or later game UI will draw faded; the pop function is not yet listed in this catalog. Kiln's own way: Ui.Window and UiDraw.",
+      "params": [
+        {
+          "name": "uiContext",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "opacity",
+          "type": "f32",
+          "reg": "xmm1"
+        }
+      ],
+      "returns": "void",
+      "notes": "The matching opacity pop function is not yet registered in gameFunctions.json; callers must pair every push with the game's pop before the frame ends."
+    },
+    {
+      "id": "ui.itemSlotDraw",
+      "displayName": "UI Item Slot Draw",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/ItemSlotDraw",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "observe",
+        "before",
+        "after"
+      ],
+      "doc": "Draws one inventory slot. *slot holds slot data (+0x00 page entity, +0x04 slot index, +0x08 item ID, +0x10 count), style holds presentation state (+0x80 marks the controller-selected slot), and extra carries additional draw context. Watch out: runs once per visible inventory slot every frame, so keep hooks lightweight; full layouts of slot, style, and extra beyond those offsets are opaque. Kiln's own way: Ui.Inventory (Mark, MarkWhen, TintWhen, OnClick, AddPanel).",
+      "params": [
+        {
+          "name": "slot",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "style",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "extra",
+          "type": "opaquePtr",
+          "reg": "r8"
+        }
+      ],
+      "returns": "void",
+      "notes": "Hot per-slot per-frame draw function: hook work runs for every visible inventory slot each frame. Distinct from ui.itemSlot (0xc0fbc0): this is the inner draw routine. Exact layout of extra (r8) beyond passing through to sub-calls is not fully decoded."
+    },
+    {
+      "id": "ui.itemIcon",
+      "displayName": "UI Item Icon",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/ItemIcon",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call",
+        "observe",
+        "before",
+        "after"
+      ],
+      "doc": "Fits an item's icon as a centered square into rect (four f32 values: x, y, width, height in UI pixels), draws it into the active UI draw list with colour ({u32 ABGR, f32 brightness}), and returns 1 when itemInfo is non-null or 0 otherwise. Watch out: runs per drawn item icon (such as every recipe grid cell), so keep hooks fast; call only on the client main thread. Kiln's own way: Ui.ItemImage, Ui.ItemImageAsShown, and Ui.Inventory.TintWhen.",
+      "params": [
+        {
+          "name": "uiRoot",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "rect",
+          "type": "constOpaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "itemInfo",
+          "type": "constOpaquePtr",
+          "reg": "r8"
+        },
+        {
+          "name": "colour",
+          "type": "u64",
+          "reg": "r9"
+        }
+      ],
+      "returns": "u8",
+      "notes": "Hot per-icon draw function: hook work runs for every item icon drawn in grids and slots each frame."
+    },
+    {
+      "id": "ui.drawListNineSlice",
+      "displayName": "Draw List Nine Slice",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/DrawListNineSlice",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Emits a nine-slice textured quad directly into a UI drawList. rect is {x, y, width, height} in screen pixels, imageId is a UI image ID, uvBorders is four f32 normalized UV border insets, borders is four f32 pixel border widths, and colour packs {u32 ABGR, f32 brightness}. Watch out: drawList must be the current frame's live draw list on the client main thread. Kiln's own way: RenderFrameEvent (e.Draw / e.PlayHud) and UiDraw.",
+      "params": [
+        {
+          "name": "drawList",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "rect",
+          "type": "constOpaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "imageId",
+          "type": "u32",
+          "reg": "r8d"
+        },
+        {
+          "name": "uvBorders",
+          "type": "constOpaquePtr",
+          "reg": "r9"
+        },
+        {
+          "name": "borders",
+          "type": "constOpaquePtr",
+          "reg": "stack0"
+        },
+        {
+          "name": "colour",
+          "type": "u64",
+          "reg": "stack1"
+        }
+      ],
+      "returns": "void",
+      "stackArgs": 2
+    },
+    {
+      "id": "ui.createDynamicTexture",
+      "displayName": "Create Dynamic UI Texture",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/CreateDynamicTexture",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Uploads raw RGBA8 pixels into the UI asset repository and returns a u32 UI image ID (0 on failure). desc is 0x40 bytes: +0x08 pixel pointer, +0x10 byte size, +0x18 24-byte key, +0x30 width in pixels, +0x34 height in pixels, +0x38 pixel format (0x25 = RGBA8). Watch out: no matching texture free function is known, so reuse keys and avoid creating textures per frame. Kiln's own way: Ui.LoadImage.",
+      "params": [
+        {
+          "name": "assetRepo",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "desc",
+          "type": "constOpaquePtr",
+          "reg": "rdx"
+        }
+      ],
+      "returns": "u32",
+      "notes": "No unload or release function for dynamic UI textures is cataloged; allocated textures remain for the session unless evicted by the engine."
+    },
+    {
+      "id": "ui.resolveAssetSpec",
+      "displayName": "Resolve UI Asset",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/ResolveAssetSpec",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Looks up or loads a UI picture from the game's files using the 16-byte asset ID at the start of assetSpec and returns its u32 UI image ID, or 0 if not found. Pass loadSync = 1 to force synchronous loading. Watch out: synchronous loading on the client main thread can hitch if the asset is not cached. Kiln's own way: Ui.LoadImage and Ui.ItemImage.",
+      "params": [
+        {
+          "name": "assetRepo",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "assetSpec",
+          "type": "constOpaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "loadSync",
+          "type": "u8",
+          "reg": "r8b"
+        }
+      ],
+      "returns": "u32"
+    },
+    {
+      "id": "ui.projectToScreen",
+      "displayName": "Project To Screen",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/ProjectToScreen",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Projects a 3D world position (metres) through view and projection matrices into UI coordinates written to out, returning true when the point is in front of the camera. clamp is an optional screen-edge clamp descriptor (f32[4] bounds, enabled byte at +0x10). Watch out: call on the client main thread with matrices from the current frame so projections match rendered UI scale. Kiln's own way: RenderFrameEvent (e.World projection and world markers).",
+      "params": [
+        {
+          "name": "uiRoot",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "out",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "view",
+          "type": "constOpaquePtr",
+          "reg": "r8"
+        },
+        {
+          "name": "projection",
+          "type": "constOpaquePtr",
+          "reg": "r9"
+        },
+        {
+          "name": "position",
+          "type": "constOpaquePtr",
+          "reg": "stack0"
+        },
+        {
+          "name": "clamp",
+          "type": "constOpaquePtr",
+          "reg": "stack1"
+        }
+      ],
+      "returns": "bool",
+      "stackArgs": 2
+    },
+    {
+      "id": "ui.spatialHud",
+      "displayName": "Spatial HUD",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/SpatialHud",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "observe",
+        "before",
+        "after"
+      ],
+      "doc": "Draws world-space HUD overlays (waypoint marker, player names, quest markers) once per frame on the client main thread. state is the spatial HUD state object and arg is an opaque caller context pointer. Watch out: runs every rendered frame, and the full layout of arg is not decoded. Kiln's own way: RenderFrameEvent (e.World markers, labels, and icons).",
+      "params": [
+        {
+          "name": "state",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "arg",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        }
+      ],
+      "returns": "void",
+      "notes": "The second parameter arg (rdx) is saved at entry and spilled before the loop; its exact struct layout is not fully decoded."
+    },
+    {
+      "id": "ui.hintRow",
+      "displayName": "Action Hint Row",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/HintRow",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Draws the player's currently bound key cap or controller button and label for a built-in input action ID into the current widget. Initialize style with ui.hintStyleInit first. Watch out: call only on the client main thread inside an open UI widget scope; style may be mutated during draw. Kiln's own way: Ui.GameHints, UiDraw.HintBar, and Offers.",
+      "params": [
+        {
+          "name": "action",
+          "type": "u8",
+          "reg": "cl"
+        },
+        {
+          "name": "style",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        }
+      ],
+      "returns": "void"
+    },
+    {
+      "id": "ui.hintStyleInit",
+      "displayName": "Hint Style Init",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/HintStyleInit",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Initializes a key-hint style record for ui.hintRow or ui.bindingRow with the game's defaults (dimmed when enabled is false) and returns style. Watch out: style must point to a full caller-allocated hint style buffer before calling. Kiln's own way: Ui.GameHints and UiDraw.HintBar.",
+      "params": [
+        {
+          "name": "style",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "enabled",
+          "type": "bool",
+          "reg": "dl"
+        }
+      ],
+      "returns": "opaquePtr"
+    },
+    {
+      "id": "ui.bindingRow",
+      "displayName": "Binding Hint Row",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/BindingRow",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Draws a key-cap hint row for a raw 0xc4-byte binding record (for custom keys not mapped to a built-in game action) using a style initialized by ui.hintStyleInit, returning 1 when drawn or 0 when skipped. Watch out: style is modified in place during drawing; call only inside an active UI widget scope on the client main thread. Kiln's own way: Ui.GameHints and UiDraw.HintBar.",
+      "params": [
+        {
+          "name": "binding",
+          "type": "constOpaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "style",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        }
+      ],
+      "returns": "u8"
+    },
+    {
+      "id": "ui.dialogInit",
+      "displayName": "Dialog Init",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/DialogInit",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Initializes a game dialog description record (title, text field, and button defaults) in place and returns desc. Watch out: desc must point to a full caller-owned dialog descriptor buffer; call on the client main thread before drawing the dialog. Kiln's own way: Ui.Confirm and Ui.Window.",
+      "params": [
+        {
+          "name": "desc",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        }
+      ],
+      "returns": "opaquePtr"
+    },
+    {
+      "id": "ui.editTextSet",
+      "displayName": "Edit Text Set",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/EditTextSet",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Replaces the contents of a UI text edit field's state with text, moves the cursor to the end, writes the return value into resultOut, and returns resultOut. Watch out: resultOut must point to valid caller storage; call only on the client main thread. Distinct from chat.editSetText.",
+      "params": [
+        {
+          "name": "resultOut",
+          "type": "sretPtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "edit",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "text",
+          "type": "constOpaquePtr",
+          "reg": "r8"
+        }
+      ],
+      "returns": "opaquePtr"
+    },
+    {
+      "id": "ui.closeKeyboard",
+      "displayName": "Close On-Screen Keyboard",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/CloseKeyboard",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Closes the platform's on-screen keyboard previously opened for a text field, given the UI app pointer and keyboard handle. Watch out: client-only (the server binary has no callers); call on the client main thread with a valid handle.",
+      "params": [
+        {
+          "name": "app",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "handle",
+          "type": "u32",
+          "reg": "edx"
+        }
+      ],
+      "returns": "void"
+    },
+    {
+      "id": "ui.menuEntryMake",
+      "displayName": "Menu Entry Make",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/MenuEntryMake",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Initializes one 0x50-byte context menu entry for a built-in action ID (enabled = 1 for active, 0 for disabled) into entryOut and returns entryOut. Watch out: entryOut must point to at least 0x50 bytes of caller storage; call on the client main thread. Kiln's own way: MapMenu, MapGameMenu, Ui.Menus, and Ui.OpenWheel.",
+      "params": [
+        {
+          "name": "entryOut",
+          "type": "sretPtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "action",
+          "type": "u8",
+          "reg": "dl"
+        },
+        {
+          "name": "enabled",
+          "type": "u8",
+          "reg": "r8b"
+        }
+      ],
+      "returns": "opaquePtr"
+    },
+    {
+      "id": "ui.menuButton",
+      "displayName": "Menu Button",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/MenuButton",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "observe",
+        "before",
+        "after"
+      ],
+      "doc": "Draws one context menu entry as a stone button using style and returns true on the frame it was clicked. Watch out: runs once per menu entry every frame a context menu is open, so keep hooks lightweight. Kiln's own way: MapMenu, MapGameMenu, and Ui.Menus.",
+      "params": [
+        {
+          "name": "entry",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "style",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        }
+      ],
+      "returns": "bool",
+      "notes": "Hot per-entry per-frame draw function while a context menu is open. Early-exit path clears only al (xor al, al), so the return type must stay 1-byte bool, not u64."
+    },
+    {
+      "id": "ui.menuWindow",
+      "displayName": "Context Menu Window",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/MenuWindow",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "observe",
+        "before",
+        "after"
+      ],
+      "doc": "Draws an open context menu window and its entries once per frame on the client main thread. window points to the context menu's state object. Watch out: only runs while a context menu is open; modifying entries outside the window's expected layout can corrupt drawing. Kiln's own way: MapMenu, MapGameMenu, and Ui.Menus.",
+      "params": [
+        {
+          "name": "window",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        }
+      ],
+      "returns": "void"
+    },
+    {
+      "id": "ui.mapViewportUpdate",
+      "displayName": "Map Viewport Update",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/MapViewportUpdate",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Updates the world map's pan and zoom state in view from this frame's input, clamped to map bounds, and writes any triggered map action to actionOut. Set suppressInput = 1 to ignore input this frame. Watch out: distinct from ui/MapViewUpdate (0xdaefb0); call only on the client main thread while the map is active. Kiln's own way: Map.LimitPan, Map.CenterOn, Map.SetZoomSteps, and Map.AddLayer.",
+      "params": [
+        {
+          "name": "view",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "actionOut",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "suppressInput",
+          "type": "u8",
+          "reg": "r8b"
+        }
+      ],
+      "returns": "void"
+    },
+    {
+      "id": "ui.mapPulse",
+      "displayName": "Map Pulse",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/MapPulse",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Draws an animated pulsing ring on the world map around position (two f32 map coordinates packed into one u64), expanding from baseSize by growSize (UI pixels). Watch out: call only on the client main thread while the map canvas draw list is active. Kiln's own way: Map.AddLayer and Markers.",
+      "params": [
+        {
+          "name": "position",
+          "type": "u64",
+          "reg": "rcx"
+        },
+        {
+          "name": "baseSize",
+          "type": "f32",
+          "reg": "xmm1"
+        },
+        {
+          "name": "growSize",
+          "type": "f32",
+          "reg": "xmm2"
+        }
+      ],
+      "returns": "void"
+    },
+    {
+      "id": "markers.typeFilterSet",
+      "displayName": "Marker Type Filter Set",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "markers/TypeFilterSet",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Sets the world map's built-in visibility filter for one marker type ID (hidden = 1 hides that type, 0 shows it) in markerTypes. Watch out: client-only (sole game caller is ui/GameCommandDispatch on clientMain; the server binary has no callers). Kiln's own way: MapGameMarkers.SetRules and Markers.",
+      "params": [
+        {
+          "name": "markerTypes",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "type",
+          "type": "u32",
+          "reg": "edx"
+        },
+        {
+          "name": "hidden",
+          "type": "u8",
+          "reg": "r8b"
+        }
+      ],
+      "returns": "void"
+    },
+    {
+      "id": "quests.byId",
+      "displayName": "Quest By Id",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "quests/ById",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Looks up the journal quest entry matching quest or objective ID id and returns a read-only pointer to it, or null if not found. Watch out: the returned pointer is owned by the live client UI/journal state and should only be read on the client main thread during the same frame. Kiln's own way: Quests.Of, Quests.Progress, and Quests.Find.",
+      "params": [
+        {
+          "name": "id",
+          "type": "u32",
+          "reg": "ecx"
+        }
+      ],
+      "returns": "constOpaquePtr"
+    },
+    {
+      "id": "quests.activeForMarker",
+      "displayName": "Active Quest For Marker",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "quests/ActiveForMarker",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Returns a read-only pointer to the active journal quest associated with map marker ID id, or null when no active quest matches. Watch out: read the returned pointer only on the client main thread during the current frame. Kiln's own way: Quests.Of, Quests.Progress, and Quests.Find.",
+      "params": [
+        {
+          "name": "id",
+          "type": "u32",
+          "reg": "ecx"
+        }
+      ],
+      "returns": "constOpaquePtr"
+    },
+    {
+      "id": "ui.pregameCommand",
+      "displayName": "Pregame Command",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/PregameCommand",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "observe",
+        "before",
+        "after"
+      ],
+      "doc": "Processes one queued main-menu state machine command (world selection, start, join server, password entry). The command opcode is the first byte of *command. Watch out: runs only during pre-game menu transitions on the client main thread; mutating command payloads without matching the engine's variant layout can break session startup.",
+      "params": [
+        {
+          "name": "stateMachine",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "command",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        }
+      ],
+      "returns": "void"
+    },
+    {
+      "id": "ui.joinServer",
+      "displayName": "Join Server",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/JoinServer",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Initiates joining a remote server from the server browser using uiRoot and a server browser record (serverInfo). Watch out: call only on the client main thread while the pre-game/server-browser UI state is active.",
+      "params": [
+        {
+          "name": "uiRoot",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "serverInfo",
+          "type": "constOpaquePtr",
+          "reg": "rdx"
+        }
+      ],
+      "returns": "void"
+    },
+    {
+      "id": "ui.startWorld",
+      "displayName": "Start World",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/StartWorld",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "observe",
+        "before",
+        "after"
+      ],
+      "doc": "Starts loading the selected local or hosted world using the session starter's options record. Watch out: runs on the client main thread when starting a session; invalid edits to options can fail world startup.",
+      "params": [
+        {
+          "name": "options",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        }
+      ],
+      "returns": "void"
+    },
+    {
+      "id": "ui.errorWindow",
+      "displayName": "Error Window",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/ErrorWindow",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "observe",
+        "before",
+        "after"
+      ],
+      "doc": "Draws the modal window reporting a lost connection or other session error from error state. Watch out: runs every frame while an error dialog is visible on the client main thread.",
+      "params": [
+        {
+          "name": "error",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        }
+      ],
+      "returns": "void"
+    },
+    {
+      "id": "vfx.destroyInstance",
+      "displayName": "Destroy Effect Instance",
+      "side": "client",
+      "thread": "any",
+      "symbol": "vfx/DestroyInstance",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Destroys a running visual effect instance previously created on scene with vfx.createInstance, identified by its u32 handle (handle 0 is ignored). Watch out: not internally locked; call only when the VFX scene is not concurrently stepping or rendering. Kiln's own way: Vfx.Stop and Vfx.StopAll.",
+      "params": [
+        {
+          "name": "scene",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "instance",
+          "type": "u32",
+          "reg": "edx"
+        }
+      ],
+      "returns": "void",
+      "notes": "Not internally synchronized against concurrent VFX scene stepping or rendering; call from a safe scene sync point."
+    },
+    {
+      "id": "vfx.setSettings",
+      "displayName": "Set Effect Settings",
+      "side": "client",
+      "thread": "any",
+      "symbol": "vfx/SetSettings",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Copies a 0x40-byte settings block (colour, size, brightness; same layout as vfx.createInstance) onto a running VFX instance on scene and marks it dirty (handle 0 is ignored). Watch out: the game binary has no direct call sites, so thread rules are inferred from sibling VFX scene functions; do not call concurrently with VFX stepping. Kiln's own way: Vfx.Set.",
+      "params": [
+        {
+          "name": "scene",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "instance",
+          "type": "u32",
+          "reg": "edx"
+        },
+        {
+          "name": "settings",
+          "type": "constOpaquePtr",
+          "reg": "r8"
+        }
+      ],
+      "returns": "void",
+      "notes": "Has 0 direct call sites in the client binary (verified real engine function by body and error strings); thread='any' is inferred from sibling scene functions and is not internally locked."
+    },
+    {
+      "id": "render.instanceCreate",
+      "displayName": "Create Render Instance",
+      "side": "client",
+      "thread": "any",
+      "symbol": "render/InstanceCreate",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Adds a model instance to the rendered scene and returns its u32 handle. transform is 0x38 bytes: s64[3] world position (32.32 fixed-point metres), f32[4] rotation quaternion, f32[3] scale. Watch out: not internally locked; call only when the render scene is not concurrently staging or drawing (such as in a render.instanceStage before-hook), and pair with render.instanceDelete. Kiln's own way: Ui.World.Outline, Visuals, and CreatureAttachments.",
+      "params": [
+        {
+          "name": "scene",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "model",
+          "type": "constOpaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "transform",
+          "type": "constOpaquePtr",
+          "reg": "r8"
+        }
+      ],
+      "returns": "u32",
+      "notes": "Not internally synchronized; safe only when the render scene is not concurrently staging or rendering (for example, inside render.instanceStage before-hooks)."
+    },
+    {
+      "id": "render.instanceDelete",
+      "displayName": "Delete Render Instances",
+      "side": "client",
+      "thread": "any",
+      "symbol": "render/InstanceDelete",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Removes one or more render instances from scene. handles points to a slice {u32* pointer, usize count}. Watch out: not internally locked; delete instances only when the scene is not concurrently staging or rendering and before unloading. Kiln's own way: Ui.World.Outline and Visuals.",
+      "params": [
+        {
+          "name": "scene",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "handles",
+          "type": "constOpaquePtr",
+          "reg": "rdx"
+        }
+      ],
+      "returns": "void",
+      "notes": "Not internally synchronized; safe only at a render scene sync point (such as render.instanceStage before-hooks)."
+    },
+    {
+      "id": "render.instanceBind",
+      "displayName": "Bind Render Instances",
+      "side": "client",
+      "thread": "any",
+      "symbol": "render/InstanceBind",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Binds render instances in handles ({u32* pointer, usize count}) on scene to skeleton group handle group (stored at instance +0x130) so they follow its animated pose. Watch out: not internally locked; call only when the scene is not concurrently staging or rendering, with a live skeleton group handle. Kiln's own way: CreatureAttachments and Visuals.",
+      "params": [
+        {
+          "name": "scene",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "handles",
+          "type": "constOpaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "group",
+          "type": "u32",
+          "reg": "r8d"
+        }
+      ],
+      "returns": "void",
+      "notes": "Not internally synchronized; safe only at a render scene sync point (such as render.instanceStage before-hooks)."
+    },
+    {
+      "id": "render.instanceTransform",
+      "displayName": "Move Render Instances",
+      "side": "client",
+      "thread": "any",
+      "symbol": "render/InstanceTransform",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Updates transforms for render instances on scene. handles ({u32* pointer, usize count}) and transforms ({transform* pointer, usize count}, 0x38 bytes each: s64[3] 32.32 metres, f32[4] quaternion, f32[3] scale) must have matching counts; pass teleport = true to suppress motion blur from the old position. Watch out: not internally locked; call at a render scene sync point. Kiln's own way: Ui.World.Outline and Visuals.",
+      "params": [
+        {
+          "name": "scene",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "handles",
+          "type": "constOpaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "transforms",
+          "type": "constOpaquePtr",
+          "reg": "r8"
+        },
+        {
+          "name": "teleport",
+          "type": "bool",
+          "reg": "r9b"
+        }
+      ],
+      "returns": "void",
+      "notes": "Not internally synchronized; safe only at a render scene sync point (such as render.instanceStage before-hooks)."
+    },
+    {
+      "id": "render.instanceStage",
+      "displayName": "Stage Render Instances",
+      "side": "client",
+      "thread": "render",
+      "symbol": "render/InstanceStage",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call",
+        "observe",
+        "before"
+      ],
+      "doc": "Packs all dirty render instance records on scene for GPU submission once per frame on the render thread. Watch out: runs every rendered frame on the render thread; a before-hook is the safe sync point to create, move, or delete custom render instances before they are staged, so keep work minimal. Kiln's own way: RenderFrameEvent and Ui.World.Outline.",
+      "params": [
+        {
+          "name": "scene",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        }
+      ],
+      "returns": "void"
+    },
+    {
+      "id": "render.sdfDelete",
+      "displayName": "Delete Distance Field Instance",
+      "side": "client",
+      "thread": "any",
+      "symbol": "render/SdfDelete",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Removes a model's signed distance field instance (u32 handle, 0 is ignored) from sdfScene so lighting and shadows stop tracing it. Watch out: not internally locked; call only when the render/SDF scene is not concurrently updating or tracing.",
+      "params": [
+        {
+          "name": "sdfScene",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "handle",
+          "type": "u32",
+          "reg": "edx"
+        }
+      ],
+      "returns": "void",
+      "notes": "Not internally synchronized; safe only when the SDF scene is not concurrently stepping or rendering."
+    },
+    {
+      "id": "world.playerSystem",
+      "displayName": "Player System",
+      "side": "both",
+      "thread": "jobWorker",
+      "symbol": "world/PlayerSystem",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "observe"
+      ],
+      "doc": "ECS system that updates player actions once per simulation tick, taking the ECS job context in context. Watch out: runs every simulation tick on a job worker thread; keep observers cheap and read-only. Kiln's own way: GameSystems.Hook and EcsPrograms.Bind.",
+      "params": [
+        {
+          "name": "context",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        }
+      ],
+      "returns": "void",
+      "notes": "Hot per-tick ECS system on jobWorker threads; observe-only."
+    },
+    {
+      "id": "world.physicsRay",
+      "displayName": "Physics Ray",
+      "side": "both",
+      "thread": "any",
+      "symbol": "world/PhysicsRay",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Casts a line segment (f32[8]: from x,y,z, 0, to x,y,z, 0 in metres) against solid physics colliders in physics, ignoring entities ignoreA and ignoreB with collision mask, flag, and optional options, writing a 0x80-byte hit record into hitOut (+0x00 is 0 on hit or 0x1f on miss, +0x14 is f32[3] hit point) and returning hitOut. Watch out: hitOut must be at least 0x80 bytes and physics must belong to the active world while colliders are not being rebuilt. Kiln's own way: Queries.RaycastVoxels, Queries.LineOfSightBetween, and Queries.ShapeCast (voxel/door rays vs full physics colliders).",
+      "params": [
+        {
+          "name": "hitOut",
+          "type": "sretPtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "physics",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "segment",
+          "type": "constOpaquePtr",
+          "reg": "r8"
+        },
+        {
+          "name": "ignoreA",
+          "type": "entityId",
+          "reg": "r9d"
+        },
+        {
+          "name": "ignoreB",
+          "type": "entityId",
+          "reg": "stack0"
+        },
+        {
+          "name": "mask",
+          "type": "u32",
+          "reg": "stack1"
+        },
+        {
+          "name": "flag",
+          "type": "u8",
+          "reg": "stack2"
+        },
+        {
+          "name": "options",
+          "type": "opaquePtr",
+          "reg": "stack3"
+        }
+      ],
+      "returns": "opaquePtr",
+      "stackArgs": 4
+    },
+    {
+      "id": "world.notifyTeleport",
+      "displayName": "Notify Teleport",
+      "side": "both",
+      "thread": "jobWorker",
+      "symbol": "world/NotifyTeleport",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Enqueues the 16-byte pre-teleport notification command for entity (with target entity ID stored at +0x0c) into an ECS system's command buffer, returning false if the buffer is full. Watch out: call only from an ECS job worker with a valid writable command buffer; check the boolean return before assuming the command was queued. Kiln's own way: ProtectedTeleport.To and Blink.To.",
+      "params": [
+        {
+          "name": "commands",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "entity",
+          "type": "entityId",
+          "reg": "edx"
+        },
+        {
+          "name": "target",
+          "type": "entityId",
+          "reg": "r8d"
+        }
+      ],
+      "returns": "bool"
+    },
+    {
+      "id": "world.entityRecord",
+      "displayName": "Entity Record",
+      "side": "both",
+      "thread": "any",
+      "symbol": "world/EntityRecord",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Looks up an entity's ECS storage record (archetype, storage pointer, and row index) via iterator and returns it, or null when the entity does not exist. Watch out: the returned record pointer is invalidated by structural ECS changes (entity creation, destruction, or component adds/removes). Kiln's own way: World.Exists, World.Has, World.TryRead, and EcsProgramContext.TryGetOther.",
+      "params": [
+        {
+          "name": "iterator",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "entity",
+          "type": "entityId",
+          "reg": "edx"
+        }
+      ],
+      "returns": "opaquePtr",
+      "notes": "Two separate identical EntityRecord bodies exist in both binaries (client 0x9b93f0 with 150 calls and 0x9b9440 with 36 calls; server 0x6521f0 with 150 calls and 0x652240 with 34 calls). Not cross-function ICF, but call-only because a hook on one copy would miss callers of the twin."
+    },
+    {
+      "id": "world.spatialQuery",
+      "displayName": "Spatial Query",
+      "side": "both",
+      "thread": "jobWorker",
+      "symbol": "world/SpatialQuery",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Finds entities having componentType inside axis-aligned box (f32[8]: min x,y,z, 0, max x,y,z, 0 in metres) using spatial index and appends 16-byte entries (entity ID first) to list ({entries, count, capacity, grow, _}). Watch out: call on a job worker thread while the spatial index is read-locked by an ECS system, and initialize list before calling. Kiln's own way: Queries.EntitiesInBox, Queries.EntitiesInSphere, and Nearby.Entities / Nearby.Within.",
+      "params": [
+        {
+          "name": "world",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "list",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "index",
+          "type": "opaquePtr",
+          "reg": "r8"
+        },
+        {
+          "name": "box",
+          "type": "constOpaquePtr",
+          "reg": "r9"
+        },
+        {
+          "name": "componentType",
+          "type": "u32",
+          "reg": "stack0"
+        },
+        {
+          "name": "flag",
+          "type": "u8",
+          "reg": "stack1"
+        }
+      ],
+      "returns": "void",
+      "stackArgs": 2
+    },
+    {
+      "id": "world.knowledgeOps",
+      "displayName": "Knowledge Operations",
+      "side": "both",
+      "thread": "jobWorker",
+      "symbol": "world/KnowledgeOps",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Populates opsOut ({entries, count}) with the knowledge unlock operations granted when looting entity host, reading from world and the knowledge handle. Watch out: call from an ECS job worker thread with a valid initialized opsOut buffer and live world/knowledge pointers.",
+      "params": [
+        {
+          "name": "opsOut",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "world",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "knowledge",
+          "type": "u64",
+          "reg": "r8"
+        },
+        {
+          "name": "host",
+          "type": "entityId",
+          "reg": "r9d"
+        }
+      ],
+      "returns": "void"
+    },
+    {
+      "id": "items.areaLootSystem",
+      "displayName": "Area Loot System",
+      "side": "both",
+      "thread": "jobWorker",
+      "symbol": "items/AreaLootSystem",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "observe",
+        "before",
+        "after"
+      ],
+      "doc": "Runs loose-item area pickup for one player on a tick when collecting is true. context is the system row array (context[5] is s64[3] player position in 32.32 metres, [0x7f] spatial index, [0x93] knowledge, [0xa9] event writer). Watch out: runs per player per simulation tick on job worker threads, so keep hooks lightweight and thread-safe.",
+      "params": [
+        {
+          "name": "context",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "collecting",
+          "type": "bool",
+          "reg": "dl"
+        }
+      ],
+      "returns": "void",
+      "notes": "Hot per-player per-tick function on jobWorker threads; hook work runs every tick for each active player."
+    },
+    {
+      "id": "items.lootAction",
+      "displayName": "Loot Action",
+      "side": "both",
+      "thread": "jobWorker",
+      "symbol": "items/LootAction",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "observe"
+      ],
+      "doc": "ECS system handling container looting actions for players, taking the ECS job context in context. Watch out: runs on job worker threads during simulation ticks; keep observers cheap and read-only. Kiln's own way: GameSystems.Hook and EcsPrograms.Bind.",
+      "params": [
+        {
+          "name": "context",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        }
+      ],
+      "returns": "void"
+    },
+    {
+      "id": "players.fallDamage",
+      "displayName": "Fall Damage System",
+      "side": "both",
+      "thread": "jobWorker",
+      "symbol": "players/FallDamageSystem",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "observe"
+      ],
+      "doc": "ECS system that converts a player's pending fall distance into fall damage each tick, taking the ECS job context in context. Watch out: runs every simulation tick on job worker threads; keep observers lightweight. Kiln's own way: GameSystems.Hook, EcsPrograms.Bind, Combat.OnDamageCalculated, and Rules.Apply.",
+      "params": [
+        {
+          "name": "context",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        }
+      ],
+      "returns": "void",
+      "notes": "Hot per-tick ECS system on jobWorker threads; observe-only."
+    },
+    {
+      "id": "players.fallDetection",
+      "displayName": "Fall Detection System",
+      "side": "both",
+      "thread": "jobWorker",
+      "symbol": "players/FallDetectionSystem",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "observe"
+      ],
+      "doc": "ECS system that tracks when a player starts falling and accumulates fall distance each tick, taking the ECS job context in context. Watch out: runs every simulation tick on job worker threads; keep observers lightweight. Kiln's own way: GameSystems.Hook, EcsPrograms.Bind, and Rules.Apply.",
+      "params": [
+        {
+          "name": "context",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        }
+      ],
+      "returns": "void",
+      "notes": "Hot per-tick ECS system on jobWorker threads; observe-only."
+    },
+    {
+      "id": "players.gravity",
+      "displayName": "Gravity System",
+      "side": "both",
+      "thread": "jobWorker",
+      "symbol": "players/GravitySystem",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "observe"
+      ],
+      "doc": "ECS system that applies gravitational acceleration to moving characters each tick, taking the ECS job context in context. Watch out: runs every simulation tick on job worker threads; keep observers lightweight. Kiln's own way: GameSystems.Hook, EcsPrograms.Bind, Rules.Apply, and NoClip.",
+      "params": [
+        {
+          "name": "context",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        }
+      ],
+      "returns": "void",
+      "notes": "Hot per-tick ECS system on jobWorker threads; observe-only."
+    },
+    {
+      "id": "players.motion",
+      "displayName": "Player Motion System",
+      "side": "both",
+      "thread": "jobWorker",
+      "symbol": "players/MotionSystem",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "observe"
+      ],
+      "doc": "ECS system that integrates player movement for each simulation tick, taking the ECS job context in context. Watch out: runs every tick on job worker threads; keep observers lightweight. Kiln's own way: GameSystems.Hook, EcsPrograms.Bind, Rules.Apply, and NoClip.",
+      "params": [
+        {
+          "name": "context",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        }
+      ],
+      "returns": "void",
+      "notes": "Hot per-tick ECS system on jobWorker threads; observe-only."
+    },
+    {
+      "id": "players.glider",
+      "displayName": "Glider System",
+      "side": "both",
+      "thread": "jobWorker",
+      "symbol": "players/GliderSystem",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "observe"
+      ],
+      "doc": "ECS system that updates gliding players each tick, taking the ECS job context in context. Watch out: runs every tick on job worker threads; keep observers lightweight. Kiln's own way: GameSystems.Hook, EcsPrograms.Bind, and Rules.Apply (GlideBoostRule / GlideSteerRule).",
+      "params": [
+        {
+          "name": "context",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        }
+      ],
+      "returns": "void",
+      "notes": "Hot per-tick ECS system on jobWorker threads; observe-only."
+    },
+    {
+      "id": "world.groundQuery",
+      "displayName": "Ground Query",
+      "side": "both",
+      "thread": "jobWorker",
+      "symbol": "world/GroundQuery",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call",
+        "observe",
+        "before",
+        "after"
+      ],
+      "doc": "Casts a short downward voxel ray under a character (from pos.y + 0.25 m to pos.y - 0.5 m) using the read-only system descriptor row in descriptors, writes a 12-byte result into resultOut ({u8 status, pad[3], u32 0, f32 value}; status 0 = hit, 3 = miss, 0x1f = unmatched material), optionally writes the hit u8 voxel material ID into *material when material is non-null, and returns resultOut. Watch out: runs per character per tick on job worker threads, so keep hooks lightweight and thread-safe. Kiln's own way: Queries.GroundBelow and Queries.GroundHeight.",
+      "params": [
+        {
+          "name": "resultOut",
+          "type": "sretPtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "material",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "descriptors",
+          "type": "constOpaquePtr",
+          "reg": "r8"
+        }
+      ],
+      "returns": "opaquePtr",
+      "notes": "Hot per-entity per-tick function on jobWorker threads. material (rdx) is nullable; descriptors (r8) is read-only and holds the job context (+0x00), ground material table (+0x08), s64[3] 32.32 position pointer (+0x18), and voxel world (+0xf8)."
+    },
+    {
+      "id": "world.waterDispenserAdd",
+      "displayName": "Water Dispenser Add",
+      "side": "both",
+      "thread": "jobWorker",
+      "symbol": "world/WaterDispenserAdd",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Registers a water source with the water simulation (an already registered entity ID is left unchanged). desc is 0x18 bytes: f32[3] position in metres, u32 entity ID, u32 flow rate, u8 kind, u8 spare, u8 active. Watch out: mutates desc's f32[3] position in place by adding the simulation's origin offset, so pass a writable copy; the game calls it from ECS worker systems, so do not call concurrently with a water simulation step.",
+      "params": [
+        {
+          "name": "simulation",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "desc",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        }
+      ],
+      "returns": "void"
+    },
+    {
+      "id": "world.waterDispenserToggle",
+      "displayName": "Water Dispenser Toggle",
+      "side": "both",
+      "thread": "jobWorker",
+      "symbol": "world/WaterDispenserToggle",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Turns a registered water source with entity ID id on (active = 1) or off (active = 0) in simulation, returning 1 when updated or 0 if id is unknown. Watch out: the game calls it from an ECS worker system; do not call concurrently with a water simulation step.",
+      "params": [
+        {
+          "name": "simulation",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "id",
+          "type": "u32",
+          "reg": "edx"
+        },
+        {
+          "name": "active",
+          "type": "u8",
+          "reg": "r8b"
+        }
+      ],
+      "returns": "u8"
+    },
+    {
+      "id": "world.serverCursorSystem",
+      "displayName": "Server Cursor System",
+      "side": "both",
+      "thread": "jobWorker",
+      "symbol": "world/ServerCursorSystem",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "observe",
+        "before",
+        "after"
+      ],
+      "doc": "ECS system that runs each tick only on the machine hosting the world, taking the standard ECS job context in context. Watch out: runs every simulation tick on a job worker thread when hosting, so keep hooks lightweight. Kiln's own way: Game.IsHost and Client.IsHosting.",
+      "params": [
+        {
+          "name": "context",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        }
+      ],
+      "returns": "void",
+      "notes": "Hot per-tick ECS system on jobWorker threads (host/server side only)."
+    },
+    {
+      "id": "ui.playStateUi",
+      "displayName": "Play State UI",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/PlayStateUi",
+      "callingConvention": "win64",
+      "stability": "service",
+      "modes": [
+        "observe",
+        "before",
+        "after"
+      ],
+      "doc": "Builds the full in-game UI (HUD and all open windows) once per frame on the client main thread, taking no parameters (it reads the global UI app directly). The widget tree is open around it, so before- and after-hooks can draw custom widgets. Watch out: runs every in-game frame; keep hook work fast and balance any UI scopes you open. Kiln's own way: Ui.Window, Ui.Screens, and RenderFrameEvent.",
+      "params": [],
+      "returns": "void"
+    },
+    {
+      "id": "markers.mapName",
+      "displayName": "Map Marker Name",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "markers/MapName",
+      "callingConvention": "win64",
+      "stability": "service",
+      "modes": [
+        "call",
+        "observe",
+        "before",
+        "after",
+        "override"
+      ],
+      "doc": "Resolves the title shown on the world map for marker, writes a 24-byte text view ({bytes, length, FNV-1a 64 hash}) into textOut, and returns textOut. Watch out: runs per hovered or labelled marker while the map is open (keep hooks fast), and override hooks must still fill textOut and return textOut. Kiln's own way: MapGameMarkers and Markers.",
+      "params": [
+        {
+          "name": "textOut",
+          "type": "sretPtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "marker",
+          "type": "constOpaquePtr",
+          "reg": "rdx"
+        }
+      ],
+      "returns": "opaquePtr",
+      "notes": "Hot per-marker draw/tooltip lookup while the world map is open; override hooks must write a valid 24-byte text view to textOut and return textOut."
+    },
+    {
+      "id": "ui.drawListImage",
+      "displayName": "Draw List Image",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/MapTerrainQuad",
+      "callingConvention": "win64",
+      "stability": "service",
+      "modes": [
+        "call"
+      ],
+      "doc": "Adds a textured quad to a UI drawList (used by the map to draw terrain tiles). rect is {x, y, width, height} in screen pixels, image is a u32 UI image ID, and colour packs {u32 ABGR, f32 brightness}. Watch out: drawList must be a live draw list on the client main thread for the current frame. Kiln's own way: Map.AddLayer, RenderFrameEvent (e.Draw / e.PlayHud), and UiDraw.Image.",
+      "params": [
+        {
+          "name": "drawList",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "rect",
+          "type": "constOpaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "image",
+          "type": "u32",
+          "reg": "r8d"
+        },
+        {
+          "name": "colour",
+          "type": "u64",
+          "reg": "r9"
+        }
+      ],
+      "returns": "void"
+    },
+    {
+      "id": "ui.clipPush",
+      "displayName": "Push UI Clip Rectangle",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/ClipPush",
+      "callingConvention": "win64",
+      "stability": "service",
+      "modes": [
+        "call"
+      ],
+      "doc": "Pushes a screen-pixel clip rectangle ({x, y, width, height}) onto uiContext for subsequent drawing; when intersect is true it intersects with the active clip rectangle. Watch out: every push must be paired with the matching clip pop (ui/ClipPop) before the frame finishes, or subsequent game UI will be clipped. Kiln's own way: Map.AddLayer and UiDraw.",
+      "params": [
+        {
+          "name": "uiContext",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "rect",
+          "type": "constOpaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "intersect",
+          "type": "bool",
+          "reg": "r8b"
+        }
+      ],
+      "returns": "void",
+      "notes": "Callers must pair every push with the matching clip pop (symbol ui/ClipPop, not yet listed in gameFunctions.json)."
+    },
+    {
+      "id": "creatureFlight.writeVelocity",
+      "displayName": "Write Velocity Record",
+      "side": "both",
+      "thread": "jobWorker",
+      "symbol": "creature-flight/WriteVelocityRecord",
+      "callingConvention": "win64",
+      "stability": "service",
+      "modes": [
+        "call"
+      ],
+      "doc": "Returns a writable pointer to the vec3f velocity component (metres per second) for an ECS system's row slot and marks the component dirty for replication/tracking. Watch out: call only on an ECS job worker with a writable velocity slot reference from the current system row. Kiln's own way: CreatureControl and EcsProgramContext.TrySet / TryWrite.",
+      "params": [
+        {
+          "name": "slot",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        }
+      ],
+      "returns": "opaquePtr",
+      "notes": "Separate template instantiation of WritableComponentRef<T>::write() (87 equal copies on client, 82 on server; not cross-function ICF). All 26 call sites on both builds operate on the vec3f velocity component; kept call-only."
+    },
+    {
+      "id": "players.outsideZoneTick",
+      "displayName": "Outside Zone Tick",
+      "side": "both",
+      "thread": "jobWorker",
+      "symbol": "players/OutsideZoneTick",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "observe",
+        "before",
+        "after"
+      ],
+      "doc": "Ticks down a player's remaining time outside the playable world bounds (PlayerState.outsideSafeZoneCountdown) for a player-state system row and returns true while the player is outside. Watch out: runs per player every tick on job worker threads, so keep hooks lightweight and thread-safe. Kiln's own way: Queries.PlayableBounds and EcsPrograms.Bind.",
+      "params": [
+        {
+          "name": "row",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        }
+      ],
+      "returns": "bool",
+      "notes": "Hot per-player per-tick function on jobWorker threads; sole caller on both sides is the player-state ECS system."
+    },
+    {
+      "id": "players.equipmentVisibility",
+      "displayName": "Equipment Visibility",
+      "side": "client",
+      "thread": "jobWorker",
+      "symbol": "players/EquipmentVisibility",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "observe",
+        "after",
+        "override"
+      ],
+      "doc": "Returns whether an equipment slot (slot index) is hidden on a character (1 = hidden, 0 = visible) from the character equipment context. Watch out: runs per character equipment evaluation on ECS job worker threads, so keep hooks lightweight and thread-safe; client-only (the server binary has no callers). Kiln's own way: Visuals.Set / Visuals.Clear and CreatureAttachments.",
+      "params": [
+        {
+          "name": "context",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "slot",
+          "type": "u8",
+          "reg": "dl"
+        }
+      ],
+      "returns": "u8",
+      "notes": "Hot per-character leaf function (no .pdata entry, 0xd4 bytes, clean 11-byte RIP-free prologue safe to detour). Sole caller 0x38dc9d is an ECS system (jobWorker); server binary contains identical code with 0 callers."
+    },
+    {
+      "id": "vfx.fxPlay",
+      "displayName": "Play Effect",
+      "side": "client",
+      "thread": "any",
+      "symbol": "vfx/FxPlay",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Starts a world visual effect by its 16-byte asset GUID on fxController at timestamp now and transform ({s64 x, y, z in 32.32 metres, f32 rotation[4], f32 scale[3]}) with optional effect params, returning a u32 handle for vfx.fxMove / vfx.fxStop (or 0 if it did not start). Watch out: the game calls it from ECS worker programs and Kiln's VFX service runs on clientMain, so do not call concurrently with VFX controller stepping. Kiln's own way: Vfx.PlayAt and Vfx.PlayOn.",
+      "params": [
+        {
+          "name": "fxController",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "now",
+          "type": "s64",
+          "reg": "rdx"
+        },
+        {
+          "name": "guid",
+          "type": "constOpaquePtr",
+          "reg": "r8"
+        },
+        {
+          "name": "transform",
+          "type": "constOpaquePtr",
+          "reg": "r9"
+        },
+        {
+          "name": "params",
+          "type": "constOpaquePtr",
+          "reg": "stack0"
+        }
+      ],
+      "returns": "u32",
+      "stackArgs": 1,
+      "notes": "Captured from a call site because a sibling wrapper (0x2a47c0, calling vfx/FxPlayAttached) has near-identical bytes; these are two separate bodies (not cross-function ICF) and 0x2a47f0 resolves to the right FxPlayAt wrapper. Game callers are ECS programs (jobWorker); kept call-only."
+    },
+    {
+      "id": "vfx.fxMove",
+      "displayName": "Move Effect",
+      "side": "client",
+      "thread": "any",
+      "symbol": "vfx/FxMove",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Moves a running visual effect identified by handle (0 does nothing) on fxController to transform ({s64 x, y, z in 32.32 metres, f32 rotation[4], f32 scale[3]}). Watch out: the game calls it from ECS worker programs; do not call concurrently with VFX controller stepping. Kiln's own way: Vfx.Move.",
+      "params": [
+        {
+          "name": "fxController",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "handle",
+          "type": "u32",
+          "reg": "edx"
+        },
+        {
+          "name": "transform",
+          "type": "constOpaquePtr",
+          "reg": "r8"
+        }
+      ],
+      "returns": "void",
+      "notes": "Captured from a call site because an unused duplicate body exists at 0x2a4250 (0 callers); 0x2a41e0 is a separate body (not cross-function ICF) with all 5 game callers (ECS programs on jobWorker); kept call-only."
+    },
+    {
+      "id": "combat.addToAttribute",
+      "displayName": "Add To Attribute",
+      "side": "both",
+      "thread": "jobWorker",
+      "symbol": "combat/AddToAttribute",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Adds signed delta to the attribute identified by attribute ID hash in a writable attribute component, using the attribute registry to recompute formulas and clamps. Watch out: pass a writable attribute component obtained inside an ECS job worker; the binary contains a second identical copy cataloged as combat.attrAdd. Kiln's own way: Combat.Heal, Combat.Damage, Combat.OnCost, Combat.OnRegen, and catalog entry combat.attrAdd.",
+      "params": [
+        {
+          "name": "attributes",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "registry",
+          "type": "constOpaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "delta",
+          "type": "s32",
+          "reg": "r8d"
+        },
+        {
+          "name": "attribute",
+          "type": "u32",
+          "reg": "r9d"
+        }
+      ],
+      "returns": "void",
+      "notes": "Captured from a call site because two separate identical 0x154-byte copies exist in both binaries (this copy: client 0x222290 / server 0x3de40, 7 callers including combat.costPay; twin copy: combat/AttrAdd at client 0x3f4940 / server 0x193a30, 4 callers). Not cross-function ICF, but kept call-only since a hook on one copy misses callers of the other."
+    },
+    {
+      "id": "players.writeAttributes",
+      "displayName": "Write Attributes",
+      "side": "both",
+      "thread": "jobWorker",
+      "symbol": "players/WriteAttributes",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Returns a writable pointer to the attributes component for an ECS system's row slot and marks it changed for tracking and replication. Watch out: call only on an ECS job worker with a writable attributes slot reference from the current system row. Kiln's own way: EcsProgramContext.TrySet / TryWrite and Combat.",
+      "params": [
+        {
+          "name": "slot",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        }
+      ],
+      "returns": "opaquePtr",
+      "notes": "Captured from a call site because WritableComponentRef<T>::write() has 87 separate equal copies on client and 82 on server (not cross-function ICF). All 10 call sites on both builds operate on the Attributes component; kept call-only."
+    },
+    {
+      "id": "players.writeMotion",
+      "displayName": "Write Motion",
+      "side": "both",
+      "thread": "jobWorker",
+      "symbol": "players/WriteMotion",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Returns a writable pointer to the DynamicLocomotion movement component for an ECS system's row slot and marks it changed for tracking and replication. Watch out: call only on an ECS job worker with a writable DynamicLocomotion slot reference from the current system row. Kiln's own way: EcsProgramContext.TrySet / TryWrite and Rules.Apply.",
+      "params": [
+        {
+          "name": "slot",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        }
+      ],
+      "returns": "opaquePtr",
+      "notes": "Captured from a call site because WritableComponentRef<T>::write() has 87 separate equal copies on client and 82 on server (not cross-function ICF). Call sites on both builds operate on DynamicLocomotion; kept call-only."
+    },
+    {
+      "id": "ui.hintDivider",
+      "displayName": "Hint Divider",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/HintDivider",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Draws a thin 2-unit full-height white vertical divider between two key hints in the current widget, applying marginX to left and right margins, marginY to top and bottom margins (UI pixels), and alpha (0 to 1) as opacity. Watch out: call only on the client main thread inside an open UI widget scope. Kiln's own way: Ui.GameHints and UiDraw.HintBar.",
+      "params": [
+        {
+          "name": "marginX",
+          "type": "f32",
+          "reg": "xmm0"
+        },
+        {
+          "name": "marginY",
+          "type": "f32",
+          "reg": "xmm1"
+        },
+        {
+          "name": "alpha",
+          "type": "f32",
+          "reg": "xmm2"
+        }
+      ],
+      "returns": "void"
     }
   ]
 }

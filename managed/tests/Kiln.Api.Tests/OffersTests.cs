@@ -369,4 +369,56 @@ public sealed class OffersTests : KilnTest
         foreach (var c in "emf.verb:Ring"u8) h = (h ^ c) * 16777619u;
         Assert.Equal(h, Offers.CustomVerbId("Ring"));
     }
+
+    [Fact]
+    public void Yielding_kiln_offer_gives_way_to_a_mods_offer_and_fires_onYielded()
+    {
+        var yielded = new List<EntityId>();
+        var mod = NewMod("ride");
+        Assert.True(Offers.TryAddYielding(new EntityId(Prop), OfferVerbs.Talk, _ => { },
+            e => yielded.Add(e), null, out var why, new OfferOptions { RangeMeters = 5 }));
+        Assert.Equal("", why);
+        _w.EndStep();
+        Run();
+        Assert.Equal(OfferStatus.Active, Offers.StatusAs(null, new EntityId(Prop)));
+        Assert.Equal((OfferSequences.Touch, OfferVerbs.Talk), _w.ReadRuntime(Prop));
+
+        // Another mod puts its riding offer on the same creature -> Kiln's Talk offer yields without throwing.
+        var accepted = 0;
+        As(mod, () => Offers.Add(new EntityId(Prop), null, OfferVerbs.Sit, _ => accepted++));
+        Assert.Single(yielded, new EntityId(Prop));
+        Assert.Equal(OfferStatus.Pending, As(mod, () => Offers.Status(new EntityId(Prop))));
+
+        // Step 1: Kiln's Talk components are removed and the mod's Sit components are queued.
+        _w.EndStep();
+        Run();
+        // Step 2: Mod's Sit components land and become Active.
+        Run();
+        Assert.Equal(OfferStatus.Active, As(mod, () => Offers.Status(new EntityId(Prop))));
+        Assert.Equal(OfferStatus.None, Offers.StatusAs(null, new EntityId(Prop)));
+        Assert.Equal((OfferSequences.Touch, OfferVerbs.Sit), _w.ReadRuntime(Prop));
+
+        // Accepting runs the mod's handler, not Kiln's yielded Talk handler.
+        Offers.OnAccepted(7, Prop);
+        Assert.Equal(1, accepted);
+    }
+
+    [Fact]
+    public unsafe void CanAccept_gate_cancels_disallowed_player_interaction()
+    {
+        const uint peer10 = 10;
+        const uint peer33 = 30;
+        _w.Spawn(peer10);
+        _w.Spawn(peer33);
+        _w.Positions[Prop] = _w.Positions[peer10] = _w.Positions[peer33] = new WorldPosition(0, 0, 0);
+        Assert.True(Offers.TryAddYielding(new EntityId(Prop), OfferVerbs.Talk, _ => { },
+            null, p => p.Value == peer10, out _, new OfferOptions { RangeMeters = 5 }));
+        _w.EndStep();
+        Run();
+
+        var e33 = new GameplayNative.Event { Kind = GameplayNative.Interact, Actor = peer33, Target = Prop };
+        Assert.Equal(GameplayNative.Cancel, Gameplay.Dispatch(&e33));
+        var e10 = new GameplayNative.Event { Kind = GameplayNative.Interact, Actor = peer10, Target = Prop };
+        Assert.Equal(GameplayNative.Keep, Gameplay.Dispatch(&e10));
+    }
 }

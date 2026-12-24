@@ -25,6 +25,7 @@ pub const KILN_QUERIES_SERVICE: &[u8] = b"kiln.queries\0";
 pub const KILN_QUERIES_VERSION: u32 = 1;
 pub const KILN_QUERY_CAST_MAX_HALF: f64 = 4.0;
 pub const KILN_QUERY_CAST_MAX_LENGTH: f64 = 64.0;
+pub const KILN_QUERY_COLLIDER_MAX_EXTENT: f64 = 256.0;
 pub const KILN_QUERY_COVERAGE_MAX_CELLS: u32 = 6400;
 pub const KILN_QUERY_PATH_MAX_DISTANCE: f64 = 200.0;
 pub const KILN_QUERY_PATH_MAX_POINTS: u32 = 4096;
@@ -442,6 +443,7 @@ pub struct KilnQueriesApi {
     pub water_lakes: Option<unsafe extern "C" fn(KilnOwner, *mut KilnQueryWaterLake, u32, *mut KilnQueryWaterLakesResult) -> KilnResult>,
     pub water_lake_set: Option<unsafe extern "C" fn(KilnOwner, *const KilnQueryWaterLakeSetRequest, *mut KilnQueryWaterLakeSetResult) -> KilnResult>,
     pub ray_usage: Option<unsafe extern "C" fn(*mut KilnQueryRayUsage, *mut KilnQueryRayUse, u32) -> KilnResult>,
+    pub colliders_by: Option<unsafe extern "C" fn(KilnOwner, *const KilnQueryEntityRequest, *mut KilnEntity, u32, *mut KilnQueryEntityResult) -> KilnResult>,
 }
 
 #[repr(C)]

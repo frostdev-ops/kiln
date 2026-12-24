@@ -310,6 +310,9 @@ Extension members (C# 14): call them on the receiver (`CreatureRef.X`), not on `
 - `static DisplayName { get; } -> string` — The service name for a menu or log.
 - `static Points(EntityRef creature, IReadOnlyDictionary<string, BodyAttachmentPoint>? bodyPoints = null) -> IReadOnlyList<string>` — Initialized point names on the live rig.
 
+## EntitySpeechCapabilities `1.0.0` — What speech bubbles and talk menus an entity supports (`Npcs.SpeechCapabilitiesOf`).
+enum: None, NativeNpcBubble, NativeNpcMenu, CreatureBubble, CreatureTalkMenu
+
 ## FeetBlock `0.2.74` — A creature's feet for the game's foot solver (`AnimationBlock.Feet`, since 0.2.0-dev.33.28).
 - `Along { get; init; } -> IReadOnlyDictionary<string, string>?` — Joints that hang on a leg's joint and go where it goes, each with the joint it hangs on: `{ "hoof_L": "toe_L" }`.
 - `Legs { get; init; } -> IReadOnlyList<IReadOnlyList<string>>` — Each leg: its joints from the one the solver starts with down to the foot, `["thigh_L", "shin_L", "toe_L"]`.

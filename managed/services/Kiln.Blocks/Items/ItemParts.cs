@@ -16,8 +16,19 @@ internal static class ItemParts
     {
         var colon = name.IndexOf(':');
         if (colon > 0)
-            return Blocks.Find(name[(colon + 1)..], name[..colon])
-                   ?? throw new BlockError(ctx.Block, path, $"no block \"{name[(colon + 1)..]}\" in mod {name[..colon]} (is it loaded before this one?)");
+        {
+            var modId = name[..colon];
+            var local = name[(colon + 1)..];
+            if (string.Equals(modId, ctx.Mod.Id, StringComparison.Ordinal) && FindLocal(ctx, local, path) is { } own)
+                return own;
+            return Blocks.Find(local, modId)
+                   ?? throw new BlockError(ctx.Block, path, $"no block \"{local}\" in mod {modId} (is it loaded before this one?)");
+        }
+        return FindLocal(ctx, name, path);
+    }
+
+    private static BlockHandle? FindLocal(BlockContext ctx, string name, string path)
+    {
         if (ctx.Mod.TryHandle(name, out var h)) return h;
         var authored = ctx.Mod.Authored;
         if (authored.Pending.TryGetValue(name, out var pending))
@@ -55,27 +66,49 @@ internal static class ItemParts
         return h.GameName;
     }
 
-    /// <summary>The effects a hit field means. A name is an on-hit block or a single effect.</summary>
-    public static IReadOnlyList<EffectRef> Hits(this BlockContext ctx, HitsRef? r, string path)
+    /// <summary>A resolved hit/kill trigger: its effects and which targets count.</summary>
+    internal readonly record struct HitSpec(IReadOnlyList<EffectRef> Effects, TriggerTargets Targets = TriggerTargets.All)
     {
-        if (r == null) return [];
-        if (r.Part is not { } part) return r.ToList();
-        if (part.Name is { } name && ctx.Find(name, path) is BlockHandle<EffectBlock>) return [(EffectRef)name];
-        var block = ctx.Part(part, path);
-        // shown where a hit lands: the same as an effect that only shows it
-        return block.Vfx == null ? block.Effects : [.. block.Effects, new EffectBlock { Vfx = block.Vfx }];
+        public static readonly HitSpec Empty = new([], TriggerTargets.All);
+        public int Count => Effects.Count;
     }
 
-    /// <summary>Where a recipe is crafted: what kiln.content takes for it, the menu that lists it when that isn't the workshop's own, and with a workshop of a station's own, the item
-    /// that places the station.</summary>
-    public static (string Station, string? Menu, string? Item) StationOf(this BlockContext ctx, StationRef r, string path)
+    /// <summary>The effects a hit field means. A name is an on-hit block or a single effect.</summary>
+    public static IReadOnlyList<EffectRef> Hits(this BlockContext ctx, HitsRef? r, string path) => ctx.HitsSpec(r, path).Effects;
+
+    /// <summary>The effects and target filter a hit field means.</summary>
+    internal static HitSpec HitsSpec(this BlockContext ctx, HitsRef? r, string path)
+    {
+        if (r == null) return HitSpec.Empty;
+        if (r.Part is not { } part) return new(r.ToList(), TriggerTargets.All);
+        if (part.Name is { } name && ctx.Find(name, path) is BlockHandle<EffectBlock>) return new([(EffectRef)name], TriggerTargets.All);
+        var block = ctx.Part(part, path);
+        if (!Enum.IsDefined(block.Targets))
+            throw new BlockError(ctx.Block, $"{path}.targets", $"{block.Targets} is not a target filter (all, creatures, objects)");
+        // shown where a hit lands: the same as an effect that only shows it
+        IReadOnlyList<EffectRef> effects = block.Vfx == null ? block.Effects : [.. block.Effects, new EffectBlock { Vfx = block.Vfx }];
+        return new(effects, block.Targets);
+    }
+
+    /// <summary>Where a recipe is crafted: what kiln.content takes for it, the menu that lists it when that isn't the workshop's own,
+    /// the item that places the station or summons the villager, and whether it is a timed station or NPC workshop.</summary>
+    public static ResolvedStation StationOf(this BlockContext ctx, StationRef r, string path)
     {
         var v = r.Value;
-        if (v == Stations.Hand || v.StartsWith("0x", StringComparison.OrdinalIgnoreCase)) return (v, null, null);
+        if (v == Stations.Hand || v.StartsWith("0x", StringComparison.OrdinalIgnoreCase)) return new(v, null, null);
         var h = ctx.Find(v, path);
-        if (h is StationHandle s) return (s.Station, s.Menu, s.Item);
-        if (h != null) throw new BlockError(ctx.Block, path, $"\"{v}\" is a {KindOf(h.BlockType)}, not a station");
-        var own = ctx.Mod.Handles.Where(x => x.Value is StationHandle).Select(x => x.Key).Order();
-        throw new BlockError(ctx.Block, path, $"\"{v}\" is not a station: say \"hand\", a workshop's 0x id (GameWorkshops), or a station block; this mod has: {string.Join(", ", own)}");
+        if (h is StationHandle s) return new(s.Station, s.Menu, s.Item, NeedsTime: s.Timed && s.MenuStation?.Own == true);
+        if (h is NpcHandle npc)
+        {
+            if (npc.Station is not { } station)
+                throw new BlockError(ctx.Block, path, $"\"{v}\" is a villager with no workshop: set roster.ownWorkshop (or roster.workshop) on it");
+            return new(station, npc.Menu, npc.SummonItemName, NeedsTime: false, IsNpc: npc.HasOwnWorkshop,
+                WorkshopNameTag: npc.HasOwnWorkshop && npc.WorkshopLabelTag != 0 ? npc.WorkshopLabelTag : null);
+        }
+        if (h != null) throw new BlockError(ctx.Block, path, $"\"{v}\" is a {KindOf(h.BlockType)}, not a station or villager");
+        var own = ctx.Mod.Handles.Where(x => x.Value is StationHandle or NpcHandle { Station: not null }).Select(x => x.Key).Order();
+        throw new BlockError(ctx.Block, path, $"\"{v}\" is not a station: say \"hand\", a workshop's 0x id (GameWorkshops), or a station or villager block; this mod has: {string.Join(", ", own)}");
     }
 }
+
+internal readonly record struct ResolvedStation(string Station, string? Menu, string? Item, bool NeedsTime = false, bool IsNpc = false, uint? WorkshopNameTag = null);

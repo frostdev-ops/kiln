@@ -133,7 +133,8 @@ internal static unsafe class MarkersNative
         public uint Appearance;
         public float Bar;
         public ulong Image;
-        public uint Shape, Reserved;
+        public uint Shape;
+        public float Scale;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -162,7 +163,8 @@ internal static unsafe class MarkersNative
         public uint MapLabelMode, TextStyle, ShowIcon, Appearance;
         public float Bar;
         public ulong Image;
-        public uint Shape, Reserved;
+        public uint Shape;
+        public float Scale;
         public fixed byte Ns[65];
         public fixed byte Key[65];
         public fixed byte Text[129];
@@ -190,13 +192,48 @@ internal static unsafe class MarkersNative
         }
     }
 
-    internal static bool HasAppearance(MarkerSpec marker) => marker.ShowDistance || marker.Bar.HasValue || marker.Shape.HasValue;
+    // ---- since 1.0 (kiln#427): compass strip scale and limit ----
+
+    public const uint CompassMaxCount = 1, CompassMaxDistance = 2, CompassKeepPriority = 4;
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct CompassLimit
+    {
+        public uint Size, Flags, MaxCount;
+        public float MaxDistance;
+        public int KeepPriorityAtLeast;
+        public uint Reserved;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct CompassTable
+    {
+        public ReadTable Prefix;
+        public delegate* unmanaged[Cdecl]<ulong, double, int> SetCompassScale;
+        public delegate* unmanaged[Cdecl]<double*, ulong*, int> GetCompassScale;
+        public delegate* unmanaged[Cdecl]<ulong, CompassLimit*, int> SetCompassLimit;
+        public delegate* unmanaged[Cdecl]<CompassLimit*, ulong*, uint*, int> GetCompassLimit;
+    }
+
+    /// <summary>The table when its header.size covers the compass strip controls (kiln#427), else null.</summary>
+    public static CompassTable* Compass
+    {
+        get
+        {
+            var t = T;
+            return t != null && t->Header.Size >= sizeof(CompassTable) ? (CompassTable*)t : null;
+        }
+    }
+
+    internal static bool HasAppearance(MarkerSpec marker) =>
+        marker.ShowDistance || marker.Bar.HasValue || marker.Shape.HasValue || marker.Scale.HasValue;
     internal static SpecEx Extend(Spec spec, MarkerSpec marker) => new()
     {
         Base = spec with { Size = (uint)sizeof(SpecEx) },
-        Appearance = (marker.ShowDistance ? 1u : 0u) | (marker.Bar.HasValue ? 2u : 0u) | (marker.Shape.HasValue ? 4u : 0u),
+        Appearance = (marker.ShowDistance ? 1u : 0u) | (marker.Bar.HasValue ? 2u : 0u) | (marker.Shape.HasValue ? 4u : 0u) | (marker.Scale.HasValue ? 16u : 0u),
         Bar = marker.Bar ?? 0,
         Shape = (uint)(marker.Shape ?? MarkerShape.Diamond),
+        Scale = marker.Scale ?? 0,
     };
 
     // ---- kiln.markers.bridge (internal; used by the built-in receiver) ----

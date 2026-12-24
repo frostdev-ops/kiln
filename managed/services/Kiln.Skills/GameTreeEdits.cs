@@ -113,6 +113,10 @@ public sealed class GameNodeEdit
     /// <summary>Tint the links leading to this node on the SKILLS page. Alpha 255 keeps each link's own alpha.
     /// Leave null for no override in this edit. See <see cref="SkillTreeCanvas.LinkColorsCapability"/>.</summary>
     public Color? LinkColor { get; set; }
+    /// <summary>Named point pool (<see cref="GameTree.DefinePool"/>) that pays for this game node instead of vanilla
+    /// skill points. Set to <c>""</c> to clear an earlier mod's pool back to vanilla points; leave null to keep
+    /// unchanged. Since 1.0 (kiln#393).</summary>
+    public string? Pool { get; set; }
 
     /// <summary>The node raises <paramref name="attribute"/> (its GUID, the attribute's AttributeReference) by
     /// <paramref name="amount"/>. One place for the attribute's identity, so a Kiln with typed attribute ids takes those here as
@@ -159,6 +163,7 @@ public sealed class GameNodeEdit
         if (Hidden is { } h) j["hidden"] = h;
         if (Color is { } col) j["color"] = GameNodeDefinition.ColorJson(col);
         if (LinkColor is { } link) j["linkColor"] = GameNodeDefinition.ColorJson(link);
+        if (Pool is not null) j["pool"] = Pool.Trim();
         return j;
     }
 

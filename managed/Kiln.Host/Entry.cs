@@ -398,6 +398,7 @@ internal sealed unsafe class HostRuntime : IHostServices, IKilnBackend
         catch (Exception e) { host.Log(LogLevel.Warn, $"registry: not prepared: {e.Message}"); }
         var onBoot = BootPhase.Run(host.Service, host._owner, host._mods, host.Log);
         RegistryHost.CompareWithOnBoot(host._mods, onBoot, host.Log);
+        GameTreePrepareHost.Register(host.Service, host._owner, host._mods, host.Log);
         // the files the first mod load and the first service tick read on the game's thread, read now on another one (a
         // hard disk the game loads from made them slow there: ModPrefetch.cs)
         ModPrefetch.Start(host._mods.PrefetchFiles, host.Log);

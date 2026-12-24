@@ -179,6 +179,12 @@ public sealed record AreaBlock
     public required float Radius { get; init; }
     /// <summary>Whom the area reaches: enemies of the caster (the default) or its friends, as the game's own enemy and friend checks tell.</summary>
     public AreaAffects Affects { get; init; } = AreaAffects.Enemies;
+    /// <summary>Whether breakable props in the area also take its damage: <see cref="PropTargets.None"/> (default, creatures only),
+    /// <see cref="PropTargets.Props"/> (crates, barrels, pots, furniture; leaves crops and wild plants alone), or
+    /// <see cref="PropTargets.PropsAndPlants"/>. Hits run through the game's own damage path credited to the caster, so Flame Altar
+    /// base permissions and destructible rules apply as they do for a player's own swing. Since 1.0.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public PropTargets HitProps { get; init; } = PropTargets.None;
     /// <summary>What each one in the area gets.</summary>
     public required IReadOnlyList<EffectRef> Effects { get; init; }
     /// <summary>A VFX where the area is, once. A game VFX with a <c>radius</c> parameter draws at <see cref="Radius"/> unless its parameters say otherwise (since 0.2.0-dev.32.37; by name only when
@@ -186,6 +192,33 @@ public sealed record AreaBlock
     /// <see cref="VfxRef.Size"/> and <see cref="VfxRef.Tint"/> change any VFX that has a size or a colour.</summary>
     [ClientsModWhen(VfxRef.OwnName)]
     public VfxRef? Vfx { get; init; }
+}
+
+/// <summary>Which destructible props an area effect also hits in addition to creatures (since 1.0). Default:
+/// <see cref="None"/> (creatures only, preserving prior behaviour). Hits run through the game's own damage path credited
+/// to the caster, so Flame Altar base permissions and destructible rules match a player's own tool or weapon swing.</summary>
+public enum PropTargets
+{
+    /// <summary>Do not hit props (creatures only). The default.</summary>
+    None = 0,
+    /// <summary>Hit breakable props (crates, barrels, pots, furniture) while leaving crops and wild plants
+    /// (templates carrying <c>SpawnTime</c>) untouched.</summary>
+    Props = 1,
+    /// <summary>Hit breakable props, crops and wild plants alike.</summary>
+    PropsAndPlants = 2,
+}
+
+/// <summary>Plain-English display names for <see cref="PropTargets"/>. Since 1.0.</summary>
+public static class PropTargetNames
+{
+    /// <summary>Plain-English label for <paramref name="targets"/> (never null or empty).</summary>
+    public static string DisplayName(this PropTargets targets) => targets switch
+    {
+        PropTargets.None => "None",
+        PropTargets.Props => "Props",
+        PropTargets.PropsAndPlants => "Props and plants",
+        _ => targets.ToString(),
+    };
 }
 
 /// <summary>Who an <see cref="EffectBlock"/> is for.</summary>
@@ -595,6 +628,11 @@ public sealed record HitsDealtBlock
     /// statuses and abilities, these included): <c>HitDealtOptions.CountKilnHits</c>. Then the trigger's own damage counts as a hit dealt, so bound it with
     /// <see cref="Hits"/> or <see cref="Consume"/>. JSON <c>"countKilnHits": true</c>.</summary>
     public bool CountKilnHits { get; init; }
+    /// <summary>Which targets count: everything (<see cref="TriggerTargets.All"/>, the default), creatures and players only
+    /// (<see cref="TriggerTargets.Creatures"/>), or objects only (<see cref="TriggerTargets.Objects"/>). Checked via the
+    /// game's <c>Movement</c> component. JSON <c>"targets": "creatures"</c>. Since 1.0.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public TriggerTargets Targets { get; init; } = TriggerTargets.All;
 }
 
 /// <summary>Whether a status is a buff or a debuff.</summary>

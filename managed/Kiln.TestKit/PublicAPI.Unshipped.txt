@@ -1,1 +1,4 @@
 #nullable enable
+Kiln.TestKit.KilnHarness.AddKnownMod(Kiln.KnownModInfo! mod) -> Kiln.TestKit.KilnHarness!
+Kiln.TestKit.KilnHarness.ClearKnownMods() -> Kiln.TestKit.KilnHarness!
+Kiln.TestKit.KilnHarness.KnownMods.get -> System.Collections.Generic.IReadOnlyList<Kiln.KnownModInfo!>!

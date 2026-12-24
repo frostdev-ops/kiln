@@ -44,6 +44,10 @@ pub const KILN_CREATURE_I_FORCED: i32 = 8;
 pub const KILN_CREATURE_I_LAYERS: i32 = 16;
 pub const KILN_CREATURE_I_PRIVATE: i32 = 32;
 pub const KILN_CREATURE_I_READY: i32 = 4;
+pub const KILN_CREATURE_NOISE_HAS_REACT_POS: u32 = 4;
+pub const KILN_CREATURE_NOISE_HEARD: u32 = 1;
+pub const KILN_CREATURE_NOISE_LATEST_SUSPICION: u32 = 2;
+pub const KILN_CREATURE_NOISE_SOURCE_GONE: u32 = 8;
 pub const KILN_CREATURE_NONE: i32 = 0;
 pub const KILN_CREATURE_READY_FORCE: i32 = 1;
 pub const KILN_CREATURE_READY_GAME: i32 = 0;
@@ -63,6 +67,7 @@ pub const KILN_GRAPH_INPUT_APPLIED: i32 = 1;
 pub const KILN_GRAPH_INPUT_NO_PLACE: i32 = 2;
 pub const KILN_GRAPH_INPUT_OUTRANKED: i32 = 3;
 pub const KILN_GRAPH_INPUT_WAITING: i32 = 0;
+pub const KILN_NOISE_SNEAKING: u32 = 1;
 pub const KILN_NPC_CMD_GOTO: i32 = 1;
 pub const KILN_NPC_CMD_RESET: i32 = 0;
 pub const KILN_NPC_DECISION_EAT: u32 = 6;
@@ -391,6 +396,30 @@ pub struct KilnCreatureScreenGraph {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnCreatureNoiseRequest {
+    pub size: u32,
+    pub source: KilnEntity,
+    pub position: KilnVec3,
+    pub range: f32,
+    pub awareness: f32,
+    pub flags: u32,
+    pub reserved: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnCreatureLastNoise {
+    pub size: u32,
+    pub flags: u32,
+    pub source: KilnEntity,
+    pub reserved: u32,
+    pub position: KilnVec3,
+    pub react_position: KilnVec3,
+    pub last_suspicious_time: i64,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnAnimStateStatus {
     pub size: u32,
     pub state: u32,
@@ -515,4 +544,6 @@ pub struct KilnCreaturesApi {
     pub hit_shapes_set_enabled: Option<unsafe extern "C" fn(KilnEntity, KilnStr, u8, *mut u32) -> KilnResult>,
     pub hit_shapes_get: Option<unsafe extern "C" fn(KilnEntity, *mut KilnHitShapePartState, u32, *mut u32) -> KilnResult>,
     pub hit_shapes_status: Option<unsafe extern "C" fn(*mut KilnHitShapesStatus) -> KilnResult>,
+    pub make_noise: Option<unsafe extern "C" fn(*const KilnCreatureNoiseRequest) -> KilnResult>,
+    pub last_noise: Option<unsafe extern "C" fn(KilnEntity, *mut KilnCreatureLastNoise) -> KilnResult>,
 }

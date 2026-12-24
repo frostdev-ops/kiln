@@ -580,7 +580,8 @@ public sealed partial class ResourceRulesTestMod
             $"nothing changed: uniformScale {F(Num(v[scaleP]))} (was {F(scaleBefore)}), {sightP} still held by {v.HeldBy(sightP) ?? "nobody"}");
         await Steps(20);
         var guid = v.Guid.ToString();
-        var lines = LogSince(logAt).Where(l => l.Contains("waits for Overrides", StringComparison.Ordinal)).ToList();
+        var lines = LogSince(logAt).Where(l => l.Contains("waits for Overrides", StringComparison.Ordinal) &&
+                                               !l.Contains("PASS lab12:", StringComparison.Ordinal)).ToList();
         Note($"kiln.log lines with \"waits for Overrides\": {string.Join(" | ", lines)}");
         var notChanged = lines.Count(l => l.Contains($"{scaleP} of", StringComparison.Ordinal) && l.Contains(guid, StringComparison.OrdinalIgnoreCase) &&
                                           l.Contains("was not changed for mod 'resource-rules-test'", StringComparison.Ordinal));
@@ -592,5 +593,88 @@ public sealed partial class ResourceRulesTestMod
         Overrides.Release(Target12);
         Overrides.Release(Section12);
         v.RestoreAll();
+    }
+
+    // Lab 13: this mod edits a field while the world runs, another mod then overrides the whole resource, and this mod gives its
+    // edit back while the other's override is served. The creatures have the game's value again: the edit must not stay in the
+    // block the game holds (gamedata.md, "Field edits and data rules on one resource").
+    private async Task Lab13()
+    {
+        await WorldUp();
+        if (_secondCtx is not { } second)
+        {
+            Fail("the helper mod resource-rules-second did not send its context: run the lab with --mod mods/tests/resource-rules-test/second-mod too");
+            return;
+        }
+        var v = Template(Vukah);
+        var coneP = P(v, Brain, Cone);
+        var cone = Num(v[coneP]);
+        var edit = Math.Round(cone + 10);
+        var set = v.Set(coneP, (float)edit);
+        await Steps(10);
+        var first = await SpawnOne(Vukah);
+        EntityId? next = null;
+        try
+        {
+            var live = ReadLive(first, v);
+            Check(set.Ok && Near(live.Cone, edit), $"precondition: the edit reaches the creature: viewConeHalfAngle {F(live.Cone)} (want {F(edit)}; {set})");
+            var hash = GameTypes.Find(TemplateType)!.Hash;
+            Task<GateResult>? write = null;
+            RunAs(second, () => write = GateWrite($"game:resource.{hash:x8}/{v.Guid}", $"game:resource.{hash:x8}/{CloneBGuid}"), "resource-rules-second lab 13 override");
+            var result = write is null ? null : await write;
+            await Steps(10);
+            var served = Num(Template(Vukah)[P(v, ScaleComp, Scale)]);
+            Check(result is { Ok: true } && Near(served, 1.4), $"precondition: the other mod's override is served: uniformScale {F(served)} (want 1.4; {result?.Outcome} {result?.Reason})");
+            Note($"with the override served, the creature reads: {ReadLive(first, v)}");
+            var given = v.Restore(coneP);
+            await Steps(10);
+            Check(given && v.HeldBy(coneP) != "resource-rules-test", $"the edit was given back while the override is served: Restore {given}, held by {v.HeldBy(coneP) ?? "nobody"}");
+            live = ReadLive(first, v);
+            Check(Near(live.Cone, cone), $"the creature that was there has the game's value again: viewConeHalfAngle {F(live.Cone)} (want {F(cone)})");
+            next = await SpawnOne(Vukah);
+            live = ReadLive(next.Value, v);
+            Check(Near(live.Cone, cone), $"the next spawned one too: viewConeHalfAngle {F(live.Cone)} (want {F(cone)})");
+        }
+        finally
+        {
+            Spawn.Destroy(first);
+            if (next is { } n) Spawn.Destroy(n);
+        }
+    }
+
+    // Lab 14: another mod sets viewRange before the world, and the pack's x2 works on that value. The other mod is unloaded while
+    // the world runs: the value is the game's own x2 then, on the creature that is there and on the next one.
+    private const float SecondSight = 25;
+
+    private async Task Lab14()
+    {
+        if (!RequirePreWorld("the other mod's edit before the world")) return;
+        Note($"the other mod's edit before the world: {_preEditMessage}");
+        await WorldUp();
+        var v = Template(Vukah);
+        var sightP = P(v, Brain, Sight);
+        var first = await SpawnOne(Vukah);
+        EntityId? next = null;
+        try
+        {
+            var live = ReadLive(first, v);
+            Check(Near(Num(v[sightP]), 2 * SecondSight) && Near(live.Sight, 2 * SecondSight),
+                $"precondition: the pack's x2 works on the other mod's {F(SecondSight)}: served {F(Num(v[sightP]))}, on the creature {F(live.Sight)} (want {F(2 * SecondSight)})");
+            var gone = await Mods.UnloadAsync("resource-rules-second");
+            await Steps(60);
+            Check(gone.Ok && !Mods.IsLoaded("resource-rules-second"), $"the other mod is unloaded: {gone.Message}");
+            var want = 2 * _baseSight;
+            Check(Near(Num(v[sightP]), want), $"{Vukah} serves viewRange {F(Num(v[sightP]))} (want the game's {F(_baseSight)} x 2 = {F(want)})");
+            live = ReadLive(first, v);
+            Check(Near(live.Sight, want), $"the creature that was there reads viewRange {F(live.Sight)} (want {F(want)})");
+            next = await SpawnOne(Vukah);
+            live = ReadLive(next.Value, v);
+            Check(Near(live.Sight, want), $"the next spawned one reads viewRange {F(live.Sight)} (want {F(want)})");
+        }
+        finally
+        {
+            Spawn.Destroy(first);
+            if (next is { } n) Spawn.Destroy(n);
+        }
     }
 }

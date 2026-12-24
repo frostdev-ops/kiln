@@ -151,6 +151,45 @@ typedef struct KilnSkillsPaid {
     uint16_t reserved;
 } KilnSkillsPaid;
 
+/* One refused game-tree unlock (from GameNodeUnlockingEvent or insufficient named pool points; kiln#393). */
+typedef struct KilnSkillsUnlockRefusal {
+    uint64_t seq;
+    uint32_t world;
+    KilnEntity entity;
+    uint32_t node;
+    char reason[192];
+} KilnSkillsUnlockRefusal;
+
+/* Pre-unlock guard callback (kiln#393): runs inside NodeSet(unlock=true) before a game-tree or shadow node unlocks
+ * (never on unlearn, respec, login migration, unlearn-undo, or forced unlocks). Returns 1 to allow, 0 to cancel
+ * (writing UTF-8 reason into reason_buf when reason_cap > 0). Any thread (game job thread or tick thread); must not
+ * throw. */
+typedef int32_t(KILN_CALL* KilnSkillsUnlockGuardFn)(uint32_t world, KilnEntity entity, uint32_t node,
+                                                    uint8_t current_level, uint8_t max_level, uint16_t cost,
+                                                    uint8_t is_shadow, char* reason_buf, size_t reason_cap, void* user);
+
+/* One level of a game-tree node paid from a named point pool (1.0, kiln#393). */
+typedef struct KilnSkillsPoolPaid {
+    uint32_t node;
+    uint16_t discount;
+    uint16_t pool_paid;
+    char pool_id[64];
+} KilnSkillsPoolPaid;
+
+/* Remote client view of one named point pool (1.0, kiln#393). */
+typedef struct KilnSkillsClientPool {
+    char pool_id[64];
+    char display_name[64];
+    int32_t total;
+    int32_t spent;
+} KilnSkillsClientPool;
+
+/* Remote client node -> named pool assignment synced from the server (1.0, kiln#393). */
+typedef struct KilnSkillsClientNodePool {
+    uint32_t node;
+    char pool_id[64];
+} KilnSkillsClientNodePool;
+
 typedef struct KilnSkillsApi {
     KilnServiceHeader header; /* { sizeof(KilnSkillsApi), KILN_SKILLS_VERSION } */
     KilnResult(KILN_CALL* status)(KilnSkillsStatus* out);
@@ -302,6 +341,51 @@ typedef struct KilnSkillsApi {
      * on, 2 = clear remote override (hosting / disconnected: use local TreeConnected state).
      * out_active (optional): 1 when this process's TreeConnected hook is active, 0 otherwise. */
     KilnResult(KILN_CALL* bridge_state)(int32_t set_remote, int32_t* out_active);
+    /* Typed snapshot of the game's base SkillTreeResource (as ShroudForge / EML / other loaders left it, before Kiln's
+     * own additions and edits), as JSON {"nodes":[...],"links":[...],"roots":[...]}. Reads from kiln.assets if no world
+     * has loaded its tree yet (works in client menu OnLoad and before the first world on both sides). Any thread.
+     * Appended (1.0, kiln#389): check header.size before use. */
+    KilnResult(KILN_CALL* base_tree)(char* buffer, size_t cap, size_t* out_len);
+    /* Registers the host callback invoked once right after the base SkillTreeResource is read from kiln.assets and before
+     * Kiln builds the first world's tree (or serves resource(3) for a client's join handshake), with internal locks
+     * released so mods can inspect base_tree and set positions/labels in every start mode. Pass cb = NULL to clear.
+     * Appended (1.0, kiln#389): check header.size before use. */
+    KilnResult(KILN_CALL* set_prepare_callback)(KilnOwner owner, void(KILN_CALL* cb)(void* user), void* user);
+    /* Pre-unlock guard for GameNodeUnlockingEvent (1.0, kiln#393). Pass cb = NULL to disarm. Arms the shadow/cost hooks
+     * while active so native and shadow nodes are both guarded. Any thread. Appended: check header.size before use. */
+    KilnResult(KILN_CALL* set_unlock_guard)(KilnOwner owner, KilnSkillsUnlockGuardFn cb, void* user);
+    /* Drains refused game-tree unlocks with seq > after_seq (ring of 64), for showing refusal reasons to players.
+     * Any thread. Appended (1.0, kiln#393): check header.size before use. */
+    KilnResult(KILN_CALL* unlock_refusals)(uint64_t after_seq, KilnSkillsUnlockRefusal* out, uint32_t capacity,
+                                           uint32_t* out_count);
+    /* Thread-local refusal reason from the most recent cancelled unlock on this thread (for kiln.progression Unlock to
+     * surface the mod's cancellation reason). Any thread. Appended (1.0, kiln#393): check header.size before use. */
+    KilnResult(KILN_CALL* last_unlock_refusal)(char* buffer, size_t cap, size_t* out_len);
+    /* Thread-local force scope: while > 0, NodeSet(unlock=true) skips the pre-unlock guard and pool affordability check
+     * (used by Progression.Unlock(..., force: true) and unlearn-undo). Any thread. Appended (1.0, kiln#393). */
+    KilnResult(KILN_CALL* unlock_force_scope)(int32_t on);
+    /* ---- named point pools for game-tree nodes (1.0, kiln#393). Appended: check header.size before use. */
+    KilnResult(KILN_CALL* pool_define)(KilnStr pool_id, KilnStr display_name);
+    KilnResult(KILN_CALL* pool_remove)(KilnStr pool_id);
+    KilnResult(KILN_CALL* pool_set_node)(uint32_t node, KilnStr pool_id);
+    KilnResult(KILN_CALL* pool_node_of)(uint32_t node, char* buf, size_t cap, size_t* out_len);
+    KilnResult(KILN_CALL* pool_set_total)(uint32_t world, KilnEntity entity, KilnStr pool_id, int32_t total);
+    KilnResult(KILN_CALL* pool_spent)(uint32_t world, KilnEntity entity, KilnStr pool_id, int32_t* out_spent);
+    KilnResult(KILN_CALL* pool_paid)(uint32_t world, KilnEntity entity, KilnSkillsPoolPaid* out, uint32_t capacity,
+                                     uint32_t* out_count);
+    KilnResult(KILN_CALL* pool_paid_set)(uint32_t world, KilnEntity entity, const KilnSkillsPoolPaid* rows, uint32_t count);
+    KilnResult(KILN_CALL* pool_wait)(int32_t on);
+    KilnResult(KILN_CALL* pool_forget)(uint32_t world, KilnEntity entity);
+    KilnResult(KILN_CALL* pool_client_set)(const KilnSkillsClientPool* pools, uint32_t count, int32_t total_discount);
+    uint64_t(KILN_CALL* pool_seq)(void);
+    /* Client SKILLS page: last hovered node id (observed by look.cpp hk_tooltip) and age in ms. Appended (1.0, kiln#393). */
+    KilnResult(KILN_CALL* hovered_node)(uint32_t* out_node, int64_t* out_age_ms);
+    /* Live-counted vanilla skill-point discount of a player's pool-paid levels (current tree prices, live unlocked levels).
+     * Mirrors cost_discount for named point pools. Any thread. Appended (1.0, kiln#393). */
+    KilnResult(KILN_CALL* pool_discount)(uint32_t world, KilnEntity entity, int32_t* out_discount);
+    /* Remote client: server-authoritative node -> pool assignments (including code-assigned GameTree.SetNodePool nodes)
+     * so client unlock prediction works even at 0 vanilla skill points. Any thread. Appended (1.0, kiln#393). */
+    KilnResult(KILN_CALL* pool_client_nodes)(const KilnSkillsClientNodePool* nodes, uint32_t count);
 } KilnSkillsApi;
 
 #ifdef __cplusplus

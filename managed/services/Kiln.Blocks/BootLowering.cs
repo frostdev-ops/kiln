@@ -102,6 +102,23 @@ internal static class BootLowering
                     definitions.Add($"{kind}/{key}");
                     continue;
                 }
+                // gameTree (1.0, kiln#389): staged in skills/*.json "gameTree" format; lowered directly to kiln.skills' collector
+                if (kind == BootDefinitions.GameTree)
+                {
+                    try
+                    {
+                        var gt = GameTreeBlock.FromJson((string)s["json"]!);
+                        if (gt.Problem() is { } problem)
+                            return new JsonObject { ["ok"] = false, ["reason"] = $"{kind}/{key}: {problem}" }.ToJsonString();
+                        sink.SkillsDocument(key, gt.ToSkillsDocument(mod.BootDirectory));
+                    }
+                    catch (Exception e) when (e is JsonException or ArgumentException)
+                    {
+                        return new JsonObject { ["ok"] = false, ["reason"] = $"{kind}/{key}: {e.Message}" }.ToJsonString();
+                    }
+                    definitions.Add($"{kind}/{key}");
+                    continue;
+                }
                 // a resource patch is not compiled: its record is the patches collector's document, which checks it in prepare
                 if (kind == BootDefinitions.ResourcePatches)
                 {
@@ -233,6 +250,9 @@ internal static class BootLowering
         public void Skills(string key, JsonObject node) =>
             _skills.Add(new JsonObject { ["key"] = key, ["document"] = new JsonObject { ["nodes"] = new JsonArray(node.DeepClone()) } });
 
+        public void SkillsDocument(string key, JsonObject document) =>
+            _skills.Add(new JsonObject { ["key"] = key, ["document"] = document.DeepClone() });
+
         public void Patch(string key, JsonObject document) => _patches.Add(new JsonObject { ["key"] = key, ["document"] = document.DeepClone() });
 
         private JsonObject Doc(JsonObject document) => new() { ["key"] = Next(), ["document"] = document };
@@ -298,9 +318,9 @@ internal static class BootLowering
             {
                 var type = BootDefinitions.Kinds.FirstOrDefault(k => k.Value == s.Kind).Key;
                 if (type == null) continue;
-                if (s.Kind is BootDefinitions.ResourcePatches or BootDefinitions.BaseRules or BootDefinitions.VillagerCombat)
+                if (s.Kind is BootDefinitions.ResourcePatches or BootDefinitions.BaseRules or BootDefinitions.VillagerCombat or BootDefinitions.GameTree)
                 {
-                    done.Add($"{s.Kind}/{s.Key}");  // written by kiln.content when the game's resources came up: nothing to define
+                    done.Add($"{s.Kind}/{s.Key}");  // written by native collectors at boot: nothing to define at runtime
                     continue;
                 }
                 try

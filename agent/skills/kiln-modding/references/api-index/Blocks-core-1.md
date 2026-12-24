@@ -12,6 +12,7 @@ enum: Enemies, Friends
 ## AreaBlock — An area: who is in it is found when it happens.
 - `Affects { get; init; } -> AreaAffects` — Whom the area reaches: enemies of the caster (the default) or its friends, as the game's own enemy and friend checks...
 - `Effects { get; init; } -> IReadOnlyList<EffectRef>` — What each one in the area gets.
+- `HitProps { get; init; } -> PropTargets` `1.0.0` — Whether breakable props in the area also take its damage: `PropTargets.None` (default, creatures only)...
 - `Radius { get; init; } -> float` — Metres.
 - `Vfx { get; init; } -> VfxRef?` — A VFX where the area is, once.
 
@@ -189,7 +190,7 @@ enum: PendingContent, Applied, Refused, Removed
 
 ## BootDefinitions `0.2.3` — Stages a mod's block definitions in its `Mod.OnBoot`: `BootDefinitions.For(boot).Define("cold", new StatusBlock { ... })`.
 - `Define<T>(string name, T definition) -> BootDefinitionResult<T>` — Stages `definition` as the mod's block `name`.
-- `DefineJson(string kind, string name, string json) -> BootJsonDefinitionResult` — Stages one block given as JSON (the value of `blocks/*.json`'s `<kind>.<name>`).
+- `DefineJson(string kind, string name, string json) -> BootJsonDefinitionResult` — Stages one block given as JSON (the value of `blocks/*.json`'s `<kind>.<name>`, or for `"gameTree"` a...
 - `static For(BootContext context) -> BootDefinitions` — The staging of `context`'s frame.
 
 ## BootDefinitionsCommittedEvent `0.2.3` — A mod's boot definitions are in the published generation: once per runtime activation of the mod (a hosted world's new instance gets it again, with the same...
@@ -409,6 +410,14 @@ enum: None, VeryLight, Light, Medium, Heavy, Boss `0.2.56`, LongStun `0.2.56`, T
 ## GameDelivery `0.2.56` — A spell's delivery that is the game's own: the projectile, beam or meteor of the game spell the spell is `SpellBlock.Like`, with its own hit (its damage kinds from...
 - `static readonly Keep -> GameDelivery` — The one value: keep the game spell's delivery.
 
+## GameTreeBlock `1.0.0` — Game-tree definitions (`nodes`, `edits`, `labels`) staged in `Mod.OnBoot` in the same format as `skills/*.json`'s `"gameTree"` section.
+- `Comment { get; init; } -> string?` — Optional human note ignored by Kiln.
+- `Edits { get; init; } -> IReadOnlyList<Json.Nodes.JsonObject>?` — In-place edits of existing game nodes (same shape as `skills/*.json gameTree.edits`).
+- `static From(IEnumerable<GameNodeDefinition>? nodes = null, IEnumerable<GameNodeEdit>? edits = null, IEnumerable<GameTreeLabelEdit>? labels = null) -> GameTreeBlock` — Builds a `GameTreeBlock` from typed `GameNodeDefinition`, `GameNodeEdit` and `GameTreeLabelEdit` values.
+- `static FromJson(string json) -> GameTreeBlock` — Parses a `skills/*.json "gameTree"` JSON object (or a full `skills/*.json` document containing `"gameTree"`) into a...
+- `Labels { get; init; } -> IReadOnlyList<Json.Nodes.JsonObject>?` — SKILLS page spec label edits and additions (same shape as `skills/*.json gameTree.labels`).
+- `Nodes { get; init; } -> IReadOnlyList<Json.Nodes.JsonObject>?` — Game-tree node definitions (same shape as `skills/*.json gameTree.nodes`).
+
 ## GiveBlock `0.2.56` — Items an effect gives (`EffectBlock.Gives`): to the target, or with `EffectBlock.On` = caster to the caster.
 - `Count { get; init; } -> int` — How many, 1 to 65535.
 - `Item { get; init; } -> string` — The item: an item block of this mod by name, `"other-mod:name"`, or one of the game's items by its name...
@@ -419,6 +428,7 @@ enum: None, VeryLight, Light, Medium, Heavy, Boss `0.2.56`, LongStun `0.2.56`, T
 - `CountKilnHits { get; init; } -> bool` — True: Kiln's own hits count too (`Combat.Damage` hits, and the hits of building-block triggered effects, statuses...
 - `Effects { get; init; } -> IReadOnlyList<EffectRef>` — What happens to what was hit.
 - `Hits { get; init; } -> int?` — How many hits each application gives (at least 1).
+- `Targets { get; init; } -> TriggerTargets` `1.0.0` — Which targets count: everything (`TriggerTargets.All`, the default), creatures and players only...
 
 ## IBlock — Something `Blocks.Define` takes: a spell, a weapon, a status, an effect.
 
@@ -434,10 +444,3 @@ enum: None, VeryLight, Light, Medium, Heavy, Boss `0.2.56`, LongStun `0.2.56`, T
 
 ## IPremade — Premade instances that JSON names by `IPremade.Key`.
 - `Key { get; } -> string` — The name JSON uses for this premade.
-
-## ItemRef — An item a recipe needs: a `GameItems` constant, or an item this mod defines (a handle or its block name).
-- `ItemRef()`
-- `ItemRef(string Value)`
-- `static implicit operator ItemRef(BlockHandle handle) -> ItemRef` — The item that `Blocks.Define` returned, as the game's debug name (`BlockHandle.GameName`).
-- `static implicit operator ItemRef(string value) -> ItemRef` — An item by name: a `GameItems` constant, or the block name of an item this mod defines.
-- `Value { get; init; } -> string` — The item as written: a `GameItems` constant, an item of this mod by its block name, or (made from a handle) the...

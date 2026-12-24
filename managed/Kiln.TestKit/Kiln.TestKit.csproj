@@ -73,5 +73,7 @@
     <InternalsVisibleTo Include="Kiln.Api.Tests" />
     <!-- Kiln.Pets' tests put a body to sleep on the broker's fake (FarOrderTests) -->
     <InternalsVisibleTo Include="Kiln.Pets.Tests" />
+    <!-- Kiln.Queries' tests trigger broad-phase scratch truncation on QueriesFakeState -->
+    <InternalsVisibleTo Include="Kiln.Queries.Tests" />
   </ItemGroup>
 </Project>

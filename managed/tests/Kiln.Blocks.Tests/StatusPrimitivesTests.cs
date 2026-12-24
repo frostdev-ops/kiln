@@ -104,10 +104,12 @@ public sealed class StatusPrimitivesTests : IDisposable
     private sealed class Natives : IHitTriggerNatives
     {
         public readonly Dictionary<uint, List<(uint Id, uint Entity, TimeSpan? Remaining)>> Held = new();
+        public readonly HashSet<uint> Moving = [Wolf.Value, Other.Value];
         public readonly List<(EntityId, uint)> Removed = new();
         public readonly List<string> Logs = new();
         public IReadOnlyList<(uint Id, TimeSpan? Remaining)> Buffs(EntityId holder) => Held.TryGetValue(holder.Value, out var l) ? l.Select(x => (x.Id, x.Remaining)).ToList() : [];
         public uint EntityOf(EntityId holder, uint buff) => Held.TryGetValue(holder.Value, out var l) ? l.FirstOrDefault(x => x.Id == buff).Entity : 0;
+        public bool HasMovement(EntityId target) => target.IsPlayer || Moving.Contains(target.Value);
         public void Remove(EntityId holder, uint buff) => Removed.Add((holder, buff));
         public void Log(string text) => Logs.Add(text);
     }
@@ -218,6 +220,31 @@ public sealed class StatusPrimitivesTests : IDisposable
         set.OnDamaged(Hit(Player, Wolf, AttackCategories.Magic | AttackCategories.Area, impact: 0x222, root: Wolf, step: 42));
         Assert.Equal([1, 2, 3, 4], seen.Select(x => x.Count));
         Assert.Equal([Wolf, Wolf, Other, Wolf], seen.Select(x => x.Target));
+    }
+
+    [Fact]
+    public void Target_filter_separates_creatures_and_players_from_objects_via_Movement()
+    {
+        var n = new Natives();
+        n.Held[Player.Value] = [(0xabc, 900, TimeSpan.FromSeconds(10))];
+        var chest = new EntityId(6000);  // no Movement component
+        var set = new BuffHitTriggers(n) { Subscribes = false };
+        var all = new List<EntityId>();
+        var creatures = new List<EntityId>();
+        var objects = new List<EntityId>();
+        set.Add(0xabc, h => all.Add(h.Target), new HitDealtOptions { Targets = TriggerTargets.All }, null);
+        set.Add(0xabc, h => creatures.Add(h.Target), new HitDealtOptions { Targets = TriggerTargets.Creatures }, null);
+        set.Add(0xabc, h => objects.Add(h.Target), new HitDealtOptions { Targets = TriggerTargets.Objects }, null);
+
+        set.OnDamaged(Hit(Player, Wolf, AttackCategories.Melee));
+        set.OnDamaged(Hit(Player, chest, AttackCategories.Melee));
+        // Weak spot hit on a creature checks RootTarget (the creature), so it counts as a creature.
+        var weakSpot = new EntityId(5009);
+        set.OnDamaged(Hit(Player, weakSpot, AttackCategories.Melee, impact: 0x333, root: Wolf, step: 50));
+
+        Assert.Equal([Wolf, chest, Wolf], all);
+        Assert.Equal([Wolf, Wolf], creatures);
+        Assert.Equal([chest], objects);
     }
 
     [Fact]
@@ -419,6 +446,9 @@ public sealed class StatusPrimitivesTests : IDisposable
         Assert.Equal(3, s.OnHitDealt.Hits);
         Assert.True(s.OnHitDealt.Consume);
         Assert.False(s.OnHitDealt.CountKilnHits);
+        Assert.Equal(TriggerTargets.All, s.OnHitDealt.Targets);
+        Assert.Equal(TriggerTargets.Creatures, BlockJson.Parse<StatusBlock>("""{ "name": "E", "seconds": 1, "onHitDealt": { "targets": "creatures", "effects": [ { "cleanses": ["poison"] } ] } }""").OnHitDealt!.Targets);
+        Assert.Equal(TriggerTargets.Objects, BlockJson.Parse<StatusBlock>("""{ "name": "E", "seconds": 1, "onHitDealt": { "targets": "objects", "effects": [ { "cleanses": ["poison"] } ] } }""").OnHitDealt!.Targets);
         Assert.True(BlockJson.Parse<StatusBlock>("""{ "name": "E", "seconds": 1, "onHitDealt": { "countKilnHits": true, "effects": [ { "cleanses": ["poison"] } ] } }""").OnHitDealt!.CountKilnHits);
         Assert.Equal(Stat.HealingReceived.Attribute, BlockJson.Parse<StatusBlock>("""{ "name": "E", "seconds": 1, "modifies": { "kiln:healing-received": 0.1 } }""").Modifies.Keys.Single().Attribute);
         Assert.Throws<JsonException>(() => BlockJson.Parse<EffectBlock>("""{ "cleanses": ["two words"] }"""));

@@ -509,6 +509,10 @@ or `PostToTick`, or in the mod's own tick code once the task has handed over its
 whole component that the game neither saves nor replicates, of plain values, can be changed from the task by compare-exchange (`WorldConcurrent.TryCompareExchange`,
 [world.md](../services/world.md#from-c-compare-exchange)). Anything else stays on the tick.
 
+That exception, like a frame-quiet read, needs a moment between two server frames. A server that can't keep up with its
+30 steps a second starts the next frame at once, and the answer can stay `Busy` for many seconds: a test server at about
+20 steps a second refused 600 steps in a row. Give up after some tries and make the change on the tick.
+
 ## Lifecycle: unload, reload, exit
 
 **Unload and reload.**

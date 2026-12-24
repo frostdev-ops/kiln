@@ -108,6 +108,10 @@ public static class Offers
         public readonly List<Change> Pending = [];
         public readonly HashSet<uint> Added = [];
         public bool Removing, Lost, RemovesSent;
+        public bool YieldToOthers;
+        public Action<EntityId>? OnYielded;
+        public Func<EntityId, bool>? CanAccept;
+        public Entry? Replacement;
         public long Accepts;
     }
 
@@ -167,6 +171,18 @@ public static class Offers
         return reason.Length == 0;
     }
 
+    // Kiln-owned automatic offer (e.g. creature Talk) that yields smoothly if any mod adds its own offer on the entity,
+    // and can filter disallowed players via canAccept without touching the game's own offers.
+    internal static bool TryAddYielding(EntityId entity, uint verb, Action<OfferAccepted> handler,
+        Action<EntityId>? onYielded, Func<EntityId, bool>? canAccept, out string reason, OfferOptions? options)
+    {
+        Services.RequireTickThread("Offers.Add");
+        ArgumentNullException.ThrowIfNull(handler);
+        var spec = SpecOf(null, verb, options);
+        reason = Offer(entity.Value, spec, null, handler, yieldToOthers: true, onYielded: onYielded, canAccept: canAccept);
+        return reason.Length == 0;
+    }
+
     /// <summary>Spawns <paramref name="template"/> (as <c>Spawn.Entity</c>) and puts an offer on it. The task completes
     /// with the entity once it exists; a refused offer throws (the entity stays: destroy it if you do not want it).</summary>
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
@@ -215,15 +231,31 @@ public static class Offers
             ? StatusAs(mod, entity)
             : OfferStatus.None;
 
-    private static OfferStatus StatusAs(ModContext? owner, EntityId entity)
+    internal static OfferStatus StatusAs(ModContext? owner, EntityId entity)
     {
         Services.RequireTickThread("Offers.Status");
         Gameplay.Used();
         SyncWorld();
-        if (!Entries.TryGetValue(entity.Value, out var e) || !ReferenceEquals(e.Owner, owner) || e.Lost || !Present(e))
-            return OfferStatus.None;
+        if (!Entries.TryGetValue(entity.Value, out var e) || e.Lost) return OfferStatus.None;
+        if (e.Removing && e.Replacement is { } rep && ReferenceEquals(rep.Owner, owner) && !rep.Lost && SameEntity(rep))
+            return OfferStatus.Pending;
+        if (!ReferenceEquals(e.Owner, owner) || !Present(e)) return OfferStatus.None;
         if (e.Removing) return OfferStatus.Removing;
         return e.Pending.Count > 0 ? OfferStatus.Pending : OfferStatus.Active;
+    }
+
+    internal static bool IsKilnOfferActive(uint entity)
+    {
+        SyncWorld();
+        return Entries.TryGetValue(entity, out var e) && e.Owner is null && !e.Removing && !e.Lost && Present(e);
+    }
+
+    internal static bool HasOtherOffer(uint entity, ModContext? owner)
+    {
+        SyncWorld();
+        if (!Entries.TryGetValue(entity, out var e) || e.Lost || !SameEntity(e)) return false;
+        if (e.Replacement is { } rep && !rep.Lost) return !ReferenceEquals(rep.Owner, owner);
+        return !e.Removing && !ReferenceEquals(e.Owner, owner);
     }
 
     /// <summary>The offers of every mod: entity, owner mod id ("kiln" for none), verb id, accepts (for admin tools).</summary>
@@ -314,7 +346,56 @@ public static class Offers
 
     private static bool Present(Entry e) => e.Removing || e.Pending.Count > 0 ? SameEntity(e) : Complete(e);
 
-    private static string Offer(uint entity, Spec spec, ModContext? owner, Action<OfferAccepted> handler)
+    private static string? ValidateCustomText(Spec spec)
+    {
+        if (spec.Text is not { } text) return null;
+        var active = Entries.Values.Where(e => e.Spec.Text != null && !e.Removing && !e.Lost && SameEntity(e))
+            .Select(e => e.Spec.Verb).ToHashSet();
+        if (!active.Contains(spec.Verb) && active.Count >= OfferTextSync.MaxActive)
+            return "the world's active custom offer-text limit has been reached";
+        return OfferTextSync.Register(spec.Verb, text);
+    }
+
+    private static void EnsureTick()
+    {
+        if (_tick is null || _tickGeneration != ServiceTick.Generation)
+        {
+            _tickGeneration = ServiceTick.Generation;
+            _tick = ServiceTick.Add("kiln offers", static (in TickInfo _) => Step());
+        }
+    }
+
+    private static string InstallEntry(Entry entry, IOfferWorld w)
+    {
+        int AddComponent(uint hash, byte[] data)
+        {
+            var result = w.Change(entry.Owner?.Owner ?? 0, entry.Entity, hash, data, true);
+            if (result == 0) entry.Pending.Add(new Change(hash, true));
+            return result;
+        }
+
+        var rc = AddComponent(InteractionOfferRuntime, RuntimeBytes(entry.Spec));
+        if (rc == 0 && !w.Has(entry.Entity, ClientInteractionOffer))
+            rc = AddComponent(ClientInteractionOffer, new byte[12]);
+        if (rc == 0 && !w.Has(entry.Entity, CheckPlayerInRange))
+            rc = AddComponent(CheckPlayerInRange, RangeBytes(entry.Spec));
+        var reason = rc == 0 ? "" : $"changing components was refused (kiln error {rc})";
+        if (rc != 0)
+        {
+            if (entry.Pending.Count == 0) return reason;
+            // The queue can fill partway through an offer. Track the accepted changes
+            // until they land so Step can undo them without ever activating the offer.
+            entry.Removing = entry.Lost = true;
+            entry.Handler = static _ => { };
+        }
+        Entries[entry.Entity] = entry;
+        Watch(entry.Owner);
+        EnsureTick();
+        return reason;
+    }
+
+    private static string Offer(uint entity, Spec spec, ModContext? owner, Action<OfferAccepted> handler,
+        bool yieldToOthers = false, Action<EntityId>? onYielded = null, Func<EntityId, bool>? canAccept = null)
     {
         SyncWorld();
         if (Lifecycle.Phase == ServerPhase.Idle) return "no server world is running";
@@ -329,60 +410,64 @@ public static class Offers
                 Entries.Remove(entity);
                 _textsDirty |= e.Spec.Text != null;
             }
+            else if (e.YieldToOthers && !yieldToOthers)
+            {
+                if (w.IsPlayer(entity)) return "never a player";
+                if (e.Replacement is { } curRep)
+                {
+                    if (!ReferenceEquals(curRep.Owner, owner)) return $"another mod's offer is on it ({ModInvoke.Name(curRep.Owner)})";
+                    if (!curRep.Spec.SameAs(spec)) return "its offer is there already: remove it first, then offer again";
+                    curRep.Handler = handler;
+                    return "";
+                }
+                if (ValidateCustomText(spec) is { } textErr) return textErr;
+                var rep = new Entry
+                {
+                    Entity = entity, Reference = w.Reference(entity), WorldSession = Lifecycle.ServerSession,
+                    Owner = owner, Spec = spec, Handler = handler,
+                };
+                e.Replacement = rep;
+                Watch(owner);
+                if (!e.Removing)
+                {
+                    e.Removing = true;
+                    e.Handler = static _ => { };
+                    _textsDirty |= e.Spec.Text != null;
+                    var cb = e.OnYielded;
+                    e.OnYielded = null;
+                    cb?.Invoke(new EntityId(entity));
+                    if (e.Pending.Count == 0)
+                    {
+                        e.RemovesSent = true;
+                        SendRemoves(e);
+                    }
+                }
+                EnsureTick();
+                return "";
+            }
             else
             {
                 if (e.Removing) return "an earlier offer is still being taken off it: try again in a moment";
                 if (!ReferenceEquals(e.Owner, owner)) return $"another mod's offer is on it ({ModInvoke.Name(e.Owner)})";
                 if (!e.Spec.SameAs(spec)) return "its offer is there already: remove it first, then offer again";
                 e.Handler = handler;  // the same offer: a new handler
+                e.OnYielded = onYielded;
+                e.CanAccept = canAccept;
                 return "";
             }
         }
         if (!w.Exists(entity)) return "the entity does not exist";
         if (w.IsPlayer(entity)) return "never a player";
         if (w.Has(entity, InteractionOfferRuntime)) return "it has its own offer from the game (a chest, a bench, a bed...)";
-        if (spec.Text is { } text)
-        {
-            var active = Entries.Values.Where(e => e.Spec.Text != null && !e.Removing && !e.Lost && SameEntity(e)).Select(e => e.Spec.Verb).ToHashSet();
-            if (!active.Contains(spec.Verb) && active.Count >= OfferTextSync.MaxActive)
-                return "the world's active custom offer-text limit has been reached";
-            if (OfferTextSync.Register(spec.Verb, text) is { } refusal) return refusal;
-        }
+        if (ValidateCustomText(spec) is { } refusal) return refusal;
 
         var entry = new Entry
         {
             Entity = entity, Reference = w.Reference(entity), WorldSession = Lifecycle.ServerSession,
             Owner = owner, Spec = spec, Handler = handler,
+            YieldToOthers = yieldToOthers, OnYielded = onYielded, CanAccept = canAccept,
         };
-        int AddComponent(uint hash, byte[] data)
-        {
-            var result = w.Change(owner?.Owner ?? 0, entity, hash, data, true);
-            if (result == 0) entry.Pending.Add(new Change(hash, true));
-            return result;
-        }
-
-        var rc = AddComponent(InteractionOfferRuntime, RuntimeBytes(spec));
-        if (rc == 0 && !w.Has(entity, ClientInteractionOffer))
-            rc = AddComponent(ClientInteractionOffer, new byte[12]);
-        if (rc == 0 && !w.Has(entity, CheckPlayerInRange))
-            rc = AddComponent(CheckPlayerInRange, RangeBytes(spec));
-        var reason = rc == 0 ? "" : $"changing components was refused (kiln error {rc})";
-        if (rc != 0)
-        {
-            if (entry.Pending.Count == 0) return reason;
-            // The queue can fill partway through an offer. Track the accepted changes
-            // until they land so Step can undo them without ever activating the offer.
-            entry.Removing = entry.Lost = true;
-            entry.Handler = static _ => { };
-        }
-        Entries[entity] = entry;
-        Watch(owner);
-        if (_tick is null || _tickGeneration != ServiceTick.Generation)
-        {
-            _tickGeneration = ServiceTick.Generation;
-            _tick = ServiceTick.Add("kiln offers", static (in TickInfo _) => Step());
-        }
-        return reason;
+        return InstallEntry(entry, w);
     }
 
     private static void Watch(ModContext? owner)
@@ -391,7 +476,7 @@ public static class Offers
         if (owner != null && !Watched.Contains(owner) && owner.TryOnRetiring(() => Retire(owner))) Watched.Add(owner);
     }
 
-    private static bool RemoveAs(uint entity, ModContext? owner)
+    internal static bool RemoveAs(uint entity, ModContext? owner)
     {
         SyncWorld();
         if (!Entries.TryGetValue(entity, out var e)) return false;
@@ -401,8 +486,15 @@ public static class Offers
             _textsDirty |= e.Spec.Text != null;
             return false;
         }
+        if (e.Removing && e.Replacement is { } rep && ReferenceEquals(rep.Owner, owner))
+        {
+            e.Replacement = null;
+            _textsDirty |= rep.Spec.Text != null;
+            return true;
+        }
         if (!ReferenceEquals(e.Owner, owner) || e.Removing || e.Lost) return false;
         e.Removing = true;
+        e.OnYielded = null;
         _textsDirty |= e.Spec.Text != null;
         if (e.Pending.Count == 0)
         {
@@ -410,6 +502,26 @@ public static class Offers
             SendRemoves(e);
         }
         return true;
+    }
+
+    private static void FinishRemoved(Entry e, IOfferWorld w)
+    {
+        Entries.Remove(e.Entity);
+        if (e.Replacement is not { } next) return;
+        e.Replacement = null;
+        if (next.Owner is { Alive: false }) return;
+        if (!w.Exists(next.Entity) || !SameEntity(next))
+        {
+            Log(next, "did not land: the entity is gone");
+            return;
+        }
+        if (w.Has(next.Entity, InteractionOfferRuntime))
+        {
+            Log(next, "did not land: the entity already has another offer");
+            return;
+        }
+        var err = InstallEntry(next, w);
+        if (err.Length > 0) Log(next, $"did not land: {err}");
     }
 
     /// <summary>Queues the removal of what Kiln added, if the offer is still Kiln's; drops the entry when nothing is left.</summary>
@@ -423,14 +535,16 @@ public static class Offers
                     var rc = w.Change(e.Owner?.Owner ?? 0, e.Entity, hash, null, false);
                     if (rc is 0 or QueueFull) e.Pending.Add(new Change(hash, false) { RetryRemove = rc == QueueFull });
                 }
-        if (e.Pending.Count == 0) Entries.Remove(e.Entity);
+        if (e.Pending.Count == 0) FinishRemoved(e, w);
     }
 
     private static void Retire(ModContext mod)
     {
         Watched.Remove(mod);
-        foreach (var e in Entries.Values.Where(x => ReferenceEquals(x.Owner, mod)).ToList())
+        foreach (var e in Entries.Values.ToList())
         {
+            if (ReferenceEquals(e.Replacement?.Owner, mod)) e.Replacement = null;
+            if (!ReferenceEquals(e.Owner, mod)) continue;
             e.Handler = static _ => { };
             RemoveAs(e.Entity, mod);
         }
@@ -498,7 +612,7 @@ public static class Offers
                 else if (e.Lost || e.Removing)
                 {
                     e.Removing = true;
-                    if (e.RemovesSent) Entries.Remove(e.Entity);  // the removal round is over (what stayed is the game's)
+                    if (e.RemovesSent) FinishRemoved(e, w);  // the removal round is over (what stayed is the game's)
                     else
                     {
                         e.RemovesSent = true;
@@ -555,6 +669,7 @@ public static class Offers
     {
         if (entry == null) return false;
         if (entry.Pending.Count > 0 || entry.Removing || entry.Lost || entry.Owner is { Alive: false } || !HasSupport(entry)) return true;
+        if (entry.CanAccept is { } canAccept && !canAccept(new EntityId(guest))) return true;
         var w = World;
         return w.Position(guest) is not { } from || w.Position(entry.Entity) is not { } to ||
                !(from.DistanceTo(to) <= entry.Spec.Range);
@@ -566,6 +681,7 @@ public static class Offers
         SyncWorld();
         if (guest == 0 || !Entries.TryGetValue(host, out var e) || e.Pending.Count > 0 || e.Removing || e.Lost) return;
         if (!Complete(e) || e.Owner is { Alive: false }) return;
+        if (e.CanAccept is { } canAccept && !canAccept(new EntityId(guest))) return;
         e.Accepts++;
         var h = e.Handler;
         ModInvoke.Run(e.Owner, () => h(new OfferAccepted(new EntityId(guest), new EntityId(host))), "an offer handler");

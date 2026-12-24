@@ -2092,6 +2092,13 @@
       "program": "program {0}",
       "ability": "zdolność {0}",
       "code": "kod"
+    },
+    "pools": {
+      "header": "Pule punktów",
+      "left": "dostępne {0}",
+      "over": "przekroczono",
+      "node_cost": "Punkty {pool}: {cost}  (dostępne {available})",
+      "node_pool": "{pool}  ({spent} / {total})"
     }
   },
   "blocks": {
@@ -2554,6 +2561,34 @@
       "chat": "Czat",
       "notifications": "Powiadomienia",
       "multitool": "Uniwersalne narzędzie"
+    }
+  },
+  "map_pins": {
+    "heading": "Własne znaczniki",
+    "place_menu": "Postaw własny znacznik",
+    "edit_menu": "Edytuj znacznik ({name})",
+    "remove_menu": "Usuń znacznik ({name})",
+    "title_place": "Postaw własny znacznik",
+    "title_edit": "Edytuj własny znacznik",
+    "mod_missing_short": "(mod niezaładowany)",
+    "mod_missing": "(mod niezaładowany - aktywna ikona zastępcza)",
+    "position": "Pozycja: {x}, {z}",
+    "note": "Notatka",
+    "colour": "Kolor:",
+    "compass": "Pokaż na kompasie",
+    "world": "Pokaż w świecie",
+    "save": "Zapisz",
+    "remove": "Usuń",
+    "cancel": "Anuluj",
+    "color": {
+      "white": "Biały",
+      "pink": "Różowy",
+      "green": "Zielony",
+      "lavender": "Lawendowy",
+      "gold": "Złoty",
+      "purple": "Fioletowy",
+      "teal": "Morski",
+      "grey": "Szary"
     }
   }
 }

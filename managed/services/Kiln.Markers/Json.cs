@@ -9,7 +9,7 @@ namespace Kiln;
 
 public sealed partial record MarkerSpec
 {
-    private static readonly string[] Fields = ["id", "position", "text", "icon", "surfaces", "follow", "height", "maxDistance", "priority", "rgba", "mapLabel", "textStyle", "showIcon"];
+    private static readonly string[] Fields = ["id", "position", "text", "icon", "surfaces", "follow", "height", "maxDistance", "priority", "rgba", "mapLabel", "textStyle", "showIcon", "scale"];
 
     /// <summary>Reads a marker from JSON, for example
     /// <c>{"id":"boss_gate","position":{"x":3670,"y":820,"z":1500},"text":"Raid entrance","icon":"well_plant",
@@ -93,8 +93,18 @@ public sealed partial record MarkerSpec
         var showIcon = true;
         if (json.TryGetProperty("showIcon", out var si))
             showIcon = si.ValueKind is JsonValueKind.True or JsonValueKind.False ? si.GetBoolean() : throw Bad("showIcon", "must be a boolean");
+        float? scale = null;
+        if (json.TryGetProperty("scale", out var sc) && sc.ValueKind != JsonValueKind.Null)
+        {
+            if (sc.ValueKind != JsonValueKind.Number) throw Bad("scale", "must be a number");
+            var d = sc.TryGetDouble(out var parsed)
+                ? parsed
+                : (sc.GetRawText().StartsWith('-') ? double.NegativeInfinity : double.PositiveInfinity);
+            var cur = ModContext.CurrentMod;
+            scale = (float)MarkerScale.NormalizeDouble(d, "MarkerSpec.FromJson", cur?.Owner ?? 0, cur?.Info.Id);
+        }
         return new MarkerSpec(id, position, text, icon, surfaces, follow, height, maxDistance, priority, rgba, label)
-        { TextStyle = style, ShowIcon = showIcon };
+        { TextStyle = style, ShowIcon = showIcon, Scale = scale };
     }
 
     /// <summary>This marker as one JSON object in the form <see cref="FromJson(string)"/> reads: every field written, the
@@ -137,6 +147,7 @@ public sealed partial record MarkerSpec
             if ((uint)TextStyle > (uint)MarkerTextStyle.Hint) throw Bad("textStyle", "must be a named MarkerTextStyle");
             w.WriteString("textStyle", StyleNames[(int)TextStyle]);
             w.WriteBoolean("showIcon", ShowIcon);
+            if (Scale is { } ms) w.WriteNumber("scale", ms);
             w.WriteEndObject();
         }
         return Encoding.UTF8.GetString(buffer.ToArray());

@@ -102,6 +102,7 @@ enum: Unknown, Queued, Sent, Consumed, Applied, Delivered, Superseded, TimedOut,
 - `Name { get; init; } -> string` — A debug name (also how other Kiln nodes refer to this one).
 - `Near { get; init; } -> string?` — A node to place this one near, written like the entries of `GameNodeDefinition.From`; used when...
 - `Offset { get; init; } -> (float X, float Y)?` — Where to put the node relative to `GameNodeDefinition.Near`, in the game's tree units, when...
+- `Pool { get; init; } -> string?` `1.0.0` — Named point pool (`GameTree.DefinePool`) that pays for this node instead of vanilla skill points, or null for the...
 - `Position { get; init; } -> (float X, float Y)?` — Absolute position in the game's tree units (the game's tree spans about 1700..6500); null = near...
 - `Program { get; init; } -> Guid?` — An ImpactProgram to run instead of the like node's (tools/impact, a Kiln program).
 - `References { get; init; } -> IReadOnlyDictionary<uint, Guid>?` `0.2.56` — GUID configs of the effect to change (kiln#236): config id -> GUID, e.g. the AttributeReference `0x36f0ee47` of an...
@@ -131,6 +132,7 @@ enum: Unknown, Queued, Sent, Consumed, Applied, Delivered, Superseded, TimedOut,
 - `MaxLevel { get; set; } -> int?` — 0 = one unlock, 1..7 = levels.
 - `Move { get; set; } -> (float X, float Y)?` — Moves it by this much (after `GameNodeEdit.Position`, and after other mods' moves).
 - `Node { get; set; } -> uint` — The game node's id (`0x...`).
+- `Pool { get; set; } -> string?` `1.0.0` — Named point pool (`GameTree.DefinePool`) that pays for this game node instead of vanilla skill points.
 - `Position { get; set; } -> (float X, float Y)?` — Its new place, in the game's tree units (the game's tree spans about 1700..6500).
 - `Program { get; set; } -> Guid?` — An ImpactProgram to run instead of the node's (tools/impact, a Kiln program).
 - `References { get; set; } -> IReadOnlyDictionary<uint, Guid>?` — GUID configs of the effect to change: config id -> GUID, e.g. the AttributeReference `0x36f0ee47` of an attribute...
@@ -179,6 +181,11 @@ enum: Unknown, Queued, Sent, Consumed, Applied, Delivered, Superseded, TimedOut,
 - `static implicit operator GameNodeRef(uint id) -> GameNodeRef` — A game node by its 32-bit id.
 - `Value { get; init; } -> string` — The reference as kiln.skills reads it.
 
+## GameNodeRefusedMessage `1.0.0` — Server to client on `kiln:skills` v1: a game-tree unlock was refused (pre-unlock event or insufficient named pool points).
+- `GameNodeRefusedMessage(uint Node, string Reason)`
+- `Node { get; init; } -> uint` — The game-tree node id that was refused.
+- `Reason { get; init; } -> string` — The player-facing refusal message.
+
 ## GameNodesRefundedEvent — A player joined with game-tree nodes the tree does not know (a mod that added them is gone): kiln.skills removed them before the game's own check (which would reset...
 - `Nodes { get; } -> IReadOnlyList<(uint Id, int Level)>` — The removed node ids and their levels.
 - `Player { get; } -> EntityId` — The player (None when Kiln could not tell which player it was).
@@ -186,6 +193,44 @@ enum: Unknown, Queued, Sent, Consumed, Applied, Delivered, Superseded, TimedOut,
 
 ## GameNodeTooltipFormat `0.2.63` — How a `%k` on a game-tree node is displayed.
 enum: Integer, Percent
+
+## GameNodeUnlockingEvent `1.0.0` — A player is about to unlock a node of the game's own skill tree (or a shadow node), after reachability and point checks passed and before the unlock is applied.
+- `Cost { get; } -> int` — The node's point cost for this unlock.
+- `CurrentLevel { get; } -> int` — The node's level before this unlock (0 for the first unlock).
+- `DisplayName { get; } -> string` — The name players see for the node, never null or empty.
+- `DisplayNameSource { get; } -> DisplayNameSource` — Where `GameNodeUnlockingEvent.DisplayName` comes from.
+- `IsShadow { get; } -> bool` — True when this node is stored in Kiln's shadow table rather than the game's native list.
+- `MaxLevel { get; } -> int` — Maximum levels of the node (0 for a single-unlock node, 1..7 for leveled nodes).
+- `NextLevel { get; } -> int` — The level the node would reach if allowed (`GameNodeUnlockingEvent.CurrentLevel` + 1).
+- `NodeId { get; } -> uint` — The game-tree node id (FNV-1a of the node GUID).
+- `Player { get; } -> EntityId` — The player unlocking the node.
+- `Pool { get; } -> string?` — The named point pool paying for this node, or null when it uses the game's skill points.
+- `Reason { get; set; } -> string` — Reason shown to the player when canceled.
+
+## GamePoolClientEntry `1.0.0` — One pool entry sent from server to Kiln 1.0 clients on `kiln:skills` v1.
+- `GamePoolClientEntry(string PoolId, string DisplayName, int Total, int Spent, string? ColorHex)`
+- `ColorHex { get; init; } -> string?` — The pool's colour as text (`#RRGGBB` or `#RRGGBBAA`), or null: the pool has none.
+- `DisplayName { get; init; } -> string` — The player-facing pool name (never null; falls back to `GamePoolClientEntry.PoolId`).
+- `PoolId { get; init; } -> string` — The pool's identifier (never null).
+- `Spent { get; init; } -> int` — The points of this pool the player has spent.
+- `Total { get; init; } -> int` — The points the player has in this pool, spent ones included.
+
+## GamePoolPoints `1.0.0` — A player's budget and spent points in one named game-tree point pool.
+- `GamePoolPoints()`
+- `GamePoolPoints(string PoolId, string DisplayName, int Total, int Spent, Color? Color)`
+- `Available { get; } -> int` — Points still free to spend in this pool (`Math.Max(0, Total - Spent)`).
+- `Color { get; init; } -> Color?` — Optional accent colour for UI display.
+- `DisplayName { get; init; } -> string` — The player-facing pool name (never null; falls back to `GamePoolPoints.PoolId`).
+- `OverBudget { get; } -> bool` — True when `GamePoolPoints.Spent` exceeds `GamePoolPoints.Total` (for example after a mod reduced the budget).
+- `PoolId { get; init; } -> string` — The pool's identifier (never null).
+- `Spent { get; init; } -> int` — Points currently spent on unlocked levels paid from this pool.
+- `Total { get; init; } -> int` — Total points granted to this player in this pool.
+
+## GamePoolsStateMessage `1.0.0` — Server to client on `kiln:skills` v1: active named point pools, their per-player budgets/spent counts, node-to-pool assignments, and the total game-point discount of...
+- `GamePoolsStateMessage(List<GamePoolClientEntry> Pools, Dictionary<string, string> NodePools, int TotalDiscount)`
+- `NodePools { get; init; } -> Dictionary<string, string>` — Which pool pays for a skill node: the node's key to the pool's identifier.
+- `Pools { get; init; } -> List<GamePoolClientEntry>` — Every active pool with this player's points.
+- `TotalDiscount { get; init; } -> int` — How many of the game's points this player saves because pools paid for levels.
 
 ## GameShadowMessage — Server to client: the local player's shadow levels.
 - `GameShadowMessage(Dictionary<string, int> Levels, long Revision)`
@@ -196,26 +241,104 @@ enum: Integer, Percent
 - `Levels { get; set; } -> Dictionary<string, int>` — "0x\<node id>" -> level.
 - `Revision { get; set; } -> long` — Plus 1 for every change to `GameShadowState.Levels`.
 
+## GameSkillPool `1.0.0` — Definition of a named point pool for game-tree nodes (`GameTree.DefinePool`).
+- `Color { get; init; } -> Color?` — Optional accent colour used for this pool on the SKILLS page and hovered node badge.
+- `DisplayName { get; init; } -> string` — Player-facing name shown on the SKILLS page and in refusal notices.
+- `Id { get; init; } -> string` — Unique pool identifier (1..63 ASCII bytes: letters, digits, `.`, `_`, `-`, `:`), referenced by `"pool"` in...
+- `TotalFor { get; init; } -> Func<EntityId, int>` — Computes a player's total point budget in this pool (for example, based on character level or mod progression).
+
 ## GameTree — Nodes in the game's own skill tree.
+- `static AllPoolPoints(EntityId player) -> IReadOnlyList<GamePoolPoints>` `1.0.0` — Returns `player`'s current budget and spent points across every defined named pool.
 - `static Available { get; } -> bool` — True when kiln.skills is loaded on this game build (capability `kiln.skills`), or while Kiln.Sdk's build bakes a...
 - `static Define(params GameNodeDefinition[] nodes) -> IReadOnlyList<GameNodeInfo>` — Defines (or redefines) nodes as the calling mod's.
 - `static DefineJson(string json) -> IReadOnlyList<GameNodeInfo>` — Defines nodes from JSON (one node object, an array, or {"nodes": [...]}), as in skills/*.json.
+- `static DefinePool(GameSkillPool pool) -> void` `1.0.0` — Defines or updates a named point pool for game-tree nodes (e.g. a second skill-point currency whose per-player total...
 - `static Definitions { get; } -> IReadOnlyList<GameNodeInfo>` — Every definition (all mods, files and code) with its state and tree index.
 - `static Dump(bool addedOnly = false) -> string` — The server world's tree as the game holds it (JSON: nodes by index through the game's own lookup, map counts).
 - `static Edit(params GameNodeEdit[] edits) -> IReadOnlyList<GameNodeEditInfo>` `0.2.56` — Edits game nodes in place as the calling mod's (kiln#236): moved, re-linked, re-costed, given levels or another...
 - `static Edit(uint node, Action<GameNodeEdit> change) -> GameNodeEditInfo` `0.2.56` — Edits one game node...
 - `static Edits { get; } -> IReadOnlyList<GameNodeEditInfo>` `0.2.56` — Every edit of a game node (all mods, files and code) with its state.
+- `static For(GameTreeContext context) -> GameTreeLayout` `1.0.0` — Returns the pre-world layout reader and writer bound to `context` inside `Mod.OnGameTree`.
 - `static GameRequest(EntityId player, int op, uint node = 0) -> bool` — Asks the game's input handler to unlock (0) / unlearn (1) a node or reset the tree (2) for a clientless server-world...
+- `static GetPool(string poolId) -> GameSkillPool?` `1.0.0` — Looks up a defined named point pool by `poolId`, or null if absent.
 - `static Hide(params uint[] nodes) -> IReadOnlyList<GameNodeEditInfo>` `0.2.56` — Hides game nodes: they leave the tree the next world loads (the SKILLS page draws them no more, their links go).
 - `static PointsSpent(EntityId player) -> int?` — The game's own PointsSpent for a player's real components (the shadow table answers inside it).
+- `static PoolOf(uint nodeId) -> string?` `1.0.0` — Returns the named point pool id assigned to `nodeId`, or null when it uses vanilla game skill points.
+- `static PoolPoints(EntityId player, string poolId) -> GamePoolPoints?` `1.0.0` — Returns `player`'s current budget and spent points in `poolId`, or null when that pool is not defined.
+- `static Pools { get; } -> IReadOnlyList<GameSkillPool>` `1.0.0` — All currently defined named game-tree point pools.
 - `static Query(EntityId player, uint node) -> (bool Unlocked, bool Reachable)?` — The game's own IsUnlocked and Reachable for a node of a player (the shadow table answers inside them).
+- `static ReadBase() -> GameTreeSnapshot` `1.0.0` — Typed snapshot of the game's base skill tree (nodes with positions, links, roots, and on a client the SKILLS page...
+- `static RefreshPools(EntityId player = default(EntityId)) -> void` `1.0.0` — Recomputes named pool totals for `player` (or every in-game player when `EntityId.None`) and pushes updated totals...
+- `static RemovePool(string poolId) -> bool` `1.0.0` — Removes a named point pool definition.
 - `static Resource(int which, out string check) -> byte[]` — The resource kiln.skills serves (or would serve now): `which` 0 = expanded, 1 = the game's own, 2 = the copy path...
+- `static SetLabels(params GameTreeLabelEdit[] labels) -> int` `1.0.0` — Sets SKILLS page spec label edits and additions from code for the calling mod (replaces earlier code labels of the...
+- `static SetNodePool(uint nodeId, string? poolId) -> void` `1.0.0` — Assigns a game-tree node (game's own or Kiln/shadow) to a named point pool from code, overriding any file-level...
 - `static SetShadowLevels(EntityId player, IReadOnlyDictionary<uint, int> levels) -> void` — Replaces a player's shadow levels (tick thread).
 - `static ShadowEffects(EntityId player) -> IReadOnlyList<(uint Node, int Level, EntityId Impact)>` — The effect entities Kiln runs for a player's shadow nodes.
 - `static ShadowLevel { get; } -> int` — The shadow table is on (nodes past the game's 256-node / 100-level caps work): 1 server side, 2 with the client's...
 - `static ShadowLevels(EntityId player, int world = 0) -> IReadOnlyDictionary<uint, int>` — A player's shadow levels (server world: world 0; a joined client's local player: world 2).
 - `static ShadowNodes { get; } -> IReadOnlySet<uint>` — Ids of nodes using shadow storage, including entries that may have indices below 256.
 - `static Status { get; } -> GameTreeStatus?` — What kiln.skills does with the game's tree right now; null when kiln.skills is not on this build or does not answer.
+
+## GameTreeLabelEdit `1.0.0` — An edit of one of the game's SKILLS page spec labels, or a new label for a mod section (kiln#283, kiln#389).
+- `GameTreeLabelEdit()` — An empty label edit; set `GameTreeLabelEdit.Label` (to edit a game label) or `GameTreeLabelEdit.Text` and...
+- `Class { get; set; } -> string?` — `"Warrior"`, `"Mage"`, `"Ranger"`, or `"Neutral"` (copies that class's label colour).
+- `Color { get; set; } -> Color?` — Label colour override (`#rrggbb` or `#rrggbbaa`).
+- `Direction { get; set; } -> int?` — Whole degrees around the tree's centre (`0..359`).
+- `Distance { get; set; } -> float?` — Distance from the tree's centre ring (canvas units).
+- `static ForGameLabel(Guid labelGuid) -> GameTreeLabelEdit` — Creates an edit targeting one of the game's own spec labels by its LocaTagReference GUID.
+- `static ForGameLabel(uint tagId) -> GameTreeLabelEdit` — Creates an edit targeting one of the game's own spec labels by its 32-bit loca tag id.
+- `Hidden { get; set; } -> bool?` — True to hide a game label; false to show it again.
+- `Intensity { get; set; } -> float?` — Label colour intensity (the game's labels use 0.7 and 1).
+- `Label { get; set; } -> string?` — The game label to edit (`"0x<tag id>"` or its GUID); null for a new label.
+- `LocalizedText { get; set; } -> IReadOnlyDictionary<string, string>?` — Per-language texts (`"*"`, `"en"`, `"de"`, ...).
+- `Name { get; set; } -> string?` — Key of a new label in its mod (1..96 characters; default: `GameTreeLabelEdit.Text`).
+- `static NewLabel(string name, string text, (float X, float Y) position) -> GameTreeLabelEdit` — Creates a new spec label for a mod section at `position` (canvas units).
+- `Position { get; set; } -> (float X, float Y)?` — Canvas position `(x, y)` in the game's tree units (mutually exclusive with...
+- `Primary { get; set; } -> bool?` — Whether the label uses the page's primary fade timer.
+- `Text { get; set; } -> string?` — Text shown for all languages (mutually exclusive with `GameTreeLabelEdit.LocalizedText`).
+
+## GameTreeLayout `1.0.0` — Pre-world layout reader and writer for `Mod.OnGameTree`, obtained via `GameTree.For`.
+- `AppliedEdits { get; } -> IReadOnlyList<GameNodeEditInfo>` — Edits submitted through this layout context so far.
+- `AppliedLabels { get; } -> IReadOnlyList<GameTreeLabelEdit>` — Label edits submitted through this layout context so far.
+- `Base { get; } -> GameTreeSnapshot` — The base skill tree as ShroudForge, EML, and other loaders left it before Kiln's edits.
+- `Edit(params GameNodeEdit[] edits) -> IReadOnlyList<GameNodeEditInfo>` — Submits in-place edits of existing game nodes (not cached across starts: computed fresh each start from the live...
+- `Move(uint nodeId, float dx, float dy) -> GameNodeEditInfo` — Offsets the canvas position of an existing game node by `(dx, dy)`.
+- `SetLabels(params GameTreeLabelEdit[] labels) -> int` — Sets SKILLS page spec label edits and additions for this mod (replaces earlier code labels of this mod).
+- `SetPosition(uint nodeId, float x, float y) -> GameNodeEditInfo` — Sets the canvas position of an existing game node (refused if this mod's own `skills/*.json` edits that node).
+
+## GameTreeLinkSnapshot `1.0.0` — One link between two nodes in the base skill tree.
+- `GameTreeLinkSnapshot()`
+- `GameTreeLinkSnapshot(uint Id, uint From, uint To, bool Bidirectional)`
+- `Bidirectional { get; init; } -> bool` — Whether the link is marked bidirectional in the resource.
+- `From { get; init; } -> uint` — Source node id.
+- `Id { get; init; } -> uint` — The 32-bit link id.
+- `To { get; init; } -> uint` — Target node id.
+
+## GameTreeNodeSnapshot `1.0.0` — One node of the game's base skill tree (as ShroudForge, EML, and other loaders left it before Kiln's own additions and edits), returned by `GameTree.ReadBase` and...
+- `GameTreeNodeSnapshot(int Index, uint Id, string Type, string Class, int Cost, int MaxLevel, int LevelIndex, (float X, float Y) Position, uint NameTag, uint DescriptionTag, bool IsRoot, IReadOnlyList<uint> Incoming, IReadOnlyList<uint> Outgoing)`
+- `Class { get; init; } -> string` — `"Warrior"`, `"Mage"`, `"Ranger"`, or `"Neutral"`.
+- `Cost { get; init; } -> int` — Skill point cost per level.
+- `DescriptionTag { get; init; } -> uint` — LocaTagId of the node's description.
+- `DisplayName { get; } -> string` — Display name of the node; never null or empty.
+- `DisplayNameSource { get; } -> DisplayNameSource` — Where `GameTreeNodeSnapshot.DisplayName` came from.
+- `Id { get; init; } -> uint` — The 32-bit node id (`SkillNodeId`).
+- `Incoming { get; init; } -> IReadOnlyList<uint>` — Node ids linked into this node.
+- `Index { get; init; } -> int` — Zero-based index in the base resource.
+- `IsRoot { get; init; } -> bool` — True when `Type` is `"Root"` (a starting point of the tree).
+- `LevelIndex { get; init; } -> int` — Level slot index (0..99) when `MaxLevel` > 0, else -1.
+- `MaxLevel { get; init; } -> int` — 0 for a single-unlock node, or 1..7 for leveled nodes.
+- `NameTag { get; init; } -> uint` — LocaTagId of the node's display name.
+- `Outgoing { get; init; } -> IReadOnlyList<uint>` — Node ids linked out of this node.
+- `Position { get; init; } -> (float X, float Y)` — Canvas coordinates `(X, Y)` in the game's tree units.
+- `Type { get; init; } -> string` — `"Root"`, `"Attribute"`, `"ActiveSkill"`, or `"PassiveSkill"`.
+
+## GameTreeSnapshot `1.0.0` — Typed snapshot of the game's base skill tree (nodes with positions, links, roots/start points, and on a client the SKILLS page class labels) as ShroudForge and other...
+- `FindNode(uint id) -> GameTreeNodeSnapshot?` — Looks up a node by its 32-bit id; null when absent.
+- `Labels { get; } -> IReadOnlyList<SkillTreeCanvasLabel>` — SKILLS page class/spec labels currently loaded on a client (empty on a dedicated server or before the UI bundle loads).
+- `Links { get; } -> IReadOnlyList<GameTreeLinkSnapshot>` — All links in the base resource.
+- `Nodes { get; } -> IReadOnlyList<GameTreeNodeSnapshot>` — All nodes in index order.
+- `Roots { get; } -> IReadOnlyList<uint>` — Node ids of all root (start-point) nodes in the base tree.
 
 ## GameTreeStatus — What kiln.skills does with the game's own tree right now.
 - `GameTreeStatus(bool TreeExpansion, bool LoginGuard, bool GameFunctions, bool NodeTexts, int GameNodes, int GameLinks, int GameLevelMax, int Nodes, int Links, int AddedNodes, int AddedLinks, int FreeNodes, int FreeLevelSlots, int Defined, int Refused, int Pending, int WorldsServed, int Builds, ulong Refunded, string Reason, int ShadowNodes = 0, int ShadowLevel = 0)`

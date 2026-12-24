@@ -55,6 +55,7 @@ public static unsafe partial class Markers
         if (marker.Follow is { IsDisposed: true }) throw new ArgumentException("the marker's Follow lease was disposed", nameof(marker));
         var t = MarkersNative.T;
         if (!Bind(t, nameof(Send), Assembly.GetCallingAssembly(), out var owner, out var refusal)) return refusal!;
+        marker = MarkerScale.NormalizeSpec(marker, "Markers.Send", owner, ModContext.ModOfOwner(owner)?.Id);
         var key = Encoding.UTF8.GetBytes(marker.Id);
         var text = Encoding.UTF8.GetBytes(marker.Text);
         MarkersNative.Result r = default;

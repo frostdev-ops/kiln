@@ -1,0 +1,50 @@
+{
+  "format": 1,
+  "side": "client",
+  "extends": "server.d/world-calls.json",
+  "comment": "Game functions other loaders' mods call or hook, for kiln.gate.functions. Found on client 27410447 and server 27410843.",
+  "symbols": {
+    "markers/TypeFilterSet": {
+      "comment": "Shows or hides one marker type on the map (the map filter's own switch). Client-only (sole caller is ui/GameCommandDispatch on clientMain; the server binary has no caller).",
+      "find": [
+        {
+          "pattern": "85 D2 0F 84 ?? ?? ?? ?? 89 54 24 10 53 48 83 EC 20"
+        }
+      ]
+    },
+    "world/ServerCursorSystem": {
+      "comment": "ECS system that only the world's host runs each tick; takes the standard system context in rcx and returns void.",
+      "find": [
+        {
+          "pattern": "40 55 41 54 48 8D AC 24 C8 E6 FF FF B8 38 1A 00 00"
+        }
+      ]
+    },
+    "players/EquipmentVisibility": {
+      "comment": "Returns how an equipment slot is shown on a character (1 = hidden). Sole caller 0x38dc9d is an ECS system (jobWorker). The server binary has identical code with no caller.",
+      "find": [
+        {
+          "pattern": "4C 8B 49 30 4C 8D 81 C8 20 00 00 4D 85 C9 75 ?? 48 8D 05 ?? ?? ?? ?? 0F B6 00 C0 E8 06"
+        }
+      ]
+    },
+    "@vfx/FxPlay.call": {
+      "comment": "Starts an effect by its guid at a transform ({s64 x, y, z in 32.32 metres, f32 rotation[4], f32 scale[3]}) and returns its handle, 0 when it didn't start. Separate equal body from the attached-VFX sibling (no cross-function ICF). Game callers are ECS programs (jobWorker).",
+      "find": [
+        {
+          "pattern": "E8 {vfx/FxPlay:rel32} 41 89 85 CC 10 00 00 41 8B 95 CC 10 00 00"
+        }
+      ]
+    },
+    "@vfx/FxMove.call": {
+      "comment": "Moves a running effect to a transform (same layout as vfx.fxPlay). Handle 0 does nothing. Separate equal body from an unused duplicate (no cross-function ICF). Game callers are ECS programs (jobWorker).",
+      "find": [
+        {
+          "pattern": "E8 {vfx/FxMove:rel32} 41 8B 95 CC 10 00 00 41 0F 28 DD"
+        }
+      ]
+    }
+  },
+  "constants": {},
+  "features": {}
+}

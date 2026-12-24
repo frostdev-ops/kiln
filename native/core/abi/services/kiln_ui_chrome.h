@@ -196,12 +196,19 @@ typedef struct KilnUiChromeApi {
      *   anchor even after a move. Clear the output fields before calling. A zero applied_scale means no measurement.
      *   A malformed placement leaves the original geometry in effect. Inside a frame callback. */
     void(KILN_CALL* hud_layout)(uint32_t anchor, const KilnUiChromeLine* lines, uint32_t count, KilnUiChromeHudLayout* layout);
+    /* Since 1.0: as hud_layout, stepping aside from the visible panel rectangles in overlay pixels for just this call.
+     *   The borrowed array is not retained. Keeps layout->original unmodified while writing the drawn bounds to
+     *   layout->rect. An empty list of panels has the exact behavior of hud_layout. Inside a frame callback. */
+    void(KILN_CALL* hud_layout_avoiding)(uint32_t anchor, const KilnUiChromeLine* lines, uint32_t count,
+                                         KilnUiChromeHudLayout* layout, const KilnUiRect* panels, uint32_t panel_count);
 } KilnUiChromeApi;
 
 #ifdef __cplusplus
 static_assert(sizeof(KilnUiChromeHudLayout) == 64, "KilnUiChromeHudLayout is 64 bytes");
 static_assert(offsetof(KilnUiChromeHudLayout, rect) == 24, "KilnUiChromeHudLayout output offset");
 static_assert(offsetof(KilnUiChromeApi, toasts_avoiding) == 64, "kiln.ui.chrome v1 prefix");
+static_assert(offsetof(KilnUiChromeApi, hud_layout_avoiding) == 80, "kiln.ui.chrome hud_layout_avoiding offset");
+static_assert(sizeof(KilnUiChromeApi) == 88, "KilnUiChromeApi is 88 bytes");
 static_assert(sizeof(KilnUiChromeWindow) == 56, "KilnUiChromeWindow is 56 bytes");
 static_assert(sizeof(KilnUiChromeToast) == 96, "KilnUiChromeToast is 96 bytes");
 static_assert(offsetof(KilnUiChromeToast, flags) == 84, "KilnUiChromeToast.flags is where reserved[0] was");

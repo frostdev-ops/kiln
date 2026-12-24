@@ -102,8 +102,7 @@
           "cadence": "step",
           "doc": "Building fly mode outside bases (kiln.rules FLY_ANYWHERE).",
           "joinedClient": "serverOnly",
-          "state": "unproven",
-          "reason": "use Rules.Apply: direct Gate writes bypass Rules.Of(player), Rules.Policy and client sync, and are overwritten whenever Rules.Apply updates the player's rules"
+          "state": "proven"
         },
         "buildOutsideBases": {
           "type": "bool",
@@ -114,8 +113,7 @@
           "cadence": "step",
           "doc": "Build outside a base's zone (BUILD_OUTSIDE_BASES).",
           "joinedClient": "serverOnly",
-          "state": "unproven",
-          "reason": "use Rules.Apply: direct Gate writes bypass Rules.Of(player), Rules.Policy and client sync, and are overwritten whenever Rules.Apply updates the player's rules"
+          "state": "proven"
         },
         "ignoreNoBuildZones": {
           "type": "bool",
@@ -126,8 +124,7 @@
           "cadence": "step",
           "doc": "Build in no-build zones (IGNORE_NO_BUILD_ZONES).",
           "joinedClient": "serverOnly",
-          "state": "unproven",
-          "reason": "use Rules.Apply: direct Gate writes bypass Rules.Of(player), Rules.Policy and client sync, and are overwritten whenever Rules.Apply updates the player's rules"
+          "state": "proven"
         },
         "ignoreEnemies": {
           "type": "bool",
@@ -138,8 +135,7 @@
           "cadence": "step",
           "doc": "Build with enemies nearby (IGNORE_ENEMIES).",
           "joinedClient": "serverOnly",
-          "state": "unproven",
-          "reason": "use Rules.Apply: direct Gate writes bypass Rules.Of(player), Rules.Policy and client sync, and are overwritten whenever Rules.Apply updates the player's rules"
+          "state": "proven"
         },
         "ignoreShroud": {
           "type": "bool",
@@ -150,8 +146,7 @@
           "cadence": "step",
           "doc": "Build inside the Shroud (IGNORE_SHROUD).",
           "joinedClient": "serverOnly",
-          "state": "unproven",
-          "reason": "use Rules.Apply: direct Gate writes bypass Rules.Of(player), Rules.Policy and client sync, and are overwritten whenever Rules.Apply updates the player's rules"
+          "state": "proven"
         },
         "ignoreBasePermissions": {
           "type": "bool",
@@ -162,8 +157,7 @@
           "cadence": "step",
           "doc": "Build in other players' bases (IGNORE_BASE_PERMISSIONS).",
           "joinedClient": "serverOnly",
-          "state": "unproven",
-          "reason": "use Rules.Apply: direct Gate writes bypass Rules.Of(player), Rules.Policy and client sync, and are overwritten whenever Rules.Apply updates the player's rules"
+          "state": "proven"
         },
         "ignoreTooFar": {
           "type": "bool",
@@ -174,8 +168,7 @@
           "cadence": "step",
           "doc": "Build farther away than the game's reach (IGNORE_TOO_FAR, the cursor's \"too far\").",
           "joinedClient": "serverOnly",
-          "state": "unproven",
-          "reason": "use Rules.Apply: direct Gate writes bypass Rules.Of(player), Rules.Policy and client sync, and are overwritten whenever Rules.Apply updates the player's rules"
+          "state": "proven"
         },
         "ignoreOccupied": {
           "type": "bool",
@@ -186,8 +179,7 @@
           "cadence": "step",
           "doc": "Place where something already is (IGNORE_OCCUPIED, the cursor's \"not enough free space\").",
           "joinedClient": "serverOnly",
-          "state": "unproven",
-          "reason": "use Rules.Apply: direct Gate writes bypass Rules.Of(player), Rules.Policy and client sync, and are overwritten whenever Rules.Apply updates the player's rules"
+          "state": "proven"
         },
         "ignoreSurfaceAngle": {
           "type": "bool",
@@ -198,8 +190,7 @@
           "cadence": "step",
           "doc": "Place on surfaces of any angle (IGNORE_SURFACE_ANGLE, the cursor's \"surface angle not suitable\").",
           "joinedClient": "serverOnly",
-          "state": "unproven",
-          "reason": "use Rules.Apply: direct Gate writes bypass Rules.Of(player), Rules.Policy and client sync, and are overwritten whenever Rules.Apply updates the player's rules"
+          "state": "proven"
         },
         "ignoreTerrainMaterial": {
           "type": "bool",
@@ -210,8 +201,7 @@
           "cadence": "step",
           "doc": "Place on any terrain material (IGNORE_TERRAIN_MATERIAL, the cursor's \"terrain material unsuited\").",
           "joinedClient": "serverOnly",
-          "state": "unproven",
-          "reason": "use Rules.Apply: direct Gate writes bypass Rules.Of(player), Rules.Policy and client sync, and are overwritten whenever Rules.Apply updates the player's rules"
+          "state": "proven"
         },
         "ignoreWater": {
           "type": "bool",
@@ -222,8 +212,7 @@
           "cadence": "step",
           "doc": "Build in water (IGNORE_WATER, the cursor's \"cannot be placed in water\").",
           "joinedClient": "serverOnly",
-          "state": "unproven",
-          "reason": "use Rules.Apply: direct Gate writes bypass Rules.Of(player), Rules.Policy and client sync, and are overwritten whenever Rules.Apply updates the player's rules"
+          "state": "proven"
         },
         "shroudFreeze": {
           "type": "bool",
@@ -234,8 +223,7 @@
           "cadence": "step",
           "doc": "The Shroud timer does not drain and the Shroud cannot kill (SHROUD_FREEZE).",
           "joinedClient": "serverOnly",
-          "state": "unproven",
-          "reason": "use Rules.Apply: direct Gate writes bypass Rules.Of(player), Rules.Policy and client sync, and are overwritten whenever Rules.Apply updates the player's rules"
+          "state": "proven"
         },
         "glideUnlimited": {
           "type": "bool",
@@ -246,8 +234,7 @@
           "cadence": "step",
           "doc": "Gliding costs no stamina (GLIDE_UNLIMITED).",
           "joinedClient": "serverOnly",
-          "state": "unproven",
-          "reason": "use Rules.Apply: direct Gate writes bypass Rules.Of(player), Rules.Policy and client sync, and are overwritten whenever Rules.Apply updates the player's rules"
+          "state": "proven"
         },
         "glideBoost": {
           "type": "bool",
@@ -258,8 +245,7 @@
           "cadence": "step",
           "doc": "Gliding like a plane (GLIDE_BOOST).",
           "joinedClient": "serverOnly",
-          "state": "unproven",
-          "reason": "use Rules.Apply: direct Gate writes bypass Rules.Of(player), Rules.Policy and client sync, and are overwritten whenever Rules.Apply updates the player's rules"
+          "state": "proven"
         },
         "glideSteer": {
           "type": "bool",
@@ -270,8 +256,7 @@
           "cadence": "step",
           "doc": "The glider's pitch is steered (GLIDE_STEER).",
           "joinedClient": "serverOnly",
-          "state": "unproven",
-          "reason": "use Rules.Apply: direct Gate writes bypass Rules.Of(player), Rules.Policy and client sync, and are overwritten whenever Rules.Apply updates the player's rules"
+          "state": "proven"
         },
         "noGlider": {
           "type": "bool",
@@ -282,8 +267,7 @@
           "cadence": "step",
           "doc": "The glider cannot be opened (NO_GLIDER). Since 0.2.0-dev.32.12.",
           "joinedClient": "serverOnly",
-          "state": "unproven",
-          "reason": "use Rules.Apply: direct Gate writes bypass Rules.Of(player), Rules.Policy and client sync, and are overwritten whenever Rules.Apply updates the player's rules"
+          "state": "proven"
         },
         "freeCrafting": {
           "type": "bool",
@@ -294,8 +278,7 @@
           "cadence": "step",
           "doc": "Crafting pays nothing (FREE_CRAFTING).",
           "joinedClient": "serverOnly",
-          "state": "unproven",
-          "reason": "use Rules.Apply: direct Gate writes bypass Rules.Of(player), Rules.Policy and client sync, and are overwritten whenever Rules.Apply updates the player's rules"
+          "state": "proven"
         },
         "keepConsumables": {
           "type": "bool",
@@ -306,8 +289,7 @@
           "cadence": "step",
           "doc": "Arrows, thrown items, food and potions are not used up (KEEP_CONSUMABLES).",
           "joinedClient": "serverOnly",
-          "state": "unproven",
-          "reason": "use Rules.Apply: direct Gate writes bypass Rules.Of(player), Rules.Policy and client sync, and are overwritten whenever Rules.Apply updates the player's rules"
+          "state": "proven"
         },
         "flight": {
           "type": "bool",
@@ -329,8 +311,7 @@
           "cadence": "step",
           "doc": "The character moves through terrain, blocks and props (NOCLIP).",
           "joinedClient": "serverOnly",
-          "state": "unproven",
-          "reason": "use Rules.Apply: direct Gate writes bypass Rules.Of(player), Rules.Policy and client sync, and are overwritten whenever Rules.Apply updates the player's rules"
+          "state": "proven"
         },
         "buildCost": {
           "type": "float",
@@ -345,8 +326,7 @@
           "cadence": "step",
           "doc": "x what placing takes (1 = the game's; 0 = free).",
           "joinedClient": "serverOnly",
-          "state": "unproven",
-          "reason": "use Rules.Apply: direct Gate writes bypass Rules.Of(player), Rules.Policy and client sync, and are overwritten whenever Rules.Apply updates the player's rules"
+          "state": "proven"
         },
         "buildRefund": {
           "type": "float",
@@ -361,8 +341,7 @@
           "cadence": "step",
           "doc": "x what dismantling gives back (1 = the game's).",
           "joinedClient": "serverOnly",
-          "state": "unproven",
-          "reason": "use Rules.Apply: direct Gate writes bypass Rules.Of(player), Rules.Policy and client sync, and are overwritten whenever Rules.Apply updates the player's rules"
+          "state": "proven"
         },
         "digDamage": {
           "type": "float",
@@ -377,8 +356,7 @@
           "cadence": "step",
           "doc": "x the damage a player's tools deal to terrain and blocks (1 = the game's).",
           "joinedClient": "serverOnly",
-          "state": "unproven",
-          "reason": "use Rules.Apply: direct Gate writes bypass Rules.Of(player), Rules.Policy and client sync, and are overwritten whenever Rules.Apply updates the player's rules"
+          "state": "proven"
         }
       }
     },

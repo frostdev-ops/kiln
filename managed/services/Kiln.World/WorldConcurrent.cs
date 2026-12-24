@@ -581,6 +581,20 @@ public static unsafe partial class WorldConcurrent
         return rc == Ok ? new(ReadStatus.Ok, new Guid(new ReadOnlySpan<byte>(guid, 16))) : new(StatusOf(rc, "WorldConcurrent.Template"), default);
     }
 
+    /// <summary>Whether <paramref name="entity"/> has the per-entity component <paramref name="componentHash"/>, read from
+    /// any thread under a Kiln service's own owner (since 1.0: <c>kiln.HasMovement</c> for hit and kill trigger target
+    /// filtering). Zero-capacity snapshot: copies nothing, answers <see cref="ReadStatus.Ok"/> when present and
+    /// <see cref="ReadStatus.Absent"/> when not.</summary>
+    internal static ReadStatus HasForService(ulong owner, ConcurrentEntity entity, uint componentHash)
+    {
+        var r = RefOf(entity);
+        var t = Members();
+        if (t == null) return ReadStatus.Unavailable;
+        uint required = 0;
+        var rc = t->Snapshot(owner, &r, componentHash, null, 0, &required);
+        return rc is Ok or BufferTooSmall ? ReadStatus.Ok : StatusOf(rc, "WorldConcurrent.Has");
+    }
+
     /// <summary>The fallback in one line: when the reads work here (<see cref="IsAvailable"/>) <paramref name="offTick"/>
     /// runs at once, in the task; otherwise <paramref name="onTick"/> runs through
     /// <see cref="KilnTaskContext.OnTick{T}(Func{T})"/>, on the task's tick world (<see cref="KilnTaskContext.TickWorld"/>:

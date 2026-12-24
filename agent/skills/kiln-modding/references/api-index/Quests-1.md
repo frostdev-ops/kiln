@@ -442,6 +442,10 @@ enum: Shared, Player, Personal
 - `Unlock { get; init; } -> KnowledgeQuery` — The requirement that unlocks the NPC.
 - `Unlocked { get; init; } -> bool?` — Whether the game's NPC registry says the NPC is unlocked; null when it is not known.
 - `Workshop { get; init; } -> uint` — The NPC's workshop id; 0 for none.
+- `WorkshopLabel { get; } -> string?` `1.0.0` — The NPC's profession / workshop label players see (such as `"Blacksmith"` or `"Baker"`), never empty when...
+- `WorkshopLabelIn(string? language) -> string?` `1.0.0` — The profession / workshop label in `language` (`"de-de"`; null or `""` for the game's text language), as...
+- `WorkshopLabelSource { get; } -> DisplayNameSource` `1.0.0` — Where `KnowledgeNpc.WorkshopLabel` comes from; `DisplayNameSource.Derived` when `KnowledgeNpc.WorkshopLabelTag` is 0...
+- `WorkshopLabelTag { get; init; } -> uint` `1.0.0` — The loca tag of the NPC's profession / workshop label (`NpcResource.workshopLabel`); 0 for none (or on an older...
 
 ## KnowledgeObjectFlags — What GameKnowledgeResource says about an id.
 enum: None, World, Player, Twin, Analytics, Experience, SkillPoints
@@ -477,3 +481,18 @@ enum: Grant, Revoke, Set
 - `Player { get; init; } -> EntityId` — The player entity the operation is for.
 - `Type { get; init; } -> KnowledgeType` — The knowledge object's type.
 - `Value { get; init; } -> uint` — The operation's value, as the game stores it; what it means follows `Type`.
+
+## KnowledgeQuery — A requirement exactly as the game stores it (KnowledgeQueryData): a knowledge object compared to a value, or a named query (`KnowledgeQueryType.Extern`).
+- `KnowledgeQuery()`
+- `KnowledgeQuery(uint Id, KnowledgeQueryType Type, KnowledgeCompare Compare, uint CompareValue, bool PlayerOnly = false)`
+- `Compare { get; init; } -> KnowledgeCompare` — How the object's value is compared with `CompareValue`.
+- `CompareValue { get; init; } -> uint` — The value to compare with.
+- `Deconstruct(out uint Id, out KnowledgeQueryType Type, out KnowledgeCompare Compare, out uint CompareValue, out bool PlayerOnly) -> void`
+- `Equals(KnowledgeQuery other) -> bool`
+- `Id { get; init; } -> uint` — The knowledge id to compare, or the named query's id when `Type` is `KnowledgeQueryType.Extern`.
+- `IsEmpty { get; } -> bool` — True when `Id` is 0: there is no requirement.
+- `static IsSet(uint id) -> KnowledgeQuery` — "this Bool knowledge is set".
+- `static operator !=(KnowledgeQuery left, KnowledgeQuery right) -> bool`
+- `static operator ==(KnowledgeQuery left, KnowledgeQuery right) -> bool`
+- `PlayerOnly { get; init; } -> bool` — Read the player's own object even in shared progression (the game's `isExplicitPlayerKnowledgeQuery`).
+- `Type { get; init; } -> KnowledgeQueryType` — The kind of requirement.

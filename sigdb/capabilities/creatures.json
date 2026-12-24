@@ -301,7 +301,9 @@
       "producer": "kiln.creatures",
       "class": 1,
       "api": [
-        "Creatures"
+        "Creatures",
+        "Creatures.MakeNoise",
+        "CreatureRef.LastNoise"
       ],
       "evidence": [
         "native/services/creatures/creatures.cpp:120-130"

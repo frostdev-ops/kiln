@@ -12,6 +12,8 @@ import {
   splitAddress, taskSaid, tokenNameOk, userNameOk, whenFull, whyKey,
   type ControlForm, type ControlLinked, type ControlProbe, type HostAudit, type HostListOp, type HostMod, type HostTask,
 } from "../src/pages/servers/controlApi";
+import { backupReason } from "../src/pages/servers/settingsWords";
+import { hasKey, setLanguage } from "../src/i18n";
 import { mockInvoke } from "../src/api/mock";
 
 const form = (over: Partial<ControlForm> = {}): ControlForm => ({ ...blankControlForm(), host: "srv1.example.com", secret: "pw", ...over });
@@ -320,4 +322,18 @@ test("the mock answers every list op as the port does: an object with the list u
     expect(list.length).toBeGreaterThan(0);
     for (const item of list) for (const k of PORT_FIELDS[op]) expect([op, k, k in item]).toEqual([op, k, true]);
   }
+});
+
+test("a backup's reason is said in words, and one an admin typed stays as it is", () => {
+  setLanguage("en");
+  const known = ["kiln", "kilnctl", "mods-off", "new-build", "missing-content", "replaced", "pre-restore", "manual", "launcher", "scheduled", "startup", "shutdown", "pre-update", "update", "import"];
+  for (const r of known) {
+    const said = backupReason(r);
+    expect(said).not.toBe("");
+    expect(hasKey(said)).toBe(false);
+    if (r !== "manual") expect(said).not.toBe(r);
+  }
+  expect(backupReason("pre-update")).toBe("before an update");
+  expect(backupReason("replaced")).toBe("before restore");
+  for (const typed of ["before-the-boss", "constructor", "toString"]) expect(backupReason(typed)).toBe(typed);
 });

@@ -4689,7 +4689,14 @@
         "downloaded": "{name} heruntergeladen",
         "deleteTitle": "Dieses Backup löschen?",
         "more": "Mehr zu {name}",
-        "failed": "Das Backup wurde nicht fertig"
+        "failed": "Das Backup wurde nicht fertig",
+        "reason": {
+          "scheduled": "nach Zeitplan",
+          "startup": "beim Serverstart",
+          "shutdown": "beim Serverstopp",
+          "update": "vor einem Update",
+          "import": "importiert"
+        }
       },
       "settings": {
         "title": "Einstellungen",

@@ -15,4 +15,9 @@ Kiln.RayBudgetUser.Refused.get -> int
 Kiln.RayBudgetUser.Time.get -> System.TimeSpan
 override Kiln.RayBudgetUsage.ToString() -> string!
 override Kiln.RayBudgetUser.ToString() -> string!
+const Kiln.Queries.MaxColliderExtent = 256 -> double
+static Kiln.Queries.CollidersInBox(Kiln.WorldPosition center, Kiln.WorldPosition halfExtents, Kiln.EntityId exclude = default(Kiln.EntityId), int max = 4096) -> Kiln.EntityQueryResult!
+static Kiln.Queries.CollidersInSphere(Kiln.WorldPosition center, double radius, Kiln.EntityId exclude = default(Kiln.EntityId), int max = 4096) -> Kiln.EntityQueryResult!
+static Kiln.Queries.PropsInBox(Kiln.WorldPosition center, Kiln.WorldPosition halfExtents, Kiln.EntityId exclude = default(Kiln.EntityId), int max = 4096) -> Kiln.EntityQueryResult!
+static Kiln.Queries.PropsInSphere(Kiln.WorldPosition center, double radius, Kiln.EntityId exclude = default(Kiln.EntityId), int max = 4096) -> Kiln.EntityQueryResult!
 static Kiln.Queries.RayUsage() -> Kiln.RayBudgetUsage?

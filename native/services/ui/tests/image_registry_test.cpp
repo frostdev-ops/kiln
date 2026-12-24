@@ -552,7 +552,8 @@ void threads() {
     });
     const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(20);
     size_t frames = 0;
-    while (frames < 2000 && std::chrono::steady_clock::now() < end) {
+    // On a busy machine 2000 frames can pass without a draw that meets a parked picture before the refiller does: go on.
+    while ((frames < 2000 || w.reg.stats().wakes == 0) && std::chrono::steady_clock::now() < end) {
         clock += 50;
         w.now = clock.load();
         std::vector<KilnHandle> draws;

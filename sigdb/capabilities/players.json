@@ -67,7 +67,7 @@
           "constants": [
             "players/attr.level"
           ],
-          "at": "native/services/players/progression.cpp:1248-1272"
+          "at": "native/services/players/progression.cpp:1280-1304"
         }
       ],
       "evidence": [
@@ -194,7 +194,7 @@
             "players/attr.level",
             "players/attr.xp"
           ],
-          "at": "native/services/players/progression.cpp:1248-1272"
+          "at": "native/services/players/progression.cpp:1280-1304"
         }
       ],
       "api": [
@@ -202,7 +202,7 @@
       ],
       "evidence": [
         "native/services/players/kiln_progression.h:41",
-        "native/services/players/progression.cpp:2081-2125"
+        "native/services/players/progression.cpp:2114-2158"
       ],
       "confidence": "checked"
     },
@@ -300,7 +300,7 @@
             "native/services/players/players.cpp:351 a BasicPlayerInfo entry is copied as 0xA0 bytes (info.stride must equal it)",
             "native/services/players/players.cpp:355 the entry names its entity at +0 (not info.handle)"
           ],
-          "at": "managed/services/Kiln.Skills/TreeNet.cs:269"
+          "at": "managed/services/Kiln.Skills/TreeNet.cs:302"
         }
       ],
       "api": [
@@ -317,7 +317,7 @@
         "native/plugins/emf/src/commands.cpp:721",
         "native/plugins/emf/src/api_net.cpp:314",
         "native/plugins/emf/src/net/net_service.cpp:270",
-        "managed/services/Kiln.Skills/TreeNet.cs:298"
+        "managed/services/Kiln.Skills/TreeNet.cs:331"
       ],
       "confidence": "checked",
       "note": "Split from players.admin 12-01 (owner: read vs write). kiln.players reports it on while the bit can be read and off with players.admin's reason otherwise; a build-record hold of this name turns it off while players.admin still reports the bit. The game's admin bit gives rights only through it: EMF's game_admin (its chat commands and the mod messages' from.admin, not the admins listed in emf_core.ini nor a hosting game's own player) and Kiln.Skills' /talents grant. Kiln.Chat's admin commands go by the user group's kick and ban right and permissions.json, not the bit. The read's layout is compiled in (the literals), so a port alone never turns this row on."
@@ -848,7 +848,7 @@
             "players/attr.pending",
             "players/attr.need"
           ],
-          "at": "native/services/players/progression.cpp:1248-1272"
+          "at": "native/services/players/progression.cpp:1280-1304"
         }
       ],
       "api": [
@@ -856,9 +856,9 @@
         "Progression.SetLevel"
       ],
       "evidence": [
-        "native/services/players/progression.cpp:2081-2085",
-        "native/services/players/progression.cpp:1248-1272",
-        "native/services/players/progression.cpp:955-1000"
+        "native/services/players/progression.cpp:2114-2118",
+        "native/services/players/progression.cpp:1280-1304",
+        "native/services/players/progression.cpp:975-1020"
       ],
       "confidence": "checked"
     },
@@ -894,7 +894,7 @@
         "Progression"
       ],
       "evidence": [
-        "native/services/players/progression.cpp:2104-2107",
+        "native/services/players/progression.cpp:2137-2140",
         "native/services/players/progression.cpp:298"
       ],
       "confidence": "checked"
@@ -1024,7 +1024,7 @@
         "Progression.SkillPoints"
       ],
       "evidence": [
-        "native/services/players/progression.cpp:2091-2103",
+        "native/services/players/progression.cpp:2124-2136",
         "native/services/players/progression.cpp:289"
       ],
       "confidence": "checked"
@@ -1058,7 +1058,7 @@
         "Progression.Skills"
       ],
       "evidence": [
-        "native/services/players/progression.cpp:2086-2090",
+        "native/services/players/progression.cpp:2119-2123",
         "native/services/players/progression.cpp:249"
       ],
       "confidence": "checked"
@@ -1123,8 +1123,8 @@
       "evidence": [
         "sigdb/symbols/server.d/progression.json:129-135",
         "sigdb/symbols/server.d/progression.json:300-308",
-        "native/services/players/progression.cpp:1550-1606",
-        "native/services/players/progression.cpp:2342-2345"
+        "native/services/players/progression.cpp:1583-1639",
+        "native/services/players/progression.cpp:2375-2378"
       ],
       "confidence": "checked",
       "note": "XPGainedEvent read by the host-only program kiln_players_xp_gained (kiln.world program_events); observe only"

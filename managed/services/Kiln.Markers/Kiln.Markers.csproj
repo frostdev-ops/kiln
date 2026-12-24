@@ -15,5 +15,8 @@
     <ProjectReference Include="../Kiln.Network/Kiln.Network.csproj" Private="false" />
     <ProjectReference Include="../Kiln.Client/Kiln.Client.csproj" Private="false" />
     <InternalsVisibleTo Include="Kiln.Markers.Tests" />
+    <!-- Kiln.Map: Kiln's own custom map pins draw as local Kiln markers without a mod on the stack -->
+    <InternalsVisibleTo Include="Kiln.Map" />
+    <InternalsVisibleTo Include="Kiln.Map.Tests" />
   </ItemGroup>
 </Project>

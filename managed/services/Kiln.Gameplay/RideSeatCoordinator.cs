@@ -521,6 +521,15 @@ internal sealed class RideSeatCoordinator(Action<string>? say = null, Action<Rid
         return null;
     }
 
+    /// <summary>True when a rider is currently boarding or seated on <paramref name="body"/>.</summary>
+    internal bool HasRider(EntityId body)
+    {
+        foreach (var entry in _rides.Values)
+            if (entry.Binding.Candidate.Body == body && entry.Status is RideStatus.Boarding or RideStatus.Active)
+                return true;
+        return false;
+    }
+
     internal RideSnapshot[] List() => [.. _rides.Values.Select(e => e.Snapshot).OrderBy(x => x.Id.Sequence)];
     internal bool HasOwner(ulong owner) => _ownerCounts.TryGetValue(owner, out var count) && count > 0;
 

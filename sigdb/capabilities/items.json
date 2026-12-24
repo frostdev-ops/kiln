@@ -4105,7 +4105,7 @@
         {
           "symbol": "SimStep",
           "mode": "steer",
-          "at": "native/services/markers/surfaces.cpp:694"
+          "at": "native/services/markers/surfaces.cpp:695"
         }
       ],
       "writes": [
@@ -4129,17 +4129,17 @@
           "literals": [
             "native/services/markers/map_list.h:29-36 the row's field widths Kiln writes (x and y f64 at +position, z f64, type u32, visibility u8)"
           ],
-          "at": "native/services/markers/surfaces.cpp:650-668"
+          "at": "native/services/markers/surfaces.cpp:651-669"
         }
       ],
       "api": [
         "Markers"
       ],
       "evidence": [
-        "native/services/markers/surfaces.cpp:608-613",
-        "native/services/markers/surfaces.cpp:650-681",
-        "native/services/markers/surfaces.cpp:683-702",
-        "native/services/markers/surfaces.cpp:300-312"
+        "native/services/markers/surfaces.cpp:609-614",
+        "native/services/markers/surfaces.cpp:651-682",
+        "native/services/markers/surfaces.cpp:684-703",
+        "native/services/markers/surfaces.cpp:301-313"
       ],
       "confidence": "checked",
       "note": "The SimStep link calls the step through and then, for the client world on its own thread, rewrites Kiln's kept rows into the game's map list (the layout from markers.client_map's constants): the link exists to write, so it is a steer with a layout-dependent write, not an observer. Installed only when markers.client_map's guards hold and the client Post is Kiln's."

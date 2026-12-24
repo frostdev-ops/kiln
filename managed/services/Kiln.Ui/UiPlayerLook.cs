@@ -25,10 +25,11 @@ namespace Kiln;
 /// "Controller rumble", the game's vibration sounds turned into controller rumble by Kiln.Audio; off by default, as in the game
 /// on PC) and <paramref name="RumbleStrength"/> (<c>rumble_strength</c>: 0 to 2, 1 as the game's sounds ask), handed to
 /// kiln.ui.input (set_game_rumble). <paramref name="RumbleQuietMs"/> is the silence a sound container needs before
-/// Kiln.Audio will start another pulse.</summary>
+/// Kiln.Audio will start another pulse. <paramref name="EquipmentManager"/> (<c>equipment_manager</c>, off by default): mods'
+/// equipment slots on a screen of their own instead of the panel on the Character page (kiln#408).</summary>
 internal sealed record LookSettings(string Look, string Theme, float Background, float Opacity, float Scale, string Language = KilnText.Auto,
     float TextScale = 1f, bool Sounds = true, bool ReducedMotion = false, string Glyphs = "auto", bool KilnMenusAndNotices = true,
-    bool Rumble = false, float RumbleStrength = 1f, int RumbleQuietMs = 300)
+    bool Rumble = false, float RumbleStrength = 1f, int RumbleQuietMs = 300, bool EquipmentManager = false)
 {
     public static readonly LookSettings Default = new("game", "", 0.55f, 1f, 1f);
     public static readonly string[] Looks = ["game", "translucent", "kiln", "theme"];
@@ -218,7 +219,7 @@ internal static unsafe class PlayerLook
             return new LookSettings(look, Str("theme", "").Trim(), Num("background", d.Background), Num("opacity", d.Opacity), Num("scale", d.Scale),
                 Str("language", KilnText.Auto), Num("text_scale", d.TextScale), Bool("sounds", d.Sounds), Bool("reduced_motion", d.ReducedMotion),
                 Str("glyphs", d.Glyphs), Bool("kilnMenusAndNotices", d.KilnMenusAndNotices), Bool("rumble", d.Rumble),
-                Num("rumble_strength", d.RumbleStrength), Int("rumble_quiet_ms", d.RumbleQuietMs)).Clamped();
+                Num("rumble_strength", d.RumbleStrength), Int("rumble_quiet_ms", d.RumbleQuietMs), Bool("equipment_manager", d.EquipmentManager)).Clamped();
         }
         catch (JsonException e)
         {
@@ -264,9 +265,17 @@ internal static unsafe class PlayerLook
         var g = s.GlyphFamily;
         if (g != _glyphsTold && UiWidgets.SetGlyphs(g)) _glyphsTold = g;
         ApplyRumble(s);
+        if (Interlocked.Exchange(ref _equipmentManager, s.EquipmentManager ? 1 : 0) == (s.EquipmentManager ? 1 : 0)) return;
+        try { EquipmentManagerChanged?.Invoke(); }
+        catch (Exception e) { UiEngine.Log(LogLevel.Warn, "Equipment Manager setting: " + e.Message); }
     }
 
     private static UiGlyphFamily _glyphsTold = UiGlyphFamily.Auto;
+    private static int _equipmentManager;
+
+    /// <summary>The player switched the Equipment Manager on or off (<see cref="LookSettings.EquipmentManager"/>): Kiln.Map's
+    /// MenuRoutes starts or stops it. Raised on the thread that applied the setting.</summary>
+    internal static event Action? EquipmentManagerChanged;
 
     /// <summary>The player's "Controller rumble" to kiln.ui.input (set_game_rumble; it starts off), told when it differs from
     /// what kiln.ui.input was last told; then <see cref="RumbleChanged"/> (Kiln.Audio's mapping of the game's vibration sounds
@@ -404,6 +413,7 @@ internal static unsafe class PlayerLook
         var extra = new (string Key, string Json, bool IsDefault)[]
         {
             ("text_scale", Num(s.TextScale), s.TextScale == d.TextScale), ("sounds", s.Sounds ? "true" : "false", s.Sounds == d.Sounds),
+            ("equipment_manager", s.EquipmentManager ? "true" : "false", s.EquipmentManager == d.EquipmentManager),
             ("reduced_motion", s.ReducedMotion ? "true" : "false", s.ReducedMotion == d.ReducedMotion),
             ("glyphs", ShroudForgePackages.Quote(s.Glyphs), s.Glyphs == d.Glyphs),
             ("kilnMenusAndNotices", s.KilnMenusAndNotices ? "true" : "false", s.KilnMenusAndNotices == d.KilnMenusAndNotices),

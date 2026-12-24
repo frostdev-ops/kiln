@@ -222,6 +222,7 @@ public static unsafe partial class Markers
             ShowDistance = (r->Appearance & 1) != 0,
             Bar = (r->Appearance & 2) != 0 ? r->Bar : null,
             Shape = (r->Appearance & 4) != 0 ? (MarkerShape)r->Shape : null,
+            Scale = (r->Appearance & 16) != 0 ? r->Scale : null,
         };
         return new MarkerInfo
         {

@@ -1559,12 +1559,78 @@ internal static partial class NpcCompiler
             throw new BlockError(ctx.Block, "talk", "an NPC's native dialogue must belong to this mod; another mod's dialogue is not supported by the startup build");
         var dialogue = n.Talk?.Id ?? (n.TalkName is { } talkName ? QuestCompiler.NpcDialogue(ctx, talkName) : null);
 
-        // the vendor: recipes at the body's workshop
+        // Resolve roster workshop, profession label, menu and placement preview before lowering vendor recipes or writing the boot file.
+        var roster = n.Roster;
+        var ownWorkshop = roster?.OwnWorkshop == true;
+        Guid? workshopGuid = null;
+        uint workshopId = 0;
+        uint workshopLabelTag = 0;
+        string? workshopStation = null;
+        string? workshopMenu = null;
+        string? summonItemName = null;
+        StationMenuCompiler.Station? menuStation = null;
+        StationMenuCompiler.Menu? tabs = null;
+        IReadOnlyList<KeyValuePair<string, string>>? professionEntries = null;
+        (string Cursor, string CursorSkinned)? previewRefs = null;
+        if (roster != null)
+        {
+            if (body.Block.Tool == null)
+                throw new BlockError(ctx.Block, "roster", $"the body {body.Block.Template} has no summon tool Kiln knows to start from: a roster NPC needs one");
+            if (roster.RoamingRange is < 0 or > 200)
+                throw new BlockError(ctx.Block, "roster.roamingRange", $"{roster.RoamingRange} is outside 0..200");
+            if (ownWorkshop && roster.Workshop != null)
+                throw new BlockError(ctx.Block, "roster.workshop", "choose either roster.ownWorkshop or roster.workshop, not both");
+            if (!ownWorkshop && roster.Menu != null)
+                throw new BlockError(ctx.Block, "roster.menu", "roster.menu is for a villager with a workshop of its own (roster.ownWorkshop: true)");
+            if (roster.Profession is { } prof)
+            {
+                try { professionEntries = StationMenuCompiler.Text(prof, "roster.profession"); }
+                catch (StationMenuCompiler.MenuError e) { throw new BlockError(ctx.Block, e.Field, e.Message); }
+            }
+            if (roster.PreviewModel is { } pm) previewRefs = ResolvePreviewModel(ctx, pm, "roster.previewModel");
+            if (ownWorkshop)
+            {
+                var g = BlockIds.Derive(mod, "npc-workshop", key);
+                workshopGuid = g;
+                workshopId = BlockIds.Fnv(g);
+                workshopStation = $"workshop:{g}";
+                summonItemName = $"{mod}.{key}.tool";
+                var fallbackMenu = body.Block.Workshop ?? Bodies.Fisher.Workshop!;
+                var menuBlock = roster.Menu != null ? ctx.Part(roster.Menu, "roster.menu") : null;
+                var (shownMenu, shownMenuId) = Compiler.ResolveMenuWorkshop(ctx, menuBlock, fallbackMenu, "roster.menu");
+                workshopMenu = shownMenu;
+                workshopLabelTag = professionEntries != null
+                    ? BlockIds.Fnv(BlockIds.Derive(mod, "npcworkshoplabel", key))
+                    : BlockIds.Fnv(BlockIds.Derive(mod, "npcname", key));
+                menuStation = new StationMenuCompiler.Station(mod, key, g, workshopId, shownMenuId, Own: true);
+                tabs = menuBlock?.Tabs is { } authoredTabs ? Compiler.CheckStationTabs(ctx, menuStation, authoredTabs, "roster.menu", isNpc: true) : null;
+            }
+            else
+            {
+                var gameWs = roster.Workshop ?? body.Block.Workshop;
+                if (gameWs != null)
+                {
+                    workshopId = Compiler.ParseWorkshopHex(ctx, gameWs, roster.Workshop != null ? "roster.workshop" : "body.workshop");
+                    workshopStation = gameWs;
+                }
+                if (professionEntries != null)
+                    workshopLabelTag = BlockIds.Fnv(BlockIds.Derive(mod, "npcworkshoplabel", key));
+            }
+        }
+        else if (body.Block.Workshop is { } bw)
+        {
+            workshopId = Compiler.ParseWorkshopHex(ctx, bw, "body.workshop");
+            workshopStation = bw;
+        }
+
+        // the vendor: recipes at the villager's own workshop (when roster.ownWorkshop is set and vendor.workshop is omitted) or the named/body workshop
         if (n.Vendor is { } v)
         {
-            var workshop = v.Workshop ?? body.Block.Workshop
+            var useOwn = v.Workshop == null && ownWorkshop;
+            var workshop = v.Workshop ?? (useOwn ? workshopStation : roster?.Workshop ?? body.Block.Workshop)
                            ?? throw new BlockError(ctx.Block, "vendor.workshop", $"the body {body.Block.Template} has no workshop Kiln knows: name it (\"0x…\", GameWorkshops)");
-            if (!workshop.StartsWith("0x", StringComparison.OrdinalIgnoreCase)) throw new BlockError(ctx.Block, "vendor.workshop", $"\"{workshop}\": a workshop's 0x id");
+            if (!useOwn && !workshop.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
+                throw new BlockError(ctx.Block, "vendor.workshop", $"\"{workshop}\": a workshop's 0x id");
             if (v.Sells.Count == 0) throw new BlockError(ctx.Block, "vendor.sells", "a vendor that sells nothing");
             var i = 0;
             foreach (var (item, price) in v.Sells)
@@ -1576,6 +1642,8 @@ internal static partial class NpcCompiler
                 low.Recipe(new RecipeDefinition
                 {
                     Guid = BlockIds.Derive(mod, "recipe", $"{key}.sells.{item}"), Name = $"{mod}.{name}.sells{i++}", Station = workshop,
+                    Menu = useOwn ? workshopMenu : null, StationItem = useOwn ? summonItemName : null,
+                    NpcWorkshop = useOwn, WorkshopNameTag = useOwn && workshopLabelTag != 0 ? workshopLabelTag : null,
                     Inputs = [new RecipeIngredient(ctx.ItemName(price.Item, $"{path}.item"), price.Count)], Outputs = [new RecipeIngredient(ctx.ItemName(item, path), gives)],
                 });
             }
@@ -1598,9 +1666,18 @@ internal static partial class NpcCompiler
             Name = new UiText(names), Place = place,
         };
         RoutineNpc.ForNpc(ctx, low, name, key, n.Routine, cloneGuid);
-        var file = NpcFile(ctx, key, n, body.Block, cloneGuid, cloneName, names, dialogue);
+        var file = NpcFile(ctx, key, n, body.Block, cloneGuid, cloneName, names, dialogue, ownWorkshop, workshopGuid, professionEntries, previewRefs);
         if (ownBody != null) file["body"] = ownBody;
         low.Json["npc"] = file.DeepClone();
+        if (ownWorkshop)
+            low.Json["workshop"] = new JsonObject
+            {
+                ["id"] = $"0x{workshopId:x8}", ["station"] = workshopStation, ["menu"] = workshopMenu,
+                ["own"] = true, ["npc"] = true, ["labelTag"] = $"0x{workshopLabelTag:x8}",
+            };
+        if (tabs != null)
+            low.Json["menuTabs"] = new JsonObject { ["definition"] = tabs.Id.ToString(), ["key"] = tabs.Key, ["tabs"] = tabs.Tabs.Count };
+        var ledger = ctx.Mod;
         low.AfterCommit(() =>
         {
             if (n.Talk is { } talk && !Dialogues.Definitions.Any(x => ReferenceEquals(x, talk)))
@@ -1612,6 +1689,7 @@ internal static partial class NpcCompiler
             def.ModId = mod;
             Quests.DefineNpc(def);
             VillagerMinds.Register(mod, key, mind);   // none: an earlier definition's mind goes
+            if (tabs != null && menuStation != null) StationMenuRuntime.AddInline(ledger, menuStation, tabs);
             // one of a data file the game's start-up build reads from the mod's folder itself (native_pack.cpp): only one from code is written for
             // the next start, and never one with a body of its own: this version builds those from blocks/*.json only (NpcBodies.CodeReason, its status)
             if (!fromData && ownBody == null) NpcFiles.Put(mod, key, file);
@@ -1623,11 +1701,50 @@ internal static partial class NpcCompiler
                 BlocksBridge.Log(LogLevel.Warn, $"blocks: {mod}: npc {name}: {NpcBodies.CodeReason}");
             }
         });
-        return new NpcHandle(mod, name, cloneGuid, cloneName, n, points, body.Block.VisualBounds) { Mind = mind };
+        return new NpcHandle(mod, name, cloneGuid, cloneName, n, points, body.Block.VisualBounds)
+        {
+            Mind = mind,
+            HasOwnWorkshop = ownWorkshop,
+            WorkshopId = workshopId,
+            WorkshopGuid = workshopGuid,
+            WorkshopLabelTag = workshopLabelTag,
+            Station = workshopStation,
+            Menu = workshopMenu,
+            SummonItemName = summonItemName,
+            MenuStation = menuStation,
+        };
+    }
+
+    private static (string Cursor, string CursorSkinned) ResolvePreviewModel(BlockContext ctx, string previewModel, string path)
+    {
+        if (string.IsNullOrWhiteSpace(previewModel))
+            throw new BlockError(ctx.Block, path, "a preview model needs \"item:<name>\", a model GUID, or a .glb/.gltf file in the mod's folder");
+        if (previewModel.StartsWith("item:", StringComparison.Ordinal))
+        {
+            var rest = previewModel[5..].Trim();
+            if (rest.Length == 0)
+                throw new BlockError(ctx.Block, path, "\"item:\" needs an item's name");
+            var spec = $"item:{rest}";
+            return rest.Contains('.', StringComparison.Ordinal) ? (spec, "none") : (spec, spec);
+        }
+        if (Guid.TryParse(previewModel, out var g))
+        {
+            if (g == Guid.Empty)
+                throw new BlockError(ctx.Block, path, "previewModel GUID cannot be empty");
+            return (g.ToString("D"), "none");
+        }
+        if (previewModel.EndsWith(".glb", StringComparison.OrdinalIgnoreCase) || previewModel.EndsWith(".gltf", StringComparison.OrdinalIgnoreCase))
+        {
+            if (ctx.Mod.DirectoryOf(ctx.Mod.Id).Length > 0) BlockFiles.InMod(ctx, previewModel, path);
+            else CheckFile(ctx, previewModel, path);
+            return (Compiler.WornModelGuid(ctx.Mod.Id, previewModel).ToString(), "none");
+        }
+        throw new BlockError(ctx.Block, path, $"\"{previewModel}\" is neither \"item:<name>\", a model GUID, nor a .glb/.gltf file in the mod's folder");
     }
 
     /// <summary>The NPC in the quests' file format, for the boot build: what QuestNpcDefinition has, and its roster entry.</summary>
-    private static JsonObject NpcFile(BlockContext ctx, string key, NpcBlock n, BodyBlock body, Guid cloneGuid, string cloneName, Dictionary<string, string> names, string? dialogue)
+    private static JsonObject NpcFile(BlockContext ctx, string key, NpcBlock n, BodyBlock body, Guid cloneGuid, string cloneName, Dictionary<string, string> names, string? dialogue,
+        bool ownWorkshop, Guid? workshopGuid, IReadOnlyList<KeyValuePair<string, string>>? professionEntries, (string Cursor, string CursorSkinned)? previewRefs)
     {
         var o = new JsonObject
         {
@@ -1652,18 +1769,31 @@ internal static partial class NpcCompiler
         {
             var tool = body.Tool ?? throw new BlockError(ctx.Block, "roster", $"the body {body.Template} has no summon tool Kiln knows to start from: a roster NPC needs one");
             if (r.RoamingRange is < 0 or > 200) throw new BlockError(ctx.Block, "roster.roamingRange", $"{r.RoamingRange} is outside 0..200");
+            var refs = new JsonObject { ["equipment.placedEntity"] = cloneGuid.ToString() };
+            if (previewRefs is { } pr)
+            {
+                refs["equipment.cursorModel"] = pr.Cursor;
+                refs["equipment.cursorSkinnedModel"] = pr.CursorSkinned;
+            }
             var ro = new JsonObject
             {
                 ["summonItem"] = new JsonObject
                 {
                     ["guid"] = BlockIds.Derive(ctx.Mod.Id, "item", $"{key}.tool").ToString(), ["name"] = $"{ctx.Mod.Id}.{key}.tool", ["base"] = tool,
                     ["texts"] = new JsonObject { ["en"] = new JsonObject { ["caption"] = r.SummonTool ?? n.Name } },
-                    ["refs"] = new JsonObject { ["equipment.placedEntity"] = cloneGuid.ToString() },
+                    ["refs"] = refs,
                 },
             };
             if (r.UnlockedBy is { } u) ro["unlock"] = u;
             if (r.RoamingRange is { } rr) ro["roamingRange"] = rr;
-            if (body.Workshop is { } w) ro["workshop"] = w;
+            if (ownWorkshop && workshopGuid is { } wg) ro["workshop"] = $"workshop:{wg}";
+            else if (r.Workshop is { } rw) ro["workshop"] = rw;
+            else if (body.Workshop is { } w) ro["workshop"] = w;
+            if (professionEntries != null)
+            {
+                if (professionEntries.Count == 1 && professionEntries[0].Key == "*") ro["workshopLabel"] = professionEntries[0].Value;
+                else ro["workshopLabel"] = new JsonObject(professionEntries.Select(x => KeyValuePair.Create(x.Key, (JsonNode?)x.Value)));
+            }
             o["roster"] = ro;
         }
         return o;

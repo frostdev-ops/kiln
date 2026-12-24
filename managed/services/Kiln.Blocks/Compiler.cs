@@ -1046,6 +1046,8 @@ internal sealed class Lowered(ModBlocks mod)
         if (d.Props is { Count: > 0 }) json["props"] = new JsonArray(d.Props.Select(x => (JsonNode)new JsonObject { ["id"] = $"0x{x.Id:x8}", ["index"] = x.Index }).ToArray());
         if (d.MenuGroup is { } group) json["menuGroup"] = group.ToString();
         if (d.TrackCrafted) json["trackCrafted"] = true;
+        if (d.NpcWorkshop) json["npcWorkshop"] = true;
+        if (d.WorkshopNameTag is { } wtag) json["workshopNameTag"] = $"0x{wtag:x8}";
         Arr("recipes").Add(json);
     }
 

@@ -101,6 +101,7 @@ internal static unsafe class QueriesAbi
         public delegate* unmanaged[Cdecl]<ulong, EntityRequest*, uint*, uint, EntityResult*, int> PlacementOriginsBy;
         public nint PlacementVolumeBy, Coverage, WaterLakes, WaterLakeSet;
         public delegate* unmanaged[Cdecl]<RayUsageResult*, RayUse*, uint, int> RayUsage;  // since 1.0, offset 216
+        public delegate* unmanaged[Cdecl]<ulong, EntityRequest*, uint*, uint, EntityResult*, int> CollidersBy;  // since 1.0, offset 224
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -153,6 +154,7 @@ internal sealed class QueriesFakeState
     public ulong FirstStep;  // the world's first step: nothing has finished before it
     public ulong PlacementStep;
     public int PlacementScans;
+    public bool ColliderBufferTruncated;
 
     // paths
     public Func<FakePathRequest, FakePathAnswer>? Paths;
@@ -202,11 +204,12 @@ internal sealed unsafe class QueriesFake : IKitFake
             t->PlacementOriginsBy = &PlacementOriginsBy;
             t->RayVoxelsBy = (nint)(delegate* unmanaged[Cdecl]<ulong, QueriesAbi.RayRequest*, QueriesAbi.RayResult*, int>)&RayVoxelsBy;
             t->RayUsage = &RayUsage;
+            t->CollidersBy = &CollidersBy;
             _table = t;
         }
         KitBackend.Instance.RegisterTable(QueriesAbi.Service, (nint)_table);
         // The query fake uses the world fake's implemented origin/Find operations, so their feature rows are truthful too.
-        FakeTables.Features(["world.entities", "world.find", PathFake.Feature]);
+        FakeTables.Features(["world.entities", "world.find", PathFake.Feature, "queries.collider_volume"]);
         ReportRay(false);
     }
 
@@ -231,7 +234,7 @@ internal sealed unsafe class QueriesFake : IKitFake
     public void End(KilnHarness harness) => ReportRay(false);
 
     public void AddCoverage(List<CoverageRow> rows) =>
-        rows.Add(new CoverageRow("Queries", CoverageKind.RecordingFake, [QueriesAbi.Service, RayFeature, "queries.ground", "queries.line_of_sight", "queries.overlap_origins"],
+        rows.Add(new CoverageRow("Queries", CoverageKind.RecordingFake, [QueriesAbi.Service, RayFeature, "queries.ground", "queries.line_of_sight", "queries.overlap_origins", "queries.collider_volume"],
             "Kiln.Queries' own code on the kit's kiln.queries. A voxel ray answers what the test scripts (KilnHarness.Queries.Voxels; without a script every ray is " +
             "unavailable): there are no voxels offline, so no test here says what the game's ray would hit. The rules around the ray are the service's: bad numbers " +
             "throw, the budget (KilnHarness.Queries.MaxRaysPerStep, 64) refuses with BudgetExceeded and starts again each step, refusals keep their reasons. " +
@@ -375,7 +378,10 @@ internal sealed unsafe class QueriesFake : IKitFake
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static int Entities(QueriesAbi.EntityRequest* req, uint* ids, uint capacity, QueriesAbi.EntityResult* out_)
+    private static int Entities(QueriesAbi.EntityRequest* req, uint* ids, uint capacity, QueriesAbi.EntityResult* out_) =>
+        EntitiesCore(req, ids, capacity, out_);
+
+    private static int EntitiesCore(QueriesAbi.EntityRequest* req, uint* ids, uint capacity, QueriesAbi.EntityResult* out_)
     {
         try
         {
@@ -410,6 +416,39 @@ internal sealed unsafe class QueriesFake : IKitFake
             out_->Written = Math.Min(out_->Total, capacity);
             for (var i = 0; i < out_->Written; i++) ids[i] = found[i].Id;
             return FakeTables.Ok;
+        }
+        catch
+        {
+            return FakeTables.Internal;
+        }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int CollidersBy(ulong owner, QueriesAbi.EntityRequest* req, uint* ids, uint capacity, QueriesAbi.EntityResult* out_)
+    {
+        try
+        {
+            if (req == null || out_ == null || req->Size < (uint)sizeof(QueriesAbi.EntityRequest) || out_->Size < (uint)sizeof(QueriesAbi.EntityResult) || (capacity != 0 && ids == null))
+                return FakeTables.InvalidArgument;
+            *out_ = new QueriesAbi.EntityResult { Size = out_->Size };
+            if (!FakeTables.OnTickThread) return FakeTables.WrongThread;
+            var box = req->Shape == 1;
+            if (req->Shape > 1 || !Finite(req->Center)) return FakeTables.InvalidArgument;
+            if (box ? !Finite(req->HalfExtents) || req->HalfExtents.X < 0 || req->HalfExtents.Y < 0 || req->HalfExtents.Z < 0 ||
+                      req->HalfExtents.X > 256 || req->HalfExtents.Y > 256 || req->HalfExtents.Z > 256
+                    : !double.IsFinite(req->Radius) || req->Radius < 0 || req->Radius > 256)
+                return FakeTables.InvalidArgument;
+            if (FakeTables.Active(QueriesAbi.Service) is not { } harness || FakeTables.Off("queries.collider_volume") || FakeTables.Off("world.entities"))
+                return FakeTables.Unavailable;
+            if (harness.EntitiesFake is not { Started: true } world)
+            {
+                out_->Reason = Str("WorldNotReady");
+                return FakeTables.Ok;
+            }
+            var rc = EntitiesCore(req, ids, capacity, out_);
+            if (rc == FakeTables.Ok && out_->Ok != 0 && KitFakes.State<QueriesFakeState>(harness).ColliderBufferTruncated)
+                out_->Reason = Str("ColliderBufferTruncated");
+            return rc;
         }
         catch
         {

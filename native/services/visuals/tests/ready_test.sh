@@ -22,7 +22,7 @@ for name, value in sorted(constants.items()):
 PY
 objects=()
 jobs=()
-for source in "$here/ready_test.cpp" "$here"/../{visuals,visuals_core,model_ref,creature_attachments,body_scale,body_physics,body_attach,creature_model}.cpp; do
+for source in "$here/ready_test.cpp" "$here"/../{visuals,visuals_core,model_ref,creature_attachments,body_scale,body_physics,body_attach,body_masks,creature_model}.cpp; do
     object=$out/$(basename "$source" .cpp).o
     objects+=("$object")
     "$cxx" "${flags[@]}" -I"$out" -c "$source" -o "$object" &
@@ -30,6 +30,6 @@ for source in "$here/ready_test.cpp" "$here"/../{visuals,visuals_core,model_ref,
 done
 for job in "${jobs[@]}"; do wait "$job"; done
 "$cxx" "${flags[@]}" "${objects[@]}" -o "$out/ready-test"
-for scenario in late early fault held symbols reorder midway server host joined rejoined busy unasked broken; do
+for scenario in late early fault held symbols reorder midway server host joined rejoined busy unasked broken body_masks; do
     "$out/ready-test" "$scenario"
 done

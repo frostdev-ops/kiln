@@ -4,6 +4,34 @@
 // (kiln.players), and the game's own removeBuff for the consume. Server, tick thread.
 namespace Kiln;
 
+/// <summary>Which targets a hit or kill trigger runs on (since 1.0). Creatures and players are told apart from objects by
+/// the game's <c>Movement</c> component (traps, nests and training dummies carry a <c>Faction</c> component, not
+/// <c>Movement</c>).</summary>
+public enum TriggerTargets : byte
+{
+    /// <summary>Everything the game reports as a hit target: creatures, players and objects (the default).</summary>
+    All = 0,
+    /// <summary>Creatures and players only (entities with the game's <c>Movement</c> component).</summary>
+    Creatures = 1,
+    /// <summary>Objects only (entities without the game's <c>Movement</c> component: chests, furniture, props, traps, dummies).</summary>
+    Objects = 2,
+}
+
+/// <summary>Display names for <see cref="TriggerTargets"/>. Since 1.0.</summary>
+public static class TriggerTargetNames
+{
+    /// <summary>The target filter's name for players, in English, never null or empty.</summary>
+    /// <param name="targets">A target filter.</param>
+    [AnyThread]
+    public static string DisplayName(this TriggerTargets targets) => targets switch
+    {
+        TriggerTargets.All => "All",
+        TriggerTargets.Creatures => "Creatures",
+        TriggerTargets.Objects => "Objects",
+        _ => $"Targets {(byte)targets}",
+    };
+}
+
 /// <summary>What <see cref="Abilities.OnHitDealtWhile"/> counts and does. Since 0.2.0-dev.32.37.</summary>
 public sealed record HitDealtOptions
 {
@@ -27,6 +55,11 @@ public sealed record HitDealtOptions
     /// own damage never triggers it again. With it on, a handler that deals damage as the holder counts its own hit: bound it
     /// with <see cref="Hits"/> or <see cref="Consume"/>, or it runs again on each of them.</summary>
     public bool CountKilnHits { get; init; }
+
+    /// <summary>Which targets count: everything (<see cref="TriggerTargets.All"/>, the default), creatures and players only
+    /// (<see cref="TriggerTargets.Creatures"/>), or objects only (<see cref="TriggerTargets.Objects"/>). Checked on
+    /// <see cref="EntityDamagedEvent.RootTarget"/> via the game's <c>Movement</c> component. Since 1.0.</summary>
+    public TriggerTargets Targets { get; init; } = TriggerTargets.All;
 }
 
 /// <summary>A hit dealt by the holder of a buff, for <see cref="Abilities.OnHitDealtWhile"/>. Since 0.2.0-dev.32.37.</summary>
@@ -86,6 +119,7 @@ public static partial class Abilities
         if (buff.IsNone) throw new ArgumentException("buff id 0 names no buff", nameof(buff));
         options ??= new HitDealtOptions();
         if (options.Hits is < 1) throw new ArgumentException($"Hits {options.Hits} is less than 1", nameof(options));
+        if (!Enum.IsDefined(options.Targets)) throw new ArgumentOutOfRangeException(nameof(options), options.Targets, "not a TriggerTargets value");
         // a late call (code of a mod that unloaded): a handle that was never listed, so the handler never runs
         if (!ModContext.TryCaller("Abilities.OnHitDealtWhile", out var mod)) return new BuffHitTriggers.Trigger(HitTriggers, buff, handler, options, null);
         return HitTriggers.Add(buff, handler, options, mod);
@@ -101,6 +135,8 @@ internal interface IHitTriggerNatives
     IReadOnlyList<(uint Id, TimeSpan? Remaining)> Buffs(EntityId holder);
     /// <summary>The buff entity of one of them (its application); 0 when unknown.</summary>
     uint EntityOf(EntityId holder, uint buff);
+    /// <summary>Whether <paramref name="target"/> has the game's <c>Movement</c> component (a creature or player).</summary>
+    bool HasMovement(EntityId target);
     void Remove(EntityId holder, uint buff);
     void Log(string text);
 }
@@ -122,6 +158,7 @@ internal sealed class GameHitTriggerNatives : IHitTriggerNatives
         catch (KilnUnavailableException) { return 0; }
     }
 
+    public bool HasMovement(EntityId target) => !target.IsNone && (target.IsPlayer || World.Has(target, "Movement"));
     public void Remove(EntityId holder, uint buff) => _ = Abilities.RemoveBuff(holder, buff);
     public void Log(string text) => ModLog.Warn("abilities: " + text);
 }
@@ -203,11 +240,17 @@ internal sealed class BuffHitTriggers(IHitTriggerNatives natives)
             if (!_seen.Add((e.ImpactId, e.RootTarget.Value, holder.Value))) return;  // another level of a hit already counted
         }
         IReadOnlyList<(uint Id, TimeSpan? Remaining)>? buffs = null;
+        bool? hasMovement = null;
         foreach (var t in list)
         {
             if (ModContext.Skips("Abilities.OnHitDealtWhile", t.Owner)) continue;  // a gone mod runs none of its code
             if (kiln && !t.Options.CountKilnHits) continue;
             if (t.Options.Attacks != AttackCategories.None && (e.Attacks & t.Options.Attacks) == 0) continue;
+            if (t.Options.Targets != TriggerTargets.All)
+            {
+                hasMovement ??= natives.HasMovement(e.RootTarget);
+                if (t.Options.Targets == TriggerTargets.Creatures ? !hasMovement.Value : hasMovement.Value) continue;
+            }
             buffs ??= natives.Buffs(holder);
             var at = -1;
             for (var i = 0; i < buffs.Count; i++)

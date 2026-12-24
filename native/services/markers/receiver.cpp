@@ -271,7 +271,7 @@ ReceivedRecord Receiver::to_store(const wire::Record& r) const {
     o.rec.label_mode = r.label_mode;
     o.rec.text_style = r.text_style;
     o.rec.show_icon = r.show_icon;
-    o.rec.appearance = r.appearance; o.rec.bar = r.bar; o.rec.shape = r.shape;
+    o.rec.appearance = r.appearance; o.rec.bar = r.bar; o.rec.shape = r.shape; o.rec.scale = r.scale;
     o.rec.text = r.text;  // the store interns it
     o.source_reason = r.source_reason;
     o.followed = r.followed != 0;

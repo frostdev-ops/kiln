@@ -88,7 +88,7 @@ public enum Fit : uint
     Hat = 1u << 1,
     /// <summary>Raised by a head piece: hair changes to its cut under a hood.</summary>
     Hood = 1u << 2,
-    /// <summary>The face's jaw shape, one of sixteen, raised by the character's head: a beard follows it with a morph target or a variant of that name.</summary>
+    /// <summary>The face's jaw shape, one of sixteen, raised by the character's head: beards, eyebrows, hair and other humanoid body parts follow it with a morph target or a variant of that name (since 1.0 on non-beard body slots).</summary>
     Jaw01 = 1u << 3,
     /// <summary>The face's jaw shape 2 of sixteen, raised by the character's head, as <see cref="Jaw01"/>.</summary>
     Jaw02 = 1u << 4,
@@ -178,7 +178,7 @@ public sealed record WornLook : IBlock
     public string? Female { get; init; }
 
     /// <summary>Whole models for what the character wears or is: <c>[Fit.Shield] = "models/coat-shield.glb"</c>, <c>[Fit.Female | Fit.Tight] = …</c>. The most specific one that applies is drawn, and
-    /// <see cref="Model"/> otherwise. Which flags a slot looks at is the game's: the head and feet only <see cref="Fit.Female"/>.</summary>
+    /// <see cref="Model"/> otherwise. Which flags a slot looks at is the game's: armour head and feet only <see cref="Fit.Female"/>; body parts also <c>Jaw01</c>..<c>Jaw16</c> (since 1.0).</summary>
     [JsonConverter(typeof(FitVariantsConverter))]
     public IDictionary<Fit, string> Variants { get; init; } = new Dictionary<Fit, string>();
 

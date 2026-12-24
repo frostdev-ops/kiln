@@ -65,6 +65,21 @@ class Placed(unittest.TestCase):
             p.write_text(json.dumps({"format": 1, "tool": "soundcook", "steps": []}))
             self.assertEqual([st["placed"] for _, st in R.own_steps(R.load(p))], ["models/lamp.glb"])
 
+    def test_npc_roster_preview_model_gltf_is_discovered(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = Path(t)
+            for folder in ("blocks", "models"):
+                (d / folder).mkdir()
+            (d / "models/baker_preview.glb").write_bytes(b"glTF")
+            (d / "blocks/n.json").write_text(json.dumps({
+                "npcs": {
+                    "baker": {"name": "Bram", "body": "fisher", "roster": {"ownWorkshop": True, "previewModel": "models/baker_preview.glb"}},
+                    "smith": {"name": "Orin", "body": "fisher", "roster": {"previewModel": "item:NPC_Townsfolk_Male_Villager_01_Blacksmith"}},
+                    "guided": {"name": "Nora", "body": "fisher", "roster": {"previewModel": "12345678-1234-4123-8123-123456789abc"}},
+                }
+            }))
+            self.assertEqual(PL.files_from_blocks(d), ["models/baker_preview.glb"])
+
 
 if __name__ == "__main__":
     unittest.main()

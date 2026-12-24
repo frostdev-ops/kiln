@@ -255,6 +255,8 @@ internal static class SettingsOwners
                     Choices = be.Options.Select(o => new SettingChoice(o, BlurWords(o))).ToArray(),
                 });
             var feel = KilnText.T("settingspage.kiln.feedback");
+            fields.Add(Toggle("look.equipment_manager", "settingspage.kiln.equipment_manager", "settingspage.kiln.equipment_manager_about",
+                feel, cur.EquipmentManager, d.EquipmentManager, "ui.equipment_manager"));
             fields.Add(Toggle("look.sounds", "settingspage.kiln.sounds", "settingspage.kiln.sounds_about", feel, cur.Sounds, d.Sounds, "ui.sounds"));
             fields.Add(Toggle("look.reduced_motion", "settingspage.kiln.reduced_motion", "settingspage.kiln.reduced_motion_about", feel,
                 cur.ReducedMotion, d.ReducedMotion, "ui.reduced_motion"));
@@ -395,6 +397,7 @@ internal static class SettingsOwners
                 "look.size" => cur with { Scale = Pct() },
                 "look.text_scale" => cur with { TextScale = Pct() },
                 "look.sounds" when value is bool b => cur with { Sounds = b },
+                "look.equipment_manager" when value is bool b => cur with { EquipmentManager = b },
                 "look.reduced_motion" when value is bool b => cur with { ReducedMotion = b },
                 "look.glyphs" when value is string g => cur with { Glyphs = g },
                 "look.rumble" when value is bool b => cur with { Rumble = b },

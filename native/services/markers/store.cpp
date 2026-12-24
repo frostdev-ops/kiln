@@ -9,6 +9,7 @@
 #include <cstring>
 
 #include "../owner_retire.h"
+#include "compass.h"
 #include "text.h"
 
 namespace kmk {
@@ -70,7 +71,8 @@ void copy_field(char* dst, size_t cap, std::string_view s) {
 
 // The spec's own rules (chapter 04 §4.5 schema). nullptr when it is valid; `out` then holds the normalized record (its
 // text still the caller's bytes) and `key` the key.
-const char* validate(const KilnMarkerSpec& s, Record* out, std::string_view* key) {
+const char* validate(const KilnMarkerSpec& s, Record* out, std::string_view* key, bool* scale_adjusted = nullptr) {
+    if (scale_adjusted) *scale_adjusted = false;
     if (!s.surfaces || (s.surfaces & ~kSurfaceBits)) return "surfaces must be a nonzero mask of MAP (1), COMPASS (2) and WORLD (4)";
     if (!valid_identifier(s.key.ptr, s.key.len)) return "key must be 1 to 64 bytes of [A-Za-z0-9_.:-]";
     if (!std::isfinite(s.position.x) || !std::isfinite(s.position.y) || !std::isfinite(s.position.z)) return "position must be finite";
@@ -92,9 +94,16 @@ const char* validate(const KilnMarkerSpec& s, Record* out, std::string_view* key
     if (s.size >= offsetof(KilnMarkerSpec, show_icon) + sizeof(s.show_icon)) r.show_icon = s.show_icon;
     if (s.size >= sizeof(KilnMarkerSpecEx)) {
         const auto& ex = reinterpret_cast<const KilnMarkerSpecEx&>(s);
-        if ((ex.appearance & ~15u) || ex.reserved) return "unknown appearance flags or reserved";
+        if (ex.appearance & ~31u) return "unknown appearance flags";
         if (ex.shape > 3) return "shape must be diamond, circle, square or none";
         if ((ex.appearance & KILN_MARKER_APPEAR_BAR) && !finite_in(ex.bar, 0, 1)) return "bar must be finite in [0,1]";
+        uint32_t scale_bits = 0;
+        std::memcpy(&scale_bits, &ex.scale, sizeof scale_bits);
+        if (ex.appearance & KILN_MARKER_APPEAR_SCALE) {
+            r.scale = normalize_scale_f(ex.scale, scale_adjusted);
+        } else if (scale_bits != 0) {
+            return "scale must be 0 without APPEAR_SCALE";
+        }
         r.appearance = ex.appearance;
         r.bar = (ex.appearance & KILN_MARKER_APPEAR_BAR) ? ex.bar : 0;
         r.image = ex.image;
@@ -559,7 +568,9 @@ uint64_t Store::text_charged(std::string_view ns) const {
 
 // ---- the link part: shared validation, the server layers' notes, received records (wire v1) -----------------------------
 
-const char* validate_spec(const KilnMarkerSpec& s, Record* out, std::string_view* key) { return validate(s, out, key); }
+const char* validate_spec(const KilnMarkerSpec& s, Record* out, std::string_view* key, bool* scale_adjusted) {
+    return validate(s, out, key, scale_adjusted);
+}
 
 namespace {
 constexpr uint32_t kReceivedRecords = 512;                 // received records on a client

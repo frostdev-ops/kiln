@@ -263,6 +263,8 @@ impl Server {
                 } else if t.is_dir() {
                     walk(root, &p, out);
                     b"folder".to_vec()
+                } else if p.strip_prefix(root).unwrap() == Path::new(crate::paths::game::NEW_BUILD_BACKUPS).join(".lock") {
+                    Vec::new() // held by a restore: on Windows no other handle may read it (LockFileEx); taken out below
                 } else {
                     std::fs::read(&p).unwrap()
                 };

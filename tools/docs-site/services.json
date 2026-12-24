@@ -349,7 +349,7 @@
         },
         {
           "name": "stationmenus.store",
-          "members": 2
+          "members": 3
         },
         {
           "name": "stations.client_view",
@@ -854,7 +854,7 @@
         },
         {
           "name": "kiln.creatures",
-          "members": 73
+          "members": 75
         },
         {
           "name": "kiln.gamedata",
@@ -1233,6 +1233,10 @@
           "members": 3
         },
         {
+          "name": "markers.compass",
+          "members": 2
+        },
+        {
           "name": "markers.local",
           "members": 3
         },
@@ -1501,6 +1505,10 @@
         {
           "name": "queries.cells",
           "members": 2
+        },
+        {
+          "name": "queries.collider_volume",
+          "members": 4
         },
         {
           "name": "queries.crops",
@@ -1901,7 +1909,7 @@
         },
         {
           "name": "kiln.skills",
-          "members": 8
+          "members": 10
         },
         {
           "name": "skills.canvas",

@@ -474,6 +474,7 @@ The seven `ui.values.*` / `ui.slots.inspect` / `ui.gemforge.inspect` rows below 
 | `map.view.clip` | sigdb | core | — | The map's visible frame (`MapCenteringFrame`, a mid after it opens); without it `MapView.Visible` is the whole world rect |
 | `map.clicks` | service | Kiln.Map | — | Clicks on the open map (`Map.Clicked`): Kiln.Map's press listener (kiln.ui's owned input); needs `map.view` and Kiln's overlay; wrong side on a dedicated server |
 | `map.menu` | service | Kiln.Map | — | Kiln's menu at a right-click on the map (`MapMenu`); needs `map.clicks` |
+| `ui.equipment_manager` | service | Kiln.Map | — | The player's full-screen Equipment Manager (**Settings > Kiln**, off by default): needs `kiln.ui`, `kiln.map`, `ui.screens`, `ui.popups`, `map.open` and `map.tabs`. The row is there once the player has switched it on. While it is off, or something it needs is missing, the Character page keeps its equipment panel. Client only |
 | `map.actions` | service | Kiln.Map | — | Map actions (`MapActions`): the channel `kiln:map` v1 (needs `kiln.net`); a hosted game serves them in-process |
 | `kiln.markers` | service | core | — | kiln.markers' table is here (kiln-markers.dll; `native/core/abi/services/kiln_markers.h`). `kiln.markers.bridge` is the internal table of the built-in receiver |
 | `markers.local` | service | kiln.markers | — | The local marker store on a client (`Markers.Set`, `Remove`, `Clear`); needs `world.lifecycle`; wrong side on a dedicated server. A `Set` also needs the row of every surface it asks for |

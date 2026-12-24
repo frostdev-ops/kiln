@@ -406,12 +406,34 @@ and a `ClientActiveNpcState` with home and roaming range. The earlier pinned bui
 saved layout. Tests cover the quest compiler, SDK export and simulated placement, removal and restart.
 Walking, persistence across a real reload and visibility to a joining client still need live verification.
 
-### Vendors
+### Vendors and own workshops
 
-A vendor's stock is the recipes of its workshop. A clone shares its base's workshop, so `vendor.recipes` appear at the base NPC
-too (Tobin's trade also shows at the fisher trader). A workshop of its own would need a new id in `WorkshopRegistryResource` **and**
-in the crafting menu's configuration (`cfg+0xf098`: 48 workshops, client UI data); this was not built. `roster.workshop` can only name an
-existing workshop.
+A vendor's stock is the recipes of its workshop. Without an own workshop, a clone shares its base's workshop so `vendor.recipes`
+appear at the base NPC too (Tobin's trade also shows at the fisher trader).
+
+Since 1.0, a cloned roster NPC can have a workshop and profession label of its own:
+- In `Kiln.Blocks`, set `RosterBlock.OwnWorkshop = true` (and optional `Profession`, `Menu`, `PreviewModel`); see
+  [npc-blocks.md](../modding/npc-blocks.md#a-workshop-profession-label-and-preview-model-of-its-own-since-10).
+- In `quests/*.json`, set `roster.workshop` to `"workshop:<guid>"` (sets `NpcResource.workshopId` and updates
+  `CraftingInteraction` / `Crafting` on the cloned template) and optional `roster.workshopLabel` (a localized string or
+  language map for `NpcResource.workshopLabel`; omitting it with `"workshop:<guid>"` defaults to the NPC's own name tag
+  rather than the base NPC's label). Register recipes with `"station": "workshop:<guid>"`, `"menu": "0x…"`,
+  `"stationItem": "<summon item>"`, `"npcWorkshop": true`, and optional `"workshopNameTag": "0x…"`.
+- Existing `roster.workshop` values naming a game `"0x…"` workshop id keep working as before (updating `NpcResource.workshopId`
+  and the clone's `CraftingInteraction` / `Crafting` while keeping the base's `workshopLabel` unless `workshopLabel` is given).
+- Read a roster entry's workshop and profession label at runtime via `Knowledge.Npcs` (`Workshop`, `WorkshopLabelTag`,
+  `WorkshopLabel`, `WorkshopLabelSource`, `WorkshopLabelIn(language)`).
+
+Because roster entries and cloned templates are built at startup, every client needs the mod (`clients: mod`). Cross-version
+behavior: a 1.0 server with a 33.x client still delivers recipes (the 33.x client ignores `"npcWorkshop"` and
+`"workshopNameTag"` and names the workshop after `stationItem`), while the new `"workshop:<guid>"` / `"workshopLabel"`
+boot-pack syntax and `CraftingInteraction` template rewrite require a 1.0 client (mods supporting 33.x clients can keep
+the explicit `"0x<id>"` `roster.workshop` + template-edit form). A 33.x server with a 1.0 client keeps working unchanged:
+legacy `"0x…"` `roster.workshop` entries load as before and `KnowledgeNpc.WorkshopLabel` returns `null` when absent. On a
+save loaded after removing the mod, villagers get no stand-in (Kiln backs up the world before the first save); manual
+stations with own workshops get a stand-in cloned from their vanilla starter template. Villager own workshops, profession
+labels, and craftsman-missing tooltips are verified in static analysis and host/boot-build tests, and have not yet been
+tried in a live game or dedicated server.
 
 ### Recruiting and beds
 

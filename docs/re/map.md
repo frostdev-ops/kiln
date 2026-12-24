@@ -1227,3 +1227,33 @@ the six clients) and `native/services/markers/tests/pin_size_test.cpp`.
 - That `MapIconDraw` runs on the client's main thread (the registry row declares `clientMain`; Kiln keeps saved draw
   state per thread).
 - Running alongside Worst Map when both hook `MapIconDraw` (both scales multiply).
+
+## 16. Custom pin types in `MapMarkerRegistryResource` and personal pin fields (client 27410447, static only)
+
+Static disassembly of client `27410447` (`enshrouded.exe` sha256 `189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478`)
+checking whether a mod can safely add its own custom pin type to `MapMarkerRegistryResource` for `CustomMarkerWindow`,
+and whether personal pins carry a note field separate from their name (`kiln#330`).
+
+### Why `MapMarkerRegistryResource` cannot safely hold mod-defined custom pin types **[dis]**
+- **Hardcoded 10-slot picker in `CustomMarkerWindow`.** `0xb8f200` allocates a fixed 10-element stack array (`0xb8f26b:
+  mov qword [rbp+0x190], 0xa`) populated by `CollectCustomMarkerTypes` (`0xea7110`, scanning `MapMarkerRegistryResource`
+  entries of stride `0x50` with `isCustomMarkerType` byte `+0x19 != 0`). `CustomMarkerWindow` draw/layout (`0xb54ce0`)
+  iterates with a hardcoded bound `cmp rsi, 0xa` (`0xb552c0`). Vanilla already occupies all 10 slots.
+- **No fallback when a saved pin's type disappears.** Character save loading (`0x3b0430`) feeds `pins/Create` (`0xe8f470`)
+  with 168-byte (`0xa8`) records: `+0x00` 3×int64 fixed-point position, `+0x18` u8 colour, `+0x1c` u32 `typeId`, `+0x20`
+  `char[128]` name, `+0xa0` u8 `name_len`. During map rebuild (`MapRebuildMarkers`, `0xdbe540`, custom-pin loop
+  `0xdbeb10..0xdbec7b`), each pin's `typeId` is looked up in `MapMarkerRegistryResource` (`0xd4bd60 -> 0xd4be30 ->
+  0xeb7180`). If the mod is uninstalled or the character is loaded on a vanilla client, lookup returns `NULL`,
+  `MapMarkerFilterCheck` (`0xd7e600`) still returns 1, and `0xdbec1e..0xdbec26` writes zeroed texture UVs
+  (`xmm0 = {0,0,0,0}`) — producing an invisible/broken pin with no fallback icon.
+- **Server and catalog constraints.** Dedicated servers do not load `MapMarkerRegistryResource` or `UiTextureResource`,
+  and `kiln.markers` (`markers.cpp:253`) verifies the SHA-256 of `MapMarkerRegistryResource` against `markers.map_pair`
+  and latches `markers.map` off if the registry changes.
+- **Consequence.** Mod-defined custom pin kinds (`MapCustomPins`, `Kiln.Map`, experimental `KILNX002`) live on Kiln's
+  side (per-world/character JSON under `kiln/data/custom-pins/`, Kiln's own map overlay + small edit/remove window,
+  saved fallback game icon so pins survive mod removal).
+
+### Personal pin note field (`kiln#330`) **[dis]**
+- Character save load (`0x3b0430`) and `pins/Create` (`0xe8f470`, writing into `0xc0`-byte runtime nodes) confirm that
+  a personal pin record stores **only one text field** (`name`, `char[128]` + `u8 name_len`, up to 128 UTF-8 bytes) and
+  no separate note field. `Markers.Pins.CreateAsync(new PinSpec(..., Name: "..."))` already writes this field.

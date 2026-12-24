@@ -71,7 +71,8 @@ constexpr const char* kKinds[] = {"statuses",     "effects",          "items",  
                                   "animations",   "ais",              "behaviours",       "perks",      "abilities",
                                   "looks",        "strengths",        "surfaces",         "resourcePatches",
                                   "baseRules",   // baseRules (since 0.2.0-dev.31): Kiln's base rules, kiln.content's patches collector
-                                  "villagerCombat"};  // since 0.2.0-dev.31.33: villager combat bodies, kiln.content's patches collector
+                                  "villagerCombat",  // since 0.2.0-dev.31.33: villager combat bodies, kiln.content's patches collector
+                                  "gameTree"};       // since 1.0 (kiln#389): game-tree nodes/edits/labels, kiln.skills collector
 constexpr uint64_t kGeneration = 1;  // one generation per process
 constexpr uint32_t kRoleBits = KILN_BOOT_ROLE_DEDICATED | KILN_BOOT_ROLE_HOSTED | KILN_BOOT_ROLE_CLIENT;
 constexpr size_t kManifestMax = 1u << 20;

@@ -1,5 +1,13 @@
 #nullable enable
+Kiln.HitDealtOptions.Targets.get -> Kiln.TriggerTargets
+Kiln.HitDealtOptions.Targets.init -> void
+Kiln.TriggerTargetNames
+Kiln.TriggerTargets
+Kiln.TriggerTargets.All = 0 -> Kiln.TriggerTargets
+Kiln.TriggerTargets.Creatures = 1 -> Kiln.TriggerTargets
+Kiln.TriggerTargets.Objects = 2 -> Kiln.TriggerTargets
 static Kiln.Abilities.HeldPrograms.get -> System.Collections.Generic.IReadOnlyCollection<uint>!
+static Kiln.TriggerTargetNames.DisplayName(this Kiln.TriggerTargets targets) -> string!
 *REMOVED*[KILNX034]Kiln.PreviewValue.HasBounds.get -> bool
 Kiln.PreviewValue.HasBounds.get -> bool
 *REMOVED*[KILNX034]Kiln.PreviewValue.Max.get -> double?

@@ -182,6 +182,18 @@ internal sealed class ZoneLineTable
             return Of(impact, self) is { } line && On(line.Start, line.Direction, line.Shape, line.Heights, at);
     }
 
+    /// <summary>As <see cref="Hit"/>, returning null when the line is not registered (refused or ended), with optional extra
+    /// half-width margin for prop footprints. Since 1.0.</summary>
+    internal bool? HitIfPresent(uint impact, uint self, Vector3 at, float extraHalf = 0f)
+    {
+        lock (_gate)
+        {
+            if (Of(impact, self) is not { } line) return null;
+            var shape = extraHalf > 0f ? line.Shape with { HalfWidth = line.Shape.HalfWidth + extraHalf } : line.Shape;
+            return On(line.Start, line.Direction, shape, line.Heights, at);
+        }
+    }
+
     /// <summary>The hit test on its own: <paramref name="heights"/> are the stretches' (world Y).</summary>
     internal static bool On(WorldPosition start, Vector3 direction, Shape shape, IReadOnlyList<double> heights, Vector3 at)
     {

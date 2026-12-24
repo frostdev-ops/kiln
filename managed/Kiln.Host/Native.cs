@@ -182,9 +182,11 @@ internal unsafe struct KilnProfileApi
     public delegate* unmanaged[Cdecl]<KilnStr> ConfigDir;
     public delegate* unmanaged[Cdecl]<KilnStr> DataDir;
     public delegate* unmanaged[Cdecl]<KilnStr> Json;
+    public delegate* unmanaged[Cdecl]<KilnStr> KnownMods;
 
     public const string Name_ = "kiln.profile";
     public const uint Version1 = 1;
+    public const uint SizeV1 = 88;
     public const uint ModeLegacy = 0, ModeActive = 1, ModeOnce = 2, ModeNoMods = 3, ModeInvalid = 4;  // KILN_PROFILE_*
     public const uint KindKiln = 0, KindNative = 1, KindPlugin = 2, KindEmf = 3;                    // KILN_PROFILE_KIND_*
 }

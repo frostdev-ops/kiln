@@ -321,7 +321,7 @@ fn bundle(dirs: &crate::paths::DataDirs, root: &Path, tag: &str, core: &[u8]) ->
     put_local(&s, "core/kiln/kiln-core.dll", core);
     put_local(&s, "core/kiln/kiln.json", b"{}\n");
     put_local(&s, "core/kiln/host/Kiln.Host.dll", b"host");
-    let zip = crate::bundle::create(&s, &root.join(format!("out-{tag}")), &crate::bundle::CreateOptions { source_date_epoch: 1_793_793_600, git: "f01d3a5".into() }).unwrap();
+    let zip = crate::bundle::create(&s, &root.join(format!("out-{tag}")), &crate::bundle::CreateOptions { source_date_epoch: 1_793_793_600, git: format!("f01d3a{tag}") }).unwrap();
     crate::bundle::import(dirs, &zip).unwrap().version
 }
 
@@ -411,6 +411,29 @@ fn a_kiln_update_on_a_host_whose_listings_show_minutes_is_written() {
     let p = super::kiln::plan_at(&dirs, "gtx", layout.clone(), &mut session(&f), &v2, &mut NoProgress).unwrap();
     super::kiln::apply_at(&dirs, "gtx", &spec(), layout.clone(), &mut session(&f), &p.id, &mut NoProgress).unwrap();
     assert_eq!(f.read("kiln/kiln-core.dll").unwrap(), b"core two");
+}
+
+/// The look for what a broken upload left is an extra of an update: a host that stops answering there doesn't stop it,
+/// and the next plan looks again. A repair is asked for exactly that look, and says when it can't be made.
+#[test]
+fn a_kiln_update_goes_on_when_the_host_stops_answering_the_look_for_damage() {
+    let (f, t, layout, dirs, _) = kiln_host(false);
+    let core = vec![7; 40_000];
+    let (c, d) = (bundle(&dirs, t.path(), "c", &core), bundle(&dirs, t.path(), "d", &core));
+    let plan = |v: &str| super::kiln::plan_at(&dirs, "gtx", layout.clone(), &mut session(&f), v, &mut NoProgress);
+    let p = plan(&c).unwrap();
+    super::kiln::apply_at(&dirs, "gtx", &spec(), layout.clone(), &mut session(&f), &p.id, &mut NoProgress).unwrap();
+    let mut q = super::quirks::Quirks::load(&layout);
+    q.whole = false;
+    q.save(&layout).unwrap();
+    f.fail(Fail { op: "head", path: "kiln-core.dll".into(), times: 1000, code: ErrorCode::Network, after: None, skip: 0 });
+    let p = plan(&d).unwrap();
+    assert!(!format!("{:?}", p.changes).contains("kiln-core"), "{:?}", p.changes);
+    assert!(!super::quirks::Quirks::load(&layout).whole);
+    assert_eq!(plan(&c).unwrap_err().code, ErrorCode::Network);
+    f.0.lock().unwrap().fails.clear();
+    plan(&d).unwrap();
+    assert!(super::quirks::Quirks::load(&layout).whole);
 }
 
 #[test]
@@ -905,4 +928,74 @@ fn rented_server_with_shroudforge_places_and_moves_eml_mods_into_mods_folder() {
     let layout3 = Layout::new(t.path().join("srv3"));
     let p3 = super::ops::plan_at(&dirs, "r3", layout3, &mut session(&f3), &super::ops::Request::Add { entries: vec![kiln_mod] }, &mut NoProgress).unwrap();
     assert!(p3.notes.iter().any(|n| n.contains("custom_sf_mods") && n.contains("outside mods/")), "{:?}", p3.notes);
+}
+
+/// A mod on the server whose Library copy is gone (an update or the player took it away) can't be compared, and that is
+/// all: every change of the server still goes through (0.2.0-dev.33.30 refused them all with "reading <the entry>").
+#[test]
+fn a_mod_whose_library_copy_is_gone_stops_no_change_of_the_server() {
+    // the EML mod where Kiln's own EML has it, and where a hosted ShroudForge reads it
+    without_library_copies(false, "kiln/eml/mods/stacks");
+    without_library_copies(true, "mods/stacks");
+}
+
+fn without_library_copies(shroudforge: bool, stacks_at: &str) {
+    let t = temp("rented-gone");
+    let dirs = crate::paths::DataDirs::at(t.path().join("data"));
+    let import = |src: &str, version: &str, eml: bool| {
+        let d = t.path().join(format!("src/{version}/{src}"));
+        if eml {
+            write(&d, "mod.json", format!(r#"{{"id":"{src}","name":"{src}","version":"{version}"}}"#).as_bytes());
+            write(&d, "src/mod.lua", format!("return {{}} -- {version}").as_bytes());
+        } else {
+            write(&d, "kiln.mod.json", format!(r#"{{"id":"{src}","version":"{version}","apiVersion":"0.2","entryAssembly":"M.dll"}}"#).as_bytes());
+            write(&d, "M.dll", version.as_bytes());
+        }
+        (crate::library::import(&dirs, std::slice::from_ref(&d), &mut NoProgress).unwrap().imported.pop().unwrap(), d)
+    };
+    let f = Fake::new();
+    f.file("kiln/.install.json", br#"{"format":1,"installId":"r1","installed":"2026-12-23T00:00:00Z","runtime":{"version":"0.2.0-dev.33.30","components":["core","shroudforge"]},"side":"server","files":[
+        {"path":"kiln/plugins/kiln-shroudforge.dll","sha256":"00","size":1},
+        {"path":"kiln/plugins/shroudforge/shroudforge-runtime.dll","sha256":"00","size":1}
+    ]}"#);
+    if shroudforge {
+        f.file("shroudforge/state.json", br#"{"assets":{"status":"applied"}}"#);
+    }
+    let layout = Layout::new(t.path().join("srv"));
+    let go = |req: super::ops::Request| {
+        let p = super::ops::plan_at(&dirs, "r1", layout.clone(), &mut session(&f), &req, &mut NoProgress).unwrap_or_else(|e| panic!("{req:?}: {}", e.message));
+        super::ops::apply_at(&dirs, "r1", &spec(), layout.clone(), &mut session(&f), &p.id, &mut NoProgress).unwrap().status
+    };
+    let (stacks, _) = import("stacks", "1.11.0", true);
+    let (owl, _) = import("owl", "1.0.0", false);
+    go(super::ops::Request::Add { entries: vec![stacks.clone(), owl.clone()] });
+    assert!(f.read(&format!("{stacks_at}/mod.json")).is_some() && f.read("kiln/mods/owl/M.dll").is_some());
+    for r in [&stacks, &owl] {
+        crate::library::remove(&dirs, r, true).unwrap();
+        assert!(!crate::library::path_of(&dirs, r).unwrap().exists());
+    }
+    // the newer version dropped on the page: named as an update
+    let (newer, folder) = import("stacks", "1.12.0", true);
+    let d = super::ops::plan_drop_at(&dirs, "r1", layout.clone(), &mut session(&f), &[folder], &mut NoProgress).unwrap();
+    assert_eq!(d.items.iter().map(|i| i.action).collect::<Vec<_>>(), [crate::server::add::AddAction::Update]);
+    // another mod goes in; the ones without a Library copy go off and on; the update goes in too
+    let (other, _) = import("other", "1.0.0", false);
+    go(super::ops::Request::Add { entries: vec![other] });
+    for folder in ["owl", "stacks"] {
+        for enabled in [false, true] {
+            let s = go(super::ops::Request::Enable { folder: folder.into(), enabled, options: Default::default() });
+            assert!(s.mods.iter().any(|m| m.folder == folder && m.enabled == enabled), "{folder} {enabled}: {:?}", s.mods);
+        }
+    }
+    assert!(f.read(&format!("{stacks_at}/mod.json")).is_some());
+    let s = go(super::ops::Request::Add { entries: vec![newer.clone()] });
+    assert!(s.mods.iter().any(|m| m.id == "stacks" && m.source.as_ref() == Some(&newer)), "{:?}", s.mods);
+    assert_eq!(f.read(&format!("{stacks_at}/src/mod.lua")).as_deref(), Some(&b"return {} -- 1.12.0"[..]));
+    // and away, the update's Library copy gone as well
+    crate::library::remove(&dirs, &newer, true).unwrap();
+    for folder in ["owl", "stacks"] {
+        go(super::ops::Request::Remove { folder: folder.into() });
+    }
+    assert!(f.read("kiln/mods/owl/M.dll").is_none() && f.read("kiln/mods/other/M.dll").is_some());
+    assert!(!f.tree().iter().any(|p| p.contains("stacks/")), "{:?}", f.tree());
 }

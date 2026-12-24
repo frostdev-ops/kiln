@@ -4618,7 +4618,14 @@
         "downloaded": "{name} 다운로드됨",
         "deleteTitle": "이 백업을 삭제할까요?",
         "more": "{name} 더 보기",
-        "failed": "백업이 끝나지 않았습니다"
+        "failed": "백업이 끝나지 않았습니다",
+        "reason": {
+          "scheduled": "예약",
+          "startup": "서버 시작 시",
+          "shutdown": "서버 중지 시",
+          "update": "업데이트 전",
+          "import": "가져옴"
+        }
       },
       "settings": {
         "title": "설정",

@@ -456,3 +456,52 @@ What a mod sets here, it can read back by the same key (API contract, section 5;
     at offsets 160, 168 and 176 (table size 184; the version stays 1). A list writes up to its capacity and answers the
     full count, each answer one snapshot; read again while the count is larger than the capacity. A revoked owner reads
     nothing at once. The record's `image` (a native `set_local_ex` image) reads back natively only: C# sets no image.
+
+## Compass strip scale, limit and per-marker scale (since 1.0)
+
+`Markers.Compass` controls **Kiln's own drawn compass strip only** — never the game's own compass. Every setting is
+session-only and client-only (`markers.compass`), ends when its handle is disposed or its mod unloads, and follows
+newest-wins precedence across mods (when the newest hold ends, the previous mod's hold returns, then defaults).
+
+- **Base scale.** Kiln draws the compass strip and world labels using `KilnUiFrame.dpi_scale`, which already includes
+  Windows DPI and Kiln's **Size** setting (`Kiln menu > Size`, 75%–150%). It does not automatically switch to the
+  game's UI scale factor so the default look stays unchanged for players who never asked.
+- **Strip scale.** `Markers.Compass.SetScale(scale)` multiplies Kiln's drawn strip width, glyph size and label text
+  size on top of that base while keeping the strip anchored below the top bar; `Markers.Compass.Scale` reads the active
+  multiplier (1 by default) and `Markers.Compass.ScaleHolder` reads whose hold is active (the mod id, `"kiln"`, or
+  null when default). Changes apply live on the next rendered frame. Values of `0`, negative, or `NaN` log a warning
+  and fall back to `1`; values below `0.1` or above `8` (including infinity) log a warning and clamp into `[0.1, 8]`.
+- **Strip-wide limit.** `Markers.Compass.SetLimit(new CompassStripLimit(MaxCount, MaxDistance, KeepPriorityAtLeast))`
+  limits all mods' compass markers on the strip at once: non-exempt markers are filtered by `MaxDistance` and kept by
+  `Priority` first, then camera distance, up to `MaxCount`. Markers with `Priority >= KeepPriorityAtLeast` (default `1`;
+  pass `null` to disable exemption) stay shown even when over `MaxCount` or `MaxDistance` and do not consume
+  `MaxCount` slots (Kiln's 64-marker compass surface budget still caps the strip total). Read back the active hold
+  with `Markers.Compass.Limit`, `Markers.Compass.LimitHolder`, and how many markers are currently hidden by the limit
+  with `Markers.Compass.HiddenCount`.
+- **Per-marker scale.** `MarkerSpec.Scale` (nullable float, JSON `"scale"`) scales an individual marker's glyph and
+  text on Kiln's compass strip (multiplying on top of `Markers.Compass.Scale`) and in the world; values of `0`,
+  negative, or `NaN` log a warning and fall back to `1`, and values outside `[0.1, 8]` log a warning and clamp into
+  `[0.1, 8]`. It does not change native map icons.
+- **Live-game status.** Compass strip scale, strip-wide limits, and per-marker scale are verified by unit and protocol
+  tests; visual sizing on a live game client has not been checked yet.
+- **Compatibility (33.x ↔ 1.0).** Handshake property `markersSchema: "4"` negotiates schema 4 (schema 3 plus `f32 scale`
+  when `KILN_MARKER_APPEAR_SCALE` = 16 is set). A 1.0 server sends 33.x clients schema 1–3 without the `Scale` flag or
+  bytes, so 33.x clients show the marker at normal size; a 1.0 client on a 33.x server negotiates schema 3 cleanly and
+  keeps full local `Markers.Compass` control.
+- **Native.** `KilnMarkersApi` appends `set_compass_scale` (184), `get_compass_scale` (192), `set_compass_limit` (200)
+  and `get_compass_limit` (208), bringing the table size to 216 bytes (`header.size` checked). `KilnMarkerSpecEx` and
+  `KilnMarkerRecord` use offset 124 for `float scale` when `KILN_MARKER_APPEAR_SCALE` (16) is set (zero bits when unset).
+
+```csharp
+if (!Markers.Compass.Available || !Capabilities.Is("markers.compass")) return;
+using var scale = Markers.Compass.SetScale(1.4);
+using var limit = Markers.Compass.SetLimit(
+    new CompassStripLimit(MaxCount: 8, MaxDistance: 400f, KeepPriorityAtLeast: 1));
+if (Capabilities.Is("markers.local"))
+{
+    var r = Markers.Set(new MarkerSpec("boss", new WorldPosition(3670, 820, 1500), "Boss",
+        MarkerIcon.None, MarkerSurface.Compass, Priority: 5) { Scale = 1.35f });
+    if (!r.Ok) Log.Warn($"marker refused: {r.Reason}");
+}
+Log.Info($"compass hidden={Markers.Compass.HiddenCount}, holder={Markers.Compass.ScaleHolder}");
+```

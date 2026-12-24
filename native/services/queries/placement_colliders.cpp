@@ -96,4 +96,77 @@ VolumeResult check_collider_volume(const KilnQueryEntityRequest& box, const Kiln
     if (out.data != contacts || out.capacity != capacity) return {false, false, "InvalidColliderBuffer"};
     return classify_contacts(contacts, out.count, capacity, layout.stride, layout.entity, result.value, excluded, count);
 }
+
+ColliderCollectResult query_collider_volume(const KilnQueryEntityRequest& req) {
+    if (!available || failed) return {false, true, false, "ColliderQueryUnavailable", {}};
+    if (!g_api->on_tick_thread()) return {false, false, false, "WrongThread", {}};
+    const uintptr_t world = g_api->server_world();
+    if (!world) return {false, false, false, "WorldNotReady", {}};
+    const uintptr_t system = g_api->singleton(world, str("ecs::ColliderSystem"));
+    uintptr_t physics{};
+    if (!system || !seh_copy(system + layout.physics, &physics, sizeof(physics)) || !physics)
+        return {false, false, false, "WorldNotReady", {}};
+
+    const double coord[]{req.center.x, req.center.y, req.center.z};
+    const bool is_box = req.shape == KILN_QUERY_SHAPE_BOX;
+    const double raw_half[]{
+        is_box ? req.half_extents.x : req.radius,
+        is_box ? req.half_extents.y : req.radius,
+        is_box ? req.half_extents.z : req.radius,
+    };
+    Pose pose{{}, 1.0f, {0, 0, 0, 1}};
+    float extents[3]{};
+    constexpr double kMinHalf = 0.001;
+    for (size_t i = 0; i < 3; ++i) {
+        if (!std::isfinite(coord[i]) || std::abs(coord[i]) > 1e6 || !std::isfinite(raw_half[i]) ||
+            raw_half[i] < 0 || raw_half[i] > KILN_QUERY_COLLIDER_MAX_EXTENT)
+            return {false, false, false, "ColliderVolumeOutOfRange", {}};
+        pose.xyz[i] = static_cast<float>(coord[i]);
+        const double h = raw_half[i] < kMinHalf ? kMinHalf : raw_half[i];
+        const double outward = h + (layout.skin_um / 1e6) + std::abs(coord[i] - pose.xyz[i]);
+        extents[i] = std::nextafter(static_cast<float>(outward), std::numeric_limits<float>::infinity());
+    }
+    const PosePair pair{pose, pose};
+    alignas(16) uint8_t shape[max_shape_bytes]{};
+    const uint32_t mask = UINT32_MAX;
+    std::memcpy(shape + layout.mask, &mask, 4);
+    std::memcpy(shape + layout.rotation, &pose.rotation[3], 4);
+    std::memcpy(shape + layout.half, extents, sizeof extents);
+    const ShapeRef ref{shape, static_cast<uint64_t>(layout.shape_bytes)};
+
+    // Tick-thread scratch buffer; grows up to 16,384 contacts if the dense area overflows 1,024.
+    static std::vector<uint8_t> scratch;
+    constexpr size_t kInitialCap = 1024;
+    constexpr size_t kMaxCap = 16384;
+    const size_t stride = static_cast<size_t>(layout.stride);
+    size_t cap = kInitialCap;
+    for (;;) {
+        const size_t need = cap * stride + 16;
+        if (scratch.size() < need) scratch.resize(need);
+        uintptr_t base = reinterpret_cast<uintptr_t>(scratch.data());
+        uint8_t* aligned = reinterpret_cast<uint8_t*>((base + 15u) & ~uintptr_t(15u));
+        std::memset(aligned, 0, cap * stride);
+        Buffer out{aligned, 0, cap, nullptr};
+        const auto result = overlap::call(g_owner, &out, reinterpret_cast<void*>(system), UINT32_MAX, UINT32_MAX,
+                                          static_cast<uint32_t>(layout.box_type), &ref, &pair, 0);
+        if (result.status == KILN_GF_ERR_FAULTED) {
+            failed = true;
+            return {false, true, false, "ColliderQueryFault", {}};
+        }
+        if (!result.ok()) return {false, true, false, "ColliderQueryUnavailable", {}};
+        if (out.data != aligned || out.capacity != cap || out.count > cap)
+            return {false, false, false, "InvalidColliderBuffer", {}};
+        if (!result.value && cap < kMaxCap) {
+            cap = std::min(cap * 4, kMaxCap);
+            continue;
+        }
+        ColliderCollectResult collected{};
+        if (!collect_collider_entities(aligned, out.count, cap, stride, static_cast<size_t>(layout.entity),
+                                       req.exclude, collected.entities))
+            return {false, false, false, "InvalidColliderCount", {}};
+        collected.ok = true;
+        collected.complete = result.value;
+        return collected;
+    }
+}
 } // namespace kq

@@ -25,6 +25,7 @@
 
 #include "attachment_visibility.h"
 #include "body_attach.h"
+#include "body_masks.h"
 #include "body_physics.h"
 #include "body_scale.h"
 #include "creature_attachments.h"
@@ -746,6 +747,7 @@ void sync_body_hooks_locked(bool force_disarm) {
 void sync_visual_hooks(bool force_disarm = false) {
     std::lock_guard lk(g_subs.mu);
     sync_body_hooks_locked(force_disarm);
+    kbm::body_masks_sync(!force_disarm && g_subs.ready && g_store.body_mask_entities() > 0);
     const bool want = !force_disarm && g_subs.ready && g_store.active_count() > 0;
     if (want == g_subs.armed) return;
     if (!want) {
@@ -1034,6 +1036,7 @@ void KILN_CALL on_unload(void*) {
     kcm::creatures_unload();
     kbs::body_unload();
     kba::attach_unload();
+    kbm::body_masks_unload();
     kbp::physics_unload();
     kiln::retire::shut_down();
 }
@@ -1087,6 +1090,7 @@ void KILN_CALL on_ready(void*) {
     update_attachment_draw_cap();
     kcm::creatures_update();
     const KilnTypesApi* types = kiln::game_enum::types(g_api);
+    kbm::body_masks_ready(g_caps, types);
 
     const bool have_common_syms =
         gf::world::currentEntityId::is_resolved() && gf::content::itemRegistryFind::is_resolved();
@@ -1522,6 +1526,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     kcm::creatures_init(api, owner, &mem_current_entity_id);
     kbs::body_init(api, owner);
     kba::attach_init(api, owner);
+    kbm::body_masks_init(api, owner);
     kbp::physics_init(api, owner);
     gf::bind_from(api);
     info->id = ks(KILN_VISUALS_SERVICE);

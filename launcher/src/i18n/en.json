@@ -4804,7 +4804,14 @@
         "downloaded": "Downloaded {name}",
         "deleteTitle": "Delete this backup?",
         "more": "More for {name}",
-        "failed": "The backup did not finish"
+        "failed": "The backup did not finish",
+        "reason": {
+          "scheduled": "on schedule",
+          "startup": "at server start",
+          "shutdown": "at server stop",
+          "update": "before an update",
+          "import": "imported"
+        }
       },
       "settings": {
         "title": "Settings",

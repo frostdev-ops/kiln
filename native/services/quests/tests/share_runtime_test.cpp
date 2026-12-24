@@ -46,9 +46,10 @@ void catalog_clear() {
 }
 void catalog_build(uintptr_t, uintptr_t) {}
 static bool cat_ready = false;  // the quest-reward refusal asks the journal (kf-quest-xp)
+static CatNpc fake_cat_npc{};
 bool catalog_ready() { return cat_ready; }
-uint32_t catalog_count(uint32_t) { return 0; }
-const CatNpc* catalog_npc(uint32_t) { return nullptr; }
+uint32_t catalog_count(uint32_t) { return fake_cat_npc.npc.npc_id ? 1u : 0u; }
+const CatNpc* catalog_npc(uint32_t i) { return (fake_cat_npc.npc.npc_id && i == 0) ? &fake_cat_npc : nullptr; }
 const CatQuest* catalog_quest(uint32_t) { return nullptr; }
 const CatQuery* catalog_query_by_id(uint32_t) { return nullptr; }
 const CatQuery* catalog_query_at(uint32_t) { return nullptr; }
@@ -76,6 +77,13 @@ KilnResult KILN_CALL local_read(uint64_t, uint8_t*, uint32_t, KilnKnowledgeLocal
 KilnResult KILN_CALL local_unwatch(uint64_t) { return KILN_ERR_UNAVAILABLE; }
 void local_journal_owner_gone(KilnOwner) {}
 void local_journal_main() {}
+// nor the client's per-NPC dialogue snapshot (local_npc_dialogue.cpp, 1.0, kiln#435)
+KilnResult KILN_CALL local_npc_dialogue_summary(KilnNpcDialogueSummary*, KilnEntity*, uint32_t, uint32_t*) {
+    return KILN_ERR_UNAVAILABLE;
+}
+KilnResult KILN_CALL local_npc_dialogue_read(KilnEntity, KilnNpcDialogueOption*, uint32_t, uint32_t*, uint32_t,
+                                             KilnNpcDialogueInfo*) { return KILN_ERR_UNAVAILABLE; }
+void local_npc_dialogue_main() {}
 bool npc_unlock_pages_server(uint64_t[2], uint32_t*, uint16_t*, uint32_t*) { return false; }
 void roster_main() {}
 void roster_ready() {}
@@ -372,7 +380,27 @@ void guard_get_reads_the_guard() {
     Block block;
     Registry reg;
     setup(block, reg);
-    CHECK(kTable.header.size == sizeof(KilnKnowledgeApi) && kTable.experience_guard_get == &t_experience_guard_get);
+    CHECK(kTable.header.size == sizeof(KilnKnowledgeApi) && kTable.experience_guard_get == &t_experience_guard_get &&
+          kTable.npc_workshop_label == &t_npc_workshop_label);
+    // Size checks for both old (368 B, without npc_workshop_label) and new (376 B, with npc_workshop_label at +368) sides.
+    constexpr size_t kOldSize368 = offsetof(KilnKnowledgeApi, experience_guard_get) + sizeof(void*);
+    constexpr size_t kNewSize376 = offsetof(KilnKnowledgeApi, npc_workshop_label) + sizeof(void*);
+    CHECK(kOldSize368 == 368 && kNewSize376 == 376 && kTable.header.size >= kOldSize368 && kTable.header.size >= kNewSize376);
+    CHECK(kOldSize368 < kNewSize376);  // a caller expecting npc_workshop_label refuses an older 368-byte table
+    uint32_t npc_label = 99;
+    CHECK(t_npc_workshop_label(0, nullptr) == KILN_ERR_INVALID_ARGUMENT);
+    api.on_tick_thread = [] { return false; };
+    CHECK(t_npc_workshop_label(0, &npc_label) == KILN_ERR_WRONG_THREAD && npc_label == 0);
+    api.on_tick_thread = [] { return true; };
+    cat_ready = false;
+    CHECK(t_npc_workshop_label(0, &npc_label) == KILN_ERR_UNAVAILABLE && npc_label == 0);
+    cat_ready = true;
+    CHECK(t_npc_workshop_label(0, &npc_label) == KILN_ERR_NOT_FOUND && npc_label == 0);
+    fake_cat_npc.npc.npc_id = 0x12345678u;
+    fake_cat_npc.workshop_label = 0x55aa1122u;
+    CHECK(t_npc_workshop_label(0, &npc_label) == KILN_OK && npc_label == 0x55aa1122u);
+    CHECK(t_npc_workshop_label(1, &npc_label) == KILN_ERR_NOT_FOUND && npc_label == 0);
+    fake_cat_npc = {};
     uint32_t out[4] = {}, n = 99;
     auto read = [&](KilnOwner owner, KilnEntity player) {
         out[0] = out[1] = out[2] = out[3] = 0;

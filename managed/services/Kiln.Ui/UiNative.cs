@@ -1265,6 +1265,23 @@ internal static unsafe class UiNative
         public delegate* unmanaged[Cdecl]<byte> IsWindowHoveredFn;
     }
 
+    // Append-only kiln_ui.h tail. Unlike chat completion, this also reports
+    // a focused empty chat field without a usable completion rectangle.
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct TableModKeys
+    {
+        public TableWindowHover Base;
+        public delegate* unmanaged[Cdecl]<byte> ModKeysBlocked;
+    }
+
+    internal static bool ModKeysBlocked()
+    {
+        var t = (Table*)T6;
+        if (t == null || t->Header.Size < (uint)sizeof(TableModKeys)) return false;
+        var blocked = ((TableModKeys*)t)->ModKeysBlocked;
+        return blocked != null && blocked() != 0;
+    }
+
     /// <summary>kiln.ui's is_window_hovered slot, or null on a table without it (a kiln-ui.dll older than 0.2.0-dev.32.28).
     /// Tests: <see cref="WindowHoveredOverride"/>.</summary>
     internal static delegate* unmanaged[Cdecl]<byte> WindowHoveredSlot

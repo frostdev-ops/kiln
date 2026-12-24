@@ -124,6 +124,63 @@ inline Box avoid_panels(Box notice, const std::vector<Box>& boxes, Box view, flo
     return std::isfinite(x) ? Box{x, notice.y0, x + notice.w(), notice.y1} : notice;
 }
 
+// A HUD line box in overlay pixels stepping aside for visible registered panels (and earlier line boxes this frame).
+// Nothing moves when no obstacle overlaps `home`. When overlapping, moves vertically first (UP for middle/bottom
+// anchors so it tracks a rising panel's top edge with a constant `gap` and no jitter, DOWN for top anchors), then
+// the opposite vertical direction if blocked, then nearest sideways direction; keeps `home` clamped if nowhere fits.
+inline Box avoid_hud_box(Box home, const std::vector<Box>& boxes, Box view, float gap, bool prefer_up) {
+    if (boxes.empty() || !(home.w() > 0 && home.h() > 0 && std::isfinite(home.x0 + home.y0 + home.x1 + home.y1)))
+        return home;
+    if (!(gap >= 0 && std::isfinite(gap))) gap = 0;
+    auto overlaps = [](const Box& a, const Box& b) {
+        return b.w() > 0 && b.h() > 0 && std::isfinite(b.x0 + b.y0 + b.x1 + b.y1) &&
+               b.x1 > a.x0 && b.x0 < a.x1 && b.y1 > a.y0 && b.y0 < a.y1;
+    };
+    bool hit = false;
+    for (const auto& b : boxes) {
+        if (overlaps(home, b)) {
+            hit = true;
+            break;
+        }
+    }
+    if (!hit) return home;
+    Box cur = home;
+    auto fit = [](float& lo, float& hi, float start, float end) {
+        if (lo >= start && hi <= end) return;
+        const float size = hi - lo;
+        lo = std::clamp(lo, start, std::max(start, end - size));
+        hi = lo + size;
+    };
+    fit(cur.x0, cur.x1, view.x0, view.x1);
+    fit(cur.y0, cur.y1, view.y0, view.y1);
+    auto find = [&](bool vertical, bool positive) {
+        float at = vertical ? cur.y0 : cur.x0;
+        const float start = vertical ? view.y0 : view.x0;
+        const float end = vertical ? view.y1 - cur.h() : view.x1 - cur.w();
+        for (size_t pass = 0; pass <= boxes.size() && at >= start && at <= end; ++pass) {
+            float next = at;
+            const float left = vertical ? cur.x0 : at, top = vertical ? at : cur.y0;
+            const Box probe{left, top, left + cur.w(), top + cur.h()};
+            for (const auto& b : boxes) {
+                if (!overlaps(probe, b)) continue;
+                next = positive ? std::max(next, (vertical ? b.y1 : b.x1) + gap)
+                                : std::min(next, (vertical ? b.y0 - cur.h() : b.x0 - cur.w()) - gap);
+            }
+            if (next == at) return at;
+            at = next;
+        }
+        return NAN;
+    };
+    const float y1 = find(true, !prefer_up);
+    if (std::isfinite(y1)) return {cur.x0, y1, cur.x1, y1 + cur.h()};
+    const float y2 = find(true, prefer_up);
+    if (std::isfinite(y2)) return {cur.x0, y2, cur.x1, y2 + cur.h()};
+    float x = find(false, true);
+    const float left = find(false, false);
+    if (std::isfinite(left) && (!std::isfinite(x) || cur.x0 - left < x - cur.x0)) x = left;
+    return std::isfinite(x) ? Box{x, cur.y0, x + cur.w(), cur.y1} : cur;
+}
+
 // ---- the scale switch ----
 
 // The scale the game look is built at: the game's UI scale (kiln.ui.theme's, the player's Kiln size included) when the

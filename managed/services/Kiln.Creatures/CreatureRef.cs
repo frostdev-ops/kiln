@@ -307,6 +307,53 @@ public readonly unsafe struct CreatureRef
         }
     }
 
+    /// <summary>The last noise this creature heard (<c>DynamicEnemy01BehaviorState</c>), or null when it has heard none,
+    /// does not run enemy01 AI (wildlife, villagers, players), does not exist, or no server world runs here. Host only;
+    /// tick thread. Since 1.0.</summary>
+    /// <remarks>
+    /// <para>Pairs with <see cref="Creatures.MakeNoise"/>: when an enemy hears a noise (from <see cref="Creatures.MakeNoise"/>
+    /// or from the game), <c>enemy01</c> updates <see cref="CreatureNoiseInfo.Position"/> and raises awareness; when the
+    /// enemy also turns to react, it records <see cref="CreatureNoiseInfo.Source"/> and transitions via
+    /// <see cref="StateCondition.NoiseHeard"/> (observable through <see cref="CreatureStateEvent"/>). Wildlife does not
+    /// keep a separate heard-noise record in the engine and reads null here.</para>
+    /// </remarks>
+    /// <exception cref="KilnUnavailableException">kiln.creatures is missing or older than 1.0, or this game build's
+    /// reflection lacks the <c>DynamicEnemy01BehaviorState</c> noise fields.</exception>
+    /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
+    /// <seealso cref="Creatures.MakeNoise"/>
+    [TickThreadOnly]
+    [ServerOnly]
+    [RequiresCapability("kiln.creatures")]
+    public CreatureNoiseInfo? LastNoise
+    {
+        get
+        {
+            if (!ModContext.TryCaller("CreatureRef.LastNoise", out _)) return null;
+            _ = Creatures.Tick("CreatureRef.LastNoise");
+            var f = NoiseNative.T;
+            if (f == null) throw CreaturesCaps.Older("CreatureRef.LastNoise: this kiln.creatures is older than 1.0");
+            var o = new NoiseNative.LastNoiseOut { Size = (uint)sizeof(NoiseNative.LastNoiseOut) };
+            var rc = f->LastNoise(Entity.Value, &o);
+            if (rc == CreaturesNative.NotFound) return null;
+            if (rc == CreaturesNative.Unavailable)
+                throw CreaturesCaps.Off(CreaturesCaps.Service, "CreatureRef.LastNoise: this game build's reflection has no DynamicEnemy01BehaviorState noise fields (kiln.log says why)");
+            Creatures.Check(rc, $"entity {Entity}: last noise");
+            if ((o.Flags & NoiseNative.OutHeard) == 0) return null;
+            var pos = new WorldPosition(o.PosX, o.PosY, o.PosZ);
+            var react = (o.Flags & NoiseNative.OutHasReactPos) != 0 ? new WorldPosition(o.ReactX, o.ReactY, o.ReactZ) : (WorldPosition?)null;
+            var src = new EntityId(o.Source);
+            return new CreatureNoiseInfo
+            {
+                Creature = Entity,
+                Position = pos,
+                ReactPosition = react,
+                Source = src,
+                IsLatestSuspicion = (o.Flags & NoiseNative.OutLatestSuspicion) != 0,
+                DisplayName = CreatureNoiseInfo.FormatName(src, pos),
+            };
+        }
+    }
+
     // ---------------------------------------------------------------------------------------------- values ----
 
     internal CreaturesNative.Value GetRaw(uint field, uint index = 0)

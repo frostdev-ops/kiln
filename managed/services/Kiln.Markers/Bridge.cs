@@ -54,7 +54,7 @@ internal static unsafe class MarkersBridge
     internal const string SchemaProperty = "markersSchema";
     internal static uint SchemaOf(IReadOnlyDictionary<string, string> properties) =>
         properties.TryGetValue(SchemaProperty, out var value) &&
-        uint.TryParse(value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var schema) ? Math.Clamp(schema, 1u, 3u) : 1u;
+        uint.TryParse(value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var schema) ? Math.Clamp(schema, 1u, 4u) : 1u;
     internal const int MaxBody = 16384;
     private const uint RoleServer = 0, RoleClient = 1, RouteNetwork = 1, RouteLoopback = 2;
     private const uint ServerPeer = 0xFFFFFFFF, LoopbackPeer = 0;
@@ -301,7 +301,7 @@ internal static unsafe class MarkersBridge
             if (_serverLoop != loop)
             {
                 if (_serverLoop != 0) b->PeerDown(RoleServer, LoopbackPeer, _serverLoop);
-                if (loop != 0) PeerUp(b, RoleServer, LoopbackPeer, RouteLoopback, local, HasPlayer | NetworkReady | HasChannel, loop, 2);
+                if (loop != 0) PeerUp(b, RoleServer, LoopbackPeer, RouteLoopback, local, HasPlayer | NetworkReady | HasChannel, loop, 4);
                 _serverLoop = loop;
             }
         }
@@ -352,7 +352,7 @@ internal static unsafe class MarkersBridge
             if (_clientLoop != loop)
             {
                 if (_clientLoop != 0) b->PeerDown(RoleClient, ServerPeer, _clientLoop);
-                if (loop != 0) PeerUp(b, RoleClient, ServerPeer, RouteLoopback, 0, NetworkReady | HasChannel, loop, 2);
+                if (loop != 0) PeerUp(b, RoleClient, ServerPeer, RouteLoopback, 0, NetworkReady | HasChannel, loop, 4);
                 _clientLoop = loop;
             }
         }
@@ -428,7 +428,7 @@ internal sealed class NetworkMarkersTransport : IMarkersTransport
 
     public int Open(MarkerRawHandler onRaw)
     {
-        Network.SetHandshakeProperty(MarkersBridge.SchemaProperty, static () => "3");
+        Network.SetHandshakeProperty(MarkersBridge.SchemaProperty, static () => "4");
         _channel = Network.Channel(MarkersBridge.ChannelName, MarkersBridge.ChannelVersion, required: false, maxMessageBytes: MarkersBridge.MaxBody);
         _channel.OnRaw((ctx, message, body) => onRaw(ctx.Sender, ctx.Direction == NetDirection.ToServer, message, body));
         return _channel.MaxMessageBytes;

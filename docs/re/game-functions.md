@@ -686,6 +686,79 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `world.insideVoxelCollision` | World: Inside Voxel Collision | both | jobWorker | internal | observe, before, after, cancel | `world.rider_rock_check` | `world/InsideVoxelCollision` | - |
 | `creatureFlight.bodySweep` | Creature Flight: Body Sweep | both | jobWorker | internal | taps only | `creature_flight.body_sweep` | `creature-flight/BodySweep` | shape |
 | `npcai.sightRange` | Npcai: Sight Range | both | jobWorker | internal | taps only | `npcai.sight` | `npcai/SightRange` | seenFrom |
+| `ui.locaText` | Localized Text | client | clientMain | internal | call | `-` | `ui/LocaText` | - |
+| `ui.nineSlice` | UI Nine Slice | client | clientMain | internal | call | `-` | `ui/NineSlice` | - |
+| `ui.fillWidget` | UI Fill Widget | client | clientMain | internal | call | `-` | `ui/FillWidget` | - |
+| `ui.image` | UI Image | client | clientMain | internal | call | `-` | `ui/Image` | - |
+| `ui.imageAspect` | UI Image Aspect | client | clientMain | internal | call | `-` | `ui/ImageAspect` | - |
+| `ui.button` | UI Button | client | clientMain | internal | call | `-` | `ui/Button` | - |
+| `ui.slider` | UI Slider | client | clientMain | internal | call | `-` | `ui/Slider` | - |
+| `ui.fancyBox` | UI Fancy Box | client | clientMain | internal | call | `-` | `ui/FancyBox` | - |
+| `ui.checkWidgetButton` | Check Widget Button | client | clientMain | internal | call | `-` | `ui/CheckWidgetButton` | - |
+| `ui.opacityPush` | UI Opacity Push | client | clientMain | internal | call | `-` | `ui/OpacityPush` | - |
+| `ui.itemSlotDraw` | UI Item Slot Draw | client | clientMain | internal | observe, before, after | `-` | `ui/ItemSlotDraw` | - |
+| `ui.itemIcon` | UI Item Icon | client | clientMain | internal | call, observe, before, after | `-` | `ui/ItemIcon` | - |
+| `ui.drawListNineSlice` | Draw List Nine Slice | client | clientMain | internal | call | `-` | `ui/DrawListNineSlice` | - |
+| `ui.createDynamicTexture` | Create Dynamic UI Texture | client | clientMain | internal | call | `-` | `ui/CreateDynamicTexture` | - |
+| `ui.resolveAssetSpec` | Resolve UI Asset | client | clientMain | internal | call | `-` | `ui/ResolveAssetSpec` | - |
+| `ui.projectToScreen` | Project To Screen | client | clientMain | internal | call | `-` | `ui/ProjectToScreen` | - |
+| `ui.spatialHud` | Spatial HUD | client | clientMain | internal | observe, before, after | `-` | `ui/SpatialHud` | - |
+| `ui.hintRow` | Action Hint Row | client | clientMain | internal | call | `-` | `ui/HintRow` | - |
+| `ui.hintStyleInit` | Hint Style Init | client | clientMain | internal | call | `-` | `ui/HintStyleInit` | - |
+| `ui.bindingRow` | Binding Hint Row | client | clientMain | internal | call | `-` | `ui/BindingRow` | - |
+| `ui.dialogInit` | Dialog Init | client | clientMain | internal | call | `-` | `ui/DialogInit` | - |
+| `ui.editTextSet` | Edit Text Set | client | clientMain | internal | call | `-` | `ui/EditTextSet` | - |
+| `ui.closeKeyboard` | Close On-Screen Keyboard | client | clientMain | internal | call | `-` | `ui/CloseKeyboard` | - |
+| `ui.menuEntryMake` | Menu Entry Make | client | clientMain | internal | call | `-` | `ui/MenuEntryMake` | - |
+| `ui.menuButton` | Menu Button | client | clientMain | internal | observe, before, after | `-` | `ui/MenuButton` | - |
+| `ui.menuWindow` | Context Menu Window | client | clientMain | internal | observe, before, after | `-` | `ui/MenuWindow` | - |
+| `ui.mapViewportUpdate` | Map Viewport Update | client | clientMain | internal | call | `-` | `ui/MapViewportUpdate` | - |
+| `ui.mapPulse` | Map Pulse | client | clientMain | internal | call | `-` | `ui/MapPulse` | - |
+| `markers.typeFilterSet` | Marker Type Filter Set | client | clientMain | internal | call | `-` | `markers/TypeFilterSet` | - |
+| `quests.byId` | Quest By Id | client | clientMain | internal | call | `-` | `quests/ById` | - |
+| `quests.activeForMarker` | Active Quest For Marker | client | clientMain | internal | call | `-` | `quests/ActiveForMarker` | - |
+| `ui.pregameCommand` | Pregame Command | client | clientMain | internal | observe, before, after | `-` | `ui/PregameCommand` | - |
+| `ui.joinServer` | Join Server | client | clientMain | internal | call | `-` | `ui/JoinServer` | - |
+| `ui.startWorld` | Start World | client | clientMain | internal | observe, before, after | `-` | `ui/StartWorld` | - |
+| `ui.errorWindow` | Error Window | client | clientMain | internal | observe, before, after | `-` | `ui/ErrorWindow` | - |
+| `vfx.destroyInstance` | Destroy Effect Instance | client | any | internal | call | `-` | `vfx/DestroyInstance` | - |
+| `vfx.setSettings` | Set Effect Settings | client | any | internal | call | `-` | `vfx/SetSettings` | - |
+| `render.instanceCreate` | Create Render Instance | client | any | internal | call | `-` | `render/InstanceCreate` | - |
+| `render.instanceDelete` | Delete Render Instances | client | any | internal | call | `-` | `render/InstanceDelete` | - |
+| `render.instanceBind` | Bind Render Instances | client | any | internal | call | `-` | `render/InstanceBind` | - |
+| `render.instanceTransform` | Move Render Instances | client | any | internal | call | `-` | `render/InstanceTransform` | - |
+| `render.instanceStage` | Stage Render Instances | client | render | internal | call, observe, before | `-` | `render/InstanceStage` | - |
+| `render.sdfDelete` | Delete Distance Field Instance | client | any | internal | call | `-` | `render/SdfDelete` | - |
+| `world.playerSystem` | Player System | both | jobWorker | internal | observe | `-` | `world/PlayerSystem` | - |
+| `world.physicsRay` | Physics Ray | both | any | internal | call | `-` | `world/PhysicsRay` | - |
+| `world.notifyTeleport` | Notify Teleport | both | jobWorker | internal | call | `-` | `world/NotifyTeleport` | - |
+| `world.entityRecord` | Entity Record | both | any | internal | call | `-` | `world/EntityRecord` | - |
+| `world.spatialQuery` | Spatial Query | both | jobWorker | internal | call | `-` | `world/SpatialQuery` | - |
+| `world.knowledgeOps` | Knowledge Operations | both | jobWorker | internal | call | `-` | `world/KnowledgeOps` | - |
+| `items.areaLootSystem` | Area Loot System | both | jobWorker | internal | observe, before, after | `-` | `items/AreaLootSystem` | - |
+| `items.lootAction` | Loot Action | both | jobWorker | internal | observe | `-` | `items/LootAction` | - |
+| `players.fallDamage` | Fall Damage System | both | jobWorker | internal | observe | `-` | `players/FallDamageSystem` | - |
+| `players.fallDetection` | Fall Detection System | both | jobWorker | internal | observe | `-` | `players/FallDetectionSystem` | - |
+| `players.gravity` | Gravity System | both | jobWorker | internal | observe | `-` | `players/GravitySystem` | - |
+| `players.motion` | Player Motion System | both | jobWorker | internal | observe | `-` | `players/MotionSystem` | - |
+| `players.glider` | Glider System | both | jobWorker | internal | observe | `-` | `players/GliderSystem` | - |
+| `world.groundQuery` | Ground Query | both | jobWorker | internal | call, observe, before, after | `-` | `world/GroundQuery` | - |
+| `world.waterDispenserAdd` | Water Dispenser Add | both | jobWorker | internal | call | `-` | `world/WaterDispenserAdd` | - |
+| `world.waterDispenserToggle` | Water Dispenser Toggle | both | jobWorker | internal | call | `-` | `world/WaterDispenserToggle` | - |
+| `world.serverCursorSystem` | Server Cursor System | both | jobWorker | internal | observe, before, after | `-` | `world/ServerCursorSystem` | - |
+| `ui.playStateUi` | Play State UI | client | clientMain | service | observe, before, after | `-` | `ui/PlayStateUi` | - |
+| `markers.mapName` | Map Marker Name | client | clientMain | service | call, observe, before, after, override | `-` | `markers/MapName` | - |
+| `ui.drawListImage` | Draw List Image | client | clientMain | service | call | `-` | `ui/MapTerrainQuad` | - |
+| `ui.clipPush` | Push UI Clip Rectangle | client | clientMain | service | call | `-` | `ui/ClipPush` | - |
+| `creatureFlight.writeVelocity` | Write Velocity Record | both | jobWorker | service | call | `-` | `creature-flight/WriteVelocityRecord` | - |
+| `players.outsideZoneTick` | Outside Zone Tick | both | jobWorker | internal | observe, before, after | `-` | `players/OutsideZoneTick` | - |
+| `players.equipmentVisibility` | Equipment Visibility | client | jobWorker | internal | observe, after, override | `-` | `players/EquipmentVisibility` | - |
+| `vfx.fxPlay` | Play Effect | client | any | internal | call | `-` | `vfx/FxPlay` | - |
+| `vfx.fxMove` | Move Effect | client | any | internal | call | `-` | `vfx/FxMove` | - |
+| `combat.addToAttribute` | Add To Attribute | both | jobWorker | internal | call | `-` | `combat/AddToAttribute` | - |
+| `players.writeAttributes` | Write Attributes | both | jobWorker | internal | call | `-` | `players/WriteAttributes` | - |
+| `players.writeMotion` | Write Motion | both | jobWorker | internal | call | `-` | `players/WriteMotion` | - |
+| `ui.hintDivider` | Hint Divider | client | clientMain | internal | call | `-` | `ui/HintDivider` | - |
 
 ## Signatures and taps
 
@@ -8093,4 +8166,734 @@ Scope anchor for the mid-function tap in the enemies' gather by sight (native/se
 | Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
 |---|---|---|---|---|---|---|
 | `seenFrom` | `npcai/SightRange` | modify | no | `npcai.sight` | seen:u32 (rbx), alarmed:u8 (r12b), frameBase:opaquePtr (rbp), distance:f32 (xmm2) | distance:f32 (xmm2) |
+
+### `ui.locaText`
+
+Looks up a localized string in the player's language by its localization key (the FNV-1a 32-bit hash of the 16-byte text ID), writes a 24-byte text view ({bytes, length, FNV-1a 64 hash}) into textOut, and returns textOut. Watch out: textOut must point to at least 24 bytes of caller-owned storage and the returned bytes pointer borrows game memory. Kiln's own way: Content.Text (player's language) or Texts.Get / Texts.GetPlain.
+
+- Stable id: `0x003602ad`
+- Symbol: `ui/LocaText` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: textOut: sretPtr (rcx), key: u32 (edx)
+- Returns: `opaquePtr`
+
+### `ui.nineSlice`
+
+Draws a nine-slice image into a widget's rectangle (rect is four f32 values in UI coordinates, borders is four f32 unstretched border widths, image is a 16-byte UiImageReference, colour packs u32 ABGR and f32 brightness). Watch out: call only on the client main thread while a UI widget tree is open. Kiln's own way: Ui.Window and UiDraw.
+
+- Stable id: `0x003602ae`
+- Symbol: `ui/NineSlice` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: widget: opaquePtr (rcx), rect: constOpaquePtr (rdx), image: constOpaquePtr (r8), borders: constOpaquePtr (r9), colour: u64 (stack0)
+- Returns: `void`
+
+### `ui.fillWidget`
+
+Sets a widget's normalized size to (1, 1) so it fills its parent's whole area, and returns widget. Watch out: widget must be a live UI node on the client main thread during UI construction. Kiln's own way: Ui.Window and UiDraw.
+
+- Stable id: `0x003602af`
+- Symbol: `ui/FillWidget` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: widget: opaquePtr (rcx)
+- Returns: `opaquePtr`
+
+### `ui.image`
+
+Resolves a 16-byte UiImageReference into the u32 image ID used by ui.drawImage and ui.drawListImage, writing the result into caller-provided scratch memory and returning a pointer to that u32 ID. Watch out: scratch must remain valid while reading the returned ID; call only on the client main thread. Kiln's own way: Ui.LoadImage, Ui.ItemImage, or Ui.ItemImageAsShown.
+
+- Stable id: `0x003602b0`
+- Symbol: `ui/Image` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: uiContext: opaquePtr (rcx), scratch: opaquePtr (rdx), image: constOpaquePtr (r8)
+- Returns: `opaquePtr`
+
+### `ui.imageAspect`
+
+Returns the aspect ratio (width divided by height, unitless) of the picture named by a 16-byte UiImageReference. Watch out: returns a fallback ratio when the image is not loaded yet; call only on the client main thread. Kiln's own way: Ui.LoadImage and Ui.ItemImage.
+
+- Stable id: `0x003602b1`
+- Symbol: `ui/ImageAspect` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: uiRoot: opaquePtr (rcx), image: constOpaquePtr (rdx)
+- Returns: `f32`
+
+### `ui.button`
+
+Draws the game's stone dialog button into the current UI widget and returns true on the frame it is clicked. button is the caller's persistent button state record and label is a UI text view. Watch out: button state must persist across frames while shown, and calls require an open UI widget scope on the client main thread. Kiln's own way: Ui.Window and UiDraw.Button.
+
+- Stable id: `0x003602b2`
+- Symbol: `ui/Button` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: button: opaquePtr (rcx), label: constOpaquePtr (rdx)
+- Returns: `bool`
+
+### `ui.slider`
+
+Draws the Settings screen's slider row into the current UI widget and returns true when the value changed this frame. config holds the slider layout and range, value points to the f32 value read and updated in place, and state points to the caller's persistent s32 drag state. Watch out: value and state must stay valid and persistent across frames while drawn on the client main thread. Kiln's own way: Ui.Window and UiDraw.
+
+- Stable id: `0x003602b3`
+- Symbol: `ui/Slider` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: config: opaquePtr (rcx), value: opaquePtr (rdx), state: opaquePtr (r8)
+- Returns: `bool`
+
+### `ui.fancyBox`
+
+Draws the framed panel background used behind the game's dialogs into widget. params starts with {u32 style, f32 alpha} where alpha is 0 to 1. Watch out: call only on the client main thread with an active widget node. Kiln's own way: Ui.Window and UiDraw.BeginGamePanel.
+
+- Stable id: `0x003602b4`
+- Symbol: `ui/FancyBox` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: widget: opaquePtr (rcx), params: constOpaquePtr (rdx)
+- Returns: `void`
+
+### `ui.checkWidgetButton`
+
+Queries mouse button interaction on widget for this frame, writes a u32 state word into stateOut, and returns stateOut. button selects the mouse button, sub selects the sub-input, and mask filters interaction flags. Watch out: not all values of the written u32 state word are decoded from game code (byte value 4 marks a click in ui.button, 5 marks interaction in ui.slider). Kiln's own way: Ui.Window and UiDraw.
+
+- Stable id: `0x003602b5`
+- Symbol: `ui/CheckWidgetButton` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: widget: opaquePtr (rcx), stateOut: opaquePtr (rdx), button: u8 (r8b), sub: u8 (r9b), mask: u8 (stack0)
+- Returns: `opaquePtr`
+
+### `ui.opacityPush`
+
+Multiplies the opacity (0 to 1, unitless) of subsequent UI drawing on uiContext until the matching opacity pop runs. Watch out: every push must be balanced with its matching pop on the same frame or later game UI will draw faded; the pop function is not yet listed in this catalog. Kiln's own way: Ui.Window and UiDraw.
+
+- Stable id: `0x003602b6`
+- Symbol: `ui/OpacityPush` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: uiContext: opaquePtr (rcx), opacity: f32 (xmm1)
+- Returns: `void`
+
+### `ui.itemSlotDraw`
+
+Draws one inventory slot. *slot holds slot data (+0x00 page entity, +0x04 slot index, +0x08 item ID, +0x10 count), style holds presentation state (+0x80 marks the controller-selected slot), and extra carries additional draw context. Watch out: runs once per visible inventory slot every frame, so keep hooks lightweight; full layouts of slot, style, and extra beyond those offsets are opaque. Kiln's own way: Ui.Inventory (Mark, MarkWhen, TintWhen, OnClick, AddPanel).
+
+- Stable id: `0x003602b7`
+- Symbol: `ui/ItemSlotDraw` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: slot: opaquePtr (rcx), style: opaquePtr (rdx), extra: opaquePtr (r8)
+- Returns: `void`
+
+### `ui.itemIcon`
+
+Fits an item's icon as a centered square into rect (four f32 values: x, y, width, height in UI pixels), draws it into the active UI draw list with colour ({u32 ABGR, f32 brightness}), and returns 1 when itemInfo is non-null or 0 otherwise. Watch out: runs per drawn item icon (such as every recipe grid cell), so keep hooks fast; call only on the client main thread. Kiln's own way: Ui.ItemImage, Ui.ItemImageAsShown, and Ui.Inventory.TintWhen.
+
+- Stable id: `0x003602b8`
+- Symbol: `ui/ItemIcon` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: uiRoot: opaquePtr (rcx), rect: constOpaquePtr (rdx), itemInfo: constOpaquePtr (r8), colour: u64 (r9)
+- Returns: `u8`
+
+### `ui.drawListNineSlice`
+
+Emits a nine-slice textured quad directly into a UI drawList. rect is {x, y, width, height} in screen pixels, imageId is a UI image ID, uvBorders is four f32 normalized UV border insets, borders is four f32 pixel border widths, and colour packs {u32 ABGR, f32 brightness}. Watch out: drawList must be the current frame's live draw list on the client main thread. Kiln's own way: RenderFrameEvent (e.Draw / e.PlayHud) and UiDraw.
+
+- Stable id: `0x003602b9`
+- Symbol: `ui/DrawListNineSlice` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: drawList: opaquePtr (rcx), rect: constOpaquePtr (rdx), imageId: u32 (r8d), uvBorders: constOpaquePtr (r9), borders: constOpaquePtr (stack0), colour: u64 (stack1)
+- Returns: `void`
+
+### `ui.createDynamicTexture`
+
+Uploads raw RGBA8 pixels into the UI asset repository and returns a u32 UI image ID (0 on failure). desc is 0x40 bytes: +0x08 pixel pointer, +0x10 byte size, +0x18 24-byte key, +0x30 width in pixels, +0x34 height in pixels, +0x38 pixel format (0x25 = RGBA8). Watch out: no matching texture free function is known, so reuse keys and avoid creating textures per frame. Kiln's own way: Ui.LoadImage.
+
+- Stable id: `0x003602ba`
+- Symbol: `ui/CreateDynamicTexture` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: assetRepo: opaquePtr (rcx), desc: constOpaquePtr (rdx)
+- Returns: `u32`
+
+### `ui.resolveAssetSpec`
+
+Looks up or loads a UI picture from the game's files using the 16-byte asset ID at the start of assetSpec and returns its u32 UI image ID, or 0 if not found. Pass loadSync = 1 to force synchronous loading. Watch out: synchronous loading on the client main thread can hitch if the asset is not cached. Kiln's own way: Ui.LoadImage and Ui.ItemImage.
+
+- Stable id: `0x003602bb`
+- Symbol: `ui/ResolveAssetSpec` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: assetRepo: opaquePtr (rcx), assetSpec: constOpaquePtr (rdx), loadSync: u8 (r8b)
+- Returns: `u32`
+
+### `ui.projectToScreen`
+
+Projects a 3D world position (metres) through view and projection matrices into UI coordinates written to out, returning true when the point is in front of the camera. clamp is an optional screen-edge clamp descriptor (f32[4] bounds, enabled byte at +0x10). Watch out: call on the client main thread with matrices from the current frame so projections match rendered UI scale. Kiln's own way: RenderFrameEvent (e.World projection and world markers).
+
+- Stable id: `0x003602bc`
+- Symbol: `ui/ProjectToScreen` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: uiRoot: opaquePtr (rcx), out: opaquePtr (rdx), view: constOpaquePtr (r8), projection: constOpaquePtr (r9), position: constOpaquePtr (stack0), clamp: constOpaquePtr (stack1)
+- Returns: `bool`
+
+### `ui.spatialHud`
+
+Draws world-space HUD overlays (waypoint marker, player names, quest markers) once per frame on the client main thread. state is the spatial HUD state object and arg is an opaque caller context pointer. Watch out: runs every rendered frame, and the full layout of arg is not decoded. Kiln's own way: RenderFrameEvent (e.World markers, labels, and icons).
+
+- Stable id: `0x003602bd`
+- Symbol: `ui/SpatialHud` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: state: opaquePtr (rcx), arg: opaquePtr (rdx)
+- Returns: `void`
+
+### `ui.hintRow`
+
+Draws the player's currently bound key cap or controller button and label for a built-in input action ID into the current widget. Initialize style with ui.hintStyleInit first. Watch out: call only on the client main thread inside an open UI widget scope; style may be mutated during draw. Kiln's own way: Ui.GameHints, UiDraw.HintBar, and Offers.
+
+- Stable id: `0x003602be`
+- Symbol: `ui/HintRow` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: action: u8 (cl), style: opaquePtr (rdx)
+- Returns: `void`
+
+### `ui.hintStyleInit`
+
+Initializes a key-hint style record for ui.hintRow or ui.bindingRow with the game's defaults (dimmed when enabled is false) and returns style. Watch out: style must point to a full caller-allocated hint style buffer before calling. Kiln's own way: Ui.GameHints and UiDraw.HintBar.
+
+- Stable id: `0x003602bf`
+- Symbol: `ui/HintStyleInit` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: style: opaquePtr (rcx), enabled: bool (dl)
+- Returns: `opaquePtr`
+
+### `ui.bindingRow`
+
+Draws a key-cap hint row for a raw 0xc4-byte binding record (for custom keys not mapped to a built-in game action) using a style initialized by ui.hintStyleInit, returning 1 when drawn or 0 when skipped. Watch out: style is modified in place during drawing; call only inside an active UI widget scope on the client main thread. Kiln's own way: Ui.GameHints and UiDraw.HintBar.
+
+- Stable id: `0x003602c0`
+- Symbol: `ui/BindingRow` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: binding: constOpaquePtr (rcx), style: opaquePtr (rdx)
+- Returns: `u8`
+
+### `ui.dialogInit`
+
+Initializes a game dialog description record (title, text field, and button defaults) in place and returns desc. Watch out: desc must point to a full caller-owned dialog descriptor buffer; call on the client main thread before drawing the dialog. Kiln's own way: Ui.Confirm and Ui.Window.
+
+- Stable id: `0x003602c1`
+- Symbol: `ui/DialogInit` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: desc: opaquePtr (rcx)
+- Returns: `opaquePtr`
+
+### `ui.editTextSet`
+
+Replaces the contents of a UI text edit field's state with text, moves the cursor to the end, writes the return value into resultOut, and returns resultOut. Watch out: resultOut must point to valid caller storage; call only on the client main thread. Distinct from chat.editSetText.
+
+- Stable id: `0x003602c2`
+- Symbol: `ui/EditTextSet` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: resultOut: sretPtr (rcx), edit: opaquePtr (rdx), text: constOpaquePtr (r8)
+- Returns: `opaquePtr`
+
+### `ui.closeKeyboard`
+
+Closes the platform's on-screen keyboard previously opened for a text field, given the UI app pointer and keyboard handle. Watch out: client-only (the server binary has no callers); call on the client main thread with a valid handle.
+
+- Stable id: `0x003602c3`
+- Symbol: `ui/CloseKeyboard` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: app: opaquePtr (rcx), handle: u32 (edx)
+- Returns: `void`
+
+### `ui.menuEntryMake`
+
+Initializes one 0x50-byte context menu entry for a built-in action ID (enabled = 1 for active, 0 for disabled) into entryOut and returns entryOut. Watch out: entryOut must point to at least 0x50 bytes of caller storage; call on the client main thread. Kiln's own way: MapMenu, MapGameMenu, Ui.Menus, and Ui.OpenWheel.
+
+- Stable id: `0x003602c4`
+- Symbol: `ui/MenuEntryMake` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: entryOut: sretPtr (rcx), action: u8 (dl), enabled: u8 (r8b)
+- Returns: `opaquePtr`
+
+### `ui.menuButton`
+
+Draws one context menu entry as a stone button using style and returns true on the frame it was clicked. Watch out: runs once per menu entry every frame a context menu is open, so keep hooks lightweight. Kiln's own way: MapMenu, MapGameMenu, and Ui.Menus.
+
+- Stable id: `0x003602c5`
+- Symbol: `ui/MenuButton` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: entry: opaquePtr (rcx), style: opaquePtr (rdx)
+- Returns: `bool`
+
+### `ui.menuWindow`
+
+Draws an open context menu window and its entries once per frame on the client main thread. window points to the context menu's state object. Watch out: only runs while a context menu is open; modifying entries outside the window's expected layout can corrupt drawing. Kiln's own way: MapMenu, MapGameMenu, and Ui.Menus.
+
+- Stable id: `0x003602c6`
+- Symbol: `ui/MenuWindow` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: window: opaquePtr (rcx)
+- Returns: `void`
+
+### `ui.mapViewportUpdate`
+
+Updates the world map's pan and zoom state in view from this frame's input, clamped to map bounds, and writes any triggered map action to actionOut. Set suppressInput = 1 to ignore input this frame. Watch out: distinct from ui/MapViewUpdate (0xdaefb0); call only on the client main thread while the map is active. Kiln's own way: Map.LimitPan, Map.CenterOn, Map.SetZoomSteps, and Map.AddLayer.
+
+- Stable id: `0x003602c7`
+- Symbol: `ui/MapViewportUpdate` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: view: opaquePtr (rcx), actionOut: opaquePtr (rdx), suppressInput: u8 (r8b)
+- Returns: `void`
+
+### `ui.mapPulse`
+
+Draws an animated pulsing ring on the world map around position (two f32 map coordinates packed into one u64), expanding from baseSize by growSize (UI pixels). Watch out: call only on the client main thread while the map canvas draw list is active. Kiln's own way: Map.AddLayer and Markers.
+
+- Stable id: `0x003602c8`
+- Symbol: `ui/MapPulse` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: position: u64 (rcx), baseSize: f32 (xmm1), growSize: f32 (xmm2)
+- Returns: `void`
+
+### `markers.typeFilterSet`
+
+Sets the world map's built-in visibility filter for one marker type ID (hidden = 1 hides that type, 0 shows it) in markerTypes. Watch out: client-only (sole game caller is ui/GameCommandDispatch on clientMain; the server binary has no callers). Kiln's own way: MapGameMarkers.SetRules and Markers.
+
+- Stable id: `0x003602c9`
+- Symbol: `markers/TypeFilterSet` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: markerTypes: opaquePtr (rcx), type: u32 (edx), hidden: u8 (r8b)
+- Returns: `void`
+
+### `quests.byId`
+
+Looks up the journal quest entry matching quest or objective ID id and returns a read-only pointer to it, or null if not found. Watch out: the returned pointer is owned by the live client UI/journal state and should only be read on the client main thread during the same frame. Kiln's own way: Quests.Of, Quests.Progress, and Quests.Find.
+
+- Stable id: `0x003602ca`
+- Symbol: `quests/ById` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: id: u32 (ecx)
+- Returns: `constOpaquePtr`
+
+### `quests.activeForMarker`
+
+Returns a read-only pointer to the active journal quest associated with map marker ID id, or null when no active quest matches. Watch out: read the returned pointer only on the client main thread during the current frame. Kiln's own way: Quests.Of, Quests.Progress, and Quests.Find.
+
+- Stable id: `0x003602cb`
+- Symbol: `quests/ActiveForMarker` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: id: u32 (ecx)
+- Returns: `constOpaquePtr`
+
+### `ui.pregameCommand`
+
+Processes one queued main-menu state machine command (world selection, start, join server, password entry). The command opcode is the first byte of *command. Watch out: runs only during pre-game menu transitions on the client main thread; mutating command payloads without matching the engine's variant layout can break session startup.
+
+- Stable id: `0x003602cc`
+- Symbol: `ui/PregameCommand` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: stateMachine: opaquePtr (rcx), command: opaquePtr (rdx)
+- Returns: `void`
+
+### `ui.joinServer`
+
+Initiates joining a remote server from the server browser using uiRoot and a server browser record (serverInfo). Watch out: call only on the client main thread while the pre-game/server-browser UI state is active.
+
+- Stable id: `0x003602cd`
+- Symbol: `ui/JoinServer` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: uiRoot: opaquePtr (rcx), serverInfo: constOpaquePtr (rdx)
+- Returns: `void`
+
+### `ui.startWorld`
+
+Starts loading the selected local or hosted world using the session starter's options record. Watch out: runs on the client main thread when starting a session; invalid edits to options can fail world startup.
+
+- Stable id: `0x003602ce`
+- Symbol: `ui/StartWorld` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: options: opaquePtr (rcx)
+- Returns: `void`
+
+### `ui.errorWindow`
+
+Draws the modal window reporting a lost connection or other session error from error state. Watch out: runs every frame while an error dialog is visible on the client main thread.
+
+- Stable id: `0x003602cf`
+- Symbol: `ui/ErrorWindow` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: error: opaquePtr (rcx)
+- Returns: `void`
+
+### `vfx.destroyInstance`
+
+Destroys a running visual effect instance previously created on scene with vfx.createInstance, identified by its u32 handle (handle 0 is ignored). Watch out: not internally locked; call only when the VFX scene is not concurrently stepping or rendering. Kiln's own way: Vfx.Stop and Vfx.StopAll.
+
+- Stable id: `0x003602d0`
+- Symbol: `vfx/DestroyInstance` (client, any, win64)
+- Stability: internal; capability: `-`
+- Parameters: scene: opaquePtr (rcx), instance: u32 (edx)
+- Returns: `void`
+
+### `vfx.setSettings`
+
+Copies a 0x40-byte settings block (colour, size, brightness; same layout as vfx.createInstance) onto a running VFX instance on scene and marks it dirty (handle 0 is ignored). Watch out: the game binary has no direct call sites, so thread rules are inferred from sibling VFX scene functions; do not call concurrently with VFX stepping. Kiln's own way: Vfx.Set.
+
+- Stable id: `0x003602d1`
+- Symbol: `vfx/SetSettings` (client, any, win64)
+- Stability: internal; capability: `-`
+- Parameters: scene: opaquePtr (rcx), instance: u32 (edx), settings: constOpaquePtr (r8)
+- Returns: `void`
+
+### `render.instanceCreate`
+
+Adds a model instance to the rendered scene and returns its u32 handle. transform is 0x38 bytes: s64[3] world position (32.32 fixed-point metres), f32[4] rotation quaternion, f32[3] scale. Watch out: not internally locked; call only when the render scene is not concurrently staging or drawing (such as in a render.instanceStage before-hook), and pair with render.instanceDelete. Kiln's own way: Ui.World.Outline, Visuals, and CreatureAttachments.
+
+- Stable id: `0x003602d2`
+- Symbol: `render/InstanceCreate` (client, any, win64)
+- Stability: internal; capability: `-`
+- Parameters: scene: opaquePtr (rcx), model: constOpaquePtr (rdx), transform: constOpaquePtr (r8)
+- Returns: `u32`
+
+### `render.instanceDelete`
+
+Removes one or more render instances from scene. handles points to a slice {u32* pointer, usize count}. Watch out: not internally locked; delete instances only when the scene is not concurrently staging or rendering and before unloading. Kiln's own way: Ui.World.Outline and Visuals.
+
+- Stable id: `0x003602d3`
+- Symbol: `render/InstanceDelete` (client, any, win64)
+- Stability: internal; capability: `-`
+- Parameters: scene: opaquePtr (rcx), handles: constOpaquePtr (rdx)
+- Returns: `void`
+
+### `render.instanceBind`
+
+Binds render instances in handles ({u32* pointer, usize count}) on scene to skeleton group handle group (stored at instance +0x130) so they follow its animated pose. Watch out: not internally locked; call only when the scene is not concurrently staging or rendering, with a live skeleton group handle. Kiln's own way: CreatureAttachments and Visuals.
+
+- Stable id: `0x003602d4`
+- Symbol: `render/InstanceBind` (client, any, win64)
+- Stability: internal; capability: `-`
+- Parameters: scene: opaquePtr (rcx), handles: constOpaquePtr (rdx), group: u32 (r8d)
+- Returns: `void`
+
+### `render.instanceTransform`
+
+Updates transforms for render instances on scene. handles ({u32* pointer, usize count}) and transforms ({transform* pointer, usize count}, 0x38 bytes each: s64[3] 32.32 metres, f32[4] quaternion, f32[3] scale) must have matching counts; pass teleport = true to suppress motion blur from the old position. Watch out: not internally locked; call at a render scene sync point. Kiln's own way: Ui.World.Outline and Visuals.
+
+- Stable id: `0x003602d5`
+- Symbol: `render/InstanceTransform` (client, any, win64)
+- Stability: internal; capability: `-`
+- Parameters: scene: opaquePtr (rcx), handles: constOpaquePtr (rdx), transforms: constOpaquePtr (r8), teleport: bool (r9b)
+- Returns: `void`
+
+### `render.instanceStage`
+
+Packs all dirty render instance records on scene for GPU submission once per frame on the render thread. Watch out: runs every rendered frame on the render thread; a before-hook is the safe sync point to create, move, or delete custom render instances before they are staged, so keep work minimal. Kiln's own way: RenderFrameEvent and Ui.World.Outline.
+
+- Stable id: `0x003602d6`
+- Symbol: `render/InstanceStage` (client, render, win64)
+- Stability: internal; capability: `-`
+- Parameters: scene: opaquePtr (rcx)
+- Returns: `void`
+
+### `render.sdfDelete`
+
+Removes a model's signed distance field instance (u32 handle, 0 is ignored) from sdfScene so lighting and shadows stop tracing it. Watch out: not internally locked; call only when the render/SDF scene is not concurrently updating or tracing.
+
+- Stable id: `0x003602d7`
+- Symbol: `render/SdfDelete` (client, any, win64)
+- Stability: internal; capability: `-`
+- Parameters: sdfScene: opaquePtr (rcx), handle: u32 (edx)
+- Returns: `void`
+
+### `world.playerSystem`
+
+ECS system that updates player actions once per simulation tick, taking the ECS job context in context. Watch out: runs every simulation tick on a job worker thread; keep observers cheap and read-only. Kiln's own way: GameSystems.Hook and EcsPrograms.Bind.
+
+- Stable id: `0x003602d8`
+- Symbol: `world/PlayerSystem` (both, jobWorker, win64)
+- Stability: internal; capability: `-`
+- Parameters: context: opaquePtr (rcx)
+- Returns: `void`
+
+### `world.physicsRay`
+
+Casts a line segment (f32[8]: from x,y,z, 0, to x,y,z, 0 in metres) against solid physics colliders in physics, ignoring entities ignoreA and ignoreB with collision mask, flag, and optional options, writing a 0x80-byte hit record into hitOut (+0x00 is 0 on hit or 0x1f on miss, +0x14 is f32[3] hit point) and returning hitOut. Watch out: hitOut must be at least 0x80 bytes and physics must belong to the active world while colliders are not being rebuilt. Kiln's own way: Queries.RaycastVoxels, Queries.LineOfSightBetween, and Queries.ShapeCast (voxel/door rays vs full physics colliders).
+
+- Stable id: `0x003602d9`
+- Symbol: `world/PhysicsRay` (both, any, win64)
+- Stability: internal; capability: `-`
+- Parameters: hitOut: sretPtr (rcx), physics: opaquePtr (rdx), segment: constOpaquePtr (r8), ignoreA: entityId (r9d), ignoreB: entityId (stack0), mask: u32 (stack1), flag: u8 (stack2), options: opaquePtr (stack3)
+- Returns: `opaquePtr`
+
+### `world.notifyTeleport`
+
+Enqueues the 16-byte pre-teleport notification command for entity (with target entity ID stored at +0x0c) into an ECS system's command buffer, returning false if the buffer is full. Watch out: call only from an ECS job worker with a valid writable command buffer; check the boolean return before assuming the command was queued. Kiln's own way: ProtectedTeleport.To and Blink.To.
+
+- Stable id: `0x003602da`
+- Symbol: `world/NotifyTeleport` (both, jobWorker, win64)
+- Stability: internal; capability: `-`
+- Parameters: commands: opaquePtr (rcx), entity: entityId (edx), target: entityId (r8d)
+- Returns: `bool`
+
+### `world.entityRecord`
+
+Looks up an entity's ECS storage record (archetype, storage pointer, and row index) via iterator and returns it, or null when the entity does not exist. Watch out: the returned record pointer is invalidated by structural ECS changes (entity creation, destruction, or component adds/removes). Kiln's own way: World.Exists, World.Has, World.TryRead, and EcsProgramContext.TryGetOther.
+
+- Stable id: `0x003602db`
+- Symbol: `world/EntityRecord` (both, any, win64)
+- Stability: internal; capability: `-`
+- Parameters: iterator: opaquePtr (rcx), entity: entityId (edx)
+- Returns: `opaquePtr`
+
+### `world.spatialQuery`
+
+Finds entities having componentType inside axis-aligned box (f32[8]: min x,y,z, 0, max x,y,z, 0 in metres) using spatial index and appends 16-byte entries (entity ID first) to list ({entries, count, capacity, grow, _}). Watch out: call on a job worker thread while the spatial index is read-locked by an ECS system, and initialize list before calling. Kiln's own way: Queries.EntitiesInBox, Queries.EntitiesInSphere, and Nearby.Entities / Nearby.Within.
+
+- Stable id: `0x003602dc`
+- Symbol: `world/SpatialQuery` (both, jobWorker, win64)
+- Stability: internal; capability: `-`
+- Parameters: world: opaquePtr (rcx), list: opaquePtr (rdx), index: opaquePtr (r8), box: constOpaquePtr (r9), componentType: u32 (stack0), flag: u8 (stack1)
+- Returns: `void`
+
+### `world.knowledgeOps`
+
+Populates opsOut ({entries, count}) with the knowledge unlock operations granted when looting entity host, reading from world and the knowledge handle. Watch out: call from an ECS job worker thread with a valid initialized opsOut buffer and live world/knowledge pointers.
+
+- Stable id: `0x003602dd`
+- Symbol: `world/KnowledgeOps` (both, jobWorker, win64)
+- Stability: internal; capability: `-`
+- Parameters: opsOut: opaquePtr (rcx), world: opaquePtr (rdx), knowledge: u64 (r8), host: entityId (r9d)
+- Returns: `void`
+
+### `items.areaLootSystem`
+
+Runs loose-item area pickup for one player on a tick when collecting is true. context is the system row array (context[5] is s64[3] player position in 32.32 metres, [0x7f] spatial index, [0x93] knowledge, [0xa9] event writer). Watch out: runs per player per simulation tick on job worker threads, so keep hooks lightweight and thread-safe.
+
+- Stable id: `0x003602de`
+- Symbol: `items/AreaLootSystem` (both, jobWorker, win64)
+- Stability: internal; capability: `-`
+- Parameters: context: opaquePtr (rcx), collecting: bool (dl)
+- Returns: `void`
+
+### `items.lootAction`
+
+ECS system handling container looting actions for players, taking the ECS job context in context. Watch out: runs on job worker threads during simulation ticks; keep observers cheap and read-only. Kiln's own way: GameSystems.Hook and EcsPrograms.Bind.
+
+- Stable id: `0x003602df`
+- Symbol: `items/LootAction` (both, jobWorker, win64)
+- Stability: internal; capability: `-`
+- Parameters: context: opaquePtr (rcx)
+- Returns: `void`
+
+### `players.fallDamage`
+
+ECS system that converts a player's pending fall distance into fall damage each tick, taking the ECS job context in context. Watch out: runs every simulation tick on job worker threads; keep observers lightweight. Kiln's own way: GameSystems.Hook, EcsPrograms.Bind, Combat.OnDamageCalculated, and Rules.Apply.
+
+- Stable id: `0x003602e0`
+- Symbol: `players/FallDamageSystem` (both, jobWorker, win64)
+- Stability: internal; capability: `-`
+- Parameters: context: opaquePtr (rcx)
+- Returns: `void`
+
+### `players.fallDetection`
+
+ECS system that tracks when a player starts falling and accumulates fall distance each tick, taking the ECS job context in context. Watch out: runs every simulation tick on job worker threads; keep observers lightweight. Kiln's own way: GameSystems.Hook, EcsPrograms.Bind, and Rules.Apply.
+
+- Stable id: `0x003602e1`
+- Symbol: `players/FallDetectionSystem` (both, jobWorker, win64)
+- Stability: internal; capability: `-`
+- Parameters: context: opaquePtr (rcx)
+- Returns: `void`
+
+### `players.gravity`
+
+ECS system that applies gravitational acceleration to moving characters each tick, taking the ECS job context in context. Watch out: runs every simulation tick on job worker threads; keep observers lightweight. Kiln's own way: GameSystems.Hook, EcsPrograms.Bind, Rules.Apply, and NoClip.
+
+- Stable id: `0x003602e2`
+- Symbol: `players/GravitySystem` (both, jobWorker, win64)
+- Stability: internal; capability: `-`
+- Parameters: context: opaquePtr (rcx)
+- Returns: `void`
+
+### `players.motion`
+
+ECS system that integrates player movement for each simulation tick, taking the ECS job context in context. Watch out: runs every tick on job worker threads; keep observers lightweight. Kiln's own way: GameSystems.Hook, EcsPrograms.Bind, Rules.Apply, and NoClip.
+
+- Stable id: `0x003602e3`
+- Symbol: `players/MotionSystem` (both, jobWorker, win64)
+- Stability: internal; capability: `-`
+- Parameters: context: opaquePtr (rcx)
+- Returns: `void`
+
+### `players.glider`
+
+ECS system that updates gliding players each tick, taking the ECS job context in context. Watch out: runs every tick on job worker threads; keep observers lightweight. Kiln's own way: GameSystems.Hook, EcsPrograms.Bind, and Rules.Apply (GlideBoostRule / GlideSteerRule).
+
+- Stable id: `0x003602e4`
+- Symbol: `players/GliderSystem` (both, jobWorker, win64)
+- Stability: internal; capability: `-`
+- Parameters: context: opaquePtr (rcx)
+- Returns: `void`
+
+### `world.groundQuery`
+
+Casts a short downward voxel ray under a character (from pos.y + 0.25 m to pos.y - 0.5 m) using the read-only system descriptor row in descriptors, writes a 12-byte result into resultOut ({u8 status, pad[3], u32 0, f32 value}; status 0 = hit, 3 = miss, 0x1f = unmatched material), optionally writes the hit u8 voxel material ID into *material when material is non-null, and returns resultOut. Watch out: runs per character per tick on job worker threads, so keep hooks lightweight and thread-safe. Kiln's own way: Queries.GroundBelow and Queries.GroundHeight.
+
+- Stable id: `0x003602e5`
+- Symbol: `world/GroundQuery` (both, jobWorker, win64)
+- Stability: internal; capability: `-`
+- Parameters: resultOut: sretPtr (rcx), material: opaquePtr (rdx), descriptors: constOpaquePtr (r8)
+- Returns: `opaquePtr`
+
+### `world.waterDispenserAdd`
+
+Registers a water source with the water simulation (an already registered entity ID is left unchanged). desc is 0x18 bytes: f32[3] position in metres, u32 entity ID, u32 flow rate, u8 kind, u8 spare, u8 active. Watch out: mutates desc's f32[3] position in place by adding the simulation's origin offset, so pass a writable copy; the game calls it from ECS worker systems, so do not call concurrently with a water simulation step.
+
+- Stable id: `0x003602e6`
+- Symbol: `world/WaterDispenserAdd` (both, jobWorker, win64)
+- Stability: internal; capability: `-`
+- Parameters: simulation: opaquePtr (rcx), desc: opaquePtr (rdx)
+- Returns: `void`
+
+### `world.waterDispenserToggle`
+
+Turns a registered water source with entity ID id on (active = 1) or off (active = 0) in simulation, returning 1 when updated or 0 if id is unknown. Watch out: the game calls it from an ECS worker system; do not call concurrently with a water simulation step.
+
+- Stable id: `0x003602e7`
+- Symbol: `world/WaterDispenserToggle` (both, jobWorker, win64)
+- Stability: internal; capability: `-`
+- Parameters: simulation: opaquePtr (rcx), id: u32 (edx), active: u8 (r8b)
+- Returns: `u8`
+
+### `world.serverCursorSystem`
+
+ECS system that runs each tick only on the machine hosting the world, taking the standard ECS job context in context. Watch out: runs every simulation tick on a job worker thread when hosting, so keep hooks lightweight. Kiln's own way: Game.IsHost and Client.IsHosting.
+
+- Stable id: `0x003602e8`
+- Symbol: `world/ServerCursorSystem` (both, jobWorker, win64)
+- Stability: internal; capability: `-`
+- Parameters: context: opaquePtr (rcx)
+- Returns: `void`
+
+### `ui.playStateUi`
+
+Builds the full in-game UI (HUD and all open windows) once per frame on the client main thread, taking no parameters (it reads the global UI app directly). The widget tree is open around it, so before- and after-hooks can draw custom widgets. Watch out: runs every in-game frame; keep hook work fast and balance any UI scopes you open. Kiln's own way: Ui.Window, Ui.Screens, and RenderFrameEvent.
+
+- Stable id: `0x003602e9`
+- Symbol: `ui/PlayStateUi` (client, clientMain, win64)
+- Stability: service; capability: `-`
+- Parameters: none
+- Returns: `void`
+
+### `markers.mapName`
+
+Resolves the title shown on the world map for marker, writes a 24-byte text view ({bytes, length, FNV-1a 64 hash}) into textOut, and returns textOut. Watch out: runs per hovered or labelled marker while the map is open (keep hooks fast), and override hooks must still fill textOut and return textOut. Kiln's own way: MapGameMarkers and Markers.
+
+- Stable id: `0x003602ea`
+- Symbol: `markers/MapName` (client, clientMain, win64)
+- Stability: service; capability: `-`
+- Parameters: textOut: sretPtr (rcx), marker: constOpaquePtr (rdx)
+- Returns: `opaquePtr`
+
+### `ui.drawListImage`
+
+Adds a textured quad to a UI drawList (used by the map to draw terrain tiles). rect is {x, y, width, height} in screen pixels, image is a u32 UI image ID, and colour packs {u32 ABGR, f32 brightness}. Watch out: drawList must be a live draw list on the client main thread for the current frame. Kiln's own way: Map.AddLayer, RenderFrameEvent (e.Draw / e.PlayHud), and UiDraw.Image.
+
+- Stable id: `0x003602eb`
+- Symbol: `ui/MapTerrainQuad` (client, clientMain, win64)
+- Stability: service; capability: `-`
+- Parameters: drawList: opaquePtr (rcx), rect: constOpaquePtr (rdx), image: u32 (r8d), colour: u64 (r9)
+- Returns: `void`
+
+### `ui.clipPush`
+
+Pushes a screen-pixel clip rectangle ({x, y, width, height}) onto uiContext for subsequent drawing; when intersect is true it intersects with the active clip rectangle. Watch out: every push must be paired with the matching clip pop (ui/ClipPop) before the frame finishes, or subsequent game UI will be clipped. Kiln's own way: Map.AddLayer and UiDraw.
+
+- Stable id: `0x003602ec`
+- Symbol: `ui/ClipPush` (client, clientMain, win64)
+- Stability: service; capability: `-`
+- Parameters: uiContext: opaquePtr (rcx), rect: constOpaquePtr (rdx), intersect: bool (r8b)
+- Returns: `void`
+
+### `creatureFlight.writeVelocity`
+
+Returns a writable pointer to the vec3f velocity component (metres per second) for an ECS system's row slot and marks the component dirty for replication/tracking. Watch out: call only on an ECS job worker with a writable velocity slot reference from the current system row. Kiln's own way: CreatureControl and EcsProgramContext.TrySet / TryWrite.
+
+- Stable id: `0x003602ed`
+- Symbol: `creature-flight/WriteVelocityRecord` (both, jobWorker, win64)
+- Stability: service; capability: `-`
+- Parameters: slot: opaquePtr (rcx)
+- Returns: `opaquePtr`
+
+### `players.outsideZoneTick`
+
+Ticks down a player's remaining time outside the playable world bounds (PlayerState.outsideSafeZoneCountdown) for a player-state system row and returns true while the player is outside. Watch out: runs per player every tick on job worker threads, so keep hooks lightweight and thread-safe. Kiln's own way: Queries.PlayableBounds and EcsPrograms.Bind.
+
+- Stable id: `0x003602ee`
+- Symbol: `players/OutsideZoneTick` (both, jobWorker, win64)
+- Stability: internal; capability: `-`
+- Parameters: row: opaquePtr (rcx)
+- Returns: `bool`
+
+### `players.equipmentVisibility`
+
+Returns whether an equipment slot (slot index) is hidden on a character (1 = hidden, 0 = visible) from the character equipment context. Watch out: runs per character equipment evaluation on ECS job worker threads, so keep hooks lightweight and thread-safe; client-only (the server binary has no callers). Kiln's own way: Visuals.Set / Visuals.Clear and CreatureAttachments.
+
+- Stable id: `0x003602ef`
+- Symbol: `players/EquipmentVisibility` (client, jobWorker, win64)
+- Stability: internal; capability: `-`
+- Parameters: context: opaquePtr (rcx), slot: u8 (dl)
+- Returns: `u8`
+
+### `vfx.fxPlay`
+
+Starts a world visual effect by its 16-byte asset GUID on fxController at timestamp now and transform ({s64 x, y, z in 32.32 metres, f32 rotation[4], f32 scale[3]}) with optional effect params, returning a u32 handle for vfx.fxMove / vfx.fxStop (or 0 if it did not start). Watch out: the game calls it from ECS worker programs and Kiln's VFX service runs on clientMain, so do not call concurrently with VFX controller stepping. Kiln's own way: Vfx.PlayAt and Vfx.PlayOn.
+
+- Stable id: `0x003602f0`
+- Symbol: `vfx/FxPlay` (client, any, win64)
+- Stability: internal; capability: `-`
+- Parameters: fxController: opaquePtr (rcx), now: s64 (rdx), guid: constOpaquePtr (r8), transform: constOpaquePtr (r9), params: constOpaquePtr (stack0)
+- Returns: `u32`
+
+### `vfx.fxMove`
+
+Moves a running visual effect identified by handle (0 does nothing) on fxController to transform ({s64 x, y, z in 32.32 metres, f32 rotation[4], f32 scale[3]}). Watch out: the game calls it from ECS worker programs; do not call concurrently with VFX controller stepping. Kiln's own way: Vfx.Move.
+
+- Stable id: `0x003602f1`
+- Symbol: `vfx/FxMove` (client, any, win64)
+- Stability: internal; capability: `-`
+- Parameters: fxController: opaquePtr (rcx), handle: u32 (edx), transform: constOpaquePtr (r8)
+- Returns: `void`
+
+### `combat.addToAttribute`
+
+Adds signed delta to the attribute identified by attribute ID hash in a writable attribute component, using the attribute registry to recompute formulas and clamps. Watch out: pass a writable attribute component obtained inside an ECS job worker; the binary contains a second identical copy cataloged as combat.attrAdd. Kiln's own way: Combat.Heal, Combat.Damage, Combat.OnCost, Combat.OnRegen, and catalog entry combat.attrAdd.
+
+- Stable id: `0x003602f2`
+- Symbol: `combat/AddToAttribute` (both, jobWorker, win64)
+- Stability: internal; capability: `-`
+- Parameters: attributes: opaquePtr (rcx), registry: constOpaquePtr (rdx), delta: s32 (r8d), attribute: u32 (r9d)
+- Returns: `void`
+
+### `players.writeAttributes`
+
+Returns a writable pointer to the attributes component for an ECS system's row slot and marks it changed for tracking and replication. Watch out: call only on an ECS job worker with a writable attributes slot reference from the current system row. Kiln's own way: EcsProgramContext.TrySet / TryWrite and Combat.
+
+- Stable id: `0x003602f3`
+- Symbol: `players/WriteAttributes` (both, jobWorker, win64)
+- Stability: internal; capability: `-`
+- Parameters: slot: opaquePtr (rcx)
+- Returns: `opaquePtr`
+
+### `players.writeMotion`
+
+Returns a writable pointer to the DynamicLocomotion movement component for an ECS system's row slot and marks it changed for tracking and replication. Watch out: call only on an ECS job worker with a writable DynamicLocomotion slot reference from the current system row. Kiln's own way: EcsProgramContext.TrySet / TryWrite and Rules.Apply.
+
+- Stable id: `0x003602f4`
+- Symbol: `players/WriteMotion` (both, jobWorker, win64)
+- Stability: internal; capability: `-`
+- Parameters: slot: opaquePtr (rcx)
+- Returns: `opaquePtr`
+
+### `ui.hintDivider`
+
+Draws a thin 2-unit full-height white vertical divider between two key hints in the current widget, applying marginX to left and right margins, marginY to top and bottom margins (UI pixels), and alpha (0 to 1) as opacity. Watch out: call only on the client main thread inside an open UI widget scope. Kiln's own way: Ui.GameHints and UiDraw.HintBar.
+
+- Stable id: `0x003602f5`
+- Symbol: `ui/HintDivider` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: marginX: f32 (xmm0), marginY: f32 (xmm1), alpha: f32 (xmm2)
+- Returns: `void`
 

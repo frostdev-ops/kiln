@@ -177,20 +177,22 @@ typedef struct KilnMarkerSpec {
     uint8_t show_icon;       /* 0: hide the world diamond; 1: show it (default) */
 } KilnMarkerSpec;
 
-/* Optional appearance API (0.2.0-dev.32.23). Existing specs and slots keep their layout.
+/* Optional appearance API (0.2.0-dev.32.23; SCALE since 1.0, kiln#427). Existing specs and slots keep their layout.
  * Images are borrowed kiln.ui image_load handles: keep them alive while a local marker uses them. A process-local
  * image is never put on the wire. DISTANCE and BAR draw below the world label; SHAPE selects the glyph instead of
- * the legacy diamond (0 diamond, 1 circle, 2 square, 3 none). MINIMAP is retained for canvas renderers; no built-in
- * minimap is supplied by this service. Other surfaces retain their existing presentation. */
+ * the legacy diamond (0 diamond, 1 circle, 2 square, 3 none); SCALE multiplies the drawn size of this marker's glyph
+ * and text on Kiln's compass strip and in the world (normalized with a warning into [0.1, 8.0], with <= 0 / NaN
+ * falling back to 1.0; 0 without APPEAR_SCALE). MINIMAP is retained for
+ * canvas renderers; no built-in minimap is supplied by this service. Other surfaces retain their existing presentation. */
 enum { KILN_MARKER_APPEAR_DISTANCE = 1, KILN_MARKER_APPEAR_BAR = 2, KILN_MARKER_APPEAR_SHAPE = 4,
-       KILN_MARKER_APPEAR_MINIMAP = 8 };
+       KILN_MARKER_APPEAR_MINIMAP = 8, KILN_MARKER_APPEAR_SCALE = 16 };
 typedef struct KilnMarkerSpecEx {
     KilnMarkerSpec base; /* base.size = sizeof(KilnMarkerSpecEx) */
     uint32_t appearance;
     float bar;          /* finite [0,1] when BAR is set */
     KilnHandle image;    /* world glyph: 0 = shape; local only (send_ex requires 0) */
     uint32_t shape;
-    uint32_t reserved;   /* 0 */
+    float scale;         /* since 1.0 (was reserved, 0): when APPEAR_SCALE is set, normalized to [0.1, 8.0] (<= 0 / NaN -> 1.0); 0 otherwise */
 } KilnMarkerSpecEx;
 
 
@@ -295,12 +297,29 @@ typedef struct KilnMarkerRecord {
     float bar;                     /* 108  with APPEAR_BAR; else 0 */
     KilnHandle image;              /* 112  set_local_ex's image; else 0 */
     uint32_t shape;                /* 120  with APPEAR_SHAPE; else 0 */
-    uint32_t reserved;             /* 124  0 */
+    float scale;                   /* 124  with APPEAR_SCALE; else 0 (was reserved) */
     char ns[65];                   /* 128  the publisher's namespace (a mod's id) */
     char key[65];                  /* 193  the key */
     char text[129];                /* 258  the text, at most 128 bytes */
     uint8_t pad[5];                /* 387  0 */
 } KilnMarkerRecord;                /* 392 bytes */
+
+/* KilnMarkerCompassLimit.flags (since 1.0, kiln#427): applies to Kiln's own drawn compass strip only, never the
+ * game's own compass. */
+enum {
+    KILN_MARKER_COMPASS_MAX_COUNT = 1u,      /* show at most max_count non-exempt markers on the strip (priority, then nearest) */
+    KILN_MARKER_COMPASS_MAX_DISTANCE = 2u,   /* hide non-exempt markers farther than max_distance metres from the camera */
+    KILN_MARKER_COMPASS_KEEP_PRIORITY = 4u,  /* markers with priority >= keep_priority_at_least bypass max_count and max_distance */
+};
+
+typedef struct KilnMarkerCompassLimit {
+    uint32_t size;                  /* set by caller: sizeof(KilnMarkerCompassLimit) (24) */
+    uint32_t flags;                 /* KILN_MARKER_COMPASS_* */
+    uint32_t max_count;             /* with MAX_COUNT: non-exempt limit (0 = hide all non-exempt markers) */
+    float max_distance;             /* with MAX_DISTANCE: finite > 0, metres from camera */
+    int32_t keep_priority_at_least; /* with KEEP_PRIORITY: [-32768, 32767] */
+    uint32_t reserved;              /* 0 */
+} KilnMarkerCompassLimit;           /* 24 bytes */
 
 typedef void(KILN_CALL* KilnMarkerChangedFn)(const KilnMarkerChange* change, void* user);
 typedef void(KILN_CALL* KilnMarkerVisibilityFn)(const KilnMarkerVisibility* visibility, void* user);
@@ -392,6 +411,16 @@ typedef struct KilnMarkersApi {
     KilnResult(KILN_CALL* get_local)(KilnOwner owner, KilnStr key, KilnMarkerRecord* out);
     KilnResult(KILN_CALL* list_client)(KilnMarkerRecord* out, uint32_t capacity, uint32_t* count);
     KilnResult(KILN_CALL* list_sent)(KilnOwner owner, KilnEntity recipient, KilnMarkerRecord* out, uint32_t capacity, uint32_t* count);
+
+    /* ---- since 1.0 (kiln#427): compass strip scale and limit (appended; header.size >= 216) ----
+     * Client only (KILN_ERR_UNAVAILABLE on a dedicated server or while markers.compass is off). Applies to Kiln's own
+     * drawn compass strip only, never the game's own compass. Newest-set hold wins across owners; scale 0 (or limit
+     * NULL) drops the owner's hold; negative/NaN/tiny/huge scale values log a warning and normalize into [0.1, 8.0]
+     * (negative/NaN -> 1.0); release_owner and owner retirement drop holds too. */
+    KilnResult(KILN_CALL* set_compass_scale)(KilnOwner owner, double scale);
+    KilnResult(KILN_CALL* get_compass_scale)(double* scale, KilnOwner* holder);
+    KilnResult(KILN_CALL* set_compass_limit)(KilnOwner owner, const KilnMarkerCompassLimit* limit);
+    KilnResult(KILN_CALL* get_compass_limit)(KilnMarkerCompassLimit* out, KilnOwner* holder, uint32_t* hidden_count);
 } KilnMarkersApi;
 
 /* Internal bridge of the built-in receiver (Kiln.Markers). No public managed member exposes this table. All bytes are
@@ -401,8 +430,8 @@ typedef struct KilnMarkersApi {
 typedef struct KilnMarkerPeer {
     uint32_t size, role, peer, route, entity, max_message_bytes, flags, reserved;
     uint64_t generation;
-    /* Since 0.2.0-dev.32.2: peer's markersSchema handshake property (clamped to 1..3). New receivers advertise 3.
-     * Size below this field defaults to 1. Hosted loopback uses 3. Older consumers ignore this tail. */
+    /* Since 0.2.0-dev.32.2 (schema 4 since 1.0): peer's markersSchema handshake property (clamped to 1..4). New receivers
+     * advertise 4. Size below this field defaults to 1. Hosted loopback uses 4. Older consumers ignore this tail. */
     uint32_t record_schema;
 } KilnMarkerPeer;
 
@@ -440,9 +469,10 @@ KILN_MARKERS_SIZE(KilnMarkerIcon, 304);
 KILN_MARKERS_SIZE(KilnMarkerChange, 192);
 KILN_MARKERS_SIZE(KilnMarkerVisibility, 208);
 KILN_MARKERS_SIZE(KilnMarkerCatalogChange, 280);
-KILN_MARKERS_SIZE(KilnMarkersApi, 184);  /* 160 before 1.0 (to send_ex); 1.0 appends get_local, list_client, list_sent */
+KILN_MARKERS_SIZE(KilnMarkersApi, 216);  /* 160 before 1.0; 184 reads; 216 compass strip controls (kiln#427) */
 KILN_MARKERS_SIZE(KilnMarkerSpecEx, 128);
 KILN_MARKERS_SIZE(KilnMarkerRecord, 392);
+KILN_MARKERS_SIZE(KilnMarkerCompassLimit, 24);
 KILN_MARKERS_SIZE(KilnMarkerPeer, 48);
 KILN_MARKERS_SIZE(KilnMarkerEnvelope, 40);
 KILN_MARKERS_SIZE(KilnMarkersBridgeApi, 48);

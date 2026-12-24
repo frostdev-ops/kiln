@@ -17,11 +17,12 @@ public sealed class AbiTests
         Assert.Equal(128, sizeof(MarkersNative.SpecEx));
         Assert.Equal(160, sizeof(MarkersNative.AppearanceTable));
         var ex = MarkersNative.Extend(default, new MarkerSpec("k", default, "", MarkerIcon.None)
-            { ShowDistance = true, Bar = .75f, Shape = MarkerShape.Square });
+            { ShowDistance = true, Bar = .75f, Shape = MarkerShape.Square, Scale = 1.5f });
         Assert.Equal(128u, ex.Base.Size);
-        Assert.Equal(7u, ex.Appearance);
+        Assert.Equal(23u, ex.Appearance);
         Assert.Equal(.75f, ex.Bar);
         Assert.Equal(2u, ex.Shape);
+        Assert.Equal(1.5f, ex.Scale);
         Assert.Equal(280, sizeof(MarkersNative.Result));
         Assert.Equal(320, sizeof(MarkersNative.AnchorResult));
         Assert.Equal(304, sizeof(MarkersNative.Icon));
@@ -54,9 +55,16 @@ public sealed class AbiTests
                  {
                      ("Flags", 12), ("Owner", 16), ("PublisherGeneration", 24), ("Follow", 32), ("FollowEntity", 40), ("Surfaces", 44),
                      ("Position", 48), ("Height", 72), ("IconType", 80), ("Priority", 88), ("ShowIcon", 100), ("Appearance", 104),
-                     ("Bar", 108), ("Image", 112), ("Shape", 120), ("Ns", 128), ("Key", 193), ("Text", 258), ("Pad", 387),
+                     ("Bar", 108), ("Image", 112), ("Shape", 120), ("Scale", 124), ("Ns", 128), ("Key", 193), ("Text", 258), ("Pad", 387),
                  })
             Assert.Equal((field, at), (field, (int)Marshal.OffsetOf<MarkersNative.Record>(field)));
+        // 1.0 (kiln#427): compass strip controls appended after list_sent
+        Assert.Equal(24, sizeof(MarkersNative.CompassLimit));
+        Assert.Equal(216, sizeof(MarkersNative.CompassTable));
+        Assert.Equal(184, (int)Marshal.OffsetOf<MarkersNative.CompassTable>(nameof(MarkersNative.CompassTable.SetCompassScale)));
+        Assert.Equal(192, (int)Marshal.OffsetOf<MarkersNative.CompassTable>(nameof(MarkersNative.CompassTable.GetCompassScale)));
+        Assert.Equal(200, (int)Marshal.OffsetOf<MarkersNative.CompassTable>(nameof(MarkersNative.CompassTable.SetCompassLimit)));
+        Assert.Equal(208, (int)Marshal.OffsetOf<MarkersNative.CompassTable>(nameof(MarkersNative.CompassTable.GetCompassLimit)));
     }
 }
 
@@ -133,14 +141,15 @@ public sealed class MarkersTests : MarkersFixture
     {
         var mod = Mod("appearance.mod", 77);
         var spec = new MarkerSpec("health", Gate, "Rex", MarkerIcon.None, MarkerSurface.World)
-            { ShowDistance = true, Bar = .75f, Shape = MarkerShape.Square };
+            { ShowDistance = true, Bar = .75f, Shape = MarkerShape.Square, Scale = 1.5f };
         Assert.Throws<KilnUnavailableException>(() => As(mod, () => Markers.Set(spec)));
         FakeMarkers.EnableAppearance();
         Assert.True(As(mod, () => Markers.Set(spec)).Ok);
         Assert.Equal(128u, FakeMarkers.LastAppearance.Base.Size);
-        Assert.Equal(7u, FakeMarkers.LastAppearance.Appearance);
+        Assert.Equal(23u, FakeMarkers.LastAppearance.Appearance);
         Assert.Equal(.75f, FakeMarkers.LastAppearance.Bar);
         Assert.Equal(2u, FakeMarkers.LastAppearance.Shape);
+        Assert.Equal(1.5f, FakeMarkers.LastAppearance.Scale);
     }
 
     [Fact]

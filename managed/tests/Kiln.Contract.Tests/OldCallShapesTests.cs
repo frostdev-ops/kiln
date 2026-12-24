@@ -180,6 +180,13 @@ public sealed class OldCallShapesTests
     }
 
     [Fact]
+    public void StationMenus_keeps_its_shipped_method_groups_and_adds_DefineForNpc_and_LayersForNpc()
+    {
+        foreach (var name in new[] { nameof(StationMenus.Define), nameof(StationMenus.Layers), nameof(StationMenus.Find), nameof(StationMenus.DefineForNpc), nameof(StationMenus.LayersForNpc) })
+            Assert.Single(typeof(StationMenus).GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly), m => m.Name == name);
+    }
+
+    [Fact]
     public void Dropdown_and_ConfigEntry_keep_their_legacy_call_shapes_alongside_setting_previews()
     {
         var errors = Errors("""

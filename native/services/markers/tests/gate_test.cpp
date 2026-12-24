@@ -992,7 +992,7 @@ void reads_local() {
     rec.size = sizeof rec;
     CHECK_EQ(m->get_local(kReader, kstr("plate"), &rec), KILN_OK);
     CHECK(rec.size == sizeof rec && rec.source == KILN_MARKER_LOCAL && rec.recipient == 0u && rec.flags == 0u && rec.owner == kReader);
-    CHECK(rec.publisher_generation == gen && rec.follow == 0u && rec.follow_entity == 0u && rec.reserved == 0u);
+    CHECK(rec.publisher_generation == gen && rec.follow == 0u && rec.follow_entity == 0u && rec.scale == 0.0f);
     CHECK(rec.surfaces == (KILN_MARKER_COMPASS | KILN_MARKER_WORLD) && rec.position.x == 3670.25 && rec.position.y == 0 &&
           !std::signbit(rec.position.y) && rec.position.z == 1500);
     CHECK(rec.height == 2.0f && rec.max_distance == 50.0f && rec.icon_type == 0u && rec.rgba == 0xaabbccddu && rec.priority == -3);

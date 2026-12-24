@@ -12,7 +12,8 @@
 //    file's origin at that joint's bind position), else the nearest joint above the mesh in the file;
 //  - morph targets by name (the BlendShapeFlags names, any case: Female, Hat, Hood, Jaw01..16 ...), position deltas only;
 //  - meshes named reference_* (the body `kiln skeleton player` puts in to model around) are left out.
-// Its material is the glTF's own (the cook's material mapping is not in the looks the launcher reads), its textures
+// Its material is the glTF's own unless the look maps its material name (or "*") to a game material in the character art
+// (CharacterView.js buildModPart, so mod body parts tint with the character's skin/eyebrows/eyes); its textures are
 // scaled down to the art's 1024 cap. Bounded: file sizes, file count, vertices and indices (modfiles.js MOD_LIMITS).
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -30,7 +31,7 @@ const TEXTURE_SLOTS = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMa
   'transmissionMap', 'thicknessMap', 'iridescenceMap', 'iridescenceThicknessMap', 'anisotropyMap', 'lightMap', 'displacementMap'];
 
 /**
- * Loads a mod model for the view: {pieces: [{name, geometry, material}], bytes, dispose()}: geometries with `skinIndex`
+ * Loads a mod model for the view: {pieces: [{name, materialName, geometry, material}], bytes, dispose()}: geometries with `skinIndex`
  * on the character's skeleton joints, morph targets named by their flag. Throws (the part falls back) when it can't be
  * drawn as the game would draw it, or when it names a file outside its folder.
  *   url       the part's model url, relative to the editor art (`modded/looks/<mod>/...`)
@@ -196,7 +197,7 @@ function bind(gltf, { url, attach, skeleton, jointCount, limits }) {
       const material = Array.isArray(m.material) ? m.material[0] : m.material;
       materials.add(material);
       for (const k of TEXTURE_SLOTS) if (material?.[k]?.isTexture) textures.add(material[k]);
-      pieces.push({ name: m.name || `mesh${pieces.length}`, geometry: geo, material });
+      pieces.push({ name: m.name || `mesh${pieces.length}`, materialName: material?.name ?? '', geometry: geo, material });
     }
     if (!pieces.length) throw new Error(`mod model ${url}: no mesh with positions in it`);
     for (const t of textures) capTexture(t, limits.textureSide);

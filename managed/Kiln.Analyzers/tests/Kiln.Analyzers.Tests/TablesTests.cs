@@ -168,6 +168,9 @@ public sealed class TablesTests
         // 0.2.0-dev.33.17's map add-ons (#329, #330): each reads its own state; the APIs carry no capability row
         ["P:Kiln.LocalJournal.Available"] = "kiln.knowledge's local-read table is present (KnowledgeNative.Local, 0.2.0-dev.33.17 or later); a watch's Status says whether this process can answer, no row lookup",
         ["P:Kiln.MapTerrain.Available"] = "a managed read of the game's map data (MapTerrainRuntime.Model: a client with the map textures in the expected form), no row lookup",
+        // 1.0.0's client reads: each asks its own side, the APIs carry no capability row
+        ["P:Kiln.LocalNpcDialogue.Available"] = "kiln.knowledge's NPC dialogue entries are in the table (KnowledgeNative.NpcDialogue), no row lookup",
+        ["P:Kiln.MapCustomPins.Available"] = "a client check (MapCustomPinStore.IsClient), no row lookup",
     };
 
     [Fact]

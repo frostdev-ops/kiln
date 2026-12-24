@@ -32,6 +32,10 @@ Two things to know before anything else:
 | `Queries.PlayableBounds()` | `queries.playable_bounds` | since 0.2.0-dev.33.28: the box the game keeps players inside |
 | `Queries.EntitiesInSphere(center, radius, exclude = default, max = 4096)` | `queries.overlap_origins` | entities whose origin is within the sphere, nearest first |
 | `Queries.EntitiesInBox(center, halfExtents, exclude = default, max = 4096)` | `queries.overlap_origins` | entities whose origin is within the axis-aligned box, nearest to its centre first |
+| `Queries.CollidersInBox(center, halfExtents, exclude = default, max = 4096)` | `queries.collider_volume` | since 1.0: entities whose physics collider overlaps the axis-aligned box, nearest origin first ([Colliders and props](#colliders-and-props-since-10)) |
+| `Queries.CollidersInSphere(center, radius, exclude = default, max = 4096)` | `queries.collider_volume` | since 1.0: collider entities overlapping the sphere's enclosing box whose origin is within `radius`, nearest first |
+| `Queries.PropsInBox(center, halfExtents, exclude = default, max = 4096)` | `queries.collider_volume` | since 1.0: non-creature, non-player root props whose physics collider overlaps the box, nearest first |
+| `Queries.PropsInSphere(center, radius, exclude = default, max = 4096)` | `queries.collider_volume` | since 1.0: non-creature, non-player root props overlapping the enclosing box whose origin is within `radius`, nearest first |
 | `Queries.WaterAt(at)`, `WaterDepth(at, maxRise = 4)`, `WaterArea(center, halfExtent, spacing, maxRise = 0)` | `queries.water` | whether a point is under the server's water and how far the water reaches above it ([Water](#water-since-020-dev3214)) |
 | `Queries.RayUsage()` | none | since 1.0: what the shared ray budget gave each mod and Kiln in the last finished step ([Who used it](#who-used-it-since-10)) |
 
@@ -738,6 +742,50 @@ and also when `queries.crops` is off and Kiln cannot tell.
 Make a `CropResult` (`new CropResult(entity, CropPart.Stage, null) { Crop = root, Stage = stage, StageLevel = 3 }`) and a
 `CropStageEvent` (`new CropStageEvent(result, CropStageCause.Grew)`) to call your handler.
 
+## Colliders and props (since 1.0)
+
+`Queries.CollidersInBox`, `Queries.CollidersInSphere`, `Queries.PropsInBox` and `Queries.PropsInSphere` query the game's
+own broad-phase physics scene instead of scanning every loaded entity in the world. Their cost scales with the colliders
+overlapping the queried region rather than total world population, unlike `Queries.EntitiesInSphere` /
+`Queries.EntitiesInBox` (which walk every loaded entity's origin) and `Build.PropsOverlapping` (which inspects prop
+bounds across the loaded world). Those older calls keep their exact meaning.
+
+```csharp
+if (!Capabilities.Is("queries.collider_volume")) return;
+var near = Queries.PropsInSphere(center, radius: 8.0);
+if (near.Ok)
+    foreach (var prop in near.Entities)
+        Log.Info($"prop {prop}");
+```
+
+- **Box vs sphere.** `CollidersInBox` and `PropsInBox` test a closed axis-aligned box (`center` and `halfExtents`, each
+  axis from 0 to `Queries.MaxColliderExtent` = 256 m). `CollidersInSphere` and `PropsInSphere` query the enclosing box
+  in the broad phase and filter overlapping candidates by distance to `center` (radius from 0 to `Queries.MaxColliderExtent`),
+  sorted nearest first and capped at `max` (1 to 4096). `Truncated` is true when more entities matched than `max` or
+  the native scratch buffer held.
+- **`PropsIn*` vs `CollidersIn*`.** `CollidersIn*` returns every entity with a registered collider in the region,
+  including creatures and players. `PropsIn*` resolves multi-part collider hits to their root prop once and omits
+  players (`EntityId.IsPlayer`), creatures, NPCs, pickups (`TemplateKind`) and entities carrying `Movement` or `Faction`
+  (traps, nests, training dummies).
+- **Registered-collider scope.** Only entities that register a physics collider in the server's physics scene appear
+  here. Non-colliding decorative entities, triggers and unloaded regions are not returned; use `EntitiesInSphere` /
+  `EntitiesInBox` when you need origin-based discovery regardless of colliders.
+- **Dense bases and scratch truncation.** The native broad-phase scratch buffer starts at 1,024 contacts and grows to
+  4,096 and up to **16,384 contacts** on the tick thread. In an exceptionally dense base that exceeds 16,384 overlapping
+  contacts in one queried box, `kiln.queries` logs one warning per server session and returns partial results with
+  `Ok = true`, `Reason = null` and `Truncated = true`.
+- **Entities dying during iteration.** `Entities` is a snapshot captured during the call. Destroying or killing entities
+  while iterating over `result.Entities` never invalidates the loop; check `World.Exists(entity)` before acting on an
+  entity that an earlier iteration may have removed.
+- **Thread, callers, budget and older runtimes.** Server tick thread only, outside world programs, wrap stages and
+  system hooks (same rule as rays). Any live mod (and Kiln's own server services) may call them; a late call from a mod
+  that already unloaded returns `Ok = false`, `Reason = "OwnerRetired"` without throwing. Uses no voxel rays; charges
+  the caller's Gate frame budget for the number of overlapping collider entities examined (minimum 1), refusing with
+  `Ok = false`, `Reason = "FrameBudget"` if exceeded. Server-only, so vanilla and 0.2.0-dev.33.x clients are unaffected.
+  On an older native `kiln.queries` (table size below 232 bytes) or a build where `queries.collider_volume` is off, the
+  calls throw `KilnUnavailableException` naming `queries.collider_volume`. Verified by native and managed unit tests;
+  dense-base live server profiling has not been run yet.
+
 ## What the hit does not say
 
 No surface normal, no cell coordinate, no entity. The position lies a hair before the voxel's face
@@ -753,6 +801,7 @@ No surface normal, no cell coordinate, no entity. The position lies a hair befor
 | `queries.cells` | the engine's voxel reader resolved (sigdb `build.read`): `GroundHeight` and `ShapeCast`. Turned off for the process if a read faults |
 | `queries.shroud`, `queries.playable_bounds` | the game's shroud sampler and reset-box setter resolved: `ShroudAt`, `PlayableBounds` |
 | `queries.overlap_origins` | entity origins, from `kiln.world` |
+| `queries.collider_volume` | since 1.0: broad-phase physics collider and prop overlap queries (`CollidersInBox`, `CollidersInSphere`, `PropsInBox`, `PropsInSphere`) and the collider phase of `CheckBodyPlacement`; requires the qualified physics scene query on this build |
 | `queries.doors` | `Doors.State` and `SeeDoors` (since 0.2.0-dev.32.12): needs `kiln.world`, `world.entities`, `world.find`, and `ServerToggleState.state` in `kiln.types`; not the ray |
 | `queries.crops` | `Crops` and `CropStageEvent`: needs `kiln.world` (with template reads), `world.entities`, `world.find`, and `DynamicUpgrade.entityId`, `spawnedLevel` and `Growth` in `kiln.types`; off on a game joined to a server; not the ray |
 | `queries.water` | the water questions (since 0.2.0-dev.32.14): the game's in-water test and the server's update resolved on this build (a sigdb feature); off for the process if a read faults |
@@ -794,6 +843,11 @@ written by the service, `rays`, `refused`, `owner`, `nanoseconds`; owner 0 is a 
 `refused` is `BudgetExceeded` only). Tick thread; `ok = 0` with `WorldNotReady` before the
 world's first step. `owners` is the count, `written` what fit in `capacity` (0 asks the count, with `uses` NULL)
 ([Who used it](#who-used-it-since-10)).
+Since 1.0 also `colliders_by(owner, &request, out, capacity, &result)` at offset 224 (table size 232): queries the
+server's broad-phase physics scene for unique entities whose colliders overlap the box or sphere in
+`KilnQueryEntityRequest` (extents at most `KILN_QUERY_COLLIDER_MAX_EXTENT` = 256 m), writing ids into `out` sorted
+nearest first and counts/status into `KilnQueryEntityResult`. Tick thread, outside programs; requires
+`queries.collider_volume` ([Colliders and props](#colliders-and-props-since-10)).
 
 
 ### Extended native paths (0.2.0-dev.32.23, mod API 0.2.47)

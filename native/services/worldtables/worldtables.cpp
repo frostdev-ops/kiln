@@ -227,7 +227,7 @@ std::vector<std::string> mod_folders() {
     if (kiln::mod_files::read_strings(g_api, out)) return out;
     const auto* prof = static_cast<const KilnProfileApi*>(g_api->service(KilnStr{"kiln.profile", 12}, 1));
     bool scan_dropins = true;
-    if (prof && prof->header.size >= sizeof(KilnProfileApi)) {
+    if (prof && prof->header.size >= KILN_PROFILE_API_V1_SIZE) {
         const uint32_t n = prof->count(KILN_PROFILE_KIND_KILN);
         for (uint32_t i = 0; i < n; ++i) {
             KilnProfileMod m{};

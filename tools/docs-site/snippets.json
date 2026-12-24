@@ -245,7 +245,8 @@
       "11": { "wrap": "method", "stubs": ["MarkerIcon chestType", "MarkerIcon wellType", "MarkerIcon shrineType"] },
       "12": { "wrap": "members" },
       "13": { "wrap": "members", "types": ["public static class MyTiles { public static IEnumerable<(ulong Key, MapWorldBounds Bounds)> Visible(MapWorldBounds visible, double pixelsPerMetre) => []; public static void PaintLater(ulong generation, ulong key) { } }"] },
-      "14": { "wrap": "method" }
+      "14": { "wrap": "method" },
+      "15": { "wrap": "method" }
     } },
     "docs/kiln/services/pins.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "stubs": ["uint chestIcon"] }
@@ -253,8 +254,9 @@
     "docs/kiln/services/npc-speech.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "stubs": ["EntityId npc"] },
       "2": { "wrap": "method", "stubs": ["EntityId npc", "HashSet<EntityId> fed", "void Feed(EntityId npc, EntityId player) { }"] },
-      "3": { "wrap": "test", "stubs": ["EntityId npc"] },
-      "4": { "wrap": "test", "stubs": ["EntityId npc", "EntityId player"], "before": ["using var h = new KilnHarness();"] }
+      "3": { "wrap": "method", "stubs": ["EntityId wolf", "EntityId merchant", "EntityId workshopEntity"] },
+      "4": { "wrap": "test", "stubs": ["EntityId npc"] },
+      "5": { "wrap": "test", "stubs": ["EntityId npc", "EntityId player"], "before": ["using var h = new KilnHarness();"] }
     } },
     "docs/kiln/modding/registries/README.md": { "cover": "all", "fences": {
       "1": { "wrap": "file" },

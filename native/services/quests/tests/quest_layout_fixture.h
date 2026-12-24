@@ -117,6 +117,8 @@ inline constexpr Field kFields[] = {
     {"keen::ecs::LocaTagComponent", "locaTag", 0, 16},
     {"keen::ecs::Crafting", "workshop", 0, 16},
     {"keen::ecs::Crafting", "workshopId", 16, 4},
+    {"keen::ecs::CraftingInteraction", "workshop", 12, 16},
+    {"keen::ecs::CraftingInteraction", "workshopId", 28, 4},
     {"keen::ecs::MapMarker", "markerId", 0, 16},
     {"keen::ecs::RuntimeMapMarkerUnlockRequirements", "hintStateQuery", 0, 12},
     {"keen::ecs::RuntimeMapMarkerUnlockRequirements", "visibleStateQuery", 12, 12},

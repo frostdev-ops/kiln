@@ -1,0 +1,100 @@
+# SPDX-License-Identifier: MIT
+"""Read-only exact-build checks for the game functions listed for hosted mods (listed-functions.json beside this file:
+symbol -> address on client 27410447 and server 27410843). These tests never execute a game binary.
+
+Every one resolves to its reviewed address, matches once, starts a function, and is what a gameFunctions entry names; a
+function on both sides has an entry for both. Without an exe only the last two run.
+
+    KILN_LISTED_CLIENT_EXE=<read-only enshrouded.exe 27410447> KILN_LISTED_SERVER_EXE=<enshrouded_server.exe 27410843> \\
+        python3 -I tools/sigport/tests/test_listed_functions.py
+"""
+import hashlib
+import json
+import os
+from pathlib import Path
+import struct
+import sys
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from peimg import Image
+from sides import merged
+from sigdb_check import Resolver
+
+ROOT = Path(__file__).resolve().parents[3]
+LISTED = json.loads((Path(__file__).parent / "listed-functions.json").read_text())
+SHA = {"client": "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478",  # client 27410447
+       "server": "8fbc801bcbe6645cf0a37f8f98a7d9352e475506bb7118640f55e9037814a427"}  # server 27410843
+
+
+# Leaf functions without a stack frame have no row in the exe's function table; the byte before them is padding or a return.
+LEAVES = {"players/EquipmentVisibility"}
+
+
+def function_starts(image):
+    va, size = image.sections[".pdata"]
+    return {struct.unpack_from("<I", image.img, at)[0] for at in range(va, va + size - 11, 12)}
+
+
+class Catalog(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        doc = json.loads((ROOT / "schema/registry/gameFunctions.json").read_text())
+        cls.by_symbol = {entry["symbol"]: entry for entry in doc["entries"]}
+
+    def test_every_symbol_has_an_entry_for_its_sides(self):
+        for symbol in sorted(set(LISTED["client"]) | set(LISTED["server"])):
+            with self.subTest(symbol):
+                sides = [side for side in ("client", "server") if symbol in LISTED[side]]
+                self.assertEqual("both" if len(sides) == 2 else sides[0], self.by_symbol[symbol]["side"])
+
+    def test_every_mode_but_observe_has_typed_parameters(self):
+        for symbol in sorted(set(LISTED["client"]) | set(LISTED["server"])):
+            with self.subTest(symbol):
+                entry = self.by_symbol[symbol]
+                if set(entry["modes"]) - {"observe"}:
+                    self.assertTrue(entry["params"])
+
+
+class Signatures:
+    side = ""
+
+    @classmethod
+    def setUpClass(cls):
+        exe = os.environ.get(f"KILN_LISTED_{cls.side.upper()}_EXE")
+        if not exe:
+            raise unittest.SkipTest(f"set KILN_LISTED_{cls.side.upper()}_EXE to a read-only copy of the exe")
+        if hashlib.sha256(Path(exe).read_bytes()).hexdigest() != SHA[cls.side]:
+            raise unittest.SkipTest(f"{exe} is not the build these addresses were reviewed on")
+        cls.image = Image(exe)
+        cls.symbols = Resolver(cls.image, merged(ROOT / f"sigdb/symbols/{cls.side}.json")).run()[0]
+        cls.starts = function_starts(cls.image)
+
+    def test_each_resolves_once_at_a_function_start(self):
+        for symbol, address in LISTED[self.side].items():
+            with self.subTest(symbol):
+                found = self.symbols[symbol]
+                self.assertTrue(found.get("ok"), found)
+                self.assertEqual(int(address, 16), found["rva"])
+                if symbol in LEAVES:
+                    self.assertIn(self.image.img[found["rva"] - 1], (0x90, 0xC3, 0xCC))
+                else:
+                    self.assertIn(found["rva"], self.starts)
+
+    def test_no_other_symbol_names_the_same_function(self):
+        at = {int(address, 16): symbol for symbol, address in LISTED[self.side].items()}
+        other = {name: at[r["rva"]] for name, r in self.symbols.items()
+                 if r.get("ok") and r.get("rva") in at and name != at[r["rva"]]}
+        self.assertEqual({}, other)
+
+
+class ClientSignatures(Signatures, unittest.TestCase):
+    side = "client"
+
+
+class ServerSignatures(Signatures, unittest.TestCase):
+    side = "server"
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -216,8 +216,9 @@ static void places() {
 }
 
 static void panels() {
-    CHECK(sizeof(KilnUiChromeApi) == 80 && offsetof(KilnUiChromeApi, toasts_avoiding) == 64);
+    CHECK(sizeof(KilnUiChromeApi) == 88 && offsetof(KilnUiChromeApi, toasts_avoiding) == 64);
     CHECK(offsetof(KilnUiChromeApi, hud_layout) == 72);
+    CHECK(offsetof(KilnUiChromeApi, hud_layout_avoiding) == 80);
     CHECK(sizeof(KilnUiChromeHudLayout) == 64 && offsetof(KilnUiChromeHudLayout, rect) == 24);
     // The game's measured top left, active player scale and viewport origin survive a default layout.
     const auto a = skin::anchor(KILN_UI_ANCHOR_TOP_LEFT, 1920, 1080, 72);
@@ -275,6 +276,70 @@ static void panels() {
     CHECK(older.x0 == 188 && older.y0 == 172);
     CHECK(clear({{30, 60, 830, 360}}).x0 == 50);  // nowhere fits, still reachable
     CHECK(clear({}).x0 == 50 && clear({}).y0 == 150);  // remove in the same frame
+}
+
+static void hud_box_avoidance() {
+    const skin::Box view{0, 0, 1920, 1080};
+    const skin::Box home{1628, 925.5f, 1848, 972};  // BottomRight line box (height 46.5)
+    const float gap = 11.0f;
+
+    // Nothing moves when nothing overlaps (even 1 px away or with NaN/empty obstacles)
+    const auto untouched = skin::avoid_hud_box(home, {{1560, 973, 1860, 1020}, {100, 100, 300, 200}, {0, 0, NAN, 100}}, view, gap, true);
+    CHECK(untouched.x0 == home.x0 && untouched.y0 == home.y0 && untouched.x1 == home.x1 && untouched.y1 == home.y1);
+    const auto empty = skin::avoid_hud_box(home, {}, view, gap, true);
+    CHECK(empty.x0 == home.x0 && empty.y0 == home.y0);
+
+    // Collapsible/animating panel at bottom-right: closed (top 940) -> animating upward -> open (top 600) -> closing -> gone.
+    // Every frame tracks panel's top edge with exact constant gap and zero jitter.
+    float prev_y = 10000.0f;
+    for (float top = 940.0f; top >= 600.0f; top -= 17.0f) {
+        const skin::Box panel{1560, top, 1860, 1020};
+        const skin::Box got = skin::avoid_hud_box(home, {panel}, view, gap, true);
+        CHECK(got.x0 == home.x0 && got.x1 == home.x1);
+        CHECK(near(panel.y0 - got.y1, gap));
+        CHECK(near(got.h(), home.h()));
+        CHECK(got.y0 < prev_y);  // strictly monotonic upward, no jitter
+        prev_y = got.y0;
+    }
+    // Returns to exact home when panel is gone
+    const skin::Box back = skin::avoid_hud_box(home, {}, view, gap, true);
+    CHECK(back.x0 == home.x0 && back.y0 == home.y0);
+
+    // Player's own placement counts as home position
+    const skin::Box custom_home{1580, 800, 1800, 846.5f};
+    const skin::Box closed_panel{1560, 940, 1860, 1020};
+    const skin::Box open_panel{1560, 750, 1860, 1020};
+    // Closed panel doesn't overlap custom_home -> stays at custom_home
+    const skin::Box stay = skin::avoid_hud_box(custom_home, {closed_panel}, view, gap, true);
+    CHECK(stay.x0 == custom_home.x0 && stay.y0 == custom_home.y0);
+    // Open panel overlaps custom_home -> moves up with exact gap from open panel's top edge
+    const skin::Box moved = skin::avoid_hud_box(custom_home, {open_panel}, view, gap, true);
+    CHECK(moved.x0 == custom_home.x0 && near(open_panel.y0 - moved.y1, gap));
+
+    // Multiple line boxes do not end up on each other: each placed box is appended to obstacles
+    std::vector<skin::Box> obs = {{1560, 700, 1860, 1020}};
+    const skin::Box box1_home{1628, 860, 1848, 906.5f};
+    const skin::Box box2_home{1628, 925.5f, 1848, 972};
+    const skin::Box box1 = skin::avoid_hud_box(box1_home, obs, view, gap, true);
+    obs.push_back(box1);
+    const skin::Box box2 = skin::avoid_hud_box(box2_home, obs, view, gap, true);
+    CHECK(near(obs[0].y0 - box1.y1, gap));
+    CHECK(near(box1.y0 - box2.y1, gap));
+    CHECK(box2.y1 <= box1.y0 - gap + 1e-3f);
+
+    // Top anchor tries DOWN first; if bottom panel fills down to screen edge, steps UP tracking its top edge
+    const skin::Box top_home{72, 234, 300, 280.5f};
+    const skin::Box top_panel{50, 200, 350, 300};
+    const skin::Box pushed_down = skin::avoid_hud_box(top_home, {top_panel}, view, gap, false);
+    CHECK(pushed_down.x0 == top_home.x0 && near(pushed_down.y0, top_panel.y1 + gap));
+    const skin::Box tall_bottom{50, 250, 350, 1080};
+    const skin::Box pushed_up = skin::avoid_hud_box(top_home, {tall_bottom}, view, gap, false);
+    CHECK(pushed_up.x0 == top_home.x0 && near(tall_bottom.y0 - pushed_up.y1, gap));
+
+    // Full-height column blocked -> moves sideways to nearest free side
+    const skin::Box sidebar{1560, 0, 1920, 1080};
+    const skin::Box sideways = skin::avoid_hud_box(home, {sidebar}, view, gap, true);
+    CHECK(near(sidebar.x0 - sideways.x1, gap) && sideways.y0 == home.y0);
 }
 
 static void stacking() {
@@ -513,6 +578,7 @@ int main() {
     places();
     stacking();
     panels();
+    hud_box_avoidance();
     sizes();
     wrap();
     toast_lines();

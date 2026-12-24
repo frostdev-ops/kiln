@@ -113,7 +113,7 @@ void boot_programs_init() {
     std::vector<Candidate> candidates;
     bool dropins = true;
     const auto* profile = static_cast<const KilnProfileApi*>(g_api->service(kstr(KILN_PROFILE_SERVICE),1));
-    if (profile && profile->header.size >= sizeof(KilnProfileApi)) {
+    if (profile && profile->header.size >= KILN_PROFILE_API_V1_SIZE) {
         const auto mode = profile->mode();
         if (mode == KILN_PROFILE_NO_MODS || mode == KILN_PROFILE_INVALID) return;
         if (mode == KILN_PROFILE_ACTIVE || mode == KILN_PROFILE_ONCE) {

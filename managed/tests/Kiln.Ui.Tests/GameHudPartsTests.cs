@@ -383,6 +383,62 @@ public sealed unsafe class GameHudPartsTests : IDisposable
     }
 
     [Fact]
+    public void EquipmentHudReleasesOnlyItsOwnTemporaryHides()
+    {
+        FakeGameHud.SeeTheHud();
+        using var other = Ui.GameHud.Hide(GameHudPart.Hotbar);
+        using var visit = EquipmentHud.Acquire();
+        Assert.NotNull(visit);
+        Tick();
+        Assert.Equal(GameHudNative.PartHidden, Edit(GameHudPart.Hotbar).Flags);
+        Assert.Equal(GameHudNative.PartHidden, Edit(GameHudPart.Quests).Flags);
+        Assert.Equal(GameHudNative.PartHidden, Edit(GameHudPart.Crosshair).Flags);
+        Assert.Equal(GameHudNative.PartHidden, Edit(GameHudPart.Buffs).Flags);
+        Assert.False(Has(GameHudPart.Vitals));
+        Assert.False(Has(GameHudPart.Shroud));
+        Assert.False(Has(GameHudPart.Oxygen));
+        visit.Dispose();
+        visit.Dispose();
+        Tick();
+        Assert.True(Has(GameHudPart.Hotbar));
+        Assert.False(Has(GameHudPart.Quests));
+        Assert.False(Has(GameHudPart.Crosshair));
+        Assert.False(Has(GameHudPart.Buffs));
+        other.Dispose();
+        Tick();
+        Assert.False(Has(GameHudPart.Hotbar));
+    }
+
+    [Fact]
+    public void EquipmentRespectsSavedBuffVisibilityAndMissingHudService()
+    {
+        Owner("editor");
+        Running();
+        Plan();
+        var lease = Begin();
+        Assert.True(lease.SetHidden(Part(GameHudPart.Buffs), true));
+        Assert.True(lease.Apply());
+        Tick();
+        HudLayouts.Flush();
+        var file = Path.Combine(_dir, HudLayouts.FileName);
+        var saved = File.ReadAllBytes(file);
+        using (var visit = EquipmentHud.Acquire())
+        {
+            Assert.NotNull(visit);
+            Tick();
+            Assert.True(Has(GameHudPart.Hotbar));
+        }
+        Tick();
+        Assert.False(Has(GameHudPart.Hotbar));
+        Assert.Equal(GameHudNative.PartHidden, Edit(GameHudPart.Buffs).Flags);
+        HudLayouts.Flush();
+        Assert.Equal(saved, File.ReadAllBytes(file));
+        FakeGameHud.Fault();
+        Tick();
+        Assert.Null(EquipmentHud.Acquire());
+    }
+
+    [Fact]
     public void A_mod_hide_is_shown_while_an_arrangement_is_open_and_released_with_the_mod()
     {
         var mod = Owner("mod");

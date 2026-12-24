@@ -229,6 +229,9 @@ uint64_t program_marks_written();
 // control_target (since 1.0): the target a creature holds through KILN_CREATURE_CMD_CONTROL, the game's
 // ControlCombatTarget.targetId, or a command program_command queued that the game has not read yet (tick).
 KilnResult KILN_CALL program_control_target(KilnEntity e, KilnCreatureControlTarget* out);
+// make_noise & last_noise (since 1.0, kiln#425): emit keen::ecs::NoiseEvent and read enemy01's last heard noise (tick).
+KilnResult KILN_CALL program_make_noise(const KilnCreatureNoiseRequest* req);
+KilnResult KILN_CALL program_last_noise(KilnEntity e, KilnCreatureLastNoise* out);
 
 // ---------------------------------------------------------------------------------------------- arsenals ----
 uint32_t arsenal_count();
@@ -405,7 +408,7 @@ constexpr uint32_t Faction = ecs_hash("Faction"), Level = ecs_hash("Level"), Sca
                    Arsenal = ecs_hash("EnemyArsenalReference"), EnemyScaling = ecs_hash("EnemyScaling"),
                    Scaling = ecs_hash("DynamicEnemyScaling"), PathWalker = ecs_hash("DynamicPathWalker"),
                    ServerAnimInput = ecs_hash("ServerAnimationGraphInput"), PlayerState = ecs_hash("PlayerState"), Settings = ecs_hash("EnemySettings"),
-                   ControlTarget = ecs_hash("ControlCombatTarget");
+                   ControlTarget = ecs_hash("ControlCombatTarget"), EntityTagContainer = ecs_hash("EntityTagContainer");
 }  // namespace H
 
 }  // namespace kcr

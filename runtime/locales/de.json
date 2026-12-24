@@ -1975,6 +1975,13 @@
       "program": "Programm {0}",
       "ability": "Aktion {0}",
       "code": "Code"
+    },
+    "pools": {
+      "header": "Punktepools",
+      "left": "{0} verfügbar",
+      "over": "überschritten",
+      "node_cost": "{pool}-Punkte: {cost}  ({available} verfügbar)",
+      "node_pool": "{pool}  ({spent} / {total})"
     }
   },
   "blocks": {
@@ -2490,6 +2497,34 @@
       "name": "Grafik",
       "preset_default": "Standard",
       "render_scale": "Renderskala"
+    }
+  },
+  "map_pins": {
+    "heading": "Eigene Markierungen",
+    "place_menu": "Eigene Markierung setzen",
+    "edit_menu": "Markierung bearbeiten ({name})",
+    "remove_menu": "Markierung entfernen ({name})",
+    "title_place": "Eigene Markierung setzen",
+    "title_edit": "Eigene Markierung bearbeiten",
+    "mod_missing_short": "(Mod nicht geladen)",
+    "mod_missing": "(Mod nicht geladen - Ersatzsymbol aktiv)",
+    "position": "Position: {x}, {z}",
+    "note": "Notiz",
+    "colour": "Farbe:",
+    "compass": "Auf dem Kompass anzeigen",
+    "world": "In der Welt anzeigen",
+    "save": "Speichern",
+    "remove": "Entfernen",
+    "cancel": "Abbrechen",
+    "color": {
+      "white": "Weiß",
+      "pink": "Rosa",
+      "green": "Grün",
+      "lavender": "Lavendel",
+      "gold": "Gold",
+      "purple": "Violett",
+      "teal": "Türkis",
+      "grey": "Grau"
     }
   }
 }

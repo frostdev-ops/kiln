@@ -1,2 +1,213 @@
 #nullable enable
+Kiln.GameNodeDefinition.Pool.get -> string?
+Kiln.GameNodeDefinition.Pool.init -> void
+Kiln.GameNodeEdit.Pool.get -> string?
+Kiln.GameNodeEdit.Pool.set -> void
+Kiln.GameNodeRefusedMessage
+Kiln.GameNodeRefusedMessage.<Clone>$() -> Kiln.GameNodeRefusedMessage!
+Kiln.GameNodeRefusedMessage.Deconstruct(out uint Node, out string! Reason) -> void
+Kiln.GameNodeRefusedMessage.Equals(Kiln.GameNodeRefusedMessage? other) -> bool
+Kiln.GameNodeRefusedMessage.GameNodeRefusedMessage(uint Node, string! Reason) -> void
+Kiln.GameNodeRefusedMessage.Node.get -> uint
+Kiln.GameNodeRefusedMessage.Node.init -> void
+Kiln.GameNodeRefusedMessage.Reason.get -> string!
+Kiln.GameNodeRefusedMessage.Reason.init -> void
+Kiln.GameNodeUnlockingEvent
+Kiln.GameNodeUnlockingEvent.Cost.get -> int
+Kiln.GameNodeUnlockingEvent.CurrentLevel.get -> int
+Kiln.GameNodeUnlockingEvent.DisplayName.get -> string!
+Kiln.GameNodeUnlockingEvent.DisplayNameSource.get -> Kiln.DisplayNameSource
+Kiln.GameNodeUnlockingEvent.IsShadow.get -> bool
+Kiln.GameNodeUnlockingEvent.MaxLevel.get -> int
+Kiln.GameNodeUnlockingEvent.NextLevel.get -> int
+Kiln.GameNodeUnlockingEvent.NodeId.get -> uint
+Kiln.GameNodeUnlockingEvent.Player.get -> Kiln.EntityId
+Kiln.GameNodeUnlockingEvent.Pool.get -> string?
+Kiln.GameNodeUnlockingEvent.Reason.get -> string!
+Kiln.GameNodeUnlockingEvent.Reason.set -> void
+Kiln.GamePoolClientEntry
+Kiln.GamePoolClientEntry.<Clone>$() -> Kiln.GamePoolClientEntry!
+Kiln.GamePoolClientEntry.ColorHex.get -> string?
+Kiln.GamePoolClientEntry.ColorHex.init -> void
+Kiln.GamePoolClientEntry.Deconstruct(out string! PoolId, out string! DisplayName, out int Total, out int Spent, out string? ColorHex) -> void
+Kiln.GamePoolClientEntry.DisplayName.get -> string!
+Kiln.GamePoolClientEntry.DisplayName.init -> void
+Kiln.GamePoolClientEntry.Equals(Kiln.GamePoolClientEntry? other) -> bool
+Kiln.GamePoolClientEntry.GamePoolClientEntry(string! PoolId, string! DisplayName, int Total, int Spent, string? ColorHex) -> void
+Kiln.GamePoolClientEntry.PoolId.get -> string!
+Kiln.GamePoolClientEntry.PoolId.init -> void
+Kiln.GamePoolClientEntry.Spent.get -> int
+Kiln.GamePoolClientEntry.Spent.init -> void
+Kiln.GamePoolClientEntry.Total.get -> int
+Kiln.GamePoolClientEntry.Total.init -> void
+Kiln.GamePoolPoints
+Kiln.GamePoolPoints.Available.get -> int
+Kiln.GamePoolPoints.Color.get -> Kiln.Color?
+Kiln.GamePoolPoints.Color.init -> void
+Kiln.GamePoolPoints.Deconstruct(out string! PoolId, out string! DisplayName, out int Total, out int Spent, out Kiln.Color? Color) -> void
+Kiln.GamePoolPoints.DisplayName.get -> string!
+Kiln.GamePoolPoints.DisplayName.init -> void
+Kiln.GamePoolPoints.Equals(Kiln.GamePoolPoints other) -> bool
+Kiln.GamePoolPoints.GamePoolPoints() -> void
+Kiln.GamePoolPoints.GamePoolPoints(string! PoolId, string! DisplayName, int Total, int Spent, Kiln.Color? Color) -> void
+Kiln.GamePoolPoints.OverBudget.get -> bool
+Kiln.GamePoolPoints.PoolId.get -> string!
+Kiln.GamePoolPoints.PoolId.init -> void
+Kiln.GamePoolPoints.Spent.get -> int
+Kiln.GamePoolPoints.Spent.init -> void
+Kiln.GamePoolPoints.Total.get -> int
+Kiln.GamePoolPoints.Total.init -> void
+Kiln.GamePoolsStateMessage
+Kiln.GamePoolsStateMessage.<Clone>$() -> Kiln.GamePoolsStateMessage!
+Kiln.GamePoolsStateMessage.Deconstruct(out System.Collections.Generic.List<Kiln.GamePoolClientEntry!>! Pools, out System.Collections.Generic.Dictionary<string!, string!>! NodePools, out int TotalDiscount) -> void
+Kiln.GamePoolsStateMessage.Equals(Kiln.GamePoolsStateMessage? other) -> bool
+Kiln.GamePoolsStateMessage.GamePoolsStateMessage(System.Collections.Generic.List<Kiln.GamePoolClientEntry!>! Pools, System.Collections.Generic.Dictionary<string!, string!>! NodePools, int TotalDiscount) -> void
+Kiln.GamePoolsStateMessage.NodePools.get -> System.Collections.Generic.Dictionary<string!, string!>!
+Kiln.GamePoolsStateMessage.NodePools.init -> void
+Kiln.GamePoolsStateMessage.Pools.get -> System.Collections.Generic.List<Kiln.GamePoolClientEntry!>!
+Kiln.GamePoolsStateMessage.Pools.init -> void
+Kiln.GamePoolsStateMessage.TotalDiscount.get -> int
+Kiln.GamePoolsStateMessage.TotalDiscount.init -> void
+Kiln.GameSkillPool
+Kiln.GameSkillPool.Color.get -> Kiln.Color?
+Kiln.GameSkillPool.Color.init -> void
+Kiln.GameSkillPool.DisplayName.get -> string!
+Kiln.GameSkillPool.DisplayName.init -> void
+Kiln.GameSkillPool.GameSkillPool() -> void
+Kiln.GameSkillPool.Id.get -> string!
+Kiln.GameSkillPool.Id.init -> void
+Kiln.GameSkillPool.TotalFor.get -> System.Func<Kiln.EntityId, int>!
+Kiln.GameSkillPool.TotalFor.init -> void
 Kiln.SkillTreeCanvasRefusal.ModUnloaded = 6 -> Kiln.SkillTreeCanvasRefusal
+Kiln.GameTreeLabelEdit
+Kiln.GameTreeLabelEdit.Class.get -> string?
+Kiln.GameTreeLabelEdit.Class.set -> void
+Kiln.GameTreeLabelEdit.Color.get -> Kiln.Color?
+Kiln.GameTreeLabelEdit.Color.set -> void
+Kiln.GameTreeLabelEdit.Direction.get -> int?
+Kiln.GameTreeLabelEdit.Direction.set -> void
+Kiln.GameTreeLabelEdit.Distance.get -> float?
+Kiln.GameTreeLabelEdit.Distance.set -> void
+Kiln.GameTreeLabelEdit.GameTreeLabelEdit() -> void
+Kiln.GameTreeLabelEdit.Hidden.get -> bool?
+Kiln.GameTreeLabelEdit.Hidden.set -> void
+Kiln.GameTreeLabelEdit.Intensity.get -> float?
+Kiln.GameTreeLabelEdit.Intensity.set -> void
+Kiln.GameTreeLabelEdit.Label.get -> string?
+Kiln.GameTreeLabelEdit.Label.set -> void
+Kiln.GameTreeLabelEdit.LocalizedText.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>?
+Kiln.GameTreeLabelEdit.LocalizedText.set -> void
+Kiln.GameTreeLabelEdit.Name.get -> string?
+Kiln.GameTreeLabelEdit.Name.set -> void
+Kiln.GameTreeLabelEdit.Position.get -> (float X, float Y)?
+Kiln.GameTreeLabelEdit.Position.set -> void
+Kiln.GameTreeLabelEdit.Primary.get -> bool?
+Kiln.GameTreeLabelEdit.Primary.set -> void
+Kiln.GameTreeLabelEdit.Text.get -> string?
+Kiln.GameTreeLabelEdit.Text.set -> void
+static Kiln.GameTreeLabelEdit.ForGameLabel(System.Guid labelGuid) -> Kiln.GameTreeLabelEdit!
+static Kiln.GameTreeLabelEdit.ForGameLabel(uint tagId) -> Kiln.GameTreeLabelEdit!
+static Kiln.GameTreeLabelEdit.NewLabel(string! name, string! text, (float X, float Y) position) -> Kiln.GameTreeLabelEdit!
+Kiln.GameTreeLayout
+Kiln.GameTreeLayout.AppliedEdits.get -> System.Collections.Generic.IReadOnlyList<Kiln.GameNodeEditInfo!>!
+Kiln.GameTreeLayout.AppliedLabels.get -> System.Collections.Generic.IReadOnlyList<Kiln.GameTreeLabelEdit!>!
+Kiln.GameTreeLayout.Base.get -> Kiln.GameTreeSnapshot!
+Kiln.GameTreeLayout.Edit(params Kiln.GameNodeEdit![]! edits) -> System.Collections.Generic.IReadOnlyList<Kiln.GameNodeEditInfo!>!
+Kiln.GameTreeLayout.Move(uint nodeId, float dx, float dy) -> Kiln.GameNodeEditInfo!
+Kiln.GameTreeLayout.SetLabels(params Kiln.GameTreeLabelEdit![]! labels) -> int
+Kiln.GameTreeLayout.SetPosition(uint nodeId, float x, float y) -> Kiln.GameNodeEditInfo!
+Kiln.GameTreeLinkSnapshot
+Kiln.GameTreeLinkSnapshot.Bidirectional.get -> bool
+Kiln.GameTreeLinkSnapshot.Bidirectional.init -> void
+Kiln.GameTreeLinkSnapshot.Deconstruct(out uint Id, out uint From, out uint To, out bool Bidirectional) -> void
+Kiln.GameTreeLinkSnapshot.Equals(Kiln.GameTreeLinkSnapshot other) -> bool
+Kiln.GameTreeLinkSnapshot.From.get -> uint
+Kiln.GameTreeLinkSnapshot.From.init -> void
+Kiln.GameTreeLinkSnapshot.GameTreeLinkSnapshot() -> void
+Kiln.GameTreeLinkSnapshot.GameTreeLinkSnapshot(uint Id, uint From, uint To, bool Bidirectional) -> void
+Kiln.GameTreeLinkSnapshot.Id.get -> uint
+Kiln.GameTreeLinkSnapshot.Id.init -> void
+Kiln.GameTreeLinkSnapshot.To.get -> uint
+Kiln.GameTreeLinkSnapshot.To.init -> void
+Kiln.GameTreeNodeSnapshot
+Kiln.GameTreeNodeSnapshot.<Clone>$() -> Kiln.GameTreeNodeSnapshot!
+Kiln.GameTreeNodeSnapshot.Class.get -> string!
+Kiln.GameTreeNodeSnapshot.Class.init -> void
+Kiln.GameTreeNodeSnapshot.Cost.get -> int
+Kiln.GameTreeNodeSnapshot.Cost.init -> void
+Kiln.GameTreeNodeSnapshot.Deconstruct(out int Index, out uint Id, out string! Type, out string! Class, out int Cost, out int MaxLevel, out int LevelIndex, out (float X, float Y) Position, out uint NameTag, out uint DescriptionTag, out bool IsRoot, out System.Collections.Generic.IReadOnlyList<uint>! Incoming, out System.Collections.Generic.IReadOnlyList<uint>! Outgoing) -> void
+Kiln.GameTreeNodeSnapshot.DescriptionTag.get -> uint
+Kiln.GameTreeNodeSnapshot.DescriptionTag.init -> void
+Kiln.GameTreeNodeSnapshot.DisplayName.get -> string!
+Kiln.GameTreeNodeSnapshot.DisplayNameSource.get -> Kiln.DisplayNameSource
+Kiln.GameTreeNodeSnapshot.Equals(Kiln.GameTreeNodeSnapshot? other) -> bool
+Kiln.GameTreeNodeSnapshot.GameTreeNodeSnapshot(int Index, uint Id, string! Type, string! Class, int Cost, int MaxLevel, int LevelIndex, (float X, float Y) Position, uint NameTag, uint DescriptionTag, bool IsRoot, System.Collections.Generic.IReadOnlyList<uint>! Incoming, System.Collections.Generic.IReadOnlyList<uint>! Outgoing) -> void
+Kiln.GameTreeNodeSnapshot.Id.get -> uint
+Kiln.GameTreeNodeSnapshot.Id.init -> void
+Kiln.GameTreeNodeSnapshot.Incoming.get -> System.Collections.Generic.IReadOnlyList<uint>!
+Kiln.GameTreeNodeSnapshot.Incoming.init -> void
+Kiln.GameTreeNodeSnapshot.Index.get -> int
+Kiln.GameTreeNodeSnapshot.Index.init -> void
+Kiln.GameTreeNodeSnapshot.IsRoot.get -> bool
+Kiln.GameTreeNodeSnapshot.IsRoot.init -> void
+Kiln.GameTreeNodeSnapshot.LevelIndex.get -> int
+Kiln.GameTreeNodeSnapshot.LevelIndex.init -> void
+Kiln.GameTreeNodeSnapshot.MaxLevel.get -> int
+Kiln.GameTreeNodeSnapshot.MaxLevel.init -> void
+Kiln.GameTreeNodeSnapshot.NameTag.get -> uint
+Kiln.GameTreeNodeSnapshot.NameTag.init -> void
+Kiln.GameTreeNodeSnapshot.Outgoing.get -> System.Collections.Generic.IReadOnlyList<uint>!
+Kiln.GameTreeNodeSnapshot.Outgoing.init -> void
+Kiln.GameTreeNodeSnapshot.Position.get -> (float X, float Y)
+Kiln.GameTreeNodeSnapshot.Position.init -> void
+Kiln.GameTreeNodeSnapshot.Type.get -> string!
+Kiln.GameTreeNodeSnapshot.Type.init -> void
+Kiln.GameTreeSnapshot
+Kiln.GameTreeSnapshot.FindNode(uint id) -> Kiln.GameTreeNodeSnapshot?
+Kiln.GameTreeSnapshot.Labels.get -> System.Collections.Generic.IReadOnlyList<Kiln.SkillTreeCanvasLabel>!
+Kiln.GameTreeSnapshot.Links.get -> System.Collections.Generic.IReadOnlyList<Kiln.GameTreeLinkSnapshot>!
+Kiln.GameTreeSnapshot.Nodes.get -> System.Collections.Generic.IReadOnlyList<Kiln.GameTreeNodeSnapshot!>!
+Kiln.GameTreeSnapshot.Roots.get -> System.Collections.Generic.IReadOnlyList<uint>!
+~override Kiln.GameTreeLinkSnapshot.Equals(object obj) -> bool
+override Kiln.GameNodeRefusedMessage.Equals(object? obj) -> bool
+override Kiln.GameNodeRefusedMessage.GetHashCode() -> int
+override Kiln.GameNodeRefusedMessage.ToString() -> string!
+override Kiln.GameNodeUnlockingEvent.ToString() -> string!
+override Kiln.GamePoolClientEntry.Equals(object? obj) -> bool
+override Kiln.GamePoolClientEntry.GetHashCode() -> int
+override Kiln.GamePoolClientEntry.ToString() -> string!
+~override Kiln.GamePoolPoints.Equals(object obj) -> bool
+override Kiln.GamePoolPoints.GetHashCode() -> int
+override Kiln.GamePoolPoints.ToString() -> string!
+override Kiln.GamePoolsStateMessage.Equals(object? obj) -> bool
+override Kiln.GamePoolsStateMessage.GetHashCode() -> int
+override Kiln.GamePoolsStateMessage.ToString() -> string!
+override Kiln.GameTreeLinkSnapshot.GetHashCode() -> int
+~override Kiln.GameTreeLinkSnapshot.ToString() -> string
+override Kiln.GameTreeNodeSnapshot.Equals(object? obj) -> bool
+override Kiln.GameTreeNodeSnapshot.GetHashCode() -> int
+override Kiln.GameTreeNodeSnapshot.ToString() -> string!
+static Kiln.GameNodeRefusedMessage.operator !=(Kiln.GameNodeRefusedMessage? left, Kiln.GameNodeRefusedMessage? right) -> bool
+static Kiln.GameNodeRefusedMessage.operator ==(Kiln.GameNodeRefusedMessage? left, Kiln.GameNodeRefusedMessage? right) -> bool
+static Kiln.GamePoolClientEntry.operator !=(Kiln.GamePoolClientEntry? left, Kiln.GamePoolClientEntry? right) -> bool
+static Kiln.GamePoolClientEntry.operator ==(Kiln.GamePoolClientEntry? left, Kiln.GamePoolClientEntry? right) -> bool
+static Kiln.GamePoolPoints.operator !=(Kiln.GamePoolPoints left, Kiln.GamePoolPoints right) -> bool
+static Kiln.GamePoolPoints.operator ==(Kiln.GamePoolPoints left, Kiln.GamePoolPoints right) -> bool
+static Kiln.GamePoolsStateMessage.operator !=(Kiln.GamePoolsStateMessage? left, Kiln.GamePoolsStateMessage? right) -> bool
+static Kiln.GamePoolsStateMessage.operator ==(Kiln.GamePoolsStateMessage? left, Kiln.GamePoolsStateMessage? right) -> bool
+static Kiln.GameTree.AllPoolPoints(Kiln.EntityId player) -> System.Collections.Generic.IReadOnlyList<Kiln.GamePoolPoints>!
+static Kiln.GameTree.DefinePool(Kiln.GameSkillPool! pool) -> void
+static Kiln.GameTree.For(Kiln.GameTreeContext! context) -> Kiln.GameTreeLayout!
+static Kiln.GameTree.GetPool(string! poolId) -> Kiln.GameSkillPool?
+static Kiln.GameTree.PoolOf(uint nodeId) -> string?
+static Kiln.GameTree.PoolPoints(Kiln.EntityId player, string! poolId) -> Kiln.GamePoolPoints?
+static Kiln.GameTree.Pools.get -> System.Collections.Generic.IReadOnlyList<Kiln.GameSkillPool!>!
+static Kiln.GameTree.RefreshPools(Kiln.EntityId player = default(Kiln.EntityId)) -> void
+static Kiln.GameTree.RemovePool(string! poolId) -> bool
+static Kiln.GameTree.SetNodePool(uint nodeId, string? poolId) -> void
+static Kiln.GameTree.ReadBase() -> Kiln.GameTreeSnapshot!
+static Kiln.GameTree.SetLabels(params Kiln.GameTreeLabelEdit![]! labels) -> int
+static Kiln.GameTreeLinkSnapshot.operator !=(Kiln.GameTreeLinkSnapshot left, Kiln.GameTreeLinkSnapshot right) -> bool
+static Kiln.GameTreeLinkSnapshot.operator ==(Kiln.GameTreeLinkSnapshot left, Kiln.GameTreeLinkSnapshot right) -> bool
+static Kiln.GameTreeNodeSnapshot.operator !=(Kiln.GameTreeNodeSnapshot? left, Kiln.GameTreeNodeSnapshot? right) -> bool
+static Kiln.GameTreeNodeSnapshot.operator ==(Kiln.GameTreeNodeSnapshot? left, Kiln.GameTreeNodeSnapshot? right) -> bool

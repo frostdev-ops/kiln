@@ -161,12 +161,31 @@ public static partial class Skills
                     CommentHandling = System.Text.Json.JsonCommentHandling.Skip,
                     AllowTrailingCommas = true,
                 });
+                if (j is JsonObject doc)
+                {
+                    var cond = SkillsFileConditions.Evaluate(doc, Mods.Known, Mods.Side);
+                    var rel = "skills/" + Path.GetFileName(f);
+                    if (!cond.Valid)
+                    {
+                        SkillsInternals.Warn($"{rel}: skipped (invalid condition: {cond.Summary})");
+                        continue;
+                    }
+                    if (!cond.Matched)
+                    {
+                        SkillsInternals.Info($"{rel}: skipped ({cond.Summary})");
+                        continue;
+                    }
+                }
                 if (j?["trees"] is not JsonArray a) continue;
+                var added = 0;
                 foreach (var t in a.OfType<JsonObject>())
                 {
                     if (skipRegistered && t["id"]?.GetValue<string>() is { } tid && Find(tid) is not null) continue;
                     list.Add(Register(TalentJson.Tree(t, dir)));
+                    added++;
                 }
+                if (added > 0)
+                    SkillsInternals.Info($"skills/{Path.GetFileName(f)}: loaded {added} talent tree(s)");
             }
             catch (Exception ex)
             {
@@ -270,6 +289,8 @@ public static partial class Skills
                 SkillsInternals.Warn($"game tree gate: {ex.Message}");
             }
             TalentNet.Start();
+            GameNodeUnlockingHost.Start();
+            GameSkillPoolsRuntime.Start();
             TalentCommands.Start();
             try
             {

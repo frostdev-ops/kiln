@@ -76,4 +76,23 @@ public sealed class NewContentJsonTests
         Assert.Equal(4L, (long)old["fields"]!["waterCharges"]!);
         Assert.Null(old["water"]);
     }
+
+    [Fact]
+    public void NpcWorkshop_and_WorkshopNameTag_serialize_and_require_own_workshop()
+    {
+        var own = new RecipeDefinition
+        {
+            Guid = Guid.Parse("2f0c8a52-3b7e-4d21-9a6c-2e5d8b4f7a10"), Name = "bakery.bread",
+            Station = "workshop:11111111-2222-4333-8444-555555555555", Menu = "0xc4acc104",
+            StationItem = "bakery.baker.tool", NpcWorkshop = true, WorkshopNameTag = 0x12345678u,
+            Inputs = [("Material_T1_Wood_Logs", 1)], Outputs = [("Material_T1_Wood_Logs", 1)],
+        };
+        var json = NewContent.ToJson(own);
+        Assert.True(json["npcWorkshop"]!.GetValue<bool>());
+        Assert.Equal("0x12345678", json["workshopNameTag"]!.GetValue<string>());
+
+        Assert.Throws<ArgumentException>(() => NewContent.ToJson(own with { Station = "0xc4acc104" }));
+        Assert.Throws<ArgumentException>(() => NewContent.ToJson(own with { NpcWorkshop = false, Station = "0xc4acc104" }));
+        Assert.Throws<ArgumentException>(() => NewContent.ToJson(own with { WorkshopNameTag = 0u }));
+    }
 }

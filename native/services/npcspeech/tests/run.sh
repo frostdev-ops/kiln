@@ -5,8 +5,8 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 : "${KILN_OUT:=/tmp/kiln-npcspeech-tests}"
 mkdir -p "$KILN_OUT/npcspeech-tests"
-for t in npcspeech npcdialog; do
+for t in npcspeech npcdialog creature_bubble; do
     g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined \
-        -I"$here/.." -I"$here/../../../core/abi" "$here/${t}_test.cpp" -o "$KILN_OUT/npcspeech-tests/${t}-test"
+        -I"$here/.." -I"$here/../../../core/abi" -I"$here/../../../third_party" "$here/${t}_test.cpp" -o "$KILN_OUT/npcspeech-tests/${t}-test"
     "$KILN_OUT/npcspeech-tests/${t}-test"
 done

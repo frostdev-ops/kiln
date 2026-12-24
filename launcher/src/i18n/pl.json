@@ -4788,7 +4788,14 @@
         "downloaded": "Pobrano {name}",
         "deleteTitle": "Usunąć tę kopię?",
         "more": "Więcej dla {name}",
-        "failed": "Kopia nie została ukończona"
+        "failed": "Kopia nie została ukończona",
+        "reason": {
+          "scheduled": "według harmonogramu",
+          "startup": "przy starcie serwera",
+          "shutdown": "przy zatrzymaniu serwera",
+          "update": "przed aktualizacją",
+          "import": "zaimportowana"
+        }
       },
       "settings": {
         "title": "Ustawienia",

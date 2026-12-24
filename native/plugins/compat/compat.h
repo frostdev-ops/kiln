@@ -168,10 +168,10 @@ struct Host {
         return std::filesystem::path(to_wide(std::string_view(buf, n < sizeof buf ? n : sizeof buf)));
     }
     template <class T>
-    const T* service(const char* name, uint32_t version) const {
+    const T* service(const char* name, uint32_t version, size_t min_size = sizeof(T)) const {
         if (!api) return nullptr;
         const auto* t = static_cast<const T*>(api->service(kstr(name), version));
-        if (t && t->header.size < sizeof(T)) return nullptr;
+        if (t && t->header.size < min_size) return nullptr;
         return t;
     }
     // Directory for status files (<game>/kiln/state), falling back to the logs folder on an older core.
@@ -181,7 +181,7 @@ struct Host {
     }
     // Mod configs: the active profile's configDir, else <game>/kiln/config.
     std::filesystem::path config_dir() const {
-        if (const auto* prof = service<KilnProfileApi>(KILN_PROFILE_SERVICE, 1))
+        if (const auto* prof = service<KilnProfileApi>(KILN_PROFILE_SERVICE, 1, KILN_PROFILE_API_V1_SIZE))
             if (!sv(prof->config_dir()).empty()) return std::filesystem::path(to_wide(sv(prof->config_dir())));
         auto p = path(KILN_PATH_CONFIG);
         return p.empty() ? path(KILN_PATH_KILN) / L"config" : p;
@@ -221,7 +221,7 @@ struct EnginePlan {
 
 inline EnginePlan plan_engine(const Host& host, const char* engine) {
     EnginePlan plan;
-    const auto* prof = host.service<KilnProfileApi>(KILN_PROFILE_SERVICE, 1);
+    const auto* prof = host.service<KilnProfileApi>(KILN_PROFILE_SERVICE, 1, KILN_PROFILE_API_V1_SIZE);
     if (!prof) {
         plan.note = "no kiln.profile service: the engine's folder only";
         return plan;

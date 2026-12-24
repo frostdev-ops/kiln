@@ -203,6 +203,7 @@ struct EntityEffective {
     bool               has_any_equipment = false;              // an equipment slot, or a body part/hair/beard ITEM or HIDE
     bool               has_body_colors = false;               // skin, eyebrow or eye colours
     bool               has_hair_colors = false;               // a hair or beard gradient
+    bool               has_body_mask_item = false;            // custom hair or body-part ITEM (arms visuals.body_masks)
     KilnVisualOverride slots[KILN_VISUAL_SLOT_COUNT]{};
     KilnVisualColors   colors[KILN_VISUAL_SLOT_COUNT]{};    // the winner's colours (zero without KILN_VISUAL_FLAG_COLORS)
 };
@@ -212,6 +213,7 @@ struct Snapshot {
     uint32_t                   active_entries = 0;
     uint32_t                   body_color_entities = 0;   // entities with has_body_colors (the colour tap arms on > 0)
     uint32_t                   hair_color_entities = 0;   // entities with has_hair_colors (the gradient tap arms on > 0)
+    uint32_t                   body_mask_entities = 0;    // entities with has_body_mask_item (body_masks hooks arm on > 0)
     std::vector<EntityEffective> entities; // sorted by entity_id
 
     const EntityEffective* find(uint32_t entity_id) const;
@@ -385,6 +387,7 @@ public:
                              uint32_t* in_out_handle) const;
     uint32_t body_color_entities() const { return body_color_entities_.load(std::memory_order_acquire); }
     uint32_t hair_color_entities() const { return hair_color_entities_.load(std::memory_order_acquire); }
+    uint32_t body_mask_entities() const { return body_mask_entities_.load(std::memory_order_acquire); }
 
     // Copies all entities with at least one equipment-slot override from the current RCU snapshot.
     void copy_equipment_entities(std::vector<EntityEffective>* out) const;
@@ -426,6 +429,7 @@ private:
     std::atomic<uint32_t>             active_count_{0};
     std::atomic<uint32_t>             body_color_entities_{0};
     std::atomic<uint32_t>             hair_color_entities_{0};
+    std::atomic<uint32_t>             body_mask_entities_{0};
     mutable std::atomic<uintptr_t>    hazards_[kHazardSlots]{};
     mutable std::atomic<uint32_t>     hazard_cursor_{0};
 

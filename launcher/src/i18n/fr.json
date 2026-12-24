@@ -4565,7 +4565,14 @@
         "downloaded": "{name} téléchargé",
         "deleteTitle": "Supprimer cette sauvegarde ?",
         "more": "Plus pour {name}",
-        "failed": "La sauvegarde n'a pas abouti"
+        "failed": "La sauvegarde n'a pas abouti",
+        "reason": {
+          "scheduled": "planifiée",
+          "startup": "au démarrage du serveur",
+          "shutdown": "à l'arrêt du serveur",
+          "update": "avant une mise à jour",
+          "import": "importée"
+        }
       },
       "settings": {
         "title": "Réglages",

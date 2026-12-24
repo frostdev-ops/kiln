@@ -9,6 +9,7 @@
 #undef NDEBUG
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cassert>
 #include <chrono>
 #include <cstdio>
@@ -45,7 +46,10 @@ using HideTap = gf::visuals::dynamicRenderModel::tap_attachmentHide;
 extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api, KilnOwner owner, KilnPluginInfo* info);
 
 namespace kvis::seh {
+std::atomic<uintptr_t> g_fault_addr{0};
 bool copy_in(uintptr_t addr, void* dst, size_t n) {
+    const uintptr_t bad = g_fault_addr.load(std::memory_order_acquire);
+    if (bad && addr == bad) throw 1;
     std::memcpy(dst, reinterpret_cast<const void*>(addr), n);
     return true;
 }
@@ -62,6 +66,30 @@ constexpr uint32_t kCreature = 8000;
 constexpr uint8_t kTemplate[16] = {0xaa, 1}, kOwnModel[16] = {0x11, 2}, kChosenModel[16] = {0x33, 3};
 constexpr uintptr_t kModelChanged = 0x30cbf3;
 const std::string kRow = "visuals.creature_model", kDrawRow = "visuals.attachment_draw";
+const std::string kMasksRow = "visuals.body_masks";
+constexpr uintptr_t kSelectModelAddr = 0xeb0d50, kSlotMaskAddr = 0xeacd00;
+bool g_body_masks = false;
+std::atomic<std::thread::id> g_worker_tid{};
+std::atomic<int> g_worker_side_effects{0};
+struct RawHookRec {
+    KilnHandle handle = 0;
+    uintptr_t target = 0;
+    void* fn = nullptr;
+    void* orig = nullptr;
+};
+std::vector<RawHookRec>& g_raw_hooks = *new std::vector<RawHookRec>;
+KilnHandle g_next_raw = 1;
+int g_raw_installs = 0;
+KilnHooksApi g_hooks_api{};
+struct PreSub {
+    KilnHandle handle = 0;
+    KilnTickFn fn = nullptr;
+    void* user = nullptr;
+};
+std::vector<PreSub>& g_client_pre_subs = *new std::vector<PreSub>;
+KilnHandle g_next_pre_sub = 9001;
+void* g_fake_select_orig = nullptr;
+void* g_fake_mask_orig = nullptr;
 const std::map<std::string, int64_t> kOffsets = {
 #include "chain_offsets.inc"
 };
@@ -91,6 +119,8 @@ KilnCapsApi g_caps{};
 void fake_caps() {
     g_caps.header = {sizeof g_caps, KILN_CAPS_VERSION};
     g_caps.report = [](KilnOwner, KilnStr name, uint32_t state, uint32_t reason, KilnStr text) -> KilnResult {
+        if (g_body_masks && std::this_thread::get_id() == g_worker_tid.load(std::memory_order_acquire))
+            g_worker_side_effects.fetch_add(1, std::memory_order_relaxed);
         const std::string n = text_of(name);
         if (g_held.count(n)) return KILN_OK;
         if (g_before_row) g_before_row(n, state);
@@ -181,6 +211,11 @@ void fake_world() {
     g_world.ecs_snapshot = [](KilnOwner, const KilnObjectRef*, uint32_t, void*, uint32_t, uint32_t*) -> KilnResult {
         return KILN_ERR_NOT_FOUND;
     };
+    g_world.register_program_world = [](KilnOwner, uint32_t, const KilnProgramDesc*, KilnHandle*) -> KilnResult {
+        return KILN_ERR_UNAVAILABLE;
+    };
+    g_world.unbind_program_world = [](KilnHandle) -> KilnResult { return KILN_OK; };
+    g_world.game_program_unwrap = [](KilnHandle) -> KilnResult { return KILN_OK; };
 }
 // kiln-world's own on_ready (ecs_prod_ready): the bits first, then the row, on the boot thread.
 void world_ecs_read(bool available) {
@@ -267,6 +302,21 @@ const Type kU8{KILN_TYPE_U8, 1, nullptr, {}}, kU32{KILN_TYPE_U32, 4, nullptr, {}
 const Type kBase{KILN_TYPE_STRUCT, 8, nullptr, {{"attachedToEntityId", {0, &kU32}}, {"attachmentSlot", {4, &kU8}}}};
 const Type kServerSlot{KILN_TYPE_STRUCT, 8, &kBase, {}}, kClientSlot{KILN_TYPE_STRUCT, 8, &kBase, {}};
 const Type kSlots{KILN_TYPE_ENUM, 1, nullptr, {{"HandR", {1, nullptr}}}};
+const Type kVisualEqEnum{KILN_TYPE_ENUM, 1, nullptr,
+                         {{"BodyPart_Head", {0, nullptr}}, {"BodyPart_Hair", {1, nullptr}},
+                          {"BodyPart_EyeBrow", {2, nullptr}}, {"BodyPart_Beard", {3, nullptr}},
+                          {"BodyPart_Feet", {14, nullptr}}}};
+const Type kEqData{KILN_TYPE_STRUCT, 0x500, nullptr,
+                   {{"slot", {0x04, &kU8}}, {"hideMask", {0x1c, &kU32}}, {"visualModels", {0x3bc, &kU32}}}};
+const Type kItemInfo{KILN_TYPE_STRUCT, 0x600, nullptr, {{"equipment", {0x100, &kEqData}}}};
+const Type kBlendFlags{KILN_TYPE_ENUM, 4, nullptr,
+                       {{"Female", {0, nullptr}}, {"Hat", {1, nullptr}}, {"Hood", {2, nullptr}},
+                        {"Jaw01", {3, nullptr}}, {"Jaw02", {4, nullptr}}, {"Jaw03", {5, nullptr}},
+                        {"Jaw04", {6, nullptr}}, {"Jaw05", {7, nullptr}}, {"Jaw06", {8, nullptr}},
+                        {"Jaw07", {9, nullptr}}, {"Jaw08", {10, nullptr}}, {"Jaw09", {11, nullptr}},
+                        {"Jaw10", {12, nullptr}}, {"Jaw11", {13, nullptr}}, {"Jaw12", {14, nullptr}},
+                        {"Jaw13", {15, nullptr}}, {"Jaw14", {16, nullptr}}, {"Jaw15", {17, nullptr}},
+                        {"Jaw16", {18, nullptr}}}};
 const Type* type_of(const KilnType* t) { return reinterpret_cast<const Type*>(t); }
 const KilnType* handle_of(const Type* t) { return reinterpret_cast<const KilnType*>(t); }
 KilnTypesApi g_types{};
@@ -284,6 +334,11 @@ void fake_data() {
         if (n == "keen::ecs::ServerSlotAttachment") return handle_of(&kServerSlot);
         if (n == "keen::ecs::SlotAttachment") return handle_of(&kClientSlot);
         if (n == "keen::AttachmentSlot") return handle_of(&kSlots);
+        if (g_body_masks) {
+            if (n == "keen::VisualEquippedItems") return handle_of(&kVisualEqEnum);
+            if (n == "keen::ItemInfo") return handle_of(&kItemInfo);
+            if (n == "keen::BlendShapeFlags") return handle_of(&kBlendFlags);
+        }
         return nullptr;
     };
     g_types.type_info = [](const KilnType* t, KilnTypeInfo* out) -> KilnResult {
@@ -345,6 +400,7 @@ const void* service(KilnStr key, uint32_t) {
     if (name == KILN_TYPES_SERVICE) return &g_types;
     if (name == KILN_GAMEDATA_SERVICE) return &g_gamedata;
     if (name == KILN_CLIENT_SERVICE) return &g_client;
+    if (name == KILN_HOOKS_SERVICE && g_body_masks) return &g_hooks_api;
     return nullptr;
 }
 
@@ -359,12 +415,15 @@ void start() {
     g_api.service = &service;
     g_api.side = [] { return g_side; };
     g_api.log = [](KilnOwner, int32_t, KilnStr line) {
+        if (g_body_masks && std::this_thread::get_id() == g_worker_tid.load(std::memory_order_acquire))
+            g_worker_side_effects.fetch_add(1, std::memory_order_relaxed);
         std::fprintf(stderr, "  log: %.*s\n", static_cast<int>(line.len), line.ptr);
     };
     g_api.feature = [](KilnStr name) {
         const std::string n = text_of(name);
         return (n == "qualified/visuals.creature_model" && g_qualified) || n == "qualified/visuals.attachment_draw" ||
-               (n == "qualified/visuals.creature_model_loading" && g_model_calls);
+               (n == "qualified/visuals.creature_model_loading" && g_model_calls) ||
+               (n == "visuals.body_masks" && g_body_masks);
     };
     g_api.constant = [](KilnStr name, int64_t* out) -> KilnResult {
         static const std::map<std::string, int64_t> values = {
@@ -372,6 +431,18 @@ void start() {
             {"visuals/model.guid", 0},     {"visuals/model.ready", 16}, {"outline/scene.renderer", 8},
             {"visuals/scene.models", 16},
         };
+        if (g_body_masks) {
+            static const std::map<std::string, int64_t> mask_csts = {
+                {"body/slot.body_last", 14}, {"body/slot.hair", 1}, {"body/slot.beard", 3},
+                {"body_masks/item.slot", 0x104}, {"body_masks/item.hide_mask", 0x11c},
+                {"body_masks/item.visual_models", 0x4bc}, {"body_masks/item.visual_models_count", 0x4c0},
+                {"body_masks/vm.stride", 20}, {"body_masks/vm.model_off", 4}, {"body_masks/result.ok_off", 16},
+            };
+            if (const auto mit = mask_csts.find(text_of(name)); mit != mask_csts.end()) {
+                *out = mit->second;
+                return KILN_OK;
+            }
+        }
         const auto& from = g_model_calls ? kOffsets : values;
         const auto it = from.find(text_of(name));
         if (it == from.end()) return KILN_ERR_NOT_FOUND;
@@ -379,16 +450,38 @@ void start() {
         return KILN_OK;
     };
     g_api.symbol = [](KilnStr name, uintptr_t* out) -> KilnResult {
-        if (text_of(name) != "visuals/ModelChanged") return KILN_ERR_NOT_FOUND;
-        *out = kModelChanged;
-        return KILN_OK;
+        const std::string n = text_of(name);
+        if (n == "visuals/ModelChanged") {
+            *out = kModelChanged;
+            return KILN_OK;
+        }
+        if (g_body_masks && n == "visuals/SelectEquipmentModel") {
+            *out = kSelectModelAddr;
+            return KILN_OK;
+        }
+        if (g_body_masks && n == "visuals/GetSlotBlendShapeMask") {
+            *out = kSlotMaskAddr;
+            return KILN_OK;
+        }
+        return KILN_ERR_NOT_FOUND;
     };
     g_api.server_world = [] { return g_server_world ? uintptr_t{0x5000} : uintptr_t{0}; };
     g_api.on_tick_thread = &server_thread;
     g_api.on_world_thread = &world_thread;
     g_api.subscribe_world = [](KilnOwner, KilnWorldEventFn, void*, KilnHandle*) -> KilnResult { return KILN_OK; };
-    g_api.subscribe_world_tick = [](KilnOwner, uint32_t, int32_t, KilnTickFn, void*, KilnHandle*) -> KilnResult {
+    g_api.subscribe_world_tick = [](KilnOwner, uint32_t kind, int32_t phase, KilnTickFn fn, void* user,
+                                    KilnHandle* out) -> KilnResult {
+        if (g_body_masks && kind == KILN_WORLD_CLIENT && phase == KILN_TICK_PRE && fn) {
+            const KilnHandle h = g_next_pre_sub++;
+            g_client_pre_subs.push_back({h, fn, user});
+            if (out) *out = h;
+            return KILN_OK;
+        }
         return KILN_ERR_UNAVAILABLE;
+    };
+    g_api.unsubscribe = [](KilnHandle h) -> KilnResult {
+        std::erase_if(g_client_pre_subs, [&](const PreSub& s) { return s.handle == h; });
+        return KILN_OK;
     };
     g_api.post_world = [](KilnOwner owner, uint32_t kind, KilnTaskFn fn, void* user) -> KilnResult {
         assert(owner == kVisuals && kind == KILN_WORLD_CLIENT && fn);
@@ -880,6 +973,145 @@ void server() {
     stop();
 }
 
+// Body-slot head-shape masks (visuals.body_masks): hooks stay off without a custom hair/body-part override, arm when one
+// arrives, leave vanilla items untouched, disarm when cleared, re-arm cleanly, and never log or report caps on a worker thread.
+void* fake_select_equipment_model(void* out, const void*, uint32_t, uint8_t) {
+    auto* b = static_cast<uint8_t*>(out);
+    std::memset(b, 0xaa, 16);
+    b[16] = 1;
+    return out;
+}
+uint32_t* fake_get_slot_blend_shape_mask(uint32_t* out, uint8_t slot, uint32_t) {
+    *out = (slot == 1) ? 0x7u : (slot == 3) ? 0x7fff9u : (slot == 16) ? 0x700001u : 0x1u;
+    return out;
+}
+const RawHookRec* raw_hook_for(uintptr_t target) {
+    for (const RawHookRec& r : g_raw_hooks)
+        if (r.target == target) return &r;
+    return nullptr;
+}
+void body_masks() {
+    g_body_masks = true;
+    g_fake_select_orig = reinterpret_cast<void*>(&fake_select_equipment_model);
+    g_fake_mask_orig = reinterpret_cast<void*>(&fake_get_slot_blend_shape_mask);
+    g_hooks_api.header = {sizeof g_hooks_api, KILN_HOOKS_VERSION};
+    g_hooks_api.raw_detour = [](KilnOwner, uintptr_t target, const KilnHookOrder*, void* fn, void** original,
+                                KilnHandle* out) -> KilnResult {
+        ++g_raw_installs;
+        void* orig = target == kSelectModelAddr ? g_fake_select_orig : g_fake_mask_orig;
+        if (original) *original = orig;
+        const KilnHandle h = g_next_raw++;
+        g_raw_hooks.push_back({h, target, fn, orig});
+        if (out) *out = h;
+        return KILN_OK;
+    };
+    g_hooks_api.revoke = [](KilnHandle h) -> KilnResult {
+        return std::erase_if(g_raw_hooks, [&](const RawHookRec& r) { return r.handle == h; }) ? KILN_OK : KILN_ERR_NOT_FOUND;
+    };
+    g_hooks_api.subscribe_owner_retiring = [](KilnOwner, KilnOwnerRetiringFn, void*, KilnHandle*) -> KilnResult {
+        return KILN_ERR_UNAVAILABLE;
+    };
+
+    start();
+    // Ready on this build, but ZERO hooks installed until a custom hair or body-part item override exists!
+    assert(on(kMasksRow));
+    assert(g_raw_hooks.empty());
+
+    auto set_ov = [](uint32_t slot, uint32_t mode, uint32_t item_id, uint32_t flags = 0) {
+        KilnVisualOverride ov{};
+        ov.size = sizeof ov;
+        ov.entity_id = 42;
+        ov.slot = slot;
+        ov.mode = mode;
+        ov.item_id = item_id;
+        ov.flags = flags;
+        return g_visuals->set(kMod, &ov);
+    };
+
+    // Armour, glider, beard, and body-part HIDE must NOT arm body_masks hooks.
+    assert(set_ov(KILN_VISUAL_HEAD, KILN_VISUAL_ITEM, 1001) == KILN_OK);
+    assert(set_ov(KILN_VISUAL_GLIDER, KILN_VISUAL_ITEM, 1002) == KILN_OK);
+    assert(set_ov(KILN_VISUAL_BEARD, KILN_VISUAL_ITEM, 1003) == KILN_OK);
+    assert(set_ov(KILN_VISUAL_BODY_EYEBROW, KILN_VISUAL_HIDE, 0) == KILN_OK);
+    assert(g_raw_hooks.empty());
+
+    // A custom EyeBrow item arms both hooks!
+    assert(set_ov(KILN_VISUAL_BODY_EYEBROW, KILN_VISUAL_ITEM, 2001, KILN_VISUAL_FLAG_APPLY_WHEN_EMPTY) == KILN_OK);
+    assert(g_raw_hooks.size() == 2 && raw_hook_for(kSelectModelAddr) && raw_hook_for(kSlotMaskAddr));
+
+    using SelectFn = void* (*)(void*, const void*, uint32_t, uint8_t);
+    using MaskFn = uint32_t* (*)(uint32_t*, uint8_t, uint32_t);
+    auto call_select = [&](void* out, const void* item, uint32_t mask, uint8_t slot) {
+        return reinterpret_cast<SelectFn>(raw_hook_for(kSelectModelAddr)->fn)(out, item, mask, slot);
+    };
+    auto call_mask = [&](uint32_t* out, uint8_t slot) {
+        return reinterpret_cast<MaskFn>(raw_hook_for(kSlotMaskAddr)->fn)(out, slot, 0);
+    };
+
+    // Mask hook expands EyeBrow (2) and Hair (1) with Jaw01..16, leaves Beard (3) and Armour UpperBody (16) unchanged.
+    uint32_t m = 0;
+    call_mask(&m, 2);
+    assert(m == (0x1u | 0x7fff8u));
+    call_mask(&m, 1);
+    assert(m == (0x7u | 0x7fff8u));
+    call_mask(&m, 3);
+    assert(m == 0x7fff9u);
+    call_mask(&m, 16);
+    assert(m == 0x700001u);
+
+    // SelectEquipmentModel hook: vanilla item (only Female variant, no Jaw) stays untouched; mod EyeBrow with Jaw03 picks it.
+    std::vector<uint8_t> vanilla_item(0x4c4 + 20, 0);
+    const int32_t rel = 8;
+    const uint32_t one = 1, fem = 1;
+    std::memcpy(vanilla_item.data() + 0x4bc, &rel, 4);
+    std::memcpy(vanilla_item.data() + 0x4c0, &one, 4);
+    std::memcpy(vanilla_item.data() + 0x4c4, &fem, 4);
+    std::memset(vanilla_item.data() + 0x4c8, 0xbb, 16);
+    uint8_t out_res[20]{};
+    call_select(out_res, vanilla_item.data(), 1u | (1u << 5), 2);
+    assert(out_res[0] == 0xaa && out_res[16] == 1);
+
+    std::vector<uint8_t> mod_brow(0x4c4 + 20, 0);
+    const uint32_t jaw03 = 1u << 5;
+    std::memcpy(mod_brow.data() + 0x4bc, &rel, 4);
+    std::memcpy(mod_brow.data() + 0x4c0, &one, 4);
+    std::memcpy(mod_brow.data() + 0x4c4, &jaw03, 4);
+    std::memset(mod_brow.data() + 0x4c8, 0xcc, 16);
+    call_select(out_res, mod_brow.data(), jaw03, 2);
+    assert(out_res[0] == 0xcc && out_res[16] == 1);
+
+    // Clearing the owner disarms both hooks back to zero cost.
+    assert(g_visuals->clear_owner(kMod) == KILN_OK);
+    assert(g_raw_hooks.empty());
+
+    // Re-arming via custom Hair re-installs both hooks cleanly and still works.
+    assert(set_ov(KILN_VISUAL_HAIR, KILN_VISUAL_ITEM, 2002) == KILN_OK);
+    assert(g_raw_hooks.size() == 2);
+    call_select(out_res, mod_brow.data(), jaw03, 1);
+    assert(out_res[0] == 0xcc);
+
+    // A fault on an equipment worker thread must NOT call caps->report or api->log from the worker thread;
+    // the control thread (client Pre or sync) revokes both hooks and reports FAULTED.
+    kvis::seh::g_fault_addr.store(reinterpret_cast<uintptr_t>(mod_brow.data() + 0x4bc), std::memory_order_release);
+    std::thread worker([&] {
+        g_worker_tid.store(std::this_thread::get_id(), std::memory_order_release);
+        call_select(out_res, mod_brow.data(), jaw03, 1);
+    });
+    worker.join();
+    kvis::seh::g_fault_addr.store(0, std::memory_order_release);
+    assert(g_worker_side_effects.load(std::memory_order_relaxed) == 0);
+    // Drive control-thread fault reporting via subscribed client Pre ticks.
+    assert(!g_client_pre_subs.empty());
+    KilnTickInfo ti{};
+    for (const PreSub s : std::vector<PreSub>(g_client_pre_subs)) s.fn(&ti, s.user);
+    assert(g_raw_hooks.empty());
+    assert(is(kMasksRow, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED));
+    // Once faulted, further overrides never re-arm the hooks for this session.
+    assert(set_ov(KILN_VISUAL_BODY_EYEBROW, KILN_VISUAL_ITEM, 2001, KILN_VISUAL_FLAG_APPLY_WHEN_EMPTY) == KILN_OK);
+    assert(g_raw_hooks.empty());
+    stop();
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -887,7 +1119,7 @@ int main(int argc, char** argv) {
                                                          {"held", &held},       {"symbols", &symbols}, {"reorder", &reorder},
                                                          {"midway", &midway},   {"server", &server},   {"host", &host},
                                                          {"joined", &joined},   {"rejoined", &rejoined}, {"busy", &busy},
-                                                         {"unasked", &unasked}, {"broken", &broken}};
+                                                         {"unasked", &unasked}, {"broken", &broken},   {"body_masks", &body_masks}};
     assert(argc == 2 && scenarios.count(argv[1]));
     scenarios.at(argv[1])();
     std::printf("visuals-ready %s: PASS\n", argv[1]);

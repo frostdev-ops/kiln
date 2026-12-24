@@ -87,6 +87,8 @@ public sealed class BootDefinitions
         [typeof(BaseRulesBlock)] = BaseRules,
         // not compiled either: kiln.content gives the villagers it names a combat body (since 0.2.0-dev.31.33)
         [typeof(VillagerCombatBlock)] = VillagerCombat,
+        // not compiled either: kiln.skills reads nodes/edits/labels from the skills collector alongside skills/*.json (since 1.0, kiln#389)
+        [typeof(GameTreeBlock)] = GameTree,
     };
 
     /// <summary>The kind of <see cref="ResourcePatchBlock"/>: fields of a game resource, set before the game reads it.</summary>
@@ -97,6 +99,9 @@ public sealed class BootDefinitions
 
     /// <summary>The kind of <see cref="VillagerCombatBlock"/>: villagers with a combat body, made by kiln.content (since 0.2.0-dev.31.33).</summary>
     internal const string VillagerCombat = "villagerCombat";
+
+    /// <summary>The kind of <see cref="GameTreeBlock"/>: game-tree nodes, edits and labels read by kiln.skills (since 1.0, kiln#389).</summary>
+    internal const string GameTree = "gameTree";
 
     /// <summary>A staged villager combat block's document key in the patches collector: <c>villagerCombat@&lt;name&gt;</c> (a blocks
     /// file's gets the same key from kiln.content, so a name both have stays the file's).</summary>
@@ -147,12 +152,15 @@ public sealed class BootDefinitions
             throw new ArgumentException($"{kind}/{name}: {rulesProblem}", nameof(definition));
         if (definition is VillagerCombatBlock { } combat && combat.Problem() is { } combatProblem)
             throw new ArgumentException($"{kind}/{name}: {combatProblem}", nameof(definition));
+        if (definition is GameTreeBlock { } gameTree && gameTree.Problem() is { } gameTreeProblem)
+            throw new ArgumentException($"{kind}/{name}: {gameTreeProblem}", nameof(definition));
         var json = Canonical(JsonSerializer.SerializeToNode(definition, definition.GetType(), BlockJson.SharedOptions));
         var (ok, reason) = Stage(kind, name, json);
         return new BootDefinitionResult<T>(ok, reason, ok ? new BootBlockId<T>(_boot.ModId, kind, name) : null);
     }
 
-    /// <summary>Stages one block given as JSON (the value of <c>blocks/*.json</c>'s <c>&lt;kind&gt;.&lt;name&gt;</c>).</summary>
+    /// <summary>Stages one block given as JSON (the value of <c>blocks/*.json</c>'s <c>&lt;kind&gt;.&lt;name&gt;</c>, or
+    /// for <c>"gameTree"</c> a <c>skills/*.json</c> <c>"gameTree"</c> object).</summary>
     /// <exception cref="ArgumentException">A kind that is not a boot kind, a bad name, or JSON that is not that kind's block.</exception>
     [BootThreadOnly, RequiresCapability("mods.boot")]
     public BootJsonDefinitionResult DefineJson(string kind, string name, string json)
@@ -168,8 +176,14 @@ public sealed class BootDefinitions
             throw new ArgumentException($"\"{kind}\" is not a boot kind ({string.Join(", ", Kinds.Values)})", nameof(kind));
         }
         object? block;
-        try { block = JsonSerializer.Deserialize(json, type, BlockJson.SharedOptions); }
-        catch (JsonException e) { throw new ArgumentException($"{kind}/{name}: not a {type.Name}: {e.Message}", nameof(json), e); }
+        try
+        {
+            block = kind == GameTree ? GameTreeBlock.FromJson(json) : JsonSerializer.Deserialize(json, type, BlockJson.SharedOptions);
+        }
+        catch (Exception e) when (e is JsonException or ArgumentException)
+        {
+            throw new ArgumentException($"{kind}/{name}: not a {type.Name}: {e.Message}", nameof(json), e);
+        }
         if (block == null) throw new ArgumentException($"{kind}/{name}: null is not a {type.Name}", nameof(json));
         if (block is ResourcePatchBlock { } patch && patch.Problem() is { } problem)
             throw new ArgumentException($"{kind}/{name}: {problem}", nameof(json));
@@ -177,6 +191,8 @@ public sealed class BootDefinitions
             throw new ArgumentException($"{kind}/{name}: {rulesProblem}", nameof(json));
         if (block is VillagerCombatBlock { } combat && combat.Problem() is { } combatProblem)
             throw new ArgumentException($"{kind}/{name}: {combatProblem}", nameof(json));
+        if (block is GameTreeBlock { } gameTree && gameTree.Problem() is { } gameTreeProblem)
+            throw new ArgumentException($"{kind}/{name}: {gameTreeProblem}", nameof(json));
         var canonical = Canonical(JsonSerializer.SerializeToNode(block, type, BlockJson.SharedOptions));
         var (ok, reason) = Stage(kind, name, canonical);
         return new BootJsonDefinitionResult(ok, reason, kind, name);

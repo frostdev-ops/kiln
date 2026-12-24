@@ -114,6 +114,26 @@ internal static unsafe class GameShadow
     /// <summary>The player's data changed under the table (a client's copy came in): load it again.</summary>
     internal static void Reload(EntityId e) => Loaded.Remove(e.Value);
 
+    /// <summary>Pushes the server's authoritative shadow levels to <paramref name="player"/>'s client right away
+    /// (kiln#393: after a server-side unlock refusal, reconciles any shadow unlock predicted by a remote Kiln 1.0 or
+    /// 33.x client).</summary>
+    internal static void ResyncClient(EntityId player)
+    {
+        if (player.IsNone || !TalentNet.ServerSide) return;
+        var t = SkillsNative.T;
+        if (t == null || t->ShadowOn() == 0) return;
+        if (Nodes.Count == 0 && !Loaded.ContainsKey(player.Value)) return;
+        if (!Network.Available) return;
+        if (Network.PeerOf(player) is not { State: NetPeerState.Ready } peer || !peer.HasChannel(TalentNet.ChannelName))
+        {
+            SentTo.Remove(player.Value);
+            return;
+        }
+        var levels = Get(0, player);
+        if (Send(player, levels)) SentTo[player.Value] = peer.Id;
+        else SentTo.Remove(player.Value);
+    }
+
     /// <summary>Each service tick (cheap when nothing changed): the server part, or a joined client's.</summary>
     public static void Tick()
     {
@@ -127,6 +147,8 @@ internal static unsafe class GameShadow
             if (Loaded.Count > 0 || Effects.Count > 0 || _lastBridgesActive.HasValue) ForgetServerSide();
             return;
         }
+        GameNodeUnlockingHost.TickServer();
+        GameSkillPoolsRuntime.TickServer();
         if (t->ShadowOn() == 0)
         {
             TickShadowOffCore(serverSide: true, _lastBridgesActive == true ? SkillsNative.BridgesActive() : null,

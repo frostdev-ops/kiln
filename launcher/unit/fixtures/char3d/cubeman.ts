@@ -312,7 +312,9 @@ export type DrawOptions = { gender?: string; jaw?: boolean; hair?: string | null
   /** a mod hairstyle: its model url (MOD_EVIL's `modded/looks/evil/m<i>.gltf`: refused, the preset's hair instead) */
   modHair?: string | null;
   /** the upper arms as a mod's sleeve (MOD_SLEEVE, skinned on the arm joint); "off": the one bound to another pose */
-  modArm?: boolean | "off" };
+  modArm?: boolean | "off";
+  /** material mapping for the mod sleeve (e.g. { "*": m-body GUID } to tint skin like the body) */
+  modArmMaterials?: Record<string, string> | null };
 /** The preset of the test look (its parts are what a part the view can't draw gives way to) and its hair item. */
 export const PRESET = { id: 0xa0000001, hair: "000000c2" };
 export type Cubeman = { files: Map<string, Uint8Array>; index: Record<string, unknown>; draw: (o?: DrawOptions) => Record<string, any> };
@@ -434,7 +436,7 @@ export function makeCubeman({ bc = false }: { bc?: boolean } = {}): Cubeman {
   };
   files.set("index.json", new TextEncoder().encode(JSON.stringify(index)));
   /** The look in lane char3d-parts' `scene.model` shape (look-parts.js resolveModel). */
-  const draw = ({ gender = "male", jaw = false, hair = "hair", beard = true, gltf = false, clothes = false, legTints = null, modHair = null, modArm = false }: DrawOptions = {}) => {
+  const draw = ({ gender = "male", jaw = false, hair = "hair", beard = true, gltf = false, clothes = false, legTints = null, modHair = null, modArm = false, modArmMaterials = null }: DrawOptions = {}) => {
     // clothes: the legs are the preset's starter trousers (`tint: 'item'`, the item's own colours: legTints, or none)
     const part = (slot: string, key: string, morphs: string[] = [], gradient: string | null = null, tint = "body") =>
       ({ slot, item: `i-${key}`, name: `VC_${key}`, source: "preset", mod: null, gradient, tint, model: { kind: "game", key }, morphs });
@@ -444,7 +446,7 @@ export function makeCubeman({ bc = false }: { bc?: boolean } = {}): Cubeman {
       mask: [...(gender === "female" ? ["Female"] : []), ...(jaw ? ["Jaw03"] : [])], hidden: [],
       parts: [
         part("chest", "chest", gender === "female" ? ["Female"] : []), { ...part("lowerLegs", "legs", [], null, clothes ? "item" : "body"), ...(clothes && legTints ? { tints: legTints } : {}) },
-        modArm ? { slot: "upperArms", item: "i-sleeve", name: "a mod sleeve", source: "mod", mod: "sleeves", gradient: null, tint: "body", model: { kind: "gltf", url: modArm === "off" ? MOD_SLEEVE.offPose : MOD_SLEEVE.url, attach: null }, morphs: [] } : part("upperArms", "arm"),
+        modArm ? { slot: "upperArms", item: "i-sleeve", name: "a mod sleeve", source: "mod", mod: "sleeves", gradient: null, tint: "body", model: { kind: "gltf", url: modArm === "off" ? MOD_SLEEVE.offPose : MOD_SLEEVE.url, attach: null, ...(modArmMaterials ? { materials: modArmMaterials } : {}) }, morphs: [] } : part("upperArms", "arm"),
         part("head", "head"),
         ...(beard ? [part("beard", "beard", jaw ? ["Jaw03"] : [], "beard")] : []),
         ...(modHair ? [{ slot: "hair", item: "i-modhair", name: "a mod hairstyle", source: "mod", mod: "evil", gradient: "hair", tint: "body", model: { kind: "gltf", url: modHair, attach: null }, morphs: [] }]

@@ -74,7 +74,15 @@ enum: Target, Self
 ## NpcHandle `0.2.58` — The result of defining a roster NPC block.
 - `AttachmentPoints { get; } -> IReadOnlyDictionary<string, BodyAttachmentPoint>` — The body's verified named points.
 - `DisplayName { get; } -> string` — The NPC's name as players read it, in English (`NpcBlock.Name`).
+- `HasOwnWorkshop { get; } -> bool` `1.0.0` — True when this villager was defined with a crafting workshop of its own (`RosterBlock.OwnWorkshop`).
+- `PreviewModel { get; } -> string?` `1.0.0` — The placement preview model authored in `RosterBlock.PreviewModel`, or null when not set.
+- `Profession { get; } -> UiText?` `1.0.0` — The authored profession / workshop label (`RosterBlock.Profession`), or null when not set.
+- `ProfessionDisplayName { get; } -> string` `1.0.0` — The profession label players see, never null or empty: `NpcHandle.Profession` in the current language when set, else...
+- `ProfessionDisplayNameIn(string? language) -> string` `1.0.0` — The profession label in `language` (`"de-de"`; null or `""` for the game's text language), never null or empty...
 - `VisualBounds { get; } -> BodyVisualBounds?` — The body's authored visual extents, when supplied.
+- `WorkshopGuid { get; } -> Guid?` `1.0.0` — The workshop GUID when `NpcHandle.HasOwnWorkshop` is true; null otherwise.
+- `WorkshopId { get; } -> uint` `1.0.0` — The workshop id this villager runs (FNV-1a of `NpcHandle.WorkshopGuid` when `NpcHandle.HasOwnWorkshop`, else its...
+- `WorkshopLabelTag { get; } -> uint` `1.0.0` — The `LocaTagId` written into `NpcResource.workshopLabel` (and `WorkshopResource.name` when...
 
 ## NpcLineContext `0.2.33` — What a `SpeechPick.By` callback is asked: which of the lines this player sees next.
 - `NpcLineContext(EntityId Npc, EntityId Player, NpcLineKind Kind, int Opens, int Last, int Lines)`
@@ -157,6 +165,7 @@ enum: DistanceAndFaction, Voxels
 - `static Say(EntityId npc, UiText text, TimeSpan duration, SayOptions? options = null) -> SpeechResult` — As `Npcs.Say`, with a text per language (`UiText.Of(("en", "I'm starving"), ("de", "Ich verhungere"))`).
 - `static Say(EntityId npc, string text, TimeSpan duration, SayOptions? options = null) -> SpeechResult` — Shows `text` in the NPC's speech bubble for `duration` (0.5 s to 60 s), with no voice-over, also when the NPC is not...
 - `static Speech(EntityId npc) -> NpcSpeech` — The calling mod's override of the NPC's greeting bubble (a new handle each call; they all name the same override).
+- `static SpeechCapabilitiesOf(EntityId entity) -> EntitySpeechCapabilities` `1.0.0` — Reports which speech bubbles and talk menus `entity` supports: friendly NPCs (matching `Npcs.CanSpeak`) return...
 - `static SpeechOf(EntityId npc) -> SpeechMode` — What the NPC's greeting bubble does now, from every mod's overrides (a Say aside).
 - `static StopSaying(EntityId npc) -> void` — Ends the calling mod's Say over the NPC before its time (another mod's Say stays).
 - `static Topics(EntityId npc) -> NpcTopics` `0.2.33` — The calling mod's topics on the NPC's talk page in the game's dialogue menu: rows after the NPC's own (never...
@@ -183,6 +192,8 @@ enum: DistanceAndFaction, Voxels
 - `Label { get; } -> UiText` — Its text in the topic list.
 - `const MaxIdLength = 64 -> int` — The longest topic id, in characters: 64.
 - `OnPick { get; init; } -> Action<NpcTopicContext>?` — Runs on the host's tick thread when a player picks the topic (the host's own player too), as the mod that set it.
+- `OpenScreen { get; init; } -> EntityScreenKind?` `1.0.0` — Optional game entity screen to open when a player picks this topic (for example `EntityScreenKind.NpcCrafting` or...
+- `OpenScreenTarget { get; init; } -> EntityId` `1.0.0` — Optional entity whose screen `NpcTopic.OpenScreen` opens (`EntityId.None` = the NPC or creature this topic belongs to).
 - `Reply { get; init; } -> UiText?` — What the NPC answers in the speech box when a player picks it (the game's reveal, no voice-over).
 
 ## NpcTopicContext `0.2.33` — A pick of a topic: which NPC, which player, which topic.
@@ -240,9 +251,14 @@ enum: None, Hint, Attention, MainQuest
 
 ## RosterBlock — A place in the game's roster of NPCs: unlocked, summoned with a tool, given a bed.
 - `Description { get; init; } -> string?` — The roster page's text about it.
+- `Menu { get; init; } -> PartRef<MenuBlock>?` `1.0.0` — The crafting menu for a villager with `RosterBlock.OwnWorkshop`: tabs borrowed from a game workshop...
+- `OwnWorkshop { get; init; } -> bool?` `1.0.0` — Gives this villager a crafting workshop of its own: its own workshop id and menu (listing only its recipes), its...
+- `PreviewModel { get; init; } -> string?` `1.0.0` — The preview model shown under the cursor while placing this villager with its summon tool (`equipment.cursorModel`)...
+- `Profession { get; init; } -> UiText?` `1.0.0` — The villager's profession / workshop label (such as `"Baker"`, or one text per language...
 - `RoamingRange { get; init; } -> double?` — How far it wanders from where it is placed.
 - `SummonTool { get; init; } -> string?` — What the tool that summons it is called under its name ("Tobin's Whistle").
 - `UnlockedBy { get; init; } -> string?` — A knowledge name of the mod's quests that unlocks it; null: always.
+- `Workshop { get; init; } -> string?` `1.0.0` — An existing game workshop's `"0x..."` id (such as a `GameWorkshops` constant) for this villager to share, instead of...
 
 ## RoutineAssignmentChangedEvent `0.2.17` — A villager's routine assignment changed: assigned, replaced, suspended by a manual command, resumed, or removed.
 - `After { get; } -> RoutineSnapshot` — The assignment after it (state `RoutineAssignmentState.Removed` for a removal).

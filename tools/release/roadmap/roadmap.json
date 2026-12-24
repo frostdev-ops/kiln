@@ -9353,6 +9353,40 @@
           "gamePending": true
         },
         {
+          "title": "Buffs from mods on Windows",
+          "text": "On some Windows starts, none of the buffs and other status effects that mods add were working. They should now be there every time.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Mod villagers keep their look",
+          "text": "A player whose game took long to load into a server could see them with a random face and clothes. The server now waits for the game.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Recipes beside mods that make the list longer",
+          "text": "Kiln now follows a longer recipe list at a workshop, so recipes from mods show up there again.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Rented servers can be changed again",
+          "text": "Since 33.30 the launcher refused every change when a mod on the server was no longer in your Library in that version.",
+          "area": "launcher",
+          "kind": "fix"
+        },
+        {
+          "title": "A character's extra storage on busy servers",
+          "text": "One lost message could leave it missing after joining. Kiln asks for it again and gives the game the full 15 seconds to answer.",
+          "area": "servers",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
           "title": "Guards, villagers and creatures from mods",
           "text": "Guards turn to a hit from behind, a sleeping villager given something to do gets up at once, and a creature with its AI switched off stops walking.",
           "area": "content",

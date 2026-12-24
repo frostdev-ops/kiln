@@ -92,7 +92,9 @@ public sealed record Pin(PinId Id, WorldPosition Position, uint Type, PinColour 
 /// image, e.g. a <see cref="Markers.Icons"/> icon's <see cref="MarkerIcon.Id"/> or an existing pin's
 /// <see cref="Pin.Type"/>). When Kiln cannot read that list, any type but 0 is accepted, which does not make it the game's.</param>
 /// <param name="Colour">Its colour scheme (White by default).</param>
-/// <param name="Name">Its name: at most 128 bytes of UTF-8; may be empty (the game shows its own label then).</param>
+/// <param name="Name">Its name/note: at most 128 bytes of UTF-8; may be empty (the game shows its own label then).
+/// The game's character-save pin record has only this single 128-byte text field and no separate note field (verified
+/// on client build 27410447; kiln#330). For longer notes or custom PNG pin kinds, see <c>MapCustomPins</c> in Kiln.Map.</param>
 public sealed record PinSpec(WorldPosition Position, uint Type, PinColour Colour = PinColour.White, string Name = "");
 
 /// <summary>What a <see cref="PinEvent"/> reports. Since 0.2.0-dev.32.2.</summary>

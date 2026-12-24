@@ -340,8 +340,7 @@ pub fn plan_at(dirs: &DataDirs, id: &str, layout: Layout, s: &mut Session, req: 
     let made = (|| -> Result<Vec<Change>> {
         let inst = here.instance();
         if !matches!(req, Request::Restore { .. }) {
-            broken = mend::mods(dirs, &m)?;
-            mend::put_right(&broken)?;
+            broken = mend::put_right(mend::mods(dirs, &m));
         }
         reconcile_rented_eml(dirs, &m, req, &mut reconcile_notes, progress)?;
         match req {
@@ -571,10 +570,10 @@ pub fn plan_drop_at(dirs: &DataDirs, id: &str, layout: Layout, s: &mut Session, 
     here.ready(s, progress)?;
     let m = here.layout.mirror();
     // read with the launcher's damaged copies put right, as [`plan_at`] will; the mirror itself stays the host's
-    let broken = mend::mods(dirs, &m)?;
+    let mut broken = mend::mods(dirs, &m);
     if !broken.is_empty() {
         plan::snapshot(&m, &here.base())?;
-        mend::put_right(&broken)?;
+        broken = mend::put_right(broken);
     }
     let made = crate::server::add::plan_paths_with(dirs, &m, paths, false, progress);
     here.discard()?;

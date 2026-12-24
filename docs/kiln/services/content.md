@@ -1739,10 +1739,16 @@ if (materials?.PlacedBy(heldItem) is { } placed) Log.Info($"{placed.Name}: 1 {It
   selector group (one entry picked by weight) gets its stack list copied with the new stacks appended (at most 64
   entries, the game's limit; drop rules are applied to the copy again). The world's Loot Amount scales the counts as
   for any stack. `Content.Drops` shows them like the table's own stacks.
-- **Vendors**: there is no shop system; NPC traders are workshops with barter recipes (EMF re_villages: the fisher
-  trader `0xc4acc104`, the Chinese-new-year trader `0x8554479a`). A trade offer is a new recipe with
-  `"station": "0xc4acc104"`; the server's craft handler checks no workshop (docs/re/content.md 8.4), so the server side
-  works like any recipe; whether the trader's screen lists it is a client check.
+- **Vendors & NPC workshops**: there is no separate shop system; NPC traders and crafters are workshops with recipes
+  (such as the fisher trader `0xc4acc104` or the Chinese-new-year trader `0x8554479a`). A trade offer at a game trader is
+  a recipe with `"station": "0xc4acc104"`. Since 1.0, a recipe at a mod's own villager workshop (`"station": "workshop:<guid>"`
+  with `"menu"` and `"stationItem"`) may also pass `"npcWorkshop": true` (marks `WorkshopResource.isNpc = 1` on the client
+  so NPC-unlock and craftsman-missing checks run) and `"workshopNameTag": "0x…"` (sets `WorkshopResource.name` to the
+  villager's localized profession tag instead of `stationItem`'s name). Cross-version compatibility: a 33.x client
+  connected to a 1.0 server ignores the two new recipe keys and still registers the recipe and workshop named after
+  `stationItem` (`isNpc = 0`, no custom tooltip profession tag); a 1.0 client connected to a 33.x server handles recipes
+  without those keys identically to before (`isNpc = 0`, workshop named after `stationItem` or its menu workshop).
+  Verified in host tests and static client analysis; not yet tried in a live game.
 - **Knowledge**: names and descriptions show at once; a new item needs no `ItemKnowledge` record for them. Its backpack
   "new" mark does (docs/re/content.md 8.4b): Kiln adds the record, and the player object that keeps what the player looked
   at, for every item a mod registers ("New marks").

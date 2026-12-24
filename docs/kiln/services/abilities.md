@@ -512,7 +512,8 @@ using var mine = BuffTags.Add(GameBuffs.Ids.Punctured_01df5ec0, BuffTag.Bleed);
 handler for each hit dealt by whoever has the buff (a player, a creature, an NPC), from kiln.combat's
 `EntityDamagedEvent`: `BuffHitDealt` gives `Holder`, `Buff`, `Target`, the `Hit` itself (its amount and `Attacks`),
 `Count` (1 for the first hit of this application) and `Last`. `HitDealtOptions`: `Hits` (the next N hits of each
-application; null every hit), `Attacks` (`AttackCategories` filter; none: any kind), `Consume` (the buff is taken off
+application; null every hit), `Attacks` (`AttackCategories` filter; none: any kind), `Targets` (`TriggerTargets`:
+`All`, `Creatures` or `Objects`, since 1.0, using the game's `Movement` component), `Consume` (the buff is taken off
 through the game's removeBuff with the last hit; the game's buffs have no stacks, so it goes whole).
 - What counts: a game hit (not `Combat.Damage` or `Combat.DamageOfKind`, not a hit of the building blocks' triggered
   effects, statuses or abilities, which carry `AttackCategories.Other`, so an effect or a handler's own damage never counts) that took health from another
@@ -1751,6 +1752,28 @@ kiln.ZoneLine was not registered: ...`.
   reach. The surface that ray finds is the top of the ground the line runs into, not a roof, a ceiling or an overhang
   above it. `NotLoaded` is asked again next step, `BudgetExceeded` waits for the next step, other refusals leave the
   stretch at the line's height.
+
+### kiln.HasMovement (since 1.0)
+`kiln.HasMovement(entity)` (argc 1) is Kiln's synchronous native used by `OnHit`/`OnKill`/`OnHitTaken` blocks with
+`TriggerTargets.Creatures` or `TriggerTargets.Objects` ([Choosing what hit and kill triggers count](../modding/blocks.md#choosing-what-hit-and-kill-triggers-count-since-10)).
+It pushes `1` when the entity is a player or carries the game's `Movement` component (checked concurrently via
+`WorldConcurrent` with no tick-thread hop) and `0` otherwise (chests, props, furniture, traps, training dummies). If
+`world.concurrent` is off at runtime on a degraded build, registration logs a warning and non-player entities evaluate
+as `0`.
+
+### kiln.AreaProps and kiln.AreaPropNext (since 1.0)
+`kiln.AreaProps(caster, place, damage, attackMod, specId)` (argc 5) and `kiln.AreaPropNext(batchId, outTarget,
+outDamage, outAttackMod, outScaleAttr, outAttackCategory, outPushBack, outHitReaction)` (argc 8) are Kiln's
+synchronous natives used by `Kiln.Blocks` area effects and deliveries with `HitProps` ([Area effects hitting props](../modding/blocks.md#area-effects-hitting-props-since-10)).
+`kiln.AreaProps` runs on the Impact job thread and enqueues the area burst (caster, transform, live 52-byte `DamageSetup`,
+`attackMod` and shape spec) without touching tick-thread state. On the next server `Pre`, `Kiln.Blocks` queries
+overlapping colliders through `Queries.CollidersInBox` (`queries.collider_volume`), filters to unprotected breakable
+props inside the exact shape (excluding containers with `InventorySetup`/`Inventory`, `DisableDestructible`, Kiln
+`GameplayActions.Break` zones/objects, and active vanilla bases for non-player casters), enforces at most one hit per
+prop per step and a 64-hit/step work cap (deferring excess hits to the next step), and starts Kiln's prop-hit program
+with `Root = caster`. That program validates caster and each target with `isValidEntity`, loops over
+`kiln.AreaPropNext`, and calls vanilla `applyDamage`, preserving Flame Altar base permissions and destructible material
+rules.
 
 ## Impact program and native contract (runtime side)
 

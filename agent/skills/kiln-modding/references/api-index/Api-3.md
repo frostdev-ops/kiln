@@ -80,6 +80,11 @@ enum: None, R4G4UnormPack8, R4G4B4A4UnormPack16, B4G4R4A4UnormPack16, R5G6B5Unor
 - `static Encode(ReadOnlySpan<byte> rgba, int width, int height, GamePixelFormat format) -> byte[]` — Encodes RGBA8 pixels (`width * height * 4` bytes) to `format`.
 - `static MipOffset(GamePixelFormat format, int width, int height, int mip) -> int` — Where level `mip` of a mip chain starts: the sum of `GameTexture.ByteSize` of the larger levels.
 
+## GameTreeContext `1.0.0` — Context for `Mod.OnGameTree`: runs once per process right after the game's base `SkillTreeResource` (including any changes from ShroudForge, EML, or other loaders) is...
+- `ModId { get; } -> string` — The mod's id.
+- `Open { get; } -> bool` — True while `Mod.OnGameTree` is running; false once it has returned.
+- `Side { get; } -> ModSide` — The side this process runs as (server or client).
+
 ## GameType — One of the game's reflected types (about 11,000 on the server, 12,600 in the game).
 - `Alignment { get; } -> int` — The type's alignment in bytes.
 - `AllFields { get; } -> IEnumerable<GameField>` — Every field, base classes first.
@@ -287,6 +292,16 @@ enum: None, Queued, Running, Completed, Faulted, Cancelled
 - `KilnUnavailableException(string capability, string? reason = null, Exception? innerException = null)` — A new exception for `capability`.
 - `Capability { get; } -> string` — The capability that is off.
 - `Reason { get; } -> string?` — Why it is off; null when unknown.
+
+## KnownModInfo `1.0.0` — One mod Kiln knows about across any loader (installed, switched on for this process, and version).
+- `Aliases { get; init; } -> IReadOnlyList<string>` — Alternate ids the mod is known by (for example a folder name or profile id differing from its manifest id).
+- `DisplayName { get; init; } -> string` — Display name of the mod; never null or empty (falls back to `KnownModInfo.Id`).
+- `Id { get; init; } -> string` — The mod's id as its loader or profile knows it.
+- `IsEnabled { get; init; } -> bool` — True when the mod is installed and switched on for this process (side and profile taken into account).
+- `IsInstalled { get; init; } -> bool` — True when the mod's files are present on disk.
+- `Loader { get; init; } -> ModLoader` — Which loader runs this mod.
+- `LoaderName { get; init; } -> string` — Canonical lowercase loader name (for example `"kiln"`, `"shroudforge"`, `"eml"`).
+- `Version { get; init; } -> string` — Reported version string, or empty when the mod declares none.
 
 ## `LibraryAnswer<T>` `0.2.64` — A provider can answer a request or refuse it.
 - `static Accept(T value) -> LibraryAnswer<T>` — Return a value for Kiln to validate against the reply contract.

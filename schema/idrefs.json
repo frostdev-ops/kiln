@@ -2815,6 +2815,17 @@
       "forms": [
         "name"
       ],
+      "pointer": "/npcs/*/roster/workshopLabel/*~",
+      "schema": "kiln-quests.schema.json",
+      "section": "languages"
+    },
+    {
+      "files": [
+        "**/quests/*.json"
+      ],
+      "forms": [
+        "name"
+      ],
       "pointer": "/npcs/*/template",
       "schema": "kiln-quests.schema.json",
       "section": "templates"

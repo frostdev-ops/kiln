@@ -2887,7 +2887,7 @@ int add_kiln_native(KilnOwner owner, std::string_view name, uint32_t argc, uint3
         // since 0.2.0-dev.32.37: a Kiln native's hash (natives_core.h) is Kiln's even before Kiln registered it; a
         // router's is nobody's native
         if (router_argc(hash) >= 0) return refuse(KILN_NATIVE_REFUSED_TAKEN, "its hash is a Kiln router's (kiln.Route*)");
-        if (owner != 0 && kiln_owned_hash(hash)) return refuse(KILN_NATIVE_REFUSED_TAKEN, "its hash is a Kiln native's (kiln.AimPoint, kiln.ZoneGround, kiln.Summon, kiln.ZoneLine, kiln.MaxHealthShare)");
+        if (owner != 0 && kiln_owned_hash(hash)) return refuse(KILN_NATIVE_REFUSED_TAKEN, "its hash is a Kiln native's (kiln.AimPoint, kiln.ZoneGround, kiln.Summon, kiln.ZoneLine, kiln.MaxHealthShare, kiln.HasMovement, kiln.AreaProps, kiln.AreaPropNext)");
         auto it = g_slot_of.find(hash);
         if (it != g_slot_of.end()) {
             Slot& s = g_slots[it->second];
@@ -4119,7 +4119,7 @@ std::vector<std::pair<std::string, std::filesystem::path>> mod_folders() {
     std::vector<fs::path> dirs;
     bool dropins = true;
     const auto* profile = static_cast<const KilnProfileApi*>(g_api->service(KilnStr{KILN_PROFILE_SERVICE, sizeof KILN_PROFILE_SERVICE - 1}, 1));
-    if (profile && profile->header.size >= sizeof(KilnProfileApi)) {
+    if (profile && profile->header.size >= KILN_PROFILE_API_V1_SIZE) {
         const uint32_t mode = profile->mode();
         if (mode == KILN_PROFILE_NO_MODS || mode == KILN_PROFILE_INVALID) return {};
         if (mode == KILN_PROFILE_ACTIVE || mode == KILN_PROFILE_ONCE) {

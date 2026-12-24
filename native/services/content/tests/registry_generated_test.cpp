@@ -106,26 +106,9 @@ int main() {
     size_t specs = 0;
     for (const auto& [n, r] : s.registries) {
         specs += r.fields.size();
-        // the shipped schema versions: items 0.1.1 since 31.x (block and comfort apply now) and 0.1.2 since dev.32 round 2
-        // (launch.*), balance 0.1.1 since dev.32 (altarsPerFlameLevel up to 255), creatures 0.1.1 since dev.32's taming fields,
-        // abilities 0.1.1 since round 2 (J1b's sound, visual effect, camera shake and noise moments, R2c's length), buffs 0.1.1
-        // since round 2 (magnitude, tick.interval) and 0.1.2 since R2d (configs, the raw map), items 0.1.3 (gem, buff, bonus,
-        // restore) and 0.1.4 (the amounts of the buffs items apply) since J1c and 0.1.5 since TM2 (bonus.fellDamage), impacts 0.1.1
-        // since J1c (radius, gravity), difficultyUi 0.2.0 since dev.33.17 (its lists hold at most 32 steps: the first breaking step), skills
-        // 0.1.1 since R3c (amount, amountPerLevel, links), difficulty 0.1.1 since dev.32's bounds that reach their value type's own
-        // limits (owner 2026-11-27), the others 0.1.0; dev.32's skills, stations, buffs, abilities and storage take no raw game
-        // paths (raw: refused), and limits are Kiln's hooks (no raw game path)
-        // round 3 (the Gate, G11): items 0.1.6, balance and creatures 0.1.2, perks 0.1.1 (added and traced fields); the materials
-        // registries take no raw game paths; G11b: items 0.1.7 (toolWear); G6b (37749683): skills 0.1.2 (skills.links of game
-        // nodes writable); EMBER Q2: balance 0.1.3 (its aliases); EMBER Q1a: items 0.1.8, balance 0.1.4 (added fields);
-        // reg-abilities: abilities 0.1.2 (event lists); abil-range: abilities 0.1.3 (timing.* and length up to the keen::Time range);
-        // attr-gear R4: abilities 0.1.4 (a release's chance, counts, consume and skill references);
-        // cstock-live step 2: storage 0.1.1 (craftingStock applies now through the crafting stock overlay); loot-registry:
-        // storage 0.1.2 (loot.slots.min and .max: the random loot a chest or loot container gives, and the read-only
-        // loot.slotsCap: the container's slot count); creatures 0.1.3 (the same read-only loot.slotsCap)
-        CHECK(r.version == (n == "items" ? "0.1.11" : n == "balance" ? "0.1.5" : n == "creatures" ? "0.1.3" : n == "buffs" || n == "skills" || n == "storage" ? "0.1.2"
-                            : n == "knowledge" ? "0.1.1" : n == "abilities" ? "0.1.4" : n == "impacts" || n == "difficulty" || n == "perks" ? "0.1.1"
-                            : n == "difficultyUi" ? "0.2.0" : "0.1.0") &&
+        // mod API 1.0 made every registry 1.0.0; one that gains something later is named here with its version. Raw game paths are
+        // refused by the registries below, and limits are Kiln's hooks (no raw game path)
+        CHECK(r.version == "1.0.0" &&
               r.raw == (n != "knowledge" && n != "skills" && n != "stations" && n != "buffs" && n != "abilities" && n != "limits" && n != "storage" && n != "materials" &&
                         n != "terrainMaterials" && n != "lore"));  // lore: no fields, texts alone
     }
@@ -439,10 +422,8 @@ int main() {
     meta.regmap = {"server", "f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2", "regmap/server/f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2.json", true};
     meta.order = {{"newstuff", "1.0.0", ""}, {"tuner", "1.0.0", ""}, {"remover", "1.0.0", ""}};
     const json doc = report_json(s, r, meta);
-    CHECK(doc["schema"]["registrySchema"] == 1 && doc["schema"]["registries"]["items"] == "0.1.11" && doc["schema"]["registries"].size() == s.registries.size() &&
-          doc["schema"]["registries"]["creatures"] == "0.1.3" && doc["schema"]["registries"]["randomLoot"] == "0.1.0" &&  // creatures: TAME's fields, G11's sight
-          doc["schema"]["registries"]["materials"] == "0.1.0" && doc["schema"]["registries"]["spawns"] == "0.1.0" &&      // round 3 (G11)
-          doc["schema"]["registries"]["lootRules"] == "0.1.0");
+    CHECK(doc["schema"]["registrySchema"] == 1 && doc["schema"]["registries"].size() == s.registries.size());
+    for (const auto& [n, r] : s.registries) CHECK(doc["schema"]["registries"][n] == r.version);
     bool saw_ms = false, saw_xp = false;
     for (const json& f : doc["fields"]) {
         saw_ms = saw_ms || (f["registry"] == "items" && f["id"] == "game:wood" && f["field"] == "maxStack" && f["applies"] == "worldLoad");
@@ -477,7 +458,7 @@ int main() {
     // append past 32 is refused when it composes. The other edits of the same file still apply.
     {
         const RegistrySpec* ui = s.registry("difficultyUi");
-        CHECK(ui && ui->version == "0.2.0" && ui->fields.size() == 29);
+        CHECK(ui && ui->fields.size() == 29);
         size_t capped = 0;
         if (ui)
             for (const auto& [name, f] : ui->fields) capped += f.type == FieldType::List && f.max_items == 32;

@@ -9,6 +9,8 @@ Kiln.GoToTask.Place.get -> string!
 Kiln.GoToTask.Place.init -> void
 Kiln.GoToTask.Radius.get -> double
 Kiln.GoToTask.Radius.init -> void
+Kiln.HitsDealtBlock.Targets.get -> Kiln.TriggerTargets
+Kiln.HitsDealtBlock.Targets.init -> void
 Kiln.JobTask
 Kiln.JobTask.DisplayName.get -> string!
 Kiln.JobTask.Equals(Kiln.JobTask? other) -> bool
@@ -28,6 +30,8 @@ Kiln.KeyBindingBlock.ContextLabel.init -> void
 Kiln.MaterialBlock.ShaderConstants.get -> System.Collections.Generic.IReadOnlyList<float>?
 Kiln.MaterialBlock.ShaderConstants.init -> void
 Kiln.MaterialKind.Transparent = 7 -> Kiln.MaterialKind
+Kiln.OnHitBlock.Targets.get -> Kiln.TriggerTargets
+Kiln.OnHitBlock.Targets.init -> void
 Kiln.RoutineJob
 Kiln.RoutineJob.<Clone>$() -> Kiln.RoutineJob!
 Kiln.RoutineJob.DisplayName.get -> string!
@@ -181,15 +185,39 @@ static Kiln.BlockUi.Bindings.Current(string! id) -> Kiln.UiDataPublication?
 static Kiln.BlockUi.Bindings.Defined.get -> System.Collections.Generic.IReadOnlyList<string!>!
 static Kiln.BlockUi.Bindings.Schema(string! id) -> Kiln.UiDataSchema?
 Kiln.UiDemandRegistration.Fields.get -> Kiln.UiWorldFields
+Kiln.MenuBlock.Workshop.get -> string?
+Kiln.MenuBlock.Workshop.init -> void
+Kiln.NpcHandle.HasOwnWorkshop.get -> bool
+Kiln.NpcHandle.PreviewModel.get -> string?
+Kiln.NpcHandle.Profession.get -> Kiln.UiText?
+Kiln.NpcHandle.ProfessionDisplayName.get -> string!
+Kiln.NpcHandle.ProfessionDisplayNameIn(string? language) -> string!
+Kiln.NpcHandle.WorkshopGuid.get -> System.Guid?
+Kiln.NpcHandle.WorkshopId.get -> uint
+Kiln.NpcHandle.WorkshopLabelTag.get -> uint
+Kiln.RosterBlock.Menu.get -> Kiln.PartRef<Kiln.MenuBlock!>?
+Kiln.RosterBlock.Menu.init -> void
+Kiln.RosterBlock.OwnWorkshop.get -> bool?
+Kiln.RosterBlock.OwnWorkshop.init -> void
+Kiln.RosterBlock.PreviewModel.get -> string?
+Kiln.RosterBlock.PreviewModel.init -> void
+Kiln.RosterBlock.Profession.get -> Kiln.UiText?
+Kiln.RosterBlock.Profession.init -> void
+Kiln.RosterBlock.Workshop.get -> string?
+Kiln.RosterBlock.Workshop.init -> void
 Kiln.StationMenuLayer
 Kiln.StationMenuLayer.Definition.get -> Kiln.StationMenuDefinition!
 Kiln.StationMenuLayer.DefinitionId.get -> System.Guid
 Kiln.StationMenuLayer.DisplayName.get -> string!
 Kiln.StationMenuLayer.Generation.get -> ulong
 Kiln.StationMenuLayer.Mod.get -> string!
-Kiln.StationMenuLayer.Station.get -> Kiln.BlockHandle<Kiln.StationBlock!>!
+Kiln.StationMenuLayer.Npc.get -> Kiln.BlockHandle<Kiln.NpcBlock!>?
+Kiln.StationMenuLayer.Station.get -> Kiln.BlockHandle<Kiln.StationBlock!>?
+static Kiln.StationMenus.DefineForNpc(Kiln.BlockHandle<Kiln.NpcBlock!>! npc, Kiln.StationMenuDefinition! definition) -> Kiln.MenuDefinitionResult!
 static Kiln.StationMenus.Find(string! key) -> Kiln.StationMenuLayer?
 static Kiln.StationMenus.Layers(Kiln.BlockHandle<Kiln.StationBlock!>! station) -> System.Collections.Generic.IReadOnlyList<Kiln.StationMenuLayer!>!
+static Kiln.StationMenus.LayersForNpc(Kiln.BlockHandle<Kiln.NpcBlock!>! npc) -> System.Collections.Generic.IReadOnlyList<Kiln.StationMenuLayer!>!
+static Kiln.StationRef.implicit operator Kiln.StationRef(Kiln.BlockHandle<Kiln.NpcBlock!>! handle) -> Kiln.StationRef
 Kiln.NpcControl.PoseState.get -> Kiln.AnimState?
 Kiln.UiKeyContext
 Kiln.UiKeyContext.<Clone>$() -> Kiln.UiKeyContext!
@@ -350,3 +378,49 @@ Kiln.LiveHitShape.Joint.get -> string?
 Kiln.LiveHitShape.JointIndex.get -> int
 Kiln.LiveHitShape.Name.get -> string?
 Kiln.LiveHitShape.PartEntity.get -> Kiln.EntityId
+Kiln.AreaBlock.HitProps.get -> Kiln.PropTargets
+Kiln.AreaBlock.HitProps.init -> void
+Kiln.AroundBlock.HitProps.get -> Kiln.PropTargets
+Kiln.AroundBlock.HitProps.init -> void
+Kiln.BeamBlock.HitProps.get -> Kiln.PropTargets
+Kiln.BeamBlock.HitProps.init -> void
+Kiln.ConeBlock.HitProps.get -> Kiln.PropTargets
+Kiln.ConeBlock.HitProps.init -> void
+Kiln.PropTargetNames
+Kiln.PropTargets
+Kiln.PropTargets.None = 0 -> Kiln.PropTargets
+Kiln.PropTargets.Props = 1 -> Kiln.PropTargets
+Kiln.PropTargets.PropsAndPlants = 2 -> Kiln.PropTargets
+Kiln.ZoneBlock.HitProps.get -> Kiln.PropTargets
+Kiln.ZoneBlock.HitProps.init -> void
+static Kiln.PropTargetNames.DisplayName(this Kiln.PropTargets targets) -> string!
+Kiln.EntitySpeechCapabilities
+Kiln.EntitySpeechCapabilities.CreatureBubble = 4 -> Kiln.EntitySpeechCapabilities
+Kiln.EntitySpeechCapabilities.CreatureTalkMenu = 8 -> Kiln.EntitySpeechCapabilities
+Kiln.EntitySpeechCapabilities.NativeNpcBubble = 1 -> Kiln.EntitySpeechCapabilities
+Kiln.EntitySpeechCapabilities.NativeNpcMenu = 2 -> Kiln.EntitySpeechCapabilities
+Kiln.EntitySpeechCapabilities.None = 0 -> Kiln.EntitySpeechCapabilities
+Kiln.NpcTopic.OpenScreen.get -> Kiln.EntityScreenKind?
+Kiln.NpcTopic.OpenScreen.init -> void
+Kiln.NpcTopic.OpenScreenTarget.get -> Kiln.EntityId
+Kiln.NpcTopic.OpenScreenTarget.init -> void
+static Kiln.Npcs.SpeechCapabilitiesOf(Kiln.EntityId entity) -> Kiln.EntitySpeechCapabilities
+Kiln.GameTreeBlock
+Kiln.GameTreeBlock.<Clone>$() -> Kiln.GameTreeBlock!
+Kiln.GameTreeBlock.Comment.get -> string?
+Kiln.GameTreeBlock.Comment.init -> void
+Kiln.GameTreeBlock.Edits.get -> System.Collections.Generic.IReadOnlyList<System.Text.Json.Nodes.JsonObject!>?
+Kiln.GameTreeBlock.Edits.init -> void
+Kiln.GameTreeBlock.Equals(Kiln.GameTreeBlock? other) -> bool
+Kiln.GameTreeBlock.GameTreeBlock() -> void
+Kiln.GameTreeBlock.Labels.get -> System.Collections.Generic.IReadOnlyList<System.Text.Json.Nodes.JsonObject!>?
+Kiln.GameTreeBlock.Labels.init -> void
+Kiln.GameTreeBlock.Nodes.get -> System.Collections.Generic.IReadOnlyList<System.Text.Json.Nodes.JsonObject!>?
+Kiln.GameTreeBlock.Nodes.init -> void
+override Kiln.GameTreeBlock.Equals(object? obj) -> bool
+override Kiln.GameTreeBlock.GetHashCode() -> int
+override Kiln.GameTreeBlock.ToString() -> string!
+static Kiln.GameTreeBlock.From(System.Collections.Generic.IEnumerable<Kiln.GameNodeDefinition!>? nodes = null, System.Collections.Generic.IEnumerable<Kiln.GameNodeEdit!>? edits = null, System.Collections.Generic.IEnumerable<Kiln.GameTreeLabelEdit!>? labels = null) -> Kiln.GameTreeBlock!
+static Kiln.GameTreeBlock.FromJson(string! json) -> Kiln.GameTreeBlock!
+static Kiln.GameTreeBlock.operator !=(Kiln.GameTreeBlock? left, Kiln.GameTreeBlock? right) -> bool
+static Kiln.GameTreeBlock.operator ==(Kiln.GameTreeBlock? left, Kiln.GameTreeBlock? right) -> bool

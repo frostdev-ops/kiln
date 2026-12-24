@@ -47,6 +47,7 @@ extern "C" {
 #define KILN_QUERIES_VERSION 1u
 
 #define KILN_QUERY_RAY_MAX_LENGTH 256.0 /* metres */
+#define KILN_QUERY_COLLIDER_MAX_EXTENT 256.0 /* metres: max radius or box half-extent for colliders_by */
 #define KILN_QUERY_SHAPE_SPHERE 0u
 #define KILN_QUERY_SHAPE_BOX 1u
 
@@ -598,6 +599,21 @@ typedef struct KilnQueriesApi {
      * KILN_ERR_INVALID_ARGUMENT: `out` NULL or short, or `uses` NULL with a capacity. KILN_ERR_WRONG_THREAD: not the
      * tick thread. */
     KilnResult(KILN_CALL* ray_usage)(KilnQueryRayUsage* out, KilnQueryRayUse* uses, uint32_t capacity);
+
+    /* ---- since 1.0 at offset 224 (check header.size). ----
+     * colliders_by: tick thread. Broad-phase overlap against registered entity colliders in the server world
+     * (ecs::ColliderSystem via qualified/queries.collider_volume), bounded by the overlapping set rather than scanning
+     * every loaded entity. Supports KILN_QUERY_SHAPE_BOX (exact box overlap against registered colliders, each half
+     * extent 0..KILN_QUERY_COLLIDER_MAX_EXTENT) and KILN_QUERY_SHAPE_SPHERE (broad-phase query on the enclosing box
+     * filtered to entities whose origin lies within radius, 0..KILN_QUERY_COLLIDER_MAX_EXTENT). World/terrain contacts
+     * (entity 0) and request->exclude are omitted; multi-collider entities appear once, sorted nearest origin first.
+     * Charges the asking mod's frame-read budget by the overlapping entities examined (minimum 1).
+     * KILN_ERR_INVALID_ARGUMENT: bad pointers/sizes/shape, non-finite numbers, negative extent/radius, or > 256 m.
+     * KILN_ERR_WRONG_THREAD: not on the tick thread, or mid-step inside a program (reason "InsideProgram").
+     * KILN_ERR_UNAVAILABLE: queries.collider_volume or world.entities is off, or the game query faulted.
+     * KILN_OK with ok = 0: "WorldNotReady", "FrameBudget", or an engine query refusal reason. */
+    KilnResult(KILN_CALL* colliders_by)(KilnOwner owner, const KilnQueryEntityRequest* request,
+                                        KilnEntity* ids, uint32_t capacity, KilnQueryEntityResult* out);
 } KilnQueriesApi;
 
 /* ---- the world's own cells: the ground under a point, and how far a ball or a box is free (since 0.2.0-dev.33.28) -------

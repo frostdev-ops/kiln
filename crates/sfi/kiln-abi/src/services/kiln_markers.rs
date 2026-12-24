@@ -19,6 +19,7 @@ pub const KILN_MARKER_API: i32 = 0;
 pub const KILN_MARKER_APPEAR_BAR: i32 = 2;
 pub const KILN_MARKER_APPEAR_DISTANCE: i32 = 1;
 pub const KILN_MARKER_APPEAR_MINIMAP: i32 = 8;
+pub const KILN_MARKER_APPEAR_SCALE: i32 = 16;
 pub const KILN_MARKER_APPEAR_SHAPE: i32 = 4;
 pub const KILN_MARKER_BAD_POSITION: i32 = 11;
 pub const KILN_MARKER_BEHIND: i32 = 4;
@@ -26,6 +27,9 @@ pub const KILN_MARKER_CAPABILITY_OFF: i32 = 9;
 pub const KILN_MARKER_CATALOG_NOT_READY: i32 = 7;
 pub const KILN_MARKER_CLEARED: i32 = 3;
 pub const KILN_MARKER_COMPASS: i32 = 2;
+pub const KILN_MARKER_COMPASS_KEEP_PRIORITY: i32 = 4;
+pub const KILN_MARKER_COMPASS_MAX_COUNT: i32 = 1;
+pub const KILN_MARKER_COMPASS_MAX_DISTANCE: i32 = 2;
 pub const KILN_MARKER_FOLLOW_MISSING: i32 = 6;
 pub const KILN_MARKER_FULL: i32 = 2;
 pub const KILN_MARKER_ICON_ABOVE_FOG: i32 = 8;
@@ -94,7 +98,7 @@ pub struct KilnMarkerSpecEx {
     pub bar: f32,
     pub image: KilnHandle,
     pub shape: u32,
-    pub reserved: u32,
+    pub scale: f32,
 }
 
 #[repr(C)]
@@ -208,11 +212,22 @@ pub struct KilnMarkerRecord {
     pub bar: f32,
     pub image: KilnHandle,
     pub shape: u32,
-    pub reserved: u32,
+    pub scale: f32,
     pub ns: [core::ffi::c_char; 65],
     pub key: [core::ffi::c_char; 65],
     pub text: [core::ffi::c_char; 129],
     pub pad: [u8; 5],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnMarkerCompassLimit {
+    pub size: u32,
+    pub flags: u32,
+    pub max_count: u32,
+    pub max_distance: f32,
+    pub keep_priority_at_least: i32,
+    pub reserved: u32,
 }
 
 #[repr(C)]
@@ -241,6 +256,10 @@ pub struct KilnMarkersApi {
     pub get_local: Option<unsafe extern "C" fn(KilnOwner, KilnStr, *mut KilnMarkerRecord) -> KilnResult>,
     pub list_client: Option<unsafe extern "C" fn(*mut KilnMarkerRecord, u32, *mut u32) -> KilnResult>,
     pub list_sent: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, *mut KilnMarkerRecord, u32, *mut u32) -> KilnResult>,
+    pub set_compass_scale: Option<unsafe extern "C" fn(KilnOwner, f64) -> KilnResult>,
+    pub get_compass_scale: Option<unsafe extern "C" fn(*mut f64, *mut KilnOwner) -> KilnResult>,
+    pub set_compass_limit: Option<unsafe extern "C" fn(KilnOwner, *const KilnMarkerCompassLimit) -> KilnResult>,
+    pub get_compass_limit: Option<unsafe extern "C" fn(*mut KilnMarkerCompassLimit, *mut KilnOwner, *mut u32) -> KilnResult>,
 }
 
 #[repr(C)]

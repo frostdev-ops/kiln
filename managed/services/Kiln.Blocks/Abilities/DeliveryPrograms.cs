@@ -133,10 +133,11 @@ internal sealed partial class EffectEmitter
                 e.FirstRadius ??= a.Radius;
                 var around = e.PlaceOf(e.Caster, id);
                 if (a.Vfx is { } aroundVfx) e.PlaceVfx(aroundVfx, null, around, "Delivery", $"{path}.vfx", a.Radius);
-                e.Area(new AreaBlock { Radius = a.Radius, Affects = a.Affects, Effects = a.Effects }, around, id, path);
+                e.Area(new AreaBlock { Radius = a.Radius, Affects = a.Affects, HitProps = a.HitProps, Effects = a.Effects }, around, id, path);
                 break;
             case ConeBlock c:
             {
+                e.CheckPropTargets(c.HitProps, path);
                 if (c.Vfx is { } coneVfx) e.ConeVfx(c, coneVfx, origin, path);
                 Action<int, ProgramBuilder.Label>? aim = null;
                 // The aperture is the whole angle. The chord test works up to 360, but its strict comparison would miss
@@ -148,8 +149,16 @@ internal sealed partial class EffectEmitter
                     var share = ConeShare(c.Angle);
                     aim = (who, next) => e.WithinAim(who, chest, forward, share, null, id, next);
                 }
-                e.InRange(origin, c.Range + 1, c.Affects, id, aim,
-                    (who, _, _) => e.OnTarget(c.Effects, who, $"{path}.effects"), reviveFrom: c.Effects, revivePath: $"{path}.effects");
+                var prevHits = e._collectPropHits;
+                var prevChance = e._propChance;
+                var propHits = e.BeginPropCollection(c.HitProps);
+                try
+                {
+                    e.InRange(origin, c.Range + 1, c.Affects, id, aim,
+                        (who, _, _) => e.OnTarget(c.Effects, who, $"{path}.effects"), reviveFrom: c.Effects, revivePath: $"{path}.effects");
+                }
+                finally { e.EndPropCollection(prevHits, prevChance); }
+                e.EmitAreaProps(c.HitProps, PropAreaKind.Cone, c.Range, 0, c.Angle, 0, 0, false, false, 0, origin, id, propHits);
                 break;
             }
             case BeamBlock beam:
@@ -199,11 +208,19 @@ internal sealed partial class EffectEmitter
         var combat = b.V("isCombatTarget", ImpactType.Bool);
         var health = b.V("struckHealth", ImpactType.Sint32);
         var every = b.VTime("every", beam.TickEvery);
+        var beamSelf = beam.HitProps != PropTargets.None ? b.V("beamSelf", ImpactType.Entity) : 0;
+        var beamOrigin = beam.HitProps != PropTargets.None ? b.V("beamOrigin", ImpactType.Transform) : 0;
         var tick = b.NewLabel();
         var next = b.NewLabel();
         var found = b.NewLabel();
         var wait = b.NewLabel();
         b.BeginCode();
+        if (beam.HitProps != PropTargets.None)
+        {
+            e.CheckPropTargets(beam.HitProps, path);
+            b.Call("getSelf", null, beamSelf);
+            b.Pop();
+        }
         b.Call("getRoot", null, e.Caster);
         b.Pop();
         if (onCast is { Count: > 0 })
@@ -263,9 +280,19 @@ internal sealed partial class EffectEmitter
         // more than it remembers in one hit: the rest wait for the next
         b.Goto(wait);
         b.Mark(found);
-        e.OnTarget(beam.Effects, struck, $"{path}.effects");
+        var prevHits = e._collectPropHits;
+        var prevChance = e._propChance;
+        var propHits = e.BeginPropCollection(beam.HitProps);
+        try { e.OnTarget(beam.Effects, struck, $"{path}.effects"); }
+        finally { e.EndPropCollection(prevHits, prevChance); }
         b.Goto(next);
         b.Mark(wait);
+        if (beam.HitProps != PropTargets.None && propHits is { Count: > 0 })
+        {
+            b.Call("getTransform", null, beamOrigin, null, beamSelf);
+            b.Pop();
+            e.EmitAreaProps(beam.HitProps, PropAreaKind.Beam, beam.Range, 0, 0, 0, beam.Width, false, false, 0, beamOrigin, ++e._n, propHits);
+        }
         b.Wait(every);
         b.Goto(tick);
         b.Halt();
@@ -278,13 +305,22 @@ internal sealed partial class EffectEmitter
 
     private void Beam(BeamBlock beam, int origin, int id, string path)
     {
+        CheckPropTargets(beam.HitProps, path);
         if (beam.Vfx is { } vfx) PlaceVfx(beam.Seconds > 0 && vfx.Seconds == null ? vfx with { Seconds = beam.Seconds } : vfx, null, origin, "Delivery", $"{path}.vfx");
         var chest = ChestOf(Caster, "casterChest");
         if (beam.Seconds <= 0)
         {
             var forward = ForwardOf(origin, "");
-            InRange(origin, beam.Range + 1, beam.Affects, id, (who, next) => WithinAim(who, chest, forward, null, beam.Width, id, next),
-                (who, _, _) => OnTarget(beam.Effects, who, $"{path}.effects"));
+            var prevHits = _collectPropHits;
+            var prevChance = _propChance;
+            var propHits = BeginPropCollection(beam.HitProps);
+            try
+            {
+                InRange(origin, beam.Range + 1, beam.Affects, id, (who, next) => WithinAim(who, chest, forward, null, beam.Width, id, next),
+                    (who, _, _) => OnTarget(beam.Effects, who, $"{path}.effects"));
+            }
+            finally { EndPropCollection(prevHits, prevChance); }
+            EmitAreaProps(beam.HitProps, PropAreaKind.Beam, beam.Range, 0, 0, 0, beam.Width, false, false, 0, origin, id, propHits);
             return;
         }
         var end = _b.V("end", ImpactType.Time);
@@ -299,8 +335,16 @@ internal sealed partial class EffectEmitter
         var turned = ForwardOf(origin, "");
         _b.Call("GetSlotTransform", null, null, chest, _b.VSlot("slotChest", Slot.Chest, _ctx.Block, "delivery.slot"), Caster, null);
         _b.Pop();
-        InRange(origin, beam.Range + 1, beam.Affects, id, (who, next) => WithinAim(who, chest, turned, null, beam.Width, id, next),
-            (who, _, _) => OnTarget(beam.Effects, who, $"{path}.effects"));
+        var prevTickHits = _collectPropHits;
+        var prevTickChance = _propChance;
+        var tickPropHits = BeginPropCollection(beam.HitProps);
+        try
+        {
+            InRange(origin, beam.Range + 1, beam.Affects, id, (who, next) => WithinAim(who, chest, turned, null, beam.Width, id, next),
+                (who, _, _) => OnTarget(beam.Effects, who, $"{path}.effects"));
+        }
+        finally { EndPropCollection(prevTickHits, prevTickChance); }
+        EmitAreaProps(beam.HitProps, PropAreaKind.Beam, beam.Range, 0, 0, 0, beam.Width, false, false, 0, origin, id, tickPropHits);
         _b.Wait(every);
         _b.IfPassed(end, done);
         _b.Goto(tick);
@@ -404,65 +448,81 @@ internal sealed partial class EffectEmitter
         else if (shows is { Loop: true }) shows.Again(this);
         void Hits(IReadOnlyList<EffectRef> effects, int site, string at2)
         {
-            switch (z.Shape)
+            CheckPropTargets(z.HitProps, path);
+            var prevHits = _collectPropHits;
+            var prevChance = _propChance;
+            var propHits = BeginPropCollection(z.HitProps);
+            try
             {
-                case AreaShape.Line when !z.Across && grounded is null:
+                switch (z.Shape)
                 {
-                    var forward = ForwardOf(place, "Line");
-                    InRange(place, z.Length, z.Affects, site, (who, next) => WithinLine(who, at, forward, z.Width / 2, site, next),
-                        (who, _, _) => OnTarget(effects, who, at2), reviveFrom: effects, revivePath: at2);
-                    break;
-                }
-                case AreaShape.Line:
-                {
-                    // since 0.2.0-dev.33.23: across, centred on its place (from its middle less half its length, to its side); the query reaches
-                    // as far past each end as the test from the start reaches behind it (a quarter of its width), so both ends are alike
-                    var half = z.Width / 2;
-                    int start = at, way;
-                    if (z.Across)
+                    case AreaShape.Line when !z.Across && grounded is null:
                     {
-                        way = RightOf(place, "Line");
-                        var back = _b.V("lineHalf", ImpactType.Float3);
-                        _b.Call("SetLength", null, back, way, _b.VFloat("lineHalfLength", z.Length / 2));
-                        _b.Pop();
-                        start = Sub(_b.V("lineStart", ImpactType.Float3), at, back);
+                        var forward = ForwardOf(place, "Line");
+                        InRange(place, z.Length, z.Affects, site, (who, next) => WithinLine(who, at, forward, z.Width / 2, site, next),
+                            (who, _, _) => OnTarget(effects, who, at2), reviveFrom: effects, revivePath: at2);
+                        break;
                     }
-                    else way = ForwardOf(place, "Line");
-                    var reach = z.Across ? z.Length / 2 + half / 2 : z.Length;
-                    if (grounded is not null) reach = (z.Across ? z.Length / 2 : z.Length) + half + Math.Min(z.MaxGroundOffset ?? ZoneBlock.DefaultGroundOffset, ZoneLineTable.LongestReach);
-                    InRange(place, reach, z.Affects, site, (who, next) =>
+                    case AreaShape.Line:
+                    {
+                        // since 0.2.0-dev.33.23: across, centred on its place (from its middle less half its length, to its side); the query reaches
+                        // as far past each end as the test from the start reaches behind it (a quarter of its width), so both ends are alike
+                        var half = z.Width / 2;
+                        int start = at, way;
+                        if (z.Across)
                         {
-                            if (grounded is not { } on)
-                            {
-                                WithinLine(who, start, way, half, site, next);
-                                return;
-                            }
-                            // on the ground under each stretch (kiln.ZoneLine), or level where the ground was refused
-                            var flat = _b.NewLabel();
-                            var hit = _b.NewLabel();
-                            _b.Load(on);
-                            _b.IfFalse(flat);
-                            var whoAt = _b.V($"whoAt{site}", ImpactType.Float3);
-                            _b.Call("getTransform", null, null, whoAt, who);
+                            way = RightOf(place, "Line");
+                            var back = _b.V("lineHalf", ImpactType.Float3);
+                            _b.Call("SetLength", null, back, way, _b.VFloat("lineHalfLength", z.Length / 2));
                             _b.Pop();
-                            ZoneLineCall(ZoneLineRuntime.OpHit, null, null, whoAt, null, $"zoneLineHit{site}");
-                            _b.IfFalse(next);
-                            _b.Goto(hit);
-                            _b.Mark(flat);
-                            WithinLine(who, start, way, half, site, next);
-                            _b.Mark(hit);
-                        },
-                        (who, _, _) => OnTarget(effects, who, at2));
-                    break;
+                            start = Sub(_b.V("lineStart", ImpactType.Float3), at, back);
+                        }
+                        else way = ForwardOf(place, "Line");
+                        var reach = z.Across ? z.Length / 2 + half / 2 : z.Length;
+                        if (grounded is not null) reach = (z.Across ? z.Length / 2 : z.Length) + half + Math.Min(z.MaxGroundOffset ?? ZoneBlock.DefaultGroundOffset, ZoneLineTable.LongestReach);
+                        InRange(place, reach, z.Affects, site, (who, next) =>
+                            {
+                                if (grounded is not { } on)
+                                {
+                                    WithinLine(who, start, way, half, site, next);
+                                    return;
+                                }
+                                // on the ground under each stretch (kiln.ZoneLine), or level where the ground was refused
+                                var flat = _b.NewLabel();
+                                var hit = _b.NewLabel();
+                                _b.Load(on);
+                                _b.IfFalse(flat);
+                                var whoAt = _b.V($"whoAt{site}", ImpactType.Float3);
+                                _b.Call("getTransform", null, null, whoAt, who);
+                                _b.Pop();
+                                ZoneLineCall(ZoneLineRuntime.OpHit, null, null, whoAt, null, $"zoneLineHit{site}");
+                                _b.IfFalse(next);
+                                _b.Goto(hit);
+                                _b.Mark(flat);
+                                WithinLine(who, start, way, half, site, next);
+                                _b.Mark(hit);
+                            },
+                            (who, _, _) => OnTarget(effects, who, at2));
+                        break;
+                    }
+                    case AreaShape.Ring:
+                        InRange(place, z.Radius, z.Affects, site, (who, next) => Outside(who, at, z.Inner, site, next),
+                            (who, _, _) => OnTarget(effects, who, at2), reviveFrom: effects, revivePath: at2);
+                        break;
+                    default:
+                        InRange(place, z.Radius, z.Affects, site, null, (who, _, _) => OnTarget(effects, who, at2), reviveFrom: effects, revivePath: at2);
+                        break;
                 }
-                case AreaShape.Ring:
-                    InRange(place, z.Radius, z.Affects, site, (who, next) => Outside(who, at, z.Inner, site, next),
-                        (who, _, _) => OnTarget(effects, who, at2), reviveFrom: effects, revivePath: at2);
-                    break;
-                default:
-                    InRange(place, z.Radius, z.Affects, site, null, (who, _, _) => OnTarget(effects, who, at2), reviveFrom: effects, revivePath: at2);
-                    break;
             }
+            finally { EndPropCollection(prevHits, prevChance); }
+            var propKind = z.Shape switch
+            {
+                AreaShape.Line => PropAreaKind.Line,
+                AreaShape.Ring => PropAreaKind.Ring,
+                _ => PropAreaKind.Circle,
+            };
+            EmitAreaProps(z.HitProps, propKind, z.Radius, z.Inner, 0, z.Length, z.Width, z.Across, grounded is not null,
+                z.MaxGroundOffset ?? ZoneBlock.DefaultGroundOffset, place, site, propHits);
         }
         if (z.OnStart is { Count: > 0 } onStart)
         {
@@ -1055,7 +1115,8 @@ internal sealed partial class EffectEmitter
     /// float config <see cref="CfgLevel"/>, which the game scales for its own nodes. The game writes a new level into the running instance, as for its own levelled nodes, so the stats follow it
     /// each step.</summary>
     public static (Guid Guid, byte[] Blob, EffectEmitter E, string Listing) FollowerProgram(BlockContext ctx, string key, IDictionary<Stat, double> modifies, int maxLevel, StatusRef? keeps, string keepsPath,
-        IReadOnlyList<EffectRef>? onStart, string onStartPath, IReadOnlyList<EffectRef> onHit, IReadOnlyList<EffectRef> onKill, IReadOnlyList<EffectRef> onHitTaken, bool stable = false)
+        IReadOnlyList<EffectRef>? onStart, string onStartPath, IReadOnlyList<EffectRef> onHit, IReadOnlyList<EffectRef> onKill, IReadOnlyList<EffectRef> onHitTaken, bool stable = false,
+        TriggerTargets onHitTargets = TriggerTargets.All, TriggerTargets onKillTargets = TriggerTargets.All, TriggerTargets onHitTakenTargets = TriggerTargets.All)
     {
         List<StatVar>? stats = null;
         int? status = null, level = null, applied = null;
@@ -1106,7 +1167,8 @@ internal sealed partial class EffectEmitter
                 ApplyStats(b, e, stats!, revert: false);
                 b.Set(a, l);
                 b.Mark(same);
-            });
+            },
+            onHitTargets: onHitTargets, onKillTargets: onKillTargets, onHitTakenTargets: onHitTakenTargets);
     }
 
     private sealed record StatVar(Stat Stat, double Value, string Site, int Attr, int Op, int Storage, int Sign, int Amount);

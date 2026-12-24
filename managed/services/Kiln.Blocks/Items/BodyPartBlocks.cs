@@ -112,14 +112,51 @@ internal static partial class Compiler
         _ => "VC_Body_Chest_01",
     };
 
-    // The flags the client looks at when choosing a body slot's visual model (docs/re/building.md 3.2):
-    // Hair: Female|Hat|Hood; Beard: Female|Jaw01..16; all other body slots: Female.
+    // The flags the client looks at when choosing a body slot's visual model (docs/re/building.md 3.2; visuals.body_masks since 1.0):
+    // Hair: Female|Hat|Hood|Jaw01..16; all other body slots (Head, EyeBrow, Beard, Neck..Feet): Female|Jaw01..16.
     private static Fit FitsOfBodyPart(BodyPartSlot part) => part switch
     {
-        BodyPartSlot.Hair => Fit.Female | Fit.Hat | Fit.Hood,
-        BodyPartSlot.Beard => Fit.Female | Jaws,
-        _ => Fit.Female,
+        BodyPartSlot.Hair => Fit.Female | Fit.Hat | Fit.Hood | Jaws,
+        _ => Fit.Female | Jaws,
     };
+
+    private static readonly Fit[] JawBits = Enum.GetValues<Fit>().Where(f => f != Fit.None && (f & Jaws) != 0).ToArray();
+
+    internal static List<(uint Mask, string Model)> ExpandBodyVariants(Fit heard, Dictionary<Fit, string> files, bool alwaysExpandJaws)
+    {
+        // Only enumerate Jaw01..16 combinations when a variant uses a Jaw flag, or on Beard (which vanilla always masks with Jaw01..16).
+        // Other body slots without Jaw variants keep plain Female / Hat / Hood entries.
+        var hasJaw = alwaysExpandJaws || files.Keys.Any(k => (k & Jaws) != 0);
+        var baseBits = Enum.GetValues<Fit>().Where(f => f != Fit.None && (heard & f) != 0 && (f & Jaws) == 0).ToArray();
+        var jawChoices = hasJaw ? JawBits.Prepend(Fit.None).ToArray() : [Fit.None];
+        var variants = new List<(uint Mask, string Model)>();
+        foreach (var jaw in jawChoices)
+        {
+            for (var set = 0; set < 1 << baseBits.Length; set++)
+            {
+                var mask = jaw;
+                for (var b = 0; b < baseBits.Length; b++)
+                    if ((set >> b & 1) != 0) mask |= baseBits[b];
+                if (mask == Fit.None) continue;
+                var best = files.Where(v => (v.Key & ~mask) == 0)
+                    .OrderByDescending(v => BitOperations.PopCount((uint)v.Key))
+                    .ThenByDescending(v => (v.Key & Fit.Female) != 0)
+                    .ThenBy(v => (uint)v.Key)
+                    .Select(v => v.Value)
+                    .FirstOrDefault();
+                if (best != null) variants.Add(((uint)mask, best));
+            }
+        }
+        return variants;
+    }
+
+    private static void WriteWornMaterials(JsonObject worn, WornLook look)
+    {
+        if (look.Materials.Count == 0) return;
+        var mats = new JsonObject();
+        foreach (var (k, v) in look.Materials) mats[k] = v;
+        worn["materials"] = mats;
+    }
 
     private static BlockHandle DefineBodyPart(BlockContext ctx, Lowered low, string name, BodyPartBlock bp)
     {
@@ -183,22 +220,7 @@ internal static partial class Compiler
         {
             if (look.Model == null || look.Model.StartsWith("item:", StringComparison.Ordinal))
                 throw new BlockError(ctx.Block, "look.model", "models for other fits need a model of the mod's own to be the plain case");
-            var variants = new List<(uint Mask, string Model)>();
-            var bits = Enum.GetValues<Fit>().Where(f => f != Fit.None && (heard & f) != 0).ToArray();
-            for (var set = 1; set < 1 << bits.Length; set++)
-            {
-                var mask = Fit.None;
-                for (var b = 0; b < bits.Length; b++)
-                    if ((set >> b & 1) != 0) mask |= bits[b];
-                if (BitOperations.PopCount((uint)(mask & Jaws)) > 1) continue;
-                var best = files.Where(v => (v.Key & ~mask) == 0)
-                    .OrderByDescending(v => BitOperations.PopCount((uint)v.Key))
-                    .ThenByDescending(v => (v.Key & Fit.Female) != 0)
-                    .ThenBy(v => (uint)v.Key)
-                    .Select(v => v.Value)
-                    .FirstOrDefault();
-                if (best != null) variants.Add(((uint)mask, best));
-            }
+            var variants = ExpandBodyVariants(heard, files, alwaysExpandJaws: bp.Part == BodyPartSlot.Beard);
             d.VisualModels = variants;
             worn["visualModels"] = new JsonArray(variants.Select(v => (JsonNode)new JsonObject
             {
@@ -206,6 +228,7 @@ internal static partial class Compiler
                 ["model"] = v.Model,
             }).ToArray());
         }
+        WriteWornMaterials(worn, look);
         if (look.Hides != null || look.Like == null)
         {
             var hides = (look.Hides ?? []).Select(HideName).Distinct().ToArray();

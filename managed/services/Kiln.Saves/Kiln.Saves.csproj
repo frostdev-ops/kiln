@@ -38,6 +38,9 @@
     <InternalsVisibleTo Include="Kiln.Visuals.Tests" />
     <!-- the contract tests: the rows' names -->
     <InternalsVisibleTo Include="Kiln.Contract.Tests" />
+    <!-- Kiln.Map: per-character custom map pins reuse CharacterSync.ClientCharacter and CharacterSidecar.Replace -->
+    <InternalsVisibleTo Include="Kiln.Map" />
+    <InternalsVisibleTo Include="Kiln.Map.Tests" />
     <ProjectReference Include="../../Kiln.Api/Kiln.Api.csproj" Private="false" />
     <!-- CharacterSync: the channel "kiln:character" (Kiln.Network brings Kiln.Players and Kiln.Client along). The rest of
          this assembly still reads other services through their native tables (Foreign.cs). -->

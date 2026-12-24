@@ -15,6 +15,7 @@
 #include <latch>
 #include <thread>
 
+#include "../../../core/tests/latch_wait.h"
 #include "../dualsense.h"
 #include "../rumble_mix.h"
 #include "services/kiln_ui_input.h"
@@ -831,9 +832,9 @@ int main() {
         Manager m(&t);
         t.devices = {usb("slow")};
         std::latch opening(1), resume(1);
-        t.before_open = [&] { opening.count_down(); resume.wait(); };
+        t.before_open = [&] { opening.count_down(); wait_seen(resume); };
         std::thread scan([&] { m.rescan(0, false, 1); });
-        opening.wait();
+        wait_seen(opening);
         m.shutdown();
         resume.count_down();
         scan.join();
@@ -850,10 +851,10 @@ int main() {
         auto p = t.ports["race"];
         std::latch writing(1), resume(1);
         std::atomic<bool> first{true};
-        p->before_write = [&] { if (first.exchange(false)) { writing.count_down(); resume.wait(); } };
+        p->before_write = [&] { if (first.exchange(false)) { writing.count_down(); wait_seen(resume); } };
         uint32_t result = 1;
         std::thread send([&] { m.rumble(0, 1, 0, &result); });
-        writing.wait();
+        wait_seen(writing);
         m.crash_zero();  // a crash while a write owns the port must not block or start a second write
         CHECK(p->writes.empty());
         std::thread move([&] { m.rescan(1, false, 2); });

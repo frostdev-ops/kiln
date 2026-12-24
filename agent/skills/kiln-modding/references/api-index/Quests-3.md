@@ -1,5 +1,23 @@
 # Quests (Kiln.Quests): part 3 of 3
 
+## QuestEntry — One quest as a character stands in it.
+- `QuestEntry(string Id, string? Name, QuestKind Kind, QuestStatus Status, int Step, int Steps, string? StepId, uint NameTag, JournalQuest? Journal, QuestDefinition? Definition)`
+- `Active { get; } -> bool` — True when the quest is `QuestStatus.Active`.
+- `Definition { get; init; } -> QuestDefinition?` — The definition of a Kiln quest; null for a vanilla quest.
+- `DisplayName { get; } -> string` `0.2.32` — The quest's name for players, never null or empty (since 0.2.0-dev.31.35).
+- `DisplayNameIn(string? language) -> string` `0.2.32` — The quest's name in `language` ("de-de"; null or "" for the game's text language), as `QuestEntry.DisplayName`.
+- `DisplayNameSource { get; } -> DisplayNameSource` `0.2.32` — Where `QuestEntry.DisplayName` comes from (`DisplayNameSource.Mod` for a Kiln quest).
+- `Done { get; } -> bool` — True when the quest is `QuestStatus.Done`.
+- `Id { get; init; } -> string` — Vanilla: `quest:0x<entryId>`; Kiln: the quest's full id `<mod>:<id>`.
+- `Journal { get; init; } -> JournalQuest?` — The game's journal data for a vanilla quest; null for a Kiln quest.
+- `Kind { get; init; } -> QuestKind` — Whether this is a quest of the game's journal or one a mod defined.
+- `Name { get; init; } -> string?` — A readable name: vanilla quests the game's named query behind them (`NPC_Alchemist_Hint01_HAS_Shelter_Journal`; null...
+- `NameTag { get; init; } -> uint` — Vanilla: the loca tag of the quest's title (the catalog's text).
+- `Status { get; init; } -> QuestStatus` — Vanilla quests are Locked (not started), Active or Done; the game has no failed state.
+- `Step { get; init; } -> int` — The current step (0-based; the last step when done); -1 when not started.
+- `StepId { get; init; } -> string?` — The current step's id: a Kiln quest's step id, or `step<n>` (1-based) for a vanilla quest; null when it has none.
+- `Steps { get; init; } -> int` — The number of steps the quest has.
+
 ## QuestFailedEvent — A quest is about to fail.
 - `Reason { get; } -> string` — Why it fails (may be empty).
 

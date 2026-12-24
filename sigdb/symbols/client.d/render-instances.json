@@ -1,0 +1,73 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "Game functions hosted mods call or hook, for kiln.gate.functions. Found on client 27410447.",
+  "symbols": {
+    "vfx/DestroyInstance": {
+      "comment": "Ends a running effect made with vfx.createInstance.",
+      "find": [
+        {
+          "pattern": "85 D2 0F 84 ?? ?? ?? ?? 48 8B C4 56 57 48 81 EC E8 00 00 00"
+        }
+      ]
+    },
+    "vfx/SetSettings": {
+      "comment": "Replaces a running effect's whole settings block (the one vfx.createInstance takes): colour, size and brightness.",
+      "find": [
+        {
+          "pattern": "85 D2 0F 84 ?? ?? ?? ?? 48 89 74 24 20 57 48 83 EC 20"
+        }
+      ]
+    },
+    "render/InstanceCreate": {
+      "comment": "Puts a model into the rendered scene and returns its handle. transform is 0x38 bytes: s64[3] position (32.32), f32[4] rotation, f32[3] scale.",
+      "find": [
+        {
+          "pattern": "40 55 57 41 54 41 56 41 57 48 83 EC 30 48 8B 42 08"
+        }
+      ]
+    },
+    "render/InstanceDelete": {
+      "comment": "Takes render instances out of the scene. handles is {pointer, count}.",
+      "find": [
+        {
+          "pattern": "48 89 6C 24 20 57 41 54 41 56 48 83 EC 30 45 33 E4"
+        }
+      ]
+    },
+    "render/InstanceBind": {
+      "comment": "Binds render instances to a skeleton group (its handle, kept at instance +0x130), so they take its pose. handles is {pointer, count}.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 18 48 89 6C 24 20 56 41 54 41 57 48 83 EC 20 45 33 E4"
+        }
+      ]
+    },
+    "render/InstanceTransform": {
+      "comment": "Moves render instances. teleport: no motion blur from the old place. handles and transforms are {pointer, count}.",
+      "find": [
+        {
+          "pattern": "48 8B C4 44 88 48 20 4C 89 40 18 55 56 41 55 41 57"
+        }
+      ]
+    },
+    "render/InstanceStage": {
+      "comment": "Packs every changed render instance's record for the graphics card, once a frame. Both mods redirect the frame's one call to it, to place their copies right before. The proof is a redirected call site that calls on; a before-hook on the function would serve them the same.",
+      "find": [
+        {
+          "pattern": "48 8B C4 48 89 48 08 55 53 56 57 41 54 41 55 41 56 41 57 48 8D 6C 24 88"
+        }
+      ]
+    },
+    "render/SdfDelete": {
+      "comment": "Takes a model's distance field out of the scene that lighting and shadows trace.",
+      "find": [
+        {
+          "pattern": "85 D2 0F 84 ?? ?? ?? ?? 89 54 24 10 4C 8B DC 49 89 4B 08"
+        }
+      ]
+    }
+  },
+  "constants": {},
+  "features": {}
+}

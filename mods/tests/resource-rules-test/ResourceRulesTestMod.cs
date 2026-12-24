@@ -37,7 +37,7 @@ public sealed partial class ResourceRulesTestMod : Mod
     private const string SightRuleX2 = "\"Enemy01BehaviorState.aggroSetup.viewRange\": { \"mul\": 2 }";
     private const string SightRuleX3 = "\"Enemy01BehaviorState.aggroSetup.viewRange\": { \"mul\": 3 }";
     private const string Section = "rrtest";
-    private static readonly int[] Unattended = [1, 2, 4, 5, 6, 7, 9, 10, 11, 12];
+    private static readonly int[] Unattended = [1, 2, 4, 5, 6, 7, 9, 10, 11, 12, 13, 14];
     private static readonly WorldPosition Far = new(3865.8, 833.0, 1433.8);  // the copied world's base area (gamedata-test)
 
     private int _lab;
@@ -46,6 +46,8 @@ public sealed partial class ResourceRulesTestMod : Mod
     private bool _ready;
     private Watchdog _dog = null!;
     private IDisposable? _gateMessages;
+    private IDisposable? _secondMessages;
+    private volatile ModContext? _secondCtx;    // labs 13 and 14: the other mod's context (second-mod/ sends it)
     private volatile ModContext? _gateCtx;      // lab 11: the Gate-built helper mod's context (gate-writer/ sends it)
 
     // what was read and edited before the world started (bytes without rules)
@@ -83,6 +85,7 @@ public sealed partial class ResourceRulesTestMod : Mod
         }
         Content.RegisterSection(Section, OnSection, (_, _) => { });
         _gateMessages = Context.Messages.On("rr-gate", m => _gateCtx = m.Payload as ModContext);
+        _secondMessages = Context.Messages.On("rr-second", m => _secondCtx = m.Payload as ModContext);
         _dog.Arm("kiln.content ready (the world's registries listed and the packs applied)", 600);
         _ = PreWorld();
         Content.OnReady(ready =>
@@ -98,6 +101,7 @@ public sealed partial class ResourceRulesTestMod : Mod
         _stop = true;
         _dog.Stop();
         _gateMessages?.Dispose();
+        _secondMessages?.Dispose();
         try { Content.UnregisterSection(Section); } catch { }
     }
 
@@ -154,6 +158,14 @@ public sealed partial class ResourceRulesTestMod : Mod
                 _preEditMessage = r.ToString();
                 if (!r.Ok) { _preWhy = $"the edit before the world was refused: {r}"; _preDone = true; return; }
             }
+            if (_lab == 14)
+            {
+                if (_secondCtx is not { } second) { _preWhy = "resource-rules-second did not send its context before the world: run the lab with --mod mods/tests/resource-rules-test/second-mod too"; return; }
+                OverrideResult? r = null;
+                RunAs(second, () => { var h = Template(Vukah); r = h.Set(P(h, Brain, Sight), SecondSight); }, "resource-rules-second lab 14 edit");
+                _preEditMessage = r?.ToString() ?? "it threw (see kiln.log)";
+                if (r is not { Ok: true }) { _preWhy = $"the edit before the world was refused: {_preEditMessage}"; _preDone = true; return; }
+            }
             if (_lab == 6)
             {
                 var c = cfgs.FirstOrDefault(x => x.IsFloat && x.Id != 0) ?? cfgs.FirstOrDefault(x => !double.IsNaN(x.Value) && x.Id != 0);
@@ -196,6 +208,8 @@ public sealed partial class ResourceRulesTestMod : Mod
                 case 10: await Lab10After(); break;
                 case 11: await Lab11(); break;
                 case 12: await Lab12(); break;
+                case 13: await Lab13(); break;
+                case 14: await Lab14(); break;
             }
         }
         catch (Exception ex)

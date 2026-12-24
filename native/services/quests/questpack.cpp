@@ -821,7 +821,8 @@ void compile_npc(Ctx& c, const std::string& nid, const ojson& n) {
         if (clone) e.dialog.replace_options = true;  // a new NPC has only these topics; the greetings stay the base's
         compile_auto_topics(c, nid, *tp);
     }
-    uint32_t unlock_id = 0;
+    uint32_t unlock_id = 0, workshop_id = 0, workshop_label_tag = 0;
+    bool has_workshop = false;
     if (native_roster) {
         const ojson r = n["roster"];
         NpcDef d;
@@ -834,17 +835,66 @@ void compile_npc(Ctx& c, const std::string& nid, const ojson& n) {
             d.roaming = r["roamingRange"].get<float>();
         }
         d.assistant = truthy(r, "assistant");
-        if (auto w = r.find("workshop"); w != r.end() && w->is_string()) {
-            // an existing workshop's 0x id: its stock and its crafting menu (a new id has no menu: npcs.md "Vendors")
-            const std::string ws = w->get<std::string>();
-            if (ws.rfind("0x", 0) != 0) {
-                c.err(where + ": roster.workshop: the 0x id of an existing workshop");
+        bool own_workshop = false;
+        if (auto w = r.find("workshop"); w != r.end()) {
+            if (!w->is_string()) {
+                c.err(where + ": roster.workshop: a workshop 0x id or \"workshop:<guid>\"");
             } else {
-                d.has_workshop = true;
-                d.workshop_id = static_cast<uint32_t>(std::stoul(ws, nullptr, 16));
-                e.has_workshop = true;
-                e.workshop_id = d.workshop_id;
+                const std::string ws = w->get<std::string>();
+                if (ws.rfind("workshop:", 0) == 0) {
+                    Guid wg;
+                    if (!parse_guid(ws.substr(9), &wg) || wg.zero()) {
+                        c.err(where + ": roster.workshop: \"workshop:<guid>\" needs a non-zero GUID");
+                    } else {
+                        own_workshop = true;
+                        has_workshop = true;
+                        d.has_workshop = true;
+                        d.workshop_id = fnv(wg);
+                        e.has_workshop = true;
+                        e.workshop_id = d.workshop_id;
+                        e.workshop_ref = wg;
+                        workshop_id = d.workshop_id;
+                    }
+                } else if (ws.size() >= 3 && ws.size() <= 10 && ws[0] == '0' && (ws[1] == 'x' || ws[1] == 'X') &&
+                           ws.find_first_not_of("0123456789abcdefABCDEF", 2) == std::string::npos) {
+                    has_workshop = true;
+                    d.has_workshop = true;
+                    d.workshop_id = static_cast<uint32_t>(std::stoul(ws.substr(2), nullptr, 16));
+                    e.has_workshop = true;
+                    e.workshop_id = d.workshop_id;
+                    workshop_id = d.workshop_id;
+                } else {
+                    c.err(where + ": roster.workshop: a workshop 0x id or \"workshop:<guid>\"");
+                }
             }
+        }
+        if (auto wl = r.find("workshopLabel"); wl != r.end()) {
+            bool ok = false;
+            if (wl->is_string()) {
+                ok = !wl->get_ref<const std::string&>().empty();
+            } else if (wl->is_object() && !wl->empty()) {
+                ok = true;
+                for (auto it = wl->begin(); it != wl->end(); ++it)
+                    if (!it.value().is_string() || it.value().get_ref<const std::string&>().empty()) {
+                        ok = false;
+                        break;
+                    }
+            }
+            if (!ok) {
+                c.err(where + ": roster.workshopLabel: a non-empty string or per-language map of strings");
+            } else {
+                const Guid loca = derive_guid(c.mod->id, "npcworkshoplabel", nid);
+                d.workshop_label = fnv(loca);
+                workshop_label_tag = d.workshop_label;
+                TextOut tx;
+                tx.tag = d.workshop_label;
+                tx.json = wl->is_string() ? ojson({{"*", *wl}}).dump() : wl->dump();
+                c.texts.push_back(std::move(tx));
+            }
+        } else if (own_workshop && name_tag != 0) {
+            // A cloned villager with its own workshop must not inherit its base's profession label ("Fisher").
+            d.workshop_label = name_tag;
+            workshop_label_tag = name_tag;
         }
         if (auto u = r.find("unlock"); u != r.end() && u->is_string()) {
             if (c.resolve(u->get<std::string>(), &unlock_id, where + " roster")) d.unlock = query_bool(unlock_id);
@@ -862,11 +912,14 @@ void compile_npc(Ctx& c, const std::string& nid, const ojson& n) {
         }
         c.npcs.push_back(std::move(d));
     }
-    c.m_npcs.push_back({{"id", nid}, {"fullId", c.mod->id + ":" + nid}, {"template", tname}, {"guid", guid_text(guid)}, {"clone", clone},
-                        {"npcId", hex32(npc_id)}, {"roster", native_roster}, {"unlock", hex32(unlock_id)},
-                        {"place", n.value("place", ojson())}, {"dialogue", dialogue ? c.mod->id + ":" + dlg : std::string()},
-                        {"summonItem", native_roster && n["roster"].contains("summonItem") && n["roster"]["summonItem"].is_object()
-                                           ? n["roster"]["summonItem"].value("guid", "") : std::string()}});
+    ojson entry = {{"id", nid}, {"fullId", c.mod->id + ":" + nid}, {"template", tname}, {"guid", guid_text(guid)}, {"clone", clone},
+                   {"npcId", hex32(npc_id)}, {"roster", native_roster}, {"unlock", hex32(unlock_id)},
+                   {"place", n.value("place", ojson())}, {"dialogue", dialogue ? c.mod->id + ":" + dlg : std::string()},
+                   {"summonItem", native_roster && n["roster"].contains("summonItem") && n["roster"]["summonItem"].is_object()
+                                      ? n["roster"]["summonItem"].value("guid", "") : std::string()}};
+    if (has_workshop) entry["workshop"] = hex32(workshop_id);
+    if (workshop_label_tag) entry["workshopLabel"] = hex32(workshop_label_tag);
+    c.m_npcs.push_back(std::move(entry));
 }
 
 bool read_required(const GameData& g, const char* guid_text_, uint32_t type, const uint8_t** p, size_t* n, std::string* err) {

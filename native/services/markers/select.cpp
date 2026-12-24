@@ -34,9 +34,15 @@ uint32_t ineligible(const View& v, const Candidate& c, uint32_t s, double d2) {
 
 }  // namespace
 
-void admit(const View& v, const std::vector<Candidate>& rows, std::vector<Admitted>* out, std::vector<uint32_t> order[3]) {
+void admit(const View& v, const std::vector<Candidate>& rows, std::vector<Admitted>* out, std::vector<uint32_t> order[3],
+           uint32_t* compass_hidden) {
+    if (compass_hidden) *compass_hidden = 0;
     out->assign(rows.size(), Admitted{});
     std::vector<uint32_t> eligible[3];
+    uint32_t hidden = 0;
+    const auto compass_exempt = [&](const Candidate& c) {
+        return v.compass_has_keep_priority && c.priority >= v.compass_keep_priority;
+    };
     for (uint32_t i = 0; i < rows.size(); ++i) {
         const Candidate& c = rows[i];
         Admitted& a = (*out)[i];
@@ -50,7 +56,15 @@ void admit(const View& v, const std::vector<Candidate>& rows, std::vector<Admitt
         for (uint32_t s = 0; s < 3; ++s) {
             if (!(c.requested & kSurfaceBit[s])) continue;
             a.reason[s] = ineligible(v, c, s, a.d2);
-            if (a.reason[s] == KILN_MARKER_READY) eligible[s].push_back(i);
+            if (a.reason[s] == KILN_MARKER_READY) {
+                if (s == kSurfCompass && v.compass_has_max_distance && !compass_exempt(c) &&
+                    a.d2 > static_cast<double>(v.compass_max_distance) * v.compass_max_distance) {
+                    a.reason[s] = KILN_MARKER_OUT_OF_RANGE;
+                    ++hidden;
+                    continue;
+                }
+                eligible[s].push_back(i);
+            }
         }
     }
     const auto better = [&](uint32_t l, uint32_t r) {
@@ -69,8 +83,22 @@ void admit(const View& v, const std::vector<Candidate>& rows, std::vector<Admitt
         const uint32_t budget = s == kSurfMap ? kMapBudget : s == kSurfCompass ? kCompassBudget : kWorldBudget;
         const uint32_t room = s == kSurfMap ? std::min(budget, v.map_room) : budget;
         order[s].clear();
+        uint32_t non_exempt_kept = 0;
         for (uint32_t rank = 0; rank < e.size(); ++rank) {
             Admitted& a = (*out)[e[rank]];
+            if (s == kSurfCompass) {
+                const bool exempt = compass_exempt(rows[e[rank]]);
+                const bool within_limit = !v.compass_has_max_count || exempt || non_exempt_kept < v.compass_max_count;
+                if (order[s].size() < room && within_limit) {
+                    a.after |= kSurfaceBit[s];
+                    order[s].push_back(e[rank]);
+                    if (!exempt) ++non_exempt_kept;
+                } else {
+                    a.reason[s] = KILN_MARKER_SURFACE_BUDGET;
+                    if (!within_limit) ++hidden;
+                }
+                continue;
+            }
             if (rank < room) {
                 a.after |= kSurfaceBit[s];
                 order[s].push_back(e[rank]);
@@ -80,6 +108,7 @@ void admit(const View& v, const std::vector<Candidate>& rows, std::vector<Admitt
             }
         }
     }
+    if (compass_hidden) *compass_hidden = hidden;
     // The map's admitted rows go into the game's list in their slot order (select.h): no priority, no distance.
     const auto slot = [&](uint32_t l, uint32_t r) {
         const Candidate &a = rows[l], &b = rows[r];

@@ -118,4 +118,5 @@ pub struct KilnUiChromeApi {
     pub push_classic: Option<unsafe extern "C" fn(u32)>,
     pub toasts_avoiding: Option<unsafe extern "C" fn(*mut KilnUiChromeToast, u32, *const KilnUiRect, u32) -> u32>,
     pub hud_layout: Option<unsafe extern "C" fn(u32, *const KilnUiChromeLine, u32, *mut KilnUiChromeHudLayout)>,
+    pub hud_layout_avoiding: Option<unsafe extern "C" fn(u32, *const KilnUiChromeLine, u32, *mut KilnUiChromeHudLayout, *const KilnUiRect, u32)>,
 }

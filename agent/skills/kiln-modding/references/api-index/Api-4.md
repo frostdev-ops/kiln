@@ -4,6 +4,7 @@
 - `Context { get; } -> ModContext` — The mod's view of Kiln.
 - `Log { get; } -> Logger` — Shortcut for `Context.Log`.
 - `virtual OnBoot(BootContext boot) -> void` `0.2.3` — The mod's boot phase (its kiln.mod.json says `"boot": true` or `"required"`): called once per process, on the boot...
+- `virtual OnGameTree(GameTreeContext context) -> void` `1.0.0` — Called once per process right after the game's base `SkillTreeResource` (including changes from ShroudForge, EML, or...
 - `virtual OnLoad() -> void` — Called once after the mod is loaded.
 - `virtual OnRegistry(RegistryContext context) -> void` `1.0.0` — Authors registry edits at the declared points (default: GameStart).
 - `virtual OnUnload() -> void` — Called once before the mod is unloaded (server shutdown, reload, unload of a dependency, or disable).
@@ -110,6 +111,9 @@
 - `Subscribe<T>(LibraryNotice<T> key, Action<T> observer, PointOrder? order = null) -> LibrarySubscription` — Listen for a declared provider's facts.
 - `World { get; } -> LibraryWorld` — Capture a token for this owner and current role.
 
+## ModLoader `1.0.0` — Which mod loader runs a mod Kiln knows about.
+enum: Unknown, Kiln, Native, Plugin, Emf, Eml, ShroudForge, Set, Greeneye, Flame, Shroudtopia, Enshwick, ShroudLink, Ember, DllMod
+
 ## ModLocale — A mod's strings in the languages it ships: one JSON file per language in `locales/` beside `kiln.mod.json` (`en.json`, `de.json`, `pt-BR.json`).
 - `Directory { get; } -> string` — The `locales` folder (it need not exist).
 - `const Fallback = "en" -> string` — The language every other falls back to.
@@ -148,8 +152,12 @@
 - `const ApiVersion = "1.0.0" -> string` — The Kiln mod API version this Kiln implements; a manifest's `apiVersion` is checked against it.
 - `static BootState(string modId) -> BootModReport` `0.2.3` — A mod's part in this process's boot generation (Mod.OnBoot, chapter 08): its state, its committed definitions...
 - `static Current { get; } -> ModEntry?` — The mod whose code is running on this thread (null outside mod code).
+- `static FindKnown(string id, ModLoader? loader = null) -> KnownModInfo?` `1.0.0` — Finds a mod Kiln sees across any loader (or restricted to `loader`).
 - `static Get(string id) -> ModEntry?` — The mod with `id`, loaded or not; null when Kiln never saw it.
+- `static IsEnabled(string id, ModLoader? loader = null) -> bool` `1.0.0` — True when a mod with `id` (optionally for `loader`) is installed and switched on for this process.
+- `static IsInstalled(string id, ModLoader? loader = null) -> bool` `1.0.0` — True when a mod with `id` (optionally for `loader`) is installed on disk, whether switched on or off.
 - `static IsLoaded(string id) -> bool` — True when the mod with this id is loaded.
+- `static Known { get; } -> IReadOnlyList<KnownModInfo>` `1.0.0` — Every mod Kiln sees across every loader (Kiln, native, plugins, EMF, EML, ShroudForge, SET, Greeneye, Flame...
 - `static Load(string folder, Action<ModOperationResult> done) -> void` — Callback forms for code without a synchronization context (services, chat commands): the operation runs at the start...
 - `static LoadAsync(string folder) -> Task<ModOperationResult>` — Loads a mod folder or `.kiln` filename beneath `kiln/mods/` at the start of the next step.
 - `static Reload(string id, Action<ModOperationResult> done) -> void` — Callback forms for code without a synchronization context (services, chat commands): the operation runs at the start...
@@ -159,6 +167,7 @@
 - `static Side { get; } -> ModSide` — The side this process runs as (from the core: dedicated server or client).
 - `static Unload(string id, Action<ModOperationResult> done) -> void` — Callback forms for code without a synchronization context (services, chat commands): the operation runs at the start...
 - `static UnloadAsync(string id) -> Task<ModOperationResult>` — Unloads a mod (and its dependents) at the start of the next step.
+- `static VersionOf(string id, ModLoader? loader = null) -> string?` `1.0.0` — The declared version of `id` (optionally for `loader`), or null when the mod is not known or declares no version.
 
 ## ModSide — Where a mod runs.
 enum: Server, Client, Both

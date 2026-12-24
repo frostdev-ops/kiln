@@ -115,6 +115,7 @@ internal static unsafe class UiBackdrop
     private static ModConfig<BackdropSettings>? _config;
     private static ulong _owner;
     private static uint _asked;
+    private static bool _equipment;
 
     /// <summary>kiln.screen's table with the backdrop's slots, or null (a dedicated server, kiln.screen off by its config, an older
     /// Kiln).</summary>
@@ -190,14 +191,33 @@ internal static unsafe class UiBackdrop
         return r;
     }
 
+    // The two colour multipliers compound in linear light. Keep the blur kernel, exposure
+    // levelling and highlight roll-off, with one modest neutral attenuation instead.
+    internal static Request EquipmentLook(uint mode)
+    {
+        var r = Defaults(mode);
+        r.Saturation = .94f;
+        r.Tint[3] = 0;
+        r.Darken[0] = r.Darken[1] = r.Darken[2] = 0;
+        r.Darken[3] = .10f;
+        r.Vignette[0] = r.Vignette[1] = r.Vignette[2] = 20 / 255f;
+        r.Vignette[3] = .13f;
+        r.VignetteRadius = .42f;
+        r.VignetteSoftness = .58f;
+        return r;
+    }
+
     /// <summary>Render thread, once a Kiln.Ui frame before anything is drawn. <paramref name="wanted"/>: Kiln's menu over the game, or
     /// what <see cref="Wanted"/> says. Asks kiln.screen for the backdrop (again when the setting changes) or lets go of it, and sets
     /// <see cref="FlatDim"/> and <see cref="MenuDim"/>.</summary>
-    internal static void Frame(bool wanted)
+    internal static void Frame(bool wanted) =>
+        Frame(wanted, wanted && EquipmentManager.Capturing && !EquipmentOverlayVisit.Active);
+
+    internal static void Frame(bool wanted, bool equipment)
     {
         try
         {
-            Ask(wanted);
+            Ask(wanted, equipment);
         }
         catch (Exception e)
         {
@@ -207,7 +227,7 @@ internal static unsafe class UiBackdrop
         }
     }
 
-    private static void Ask(bool wanted)
+    private static void Ask(bool wanted, bool equipment)
     {
         Start();
         var setting = Setting;
@@ -218,7 +238,8 @@ internal static unsafe class UiBackdrop
             var t = T;
             if (t != null)
             {
-                if (mode != _asked)
+                // Shell -> Equipment -> shell can keep the same owner and blur mode throughout.
+                if (mode != _asked || equipment != _equipment)
                 {
                     var was = _asked;
                     int rc;
@@ -228,12 +249,13 @@ internal static unsafe class UiBackdrop
                     }
                     else
                     {
-                        var r = Defaults(mode);
+                        var r = equipment ? EquipmentLook(mode) : Defaults(mode);
                         rc = t->Backdrop(Owner, &r);
                     }
                     // refused (kiln.screen off or unable here): Kiln dims itself, and asks again next frame. Let go: nothing is asked
                     // any more, whatever it answered
                     Volatile.Write(ref _asked, mode != None && rc == 0 ? mode : None);
+                    _equipment = _asked != None && equipment;
                     if ((was == None) != (_asked == None)) UiEngine.Recount();  // the overlay's demand: Holding
                 }
                 if (_asked != None)
@@ -288,6 +310,7 @@ internal static unsafe class UiBackdrop
         _table = null;
         _looked = 0;
         _asked = None;
+        _equipment = false;
         _owner = 0;
         FlatDim = MenuDim = false;
     }

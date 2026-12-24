@@ -325,6 +325,8 @@ const FieldRow kFieldRows[] = {
     {kPartTemplates, "keen::ecs::LocaTagComponent", "locaTag", kRef, &Layout::loca_tag},
     {kPartTemplates, "keen::ecs::Crafting", "workshop", kRef, &Layout::craft_workshop},
     {kPartTemplates, "keen::ecs::Crafting", "workshopId", kWord, &Layout::craft_workshop_id},
+    {kPartTemplates, "keen::ecs::CraftingInteraction", "workshop", kRef, &Layout::craft_interact_workshop},
+    {kPartTemplates, "keen::ecs::CraftingInteraction", "workshopId", kWord, &Layout::craft_interact_workshop_id},
     {kPartTemplates, "keen::ecs::MapMarker", "markerId", kRef, &Layout::marker_id},
     {kPartTemplates, "keen::ecs::RuntimeMapMarkerUnlockRequirements", "hintStateQuery", kQueryData, &Layout::req_hint},
     {kPartTemplates, "keen::ecs::RuntimeMapMarkerUnlockRequirements", "visibleStateQuery", kQueryData, &Layout::req_visible},
@@ -943,10 +945,8 @@ bool rebuild_npcs(const uint8_t* res, size_t len, const std::vector<NpcDef>& npc
         e[L.npc_assistant] = d.assistant ? 1 : 0;
         if (d.has_roaming) wrf(e + L.npc_roaming, d.roaming);
         put_query(L, e + L.npc_unlock, d.unlock);
-        if (d.has_workshop) {
-            wr32(e + L.npc_workshop, d.workshop_id);
-            if (d.workshop_label) wr32(e + L.npc_workshop_label, d.workshop_label);
-        }
+        if (d.has_workshop) wr32(e + L.npc_workshop, d.workshop_id);
+        if (d.workshop_label) wr32(e + L.npc_workshop_label, d.workshop_label);
         wr32(e + L.npc_item, d.item_id);
         std::memcpy(e + L.npc_item_ref, d.item_ref.b, sizeof d.item_ref.b);
         if (!d.debug_name.empty()) {
@@ -1089,10 +1089,27 @@ bool edit_template(const uint8_t* res, size_t len, const TemplateEdit& t, Bytes*
         std::memcpy(b.data() + c + L.loca_tag, t.loca_tag.b, sizeof t.loca_tag.b);
     }
     if (t.has_workshop) {
-        const size_t c = comp(kCompCrafting, "Crafting", std::max<size_t>(L.craft_workshop + sizeof(Guid), L.craft_workshop_id + sizeof(uint32_t)));
-        if (!c) return false;
-        if (!t.workshop_ref.zero()) std::memcpy(b.data() + c + L.craft_workshop, t.workshop_ref.b, sizeof t.workshop_ref.b);
-        wr32(b.data() + c + L.craft_workshop_id, t.workshop_id);
+        const size_t need_craft = std::max<size_t>(L.craft_workshop + sizeof(Guid), L.craft_workshop_id + sizeof(uint32_t));
+        const size_t need_inter =
+            std::max<size_t>(L.craft_interact_workshop + sizeof(Guid), L.craft_interact_workshop_id + sizeof(uint32_t));
+        uint32_t craft_size = 0, inter_size = 0;
+        const size_t craft = template_component(b.data(), b.size(), kCompCrafting, &craft_size);
+        const size_t inter = template_component(b.data(), b.size(), kCompCraftingInteraction, &inter_size);
+        bool edited = false;
+        if (craft && craft_size >= need_craft && craft + need_craft <= b.size()) {
+            if (!t.workshop_ref.zero()) std::memcpy(b.data() + craft + L.craft_workshop, t.workshop_ref.b, sizeof t.workshop_ref.b);
+            wr32(b.data() + craft + L.craft_workshop_id, t.workshop_id);
+            edited = true;
+        }
+        if (inter && inter_size >= need_inter && inter + need_inter <= b.size()) {
+            if (!t.workshop_ref.zero()) std::memcpy(b.data() + inter + L.craft_interact_workshop, t.workshop_ref.b, sizeof t.workshop_ref.b);
+            wr32(b.data() + inter + L.craft_interact_workshop_id, t.workshop_id);
+            edited = true;
+        }
+        if (!edited) {
+            *err = "the template has no Crafting or CraftingInteraction component";
+            return false;
+        }
     }
     if (t.has_marker) {
         const size_t c = comp(kCompMapMarker, "MapMarker", L.marker_id + sizeof(Guid));

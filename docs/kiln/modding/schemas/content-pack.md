@@ -335,14 +335,16 @@ A new recipe: base (a recipe to copy) and/or station (hand, 0x<workshop id>, or 
 | `menu` | [hexId](#hexid) |  | The workshop ("0x<workshop id>") whose crafting menu lists the recipe, when that is not its own station's. At a "workshop:<guid>" station a player's game gives that workshop a menu of its own, listing only its recipes under this menu's tabs. Names a **workshops** entry (checked against the catalog). |
 | `menuGroup` | string |  | Since 0.2.0-dev.30.5: the tab of the game's crafting menu that lists the recipe, "0x<workshop>/<tab GUID>" (never all zeros), and optionally its subcategory ("/<subcategory GUID>"; all zeros: the tab's first); its workshop must be the menu the recipe shows in. A menu without that tab lists it where Kiln's own rules put it, with a warning on the definition. |
 | `name` | [itemName](#itemname) | yes |  |
+| `npcWorkshop` | boolean |  | With a "workshop:<guid>" station only (since 1.0): marks the client WorkshopResource as an NPC workshop (isNpc = 1), so craftsman-missing text and NPC unlock checks apply. |
 | `outputs` | array of [definitionStack](#definitionstack) | yes | min items 1 max items 32 |
 | `placeholder` |  |  | "placeholder" is written by Kiln for missing content Kiln warns (not refused). |
 | `props` | array of object |  | Crafting props the recipe needs near its station (at most 8): {"id": a CraftingPropId, "index": its place 0..63 in the mask}. max items 8 |
 | `station` | string |  | Where the recipe is crafted: "hand", a workshop ("0x<workshop id>"), a workshop of the mod's own ("workshop:<guid>", new if nothing has it yet) or a recipe whose station to use (its name or GUID). min length 1 |
-| `stationItem` | string |  | With a "workshop:<guid>" station only: the item that places its station; a player's game names the workshop after it (the title over the station's recipe list). min length 1 Names a **items** entry (checked against the catalog). |
+| `stationItem` | string |  | With a "workshop:<guid>" station only: the item that places its station or summons its villager; a player's game names the workshop after it unless workshopNameTag is set. min length 1 Names a **items** entry (checked against the catalog). |
 | `trackCrafted` | boolean |  | Since 0.2.0-dev.30.5: true keeps the game's "crafted once" completion query on the recipe's own id instead of clearing it (default false); the player knowledge of that id comes from a Kiln.Blocks KnowledgeBlock. |
 | `unlock` | `"always"` \| `"base"` |  | always (default): no knowledge requirement. The game lists such a recipe in the crafting menu only after the character has picked up one of its ingredients in that world (the game's rule for recipes without a requirement). base: the base recipe's requirement. |
 | `water` | integer |  | Water charges a craft (RecipeInfo.waterCharges; 1 charge = 64 water units), as the recipe screen's Water row shows it. A station with a tank (Seedbed, Oven, Cooking Station, Laboratory, Coffee Brewer, Beehive) takes it from its own tank at the start of each craft; a crafting menu (hand, Workbench, Kitchen, NPCs) from the crafter and the base's wells and barrels. Default: the base recipe's water, none for a recipe with only a station. kiln lint KL408 warns at a station without a tank or above its tank. min 0 max 1023 |
+| `workshopNameTag` | [hexId](#hexid) |  | With a "workshop:<guid>" station only (since 1.0): LocaTagId written into WorkshopResource.name, overriding the default title taken from stationItem (used for a villager's profession label). |
 
 ## recipeRule
 

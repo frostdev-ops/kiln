@@ -257,3 +257,54 @@ static Kiln.ConfigPreview.operator ==(Kiln.ConfigPreview? left, Kiln.ConfigPrevi
 ~override Kiln.RegistryWorld.Equals(object obj) -> bool
 *REMOVED*~[KILNX031]override Kiln.RegistryWorld.ToString() -> string
 ~override Kiln.RegistryWorld.ToString() -> string
+Kiln.KnownModInfo
+Kiln.KnownModInfo.<Clone>$() -> Kiln.KnownModInfo!
+Kiln.KnownModInfo.Aliases.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Kiln.KnownModInfo.Aliases.init -> void
+Kiln.KnownModInfo.DisplayName.get -> string!
+Kiln.KnownModInfo.DisplayName.init -> void
+Kiln.KnownModInfo.Equals(Kiln.KnownModInfo? other) -> bool
+Kiln.KnownModInfo.Id.get -> string!
+Kiln.KnownModInfo.Id.init -> void
+Kiln.KnownModInfo.IsEnabled.get -> bool
+Kiln.KnownModInfo.IsEnabled.init -> void
+Kiln.KnownModInfo.IsInstalled.get -> bool
+Kiln.KnownModInfo.IsInstalled.init -> void
+Kiln.KnownModInfo.KnownModInfo() -> void
+Kiln.KnownModInfo.Loader.get -> Kiln.ModLoader
+Kiln.KnownModInfo.Loader.init -> void
+Kiln.KnownModInfo.LoaderName.get -> string!
+Kiln.KnownModInfo.LoaderName.init -> void
+Kiln.KnownModInfo.Version.get -> string!
+Kiln.KnownModInfo.Version.init -> void
+Kiln.ModLoader
+Kiln.ModLoader.DllMod = 14 -> Kiln.ModLoader
+Kiln.ModLoader.Ember = 13 -> Kiln.ModLoader
+Kiln.ModLoader.Emf = 4 -> Kiln.ModLoader
+Kiln.ModLoader.Eml = 5 -> Kiln.ModLoader
+Kiln.ModLoader.Enshwick = 11 -> Kiln.ModLoader
+Kiln.ModLoader.Flame = 9 -> Kiln.ModLoader
+Kiln.ModLoader.Greeneye = 8 -> Kiln.ModLoader
+Kiln.ModLoader.Kiln = 1 -> Kiln.ModLoader
+Kiln.ModLoader.Native = 2 -> Kiln.ModLoader
+Kiln.ModLoader.Plugin = 3 -> Kiln.ModLoader
+Kiln.ModLoader.Set = 7 -> Kiln.ModLoader
+Kiln.ModLoader.ShroudForge = 6 -> Kiln.ModLoader
+Kiln.ModLoader.ShroudLink = 12 -> Kiln.ModLoader
+Kiln.ModLoader.Shroudtopia = 10 -> Kiln.ModLoader
+Kiln.ModLoader.Unknown = 0 -> Kiln.ModLoader
+override Kiln.KnownModInfo.Equals(object? obj) -> bool
+override Kiln.KnownModInfo.GetHashCode() -> int
+override Kiln.KnownModInfo.ToString() -> string!
+static Kiln.KnownModInfo.operator !=(Kiln.KnownModInfo? left, Kiln.KnownModInfo? right) -> bool
+static Kiln.KnownModInfo.operator ==(Kiln.KnownModInfo? left, Kiln.KnownModInfo? right) -> bool
+static Kiln.Mods.FindKnown(string! id, Kiln.ModLoader? loader = null) -> Kiln.KnownModInfo?
+static Kiln.Mods.IsEnabled(string! id, Kiln.ModLoader? loader = null) -> bool
+static Kiln.Mods.IsInstalled(string! id, Kiln.ModLoader? loader = null) -> bool
+static Kiln.Mods.Known.get -> System.Collections.Generic.IReadOnlyList<Kiln.KnownModInfo!>!
+static Kiln.Mods.VersionOf(string! id, Kiln.ModLoader? loader = null) -> string?
+Kiln.GameTreeContext
+Kiln.GameTreeContext.ModId.get -> string!
+Kiln.GameTreeContext.Open.get -> bool
+Kiln.GameTreeContext.Side.get -> Kiln.ModSide
+virtual Kiln.Mod.OnGameTree(Kiln.GameTreeContext! context) -> void

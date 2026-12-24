@@ -1064,6 +1064,8 @@ struct Def {
     std::string guid_s, name, base, station;
     uint32_t menu_workshop = 0;  // recipes: "menu": the workshop whose crafting menu lists it, when that is not its own
     std::string station_item;    // recipes at a workshop of a mod's own: "stationItem", the item that places its station (its name titles the workshop)
+    bool npc_workshop = false;   // recipes at a workshop of a mod's own: "npcWorkshop", marks WorkshopResource.isNpc = 1
+    uint32_t workshop_name_tag = 0;  // recipes at a workshop of a mod's own: "workshopNameTag", LocaTagId for WorkshopResource.name
     // recipes: "menuGroup" (since 0.2.0-dev.30.5), a tab of a crafting menu the game has and a list in it: "0x<workshop>/<tab GUID>[/<list GUID>]"
     bool has_group = false;
     uint32_t group_workshop = 0;
@@ -1263,7 +1265,13 @@ struct WorldState {
     std::unordered_map<uint32_t, uint32_t> recipe_ws; // id -> workshop of the listed RecipeInfo
     std::unordered_map<uint32_t, std::vector<uint8_t>> categories;  // input category id -> GUID
     std::set<std::string> logged;                     // failures logged for this world
-    std::set<uint32_t> wr_done;                       // workshops of mods' own put into this world's workshop registry
+    struct WrSlot {
+        int64_t slot = -1;
+        bool npc = false;
+        uint32_t name_tag = 0;
+        uint32_t item_id = 0;
+    };
+    std::unordered_map<uint32_t, WrSlot> wr_slots;    // workshops of mods' own put into this world's workshop registry
     uint64_t steps = 0;
     bool early = false;          // bound while the game set the world up; session = the one its first step will start
     uint64_t bound_ms = 0;       // when (GetTickCount64)
@@ -2353,19 +2361,71 @@ bool wr_write(uintptr_t map, const MapView& m, int64_t slot, uint32_t key, const
     }
 }
 
-// Puts workshop `wid` of recipe `d` ("workshop:<guid>", with "menu") into `world`'s workshop registry. Once per workshop and world session.
+bool wr_update(const MapView& m, int64_t slot, const uint8_t* rec, uint32_t size) {
+    __try {
+        std::memcpy(m.values + slot * size, rec, size);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+// Puts workshop `wid` of recipe `d` ("workshop:<guid>", with "menu") into `world`'s workshop registry, or refreshes a
+// Kiln-owned slot (e.g. on reload or when stationItem / npcWorkshop / workshopNameTag arrives later).
 void wr_add(WorldState& ws, uint32_t kind, uintptr_t world, uint32_t wid, const Def& d) {
     static const bool on_server = path_exists(data_dir() + "\\content\\workshops-on-server");
     if (kind != KILN_WORLD_CLIENT && !(kind == KILN_WORLD_SERVER && on_server)) return;
-    if (!wid || !d.menu_workshop || !ws.wr_done.insert(wid).second) return;
+    if (!wid || !d.menu_workshop) return;
+    const auto prev = ws.wr_slots.find(wid);
+    if (prev != ws.wr_slots.end()) {
+        const bool want_npc = prev->second.npc || d.npc_workshop;
+        const bool want_tag = d.workshop_name_tag != 0 && d.workshop_name_tag != prev->second.name_tag;
+        NameRec item{};
+        const bool has_item = !d.station_item.empty() && resolve_item(ws, d.station_item, &item) && item.info;
+        const bool want_item = has_item && item.id != prev->second.item_id;
+        if (want_npc == prev->second.npc && !want_tag && !want_item) return;
+        wr_layout();
+        if (!WR.ok) return;
+        const uintptr_t reg = g_api->singleton(world, KilnStr{"workshop::WorkshopRegistry", 26});
+        MapView m;
+        if (!reg || !map_count(reg + kWrMap) || !wr_view(reg, &m)) return;
+        bool found = false;
+        const int64_t slot = map_slot(m, wid, &found);
+        if (slot < 0 || !found) return;
+        std::vector<uint8_t> rec(WR.size, 0);
+        if (!rd(reinterpret_cast<uintptr_t>(m.values) + static_cast<uintptr_t>(slot) * WR.size, rec.data(), WR.size)) return;
+        rec[WR.npc] = want_npc ? 1 : 0;
+        uint32_t new_tag = prev->second.name_tag;
+        uint32_t new_item = prev->second.item_id;
+        if (want_item) {
+            if (new_tag == 0 && d.workshop_name_tag == 0) {
+                uint8_t tag[16] = {}, zero[16] = {};
+                if (rd(item.info + L.i_name, tag, 16) && std::memcmp(tag, zero, 16) != 0) {
+                    const uint32_t name = fnv1a(tag, 16);
+                    std::memcpy(rec.data() + WR.name, &name, 4);
+                }
+            }
+            std::memcpy(rec.data() + WR.item, &item.id, 4);
+            std::memcpy(rec.data() + WR.item_ref, item.guid, 16);
+            new_item = item.id;
+        }
+        if (d.workshop_name_tag != 0) {
+            std::memcpy(rec.data() + WR.name, &d.workshop_name_tag, 4);
+            new_tag = d.workshop_name_tag;
+        }
+        if (wr_update(m, slot, rec.data(), WR.size)) {
+            prev->second.slot = slot;
+            prev->second.npc = want_npc;
+            prev->second.name_tag = new_tag;
+            prev->second.item_id = new_item;
+        }
+        return;
+    }
     wr_layout();
     if (!WR.ok) return;
     const uintptr_t reg = g_api->singleton(world, KilnStr{"workshop::WorkshopRegistry", 26});
     MapView m;
-    if (!reg || !map_count(reg + kWrMap)) {
-        ws.wr_done.erase(wid);  // not loaded yet: the next listing tries again
-        return;
-    }
+    if (!reg || !map_count(reg + kWrMap)) return;  // not loaded yet: the next listing tries again
     if (!wr_view(reg, &m)) {
         if (ws.logged.insert("workshop registry").second)
             LOGW("new content: the %s world's workshop registry (%p) is not as expected: workshops of mods' own get no title", wname(kind),
@@ -2394,9 +2454,10 @@ void wr_add(WorldState& ws, uint32_t kind, uintptr_t world, uint32_t wid, const 
         return;
     std::memcpy(rec + WR.guid, g, 16);
     std::memcpy(rec + WR.id, &wid, 4);
-    rec[WR.npc] = 0;
+    rec[WR.npc] = d.npc_workshop ? 1 : 0;
     rec[WR.journal] = 1;  // the journal's pages are the game's workshops
     std::string named = "its menu's workshop";
+    uint32_t item_id = 0;
     NameRec item{};
     if (!d.station_item.empty() && resolve_item(ws, d.station_item, &item) && item.info) {
         uint8_t tag[16] = {}, zero[16] = {};
@@ -2407,13 +2468,22 @@ void wr_add(WorldState& ws, uint32_t kind, uintptr_t world, uint32_t wid, const 
         }
         std::memcpy(rec + WR.item, &item.id, 4);
         std::memcpy(rec + WR.item_ref, item.guid, 16);
+        item_id = item.id;
+    }
+    if (d.workshop_name_tag != 0) {
+        std::memcpy(rec + WR.name, &d.workshop_name_tag, 4);
+        char tb[24];
+        std::snprintf(tb, sizeof tb, "tag 0x%08x", d.workshop_name_tag);
+        named = tb;
     }
     if (!wr_write(reg + kWrMap, m, s, wid, rec, WR.size)) {
         LOGW("new content: workshop 0x%08x: the %s world's workshop registry write faulted", wid, wname(kind));
         return;
     }
-    LOGI("new content: workshop 0x%08x (%s) is new in the %s world's workshop registry (%u of %llu), named after %s", wid,
-         d.station.c_str() + 9, wname(kind), m.count + 1, static_cast<unsigned long long>(m.cap), named.c_str());
+    ws.wr_slots[wid] = WorldState::WrSlot{s, d.npc_workshop, d.workshop_name_tag, item_id};
+    LOGI("new content: %sworkshop 0x%08x (%s) is new in the %s world's workshop registry (%u of %llu), named after %s",
+         d.npc_workshop ? "NPC " : "", wid, d.station.c_str() + 9, wname(kind), m.count + 1, static_cast<unsigned long long>(m.cap),
+         named.c_str());
 }
 
 std::atomic<bool> g_any_kitbash_retry{false};  // lock-free hint so retry_kitbash skips store_mutex when idle
@@ -2725,6 +2795,8 @@ bool sync_world_pass(uint32_t kind, uintptr_t world, bool* did_work, bool try_on
                 ws.listed[d.id] = info;
                 ws.recipe_ws[d.id] = wid;
                 ++listed;
+            } else if (want && d.station.rfind("workshop:", 0) == 0 && !ws.wr_slots.count(wid)) {
+                wr_add(ws, kind, world, wid, d);
             }
         }
     }
@@ -4741,7 +4813,7 @@ int32_t shown_workshop(int32_t workshop, bool say) {
     const codefront::Look look;  // gate-writes-loops (F5): the menu hook reads definitions only; Post lands what waits
     std::lock_guard lock(store_mutex());
     for (const DefPtr& d : g_defs) {
-        if (d->kind != KILN_CONTENT_RECIPES || !d->menu_workshop || d->station.rfind("workshop:", 0) != 0) continue;
+        if (d->kind != KILN_CONTENT_RECIPES || d->orphan || !d->menu_workshop || d->station.rfind("workshop:", 0) != 0) continue;
         uint8_t g[16];
         if (guid_parse(lower(d->station.substr(9)), g) && fnv1a(g, 16) == static_cast<uint32_t>(workshop)) {
             static std::set<int32_t> said;
@@ -8274,6 +8346,22 @@ KilnResult nc_define(KilnOwner owner, uint32_t kind, const std::string& text, bo
         d->station_item = str_of(j, "stationItem");
         if (!d->station_item.empty() && d->station.rfind("workshop:", 0) != 0)
             return fail("\"stationItem\" names the item that places a workshop of a mod's own: the recipe's \"station\" is \"workshop:<guid>\"");
+        if (j.contains("npcWorkshop")) {
+            if (!j["npcWorkshop"].is_boolean()) return fail("\"npcWorkshop\" must be true or false");
+            d->npc_workshop = j["npcWorkshop"].get<bool>();
+            if (d->npc_workshop && d->station.rfind("workshop:", 0) != 0)
+                return fail("\"npcWorkshop\" marks a workshop of a mod's own: the recipe's \"station\" is \"workshop:<guid>\"");
+        }
+        if (j.contains("workshopNameTag")) {
+            const std::string tag = str_of(j, "workshopNameTag");
+            if (tag.size() < 3 || tag.size() > 10 || tag[0] != '0' || (tag[1] != 'x' && tag[1] != 'X') ||
+                tag.find_first_not_of("0123456789abcdefABCDEF", 2) != std::string::npos)
+                return fail("\"workshopNameTag\" must be a LocaTagId (\"0x...\")");
+            d->workshop_name_tag = static_cast<uint32_t>(std::strtoul(tag.c_str() + 2, nullptr, 16));
+            if (!d->workshop_name_tag) return fail("\"workshopNameTag\" must not be 0");
+            if (d->station.rfind("workshop:", 0) != 0)
+                return fail("\"workshopNameTag\" names a workshop of a mod's own: the recipe's \"station\" is \"workshop:<guid>\"");
+        }
         if (j.contains("trackCrafted")) {
             if (!j["trackCrafted"].is_boolean()) return fail("\"trackCrafted\" must be true or false");
             d->track_crafted = j["trackCrafted"].get<bool>();

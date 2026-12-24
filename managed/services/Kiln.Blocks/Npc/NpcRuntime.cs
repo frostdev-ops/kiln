@@ -522,8 +522,64 @@ public sealed class NpcHandle : BlockHandle<NpcBlock>
     /// <summary>The NPC's name as players read it, in English (<see cref="NpcBlock.Name"/>).</summary>
     public string DisplayName => Block.Name;
 
+    /// <summary>True when this villager was defined with a crafting workshop of its own (<see cref="RosterBlock.OwnWorkshop"/>). Since 1.0.</summary>
+    public bool HasOwnWorkshop { get; internal init; }
+
+    /// <summary>The workshop id this villager runs (FNV-1a of <see cref="WorkshopGuid"/> when <see cref="HasOwnWorkshop"/>,
+    /// else its explicit or body workshop id; 0 when none). Matches <see cref="KnowledgeNpc.Workshop"/>. Since 1.0.</summary>
+    public uint WorkshopId { get; internal init; }
+
+    /// <summary>The workshop GUID when <see cref="HasOwnWorkshop"/> is true; null otherwise. Since 1.0.</summary>
+    public Guid? WorkshopGuid { get; internal init; }
+
+    /// <summary>The authored profession / workshop label (<see cref="RosterBlock.Profession"/>), or null when not set. Since 1.0.</summary>
+    public UiText? Profession => Block.Roster?.Profession;
+
+    /// <summary>The profession label players see, never null or empty: <see cref="Profession"/> in the current language when set,
+    /// else this villager's name in that language or <see cref="DisplayName"/>. Since 1.0.</summary>
+    public string ProfessionDisplayName => ProfessionDisplayNameIn(null);
+
+    /// <summary>The profession label in <paramref name="language"/> (<c>"de-de"</c>; null or <c>""</c> for the game's text language),
+    /// never null or empty: <see cref="Profession"/> when set, else this villager's name in that language or <see cref="DisplayName"/>. Since 1.0.</summary>
+    public string ProfessionDisplayNameIn(string? language)
+    {
+        var lang = string.IsNullOrWhiteSpace(language) ? Game.Language : language;
+        if (Profession is { } p && p.For(lang) is { } s && !string.IsNullOrWhiteSpace(s)) return s;
+        if (Block.Names is { Count: > 0 } names)
+        {
+            var key = lang.Trim().Replace('_', '-').ToLowerInvariant();
+            foreach (var (k, v) in names)
+                if (k.Trim().Replace('_', '-').Equals(key, StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(v))
+                    return v;
+            var dash = key.IndexOf('-');
+            if (dash > 0)
+            {
+                var primary = key[..dash];
+                foreach (var (k, v) in names)
+                    if (k.Trim().Replace('_', '-').Equals(primary, StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(v))
+                        return v;
+            }
+        }
+        return DisplayName;
+    }
+
+    /// <summary>The <c>LocaTagId</c> written into <c>NpcResource.workshopLabel</c> (and <c>WorkshopResource.name</c> when
+    /// <see cref="HasOwnWorkshop"/>); 0 when the base body's label is kept unchanged. Since 1.0.</summary>
+    public uint WorkshopLabelTag { get; internal init; }
+
+    /// <summary>The placement preview model authored in <see cref="RosterBlock.PreviewModel"/>, or null when not set. Since 1.0.</summary>
+    public string? PreviewModel => Block.Roster?.PreviewModel;
+
     /// <summary>His fighting mind (<see cref="NpcBlock.AI"/>, <see cref="NpcBlock.Behaviour"/>) as it was compiled; null without one.</summary>
     internal VillagerMind? Mind { get; init; }
+    /// <summary>The workshop reference recipes targeting this villager use ("workshop:&lt;guid&gt;" or "0x…"); null when none.</summary>
+    internal string? Station { get; init; }
+    /// <summary>With <see cref="HasOwnWorkshop"/>: the game workshop id ("0x…") whose crafting menu tabs are borrowed.</summary>
+    internal string? Menu { get; init; }
+    /// <summary>With <see cref="HasOwnWorkshop"/>: the summon tool's debug name (used as RecipeDefinition.StationItem).</summary>
+    internal string? SummonItemName { get; init; }
+    /// <summary>With <see cref="HasOwnWorkshop"/>: the station-menu origin used by <see cref="StationMenus.DefineForNpc"/> and inline tabs.</summary>
+    internal StationMenuCompiler.Station? MenuStation { get; init; }
 }
 
 /// <summary>A creature block as the runtime knows it.</summary>

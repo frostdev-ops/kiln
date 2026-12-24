@@ -25,6 +25,10 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-r
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined \
   -I"$here/.." -I"$here/../../../core/abi" "$here/test_cost_ledger.cpp" -o "$out/test_cost_ledger"
 "$out/test_cost_ledger"
+# kiln#389: per-file when/unless condition evaluation over cross-loader mods (file_conditions.h)
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+  -I"$here/.." -I"$here/../../../core/abi" -I"$here/../../../third_party" "$here/test_file_conditions.cpp" -o "$out/test_file_conditions"
+"$out/test_file_conditions"
 "$out/test_player_scan"
 # where GameTree.GameRequest writes, per build, from the game's reflection (game_request.h, kiln#175: PlayerInput 1472 ->
 # 1480 on server 27054986 / client 27054636 / 27063612): a fake kiln.types of both layouts, then the five builds' own type

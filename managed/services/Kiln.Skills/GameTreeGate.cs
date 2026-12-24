@@ -16,7 +16,8 @@ namespace Kiln;
 
 internal static unsafe class GameTreeGate
 {
-    public const string KeyLayout = "kiln.skilltree", KeyNodes = "kiln.skilltree.nodes", KeyBridges = "kiln.skilltree.bridges";
+    public const string KeyLayout = "kiln.skilltree", KeyNodes = "kiln.skilltree.nodes", KeyBridges = "kiln.skilltree.bridges",
+        KeyPools = "kiln.skilltree.pools";
 
     private sealed record Layout(string Digest, int Nodes, string VanillaWhy);
 
@@ -73,6 +74,7 @@ internal static unsafe class GameTreeGate
         {
             [KeyLayout] = own.Digest,
             [KeyNodes] = own.Nodes.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            [KeyPools] = "1",
         };
         if (SkillsNative.BridgesActive() is { } bridges) props[KeyBridges] = bridges ? "1" : "0";
         return props;

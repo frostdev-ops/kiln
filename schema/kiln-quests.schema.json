@@ -153,7 +153,15 @@
             "comment": {},
             "unlock": { "type": "string", "minLength": 1, "description": "The knowledge that unlocks it: a name of this mod's knowledge, 0x..., or npc:<debugName>.unlock. None: always unlocked. Locked, the game destroys it." },
             "roamingRange": { "type": "number", "minimum": 0 },
-            "workshop": { "type": "string", "pattern": "^0[xX][0-9a-fA-F]+$", "description": "An existing workshop's 0x id: its stock and crafting menu. Default: the base NPC's. A new id has no menu." },
+            "workshop": {
+              "type": "string",
+              "pattern": "^(0[xX][0-9a-fA-F]{1,8}|workshop:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$",
+              "description": "An existing workshop's 0x id, or \"workshop:<guid>\" for a workshop of this villager's own (updates NpcResource.workshopId and the clone's Crafting / CraftingInteraction). Default: the base NPC's."
+            },
+            "workshopLabel": {
+              "$ref": "#/$defs/text",
+              "description": "Localized profession / workshop label (NpcResource.workshopLabel). With \"workshop:<guid>\", defaults to the NPC's own names so it does not inherit the base NPC's label. Since 1.0."
+            },
             "assistant": { "type": "boolean", "description": "isCraftingAssistant." },
             "summonItem": {
               "description": "The tool that places or moves it and sends it to a bed: an item's GUID, or an item definition (kiln.content's \"add\" entry: guid, name, base = an NPC tool item; \"refs\": {\"equipment.placedEntity\": <the clone's GUID>}). The game's Survivors list shows this item's name and description for the NPC, so a definition takes both from the NPC's names and description; say what the tool is in its caption or lore.",

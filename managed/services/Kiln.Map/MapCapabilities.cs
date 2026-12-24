@@ -45,5 +45,6 @@ internal static class MapCaps
         }
         ServiceCaps.Static(Actions, Network.Available, CapabilityReason.ServiceMissing,
             "map actions travel over kiln.net (mod networking), which is not available here", "kiln.net");
+        MenuRoutes.Refresh();  // ui.equipment_manager, once the player has switched it on
     }
 }

@@ -2,7 +2,7 @@
   <!-- Lab test for the 1.0 lane v1-assets-skipped, part B: a field a code mod edits on a resource that data rules also change
        (kiln.internal.resource_rules). One lab per server run, chosen by the lab's name (rr-lab<N>); PASS / FAIL lines and a
        final "resource-rules-test done: <n> PASS, <m> FAIL" in kiln.log. Labs: /mnt/Dongus/kiln-wave/dev33/out/v1-assets-skipped/LABS.md.
-       gate-writer/ is a second mod (built for the Gate) that lab 11 deploys beside this one. -->
+       gate-writer/ is a second mod (built for the Gate) that lab 11 deploys beside this one, second-mod/ the one of labs 13 and 14. -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
@@ -15,8 +15,8 @@
     <NoWarn>$(NoWarn);KILNX001;KILNX031;KILNX032;KILNX033</NoWarn>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Remove="gate-writer/**" />
-    <None Remove="gate-writer/**" />
+    <Compile Remove="gate-writer/**;second-mod/**" />
+    <None Remove="gate-writer/**;second-mod/**" />
     <ProjectReference Include="../../../managed/Kiln.Api/Kiln.Api.csproj" Private="false" ExcludeAssets="runtime" />
     <ProjectReference Include="../../../managed/services/Kiln.Content/Kiln.Content.csproj" Private="false" ExcludeAssets="runtime" />
     <ProjectReference Include="../../../managed/services/Kiln.Spawn/Kiln.Spawn.csproj" Private="false" ExcludeAssets="runtime" />

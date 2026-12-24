@@ -4578,7 +4578,14 @@
         "downloaded": "已下载 {name}",
         "deleteTitle": "要删除此备份吗？",
         "more": "{name} 的更多操作",
-        "failed": "备份未完成"
+        "failed": "备份未完成",
+        "reason": {
+          "scheduled": "定时",
+          "startup": "服务器启动时",
+          "shutdown": "服务器停止时",
+          "update": "更新前",
+          "import": "已导入"
+        }
       },
       "settings": {
         "title": "设置",

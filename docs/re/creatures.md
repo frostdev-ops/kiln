@@ -550,8 +550,13 @@ behind every unlock are in `docs/re/quests.md` (cited as **Q§n**).
   inspect sequences, decision weights), `ActiveNpcStateSaved` (saved: spawn position, roaming range override,
   happiness), `NpcState` (greeting sequences, turn setup, idle, `hapinessMask`, `minDistanceToPlayer`), `NpcCommon`
   (runtime: `bedId` +0x48, targets), `NpcActionSequences`, `CharacterSetup` + `NewCharacterSetup`, `Crafting {workshop,
-  workshopId}` (vendors are NPC workshops), `CraftingInteraction`, `Inventory` + `RenderEquipment`, `LocaTagComponent`,
-  `MapMarker` (18), `Shelter`/`Comfort`, `InteractionOfferRuntime` (`defaultVerbId`), `Faction Player`, `ForceSave`.
+  workshopId}`, `CraftingInteraction` (32 B: `workshop` +0x0c, `workshopId` +0x1c; copied by server `crafting_data` to
+  `ClientCraftingInteraction.workshopId` +0x0c and read by `npc_recipe_comfort_requirements`), `Inventory` + `RenderEquipment`,
+  `LocaTagComponent`, `MapMarker` (18), `Shelter`/`Comfort`, `InteractionOfferRuntime` (`defaultVerbId`), `Faction Player`, `ForceSave`.
+- `NpcResource.workshopLabel` (+0x20, `LocaTagId`) is read by three client UI paths (verified on client `27410447`):
+  crafting target label (`0xd62ca5`, via `FindNpcByNpcId`, falling back to `WorkshopResource.name` +0x18 for non-NPC stations),
+  Summoning Staff tooltip (`0xc12749`, via `FindNpcByItemId`), and Survivors list subtitle (`0xc5659e`, appending Assistant when
+  `isCraftingAssistant` +0x08 is set). **[dis client 27410447]**
 
 ### 7.2 Dialogue data **[refl] [data]**
 `ecs::NpcDialog` (template-only, 120 B): `isFlame` +0 (the Flame altar's dialogue), `dialog:
@@ -786,9 +791,11 @@ All entities were spawned 60 m from the base and destroyed; template bytes were 
   kiln.assets serves as **new** at boot (would make clones nearly free), and TemplateInfo array growth after init.
 - Health formula (attribute commands, `htkStart/End`, `BalancingTable`) for exact level → stat curves.
 - Actor `+0xBF8` bits 23, 24 and 32 (set while spawning), and which checks `0x176670`/`0x1765d0` perform.
-- Villager recruiting (`player_assign_npc`, NpcResource `itemId`), vendor stock (workshop recipes = trade lists?), and
-  whether new NPC workshops need `WorkshopRegistryResource` and UI config entries (cf. the crafting-menu config,
-  docs/re/content.md §7).
+- Villager recruiting (`player_assign_npc`, NpcResource `itemId`) and vendor stock: confirmed on client `27410447` / server
+  `27410843` that server `WorkshopRegistry::Find` (`0x942750`) has zero callers (server crafting only reads `Crafting`,
+  `CraftingInteraction`, and `RecipeRegistry`), while client UI reads `WorkshopResource` (`isNpc` +0x00, `ignoreInJournalUi` +0x01,
+  `name` +0x18, `item` +0x1c, `itemRef` +0x20) and `NpcResource.workshopLabel` (+0x20) alongside the crafting menu config
+  (docs/re/content.md §7).
 - Animation compatibility rules between sequences and graphs (state id hashes), for mixing attacks across creatures:
   abilities-research and models.
 

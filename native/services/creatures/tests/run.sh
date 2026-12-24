@@ -110,6 +110,12 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -ffunction-sections -fdata-sections
     -I"$here/stubs" -I"$here/../../../core/abi" "$here/control_target_test.cpp" \
     -o "$KILN_OUT/creatures-tests/control-target-test"
 "$KILN_OUT/creatures-tests/control-target-test"
+# make_noise & last_noise (since 1.0, kiln#425): reflected NoiseEvent emission, EntityTagContainer copy, and last heard noise readback
+g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -ffunction-sections -fdata-sections -Wl,--gc-sections \
+    -fsanitize=address,undefined -fno-sanitize-recover=all -include cstdarg \
+    -I"$here/stubs" -I"$here/../../../core/abi" "$here/noise_test.cpp" \
+    -o "$KILN_OUT/creatures-tests/noise-test"
+"$KILN_OUT/creatures-tests/noise-test"
 # The commands' queues across server worlds (since 0.2.0-dev.33.24): a command queued as a world stops is not sent in the next.
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -ffunction-sections -fdata-sections -Wl,--gc-sections \
     -fsanitize=address,undefined -fno-sanitize-recover=all -include cstdarg \

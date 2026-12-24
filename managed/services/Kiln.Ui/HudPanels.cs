@@ -50,6 +50,7 @@ public sealed class HudPanel : IDisposable
     internal HudPanelOptions Options;
     internal HudPanelLayout? Saved;
     internal HudPanelGeometry Geometry;
+    internal UiRect? Occupied;
     internal UiViewport Viewport;
     internal ulong Frame;
     internal bool Registered, Showing = true, CanDraw, PreviewDrawn;
@@ -91,6 +92,25 @@ public sealed class HudPanel : IDisposable
     public bool IsArranging => Available && Hud.IsArranging;
     /// <summary>The measured rectangle in display pixels, also available to a preview. Empty before measurement.</summary>
     public UiRect Rect { get { lock (HudPanels.Gate) return Live ? Geometry.Rect : default; } }
+    /// <summary>Optional live occupied rectangle in display pixels for a collapsible or animating panel that currently
+    /// occupies a different region than <see cref="Rect"/> (such as a compact header bar while closed or an expanding
+    /// drawer). Kiln's HUD line boxes and toasts avoid this rectangle in the same frame when set during
+    /// <see cref="RenderFrameEvent"/> or <see cref="Ui.Frame"/>, without changing the player's saved layout or editor
+    /// bounds. Set to <c>null</c> (default) to use <see cref="Rect"/>; set to <c>new UiRect(0, 0, 0, 0)</c> (zero width
+    /// or height, not <c>null</c>) to occupy no space. Since 1.0.</summary>
+    [AnyThread]
+    public UiRect? OccupiedRect
+    {
+        get { lock (HudPanels.Gate) return Live ? Occupied : null; }
+        set
+        {
+            if (value is { } r &&
+                (!float.IsFinite(r.X) || !float.IsFinite(r.Y) || !float.IsFinite(r.Width) || !float.IsFinite(r.Height) ||
+                 r.Width < 0 || r.Height < 0))
+                throw new ArgumentException("OccupiedRect must have finite coordinates and non-negative dimensions.", nameof(value));
+            lock (HudPanels.Gate) if (Live) Occupied = value;
+        }
+    }
     /// <summary>Last measured placement in window units, or null before measurement or after removal.</summary>
     public UiPlacement? Placement { get { lock (HudPanels.Gate) return Live && Geometry.Scale > 0 ? Geometry.Placement : null; } }
     /// <summary>Effective display pixels per authored unit including user scaling and fitting. Zero before measurement.</summary>

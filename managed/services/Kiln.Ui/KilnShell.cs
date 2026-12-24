@@ -650,6 +650,8 @@ internal static partial class KilnShell
     /// (menu key, code), so an unwound route can be restored on reopen.</summary>
     private static void CloseCore(double now, bool asked, bool fromBack)
     {
+        _equipmentSheet = _equipmentClick = null;
+        _equipmentGesture = default;
         Showing(null);
         Nav.Close(fromBack);
         Motion.Close(now, _t);
@@ -926,7 +928,8 @@ internal static partial class KilnShell
         var trapped = ActiveModal() is not null;
         using (Fade(ui, alpha))
         {
-            Header(ui, L, dy);
+            Header(ui, L, dy, interactive && !trapped && !_heldKeysBefore && alpha >= .999f &&
+                _lastHost == MenuHost.Standalone && _request == null && !ui.ButtonHeld(UiMouseButton.Right));
             Rail(ui, L, dy, interactive, now);
         }
         // the page: its work area moved by the open / close rise and the section change's settle
@@ -973,6 +976,21 @@ internal static partial class KilnShell
         using (Fade(ui, alpha)) (back, step) = Footer(ui, L, dy, modal is not null, interactive);
         _holdKeys = Ctx.HoldsKeys;
         if (interactive) Input(ui, now, modal is not null, back, step);
+        if (_equipmentClick is { } expected && interactive && _open && section == Nav.Section &&
+            !Ctx.HoldsKeys && modal == null && _request == null)
+        {
+            _equipmentClick = null;
+            try
+            {
+                EquipmentManager.FromShell(expected, () =>
+                {
+                    CloseNow(now, asked: true);
+                    Motion.Stop(); // no closing shell frames underneath a new input owner
+                });
+            }
+            catch (Exception e) { UiEngine.Log(LogLevel.Warn, $"Equipment entry unavailable: {e.Message}"); }
+        }
+        _equipmentClick = null;
     }
 
     // the page drawn last (null: none since the shell opened); told IKilnPage.Hidden when another takes its place or the shell
@@ -1268,7 +1286,32 @@ internal static partial class KilnShell
 
     // ---- header ----
 
-    private static void Header(UiDraw ui, in ShellLayout L, float dy)
+    private static EquipmentLauncher.Gesture _equipmentGesture;
+    private static EquipmentSheet? _equipmentSheet, _equipmentClick;
+    private static ulong _equipmentFrame;
+
+    private static float EquipmentEntry(UiDraw ui, float left, float right, float top, float bottom, bool allowed)
+    {
+        _equipmentClick = null;
+        try
+        {
+            var sheet = allowed && UiWidgets.Input.Device == UiInputDevice.KeyboardMouse
+                ? EquipmentManager.ShellSheet() : null;
+            if (sheet == null || sheet != _equipmentSheet || ui.FrameNumber != _equipmentFrame + 1)
+                _equipmentGesture = default;
+            _equipmentSheet = sheet;
+            _equipmentFrame = ui.FrameNumber;
+            if (sheet == null) return right;
+            var plan = EquipmentLauncher.DrawInStrip(ui, left, right, top, bottom, KilnText.T("equipment_manager.heading_equipment"), KilnText.T("equipment_manager.click"), false, false);
+            var pointer = ui.Pointer;
+            if (_equipmentGesture.Update(plan, pointer != null && UiNative.IsWindowHovered() == true,
+                ui.ButtonHeld(), pointer?.X ?? -1, pointer?.Y ?? -1)) _equipmentClick = sheet;
+            return plan is { } p ? p.Bounds.X - 12 * ui.Scale : right;
+        }
+        catch (Exception) { _equipmentGesture = default; _equipmentSheet = null; return right; }
+    }
+
+    private static void Header(UiDraw ui, in ShellLayout L, float dy, bool equipment)
     {
         var s = L.Scale;
         var r = L.Header;
@@ -1285,6 +1328,7 @@ internal static partial class KilnShell
         var threadX0 = x + bw + 38 * s;
         var metaX0 = Meta(ui, w - L.Inset, cy, s);
         var threadX1 = metaX0 < w - L.Inset ? metaX0 - 38 * s : w - L.Inset;
+        threadX1 = EquipmentEntry(ui, threadX0, threadX1, y0, y1, equipment);
         if (threadX1 - threadX0 > 40 * s)
         {
             ui.DrawRect(UiLayer.Window, threadX0, cy - 0.5f * s, threadX1, cy + 0.5f * s, C(UiToken.Divider, 0.6f));

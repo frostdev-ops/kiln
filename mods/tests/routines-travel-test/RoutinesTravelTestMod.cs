@@ -250,8 +250,8 @@ public sealed class RoutinesTravelTestMod : Mod
             await Steps(10);
         }
         var e = await Spawn.Entity(template, Base with { X = Base.X + dx }, 90, new SpawnOptions { Flags = SpawnFlags.NoTrack });
-        var life = Open(e);
         await Steps(60);
+        var life = Open(e);
         var actor = Villagers.Of(e) ?? throw new InvalidOperationException($"no villager for {template} ({e})");
         _actors.Add(actor.NpcId, actor);
         _lives.Add(actor.NpcId, life);

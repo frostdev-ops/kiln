@@ -710,12 +710,16 @@ void test_stale_and_teardown() {
     }
 }
 
-// A member the schema still ships unproven (rules.buildCost): the Gate refuses its write with the schema's reason before the
-// binder, so nothing reaches the game, while a read still answers. The old APIs stay independent of the Gate's requests: each
-// is one noted record under its mod (GiveSkillPoints' receipt the points the game gave), the binder's own never
+// A member marked unproven (here rules.buildCost after overriding the schema's proven mapping): the Gate refuses its write
+// with the unproven reason before the binder, so nothing reaches the game, while a read still answers. The old APIs stay
+// independent of the Gate's requests: each is one noted record under its mod (GiveSkillPoints' receipt the points the game
+// gave), the binder's own never
 void test_unproven_and_old_apis() {
     Fixture f(true, false);
     const KilnOwner m = f.mod("m"), old = f.mod("old");
+    // All 23 playerState.rules.* fields ship proven in the schema; mark rules.buildCost unproven on this fixture
+    // to verify the Gate's unproven refusal path still blocks writes while allowing reads.
+    f.g->set_mapping(gp::field("rules.buildCost"), KILN_REGISTRY_UNPROVEN, ks("use Rules.Apply"));
     const uint64_t rule = f.put(m, ref("rules.buildCost"), vf(0));
     f.turn();
     check(f.out(rule).outcome == KILN_GATE_REFUSED && has(why_of(f, rule), "gate:unproven: use Rules.Apply"),
@@ -2453,6 +2457,8 @@ void test_review3_rules_regressions() {
               "R3-7: handle 0 live entry without simulated flag does not match");
         check(gp::char_matches_player(kLive | kSim, 0u, id, 0u) && gp::char_matches_player(kLive | kSim, 0u, id, 0x40u),
               "R3-7: simulated character matches regardless of player handle");
+        check(!gp::char_matches_player(0u, 0x40u, id, 0x40u),
+              "R3-7: remembered-only record (not LIVE or SIMULATED) does not match");
         check(!gp::char_matches_player(kLive | kSim, 0x40u, zero, 0x40u),
               "R3-7: all-zero character id never matches");
     }

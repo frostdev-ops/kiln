@@ -4689,7 +4689,14 @@
         "downloaded": "{name} descargado",
         "deleteTitle": "¿Eliminar esta copia?",
         "more": "Más para {name}",
-        "failed": "La copia no terminó"
+        "failed": "La copia no terminó",
+        "reason": {
+          "scheduled": "programada",
+          "startup": "al iniciar el servidor",
+          "shutdown": "al detener el servidor",
+          "update": "antes de una actualización",
+          "import": "importada"
+        }
       },
       "settings": {
         "title": "Configuración",

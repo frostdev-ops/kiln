@@ -30,7 +30,7 @@ std::string lower(std::string s) {
 uint32_t fnv1a(const void* data, size_t n) { uint32_t h=2166136261u; for(size_t i=0;i<n;++i)h=(h^static_cast<const uint8_t*>(data)[i])*16777619u; return h; }
 bool rd(uintptr_t, void*, size_t) { return false; }
 // Kiln's near memory for visualModels' list (visual_models_noted)
-alignas(16) uint8_t test_near[1024];
+alignas(16) uint8_t test_near[16384];
 size_t test_near_used = 0;
 void* near_alloc(uintptr_t, size_t n) {
     if (n > sizeof test_near - test_near_used) return nullptr;
@@ -444,6 +444,23 @@ void visual_models_noted() {
           "two visual models: one list of the item's own in Kiln's near memory");
     check(!ko.blobs.empty() && moved_lists::in_block(self + 0x60, ko.blobs[0].data, 2 * kEquipmentModelSize),
           "that list is noted for the item's visualModels header (a view of the item's resource reads it)");
+
+    // Since 1.0: up to 256 visualModels entries (e.g. Hair combining Female/Hat/Hood with Jaw01..16 = 135 entries).
+    json many = json::array();
+    for (uint32_t i = 0; i < 135; ++i) many.push_back({{"mask", i + 1u}, {"model", "none"}});
+    KitbashOut ko_many;
+    visual_models(s, many, none, p, &ko_many, self);
+    check(ko_many.problems.empty() && ko_many.blobs.size() == 1 && ko_many.blobs[0].data && ko_many.blobs[0].count == 135,
+          "135 visual models (over old 64 cap) succeed in Kiln's near memory");
+    check(!ko_many.blobs.empty() && moved_lists::in_block(self + 0x60, ko_many.blobs[0].data, 135 * kEquipmentModelSize),
+          "135-entry list is noted for the item's visualModels header");
+
+    json too_many = json::array();
+    for (uint32_t i = 0; i < 257; ++i) too_many.push_back({{"mask", i + 1u}, {"model", "none"}});
+    KitbashOut ko_over;
+    visual_models(s, too_many, none, p, &ko_over, self);
+    check(ko_over.blobs.empty() && ko_over.problems.size() == 1 && ko_over.problems[0].find("256") != std::string::npos,
+          "257 visual models are refused with the 256 cap message");
     test_fields.clear();
 }
 

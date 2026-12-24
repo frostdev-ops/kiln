@@ -2342,6 +2342,35 @@ void negotiated_appearance_reaches_receiver() {
     kmk_test::end("link.appearance_schema_3_snapshot_delta_and_old_peer");
 }
 
+void negotiated_scale_reaches_schema_4_only() {
+    kmk_test::begin();
+    World w;
+    auto& v3 = w.client();
+    auto& v4 = w.client();
+    auto& c3 = w.net.join(&v3, 0x81, 101);
+    auto& c4 = w.net.join(&v4, 0x82, 102);
+    auto p3 = peer(0, c3.peer, kRouteNetwork, c3.entity, kKiln, c3.sgen);
+    p3.record_schema = 3;
+    auto p4 = peer(0, c4.peer, kRouteNetwork, c4.entity, kKiln, c4.sgen);
+    p4.record_schema = 4;
+    CHECK_EQ(up(*w.srv.bridge, p3), KILN_OK);
+    CHECK_EQ(up(*w.srv.bridge, p4), KILN_OK);
+    w.net.settle();
+    Spec base("big_boss", "Boss", KILN_MARKER_COMPASS | KILN_MARKER_WORLD);
+    KilnMarkerSpecEx ex{}; ex.base = *(&base); ex.base.size = sizeof ex;
+    ex.appearance = KILN_MARKER_APPEAR_DISTANCE | KILN_MARKER_APPEAR_SCALE;
+    ex.scale = 1.75f;
+    auto r = res();
+    CHECK_EQ(w.srv.server->send(5, 0, &ex.base, &r), KILN_OK);
+    CHECK(r.committed);
+    w.net.settle();
+    const auto* r4 = v4.row("big_boss");
+    CHECK(r4 && r4->rec.appearance == (KILN_MARKER_APPEAR_DISTANCE | KILN_MARKER_APPEAR_SCALE) && r4->rec.scale == 1.75f);
+    const auto* r3 = v3.row("big_boss");
+    CHECK(r3 && r3->rec.appearance == KILN_MARKER_APPEAR_DISTANCE && r3->rec.scale == 0.0f);
+    kmk_test::end("link.scale_schema_4_and_schema_3_downgrade");
+}
+
 void schema_change_replaces_queued_controls() {
     kmk_test::begin();
     for (uint32_t initial : {1u, 2u}) {
@@ -2472,6 +2501,7 @@ int main(int argc, char** argv) {
     negotiated_styles_per_peer();
     schema_change_replaces_queued_controls();
     negotiated_appearance_reaches_receiver();
+    negotiated_scale_reaches_schema_4_only();
     handshake_and_catalog();
     paired_client_builds();
     wrong_catalog();

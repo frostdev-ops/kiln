@@ -163,16 +163,44 @@ public static class StationMenus
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
     [TickThreadOnly]
     public static IReadOnlyList<StationMenuLayer> Layers(BlockHandle<StationBlock> station) => StationMenuRuntime.Layers(station);
+
+    /// <summary>
+    /// Lays <paramref name="definition"/> over the crafting menu of a villager with a workshop of its own
+    /// (<see cref="RosterBlock.OwnWorkshop"/>), as a layer of the calling mod. Works like <see cref="Define"/>; read back
+    /// with <see cref="Find"/> and <see cref="LayersForNpc"/>. Since 1.0.
+    /// </summary>
+    /// <param name="npc">A villager of any loaded mod, as <see cref="Blocks.Define{T}"/> or <see cref="Blocks.Find"/> gave it.</param>
+    /// <param name="definition">The layout.</param>
+    /// <returns>Ok, or why not (<see cref="MenuDefinitionResult.Reason"/>): nothing changed then.</returns>
+    /// <exception cref="ArgumentException">A bad key, count, heading or icon; a recipe it lists binds to none, to two, to one of another
+    /// workshop, or is listed twice; a villager without a workshop of its own.</exception>
+    /// <exception cref="InvalidOperationException">Not on the tick thread, or not from mod code.</exception>
+    /// <exception cref="KilnUnavailableException"><c>stationmenus.store</c>: this Kiln has no store for station menus.</exception>
+    [TickThreadOnly, RequiresCapability("stationmenus.store")]
+    public static MenuDefinitionResult DefineForNpc(BlockHandle<NpcBlock> npc, StationMenuDefinition definition) => StationMenuRuntime.DefineForNpc(npc, definition);
+
+    /// <summary>
+    /// Every mod's run-time layers that <see cref="DefineForNpc"/> laid over <paramref name="npc"/> on this game and the
+    /// store holds, in the order the store took them: the last one lies over the others. Empty when none, and for a
+    /// villager without a workshop of its own. A new list each call. Since 1.0.
+    /// </summary>
+    /// <param name="npc">A villager of any loaded mod, as <see cref="Blocks.Define{T}"/> or <see cref="Blocks.Find"/> gave it.</param>
+    /// <exception cref="ArgumentException">A handle that does not say where the villager's workshop is (not one Blocks gave).</exception>
+    /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
+    [TickThreadOnly]
+    public static IReadOnlyList<StationMenuLayer> LayersForNpc(BlockHandle<NpcBlock> npc) => StationMenuRuntime.LayersForNpc(npc);
 }
 
-/// <summary>A layout a mod laid over a station's menu with <see cref="StationMenus.Define"/>, as the store holds it
-/// (<see cref="StationMenus.Find"/>, <see cref="StationMenus.Layers"/>). Since 1.0.</summary>
+/// <summary>A layout a mod laid over a station's or villager's menu with <see cref="StationMenus.Define"/> or
+/// <see cref="StationMenus.DefineForNpc"/>, as the store holds it (<see cref="StationMenus.Find"/>,
+/// <see cref="StationMenus.Layers"/>, <see cref="StationMenus.LayersForNpc"/>). Since 1.0.</summary>
 public sealed class StationMenuLayer
 {
-    internal StationMenuLayer(string mod, BlockHandle<StationBlock> station, StationMenuDefinition definition, Guid definitionId, ulong generation)
+    internal StationMenuLayer(string mod, BlockHandle<StationBlock>? station, BlockHandle<NpcBlock>? npc, StationMenuDefinition definition, Guid definitionId, ulong generation)
     {
         Mod = mod;
         Station = station;
+        Npc = npc;
         Definition = definition;
         DefinitionId = definitionId;
         Generation = generation;
@@ -181,8 +209,11 @@ public sealed class StationMenuLayer
     /// <summary>The id of the mod that defined it.</summary>
     public string Mod { get; }
 
-    /// <summary>The station it lies over, as Define took it.</summary>
-    public BlockHandle<StationBlock> Station { get; }
+    /// <summary>The station it lies over, as <see cref="StationMenus.Define"/> took it; null for a villager's layer.</summary>
+    public BlockHandle<StationBlock>? Station { get; }
+
+    /// <summary>The villager it lies over, as <see cref="StationMenus.DefineForNpc"/> took it; null for a station's layer. Since 1.0.</summary>
+    public BlockHandle<NpcBlock>? Npc { get; }
 
     /// <summary>The layout as Define took it (a copy: changing its lists changes nothing in Kiln).</summary>
     public StationMenuDefinition Definition { get; }

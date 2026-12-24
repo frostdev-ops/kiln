@@ -32,9 +32,10 @@ internal static class StationMenuRuntime
         public string State = "pending";
         public string Reason = StationMenuCompiler.PendingContent;
         public string? Told;
-        /// <summary>A layer of StationMenus.Define: the station and the definition as Define took them (a copy), for the
-        /// reads (StationMenus.Find, Layers). Null for a station's own tabs.</summary>
+        /// <summary>A layer of StationMenus.Define / DefineForNpc: the station or villager and the definition as Define took them (a copy), for the
+        /// reads (StationMenus.Find, Layers, LayersForNpc). Null for a workshop's own inline tabs.</summary>
         public BlockHandle<StationBlock>? DefinedOn;
+        public BlockHandle<NpcBlock>? DefinedOnNpc;
         public StationMenuDefinition? Definition;
         /// <summary>The store's generation when it took <see cref="Record"/> (an identical define keeps the earlier one): the
         /// order in which the store took the layers.</summary>
@@ -218,11 +219,31 @@ internal static class StationMenuRuntime
             throw new ArgumentException($"{station}: this handle does not say where the station's workshop is: use the handle Blocks.Define or Blocks.Find gave", nameof(station));
         if (!info.Own)
             throw new ArgumentException($"station {station} has no workshop of its own: a game workshop keeps the game's tabs (set OwnWorkshop, or a kind that works on its own with processing or recipes)", nameof(station));
+        return DefineCore(caller, "StationMenus.Define", info, station, null, definition);
+    }
+
+    internal static MenuDefinitionResult DefineForNpc(BlockHandle<NpcBlock> npc, StationMenuDefinition definition)
+    {
+        if (!ModContext.TryCallerOrRetired("StationMenus.DefineForNpc", out var caller)) return LateDefine;
+        ArgumentNullException.ThrowIfNull(npc);
+        ArgumentNullException.ThrowIfNull(definition);
+        Services.RequireTickThread("StationMenus.DefineForNpc");
+        if (caller is null) throw new InvalidOperationException("StationMenus.DefineForNpc must be called from a mod's code (OnLoad or its handlers)");
+        if (npc is not NpcHandle h)
+            throw new ArgumentException($"{npc}: this handle does not say where the villager's workshop is: use the handle Blocks.Define or Blocks.Find gave", nameof(npc));
+        if (h.MenuStation is not { Own: true } info)
+            throw new ArgumentException($"villager {npc} has no workshop of its own: a game workshop keeps the game's tabs (set roster.ownWorkshop)", nameof(npc));
+        return DefineCore(caller, "StationMenus.DefineForNpc", info, null, npc, definition);
+    }
+
+    private static MenuDefinitionResult DefineCore(ModContext caller, string apiName, StationMenuCompiler.Station info,
+        BlockHandle<StationBlock>? station, BlockHandle<NpcBlock>? npc, StationMenuDefinition definition)
+    {
         StationMenuCompiler.Menu menu;
         try { menu = StationMenuCompiler.Check(caller.Info.Id, definition.Key, info.Mod, definition.Tabs, "definition."); }
         catch (StationMenuCompiler.MenuError e) { throw new ArgumentException($"{e.Field}: {e.Message}", nameof(definition)); }
         StationMenuStore.RequireStore();
-        if (!BlocksBridge.TryCallerOwner("StationMenus.Define", out var owner)) return LateDefine;  // the unloading instance, or it went meanwhile
+        if (!BlocksBridge.TryCallerOwner(apiName, out var owner)) return LateDefine;  // the unloading instance, or it went meanwhile
         Start();
         Hook();
         Cleanup();
@@ -240,7 +261,7 @@ internal static class StationMenuRuntime
             Intents[(owner, menu.Id)] = new Intent(info, menu, owner, caller.Info.Id, null)
             {
                 Attempted = true, Accepted = true, Record = res.Record, Handle = r.Handle, State = "applied", Reason = "",
-                DefinedOn = station, Definition = Copy(definition), StoredAt = stored,
+                DefinedOn = station, DefinedOnNpc = npc, Definition = Copy(definition), StoredAt = stored,
             };
             if (!Registrations.TryGetValue(r.Handle, out registration) || registration.Disposed)
                 Registrations[r.Handle] = registration = new StationMenuRegistration(owner, r.Handle, menu.Id);
@@ -283,10 +304,24 @@ internal static class StationMenuRuntime
                 .OrderBy(i => i.StoredAt).ThenBy(i => i.Handle).Select(Layer).OfType<StationMenuLayer>()];
     }
 
-    // A layer of StationMenus.Define the store holds, as the reads give it; null for a station's own tabs or one not stored.
+    /// <summary>Every mod's layers over <paramref name="npc"/>, in the order the store took them (StationMenus.LayersForNpc).</summary>
+    internal static IReadOnlyList<StationMenuLayer> LayersForNpc(BlockHandle<NpcBlock> npc)
+    {
+        ArgumentNullException.ThrowIfNull(npc);
+        Services.RequireTickThread("StationMenus.LayersForNpc");
+        if (npc is not NpcHandle h)
+            throw new ArgumentException($"{npc}: this handle does not say where the villager's workshop is: use the handle Blocks.Define or Blocks.Find gave", nameof(npc));
+        if (h.MenuStation is not { Own: true } info) return [];
+        lock (Gate)
+            return [.. Intents.Values.Where(i => i.Station.WorkshopId == info.WorkshopId && !RetiredOwners.Contains(i.Owner))
+                .OrderBy(i => i.StoredAt).ThenBy(i => i.Handle).Select(Layer).OfType<StationMenuLayer>()];
+    }
+
+    // A layer of StationMenus.Define / DefineForNpc the store holds, as the reads give it; null for inline tabs or one not stored.
     private static StationMenuLayer? Layer(Intent i) =>
-        i is { Inline: false, Accepted: true, Record: not null, DefinedOn: { } station, Definition: { } definition } && !RetiredOwners.Contains(i.Owner)
-            ? new StationMenuLayer(i.Mod, station, Copy(definition), i.Menu.Id, i.StoredAt)
+        i is { Inline: false, Accepted: true, Record: not null, Definition: { } definition } &&
+        (i.DefinedOn != null || i.DefinedOnNpc != null) && !RetiredOwners.Contains(i.Owner)
+            ? new StationMenuLayer(i.Mod, i.DefinedOn, i.DefinedOnNpc, Copy(definition), i.Menu.Id, i.StoredAt)
             : null;
 
     // A definition's lists as they are now: what Define took stays as it took it, and a read's copy is the caller's to change.

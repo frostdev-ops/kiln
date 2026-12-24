@@ -36,15 +36,18 @@
       "class": 3,
       "writes": [
         {
-          "what": "an NPC commanded (go home, reset, follow)",
+          "what": "an NPC commanded (go home, reset, follow) or a NoiseEvent emitted (Creatures.MakeNoise)",
           "at": "native/services/creatures/creatures.cpp:130-136"
         }
+      ],
+      "api": [
+        "Creatures.MakeNoise"
       ],
       "evidence": [
         "native/services/creatures/creatures.cpp:130-136"
       ],
       "confidence": "guess",
-      "note": "NPC commands issued through the game's command functions"
+      "note": "NPC commands and noise events issued through the game's command/event programs"
     },
     "emf.net_client": {
       "kind": "sigdb-feature",
@@ -338,7 +341,7 @@
       "class": 1,
       "evidence": [
         "native/services/world/world.cpp:83",
-        "native/services/queries/queries.cpp:333"
+        "native/services/queries/queries.cpp:335"
       ],
       "confidence": "checked",
       "note": "entities iterated (IterNext, CurrentEntityId): reads"

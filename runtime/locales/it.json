@@ -2204,6 +2204,13 @@
       "program": "programma {0}",
       "ability": "abilità {0}",
       "code": "codice"
+    },
+    "pools": {
+      "header": "Riserve di punti",
+      "left": "{0} disponibili",
+      "over": "oltre",
+      "node_cost": "Punti {pool}: {cost}  ({available} disponibili)",
+      "node_pool": "{pool}  ({spent} / {total})"
     }
   },
   "blocks": {
@@ -2490,6 +2497,34 @@
       "chat": "Chat",
       "notifications": "Notifiche",
       "multitool": "Multi-attrezzo"
+    }
+  },
+  "map_pins": {
+    "heading": "Segnalini personalizzati",
+    "place_menu": "Posiziona segnalino personalizzato",
+    "edit_menu": "Modifica segnalino ({name})",
+    "remove_menu": "Rimuovi segnalino ({name})",
+    "title_place": "Posiziona segnalino personalizzato",
+    "title_edit": "Modifica segnalino personalizzato",
+    "mod_missing_short": "(mod non caricata)",
+    "mod_missing": "(mod non caricata - icona sostitutiva attiva)",
+    "position": "Posizione: {x}, {z}",
+    "note": "Nota",
+    "colour": "Colore:",
+    "compass": "Mostra sulla bussola",
+    "world": "Mostra nel mondo",
+    "save": "Salva",
+    "remove": "Rimuovi",
+    "cancel": "Annulla",
+    "color": {
+      "white": "Bianco",
+      "pink": "Rosa",
+      "green": "Verde",
+      "lavender": "Lavanda",
+      "gold": "Oro",
+      "purple": "Viola",
+      "teal": "Verde acqua",
+      "grey": "Grigio"
     }
   }
 }

@@ -78,7 +78,8 @@ internal static class CharacterSync
     private static bool _started;
     private static ulong _ticks;
     private static CharacterSettings _settings = new();
-    private static Guid _clientCharacter;
+    private sealed record ClientHelloState(NetPeer Server, Guid Character, string? World);
+    private static ClientHelloState? _clientHello;
     private static long _imports, _refused, _kept, _dropped, _updates, _updateBytes, _sidecarWrites;
     private static readonly Dictionary<uint, Session> Sessions = new();
     private static readonly Dictionary<uint, Session> LabSessions = new();
@@ -236,8 +237,46 @@ internal static class CharacterSync
         return !s.StorageWindow.TimedOut && !(Network.PeerOf(s.Entity) is { State: NetPeerState.Ready } peer && !peer.HasChannel(ChannelName));
     }
 
-    /// <summary>Client side: the character the server said this player joined with (empty before its hello).</summary>
-    internal static Guid ClientCharacter => _clientCharacter;
+    private static ClientHelloState? ActiveClientHello()
+    {
+        var h = Volatile.Read(ref _clientHello);
+        if (h is null) return null;
+        if (h.Server.State == NetPeerState.Closed)
+        {
+            Interlocked.CompareExchange(ref _clientHello, null, h);
+            return null;
+        }
+        if (Network.Available && !ReferenceEquals(Network.Server, h.Server))
+        {
+            Interlocked.CompareExchange(ref _clientHello, null, h);
+            return null;
+        }
+        return h;
+    }
+
+    /// <summary>Client side: the character the server said this player joined with (empty before its hello or after leaving that server).</summary>
+    internal static Guid ClientCharacter => ActiveClientHello()?.Character ?? Guid.Empty;
+
+    /// <summary>Client side: the world id the server sent in its hello (null when unknown, before hello, or after leaving that server).</summary>
+    internal static string? ClientWorld => ActiveClientHello()?.World;
+
+    /// <summary>Client side (main thread only): reads the local player's character display name from the client world's
+    /// <c>CustomPlayerStringsSystem</c> via <c>kiln.items.client</c>, or null when unavailable or absent.</summary>
+    internal static string? ReadClientCharacterName(EntityId entity)
+    {
+        if (entity.IsNone || !Client.Available || !Client.IsClientThread || !ClientItems.ReadsAvailable) return null;
+        try
+        {
+            var name = ClientItems.ContainerName(entity);
+            return string.IsNullOrWhiteSpace(name) ? null : name.Trim();
+        }
+        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
+    internal static void ResetClientHelloForTests() => Volatile.Write(ref _clientHello, null);
 
     // ---------------------------------------------------------------------------------------------- server side ----
     private static void Tick(in TickInfo tick)
@@ -767,7 +806,7 @@ internal static class CharacterSync
     // ---------------------------------------------------------------------------------------------- client side ----
     private static void OnHello(CharHello m, NetContext ctx)
     {
-        _clientCharacter = m.Character;
+        Volatile.Write(ref _clientHello, new ClientHelloState(ctx.Sender, m.Character, string.IsNullOrWhiteSpace(m.World) ? null : m.World.Trim()));
         if (!m.Imports)
         {
             SavesRuntime.Log(LogLevel.Info, $"characters: this server keeps its own copy of character {m.Character}'s progress; your sidecar stays as it is");
@@ -840,7 +879,7 @@ internal static class CharacterSync
 
     private static void OnUpdate(CharUpdate m, NetContext ctx)
     {
-        if (m.Character != _clientCharacter || m.Changes is null) return;
+        if (ActiveClientHello() is not { } h || !ReferenceEquals(ctx.Sender, h.Server) || m.Character != h.Character || m.Changes is null) return;
         CharacterSidecar.Apply(m.Character, m.Revision, m.Changes, null);
         _sidecarWrites++;
         ctx.Reply(new CharAck(m.Character, m.Revision));

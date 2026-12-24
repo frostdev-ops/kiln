@@ -742,6 +742,9 @@ private void RegisterCharm(ItemId charm)
   The panel stands at the left edge of the screen, in the empty strip beside the game's Character page, as wide as
   that strip allows (on a game UI drawn too large for one: the lower left corner).
   A host uses the same checks locally. A joined game needs the server's optional `kiln:storage` channel.
+- Players can choose the full-screen Equipment Manager instead of this panel ([the player's setting](../ui.md#the-players-setting),
+  off by default). It shows the same slots in the same order and asks the server for the same moves, so your mod does
+  nothing extra for it.
 - Slots exist only where player storage does: check `PlayerStorage.Available` first, as above, or
   `RegisterEquipmentSlot` throws `KilnUnavailableException`. Each slot is one of the mod's 32 player storages and
   takes one 8-slot page of the 1024 slots all mods' storages share (128 pages; the Character sheet displays up to 32

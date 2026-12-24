@@ -29,12 +29,12 @@
         {
           "symbol": "labbot/SessionPublish",
           "mode": "steer",
-          "at": "native/services/labbot/labbot.cpp:997"
+          "at": "native/services/labbot/labbot.cpp:999"
         },
         {
           "symbol": "net/ServerReceive",
           "mode": "observe",
-          "at": "native/services/labbot/labbot.cpp:1000"
+          "at": "native/services/labbot/labbot.cpp:1002"
         }
       ],
       "writes": [
@@ -49,7 +49,7 @@
             "saves/RequestServerSave"
           ],
           "literals": [
-            "native/services/labbot/labbot.cpp:1116 session snapshot size bounded by 0x2668 and record stride by 0x148 (Kiln's stack copies)"
+            "native/services/labbot/labbot.cpp:1118 session snapshot size bounded by 0x2668 and record stride by 0x148 (Kiln's stack copies)"
           ],
           "at": "native/services/labbot/labbot.cpp:169-246"
         },
@@ -61,7 +61,7 @@
             "keen::WorldPosition@size",
             "keen::Quaternion@size"
           ],
-          "at": "native/services/labbot/labbot.cpp:847"
+          "at": "native/services/labbot/labbot.cpp:849"
         }
       ],
       "api": [
@@ -69,8 +69,8 @@
         "LabBot"
       ],
       "evidence": [
-        "native/services/labbot/labbot.cpp:913",
-        "native/services/labbot/labbot.cpp:981-1010",
+        "native/services/labbot/labbot.cpp:915",
+        "native/services/labbot/labbot.cpp:983-1012",
         "native/services/labbot/bot.cpp:352-384"
       ],
       "confidence": "checked",
@@ -103,14 +103,14 @@
           "labbot/store.peers_capacity_at"
         ],
         "literals": [
-          "native/services/labbot/labbot.cpp:1116 session snapshot size bounded by 0x2668 and record stride by 0x148 (Kiln's stack copies)"
+          "native/services/labbot/labbot.cpp:1118 session snapshot size bounded by 0x2668 and record stride by 0x148 (Kiln's stack copies)"
         ]
       },
       "hooks": [
         {
           "symbol": "net/ServerReceive",
           "mode": "observe",
-          "at": "native/services/labbot/labbot.cpp:1000"
+          "at": "native/services/labbot/labbot.cpp:1002"
         }
       ],
       "writes": [
@@ -176,8 +176,8 @@
       "evidence": [
         "native/services/labbot/labbot.cpp:1-17",
         "native/services/labbot/labbot.cpp:169-172",
-        "native/services/labbot/labbot.cpp:597-621",
-        "native/services/labbot/labbot.cpp:1051-1121",
+        "native/services/labbot/labbot.cpp:598-622",
+        "native/services/labbot/labbot.cpp:1053-1123",
         "native/services/labbot/bot.cpp:110-125"
       ],
       "confidence": "checked",
@@ -199,7 +199,7 @@
         {
           "symbol": "labbot/SessionPublish",
           "mode": "steer",
-          "at": "native/services/labbot/labbot.cpp:997"
+          "at": "native/services/labbot/labbot.cpp:999"
         }
       ],
       "writes": [
@@ -227,7 +227,7 @@
             "labbot/minfo.players"
           ],
           "literals": [
-            "native/services/labbot/labbot.cpp:1116 session snapshot size bounded by 0x2668 and record stride by 0x148 (Kiln's stack copies)",
+            "native/services/labbot/labbot.cpp:1118 session snapshot size bounded by 0x2668 and record stride by 0x148 (Kiln's stack copies)",
             "native/services/labbot/bot.cpp:205 machine entry's remote byte set to 1"
           ],
           "at": "native/services/labbot/labbot.cpp:218-246"
@@ -241,7 +241,7 @@
       "evidence": [
         "native/services/labbot/labbot.cpp:1-17",
         "native/services/labbot/labbot.cpp:196-246",
-        "native/services/labbot/labbot.cpp:1051-1121"
+        "native/services/labbot/labbot.cpp:1053-1123"
       ],
       "confidence": "checked",
       "note": "lab servers only: hooks go in only with kiln.json policy any and kiln.net's lab port; labbot/ArrayReserve is a capture of @labbot/MachineInfoCopy.fields, named here by that symbol. The service needs labbot.join too (labbot.cpp resolve() checks both); that edge is kiln.labbot's, not this feature's"

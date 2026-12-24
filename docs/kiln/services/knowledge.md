@@ -236,6 +236,65 @@ the dedicated server's: they read `Unmet`. Lore collected in ordinary play shows
 server saw a watch go from 167 to 169 of 474 requirements while playing (sdfox945's check, 0.2.0-dev.33.26, client build
 27410447, kiln#329).
 
+### Per-NPC dialogue snapshot on the client (since 1.0)
+`LocalNpcDialogue` gives a client mod a read-only snapshot of what a loaded NPC currently has to say (kiln#435): its
+overhead hint kind, its eligible dialogue options, whether each option has already been heard, and whether each option
+is tied to a journal quest. Nothing is written to game memory, nothing is sent to the server, no dialogue menu is
+opened, and no topic is marked as heard. It works in solo play, hosted worlds, joined worlds, and on a dedicated server
+without any mod installed there.
+
+```csharp
+using Kiln;
+
+// Subscribe once (or compare LocalNpcDialogue.Revision on your own timer):
+LocalNpcDialogue.Changed += rev =>
+{
+    foreach (var npc in LocalNpcDialogue.LoadedNpcs())
+    {
+        var snap = LocalNpcDialogue.Read(npc);
+        if (snap.IsReady && snap.HasUnheardQuestConversation)
+            Log.Info($"{npc}: overhead={snap.OverheadHint}, options={snap.Options.Count}");
+    }
+};
+```
+
+| Member | Threads | Notes |
+|---|---|---|
+| `LocalNpcDialogue.Available` | any | True when `kiln.knowledge` exposes the 1.0 client NPC dialogue reads |
+| `LocalNpcDialogue.Status` | any | Aggregate readiness: `Off`, `NoWorld`, `Unknown`, `Ready` |
+| `LocalNpcDialogue.Revision` | any | Cheap monotonic revision; moves only when a loaded NPC's eligible options, overhead hint, heard state, or the client world/character changes |
+| `LocalNpcDialogue.Changed` | client tick | Raised with the new revision when `Revision` moves; polling stops when no handlers remain, and mod handlers detach automatically on mod unload |
+| `LocalNpcDialogue.LoadedNpcs()` | any | Client entity ids of all NPCs currently in the game's dialogue record map (bounded by loaded NPCs) |
+| `LocalNpcDialogue.Read(EntityId npc)` | any | Complete `LocalNpcDialogueSnapshot` in one call: `Status`, `Reason`, `Revision`, `KnowledgeVersion`, `OverheadHint`, `StrongestOptionHint`, `EligibleHintMask`, `IsFlame`, `HasQuestConversation`, `HasUnheardQuestConversation`, `DataIndexed`, `Options` |
+
+**How quest association is computed.** The game does not store a "quest" boolean on dialogue options (for example, a
+quest-starting Barber option carries `LocalNpcDialogueHint.Hint` rather than `Attention` or `MainQuest`). Instead,
+Kiln indexes `JournalRegistryResource`, `GameKnowledgeQueryResourceDb` (expanding nested named `Extern` queries with
+cycle protection), and `TemplateResource`s with `NpcDialog` from `kiln.assets` on the client. An eligible option has
+`IsQuestRelated == true` and lists the matching sorted `QuestIds` (`JournalQuestResource.entryId`) whenever its
+requirement query, any of its `knowledgeUnlockOperations`, or its own `optionId` (heard mark) is referenced by any
+journal quest step's `visible`, `done`, or `progressStepsRequirement` query. Because `QuestIds` are exposed on every
+`LocalNpcDialogueOption`, a mod can inspect or filter the exact quest(s) linked to an option.
+
+**Heard state.** Matching the game's `ui_dialog` program, an option counts as heard only when its `optionId` holds in
+both Shared and Personal scopes on the client's `G38Knowledge` copy. For options with a nonzero static `uiHintType`,
+the game clears the live hint to `None` when heard, so Kiln reads it in O(1) without calling the evaluator. For options
+with static hint `None`, Kiln calls `quests/LocalQueryEval` in both scopes and caches the result per client
+`KnowledgeVersion`.
+
+**Bounds and cache lifetime.** Work is bounded by the NPCs currently loaded in the client's `G38UiPlayData` dialogue
+record map and runs only after a mod calls `LocalNpcDialogue`. `LocalNpcDialogue.Read` and `LoadedNpcs` reuse cached
+immutable snapshots while `Revision` is unchanged, so polling every frame allocates nothing when nothing changed. A map
+resize or edit seen mid-read retries on the next client step instead of faulting. All cached NPC records and heard
+answers are dropped immediately on client world stop/start, character switch, and entity despawn. On a dedicated server
+or a build without capability `quests.local_npc_dialogue`, `Read` returns `LocalNpcDialogueStatus.Off` with a
+plain-English `Reason`. The C ABI appends `local_npc_dialogue_summary` (368) and `local_npc_dialogue_read` (376) to
+`KilnKnowledgeApi`. Static RE evidence across all 7 client builds (26404966 to 27410447):
+[docs/re/quests.md](../../re/quests.md).
+
+**Live-game status.** `LocalNpcDialogue` has been verified statically against all 7 client builds and in host/managed
+unit tests; it has not yet been tried in a live game client.
+
 ### Which NPC runs which workshop
 Already readable (confirmed for the GreeneyeDS ports in 0.2.0-dev.32.12; nothing new was needed). `KnowledgeNpc.Workshop` is
 the workshop id the game's NPC resource names (0 for an NPC without one), the same id the recipe reads use:

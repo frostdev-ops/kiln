@@ -220,6 +220,8 @@ internal static class MapMenuModel
             result.Add(new MapMenuItem(g.Key, false, null, null, null, "", [], IsHeading: true));
             result.AddRange(g.OrderBy(x => x.Order).ThenBy(x => x.Seq).Select(x => x.Item));
         }
+        if (MapCustomPinStore.HasKindsOrPins)
+            result.AddRange(MapCustomPinUi.BuildMenuItems(click));
         return result;
     }
 

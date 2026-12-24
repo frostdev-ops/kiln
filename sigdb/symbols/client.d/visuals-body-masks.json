@@ -1,0 +1,116 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "Body-slot head-shape flags (Jaw01..Jaw16) on client model selection and morph-target masking (since 1.0). The game's slot-mask table only includes Jaw01..Jaw16 on BodyPart_Beard (0x7fff9); BodyPart_Hair uses Female|Hat|Hood (0x7) and every other body slot (Head, EyeBrow, Neck..Feet) uses Female (0x1). Both world rendering (body/EquipmentWorker) and the in-game character preview (preview/AppearancePrefix, preview/Update) go through the exact same two functions: visuals/SelectEquipmentModel (model/variant selection) and visuals/GetSlotBlendShapeMask (called only by ApplyBlendShapes). kiln.visuals hooks both on client so mod body parts on EyeBrow and every other body slot (0..body_last) can use Jaw01..Jaw16 morph targets and look.variants without affecting vanilla items (SelectEquipmentModel's hook only re-selects when the item's own visualModels contains a Jaw bit). Identical bytes across all six measured client builds (26430625, 27054636, 27063612, 27093864, 27234833, 27410447; only the ItemInfo.equipment.visualModels displacement shifts between builds and is captured here).",
+  "symbols": {
+    "visuals/SelectEquipmentModel": {
+      "comment": "Selects the RenderModel GUID for one visual slot (27410447 0xeb0d50; only two callers: body/EquipmentWorker and preview/AppearancePrefix). Win64: VisualModelResult* (VisualModelResult* out [rcx], const ItemInfo* item [rdx], uint32_t blendMask [r8d], uint8_t visualSlot [r9b]). Result layout: { uint8_t guid[16] (+0); uint8_t ok (+result.ok_off); }.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 10 48 89 6C 24 18 48 89 74 24 20 57 48 83 EC 30 41 0F B6 E9 41 8B D8 48 8B F2 48 8B F9 48 85 D2 0F 84 23 01 00 00 0F B6 8A {body_masks/item.slot:d32} E8 ?? ?? ?? ?? 40 3A C5 0F 85 0E 01 00 00"
+        }
+      ]
+    },
+    "@visuals/SelectEquipmentModel.body": {
+      "comment": "Pins SelectEquipmentModel's visualModels count/base offsets, hideMask offset, Beard (0x7fff9) / Hair (0x7) / default (0x1) slot masks, 20-byte EquipmentModel stride and +4 GUID offset, and the +0x10 result ok byte.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "visuals/SelectEquipmentModel",
+            "size": 352
+          },
+          "pattern": "44 8B 8E {body_masks/item.visual_models_count:d32} 45 85 C9 0F 84 AA 00 00 00 8B 8E {body_masks/item.hide_mask:d32} B8 01 00 00 00"
+        },
+        {
+          "scope": {
+            "symbol": "visuals/SelectEquipmentModel",
+            "size": 352
+          },
+          "pattern": "B8 F9 FF 07 00 EB 05 B8 07 00 00 00 23 C3 49 8B D6 4D 8B D9 45 85 C9 74 3D 48 81 C6 {body_masks/item.visual_models:d32} 4D 8B C6 4C 63 16 0F 1F 80 00 00 00 00 49 8B CE 45 85 D2 74 04 4A 8D 0C 16 41 3B 04 08 4D 8D 0C 08 74 0E 48 FF C2 49 83 C0 {body_masks/vm.stride:d8} 49 3B D3 72 DE EB 05 41 0F 10 41 {body_masks/vm.model_off:d8} 4C 8B 74 24 40 48 8B C7 0F 11 07 C6 47 {body_masks/result.ok_off:d8} 01"
+        }
+      ]
+    },
+    "visuals/GetSlotBlendShapeMask": {
+      "comment": "Returns the slot's allowed BlendShapeMask (27410447 0xeacd00; sole caller ApplyBlendShapes 0x3880a0, used by both body/EquipmentWorker and preview/Update). Win64: uint32_t* (uint32_t* out [rcx], uint8_t visualSlot [dl], uint32_t itemHideMask [r8d]). Identical 112 bytes across all six measured client builds.",
+      "find": [
+        {
+          "pattern": "41 BA 01 00 00 00 44 0F B6 CA 44 89 11 45 2B CA 74 54 41 83 E9 02 74 44 41 83 E9 0D 74 22 48 8B C1 45 2B CA 74 0C 45 3B CA 75 44 C7 01 01 00 88 03 C3 41 0F BA E0 16 72 36 C7 01 01 00 10 00 C3 41 0F BA E0 16 B8 01 00 10 00 44 0F 43 D0 48 8B C1 41 81 CA 00 00 60 00 44 89 11 C3 C7 01 F9 FF 07 00 48 8B C1 C3 C7 01 07 00 00 00 48 8B C1 C3"
+        }
+      ]
+    },
+    "@visuals/GetSlotBlendShapeMask.body": {
+      "comment": "Pins GetSlotBlendShapeMask's entire 112-byte ABI and slot-mask table (prologue, Beard 0x7fff9, Hair 0x7, default 0x1) so a body or calling-convention change turns visuals.body_masks off even though ApplyBlendShapes still captures the rel32 call target.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "visuals/GetSlotBlendShapeMask",
+            "size": 128
+          },
+          "pattern": "41 BA 01 00 00 00 44 0F B6 CA 44 89 11 45 2B CA 74 54 41 83 E9 02 74 44 41 83 E9 0D 74 22 48 8B C1 45 2B CA 74 0C 45 3B CA 75 44 C7 01 01 00 88 03 C3 41 0F BA E0 16 72 36 C7 01 01 00 10 00 C3 41 0F BA E0 16 B8 01 00 10 00 44 0F 43 D0 48 8B C1 41 81 CA 00 00 60 00 44 89 11 C3 C7 01 F9 FF 07 00 48 8B C1 C3 C7 01 07 00 00 00 48 8B C1 C3"
+        }
+      ]
+    },
+    "@visuals/ApplyBlendShapes.call": {
+      "comment": "ApplyBlendShapes (27410447 0x3880a0) calls visuals/GetSlotBlendShapeMask and masks the returned dword against the character's blendShapeMask (mov edi, [rax]; and edi, ebx; test dil, 1).",
+      "find": [
+        {
+          "pattern": "48 8B C4 48 89 58 08 48 89 70 18 55 57 41 56 48 8D 68 88 48 81 EC 60 01 00 00 0F 29 78 C8 8B DA 41 0F B6 C0 48 8B F1 0F B6 D0 48 8D 8D 88 00 00 00 45 8B C1 E8 {visuals/GetSlotBlendShapeMask:rel32} F3 0F 10 3D ?? ?? ?? ?? 8B 38 23 FB 40 F6 C7 01"
+        }
+      ]
+    }
+  },
+  "constants": {
+    "body_masks/item.slot": {
+      "min_votes": 1,
+      "comment": "ItemInfo.equipment.slot offset as read by SelectEquipmentModel (cross-checked against kiln.types)"
+    },
+    "body_masks/item.hide_mask": {
+      "min_votes": 1,
+      "comment": "ItemInfo.equipment.hideMask offset as read by SelectEquipmentModel (cross-checked against kiln.types)"
+    },
+    "body_masks/item.visual_models": {
+      "min_votes": 1,
+      "comment": "ItemInfo.equipment.visualModels BlobArray header offset as read by SelectEquipmentModel (cross-checked against kiln.types)"
+    },
+    "body_masks/item.visual_models_count": {
+      "min_votes": 1,
+      "comment": "ItemInfo.equipment.visualModels.count offset (visual_models + 4)"
+    },
+    "body_masks/vm.stride": {
+      "value": 20,
+      "comment": "sizeof(keen::EquipmentModel): 4-byte BlendShapeMask + 16-byte RenderModel GUID"
+    },
+    "body_masks/vm.model_off": {
+      "value": 4,
+      "comment": "offset of the 16-byte model GUID inside keen::EquipmentModel"
+    },
+    "body_masks/result.ok_off": {
+      "value": 16,
+      "comment": "offset of the bool ok flag in SelectEquipmentModel's return struct (after the 16-byte model GUID)"
+    }
+  },
+  "features": {
+    "visuals.body_masks": {
+      "comment": "Client hooks on visuals/SelectEquipmentModel and visuals/GetSlotBlendShapeMask so mod body parts on EyeBrow and all body slots (0..body_last) can use Jaw01..Jaw16 morph targets and look.variants without affecting vanilla items.",
+      "symbols": [
+        "visuals/SelectEquipmentModel",
+        "@visuals/SelectEquipmentModel.body",
+        "visuals/GetSlotBlendShapeMask",
+        "@visuals/GetSlotBlendShapeMask.body",
+        "@visuals/ApplyBlendShapes.call"
+      ],
+      "constants": [
+        "body/slot.body_last",
+        "body/slot.hair",
+        "body/slot.beard",
+        "body_masks/item.slot",
+        "body_masks/item.hide_mask",
+        "body_masks/item.visual_models",
+        "body_masks/item.visual_models_count",
+        "body_masks/vm.stride",
+        "body_masks/vm.model_off",
+        "body_masks/result.ok_off"
+      ]
+    }
+  }
+}

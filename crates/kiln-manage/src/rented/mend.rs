@@ -57,31 +57,35 @@ pub(super) struct Broken {
 }
 
 /// The damaged files of the launcher's mods in `mirror` (the host's bytes, on this PC) whose Library entry is still here.
-pub(super) fn mods(dirs: &DataDirs, mirror: &Path) -> Result<Vec<Broken>> {
+/// This is a repair on the way to a change the player asked for: a file or an entry that can't be read proves nothing and
+/// is left out, it never stops the change. The same for a launcher's receipt that can't be read: a change that needs it
+/// says so itself.
+pub(super) fn mods(dirs: &DataDirs, mirror: &Path) -> Vec<Broken> {
     let mut out = Vec::new();
-    for (unit, library) in crate::server::control::placed(mirror)? {
+    for (unit, library) in crate::server::control::placed(mirror).unwrap_or_default() {
+        // a path also for an entry that is gone: an update or the player took it out of the Library
         let Ok(src) = crate::library::path_of(dirs, &library) else { continue };
         let pairs = if unit.is_file() {
             let Ok(rec) = crate::library::record(dirs, &library) else { continue };
             crate::mod_package::payload(&rec).map(|name| (src.join(name), unit.clone())).into_iter().collect()
         } else {
-            files_of(&src, &unit)?
+            let Ok(files) = files_of(&src, &unit) else { continue };
+            files
         };
         for (ours, there) in pairs {
-            if damaged(&ours, &there)? {
+            if damaged(&ours, &there).unwrap_or(false) {
                 out.push(Broken { unit: unit.clone(), library: library.clone(), ours, there });
             }
         }
     }
-    Ok(out)
+    out
 }
 
-/// Puts the Library's bytes over the damaged ones in the mirror: the plan's comparison then sends them.
-pub(super) fn put_right(broken: &[Broken]) -> Result<()> {
-    for b in broken {
-        std::fs::copy(&b.ours, &b.there).map_err(crate::util::io_at(&b.there, "copying to"))?;
-    }
-    Ok(())
+/// Puts the Library's bytes over the damaged ones in the mirror: the plan's comparison then sends them. The ones put
+/// right; a file that can't be replaced now stays as the host has it, whole: half of a copy would be sent too.
+pub(super) fn put_right(mut broken: Vec<Broken>) -> Vec<Broken> {
+    broken.retain(|b| crate::util::copy_atomic_exclusive(&b.ours, &b.there).is_ok());
+    broken
 }
 
 /// Every file of the Library's `src` with its place in `unit`.
@@ -167,5 +171,35 @@ mod tests {
         assert!(!is(&|v| v[50_000..60_000].fill(0)), "zeros in the middle: somebody's change");
         assert!(!is(&|v| { v[..40_000].fill(0); v[70_000] ^= 1; }), "changed after the zeros too");
         assert!(!is(&|v| { v[..40_000].fill(0); v.push(1); }), "another size");
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_put_right_stays_as_the_host_has_it() {
+        let t = crate::library::TempDir::new(&std::env::temp_dir(), "rented-mend-put").unwrap();
+        let at = |n: &str| t.path().join(n);
+        let one = |n: &str| Broken { unit: at("unit"), library: LibraryRef { kind: crate::manifest::ModKind::Kiln, id: n.into(), version: "1.0.0".into(), hash: "00".into() },
+            ours: at(&format!("library/{n}")), there: at(&format!("unit/{n}")) };
+        for d in ["library", "unit"] {
+            std::fs::create_dir(at(d)).unwrap();
+        }
+        for n in ["a", "b"] {
+            std::fs::write(at("unit").join(n), b"the host's").unwrap();
+        }
+        std::fs::write(at("library/b"), b"ours").unwrap(); // a left the Library in the meantime
+        let done = put_right(vec![one("a"), one("b")]);
+        assert_eq!(done.iter().map(|b| b.library.id.as_str()).collect::<Vec<_>>(), ["b"]);
+        assert_eq!(std::fs::read(at("unit/a")).unwrap(), b"the host's");
+        assert_eq!(std::fs::read(at("unit/b")).unwrap(), b"ours");
+        assert_eq!(std::fs::read_dir(at("unit")).unwrap().count(), 2, "no half copy left beside them");
+    }
+
+    #[test]
+    fn a_receipt_that_cannot_be_read_names_nothing_damaged() {
+        let t = crate::library::TempDir::new(&std::env::temp_dir(), "rented-mend-receipt").unwrap();
+        let receipt = t.path().join("mirror/kiln/state/server-library.json");
+        std::fs::create_dir_all(receipt.parent().unwrap()).unwrap();
+        std::fs::write(&receipt, br#"{"<rented-server>/kiln/mods/x.kiln":{"library":7}}"#).unwrap();
+        assert!(crate::server::control::placed(&t.path().join("mirror")).is_err());
+        assert!(mods(&DataDirs::at(t.path().join("data")), &t.path().join("mirror")).is_empty());
     }
 }

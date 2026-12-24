@@ -123,6 +123,22 @@ void t_identity() {
     CHECK(derive_account("alder") != 0, "nonzero account");
     CHECK(machine_handle(16) == (0x55u << 7 | 16) && (machine_handle(16) & 0x7f) == 16, "machine handle");
     CHECK(player_handle(15) == (0x55u << 6 | 15) && (player_handle(15) & 0x3f) == 15, "player handle");
+    uint32_t gen = kFirstGeneration;
+    const uint32_t g1 = next_generation(&gen), g2 = next_generation(&gen), g3 = next_generation(&gen);
+    CHECK(g1 == 0x55u && g2 == 0x56u && g3 == 0x57u && gen == 0x58u, "generations count up from 0x55: %x %x %x %x", g1, g2, g3, gen);
+    CHECK(player_handle(15, g1) != player_handle(15, g2) && (player_handle(15, g2) & 0x3f) == 15 &&
+              (player_handle(15, g2) >> 6) == g2,
+          "rejoin in same slot gets a new player handle");
+    CHECK(machine_handle(16, g1) != machine_handle(16, g2) && (machine_handle(16, g2) & 0x7f) == 16 &&
+              (machine_handle(16, g2) >> 7) == g2,
+          "machine handle carries generation");
+    uint32_t wrap = (1u << 25) - 1;
+    CHECK(next_generation(&wrap) == ((1u << 25) - 1) && wrap == kFirstGeneration && next_generation(&wrap) == kFirstGeneration,
+          "generation wraps back to kFirstGeneration, never 0 or low real handles");
+    uint32_t bad = 0;
+    CHECK(next_generation(&bad) == kFirstGeneration && bad == kFirstGeneration + 1, "low/zero state resets to kFirstGeneration");
+    bad = 1u << 25;
+    CHECK(next_generation(&bad) == kFirstGeneration && bad == kFirstGeneration + 1, "overflow state resets to kFirstGeneration");
 }
 
 // ---- 4: a buffer with the snapshot's layout; each machine's player array points at storage of the test's own ----

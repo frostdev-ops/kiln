@@ -1,5 +1,11 @@
 # Markers (Kiln.Markers)
 
+## CompassStripLimit `1.0.0` — A strip-wide limit for Kiln's drawn compass strip across all mods' compass markers (never the game's own compass).
+- `CompassStripLimit(int? MaxCount = null, float? MaxDistance = null, int? KeepPriorityAtLeast = 1)`
+- `KeepPriorityAtLeast { get; init; } -> int?` — Markers with `MarkerSpec.Priority` greater than or equal to this value stay shown even when over `MaxCount` or...
+- `MaxCount { get; init; } -> int?` — Maximum number of compass markers to show on the strip (0 hides all non-exempt markers), or null for no count limit...
+- `MaxDistance { get; init; } -> float?` — Maximum distance from the camera in metres for non-exempt compass markers, or null for no strip-wide distance limit...
+
 ## MarkerAnchor `0.2.17` — A lease on one incarnation of an entity, for `MarkerSpec.Follow` (from `Markers.CaptureAnchorAsync` on a client, `Markers.CaptureServerAnchor` on the server).
 - `Dispose() -> void` — Releases the caller's lease.
 - `Entity { get; } -> EntityId` — The entity at capture (diagnostic only: the lease follows that incarnation, not the id).
@@ -102,6 +108,17 @@ enum: None, NativeTooltip
 - `static Unsend(EntityId player, string id) -> MarkerResult` — Removes the calling mod's sent marker `id` from one layer: `player EntityId.None` removes the broadcast one...
 - `static VisibilityChanged -> Action<MarkerVisibilityChangedEvent>?` — A marker's admission on this client changed (`MarkerVisibilityChangedEvent`), raised at the client world's step on...
 
+## Markers.Compass `1.0.0` — Size and visibility limit for Kiln's own drawn compass strip (never the game's own compass).
+- `static Available { get; } -> bool` — Kiln's compass strip controls work here (capability `markers.compass` on a 1.0 or later `kiln.markers`).
+- `static HiddenCount { get; } -> int` — How many otherwise-eligible compass markers across all mods are currently hidden by the active `Compass.Limit`...
+- `static Limit { get; } -> CompassStripLimit?` — The active strip-wide compass marker limit, or null when no limit hold is active or `Compass.Available` is false.
+- `static LimitHolder { get; } -> string?` — Whose limit hold `Compass.Limit` is: the holding mod's id (`"kiln"` when no C# mod is behind it), or null when no...
+- `static Scale { get; } -> double` — The compass strip scale multiplier in force (1 = default size, also when `Compass.Available` is false).
+- `static ScaleHolder { get; } -> string?` — Whose scale hold `Compass.Scale` is: the holding mod's id (`"kiln"` when no C# mod is behind it), or null when no...
+- `static SetLimit(CompassStripLimit limit) -> IDisposable` — Sets this mod's strip-wide limit across all mods' compass markers on Kiln's drawn compass strip (never the game's...
+- `static SetScale(double scale) -> IDisposable` — Sets this mod's scale multiplier for Kiln's drawn compass strip (never the game's own compass), replacing any scale...
+- `static UnavailableReason { get; } -> string` — Why the compass strip controls cannot be used here, or "" when `Compass.Available` is true.
+
 ## Markers.Icons `0.2.17` — The game's map marker types with an icon image, by canonical key and alias.
 - `static All { get; } -> IReadOnlyList<MarkerIconInfo>` — Every icon, sorted by id; empty while warming up.
 - `static IsReady { get; } -> bool` — Whether the catalog has warmed up.
@@ -134,6 +151,7 @@ enum: Local, ServerBroadcast, ServerTarget, Received
 - `Position { get; init; } -> WorldPosition` — Where it is, in metres: x and z in [-1000, 12000], y in [-1000, 5000].
 - `Priority { get; init; } -> int` — Higher first when a surface has no room, in [-32768, 32767].
 - `Rgba { get; init; } -> uint` — Colour of the compass glyph, the world label and a custom-pin map icon, 0xRRGGBBAA (other map icons keep the game's...
+- `Scale { get; init; } -> float?` `1.0.0` — A multiplier on the drawn size of this marker's glyph and text on Kiln's compass strip and in the world, or null for...
 - `Shape { get; init; } -> MarkerShape?` `0.2.47` — The world glyph, or null for the legacy diamond.
 - `ShowDistance { get; init; } -> bool` `0.2.47` — Show distance below the world label (camera to point, metres).
 - `ShowIcon { get; init; } -> bool` `0.2.35` — Whether the world label draws its diamond (default true).
@@ -213,7 +231,7 @@ enum: Accepted, NotFound, Full, NotReady, Cancelled, GameRefused, QueueFull, Una
 ## PinSpec `0.2.35` — A pin to create (`Pins.CreateAsync`).
 - `PinSpec(WorldPosition Position, uint Type, PinColour Colour = PinColour.White, string Name = "")`
 - `Colour { get; init; } -> PinColour` — Its colour scheme (White by default).
-- `Name { get; init; } -> string` — Its name: at most 128 bytes of UTF-8; may be empty (the game shows its own label then).
+- `Name { get; init; } -> string` — Its name/note: at most 128 bytes of UTF-8; may be empty (the game shows its own label then).
 - `Position { get; init; } -> WorldPosition` — Where, in metres: finite and in [-2^31, 2^31) (signed 32.32 fixed point holds no more), rounded to the nearest 2^-32 m.
 - `Type { get; init; } -> uint` — The game's marker-type id of its icon: a type of the game's marker-type list (with or without an icon image, e.g. a...
 

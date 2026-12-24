@@ -84,7 +84,8 @@ struct Layout {
              npc_workshop = 0, npc_workshop_label = 0, npc_item = 0, npc_item_ref = 0, npc_debug_name = 0;
     // keen::ecs::TemplateResource and the components Kiln edits
     uint32_t tpl_size = 0, tpl_name = 0, tpl_components = 0;
-    uint32_t active_npc_id = 0, loca_tag = 0, craft_workshop = 0, craft_workshop_id = 0, marker_id = 0, req_hint = 0,
+    uint32_t active_npc_id = 0, loca_tag = 0, craft_workshop = 0, craft_workshop_id = 0, craft_interact_workshop = 0,
+             craft_interact_workshop_id = 0, marker_id = 0, req_hint = 0,
              req_visible = 0, req_completed = 0;
     uint32_t dialog_size = 0, dialog_resource = 0;  // keen::ecs::NpcDialog
     uint32_t dlg_headline = 0, dlg_init = 0, dlg_transition = 0, dlg_farewell = 0, dlg_options = 0;  // keen::NpcDialogResource
@@ -134,8 +135,9 @@ constexpr uint32_t kTypeItemKnowledge = 0xca6d44a7u;  // keen::ItemKnowledgeReso
 constexpr uint32_t kCompNpcDialog = 0xa9ad90e6u;   // keen::ecs::NpcDialog
 constexpr uint32_t kCompActiveNpc = 0x1a8b5909u;   // keen::ecs::ActiveNpcState
 constexpr uint32_t kCompLocaTag = 0x59dc15fdu;     // keen::ecs::LocaTagComponent
-constexpr uint32_t kCompCrafting = 0xad776575u;    // keen::ecs::Crafting
-constexpr uint32_t kCompMapMarker = 0x8af070c5u;   // keen::ecs::MapMarker
+constexpr uint32_t kCompCrafting = 0xad776575u;              // keen::ecs::Crafting
+constexpr uint32_t kCompCraftingInteraction = 0x12254fdbu;  // keen::ecs::CraftingInteraction
+constexpr uint32_t kCompMapMarker = 0x8af070c5u;             // keen::ecs::MapMarker
 constexpr uint32_t kCompMarkerReq = 0x3f65cd0bu;   // keen::ecs::RuntimeMapMarkerUnlockRequirements
 
 // Kiln's own kinds (since 0.2.0-dev.32.15 not the game's numbers: put_query and the knowledge builders write the build's
@@ -290,7 +292,7 @@ struct TemplateEdit {
     bool has_loca = false;
     Guid loca_tag;                 // LocaTagComponent.locaTag
     bool has_workshop = false;
-    uint32_t workshop_id = 0;      // Crafting.workshopId (Crafting.workshop follows)
+    uint32_t workshop_id = 0;      // Crafting.workshopId and/or CraftingInteraction.workshopId (.workshop follows)
     Guid workshop_ref;
     bool has_marker = false;
     Guid marker_tag;               // MapMarker.markerId

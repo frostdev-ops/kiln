@@ -446,6 +446,18 @@ internal static unsafe class UiInventoryBridge
 
     internal static int PadSubscriptions => PadSubs.Count;
 
+    // Non-taking subscribers also receive the activation. Do not advertise a
+    // combination if the face button or its stick modifier already picks a slot.
+    internal static bool HasSlotBinding(KeyChord key)
+    {
+        if (!key.IsPad || PadSubs.IsEmpty) return false;
+        uint stick = key.Mods == KeyMods.PadLS ? PadKeys.LS : PadKeys.RS;
+        foreach (var sub in PadSubs)
+            if (sub.Value.Chord == key || sub.Value.Chord == new KeyChord(stick, KeyMods.None))
+                return true;
+        return false;
+    }
+
     /// <summary>A pad press during play or on a game screen (UiEngine.Key, the pad's poll thread): the handlers whose chord
     /// it is get it as a click on the selected slot. True: one of them takes it (the game must not see the button).</summary>
     internal static bool PadPress(KeyChord chord) => PadPress(chord, out _);

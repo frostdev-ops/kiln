@@ -48,6 +48,13 @@ struct View {
     double near_plane = 0.1;         // metres
     bool viewport = false;           // a nonzero swapchain extent
     uint32_t map_room = 0;           // free rows in the game's map list now (capacity - count); 0 without a usable list
+    // Optional compass strip limit across all mods (since 1.0, kiln#427). Default off.
+    bool compass_has_max_count = false;
+    uint32_t compass_max_count = 0;
+    bool compass_has_max_distance = false;
+    float compass_max_distance = 0;
+    bool compass_has_keep_priority = false;
+    int32_t compass_keep_priority = 1;
 };
 
 struct Candidate {
@@ -72,8 +79,10 @@ struct Admitted {
 bool position_valid(double x, double y, double z);
 
 // Fills out (one per candidate, same order). order[s] receives the indexes admitted on surface s: best first for the drawn
-// surfaces, in slot order for the map (the order its rows go into the game's list).
-void admit(const View& view, const std::vector<Candidate>& rows, std::vector<Admitted>* out, std::vector<uint32_t> order[3]);
+// surfaces, in slot order for the map (the order its rows go into the game's list). If compass_hidden is non-null, writes
+// how many otherwise-eligible compass markers were hidden by the view's compass strip limit (max_distance or max_count).
+void admit(const View& view, const std::vector<Candidate>& rows, std::vector<Admitted>* out, std::vector<uint32_t> order[3],
+           uint32_t* compass_hidden = nullptr);
 
 // The camera's heading in radians from its view direction: atan2(forward.x, forward.z), north (+Z) = 0, east (+X) =
 // pi/2. When the horizontal part is shorter than 1e-8 the previous heading is kept (initially 0).

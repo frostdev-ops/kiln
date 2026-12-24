@@ -36,6 +36,9 @@ internal sealed class HostProfile
     /// <summary>INVALID: why (the core logged it too).</summary>
     public string? Error { get; init; }
 
+    /// <summary>Cross-loader mod inventory reported by the core's kiln.profile known_mods() (1.0, kiln#389).</summary>
+    public IReadOnlyList<KnownModInfo> KnownMods { get; init; } = [];
+
     public static readonly HostProfile Legacy = new();
 
     public string ModeName => Mode switch
@@ -62,7 +65,7 @@ internal sealed class HostProfile
     public static unsafe HostProfile Read(KilnApi* api)
     {
         var table = (KilnProfileApi*)NativeCalls.WithUtf8(KilnProfileApi.Name_, s => (nint)api->Service(s, KilnProfileApi.Version1));
-        if (table == null || table->Size < (uint)sizeof(KilnProfileApi)) return Legacy;
+        if (table == null || table->Size < KilnProfileApi.SizeV1) return Legacy;
         var mode = (ProfileMode)table->Mode();
         var folders = new List<ProfileFolder>();
         var n = table->Count(KilnProfileApi.KindKiln);
@@ -76,6 +79,9 @@ internal sealed class HostProfile
         }
         var config = table->ConfigDir().ToString();
         var data = table->DataDir().ToString();
+        IReadOnlyList<KnownModInfo> knownMods = [];
+        if (table->Size >= (uint)sizeof(KilnProfileApi) && table->KnownMods != null)
+            knownMods = ModLoaderNames.ParseJson(table->KnownMods().ToString());
         return new HostProfile
         {
             Mode = mode,
@@ -87,6 +93,7 @@ internal sealed class HostProfile
             Folders = folders,
             Dropins = (table->Dropins() & (1u << (int)KilnProfileApi.KindKiln)) != 0,
             Error = mode == ProfileMode.Invalid ? table->Json().ToString() : null,
+            KnownMods = knownMods,
         };
     }
 }

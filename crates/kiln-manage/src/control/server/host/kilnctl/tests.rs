@@ -156,3 +156,17 @@ async fn a_restore_of_what_a_cut_restore_put_aside_succeeds_over_control_port() 
     assert_eq!(std::fs::read(server.join("savegame/3ad85aea")).unwrap(), b"world from before cut");
     assert!(!server.join(".kiln-restore.json").exists());
 }
+
+/// A world that a restore put aside is no rotating backup of Kiln's: the refusal to delete it says what it is, and it stays.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn deleting_a_world_a_restore_put_aside_is_refused_as_what_it_is() {
+    let s = setup("delete-aside", "not-found", false);
+    let name = "before-restore-20261224T000000Z";
+    let world = s.dir.join("backups").join(name).join("savegame/3ad85aea");
+    std::fs::create_dir_all(world.parent().unwrap()).unwrap();
+    std::fs::write(&world, b"world").unwrap();
+    let e = s.b.backup_delete(name.into()).await.unwrap_err();
+    assert_eq!(e.code, code::REFUSED);
+    assert!(e.message.contains("that a restore replaced") && !e.message.contains("rotates"), "{}", e.message);
+    assert_eq!(std::fs::read(&world).unwrap(), b"world");
+}

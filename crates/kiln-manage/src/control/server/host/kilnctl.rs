@@ -389,8 +389,15 @@ impl Backend for Kilnctl {
             blocking(move || {
                 let listed = backups_of(&si)?;
                 let entry = listed.iter().find(|b| b["name"].as_str() == Some(name.as_str())).ok_or_else(|| OpError::new(code::NOT_FOUND, format!("no backup {name:?}")))?;
-                if entry["reason"] != "kilnctl" {
-                    return Err(OpError::new(code::REFUSED, format!("{name} is Kiln's own backup; Kiln keeps and rotates those")));
+                match entry["reason"].as_str() {
+                    Some("kilnctl") => {}
+                    // no rotation touches these: only somebody at the server can say the world is no longer wanted
+                    Some("replaced") => {
+                        return Err(OpError::new(code::REFUSED, format!(
+                            "{name} is the world that a restore replaced; it stays until somebody deletes its folder on the server itself"
+                        )));
+                    }
+                    _ => return Err(OpError::new(code::REFUSED, format!("{name} is Kiln's own backup; Kiln keeps and rotates those"))),
                 }
                 let dir = si.backups().ok_or_else(|| OpError::new(code::NOT_FOUND, "this server has no backups folder"))?;
                 super::docker::delete_backup(&dir, &name, &listed)

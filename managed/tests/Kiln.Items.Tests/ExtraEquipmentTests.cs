@@ -422,6 +422,37 @@ public sealed class ExtraEquipmentTests : IDisposable
         Assert.Equal(ItemsStatus.Dropped, link.Updates.Last().Result);
     }
 
+    // The client's move gate (Kiln.Ui's EquipmentMoves) counts on both halves: a newer sheet always answers an older pick,
+    // and a pick sent twice for the same sheet moves the item once.
+    [Fact]
+    public void NoNewerSheetGoesOutWhileAPickRunsAndEachSheetTakesOnePick()
+    {
+        Ready();
+        _player.Inventory.Put(_ring);
+        var link = Connect(false);
+        var sheet = Assert.Single(link.Updates);
+        var move = new TaskCompletionSource<MoveResult>();
+        var moved = 0;
+        EquipmentWatch.Move = (from, source, to, count, destination) =>
+        {
+            moved++;
+            return move.Task;
+        };
+        void Request() => _kit.Run(() =>
+            PlayerStorageMirror.HandleEquipment(_player.Entity, new(sheet.View, sheet.Seq, 0, 0)));
+        Request();
+        _player.Inventory.Put(_other);
+        Pass(5100);
+        Assert.Single(link.Updates);
+        Request();
+        Assert.Equal(1, moved);
+        move.SetResult(MoveResult.Fail(ItemsStatus.Refused, MoveKind.Stack, _player.Entity, default, "test"));
+        Pass();
+        Assert.Equal((sheet.Seq + 1, ItemsStatus.Refused), (link.Updates[^1].Seq, link.Updates[^1].Result));
+        Request();
+        Assert.Equal(1, moved);
+    }
+
     [Fact]
     public void ReplacingTheLocalEntityInOnePassKeepsTheNewHostsSheet()
     {
@@ -439,6 +470,40 @@ public sealed class ExtraEquipmentTests : IDisposable
         Assert.Equal(_ring, Assert.Single(Items.LocalExtraEquipment).Item);
         Pass();
         Assert.Equal(_ring, Assert.Single(Items.LocalExtraEquipment).Item);
+    }
+
+    [Fact]
+    public void IntegratedHostEntersTheCheckedMoveOnThisTickOrNever()
+    {
+        Ready();
+        _player.Inventory.Put(_ring);
+        var link = Connect(true);
+        var sheet = PlayerStorageMirror.Sheet!;
+        var moves = 0;
+        EquipmentWatch.Move = (from, source, to, count, destination) =>
+        {
+            moves++;
+            Assert.Equal((_player.Entity, _ring, 1), (from, source.Item, count));
+            Assert.True(destination!.IsEmpty);
+            return Task.FromResult(MoveResult.Fail(ItemsStatus.Refused, MoveKind.Stack, from, to, "test"));
+        };
+        Assert.False(PlayerStorageMirror.PickEquipment(sheet, 0, 0, remoteOnly: true));
+        Pass();
+        Assert.Equal(0, moves); // no delayed pick from the remote-only call
+        _kit.Run(() =>
+        {
+            bool Pick(EntityId player, EquipmentSheet shown) => PlayerStorageMirror.PickHostedEquipment(player, shown, 0, 0);
+            Assert.False(Pick(new(99), sheet));
+            Assert.False(Pick(_player.Entity, sheet with { }));
+            Assert.True(Pick(_player.Entity, sheet));
+            Assert.Equal(1, moves);
+            Assert.False(Pick(_player.Entity, sheet));
+        });
+        Pass();
+        Assert.Equal(ItemsStatus.Refused, PlayerStorageMirror.Sheet!.Result);
+        Assert.False(_kit.Run(() => PlayerStorageMirror.PickHostedEquipment(_player.Entity, sheet, 0, 0)));
+        Assert.Equal(1, moves);
+        Assert.Empty(link.Updates);
     }
 
     [Fact]
@@ -486,5 +551,177 @@ public sealed class ExtraEquipmentTests : IDisposable
         _kit.Step(2);
         Assert.Equal(ItemsStatus.NotEnough, (await again).Status);
         Assert.Equal(1, _player.Inventory.Count(_ring));
+    }
+
+    private static ModContext OtherOwner() => HostAccess.CreateContext(
+        new ModInfo("moreacc", "More", "1.0", Path.GetTempPath()),
+        Backend.Current.OwnerCreate("mod:moreacc"), Path.GetTempPath());
+
+    private ExtraEquipmentSlot Declare(ModContext owner, string id, string name, string group, int order, ItemId item) =>
+        _kit.Run(() =>
+        {
+            var outer = HostAccess.Current;
+            HostAccess.Current = owner;
+            try { return Items.RegisterEquipmentSlot(id, name, item, StorageFilter.Items(item), group, order); }
+            finally { HostAccess.Current = outer; }
+        });
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(5)]
+    [InlineData(12)]
+    [InlineData(24)]
+    [InlineData(32)]
+    public void IndependentRegistrationsShareOneSortedSheet(int count)
+    {
+        var second = OtherOwner();
+        var label = new string('Ä', 127) + "A"; // exact 255-byte limit
+        var category = new string('装', 85);
+        var item = _kit.Items.AddItem("Ring_" + new string('g', 90), 1, ItemCategory.Equipment);
+        var expected = new List<string>();
+        for (var n = count - 1; n >= 0; n--)
+        {
+            // Reverse registration order. Adjacent slots share their local id, name, group and order.
+            var owner = n % 2 == 0 ? _mod : second;
+            var id = $"s{n / 2:D2}";
+            var group = n < 2 || n >= 6 ? category : "Accessories";
+            Declare(owner, id, label, group, -(n / 2), item);
+        }
+        // Independently construct the expected sequence by walking pairs in each group.
+        foreach (var earlier in new[] { true, false })
+            for (int pair = (count - 1) / 2; pair >= 0 && count != 0; pair--)
+            {
+                if (earlier != (pair is 1 or 2)) continue;
+                expected.Add($"accessories:s{pair:D2}");
+                if (2 * pair + 1 < count) expected.Add($"moreacc:s{pair:D2}");
+            }
+        _kit.PlayerStorage.JoinAndRestore(_player);
+        _kit.Step();
+        var link = Connect(false);
+        if (count == 0)
+        {
+            Assert.Empty(link.Updates);
+            Assert.Empty(Items.LocalExtraEquipment);
+            return;
+        }
+        var empty = Assert.Single(link.Updates);
+        Assert.Empty(empty.Pack);
+        Assert.Equal(expected, empty.Slots.Select(s => s.FullId));
+        Assert.All(empty.Slots, s => Assert.Equal(label, s.DisplayName));
+        Assert.Equal(category, empty.Slots[^1].Group);
+        _player.Inventory.Put(_other);
+        _player.Inventory.Put(item);
+        Pass();
+        var sheet = link.Updates.Last();
+        Assert.True(sheet.Seq > empty.Seq);
+        var choice = Assert.Single(sheet.Pack);
+        Assert.Equal(item, choice.Item);
+        Assert.Equal((uint)((1UL << count) - 1), choice.Fits);
+        for (var i = 0; i < count; i++) Assert.True(sheet.Allows(i, 0));
+        Assert.False(sheet.Allows(count, 0));
+        PlayerStorageMirror.ReceiveSheet(sheet);
+        Assert.Equal(expected, Items.LocalExtraEquipment.Select(s => s.FullId));
+    }
+
+    [Fact]
+    public void SharedLocalIdRoutesOnlyToChosenOwnerAndRetiredSheetCannotRetarget()
+    {
+        var first = Register();
+        var second = OtherOwner();
+        var selected = Declare(second, "ring", first.DisplayName, "Jewellery", 3, _ring);
+        var fallback = Declare(_mod, "spare", "Other ring", "Jewellery", 4, _ring);
+        Declare(second, "pouch", "Snack", "Accessories", 99, _other);
+        Assert.Equal("moreacc:_e1.ring", selected.Storage.FullKey);
+        // JoinAndRestore with a saved copy simulates an unpaired fallback, which refuses all moves.
+        // Use a paired character here so the chosen owner's checked transaction is reached.
+        _kit.PlayerStorage.Join(_player);
+        _kit.PlayerStorage.Restore(_player, PlayerStorageSource.Client, true, 9,
+            new HarnessStorageCopy(first.Storage.FullKey, 1, [new(0, _ring, 1)]));
+        _kit.PlayerStorage.Apply(_player);
+        _kit.Step();
+        Assert.True(_kit.Run(() => selected.Status(_player.Entity)) is { Restored: true, Paired: true });
+        _kit.Run(() => Capabilities.Report("saves.player_storage", CapabilityState.Available));
+        _player.Inventory.Put(_ring);
+        _player.Inventory.Put(_other);
+        var link = Connect(false);
+        var sheet = Assert.Single(link.Updates);
+        Assert.Equal(["moreacc:pouch", "accessories:ring", "moreacc:ring", "accessories:spare"],
+            sheet.Slots.Select(s => s.FullId).ToArray());
+        var ring = Array.FindIndex(sheet.Pack, p => p.Item == _ring);
+        Assert.Equal(2, sheet.Pack.Length);
+        Assert.Equal(0b1110u, sheet.Pack[ring].Fits);
+        Assert.Equal(0b0001u, sheet.Pack[1 - ring].Fits);
+        Assert.True(sheet.Allows(1, -1));
+        Assert.False(sheet.Allows(1, ring)); // fits, but occupied
+        Assert.True(sheet.Allows(2, ring));
+        Assert.True(sheet.Allows(3, ring));
+        var holder = _kit.Run(() => selected.Storage.EntityOf(_player.Entity));
+        var calls = 0;
+        EquipmentWatch.Move = (from, source, to, amount, destination) =>
+        {
+            ++calls;
+            Assert.Same(second, HostAccess.Current);
+            Assert.Equal((_player.Entity, _ring, holder, 1), (from, source.Item, to, amount));
+            Assert.True(destination!.IsEmpty);
+            return Task.FromResult(MoveResult.Fail(ItemsStatus.Refused, MoveKind.Stack, from, to, "test refusal"));
+        };
+        void Request(EquipmentSheet shown, int slot) => _kit.Run(() =>
+            PlayerStorageMirror.HandleEquipment(_player.Entity, new(shown.View, shown.Seq, slot, ring)));
+        Request(sheet, 0);
+        Request(sheet, 1);
+        Assert.Equal(0, calls);
+        Request(sheet, 2);
+        Request(sheet, 3);
+        Pass();
+        var refused = link.Updates.Last();
+        Assert.Equal(ItemsStatus.Refused, refused.Result);
+        Assert.Equal(1, calls);
+        _kit.Run(second.Retire);
+        Pass();
+        var remaining = link.Updates.Last();
+        Assert.True(remaining.Seq > refused.Seq);
+        Assert.Equal([first.FullId, fallback.FullId], remaining.Slots.Select(s => s.FullId).ToArray());
+        Assert.Equal(3u, Assert.Single(remaining.Pack).Fits);
+        Request(refused, 1); // index 1 now identifies the empty spare
+        Assert.Equal(1, calls);
+        Assert.Equal(1, _player.Inventory.Count(_ring));
+        Assert.Equal(_ring, _kit.Run(() => first.Equipped(_player.Entity))!.Item);
+        Assert.Null(_kit.Run(() => fallback.Equipped(_player.Entity)));
+    }
+
+    [Fact]
+    public void StockDev3310StorageV1EquipmentBodiesStayCompatible()
+    {
+        // Fixed e7dbb16 bodies, independent of NetWriter. No network frame or transport padding.
+        Assert.Equal(("kiln:storage", "1"), (PlayerStorageMirror.ChannelName, PlayerStorageMirror.ChannelVersion));
+        Assert.Equal(((ushort)5, (ushort)6, (ushort)7), (EquipmentSheet.Id, EquipmentPick.Id, EquipmentAck.Id));
+        const string header = "0403020114131211";
+        var body = Convert.FromHexString(header + "0701" +
+            "086163633A72696E67" + "0648C3BC667465" + "03536574" +
+            "DDCCBBAA000000000000000000000000" +
+            "010078563412020000001900000001000000");
+        var reader = new NetReader(body);
+        var sheet = EquipmentSheet.Decode(ref reader);
+        Assert.Equal((0x01020304u, 0x11121314u, ItemsStatus.Refused), (sheet.View, sheet.Seq, sheet.Result));
+        var slot = Assert.Single(sheet.Slots);
+        Assert.Equal(("acc:ring", "Hüfte", "Set", 0xAABBCCDDu), (slot.FullId, slot.DisplayName, slot.Group, slot.Icon.Value));
+        Assert.True(slot.Item.IsNone);
+        Assert.Equal(new EquipmentChoice(new(0x12345678), 2, 25, 1), Assert.Single(sheet.Pack));
+        var writer = new NetWriter();
+        EquipmentSheet.Encode(sheet, writer);
+        Assert.Equal(body, writer.ToArray());
+        var ack = new NetReader(Convert.FromHexString(header));
+        Assert.Equal(new EquipmentAck(sheet.View, sheet.Seq), EquipmentAck.Decode(ref ack));
+        foreach (var (choice, encoded) in new[] { (0, "00000000"), (-1, "FFFFFFFF"), (255, "FF000000") })
+        {
+            var expected = Convert.FromHexString(header + "1F" + encoded);
+            writer.Clear();
+            var pick = new EquipmentPick(sheet.View, sheet.Seq, 31, choice);
+            EquipmentPick.Encode(pick, writer);
+            Assert.Equal(expected, writer.ToArray());
+            var pickReader = new NetReader(expected);
+            Assert.Equal(pick, EquipmentPick.Decode(ref pickReader));
+        }
     }
 }

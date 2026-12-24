@@ -473,7 +473,15 @@
           "minLength": 1,
           "x-kiln-ref": "items",
           "x-kiln-ref-forms": ["name", "id", "guid"],
-          "description": "With a \"workshop:<guid>\" station only: the item that places its station; a player's game names the workshop after it (the title over the station's recipe list)."
+          "description": "With a \"workshop:<guid>\" station only: the item that places its station or summons its villager; a player's game names the workshop after it unless workshopNameTag is set."
+        },
+        "npcWorkshop": {
+          "type": "boolean",
+          "description": "With a \"workshop:<guid>\" station only (since 1.0): marks the client WorkshopResource as an NPC workshop (isNpc = 1), so craftsman-missing text and NPC unlock checks apply."
+        },
+        "workshopNameTag": {
+          "$ref": "#/$defs/hexId",
+          "description": "With a \"workshop:<guid>\" station only (since 1.0): LocaTagId written into WorkshopResource.name, overriding the default title taken from stationItem (used for a villager's profession label)."
         },
         "props": {
           "type": "array",
@@ -506,6 +514,38 @@
           "then": {
             "properties": {
               "stationItem": { "not": {}, "x-kiln-message": "\"stationItem\" names the item that places a workshop of a mod's own: the recipe's \"station\" is \"workshop:<guid>\"" }
+            }
+          }
+        },
+        {
+          "if": { "required": ["npcWorkshop", "station"], "properties": { "npcWorkshop": { "const": true } } },
+          "then": {
+            "properties": {
+              "station": { "pattern": "^workshop:", "x-kiln-message": "\"npcWorkshop\" marks a workshop of a mod's own: the recipe's \"station\" is \"workshop:<guid>\"" }
+            }
+          }
+        },
+        {
+          "if": { "required": ["npcWorkshop"], "properties": { "npcWorkshop": { "const": true } }, "not": { "required": ["station"] } },
+          "then": {
+            "properties": {
+              "npcWorkshop": { "not": {}, "x-kiln-message": "\"npcWorkshop\" marks a workshop of a mod's own: the recipe's \"station\" is \"workshop:<guid>\"" }
+            }
+          }
+        },
+        {
+          "if": { "required": ["workshopNameTag", "station"] },
+          "then": {
+            "properties": {
+              "station": { "pattern": "^workshop:", "x-kiln-message": "\"workshopNameTag\" names a workshop of a mod's own: the recipe's \"station\" is \"workshop:<guid>\"" }
+            }
+          }
+        },
+        {
+          "if": { "required": ["workshopNameTag"], "not": { "required": ["station"] } },
+          "then": {
+            "properties": {
+              "workshopNameTag": { "not": {}, "x-kiln-message": "\"workshopNameTag\" names a workshop of a mod's own: the recipe's \"station\" is \"workshop:<guid>\"" }
             }
           }
         }

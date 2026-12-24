@@ -10,7 +10,7 @@ From mod API 0.2.64, both C# views and the native registry also list [community 
 - C ABI service: `kiln.gate.functions` (`kiln_gate_functions.h`)
 - C++20 typed bindings: `game_functions/<area>.g.h` or `game_functions.g.h` (`namespace kiln::gate::functions`)
 - C#: `Kiln.GameFunctions` (Kiln.Hooks) and `Registries.GameFunctions` (Kiln.Registry)
-- Listed: the service and advanced tiers (323 functions). Internal-tier functions are Kiln's own and are not listed.
+- Listed: the service and advanced tiers (328 functions). Internal-tier functions are Kiln's own and are not listed.
 
 How to read it: **Stages** are the ways a mod may use a function (call it; observe, before, after, cancel or override its entry). **Thread** is the game thread it runs on. **Arguments** give each argument's zero-based position, the accessor that reads it from a hooked call (`ArgInt`, `ArgF32`, `ArgF64`) and its kind. A tap's **write_mask** is the set it may change, as `GameFunctionTapInfo.WriteMask` reports it; 0 means observe only.
 
@@ -345,6 +345,11 @@ A before that cancels (where the function allows it) skips the rest of the befor
 | `tools.rootIdentity` | Tools: Root Identity | client | clientMain | service | before, after, cancel | `tools.identity` | - |
 | `preview.appearancePrefix` | Character Preview Appearance Records | client | any | service | call, observe, before, after | `visuals.colors_preview` | - |
 | `abilities.specialAbilityUpdate` | Special Ability Update | both | jobWorker | service | taps only | `abilities.special_full` | chargeCheck |
+| `ui.playStateUi` | Play State UI | client | clientMain | service | observe, before, after | `-` | - |
+| `markers.mapName` | Map Marker Name | client | clientMain | service | call, observe, before, after, override | `-` | - |
+| `ui.drawListImage` | Draw List Image | client | clientMain | service | call | `-` | - |
+| `ui.clipPush` | Push UI Clip Rectangle | client | clientMain | service | call | `-` | - |
+| `creatureFlight.writeVelocity` | Write Velocity Record | both | jobWorker | service | call | `-` | - |
 
 ## Functions in detail
 
@@ -4008,4 +4013,59 @@ The game's per-step focus (special ability) update: adds the step's focus gains 
 | Tap | Mode | Checked | Capability | Reads | Writes | write_mask |
 |---|---|---|---|---|---|---|
 | `chargeCheck` | modify | yes | `abilities.special_full` | value, programContext, frame | value | `0x200000` |
+
+### `ui.playStateUi`
+
+Builds the full in-game UI (HUD and all open windows) once per frame on the client main thread, taking no parameters (it reads the global UI app directly). The widget tree is open around it, so before- and after-hooks can draw custom widgets. Watch out: runs every in-game frame; keep hook work fast and balance any UI scopes you open. Kiln's own way: Ui.Window, Ui.Screens, and RenderFrameEvent.
+
+- Stable id: `0x003602e9`
+- Side and thread: client, clientMain
+- Tier: service; capability: `-`
+- Stages: observe, before, after
+- Arguments: none
+- Returns: nothing
+
+### `markers.mapName`
+
+Resolves the title shown on the world map for marker, writes a 24-byte text view ({bytes, length, FNV-1a 64 hash}) into textOut, and returns textOut. Watch out: runs per hovered or labelled marker while the map is open (keep hooks fast), and override hooks must still fill textOut and return textOut. Kiln's own way: MapGameMarkers and Markers.
+
+- Stable id: `0x003602ea`
+- Side and thread: client, clientMain
+- Tier: service; capability: `-`
+- Stages: call, observe, before, after, override
+- Arguments: 0 `textOut`: return buffer (ArgInt), 1 `marker`: read-only pointer (ArgInt)
+- Returns: pointer
+
+### `ui.drawListImage`
+
+Adds a textured quad to a UI drawList (used by the map to draw terrain tiles). rect is {x, y, width, height} in screen pixels, image is a u32 UI image ID, and colour packs {u32 ABGR, f32 brightness}. Watch out: drawList must be a live draw list on the client main thread for the current frame. Kiln's own way: Map.AddLayer, RenderFrameEvent (e.Draw / e.PlayHud), and UiDraw.Image.
+
+- Stable id: `0x003602eb`
+- Side and thread: client, clientMain
+- Tier: service; capability: `-`
+- Stages: call
+- Arguments: 0 `drawList`: pointer (ArgInt), 1 `rect`: read-only pointer (ArgInt), 2 `image`: u32 (ArgInt), 3 `colour`: u64 (ArgInt)
+- Returns: nothing
+
+### `ui.clipPush`
+
+Pushes a screen-pixel clip rectangle ({x, y, width, height}) onto uiContext for subsequent drawing; when intersect is true it intersects with the active clip rectangle. Kiln's own way: Map.AddLayer and UiDraw.
+
+- Stable id: `0x003602ec`
+- Side and thread: client, clientMain
+- Tier: service; capability: `-`
+- Stages: call
+- Arguments: 0 `uiContext`: pointer (ArgInt), 1 `rect`: read-only pointer (ArgInt), 2 `intersect`: bool (ArgInt)
+- Returns: nothing
+
+### `creatureFlight.writeVelocity`
+
+Returns a writable pointer to the vec3f velocity component (metres per second) for an ECS system's row slot and marks the component dirty for replication/tracking. Watch out: call only on an ECS job worker with a writable velocity slot reference from the current system row. Kiln's own way: CreatureControl and EcsProgramContext.TrySet / TryWrite.
+
+- Stable id: `0x003602ed`
+- Side and thread: both, jobWorker
+- Tier: service; capability: `-`
+- Stages: call
+- Arguments: 0 `slot`: pointer (ArgInt)
+- Returns: pointer
 

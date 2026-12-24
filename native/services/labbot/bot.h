@@ -66,11 +66,23 @@ bool valid_name(std::string_view name, std::string* why);
 // quests) carries over between joins. A version-5-shaped GUID from two FNV-1a 64 hashes; never an id the game made.
 void derive_character(std::string_view name, uint8_t out[16]);
 uint64_t derive_account(std::string_view name);
-// Handles: the game's form (index | generation << 7 for machines, slot | generation << 6 for players), with a
-// generation no session hands out early (real handles count up from 1).
-constexpr uint32_t kGeneration = 0x55;
-inline uint32_t machine_handle(uint32_t index) { return kGeneration << 7 | (index & 0x7f); }
-inline uint32_t player_handle(uint32_t slot) { return kGeneration << 6 | (slot & 0x3f); }
+// Handles: the game's form (index | generation << 7 for machines, slot | generation << 6 for players), starting at a
+// generation no session hands out early (real handles count up from 1) and counting up on every join so a rejoin in
+// the same slot gets a new handle as a real player does.
+constexpr uint32_t kFirstGeneration = 0x55;
+inline uint32_t next_generation(uint32_t* next) {
+    // 25 bits fit above machine_handle's 7-bit index; wrapping back to kFirstGeneration avoids 0 and low real handles
+    constexpr uint32_t kMax = (1u << 25) - 1;
+    const uint32_t g = next && *next >= kFirstGeneration && *next <= kMax ? *next : kFirstGeneration;
+    if (next) *next = g < kMax ? g + 1 : kFirstGeneration;
+    return g;
+}
+inline uint32_t machine_handle(uint32_t index, uint32_t generation = kFirstGeneration) {
+    return generation << 7 | (index & 0x7f);
+}
+inline uint32_t player_handle(uint32_t slot, uint32_t generation = kFirstGeneration) {
+    return generation << 6 | (slot & 0x3f);
+}
 
 // ------------------------------------------------------------------------------- the session snapshot ----------------
 // One buffer of the session's published double buffer (what the GameServer reads its machines and players from).

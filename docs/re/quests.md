@@ -311,8 +311,33 @@ Each pattern matches once per build, and the wrapper has 9 call sites in each bu
 functions on 27234833 and 27410447 with mode 0 / use 1 and reported them working live on a joined client (160 of 474
 lore pages read, plus one more right after a new page). kiln.knowledge's `local_watch` asks with `{mode, 1}`, encodes
 queries with the build's KnowledgeQueryData layout (by name, as `query()` does) and reads again when the version or the
-client world changes (native/services/quests/local_journal.cpp). Not proven by Kiln in a real client yet, so the API
-is experimental (`KILNX002`).
+client world changes (native/services/quests/local_journal.cpp).
+
+### Client-side per-NPC dialogue record map **[dis]** (1.0, kiln#435; static on clients 26404966 to 27410447)
+Client ECS program `ui_dialog` (`0x466e40..0x4681c0` on client 27410447) runs on every loaded entity carrying
+`NpcDialog` + `DynamicNpcDialog` (not limited by HUD/camera range) and writes an `NpcDialogRecord` (`sizeof = 0x14b80`)
+into an inline open-addressing hash map inside the client world's `G38UiPlayData` singleton. Despawned entities are
+removed from that map (`0x28aad6` -> `0x28b1b0` on 27410447).
+
+- **Map offset in `G38UiPlayData`** (`quests/play.dialog_map`): `0x463de0` on 26404966 and 26430625; `0x4673b0` on
+  27054636 to 27410447 (captured from `npcdialog/DialogUpdate` via `quests/DialogUpdateMap`).
+- **Hash map fields** (captured from `quests/DialogRecordMapFind`, byte-identical across all 7 builds: `0xd28cd0` on
+  26404966, `0xd28db0` on 26430625, `0xd410f0` on 27054636, `0xd40fa0` on 27063612, `0xd41630` on 27093864,
+  `0xd418b0` on 27234833, `0xd41980` on 27410447): occupancy bitmap `u64*` at `+0x08`, capacity `u64` at `+0x10`,
+  entity-id keys `u32*` at `+0x28`, `NpcDialogRecord*` values at `+0x40`, live count `u32` at `+0x54`, record stride
+  `0x14b80`.
+- **`NpcDialogRecord` fields**: `+0x00` `u32 status` (`2` = evaluated cleanly, `1` = evaluation error/incomplete,
+  written at `0x468007`/`0x468046`), `+0x04` `u8 isFlame`, `+0xf8d0`/`+0xf8d8` eligible `dialogOptions` (`LineEntry*`,
+  `u64 count`, stride `0x294`, `optionId +0x00`, live `uiHintType +0x290`, captured via `@quests/BuildTopics.options`),
+  `+0x14b78` `u8 maxUiHintType` (overhead hint across eligible priority init lines and options, captured via
+  `quests/NpcBubbleMaxHint`).
+- **Exact "heard" rule (`0x467d57..0x467eb6`, `0xf28240`, `0xf2b9b0`)**: `ui_dialog` builds a `SimpleBool` query for
+  `optionId` and evaluates it in both mode `0` (Shared) and mode `2` (Personal) through `0xf2b9b0`, which wraps the
+  same evaluator as `quests/LocalQueryEval` (`0xf26620`) and maps missing-object error `0x1f` (`quests/eval.not_found`,
+  captured via `quests/LocalQueryEvalNotFound`) to unmet. Only when both Shared and Personal hold does `ui_dialog` force
+  `entry+0x290` (`liveHint`) to `0` (`None`).
+- Verified offline across all 7 client builds (`native/services/quests/tests/local_npc_dialogue_sigdb_test.py`). Not
+  yet exercised in a live game client.
 
 ## 5. Dialogue, NPC interaction and their knowledge
 In `docs/re/creatures.md` §7 (layout, the select/unlock programs, what the server trusts, hooks). Summary: the client

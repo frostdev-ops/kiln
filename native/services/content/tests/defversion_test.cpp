@@ -167,6 +167,8 @@ void store_originals(uintptr_t, size_t, uint8_t*) {}
 size_t store_flush(std::string*) { return 0; }
 size_t store_follow_stand_ins(uintptr_t, uintptr_t, uint8_t, const uint32_t*) { return 0; }
 bool store_game_original(uintptr_t, uint8_t, uint8_t*) { return false; }
+bool guard_on() { return true; }
+bool guard_set(bool, std::string*) { return true; }
 void set_kitbash_item(const uint8_t*) {}
 size_t placeholder_clear_programs(KitbashOut*) { return 0; }
 void Registry::add(Entry) {}

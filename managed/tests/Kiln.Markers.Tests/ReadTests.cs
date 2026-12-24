@@ -44,7 +44,7 @@ public sealed class ReadTests : MarkersFixture
         var spec = new MarkerSpec("boss_gate", Gate, "Raid entrance", MarkerIcon.None, MarkerSurface.World | MarkerSurface.Compass,
             Height: 2.5f, MaxDistance: 300, Priority: -7, Rgba: 0x80ff00ff)
         {
-            TextStyle = MarkerTextStyle.Title, ShowIcon = false, ShowDistance = true, Bar = .75f, Shape = MarkerShape.Square,
+            TextStyle = MarkerTextStyle.Title, ShowIcon = false, ShowDistance = true, Bar = .75f, Shape = MarkerShape.Square, Scale = 1.5f,
         };
         Assert.Null(As(mod, () => Markers.Get("boss_gate")));  // nothing set
         Assert.True(As(mod, () => Markers.Set(spec)).Ok);

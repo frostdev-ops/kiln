@@ -123,7 +123,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_map_actions.h `KilnMapActionsApi.dispatch` @32 `0.2.47` — Trusted host bridge, not a network endpoint.
 
 ## services/kiln_markers.h — service `kiln.markers`, `kiln.markers.bridge`
-### KilnMarkersApi — 184 bytes
+### KilnMarkersApi — 216 bytes
 - kiln_markers.h `KilnMarkersApi.bind_owner` @8 `0.2.17` — bind_owner: KILN_OK (also again with the same namespace); KILN_ERR_INVALID_ARGUMENT: owner 0, a namespace...
 - kiln_markers.h `KilnMarkersApi.release_owner` @16 `0.2.17`
 - kiln_markers.h `KilnMarkersApi.catalog_count` @24 `0.2.17` — The icon catalog: 0 and 0 while it warms up. catalog_at: KILN_ERR_NOT_FOUND past the end. catalog_resolve...
@@ -146,6 +146,10 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_markers.h `KilnMarkersApi.get_local` @160 `1.0.0` — Any thread: each takes the store's or the link's lock only, never calls a game function or a callback, and...
 - kiln_markers.h `KilnMarkersApi.list_client` @168 `1.0.0`
 - kiln_markers.h `KilnMarkersApi.list_sent` @176 `1.0.0`
+- kiln_markers.h `KilnMarkersApi.set_compass_scale` @184 `1.0.0` — Client only (KILN_ERR_UNAVAILABLE on a dedicated server or while markers.compass is off).
+- kiln_markers.h `KilnMarkersApi.get_compass_scale` @192 `1.0.0`
+- kiln_markers.h `KilnMarkersApi.set_compass_limit` @200 `1.0.0`
+- kiln_markers.h `KilnMarkersApi.get_compass_limit` @208 `1.0.0`
 ### KilnMarkersBridgeApi — 48 bytes
 - kiln_markers.h `KilnMarkersBridgeApi.attach` @8 `0.2.17`
 - kiln_markers.h `KilnMarkersBridgeApi.peer_up` @16 `0.2.17`
@@ -387,7 +391,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_preview.h `KilnPreviewApi.create_entity` @64 `0.2.63` — Optional v2 tail (0.2.0-dev.33.7).
 
 ## services/kiln_profile.h — service `kiln.profile`
-### KilnProfileApi — 88 bytes
+### KilnProfileApi — 96 bytes
 - kiln_profile.h `KilnProfileApi.mode` @8 — KILN_PROFILE_*
 - kiln_profile.h `KilnProfileApi.id` @16 — profile "id" (launcher profile id), empty for LEGACY / NO_MODS / INVALID
 - kiln_profile.h `KilnProfileApi.name` @24 — profile "name" for logs and the launcher, empty when none
@@ -398,6 +402,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_profile.h `KilnProfileApi.config_dir` @64 — mod configs: profile "configDir", else \<game>/kiln/config
 - kiln_profile.h `KilnProfileApi.data_dir` @72 — per-mod data root: profile "dataDir", else \<game>/kiln/data
 - kiln_profile.h `KilnProfileApi.json` @80 — the profile file's text as read (INVALID: the error), empty when none
+- kiln_profile.h `KilnProfileApi.known_mods` @88 `1.0.0` — Appended (1.0, kiln#389): check header.size >= sizeof(KilnProfileApi) before calling.
 
 ## services/kiln_progress.h — service `kiln.progress`
 ### KilnProgressApi — 48 bytes
@@ -408,7 +413,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_progress.h `KilnProgressApi.mark` @40 `0.2.2`
 
 ## services/kiln_queries.h — service `kiln.queries`, `kiln.queries.cells`
-### KilnQueriesApi — 224 bytes
+### KilnQueriesApi — 232 bytes
 - kiln_queries.h `KilnQueriesApi.ray_voxels` @8 `0.2.3`
 - kiln_queries.h `KilnQueriesApi.entities` @16 `0.2.3`
 - kiln_queries.h `KilnQueriesApi.path_submit` @24 `0.2.3`
@@ -436,6 +441,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_queries.h `KilnQueriesApi.water_lakes` @200 `0.2.63` — since 0.2.0-dev.33.7 at offset 200 (check header.size; queries.water_lakes). ---- water_lakes: tick...
 - kiln_queries.h `KilnQueriesApi.water_lake_set` @208 `0.2.63`
 - kiln_queries.h `KilnQueriesApi.ray_usage` @216 `1.0.0` — ray_usage: tick thread.
+- kiln_queries.h `KilnQueriesApi.colliders_by` @224 `1.0.0` — colliders_by: tick thread.
 ### KilnQueriesCellsApi — 24 bytes
 - kiln_queries.h `KilnQueriesCellsApi.ground` @8 `0.2.74` — 'owner': the asking mod's KilnOwner, 0: none.
 - kiln_queries.h `KilnQueriesCellsApi.cast` @16 `0.2.74`

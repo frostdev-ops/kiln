@@ -24,6 +24,159 @@
           "pattern": "48 8B 51 10 48 8B 82 ?? ?? ?? ?? 80 78 ?? 00 74 0C 0F B7 40 ?? 66 03 82 ?? ?? ?? ?? C3"
         }
       ]
+    },
+    "quests/DialogRecordMapFind": {
+      "comment": "Anchor only (never called or hooked): open-addressing hash-map lookup of entityId -> NpcDialogRecord* in G38UiPlayData + play.dialog_map (client 27410447: 0xd41980, 26430625: 0xd28db0).",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 08 48 89 7C 24 10 83 79 ?? 00 4C 8B C9 4C 8B 59 ?? 74 75 8B 1A 8B C3 49 8B 79 ?? C1 E8 10 33 C3 69 D0 3B 9F 5D 04"
+        }
+      ]
+    },
+    "@quests/DialogRecordMapFind.fields": {
+      "comment": "Field offsets (count, cap, bits, keys, values) and NpcDialogRecord stride in DialogRecordMapFind.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "quests/DialogRecordMapFind",
+            "size": 200
+          },
+          "pattern": "83 79 {quests/dmap.count:d8} 00 4C 8B C9 4C 8B 59 {quests/dmap.cap:d8} 74 75 8B 1A 8B C3 49 8B 79 {quests/dmap.bits:d8}"
+        },
+        {
+          "scope": {
+            "symbol": "quests/DialogRecordMapFind",
+            "size": 200
+          },
+          "pattern": "4D 8B 51 {quests/dmap.keys:d8} 41 39 1C 82 74 31"
+        },
+        {
+          "scope": {
+            "symbol": "quests/DialogRecordMapFind",
+            "size": 200
+          },
+          "pattern": "48 69 C0 {quests/drec.size:d32} 49 03 41 {quests/dmap.values:d8} C3"
+        }
+      ]
+    },
+    "quests/DialogUpdateMap": {
+      "comment": "Anchor only: DialogUpdate's lookup in G38UiPlayData + play.dialog_map (0x463de0 on 26404966-26430625, 0x4673b0 on 27054636-27410447) and its isFlame read (+4). Cross-checks DialogRecordMapFind.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "npcdialog/DialogUpdate",
+            "size": 512
+          },
+          "pattern": "48 8D 95 ?? ?? 00 00 44 88 7E ?? 48 8D 8D {quests/play.dialog_map:d32} E8 {quests/DialogRecordMapFind:rel32} 48 89 46 08 48 85 C0 0F 84 ?? ?? ?? ?? 0F B6 50 {quests/drec.is_flame:d8} 84 D2 0F 84"
+        },
+        {
+          "scope": {
+            "symbol": "npcdialog/DialogUpdate",
+            "size": 512
+          },
+          "pattern": "49 8D 96 ?? ?? 00 00 40 88 6E ?? 49 8D 8E {quests/play.dialog_map:d32} E8 {quests/DialogRecordMapFind:rel32} 48 89 46 08 48 85 C0 0F 84 ?? ?? ?? ?? 0F B6 50 {quests/drec.is_flame:d8} 84 D2 0F 84"
+        }
+      ]
+    },
+    "@quests/BuildTopics.options": {
+      "comment": "NpcDialogRecord's eligible dialogOptions list (ptr +0xf8d0, u64 count +0xf8d8) read by BuildTopics.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "npcdialog/BuildTopics",
+            "size": 512
+          },
+          "pattern": "48 39 B8 {quests/drec.options_count:d32} 0F 86 ?? ?? ?? ?? 49 8D 9D ?? ?? ?? ?? 4C 8B E7"
+        },
+        {
+          "scope": {
+            "symbol": "npcdialog/BuildTopics",
+            "size": 512
+          },
+          "pattern": "48 8B B0 {quests/drec.options_list:d32} 48 8D 4C 24 ?? ?? ?? ?? 48 89 ?? ?? ?? 00 00 C6 44 24 ?? 00 8B 06"
+        }
+      ]
+    },
+    "quests/NpcBubbleMaxHint": {
+      "comment": "Anchor only: NpcBubble's read of NpcDialogRecord's maxUiHintType byte (+0x14b78).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "npcspeech/NpcBubble",
+            "size": 3072
+          },
+          "pattern": "48 85 DB 74 ?? 0F B6 83 {quests/drec.max_hint:d32} 88"
+        },
+        {
+          "scope": {
+            "symbol": "npcspeech/NpcBubble",
+            "size": 3072
+          },
+          "pattern": "48 85 C0 74 ?? 0F B6 80 {quests/drec.max_hint:d32} 88"
+        }
+      ]
+    },
+    "quests/LocalQueryEvalNotFound": {
+      "comment": "Anchor only: ui_dialog's LocalQueryEval wrapper (adjacent to quests/LocalQueryEval) translating missing-knowledge-object error byte (0x1f) to unmet.",
+      "find": [
+        {
+          "pattern": "0F B6 44 24 30 84 C0 74 1A C6 43 08 00 C7 43 04 00 00 00 00 3C {quests/eval.not_found:d8} 74 1F 88 03"
+        }
+      ]
+    }
+  },
+  "constants": {
+    "quests/play.dialog_map": {
+      "min_votes": 1,
+      "comment": "G38UiPlayData: inline hash map of loaded NPC entityId -> NpcDialogRecord (0x463de0 on 26404966-26430625, 0x4673b0 on 27054636-27410447)"
+    },
+    "quests/dmap.bits": {
+      "min_votes": 1,
+      "comment": "Dialog record map: u64* occupancy bitmap offset (0x08)"
+    },
+    "quests/dmap.cap": {
+      "min_votes": 1,
+      "comment": "Dialog record map: u64 capacity offset (0x10)"
+    },
+    "quests/dmap.keys": {
+      "min_votes": 1,
+      "comment": "Dialog record map: u32* entityId keys offset (0x28)"
+    },
+    "quests/dmap.values": {
+      "min_votes": 1,
+      "comment": "Dialog record map: NpcDialogRecord* values array offset (0x40)"
+    },
+    "quests/dmap.count": {
+      "min_votes": 1,
+      "comment": "Dialog record map: u32 live entry count offset (0x54)"
+    },
+    "quests/drec.size": {
+      "min_votes": 1,
+      "comment": "NpcDialogRecord stride in bytes (0x14b80)"
+    },
+    "quests/drec.status": {
+      "value": 0,
+      "comment": "NpcDialogRecord status u32 at +0 (2 = evaluated cleanly, 1 = evaluation error/incomplete, written by ui_dialog)"
+    },
+    "quests/drec.is_flame": {
+      "min_votes": 1,
+      "comment": "NpcDialogRecord isFlame byte (+0x04)"
+    },
+    "quests/drec.options_list": {
+      "min_votes": 1,
+      "comment": "NpcDialogRecord eligible dialogOptions entries pointer (+0xf8d0)"
+    },
+    "quests/drec.options_count": {
+      "min_votes": 1,
+      "comment": "NpcDialogRecord eligible dialogOptions count u64 (+0xf8d8)"
+    },
+    "quests/drec.max_hint": {
+      "min_votes": 1,
+      "comment": "NpcDialogRecord maxUiHintType byte (+0x14b78): overhead hint kind across eligible priority greetings and options"
+    },
+    "quests/eval.not_found": {
+      "min_votes": 1,
+      "comment": "LocalQueryEval error byte for a knowledge id absent from a scope map (0x1f), treated as unmet by ui_dialog"
     }
   },
   "features": {
@@ -31,6 +184,43 @@
       "symbols": [
         "quests/LocalQueryEval",
         "quests/LocalKnowledgeVersion"
+      ]
+    },
+    "quests.local_npc_dialogue": {
+      "comment": "Read-only client snapshot of loaded NPCs' eligible dialogue options and overhead hint kinds from ui_dialog's record map in G38UiPlayData (kiln#435).",
+      "symbols": [
+        "quests/LocalQueryEval",
+        "quests/LocalKnowledgeVersion",
+        "npcdialog/DialogUpdate",
+        "quests/DialogUpdateMap",
+        "quests/DialogRecordMapFind",
+        "@quests/DialogRecordMapFind.fields",
+        "npcdialog/BuildTopics",
+        "@quests/BuildTopics.options",
+        "@npcdialog/BuildTopics.fields",
+        "npcspeech/NpcBubble",
+        "quests/NpcBubbleMaxHint",
+        "npcspeech/PickLines",
+        "@npcspeech/PickLines.fields",
+        "quests/LocalQueryEvalNotFound"
+      ],
+      "constants": [
+        "quests/play.dialog_map",
+        "quests/dmap.bits",
+        "quests/dmap.cap",
+        "quests/dmap.keys",
+        "quests/dmap.values",
+        "quests/dmap.count",
+        "quests/drec.size",
+        "quests/drec.status",
+        "quests/drec.is_flame",
+        "quests/drec.options_list",
+        "quests/drec.options_count",
+        "quests/drec.max_hint",
+        "quests/eval.not_found",
+        "npcspeech/rec.entry_size",
+        "npcdialog/entry.line",
+        "npcdialog/entry.hint"
       ]
     }
   }

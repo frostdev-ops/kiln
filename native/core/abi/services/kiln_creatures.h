@@ -418,6 +418,32 @@ typedef struct KilnCreatureScreenGraph {
     uint32_t waiting;  /* 1: its graph has not run since it is followed: the rest says nothing yet */
 } KilnCreatureScreenGraph;
 
+/* Noise event emission & heard-noise readback (since 1.0, kiln#425). */
+#define KILN_NOISE_SNEAKING 1u /* bit 0 of KilnCreatureNoiseRequest.flags: NoiseEventFlag::IsSneaking */
+typedef struct KilnCreatureNoiseRequest {
+    uint32_t size;     /*  0  in: sizeof(KilnCreatureNoiseRequest) */
+    KilnEntity source; /*  4  who made the noise (0 = anonymous; sender tags copied from EntityTagContainer if present) */
+    KilnVec3 position; /*  8  world position in metres */
+    float range;       /* 32  audible range in metres (> 0, finite) */
+    float awareness;   /* 36  awareness added to listeners (>= 0, finite; game default 0.1f) */
+    uint32_t flags;    /* 40  KILN_NOISE_* */
+    uint32_t reserved; /* 44  must be 0 */
+} KilnCreatureNoiseRequest; /* 48 bytes */
+
+#define KILN_CREATURE_NOISE_HEARD 1u            /* creature has heard at least one noise */
+#define KILN_CREATURE_NOISE_LATEST_SUSPICION 2u /* noise is the most recent suspicious event in awarenessData */
+#define KILN_CREATURE_NOISE_HAS_REACT_POS 4u    /* react_position is non-zero */
+#define KILN_CREATURE_NOISE_SOURCE_GONE 8u      /* recorded noiseEntityId no longer exists (source returned as 0) */
+typedef struct KilnCreatureLastNoise {
+    uint32_t size;                /*  0  in: sizeof(KilnCreatureLastNoise) */
+    uint32_t flags;               /*  4  KILN_CREATURE_NOISE_* */
+    KilnEntity source;            /*  8  DynamicEnemy01BehaviorState.noiseEntityId (0 if anonymous, unset, or gone) */
+    uint32_t reserved;            /* 12  0 */
+    KilnVec3 position;            /* 16  DynamicEnemy01BehaviorState.lastNoisePosition (metres) */
+    KilnVec3 react_position;      /* 40  DynamicEnemy01BehaviorState.reactToNoisePosition (metres) */
+    int64_t last_suspicious_time; /* 64  DynamicEnemy01BehaviorState.awarenessData.lastSuspiciousPositionUpdate (ns) */
+} KilnCreatureLastNoise; /* 72 bytes */
+
 /* Animation state holds (appended: check header.size): per-owner animation graph state overrides for server-world
  * entities (used by VillagerCombat for downed poses). An After stage on locomotion_animation writes
  * ServerAnimationGraphInput.animationStateId (and bumps retriggerCount once per requested retrigger) strictly before
@@ -822,6 +848,21 @@ typedef struct KilnCreaturesApi {
     KilnResult(KILN_CALL* hit_shapes_set_enabled)(KilnEntity parent, KilnStr name, uint8_t enabled, uint32_t* out_matched);
     KilnResult(KILN_CALL* hit_shapes_get)(KilnEntity parent, KilnHitShapePartState* out, uint32_t capacity, uint32_t* out_count);
     KilnResult(KILN_CALL* hit_shapes_status)(KilnHitShapesStatus* out);
+
+    /* ---- since 1.0 (kiln#425): emit game NoiseEvent & read back enemy01's last heard noise (check header.size >= 592) ----
+     * make_noise: tick thread, server world. Queues keen::ecs::NoiseEvent for kiln_creatures_noise's next sim step;
+     *   enemy01 and wildlife consume it through the game's own hearing, range, sleeping, weather and occlusion rules.
+     *   When request->source is non-zero, copies up to the event's tag capacity from the sender's EntityTagContainer
+     *   template component on the tick thread. KILN_OK; KILN_ERR_INVALID_ARGUMENT (null/short/non-finite or out-of-range
+     *   position/range<=0/awareness<0/unknown flags/non-zero reserved); KILN_ERR_WRONG_THREAD; KILN_ERR_UNAVAILABLE
+     *   (no active server world, noise program inactive, or NoiseEvent reflection unavailable).
+     * last_noise: tick thread, server world. Reads DynamicEnemy01BehaviorState's lastNoisePosition, reactToNoisePosition,
+     *   noiseEntityId, and awarenessData.lastSuspiciousEventType/lastSuspiciousPositionUpdate via reflection. Entities
+     *   without DynamicEnemy01BehaviorState (wildlife, villagers) or unheard enemies return KILN_OK with flags == 0.
+     *   KILN_ERR_NOT_FOUND when the entity does not exist or there is no server world; KILN_ERR_UNAVAILABLE when
+     *   reflection is missing; KILN_ERR_WRONG_THREAD off tick. */
+    KilnResult(KILN_CALL* make_noise)(const KilnCreatureNoiseRequest* request);
+    KilnResult(KILN_CALL* last_noise)(KilnEntity entity, KilnCreatureLastNoise* out);
 } KilnCreaturesApi;
 
 #if defined(__cplusplus) && (defined(_WIN64) || defined(__x86_64__) || defined(__aarch64__))
@@ -837,7 +878,11 @@ static_assert(offsetof(KilnCreaturesApi, graph_input_hold) == 456, "KilnCreature
 static_assert(offsetof(KilnCreaturesApi, graph_input_show) == 512, "KilnCreaturesApi.graph_input_show (managed mirror: Kiln.PlayerAnim/GraphNumbersNative.cs, Table)");
 static_assert(sizeof(KilnCreatureScreenGraph) == 24, "KilnCreatureScreenGraph (managed mirror: Kiln.PlayerAnim/GraphNumbersNative.cs, Screen)");
 static_assert(offsetof(KilnCreaturesApi, hit_shapes_bind) == 536, "KilnCreaturesApi.hit_shapes_bind (managed mirror: Kiln.Blocks/Bodies/HitShapesNative.cs, Table)");
-static_assert(sizeof(KilnCreaturesApi) == 576, "KilnCreaturesApi ends after hit_shapes_status (append rows after it)");
+static_assert(offsetof(KilnCreaturesApi, make_noise) == 576, "KilnCreaturesApi.make_noise (managed mirror: Kiln.Creatures/Noise.cs, NoiseNative.Table)");
+static_assert(offsetof(KilnCreaturesApi, last_noise) == 584, "KilnCreaturesApi.last_noise (managed mirror: Kiln.Creatures/Noise.cs, NoiseNative.Table)");
+static_assert(sizeof(KilnCreaturesApi) == 592, "KilnCreaturesApi ends after last_noise (append rows after it)");
+static_assert(sizeof(KilnCreatureNoiseRequest) == 48 && sizeof(KilnCreatureLastNoise) == 72,
+              "KilnCreatureNoise* layouts (managed mirror: Kiln.Creatures/Noise.cs)");
 static_assert(sizeof(KilnHitShapePartDesc) == 108 && sizeof(KilnHitShapePartState) == 80 && sizeof(KilnHitShapesStatus) == 24,
               "KilnHitShape* layouts (managed mirror: Kiln.Blocks/Bodies/HitShapesNative.cs)");
 static_assert(sizeof(KilnCreatureControlTarget) == 16, "KilnCreatureControlTarget (managed mirror: Kiln.Creatures/ControlledTarget.cs, ControlTargetNative.Out)");

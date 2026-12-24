@@ -115,7 +115,7 @@ public:
         uint32_t text_style = 0;
         uint8_t show_icon = 1;
         uint32_t appearance = 0, shape = 0;
-        float bar = 0;
+        float bar = 0, scale = 0;
         KilnHandle image = 0;
         uint64_t follow = 0;  // incarnation serial; 0 = fixed
         std::string text;

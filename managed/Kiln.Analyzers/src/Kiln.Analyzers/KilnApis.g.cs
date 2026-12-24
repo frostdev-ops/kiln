@@ -487,6 +487,7 @@ internal static partial class KilnApis
         "M:Kiln.CreatureRef.get_DamageFactor", // CreatureRef.DamageFactor.get: via CreatureRef.GetRaw(uint, uint)
         "M:Kiln.CreatureRef.get_Faction", // CreatureRef.Faction.get: via CreatureRef.GetRaw(uint, uint)
         "M:Kiln.CreatureRef.get_Home", // CreatureRef.Home.get: via CreatureRef.GetRaw(uint, uint)
+        "M:Kiln.CreatureRef.get_LastNoise", // CreatureRef.LastNoise.get: via Creatures.Tick(string)
         "M:Kiln.CreatureRef.get_Level", // CreatureRef.Level.get: via CreatureRef.GetRaw(uint, uint)
         "M:Kiln.CreatureRef.get_Phase", // CreatureRef.Phase.get: via Creatures.Tick(string)
         "M:Kiln.CreatureRef.get_Scale", // CreatureRef.Scale.get: via CreatureRef.GetRaw(uint, uint)
@@ -509,6 +510,7 @@ internal static partial class KilnApis
         "M:Kiln.CreatureVisualHandle.Attach(Kiln.EntityRef)", // CreatureVisualHandle.Attach(EntityRef): via CreatureVisuals.Attach(CreatureVisualHandle, EntityRef)
         "M:Kiln.CreatureVisuals.Points(Kiln.EntityRef,System.Collections.Generic.IReadOnlyDictionary{System.String,Kiln.BodyAttachmentPoint})", // CreatureVisuals.Points(EntityRef, IReadOnlyDictionary<string, BodyAttachmentPoint>?): via CreatureVisuals.Caller()
         "M:Kiln.Creatures.ApplyJson(System.String,System.String,System.String)", // Creatures.ApplyJson(string, string, string): Services.RequireTickThread
+        "M:Kiln.Creatures.MakeNoise(Kiln.WorldPosition,System.Single,Kiln.EntityId,System.Single,System.Boolean)", // Creatures.MakeNoise(WorldPosition, float, EntityId, float, bool): via Creatures.Tick(string)
         "M:Kiln.Creatures.Near(Kiln.WorldPosition,System.Double,System.Nullable{Kiln.CreatureKind})", // Creatures.Near(WorldPosition, double, CreatureKind?): Services.RequireTickThread
         "M:Kiln.Creatures.RefreshCopies(Kiln.EntityId)", // Creatures.RefreshCopies(EntityId): via Creatures.Tick(string)
         "M:Kiln.Creatures.Spawn(System.String,Kiln.WorldPosition,System.Single,Kiln.CreatureSpawnOptions)", // Creatures.Spawn(string, WorldPosition, float, CreatureSpawnOptions?): Services.RequireTickThread
@@ -980,12 +982,16 @@ internal static partial class KilnApis
         "M:Kiln.Queries.CanReach(Kiln.QueryPathRequest,System.Threading.CancellationToken)", // Queries.CanReach(QueryPathRequest, CancellationToken): Services.RequireTickThread
         "M:Kiln.Queries.CancelPath(System.UInt64)", // Queries.CancelPath(ulong): Services.RequireTickThread
         "M:Kiln.Queries.CheckBodyPlacement(Kiln.BodyPlacementRequest)", // Queries.CheckBodyPlacement(BodyPlacementRequest): via Queries.CheckBodyPlacementCore(BodyPlacementCandidate?, BodyPlacementRequest, string)
+        "M:Kiln.Queries.CollidersInBox(Kiln.WorldPosition,Kiln.WorldPosition,Kiln.EntityId,System.Int32)", // Queries.CollidersInBox(WorldPosition, WorldPosition, EntityId, int): via Queries.ColliderOverlap(QueriesNative.EntityRequest, WorldPosition, int, string)
+        "M:Kiln.Queries.CollidersInSphere(Kiln.WorldPosition,System.Double,Kiln.EntityId,System.Int32)", // Queries.CollidersInSphere(WorldPosition, double, EntityId, int): via Queries.ColliderOverlap(QueriesNative.EntityRequest, WorldPosition, int, string)
         "M:Kiln.Queries.EntitiesInBox(Kiln.WorldPosition,Kiln.WorldPosition,Kiln.EntityId,System.Int32)", // Queries.EntitiesInBox(WorldPosition, WorldPosition, EntityId, int): via Queries.Overlap(QueriesNative.EntityRequest, WorldPosition, int, string)
         "M:Kiln.Queries.EntitiesInSphere(Kiln.WorldPosition,System.Double,Kiln.EntityId,System.Int32)", // Queries.EntitiesInSphere(WorldPosition, double, EntityId, int): via Queries.Overlap(QueriesNative.EntityRequest, WorldPosition, int, string)
         "M:Kiln.Queries.FindPath(Kiln.QueryPathRequest,System.Threading.CancellationToken)", // Queries.FindPath(QueryPathRequest, CancellationToken): via Queries.Submit(QueryPathRequest, string, string)
         "M:Kiln.Queries.GroundBelow(Kiln.WorldPosition,System.Double,System.Byte)", // Queries.GroundBelow(WorldPosition, double, byte): via Queries.Ray(WorldPosition, WorldPosition, byte, string, string)
         "M:Kiln.Queries.GroundHeight(Kiln.WorldKind,Kiln.WorldPosition,System.Double)", // Queries.GroundHeight(WorldKind, WorldPosition, double): via Queries.CellWorld(WorldKind, string)
         "M:Kiln.Queries.LineOfSightBetween(Kiln.WorldPosition,Kiln.WorldPosition,Kiln.LineOfSight,System.Byte)", // Queries.LineOfSightBetween(WorldPosition, WorldPosition, LineOfSight, byte): Services.RequireTickThread
+        "M:Kiln.Queries.PropsInBox(Kiln.WorldPosition,Kiln.WorldPosition,Kiln.EntityId,System.Int32)", // Queries.PropsInBox(WorldPosition, WorldPosition, EntityId, int): via Queries.ColliderOverlap(QueriesNative.EntityRequest, WorldPosition, int, string)
+        "M:Kiln.Queries.PropsInSphere(Kiln.WorldPosition,System.Double,Kiln.EntityId,System.Int32)", // Queries.PropsInSphere(WorldPosition, double, EntityId, int): via Queries.ColliderOverlap(QueriesNative.EntityRequest, WorldPosition, int, string)
         "M:Kiln.Queries.RayUsage", // Queries.RayUsage(): Services.RequireTickThread
         "M:Kiln.Queries.RaycastVoxels(Kiln.WorldPosition,Kiln.WorldPosition,System.Byte)", // Queries.RaycastVoxels(WorldPosition, WorldPosition, byte): via Queries.Ray(WorldPosition, WorldPosition, byte, string, string)
         "M:Kiln.Queries.RequestPath(Kiln.QueryPathRequest)", // Queries.RequestPath(QueryPathRequest): via Queries.Submit(QueryPathRequest, string, string)
@@ -1173,8 +1179,10 @@ internal static partial class KilnApis
         "M:Kiln.Spire.get_Unlocked", // Spire.Unlocked.get: via ProgressFact.Holds(EntityId)
         "M:Kiln.StationMenuRegistration.Dispose", // StationMenuRegistration.Dispose(): via StationMenuRuntime.Dispose(StationMenuRegistration)
         "M:Kiln.StationMenus.Define(Kiln.BlockHandle{Kiln.StationBlock},Kiln.StationMenuDefinition)", // StationMenus.Define(BlockHandle<StationBlock>, StationMenuDefinition): via StationMenuRuntime.Define(BlockHandle<StationBlock>, StationMenuDefinition)
+        "M:Kiln.StationMenus.DefineForNpc(Kiln.BlockHandle{Kiln.NpcBlock},Kiln.StationMenuDefinition)", // StationMenus.DefineForNpc(BlockHandle<NpcBlock>, StationMenuDefinition): via StationMenuRuntime.DefineForNpc(BlockHandle<NpcBlock>, StationMenuDefinition)
         "M:Kiln.StationMenus.Find(System.String)", // StationMenus.Find(string): via StationMenuRuntime.Find(string)
         "M:Kiln.StationMenus.Layers(Kiln.BlockHandle{Kiln.StationBlock})", // StationMenus.Layers(BlockHandle<StationBlock>): via StationMenuRuntime.Layers(BlockHandle<StationBlock>)
+        "M:Kiln.StationMenus.LayersForNpc(Kiln.BlockHandle{Kiln.NpcBlock})", // StationMenus.LayersForNpc(BlockHandle<NpcBlock>): via StationMenuRuntime.LayersForNpc(BlockHandle<NpcBlock>)
         "M:Kiln.Stations.All", // Stations.All(): via StationsCore.StationList(int, string)
         "M:Kiln.Stations.Category(System.UInt32)", // Stations.Category(uint): via StationsCore.CheckRead(string)
         "M:Kiln.Stations.Collect(Kiln.EntityId,Kiln.EntityId,System.Nullable{Kiln.ItemId},Kiln.CollectWhat)", // Stations.Collect(EntityId, EntityId, ItemId?, CollectWhat): via StationsCore.CheckRead(string)
@@ -1474,6 +1482,7 @@ internal static partial class KilnApis
         "P:Kiln.MapGameMarkers.CanShowHidden=markers.game_hidden,markers.game_rows,markers.game_rules", // [CapabilityGuard("markers.game_rows")]; [CapabilityGuard("markers.game_rules")]; [CapabilityGuard("markers.game_hidden")]
         "P:Kiln.MapGameMarkers.RulesAvailable=markers.game_rows,markers.game_rules", // [CapabilityGuard("markers.game_rows")]; [CapabilityGuard("markers.game_rules")]
         "P:Kiln.MapPinSize.Available=markers.map_pin_size", // [CapabilityGuard("markers.map_pin_size")]
+        "P:Kiln.Markers.Compass.Available=markers.compass", // [CapabilityGuard("markers.compass")]
         "P:Kiln.Markers.MapDeleteAvailable=markers.map_delete", // [CapabilityGuard("markers.map_delete")]
         "P:Kiln.MarkersLab.Available=kiln.markers.lab", // T != null: Services.Get("kiln.markers.lab")
         "P:Kiln.NativeTaming.Available=taming.native", // Available(): Is("taming.native")

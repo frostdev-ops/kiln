@@ -599,9 +599,11 @@ list's right-click menu have Open folder for a server on this PC.
   replaces move to `<backup_dir>/before-restore-<stamp>/`, all of it or nothing. Since 0.2.0-dev.33.31 that folder is on
   the list too ("before restore") and is restored the same way, and a restore that a power cut or a closed Kiln cut short
   is taken back: the next start through the launcher or `kilnctl`, restore, backup, update or world reset first puts back what
-  was there and says so, and what is in its place by then goes to a `before-restore` folder of its own. A server that was
-  started without Kiln after the cut and saved its world more than ten minutes later keeps that world: the line then names
-  the `before-restore` folder on the list with what was there before the restore. (`<server folder>/.kiln-restore.json` is
+  was there and says so, and what is in its place by then goes to a `before-restore` folder of its own. Since 1.0, Kiln
+  compares the live world files against the hashes recorded in `.kiln-restore.json` (0.2.0-dev.33.31 checked whether the
+  server saved more than ten minutes later): when the live world changed since the cut, or Kiln cannot be sure, the live
+  world stays and the line names the `before-restore` folder on the list with what was there before the restore.
+  (`<server folder>/.kiln-restore.json` is
   there while a restore moves files. If what it put aside cannot be found, the start is refused and says which disk or
   folder is missing.) The records are exchanged with the save,
   also when the backup lacks them: `kiln/data/worlds`, and with a tarball `worldtables/worlds`, `kiln.build/regions`,

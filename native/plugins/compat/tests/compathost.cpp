@@ -454,7 +454,7 @@ KilnStr KILN_CALL p_config_dir() { return ks(g_cfg_u8); }
 KilnStr KILN_CALL p_data_dir() { return ks(g_data_u8); }
 KilnStr KILN_CALL p_json() { return ks(g_profile_text); }
 const KilnProfileApi kProfile = {{sizeof(KilnProfileApi), KILN_PROFILE_VERSION}, &p_mode, &p_id, &p_name, &p_generation,
-                                 &p_count, &p_get, &p_dropins, &p_config_dir, &p_data_dir, &p_json};
+                                 &p_count, &p_get, &p_dropins, &p_config_dir, &p_data_dir, &p_json, nullptr};
 
 bool read_text(const std::wstring& p, std::string* out) {
     FILE* f = _wfopen(p.c_str(), L"rb");
@@ -476,6 +476,14 @@ void shared_checks() {
     kcompat::Host host{&kApi, 1, "compat"};
     check("short_service_refused", host.service<KilnProfileApi>("short.service", 1) == nullptr);
     g_services.erase("short.service");
+    KilnProfileApi v1_profile = kProfile;
+    v1_profile.header.size = KILN_PROFILE_API_V1_SIZE;
+    g_services["v1.profile"] = &v1_profile;
+    check("v1_profile_88_accepted_by_v1_caller",
+          host.service<KilnProfileApi>("v1.profile", 1, KILN_PROFILE_API_V1_SIZE) == &v1_profile);
+    check("v1_profile_88_rejected_when_10_size_required",
+          host.service<KilnProfileApi>("v1.profile", 1) == nullptr);
+    g_services.erase("v1.profile");
     struct WriteJob { fs::path file; std::string data; bool ok = true; } jobs[] = {
         {root / L"atomic-probe.txt", std::string(1024, 'A')}, {root / L"atomic-probe.txt", std::string(1024, 'B')}};
     HANDLE writers[2]{};

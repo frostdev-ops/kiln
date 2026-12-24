@@ -536,3 +536,10 @@ enum: Default, Allow, Deny
 - `static Register(object target) -> IReadOnlyList<EventSubscription>` — Subscribes every `SubscribeAttribute` method of `target` (instance and static methods of its type; pass a `Type` for...
 - `static Subscriptions { get; } -> IReadOnlyList<EventSubscription>` — All active subscriptions (diagnostics).
 - `static Unregister(object target) -> int` — Removes every subscription `Events.Register` made for `target`.
+
+## Events.Diagnostics — Handler timings and counters.
+- `static HandlerCalls { get; } -> long` — Handler calls, since the start.
+- `static Handlers { get; } -> IReadOnlyList<EventHandlerInfo>` — Every active handler with its timing, slowest total first.
+- `static Posts { get; } -> long` — Posts that had at least one handler, since the start.
+- `static Queued { get; } -> int` — Events waiting in `Events.Enqueue`'s queue.
+- `static ResetStats() -> void` — Zeroes every handler's timing (not the fault counts).

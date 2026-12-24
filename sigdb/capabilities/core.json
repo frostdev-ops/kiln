@@ -1460,7 +1460,7 @@
       "evidence": [
         "native/core/abi/services/kiln_boot.h:1-12",
         "native/core/abi/services/kiln_boot.h:88",
-        "native/core/src/services/boot_service.cpp:1311"
+        "native/core/src/services/boot_service.cpp:1312"
       ],
       "confidence": "checked",
       "note": "Mod.OnBoot's definition phase: staged definitions and baked files published before the game's entry point (the game then loads them as its data)"
@@ -2377,7 +2377,7 @@
       "class": 1,
       "game": false,
       "evidence": [
-        "native/core/src/services/profile.cpp:12-50"
+        "native/core/src/services/profile.cpp:95-133"
       ],
       "confidence": "checked",
       "note": "the boot profile (mods, dirs) read once from Kiln's own files"
@@ -2643,11 +2643,11 @@
       "writes": [
         {
           "what": "a client's boot generation (see kiln.boot)",
-          "at": "native/core/src/services/boot_service.cpp:1320-1325"
+          "at": "native/core/src/services/boot_service.cpp:1321-1326"
         }
       ],
       "evidence": [
-        "native/core/src/services/boot_service.cpp:1320-1328"
+        "native/core/src/services/boot_service.cpp:1321-1329"
       ],
       "confidence": "checked",
       "note": "boot mods on a game client (hosted world and client): the same publication as kiln.boot"
@@ -2661,7 +2661,7 @@
       "producer": "core",
       "class": 1,
       "evidence": [
-        "native/core/src/services/boot_service.cpp:1283-1297"
+        "native/core/src/services/boot_service.cpp:1284-1298"
       ],
       "confidence": "checked",
       "note": "OnBoot reads the game's data: the .kfc and index files on disk, or the committed archive generation (reads only)"
@@ -2676,7 +2676,7 @@
       "class": 1,
       "game": false,
       "evidence": [
-        "native/core/src/services/boot_service.cpp:381-387"
+        "native/core/src/services/boot_service.cpp:382-388"
       ],
       "confidence": "checked",
       "note": "whether a boot-author frame is open: Kiln's own phase state"
@@ -2697,11 +2697,11 @@
       "writes": [
         {
           "what": "VFX and material files staged into the boot generation (not built yet)",
-          "at": "native/core/src/services/boot_service.cpp:1322-1328"
+          "at": "native/core/src/services/boot_service.cpp:1323-1329"
         }
       ],
       "evidence": [
-        "native/core/src/services/boot_service.cpp:1322-1328",
+        "native/core/src/services/boot_service.cpp:1323-1329",
         "native/services/vfx/vfx.cpp:167"
       ],
       "confidence": "guess",
@@ -2744,7 +2744,7 @@
         {
           "symbol": "npcdialog/DialogUpdate",
           "mode": "steer",
-          "at": "native/services/npcspeech/npcspeech.cpp:594"
+          "at": "native/services/npcspeech/npcspeech.cpp:607"
         }
       ],
       "writes": [
@@ -2767,8 +2767,8 @@
         "SpeechNative.FarewellCapability"
       ],
       "evidence": [
-        "native/services/npcspeech/npcspeech.cpp:228-238",
-        "native/services/npcspeech/npcspeech.cpp:312-351",
+        "native/services/npcspeech/npcspeech.cpp:241-251",
+        "native/services/npcspeech/npcspeech.cpp:325-364",
         "native/services/npcspeech/npcspeech_core.h:389-400",
         "managed/services/Kiln.Blocks/Npc/Speech/SpeechNative.cs:17"
       ],

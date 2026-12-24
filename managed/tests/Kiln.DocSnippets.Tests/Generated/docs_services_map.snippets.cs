@@ -266,7 +266,7 @@ namespace DocSnippets.docs_services_map_13
     public static class MyTiles { public static IEnumerable<(ulong Key, MapWorldBounds Bounds)> Visible(MapWorldBounds visible, double pixelsPerMetre) => []; public static void PaintLater(ulong generation, ulong key) { } }
     public sealed partial class Snippet : Mod
     {
-#line 702 "docs/kiln/services/map.md"
+#line 703 "docs/kiln/services/map.md"
 MapLayer? roads;
 public override void OnLoad()
 {
@@ -290,7 +290,7 @@ namespace DocSnippets.docs_services_map_14
     {
         public async Task Run()
         {
-#line 814 "docs/kiln/services/map.md"
+#line 815 "docs/kiln/services/map.md"
 if (!MapTerrain.Available)
 {
     Log.Info($"no terrain heights here: {MapTerrain.UnavailableReason}");
@@ -299,6 +299,30 @@ if (!MapTerrain.Available)
 float? here = MapTerrain.HeightAt(4592.7, 3153.4);                              // one spot, null outside the world
 float[]? relief = MapTerrain.ReadHeights(new MapWorldBounds(4000, 2600, 5200, 3800), 256, 256);
 // relief: 256 x 256 heights row by row from the north-west (an image's pixel order), NaN outside the world
+#line default
+        }
+    }
+}
+
+namespace DocSnippets.docs_services_map_15
+{
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+#line 984 "docs/kiln/services/map.md"
+#pragma warning disable KILNX002
+if (!MapCustomPins.Available || !Capabilities.Is("markers.catalog") || !Markers.Icons.IsReady) return;
+var resolved = Markers.Icons.Resolve("icon_chest");
+if (!resolved.Ok || resolved.Icon is not { } chest) return;
+using var reg = MapCustomPins.RegisterKind(new MapCustomPinKindSpec(
+    "herb", "Herb Spot", chest.Icon) { IconPath = "icons/herb.png", DefaultRgba = 0x99d999ffu });
+if (MapCustomPins.FindKind("my-map-mod", "herb") is { } kind && MapCustomPins.ActiveCharacter is not null)
+{
+    var pin = MapCustomPins.Place(kind, new WorldPosition(3670, 820, 1500), "Saffron patch");
+    _ = MapCustomPins.Update(pin.Id, note: "Saffron + Chamomile", showOnCompass: true);
+}
+#pragma warning restore KILNX002
 #line default
         }
     }

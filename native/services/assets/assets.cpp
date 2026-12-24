@@ -844,7 +844,7 @@ void load_profile_manifests(const kiln::boot::Input* boot = nullptr, BootPlan* p
     auto one = [&](const std::string& dir) { order.push_back(dir); };
     bool used_profile = false;
     bool scan_dropins = true;  // legacy / no profile: scan kiln/mods
-    if (prof && prof->header.size >= sizeof(KilnProfileApi)) {
+    if (prof && prof->header.size >= KILN_PROFILE_API_V1_SIZE) {
         const uint32_t n = prof->count(KILN_PROFILE_KIND_KILN);
         for (uint32_t i = 0; i < n; ++i) {
             KilnProfileMod m{sizeof m};
@@ -1326,7 +1326,7 @@ std::vector<IoRingMod> active_mods() {
             add(id->get<std::string>(), version != j.end() && version->is_string() ? version->get<std::string>() : std::string());
     }
     const auto* prof = static_cast<const KilnProfileApi*>(g_api->service(KilnStr{"kiln.profile", 12}, 1));
-    if (prof && prof->header.size >= sizeof(KilnProfileApi))
+    if (prof && prof->header.size >= KILN_PROFILE_API_V1_SIZE)
         for (uint32_t kind : {KILN_PROFILE_KIND_NATIVE, KILN_PROFILE_KIND_PLUGIN, KILN_PROFILE_KIND_EMF}) {
             const uint32_t n = prof->count(kind);
             for (uint32_t i = 0; i < n; ++i) {

@@ -70,6 +70,7 @@ void one_name_off() {
         {"keen::ecs::ServerSelectDialogOptionEvent.selectedOptionId", kPartEvents,
          "keen::ecs::ServerSelectDialogOptionEvent.selectedOptionId is missing"},
         {"keen::ecs::MapMarker.markerId", kPartTemplates, "keen::ecs::MapMarker.markerId is missing"},
+        {"keen::ecs::CraftingInteraction.workshopId", kPartTemplates, "keen::ecs::CraftingInteraction.workshopId is missing"},
         {"keen::JournalEntryResource.voiceover", kPartJournal, "keen::JournalEntryResource.voiceover is missing"},
         {"keen::PlayerKnowledgeMap.keys", kPartKnowledge, "keen::PlayerKnowledgeMap.keys is missing"},
         {"keen::StaticHashMapEntry", kPartKnowledge | kPartItems, "keen::StaticHashMapEntry is missing"},
@@ -132,6 +133,7 @@ void fixture_values() {
     CHECK(l.know_player == 0x18 && l.world_obj == 12 && l.player_obj == 24 && l.obj_type == 7 && l.obj_skill_points == 0x14);
     CHECK(l.quest_size == 44 && l.step_size == 72 && l.reward_size == 24 && l.quest_rewards == 0x24 && l.step_level == 0x44);
     CHECK(l.dialog_size == 120 && l.dialog_resource == 0x14 && l.dlg_options == 0x4c && l.init_size == 68 && l.option_text == 0x40);
+    CHECK(l.craft_workshop == 0 && l.craft_workshop_id == 16 && l.craft_interact_workshop == 12 && l.craft_interact_workshop_id == 28);
     CHECK(l.qres_size == 48 && l.qdb_queries == 0x10 && l.qres_knowledge == 0x20 && l.ev_size == 24 && l.ev_type == 0x14);
     CHECK(l.kt_flags == 2 && l.qt_flag == 3 && l.cmp_equals == 2 && l.cmp_greater == 0);
     CHECK(l.items_size == 24 && l.items_entries == 0 && l.items_keys == 8 && l.items_values == 16 && l.item_key_size == 4);

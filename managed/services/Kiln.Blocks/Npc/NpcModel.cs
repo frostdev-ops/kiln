@@ -781,6 +781,29 @@ public sealed record RosterBlock
     public string? Description { get; init; }
     /// <summary>How far it wanders from where it is placed.</summary>
     public double? RoamingRange { get; init; }
+    /// <summary>Gives this villager a crafting workshop of its own: its own workshop id and menu (listing only its recipes),
+    /// its roster entry (<c>NpcResource.workshopId</c> / <c>workshopLabel</c>), and the cloned template's <c>CraftingInteraction</c>.
+    /// Recipes target the villager by handle or block name (<see cref="RecipeBlock.Station"/>), and <see cref="NpcBlock.Vendor"/>
+    /// wares use this workshop by default. The base villager (such as the Fisher) stays untouched. Not together with
+    /// <see cref="Workshop"/>. Since 1.0.</summary>
+    public bool? OwnWorkshop { get; init; }
+    /// <summary>An existing game workshop's <c>"0x…"</c> id (such as a <c>GameWorkshops</c> constant) for this villager to share,
+    /// instead of its body's default workshop. Not together with <see cref="OwnWorkshop"/> <c>true</c>. Since 1.0.</summary>
+    public string? Workshop { get; init; }
+    /// <summary>The villager's profession / workshop label (such as <c>"Baker"</c>, or one text per language:
+    /// <c>{ "en": "Baker", "de": "Bäcker" }</c>), shown in the crafting menu, Survivors list, Summoning Staff tooltip, and
+    /// "craftsman missing" recipe requirement text. Null: with <see cref="OwnWorkshop"/>, falls back to the villager's own name
+    /// so it does not inherit the base body's label; otherwise keeps the base body's label. Since 1.0.</summary>
+    [JsonConverter(typeof(StationMenuTextConverter))]
+    public UiText? Profession { get; init; }
+    /// <summary>The crafting menu for a villager with <see cref="OwnWorkshop"/>: tabs borrowed from a game workshop
+    /// (<see cref="MenuBlock.Like"/> or <see cref="MenuBlock.Workshop"/>; default: the body's workshop) or the mod's own
+    /// (<see cref="MenuBlock.Tabs"/>). Requires <see cref="OwnWorkshop"/> <c>true</c>. Since 1.0.</summary>
+    public PartRef<MenuBlock>? Menu { get; init; }
+    /// <summary>The preview model shown under the cursor while placing this villager with its summon tool
+    /// (<c>equipment.cursorModel</c>): <c>"item:&lt;name&gt;"</c> (copies that item's placement preview),
+    /// <c>"item:&lt;name&gt;.&lt;field&gt;"</c>, a model GUID, or a <c>.glb</c>/<c>.gltf</c> file in the mod's folder. Since 1.0.</summary>
+    public string? PreviewModel { get; init; }
 }
 
 /// <summary>Where an NPC is put: next to the first player, or at a spot.</summary>

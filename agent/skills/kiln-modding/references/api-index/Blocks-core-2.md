@@ -1,5 +1,12 @@
 # Blocks (Kiln.Blocks): core, part 2 of 2
 
+## ItemRef — An item a recipe needs: a `GameItems` constant, or an item this mod defines (a handle or its block name).
+- `ItemRef()`
+- `ItemRef(string Value)`
+- `static implicit operator ItemRef(BlockHandle handle) -> ItemRef` — The item that `Blocks.Define` returned, as the game's debug name (`BlockHandle.GameName`).
+- `static implicit operator ItemRef(string value) -> ItemRef` — An item by name: a `GameItems` constant, or the block name of an item this mod defines.
+- `Value { get; init; } -> string` — The item as written: a `GameItems` constant, an item of this mod by its block name, or (made from a handle) the...
+
 ## ITweakable — A block that lets its author go below it: game fields it does not cover, set on what it made.
 - `Tweak { get; } -> FieldValues` — The game fields to set on what the block made.
 
@@ -48,6 +55,12 @@ enum: Here, Aim
 - `Impact { get; init; } -> string` — The game's own template that plays where it stops, by name.
 - `Key { get; init; } -> string` — The name JSON gives this look (`"ice-bolt"`, `"fireball"`).
 - `Projectile { get; init; } -> string` — The game's own projectile template it flies as, by name.
+
+## PropTargetNames `1.0.0` — Plain-English display names for `PropTargets`.
+- `static DisplayName(this PropTargets targets) -> string` — Plain-English label for `targets` (never null or empty).
+
+## PropTargets `1.0.0` — Which destructible props an area effect also hits in addition to creatures (since 1.0).
+enum: None, Props, PropsAndPlants
 
 ## `ResolvedBlock<T>` `0.2.3` — What a `BlockRef` stands for: the identity of the block, copied.
 - `GameName { get; init; } -> string` — The debug name the block has in the game: what `Content.Items.Get`, `Items.Give` and data packs take.

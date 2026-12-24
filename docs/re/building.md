@@ -863,6 +863,15 @@ Kiln accepts those 11 as rigid models. The remaining 28 NPC templates lack `Rend
 so `create_entity` refuses them with `KILN_ERR_UNAVAILABLE`. Static evidence does not establish which models
 the game culls or how their dyes, hidden slots or changed gear look in a real preview.
 
+### 3.2.4 Body-slot head-shape masks (since 1.0, `visuals.body_masks`) **[dis]**
+
+Both world rendering (`body/EquipmentWorker`) and the in-game character preview (`preview/AppearancePrefix`, `preview/Update`) share two slot-mask helpers on all six measured client builds (26430625, 27054636, 27063612, 27093864, 27234833, 27410447):
+
+- `visuals/SelectEquipmentModel` (`0xe8fe00` on 26430625, `0xeb0d50` on 27410447; two callers: `EquipmentWorker` and `AppearancePrefix`) picks a slot's `visualModels[]` entry by `(blendMask & slotMask) == entry.mask`. Stock `slotMask` only includes `Jaw01..Jaw16` on `BodyPart_Beard` (`0x7fff9`), using `0x7` (`Female|Hat|Hood`) on `Hair` and `0x1` (`Female`) on every other body slot.
+- `visuals/GetSlotBlendShapeMask` (`0xe8bdc0` on 26430625, `0xeacd00` on 27410447; identical 112 bytes across all six builds; sole caller `ApplyBlendShapes` at `0x3880a0`, called by `EquipmentWorker` and `preview/Update`) returns the same slot mask for morph-target filtering before `SetBlendShapes` packs at most four active weights.
+
+`kiln.visuals` (`native/services/visuals/body_masks.cpp`, `sigdb/symbols/client.d/visuals-body-masks.json`) arms two client hooks (`visuals.body_masks`) lazily only while at least one entity has an active custom hair or body-part item override in `kiln.visuals` (no hook is installed without a user, and both hooks revoke when none remain): `GetSlotBlendShapeMask` ORs `Jaw01..Jaw16` into every body slot `0..body_last` (leaving armour slots untouched so active morphs stay within the engine's four-weight cap), and `SelectEquipmentModel` re-runs variant selection with `Jaw01..Jaw16` included only when the worn item's own `visualModels[]` array actually contains a Jaw bit (leaving all vanilla items and non-Jaw mod items untouched). Every offset, enum value, and bitmask is cross-checked against `kiln.types` and sigdb captures; `native/services/visuals/tests/body_masks_sigdb_test.py` checks all six builds statically and `body_masks_test.cpp` / `ready_test.cpp` cover the logic and lifecycle on the host. Not yet run in a live client (live morph application, preview updates, and vanilla barber hover-preview before confirming still need a client check).
+
 ### 3.3 Bodies **[data]**
 - One skeleton, `87b29df6…`, 102 joints, for both genders.
 - Body parts are items with `BodyPart_*` slots, category `Customization`, `VC_*`, 133. Male and female are separate models: `VC_Body_Chest_01`: `visualModel` male, `visualModels[{Female}]` female. Heads per gender.

@@ -253,7 +253,7 @@ std::string loader_listed() {
 std::string loader_native_module() {
     std::vector<fs::path> folders;
     bool dropins = true;
-    if (const auto* prof = H.service<KilnProfileApi>(KILN_PROFILE_SERVICE, 1)) {
+    if (const auto* prof = H.service<KilnProfileApi>(KILN_PROFILE_SERVICE, 1, KILN_PROFILE_API_V1_SIZE)) {
         const uint32_t mode = prof->mode();
         if (mode == KILN_PROFILE_NO_MODS || mode == KILN_PROFILE_INVALID) return {};
         dropins = (prof->dropins() & (1u << KILN_PROFILE_KIND_NATIVE)) != 0;

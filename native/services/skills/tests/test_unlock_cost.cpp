@@ -26,8 +26,9 @@ int tree_token;
 void* const TREE = &tree_token;
 constexpr KilnEntity kPlayer = 7, kOther = 8;
 
+uint16_t g_price_a = 2, g_price_b = 3;
 int index_of(uint32_t id) { return id == A ? 0 : id == B ? 1 : -1; }
-uint16_t game_price(uint32_t id) { return id == A ? 2 : id == B ? 3 : 0; }
+uint16_t game_price(uint32_t id) { return id == A ? g_price_a : id == B ? g_price_b : 0; }
 
 // An UnlockedSkillNodes: ids at +4, level bytes at +0x804 (the level in the top 3 bits); a PlayerSkillsUi: 32 mask bytes,
 // then the level bytes (B's at 0).
@@ -62,13 +63,26 @@ bool game_set(uint32_t id, uint8_t* list, bool unlock, void* tree) {
         during_set = nullptr;  // a downstream hook re-enters once, before the game's setter finishes
         fn();
     }
-    if (!unlock || index_of(id) < 0) return false;
+    if (index_of(id) < 0) return false;
     int slot = -1, free = -1;
     for (int i = 0; i < 256; ++i) {
         uint32_t v;
         std::memcpy(&v, list + 4 + i * 4, 4);
         if (v == id) slot = i;
         if (!v && free < 0) free = i;
+    }
+    if (!unlock) {
+        if (slot < 0) return false;
+        const uint8_t lv = list[0x804 + slot] >> 5;
+        if (lv == 0) return false;
+        if (lv <= 1) {
+            const uint32_t zero = 0;
+            std::memcpy(list + 4 + slot * 4, &zero, 4);
+            list[0x804 + slot] = 0;
+        } else {
+            list[0x804 + slot] = static_cast<uint8_t>((lv - 1) << 5);
+        }
+        return true;
     }
     if (slot < 0) {
         std::memcpy(list + 4 + free * 4, &id, 4);
@@ -89,8 +103,8 @@ bool game_connected(const uint8_t* ui, void* tree) {
 }
 int32_t game_spent(const uint8_t* masks, const uint8_t* levels, void*) {
     int32_t s = 0;
-    if (masks[0] & 1) s += 2;
-    if (masks[0] & 2) s += (levels[0] >> 5) * 3;
+    if (masks[0] & 1) s += g_price_a;
+    if (masks[0] & 2) s += (levels[0] >> 5) * g_price_b;
     return s;
 }
 bool (*native_node_override)(uint32_t, void*, NativeNode*) = nullptr;
@@ -1908,6 +1922,359 @@ void kiln395_a_no_of_the_join_check_takes_out_only_what_is_not_linked() {
     CHECK(p.join_check() && p.repaired().empty());
     CHECK(is(kNear, p.ui, TREE) && is(kLeaf, p.ui, TREE));  // the rest stays
 }
+
+// kiln#393 (a): cancelable pre-unlock guard before game-tree and shadow nodes unlock, with refusal ring + force scope.
+void kiln393_pre_unlock_guard_allows_cancels_and_respects_force() {
+    set_tree({}, {});
+    t_cost_wait(0);
+    t_cost_forget(KILN_WORLD_SERVER, kPlayer);
+    t_cost_forget(KILN_WORLD_SERVER, kOther);
+    init(&api, 1);
+    set_native_cost(&native_node);
+    // starts idle: no shadow nodes, no cost rules, no guard
+    CHECK(gf_subs.empty() && !g_shadow_active.server());
+
+    struct GuardState {
+        int calls = 0;
+        uint32_t deny_node = 0;
+        uint8_t last_cur = 255, last_max = 255, last_shadow = 255;
+        uint16_t last_cost = 0;
+        const char* reason = "need mastery";
+    } gs;
+    auto cb = [](uint32_t world, KilnEntity entity, uint32_t node, uint8_t cur, uint8_t max_lv, uint16_t cost,
+                 uint8_t is_shadow, char* reason_buf, size_t cap, void* user) -> int32_t {
+        auto* s = static_cast<GuardState*>(user);
+        ++s->calls;
+        s->last_cur = cur;
+        s->last_max = max_lv;
+        s->last_cost = cost;
+        s->last_shadow = is_shadow;
+        if (world == KILN_WORLD_SERVER && entity == kPlayer && node == s->deny_node) {
+            if (reason_buf && cap) std::snprintf(reason_buf, cap, "%s", s->reason);
+            return 0;
+        }
+        return 1;
+    };
+
+    // arming the guard arms the hooks even with 0 shadow nodes and 0 cost rules
+    CHECK(t_set_unlock_guard(1, cb, &gs) == KILN_OK);
+    CHECK(!gf_subs.empty() && g_shadow_active.server());
+
+    Player p;
+    fresh(p, kPlayer);
+
+    // native node vetoed: NodeSet returns false, refusal recorded in ring and thread-local buffer
+    gs.deny_node = A;
+    CHECK(!hk_set(A, p.list, true, TREE));
+    CHECK(gs.calls == 1 && gs.last_cur == 0 && gs.last_max == 0 && gs.last_cost == 2 && gs.last_shadow == 0);
+    p.rebuild();
+    CHECK(!game_is(A, p.ui, TREE));
+    char last_buf[192] = {};
+    size_t last_len = 0;
+    CHECK(t_last_unlock_refusal(last_buf, sizeof last_buf, &last_len) == KILN_OK && std::string(last_buf) == "need mastery");
+    KilnSkillsUnlockRefusal refs[8] = {};
+    uint32_t rcount = 0;
+    CHECK(t_unlock_refusals(0, refs, 8, &rcount) == KILN_OK && rcount == 1);
+    CHECK(refs[0].entity == kPlayer && refs[0].node == A && std::string(refs[0].reason) == "need mastery");
+    const uint64_t seq1 = refs[0].seq;
+
+    // native node allowed: unlocks normally and advances level
+    CHECK(hk_set(B, p.list, true, TREE));
+    CHECK(gs.calls == 2 && gs.last_cur == 0 && gs.last_max == 3 && gs.last_cost == 3 && gs.last_shadow == 0);
+    CHECK(hk_set(B, p.list, true, TREE));
+    CHECK(gs.calls == 3 && gs.last_cur == 1);
+
+    // forced unlock skips the guard even for a denied node
+    CHECK(t_unlock_force_scope(1) == KILN_OK);
+    CHECK(hk_set(A, p.list, true, TREE));
+    CHECK(t_unlock_force_scope(0) == KILN_OK);
+    CHECK(gs.calls == 3);  // guard did not run
+    p.rebuild();
+    CHECK(game_is(A, p.ui, TREE));
+
+    // scratch list (unmapped component, key == 0) never invokes the guard
+    Player scratch;
+    CHECK(hk_set(B, scratch.list, true, TREE));
+    CHECK(gs.calls == 3);
+
+    // shadow node vetoed and allowed
+    constexpr uint32_t S = 0x55550001u;
+    set_tree({ShadowNode{S, 4, 2, 256, {{A, true}}, {}, false}}, {});
+    gs.deny_node = S;
+    gs.reason = "shadow blocked";
+    CHECK(!hk_set(S, p.list, true, TREE));
+    CHECK(gs.calls == 4 && gs.last_cur == 0 && gs.last_max == 2 && gs.last_cost == 4 && gs.last_shadow == 1);
+    CHECK(level_of(key_of(KILN_WORLD_SERVER, kPlayer), S) == 0);
+    CHECK(t_unlock_refusals(seq1, refs, 8, &rcount) == KILN_OK && rcount == 1);
+    CHECK(refs[0].node == S && std::string(refs[0].reason) == "shadow blocked");
+
+    gs.deny_node = 0;
+    CHECK(hk_set(S, p.list, true, TREE));
+    CHECK(gs.calls == 5 && level_of(key_of(KILN_WORLD_SERVER, kPlayer), S) == 1);
+
+    // unlearn skips the guard
+    CHECK(hk_set(S, p.list, false, TREE));
+    CHECK(gs.calls == 5 && level_of(key_of(KILN_WORLD_SERVER, kPlayer), S) == 0);
+
+    // clearing shadow tree and guard disarms hooks cleanly
+    set_tree({}, {});
+    CHECK(t_set_unlock_guard(1, nullptr, nullptr) == KILN_OK);
+    CHECK(gf_subs.empty() && !g_shadow_active.server());
+}
+
+// kiln#393 (b): named point pools count each pool on its own across unlock, unlearn, respec, shadow nodes,
+// Progression.Unlock (cost_unlock), and keep players' learned skills safe at LoginCheck even when a pool is removed.
+void kiln393_named_pools_unlock_unlearn_respec_and_removed_pool_save_safety() {
+    set_tree({}, {});
+    t_cost_wait(0);
+    t_cost_forget(KILN_WORLD_SERVER, kPlayer);
+    t_cost_forget(KILN_WORLD_SERVER, kOther);
+    init(&api, 1);
+    set_native_cost(&native_node);
+    CHECK(gf_subs.empty() && !g_shadow_active.server());
+
+    // Define pool "utility" and assign native node A (cost 2) and shadow node S (cost 3, max 2) to it.
+    CHECK(t_pool_define(kstr("utility"), kstr("Utility")) == KILN_OK);
+    CHECK(t_pool_set_node(A, kstr("utility")) == KILN_OK);
+    constexpr uint32_t S = 0x66660001u;
+    set_tree({ShadowNode{S, 3, 2, 256, {{A, true}}, {}, false}}, {});
+    CHECK(t_pool_set_node(S, kstr("utility")) == KILN_OK);
+
+    Player p;
+    fresh(p, kPlayer);
+    CHECK(t_pool_set_total(KILN_WORLD_SERVER, kPlayer, kstr("utility"), 5) == KILN_OK);
+
+    // Unlock A (cost 2) through the game's unlock flow:
+    // Reachable notes pending game_discount = 2; PointsSpent returns -2 so spent + 2 == 0 <= 0 (works with 0 vanilla points!).
+    p.rebuild();
+    CHECK(hk_reach(A, p.ui, TREE));
+    const int32_t check_spent = hk_spent(p.ui, p.ui + 0x20, TREE);
+    CHECK(check_spent + 2 == 0);
+    CHECK(hk_set(A, p.list, true, TREE));
+    // Vanilla PointsSpent stays 0 (pool paid for A!), utility pool spent is 2.
+    CHECK(spent(p) == 0);
+    int32_t u_spent = -1;
+    CHECK(t_pool_spent(KILN_WORLD_SERVER, kPlayer, kstr("utility"), &u_spent) == KILN_OK && u_spent == 2);
+
+    // Unlock shadow node S level 1 (cost 3): utility spent becomes 5/5, vanilla PointsSpent stays 0.
+    p.rebuild();
+    CHECK(hk_reach(S, p.ui, TREE));
+    CHECK(hk_spent(p.ui, p.ui + 0x20, TREE) + 3 == 0);
+    CHECK(hk_set(S, p.list, true, TREE));
+    CHECK(spent(p) == 0);
+    CHECK(t_pool_spent(KILN_WORLD_SERVER, kPlayer, kstr("utility"), &u_spent) == KILN_OK && u_spent == 5);
+
+    // Attempting S level 2 (needs 3, 0 available in utility) is refused with a clear reason naming the pool!
+    p.rebuild();
+    CHECK(hk_reach(S, p.ui, TREE));
+    CHECK(!hk_set(S, p.list, true, TREE));
+    char why[192] = {};
+    size_t wlen = 0;
+    CHECK(t_last_unlock_refusal(why, sizeof why, &wlen) == KILN_OK);
+    CHECK(std::string(why).find("Utility") != std::string::npos && std::string(why).find("needs 3") != std::string::npos);
+    CHECK(level_of(key_of(KILN_WORLD_SERVER, kPlayer), S) == 1);
+
+    // Unlock vanilla node B (cost 3, no pool): vanilla PointsSpent becomes 3, utility spent stays 5.
+    CHECK(game_unlock(p, B) == 0);
+    CHECK(spent(p) == 3);
+    CHECK(t_pool_spent(KILN_WORLD_SERVER, kPlayer, kstr("utility"), &u_spent) == KILN_OK && u_spent == 5);
+
+    // Unlearn shadow node S: utility spent drops 5 -> 2 (refunded to utility), vanilla stays 3.
+    CHECK(hk_set(S, p.list, false, TREE));
+    CHECK(t_pool_spent(KILN_WORLD_SERVER, kPlayer, kstr("utility"), &u_spent) == KILN_OK && u_spent == 2);
+    CHECK(spent(p) == 3);
+
+    // Progression.Unlock (cost_unlock) charges 0 vanilla points for pool node S and records pool payment!
+    t_scope(KILN_WORLD_SERVER, kPlayer);
+    uint32_t vanilla_charge = 99;
+    CHECK(t_cost_unlock(KILN_WORLD_SERVER, kPlayer, S, TREE, 1, &vanilla_charge) == KILN_OK && vanilla_charge == 0);
+    CHECK(hk_set(S, p.list, true, TREE));
+    t_scope(0, 0);
+    CHECK(spent(p) == 3);
+    CHECK(t_pool_spent(KILN_WORLD_SERVER, kPlayer, kstr("utility"), &u_spent) == KILN_OK && u_spent == 5);
+
+    // Save/load pool ledger and REMOVE the pool (simulating uninstalling the pool mod!):
+    // Native node A MUST remain discounted during LoginCheck so the game never wipes the player's tree!
+    KilnSkillsPoolPaid saved[16] = {};
+    uint32_t scount = 0;
+    CHECK(t_pool_paid(KILN_WORLD_SERVER, kPlayer, saved, 16, &scount) == KILN_OK && scount == 2);
+    CHECK(t_pool_remove(kstr("utility")) == KILN_OK);
+    CHECK(t_pool_forget(KILN_WORLD_SERVER, kPlayer) == KILN_OK);
+    // Simulate reload on join with 0 defined pools:
+    CHECK(t_pool_paid_set(KILN_WORLD_SERVER, kPlayer, saved, scount) == KILN_OK);
+    native_costs_only(true);  // inside LoginCheck: native nodes only
+    p.rebuild();
+    // Native nodes unlocked are A (cost 2, pool-paid -> discounted by 2) + B (cost 3, vanilla) => LoginCheck sees 3!
+    CHECK(hk_spent(p.ui, p.ui + 0x20, TREE) == 3);
+    native_costs_only(false);
+
+    // Progression.Respec (t_reset) clears shadow levels AND pool ledger so all pools return to 0!
+    uint32_t cleared_levels = 0;
+    CHECK(shadow::t_reset(KILN_WORLD_SERVER, kPlayer, &cleared_levels) == KILN_OK && cleared_levels == 1);
+    CHECK(t_pool_spent(KILN_WORLD_SERVER, kPlayer, kstr("utility"), &u_spent) == KILN_OK && u_spent == 0);
+    CHECK(t_pool_paid(KILN_WORLD_SERVER, kPlayer, saved, 16, &scount) == KILN_OK && scount == 0);
+
+    // Clean up
+    set_tree({}, {});
+    CHECK(t_pool_wait(0) == KILN_OK);
+    CHECK(t_pool_forget(KILN_WORLD_SERVER, kPlayer) == KILN_OK);
+    CHECK(gf_subs.empty() && !g_shadow_active.server());
+}
+
+// Review hardening (kiln#393): node price updates up/down, remove+re-add, missing record backfill, unrecoverable
+// over-budget login reset notice, remote client node-pool sync, refusal ring wrap, and zero-overhead idle path.
+void kiln393_price_changes_remove_readd_backfill_client_nodes_and_ring_wrap() {
+    set_tree({}, {});
+    t_cost_wait(0);
+    t_pool_wait(0);
+    t_cost_forget(KILN_WORLD_SERVER, kPlayer);
+    t_pool_forget(KILN_WORLD_SERVER, kPlayer);
+    t_pool_forget(KILN_WORLD_SERVER, kOther);
+    use_side(KILN_SIDE_SERVER);
+    CHECK(init(&api, 1));
+    set_native_cost(&native_node);
+
+    // 1. Hover-tracking callback tracks active pool state; empty pool_paid_set stays idle and does not bump pool_seq.
+    static int hover_on_calls = 0, hover_off_calls = 0;
+    static bool hover_state = false;
+    hover_on_calls = hover_off_calls = 0;
+    hover_state = false;
+    set_pool_active_cb([](bool on) {
+        hover_state = on;
+        if (on) ++hover_on_calls;
+        else ++hover_off_calls;
+    });
+    CHECK(!hover_state);
+    const uint64_t seq_idle = t_pool_seq();
+    KilnSkillsPoolPaid empty_row{};
+    CHECK(t_pool_paid_set(KILN_WORLD_SERVER, kPlayer, &empty_row, 0) == KILN_OK);
+    CHECK(t_pool_seq() == seq_idle && gf_subs.empty() && !hover_state);
+
+    // 2. Price updates up (2->5) and down (2->1): LoginCheck never resets and never grants phantom free vanilla points.
+    CHECK(t_pool_define(kstr("utility"), kstr("Utility")) == KILN_OK);
+    CHECK(hover_state && hover_on_calls >= 1);
+    CHECK(t_pool_set_node(A, kstr("utility")) == KILN_OK);
+    Player p;
+    fresh(p, kPlayer);
+    CHECK(t_pool_set_total(KILN_WORLD_SERVER, kPlayer, kstr("utility"), 10) == KILN_OK);
+    CHECK(game_unlock(p, A) == -2);  // A unlocked from utility at price 2
+    CHECK(game_unlock(p, B) == 0);   // B unlocked with vanilla points at price 3
+    CHECK(spent(p) == 3);
+
+    g_price_a = 5;  // mod updated A's price from 2 -> 5
+    native_costs_only(true);
+    CHECK(spent(p) == 3);  // LoginCheck sees 5 + 3 - 5 = 3 (no reset!)
+    native_costs_only(false);
+    int32_t u_spent = -1;
+    CHECK(t_pool_spent(KILN_WORLD_SERVER, kPlayer, kstr("utility"), &u_spent) == KILN_OK && u_spent == 2);
+
+    g_price_a = 1;  // mod updated A's price from 5 -> 1
+    native_costs_only(true);
+    CHECK(spent(p) == 3);  // LoginCheck sees 1 + 3 - 1 = 3 (NOT 1 + 3 - 2 = 2: no phantom free vanilla point!)
+    native_costs_only(false);
+
+    // Unlearn A: refunds exact 2 pool points, vanilla spent stays 3.
+    CHECK(hk_set(A, p.list, false, TREE));
+    CHECK(t_pool_spent(KILN_WORLD_SERVER, kPlayer, kstr("utility"), &u_spent) == KILN_OK && u_spent == 0);
+    CHECK(spent(p) == 3);
+    g_price_a = 2;
+
+    // 3. Remove pool mod, unlearn a node while removed, then re-add pool mod: pool spent matches remaining nodes.
+    CHECK(t_pool_set_node(B, kstr("utility")) == KILN_OK);
+    fresh(p, kPlayer);
+    CHECK(t_pool_set_total(KILN_WORLD_SERVER, kPlayer, kstr("utility"), 10) == KILN_OK);
+    CHECK(game_unlock(p, A) == -2);  // A (2) from utility
+    CHECK(game_unlock(p, B) == -3);  // B L1 (3) from utility -> total 5
+    CHECK(spent(p) == 0);
+    KilnSkillsPoolPaid saved[16] = {};
+    uint32_t scount = 0;
+    CHECK(t_pool_paid(KILN_WORLD_SERVER, kPlayer, saved, 16, &scount) == KILN_OK && scount == 2);
+    CHECK(t_pool_remove(kstr("utility")) == KILN_OK);
+    CHECK(t_pool_set_node(A, kstr("")) == KILN_OK);
+    CHECK(t_pool_set_node(B, kstr("")) == KILN_OK);
+    CHECK(t_pool_forget(KILN_WORLD_SERVER, kPlayer) == KILN_OK);
+    CHECK(t_pool_paid_set(KILN_WORLD_SERVER, kPlayer, saved, scount) == KILN_OK);
+    CHECK(spent(p) == 0);  // still discounted while mod is removed
+    CHECK(hk_set(B, p.list, false, TREE));  // unlearn B while mod is removed -> pops B's pool row
+    CHECK(spent(p) == 0);
+    // Re-add pool mod: utility spent must be 2 (only A), not 5!
+    CHECK(t_pool_define(kstr("utility"), kstr("Utility")) == KILN_OK);
+    CHECK(t_pool_set_node(A, kstr("utility")) == KILN_OK);
+    CHECK(t_pool_spent(KILN_WORLD_SERVER, kPlayer, kstr("utility"), &u_spent) == KILN_OK && u_spent == 2);
+
+    // 4. Crash / missing skillPoolPaid record (or character arriving from another server with same pool mod):
+    // backfill_missing_pools recovers A once and is bounded to 1 attempt per (unlocked, key).
+    CHECK(t_pool_forget(KILN_WORLD_SERVER, kPlayer) == KILN_OK);
+    CHECK(spent(p) == 2);  // missing record -> LoginCheck would see 2 vanilla spent
+    const uint64_t seq_before_bf = t_pool_seq();
+    CHECK(backfill_missing_pools(p.list, TREE));
+    CHECK(t_pool_seq() == seq_before_bf + 1);
+    CHECK(spent(p) == 0);
+    CHECK(t_pool_spent(KILN_WORLD_SERVER, kPlayer, kstr("utility"), &u_spent) == KILN_OK && u_spent == 2);
+    CHECK(!backfill_missing_pools(p.list, TREE));  // bounded: never loops forever
+
+    // 5. Over-budget login reset notice (node == 0) works both when mapped and via direct entity resolution.
+    KilnSkillsUnlockRefusal rbuf[64] = {};
+    uint32_t rcount = 0;
+    CHECK(t_unlock_refusals(0, rbuf, 64, &rcount) == KILN_OK);
+    const uint64_t rseq0 = rcount ? rbuf[rcount - 1].seq : 0;
+    CHECK(record_login_reset_notice(p.list));
+    record_login_reset_notice_entity(kOther);
+    CHECK(t_unlock_refusals(rseq0, rbuf, 64, &rcount) == KILN_OK && rcount == 2);
+    CHECK(rbuf[0].entity == kPlayer && rbuf[0].node == 0 && std::string(rbuf[0].reason).find("reset for free") != std::string::npos);
+    CHECK(rbuf[1].entity == kOther && rbuf[1].node == 0);
+
+    // 6. Refusal ring buffer wraparound past 64 entries keeps exact newest 64 without off-by-one stale slot.
+    const uint64_t wrap_base = rbuf[1].seq;
+    for (int i = 0; i < 70; ++i) {
+        record_refusal(key_of(KILN_WORLD_SERVER, kPlayer), static_cast<uint32_t>(0x100 + i), "wrap");
+    }
+    CHECK(t_unlock_refusals(wrap_base, rbuf, 64, &rcount) == KILN_OK && rcount == 64);
+    CHECK(rbuf[0].seq == wrap_base + 7 && rbuf[63].seq == wrap_base + 70);
+
+    // Clean up server pool state -> hover callback returns to false.
+    CHECK(t_pool_remove(kstr("utility")) == KILN_OK);
+    CHECK(t_pool_set_node(A, kstr("")) == KILN_OK);
+    CHECK(t_pool_wait(0) == KILN_OK);
+    CHECK(t_pool_forget(KILN_WORLD_SERVER, kPlayer) == KILN_OK);
+    CHECK(!hover_state && gf_subs.empty());
+
+    // 7. Remote Kiln 1.0 client without the pool mod installed: t_pool_client_nodes enables 0-vanilla prediction.
+    use_side(KILN_SIDE_CLIENT);
+    CHECK(init(&api, 1));
+    set_native_cost(&native_node);
+    Player cp;
+    std::memset(cp.list, 0, sizeof cp.list);
+    cp.rebuild();
+    {
+        std::lock_guard lock(g_mu);
+        const uint64_t ckey = key_of(KILN_WORLD_CLIENT, kPlayer);
+        g_client_key.store(ckey, std::memory_order_release);
+        g_client_addrs = {{reinterpret_cast<uintptr_t>(cp.ui), ckey}, {reinterpret_cast<uintptr_t>(cp.list), ckey}};
+        publish_owners_locked();
+    }
+    KilnSkillsClientPool cpool{};
+    std::snprintf(cpool.pool_id, sizeof cpool.pool_id, "utility");
+    std::snprintf(cpool.display_name, sizeof cpool.display_name, "Utility");
+    cpool.total = 5;
+    cpool.spent = 0;
+    KilnSkillsClientNodePool cnode{};
+    cnode.node = A;
+    std::snprintf(cnode.pool_id, sizeof cnode.pool_id, "utility");
+    CHECK(t_pool_client_set(&cpool, 1, 0) == KILN_OK);
+    CHECK(t_pool_client_nodes(&cnode, 1) == KILN_OK);
+    // Reachable notes pending pool discount 2 -> PointsSpent returns -2 so -2 + 2 == 0 (affordable with 0 vanilla pts!)
+    CHECK(hk_reach(A, cp.ui, TREE));
+    CHECK(hk_spent(cp.ui, cp.ui + 0x20, TREE) + 2 == 0);
+    // Disconnect cleanup disarms all hooks cleanly.
+    CHECK(t_pool_client_nodes(nullptr, 0) == KILN_OK);
+    CHECK(t_pool_client_set(nullptr, 0, 0) == KILN_OK);
+    CHECK(gf_subs.empty() && !g_shadow_active.client());
+
+    set_pool_active_cb(nullptr);
+    use_side(KILN_SIDE_SERVER);
+    CHECK(init(&api, 1));
+}
 }  // namespace
 }  // namespace kiln::skills::shadow
 
@@ -1940,6 +2307,9 @@ int main() {
     kiln395_an_unseen_node_never_disconnects_a_tree();
     kiln395_a_known_bridge_still_holds_and_the_other_answers_stand();
     kiln395_a_no_of_the_join_check_takes_out_only_what_is_not_linked();
+    kiln393_pre_unlock_guard_allows_cancels_and_respects_force();
+    kiln393_named_pools_unlock_unlearn_respec_and_removed_pool_save_safety();
+    kiln393_price_changes_remove_readd_backfill_client_nodes_and_ring_wrap();
     std::printf("test_unlock_cost: %d PASS, %d FAIL\n", pass, fail);
     return fail ? 1 : 0;
 }

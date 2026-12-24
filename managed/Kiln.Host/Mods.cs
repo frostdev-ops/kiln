@@ -2477,7 +2477,68 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
 
     // ---- IModsBackend ----
 
+    private readonly object _knownLock = new();
+    private readonly List<KnownModInfo> _extraKnown = [];
+
+    internal void SetExtraKnownMod(KnownModInfo mod)
+    {
+        lock (_knownLock)
+        {
+            _extraKnown.RemoveAll(m => m.Loader == mod.Loader &&
+                string.Equals(m.LoaderName, mod.LoaderName, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(m.Id, mod.Id, StringComparison.OrdinalIgnoreCase));
+            _extraKnown.Add(mod);
+        }
+    }
+
+    internal void ClearExtraKnownMods()
+    {
+        lock (_knownLock) _extraKnown.Clear();
+    }
+
     IReadOnlyList<ModEntry> IModsBackend.All => _snapshot;
+
+    IReadOnlyList<KnownModInfo> IModsBackend.Known
+    {
+        get
+        {
+            var snap = _snapshot;
+            var list = new List<KnownModInfo>(_options.Profile.KnownMods.Count + snap.Length);
+            var seenKiln = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var e in snap)
+            {
+                if (!seenKiln.Add(e.Id)) continue;
+                list.Add(new KnownModInfo
+                {
+                    Id = e.Id,
+                    Loader = ModLoader.Kiln,
+                    LoaderName = "kiln",
+                    DisplayName = string.IsNullOrWhiteSpace(e.Name) ? e.Id : e.Name,
+                    Version = e.Version,
+                    IsInstalled = true,
+                    IsEnabled = e.State is ModState.Loaded or ModState.Pending,
+                });
+            }
+            foreach (var m in _options.Profile.KnownMods)
+            {
+                if (m.Loader == ModLoader.Kiln && seenKiln.Contains(m.Id)) continue;
+                list.Add(m);
+            }
+            lock (_knownLock)
+            {
+                foreach (var m in _extraKnown)
+                {
+                    var idx = list.FindIndex(x => x.Loader == m.Loader &&
+                        string.Equals(x.LoaderName, m.LoaderName, StringComparison.OrdinalIgnoreCase) &&
+                        string.Equals(x.Id, m.Id, StringComparison.OrdinalIgnoreCase));
+                    if (idx >= 0) list[idx] = m;
+                    else list.Add(m);
+                }
+            }
+            return list;
+        }
+    }
+
     public ModSide Side => (ModSide)(int)_options.Side;
     public ModEntry? Get(string id) => Array.Find(_snapshot, e => e.Id == id);
 

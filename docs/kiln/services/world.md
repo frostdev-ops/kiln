@@ -940,7 +940,9 @@ busy until the next delivery.
 
 **Threads.** From a task's worker, between frames. On the server tick (tick handlers, a task's tick hops) a
 compare-exchange always answers busy (`IN_FRAME`) before touching an engine word: the frame holds the gate there. Use
-`World.Write` on the tick. Kiln's tracked writes (`World.Write`) handle tracked components and this member refuses them,
+`World.Write` on the tick. A server that runs behind its 30 steps a second may leave no time between frames, and the
+answer can stay busy for many seconds (seen for 600 steps at about 20 a second): after some tries, write on the tick.
+Kiln's tracked writes (`World.Write`) handle tracked components and this member refuses them,
 so the two paths never write the same component type. Stable reads from other tasks may meet a write between their two
 copies and answer unreadable (retry); frame-quiet reads see the gate taken and answer busy.
 

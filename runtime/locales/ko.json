@@ -1954,6 +1954,13 @@
       "program": "프로그램 {0}",
       "ability": "능력 {0}",
       "code": "코드"
+    },
+    "pools": {
+      "header": "포인트 풀",
+      "left": "{0} 남음",
+      "over": "초과",
+      "node_cost": "{pool} 포인트: {cost}  ({available} 남음)",
+      "node_pool": "{pool}  ({spent} / {total})"
     }
   },
   "blocks": {
@@ -2458,6 +2465,34 @@
       "name": "그래픽",
       "preset_default": "기본값",
       "render_scale": "렌더링 배율"
+    }
+  },
+  "map_pins": {
+    "heading": "사용자 지정 핀",
+    "place_menu": "사용자 지정 핀 배치",
+    "edit_menu": "핀 편집 ({name})",
+    "remove_menu": "핀 제거 ({name})",
+    "title_place": "사용자 지정 핀 배치",
+    "title_edit": "사용자 지정 핀 편집",
+    "mod_missing_short": "(모드 로드 안 됨)",
+    "mod_missing": "(모드 로드 안 됨 - 대체 아이콘 사용 중)",
+    "position": "위치: {x}, {z}",
+    "note": "메모",
+    "colour": "색상:",
+    "compass": "나침반에 표시",
+    "world": "월드에 표시",
+    "save": "저장",
+    "remove": "제거",
+    "cancel": "취소",
+    "color": {
+      "white": "흰색",
+      "pink": "분홍",
+      "green": "초록",
+      "lavender": "라벤더",
+      "gold": "금색",
+      "purple": "보라",
+      "teal": "청록",
+      "grey": "회색"
     }
   }
 }

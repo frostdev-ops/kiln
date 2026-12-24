@@ -69,7 +69,7 @@ JSON sections: `props`, `stations`, and for parts `placements`, `comforts`, `pro
 | `PlacementBlock` | `On` (`Surface.Floor`, `Wall`, `Ceiling`, or several: the first is tried first), `InBase`, `Size` (metres), `Snap`, `Water`, `Fog`, `Consumed` |
 | `ComfortBlock` | `Amount`, `Category` (`ComfortCategory`), `Range` (metres, 5), `Warmth` (1) |
 | `ProcessingBlock` | `Slots` (1..64), `GoesOutInRain`, `Running` (`Vfx`, `Sound`) |
-| `MenuBlock` | `Like`: the station whose menu it opens; `Tabs`: tabs, sets and headings of its own (a workshop of its own, since 0.2.0-dev.31) |
+| `MenuBlock` | `Like`: the station whose menu it opens, or `Workshop` (since 1.0): any game workshop `"0x…"` id; `Tabs`: tabs, sets and headings of its own (a workshop of its own, since 0.2.0-dev.31) |
 
 All take `Name`, `Description` and `Was`. A field left out is what the block starts from.
 
@@ -181,7 +181,8 @@ Blocks.Define("bolts", new ItemBlock { Name = "Bolts", Recipe = new RecipeBlock 
 - **Only a workshop of its own.** Tabs on a station that shares its kind's workshop are refused: the game's own stations
   keep the game's own menus on every player's game.
 - **More than one layout.** `StationMenus.Define(station, new StationMenuDefinition { Key = "forge.winter", Tabs = [...] })`
-  on the tick thread puts a layout of code over the block's (another mod may do it for your station too). The newest
+  (or `StationMenus.DefineForNpc(villager, ...)` since 1.0 for a villager with `RosterBlock.OwnWorkshop`)
+  on the tick thread puts a layout of code over the block's (another mod may do it for your station or villager too). The newest
   wins; `Registration.Dispose()` takes it off and the one before shows again. Defining the same layout again changes
   nothing. A refusal comes back as `Ok = false` with a reason: `PendingContent` (a recipe it names is not registered
   yet; the block's own menu is retried with the next content), `ContentSyncDisabled` (the server does not send its
@@ -189,10 +190,12 @@ Blocks.Define("bolts", new ItemBlock { Name = "Bolts", Recipe = new RecipeBlock 
   `StationMenuDefinitionChangedEvent` follows every change; on a game client `StationMenuAppliedEvent` says when the
   game built the menu (or refused it, with the reason).
 - **Read it back** (API contract, section 5; since 1.0). On the tick thread, `StationMenus.Find(key)` gives the calling
-  mod's layer of that key as `StationMenus.Define` took it: a `StationMenuLayer` with the station, the definition (a
+  mod's layer of that key as `StationMenus.Define` or `StationMenus.DefineForNpc` took it: a `StationMenuLayer` with
+  `Station` (or `Npc` for a villager layer, the other null), the definition (a
   copy, as written: a recipe the store left out later is still listed), its `DefinitionId` and the `Generation` the
   store took it at. Null when the mod has none of that key: never defined (an `Ok = false` changed nothing), disposed,
-  or the mod unloaded. `StationMenus.Layers(station)` lists every mod's layers over a station in the order the store
+  or the mod unloaded. `StationMenus.Layers(station)` and `StationMenus.LayersForNpc(villager)` list every mod's layers
+  over a station or villager in the order the store
   took them, the last lying over the others; a layer of a mod that unloaded leaves the list with it. These are the mods'
   code layers only: the block's own tabs, the `kiln:stationMenus` registry and, on a joined game, the server's menus
   can still change what the menu shows.

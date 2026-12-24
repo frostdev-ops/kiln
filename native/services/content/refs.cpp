@@ -494,8 +494,8 @@ void visual_models(const Schema& s, const json& v, const ItemFind& find, const P
         out->problems.push_back("visualModels: this build's ItemInfo has no equipment.visualModels");
         return;
     }
-    if (!v.is_array() || v.size() > 64) {
-        out->problems.push_back("visualModels: a list of up to 64 { \"mask\", \"model\" }");
+    if (!v.is_array() || v.size() > 256) {
+        out->problems.push_back("visualModels: a list of up to 256 { \"mask\", \"model\" }");
         return;
     }
     std::vector<uint8_t> rows(v.size() * kEquipmentModelSize);
@@ -676,7 +676,7 @@ void kitbash(const Schema& s, const std::string& key, const json& value, const I
                     if (it == s.special.end()) continue;
                     int32_t off = 0;
                     uint32_t n = 0;
-                    if (!rd(a + it->second, &off, 4) || !rd(a + it->second + 4, &n, 4) || n > 64) continue;
+                    if (!rd(a + it->second, &off, 4) || !rd(a + it->second + 4, &n, 4) || n > 256) continue;
                     BlobWrite b;
                     b.path = bp;
                     b.offset = it->second;

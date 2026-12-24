@@ -46,13 +46,90 @@ internal static unsafe class FakeMarkers
     // since 1.0, the reads: each local key's appearance tail (set_local_ex), each lease's (incarnation, entity), the
     // received records list_client adds after the local ones, and the sent layers' rows list_sent answers (a null spec:
     // a suppression). The layers' rules are tested natively (tests/link_test.cpp); here only what the wrapper makes of them.
-    public static readonly Dictionary<(ulong Owner, string Key), (uint Appearance, float Bar, uint Shape)> Looks = new();
+    public static readonly Dictionary<(ulong Owner, string Key), (uint Appearance, float Bar, uint Shape, float Scale)> Looks = new();
     public static readonly Dictionary<ulong, (ulong Incarnation, uint Entity)> Leases = new();
     public static readonly List<(string Ns, FakeSpec Spec, bool Follows)> Received = new();
     public static readonly List<(ulong Owner, uint Player, string Key, FakeSpec? Spec)> SentRows = new();
     public static readonly List<string> Reads = new();
     // runs at the start of each list_client, before its snapshot: a list that changes between two reads
     public static Action? BeforeListClient;
+    // since 1.0 (kiln#427): compass strip scale and limit holds
+    public static readonly List<(ulong Owner, double Scale)> CompassScales = new();
+    public static readonly List<(ulong Owner, MarkersNative.CompassLimit Limit)> CompassLimits = new();
+    public static readonly HashSet<ulong> RevokedOwners = new();
+    public static uint CompassHiddenCount;
+    public static int? NextCompassResult;
+
+    /// <summary>A kiln.markers of 1.0 with compass strip controls (header.size 216). <paramref name="announce"/>
+    /// false fills the compass slots but leaves header.size at 184.</summary>
+    public static void EnableCompass(bool announce = true)
+    {
+        EnableReads();
+        var ct = (MarkersNative.CompassTable*)Table;
+        if (announce) ct->Prefix.Prefix.Prefix.Header.Size = (uint)sizeof(MarkersNative.CompassTable);
+        ct->SetCompassScale = &SetCompassScale;
+        ct->GetCompassScale = &GetCompassScale;
+        ct->SetCompassLimit = &SetCompassLimit;
+        ct->GetCompassLimit = &GetCompassLimit;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int SetCompassScale(ulong owner, double scale)
+    {
+        Calls.Add($"compass_scale {owner} {scale}");
+        if (NextCompassResult is { } rc) { NextCompassResult = null; return rc; }
+        if (owner == 0 || !double.IsFinite(scale) || scale < 0) return MarkersNative.InvalidArgument;
+        if (RevokedOwners.Contains(owner)) return MarkersNative.Revoked;
+        CompassScales.RemoveAll(x => x.Owner == owner);
+        if (scale > 0) CompassScales.Add((owner, scale));
+        return MarkersNative.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int GetCompassScale(double* scale, ulong* holder)
+    {
+        if (scale == null) return MarkersNative.InvalidArgument;
+        if (CompassScales.Count == 0)
+        {
+            *scale = 1.0;
+            if (holder != null) *holder = 0;
+        }
+        else
+        {
+            var top = CompassScales[^1];
+            *scale = top.Scale;
+            if (holder != null) *holder = top.Owner;
+        }
+        return MarkersNative.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int SetCompassLimit(ulong owner, MarkersNative.CompassLimit* limit)
+    {
+        Calls.Add(limit == null ? $"compass_limit {owner} null" : $"compass_limit {owner} {limit->Flags}");
+        if (NextCompassResult is { } rc) { NextCompassResult = null; return rc; }
+        if (owner == 0) return MarkersNative.InvalidArgument;
+        if (RevokedOwners.Contains(owner)) return MarkersNative.Revoked;
+        CompassLimits.RemoveAll(x => x.Owner == owner);
+        if (limit != null) CompassLimits.Add((owner, *limit));
+        if (CompassLimits.Count == 0) CompassHiddenCount = 0;
+        return MarkersNative.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int GetCompassLimit(MarkersNative.CompassLimit* outLimit, ulong* holder, uint* hidden)
+    {
+        var active = CompassLimits.Count > 0;
+        if (outLimit != null)
+        {
+            var sz = outLimit->Size;
+            *outLimit = active ? CompassLimits[^1].Limit : default;
+            outLimit->Size = sz;
+        }
+        if (holder != null) *holder = active ? CompassLimits[^1].Owner : 0;
+        if (hidden != null) *hidden = active ? CompassHiddenCount : 0;
+        return MarkersNative.Ok;
+    }
 
     /// <summary>A kiln.markers of 1.0: the appearance tail and the reads (header.size 184). <paramref name="announce"/>
     /// false fills the read slots but leaves header.size at 160, as a 0.2.x table whose memory happens to go on.</summary>
@@ -79,14 +156,14 @@ internal static unsafe class FakeMarkers
         LastAppearance = *s;
         delegate* unmanaged[Cdecl]<ulong, MarkersNative.Spec*, MarkersNative.Result*, int> set = &SetLocal;
         var rc = set(owner, &s->Base, r);
-        if (rc == 0 && r->Committed != 0) Looks[(owner, Str(s->Base.Key))] = (s->Appearance, s->Bar, s->Shape);
+        if (rc == 0 && r->Committed != 0) Looks[(owner, Str(s->Base.Key))] = (s->Appearance, s->Bar, s->Shape, s->Scale);
         return rc;
     }
 
     public static void Install(uint size = 0)
     {
         Free();
-        Table = (MarkersNative.Table*)NativeMemory.AllocZeroed((nuint)sizeof(MarkersNative.ReadTable));
+        Table = (MarkersNative.Table*)NativeMemory.AllocZeroed((nuint)sizeof(MarkersNative.CompassTable));
         Table->Header.Size = size != 0 ? size : (uint)sizeof(MarkersNative.Table);
         Table->Header.Version = 1;
         Table->BindOwner = &BindOwner;
@@ -116,6 +193,11 @@ internal static unsafe class FakeMarkers
         SentRows.Clear();
         Reads.Clear();
         BeforeListClient = null;
+        CompassScales.Clear();
+        CompassLimits.Clear();
+        RevokedOwners.Clear();
+        CompassHiddenCount = 0;
+        NextCompassResult = null;
         Calls.Clear();
         Specs.Clear();
         Records.Clear();
@@ -216,6 +298,9 @@ internal static unsafe class FakeMarkers
     {
         Calls.Add($"release {owner}");
         Released.Add(owner);
+        CompassScales.RemoveAll(x => x.Owner == owner);
+        CompassLimits.RemoveAll(x => x.Owner == owner);
+        if (CompassLimits.Count == 0) CompassHiddenCount = 0;
         var mine = Records.Keys.Where(k => k.Owner == owner).ToList();
         foreach (var k in mine) Records.Remove(k);
         if (mine.Count > 0) Enqueue(owner, 3, "", (uint)mine.Count, cause: 1);
@@ -432,6 +517,7 @@ internal static unsafe class FakeMarkers
                 r.Appearance = look.Appearance;
                 r.Bar = (look.Appearance & 2) != 0 ? look.Bar : 0;
                 r.Shape = (look.Appearance & 4) != 0 ? look.Shape : 0;
+                r.Scale = (look.Appearance & 16) != 0 ? look.Scale : 0;
             }
             Put(r.Text, 129, s.Text);
         }
@@ -536,6 +622,7 @@ public abstract class MarkersFixture : IDisposable
         else FakeMarkers.Free();
         MarkersNative.Forget();
         Markers.ForgetSubscription();
+        CompassControlCalls.ResetForTests();
         MarkerAnchors.ForgetAll();
         FakePins.Free();  // a pins test installs its own
         PinsNative.Forget();

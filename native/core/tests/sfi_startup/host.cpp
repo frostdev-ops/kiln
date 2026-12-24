@@ -305,7 +305,7 @@ KilnStr KILN_CALL profile_data_dir() { return KilnStr{g_data_dir.data(), g_data_
 KilnStr KILN_CALL profile_json() { return KilnStr{g_profile.data(), g_profile.size()}; }
 KilnProfileApi g_profile_api{{sizeof(KilnProfileApi), KILN_PROFILE_VERSION}, profile_mode, profile_id, profile_name,
                              profile_generation, profile_count, profile_get, profile_dropins, profile_config_dir,
-                             profile_data_dir, profile_json};
+                             profile_data_dir, profile_json, nullptr};
 
 // ---- kiln.progress: the core's first begin decides whether there is a desktop (progress.cpp enabled():
 // GetProcessWindowStation, GetUserObjectInformationW, GetSystemMetrics); the stand-in makes those calls at its first

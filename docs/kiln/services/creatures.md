@@ -320,6 +320,59 @@ not send it). Where kiln.creatures cannot read it (missing, older than 1.0, a bu
 Villager commands (`NpcCommandEvent {Reset, GoToPosition}` → `npc_active_behavior`) take an `NpcId`, not an entity id:
 `Villagers` (`GoTo`, `Teleport`, `Stay`, `Follow`, `State`, `VillagerStateEvent`), table function `npc_command`. See [npcs.md](npcs.md).
 
+### Noise (`Creatures.MakeNoise`, since 1.0)
+
+`Creatures.MakeNoise(position, range, source, awareness, sneaking)` emits the game's own `NoiseEvent` at a world
+position on the next simulation step, so nearby creatures that hear it turn and investigate as they do for footsteps,
+broken props or weapons.
+
+```csharp
+// Draw idle guards within 18 m toward a stone tossed by the player, then read back what one heard.
+Creatures.MakeNoise(stonePos, range: 18f, source: player);
+if (Creatures.Of(guard).LastNoise is { } heard)
+    Log.Info($"{heard.DisplayName} heard noise at {heard.Position} (source {heard.Source})");
+```
+
+| Parameter | Default | Meaning |
+|---|---|---|
+| `position` | — | World position in metres (must be finite and within `+/- 1,000,000 m`; NaN, infinity or out-of-range coordinates throw `ArgumentException`) |
+| `range` | — | Hearing range in metres (> 0, finite); each creature scales this by its own `listenRangeFactor` (and sleeping factor) and applies weather/occlusion. Game data uses up to **50 m** (`OnDestroy.noiseRange`, with footsteps 3–25 m and sequences 3–7 m); values above 50 m log one warning per world and still emit |
+| `source` | `EntityId.None` | Optional entity that made the noise; if live, Kiln copies its `EntityTagContainer` tags into the event on the tick thread, and the game skips notifying the source itself or its guarded entity |
+| `awareness` | `Creatures.DefaultNoiseAwareness` (`0.1f`) | Awareness gain added to listeners (`>= 0`, finite; `0.1f` is the game's default, game data uses up to `0.2`, full enemy awareness bar is `1.0`). Values above `1.0` log one warning per world and still emit |
+| `sneaking` | `false` | Sets `NoiseEventFlag.IsSneaking` on the emitted event |
+
+**When to use which:**
+
+| Goal | Use | What the game does |
+|---|---|---|
+| Alert or distract idle/roaming creatures to look at a spot without forcing a fight | `Creatures.MakeNoise(position, range, source)` | Emits `NoiseEvent`; listeners raise awareness and may enter `EnemyState.ReactToNoise` / `Investigate` (`CreatureStateEvent` with `StateCondition.NoiseHeard`) |
+| Force a creature to fight a specific entity | `CreatureRef.Command.Attack(target)` or `CreatureRef.PreferTarget(target, seconds)` | Adds threat (`AddThreatTargetEvent`) or holds `SelectedTargets` so the creature enters `EnemyState.Combat` |
+| Hold a target during a single attack sequence | `CreatureRef.Command.ControlTarget(target)` | Registers `ControlCombatTarget` for the current action (`EnemyState.ControlledByAttack`) |
+
+**Reading it back (`CreatureRef.LastNoise`).** Returns a `CreatureNoiseInfo` (`Creature`, `Position`, `ReactPosition`,
+`Source`, `IsLatestSuspicion`, `DisplayName`) read from `DynamicEnemy01BehaviorState` via runtime reflection, or `null`
+when the creature has heard no noise, has no `DynamicEnemy01BehaviorState`, or no server world is running. To react
+when a creature hears a noise and switches state, subscribe to `CreatureStateEvent` and check
+`StateCondition.NoiseHeard` / `EnemyState.ReactToNoise`.
+
+- **Lifetime and despawned sources.** Each `MakeNoise` call queues a one-shot `NoiseEvent` emitted in the next
+  simulation step (never stays active across steps; any pending noises are cleared when a server world stops or starts).
+  After the noise's source entity despawns, `CreatureRef.LastNoise` still returns the last heard `Position` (and
+  `ReactPosition` if recorded), with `Source == EntityId.None` and a `"Noise at (...)"` `DisplayName`.
+- **Wildlife and villagers.** The game's `DynamicWildlife` component stores no separate heard-noise position or source
+  entity, and villagers have no `DynamicEnemy01BehaviorState`, so `CreatureRef.LastNoise` returns `null` for wildlife,
+  villagers and players.
+- **Capabilities, older Kiln and clients.** Server tick thread only; late calls after a mod unloads return without
+  acting (`null` for `LastNoise`). `Creatures.MakeNoise` requires `creatures.commands` (through its dedicated
+  `kiln_creatures_noise` ECS program so an absent `NoiseEvent` leaves other creature commands working) and
+  `creatures.reflection` (`NoiseEvent` layout). `CreatureRef.LastNoise` requires only `creatures.reflection`
+  (`DynamicEnemy01BehaviorState` noise fields) and works without `creatures.commands`. Vanilla and 0.2.0-dev.33.x
+  clients see creatures turn and walk to investigate normally because all AI state replicates from the server. On an
+  older native `kiln.creatures` table (size below 592 bytes) or when the required reflection/program is unavailable,
+  `MakeNoise` and `LastNoise` throw `KilnUnavailableException`. Verified by native and managed unit tests against
+  shifted reflection layouts and server binary disassembly; live in-game creature hearing and investigation reactions
+  have not been run yet.
+
 ### Guard orders (follow and defend)
 
 The game's Guard state (20) is a path follow: every 0.5-2 s, when the guarded entity is `guardSetup.startDistance` (10 m
@@ -505,6 +558,7 @@ c.PreferTarget(other, 5);    // holds this combat target for 5 s, then the game 
 c.ForgetTarget(other);       // since 0.2.0-dev.33.2: forgets one target (threat memory and pick) in the next step; not a ban: pair it with Factions.RelatePair(.., Relation.Neutral, ..)
 c.AiEnabled = false;         // the game's AI switch, a layer of this mod
 ```
+To distract or alert creatures toward a location without forcing combat, use [`Creatures.MakeNoise`](#noise-creaturesmakenoise-since-10) instead of `PreferTarget` or `Command.Attack`.
 
 **Every start path holds.** An attack becomes a creature's selected attack in `SetCurrentAttack`, from two places: `BeginAttack`, after a
 selection, and the combo path inside AttackExecution, where a sequence's follow-up that names another attack starts it with no selection at
@@ -735,6 +789,10 @@ number a mod holds in a creature's graph, written behind the game's own by the s
 536, on a game client, any thread: `graph_input_show`, `graph_input_hide` and `graph_screen_get`, the same for one
 screen's own copy, by a Before stage on `client_update_animation_graph_2`. In C#: `ActorAnimations`
 ([animations.md](../modding/animations.md#a-creatures-numbers-from-c)).
+Since 1.0, appended after `hit_shapes_status` (`header.size` >= 592): `make_noise(&request)` (offset 576;
+tick; queues a `keen::ecs::NoiseEvent` for the next `kiln_creatures_noise` step, snapshotting sender `EntityTagContainer` tags
+on the tick thread) and `last_noise(entity, &out)` (offset 584; tick; reads `DynamicEnemy01BehaviorState` noise fields
+by runtime reflection into `KilnCreatureLastNoise`; `Creatures.MakeNoise` and `CreatureRef.LastNoise`).
 
 **The formula values (since 0.2.0-dev.32.17).** `KilnCreaturesStatus` ends with `health_growth_per_level` and
 `attribute_points_per_level`: the two numbers of the game's creature formulas that are in its code, not its data
@@ -902,6 +960,8 @@ What a mod sets here, it can read back by the same key (API contract, section 5;
 - `CreatureRef.Command.Heal(seconds)` → `Combat.GetHealth(entity)`.
 - `CreatureRef.Command.ControlTarget(target)` → `CreatureRef.ControlledTarget` (since 1.0; host only: a joined client
   reads null).
+- `Creatures.MakeNoise(position, range, source, ...)` → `CreatureRef.LastNoise` (since 1.0; enemies with
+  `DynamicEnemy01BehaviorState`; also `CreatureStateEvent` with `StateCondition.NoiseHeard`).
 - `creatures.visibilityRange` / `CreatureBlock.VisibilityRange` → `CreatureRef.VisibilityRange`,
   `CreatureRef.VisibilityRangeInfo` and `World.GetTemplateVisibilityRange` (since 1.0; server only).
 - `Gameplay.ReplaceNaturalSpawns(from, to)` → `NaturalSpawnEvent.Replaced` on each spawn it replaced.

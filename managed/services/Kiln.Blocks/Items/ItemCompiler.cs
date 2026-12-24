@@ -271,6 +271,7 @@ internal static partial class Compiler
 
     private static void CheckHits(BlockContext ctx, OnHitBlock h)
     {
+        if (!Enum.IsDefined(h.Targets)) throw new BlockError(ctx.Block, "targets", $"{h.Targets} is not a target filter (all, creatures, objects)");
         if (h.Vfx != null) VfxData.Lower(ctx, h.Vfx, "vfx");
     }
 
@@ -437,7 +438,7 @@ internal static partial class Compiler
         }
         d.Commit(w.Name, w.Description, w.Source);
         if (w.Moves != null) LowerMoves(d, w.Name, cls, w.Moves);
-        Hosted(ctx, low, key, d.Guid, d.Game, ctx.Hits(w.OnHit, "onHit"), ctx.Hits(w.OnKill, "onKill"), []);
+        Hosted(ctx, low, key, d.Guid, d.Game, ctx.HitsSpec(w.OnHit, "onHit"), ctx.HitsSpec(w.OnKill, "onKill"), ItemParts.HitSpec.Empty);
         ModBonuses(ctx, low, d.Guid, modBonus);
         if (w.Recipe != null) DefineRecipe(ctx, low, key, d.Game, w.Recipe);
         return new BlockHandle<WeaponBlock>(ctx.Mod.Id, name, d.Guid, d.Game, w);
@@ -490,7 +491,7 @@ internal static partial class Compiler
         foreach (var row in numbers) rows.Add(row);
         d.Rows = rows;
         d.Commit(w.Name, w.Description, w.Source);
-        Hosted(ctx, low, key, d.Guid, d.Game, ctx.Hits(w.OnHit, "onHit"), ctx.Hits(w.OnKill, "onKill"), []);
+        Hosted(ctx, low, key, d.Guid, d.Game, ctx.HitsSpec(w.OnHit, "onHit"), ctx.HitsSpec(w.OnKill, "onKill"), ItemParts.HitSpec.Empty);
         ModBonuses(ctx, low, d.Guid, modBonus);
         if (w.Recipe != null) DefineRecipe(ctx, low, key, d.Game, w.Recipe);
         return new BlockHandle<WandBlock>(mod, name, d.Guid, d.Game, w);
@@ -618,7 +619,7 @@ internal static partial class Compiler
         ArmorLooks(d, a, slot);
         ApplyLoot(d, a.Loot);
         d.Commit(a.Name, a.Description, a.Source);
-        Hosted(ctx, low, key, d.Guid, d.Game, [], [], ctx.Hits(a.OnHitTaken, "onHitTaken"));
+        Hosted(ctx, low, key, d.Guid, d.Game, ItemParts.HitSpec.Empty, ItemParts.HitSpec.Empty, ctx.HitsSpec(a.OnHitTaken, "onHitTaken"));
         ModBonuses(ctx, low, d.Guid, modBonus);
         if (a.Recipe != null) DefineRecipe(ctx, low, key, d.Game, a.Recipe);
         return new BlockHandle<ArmorBlock>(ctx.Mod.Id, name, d.Guid, d.Game, a);
@@ -966,13 +967,15 @@ internal static partial class Compiler
 
     // ---- what follows the wielder ----------------------------------------------------------------------------------
 
-    private static void Hosted(BlockContext ctx, Lowered low, string key, Guid item, string game, IReadOnlyList<EffectRef> onHit, IReadOnlyList<EffectRef> onKill,
-        IReadOnlyList<EffectRef> onHitTaken)
+    private static void Hosted(BlockContext ctx, Lowered low, string key, Guid item, string game, ItemParts.HitSpec onHit, ItemParts.HitSpec onKill,
+        ItemParts.HitSpec onHitTaken)
     {
         if (onHit.Count == 0 && onKill.Count == 0 && onHitTaken.Count == 0) return;
         // (before 0.2.0-dev.32.37's item bonuses a mod attribute's gear bonus was applied here, by this program; it is the item's data now:
         // ModBonuses, GearStats.cs)
-        var (program, blob, _, listing) = EffectEmitter.WielderProgram(ctx, $"{key}.onhit", onHit, "onHit", onKill, "onKill", onHitTaken, "onHitTaken");
+        var (program, blob, _, listing) = EffectEmitter.WielderProgram(ctx, $"{key}.onhit",
+            onHit.Effects, "onHit", onKill.Effects, "onKill", onHitTaken.Effects, "onHitTaken",
+            onHitTargets: onHit.Targets, onKillTargets: onKill.Targets, onHitTakenTargets: onHitTaken.Targets);
         low.Program(program, $"{key}.onhit", blob, listing);
         low.Json["onHitProgram"] = program.ToString();
         low.AfterCommit(() => BlockRuntime.AddWeapon(BlockIds.Fnv(item), program, game));

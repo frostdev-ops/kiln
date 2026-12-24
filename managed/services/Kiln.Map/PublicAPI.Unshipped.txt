@@ -49,7 +49,127 @@ static Kiln.MapTerrain.ReadHeights(Kiln.MapWorldBounds area, int columns, int ro
 static Kiln.MapTerrain.UnavailableReason.get -> string!
 *REMOVED*[KILNX002]static Kiln.MapTerrain.World.get -> Kiln.MapWorldBounds
 static Kiln.MapTerrain.World.get -> Kiln.MapWorldBounds
+[KILNX002]Kiln.MapCustomPin
+[KILNX002]Kiln.MapCustomPin.<Clone>$() -> Kiln.MapCustomPin!
+[KILNX002]Kiln.MapCustomPin.Deconstruct(out string! Id, out string! ModId, out string! KindId, out string! KindDisplayName, out Kiln.MarkerIcon FallbackIcon, out Kiln.WorldPosition Position, out string! Note, out uint Rgba, out bool ShowOnCompass, out bool ShowInWorld) -> void
+[KILNX002]Kiln.MapCustomPin.DisplayName.get -> string!
+[KILNX002]Kiln.MapCustomPin.Equals(Kiln.MapCustomPin? other) -> bool
+[KILNX002]Kiln.MapCustomPin.FallbackIcon.get -> Kiln.MarkerIcon
+[KILNX002]Kiln.MapCustomPin.FallbackIcon.init -> void
+[KILNX002]Kiln.MapCustomPin.Id.get -> string!
+[KILNX002]Kiln.MapCustomPin.Id.init -> void
+[KILNX002]Kiln.MapCustomPin.KindDisplayName.get -> string!
+[KILNX002]Kiln.MapCustomPin.KindDisplayName.init -> void
+[KILNX002]Kiln.MapCustomPin.KindId.get -> string!
+[KILNX002]Kiln.MapCustomPin.KindId.init -> void
+[KILNX002]Kiln.MapCustomPin.MapCustomPin(string! Id, string! ModId, string! KindId, string! KindDisplayName, Kiln.MarkerIcon FallbackIcon, Kiln.WorldPosition Position, string! Note, uint Rgba, bool ShowOnCompass = false, bool ShowInWorld = false) -> void
+[KILNX002]Kiln.MapCustomPin.ModId.get -> string!
+[KILNX002]Kiln.MapCustomPin.ModId.init -> void
+[KILNX002]Kiln.MapCustomPin.Note.get -> string!
+[KILNX002]Kiln.MapCustomPin.Note.init -> void
+[KILNX002]Kiln.MapCustomPin.Position.get -> Kiln.WorldPosition
+[KILNX002]Kiln.MapCustomPin.Position.init -> void
+[KILNX002]Kiln.MapCustomPin.Rgba.get -> uint
+[KILNX002]Kiln.MapCustomPin.Rgba.init -> void
+[KILNX002]Kiln.MapCustomPin.ShowInWorld.get -> bool
+[KILNX002]Kiln.MapCustomPin.ShowInWorld.init -> void
+[KILNX002]Kiln.MapCustomPin.ShowOnCompass.get -> bool
+[KILNX002]Kiln.MapCustomPin.ShowOnCompass.init -> void
+[KILNX002]Kiln.MapCustomPinChangeKind
+[KILNX002]Kiln.MapCustomPinChangeKind.Added = 0 -> Kiln.MapCustomPinChangeKind
+[KILNX002]Kiln.MapCustomPinChangeKind.Loaded = 3 -> Kiln.MapCustomPinChangeKind
+[KILNX002]Kiln.MapCustomPinChangeKind.Removed = 2 -> Kiln.MapCustomPinChangeKind
+[KILNX002]Kiln.MapCustomPinChangeKind.Updated = 1 -> Kiln.MapCustomPinChangeKind
+[KILNX002]Kiln.MapCustomPinChangedEvent
+[KILNX002]Kiln.MapCustomPinChangedEvent.<Clone>$() -> Kiln.MapCustomPinChangedEvent!
+[KILNX002]Kiln.MapCustomPinChangedEvent.CharacterKey.get -> string!
+[KILNX002]Kiln.MapCustomPinChangedEvent.CharacterKey.init -> void
+[KILNX002]Kiln.MapCustomPinChangedEvent.Deconstruct(out Kiln.MapCustomPinChangeKind Kind, out string! CharacterKey, out Kiln.MapCustomPin? Pin) -> void
+[KILNX002]Kiln.MapCustomPinChangedEvent.Equals(Kiln.MapCustomPinChangedEvent? other) -> bool
+[KILNX002]Kiln.MapCustomPinChangedEvent.Kind.get -> Kiln.MapCustomPinChangeKind
+[KILNX002]Kiln.MapCustomPinChangedEvent.Kind.init -> void
+[KILNX002]Kiln.MapCustomPinChangedEvent.MapCustomPinChangedEvent(Kiln.MapCustomPinChangeKind Kind, string! CharacterKey, Kiln.MapCustomPin? Pin) -> void
+[KILNX002]Kiln.MapCustomPinChangedEvent.Pin.get -> Kiln.MapCustomPin?
+[KILNX002]Kiln.MapCustomPinChangedEvent.Pin.init -> void
+[KILNX002]Kiln.MapCustomPinKind
+[KILNX002]Kiln.MapCustomPinKind.<Clone>$() -> Kiln.MapCustomPinKind!
+[KILNX002]Kiln.MapCustomPinKind.Deconstruct(out string! ModId, out string! Id, out string! DisplayName, out Kiln.MarkerIcon FallbackIcon, out uint DefaultRgba, out bool ShowOnCompass, out bool ShowInWorld, out bool HasCustomIcon) -> void
+[KILNX002]Kiln.MapCustomPinKind.DefaultRgba.get -> uint
+[KILNX002]Kiln.MapCustomPinKind.DefaultRgba.init -> void
+[KILNX002]Kiln.MapCustomPinKind.DisplayName.get -> string!
+[KILNX002]Kiln.MapCustomPinKind.DisplayName.init -> void
+[KILNX002]Kiln.MapCustomPinKind.Equals(Kiln.MapCustomPinKind? other) -> bool
+[KILNX002]Kiln.MapCustomPinKind.FallbackIcon.get -> Kiln.MarkerIcon
+[KILNX002]Kiln.MapCustomPinKind.FallbackIcon.init -> void
+[KILNX002]Kiln.MapCustomPinKind.FullId.get -> string!
+[KILNX002]Kiln.MapCustomPinKind.HasCustomIcon.get -> bool
+[KILNX002]Kiln.MapCustomPinKind.HasCustomIcon.init -> void
+[KILNX002]Kiln.MapCustomPinKind.Id.get -> string!
+[KILNX002]Kiln.MapCustomPinKind.Id.init -> void
+[KILNX002]Kiln.MapCustomPinKind.MapCustomPinKind(string! ModId, string! Id, string! DisplayName, Kiln.MarkerIcon FallbackIcon, uint DefaultRgba, bool ShowOnCompass, bool ShowInWorld, bool HasCustomIcon) -> void
+[KILNX002]Kiln.MapCustomPinKind.ModId.get -> string!
+[KILNX002]Kiln.MapCustomPinKind.ModId.init -> void
+[KILNX002]Kiln.MapCustomPinKind.ShowInWorld.get -> bool
+[KILNX002]Kiln.MapCustomPinKind.ShowInWorld.init -> void
+[KILNX002]Kiln.MapCustomPinKind.ShowOnCompass.get -> bool
+[KILNX002]Kiln.MapCustomPinKind.ShowOnCompass.init -> void
+[KILNX002]Kiln.MapCustomPinKindSpec
+[KILNX002]Kiln.MapCustomPinKindSpec.<Clone>$() -> Kiln.MapCustomPinKindSpec!
+[KILNX002]Kiln.MapCustomPinKindSpec.Deconstruct(out string! Id, out string! DisplayName, out Kiln.MarkerIcon FallbackIcon) -> void
+[KILNX002]Kiln.MapCustomPinKindSpec.DefaultRgba.get -> uint
+[KILNX002]Kiln.MapCustomPinKindSpec.DefaultRgba.init -> void
+[KILNX002]Kiln.MapCustomPinKindSpec.DisplayName.get -> string!
+[KILNX002]Kiln.MapCustomPinKindSpec.DisplayName.init -> void
+[KILNX002]Kiln.MapCustomPinKindSpec.Equals(Kiln.MapCustomPinKindSpec? other) -> bool
+[KILNX002]Kiln.MapCustomPinKindSpec.FallbackIcon.get -> Kiln.MarkerIcon
+[KILNX002]Kiln.MapCustomPinKindSpec.FallbackIcon.init -> void
+[KILNX002]Kiln.MapCustomPinKindSpec.IconPath.get -> string?
+[KILNX002]Kiln.MapCustomPinKindSpec.IconPath.init -> void
+[KILNX002]Kiln.MapCustomPinKindSpec.IconPng.get -> byte[]?
+[KILNX002]Kiln.MapCustomPinKindSpec.IconPng.init -> void
+[KILNX002]Kiln.MapCustomPinKindSpec.Id.get -> string!
+[KILNX002]Kiln.MapCustomPinKindSpec.Id.init -> void
+[KILNX002]Kiln.MapCustomPinKindSpec.MapCustomPinKindSpec(string! Id, string! DisplayName, Kiln.MarkerIcon FallbackIcon) -> void
+[KILNX002]Kiln.MapCustomPinKindSpec.ShowInWorld.get -> bool
+[KILNX002]Kiln.MapCustomPinKindSpec.ShowInWorld.init -> void
+[KILNX002]Kiln.MapCustomPinKindSpec.ShowOnCompass.get -> bool
+[KILNX002]Kiln.MapCustomPinKindSpec.ShowOnCompass.init -> void
+[KILNX002]Kiln.MapCustomPins
 [KILNX002]Kiln.MapPinSize
+[KILNX002]const Kiln.MapCustomPins.MaxNoteBytes = 256 -> int
+[KILNX002]override Kiln.MapCustomPin.Equals(object? obj) -> bool
+[KILNX002]override Kiln.MapCustomPin.GetHashCode() -> int
+[KILNX002]override Kiln.MapCustomPin.ToString() -> string!
+[KILNX002]override Kiln.MapCustomPinChangedEvent.Equals(object? obj) -> bool
+[KILNX002]override Kiln.MapCustomPinChangedEvent.GetHashCode() -> int
+[KILNX002]override Kiln.MapCustomPinChangedEvent.ToString() -> string!
+[KILNX002]override Kiln.MapCustomPinKind.Equals(object? obj) -> bool
+[KILNX002]override Kiln.MapCustomPinKind.GetHashCode() -> int
+[KILNX002]override Kiln.MapCustomPinKind.ToString() -> string!
+[KILNX002]override Kiln.MapCustomPinKindSpec.Equals(object? obj) -> bool
+[KILNX002]override Kiln.MapCustomPinKindSpec.GetHashCode() -> int
+[KILNX002]override Kiln.MapCustomPinKindSpec.ToString() -> string!
+[KILNX002]static Kiln.MapCustomPin.operator !=(Kiln.MapCustomPin? left, Kiln.MapCustomPin? right) -> bool
+[KILNX002]static Kiln.MapCustomPin.operator ==(Kiln.MapCustomPin? left, Kiln.MapCustomPin? right) -> bool
+[KILNX002]static Kiln.MapCustomPinChangedEvent.operator !=(Kiln.MapCustomPinChangedEvent? left, Kiln.MapCustomPinChangedEvent? right) -> bool
+[KILNX002]static Kiln.MapCustomPinChangedEvent.operator ==(Kiln.MapCustomPinChangedEvent? left, Kiln.MapCustomPinChangedEvent? right) -> bool
+[KILNX002]static Kiln.MapCustomPinKind.operator !=(Kiln.MapCustomPinKind? left, Kiln.MapCustomPinKind? right) -> bool
+[KILNX002]static Kiln.MapCustomPinKind.operator ==(Kiln.MapCustomPinKind? left, Kiln.MapCustomPinKind? right) -> bool
+[KILNX002]static Kiln.MapCustomPinKindSpec.operator !=(Kiln.MapCustomPinKindSpec? left, Kiln.MapCustomPinKindSpec? right) -> bool
+[KILNX002]static Kiln.MapCustomPinKindSpec.operator ==(Kiln.MapCustomPinKindSpec? left, Kiln.MapCustomPinKindSpec? right) -> bool
+[KILNX002]static Kiln.MapCustomPins.ActiveCharacter.get -> string?
+[KILNX002]static Kiln.MapCustomPins.Available.get -> bool
+[KILNX002]static Kiln.MapCustomPins.Changed -> System.Action<Kiln.MapCustomPinChangedEvent!>?
+[KILNX002]static Kiln.MapCustomPins.FindKind(string! modId, string! kindId) -> Kiln.MapCustomPinKind?
+[KILNX002]static Kiln.MapCustomPins.Get(string! pinId) -> Kiln.MapCustomPin?
+[KILNX002]static Kiln.MapCustomPins.Kinds.get -> System.Collections.Generic.IReadOnlyList<Kiln.MapCustomPinKind!>!
+[KILNX002]static Kiln.MapCustomPins.OpenCreateWindow(Kiln.MapCustomPinKind! kind, Kiln.WorldPosition position) -> bool
+[KILNX002]static Kiln.MapCustomPins.OpenEditWindow(string! pinId) -> bool
+[KILNX002]static Kiln.MapCustomPins.Pins.get -> System.Collections.Generic.IReadOnlyList<Kiln.MapCustomPin!>!
+[KILNX002]static Kiln.MapCustomPins.Place(Kiln.MapCustomPinKind! kind, Kiln.WorldPosition position, string! note = "", uint? rgba = null, bool? showOnCompass = null, bool? showInWorld = null) -> Kiln.MapCustomPin!
+[KILNX002]static Kiln.MapCustomPins.RegisterKind(Kiln.MapCustomPinKindSpec! spec) -> System.IDisposable!
+[KILNX002]static Kiln.MapCustomPins.Remove(string! pinId) -> bool
+[KILNX002]static Kiln.MapCustomPins.Update(string! pinId, string? note = null, uint? rgba = null, Kiln.WorldPosition? position = null, bool? showOnCompass = null, bool? showInWorld = null) -> Kiln.MapCustomPin?
 [KILNX002]static Kiln.MapPinSize.Available.get -> bool
 [KILNX002]static Kiln.MapPinSize.Scale.get -> double
 [KILNX002]static Kiln.MapPinSize.SetScale(double scale) -> System.IDisposable!

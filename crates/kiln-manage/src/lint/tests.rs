@@ -764,3 +764,52 @@ fn locale_keys_allows_config_keys_without_english_entries() {
     assert_eq!(typo[0].0, Severity::Hint);
     assert!(typo[0].1.contains("\"hii\""), "{typo:?}");
 }
+
+#[test]
+fn blocks_recipe_station_allows_npc_block_with_own_workshop() {
+    let dir = std::env::temp_dir().join(format!("kiln-lint-npc-ws-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("blocks")).unwrap();
+    std::fs::write(
+        dir.join("kiln.mod.json"),
+        r#"{"id":"bakery","name":"Bakery","version":"1.0.0","apiVersion":"1.0","clients":"mod","license":"MIT"}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("blocks/bakery.json"),
+        r#"{
+            "format": 1,
+            "npcs": {
+                "baker": {
+                    "name": "Bram",
+                    "body": "fisher",
+                    "roster": {
+                        "ownWorkshop": true,
+                        "profession": { "en": "Baker", "de": "Bäcker" },
+                        "menu": { "workshop": "0x07ce61f0" },
+                        "previewModel": "item:NPC_Townsfolk_Male_Villager_01_Blacksmith"
+                    }
+                }
+            },
+            "items": {
+                "loaf": {
+                    "name": "Loaf",
+                    "recipe": {
+                        "station": "baker",
+                        "needs": { "Material_T1_Wood_Logs": 1 }
+                    }
+                }
+            }
+        }"#,
+    )
+    .unwrap();
+    let r = lint_paths(std::slice::from_ref(&dir), &LintOptions { no_catalog: true, ..Default::default() });
+    let _ = std::fs::remove_dir_all(&dir);
+    let errs: Vec<_> = r
+        .diagnostics
+        .iter()
+        .filter(|d| d.severity == Severity::Error)
+        .map(|d| format!("{}: {} ({})", d.code, d.message, d.file))
+        .collect();
+    assert!(errs.is_empty(), "expected no lint errors for NPC ownWorkshop recipe station, got: {errs:?}");
+}

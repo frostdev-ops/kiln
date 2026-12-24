@@ -218,6 +218,16 @@ public sealed record RecipeDefinition
     /// workshop after it: the title over the station's recipe list and its screen. Null: the <see cref="Menu"/> workshop's name.</summary>
     public string? StationItem { get; init; }
 
+    /// <summary>At a <c>"workshop:&lt;guid&gt;"</c> of a mod's own: marks the client's <c>WorkshopResource</c> as an NPC workshop
+    /// (<c>isNpc = 1</c>), so the crafting UI checks the owning villager's unlock and shows the craftsman requirement. False (default):
+    /// a regular station workshop. Requires <see cref="Station"/> to be <c>"workshop:&lt;guid&gt;"</c>. Since 1.0.</summary>
+    public bool NpcWorkshop { get; init; }
+
+    /// <summary>At a <c>"workshop:&lt;guid&gt;"</c> of a mod's own: the <c>LocaTagId</c> written into <c>WorkshopResource.name</c>,
+    /// overriding the default title taken from <see cref="StationItem"/> (used for a villager's profession label). Null: default.
+    /// Non-zero when set; requires <see cref="Station"/> to be <c>"workshop:&lt;guid&gt;"</c>. Since 1.0.</summary>
+    public uint? WorkshopNameTag { get; init; }
+
     /// <summary>The tab (and subcategory) of the game's crafting menu that lists it, one the game already has: a <see cref="CraftingGroups"/> constant
     /// (<c>CraftingGroups.Carpenter.Essentials</c>). Its workshop must be the menu the recipe shows in: its station's, or <see cref="Menu"/>.
     /// Null: kiln.content picks the place (beside its base recipe, or recipes making the same kind of item). When a player's menu has no such tab
@@ -475,6 +485,20 @@ public static unsafe class NewContent
         if (def.Station != null) j["station"] = def.Station;
         if (def.Menu != null) j["menu"] = def.Menu;
         if (def.StationItem != null) j["stationItem"] = def.StationItem;
+        if (def.NpcWorkshop)
+        {
+            if (def.Station?.StartsWith("workshop:", StringComparison.Ordinal) != true)
+                throw new ArgumentException($"recipe {def.Name}: NpcWorkshop requires Station to be \"workshop:<guid>\"");
+            j["npcWorkshop"] = true;
+        }
+        if (def.WorkshopNameTag is { } workshopTag)
+        {
+            if (workshopTag == 0)
+                throw new ArgumentException($"recipe {def.Name}: WorkshopNameTag must not be 0");
+            if (def.Station?.StartsWith("workshop:", StringComparison.Ordinal) != true)
+                throw new ArgumentException($"recipe {def.Name}: WorkshopNameTag requires Station to be \"workshop:<guid>\"");
+            j["workshopNameTag"] = $"0x{workshopTag:x8}";
+        }
         if (def.TrackCrafted) j["trackCrafted"] = true;
         if (def.MenuGroup is { } group)
         {

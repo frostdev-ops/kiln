@@ -355,6 +355,60 @@ internal static unsafe class KnowledgeNative
     internal static GuardGetTable* GuardGet(Table* t) =>
         Local(t) != null && t->Header.Size >= (uint)sizeof(GuardGetTable) ? (GuardGetTable*)t : null;
 
+    /// <summary>The table with npc_workshop_label appended in 1.0 (at 368): the LocaTagId of a roster entry's profession
+    /// label (<see cref="KnowledgeNpc.WorkshopLabelTag"/>). Null from <see cref="NpcLabel"/> on an older kiln.knowledge.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct NpcLabelTable
+    {
+        public GuardGetTable V10GuardGet;
+        public delegate* unmanaged[Cdecl]<uint, uint*, int> NpcWorkshopLabel;
+    }
+
+    /// <summary>npc_workshop_label, or null when kiln.knowledge is missing or older than 1.0.</summary>
+    internal static NpcLabelTable* NpcLabel(Table* t) =>
+        sizeof(NpcLabelTable) == 376 && GuardGet(t) != null && t->Header.Size >= (uint)sizeof(NpcLabelTable) ? (NpcLabelTable*)t : null;
+
+    // kiln_knowledge.h read-only per-NPC dialogue snapshot on the client (1.0, kiln#435).
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct NpcDialogueOption
+    {
+        public uint OptionId;
+        public byte Hint, StaticHint, Heard, Flags;
+        public uint QuestOffset, QuestCount;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct NpcDialogueInfo
+    {
+        public uint Size, Status, Why, Npc;
+        public byte OverheadHint, StrongestOptionHint, EligibleHintMask, IsFlame;
+        public byte HasQuestConversation, DataIndexed, Reserved0, Reserved1;
+        public uint KnowledgeVersion, OptionCount, QuestIdCount, Reserved2;
+        public ulong Revision;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct NpcDialogueSummary
+    {
+        public uint Size, Status, Why, LoadedNpcs, KnowledgeVersion, Reserved;
+        public ulong Revision;
+    }
+
+    /// <summary>The table with local_npc_dialogue_summary (376) and local_npc_dialogue_read (384) appended in 1.0
+    /// (kiln#435). Null from <see cref="NpcDialogue"/> on an older kiln.knowledge.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct NpcDialogueTable
+    {
+        public NpcLabelTable V10Label;
+        public delegate* unmanaged[Cdecl]<NpcDialogueSummary*, uint*, uint, uint*, int> LocalNpcDialogueSummary;
+        public delegate* unmanaged[Cdecl]<uint, NpcDialogueOption*, uint, uint*, uint, NpcDialogueInfo*, int> LocalNpcDialogueRead;
+    }
+
+    /// <summary>local_npc_dialogue_summary / read, or null when kiln.knowledge is missing or older than 1.0.</summary>
+    internal static NpcDialogueTable* NpcDialogue(Table* t) =>
+        sizeof(NpcDialogueOption) == 16 && sizeof(NpcDialogueInfo) == 48 && sizeof(NpcDialogueSummary) == 32 &&
+        NpcLabel(t) != null && t->Header.Size >= (uint)sizeof(NpcDialogueTable) ? (NpcDialogueTable*)t : null;
+
     internal const int Ok = 0, InvalidArgument = 1, NotFound = 2, Unavailable = 3, WrongThread = 4, BufferTooSmall = 5,
         Revoked = 6, Internal = 7;
 

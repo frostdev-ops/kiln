@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "check.h"
+#include "services/kiln_markers.h"
 #include "sha256.h"
 #include "wire.h"
 #include "wire_v1_fixture.h"
@@ -455,7 +456,7 @@ void strict_reads() {
     CHECK(encode_delta(h, dops).size() <= kMaxBody);
     // schema and flags
     Header other = h;
-    other.schema = 4;
+    other.schema = 5;
     CHECK(!check_header(other));
     other = h;
     other.flags = 1;
@@ -591,6 +592,28 @@ int main() {
     CHECK(decode_delta(packet.data(), packet.size(), &decoded_header, &decoded, &why));
     CHECK(decoded.size() == 1 && decoded[0].record.appearance == 3 && decoded[0].record.bar == .75f && decoded[0].record.shape == 2);
     kmk_test::end("wire.appearance_schema_3");
+    kmk_test::begin();
+    Header s4 = head(); s4.schema = 4;
+    Record scaled = decorated;
+    scaled.appearance |= KILN_MARKER_APPEAR_SCALE;
+    scaled.scale = 1.75f;
+    CHECK(check_record(scaled) == nullptr);
+    DeltaOp up4; up4.op = kUpsert; up4.record = scaled;
+    const auto pkt4 = encode_delta(s4, {up4});
+    CHECK(decode_delta(pkt4.data(), pkt4.size(), &decoded_header, &decoded, &why));
+    CHECK(decoded_header.schema == 4 && decoded.size() == 1);
+    CHECK(decoded[0].record.appearance == scaled.appearance && decoded[0].record.scale == 1.75f);
+    // Schema 3 peer receives the record without KILN_MARKER_APPEAR_SCALE and without the 4-byte scale tail
+    Header s3 = head(); s3.schema = 3;
+    const auto pkt3 = encode_delta(s3, {up4});
+    CHECK(pkt3.size() + 4 == pkt4.size());
+    CHECK(decode_delta(pkt3.data(), pkt3.size(), &decoded_header, &decoded, &why));
+    CHECK(decoded.size() == 1 && (decoded[0].record.appearance & KILN_MARKER_APPEAR_SCALE) == 0 && decoded[0].record.scale == 0.0f);
+    Record bad_scale = scaled; bad_scale.scale = -0.5f;
+    CHECK(check_record(bad_scale) != nullptr);
+    bad_scale.appearance = 3; bad_scale.scale = 1.5f;  // scale non-zero without flag
+    CHECK(check_record(bad_scale) != nullptr);
+    kmk_test::end("wire.appearance_scale_schema_4");
     negotiated_record_schemas();
     golden_frames();
     strict_reads();

@@ -1,4 +1,15 @@
 #nullable enable
+Kiln.CompassStripLimit
+Kiln.CompassStripLimit.<Clone>$() -> Kiln.CompassStripLimit!
+Kiln.CompassStripLimit.CompassStripLimit(int? MaxCount = null, float? MaxDistance = null, int? KeepPriorityAtLeast = 1) -> void
+Kiln.CompassStripLimit.Deconstruct(out int? MaxCount, out float? MaxDistance, out int? KeepPriorityAtLeast) -> void
+Kiln.CompassStripLimit.Equals(Kiln.CompassStripLimit? other) -> bool
+Kiln.CompassStripLimit.KeepPriorityAtLeast.get -> int?
+Kiln.CompassStripLimit.KeepPriorityAtLeast.init -> void
+Kiln.CompassStripLimit.MaxCount.get -> int?
+Kiln.CompassStripLimit.MaxCount.init -> void
+Kiln.CompassStripLimit.MaxDistance.get -> float?
+Kiln.CompassStripLimit.MaxDistance.init -> void
 Kiln.MarkerInfo
 Kiln.MarkerInfo.<Clone>$() -> Kiln.MarkerInfo!
 Kiln.MarkerInfo.DisplayName.get -> string!
@@ -23,12 +34,29 @@ Kiln.MarkerInfo.Source.get -> Kiln.MarkerSource
 Kiln.MarkerInfo.Source.init -> void
 Kiln.MarkerInfo.Spec.get -> Kiln.MarkerSpec!
 Kiln.MarkerInfo.Spec.init -> void
+Kiln.MarkerSpec.Scale.get -> float?
+Kiln.MarkerSpec.Scale.init -> void
+Kiln.Markers.Compass
+override Kiln.CompassStripLimit.Equals(object? obj) -> bool
+override Kiln.CompassStripLimit.GetHashCode() -> int
+override Kiln.CompassStripLimit.ToString() -> string!
 override Kiln.MarkerInfo.Equals(object? obj) -> bool
 override Kiln.MarkerInfo.GetHashCode() -> int
 override Kiln.MarkerInfo.ToString() -> string!
+static Kiln.CompassStripLimit.operator !=(Kiln.CompassStripLimit? left, Kiln.CompassStripLimit? right) -> bool
+static Kiln.CompassStripLimit.operator ==(Kiln.CompassStripLimit? left, Kiln.CompassStripLimit? right) -> bool
 static Kiln.MarkerInfo.operator !=(Kiln.MarkerInfo? left, Kiln.MarkerInfo? right) -> bool
 static Kiln.MarkerInfo.operator ==(Kiln.MarkerInfo? left, Kiln.MarkerInfo? right) -> bool
 static Kiln.Markers.All.get -> System.Collections.Generic.IReadOnlyList<Kiln.MarkerInfo!>!
+static Kiln.Markers.Compass.Available.get -> bool
+static Kiln.Markers.Compass.HiddenCount.get -> int
+static Kiln.Markers.Compass.Limit.get -> Kiln.CompassStripLimit?
+static Kiln.Markers.Compass.LimitHolder.get -> string?
+static Kiln.Markers.Compass.Scale.get -> double
+static Kiln.Markers.Compass.ScaleHolder.get -> string?
+static Kiln.Markers.Compass.SetLimit(Kiln.CompassStripLimit! limit) -> System.IDisposable!
+static Kiln.Markers.Compass.SetScale(double scale) -> System.IDisposable!
+static Kiln.Markers.Compass.UnavailableReason.get -> string!
 static Kiln.Markers.Get(string! id) -> Kiln.MarkerInfo?
 static Kiln.Markers.Sent(Kiln.EntityId player = default(Kiln.EntityId)) -> System.Collections.Generic.IReadOnlyList<Kiln.MarkerInfo!>!
 static Kiln.Markers.SuppressedSent(Kiln.EntityId player) -> System.Collections.Generic.IReadOnlyList<string!>!

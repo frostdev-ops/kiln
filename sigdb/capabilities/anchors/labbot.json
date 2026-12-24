@@ -16,13 +16,13 @@
     "native/services/labbot/labbot.cpp:218-246": "std::atomic<uint64_t> g_publish_calls",
     "native/services/labbot/labbot.cpp:276-324": "return gf::labbot::addPlayer",
     "native/services/labbot/labbot.cpp:303": "if (Ly.save_upload >=",
-    "native/services/labbot/labbot.cpp:597-621": "void on_receive_after",
-    "native/services/labbot/labbot.cpp:847": "KilnResult KILN_CALL t_input",
-    "native/services/labbot/labbot.cpp:913": "const KilnLabBotApi kTable",
-    "native/services/labbot/labbot.cpp:981-1010": "const auto* net = static_cast",
-    "native/services/labbot/labbot.cpp:997": "s.publish = gf::labbot",
-    "native/services/labbot/labbot.cpp:1000": "} else if (!(s.receive",
-    "native/services/labbot/labbot.cpp:1051-1121": "auto cst = [](const char",
-    "native/services/labbot/labbot.cpp:1116": "if (!g_snap.valid() ||"
+    "native/services/labbot/labbot.cpp:598-622": "void on_receive_after",
+    "native/services/labbot/labbot.cpp:849": "KilnResult KILN_CALL t_input",
+    "native/services/labbot/labbot.cpp:915": "const KilnLabBotApi kTable",
+    "native/services/labbot/labbot.cpp:983-1012": "const auto* net = static_cast",
+    "native/services/labbot/labbot.cpp:999": "s.publish = gf::labbot",
+    "native/services/labbot/labbot.cpp:1002": "} else if (!(s.receive",
+    "native/services/labbot/labbot.cpp:1053-1123": "auto cst = [](const char",
+    "native/services/labbot/labbot.cpp:1118": "if (!g_snap.valid() ||"
   }
 }

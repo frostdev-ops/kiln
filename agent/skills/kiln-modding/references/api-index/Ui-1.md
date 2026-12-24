@@ -473,6 +473,7 @@ enum: TopLeft, TopCenter, TopRight, MiddleLeft, Center, MiddleRight, BottomLeft,
 - `Id { get; } -> string` — The local registration id.
 - `IsArranging { get; } -> bool` — An editor is arranging panels.
 - `IsVisible { get; } -> bool` — Draw the ordinary panel only when true.
+- `OccupiedRect { get; set; } -> UiRect?` `1.0.0` — Optional live occupied rectangle in display pixels for a collapsible or animating panel that currently occupies a...
 - `Placement { get; } -> UiPlacement?` — Last measured placement in window units, or null before measurement or after removal.
 - `Rect { get; } -> UiRect` — The measured rectangle in display pixels, also available to a preview.
 - `Reset() -> void` — Restore this panel's defaults in the active profile and discard its pending edit.

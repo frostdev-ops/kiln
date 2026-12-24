@@ -42,6 +42,7 @@ KilnKnowledgeQuery game_query(uintptr_t at);
 // ---- catalog (catalog.cpp): names, NPC roster, journal, query db; built on the tick thread at the world's first step.
 struct CatNpc {
     KilnKnowledgeNpc npc{};
+    uint32_t workshop_label = 0;  // NpcResource.workshopLabel (LocaTagId), 0 none
     std::string name;  // debugName
 };
 struct CatQuest {
@@ -85,6 +86,14 @@ KilnResult KILN_CALL local_read(uint64_t id, uint8_t* states, uint32_t cap, Kiln
 KilnResult KILN_CALL local_unwatch(uint64_t id);
 void local_journal_owner_gone(KilnOwner owner);
 void local_journal_main();
+
+// Client read-only per-NPC dialogue snapshot (local_npc_dialogue.cpp, 1.0, kiln#435): reads ui_dialog's record map in
+// G38UiPlayData on client Post and indexes journal + NpcDialog assets for quest association.
+KilnResult KILN_CALL local_npc_dialogue_summary(KilnNpcDialogueSummary* out, KilnEntity* out_npcs, uint32_t cap,
+                                                uint32_t* out_count);
+KilnResult KILN_CALL local_npc_dialogue_read(KilnEntity npc, KilnNpcDialogueOption* options, uint32_t option_cap,
+                                             uint32_t* quest_ids, uint32_t quest_cap, KilnNpcDialogueInfo* out);
+void local_npc_dialogue_main();
 
 // Mods' native quests and NPCs (native_pack.cpp): boot-time resource rebuilds.
 void native_pack_install();   // kiln_plugin_main: the hook on the game's resource service init

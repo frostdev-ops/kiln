@@ -311,6 +311,14 @@ enum: None, Boss, Phases, Saved, GuardsPlayer, Ally, Weakspot, BossHealthBar, Ca
 ## CreatureKind — What a creature template is (by the AI program its entities run).
 enum: None, Enemy, Wildlife, Animal, Villager
 
+## CreatureNoiseInfo `1.0.0` — The last noise an `enemy01` creature heard, read from its `DynamicEnemy01BehaviorState` via `CreatureRef.LastNoise`.
+- `Creature { get; init; } -> EntityId` — The creature that heard the noise.
+- `DisplayName { get; init; } -> string` — Plain-English label for this heard noise (never null or empty).
+- `IsLatestSuspicion { get; init; } -> bool` — True when a noise is the most recent suspicious event recorded in `awarenessData` (false if a later attacker...
+- `Position { get; init; } -> WorldPosition` — World position of the last noise this creature heard (`lastNoisePosition`), in metres.
+- `ReactPosition { get; init; } -> WorldPosition?` — Position the creature turned or reacted to (`reactToNoisePosition`), or null when none is recorded.
+- `Source { get; init; } -> EntityId` — Who made the noise (`noiseEntityId`), or `EntityId.None` when anonymous, unset, or no longer in the world.
+
 ## CreatureRank `0.2.71` — What a creature is for the elite and boss values of a block's damage (`DamageBlock.Elite` and `Boss`) and a status's `"stunImmune": "elite"`: `CreatureRanks.Of`...
 enum: Ordinary, Elite, Boss
 
@@ -337,6 +345,7 @@ enum: Ordinary, Elite, Boss
 - `ForgetTarget(EntityId target) -> void` `0.2.60` — He forgets `target`: the game's own reset of what a creature holds against an entity, done in the coming step.
 - `Home { get; set; } -> WorldPosition` — Where it roams around and returns to (the AI's home zone centre).
 - `Inspect() -> CreatureInfo?` — A full snapshot, or null when the entity does not exist.
+- `LastNoise { get; } -> CreatureNoiseInfo?` `1.0.0` — The last noise this creature heard (`DynamicEnemy01BehaviorState`), or null when it has heard none, does not run...
 - `Level { get; set; } -> int` — Level (1..its level max).
 - `Loot { get; } -> CreatureRef.LootAccess` — Loot labels, slots, the random-loot switch, and the level, node and tier of its death loot.
 - `Model { get; set; } -> GameModelRef` `0.2.74` — The model the creature is drawn with, as the server tells everyone: a mod's choice, or else its template's own...
@@ -379,7 +388,9 @@ enum: Ordinary, Elite, Boss
 - `static AiFields(string component = "Enemy01BehaviorState") -> string` — The JSON field list of a template component ("Enemy01BehaviorState", "Aggro", "EnemyScaling", ...) from the game's...
 - `static ApplyJson(string sectionJson, string owner, string source = "") -> CreaturesPackReport` — Applies a "creatures" section...
 - `static Available { get; } -> bool` — True when kiln.creatures is loaded on this build (capability `kiln.creatures`).
+- `const DefaultNoiseAwareness = 0.1 -> float` `1.0.0` — The game's default awareness added by a noise event (0.1).
 - `static GuardOrders { get; } -> IReadOnlyList<GuardOrder>` — The guard orders Kiln keeps now (guards commanded with `CreatureCommands.Guard`).
+- `static MakeNoise(WorldPosition position, float range, EntityId source = default(EntityId), float awareness = 0.1, bool sneaking = false) -> void` `1.0.0` — Emits a game noise event (`keen::ecs::NoiseEvent`) at `position` audible up to `range` metres (before each...
 - `static Near(WorldPosition center, double radius, CreatureKind? kind = null) -> IReadOnlyList<EntityId>` — Creatures (enemy AI, villagers and animals of the catalog) within `radius` metres of `center`, nearest first.
 - `static Of(EntityId entity) -> CreatureRef` — A handle on one creature (any entity id; check `CreatureRef.Exists`).
 - `static RefreshCopies(EntityId entity = default(EntityId)) -> int` — Rebuilds private AI copies from the shared template data (all entities, or one) and re-applies the overrides...

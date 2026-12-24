@@ -72,7 +72,7 @@ Server::Spec1 spec_of(const Record& rec, uint64_t serial) {
     s.label_mode = rec.label_mode;
     s.text_style = rec.text_style;
     s.show_icon = rec.show_icon;
-    s.appearance = rec.appearance; s.bar = rec.bar; s.shape = rec.shape;
+    s.appearance = rec.appearance; s.bar = rec.bar; s.shape = rec.shape; s.scale = rec.scale;
     s.follow = serial;
     s.text.assign(rec.text.data(), rec.text.size());
     return s;
@@ -928,6 +928,7 @@ void Server::read_layer(KilnOwner owner, KilnEntity recipient, std::vector<ReadR
             r.appearance = s.appearance;
             r.bar = s.bar;
             r.shape = s.shape;
+            r.scale = s.scale;
             r.image = s.image;
             r.follow = s.follow;
         } else {  // a suppression has no value: every value field 0
@@ -997,9 +998,9 @@ void Server::release_layers(KilnOwner owner) {
 
 KilnResult Server::peer_up(const KilnMarkerPeer& p) {
     if (p.role != kRoleServer) return KILN_ERR_INVALID_ARGUMENT;
-    const uint16_t schema = p.route == kRouteLoopback ? 3 :
+    const uint16_t schema = p.route == kRouteLoopback ? 4 :
         p.size >= offsetof(KilnMarkerPeer, record_schema) + sizeof(p.record_schema)
-            ? static_cast<uint16_t>(std::clamp(p.record_schema, 1u, 3u)) : 1;
+            ? static_cast<uint16_t>(std::clamp(p.record_schema, 1u, 4u)) : 1;
     std::lock_guard g(mu_);
     if (Link* l = find_peer(p.peer)) {
         if (l->generation == p.generation) {  // the same connection: flags, player, limits (idempotent)
@@ -1388,7 +1389,7 @@ wire::Record Server::to_wire(const EKey& k, const ViewRow& v) const {
     r.label_mode = static_cast<uint8_t>(v.spec.label_mode);
     r.text_style = v.spec.text_style;
     r.show_icon = v.spec.show_icon;
-    r.appearance = v.spec.appearance; r.bar = v.spec.bar; r.shape = v.spec.shape;
+    r.appearance = v.spec.appearance; r.bar = v.spec.bar; r.shape = v.spec.shape; r.scale = v.spec.scale;
     r.followed = v.spec.follow ? 1 : 0;
     r.source_reason = static_cast<uint16_t>(v.reason);
     r.x = v.px;

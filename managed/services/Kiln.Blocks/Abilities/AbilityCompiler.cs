@@ -161,12 +161,14 @@ internal static partial class Compiler
                 break;
             case AroundBlock a:
                 Positive(a.Radius, "radius");
+                if (!Enum.IsDefined(a.HitProps)) throw new BlockError(ctx.Block, $"{path}.hitProps", $"{(int)a.HitProps} is not a prop target mode: none, props or propsAndPlants");
                 Does(a.Effects);
                 break;
             case ConeBlock c:
                 Positive(c.Range, "range");
                 // NaN fails every comparison: written this way it is refused, not taken for a full circle
                 if (!(c.Angle > 0 && c.Angle <= 360)) throw new BlockError(ctx.Block, $"{path}.angle", $"{c.Angle} must be more than 0 and at most 360 degrees");
+                if (!Enum.IsDefined(c.HitProps)) throw new BlockError(ctx.Block, $"{path}.hitProps", $"{(int)c.HitProps} is not a prop target mode: none, props or propsAndPlants");
                 Does(c.Effects);
                 break;
             case BeamBlock b:
@@ -174,9 +176,11 @@ internal static partial class Compiler
                 Positive(b.Width, "width");
                 if (b.Seconds < 0) throw new BlockError(ctx.Block, $"{path}.seconds", $"{b.Seconds} is less than 0");
                 Positive(b.TickEvery, "tickEvery");
+                if (!Enum.IsDefined(b.HitProps)) throw new BlockError(ctx.Block, $"{path}.hitProps", $"{(int)b.HitProps} is not a prop target mode: none, props or propsAndPlants");
                 Does(b.Effects);
                 break;
             case ZoneBlock z:
+                if (!Enum.IsDefined(z.HitProps)) throw new BlockError(ctx.Block, $"{path}.hitProps", $"{(int)z.HitProps} is not a prop target mode: none, props or propsAndPlants");
                 if (z.GroundAim && !z.CanGroundAim)
                     throw new BlockError(ctx.Block, $"{path}.groundAim", "groundAim requires at: aim on a stationary zone (no moves or followsCaster)");
                 if (!Enum.IsDefined(z.Shape)) throw new BlockError(ctx.Block, $"{path}.shape", $"{z.Shape} is not a shape: circle, line or ring");
@@ -314,12 +318,14 @@ internal static partial class Compiler
         var key = p.Was ?? name;
         var mod = ctx.Mod.Id;
         var game = $"{mod}.{name}";
-        var onHit = ctx.Hits(p.OnHit, "onHit");
-        var onKill = ctx.Hits(p.OnKill, "onKill");
-        var onHitTaken = ctx.Hits(p.OnHitTaken, "onHitTaken");
+        var onHit = ctx.HitsSpec(p.OnHit, "onHit");
+        var onKill = ctx.HitsSpec(p.OnKill, "onKill");
+        var onHitTaken = ctx.HitsSpec(p.OnHitTaken, "onHitTaken");
         if (p.Modifies.Count == 0 && onHit.Count == 0 && onKill.Count == 0 && onHitTaken.Count == 0)
             throw new BlockError(ctx.Block, "", "a perk that does nothing: give it modifies, onHit, onKill or onHitTaken");
-        var (program, blob, _, listing) = EffectEmitter.FollowerProgram(ctx, $"{key}.perk", p.Modifies, 1, null, "", null, "", onHit, onKill, onHitTaken);
+        var (program, blob, _, listing) = EffectEmitter.FollowerProgram(ctx, $"{key}.perk", p.Modifies, 1, null, "", null, "",
+            onHit.Effects, onKill.Effects, onHitTaken.Effects,
+            onHitTargets: onHit.Targets, onKillTargets: onKill.Targets, onHitTakenTargets: onHitTaken.Targets);
         low.Program(program, $"{key}.perk", blob, listing);
         if (ResistOverflow.Adds(p.Modifies)) low.AfterCommit(ResistOverflow.Need);  // resistances add up with a status's and a talent's
         var guid = BlockIds.Derive(mod, "perk", key);
@@ -518,8 +524,12 @@ internal static partial class Compiler
     /// names its program by a GUID from the talent alone: a dedicated server reads the node it kept from its last start before mods load, and has to find the program there.</summary>
     private static Guid TalentProgram(BlockContext ctx, Lowered low, string key, TalentBlock t, string path, bool gameTree = false)
     {
+        var onHit = ctx.HitsSpec(t.OnHit, $"{path}onHit");
+        var onKill = ctx.HitsSpec(t.OnKill, $"{path}onKill");
+        var onHitTaken = ctx.HitsSpec(t.OnHitTaken, $"{path}onHitTaken");
         var (program, blob, _, listing) = EffectEmitter.FollowerProgram(ctx, $"{key}.talent", t.Modifies, t.MaxLevel, t.Keeps, $"{path}keeps", t.OnStart, $"{path}onStart",
-            ctx.Hits(t.OnHit, $"{path}onHit"), ctx.Hits(t.OnKill, $"{path}onKill"), ctx.Hits(t.OnHitTaken, $"{path}onHitTaken"), stable: gameTree);
+            onHit.Effects, onKill.Effects, onHitTaken.Effects, stable: gameTree,
+            onHitTargets: onHit.Targets, onKillTargets: onKill.Targets, onHitTakenTargets: onHitTaken.Targets);
         low.Program(program, $"{key}.talent", blob, listing);
         if (ResistOverflow.Adds(t.Modifies)) low.AfterCommit(ResistOverflow.Need);  // per level: a few levels of a resistance pass 100% alone
         return program;
