@@ -55,15 +55,44 @@ internal sealed record QueryRecord(uint Id, string Name, byte Type, bool Player,
 internal sealed record ScenePlacement(int Chunk, int Index, Guid Template, WorldPosition Position, IReadOnlyList<TriggerOp> Triggers,
     QueryData? Query, uint LootId);
 
-/// <summary>What a template says about world progress.</summary>
+/// <summary>What a template says about world progress and world finds.</summary>
 internal sealed record TemplateData(Guid Guid, string Name, IReadOnlyCollection<uint> Components, IReadOnlyList<Guid> Spawns,
     uint BossBarTag, uint MarkerTag, TriggerOp? KillOp, bool KillUsesScene)
 {
+    public uint LoreTag { get; init; }
+    public uint LocaTag { get; init; }
+    public IReadOnlyCollection<string>? ComponentKinds { get; init; }
+
     public bool Has(string component) => Components.Contains(Fnv.Component(component));
+
+    /// <summary>Matches a component name case-insensitively, accepting "FishingSpot", "fishingSpot", or "keen::ecs::FishingSpot".</summary>
+    public bool HasComponent(string component)
+    {
+        if (string.IsNullOrWhiteSpace(component)) return false;
+        var s = component.Trim();
+        if (s.StartsWith("keen::ecs::", StringComparison.OrdinalIgnoreCase)) s = s["keen::ecs::".Length..];
+        if (s.Length == 0) return false;
+        if (Components.Contains(Fnv.Component(s))) return true;
+        var pascal = char.ToUpperInvariant(s[0]) + s[1..];
+        if (pascal != s && Components.Contains(Fnv.Component(pascal))) return true;
+        if (ComponentKinds is { } kinds)
+            foreach (var k in kinds)
+                if (string.Equals(k, s, StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
+    }
+
+    /// <summary>Best LocaTag hash for DisplayName resolution (0 when the template carries none).</summary>
+    public uint PrimaryNameTag => LoreTag != 0 ? LoreTag : LocaTag != 0 ? LocaTag : MarkerTag != 0 ? MarkerTag : BossBarTag;
+
     /// <summary>A boss the game gives a health bar (its name: <see cref="BossBarTag"/>). Templates with only the Boss tag
     /// are elites without a bar.</summary>
     public bool IsBoss => Components.Contains(GameLayout.BossHealthBar);
     public bool IsChest => Has("RandomLootContainer") && Has("InventoryEmptyState");
+    public bool IsFishingSpot => Components.Contains(GameLayout.FishingSpot) || HasComponent("FishingSpot");
+    public bool IsLoreNote => Components.Contains(GameLayout.LoreReading) || HasComponent("LoreReading");
+    public bool IsToggleable => Components.Contains(GameLayout.ServerToggleState) || HasComponent("ServerToggleState");
+    public bool IsSecretDoor => (Components.Contains(GameLayout.InteractionToggle) || HasComponent("InteractionToggle"))
+        && IsToggleable && Name.Contains("Secret", StringComparison.OrdinalIgnoreCase);
     /// <summary>A named map location the game discovers when a player comes near (ecs::Location with a
     /// KnowledgeTriggerRange: the world map's place labels). Since 0.2.0-dev.32.17 (kindred-api).</summary>
     public bool IsMapLocation => Components.Contains(GameLayout.Location) && Components.Contains(GameLayout.KnowledgeTriggerRange);
@@ -172,7 +201,7 @@ internal static class GameLayout
     public const int TemplateName = 0x00, TemplateComponents = 0x10;
     public const int SceneKnowledgeTriggerSize = 132, KnowledgeQuerySize = 124, SceneLootNodeIdSize = 4;
     public const int TriggerSpawnerSize = 56, RandomSpawnerSize = 168, SpawnerEntry = 36, BossHealthBarSize = 20, MapMarkerSize = 40;
-    public const int KnowledgeTriggerOnKillSize = 104;
+    public const int KnowledgeTriggerOnKillSize = 104, LoreReadingSize = 80, LocaTagComponentSize = 16;
 
     public static readonly uint SceneKnowledgeTrigger = Fnv.Component("SceneKnowledgeTrigger");
     public static readonly uint KnowledgeQuery = Fnv.Component("KnowledgeQuery");
@@ -184,6 +213,11 @@ internal static class GameLayout
     public static readonly uint KnowledgeTriggerOnKill = Fnv.Component("KnowledgeTriggerOnKill");
     public static readonly uint Location = Fnv.Component("Location");
     public static readonly uint KnowledgeTriggerRange = Fnv.Component("KnowledgeTriggerRange");
+    public static readonly uint FishingSpot = Fnv.Component("FishingSpot");
+    public static readonly uint LoreReading = Fnv.Component("LoreReading");
+    public static readonly uint LocaTagComponent = Fnv.Component("LocaTagComponent");
+    public static readonly uint InteractionToggle = Fnv.Component("InteractionToggle");
+    public static readonly uint ServerToggleState = Fnv.Component("ServerToggleState");
 
     public static readonly uint QueryDbType = Fnv.Hash("keen::GameKnowledgeQueryResourceDb");
     public static readonly uint SceneChunkType = Fnv.Hash("keen::SceneEntityChunkResource");
@@ -294,7 +328,7 @@ internal static class GameDataReader
         var (cat, cn) = b.Array(GameLayout.TemplateComponents, 12, 4096);
         var comps = new HashSet<uint>();
         var spawns = new List<Guid>();
-        uint bar = 0, marker = 0;
+        uint bar = 0, marker = 0, lore = 0, loca = 0;
         TriggerOp? kill = null;
         var killScene = false;
         for (var i = 0; i < cn; i++)
@@ -327,6 +361,14 @@ internal static class GameDataReader
             {
                 marker = b.GuidHash(at);
             }
+            else if (h == GameLayout.LoreReading && size == GameLayout.LoreReadingSize)
+            {
+                lore = b.GuidHash(at + 0x10);
+            }
+            else if (h == GameLayout.LocaTagComponent && size == GameLayout.LocaTagComponentSize)
+            {
+                loca = b.GuidHash(at);
+            }
             else if (h == GameLayout.KnowledgeTriggerOnKill && size == GameLayout.KnowledgeTriggerOnKillSize)
             {
                 killScene = b.U8(at) != 0;
@@ -334,6 +376,6 @@ internal static class GameDataReader
                 if (op.Id != 0) kill = op;
             }
         }
-        return new TemplateData(guid, name, comps, spawns, bar, marker, kill, killScene);
+        return new TemplateData(guid, name, comps, spawns, bar, marker, kill, killScene) { LoreTag = lore, LocaTag = loca };
     }
 }
