@@ -100,6 +100,39 @@ class Beast:
         return Encoder(TYPES).encode(TYPES.get(GRAPH), self.value)
 
 
+class Door:
+    """A chest-like graph, whose machine has no global transition. Lid: Closed -> Open -> (by itself) Opened -> Shut -> (by itself) Closed; Jammed,
+    entered from every other state. Shake: Shake1 and Shake2, twins for one overlay, which the event leads from one into the other. Light: Lit
+    until it is not asked to be open. The lid of a shaken chest: a pose chosen by the open state's id."""
+
+    def __init__(self):
+        n = A.Nodes("door")
+        clip = lambda name, loop=False: n.clip(f"clip.{name}", cg(name), 1.0, loop=loop)  # noqa: E731
+        state = lambda name, m, pose=None, **k: n.state(f"s.{name}", name, pose or n.pose(f"p.{name}", clip(name)), m, **k)  # noqa: E731
+        asked = lambda name, what: n.id_equals(name, SI, sid(what))  # noqa: E731
+        closed, opens, opened, shut, jam = (state(x, "lid") for x in ("Closed", "Open", "Opened", "Shut", "Jammed"))
+        ways = [n.transition("t.open", closed, opens, 0.1, asked("c.open", "Open")), n.transition("t.opened", opens, opened, 0.2, 0, auto=True),
+                n.transition("t.shut", opened, shut, 0.1, asked("c.shut", "Shut")), n.transition("t.closed", shut, closed, 0.2, 0, auto=True)]
+        ways += [n.transition(f"t.jam.{i}", x, jam, 0.05, asked(f"c.jam.{i}", "Jammed")) for i, x in enumerate((closed, opens, opened, shut))]
+        lid = n.pose("p.lid", n.machine("lid", "Lid", [closed, closed, opens, opened, shut, jam], closed, transitions=ways))
+        still = state("Still", "shake", n.pose("p.still", n.empty_additive("empty.still")))
+        one, two = (state(x, "shake", n.pose(f"p.{x}", n.clip(f"clip.{x}", cg(x), 0.5, loop=False, additive=cg("idle")))) for x in ("Shake1", "Shake2"))
+        ways = [n.transition(f"t.{a}.{b}", a, b, 0.05, n.overlay_active(f"c.{a}.{b}", HIT)) for a, b in ((still, one), (one, two), (two, one))]
+        ways += [n.transition(f"t.{a}.still", a, still, 0.2, 0, auto=True) for a in (one, two)]
+        shake = n.pose("p.shake", n.machine("shake", "Shake", [still, still, one, two], still, transitions=ways))
+        lit, dark = (state(x, "light", n.pose(f"p.{x}", n.empty_additive(f"empty.{x}"))) for x in ("Lit", "Dark"))
+        ways = [n.transition("t.dark", lit, dark, 0.2, n._add("BoolNegate", "c.dark", input={"value": asked("c.lit", "Open")}))]
+        light = n.pose("p.light", n.machine("light", "Light", [lit, lit, dark], lit, transitions=ways))
+        chosen = n._add("SelectPoseByBool", "chosen", inputA={"value": light}, inputB={"value": light}, selectA={"value": asked("c.chosen", "Open")},
+                        blendTimeA=0.2, blendTimeB=0.2, syncInputs=False, blendCurve="Linear", blendProfile=ZERO, keepInputValueFixed=False)
+        root = n.pose("root", n.layer("l.light", n.layer("l.shake", lid, shake), n.pose("p.chosen", chosen)))
+        self.value = A.graph_value(n, G.derive("game", "skeleton", "beast"), root, floats=(), used=[sid(x) for x in ("Open", "Shut", "Jammed")])
+        TV.blank_unused(self.value)
+        G.check_fields(TYPES, self.value)
+
+    raw = Beast.raw
+
+
 def decode(raw):
     return Decoder(TYPES, max_array=1 << 26).decode(TYPES.get(GRAPH), raw)
 
@@ -130,6 +163,7 @@ class Graphs(unittest.TestCase):
     def setUpClass(cls):
         cls.beast = Beast().raw()
         cls.synth = TP.Synth().raw()
+        cls.door = Door().raw()
 
     def differences(self, raw, like, name="new"):
         value, info = add(raw, {name: like})
@@ -153,7 +187,7 @@ class Graphs(unittest.TestCase):
         self.assertIn("first state of its machine", why["Head/None"])
 
     def test_each_behaves_as_its_neighbour(self):
-        for raw in (self.beast, self.synth):
+        for raw in (self.beast, self.synth, self.door):
             for like in FR.states_of(decode(raw))[0]:
                 with self.subTest(like=like):
                     self.assertEqual(self.differences(raw, like), [])
@@ -196,6 +230,68 @@ class Graphs(unittest.TestCase):
         entry = next(e for e in flinch["globalTransitions"][:flinch["numGlobalTransitions"]] if e["toState"] == new["id"])
         self.assertEqual(by[entry["conditionNode"]["value"]]["overlay"]["value"], int(info["states"]["stagger"]["id"], 16))
 
+    def ways(self, value, state):
+        """-> ([(from, condition id, seconds) into the state], [(to, condition id) out of it], [seconds of its global ways in]), by state names."""
+        by, new = self.nodes(value), self.state(value, state)
+        m = by[new["parentStateMachineId"]["value"]]
+        trans, name = [by[t["value"]] for t in m["transitions"]], lambda x: by[x["value"]]["debugName"]
+        return ([(name(t["fromState"]), t["conditionNode"]["value"], round(t["duration"], 3)) for t in trans if t["toState"] == new["id"]],
+                [(name(t["toState"]), t["conditionNode"]["value"]) for t in trans if t["fromState"] == new["id"]],
+                [round(e["duration"], 3) for e in m["globalTransitions"][:m["numGlobalTransitions"]] if e["toState"] == new["id"]])
+
+    def test_a_state_entered_from_some_states_goes_in_the_same_way(self):
+        # with a way in from anywhere the lid would open, end, and open again for as long as the state is held
+        value, info = add(self.door, {"creak": "Lid/Open"})
+        ins, outs, anywhere = self.ways(value, f"{MOD}.creak")
+        by, own = self.nodes(value), int(info["states"]["creak"]["id"], 16)
+        self.assertEqual(([(a, s) for a, _, s in ins], anywhere), ([("Closed", 0.1)], []))
+        self.assertEqual(by[ins[0][1]]["value"]["value"], own)
+        self.assertEqual([to for to, _ in outs], ["Opened", "Jammed"])
+        self.assertTrue(any("like its neighbour it is entered from Closed only: asked for in another state of Lid" in w for w in info["warnings"]), info)
+        # no compare is left that nothing reads
+        read = {c for v in by.values() for c in FR._children(v)}
+        self.assertEqual([i for i, v in by.items() if v["type"] == "IdParameterEqualsConstant" and v["value"]["value"] == own and i not in read], [])
+        value, info = add(self.door, {"stuck": "Lid/Jammed"})
+        self.assertEqual(self.ways(value, f"{MOD}.stuck")[2], [])
+        self.assertEqual([w for w in info["warnings"] if "is entered from" in w], [])  # from everywhere, as Jammed is
+
+    def test_such_states_take_none_of_the_machines_room(self):
+        likes = {f"s{i:02d}": "Lid/Open" for i in range(40)}
+        value, info = add(self.door, likes)
+        self.assertFalse(info["nested"])
+        self.assertEqual(self.machine(value, "Lid")["numGlobalTransitions"], 0)
+        self.assertEqual(len([v for v in self.nodes(value).values() if v["type"] == "StateMachine"]), 3)
+
+    def test_the_fade_a_mod_gives_is_every_way_in(self):
+        value = decode(self.door)
+        adds = FR.states(MOD, {"creak": {"like": "Lid/Open", "clip": "c", "blendIn": 0.5}})
+        adds[0].clip = cg("creak")
+        FR.add_states(value, TYPES, MOD, adds, facts, TP.JOINTS)
+        self.assertEqual([s for _, _, s in self.ways(value, f"{MOD}.creak")[0]], [0.5])
+
+    def test_an_event_again_begins_the_state_again(self):
+        # the game leads a second hit into a twin of the neighbour; the mod's event would show the game's clip there
+        value, info = add(self.door, {"rattle": "Shake/Shake1"})
+        ins, outs, anywhere = self.ways(value, f"{MOD}.rattle")
+        by, own = self.nodes(value), int(info["states"]["rattle"]["id"], 16)
+        self.assertEqual([a for a, _, _ in ins], [f"{MOD}.rattle", "Still", "Shake2"])
+        self.assertEqual(outs, [(f"{MOD}.rattle", ins[0][1]), ("Still", 0)])
+        self.assertEqual(by[ins[0][1]]["overlay"]["value"], own)
+        self.assertEqual(anywhere, [0.05])
+
+    def test_what_looks_at_the_neighbour_elsewhere_is_said(self):
+        _, info = add(self.door, {"creak": "Lid/Open"})
+        self.assertTrue(any("the graph's way to Light/Dark looks at whether its neighbour is asked for" in w for w in info["warnings"]), info["warnings"])
+        self.assertTrue(any("another part of the graph (SelectPoseByBool) changes the pose" in w for w in info["warnings"]), info["warnings"])
+        _, info = add(self.door, {"slam": "Lid/Shut"})
+        self.assertEqual([w for w in info["warnings"] if "is entered from" not in w], [])
+
+    def test_a_long_fade_in_the_stride_is_said(self):
+        for blend, said in ((0.3, 1), (0.1, 0), (None, 0)):
+            with self.subTest(blend=blend):
+                d = {"like": "Main/Walk", "clip": "c", "sync": True, **({} if blend is None else {"blendIn": blend})}
+                self.assertEqual(len(FR.states(MOD, {"x": d})[0].warnings), said)
+
     def test_a_state_of_another_machine_on_the_same_id_is_said(self):
         value, info = add(self.beast, {"throw": "Main/Bite"})
         self.assertTrue(any("also takes Head/Look" in w for w in info["warnings"]), info["warnings"])
@@ -212,6 +308,19 @@ class Graphs(unittest.TestCase):
             found = CHECK.behaves(decode(self.synth), value, dict(info["states"][name], name=name), *where(self.synth, "SM_Main/Parry_FullBody"))
             self.assertEqual([d for d in found if d != CHECK.NESTED], [])
         self.assertTrue(any("without the neighbour's own ways out" in w for w in info["warnings"]))  # Parry has a way out of its own
+        self.assertFalse(any("it fades in over" in w for w in info["warnings"]))  # all alike
+
+    def test_a_machine_of_theirs_fades_in_as_its_first_state(self):
+        value = decode(self.synth)
+        adds = FR.states(MOD, {f"s{i:02d}": {"like": "SM_Main/Parry_FullBody", "clip": "c", "blendIn": 0.25 if i else 0.5} for i in range(40)})
+        for st in adds:
+            st.clip = G.derive(MOD, "clip", st.name)
+        info = FR.add_states(value, TYPES, MOD, adds, facts, TP.JOINTS)
+        said = [w for w in info["warnings"] if "it fades in over" in w]
+        self.assertEqual(len(said), 33)  # the first machine's, but for its first state
+        self.assertIn("from the game's states it fades in over 0.5 s, as the first there does, not over 0.25 s", said[0])
+        main, wrappers = self.machine(value, "SM_Main"), [self.state(value, f"kiln.nest.SM_Main.{i}") for i in (0, 1)]
+        self.assertEqual([next(e["duration"] for e in main["globalTransitions"] if e["toState"] == w["id"]) for w in wrappers], [0.5, 0.25])
 
     def test_the_same_bytes_in_any_order(self):
         likes = {"throw": "Main/Bite", "howl": "Main/Roar", "stagger": "Flinch/Hit"}

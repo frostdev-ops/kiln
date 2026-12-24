@@ -72,6 +72,8 @@ def states(mod, adds):
             continue
         st.loop, st.sync = d.get("loop"), bool(d.get("sync", False))
         st.blend_in = PS.f32(d["blendIn"]) if "blendIn" in d else 0.0 if st.sync else None  # both stand still while they are faded
+        if st.sync and st.blend_in > PS.game_float(PS.SYNC_FADE):
+            st.warn(PS.STANDS_STILL.format(st.blend_in))
         st.speed = PS.f32(d["speed"]) if "speed" in d else None
         out.append(st)
     if problems:
@@ -303,6 +305,9 @@ class Neighbour(PG.Neighbour):
             self.note = (f"the pose of {machine['debugName']}/{state['debugName']} is a {top['type'] if top else 'missing node'}, "
                          "not one clip: the added state plays your clip alone, without that")
         own = {e["conditionNode"]["value"] for e in gts} | {t["conditionNode"]["value"] for t in g.transitions if t["toState"]["value"] == sid}
+        # a state that is entered from some states only goes in the same way: a way in from anywhere would take it back in after its end, for
+        # as long as its id is held. An overlay is asked for in one update alone, so that one may come from anywhere.
+        self.own_ways = kind == "state" and self.entry is None
         self.outs = [t for t in trans if t["fromState"]["value"] == sid]
         self.ins = [t for t in asked_l if self.asked_by in _asked(g, t["conditionNode"]["value"], kind)[0]]
         self.lists = [v for v in g.nodes if cond.is_list(v) and v["id"]["value"] not in own and self.asked_by in {x["value"] for x in v[cond.values]}]
@@ -479,11 +484,15 @@ def _made_over(g, nodes, merged, added):
         for i, t in enumerate(nb.outs):
             new = by_id.get(st.rids.get(f"out.{i}"))
             if new is not None and t["conditionNode"]["value"]:
+                if nb.kind == "overlay" and nb.asked_by in _asked(g, t["conditionNode"]["value"], nb.kind)[0]:
+                    new["toState"] = {"value": sid}  # asked for again while it plays: the game goes on to a twin of the neighbour, this begins again
                 cond = nodes.looking_at(t["conditionNode"]["value"], nb.kind, nb.asked_by, listed, swap, own, new["id"]["value"], parts)
                 new["conditionNode"] = {"value": cond}
         for i, t in enumerate(nb.ins):
             new = by_id.get(st.rids.get(f"in.{i}"))
             if new is not None:
+                if st.blend_in is not None:
+                    new["duration"] = st.blend_in
                 cond = nodes.made_for(t["conditionNode"]["value"], nb.kind, st.rids[f"in.{i}.cond"], new["id"]["value"], parts)
                 new["conditionNode"] = {"value": cond}
         clip = by_id.get(st.rids["clip"])
@@ -502,25 +511,75 @@ def _takes_alone(g, nid, kind, asked_by, listed):
     return v["type"] in ORS + ("BoolAnd",) and any(_takes_alone(g, c, kind, asked_by, listed) for c in _children(v))
 
 
+def _looks(g, nid, compares):
+    """A condition that holds one of the compares, "not" of one included."""
+    v = g.by_id.get(nid)
+    return nid in compares or v is not None and v["type"] in ORS + ("BoolAnd", "BoolNegate") and any(_looks(g, c, compares) for c in _children(v))
+
+
+def _some(names):
+    names = sorted(names)
+    return ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
+
+
 def _left_out(g, st, nb, nested):
     """What the added state does not take from its neighbour, as warnings."""
     listed, out = {v["id"]["value"] for v in nb.lists}, []
-    elsewhere = []
+    sid, home = nb.state["id"]["value"], nb.machine["id"]["value"]
+    # compares of the neighbour's id that the new id does not go into
+    compares = {v["id"]["value"] for v in g.nodes if v["id"]["value"] not in listed and nb.asked_by in (_compare(g, v, nb.kind) or ())}
+    own = {sid} | {w["id"]["value"] for w, _ in _above(g, nb.machine)}
+    takes, looks = set(), set()
     for m in g.machines:
-        if m["id"]["value"] == nb.machine["id"]["value"]:
-            continue
-        ways = m["globalTransitions"][:m["numGlobalTransitions"]] + _game_transitions(g, m)
-        for e in ways:
-            to = g.by_id.get(e["toState"]["value"])
-            if to is not None and _takes_alone(g, e["conditionNode"]["value"], nb.kind, nb.asked_by, listed) \
-                    and e["toState"]["value"] not in {w["id"]["value"] for w, _ in _above(g, nb.machine)}:
-                elsewhere.append(f"{m['debugName']}/{to['debugName']}")
-    if elsewhere:
-        out.append(f"state {st.name}: the graph also takes {', '.join(sorted(set(elsewhere))[:3])} when its neighbour is asked for; "
-                   "the added state does not")
+        if m["id"]["value"] == home and nb.kind == "overlay":
+            continue  # its machine's other states are for the same event: the added state is entered in their place
+        for e in m["globalTransitions"][:m["numGlobalTransitions"]] + _game_transitions(g, m):
+            to, cond = g.by_id.get(e["toState"]["value"]), e["conditionNode"]["value"]
+            if to is None or e["toState"]["value"] in own or e.get("fromState", {}).get("value") == sid or not _looks(g, cond, compares):
+                continue
+            (takes if _takes_alone(g, cond, nb.kind, nb.asked_by, listed) else looks).add(f"{m['debugName']}/{to['debugName']}")
+    if takes:
+        out.append(f"state {st.name}: the graph also takes {_some(takes)} when its neighbour is asked for; the added state does not")
+    if looks:
+        out.append(f"state {st.name}: the graph's way to {_some(looks)} looks at whether its neighbour is asked for, and does not know the "
+                   "added state: for that one it is as if something else was asked for")
+    others = sorted({v["type"] for v in g.nodes if v["type"] not in ORS + ("BoolAnd", "BoolNegate", "StateMachine", "StateMachineTransition")
+                     for c in _children(v) if _looks(g, c, compares)})
+    if others:
+        out.append(f"state {st.name}: another part of the graph ({', '.join(others)}) changes the pose when its neighbour is asked for; "
+                   "for the added state it does not")
+    if nb.own_ways:
+        came = {t["fromState"]["value"] for t in nb.ins}
+        if {x["value"] for x in nb.machine["states"]} - came - {sid}:
+            out.append(f"state {st.name}: like its neighbour it is entered from {_some(g.by_id[x]['debugName'] for x in came)} only: "
+                       f"asked for in another state of {nb.machine['debugName']}, it begins once the graph gets there")
     if nested and nb.outs:
         out.append(f"state {st.name}: machine {nb.machine['debugName']} is full, so it sits in a machine of its own, without the "
                    "neighbour's own ways out: it is left when another state is asked for")
+    return out
+
+
+def _nested_fades(plan, merged):
+    """Changing over into a machine of ours takes the fade its way in has: that of its first state. -> warnings for the others in it."""
+    out = []
+    by_id = {n["value"]["id"]["value"]: n["value"] for n in merged}
+    own = lambda st, nb: st.blend_in if st.blend_in is not None else nb.entry_fields()["duration"]  # noqa: E731
+    for M, _, groups, outers in plan.values():
+        begun = set()
+        for _, group, nids, k in groups or ():
+            first, nb = group[0]
+            takes = min(st.blend_in for st, _ in group) if first.sync else own(first, nb)
+            ways = [(M, nids[2])] if outers is None else [(by_id[outers[k][0]], nids[2])] + ([(M, outers[k][2])] if k not in begun else [])
+            begun.add(k)
+            for machine, wrapper in ways:
+                by_id[wrapper]["retriggerBlendDuration"] = takes
+                for e in machine["globalTransitions"][:machine["numGlobalTransitions"]]:
+                    if e["toState"]["value"] == wrapper:
+                        e["duration"] = takes
+            for st, nb in group:
+                if own(st, nb) != takes:
+                    out.append(f"state {st.name}: machine {nb.machine['debugName']} is full, so it sits in a machine of its own: from the game's "
+                               f"states it fades in over {takes:.3g} s, as the first there does, not over {own(st, nb):.3g} s")
     return out
 
 
@@ -547,13 +606,19 @@ def add_states(value, types, mod, added_states, facts, joints):
         said = [st.reason.replace("the player's graph", "the graph").replace("the player's is", "the graph's is") for st in refused]
         raise FromError("; ".join(said))
     added = [(st, nb) for M, items, _, _ in plan.values() for st, nb in items]
-    nested = {st.name for _, items, groups, _ in plan.values() if groups for st, _ in items}
+    nested = {st.name for _, _, groups, _ in plan.values() for _, group, _, _ in groups or () for st, _ in group}
     left = [w for st, nb in added for w in _left_out(g, st, nb, st.name in nested)]  # read before the graph changes
     new_ids, machines, lists, selects = PG._build(g, types, plan, report)
     merged = value["nodeDefinitions"]
+    left += _nested_fades(plan, merged)
     taken = {n["value"]["id"]["value"] for n in merged} | g.ids
     nodes = Nodes(g, taken)
     _made_over(g, nodes, merged, added)
+    for st, nb in added:
+        own = st.rids["cond"]
+        if nb.own_ways and not any(own in _children(n["value"]) for n in merged + [w for w, _ in nodes.made]):
+            merged[:] = [n for n in merged if n["value"]["id"]["value"] != own]  # its ways in have compares of their own
+            new_ids.discard(own)
     machines = machines | _ways_above(g, types, nodes, mod, added)
     for w, before in nodes.made:  # in the order made: what a node reads was made before it
         at = next(i for i, n in enumerate(merged) if n["value"]["id"]["value"] == before)

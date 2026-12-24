@@ -197,7 +197,15 @@ def behaves(before, after, state_entry, like_machine, like_state):
         Mn = g1.machine_of(w)
         way.insert(0, gts_into(Mn, w["id"]["value"]))
     nested = g1.machine_of(N)["id"]["value"] != like_machine
-    if not same(old, [[entry_conds]], new, [way]):
+    if kind == "state" and not gts:  # entered from some states only: from each of them, and from nowhere else
+        ins0 = [t for t in g0.machine_transitions(M) if t["toState"]["value"] == like_state and FR._asked(probe, t["conditionNode"]["value"], kind)[0]
+                and old.s in FR._asked(probe, t["conditionNode"]["value"], kind)[0]]
+        ins1 = [t for t in g1.machine_transitions(g1.by_id[like_machine]) if t["toState"]["value"] == sid]
+        if way != [[]] or len(ins0) != len(ins1) or not all(
+                a["fromState"] == b["fromState"] and same(old, [[[a["conditionNode"]["value"]]]], new, [[[b["conditionNode"]["value"]]]])
+                for a, b in zip(ins0, ins1)):
+            wrong.append("entered from other states than the neighbour")
+    elif not same(old, [[entry_conds]], new, [way]):
         wrong.append("entered otherwise than the neighbour")
         detail(f"into {L['debugName']}: {[old.tell(c) for c in entry_conds]} / {[[new.tell(c) for c in step] for step in way]} "
                f"(asked by {asked_by}, {ids[:6]}, new {new_id})")
@@ -209,8 +217,9 @@ def behaves(before, after, state_entry, like_machine, like_state):
             if t["fromState"]["value"] != like_state:
                 continue
             to = t["toState"]["value"]
-            to1 = sid if to == like_state else to
             c0 = t["conditionNode"]["value"]
+            again = kind == "overlay" and asked_by in FR._asked(probe, c0, kind)[0]  # the event once more: it begins again
+            to1 = sid if to == like_state or again else to
             if not any(x["fromState"]["value"] == sid and x["toState"]["value"] == to1 and
                        same(old, [[[c0]]], new, [[[x["conditionNode"]["value"]]]]) for x in trans1):
                 wrong.append("a way out is missing or otherwise")

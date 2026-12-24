@@ -435,6 +435,8 @@ class Graph:
 class Neighbour:
     """What rules 1 to 7 take from a neighbour L in machine M (read from the game's graph as decoded, never from merged nodes)."""
 
+    own_ways = False  # True (graphfrom.py): the state is entered by copies of L's local transitions alone, without a global one
+
     def __init__(self, g, state, machine, kind):
         self.state, self.machine, self.kind = state, machine, kind
         self.error = None
@@ -921,11 +923,11 @@ def _accept(g, types, states, clip_facts, report, rules=None):
         mid = M["id"]["value"]
         if mid not in plan:
             continue
-        items = plan[mid]
+        items = [x for x in plan[mid] if not x[1].own_ways]
         name = M["debugName"]
         num = M["numGlobalTransitions"]
         free = MAX_GLOBAL - num
-        nests = ENTRIES[items[0][1].kind].nests
+        nests = all(ENTRIES[nb.kind].nests for _, nb in items)
         # the nested machines of all of them, those of the states that begin in the stride after the others (rule 15)
         kinds = [[x for x in items if x[0].sync == sync] for sync in (False, True)]
         groups = [part[i:i + MAX_GLOBAL] for part in kinds for i in range(0, len(part), MAX_GLOBAL)]
@@ -939,6 +941,20 @@ def _accept(g, types, states, clip_facts, report, rules=None):
                    f"({MAX_COUNTED} at most), and the states before this one in mod and name order take what was left")
         numbered = (f"machine {name}: the player's graph is full: the game numbers its nodes in 16 bits ({MAX_NODES} at most), and the "
                     f"states before this one in mod and name order take what was left")
+        own_ways = []
+        for st, nb in plan[mid]:
+            if not nb.own_ways:
+                continue
+            cost = _nodes_of(st, True)
+            if cost > room:
+                st.refuse(numbered)
+                continue
+            room -= cost
+            own_ways.append((st, nb))
+        if own_ways:
+            out[mid] = (M, own_ways, None, None)
+        if not items:
+            continue
         if len(items) <= free or not nests or not (one or two):  # straight into M
             why = (f"machine {name} has room for {free} new states across all mods ({MAX_GLOBAL} global transitions, {num} its own) and "
                    f"an overlay machine does not nest: the states before this one in mod and name order take them") if not nests else crowded if free > 0 else full
@@ -953,7 +969,7 @@ def _accept(g, types, states, clip_facts, report, rules=None):
                 room -= cost
                 kept.append((st, nb))
             if kept:
-                out[mid] = (M, kept, None, None)
+                out[mid] = (M, own_ways + kept, None, None)
             continue
         levels, n_groups = (2, two) if two > one else (1, one)
         apart = (f"machine {name} has no room for a pose that begins in the stride: it needs a nested machine apart from the other states, "
@@ -999,7 +1015,7 @@ def _accept(g, types, states, clip_facts, report, rules=None):
             kept.append((gi, fit, nids, k))
         counted -= len(kept) + len(outers)
         if kept:
-            out[mid] = (M, [x for _, grp, _, _ in kept for x in grp], kept, outers if levels == 2 else None)
+            out[mid] = (M, own_ways + [x for _, grp, _, _ in kept for x in grp], kept, outers if levels == 2 else None)
     return out
 
 
@@ -1209,15 +1225,17 @@ def _build(g, types, plan, report):
             continue
         _, items, groups, outers = plan[mid]
         block, gts, new_states, new_trans = [], [], [], []
-        if groups is None:
-            for st, nb in items:
-                nodes, gt, trans = _state_nodes(g, st, nb, mid, local=True)
-                block += nodes
+        for st, nb in items:
+            if groups is not None and not nb.own_ways:
+                continue
+            nodes, gt, trans = _state_nodes(g, st, nb, mid, local=True)
+            block += nodes
+            if not nb.own_ways:
                 gts.append(gt)
-                new_states.append(st.rids["state"])
-                new_trans += trans
-                take_ids(st, nb)
-        else:
+            new_states.append(st.rids["state"])
+            new_trans += trans
+            take_ids(st, nb)
+        if groups is not None:
             below = []  # the nested machines of the outer one being filled: (wrapper id, its global transition, first neighbour, ids, fade)
             for at, (gi, group, nids, k) in enumerate(groups):
                 parent = mid if outers is None else outers[k][0]
