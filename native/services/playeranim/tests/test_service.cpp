@@ -230,7 +230,7 @@ bool villager_tests(const std::string& cases, const std::string& types_json) {
     body_row = true;
     villager_start();
     const uint32_t hit = fnv_guid_text(derive("game", "state", "Hit"));
-    say(g_vstate == KILN_PA_MERGED && puts == 1 && put_flags == (KILN_ASSET_PUT_OVERRIDE | KILN_ASSET_PUT_PIN) && put_bytes == merged_bin,
+    say(g_vstate == KILN_PA_MERGED && puts == 1 && put_flags == (KILN_ASSET_PUT_OVERRIDE | KILN_ASSET_PUT_PIN | KILN_ASSET_PUT_COMPOSED) && put_bytes == merged_bin,
         "villager merge: bodies, the merged graph put once, pinned, byte for byte the reference's");
     say(t_villager_enters(hit) == 1 && t_villager_enters(0x12345678) == 0 && rows["anim.villager_states"].first == KILN_CAP_AVAILABLE &&
             std::string_view(t_villager_hash().ptr, 16) == g_vreport["graphHash"].get<std::string>() && t_villager_state() == KILN_PA_MERGED,
@@ -265,6 +265,31 @@ bool villager_tests(const std::string& cases, const std::string& types_json) {
         "graph_info: a graph a mod serves in its place, by name and hash");
     assets.registry_json = nullptr;
     put_rc = KILN_OK;
+    // a mod's own copy of the graph: the moves go into it where they fit it, and where they don't it is left as it is, by name
+    const auto doc = ojson::parse(std::ifstream(cases + "/villager-cases.json"), nullptr, false);
+    const auto case_file = [&](const char* name, const char* which) {
+        for (const auto& c : doc["cases"])
+            if (c["name"] == name) return slurp(cases + "/" + c[which].get<std::string>());
+        return Bytes();
+    };
+    const Bytes games = villager_bin;
+    villager_bin = case_file("native sprint", "villager");
+    const Bytes theirs_merged = case_file("native sprint", "merged");
+    assets.registry_json = mod_registry;
+    villager_start();
+    now = seen_villager();
+    say(!theirs_merged.empty() && theirs_merged != merged_bin && g_vstate == KILN_PA_MERGED && puts == 1 && put_bytes == theirs_merged &&
+            now.source == KILN_PA_SOURCE_KILN && now.mod == "othermod" && g_vrow_text.find("mod othermod's copy") != std::string::npos,
+        "villager merge: into a mod's copy of the graph, named in the row and by graph_info");
+    villager_bin = case_file("Run state missing", "villager");
+    villager_start();
+    now = seen_villager();
+    say(!villager_bin.empty() && g_vstate == KILN_PA_OFF && puts == 0 &&
+            g_voff_reason.rfind("mod othermod replaces the villagers' graph (402df515) and Kiln's moves don't fit it: ", 0) == 0 &&
+            now.source == KILN_PA_SOURCE_MOD && now.mod == "othermod" && now.hash == graph_hash(villager_bin),
+        "villager merge: a mod's copy they don't fit is served as it is, and the reason names the mod");
+    assets.registry_json = nullptr;
+    villager_bin = games;
     // the lab switch and the config switch fail closed
     g_cfg.test_villager_missing_field = "hierarchy";
     villager_start();

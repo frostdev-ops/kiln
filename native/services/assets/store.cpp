@@ -439,6 +439,7 @@ std::set<std::string> g_vfx_required;
 std::map<KilnOwner, std::string> g_vfx_owner_mods;
 // Keys put with KILN_ASSET_PUT_PIN, and the owner that pinned each: process-lived. A pinned key's item is the only item of that key (a
 // pin is refused while another owner has one) and stays: no put, no removal and no revert_owner takes it, the pinning owner's included.
+// With KILN_ASSET_PUT_COMPOSED the pin is taken over other owners' items, which stay beneath it: the pinned one is the served one.
 std::unordered_map<Key, KilnOwner, KeyHash> g_pinned;
 std::unordered_map<Key, std::vector<size_t>, KeyHash> g_item_at;  // g_items indices by key
 std::vector<BlobItem> g_blobs;
@@ -1388,7 +1389,7 @@ static KilnResult resource_put(KilnOwner owner, const KilnAssetKey* key, const v
     std::vector<ResourceOmission> reports;
     // the layer's generation (two stacks): asks the Gate's owner table, so before the store's lock
     const RegCtx* scope = RegScope::current();
-    const uint32_t gen = layer_generation(owner, !mod.empty() ? std::string(mod) : scope ? scope->mod : std::string(), scope);
+    uint32_t gen = layer_generation(owner, !mod.empty() ? std::string(mod) : scope ? scope->mod : std::string(), scope);
     if (k.type == kVfxType && !(flags & KILN_ASSET_PUT_OVERRIDE)) vfx_ask_room(k);
     StoreLock lock;
     drain_retired_locked();
@@ -1409,6 +1410,10 @@ static KilnResult resource_put(KilnOwner owner, const KilnAssetKey* key, const v
     if ((flags & KILN_ASSET_PUT_PIN) && !fresh)  // the later item of a key is served: a pin over another owner's item could lose to it
         for (size_t i : known->second)
             if (g_items[i].owner != owner) {
+                if (flags & KILN_ASSET_PUT_COMPOSED) {  // built from the served bytes: it goes over them, in their stack or above
+                    gen = std::max(gen, g_items[i].gen);
+                    continue;
+                }
                 LOGW("assets: owner %llu resource %s pin refused: owner %llu has an item of that key",
                      static_cast<unsigned long long>(owner), key_str(k).c_str(), static_cast<unsigned long long>(g_items[i].owner));
                 return KILN_ERR_UNAVAILABLE;
@@ -1449,6 +1454,10 @@ static KilnResult resource_put(KilnOwner owner, const KilnAssetKey* key, const v
     }
     const uint8_t* copy = keep_copy(data, len);
     if (!copy && len) return KILN_ERR_INTERNAL;
+    // A composed pin goes last, also where its owner already had an item before another's: the later item of a key is served.
+    if ((flags & KILN_ASSET_PUT_PIN) && (flags & KILN_ASSET_PUT_COMPOSED) && !fresh &&
+        std::erase_if(g_items, [&](const ResItem& it) { return it.owner == owner && it.key == k; }))
+        reindex_locked();
     put_resource_copy_locked(owner, k, copy, len, flags, gen, mod);
     KilnResult r = KILN_OK;
     if (flags & KILN_ASSET_PUT_PIN) g_pinned.emplace(k, owner);

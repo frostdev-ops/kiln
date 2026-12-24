@@ -87,6 +87,7 @@ enum {
     KILN_ASSET_PUT_OVERRIDE = 2, /* the key must exist in the game, or be this owner's own new resource (replace its bytes) */
     KILN_ASSET_PUT_PIN = 4,      /* pin the key for this process (below); combines with either of the above */
     KILN_ASSET_PUT_GAME_LAYOUT = 8, /* an override that keeps the game's layout (below): it follows the game's copy */
+    KILN_ASSET_PUT_COMPOSED = 16, /* with KILN_ASSET_PUT_PIN: the bytes are built from the served ones (below) */
     /* neither: either */
 };
 
@@ -146,6 +147,12 @@ enum {
  *   start: before kiln.playeranim has merged, and also when kiln.playeranim is off or has no states to merge (then the
  *   game's own graph is served). Overriding a running player's graph ends the server; mods add player animation
  *   states in assets/player-states.json and kiln.playeranim merges them into the graph once. */
+
+/* KILN_ASSET_PUT_COMPOSED (since 0.2.0-dev.33.32; an older kiln.assets ignores the bit and refuses such a pin as before).
+ *  Only with KILN_ASSET_PUT_PIN. The promise: the bytes are built from what resource_read gives for the key now, whoever's
+ *  it is, so nothing of another owner's copy is lost. The pin is then taken although other owners have items of the key,
+ *  and this put's bytes are the ones served from then on. One caller: kiln.playeranim, for the villagers' graph when a mod
+ *  serves its own copy of it. */
 
 /* Where a content blob registration came from (since 0.2.0-dev.28): the provenance kiln.assets keeps for each one, and
  * the bits of KilnBlobCatalogEntry.origins. Descriptive, not a security claim: a caller of blob_add_ex/override_ex

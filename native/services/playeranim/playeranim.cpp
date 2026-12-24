@@ -122,6 +122,8 @@ std::string g_vhash = kZeroHash;
 const char* g_vhash_kept = kZeroHash;
 std::vector<uint32_t> g_ventered;  // sorted: the merged villager graph's state-input ids (villager_enters)
 double g_vms = 0, g_vput = 0;
+std::string g_vover;    // the mod whose own copy of the villagers' graph Kiln's moves went into ("": the game's, or no mod's name)
+bool g_vother = false;  // another copy than the game's is served for the villagers' graph
 // The states that ask for the villagers' graph ("villagers"), and what became of each there: (KILN_PA_*, why not).
 std::map<std::pair<std::string, std::string>, std::pair<uint32_t, std::string>> g_vstates;
 
@@ -749,11 +751,20 @@ size_t merge_villager_states(const std::vector<ModStates>& asked, Bytes* graph, 
     return added;
 }
 
+uint32_t served_layer(const Guid& g, std::string* mod);
+
+// What stands in the game's villager graph's place, for the log and the reason.
+std::string other_copy(const std::string& mod) {
+    return mod.empty() ? "another copy of the villagers' graph (402df515) is served" : "mod " + mod + " replaces the villagers' graph (402df515)";
+}
+
 // In a start with villager combat bodies (kiln.content's row villagers.combat.body, decided in the boot generation's prepare,
 // before the game's entry point) or with states of mods for the villagers: the game's own villager and player graphs, merged, the
 // mods' states added, and put once, pinned. Without either nothing is read and nothing is put. Runs before the player merge, so it
 // reads the game's own player graph, never a merged one.
 void villager_locked() {
+    g_vother = false;
+    g_vover.clear();
     if (!g_cfg.villager) return villager_off("off by kiln/config/playeranim.json (\"villager\": false)", KILN_CAP_REASON_POLICY);
     KilnCapRow body{};
     body.size = sizeof body;
@@ -774,11 +785,16 @@ void villager_locked() {
     const bool hv = read_resource(villager_graph_guid(), fnv1a(kGraphType), &v);
     const bool hp = read_resource(player_graph_guid(), fnv1a(kGraphType), &p);
     if (hp && g_game_raw.empty()) g_game_raw = p;  // the game's own player graph: the lookup's, too
+    // A mod's own copy of the villagers' graph (or a change to it) is what was read: the moves go into that one, where they fit.
+    std::string over;
+    g_vother = served_layer(villager_graph_guid(), &over) != KILN_PA_SOURCE_GAME;
     VillagerMergeResult r = merge_villager(hv ? &v : nullptr, hp ? &p : nullptr, *g_db, g_cfg.test_villager_missing_field);
     g_vreport = std::move(r.report);
     if (!r.graph) {
         g_vms = ms_between(t0, Clock::now());
-        return villager_off(g_vreport.value("reason", std::string("the villager merge is off")));
+        const std::string why = g_vreport.value("reason", std::string("the villager merge is off"));
+        g_vover = over;
+        return villager_off(g_vother ? other_copy(over) + " and Kiln's moves don't fit it: " + why : why);
     }
     const size_t added = wanted ? merge_villager_states(asked, &*r.graph, &r.entered) : 0;
     const Clock::time_point t1 = Clock::now();
@@ -792,18 +808,22 @@ void villager_locked() {
     g_vreport["graphHash"] = graph_hash(*r.graph);
     g_vreport["bytes"]["after"] = r.graph->size();
     const KilnAssetKey k = key_of(villager_graph_guid(), fnv1a(kGraphType));
-    const KilnResult rc = g_assets->resource_put(g_self, &k, r.graph->data(), r.graph->size(), KILN_ASSET_PUT_OVERRIDE | KILN_ASSET_PUT_PIN);
+    // composed: built from the served bytes above, so the pin holds over a mod's copy of the graph too
+    const KilnResult rc = g_assets->resource_put(g_self, &k, r.graph->data(), r.graph->size(), KILN_ASSET_PUT_OVERRIDE | KILN_ASSET_PUT_PIN | KILN_ASSET_PUT_COMPOSED);
     g_vput = ms_between(t1, Clock::now());
+    g_vover = over;
     if (rc != KILN_OK) {
         g_vreport["graph"] = "off";
-        return villager_off("kiln.assets refused the merged villager graph (resource_put " + std::to_string(rc) + ")");
+        return villager_off((g_vother ? other_copy(over) + " and " : std::string()) + "kiln.assets refused the merged villager graph (resource_put " +
+                            std::to_string(rc) + ")");
     }
+    if (g_vother) PA_W("playeranim: villager graph: %s: Kiln's moves are merged into that copy, which is served with them", other_copy(over).c_str());
     g_vstate.store(KILN_PA_MERGED);
     g_vhash = g_vreport.value("graphHash", std::string(kZeroHash));
     g_ventered = std::move(r.entered);
     g_vrow_text = "the player's melee, block, hit, stun and die machines and the tools' harvest swing are in the villager graph (" +
                   std::to_string(g_vreport["styles"].size()) + " styles)" + (added ? ", with " + std::to_string(added) + " state(s) of mods" : std::string()) +
-                  ", hash " + g_vhash;
+                  (g_vother ? ", in " + (over.empty() ? std::string("another copy") : "mod " + over + "'s copy") + " of it" : std::string()) + ", hash " + g_vhash;
 }
 
 void villager_publish() {
@@ -819,7 +839,8 @@ void villager_publish() {
     } else if (s == KILN_PA_UNTOUCHED) {
         PA_I("playeranim: villager graph: no villager combat bodies in this start: the game's villager graph is untouched");
     } else if (s == KILN_PA_OFF) {
-        PA_E("playeranim: villager graph: off: %s: the game's villager graph is untouched, villagers fight with no moves of their own", g_voff_reason.c_str());
+        const std::string left = !g_vother ? "the game's villager graph is untouched" : g_vover.empty() ? "the served copy stays as it is" : "mod " + g_vover + "'s graph is served as it is";
+        PA_E("playeranim: villager graph: off: %s: %s, villagers fight with no moves of their own", g_voff_reason.c_str(), left.c_str());
     }
 }
 
@@ -1559,10 +1580,11 @@ KilnResult see_graph(const Guid& g, GraphSeen** out) {
         seen = GraphSeen{};
         seen.served = served;
         std::string mod;
-        if ((g == villager_graph_guid() && g_vstate.load() == KILN_PA_MERGED && served == g_vhash) ||
-            (g == player_graph_guid() && g_state.load() == KILN_PA_MERGED && served == g_hash))
+        const bool villagers = g == villager_graph_guid() && g_vstate.load() == KILN_PA_MERGED && served == g_vhash;
+        if (villagers || (g == player_graph_guid() && g_state.load() == KILN_PA_MERGED && served == g_hash)) {
             seen.source = KILN_PA_SOURCE_KILN;
-        else
+            if (villagers) mod = g_vover;
+        } else
             seen.source = served_layer(g, &mod);
         if (!mod.empty()) seen.mod = keep(mod);
         if (seen.source != KILN_PA_SOURCE_GAME) seen.hash = keep(served);

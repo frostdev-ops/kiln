@@ -1748,6 +1748,36 @@ int main(int argc, char** argv) {
           "once it is gone, the pin is taken");
     check(put(mod, item, "MOD-ITEM", KILN_ASSET_PUT_OVERRIDE) == KILN_ERR_UNAVAILABLE && read(item) == "PA-ITEM", "and holds");
 
+    // 8b. KILN_ASSET_PUT_COMPOSED (the villagers' graph over a mod's copy): the pin goes over another owner's item.
+    std::puts("-- 8b: a composed pin over a mod's copy");
+    {
+        const Key theirs = key("55555555-6666-7777-8888-999999999999", graph_type);
+        g_game[theirs] = {0x5555, "GAME-THEIRS"};
+        check(put(mod, theirs, "MOD-COPY", KILN_ASSET_PUT_OVERRIDE) == KILN_OK && read(theirs) == "MOD-COPY", "a mod serves its own copy");
+        mark = g_log.size();
+        check(put(playeranim, theirs, "OVER-IT", KILN_ASSET_PUT_OVERRIDE | KILN_ASSET_PUT_PIN) == KILN_ERR_UNAVAILABLE &&
+                  logged(mark, "pin refused", "has an item of that key") && read(theirs) == "MOD-COPY",
+              "without the flag the pin is refused, as before");
+        check(put(playeranim, theirs, "OVER-IT", KILN_ASSET_PUT_OVERRIDE | KILN_ASSET_PUT_COMPOSED) == KILN_OK && read(theirs) == "OVER-IT",
+              "the flag alone pins nothing: a later put as any other");
+        check(put(mod, theirs, "MOD-COPY-2", KILN_ASSET_PUT_OVERRIDE) == KILN_OK, "so the key still takes puts");
+        check(put(playeranim, theirs, "COMPOSED", KILN_ASSET_PUT_OVERRIDE | KILN_ASSET_PUT_PIN | KILN_ASSET_PUT_COMPOSED) == KILN_OK &&
+                  read(theirs) == "COMPOSED" && by_handle(0x5555) == "COMPOSED",
+              "composed and pinned over the mod's item: served from then on");
+        check(put(mod, theirs, "MOD-COPY-3", KILN_ASSET_PUT_OVERRIDE) == KILN_ERR_UNAVAILABLE && remove(mod, theirs) == KILN_ERR_UNAVAILABLE &&
+                  read(theirs) == "COMPOSED",
+              "the pin holds against the mod");
+        op_revert_owner(mod);
+        check(read(theirs) == "COMPOSED" && by_handle(0x5555) == "COMPOSED", "and through the mod's revert");
+        const Key later = key("66666666-7777-8888-9999-aaaaaaaaaaaa", graph_type);
+        g_game[later] = {0x6666, "GAME-LATER"};
+        check(put(playeranim, later, "EARLY", KILN_ASSET_PUT_OVERRIDE) == KILN_OK && put(mod, later, "MOD-LATER", KILN_ASSET_PUT_OVERRIDE) == KILN_OK &&
+                  read(later) == "MOD-LATER" &&
+                  put(playeranim, later, "COMPOSED", KILN_ASSET_PUT_OVERRIDE | KILN_ASSET_PUT_PIN | KILN_ASSET_PUT_COMPOSED) == KILN_OK &&
+                  read(later) == "COMPOSED" && by_handle(0x6666) == "COMPOSED",
+              "composed and pinned by an owner whose own item came before the mod's: served");
+    }
+
     // 9. The icon calls are puts and removals of a UI texture key too.
     std::puts("-- 9: icons on a pinned UI texture key");
     check(put(playeranim, icon, "PA-ICON", KILN_ASSET_PUT_OVERRIDE | KILN_ASSET_PUT_PIN) == KILN_OK && read(icon) == "PA-ICON", "a UI texture key pinned");
