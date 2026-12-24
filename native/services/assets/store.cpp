@@ -1854,7 +1854,8 @@ static KilnResult resource_put(KilnOwner owner, const KilnAssetKey* key, const v
     Changes changes;
     if (t_changes && t_changes->key == k) changes = std::move(t_changes->by);
     t_changes.reset();
-    if (own < 0 && (flags & KILN_ASSET_PUT_OVERRIDE)) {
+    if (flags & KILN_ASSET_PUT_PIN) forget_read(k);  // the only item of its key: composed over none
+    if (own < 0 && (flags & KILN_ASSET_PUT_OVERRIDE) && !(flags & KILN_ASSET_PUT_PIN)) {
         const ReadCopy read = take_read(k);
         gen = composed_over_locked(owner, k, flags, read, &from, &over);
         if (over == kLostCopy) {  // it holds the bytes of a copy that is gone: said as such (log_gone)
@@ -1928,7 +1929,11 @@ uint32_t store_serves(KilnOwner owner, const KilnAssetKey* key) {
     const auto at = g_item_at.find(k);
     if (!sv || at == g_item_at.end()) return 0;
     for (size_t i : at->second)
-        if (g_items[i].owner == owner) return g_items[i].bytes == sv->data;
+        if (g_items[i].owner == owner) {
+            if (g_items[i].bytes != sv->data) return 0;
+            forget_read(k);  // of a copy that covered it since and may be gone: its next put without a new read stays in place
+            return 1;
+        }
     return 0;
 }
 

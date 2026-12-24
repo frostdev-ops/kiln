@@ -594,6 +594,15 @@ int main() {
         check(store_serves(skills, &a), "that mod gone: served again");
         over(gen1, item, "TREE3");
         check(!store_serves(skills, &a), "gone with the copy it was made from");
+        compose(skills, item, "+nodes");
+        over(newer, item, "TREE4");
+        read(item);  // the covering copy, by this thread
+        op_revert_owner(newer);
+        check(store_serves(skills, &a), "a covering copy read and gone: its own is served again");
+        check(put(skills, item, "TREE3+more", kComposed) == KILN_OK, "and it is built again without a new read");
+        expect(item, "TREE3+more", "in its place");
+        op_revert_owner(gen1);
+        expect(item, "GAME-ITEM", "still gone with the copy it was made from");
         clear();
     }
 

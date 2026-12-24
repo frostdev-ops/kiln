@@ -36,7 +36,8 @@
  *
  * serves(owner, key) (appended in 0.2.0-dev.33.32; check header.size): 1 while what the game gets for `key` is the copy this
  * owner put. 0: it put none, a later copy covers it, or it went with the copy it was made from. A service that keeps what it
- * read for its next build asks first. Not a read (kiln_assets.h KILN_ASSET_PUT_GAME_LAYOUT): the next put compares as before.
+ * read for its next build asks first: after a 1, its next put on this thread without a new read replaces that copy where it
+ * stands. Not a read (kiln_assets.h KILN_ASSET_PUT_GAME_LAYOUT): the next put compares as before.
  * Any thread; takes the store's lock; never throws.
  */
 #pragma once
