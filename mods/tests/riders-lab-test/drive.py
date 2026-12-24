@@ -215,12 +215,20 @@ def size():
     return float(said(rl("scale", 30), r"size (\S+)")[1])
 
 
+def stay():
+    """A ride that stays; the two lines after it mean nothing without one."""
+    texts = rl("seat 1.6 stay", 90)
+    if not any(t.startswith("on a mount of size") for t in texts):
+        raise Broken("no ride to leave: the size after unloading or restarting would prove nothing")
+
+
 def seats():
+    rl("rides", 420)
     for way, factor in (("end", 1.6), ("end", 0.6), ("die", 1.6), ("own", 1.6)):
         rl(f"seat {factor} {way}", 90)
 
     folder = mod_folder()
-    rl("seat 1.6 stay", 90)
+    stay()
     since = len(lines())
     answer = control("unload riders-lab-test")
     time.sleep(4)
@@ -234,7 +242,7 @@ def seats():
     if '"ok":false' in answer.replace(" ", ""):
         mark("INFO", answer.replace("\n", " "))
 
-    rl("seat 1.6 stay", 90)
+    stay()
     stop()
     start()
     after = size()
@@ -306,7 +314,7 @@ def main():
     (marker / "rider-mortal-admission-lab").touch()
     global point
     start()
-    for p in [p for p in POINTS if p in a.only.split(",")]:
+    for p in [p for p in a.only.split(",") if p in POINTS]:  # in the order asked for
         point = p
         say("==", p)
         try:

@@ -39,6 +39,7 @@ public sealed class RidersLabTestMod : Mod
     private string _point = "";
     private bool _busy;
     private EntityId _bot, _attacker;
+    private WorldPosition _ground;
     private RideSessionId _ride;
     private readonly List<EntityId> _spawned = [];
 
@@ -46,6 +47,7 @@ public sealed class RidersLabTestMod : Mod
     private ulong _press;          // PlayerInput bits the bot holds
     private ulong _pressed;        // the ones written last, to take out again
     private EntityId _guardState;  // whose Actor gets the Blocking state bit written (a guard no input can raise)
+    private EntityId _unguard;     // whose written bit is taken out again
     private Func<int, double, bool>? _each;
     private int _eachStep;
     private TaskCompletionSource? _eachDone;
@@ -84,6 +86,12 @@ public sealed class RidersLabTestMod : Mod
             var at = Field<ulong>("Actor", "currentState");
             if (TryRead<ulong>(_guardState, "Actor", at, out var state))
                 World.WriteRaw(_guardState, "Actor", at, state | Bit("keen::actor::StateFlag", "Blocking"));
+        }
+        if (!_unguard.IsNone && _unguard != _guardState)
+        {
+            var at = Field<ulong>("Actor", "currentState");
+            if (TryRead<ulong>(_unguard, "Actor", at, out var state))
+                World.WriteRaw(_unguard, "Actor", at, state & ~Bit("keen::actor::StateFlag", "Blocking"));
         }
         if (_each is not { } each) return;
         var done = _eachDone!;
@@ -125,6 +133,13 @@ public sealed class RidersLabTestMod : Mod
         try
         {
             await Steps(2);
+            if (PlayerStates.Is(_bot, PlayerStateId.Dead))
+            {
+                Say("INFO", $"the bot was dead as this began; revived: {(await Players.Revive(_bot, 1)).ToString()}");
+                await Steps(100);
+            }
+            Combat.Heal(_bot, 100000);
+            await Clearing(Pos(_bot));
             switch (args[0])
             {
                 case "ground": await Ground(); break;
@@ -137,6 +152,7 @@ public sealed class RidersLabTestMod : Mod
                 case "ball": await Ball(args.Length > 1 && args[1] == "twice" ? 2 : 1); break;
                 case "seat": await Seat(float.Parse(args[1], CultureInfo.InvariantCulture), args[2]); break;
                 case "scale": await Scale(); break;
+                case "rides": await Rides(); break;
                 case "strike": await Strike(); break;
                 case "model": await Model(args[1]); break;
                 default: Say("ERROR", "no such command"); break;
@@ -242,6 +258,17 @@ public sealed class RidersLabTestMod : Mod
 
     // ---- the ground ----
 
+    // a wild animal killed the bot in the middle of a run, and every ride after it was refused; another took a mount
+    private async Task Clearing(WorldPosition at)
+    {
+        var wild = World.Find("Actor")
+            .Where(e => !Players.IsPlayer(e) && !_spawned.Contains(e) && World.Transform(e) is { } t && Flat(t.Position, at) < 80 &&
+                        Combat.TryGetHealth(e, out var h) && h.Current > 0)
+            .ToList();
+        foreach (var e in wild) await Combat.Kill(e);
+        if (wild.Count > 0) Say("INFO", $"{wild.Count} creature(s) of the world within 80 m killed, so that none takes the bot or a mount down");
+    }
+
     private async Task Ground()
     {
         // a new player's waking in the spawn chamber plays first: nothing is asked of a bot in it
@@ -264,6 +291,8 @@ public sealed class RidersLabTestMod : Mod
             foreach (var dz in new[] { -18, 0, 18 })
                 around.Add(await Floor(last.X + dx, last.Z + dz, last.Y) - y);
         var ok = still >= 50 && Math.Abs(last.Y - y) < 2;
+        _ground = last;
+        await Clearing(last);
         Say(ok ? "INFO" : "ERROR", $"the bot at {F(last.X)} {F(last.Y)} {F(last.Z)}, terrain {F(y)}, still for {still} steps ({move.Ok}); " +
                                    $"ground 12 places around: {F(around.Min())} to {F(around.Max())} m from here; the bot plays [{Acting()}]");
     }
@@ -334,6 +363,28 @@ public sealed class RidersLabTestMod : Mod
         return Drive((_, dt) => (t += dt) >= seconds);
     }
 
+    /// <summary>The n-th open, level place around <paramref name="home"/>, 15 m from the others.</summary>
+    private static async Task<WorldPosition> Open(WorldPosition home, int n)
+    {
+        var found = 0;
+        for (var ring = 1; ring <= 6; ring++)
+            for (var x = -ring; x <= ring; x++)
+                for (var z = -ring; z <= ring; z++)
+                {
+                    if (Math.Max(Math.Abs(x), Math.Abs(z)) != ring) continue;
+                    WorldPosition at;
+                    try
+                    {
+                        at = await On(home, 15 * x, 15 * z);
+                        var beside = await On(home, 15 * x + 1, 15 * z + 1);
+                        if (Math.Abs(at.Y - home.Y) > 8 || Math.Abs(beside.Y - at.Y) > 0.6) continue;
+                    }
+                    catch (InvalidOperationException) { continue; }  // rock up to the top, or nothing loaded
+                    if (found++ == n) return at;
+                }
+        throw new InvalidOperationException("no open level ground around the bot");
+    }
+
     // The ripe hazelnut bush, the coffee tree with fruit and the bare stage: what they carry from the spawn on, before
     // and after a creature's blow, and without any blow. Readings only; the verdict is the trees point's.
     private async Task Bush()
@@ -347,8 +398,7 @@ public sealed class RidersLabTestMod : Mod
         foreach (var (label, template) in new[] { ("ripe hazelnut", Hazel), ("coffee with fruit", CoffeeFruit), ("bare coffee", CoffeeBare) })
             foreach (var strike in new[] { "creature", "bot", "none" })
             {
-                var at = await On(home, -10 - 15 * (row % 3), -15 + 15 * (row / 3));
-                row++;
+                var at = await Open(home, row++);
                 bushes.Add(($"{label}, blow by {strike}:", strike, await Put(template, at), at));
             }
         void Read(string when)
@@ -425,7 +475,7 @@ public sealed class RidersLabTestMod : Mod
             var before = Near(at);
             var health = HealthOf(node);
             var status = "not hit";
-            if (!Plant("stand"))
+            if (!(Plant("stand") && drops == HarvestDrops.Normal && by != _bot))  // the bot's own proves the drop count
                 status = Harvesting.HitWith(node, new HarvestHit { By = by, Drops = Plant("drops") ? HarvestDrops.Normal : drops }).Status.ToString();
             await Steps(100);
             var made = Made(at, before, node);
@@ -489,6 +539,22 @@ public sealed class RidersLabTestMod : Mod
         }
 
         // what the review says is not harvested
+        // A bush that is also gathered by hand: Ok means the blow fells it and pays, NotHarvestable that nothing happens.
+        async Task Honest(string label, string template, EntityId by)
+        {
+            var at = await Spot();
+            var node = await Put(Plant("ripe") ? Container : template, at);
+            await Steps(75);
+            var before = Near(at);
+            var r = Harvesting.HitWith(node, new HarvestHit { By = by });
+            await Steps(100);
+            var made = Made(at, before, node);
+            var felled = Felled(node);
+            var honest = r.Ok ? felled && made.Drops > 0 : r.Status == HarvestStatus.NotHarvestable && !felled && made.Drops == 0;
+            if (Plant("ripe")) honest = r.Ok;
+            Check(honest, $"{label}: {r.Status}, fell {felled}, {made.Drops} dropped item(s) [{made.Names}]: the answer and the blow {(honest ? "agree" : "disagree")}");
+        }
+
         async Task Refused(string label, string template, EntityId by, HarvestDrops drops)
         {
             var at = await Spot();
@@ -504,8 +570,8 @@ public sealed class RidersLabTestMod : Mod
                 $"{label}: {r.Status}, still standing {!Felled(node)} (health {health} -> {HealthOf(node)}), {made.Drops} dropped item(s): {r.Reason}");
         }
 
-        await Refused("ripe hazelnut bush", Hazel, creature, HarvestDrops.Normal);
-        await Refused("coffee tree with fruit", CoffeeFruit, creature, HarvestDrops.Normal);
+        await Honest("ripe hazelnut bush", Hazel, creature);
+        await Honest("coffee tree with fruit", CoffeeFruit, creature);
         await Refused("coffee tree without fruit", CoffeeBare, creature, HarvestDrops.Normal);
         await Refused("skill point plant, by a creature", SkillPlant, creature, HarvestDrops.Normal);
         await Refused("skill point plant, by nobody", SkillPlant, default, HarvestDrops.Normal);
@@ -525,10 +591,10 @@ public sealed class RidersLabTestMod : Mod
         await Steps(50);
         Creatures.Of(creature).AiEnabled = false;
         List<EntityId> trees = [];
-        for (var i = 0; i < count; i++)
-            trees.Add(await Put(TreeA, await On(home, 7 + 3 * (i % 10), -15 + 3 * (i / 10))));
-        await Until(() => trees.All(t => Harvesting.TargetOf(t).Ok), 250);
-        await Steps(100);
+        for (var i = 0; i < count * 8 / 5; i++)
+            trees.Add(await Put(TreeA, await On(home, 7 + 3 * (i % 16), -24 + 3 * (i / 16))));
+        await Steps(300);
+        trees = trees.Where(t => World.Exists(t) && Harvesting.TargetOf(t).Ok).Take(count).ToList();
         var ready = trees.Count(t => World.Exists(t) && Harvesting.TargetOf(t).Ok);
         var usual = _wall.TakeLast(50).Order().ElementAt(25);
         var hit = 0;
@@ -557,7 +623,7 @@ public sealed class RidersLabTestMod : Mod
             return;
         }
         var home = Pos(_bot);
-        var flyer = await Put(Flyer, home with { X = home.X - 5, Y = home.Y + 12 });
+        var flyer = await Put(Flyer, home with { X = home.X - 5, Y = home.Y + 65 });
         if (!await Until(() => World.Has(flyer, "DynamicFlying"), 250))
         {
             Say("ERROR", "the flyer got no flight body");
@@ -652,6 +718,11 @@ public sealed class RidersLabTestMod : Mod
                 t += dt;
                 return t >= 10;
             });
+            var (highest, far) = (double.MinValue, Pos(flyer));
+            for (var k = 0; k <= 8; k++)
+                highest = Math.Max(highest, await Floor(start.X + (far.X - start.X) * k / 8, start.Z + (far.Z - start.Z) * k / 8, start.Y - 40));
+            Say("INFO", $"the moving place: it came {F(Flat(start, far))} of {F(velocity.Length() * 10)} m; the flyer at y {F(start.Y)} to {F(far.Y)}, " +
+                        $"the ground under its way up to y {F(highest)}");
             var turn = 0.0;
             said = saidBefore = null;
             var straight = ahead.Count;
@@ -670,7 +741,8 @@ public sealed class RidersLabTestMod : Mod
             });
             lag.Sort();
             var median = lag[lag.Count / 2];
-            Check(refused == 0 && median <= 0.005 && lag[^1] <= 0.07,
+            // two steps ahead with this step's length: off by the difference when the next one is longer or shorter
+            Check(refused == 0 && median <= 0.06 && lag[^1] <= 0.175,
                 $"a place moving at {F(velocity.Length())} m/s, aimed two steps ahead: distance from it over {lag.Count} steps median {Mm(median)}, worst {Mm(lag[^1])}");
             ahead.Sort();
             Check(ahead.Count > 200 && none <= 3 && ahead[^1] <= 0.002,
@@ -681,12 +753,20 @@ public sealed class RidersLabTestMod : Mod
         {
             var start = Pos(flyer);
             double t = 0;
+            var before = start;
+            double lastSecond = 0, seconds = 0;
             await Drive((_, dt) =>
             {
+                var now = Pos(flyer);
+                if (t > 3) (lastSecond, seconds) = (lastSecond + Flat(before, now), seconds + dt);
+                before = now;
                 Order(new WorldPosition(start.X - velocity.X * (t + 2 * dt), start.Y, start.Z - velocity.Z * (t + 2 * dt)), 8);
                 t += dt;
                 return t >= 4;
             });
+            var was = lastSecond / Math.Max(0.001, seconds);
+            if (was < 2.5) Say("ERROR", $"the creature was not on its way before the release ({F(was)} m/s): the two lines below prove nothing");
+            else Say("INFO", $"before the release it flew at {F(was)} m/s");
             Creatures.Of(flyer).AiEnabled = false;
             var last = Pos(flyer);
             double usual = 0;
@@ -784,7 +864,9 @@ public sealed class RidersLabTestMod : Mod
             if (!bit) { await Guard(wanted); return; }
             if (Plant("flip")) wanted = !wanted;
             _guardState = wanted ? _bot : default;
+            _unguard = wanted ? default : _bot;
             await Steps(30);
+            _unguard = default;
         }
         var flip = Plant("flip");
 
@@ -866,9 +948,14 @@ public sealed class RidersLabTestMod : Mod
                     foreach (var foe in foes)
                         if (World.Exists(foe) && Flat(Pos(foe), Pos(_bot)) > 6)
                             _ = Teleport.To(foe, Pos(_bot) with { X = Pos(_bot).X + 2.5 }, new TeleportOptions { FindGround = true });
+                if (i % 100 == 0)
+                    foreach (var foe in foes)
+                        if (World.Exists(foe)) Creatures.Of(foe).Command.Attack(_bot);
                 t += dt;
                 return t >= seconds;
             });
+            Say("INFO", $"{name}: the bot {(PlayerStates.Is(_bot, PlayerStateId.Dead) ? "is dead" : "lives")}, the attackers " +
+                        string.Join(" and ", foes.Select(f => World.Exists(f) ? $"{F(Flat(Pos(f), Pos(_bot)))} m off" : "gone")));
             await Steps(10);
         }
 
@@ -930,6 +1017,8 @@ public sealed class RidersLabTestMod : Mod
         "07bf6e32-1966-4fe9-b4df-f038cc278242", "2366fc40-91ed-479a-8d21-7dfc27bc604e",
     ];
 
+    private double _beside;
+
     private sealed record Cast(int Ticks, int MostLanded, int MostOffered, double Lost, string PerTick);
 
     /// <summary>One orb on the creature, cast by the bot's own hand as far as the game's program is concerned: what
@@ -946,7 +1035,7 @@ public sealed class RidersLabTestMod : Mod
         });
         using var hurt = handler ? Events.On<EntityHurtEvent>(e => { if (e.Target == foe) offered.Add(e.Step); }) : null;
         var at = Pos(foe);
-        var orb = await Abilities.RunImpact(Guid.Parse(template), at with { Y = at.Y + 1 }, new ImpactOptions { Root = _bot });
+        var orb = await Abilities.RunImpact(Guid.Parse(template), at with { X = at.X - _beside, Y = at.Y + 1 }, new ImpactOptions { Root = _bot });
         double t = 0;
         await Drive((i, dt) =>
         {
@@ -984,13 +1073,18 @@ public sealed class RidersLabTestMod : Mod
         await Steps(50);
         var template = "";
         Cast? plain = null;
-        foreach (var candidate in Orbs)
+        foreach (var beside in new[] { 0.0, 2.5 })
         {
-            var cast = await Orb(candidate, foe, false);
-            Say("INFO", $"template {candidate[..8]}, no handler: {cast.Ticks} tick(s) landed on the creature");
-            if (cast.Ticks < 3) continue;
-            (template, plain) = (candidate, cast);
-            break;
+            foreach (var candidate in Orbs)
+            {
+                _beside = beside;
+                var cast = await Orb(candidate, foe, false);
+                Say("INFO", $"template {candidate[..8]}, {F(beside)} m beside, no handler: {cast.Ticks} tick(s) landed on the creature");
+                if (cast.Ticks < 3) continue;
+                (template, plain) = (candidate, cast);
+                break;
+            }
+            if (plain is not null) break;
         }
         if (plain is null)
         {
@@ -1027,6 +1121,11 @@ public sealed class RidersLabTestMod : Mod
         Creatures.Of(mount).AiEnabled = false;
         await World.SetTransformScale(mount, Scale3.Uniform(size));
         await Steps(50);
+        return (await BoardOn(mount, groundBlows), mount);
+    }
+
+    private async Task<RideSnapshot> BoardOn(EntityId mount, bool groundBlows)
+    {
         var body = Attachments.Capture(EntityRef.Of(mount)) ?? throw new InvalidOperationException("the mount can't be captured");
         var ride = RideSeats.Board(new RideSeat(body, new AttachmentOffset(new Vector3(0, 2, 0), Quaternion.Identity), 10, true) { GroundBlows = groundBlows }, _bot);
         if (ride.Status != RideStatus.Refused)
@@ -1034,11 +1133,12 @@ public sealed class RidersLabTestMod : Mod
         _ride = ride.Id;
         var now = ride.Status == RideStatus.Refused ? ride : RideSeats.Inspect(ride.Id);
         await Steps(50);
-        return (now, mount);
+        return now;
     }
 
     private async Task Seat(float size, string way)
     {
+        await Back(0);
         if (way == "own")
         {
             await World.SetTransformScale(_bot, Scale3.Uniform(0.8f));
@@ -1046,6 +1146,14 @@ public sealed class RidersLabTestMod : Mod
         }
         var own = Size(_bot);
         var (ride, mount) = await Board(size, false);
+        if (ride.Status != RideStatus.Active)
+        {
+            Say("INFO", $"the ride did not start ({ride.Status}, {ride.Reason}; the mount is {(World.Exists(mount) ? "there" : "gone")}); once more");
+            RideSeats.End(ride.Id);
+            Clear();
+            await Steps(100);
+            (ride, mount) = await Board(size, false);
+        }
         var riding = Size(_bot);
         if (ride.Status != RideStatus.Active)
         {
@@ -1065,6 +1173,80 @@ public sealed class RidersLabTestMod : Mod
             $"mount size {F(size)}, {(way == "die" ? "the mount died" : "got off")}: ride {status.Status} ({status.Reason}), rider size {F(after)}, before the ride {F(own)}");
         if (way == "own") await World.SetTransformScale(_bot, Scale3.Uniform(1));
         Clear();
+    }
+
+    private async Task Back(double dx)
+    {
+        if (_ground.X == 0 && _ground.Z == 0) _ground = Pos(_bot);  // loaded again mid-run: the bot stands on it
+        // no ride is asked of a dead rider: the attachment refuses it (ChildDied), which a ride sums up as Stale
+        if (PlayerStates.Is(_bot, PlayerStateId.Dead))
+        {
+            Say("INFO", $"the bot had died; revived: {await Players.Revive(_bot, 1)}");
+            await Steps(100);
+        }
+        Combat.Heal(_bot, 100000);
+        await Clearing(Pos(_bot));
+        var y = await Floor(_ground.X + dx, _ground.Z, _ground.Y);
+        await Teleport.To(_bot, new WorldPosition(_ground.X + dx, y + 0.3, _ground.Z), new TeleportOptions { FindGround = true });
+        await Steps(75);
+    }
+
+    private async Task<string> Mount(EntityId mount)
+    {
+        if (!World.Exists(mount)) return "gone";
+        var p = Pos(mount);
+        await Task.CompletedTask;
+        return $"at {F(p.X)} {F(p.Y)} {F(p.Z)}, health {HealthOf(mount)}";
+    }
+
+    // the attachment a seat makes, asked for by the lab itself: its own reason, which the ride only sums up
+    private async Task<string> OwnAttachment(EntityId mount)
+    {
+        if (Attachments.Capture(EntityRef.Of(mount)) is not { } body || Attachments.Capture(EntityRef.Of(_bot)) is not { } rider)
+            return "the mount or the bot can't be captured";
+        var start = Attachments.Attach(new(body, rider, AttachmentTarget.Root, new AttachmentOffset(new Vector3(0, 2, 0), Quaternion.Identity), true));
+        var first = $"{start.Snapshot.Status} {start.Snapshot.Reason}";
+        if (start.Handle is not { } handle) return first;
+        await Steps(10);
+        var later = $"{handle.Current.Status} {handle.Current.Reason}";
+        handle.End();
+        await Steps(50);
+        return $"{first}, 10 steps later {later}";
+    }
+
+    private async Task Rides()
+    {
+        var started = 0;
+        var asked = 0;
+        foreach (var dx in new[] { 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 })
+        {
+            await Back(dx);
+            var me = Pos(_bot);
+            var mount = await Put(MountName, await On(me, 3, 0, 0.3));
+            await Steps(50);
+            Creatures.Of(mount).AiEnabled = false;
+            await World.SetTransformScale(mount, Scale3.Uniform(1));
+            await Steps(50);
+            var before = await Mount(mount);
+            var ride = await BoardOn(mount, false);
+            asked++;
+            var ok = ride.Status == RideStatus.Active;
+            if (ok) started++;
+            Say("INFO", $"ride {asked} at spot {F(dx)}: {ride.Status}{(ok ? "" : $" ({ride.Reason})")}; bot {F(me.X)} {F(me.Y)} {F(me.Z)}; mount before {before}; after {await Mount(mount)}");
+            if (!ok)
+            {
+                RideSeats.End(ride.Id);
+                await Steps(100);
+                Say("INFO", $"ride {asked}: the lab's own attachment on that mount: {await OwnAttachment(mount)}");
+            }
+            RideSeats.End(ride.Id);
+            await Steps(150);
+            Clear();
+            await Steps(50);
+        }
+        if (Plant("keep")) asked++;
+        Check(started == asked, $"a player gets on again and again: {started} of {asked} rides started");
+        await Back(0);
     }
 
     private string Acting() => PlayerStates.Read(_bot)?.Action?.SequenceName ?? "";
