@@ -569,6 +569,80 @@
       "confidence": "checked",
       "note": "body-width-attach (0.2.0-dev.33.18): observe tap with memory writes (visuals.slotAttachment.slotWorld) on the success branch after the client slot attachment step's SlotToWorld, linked only while the client program kiln_visuals_body_attach_scan (every 20 client steps; 60 while linked) finds a holder drawn with unequal scale axes (World.SetTransformScale, BodyShape Width != Height, a rider on such a mount). Static proof on six client builds (body_attach_sigdb_test.py) and host tests of the rebuilt chain (body_attach_test.cpp); not seen in a real client."
     },
+    "visuals.body_masks": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.visuals",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "kiln.visuals",
+          "kiln.types"
+        ],
+        "constants": [
+          "body/slot.body_last",
+          "body/slot.hair",
+          "body/slot.beard",
+          "body_masks/item.slot",
+          "body_masks/item.hide_mask",
+          "body_masks/item.visual_models",
+          "body_masks/item.visual_models_count",
+          "body_masks/vm.stride",
+          "body_masks/vm.model_off",
+          "body_masks/result.ok_off"
+        ],
+        "enums": [
+          "keen::VisualEquippedItems.BodyPart_Hair",
+          "keen::VisualEquippedItems.BodyPart_Beard",
+          "keen::VisualEquippedItems.BodyPart_Feet",
+          "keen::VisualEquippedItems.BodyPart_EyeBrow",
+          "keen::BlendShapeFlags.Female",
+          "keen::BlendShapeFlags.Hat",
+          "keen::BlendShapeFlags.Hood",
+          "keen::BlendShapeFlags.Jaw01",
+          "keen::BlendShapeFlags.Jaw16"
+        ],
+        "layouts": [
+          "keen::ItemInfo.equipment"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "visuals/SelectEquipmentModel",
+          "mode": "steer",
+          "at": "native/services/visuals/body_masks.cpp:240"
+        },
+        {
+          "symbol": "visuals/GetSlotBlendShapeMask",
+          "mode": "steer",
+          "at": "native/services/visuals/body_masks.cpp:247"
+        }
+      ],
+      "writes": [
+        {
+          "what": "SelectEquipmentModel's output RenderModel GUID (when an expanded body slot 0..body_last excluding Beard has a Jaw01..Jaw16 bit raised and the item's own visualModels declares a Jaw variant) and GetSlotBlendShapeMask's output mask (ORing Jaw01..Jaw16 on expanded body slots)",
+          "via": [
+            "visuals/SelectEquipmentModel",
+            "visuals/GetSlotBlendShapeMask"
+          ],
+          "at": "native/services/visuals/body_masks.cpp:190"
+        }
+      ],
+      "api": [
+        "BodyPartBlock",
+        "HairBlock",
+        "WornLook.Variants"
+      ],
+      "evidence": [
+        "sigdb/symbols/client.d/visuals-body-masks.json:1",
+        "native/services/visuals/body_masks.cpp:211",
+        "native/services/visuals/body_masks_core.h:64"
+      ],
+      "confidence": "checked",
+      "note": "Since 1.0: client hooks on visuals/SelectEquipmentModel and visuals/GetSlotBlendShapeMask allowing Jaw01..Jaw16 morph targets and look.variants on BodyPartSlot.EyeBrow and all other humanoid body slots (0..body_last, excluding Beard which already has them in vanilla) for both world rendering and in-game previews; vanilla items without Jaw variants stay untouched."
+    },
     "kiln.internal.body_physics": {
       "kind": "service",
       "sides": [
