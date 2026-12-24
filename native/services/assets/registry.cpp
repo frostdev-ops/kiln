@@ -392,7 +392,7 @@ bool conflict_of(const Entry& e, json* out) {
     if (composed) {
         win = nullptr;
         for (const Layer& l : e.layers)
-            if (!l.composed && (l.state.empty() || l.state == "pending") && (!win || l.generation >= win->generation)) win = &l;
+            if (!l.composed && (l.state == "beneath" || l.state == "pending") && (!win || l.generation >= win->generation)) win = &l;
     }
     std::vector<const Layer*> owners;
     std::set<std::string> seen;
