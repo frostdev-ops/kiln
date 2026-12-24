@@ -68,6 +68,18 @@ inline std::vector<std::string> of(const std::string& path) {
             for (const char* in : {"", ".id", ".value"}) out.push_back(head + b.id + at + in);
     return out;
 }
+// Whether `path` names one of those ids (any case, in a struct of its own too): what a rule that names one itself is remembered by.
+inline bool names_an_id(const std::string& path) {
+    auto is = [](const std::string& member) {
+        const std::string name = folded(member);
+        for (const auto& b : kBeside)
+            if (name == folded(b.id)) return true;
+        return false;
+    };
+    const std::string last = folded(last_member(path));
+    const size_t dot = path.find_last_of('.');
+    return is(last) || (last == "value" && dot != std::string::npos && is(last_member(path.substr(0, dot))));
+}
 inline bool is_id(const Field& f) { return f.vt == KILN_CV_INT && f.enum_kind == KILN_CONTENT_PLAIN && f.bytes == 4; }
 
 }  // namespace kc::gd::beside

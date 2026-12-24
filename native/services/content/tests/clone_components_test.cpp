@@ -5,7 +5,7 @@
 //     store_originals isolation from donor runtime overrides; kCloneRoom invariant; refusals; export preservation).
 //  2. ObjectReference<keen::LogicEntityTypeDefinition> on clones (addComponents + fields: LogicSystemResource.entityTypes
 //     validation, sibling typeId.id auto-sync to FNV-1a(GUID), content-sync follow flag, "none" clearing both, reset
-//     dropping both, unknown GUID refusal).
+//     dropping both, an unlisted GUID written).
 //  3. Authoring empty struct, scalar and variant lists in growArrays (full ColliderResourceComponent authored from scratch
 //     on an addComponents clone in ordered growArrays; qualified and short derived type names; existing non-empty integer
 //     growArrays still copies the last element; non-empty variant list with explicit {"count", "type"} preserves existing
@@ -505,6 +505,12 @@ bool store_drop(KilnOwner owner, uintptr_t addr) {
     const size_t before = ls.size();
     std::erase_if(ls, [&](const Layer& l) { return l.owner == owner; });
     return ls.size() != before;
+}
+bool store_slot_copy(uintptr_t addr, Slot* out) {
+    auto it = fake::slots.find(addr);
+    if (it == fake::slots.end()) return false;
+    *out = it->second;
+    return true;
 }
 bool store_original(uintptr_t addr, uint8_t n, uint8_t* out) {
     auto it = fake::slots.find(addr);
@@ -1283,13 +1289,14 @@ void test_logic_entity_type_clone() {
               read_field(*e, "LogicGraphNodeComponent.typeId.id", &tid) && tid == 0x176ac5deu,
               "reset_path on LogicGraphNodeComponent.type drops both type and followed typeId.id");
 
-        // Unknown GUID is refused and leaves type & typeId untouched
+        // A GUID the game does not list is written with a warning (dev.33.32; refused before), and typeId.id follows it
         errs.clear();
         apply_value(11, 3, KILN_GD_TEMPLATES, *e, "LogicGraphNodeComponent.type", kUnknownLogicGuid, "bad logic", &errs);
         after_changes();
-        check(!errs.empty() && errs[0].find("LogicSystemResource.entityTypes") != std::string::npos &&
-              read_field(*e, "LogicGraphNodeComponent.typeId.id", &tid) && tid == 0x176ac5deu,
-              "unknown LogicEntityTypeDefinition GUID refused with LogicSystemResource.entityTypes message");
+        uint8_t unknown[16] = {};
+        kc::guid_parse(kUnknownLogicGuid, unknown);
+        check(errs.empty() && read_field(*e, "LogicGraphNodeComponent.typeId.id", &tid) && tid == kc::fnv1a(unknown, 16),
+              "an unlisted LogicEntityTypeDefinition GUID is written and typeId.id follows it");
 
         // {"reset": true} via apply_value drops both type and typeId.id
         errs.clear();

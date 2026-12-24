@@ -144,6 +144,7 @@ std::string data_dir() { return "/nonexistent/kiln/data"; }
 PhaseTimer::PhaseTimer(Phase) {}
 PhaseTimer::~PhaseTimer() {}
 bool store_drop(KilnOwner, uintptr_t) { return false; }
+bool store_slot_copy(uintptr_t, Slot*) { return false; }
 size_t store_flush(std::string*) {
     ++fake::flushes;
     fake::layout_pending = false;

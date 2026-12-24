@@ -15,7 +15,8 @@
 //  - code resetting a config it set on another owner's add: its add comes off, the other owner's stays;
 //  - on the real near allocator (near_real.h), with Kiln's pieces 3.5 GB apart: a new config list lands where it reaches its
 //    header and every element, and rows written whole where the record's header and the one in Kiln's copy of the record both
-//    reach them.
+//    reach them;
+//  - an added config whose value is a reference Kiln cannot confirm: written, said once.
 // gdundo_test.sh builds and runs it (with store.cpp as its own unit).
 #include "../gamedata_walk.cpp"
 #include "../gamedata_packs.cpp"
@@ -27,6 +28,8 @@
 
 namespace kc {
 fake::RealNear* g_near_real = nullptr;  // set where a test is about where memory lands: the real allocator
+uint32_t fnv1a(const void* p, size_t n);
+static const uint32_t kThing = fnv1a("keen::Thing", 11);  // a resource type with one resource, never the one asked for
 Engine E{};
 bool rd(uintptr_t p, void* out, size_t n) { if (!p) return false; std::memcpy(out, reinterpret_cast<void*>(p), n); return true; }
 size_t write_batch(std::vector<Write>& writes, uintptr_t*) {
@@ -39,6 +42,8 @@ uint32_t fnv1a(const void* p, size_t n) { uint32_t h = 2166136261u; for (size_t 
 std::string ref_text(const uint8_t[16]) { return "none"; }
 std::string read_blob_string(uintptr_t) { return {}; }
 bool clones_registry_known(const uint8_t[16]) { return false; }
+bool path_exists(const std::string&) { return false; }  // a reference's GUID now parses: its checks are linked
+std::string data_dir() { return "/nonexistent"; }
 std::vector<std::string> g_test_log;
 void logf(int, const char* fmt, ...) {
     char b[1024];
@@ -48,7 +53,18 @@ void logf(int, const char* fmt, ...) {
     va_end(ap);
     g_test_log.emplace_back(b);
 }
-bool guid_parse(const std::string&, uint8_t[16]) { return false; }
+bool guid_parse(const std::string& s, uint8_t out[16]) {
+    if (s.size() != 36) return false;
+    int n = 0;
+    for (size_t i = 0; i + 1 < s.size() && n < 16; ++i) {
+        if (s[i] == '-') continue;
+        unsigned v = 0;
+        if (std::sscanf(s.substr(i, 2).c_str(), "%2x", &v) != 1) return false;
+        out[n++] = static_cast<uint8_t>(v);
+        ++i;
+    }
+    return n == 16;
+}
 KilnContentValue decode(const Field& f, const uint8_t* b) {  // whole numbers (the costs' Sint32 configs), else none
     KilnContentValue v{};
     if (f.vt != KILN_CV_INT || f.bytes > 8) return v;
@@ -105,8 +121,12 @@ const TType* TField::type() const { return reinterpret_cast<const TType*>(type_r
 const TField* TType::field(const std::string& n) const { for (const auto& f : fields) if (f.name == n) return &f; return nullptr; }
 const TType* type_hash(uint32_t h) { const auto it = types.find(h); return it == types.end() ? nullptr : it->second; }
 const TType* type_named(const std::string& n) { for (const auto& [_, t] : types) if (t->name == n) return t; return nullptr; }
-bool res_list(uint32_t, std::vector<std::array<uint8_t, 16>>*) { return false; }
-uintptr_t res_data(const uint8_t[16], uint32_t, uint64_t* size) { if (size) *size = resource_size; return resource; }
+bool res_list(uint32_t type, std::vector<std::array<uint8_t, 16>>* guids) {
+    if (type != kThing) return false;
+    guids->assign(1, {});
+    return true;
+}
+uintptr_t res_data(const uint8_t[16], uint32_t type, uint64_t* size) { if (size) *size = resource_size; return type == kThing ? 0 : resource; }
 bool valid_section(uint32_t s) { return s == KILN_GD_SEQUENCES; }
 const char* section_name(uint32_t) { return "sequences"; }
 uint32_t section_of(const std::string&) { return 0; }
@@ -130,8 +150,8 @@ void check(bool ok, const std::string& why) {
 uintptr_t rec(const TType& t) { return reinterpret_cast<uintptr_t>(&t); }
 template <class T> void put_at(std::vector<uint8_t>& b, size_t at, T v) { std::memcpy(b.data() + at, &v, sizeof v); }
 
-constexpr uint32_t MANA = 0xaf236eceu, STAMINA = 0x727d7f78u, SPECIAL = 0x2de5f1f5u, THIRD = 0x5ac0a11fu, FOURTH = 0x6b1d0c2au;
-TType scalar, time_type, variant, array, configs, event, part, parts, sequence, u32, s32, whole;
+constexpr uint32_t MANA = 0xaf236eceu, STAMINA = 0x727d7f78u, SPECIAL = 0x2de5f1f5u, THIRD = 0x5ac0a11fu, FOURTH = 0x6b1d0c2au, FIFTH = 0x7c2e1d3bu;
+TType scalar, time_type, variant, array, configs, event, part, parts, sequence, u32, s32, whole, thing, thing_config;
 std::vector<uint8_t> arena;
 GEntry ge;     // the event, as kiln.gamedata's sequences section names it here
 uintptr_t header = 0;  // the event's simple configs header (what the game reads)
@@ -155,7 +175,10 @@ void setup() {
     s32 = {.name = "keen::sint32", .size = 4, .kind = K_S32};
     whole = {.name = "keen::impact::Sint32ImpactConfig", .brief = "Sint32ImpactConfig", .hash = 11, .size = 8, .kind = K_STRUCT};
     whole.fields = {{"configId", rec(u32), 0}, {"value", rec(s32), 4}};
-    types = {{1, &event}, {2, &sequence}, {3, &configs}, {11, &whole}};
+    thing = {.name = "keen::ObjectReference<keen::Thing>", .hash = 12, .size = 16, .kind = K_REF};
+    thing_config = {.name = "keen::impact::ThingImpactConfig", .brief = "ThingImpactConfig", .hash = 13, .size = 20, .kind = K_STRUCT};
+    thing_config.fields = {{"configId", rec(u32), 0}, {"value", rec(thing), 4}};
+    types = {{1, &event}, {2, &sequence}, {3, &configs}, {11, &whole}, {12, &thing}, {13, &thing_config}};
     fixture_registry.type = &part, fixture_registry.available = true;
     entry_type = &event;
     // the resource (80 bytes): parts header +0, the part's events header +8, one PayUsageCost variant +16 with its payload at
@@ -183,6 +206,10 @@ void setup() {
         std::memcpy(ex.bytes.data(), &id, 4), std::memcpy(ex.bytes.data() + 4, &v, 4);
         g_ex[id] = ex;
     }
+    Exemplar ex;  // a config whose value is a reference
+    ex.hash = 13, ex.size = 20, ex.bytes.assign(20, 0x22);
+    std::memcpy(ex.bytes.data(), &FIFTH, 4);
+    g_ex[FIFTH] = ex;
 }
 
 // What the game reads: the configs the event's header points at, (config id, value) in the list's order.
@@ -707,6 +734,32 @@ void written_rows_reach_both_headers() {
 }
 }  // namespace
 
+// A config a mod adds whose value is a reference: a target Kiln cannot confirm is written and said once, as for a config the
+// struct already has (refused before dev.33.32).
+void an_added_reference_is_written_and_said() {
+    g_test_log.clear();
+    apply_packs({with(A, {{path(FIFTH), "01010101-0101-0101-0101-010101010101"}})});  // apply_packs: applied, no error
+    apply_packs({with(A, {{path(FIFTH), "01010101-0101-0101-0101-010101010101"}})});
+    const auto said = std::count_if(g_test_log.begin(), g_test_log.end(),
+                                    [](const std::string& l) { return l.find("nothing in the game or the mods has a") != std::string::npos; });
+    check(said == 1, "one warning for the added reference, over two applications: " + std::to_string(said));
+    int32_t rel = 0;
+    uint32_t n = 0;
+    std::memcpy(&rel, reinterpret_cast<const void*>(header), 4), std::memcpy(&n, reinterpret_cast<const void*>(header + 4), 4);
+    int found = 0;
+    for (uint32_t i = 0; i < n; ++i) {
+        const uintptr_t el = header + rel + i * 12;
+        uint32_t hash = 0;
+        int32_t r = 0;
+        std::memcpy(&hash, reinterpret_cast<const void*>(el), 4), std::memcpy(&r, reinterpret_cast<const void*>(el + 4), 4);
+        if (hash != 13) continue;
+        uint8_t got[16], want[16];
+        std::memcpy(got, reinterpret_cast<const void*>(el + 4 + r + 4), 16), std::memset(want, 1, 16);
+        found += std::memcmp(got, want, 16) == 0;
+    }
+    check(found == 1, "the added config holds the reference");
+}
+
 int main() {
     setup();
     int failed = 0;
@@ -717,7 +770,8 @@ int main() {
              {"values of added configs are leaves", values_of_added_configs_are_leaves}, {"registry copy of a config", registry_copy_of_a_config},
              {"reset before a flush", reset_before_a_flush}, {"transaction rollback", transaction_rollback},
              {"a list reaches what it points at", a_list_reaches_what_it_points_at},
-             {"written rows reach both headers", written_rows_reach_both_headers}}) {
+             {"written rows reach both headers", written_rows_reach_both_headers},
+             {"an added reference is written and said", an_added_reference_is_written_and_said}}) {
         try {
             run();
         } catch (const std::exception& e) {
