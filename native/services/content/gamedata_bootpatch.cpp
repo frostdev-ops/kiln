@@ -17,7 +17,7 @@
 // bool and enum members take a plain value only.
 // A "set" may end in a reference too: a GUID, a name or "none", as kiln.gamedata's data rules spell it. There is no world yet,
 // so its check of the target is gamedata_walk.cpp's boot_reference over the resources served now, which warns where the data
-// rules would refuse what is not loaded; the id the game keeps beside some references follows (beside_of).
+// rules would refuse what is not loaded; the id the game keeps beside some references follows (gamedata_beside.h).
 //
 // Two steps, as kiln.knowledge's collector:
 //   prepare (kiln.boot's commit, before the game's entry point): the documents are read and checked against the exe's
@@ -69,6 +69,7 @@
 #include <vector>
 
 #include "gamedata.h"
+#include "gamedata_beside.h"
 #include "baserules.hpp"
 #include "bootpack_internal.h"
 #include "villagercombat.hpp"
@@ -85,6 +86,10 @@
 
 namespace kc {
 namespace {
+namespace beside = gd::beside;
+using beside::folded;
+using beside::is_id;
+using beside::last_member;
 
 constexpr char kRow[] = "mods.boot.resource_patches";
 constexpr char kBaseRulesRow[] = "build.base_rules";  // Kiln's base rules can be staged and are applied here (baserules.hpp)
@@ -220,12 +225,6 @@ bool segments(const std::string& path, std::vector<Seg>* out, std::string* err) 
     return true;
 }
 
-std::string folded(std::string s) {
-    for (char& c : s)
-        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
-    return s;
-}
-
 // The path's segments as one text for the conflict keys: member names lower-case (the game's names match ignoring
 // case), indices as plain numbers, joined again, so "A.b[03]." and "a.B[3]" are one path. On a template, "#0" of the first
 // segment is the first component of its type, as no "#" is.
@@ -328,61 +327,6 @@ bool names_reference(const std::string& s) {
 template <class S> bool surely_reference(const S& s) {
     return s.ref || (s.maybe && names_reference(s.value.template get<std::string>()) && s.value != "none" && s.value != "");
 }
-std::string last_member(const std::string& path) {  // without its index
-    const size_t dot = path.find_last_of('.');
-    const std::string last = dot == std::string::npos ? path : path.substr(dot + 1);
-    return last.substr(0, last.find('['));
-}
-// The ids the game keeps beside its references, each the FNV-1a of the reference's 16 bytes, 0 for none. The game mostly reads the
-// id and never the reference (a drop table's stack, a recipe, a station: docs/re/resources.md), so a reference written alone would
-// change nothing. The members (any case) and their ids, from the game's types and data: every struct with both has this pair, and
-// no value of the game's says otherwise. kiln.gamedata's writes have four of them (apply_value, gamedata_packs.cpp).
-constexpr struct {
-    const char *ref, *id;
-} kBeside[] = {
-    {"sequence", "sequenceId"},
-    {"deathsequence", "deathSequenceId"},
-    {"program", "programId"},
-    {"perkreferences", "perkIds"},
-    {"itemref", "item"},
-    {"itemref", "itemId"},
-    {"itemrefs", "items"},
-    {"requireditemref", "requiredItem"},
-    {"activeskillunlockref", "activeSkillUnlock"},
-    {"type", "typeId"},
-    {"type", "craftingPropId"},
-    {"workshop", "workshopId"},
-    {"workshopguid", "workshopId"},
-    {"buff", "buffId"},
-    {"material", "materialId"},
-    {"materialref", "materialId"},
-    {"materialoverride", "materialFeedbackId"},
-    {"collisionfeedbackmaterial", "materialFeedbackId"},
-    {"product", "productId"},
-    {"product", "id"},
-    {"commerceproduct", "commerceProductId"},
-    {"characterpresetreference", "characterPresetId"},
-    {"categoryref", "category"},
-    {"defaultanimation", "defaultAnimationStateId"},
-    {"pose", "poseId"},
-    {"animation", "animationHash"},
-    {"additivereferenceanimation", "additiveReferenceAnimationHash"},
-    {"rootmotionanimation", "rootMotionAnimationHash"},
-};
-// Where the id of the reference at `path` may be: the first of these that is a plain 4-byte number (an id in a struct of its own
-// is that struct's one member). None is: nothing follows this reference.
-std::vector<std::string> beside_of(const std::string& path) {
-    const size_t dot = path.find_last_of('.');
-    const std::string head = dot == std::string::npos ? "" : path.substr(0, dot + 1);
-    const size_t index = path.find('[', head.size());
-    const std::string at = index == std::string::npos ? "" : path.substr(index), name = folded(last_member(path));
-    std::vector<std::string> out;
-    for (const auto& b : kBeside)
-        if (name == b.ref)
-            for (const char* in : {"", ".id", ".value"}) out.push_back(head + b.id + at + in);
-    return out;
-}
-bool is_id(const Field& f) { return f.vt == KILN_CV_INT && f.enum_kind == KILN_CONTENT_PLAIN && f.bytes == 4; }
 
 // The path against the types alone. true: it ends in `leaf` (checked), or *unknown (a variant or optional on the way:
 // only the bytes can say). false + *err: no such member, not a list, not a scalar. list: it has to end in a list of scalars
@@ -1536,7 +1480,7 @@ KilnResult KILN_CALL prepare_boot(void*, const KilnBootPrepareInputV1* in, KilnB
                 dp.ops.push_back(std::move(op));
             }
         }
-        // "set", and after each reference with an id beside it (beside_of) that id's path: the game's value of it follows the
+        // "set", and after each reference with an id beside it (gamedata_beside.h) that id's path: the game's value of it follows the
         // reference, so it is this mod's change too and claimed as one (build() writes it)
         struct Change {
             std::string path;
@@ -1646,7 +1590,7 @@ KilnResult KILN_CALL prepare_boot(void*, const KilnBootPrepareInputV1* in, KilnB
             if (follows) continue;
             dp.sets.push_back({path, value, ref, unknown && value.is_string()});
             if (!ref) continue;
-            for (const std::string& beside : beside_of(path)) {
+            for (const std::string& beside : beside::of(path)) {
                 std::vector<Seg> at, below;
                 const gd::TType* from = nullptr;
                 Field id;
@@ -1698,7 +1642,7 @@ using Sources = std::map<std::string, Source>;
 std::atomic<std::shared_ptr<const Sources>> g_clone_sources;
 
 // One reference a "set" names, at one element of its path (boot_reference: the data rules' words and their check of the
-// target's type, before any world), and the id beside it (beside_of), as bytes to write into the copy at [lo, hi). false +
+// target's type, before any world), and the id beside it (gamedata_beside.h), as bytes to write into the copy at [lo, hi). false +
 // *why: nothing of it can be written. A warning is logged once, and so is what nothing could check.
 bool reference_writes(const ResPatch& rp, const DocPatch& d, const Set& s, const gd::Resolved& r, const Field& f, gd::Root root_kind,
                       const gd::Node& top, uintptr_t lo, uintptr_t hi, gd::BootNames* names,
@@ -1719,7 +1663,7 @@ bool reference_writes(const ResPatch& rp, const DocPatch& d, const Set& s, const
         logf(ref.warning.empty() ? KILN_LOG_INFO : KILN_LOG_WARN, "boot: resource patch %s/%s: %s %s \"%s\": %s", d.mod.c_str(), d.key.c_str(), rp.type.c_str(),
              guid_text(rp.res.guid).c_str(), r.path.c_str(), say.c_str());
     writes->emplace_back(r.node.addr, std::vector<uint8_t>(ref.guid, ref.guid + 16));
-    for (const std::string& beside : beside_of(r.path)) {
+    for (const std::string& beside : beside::of(r.path)) {
         std::vector<gd::Resolved> found;
         std::string err;
         Field id;
