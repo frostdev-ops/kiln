@@ -1472,7 +1472,6 @@ std::vector<uint32_t> configs_of_types(const Node& configs, const std::vector<st
     return out;
 }
 
-
 // ============================================================================================= a boot patch's references
 // What a resource patch's "set" writes for a reference (gamedata_bootpatch.cpp), before any world: parse_leaf's words and its
 // check of the target's type, over the resources kiln.assets serves while the patches are written (gamedata.h EarlyReads).
@@ -1481,14 +1480,15 @@ std::vector<uint32_t> configs_of_types(const Node& configs, const std::vector<st
 // and type, so a reference never reaches another type's bytes: a wrong one is a missing one (docs/re/resources.md).
 namespace {
 
-// The names parse_leaf takes, from the resources: templates, then sub-sequences, then perks (the first that has one keeps
-// it, as the registries' order), and items apart ("item:<name>").
+// The names parse_leaf takes, from the resources: templates, sub-sequences, perks, and items ("item:<name>"), each as its
+// registry has them (the first resource of a name keeps it).
 void read_boot_names(BootNames* n) {
     n->read = true;
-    auto add = [](BootNames::Map& exact, BootNames::Map& folded, const std::string& name, const std::array<uint8_t, 16>& g) {
+    auto add = [](BootNames::Section& s, const std::string& name, const std::array<uint8_t, 16>& g) {
+        s.ids.emplace(fnv1a(g.data(), 16), g);
         if (name.empty()) return;
-        exact.emplace(name, g);
-        folded.emplace(lower(name), g);
+        s.exact.emplace(name, g);
+        s.folded.emplace(lower(name), g);
     };
     auto each = [](const char* type_name, const auto& fn) {
         const TType* t = type_named(type_name);
@@ -1500,13 +1500,13 @@ void read_boot_names(BootNames* n) {
             if (const uintptr_t base = res_data(g.data(), t->hash, &size)) fn(t, base, size, g);
         }
     };
-    auto by_member = [&](const char* type_name, const char* member, BootNames::Map& exact, BootNames::Map& folded) {
+    auto by_member = [&](const char* type_name, const char* member, BootNames::Section& s) {
         each(type_name, [&](const TType* t, uintptr_t base, uint64_t size, const std::array<uint8_t, 16>& g) {
             const TField* f = t->field(member);
-            if (f && f->offset + 8ull <= size) add(exact, folded, blob_string(base + f->offset), g);
+            if (f && f->offset + 8ull <= size) add(s, blob_string(base + f->offset), g);
         });
     };
-    by_member("keen::ecs::TemplateResource", "name", n->exact, n->folded);
+    by_member("keen::ecs::TemplateResource", "name", n->templates);
     const TType* sub = type_named("keen::actor::ActorSubSequenceResource");
     sub = sub ? sub->resolved() : nullptr;
     const TField* sub_name = sub ? sub->field("name") : nullptr;
@@ -1515,10 +1515,21 @@ void read_boot_names(BootNames* n) {
         uintptr_t data = 0;
         uint32_t count = 0;
         if (!sub_name || !subs || subs->offset + 8ull > size || !blob_array(base + subs->offset, &data, &count)) return;
-        for (uint32_t k = 0; k < count && k < 64; ++k) add(n->exact, n->folded, blob_string(data + uintptr_t(k) * sub->size + sub_name->offset), g);
+        for (uint32_t k = 0; k < count && k < 64; ++k) add(n->sequences, blob_string(data + uintptr_t(k) * sub->size + sub_name->offset), g);
     });
-    by_member("keen::Perk", "debugName", n->exact, n->folded);
-    by_member("keen::ItemInfo", "debugName", n->items, n->items_folded);
+    by_member("keen::Perk", "debugName", n->perks);
+    by_member("keen::ItemInfo", "debugName", n->items);
+}
+const std::array<uint8_t, 16>* find_boot_name(const BootNames::Section& s, const std::string& key) {  // as GRegistry::lookup
+    if (const auto it = s.exact.find(key); it != s.exact.end()) return &it->second;
+    if (const auto it = s.folded.find(lower(key)); it != s.folded.end()) return &it->second;
+    char* end = nullptr;
+    unsigned long long v = 0;
+    if (key.size() > 2 && key[0] == '0' && (key[1] == 'x' || key[1] == 'X')) v = std::strtoull(key.c_str() + 2, &end, 16);
+    else if (!key.empty() && key[0] >= '0' && key[0] <= '9') v = std::strtoull(key.c_str(), &end, 10);
+    if (!end || *end || v > 0xFFFFFFFFull) return nullptr;
+    const auto it = s.ids.find(static_cast<uint32_t>(v));
+    return it == s.ids.end() ? nullptr : &it->second;
 }
 
 // "a keen::RenderModel": the types that do have a resource of this GUID (three at most; every struct type of the game's
@@ -1562,7 +1573,7 @@ BootRef boot_reference(const Field& f, const std::string& s, BootNames* names) {
         const std::string what = target == kBuffType ? "buff" : "skill node";
         if (!is_guid) return fail("\"" + s + "\" is not a GUID: in a resource patch a " + what + " is named by its GUID (names are known only in a world)");
         std::memcpy(r.guid, g, 16);
-        r.warning = s + ": whether a " + what + " has this GUID is known only in a world, so it is not checked";
+        r.note = s + ": whether a " + what + " has this GUID is known only in a world, so it is not checked";
         return r;
     }
     if (f.ref && (target == kDropTableType || drop_table_ref(f))) {
@@ -1589,20 +1600,16 @@ BootRef boot_reference(const Field& f, const std::string& s, BootNames* names) {
     }
     if (!is_guid) {
         if (!names->read) read_boot_names(names);
-        auto find = [](const BootNames::Map& exact, const BootNames::Map& folded, const std::string& key) -> const std::array<uint8_t, 16>* {
-            if (const auto it = exact.find(key); it != exact.end()) return &it->second;
-            const auto it = folded.find(lower(key));
-            return it == folded.end() ? nullptr : &it->second;
-        };
         const std::array<uint8_t, 16>* hit = nullptr;
         if (s.rfind("item:", 0) == 0) {
             const std::string item = s.substr(5);
-            hit = find(names->items, names->items_folded, item);
+            hit = find_boot_name(names->items, item);
             if (!hit && item.find('.') != std::string::npos)
                 return fail("\"" + s + "\": what an item has in a field (item:<name>.<field>) is read only in a world; give the GUID");
             if (!hit) return fail(no_named("item", item));
         } else {
-            hit = find(names->exact, names->folded, s);
+            for (const BootNames::Section* sec : {&names->templates, &names->sequences, &names->perks})
+                if (!hit) hit = find_boot_name(*sec, s);
             if (!hit) return fail(no_named("template, sequence or perk", s));
         }
         std::memcpy(g, hit->data(), 16);
@@ -1611,12 +1618,13 @@ BootRef boot_reference(const Field& f, const std::string& s, BootNames* names) {
     if (!f.ref) return r;  // a plain keen::Guid: any GUID, as the data rules take it
     if (!target) return fail(f.type_name + ": Kiln cannot check what this reference points at, so it stays read-only");
     const std::string shown = is_guid ? guid_text(g) : "\"" + s + "\" (" + guid_text(g) + ")";
-    // hashed into an id and never loaded: any GUID is valid (parse_leaf)
-    if (f.type_name == "keen::ObjectReference<keen::animationgraph::StateId>" || f.type_name == "keen::ObjectReference<keen::animationgraph::OverlayId>" ||
-        f.type_name == "keen::ObjectReference<keen::LocaTag>")
-        return r;
-    static const uint32_t kSound = fnv1a(std::string("keen::SoundContainerResource")), kModel = fnv1a(std::string("keen::RenderModel"));
-    if (server && (f.type_name == "keen::ObjectReference<keen::UiImage>" || target == kSound || target == kModel)) return r;  // not loaded there
+    // by the target, not the field's own type name: a struct declares most of these through a typedef (keen::LocaTagReference)
+    static const uint32_t kState = fnv1a(std::string("keen::animationgraph::StateId")), kOverlay = fnv1a(std::string("keen::animationgraph::OverlayId")),
+                          kLoca = fnv1a(std::string("keen::LocaTag"));
+    if (target == kState || target == kOverlay || target == kLoca) return r;  // hashed into an id and never loaded: any GUID is valid (parse_leaf)
+    static const uint32_t kSound = fnv1a(std::string("keen::SoundContainerResource")), kModel = fnv1a(std::string("keen::RenderModel")),
+                          kUiTexture = fnv1a(std::string("keen::UiTextureResource"));
+    if (server && (target == kUiTexture || target == kSound || target == kModel)) return r;  // not loaded there
     static const uint32_t kItemTag = fnv1a(std::string("keen::ItemTag"));
     if (target == kItemTag) {
         if (!item_tag_known(g)) r.warning = shown + " is not an item tag the game knows (ItemRegistryResource.itemTags lists none of that GUID)";
@@ -1641,16 +1649,18 @@ BootRef boot_reference(const Field& f, const std::string& s, BootNames* names) {
     // not there
     const TType* wanted = type_hash(target);
     const std::string want = wanted ? wanted->name : f.type_name;
+    // Many references name a type of the game's editor that no resource of the game's data has (a loca tag, a workshop, a knowledge
+    // object, an entity tag; docs/re/resources.md): what has such a GUID cannot be asked, and one that is right looks no different.
+    std::vector<std::array<uint8_t, 16>> any;
+    if (is_guid && (!res_list(target, &any) || any.empty())) {
+        r.note = shown + ": the game data here has no resource of the type " + want + " at all, so what has this GUID is not checked";
+        return r;
+    }
     const std::string holds = types_holding(g, target);
-    static const uint32_t kUiTexture = fnv1a(std::string("keen::UiTextureResource"));
-    const bool ui = target == kUiTexture;
-    // the one case the game does not survive: the UI texture cache stops at a key it has not got (docs/re/resources.md 4)
-    const char* stops = ui ? "; the game stops when a UI image names a texture it has not got" : "";
-    if (ui && !holds.empty())
-        return fail(shown + " is " + holds + ", not a keen::UiTextureResource, which " + f.type_name + " takes" + stops);
     r.warning = !holds.empty() ? shown + " is " + holds + ", not a " + want + ": the game finds no " + want + " of that GUID"
-                               : shown + ": nothing in the game or the mods has a " + want + " of that GUID when the patches are written (one added "
-                                         "later is found)" + stops;
+                               : shown + ": nothing in the game or the mods has a " + want + " of that GUID when the patches are written";
+    // the one case the game does not survive: the UI texture cache stops at a key it has not got (docs/re/resources.md 4)
+    r.warning += target == kUiTexture ? "; the game stops when it draws this, unless a mod adds a UI texture of that GUID before" : " (one added later is found)";
     return r;
 }
 

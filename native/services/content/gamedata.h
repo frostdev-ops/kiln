@@ -326,16 +326,19 @@ struct EarlyReads {
 };
 // What one start's patches share: the names the resources give (read the first time one is asked) and what was said once.
 struct BootNames {
-    using Map = std::unordered_map<std::string, std::array<uint8_t, 16>>;
+    struct Section {  // one registry's words (GRegistry::lookup): a name, the name in any case, "0x<id>"
+        std::unordered_map<std::string, std::array<uint8_t, 16>> exact, folded;
+        std::unordered_map<uint32_t, std::array<uint8_t, 16>> ids;
+    };
     bool read = false;
-    Map exact, folded;        // templates, sub-sequences, perks
-    Map items, items_folded;  // "item:<name>"
+    Section templates, sequences, perks, items;  // items: "item:<name>"
     std::set<std::string> said;
 };
 struct BootRef {
     uint8_t guid[16] = {};  // what is written; all zero: no reference
     std::string error;      // not empty: nothing is written
     std::string warning;    // not empty: written, and this is said
+    std::string note;       // not empty: written, and the log says that nothing could check it (no warning: it may well be right)
 };
 BootRef boot_reference(const Field& f, const std::string& text, BootNames* names);
 // The patcher's way to the two: gamedata_bootrefs.cpp sets it. Unset (a host test without the walker) a patch's reference

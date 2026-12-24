@@ -324,24 +324,65 @@ bool names_reference(const std::string& s) {
     uint8_t g[16] = {};
     return s.empty() || s == "none" || s.rfind("item:", 0) == 0 || (s.size() == 36 && guid_parse(s, g));
 }
+// The same, sure of it: "none" and "" may also be an enum's member there (a released patch's), which stays what it was.
+template <class S> bool surely_reference(const S& s) {
+    return s.ref || (s.maybe && names_reference(s.value.template get<std::string>()) && s.value != "none" && s.value != "");
+}
 std::string last_member(const std::string& path) {  // without its index
     const size_t dot = path.find_last_of('.');
     const std::string last = dot == std::string::npos ? path : path.substr(dot + 1);
     return last.substr(0, last.find('['));
 }
-// Where the id may be that the game keeps beside a reference and that follows it, as kiln.gamedata's writes have it
-// (apply_value, gamedata_packs.cpp): sequence / sequenceId, program / programId, perkReferences[i] / perkIds[i], a logic
-// entity's type / typeId (a struct of one struct there: typeId.id). Empty: this reference has none.
-std::vector<std::string> beside_of(const std::string& path, const std::string& type_name) {
+// The ids the game keeps beside its references, each the FNV-1a of the reference's 16 bytes, 0 for none. The game mostly reads the
+// id and never the reference (a drop table's stack, a recipe, a station: docs/re/resources.md), so a reference written alone would
+// change nothing. The members (any case) and their ids, from the game's types and data: every struct with both has this pair, and
+// no value of the game's says otherwise. kiln.gamedata's writes have four of them (apply_value, gamedata_packs.cpp).
+constexpr struct {
+    const char *ref, *id;
+} kBeside[] = {
+    {"sequence", "sequenceId"},
+    {"deathsequence", "deathSequenceId"},
+    {"program", "programId"},
+    {"perkreferences", "perkIds"},
+    {"itemref", "item"},
+    {"itemref", "itemId"},
+    {"itemrefs", "items"},
+    {"requireditemref", "requiredItem"},
+    {"activeskillunlockref", "activeSkillUnlock"},
+    {"type", "typeId"},
+    {"type", "craftingPropId"},
+    {"workshop", "workshopId"},
+    {"workshopguid", "workshopId"},
+    {"buff", "buffId"},
+    {"material", "materialId"},
+    {"materialref", "materialId"},
+    {"materialoverride", "materialFeedbackId"},
+    {"collisionfeedbackmaterial", "materialFeedbackId"},
+    {"product", "productId"},
+    {"product", "id"},
+    {"commerceproduct", "commerceProductId"},
+    {"characterpresetreference", "characterPresetId"},
+    {"categoryref", "category"},
+    {"defaultanimation", "defaultAnimationStateId"},
+    {"pose", "poseId"},
+    {"animation", "animationHash"},
+    {"additivereferenceanimation", "additiveReferenceAnimationHash"},
+    {"rootmotionanimation", "rootMotionAnimationHash"},
+};
+// Where the id of the reference at `path` may be: the first of these that is a plain 4-byte number (an id in a struct of its own
+// is that struct's one member). None is: nothing follows this reference.
+std::vector<std::string> beside_of(const std::string& path) {
     const size_t dot = path.find_last_of('.');
     const std::string head = dot == std::string::npos ? "" : path.substr(0, dot + 1);
-    const std::string last = folded(path.substr(head.size()));
-    if (!head.empty() && last == "sequence") return {head + "sequenceId"};
-    if (!head.empty() && last == "program") return {head + "programId"};
-    if (last.rfind("perkreferences[", 0) == 0 && last.back() == ']') return {head + "perkIds" + path.substr(head.size() + 14)};
-    if (last == "type" && type_name.find("LogicEntityType") != std::string::npos) return {head + "typeId", head + "typeId.id"};
-    return {};
+    const size_t index = path.find('[', head.size());
+    const std::string at = index == std::string::npos ? "" : path.substr(index), name = folded(last_member(path));
+    std::vector<std::string> out;
+    for (const auto& b : kBeside)
+        if (name == b.ref)
+            for (const char* in : {"", ".id", ".value"}) out.push_back(head + b.id + at + in);
+    return out;
 }
+bool is_id(const Field& f) { return f.vt == KILN_CV_INT && f.enum_kind == KILN_CONTENT_PLAIN && f.bytes == 4; }
 
 // The path against the types alone. true: it ends in `leaf` (checked), or *unknown (a variant or optional on the way:
 // only the bytes can say). false + *err: no such member, not a list, not a scalar. list: it has to end in a list of scalars
@@ -1605,19 +1646,21 @@ KilnResult KILN_CALL prepare_boot(void*, const KilnBootPrepareInputV1* in, KilnB
             if (follows) continue;
             dp.sets.push_back({path, value, ref, unknown && value.is_string()});
             if (!ref) continue;
-            for (const std::string& beside : beside_of(path, leaf.type_name)) {
+            for (const std::string& beside : beside_of(path)) {
                 std::vector<Seg> at, below;
                 const gd::TType* from = nullptr;
                 Field id;
                 bool variant = false;
                 std::string none;
                 if (segments(beside, &at, &none) && type_root(type, rp.tmpl, at, &from, &below, &none) &&
-                    check_types(from, below, &id, &variant, &none) && !variant) {
+                    check_types(from, below, &id, &variant, &none) && !variant && is_id(id)) {
                     changes.push_back({beside, "the id of " + ref_text(value.get<std::string>()), true});
                     break;
                 }
             }
         }
+        // the references first: an id beside one that this patch sets itself is then written last, and stays
+        std::stable_partition(dp.sets.begin(), dp.sets.end(), &surely_reference<Set>);
         if (clone != clone_docs.end()) {
             rp.docs.push_back(std::move(dp));
             plan->clones.emplace(clone->second, std::move(rp));
@@ -1656,7 +1699,7 @@ std::atomic<std::shared_ptr<const Sources>> g_clone_sources;
 
 // One reference a "set" names, at one element of its path (boot_reference: the data rules' words and their check of the
 // target's type, before any world), and the id beside it (beside_of), as bytes to write into the copy at [lo, hi). false +
-// *why: nothing of it can be written. A warning is logged once.
+// *why: nothing of it can be written. A warning is logged once, and so is what nothing could check.
 bool reference_writes(const ResPatch& rp, const DocPatch& d, const Set& s, const gd::Resolved& r, const Field& f, gd::Root root_kind,
                       const gd::Node& top, uintptr_t lo, uintptr_t hi, gd::BootNames* names,
                       std::vector<std::pair<uintptr_t, std::vector<uint8_t>>>* writes, std::string* why) {
@@ -1671,23 +1714,26 @@ bool reference_writes(const ResPatch& rp, const DocPatch& d, const Set& s, const
     const gd::EarlyReads reads(assets());
     const gd::BootRef ref = gd::boot_ref_hooks->reference(f, v.get<std::string>(), names);
     if (!ref.error.empty()) return *why = ref.error, false;
-    if (!ref.warning.empty() && names->said.insert(d.mod + "/" + d.key + "/" + r.path).second)
-        LOGW("boot: resource patch %s/%s: %s %s \"%s\": %s", d.mod.c_str(), d.key.c_str(), rp.type.c_str(), guid_text(rp.res.guid).c_str(),
-             r.path.c_str(), ref.warning.c_str());
+    const std::string& say = ref.warning.empty() ? ref.note : ref.warning;
+    if (!say.empty() && names->said.insert(d.mod + "/" + d.key + "/" + guid_text(rp.res.guid) + "/" + r.path).second)
+        logf(ref.warning.empty() ? KILN_LOG_INFO : KILN_LOG_WARN, "boot: resource patch %s/%s: %s %s \"%s\": %s", d.mod.c_str(), d.key.c_str(), rp.type.c_str(),
+             guid_text(rp.res.guid).c_str(), r.path.c_str(), say.c_str());
     writes->emplace_back(r.node.addr, std::vector<uint8_t>(ref.guid, ref.guid + 16));
-    for (const std::string& beside : beside_of(r.path, f.type_name)) {
+    for (const std::string& beside : beside_of(r.path)) {
         std::vector<gd::Resolved> found;
         std::string err;
         Field id;
-        if (!gd::resolve(root_kind, top, beside, &found, &err) || found.size() != 1 || !found[0].node.t || !gd::leaf_of(found[0].node.t, &id) ||
-            id.bytes != 4)
+        if (!gd::resolve(root_kind, top, beside, &found, &err) || found.size() != 1 || !found[0].node.t || !gd::leaf_of(found[0].node.t, &id) || !is_id(id))
             continue;
         const uintptr_t at = found[0].node.addr;
         if (at < lo || at + 4 > hi) continue;
-        // a perk's and a logic entity type's id is 0 for no reference; a sequence's and a program's is the hash of what is there
+        // no reference: 0, as everywhere in the game's data, but only for an id that was this reference's (a collider without a
+        // material of its own holds its template's, a recipe its station's: those stay)
         const bool none = std::all_of(ref.guid, ref.guid + 16, [](uint8_t b) { return !b; });
-        const std::string m = folded(member);
-        const uint32_t hash = none && (m == "perkreferences" || m == "type") ? 0u : fnv1a(ref.guid, 16);
+        uint32_t was = 0;
+        std::memcpy(&was, reinterpret_cast<const void*>(at), 4);
+        if (none && was != fnv1a(reinterpret_cast<const void*>(r.node.addr), 16)) break;
+        const uint32_t hash = none ? 0u : fnv1a(ref.guid, 16);
         const uint8_t* bytes = reinterpret_cast<const uint8_t*>(&hash);
         writes->emplace_back(at, std::vector<uint8_t>(bytes, bytes + 4));
         break;
@@ -1893,7 +1939,7 @@ std::vector<registry::boothook::OldDoc> old_docs(const BootPlan* plan) {
             o.personal = d.personal;
             for (const Set& s : d.sets) {
                 o.sets.emplace_back(s.path, s.value);
-                if (s.ref || (s.maybe && names_reference(s.value.get<std::string>()))) o.refs.insert(s.path);
+                if (surely_reference(s)) o.refs.insert(s.path);
             }
             for (const StructOp& op : d.ops) {
                 if (op.op == '+' || op.op == 'c' || op.op == '-')

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // gd::boot_reference (gamedata_walk.cpp): what a boot resource patch's "set" writes into a reference, and what it says
 // (resource-patches.md "References"): the data rules' words and target check before any world, where a target that is not
-// there is written and warned about, and only the UI texture cache's fatal case refuses a GUID. Made-up types and resources.
+// there, or is another type, is written and warned about. Made-up types and resources.
 // gamedata_bootrefs.cpp is included for the patcher's hooks. No game, no Wine.
 #include "../gamedata_bootrefs.cpp"
 #include "../gamedata_walk.cpp"
@@ -134,6 +134,13 @@ Field ref_to(const std::string& target) {
     f.type_name = name, f.bytes = 16, f.vt = KILN_CV_GUID, f.ref = true;
     return f;
 }
+// the same, declared through a typedef, as most of the game's structs have it (keen::LocaTagReference)
+Field typedef_to(const std::string& name, const std::string& target) {
+    Field f = ref_to(target);
+    add_type(name, K_TYPEDEF, 16).inner_rec = reinterpret_cast<uintptr_t>(type_named(f.type_name));
+    f.type_name = name;
+    return f;
+}
 bool written(const BootRef& r, char d) {
     uint8_t g[16] = {};
     if (d != '0') kc::guid_parse(guid_of(d), g);
@@ -162,7 +169,7 @@ uint32_t KILN_CALL side() { return KILN_SIDE_CLIENT; }
 void setup() {
     for (const char* t : {kMaterial, kModel, kTexture, kTemplate, "keen::Perk", "keen::ItemInfo", "keen::actor::ActorSequenceResource",
                           "keen::actor::ActorSubSequenceResource", "keen::VoxelModelResource", "keen::ecs::DefaultInventoryResource",
-                          "keen::ItemRegistryResource"})
+                          "keen::ItemRegistryResource", "keen::WorkshopDefinition"})
         add_type(t);
     g_types[kTemplate].fields = {{"name", 0, 0}};
     g_types["keen::ItemInfo"].fields = {{"debugName", 0, 0}};
@@ -173,6 +180,8 @@ void setup() {
     resource(kTemplate, '4', "Explosion_Big");
     resource("keen::ItemInfo", '5', "Weapon_Sword");
     resource("keen::Perk", '6', "Perk_Fire");
+    resource(kTemplate, '7', "Perk_Storm");
+    resource("keen::Perk", '8', "perk_storm");
     for (const auto& [name, t] : g_types) g_all.push_back(&t);
     types_api.type_count = &t_count, types_api.type_at = &t_at, types_api.type_info = &t_info;
     api.service = &service, api.side = &side;
@@ -193,12 +202,12 @@ void references() {
     check(written(r, '9') && has(r.warning, "nothing in the game or the mods has a keen::RenderMaterialResource"), "a GUID nobody has is written and warned about");
     r = ref(material, guid_of('2'));
     check(written(r, '2') && has(r.warning, "is a keen::RenderModel, not a keen::RenderMaterialResource"), "a wrong type names both types");
-    // the one refusal for a GUID: a UI image that is something else
+    // a UI image that is something else stops the game when it is drawn: said, and written all the same
     const Field image = ref_to("keen::UiImage");
     check(written(ref(image, guid_of('3')), '3'), "a UI texture is a UI image's target");
     r = ref(image, guid_of('1'));
-    check(has(r.error, "is a keen::RenderMaterialResource, not a keen::UiTextureResource") && has(r.error, "the game stops"),
-          "another type as a UI image is refused, naming both");
+    check(written(r, '1') && has(r.warning, "is a keen::RenderMaterialResource, not a keen::UiTextureResource") && has(r.warning, "the game stops when it draws this"),
+          "another type as a UI image is written and warned about, naming both");
     r = ref(image, guid_of('9'));
     check(written(r, '9') && has(r.warning, "the game stops"), "a UI image nobody has yet is written and warned about");
     // names, as the data rules take them
@@ -210,14 +219,26 @@ void references() {
     check(has(ref(ref_to("keen::ItemInfo"), "item:Weapon_Sword.icon").error, "give the GUID"), "an item's field is read only in a world");
     r = ref(material, "Explosion_Big");
     check(written(r, '4') && has(r.warning, "\"Explosion_Big\"") && has(r.warning, "is a keen::ecs::TemplateResource"), "a name of the wrong type warns too");
+    // section by section, as the data rules look: a template in any case comes before a sequence spelled exactly, and "0x<id>" is a name
+    const uint8_t four[16] = {0x44, 0x44, 0x44, 0x44, 0x44, 0x44, 0x44, 0x44, 0x44, 0x44, 0x44, 0x44, 0x44, 0x44, 0x44, 0x44};
+    char id[16];
+    std::snprintf(id, sizeof id, "0x%08x", kc::fnv1a(four, 16));
+    check(written(ref(ref_to("keen::Perk"), "perk_storm"), '7'), "a template's name in another case, before a perk's own");
+    check(written(ref(spawn, id), '4') && written(ref(spawn, std::to_string(kc::fnv1a(four, 16))), '4'), "a template by its id");
+    check(has(ref(spawn, "0x1").error, "0x1"), "an id nothing has writes nothing");
     // ids that only a world's registries can answer
     const Field buff = ref_to("keen::BuffType");
     r = ref(buff, guid_of('a'));
-    check(written(r, 'a') && has(r.warning, "known only in a world"), "a buff's GUID is written unchecked, and said");
+    check(written(r, 'a') && r.warning.empty() && has(r.note, "known only in a world"), "a buff's GUID is written unchecked, and said");
     check(has(ref(buff, "Some_Buff").error, "GUID"), "a buff's name is not known here");
     // hashed ids that take any GUID say nothing
     r = ref(ref_to("keen::animationgraph::StateId"), guid_of('b'));
-    check(written(r, 'b') && r.warning.empty(), "a state id takes any GUID");
+    check(written(r, 'b') && r.warning.empty() && r.note.empty(), "a state id takes any GUID");
+    r = ref(typedef_to("keen::LocaTagReference", "keen::LocaTag"), guid_of('b'));
+    check(written(r, 'b') && r.warning.empty() && r.note.empty(), "a loca tag too, through its typedef");
+    // a type of the game's editor that no resource has: a right GUID looks as a wrong one does, so it is no warning
+    r = ref(ref_to("keen::WorkshopDefinition"), guid_of('b'));
+    check(written(r, 'b') && r.warning.empty() && has(r.note, "no resource of the type keen::WorkshopDefinition at all"), "nothing can check an editor type");
     // a drop table: a GUID, or the drops registry's id
     const Field table = ref_to("keen::ecs::DefaultInventorySetup");
     r = ref(table, guid_of('c'));
