@@ -10,6 +10,7 @@
 // An icon is a blob (RGBA8 pixels) + a new UiTextureResource that references it, plus a tracked UI state for the GUID.
 #include <algorithm>
 #include <new>
+#include <optional>
 #include <string_view>
 #include <thread>
 #include <unordered_set>
@@ -350,18 +351,60 @@ void log_skips() {
 // A Kiln service that reads the served copy of a resource, changes it and puts it back as Kiln's own layer (kiln.content's
 // patches, combat bodies and registry writes, quests, skills, the world tables, surfaces) stands where that copy stands: its
 // generation, right above it, and gone when that copy is removed or given other bytes. (composed_over_locked)
-constexpr uint64_t kGameCopy = UINT64_MAX;  // ResItem::over: composed over the game's own copy
+constexpr uint64_t kGameCopy = UINT64_MAX;      // ResItem::over: composed over the game's own copy
+constexpr uint64_t kLostCopy = UINT64_MAX - 1;  // composed over a copy that is served no more: such a put is refused
 constexpr size_t kReadsMax = 65536;  // only served copies of Kiln's count; a clear costs a put its place
-thread_local std::unordered_map<Key, const uint8_t*, KeyHash> t_reads;  // the Kiln copy this thread last read, per key
-void note_read(const Key& k, const uint8_t* copy) {
+struct ReadCopy {
+    const uint8_t* bytes = nullptr;  // never freed; null: the game's own copy, or no read
+    size_t size = 0;
+};
+thread_local std::unordered_map<Key, ReadCopy, KeyHash> t_reads;  // the Kiln copy this thread last read, per key
+void note_read(const Key& k, const uint8_t* copy, size_t size) {
     if (t_reads.size() >= kReadsMax) t_reads.clear();
-    t_reads[k] = copy;
+    t_reads[k] = {copy, size};
 }
-thread_local std::vector<Key> t_gone;           // composed copies dropped with their source
-thread_local std::vector<SkippedPut> t_covered;  // a mod's copy served over Kiln's composed one that was there first
-thread_local std::vector<Key> t_whole;          // keys that may now be replaced whole by two mods
-void log_composed();
-void log_whole();
+void forget_read(const Key& k) {  // the game's own copy was read: nearly every read, so no lookup without a note
+    if (!t_reads.empty()) t_reads.erase(k);
+}
+ReadCopy take_read(const Key& k) {
+    const auto it = t_reads.find(k);
+    if (it == t_reads.end()) return {};
+    const ReadCopy r = it->second;
+    t_reads.erase(it);
+    return r;
+}
+// Whose changes a composed copy holds, for the log (store_composed_by): said by the service right before its put.
+struct Changes {
+    std::string mods;         // their ids, ", " between them; "": the owner's own
+    bool next_world = false;  // the service makes them again when a world loads, not only at the next start
+};
+struct ChangesOf {
+    Key key;
+    Changes by;
+};
+thread_local std::optional<ChangesOf> t_changes;
+struct LostChanges {
+    Key key;
+    const uint8_t* bytes;  // the copy they were in or made from (never freed): the resource's name for the log
+    size_t size;
+    KilnOwner owner;
+    Changes by;
+};
+struct CoveredChanges {
+    SkippedPut put;  // the mod's
+    const uint8_t* bytes;
+    size_t size;
+    struct Under {
+        LostChanges part;     // Kiln's copy beneath, and the mod's copy it was made from
+        const uint8_t* base;  // null: the game's own
+        size_t base_size;
+    };
+    std::vector<Under> under;
+};
+thread_local std::vector<LostChanges> t_gone;        // composed copies dropped with the copy they were made from
+thread_local std::vector<CoveredChanges> t_covered;  // a mod's copy served over Kiln's changes that were there first
+thread_local std::vector<Key> t_whole;               // keys that may now be replaced whole by two mods
+void log_layers();
 
 struct StoreLock {
     std::unique_lock<std::mutex> lock;
@@ -371,8 +414,7 @@ struct StoreLock {
             lock.unlock();
             flush_res_hooks_sync();
             log_skips();
-            log_composed();
-            log_whole();
+            log_layers();
         }
     }
     ~StoreLock() { unlock(); }
@@ -399,6 +441,8 @@ struct ResItem {
     std::string skip_why{};
     uint64_t content = 0;                  // the copy's number: new with other bytes, except a composed item put again
     uint64_t over = 0;                     // composed over an item (its `content`) or over kGameCopy; 0: not composed
+    bool kiln = false;                     // Kiln's own (owner_generation -1), composed or not
+    Changes changes{};                     // whose changes Kiln's own copy holds
 };
 struct BlobItem {
     KilnOwner owner;
@@ -825,21 +869,38 @@ size_t put_resource_copy_locked(KilnOwner owner, const Key& k, const uint8_t* co
     return g_items.size() - 1;
 }
 
+// The item a thread's read was of: by its bytes' address, else the same bytes put again meanwhile (the copy is a new one).
+size_t read_item_locked(const Key& k, const ReadCopy& read) {
+    size_t found = SIZE_MAX;
+    const auto at = read.bytes ? g_item_at.find(k) : g_item_at.end();
+    if (at == g_item_at.end()) return found;
+    for (size_t i : at->second)
+        if (!g_items[i].skipped && g_items[i].bytes == read.bytes) return i;
+    for (size_t i : at->second)
+        if (const ResItem& it = g_items[i]; !it.skipped && it.size == read.size && (!it.size || std::memcmp(it.bytes, read.bytes, it.size) == 0) &&
+                                            (found == SIZE_MAX || it.gen >= g_items[found].gen))
+            found = i;
+    return found;
+}
+
 // What a put by one of Kiln's own owners over `k` is composed over, and its generation: the item whose copy this thread read
 // (*from: the put goes right above it). Its own earlier composed item, read again or put again without a new read (a rebuild),
 // stays where it is. No Kiln copy read: the game's own (generation 0) for a put that keeps the game's layout, else a plain put.
-uint32_t composed_over_locked(KilnOwner owner, const Key& k, uint32_t flags, size_t* from, uint64_t* over) {
-    const uint8_t* read = nullptr;
-    if (const auto it = t_reads.find(k); it != t_reads.end()) read = it->second, t_reads.erase(it);
-    const ResItem *mine = nullptr, *source = nullptr;
+// A copy read that is there no more (its mod removed it or put another between the read and this put): kLostCopy.
+uint32_t composed_over_locked(KilnOwner owner, const Key& k, uint32_t flags, const ReadCopy& read, size_t* from, uint64_t* over) {
+    const ResItem* mine = nullptr;
     const auto at = g_item_at.find(k);
     if (at != g_item_at.end())
-        for (size_t i : at->second) {
-            const ResItem& it = g_items[i];
-            if (it.owner == owner) mine = &it;
-            if (read && it.bytes == read && !it.skipped) source = &it, *from = i;
-        }
+        for (size_t i : at->second)
+            if (g_items[i].owner == owner) mine = &g_items[i];
+    const size_t of = read_item_locked(k, read);
+    const ResItem* source = of == SIZE_MAX ? nullptr : &g_items[of];
+    if (read.bytes && !source) {
+        *over = kLostCopy;
+        return 0;
+    }
     if (source && source != mine) {
+        *from = of;
         *over = source->content;
         // its own work, composed on by another service and read back: what its own stood on still holds
         for (const ResItem* p = source; mine && p && p->over;) {
@@ -854,7 +915,6 @@ uint32_t composed_over_locked(KilnOwner owner, const Key& k, uint32_t flags, siz
         }
         return source->gen;
     }
-    *from = SIZE_MAX;
     if (mine && (mine->over || source)) {
         *over = mine->over;
         return mine->gen;
@@ -863,20 +923,29 @@ uint32_t composed_over_locked(KilnOwner owner, const Key& k, uint32_t flags, siz
     return 0;
 }
 
-// Moves the item right above the one it was composed over: a put that came between the read and this one keeps its place.
+// Moves the item right above the one it was composed over when another item of the key is on the wrong side of it: a put that
+// came between the read and this one keeps its place. (Only the order of one key's items decides anything.)
 void place_above_locked(size_t item, size_t from) {
+    if (item > from) {
+        const std::vector<size_t>& at = g_item_at[g_items[item].key];
+        if (std::none_of(at.begin(), at.end(), [&](size_t i) { return i > from && i < item; })) return;
+    }
     const auto b = g_items.begin();
-    if (item > from + 1) std::rotate(b + from + 1, b + item, b + item + 1);
-    else if (item < from) std::rotate(b + item, b + item + 1, b + from + 1);
-    else return;
+    if (item > from) std::rotate(b + from + 1, b + item, b + item + 1);
+    else std::rotate(b + item, b + item + 1, b + from + 1);
     reindex_locked();
 }
 
 // A composed copy whose source is gone (removed, or given other bytes) holds that copy's bytes: it goes too. How many went;
-// the caller reindexes and rebuilds.
-size_t drop_lost_locked() {
+// the caller reindexes and rebuilds. `only`: nothing but this key changed, and g_item_at is current.
+size_t drop_lost_locked(const Key* only = nullptr) {
     const auto on_copy = [](const ResItem& it) { return it.over && it.over != kGameCopy; };
-    if (std::none_of(g_items.begin(), g_items.end(), on_copy)) return 0;
+    if (only) {
+        const auto at = g_item_at.find(*only);
+        if (at == g_item_at.end() || std::none_of(at->second.begin(), at->second.end(), [&](size_t i) { return on_copy(g_items[i]); })) return 0;
+    } else if (std::none_of(g_items.begin(), g_items.end(), on_copy)) {
+        return 0;
+    }
     size_t n = 0;
     for (size_t went = 1; went; n += went) {  // and what was composed over those
         std::unordered_set<uint64_t> there;
@@ -884,24 +953,33 @@ size_t drop_lost_locked() {
         went = std::erase_if(g_items, [&](const ResItem& it) {
             if (!on_copy(it) || there.count(it.over) || g_pinned.count(it.key)) return false;
             if (it.key.type == kVfxType) g_vfx_held_stale = true;
-            if (std::find(t_gone.begin(), t_gone.end(), it.key) == t_gone.end()) t_gone.push_back(it.key);
+            t_gone.push_back({it.key, it.bytes, it.size, it.owner, it.changes});
             return true;
         });
     }
     return n;
 }
 
-// A mod's override that is served over what Kiln composed into the resource before it was put: said once per resource.
-void note_covered_locked(KilnOwner owner, const Key& k, const uint8_t* copy, std::string_view mod) {
-    static std::unordered_set<Key, KeyHash> said;  // under g_mu
+// A mod's copy that is served over changes Kiln made in the resource before it was put (log_covered: unless they are in it).
+void note_covered_locked(const ResItem& put, std::string_view mod) {
     const ResView* v = g_res.load(std::memory_order_acquire);
-    const Served* sv = v ? v->key(k) : nullptr;
-    if (!sv || sv->data != copy) return;
-    for (size_t i : g_item_at[k])
-        if (g_items[i].over) {
-            if (said.insert(k).second) t_covered.push_back({owner, k, std::string(mod), 0});
-            return;
+    const Served* sv = v ? v->key(put.key) : nullptr;
+    if (!sv || sv->is_new || sv->data != put.bytes) return;
+    CoveredChanges c{{put.owner, put.key, std::string(mod), 0}, put.bytes, put.size, {}};
+    const std::vector<size_t>& at = g_item_at[put.key];
+    for (size_t i : at) {
+        const ResItem& it = g_items[i];
+        if (!it.kiln || it.skipped) continue;
+        const ResItem* base = &it;  // down to the copy that is not Kiln's
+        for (size_t steps = 0; base && base->kiln && steps <= at.size(); ++steps) {
+            const uint64_t over = base->over;
+            base = nullptr;
+            for (size_t j : at)
+                if (over && g_items[j].content == over) base = &g_items[j];
         }
+        c.under.push_back({{it.key, it.bytes, it.size, it.owner, it.changes}, base ? base->bytes : nullptr, base ? base->size : 0});
+    }
+    if (!c.under.empty()) t_covered.push_back(std::move(c));
 }
 
 std::string name_for_log(KilnOwner owner, const std::string& mod) {
@@ -911,61 +989,159 @@ std::string name_for_log(KilnOwner owner, const std::string& mod) {
     return who;
 }
 
-void log_composed() {
-    for (const Key& k : std::exchange(t_gone, {}))
-        LOGW("assets: %s: the copy Kiln made its changes of this start in was made from one that is now removed or replaced, so it "
-             "went too: those changes are not served until the next start", key_str(k).c_str());
-    for (const SkippedPut& p : std::exchange(t_covered, {}))
-        LOGW("assets: %s: %s was put whole after Kiln's changes of this start to it: the mod's copy is served, and they are in it "
-             "only if it was made from the served one", name_for_log(p.owner, p.mod).c_str(), key_str(p.key).c_str());
-}
-
-// The resource's own name for a log line, when its type has a "name" or "debugName" string (kiln.types); "" otherwise.
-std::string resource_name(uint32_t type, const uint8_t* bytes, size_t size) {
+// A resource for a log line: its type, its own name when its type has a "name" or "debugName" string (kiln.types), its asset id.
+std::string resource_words(const Key& k, const uint8_t* bytes, size_t size) {
+    std::string type = type_name(k.type), name;
     const auto* t = g_api && g_api->service ? static_cast<const KilnTypesApi*>(g_api->service(
                                                   KilnStr{KILN_TYPES_SERVICE, sizeof(KILN_TYPES_SERVICE) - 1}, KILN_TYPES_VERSION))
                                             : nullptr;
-    if (!t || t->header.size < offsetof(KilnTypesApi, type_field) + sizeof(void*) || !t->type_by_hash || !t->type_info || !t->type_field)
-        return {};
-    const KilnType* root = t->type_by_hash(type);
+    if (t && (t->header.size < offsetof(KilnTypesApi, type_field) + sizeof(void*) || !t->type_by_hash || !t->type_info || !t->type_field)) t = nullptr;
+    const KilnType* root = t ? t->type_by_hash(k.type) : nullptr;
     KilnTypeInfo info{};
     info.size = sizeof info;
-    if (!root || t->type_info(root, &info) != KILN_OK) return {};
-    for (uint32_t i = 0; i < info.field_count && i < 256; ++i) {
-        KilnTypeField f{};
-        KilnTypeInfo of{};
-        of.size = sizeof of;
-        if (t->type_field(root, i, &f) != KILN_OK || !f.type || t->type_info(f.type, &of) != KILN_OK ||
-            (of.kind != KILN_TYPE_BLOB_STRING && of.kind != KILN_TYPE_BLOB_ARRAY))
-            continue;
-        const std::string_view member(f.name.ptr, f.name.len);
-        if ((member != "name" && member != "debugName") || size < 8 || f.offset > size - 8) continue;
-        int32_t rel = 0;
-        uint32_t len = 0;
-        std::memcpy(&rel, bytes + f.offset, 4);
-        std::memcpy(&len, bytes + f.offset + 4, 4);
-        const int64_t at = static_cast<int64_t>(f.offset) + rel;
-        if (!rel || !len || len > 128 || at < 0 || static_cast<uint64_t>(at) + len > size) continue;
-        std::string name(len, '\0');
-        std::memcpy(name.data(), bytes + at, len);
-        if (!name.back()) name.pop_back();
-        for (char& c : name)
-            if (static_cast<unsigned char>(c) < 0x20) c = '?';
-        return name;
+    if (root && t->type_info(root, &info) == KILN_OK) {
+        if (info.qualified_name.ptr && info.qualified_name.len) type.assign(info.qualified_name.ptr, info.qualified_name.len);
+        for (uint32_t i = 0; name.empty() && i < info.field_count && i < 256; ++i) {
+            KilnTypeField f{};
+            KilnTypeInfo of{};
+            of.size = sizeof of;
+            if (t->type_field(root, i, &f) != KILN_OK || !f.type || t->type_info(f.type, &of) != KILN_OK ||
+                (of.kind != KILN_TYPE_BLOB_STRING && of.kind != KILN_TYPE_BLOB_ARRAY))
+                continue;
+            const std::string_view member(f.name.ptr, f.name.len);
+            if ((member != "name" && member != "debugName") || size < 8 || f.offset > size - 8) continue;
+            int32_t rel = 0;
+            uint32_t len = 0;
+            std::memcpy(&rel, bytes + f.offset, 4);
+            std::memcpy(&len, bytes + f.offset + 4, 4);
+            const int64_t at = static_cast<int64_t>(f.offset) + rel;
+            if (!rel || !len || len > 128 || at < 0 || static_cast<uint64_t>(at) + len > size) continue;
+            name.assign(len, '\0');
+            std::memcpy(name.data(), bytes + at, len);
+            if (!name.back()) name.pop_back();
+            for (char& c : name)
+                if (static_cast<unsigned char>(c) < 0x20) c = '?';
+        }
     }
-    return {};
+    return type + (name.empty() ? "" : " \"" + name + "\"") + " (" + reg::resource_id("game", k.type, k.g, k.part, false) + ")";
+}
+
+// The game's own copy of a resource, whatever is served over it. No store lock held.
+std::vector<uint8_t> game_bytes(const Key& k) {
+    std::vector<uint8_t> out;
+    DataSpan sp{};
+    const uintptr_t S = g_S.load();
+    const uint32_t h = S ? game_handle(S, k) : 0;
+    if (!h || !game_data(S, h, &sp) || !sp.data || !sp.size) return out;
+    out.resize(sp.size);
+    if (!game_copy(out.data(), sp.data, sp.size)) out.clear();
+    return out;
+}
+
+// Whether `copy` has everything `part` changed in `base`, in the same places: it was made from it, or is a patch that has both.
+// Nothing is lost under such a copy. An unreadable base: no.
+bool holds_changes(const uint8_t* copy, size_t size, const uint8_t* part, size_t part_size, const uint8_t* base, size_t base_size) {
+    if (!base_size) return false;
+    for (size_t i = 0; i < part_size; ++i)
+        if ((i >= base_size || part[i] != base[i]) && (i >= size || copy[i] != part[i])) return false;
+    return true;
+}
+
+// The mods whose changes these copies hold, each once: as their service named them, else the owner's mod ("bootpack:<mod>"), else
+// the service.
+std::string changes_by(const std::vector<LostChanges>& lost, bool next_world) {
+    std::string out;
+    std::set<std::string> named;
+    for (const LostChanges& l : lost) {
+        if (l.by.next_world != next_world) continue;
+        std::string all = l.by.mods, label;
+        if (all.empty()) all = owner_mod(l.owner, &label);
+        if (all.empty()) all = !label.empty() ? "Kiln (" + label + ")" : "Kiln";
+        for (size_t at = 0; at < all.size();) {
+            const size_t end = std::min(all.find(", ", at), all.size());
+            if (const std::string who = all.substr(at, end - at); !who.empty() && named.insert(who).second) out += (out.empty() ? "" : ", ") + who;
+            at = end + 2;
+        }
+    }
+    return out;
+}
+
+// What a player with many mods reads of one kind in a start: these lines, then one that says no more follow (true: this one is it).
+constexpr uint32_t kLinesOfAKind = 5;
+bool line_left(std::atomic<uint32_t>& lines, bool* last) {
+    const uint32_t n = lines.fetch_add(1);
+    *last = n == kLinesOfAKind;
+    return n <= kLinesOfAKind;
+}
+
+// Changes Kiln made in a mod's copy went with that copy. One line per operation, however many resources it took.
+void log_gone() {
+    if (t_gone.empty()) return;
+    static std::atomic<uint32_t> lines{0};
+    const std::vector<LostChanges> gone = std::exchange(t_gone, {});
+    for (const bool next_world : {false, true}) {
+        std::unordered_set<Key, KeyHash> keys;
+        std::string what;
+        for (const LostChanges& g : gone)
+            if (g.by.next_world == next_world && keys.insert(g.key).second && keys.size() <= kLinesOfAKind)
+                what += (what.empty() ? "" : ", ") + resource_words(g.key, g.bytes, g.size);
+        bool last = false;
+        if (keys.empty() || !line_left(lines, &last)) continue;
+        if (last) {
+            LOGW("assets: more resources lost mods' changes with the copy they were made in; no more of these lines this start");
+            continue;
+        }
+        if (keys.size() > kLinesOfAKind) what += " and " + std::to_string(keys.size() - kLinesOfAKind) + " more";
+        LOGW("assets: %zu resource%s without the changes of %s until %s: they were made in another mod's copy, and that mod was removed, "
+             "reloaded or gave it other bytes while the game runs: %s", keys.size(), keys.size() == 1 ? " is" : "s are",
+             changes_by(gone, next_world).c_str(), next_world ? "the next world is loaded" : "the next start", what.c_str());
+    }
+}
+
+// A mod's copy covers changes made in the resource before it: once per resource, and only when they are not in that copy.
+void log_covered() {
+    static std::atomic<uint32_t> lines{0};
+    if (lines.load() > kLinesOfAKind) t_covered.clear();
+    if (t_covered.empty()) return;
+    static std::mutex said_mu;
+    static std::unordered_set<Key, KeyHash> said;
+    for (const CoveredChanges& c : std::exchange(t_covered, {})) {
+        if (std::lock_guard lock(said_mu); said.count(c.put.key)) continue;
+        std::vector<LostChanges> lost;
+        std::vector<uint8_t> game;
+        for (const CoveredChanges::Under& u : c.under) {
+            if (!u.base && game.empty()) game = game_bytes(c.put.key);
+            if (!holds_changes(c.bytes, c.size, u.part.bytes, u.part.size, u.base ? u.base : game.data(), u.base ? u.base_size : game.size()))
+                lost.push_back(u.part);
+        }
+        if (lost.empty()) continue;
+        {
+            std::lock_guard lock(said_mu);
+            if (!said.insert(c.put.key).second) continue;
+        }
+        bool last = false;
+        if (!line_left(lines, &last)) return;
+        if (last) {
+            LOGW("assets: more resources were replaced whole after changes were made in them; no more of these lines this start");
+            return;
+        }
+        std::string by = changes_by(lost, false);
+        if (const std::string at_worlds = changes_by(lost, true); !at_worlds.empty()) by += (by.empty() ? "" : ", ") + at_worlds;
+        LOGW("assets: %s replaced %s whole after the changes of %s were made in it: its copy is served without them",
+             name_for_log(c.put.owner, c.put.mod).c_str(), resource_words(c.put.key, c.bytes, c.size).c_str(), by.c_str());
+    }
 }
 
 // Two mods replacing one resource whole: one line per resource and start naming it, whose copy is served and whose is not, in
-// the asset registry's words; past kWholeLines one line with how many more (the start's count: they are all known at its bind).
-// Nothing is refused.
-constexpr size_t kWholeLines = 16;
+// the asset registry's words; past kLinesOfAKind one line that there are more. Not said of a copy whose changes the served one
+// holds (made from it, or a patch for both mods). Nothing is refused.
 void log_whole() {
+    static std::atomic<uint32_t> lines{0};
+    if (lines.load() > kLinesOfAKind) t_whole.clear();
     static std::mutex said_mu;
     static std::unordered_set<Key, KeyHash> said;
-    static bool counted = false;
-    size_t more = 0;
     for (const Key& k : std::exchange(t_whole, {})) {
+        if (std::lock_guard lock(said_mu); said.count(k)) continue;
         struct Copy {
             KilnOwner owner;
             std::string mod;
@@ -978,47 +1154,54 @@ void log_whole() {
             std::lock_guard lock(g_mu);
             if (const auto at = g_item_at.find(k); at != g_item_at.end())
                 for (size_t i : at->second)
-                    if (const ResItem& it = g_items[i]; it.bound && !it.skipped && !it.over && !it.is_new && it.handle &&
-                                                        (it.flags & KILN_ASSET_PUT_OVERRIDE))
+                    if (const ResItem& it = g_items[i]; it.bound && !it.skipped && !it.over && !it.is_new && it.handle)
                         copies.push_back({it.owner, !it.mod.empty() ? it.mod : it.ctx.mod, it.gen, it.bytes, it.size});
         }
         if (copies.size() < 2) continue;
         const Copy* win = nullptr;
         std::string winner;
-        std::vector<std::pair<std::string, uint32_t>> mods;  // (mod, generation); Kiln's own layers have no mod
+        std::vector<std::pair<std::string, const Copy*>> mods;  // Kiln's own layers have no mod
         for (const Copy& c : copies) {
             const std::string who = !c.mod.empty() ? c.mod : owner_mod(c.owner, nullptr);
             if (who.empty()) continue;
             if (!win || c.gen >= win->gen) win = &c, winner = who;
-            mods.emplace_back(who, c.gen);
+            mods.emplace_back(who, &c);
         }
         std::string losers;
         std::set<std::string> named;
         bool older = false;
-        for (const auto& [who, gen] : mods)
-            if (who != winner && named.insert(who).second) losers += (losers.empty() ? "" : ", ") + who, older = older || gen < win->gen;
+        std::vector<uint8_t> game;
+        for (const auto& [who, c] : mods) {
+            if (who == winner || named.count(who)) continue;
+            if (game.empty()) game = game_bytes(k);
+            if (holds_changes(win->bytes, win->size, c->bytes, c->size, game.data(), game.size())) continue;
+            named.insert(who);
+            losers += (losers.empty() ? "" : ", ") + who, older = older || c->gen < win->gen;
+        }
         if (losers.empty()) continue;
-        size_t n = 0;
         {
             std::lock_guard lock(said_mu);
             if (!said.insert(k).second) continue;
-            n = said.size();
         }
-        if (n > kWholeLines) {
-            ++more;
-            continue;
+        bool last = false;
+        if (!line_left(lines, &last)) return;
+        if (last) {
+            LOGW("assets: more resources are replaced whole by two mods: the launcher's Registry Conflicts names them all");
+            return;
         }
-        const std::string name = resource_name(k.type, win->bytes, win->size);
-        LOGW("assets: two mods replace the whole resource %s%s%s%s (%s): %s's layer is served over %s's (%s)", type_name(k.type).c_str(),
-             name.empty() ? "" : " \"", name.c_str(), name.empty() ? "" : "\"", reg::resource_id("game", k.type, k.g, k.part, false).c_str(),
-             winner.c_str(), losers.c_str(),
+        LOGW("assets: two mods replace the whole resource %s: %s's layer is served over %s's (%s)",
+             resource_words(k, win->bytes, win->size).c_str(), winner.c_str(), losers.c_str(),
              older ? "a new-SDK layer sits above old-SDK layers, whatever the load order" : "the later registration wins");
     }
-    if (!more) return;
-    std::lock_guard lock(said_mu);
-    if (!std::exchange(counted, true))
-        LOGW("assets: %zu more resource(s) replaced whole by two mods are not named here: the launcher's Registry Conflicts names "
-             "them all", more);
+}
+
+void log_layers() {
+    try {
+        log_gone();
+        log_covered();
+        log_whole();
+    } catch (...) {  // called as a lock ends: a line that cannot be made is left out
+    }
 }
 
 // Precedence (unchanged by provenance): the content snapshot serves, for each hash, the last registration of it in g_blobs, a
@@ -1668,7 +1851,17 @@ static KilnResult resource_put(KilnOwner owner, const KilnAssetKey* key, const v
     // Kiln's own override composed over a served copy stands where that copy stands
     size_t from = SIZE_MAX;
     uint64_t over = 0;
-    if (own < 0 && (flags & KILN_ASSET_PUT_OVERRIDE)) gen = composed_over_locked(owner, k, flags, &from, &over);
+    Changes changes;
+    if (t_changes && t_changes->key == k) changes = std::move(t_changes->by);
+    t_changes.reset();
+    if (own < 0 && (flags & KILN_ASSET_PUT_OVERRIDE)) {
+        const ReadCopy read = take_read(k);
+        gen = composed_over_locked(owner, k, flags, read, &from, &over);
+        if (over == kLostCopy) {  // it holds the bytes of a copy that is gone: said as such (log_gone)
+            t_gone.push_back({k, read.bytes, read.size, owner, std::move(changes)});
+            return KILN_ERR_UNAVAILABLE;
+        }
+    }
     std::vector<uint8_t> sound;  // a SoundResource as Kiln serves it (sound_blob_locked)
     if (k.type == kSoundType && len) {
         sound.assign(static_cast<const uint8_t*>(data), static_cast<const uint8_t*>(data) + len);
@@ -1682,9 +1875,9 @@ static KilnResult resource_put(KilnOwner owner, const KilnAssetKey* key, const v
     if (!copy && len) return KILN_ERR_INTERNAL;
     bool changed = false;
     const size_t item = put_resource_copy_locked(owner, k, copy, len, flags, gen, mod, &changed);
-    g_items[item].over = over;
+    g_items[item].over = over, g_items[item].kiln = own < 0, g_items[item].changes = std::move(changes);
     if (from != SIZE_MAX) place_above_locked(item, from);
-    if (changed && drop_lost_locked()) reindex_locked();
+    if (changed && drop_lost_locked(&k)) reindex_locked();
     KilnResult r = KILN_OK;
     if (flags & KILN_ASSET_PUT_PIN) g_pinned.emplace(k, owner);
     const uintptr_t S = g_S.load();
@@ -1700,13 +1893,43 @@ static KilnResult resource_put(KilnOwner owner, const KilnAssetKey* key, const v
             for (size_t i : g_item_at[k])
                 if (g_items[i].owner == owner && g_items[i].vfx_refused) r = KILN_ERR_UNAVAILABLE;
         if (S) {
-            if (own >= 0 && (flags & KILN_ASSET_PUT_OVERRIDE)) note_covered_locked(owner, k, copy, mod);
+            if (own >= 0)
+                for (size_t i : g_item_at[k])
+                    if (g_items[i].owner == owner) note_covered_locked(g_items[i], mod);
             t_whole.push_back(k);
         }
     }
     lock.unlock();
     publish_omissions(reports);
     return r;
+}
+
+// kiln.internal.assets composed_by / serves (kiln_assets_internal.h).
+void store_composed_by(const KilnAssetKey* key, KilnStr mods, uint32_t again) {
+    if (!key || (!mods.ptr && mods.len)) return;
+    ChangesOf c;
+    std::memcpy(c.key.g, key->guid, 16);
+    c.key.type = key->type;
+    c.key.part = key->part;
+    c.by.mods.assign(mods.ptr ? mods.ptr : "", mods.len);
+    c.by.next_world = again == KILN_ASSETS_AGAIN_NEXT_WORLD;
+    t_changes = std::move(c);
+}
+uint32_t store_serves(KilnOwner owner, const KilnAssetKey* key) {
+    if (!key) return 0;
+    Key k;
+    std::memcpy(k.g, key->guid, 16);
+    k.type = key->type;
+    k.part = key->part;
+    StoreLock lock;
+    drain_retired_locked();  // a mod that just went takes its copy, and what was made in it, along
+    const ResView* v = g_res.load(std::memory_order_acquire);
+    const Served* sv = v ? v->key(k) : nullptr;
+    const auto at = g_item_at.find(k);
+    if (!sv || at == g_item_at.end()) return 0;
+    for (size_t i : at->second)
+        if (g_items[i].owner == owner) return g_items[i].bytes == sv->data;
+    return 0;
 }
 
 KilnResult op_resource_put(KilnOwner owner, const KilnAssetKey* key, const void* data, size_t len, uint32_t flags) {
@@ -1738,9 +1961,9 @@ KilnResult op_resource_remove(KilnOwner owner, const KilnAssetKey* key) {
                   g_items.end());
     if (g_items.size() != n) {
         if (k.type == kVfxType) g_vfx_held_stale = true;
-        drop_lost_locked();
         touch();
         reindex_locked();
+        if (drop_lost_locked(&k)) reindex_locked();
         rebuild_resources_locked();
     }
     return KILN_OK;
@@ -1761,7 +1984,7 @@ KilnResult op_resource_read(const KilnAssetKey* key, void* buffer, size_t cap, s
                 if (cap < sv->size) return KILN_ERR_BUFFER_TOO_SMALL;
                 // a copy kept in step: this thread's next put of the key is compared with this read (copied with its baseline)
                 if (!carry_note_read(sv->data, buffer, sv->size)) std::memcpy(buffer, sv->data, sv->size);
-                note_read(k, sv->data);
+                note_read(k, sv->data, sv->size);
                 return KILN_OK;
             }
     }
@@ -1775,7 +1998,7 @@ KilnResult op_resource_read(const KilnAssetKey* key, void* buffer, size_t cap, s
     if (out_len) *out_len = sp.size;
     if (cap < sp.size) return KILN_ERR_BUFFER_TOO_SMALL;
     if (!game_copy(buffer, sp.data, sp.size)) return KILN_ERR_NOT_FOUND;
-    t_reads.erase(k);
+    forget_read(k);
     return KILN_OK;
 }
 
@@ -1791,7 +2014,7 @@ KilnResult op_resource_data(const KilnAssetKey* key, const void** ptr, size_t* l
         if (const ResView* v = g_res.load(kEbrLoad))
             if (const Served* sv = v->key(k)) {
                 carry_note_read(sv->data);  // a copy kept in step: this thread's next put of the key is compared with this read
-                note_read(k, sv->data);
+                note_read(k, sv->data, sv->size);
                 *ptr = sv->data;  // the bytes are never freed
                 *len = sv->size;
                 return KILN_OK;
@@ -1802,7 +2025,7 @@ KilnResult op_resource_data(const KilnAssetKey* key, const void** ptr, size_t* l
     if (!h) return KILN_ERR_NOT_FOUND;
     DataSpan sp{};
     if (!game_data(S, h, &sp) || !sp.data) return KILN_ERR_NOT_FOUND;
-    t_reads.erase(k);
+    forget_read(k);
     *ptr = sp.data;
     *len = static_cast<size_t>(sp.size);
     return KILN_OK;
@@ -2435,7 +2658,11 @@ void store_remove_layer(KilnOwner owner, const KilnAssetKey& key, const std::str
         const auto of = reg::parse_id(b.ctx.for_asset, &why);
         return of && reg::canonical(*of) == canon;
     });
-    if (g_items.size() != ni) drop_lost_locked(), reindex_locked(), rebuild_resources_locked();
+    if (g_items.size() != ni) {
+        reindex_locked();
+        if (drop_lost_locked(&k)) reindex_locked();
+        rebuild_resources_locked();
+    }
     if (g_blobs.size() != nb) rebuild_content_locked(), catalog_changed(kChangeRemove);
     if (g_items.size() != ni || g_blobs.size() != nb) touch();
 }

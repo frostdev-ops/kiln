@@ -481,6 +481,8 @@ using ModGenerationFn = int (*)(const std::string& mod);  // a loaded mod's gene
 void set_mod_generations(ModGenerationFn fn);
 uint32_t layer_generation(KilnOwner owner, const std::string& mod, const RegCtx* ctx);
 int owner_generation(KilnOwner owner, const std::string& mod, const RegCtx* ctx);  // the same; -1: Kiln's own layer
+void store_composed_by(const KilnAssetKey* key, KilnStr mods, uint32_t again);  // kiln_assets_internal.h composed_by
+uint32_t store_serves(KilnOwner owner, const KilnAssetKey* key);               // and serves
 std::string store_registry_json();
 std::string store_registry_entry(const std::string& asset_id);  // one entry's JSON, "" when it has no layer
 uint64_t store_registry_generation();                             // moves with every change of a layer
