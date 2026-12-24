@@ -243,13 +243,6 @@ Reflection knows about 70 node definitions, so more exist than the game's data u
 
 So **a custom graph must define at least Idle, plus Walk and Run if it moves and Fall if it can fall**; these ids are the vocabulary. 530 distinct state ids are used through sequences, shared across creatures. Everything else can be new GUIDs: a state id is not a resource, so nothing has to be registered **[rt]**.
 
-**How a graph asks for a state** **[data]** (dev33.32, the 281 graphs of the dedicated server's data). Most conditions are `IdParameterEqualsConstant`
-or `IdParameterEqualsConstantList`, which name the input themselves (`parameterHash`). Some are `IdEqualsConstant` instead: it holds `comparatorValue` and
-reads its number from the node in `a`, an `IDParameter` whose `parameterHash` is the state input. A state can also be asked for by an overlay
-(`IsOverlayActive`), by a global transition or by a local one only. Of 4,421 states, 3,996 are asked for in one of these ways; of the other 425 the graph goes
-on to 256 by itself, 134 are a machine's first state, and 35 are picked by another condition. `tools/animcook/anicook/graphfrom.py` reads all of these when it
-adds states beside one. **[hyp]**: nothing added this way has been watched in a client.
-
 **Float inputs, by GUID hash, all from `locomotion_animation`** (a graph lists what it wants in `floatParameters`) **[dis]**:
 
 | Hash | Source | Used for |
@@ -291,6 +284,13 @@ client: network_to_client_animation_graph_input -> ClientAnimationGraphInput, cl
 **What is sent, and which time counts [dis]** (client 189a2b13). `server_to_network_animation_graph_input` (`0x34e2d0`) compares the 568 bytes of the server's and the network's input and copies and marks them only when one differs, so a number that changes in every step is sent in every step. `network_to_client_animation_graph_input` (`0x345630`) copies them anew for every picture. The lerp after it touches six of the game's own ids. Both graph programs ask `0x9c2f40` for the time: in a client's world the view's own (`+0x78`, nanoseconds, moves with every picture; the view's kind `+0xa1` is 2), else the world's clock times its period (`+0x6c`, `+0x50`). The node `GameplayStateProgression` turns that time into a float and subtracts the start, a float too: 8 ms steps after a day and a half, 31 ms after four days, 250 ms after a month. `FloatParameter` gives a float input as it is, 0 when the entity has none of the id. So Kiln's clips on the server's clock read a `FloatParameter` that `native/services/playeranim/numbers.cpp` fills.
 
 **Both sides need the same graph and clips.** The server's matter: root motion and slot positions are gameplay. A vanilla server-side change to a clip therefore changes melee hit positions, as `docs/re/abilities.md` 5 suspected: `SpawnImpact` colliders with an `attachmentSlot` read these slots, whose values follow the clip **[rt for the slots; hyp for the impact]**.
+
+**How a graph asks for a state** **[data]** (dev33.32, the 281 graphs of the dedicated server's data). Most conditions are `IdParameterEqualsConstant`
+or `IdParameterEqualsConstantList`, which name the input themselves (`parameterHash`). Some are `IdEqualsConstant` instead: it holds `comparatorValue` and
+reads its number from the node in `a`, an `IDParameter` whose `parameterHash` is the state input. A state can also be asked for by an overlay
+(`IsOverlayActive`), by a global transition or by a local one only. Of 4,421 states, 3,996 are asked for in one of these ways; of the other 425 the graph goes
+on to 256 by itself, 134 are a machine's first state, and 35 are picked by another condition. `tools/animcook/anicook/graphfrom.py` reads all of these when it
+adds states beside one. **[hyp]**: nothing added this way has been watched in a client.
 
 ### 2.6 Proof in the lab **[rt]**
 `Kiln_NpcRe_Stickman`: 6 joints, 2 clips (±30° loop 2 s, 0..−90..0 over 1.5 s), 10 graph nodes, all Kiln's GUIDs, served through kiln.assets; 0 errors (lines from two runs):
