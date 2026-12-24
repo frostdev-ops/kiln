@@ -994,7 +994,7 @@ public sealed class VillagerMovesMod : Mod
 - **Joining.** The state changes the villagers' graph, so server and players need the mod alike, as for player states. A player
   without it is told that the server's villager animations don't match and to join with the same mods.
 - **Your own copy of the villagers' graph** (`402df515-5965-4b01-a17b-17d482a91af4`) and these states go together: Kiln adds
-  them to your copy where its moves fit it ([villager-moves.md](../services/villager-moves.md#the-villager-graph)).
+  them to your copy where its moves fit it, or are in it already ([villager-moves.md](../services/villager-moves.md#the-villager-graph)).
 
 ### The clip
 

@@ -72,6 +72,11 @@ mod's graph is served and the reason says which mod and why. `Main/Walk` and `Ma
 either renamed, or no longer the game's choice between two clips, Kiln's moves stay out. Other blend times, other clips and other
 states of the mod's stay as the mod made them.
 
+A copy that has Kiln's moves in it already (a cook's copy of the game's villagers' graph has them, and so has a dump of the graph
+a game serves) is served with its own bytes, and mods' villager states still go into it. Kiln's combat machine, its entry list with
+every id and the player's nodes have to be in it as Kiln made them; blend times, the walk and further states are the copy's own.
+Where a part is gone the reason is "the graph holds Kiln's moves already, but not whole: ...".
+
 The merged graph is settled once per start. A mod that is reloaded, updated or switched off while the game runs changes nothing
 until the next start: its new copy is refused with "pinned for this process" in kiln.log, and what was merged stays served. When
 two mods serve a copy, the one kiln.assets would serve (a new-SDK mod's before an old one's, then the later registration) gets
@@ -79,6 +84,8 @@ the moves, and Registry Conflicts names the two.
 
 ```
 playeranim: villager graph: mod <id> replaces the villagers' graph (402df515): Kiln's moves are merged into that copy, which is served with them
+playeranim: villager graph: mod <id> replaces the villagers' graph (402df515): Kiln's moves are in that copy already
+playeranim: villager graph: a copy with Kiln's moves in it (63 entry ids), 99000 -> 99840 bytes, ... hash <hash>
 playeranim: villager graph: off: mod <id> replaces the villagers' graph (402df515) and Kiln's moves don't fit it: <reason>: mod <id>'s graph is served as it is, villagers fight with no moves of their own
 ```
 
