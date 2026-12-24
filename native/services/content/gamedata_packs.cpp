@@ -755,14 +755,6 @@ bool named_id(KilnOwner owner, uintptr_t addr, uint64_t seq, const std::string* 
            std::any_of(slot.layers.begin(), slot.layers.end(), [&](const Layer& l) { return l.owner == owner && l.seq == it->second.seq; });
 }
 
-// The id of the reference `ref` where the game's reference is `was` with the id `id`: the game's own for the game's reference, 0 for
-// none (an id that was never the reference's stays: a collider without a material of its own holds its template's), else its hash.
-uint32_t beside_value(const uint8_t ref[16], const uint8_t was[16], uint32_t id) {
-    if (std::memcmp(ref, was, 16) == 0) return id;
-    if (std::all_of(ref, ref + 16, [](uint8_t b) { return !b; })) return id == fnv1a(was, 16) ? 0 : id;
-    return fnv1a(ref, 16);
-}
-
 }  // namespace
 
 bool config_add_bytes(uintptr_t begin, size_t size, uintptr_t address, size_t count) {
@@ -940,7 +932,7 @@ uint32_t apply_value(KilnOwner owner, uint64_t seq, uint32_t section, const GEnt
                 original_bytes(ia, idf.bytes, id_was);
                 uint32_t old = 0;
                 std::memcpy(&old, id_was, 4);
-                const uint32_t id = beside_value(b, was, old);
+                const uint32_t id = beside::value(b, was, old);
                 std::memcpy(ib, &id, 4);
                 g_named_ids.erase({owner, ia});  // written over: no longer a value some rule named
                 // a logic entity type's id is not sent by the content sync (the type brings it)

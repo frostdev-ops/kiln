@@ -1643,9 +1643,10 @@ std::atomic<std::shared_ptr<const Sources>> g_clone_sources;
 
 // One reference a "set" names, at one element of its path (boot_reference: the data rules' words and their check of the
 // target's type, before any world), and the id beside it (gamedata_beside.h), as bytes to write into the copy at [lo, hi). false +
-// *why: nothing of it can be written. A warning is logged once, and so is what nothing could check.
+// *why: nothing of it can be written. A warning is logged once, and so is what nothing could check. `game`: the copy before any
+// "set", whose reference and id say what the new one's is, as for a data rule.
 bool reference_writes(const ResPatch& rp, const DocPatch& d, const Set& s, const gd::Resolved& r, const Field& f, gd::Root root_kind,
-                      const gd::Node& top, uintptr_t lo, uintptr_t hi, gd::BootNames* names,
+                      const gd::Node& top, uintptr_t lo, uintptr_t hi, const std::vector<uint8_t>& game, gd::BootNames* names,
                       std::vector<std::pair<uintptr_t, std::vector<uint8_t>>>* writes, std::string* why) {
     nlohmann::json v = s.value;
     if (v.is_object() && v.size() == 1 && v.contains("set")) v = nlohmann::json(v["set"]);
@@ -1671,13 +1672,10 @@ bool reference_writes(const ResPatch& rp, const DocPatch& d, const Set& s, const
             continue;
         const uintptr_t at = found[0].node.addr;
         if (at < lo || at + 4 > hi) continue;
-        // no reference: 0, as everywhere in the game's data, but only for an id that was this reference's (a collider without a
-        // material of its own holds its template's, a recipe its station's: those stay)
-        const bool none = std::all_of(ref.guid, ref.guid + 16, [](uint8_t b) { return !b; });
-        uint32_t was = 0;
-        std::memcpy(&was, reinterpret_cast<const void*>(at), 4);
-        if (none && was != fnv1a(reinterpret_cast<const void*>(r.node.addr), 16)) break;
-        const uint32_t hash = none ? 0u : fnv1a(ref.guid, 16);
+        uint32_t was = 0, now = 0;
+        std::memcpy(&was, game.data() + (at - lo), 4), std::memcpy(&now, reinterpret_cast<const void*>(at), 4);
+        const uint32_t hash = gd::beside::value(ref.guid, game.data() + (r.node.addr - lo), was);
+        if (hash == now && std::all_of(ref.guid, ref.guid + 16, [](uint8_t b) { return !b; })) break;  // none, and its id is as it should be
         const uint8_t* bytes = reinterpret_cast<const uint8_t*>(&hash);
         writes->emplace_back(at, std::vector<uint8_t>(bytes, bytes + 4));
         break;
@@ -1762,6 +1760,7 @@ bool build(const ResPatch& rp, const gd::TType* type, const uint8_t* data, size_
         }
     }
     const uintptr_t lo = reinterpret_cast<uintptr_t>(copy->data()), hi = lo + copy->size();
+    const std::vector<uint8_t> game(*copy);  // before any "set"
     for (size_t i = 0; i < rp.docs.size(); ++i) {
         if (left_out[i]) continue;
         const DocPatch& d = rp.docs[i];
@@ -1806,7 +1805,7 @@ bool build(const ResPatch& rp, const gd::TType* type, const uint8_t* data, size_
                         bad_value = r.path + " lies outside the resource's own bytes";
                         break;
                     }
-                    if (!reference_writes(rp, d, s, r, f, root_kind, gd::Node{type->resolved(), lo}, lo, hi, names, &writes, &bad_value)) break;
+                    if (!reference_writes(rp, d, s, r, f, root_kind, gd::Node{type->resolved(), lo}, lo, hi, game, names, &writes, &bad_value)) break;
                     continue;
                 }
                 if (!check_value(f, s.value, &bad_value)) break;

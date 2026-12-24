@@ -2,6 +2,8 @@
 // The id the game keeps beside some of its references (docs/re/resources.md): one place for every writer of a reference.
 #pragma once
 
+#include <algorithm>
+#include <cstring>
 #include <string>
 #include <vector>
 
@@ -79,6 +81,13 @@ inline bool names_an_id(const std::string& path) {
     const std::string last = folded(last_member(path));
     const size_t dot = path.find_last_of('.');
     return is(last) || (last == "value" && dot != std::string::npos && is(last_member(path.substr(0, dot))));
+}
+// The id of the reference `ref` where the game's reference is `was` with the id `id`: the game's own for the game's reference, 0 for
+// none (an id that was never the reference's stays: a collider without a material of its own holds its template's), else its hash.
+inline uint32_t value(const uint8_t ref[16], const uint8_t was[16], uint32_t id) {
+    if (std::memcmp(ref, was, 16) == 0) return id;
+    if (std::all_of(ref, ref + 16, [](uint8_t b) { return !b; })) return id == fnv1a(was, 16) ? 0 : id;
+    return fnv1a(ref, 16);
 }
 inline bool is_id(const Field& f) { return f.vt == KILN_CV_INT && f.enum_kind == KILN_CONTENT_PLAIN && f.bytes == 4; }
 
