@@ -885,6 +885,7 @@ time with them sees almost none pass between steps, and an `await Task.Delay(...
 | kiln.eml | unavailable | `kiln.eml` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.engine | unavailable | `kiln.engine` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.example | unavailable | `kiln.example` | no fake: the service finds no native table, so its own Available is false and its row says offline |
+| kiln.fishing | unavailable | `kiln.fishing` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.flame | unavailable | `kiln.flame` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.gamedata | unavailable | `kiln.gamedata` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.gameplay | unavailable | `kiln.gameplay` | no fake: the service finds no native table, so its own Available is false and its row says offline |

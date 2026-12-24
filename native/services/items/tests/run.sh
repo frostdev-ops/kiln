@@ -234,4 +234,14 @@ if [[ -n ${KILN_SERVER_EXE:-} || -n ${KILN_SERVER_NEW_EXE:-} || -n ${KILN_CLIENT
 else
   echo "SKIP altar sources signatures: supply KILN_SERVER_EXE, KILN_SERVER_NEW_EXE and/or KILN_CLIENT_NEW_EXE static copies"
 fi
+echo "== fishing_core_test (host ASan/UBSan + TSan)"
+bash "$here/fishing_core_test.sh" || fail=1
+echo "== fishing_sigdb_test.py"
+if [[ -n ${KILN_SERVER_EXE:-} || -n ${KILN_SERVER_NEW_EXE:-} || -n ${KILN_CLIENT_EXE:-} || -n ${KILN_CLIENT_NEW_EXE:-} ]]; then
+  python3 -I "$here/fishing_sigdb_test.py" ${KILN_SERVER_EXE:+--server "$KILN_SERVER_EXE"} \
+    ${KILN_SERVER_NEW_EXE:+--server "$KILN_SERVER_NEW_EXE"} ${KILN_CLIENT_EXE:+--client "$KILN_CLIENT_EXE"} \
+    ${KILN_CLIENT_NEW_EXE:+--client "$KILN_CLIENT_NEW_EXE"} || fail=1
+else
+  echo "SKIP fishing.catch_count signatures: supply KILN_SERVER_EXE / KILN_CLIENT_EXE static copies"
+fi
 exit $fail

@@ -5557,6 +5557,81 @@
       ],
       "confidence": "checked",
       "note": "Registered on both sides (a dedicated server's table answers unavailable). submit checks items.client_moves in code and refuses while it is off, so that row carries the moves' class; the table carries the reads'."
+    },
+    "fishing.catch_count": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.items",
+      "class": 4,
+      "inputs": {
+        "symbols": [
+          "fishing/WaitForLootFish",
+          "fishing/WaitForLootFishAddItemCall",
+          "fishing/WaitForLootFishCommit",
+          "fishing/WaitForLootFishCleanup"
+        ],
+        "constants": [
+          "fishing/iter.server",
+          "fishing/iter.network",
+          "fishing/iter.items",
+          "fishing/network.item",
+          "fishing/ctx.transition",
+          "fishing/additem.count_sp",
+          "fishing/additem.item_sp",
+          "fishing/additem.err_sp",
+          "fishing/additem.rem_sp"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "fishing/WaitForLootFishAddItemCall",
+          "mode": "steer",
+          "at": "native/services/items/fishing.cpp:259"
+        }
+      ],
+      "api": [
+        "kiln.fishing",
+        "Kiln.Fishing",
+        "Kiln.FishCaughtEvent",
+        "fishing.catchCountFactor"
+      ],
+      "evidence": [
+        "sigdb/symbols/server.d/fishing.json:1-60",
+        "native/services/items/fishing.cpp:250-275",
+        "docs/re/fishing.md:50-85"
+      ],
+      "confidence": "checked",
+      "note": "Server world only (dedicated server or hosted client server world). Lazily mid-hooks WaitForLootFishAddItemCall on the first non-default catchCountFactor, rule, or FishCaughtEvent subscriber. Fault turns only fishing.catch_count off."
+    },
+    "kiln.fishing": {
+      "kind": "service",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.items",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "kiln.items"
+        ],
+        "features": [
+          "fishing.catch_count"
+        ]
+      },
+      "api": [
+        "Kiln.Fishing",
+        "Kiln.FishCaughtEvent"
+      ],
+      "evidence": [
+        "native/core/abi/services/kiln_fishing.h:1-126",
+        "native/services/items/fishing.cpp:365-430"
+      ],
+      "confidence": "checked",
+      "note": "Published by kiln-items.dll next to kiln.items. Server-authoritative fishing catch count factors, layered catch rules and cancelable FishCaughtEvent."
     }
   }
 }
