@@ -951,7 +951,8 @@ for the player, and the same with `"villagers": true` for villagers.
 
 A copy of the villagers' graph (`402df515-5965-4b01-a17b-17d482a91af4`) is made with Kiln's own villager moves in it
 (the combat and mining moves), so villagers you point at it keep them. States that mods add to the villagers' graph are
-not in the copy.
+not in the copy. Point templates of your own at the copy rather than replacing the villagers' graph with it: Kiln adds
+its moves and the mods' states to that graph itself.
 
 ### After a game update
 
