@@ -104,6 +104,10 @@ internal static class VillagerMoves
     internal static Func<PlayerAnimGraphState> Graph = () => PlayerAnimStates.VillagerGraph;
     internal static Func<uint, bool> Enters = PlayerAnimStates.VillagerEnters;
     internal static Func<string> GraphWhy = () => Capabilities.Why(PlayerAnimStates.VillagerCapability);
+    /// <summary>The graph one villager really uses (its template's, which a data rule can change); null: it cannot be told.</summary>
+    internal static Func<EntityId, AnimationGraphInfo?> GraphOfVillager = static e =>
+        ActorAnimations.TemplateGraph(e) is { } g ? PlayerAnimStates.AnimationGraph(g) : null;
+    internal static Func<AnimationGraphInfo, uint, bool> EntersIn = static (g, id) => g.Enters(id);
     // The source names the style: Arsenals.DefineFor replaces what the same owner and source wrote before, so one source for every
     // style would remove the first style's arsenal when the second is written.
     internal static Func<Guid, ArsenalSpec, string, Guid> Write = (id, spec, source) =>
@@ -114,14 +118,22 @@ internal static class VillagerMoves
 
     /// <summary>Why <paramref name="key"/>'s moves cannot play on a villager in this process, or null when they can: the style has moves
     /// that land (greatsword and hammer have none in this build: their hits need a weapon tag), and the villager graph holds the player's
-    /// combat machines and enters the state of each of them. Any thread.</summary>
-    internal static string? WhyNot(string key)
+    /// combat machines and enters the state of each of them. <paramref name="graph"/> is the graph one villager really uses
+    /// (<see cref="GraphOfVillager"/>): when it is not the villagers' graph, or a mod serves its own in its place, that graph is
+    /// judged and the states it lacks are named; without one (null) the villagers' graph is judged. Any thread.</summary>
+    internal static string? WhyNot(string key, AnimationGraphInfo? graph = null)
     {
         var s = Find(key);
         if (s is null) return $"\"{key}\" is not a fight style ({string.Join(", ", Keys)})";
         if (s.Landing.Count == 0)
             return $"{s.Key}'s moves cannot land on a villager in this build: each of its hits needs the player's weapon tag " +
                    "(keen::ItemSequence.sequenceEntityTag), which a villager's body does not carry yet";
+        if (graph is not null && (graph.Graph != PlayerAnimStates.VillagerGraphId || graph.Source == AnimationGraphSource.Mod))
+        {
+            var missing = s.Landing.Where(m => !EntersIn(graph, m.StateId)).Select(m => $"{m.State} (0x{m.StateId:x8})").Distinct().ToList();
+            return missing.Count == 0 ? null
+                : $"{graph.DisplayName} does not enter {string.Join(", ", missing)}: the moves of {s.Key} would not play";
+        }
         var g = Graph();
         if (g == PlayerAnimGraphState.Untouched)
             return "the villager graph is the game's own in this start (no villager combat body was made): it has no combat moves";
@@ -161,7 +173,14 @@ internal static class VillagerMoves
     internal static Guid Arsenal(string key)
     {
         if (WhyNot(key) is { } why) throw new InvalidOperationException(why);
-        var s = Find(key)!;
+        return Define(Find(key)!);
+    }
+
+    /// <summary>A style's arsenal, written the first time it is asked for, for a caller that has judged the villager's own
+    /// graph (<see cref="WhyNot"/>).</summary>
+    [TickThreadOnly]
+    internal static Guid Define(Style s)
+    {
         lock (Gate)
         {
             if (Written.TryGetValue(s.Key, out var id)) return id;

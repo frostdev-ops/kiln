@@ -957,6 +957,15 @@ private:
 
 }  // namespace
 
+std::vector<uint32_t> graph_entered_ids(const Bytes& graph, const TypeDb& types) {
+    const Type* gt = types.get(kGraphType);
+    if (!gt) off(std::string("the reflection has no ") + kGraphType);
+    const Value value = Decoder(types, kMaxArray).decode(gt, graph.data(), graph.size(), 0, kGraphType);
+    std::set<uint32_t> ids;
+    for (uint64_t x : ids_of(value.at("usedInputIds").at("parameterIds"))) ids.insert(static_cast<uint32_t>(x));
+    return {ids.begin(), ids.end()};
+}
+
 VillagerMergeResult merge_villager(const Bytes* villager, const Bytes* player, const TypeDb& types, const std::string& missing_field) {
     VillagerMerger m(types, missing_field);
     return m.run(villager, player);

@@ -119,12 +119,12 @@ internal sealed unsafe partial class GameVillagerCombat : IVillagerCombatGame
 
     private static CreatureRef Ref(EntityId v) => Creatures.Of(v).As(Owner);
 
-    public string? Moves(VillagerFightStyle style, out Guid arsenal)
+    public string? Moves(EntityId villager, VillagerFightStyle style, out Guid arsenal)
     {
         arsenal = Guid.Empty;
         try
         {
-            if (VillagerCombat.StyleWhyNot(style) is { } why) return why;
+            if (VillagerCombat.StyleWhyNot(style, villager) is { } why) return why;
             arsenal = VillagerCombat.StyleArsenal(style);  // written on the first ask in this process
             return null;
         }

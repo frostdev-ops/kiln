@@ -20,6 +20,7 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cstdarg>
@@ -485,6 +486,9 @@ void keep_states() {
         s.machine = keep_str(st.machine ? *st.machine : "");
         s.reason = keep_str(live || !st.reason ? std::string() : *st.reason);
         s.sync = st.sync ? 1u : 0u;
+        s.villagers = st.villagers ? 1u : 0u;
+        s.villager_status = KILN_PA_UNAVAILABLE;
+        s.villager_reason = keep_str("");
         g_kept.push_back(s);
     }
 }
@@ -1309,7 +1313,8 @@ StageAnswer decide_define(KilnStr json, std::unique_lock<std::mutex>& lock) {
         if (const auto pose = doc.find("pose"); pose != doc.end()) {
             if (!pose->is_object() || pose->value("kind", "") != "pose")
                 return refuse_define(KILN_ERR_INVALID_ARGUMENT, prefix + "\"pose\": an object with \"kind\": \"pose\"");
-            const bool more = pose->contains("blend") || pose->contains("loop") || pose->contains("timed") || pose->contains("sync");  // DefinePlayerPose
+            const bool more = pose->contains("blend") || pose->contains("loop") || pose->contains("timed") || pose->contains("sync") ||
+                              pose->contains("villagers");  // DefinePlayerPose
             return more ? read_once(*pose, "OnBoot player pose") : staged_once(*pose);
         }
         if (!doc.contains("state") && !doc.contains("duration"))
@@ -1389,6 +1394,125 @@ KilnResult KILN_CALL t_pose_info(KilnStr mod, KilnStr name, KilnPaPoseInfo* out)
     return KILN_ERR_NOT_FOUND;
 }
 
+// ---- any animation graph (graph_info, graph_enters) ----------------------------------------------------------------------
+
+// What was last seen of a graph kiln.assets serves (under g_mu), kept while it serves the same bytes.
+struct GraphSeen {
+    const void* data = nullptr;  // resource_data's view with `len`, when it gives one: the same view, the same bytes
+    size_t len = 0;
+    std::string served;          // graph_hash of the bytes
+    uint32_t source = KILN_PA_SOURCE_GAME;
+    const char* mod = "";
+    const char* hash = kZeroHash;
+    std::optional<std::vector<uint32_t>> entered;  // sorted; decoded at the first question
+};
+std::map<std::array<uint8_t, 16>, GraphSeen> g_graphs;
+
+// The served layer of an animation graph in kiln.assets' asset registry: GAME without one, MOD with that mod's id, KILN for a
+// layer of a Kiln service's own.
+uint32_t served_layer(const Guid& g, std::string* mod) {
+    if (g_assets->header.size < offsetof(KilnAssetsApi, registry_json) + sizeof(void*) || !g_assets->registry_json) return KILN_PA_SOURCE_GAME;
+    std::string text;
+    KilnResult rc = KILN_ERR_BUFFER_TOO_SMALL;
+    for (int attempt = 0; attempt < 3 && rc == KILN_ERR_BUFFER_TOO_SMALL; ++attempt) {
+        size_t n = 0;
+        rc = g_assets->registry_json(text.data(), text.size(), &n);
+        if (rc == KILN_ERR_BUFFER_TOO_SMALL) text.resize(n + 4096);  // it may grow before the next call
+        else text.resize(std::min(n, text.size()));
+    }
+    if (rc != KILN_OK) return KILN_PA_SOURCE_GAME;
+    const ojson doc = ojson::parse(text, nullptr, false);
+    if (!doc.is_object() || !doc.contains("entries")) return KILN_PA_SOURCE_GAME;
+    const std::string tail = ":animation/" + g.text();
+    for (const ojson& e : doc["entries"]) {
+        const std::string id = e.value("id", std::string());
+        if (id.size() < tail.size() || id.compare(id.size() - tail.size(), tail.size(), tail) != 0 || !e.contains("layers")) continue;
+        for (const ojson& layer : e["layers"]) {
+            if (!layer.value("served", false)) continue;
+            *mod = layer.value("mod", std::string());
+            return mod->empty() ? KILN_PA_SOURCE_KILN : KILN_PA_SOURCE_MOD;
+        }
+    }
+    return KILN_PA_SOURCE_GAME;
+}
+
+// The graph as it is served now. KILN_ERR_UNAVAILABLE: not before the game's resource service is up.
+KilnResult see_graph(const Guid& g, GraphSeen** out) {
+    if (!g_assets || g_vstate.load() == KILN_PA_WAITING) return KILN_ERR_UNAVAILABLE;
+    const KilnAssetKey k = key_of(g, fnv1a(kGraphType));
+    const void* data = nullptr;
+    size_t len = 0;
+    const bool view = g_assets->header.size >= offsetof(KilnAssetsApi, resource_data) + sizeof(void*) && g_assets->resource_data &&
+                      g_assets->resource_data(&k, &data, &len) == KILN_OK;
+    if (const auto it = g_graphs.find(g.b); view && it != g_graphs.end() && it->second.data == data && it->second.len == len) {
+        *out = &it->second;
+        return KILN_OK;
+    }
+    Bytes raw;
+    if (!read_resource(g, k.type, &raw) || raw.empty()) return KILN_ERR_NOT_FOUND;
+    const std::string served = graph_hash(raw);
+    GraphSeen& seen = g_graphs[g.b];
+    if (seen.served != served) {
+        seen = GraphSeen{};
+        seen.served = served;
+        std::string mod;
+        if ((g == villager_graph_guid() && g_vstate.load() == KILN_PA_MERGED && served == g_vhash) ||
+            (g == player_graph_guid() && g_state.load() == KILN_PA_MERGED && served == g_hash))
+            seen.source = KILN_PA_SOURCE_KILN;
+        else
+            seen.source = served_layer(g, &mod);
+        if (!mod.empty()) seen.mod = keep(mod);
+        if (seen.source != KILN_PA_SOURCE_GAME) seen.hash = keep(served);
+    }
+    seen.data = view ? data : nullptr;
+    seen.len = view ? len : 0;
+    *out = &seen;
+    return KILN_OK;
+}
+
+KilnResult KILN_CALL t_graph_info(const uint8_t guid[16], KilnPaGraphInfo* out) {
+    if (!guid || !out || out->size < sizeof(KilnPaGraphInfo)) return KILN_ERR_INVALID_ARGUMENT;
+    try {
+        Guid g;
+        std::memcpy(g.b.data(), guid, 16);
+        std::lock_guard lock(g_mu);
+        GraphSeen* seen = nullptr;
+        if (const KilnResult rc = see_graph(g, &seen); rc != KILN_OK) return rc;
+        out->source = seen->source;
+        out->mod = KilnStr{seen->mod, std::strlen(seen->mod)};
+        out->hash = KilnStr{seen->hash, std::strlen(seen->hash)};
+        return KILN_OK;
+    } catch (...) {
+        return KILN_ERR_INTERNAL;
+    }
+}
+
+KilnResult KILN_CALL t_graph_enters(const uint8_t guid[16], uint32_t state_id, uint32_t* out) {
+    if (!guid || !out) return KILN_ERR_INVALID_ARGUMENT;
+    *out = 0;
+    try {
+        Guid g;
+        std::memcpy(g.b.data(), guid, 16);
+        std::lock_guard lock(g_mu);
+        GraphSeen* seen = nullptr;
+        if (const KilnResult rc = see_graph(g, &seen); rc != KILN_OK) return rc;
+        if (!seen->entered) {
+            std::string why;
+            Bytes raw;
+            if (!build_types(&why) || !read_resource(g, fnv1a(kGraphType), &raw)) return KILN_ERR_UNAVAILABLE;
+            try {
+                seen->entered = graph_entered_ids(raw, *g_db);
+            } catch (...) {
+                return KILN_ERR_UNAVAILABLE;
+            }
+        }
+        *out = std::binary_search(seen->entered->begin(), seen->entered->end(), state_id) ? 1u : 0u;
+        return KILN_OK;
+    } catch (...) {
+        return KILN_ERR_INTERNAL;
+    }
+}
+
 int32_t KILN_CALL t_villager_state() { return g_vstate.load(); }
 KilnStr KILN_CALL t_villager_hash() {
     std::lock_guard lock(g_mu);
@@ -1425,6 +1549,8 @@ const KilnPlayerAnimApi kTable = {
     &t_pose_info,
     &numbers::pose_numbers,
     &playback::clock_now,
+    &t_graph_info,
+    &t_graph_enters,
 };
 
 // kiln/config/playeranim.json. Missing or broken: the defaults.

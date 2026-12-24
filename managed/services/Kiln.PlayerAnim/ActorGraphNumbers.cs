@@ -145,6 +145,16 @@ public static unsafe partial class ActorAnimations
         return table != null && table->State(actor.Value, &state) == 0 ? state : null;
     }
 
+    // The animation graph the creature's template names (a data rule can change it); null when it is gone, has none, or that
+    // cannot be told here.
+    internal static Guid? TemplateGraph(EntityId actor)
+    {
+        Game.AssertTickThread();
+        var table = GraphNumbersNative.Get();
+        Guid graph;
+        return table != null && table->GraphOf(actor.Value, &graph) == 0 && graph != Guid.Empty ? graph : null;
+    }
+
     // Why nothing on this creature reads `input`: null when its graph does, when the game gives the creature that number
     // (something reads it, if not a graph node), and when Kiln cannot tell (no view of the graph).
     private static string? Unread(GraphNumbersNative.Table* table, EntityId actor, uint input)

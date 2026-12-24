@@ -258,6 +258,7 @@ nlohmann::ordered_json State::entry() const {
     }
     if (timed) e["start"] = hex8(start_id(id));
     if (sync) e["sync"] = true;
+    if (villagers) e["villagers"] = true;
     if (!warnings.empty()) e["warnings"] = warnings;
     return e;
 }
@@ -705,8 +706,8 @@ std::vector<std::string> check_state(State& st, const Json& value) {
     }
     const std::vector<std::string> twice = repeated(value.keys);
     if (!twice.empty()) problems.push_back("key " + join(twice, ", ") + " given twice");
-    const std::vector<std::string> unk = unknown(value.keys, {"clip", "like", "blendIn", "loop", "speed", "kind", "blend", "timed", "sync"});
-    if (!unk.empty()) problems.push_back("unknown keys " + join(unk, ", ") + " (known: clip, like, blendIn, loop, speed, kind, blend, timed, sync)");
+    const std::vector<std::string> unk = unknown(value.keys, {"clip", "like", "blendIn", "loop", "speed", "kind", "blend", "timed", "sync", "villagers"});
+    if (!unk.empty()) problems.push_back("unknown keys " + join(unk, ", ") + " (known: clip, like, blendIn, loop, speed, kind, blend, timed, sync, villagers)");
     const Json* clip = value.find("clip");
     const Json* like = value.find("like");
     const Json* blend = value.find("blend");
@@ -798,6 +799,10 @@ std::vector<std::string> check_state(State& st, const Json& value) {
         if (ok) ok = !v->big && to_f32(v->f, &x) && x > 0 && std::isfinite(x);
         if (!ok) problems.push_back("speed: a number above 0 (a float32)");
         else st.speed = static_cast<double>(x);
+    }
+    if (const Json* v = value.find("villagers")) {
+        if (v->t != Json::True && v->t != Json::False) problems.push_back("villagers: true or false");
+        else st.villagers = v->t == Json::True;
     }
     return problems;
 }

@@ -9185,6 +9185,16 @@
           },
           "size": 48
         },
+        "KilnPaGraphInfo": {
+          "align": 8,
+          "fields": {
+            "hash": 24,
+            "mod": 8,
+            "size": 0,
+            "source": 4
+          },
+          "size": 40
+        },
         "KilnPaNumber": {
           "align": 8,
           "fields": {
@@ -9227,9 +9237,12 @@
             "reserved": 116,
             "size": 0,
             "status": 4,
-            "sync": 112
+            "sync": 112,
+            "villager_reason": 128,
+            "villager_status": 124,
+            "villagers": 120
           },
-          "size": 120
+          "size": 144
         },
         "KilnPaTarget": {
           "align": 8,
@@ -9252,7 +9265,9 @@
             "game_state_at": 88,
             "game_state_ids": 32,
             "game_state_ids_at": 96,
+            "graph_enters": 200,
             "graph_hash": 16,
+            "graph_info": 192,
             "header": 0,
             "locomotion": 136,
             "mod_state": 40,
@@ -9270,10 +9285,10 @@
             "villager_graph_hash": 112,
             "villager_state": 104
           },
-          "size": 192
+          "size": 208
         }
       },
-      "sha256": "f91e90a5213a337925bc4f25e79bd5a1180aed84574d2341cbfb74ae7d7ea260"
+      "sha256": "bc49825ec896b6c695e6c1452c5f3f9cf986700f8b169f6593b386fdc8f97522"
     },
     "native/core/abi/services/kiln_players.h": {
       "function_macros": [],
@@ -17219,7 +17234,7 @@
   },
   "outputs": {
     "src/bindings.rs": "2e02272c81ca9711cd2b3e90ce3d23c5f88aa8ec30b7c8adb460fc61b44f316f",
-    "src/layout.rs": "b3d4681dc77b55bcb74adbceecf881564a173c239ecee3b70d6e9ab563877bd8",
+    "src/layout.rs": "800ecf6c47d396dba47a9bf2a4e343c73e45e5229dc9075240554a518e660e7a",
     "src/services/kiln_abilities.rs": "309c3821951700adea5884396ee67b1c26a872c5b5ffdd8809332eeafb608cf0",
     "src/services/kiln_action_speed.rs": "e85964d82278505ab6b9debd9f29e553a260cab6157a916b6e337c3105a83d7c",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -17301,7 +17316,7 @@
     "src/services/kiln_pets.rs": "d83830cfcd2c90f03e29afd4e7ab06f06764e9d0e97fcf821213151cc2416d7b",
     "src/services/kiln_pins.rs": "ff0f5a756b7ecfdb09a6d0ec91fe4b238efbb4c14636844224221587f0f01d8d",
     "src/services/kiln_player_action_holds.rs": "c13bafde98125d49d1a49ee83a7d555d5eb62e868262dffb2959bb3224f9a4c3",
-    "src/services/kiln_playeranim.rs": "0f05625a71e3ab357dac4c3e356845258c5a4461372d1f72889faaccadee928d",
+    "src/services/kiln_playeranim.rs": "c8ac47185bd6aed1d0579e127dcdb3b71df142fd3d9c70a544145013fcda3cb1",
     "src/services/kiln_players.rs": "cb7cf824fcd1c7bb6b6d2a1b37e944d35f3d6995e83aa908d1fe42b485c2f32a",
     "src/services/kiln_playerstate.rs": "2003ceb1cb8aa4af8c61e21c49be2f6dd9b1429e65270b04b923a617cfe78d2a",
     "src/services/kiln_preview.rs": "f0f9b498158c79b08c92036ff2becd16d4adebbba46a10dd12a2a075b9db8718",

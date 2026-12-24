@@ -68,7 +68,7 @@ public sealed class VillagerFightTests
             return was;
         }
         public void ForgetDowning(EntityId v) => Calls.Add("forget downing");
-        public string? Moves(VillagerFightStyle style, out Guid arsenal)
+        public string? Moves(EntityId villager, VillagerFightStyle style, out Guid arsenal)
         {
             Calls.Add($"moves {style}");
             arsenal = StylesOff.ContainsKey(style) ? Guid.Empty : ArsenalOf(style);
@@ -546,7 +546,7 @@ public sealed class VillagerFightTests
         public void Downing(EntityId v, VillagerDownedPolicy policy, bool targetable) => inner.Downing(v, policy, targetable);
         public bool ReleaseDowning(EntityId v) => inner.ReleaseDowning(v);
         public void ForgetDowning(EntityId v) => inner.ForgetDowning(v);
-        public string? Moves(VillagerFightStyle style, out Guid arsenal) => inner.Moves(style, out arsenal);
+        public string? Moves(EntityId villager, VillagerFightStyle style, out Guid arsenal) => inner.Moves(villager, style, out arsenal);
         public void Values(EntityId v, int level, double health, double damage, VillagerFightStyle style, Guid arsenal) =>
             inner.Values(v, level, health, damage, style, arsenal);
         public void Combat(EntityId v, bool on) => inner.Combat(v, on);
@@ -1652,13 +1652,17 @@ public sealed class VillagerCombatStyleTests : IDisposable
     private readonly Func<uint, bool> _enters = VillagerMoves.Enters;
     private readonly Func<string> _why = VillagerMoves.GraphWhy;
     private readonly Func<Guid, ArsenalSpec, string, Guid> _write = VillagerMoves.Write;
+    private readonly Func<EntityId, AnimationGraphInfo?> _graphOf = VillagerMoves.GraphOfVillager;
+    private readonly Func<AnimationGraphInfo, uint, bool> _entersIn = VillagerMoves.EntersIn;
     private readonly List<(Guid Id, string Source)> _written = [];
+    private static readonly EntityId Him = new(4660);
 
     public VillagerCombatStyleTests()
     {
         VillagerMoves.Reset();
         VillagerMoves.Graph = () => PlayerAnimGraphState.Merged;
         VillagerMoves.Enters = _ => true;
+        VillagerMoves.GraphOfVillager = _ => null;
         VillagerMoves.Write = (id, _, source) =>
         {
             _written.Add((id, source));
@@ -1672,7 +1676,30 @@ public sealed class VillagerCombatStyleTests : IDisposable
         VillagerMoves.Enters = _enters;
         VillagerMoves.GraphWhy = _why;
         VillagerMoves.Write = _write;
+        VillagerMoves.GraphOfVillager = _graphOf;
+        VillagerMoves.EntersIn = _entersIn;
         VillagerMoves.Reset();
+    }
+
+    [Fact]
+    public void AVillagerIsJudgedByTheGraphHeReallyUses()
+    {
+        var game = new GameVillagerCombat();
+        var mods = new AnimationGraphInfo(new Guid("0d8e1b7a-1111-2222-3333-444455556666"), AnimationGraphSource.Mod, "othermod", "879f3c947c7cb635");
+        var daggers = VillagerMoves.Find("dualDaggers")!;
+        VillagerMoves.GraphOfVillager = _ => mods;
+        VillagerMoves.EntersIn = (_, id) => id != daggers.Moves[1].StateId;
+        var why = game.Moves(Him, VillagerFightStyle.DualDaggers, out var none);
+        Assert.Equal(Guid.Empty, none);
+        Assert.Contains("othermod's animation graph", why);
+        Assert.Contains("Attack_Dual_Daggers_02", why);
+        Assert.DoesNotContain("Attack_Dual_Daggers_01", why);
+        Assert.Empty(_written);
+        // his own graph has the moves: Kiln's merge being off says nothing about him
+        VillagerMoves.Graph = () => PlayerAnimGraphState.Off;
+        VillagerMoves.EntersIn = (_, _) => true;
+        Assert.Null(game.Moves(Him, VillagerFightStyle.DualDaggers, out var arsenal));
+        Assert.Equal(daggers.Arsenal, arsenal);
     }
 
     [Fact]
@@ -1680,27 +1707,27 @@ public sealed class VillagerCombatStyleTests : IDisposable
     {
         var game = new GameVillagerCombat();
         // the moves that land: their arsenal, written once
-        Assert.Null(game.Moves(VillagerFightStyle.SwordAndShield, out var sword));
+        Assert.Null(game.Moves(Him, VillagerFightStyle.SwordAndShield, out var sword));
         Assert.Equal(VillagerMoves.Find("swordAndShield")!.Arsenal, sword);
-        Assert.Null(game.Moves(VillagerFightStyle.SwordAndShield, out _));
-        Assert.Null(game.Moves(VillagerFightStyle.Unarmed, out var fists));
-        Assert.Null(game.Moves(VillagerFightStyle.DualDaggers, out var daggers));
+        Assert.Null(game.Moves(Him, VillagerFightStyle.SwordAndShield, out _));
+        Assert.Null(game.Moves(Him, VillagerFightStyle.Unarmed, out var fists));
+        Assert.Null(game.Moves(Him, VillagerFightStyle.DualDaggers, out var daggers));
         Assert.Equal([(sword, "kiln:villager-moves/swordAndShield"), (fists, "kiln:villager-moves/unarmed"),
             (daggers, "kiln:villager-moves/dualDaggers")], _written);
         Assert.Equal(sword, VillagerCombat.StyleArsenal(VillagerFightStyle.SwordAndShield));
         // greatsword and hammer: refused with VillagerMoves' words, nothing written, no arsenal
-        Assert.Equal(VillagerMoves.WhyNot("greatsword"), game.Moves(VillagerFightStyle.Greatsword, out var none));
+        Assert.Equal(VillagerMoves.WhyNot("greatsword"), game.Moves(Him, VillagerFightStyle.Greatsword, out var none));
         Assert.Equal(Guid.Empty, none);
-        Assert.NotNull(game.Moves(VillagerFightStyle.Hammer, out _));
+        Assert.NotNull(game.Moves(Him, VillagerFightStyle.Hammer, out _));
         Assert.Equal(3, _written.Count);
         // the villager graph without the merge: every style is refused with the merge's reason
         VillagerMoves.Reset();
         VillagerMoves.Graph = () => PlayerAnimGraphState.Untouched;
-        Assert.Equal(VillagerMoves.WhyNot("unarmed"), game.Moves(VillagerFightStyle.Unarmed, out _));
+        Assert.Equal(VillagerMoves.WhyNot("unarmed"), game.Moves(Him, VillagerFightStyle.Unarmed, out _));
         // the arsenal writer's refusal is the order's
         VillagerMoves.Graph = () => PlayerAnimGraphState.Merged;
         VillagerMoves.Write = (_, _, _) => throw new ArgumentException("arsenal villager-dualDaggers: no such sequence");
-        Assert.Equal("arsenal villager-dualDaggers: no such sequence", game.Moves(VillagerFightStyle.DualDaggers, out _));
+        Assert.Equal("arsenal villager-dualDaggers: no such sequence", game.Moves(Him, VillagerFightStyle.DualDaggers, out _));
     }
 
     [Fact]
