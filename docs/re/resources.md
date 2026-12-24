@@ -61,6 +61,15 @@ into `entry = values_base + (handle-1)*8`, `offset = u32(entry)`, `size = u32(en
 client KFC). kiln.assets does not re-implement these: it calls the game's own slot functions (SEH-guarded) to decide
 whether a key is resident and to read a resource's bytes.
 
+### A reference the game cannot follow
+
+`ResourceByKey` matches all 24 bytes of the key, type included (above). A reference to a GUID that only another type has
+is therefore a miss like any missing one: the game never reads the other type's bytes through it. What a miss does is up
+to whoever asked. Known: the UI texture cache stops the game on an unknown key (§4) **[dis]**; a model whose material does
+not resolve fails to load (models.md) **[dis]**; an unknown sound starts nothing (audio.md). Other reference fields were
+not traced. kiln.content's boot resource patches (`set` on a reference, 0.2.0-dev.33.32) rest on this: they refuse the
+UI image of another type and warn about the rest.
+
 ## 2. What kiln.assets does for resources **[rt]**
 - **New resource** (`resource_put` without a game key): kiln.assets gives it a synthetic handle (`0x70000000 + n`),
   answers `ResourceByKey` with that handle, `ResourceData` with the mod's bytes, `ResourceKeyOf` with the key, and adds
