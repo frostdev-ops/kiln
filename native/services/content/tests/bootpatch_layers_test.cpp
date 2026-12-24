@@ -22,7 +22,9 @@ int main() {
         asset.resource_put = &layers::put;
         caps.report = [](KilnOwner, KilnStr, uint32_t, uint32_t, KilnStr text) -> KilnResult { row_text = str(text); return KILN_OK; };
         api.build_info = [](KilnBuildInfo* out) -> KilnResult { out->side = process_side; return KILN_OK; };
-        api.service = &service;
+        api.service = [](KilnStr name, uint32_t version) -> const void* {
+            return str(name) == "kiln.internal.assets" ? layers::internal_table() : service(name, version);
+        };
         g_api = &api;
 
         KilnAssetKey key{};
@@ -44,6 +46,8 @@ int main() {
             check(now().value == 42 && now().marks == 7, "the game gets the mod's copy with the patch in it");
             layers::mod_removed();
             check(now().value == vanilla.value && now().marks == vanilla.marks, "the mod removed: the game's own, none of the mod's bytes");
+            check(layers::said("without the changes of a until the next start", "01010101-0101-0101-0101-010101010101"),
+                  "kiln.log names the resource and the mod whose patch went with it");
         }
     } catch (const std::exception& e) {
         std::printf("bootpatch-layers-test: FAIL %s (after %d checks)\n", e.what(), checks);

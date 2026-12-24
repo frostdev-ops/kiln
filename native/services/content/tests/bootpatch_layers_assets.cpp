@@ -44,5 +44,13 @@ void mod_replaces(const KilnAssetKey& key, const void* bytes, size_t len) {
     check(ka::op_resource_put(kModOwner, &key, bytes, len, KILN_ASSET_PUT_OVERRIDE) == KILN_OK, "the mod's override");
 }
 void mod_removed() { ka::op_revert_owner(kModOwner); }
+const void* internal_table() {
+    static KilnAssetsInternalApi t{};
+    t.header = {sizeof t, KILN_ASSETS_INTERNAL_VERSION};
+    t.composed_by = [](const KilnAssetKey* key, KilnStr mods, uint32_t again) { ka::store_composed_by(key, mods, again); };
+    t.serves = [](KilnOwner owner, const KilnAssetKey* key) -> uint32_t { return ka::store_serves(owner, key); };
+    return &t;
+}
+bool said(const char* a, const char* b) { return logged(0, a, b); }
 std::string served(const KilnAssetKey& key) { return by_handle(kHandle) == "<not served>" ? g_game[key_of(key)].bytes : by_handle(kHandle); }
 }  // namespace layers

@@ -14,4 +14,6 @@ KilnResult put(KilnOwner owner, const KilnAssetKey* key, const void* bytes, size
 void mod_replaces(const KilnAssetKey& key, const void* bytes, size_t len);  // a new-SDK mod's whole copy of it
 void mod_removed();
 std::string served(const KilnAssetKey& key);  // the bytes the game gets
+const void* internal_table();                 // kiln.internal.assets: composed_by and serves
+bool said(const char* a, const char* b);      // a kiln.log line of kiln.assets with both
 }  // namespace layers
