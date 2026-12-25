@@ -9,7 +9,10 @@ production = source[source.index('namespace kshroud::original {'):]
 core = (root/'native/core/src/compat.cpp').read_text()
 core_read = core[core.index('bool KILN_CALL original_read('):core.index('const OriginalCodeApi kOriginalCodeTable')]
 api = (root/'native/core/src/api.cpp').read_text()
-lookup = api[api.index('const void* KILN_CALL api_service('):api.index('    // kiln.profile works')] + '    return nullptr;\n}\n'
+# the lookup up to the names that only Kiln's own services may ask for, and what the plugins call
+lookup = api[api.index('const void* lookup_service('):api.index('    if (internal_name(sv(name)) && !services)')] + '    (void)services;\n    return nullptr;\n}\n'
+start = api.index('const void* KILN_CALL api_service(')
+lookup += api[start:api.index('\n', start)] + '\n'
 
 out = Path(os.environ['KILN_OUT'])/'original-runtime'
 out.mkdir(parents=True, exist_ok=True)
