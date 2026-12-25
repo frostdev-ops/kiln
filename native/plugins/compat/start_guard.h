@@ -15,8 +15,11 @@
 
 namespace kcompat {
 
-// The words the state files, the log and the Mods page use.
-inline constexpr const char* kCrashSkippedReason = "skipped, the game may have crashed while it was starting";
+// Why a mod is skipped, in the words the state files, the log and the Mods page use (begin's *skip).
+inline constexpr const char* kCrashedReason = "skipped, the game crashed while it was starting";
+inline constexpr const char* kCutOffReason = "skipped, its start was cut off twice (the game crashed, was closed or was ended)";
+// `reason` is one of them.
+inline bool crash_skipped(const std::string& reason) { return reason == kCrashedReason || reason == kCutOffReason; }
 
 // A script mod's files (its .lua and .json ones, at most 64), for StartGuard: a changed one lets it start again.
 inline std::vector<std::filesystem::path> script_files(const std::filesystem::path& folder) {
@@ -55,8 +58,11 @@ public:
     StartGuard(const StartGuard&) = delete;
     StartGuard& operator=(const StartGuard&) = delete;
 
-    // True: the mod's last start never returned. Do not start it.
-    bool skip() const { return skip_; }
+    // True: do not start the mod. reason(): why, in the words above ("" when it starts).
+    bool skip() const { return skip_ != 0; }
+    const char* reason() const {
+        return !skip_ ? "" : skip_ == KILN_START_SKIPPED_CUT_OFF ? kCutOffReason : kCrashedReason;
+    }
 
 private:
     static KilnStr str(const std::string& s) { return KilnStr{s.data(), s.size()}; }
@@ -93,14 +99,12 @@ private:
         m.name = str(name);
         m.files = list.data();
         m.file_count = static_cast<uint32_t>(list.size());
-        uint32_t skip = 0;
-        if (api_->begin(&m, &ticket_, &skip) != KILN_OK) ticket_ = 0;
-        skip_ = skip != 0;
+        if (api_->begin(&m, &ticket_, &skip_) != KILN_OK) ticket_ = 0, skip_ = 0;
     }
 
     const KilnStartGuardApi* api_ = nullptr;
     uint64_t ticket_ = 0;
-    bool skip_ = false;
+    uint32_t skip_ = 0;
 };
 
 }  // namespace kcompat

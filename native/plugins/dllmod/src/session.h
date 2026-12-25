@@ -49,16 +49,16 @@ struct Mod {
     std::string reason;
     Values settings;            // what Configure was given
     std::string settings_from;  // where those values came from
-    bool crash_skipped = false;  // the crash guard: its last start never returned (status "skipped")
+    bool crash_skipped = false;  // the crash guard skips it (status "skipped")
 };
 
 // Where a mod's settings come from when a world starts: false with the reason when they cannot be used.
 using SettingsSource = std::function<bool(const Mod& mod, const std::string& world_id, Values* values, std::string* from,
                                           std::string* error)>;
-// The crash guard around one package's load and start (kiln.start_guard; plugin.cpp): *skip true when its last start
-// never returned, else the start is written down while the returned object lives. Unset: no guard.
+// The crash guard around one package's load and start (kiln.start_guard; plugin.cpp): *skipped says why it must not start,
+// else the start is written down while the returned object lives. Unset: no guard.
 using StartMark = std::function<std::shared_ptr<void>(const std::string& id, const std::string& name,
-                                                      const std::filesystem::path& dll, bool* skip)>;
+                                                      const std::filesystem::path& dll, std::string* skipped)>;
 // A log line: level (1 error .. 5 trace, as KILN_LOG_*), the mod's id (empty for the host's own lines) and the text.
 using LogSink = std::function<void(int level, const std::string& mod, const std::string& text)>;
 

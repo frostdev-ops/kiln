@@ -441,7 +441,7 @@ void check_and_load() {
             continue;
         }
         // Kiln's crash guard: written down until the DLL is loaded and its instance made (Load and the first Activate
-        // below have their own); a mod one of these never returned for is not loaded
+        // below have their own); a mod it skips is not loaded
         const kcompat::StartGuard guard(H, "shroudtopia", c.id, c.id, {c.dll});
         if (guard.skip()) {
             auto m = std::make_unique<Loaded>();
@@ -450,7 +450,7 @@ void check_and_load() {
             m->id = c.id;
             m->name = c.id;
             m->status = "skipped";
-            m->reason = kcompat::kCrashSkippedReason;
+            m->reason = guard.reason();
             loader_log(KILN_LOG_WARN, c.id + " (" + path_utf8(c.dll) + "): " + m->reason);
             std::lock_guard lock(g_mu);
             g_seen.insert(key);

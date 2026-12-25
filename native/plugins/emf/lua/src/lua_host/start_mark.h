@@ -13,8 +13,8 @@ namespace emf::lua {
 struct StartMarkApi {
     uint32_t size;
     uint32_t version;  // 1
-    // 1: load the script; its start is written down until end(*ticket). 0: its last load never returned, do not load it.
-    int (*begin)(const char* id, const wchar_t* folder, uint64_t* ticket);
+    // Null: load the script; its start is written down until end(*ticket). Else why it is not loaded (a constant text).
+    const char* (*begin)(const char* id, const wchar_t* folder, uint64_t* ticket);
     void (*end)(uint64_t ticket);
 };
 
@@ -24,19 +24,19 @@ inline std::atomic<const StartMarkApi*> g_start_mark{nullptr};
 class ScriptStartMark {
 public:
     ScriptStartMark(const char* id, const wchar_t* folder) : api_(g_start_mark.load(std::memory_order_acquire)) {
-        if (api_) skip_ = api_->begin(id, folder, &ticket_) == 0;
+        if (api_) skipped_ = api_->begin(id, folder, &ticket_);
     }
     ~ScriptStartMark() {
         if (api_ && ticket_) api_->end(ticket_);
     }
     ScriptStartMark(const ScriptStartMark&) = delete;
     ScriptStartMark& operator=(const ScriptStartMark&) = delete;
-    bool skip() const { return skip_; }
+    const char* skipped() const { return skipped_; }  // null: load it
 
 private:
     const StartMarkApi* api_;
     uint64_t ticket_ = 0;
-    bool skip_ = false;
+    const char* skipped_ = nullptr;
 };
 
 }  // namespace emf::lua

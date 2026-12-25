@@ -500,11 +500,11 @@ void KILN_CALL on_ready(void*) {
             Log("%s %s: %s", e.name.c_str(), e.version.c_str(), e.reason.c_str());
             continue;
         }
-        // Kiln's crash guard: written down until this mod's GreeneyeModInit returns; a mod it never returned for waits
+        // Kiln's crash guard: written down until this mod's GreeneyeModStart returns; a mod it skips is not started
         const kcompat::StartGuard guard(H, "greeneye", e.id, e.name, {e.dll});
         if (guard.skip()) {
             e.status = "skipped";
-            e.reason = kcompat::kCrashSkippedReason;
+            e.reason = guard.reason();
             Log("%s %s: %s", e.name.c_str(), e.version.c_str(), e.reason.c_str());
             continue;
         }

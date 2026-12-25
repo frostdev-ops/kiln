@@ -372,15 +372,15 @@ DWORD WINAPI worker(void*) {
                 if (pending->status.load() == KILN_FLAME_PENDING) mark_aside(*pending);
             break;
         }
-        // Kiln's crash guard: written down until this mod's start returns; a mod it never returned for is not started
+        // Kiln's crash guard: written down until this mod's start returns; a mod it skips is not started
         const kcompat::StartGuard guard(H, "flame", m.id, m.name, {m.dll});
         if (guard.skip()) {
             {
                 std::lock_guard lock(g_mu);
-                m.reason = kcompat::kCrashSkippedReason;
+                m.reason = guard.reason();
             }
             m.status = KILN_FLAME_SKIPPED;
-            H.mod_log(KILN_LOG_WARN, m.id, m.name + " " + m.version + ": " + kcompat::kCrashSkippedReason);
+            H.mod_log(KILN_LOG_WARN, m.id, m.name + " " + m.version + ": " + guard.reason());
             continue;
         }
         const auto t0 = std::chrono::steady_clock::now();

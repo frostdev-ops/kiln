@@ -1060,9 +1060,9 @@ std::mutex g_script_marks_mutex;
 std::map<uint64_t, std::unique_ptr<kcompat::StartGuard>> g_script_marks;
 uint64_t g_script_mark_next = 0;
 
-int script_mark_begin(const char* id, const wchar_t* folder, uint64_t* ticket) {
+const char* script_mark_begin(const char* id, const wchar_t* folder, uint64_t* ticket) {
     *ticket = 0;
-    if (!id || !folder) return 1;
+    if (!id || !folder) return nullptr;
     try {
         auto guard = std::make_unique<kcompat::StartGuard>(kcompat::Host{g_api, g_owner, "emf"}, "emf", id, id,
                                                           kcompat::script_files(folder));
@@ -1072,21 +1072,21 @@ int script_mark_begin(const char* id, const wchar_t* folder, uint64_t* ticket) {
             if (Mod* m = find_mod(id)) {
                 if (skip) {
                     m->state = "skipped";
-                    m->reason = kcompat::kCrashSkippedReason;
-                } else if (m->reason == kcompat::kCrashSkippedReason) {
+                    m->reason = guard->reason();
+                } else if (kcompat::crash_skipped(m->reason)) {
                     m->state.clear();
                     m->reason.clear();
                 }
             }
         }
-        if (skip) return 0;
+        if (skip) return guard->reason();
         std::lock_guard lock(g_script_marks_mutex);
         *ticket = ++g_script_mark_next;
         g_script_marks.emplace(*ticket, std::move(guard));
     } catch (const std::exception&) {
         // no memory, or a folder that cannot be listed: the script loads without a mark
     }
-    return 1;
+    return nullptr;
 }
 
 void script_mark_end(uint64_t ticket) {
@@ -1132,13 +1132,13 @@ void load_mods(const EmfApi* table) {
             mod_logf(m, KILN_LOG_WARN, "not loaded: %s", why.c_str());
             continue;
         }
-        // Kiln's crash guard: written down until this mod's load returns; a mod it never returned for is not loaded
+        // Kiln's crash guard: written down until this mod's load returns; a mod it skips is not loaded
         const kcompat::StartGuard guard(kcompat::Host{g_api, g_owner, "emf"}, "emf", m->id, m->name.empty() ? m->id : m->name,
                                         {m->dll}, m == bundled ? KILN_START_HOSTS : 0);
         if (guard.skip()) {
             m->status = EMF_MOD_REJECTED;
             m->state = "skipped";
-            m->reason = kcompat::kCrashSkippedReason;
+            m->reason = guard.reason();
             mod_logf(m, KILN_LOG_WARN, "%s %s: %s", m->id.c_str(), m->version.c_str(), m->reason.c_str());
             continue;
         }

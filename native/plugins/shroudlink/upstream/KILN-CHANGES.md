@@ -35,8 +35,8 @@ Crash guard (1.0.0, marked `kiln:`):
 
 | File | Change |
 |---|---|
-| `server/src/kiln.rs` | `StartMark`: one DLL's start written down in Kiln's `kiln.start_guard` (kind `shroudlink`, id the file stem); without the service every DLL loads. |
-| `server/src/plugins.rs` | a `StartMark` around each load, at startup and on hot reload; a DLL whose last start never returned is listed as skipped. |
+| `server/src/kiln.rs` | `StartMark`: one DLL's start written down in Kiln's `kiln.start_guard` (kind `shroudlink`, id the file stem, with the folder's name before it when two DLLs share one); without the service every DLL loads. |
+| `server/src/plugins.rs` | a `StartMark` around each load, at startup and on hot reload; a DLL the crash guard skips is listed as skipped, with the reason. |
 
 Own loader and drop-ins (dev.22, marked `kiln:`):
 

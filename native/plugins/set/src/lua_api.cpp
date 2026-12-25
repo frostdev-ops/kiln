@@ -2336,12 +2336,12 @@ void loadMods(lua_State* L) {
             report(name, "failed", "needs Shrouded Engine Tweaks " + info.needs + ", this is " RUNTIME_VERSION, info);
             continue;
         }
-        bool skip = false;  // the crash guard: written down until this mod's init.lua returns
+        std::string skipped;  // the crash guard: written down until this mod's init.lua returns
         const std::shared_ptr<void> mark =
-            gStartMark ? gStartMark(name, pathOf(gModsDir) / pathOf(name), &skip) : nullptr;
-        if (skip) {
-            gSink((LV_WARN "Mod Skipped: " + name + " (" + rt::kCrashSkipped + ")").c_str());
-            report(name, "skipped", rt::kCrashSkipped, info);
+            gStartMark ? gStartMark(name, pathOf(gModsDir) / pathOf(name), &skipped) : nullptr;
+        if (!skipped.empty()) {
+            gSink((LV_WARN "Mod Skipped: " + name + " (" + skipped + ")").c_str());
+            report(name, "skipped", skipped, info);
             continue;
         }
         bool ok = loadText(L, modFolder(name), "init.lua", ("@" + name + "/init.lua").c_str());

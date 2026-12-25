@@ -359,15 +359,16 @@ pub fn load_from(roots: Vec<PathBuf>, shadow: PathBuf) {
         }
     }
     let mut loader = Loader { roots, shadow, sources: Vec::new(), copies: 0, checked: Instant::now() };
-    for path in loader.dlls() {
+    let all = loader.dlls();
+    for path in all.iter().cloned() {
         let stamp = modified(&path);
         // kiln: Kiln's crash guard, written down until this DLL's load and on_load return
         #[cfg(feature = "kiln")]
-        let mark = crate::kiln::StartMark::new(&path);
+        let mark = crate::kiln::StartMark::new(&path, &all);
         #[cfg(feature = "kiln")]
-        if mark.skip {
-            log!("shroudlink: {}: {}", path.display(), crate::kiln::CRASH_SKIPPED);
-            outcome(&path, Err(crate::kiln::CRASH_SKIPPED.to_string()));
+        if let Some(why) = mark.skipped {
+            log!("shroudlink: {}: {why}", path.display());
+            outcome(&path, Err(why.to_string()));
             loader.sources.push(Source { path, modified: stamp });
             continue;
         }
@@ -395,7 +396,8 @@ pub fn reload_changed(host: &mut Host) {
         return;
     }
     loader.checked = Instant::now();
-    for path in loader.dlls() {
+    let all = loader.dlls();
+    for path in all.iter().cloned() {
         let stamp = modified(&path);
         let known = loader.sources.iter().position(|s| s.path == path);
         if known.is_some_and(|i| loader.sources[i].modified == stamp) {
@@ -403,11 +405,11 @@ pub fn reload_changed(host: &mut Host) {
         }
         // kiln: a new or changed DLL's start is written down as the first load's is
         #[cfg(feature = "kiln")]
-        let mark = crate::kiln::StartMark::new(&path);
+        let mark = crate::kiln::StartMark::new(&path, &all);
         #[cfg(feature = "kiln")]
-        if mark.skip {
-            log!("shroudlink: {}: {}", path.display(), crate::kiln::CRASH_SKIPPED);
-            outcome(&path, Err(crate::kiln::CRASH_SKIPPED.to_string()));
+        if let Some(why) = mark.skipped {
+            log!("shroudlink: {}: {why}", path.display());
+            outcome(&path, Err(why.to_string()));
             match known {
                 Some(i) => loader.sources[i].modified = stamp,
                 None => loader.sources.push(Source { path, modified: stamp }),

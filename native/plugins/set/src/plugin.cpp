@@ -165,9 +165,9 @@ void write_state(const std::string& status, const std::string& reason, const std
 }
 
 // rt::setStartMark: Kiln's crash guard around one mod's init.lua.
-std::shared_ptr<void> mark_start(const std::string& name, const std::filesystem::path& folder, bool* skip) {
+std::shared_ptr<void> mark_start(const std::string& name, const std::filesystem::path& folder, std::string* skipped) {
     auto mark = std::make_shared<kcompat::StartGuard>(g_api, "set", name, name, kcompat::script_files(folder));
-    *skip = mark->skip();
+    *skipped = mark->reason();
     return mark;
 }
 
@@ -178,7 +178,7 @@ void on_mods_reported() {
     // game runs and loaded by reload() puts it there then; at start on_ready already did). A load that found none (every
     // SET mod removed while the game ran) takes it out again, as the next start would.
     if (std::any_of(mods.begin(), mods.end(), [](const auto& m) {
-            return m.status == "loaded" || m.status == "failed" || m.reason == rt::kCrashSkipped;
+            return m.status == "loaded" || m.status == "failed" || kcompat::crash_skipped(m.reason);
         }))
         setui::modsInstalled();
     else

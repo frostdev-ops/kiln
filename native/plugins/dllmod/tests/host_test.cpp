@@ -185,22 +185,24 @@ int main(int argc, char** argv) {
         CHECK(!s.start_world(kWorld, &why) && why.find("does not export EnshroudedModInitialize") != std::string::npos);
         CHECK(!s.resident());
     } else if (scenario == "crash-skipped") {
-        // the crash guard: a package whose last start never returned keeps the world closed until Try again
+        // the crash guard: a package it skips keeps the world closed until Try again, and the refusal says why
         Session s;
         make(s, {package("good", "dllmod_test_plain.dll", "good.dll", kPlain),
                  package("crasher", "dllmod_test_settings.dll", "crasher.dll", kWithSettings)});
         std::set<std::string> skipped{"crasher"}, open;
         size_t most_open = 0;
-        s.mark_start = [&](const std::string& id, const std::string&, const fs::path&, bool* skip) -> std::shared_ptr<void> {
-            *skip = skipped.count(id) > 0;
-            if (*skip) return nullptr;
+        s.mark_start = [&](const std::string& id, const std::string&, const fs::path&, std::string* why_not) -> std::shared_ptr<void> {
+            if (skipped.count(id)) {
+                *why_not = "skipped, a reason";
+                return nullptr;
+            }
             open.insert(id);
             most_open = std::max(most_open, open.size());
             return std::shared_ptr<void>(&open, [&open, id](void*) { open.erase(id); });
         };
-        CHECK(!s.start_world(kWorld, &why) && why.find("may have crashed while it was starting") != std::string::npos);
+        CHECK(!s.start_world(kWorld, &why) && why.find("skipped, a reason") != std::string::npos);
         CHECK(why.find("Try again") != std::string::npos);
-        CHECK(s.mods[1].status == "skipped" && s.mods[1].crash_skipped);
+        CHECK(s.mods[1].status == "skipped" && s.mods[1].crash_skipped && s.mods[1].reason == "skipped, a reason");
         CHECK(!s.resident() && report(s.mods[0]) == "<not loaded>");  // not one mod ran
         CHECK(!s.start_world(kWorld, &why));                          // and the next world start is refused too
         skipped.clear();                                              // Try again
