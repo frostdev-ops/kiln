@@ -1,5 +1,5 @@
-# The native host suites: every tests/**/*_test.sh, tests/run.sh and test-*.sh below native/, one step each. Tier nightly until
-# they are part of the full check. Not here: scripts with the line "# kiln-suite: off (why)"; another suite runs them, or
+# The native host suites: every tests/**/*_test.sh, tests/run.sh and test-*.sh below native/, one step each.
+# Not here: scripts with the line "# kiln-suite: off (why)"; another suite runs them, or
 # not-a-check.toml says what they need. The *_sigdb_test.py files beside them are run by the suites that name them.
 # All of them are compiled by g++ 16 through tools/pipe/cc.py (pipeline/run/host-compilers.sh): the suites always run, and of what they compile
 # only what changed is compiled again. A suite that exits with 77 says why it cannot run here, and `pipe status` lists it.
@@ -67,7 +67,7 @@ cores    = 2
 ram_gb   = 6
 limit_s  = 2700
 est_s    = 40
-tier     = "nightly"
+tier     = "full"
 class    = "pure"
 owner    = "framework"
 protects = "the native services, run on the host without a game"
@@ -110,7 +110,7 @@ cores    = 2
 ram_gb   = 6
 limit_s  = 2700
 est_s    = 60
-tier     = "nightly"
+tier     = "full"
 class    = "pure"
 owner    = "framework"
 protects = "the native services, and that they agree with the tools and C# beside them"
@@ -144,7 +144,7 @@ cores    = 16          # for compiling: nothing else runs beside it
 ram_gb   = 8
 limit_s  = 2700
 est_s    = 20
-tier     = "nightly"
+tier     = "full"
 class    = "timing"
 owner    = "framework"
 protects = "that nothing of the native services makes a frame or a tick long"
@@ -194,7 +194,7 @@ cores    = 2
 ram_gb   = 4
 limit_s  = 900
 est_s    = 20
-tier     = "nightly"
+tier     = "full"
 class    = "pure"
 owner    = "framework"
 protects = "the native services, run on the host without a game"
@@ -218,7 +218,7 @@ run      = "pipeline/run/python-test.py {path}"
 src      = ["native/**", "schema/**", "sigdb/**", "tools/kfc/**", "tools/sigport/**", "tools/typegen/**"]
 limit_s  = 300
 est_s    = 2
-tier     = "nightly"
+tier     = "full"
 class    = "pure"
 owner    = "framework"
 protects = "that the native services use the signatures and offsets that sigdb declares"

@@ -16,15 +16,29 @@ if [[ ${words[0]} == test ]]; then
     ((PIPESTATUS[0])) && ! grep -q "lock file" "$TMPDIR/fetch" && infra "the crates could not be fetched"
   done
 fi
-bad=()
+bad=() said=()
 for args in "$@"; do
   read -ra argv <<<"$args"
   echo "== cargo ${words[0]} $args"
-  pipeline/run/cargo.sh cargo "${words[@]}" "${argv[@]}" || bad+=("cargo ${words[*]} $args")
+  said+=("$TMPDIR/said.${#said[@]}")
+  pipeline/run/cargo.sh cargo "${words[@]}" "${argv[@]}" 2>&1 | tee "${said[-1]}"
+  ((PIPESTATUS[0])) && bad+=("cargo ${words[*]} $args")
 done
-((${#bad[@]})) || exit 0
-python3 - "$PIPE_REPORT" "${bad[@]}" <<'PY'
-import json, sys
-json.dump({"message": f"red: {'; '.join(sys.argv[2:])}", "findings": [{"message": x} for x in sys.argv[2:]]}, open(sys.argv[1], "w", encoding="utf-8"))
+# What was red stands above what the later commands say: the names go into the report, and the tests' own words come once more at the end
+python3 -IS - "$PIPE_REPORT" "${#bad[@]}" "${bad[@]}" "${said[@]}" <<'PY'
+import collections, json, re, sys
+report, n = sys.argv[1], int(sys.argv[2])
+bad, text = sys.argv[3:3 + n], "".join(open(f, encoding="utf-8", errors="replace").read() for f in sys.argv[3 + n:])
+red = list(dict.fromkeys(x for names in re.findall(r"^failures:\n((?:    \S.*\n)+)", text, re.M) for x in re.findall(r"^    (.+)$", names, re.M)))
+counts = [sum(map(int, x)) for x in zip(*re.findall(r"^test result: \S+ (\d+) passed; (\d+) failed; (\d+) ignored;", text, re.M))]
+out = {"findings": [{"test": x, "message": f"red: {x}"} for x in red] + [{"message": x} for x in bad]}
+if counts:
+    why = collections.Counter(x or "ignored, no reason given" for x in re.findall(r"^test .+ \.\.\. ignored(?:, (.+))?$", text, re.M))
+    out["tests"] = {"run": counts[0] + counts[1], "skipped": counts[2], **({"why": why} if why else {})}
+if bad:
+    out["message"] = f"red: {', '.join(red[:8])}{f' and {len(red) - 8} more' if len(red) > 8 else ''}" if red else f"red: {'; '.join(bad)}"
+    for x in re.findall(r"^failures:\n\n(---- .*?)^failures:$", text, re.M | re.S):
+        print(x[-6000:])
+json.dump(out, open(report, "w", encoding="utf-8"))
 PY
-exit 1
+((${#bad[@]} == 0))

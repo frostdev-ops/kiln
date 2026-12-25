@@ -1,5 +1,4 @@
 # The launcher and the other TypeScript. pipeline/run/launcher.sh installs the packages of the lock file into a copy of the sources.
-# Tier nightly until they are part of the full check: "touched" then means that launcher/** changed.
 schema = 1
 
 [check.launcher-unit]
@@ -15,13 +14,14 @@ cores    = 4
 ram_gb   = 6
 limit_s  = 900
 est_s    = 60
-tier     = "nightly"
+tier     = "full"
 class    = "pure"
 owner    = "launcher"
 protects = "the launcher's logic"
 why      = "the launcher's unit tests"
 
 [check.launcher-specs]
+# Tier nightly: 110 of the 200 files were run as checks, all green; the others not yet. Meant for "touched", once all are.
 discover = ["launcher/tests/**/*.spec.ts"]
 run      = "pipeline/run/launcher-spec.sh {path}"
 src      = ["pipeline/run/launcher.sh", "launcher/**", "!launcher/tests/**/*.spec.ts", "branding/logo/**", "schema/**",
@@ -45,7 +45,7 @@ needs    = ["bun", "node"]
 cache    = ["bun"]
 ram_gb   = 6
 est_s    = 60
-tier     = "nightly"
+tier     = "full"
 class    = "pure"
 owner    = "launcher"
 protects = "that the launcher builds"
@@ -57,7 +57,7 @@ src      = ["launcher/**", "schema/**", "mods/**/kiln.mod.json"]
 needs    = ["bun"]
 cache    = ["bun"]
 est_s    = 20
-tier     = "nightly"
+tier     = "full"
 class    = "pure"
 owner    = "launcher"
 protects = "that launcher and schemas mean the same files"
@@ -69,7 +69,7 @@ src      = ["launcher/**"]
 needs    = ["bun"]
 cache    = ["bun"]
 est_s    = 20
-tier     = "nightly"
+tier     = "full"
 class    = "pure"
 owner    = "launcher"
 protects = "that every language has every text"
@@ -83,7 +83,7 @@ src      = ["launcher/package.json", "launcher/bun.lock", "schema/**", "mods/**"
 needs    = ["bun", "node", "git"]
 cache    = ["bun"]
 est_s    = 15
-tier     = "nightly"
+tier     = "full"
 class    = "pure"
 owner    = "framework"
 protects = "that a schema takes what is right and refuses what is wrong"
@@ -107,7 +107,7 @@ covers   = ["services/asset-api/test/*.test.ts"]
 needs    = ["bun"]
 cache    = ["bun"]
 est_s    = 10
-tier     = "nightly"
+tier     = "full"
 class    = "pure"
 owner    = "site"
 protects = "item pictures and names for the site"
@@ -122,7 +122,7 @@ covers   = ["tools/vscode/test/unit/*.test.ts"]
 needs    = ["node", "npm"]
 cache    = ["npm"]
 est_s    = 60
-tier     = "nightly"
+tier     = "full"
 class    = "pure"
 owner    = "tools"
 protects = "the editor extension"
