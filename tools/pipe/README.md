@@ -165,6 +165,7 @@ The second run of a red step sees the whole repository. Green there and red agai
 input is missing in `src`: `BROKEN`. Green both times: `UNSURE`. Red again: `FAIL`.
 A red try is never forgotten: red and then `UNSURE` or `INFRA` is `FAIL`, and it counts after the run was stopped or killed too. A new run that
 is green where the last result for the same inputs was red is `PASS`, with "red before with the same inputs" among its findings and in `status`.
+What somebody accepted counts as passed; `status` lists it, and the check's PASS line names the step, the reason and the person.
 A red step whose name begins with `gate-` stops the run, unless `--keep-going`.
 
 ### The store and a run
