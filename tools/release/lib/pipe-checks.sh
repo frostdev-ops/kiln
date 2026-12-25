@@ -23,27 +23,65 @@ pipe_checks_refused() {
   fi
 }
 
+# in this release's own work folder: a run holds a copy of the release's files (about 2 GB) until it ends
+pipe_env() {
+  export PIPE_STORE=$work/pipe/store PIPE_RUNS=$work/pipe/runs KILN_BUILD_HOME=$HOME
+  export KILN_SECRET_FILES=$key.password:$key:${KILN_AUTHENTICODE_ENV:-$HOME/.config/kiln-release/authenticode.env}:$HOME/.config/kiln-release/nexus.env
+}
+pipe_run() (   # TARGET ARG...
+  pipe_env
+  cd "$repo" && exec tools/pipe/pipe run "$1" --here "${@:2}"
+)
+# once per machine; a release on a rented machine gets the images from the one that starts it. Without them two checks say so.
+pipe_images() {
+  "$here/linux-build/start-image.sh" >>"$log" 2>&1 || note "the images of the start test are not here and cannot be built (see $log)"
+}
+
+# With the word files too, release.sh calls this once its stages are planned: a run beside the build, whose checks begin when the stages
+# they need are listed (lib/early-files.sh). It has half the machine until the last list, and the lowest priority. pipe_checks waits for it.
+pipe_checks_early() {
+  [[ -z $(pipe_checks_refused) ]] || return 0   # pipe_checks says why
+  early_since=$(date +%s.%N)
+  (
+    pipe_images
+    renice -n 19 "$BASHPID" >/dev/null
+    pipe_run release-checks --input "release=$early_dir/release" --stages "$early_dir/lists" --early-cores $((($(nproc) + 1) / 2)) \
+      --ram-gb $(($(sed -n 's/^MemTotal: *\([0-9]*\) kB/\1/p' /proc/meminfo) / 2097152))
+  ) >"$early_dir/checks.txt" 2>&1 &
+  early_pid=$!
+  note "checks: they begin when their files are finished, beside the build (log: $early_dir/checks.txt)"
+}
+# The end of that run in early_rc. Fails when its answer is none about the files: the checks run on the finished folder then.
+pipe_checks_wait() {
+  early_rc=0
+  if early_failed; then end_tree "$early_pid"; fi
+  wait "$early_pid" || early_rc=$?
+  early_pid=""
+  early_failed && return 1
+  ((early_rc <= 2)) || { note "the checks beside the build ended with $early_rc (see $early_dir/checks.txt): they run again, on the finished folder"; return 1; }
+}
+
 pipe_checks() {
-  local why rc since target
+  local why rc since target early=0
   why=$(pipe_checks_refused)
   if [[ -n $why ]]; then
     note "the checks run one after another, not in tools/pipe: $why"
+    [[ -z ${early_pid:-} ]] || { end_tree "$early_pid"; early_pid=""; }
     # shellcheck source=../checks.sh
     source "$here/checks.sh"
     run_checks
     return
   fi
   rm -rf "$work/checks" && mkdir -p "$work/checks"
-  # in this release's own work folder: a run holds a copy of the release's files (about 2 GB) until it ends
-  local -x PIPE_STORE=$work/pipe/store PIPE_RUNS=$work/pipe/runs KILN_BUILD_HOME=$HOME
-  local -x KILN_SECRET_FILES=$key.password:$key:${KILN_AUTHENTICODE_ENV:-$HOME/.config/kiln-release/authenticode.env}:$HOME/.config/kiln-release/nexus.env
-  # once per machine; a release on a rented machine gets the images from the one that starts it. Without them two checks say so.
-  "$here/linux-build/start-image.sh" >>"$log" 2>&1 || note "the images of the start test are not here and cannot be built (see $log)"
+  if [[ -n ${early_pid:-} ]] && pipe_checks_wait; then early=1; else pipe_images; fi
   for target in release-checks ${rpm:+check-rpm}; do
     rc=0 since=$(date +%s.%N)
-    (cd "$repo" && tools/pipe/pipe run "$target" --here --input "release=$out") >"$work/checks/$target.txt" 2>&1 || rc=$?
+    if ((early)) && [[ $target == release-checks ]]; then
+      rc=$early_rc since=$early_since
+      cp "$early_dir/checks.txt" "$work/checks/$target.txt"
+    else pipe_run "$target" --input "release=$out" >"$work/checks/$target.txt" 2>&1 || rc=$?; fi
     sed 's/^/  | /' "$work/checks/$target.txt" >>"$log" || true # it is there for people; the lines below come from the run's own files
-    if python3 -I "$lib/pipe_checks.py" "$repo/tools/pipe" "$target" "$rc" "$since" "$work/checks" "$log" >>"$log" 2>&1; then
+    if (pipe_env; python3 -I "$lib/pipe_checks.py" "$repo/tools/pipe" "$target" "$rc" "$since" "$work/checks" "$log") >>"$log" 2>&1; then
       mapfile -t -O "${#results[@]}" results <"$work/checks/$target.results"
     else results+=("FAIL  $target gave no results: tools/pipe ended with $rc (see $log)"); fi
   done

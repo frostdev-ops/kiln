@@ -319,9 +319,9 @@ end_tree() {
   kill -9 "${all[@]}" 2>/dev/null || true
 }
 cleanup_release() {
-  # the jobs that work beside the run (kiln-win1's builds, the Windows launchers, the SDK, the gates), when it stops before
+  # the jobs that work beside the run (kiln-win1's builds, the Windows launchers, the SDK, the gates, the early checks), when it stops before
   # they are collected
-  end_tree ${remote_pid:-} ${native_pid:-} ${win_pid:-} ${sdk_pid:-} ${gates_pid:-}
+  end_tree ${remote_pid:-} ${native_pid:-} ${win_pid:-} ${sdk_pid:-} ${gates_pid:-} ${early_pid:-}
   rm -rf -- "$work/appimage-root"
 }
 trap cleanup_release EXIT
@@ -922,6 +922,7 @@ stage_run() {
     return 0
   fi
   printf '\n== %s: reused, built from %s (%ss)\n' "$1" "${plan_from[$1]:0:7}" $(($(date +%s) - t0)) | tee -a "$log"
+  early_stage "$1"
   return 1
 }
 # stage_done NAME [--data K=V]... [--] OUTPUT...: the stage finished; its outputs (files, folders) are what it made
@@ -930,7 +931,22 @@ stage_done() {
   resume_py done --work "$work" --stage "$st" --commit "$full" --key "$stamps/key" "${stage_keys[@]}" "$@" \
     || die "cannot stamp $st (lib/resume.py)"
   [[ $cur_stage != "$st" ]] || cur_stage=""
+  early_stage "$st"
 }
+# KILN_PIPE_STAGES with the word files: a stage's files are given out when it is done, to the PC and to the checks
+early_pid=""
+early_stage() { :; }
+if [[ " ${KILN_PIPE_STAGES:-} " == *" files "* ]]; then
+  # shellcheck source=lib/early-files.sh
+  source "$lib/early-files.sh"
+  early_begin
+  early_stage export
+  if ((checks)) && [[ " $KILN_PIPE_STAGES " == *" checks "* && ${plan[checks]:-run} == run ]]; then
+    # shellcheck source=lib/pipe-checks.sh
+    source "$lib/pipe-checks.sh"
+    pipe_checks_early
+  fi
+fi
 
 # ---------------------------------------------------------------- sample mods: projects, output folders, kiln-win1
 # The sample projects zipped from their output folders (a sample on Kiln.Sdk packs itself, below) and each one's
@@ -1468,6 +1484,7 @@ for c in "${!older[@]}"; do
   built_from="$built_from; its stages ${older[$c]} as built at $c, since none of their inputs changed"
 done
 gates_seen wait   # no folder, and nothing signed for the updater, without them
+early_stage preflight
 if stage_run folder; then
 step "assemble $out"
 # the folder is made whole: whatever a run before left in it goes

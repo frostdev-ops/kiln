@@ -14,7 +14,8 @@ The keys are used here only and never sent. What is signed is a closed list, by 
 Each file is signed a fixed number of times per run, a runtime file once whatever stage folder it is in. The names are judged
 before a byte is fetched, and what is checked and signed is the copy here. A file has to be a PE file. The updater key signs two
 files, once each per run, whose names this side makes itself: an AppImage, and a setup only when it is byte for byte a setup
-that this run signed. Nothing is signed while another job runs on the machine: serve holds every slot of it (jobs that run
+that this run signed. A file that came early (CONFIG's "early", lib/early_files.py) is not fetched again when it is the one the
+machine asks for, by its SHA-256. Nothing is signed while another job runs on the machine: serve holds every slot of it (jobs that run
 there are waited for, never stopped). Everything signed is a line in the log.
 serve ends with 0; with 3 when it refused something (the build cannot be good then); with 1 when it had to give up."""
 import collections, fcntl, hashlib, io, json, os, re, shlex, shutil, struct, subprocess, sys, time, zipfile
@@ -324,7 +325,7 @@ class Relay:
     def judge(self, i, d):
         """(kind, names, why not). What is signed is in d/files/N or d/sig then."""
         req = f"{self.c['relay']}/req/{i}"
-        self.m.fetch(req, ["kind", "paths"], d, 1 << 20)
+        self.m.fetch(req, ["kind", "paths", "sha256"], d, 1 << 20)
         kind = open(os.path.join(d, "kind")).read().strip()
         paths = open(os.path.join(d, "paths")).read().split("\n")[:-1]
         names = [os.path.basename(p) for p in paths]
@@ -379,9 +380,19 @@ class Relay:
 
     def updater_sign(self, d, p, sub):
         c, name = self.c, os.path.basename(p)
-        self.m.fetch(os.path.dirname(p), [name], d, PE_MAX)
-        local = os.path.join(d, name)
-        data = open(local, "rb").read()
+        local, here = os.path.join(d, name), os.path.join(c["out"], sub, name)
+        data = b""
+        if c.get("early") and os.path.isfile(here):
+            data = open(here, "rb").read()
+            asked = os.path.join(d, "sha256")
+            if os.path.isfile(asked) and open(asked).read().strip() == sha(data):
+                with open(local, "wb") as f:   # what is signed is this copy, whatever happens to the file meanwhile
+                    f.write(data)
+            else:
+                data = b""
+        if not data:
+            self.m.fetch(os.path.dirname(p), [name], d, PE_MAX)
+            data = open(local, "rb").read()
         why = self.pol.check_updater(sub, p, data)
         if why:
             return why
@@ -392,6 +403,8 @@ class Relay:
             return f"{p}: the updater key did not sign it"
         self.record(path=p, updater=sha(data))
         os.rename(local + ".sig", os.path.join(d, "sig"))
+        if c.get("early"):   # the folder is lib/early_files.py's then
+            return ""
         keep = os.path.join(c["out"], sub)  # the folder's fetch then finds these big files here
         os.makedirs(keep, exist_ok=True)
         shutil.move(local, os.path.join(keep, name))
