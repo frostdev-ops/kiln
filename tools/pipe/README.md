@@ -8,7 +8,7 @@ catalogue file and later part of the pipeline builds on. Tests hold it: `pipe ru
 ```
 pipe plan   TARGET              what would run and why, forecast, everything missing; builds and changes nothing
 pipe run    TARGET [--here] [--fresh] [--keep-going] [--only STEP]     the same command again resumes
-pipe status [RUN] [--json]      the answer in the first line; red steps, what runs, what waits
+pipe status [RUN] [--json]      the answer in the first line; red steps, what runs, what waits. --checks: only the line of every check
 pipe why    STEP [RUN]          key, inputs, and which input changed since the last result
 pipe log    STEP [RUN]
 pipe accept STEP --reason "…"   a person decides an UNSURE step of the last run
@@ -70,12 +70,12 @@ Both tables take the same fields. An unknown field, table or option ends the com
 | Field | Meaning | If left out |
 |---|---|---|
 | `run` | script in the repository (executable file) and its arguments; `{name} {path} {dir} {shard}` with `discover` | must be there |
-| `why` | one line: what it makes or proves. For a check it is the text of its PASS/FAIL line | must be there |
+| `why` | one line: what it makes or proves. For a check it is the text of its PASS/FAIL line. `{NAME:x-*.zip}` = what the one `*` stands for in the one file of that input folder (a release's version, for example) | must be there |
 | `kind` | `build` `pack` `check` `lab` `effect` `fetch` | `check` in a `[check]` table, else must be there |
-| `src` | patterns of the files it reads. `*` stays inside a folder, `**` crosses folders, `!x` takes files out, `NAME:x` is a file of the input folder NAME. A pattern without a file is an error, also when `!` took its last one | `[]` |
+| `src` | patterns of the files it reads. `*` stays inside a folder, `**` crosses folders, `!x` takes files out, `NAME:x` is a file of the input folder NAME. `SUBMODULE.commit` is a file with the commit a submodule is pinned to. A pattern without a file is an error, also when `!` took its last one | `[]` |
 | `deps` | steps whose outputs it reads (an entry with `discover` = all its steps). `STEP:bin/{name}/**` takes only the outputs that match: only they are laid out and count in the key; a pattern without a file is `BROKEN` | `[]` |
 | `out` | patterns of the outputs it leaves in `$PIPE_OUT`. Others are refused, a pattern without a file is refused | `[]` |
-| `discover` | patterns; one step `ENTRY/NAME` per file found; finding none is an error. The file counts as read | |
+| `discover` | patterns; one step `ENTRY/NAME` per file found; finding none is an error; in an input folder, a pattern without a file is a step `ENTRY` that is `BROKEN`, also beside others that find some. The file counts as read | |
 | `name` | `stem` (file name without its ending) or `path` (all of it, `/` allowed) | `stem` |
 | `reads` | more patterns, or the name of a file beside the hit that holds `schema = 1` and `reads = […]`, and `deps = […]` if the hit needs more than the entry names | |
 | `split`, `shards` | `class` `file` or `spec` with `shards = 4`: four steps `ENTRY/NAME@1of4`… that run side by side, see "Shards". `project` and `none`: one step, `{shard}` is `all` | `none` |
@@ -153,7 +153,8 @@ A dirty tree counts with its new files, as git sees them: `.gitignore` holds, an
 unseen). Files marked assume-unchanged or skip-worktree count. The bytes are the work tree's; where git changes them on checkout (`eol=crlf`,
 `ident`), that is part of the mode. Refused: git filters (LFS), and links that lead out of the repository or an input folder.
 A submodule is named by its own path without a pattern below it, and counts with its commit: all of its files are in the view. It must be checked
-out (else `INFRA`) and without changes (else `BROKEN`).
+out (else `INFRA`) and without changes (else `BROKEN`). A step that only wants to know the pinned commit names `PATH.commit` instead: a file that
+only steps see, with the commit and a line end; for it the submodule need not be here.
 
 ### A result: `rec/<step>/<key>.json` in the store
 ```json
@@ -181,6 +182,7 @@ The second run of a red step sees the whole repository. Green there and red agai
 input is missing in `src`: `BROKEN`. Green both times: `UNSURE`, and its `findings` name what was red the first time. Red again: `FAIL`.
 A red try is never forgotten: red and then `UNSURE` or `INFRA` is `FAIL`, and it counts after the run was stopped or killed too. A new run that
 is green where the last result for the same inputs was red is `PASS`, with "red before with the same inputs" among its findings and in `status`.
+What somebody accepted counts as passed; `status` lists it, and the check's PASS line names the step, the reason and the person.
 A red step whose name begins with `gate-` stops the run, unless `--keep-going`.
 
 ### The store and a run

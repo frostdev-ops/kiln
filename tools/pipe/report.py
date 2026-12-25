@@ -187,7 +187,8 @@ def _next(run, s):
 # ---------------------------------------------------------------- after a run
 
 def check_lines(run):
-    """PASS  <why> or FAIL  <why>, one line for all checks of the same text, in the order they are declared."""
+    """PASS  <why> or FAIL  <why>, one line for all checks of the same text, in the order they are declared. A PASS that somebody's
+    `pipe accept` made says so."""
     groups = {}
     for s in state(run)["steps"]:
         if s["kind"] in ("check", "lab"):
@@ -196,7 +197,8 @@ def check_lines(run):
     for why, steps in groups.items():
         bad = [s for s in steps if s["state"] != "ended" or (s["verdict"] != "PASS" and "accepted" not in s)]
         if not bad:
-            out.append(f"PASS  {why}")
+            said = [f"{s['step']}: {s['accepted']['reason']}, {s['accepted']['by']}" for s in steps if "accepted" in s]
+            out.append(" ".join(f"PASS  {why}{' (accepted: ' + '; '.join(said) + ')' if said else ''}".splitlines()))
             continue
         worst = formats.worst(s["verdict"] for s in bad if s["state"] == "ended")
         word = worst if worst != "PASS" else "NOT RUN"

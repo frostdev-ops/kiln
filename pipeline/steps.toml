@@ -27,7 +27,15 @@ why     = "the NuGet packages of the managed projects and their tests"
 
 [target.release-checks]
 why   = "what a finished release folder must pass: pipe run release-checks --input release=FOLDER"
-steps = ["check-sums", "check-deb-direct", "check-bundle", "check-cli", "check-glibc", "check-glibc-rest"]
+# in the order of their lines; most of them are in checks/release.toml
+steps = ["check-sums", "check-sig", "check-appimage-direct", "check-appimage-nexus", "check-nsis-direct", "check-wine-cli",
+         "check-debug-inspect", "check-nsis-nexus", "check-deb-direct", "check-deb-nexus", "check-updater-absent",
+         "check-updater-absent-installed", "check-updater-present", "check-bundle", "check-plugins", "check-sfi", "check-cli",
+         "check-library-check", "check-mcp", "check-cook", "check-server-pack", "check-glibc", "check-glibc-rest", "check-ubuntu-direct",
+         "check-ubuntu-nexus", "check-nexus-off-launcher", "check-nexus-off-manage", "check-template-mod", "check-template-library",
+         "check-template-boot", "check-vsix", "check-docs", "check-feed", "check-authenticode-files", "check-authenticode-direct",
+         "check-authenticode-nexus", "check-authenticode-runtime", "check-scan", "check-scan-api", "check-scan-samples", "check-scan-rest",
+         "check-third-party-compiler", "check-shroudforge-source"]
 
 [step.check-sums]
 run     = "pipeline/run/check-sums.sh"
@@ -78,7 +86,7 @@ why     = "kilnctl and kiln --version (Linux)"
 [step.check-glibc]
 discover = ["release:**/*.AppImage", "release:**/*.deb"]
 name    = "path"
-run     = "pipeline/run/check-glibc.sh"
+run     = "pipeline/run/check-glibc.sh {path}"
 src     = ["tools/release/lib/release.py"]
 needs   = ["objdump", "unsquashfs", "7z"]
 kind    = "check"
@@ -90,7 +98,7 @@ est_s   = 12
 why     = "every Linux ELF needs glibc 2.35 at most (objdump -p requirements, archives unpacked)"
 
 [step.check-glibc-rest]
-run     = "pipeline/run/check-glibc.sh"
+run     = "pipeline/run/check-glibc.sh rest"
 src     = ["tools/release/lib/release.py", "release:**", "!release:SHA256SUMS", "!release:**/*.AppImage", "!release:**/*.deb",
            "!release:source/**", "!release:windows/**", "!release:updates/**", "!release:nexus/windows/**"]
 needs   = ["objdump", "7z"]

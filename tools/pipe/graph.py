@@ -320,6 +320,10 @@ def _rules(d, bad):
                     bad.append(f"{at}: {k} names the input folder {folder!r}, which {STEPS_FILE} does not have")
                 if not _inside(rest):
                     bad.append(f"{at}: {k}: {p!r} is not a path inside the folder")
+        for word in re.findall(r"\{([^{}]*:[^{}]*)\}", e.get("why", "")):
+            folder, _, rest = word.partition(":")
+            if folder not in d.inputs or rest.count("*") != 1 or re.search(r"[?\[]", rest):
+                bad.append(f"{at}: why: {{{word}}} must be an input folder of {STEPS_FILE}, a colon and a path with exactly one *")
         for x in e.get("deps", []):
             dep, colon, what = x.partition(":")
             if dep not in d.entries and dep.split("/")[0] not in d.entries:
@@ -419,7 +423,7 @@ def expand(d, tree, inputs, read=None):
     def _submodule(rest):
         """A pattern below a submodule finds nothing: the repository only holds the submodule's commit."""
         inside = next((p for p, mode in tree.items() if str(mode) == "160000" and rest.startswith(p + "/")), "")
-        return f": {inside} is a submodule. Name {inside!r} itself, that brings all of it at its commit" if inside else ""
+        return f": {inside} is a submodule. Name {inside!r} itself, that brings all of it at its commit, or {inside + '.commit'!r}, that is only its commit" if inside else ""
 
     for name, (path, e) in d.entries.items():
         at = f"{path}: [{name}]"
@@ -442,15 +446,15 @@ def expand(d, tree, inputs, read=None):
         if "discover" in e:
             in_repo, in_folder, problem = files(e["discover"], at)
             hits = [("", p) for p in sorted(in_repo)] + [(f, p) for f in sorted(in_folder) for p in sorted(in_folder[f])]
-            if not hits:
-                hits = [("", None)]
+            if problem or not hits:  # a pattern without a file in the folder is a step of its own that says so
+                hits.append(("", None))
                 if not problem:
                     bad.append(f"{at}: discover finds no file")
         else:
             hits, problem = [("", None)], ""
         entries[name] = []
         for folder, hit in hits:
-            step = _step(name, path, e, folder, hit, files, repo, read, bad, "" if hit else problem)
+            step = _step(name, path, e, folder, hit, files, given, repo, read, bad, "" if hit else problem)
             if step.name in steps:
                 bad.append(f"{at}: two files give the step {step.name}; set name = \"path\"")
             named.update(step.src)
@@ -483,11 +487,19 @@ def expand(d, tree, inputs, read=None):
         named.update(hits)
     if bad:
         raise PipeError("the step files are wrong:\n  " + "\n  ".join(dict.fromkeys(bad)))
-    unnamed = [p for p in repo.paths if p not in named and p != STEPS_FILE and not CHECKS.fullmatch(p)]
+    unnamed = [p for p in repo.paths if p not in named and p != STEPS_FILE and not CHECKS.fullmatch(p) and tree[p] != "pin"]
     return Graph(steps, entries, dict(d.targets), dict(d.inputs), unnamed, d.unnamed_paths, absent, d.shared_caches)
 
 
-def _step(name, path, e, folder, hit, files, repo, read, bad, problem):
+def _starred(word, given):
+    """What the * of NAME:pattern stands for in the one file of that input folder that it finds; None if there is not exactly one."""
+    folder, _, p = word.partition(":")
+    hits = given[folder].match(p) if folder in given else ()
+    before, _, after = p.partition("*")
+    return hits[0][len(before):len(hits[0]) - len(after)] if len(hits) == 1 else None
+
+
+def _step(name, path, e, folder, hit, files, given, repo, read, bad, problem):
     at = f"{path}: [{name}]"
     words, step_name = {}, name
     if hit is not None:
@@ -499,8 +511,10 @@ def _step(name, path, e, folder, hit, files, repo, read, bad, problem):
         words = {"name": part, "path": hit, "dir": hit.rpartition("/")[0] or ".",
                  "shard": "{shard}" if e.get("split") in SPLITS else "all"}  # _shards puts the number in
 
-    def fill(text, safe=lambda x: x):
+    def fill(text, safe=lambda x: x, starred=False):
         def one(m):
+            if starred and ":" in m[1]:
+                return _starred(m[1], given) or m[0]
             if problem:  # no file, so no words for it: the step only carries the problem
                 return m[0]
             if m[1] not in words:
@@ -526,7 +540,7 @@ def _step(name, path, e, folder, hit, files, repo, read, bad, problem):
     src.update(run[:1], verify[:1])
     kind = e["kind"]
     return Step(
-        name=step_name, entry=name, where=path, kind=kind, run=run, why=fill(e["why"]), src=tuple(sorted(src)),
+        name=step_name, entry=name, where=path, kind=kind, run=run, why=fill(e["why"], starred=True), src=tuple(sorted(src)),
         inputs=tuple((k, tuple(sorted(v))) for k, v in sorted(inputs.items())), deps=tuple(fill(x, quoted) for x in deps),
         out=tuple(e.get("out", ())), needs=tuple(e.get("needs", ())), env=tuple(sorted(e.get("env", ()))),
         cache=tuple(e.get("cache", ())), stamp=e.get("stamp", False), net=e.get("net", False), sha256=e.get("sha256", ""),

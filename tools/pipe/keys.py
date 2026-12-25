@@ -19,6 +19,7 @@ GIT_SETTINGS = {"core.excludesFile": "", "core.attributesFile": "/dev/null", "co
                 "advice.addEmbeddedRepo": "false"}
 CONVERTS = ("eol", "crlf", "filter", "ident", "working-tree-encoding")   # attributes that make a file differ from its blob
 SUBMODULE, LINK = "160000", "120000"
+PIN = "pin"  # SUBMODULE.commit, a file that only steps see: the commit a submodule is pinned to
 
 
 def git_env(**more):
@@ -69,6 +70,8 @@ class Tree:
                 meta, path = line.split("\t", 1)
                 mode, _, blob = meta.split()
                 t.files[path] = (mode, blob)
+                if mode == SUBMODULE:
+                    t.files[f"{path}.commit"] = (PIN, blob)
         t._conversions()
         return t
 
@@ -138,6 +141,8 @@ class Tree:
         return out
 
     def read(self, path):
+        if self.files[path][0] == PIN:
+            return self.files[path][1].encode() + b"\n"
         return self.git("cat-file", "blob", self.files[path][1], raw=True)
 
     def version(self):
@@ -149,12 +154,17 @@ class Tree:
     def export(self, dest, paths):
         """Writes these files into dest, read only, and returns them all: also those of the submodules among the paths."""
         subs = [p for p in paths if self.files[p][0] == SUBMODULE]
-        plain = [p for p in paths if self.files[p][0] != SUBMODULE]
+        pins = [p for p in paths if self.files[p][0] == PIN]
+        plain = [p for p in paths if self.files[p][0] not in (SUBMODULE, PIN)]
         os.makedirs(dest, exist_ok=True)
         if plain:
             self.git("read-tree", self.tree)
             self.git("checkout-index", "-f", "-z", "--stdin", f"--prefix={dest}/", data="\0".join(plain).encode("utf-8", "surrogateescape") + b"\0")
-        modes = {p: self.files[p][0] for p in plain}
+        modes = {p: self.files[p][0] for p in [*plain, *pins]}
+        for p in pins:
+            os.makedirs(os.path.dirname(f"{dest}/{p}"), exist_ok=True)
+            with open(f"{dest}/{p}", "wb") as f:
+                f.write(self.read(p))
         for sub in subs:
             modes.update({f"{sub}/{p}": mode for p, mode in self.inside(sub).items()})
             self.git("read-tree", self.files[sub][1], sub=sub)
