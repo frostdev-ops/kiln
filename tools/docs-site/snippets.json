@@ -37,6 +37,21 @@
         }
       }
     },
+    "docs/kiln/services/build.md": {
+      "cover": "listed",
+      "fences": {
+        "5": {
+          "wrap": "method",
+          "stubs": [
+            "CellBox walls",
+            "Voxel[] wallCells",
+            "CellBox roof",
+            "Voxel[] roofCells",
+            "void Warn(string why) { }"
+          ]
+        }
+      }
+    },
     "docs/kiln/services/loot-chests.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "stubs": ["WorldPosition at"] },
       "2": { "wrap": "members" },

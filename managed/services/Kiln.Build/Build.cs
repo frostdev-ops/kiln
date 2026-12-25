@@ -501,6 +501,22 @@ public static partial class Build
         // faulted may have opened some before it did (RecentCuts.cs). A dry run opens nothing.
         var opens = (o.Flags & BuildFlags.DryRun) == 0 && op is ShapeOp.Dig or ShapeOp.Flatten or ShapeOp.Smooth or ShapeOp.Replace;
         if (rc == BuildNative.Internal && opens) RecentCuts.Note(box);
+        // A shape that faulted partway, in a transaction: what it did write joins the group, as a faulted write's does, so
+        // that a Rollback (or an undo) takes it back (since 1.0).
+        if (rc == BuildNative.Internal && entry is not null && before is not null && o.Transaction is { } transaction)
+        {
+            try
+            {
+                var observed = Read(box);
+                if (!before.AsSpan().SequenceEqual(observed))
+                {
+                    entry.AddCells(box, before, observed);
+                    transaction.Append(entry);
+                    Journal.Edited(entry.Owner);
+                }
+            }
+            catch (BuildException) { /* the tiles may have gone: what the shape wrote is then not known */ }
+        }
         var result = ToResult(rc, &r, box);
         if (entry is not null && before is not null && result.Changed)
         {

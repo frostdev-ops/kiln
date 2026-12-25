@@ -687,7 +687,8 @@ calls); for custom options set `Transaction = transaction`, retaining the same a
 accept `PasteOptions.Transaction` too. Calls without that option stay separate, including calls from editing handlers.
 This is explicit grouping, not an ambient scope; nested transactions, another caller/actor and closed handles refuse
 before writing. `Commit()` returns the single journal id (0 if empty), and is idempotent. `Dispose()` **commits** a
-partial group too; it does not roll back on exceptions. On mod unload an open ordinary transaction commits.
+partial group too; it does not roll back on exceptions ([`Rollback`](#taking-back-an-open-group-since-10) does, when you
+ask). On mod unload an open ordinary transaction commits.
 Inner call events are unchanged but carry journal id 0 until the group commits. A job-owned transaction
 refuses manual `Commit`/`Dispose` while active: the job closes it itself.
 
@@ -761,6 +762,40 @@ world.
 with `ClearProps` outside it, is dropped from the transaction, with any state change on it. A transaction left with
 nothing commits nothing (`Commit()` returns 0). Removing it through the same transaction cancels the placement as before.
 History already committed is never changed by this, so an undo never skips a step.
+
+#### Taking back an open group (since 1.0)
+
+A mod that builds something in several writes can take the whole lot back when a part of it cannot be done, also when
+it keeps no history (`BuildHistoryDepth.Entries` 0).
+
+```csharp
+var group = Build.BeginTransaction(new BuildOptions { Label = "gatehouse" });
+try
+{
+    Build.Write(walls, wallCells, group.Options);
+    Build.Write(roof, roofCells, group.Options);
+    group.Commit();
+}
+catch (BuildException)
+{
+    var taken = await group.Rollback();
+    if (taken is { Complete: false }) Warn(taken.Reason);
+    group.Dispose();   // what a refused or canceled rollback left is kept, as one history entry
+}
+```
+
+`Rollback` takes back what the group has written so far and closes it. It works as an undo does: cells, props, water and
+recorded state, at the job pace, in turn with undos and redos. What someone else changed since is left alone
+(`CellsKept`, and `Reason` says so), as it is by an undo. No history entry is made and nothing can be redone. A write
+that failed partway is taken back too, as far as the cells could still be read. The task answers an `UndoResult` with
+`Id` 0, and each run posts a `BuildEditEvent` of kind `Undo` with `ReversedId` 0.
+
+Pass `BuildHistoryOptions` to ask protected zones and player bases first, to cancel, or to set the pace. A rollback that
+is refused, canceled or fails leaves the group open with what is left: call `Rollback` again to go on, or `Commit` it to
+keep the rest as one history entry (an undo of that entry takes back what is left). Once a rollback has begun to write, no
+more edits join the group. A `Dispose` or the mod's unload while it runs waits for it; `Commit` refuses until it ends.
+`CheckUndo` and the history lists are about committed entries only. A group with a water edit still running refuses
+until that is awaited, and a job's group is the job's to roll back (`BuildJob.Cancel`).
 
 ### Sliced jobs (since 0.2.0-dev.32.16)
 `Build.JobsAvailable` / `build.jobs` guard the managed scheduler. `Build.StartJob(box, (position, before) => after,

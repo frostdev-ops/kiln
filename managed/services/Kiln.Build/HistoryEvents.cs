@@ -48,7 +48,7 @@ internal sealed partial class JournalReversal
             : _run.Verified ? (_run.CellsBox is { } exact ? (exact, true) : null)
             : _run.Slices is { } slices ? (slices, false) : null;
         return new(redo ? BuildEditKind.Redo : BuildEditKind.Undo, _run.Box ?? default, EntityId.None, origin,
-            (redo ? "redo " : "undo ") + entry.Label, cells, placed, removed.ConvertAll(p => p.Entity), 0, historyChanged: wrote)
+            (RollingBack ? "rollback " : redo ? "redo " : "undo ") + entry.Label, cells, placed, removed.ConvertAll(p => p.Entity), 0, historyChanged: wrote)
             { ReversedId = entry.Id, Cells = changed };
     }
 }

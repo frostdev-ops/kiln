@@ -93,3 +93,4 @@ Kiln.BuildEditEvent.ChangedCells.get -> Kiln.CellBox
 Kiln.BuildEditEvent.ChangedCellsExact.get -> bool
 Kiln.BuildEventCells
 static Kiln.BuildEventCells.ChangedCells(this Kiln.BuildEvent! e) -> Kiln.CellBox?
+Kiln.BuildTransaction.Rollback(Kiln.BuildHistoryOptions? options = null, System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task<Kiln.UndoResult?>!

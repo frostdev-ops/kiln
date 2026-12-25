@@ -141,7 +141,8 @@ public sealed class BuildEditEvent : KilnEvent
     public long JournalId { get; }
 
     /// <summary>For <see cref="BuildEditKind.Undo"/> and <see cref="BuildEditKind.Redo"/>, the history entry that was
-    /// undone or redone (<see cref="JournalInfo.Id"/>, <see cref="UndoResult.Id"/>); 0 for every other kind. Such an event's
+    /// undone or redone (<see cref="JournalInfo.Id"/>, <see cref="UndoResult.Id"/>); 0 for every other kind and for a
+    /// <see cref="BuildTransaction.Rollback"/> (kind <see cref="BuildEditKind.Undo"/>). Such an event's
     /// <see cref="JournalId"/> stays 0, which keeps "not 0" meaning a new entry. A run that stopped partway posts its own
     /// event: the entry is then still in <see cref="Build.History"/> (an undo) or <see cref="Build.RedoHistory"/> (a redo);
     /// after one that finished it is no longer there. Since 1.0.</summary>

@@ -6,7 +6,8 @@ namespace Kiln;
 
 /// <summary>An explicit group of Build calls (cells, shapes, props and pastes) recorded as one edit. Pass
 /// <see cref="Options"/> to each call, or set its Transaction option. Dispose commits even a partially executed scope;
-/// this is not an automatic rollback on exception. Since 0.2.0-dev.32.16.</summary>
+/// this is not an automatic rollback on exception: <see cref="Rollback"/> takes the group back, when you ask (since 1.0).
+/// Since 0.2.0-dev.32.16.</summary>
 public sealed class BuildTransaction : IDisposable
 {
     private readonly JournalEntry _entry;
@@ -21,6 +22,10 @@ public sealed class BuildTransaction : IDisposable
     private readonly bool _jobOwned;
     private int _pendingWater;
     private bool _retiring;
+    // A Rollback is running or waiting for its turn: no edit joins and Commit refuses; a Dispose or an unload that comes
+    // meanwhile keeps what it leaves once it ends.
+    private bool _rollingBack, _disposed;
+    internal bool IsOpen => !_closed;
     internal bool PendingWater => _pendingWater != 0;
     internal IDisposable HoldWater()
     {
@@ -80,7 +85,14 @@ public sealed class BuildTransaction : IDisposable
     internal void Validate(BuildOptions options)
     {
         if (_inert) return;
-        if (_closed) throw new InvalidOperationException("the build transaction has already committed");
+        if (_closed) throw new InvalidOperationException("the build transaction has already committed or was rolled back");
+        // (a rollback that stopped partway has its progress with the entry: a part added now would not be in it)
+        if (_rollingBack || _entry.Reversal is not null)
+            throw new InvalidOperationException("the build transaction is rolling back; no more edits can join it");
+        CheckOwner(options);
+    }
+    private void CheckOwner(BuildOptions options)
+    {
         if (_sealed) throw new InvalidOperationException("the build job is canceling or rolling back; no more edits can join it");
         if (_caller != Build.Caller || Journal.OwnerOf(options) != Owner)
             throw new InvalidOperationException("the build transaction belongs to another caller or actor");
@@ -101,8 +113,53 @@ public sealed class BuildTransaction : IDisposable
         if (_closed) return JournalId;
         if (_jobOwned) throw new InvalidOperationException("the build job controls this transaction; await its Completed task instead");
         if (PendingWater) throw new InvalidOperationException("await the transaction's water edits before committing it");
-        Validate(Options);
+        if (_rollingBack) throw new InvalidOperationException("await the transaction's Rollback before committing it");
+        CheckOwner(Options);
         return Close();
+    }
+
+    /// <summary>Takes back what the group has written so far and closes it: no history entry is made, so it also works with
+    /// no history kept (<see cref="BuildHistoryDepth.Entries"/> 0). It takes back as an undo does
+    /// (<see cref="Build.Undo(string?, TimeSpan?)"/>): at the job pace, in turn with undos and redos, cells, props, water
+    /// and recorded state. What someone else changed since is left alone and counted in <see cref="UndoResult.CellsKept"/>
+    /// and <see cref="UndoResult.Reason"/>. It works after a write that failed partway. An empty group answers complete
+    /// with nothing restored.
+    /// <para><paramref name="options"/> ask protected zones and player bases first and can cancel, as
+    /// <see cref="Build.UndoWith"/> does; null asks nothing. A run that is refused, canceled or fails leaves the group
+    /// open with what is left of it: call Rollback again to go on, or <see cref="Commit"/> (or dispose) to keep the rest
+    /// as one history entry. Once it has begun to write, no more edits join the group. Since 1.0.</para></summary>
+    /// <param name="options">Zones, bases, cancellation and pace; null for none.</param>
+    /// <param name="timeout">How long to wait for voxel tiles and water; 20 seconds when null.</param>
+    /// <returns>What was taken back (<see cref="UndoResult.Id"/> 0); null for a late call of an unloaded mod.</returns>
+    /// <remarks>Tick thread. The result's task finishes on a later tick when the group is large; do not block on it.</remarks>
+    /// <exception cref="InvalidOperationException">The group has committed, is rolling back already, belongs to a build job
+    /// (cancel the job) or has a water edit still running (await it first).</exception>
+    [TickThreadOnly, RequiresCapability("build.transactions"), MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
+    public Task<UndoResult?> Rollback(BuildHistoryOptions? options = null, TimeSpan? timeout = null)
+    {
+        if (_inert || !ModContext.TryCallerOrRetired("BuildTransaction.Rollback", Assembly.GetCallingAssembly(), out var caller))
+            return Task.FromResult<UndoResult?>(null);
+        Services.RequireTickThread("BuildTransaction.Rollback");
+        var gate = options is null ? null : new HistoryGate(options);
+        gate?.CheckArguments();
+        if (ModContext.LateCall("BuildTransaction.Rollback", caller)) return Task.FromResult<UndoResult?>(null);  // the retired instance
+        if (_jobOwned) throw new InvalidOperationException("the build job controls this transaction; cancel the job instead");
+        if (_closed) throw new InvalidOperationException("the build transaction has already committed; undo it with Build.UndoEntry(JournalId)");
+        if (_rollingBack) throw new InvalidOperationException("the build transaction is already rolling back");
+        if (PendingWater) throw new InvalidOperationException("await the transaction's water edits before rolling it back");
+        CheckOwner(Options);
+        if (_entry.HasContent) return Build.RollBack(this, timeout, caller, gate);
+        Abandon();
+        return Task.FromResult<UndoResult?>(new UndoResult(0, _entry.Label, 0, 0, 0, 0, true));
+    }
+
+    internal void RollbackStarted() => _rollingBack = true;
+    // The rollback took everything it can: the group is over, and nothing of it goes into history.
+    internal void RolledBack() => Abandon();
+    internal void RollbackEnded()
+    {
+        _rollingBack = false;
+        if (!_closed && (_disposed || _retiring) && !PendingWater) CloseIfLive();
     }
     private long Close()
     {
@@ -121,7 +178,7 @@ public sealed class BuildTransaction : IDisposable
     {
         if (_closed) return;
         _retiring = true; _sealed = true;
-        if (!PendingWater) CloseIfLive();
+        if (!PendingWater && !_rollingBack) CloseIfLive();
     }
     internal void Seal() => _sealed = true;
     internal long FinishJob(bool retain)
@@ -137,9 +194,14 @@ public sealed class BuildTransaction : IDisposable
         JournalStates.Closed(this);
         if (_mod is not null) _mod.Retiring -= Retire;
     }
-    /// <summary>Commits the group. Tick thread.</summary>
+    /// <summary>Commits the group. Tick thread. While a <see cref="Rollback"/> still runs it does not commit at once: what
+    /// the rollback leaves, if anything, is committed when it ends.</summary>
     [TickThreadOnly]
-    public void Dispose() => Commit();
+    public void Dispose()
+    {
+        if (_rollingBack) { _disposed = true; return; }
+        Commit();
+    }
 }
 
 public static partial class Build
