@@ -144,8 +144,10 @@ internal static class EquipmentArt
         return options;
     }
 
+    // quiet: a box on the game's own page (EquipmentBoxes), with no badge and no colour of its own for a worn item.
+    // bare: no icon and no placeholder for one.
     internal static void Tile(UiDraw ui, UiRect r, ItemId icon, bool equipped, bool empty, bool selected,
-        bool hover, bool enabled, int count, bool focused = true)
+        bool hover, bool enabled, int count, bool focused = true, bool quiet = false, bool bare = false)
     {
         float size = MathF.Min(r.Width, r.Height);
         if (size < 8) return;
@@ -154,7 +156,7 @@ internal static class EquipmentArt
         // The sheet has no instance rarity. The game slot masks remain neutral, and
         // gold means selection only. Occupied destinations block movement, not inspection.
         Color trim = focus ? Ink : hover ? Light : selected ? Gold :
-            equipped ? Good : Silver.WithAlpha(enabled ? (byte)168 : (byte)96);
+            equipped && !quiet ? Good : Silver.WithAlpha(enabled ? (byte)168 : (byte)96);
         var baseColor = empty ? Night.WithAlpha(116) : new Color(32, 31, 39, 208);
         if (!Mask(ui, UiArt.Slot, r, baseColor)) Box(ui, r, baseColor);
         if (focus || hover || !empty)
@@ -167,7 +169,7 @@ internal static class EquipmentArt
         }
 
         float x = r.X + r.Width / 2, y = r.Y + r.Height / 2;
-        PaintIcon(ui, Square(x, y, size * (empty ? .39f : .47f)), icon, empty);
+        if (!bare) PaintIcon(ui, Square(x, y, size * (empty ? .39f : .47f)), icon, empty);
         if (!Mask(ui, UiArt.SlotOutline, r, trim)) Box(ui, r, trim, 0, hair);
         if (selected || hover)
         {
@@ -186,7 +188,8 @@ internal static class EquipmentArt
                 }
             }
         }
-        if (empty || equipped) Badge(ui, r.X + .13f * size, r.Y + .13f * size, size * .096f, empty);
+        if (quiet) { }
+        else if (empty || equipped) Badge(ui, r.X + .13f * size, r.Y + .13f * size, size * .096f, empty);
         else if (!enabled)
         {
             // A small minus over the corner, never a veil over the entire item.

@@ -17,7 +17,8 @@ internal static class EquipmentPanel
     // The UI tick and the render callback can run on different threads. A visit owns
     // one menu generation and storage view, retiring focus, selection and drags when
     // the player leaves Character, the menu reopens, or the sheet empties/changes view.
-    internal sealed class Visit(uint view, ulong generation)
+    // <paramref name="current"/>: whether a visit is still the live one, for EquipmentBoxes' own; the panel's by default.
+    internal sealed class Visit(uint view, ulong generation, Func<Visit, bool>? current = null)
     {
         internal readonly uint View = view;
         internal readonly ulong Generation = generation;
@@ -55,7 +56,7 @@ internal static class EquipmentPanel
 
         internal void Focus(bool take)
         {
-            if (take && !ReferenceEquals(this, Current)) return;
+            if (take && !(current?.Invoke(this) ?? ReferenceEquals(this, Current))) return;
             Focused = take;
             FocusFrames = take ? 2 : 0;
             UiEngine.Recount();
@@ -93,6 +94,7 @@ internal static class EquipmentPanel
         {
             EquipmentMoves.SheetChanged();
             EquipmentOverlayHost.SheetChanged();
+            EquipmentBoxes.SheetChanged();
         }
         var visit = Current;
         if (visit != null && ValidSheet(visit) == null) Close(visit);
@@ -104,7 +106,7 @@ internal static class EquipmentPanel
         catch { return default; }
     }
 
-    private static ulong TickMenu(GameScreen screen)
+    internal static ulong TickMenu(GameScreen screen)
     {
         if (!SharedMenu(screen) || screen.Frame == 0) return 0;
         var menu = ReadMenu();
@@ -123,8 +125,10 @@ internal static class EquipmentPanel
         {
             Close(visit);
             EquipmentOverlayHost.Tick(screen, available);
+            EquipmentBoxes.Tick(screen, available);  // and a box for each on the Character page (kiln#408)
             return;
         }
+        EquipmentBoxes.Close();
         var sheet = PlayerStorageMirror.Sheet;
         var generation = available && sheet is { Slots.Length: > 0 } ? TickMenu(screen) : 0;
         if (generation == 0 || sheet == null)
@@ -176,58 +180,45 @@ internal static class EquipmentPanel
         sheet = null;
         if (!ReferenceEquals(visit, Current)) return MenuCheck.Closed;
         var live = ValidSheet(visit);
-        var screen = CurrentScreen();
-        if (!available || live == null || !SharedMenu(screen) || screen.Frame == 0)
+        var check = LiveMenu(visit.Generation, available && live != null);
+        if (check == MenuCheck.Closed)
         {
             Close(visit);
             return MenuCheck.Closed;
         }
+        if (!ReferenceEquals(visit, Current)) return MenuCheck.Closed;
+        sheet = live;
+        return check;
+    }
+
+    // Whether the menu of this generation is still on its Character tab, the screen and the tab read apart while the UI
+    // thread goes on. Also what EquipmentBoxes asks, from the server's tick too: nothing here may draw.
+    internal static MenuCheck LiveMenu(ulong generation, bool available)
+    {
+        var screen = CurrentScreen();
+        if (!available || !SharedMenu(screen) || screen.Frame == 0) return MenuCheck.Closed;
         var menu = ReadMenu();
-        if (menu.Generation == visit.Generation && menu.Frame > screen.Frame)
+        if (menu.Generation == generation && menu.Frame > screen.Frame)
         {
             // A UI frame finished between reading screen and map state; refresh screen so
             // its HUD, popup and crafting fields are at least as new as menu.Frame.
             screen = CurrentScreen();
-            if (!SharedMenu(screen) || screen.Frame == 0)
-            {
-                Close(visit);
-                return MenuCheck.Closed;
-            }
+            if (!SharedMenu(screen) || screen.Frame == 0) return MenuCheck.Closed;
         }
-        if (menu.Generation == visit.Generation && menu.Frame == screen.Frame - 1)
+        if (menu.Generation == generation && menu.Frame == screen.Frame - 1)
         {
             // Priority 0 published screen.Frame ahead of priority 90; retry once in case
             // map publication just completed.
             menu = ReadMenu();
-            if (menu.Generation == visit.Generation && menu.Frame > screen.Frame)
+            if (menu.Generation == generation && menu.Frame > screen.Frame)
             {
                 screen = CurrentScreen();
-                if (!SharedMenu(screen) || screen.Frame == 0)
-                {
-                    Close(visit);
-                    return MenuCheck.Closed;
-                }
+                if (!SharedMenu(screen) || screen.Frame == 0) return MenuCheck.Closed;
             }
         }
-        if (menu.Generation != visit.Generation || menu.Frame == 0)
-        {
-            Close(visit);
-            return MenuCheck.Closed;
-        }
-        if (menu.Frame == screen.Frame)
-        {
-            if (!ReferenceEquals(visit, Current)) return MenuCheck.Closed;
-            sheet = live;
-            return MenuCheck.Confirmed;
-        }
-        if (menu.Frame == screen.Frame - 1)
-        {
-            if (!ReferenceEquals(visit, Current)) return MenuCheck.Closed;
-            sheet = live;
-            return MenuCheck.InFlight;
-        }
-        Close(visit);
-        return MenuCheck.Closed;
+        if (menu.Generation != generation || menu.Frame == 0) return MenuCheck.Closed;
+        if (menu.Frame == screen.Frame) return MenuCheck.Confirmed;
+        return menu.Frame == screen.Frame - 1 ? MenuCheck.InFlight : MenuCheck.Closed;
     }
 
     internal static bool TryPick(Visit visit, EquipmentSheet shown, int slot, int choice, GameScreen screen, bool available) =>
@@ -288,7 +279,7 @@ internal static class EquipmentPanel
     }
 
     // The game's canvas in its units; the window's shape at the default UI scale until the game's is read.
-    private static (float W, float H) Canvas(float screenW, float screenH, UiScaleInfo game)
+    internal static (float W, float H) Canvas(float screenW, float screenH, UiScaleInfo game)
     {
         if (game.FromGame && game.CanvasWidth > 0 && game.CanvasHeight > 0) return (game.CanvasWidth, game.CanvasHeight);
         var aspect = screenW / screenH / (16f / 9);

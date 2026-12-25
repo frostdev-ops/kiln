@@ -26,6 +26,7 @@ internal static class EquipmentOverlayHost
     {
         EquipmentOverlayVisit.Shutdown();
         Interlocked.Exchange(ref _reader, null);
+        EquipmentBoxes.Close();
         EquipmentOverlay.Reset();
         if (Interlocked.Exchange(ref _visit, null) != null) UiEngine.Recount();
     }
