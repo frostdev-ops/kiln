@@ -4935,6 +4935,11 @@ inline constexpr KilnSigArg kParams_Ui_ClipPop[] = {
     {{"uiContext", 9}, KILN_SIG_PTR, 8u},
 };
 
+inline constexpr TapDesc kTaps_World_TravelChecks[] = {
+    {"gate", "world/TravelGateRet", "world.travel_rules", KILN_GF_TAP_OBSERVE, true, KILN_GF_REG_RBP | KILN_GF_REG_RSI, 0ull},
+    {"stateTest", "world/TravelStateTest", "world.travel_rules.glide", KILN_GF_TAP_MODIFY, true, KILN_GF_REG_RAX | KILN_GF_REG_RBP | KILN_GF_REG_RSI, KILN_GF_REG_RAX},
+};
+
 inline constexpr FuncDesc kFunctions[] = {
     {"ui.gameUiFrame", "Game UI Frame", "ui/GameUiFrame", "", 0x00360001u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 2u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Ui_GameUiFrame, 2u},
     {"ui.recordFrame", "Render Frame Recording", "preview/RecordFrame", "", 0x00360002u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, 0u, 1u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Ui_RecordFrame, 2u},
@@ -5768,6 +5773,7 @@ inline constexpr FuncDesc kFunctions[] = {
     {"ui.meshSubmit", "UI Mesh Submit", "ui/MeshSubmit", "", 0x00360348u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"ui.opacityPop", "UI Opacity Pop", "ui/OpacityPop", "", 0x00360349u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 1u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"ui.clipPop", "Pop UI Clip Rectangle", "ui/ClipPop", "", 0x0036034au, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_CALL, 1u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
+    {"world.travelChecks", "World: Travel Checks", "world/TravelGateRet", "world.travel_rules", 0x00360384u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_World_TravelChecks, 2u},
 };
 
 inline constexpr uint32_t kFunctionCount = static_cast<uint32_t>(sizeof(kFunctions) / sizeof(kFunctions[0]));
@@ -6605,6 +6611,7 @@ inline constexpr KilnSig kSigs[] = {
     {sizeof(KilnSig), 2u, kParams_Ui_MeshSubmit, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 1u, kParams_Ui_OpacityPop, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 1u, kParams_Ui_ClipPop, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
 };
 
 static_assert(sizeof(kSigs) / sizeof(kSigs[0]) == kFunctionCount, "kSigs matches kFunctions");

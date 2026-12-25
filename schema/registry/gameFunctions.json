@@ -30806,6 +30806,75 @@
         }
       ],
       "returns": "void"
+    },
+    {
+      "id": "world.travelChecks",
+      "displayName": "World: Travel Checks",
+      "side": "both",
+      "thread": "jobWorker",
+      "symbol": "world/TravelGateRet",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "capability": "world.travel_rules",
+      "doc": "Scope anchor for the two places in the player system where a travel request is judged. Kiln's own way: PlayerRules.TravelFromShroud and the other travel rules.",
+      "taps": [
+        {
+          "name": "gate",
+          "symbol": "world/TravelGateRet",
+          "mode": "observe",
+          "checked": true,
+          "mutatesMemory": true,
+          "capability": "world.travel_rules",
+          "reads": [
+            {
+              "name": "frameBase",
+              "reg": "rbp",
+              "type": "opaquePtr"
+            },
+            {
+              "name": "programCtx",
+              "reg": "rsi",
+              "type": "opaquePtr"
+            }
+          ],
+          "notes": "The instruction after the player system's call of players.travelRefusal. No register is modified, but clears the refusal bits the player's travel rules waive in memory at rbp + world/travel.mask."
+        },
+        {
+          "name": "stateTest",
+          "symbol": "world/TravelStateTest",
+          "mode": "modify",
+          "checked": true,
+          "capability": "world.travel_rules.glide",
+          "reads": [
+            {
+              "name": "mayStart",
+              "reg": "al",
+              "type": "u8"
+            },
+            {
+              "name": "frameBase",
+              "reg": "rbp",
+              "type": "opaquePtr"
+            },
+            {
+              "name": "programCtx",
+              "reg": "rsi",
+              "type": "opaquePtr"
+            }
+          ],
+          "writes": [
+            {
+              "name": "mayStart",
+              "reg": "al",
+              "type": "u8"
+            }
+          ],
+          "notes": "Sets al = 1 for a gliding or falling character whose travel rules allow a travel from there."
+        }
+      ],
+      "params": [],
+      "returns": "void"
     }
   ]
 }

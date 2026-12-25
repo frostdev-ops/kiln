@@ -98,6 +98,7 @@ Every member is optional (null: no opinion).
 | `FlightPose` | `Superman`, `Hover`, `None`, `Levitate` | how the character looks during character flight or NoClip. Defaults to `Superman`. See "How it looks" for version requirements. | server + client |
 | `FlightVerticalSpeed`, `FlightVerticalSprintFactor` | m/s, factor | how fast character flight and NoClip go up and down: a held jump climbs and a held sneak sinks at `FlightVerticalSpeed` m/s (null = 8), times `FlightVerticalSprintFactor` while sprint is held (null = 2.5). 0 is no vertical movement; negative, NaN or infinite values are refused; there is no upper limit. Across stays the game's movement speed. Only for a player whose game reads them; any other flies at 8 m/s, on the server too (see "Vertical speed"). Since 0.2.0-dev.33.23 | server + client |
 | `SkillCost` | factor 0..1 | what unlocking a skill node costs, as a factor of the game's points: 0 free, 0.5 half (rounded up: a 1-point node still costs 1), null the game's; out of range throws `ArgumentOutOfRangeException` (since mod API 0.2.30; see "Skill unlock cost") | server + client |
+| `TravelFromShroud`, `TravelWhileFalling`, `TravelWhileGliding`, `TravelUnderWater` | switch | the game's fast travel may start in the Shroud, while falling, while gliding, under water (see "Fast travel"). Since 1.0 | server + client |
 
 **How rule sets combine** (several mods, scopes and times at once):
 - switches: `true` from any rule set grants, an explicit `false` from any rule set denies, and a denial wins (an arena
@@ -238,7 +239,8 @@ The limits are:
 `allowInvulnerable`, `allowWater`, `minBuildCost`, `maxDigDamage`, `maxHealthFloor`, `maxStaminaFloor`, `maxManaFloor`,
 `allowFreezeShroudTimer`, `maxShroudFloor`, `allowUnlimitedGliding`, `allowGlideBoost`, `maxGlideSpeed` (60 m/s; any
 other value also holds a Creative boost strength's final speed, see "Glider boost strength"), `allowGlideSteer` (true), `maxGlideSteerAngle` (0..85 degrees, 85),
-`allowNoFallDamage`, `allowFreeCrafting`, `allowKeepConsumables`, `allowCharacterFlight` (true since
+`allowNoFallDamage`, `allowFreeCrafting`, `allowKeepConsumables`, `allowTravelFromShroud`, `allowTravelWhileFalling`,
+`allowTravelWhileGliding`, `allowTravelUnderWater` (all true; since 1.0), `allowCharacterFlight` (true since
 0.2.0-dev.33.27, false before; see "Character flight"),
 `allowNoClip` (**false** by default: a tool for admins and for debugging), `minSkillCost` (0..1, default 0: the lowest
 `SkillCost` any rule set may give; 1 turns skill-cost rules off; since mod API 0.2.30), `maxToolRadius` (1..4, default 4:
@@ -751,6 +753,31 @@ on (their game steers too)` or `… held back until their game confirms its stee
 hook, so the glide flies as before)` to the rules they list. The rules message carries the
 steering limit at its end: an older client reads the fields it knows (Kiln's channels ignore trailing bytes), a newer client
 reads 0 from an older server; an older server drops message 2 unread. The channel version stays 4.
+
+## Fast travel
+The game refuses a fast travel while the character is in the Shroud, falling, under water, or gliding. Since 1.0 four
+switches take one of those refusals away for a player: `TravelFromShroud`, `TravelWhileFalling`, `TravelWhileGliding`
+and `TravelUnderWater` (null = the game's rule; an explicit false of any rule set wins). Nothing lifts death. A flame
+altar or a safe zone already lets the game travel, as before.
+
+```csharp
+Rules.Apply(player, new PlayerRules { TravelFromShroud = true, TravelUnderWater = true });
+var check = Teleport.CanTravel(player);   // server, tick thread: Allowed, Refused, GameRefused, Mounted
+```
+
+- `Teleport.CanTravel(player)` says what a travel would get now: `Refused` (why it would be refused, with the travel
+  rules), `GameRefused` (what the game alone says), `Allowed`, `Mounted`, and `Known` false where it cannot be read.
+- **They are for a player on foot.** A player seated on a creature, on the ground or in the air, gets none of them: the
+  game's own answer stays.
+- **Map and server.** The server decides. The player's map asks the game's check for itself, so a hosting game applies the
+  switches to its own player, and a joined Kiln game is told its player's switches over `kiln:rules` (message 5). A
+  joined player without Kiln keeps the game's map: it refuses there, even where the server would allow.
+- The switches do not apply to `Teleport.To`, which never asks.
+- Where a build has no travel hook the four are listed in `Denied` as `travelUnavailable`; where only the hook for a
+  travel that starts while another action runs is missing, `travelWhileGlidingUnavailable`.
+- Gliding: the glide goes on while the travel is cast.
+- Native mods: `kiln.world.travel` (`kiln_world_travel.h`) grants the same per owner and reads the check.
+- Cost: nothing is hooked until a travel switch is set.
 
 ## Unlimited Flight
 Since 0.2.0-dev.30.7, Kiln.Rules includes `/unlimitedflight on|off|status`, **self only**, host/admin by default

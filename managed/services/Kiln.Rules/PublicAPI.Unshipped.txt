@@ -1,3 +1,27 @@
 #nullable enable
 Kiln.AltarClassStatus.ModUnloaded = 4 -> Kiln.AltarClassStatus
 Kiln.RuleZoneStatus.ModUnloaded = 5 -> Kiln.RuleZoneStatus
+Kiln.PlayerRules.TravelFromShroud.get -> bool?
+Kiln.PlayerRules.TravelFromShroud.init -> void
+Kiln.EffectiveRules.TravelFromShroud.get -> bool
+Kiln.EffectiveRules.TravelFromShroud.init -> void
+Kiln.RulesPolicy.AllowTravelFromShroud.get -> bool
+Kiln.RulesPolicy.AllowTravelFromShroud.set -> void
+Kiln.PlayerRules.TravelWhileFalling.get -> bool?
+Kiln.PlayerRules.TravelWhileFalling.init -> void
+Kiln.EffectiveRules.TravelWhileFalling.get -> bool
+Kiln.EffectiveRules.TravelWhileFalling.init -> void
+Kiln.RulesPolicy.AllowTravelWhileFalling.get -> bool
+Kiln.RulesPolicy.AllowTravelWhileFalling.set -> void
+Kiln.PlayerRules.TravelWhileGliding.get -> bool?
+Kiln.PlayerRules.TravelWhileGliding.init -> void
+Kiln.EffectiveRules.TravelWhileGliding.get -> bool
+Kiln.EffectiveRules.TravelWhileGliding.init -> void
+Kiln.RulesPolicy.AllowTravelWhileGliding.get -> bool
+Kiln.RulesPolicy.AllowTravelWhileGliding.set -> void
+Kiln.PlayerRules.TravelUnderWater.get -> bool?
+Kiln.PlayerRules.TravelUnderWater.init -> void
+Kiln.EffectiveRules.TravelUnderWater.get -> bool
+Kiln.EffectiveRules.TravelUnderWater.init -> void
+Kiln.RulesPolicy.AllowTravelUnderWater.get -> bool
+Kiln.RulesPolicy.AllowTravelUnderWater.set -> void

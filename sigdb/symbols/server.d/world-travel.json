@@ -1,0 +1,44 @@
+{
+  "format": 1,
+  "side": "server",
+  "comment": "world.travel_rules: the two places in the player system where a travel request is judged. Air Time, Deshrouded and Embervale Teleport (Greeneye0, MIT) showed them. Found on client 27410447 and server 27410843; the client reads these rows too.",
+  "symbols": {
+    "world/TravelGateRet": {
+      "comment": "The instruction after the player system's one call of players/TravelRefusal: cmp byte [rbp + world/travel.mask], 0, then the input's target is loaded (mov ebx, [rdi + 0x174]). Kiln takes away the refusals a player's travel rules waive here, so the answer is per player. Offset 5 is the instruction after the 5-byte call.",
+      "find": [
+        {
+          "pattern": "E8 {players/TravelRefusal:rel32} 80 BD {world/travel.mask:d32} 00 0F 85 ?? ?? ?? ?? 48 8B 8D ?? ?? 00 00 8B 9F 74 01 00 00",
+          "offset": 5
+        }
+      ]
+    },
+    "@world/TravelGateRet.ctx": {
+      "comment": "the travel request is judged with the ProgramContext in rsi: the loop's way back to it loads rsi from its frame slot (rbp + world/travel.ctx) and then compares the input's action count (+0x17c) with the control's (+0x54). Kiln reads rsi at both places above",
+      "find": [{"pattern": "48 8B B5 {world/travel.ctx:d32} 48 8B 7D ?? 41 8B 45 54 39 87 7C 01 00 00"}]
+    },
+    "world/TravelStateTest": {
+      "comment": "test al, al after the player system asked whether the character may start a travel while another action runs (mov dl, 11: keen::actor::StateFlag Sleeping, the one state it passes). Kiln sets al for a gliding or falling character whose travel rules allow it. rbp + world/travel.actor holds the Actor component.",
+      "find": [
+        {
+          "pattern": "48 8B 85 {world/travel.actor:d32} B2 0B 48 8B C8 E8 {combat/ActorStateTest:rel32} 84 C0 0F 85 ?? ?? ?? ?? 48 8B 8D",
+          "offset": 17
+        }
+      ]
+    }
+  },
+  "constants": {
+    "world/travel.mask": {"min_votes": 1},
+    "world/travel.actor": {"min_votes": 1},
+    "world/travel.ctx": {"min_votes": 1}
+  },
+  "features": {
+    "world.travel_rules": {
+      "symbols": ["world/PlayerSystem", "players/TravelRefusal", "world/TravelGateRet", "combat/ActorStateTest", "world/CurrentEntityId", "items/JobStorage"],
+      "constants": ["world/travel.mask", "world/travel.ctx", "storage.kind"]
+    },
+    "world.travel_rules.glide": {
+      "symbols": ["world/TravelStateTest", "combat/ActorStateTest"],
+      "constants": ["world/travel.actor"]
+    }
+  }
+}

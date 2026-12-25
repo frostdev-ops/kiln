@@ -21,6 +21,8 @@
 // and FLIGHT_ON) and message 4, FlightInput, to the server: the player's take-off pick (Settings > Kiln > Character flight)
 // and whether their flight key has flight on. An older server drops message 4 unread and ignores the bit (its players take
 // off by jumping); an older game never sends either.
+// 1.0 adds message 5, the player's travel grants, to the client (RulesTravel.cs). An older game drops it unread; an older
+// server never sends it.
 // 0.2.0-dev.33.23 appends the flight's vertical speed and sprint factor to message 0 (written only when one is not the
 // default 8 m/s, x2.5; the altar flags and the protected teleport's id are then written too, to keep their places; an older
 // message ends before them: 8 and 2.5) and a second word to message 2, the game's features (FeatureFlightSpeeds: its
@@ -441,7 +443,10 @@ internal static unsafe class RulesNet
                         static (m, c) => LandingReportOf(c.Sender, m), NetDirection.ToServer)
                     .Register<FlightInput>(MsgFlightInput, static (m, w) => WriteFlightInput(m, w),
                         static (ref NetReader r) => ReadFlightInput(ref r),
-                        static (m, c) => FlightInputFrom(c.Sender, m), NetDirection.ToServer);
+                        static (m, c) => FlightInputFrom(c.Sender, m), NetDirection.ToServer)
+                    .Register<RulesTravel.TravelMsg>(RulesTravel.MsgTravel, static (m, w) => RulesTravel.Write(m, w),
+                        static (ref NetReader r) => RulesTravel.Read(ref r),
+                        static (m, _) => RulesTravel.OnMessage(m), NetDirection.ToClient);
                 Network.Disconnected += _ =>
                 {
                     _flightSent = null;
@@ -449,6 +454,7 @@ internal static unsafe class RulesNet
                     _landingSent = null;
                     _inputSent = null;
                     SetLocal(RulesNativePart.Default);
+                    RulesTravel.SetLocal(0);
                     RulesSkillCost.Client(1f, 0);
                 };
                 Network.ServerReady += _ => { _flightSent = null; _hooksSent = null; _landingSent = null; _inputSent = null; };
@@ -518,6 +524,19 @@ internal static unsafe class RulesNet
                 ((part.Flags & RulesNative.NoGlider) != 0 ? ", no glider" : "") +
                 (part.FallSpeed != 1f ? $", fall speed x{part.FallSpeed}" : "") +
                 (part.HasFlightSpeeds ? $", flight up and down {part.FlightVerticalSpeed} m/s, x{part.FlightVerticalSprint} with sprint" : ""));
+        }
+    }
+
+    /// <summary>Server: sends a player's travel grants to their game (message 5); false as <see cref="Send"/>.</summary>
+    internal static bool SendTravel(EntityId player, RulesTravel.TravelMsg m)
+    {
+        try
+        {
+            return _channel?.SendTo(player, m) == true;
+        }
+        catch (Exception)
+        {
+            return false;
         }
     }
 

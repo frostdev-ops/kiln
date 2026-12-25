@@ -1,0 +1,135 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""Read-only sigdb check for world.travel_rules and world.travel_rules.glide (server & client exes).
+
+Verifies that sigdb/symbols/server.d/world-travel.json (read by the client too) resolves on each supplied executable,
+that the gate is the instruction after the player system's call of players/TravelRefusal and reads the answer byte at
+world/travel.mask, that the state test follows a call of combat/ActorStateTest, and that damaging a place turns its
+feature off (fail-closed). A build whose world/PlayerSystem does not resolve keeps world.travel_rules off.
+
+Static input files only; never launches or modifies an executable.
+"""
+import argparse
+import copy
+import json
+import re
+import struct
+from pathlib import Path
+import sys
+
+sys.dont_write_bytecode = True
+ROOT = Path(__file__).resolve().parents[4]
+sys.path.insert(0, str(ROOT / "tools/sigport"))
+from peimg import Image  # noqa: E402
+from sigdb_check import Resolver  # noqa: E402
+import sides  # noqa: E402
+
+TRAVEL = "world.travel_rules"
+GLIDE = "world.travel_rules.glide"
+NEWEST = ("27410447", "27410843")  # where both must be on
+
+
+def closure(doc: dict) -> dict:
+    """The part of the symbol database the two features rest on."""
+    want = {s for f in (TRAVEL, GLIDE) for s in doc["features"][f]["symbols"]}
+    consts = {c for f in (TRAVEL, GLIDE) for c in doc["features"][f]["constants"]}
+    text = {k: json.dumps(v) for k, v in doc["symbols"].items()}
+    while True:
+        more = set(want)
+        for k, t in text.items():
+            # a name's own anchors, the places a constant is captured at, and the places a wanted function's call is
+            if any(k.startswith(f"@{w}.") or "{%s:rel32}" % w in t for w in want) or any("{%s:" % c in t for c in consts):
+                more.add(k)
+        for k in want & text.keys():
+            more |= {n for n in re.findall(r"\{([\w./@]+):rel32\}", text[k]) if n in text}
+            more |= {n for n in re.findall(r'"([\w./@]+)"', text[k]) if n in text}
+        if more == want:
+            break
+        want = more
+    return {"format": 1, "side": doc["side"],
+            "symbols": {k: v for k, v in doc["symbols"].items() if k in want},
+            "constants": {k: v for k, v in doc.get("constants", {}).items() if k in consts},
+            "features": {f: doc["features"][f] for f in (TRAVEL, GLIDE)}}
+
+
+def resolve(image: Image, doc: dict):
+    symbols, constants, _ = Resolver(image, doc).run()
+    off = {}
+    for f, feat in doc["features"].items():
+        missing = [n for n in feat["symbols"] if not symbols.get(n, {}).get("ok")]
+        missing += [n for n in feat["constants"] if not constants.get(n, {}).get("ok")]
+        if missing:
+            off[f] = missing
+    return symbols, constants, off
+
+
+def call_target(img: bytes, at: int):
+    """The target of the 5-byte call that ends at rva `at`."""
+    if img[at - 5] != 0xE8:
+        return None
+    return at + struct.unpack_from("<i", img, at - 4)[0]
+
+
+def check_exe(side: str, path: Path) -> None:
+    sub = closure(sides.merged(ROOT / f"sigdb/symbols/{side}.json"))
+    image = Image(path)
+    symbols, constants, off = resolve(image, sub)
+    name = path.parent.name
+    if not symbols.get("world/PlayerSystem", {}).get("ok"):
+        assert not any(b in name for b in NEWEST), (side, name, "world/PlayerSystem")
+        assert TRAVEL in off, (side, name)
+        print(f"ok  {side:6s} {name}: off, world/PlayerSystem does not resolve here")
+        return
+    assert not off, (side, name, off)
+
+    img = image.img
+    system = symbols["world/PlayerSystem"]["rva"]
+    check = symbols["players/TravelRefusal"]["rva"]
+    state_test = symbols["combat/ActorStateTest"]["rva"]
+    gate = symbols["world/TravelGateRet"]["rva"]
+    start = symbols["world/TravelStateTest"]["rva"]
+    mask = constants["world/travel.mask"]["value"]
+    actor = constants["world/travel.actor"]["value"]
+
+    # the gate: right after the player system's call of the check, comparing the answer byte with 0
+    assert 0 < gate - system < 0x2000, (side, name, hex(gate), hex(system))
+    assert call_target(img, gate) == check, (side, name, hex(gate))
+    assert img[gate:gate + 2] == b"\x80\xbd" and img[gate + 6] == 0, (side, name, img[gate:gate + 7].hex())
+    assert struct.unpack_from("<i", img, gate + 2)[0] == mask, (side, name, hex(mask))
+    # the state test: test al, al after actorStateTest(actor, 11) with the actor from its frame slot
+    assert 0 < start - system < 0x2000 and start < gate, (side, name, hex(start))
+    assert call_target(img, start) == state_test, (side, name, hex(start))
+    assert img[start:start + 2] == b"\x84\xc0", (side, name, img[start:start + 2].hex())
+    assert img[start - 17:start - 14] == b"\x48\x8b\x85", (side, name)
+    assert struct.unpack_from("<i", img, start - 14)[0] == actor, (side, name, hex(actor))
+    assert img[start - 10:start - 8] == b"\xb2\x0b", (side, name)
+
+    # fail-closed: each damaged place turns off what rests on it, and only that
+    for victim, gone, stays in (("world/TravelGateRet", TRAVEL, GLIDE), ("@world/TravelGateRet.ctx", TRAVEL, GLIDE),
+                                ("world/TravelStateTest", GLIDE, TRAVEL)):
+        cut = copy.deepcopy(sub)
+        cut["symbols"][victim] = {"find": [{"pattern": "CC CC CC CC CC CC CC CC CC CC CC CC CC CC CC CC"}]}
+        _, _, coff = resolve(image, cut)
+        assert gone in coff and stays not in coff, (side, name, victim, coff)
+
+    print(f"ok  {side:6s} {name}: gate={gate:#x} start={start:#x} mask={mask:#x} actor={actor:#x} "
+          f"ctx={constants['world/travel.ctx']['value']:#x}")
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--server", type=Path, action="append", default=[])
+    ap.add_argument("--client", type=Path, action="append", default=[])
+    args = ap.parse_args()
+    if not args.server and not args.client:
+        print("SKIP world.travel_rules sigdb check: supply --server and/or --client static exe copies")
+        return 0
+    for p in args.server:
+        check_exe("server", p)
+    for p in args.client:
+        check_exe("client", p)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

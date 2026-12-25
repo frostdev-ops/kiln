@@ -41421,6 +41421,68 @@
           "tapCapabilities": [],
           "callingConvention": "win64",
           "sret": false
+        },
+        "world.travelChecks": {
+          "id": 900,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "world/TravelGateRet",
+          "modes": [],
+          "taps": [
+            "gate",
+            "stateTest"
+          ],
+          "thread": "jobWorker",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [
+            {
+              "name": "gate",
+              "mode": "observe",
+              "checked": true,
+              "reads": [
+                "frameBase:opaquePtr@rbp",
+                "programCtx:opaquePtr@rsi"
+              ],
+              "writes": []
+            },
+            {
+              "name": "stateTest",
+              "mode": "modify",
+              "checked": true,
+              "reads": [
+                "mayStart:u8@al",
+                "frameBase:opaquePtr@rbp",
+                "programCtx:opaquePtr@rsi"
+              ],
+              "writes": [
+                "mayStart:u8@al"
+              ]
+            }
+          ],
+          "capability": "world.travel_rules",
+          "tapCapabilities": [
+            "world.travel_rules",
+            "world.travel_rules.glide"
+          ],
+          "callingConvention": "win64",
+          "sret": false,
+          "tapOptions": [
+            {
+              "symbol": "world/TravelGateRet",
+              "mutatesMemory": true,
+              "order": null
+            },
+            {
+              "symbol": "world/TravelStateTest",
+              "mutatesMemory": false,
+              "order": null
+            }
+          ]
         }
       },
       "retired": {},
@@ -42852,6 +42914,34 @@
           "joinedClient": "serverOnly",
           "min": 0.25,
           "max": 4
+        },
+        "travelFromShroud": {
+          "kind": "bool",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false,
+          "joinedClient": "now"
+        },
+        "travelUnderWater": {
+          "kind": "bool",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false,
+          "joinedClient": "now"
+        },
+        "travelWhileFalling": {
+          "kind": "bool",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false,
+          "joinedClient": "now"
+        },
+        "travelWhileGliding": {
+          "kind": "bool",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false,
+          "joinedClient": "now"
         },
         "unlimitedGliding": {
           "kind": "bool",

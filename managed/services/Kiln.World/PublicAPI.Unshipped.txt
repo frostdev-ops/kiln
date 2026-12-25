@@ -62,3 +62,30 @@ static Kiln.World.RelevanceRangeAvailable.get -> bool
 static Kiln.World.RelevanceRangeStatus.get -> Kiln.RelevanceRangeStatus
 ~override Kiln.RelevanceRangeStatus.Equals(object obj) -> bool
 ~override Kiln.RelevanceRangeStatus.ToString() -> string
+Kiln.TravelRefusals
+Kiln.TravelRefusals.None = 0 -> Kiln.TravelRefusals
+Kiln.TravelRefusals.InShroud = 1 -> Kiln.TravelRefusals
+Kiln.TravelRefusals.Falling = 2 -> Kiln.TravelRefusals
+Kiln.TravelRefusals.UnderWater = 4 -> Kiln.TravelRefusals
+Kiln.TravelRefusals.Gliding = 8 -> Kiln.TravelRefusals
+Kiln.TravelRefusals.Dead = 16 -> Kiln.TravelRefusals
+Kiln.TravelCheck
+Kiln.TravelCheck.<Clone>$() -> Kiln.TravelCheck!
+Kiln.TravelCheck.TravelCheck(bool Known, Kiln.TravelRefusals Refused, Kiln.TravelRefusals GameRefused, bool Mounted) -> void
+Kiln.TravelCheck.Deconstruct(out bool Known, out Kiln.TravelRefusals Refused, out Kiln.TravelRefusals GameRefused, out bool Mounted) -> void
+Kiln.TravelCheck.Equals(Kiln.TravelCheck? other) -> bool
+Kiln.TravelCheck.Allowed.get -> bool
+Kiln.TravelCheck.Known.get -> bool
+Kiln.TravelCheck.Known.init -> void
+Kiln.TravelCheck.Refused.get -> Kiln.TravelRefusals
+Kiln.TravelCheck.Refused.init -> void
+Kiln.TravelCheck.GameRefused.get -> Kiln.TravelRefusals
+Kiln.TravelCheck.GameRefused.init -> void
+Kiln.TravelCheck.Mounted.get -> bool
+Kiln.TravelCheck.Mounted.init -> void
+override Kiln.TravelCheck.Equals(object? obj) -> bool
+override Kiln.TravelCheck.GetHashCode() -> int
+override Kiln.TravelCheck.ToString() -> string!
+static Kiln.TravelCheck.operator !=(Kiln.TravelCheck? left, Kiln.TravelCheck? right) -> bool
+static Kiln.TravelCheck.operator ==(Kiln.TravelCheck? left, Kiln.TravelCheck? right) -> bool
+static Kiln.Teleport.CanTravel(Kiln.EntityId player) -> Kiln.TravelCheck!

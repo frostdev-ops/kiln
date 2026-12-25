@@ -127,7 +127,7 @@
             "native/services/world/wraps.h:14 kEntryUpdateAt 0x28",
             "native/services/world/teleport.cpp:39 Teleport size 80"
           ],
-          "at": "native/services/world/world.cpp:571",
+          "at": "native/services/world/world.cpp:576",
           "layouts": [
             "keen::ecs::DynamicAggro@size",
             "keen::ecs::SelectedTargets@size"
@@ -139,7 +139,7 @@
       ],
       "evidence": [
         "native/core/abi/services/kiln_world.h:48",
-        "native/services/world/world.cpp:529-578"
+        "native/services/world/world.cpp:533-582"
       ],
       "confidence": "checked",
       "note": "The highest class of its table: an available table admits every member; the per-path detail is in the rows (world.programs, world.queue, world.teleport, systems.wraps, world.tracked_writes, world.ecs_write, world.named_write, kiln.internal.world.aitarget). It does not register at all when neither world.entities nor world.programs resolved."
@@ -207,7 +207,7 @@
       ],
       "evidence": [
         "native/services/world/wraps.cpp:941-949",
-        "native/services/world/world.cpp:539",
+        "native/services/world/world.cpp:544",
         "managed/services/Kiln.Systems/Define.cs:155-180"
       ],
       "confidence": "checked"
@@ -1446,7 +1446,7 @@
       "evidence": [
         "native/services/world/area.cpp:280-306",
         "managed/services/Kiln.World/KeepArea.cs:186-231",
-        "managed/services/Kiln.World/WorldRows.cs:37-40"
+        "managed/services/Kiln.World/WorldRows.cs:39-42"
       ],
       "confidence": "checked",
       "note": "Reported by kiln-world.dll at on_ready and whenever a part turns off: available while any of the three parts is (its text lists which); faulted when every part this build had turned off. Kiln.World reports it unavailable when kiln.world.area is not loaded. Town Portals 2.0.4 (GreeneyeDS / Greeneye0, MIT) showed each site; docs/re/world.md 'Keeping a far area'."
@@ -2058,10 +2058,167 @@
         "native/services/world/relevance_range.cpp:716-764",
         "native/services/world/relevance_range_core.h:182-241",
         "managed/services/Kiln.World/RelevanceRange.cs:66-140",
-        "managed/services/Kiln.World/WorldRows.cs:40-44"
+        "managed/services/Kiln.World/WorldRows.cs:42-46"
       ],
       "confidence": "checked",
       "note": "Server world only (dedicated server and hosted client server world); hooks install lazily on the first non-zero visibilityRange and fail closed on install failure or SEH fault without affecting other kiln.world features. Docs: docs/re/world.md 'Per-template visibility range'."
+    },
+    "kiln.world.travel": {
+      "kind": "service",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.world",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "kiln.world",
+          "kiln.types"
+        ],
+        "features": [
+          "world.travel_rules"
+        ],
+        "enums": [
+          "keen::actor::StateFlag.Falling",
+          "keen::actor::StateFlag.HangGliding",
+          "keen::actor::StateFlag.UnderWater",
+          "keen::actor::StateFlag.Dead",
+          "keen::actor::StateFlag.InSaveZone"
+        ],
+        "layouts": [
+          "keen::ecs::EnvironmentSensor.fogType"
+        ],
+        "symbols": [
+          "players/TravelRefusal",
+          "combat/ActorStateTest"
+        ]
+      },
+      "api": [
+        "KilnWorldTravelApi.parts",
+        "KilnWorldTravelApi.set",
+        "KilnWorldTravelApi.set_local",
+        "KilnWorldTravelApi.check",
+        "Teleport.CanTravel"
+      ],
+      "evidence": [
+        "native/services/world/travel.cpp:218-261"
+      ],
+      "confidence": "checked",
+      "note": "check() reads the player's Actor and EnvironmentSensor and calls the game's travel check without any hook on it; set and set_local only record grants and place world.travel_rules' hooks, whose writes are on those rows (set refuses while the row is off)."
+    },
+    "world.travel_rules": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.world",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "kiln.world"
+        ],
+        "constants": [
+          "world/travel.mask",
+          "world/travel.ctx",
+          "storage.kind"
+        ],
+        "enums": [
+          "keen::actor::StateFlag.Falling",
+          "keen::actor::StateFlag.HangGliding"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "players/TravelRefusal",
+          "mode": "steer",
+          "at": "native/services/world/travel.cpp:119-129"
+        },
+        {
+          "symbol": "world/TravelGateRet",
+          "mode": "steer",
+          "at": "native/services/world/travel.cpp:135-146"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the travel check's answer byte, in the caller's own frame, right after the player system's call: the refusals that player's grants waive are taken out; on a client also the check's result for the local player (its map)",
+          "via": [
+            "players/TravelRefusal",
+            "world/TravelGateRet"
+          ],
+          "constants": [
+            "world/travel.mask",
+            "storage.kind"
+          ],
+          "at": "native/services/world/travel.cpp:135-139"
+        }
+      ],
+      "api": [
+        "PlayerRules.TravelFromShroud",
+        "PlayerRules.TravelWhileFalling",
+        "PlayerRules.TravelUnderWater"
+      ],
+      "evidence": [
+        "sigdb/symbols/server.d/world-travel.json:6-24",
+        "native/services/world/travel.cpp:95-139",
+        "native/services/world/travel_core.h:21-42"
+      ],
+      "confidence": "checked",
+      "note": "Hooked only when the first grant asks for it. Air Time, Deshrouded and Embervale Teleport (Greeneye0, MIT) showed where the game judges a travel; docs/re/world.md 'When travel is allowed'."
+    },
+    "world.travel_rules.glide": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.world",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "kiln.world",
+          "world.travel_rules"
+        ],
+        "constants": [
+          "world/travel.actor"
+        ],
+        "enums": [
+          "keen::actor::StateFlag.Falling",
+          "keen::actor::StateFlag.HangGliding"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "world/TravelStateTest",
+          "mode": "steer",
+          "at": "native/services/world/travel.cpp:153-170"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the result of the player system's test whether a travel may start while another action runs: yes for a falling or gliding character whose grants allow it",
+          "via": [
+            "world/TravelStateTest",
+            "combat/ActorStateTest"
+          ],
+          "constants": [
+            "world/travel.actor"
+          ],
+          "at": "native/services/world/travel.cpp:153-170"
+        }
+      ],
+      "api": [
+        "PlayerRules.TravelWhileGliding",
+        "PlayerRules.TravelWhileFalling"
+      ],
+      "evidence": [
+        "sigdb/symbols/server.d/world-travel.json:25-33",
+        "native/services/world/travel.cpp:153-170"
+      ],
+      "confidence": "checked",
+      "note": "Hooked only when the first grant asks for it."
     }
   }
 }

@@ -1634,3 +1634,28 @@ depending on where the creature stands in its cell): **no, not on its own**.
   (and if so adding a narrow airborne-only readiness override for Kiln-controlled flying bodies high above terrain) plus
   an opt-in open-air cruise flag in `flight.cpp` that suspends the 30 s `kReadyPatience` drop when ceiling is infinite
   and no landing is active.
+
+## When travel is allowed (since 1.0)
+Client 27410447 and server 27410843 [static, not yet seen in the game]. Air Time, Deshrouded and Embervale Teleport
+(Greeneye0, MIT) showed the places.
+
+The game asks one function whether a travel may start: `players.travelRefusal(maskOut, fogType, stateBits)` (client
+`0xeb1360`, server `0x948e50`). The answer byte says why not: 1 in the Shroud (`EnvironmentSensor.fogType` 2 or 3, or fog
+level >= 2), 2 falling (`keen::actor::StateFlag.Falling`), 4 under water (`UnderWater`). `InSaveZone` lets a travel pass
+anyway. The server has one call site (the player system), the client six (the player system and the map's five places),
+so a map and its server must be told the same.
+
+The player system (`world.PlayerSystem`) judges a travel request (the input's action count at +0x17c differs from the
+control's at +0x54) like this: it refuses a dead character; while another action overrides the state it asks
+`actorStateTest(actor, Sleeping)` and refuses everyone else (a glide and a long fall are such states); then it calls the
+check and compares the answer with 0. Kiln has two places there:
+
+- `world/TravelGateRet`, the instruction after the check's call (`cmp byte [rbp + world/travel.mask], 0`): the player's
+  grants are taken out of the answer byte, in that frame only.
+- `world/TravelStateTest`, `test al, al` after the state test: al is set for a falling or gliding character whose grants
+  allow it. The Actor is at `[rbp + world/travel.actor]`.
+
+Both read the ProgramContext in `rsi`. The server world is told from a client's by the job storage's kind (0 = server);
+there the grants are the entity's, none for a rider, and in a client's world the local player's. The map's calls are
+covered by an after-hook on the check itself, which applies only the local player's grants; the player system's place
+restores what that hook took out before it applies the player's own, so a hosting game's grants never reach a guest.

@@ -846,6 +846,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `ui.meshSubmit` | UI Mesh Submit | client | clientMain | internal | call | `-` | `ui/MeshSubmit` | - |
 | `ui.opacityPop` | UI Opacity Pop | client | clientMain | internal | call | `-` | `ui/OpacityPop` | - |
 | `ui.clipPop` | Pop UI Clip Rectangle | client | clientMain | service | call | `-` | `ui/ClipPop` | - |
+| `world.travelChecks` | World: Travel Checks | both | jobWorker | internal | taps only | `world.travel_rules` | `world/TravelGateRet` | gate, stateTest |
 
 ## Signatures and taps
 
@@ -9853,4 +9854,19 @@ Takes back the clip rectangle set last with ui.clipPush, so the drawing that fol
 - Stability: service; capability: `-`
 - Parameters: uiContext: opaquePtr (rcx)
 - Returns: `void`
+
+### `world.travelChecks`
+
+Scope anchor for the two places in the player system where a travel request is judged. Kiln's own way: PlayerRules.TravelFromShroud and the other travel rules.
+
+- Stable id: `0x00360384`
+- Symbol: `world/TravelGateRet` (both, jobWorker, win64)
+- Stability: internal; capability: `world.travel_rules`
+- Parameters: none
+- Returns: `void`
+
+| Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
+|---|---|---|---|---|---|---|
+| `gate` | `world/TravelGateRet` | observe (mutates memory) | yes | `world.travel_rules` | frameBase:opaquePtr (rbp), programCtx:opaquePtr (rsi) | - |
+| `stateTest` | `world/TravelStateTest` | modify | yes | `world.travel_rules.glide` | mayStart:u8 (al), frameBase:opaquePtr (rbp), programCtx:opaquePtr (rsi) | mayStart:u8 (al) |
 

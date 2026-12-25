@@ -81,7 +81,7 @@ public sealed record TeleportResult(TeleportStatus Status, EntityId Entity, Worl
 /// <remarks>Refused (a Failed result, no exception): props/chests/altars (no TeleportCount), dead entities, an entity
 /// with a teleport already in flight. Enemies moved far from every player are removed by the game shortly after.</remarks>
 [ServerOnly]
-public static unsafe class Teleport
+public static unsafe partial class Teleport
 {
     private sealed class Pending
     {

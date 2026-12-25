@@ -35,6 +35,7 @@ internal static unsafe class RulesRuntime
         public uint Handle;           // the player's connection (Player.Handle): another one with this entity id is another player
         public string? ReturnKey;     // NoClipReturns' key of this player (their character), once known
         public bool ReturnChecked;    // this session was looked up in the book of players who left in NoClip
+        public uint TravelSet, TravelTold;  // the travel grants kiln.world.travel holds, and their game was told
     }
 
     private static readonly object Gate = new();
@@ -405,6 +406,7 @@ internal static unsafe class RulesRuntime
         ReturnStore.WorldClosing();  // the book of a memory-kept world goes with it (the world's data keeps its own)
         _seenExternalRevision = ExternalBridge?.ExternalRevision ?? 0;
         RulesNet.SetLocal(RulesNativePart.Default);
+        RulesTravel.SetLocal(0);  // the server world's own grants end with it (kiln.world)
         Log(LogLevel.Info, $"world closing: {theirs.Count} player rule set(s) ended");
     }
 
@@ -505,7 +507,7 @@ internal static unsafe class RulesRuntime
     private static EffectiveRules FinalizeEffective(EffectiveRules held, EntityId player, WorldPosition? at,
         RulesNet.FlightInput input, bool key)
     {
-        var rules = WithFlightKey(RulesCrafting.Supported(held), input, key);
+        var rules = WithFlightKey(RulesTravel.Supported(RulesCrafting.Supported(held)), input, key);
         rules = WithFlightSpeeds(rules, CanPredictFlightSpeeds(player));
         rules = WithFlightPose(rules, CanPredictLevitate(player));
         if (rules.CharacterFlight != CharacterFlightMode.BuildingArea) return rules;
@@ -768,6 +770,7 @@ internal static unsafe class RulesRuntime
                 Flight(s);
                 if (s.Effective.Native.HasPredicted) PushNative(s);  // a client that becomes ready gets its glide and flight rules
                 SyncClient(s);
+                RulesTravel.Step(s.Entity, s.Effective, ref s.TravelSet, ref s.TravelTold);
             }
             catch (Exception e)
             {
@@ -869,6 +872,8 @@ internal static unsafe class RulesRuntime
         else if (before.NoClip && !eff.NoClip) NoClipLeaving(s);
         // the native hooks
         PushNative(s);
+        // when the player may fast travel (kiln.world.travel, and their game's map)
+        RulesTravel.Step(s.Entity, s.Effective, ref s.TravelSet, ref s.TravelTold);
         // invulnerability (Kiln.Combat holds it for Kiln; a landing grace keeps it on)
         SetInvulnerable(s, eff.Invulnerable || s.GraceUntil is not null);
         // water
@@ -1004,6 +1009,7 @@ internal static unsafe class RulesRuntime
         if (ExternalBridge is { } bridge) bridge.ClearEntitySession(s.Entity.Value, keepGate: replaced, incomingHandle: incomingHandle);
         else if (RulesNative.T is var t && t != null) t->Set(s.Entity.Value, null);
         lock (Gate) Spent.Remove(s.Entity);
+        RulesTravel.Forget(s.Entity, ref s.TravelSet, ref s.TravelTold);
         foreach (var k in s.Water) k.Dispose();
         s.Water.Clear();
         SetInvulnerable(s, false);

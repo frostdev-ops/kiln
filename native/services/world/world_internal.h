@@ -360,6 +360,13 @@ void area_pre();                                    // server Pre (tick thread):
 void area_world_event(const KilnWorldEvent* event);  // a server world stops: every lease ends
 KilnResult area_register(const KilnApi* api, KilnOwner owner);  // after kiln.world's own table
 
+// ---- travel.cpp: kiln.world.travel, when a player may travel (PlayerRules' travel rules; since 1.0) ----
+void travel_resolve();                                // boot: the sigdb constants, the owner-retiring observer
+void travel_ready();                                  // on_ready: the state names, which parts work, the rows
+void travel_pre();                                    // server and client Pre: a hook the game would not take yet
+void travel_world_event(const KilnWorldEvent* event);  // a server world stops: its players' grants end
+KilnResult travel_register(const KilnApi* api, KilnOwner owner);  // after kiln.world's own table
+
 // ---- relevance_range.cpp: kiln.world.relevance, per-template horizontal visibility range (since 1.0) ----
 void relevance_range_resolve();
 void relevance_range_ready();
