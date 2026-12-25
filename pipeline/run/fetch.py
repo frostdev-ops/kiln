@@ -10,6 +10,7 @@
     fetch.py fork   URL SUBMODULE.commit          the same for the commit that a submodule of this repository is pinned to, with the notes about
                                                   it that tools/release/lib/sf-source.sh leaves in a source export (KILN-SOURCE-…)
     fetch.py file   URL                           the file itself, under its own name
+    fetch.py files  LIST                          files.tar: the files of a list with lines "name sha256 url"
 
     fetch.py update [STEP…]                       in a checkout: runs these fetch steps (all) and writes their new sha256 into
                                                   the step files (pipeline/steps.toml, pipeline/checks/). For after a lock file or a list changed.
@@ -201,6 +202,13 @@ def file(out, url):
         f.write(get(url))
 
 
+def files(out, where):
+    rows = [line.split() for line in text_of(where).decode().splitlines() if line.strip() and not line.startswith("#")]
+    if bad := [r for r in rows if len(r) != 3 or not re.fullmatch(r"[0-9a-f]{64}", r[1]) or not r[2].startswith("https://")]:
+        stop(f"{where}: {' '.join(bad[0])} is no line of the form: name sha256 https://…")
+    pack(f"{out}/files.tar", all_of([(name, url, "sha256", want) for name, want, url in rows]))
+
+
 def update(names):
     texts, steps, place = {}, {}, {}
     for path in ("pipeline/steps.toml", *sorted(glob.glob("pipeline/checks/*.toml"))):
@@ -245,7 +253,7 @@ def update(names):
 
 
 def main(argv):
-    what = {"crates": crates, "npm": npm, "nuget": nuget, "git": git, "fork": fork, "file": file}
+    what = {"crates": crates, "npm": npm, "nuget": nuget, "git": git, "fork": fork, "file": file, "files": files}
     if argv[:1] == ["update"]:
         update(argv[1:])
     elif argv and argv[0] in what:

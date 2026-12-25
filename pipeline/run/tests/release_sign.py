@@ -237,7 +237,7 @@ class Sign(unittest.TestCase):
                 m = tarfile.TarInfo(name)
                 m.size = len(data)
                 t.addfile(m, io.BytesIO(data))
-        self.dep({"fetch-tauri-tools/tools.tar": tar.getvalue()})
+        self.dep({"fetch-pack-tools/files.tar": tar.getvalue()})
         u = "setup-files/unsigned"
         self.dep({**{f"{u}/{k}/kiln-launcher.exe": pe(k.encode()) for k in ("direct", "nexus")},
                   **{f"{u}/{k}/uninstall.exe": pe(b"Nullsoft " + k.encode()) for k in ("direct", "nexus")},

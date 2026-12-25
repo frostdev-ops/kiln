@@ -109,6 +109,17 @@ class Fetch(unittest.TestCase):
         with open(f"{self.tmp}/home/.nuget/NuGet/NuGet.Config", encoding="utf-8") as f:
             self.assertIn("<clear />", f.read())
 
+    def test_a_list_of_files(self):
+        self.net["https://example.invalid/tool"] = b"x"
+        sum_ = hashlib.sha256(b"x").hexdigest()
+        fetch.files(self.out(), self.write("list.txt", f"# a comment\n\nthe-tool {sum_} https://example.invalid/tool\n"))
+        with tarfile.open(f"{self.tmp}/out/files.tar") as t:
+            self.assertEqual(["the-tool"], t.getnames())
+        for line, why in ((f"the-tool {'0' * 64} https://example.invalid/tool", "not 000"), (f"the-tool {sum_} http://example.invalid/tool", "is no line of the form"),
+                          (f"the-tool {sum_[1:]} https://example.invalid/tool", "is no line of the form"), (f"{sum_} https://example.invalid/tool", "is no line of the form")):
+            with self.subTest(line):
+                self.assertIn(why, self.refused(fetch.files, f"{self.tmp}/out", self.write("list.txt", line)))
+
     def repo(self, name, files, link=None):
         env = {**os.environ, "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_SYSTEM": "/dev/null", **{f"GIT_{w}_{k}": v for w in ("AUTHOR", "COMMITTER")
                for k, v in (("NAME", "t"), ("EMAIL", "t@example.invalid"), ("DATE", "2026-01-02T03:04:05Z"))}}

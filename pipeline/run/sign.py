@@ -102,13 +102,12 @@ def others():
                 take(n, z.read(n))
     for path in glob.glob(f"{dep}/fetch-python-win/*"):
         archive(path)
-    for path in glob.glob(f"{dep}/fetch-tauri-tools/*.tar"):
-        with tarfile.open(path) as t:
-            for m in t:
-                if m.name.endswith(".zip"):
-                    archive(t.extractfile(m))
-                elif m.isfile():
-                    take(m.name, t.extractfile(m).read())
+    with tarfile.open(f"{dep}/fetch-pack-tools/files.tar") as t:
+        for m in t:
+            if m.name.endswith(".zip"):
+                archive(t.extractfile(m))
+            else:
+                take(m.name, t.extractfile(m).read())
     return out
 
 
