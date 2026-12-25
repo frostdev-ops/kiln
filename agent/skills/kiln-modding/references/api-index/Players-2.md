@@ -1,12 +1,5 @@
 # Players (Kiln.Players): part 2 of 2
 
-## PlayerKickedEvent `0.2.2` — Kiln kicked a player: `Players.Kick`, a ban, or a `PlayerLoginEvent` handler that refused.
-- `Banned { get; } -> bool` — True when Kiln's ban list refused the connection.
-- `By { get; } -> string?` — The mod that kicked; null for Kiln (a ban, a login refusal) or the console.
-- `Name { get; } -> string` — The player's name, "" when unknown.
-- `Player { get; } -> PlayerRef` — The player (Steam id 0 when the connection named only an account).
-- `Reason { get; } -> string` — What the player was told.
-
 ## PlayerLeftEvent — A player left (disconnect, kick, shutdown).
 - `Player { get; } -> Player` — The player who left, as they were last seen in game.
 - `Sequence { get; } -> ulong` — kiln.players' running event number.
@@ -219,6 +212,7 @@ enum: Server, ClientPrediction, Replicated
 - `static BuffsOf(EntityId player) -> IReadOnlyList<PlayerBuff>` — Every buff on the player, from the game's buff slots.
 - `static Check(EntityId player, PlayerStateId state) -> bool?` — True or false, or null when it cannot be read: no such player, or the state does not exist here.
 - `static ClientActions { get; } -> IReadOnlyList<PlayerClientActionInfo>` — The actions a client can send on this build, named by the game's own fields: "changeEquipmentAction"...
+- `static EndUpdraft(EntityId player) -> bool` `1.0.0` — Ends the updraft that is lifting the player: its action stops and the pushes it still had are taken away.
 - `static EquipmentOf(EntityId player) -> PlayerEquipment?` — What the player has equipped and holds.
 - `static Find(string gameName, PlayerStateSource source = PlayerStateSource.None) -> PlayerStateId?` — Finds a state by the game's name, in one source or in all (the first match).
 - `const GearVisibilityCapability = "players.gear_visibility" -> string` `0.2.58` — Capability row for per-slot gear visibility writes (`players.gear_visibility`): requires `kiln.playerstate`...
@@ -227,6 +221,7 @@ enum: Server, ClientPrediction, Replicated
 - `static InputFields { get; } -> PlayerInputFields` `0.2.58` — The fields the server input reader can obtain on this build.
 - `static InputOf(PlayerInputSession session) -> PlayerInputSample` `0.2.58` — Reads the latest server input for this connection.
 - `static InputSessionOf(EntityId player) -> PlayerInputSession?` `0.2.58` — Captures the current server connection for an entity.
+- `static InUpdraft(EntityId player) -> bool` `1.0.0` — Whether a glider updraft is lifting the player: the game runs the updraft's action, or one of its upward pushes is...
 - `static Is(EntityId player, PlayerStateId state) -> bool` — True when the player is in the state; false when not, or when unknown.
 - `static NameOf(PlayerStateId state) -> string` — The game's name of a state, also for one this Kiln has no constant for.
 - `static Raw(PlayerStateSource source, int raw) -> PlayerStateId` — The id of a raw bit or value of a source, with or without a constant in this Kiln.
