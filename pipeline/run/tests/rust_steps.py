@@ -335,6 +335,20 @@ class SharedLines(unittest.TestCase):
             bring("rust-windows")
             self.assertEqual((1, ""), ask())
 
+    def test_the_check_of_the_programs_wants_exactly_one_set_of_them(self):
+        """Of none, or of the signed and the unsigned ones together, it must not look at some and say PASS."""
+        with tempfile.TemporaryDirectory() as deps:
+            def ask():
+                return subprocess.run(["bash", f"{RUN}/check-programs.sh", "windows"], cwd=KILN, capture_output=True, text=True,
+                                      env={**os.environ, "PIPE_DEP": deps, "PIPE_SRC": KILN, "TMPDIR": deps, "PIPE_REPORT": f"{deps}/report"})
+            for step, said in ((None, "0 of this step's deps"), ("rust-stamped-windows-signed", None), ("rust-stamped-windows", "2 of this step's deps")):
+                if step:
+                    os.makedirs(f"{deps}/{step}")
+                r = ask()
+                self.assertNotEqual(0, r.returncode, step)   # with one folder: red too, there are no programs in it
+                self.assertEqual(said is not None, "of this step's deps" in r.stderr, r.stderr)
+                self.assertIn(said or "", r.stderr)
+
     def test_a_program_has_only_one_way_to_a_sound_helper(self):
         """The signed helper or the unsigned one: whoever makes the libraries decides, and the programs' step has none to choose from."""
         with open(f"{KILN}/pipeline/steps.toml", "rb") as f:

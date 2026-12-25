@@ -531,6 +531,8 @@ class   = "pure"
 ram_gb  = 2
 limit_s = 120
 est_s   = 5
+owner   = "launcher"
+protects = "that no release has a Nexus Mods launcher that updates itself, or a direct one that cannot"
 why     = "the Rust programs for Linux: no self-update in the Nexus Mods launcher, all of it in the direct one; glibc 2.35 at most; the pinned Rust"
 
 [check.check-programs-windows]
@@ -543,6 +545,8 @@ class   = "pure"
 ram_gb  = 2
 limit_s = 120
 est_s   = 5
+owner   = "launcher"
+protects = "that no release has a Nexus Mods launcher that updates itself, or a direct one that cannot"
 why     = "the Rust programs for Windows: no self-update in the Nexus Mods launcher, all of it in the direct one; the pinned Rust"
 
 # ---- the checks on the finished files (moved out of tools/release/checks.sh; `why` is the text of the PASS/FAIL line)
