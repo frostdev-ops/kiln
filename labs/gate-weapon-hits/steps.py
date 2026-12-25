@@ -13,7 +13,7 @@ from lab import judge, seen
 HALVES = {"alone": "off", "beside": "on"}
 # A weapon can pass its target within one long step, whatever mods there are, so blows that missed are struck once more. Beside a listener only when
 # the server was slow or the same weapon missed without a listener too: else a miss is what this scenario is there to find.
-TRIES = 2
+TRIES, SLOW_TRIES = 2, 4
 SLOW = judge.STEADY  # server steps a second
 CREATURES = 3
 
@@ -70,13 +70,13 @@ def blows(lab, weapons, targets, times, once=(), needs=None):
         for half in HALVES:
             _listen(lab, lab.players[next(iter(weapons))], half)
             hands = {player: (name, 1 if name in once else times) for player, (name, _) in now.items()}
-            for again in range(TRIES):
+            for again in range(SLOW_TRIES):
                 got, pace = _strike(lab, half, hands, targets, again)
                 for name, b in got.items():
                     out[name][half] = dict(b, pace=pace, ever=b["hits"] + out[name].get(half, {}).get("ever", 0))
                 hands = {player: (name, k) for player, (name, k) in hands.items()
                          if got[name]["hits"] < k and (half == "alone" or pace < SLOW or out[name]["alone"]["again"])}
-                if not hands or again == TRIES - 1:
+                if not hands or again + 1 >= (SLOW_TRIES if pace < SLOW else TRIES):
                     break
                 for name, k in hands.values():
                     lab.record.health.setdefault("struck_again", []).append(f"{name} {half}: {got[name]['hits']} of {k} hit at {pace:g} steps a second")
