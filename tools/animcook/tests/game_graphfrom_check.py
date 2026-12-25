@@ -368,8 +368,6 @@ def main():
     t, k = NOW["types"], NOW["k"]
     if a.graph:
         SHOW.append("")
-    if a.graph:
-        SHOW.append("")
     guids = a.graph or sorted({str(key.guid) for key in k.resources_of_type(t.get(PG.GRAPH_TYPE)["hash"])})
     with multiprocessing.get_context("fork").Pool(max(1, min(a.jobs, len(guids)))) as pool:
         rows = list(pool.imap(one_graph, guids, chunksize=1))
