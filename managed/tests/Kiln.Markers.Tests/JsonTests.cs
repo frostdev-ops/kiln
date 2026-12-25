@@ -80,6 +80,20 @@ public sealed class JsonTests : MarkersFixture
     }
 
     [Fact]
+    public void MapScale_round_trips_in_JSON_and_takes_any_positive_number()
+    {
+        var spec = new MarkerSpec("den", new WorldPosition(1, 2, 3), "Den", MarkerIcon.None, MarkerSurface.Compass) { MapScale = 0.5f };
+        var json = spec.ToJson();
+        Assert.Contains("\"mapScale\":0.5", json);
+        Assert.Equal(spec, MarkerSpec.FromJson(json));
+        Assert.Null(MarkerSpec.FromJson("""{"id":"k","position":{"x":1,"y":2,"z":3},"text":"","mapScale":null}""").MapScale);
+        Assert.Equal(20f, MarkerSpec.FromJson("""{"id":"k","position":{"x":1,"y":2,"z":3},"text":"","mapScale":20}""").MapScale);
+        foreach (var no in new[] { "0", "-1", "1e40" })  // no size: the game's
+            Assert.Equal(1f, MarkerSpec.FromJson($$"""{"id":"k","position":{"x":1,"y":2,"z":3},"text":"","mapScale":{{no}}}""").MapScale);
+        Assert.ThrowsAny<ArgumentException>(() => MarkerSpec.FromJson("""{"id":"k","position":{"x":1,"y":2,"z":3},"text":"","mapScale":"small"}"""));
+    }
+
+    [Fact]
     public void A_follow_lease_in_JSON_needs_the_anchors()
     {
         var e = Assert.Throws<KilnUnavailableException>(() =>

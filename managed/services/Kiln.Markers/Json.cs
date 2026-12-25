@@ -9,7 +9,7 @@ namespace Kiln;
 
 public sealed partial record MarkerSpec
 {
-    private static readonly string[] Fields = ["id", "position", "text", "icon", "surfaces", "follow", "height", "maxDistance", "priority", "rgba", "mapLabel", "textStyle", "showIcon", "scale"];
+    private static readonly string[] Fields = ["id", "position", "text", "icon", "surfaces", "follow", "height", "maxDistance", "priority", "rgba", "mapLabel", "textStyle", "showIcon", "scale", "mapScale"];
 
     /// <summary>Reads a marker from JSON, for example
     /// <c>{"id":"boss_gate","position":{"x":3670,"y":820,"z":1500},"text":"Raid entrance","icon":"well_plant",
@@ -103,8 +103,18 @@ public sealed partial record MarkerSpec
             var cur = ModContext.CurrentMod;
             scale = (float)MarkerScale.NormalizeDouble(d, "MarkerSpec.FromJson", cur?.Owner ?? 0, cur?.Info.Id);
         }
+        float? mapScale = null;
+        if (json.TryGetProperty("mapScale", out var mc) && mc.ValueKind != JsonValueKind.Null)
+        {
+            if (mc.ValueKind != JsonValueKind.Number) throw Bad("mapScale", "must be a number");
+            var cur = ModContext.CurrentMod;
+            var d = mc.TryGetSingle(out var parsed)
+                ? parsed
+                : (mc.GetRawText().StartsWith('-') ? float.NegativeInfinity : float.PositiveInfinity);
+            mapScale = MarkerScale.NormalizeMap(d, "MarkerSpec.FromJson", cur?.Owner ?? 0, cur?.Info.Id);
+        }
         return new MarkerSpec(id, position, text, icon, surfaces, follow, height, maxDistance, priority, rgba, label)
-        { TextStyle = style, ShowIcon = showIcon, Scale = scale };
+        { TextStyle = style, ShowIcon = showIcon, Scale = scale, MapScale = mapScale };
     }
 
     /// <summary>This marker as one JSON object in the form <see cref="FromJson(string)"/> reads: every field written, the
@@ -148,6 +158,7 @@ public sealed partial record MarkerSpec
             w.WriteString("textStyle", StyleNames[(int)TextStyle]);
             w.WriteBoolean("showIcon", ShowIcon);
             if (Scale is { } ms) w.WriteNumber("scale", ms);
+            if (MapScale is { } mm) w.WriteNumber("mapScale", mm);
             w.WriteEndObject();
         }
         return Encoding.UTF8.GetString(buffer.ToArray());

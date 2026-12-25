@@ -72,7 +72,7 @@ Server::Spec1 spec_of(const Record& rec, uint64_t serial) {
     s.label_mode = rec.label_mode;
     s.text_style = rec.text_style;
     s.show_icon = rec.show_icon;
-    s.appearance = rec.appearance; s.bar = rec.bar; s.shape = rec.shape; s.scale = rec.scale;
+    s.appearance = rec.appearance; s.bar = rec.bar; s.shape = rec.shape; s.scale = rec.scale; s.map_scale = rec.map_scale;
     s.follow = serial;
     s.text.assign(rec.text.data(), rec.text.size());
     return s;
@@ -929,6 +929,7 @@ void Server::read_layer(KilnOwner owner, KilnEntity recipient, std::vector<ReadR
             r.bar = s.bar;
             r.shape = s.shape;
             r.scale = s.scale;
+            r.map_scale = s.map_scale;
             r.image = s.image;
             r.follow = s.follow;
         } else {  // a suppression has no value: every value field 0
@@ -1389,7 +1390,7 @@ wire::Record Server::to_wire(const EKey& k, const ViewRow& v) const {
     r.label_mode = static_cast<uint8_t>(v.spec.label_mode);
     r.text_style = v.spec.text_style;
     r.show_icon = v.spec.show_icon;
-    r.appearance = v.spec.appearance; r.bar = v.spec.bar; r.shape = v.spec.shape; r.scale = v.spec.scale;
+    r.appearance = v.spec.appearance; r.bar = v.spec.bar; r.shape = v.spec.shape; r.scale = v.spec.scale; r.map_scale = v.spec.map_scale;
     r.followed = v.spec.follow ? 1 : 0;
     r.source_reason = static_cast<uint16_t>(v.reason);
     r.x = v.px;

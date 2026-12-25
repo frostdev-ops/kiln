@@ -193,11 +193,11 @@ void encode_record(Writer& w, const Record& r, uint16_t schema) {
     w.str16(r.text);
     if (schema >= kStyleSchema) { w.u32(r.text_style); w.u8(r.show_icon); }
     if (schema >= 3) {
-        w.u32(schema >= 4 ? r.appearance : (r.appearance & ~KILN_MARKER_APPEAR_SCALE));
+        w.u32(schema >= 4 ? r.appearance : (r.appearance & ~uint32_t{KILN_MARKER_APPEAR_SCALE | KILN_MARKER_APPEAR_MAP_SCALE}));
         w.f32(r.bar);
         w.u32(r.shape);
     }
-    if (schema >= 4) { w.f32(r.scale); }
+    if (schema >= 4) { w.f32(r.scale); w.f32(r.map_scale); }
 }
 
 bool decode_record(Reader& r, Record* out, uint16_t schema) {
@@ -226,25 +226,31 @@ bool decode_record(Reader& r, Record* out, uint16_t schema) {
     out->bar = schema >= 3 ? r.f32() : 0;
     out->shape = schema >= 3 ? r.u32() : 0;
     out->scale = schema >= 4 ? r.f32() : 0;
-    const size_t limit = schema >= 4 ? kMaxRecordBytes : schema == 3 ? kMaxRecordBytes - 4 : schema == 2 ? kMaxRecordBytes - 16 : kMaxRecordBytes - 21;
+    out->map_scale = schema >= 4 ? r.f32() : 0;
+    const size_t limit = schema >= 4 ? kMaxRecordBytes : schema == 3 ? kMaxRecordBytes - 8 : schema == 2 ? kMaxRecordBytes - 20 : kMaxRecordBytes - 25;
     if (r.ok() && r.at() - at > limit) r.fail("a record is longer than its schema's limit");
     return r.ok();
 }
 
-size_t record_size(const Record& r, uint16_t schema) { return 74 + 2 + r.ns.size() + 2 + r.key.size() + 2 + r.text.size() + (schema >= kStyleSchema ? 5 : 0) + (schema >= 3 ? 12 : 0) + (schema >= 4 ? 4 : 0); }
+size_t record_size(const Record& r, uint16_t schema) { return 74 + 2 + r.ns.size() + 2 + r.key.size() + 2 + r.text.size() + (schema >= kStyleSchema ? 5 : 0) + (schema >= 3 ? 12 : 0) + (schema >= 4 ? 8 : 0); }
 
 namespace {
 bool in(double v, double lo, double hi) { return std::isfinite(v) && v >= lo && v <= hi; }
 }  // namespace
 
 const char* check_record(const Record& r) {
-    if (r.appearance & ~31u) return "unknown appearance flags";
+    if (r.appearance & ~63u) return "unknown appearance flags";
     if (r.shape > 3) return "unknown shape";
     if (!std::isfinite(r.bar) || r.bar < 0 || r.bar > 1) return "bar must be finite in [0,1]";
     if (r.appearance & KILN_MARKER_APPEAR_SCALE) {
         if (!std::isfinite(r.scale) || !(r.scale > 0.0f)) return "scale must be finite and greater than 0";
     } else if (r.scale != 0.0f || std::signbit(r.scale)) {
         return "scale must be 0 without APPEAR_SCALE";
+    }
+    if (r.appearance & KILN_MARKER_APPEAR_MAP_SCALE) {
+        if (!std::isfinite(r.map_scale) || !(r.map_scale > 0.0f)) return "map_scale must be finite and greater than 0";
+    } else if (r.map_scale != 0.0f || std::signbit(r.map_scale)) {
+        return "map_scale must be 0 without APPEAR_MAP_SCALE";
     }
     if (r.text_style > 8) return "text_style must be in [0, 8]";
     if (r.show_icon > 1) return "show_icon must be 0 or 1";

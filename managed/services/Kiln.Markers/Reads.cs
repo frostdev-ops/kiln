@@ -223,6 +223,7 @@ public static unsafe partial class Markers
             Bar = (r->Appearance & 2) != 0 ? r->Bar : null,
             Shape = (r->Appearance & 4) != 0 ? (MarkerShape)r->Shape : null,
             Scale = (r->Appearance & 16) != 0 ? r->Scale : null,
+            MapScale = (r->Appearance & 32) != 0 ? r->MapScale : null,
         };
         return new MarkerInfo
         {

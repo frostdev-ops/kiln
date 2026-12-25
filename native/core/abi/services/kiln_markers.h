@@ -183,9 +183,12 @@ typedef struct KilnMarkerSpec {
  * the legacy diamond (0 diamond, 1 circle, 2 square, 3 none); SCALE multiplies the drawn size of this marker's glyph
  * and text on Kiln's compass strip and in the world (normalized with a warning into [0.1, 8.0], with <= 0 / NaN
  * falling back to 1.0; 0 without APPEAR_SCALE). MINIMAP is retained for
- * canvas renderers; no built-in minimap is supplied by this service. Other surfaces retain their existing presentation. */
+ * canvas renderers; no built-in minimap is supplied by this service. Other surfaces retain their existing presentation.
+ * MAP_SCALE (since 1.0, kiln#330) sizes the marker's icon on the game's map, as a multiple of the game's size for it;
+ * it needs the 136-byte record (map_scale). A value that is no positive finite number draws at the game's size (1.0,
+ * with a warning); any other is used as given. The icon's hover and click area keep the game's size. */
 enum { KILN_MARKER_APPEAR_DISTANCE = 1, KILN_MARKER_APPEAR_BAR = 2, KILN_MARKER_APPEAR_SHAPE = 4,
-       KILN_MARKER_APPEAR_MINIMAP = 8, KILN_MARKER_APPEAR_SCALE = 16 };
+       KILN_MARKER_APPEAR_MINIMAP = 8, KILN_MARKER_APPEAR_SCALE = 16, KILN_MARKER_APPEAR_MAP_SCALE = 32 };
 typedef struct KilnMarkerSpecEx {
     KilnMarkerSpec base; /* base.size = sizeof(KilnMarkerSpecEx) */
     uint32_t appearance;
@@ -193,6 +196,9 @@ typedef struct KilnMarkerSpecEx {
     KilnHandle image;    /* world glyph: 0 = shape; local only (send_ex requires 0) */
     uint32_t shape;
     float scale;         /* since 1.0 (was reserved, 0): when APPEAR_SCALE is set, normalized to [0.1, 8.0] (<= 0 / NaN -> 1.0); 0 otherwise */
+    /* Since 1.0 (kiln#330): read only when base.size >= 136, so a 128-byte producer keeps working. */
+    float map_scale;     /* with APPEAR_MAP_SCALE; 0 otherwise */
+    uint32_t reserved;   /* 0 */
 } KilnMarkerSpecEx;
 
 
@@ -302,7 +308,9 @@ typedef struct KilnMarkerRecord {
     char key[65];                  /* 193  the key */
     char text[129];                /* 258  the text, at most 128 bytes */
     uint8_t pad[5];                /* 387  0 */
-} KilnMarkerRecord;                /* 392 bytes */
+    float map_scale;               /* 392  with APPEAR_MAP_SCALE; else 0 (since 1.0, kiln#330) */
+    uint8_t pad2[4];               /* 396  0 */
+} KilnMarkerRecord;                /* 400 bytes (a caller with 392 bytes gets the fields up to pad) */
 
 /* KilnMarkerCompassLimit.flags (since 1.0, kiln#427): applies to Kiln's own drawn compass strip only, never the
  * game's own compass. */
@@ -470,8 +478,8 @@ KILN_MARKERS_SIZE(KilnMarkerChange, 192);
 KILN_MARKERS_SIZE(KilnMarkerVisibility, 208);
 KILN_MARKERS_SIZE(KilnMarkerCatalogChange, 280);
 KILN_MARKERS_SIZE(KilnMarkersApi, 216);  /* 160 before 1.0; 184 reads; 216 compass strip controls (kiln#427) */
-KILN_MARKERS_SIZE(KilnMarkerSpecEx, 128);
-KILN_MARKERS_SIZE(KilnMarkerRecord, 392);
+KILN_MARKERS_SIZE(KilnMarkerSpecEx, 136);
+KILN_MARKERS_SIZE(KilnMarkerRecord, 400);
 KILN_MARKERS_SIZE(KilnMarkerCompassLimit, 24);
 KILN_MARKERS_SIZE(KilnMarkerPeer, 48);
 KILN_MARKERS_SIZE(KilnMarkerEnvelope, 40);

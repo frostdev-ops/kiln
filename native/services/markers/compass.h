@@ -38,6 +38,9 @@ inline constexpr float kMaxMarkerScale = 8.0f;
 inline constexpr float kMinEffectiveScale = 0.1f;
 inline constexpr float kMaxEffectiveScale = 16.0f;
 
+// MarkerSpec.MapScale (kiln#330): any positive finite multiple of the game's icon size, as given; else the game's size.
+inline float map_scale_of(float v) { return std::isfinite(v) && v > 0.0f ? v : 1.0f; }
+
 // Normalizes a user-supplied scale to a sane positive finite value in [kMinMarkerScale, kMaxMarkerScale].
 // 0, negative, NaN or -Inf fall back to 1.0; tiny positive values clamp to kMinMarkerScale; huge or +Inf clamp to
 // kMaxMarkerScale. Sets *adjusted when the input was altered.

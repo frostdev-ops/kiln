@@ -642,8 +642,21 @@ KilnResult KILN_CALL t_subscribe(KilnOwner owner, KilnMarkerChangedFn changed, K
 }
 KilnResult KILN_CALL t_unsubscribe(KilnHandle handle) { return g_subs.unsubscribe(handle); }
 
+// MapScale (kiln#330): a value that is no size is drawn at the game's, any other as given. Said once per owner.
+void check_map_scale(KilnOwner owner, const KilnMarkerSpecEx& spec) {
+    if (!(spec.appearance & KILN_MARKER_APPEAR_MAP_SCALE) || spec.base.size < sizeof spec) return;
+    const float v = spec.map_scale;
+    const bool size = std::isfinite(v) && v > 0.0f;
+    if (size && v >= kmk::kMinMarkerScale && v <= kmk::kMaxMarkerScale) return;
+    if (!kmk::compass_control().note_scale_warn(owner, size ? 0 : 3)) return;
+    logf(KILN_LOG_WARN, "markers: map scale %.6g %s (further warnings for this owner suppressed)", static_cast<double>(v),
+         size ? "is far from the game's sizes and has not been tried: drawn as asked" : "is no size: the game's size is used");
+}
+// The appearance tail is 128 bytes up to scale and 136 with map_scale.
+constexpr size_t kSpecExMin = offsetof(KilnMarkerSpecEx, scale) + sizeof(float);
 KilnResult KILN_CALL t_set_local_ex(KilnOwner owner, const KilnMarkerSpecEx* spec, KilnMarkerResult* r) {
-    if (!spec || spec->base.size < sizeof *spec) return KILN_ERR_INVALID_ARGUMENT;
+    if (!spec || spec->base.size < kSpecExMin) return KILN_ERR_INVALID_ARGUMENT;
+    check_map_scale(owner, *spec);
     if (spec->appearance & KILN_MARKER_APPEAR_SCALE) {
         bool adjusted = false;
         const float applied = kmk::normalize_scale_f(spec->scale, &adjusted);
@@ -652,7 +665,8 @@ KilnResult KILN_CALL t_set_local_ex(KilnOwner owner, const KilnMarkerSpecEx* spe
     return t_set_local(owner, &spec->base, r);
 }
 KilnResult KILN_CALL t_send_ex(KilnOwner owner, KilnEntity to, const KilnMarkerSpecEx* spec, KilnMarkerResult* r) {
-    if (!spec || spec->base.size < sizeof *spec || spec->image) return KILN_ERR_INVALID_ARGUMENT;
+    if (!spec || spec->base.size < kSpecExMin || spec->image) return KILN_ERR_INVALID_ARGUMENT;
+    check_map_scale(owner, *spec);
     if (spec->appearance & KILN_MARKER_APPEAR_SCALE) {
         bool adjusted = false;
         const float applied = kmk::normalize_scale_f(spec->scale, &adjusted);
@@ -702,6 +716,7 @@ void fill_record(const kmk::ReadRow& row, uint32_t size, void* to) {
     r.image = row.rec.image;
     r.shape = row.rec.shape;
     r.scale = row.rec.scale;
+    r.map_scale = row.rec.map_scale;
     copy_text(r.ns, row.ns);
     copy_text(r.key, row.key);
     copy_text(r.text, row.text);
