@@ -231,6 +231,13 @@ static void vfx_files(const fs::path& dir) {
     ojson v1b = v1;
     v1b["particles"][0]["size"] = 3.0;
     same_vfx("a changed definition, the same files", "test-mod", dir.string(), "v1", v1b, records, &cache, 0, 0);
+    // the texture's size comes from the record: the warning of a grid that doesn't divide it is still there
+    const ojson grid = kvb::parse_relaxed(R"({"particles": [{"burst": 1, "texture": "fx/a.png", "flipbook": {"columns": 5, "rows": 3, "fps": 8}}]})");
+    CHECK(define_vfx("test-mod", dir.string(), "grid", grid, &records, &cache).warnings.size() == 1);
+    same_vfx("a flipbook that doesn't divide the texture", "test-mod", dir.string(), "grid", grid, records, &cache, 0, 0);
+    // the same file as linear data is another texture
+    const ojson linear = kvb::parse_relaxed(R"({"particles": [{"burst": 1, "texture": {"file": "fx/a.png", "linear": true}}]})");
+    same_vfx("the same PNG as linear data", "test-mod", dir.string(), "linear", linear, records, &cache, 1, 0);
     // another mod's files are its own, also in one folder
     same_vfx("another mod", "other-mod", dir.string(), "v1", v1, records, &cache, 1, 1);
     // saved again with the same bytes: read again, taken
@@ -251,6 +258,31 @@ static void vfx_files(const fs::path& dir) {
     same_vfx("an edited PNG", "test-mod", dir.string(), "v1", v1, records, &cache, 1, 0);
     fs::remove(dir / "fx/b.png");
     same_vfx("a missing PNG", "test-mod", dir.string(), "v3", v3, records, &cache, 0, 0);
+
+    // Other bytes with the old size and the old write time (an archive with fixed times unpacked over the folder). A definition from code
+    // takes the record, which changes nothing: it serves nothing, and its report doesn't depend on the pixels. What the game draws comes
+    // from a boot build, and that one reads every file, whatever the records say.
+    ojson one = ojson::object();
+    one["format"] = 1;
+    one["vfx"] = {{"v1", v1}};
+    mod.documents = {{"blocks/fx.json", one.dump(2)}};
+    const kvb::CookResult first = kvb::cook_mods({mod}, opt);
+    const auto size = fs::file_size(dir / "fx/a.png");
+    const auto time = fs::last_write_time(dir / "fx/a.png");
+    write_png(dir / "fx/a.png", 64, 64, 77);
+    fs::last_write_time(dir / "fx/a.png", time);
+    CHECK(fs::file_size(dir / "fx/a.png") == size && fs::last_write_time(dir / "fx/a.png") == time);
+    const kvb::CookResult taken = define_vfx("test-mod", dir.string(), "v1", v1, &records, &cache);
+    CHECK(taken.textures_reused == 1 && report(taken) == report(define_vfx("test-mod", dir.string(), "v1", v1, nullptr, &cache)));
+    const kvb::CookResult next = kvb::cook_mods({mod}, opt);
+    const auto texture = [](const kvb::CookResult& r) {  // names its pixels by their hash; the texture's id is made from mod and path
+        for (const kvb::ServedResource& s : r.resources)
+            if (s.type == kvb::kTypeTexture) return s.data;
+        return kvb::Bytes{};
+    };
+    CHECK(next.textures_built == 1 && next.textures_reused == 0);
+    CHECK(!texture(first).empty() && !texture(next).empty() && texture(next) != texture(first) && texture(taken).empty());
+    same_vfx("after the next boot build", "test-mod", dir.string(), "v1", v1, records, &cache, 0, 0);
 }
 
 static int timed(const fs::path& modDir) {
