@@ -97,7 +97,7 @@ nexus() {
     "$P_nexus_env" "$P_nexus_state" "${NEXUS_FILES[@]}" <<'PY'
 import json, os, sys
 names = ("release", "version", "api_number", "banner", "notes", "keep", "api", "mod", "page", "env", "state")
-c = dict(zip(names, sys.argv[2:13]), files=sys.argv[13:], settle_s=180, single_part_max=100 << 20, poll_s=3)
+c = dict(zip(names, sys.argv[2:13]), files=sys.argv[13:], settle_s=600, single_part_max=100 << 20, poll_s=3)
 if c["api"].startswith("http://"):  # a test's own server on this machine
     c.update(settle_s=6, single_part_max=4000, poll_s=0.01)
 json.dump(c, open(sys.argv[1], "w"))
