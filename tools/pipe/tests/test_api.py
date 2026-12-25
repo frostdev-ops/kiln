@@ -113,6 +113,16 @@ class WithoutANetwork(Scripts):
                 self.assertRegex(r.stdout, rf"the step {dep} brings {re.escape(name[:-6])}, {path} names \w+-2\.0")
                 self.assertEqual("BROKEN", json.loads(text(report))["verdict"])
 
+    def test_what_a_rule_says(self):
+        self.write("rule.sh", "#!/bin/sh\nprintf '%s\\n' 'x: the table is STALE' 'how to repair it' '--- a' '+++ b' '-old' '+new'\nexit $1\n", mode=0o755)
+        report = f"{self.home}/report.json"
+        for words, code, want in (((), "1", {"message": "+new", "findings": 5}), (("--message", "STALE", "--find", "^[-+][^-+]"), "1", {"message": "x: the table is STALE", "findings": 2}),
+                                  ((), "2", {"verdict": "BROKEN", "message": "the rule could not run (exit 2): +new"}), (("--warn", "STALE"), "0", {"message": "1 warnings: x: the table is STALE"})):
+            with self.subTest(words=words, code=code):
+                self.assertEqual(int(code), self.call("rule.py", *words, "./rule.sh", code, PIPE_REPORT=report).returncode)
+                got = json.loads(text(report))
+                self.assertEqual(want, {k: len(v) if k == "findings" else v.strip() for k, v in got.items()})
+
 
 if __name__ == "__main__":
     unittest.main()

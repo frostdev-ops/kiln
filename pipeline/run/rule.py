@@ -2,11 +2,12 @@
 # SPDX-License-Identifier: MIT
 """Runs one of the repository's rule scripts and says what it found.
 
-rule.py [--find REGEX] [--warn REGEX] SCRIPT [ARGUMENT…]
+rule.py [--find REGEX] [--warn REGEX] [--message REGEX] SCRIPT [ARGUMENT…]
 
 Exit 0 of the script passes, 1 is a finding. Everything else, a Python traceback too, means that the rule could not run:
-BROKEN, never a red rule. $PIPE_DEP in an argument is the folder of the dependencies' outputs. --find: which lines of the output are findings (default: all but the last). --warn: lines that are
-shown although the rule passed.
+BROKEN, never a red rule. $PIPE_DEP in an argument is the folder of the dependencies' outputs.
+--find: which lines of the output are findings (default: all but the last). --message: the line that says what is wrong (default: the
+last). --warn: lines that are shown although the rule passed.
 """
 import json
 import os
@@ -28,11 +29,10 @@ def finding(line):
 
 
 def main(argv):
-    find = warn = None
-    while argv and argv[0] in ("--find", "--warn"):
-        rule = re.compile(argv[1])
-        find, warn = (rule, warn) if argv[0] == "--find" else (find, rule)
-        argv = argv[2:]
+    rules = {"--find": None, "--warn": None, "--message": None}
+    while argv and argv[0] in rules:
+        rules[argv[0]], argv = re.compile(argv[1]), argv[2:]
+    find, warn, says = rules.values()
     argv = [a.replace("$PIPE_DEP", os.environ.get("PIPE_DEP", "")) for a in argv]
     words = [sys.executable, "-I", "-B", *argv] if argv[0].endswith(".py") else argv
     r = subprocess.run(words, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
@@ -45,7 +45,8 @@ def main(argv):
         report = {"verdict": "BROKEN", "message": f"the rule could not run (exit {r.returncode}): {last[:300]}"}
     elif r.returncode:
         hits = [x for x in lines if find.search(x)] if find else lines[:-1]
-        report = {"message": last[:300], "findings": [finding(x) for x in (hits or [last])[:200]]}
+        said = next((x for x in lines if says and says.search(x)), last)
+        report = {"message": said[:300], "findings": [finding(x) for x in (hits or [last])[:200]]}
     elif warn and any(warn.search(x) for x in lines):
         hits = [x for x in lines if warn.search(x)]
         report = {"message": f"{len(hits)} warnings: {hits[0].strip()[:200]}"}
