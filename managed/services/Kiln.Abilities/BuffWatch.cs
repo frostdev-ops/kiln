@@ -311,7 +311,10 @@ internal sealed class BuffWatch
         if (Same(w, n))
         {
             Keep(w, n);  // ends and levels move with renewals
-            if (enforce)
+            // An immune entity's list can read the same step after step with the buff still in it: the removal did not take
+            // it off, or the ground gave it again before this read (tar does, at every step). Enforce asks again only
+            // after RemoveRetrySteps; an entity with no immunity is not looked at.
+            if (enforce || Immunities.AnyForAll || Immunities.Targets(w.Entity.Value))
                 for (var i = 0; i < n; i++) Enforce(w.Entity, w.Prev[i].Id);
             return;
         }

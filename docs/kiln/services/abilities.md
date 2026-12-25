@@ -595,8 +595,9 @@ bool safe = Abilities.IsImmune(player.Entity, GameBuffs.Ids.Hemotoxin_5ac4f364);
   (the target) and looks them up in a frozen table that a grant or an end replaces; it costs nothing while no immunity
   holds (the attachment is taken off when the last one ends).
 - *The rest.* A buff that comes by another path or that the target already had is taken off by the game's own removeBuff
-  as soon as the buff watch sees it (one or two steps; asked again only after 30 steps; `BuffGainedEvent` and
-  `BuffEndedEvent` see it come and go). The other paths are applyBuffCore's six other callers (docs/re/abilities.md
+  as soon as the buff watch sees it (one or two steps; `BuffGainedEvent` and `BuffEndedEvent` see it come and go), and
+  asked again every 30 steps for as long as the target still has it (since 0.2.0-dev.33.34: up to 33.33 a buff that
+  still read the same was not asked again, so one that the ground gave again at every step stayed). The other paths are applyBuffCore's six other callers (docs/re/abilities.md
   section 13): a food's, drink's, potion's or bandage's ApplyBuffEvent (`actor_apply_buff`), a buff type's own
   `onTimeout.followUp` when it ends, ground materials (`movement_collider`), wet/soaked, temperature, and hunger and
   thirst. So the HUD can show such a buff for a moment and an instant effect of it can land. *Why not earlier (review
