@@ -27,7 +27,8 @@ public sealed partial class KilnHarness
 /// before it (World) and their releases reach nobody, as after the listener's Disown or Dispose. <see cref="Game"/> is what
 /// reached the game, <see cref="Others"/> what Kiln's other key handlers (listeners without Own, key bindings, the pointer's
 /// subscribers) were given; they take nothing here. <see cref="SetPad"/> and <see cref="Unplug"/> are what the game's last
-/// poll of a controller read, for <c>PadInput.Read</c>. <see cref="PlugDualSense"/>, <see cref="Touch"/> and
+/// poll of a controller read, for <c>PadInput.Read</c>; <see cref="SetDualSense"/> is the same for a wired DualSense (since
+/// 1.0.0). <see cref="PlugDualSense"/>, <see cref="Touch"/> and
 /// <see cref="UnplugDualSense"/> play a wired DualSense's touchpad for <c>PadInput.Touchpad</c> and <c>PadInput.OnTouchpad</c>
 /// (since 0.2.0-dev.33.3). Each change delivers one <c>PadTouch</c> immediately. A press held through
 /// <see cref="FocusLost"/> or <see cref="WorldChange"/> stays up until released. Unplugging releases the old
@@ -141,27 +142,7 @@ public sealed class HarnessInput
             var touch = State.Touch[controller];
             release = touch.DualSense && UiInputFake.TouchReset(State, controller);
             State.Touch[controller] = new UiInputFakeState.Touchpad { Published = touch.Published };
-            ref var p = ref State.Pads[controller];
-            var polls = p.Polls;
-            var packet = p.Packet;
-            p = default;
-            p.Connected = 1;
-            p.Buttons = (uint)held;
-            p.LeftX = leftStick.X;
-            p.LeftY = leftStick.Y;
-            p.RightX = rightStick.X;
-            p.RightY = rightStick.Y;
-            p.LeftTrigger = leftTrigger;
-            p.RightTrigger = rightTrigger;
-            p.RawLeftX = Raw(leftStick.X);
-            p.RawLeftY = Raw(leftStick.Y);
-            p.RawRightX = Raw(rightStick.X);
-            p.RawRightY = Raw(rightStick.Y);
-            p.RawLeftTrigger = (byte)Math.Clamp(MathF.Round(leftTrigger * 255), 0, 255);
-            p.RawRightTrigger = (byte)Math.Clamp(MathF.Round(rightTrigger * 255), 0, 255);
-            p.Packet = packet + 1;
-            p.Polls = polls + 1;
-            p.PollMs = (ulong)Environment.TickCount64;
+            Polled(ref State.Pads[controller], held, leftStick, rightStick, leftTrigger, rightTrigger);
         }
         UiInputFake.RefreshTouch(_harness);
         if (release) PadTouchPump.Pump();
@@ -171,18 +152,12 @@ public sealed class HarnessInput
     public void Unplug(int controller)
     {
         Check(controller);
-        lock (State.Lock)
-        {
-            ref var p = ref State.Pads[controller];
-            var polls = p.Polls;
-            p = default;
-            p.Polls = polls + 1;
-            p.PollMs = (ulong)Environment.TickCount64;
-        }
+        lock (State.Lock) Gone(ref State.Pads[controller]);
     }
 
     /// <summary>A wired DualSense (USB) in controller slot <paramref name="controller"/>: <c>PadInput.Touchpad</c> says it is
-    /// available and <see cref="Touch"/> plays its touchpad. Since 0.2.0-dev.33.3.</summary>
+    /// available and <see cref="Touch"/> plays its touchpad. Since 1.0.0 <c>PadInput.Read</c> says it is connected, with
+    /// nothing held, and <see cref="SetDualSense"/> sets its buttons, sticks and triggers. Since 0.2.0-dev.33.3.</summary>
     /// <exception cref="InvalidOperationException">An XInput controller (<see cref="SetPad"/>) has that slot: Kiln gives a
     /// DualSense a slot no XInput controller has.</exception>
     public void PlugDualSense(int controller = 0)
@@ -190,18 +165,38 @@ public sealed class HarnessInput
         Check(controller);
         lock (State.Lock)
         {
-            if (State.Pads[controller].Connected != 0)
-                throw new InvalidOperationException($"an XInput controller has slot {controller} (SetPad): a DualSense takes a free one");
             var t = State.Touch[controller];
             if (t.DualSense) return;
+            if (State.Pads[controller].Connected != 0)
+                throw new InvalidOperationException($"an XInput controller has slot {controller} (SetPad): a DualSense takes a free one");
             var published = t.Published;
             State.Touch[controller] = new UiInputFakeState.Touchpad { DualSense = true, Published = published };
+            Polled(ref State.Pads[controller], PadButtons.None, default, default, 0, 0);
         }
         UiInputFake.RefreshTouch(_harness);
     }
 
+    /// <summary>The game's next read of the wired DualSense at <paramref name="controller"/>: <paramref name="held"/> buttons
+    /// (Cross, Circle, Square and Triangle are A, B, X and Y; Create is Back, Options is Start), the sticks (-1..1, after the
+    /// dead zone) and the triggers (0..1), as <c>PadInput.Read</c> returns them. Its touchpad stays as it is
+    /// (<see cref="Touch"/>). Like <see cref="SetPad"/> it plays no press: <see cref="Down(uint, int, KeyMods, Vector2?)"/>
+    /// does, for any controller. Since 1.0.0.</summary>
+    /// <exception cref="InvalidOperationException">No DualSense is plugged in there (<see cref="PlugDualSense"/>).</exception>
+    public void SetDualSense(int controller, PadButtons held, Vector2 leftStick = default, Vector2 rightStick = default,
+        float leftTrigger = 0, float rightTrigger = 0)
+    {
+        Check(controller);
+        lock (State.Lock)
+        {
+            if (!State.Touch[controller].DualSense)
+                throw new InvalidOperationException($"no wired DualSense at controller {controller}: PlugDualSense first");
+            Polled(ref State.Pads[controller], held, leftStick, rightStick, leftTrigger, rightTrigger);
+        }
+    }
+
     /// <summary>The wired DualSense at <paramref name="controller"/> is unplugged: Kiln releases a held click or finger
-    /// (<c>PadTouch.Reset</c>, handed over at once) and the slot says so. Nothing when none is there. Since 0.2.0-dev.33.3.</summary>
+    /// (<c>PadTouch.Reset</c>, handed over at once), the slot says so and <c>PadInput.Read</c> says not connected. Nothing when
+    /// none is there. Since 0.2.0-dev.33.3.</summary>
     public void UnplugDualSense(int controller = 0)
     {
         Check(controller);
@@ -211,6 +206,7 @@ public sealed class HarnessInput
             if (!t.DualSense) return;
             UiInputFake.TouchReset(State, controller);
             State.Touch[controller] = new UiInputFakeState.Touchpad { Unplugged = true, Published = t.Published };
+            Gone(ref State.Pads[controller]);
         }
         UiInputFake.RefreshTouch(_harness);
         PadTouchPump.Pump();
@@ -246,6 +242,41 @@ public sealed class HarnessInput
             for (var c = 0; c < State.Touch.Length; ++c)
                 if (State.Touch[c].DualSense) any |= UiInputFake.TouchReset(State, c);
         if (any) PadTouchPump.Pump();
+    }
+
+    // a good poll of the game's: what it read
+    private static void Polled(ref UiNative.PadState p, PadButtons held, Vector2 leftStick, Vector2 rightStick, float leftTrigger,
+        float rightTrigger)
+    {
+        var polls = p.Polls;
+        var packet = p.Packet;
+        p = default;
+        p.Connected = 1;
+        p.Buttons = (uint)held;
+        p.LeftX = leftStick.X;
+        p.LeftY = leftStick.Y;
+        p.RightX = rightStick.X;
+        p.RightY = rightStick.Y;
+        p.LeftTrigger = leftTrigger;
+        p.RightTrigger = rightTrigger;
+        p.RawLeftX = Raw(leftStick.X);
+        p.RawLeftY = Raw(leftStick.Y);
+        p.RawRightX = Raw(rightStick.X);
+        p.RawRightY = Raw(rightStick.Y);
+        p.RawLeftTrigger = (byte)Math.Clamp(MathF.Round(leftTrigger * 255), 0, 255);
+        p.RawRightTrigger = (byte)Math.Clamp(MathF.Round(rightTrigger * 255), 0, 255);
+        p.Packet = packet + 1;
+        p.Polls = polls + 1;
+        p.PollMs = (ulong)Environment.TickCount64;
+    }
+
+    // a failed one
+    private static void Gone(ref UiNative.PadState p)
+    {
+        var polls = p.Polls;
+        p = default;
+        p.Polls = polls + 1;
+        p.PollMs = (ulong)Environment.TickCount64;
     }
 
     private static short Raw(float v) => (short)Math.Clamp(MathF.Round(v * 32767), -32768, 32767);

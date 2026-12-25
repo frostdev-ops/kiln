@@ -192,8 +192,10 @@ typedef struct KilnActionSpeedStatus {
  * Other sequences retain the game's timing. During a matched attack the delta affects the whole actor graph,
  * including blended motion. Classification is cached with the instance (sequence id, trigger time) and renewed on any
  * transition or table change.
- * A host can play a matching live instance from its own authority record once. A joined client
- * keeps game timing. Players never read this table and their rates never reach creatures.
+ * A host can play a matching live instance from its own authority record once. A joined client (since 1.0) plays one
+ * only when the server named exactly that start of the attack (set_remote_creature_instances: entity, sequence id and
+ * trigger time, the server's simulation time at the start, replicated with the sequence), so a body that takes the id
+ * later never matches. Players never read these tables and their rates never reach creatures.
  * Prediction (a guest's own player) never scales a creature.
  */
 #define KILN_CREATURE_SPEED_ROWS_MAX 1024u      /* set_creature_rates' row limit */
@@ -207,8 +209,9 @@ enum {
                                                    sequence and graph sites (combat.action_speed), kiln.world's wraps, the
                                                    ActionSequence fields, kiln.creatures' arsenals and kiln.world's
                                                    lifetime ledger are there */
-    KILN_CREATURE_SPEED_PRESENTATION = 1u << 1, /* local presentation sites (combat.action_speed.client). Playback also
-                                                   requires hosted authority and a live server ledger. */
+    KILN_CREATURE_SPEED_PRESENTATION = 1u << 1, /* local presentation sites (combat.action_speed.client). A host also
+                                                   needs its authority part and a live server ledger; a joined client the
+                                                   server's named starts. */
     KILN_CREATURE_SPEED_LEDGER = 1u << 2,       /* the lifetime ledger covers the server world now (a running world) */
 };
 
@@ -370,11 +373,14 @@ typedef struct KilnActionSpeedApi {
      * entity, or born before the ledger covered it); KILN_ECS_ERR_BUSY (no answer now, ask again); KILN_ERR_UNAVAILABLE (no
      * ledger, or it does not cover a server world here); KILN_ERR_INVALID_ARGUMENT for 0 and players. Any thread. */
     KilnResult(KILN_CALL* creature_incarnation)(KilnEntity entity, uint32_t* incarnation);
-    /* The attack instances the authority plays at a rate now: *count = how many; up to `capacity` copied, in entity
-     * order. Any thread. */
+    /* The attack instances the authority played at a rate at each creature's last clock, its row still there for the
+     * same body and attack: *count = how many; up to `capacity` copied, in entity order. Any thread. */
     KilnResult(KILN_CALL* creature_instances)(KilnCreatureInstance* out, uint32_t capacity, uint32_t* count);
-    /* Reserved v1 slot. An empty teardown succeeds outside programs. A nonempty list returns
-     * KILN_ERR_UNAVAILABLE because delayed instances cannot prove a matching live attack. */
+    /* Since 1.0 (33.x returned KILN_ERR_UNAVAILABLE for any row): a joined client's list of the attack starts the server
+     * named. Replaces the whole list (count <= KILN_CREATURE_SPEED_INSTANCES_MAX; a row with entity or sequence 0, or a
+     * rate of 1, not finite or <= 0 is dropped; local_incarnation is not read). A nonempty list only from the client
+     * world's thread or the tick thread, outside programs (KILN_ERR_WRONG_THREAD), and only with the presentation part
+     * (KILN_ERR_UNAVAILABLE). An empty list from any thread. The client world's end forgets the list. */
     KilnResult(KILN_CALL* set_remote_creature_instances)(const KilnCreatureInstance* rows, uint32_t count);
     KilnResult(KILN_CALL* creature_status)(KilnCreatureSpeedStatus* out);
 

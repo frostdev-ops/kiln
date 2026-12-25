@@ -85,6 +85,14 @@ void ensure_layout() {
                                     qb::kPartQueries, qb::kPartEvents, qb::kPartItems})
             if (!l.has(part)) KW("%s: what needs it is off", l.refusal(part).c_str());
     qb::set_layout(l);
+    if (!qb::ui_bundle_layout_set()) {
+        qb::UiBundleLayout ul;
+        KilnBuildInfo bi{sizeof bi};
+        g_api->build_info(&bi);
+        if (!qb::resolve_ui_bundle_layout(src, &ul) && bi.side == KILN_SIDE_CLIENT)
+            KW("custom lore categories: %s (FbUiBundle loreCategories layout did not read)", ul.why.c_str());
+        qb::set_ui_bundle_layout(ul);
+    }
 }
 
 namespace {
@@ -185,6 +193,53 @@ std::string read_block_file(const fs::path& path) {
         text.append(buffer, n);
     }
     return file.bad() ? std::string{} : text;
+}
+
+// The item each block of a blocks/*.json makes, by the block's name, as a guide page's "itemIcon" says it to the build: the identity
+// another loader gave it ("identity"), else its key ("was", or its name), which gives the id Kiln.Blocks gives the item.
+void item_blocks_of(const qb::ojson& doc, std::map<std::string, std::string>* out) {
+    for (const char* section : {"items", "weapons", "wands", "armor", "cosmetics", "hair", "beards", "bodyParts", "spells", "props", "stations", "containers",
+                                "doors", "beds", "seats", "blueprints", "scaledShapes", "buildingMaterials", "terrainMaterials", "buildingTools", "terrainBrushes"}) {
+        const auto blocks = doc.find(section);
+        if (blocks == doc.end() || !blocks->is_object()) continue;
+        for (const auto& [name, b] : blocks->items()) {
+            std::string item = "item:" + name;
+            if (b.is_object()) {
+                if (const auto was = b.find("was"); was != b.end() && was->is_string() && !was->get_ref<const std::string&>().empty()) item = "item:" + was->get<std::string>();
+                if (const auto id = b.find("identity"); id != b.end() && id->is_object()) {
+                    const auto guid = id->find("legacy"), num = id->find("legacyId");
+                    if (guid != id->end() && guid->is_string()) {
+                        item = guid->get<std::string>();
+                    } else if (num != id->end() && num->is_string()) {
+                        item = num->get<std::string>();
+                    } else if (num != id->end() && num->is_number_unsigned()) {
+                        char hex[16];
+                        std::snprintf(hex, sizeof hex, "0x%08x", static_cast<unsigned>(num->get<uint64_t>()));
+                        item = hex;
+                    }
+                }
+            }
+            (*out)[name] = item;
+        }
+    }
+}
+
+// The pages' "itemIcon" of the guide blocks: an item block of this mod by its name, plain or as "<mod>:<name>", becomes what
+// questpack.cpp's parse_item_icon reads. Anything else stays as it is written.
+void guide_item_icons(const std::string& mod, const std::map<std::string, std::string>& items, qb::ojson* doc) {
+    const auto guides = doc->find("guides");
+    if (guides == doc->end() || !guides->is_object()) return;
+    for (auto& guide : *guides) {
+        const auto pages = guide.is_object() ? guide.find("pages") : guide.end();
+        if (!guide.is_object() || pages == guide.end() || !pages->is_array()) continue;
+        for (qb::ojson& page : *pages) {
+            const auto icon = page.is_object() ? page.find("itemIcon") : page.end();
+            if (!page.is_object() || icon == page.end() || !icon->is_string()) continue;
+            std::string name = icon->get<std::string>();
+            if (name.rfind(mod + ":", 0) == 0) name.erase(0, mod.size() + 1);
+            if (const auto it = items.find(name); it != items.end()) *icon = it->second;
+        }
+    }
 }
 
 // The NPC blocks of a mod's blocks/*.json ("npcs"), in the quests' file format, so the game builds them at the first start: what Kiln.Blocks'
@@ -386,6 +441,7 @@ bool ships(const qb::ModInput& m) {
     std::map<std::string, const qb::ojson*> dialogues;
     for (const qb::ojson& d : m.documents) {
         if (!section(d, "knowledge").empty()) return true;
+        if (!section(d, "guides").empty()) return true;
         for (const auto& [name, q] : section(d, "quests").items()) {
             (void)name;
             if (!q.is_object()) continue;
@@ -465,6 +521,7 @@ void collect_mods(std::vector<qb::ModInput>* mods, bool client, const kiln::boot
                 if (it->path().extension() == L".json") paths.push_back(it->path());
             std::sort(paths.begin(), paths.end());
             std::vector<qb::ojson> bodies;
+            std::map<std::string, std::string> item_blocks;  // the mod's item blocks, for a guide page's "itemIcon"
             for (const fs::path& path : paths) {
                 const std::u8string u = path.filename().u8string();
                 const std::string label = "blocks/" + std::string(u.begin(), u.end());
@@ -478,8 +535,9 @@ void collect_mods(std::vector<qb::ModInput>* mods, bool client, const kiln::boot
                                       std::to_string(qb::kMaxBlockDepth) + ")");
                     continue;
                 }
+                item_blocks_of(d, &item_blocks);
                 qb::ojson q = qb::ojson::object();
-                for (const char* key : {"quests", "dialogues"})
+                for (const char* key : {"quests", "dialogues", "guides"})
                     if (d.contains(key) && d[key].is_object() && !d[key].empty()) q[key] = d[key];
                 if (!q.empty()) {
                     q["format"] = 1;
@@ -488,6 +546,7 @@ void collect_mods(std::vector<qb::ModInput>* mods, bool client, const kiln::boot
                 if (d.contains("npcs")) block_docs.push_back(std::move(d));
                 else if (d.contains("bodies") || d.contains("animations") || d.contains("npcMotions")) bodies.push_back(std::move(d));
             }
+            for (auto& entry : block_quests) guide_item_icons(mf["id"].get<std::string>(), item_blocks, &entry.second);
             // bodies a block names may be in any of the files
             if (!block_docs.empty())
                 for (qb::ojson& b : bodies) block_docs.push_back(std::move(b));
@@ -1168,9 +1227,9 @@ void build_per_mod(const std::vector<qb::ModInput>& mods, const qb::GameData& ga
         if (stop) *stop = Stop{true, result.roster_refused ? StartStop::Roster : StartStop::Content, result.reason, result.stopped_mods};
         return;
     }
-    KI("native: %zu mod(s): %zu new knowledge object(s), %zu quest(s), %zu NPC(s) in the roster, %zu template(s), %zu text(s), "
+    KI("native: %zu mod(s): %zu new knowledge object(s), %zu quest(s), %zu guide(s), %zu NPC(s) in the roster, %zu template(s), %zu text(s), "
        "%zu item row(s); per-mod boot rollback",
-        g_served.size(), result.knowledge, result.quests, result.npcs, result.templates, client ? result.texts : 0, result.item_rows);
+        g_served.size(), result.knowledge, result.quests, result.guides, result.npcs, result.templates, client ? result.texts : 0, result.item_rows);
 }
 
 // `left_out` (a boot generation): the required mods of `required` the build could not build whole. `stop`: set when
@@ -1301,13 +1360,15 @@ void build_locked(const std::vector<qb::ModInput>* prepared = nullptr, const std
     g_template_names.clear();
     if (!p.any) return;
     if (!p.roster_boot_ids.empty() || !p.roster_kiln_ids.empty()) roster_built(p.roster_boot_ids, p.roster_kiln_ids);
-    qb::Guid gk, gj, gn;
+    qb::Guid gk, gj, gn, gu;
     qb::parse_guid(qb::kGuidKnowledge, &gk);
     qb::parse_guid(qb::kGuidJournal, &gj);
     qb::parse_guid(qb::kGuidNpcs, &gn);
+    qb::parse_guid(qb::kGuidUiBundle, &gu);
     for (const auto& [name, g, type, data] : {std::tuple{"GameKnowledgeResource", gk, qb::kTypeKnowledge, &p.res_knowledge},
                                               std::tuple{"JournalRegistryResource", gj, qb::kTypeJournal, &p.res_journal},
-                                              std::tuple{"NpcCollection", gn, qb::kTypeNpcs, &p.res_npcs}})
+                                              std::tuple{"NpcCollection", gn, qb::kTypeNpcs, &p.res_npcs},
+                                              std::tuple{"FbUiBundle", gu, qb::kTypeUiBundle, &p.res_ui_bundle}})
         if (!put_resource(name, g, type, *data, kLayoutOverride) && whole.empty())
             whole = std::string("kiln.assets refused the built ") + name;
     for (const qb::TemplateOut& t : p.templates)
@@ -1362,9 +1423,9 @@ void build_locked(const std::vector<qb::ModInput>* prepared = nullptr, const std
             for (const std::string& j : p.content_recipes) define(KILN_CONTENT_RECIPES, j);
         }
     }
-    KI("native: %zu mod(s): %zu new knowledge object(s), %zu quest(s), %zu NPC(s) in the roster, %zu template(s), %d text(s), "
+    KI("native: %zu mod(s): %zu new knowledge object(s), %zu quest(s), %zu guide(s), %zu NPC(s) in the roster, %zu template(s), %d text(s), "
        "%zu item row(s); GameKnowledgeResource %zu bytes served by kiln.assets",
-       mods.size(), p.knowledge.size(), p.quests.size(), p.npcs.size(), p.templates.size(), texts,
+       mods.size(), p.knowledge.size(), p.quests.size(), p.collections.size(), p.npcs.size(), p.templates.size(), texts,
        p.res_items.empty() ? size_t{0} : p.manifest.value("autoItemKnowledge", qb::ojson::object()).value("rows", size_t{0}), p.res_knowledge.size());
 }
 

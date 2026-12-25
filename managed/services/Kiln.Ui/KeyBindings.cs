@@ -51,8 +51,8 @@ public enum KeyMods
 /// L3, R3), "Pad:Start", "Pad:Back", "Pad:Up", "Pad:Down", "Pad:Left", "Pad:Right" (the d-pad), and combinations with the
 /// shoulder buttons, triggers and stick clicks held: "Pad:LB+A", "Pad:LT+RS", "Pad:LB+RB+Y" (<see cref="KeyMods.PadLB"/> ..
 /// <see cref="KeyMods.PadRS"/>). Their codes are 0x200 and up (kiln_ui.h KILN_UI_VK_PAD_*); a pad chord never mixes with
-/// Ctrl, Shift or Alt. The buttons work with the pad the game reads (XInput: an Xbox pad, or any pad Steam Input presents
-/// as one).</para></summary>
+/// Ctrl, Shift or Alt. The buttons work with the pad the game reads: an Xbox pad, any pad Steam Input presents as one and,
+/// since 1.0.0, a wired DualSense (Cross is A, Circle B, Square X, Triangle Y).</para></summary>
 /// <param name="VirtualKey">The Windows virtual-key code of the key (the mouse buttons and the wheel have codes too, described above); 0 for none.</param>
 /// <param name="Mods">The modifiers held with it.</param>
 public readonly record struct KeyChord(uint VirtualKey, KeyMods Mods)

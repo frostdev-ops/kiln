@@ -423,12 +423,16 @@ impact/natives.json:3:14: warning KL208: a Kiln native is named "<modid>.<Name>"
 Fix: rename the native after your mod's id.
 
 ### KL210 clients-quests
-A quest in the game's journal (the default), dialogue in the game's NPC menu (the default) or an NPC clone, in a mod that does not say `"clients": "mod"`. A client builds them at
+A quest in the game's journal (the default), a guide there, dialogue in the game's NPC menu (the default) or an NPC clone, in a mod that does not say `"clients": "mod"`. A client builds them at
 boot from the mod's own files, and no server sends them, so a player without those files sees nothing. Error with `"clients": "none"` (or nothing, on side `server`) and with `"clients": "kiln"`.
 ```text
 kiln.mod.json:7:14: error KL210: this mod has a quest in the game's journal (the default), dialogue in the game's NPC menu or an NPC clone but says "clients": "none": a client builds them at boot from the mod's files, so a player without those sees nothing; declare "clients": "mod" and side "both" (servers then refuse players without it). For a mod vanilla clients join, every quest says "journal": "chat" and every dialogue "native": false
 ```
-Fix: declare `"clients": "mod"` (quick fix). For a mod vanilla clients must be able to join: `"journal": "chat"` on every quest and `"native": false` on every dialogue, which is chat lines, `/quests` and `/talk`.
+A journal guide (a `guides` entry, since 1.0) is the same, with its own message:
+```text
+kiln.mod.json:7:14: error KL210: this mod has a guide in the game's journal but says "clients": "kiln": a client builds its pages at boot from the mod's files, so a player without those sees nothing; declare "clients": "mod" and side "both" (servers then refuse players without it)
+```
+Fix: declare `"clients": "mod"` (quick fix). For a mod vanilla clients must be able to join: `"journal": "chat"` on every quest and `"native": false` on every dialogue, which is chat lines, `/quests` and `/talk`. A guide has no such form.
 
 ### KL211 clients-vfx
 Error. A block in the `vfx` or `materials` section, or a `vfx` field that names one (anything but `"game:<name>"` or a GUID), in a mod that doesn't say `"clients": "mod"`. A client builds a new VFX or material at boot

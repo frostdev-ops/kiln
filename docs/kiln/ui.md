@@ -2103,10 +2103,11 @@ Left and right mouse buttons remain unavailable as bindings.
   `Pad:Start`, `Pad:Back`, `Pad:Up`, `Pad:Down`, `Pad:Left`, `Pad:Right` (the d-pad), and combinations with the
   shoulders, triggers or stick clicks held, including `Pad:LB+A`, `Pad:LT+RS`, `Pad:LS+X` and `Pad:RS+Up`. `KeyBindings.Register("fav.mark", "Pad:LS", …)`
   works like a key; the player can put any binding on the pad on the Keys page.
-  - Kiln reads the pad where the game does (XInput: an Xbox pad, or any pad Steam Input presents as one), every
-    controller, at each poll of the game. The poll decides consumption and queues binding callbacks for the main thread.
-    The pad navigates a Kiln screen while it has the input. Set
-    `OnGameScreens = true` to fire it on the game's own menus and screens too.
+  - Kiln reads the pad where the game does, every controller, at each poll of the game: XInput (an Xbox pad, or any pad
+    Steam Input presents as one) and, since 1.0.0, the game's DirectInput reads of a
+    [wired DualSense](services/windows-content-and-controller.md#a-wired-dualsenses-input-uipad_inputdinput). The poll
+    decides consumption and queues binding callbacks for the main thread. The pad navigates a Kiln screen while it has the
+    input. Set `OnGameScreens = true` to fire it on the game's own menus and screens too.
   - Kiln hooks the pad once the game has started (its first swapchain, else its first UI screen; since 0.2.0-dev.32.37),
     and never with the overlay's drawing off. A hook another loader or mod makes on XInput during Kiln's start (a Greeneye
     mod's) then lies under Kiln's, as with that loader on its own: the game's poll comes to Kiln first, and that mod's own
@@ -2189,7 +2190,7 @@ listener.Dispose();                           // or let the mod's unload end it
   keyboard keys only. Next to an older kiln-ui.dll (a hand-mixed install) it gets keys only and `listener.Mouse` is false.
   `KeyListenFlags.Pad` (0.2.0-dev.30.5) adds a game controller's buttons (`KeyPress.IsPad`, the pad's modifiers in
   `KeyPress.Mods`), on the thread the game polls the pad from; true for a press keeps the button from the game until it is
-  let go. `listener.Pad` says whether it gets them. `KeyPress.Controller` carries the XInput index.
+  let go. `listener.Pad` says whether it gets them. `KeyPress.Controller` carries the controller's number, 0 to 3.
   Native listeners can read the `KilnUiPadKey` tail when `size` permits. Older producers supply only the
   original `KilnUiKey` prefix and the index defaults to zero. Update both UI components for stick chords.
 - It runs on the game's window thread while the message is handled, before the game gets the press: keep it short.
@@ -2283,8 +2284,9 @@ usual.
 - **What can be owned.** Keyboard keys always; with `KeyListenFlags.Mouse` the middle and side buttons; with
   `KeyListenFlags.Pointer` the left and right buttons (over the game's own view: not while a Kiln screen or the Kiln menu
   has the input, nor over a Kiln panel; the release comes wherever the cursor is then); with `KeyListenFlags.Pad` a
-  controller's buttons and triggers (XInput's: an Xbox pad, or any pad Steam Input presents as one). The wheel cannot be
-  owned (a notch has no release): an owning listener gets no notches, so listen without `Own` for them.
+  controller's buttons and triggers (an Xbox pad, any pad Steam Input presents as one and, since 1.0.0, a wired
+  DualSense). The wheel cannot be owned (a notch has no release): an owning listener gets no notches, so listen without
+  `Own` for them.
 - **Threads.** Keys and mouse buttons come on the game's window thread, a controller's buttons on the thread the game
   polls it from, an end for a world change on the game's UI thread. Keep the handler short.
 - **Where.** It needs kiln.ui.input (Kiln 0.2.0-dev.31.13 or later, on the game client): elsewhere the listener is not
@@ -2294,7 +2296,7 @@ usual.
   against the real `KeyInput` and records what reached the game (`Game`) and the other handlers (`Others`).
 
 ### The controllers' sticks and triggers (`PadInput`, since 0.2.0-dev.31.13, mod API 0.2.22)
-A read-only view of each XInput controller as the game's last poll read it (before Kiln hid a kept or owned button from
+A read-only view of each controller as the game's last poll read it (before Kiln hid a kept or owned button from
 the game), for a mod that follows the sticks or the triggers rather than presses:
 ```csharp
 var pad = PadInput.Read();                       // controller 0; Read(1..3) for the others
@@ -2304,8 +2306,9 @@ if (pad.IsDown(PadButtons.LB | PadButtons.A)) Climb.Jump();
 Sticks are -1 to 1 with XInput's radial dead zone taken out (0 inside it), triggers 0 to 1 (above 0 from a pull of 30 of
 255, when `PadButtons.LT` / `RT` count as held, as "Pad:LT" bindings do). `Owned` and `Hidden` say which buttons an owning
 listener holds and which the game reads as up. `RawSticks` and `RawTriggers` are XInput's values. It never changes what the
-game reads. `PadInput.Available` is false where Kiln does not read controllers (no XInput loaded yet, a dedicated server,
-an older Kiln). A pad the game reads through DirectInput (some controllers without Steam Input) is not seen.
+game reads. `PadInput.Available` is false where Kiln does not read controllers (before the game's start, a dedicated
+server, an older Kiln). Since 1.0.0 a wired DualSense is seen too, with the same buttons, ranges and dead zones. Other
+pads the game reads through DirectInput (a DualShock 4, a DualSense over Bluetooth) are not seen without Steam Input.
 
 ### Controller rumble (`PadRumble`, since 0.2.0-dev.32.37, mod API 0.2.56)
 Enshrouded on PC never sets a controller's motors itself (its vibration is driven by sounds, which only a console's

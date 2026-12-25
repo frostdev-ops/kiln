@@ -148,10 +148,14 @@ internal static class NativeExport
             QuestsInternals.Info($"{mod}: what it defines in code is written for the game's UI: {file}");
         }
         foreach (var q in missing)
-            QuestsInternals.Warn($"{q} is defined in code, and the game's journal is built at boot: it shows from the next start on. Until then it runs with chat lines only. " +
+            QuestsInternals.Warn($"{q} is defined in code, and the game's journal is built at boot: it shows from the next start on.{(IsGuide(doc, mod, q) ? "" : " Until then it runs with chat lines only.")} " +
                                  $"To have it at the first start, build the mod with Kiln.Sdk (its build bakes the file in; when it was, the build log says why it could not), " +
                                  $"or ship {file} as quests/generated/{mod}.json in the mod");
     }
+
+    /// <summary>Whether <paramref name="fullId"/> is a guide of the document and no quest: a guide has no chat form meanwhile.</summary>
+    internal static bool IsGuide(JsonObject doc, string mod, string fullId) =>
+        fullId[(mod.Length + 1)..] is var id && (doc["guides"] as JsonObject)?.ContainsKey(id) == true && (doc["quests"] as JsonObject)?.ContainsKey(id) != true;
 
     private static readonly Dictionary<string, string> Told = new(StringComparer.Ordinal);
 
@@ -176,7 +180,7 @@ internal static class NativeExport
     internal static string? BakedDifference(JsonObject baked, JsonObject? now)
     {
         var diffs = new List<string>();
-        foreach (var (section, what) in new[] { ("npcs", "NPC"), ("quests", "quest"), ("dialogues", "dialogue"), ("knowledge", "tracked item or recipe") })
+        foreach (var (section, what) in new[] { ("npcs", "NPC"), ("quests", "quest"), ("dialogues", "dialogue"), ("guides", "guide"), ("knowledge", "tracked item or recipe") })
         {
             var b = baked[section] as JsonObject;
             var n = now?[section] as JsonObject;
@@ -199,13 +203,13 @@ internal static class NativeExport
     {
         if (doc is null || baked is null) return doc;
         var copy = (JsonObject)doc.DeepClone();
-        foreach (var section in new[] { "npcs", "quests", "dialogues", "knowledge" })
+        foreach (var section in new[] { "npcs", "quests", "dialogues", "guides", "knowledge" })
         {
             if (copy[section] is not JsonObject mine || baked[section] is not JsonObject theirs) continue;
             foreach (var (id, _) in theirs.ToList()) mine.Remove(id);
             if (mine.Count == 0) copy.Remove(section);
         }
-        return copy.ContainsKey("npcs") || copy.ContainsKey("quests") || copy.ContainsKey("dialogues") || copy.ContainsKey("knowledge") ? copy : null;
+        return copy.ContainsKey("npcs") || copy.ContainsKey("quests") || copy.ContainsKey("dialogues") || copy.ContainsKey("guides") || copy.ContainsKey("knowledge") ? copy : null;
     }
 
     // A mod built with the bake ships what its code defined at build: the game built that at this start. Said once per outcome.
@@ -234,6 +238,7 @@ internal static class NativeExport
         var quests = new JsonObject();
         var npcs = new JsonObject();
         var dialogues = new JsonObject();
+        var guides = new JsonObject();
         lock (Quests.Gate)
         {
             foreach (var e in Quests.Registry.Values)
@@ -246,13 +251,20 @@ internal static class NativeExport
                 if (!e.FromJson && e.Def.ModId == mod) npcs[e.Def.Id] = Npc(e.Def);
             foreach (var (_, e) in Quests.DialogueRegistry)
                 if (!e.FromJson && e.Def.ModId == mod && e.Def.Native && !InData('d', e.Def.FullId)) dialogues[e.Def.Id] = Dialogue(e.Def);
+            foreach (var e in Guides.Registry.Values)
+            {
+                if (e.FromJson || e.Def.ModId != mod || InData('g', e.Def.FullId)) continue;
+                guides[e.Def.Id] = Guide(e.Def);
+                if (NativeQuests.Guide(e.Def.FullId) is null) missing.Add(e.Def.FullId);
+            }
         }
         var knowledge = TrackedOf(mod);
-        if (quests.Count == 0 && npcs.Count == 0 && dialogues.Count == 0 && knowledge.Count == 0) return null;
+        if (quests.Count == 0 && npcs.Count == 0 && dialogues.Count == 0 && guides.Count == 0 && knowledge.Count == 0) return null;
         var doc = new JsonObject { ["format"] = 1, ["comment"] = "written by Kiln from what the mod defines in code: docs/kiln/modding/quests.md, Code" };
         if (npcs.Count > 0) doc["npcs"] = npcs;
         if (quests.Count > 0) doc["quests"] = quests;
         if (dialogues.Count > 0) doc["dialogues"] = dialogues;
+        if (guides.Count > 0) doc["guides"] = guides;
         if (knowledge.Count > 0) doc["knowledge"] = knowledge;
         return doc;
     }
@@ -410,6 +422,44 @@ internal static class NativeExport
             }).ToArray());
         if (d.Farewell.Count > 0) o["farewell"] = new JsonArray(d.Farewell.Select(t => (JsonNode)new JsonObject { ["text"] = Text(t) }).ToArray());
         if (d.Transition.Count > 0) o["transition"] = new JsonArray(d.Transition.Select(t => (JsonNode)new JsonObject { ["text"] = Text(t) }).ToArray());
+        return o;
+    }
+
+    private static JsonObject Guide(GuideDefinition g)
+    {
+        var o = new JsonObject { ["title"] = Text(g.Title) };
+        if (g.Kind != GuideKind.Tutorial) o["kind"] = g.Kind.ToString().ToLowerInvariant();
+        if (g.Scope != GuideScope.Player) o["scope"] = g.Scope.ToString().ToLowerInvariant();
+        if (g.Priority != 50) o["priority"] = g.Priority;
+        if (g.Category is { } cat)
+        {
+            if (cat.IsCustom)
+            {
+                var co = new JsonObject { ["id"] = cat.Id!, ["title"] = Text(cat.Title!) };
+                if (cat.Art is { Length: > 0 } art) co["art"] = art;
+                if (cat.Pivot is { } pivot) co["pivot"] = new JsonArray(pivot.X, pivot.Y);
+                if (cat.Scale is { } scale) co["scale"] = scale;
+                o["category"] = co;
+            }
+            else if (cat.Id is { Length: > 0 } cid)
+            {
+                o["category"] = cid;
+            }
+        }
+        if (g.Unlock != GuideUnlock.Start) o["unlock"] = g.Unlock.ToString().ToLowerInvariant();
+        if (g.Knowledge is { Length: > 0 } k) o["knowledge"] = k;
+        o["pages"] = new JsonArray(g.Pages.Select(p => (JsonNode)GuidePage(p)).ToArray());
+        return o;
+    }
+
+    private static JsonObject GuidePage(GuidePageDefinition p)
+    {
+        var o = new JsonObject { ["id"] = p.Id, ["text"] = Text(p.Text) };
+        if (p.Title is { } t) o["title"] = Text(t);
+        if (p.ItemIcon is { Length: > 0 } icon) o["itemIcon"] = icon;
+        if (p.Voice is { Length: > 0 } voice) o["voice"] = voice;
+        if (p.Unlock != GuidePageUnlock.Inherit) o["unlock"] = p.Unlock.ToString().ToLowerInvariant();
+        if (p.Knowledge is { Length: > 0 } k) o["knowledge"] = k;
         return o;
     }
 }

@@ -195,7 +195,7 @@ internal static class Baker
         doc["comment"] = Comment;
         // by id, so the same definitions give the same file whatever order Kiln.Quests holds them in (the game's build reads
         // each section by id; the run-time comparison ignores the order)
-        foreach (var section in new[] { "npcs", "quests", "dialogues" })
+        foreach (var section in new[] { "npcs", "quests", "dialogues", "guides" })
             if (doc[section] is JsonObject o)
                 doc[section] = new JsonObject(o.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => KeyValuePair.Create(kv.Key, kv.Value?.DeepClone())));
         return doc;

@@ -2241,6 +2241,50 @@
         "**/blocks/*.json"
       ],
       "forms": [
+        "name"
+      ],
+      "pointer": "/guides/*/category/title/*~",
+      "schema": "kiln-blocks.schema.json",
+      "section": "languages"
+    },
+    {
+      "files": [
+        "**/blocks/*.json"
+      ],
+      "forms": [
+        "name"
+      ],
+      "pointer": "/guides/*/pages/*/text/*~",
+      "schema": "kiln-blocks.schema.json",
+      "section": "languages"
+    },
+    {
+      "files": [
+        "**/blocks/*.json"
+      ],
+      "forms": [
+        "name"
+      ],
+      "pointer": "/guides/*/pages/*/title/*~",
+      "schema": "kiln-blocks.schema.json",
+      "section": "languages"
+    },
+    {
+      "files": [
+        "**/blocks/*.json"
+      ],
+      "forms": [
+        "name"
+      ],
+      "pointer": "/guides/*/title/*~",
+      "schema": "kiln-blocks.schema.json",
+      "section": "languages"
+    },
+    {
+      "files": [
+        "**/blocks/*.json"
+      ],
+      "forms": [
         "item:"
       ],
       "pointer": "/hair/*/look/female",
@@ -2772,6 +2816,50 @@
         "name"
       ],
       "pointer": "/dialogues/*/transition/*/text/*~",
+      "schema": "kiln-quests.schema.json",
+      "section": "languages"
+    },
+    {
+      "files": [
+        "**/quests/*.json"
+      ],
+      "forms": [
+        "name"
+      ],
+      "pointer": "/guides/*/category/title/*~",
+      "schema": "kiln-quests.schema.json",
+      "section": "languages"
+    },
+    {
+      "files": [
+        "**/quests/*.json"
+      ],
+      "forms": [
+        "name"
+      ],
+      "pointer": "/guides/*/pages/*/text/*~",
+      "schema": "kiln-quests.schema.json",
+      "section": "languages"
+    },
+    {
+      "files": [
+        "**/quests/*.json"
+      ],
+      "forms": [
+        "name"
+      ],
+      "pointer": "/guides/*/pages/*/title/*~",
+      "schema": "kiln-quests.schema.json",
+      "section": "languages"
+    },
+    {
+      "files": [
+        "**/quests/*.json"
+      ],
+      "forms": [
+        "name"
+      ],
+      "pointer": "/guides/*/title/*~",
       "schema": "kiln-quests.schema.json",
       "section": "languages"
     },

@@ -263,6 +263,7 @@ void own_focus_lost() {
 }
 
 void own_world_poll() {
+    dualsense_after_frame();  // also with no key owners: the game may read a DualSense
     if (g_table.empty() && !dualsense_running()) return;
     const uint32_t gen = generation();
     if (gen == g_world.exchange(gen, std::memory_order_acq_rel)) return;

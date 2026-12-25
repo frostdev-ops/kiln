@@ -13,6 +13,7 @@ internal sealed class QuestPack
     public readonly List<QuestDefinition> Quests = new();
     public readonly List<DialogueDefinition> Dialogues = new();
     public readonly List<QuestNpcDefinition> Npcs = new();
+    public readonly List<GuideDefinition> Guides = new();
     public readonly List<string> Errors = new();
 }
 
@@ -53,6 +54,7 @@ internal static class QuestJson
         Section(root, "npcs", file, pack, (id, o) => pack.Npcs.Add(Npc(id, o)));
         Section(root, "quests", file, pack, (id, o) => pack.Quests.Add(Quest(id, o)));
         Section(root, "dialogues", file, pack, (id, o) => pack.Dialogues.Add(Dialogue(id, o)));
+        Section(root, "guides", file, pack, (id, o) => pack.Guides.Add(Guide(id, o)));
     }
 
     private static void Section(JsonObject root, string key, string file, QuestPack pack, Action<string, JsonObject> read)
@@ -365,6 +367,83 @@ internal static class QuestJson
             d.Nodes[nid] = node;
         }
         return d;
+    }
+
+    private static GuideDefinition Guide(string id, JsonObject o)
+    {
+        var g = new GuideDefinition
+        {
+            Id = id,
+            Title = OptText(o["title"]) ?? throw new InvalidDataException("a guide needs \"title\""),
+            Kind = Str(o, "kind")?.ToLowerInvariant() switch
+            {
+                null or "tutorial" => GuideKind.Tutorial,
+                "lore" => GuideKind.Lore,
+                var s => throw new InvalidDataException($"kind \"{s}\": tutorial or lore"),
+            },
+            Scope = Str(o, "scope")?.ToLowerInvariant() switch
+            {
+                null or "player" => GuideScope.Player,
+                "world" => GuideScope.World,
+                var s => throw new InvalidDataException($"scope \"{s}\": player or world"),
+            },
+            Priority = Int(o, "priority", 50),
+            Unlock = Str(o, "unlock")?.ToLowerInvariant() switch
+            {
+                null or "start" => GuideUnlock.Start,
+                "code" => GuideUnlock.Code,
+                "knowledge" => GuideUnlock.Knowledge,
+                var s => throw new InvalidDataException($"unlock \"{s}\": start, code or knowledge"),
+            },
+            Knowledge = Str(o, "knowledge"),
+            Pages = List(o["pages"], GuidePage),
+        };
+        if (o["category"] is { } cat) g.Category = GuideCategory(cat);
+        return g;
+    }
+
+    private static GuideCategoryDefinition GuideCategory(JsonNode n)
+    {
+        if (n is JsonValue v && v.TryGetValue<string>(out var s)) return GuideCategoryDefinition.Reference(s);
+        if (n is not JsonObject o) throw new InvalidDataException("category must be a string id or an object {\"id\", \"title\"}");
+        // without a title it names a category, as the string form does
+        if (o["title"] is null) return GuideCategoryDefinition.Reference(Need(o, "id", "category"));
+        var cat = new GuideCategoryDefinition
+        {
+            Id = Need(o, "id", "category"),
+            Title = OptText(o["title"]) ?? throw new InvalidDataException("category needs \"title\""),
+            Art = Str(o, "art"),
+            Scale = o["scale"] is { } sc ? (float)Number(sc, "scale") : null,
+        };
+        if (o["pivot"] is { } pv)
+        {
+            if (pv is not JsonArray pa || pa.Count != 2 || pa[0] is null || pa[1] is null)
+                throw new InvalidDataException("category.pivot must be [x, y]");
+            cat.Pivot = ((float)Number(pa[0]!, "pivot[0]"), (float)Number(pa[1]!, "pivot[1]"));
+        }
+        return cat;
+    }
+
+    private static GuidePageDefinition GuidePage(JsonNode? n)
+    {
+        var o = n as JsonObject ?? throw new InvalidDataException("a guide page must be an object");
+        return new GuidePageDefinition
+        {
+            Id = Need(o, "id", "page"),
+            Title = OptText(o["title"]),
+            Text = OptText(o["text"]) ?? throw new InvalidDataException("a guide page needs \"text\""),
+            ItemIcon = Str(o, "itemIcon"),
+            Voice = Str(o, "voice"),
+            Unlock = Str(o, "unlock")?.ToLowerInvariant() switch
+            {
+                null or "inherit" => GuidePageUnlock.Inherit,
+                "start" => GuidePageUnlock.Start,
+                "code" => GuidePageUnlock.Code,
+                "knowledge" => GuidePageUnlock.Knowledge,
+                var s => throw new InvalidDataException($"unlock \"{s}\": inherit, start, code or knowledge"),
+            },
+            Knowledge = Str(o, "knowledge"),
+        };
     }
 
     // ------------------------------------------------------------------------------------------------ helpers ------

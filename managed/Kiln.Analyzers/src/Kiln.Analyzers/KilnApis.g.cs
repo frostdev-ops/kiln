@@ -466,11 +466,13 @@ internal static partial class KilnApis
         "M:Kiln.CreatureHitShapes.IsEnabled(Kiln.EntityId,System.String)", // CreatureHitShapes.IsEnabled(EntityId, string): via CreatureHitShapes.Get(EntityId)
         "M:Kiln.CreatureHitShapes.SetEnabled(Kiln.EntityId,System.String,System.Boolean)", // CreatureHitShapes.SetEnabled(EntityId, string, bool): Services.RequireTickThread
         "M:Kiln.CreatureModels.TryGet(Kiln.EntityId,Kiln.CreatureModelInfo@)", // CreatureModels.TryGet(EntityId, out CreatureModelInfo): Services.RequireTickThread
+        "M:Kiln.CreatureRef.Circle(Kiln.CircleOrder)", // CreatureRef.Circle(CircleOrder): via CircleNative.Require(string)
         "M:Kiln.CreatureRef.FeatureAccess.Disable(Kiln.EnemyFeatures)", // CreatureRef.FeatureAccess.Disable(EnemyFeatures): via CreatureRef.SetRaw(uint, uint, CreaturesNative.Value, string)
         "M:Kiln.CreatureRef.FeatureAccess.Enable(Kiln.EnemyFeatures)", // CreatureRef.FeatureAccess.Enable(EnemyFeatures): via CreatureRef.SetRaw(uint, uint, CreaturesNative.Value, string)
         "M:Kiln.CreatureRef.FeatureAccess.Reset", // CreatureRef.FeatureAccess.Reset(): via CreatureRef.ResetField(uint, uint)
         "M:Kiln.CreatureRef.FeatureAccess.get_Disabled", // CreatureRef.FeatureAccess.Disabled.get: via CreatureRef.GetRaw(uint, uint)
         "M:Kiln.CreatureRef.FeatureAccess.get_Enabled", // CreatureRef.FeatureAccess.Enabled.get: via CreatureRef.GetRaw(uint, uint)
+        "M:Kiln.CreatureRef.FlyTo(Kiln.WorldPosition,System.Boolean)", // CreatureRef.FlyTo(WorldPosition, bool): via CreatureRef.Circle(CircleOrder)
         "M:Kiln.CreatureRef.ForceReady(System.Boolean)", // CreatureRef.ForceReady(bool): via Creatures.Tick(string)
         "M:Kiln.CreatureRef.ForgetTarget(Kiln.EntityId)", // CreatureRef.ForgetTarget(EntityId): via Creatures.Tick(string)
         "M:Kiln.CreatureRef.Inspect", // CreatureRef.Inspect(): via Creatures.Tick(string)
@@ -491,8 +493,10 @@ internal static partial class KilnApis
         "M:Kiln.CreatureRef.ResistanceAccess.set_Item(Kiln.DamageKind,System.Single)", // CreatureRef.ResistanceAccess.this[DamageKind].set: via CreatureRef.SetRaw(uint, uint, CreaturesNative.Value, string)
         "M:Kiln.CreatureRef.SetPhase(System.Guid)", // CreatureRef.SetPhase(Guid): via Creatures.Tick(string)
         "M:Kiln.CreatureRef.SetPhase(System.String)", // CreatureRef.SetPhase(string): via CreatureRef.SetPhase(Guid)
+        "M:Kiln.CreatureRef.StopCircling", // CreatureRef.StopCircling(): via CircleNative.Require(string)
         "M:Kiln.CreatureRef.get_AiEnabled", // CreatureRef.AiEnabled.get: via Creatures.Tick(string)
         "M:Kiln.CreatureRef.get_Arsenal", // CreatureRef.Arsenal.get: via Creatures.Tick(string)
+        "M:Kiln.CreatureRef.get_Circling", // CreatureRef.Circling.get: via CircleNative.Require(string)
         "M:Kiln.CreatureRef.get_ControlledTarget", // CreatureRef.ControlledTarget.get: via Creatures.Tick(string)
         "M:Kiln.CreatureRef.get_DamageFactor", // CreatureRef.DamageFactor.get: via CreatureRef.GetRaw(uint, uint)
         "M:Kiln.CreatureRef.get_Faction", // CreatureRef.Faction.get: via CreatureRef.GetRaw(uint, uint)
@@ -661,6 +665,16 @@ internal static partial class KilnApis
         "M:Kiln.Gems.WithdrawChestGems(Kiln.EntityId,Kiln.EntityId)", // Gems.WithdrawChestGems(EntityId, EntityId): via GemSources.Withdraw(EntityId, EntityId)
         "M:Kiln.Gems.get_Catalog", // Gems.Catalog.get: Services.RequireTickThread
         "M:Kiln.GroundMover.Retire", // GroundMover.Retire(): via CreatureControl.RetireGroundMover(ControlBodyKey)
+        "M:Kiln.Guides.IsUnlocked(Kiln.Player,System.String,System.String)", // Guides.IsUnlocked(Player, string, string?): via Guides.IsUnlocked(QuestHolder, string, string?)
+        "M:Kiln.Guides.IsUnlocked(Kiln.QuestHolder,System.String,System.String)", // Guides.IsUnlocked(QuestHolder, string, string?): Game.AssertTickThread
+        "M:Kiln.Guides.Lock(Kiln.Player,System.String,System.String)", // Guides.Lock(Player, string, string?): via Guides.Lock(QuestHolder, string, string?)
+        "M:Kiln.Guides.Lock(Kiln.QuestHolder,System.String,System.String)", // Guides.Lock(QuestHolder, string, string?): Game.AssertTickThread
+        "M:Kiln.Guides.State(Kiln.Player,System.String)", // Guides.State(Player, string): via Guides.State(QuestHolder, string)
+        "M:Kiln.Guides.State(Kiln.QuestHolder,System.String)", // Guides.State(QuestHolder, string): Game.AssertTickThread
+        "M:Kiln.Guides.States(Kiln.Player)", // Guides.States(Player): via Guides.States(QuestHolder)
+        "M:Kiln.Guides.States(Kiln.QuestHolder)", // Guides.States(QuestHolder): Game.AssertTickThread
+        "M:Kiln.Guides.Unlock(Kiln.Player,System.String,System.String)", // Guides.Unlock(Player, string, string?): via Guides.Unlock(QuestHolder, string, string?)
+        "M:Kiln.Guides.Unlock(Kiln.QuestHolder,System.String,System.String)", // Guides.Unlock(QuestHolder, string, string?): Game.AssertTickThread
         "M:Kiln.Harvesting.Hit(Kiln.EntityId,Kiln.EntityId)", // Harvesting.Hit(EntityId, EntityId): Game.AssertTickThread
         "M:Kiln.Harvesting.HitWith(Kiln.EntityId,Kiln.HarvestHit)", // Harvesting.HitWith(EntityId, HarvestHit): Game.AssertTickThread
         "M:Kiln.Harvesting.TargetOf(Kiln.EntityId)", // Harvesting.TargetOf(EntityId): Game.AssertTickThread

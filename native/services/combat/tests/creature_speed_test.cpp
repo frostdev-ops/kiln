@@ -79,6 +79,7 @@ struct World {
     cs::CreatureTable table;
     cs::Records authority, presentation;
     cs::CreatureBindings creature_bindings;
+    cs::RemoteInstances remote;
     cs::CCounters cc;
     cs::CLayout CL;
     World() {
@@ -111,6 +112,7 @@ struct World {
         cs::CEnv e;
         e.bindings = &creature_bindings;
         e.table = &table, e.authority = &authority, e.presentation = &presentation;
+        e.remote = &remote;
         e.alive = &fake_alive;
         e.L = CL;
         e.presentation_on = presentation_on;
@@ -515,15 +517,100 @@ static void players_identical() {
     CHECK(e.cc.kept == 0);  // unrelated reactions do not appear in the rated-body count
 }
 
-// ---- presentation: the host reads only live authority records ----
-static void presentation() {
-    // A joined client has no rated server table. A repeated attack key is insufficient.
+// ---- a joined client: only the attack starts the server named ----
+static void joined() {
     auto w_p = std::make_unique<World>();
     World& w = *w_p;
-    SeqFrame joined(5000, seq_of(1), 80);
-    seq_clock_all(joined.r, w.L, w.env(kPresentation, kProgSim, 10), w.counters, w.cenv(), w.cc);
-    CHECK(joined.elapsed == 33'333'333 && !w.presentation.used());
+    auto client = [&](uint32_t e, uint32_t sequence, int64_t trig, uint32_t at, uint16_t type = kExternalTrigger) {
+        SeqFrame f(e, sequence, trig, type);
+        seq_clock_all(f.r, w.L, w.env(kPresentation, kProgSim, at), w.counters, w.cenv(), w.cc);
+        return f.elapsed;
+    };
+    CHECK(client(5000, seq_of(1), 80, 10) == 33'333'333 && !w.presentation.used());  // nothing named
+    const cs::Instance named[] = {{5000, seq_of(1), 80, 2.0f},  {5000, seq_of(1), 95, 0.5f}, {5000, seq_of(2), 80, 3.0f},
+                                  {5001, seq_of(1), 80, 4.0f},  {0, seq_of(1), 80, 2.0f},    {5002, 0, 80, 2.0f},
+                                  {5002, seq_of(1), 80, 1.0f},  {5002, seq_of(1), 81, NAN}};
+    CHECK(w.remote.replace(named, 8) == 4 && w.remote.any() && w.remote.size() == 4);
+    CHECK(client(5000, seq_of(1), 80, 11) == 66'666'666);
+    CHECK(client(5000, seq_of(1), 95, 12) == 16'666'667);
+    CHECK(client(5000, seq_of(2), 80, 13) == 99'999'999);
+    CHECK(client(5001, seq_of(1), 80, 14) == 133'333'332 && w.cc.presentation == 4);
+    // The same attack started at another time is another run (also on a body that took the id later); another creature,
+    // another attack, a hit reaction, a death, a player: the game's timing.
+    CHECK(client(5000, seq_of(1), 81, 15) == 33'333'333 && w.presentation.recent(5000, 15) == 1.0f);
+    CHECK(client(5002, seq_of(1), 80, 16) == 33'333'333);
+    CHECK(client(5001, seq_of(2), 80, 17) == 33'333'333);
+    CHECK(client(5000, seq_of(1), 80, 18, kHitReaction) == 33'333'333);
+    CHECK(client(3, seq_of(1), 80, 19) == 33'333'333);
+    // the graph follows the step's record, only while the start is still named at that rate
+    uint8_t frame[0x200] = {}, inst[0x600] = {};
+    const uintptr_t rbp = reinterpret_cast<uintptr_t>(frame) + 0x100;
+    const uint32_t actor = 5000;
+    std::memcpy(reinterpret_cast<uint8_t*>(rbp) + 0x14, &actor, 4);
+    auto bind = [&](uint32_t at, uint32_t now) {
+        KilnRegisters r{};
+        r.rax = reinterpret_cast<uintptr_t>(inst), r.rbp = rbp;
+        graph_bind_all(r, w.L, w.env(kPresentation, kProgGraph, at, 4, now), w.cenv());
+    };
+    auto eval = [&](uint32_t now) {
+        KilnRegisters r{};
+        r.rcx = reinterpret_cast<uintptr_t>(inst);
+        float dt = 0.02f;
+        std::memcpy(r.xmm3.bytes, &dt, 4);
+        graph_eval_all(r, w.env(kScopeNone, kProgNone, 0, 0, now), w.counters, w.cenv(), w.cc);
+        std::memcpy(&dt, r.xmm3.bytes, 4);
+        return dt;
+    };
+    CHECK(client(5000, seq_of(1), 80, 20) == 66'666'666);
+    bind(20, 1000);
+    CHECK(eval(1001) == 0.04f && w.cc.graph == 1);
+    CHECK(w.remote.replace(named, 4) == 4);  // the list sent again (another creature swung): still named
+    CHECK(eval(1002) == 0.04f);
+    w.remote.replace(named + 1, 3);  // this start is not named any more
+    CHECK(eval(1003) == 0.02f);
+    // a client that is off (a failed site, or none of the game's sites) and an emptied list leave the game's timing
+    w.remote.replace(named, 4);
+    SeqFrame off(5000, seq_of(1), 80);
+    seq_clock_all(off.r, w.L, w.env(kPresentation, kProgSim, 21), w.counters, w.cenv(false), w.cc);
+    CHECK(off.elapsed == 33'333'333);
+    w.remote.replace(nullptr, 0);
+    CHECK(!w.remote.any() && client(5000, seq_of(1), 80, 22) == 33'333'333);
+    // prediction (a guest's own player's run) never scales a creature
+    w.remote.replace(named, 4);
+    SeqFrame predicted(5000, seq_of(1), 80);
+    seq_clock_all(predicted.r, w.L, w.env(kPrediction, kProgSim, 23), w.counters, w.cenv(), w.cc);
+    CHECK(predicted.elapsed == 33'333'333);
+    // rows past the bound are cut
+    std::vector<cs::Instance> many;
+    for (uint32_t i = 0; i < cs::RemoteInstances::kMax + 5; ++i) many.push_back({20000 + i, seq_of(1), 7, 2.0f});
+    CHECK(w.remote.replace(many.data(), static_cast<uint32_t>(many.size())) == cs::RemoteInstances::kMax);
+    CHECK(w.remote.rate(20000, seq_of(1), 7) == 2.0f && w.remote.rate(20000 + cs::RemoteInstances::kMax, seq_of(1), 7) == 1.0f);
+    // replaced while the hooks read: a whole list or the game's timing, never another start's rate
+    std::atomic<bool> stop{false};
+    std::atomic<uint64_t> bad{0};
+    std::thread writer([&] {
+        for (int i = 0; i < 1500; ++i) {
+            const float rate = i % 2 ? 2.0f : 4.0f;
+            const cs::Instance two[] = {{6000, seq_of(1), 100, rate}, {6001, seq_of(1), 100, rate}};
+            w.remote.replace(two + i % 2, 2 - i % 2);
+        }
+        stop = true;
+    });
+    std::thread reader([&] {
+        while (!stop.load()) {
+            for (uint32_t e : {6000u, 6001u}) {
+                const float r = w.remote.rate(e, seq_of(1), 100);
+                if (r != 1.0f && r != 2.0f && r != 4.0f) bad++;
+                if (w.remote.rate(e, seq_of(1), 101) != 1.0f) bad++;
+            }
+        }
+    });
+    writer.join(), reader.join();
+    CHECK(bad == 0);
+}
 
+// ---- presentation: the host reads only live authority records ----
+static void presentation() {
     // a host: the authority's records of this process first (scaled once in each world, never twice)
     auto h_p = std::make_unique<World>();
     World& h = *h_p;
@@ -544,6 +631,27 @@ static void presentation() {
         seq_clock_all(off.r, h.L, h.env(scope, kProgSim, 902), h.counters, h.cenv(scope == kPrediction), h.cc);
         CHECK(off.elapsed == 33'333'333);
     }
+    // The server's list to joined clients keeps a start through a change of the table (a rate set again before the next
+    // clock), not through a lost row or another body.
+    {
+        cs::Instance played;
+        CHECK(h.authority.instance(5000, &played) && cs::current(hc, played) && cs::playing(hc, played));
+        h.rows({row(5000, 7, 3.0f, {1})});
+        CHECK(!cs::current(hc, played) && cs::playing(hc, played));
+        h.rows({row(5001, 7, 3.0f, {1})});
+        CHECK(!cs::playing(hc, played));
+        h.rows({row(5000, 7, 2.0f, {1})});
+        ledger_set(5000, 9);
+        CHECK(!cs::playing(hc, played));
+        ledger_set(5000, 7);
+    }
+    // A host reads its authority only, never a list a server named.
+    const cs::Instance stray{5000, seq_of(1), 999, 4.0f};
+    h.remote.replace(&stray, 1);
+    SeqFrame named_on_host(5000, seq_of(1), 999);
+    seq_clock_all(named_on_host.r, h.L, h.env(kPresentation, kProgSim, 902), h.counters, hc, h.cc);
+    CHECK(named_on_host.elapsed == 33'333'333);
+    h.remote.replace(nullptr, 0);
     // The host cannot replay a previous instance or resume an interrupted one.
     SeqFrame sb(5000, seq_of(1), 81);
     seq_clock_all(sb.r, h.L, h.env(kAuthority, kProgSim, 201), h.counters, hc, h.cc);
@@ -899,6 +1007,7 @@ int main() {
     bodies();
     transitions();
     players_identical();
+    joined();
     presentation();
     graphs();
     replay();

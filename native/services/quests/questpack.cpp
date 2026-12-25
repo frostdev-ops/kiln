@@ -141,9 +141,11 @@ struct Ctx {
     std::vector<std::string> errors;  // of the current mod
     std::map<std::string, uint32_t> names;              // knowledge name (of this mod) -> id
     std::map<uint32_t, KnowledgeDef> knowledge;         // of the current mod
-    ojson m_knowledge = ojson::object(), m_quests = ojson::array(), m_lines = ojson::array(), m_npcs = ojson::array(),
-          m_markers = ojson::array(), m_computed = ojson::array();
+    ojson m_knowledge = ojson::object(), m_quests = ojson::array(), m_guides = ojson::array(), m_lines = ojson::array(),
+          m_npcs = ojson::array(), m_markers = ojson::array(), m_computed = ojson::array();
     std::vector<JournalQuestDef> quests;
+    std::vector<JournalCollectionDef> collections;
+    std::vector<UiLoreCategoryDef> lore_categories;
     std::vector<NpcDef> npcs;
     std::vector<TextOut> texts;
     std::vector<std::string> items, recipes;
@@ -159,7 +161,9 @@ struct Ctx {
     std::vector<Tpl> templates;
     std::map<std::string, const ojson*> dialogues;  // of this mod
     std::map<std::string, const ojson*> doc_quests;     // the quests in the game's journal
+    std::map<std::string, const ojson*> doc_guides;     // the guides (tutorials and lore collections) in the game's journal
     std::map<std::string, const ojson*> doc_npcs;
+    std::map<std::string, uint32_t> guide_categories;   // custom lore category id -> LocaTagId (within this mod)
     // how many of this mod's NPCs open each dialogue (since 0.2.0-dev.31.33): a dialogue several NPCs share keeps what the
     // engine computes for its lines per NPC, so one predicate can answer for each of them (Living Legends #27)
     std::map<std::string, int> dialogue_users;
@@ -183,6 +187,15 @@ struct Ctx {
     uint32_t text(const std::string& path, const ojson& j) {
         if (j.is_null()) return 0;
         const uint32_t tag = id("text", path);
+        TextOut t;
+        t.tag = tag;
+        t.json = j.is_string() ? ojson({{"*", j}}).dump() : j.dump();
+        texts.push_back(std::move(t));
+        return tag;
+    }
+    uint32_t text_kind(const std::string& kind, const std::string& path, const ojson& j) {
+        if (j.is_null()) return 0;
+        const uint32_t tag = id(kind, path);
         TextOut t;
         t.tag = tag;
         t.json = j.is_string() ? ojson({{"*", j}}).dump() : j.dump();
@@ -479,9 +492,287 @@ void compile_quest(Ctx& c, const std::string& qid, const ojson& q) {
         d.steps.push_back(std::move(st));
         ms.push_back(std::move(ml));
     }
+    if (d.steps.size() > kShownEntries)
+        c.out.warnings.push_back(c.mod->id + ": " + where + ": the game's journal holds " + std::to_string(kShownEntries) +
+                                 " steps of a quest, this one has " + std::to_string(d.steps.size()) +
+                                 ": the journal screen stops there, so its steps and the quests listed after it are missing");
     c.quests.push_back(std::move(d));
     c.m_quests.push_back({{"id", qid}, {"fullId", c.mod->id + ":" + qid}, {"scope", scope}, {"entryId", hex32(c.id("know", "q." + qid))},
                           {"started", hex32(started)}, {"active", hex32(active)}, {"done", hex32(done)}, {"steps", std::move(ms)}});
+}
+
+// As Kiln.Quests/Guides.cs ValidText: spaces alone are no text.
+bool valid_text_json(const ojson& j) {
+    const auto written = [](const ojson& t) { return t.is_string() && t.get_ref<const std::string&>().find_first_not_of(" \t\r\n\v\f") != std::string::npos; };
+    if (j.is_string()) return written(j);
+    return j.is_object() && !j.empty() && std::all_of(j.begin(), j.end(), written);
+}
+
+uint32_t parse_item_icon(Ctx& c, const ojson& j, const std::string& where) {
+    if (j.is_null()) return 0;
+    if (!j.is_string()) {
+        c.err(where + ": \"itemIcon\" must be an item \"0x...\" id, a GUID, \"item:<block>\", or \"<mod>:<block>\"");
+        return 0;
+    }
+    const std::string s = j.get<std::string>();
+    if (s.empty()) return 0;
+    if (const uint32_t hex = tracked_id(s)) return hex;
+    Guid g;
+    if (parse_guid(s, &g) && !g.zero()) return fnv(g);
+    if (s.rfind("item:", 0) == 0 && s.size() > 5) return derive_id(c.mod->id, "item", s.substr(5));
+    if (const size_t colon = s.find(':'); colon != std::string::npos && colon > 0 && colon + 1 < s.size())
+        return derive_id(s.substr(0, colon), "item", s.substr(colon + 1));
+    // a picture is no reason to leave the mod's whole journal out
+    c.out.warnings.push_back(c.mod->id + ": " + where + ": \"itemIcon\" \"" + s + "\" is no item block of the mod, \"0x...\" item id or GUID (the "
+                             "game's item names are not there yet when the journal is built): the page has no picture");
+    return 0;
+}
+
+bool resolve_guide_knowledge(Ctx& c, const std::string& spec, const std::string& where, Query* out) {
+    if (spec.empty()) {
+        c.err(where + ": \"knowledge\" is required when unlock is \"knowledge\"");
+        return false;
+    }
+    if (spec.rfind("query:", 0) == 0) {
+        const uint32_t qid = tracked_id(spec.substr(6));
+        if (!qid) {
+            c.err(where + ": \"knowledge\" \"" + spec + "\" needs a named query id \"query:0x...\"");
+            return false;
+        }
+        *out = Query{qid, 0, kCmpGreater, kQueryExtern, 0};
+        return true;
+    }
+    uint32_t kid = 0;
+    if (!c.resolve(spec, &kid, where)) return false;
+    *out = query_bool(kid);
+    if (auto it = c.knowledge.find(kid); it != c.knowledge.end() && it->second.player && !it->second.world) out->explicit_player = 1;
+    return true;
+}
+
+// A guide's, page's and category's local id (Kiln.Quests/Guides.cs CheckId): no '.', which joins them in names, so no two
+// guides of a mod can write the same entry or knowledge id.
+bool local_id(const std::string& s) {
+    return !s.empty() && std::all_of(s.begin(), s.end(), [](unsigned char ch) { return std::isalnum(ch) || ch == '_' || ch == '-'; });
+}
+
+uint32_t register_guide_category(Ctx& c, const ojson& cat, const std::string& where) {
+    if (cat.is_null()) return 0;
+    if (cat.is_string()) {
+        const std::string s = cat.get<std::string>();
+        if (s.empty()) return 0;
+        if (const uint32_t hex = tracked_id(s)) return hex;
+        Guid g;
+        if (parse_guid(s, &g) && !g.zero()) return fnv(g);
+        if (auto it = c.guide_categories.find(s); it != c.guide_categories.end()) return it->second;
+        if (const size_t colon = s.find(':'); colon != std::string::npos && colon > 0 && colon + 1 < s.size())
+            return fnv(derive_guid(s.substr(0, colon), "guidecat", s.substr(colon + 1)));
+        c.err(where + ": unknown category \"" + s + "\" (use an object {\"id\", \"title\"}, a \"0x...\" game category id, a GUID, or \"mod:categoryId\")");
+        return 0;
+    }
+    if (!cat.is_object()) {
+        c.err(where + ": \"category\" must be a string or an object {\"id\", \"title\"}");
+        return 0;
+    }
+    const std::string cid = str(cat, "id");
+    if (const auto t = cat.find("title"); t == cat.end() || t->is_null()) {  // it names a category, as a string does
+        if (!cid.empty()) return register_guide_category(c, ojson(cid), where);
+        c.err(where + ": \"category\" needs an \"id\"");
+        return 0;
+    }
+    if (!local_id(cid)) {
+        c.err(where + ": category.id is letters, digits, '_' and '-'");
+        return 0;
+    }
+    const auto title_it = cat.find("title");
+    if (!valid_text_json(*title_it)) {
+        c.err(where + ": category.title must be a non-empty string or per-language text map");
+        return 0;
+    }
+    const Guid cat_guid = derive_guid(c.mod->id, "guidecat", cid);
+    const uint32_t tag = fnv(cat_guid);
+    c.guide_categories[cid] = tag;
+    TextOut tx;
+    tx.tag = tag;
+    tx.json = title_it->is_string() ? ojson({{"*", *title_it}}).dump() : title_it->dump();
+    c.texts.push_back(std::move(tx));
+    UiLoreCategoryDef def;
+    def.name_guid = cat_guid;
+    if (auto art = cat.find("art"); art != cat.end() && !art->is_null()) {
+        if (!art->is_string()) {
+            c.err(where + ": category.art must be a UiTexture GUID or a \"0x...\" category id to copy art from");
+            return tag;
+        }
+        const std::string s = art->get<std::string>();
+        Guid tg;
+        if (parse_guid(s, &tg) && !tg.zero()) {
+            def.has_art = true;
+            def.art_texture = tg;
+        } else if (const uint32_t copy_tag = tracked_id(s)) {
+            def.copy_art_tag = copy_tag;
+        } else if (!s.empty()) {
+            c.err(where + ": category.art \"" + s + "\" must be a non-zero GUID or \"0x...\" category id");
+            return tag;
+        }
+    }
+    if (auto pv = cat.find("pivot"); pv != cat.end() && !pv->is_null()) {
+        if (!pv->is_array() || pv->size() != 2 || !(*pv)[0].is_number() || !(*pv)[1].is_number())
+            c.err(where + ": category.pivot must be [x, y] numbers");
+        else
+            def.pivot = {(*pv)[0].get<float>(), (*pv)[1].get<float>()};
+    }
+    if (auto sc = cat.find("scale"); sc != cat.end() && !sc->is_null()) {
+        if (!sc->is_number()) c.err(where + ": category.scale must be a number");
+        else def.scale_tweak = sc->get<float>();
+    }
+    c.lore_categories.push_back(def);
+    return tag;
+}
+
+void compile_guide(Ctx& c, const std::string& gid, const ojson& g) {
+    const std::string where = "guide " + gid;
+    if (!local_id(gid)) {
+        c.err(where + ": a guide id is letters, digits, '_' and '-'");
+        return;
+    }
+    const std::string kind = str(g, "kind", "tutorial");
+    if (kind != "tutorial" && kind != "lore") {
+        c.err(where + ": \"kind\" must be \"tutorial\" or \"lore\"");
+        return;
+    }
+    const bool is_tutorial = kind == "tutorial";
+    const std::string scope = str(g, "scope", "player");
+    if (scope != "player" && scope != "world") {
+        c.err(where + ": \"scope\" must be \"player\" or \"world\"");
+        return;
+    }
+    const bool world = scope == "world";
+    const auto title_it = g.find("title");
+    if (title_it == g.end() || !valid_text_json(*title_it)) {
+        c.err(where + ": \"title\" is required (non-empty string or per-language text map)");
+        return;
+    }
+    uint32_t priority = 50;
+    if (auto pr = g.find("priority"); pr != g.end() && !pr->is_null()) {
+        if (!pr->is_number_integer() || pr->get<int64_t>() < 0 || pr->get<int64_t>() > INT32_MAX) {
+            c.err(where + ": \"priority\" must be an integer from 0 to 2147483647");
+            return;
+        }
+        priority = static_cast<uint32_t>(pr->get<int64_t>());
+    }
+    uint32_t category_id = 0;
+    if (auto cat = g.find("category"); cat != g.end() && !cat->is_null()) {
+        if (is_tutorial)
+            c.out.warnings.push_back(c.mod->id + ": " + where + ": \"category\" applies to lore guides only and is ignored on a tutorial");
+        else
+            category_id = register_guide_category(c, *cat, where);
+    }
+    const std::string unlock = str(g, "unlock", "start");
+    if (unlock != "start" && unlock != "code" && unlock != "knowledge") {
+        c.err(where + ": \"unlock\" must be \"start\", \"code\" or \"knowledge\"");
+        return;
+    }
+    Query guide_query{};
+    uint32_t guide_unlock_id = 0;
+    if (unlock == "code") {
+        guide_unlock_id = c.add_knowledge("g." + gid + ".unlock", kBool, world, !world);
+        guide_query = query_bool(guide_unlock_id);
+        guide_query.explicit_player = world ? 0 : 1;
+    } else if (unlock == "knowledge") {
+        if (!resolve_guide_knowledge(c, str(g, "knowledge"), where, &guide_query)) return;
+        guide_unlock_id = guide_query.id;
+    }
+    const auto pages_it = g.find("pages");
+    if (pages_it == g.end() || !pages_it->is_array() || pages_it->empty()) {
+        c.err(where + ": \"pages\" must be a non-empty array");
+        return;
+    }
+    JournalCollectionDef col;
+    col.entry_id = c.id("guide", gid);
+    col.lore_category = category_id;
+    col.name = c.text_kind("guidetext", gid + ".title", *title_it);
+    col.document = col.name;
+    col.priority = priority;
+    col.is_tutorial = is_tutorial ? 1 : 0;
+
+    std::set<std::string> seen_pages;
+    ojson mp = ojson::array();
+    for (size_t idx = 0; idx < pages_it->size(); ++idx) {
+        const ojson& p = (*pages_it)[idx];
+        const std::string pw = where + " page[" + std::to_string(idx) + "]";
+        if (!p.is_object()) {
+            c.err(pw + ": page must be an object");
+            continue;
+        }
+        const std::string pid = str(p, "id");
+        if (!local_id(pid)) {
+            c.err(pw + ": \"id\" is letters, digits, '_' and '-'");
+            continue;
+        }
+        if (!seen_pages.insert(pid).second) {
+            c.err(where + " page \"" + pid + "\": duplicate page id");
+            continue;
+        }
+        const auto ptext = p.find("text");
+        if (ptext == p.end() || !valid_text_json(*ptext)) {
+            c.err(where + " page " + pid + ": \"text\" is required (non-empty string or per-language text map)");
+            continue;
+        }
+        const auto ptitle = p.find("title");
+        uint32_t ptitle_tag = col.name;
+        if (ptitle != p.end() && !ptitle->is_null()) {
+            if (!valid_text_json(*ptitle)) {
+                c.err(where + " page " + pid + ": \"title\" must be a non-empty string or per-language text map");
+                continue;
+            }
+            ptitle_tag = c.text_kind("guidetext", gid + "." + pid + ".title", *ptitle);
+        }
+        const std::string punlock = str(p, "unlock", "inherit");
+        if (punlock != "inherit" && punlock != "start" && punlock != "code" && punlock != "knowledge") {
+            c.err(where + " page " + pid + ": \"unlock\" must be \"inherit\", \"start\", \"code\" or \"knowledge\"");
+            continue;
+        }
+        Query pq = guide_query;
+        uint32_t punlock_id = 0;
+        if (punlock == "start") {
+            pq = Query{};
+        } else if (punlock == "code") {
+            punlock_id = c.add_knowledge("g." + gid + "." + pid + ".unlock", kBool, world, !world);
+            pq = query_bool(punlock_id);
+            pq.explicit_player = world ? 0 : 1;
+        } else if (punlock == "knowledge") {
+            if (!resolve_guide_knowledge(c, str(p, "knowledge"), where + " page " + pid, &pq)) continue;
+            punlock_id = pq.id;
+        }
+        JournalStepDef st;
+        st.entry_id = c.id("guidepage", gid + "." + pid);
+        st.name = ptitle_tag;
+        st.text = c.text_kind("guidetext", gid + "." + pid + ".text", *ptext);
+        st.visible = pq;
+        st.done = Query{};
+        if (p.contains("itemIcon")) st.item_icon = parse_item_icon(c, p["itemIcon"], where + " page " + pid);
+        if (p.contains("voice")) st.voiceover = c.voice(p["voice"], where + " page " + pid);
+        col.entries.push_back(std::move(st));
+        mp.push_back({{"id", pid}, {"entryId", hex32(c.id("guidepage", gid + "." + pid))}, {"unlock", punlock},
+                      {"unlockId", hex32(punlock_id)}});
+    }
+    if (!is_tutorial && !category_id)
+        c.out.warnings.push_back(c.mod->id + ": " + where + ": a lore guide with no \"category\": the Lore tab lists entries under "
+                                                          "category tiles, so this one is not expected to show");
+    if (col.entries.size() > kShownEntries)
+        c.out.warnings.push_back(c.mod->id + ": " + where + ": the game's journal shows the first " + std::to_string(kShownEntries) +
+                                 " pages of a guide (locked ones count), this one has " + std::to_string(col.entries.size()) +
+                                 ": split it into two guides");
+    col.label = c.mod->id + ":" + gid;
+    if (const auto cat = g.find("category"); cat != g.end()) {
+        const std::string ref = cat->is_string() ? cat->get<std::string>() : cat->is_object() ? str(*cat, "id") : "";
+        const size_t colon = ref.find(':');
+        col.others_category = colon != std::string::npos && ref.compare(0, colon, c.mod->id) != 0;
+    }
+    const uint32_t col_entry_id = col.entry_id;
+    c.collections.push_back(std::move(col));
+    c.m_guides.push_back({{"id", gid}, {"fullId", c.mod->id + ":" + gid}, {"kind", kind}, {"scope", scope},
+                          {"entryId", hex32(col_entry_id)}, {"categoryId", hex32(category_id)}, {"unlock", unlock},
+                          {"unlockId", hex32(guide_unlock_id)}, {"pages", std::move(mp)}});
 }
 
 LineDef line_base(Ctx& c, const std::string& name) {
@@ -932,6 +1223,62 @@ bool read_required(const GameData& g, const char* guid_text_, uint32_t type, con
     return true;
 }
 
+
+// One warning for each journal list the guides overfill, naming the first one left out (questbuild.h kShown*).
+void journal_room_warnings(const uint8_t* journal, size_t len, PackOut* out) {
+    uint32_t have[2] = {};  // the game's: lore, tutorial
+    if (!journal_collection_counts(journal, len, &have[1], &have[0])) return;
+    for (const uint8_t tutorial : {0, 1}) {
+        const uint32_t room = tutorial ? kShownTutorials : kShownLore;
+        uint32_t n = have[tutorial], left_out = 0;
+        std::string first;
+        for (const JournalCollectionDef& d : out->collections) {
+            if (d.is_tutorial != tutorial || ++n <= room) continue;
+            if (!left_out++) first = d.label;
+        }
+        if (left_out)
+            out->warnings.push_back(std::string("the game's journal has room for ") + std::to_string(room) +
+                                    (tutorial ? " tutorial" : " lore") + " entries and " + std::to_string(have[tutorial]) +
+                                    " are there before these: " + std::to_string(left_out) + " guide(s) are not listed, the first is " +
+                                    first);
+    }
+}
+
+// The Lore tab: the mods' own category tiles (FbUiBundle, which only a client has), and a warning for each lore guide the
+// tab has no tile for.
+void lore_categories_pass(const GameData& game, PackOut* out) {
+    const bool lore = std::any_of(out->collections.begin(), out->collections.end(),
+                                  [](const JournalCollectionDef& d) { return !d.is_tutorial && d.lore_category; });
+    if (!lore && out->lore_categories.empty()) return;
+    Guid ug;
+    parse_guid(kGuidUiBundle, &ug);
+    const uint8_t* p = nullptr;
+    size_t n = 0;
+    if (!game.read(ug, kTypeUiBundle, &p, &n) || !p || !n) return;  // a dedicated server
+    if (!out->lore_categories.empty()) {
+        std::string err;
+        size_t added = 0;
+        if (!rebuild_ui_bundle(p, n, out->lore_categories, &out->res_ui_bundle, &added, &err)) {
+            out->res_ui_bundle.clear();
+            out->warnings.push_back("custom lore categories: " + err + " (lore guides in custom categories may not appear in the Lore grid)");
+            return;
+        }
+    }
+    const bool rebuilt = !out->res_ui_bundle.empty();
+    std::vector<uint32_t> tiles;
+    if (!ui_lore_category_tags(rebuilt ? out->res_ui_bundle.data() : p, rebuilt ? out->res_ui_bundle.size() : n, &tiles)) return;
+    for (const JournalCollectionDef& d : out->collections) {
+        if (d.is_tutorial || !d.lore_category) continue;
+        const auto it = std::find(tiles.begin(), tiles.end(), d.lore_category);
+        if (it == tiles.end() && !d.others_category)
+            out->warnings.push_back(d.label + ": its lore category is neither the game's nor one an installed mod adds: the "
+                                              "Lore tab has no tile to show it under");
+        else if (it != tiles.end() && it - tiles.begin() >= kShownLoreCategories)
+            out->warnings.push_back(d.label + ": the Lore tab has room for " + std::to_string(kShownLoreCategories) +
+                                    " categories and this guide's is number " + std::to_string(it - tiles.begin() + 1) +
+                                    ": it is not shown");
+    }
+}
 }  // namespace
 
 Guid derive_guid(const std::string& mod, const std::string& kind, const std::string& name) {
@@ -1209,8 +1556,8 @@ PackOut compile_pack(const std::vector<ModInput>& mods, const GameData& game, bo
         Ctx c{game, out};
         c.mod = &mod;
         bool native = false;
-        // which file a quest or an NPC came from, and an entry's errors and a throw named after it: a mod with one broken entry builds none of its native data
-        std::map<std::string, std::string> quest_file, npc_file;
+        // which file a quest, guide or NPC came from, and an entry's errors and a throw named after it: a mod with one broken entry builds none of its native data
+        std::map<std::string, std::string> quest_file, guide_file, npc_file;
         const auto file_of = [&](size_t i) { return i < mod.files.size() ? mod.files[i] : std::string("?"); };
         const auto entry = [&](const std::string& what, const std::string& file, const auto& f) {
             const size_t before = c.errors.size();
@@ -1233,6 +1580,11 @@ PackOut compile_pack(const std::vector<ModInput>& mods, const GameData& game, bo
                     if (v.is_object() && str(v, "journal") != "chat" && !c.doc_quests.count(k)) {
                         c.doc_quests[k] = &doc["quests"][k];
                         quest_file[k] = file_of(di);
+                    }
+                for (const auto& [k, v] : section(doc, "guides").items())
+                    if (v.is_object() && !c.doc_guides.count(k)) {
+                        c.doc_guides[k] = &doc["guides"][k];
+                        guide_file[k] = file_of(di);
                     }
                 for (const auto& [k, v] : section(doc, "npcs").items())
                     if (v.is_object() && !c.doc_npcs.count(k)) {
@@ -1257,6 +1609,19 @@ PackOut compile_pack(const std::vector<ModInput>& mods, const GameData& game, bo
             for (const auto& [k, q] : c.doc_quests) {
                 native = true;
                 entry("quest " + k, quest_file[k], [&] { compile_quest(c, k, *q); });
+            }
+            // Pre-index custom lore category objects so guides in the same mod may share one by id in any order.
+            for (const auto& [k, gp] : c.doc_guides) {
+                (void)k;
+                if (auto cat = gp->find("category"); cat != gp->end() && cat->is_object() && cat->contains("title") && !(*cat)["title"].is_null()) {
+                    const std::string cid = str(*cat, "id");
+                    if (!cid.empty() && cid.find(':') == std::string::npos)
+                        c.guide_categories.emplace(cid, fnv(derive_guid(mod.id, "guidecat", cid)));
+                }
+            }
+            for (const auto& [k, gp] : c.doc_guides) {
+                native = true;
+                entry("guide " + k, guide_file[k], [&] { compile_guide(c, k, *gp); });
             }
             for (const auto& [k, np] : c.doc_npcs) {
                 std::string dlg = str(*np, "dialogue");
@@ -1289,6 +1654,8 @@ PackOut compile_pack(const std::vector<ModInput>& mods, const GameData& game, bo
         if (native) out.any = true;
         for (auto& [id, d] : c.knowledge) out.knowledge.push_back(d);
         out.quests.insert(out.quests.end(), c.quests.begin(), c.quests.end());
+        out.collections.insert(out.collections.end(), c.collections.begin(), c.collections.end());
+        out.lore_categories.insert(out.lore_categories.end(), c.lore_categories.begin(), c.lore_categories.end());
         out.npcs.insert(out.npcs.end(), c.npcs.begin(), c.npcs.end());
         if (!c.npcs.empty()) out.roster_mods.push_back(mod.id);
         out.content_items.insert(out.content_items.end(), c.items.begin(), c.items.end());
@@ -1299,7 +1666,8 @@ PackOut compile_pack(const std::vector<ModInput>& mods, const GameData& game, bo
             out.texts.push_back(std::move(t));
         }
         all_templates.insert(all_templates.end(), c.templates.begin(), c.templates.end());
-        m_mods.push_back({{"id", mod.id}, {"ok", true}, {"knowledge", c.m_knowledge}, {"quests", c.m_quests}, {"lines", c.m_lines},
+        m_mods.push_back({{"id", mod.id}, {"ok", true}, {"knowledge", c.m_knowledge}, {"quests", c.m_quests},
+                          {"guides", c.m_guides}, {"lines", c.m_lines},
                           {"npcs", c.m_npcs}, {"markers", c.m_markers}, {"computed", c.m_computed}});
     }
     // the mods' recipes and items (kiln.content's record): one player object each, after every mod's own knowledge (an id a mod
@@ -1358,43 +1726,55 @@ PackOut compile_pack(const std::vector<ModInput>& mods, const GameData& game, bo
         out.manifest["failed"] = why;  // nothing of any mod is built (a boot generation's required mods are left out by it)
         return out;
     };
-    if (!read_required(game, kGuidKnowledge, kTypeKnowledge, &p, &n, &err)) {
-        if (own_any) return fail(err, true);
-        out.warnings.push_back("auto knowledge: " + err + ": the mods' recipes and items keep their \"new\" marks");
-        out.knowledge.clear();
-        out.manifest.erase("autoKnowledge");
-        out.any = false;
-        out.ok = out.errors.empty();
-        return out;
-    }
-    out.knowledge_source_size = n;
-    if (!rebuild_knowledge(p, n, out.knowledge, &out.res_knowledge, &err)) {
-        if (!auto_objects) return fail(err);
-        // the recipes' and items' objects never fail the build (a whole failure stops a start): without them, the mods' own as before
-        out.warnings.push_back("auto knowledge: " + err + ": the mods' recipes and items keep their \"new\" marks");
-        out.knowledge.resize(out.knowledge.size() - auto_objects);
-        out.manifest.erase("autoKnowledge");
-        auto_objects = 0;
-        out.res_knowledge.clear();
-        if (!own_any) {
+    if (!out.knowledge.empty() || with_auto) {
+        if (!read_required(game, kGuidKnowledge, kTypeKnowledge, &p, &n, &err)) {
+            if (own_any) return fail(err, true);
+            out.warnings.push_back("auto knowledge: " + err + ": the mods' recipes and items keep their \"new\" marks");
+            out.knowledge.clear();
+            out.manifest.erase("autoKnowledge");
             out.any = false;
-            out.knowledge_source_size = 0;
             out.ok = out.errors.empty();
             return out;
         }
-        if (!rebuild_knowledge(p, n, out.knowledge, &out.res_knowledge, &err)) return fail(err);
+        if (!out.knowledge.empty()) {
+            out.knowledge_source_size = n;
+            if (!rebuild_knowledge(p, n, out.knowledge, &out.res_knowledge, &err)) {
+                if (!auto_objects) return fail(err);
+                // the recipes' and items' objects never fail the build (a whole failure stops a start): without them, the mods' own as before
+                out.warnings.push_back("auto knowledge: " + err + ": the mods' recipes and items keep their \"new\" marks");
+                out.knowledge.resize(out.knowledge.size() - auto_objects);
+                out.manifest.erase("autoKnowledge");
+                auto_objects = 0;
+                out.res_knowledge.clear();
+                if (!own_any) {
+                    out.any = false;
+                    out.knowledge_source_size = 0;
+                    out.ok = out.errors.empty();
+                    return out;
+                }
+                if (!out.knowledge.empty() && !rebuild_knowledge(p, n, out.knowledge, &out.res_knowledge, &err)) return fail(err);
+            }
+            uint32_t cw = 0, cp = 0;
+            // the recipes' and items' objects hold a state only for the ones a player looked at: not counted against the game's reservation
+            if (!out.res_knowledge.empty() && knowledge_counts(out.res_knowledge.data(), out.res_knowledge.size(), &cw, &cp) &&
+                (cw > kReservedWorld || cp - auto_objects > kReservedPlayer))
+                out.warnings.push_back("the game reserves its knowledge maps for " + std::to_string(kReservedWorld) + " world and " +
+                                       std::to_string(kReservedPlayer) + " player entries; there are now " + std::to_string(cw) + " and " +
+                                       std::to_string(cp) + " objects (untested beyond that)");
+        }
+        // the tracked items' rows (never an error), against the table just built: only the mods built here have objects in it
+        if (with_auto) {
+            const uint8_t* kp = out.res_knowledge.empty() ? p : out.res_knowledge.data();
+            const size_t kn = out.res_knowledge.empty() ? n : out.res_knowledge.size();
+            auto_item_rows(game, kp, kn, auto_layer_input(mods).auto_items, &out);
+        }
     }
-    // the tracked items' rows (never an error), against the table just built: only the mods built here have objects in it
-    if (with_auto) auto_item_rows(game, out.res_knowledge.data(), out.res_knowledge.size(), auto_layer_input(mods).auto_items, &out);
-    uint32_t cw = 0, cp = 0;
-    // the recipes' and items' objects hold a state only for the ones a player looked at: not counted against the game's reservation
-    if (knowledge_counts(out.res_knowledge.data(), out.res_knowledge.size(), &cw, &cp) && (cw > kReservedWorld || cp - auto_objects > kReservedPlayer))
-        out.warnings.push_back("the game reserves its knowledge maps for " + std::to_string(kReservedWorld) + " world and " + std::to_string(kReservedPlayer) +
-                               " player entries; there are now " + std::to_string(cw) + " and " + std::to_string(cp) + " objects (untested beyond that)");
-    if (!out.quests.empty()) {
+    if (!out.quests.empty() || !out.collections.empty()) {
         if (!read_required(game, kGuidJournal, kTypeJournal, &p, &n, &err)) return fail(err, true);
-        if (!rebuild_journal(p, n, out.quests, &out.res_journal, &err)) return fail(err);
+        if (!rebuild_journal(p, n, out.quests, out.collections, &out.res_journal, &err)) return fail(err);
+        journal_room_warnings(p, n, &out);
     }
+    lore_categories_pass(game, &out);
     if (!out.npcs.empty()) {
         if (!read_required(game, kGuidNpcs, kTypeNpcs, &p, &n, &err)) return fail(err, true);
         // the roster's maximum: 64, or 128 where kiln.knowledge can keep a second unlock page (asked only when needed,

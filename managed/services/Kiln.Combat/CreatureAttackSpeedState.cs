@@ -2,13 +2,13 @@
 // Kiln.CreatureAttackSpeed's state: each mod's value per creature body (ModContext; the body is kiln.world's lifetime
 // ledger incarnation captured at Set), their product (the effective rate), the native table (kiln.combat.speed's creature
 // members, which apply it). Hosts present only a matching live authority record in the native clock.
-// No joined presentation until a peer CREATE can be tied to the body that produced it.
+// A joined client plays the attack starts its server names (CreatureAttackSpeedRelay.cs, since 1.0).
 namespace Kiln;
 
 internal static unsafe class CreatureAttackSpeedState
 {
     public const string Capability = "combat.creature_speed";
-    internal const string JoinedReason = "a joined client uses game timing because the replica tracker cannot verify the body at creation";
+    internal const string JoinedReason = "a joined client sets no creature attack speeds: the host or the server decides them";
     public const string ClientCapability = "combat.creature_speed.client";
 
     private readonly record struct Value(uint Incarnation, ulong Serial, double Multiplier);
@@ -46,9 +46,10 @@ internal static unsafe class CreatureAttackSpeedState
     {
         get
         {
-            var s = CreatureSpeedNative.Read();
+            if (CreatureSpeedNative.Read() is not { } v || (v.Parts & CreatureSpeedNative.Presentation) == 0) return false;
+            if (IsJoinedClient()) return true;  // it plays what the server names; it has no server world of its own
             const uint required = CreatureSpeedNative.Authority | CreatureSpeedNative.Ledger | CreatureSpeedNative.Presentation;
-            return !Stopping && !IsJoinedClient() && s is { } v && (v.Parts & required) == required;
+            return !Stopping && (v.Parts & required) == required;
         }
     }
 
@@ -71,6 +72,15 @@ internal static unsafe class CreatureAttackSpeedState
             !detail.Contains("ledger", StringComparison.Ordinal))
             reasons.Add("no server world runs here now (the lifetime ledger covers a running server world)");
         return reasons.Count == 0 ? null : string.Join("; ", reasons);
+    }
+
+    /// <summary>What a joined client is told: it sets nothing, and whether it can play the server's rates.</summary>
+    public static string JoinedWhy()
+    {
+        if (CreatureSpeedNative.Read() is { } v && (v.Parts & CreatureSpeedNative.Presentation) != 0) return JoinedReason;
+        var detail = CreatureSpeedNative.Read() is { } s ? CreatureSpeedNative.Detail(s) : "";
+        return $"{JoinedReason}; this game client cannot play them at the server's rate (combat.creature_speed.client)" +
+            (detail.Length > 0 ? $": {detail}" : "");
     }
 
     /// <summary>The effective multiplier of the creature's body now: every mod's value for this body multiplied; 1.0 when
@@ -428,6 +438,7 @@ internal static unsafe class CreatureAttackSpeedState
             _applied = new Dictionary<uint, (uint, double)>();
             _session = -1;
             Interlocked.Exchange(ref _stoppedSession, -1);
+            CreatureAttackSpeedRelay.Reset();
             _warnedNative = false;
             _stopping?.Dispose();
             _tick?.Dispose();

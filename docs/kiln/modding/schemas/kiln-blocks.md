@@ -44,6 +44,7 @@ A mod's blocks: spells, weapons, wands, armor, items, stations, statuses, effect
 | `doors` | object |  | Doors: they open and close for whoever uses them, and paths and water follow them. |
 | `effects` | object |  | What happens: the same effect plugs in everywhere. |
 | `format` | `1` | yes |  |
+| `guides` | object |  | Tutorial-style and lore-style journal guides built into the game's journal at boot (since 1.0). Needs "clients": "mod". |
 | `hair` | object |  | Hair styles: worn looks on the head. A look with files of the mod's own needs "clients": "mod". |
 | `hudLines` | object |  | Lines of text on the game's screen with values in them, a condition and a refresh rate. Needs "clients": "mod". |
 | `interactions` | object |  | Parts: what happens when a player uses a placed thing. Use one by name in onInteract. |
@@ -1059,6 +1060,39 @@ Type: `"none"` \| `"veryLight"` \| `"light"` \| `"medium"` \| `"heavy"` \| `"bos
 ## guid
 
 Type: string
+
+## guide
+
+A tutorial-style or lore-style journal guide in the game's native journal (since 1.0). Players need the mod (clients "mod").
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `category` | [guideCategory](#guidecategory) |  |  |
+| `kind` | `"tutorial"` \| `"lore"` |  |  |
+| `knowledge` | string |  | min length 1 |
+| `pages` | array of [guidePage](#guidepage) | yes | min items 1 |
+| `priority` | integer |  | min 0 |
+| `scope` | `"player"` \| `"world"` |  |  |
+| `title` | `kiln-quests.schema.json text` | yes |  |
+| `unlock` | `"start"` \| `"code"` \| `"knowledge"` |  |  |
+
+## guideCategory
+
+Lore category for a lore guide: a string id ("0x...", a GUID, a local custom category id, or "mod:id") or a custom category object {"id", "title", ...}. An object without a title names a category, like the string.
+
+Type: string or object
+
+## guidePage
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `id` | `kiln-quests.schema.json id` | yes |  |
+| `itemIcon` | string |  | Optional item thumbnail in the Document Reader's item box (an item block of this mod by name, another's as "mod:name", a "0x..." item id, or a GUID; not a game item's name). min length 1 |
+| `knowledge` | string |  | min length 1 |
+| `text` | `kiln-quests.schema.json text` | yes |  |
+| `title` | `kiln-quests.schema.json text` |  |  |
+| `unlock` | `"inherit"` \| `"start"` \| `"code"` \| `"knowledge"` |  |  |
+| `voice` | string |  | min length 1 |
 
 ## hair
 

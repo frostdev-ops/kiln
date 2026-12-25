@@ -32,6 +32,11 @@ public sealed record LoreNote
     /// <summary>The title of the journal collection the page is in; empty for a note only an object in the world holds.</summary>
     public string Collection { get; internal init; } = "";
 
+    /// <summary>The journal category the page is listed under, a tile of the Lore tab: what <c>GuideCategoryDefinition.FromGame</c>
+    /// (Kiln.Quests) takes to put a mod's own lore guide beside this note. 0 for a note only an object in the world holds.
+    /// Since 1.0.</summary>
+    public uint CategoryId { get; internal init; }
+
     /// <summary>The title the note shows now, with the game's markup. Empty while the game's texts are not read
     /// (<see cref="LoreNotes.LoadAsync"/>) and no mod changed it.</summary>
     public string Title { get; internal init; } = "";
@@ -214,6 +219,7 @@ public static unsafe class LoreNotes
                 Id = id,
                 InJournal = r["journal"]?.GetValue<bool>() == true,
                 Collection = GameTextData.Plain(Own(Num(r, "collectionTag"))),
+                CategoryId = Num(r, "categoryId"),
                 Title = shownTitle,
                 Text = text ?? ownText,
                 OriginalTitle = ownTitle,

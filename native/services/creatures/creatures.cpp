@@ -155,6 +155,7 @@ void KILN_CALL on_pre(const KilnTickInfo* t, void*) {
     g_step = t ? t->step : g_step + 1;
     if (!world()) {
         hit_shapes_pre();  // clear tracked hit-shape bindings and pose map when a hosted world stops
+        circling_pre();    // and the circle orders
         return;
     }
     if (!g_ready) {
@@ -179,6 +180,7 @@ void KILN_CALL on_pre(const KilnTickInfo* t, void*) {
     brains_pre();
     anim_state_pre();
     hit_shapes_pre();
+    circling_pre();
     rules_publish();
     rules_unhook_if_idle();
 }
@@ -520,6 +522,7 @@ const KilnCreaturesApi kTable = {
     &graph_input_show_api, &graph_input_hide_api, &graph_screen_get_api,
     &hit_shapes_bind_api, &hit_shapes_unbind_api, &hit_shapes_set_enabled_api, &hit_shapes_get_api, &hit_shapes_status_api,
     &program_make_noise, &program_last_noise,
+    &circle_set_api, &circle_stop_api, &circle_get_api,
 };
 
 }  // namespace

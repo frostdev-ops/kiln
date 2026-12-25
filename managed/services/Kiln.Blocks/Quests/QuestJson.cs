@@ -10,7 +10,7 @@ internal static class QuestBlockJson
 {
     public static readonly (string Section, Func<ModBlocks, string, JsonElement, BlockHandle> Make)[] Kinds =
     [
-        ("quests", BlockJson.Make<QuestBlock>), ("dialogues", BlockJson.Make<DialogueBlock>), ("knowledge", BlockJson.Make<KnowledgeBlock>),
+        ("quests", BlockJson.Make<QuestBlock>), ("dialogues", BlockJson.Make<DialogueBlock>), ("guides", BlockJson.Make<GuideBlock>), ("knowledge", BlockJson.Make<KnowledgeBlock>),
     ];
 }
 
@@ -108,6 +108,23 @@ internal sealed class CustomGoalConverter : JsonConverter<CustomGoal>
     public override void Write(Utf8JsonWriter w, CustomGoal v, JsonSerializerOptions o)
     {
         if (v.Count == 1) w.WriteStringValue(v.Signal);
+        else JsonSerializer.Serialize(w, v, o);
+    }
+}
+
+// "0x...", "catId", "mod:catId", or { "id": "...", "title": ..., "art": ..., "pivot": [x, y], "scale": 1.0 }
+internal sealed class GuideCategoryConverter : JsonConverter<GuideCategoryBlock>
+{
+    public override GuideCategoryBlock? Read(ref Utf8JsonReader r, Type t, JsonSerializerOptions o) => r.TokenType switch
+    {
+        JsonTokenType.String => new GuideCategoryBlock { Id = r.GetString() ?? "" },
+        JsonTokenType.StartObject => JsonSerializer.Deserialize<GuideCategoryBlock>(ref r, o),
+        _ => throw new JsonException("a guide category is a string id or an object { \"id\": \"...\", \"title\": ... }"),
+    };
+
+    public override void Write(Utf8JsonWriter w, GuideCategoryBlock v, JsonSerializerOptions o)
+    {
+        if (v.Title is null && v.Art is null && v.Pivot is null && v.Scale is null) w.WriteStringValue(v.Id);
         else JsonSerializer.Serialize(w, v, o);
     }
 }

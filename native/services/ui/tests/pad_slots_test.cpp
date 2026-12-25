@@ -106,6 +106,23 @@ int main() {
         CHECK(!p.update(1, pad(-1200, 6500, 0x1000)));  // inside the dead zone: the same settled state
         CHECK(!p.update(4, pad(0, 30000)));        // past 3: ignored
     }
+    // who feeds a slot: every new owner has another turn, the same owner keeps its own
+    {
+        kiln::ui::PadOwners o;
+        using kiln::ui::PadOwner;
+        CHECK(o.of(0).who == PadOwner::kNobody && !o.of(0).reader() && o.of(4).who == PadOwner::kNobody);
+        const uint32_t first = o.take(0, 2);
+        CHECK(first != 0 && o.of(0).reader() && o.take(0, 2) == first);
+        o.take(0, PadOwner::kXinput);
+        CHECK(!o.of(0).reader() && o.of(0).turn != first);
+        o.give_back(0);
+        const uint32_t again = o.take(0, 2);
+        CHECK(again != 0 && again != first && o.of(1).who == PadOwner::kNobody && o.take(4, 2) == 0);
+        o.give_back(0);
+        const uint32_t turn = o.of(0).turn;
+        o.give_back(0);  // nobody's already
+        CHECK(o.of(0).turn == turn);
+    }
     if (failures) return EXIT_FAILURE;
     std::puts("pad_slots_test: ok");
     return EXIT_SUCCESS;

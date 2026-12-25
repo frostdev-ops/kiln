@@ -130,6 +130,12 @@ public static partial class Blocks
     /// <summary>Defines a dialogue as the calling mod's. The handle goes where a <see cref="DialogueDefinition"/> does (<c>new NpcBlock { Talk = handle }</c>); a block names it by its name (<c>TalkName</c>).</summary>
     public static DialogueHandle Define(string name, DialogueBlock block) => (DialogueHandle)Define<DialogueBlock>(name, block);
 
+    /// <summary>Defines a journal guide as the calling mod's: <see cref="Guides.Define"/> gets what it lowers to. The handle's
+    /// <see cref="GuideHandle.FullId"/> is what <see cref="Guides.Unlock(QuestHolder, string, string?)"/> and
+    /// <see cref="Guides.State(QuestHolder, string)"/> take. A guide in <c>blocks/*.json</c> builds at the first start; one in C#
+    /// builds at the first start when baked by Kiln.Sdk, otherwise from the next start. Since 1.0.</summary>
+    public static GuideHandle Define(string name, GuideBlock block) => (GuideHandle)Define<GuideBlock>(name, block);
+
     /// <summary>Defines an affix (a kind of rolled modifier on one item) as the calling mod's: the same registration as
     /// <see cref="Affixes.Define"/> and a data file's "affixes" section. The handle's <see cref="AffixHandle.Id"/>,
     /// <c>"mod:name"</c>, is what rolled items keep. It asks nothing of players' games. For a late call it answers what

@@ -312,7 +312,8 @@ public static class DisplayNames
     internal static Func<uint, string?>? EnglishOverride;
 
     private static Func<uint, string?>? _english;
-    private static int _englishTried;
+    private static int _englishTried;  // set once the look-up below is made (_english stored), never before
+    private static readonly object EnglishGate = new();
 
     /// <summary>The game's text of a loca tag as a name (no markup, trimmed), in <paramref name="language"/> (null: the
     /// game's text language; "en-us" on a server): the game's own table on a game client; for English, also the English
@@ -339,8 +340,24 @@ public static class DisplayNames
     private static string? English(uint tag)
     {
         if (EnglishOverride is { } o) return o(tag);
-        if (Interlocked.Exchange(ref _englishTried, 1) == 0)
+        if (Volatile.Read(ref _englishTried) == 0) FindEnglish();
+        try
         {
+            return Volatile.Read(ref _english) is { } f ? f(tag) : null;
+        }
+        catch (Exception e) when (e is InvalidOperationException or System.IO.IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    // The look-up of Kiln.Content's Texts, made once. A thread asking while another makes it waits for it (once, at the first use)
+    // instead of reading no catalog yet and answering null (kiln#387).
+    private static void FindEnglish()
+    {
+        lock (EnglishGate)
+        {
+            if (_englishTried != 0) return;
             try
             {
                 var texts = Type.GetType("Kiln.Texts, Kiln.Content");
@@ -362,14 +379,7 @@ public static class DisplayNames
             {
                 Backend.Current.Log(0, LogLevel.Debug, $"display names: the English text catalog is not available: {e.Message}");
             }
-        }
-        try
-        {
-            return Volatile.Read(ref _english) is { } f ? f(tag) : null;
-        }
-        catch (Exception e) when (e is InvalidOperationException or System.IO.IOException or UnauthorizedAccessException)
-        {
-            return null;
+            Volatile.Write(ref _englishTried, 1);
         }
     }
 
@@ -837,6 +847,8 @@ public static class DisplayNames
     internal static void ResetForTests()
     {
         EnglishOverride = null;
+        _english = null;
+        _englishTried = 0;
         ItemOverride = null;
         ItemAsShownOverride = null;
         ResourceTagOverride = null;

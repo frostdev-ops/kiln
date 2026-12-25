@@ -16,6 +16,7 @@ internal static partial class Compiler
     {
         QuestBlock q => QuestCompiler.DefineQuest(ctx, low, name, q),
         DialogueBlock d => QuestCompiler.DefineDialogue(ctx, low, name, d),
+        GuideBlock g => QuestCompiler.DefineGuide(ctx, low, name, g),
         KnowledgeBlock k => KnowledgeBlocks.Define(ctx, low, name, k),
         _ => null,
     };
@@ -31,6 +32,7 @@ internal static class QuestCompiler
             {
                 case QuestHandle quest: Quests.ForgetBlock(quest.Definition); break;
                 case DialogueHandle dialogue: Dialogues.ForgetBlock(dialogue.Definition); break;
+                case GuideHandle guide: Guides.ForgetBlock(guide.Definition); break;
                 case KnowledgeHandle knowledge: NativeExport.Untrack(mod.Id, KnowledgeBlocks.Entry(knowledge.Name)); break;
             }
     }
@@ -81,6 +83,120 @@ internal static class QuestCompiler
         });
         return new DialogueHandle(mod, name, BlockIds.Derive(mod, "dialogue", name), $"{mod}:{name}", d, def);
     }
+
+    public static BlockHandle DefineGuide(BlockContext ctx, Lowered low, string name, GuideBlock g)
+    {
+        var mod = ctx.Mod.Id;
+        ctx.Need(ClientsLevel.Mod, null, "a journal guide is built into the game's journal by every player's game at start, from the mod");
+        var def = Guide(ctx, name, g);
+        var fromData = ctx.Mod.Compiling.Contains(name);
+        low.Json["guide"] = DescribeGuide(def);
+        low.AfterCommit(() =>
+        {
+            def.ModId = mod;
+            NativeExport.DefinedInData('g', def.FullId, fromData);
+            try { Guides.Define(def); }
+            catch (ArgumentException e) { throw new BlockError(ctx.Block, null, e.Message); }
+        });
+        return new GuideHandle(mod, name, BlockIds.Derive(mod, "guide", name), $"{mod}:{name}", g, def);
+    }
+
+    internal static GuideDefinition Guide(BlockContext ctx, string name, GuideBlock g)
+    {
+        CheckId(ctx, name, null, "a guide's id (its block name)");
+        if (!ValidUiText(g.Title)) throw new BlockError(ctx.Block, "title", "a guide needs a non-empty title");
+        if (g.Priority < 0) throw new BlockError(ctx.Block, "priority", $"{g.Priority} must be 0 or more");
+        if (g.Unlock == GuideUnlock.Knowledge && string.IsNullOrWhiteSpace(g.Knowledge))
+            throw new BlockError(ctx.Block, "knowledge", "knowledge is required when unlock is Knowledge");
+        if (g.Pages is null || g.Pages.Count == 0)
+            throw new BlockError(ctx.Block, "pages", "a guide needs at least one page");
+        GuideCategoryDefinition? cat = null;
+        if (g.Category is { } cb)
+        {
+            if (cb.Title is not null)
+            {
+                CheckId(ctx, cb.Id, "category.id", "a custom lore category's id");
+                if (!ValidUiText(cb.Title)) throw new BlockError(ctx.Block, "category.title", "a custom category needs a non-empty title");
+                if (cb.Pivot is { } pv && !(pv.Length == 2 && float.IsFinite(pv[0]) && float.IsFinite(pv[1])))
+                    throw new BlockError(ctx.Block, "category.pivot", "pivot must be [x, y] finite numbers");
+                if (cb.Scale is { } scale && !float.IsFinite(scale)) throw new BlockError(ctx.Block, "category.scale", "scale must be a finite number");
+                cat = GuideCategoryDefinition.Custom(cb.Id, cb.Title, cb.Art, cb.Pivot is { } xy ? (xy[0], xy[1]) : null, cb.Scale);
+            }
+            else
+            {
+                if (string.IsNullOrWhiteSpace(cb.Id))
+                    throw new BlockError(ctx.Block, "category", "a category needs an id (\"0x...\", a GUID, a local custom category id, or \"mod:id\")");
+                cat = GuideCategoryDefinition.Reference(cb.Id);
+            }
+        }
+        var def = new GuideDefinition
+        {
+            Id = name, Title = g.Title, Kind = g.Kind, Scope = g.Scope, Category = cat, Priority = g.Priority,
+            Unlock = g.Unlock, Knowledge = g.Knowledge,
+        };
+        def.ModId = ctx.Mod.Id;
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        for (var i = 0; i < g.Pages.Count; i++)
+        {
+            var p = g.Pages[i];
+            var pp = $"pages[{i}]";
+            if (p is null) throw new BlockError(ctx.Block, pp, "a page is an object");
+            CheckId(ctx, p.Id, $"{pp}.id", "a page's id");
+            if (!seen.Add(p.Id)) throw new BlockError(ctx.Block, $"{pp}.id", $"page \"{p.Id}\" twice");
+            if (!ValidUiText(p.Text)) throw new BlockError(ctx.Block, $"{pp}.text", "a page needs non-empty text");
+            if (p.Title is not null && !ValidUiText(p.Title)) throw new BlockError(ctx.Block, $"{pp}.title", "a page title must be non-empty when set");
+            if (p.Unlock == GuidePageUnlock.Knowledge && string.IsNullOrWhiteSpace(p.Knowledge))
+                throw new BlockError(ctx.Block, $"{pp}.knowledge", "knowledge is required when unlock is Knowledge");
+            string? itemIcon = null;
+            if (p.ItemIcon is { } iconRef && !string.IsNullOrWhiteSpace(iconRef.Value))
+                itemIcon = GuideItemIcon(ctx, iconRef, $"{pp}.itemIcon");
+            def.Pages.Add(new GuidePageDefinition
+            {
+                Id = p.Id, Title = p.Title, Text = p.Text, ItemIcon = itemIcon, Voice = p.Voice, Unlock = p.Unlock, Knowledge = p.Knowledge,
+            });
+        }
+        return def;
+    }
+
+    private static bool ValidUiText(UiText? text) =>
+        text is not null && text.Languages.Count > 0 && text.Languages.All(lang => !string.IsNullOrWhiteSpace(text.For(lang)));
+
+    // Resolves an ItemRef on a guide page to what kiln-quests' boot compiler reads: a "0x..." item id, a GUID, or "item:<key>".
+    // Mod item blocks (of this mod or another loaded mod) resolve directly to their deterministic FNV-1a-32 ItemId via handle.Guid.
+    private static string GuideItemIcon(BlockContext ctx, ItemRef iconRef, string path)
+    {
+        var raw = iconRef.Value.Trim();
+        var h = ctx.Find(raw, path);
+        if (h is not null)
+        {
+            _ = ctx.ItemName(iconRef, path);  // refuses non-item blocks with the standard field error
+            return $"0x{BlockIds.Fnv(h.Guid):x8}";
+        }
+        if (raw.StartsWith("0x", StringComparison.OrdinalIgnoreCase) && uint.TryParse(raw.AsSpan(2), System.Globalization.NumberStyles.HexNumber, null, out var hex) && hex != 0)
+            return $"0x{hex:x8}";
+        if (Guid.TryParse(raw, out var guid) && guid != Guid.Empty)
+            return guid.ToString();
+        if (raw.StartsWith("item:", StringComparison.Ordinal) && raw.Length > 5)
+            return raw;
+        // no game item by name, though a server could look one up here: a player's game and the boot build can't, and would have another guide
+        throw new BlockError(ctx.Block, path, $"\"{raw}\": itemIcon must be an item block, a \"0x...\" item id, or an item GUID (the journal is built before the game's item names load)");
+    }
+
+    private static JsonObject DescribeGuide(GuideDefinition g) => new()
+    {
+        ["id"] = g.Id,
+        ["kind"] = g.Kind.ToString().ToLowerInvariant(),
+        ["scope"] = g.Scope.ToString().ToLowerInvariant(),
+        ["priority"] = g.Priority,
+        ["unlock"] = g.Unlock.ToString().ToLowerInvariant(),
+        ["category"] = g.Category?.Id,
+        ["pages"] = new JsonArray(g.Pages.Select(p => (JsonNode)new JsonObject
+        {
+            ["id"] = p.Id,
+            ["unlock"] = p.Unlock.ToString().ToLowerInvariant(),
+            ["itemIcon"] = p.ItemIcon,
+        }).ToArray()),
+    };
 
     // ---- quests -----------------------------------------------------------------------------------------------------
 

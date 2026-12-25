@@ -60,6 +60,18 @@ void rules_release_owner(KilnOwner) {}
 void brains_release_owner(KilnOwner) {}
 void anim_state_release_owner(KilnOwner) {}
 void hit_shapes_release_owner(KilnOwner) {}
+void circling_release_owner(KilnOwner) {}
+// an order that holds fire has the Combat bit of one creature: what layers.cpp writes is kept for the order's end
+KilnEntity g_held_entity = 0;
+uint32_t g_held_bit = 0, g_held_on = 0, g_held_off = 0;  // the bits the creature has without the order
+uint32_t circling_mask_own(KilnEntity e, bool enabled, uint32_t mask) {
+    return e != g_held_entity ? mask : (mask & ~g_held_bit) | (enabled ? g_held_on : g_held_off);
+}
+uint32_t circling_mask_put(KilnEntity e, bool enabled, uint32_t mask) {
+    if (e != g_held_entity) return mask;
+    (enabled ? g_held_on : g_held_off) = mask & g_held_bit;
+    return (mask & ~g_held_bit) | (enabled ? 0 : g_held_bit);
+}
 int64_t rules_ai_switch_offset() { return -1; }
 
 namespace test {
@@ -1024,6 +1036,34 @@ void test_features_set_between_start_and_spawning_go_again() {
     }
 }
 
+// A circle order holds fire (circling.cpp has the creature's Combat bit off): Features.Disable(Combat) set meanwhile is
+// there when the order ends, and an Enable(Combat) taken back meanwhile is not.
+void test_feature_layers_under_hold_fire() {
+    kcr::test::reset_state();
+    auto& ent = kcr::test::g_w.add_brain(66, 2, false);
+    const auto& b = kcr::test::g_w.brain;
+    auto disabled_of = [&] { return kcr::test::World::rd<uint32_t>(ent.dyn_comp, b.disabled); };
+    kcr::test::World::wr<uint32_t>(ent.dyn_comp, b.enabled, kPatrol);
+    CHECK(set_number(kModOwner, 66, KILN_CF_FEATURES_ON, kCombat) == KILN_OK && mask_of(ent) == (kPatrol | kCombat));
+    // the order comes: the bit is held off in both masks
+    kcr::g_held_entity = 66;
+    kcr::g_held_bit = kCombat;
+    kcr::g_held_on = kCombat;
+    kcr::g_held_off = 0;
+    kcr::test::World::wr<uint32_t>(ent.dyn_comp, b.enabled, kPatrol);
+    kcr::test::World::wr<uint32_t>(ent.dyn_comp, b.disabled, kCombat);
+    CHECK(kcr::layer_reset(kModOwner, 66, KILN_CF_FEATURES_ON, 0, nullptr) == KILN_OK);
+    CHECK(mask_of(ent) == kPatrol && kcr::g_held_on == 0);
+    CHECK(set_number(kModOwner, 66, KILN_CF_FEATURES_OFF, kCombat | kRun) == KILN_OK);
+    CHECK(disabled_of() == (kCombat | kRun) && kcr::g_held_off == kCombat);
+    // the order ends: its bits come back
+    kcr::g_held_entity = 0;
+    kcr::test::World::wr<uint32_t>(ent.dyn_comp, b.enabled, kPatrol | kcr::g_held_on);
+    kcr::test::World::wr<uint32_t>(ent.dyn_comp, b.disabled, kRun | kcr::g_held_off);
+    CHECK(kcr::layer_reset(kModOwner, 66, KILN_CF_FEATURES_OFF, 0, nullptr) == KILN_OK);
+    CHECK(mask_of(ent) == kPatrol && disabled_of() == 0);
+}
+
 void test_a_home_set_before_the_first_step_stays() {
     kcr::test::reset_state();
     auto& ent = kcr::test::g_w.add_brain(62, 0, true);
@@ -1146,6 +1186,7 @@ int main() {
     test_combat_stays_on_after_the_first_step();
     test_a_spawners_own_features_stay_its_own();
     test_features_set_between_start_and_spawning_go_again();
+    test_feature_layers_under_hold_fire();
     test_a_home_set_before_the_first_step_stays();
     test_soft_limits_and_level_max_warning();
     kcr::test::free_all_copies();

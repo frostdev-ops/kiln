@@ -232,6 +232,10 @@ KilnResult KILN_CALL program_control_target(KilnEntity e, KilnCreatureControlTar
 // make_noise & last_noise (since 1.0, kiln#425): emit keen::ecs::NoiseEvent and read enemy01's last heard noise (tick).
 KilnResult KILN_CALL program_make_noise(const KilnCreatureNoiseRequest* req);
 KilnResult KILN_CALL program_last_noise(KilnEntity e, KilnCreatureLastNoise* out);
+// A flyer's take-off (since 1.0, circle orders): keen::ecs::StartFlyingEvent, as enemy01 sends it when it enters Circling on
+// the ground. Tick. Off (active false) where this build has no such event as expected.
+bool program_take_off_active();
+void program_take_off(KilnEntity e);
 
 // ---------------------------------------------------------------------------------------------- arsenals ----
 uint32_t arsenal_count();
@@ -351,7 +355,21 @@ bool brains_switch_for(KilnEntity e);
 void brains_stop_walker(KilnEntity e);
 KilnResult KILN_CALL villager_brain_api(KilnOwner owner, KilnEntity e, uint32_t on);
 KilnResult KILN_CALL villager_brains_status_api(KilnVillagerBrainsStatus* out);
+int64_t world_now_ns();  // the server world's ECS time now (tick); 0: not known
 KilnResult KILN_CALL villager_return_to_post_api(KilnOwner owner, KilnEntity e, const KilnVec3* post);
+
+// ---------------------------------------------------------------------------------------------- circling.cpp ----
+// Circle orders (since 1.0; kiln_creatures.h "circle orders"): the game's own Circling values, written in Pre.
+void circling_pre();  // also without a server world: the orders of a stopped world go
+void circling_release_owner(KilnOwner owner);
+// A feature mask (`enabled`: enabledFeatures, else disabledFeatures) another writer of the service reads and writes while an
+// order holds fire: _own gives it back with the Combat bit the creature has without the order, _put keeps that bit of the new
+// mask for the order's end and returns the mask to write. Both give the mask back as it is without an order. Tick.
+uint32_t circling_mask_own(KilnEntity e, bool enabled, uint32_t mask);
+uint32_t circling_mask_put(KilnEntity e, bool enabled, uint32_t mask);
+KilnResult KILN_CALL circle_set_api(KilnOwner owner, KilnEntity e, const KilnCreatureCircleOrder* order, KilnStr* out_reason);
+KilnResult KILN_CALL circle_stop_api(KilnOwner owner, KilnEntity e);
+KilnResult KILN_CALL circle_get_api(KilnEntity e, KilnCreatureCircleState* out);
 
 // ---------------------------------------------------------------------------------------------- anim_state.cpp ----
 // Per-owner animation state holds applied in an After stage on locomotion_animation (ServerAnimationGraphInput).

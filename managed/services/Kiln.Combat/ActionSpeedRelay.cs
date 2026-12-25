@@ -18,6 +18,8 @@
 //  - ComboHandover (7, since Kiln 1.0): the effective combo hand-over factors (defaults, per-player, per weapon category
 //    and per item, per trigger bucket). A 33.x client drops message 7 and predicts the game's hand-over timing while the
 //    server stays authoritative.
+//  - CreatureAttacks (8, since Kiln 1.0): the named starts of creature attacks and their rate (CreatureAttackSpeedRelay).
+//    A client of an older Kiln drops it and plays the game's timing.
 // The server sends both when a client's Kiln handshake is done, and again once that client has a player (in game): a
 // joining client does the handshake on its loading screen, and a client whose kiln:speed came after its handshake is
 // only served then. A client keeps what arrives before it is in game and applies it once it is (since
@@ -59,6 +61,7 @@ internal static unsafe class ActionSpeedRelay
     private static IReadOnlyDictionary<uint, byte> _lastItemClasses = new Dictionary<uint, byte>();  // client: their classes
 
     public static bool Open => _channel is not null;
+    internal static NetChannel? Channel => _channel;
     public static long Sent => Interlocked.Read(ref _sent);
     public static long Received => Interlocked.Read(ref _received);
 
@@ -97,12 +100,16 @@ internal static unsafe class ActionSpeedRelay
                     .Register<ItemRatesMsg>(MsgItemRates, static (m, w) => EncodeItemRates(w, m),
                         static (ref NetReader r) => DecodeItemRates(ref r), static (m, ctx) => OnItemRates(m), NetDirection.ToClient)
                     .Register<ComboHandoverMsg>(MsgComboHandover, static (m, w) => EncodeComboHandover(w, m),
-                        static (ref NetReader r) => DecodeComboHandover(ref r), static (m, ctx) => OnComboHandover(m), NetDirection.ToClient);
+                        static (ref NetReader r) => DecodeComboHandover(ref r), static (m, ctx) => OnComboHandover(m), NetDirection.ToClient)
+                    .Register<CreatureAttackSpeedRelay.AttacksMsg>(CreatureAttackSpeedRelay.MsgAttacks,
+                        static (m, w) => CreatureAttackSpeedRelay.Encode(w, m), static (ref NetReader r) => CreatureAttackSpeedRelay.Decode(ref r),
+                        static (m, ctx) => CreatureAttackSpeedRelay.OnMessage(m), NetDirection.ToClient);
                 _ready = Events.On<NetPeerReadyEvent>(static e => SendInitial(e.Peer));
                 Network.Disconnected += static _ =>
                 {
                     ActionSpeedState.ClearRemote();
                     ComboHandoverState.ClearRemote();
+                    CreatureAttackSpeedRelay.ClearRemote();
                 };
                 _tick ??= ServiceTick.Add("kiln action speed relay", static (in TickInfo t) => Sweep(t.Step));
             }
@@ -619,6 +626,7 @@ internal static unsafe class ActionSpeedRelay
     {
         // the items registry's attackSpeed factors (kiln.combat.speed holds them): a change goes to the view and the clients
         if (_channel is not null && IsServerSide()) ActionSpeedState.CheckRegistry();
+        if (_channel is not null) CreatureAttackSpeedRelay.Tick();  // creature attack speeds to joined clients, every step
         if (step % 50 != 11 || _channel is not { } ch || !IsServerSide()) return;
         if (!_itemsSent && Items() is { Length: > 0 } items)
         {
@@ -649,7 +657,7 @@ internal static unsafe class ActionSpeedRelay
     // a host's own copies (its client is a peer of its own server): it applies its rates and its catalog already. A
     // client still on its loading screen is not a host: what arrives then is kept (ActionSpeedState applies the rates
     // once the client is in game; kiln.combat.speed keeps the item list).
-    private static bool IsOwnCopy()
+    internal static bool IsOwnCopy()
     {
         try
         {

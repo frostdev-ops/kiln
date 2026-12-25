@@ -1,12 +1,40 @@
-# Wired DualSense rumble and touchpad; mod content on Windows 11
+# Wired DualSense buttons, rumble and touchpad; mod content on Windows 11
 
 Since Kiln 0.2.0-dev.33.3 a **DualSense or DualSense Edge plugged in by USB** rumbles with `PadRumble` and its touchpad
 reaches client mods. Before, only XInput controllers rumbled: an Xbox controller, or a DualSense with Steam Input on.
-Kiln drives the wired DualSense itself and never touches one on Bluetooth. Reference and rules:
+Kiln drives the wired DualSense itself and never touches one on Bluetooth. Since 1.0.0 the buttons, sticks and triggers of
+a wired DualSense reach mods as well. Reference and rules:
 [../services/windows-content-and-controller.md](../services/windows-content-and-controller.md).
 
-> **Not checked with a real controller yet.** Host tests with fake controller reports and C# tests cover it. Tell us what
-> you see.
+> **Rumble and touchpad: not checked with a real controller yet.** Host tests with fake controller reports and C# tests
+> cover them. The buttons were tried in the game on Windows. Tell us what you see.
+
+## Buttons, sticks and triggers
+
+There is nothing to add for a DualSense: what your mod does for an Xbox controller works with it too. That goes for `Pad:`
+key bindings, `KeyInput.Listen` with `KeyListenFlags.Pad`, and `PadInput.Read`.
+
+```csharp
+KeyBindings.Register("whistle", "Pad:LB+Y", Whistle);   // L1 + Triangle on a DualSense
+
+var pad = PadInput.Read(0);
+if (pad.Connected && pad.IsDown(PadButtons.A))          // Cross
+    Climb(pad.LeftStick);
+```
+
+| DualSense | In Kiln |
+|---|---|
+| Cross, Circle, Square, Triangle | `A`, `B`, `X`, `Y` |
+| L1, R1, L2, R2 | `LB`, `RB`, `LT`, `RT` |
+| L3, R3 | `Pad:LS`, `Pad:RS`; `PadButtons.LeftStick`, `PadButtons.RightStick` |
+| Create, Options | `Back`, `Start` |
+
+- **Which number.** An Xbox controller comes first. The DualSense has the lowest free number, so it is controller 0 when
+  it is the only one. It moves when an Xbox controller takes its number.
+- **What is left out.** The PS button and the touchpad click are not `Pad:` buttons. For the click use
+  `PadInput.OnTouchpad`, below. A DualSense Edge, a DualShock 4 and a DualSense over Bluetooth need Steam Input for their
+  buttons.
+- **Is it there?** `Capabilities.Is("ui.pad_input.dinput")` says whether Kiln can read it on this game build.
 
 ## Touchpad and rumble, with cleanup
 
@@ -80,6 +108,15 @@ using var sub = kiln.Run(() => PadInput.OnTouchpad(got.Add));
 kiln.Input.Touch(0, clicked: false, x: 0.25f);   // a finger down
 kiln.Input.Touch(0, clicked: true, x: 0.25f);    // pressed: got[^1].ClickDown
 kiln.Input.FocusLost();                          // Kiln's release: got[^1].Reset
+```
+
+Buttons, sticks and triggers (`SetDualSense` is since 1.0.0):
+
+```csharp
+kiln.Input.PlugDualSense(0);
+kiln.Input.SetDualSense(0, PadButtons.A, leftStick: new Vector2(0, 1));   // Cross held, the left stick up
+Assert.True(kiln.Run(() => PadInput.Read(0)).IsDown(PadButtons.A));
+kiln.Input.Down(KeyChord.Parse("Pad:A").VirtualKey);                      // the press, for listeners and bindings
 ```
 
 ## Mod content on Windows 11

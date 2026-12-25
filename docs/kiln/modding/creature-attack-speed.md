@@ -53,9 +53,10 @@ the world after death, so call `Clear` if the effect should expire at a specific
 
 - `CreatureAttackSpeed.Available` is false until a server world runs, and on a joined client. `CreatureAttackSpeed.Reason`
   says why; `kiln.log` has a `creature attack speed:` line at start.
-- A host can present a matching live attack when `CreatureAttackSpeed.PresentationAvailable` is true.
-  Joined clients keep game timing, and on a dedicated server every player is a joined client. Their visible swing can
-  differ from when the server decides the hit.
+- Players see the swing at your rate: a host since 0.2.0-dev.33.3, joined players (everybody on a dedicated server)
+  since Kiln 1.0, with nothing to do in your mod. The first moment of a swing can still play at normal speed. Players
+  without Kiln or with Kiln 0.2.x see the game's speed while the hits follow yours.
+  `CreatureAttackSpeed.PresentationAvailable` says whether this process plays it.
 - Attack timing can affect motion blended into the swing. Kiln's extra contact sampling covers players only,
   so very fast creature swings can miss contact between samples.
 - In unit tests, `KilnHarness.CreatureAttackSpeed` places creature bodies Kiln can follow and reads back the rate Kiln

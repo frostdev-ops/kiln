@@ -2,7 +2,8 @@
 // Kiln.CreatureAttackSpeed in the capability registry (docs/kiln/services/caps.md; since 0.2.0-dev.33.3): two rows of
 // kiln.combat.speed's own. combat.creature_speed is the authority's part (a dedicated server, or a client while it hosts):
 // the sequence and graph sites, kiln.world's wraps, kiln.creatures' arsenals and kiln.world's lifetime ledger, with a
-// server world running; combat.creature_speed.client is a host's presentation of its own scaled attacks.
+// server world running; combat.creature_speed.client is a game client's playback of scaled attacks (a host its own, a
+// joined client the ones its server names).
 // Refreshed every 25 steps: the ledger covers a server world only while one runs.
 namespace Kiln;
 
@@ -25,7 +26,7 @@ internal static unsafe class CreatureSpeedCaps
                 : (CapabilityReason.ServiceMissing, "this kiln-combat.dll has no creature attack speed (update Kiln)");
             ServiceCaps.Report(Authority, CapabilityState.Unavailable, reason, text);
             ServiceCaps.Report(Presentation, CapabilityState.Unavailable, client ? reason : CapabilityReason.WrongSide,
-                client ? text : "only a hosting client presents local attacks");
+                client ? text : "a dedicated server shows no attacks; its players' clients do");
             return;
         }
         var detail = CreatureSpeedNative.Detail(v);
@@ -39,11 +40,19 @@ internal static unsafe class CreatureSpeedCaps
         {
             joined = false;
         }
-        if ((v.Parts & CreatureSpeedNative.Authority) == 0)
-            ServiceCaps.Report(Authority, CapabilityState.Unavailable, CapabilityReason.Faulted, $"creature attacks cannot be scaled here: {why}");
-        else if (joined)
+        if (joined)
+        {
+            // a client of a server has no authority of its own to report, only its playback
             ServiceCaps.Report(Authority, CapabilityState.Unavailable, CapabilityReason.WrongSide,
                 "a joined client: only the host or server can set creature attack speed");
+            if ((v.Parts & CreatureSpeedNative.Presentation) != 0) ServiceCaps.Report(Presentation, CapabilityState.Available);
+            else
+                ServiceCaps.Report(Presentation, CapabilityState.Unavailable, CapabilityReason.SymbolMissing,
+                    $"this game client cannot play creature attacks at the server's rate: {why}");
+            return;
+        }
+        if ((v.Parts & CreatureSpeedNative.Authority) == 0)
+            ServiceCaps.Report(Authority, CapabilityState.Unavailable, CapabilityReason.Faulted, $"creature attacks cannot be scaled here: {why}");
         else if (CreatureAttackSpeedState.Stopping || (v.Parts & CreatureSpeedNative.Ledger) == 0)
             ServiceCaps.Report(Authority, CapabilityState.Pending, CapabilityReason.Session,
                 "waiting for a server world (kiln.world's lifetime ledger covers a running one)");
@@ -51,9 +60,7 @@ internal static unsafe class CreatureSpeedCaps
             ServiceCaps.Report(Authority, CapabilityState.Available);
         if (!client)
             ServiceCaps.Report(Presentation, CapabilityState.Unavailable, CapabilityReason.WrongSide,
-                "only a hosting client presents local attacks");
-        else if (joined)
-            ServiceCaps.Report(Presentation, CapabilityState.Unavailable, CapabilityReason.WrongSide, CreatureAttackSpeedState.JoinedReason);
+                "a dedicated server shows no attacks; its players' clients do");
         else if ((v.Parts & (CreatureSpeedNative.Presentation | CreatureSpeedNative.Authority)) !=
             (CreatureSpeedNative.Presentation | CreatureSpeedNative.Authority))
             ServiceCaps.Report(Presentation, CapabilityState.Unavailable, CapabilityReason.SymbolMissing,

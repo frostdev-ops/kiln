@@ -296,3 +296,216 @@ static Kiln.LocalNpcDialogue.LoadedNpcs() -> System.Collections.Generic.IReadOnl
 static Kiln.LocalNpcDialogue.Read(Kiln.EntityId npc) -> Kiln.LocalNpcDialogueSnapshot!
 static Kiln.LocalNpcDialogue.Revision.get -> ulong
 static Kiln.LocalNpcDialogue.Status.get -> Kiln.LocalNpcDialogueStatus
+Kiln.GuideCategoryDefinition
+Kiln.GuideCategoryDefinition.Art.get -> string?
+Kiln.GuideCategoryDefinition.Art.set -> void
+Kiln.GuideCategoryDefinition.GuideCategoryDefinition() -> void
+Kiln.GuideCategoryDefinition.Id.get -> string?
+Kiln.GuideCategoryDefinition.Id.init -> void
+Kiln.GuideCategoryDefinition.IsCustom.get -> bool
+Kiln.GuideCategoryDefinition.Pivot.get -> (float X, float Y)?
+Kiln.GuideCategoryDefinition.Pivot.set -> void
+Kiln.GuideCategoryDefinition.Scale.get -> float?
+Kiln.GuideCategoryDefinition.Scale.set -> void
+Kiln.GuideCategoryDefinition.Title.get -> Kiln.UiText?
+Kiln.GuideCategoryDefinition.Title.set -> void
+override Kiln.GuideCategoryDefinition.ToString() -> string!
+static Kiln.GuideCategoryDefinition.Custom(string! id, Kiln.UiText! title, string? art = null, (float X, float Y)? pivot = null, float? scale = null) -> Kiln.GuideCategoryDefinition!
+static Kiln.GuideCategoryDefinition.FromGame(uint tagId) -> Kiln.GuideCategoryDefinition!
+static Kiln.GuideCategoryDefinition.Reference(string! id) -> Kiln.GuideCategoryDefinition!
+Kiln.GuideDefinition
+Kiln.GuideDefinition.Category.get -> Kiln.GuideCategoryDefinition?
+Kiln.GuideDefinition.Category.set -> void
+Kiln.GuideDefinition.DisplayName.get -> string!
+Kiln.GuideDefinition.EntryId.get -> uint
+Kiln.GuideDefinition.FullId.get -> string!
+Kiln.GuideDefinition.GuideDefinition() -> void
+Kiln.GuideDefinition.Id.get -> string!
+Kiln.GuideDefinition.Id.init -> void
+Kiln.GuideDefinition.Kind.get -> Kiln.GuideKind
+Kiln.GuideDefinition.Kind.set -> void
+Kiln.GuideDefinition.Knowledge.get -> string?
+Kiln.GuideDefinition.Knowledge.set -> void
+Kiln.GuideDefinition.ModId.get -> string!
+Kiln.GuideDefinition.Page(string! id) -> Kiln.GuidePageDefinition?
+Kiln.GuideDefinition.Pages.get -> System.Collections.Generic.List<Kiln.GuidePageDefinition!>!
+Kiln.GuideDefinition.Pages.set -> void
+Kiln.GuideDefinition.Priority.get -> int
+Kiln.GuideDefinition.Priority.set -> void
+Kiln.GuideDefinition.Scope.get -> Kiln.GuideScope
+Kiln.GuideDefinition.Scope.set -> void
+Kiln.GuideDefinition.Title.get -> Kiln.UiText!
+Kiln.GuideDefinition.Title.set -> void
+Kiln.GuideDefinition.Unlock.get -> Kiln.GuideUnlock
+Kiln.GuideDefinition.Unlock.set -> void
+override Kiln.GuideDefinition.ToString() -> string!
+Kiln.GuideKind
+Kiln.GuideKind.Lore = 1 -> Kiln.GuideKind
+Kiln.GuideKind.Tutorial = 0 -> Kiln.GuideKind
+Kiln.GuidePageDefinition
+Kiln.GuidePageDefinition.DisplayName.get -> string!
+Kiln.GuidePageDefinition.GuidePageDefinition() -> void
+Kiln.GuidePageDefinition.Id.get -> string!
+Kiln.GuidePageDefinition.Id.init -> void
+Kiln.GuidePageDefinition.ItemIcon.get -> string?
+Kiln.GuidePageDefinition.ItemIcon.set -> void
+Kiln.GuidePageDefinition.Knowledge.get -> string?
+Kiln.GuidePageDefinition.Knowledge.set -> void
+Kiln.GuidePageDefinition.Text.get -> Kiln.UiText!
+Kiln.GuidePageDefinition.Text.set -> void
+Kiln.GuidePageDefinition.Title.get -> Kiln.UiText?
+Kiln.GuidePageDefinition.Title.set -> void
+Kiln.GuidePageDefinition.Unlock.get -> Kiln.GuidePageUnlock
+Kiln.GuidePageDefinition.Unlock.set -> void
+Kiln.GuidePageDefinition.Voice.get -> string?
+Kiln.GuidePageDefinition.Voice.set -> void
+override Kiln.GuidePageDefinition.ToString() -> string!
+Kiln.GuidePageState
+Kiln.GuidePageState.<Clone>$() -> Kiln.GuidePageState!
+Kiln.GuidePageState.Deconstruct(out string! Id, out string! DisplayName, out uint EntryId, out Kiln.GuidePageUnlock Unlock, out bool Unlocked, out bool NativeBuilt) -> void
+Kiln.GuidePageState.DisplayName.get -> string!
+Kiln.GuidePageState.DisplayName.init -> void
+Kiln.GuidePageState.EntryId.get -> uint
+Kiln.GuidePageState.EntryId.init -> void
+Kiln.GuidePageState.Equals(Kiln.GuidePageState? other) -> bool
+Kiln.GuidePageState.GuidePageState(string! Id, string! DisplayName, uint EntryId, Kiln.GuidePageUnlock Unlock, bool Unlocked, bool NativeBuilt) -> void
+Kiln.GuidePageState.Id.get -> string!
+Kiln.GuidePageState.Id.init -> void
+Kiln.GuidePageState.NativeBuilt.get -> bool
+Kiln.GuidePageState.NativeBuilt.init -> void
+Kiln.GuidePageState.Unlock.get -> Kiln.GuidePageUnlock
+Kiln.GuidePageState.Unlock.init -> void
+Kiln.GuidePageState.Unlocked.get -> bool
+Kiln.GuidePageState.Unlocked.init -> void
+override Kiln.GuidePageState.Equals(object? obj) -> bool
+override Kiln.GuidePageState.GetHashCode() -> int
+override Kiln.GuidePageState.ToString() -> string!
+static Kiln.GuidePageState.operator !=(Kiln.GuidePageState? left, Kiln.GuidePageState? right) -> bool
+static Kiln.GuidePageState.operator ==(Kiln.GuidePageState? left, Kiln.GuidePageState? right) -> bool
+Kiln.GuidePageUnlock
+Kiln.GuidePageUnlock.Code = 2 -> Kiln.GuidePageUnlock
+Kiln.GuidePageUnlock.Inherit = 0 -> Kiln.GuidePageUnlock
+Kiln.GuidePageUnlock.Knowledge = 3 -> Kiln.GuidePageUnlock
+Kiln.GuidePageUnlock.Start = 1 -> Kiln.GuidePageUnlock
+Kiln.GuideResult
+Kiln.GuideResult.<Clone>$() -> Kiln.GuideResult!
+Kiln.GuideResult.Changed.get -> bool
+Kiln.GuideResult.Changed.init -> void
+Kiln.GuideResult.Deconstruct(out bool Ok, out string! Reason, out bool Changed) -> void
+Kiln.GuideResult.Equals(Kiln.GuideResult? other) -> bool
+Kiln.GuideResult.GuideResult(bool Ok, string! Reason, bool Changed = false) -> void
+Kiln.GuideResult.Ok.get -> bool
+Kiln.GuideResult.Ok.init -> void
+Kiln.GuideResult.Reason.get -> string!
+Kiln.GuideResult.Reason.init -> void
+override Kiln.GuideResult.Equals(object? obj) -> bool
+override Kiln.GuideResult.GetHashCode() -> int
+override Kiln.GuideResult.ToString() -> string!
+static Kiln.GuideResult.operator !=(Kiln.GuideResult? left, Kiln.GuideResult? right) -> bool
+static Kiln.GuideResult.operator ==(Kiln.GuideResult? left, Kiln.GuideResult? right) -> bool
+Kiln.Guides
+static Kiln.Guides.Define(Kiln.GuideDefinition! guide) -> Kiln.GuideDefinition!
+static Kiln.Guides.Definitions.get -> System.Collections.Generic.IReadOnlyList<Kiln.GuideDefinition!>!
+static Kiln.Guides.Find(string! id, string? modId = null) -> Kiln.GuideDefinition?
+static Kiln.Guides.IsUnlocked(Kiln.Player! player, string! guide, string? page = null) -> bool
+static Kiln.Guides.IsUnlocked(Kiln.QuestHolder holder, string! guide, string? page = null) -> bool
+static Kiln.Guides.Lock(Kiln.Player! player, string! guide, string? page = null) -> Kiln.GuideResult!
+static Kiln.Guides.Lock(Kiln.QuestHolder holder, string! guide, string? page = null) -> Kiln.GuideResult!
+static Kiln.Guides.State(Kiln.Player! player, string! guide) -> Kiln.GuideState?
+static Kiln.Guides.State(Kiln.QuestHolder holder, string! guide) -> Kiln.GuideState?
+static Kiln.Guides.States(Kiln.Player! player) -> System.Collections.Generic.IReadOnlyList<Kiln.GuideState!>!
+static Kiln.Guides.States(Kiln.QuestHolder holder) -> System.Collections.Generic.IReadOnlyList<Kiln.GuideState!>!
+static Kiln.Guides.Unlock(Kiln.Player! player, string! guide, string? page = null) -> Kiln.GuideResult!
+static Kiln.Guides.Unlock(Kiln.QuestHolder holder, string! guide, string? page = null) -> Kiln.GuideResult!
+Kiln.GuideScope
+Kiln.GuideScope.Player = 0 -> Kiln.GuideScope
+Kiln.GuideScope.World = 1 -> Kiln.GuideScope
+Kiln.GuideState
+Kiln.GuideState.<Clone>$() -> Kiln.GuideState!
+Kiln.GuideState.CategoryId.get -> uint
+Kiln.GuideState.CategoryId.init -> void
+Kiln.GuideState.Deconstruct(out string! FullId, out string! DisplayName, out Kiln.GuideKind Kind, out Kiln.GuideScope Scope, out uint EntryId, out uint CategoryId, out Kiln.GuideUnlock Unlock, out bool Unlocked, out bool NativeBuilt, out System.Collections.Generic.IReadOnlyList<Kiln.GuidePageState!>! Pages) -> void
+Kiln.GuideState.DisplayName.get -> string!
+Kiln.GuideState.DisplayName.init -> void
+Kiln.GuideState.EntryId.get -> uint
+Kiln.GuideState.EntryId.init -> void
+Kiln.GuideState.Equals(Kiln.GuideState? other) -> bool
+Kiln.GuideState.FullId.get -> string!
+Kiln.GuideState.FullId.init -> void
+Kiln.GuideState.GuideState(string! FullId, string! DisplayName, Kiln.GuideKind Kind, Kiln.GuideScope Scope, uint EntryId, uint CategoryId, Kiln.GuideUnlock Unlock, bool Unlocked, bool NativeBuilt, System.Collections.Generic.IReadOnlyList<Kiln.GuidePageState!>! Pages) -> void
+Kiln.GuideState.Kind.get -> Kiln.GuideKind
+Kiln.GuideState.Kind.init -> void
+Kiln.GuideState.NativeBuilt.get -> bool
+Kiln.GuideState.NativeBuilt.init -> void
+Kiln.GuideState.Page(string! id) -> Kiln.GuidePageState?
+Kiln.GuideState.Pages.get -> System.Collections.Generic.IReadOnlyList<Kiln.GuidePageState!>!
+Kiln.GuideState.Pages.init -> void
+Kiln.GuideState.Scope.get -> Kiln.GuideScope
+Kiln.GuideState.Scope.init -> void
+Kiln.GuideState.Unlock.get -> Kiln.GuideUnlock
+Kiln.GuideState.Unlock.init -> void
+Kiln.GuideState.Unlocked.get -> bool
+Kiln.GuideState.Unlocked.init -> void
+override Kiln.GuideState.Equals(object? obj) -> bool
+override Kiln.GuideState.GetHashCode() -> int
+override Kiln.GuideState.ToString() -> string!
+static Kiln.GuideState.operator !=(Kiln.GuideState? left, Kiln.GuideState? right) -> bool
+static Kiln.GuideState.operator ==(Kiln.GuideState? left, Kiln.GuideState? right) -> bool
+Kiln.GuideUnlock
+Kiln.GuideUnlock.Code = 1 -> Kiln.GuideUnlock
+Kiln.GuideUnlock.Knowledge = 2 -> Kiln.GuideUnlock
+Kiln.GuideUnlock.Start = 0 -> Kiln.GuideUnlock
+Kiln.NativeGuideInfo
+Kiln.NativeGuideInfo.<Clone>$() -> Kiln.NativeGuideInfo!
+Kiln.NativeGuideInfo.CategoryId.get -> uint
+Kiln.NativeGuideInfo.CategoryId.init -> void
+Kiln.NativeGuideInfo.Deconstruct(out string! Mod, out string! Id, out string! FullId, out string! Kind, out string! Scope, out uint EntryId, out uint CategoryId, out string! Unlock, out uint UnlockId, out System.Collections.Generic.IReadOnlyList<Kiln.NativeGuidePageInfo!>! Pages) -> void
+Kiln.NativeGuideInfo.EntryId.get -> uint
+Kiln.NativeGuideInfo.EntryId.init -> void
+Kiln.NativeGuideInfo.Equals(Kiln.NativeGuideInfo? other) -> bool
+Kiln.NativeGuideInfo.FullId.get -> string!
+Kiln.NativeGuideInfo.FullId.init -> void
+Kiln.NativeGuideInfo.Id.get -> string!
+Kiln.NativeGuideInfo.Id.init -> void
+Kiln.NativeGuideInfo.Kind.get -> string!
+Kiln.NativeGuideInfo.Kind.init -> void
+Kiln.NativeGuideInfo.Mod.get -> string!
+Kiln.NativeGuideInfo.Mod.init -> void
+Kiln.NativeGuideInfo.NativeGuideInfo(string! Mod, string! Id, string! FullId, string! Kind, string! Scope, uint EntryId, uint CategoryId, string! Unlock, uint UnlockId, System.Collections.Generic.IReadOnlyList<Kiln.NativeGuidePageInfo!>! Pages) -> void
+Kiln.NativeGuideInfo.Pages.get -> System.Collections.Generic.IReadOnlyList<Kiln.NativeGuidePageInfo!>!
+Kiln.NativeGuideInfo.Pages.init -> void
+Kiln.NativeGuideInfo.Scope.get -> string!
+Kiln.NativeGuideInfo.Scope.init -> void
+Kiln.NativeGuideInfo.Unlock.get -> string!
+Kiln.NativeGuideInfo.Unlock.init -> void
+Kiln.NativeGuideInfo.UnlockId.get -> uint
+Kiln.NativeGuideInfo.UnlockId.init -> void
+override Kiln.NativeGuideInfo.Equals(object? obj) -> bool
+override Kiln.NativeGuideInfo.GetHashCode() -> int
+override Kiln.NativeGuideInfo.ToString() -> string!
+static Kiln.NativeGuideInfo.operator !=(Kiln.NativeGuideInfo? left, Kiln.NativeGuideInfo? right) -> bool
+static Kiln.NativeGuideInfo.operator ==(Kiln.NativeGuideInfo? left, Kiln.NativeGuideInfo? right) -> bool
+Kiln.NativeGuidePageInfo
+Kiln.NativeGuidePageInfo.<Clone>$() -> Kiln.NativeGuidePageInfo!
+Kiln.NativeGuidePageInfo.Deconstruct(out string! Id, out uint EntryId, out string! Unlock, out uint UnlockId) -> void
+Kiln.NativeGuidePageInfo.EntryId.get -> uint
+Kiln.NativeGuidePageInfo.EntryId.init -> void
+Kiln.NativeGuidePageInfo.Equals(Kiln.NativeGuidePageInfo? other) -> bool
+Kiln.NativeGuidePageInfo.Id.get -> string!
+Kiln.NativeGuidePageInfo.Id.init -> void
+Kiln.NativeGuidePageInfo.NativeGuidePageInfo(string! Id, uint EntryId, string! Unlock, uint UnlockId) -> void
+Kiln.NativeGuidePageInfo.Unlock.get -> string!
+Kiln.NativeGuidePageInfo.Unlock.init -> void
+Kiln.NativeGuidePageInfo.UnlockId.get -> uint
+Kiln.NativeGuidePageInfo.UnlockId.init -> void
+override Kiln.NativeGuidePageInfo.Equals(object? obj) -> bool
+override Kiln.NativeGuidePageInfo.GetHashCode() -> int
+override Kiln.NativeGuidePageInfo.ToString() -> string!
+static Kiln.NativeGuidePageInfo.operator !=(Kiln.NativeGuidePageInfo? left, Kiln.NativeGuidePageInfo? right) -> bool
+static Kiln.NativeGuidePageInfo.operator ==(Kiln.NativeGuidePageInfo? left, Kiln.NativeGuidePageInfo? right) -> bool
+Kiln.NativeModInfo.Guides.get -> System.Collections.Generic.IReadOnlyList<Kiln.NativeGuideInfo!>!
+Kiln.NativeModInfo.Guides.init -> void
+static Kiln.NativeIds.Guide(string! mod, string! id) -> uint
+static Kiln.NativeIds.GuideCategory(string! mod, string! id) -> uint
+static Kiln.NativeIds.GuidePage(string! mod, string! guide, string! page) -> uint
+static Kiln.NativeQuests.Guide(string! fullId) -> Kiln.NativeGuideInfo?

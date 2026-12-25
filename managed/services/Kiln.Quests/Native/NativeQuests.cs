@@ -92,6 +92,27 @@ public sealed record NativeComputed(string Mod, uint Id, string Kind, string Tar
     public string Npc { get; init; } = "";
 }
 
+/// <summary>One page of a guide the boot build made for the game's journal. Since 1.0.</summary>
+/// <param name="Id">The page's id within its guide.</param>
+/// <param name="EntryId">The page's deterministic <c>JournalEntryResource.entryId</c>.</param>
+/// <param name="Unlock">The page's unlock mode as text: inherit, start, code or knowledge.</param>
+/// <param name="UnlockId">The knowledge or query id backing the page's unlock; 0 when inherited or visible from start.</param>
+public sealed record NativeGuidePageInfo(string Id, uint EntryId, string Unlock, uint UnlockId);
+
+/// <summary>A journal guide the boot build made for the game's journal. Since 1.0.</summary>
+/// <param name="Mod">The id of the mod that defined it.</param>
+/// <param name="Id">The guide's id within its mod.</param>
+/// <param name="FullId">The guide's full id, <c>&lt;mod&gt;:&lt;id&gt;</c>.</param>
+/// <param name="Kind">The guide's kind as text: tutorial or lore.</param>
+/// <param name="Scope">The guide's scope as text: player or world.</param>
+/// <param name="EntryId">The guide's deterministic <c>JournalCollectionResource.entryId</c>.</param>
+/// <param name="CategoryId">The lore category tag id; 0 for tutorials or uncategorized lore.</param>
+/// <param name="Unlock">The guide's unlock mode as text: start, code or knowledge.</param>
+/// <param name="UnlockId">The knowledge or query id backing the guide's unlock; 0 when visible from start.</param>
+/// <param name="Pages">The guide's pages, in order.</param>
+public sealed record NativeGuideInfo(string Mod, string Id, string FullId, string Kind, string Scope, uint EntryId, uint CategoryId,
+    string Unlock, uint UnlockId, IReadOnlyList<NativeGuidePageInfo> Pages);
+
 /// <summary>What the boot build made for one mod.</summary>
 /// <param name="Id">The mod's id.</param>
 /// <param name="Ok">The mod's native data was built. False: <paramref name="Errors"/> says why and nothing was built.</param>
@@ -104,7 +125,11 @@ public sealed record NativeComputed(string Mod, uint Id, string Kind, string Tar
 /// <param name="Computed">The knowledge objects the engine keeps for conditions one knowledge check cannot say.</param>
 public sealed record NativeModInfo(string Id, bool Ok, IReadOnlyDictionary<string, uint> Knowledge, IReadOnlyList<NativeQuestInfo> Quests,
     IReadOnlyList<NativeLineInfo> Lines, IReadOnlyList<NativeNpcInfo> Npcs, IReadOnlyList<NativeMarkerInfo> Markers, IReadOnlyList<string> Errors,
-    IReadOnlyList<NativeComputed> Computed);
+    IReadOnlyList<NativeComputed> Computed)
+{
+    /// <summary>The journal guides built for the game's journal. Since 1.0.</summary>
+    public IReadOnlyList<NativeGuideInfo> Guides { get; init; } = [];
+}
 
 /// <summary>A knowledge value the engine's state asks for.</summary>
 /// <param name="Name">The knowledge object's name.</param>
@@ -118,6 +143,7 @@ public static partial class NativeQuests
     private static IReadOnlyList<NativeModInfo>? _mods;
     private static string _raw = "";
     private static readonly Dictionary<string, NativeQuestInfo> ByQuest = new(StringComparer.Ordinal);
+    private static readonly Dictionary<string, NativeGuideInfo> ByGuide = new(StringComparer.Ordinal);
     private static readonly Dictionary<uint, NativeLineInfo> ByLine = [];
     private static readonly Dictionary<string, NativeMarkerInfo> MarkerOf = new(StringComparer.Ordinal);
     private static bool _started;
@@ -155,6 +181,12 @@ public static partial class NativeQuests
         Load();
         return ByQuest.GetValueOrDefault(fullId);
     }
+    /// <summary>A journal guide the boot build made, by full id (<c>&lt;mod&gt;:&lt;id&gt;</c>); null when there is none. Since 1.0.</summary>
+    public static NativeGuideInfo? Guide(string fullId)
+    {
+        Load();
+        return ByGuide.GetValueOrDefault(fullId);
+    }
     /// <summary>A mod's native object by name ("met_ilse", "q.lost_letter.active"); null when the build does not have it.</summary>
     public static uint? KnowledgeId(string mod, string name) => Mod(mod)?.Knowledge.TryGetValue(name, out var id) == true ? id : null;
     /// <summary>An NPC the boot build made or changed, by full id; null when there is none.</summary>
@@ -186,6 +218,7 @@ public static partial class NativeQuests
         foreach (var m in mods)
         {
             foreach (var q in m.Quests) ByQuest[q.FullId] = q;
+            foreach (var g in m.Guides) ByGuide[g.FullId] = g;
             foreach (var l in m.Lines) ByLine[l.Line] = l;
             foreach (var k in m.Markers) MarkerOf[$"{m.Id}:{k.Quest}.{k.Step}"] = k;
         }
@@ -211,6 +244,7 @@ public static partial class NativeQuests
                 var npcs = new List<NativeNpcInfo>();
                 var markers = new List<NativeMarkerInfo>();
                 var computed = new List<NativeComputed>();
+                var guides = new List<NativeGuideInfo>();
                 if (ok)
                 {
                     foreach (var k in m.GetProperty("knowledge").EnumerateObject()) know[k.Name] = Hex(k.Value);
@@ -254,8 +288,24 @@ public static partial class NativeQuests
                                 c.TryGetProperty("node", out var cn) ? cn.GetString() ?? "" : "", c.TryGetProperty("index", out var ci) ? ci.GetInt32() : -1,
                                 c.TryGetProperty("gate", out var cg) ? Hex(cg) : 0, c.TryGetProperty("heard", out var ch) ? Hex(ch) : 0)
                             { Npc = c.TryGetProperty("npc", out var cnpc) ? cnpc.GetString() ?? "" : "" });
+                    if (m.TryGetProperty("guides", out var gs))
+                        foreach (var g in gs.EnumerateArray())
+                        {
+                            var pages = new List<NativeGuidePageInfo>();
+                            if (g.TryGetProperty("pages", out var ps))
+                                foreach (var p in ps.EnumerateArray())
+                                    pages.Add(new NativeGuidePageInfo(p.GetProperty("id").GetString()!, Hex(p.GetProperty("entryId")),
+                                        p.TryGetProperty("unlock", out var pu) ? pu.GetString() ?? "inherit" : "inherit",
+                                        p.TryGetProperty("unlockId", out var puid) ? Hex(puid) : 0));
+                            guides.Add(new NativeGuideInfo(id, g.GetProperty("id").GetString()!, g.GetProperty("fullId").GetString()!,
+                                g.TryGetProperty("kind", out var gk) ? gk.GetString() ?? "tutorial" : "tutorial",
+                                g.TryGetProperty("scope", out var gsc) ? gsc.GetString() ?? "player" : "player",
+                                Hex(g.GetProperty("entryId")), g.TryGetProperty("categoryId", out var gc) ? Hex(gc) : 0,
+                                g.TryGetProperty("unlock", out var gu) ? gu.GetString() ?? "start" : "start",
+                                g.TryGetProperty("unlockId", out var guid) ? Hex(guid) : 0, pages));
+                        }
                 }
-                mods.Add(new NativeModInfo(id, ok, know, quests, lines, npcs, markers, errors, computed));
+                mods.Add(new NativeModInfo(id, ok, know, quests, lines, npcs, markers, errors, computed) { Guides = guides });
             }
         return mods;
     }
@@ -363,6 +413,7 @@ public static partial class NativeQuests
         Game.AssertTickThread();
         foreach (var def in Quests.Definitions)
             if (def.Journal == QuestJournalMode.Native && Quest(def.FullId) is { } q) Mirror(def, q, holder, quiet);
+        Guides.Resync(holder, quiet);
         ComputeFor(holder);
     }
 
@@ -438,6 +489,8 @@ public static partial class NativeQuests
     private static readonly Dictionary<string, long> QuietUntil = new(StringComparer.Ordinal);
 
     private static bool IsQuiet(QuestHolder h) => QuietUntil.TryGetValue(h.Key, out var until) && Environment.TickCount64 < until;
+
+    internal static void ApplyWanted(KnowledgeScope scope, in NativeWanted w, bool quiet = false) => Apply(scope, w, quiet);
 
     private static void Apply(KnowledgeScope scope, in NativeWanted w, bool quiet = false)
     {
@@ -562,6 +615,7 @@ public static partial class NativeQuests
                 foreach (var h in online)
                     if (q.Scope != "world" || Quests.RecordFor(def, h) is null) Mirror(def, q, h, IsQuiet(h));
             }
+            Guides.ResyncAll(online, IsQuiet);
         }
         PumpPlacements();
     }
@@ -647,6 +701,7 @@ public static partial class NativeQuests
     {
         foreach (var def in Quests.Definitions)
             if (def.Journal == QuestJournalMode.Native && Quest(def.FullId) is { Scope: "world" } q) Mirror(def, q, QuestHolder.World);
+        Guides.Resync(QuestHolder.World, quiet: true);
         foreach (var m in Mods)
         {
             if (!m.Ok) continue;

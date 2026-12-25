@@ -42,4 +42,13 @@ public static class NativeIds
 
     /// <summary>A native dialogue line: <c>&lt;dialogue&gt;.&lt;node&gt;.&lt;option&gt;</c> (its id is its "heard" knowledge).</summary>
     public static uint Line(string mod, string dialogue, string node, int option) => Knowledge(mod, $"line.{dialogue}.{node}.{option}");
+
+    /// <summary>A journal guide's entry id (<c>JournalCollectionResource.entryId</c>). Since 1.0.</summary>
+    public static uint Guide(string mod, string id) => Fnv(Derive(mod, "guide", id));
+
+    /// <summary>A journal guide page's entry id (<c>JournalEntryResource.entryId</c>). Since 1.0.</summary>
+    public static uint GuidePage(string mod, string guide, string page) => Fnv(Derive(mod, "guidepage", $"{guide}.{page}"));
+
+    /// <summary>A custom lore category's tag id (<c>JournalCollectionResource.loreCategory</c>). Since 1.0.</summary>
+    public static uint GuideCategory(string mod, string id) => Fnv(Derive(mod, "guidecat", id));
 }

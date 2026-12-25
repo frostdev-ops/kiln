@@ -813,3 +813,64 @@ fn blocks_recipe_station_allows_npc_block_with_own_workshop() {
         .collect();
     assert!(errs.is_empty(), "expected no lint errors for NPC ownWorkshop recipe station, got: {errs:?}");
 }
+
+/// A mod folder with this "clients" and these files, linted whole: (file, code, severity, message) of each finding at warning or above.
+fn guide_findings(name: &str, clients: &str, files: &[(&str, &str)]) -> Vec<(String, String, Severity, String)> {
+    let dir = std::env::temp_dir().join(format!("kiln-lint-guides-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    for (f, text) in files {
+        std::fs::create_dir_all(dir.join(f).parent().unwrap()).unwrap();
+        std::fs::write(dir.join(f), text).unwrap();
+    }
+    std::fs::write(dir.join("kiln.mod.json"), format!(r#"{{"id":"guide-test","name":"Guide test","version":"1.0.0","apiVersion":"1.0","side":"both","clients":"{clients}","license":"MIT"}}"#)).unwrap();
+    let catalog = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../schema/fixtures/lint/catalog/client.json");
+    let r = lint_paths(std::slice::from_ref(&dir), &LintOptions { catalog: Some(catalog), ..Default::default() });
+    let out = r
+        .diagnostics
+        .iter()
+        .filter(|d| d.severity >= Severity::Warning)
+        .map(|d| (Path::new(&d.file).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), d.code.clone(), d.severity, d.message.clone()))
+        .collect();
+    std::fs::remove_dir_all(&dir).unwrap();
+    out
+}
+
+const GUIDE: &str = r#"{"format":1,"guides":{"start":{"title":"Start here","pages":[{"id":"a","title":"A","text":"First."}]}}}"#;
+
+/// Journal guides are client data like a quest in the journal: a player without the mod's files sees none of it.
+#[test]
+fn a_guide_needs_clients_mod() {
+    for file in ["blocks/guides.json", "quests/guides.json"] {
+        let f = guide_findings("clients", "kiln", &[(file, GUIDE)]);
+        assert_eq!(f.iter().filter(|(_, c, s, m)| c == "KL210" && *s == Severity::Error && m.contains("a guide in the game's journal")).count(), 1, "{file}: {f:?}");
+        let f = guide_findings("clients-mod", "mod", &[(file, GUIDE)]);
+        assert!(f.is_empty(), "{file}: {f:?}");
+    }
+}
+
+#[test]
+fn a_guide_or_page_defined_twice_is_said_once() {
+    let f = guide_findings("twice", "mod", &[("blocks/a.json", GUIDE), ("blocks/b.json", GUIDE)]);
+    let twice: Vec<_> = f.iter().filter(|(_, c, s, _)| c == "KL305" && *s == Severity::Error).collect();
+    assert!(twice.len() == 1 && twice[0].3.contains("guide \"start\" is defined twice in this mod (the game's journal"), "{f:?}");
+    let f = guide_findings("mixed", "mod", &[("blocks/a.json", GUIDE), ("quests/b.json", GUIDE)]);
+    assert_eq!(f.iter().filter(|(_, c, _, m)| c == "KL305" && m.contains("guide \"start\"")).count(), 1, "{f:?}");
+    let f = guide_findings("page", "mod", &[("quests/a.json", r#"{"format":1,"guides":{"start":{"title":"S","pages":[{"id":"a","title":"A","text":"1"},{"id":"a","title":"B","text":"2"}]}}}"#)]);
+    assert_eq!(f.iter().filter(|(_, c, _, m)| c == "KL305" && m.contains("guide start: page \"a\" twice")).count(), 1, "{f:?}");
+}
+
+/// A page's "itemIcon" is an item block, an id or a GUID: the journal is built before the game's item names are there.
+#[test]
+fn a_guide_pages_item_icon_is_checked() {
+    let page = |icon: &str| {
+        format!(r#"{{"format":1,"weapons":{{"gem":{{"name":"Gem"}}}},"containers":{{"chest":{{"name":"Chest"}}}},"statuses":{{"chill":{{"name":"Chill"}}}},"guides":{{"start":{{"title":"S","pages":[{{"id":"a","title":"A","text":"1","itemIcon":"{icon}"}}]}}}}}}"#)
+    };
+    let of = |icon: &str| guide_findings("icon", "mod", &[("blocks/a.json", &page(icon))]).into_iter().filter(|(.., m)| m.contains(&format!("\"{icon}\""))).collect::<Vec<_>>();
+    for wrong in ["gemm", "Weapon_Fixture_Sword", "chill"] {
+        let f = of(wrong);
+        assert!(f.len() == 1 && f[0].1 == "KL314" && f[0].3.contains("itemIcon"), "{wrong}: {f:?}");
+    }
+    for right in ["gem", "chest", "other:gem", "0x11223344", "11111111-2222-4333-8444-555555555555"] {
+        assert!(!of(right).iter().any(|(_, c, ..)| c == "KL314"), "{right}: {:?}", of(right));
+    }
+}

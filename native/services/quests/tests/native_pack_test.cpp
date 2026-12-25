@@ -1008,6 +1008,35 @@ void npc_blocks_own_workshop_and_preview_model() {
     CHECK(!eout.contains("conflict"));
 }
 
+// A guide page's "itemIcon" by a block's name is the item Kiln.Blocks makes of that block, whichever kind makes one.
+void guide_item_icons_are_the_blocks_items() {
+    namespace qb = kiln::qb;
+    std::printf("-- guide pages: itemIcon by block name\n");
+    const qb::ojson doc = qb::ojson::parse(R"({
+        "items": {"gem": {}, "renamed": {"was": "old"}, "kept": {"identity": {"legacy": "11111111-2222-4333-8444-555555555555"}},
+                  "numbered": {"identity": {"legacyId": 305419896}}, "hexed": {"identity": {"legacyId": "0x1234abcd"}}},
+        "hair": {"braid": {}}, "statuses": {"chill": {}},
+        "guides": {"g": {"title": "G", "pages": [
+            {"id": "0", "itemIcon": "gem"}, {"id": "1", "itemIcon": "renamed"}, {"id": "2", "itemIcon": "kept"}, {"id": "3", "itemIcon": "numbered"},
+            {"id": "4", "itemIcon": "hexed"}, {"id": "5", "itemIcon": "braid"}, {"id": "6", "itemIcon": "my-mod:renamed"}, {"id": "7", "itemIcon": "other:gem"},
+            {"id": "8", "itemIcon": "chill"}, {"id": "9", "itemIcon": "0x11223344"}, {"id": "10"}, 7]}, "odd": 3, "bare": {"title": "B"}}})");
+    std::map<std::string, std::string> items;
+    item_blocks_of(doc, &items);
+    qb::ojson out = doc;
+    guide_item_icons("my-mod", items, &out);
+    const char* want[] = {"item:gem", "item:old", "11111111-2222-4333-8444-555555555555", "0x12345678", "0x1234abcd",
+                          "item:braid", "item:old", "other:gem", "chill", "0x11223344"};
+    const auto& pages = out["guides"]["g"]["pages"];
+    for (size_t i = 0; i < std::size(want); ++i) {
+        if (pages[i]["itemIcon"] != want[i]) std::printf("page %zu: %s\n", i, pages[i]["itemIcon"].dump().c_str());
+        CHECK(pages[i]["itemIcon"] == want[i]);
+    }
+    CHECK(!pages[10].contains("itemIcon") && pages[11] == 7);
+    qb::ojson none = qb::ojson::parse(R"({"format": 1, "quests": {}})");
+    guide_item_icons("my-mod", items, &none);
+    CHECK(none.size() == 2);
+}
+
 int main(int argc, char** argv) {
     quest_fixture::use();  // the game's quest layouts, as every supported build has them
     t_root = fs::path(argc > 1 ? argv[1] : "/tmp") / "native-pack-test";
@@ -1027,6 +1056,7 @@ int main(int argc, char** argv) {
     texts();
     recipe_records();
     npc_blocks_own_workshop_and_preview_model();
+    guide_item_icons_are_the_blocks_items();
     std::error_code ec;
     fs::remove_all(t_root, ec);
     std::printf("NATIVE PACK TESTS %d checks, %d FAIL\n", g_checks, g_failures);

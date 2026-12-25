@@ -116,7 +116,7 @@ public sealed class BootDefinitions
     internal static readonly HashSet<string> NotYet =
     [
         "talentTrees", "npcs", "creatures", "materialTweaks", "buildingMaterials", "terrainMaterials", "blueprints", "props", "stations", "vfx",
-        "materials", "quests", "dialogues", "bodies", "animations", "ais", "behaviours", "perks", "abilities", "looks", "strengths", "surfaces",
+        "materials", "quests", "dialogues", "guides", "bodies", "animations", "ais", "behaviours", "perks", "abilities", "looks", "strengths", "surfaces",
     ];
 
     private readonly BootContext _boot;

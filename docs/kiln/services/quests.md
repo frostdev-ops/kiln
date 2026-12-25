@@ -9,7 +9,7 @@ guide is [modding/quests.md](../modding/quests.md); this page is the API and how
 
 | Layer | File |
 |---|---|
-| Definitions | `managed/services/Kiln.Quests/EngineDefs.cs`, `EngineEvents.cs` |
+| Definitions | `managed/services/Kiln.Quests/EngineDefs.cs`, `EngineEvents.cs`, `Guides.cs` |
 | Engine | `Engine.cs` (registry, state machine, `QuestsStartup`), `Objectives.cs` (+ `QuestInput`), `Actions.cs` (conditions, actions, waypoint), `QuestTick.cs` (the tick thread) |
 | The world | `Places.cs`: places on real ground outside bases, the creatures of a step, their checks |
 | The game's UI | `Native/NativeQuests.cs` (the mirror, computed conditions, NPCs, markers), `Native/NativeExport.cs` (quests from C#), the boot build `native/services/quests/` |
@@ -76,7 +76,9 @@ it is the mod's all the same and goes when the mod unloads. Define in `OnLoad` t
 | Member | Threads | Notes |
 |---|---|---|
 | `Quests.Define`, `DefineNpc`, `Dialogues.Define` | any, normally `OnLoad` | as the calling mod's; go away when it unloads; invalid definitions throw `ArgumentException` |
-| `Blocks.Define(name, QuestBlock)`, `Blocks.Define(name, DialogueBlock)` | `OnLoad`, or the data pass | the same definitions as typed blocks, or the `quests` and `dialogues` sections of `blocks/*.json`; the handles hold what `Quests.Define` and `Dialogues.Define` took: [modding/quests.md](../modding/quests.md) "Quests as blocks" |
+| `Blocks.Define(name, QuestBlock)`, `Blocks.Define(name, DialogueBlock)`, `Blocks.Define(name, GuideBlock)` | `OnLoad`, or the data pass | the same definitions as typed blocks, or the `quests`, `dialogues` and `guides` sections of `blocks/*.json`; the handles hold what `Quests.Define`, `Dialogues.Define` and `Guides.Define` took: [modding/quests.md](../modding/quests.md) "Quests as blocks" and "Journal guides" |
+| `Guides.Define`, `Definitions`, `Find` (since 1.0) | any, normally `OnLoad` | tutorial-style and lore-style native journal guides (`JournalRegistryResource.collections` + client `FbUiBundle.loreCategories`) |
+| `Guides.Unlock`, `Lock`, `IsUnlocked`, `State`, `States` (since 1.0) | tick | server-side unlock/lock control and reads for `GuideUnlock.Code` guides and pages; persisted per character or world under `kiln-quests` from the first unlock on (a read saves nothing). A guide with `GuideScope.Player` needs a player: `QuestHolder.World` is refused |
 | `Quests.Definitions`, `NpcDefinitions`, `Find(id)` | any | by full id, or by own id when only one mod has it |
 | `Quests.Reload()` | tick | reads `quests/*.json` of every loaded mod again; keeps what code defined and all states |
 | `Quests.Start`, `Complete`, `Fail`, `Abandon`, `Reset`, `SetStep` | tick | `QuestResult`; `force` on `Start` skips the requirements |

@@ -44,7 +44,7 @@ internal static class DataClients
         ["vfx"] = Mod, ["windows"] = Mod, ["hudLines"] = Mod, ["keyBindings"] = Mod, ["sounds"] = Mod, ["materials"] = Mod, ["talents"] = Mod, ["talentTrees"] = Mod, ["buildingMaterialPools"] = Mod, ["buildingMaterials"] = Mod, ["blueprints"] = Mod, ["scaledShapes"] = Mod, ["npcs"] = Mod, ["terrainMaterials"] = Mod,
         ["buildingTools"] = Mod, ["terrainBrushes"] = Mod, ["toolMaterialPools"] = Mod,
         // the game's own journal and NPC menu, built from the mod's files at start
-        ["quests"] = Mod, ["dialogues"] = Mod,
+        ["quests"] = Mod, ["dialogues"] = Mod, ["guides"] = Mod,
         // the game's knowledge table (a tracked item or recipe), built from the mod's files at start
         ["knowledge"] = Mod,
     };
@@ -215,6 +215,7 @@ internal static class DataClients
         if (root.ValueKind != JsonValueKind.Object) return null;
         foreach (var q in Entries(root, "quests"))
             if (Text(q, "journal") != "chat") return Mod;
+        if (Entries(root, "guides").Any()) return Mod;
         foreach (var n in Entries(root, "npcs"))
             if (n.TryGetProperty("clone", out var c) && c.ValueKind != JsonValueKind.False) return Mod;
         foreach (var d in Entries(root, "dialogues"))

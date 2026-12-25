@@ -7,6 +7,7 @@
 //    one export through the other would) and drops the Guide button. Kiln hooks both: one poll must count once.
 //  - XInputSetState (kiln#251 rumble): controller 0 connected; each call's motor speeds are kept for the test
 //    (KilnFakeRumble); KilnFakeXInputConnected unplugs controller 0 and plugs it in again.
+//  - controller 1 is there once KilnFakeXInputSecond plugged it in (issue 401: polls of two controllers at once).
 // Never packaged.
 #include <windows.h>
 
@@ -21,6 +22,7 @@ volatile WORD g_buttons = 0;
 volatile DWORD g_packet = 0;
 volatile LONG g_polls = 0;
 volatile LONG g_unplugged = 0;  // controller 0 unplugged (KilnFakeXInputConnected)
+volatile LONG g_second = -1;    // controller 1's buttons, below 0 while it is not there (KilnFakeXInputSecond)
 volatile LONG g_sets[4] = {};
 volatile WORD g_left[4] = {}, g_right[4] = {};
 struct Vibration {
@@ -31,12 +33,13 @@ struct Vibration {
 extern "C" {
 
 DWORD WINAPI XInputGetStateEx(DWORD user, FakeState* st) {
-    if (user != 0 || g_unplugged) return ERROR_DEVICE_NOT_CONNECTED;
+    const LONG second = g_second;
+    if (user == 1 ? second < 0 : user != 0 || g_unplugged) return ERROR_DEVICE_NOT_CONNECTED;
     if (!st) return ERROR_BAD_ARGUMENTS;
     InterlockedIncrement(&g_polls);
     ZeroMemory(st, sizeof *st);
     st->packet = g_packet;
-    st->buttons = g_buttons;
+    st->buttons = user == 1 ? static_cast<WORD>(second) : g_buttons;
     return ERROR_SUCCESS;
 }
 
@@ -76,6 +79,12 @@ LONG WINAPI KilnFakeRumble(DWORD user, WORD* left, WORD* right) {
 
 // The test's: controller 0 plugged in (1) or out (0) from now on (kiln#251: a controller plugged in again).
 void WINAPI KilnFakeXInputConnected(LONG connected) { InterlockedExchange(&g_unplugged, connected ? 0 : 1); }
+
+// The test's: controller 1 with these buttons from now on, or unplugged (below 0, as at the start).
+void WINAPI KilnFakeXInputSecond(LONG buttons) {
+    InterlockedExchange(&g_second, buttons);
+    InterlockedIncrement(reinterpret_cast<volatile LONG*>(&g_packet));
+}
 
 // The test's: polls the fake answered (through either export).
 LONG WINAPI KilnFakeXInputPolls() { return g_polls; }

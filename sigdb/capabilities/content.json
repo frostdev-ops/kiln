@@ -2055,7 +2055,7 @@
         {
           "symbol": "assets/ResourceInit",
           "mode": "steer",
-          "at": "native/services/quests/native_pack.cpp:1478"
+          "at": "native/services/quests/native_pack.cpp:1539"
         }
       ],
       "writes": [
@@ -2076,7 +2076,7 @@
         "native/core/src/services/boot_service.cpp:1342-1343",
         "native/core/src/services/boot_service.cpp:1466",
         "native/services/content/newcontent.cpp:9096-9109",
-        "native/services/quests/native_pack.cpp:1466-1479"
+        "native/services/quests/native_pack.cpp:1527-1540"
       ],
       "confidence": "guess",
       "note": "the boot row of the onboot feature; the writes are those of content.new and mods.boot.resource_patches run at this point"

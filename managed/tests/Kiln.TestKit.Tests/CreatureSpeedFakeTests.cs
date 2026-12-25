@@ -131,7 +131,7 @@ public sealed class CreatureSpeedFakeTests
             joined.Step();
             Assert.False(joined.Run(() => CreatureAttackSpeed.Available));
             Assert.False(joined.Run(() => CreatureAttackSpeed.PresentationAvailable));
-            Assert.Contains("replica", joined.Run(() => CreatureAttackSpeed.Reason));
+            Assert.Contains("does not model", joined.Run(() => CreatureAttackSpeed.Reason));
             Assert.StartsWith("refused", Assert.Single(Run(joined, "tk-cs-a-set 5000 2")));
             Assert.Equal(1.0, Get(joined, 5000));
             Assert.Equal(0, joined.CreatureAttackSpeed.Pushes);

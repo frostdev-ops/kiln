@@ -468,6 +468,7 @@ public static partial class Quests
             foreach (var k in Registry.Where(kv => kv.Value.FromJson && kv.Value.Def.ModId == modId).Select(kv => kv.Key).ToArray()) Registry.Remove(k);
             foreach (var k in DialogueRegistry.Where(kv => kv.Value.FromJson && kv.Value.Def.ModId == modId).Select(kv => kv.Key).ToArray()) DialogueRegistry.Remove(k);
             foreach (var k in NpcRegistry.Where(kv => kv.Value.FromJson && kv.Value.Def.ModId == modId).Select(kv => kv.Key).ToArray()) NpcRegistry.Remove(k);
+            Guides.RemoveJsonOfLocked(modId);
             JsonMods.Add(modId);
             JsonLoads[modId] = LoadOf(Mods.Get(modId));
             foreach (var n in pack.Npcs)
@@ -489,6 +490,18 @@ public static partial class Quests
             {
                 Add(q, null, true);
                 count++;
+            }
+            catch (ArgumentException e)
+            {
+                pack.Errors.Add(e.Message);
+            }
+        }
+        foreach (var g in pack.Guides)
+        {
+            g.ModId = modId;
+            try
+            {
+                Guides.AddFromJson(g);
             }
             catch (ArgumentException e)
             {
@@ -561,6 +574,7 @@ public static partial class Quests
                 foreach (var k in Registry.Where(kv => kv.Value.FromJson && kv.Value.Def.ModId == id).Select(kv => kv.Key).ToArray()) Registry.Remove(k);
                 foreach (var k in DialogueRegistry.Where(kv => kv.Value.FromJson && kv.Value.Def.ModId == id).Select(kv => kv.Key).ToArray()) DialogueRegistry.Remove(k);
                 foreach (var k in NpcRegistry.Where(kv => kv.Value.FromJson && kv.Value.Def.ModId == id).Select(kv => kv.Key).ToArray()) NpcRegistry.Remove(k);
+                Guides.RemoveJsonOfLocked(id);
             }
             QuestObjectives.Rebuild();
             QuestsInternals.Info($"definitions of {id} removed (it is no longer loaded)");
@@ -582,7 +596,7 @@ public static partial class Quests
         }
         QuestPlaces.SweepParked();  // a removed quest's steps: taken over by its next definition, else its creatures go
         lock (Gate)
-            if (Registry.Count == 0 && DialogueRegistry.Count == 0) return;
+            if (Registry.Count == 0 && DialogueRegistry.Count == 0 && Guides.RegistryCount == 0) return;
         if (_ticks % 12 == 0) QuestObjectives.PollFast();
         if (_ticks % 25 == 0)
         {

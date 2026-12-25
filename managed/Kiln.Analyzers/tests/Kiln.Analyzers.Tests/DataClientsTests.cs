@@ -217,6 +217,7 @@ public sealed class DataClientsTests
         { "toolMaterialPools", """{ "name": "Loose stone", "entries": [] }""", "mod" },
         { "quests", """{ "name": "Errand", "steps": [ { "id": "go", "objective": { "custom": "x" } } ] }""", "mod" },
         { "dialogues", """{ "nodes": { "start": { "text": "Hello" } } }""", "mod" },
+        { "guides", """{ "title": "Handbook", "pages": [ { "id": "intro", "text": "Welcome" } ] }""", "mod" },
         { "knowledge", """{ "trigger": "pickup", "of": "staff" }""", "mod" },
         { "windows", """{ "title": "Clock", "rows": [ { "type": "text", "text": "hi" } ] }""", "mod" },
         { "hudLines", """{ "text": "{game.fps:0} fps" }""", "mod" },
@@ -289,6 +290,7 @@ public sealed class DataClientsTests
     [InlineData("skills/tree.json", """{ "trees": [ { "id": "path" } ] }""", "mod")]
     [InlineData("skills/tree.json", """{ "trees": [] }""", null)]
     [InlineData("quests/q.json", """{ "quests": { "q1": { "title": "Find it" } } }""", "mod")]
+    [InlineData("quests/q.json", """{ "guides": { "g1": { "title": "Guide", "pages": [ { "id": "p1", "text": "Hi" } ] } } }""", "mod")]
     [InlineData("quests/q.json", """{ "quests": { "q1": { "journal": "chat" } } }""", null)]
     [InlineData("quests/generated/q.json", """{ "quests": { "q1": { "title": "Find it" } } }""", "mod")]
     [InlineData("quests/q.json", """{ "dialogues": { "d1": { "native": false, "nodes": { "a": { "voice": "line.wav" } } } } }""", "mod")]

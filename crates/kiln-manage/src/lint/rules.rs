@@ -1373,6 +1373,8 @@ struct Contents {
     /// A node added to the game's own skill tree (every client must build the same tree).
     game_nodes: Option<(String, Span)>,
     native_journal: Option<(String, Span)>,
+    /// A guide in the game's journal: it has no chat form a player without the mod could read.
+    guide: Option<(String, Span)>,
     voice_asset: Option<(String, Span)>,
     /// A Kiln talent tree (vanilla players still reach it through /talents).
     talent_tree: Option<(String, Span)>,
@@ -1391,7 +1393,7 @@ const ITEM_LOOK_FIELDS: [&str; 7] = ["visual", "look", "head", "chest", "arms", 
 const ITEM_LOOK_SECTIONS: [&str; 2] = ["looks", "wornLooks"];
 
 fn contents(m: &LMod) -> Contents {
-    let mut c = Contents { definition: None, game_nodes: None, native_journal: None, voice_asset: None, talent_tree: None, block_talents: None, new_vfx: None, client_assets: None, item_icon: None, anything: false };
+    let mut c = Contents { definition: None, game_nodes: None, native_journal: None, guide: None, voice_asset: None, talent_tree: None, block_talents: None, new_vfx: None, client_assets: None, item_icon: None, anything: false };
     for f in &m.files {
         if matches!(f.kind.as_str(), "content" | "assets" | "cook") {
             c.anything = true;
@@ -1406,6 +1408,12 @@ fn contents(m: &LMod) -> Contents {
             }
         }
         let Some(r) = &f.root else { continue };
+        if matches!(f.kind.as_str(), "blocks" | "quests")
+            && c.guide.is_none()
+            && let Some(g) = r.get("guides").and_then(Node::as_object).and_then(|o| o.first())
+        {
+            c.guide = Some((f.display.clone(), g.key_span));
+        }
         match f.kind.as_str() {
             "blocks" => {
                 c.anything = true;
@@ -1677,6 +1685,18 @@ fn manifest_rules(out: &mut Out, m: &LMod, _defs: &Defs, _mi: usize) {
         // the client rebuilds its journal, knowledge and templates at boot from the mod's own files: no server sends them
         let mut d = Diagnostic::new(&mf.display, codes::CLIENTS_QUESTS, at, &format!(
             "this mod has a quest in the game's journal (the default), dialogue in the game's NPC menu or an NPC clone but says {how}: a client builds them at boot from the mod's files, so a player without those sees nothing; declare \"clients\": \"mod\" and side \"both\" (servers then refuse players without it). For a mod vanilla clients join, every quest says \"journal\": \"chat\" and every dialogue \"native\": false"
+        ))
+        .with_related(file, *span, "here");
+        if let Some(fx) = if explicit { Some(Fix::new("Set \"clients\": \"mod\"", vec![TextEdit::new(&mf.display, at, "\"mod\"")])) } else { insert_member_fix(mf, "clients", "mod") } {
+            d.fixes.push(fx);
+        }
+        out.push(d);
+    }
+    if let Some((file, span)) = &c.guide
+        && clients != "mod"
+    {
+        let mut d = Diagnostic::new(&mf.display, codes::CLIENTS_QUESTS, at, &format!(
+            "this mod has a guide in the game's journal but says {how}: a client builds its pages at boot from the mod's files, so a player without those sees nothing; declare \"clients\": \"mod\" and side \"both\" (servers then refuse players without it)"
         ))
         .with_related(file, *span, "here");
         if let Some(fx) = if explicit { Some(Fix::new("Set \"clients\": \"mod\"", vec![TextEdit::new(&mf.display, at, "\"mod\"")])) } else { insert_member_fix(mf, "clients", "mod") } {
@@ -2417,8 +2437,8 @@ fn perk_values(out: &mut Out, m: &LMod) {
 /// References inside a mod's quests/*.json files: what Kiln.Quests would refuse or never find. Ids with a ':' name another
 /// mod's entry and are not checked; C# definitions are invisible here, so these are warnings.
 fn quests(out: &mut Out, m: &LMod) {
-    // quests/*.json, and the quest, dialogue and NPC blocks of blocks/*.json (the same keys: a block's rewards are a bundle, and no key here reads them)
-    let files: Vec<&LFile> = m.files.iter().filter(|f| f.kind == "quests" || (f.kind == "blocks" && ["quests", "dialogues", "npcs"].iter().any(|k| f.root.as_ref().is_some_and(|r| r.get(k).is_some())))).collect();
+    // quests/*.json, and the quest, dialogue, guide and NPC blocks of blocks/*.json (the same keys: a block's rewards are a bundle, and no key here reads them)
+    let files: Vec<&LFile> = m.files.iter().filter(|f| f.kind == "quests" || (f.kind == "blocks" && ["quests", "dialogues", "npcs", "guides"].iter().any(|k| f.root.as_ref().is_some_and(|r| r.get(k).is_some())))).collect();
     if files.is_empty() {
         return;
     }
@@ -2429,7 +2449,7 @@ fn quests(out: &mut Out, m: &LMod) {
     let (mut npcs, mut dialogues): (Vec<String>, Vec<String>) = (vec![], vec![]);
     let mut seen: HashMap<(&'static str, String), (String, Span)> = HashMap::new();
     for f in &files {
-        for (kind, key) in [("quest", "quests"), ("NPC", "npcs"), ("dialogue", "dialogues")] {
+        for (kind, key) in [("quest", "quests"), ("NPC", "npcs"), ("dialogue", "dialogues"), ("guide", "guides")] {
             for b in f.root.as_ref().and_then(|r| r.get(key)).and_then(Node::as_object).into_iter().flatten() {
                 let (id, span) = (b.key.clone(), b.key_span);
                 if let Some((file, first)) = seen.get(&(kind, id.clone())) {
@@ -2528,6 +2548,17 @@ fn quests(out: &mut Out, m: &LMod) {
                 }
             }
         }
+        for g in r.get("guides").and_then(Node::as_object).into_iter().flatten() {
+            let mut page_seen: HashMap<&str, Span> = HashMap::new();
+            for idn in g.value.get("pages").and_then(Node::as_array).into_iter().flatten().filter_map(|p| p.get("id")) {
+                let Some(id) = idn.as_str() else { continue };
+                if let Some(first) = page_seen.get(id) {
+                    out.push(Diagnostic::new(&f.display, codes::DUPLICATE_NAME, idn.span, &format!("guide {}: page \"{id}\" twice (Kiln refuses the guide)", g.key)).severity(Severity::Error).with_related(&f.display, *first, "first here"));
+                } else {
+                    page_seen.insert(id, idn.span);
+                }
+            }
+        }
         for d in r.get("dialogues").and_then(Node::as_object).into_iter().flatten() {
             let nodes: Vec<&str> = d.value.get("nodes").and_then(Node::as_object).into_iter().flatten().map(|m| m.key.as_str()).collect();
             let start = d.value.get("start");
@@ -2573,7 +2604,7 @@ fn which_stays(kind: &str, block: &Node, one_file: bool) -> &'static str {
         "material" | "vfx" => "the game's start builds only the first valid one",
         "material tweak" | "building material" | "terrain material" | "blueprint" | "scaled shape" => "the game's start takes the first valid one, the rest of Kiln the last",
         "strength" | "surface" | "building material pool" | "tool material pool" => "the game's start takes the first one, the rest of Kiln the last",
-        "quest" | "NPC" => "the game's journal and conversations take the first one, the rest of Kiln the last",
+        "quest" | "NPC" | "guide" => "the game's journal and conversations take the first one, the rest of Kiln the last",
         "prop" | "station" | "container" | "door" | "bed" | "seat" if block.get("provides").and_then(Node::as_bool) == Some(true) => "the game's crafting takes the first valid one, the rest of Kiln the last",
         _ => "the later one replaces the earlier",
     }
@@ -2775,7 +2806,7 @@ fn blocks(out: &mut Out, m: &LMod, code: &Code, cat: Option<&Catalog>) {
         ("perks", "perk"), ("abilities", "ability"), ("talents", "talent"), ("talentTrees", "talent tree"), ("triggers", "trigger"),
         ("creatures", "creature"), ("npcs", "NPC"), ("bodies", "body"), ("animations", "animation"), ("ais", "AI"), ("behaviours", "behaviour"), ("attacks", "attack"), ("rules", "rule"),
         ("lootTables", "loot table"), ("recipes", "recipe"),
-        ("quests", "quest"), ("dialogues", "dialogue"), ("knowledge", "tracked item or recipe"),
+        ("quests", "quest"), ("dialogues", "dialogue"), ("knowledge", "tracked item or recipe"), ("guides", "guide"),
         ("windows", "window"), ("hudLines", "HUD line"), ("keyBindings", "key binding"),
         ("routines", "routine"), ("npcMotions", "NPC motion"), ("pets", "pet"), ("tamings", "taming"),
         ("affixes", "affix"), ("affixPools", "affix pool"), ("rarityRolls", "rarity roll"), ("rarityUpgrades", "rarity upgrade"),
@@ -3088,6 +3119,21 @@ fn blocks(out: &mut Out, m: &LMod, code: &Code, cat: Option<&Catalog>) {
             for section in ["quests", "dialogues"] {
                 if let Some(s) = r.get(section) {
                     quest_items(s, &mut item_names);
+                }
+            }
+            // the item whose icon a guide's page shows: the journal is built before the game's item names are there, so no game item by name
+            for g in r.get("guides").and_then(Node::as_object).into_iter().flatten() {
+                for icon in g.value.get("pages").and_then(Node::as_array).into_iter().flatten().filter_map(|p| p.get("itemIcon")) {
+                    let Some(name) = icon.as_str() else { continue };
+                    if name.contains(':') || name.starts_with("0x") || is_guid(name) || code.mentions(name) {
+                        continue;
+                    }
+                    let takes = "\"itemIcon\" takes an item block, an item's \"0x...\" id or its GUID, and no game item's name (Kiln.Blocks refuses the guide at load)";
+                    match known.get(name) {
+                        Some(kind) if SECTIONS.iter().any(|(s, k)| k == kind && ITEM_SECTIONS.contains(s)) => {}
+                        Some(other) => out.push(Diagnostic::new(&f.display, codes::BLOCK_REF, icon.span, &format!("\"{name}\" is {} {other} block; {takes}", a_or_an(other)))),
+                        None => out.push(Diagnostic::new(&f.display, codes::BLOCK_REF, icon.span, &format!("no item block \"{name}\" in this mod's blocks/*.json or code; {takes}"))),
+                    }
                 }
             }
             // the "looks" section's entries are looks: their "like" is an item too

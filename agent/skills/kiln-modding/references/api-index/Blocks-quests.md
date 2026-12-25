@@ -125,6 +125,42 @@
 - `Text { get; init; } -> UiText` — The greeting's text.
 - `Voice { get; init; } -> string?` — A voice-over line for the greeting: a name of the mod's cooked audio, or a GUID.
 
+## GuideBlock `1.0.0` — A journal guide: tutorial-style or lore-style multi-page entry in Enshrouded's native journal, with its own paging, localized titles and text, optional item thumbnail...
+- `Category { get; init; } -> GuideCategoryBlock?` — Lore category for `GuideKind.Lore` guides: a vanilla category tag id (`"0x..."`), a reference to a custom category...
+- `Kind { get; init; } -> GuideKind` — Tutorial tab or Lore tab (default `GuideKind.Tutorial`).
+- `Knowledge { get; init; } -> string?` — Knowledge name, `"0x..."`, or `"query:0x..."` when `GuideBlock.Unlock` is `GuideUnlock.Knowledge`.
+- `Pages { get; init; } -> IReadOnlyList<GuidePageBlock>` — The guide's pages, in display order.
+- `Priority { get; init; } -> int` — Sort order in the journal list.
+- `Scope { get; init; } -> GuideScope` — Who owns `GuideUnlock.Code` unlock state (default `GuideScope.Player`).
+- `Title { get; init; } -> UiText` — The guide title shown in the journal list and Document Reader header.
+- `Unlock { get; init; } -> GuideUnlock` — How the guide becomes visible: from the start (default), by server code (`Guides.Unlock`), or by game knowledge/query.
+
+## GuideCategoryBlock `1.0.0` — A lore category reference or custom category definition on `GuideBlock.Category`.
+- `Art { get; init; } -> string?` — Optional client tile art for a custom category (`FbUiTileArtConfig`): a custom `UiTexture` GUID or a vanilla...
+- `static Custom(string id, UiText title, string? art = null, float[]? pivot = null, float? scale = null) -> GuideCategoryBlock` — Defines a new custom lore category with a localized title and optional tile art.
+- `static FromGame(uint tagId) -> GuideCategoryBlock` — References a vanilla game lore category by its 32-bit loca tag id.
+- `Id { get; init; } -> string` — Local category id (for a custom category in this mod), `"<mod>:<id>"`, a vanilla category tag id (`"0x..."`), or a GUID.
+- `static implicit operator GuideCategoryBlock(string id) -> GuideCategoryBlock` — A string id converts to a category reference.
+- `Pivot { get; init; } -> float[]?` — Optional `[x, y]` tile art pivot (`FbUiTileArtConfig.pivot`).
+- `Scale { get; init; } -> float?` — Optional tile art scale tweak (`FbUiTileArtConfig.scaleTweak`).
+- `Title { get; init; } -> UiText?` — Localized label for a new custom lore category defined by this mod.
+
+## GuideHandle `1.0.0` — What `Blocks.Define` gives back for a journal guide.
+- `Definition { get; } -> GuideDefinition` — The guide definition registered with `Guides`.
+- `DisplayName { get; } -> string` — The guide's display name; never null or empty.
+- `EntryId { get; } -> uint` — The deterministic `JournalCollectionResource.entryId` (`NativeIds.Guide`).
+- `FullId { get; } -> string` — `<mod>:<name>`, for `Guides.Unlock`, `Guides.Lock`, `Guides.IsUnlocked` and `Guides.State`.
+- `static implicit operator GuideDefinition(GuideHandle handle) -> GuideDefinition` — Converts to the underlying `GuideDefinition`.
+
+## GuidePageBlock `1.0.0` — One page of a `GuideBlock`.
+- `Id { get; init; } -> string` — Letters, digits, '_' and '-'; unique within its guide.
+- `ItemIcon { get; init; } -> ItemRef?` — Optional item thumbnail drawn in the Document Reader's item box (`JournalEntryResource.itemIconId`): an item block...
+- `Knowledge { get; init; } -> string?` — Knowledge name, `"0x..."`, or `"query:0x..."` when `GuidePageBlock.Unlock` is `GuidePageUnlock.Knowledge`.
+- `Text { get; init; } -> UiText` — Localized page body text.
+- `Title { get; init; } -> UiText?` — Localized page header.
+- `Unlock { get; init; } -> GuidePageUnlock` — How this page becomes visible (default `GuidePageUnlock.Inherit`).
+- `Voice { get; init; } -> string?` — Optional voice-over line: a name of the mod's cooked audio, or a GUID.
+
 ## IQuestBlock — The blocks of a quest chain: a quest, a dialogue.
 
 ## KillGoal — A death credited to the player (a world quest: any death): of one template, a family (part of the name) or a Kiln.Spawn tag.

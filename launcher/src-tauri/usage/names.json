@@ -277,6 +277,7 @@
 "creatures/SetState",
 "creatures/TemplateComponentAt",
 "creatures/TypeByHash",
+"dinput/PadStateRead",
 "dyes/TintAction",
 "dyes/TintCommitRet",
 "dyes/TintPayRet",

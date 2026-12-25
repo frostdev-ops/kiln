@@ -308,6 +308,159 @@ void villager_own_workshop_edits_roster_label_and_crafting_interaction() {
         check_tpl(g3, 0x8dca2c49u, nullptr);
     }
 }
+
+void guides_compile_on_client_and_server_and_roll_back() {
+    const Layout& L = layout();
+    const UiBundleLayout& U = ui_bundle_layout();
+    Guid journal_guid, ui_guid, vanilla_cat;
+    CHECK(parse_guid(kGuidJournal, &journal_guid));
+    CHECK(parse_guid(kGuidUiBundle, &ui_guid));
+    CHECK(parse_guid("aaaaaaaa-0000-4000-8000-000000000001", &vanilla_cat));
+
+    Bytes base_journal(L.journal_size);
+    Bytes base_ui(U.bundle_size);
+    array(base_ui, U.lore_categories, U.category_size, 1);
+    std::memcpy(base_ui.data() + base_ui.size() - U.category_size + U.category_name, vanilla_cat.b, 16);
+
+    for (bool client : {false, true}) {
+        Store store;
+        store.layers.push_back({50, journal_guid, kTypeJournal, base_journal});
+        if (client) store.layers.push_back({50, ui_guid, kTypeUiBundle, base_ui});
+        std::map<uint32_t, std::string> texts;
+        auto backend = store.backend();
+        backend.text = [&](uint64_t, const TextOut& tx, std::string*) { texts[tx.tag] = tx.json; return true; };
+
+        // Mod 1: tutorial from the start (no knowledge objects needed!) + lore guide in a custom category unlocked by code
+        ModInput m1;
+        m1.id = "almanac";
+        m1.documents = {ojson::parse(R"({
+            "guides": {
+                "getting_started": {
+                    "title": {"en": "Getting Started", "de": "Erste Schritte"},
+                    "kind": "tutorial",
+                    "priority": 90,
+                    "unlock": "start",
+                    "pages": [
+                        {"id": "intro", "title": {"en": "Welcome", "de": "Willkommen"}, "text": "Page 1 body", "itemIcon": "0x11223344"},
+                        {"id": "controls", "text": "Page 2 body"}
+                    ]
+                },
+                "field_notes": {
+                    "title": "Field Notes",
+                    "kind": "lore",
+                    "category": {"id": "expedition", "title": {"en": "Expedition", "de": "Expedition DE"}},
+                    "priority": 70,
+                    "unlock": "code",
+                    "scope": "player",
+                    "pages": [
+                        {"id": "camp", "title": "Camp One", "text": "We made camp."},
+                        {"id": "ruins", "title": "The Ruins", "text": "Found a gate.", "unlock": "code"}
+                    ]
+                },
+                "second_note": {
+                    "title": "Second Note",
+                    "kind": "lore",
+                    "category": "expedition",
+                    "unlock": "start",
+                    "pages": [{"id": "only", "text": "Shared category works."}]
+                }
+            }
+        })")};
+        // Mod 2: broken guide (empty pages) must fail alone without hurting mod 1
+        ModInput m2;
+        m2.id = "broken-guide";
+        m2.documents = {ojson::parse(R"({"guides":{"empty":{"title":"Oops","pages":[]}}})")};
+
+        const auto res = bootpack::build({m1, m2}, backend);
+        CHECK(!res.stopped && res.guides == 3 && res.applied.size() == 1 && res.applied[0].mod == "almanac");
+        CHECK(res.errors.size() == 1 && res.errors[0].find("broken-guide") != std::string::npos);
+
+        // Verify manifest guides section
+        const auto& mmods = res.manifest["mods"];
+        CHECK(mmods.size() == 2 && mmods[0]["ok"] == true && mmods[0]["guides"].size() == 3);
+        const auto& mg = mmods[0]["guides"];
+        // doc_guides is a std::map, so manifest guides are emitted in sorted id order: field_notes, getting_started, second_note
+        CHECK(mg[0]["fullId"] == "almanac:field_notes" && mg[0]["kind"] == "lore" && mg[0]["unlock"] == "code");
+        CHECK(mg[0]["pages"][1]["unlock"] == "code" && mg[0]["pages"][1]["unlockId"] != "0x00000000");
+        CHECK(mg[1]["fullId"] == "almanac:getting_started" && mg[1]["kind"] == "tutorial" && mg[1]["unlock"] == "start");
+        CHECK(mg[0]["categoryId"] == mg[2]["categoryId"] && mg[0]["categoryId"] != "0x00000000");
+
+        // Verify JournalRegistryResource has all 3 collections
+        const auto jit = std::find_if(store.layers.rbegin(), store.layers.rend(), [](const Store::Layer& l) { return l.type == kTypeJournal; });
+        CHECK(jit != store.layers.rend());
+        if (jit != store.layers.rend()) {
+            uint32_t col_cnt = 0;
+            std::memcpy(&col_cnt, jit->bytes.data() + L.journal_collections + L.blob_count, 4);
+            CHECK(col_cnt == 3);
+        }
+        // Verify GameKnowledgeResource received the 2 code-unlock Bool objects (guide + per-page)
+        const auto kit = std::find_if(store.layers.rbegin(), store.layers.rend(), [](const Store::Layer& l) { return l.type == kTypeKnowledge; });
+        CHECK(kit != store.layers.rend());
+        if (kit != store.layers.rend()) {
+            CHECK(knowledge_find(kit->bytes.data(), kit->bytes.size(), true, derive_id("almanac", "know", "g.field_notes.unlock")) != nullptr);
+            CHECK(knowledge_find(kit->bytes.data(), kit->bytes.size(), true, derive_id("almanac", "know", "g.field_notes.ruins.unlock")) != nullptr);
+        }
+        // Client publishes FbUiBundle with 1 added category (deduped across field_notes + second_note); server skips FbUiBundle cleanly.
+        const auto ui_count = std::count_if(store.layers.begin(), store.layers.end(), [](const Store::Layer& l) { return l.type == kTypeUiBundle; });
+        CHECK(ui_count == (client ? 2 : 0));
+        if (client) {
+            const auto uit = std::find_if(store.layers.rbegin(), store.layers.rend(), [](const Store::Layer& l) { return l.type == kTypeUiBundle; });
+            uint32_t cat_cnt = 0;
+            std::memcpy(&cat_cnt, uit->bytes.data() + U.lore_categories + U.blob_count, 4);
+            CHECK(cat_cnt == 2);  // 1 vanilla + 1 custom "expedition"
+        }
+        // Localized texts registered for category and guide title
+        const uint32_t cat_tag = fnv(derive_guid("almanac", "guidecat", "expedition"));
+        CHECK(texts.count(cat_tag) == 1 && texts[cat_tag].find("Expedition DE") != std::string::npos);
+
+        // Withdraw rolls back JournalRegistryResource, GameKnowledgeResource, and client FbUiBundle cleanly.
+        std::string why;
+        CHECK(bootpack::withdraw(res.applied[0], backend, &why));
+        CHECK(store.layers.size() == (client ? 2u : 1u));
+    }
+}
+// What an author may write in more than one way, and what is no reason to leave the mod's journal out (dedicated server).
+void guides_name_categories_and_icons() {
+    Guid journal;
+    CHECK(parse_guid(kGuidJournal, &journal));
+    Store store;
+    store.layers.push_back({50, journal, kTypeJournal, Bytes(layout().journal_size)});
+    auto backend = store.backend();
+    backend.text = [&](uint64_t, const TextOut&, std::string*) { return true; };
+    ModInput m;
+    m.id = "almanac";
+    m.documents = {ojson::parse(R"({"guides": {
+        "a": {"title": "A", "kind": "lore", "category": {"id": "own"}, "pages": [{"id": "p", "text": "x", "itemIcon": "Material_Wood"}]},
+        "b": {"title": "B", "kind": "lore", "category": {"id": "own", "title": "Own"}, "pages": [{"id": "p", "text": "x", "itemIcon": "other:gem"}]},
+        "c": {"title": "C", "kind": "lore", "category": {"id": "0x0e0bc447"}, "pages": [{"id": "p", "text": "x", "itemIcon": "item:gem"}]}
+    }})")};
+    const auto res = bootpack::build({m}, backend);
+    CHECK(res.errors.empty() && res.guides == 3 && res.applied.size() == 1);
+    if (res.guides != 3) return;
+    const auto& mg = res.manifest["mods"][0]["guides"];
+    char own[16];
+    std::snprintf(own, sizeof own, "0x%08x", derive_id("almanac", "guidecat", "own"));
+    CHECK(mg[0]["categoryId"] == own && mg[1]["categoryId"] == own && mg[2]["categoryId"] == "0x0e0bc447");
+    const auto said = std::count_if(res.warnings.begin(), res.warnings.end(), [](const std::string& w) { return w.find("Material_Wood") != std::string::npos && w.find("no picture") != std::string::npos; });
+    CHECK(said == 1);
+}
+// Kiln.Quests refuses these guides, so the boot build does too: else the journal has an entry no code can name.
+void guides_csharp_refuses_are_refused() {
+    Guid journal;
+    CHECK(parse_guid(kGuidJournal, &journal));
+    for (const char* guide : {R"({"title": " ", "pages": [{"id": "p", "text": "x"}]})", R"({"title": "A", "pages": [{"id": "p", "text": {"en": "x", "de": "\n"}}]})",
+                              R"({"title": "A", "priority": 3000000000, "pages": [{"id": "p", "text": "x"}]})"}) {
+        Store store;
+        store.layers.push_back({50, journal, kTypeJournal, Bytes(layout().journal_size)});
+        auto backend = store.backend();
+        backend.text = [&](uint64_t, const TextOut&, std::string*) { return true; };
+        ModInput m;
+        m.id = "almanac";
+        m.documents = {ojson{{"guides", {{"a", ojson::parse(guide)}}}}};
+        const auto res = bootpack::build({m}, backend);
+        CHECK(!res.errors.empty() && res.guides == 0);
+    }
+}
 }
 int main() {
     quest_fixture::use();  // the game's quest layouts, as every supported build has them
@@ -317,6 +470,9 @@ int main() {
     missing_template_refuses_only_its_mod();
     shared_reads_still_stop_everything();
     villager_own_workshop_edits_roster_label_and_crafting_interaction();
+    guides_compile_on_client_and_server_and_roll_back();
+    guides_name_categories_and_icons();
+    guides_csharp_refuses_are_refused();
     std::printf("bootpack compile: %d checks, %d failed\n", checks, failures);
     return failures ? 1 : 0;
 }

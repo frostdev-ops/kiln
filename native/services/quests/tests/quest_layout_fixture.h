@@ -31,6 +31,7 @@ inline constexpr Size kSizes[] = {
     {"keen::WorldKnowledgeObjectResource", 12},
     {"keen::PlayerKnowledgeObjectResource", 24},
     {"keen::JournalRegistryResource", 32},
+    {"keen::JournalCollectionResource", 32},
     {"keen::JournalQuestResource", 44},
     {"keen::JournalEntryResource", 72},
     {"keen::QuestRewardResource", 24},
@@ -76,6 +77,7 @@ inline constexpr Field kFields[] = {
     {"keen::PlayerKnowledgeObjectResource", "experienceGainId", 16, 4},
     {"keen::PlayerKnowledgeObjectResource", "unlockedSkillPoints", 20, 1},
     {"keen::JournalRegistryResource", "quests", 0, 8},
+    {"keen::JournalRegistryResource", "collections", 8, 8},
     {"keen::JournalCollectionResource", "entryId", 0, 4},
     {"keen::JournalCollectionResource", "loreCategory", 4, 4},
     {"keen::JournalCollectionResource", "name", 8, 4},
@@ -223,6 +225,47 @@ inline kiln::qb::LayoutSource source(std::string drop = {}) {
     return s;
 }
 
+// Client-only FbUiBundle lore category layout (separate from kSizes/kFields because server builds have an empty 1-byte FbUiBundle).
+inline kiln::qb::LayoutSource ui_bundle_source(std::string drop = {}) {
+    static constexpr Size kUiSizes[] = {
+        {"keen::FbUiBundle", 83600},
+        {"keen::FbUiLoreCategory", 44},
+        {"keen::FbUiTileArtConfig", 28},
+    };
+    static constexpr Field kUiFields[] = {
+        {"keen::FbUiBundle", "loreCategories", 0x140b0, 8},
+        {"keen::FbUiLoreCategory", "categoryName", 0, 16},
+        {"keen::FbUiLoreCategory", "artConfig", 16, 28},
+        {"keen::FbUiTileArtConfig", "pivot", 0, 8},
+        {"keen::FbUiTileArtConfig", "scaleTweak", 8, 4},
+        {"keen::FbUiTileArtConfig", "texture", 12, 16},
+    };
+    kiln::qb::LayoutSource s;
+    s.field = [drop](std::string_view type, std::string_view field, uint64_t* at, uint32_t* size) {
+        for (const Field& f : kUiFields)
+            if (type == f.type && field == f.field) {
+                if (drop == std::string(f.type) + "." + f.field) return false;
+                *at = f.at, *size = f.size;
+                return true;
+            }
+        return false;
+    };
+    s.size = [drop](std::string_view type) -> uint32_t {
+        for (const Size& z : kUiSizes)
+            if (type == z.type) return drop == z.type ? 0 : z.size;
+        return 0;
+    };
+    s.constant = [drop](std::string_view name, int64_t* value) {
+        for (const Constant& c : kConstants)
+            if (name == c.name && drop != c.name) {
+                *value = c.value;
+                return true;
+            }
+        return false;
+    };
+    return s;
+}
+
 // Sets the fixture as the process's layout (every part on), or stops the test.
 inline void use() {
     kiln::qb::Layout l;
@@ -231,6 +274,12 @@ inline void use() {
         std::abort();
     }
     kiln::qb::set_layout(l);
+    kiln::qb::UiBundleLayout ul;
+    if (!kiln::qb::resolve_ui_bundle_layout(ui_bundle_source(), &ul)) {
+        std::fprintf(stderr, "quest_layout_fixture ui bundle: %s\n", ul.why.c_str());
+        std::abort();
+    }
+    kiln::qb::set_ui_bundle_layout(ul);
 }
 
 }  // namespace quest_fixture

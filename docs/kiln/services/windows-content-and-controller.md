@@ -8,6 +8,8 @@ Two Windows client features from 0.2.0-dev.33.3 that add no new I/O call for mod
 - **`ui.pad_rumble.usb`** and **`ui.pad_touch`**: a DualSense or DualSense Edge plugged in by USB (which the game reads
   through DirectInput) rumbles with `PadRumble`, and its touchpad reaches client mods through `PadInput.Touchpad` and
   `PadInput.OnTouchpad`.
+- **`ui.pad_input.dinput`** (since 1.0.0): the buttons, sticks and triggers of a wired DualSense, for Kiln's screens, the
+  Keys page, `Pad:` bindings, `KeyInput` and `PadInput`.
 
 Mod-facing guide with examples: [../modding/windows-content-and-controller.md](../modding/windows-content-and-controller.md).
 
@@ -19,9 +21,10 @@ Mod-facing guide with examples: [../modding/windows-content-and-controller.md](.
 |---|---|
 | Disk container | `native/services/assets/container_disk.h` (portable rules), `container_disk_win.cpp` (the file), `store.cpp` (publication), `assets.cpp` (admission), `hooks.cpp` (the game's open), `ioring_gate.h` (the setting) |
 | DualSense | `native/services/ui/dualsense.h` (reports, slots, touch feed, manager; portable), `dualsense.cpp` (Windows HID transport, table glue), `rumble.cpp` (routing), `input.cpp` (device changes, the active slot) |
+| DualSense input | `native/services/ui/dinput_pad.h` (mapping, what the game may see, a reader's memory; portable), `dinput_pad.cpp` (the hook), `input.cpp` (the slots, shared with XInput), `sigdb/symbols/client.d/client-dinput-pad.json` |
 | C table | `native/core/abi/services/kiln_ui_input.h`: `touch_status`, `touch_read`, `KilnUiRumbleState.backend/slot` (appended) |
 | Managed | `Kiln.Ui`: `PadBackend`, `PadRumbleState.Backend/Reason`, `PadInput.Touchpad`, `PadInput.OnTouchpad`, `TouchContact`, `PadTouch`, `TouchpadStatus` |
-| TestKit | `KilnHarness.Input.PlugDualSense`, `Touch`, `UnplugDualSense` |
+| TestKit | `KilnHarness.Input.PlugDualSense`, `SetDualSense`, `Touch`, `UnplugDualSense` |
 | Tests | `native/services/assets/tests/` (`test_container_disk`, `test_store`, `test_ioring_gate`), `native/services/ui/tests/dualsense_test.sh`, `Kiln.Ui.Tests` (`PadTouch*`, `PadRumble*`), `Kiln.TestKit.Tests` (`PadTouchKit*`), `Kiln.Contract.Tests` (`AssetsDisk*`) |
 
 ## The disk container (`assets.disk_container`)
@@ -103,7 +106,7 @@ Proton uses the memory queue.
   the gamepad usage, IDs and both lengths again on the shared handle. It opens the controller without exclusivity, so it stays the game's DirectInput
   controller.
 - **What Kiln writes.** Only the rumble output report 0x02: flags 0x03 and 0x04, the two motor bytes, every other byte
-  zero.
+  zero. A controller whose motors Kiln never ran gets nothing, also not at the game's exit or after a crash (since 1.0.0).
 - **What Kiln reads.** Only input report 0x01.
 - **Never opened or written:**
   - a DualSense over Bluetooth (report 0x31 would switch the controller's mode);
@@ -113,8 +116,8 @@ Proton uses the memory queue.
 ### Backend readiness
 
 - **Start.** The backend starts at the first rumble or touch call (`PadRumble.Play`, `PadRumble.State`,
-  `PadInput.Touchpad`, `PadInput.OnTouchpad`). It needs the game window to be up; until then it is asked again at the next
-  call.
+  `PadInput.Touchpad`, `PadInput.OnTouchpad`), or once the game reads a DualSense (since 1.0.0). It needs the game window
+  to be up; until then it is asked again at the next call.
 - **Unavailable.** If Windows' HID libraries cannot be loaded, both rows are UNAVAILABLE with the reason, and XInput
   rumble works as before. Under Wine/Proton both rows are UNAVAILABLE (service-missing) from the start: Kiln loads no
   HID library, starts no scan and opens no controller, so Linux players keep the game's own controller handling.
@@ -206,7 +209,42 @@ No report is ever sent to a controller Kiln does not serve.
 
 Readers check `header.size` against each slot they call.
 
+## A wired DualSense's input (`ui.pad_input.dinput`)
+
+The game reads a DualSense through DirectInput, so Kiln's XInput hooks never see it. Kiln hooks the one place where the
+game reads its DirectInput pads, right after `GetDeviceState`, and hands the state to the code behind the XInput hooks.
+
+- **What it serves.** A DualSense (054C:0CE6) by USB. The DualShock 4, the DualSense Edge and Bluetooth are left as they
+  are.
+- **Buttons.** Cross, Circle, Square, Triangle are A, B, X, Y. L1, R1, L2, R2, L3, R3 are LB, RB, LT, RT, LS, RS. Create
+  is Back and Options is Start. The sticks and triggers have XInput's ranges, and Kiln's screens use XInput's dead zones.
+- **What the game gets.** Its own state, unchanged, unless Kiln has the input or a mod kept a button.
+- **Slots.** The slot of the rules above, whether or not the motors could be opened. Where Kiln runs no scan (Wine and
+  Proton, or no HID library), it is the lowest slot without an XInput controller. An XInput controller that comes to the
+  slot takes it at its first good poll. A failed XInput poll leaves the DualSense's slot alone.
+- **Wine and Proton.** Not tried. In Wine's source DirectInput answers the two questions Kiln asks the pad (its ids and
+  its path), so its buttons should arrive there. The path does not name Bluetooth there, so a DualSense over Bluetooth may
+  count as well.
+- **Steam Input.** While the DualSense is left to Steam, Kiln counts none of its presses. The game still reads an idle pad
+  while Kiln has the input.
+- **Letting go.** When the pad is lost or its slot changes, everything it held is released there. A button that is down
+  all that time counts again only once it was let go. A button the game did not see go down stays hidden from it until
+  then.
+- **Another window in front.** From the game's code, it reads no controller at all then, XInput or DirectInput. What was
+  held stays held for Kiln until the player comes back. The first DirectInput read then fails, which is such a loss.
+- **A busy mod.** A mod's handler for a press runs while Kiln holds that controller's slot. Another thread that polls the
+  same controller meanwhile waits 5 ms at most. Then the game reads what was decided at the last poll, and a button that
+  went down since waits for the next one. This holds for XInput controllers too.
+- **When it is off.** On a game build where the place is not found, only this feature is off, and kiln.log says so. If the
+  place is there but the hook fails, `ui.pad_input.dinput` is UNAVAILABLE (faulted) with the reason.
+
 ### Evidence
+
+The input's rules have host tests (`dinput_pad_test`) and tests against fake DirectInput and XInput pads in the window
+input harness (`pad-dinput`; `pad-locks` for two threads at one controller). `pad_input_sigdb_test.py` checks the place in a client exe. With
+0.2.0-dev.33.30 and this change, a DualSense was used in the game on Windows (client 27410447): Kiln's menu, the Keys
+page, a `Pad:` binding, unplugged with a button held, two DualSenses, and an Xbox controller that came and went with
+Steam's overlay loaded. Wine and Proton were not tried with a controller.
 
 The report layout follows the public DualSense documentation. The host tests feed fake descriptors and reports:
 

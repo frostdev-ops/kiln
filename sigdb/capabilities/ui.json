@@ -829,11 +829,11 @@
       "writes": [
         {
           "what": "input captured for Kiln's UI (the game's input held while a Kiln window has focus)",
-          "at": "native/core/abi/services/kiln_ui_input.h:86"
+          "at": "native/core/abi/services/kiln_ui_input.h:88"
         }
       ],
       "evidence": [
-        "native/core/abi/services/kiln_ui_input.h:86"
+        "native/core/abi/services/kiln_ui_input.h:88"
       ],
       "confidence": "guess",
       "note": "input captured for Kiln's UI (the game's input held while a Kiln window has focus)"
@@ -3266,6 +3266,37 @@
       "confidence": "guess",
       "note": "After EMF's HUD editor (MIT; Sig::PanelLayerOpen, seen in a game on EMF's builds). The call site is a mid link with a site contract in ui-player-bar-edits.json, verified offline with kiln-fptool on all seven client builds (26404966..27410447, including Hotfix 9); panel tinting seen in a game on 27234833, Hotfix 9 in-game still unverified."
     },
+    "ui.pad_input.dinput": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.ui",
+      "class": 3,
+      "hooks": [
+        {
+          "symbol": "dinput/PadStateRead",
+          "mode": "steer",
+          "at": "native/services/ui/dinput_pad.cpp:127"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the DIJOYSTATE2 the game just read, on its own stack: an idle pad while Kiln has the input, a kept button as not pressed",
+          "via": [
+            "dinput/PadStateRead"
+          ],
+          "at": "native/services/ui/dinput_pad.cpp:179"
+        }
+      ],
+      "evidence": [
+        "native/services/ui/dinput_pad.cpp:101-104",
+        "native/services/ui/dinput_pad.cpp:127",
+        "native/services/ui/dinput_pad.cpp:179"
+      ],
+      "confidence": "checked",
+      "note": "A wired DualSense (054C:0CE6) as the game reads it through DirectInput, handed to the code behind the XInput hooks: Kiln's screens, the Keys page, Pad: bindings, KeyInput and PadInput. Host tests and tests against fake pads; seen in the game on client 27410447."
+    },
     "ui.pad_rumble.usb": {
       "kind": "service-row",
       "sides": [
@@ -3290,14 +3321,14 @@
       "evidence": [
         "native/services/ui/dualsense.h:75-81",
         "native/services/ui/dualsense.h:93-101",
-        "native/services/ui/dualsense.cpp:253-266",
-        "native/services/ui/dualsense.cpp:274-290",
+        "native/services/ui/dualsense.cpp:255-268",
+        "native/services/ui/dualsense.cpp:276-292",
         "native/services/ui/rumble.cpp:181-183",
-        "native/services/ui/dualsense.cpp:336-369",
-        "native/services/ui/dualsense.h:599-605",
-        "native/services/ui/dualsense.h:438-446",
-        "native/services/ui/dualsense.cpp:378-382",
-        "native/services/ui/dualsense.cpp:421-424"
+        "native/services/ui/dualsense.cpp:339-372",
+        "native/services/ui/dualsense.h:600-606",
+        "native/services/ui/dualsense.h:439-447",
+        "native/services/ui/dualsense.cpp:381-385",
+        "native/services/ui/dualsense.cpp:424-427"
       ],
       "confidence": "checked",
       "note": "Touches no game memory: Kiln opens a DualSense or DualSense Edge on USB (Sony 054C, PID 0CE6/0DF2, input 64 / output 48 bytes) without exclusivity (it stays the game's DirectInput controller) and writes only the rumble output report 0x02 (flags 0x03 and 0x04, the two motor bytes, every other byte zero) for a controller slot no XInput controller has; a DualSense over Bluetooth, another Sony controller and every other device are never opened or written (no report 0x31, no mode switch). With Steam's overlay loaded and an XInput controller connected, wired DualSense controllers are left to Steam Input (Occupied); while the overlay is loaded and a wired route is open, an XInput start for a slot no scan has placed waits for the scan that retires it (a stop is never held). XInput's capabilities are probed only while a wired DualSense is listed or open, so routing without one is the game's polls alone. Under Wine/Proton it is UNAVAILABLE (service-missing) and Kiln opens nothing. Reported by kiln.ui when the slots change: PENDING until the first rumble or touch call on a game client with its window (never a dedicated server), AVAILABLE while one is served. The report bytes follow the public DualSense layout; not yet observed on a real controller."
@@ -3323,10 +3354,10 @@
       ],
       "evidence": [
         "native/services/ui/dualsense.h:120-134",
-        "native/services/ui/dualsense.h:255-296",
-        "native/services/ui/dualsense.h:299-332",
-        "native/services/ui/dualsense.cpp:540-555",
-        "native/services/ui/dualsense.cpp:556-594",
+        "native/services/ui/dualsense.h:256-297",
+        "native/services/ui/dualsense.h:300-333",
+        "native/services/ui/dualsense.cpp:568-583",
+        "native/services/ui/dualsense.cpp:584-622",
         "managed/services/Kiln.Ui/PadTouch.cs:363-401"
       ],
       "confidence": "checked",

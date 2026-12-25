@@ -17,6 +17,7 @@ static uint32_t wrap_state = KILN_WRAP_ACTIVE, wrap_disabled = KILN_WRAP_OK, unw
 static std::atomic<uint32_t> g_cwraps{0};
 static cs::CreatureTable g_ctable;
 static cs::Records g_crec_auth, g_crec_pres;
+static cs::RemoteInstances g_cremote;
 static std::vector<cs::RowInput> g_cinputs;
 static bool g_cdeps_checked, g_clayered;
 static std::vector<KilnCreatureRate> g_crows;
@@ -76,13 +77,15 @@ int main() {
     }
     g_graph_on = g_seq_on = true;
     api.size = sizeof api;
+    // A joined client's list of named starts: from a world thread only; emptied from any thread.
     api.on_world_thread = [](uint32_t) { return false; };
     api.on_tick_thread = [] { return false; };
-    assert(t_set_remote_creature_instances(&instance, 1) == KILN_ERR_UNAVAILABLE);
+    assert(t_set_remote_creature_instances(&instance, 1) == KILN_ERR_WRONG_THREAD && !g_cremote.any());
     api.on_world_thread = [](uint32_t kind) { return kind == KILN_WORLD_CLIENT; };
-    assert(t_set_remote_creature_instances(&instance, 1) == KILN_ERR_UNAVAILABLE);
+    assert(t_set_remote_creature_instances(&instance, 1) == KILN_OK && g_cremote.rate(5000, 3, 100) == 2.0f);
+    assert(g_cwraps.load() & KILN_CREATURE_SPEED_PRESENTATION);
     api.on_world_thread = [](uint32_t) { return false; };
-    assert(t_set_remote_creature_instances(nullptr, 0) == KILN_OK);
+    assert(t_set_remote_creature_instances(nullptr, 0) == KILN_OK && !g_cremote.any());
     api.on_tick_thread = [] { return true; };
     api.server_world = [] { return uintptr_t{0}; };
     assert(t_set_creature_rates(&row, 1) == KILN_ERR_UNAVAILABLE && !g_ctable.any());
@@ -115,13 +118,13 @@ int main() {
     creatures_server_pre(6);
     assert(!g_cinputs[0].attacks_known && g_cinputs[0].attacks.empty());
     arsenal = 1;
-    assert(t_set_remote_creature_instances(&instance, 1) == KILN_ERR_UNAVAILABLE);
+    assert(t_set_remote_creature_instances(&instance, 1) == KILN_OK && g_cremote.size() == 1);
     assert(t_set_creature_rates(nullptr, 0) == KILN_OK && !g_ctable.any());
     assert(t_set_remote_creature_instances(nullptr, 0) == KILN_OK);
     // Stopping on the destroying thread need not be a server tick. STARTED is a backup after a missed stop.
     for (uint32_t kind : {KILN_WORLD_STOPPING, KILN_WORLD_STARTED}) {
         assert(t_set_creature_rates(&row, 1) == KILN_OK);
-        assert(t_set_remote_creature_instances(&instance, 1) == KILN_ERR_UNAVAILABLE);
+        assert(t_set_remote_creature_instances(&instance, 1) == KILN_OK);
         g_crec_auth.put(5000, cs::Records::Cache{3, 1, 0, 100, 2, true}, 1);
         api.on_tick_thread = [] { return false; };
         KilnWorldEvent event{sizeof(KilnWorldEvent), kind, KILN_WORLD_SERVER, 1, 1};
@@ -129,13 +132,15 @@ int main() {
         assert(!g_ctable.any() && g_crows.empty() && !g_crec_auth.used());
         api.on_tick_thread = [] { return true; };
     }
-    assert(t_set_remote_creature_instances(&instance, 1) == KILN_ERR_UNAVAILABLE);
+    assert(t_set_remote_creature_instances(&instance, 1) == KILN_OK);
     g_crec_pres.put(5000, cs::Records::Cache{3, 1, 0, 100, 2, true}, 1);
     KilnWorldEvent client{sizeof(KilnWorldEvent), KILN_WORLD_STARTED, KILN_WORLD_CLIENT, 1, 2};
     creature_world_event(&client, nullptr);
+    assert(g_cremote.any());  // named during the join, before the client world started
     client.event = KILN_WORLD_STOPPING;
     creature_world_event(&client, nullptr);
-    assert(!g_crec_pres.used());
+    assert(!g_crec_pres.used() && !g_cremote.any());
+    assert(t_set_remote_creature_instances(&instance, 1) == KILN_OK);
     // A missed server step retires the attack from status and local host playback.
     assert(t_set_creature_rates(&row, 1) == KILN_OK);
     const auto seq = g_cinputs[0].attacks.front();
@@ -185,6 +190,7 @@ int main() {
     wrap_state = KILN_WRAP_ACTIVE;
     wrap_disabled = KILN_WRAP_BUDGET;
     assert(!creature_wraps(KILN_WORLD_CLIENT));
+    assert(!g_cremote.any());  // a refused client wrap forgets the named starts
     assert(t_set_remote_creature_instances(&instance, 1) == KILN_ERR_UNAVAILABLE);
     assert(unwraps == 4);
     std::puts("creature speed: installation and world checks passed");

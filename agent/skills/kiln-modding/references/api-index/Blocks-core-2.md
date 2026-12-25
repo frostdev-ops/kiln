@@ -1,5 +1,8 @@
 # Blocks (Kiln.Blocks): core, part 2 of 2
 
+## IPremade — Premade instances that JSON names by `IPremade.Key`.
+- `Key { get; } -> string` — The name JSON uses for this premade.
+
 ## ItemRef — An item a recipe needs: a `GameItems` constant, or an item this mod defines (a handle or its block name).
 - `ItemRef()`
 - `ItemRef(string Value)`

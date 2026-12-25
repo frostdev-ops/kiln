@@ -72,6 +72,8 @@ void one_name_off() {
         {"keen::ecs::MapMarker.markerId", kPartTemplates, "keen::ecs::MapMarker.markerId is missing"},
         {"keen::ecs::CraftingInteraction.workshopId", kPartTemplates, "keen::ecs::CraftingInteraction.workshopId is missing"},
         {"keen::JournalEntryResource.voiceover", kPartJournal, "keen::JournalEntryResource.voiceover is missing"},
+        {"keen::JournalRegistryResource.collections", kPartJournal, "keen::JournalRegistryResource.collections is missing"},
+        {"keen::JournalCollectionResource", kPartJournal, "keen::JournalCollectionResource is missing"},
         {"keen::PlayerKnowledgeMap.keys", kPartKnowledge, "keen::PlayerKnowledgeMap.keys is missing"},
         {"keen::StaticHashMapEntry", kPartKnowledge | kPartItems, "keen::StaticHashMapEntry is missing"},
         {"keen::ItemKnowledge.lockedKnowledgeMask", kPartItems, "keen::ItemKnowledge.lockedKnowledgeMask is missing"},
@@ -322,6 +324,145 @@ void npc_unlock_names() {
     CHECK(!npc_unlock_by_name(b.data(), b.size(), "Fisher", &id));
     set_layout(l);
 }
+
+// JournalRegistryResource.collections and client-only FbUiBundle.loreCategories.
+void journal_collections_and_ui_bundle() {
+    Layout l;
+    CHECK(resolve_layout(quest_fixture::source(), &l));
+    set_layout(l);
+    // Synthetic JournalRegistryResource with 1 existing vanilla collection (1 page) and 0 quests.
+    Bytes jr(l.journal_size);
+    array(jr, l.journal_collections, l.collection_size, 1);
+    const size_t vc = jr.size() - l.collection_size;
+    put32(jr, vc + l.quest_entry_id, 0x11112222u);
+    put32(jr, vc + l.quest_lore, 0x33334444u);
+    put32(jr, vc + l.quest_name, 0x55556666u);
+    put32(jr, vc + l.quest_document, 0x55556666u);
+    put32(jr, vc + l.quest_priority, 40u);
+    jr[vc + l.quest_tutorial] = 0;
+    array(jr, vc + l.quest_entries, l.step_size, 1);
+    put32(jr, jr.size() - l.step_size + l.step_entry_id, 0x77778888u);
+
+    JournalCollectionDef tut;
+    tut.entry_id = 0xaaaa0001u;
+    tut.name = 0xaaaa0002u;
+    tut.document = 0xaaaa0002u;
+    tut.priority = 120u;
+    tut.is_tutorial = 1;
+    JournalStepDef p1, p2;
+    p1.entry_id = 0xbbbb0001u;
+    p1.name = 0xbbbb0002u;
+    p1.text = 0xbbbb0003u;
+    p1.item_icon = 0x12345678u;
+    p2.entry_id = 0xbbbb0011u;
+    p2.name = 0xbbbb0012u;
+    p2.text = 0xbbbb0013u;
+    p2.visible = query_bool(0xcccc0001u);
+    p2.visible.explicit_player = 1;
+    tut.entries = {p1, p2};
+
+    Bytes built;
+    std::string err;
+    CHECK(rebuild_journal(jr.data(), jr.size(), {}, {tut}, &built, &err));
+    CHECK(err.empty());
+    auto rd32 = [](const uint8_t* p) { uint32_t v; std::memcpy(&v, p, 4); return v; };
+    const int32_t rel = static_cast<int32_t>(rd32(built.data() + l.journal_collections));
+    const uint32_t cnt = rd32(built.data() + l.journal_collections + l.blob_count);
+    CHECK(cnt == 2);
+    const size_t base = static_cast<size_t>(static_cast<int64_t>(l.journal_collections) + rel);
+    // Existing vanilla collection and its inner entries pointer stayed intact.
+    CHECK(rd32(built.data() + base + l.quest_entry_id) == 0x11112222u);
+    const int32_t vrel = static_cast<int32_t>(rd32(built.data() + base + l.quest_entries));
+    const size_t ventry = static_cast<size_t>(static_cast<int64_t>(base + l.quest_entries) + vrel);
+    CHECK(rd32(built.data() + ventry + l.step_entry_id) == 0x77778888u);
+    // Added tutorial collection + 2 pages.
+    const size_t c1 = base + l.collection_size;
+    CHECK(rd32(built.data() + c1 + l.quest_entry_id) == 0xaaaa0001u);
+    CHECK(rd32(built.data() + c1 + l.quest_priority) == 120u);
+    CHECK(built[c1 + l.quest_tutorial] == 1);
+    const uint32_t pcnt = rd32(built.data() + c1 + l.quest_entries + l.blob_count);
+    const size_t pbase = static_cast<size_t>(static_cast<int64_t>(c1 + l.quest_entries) +
+                                             static_cast<int32_t>(rd32(built.data() + c1 + l.quest_entries)));
+    CHECK(pcnt == 2);
+    CHECK(rd32(built.data() + pbase + l.step_entry_id) == 0xbbbb0001u);
+    CHECK(rd32(built.data() + pbase + l.step_icon) == 0x12345678u);
+    CHECK(rd32(built.data() + pbase + l.step_visible + l.q_id) == 0u);  // from the start
+    const size_t ep2 = pbase + l.step_size;
+    CHECK(rd32(built.data() + ep2 + l.step_entry_id) == 0xbbbb0011u);
+    CHECK(rd32(built.data() + ep2 + l.step_visible + l.q_id) == 0xcccc0001u);
+    CHECK(built[ep2 + l.step_visible + l.q_explicit] == 1);
+
+    // Zero entry_id collection is refused.
+    tut.entry_id = 0;
+    CHECK(!rebuild_journal(jr.data(), jr.size(), {}, {tut}, &built, &err));
+
+    // Client-only FbUiBundle layout resolution and refusal when missing (dedicated server shape).
+    UiBundleLayout uoff;
+    CHECK(!resolve_ui_bundle_layout(quest_fixture::ui_bundle_source("keen::FbUiBundle.loreCategories"), &uoff));
+    CHECK(!uoff.ok && has(uoff.why, "loreCategories"));
+    set_ui_bundle_layout(uoff);
+    Bytes ub(83600);
+    size_t added = 99;
+    UiLoreCategoryDef cat;
+    CHECK(parse_guid("11111111-2222-4333-8444-555555555555", &cat.name_guid));
+    CHECK(!rebuild_ui_bundle(ub.data(), ub.size(), {cat}, &built, &added, &err) && added == 0);
+
+    // Full FbUiBundle round-trip: dedup existing category, clone vanilla tile art, write custom texture art.
+    UiBundleLayout uok;
+    CHECK(resolve_ui_bundle_layout(quest_fixture::ui_bundle_source(), &uok) && uok.ok);
+    set_ui_bundle_layout(uok);
+    Guid vanilla_cat, custom_cat1, custom_cat2, custom_tex;
+    CHECK(parse_guid("aaaaaaaa-1111-4222-8333-000000000001", &vanilla_cat));
+    CHECK(parse_guid("bbbbbbbb-1111-4222-8333-000000000002", &custom_cat1));
+    CHECK(parse_guid("cccccccc-1111-4222-8333-000000000003", &custom_cat2));
+    CHECK(parse_guid("dddddddd-1111-4222-8333-000000000004", &custom_tex));
+    array(ub, uok.lore_categories, uok.category_size, 1);
+    const size_t vc0 = ub.size() - uok.category_size;
+    std::memcpy(ub.data() + vc0 + uok.category_name, vanilla_cat.b, 16);
+    for (size_t i = 0; i < uok.art_size; ++i) ub[vc0 + uok.category_art + i] = static_cast<uint8_t>(0x30 + i);
+    UiLoreCategoryDef dup{vanilla_cat};
+    UiLoreCategoryDef cloned{custom_cat1};
+    UiLoreCategoryDef themed{custom_cat2, true, custom_tex, std::array<float, 2>{0.25f, 0.75f}, 1.25f, 0};
+    CHECK(rebuild_ui_bundle(ub.data(), ub.size(), {dup, cloned, themed, cloned}, &built, &added, &err));
+    CHECK(added == 2 && !built.empty());
+    const uint32_t ucnt = rd32(built.data() + uok.lore_categories + uok.blob_count);
+    const size_t ubase = static_cast<size_t>(static_cast<int64_t>(uok.lore_categories) +
+                                             static_cast<int32_t>(rd32(built.data() + uok.lore_categories)));
+    CHECK(ucnt == 3);
+    CHECK(std::memcmp(built.data() + ubase + uok.category_size + uok.category_name, custom_cat1.b, 16) == 0);
+    // Cloned art matches vanilla tile byte-for-byte.
+    CHECK(std::memcmp(built.data() + ubase + uok.category_size + uok.category_art,
+                      ub.data() + vc0 + uok.category_art, uok.art_size) == 0);
+    // Custom art has custom texture GUID.
+    const size_t t2 = ubase + 2 * uok.category_size;
+    CHECK(std::memcmp(built.data() + t2 + uok.category_name, custom_cat2.b, 16) == 0);
+    CHECK(std::memcmp(built.data() + t2 + uok.category_art + uok.art_texture, custom_tex.b, 16) == 0);
+    auto rdf = [](const uint8_t* p) { float v; std::memcpy(&v, p, 4); return v; };
+    CHECK(rdf(built.data() + t2 + uok.category_art + uok.art_pivot) == 0.25f && rdf(built.data() + t2 + uok.category_art + uok.art_pivot + 4) == 0.75f);
+    CHECK(rdf(built.data() + t2 + uok.category_art + uok.art_scale) == 1.25f);
+    // A pivot or scale the mod gives stands over a copied tile's (0, 0 is a value too), and one it does not give is the
+    // copied tile's; with a texture of its own and no values, the middle and 1.
+    {
+        UiLoreCategoryDef moved{custom_cat1}, sized{custom_cat2}, plain;
+        moved.pivot = std::array<float, 2>{0.0f, 0.0f};
+        sized.scale_tweak = 2.0f;
+        CHECK(parse_guid("eeeeeeee-1111-4222-8333-000000000005", &plain.name_guid));
+        plain.has_art = true;
+        plain.art_texture = custom_tex;
+        Bytes b2;
+        size_t n2 = 0;
+        CHECK(rebuild_ui_bundle(ub.data(), ub.size(), {moved, sized, plain}, &b2, &n2, &err) && n2 == 3);
+        const size_t base2 = static_cast<size_t>(static_cast<int64_t>(uok.lore_categories) + static_cast<int32_t>(rd32(b2.data() + uok.lore_categories)));
+        const auto art = [&](size_t i) { return b2.data() + base2 + i * uok.category_size + uok.category_art; };
+        const uint8_t* game = ub.data() + vc0 + uok.category_art;
+        CHECK(rdf(art(1) + uok.art_pivot) == 0.0f && rdf(art(1) + uok.art_pivot + 4) == 0.0f);
+        CHECK(std::memcmp(art(1) + uok.art_scale, game + uok.art_scale, 4) == 0 && std::memcmp(art(1) + uok.art_texture, game + uok.art_texture, 16) == 0);
+        CHECK(rdf(art(2) + uok.art_scale) == 2.0f && std::memcmp(art(2) + uok.art_pivot, game + uok.art_pivot, 8) == 0);
+        CHECK(rdf(art(3) + uok.art_pivot) == 0.5f && rdf(art(3) + uok.art_pivot + 4) == 0.5f && rdf(art(3) + uok.art_scale) == 1.0f);
+    }
+    // Re-applying same categories adds 0 and leaves out empty.
+    CHECK(rebuild_ui_bundle(built.data(), built.size(), {dup, cloned, themed}, &ub, &added, &err) && added == 0 && ub.empty());
+}
 }  // namespace
 
 int main() {
@@ -334,6 +475,7 @@ int main() {
     game_resource_of_type();
     npc_unlock_names();
     item_rows();
+    journal_collections_and_ui_bundle();
     std::printf("quest_layout_test: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }

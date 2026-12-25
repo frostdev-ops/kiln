@@ -424,5 +424,82 @@ static Kiln.GameTreeBlock.From(System.Collections.Generic.IEnumerable<Kiln.GameN
 static Kiln.GameTreeBlock.FromJson(string! json) -> Kiln.GameTreeBlock!
 static Kiln.GameTreeBlock.operator !=(Kiln.GameTreeBlock? left, Kiln.GameTreeBlock? right) -> bool
 static Kiln.GameTreeBlock.operator ==(Kiln.GameTreeBlock? left, Kiln.GameTreeBlock? right) -> bool
+Kiln.GuideBlock
+Kiln.GuideBlock.<Clone>$() -> Kiln.GuideBlock!
+Kiln.GuideBlock.Category.get -> Kiln.GuideCategoryBlock?
+Kiln.GuideBlock.Category.init -> void
+Kiln.GuideBlock.Equals(Kiln.GuideBlock? other) -> bool
+Kiln.GuideBlock.GuideBlock() -> void
+Kiln.GuideBlock.Kind.get -> Kiln.GuideKind
+Kiln.GuideBlock.Kind.init -> void
+Kiln.GuideBlock.Knowledge.get -> string?
+Kiln.GuideBlock.Knowledge.init -> void
+Kiln.GuideBlock.Pages.get -> System.Collections.Generic.IReadOnlyList<Kiln.GuidePageBlock!>!
+Kiln.GuideBlock.Pages.init -> void
+Kiln.GuideBlock.Priority.get -> int
+Kiln.GuideBlock.Priority.init -> void
+Kiln.GuideBlock.Scope.get -> Kiln.GuideScope
+Kiln.GuideBlock.Scope.init -> void
+Kiln.GuideBlock.Title.get -> Kiln.UiText!
+Kiln.GuideBlock.Title.init -> void
+Kiln.GuideBlock.Unlock.get -> Kiln.GuideUnlock
+Kiln.GuideBlock.Unlock.init -> void
+override Kiln.GuideBlock.Equals(object? obj) -> bool
+override Kiln.GuideBlock.GetHashCode() -> int
+override Kiln.GuideBlock.ToString() -> string!
+static Kiln.GuideBlock.operator !=(Kiln.GuideBlock? left, Kiln.GuideBlock? right) -> bool
+static Kiln.GuideBlock.operator ==(Kiln.GuideBlock? left, Kiln.GuideBlock? right) -> bool
+Kiln.GuideCategoryBlock
+Kiln.GuideCategoryBlock.<Clone>$() -> Kiln.GuideCategoryBlock!
+Kiln.GuideCategoryBlock.Art.get -> string?
+Kiln.GuideCategoryBlock.Art.init -> void
+Kiln.GuideCategoryBlock.Equals(Kiln.GuideCategoryBlock? other) -> bool
+Kiln.GuideCategoryBlock.GuideCategoryBlock() -> void
+Kiln.GuideCategoryBlock.Id.get -> string!
+Kiln.GuideCategoryBlock.Id.init -> void
+Kiln.GuideCategoryBlock.Pivot.get -> float[]?
+Kiln.GuideCategoryBlock.Pivot.init -> void
+Kiln.GuideCategoryBlock.Scale.get -> float?
+Kiln.GuideCategoryBlock.Scale.init -> void
+Kiln.GuideCategoryBlock.Title.get -> Kiln.UiText?
+Kiln.GuideCategoryBlock.Title.init -> void
+override Kiln.GuideCategoryBlock.Equals(object? obj) -> bool
+override Kiln.GuideCategoryBlock.GetHashCode() -> int
+override Kiln.GuideCategoryBlock.ToString() -> string!
+static Kiln.GuideCategoryBlock.Custom(string! id, Kiln.UiText! title, string? art = null, float[]? pivot = null, float? scale = null) -> Kiln.GuideCategoryBlock!
+static Kiln.GuideCategoryBlock.FromGame(uint tagId) -> Kiln.GuideCategoryBlock!
+static Kiln.GuideCategoryBlock.implicit operator Kiln.GuideCategoryBlock!(string! id) -> Kiln.GuideCategoryBlock!
+static Kiln.GuideCategoryBlock.operator !=(Kiln.GuideCategoryBlock? left, Kiln.GuideCategoryBlock? right) -> bool
+static Kiln.GuideCategoryBlock.operator ==(Kiln.GuideCategoryBlock? left, Kiln.GuideCategoryBlock? right) -> bool
+Kiln.GuideHandle
+Kiln.GuideHandle.Definition.get -> Kiln.GuideDefinition!
+Kiln.GuideHandle.DisplayName.get -> string!
+Kiln.GuideHandle.EntryId.get -> uint
+Kiln.GuideHandle.FullId.get -> string!
+static Kiln.GuideHandle.implicit operator Kiln.GuideDefinition!(Kiln.GuideHandle! handle) -> Kiln.GuideDefinition!
+Kiln.GuidePageBlock
+Kiln.GuidePageBlock.<Clone>$() -> Kiln.GuidePageBlock!
+Kiln.GuidePageBlock.Equals(Kiln.GuidePageBlock? other) -> bool
+Kiln.GuidePageBlock.GuidePageBlock() -> void
+Kiln.GuidePageBlock.Id.get -> string!
+Kiln.GuidePageBlock.Id.init -> void
+Kiln.GuidePageBlock.ItemIcon.get -> Kiln.ItemRef?
+Kiln.GuidePageBlock.ItemIcon.init -> void
+Kiln.GuidePageBlock.Knowledge.get -> string?
+Kiln.GuidePageBlock.Knowledge.init -> void
+Kiln.GuidePageBlock.Text.get -> Kiln.UiText!
+Kiln.GuidePageBlock.Text.init -> void
+Kiln.GuidePageBlock.Title.get -> Kiln.UiText?
+Kiln.GuidePageBlock.Title.init -> void
+Kiln.GuidePageBlock.Unlock.get -> Kiln.GuidePageUnlock
+Kiln.GuidePageBlock.Unlock.init -> void
+Kiln.GuidePageBlock.Voice.get -> string?
+Kiln.GuidePageBlock.Voice.init -> void
+override Kiln.GuidePageBlock.Equals(object? obj) -> bool
+override Kiln.GuidePageBlock.GetHashCode() -> int
+override Kiln.GuidePageBlock.ToString() -> string!
+static Kiln.GuidePageBlock.operator !=(Kiln.GuidePageBlock? left, Kiln.GuidePageBlock? right) -> bool
+static Kiln.GuidePageBlock.operator ==(Kiln.GuidePageBlock? left, Kiln.GuidePageBlock? right) -> bool
+static Kiln.Blocks.Define(string! name, Kiln.GuideBlock! block) -> Kiln.GuideHandle!
 Kiln.StatusBlock.StunPlayers.get -> bool?
 Kiln.StatusBlock.StunPlayers.init -> void

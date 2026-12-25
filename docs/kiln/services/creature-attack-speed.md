@@ -12,7 +12,7 @@ Use [ActionSpeed](combat.md#action-speed) for players.
 | `Clear(EntityRef creature)` | Server or host, server tick | Removes only this mod's value. Safe when unset, on a joined client or after server stop |
 | `Get(EntityRef creature)` | Any thread | Returns the effective multiplier, or 1 for no override, a player, an unconfirmed body or a joined client |
 | `Available` | Any thread | Reports whether this process can accept a server override now |
-| `PresentationAvailable` | Any thread | True on a host with both clock paths and a live server ledger |
+| `PresentationAvailable` | Any thread | True on a host with both clock paths and a live server ledger, and on a joined client with its client clock path |
 | `Reason` | Any thread | Reports a missing part or returns null |
 | `DisplayName` | Any thread | Returns “Creature attack speed” |
 
@@ -42,7 +42,7 @@ Real creature sequence matching, contact timing and host playback still need liv
 | Row | Side | Requirements |
 |---|---|---|
 | `combat.creature_speed` | Server or host | Action speed clocks, graph, world callbacks, reflected runtime fields and triggers, arsenal lookup and attack support, and a running server world covered by the lifetime ledger |
-| `combat.creature_speed.client` | Hosting client | The authority row, client action speed sites, client world callbacks and the same reflection |
+| `combat.creature_speed.client` | Hosting or joined client | Client action speed sites, client world callbacks and the same reflection; a host also needs the authority row |
 
 Both rows currently have `guess` confidence. The authority row is pending until a server world runs.
 A dedicated server has no presentation. The clocks wait for both simulation and graph callbacks in their respective worlds.
@@ -72,7 +72,8 @@ Check the table size before using `set_creature_rates`, `creature_incarnation`, 
 bodies, including contributions that currently cancel. Kiln reuses the existing `speed/SeqClock`,
 `speed/GraphBind` and `speed/GraphEval` hooks. Player and creature graph bindings have separate storage.
 
-The remote instance setter accepts empty cleanup. A nonempty list returns `KILN_ERR_UNAVAILABLE`.
+`set_remote_creature_instances` (since 1.0) takes a joined client's list of the attack starts its server named and
+replaces the whole list; a nonempty list comes from the client world's thread or the tick thread. 33.x refused any row.
 
 ## Host and joined playback
 
@@ -81,10 +82,34 @@ time must match. Authority records without a final clock call expire after a mis
 Kiln keeps no separate copy for delayed playback. A graph needs its own sequence step for the current
 frame. A missing match or a changed rate table leaves game timing until a fresh sequence step.
 
-**Joined clients use game timing.** Every player on a dedicated server is a joined client: there, hits and any
-movement the swing drives follow the server's rate while every player sees the swing at game timing.
-The replica tracker delivers a create on a later step. By then the
-same ID can belong to a different creature, and the tracker cannot prove which body produced the create.
-`PresentationAvailable` is false and `Reason` explains the limitation. Kiln sends no creature timing
-packets, including to late joiners. The server still decides hits, so the visible swing can run ahead
-of or behind the hit. The player action speed channel is unchanged.
+**Joined clients (since 1.0).** Every player on a dedicated server is a joined client. While a creature has a rate, the
+server reads each step the attack starts it plays at one and sends every Kiln client the new and changed ones over the
+`kiln:speed` channel (message 8): creature id, sequence id, trigger time and rate. The client plays exactly those starts
+at the named rate and every other sequence at the game's timing.
+
+The key names one start. The trigger time is the server's simulation time (tick times tick period) when the sequence
+started, and it replicates with the sequence. A body that takes the id later starts its attacks at another time, so the
+client never has to prove which body its copy of a creature is. (33.3 to 33.x sent nothing for that reason.)
+
+What a joined player can still see:
+
+- The name travels beside the game's own update. The first moment of a swing, up to the difference between the two,
+  plays at game timing; the rest plays at the rate, so the visible swing ends a little after the server's.
+- A swing already running when a player joins plays at game timing to its end.
+- A rate taken away during a swing is told (rate 1). A swing that ends is not: a client runs behind the server and may
+  still be playing its last moment.
+- A client keeps each creature's last two starts (at most 2,048 creatures) until five minutes after the server last named
+  that creature, or until it leaves the server.
+
+The server still decides hits. Nothing is sent while no creature has a rate. Traffic is one row of 20 bytes per scaled
+swing and client.
+
+| Client | Server | A player sees |
+|---|---|---|
+| Kiln 1.0 | Kiln 1.0 | The swing at the server's rate |
+| Kiln 0.2.x | Kiln 1.0 | Game timing (the client ignores message 8) |
+| Kiln 1.0 | Kiln 0.2.x | Game timing (the server sends nothing) |
+| No Kiln | Kiln 1.0 | Game timing |
+
+`PresentationAvailable` on a joined client says that this client can play what a server names, not that the server
+runs 1.0. The player action speed channel's other messages are unchanged. Not yet seen in a game with a joined player.

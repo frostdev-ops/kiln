@@ -1096,20 +1096,55 @@ int main() {
         CHECK(!m.rumble(0, 1.f, 0.f, &res));
         m.rescan(0b0010, true, 1200);
         CHECK(t.opened.size() == 1);  // not opened while Steam has it
+        CHECK(m.place(p) == Manager::kNoPlace);  // nor is its input Kiln's
         m.rescan(0, true, 1300);      // the XInput controller left: Kiln's again
         CHECK(t.opened.size() == 2 && m.status(0) == Slot::Ready);
         m.shutdown();
     }
     {
-        // shutdown and the crash stop: zero reports to every open device, then every port stopped
+        // where the input of the DualSense at a path goes: its slot, also when its motors cannot be opened
         FakeTransport t;
         Manager m(&t);
-        t.devices = {usb("\\\\?\\hid#vid_054c&pid_0ce6#1"), usb("\\\\?\\hid#vid_054c&pid_0ce6#2")};
-        m.rescan(0, false, 1000);
-        m.crash_zero();
-        for (auto& [path, port] : t.ports) CHECK(port->writes.size() == 1 && is_zero_report(port->writes[0]));
+        const std::string p = "\\\\?\\hid#vid_054c&pid_0ce6#i";
+        CHECK(m.place(p) == Manager::kNoPlace);
+        t.devices = {usb(p)};
+        m.rescan(0b0001, false, 1000);
+        CHECK(m.place(p) == 1 && m.place("other") == Manager::kNoPlace);
+        m.rescan(0b0011, false, 1100);
+        CHECK(m.place(p) == 2);
+        t.devices[0].in_len = 78;  // Bluetooth's reports
+        m.rescan(0, false, 1200);
+        CHECK(m.place(p) == Manager::kNotServed);
+        t.devices.clear();
+        m.rescan(0, false, 1300);
+        CHECK(m.place(p) == Manager::kNoPlace);
         m.shutdown();
-        for (auto& [path, port] : t.ports) CHECK(port->stopped && port->writes.size() == 2 && is_zero_report(port->writes[1]));
+    }
+    {
+        // shutdown and the crash stop: a zero report to every open device whose motors Kiln ran, nothing to the others,
+        // then every port stopped
+        FakeTransport t;
+        Manager m(&t);
+        const std::string ran = "\\\\?\\hid#vid_054c&pid_0ce6#1", quiet = "\\\\?\\hid#vid_054c&pid_0ce6#2";
+        t.devices = {usb(ran), usb(quiet)};
+        m.rescan(0, false, 1000);
+        uint32_t done = 1;
+        CHECK(m.rumble(0, 1.f, 0.f, &done) && !done && m.rumble(0, 0.f, 0.f, &done) && !done);
+        CHECK(m.rumble(1, 0.f, 0.f, &done) && !done);  // a stop alone runs nothing
+        const size_t to_ran = t.ports[ran]->writes.size(), to_quiet = t.ports[quiet]->writes.size();
+        m.crash_zero();
+        CHECK(t.ports[ran]->writes.size() == to_ran + 1 && is_zero_report(t.ports[ran]->writes.back()));
+        CHECK(t.ports[quiet]->writes.size() == to_quiet);
+        // its reader failed and it was opened again: still the device Kiln ran
+        m.on_failed(t.tokens[ran], 1, 1100);
+        m.rescan(0, false, 1200);
+        m.rescan(0, false, 1100 + kRetryMs + 1);
+        CHECK(m.open_ports() == 2);
+        const size_t again = t.ports[ran]->writes.size();
+        m.shutdown();
+        CHECK(t.ports[ran]->writes.size() == again + 1 && is_zero_report(t.ports[ran]->writes.back()));
+        CHECK(t.ports[quiet]->writes.size() == to_quiet);
+        for (auto& [path, port] : t.ports) CHECK(port->stopped);
         CHECK(m.open_ports() == 0);
         uint32_t res = 0;
         CHECK(m.rumble(0, 1.f, 1.f, &res) && res == 1167);  // the slot is still Ready, nothing open: never written
