@@ -496,3 +496,51 @@ enum: Grant, Revoke, Set
 - `static operator ==(KnowledgeQuery left, KnowledgeQuery right) -> bool`
 - `PlayerOnly { get; init; } -> bool` — Read the player's own object even in shared progression (the game's `isExplicitPlayerKnowledgeQuery`).
 - `Type { get; init; } -> KnowledgeQueryType` — The kind of requirement.
+
+## KnowledgeQueryType — The kind of a requirement (the game's KnowledgeQueryDataType).
+enum: Extern, SimpleBool, SimpleCount, SimpleFlag
+
+## KnowledgeRequestEvent — A client asked the server for knowledge itself (the player input TriggerKnowledgeAction; the vanilla client does this for some tutorial and UI knowledge).
+- `Held { get; } -> bool` — The veto holds it: the decision of the handlers counts.
+- `Id { get; } -> uint` — The knowledge id the client asked for.
+- `Name { get; } -> string?` — The catalog name of the id (`npc:...`, `quest:0x...`), or null.
+- `Player { get; } -> Player?` — The player; null when they left in the meantime.
+- `PlayerEntity { get; } -> EntityId` — The entity of the player whose client sent the request.
+- `Step { get; } -> ulong` — The server-world step of the request.
+- `Type { get; } -> KnowledgeType` — The type of the object the client asked for.
+- `Value { get; } -> uint` — The value the client sent.
+
+## KnowledgeResult — What a change did.
+- `KnowledgeResult(ulong Request, KnowledgeOp Op, EntityId Target, uint Id, bool Ok, string Status, uint Before, uint After, bool Changed, int Steps, string Reason)`
+- `After { get; init; } -> uint` — The target's value after the apply.
+- `Before { get; init; } -> uint` — The target's value before the apply.
+- `Changed { get; init; } -> bool` — True when the value changed.
+- `ExperienceDropped { get; init; } -> bool` `0.2.41` — For a grant made with `KnowledgeGrantOptions.SuppressExperience`: true when its XP entries were taken out again...
+- `ExperienceQueued { get; init; } -> int` `0.2.41` — For a grant: the XP entries the game queued for it (one per player whose player object with an experience value...
+- `Id { get; init; } -> uint` — The knowledge id.
+- `Ok { get; init; } -> bool` — True when the game applied the request.
+- `Op { get; init; } -> KnowledgeOp` — The change that was asked for.
+- `Reason { get; init; } -> string` — Why a change was refused or did nothing, in words; empty on a plain success.
+- `Request { get; init; } -> ulong` — The id of the request this answers; 0 when it was refused at once.
+- `Status { get; init; } -> string` — The result code as text.
+- `Steps { get; init; } -> int` — The number of server steps from the request to the apply.
+- `Target { get; init; } -> EntityId` — The target's entity; `EntityId.None` for the world.
+
+## KnowledgeScope — The knowledge of one target: the world (`Knowledge.World`) or one player (`Knowledge.For`).
+- `Get(string name) -> KnowledgeState?` — The name's state, as `KnowledgeScope.Get` (tick thread).
+- `Get(uint id) -> KnowledgeState?` — The id's state (tick thread); null when the id is not an object of this kind of target.
+- `Grant(string name, uint value = 1) -> Task<KnowledgeResult>` — Grants a name, as `KnowledgeScope.Grant`.
+- `Grant(uint id, uint value = 1) -> Task<KnowledgeResult>` — Grants through the game's own knowledge apply (XP, triggers, replication: the game's).
+- `GrantWith(uint id, uint value, KnowledgeGrantOptions options) -> Task<KnowledgeResult>` `0.2.41` — A grant through the game's own apply, with options (`KnowledgeScope.Grant` is the same without them): with...
+- `Has(string name) -> bool` — True when the name holds, as `KnowledgeScope.Has`; a query is evaluated (tick thread).
+- `Has(uint id) -> bool` — True when the id is set; for a name with a requirement (an NPC's unlock, a quest step, a named query) the...
+- `IsWorld { get; } -> bool` — True for the world's knowledge.
+- `List() -> IReadOnlyList<KnowledgeState>` — Every set id of this target, each with its object's type (`KnowledgeState.Type`; Unknown with...
+- `Revoke(string name, int flag = -1) -> Task<KnowledgeResult>` — Revokes a name, as `KnowledgeScope.Revoke` (tick thread).
+- `Revoke(uint id, int flag = -1) -> Task<KnowledgeResult>` — Clears the id (Flags: one flag, or all with -1).
+- `Set(string name, uint value) -> Task<KnowledgeResult>` — Writes an exact value for a name, as `KnowledgeScope.Set` (tick thread).
+- `Set(uint id, uint value) -> Task<KnowledgeResult>` — Writes an exact value (a direct write: no XP, no query-trigger event).
+- `Target { get; } -> EntityId` — 0 = the world.
+- `TryWithholdExperience(IReadOnlyCollection<uint> ids) -> KnowledgeGuardResult` `0.2.42` — `KnowledgeScope.WithholdExperience` with its refusals as a result instead of exceptions: the ids are held for the...
+- `WithheldExperience { get; } -> IReadOnlyCollection<uint>` `1.0.0` — The ids this mod withholds the XP of for this player: what `KnowledgeScope.WithholdExperience` or...
+- `WithholdExperience(IReadOnlyCollection<uint> ids) -> void` `0.2.41` — The XP of these ids is withheld for this player during play: when one of them is set for the player (by their own...

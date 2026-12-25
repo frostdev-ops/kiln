@@ -320,6 +320,44 @@ enum: None, DryRun, InPlace `0.2.51`
 - `Item { get; } -> ItemId` — The equipped item, or ItemId.None.
 - `Level { get; } -> int` — The equipped item's level, zero when unknown.
 
+## FishCaughtEvent `1.0.0` — A player's catch is about to be handed out: change `FishCaughtEvent.Count`, or cancel so that nothing is handed out.
+- `BaseCount { get; } -> int` — The game's own count: 1.
+- `Count { get; set; } -> int` — How many the player gets: the registry value and the rules applied, then yours.
+- `DisplayName { get; } -> string` — The item's name for players, as `ItemInfo.DisplayName` gives it.
+- `Item { get; } -> ItemId` — The item caught.
+- `Kind { get; } -> FishingCatch` — A fish, a boot, or treasure.
+- `Player { get; } -> EntityId` — Who caught it.
+- `SpawnTable { get; } -> Guid` — The spawn table the catch was rolled from (the `game:table_*` entries of the `fishing` registry are these tables)...
+
+## Fishing `1.0.0` — How many items a catch gives.
+- `static Available { get; } -> bool` — True when catch rules and `FishCaughtEvent` work here: kiln.items found the game's catch handout on this build...
+- `static CatchRules() -> IReadOnlyList<FishingRuleInfo>` — Every catch rule in effect, of every mod.
+- `static SetCatchRule(FishingRule rule) -> FishingCatchRule` — Sets a rule for how many items a catch gives.
+
+## FishingCatch `1.0.0` — What a catch is, as the game tells its catch templates apart.
+enum: Other, Fish, Boot, Treasure
+
+## FishingCatches `1.0.0` — The catches a `FishingRule` is for.
+enum: None, Fish, Boot, Treasure, Other, All
+
+## FishingCatchRule `1.0.0` — A catch rule that is set.
+- `Dispose() -> void` — Takes the rule away.
+- `Rule { get; } -> FishingRule` — What the rule does.
+
+## FishingRule `1.0.0` — How many items a catch hands out.
+- `FishingRule(double Factor = 1, FishingCatches Catches = FishingCatches.Fish, int Add = 0, int? Count = null, EntityId Player = default(EntityId), ItemId Item = default(ItemId))`
+- `Add { get; init; } -> int` — Added after the factor; may be negative.
+- `Catches { get; init; } -> FishingCatches` — Which catches: fish only unless said otherwise.
+- `Count { get; init; } -> int?` — The count itself, whatever the factors say.
+- `Factor { get; init; } -> double` — Multiplies the count: 3 is three fish per catch.
+- `Item { get; init; } -> ItemId` — Only catches of this item.
+- `Player { get; init; } -> EntityId` — Only this player's catches.
+
+## FishingRuleInfo `1.0.0` — One rule in effect, of any mod.
+- `FishingRuleInfo(FishingRule Rule, string ModId)`
+- `ModId { get; init; } -> string` — Whose it is; "kiln" when no loaded mod's.
+- `Rule { get; init; } -> FishingRule` — What it does.
+
 ## FuelChange — One container a water write changed.
 - `FuelChange()`
 - `FuelChange(EntityId Container, ItemId Item, SlotId Slot, int Before, int After, int Max)`
@@ -449,22 +487,3 @@ enum: Code, Upgrade, Game
 - `Slots { get; init; } -> IReadOnlyList<EquipmentSlotChange>` — The equipment slots a commit changed (a copy).
 - `Status { get; init; } -> GearLayoutStatus` — The outcome.
 - `Ticket { get; init; } -> ulong` — kiln.items' ticket (0 when refused before it was queued).
-
-## GearLayoutSlot `0.2.34` — One gear slot of an `GearLayout`: what it holds now and what it holds afterwards.
-- `GearLayoutSlot(EquipmentSlot Slot, ItemInstanceRef Worn, SlotId ReturnTo, ItemInstanceRef Incoming, SlotId Source)`
-- `static Clear(EquipmentSlot slot, ItemInstanceRef worn, SlotId returnTo) -> GearLayoutSlot` — The slot holds `worn`, which goes to `returnTo`; the slot is left empty.
-- `static Empty(EquipmentSlot slot) -> GearLayoutSlot` — The slot must be empty now and stays empty (an expectation only).
-- `static Fill(EquipmentSlot slot, ItemInstanceRef incoming, SlotId source) -> GearLayoutSlot` — The slot is empty now and gets `incoming` from `source`.
-- `Incoming { get; init; } -> ItemInstanceRef` — The item the slot holds afterwards (with its kiln.items stamp), or none.
-- `static Replace(EquipmentSlot slot, ItemInstanceRef worn, SlotId returnTo, ItemInstanceRef incoming, SlotId source) -> GearLayoutSlot` — The slot holds `worn`, which goes to `returnTo`; it gets `incoming` from `source`.
-- `ReturnTo { get; init; } -> SlotId` — Where `Worn` goes: empty now, or the `Source` of an item this layout equips (its replacement's own cell, say).
-- `Slot { get; init; } -> EquipmentSlot` — A gear slot: vanity, armour, the rings, the shield, the hook or the glider (not the ranged weapon, arrow, spell and...
-- `Source { get; init; } -> SlotId` — Where `Incoming` is now.
-- `Worn { get; init; } -> ItemInstanceRef` — The item the slot holds now (with its kiln.items stamp), or none.
-
-## GearLayoutStatus `0.2.34` — How an `Items.EquipLayout` ended.
-enum: Done, NoChange, Simulated, Canceled, Stale, Refused, CommitRolledBack, Dropped, Indeterminate, Unavailable, Unsupported `0.2.35`
-
-## GearRarityChangedEvent `0.2.12` — An item's rarity changed (its enhancement slots): see `GearEvent`.
-- `From { get; } -> ItemRarity` — The rarity before.
-- `To { get; } -> ItemRarity` — The rarity now.

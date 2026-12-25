@@ -44,9 +44,9 @@
     }
   },
   "declared": {
-    "symbols": 1467,
-    "constants": 1535,
-    "features": 349
+    "symbols": 1472,
+    "constants": 1544,
+    "features": 350
   },
   "features": {
     "abilities.attributes": true,
@@ -145,6 +145,7 @@
     "events.observe_marks": true,
     "events.pickup": true,
     "events.thread_report": true,
+    "fishing.catch_count": true,
     "gamedata.balance_resident": true,
     "gamedata.buff_lookup": true,
     "gamedata.perk_map_free": true,
@@ -643,6 +644,10 @@
     "events/PickupInRangeItem": "0x1a0021",
     "events/PickupToInventory": "0x1a0390",
     "events/PlayerMaskTest": "0x64dcb3",
+    "fishing/WaitForLootFish": "0x158150",
+    "fishing/WaitForLootFishAddItemCall": "0x15834d",
+    "fishing/WaitForLootFishCleanup": "0x158382",
+    "fishing/WaitForLootFishCommit": "0x158360",
     "gamedata/DestroyTemplateStorage": "0x5fd2c0",
     "gamedata/GetBuffType": "0x944ff0",
     "gamedata/LoadBalancingTable": "0x978b10",
@@ -1730,6 +1735,15 @@
     "events/pickup.receiver_arg": "0x38",
     "events/pickup.source_item": "0x8",
     "events/storage.players_mask": "0x7ddc0a",
+    "fishing/additem.count_sp": "0x28",
+    "fishing/additem.err_sp": "0x58",
+    "fishing/additem.item_sp": "0x20",
+    "fishing/additem.rem_sp": "0x60",
+    "fishing/ctx.transition": "0x38",
+    "fishing/iter.items": "0x1d8",
+    "fishing/iter.network": "0xa0",
+    "fishing/iter.server": "0x130",
+    "fishing/network.item": "0x38",
     "gamedata/balancereg.table": "0x20",
     "gamedata/buffreg.collection": "0x20",
     "gamedata/perkmap.bits": "0x8",
@@ -4141,6 +4155,32 @@
       },
       "features": {
         "world.entity_incarnation": "static"
+      }
+    },
+    "fishing": {
+      "level": "static",
+      "date": "2026-12-25",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@fishing/WaitForLootFish.reads": "static",
+        "fishing/WaitForLootFish": "static",
+        "fishing/WaitForLootFishAddItemCall": "static",
+        "fishing/WaitForLootFishCleanup": "static",
+        "fishing/WaitForLootFishCommit": "static"
+      },
+      "constants": {
+        "fishing/additem.count_sp": "static",
+        "fishing/additem.err_sp": "static",
+        "fishing/additem.item_sp": "static",
+        "fishing/additem.rem_sp": "static",
+        "fishing/ctx.transition": "static",
+        "fishing/iter.items": "static",
+        "fishing/iter.network": "static",
+        "fishing/iter.server": "static",
+        "fishing/network.item": "static"
+      },
+      "features": {
+        "fishing.catch_count": "static"
       }
     },
     "gamedata": {

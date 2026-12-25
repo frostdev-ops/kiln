@@ -551,3 +551,18 @@ enum: Disabled, Rare, Normal, Often
 - `Index { get; } -> int` — The element's index in its list.
 - `Item { get; set; } -> Registry.RegistryId` — The item.
 - `Weight { get; set; } -> double` — The weight of the entry in a group that picks one.
+
+## Registry.DropEntryCount `1.0.0` — How many of the item the entry gives: a number from min to max.
+- `Max { get; set; } -> int` — The most the entry gives.
+- `Min { get; set; } -> int` — The fewest the entry gives.
+
+## Registry.DropTableEntry `1.0.0` — An entry of the drops registry.
+- `DisplayName { get; } -> string` — The name players see for this entry, never null or empty (since 0.2.0-dev.32): the name of the template the table is...
+- `DisplayNameSource { get; } -> DisplayNameSource` — Where `DropTableEntry.DisplayName` comes from.
+- `Entries { get; } -> Registry.RegistryEntryList<Registry.DropEntry>` — The table's stacks in walk order (root group first, then its groups), then the stacks mods append, in the order they...
+- `Id { get; } -> Registry.RegistryId` — The entry's Kiln id (game:\<stable name> or \<mod id>:\<name>).
+- `Registry { get; } -> string` — The registry's name.
+
+## Registry.FishingBiteAttempts `1.0.0` — How many nibbles occur before the fish commits to biting.
+- `Max { get; set; } -> int` — Maximum bite attempts before a hook.
+- `Min { get; set; } -> int` — Minimum bite attempts before a hook.
