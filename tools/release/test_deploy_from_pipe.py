@@ -17,7 +17,7 @@ NOTE = '#!/bin/sh\necho "{name} $PWD $*" >> "$STUB_LOG"\n{more}\n'
 
 
 class DeployFromPipe(unittest.TestCase):
-    def deploy(self, *args, build_from="", pipe_ends=0):
+    def deploy(self, *args, build_from="", pipe_ends=0, out="", note=""):
         tmp = tempfile.TemporaryDirectory(prefix="kiln-deploy-pipe-")
         self.addCleanup(tmp.cleanup)
         root = Path(tmp.name).resolve()
@@ -36,7 +36,9 @@ class DeployFromPipe(unittest.TestCase):
         if build_from != "pipe" or "--no-build" in args:
             (self.out / "shroudforge-build/shroudforge").mkdir(parents=True)
         env = {k: v for k, v in os.environ.items() if k != "KILN_BUILD_FROM"}
-        env.update(KILN_OUT=str(self.out), STUB_LOG=str(root / "log"))
+        if note:
+            (self.out / ".pipe-get.json").write_text(note)
+        env.update(KILN_OUT=out or str(self.out), STUB_LOG=str(root / "log"))
         if build_from:
             env["KILN_BUILD_FROM"] = build_from
         done = subprocess.run(["bash", str(self.repo / "tools/deploy-server.sh"), str(root / "server"), *args], env=env, capture_output=True, text=True, cwd=root)
@@ -48,6 +50,17 @@ class DeployFromPipe(unittest.TestCase):
         done, said = self.deploy(build_from="pipe")
         self.assertEqual([f"tools/pipe/pipe {self.repo} get runtime --to {self.out}"], said, done.stderr)
         self.assertIn("incomplete ShroudForge component", done.stderr)  # it went on with what pipe brought
+
+    def test_a_folder_named_from_where_the_caller_stands(self):
+        done, said = self.deploy(build_from="pipe", out="build")
+        self.assertEqual([f"tools/pipe/pipe {self.repo} get runtime --to {self.out}"], said, done.stderr)
+        self.assertIn("incomplete ShroudForge component", done.stderr)
+
+    def test_what_a_cut_off_get_left_is_not_deployed(self):
+        for done_, refused in (("false", True), ("true", False)):
+            done, _ = self.deploy("--no-build", note=f'{{\n "schema": 1,\n "done": {done_},\n "files": []\n}}\n')
+            self.assertEqual(refused, "of two builds" in done.stderr, done.stderr)
+            self.assertEqual(refused, "incomplete ShroudForge" not in done.stderr, done.stderr)
 
     def test_with_the_loader_samples(self):
         done, said = self.deploy("--loader-samples", build_from="pipe")

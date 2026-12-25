@@ -70,7 +70,7 @@ out=${KILN_OUT:-$repo/native/build}
 export KILN_OUT=$out
 warn() { echo "deploy: WARNING: $*" >&2; }
 if ((build)) && [[ ${KILN_BUILD_FROM:-} == pipe ]]; then
-  (cd "$repo" && tools/pipe/pipe get runtime --to "$out") || { echo "deploy: pipe get runtime failed (see above); without KILN_BUILD_FROM=pipe the build is made here" >&2; exit 1; }
+  (to=$(realpath -m -- "$out") && cd "$repo" && tools/pipe/pipe get runtime --to "$to") || { echo "deploy: pipe get runtime failed (see above); without KILN_BUILD_FROM=pipe the build is made here" >&2; exit 1; }
   if ((loader_samples)); then "$repo/mods/samples/build.sh" >/dev/null || warn "loader samples failed to build"; fi
 elif ((build)); then
   # Core targets must build; each service and mod builds on its own, so one broken service only drops
@@ -124,6 +124,9 @@ elif ((build)); then
   if ((loader_samples)); then "$repo/mods/samples/build.sh" >/dev/null || warn "loader samples failed to build"; fi
   # kiln-eml, the GPL-3 EML plugin (gpl/kiln-eml, docs/kiln/eml.md): into bin/plugins like Kiln's own plugins
   if [[ -x $repo/gpl/kiln-eml/build.sh ]]; then "$repo/gpl/kiln-eml/build.sh" || { echo "deploy: kiln-eml build failed" >&2; exit 1; }; fi
+fi
+if ((!build)) && grep -qs '"done": false' "$out/.pipe-get.json"; then
+  echo "deploy: a pipe get into $out was cut off, so what lies there is of two builds: start it again (KILN_BUILD_FROM=pipe, without --no-build)" >&2; exit 1
 fi
 sfb=$out/shroudforge-build/shroudforge
 if [[ -d $sfb ]]; then
