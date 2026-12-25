@@ -418,7 +418,8 @@ std::shared_ptr<const registry::Schema> registry_live_schema() {
 }
 std::vector<RegistrySection> g_staged;  // the sections of the last application
 void registry_live_apply(const std::vector<RegistrySection>& sections, const registry::Schema*) { g_staged = sections; }
-void registry_live_publish() {}
+size_t g_publishes = 0;
+void registry_live_publish() { ++g_publishes; }
 void registry_live_world_begin(uint32_t, bool) {}
 void registry_live_world_stop() {}
 void drops_table_loaded(const Entry&) {}

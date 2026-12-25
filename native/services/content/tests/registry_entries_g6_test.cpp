@@ -810,7 +810,7 @@ void one_adoption_same_world() {
 }
 
 // What does not wait for the packs: a partial base (its adoption may read the whole base, never under the packs' lock) and a definition
-// that names an entry not adopted yet.
+// that names an entry not adopted yet. And a joined world nobody may see yet (content.cpp ready_now).
 void adoption_that_does_not_wait() {
     world();
     size_t adoptions = 0;
@@ -840,6 +840,10 @@ void adoption_that_does_not_wait() {
     Entry entry = *g_regs[KILN_CONTENT_ITEMS].get(SWORD);
     registry_live_initialize_entry(KILN_CONTENT_ITEMS, entry, "x:new", json{{"ability", "x:cast"}}, &why, &g_regs[KILN_CONTENT_ITEMS].schema);
     g6(adoptions == 2 && !g.adopt_due && !names_unknown_entry(json{{"ability", "x:cast"}}), "a definition naming one adopts first: " + why);
+    g_ready_waits.store(true);
+    g6(registry_live_status().world == 0 && !registry_live_build_report(), "a joined world that waits for its callbacks is none yet for the host");
+    g_ready_waits.store(false);
+    g6(registry_live_status().world != 0, "and is one after them");
     registry_live_world_stop();
     g_stage_extra = nullptr;
 }

@@ -8040,6 +8040,7 @@ void registry_live_discard(uint64_t ticket) {
 }
 
 bool registry_live_build_report() {
+    if (content_held()) return false;  // never ahead of the load's own report, which waits for ready_now (the change's stays owed)
     return build_report_sliced(true, kTriggerReportOwed, 0, {});
 }
 
@@ -8130,7 +8131,7 @@ void registry_live_world_stop() {
 }
 RegistryLiveStatus registry_live_status() {
     std::lock_guard lock(store_mutex());
-    RegistryLiveStatus status; status.world = g.world; status.world_kind = g.world_kind;
+    RegistryLiveStatus status; status.world = content_held() ? 0 : g.world; status.world_kind = g.world_kind;  // held: not ready yet
     for (const auto& [h, c] : g.changes) { if (!c.order) ++status.drafts; else if (!inactive_now(c)) ++status.active; }
     return status;
 }

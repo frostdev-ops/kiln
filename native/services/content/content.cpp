@@ -132,9 +132,6 @@ struct ReadySub {
     KilnContentReadyFn fn;
     void* user;
     bool pending;
-    bool held = false;        // a spread round's callback asked for another step (kiln.internal.content.ready hold())
-    uint64_t generation = 0;  // what its round passes it
-    uint32_t reason = 0;
 };
 std::mutex g_sub_mu;
 std::vector<ReadySub> g_subs;
@@ -360,11 +357,11 @@ void try_ready(uint64_t step, uint32_t kind, uintptr_t world) {
                  mbi.Type == MEM_PRIVATE ? "MEM_PRIVATE" : mbi.Type == MEM_IMAGE ? "MEM_IMAGE" : "MEM_MAPPED", mbi.BaseAddress,
                  mbi.RegionSize / 1048576.0, mbi.AllocationBase);
     }
+    g_ready_waits.store(kind == KILN_WORLD_CLIENT);  // join-steps-3336: a joined player's world, until ready_now
     registry_live_world_begin(kind, true);  // join-steps-3336: the packs' application adopts the front-ends' definitions, once
     apply_packs(false);
-    g_ready_spreading.store(kind == KILN_WORLD_CLIENT);  // join-steps-3336: a joined player's world (spread_ready)
     g_ready.store(true);
-    set_detail(kind == KILN_WORLD_CLIENT ? "running the mods' content-ready handlers" : "ready");
+    set_detail("ready");
     log_timing("load timing, world load", timing_report(true));
     LOGI("store lock at world load: %s", lock_report(true).c_str());
     // <kiln>/data/content/dump-on-start: write the registries once the packs are applied (for modders).
@@ -434,11 +431,7 @@ void world_reset(bool revert, const char* why) {
         w = g_world.exchange(0);
         was_ready = g_ready.exchange(false);
     }
-    if (g_ready_spreading.exchange(false)) LOGI("the %s world went away before its content-ready callbacks were done", kind_name(g_kind.load()));
-    {
-        std::lock_guard lock(g_sub_mu);
-        for (ReadySub& s : g_subs) s.held = false;  // the next world's round starts from the beginning
-    }
+    if (g_ready_waits.exchange(false)) LOGI("the %s world went away before its content-ready callbacks ran", kind_name(g_kind.load()));
     nc_world_stopping(w);
     refs_reset();
     uint32_t n = 0;
@@ -538,7 +531,7 @@ bool pack_scan_changed() {
 int64_t pre_now_us() {
     return std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
-// The clock of a spread load's steps (spread_ready); join_steps_test.cpp replaces it.
+// The clock of a joined world's ready step (kReadyStepUs); join_steps_test.cpp replaces it.
 [[maybe_unused]] int64_t (*g_step_now_us)() = &pre_now_us;
 // The core's kiln.internal.tickstats.host (the services' view resolves it since 0.2.0-dev.32.25), found at the first
 // slow part. The core keeps the step's slowest note, Kiln.Host's or this one.
@@ -563,94 +556,22 @@ kc::pre_parts::Part g_part_world{"kiln.content: world change"}, g_part_ready{"ki
 kc::pre_parts::Part g_part_gamedata{"kiln.content: kiln.gamedata step"};
 #endif
 
-// ---- a joined world's content-ready callbacks, over several steps ----
+// ---- a joined world's content-ready callbacks, one step after its ready check ----
 // The server sends a joined player the world while Kiln's first step of it runs. The game reads no message in that step, and its
 // 1 MiB store of received ones fills after 1.2 to 1.6 s and drops them (report KR-ZK2Q: one step of 2,233 ms). So in a CLIENT world
-// the callbacks go out one after another while a step has time, the rest at later steps (a subscriber may also hold() its own turn:
-// Kiln.Content runs the mods' OnReady handlers one by one). A SERVER world is never spread: the docs promise the packs and OnReady
+// whose ready check took this long, the callbacks (the mods' OnReady) run in the next step, all of them, in their order. They are not
+// spread further: a mod's posted work, ticks and messages would run between two mods' handlers. Until they run nobody sees the world
+// as ready: content_held() (status() and the table calls), registry_live_status() (the host's WorldLoad pass, which comes after OnReady)
+// and the packs' registry report (packs.cpp leaves it to ready_now). A SERVER world never waits: the docs promise the packs and OnReady
 // are done before the game reads the save and before anybody joins, and items hang on it.
-constexpr int64_t kStepBudgetUs = 100'000;
-struct ReadyTurn {
-    bool calling = false;  // this thread is inside a callback of a spread round
-    int64_t started = 0;  // this step's share began (g_step_now_us)
-    bool again = false;   // the callback goes on where it held
-    bool hold = false;    // the callback asks for the next step
-};
-thread_local ReadyTurn t_turn;
-bool step_spent() { return g_step_now_us() - t_turn.started >= kStepBudgetUs; }
-
-// The next callback with work: a held one first (its round finishes before another starts), else the first pending one.
-bool next_ready(ReadySub* out, bool* again) {
-    std::lock_guard lock(g_sub_mu);
-    for (ReadySub& s : g_subs)
-        if (s.held) {
-            s.held = false;
-            *out = s, *again = true;
-            return true;
-        }
-    for (ReadySub& s : g_subs)
-        if (s.pending) {
-            s.pending = false;
-            s.generation = g_generation.load(), s.reason = g_pending_reason;
-            *out = s, *again = false;
-            return true;
-        }
-    return false;
+constexpr int64_t kReadyStepUs = 100'000;
+void ready_now() {
+    if (g_ready_waits.exchange(false)) registry_live_publish();
+    deliver_ready();
 }
-void drop_ready(KilnHandle handle) {
-    std::lock_guard lock(g_sub_mu);
-    std::erase_if(g_subs, [&](const ReadySub& x) { return x.handle == handle; });
-}
-
-// One step's share of the round, from `started`: the step ends after a callback that used its time. Once no callback is left, the
-// world is ready for everyone.
-void spread_ready(int64_t started) {
-    t_turn.started = started;
-    while (!step_spent()) {
-        ReadySub s{};
-        bool again = false;
-        if (!next_ready(&s, &again)) {
-            g_ready_spreading.store(false);
-            set_detail("ready");
-            LOGI("content-ready callbacks done: the %s world is ready", kind_name(g_kind.load()));
-            return;
-        }
-        // a mod that went between two steps: its code may be gone with it (probe_owners would only say so up to 25 steps later)
-        if (s.owner && s.owner != g_owner && g_api->post_world(s.owner, g_kind.load(), &noop, nullptr) == KILN_ERR_REVOKED) {
-            drop_ready(s.handle);
-            continue;
-        }
-        t_turn.again = again, t_turn.hold = false;
-        unsigned long code = 0;
-        t_turn.calling = true;
-        g_ready_calling.store(true);
-        const bool ok = call_ready(s.fn, s.generation, s.reason, s.user, &code);
-        g_ready_calling.store(false);
-        t_turn.calling = false;
-        if (!ok) {
-            LOGE("a ready callback (%s) faulted (0x%08lx); removed", owner_label(s.owner).c_str(), code);
-            drop_ready(s.handle);
-        } else if (t_turn.hold) {
-            std::lock_guard lock(g_sub_mu);
-            for (ReadySub& x : g_subs)
-                if (x.handle == s.handle) x.held = true;
-            return;
-        }
-        if (!g_ready.load()) return;  // the world went away inside the callback
-    }
-}
-
-// kiln.internal.content.ready v1 (content.h)
-uint8_t KILN_CALL ready_spreading() { return g_ready_spreading.load() ? 1 : 0; }
-uint8_t KILN_CALL ready_continuing() { return t_turn.calling && t_turn.again ? 1 : 0; }
-uint8_t KILN_CALL ready_out_of_time() { return t_turn.calling && step_spent() ? 1 : 0; }
-void KILN_CALL ready_hold() {
-    if (t_turn.calling) t_turn.hold = true;
-}
-const KilnContentReadyStep kReadyStep{{sizeof(KilnContentReadyStep), 1}, &ready_spreading, &ready_continuing, &ready_out_of_time, &ready_hold};
 
 void pre(const KilnTickInfo* tick, uint32_t kind, uintptr_t world) {
-    const int64_t started = g_step_now_us();  // a joined world's first share of callbacks counts the ready check's time
+    const int64_t started = g_step_now_us();
 #if KC_GAMEDATA
     // Kiln's Pre of this world on its own thread: no program of it runs, so kiln.gamedata may grow its perk id map here
     // (the clones' registration, the ready callbacks' placeholders and definitions; gamedata_clones.cpp "perk room")
@@ -670,12 +591,12 @@ void pre(const KilnTickInfo* tick, uint32_t kind, uintptr_t world) {
     if (!g_ready.load()) {
         if ((tick->step & 3) == 0) try_ready(tick->step, kind, world);
         laps.lap(g_part_ready);
-        if (g_ready.load()) g_ready_spreading.load() ? spread_ready(started) : deliver_ready();
+        if (g_ready.load() && (!g_ready_waits.load() || g_step_now_us() - started < kReadyStepUs)) ready_now();
         laps.lap(g_part_callbacks);
         return;
     }
-    if (g_ready_spreading.load()) {  // the joined world's callbacks go on: nothing else of the world runs before they are done
-        spread_ready(g_step_now_us());
+    if (g_ready_waits.load()) {  // the joined world's callbacks: before anything else of its step
+        ready_now();
         laps.lap(g_part_callbacks);
         return;
     }
@@ -845,7 +766,7 @@ void on_acquire_after(gf::content::defaultInventoryAcquire::AfterEvent& ev) {
 bool tick() { return g_api->on_world_thread(g_kind.load()); }
 std::string str(KilnStr s) { return s.ptr && s.len ? std::string(s.ptr, s.len) : std::string(); }
 
-// The registries for this caller: loaded, and not held back while a joined world's ready callbacks still go out (content.h).
+// The registries for a caller: loaded, and not held back until a joined world's ready callbacks run (content.h).
 bool open() { return g_ready.load() && !content_held(); }
 
 KilnResult common(uint32_t kind) {
@@ -1834,10 +1755,6 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
              E.reflection ? "on" : "off");
         return api->register_service(owner, KilnStr{KILN_CONTENT_SERVICE, std::strlen(KILN_CONTENT_SERVICE)}, &kTable);
     }
-    // join-steps-3336: how Kiln.Content spreads the mods' OnReady handlers over a joined world's steps (content.h)
-    if (KilnResult rc = api->register_service(owner, KilnStr{kKilnContentReadyStepName, std::strlen(kKilnContentReadyStepName)}, &kReadyStep);
-        rc != KILN_OK)
-        LOGW("%s could not be registered (rc %d): a joined world's content-ready handlers run in one step", kKilnContentReadyStepName, rc);
     kc::pre_parts::install(&kPreHooks);  // the Pres (this file's and newcontent.cpp's) time their parts from here on
     KilnHandle h = 0;
     if (KilnResult rc = api->subscribe_tick(owner, KILN_TICK_PRE, &on_pre, nullptr, &h); rc != KILN_OK) return rc;

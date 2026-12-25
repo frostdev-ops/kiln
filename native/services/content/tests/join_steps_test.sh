@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
-# kiln.content: a joined world's load goes over several steps, a server world's never does (join_steps_test.cpp: content.cpp's
-# Pre over packreload_test.cpp's fake game, a made-up clock), on the host.
+# kiln.content: a joined world's content-ready callbacks wait one step after a long ready check, a server world's never do
+# (join_steps_test.cpp: content.cpp's Pre over packreload_test.cpp's fake game, a made-up clock), on the host.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 : "${KILN_OUT:?set KILN_OUT to the build directory}"

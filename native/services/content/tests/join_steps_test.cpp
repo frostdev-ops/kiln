@@ -1,15 +1,14 @@
 // SPDX-License-Identifier: MIT
 // kiln.content, host test: entering a joined world must not hold the game's main thread for seconds in one Kiln step
 // (report KR-ZK2Q: one Pre of 2,233 ms; the game reads no message meanwhile and its 1 MiB store overflows). content.cpp's
-// real pre() over packreload_test.cpp's fake game, with a made-up clock: the cases count parts per step, never time.
-//  - a joined player's (CLIENT) world: the ready check and the packs in one step, then one heavy content-ready callback per
-//    step; "ready" (status, every table call) is true inside the callbacks and, for everyone else, only after the last one
-//  - cheap callbacks keep to the first step: a small mod list starts no slower
-//  - a SERVER world (a dedicated server and a hosted world) is never spread: the docs promise that OnReady and the data
-//    packs are done before the game reads the save and before anybody joins, and items hang on it (Content.cs, content.md,
-//    gamedata.md)
-//  - a world that stops between two steps gets nothing more; the next one calls every callback once again
-//  - a subscriber gone (unsubscribed, or its owner revoked) between two steps is not called
+// real pre() over packreload_test.cpp's fake game, with a made-up clock.
+//  - a joined player's (CLIENT) world whose ready check took long: its content-ready callbacks run in the next step, all of them in
+//    their order; between the two nobody sees the world as ready (status, every table call, the registry's report)
+//  - a quick ready check: everything in its step, as before: a small mod list starts no slower
+//  - a SERVER world (a dedicated server and a hosted world) never waits: the docs promise that OnReady and the data packs are
+//    done before the game reads the save and before anybody joins, and items hang on it (Content.cs, content.md, gamedata.md)
+//  - a world that stops, or is replaced by a server world, between the two steps: no callback for it; the next one calls every one once
+//  - a subscriber gone or come between the two steps: not called, called once
 #define KILN_JOIN_STEPS_TEST
 #include "packreload_test.cpp"
 
@@ -65,8 +64,6 @@ void KILN_CALL on_ready_cb(uint64_t generation, uint32_t reason, void* user) {
     g_us += s->cost;
 }
 
-KilnOwner g_revoked = 0;
-KilnResult KILN_CALL post_world_revoking(KilnOwner o, uint32_t, KilnTaskFn, void*) { return o == g_revoked ? KILN_ERR_REVOKED : KILN_OK; }
 uintptr_t KILN_CALL singleton(uintptr_t, KilnStr name) {
     return std::string(name.ptr, name.len) == "g38_items::ItemRegistry" ? 0x7000 : 0;
 }
@@ -110,7 +107,7 @@ void reset_case(uint32_t kind, std::vector<Sub>& subs) {
         g_subs.clear();
     }
     g_calls.clear();
-    g_pres = 0, g_us = 0, g_revoked = 0, g_case_kind = kind;
+    g_pres = 0, g_us = 0, g_case_kind = kind;
     g_last_item_count = 0, g_stable = 0, g_first_step = 0;
     for (Sub& s : subs) t_subscribe_ready(s.owner, &on_ready_cb, &s, &s.handle);
 }
@@ -119,154 +116,122 @@ std::string order() {
     for (const Call& c : g_calls) s += c.who + "@" + std::to_string(c.step) + " ";
     return s;
 }
-
-void joined_world_spreads() {
-    std::printf("joined world: one heavy part per step\n");
-    std::vector<Sub> subs{{"a", kHeavyUs}, {"b", kHeavyUs}, {"c", kHeavyUs}};
-    reset_case(KILN_WORLD_CLIENT, subs);
-    until_built();
-    const uint32_t built = g_pres;
-    check(g_calls.empty(), "the step of the ready check calls no callback: " + order());
-    check(!status_ready() && t_count(KILN_CONTENT_ITEMS) == 0, "not ready for anyone before the callbacks ran");
-    for (int i = 0; i < 6; ++i) {
-        const size_t before = g_calls.size();
-        one_step();
-        check(g_calls.size() - before <= 1, "at most one heavy callback in a step");
-        if (g_calls.size() < 3) check(!status_ready() && !worker_sees_them(), "not ready between two callbacks, on any thread");
+// Every callback `names`, in that order, in the step made last, with the registries ready for it and for a thread it waits for.
+void all_in_this_step(size_t from, const std::string& names, const char* text) {
+    std::string got;
+    bool here = true, sees = true;
+    for (size_t i = from; i < g_calls.size(); ++i) {
+        const Call& c = g_calls[i];
+        got += c.who, here = here && c.step == g_pres, sees = sees && c.ready && c.count == 1 && c.worker;
     }
-    check(g_calls.size() == 3 && g_calls[0].who == "a" && g_calls[1].who == "b" && g_calls[2].who == "c" &&
-              g_calls[0].step > built && g_calls[1].step == g_calls[0].step + 1 && g_calls[2].step == g_calls[1].step + 1,
-          "each in its own step, in subscription order: " + order());
-    for (const Call& c : g_calls) {
-        check(c.ready && c.count == 1, "the callback sees the registries as ready (" + c.who + ")");
-        check(c.worker, "and so does a thread it waits for (" + c.who + ")");
-    }
-    check(status_ready() && t_count(KILN_CONTENT_ITEMS) == 1, "ready for everyone after the last one");
+    check(got == names && here, std::string(text) + ": " + order());
+    check(sees, std::string(text) + ": each sees the registries as ready, and so does a thread it waits for");
+}
+bool nobody_sees_it() {
+    return !status_ready() && t_count(KILN_CONTENT_ITEMS) == 0 && t_field_count(KILN_CONTENT_ITEMS) == 0 && !worker_sees_them() &&
+           t_reload_packs() == KILN_ERR_UNAVAILABLE;
 }
 
-void cheap_callbacks_start_as_before() {
-    std::printf("joined world: cheap parts stay in one step\n");
-    g_build_us = 30'000;
-    std::vector<Sub> subs{{"a", kLightUs}, {"b", kLightUs}};
+void joined_world_waits_a_step() {
+    std::printf("joined world: the callbacks run in the step after a long ready check\n");
+    std::vector<Sub> subs{{"a", kHeavyUs}, {"b", kHeavyUs}, {"c", kHeavyUs}};
     reset_case(KILN_WORLD_CLIENT, subs);
+    const size_t published = g_publishes;
     until_built();
-    check(g_calls.size() == 2 && g_calls[0].step == g_pres && g_calls[1].step == g_pres, "both in the step of the ready check: " + order());
-    check(status_ready(), "and ready at once");
+    check(g_calls.empty(), "the step of the ready check calls no callback: " + order());
+    check(nobody_sees_it(), "between the two steps nobody sees the world as ready, on any thread");
+    check(g_publishes == published, "nor is the registry's report of the load out");
+    one_step();
+    all_in_this_step(0, "abc", "all of them in the next step, in subscription order");
+    check(g_publishes == published + 1, "the registry's report went out in that step, once");
+    check(status_ready() && worker_sees_them(), "and the world is ready for everyone");
+    for (int i = 0; i < 6; ++i) one_step();
+    check(g_calls.size() == 3, "nothing is called twice: " + order());
+}
+
+void quick_ready_check_starts_as_before() {
+    std::printf("joined world: a quick ready check calls them at once\n");
+    g_build_us = 30'000;
+    std::vector<Sub> subs{{"a", kHeavyUs}, {"b", kHeavyUs}};
+    reset_case(KILN_WORLD_CLIENT, subs);
+    const size_t published = g_publishes;
+    until_built();
+    all_in_this_step(0, "ab", "in the step of the ready check");
+    check(status_ready() && g_publishes == published + 1, "and ready at once, the report out once");
     g_build_us = 1'400'000;
 }
 
-void server_world_is_never_spread() {
+void server_world_never_waits() {
     std::printf("server world (dedicated and hosted): everything in the first step\n");
     std::vector<Sub> subs{{"a", kHeavyUs}, {"b", kHeavyUs}, {"c", kHeavyUs}};
     reset_case(KILN_WORLD_SERVER, subs);
+    const size_t published = g_publishes;
     until_built();
-    check(g_calls.size() == 3 && g_calls[0].step == g_pres && g_calls[2].step == g_pres,
-          "every callback in the step that built the registries, before the game reads the save: " + order());
-    check(status_ready(), "ready in that step");
+    all_in_this_step(0, "abc", "in the step that built the registries, before the game reads the save");
+    check(status_ready() && g_publishes == published + 1, "ready in that step, the report out once");
 }
 
-// The promise does not hang on which world ticked first: a server world is never spread. Had a hosted start ever built from its client
-// world first (the game has not been seen to), that round would be dropped and the server world would call everything in its own step.
+// The promise does not hang on which world ticked first: had a hosted start ever built from its client world first (the game has not been
+// seen to), the server world drops that one's wait and makes a whole load of its own in one step.
 void server_world_after_a_client_one() {
-    std::printf("a server world after a client world's round: everything in its own first step\n");
+    std::printf("a server world while a client world waits: everything in the server world's own first step\n");
     std::vector<Sub> subs{{"a", kHeavyUs}, {"b", kHeavyUs}, {"c", kHeavyUs}};
     reset_case(KILN_WORLD_CLIENT, subs);
     until_built();
-    one_step();
-    check(g_calls.size() == 1, "one callback ran for the client world: " + order());
+    check(g_calls.empty(), "the client world waits: " + order());
     g_case_kind = KILN_WORLD_SERVER;
     g_last_item_count = 0, g_stable = 0;
     until_built();
-    std::string names;
-    bool in_one = g_calls.size() == 4;
-    for (size_t i = 1; i < g_calls.size(); ++i) names += g_calls[i].who, in_one = in_one && g_calls[i].step == g_pres;
-    check(names == "abc" && in_one, "every callback in the step that built the server world's registries: " + order());
+    all_in_this_step(0, "abc", "in the step that built the server world's registries, none for the client world");
     check(status_ready(), "ready in that step");
 }
 
-void world_stops_between_steps() {
-    std::printf("joined world: it stops between two callbacks\n");
+void world_stops_between_the_steps() {
+    std::printf("joined world: it stops while the callbacks wait\n");
     std::vector<Sub> subs{{"a", kHeavyUs}, {"b", kHeavyUs}, {"c", kHeavyUs}};
     reset_case(KILN_WORLD_CLIENT, subs);
     until_built();
-    one_step();
-    check(g_calls.size() == 1, "one callback ran: " + order());
     KilnWorldEvent ev{sizeof ev, KILN_WORLD_STOPPING, KILN_WORLD_CLIENT, 1, 0x5000};
     on_world_event(&ev, nullptr);
-    check(!status_ready() && g_world.load() == 0, "the world is gone");
+    check(!status_ready() && g_world.load() == 0 && !content_held(), "the world is gone, and nothing of its wait is left");
     // no step of the ended world calls anything: the next world's ready check comes first
     g_last_item_count = 0, g_stable = 0;
-    const size_t after_stop = g_calls.size();
     one_step();
-    check(g_calls.size() == after_stop, "nothing runs into the ended world: " + order());
+    check(g_calls.empty(), "nothing runs into the ended world: " + order());
     until_built();
-    for (int i = 0; i < 6; ++i) one_step();
-    std::string names;
-    for (size_t i = after_stop; i < g_calls.size(); ++i) names += g_calls[i].who;
-    check(names == "abc", "the next world calls every one once again, from the first: " + names);
+    check(g_calls.empty(), "the next world waits its own step: " + order());
+    one_step();
+    all_in_this_step(0, "abc", "the next world calls every one once");
 }
 
-void gone_between_steps() {
-    std::printf("joined world: a subscriber goes between two steps\n");
-    std::vector<Sub> subs{{"a", kHeavyUs}, {"b", kHeavyUs, 77}, {"c", kHeavyUs}, {"d", kHeavyUs}};
+void subscribers_between_the_steps() {
+    std::printf("joined world: a subscriber goes and one comes while the callbacks wait\n");
+    std::vector<Sub> subs{{"a", kHeavyUs}, {"b", kHeavyUs}, {"c", kHeavyUs}};
     reset_case(KILN_WORLD_CLIENT, subs);
     until_built();
+    t_unsubscribe_ready(subs[1].handle);
+    Sub late{"d", kHeavyUs};
+    t_subscribe_ready(0, &on_ready_cb, &late, &late.handle);
     one_step();
-    g_revoked = 77;                                // b's mod unloaded (its code is gone)
-    t_unsubscribe_ready(subs[2].handle);           // c took itself off
+    all_in_this_step(0, "acd", "the ones there now");
     for (int i = 0; i < 6; ++i) one_step();
-    std::string names;
-    for (const Call& c : g_calls) names += c.who;
-    check(names == "ad", "only the ones still there are called: " + names);
-    check(status_ready(), "and the world is ready after the last of them");
+    check(g_calls.size() == 3, "each once: " + order());
 }
 
-// A subscriber with several parts of its own (Kiln.Content's handlers): it holds its turn after each but the last.
-struct Parts {
-    int left = 0, done = 0;
-    std::vector<std::string> seen;  // "<generation>:<goes on>"
-};
-void KILN_CALL many_parts(uint64_t generation, uint32_t, void* user) {
-    auto* p = static_cast<Parts*>(user);
-    if (!kReadyStep.continuing()) p->done = 0;
-    p->seen.push_back(std::to_string(generation) + (kReadyStep.continuing() ? "+" : ""));
-    g_calls.push_back({g_pres, "parts", generation, 0, status_ready(), 0, false});
-    g_us += kHeavyUs;
-    if (++p->done < p->left) {
-        check(kReadyStep.out_of_time() != 0 && kReadyStep.spreading() != 0, "a heavy part used the step's time");
-        kReadyStep.hold();
-    }
-}
-
-void a_callback_holds_its_turn() {
-    std::printf("joined world: a callback goes on over several steps\n");
-    std::vector<Sub> subs{{"b", kHeavyUs}};
-    Parts parts{3};
+// The set of loaded mods changes while the callbacks wait (a mod loaded or reloaded): the load's callbacks first, then the packs again.
+void packs_change_between_the_steps() {
+    std::printf("joined world: the packs change while the callbacks wait\n");
+    std::vector<Sub> subs{{"a", kLightUs}, {"b", kLightUs}};
     reset_case(KILN_WORLD_CLIENT, subs);
-    {
-        std::lock_guard lock(g_sub_mu);
-        g_subs.clear();
-    }
-    KilnHandle h = 0;
-    t_subscribe_ready(0, &many_parts, &parts, &h);
-    t_subscribe_ready(0, &on_ready_cb, &subs[0], &subs[0].handle);
     until_built();
     const uint64_t first = generation();
+    g_filter_changed.store(true);
     one_step();
-    // the packs apply again between two of its parts (Content.ReloadPacks from a handler): the round finishes, then they run once more
-    apply_packs(true);
-    for (int i = 0; i < 10; ++i) {
-        const size_t before = g_calls.size();
-        one_step();
-        check(g_calls.size() - before <= 1, "one part in a step");
-    }
-    std::string got;
-    for (const std::string& x : parts.seen) got += x + " ";
-    const std::string g1 = std::to_string(first), g2 = std::to_string(first + 1);
-    check(got == g1 + " " + g1 + "+ " + g1 + "+ " + g2 + " " + g2 + "+ " + g2 + "+ ", "each part once per generation, the first round first: " + got);
-    // b had not run yet: one call, with the newest generation (a pending flag holds no history)
-    check(g_calls.size() == 7 && g_calls[6].who == "b" && g_calls[6].generation == first + 1, "the other subscriber after it, once: " + order());
-    check(status_ready() && !kReadyStep.spreading() && !kReadyStep.continuing() && !kReadyStep.out_of_time(), "ready, no round left");
+    all_in_this_step(0, "ab", "the load's callbacks");
+    one_step();
+    all_in_this_step(2, "ab", "then those of the packs applied again");
+    check(g_calls.size() == 4 && g_calls[0].generation == first && g_calls[0].reason == KILN_CONTENT_WORLD_LOADED &&
+              g_calls[2].generation == first + 1 && g_calls[2].reason == KILN_CONTENT_PACKS_RELOADED, "each with its own generation and reason");
 }
 
 }  // namespace
@@ -274,7 +239,6 @@ void a_callback_holds_its_turn() {
 int main() {
     setup();
     fake::api.singleton = &singleton;
-    fake::api.post_world = &post_world_revoking;
     fake::map_entries = 1;
     fake::registries_build = &items_registry;
     g_step_now_us = &test_now;
@@ -283,13 +247,13 @@ int main() {
     E.items_loading = 0x10, E.items_started = 0x11, E.items_map = 0x20;
     fake::mem[0x7000 + 0x10] = 0, fake::mem[0x7000 + 0x11] = 1;
     fake::write32(kWood, 10);
-    joined_world_spreads();
-    cheap_callbacks_start_as_before();
-    server_world_is_never_spread();
+    joined_world_waits_a_step();
+    quick_ready_check_starts_as_before();
+    server_world_never_waits();
     server_world_after_a_client_one();
-    world_stops_between_steps();
-    gone_between_steps();
-    a_callback_holds_its_turn();
+    world_stops_between_the_steps();
+    subscribers_between_the_steps();
+    packs_change_between_the_steps();
     if (failures) std::printf("join-steps-test: %d check(s) FAILED\n", failures);
     else std::printf("join-steps-test: all checks passed\n");
     return failures ? 1 : 0;

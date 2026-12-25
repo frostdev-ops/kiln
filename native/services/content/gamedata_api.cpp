@@ -85,7 +85,7 @@ bool gd_ready() { return g_ready.load(); }
 
 std::string status_json() {
     gjson j;
-    j["ready"] = g_ready.load() && !content_held();  // held: a joined world's content-ready callbacks still go out
+    j["ready"] = g_ready.load() && !content_held();  // held: a joined world's content-ready callbacks have not run
     {
         std::lock_guard lock(g_detail_mu);
         j["detail"] = g_detail;
