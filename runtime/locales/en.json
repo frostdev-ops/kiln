@@ -2261,6 +2261,10 @@
     "close": "Close",
     "tooltip": "{0}  ({1}/{2}, cost {3})",
     "paused": "The game is paused: this applies when you resume.",
+    "trimmed": {
+      "one": "Your skills now cost more than your skill points, so {count} skill level was given back. The rest stays as it is.",
+      "other": "Your skills now cost more than your skill points, so {count} skill levels were given back. The rest stays as it is."
+    },
     "effect": {
       "attribute": "attribute {0} +{1}/level",
       "buff": "buff {0}",

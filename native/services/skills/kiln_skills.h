@@ -76,7 +76,8 @@ typedef struct KilnSkillsStatus {
     char reason[160];          /* why something is off ("" when everything works) */
 } KilnSkillsStatus;
 
-/* One login-guard record: a player's saved tree had ids the tree does not know. */
+/* One login-guard record: what it took out of a joining player's saved tree (ids the tree does not know, nodes and levels its
+ * check would refuse, or that cost more than the player's points). A longer list goes on in the next record. */
 typedef struct KilnSkillsStrip {
     uint64_t seq;
     uint64_t step;        /* server-world step (0 when unknown) */
@@ -131,7 +132,8 @@ enum {
     KILN_SKILLS_SHADOW_RESET = 2,   /* a respec: the game's paid one (Reset hook) or shadow_reset (kiln.progression) */
     KILN_SKILLS_SHADOW_MIGRATE = 3, /* a shadow node's id found in UnlockedSkillNodes at join: moved into the table */
     KILN_SKILLS_SHADOW_SET = 4,     /* shadow_set */
-    KILN_SKILLS_SHADOW_LOGIN = 5,   /* the game's free reset at a join: its join check failed for the native tree */
+    KILN_SKILLS_SHADOW_LOGIN = 5,   /* a join: the game's free reset of the native tree, or the login guard took out the
+                                     * native node that held it (a tree that cost more than its points) */
 };
 
 typedef struct KilnSkillsShadowChange {
@@ -224,7 +226,8 @@ typedef struct KilnSkillsApi {
     KilnResult(KILN_CALL* tree)(uint32_t flags, char* buffer, size_t cap, size_t* out_len);
     /* Diagnostics, tick thread: `count` steps with the game's skill functions on a scratch node list. */
     KilnResult(KILN_CALL* simulate)(const KilnSkillsSimStep* steps, uint32_t count, KilnSkillsSimResult* out);
-    /* Login-guard records with seq > after_seq (a ring of the last 32). */
+    /* Login-guard records with seq > after_seq, oldest first (the last 256 are kept). KILN_ERR_BUFFER_TOO_SMALL: `out` holds
+     * the first `capacity` of them; ask again after the last one. */
     KilnResult(KILN_CALL* strips)(uint64_t after_seq, KilnSkillsStrip* out, uint32_t capacity, uint32_t* out_count);
     /* The resource Kiln serves (or would build now): `which` 0 = the expanded bytes, 1 = the game's own bytes, 2 = the copy
      * path with nothing added, 3 (kiln#236) = the tree this process's next world loads (a new build when definitions changed

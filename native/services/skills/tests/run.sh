@@ -17,6 +17,8 @@ KILN_OUT="$KILN_OUT" bash "$here/unlock_cost_test.sh"
 # links between game nodes (G6b) and kiln#236's edits of game nodes, mod sections, the save repair and the layout checks
 KILN_OUT="$KILN_OUT" bash "$here/tree_links_test.sh"
 KILN_OUT="$KILN_OUT" bash "$here/tree_edit_test.sh"
+# a tree over its points gives back a level at a time instead of the game's whole reset (trim_afford.h)
+KILN_OUT="$KILN_OUT" bash "$here/trim_afford_test.sh"
 # kiln#283: the SKILLS page's labels and node colours (look_logic.h, tree.cpp's "color") and their sigdb names
 KILN_OUT="$KILN_OUT" bash "$here/look_test.sh"
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined \

@@ -430,7 +430,17 @@ Blocks.Define("make-staff", new RecipeBlock
   warnings (`NewContent.Definitions`) and in kiln.log.
 
 ### A recipe players unlock (since 0.2.0-dev.33.28)
-A recipe is in every player's menu. With `Unlock = "knowledge:<name>"` (`"unlock"`) only a player who has that knowledge has it: the requirement
+By default (`Unlock = "always"`) a recipe follows the game's rule for recipes without a requirement: a player's menu lists it once their game
+counts one of its ingredients as known, which for most raw materials means having picked one up. Other choices:
+
+| `"unlock"` | The player's menu lists it |
+|---|---|
+| `"always"` (the default) | once their game knows one of the ingredients (see above) |
+| `"start"` (since 1.0) | from the start, whatever they have picked up |
+| `"knowledge:<name>"` | once they have that knowledge |
+| `"pickup:<item>"`, `"pickup:a,b"` (since 1.0) | once they have picked up that item, or any of them |
+
+With `Unlock = "knowledge:<name>"` (`"unlock"`) only a player who has that knowledge has it: the requirement
 the game's own recipes have, so the menu follows it the way it follows theirs. The knowledge is one the mod's `quests/*.json` declares under
 `"knowledge"`; give it with `Knowledge.Grant(player, "my-mod:horn_made")` or a quest's or a dialogue's action.
 
@@ -455,6 +465,12 @@ Blocks.Define("make-war-saddle", new RecipeBlock
   it opens the recipe for everyone.
 - `clients` is `mod` for a knowledge of the mod's own: every player's game builds the knowledge from the mod.
 - A name that no quests file declares is reported when content is ready: nobody gets that recipe.
+
+**Pickups (since 1.0).** `Unlock = "pickup:Material_T1_Stone"` (or `"pickup:Material_T1_Stone,Material_T1_Twigs"`; your own items by their
+block names too) lists the recipe for a player who has picked up one of those items at least once. It is the game's own record of what a
+character has found, so it counts items found before the mod was installed, and it stays after the item is gone from the bag. With several
+items the player's game looks for the one they have, a moment after the first pickup of it. An item of your own counts from the start of the
+game after the one that first registered it (Kiln writes the game's record for it at start).
 
 ### Ids of another loader (since 0.2.0-dev.30.5, mod API 0.2.14)
 An item or recipe takes its GUID from the mod id and the block's name. A mod that takes over items another loader made keeps that loader's GUID

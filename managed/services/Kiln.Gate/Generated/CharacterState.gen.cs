@@ -14,7 +14,7 @@ public static class CharacterState
     public static readonly global::Kiln.GateField<int> Experience = new("playerState", "experience");
     /// <summary>What the current level needs for the next one (0 until the game has set it). (read-only)</summary>
     public static readonly global::Kiln.GateField<int> ExperienceNeeded = new("playerState", "experienceNeeded");
-    /// <summary>Skill points available: the total less what the unlocked nodes cost (negative: over budget, the game resets the tree at the next login). (read-only)</summary>
+    /// <summary>Skill points available: the total less what the unlocked nodes cost (negative: over budget, the next join gives back the levels that are not paid for). (read-only)</summary>
     public static readonly global::Kiln.GateField<int> SkillPoints = new("playerState", "skillPoints");
     /// <summary>Skill points from the level and from skill-point knowledge. (read-only)</summary>
     public static readonly global::Kiln.GateField<int> SkillPointsTotal = new("playerState", "skillPointsTotal");

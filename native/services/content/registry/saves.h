@@ -14,8 +14,8 @@
 //   - the balance table: durability is recomputed for every copy at load keeping its share (docs/re/items.md "Max
 //     durability"); level cap, skill points, the experience curve, flame-level limits and build-zone sizes are read against
 //     saved characters and bases, and a saved altar's level indexes the build-zone list;
-//   - a skill node's cost (dev.32): the game's join check counts a character's unlocked nodes against their skill points and
-//     resets the whole tree, free, when they cost more (docs/re/abilities.md section 4);
+//   - a skill node's cost (dev.32): the game's join check counts a character's unlocked nodes against their skill points, and
+//     levels are given back when they cost more (docs/kiln/services/skills.md "A tree over its skill points");
 //   - the difficulty settings' bounds (dev.32): the game clamps a world's own (Custom) settings into them when it reads them at
 //     start (docs/re/settings.md section 8).
 // judge() says, per field, what an edit from `before` (the value without the registry: the game's, or an older path's) to

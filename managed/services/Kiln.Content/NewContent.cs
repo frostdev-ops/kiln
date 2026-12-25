@@ -163,7 +163,9 @@ public sealed record ItemDrop(string Table)
 public enum RecipeUnlock
 {
     /// <summary>No knowledge needed: the station lists it once the player knows one of its ingredients (the game's
-    /// rule for recipes without a requirement).</summary>
+    /// rule for recipes without a requirement). That is not "listed from the start": for most raw materials the game
+    /// counts an ingredient as known only after the player has picked it up (other items are known from the start). Use
+    /// <see cref="RecipeDefinition.UnlockedBy"/> <c>"start"</c> to list a recipe from the start.</summary>
     Always = 0,
 
     /// <summary>The base recipe's knowledge requirement (EMF observed that a copied requirement may keep the recipe
@@ -274,6 +276,27 @@ public sealed record RecipeDefinition
     /// <summary>How the recipe is unlocked in the crafting UI (default <see cref="RecipeUnlock.Always"/>).</summary>
     public RecipeUnlock Unlock { get; init; } = RecipeUnlock.Always;
 
+    /// <summary>What unlocks the recipe, said in words, in place of <see cref="Unlock"/> (leave that at
+    /// <see cref="RecipeUnlock.Always"/>). Sent as the definition's <c>"unlockedBy"</c>, the key a data pack's recipe uses:
+    /// <list type="bullet">
+    /// <item><c>"start"</c>: listed from the start, also before the player has picked anything up.</item>
+    /// <item><c>"knowledge:&lt;name&gt;"</c>: a player who has that knowledge: your mod's (<c>quests/*.json</c>), another mod's
+    /// (<c>"knowledge:other-mod:name"</c>) or any knowledge by its id (<c>"knowledge:0x…"</c>).</item>
+    /// <item><c>"pickup:&lt;item&gt;"</c>, or several as <c>"pickup:a,b,c"</c>: a player who has picked up one of those items at least
+    /// once (an item's name, <c>"0x…"</c> id or GUID, as for <see cref="Inputs"/>). With several, the player's game looks for the one
+    /// the player has, a moment after the first pickup of it.</item>
+    /// </list>
+    /// Only the crafting menu reads it. A player whose Kiln is older than 1.0 lists the recipe as <see cref="RecipeUnlock.Always"/>.
+    /// Null (the default): <see cref="Unlock"/> says. Since 1.0.</summary>
+    /// <example><code>
+    /// Content.Recipes.Register(new RecipeDefinition
+    /// {
+    ///     Guid = new("2b6a0f3d-5c11-4f0e-9a52-7d0c1e9b4a21"), Name = "MyMod_Flint_Axe", Station = "0xbddd74e6",
+    ///     UnlockedBy = "pickup:Material_T1_Stone", Inputs = [("Material_T1_Stone", 3)], Outputs = [("Tool_Axe_T1", 1)],
+    /// });
+    /// </code></example>
+    public string? UnlockedBy { get; init; }
+
     /// <summary>A recipe name (most recipes show their result's name). Null: none.</summary>
     public string? DisplayName { get; init; }
 
@@ -319,6 +342,11 @@ public sealed record ContentDefinition(ContentKind Kind, Guid Guid, uint Id, str
 
     /// <summary>The normalized definition (the data-pack form).</summary>
     public string? DefinitionJson { get; init; }
+
+    /// <summary>A recipe's <see cref="RecipeDefinition.UnlockedBy"/> words (<c>"unlockedBy"</c> of the definition); null for a
+    /// recipe without them, for an item, and while <see cref="DefinitionJson"/> is not given (right after Register). Since 1.0.</summary>
+    public string? UnlockedBy => Kind == ContentKind.Recipes && DefinitionJson is { } text && JsonNode.Parse(text)?["unlockedBy"] is JsonValue v
+                                 && v.TryGetValue(out string? words) ? words : null;
 
     /// <summary>The kind, the name, the id, the state and the worlds, for logs.</summary>
     public override string ToString() => $"{Kind} {Name} (0x{Id:x8}, {State}{(Worlds.Count > 0 ? " in " + string.Join("+", Worlds) : "")})";
@@ -512,6 +540,12 @@ public static unsafe class NewContent
         if (def.Duration is { } d) j["duration"] = d.TotalSeconds;
         if (def.Water is { } water) j["water"] = WaterOf(def, water);
         j["unlock"] = def.Unlock == RecipeUnlock.LikeBase ? "base" : "always";
+        if (def.UnlockedBy is { } by)
+        {
+            if (def.Unlock == RecipeUnlock.LikeBase)
+                throw new ArgumentException($"recipe {def.Name}: UnlockedBy says what unlocks it: leave Unlock at Always");
+            j["unlockedBy"] = by;
+        }
         if (def.DisplayName != null) j["displayName"] = def.DisplayName;
         (def.Fields as FieldValues)?.Require("recipes", $"recipe {def.Name}");
         if (def.Fields is { Count: > 0 }) j["fields"] = FieldsJson(def.Fields);

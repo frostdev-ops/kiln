@@ -7,6 +7,7 @@
 - `static CanSetZoomSteps { get; } -> bool` `0.2.41` — `Map.SetZoomSteps` works here (capability `map.zoom`).
 - `static CanvasesAvailable { get; } -> bool` `0.2.61` — Map canvases draw on this client and game version (capability `map.canvas`).
 - `static CanvasesUnavailableReason { get; } -> string` `0.2.61` — Why `Map.CanvasesAvailable` is false, in plain words; "" when it is true.
+- `static CanvasRotationAvailable { get; } -> bool` `1.0.0` — A map canvas can be turned (`MapCanvasView.Rotation`) on this client and game version (capability...
 - `static CenterOn(WorldPosition position, int? zoomStep = null, MapScreen screen = default(MapScreen)) -> Task<MapControlResult>` `0.2.39` — Centres the map that shows on `position` with the map's own focus, the one the game's map uses to show a marker: the...
 - `static Clicked -> Action<MapClick>?` — A click with any mouse button on the open map (on its visible part), on the game's main thread after the click.
 - `static Close() -> Task<MapControlResult>` `0.2.39` — Closes the map that shows now, with the game's own close: as if the player pressed Escape (the game's close sound...
@@ -100,13 +101,14 @@ enum: Left, Right, Middle, Back, Forward
 enum: Rectangle, Round
 
 ## MapCanvasStatus `1.0.0` — Whether a map canvas is drawn, and if not, why (`MapCanvas.Status`): the value a mod acts on.
-enum: Drawn, Unavailable, NoFrame, NotPlaying, ScreenCovered, Hidden, MapNotReady, Faulted, OffScreen, NotDrawPass, DrawLimit, NotMade, Disposed, ModUnloaded, Unknown
+enum: Drawn, Unavailable, NoFrame, NotPlaying, ScreenCovered, Hidden, MapNotReady, Faulted, OffScreen, NotDrawPass, DrawLimit, RotationUnavailable, NotMade, Disposed, ModUnloaded, Unknown
 
 ## MapCanvasView `0.2.61` — What a map canvas shows and where (`Map.DrawCanvas`, `MapCanvas.Update`).
 - `MapCanvasView(MapWorldBounds World, UiRect Clip, string DisplayName)`
 - `AllScreens { get; init; } -> bool` — Also drawn while a game screen is open over the HUD (inventory, map, menus).
 - `Clip { get; init; } -> UiRect` — Where on the HUD: top-left corner and size in the game's UI units (the space the game lays its HUD out in: 1920 x...
 - `DisplayName { get; init; } -> string` — The name for players and logs.
+- `Rotation { get; init; } -> double` `1.0.0` — The compass bearing at the top of the canvas, in degrees clockwise from north: 0 (the default) is north up, 90 puts...
 - `Shape { get; init; } -> MapCanvasShape` `1.0.0` — The outline the map is cut to: `MapCanvasShape.Rectangle` (the default) or `MapCanvasShape.Round`, the circle...
 - `ToUi(WorldPosition position) -> Vector2` — Where a world position shows on the HUD, in UI units (its height is ignored).
 - `ToUi(double x, double z) -> Vector2` — Where the world point (`x`, `z`) shows on the HUD, in UI units (north up: a larger z is higher, a smaller y).

@@ -12,3 +12,4 @@ Kiln.PiecePlacingEvent.Player.get -> Kiln.EntityId
 Kiln.PiecePlacingEvent.PlayerKey.get -> Kiln.EventEntityKey
 Kiln.PiecePlacingEvent.Position.get -> Kiln.WorldPosition
 Kiln.PiecePlacingEvent.Rotation.get -> System.Numerics.Quaternion
+Kiln.LootEvent.GameCollected.get -> bool

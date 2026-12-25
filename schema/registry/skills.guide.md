@@ -75,8 +75,9 @@ fields are `serverOnly` and read-only.
 
 ## Known limits
 
-- A character in a save whose unlocked nodes now cost more than their skill points gets the game's **free reset** of the whole
-  tree at their next join (the points come back; the nodes have to be unlocked again). Raising a cost warns
+- A character in a save whose unlocked nodes now cost more than their skill points **gives back levels** at their next join, one
+  at a time, until the rest is paid for ([how](../../services/skills.md#a-tree-over-its-skill-points-since-100); before Kiln
+  1.0.0 the game reset the whole tree). Raising a cost warns
   ([edits that change existing saves](README.md#edits-that-change-existing-saves)); lowering is safe.
 - `maxLevel` is read-only: a saved level above it would reset the tree at the next join.
 - An effect that is already running keeps the amount it started with until the next unlock or join; the skill screen's text does

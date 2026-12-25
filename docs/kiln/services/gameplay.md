@@ -402,7 +402,8 @@ The idle copied world (no player) creates and destroys nothing by itself (0 in 2
    animation, no open UI) and Claims tells the player; as the owner it opens. Then: can a stranger still move items
    out of a chest by inventory UI tricks without an accepted interaction (`inventory_actions` path)?
 5. **Pick up an item** lying in a zone / harvest a plant: `LootEvent` canceled, item stays; walking over auto-pickup
-   items (no interaction) is not refused (only `ItemPickupEvent`).
+   items (drops with no interaction offer) is not refused here (`ItemPickingUpEvent` is the one to cancel); loose drops the
+   game collects by itself (`LootEvent.GameCollected`) are.
 6. **Craft** at a workbench in a zone as a stranger: nothing crafted, materials kept; `CraftEvent` fields (operator =
    player, station = workbench); hand crafting outside zones: `ItemCraftedEvent` + `ItemPickupEvent`.
 7. **Fast travel** to a flame altar with a handler that cancels `TeleportEvent`: the player stays — does the client
@@ -442,7 +443,9 @@ Kiln.Gameplay follows [the API contract](../modding/contract.md). Server side on
 ## Walk-over pickups (since 0.2.0-dev.29)
 `ItemPickingUpEvent`: the game's walk-over pickup (an item it gives a player standing on it) is held at the entry of
 its range helper and posted in a later Pre; cancel it to keep the item on the ground for this sampled exposure, and
-`Decisions.ReevaluatePickup(drop, receiver)` to ask again. Interaction pickups stay `LootEvent`'s. Capability
+`Decisions.ReevaluatePickup(drop, receiver)` to ask again. Only drops with no interaction offer come this way. Tree and
+rock drops carry one: the game collects those through the player's [auto-collect option](players.md#auto-collect-loose-loot-since-mod-api-100)
+or the area-loot key, as a `LootEvent` with `GameCollected` (since mod API 1.0.0). Capability
 `events.pickup`, on since 0.2.0-dev.29 and not yet confirmed in a real game. [decisions.md](decisions.md#walk-over-pickup).
 
 Player build edits: `BuildEvent` reports them after the fact, and `Gameplay.Protect` zones refuse them natively

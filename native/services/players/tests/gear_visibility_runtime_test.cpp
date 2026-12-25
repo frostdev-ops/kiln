@@ -28,7 +28,7 @@ KilnType flags_type{KILN_TYPE_ENUM, 1, 6};
 KilnType input_type{KILN_TYPE_STRUCT, 1480, 1};
 KilnType client_settings_type{KILN_TYPE_STRUCT, 16, 1};
 KilnType settings_mask_type{KILN_TYPE_BITMASK16, 2, 0};
-KilnType setting_flags_type{KILN_TYPE_ENUM, 1, 5};
+KilnType setting_flags_type{KILN_TYPE_ENUM, 1, 6};
 bool no_settings_types = false;
 KilnTypesApi types{};
 bool alias = false;
@@ -100,8 +100,8 @@ int main() {
     };
     types.type_enum = [](const KilnType* type, uint32_t i, KilnStr* name, int64_t* value) -> KilnResult {
         if (type == &setting_flags_type) {
-            *name = kstr(kGearSlots[i].flag_name);
-            *value = 6 + i;
+            *name = kstr(i == 5 ? "AutoCollectLooseLoot" : kGearSlots[i].flag_name);
+            *value = i == 5 ? 12 : 6 + i;
             return KILN_OK;
         }
         constexpr int64_t bits[] = {2, 5, 7, 11, 19, 3};
@@ -392,6 +392,80 @@ int main() {
     assert(release(5, 1, nullptr, KILN_GEAR_SLOT_HELMET) == KILN_ERR_WRONG_THREAD);
     world.in_program = []() -> uint32_t { return 0; };
 
+    // ---- The player's "auto-collect loose loot" option (PlayerSettingFlags.AutoCollectLooseLoot) ----
+    constexpr uint16_t collect_bit = 1u << 12;
+    constexpr uint16_t without_collect = other_settings & static_cast<uint16_t>(~collect_bit);
+    uint32_t state = 99;
+    client_flags(other_settings);  // this client has the option on
+    assert(auto_collect(1, &state) == KILN_OK && state == KILN_AUTO_COLLECT_ON);
+    client_flags(without_collect);
+    assert(auto_collect(1, &state) == KILN_OK && state == 0);
+    // Held on: read back at once, before the step's hook ran, and put into the input every step.
+    assert(set_auto_collect(5, 1, nullptr, KILN_AUTO_COLLECT_MODE_ON) == KILN_OK && holds_active());
+    assert(auto_collect(1, &state) == KILN_OK && state == (KILN_AUTO_COLLECT_ON | KILN_AUTO_COLLECT_HELD));
+    for (int step = 0; step < 3; ++step) {
+        client_flags(without_collect);
+        hold_point(123);
+        assert(flags_now() == other_settings);
+    }
+    // Held off, over a client that has it on.
+    assert(set_auto_collect(5, 1, nullptr, KILN_AUTO_COLLECT_MODE_OFF) == KILN_OK);
+    client_flags(other_settings);
+    hold_point(123);
+    assert(flags_now() == without_collect);
+    assert(auto_collect(1, &state) == KILN_OK && state == KILN_AUTO_COLLECT_HELD);
+    // Gear slots and this option are held side by side; handing the slots back keeps the option.
+    assert(write(5, 1, nullptr, KILN_GEAR_SLOT_HELMET, KILN_GEAR_SLOT_HELMET, nullptr, nullptr, nullptr) == KILN_OK);
+    complete(KILN_WORLD_WRITE_DONE, KILN_WORLD_WROTE_CHECKED);
+    client_flags(other_settings);
+    hold_point(123);
+    assert(flags_now() == (without_collect | helmet_bit));
+    assert(release(5, 1, nullptr, KILN_GEAR_SLOT_ALL) == KILN_OK);
+    client_flags(other_settings);
+    hold_point(123);
+    assert(flags_now() == without_collect && holds_active());
+    // Handed back: the player's own option decides again.
+    assert(set_auto_collect(5, 1, nullptr, KILN_AUTO_COLLECT_MODE_OWN) == KILN_OK);
+    client_flags(other_settings);
+    hold_point(123);
+    assert(flags_now() == other_settings && !holds_active());
+    assert(auto_collect(1, &state) == KILN_OK && state == KILN_AUTO_COLLECT_ON);
+    // The mod that holds it unloads: handed back.
+    assert(set_auto_collect(5, 1, nullptr, KILN_AUTO_COLLECT_MODE_OFF) == KILN_OK);
+    revoked = true;
+    client_flags(other_settings);
+    hold_point(123);
+    assert(flags_now() == other_settings && !holds_active());
+    assert(set_auto_collect(5, 1, nullptr, KILN_AUTO_COLLECT_MODE_OFF) == KILN_ERR_REVOKED);
+    revoked = false;
+    // The player left: nothing reaches the next player in the slot.
+    assert(set_auto_collect(5, 1, nullptr, KILN_AUTO_COLLECT_MODE_OFF) == KILN_OK);
+    connection += 64;
+    hold_point(123);
+    assert(!holds_active() && hold_empty(g_holds[0]) && flags_now() == other_settings);
+    connection -= 64;
+    // Arguments, thread, session, a missing component and a build without the hold point.
+    assert(set_auto_collect(5, 0, nullptr, KILN_AUTO_COLLECT_MODE_ON) == KILN_ERR_INVALID_ARGUMENT);
+    assert(set_auto_collect(5, 1, nullptr, 3) == KILN_ERR_INVALID_ARGUMENT);
+    assert(auto_collect(1, nullptr) == KILN_ERR_INVALID_ARGUMENT);
+    assert(set_auto_collect(5, 1, &stale, KILN_AUTO_COLLECT_MODE_ON) == KILN_ERR_NOT_FOUND);
+    api.on_world_thread = [](uint32_t kind) { return kind == KILN_WORLD_CLIENT; };
+    assert(set_auto_collect(5, 1, nullptr, KILN_AUTO_COLLECT_MODE_ON) == KILN_ERR_WRONG_THREAD);
+    assert(auto_collect(1, &state) == KILN_ERR_WRONG_THREAD);
+    api.on_world_thread = [](uint32_t kind) { return kind == KILN_WORLD_SERVER; };
+    world.in_program = []() -> uint32_t { return 1; };
+    assert(set_auto_collect(5, 1, nullptr, KILN_AUTO_COLLECT_MODE_ON) == KILN_ERR_WRONG_THREAD);
+    assert(auto_collect(1, &state) == KILN_ERR_WRONG_THREAD);
+    world.in_program = []() -> uint32_t { return 0; };
+    g_input_present = false;
+    assert(auto_collect(1, &state) == KILN_ERR_NOT_FOUND);
+    g_input_present = true;
+    set_hold_point(false);
+    assert(set_auto_collect(5, 1, nullptr, KILN_AUTO_COLLECT_MODE_ON) == KILN_ERR_UNAVAILABLE && !holds_active());
+    assert(auto_collect(1, &state) == KILN_OK && state == KILN_AUTO_COLLECT_ON);  // reading needs no hold
+    set_hold_point(true);
+    assert(set_auto_collect(5, 1, nullptr, KILN_AUTO_COLLECT_MODE_OFF) == KILN_OK);
+
     // The server world stops: a hold belongs to one world's connection.
     ev.event = KILN_WORLD_STOPPING;
     on_world_event(&ev, nullptr);
@@ -409,5 +483,7 @@ int main() {
     on_world_event(&ev, nullptr);
     assert(write(5, 1, nullptr, KILN_GEAR_SLOT_HELMET, KILN_GEAR_SLOT_HELMET, nullptr, nullptr, nullptr) == KILN_OK);
     assert(!holds_active() && g_holds[0].mask == 0);
+    assert(set_auto_collect(5, 1, nullptr, KILN_AUTO_COLLECT_MODE_ON) == KILN_ERR_UNAVAILABLE);
+    assert(auto_collect(1, &state) == KILN_ERR_UNAVAILABLE);
     std::puts("gear_visibility_runtime_test: passed");
 }

@@ -707,7 +707,7 @@ internal static partial class Compiler
         var fields = new Dictionary<string, object>();
         if (sheltered is { } roof) fields["requiresSheltered"] = roof;
         if (r.Comfort is { } comfort) fields["comfortLevel"] = comfort;
-        RecipeKnowledge.Require(ctx, low, r.Unlock, $"{path}.unlock", fields);
+        var unlockedBy = RecipeKnowledge.Require(ctx, low, r.Unlock, $"{path}.unlock", fields);
         var props = NeededProps(ctx, r.NeedsProps, $"{path}.needsProps", out var waiting);
         if (props == null)
         {
@@ -730,7 +730,7 @@ internal static partial class Compiler
             Guid = RecipeGuid(ctx, key, r, path), Name = name, Station = station, Menu = menu, StationItem = stationItem,
             NpcWorkshop = target.IsNpc, WorkshopNameTag = target.WorkshopNameTag, Inputs = inputs,
             Outputs = [new RecipeIngredient(item, r.Makes)], Duration = r.Seconds is { } d ? TimeSpan.FromSeconds(d) : null, Fields = fields.Count > 0 ? fields : null,
-            Props = props.Count > 0 ? props : null, MenuGroup = r.MenuGroup, TrackCrafted = r.TrackCrafted,
+            Props = props.Count > 0 ? props : null, MenuGroup = r.MenuGroup, TrackCrafted = r.TrackCrafted, UnlockedBy = unlockedBy,
         };
         if (r.MenuGroup is { } group)
         {

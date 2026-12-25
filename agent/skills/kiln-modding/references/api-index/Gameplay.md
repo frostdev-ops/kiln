@@ -259,7 +259,7 @@ enum: None, Container, Door, Station, Altar, Bed, Switch, Portal, Npc, Creature,
 - `Succeeded { get; } -> bool` — True when the craft went through (`ItemCraftedEvent.RawResult` is 0).
 - `WorkshopId { get; } -> uint` — The id of the workshop the recipe belongs to.
 
-## ItemPickingUpEvent `0.2.4` — The game is about to give a receiver an item it walked over (an automatic pickup in range, not an interaction: interaction loot is `LootEvent`).
+## ItemPickingUpEvent `0.2.4` — The game is about to give a receiver a drop with no interaction offer that it is standing on.
 - `ItemPickingUpEvent(DecisionId id, EventEntityKey receiver, EventEntityKey ground, ItemId item, int amount, WorldPosition? position, ulong exposureEpoch)` — Makes the event (Kiln posts it; a mod has no reason to).
 - `Amount { get; } -> int` — The drop's raw amount (read only).
 - `ExposureEpoch { get; } -> ulong` — Kiln's number of this sampled exposure (unique in the process): a new one after the receiver left and came back...
@@ -295,6 +295,7 @@ enum: None, Container, Door, Station, Altar, Bed, Switch, Portal, Npc, Creature,
 ## LootEvent — A loot interaction: take an item lying in the world, loot a container all at once, harvest a plant, gather produce (Forge's EntityItemPickupEvent).
 - `BypassInteraction { get; } -> bool` — The game's `bypassInteraction` flag of the request.
 - `ByPlayer { get; } -> bool` — True when the guest is a player.
+- `GameCollected { get; } -> bool` `1.0.0` — True when the game itself collects a loose drop near the player (the player's auto-collect loose loot option, or the...
 - `Guest { get; } -> EntityId` — Who receives: a player, or a chest / villager for mod-sent loot.
 - `Host { get; } -> EntityId` — What is looted: the item pickup, container, plant, animal.
 - `HostPosition { get; } -> WorldPosition?` — Where the looted entity is; null when it has no position.

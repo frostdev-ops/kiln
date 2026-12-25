@@ -184,8 +184,10 @@ public sealed class InteractionResultEvent : GameplayEvent
 
 /// <summary>A loot interaction: take an item lying in the world, loot a container all at once, harvest a plant,
 /// gather produce (Forge's EntityItemPickupEvent). Pre phase, before the game's loot programs. Cancel: becomes a
-/// DeclinedInteraction; nothing moves. Items collected by walking over them (no interaction) are not seen here,
-/// only in <see cref="ItemPickupEvent"/>.</summary>
+/// DeclinedInteraction; nothing moves. The game's own collecting of loose drops near a player (the player's auto-collect
+/// option, or the area-loot key) arrives here too (<see cref="GameCollected"/>): tree and rock drops come this way. Only a
+/// drop with no interaction offer, which the game gives a player standing on it, is not seen here: that one is
+/// <see cref="ItemPickingUpEvent"/>, and <see cref="ItemPickupEvent"/> after the fact.</summary>
 public sealed class LootEvent : GameplayCancelableEvent
 {
     /// <summary>Who receives: a player, or a chest / villager for mod-sent loot.</summary>
@@ -202,6 +204,11 @@ public sealed class LootEvent : GameplayCancelableEvent
     public WorldPosition? HostPosition { get; internal init; }
     /// <summary>True when the guest is a player.</summary>
     public bool ByPlayer => Guest.IsPlayer;
+    /// <summary>True when the game itself collects a loose drop near the player (the player's auto-collect loose loot
+    /// option, or the area-loot key held): nobody pressed the interact key and no mod sent it. The game draws the drop to
+    /// the player and asks again every step while it is at their feet, so a canceled one stays loose but keeps following
+    /// them; <c>PlayerStates.SetAutoCollect</c> turns the option's collecting off. Since mod API 1.0.0.</summary>
+    public bool GameCollected => !Injected && ByPlayer && OfferId == 0 && BypassInteraction;
     /// <summary>What the host is (one flag). Since mod API 0.2.30.</summary>
     public InteractionKinds Kind { get; internal init; }
 }

@@ -2096,6 +2096,10 @@
           "members": 1
         },
         {
+          "name": "time.client_weather",
+          "members": 1
+        },
+        {
           "name": "time.speed",
           "members": 3
         },

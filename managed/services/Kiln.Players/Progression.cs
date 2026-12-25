@@ -79,7 +79,7 @@ public enum ProgressionOp
 /// <param name="HasPoints">The skill point totals are valid.</param>
 /// <param name="HasKnowledge">The givable skill points are valid.</param>
 /// <param name="AtLevelCap">The player is at the level cap: the game discards new experience.</param>
-/// <param name="OverBudget">The unlocked nodes cost more than the player has (<paramref name="SkillPointsSpent"/> is above <paramref name="SkillPointsTotal"/>): the game resets the tree at the player's next login.</param>
+/// <param name="OverBudget">The unlocked nodes cost more than the player has (<paramref name="SkillPointsSpent"/> is above <paramref name="SkillPointsTotal"/>): at the player's next join Kiln gives back levels until the rest is paid for (since 1.0.0; before, the game reset the whole tree).</param>
 /// <param name="IsSnapshot">The values come from the last snapshot (read from another thread than the tick thread), not live. <paramref name="Step"/> says when.</param>
 /// <param name="Step">The server-world step of the read.</param>
 public sealed record ProgressionSnapshot(

@@ -3,3 +3,6 @@ Kiln.RecipeDefinition.NpcWorkshop.get -> bool
 Kiln.RecipeDefinition.NpcWorkshop.init -> void
 Kiln.RecipeDefinition.WorkshopNameTag.get -> uint?
 Kiln.RecipeDefinition.WorkshopNameTag.init -> void
+Kiln.RecipeDefinition.UnlockedBy.get -> string?
+Kiln.RecipeDefinition.UnlockedBy.init -> void
+Kiln.ContentDefinition.UnlockedBy.get -> string?

@@ -489,7 +489,26 @@ static void hook_reads_per_build() {
     CHECK(pickup::sample_item(old_l, pickup_item, sizeof pickup_item, tpl_of, &item, &amount) && item == 0 && tpl_reads == 1);
 }
 
+// The counts written when a world ends say how often the game's walk-over helper came to a drop anybody listens for:
+// none at all means the pickups went another way (the game's auto-collect), not that Kiln let them through.
+static void test_summary_has_the_visits() {
+    World w;
+    Broker b;
+    pickup::Exposures x;
+    b.attach(9);
+    w.drops[3000] = {2022, 0x2b0cf1d5, 3};
+    w.rows[3000] = row_of(3000, 50);
+    w.rows[2022] = row_of(2022, 51);
+    CHECK(pickup::summary(x.stats, 0).find(": visits 0, filed 0 ") != std::string::npos);
+    Visitor v{w, 3000};
+    for (int i = 0; i < 3; ++i) CHECK(x.visit(v, b) == pickup::Visit::Refuse);
+    const std::string text = pickup::summary(x.stats, 5);
+    CHECK(text.find(": visits 3, filed 1 (5 on a worker thread), refused visits 3, ") != std::string::npos);
+    CHECK(text.find("other worlds' visits passed 0") != std::string::npos);
+}
+
 int main() {
+    test_summary_has_the_visits();
     drop_layout_per_build();
     hook_reads_per_build();
     test_reset_after_answer_before_next_visit();

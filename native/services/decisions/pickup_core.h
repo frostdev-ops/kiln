@@ -228,6 +228,17 @@ struct Stats {
     std::atomic<uint64_t> expired{0};  // permits no visit used before their deadline
 };
 
+// The line written when a world ends. `visits` counts the helper's visits of a drop somebody listens for: 0 means no
+// such pickup came this way (the game's auto-collect and area-loot key loot a drop without the helper).
+inline std::string summary(const Stats& s, uint64_t off_world) {
+    const auto n = [](const std::atomic<uint64_t>& v) { return std::to_string(v.load(std::memory_order_relaxed)); };
+    return "decisions: walk-over pickups since this process started: visits " + n(s.visits) + ", filed " + n(s.filed) + " (" +
+           std::to_string(off_world) + " on a worker thread), refused visits " + n(s.refused) + ", permitted " + n(s.permitted) +
+           ", released " + n(s.released) + ", exposures closed " + n(s.closed) + ", reopened " + n(s.reopened) +
+           ", permits expired " + n(s.expired) + ", metadata misses " + n(s.misses) + ", dropped " + n(s.dropped) +
+           ", other worlds' visits passed " + n(s.foreign);
+}
+
 class Exposures {
 public:
     // One visit of the range helper. P gives, lazily and in this order of need:

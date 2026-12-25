@@ -2088,6 +2088,12 @@
     "close": "Zamknij",
     "tooltip": "{0}  ({1}/{2}, koszt {3})",
     "paused": "Gra jest wstrzymana: to zadziała po wznowieniu.",
+    "trimmed": {
+      "one": "Twoje umiejętności kosztują teraz więcej, niż masz punktów umiejętności, więc zwrócono {count} poziom umiejętności. Reszta zostaje bez zmian.",
+      "few": "Twoje umiejętności kosztują teraz więcej, niż masz punktów umiejętności, więc zwrócono {count} poziomy umiejętności. Reszta zostaje bez zmian.",
+      "many": "Twoje umiejętności kosztują teraz więcej, niż masz punktów umiejętności, więc zwrócono {count} poziomów umiejętności. Reszta zostaje bez zmian.",
+      "other": "Twoje umiejętności kosztują teraz więcej, niż masz punktów umiejętności, więc zwrócono {count} poziomu umiejętności. Reszta zostaje bez zmian."
+    },
     "effect": {
       "attribute": "atrybut {0} +{1}/poziom",
       "buff": "wzmocnienie {0}",

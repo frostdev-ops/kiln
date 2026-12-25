@@ -75,6 +75,28 @@ settings no longer put a change back (since 0.2.0-dev.33.4): Kiln holds the slot
 copy of those settings ([a player with a game client](player-state.md#a-player-with-a-game-client-since-020-dev334)).
 `player.ReleaseGear(slots)` hands slots back to the player's own settings and stops restoring them on join.
 
+## Auto-collect loose loot (since mod API 1.0.0)
+
+The game's option "auto-collect loose loot" is each player's own: their client sends it with its input, and the server
+draws loose drops near them (tree and rock drops among them) to them and takes them. A server mod can read it and
+decide it (`player` is a player's `EntityId`; a lab bot is a player too):
+
+```csharp
+var now = PlayerStates.AutoCollectOf(player);             // null: not in game
+if (now is { On: true })
+    PlayerStates.SetAutoCollect(player, false);           // held until released
+PlayerStates.ReleaseAutoCollect(player);                  // the player's own menu option decides again
+```
+
+- Kiln holds the choice in the server's copy of the player's settings, as it holds the Hide settings. The player's own
+  menu and saved settings are not changed. It ends with `ReleaseAutoCollect`, the player leaving, the world stopping or
+  the mod unloading; the last call decides. `AutoCollectOf(...).Held` says that a mod decides.
+- The area-loot key still collects while it is held down, and drops already on their way may still arrive.
+- What the game collects this way arrives as a `LootEvent` with `GameCollected` true. Cancelling it keeps the item out of
+  the inventory, but the drop keeps following the player and the game asks again every step: to leave drops where they
+  lie, switch the option off instead.
+- Only the server needs this Kiln: every game client already sends the option. Not yet confirmed in a real game.
+
 ## Revive a downed player (since 0.2.0-dev.33.23)
 
 A player whose health reaches 0 goes **down**: the game marks them Dead and they wait, for a friend to hold Interact on

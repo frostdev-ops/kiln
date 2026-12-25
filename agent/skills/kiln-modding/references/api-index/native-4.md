@@ -319,7 +319,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_tasks.h `KilnTasksApi.submit_in` @48 `0.2.10` — submit, bound to 'world''s 'session' (see "World-bound submission" above).
 
 ## services/kiln_time.h — service `kiln.time`
-### KilnTimeApi — 168 bytes
+### KilnTimeApi — 176 bytes
 - kiln_time.h `KilnTimeApi.get` @8 — Current state.
 - kiln_time.h `KilnTimeApi.set_time_of_day` @16 — Sets the time of day (hours, wrapped into 0..24).
 - kiln_time.h `KilnTimeApi.reset_weather` @24 — Ends every weather phenomenon and makes each weather layer pick a new one on the server's next weather...
@@ -340,6 +340,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_time.h `KilnTimeApi.weather_holder` @144 `1.0.0` — A weather layer's hold: *out_holder = the owner it comes from (0: none held, or the holder named none)...
 - kiln_time.h `KilnTimeApi.weather_change_owner` @152 `1.0.0` — Who made the weather change 'seq' (KilnTimeWeatherChange.seq): the owner of the choice, of the hold a held...
 - kiln_time.h `KilnTimeApi.reset_weather_by` @160 `1.0.0` — reset_weather naming its caller, so that the changes its rolls make name it.
+- kiln_time.h `KilnTimeApi.client_weather` @168 `1.0.0` — The last sample (at most a few tenths of a second old).
 
 ## services/kiln_tools.h — service `kiln.tools`
 ### KilnToolsApi — 72 bytes
@@ -391,7 +392,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_types.h `KilnTypesApi.event_post_by` @216 `0.2.33` — Since 0.2.0-dev.32 (the Gate, lane G10): event_post owned by the caller's KilnOwner. system_set_enabled...
 
 ## services/kiln_ui.h — service `kiln.ui`, `kiln.ui.tick`, `kiln.craftmenu`
-### KilnUiApi — 1168 bytes
+### KilnUiApi — 1184 bytes
 - kiln_ui.h `KilnUiApi.status` @8
 - kiln_ui.h `KilnUiApi.subscribe_frame` @16
 - kiln_ui.h `KilnUiApi.subscribe_key` @24
@@ -537,6 +538,8 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_ui.h `KilnUiApi.table_sort_specs` @1144 `1.0.0` — Additive size-guarded tail (check header.size >= offsetof(KilnUiApi, table_sort_specs) + sizeof(void*) and...
 - kiln_ui.h `KilnUiApi.wheel_open_tree` @1152 `1.0.0` — Additive size-guarded tail (since 1.0; check header.size >= offsetof(KilnUiApi, wheel_open_tree) +...
 - kiln_ui.h `KilnUiApi.wheel_rings_shown` @1160 `1.0.0` — Additive size-guarded tail (since 1.0; check header.size >= offsetof(KilnUiApi, wheel_rings_shown) +...
+- kiln_ui.h `KilnUiApi.text_strike` @1168 `1.0.0` — Additive size-guarded tail (since 1.0; check header.size >= offsetof(KilnUiApi, text_strike) +...
+- kiln_ui.h `KilnUiApi.outer_window_rect` @1176 `1.0.0` — Additive size-guarded tail (since 1.0; check header.size >= offsetof(KilnUiApi, outer_window_rect) +...
 ### KilnUiTickApi — 32 bytes
 - kiln_ui.h `KilnUiTickApi.subscribe` @8
 - kiln_ui.h `KilnUiTickApi.unsubscribe` @16

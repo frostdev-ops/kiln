@@ -207,10 +207,14 @@
       "1": { "wrap": "file" },
       "2": { "wrap": "file" },
       "3": { "wrap": "file" },
-      "9": { "wrap": "method", "stubs": ["Guid nameGuid"] },
-      "12": { "wrap": "method" },
-      "13": { "wrap": "method", "stubs": ["IReadOnlyList<(ItemId Item, int Count)> stacks", "ItemInfo hammer"] },
-      "14": { "wrap": "method", "attrs": "[RegistryEntryPoints(RegistryEntryPoint.WorldLoad)]", "method": "public override void OnRegistry(RegistryContext context)", "before": ["if (!Kiln.Registry.Registries.Available) return;", "var registry = Kiln.Registry.Registries.For(context);"], "stubs": ["Dictionary<RegistryId, RegistryId> spells"] }
+      "7": { "wrap": "method", "nowarn": ["KILN121: the page's head names the capability (content.new); the example is the call itself"] },
+      "10": { "wrap": "method", "stubs": ["Guid nameGuid"] },
+      "13": { "wrap": "method" },
+      "14": { "wrap": "method", "stubs": ["IReadOnlyList<(ItemId Item, int Count)> stacks", "ItemInfo hammer"] },
+      "15": { "wrap": "method", "attrs": "[RegistryEntryPoints(RegistryEntryPoint.WorldLoad)]", "method": "public override void OnRegistry(RegistryContext context)", "before": ["if (!Kiln.Registry.Registries.Available) return;", "var registry = Kiln.Registry.Registries.For(context);"], "stubs": ["Dictionary<RegistryId, RegistryId> spells"] }
+    } },
+    "docs/kiln/services/players.md": { "cover": "listed", "fences": {
+      "2": { "wrap": "method", "stubs": ["EntityId player"] }
     } },
     "docs/kiln/services/pets.md": { "cover": "all", "fences": {
       "1": { "skip": "a signature listing of the contract (no bodies, no modifiers), not code" },

@@ -466,6 +466,14 @@ them. Nothing is written to the client or to its saved settings: a player's own 
 (offset of `fromClientSettings`, of `flags`, the five bit numbers) comes from kiln.types by name, `validate_settings_layout`.
 A game update that moves or renumbers them is followed; one that removes them turns the hold off (no `HELD` flag, `Kept` honest).
 
+**Auto-collect loose loot (1.0).** The same word carries `PlayerSettingFlags.AutoCollectLooseLoot` (bit 12 on the
+builds read), which has no `PlayerState` copy: the server reads it from `PlayerInput` in
+`player_control_action_sequence`'s area-loot step, which tags loose pickups near the player for `area_loot` to pull and,
+at 0.5 m, sends a `LootInteractionEvent` with offer 0 and `bypassInteraction` (static reading of client 27093864 and
+server 27094742, from Auto Loot's work; not read again on the newest builds). `set_auto_collect` holds the bit at the
+same point as the Hide bits, resolved by name; `auto_collect` reads it from `PlayerInput`. Whether a joined client's
+prediction world draws pickups by its own setting while the server holds the other value is not shown.
+
 **What is not shown.** (1) Nothing here ran on a real client or hosted world: host tests with fakes only. (2) Which copy of
 `PlayerState` a joined client's render reads for its own character. `render_equipment_models_ag2` (client world) reads `PlayerState`
 with `read_opt`, and a client also runs `player_control_not_predicted` (flags `0x200`, not host-only `0x10`) in its prediction world

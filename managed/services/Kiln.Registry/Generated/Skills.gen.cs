@@ -22,7 +22,7 @@ public sealed partial class SkillNodeEntry : IRegistryEntry
     /// <summary>Where <see cref="DisplayName"/> comes from. Since 0.2.0-dev.32.</summary>
     public global::Kiln.DisplayNameSource DisplayNameSource => RegistryDisplayNames.Of(Registry, Id).Source;
 
-    /// <summary>The skill points one unlock costs (each level of a node with levels costs it again). The game counts it at every unlock, at every join and at a respec: a character whose unlocked nodes now cost more than their skill points gets the game's free reset of the whole tree at their next join.</summary>
+    /// <summary>The skill points one unlock costs (each level of a node with levels costs it again). The game counts it at every unlock, at every join and at a respec: a character whose unlocked nodes now cost more than their skill points gives back levels, one at a time, until the rest is paid for at their next join (the points come back; before Kiln 1.0.0 the game reset the whole tree).</summary>
     [RegistryField("skills.cost", RegistryApplies.Now, JoinedClient = "now")]
     public int Cost { get => RegistryCells.Int(_c, SkillNodeFields.Cost, _i); set => RegistryCells.Set(_c, SkillNodeFields.Cost, _i, value); }
 

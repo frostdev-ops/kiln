@@ -21,6 +21,13 @@
 - `static TryGetState(out ClientDayTime state) -> bool` — Like `ClientTime.State`, without throwing: false when there is no client clock now (`ClientTime.WhyNot`).
 - `static WhyNot() -> string?` — Why there is no client clock now; null when there is one.
 
+## ClientWeather `1.0.0` — The weather where the local player stands, on a game client: one that joined a server (a vanilla one too) or hosts its own world (service `kiln.time`, capability...
+- `static Available { get; } -> bool` — The weather here is readable now (capability `time.client_weather`).
+- `const Capability = "time.client_weather" -> string` — The capability row: the weather at the local player can be read here (pending without a player in a world and while...
+- `static State { get; } -> LocalWeather` — The weather at the local player.
+- `static TryGetState(out LocalWeather state) -> bool` — Like `ClientWeather.State`, without throwing: false when there is none now (`ClientWeather.WhyNot`).
+- `static WhyNot() -> string?` — Why there is no weather to read now; null when there is.
+
 ## DayStartedEvent — The day phase began (the clock passed `DayTimeState.DayStart`, also by a set or sleeping).
 - `Hours { get; } -> double` — The time of day when Kiln noticed (hours, 0..24; `DayTimeState.Hours`).
 - `State { get; } -> DayTimeState` — The clock when Kiln noticed.
@@ -43,6 +50,21 @@
 - `TimeScale { get; init; } -> float` — 1 normally; the game raises it while players sleep at night.
 - `WeatherAvailable { get; init; } -> bool` — Whether `Time.ResetWeather` can work.
 - `WeatherLayers { get; init; } -> int` — Number of weather layers (0 = unknown).
+
+## LocalWeather `1.0.0` — What the game's client shows at the local player (`ClientWeather.State`): four shares of 0 to 1 that add up to 1.
+- `LocalWeather()`
+- `LocalWeather(float Clear, float Rain, float Snow, float Blizzard, uint Revision)`
+- `Blizzard { get; init; } -> float` — How strong a blizzard is here.
+- `Clear { get; init; } -> float` — What is left when there is no rain, snow or blizzard.
+- `DisplayName { get; } -> string` — `LocalWeather.Kind` in words, to show: "Clear", "Rain", "Snow" or "Blizzard"; never null.
+- `Kind { get; } -> LocalWeatherKind` — The largest of the four (the earlier one in this order when two are equal).
+- `Rain { get; init; } -> float` — How much it rains here.
+- `Revision { get; init; } -> uint` — Goes up when `LocalWeather.Kind` changes, one of the four moves by 0.01 or more, or the read starts or stops.
+- `Snow { get; init; } -> float` — How much it snows here.
+- `Strength { get; } -> float` — The share of `LocalWeather.Kind`, 0 to 1.
+
+## LocalWeatherKind `1.0.0` — The four parts of the game's weather sample.
+enum: Clear, Rain, Snow, Blizzard
 
 ## NightStartedEvent — The night phase began (see `DayStartedEvent`).
 - `Hours { get; } -> double` — The time of day when Kiln noticed (hours, 0..24; `DayTimeState.Hours`).

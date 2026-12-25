@@ -165,7 +165,7 @@
       ],
       "evidence": [
         "native/core/abi/services/kiln_playerstate.h:19",
-        "native/services/players/playerstate.cpp:1513-1529",
+        "native/services/players/playerstate.cpp:1515-1531",
         "native/services/players/playerstate.cpp:1157"
       ],
       "confidence": "checked"
@@ -227,7 +227,7 @@
         "PlayerStates.CancelAction"
       ],
       "evidence": [
-        "native/services/players/playerstate.cpp:1517",
+        "native/services/players/playerstate.cpp:1519",
         "native/services/players/playerstate.cpp:540",
         "native/services/players/playerstate.cpp:1138"
       ],
@@ -449,14 +449,14 @@
       "writes": [
         {
           "what": "the five Hide* bits of keen::ecs::PlayerState.playerStateMask via kiln.world's tracked write under kiln.players' declared name (preserving all unrelated PlayerFlags bits and verifying live server session identity)",
-          "at": "native/services/players/gear_visibility.cpp:662"
+          "at": "native/services/players/gear_visibility.cpp:668"
         },
         {
           "what": "the requested Hide* bits of the server's copy of the player's own client settings (keen::ecs::PlayerInput.fromClientSettings.flags) every step after the game's input copy, so the game's own copy into PlayerState keeps what was asked",
           "via": [
             "gameplay/DeliverEvents"
           ],
-          "at": "native/services/players/gear_visibility.cpp:753"
+          "at": "native/services/players/gear_visibility.cpp:846"
         }
       ],
       "api": [
@@ -468,12 +468,12 @@
         "Player.ShowGear"
       ],
       "evidence": [
-        "native/core/abi/services/kiln_playerstate.h:386-391",
-        "native/services/players/gear_visibility.cpp:156-232",
-        "native/services/players/gear_visibility.cpp:403-426",
-        "native/services/players/gear_visibility.cpp:481-516",
-        "native/services/players/gear_visibility.cpp:538-539",
-        "native/services/players/gear_visibility.cpp:596",
+        "native/core/abi/services/kiln_playerstate.h:390-395",
+        "native/services/players/gear_visibility.cpp:162-238",
+        "native/services/players/gear_visibility.cpp:409-432",
+        "native/services/players/gear_visibility.cpp:487-522",
+        "native/services/players/gear_visibility.cpp:544-545",
+        "native/services/players/gear_visibility.cpp:602",
         "native/services/players/players.cpp:962",
         "managed/services/Kiln.Players/PlayerGearVisibility.cs:145-146",
         "managed/services/Kiln.Players/PlayerGearVisibility.cs:987-1059",
@@ -938,7 +938,7 @@
         "PlayerStates"
       ],
       "evidence": [
-        "native/services/players/playerstate.cpp:1497-1512"
+        "native/services/players/playerstate.cpp:1499-1514"
       ],
       "confidence": "checked",
       "note": "the game's type reflection read to name player-state fields"
@@ -955,7 +955,7 @@
         "PlayerStates"
       ],
       "evidence": [
-        "native/services/players/playerstate.cpp:1518",
+        "native/services/players/playerstate.cpp:1520",
         "native/services/players/playerstate.cpp:1057"
       ],
       "confidence": "checked",

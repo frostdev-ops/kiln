@@ -98,6 +98,18 @@ public sealed class GameNodeUnlockingTests : IDisposable
     }
 
     [Fact]
+    public void The_login_guards_trim_reason_is_put_into_words_and_any_other_reason_stays()
+    {
+        KilnText.ResetForTests();
+        Assert.Equal("Your skills now cost more than your skill points, so 1 skill level was given back. The rest stays as it is.",
+            GameNodeUnlockingHost.Words("@talents.trimmed:1"));
+        Assert.Equal("Your skills now cost more than your skill points, so 12 skill levels were given back. The rest stays as it is.",
+            GameNodeUnlockingHost.Words("@talents.trimmed:12"));
+        Assert.Equal("Not enough Utility points", GameNodeUnlockingHost.Words("Not enough Utility points"));
+        Assert.Equal("@talents.trimmed:many", GameNodeUnlockingHost.Words("@talents.trimmed:many"));
+    }
+
+    [Fact]
     public void ThrowingHandlerIsIsolatedAndLaterHandlerCanStillCancel()
     {
         using var sub1 = Events.On<GameNodeUnlockingEvent>(_ => throw new InvalidOperationException("bad handler"));

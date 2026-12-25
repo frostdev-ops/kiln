@@ -206,6 +206,7 @@ enum: Server, ClientPrediction, Replicated
 ## PlayerStates — Player state on any entity id.
 - `static AimOf(EntityId player) -> PlayerAim?` `0.2.2` — Where a player's camera is and where it looks (`PlayerAim`): read now from the player's `PlayerInput.fromClient.camera`.
 - `static All { get; } -> IReadOnlyList<PlayerStateInfo>` — Every state the running game has, read from its reflection, with what this Kiln calls them.
+- `static AutoCollectOf(EntityId player) -> PlayerAutoCollect?` `1.0.0` — The player's "auto-collect loose loot" option as the server applies it: the player's own choice in the game's menu...
 - `static Available { get; } -> bool` — True when kiln.playerstate is loaded and read at least one source from the running game.
 - `static BuffsGivenBy(PlayerItem item) -> IReadOnlyList<PlayerBuff>` — The buffs an item gives through its ItemInfo.equipment.appliedBuff.
 - `static BuffsOf(EntityId player) -> IReadOnlyList<PlayerBuff>` — Every buff on the player, from the game's buff slots.
@@ -223,8 +224,10 @@ enum: Server, ClientPrediction, Replicated
 - `static NameOf(PlayerStateId state) -> string` — The game's name of a state, also for one this Kiln has no constant for.
 - `static Raw(PlayerStateSource source, int raw) -> PlayerStateId` — The id of a raw bit or value of a source, with or without a constant in this Kiln.
 - `static Read(EntityId player) -> PlayerSnapshot?` — Reads a player now (the world's thread), or gives the last tick's copy (other threads; null until there is one).
+- `static ReleaseAutoCollect(EntityId player) -> bool` `1.0.0` — Hands the auto-collect option back to the player: from the next step the choice in their own menu decides again.
 - `static ReleaseGear(EntityId player, PlayerGearSlots slots) -> bool` `0.2.62` — Hands gear slots back to the player (since 0.2.0-dev.33.4).
 - `static ReleaseGear(Player player, PlayerGearSlots slots) -> bool` `0.2.62` — Session-pinned overload of `PlayerStates.ReleaseGear`: returns false when that session ended or the entity slot...
+- `static SetAutoCollect(EntityId player, bool on) -> bool` `1.0.0` — Decides the player's auto-collect option on the server until `PlayerStates.ReleaseAutoCollect`, the player leaving...
 - `static SetGearVisibility(EntityId player, PlayerGearSlots slots, PlayerGearSlots hidden) -> Task<PlayerGearVisibilityResult>` `0.2.58` — Atomically updates all gear slots selected by `slots` to the hidden/shown states in `hidden` (restricted to `slots`)...
 - `static SetGearVisibility(EntityId player, PlayerGearSlots slots, bool hidden) -> Task<PlayerGearVisibilityResult>` `0.2.58` — Requests a tracked server write for the selected slots.
 - `static SetGearVisibility(Player player, PlayerGearSlots slots, PlayerGearSlots hidden) -> Task<PlayerGearVisibilityResult>` `0.2.58` — Session-pinned batch overload of `PlayerStates.SetGearVisibility`.
@@ -325,7 +328,7 @@ enum: SetLevel, AddExperience, SetExperience, GiveSkillPoints, Unlock, Lock, Res
 - `IsSnapshot { get; init; } -> bool` — The values come from the last snapshot (read from another thread than the tick thread), not live.
 - `Level { get; init; } -> int` — The player's level.
 - `LevelCap { get; init; } -> int` — The game's player level cap.
-- `OverBudget { get; init; } -> bool` — The unlocked nodes cost more than the player has (`SkillPointsSpent` is above `SkillPointsTotal`): the game resets...
+- `OverBudget { get; init; } -> bool` — The unlocked nodes cost more than the player has (`SkillPointsSpent` is above `SkillPointsTotal`): at the player's...
 - `SkillPoints { get; init; } -> int` — Unspent skill points: `ProgressionSnapshot.SkillPointsTotal` - `ProgressionSnapshot.SkillPointsSpent` (negative: the...
 - `SkillPointsFromKnowledge { get; init; } -> int` — From the player's skill-point knowledge (wells, "additional skill point" rewards).
 - `SkillPointsFromLevel { get; init; } -> int` — SkillPointsPerLevel x (Level - 1).

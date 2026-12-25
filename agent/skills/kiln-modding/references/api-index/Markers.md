@@ -147,6 +147,7 @@ enum: Local, ServerBroadcast, ServerTarget, Received
 - `Icon { get; init; } -> MarkerIcon` — The map icon, from `Icons`: required with `MarkerSurface.Map`, and `MarkerIcon.None` without it.
 - `Id { get; init; } -> string` — The key: 1 to 64 characters of `A-Z a-z 0-9 _ . : -`.
 - `MapLabel { get; init; } -> MarkerMapLabel` — What the map shows for the text: `MarkerMapLabel.NativeTooltip` makes it the title of the game's own map tooltip.
+- `MapScale { get; init; } -> float?` `1.0.0` — The size of this marker's icon on the game's map, as a multiple of the size the game draws that icon (0.5 = half)...
 - `MaxDistance { get; init; } -> float` — Metres from the camera beyond which it is not shown, in [0, 100000]; 0 = unlimited.
 - `Position { get; init; } -> WorldPosition` — Where it is, in metres: x and z in [-1000, 12000], y in [-1000, 5000].
 - `Priority { get; init; } -> int` — Higher first when a surface has no room, in [-32768, 32767].

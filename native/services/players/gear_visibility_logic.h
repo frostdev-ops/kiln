@@ -170,6 +170,7 @@ struct SettingsLayout {
     uint32_t input_size = 0;      // sizeof(keen::ecs::PlayerInput) on this build
     uint64_t flags_offset = 0;    // offset of fromClientSettings.flags (a 16-bit mask) inside PlayerInput
     std::array<uint8_t, kGearSlotCount> bits{};  // reflected bit index (0..15) for each kGearSlots entry
+    int collect_bit = -1;                        // PlayerSettingFlags.AutoCollectLooseLoot; -1: not on this build
 };
 
 // Validates a candidate settings layout from kiln.types (or a test fixture). Fails closed on any mismatch.
@@ -236,9 +237,11 @@ struct SettingsHold {
     uint32_t mask = 0;
     uint32_t hidden = 0;
     std::array<uint64_t, kGearSlotCount> job{};
+    uint8_t collect = KILN_AUTO_COLLECT_MODE_OWN;  // the auto-collect option: held on or off, or the player's own
+    KilnOwner collect_owner = 0;                   // who holds it: handed back when that owner unloads
 };
 
-inline bool hold_empty(const SettingsHold& h) { return h.mask == 0; }
+inline bool hold_empty(const SettingsHold& h) { return h.mask == 0 && h.collect == KILN_AUTO_COLLECT_MODE_OWN; }
 
 // Adds a request to a hold. A hold of another connection (the player left, the slot changed hands) is replaced, not
 // merged; a later request for a slot replaces that slot's earlier one. `job`: the request's id (0 when untracked).
@@ -264,14 +267,18 @@ inline uint32_t release_hold(SettingsHold& h, uint32_t slot_mask, uint64_t job =
         h.job[i] = 0;
         out |= abi;
     }
-    if (h.mask == 0) h = SettingsHold{};
+    if (hold_empty(h)) h = SettingsHold{};
     return out;
 }
 
 // Applies a hold to one raw settings word. Returns true and updates *raw when a held slot differed.
 inline bool hold_apply(const SettingsLayout& layout, const SettingsHold& h, uint16_t* raw) {
-    if (!layout.valid || !raw || h.mask == 0) return false;
-    const uint16_t next = apply_settings_hidden(layout, *raw, h.mask, h.hidden);
+    if (!layout.valid || !raw || hold_empty(h)) return false;
+    uint16_t next = apply_settings_hidden(layout, *raw, h.mask, h.hidden);
+    if (h.collect != KILN_AUTO_COLLECT_MODE_OWN && layout.collect_bit >= 0) {
+        const uint16_t bit = static_cast<uint16_t>(1u << layout.collect_bit);
+        next = h.collect == KILN_AUTO_COLLECT_MODE_ON ? static_cast<uint16_t>(next | bit) : static_cast<uint16_t>(next & ~bit);
+    }
     if (next == *raw) return false;
     *raw = next;
     return true;
