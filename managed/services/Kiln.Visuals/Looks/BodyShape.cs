@@ -26,14 +26,17 @@ namespace Kiln;
 /// <see cref="Camera"/> scales the local Kiln client's 3C camera height, shoulder offset and distance
 /// (<c>visuals.body_camera</c>). A mod that wants a drawn-only giant sets <see cref="Colliders"/>, <see cref="Step"/> and
 /// <see cref="Camera"/> to 1.</para>
-/// <para>Kiln saves <see cref="Width"/> with the look and sends it to clients. It has no visual or physics effect.
-/// The game and launcher preview use <see cref="Height"/> on all three axes.</para>
+/// <para>Since 0.2.0-dev.33.34, <see cref="Width"/> and <see cref="Proportions"/> are drawn on top of the height, as the length
+/// and thickness of the body's bones (<see cref="CharacterBody.ProportionsCapability"/>; not yet seen in a real game). They
+/// have no physics effect: colliders, step height and camera follow the factors as before. The game's size of a preview is
+/// the launcher's: it uses <see cref="Height"/> on all three axes.</para>
 /// </remarks>
 [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed record BodyShape
 {
     private readonly float _height = 1f;
     private readonly float? _width, _labels, _colliders, _step, _camera;
+    private readonly BodyProportions? _proportions;
 
     /// <summary>The game's size: every factor 1.</summary>
     public static BodyShape Normal { get; } = new();
@@ -53,8 +56,9 @@ public sealed record BodyShape
         init => _height = Check(value, nameof(Height));
     }
 
-    /// <summary>Saved with the look and sent to clients. Null follows <see cref="Height"/>. Width is not drawn and
-    /// does not affect collision. The body, gear and held items use <see cref="Height"/> on every axis.</summary>
+    /// <summary>How wide the body is, null following <see cref="Height"/>. Since 0.2.0-dev.33.34 it is drawn: what it differs
+    /// from the height by is the thickness of every bone that <see cref="Proportions"/> gives no size of its own (saved
+    /// widths show from this version on; not yet seen in a real game). It does not affect collision.</summary>
     /// <exception cref="ArgumentOutOfRangeException">Set to a value that is not finite or not above 0.</exception>
     public float? Width
     {
@@ -99,12 +103,23 @@ public sealed record BodyShape
         init => _camera = CheckOpt(value, nameof(Camera));
     }
 
-    /// <summary>True when every factor is 1 (as given, or through <see cref="Height"/>): the game's size.</summary>
-    public bool IsNormal => _height == 1f && (_width ?? 1f) == 1f && (_labels ?? 1f) == 1f && (_colliders ?? 1f) == 1f &&
-                            (_step ?? 1f) == 1f && (_camera ?? 1f) == 1f;
+    /// <summary>The length and thickness of parts of the body and of single bones, on top of <see cref="Height"/>. Null: the
+    /// game's (thickness: <see cref="Width"/>). Proportions that name nothing read back as null. Drawn on Kiln clients
+    /// (<see cref="CharacterBody.ProportionsCapability"/>); colliders, step height and camera do not follow them. Since
+    /// 0.2.0-dev.33.34 (not yet seen in a real game).</summary>
+    public BodyProportions? Proportions
+    {
+        get => _proportions;
+        init => _proportions = value is { IsEmpty: true } ? null : value;
+    }
 
-    /// <summary>A short description, never null or empty: "Normal size", or the height and every factor given
-    /// ("Height 1.2, width 1.1").</summary>
+    /// <summary>True when every factor is 1 (as given, or through <see cref="Height"/>) and <see cref="Proportions"/> are the
+    /// game's: the game's size.</summary>
+    public bool IsNormal => _height == 1f && (_width ?? 1f) == 1f && (_labels ?? 1f) == 1f && (_colliders ?? 1f) == 1f &&
+                            (_step ?? 1f) == 1f && (_camera ?? 1f) == 1f && (_proportions is null || _proportions.IsNormal);
+
+    /// <summary>A short description, never null or empty: "Normal size", or the height, every factor given and the
+    /// proportions ("Height 1.2, width 1.1").</summary>
     public string DisplayName
     {
         get
@@ -116,6 +131,7 @@ public sealed record BodyShape
             if (_colliders is { } c) s += ", colliders " + F(c);
             if (_step is { } st) s += ", step " + F(st);
             if (_camera is { } cam) s += ", camera " + F(cam);
+            if (_proportions is { } p) s += ", " + p.DisplayName;
             return s;
         }
     }
@@ -123,7 +139,8 @@ public sealed record BodyShape
     /// <summary><see cref="DisplayName"/>.</summary>
     public override string ToString() => DisplayName;
 
-    /// <summary>The stored sideways factor for the native row, currently unused for drawing. Uses <see cref="Width"/>, else <see cref="Height"/>.</summary>
+    /// <summary>The sideways factor: <see cref="Width"/>, else <see cref="Height"/>. Against the height it is the bones'
+    /// thickness (<see cref="BodyProportions.Rows"/>).</summary>
     internal float WidthFactor => _width ?? _height;
 
     /// <summary>The label factor: <see cref="Labels"/>, else <see cref="Height"/>.</summary>
@@ -166,13 +183,18 @@ public static class CharacterBody
 {
     /// <summary>The capability of drawing a body's size on this game: <c>visuals.body_scale</c> (a Kiln client, or a
     /// host's own client world). The body, its worn gear and held items follow <see cref="BodyShape.Height"/>
-    /// (<see cref="BodyShape.Width"/> is not drawn). A dedicated server has no row: it keeps and sends shapes whatever this
-    /// says.</summary>
+    /// (<see cref="BodyShape.Width"/> is drawn with <see cref="ProportionsCapability"/>). A dedicated server has no row: it
+    /// keeps and sends shapes whatever this says.</summary>
     public const string DrawnCapability = "visuals.body_scale";
 
     /// <summary>The capability of moving a body's nameplate, health bar and prompt heights on this game:
     /// <c>visuals.body_labels</c> (<see cref="BodyShape.Labels"/>).</summary>
     public const string LabelsCapability = "visuals.body_labels";
+
+    /// <summary>The capability of drawing a body's <see cref="BodyShape.Proportions"/> and <see cref="BodyShape.Width"/> on
+    /// this game: <c>visuals.body_proportions</c> (a Kiln client, or a host's own client world). Since 0.2.0-dev.33.34 (not
+    /// yet seen in a real game).</summary>
+    public const string ProportionsCapability = "visuals.body_proportions";
 
     /// <summary>The character's body shape (<see cref="BodyShape.Normal"/> when Kiln holds none). Null when the entity has
     /// no character setup. During the character's <see cref="CharacterLookChangingEvent"/>: the shape before the change.</summary>

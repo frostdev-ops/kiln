@@ -159,7 +159,7 @@
       "writes": [
         {
           "what": "Server-to-client kiln:visuals v1 snapshots, deltas, and ClearEntity messages written into client kiln.visuals under kiln.visuals.sync owner",
-          "at": "managed/services/Kiln.Visuals/VisualsRuntime.cs:1277"
+          "at": "managed/services/Kiln.Visuals/VisualsRuntime.cs:1278"
         }
       ],
       "api": [
@@ -503,7 +503,7 @@
         "native/services/visuals/body_scale.cpp:148",
         "native/services/visuals/body_scale.cpp:253",
         "docs/re/character-editor-body.md:38",
-        "managed/services/Kiln.Visuals/Looks/BodyShapeSync.cs:492"
+        "managed/services/Kiln.Visuals/Looks/BodyShapeSync.cs:494"
       ],
       "confidence": "checked",
       "note": "char-1b-body / char-1b2-body (0.2.0-dev.33.18): AFTER wraps (systems.wraps.client) on the client world's render_transform, render_transform_with_teleport and render_transform_init programs, installed from the first shaped entity on; rows come from kiln:bodies (server to Kiln clients) or a host's own table. The game's CurrentTransform stays untouched. Host tests only (native/services/visuals/tests/body_scale_test.cpp); not seen in a real client."
@@ -768,7 +768,7 @@
         "native/services/visuals/body_physics.cpp:299",
         "native/services/visuals/body_physics.cpp:624",
         "native/services/visuals/body_physics_core.h:383",
-        "managed/services/Kiln.Visuals/Looks/BodyShapeSync.cs:504"
+        "managed/services/Kiln.Visuals/Looks/BodyShapeSync.cs:506"
       ],
       "confidence": "checked",
       "note": "char-1b2-body (0.2.0-dev.33.18): lazy BEFORE subscription on visuals.bodyShapeBuilder (kiln.gate.functions) for server-world colliders only (hosted clients isolate KILN_WORLD_SERVER's ColliderWorld* via wraps on collider and move_colliders so collider_client is untouched). Reset-pending entries remain armed until Jolt rebuilds back to scale 1. The game's collider mirror passes the source record's scale, so its records are never multiplied a second time (anchored by @body/ColliderMirror.flags). Static proof on all 11 measured exes and host tests (ASan/UBSan + TSan); not seen in a real game."
