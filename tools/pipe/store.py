@@ -27,6 +27,12 @@ class Store:
         """create=False: only looks (pipe plan) and leaves everything as it is; a store that is not there is empty."""
         self.looks = not create
         self.root = os.path.abspath(os.path.expanduser(root))
+        # What a release may take is what releases made: the results and object caches of all other runs lie beside those. The files
+        # themselves are one set, since each is checked by its hash
+        self.trust = os.environ.get("PIPE_TRUST", "")
+        if self.trust not in ("", "release"):
+            raise PipeError(f"PIPE_TRUST is {self.trust!r}, must be release or nothing")
+        self.rec, self.caches = (f"{self.root}/{d}" + (f".{self.trust}" if self.trust else "") for d in ("rec", "cache"))
         self.damaged = []     # hashes whose blob was not what its name says
         self._checked = {}    # path -> stat of a blob whose hash this process has checked
         fmt = f"{self.root}/format"
@@ -47,6 +53,7 @@ class Store:
         if create:
             for d in ("blob", "rec", "tmp", "lock", "cache", "part"):
                 os.makedirs(f"{self.root}/{d}", exist_ok=True)
+            os.makedirs(self.rec, exist_ok=True)
 
     # ------------------------------------------------------------ bytes
 
@@ -143,13 +150,13 @@ class Store:
 
     def put_result(self, r):
         check_result(r)
-        folder = f"{self.root}/rec/{r['step']}"
+        folder = f"{self.rec}/{r['step']}"
         os.makedirs(folder, exist_ok=True)
         write_atomic(f"{folder}/{r['key']}.json", json.dumps(r, ensure_ascii=False, indent=1).encode() + b"\n")
 
     def result(self, step, key):
-        """The record, or None: not there, damaged, or of another format."""
-        return self._record(f"{self.root}/rec/{step}/{key}.json", step)
+        """The record, or None: not there, damaged, or of another format. What a release made is good for everybody."""
+        return self._record(f"{self.rec}/{step}/{key}.json", step) or (None if self.trust else self._record(f"{self.root}/rec.release/{step}/{key}.json", step))
 
     @staticmethod
     def _record(path, step):
@@ -162,7 +169,7 @@ class Store:
 
     def last(self, step, n=1, verdict=None, cls=None, among=100):
         """The newest n records of a step, newest first; those of a verdict or a machine class are looked for among the newest 100."""
-        folder = f"{self.root}/rec/{step}"
+        folder = f"{self.rec}/{step}"
         try:
             names = [e for e in os.scandir(folder) if e.name.endswith(".json")]
         except FileNotFoundError:
@@ -208,7 +215,7 @@ class Store:
         return True
 
     def cache(self, name, image):
-        path = f"{self.root}/cache/{name}/{hashlib.sha256(image.encode()).hexdigest()[:16]}"
+        path = f"{self.caches}/{name}/{hashlib.sha256(image.encode()).hexdigest()[:16]}"
         os.makedirs(path, exist_ok=True)
         with open(f"{path}.used", "wb"):   # when it was used last: what reads the folder changes the folder's own times
             pass
@@ -239,10 +246,11 @@ class Store:
             for e in os.scandir(f"{self.root}/{folder}") if os.path.isdir(f"{self.root}/{folder}") else ():
                 if now - _mtime(e.path) > age:
                     _remove(e.path) if e.is_dir(follow_symlinks=False) else gone(e.path)
-        for base, _, files in os.walk(f"{self.root}/rec"):
-            for n in files:
-                if n.endswith(".tmp") and now - _mtime(f"{base}/{n}") > DAY:
-                    gone(f"{base}/{n}")
+        for kept in ("rec", "rec.release"):
+            for base, _, files in os.walk(f"{self.root}/{kept}"):
+                for n in files:
+                    if n.endswith(".tmp") and now - _mtime(f"{base}/{n}") > DAY:
+                        gone(f"{base}/{n}")
         for e in os.scandir(f"{self.root}/lock"):
             if now - _mtime(e.path) > DAY:
                 fd = os.open(e.path, os.O_RDWR)
@@ -258,7 +266,8 @@ class Store:
         """A cache goes as a whole, since what lies in it may belong together: when no step used it for two weeks, and the one unused for
         longest while all of them take more than CACHE_GB. What was used in the last day stays: a step may be at work in it."""
         caches = []
-        for name in os.scandir(f"{self.root}/cache"):
+        names = [n for d in ("cache", "cache.release") if os.path.isdir(f"{self.root}/{d}") for n in os.scandir(f"{self.root}/{d}")]
+        for name in names:
             for e in os.scandir(name.path) if name.is_dir() else ():
                 if e.is_dir(follow_symlinks=False):
                     caches.append((_mtime(f"{e.path}.used") or e.stat().st_mtime, _size(e.path), e.path))

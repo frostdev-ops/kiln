@@ -55,6 +55,27 @@ class TheStore(MadeUp):
             put(Store(self.store))
             self.assertEqual(b"hello", Store(self.store).read(sha))
 
+    def test_a_release_takes_only_what_releases_made(self):
+        """The results and object caches of other runs lie beside those of releases, the files are the same."""
+        sha = self.s.put_bytes(b"x")
+        r = lambda key: formats.new_result(step="x", key=key, verdict="PASS", exit=0, outputs=[{"path": "a", "mode": "644", "sha256": sha, "size": 1}])
+        with mock.patch.dict(os.environ, PIPE_TRUST="release"):
+            release = Store(self.store)
+        self.s.put_result(r("1" * 64))
+        release.put_result(r("2" * 64))
+        self.assertIsNone(release.result("x", "1" * 64))
+        self.assertEqual([1, 1], [len(s.last("x", 5)) for s in (self.s, release)])
+        self.assertTrue(release.usable(release.result("x", "2" * 64)))
+        self.assertTrue(self.s.usable(self.s.result("x", "2" * 64)), "what a release made is good for everybody")
+        self.assertNotEqual(self.s.cache("cc", "sha256:1"), release.cache("cc", "sha256:1"))
+        for s in (self.s, release):
+            for used in (time.time() - 20 * 86400,):
+                os.utime(f"{s.cache('cc', 'sha256:1')}.used", (used, used))
+        self.s.trim()
+        self.assertEqual([[], []], [os.listdir(f"{s.caches}/cc") for s in (self.s, release)], "both are tidied")
+        with mock.patch.dict(os.environ, PIPE_TRUST="yes"), self.assertRaises(PipeError):
+            Store(self.store)
+
     def test_outputs_that_lead_out_of_their_folder(self):
         """A record may come from another machine."""
         sha, link = self.s.put_bytes(b"x"), self.s.put_bytes(b"../..")

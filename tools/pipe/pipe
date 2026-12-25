@@ -31,6 +31,7 @@ import plan as plans  # noqa: E402
 import post as posts  # noqa: E402
 import report  # noqa: E402
 import runs as runs_  # noqa: E402
+import saved  # noqa: E402
 import seal  # noqa: E402
 import shared as shared_  # noqa: E402
 import work  # noqa: E402
@@ -284,6 +285,8 @@ def cmd_run(a):
         far = far_.Far(door.line, door.shared, say) if door and not a.cold else None
         engine = execute.Engine(run, l.tree, l.folders, store, machine, cores=machine.cores, ram_gb=machine.ram_gb, fresh=fresh, anew=a.anew,
                                 keep_going=a.keep_going, say=say, estimate={r.step.name: r.est_s for r in looks.rows}.get, far=far, given=given)
+        if door:
+            engine.saved = saved.Saved(door.shared, store, say)
         if far:
             engine.packs = packs.Packs(door.shared, store, l.graph.shared_caches, say)
         for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
@@ -326,7 +329,7 @@ def cmd_work(a):
         os.makedirs(run.path)
         shared = shared_.Shared(store, line, say)
         engine = execute.Engine(run, l.tree, l.folders, store, machine, cores=machine.cores, ram_gb=machine.ram_gb, say=say)
-        engine.packs = packs.Packs(shared, store, l.graph.shared_caches, say)
+        engine.packs, engine.saved = packs.Packs(shared, store, l.graph.shared_caches, say), saved.Saved(shared, store, say)
         for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
             signal.signal(s, lambda *_: engine.halt_now())
         say(f"{machine.name} helps with {a.target} @{l.tree.commit[:7]}: {machine.cores} cores, {machine.ram_gb:g} GB")

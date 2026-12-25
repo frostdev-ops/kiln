@@ -185,6 +185,9 @@ After a run the store is tidied: the blobs unused for longest go while all of th
 whole when no step used it for two weeks, or the one unused for longest while all are over 40 GB. What was used in the last day stays.
 `part/` belongs to the labs.
 
+`PIPE_TRUST=release`, set by the door for a release, uses `rec.release/` and `cache.release/`: a release takes only results that releases
+made. Every other run may read those too, and writes beside them. The blobs are one set, since each is checked by its hash.
+
 Everything is written under a temporary name, synced and renamed. A blob's hash is checked on every read; a damaged one is a
 miss. `build`, `pack` and `fetch` results are taken from the store; `check`, `lab` and `effect` always run, an old result is only
 shown. `--fresh` takes nothing from the store and gives each step empty object caches, in the run's folder.
@@ -217,17 +220,26 @@ carries over any connection. The connection, the door and every helper may go aw
 - **The shared store** (`shared.py`) is an S3 bucket: `blob/ rec/ pack/ incoming/`. A machine never has a key. It asks for addresses that
   are signed for one object and a short time: reading a named blob, or writing `incoming/<run>/<sha256>`. The door checks the hash,
   copies into place and writes the record. Every read is hashed again here; a wrong blob is a miss, an alarm, and the door is told.
-  A result is taken on another machine only if its step ran in the image (or is a `fetch`).
+  A result is taken on another machine only if its step ran in the image (or is a `fetch`, whose file must have the SHA-256 the step names).
+  What comes from there or from a helper is checked before it is laid out: plain paths inside the folder, no link out of it, the sizes that were said,
+  and never more than the disk has room for.
+- **The build image** (`saved.py`): a machine without it takes it from the shared store (`docker save | zstd`, its SHA-256 checked before
+  `docker load`); then `image.py build` compares what Docker has with `built.toml`, and builds it if it is another one or none.
 - **Helpers** (`far.py`, `work.py`): `pipe work TARGET` on another machine with the same commit. It gets a step when there is no room for it at home, or
   when home does not offer what it needs. Never: steps with input folders, second tries of red steps, unsealed builds. It works out the
   key itself and refuses another one. Silent for 60 s (`PIPE_HELPER_SILENT_S`): given up, its steps run at home, which counts as no try.
-  Without a word from the run for 300 s (`PIPE_HOME_SILENT_S`) it ends itself. The folder of a killed helper goes when the next `pipe work` or
+  Without a word from the run for 300 s (`PIPE_HOME_SILENT_S`) it ends itself. A step whose machine or job is being ended under it gave no answer:
+  it is not red. The folder of a killed helper goes when the next `pipe work` or
   `pipe hold` starts on that machine; post boxes, checkouts and scratch folders of dead engines go after 14 days.
 - **Effects** run on the helper with `--kinds effect --has pc`. Until it is there they wait, at most two hours (`PIPE_PC_WAIT_S`); then `INFRA`, and the same
   command goes on later. If that machine is started anew in the middle of an effect, the effect is run again: **an effect must stand being
   repeated, and first read back what is there.**
 - **`pipe hold`** gives the engine a checkout and a systemd unit of its own and waits. It can be started again and finds the engine;
   an engine that died without an answer is started again, at most three times in all. Its own exit is 0 once there is an answer.
+  A unit that everybody forgot ends after 8 hours (`PIPE_UNIT_MAX_S`), as if it was stopped.
+- **The machine of a run is lost**: the same command on another one, with the same door, goes on. Builds come from the shared store. The door
+  tells what was found before (`before`): a red or unsure step keeps its answer, a red try still counts, an effect that happened is not done
+  again; checks that passed run once more. A step that was red in an earlier run with the same inputs says so.
 - **The cold proof**: an empty store, no effects (their results are taken from the release), then every output is held against the release's:
   bytes first, then `tools/release/lib/compare_release.py`. One `different` makes the run `FAIL`.
 
@@ -249,6 +261,7 @@ over 20 s ago means away; an engine waits up to 30 s for its first word), `lock`
 | `{"ask": "packs", "id", "name", "image"}` | `{"packs": [{"sha256", "size"}]}` |
 | `{"ask": "times", "id", "steps", "class"}` | `{"times": {step: seconds}}` |
 | `{"ask": "made", "id", "steps"}` | `{"made": {step: the result the release used}}` |
+| `{"ask": "before", "id"}` | `{"results": [result], "events": [journal line], "red": [result]}`: what this run found on machines it is no longer on, and red results of earlier runs |
 | `{"ask": "accepts", "id"}` | `{"accepts": [a line of accept.jsonl]}`: what a person accepted in this run before |
 | from the door: `{"accept": {…}}`, `{"stop": 1}` | the same, while the engine works; the engine ends what runs and ends itself (`STOPPED`) |
 | `{"damaged": sha}` | the door removes that blob and the records that name it |

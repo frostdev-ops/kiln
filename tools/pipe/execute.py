@@ -361,6 +361,7 @@ class Engine:
         self.fresh, self.anew, self.keep_going, self.say = fresh, set(anew), keep_going, say
         self.far = far           # other machines and their store (far.Far), or None
         self.packs = None        # what other machines have in their object caches (packs.Packs), or None
+        self.saved = None        # the build image as another machine saved it (saved.Saved), or None
         self.given = given       # {step: result} that stand for effects, which are not run (--cold), or None
         self.estimate = estimate or (lambda name: None)
         self.stop = threading.Event()   # somebody stopped the run
@@ -373,7 +374,7 @@ class Engine:
         self.files = {}          # step -> its files of the repository, a submodule as all of its files
         self.looks = {}          # file of the run's source folder -> how it looks as long as nobody writes into it
         self.whole = None        # the same for the folder with the whole repository, once a red step needed it
-        self.laying = threading.Lock()
+        self.laying, self.sealing = threading.Lock(), threading.Lock()
         self.copies = {}         # copy of an input folder's file -> [lock, how it looks]
         self.began = time.monotonic()
 
@@ -656,8 +657,10 @@ class Engine:
         import seal as seals
         if not seals.sealed(step):
             return run_step
-        with self.laying:
+        with self.sealing:
             if self._seal is None:
+                if self.saved:
+                    self.saved.bring()
                 self._seal = seals.Seal(self.tree.files)
         return self._seal.run_step
 
