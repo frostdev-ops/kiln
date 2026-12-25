@@ -429,6 +429,13 @@ GAME_CALL_DECL(2)
 GAME_CALL_DECL(3)
 GAME_CALL_DECL(4)
 GAME_CALL_DECL(5)
+// game_asm_wc7 holds a value in r13 across its call; game_asm_wc7_wrap stores r13 and goes on without touching it.
+int game_asm_wc7(int);
+extern char game_asm_wc7_call[];
+int game_asm_wc7_callee(int);
+int game_asm_wc7_wrap(int);
+uint64_t g_wc_seen_reg;
+int (*g_wc_reg_next)(int);
 // game_asm_wc6 calls game_asm_wc6_jump, a jump the linker could have left (E9) to game_asm_wc6_callee.
 int game_asm_wc6(int);
 extern char game_asm_wc6_call[];
@@ -519,6 +526,16 @@ __asm__(".intel_syntax noprefix\n.section .game,\"xr\"\n.balign 32, 0xCC\n"
         "  .byte 0xE9\n  .long game_asm_wc6_callee - game_asm_wc6_jump - 5\n"
         ".balign 32, 0xCC\n"
         GAME_ASM(game_asm_wc6_callee) ".text\n");
+
+__asm__(".intel_syntax noprefix\n.section .game,\"xr\"\n.balign 32, 0xCC\n"
+        ".globl game_asm_wc7\n.def game_asm_wc7; .scl 2; .type 32; .endef\ngame_asm_wc7:\n"
+        "  push r13\n  sub rsp, 0x20\n  mov r13d, 0x5eed\n"
+        ".globl game_asm_wc7_call\ngame_asm_wc7_call:\n"
+        "  call game_asm_wc7_callee\n  add eax, 100\n  add rsp, 0x20\n  pop r13\n  ret\n"
+        ".balign 32, 0xCC\n"
+        GAME_ASM(game_asm_wc7_callee)
+        ".text\n.globl game_asm_wc7_wrap\ngame_asm_wc7_wrap:\n"
+        "  mov qword ptr [rip + g_wc_seen_reg], r13\n  jmp qword ptr [rip + g_wc_reg_next]\n");
 
 // 16 more of them for test_code_lock_order: first installs while other threads poll code_state.
 __asm__(".intel_syntax noprefix\n.section .game,\"xr\"\n.balign 32, 0xCC\n"
@@ -4605,6 +4622,21 @@ void test_wrapped_calls() {
               "a call through the linker's jump is wrapped by its callee's name; the jump is not touched", why);
         check(A->revoke(h6) == KILN_OK && wc_bytes(s6.call) == file6 && s6.run(1) == 102, "and given back");
         check(!chain::call_blocker(s6.call, s5.callee).empty(), "a jump to another function is no call to this one");
+    }
+
+    // ---- the first wrapper finds the registers as the function around the call left them ----
+    {
+        const WcSite s7{at(game_asm_wc7_call), at(&game_asm_wc7_callee), &game_asm_wc7};
+        const auto* from = reinterpret_cast<const uint8_t*>(s7.call);
+        g_file[s7.call] = std::vector<uint8_t>(from, from + 32);
+        snapshot_file(reinterpret_cast<const void*>(s7.callee));
+        KilnHandle h7 = 0;
+        why.clear();
+        g_wc_seen_reg = 0;
+        check(wc_wrap(4, s7, 0, "t/wc-reg", &game_asm_wc7_wrap, &g_wc_reg_next, &h7, &why) == KILN_OK &&
+                  s7.run(1) == 102 && g_wc_seen_reg == 0x5eed,
+              "the jump from the call to the first wrapper changes no register", why);
+        check(A->revoke(h7) == KILN_OK && s7.run(1) == 102, "and given back");
     }
 
     // ---- installs and removals in any order while two threads call ----

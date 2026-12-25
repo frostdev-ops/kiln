@@ -144,7 +144,10 @@ wraps it.
 
 What a wrapper on a call cannot do:
 
-- It gets the callee's arguments, not the registers or the locals of the function around the call.
+- It gets the callee's arguments, not the locals of the function around the call. The jump from the call to the first
+  wrapper changes no register and no stack slot, so a wrapper with an assembly entry that runs first (give it the
+  highest priority) can read the registers that function had: store them, then jump to your C++ code. A wrapper behind
+  another can't count on them, and which register holds what is the compiler's choice: check it on every game build.
 - A mod that replaces the whole function around the call (an override, or a wrapper that never calls `original`) leaves
   the call out with it.
 - A hook on the callee that asks who called it (`caller()`) sees your wrapper for this call, not the game's function.
