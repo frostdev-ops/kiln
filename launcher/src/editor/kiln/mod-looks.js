@@ -81,11 +81,13 @@ export const COLOR_KIND_FIELDS = { skin: ['skin'], hair: ['hairColor', 'beardCol
 // ---- the runtime that reads a pick ----
 
 /** The first Kiln runtime that reads each layer field: a mod's hairstyle and beard since 33.17 (HairBlocks); a mod's
- *  colours and races (ModLooks, CharacterLookBlocks), body parts (Parts) and the body size (Shape) since 33.18. An older
- *  runtime drops what it doesn't know when it writes the layer again, so the editor doesn't write it. */
-export const MIN_KILN = { style: '0.2.0-dev.33.17', layer: '0.2.0-dev.33.18' };
-/** What a pick writes: 'style' (a mod's hairstyle or beard) or 'layer' (anything else). */
-export const pickNeeds = (what) => (what === 'hair' || what === 'beard' ? MIN_KILN.style : MIN_KILN.layer);
+ *  colours and races (ModLooks, CharacterLookBlocks), body parts (Parts) and the body size (Shape) since 33.18; a part in
+ *  a mod's place (Places, BodyPlaceBlock) since 33.34. An older runtime drops what it doesn't know when it writes the
+ *  layer again, so the editor doesn't write it. */
+export const MIN_KILN = { style: '0.2.0-dev.33.17', layer: '0.2.0-dev.33.18', places: '0.2.0-dev.33.34' };
+/** What a pick writes: a mod's hairstyle or beard ('hair', 'beard'), a mod's place ('places'), or anything else in the
+ *  layer. */
+export const pickNeeds = (what) => (what === 'hair' || what === 'beard' ? MIN_KILN.style : what === 'places' ? MIN_KILN.places : MIN_KILN.layer);
 /** Whether the game's Kiln runtime (`version`: its receipt's; null: none) reads a pick of `what`. */
 export function runtimeReads(version, what) {
   if (!version) return false;
@@ -121,11 +123,12 @@ const baseOf = (catalog, c) => c.base || nearestColor(catalog, KIND_FIELD[c.kind
 const isGameStyle = (catalog, v) => !v || !!catalog.entry('hair', v) || !!catalog.entry('beard', v);
 
 /** The empty layer. */
-export const NO_LAYER = () => ({ body: null, shape: null, parts: null, ...Object.fromEntries(ID_FIELDS.map((f) => [f, 0])) });
+export const NO_LAYER = () => ({ body: null, shape: null, parts: null, places: null, ...Object.fromEntries(ID_FIELDS.map((f) => [f, 0])) });
 
-/** The look Kiln draws for the bytes `look` and the layer (`Appearance.Of`): every field, the body size and parts. */
+/** The look Kiln draws for the bytes `look` and the layer (`Appearance.Of`): every field, the body size, parts and
+ *  places. */
 export function lookOf(look, layer) {
-  const out = { ...look, shape: layer?.shape ?? null, parts: layer?.parts ?? null };
+  const out = { ...look, shape: layer?.shape ?? null, parts: layer?.parts ?? null, places: layer?.places ?? null };
   if (layer?.body != null) out.body = layer.body;
   for (const f of ID_FIELDS) if (layer?.[f]) out[f] = layer[f];
   return out;
@@ -135,15 +138,17 @@ export function lookOf(look, layer) {
  * AppearanceRuntime.Split: `want` (a look as lookOf makes it) into the game's bytes and Kiln's layer, the bytes now
  * `current`. Every id a game list has goes into the bytes; a mod's (or a body other than 0 and 1) goes into the layer and
  * the bytes keep one every game draws: a mod preset's base, a mod style's like-style, a mod colour's base (or the game
- * colour of the field's list closest to it), else the current one. The body size and parts go into the layer. Returns
- * {look, layer} (layer null when empty).
+ * colour of the field's list closest to it), else the current one. The body size, parts and places go into the layer.
+ * Returns {look, layer} (layer null when empty).
  */
 export function split(want, current, catalog, mods) {
   const o = NO_LAYER();
   o.shape = want.shape ?? null;
+  o.places = want.places ?? null;
   const g = { ...want };
   delete g.shape;
   delete g.parts;
+  delete g.places;
   if (want.body !== 0 && want.body !== 1) {
     o.body = want.body;
     g.body = current.body;
@@ -198,13 +203,13 @@ export function presetLook(p) {
   }
 }
 
-/** A race (`Appearance.Set(Of().WithPreset(race))`): the preset and every look it sets, the body parts cleared (the
- *  preset's own come with it), the body size kept; then the split. {look, layer}, or null when the preset's look is not
+/** A race (`Appearance.Set(Of().WithPreset(race))`): the preset and every look it sets, the body parts and places
+ *  cleared (the preset's own come with it), the body size kept; then the split. {look, layer}, or null when the preset's look is not
  *  known. */
 export function pickRace(look, layer, preset, catalog, mods) {
   const p = presetLook(preset);
   if (!p) return null;
-  const want = { ...lookOf(look, layer), preset: preset.id >>> 0, parts: null };
+  const want = { ...lookOf(look, layer), preset: preset.id >>> 0, parts: null, places: null };
   for (const f of ['body', 'voice', 'hair', 'beard', 'hairColor', 'beardColor', 'skin', 'eyeBrows', 'eyes']) want[f] = p[f];
   return split(want, look, catalog, mods);
 }
