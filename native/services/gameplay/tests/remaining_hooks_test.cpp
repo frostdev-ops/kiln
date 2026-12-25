@@ -371,6 +371,17 @@ int main(int argc,char** argv) {
         { Call c(6,false,0,0,30,2.5f); CHECK(c.run()); } kg::hooks_post();
         CHECK(builds.size()==1 && builds[0].first==6 && builds[0].second==0);
         kg::g_subs.pop_back(); kg::recompute_mask();
+        // 1.0: the box of a terraforming call holds its whole sphere (30 m out, radius 2.5: and a metre more)
+        static KilnGameplayEvent last{};
+        const KilnGameplayFn keep=[](KilnGameplayEvent* e,void*)->uint32_t { if(e->kind==KILN_GAMEPLAY_BUILD) last=*e; return 0; };
+        kg::g_subs.push_back({999,77,1u<<KILN_GAMEPLAY_BUILD,keep,nullptr,true}); kg::recompute_mask();
+        { Call c(6,false,0,0,30,2.5f); CHECK(c.run()); } kg::hooks_post();
+        CHECK(last.size==sizeof(KilnGameplayEvent) && last.box_kind==KILN_GAMEPLAY_BOX_CONTAINS);
+        CHECK(last.box_min.x==26.5 && last.box_max.x==33.5 && last.box_min.y==-3.5 && last.box_max.z==3.5);
+        // a call whose program binds no range: no box
+        last={}; { Call c(6,false,0,0,30,0.f); CHECK(c.run()); } kg::hooks_post();
+        CHECK(last.box_kind==KILN_GAMEPLAY_BOX_NONE);
+        kg::g_subs.pop_back(); kg::recompute_mask();
         // zone_denies / zone_denies_sphere with KILN_GAMEPLAY_UNOWNED: no zone allows it; 0 (no player) stays allowed
         uint32_t z=0;
         CHECK(kg::kTable.zone_denies(KILN_GAMEPLAY_UNOWNED,{0,0,0},KILN_GAMEPLAY_DENY_TERRAFORM,&z) && z==zid);

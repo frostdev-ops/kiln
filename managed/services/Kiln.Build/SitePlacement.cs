@@ -395,11 +395,13 @@ public static partial class Build
                 }
         }
         catch (Exception e) when (e is not OutOfMemoryException) { failure = new("Interrupted", e.Message); }
+        var heard = Events.HasSubscribers<BuildEditEvent>();
+        var changed = heard ? BuildCells.Changed(plan.Footprint, result, entry) : null;
         var journalId = tx.Commit();
         var placed = entry.Placed.ToArray();
-        if (Events.HasSubscribers<BuildEditEvent>())
+        if (heard)
             Events.Post(new BuildEditEvent(BuildEditKind.Paste, plan.Footprint, plan.Actor, Caller, options.Label,
-                result, Array.AsReadOnly(placed), [], journalId));
+                result, Array.AsReadOnly(placed), [], journalId) { Cells = changed });
         return new(applied.AsReadOnly(), Array.AsReadOnly(placed), journalId, failure, unknown);
     }
 }

@@ -13,3 +13,22 @@ Kiln.PiecePlacingEvent.PlayerKey.get -> Kiln.EventEntityKey
 Kiln.PiecePlacingEvent.Position.get -> Kiln.WorldPosition
 Kiln.PiecePlacingEvent.Rotation.get -> System.Numerics.Quaternion
 Kiln.LootEvent.GameCollected.get -> bool
+Kiln.BuildChangeBox
+Kiln.BuildChangeBox.BuildChangeBox() -> void
+Kiln.BuildChangeBox.BuildChangeBox(Kiln.WorldPosition Min, Kiln.WorldPosition Max, bool Exact) -> void
+Kiln.BuildChangeBox.Deconstruct(out Kiln.WorldPosition Min, out Kiln.WorldPosition Max, out bool Exact) -> void
+Kiln.BuildChangeBox.Equals(Kiln.BuildChangeBox other) -> bool
+Kiln.BuildChangeBox.Exact.get -> bool
+Kiln.BuildChangeBox.Exact.init -> void
+Kiln.BuildChangeBox.IsEmpty.get -> bool
+Kiln.BuildChangeBox.Max.get -> Kiln.WorldPosition
+Kiln.BuildChangeBox.Max.init -> void
+Kiln.BuildChangeBox.Min.get -> Kiln.WorldPosition
+Kiln.BuildChangeBox.Min.init -> void
+override Kiln.BuildChangeBox.GetHashCode() -> int
+static Kiln.BuildChangeBox.operator !=(Kiln.BuildChangeBox left, Kiln.BuildChangeBox right) -> bool
+static Kiln.BuildChangeBox.operator ==(Kiln.BuildChangeBox left, Kiln.BuildChangeBox right) -> bool
+~override Kiln.BuildChangeBox.Equals(object obj) -> bool
+~override Kiln.BuildChangeBox.ToString() -> string
+Kiln.BuildEvent.ChangedBox.get -> Kiln.BuildChangeBox?
+Kiln.BuildEvent.ChangedBoxReason.get -> string!

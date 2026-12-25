@@ -931,6 +931,8 @@ public static unsafe partial class Gameplay
                     Outcome = e->Result > 0 ? BuildOutcome.Done : e->Result == 0 ? BuildOutcome.RefusedByGame
                         : obj != 0 ? BuildOutcome.DeniedByObject : BuildOutcome.DeniedByZone,
                     DeniedByZone = e->Zone,
+                    NativeBox = e->Size >= GameplayNative.EventSizeV3 && e->BoxKind == GameplayNative.BoxContains
+                        ? new BuildChangeBox(e->BoxMin.ToPosition(), e->BoxMax.ToPosition(), false) : null,
                 });
                 return GameplayNative.Keep;
             case GameplayNative.Teleport when Events.HasSubscribers<TeleportEvent>():

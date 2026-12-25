@@ -268,6 +268,19 @@ public enum BuildOutcome
     DeniedByObject,
 }
 
+/// <summary>The box round the building cells and terrain an action changed (<see cref="BuildEvent.ChangedBox"/>), in world
+/// metres. Since 1.0.</summary>
+/// <param name="Min">The low corner.</param>
+/// <param name="Max">The high corner. The cell that starts there is outside the box.</param>
+/// <param name="Exact">True when this is the smallest box that holds every cell that changed. False when the game does not
+/// say which cells changed: the box then surely holds all of them, and may hold cells that did not change.</param>
+public readonly record struct BuildChangeBox(WorldPosition Min, WorldPosition Max, bool Exact)
+{
+    /// <summary>True when the action changed no cell: a prop (props are not cells), or a refusal. <see cref="Min"/> and
+    /// <see cref="Max"/> are then where it happened.</summary>
+    public bool IsEmpty => !(Max.X > Min.X && Max.Y > Min.Y && Max.Z > Min.Z);
+}
+
 /// <summary>A building or terraforming operation of this step (Forge's BlockEvent.EntityPlaceEvent / BreakEvent).
 /// Post phase: the operation already ran (or was refused) inside the step on a game worker thread, where no mod code
 /// can run. To refuse edits use <see cref="Gameplay.Protect"/> zones, which the game's building code consults
@@ -301,6 +314,27 @@ public sealed class BuildEvent : GameplayEvent
     public uint DeniedByZone { get; internal init; }
     /// <summary>The name of that zone (empty when none or unknown).</summary>
     public string ZoneName => DeniedByZone == 0 ? "" : Gameplay.ZoneName(DeniedByZone);
+    // What kiln.gameplay worked out itself: a keyed dismantle's block, a terraforming call's sphere.
+    internal BuildChangeBox? NativeBox { get; init; }
+    private BuildChangeBox? _box;
+    private string _boxReason = "";
+
+    /// <summary>The box of cells this action changed, so a mod that counts or watches blocks looks only there. It is worked
+    /// out when first asked. A prop or a refused action is an empty box (<see cref="BuildChangeBox.IsEmpty"/>): nothing to
+    /// look at. A block placement or a dig comes with a box that surely holds what changed
+    /// (<see cref="BuildChangeBox.Exact"/> false). Null when it cannot be known; <see cref="ChangedBoxReason"/> says why.
+    /// With a mod that references Kiln.Build, <c>ChangedCells()</c> gives it in cells. Tick thread. Since 1.0.</summary>
+    public BuildChangeBox? ChangedBox { get { ResolveBox(); return _box; } }
+
+    /// <summary>Why <see cref="ChangedBox"/> is null; empty when it is not. Never null. Since 1.0.</summary>
+    public string ChangedBoxReason { get { ResolveBox(); return _boxReason; } }
+
+    private void ResolveBox()
+    {
+        if (_box is not null) return;   // a failure is not kept: asked from another thread, say, it may work later
+        (_box, _boxReason) = BuildBoxes.Of(this);
+    }
+
     /// <summary>True for placing a block or a prop.</summary>
     public bool IsPlacement => Kind is BuildKind.PlaceBlock or BuildKind.PlaceProp;
     /// <summary>True for dismantling a block, picking up a prop, or digging terrain (terraform type 0).</summary>

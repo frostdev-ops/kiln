@@ -630,6 +630,9 @@ public static partial class Build
     internal static void Finish(BuildEditKind kind, CellBox box, BuildOptions o, BuildResult? r, JournalEntry? entry)
     {
         long id = 0;
+        // Before a transaction takes the entry: it rewrites the cells recorded before with what it had first.
+        var heard = Events.HasSubscribers<BuildEditEvent>();
+        var changed = heard ? BuildCells.Changed(box, r, entry) : null;
         if (entry is not null && entry.HasContent)
         {
             if (o.Transaction is { } transaction) { transaction.Append(entry); Journal.Edited(entry.Owner); }
@@ -637,8 +640,9 @@ public static partial class Build
         }
         else if (r?.Changed == true || (r is null && kind is BuildEditKind.PlaceProp or BuildEditKind.RemoveProp))
             Journal.Edited(Journal.OwnerOf(o));
-        if (Events.HasSubscribers<BuildEditEvent>())
-            Events.Post(new BuildEditEvent(kind, box, o.Actor, Caller, o.Label, r, entry?.Placed ?? [], entry?.RemovedIds ?? [], id));
+        if (heard)
+            Events.Post(new BuildEditEvent(kind, box, o.Actor, Caller, o.Label, r, entry?.Placed ?? [], entry?.RemovedIds ?? [], id)
+            { Cells = changed });
     }
 
     internal static void CheckBox(CellBox box)

@@ -89,3 +89,7 @@ Kiln.JournalInfo.Box.get -> Kiln.CellBox?
 Kiln.JournalInfo.Box.init -> void
 Kiln.JournalInfo.Boxes.get -> System.Collections.Generic.IReadOnlyList<Kiln.CellBox>!
 Kiln.JournalInfo.Boxes.init -> void
+Kiln.BuildEditEvent.ChangedCells.get -> Kiln.CellBox
+Kiln.BuildEditEvent.ChangedCellsExact.get -> bool
+Kiln.BuildEventCells
+static Kiln.BuildEventCells.ChangedCells(this Kiln.BuildEvent! e) -> Kiln.CellBox?

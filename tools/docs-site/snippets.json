@@ -25,6 +25,18 @@
       "9": { "wrap": "members" }
     } },
     "agent/skills/kiln-modding/references/api-server-characters.md": { "cover": "all", "fences": { "1": { "wrap": "members" } } },
+    "docs/kiln/services/gameplay.md": {
+      "cover": "listed",
+      "fences": {
+        "3": {
+          "wrap": "method",
+          "stubs": [
+            "void Recount(CellBox box) { }",
+            "void RecountAround(WorldPosition at) { }"
+          ]
+        }
+      }
+    },
     "docs/kiln/services/loot-chests.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "stubs": ["WorldPosition at"] },
       "2": { "wrap": "members" },

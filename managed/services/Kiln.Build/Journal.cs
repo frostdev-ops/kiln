@@ -584,10 +584,13 @@ internal sealed partial class JournalReversal
                     _run.Reached(changing);
                     _run.CellsBox = cellsReached is { } c0 ? BoxSet.Join(c0, changing) : changing;
                 }
+                _run.Writing = box;
                 var r = Build.WriteCore(box, before, mask, new BuildOptions { Flags = BuildFlags.InBases, Journal = false }, null);
+                _run.Writing = null;
                 if (!r.Changed) { Inverse.DropCells(); (_run.Box, _run.CellsBox) = (reached, cellsReached); }
                 else
                 {
+                    _run.Slices = _run.Slices is { } s0 ? BoxSet.Join(s0, box) : box;
                     _run.Cells += r.CellsChanged; _run.Blocks += r.BlocksWritten; _run.Milliseconds += r.Milliseconds;
                     _run.Verified &= r.Verified; _run.Kept |= r.Kept;
                     if (!r.Verified) Build.Read(box).CopyTo(written, 0);  // what reads back, not what was asked

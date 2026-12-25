@@ -99,6 +99,20 @@ public sealed class BuildEditEvent : KilnEvent
     /// box round everything that run of it wrote, cells, water and props (before, the first patch of cells alone).</summary>
     public CellBox Box { get; }
 
+    // What BuildCells.Changed worked out; null: the edit changed no cell (props, water, another service's state).
+    internal (CellBox Box, bool Exact)? Cells { get; init; }
+
+    /// <summary>The cells the edit changed, so a mod that counts or watches blocks looks only there. Empty
+    /// (<see cref="CellBox.IsEmpty"/>) when it changed none: props, water, another service's state, a refusal. When
+    /// <see cref="ChangedCellsExact"/> it is the smallest box holding every changed cell; else it surely holds them all
+    /// (an edit that keeps no history, <see cref="BuildOptions.Journal"/> false, or a write that did not read back as
+    /// asked). Since 1.0.</summary>
+    public CellBox ChangedCells => Cells?.Box ?? new CellBox(Box.X, Box.Y, Box.Z, 0, 0, 0);
+
+    /// <summary>True when <see cref="ChangedCells"/> is the smallest box; false when it may hold cells that did not change.
+    /// Since 1.0.</summary>
+    public bool ChangedCellsExact => Cells?.Exact ?? true;
+
     /// <summary>The player the edit was for, or none (Kiln itself).</summary>
     public EntityId Actor { get; }
 

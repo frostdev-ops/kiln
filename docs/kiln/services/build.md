@@ -926,7 +926,7 @@ index against the old full scan). Native: `native/services/build/tests/block_wri
 | Event | When | Thread | Cancel | Fields |
 |---|---|---|---|---|
 | `BuildEditingEvent` : cancelable | before a Kiln edit changes anything (cells, shapes, pastes, props) | tick, inside the call | the edit is skipped; the call returns `BuildRefusal.Canceled` (props: `EntityId.None`) | `Kind`, `Box`, `Actor`, `Origin` (mod id), `Label`; read-only |
-| `BuildEditEvent` | after a Kiln edit (also when the world refused it: zone, base, not loaded; and when `WriteIfUnchanged` found the cells changed) | tick, inside the call | no | `Kind`, `Box`, `Actor`, `Origin`, `Label`, `Result`, `PropsPlaced`, `PropsRemoved`, `JournalId`, `ReversedId`, `Changed` |
+| `BuildEditEvent` | after a Kiln edit (also when the world refused it: zone, base, not loaded; and when `WriteIfUnchanged` found the cells changed) | tick, inside the call | no | `Kind`, `Box`, `Actor`, `Origin`, `Label`, `Result`, `PropsPlaced`, `PropsRemoved`, `JournalId`, `ReversedId`, `Changed`, `ChangedCells`, `ChangedCellsExact` |
 
 For an undo or a redo (`Kind` `Undo` or `Redo`), `PropsPlaced` lists the props it put back, by their new ids, and
 `PropsRemoved` the props it actually removed, by the id each had then: a prop an earlier undo or redo put back is listed
@@ -945,8 +945,14 @@ each slice it wrote had its own event, and the rollback takes them back.
 
 Since 1.0 such an event names the history entry it reversed in `ReversedId` (0 for every other kind; `JournalId` stays 0,
 so "not 0" still means a new entry), and its `Box` is the box round everything the reversal wrote, cells, water and props.
-**A change:** before 1.0 it was the box of the entry's first patch of cells only. A reversal that stops partway (refused,
-canceled or failed) posts no event; the one that finishes it does, with the box of all that was written.
+**A change:** before 1.0 it was the box of the entry's first patch of cells only.
+
+**The cells that changed (since 1.0).** `Box` is what an edit covered; `ChangedCells` is what it changed, so a mod that
+counts or watches blocks looks only there. It is empty (`CellBox.IsEmpty`) when no cell changed: props, water, another
+service's state, a refusal, a dry run, or a write of what was there already. `ChangedCellsExact` true: the smallest box
+holding every changed cell. False: the edit kept no history (`BuildOptions.Journal` false) or did not read back as asked,
+and the box is the one the edit was for. For the game's own building see [the cells a building action
+changed](gameplay.md#the-cells-a-building-action-changed-since-10).
 
 Player edits with the build hammer are Kiln.Gameplay's `BuildEvent`s, not these.
 

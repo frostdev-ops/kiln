@@ -156,6 +156,14 @@ thresholds, by pattern) is in all 5 server and 6 client builds kept, from 264302
 | `BuildFinish` | `0x22a5f0` | `0x224d7c`-area | `(op, InventoryTx*, u32 material, bool success)`: success → commit; failure → inventory rollback **and pending undo-record discard, never voxel rollback**; always UiBuildingEvent {player, material, secondary, **isUndoAction**, success}; op+0x151 is undo, not replay (corrected dev.28 [static] [refl]) |
 | `TerraformImpact` | `0x18e0b0` | `0x1888f0` | impact function `Result* (Result* out, args**, ImpactContext* ctx)`; arg i = `ctx[2] + *(u16*)(ctx[0] + 0xe + (handle_i & 0xffff)*0x18)`; arg0 player u32, arg1 WorldTransform (i64 32.32), arg2 u8 TerraformingType; its own early exit for a missing argument writes `{u8 0x18 @0, u32 0 @4, u8 0 @8}` **[dec] [cap]** |
 
+- **Which cells a building action changed (1.0, `KilnGameplayEvent.box_min`/`box_max`) [static, not run in a game].** None of
+  these calls returns the cells it wrote. A keyed `DismantleBlock2` looks its block up first: the two half-metre grid
+  endpoints of that block are the box. A terraforming call carries its position and a reach (abilities.md, the work box):
+  position +- reach, one metre more for the cell the edge falls in and the next. `PlaceBlueprint` names the shape item only:
+  Kiln.Gameplay reads its `equipment.placementAABBmin/max` when a mod asks. `DismantleBlock` (by transform) names no block
+  and gets no box. That a dig changes nothing outside its reach and a metre (the game's cleanup of cut-off terrain), and that
+  a shape's cells lie within its box as far as it reaches from the placement point, are open: see the lab steps of the lane.
+
 - **Terraforming: whose call it is (since 0.2.0-dev.32.37; server 27235125 S `0x1918e0`, client 27234833 C `0x3f2840`,
   the same bytes) [dis].** `mov r13, [r8 + 0x30]` (S `0x191908`): the impact's iterator context (NativeCtx+0x30). With
   argument 0 (root) bound the call takes the player-tool path (permission flags, BuildAreaIntersects, cursor and undo).
