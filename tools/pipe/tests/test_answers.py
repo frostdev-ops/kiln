@@ -48,7 +48,7 @@ class Answers(Several):
 
     def test_a_step_that_is_asked_for_twice(self):
         """A run that was moved asks again for what this machine does for it already: never both at once, and an effect only one time."""
-        began, now, most = [], [0], [0]
+        began, now, most, held = [], [0], [0], [""]
 
         def tried(t, *_):
             began.append(t.step.name)
@@ -59,7 +59,8 @@ class Answers(Several):
             return {"verdict": "PASS", "wall_s": 0.2, "message": "", "outputs": [], "log": None}
         sent = []
         machine = SimpleNamespace(cls="c", name="m", offers=lambda n: True)
-        engine = SimpleNamespace(machine=machine, cores=2, ram_gb=2, tried=tried, stop=threading.Event())
+        engine = SimpleNamespace(machine=machine, cores=2, ram_gb=2, tried=tried, stop=threading.Event(), asks=lambda step: held[0],
+                                 _no_try=lambda t, view, ram, message, verdict: {"verdict": verdict, "wall_s": 0.0, "message": message, "outputs": []})
         line = SimpleNamespace(post=SimpleNamespace(send=lambda **m: sent.append(m)))
         steps = [SimpleNamespace(name=n, kind=k, needs=[], shard="") for n, k in (("sign", "effect"), ("check", "check"))]
         w = work.Worker(engine, line, None, steps, {"effect", "check"}, say=lambda _: None)
@@ -72,6 +73,9 @@ class Answers(Several):
         self.assertEqual(["check", "check", "sign"], sorted(began))
         self.assertEqual(2, most[0], "one of each, side by side")
         self.assertEqual({"sign0", "sign1", "check0", "check1"}, {m["ended"]["n"] for m in sent})
+        held[0] = "the hold of this release"   # written here, where the private file is, and the run knows nothing of it
+        w._one({"n": "sign2", "step": "sign", "key": "1" * 64, "cores": 1, "ram_gb": 1})
+        self.assertEqual(("STOPPED", held[0], 3), (sent[-1]["ended"]["tried"]["verdict"], sent[-1]["ended"]["tried"]["message"], len(began)))
 
     def test_a_helper_whose_answers_cannot_be_right(self):
         """Its step runs here, and the run goes on."""
