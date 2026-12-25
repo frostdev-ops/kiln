@@ -575,20 +575,22 @@ void post_hits(const std::vector<uint32_t>& order) {
 }
 
 void post_map(uint64_t epoch, const std::vector<uint32_t>& order) {
-    if (!g.sw->map.load() || (order.empty() && !g_appended.n)) return;
+    if (!g.sw->map.load() || (order.empty() && !g_appended.n)) return row_sizes().publish(g_layout, nullptr, 0);
     uint8_t* ui = ui_data(epoch);
-    if (!ui) return;
+    if (!ui) return row_sizes().publish(g_layout, nullptr, 0);
     g_maprows.clear();
     const bool text_on = g.sw->map_text.load();  // issue 160: a NativeTooltip row's text (the arena's bytes) in its entry
     for (uint32_t i : order) {
         const Record& rec = g_rows[i].rec;
         // issue 162: the pin colour nearest to its Rgba, with markers.map_color on
         g_maprows.push_back(map_row(g_cand[i].x, g_cand[i].y, g_cand[i].z, rec.icon, rec.label_mode, rec.text, text_on, rec.rgba, g_color_on));
+        if ((rec.appearance & KILN_MARKER_APPEAR_MAP_SCALE) && rec.map_scale > 0) g_maprows.back().scale = rec.map_scale;
     }
     AppendCall c{ui, g_maprows.data(), static_cast<uint32_t>(g_maprows.size()), 0, ListState::Ok};
     if (!guarded_append(&c)) return latch_map("writing the native map list faulted");
     if (c.state != ListState::Ok) return latch_map("the native map list's header failed its guards (data pointer, capacity or count)");
     g_keep.set(epoch, g_maprows.data(), static_cast<uint32_t>(g_maprows.size()));
+    row_sizes().publish(g_layout, g_maprows.data(), g_maprows.size());  // kiln#330: which rows the draw sizes
     // issue 163: which record each row is, for the game's Remove on one of them
     g_keep_refs = nullptr;
     if (g_delete_on.load() && !g_keep.rows.empty()) {

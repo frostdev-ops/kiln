@@ -11,6 +11,7 @@ namespace cnv {
 
 constexpr uintptr_t kClose = 0xb100, kOpen = 0xb200, kEnd = 0xb300, kPush = 0xb400, kPop = 0xb500, kDraw = 0x2000;
 constexpr uintptr_t kSubmitted = 0xb600, kGrid = 0xb800;
+constexpr uintptr_t kTurn = 0xb900, kEdges = 0xba00;  // map.canvas_rotation's mids
 bool submit_terrain = true;
 constexpr uintptr_t kMerge = 0xc100, kMenuRet = 0xc3bf28, kSkillRet = 0xcd3999;
 constexpr int64_t kDepth = 0x48, kFramePlay = 0xd0, kFrameDraw = 0xc8, kPlayData = 0x38, kWorld = 0x108, kMaterial = 0x100;
@@ -201,6 +202,8 @@ struct Drawn {
     bool guarded;
     int64_t depth;
     float clip[4];
+    float quad[4] = {}, angle = 0, window[4] = {};  // the terrain quad's locals after the turn mid, the window's rect
+    uintptr_t art = 0;                              // what the frame art's window read answers
 };
 std::vector<std::string> calls;  // "open <name>", "push", "draw <name>", "pop", "close"
 std::vector<Drawn> drawn;
@@ -273,6 +276,23 @@ bool fake_call(uintptr_t fn, uintptr_t a, uintptr_t b, uintptr_t c) {
         std::memcpy(d.size, reinterpret_cast<const void*>(b + 0x38), 8);
         std::memcpy(&d.fit, reinterpret_cast<const void*>(b + 0x58), 4);
         d.guarded = map_in_canvas_call();
+        // MapTerrainQuad's locals just before it builds the terrain quad: the rectangle it got and angle 0
+        if (auto mid = ctl::mid_at(kTurn)) {
+            alignas(16) uint8_t stack[0x80] = {};
+            std::memcpy(stack + 0x40, d.rect, sizeof d.rect);
+            KilnRegisters r{};
+            r.rsp = reinterpret_cast<uintptr_t>(stack);
+            mid(&r, nullptr);
+            std::memcpy(d.quad, stack + 0x40, sizeof d.quad);
+            std::memcpy(&d.angle, stack + 0x30, sizeof d.angle);
+        }
+        if (auto mid = ctl::mid_at(kEdges)) {
+            KilnRegisters r{};
+            r.rax = 0x1234;
+            mid(&r, nullptr);
+            d.art = r.rax;
+        }
+        std::memcpy(d.window, g_ui.root + 0x114, sizeof d.window);
         d.depth = g_ui.depth();
         if (!pushes.empty()) std::memcpy(d.clip, pushes.back().data(), sizeof d.clip);
         drawn.push_back(d);
@@ -343,7 +363,11 @@ void install() {
 }
 
 void measured() {
-    fake::rows.insert({"map.canvas", "map.pan_bounds"});
+    fake::rows.insert({"map.canvas", "map.canvas_rotation", "map.pan_bounds"});
+    fake::symbols["ui/MapQuadTurn"] = kTurn;
+    fake::symbols["ui/MapCanvasEdgeGate"] = kEdges;
+    fake::constants["map/turn.angle"] = 0x30;
+    fake::constants["map/turn.rect"] = 0x40;
     fake::symbols["ui/PlayHudClose"] = kClose;
     fake::symbols["ui/UiScopeOpen"] = kOpen;
     fake::symbols["ui/MapFogLayer"] = kSubmitted;
@@ -1243,7 +1267,8 @@ void reserved_fields() {
     KilnHandle h = 0, bad = 0;
     auto d = desc("Good", {0, 0, 100, 100}, 20, 20, 50, 50);
     t->canvas_create(9, &d, &h);
-    for (auto& word : d.reserved) {
+    for (auto* word_at : {&d.reserved}) {
+        auto& word = *word_at;
         word = 1;
         d.clip_x = 88;
         CHECK(t->canvas_create(9, &d, &bad) == KILN_ERR_INVALID_ARGUMENT && !bad &&
@@ -1252,6 +1277,153 @@ void reserved_fields() {
         word = 0;
     }
     CHECK(pan_info().reserved == 0, "pan info clears its reserved field");
+}
+
+// Turned canvases (desc.rotation): the arithmetic, one turned draw, and a build that cannot turn.
+void turned() {
+    CHECK(mapcanvas::bearing_of(-90) == 270 && mapcanvas::bearing_of(450) == 90 && mapcanvas::bearing_of(360) == 0 &&
+              mapcanvas::bearing_of(std::nanf("")) == 0,
+          "a bearing is kept in [0, 360)");
+    const float square[4] = {100, 100, 200, 200};  // centre (200, 200)
+    const auto east = mapcanvas::turn_of(90, square);
+    float x = 300, y = 200;  // due east of the centre
+    mapcanvas::turn_point(east, &x, &y);
+    CHECK(near(x, 200) && near(y, 100), "bearing 90: what lies east of the centre shows at the top");
+    float quad[4] = {290, 190, 20, 20};  // a quad centred due east
+    mapcanvas::turn_quad(east, quad);
+    CHECK(near(quad[0], 190) && near(quad[1], 90) && quad[2] == 20 && quad[3] == 20,
+          "a quad's centre turns about the canvas's centre; its size stays (the game turns it about its own centre)");
+    const float window[4] = {150, 150, 100, 100};
+    float wide[4];
+    mapcanvas::turned_window(mapcanvas::turn_of(45, square), square, window, wide);
+    const float reach = 100 * std::sqrt(2.0f);
+    CHECK(near(wide[0], 200 - reach) && near(wide[1], 200 - reach) && near(wide[2], 2 * reach) && near(wide[3], 2 * reach),
+          "the window covers what the turned canvas shows");
+    const KilnMapWorldBounds seen = mapcanvas::turned_world(east, {0, 0, 200, 100});
+    CHECK(near(seen.min_x, 50) && near(seen.max_x, 150) && near(seen.min_z, -50) && near(seen.max_z, 150),
+          "turned a quarter, the visible world's width and depth change places");
+
+    reset();
+    FakeGame g;
+    const KilnMapApi* t = map_table();
+    KilnHandle h = 0;
+    KilnMapCanvasDesc d = desc("Minimap", {1000, 1000, 2000, 2000}, 1600, 40, 280, 280);
+    d.rotation = std::nanf("");
+    CHECK(t->canvas_create(9, &d, &h) == KILN_ERR_INVALID_ARGUMENT, "a rotation that is not finite is refused");
+    // a mod whose canvas stays north up (a full turn is north up too) puts nothing into the game's image drawing
+    d.rotation = 360;
+    CHECK(t->canvas_create(9, &d, &h) == KILN_OK, "a canvas that is not turned");
+    fake::tick();
+    drawn.clear();
+    frame(g);
+    fake::tick();
+    CHECK(drawn.size() == 1 && ctl::mid_at(kSubmitted) && !ctl::mid_at(kTurn) && !ctl::mid_at(kEdges),
+          "canvases draw, and the turn's two mids stay out");
+    CHECK((info(0).flags & KILN_MAP_CANVAS_CAN_ROTATE) != 0, "info(0): this build can turn a canvas, before one is");
+    // the first turn: its mids go in at the next UI tick, and until then the canvas waits instead of drawing north up
+    d.rotation = 90;
+    CHECK(t->canvas_update(h, &d) == KILN_OK, "a turned canvas");
+    drawn.clear();
+    frame(g);
+    CHECK(drawn.empty() && info(h).state == KILN_MAP_CANVAS_WAITING && info(h).why == KILN_MAP_CANVAS_WHY_NO_FRAME,
+          "one frame's wait for the mids");
+    fake::tick();
+    CHECK(ctl::mid_at(kTurn) && ctl::mid_at(kEdges) && fake::hooks_outside_tick == 0, "both mids went in at the UI tick");
+    fake::tick();
+    CHECK(std::count_if(fake::mids.begin(), fake::mids.end(), [](const auto& m) { return m.target == kTurn; }) == 1, "once");
+    frame(g);
+    CHECK(drawn.size() == 1 && near(drawn[0].angle, -3.14159265 / 2), "the quad turns by -bearing");
+    if (drawn.size() == 1) {
+        float want[4];
+        std::memcpy(want, drawn[0].rect, sizeof want);
+        const float clip[4] = {1600, 40, 280, 280};
+        mapcanvas::turn_quad(mapcanvas::turn_of(90, clip), want);
+        CHECK(near(drawn[0].quad[0], want[0], 1e-2) && near(drawn[0].quad[1], want[1], 1e-2) &&
+                  drawn[0].quad[2] == drawn[0].rect[2],
+              "the quad's rectangle is moved so it turns about the canvas's centre");
+        CHECK(drawn[0].art == 0, "the frame art is left out of a turned draw");
+        CHECK(drawn[0].window[0] <= 0 && drawn[0].window[2] >= 1920, "the window kept what it had (the canvas is inside it)");
+    }
+    float root_after[4];
+    std::memcpy(root_after, g_ui.root + 0x114, sizeof root_after);
+    CHECK(std::memcmp(root_after, g_ui.parent, sizeof root_after) == 0, "the window's rectangle is the game's again");
+    CHECK(info(h).state == KILN_MAP_CANVAS_DRAWN, "drawn");
+
+    // a canvas at the screen's corner: the window is widened for its draw
+    d = desc("Corner", {1000, 1000, 2000, 2000}, 1700, 0, 280, 280);
+    d.rotation = 45;
+    CHECK(t->canvas_update(h, &d) == KILN_OK, "moved past the corner");
+    drawn.clear();
+    frame(g);
+    CHECK(drawn.size() == 1 && drawn[0].window[1] < 0 && drawn[0].window[2] > 1920,
+          "the game culls tiles against a window that holds the turned view");
+    std::memcpy(root_after, g_ui.root + 0x114, sizeof root_after);
+    CHECK(std::memcmp(root_after, g_ui.parent, sizeof root_after) == 0, "and it is put back");
+
+    // the mids outside Kiln's own draw change nothing (the game's map, any other image)
+    if (auto mid = ctl::mid_at(kEdges)) {
+        KilnRegisters r{};
+        r.rax = 0x1234;
+        mid(&r, nullptr);
+        CHECK(r.rax == 0x1234, "outside a turned canvas's draw the frame art is the game's");
+    }
+    d.rotation = 0;
+    CHECK(t->canvas_update(h, &d) == KILN_OK, "north up again");
+    drawn.clear();
+    frame(g);
+    CHECK(drawn.size() == 1 && drawn[0].angle == 0 && drawn[0].art == 0x1234 &&
+              std::memcmp(drawn[0].quad, drawn[0].rect, sizeof drawn[0].quad) == 0 &&
+              std::memcmp(drawn[0].window, g_ui.parent, sizeof drawn[0].window) == 0,
+          "a canvas that is not turned is drawn as before");
+
+    // a round minimap that turns (kiln#329): every piece the same turn and the same quad, only its clip differs, and the
+    // window's rectangle is the game's again after all of them
+    reset();
+    d = desc("Round minimap", {1000, 1000, 2000, 2000}, 1600, 40, 280, 280);
+    d.flags = KILN_MAP_CANVAS_ROUND;
+    d.rotation = 30;
+    CHECK(t->canvas_create(9, &d, &h) == KILN_OK, "a round canvas, turned");
+    fake::tick();
+    drawn.clear();
+    frame(g);
+    float pieces[mapcanvas::kRoundPieces][4];
+    const float round_clip[4] = {1600, 40, 280, 280};
+    const int n = mapcanvas::round_pieces(round_clip, pieces);
+    bool all = drawn.size() == static_cast<size_t>(n);
+    for (size_t i = 0; all && i < drawn.size(); ++i)
+        all = near(drawn[i].angle, -3.14159265 / 6) && std::memcmp(drawn[i].clip, pieces[i], sizeof pieces[i]) == 0 &&
+              std::memcmp(drawn[i].quad, drawn[0].quad, sizeof drawn[i].quad) == 0 &&
+              std::memcmp(drawn[i].window, drawn[0].window, sizeof drawn[i].window) == 0 && drawn[i].art == 0;
+    CHECK(all, "every piece of the circle turned alike, about the circle's centre (%d of %d drawn)", static_cast<int>(drawn.size()), n);
+    std::memcpy(root_after, g_ui.root + 0x114, sizeof root_after);
+    CHECK(std::memcmp(root_after, g_ui.parent, sizeof root_after) == 0 && g_ui.depth() == 1, "and everything is put back");
+
+    // a turn mid the game's code refuses: only turning is off
+    reset();
+    fake::refused_mid = kEdges;
+    CHECK(t->canvas_create(9, &d, &h) == KILN_OK, "a turned canvas whose mid is refused");
+    fake::tick();
+    drawn.clear();
+    frame(g);
+    CHECK(drawn.empty() && info(h).why == KILN_MAP_CANVAS_WHY_NO_ROTATION && !(info(0).flags & KILN_MAP_CANVAS_CAN_ROTATE),
+          "it says that canvases cannot be turned here");
+    fake::refused_mid = 0;
+
+    reset();
+    fake::rows.erase("map.canvas_rotation");
+    d = desc("Minimap", {1000, 1000, 2000, 2000}, 1600, 40, 280, 280);
+    d.rotation = 90;
+    KilnHandle h2 = 0;
+    KilnMapCanvasDesc north = desc("North", {1000, 1000, 2000, 2000}, 20, 20, 100, 100);
+    CHECK(t->canvas_create(9, &d, &h) == KILN_OK && t->canvas_create(9, &north, &h2) == KILN_OK, "two canvases");
+    fake::tick();
+    drawn.clear();
+    frame(g);
+    const KilnMapCanvasInfo off = info(h);
+    CHECK(off.state == KILN_MAP_CANVAS_SKIPPED && off.why == KILN_MAP_CANVAS_WHY_NO_ROTATION &&
+              std::string(off.reason).find("rotation") != std::string::npos && info(h2).state == KILN_MAP_CANVAS_DRAWN &&
+              drawn.size() == 1 && !(info(0).flags & KILN_MAP_CANVAS_CAN_ROTATE),
+          "a build that cannot turn: the turned canvas is not drawn and says why; the others draw");
 }
 
 void owner_race() {
@@ -2306,6 +2478,7 @@ void run() {
     shared_install_gate();
     owner_race();
     reserved_fields();
+    turned();
     reset();
 }
 }  // namespace cnv

@@ -32,8 +32,11 @@ public sealed class RegionView : IDisposable
 }
 ```
 
-- **The game draws it.** Terrain and the explored-map fog, from the game's own map renderer, north up, over the HUD's
-  widgets and cut at the rectangle. The canvas requires no draw callback.
+- **The game draws it.** Terrain and the explored-map fog, from the game's own map renderer, over the HUD's widgets and
+  cut at the rectangle. The canvas requires no draw callback.
+- **North up, or turned.** `Rotation` (since 1.0) is the compass bearing at the top, in degrees: 0 is north, 90 east. Set
+  it to the player's facing and the minimap turns with them; `ToUi` turns too, so your markers stay on their spots and your
+  text and icons stay upright.
 - **One scale, centred.** The bounds are drawn whole, centred in the rectangle; the rectangle's shorter side (for the
   bounds' shape) fits them and the other side shows more world. Give bounds with the rectangle's shape to fill it
   exactly. `view.UnitsPerMetre`, `view.VisibleWorld` and `view.ToUi(x, z)` give the same projection Kiln draws with.
@@ -60,6 +63,27 @@ public sealed class RegionView : IDisposable
   before any mod's second, so keep your most important one first.
 - **Where it cannot draw** (a dedicated server, an older Kiln, a game version Kiln has not measured) the canvas is still
   made and never draws: check `Map.CanvasesAvailable` / `Map.CanvasesUnavailableReason`.
+
+A minimap that turns with the camera:
+
+```csharp
+using System;
+using System.Numerics;
+using Kiln;
+
+public static class MinimapHeading
+{
+    // Call it from your mod's update: what the camera looks at is at the top of the minimap.
+    public static void Turn(MapCanvas minimap)
+    {
+        if (!Map.CanvasRotationAvailable) return;  // a turned canvas would not draw here: stay north up
+        if (!Capabilities.Is("camera.rendered_snapshot")) return;
+        if (Camera.GetVisual() is not { Ok: true, Snapshot: { } camera }) return;
+        var forward = Vector3.Transform(Vector3.UnitZ, camera.Pose.Rotation);
+        minimap.Update(minimap.View with { Rotation = Math.Atan2(forward.X, forward.Z) * 180 / Math.PI });
+    }
+}
+```
 
 At the draw limit a mod can ask for less. A rectangle costs a small part of a round canvas:
 

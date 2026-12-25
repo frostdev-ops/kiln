@@ -53,7 +53,7 @@ constexpr uint32_t kKnownFlags = KILN_MAP_CANVAS_HIDDEN | KILN_MAP_CANVAS_ALL_SC
 // A canvas description as canvas_create / canvas_update take it (the name copied into *name).
 inline bool desc_ok(const KilnMapCanvasDesc* d, std::string* name) {
     if (!d || d->size < sizeof(KilnMapCanvasDesc)) return false;
-    if ((d->flags & ~kKnownFlags) || d->reserved[0] || d->reserved[1]) return false;
+    if ((d->flags & ~kKnownFlags) || d->reserved || !std::isfinite(d->rotation)) return false;
     if (!name_of(d->display_name, name)) return false;
     if (!bounds_ok(d->world)) return false;
     const float c[4] = {d->clip_x, d->clip_y, d->clip_width, d->clip_height};
@@ -106,6 +106,61 @@ inline bool project(const KilnMapWorldBounds& world, const float clip[4], float 
 inline float fit_of(float base, float world_width, float world_depth) {
     const float shorter = std::fmin(world_width, world_depth);
     return shorter > 0 ? base / shorter : 1.0f;
+}
+
+// KilnMapCanvasDesc.rotation (since 1.0): the compass bearing at the top of the canvas, degrees clockwise from north,
+// kept in [0, 360). The map is turned about the rectangle's centre by -bearing (screen y runs down, a positive angle
+// turns clockwise, as the game's quad builder does).
+inline float bearing_of(float degrees) {
+    if (!std::isfinite(degrees)) return 0;
+    const float d = std::fmod(degrees, 360.0f);
+    const float b = d < 0 ? d + 360.0f : d;
+    return b >= 360.0f ? 0 : b;
+}
+struct Turn {
+    float radians = 0, cos = 1, sin = 0;  // the angle the picture turns, clockwise on screen
+    float cx = 0, cy = 0;                 // the centre it turns about (the canvas rectangle's)
+};
+inline Turn turn_of(float bearing_degrees, const float clip[4]) {
+    Turn t;
+    t.radians = static_cast<float>(-static_cast<double>(bearing_of(bearing_degrees)) * 3.14159265358979323846 / 180.0);
+    t.cos = std::cos(t.radians), t.sin = std::sin(t.radians);
+    t.cx = clip[0] + 0.5f * clip[2], t.cy = clip[1] + 0.5f * clip[3];
+    return t;
+}
+inline void turn_point(const Turn& t, float* x, float* y) {
+    const float dx = *x - t.cx, dy = *y - t.cy;
+    *x = t.cx + dx * t.cos - dy * t.sin;
+    *y = t.cy + dx * t.sin + dy * t.cos;
+}
+// A quad turned by the game about its own centre lands where turning about the canvas's centre puts it when its
+// rectangle is first moved so its centre is turned about the canvas's centre.
+inline void turn_quad(const Turn& t, float rect[4]) {
+    float mx = rect[0] + 0.5f * rect[2], my = rect[1] + 0.5f * rect[3];
+    turn_point(t, &mx, &my);
+    rect[0] = mx - 0.5f * rect[2], rect[1] = my - 0.5f * rect[3];
+}
+// The half extents of the upright box that holds a box of half extents (hx, hy) turned by the angle (or turned back).
+inline void turned_extent(const Turn& t, float hx, float hy, float* ex, float* ey) {
+    *ex = std::fabs(t.cos) * hx + std::fabs(t.sin) * hy;
+    *ey = std::fabs(t.sin) * hx + std::fabs(t.cos) * hy;
+}
+// The unturned rectangle holding everything the turned canvas shows, joined with `window`: what MapCanvasDraw must load
+// map tiles for (it culls them against the window's rectangle, unturned).
+inline void turned_window(const Turn& t, const float clip[4], const float window[4], float out[4]) {
+    float ex = 0, ey = 0;
+    turned_extent(t, 0.5f * clip[2], 0.5f * clip[3], &ex, &ey);
+    const float x0 = std::fmin(t.cx - ex, window[0]), y0 = std::fmin(t.cy - ey, window[1]);
+    const float x1 = std::fmax(t.cx + ex, window[0] + window[2]), y1 = std::fmax(t.cy + ey, window[1] + window[3]);
+    out[0] = x0, out[1] = y0, out[2] = x1 - x0, out[3] = y1 - y0;
+}
+// The world a turned canvas shows, as upright bounds: `visible` (of the unturned canvas) turned about its own middle.
+inline KilnMapWorldBounds turned_world(const Turn& t, const KilnMapWorldBounds& v) {
+    const double mx = 0.5 * (v.min_x + v.max_x), mz = 0.5 * (v.min_z + v.max_z);
+    const double hx = 0.5 * (v.max_x - v.min_x), hz = 0.5 * (v.max_z - v.min_z);
+    const double c = std::fabs(t.cos), s = std::fabs(t.sin);
+    const double ex = c * hx + s * hz, ez = s * hx + c * hz;
+    return {mx - ex, mz - ez, mx + ex, mz + ez};
 }
 
 // FNV-1a 64 of a UI node name: the hash UiScopeOpen's name argument carries ("mapScaled" = 0x6211bce57d3fd2f3).

@@ -195,11 +195,11 @@ public sealed unsafe class GameplayDemandTests : ModsFixture
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static void OverlayDemand() => ++_overlayDemands;
 
-    // An assembly that names Kiln.OverlayLayer. The type comes by name: this test assembly (itself copied as a mod above)
-    // must not name it.
-    private static string WriteOverlayUser(string path)
+    // An assembly that names a Kiln type (Kiln.OverlayLayer). The type comes by name: this test assembly (itself copied as
+    // a mod above) must not name it.
+    private static string WriteOverlayUser(string path, string named = "Kiln.OverlayLayer, Kiln.Visuals")
     {
-        var layer = Type.GetType("Kiln.OverlayLayer, Kiln.Visuals", throwOnError: true)!;
+        var layer = Type.GetType(named, throwOnError: true)!;
         var assembly = new System.Reflection.Emit.PersistedAssemblyBuilder(new System.Reflection.AssemblyName("OverlayUser"), typeof(object).Assembly);
         var type = assembly.DefineDynamicModule("OverlayUser").DefineType("Probe");
         var method = type.DefineMethod("Use", System.Reflection.MethodAttributes.Public | System.Reflection.MethodAttributes.Static, layer, Type.EmptyTypes);
@@ -239,9 +239,40 @@ public sealed unsafe class GameplayDemandTests : ModsFixture
         try
         {
             using var stream = File.OpenRead(WriteOverlayUser(Path.Combine(ModsDir, "OverlayUser.dll")));
-            Assert.True(GameplayBuildDemand.UsesOverlays(context.LoadFromStream(stream)));
-            Assert.False(GameplayBuildDemand.UsesOverlays(typeof(ModManager).Assembly));
+            Assert.Equal(KilnUses.Overlays, GameplayBuildDemand.UsesOf(context.LoadFromStream(stream)));
+            Assert.Equal(KilnUses.None, GameplayBuildDemand.UsesOf(typeof(ModManager).Assembly));
         }
         finally { context.Unload(); }
+    }
+
+    // ---- Client reads (1.0): the character, the other players and the weather are followed only for a mod that reads them ----
+
+    private static readonly List<uint> _readDemands = [];
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void ReadDemand(uint reads) => _readDemands.Add(reads);
+
+    [Theory]
+    [InlineData("Kiln.LocalCharacter, Kiln.Client", 1u)]
+    [InlineData("Kiln.ClientPlayer, Kiln.Client", 2u)]
+    [InlineData("Kiln.LocalWeather, Kiln.Time", 4u)]
+    [InlineData("Kiln.OverlayLayer, Kiln.Visuals", 0u)]
+    [InlineData("broken", 7u)]  // unreadable counts as yes
+    [InlineData("none", 0u)]
+    public void Client_reads_are_asked_for_only_when_an_installed_mod_may_use_them(string helper, uint reads)
+    {
+        InstallHello();
+        var directory = Path.Combine(ModsDir, "hello");
+        if (helper == "broken") File.WriteAllBytes(Path.Combine(directory, "BrokenHelper.dll"), [1, 2, 3]);
+        else if (helper != "none") WriteOverlayUser(Path.Combine(directory, "OverlayUser.dll"), helper);
+        var host = new FakeHost(); _readDemands.Clear();
+        var table = (byte*)NativeMemory.AllocZeroed(16); *(uint*)table = 16; *(uint*)(table + 4) = 1;
+        *(nint*)(table + 8) = (nint)(delegate* unmanaged[Cdecl]<uint, void>)&ReadDemand;
+        host.Services["kiln.internal.client_reads.characters"] = host.Services["kiln.internal.client_reads.time"] = (nint)table;
+        try
+        {
+            using var mods = NewManager(host); mods.PrepareGameplayHooks();
+            Assert.Equal(Enumerable.Repeat(reads, reads == 0 ? 0 : 2), _readDemands);  // both services, each takes its bits
+        }
+        finally { NativeMemory.Free(table); }
     }
 }

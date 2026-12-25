@@ -19,7 +19,7 @@
     "native/core/src/services/ui_map_canvas.cpp:852-913": "void map_canvas_plan",
     "native/core/src/services/ui_map_canvas.cpp:918": "? env().hook_mid(g_cs",
     "native/core/src/services/ui_map_canvas.cpp:921": "rc = env().hook_mid(g_cs.grid_gate",
-    "native/core/src/services/ui_map_canvas.cpp:922": "if (rc == KILN_OK) rc",
+    "native/core/src/services/ui_map_canvas.cpp:1007": "if (rc == KILN_OK) rc",
     "native/core/src/services/ui_map_pan.cpp:93-150": "void on_pan_merge_impl",
     "native/core/src/services/ui_map_pan.cpp:131-136": "wrote = env().write &&",
     "native/core/src/services/ui_map_pan.cpp:164-186": "void KILN_CALL map_world_event",

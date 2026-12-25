@@ -436,9 +436,17 @@ public sealed unsafe class RenderDraw
 
     private readonly RenderFrameEvent? _playHudOf;
     private int _thread;
+    private int _strikes;  // Strikethrough() calls of the running handler (also PlayHud's): ended with it
     internal bool Active => _playHudOf is { } f ? f.Draw.Active : Volatile.Read(ref _thread) == Environment.CurrentManagedThreadId;
     internal void Begin() => Volatile.Write(ref _thread, Environment.CurrentManagedThreadId);
-    internal void End() => Volatile.Write(ref _thread, 0);
+    internal void End()
+    {
+        // a scope the handler left open would strike the next mod's text; an end with none open does nothing
+        var f = _strikes > 0 ? UiNative.TextStrikeSlot : null;
+        for (; _strikes > 0; _strikes--)
+            if (f != null) f(0);
+        Volatile.Write(ref _thread, 0);
+    }
     // drawing: nothing over a game menu for PlayHud; measuring (M) is the same either way
     private RenderNative.Table* T => Active && (_playHudOf is null || _playHudOf.PlayHudShown) ? RenderNative.T : null;
     private RenderNative.Table* M => Active ? RenderNative.T : null;
@@ -551,6 +559,18 @@ public sealed unsafe class RenderDraw
         utf8.Ptr[utf8.Len] = 0;
         uint flags = align switch { TextAlign.Center => 4u, TextAlign.Right => 16u, _ => 0u };
         t->TextStyled((uint)style, x, y, utf8.Ptr, size, flags);
+    }
+
+    /// <summary>Struck-through text until the scope ends: <c>using (draw.Strikethrough()) draw.Text(20, 20, "Sold out");</c>.
+    /// Every line of <see cref="Text"/> and <see cref="GameText"/> gets a bar through it in its colour. Scopes nest; one the
+    /// handler leaves open ends with the handler. A kiln-ui without it draws the text plain. Since 1.0.</summary>
+    public UiDraw.PopScope Strikethrough()
+    {
+        var f = Active ? UiNative.TextStrikeSlot : null;  // only in the handler (PlayHud draws nothing over a menu anyway)
+        if (f == null) return new UiDraw.PopScope(0);
+        f(1);
+        (_playHudOf?.Draw ?? this)._strikes++;
+        return new UiDraw.PopScope(3);
     }
 
     /// <summary>The size in pixels of <paramref name="text"/> at <paramref name="size"/> (0 = the overlay's font size); (0, 0) outside the handler.</summary>

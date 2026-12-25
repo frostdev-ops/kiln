@@ -10,6 +10,7 @@
 //  - send: applied only when the player's link took it (MarkerResult.Ok); a marker stored but delivered to nobody yet is
 //    refused with committed true in its receipt and stays stored (an identical retry likewise); a recipient that is not
 //    connected stores nothing; one record per call, the `sent` view counts accepted sends only, as for the old call.
+#include <algorithm>
 #include <cmath>
 #include <map>
 #include <string>
@@ -160,7 +161,10 @@ KilnResult KILN_CALL h_subscribe_owner_retiring(KilnOwner, KilnOwnerRetiringFn f
     *out = 3;
     return KILN_OK;
 }
-void KILN_CALL k_log(KilnOwner, int32_t, KilnStr) {}
+std::vector<std::pair<KilnOwner, std::string>> g_warnings;
+void KILN_CALL k_log(KilnOwner owner, int32_t level, KilnStr text) {
+    if (level == KILN_LOG_WARN) g_warnings.emplace_back(owner, str_of(text));
+}
 KilnResult KILN_CALL k_build_info(KilnBuildInfo* out) {
     out->side = KILN_SIDE_CLIENT;
     std::memset(out->exe_sha256, '0', 64);
@@ -963,7 +967,7 @@ void reads_local() {
     CHECK_EQ(m->get_local(kReader, KilnStr{nullptr, 0}, &rec), KILN_ERR_INVALID_ARGUMENT);
     CHECK_EQ(m->get_local(kReader, kstr("plate"), nullptr), KILN_ERR_INVALID_ARGUMENT);
     KilnMarkerRecord small{};
-    small.size = sizeof small - 8;
+    small.size = offsetof(KilnMarkerRecord, map_scale) - 8;  // below the smallest record taken (392)
     CHECK_EQ(m->get_local(kReader, kstr("plate"), &small), KILN_ERR_INVALID_ARGUMENT);
     CHECK_EQ(m->get_local(kReader, kstr("plate"), &rec), KILN_ERR_NOT_FOUND);  // nothing set
     // every field of set_local_ex reads back
@@ -1008,6 +1012,29 @@ void reads_local() {
     big.r.size = sizeof big;
     CHECK_EQ(m->get_local(kReader, kstr("plate"), &big.r), KILN_OK);
     CHECK(big.r.size == sizeof big && big.tail[0] == 0x5a && big.tail[23] == 0x5a && std::strcmp(big.r.text, "Reader") == 0);
+    // kiln#330: a map size nobody has tried is used as given and said once, in the mod's own name, whichever call has it;
+    // another kind of size still gets its own line
+    g_warnings.clear();
+    KilnMarkerSpecEx sized{};
+    sized.base = base_spec("sized", "Sized");
+    sized.base.size = sizeof sized;
+    sized.appearance = KILN_MARKER_APPEAR_MAP_SCALE;
+    sized.map_scale = 40.0f;
+    CHECK_EQ(m->set_local_ex(kReader, &sized, &r), KILN_OK);
+    sized.map_scale = 50.0f;
+    CHECK_EQ(m->set_local_ex(kReader, &sized, &r), KILN_OK);
+    (void)m->send_ex(kReader, 1, &sized, &r);
+    const auto said = [](const char* what) {
+        return std::count_if(g_warnings.begin(), g_warnings.end(), [&](const auto& w) { return w.second.find(what) != std::string::npos; });
+    };
+    CHECK(said("map scale 40") == 1 && said("map scale") == 1);
+    CHECK(!g_warnings.empty() && g_warnings.front().first == kReader);
+    CHECK_EQ(m->get_local(kReader, kstr("sized"), &rec), KILN_OK);
+    CHECK(rec.map_scale == 50.0f);
+    (void)m->set_compass_scale(kReader, 100.0);
+    CHECK(said("compass strip scale") == 1);
+    (void)m->set_compass_scale(kReader, 0.0);
+    CHECK_EQ(m->remove_local(kReader, kstr("sized"), &r), KILN_OK);
     CHECK_EQ(m->get_local(kOther, kstr("plate"), &rec), KILN_ERR_NOT_FOUND);  // the caller's own only
     // a followed record: its incarnation and that incarnation's entity (the stand-in: lease 550 -> 1550, entity 150)
     g_store.set_follow(&follow_acquire, &follow_release, nullptr);
@@ -1031,12 +1058,18 @@ void reads_local() {
     CHECK_EQ(m->list_client(nullptr, 0, &count), KILN_OK);
     const uint32_t all = count;
     CHECK(all >= 4u);
-    std::vector<uint8_t> buf(400 * std::max<size_t>(all + 1, 3), 0x77);
-    const uint32_t stride = 400;
+    std::vector<uint8_t> buf(408 * std::max<size_t>(all + 1, 3), 0x77);
+    // a caller's record from before map_scale (392 bytes): the fields up to pad, nothing past its stride
+    const uint32_t old_stride = 392;
+    std::memcpy(buf.data(), &old_stride, sizeof old_stride);
+    CHECK_EQ(m->list_client(reinterpret_cast<KilnMarkerRecord*>(buf.data()), 2, &count), KILN_OK);
+    CHECK(record_at(buf, 0).size == 392u && record_at(buf, 392).size == 392u && buf[784] == 0x77);
+    std::fill(buf.begin(), buf.end(), uint8_t{0x77});
+    const uint32_t stride = 408;
     std::memcpy(buf.data(), &stride, sizeof stride);
     CHECK_EQ(m->list_client(reinterpret_cast<KilnMarkerRecord*>(buf.data()), 2, &count), KILN_OK);
     CHECK_EQ(count, all);  // the full count, two written
-    CHECK(record_at(buf, 0).size == 400u && record_at(buf, 400).size == 400u && buf[392] == 0x77 && buf[799] == 0x77 && buf[800] == 0x77);
+    CHECK(record_at(buf, 0).size == 408u && record_at(buf, 408).size == 408u && buf[400] == 0x77 && buf[815] == 0x77 && buf[816] == 0x77);
     CHECK_EQ(m->list_client(reinterpret_cast<KilnMarkerRecord*>(buf.data()), all + 1, &count), KILN_OK);
     CHECK_EQ(count, all);
     std::vector<std::string> mine;

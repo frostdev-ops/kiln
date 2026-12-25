@@ -36,6 +36,7 @@ namespace kiln::uivalues {
 namespace {
 
 constexpr const char* kCanvasRow = "map.canvas";
+constexpr const char* kTurnRow = "map.canvas_rotation";  // turned canvases (since 1.0): optional on top of map.canvas
 // kiln-game-value: not a game value: Kiln's own zeroed block for the view MapCanvasDraw reads (only zoom and fit, map-canvas.json).
 // It is larger than the game's view block (0x270, the map view's init); the fields are written at sigdb map/view.zoom,
 // map/view.size and map/view.fit, which the constants load below limits to 0x3f8 and 0x3fc so they always fit.
@@ -55,11 +56,18 @@ struct CanvasSites {
     int64_t commands = 0, command_count = 0, terrain_layer = 0;
     int64_t frame_play = 0, frame_draw = 0, play_data = 0, world_size = 0, material = 0;
     int64_t sys_data = 0, state_ui = 0, state_play = 0, play_hud = 0, frame_arg = 0, canvas_w = 0, canvas_h = 0;
+    uintptr_t quad_turn = 0, edge_gate = 0;  // kTurnRow's mids
+    int64_t turn_rect = 0, turn_angle = 0;   // MapTerrainQuad's locals, from its rsp
 };
 CanvasSites g_cs;                          // map_canvas_plan's (inst_mu), read on the UI thread once the mid is in
 std::atomic<int> g_canvas_plan{0};         // 0 not planned, 1 planned, -1 off (CanvasState::why says why)
 std::atomic<bool> g_canvas_hooked{false};  // the mid is in
 thread_local bool t_canvas_call = false;
+std::atomic<bool> g_can_turn{false};     // kTurnRow planned, and its mids not refused
+std::atomic<bool> g_turn_wanted{false};  // a canvas asked to be turned: only then do kTurnRow's mids go in
+std::atomic<bool> g_turn_hooked{false};  // they are in
+thread_local bool t_turning = false;  // Kiln's own draw of a turned canvas is running
+thread_local mapcanvas::Turn t_turn;
 // MapCanvasDraw can return normally before emitting terrain. Only its post-submit mid on our draw list counts.
 thread_local uintptr_t t_expected_list = 0;
 thread_local bool t_submitted = false;
@@ -107,6 +115,26 @@ void KILN_CALL on_terrain_submitted(KilnRegisters* r, void*) {
         t_submitted = true;
 }
 
+// A turned canvas (KilnMapCanvasDesc.rotation), only inside Kiln's own draw of one: MapTerrainQuad's rectangle and
+// angle are its locals, and the game's vertex builder turns the quad about that rectangle's own centre.
+void KILN_CALL on_quad_turn(KilnRegisters* r, void*) {
+    if (!t_turning || !t_canvas_call || !r || !r->rsp) return;
+    const uintptr_t rect_at = r->rsp + static_cast<uintptr_t>(g_cs.turn_rect);
+    const uintptr_t angle_at = r->rsp + static_cast<uintptr_t>(g_cs.turn_angle);
+    float rect[4], angle = 0;
+    if (!env().write || !env().read(rect, rect_at, sizeof rect) || !env().read(&angle, angle_at, sizeof angle)) return;
+    mapcanvas::turn_quad(t_turn, rect);
+    angle += t_turn.radians;
+    env().write(rect_at, rect, sizeof rect);
+    env().write(angle_at, &angle, sizeof angle);
+}
+
+// The art around the world past the map's edges is cut to unturned rectangles, so a turned canvas has none: its function
+// returns at once when it reads no window.
+void KILN_CALL on_frame_art(KilnRegisters* r, void*) {
+    if (t_turning && t_canvas_call && r) r->rax = 0;
+}
+
 // This frame's passes of the play HUD: the mid ran, a canvas drew, a canvas was left out by the draw limit.
 thread_local bool t_hud_seen = false, t_hud_drew = false, t_hud_limited = false;
 mapcanvas::HeldUse g_use;                    // the UI thread's
@@ -119,6 +147,7 @@ struct MapCanvas {
     uint32_t flags = 0;
     KilnMapWorldBounds world{};
     float clip[4] = {};
+    float rotation = 0;  // the bearing at the top, degrees (desc.rotation)
     // the last UI frame of the play HUD
     uint32_t state = KILN_MAP_CANVAS_WAITING, why = KILN_MAP_CANVAS_WHY_NO_FRAME;
     bool cut = false;  // why DRAW_LIMIT, but it stopped part way: its map draws took more of the list than Kiln counts
@@ -173,6 +202,7 @@ const char* canvas_why_text(uint32_t why) {
         case KILN_MAP_CANVAS_WHY_OFF_SCREEN: return "the rectangle is outside the game's UI canvas";
         case KILN_MAP_CANVAS_WHY_NOT_DRAW_PASS: return "the last UI pass recorded no draws";
         case KILN_MAP_CANVAS_WHY_DRAW_LIMIT: return kLimitText;
+        case KILN_MAP_CANVAS_WHY_NO_ROTATION: return "this game build cannot turn a map canvas: set its rotation to 0";
         default: return "";
     }
 }
@@ -294,6 +324,7 @@ struct CanvasDraw {
     uint32_t flags = 0;
     KilnMapWorldBounds world{};
     float clip[4] = {};
+    float rotation = 0;
     // the result
     uint32_t state = KILN_MAP_CANVAS_WAITING, why = KILN_MAP_CANVAS_WHY_NONE;
     bool ready = false;  // nothing but the frame's draw limit is between it and a draw (why DRAW_LIMIT: that is)
@@ -327,13 +358,16 @@ bool canvas_draw_pass(uintptr_t ctx, uintptr_t* list) {
 }
 
 // Require the live culling node and a nonempty window rectangle before asking MapCanvasDraw to use them.
-bool canvas_window(uintptr_t ctx) {
+bool canvas_window(uintptr_t ctx, uintptr_t* rect_at = nullptr, float* out = nullptr) {
     uintptr_t window = 0, node = 0;
     float rect[4] = {};
-    return window_top(ctx, &window) && window &&
+    const bool ok = window_top(ctx, &window) && window &&
            game_read(window + g_cs.window_node, &node) && node && env().read(rect, node + g_cs.node_rect, sizeof rect) &&
            std::isfinite(rect[0]) && std::isfinite(rect[1]) && std::isfinite(rect[2]) && std::isfinite(rect[3]) &&
            rect[2] > 0 && rect[3] > 0;
+    if (ok && rect_at) *rect_at = node + static_cast<uintptr_t>(g_cs.node_rect);
+    if (ok && out) std::memcpy(out, rect, sizeof rect);
+    return ok;
 }
 
 // The game's slices: {data, count, capacity, change function} (map-canvas.json; r4-append-sites.log). An append
@@ -597,6 +631,18 @@ CanvasDrew canvas_draw_one(CanvasDraw& it, const CanvasFrame& f, const char** fa
         int count = 1;
         std::memcpy(pieces[0], it.clip, sizeof pieces[0]);
         if (it.flags & KILN_MAP_CANVAS_ROUND) count = mapcanvas::round_pieces(it.clip, pieces);
+        // A turned canvas (desc.rotation): the game culls the map's tiles against the window's rectangle, unturned, so it
+        // is widened to what the turned canvas shows, and put back after.
+        const bool turned = mapcanvas::bearing_of(it.rotation) != 0;
+        const mapcanvas::Turn turn = mapcanvas::turn_of(it.rotation, it.clip);
+        uintptr_t window_at = 0;
+        float window[4] = {}, wide[4] = {};
+        if (turned && canvas_window(ctx, &window_at, window) && window_at != rect_at) {
+            mapcanvas::turned_window(turn, it.clip, window, wide);
+            if (!env().write || !env().write(window_at, wide, sizeof wide)) *fault = "widening the map's window failed";
+        } else if (turned) {
+            window_at = 0;
+        }
         if (!env().write || !env().write(rect_at, it.p.map, sizeof it.p.map)) {
             *fault = "writing the canvas node's rectangle failed";
         } else {
@@ -626,7 +672,10 @@ CanvasDrew canvas_draw_one(CanvasDraw& it, const CanvasFrame& f, const char** fa
                     t_shader = f.shader;
                     t_submitted = false;
                     map_set_canvas_call(true);
+                    t_turn = turn;
+                    t_turning = turned;
                     const bool drew = canvas_call(g_cs.draw, at(scope), at(view));
+                    t_turning = false;
                     map_set_canvas_call(false);
                     submitted = submitted || t_submitted;
                     t_expected_list = 0;
@@ -644,6 +693,8 @@ CanvasDrew canvas_draw_one(CanvasDraw& it, const CanvasFrame& f, const char** fa
                 }
             }
         }
+        if (window_at && (!env().write || !env().write(window_at, window, sizeof window)) && !*fault)
+            *fault = "restoring the map's window rectangle failed";
         if (!env().write || !env().write(rect_at, saved, sizeof saved)) {
             if (!*fault) *fault = "restoring the canvas node's rectangle failed";
         }
@@ -708,7 +759,7 @@ void on_canvas_close_impl() {
         items.reserve(canvases().list.size());
         for (const MapCanvas& c : canvases().list) {
             CanvasDraw d;
-            d.handle = c.handle, d.owner = c.owner, d.flags = c.flags, d.world = c.world;
+            d.handle = c.handle, d.owner = c.owner, d.flags = c.flags, d.world = c.world, d.rotation = c.rotation;
             std::memcpy(d.clip, c.clip, sizeof d.clip);
             items.push_back(d);
         }
@@ -729,7 +780,15 @@ void on_canvas_close_impl() {
             d.state = KILN_MAP_CANVAS_SKIPPED, d.why = KILN_MAP_CANVAS_WHY_OFF_SCREEN;
         else if (!f.map_ready || !mapcanvas::project(d.world, d.clip, f.world_w, f.world_d, &d.p))
             d.why = KILN_MAP_CANVAS_WHY_MAP_NOT_READY;
-        else d.ready = true;
+        else if (mapcanvas::bearing_of(d.rotation) != 0 && !g_can_turn.load())
+            d.state = KILN_MAP_CANVAS_SKIPPED, d.why = KILN_MAP_CANVAS_WHY_NO_ROTATION;
+        else if (mapcanvas::bearing_of(d.rotation) != 0 && !g_turn_hooked.load(std::memory_order_acquire))
+            d.why = KILN_MAP_CANVAS_WHY_NO_FRAME;  // the first turned canvas: its mids go in at this frame's end
+        else {
+            d.ready = true;
+            if (mapcanvas::bearing_of(d.rotation) != 0)
+                d.p.visible = mapcanvas::turned_world(mapcanvas::turn_of(d.rotation, d.clip), d.p.visible);
+        }
     }
     limit_canvases(items, f);
     bool left_out = false;
@@ -827,6 +886,8 @@ void canvas_fill(MapCanvas& c, const KilnMapCanvasDesc& d, std::string&& name) {
     c.flags = d.flags;
     c.world = d.world;
     c.clip[0] = d.clip_x, c.clip[1] = d.clip_y, c.clip[2] = d.clip_width, c.clip[3] = d.clip_height;
+    c.rotation = d.rotation;
+    if (mapcanvas::bearing_of(d.rotation) != 0) g_turn_wanted.store(true, std::memory_order_release);
 }
 
 }  // namespace
@@ -847,6 +908,26 @@ void map_canvas_frame_end(bool aborted) {
 
 bool map_in_canvas_call() { return t_canvas_call; }
 void map_set_canvas_call(bool on) { t_canvas_call = on; }
+
+// Turned canvases (since 1.0): map.canvas_rotation resolved and qualified for this build. Without it canvases still draw,
+// north up; one that asks to be turned is not drawn.
+static bool turn_plan(CanvasSites* s, std::string* why) {
+    std::string q;
+    if (!env().row_available || !env().row_available(kTurnRow)) {
+        *why = "map.canvas_rotation did not resolve on this build";
+    } else if (!env().qualified || !env().qualified(kTurnRow, &q)) {
+        *why = q.empty() ? "map.canvas_rotation is not qualified for this build" : q;
+    } else if (!env().symbol("ui/MapQuadTurn", &s->quad_turn) || !s->quad_turn ||
+               !env().symbol("ui/MapCanvasEdgeGate", &s->edge_gate) || !s->edge_gate) {
+        *why = "the turn's sites did not resolve";
+    } else if (!env().constant("map/turn.rect", &s->turn_rect) || !env().constant("map/turn.angle", &s->turn_angle) ||
+               s->turn_rect < 0 || s->turn_rect > 0x1000 || s->turn_angle < 0 || s->turn_angle > 0x1000) {
+        *why = "the turn's offsets did not resolve or look wrong";
+    } else {
+        return true;
+    }
+    return false;
+}
 
 // plan_map (inst_mu; nothing patched): map.canvas resolved, qualified for this build, its sites and offsets sane.
 void map_canvas_plan() {
@@ -908,6 +989,10 @@ void map_canvas_plan() {
         logf(KILN_LOG_INFO, "kiln.map: map canvases are off (%s)", why.c_str());
         return;
     }
+    std::string turn_why;
+    const bool can_turn = turn_plan(&s, &turn_why);
+    if (!can_turn) logf(KILN_LOG_INFO, "kiln.map: map canvases cannot be turned (%s)", turn_why.c_str());
+    g_can_turn.store(can_turn);
     g_cs = s;
     g_canvas_plan.store(1, std::memory_order_release);
 }
@@ -930,6 +1015,26 @@ void map_canvas_hook() {
     logf(KILN_LOG_INFO, "kiln.map: map canvases draw on the play HUD (map.canvas)");
 }
 
+// The turn's mids, at the first UI tick after a canvas asked to be turned. MapTerrainQuad draws the game's own images
+// too, so nothing goes into it for mods whose canvases stay north up.
+void map_canvas_turn_tick() {
+    if (!g_turn_wanted.load(std::memory_order_acquire) || g_turn_hooked.load(std::memory_order_relaxed) || !g_can_turn.load() ||
+        !g_canvas_hooked.load() || g_canvas_plan.load(std::memory_order_acquire) != 1)
+        return;
+    KilnResult rc = env().hook_mid
+        ? env().hook_mid(g_cs.quad_turn, "map.canvas/MapQuadTurn", &on_quad_turn)
+        : KILN_ERR_UNAVAILABLE;
+    if (rc == KILN_OK) rc = env().hook_mid(g_cs.edge_gate, "map.canvas/MapCanvasEdgeGate", &on_frame_art);
+    if (rc != KILN_OK) {
+        g_can_turn = false;
+        logf(KILN_LOG_ERROR, "kiln.map: installing a turned canvas's hook failed (%d): canvases stay north up", rc);
+        if (env().row_off) env().row_off(kTurnRow, "installing a map canvas turn hook failed (kiln.log)");
+        return;
+    }
+    g_turn_hooked.store(true, std::memory_order_release);
+    logf(KILN_LOG_INFO, "kiln.map: a mod turns a map canvas (map.canvas_rotation)");
+}
+
 void map_canvas_owner_retired(KilnOwner owner) {
     std::lock_guard lk(canvas_mu());
     std::erase_if(canvases().list, [owner](const MapCanvas& c) { return c.owner == owner; });
@@ -944,6 +1049,8 @@ void map_canvas_reset_for_tests() {
     t_canvas_call = t_hud_seen = t_hud_drew = t_hud_limited = false;
     g_use = mapcanvas::HeldUse{};
     g_limit_logged = g_cut_logged = false;
+    g_can_turn = g_turn_wanted = g_turn_hooked = false;
+    t_turning = false;
 }
 
 KilnResult KILN_CALL map_canvas_create(KilnOwner owner, const KilnMapCanvasDesc* desc, KilnHandle* out) {
@@ -1021,6 +1128,7 @@ KilnResult KILN_CALL map_canvas_info(KilnHandle canvas, KilnMapCanvasInfo* out) 
             }
             if (canvas == 0) {
                 r.canvases = static_cast<uint32_t>(s.list.size());
+                r.flags = !is_off && g_can_turn.load() ? uint32_t{KILN_MAP_CANVAS_CAN_ROTATE} : 0u;
                 r.draws = s.draws;
                 r.state = is_off ? KILN_MAP_CANVAS_OFF : live && live == s.drawn_session ? KILN_MAP_CANVAS_DRAWN
                                                                                           : KILN_MAP_CANVAS_WAITING;

@@ -55,7 +55,15 @@ struct MapRow {
     // The pin colour (issue 162): the scheme byte (keen::CustomMapMarkerColorScheme) nearest to the marker's Rgba with
     // markers.map_color on; 0 (White, the default Rgba's) leaves the entry's byte zero, as before.
     uint8_t color = 0;
+    // MarkerSpec.MapScale (kiln#330): the icon's size on the map, as a multiple of the game's; not in the entry.
+    float scale = 1;
 };
+
+// A position as the entry holds it (signed 32.32 metres).
+int64_t map_fixed(double v);
+// Whether the entry at `e` reads as `row`'s: its position, type, tooltip view and colour as Kiln writes them, and no
+// entity or name of the game's own (where the layout knows those). Visibility is the game's to change.
+bool row_matches(const uint8_t* e, const MapLayout& l, const MapRow& row);
 
 enum class ListState { Ok, BadHeader };
 

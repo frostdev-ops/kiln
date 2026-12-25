@@ -263,11 +263,33 @@ public static unsafe class GameInput
 
     /// <summary>Whether <paramref name="action"/> was held at the last sample.</summary>
     /// <remarks>The game's own sample of the local player's keys and controller, taken before any handler or
-    /// <see cref="GameInputPlayer"/> writes its input into that step, so a play's steps are never in it (read those with
-    /// <see cref="GameInputPlayer.IsHeld"/>; <c>player.IsHeld(action) || GameInput.IsHeld(action)</c> covers both). Fresh
-    /// within 250 ms in the live client world; false otherwise, and false where <see cref="Available"/> is false. Any
+    /// <see cref="GameInputPlayer"/> writes its input into that step, so a mod's presses are never in it (one player's:
+    /// <see cref="GameInputPlayer.IsHeld"/>; what the game gets from everyone, since 1.0: <see cref="IsHeldInGame"/>).
+    /// Fresh within 250 ms in the live client world; false otherwise, and false where <see cref="Available"/> is false. Any
     /// thread; never throws.</remarks>
     public static bool IsHeld(GameAction action) => TryLast(out var s) && (s.Held & GameInputNative.Bit(action)) != 0;
+
+    /// <summary>Whether <paramref name="action"/> is down in what the game itself gets: held by the player's keys or
+    /// controller, or by any mod. Since 1.0.</summary>
+    /// <remarks>
+    /// <para>The input the game goes on with at the newest client step: the player's keys and controller, plus every mod's
+    /// presses and holds (<see cref="OnSample"/> answers, <see cref="Repeat"/>, every <see cref="GameInputPlayer"/>'s
+    /// steps), less what a mod releases. So it reads true for another mod's held charge, and false for a key the player
+    /// holds that a mod releases.</para>
+    /// <para><b>Which read to use.</b> Does the player press it themself: <see cref="IsHeld"/>. Does my own player keep it
+    /// down: <see cref="GameInputPlayer.IsHeld"/>. Is the game getting it, whoever presses: this one. Do not use this one
+    /// to decide what your own mod presses from what it pressed: it reads itself.</para>
+    /// <para>Fresh within 250 ms in the live client world; false otherwise, where <see cref="Available"/> is false, and on a
+    /// Kiln before 1.0. Like <see cref="IsHeld"/>, the first use installs game input's hooks. Any thread; never
+    /// throws.</para>
+    /// </remarks>
+    public static bool IsHeldInGame(GameAction action)
+    {
+        var t = GameInputNative.Members;
+        if (t == null || !Capabilities.Is(Capability) || !GameInputNative.HasHeldInGame(t)) return false;
+        uint held = 0;
+        return t->HeldInGame(&held) == GameInputNative.Ok && (held & GameInputNative.Bit(action)) != 0;
+    }
 
     /// <summary>Whether <paramref name="action"/> went down at the last sample.</summary>
     /// <remarks>Held at the last sample and not at the one before it in the same client world, in the game's own sample
@@ -921,8 +943,8 @@ public sealed unsafe class GameInputPlayer : IDisposable
     /// than the game's hold time adds the hold input (its heavy attack). The answer comes at the up sample. Read back whether
     /// this player still keeps it down with <see cref="IsHeld"/>. <see cref="GameInput.IsHeld"/> and
     /// <see cref="GameInput.WasPressed"/> read the game's own sample of the keys, taken before any player's steps are
-    /// written, so this press is not in them; <c>player.IsHeld(action) || GameInput.IsHeld(action)</c> covers
-    /// both.</remarks>
+    /// written, so this press is not in them; <see cref="GameInput.IsHeldInGame"/> reads what the game gets, whoever
+    /// presses (since 1.0).</remarks>
     /// <param name="action">The action.</param>
     /// <param name="samples">Samples it stays down: 1 to 36000 (about 10 minutes).</param>
     /// <returns>The step's answer: <see cref="GameInputResult.Ok"/> when every sample was written and the game sent it.</returns>
@@ -999,7 +1021,8 @@ public sealed unsafe class GameInputPlayer : IDisposable
     /// sample (false while it waits its turn) and up at its up sample, a release or a closed gate. The keys and other
     /// players are not counted. <see cref="GameInput.IsHeld"/> is the game's own sample of the keys, taken before any
     /// player's steps are written, so it does not count this player's steps either; <c>player.IsHeld(action) ||
-    /// GameInput.IsHeld(action)</c> covers both. Another player's steps are in neither.
+    /// GameInput.IsHeld(action)</c> is the keys or this player. Another player's steps are in neither: for every holder
+    /// at once read <see cref="GameInput.IsHeldInGame"/> (since 1.0).
     /// False for a value outside <see cref="GameAction"/>, after <see cref="Dispose"/>, where the row
     /// <c>client.game_input</c> is off and on a Kiln before 0.2.0-dev.33.23. Any thread; never throws.</remarks>
     /// <param name="action">The action.</param>
@@ -1314,6 +1337,7 @@ internal static unsafe class GameInputNative
     public const int V1Size = 40;         // the table up to unsubscribe (v1)
     public const int V2Size = 48;         // ... up to hold (v2)
     public const int V3Size = 72;         // ... up to play_step (v3)
+    public const int V4Size = 80;         // ... up to play_held (v4)
     public const uint MinRepeatMs = 50;
     public const int MaxSubscriptions = 64;
     public const int ActionCount = 9;
@@ -1361,9 +1385,9 @@ internal static unsafe class GameInputNative
         public ulong FirstSequence, LastSequence;
     }
 
-    /// <summary>KilnClientGameInputApi (80 bytes; a v1 table ends at <see cref="V1Size"/>, before <see cref="Hold"/>; a v2
+    /// <summary>KilnClientGameInputApi (88 bytes; a v1 table ends at <see cref="V1Size"/>, before <see cref="Hold"/>; a v2
     /// table at <see cref="V2Size"/>, before <see cref="Subscribe2"/>; a v3 table at <see cref="V3Size"/>, before
-    /// <see cref="PlayHeld"/>).</summary>
+    /// <see cref="PlayHeld"/>; a v4 table at <see cref="V4Size"/>, before <see cref="HeldInGame"/>).</summary>
     [StructLayout(LayoutKind.Sequential)]
     public struct Table
     {
@@ -1377,6 +1401,7 @@ internal static unsafe class GameInputNative
         public delegate* unmanaged[Cdecl]<ulong, uint, delegate* unmanaged[Cdecl]<Result*, void*, void>, ulong*, int> Play;  // v3
         public delegate* unmanaged[Cdecl]<ulong, Step*, void*, Result*, int> PlayStep;  // v3
         public delegate* unmanaged[Cdecl]<ulong, uint*, int> PlayHeld;  // v4: read only when HasPlayHeld
+        public delegate* unmanaged[Cdecl]<uint*, int> HeldInGame;       // v5: read only when HasHeldInGame
     }
 
     /// <summary>The table has v2's hold (its header covers it).</summary>
@@ -1386,8 +1411,11 @@ internal static unsafe class GameInputNative
     public static bool HasPlay(Table* t) =>
         t != null && t->Header.Size >= V3Size && t->Subscribe2 != null && t->Play != null && t->PlayStep != null;
 
-    /// <summary>The table has v4's play_held (its header covers the whole <see cref="Table"/>).</summary>
-    public static bool HasPlayHeld(Table* t) => HasPlay(t) && t->Header.Size >= (uint)sizeof(Table) && t->PlayHeld != null;
+    /// <summary>The table has v4's play_held (its header covers it).</summary>
+    public static bool HasPlayHeld(Table* t) => HasPlay(t) && t->Header.Size >= V4Size && t->PlayHeld != null;
+
+    /// <summary>The table has v5's held_in_game (its header covers the whole <see cref="Table"/>).</summary>
+    public static bool HasHeldInGame(Table* t) => HasPlayHeld(t) && t->Header.Size >= (uint)sizeof(Table) && t->HeldInGame != null;
 
     private sealed record Found(IKilnBackend Backend, nint Table);
     private static volatile Found? _found;

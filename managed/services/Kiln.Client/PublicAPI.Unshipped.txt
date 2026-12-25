@@ -1,1 +1,42 @@
 #nullable enable
+static Kiln.GameInput.IsHeldInGame(Kiln.GameAction action) -> bool
+Kiln.LocalCharacter
+Kiln.LocalCharacter.ClientWorldSession.get -> uint
+Kiln.LocalCharacter.ClientWorldSession.init -> void
+Kiln.LocalCharacter.Deconstruct(out System.Guid Id, out string! Name, out uint ClientWorldSession) -> void
+Kiln.LocalCharacter.DisplayName.get -> string!
+Kiln.LocalCharacter.Equals(Kiln.LocalCharacter other) -> bool
+Kiln.LocalCharacter.Id.get -> System.Guid
+Kiln.LocalCharacter.Id.init -> void
+Kiln.LocalCharacter.LocalCharacter() -> void
+Kiln.LocalCharacter.LocalCharacter(System.Guid Id, string! Name, uint ClientWorldSession) -> void
+Kiln.LocalCharacter.Name.get -> string!
+Kiln.LocalCharacter.Name.init -> void
+const Kiln.Client.CharacterCapability = "characters.local" -> string!
+override Kiln.LocalCharacter.GetHashCode() -> int
+~override Kiln.LocalCharacter.ToString() -> string
+~override Kiln.LocalCharacter.Equals(object obj) -> bool
+static Kiln.Client.TryGetCharacter(out Kiln.LocalCharacter character) -> bool
+static Kiln.LocalCharacter.operator !=(Kiln.LocalCharacter left, Kiln.LocalCharacter right) -> bool
+static Kiln.LocalCharacter.operator ==(Kiln.LocalCharacter left, Kiln.LocalCharacter right) -> bool
+Kiln.ClientPlayer
+Kiln.ClientPlayer.<Clone>$() -> Kiln.ClientPlayer!
+Kiln.ClientPlayer.ClientPlayer(Kiln.EntityId Entity, string! Name, bool IsLoaded, Kiln.WorldPosition? Position) -> void
+Kiln.ClientPlayer.Deconstruct(out Kiln.EntityId Entity, out string! Name, out bool IsLoaded, out Kiln.WorldPosition? Position) -> void
+Kiln.ClientPlayer.DisplayName.get -> string!
+Kiln.ClientPlayer.Entity.get -> Kiln.EntityId
+Kiln.ClientPlayer.Entity.init -> void
+Kiln.ClientPlayer.Equals(Kiln.ClientPlayer? other) -> bool
+Kiln.ClientPlayer.IsLoaded.get -> bool
+Kiln.ClientPlayer.IsLoaded.init -> void
+Kiln.ClientPlayer.Name.get -> string!
+Kiln.ClientPlayer.Name.init -> void
+Kiln.ClientPlayer.Position.get -> Kiln.WorldPosition?
+Kiln.ClientPlayer.Position.init -> void
+const Kiln.Client.PlayersCapability = "characters.client_players" -> string!
+override Kiln.ClientPlayer.Equals(object? obj) -> bool
+override Kiln.ClientPlayer.GetHashCode() -> int
+override Kiln.ClientPlayer.ToString() -> string!
+static Kiln.Client.TryGetOtherPlayers(out System.Collections.Generic.IReadOnlyList<Kiln.ClientPlayer!>! players) -> bool
+static Kiln.ClientPlayer.operator !=(Kiln.ClientPlayer? left, Kiln.ClientPlayer? right) -> bool
+static Kiln.ClientPlayer.operator ==(Kiln.ClientPlayer? left, Kiln.ClientPlayer? right) -> bool

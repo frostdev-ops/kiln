@@ -26,7 +26,7 @@ bool image_button(const char*, KilnHandle, float, float) { return false; }
 }  // namespace kui
 
 static_assert(offsetof(KilnUiApi, popups) == 1080 && offsetof(KilnUiApi, window_state) == 1088 &&
-              offsetof(KilnUiApi, claim_back) == 1096 && sizeof(KilnUiApi) == 1168);
+              offsetof(KilnUiApi, claim_back) == 1096 && sizeof(KilnUiApi) == 1184);
 static_assert(sizeof(KilnUiWindowState) == 24 && offsetof(KilnUiWindowState, flags) == 4 && offsetof(KilnUiWindowState, x) == 8 &&
               offsetof(KilnUiWindowState, y) == 12 && offsetof(KilnUiWindowState, width) == 16 && offsetof(KilnUiWindowState, height) == 20);
 static_assert(KILN_UI_WINDOW_STATE_EXISTS == 1 && KILN_UI_WINDOW_STATE_MOVING == 2 && KILN_UI_WINDOW_STATE_RESIZING == 4);
@@ -61,6 +61,7 @@ static void button(bool down) { ImGui::GetIO().AddMouseButtonEvent(0, down); }
 
 // What one frame of the two windows saw.
 struct Seen {
+    Rect outer, region;  // outer_window_rect and window_rect from a child inside a child of A
     KilnUiWindowState a_before{}, b_before{}, a_inside{}, child{};
     Rect a, b;
     bool b_led = false;
@@ -91,6 +92,10 @@ static Seen frame(bool first = false, float clamp_x = -1e9f) {
         s.a_inside = state("");
         ImGui::BeginChild("list", ImVec2(0, 60));
         s.child = state("");
+        ImGui::BeginChild("inner", ImVec2(0, 30));  // a region inside a region
+        kui_draw::t_window_rect(&s.region.x, &s.region.y, &s.region.w, &s.region.h);
+        kui_draw::t_outer_window_rect(&s.outer.x, &s.outer.y, &s.outer.w, &s.outer.h);
+        ImGui::EndChild();
         ImGui::EndChild();
         ImGui::Text("spells");
         const ImVec2 p = ImGui::GetWindowPos(), z = ImGui::GetWindowSize();
@@ -166,6 +171,29 @@ int main() {
     CHECK(s.a_inside.flags == KILN_UI_WINDOW_STATE_EXISTS && near(s.a_inside.x, 100) && near(s.a_inside.width, 200));
     CHECK(s.child.flags == KILN_UI_WINDOW_STATE_EXISTS && near(s.child.x, 100) && near(s.child.width, 200));  // the top-level window
     CHECK(touching(s));
+
+    // ---- outer_window_rect: from a region inside a region it is the window; window_rect stays the region ----
+    CHECK(near(s.outer.x, s.a.x) && near(s.outer.y, s.a.y) && near(s.outer.w, s.a.w) && near(s.outer.h, s.a.h));
+    CHECK(near(s.region.h, 30) && s.region.w < s.a.w && s.region.x > s.a.x && s.region.y > s.a.y);
+    {
+        ImGui::NewFrame();
+        kui::drawing = true;
+        ImGui::OpenPopup("menu");
+        Rect outer, own;
+        if (ImGui::BeginPopup("menu")) {  // a popup is its own window
+            ImGui::Text("rename");
+            kui_draw::t_window_rect(&own.x, &own.y, &own.w, &own.h);
+            kui_draw::t_outer_window_rect(&outer.x, &outer.y, &outer.w, &outer.h);
+            ImGui::EndPopup();
+        }
+        CHECK(near(outer.x, own.x) && near(outer.y, own.y) && near(outer.w, own.w) && near(outer.h, own.h));
+        kui_draw::t_outer_window_rect(nullptr, nullptr, nullptr, nullptr);
+        kui::drawing = false;
+        ImGui::Render();
+        Rect none{1, 2, 3, 4};
+        kui_draw::t_outer_window_rect(&none.x, &none.y, &none.w, &none.h);  // outside a draw callback
+        CHECK(none.x == 0 && none.y == 0 && none.w == 0 && none.h == 0);
+    }
 
     // ---- the player drags A by its title bar: moved before its begin, B beside it in the same frame ----
     move(150, 108);

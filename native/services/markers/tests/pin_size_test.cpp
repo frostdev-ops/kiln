@@ -54,6 +54,8 @@ namespace {
 
 namespace gf = kiln::gate::functions;
 using kmk::PinScales;
+using kmk::PinSizeStack;
+using kmk::RowSizes;
 using kmk::PinSizeLayout;
 using kmk::PinSizeSaved;
 
@@ -306,6 +308,67 @@ std::vector<uint8_t> make_kiln_row(uint32_t icon_type) {
 }
 
 // ---- test cases ----------------------------------------------------------------------------------------------------------
+
+// MarkerSpec.MapScale (kiln#330): a mod's marker is told by what Kiln writes into its entry, and only it takes the size
+void test_row_sizes() {
+    kmk_test::begin();
+    kmk::MapLayout l{};
+    l.header = 0x100, l.capacity = 16, l.entry_size = kEntrySize;
+    l.position = 0x10, l.z = 0x20, l.type = 0x30, l.visibility = 0x34, l.color = 0x80;
+    l.entity = 0x3c, l.name_loca = 0x90;
+    const auto entry_of = [&](const kmk::MapRow& r) {
+        std::vector<uint8_t> e(kEntrySize, 0xCC);
+        kmk::encode_entry(e.data(), l, r);
+        return e;
+    };
+    std::vector<kmk::MapRow> rows = {kmk::map_row(100, 20, 200, kPinIconType, KILN_MARKER_LABEL_NONE, {}, false),
+                                     kmk::map_row(50, 20, 200, kPinIconType, KILN_MARKER_LABEL_NONE, {}, false),
+                                     kmk::map_row(100, 20, 300, kPinIconType, KILN_MARKER_LABEL_NONE, {}, false)};
+    rows[0].scale = 0.5f, rows[2].scale = 3.0f;  // rows[1] keeps the game's size
+    RowSizes sizes;
+    CHECK(!sizes.any());
+    CHECK(sizes.find(entry_of(rows[0]).data()) == 1.0);
+    sizes.publish(l, rows.data(), rows.size());
+    CHECK(sizes.any());
+    CHECK(sizes.find(entry_of(rows[0]).data()) == 0.5);  // two rows share x: told apart by z
+    CHECK(sizes.find(entry_of(rows[2]).data()) == 3.0);
+    CHECK(sizes.find(entry_of(rows[1]).data()) == 1.0);
+
+    // a game marker at the same place with the same icon has a name or an entity of its own
+    auto game = entry_of(rows[0]);
+    game[l.entity] = 7;
+    CHECK(sizes.find(game.data()) == 1.0);
+    game = entry_of(rows[0]);
+    game[static_cast<size_t>(l.name_loca)] = 9;
+    CHECK(sizes.find(game.data()) == 1.0);
+    auto other = entry_of(rows[0]);
+    other[l.type] ^= 1;
+    CHECK(sizes.find(other.data()) == 1.0);
+    auto hidden = entry_of(rows[0]);
+    hidden[l.visibility] = 1;  // the game's to change
+    CHECK(sizes.find(hidden.data()) == 0.5);
+
+    // the draw: the item's size times the row's scale, put back after
+    const PinSizeLayout layout{kItemSizeOff, kOwnPinOff};
+    std::vector<uint8_t> item(0x80, 0);
+    write_f32(item.data(), kItemSizeOff, 70.0f);
+    PinSizeStack st;
+    CHECK(!st.push_row(layout, item.data(), 1.0));
+    st.pop(layout);
+    CHECK(st.push_row(layout, item.data(), sizes.find(entry_of(rows[0]).data())));
+    float now = 0;
+    std::memcpy(&now, item.data() + kItemSizeOff, 4);
+    CHECK(now == 35.0f);
+    st.pop(layout);
+    std::memcpy(&now, item.data() + kItemSizeOff, 4);
+    CHECK(now == 70.0f);
+
+    // the next publish replaces them; none left: nothing is looked for
+    rows[0].scale = rows[2].scale = 1.0f;
+    sizes.publish(l, rows.data(), rows.size());
+    CHECK(!sizes.any() && sizes.find(entry_of(rows[0]).data()) == 1.0);
+    kmk_test::end("row_sizes");
+}
 
 void test_pure_scales_and_order() {
     kmk_test::begin();
@@ -842,6 +905,7 @@ int main(int argc, char** argv) {
     }
     test_pure_scales_and_order();
     test_pure_begin_end();
+    test_row_sizes();
     test_pure_stack_overflow_and_unpaired();
     test_bad_numbers_and_unavailable();
     test_hook_draw_throw_and_two_mods();

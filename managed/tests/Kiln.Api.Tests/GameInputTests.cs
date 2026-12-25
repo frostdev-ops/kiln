@@ -74,7 +74,7 @@ public sealed unsafe class GameInputTests : IDisposable
     public void The_binding_is_kiln_client_game_input_h_byte_for_byte()
     {
         Assert.Equal(72, sizeof(GameInputNative.Sample));
-        Assert.Equal(80, sizeof(GameInputNative.Table));
+        Assert.Equal(88, sizeof(GameInputNative.Table));
         Assert.Equal(16, sizeof(GameInputNative.HoldSpec));
         var s = default(GameInputNative.Sample);
         Assert.Equal(4, Offset(&s, &s.Player));
@@ -102,6 +102,8 @@ public sealed unsafe class GameInputTests : IDisposable
         Assert.Equal(GameInputNative.V2Size, Offset(&t, &t.Subscribe2));
         Assert.Equal(72, Offset(&t, &t.PlayHeld));
         Assert.Equal(GameInputNative.V3Size, Offset(&t, &t.PlayHeld));
+        Assert.Equal(80, Offset(&t, &t.HeldInGame));
+        Assert.Equal(GameInputNative.V4Size, Offset(&t, &t.HeldInGame));
         var h = default(GameInputNative.HoldSpec);
         Assert.Equal((4, 8, 12), (Offset(&h, &h.Flags), Offset(&h, &h.Release), Offset(&h, &h.Reserved)));
         // kiln.tools (kiln_tools.h) up to hotbar_slot, the one member Kiln.Client reads
@@ -160,7 +162,7 @@ public sealed unsafe class GameInputTests : IDisposable
     {
         var input = typeof(GameInput);
         Assert.True(input.IsAbstract && input.IsSealed);  // static
-        Assert.Equal(new[] { "Available", "HeldItem", "HotbarSlot", "IsHeld", "OnSample", "OnSampleWith", "Play", "Repeat", "WasPressed" },
+        Assert.Equal(new[] { "Available", "HeldItem", "HotbarSlot", "IsHeld", "IsHeldInGame", "OnSample", "OnSampleWith", "Play", "Repeat", "WasPressed" },
             input.GetMembers(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.DeclaredOnly)
                 .Where(m => m is not System.Reflection.MethodInfo { IsSpecialName: true }).Select(m => m.Name).Order());
         var sample = typeof(GameInputSample);
@@ -675,6 +677,26 @@ public sealed unsafe class GameInputTests : IDisposable
     }
 
     [Fact]
+    public void The_game_s_own_input_reads_every_holder()
+    {
+        var table = (GameInputNative.Table*)_backend.Tables[GameInputNative.Service];
+        FakeGameInputTable.InGame = GameInputNative.Bit(GameAction.Block) | GameInputNative.Bit(GameAction.Jump);
+        Assert.Equal((true, true, false), (GameInput.IsHeldInGame(GameAction.Block), GameInput.IsHeldInGame(GameAction.Jump),
+            GameInput.IsHeldInGame(GameAction.PrimaryAttack)));
+        Assert.False(GameInput.IsHeldInGame((GameAction)31));  // not an action: false, never a throw
+        FakeGameInputTable.HeldRc = 3;  // the row off
+        Assert.False(GameInput.IsHeldInGame(GameAction.Block));
+        FakeGameInputTable.HeldRc = 0;
+        // a v4 kiln-core: its plays still answer play_held, held_in_game reads false
+        table->Header.Size = GameInputNative.V4Size;
+        Assert.True(GameInputNative.HasPlayHeld(table));
+        Assert.False(GameInputNative.HasHeldInGame(table));
+        Assert.False(GameInput.IsHeldInGame(GameAction.Block));
+        table->Header.Size = (uint)sizeof(GameInputNative.Table);
+        Assert.True(GameInput.IsHeldInGame(GameAction.Block));
+    }
+
+    [Fact]
     public void Each_step_is_answered_once_by_its_own_result()
     {
         using var player = GameInput.Play();
@@ -827,6 +849,7 @@ internal static unsafe class FakeGameInputTable
         LastOwner = 0;
         Rc = Subscribes = Repeats = Subscribes2 = Plays = StepRc = HeldRc = 0;
         Down.Clear();
+        InGame = 0;
         LastFlags = 0;
         Now = default;
         AnswerOnUnsubscribe = true;
@@ -853,6 +876,7 @@ internal static unsafe class FakeGameInputTable
         t->Play = &PlayFn;
         t->PlayStep = &PlayStepFn;
         t->PlayHeld = &PlayHeldFn;
+        t->HeldInGame = &HeldInGameFn;
         return (nint)t;
     }
 
@@ -987,6 +1011,19 @@ internal static unsafe class FakeGameInputTable
         }
         Steps.Add((play, *step, (nint)user));
         now->Status = 1;  // QUEUED
+        return 0;
+    }
+
+    public static uint InGame;
+
+    // held_in_game (v5): what the game gets, 0 on every error
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int HeldInGameFn(uint* outHeld)
+    {
+        if (outHeld == null) return 1;
+        *outHeld = 0;
+        if (HeldRc != 0) return HeldRc;
+        *outHeld = InGame;
         return 0;
     }
 

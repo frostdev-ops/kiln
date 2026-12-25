@@ -206,3 +206,19 @@ of day the player sees.
 - kiln.settings also hooks `SendServerInfo` (installed first: service DLLs load in file-name order). The two safetyhook
   inline hooks chain; run together in the lab, both fire: `settings: GameServer instance 00000000ACC7CEC8
   (SendServerInfo)` and `time: ServerInfo now carries daytime change 6`, 50/50 chat-test checks.
+
+## The weather at a place
+
+Static, client build 27410447 (1.0 work; not run in the game).
+
+- `weather/SampleAt` (client rva 0xab13e0): `WeatherSample* (WeatherSample* out, const WeatherSystem*, const
+  WorldTransform*, s64 now)`. `out` is four floats that add up to 1. With R the summed intensity of the running
+  Rain-effect instances and B that of the Blizzard-effect ones (each capped at 1), and c the cold factor of the place
+  (from altitude, region and a map noise): clear = 1 - max(R - B, 0) - B; rain = (B + max(R - B, 0)) * (1 - c); snow =
+  c * max(R - B, 0); blizzard = c * B. Phenomena with effect None (the clouds) do not count. The transform starts with
+  the 32.32 fixed position (three s64), which is all that is read.
+- The game's client code calls it itself (eight call sites in that build).
+- The client's WeatherSystem has mode 1 at +8 and holds the instances the server sends. Its update (the function
+  `time/WeatherUpdate` names on a client) takes rdx = a pointer to {s64 now; u8 valid at +8}. kiln.time samples right
+  after that update, so the instances are not being written.
+

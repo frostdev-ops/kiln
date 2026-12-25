@@ -5,7 +5,8 @@ Since 0.2.0-dev.33.3 ([#142](https://github.com/frostdev-ops/kiln/issues/142),
 (hosted or joined world alike):
 
 - **Map canvases**: the game's own map, drawn by the game's own map renderer into a rectangle of the in-game HUD a mod
-  names (a minimap), north up. kiln.map draws it on the play HUD without a mod draw callback.
+  names (a minimap), north up or, since 1.0, [turned to a bearing](#turning-a-canvas). kiln.map draws it on the play HUD
+  without a mod draw callback.
 - **Pan limits**: the world map (the M map and the in-game menu's map tab) keeps what it shows inside the bounds the
   mods set, whatever moves it. Zoom is not limited.
 
@@ -36,6 +37,7 @@ A caller checks `header.size >= KILN_MAP_V5_SIZE` before it reads a v5 slot, and
 | `display_name` | UTF-8, not empty, no NUL; up to 127 bytes kept (cut on a character boundary) |
 | `world` | the world to show, metres (x east, z north): finite, max > min, no edge beyond 10 000 km |
 | `clip_x`, `clip_y`, `clip_width`, `clip_height` | where on the HUD: the game's UI units (the units of `KilnMapView`'s `clip_*`), top-left corner and size. Each component must be within ±1,000,000, with positive width, height and finite positive float scale |
+| `rotation` (since 1.0) | the compass bearing at the top, degrees clockwise from north: 0 north up, 90 east at the top; any finite value ([turning](#turning-a-canvas)). A kiln-core before 1.0 refuses a value other than 0 |
 | `reserved` | 0 |
 
 The world is drawn whole and centred at one scale: `units_per_metre = min(clip_width / world width, clip_height / world
@@ -73,8 +75,49 @@ slot works on any thread.
 
 The game's map renderer draws its terrain and the explored-map fog as the game's map shows them. A canvas does **not**
 show the game's marker icons, the player's arrow, Kiln's map layers or Kiln markers: a mod draws its own over the canvas
-(Kiln.Ui), projected with the same rule (`MapCanvasView.ToUi`). The view is north up, rectangular unless
-`KILN_MAP_CANVAS_ROUND` is set; Kiln does not claim rotation from this call.
+(Kiln.Ui), projected with the same rule (`MapCanvasView.ToUi`). The view is north up unless the desc has a
+`rotation`, and rectangular unless `KILN_MAP_CANVAS_ROUND` is set.
+
+### Turning a canvas
+
+Since 1.0 (kiln#329). `rotation` is the compass bearing shown at the top: a minimap that turns with the player sets it to
+the player's facing each update. The map turns about the centre of the clip rectangle; the rectangle, the scale and the
+world bounds' centre stay as they are. `canvas_info`'s `visible` is the upright box that holds everything the turned
+rectangle shows.
+
+How it is drawn: the game builds each map quad (the terrain, then the explored-map fog) with an angle it can already
+take, and passes 0 for the map. For the length of Kiln's own draw of a turned canvas, a mid-function link
+(`ui/MapQuadTurn`, in `ui/MapTerrainQuad`) sets the angle and moves the quad's rectangle so the turn is about the canvas's
+centre. The game loads map tiles for what its window holds, so Kiln widens that rectangle to the turned view for the same
+draw and puts it back. The art the game paints past the map's edges is cut to upright rectangles, so a turned canvas
+leaves it out (`ui/MapCanvasEdgeGate`). Both links go in with the first canvas a mod turns, and that canvas shows a frame
+later (`why` says so until then); without a turned canvas the game's functions stay untouched. There is no second render target and there are no extra draws; the added work is
+a sine and cosine per map quad. **Not yet timed or seen in a game.**
+
+Only the map turns. What a mod draws over it keeps upright: place it with `MapCanvasView.ToUi`, which turns with the view.
+
+```csharp
+using System;
+using System.Numerics;
+using Kiln;
+
+public static class TurningMinimap
+{
+    // Call it from your mod's update: what the camera looks at is at the top of the minimap.
+    public static void Turn(MapCanvas minimap)
+    {
+        if (!Map.CanvasRotationAvailable) return;  // a turned canvas would not draw here: stay north up
+        if (!Capabilities.Is("camera.rendered_snapshot")) return;
+        if (Camera.GetVisual() is not { Ok: true, Snapshot: { } camera }) return;
+        var forward = Vector3.Transform(Vector3.UnitZ, camera.Pose.Rotation);
+        minimap.Update(minimap.View with { Rotation = Math.Atan2(forward.X, forward.Z) * 180 / Math.PI });
+    }
+}
+```
+
+Where the game build cannot turn a canvas (`map.canvas_rotation` off), a canvas with a rotation other than 0 is not drawn:
+`state` SKIPPED, `why` `KILN_MAP_CANVAS_WHY_NO_ROTATION`; north-up canvases draw as before. `canvas_info(0).flags` has
+`KILN_MAP_CANVAS_CAN_ROTATE` where turning works.
 
 ### Round canvases
 
@@ -283,6 +326,7 @@ goes off, kiln.log says why).
 | `MapCanvasView(World, Clip, DisplayName)` + `Visible`, `AllScreens`, `Shape` | value | `UnitsPerMetre`, `VisibleWorld`, `ToUi(x, z)`: the producer's projection |
 | `MapCanvas.Update(view)`, `Dispose()` | any | `Ready`, `Reason`, `View`, `DisplayName`, `UiCanvasSize`, `IsDisposed`. A rejected update throws and leaves `View` unchanged |
 | `Map.CanvasesAvailable`, `CanvasesUnavailableReason` | any | `map.canvas` and kiln.map v5 here |
+| `MapCanvasView.Rotation`, `Map.CanvasRotationAvailable` (since 1.0) | value; any | the bearing at the top, degrees (0 north up); not finite throws. `ToUi` and `VisibleWorld` follow it. Where turning is not available a turned canvas answers `MapCanvasStatus.RotationUnavailable` |
 | `MapCanvasShape` (`Rectangle`, `Round`), `MapCanvas.RoundPieces` | value | `Shape = MapCanvasShape.Round` sets `KILN_MAP_CANVAS_ROUND` (0.2.0-dev.33.17). An older Kiln refuses the flag: the canvas is made and never draws, and its `Reason` says it needs 0.2.0-dev.33.17 |
 | `Map.LimitPan(MapWorldBounds) -> IDisposable` | any | throws `InvalidOperationException` for conflicting bounds or registration failure on an available service. An unavailable service returns an inert limit. Kiln logs the reason at registration and exposes current availability through `PanLimitsUnavailableReason` |
 | `Map.PanBounds` | any | the intersection in force, or null |
@@ -301,9 +345,10 @@ opens a HUD scope or changes the map centre.
 | Row | Kind | Off when |
 |---|---|---|
 | `map.canvas` | sigdb feature, class 4 (writes a node rectangle of Kiln's own scope for the length of its draw; draws through the game's UI) | a server; the client build is not qualified; a fault (for the process) |
+| `map.canvas_rotation` (since 1.0) | sigdb feature, class 4 (changes a map quad's rectangle and angle inside Kiln's own canvas draw) | `map.canvas` is off; the client build is not qualified for the turn; a link did not go in |
 | `map.pan_bounds` | sigdb feature, class 4 (steers the map menu's view centre) | a server; the client build is not qualified; a failed write (for the process) |
 
-Both features require world lifecycle tracking. The client world's start and stop events publish its session number
+The features require world lifecycle tracking. The client world's start and stop events publish its session number
 and live state together. A hosted server's events do not change this state. If the event subscription or lifecycle
 tracking is unavailable, both features stay off.
 
@@ -311,7 +356,8 @@ Rows and citations: `sigdb/capabilities/map.json`.
 
 ## Evidence and qualification
 
-Both features are qualified **static** on client 27234833 only (`level: static`, one exe): every pattern resolves once,
+`map.canvas` and `map.pan_bounds` are qualified **static** on clients 27234833 and 27410447, and so is
+`map.canvas_rotation` (`level: static`): every pattern resolves once,
 each constant is read from the exe, and `native/core/tests/map_canvas_pan_sigdb_test.py` proves the sites from the exe
 file (read, never run): the HUD link precedes the shared root close and both full-screen branches bypass its bytes; the clip push and pop are the game's clip stack on the same depth, and the push appends to slices with a capacity
 and change function (a full fixed slice ends in the game's fatal error); the map draw's own parts each push and pop one
@@ -319,8 +365,11 @@ clip, and it pushes and pops one sub-layer at a time on the same context; the sc
 entry's count without checking the depth; the map draw reads its
 view block only at the scale and the fit (its sub-layer callee only at the scale); the fit base is 2048; the view update
 keeps its view in one register for its whole body, its frame size gives the return address's place, the merge window has
-no branch target and nothing position-dependent, and the map menu's return follows its call of the update. On other
-client builds both features are off (not qualified). Host tests: `native/core/tests/ui_map_canvas_test.inc` (fake game
+no branch target and nothing position-dependent, and the map menu's return follows its call of the update. For the
+turn it proves that the link sits where both arms have stored angle 0 and a copy of the rectangle, that the quad builder
+reads that angle and turns about the rectangle's centre, that the terrain and the fog quad both go through it, and that
+the edge art's function returns at once on the answer Kiln gives. On other
+client builds the features are off (not qualified). Host tests: `native/core/tests/ui_map_canvas_test.inc` (fake game
 UI: draws, passes, readiness, faults at each call, owners, two canvases, worlds, the clamp; round canvases: the pieces'
 cover and edges, one push/draw/pop per piece, the same projection, a fault mid-outline; the frame's draw limit: the
 last canvas that does not fit, eight round canvases with room for seven, one rectangle past it, the game's share, mixed
@@ -339,6 +388,6 @@ cursor, the in-game menu's map tab, and cursor hit tests at the edges.
 
 ## Not covered
 
-No minimap widget, rotation, smooth (anti-aliased) round edge, marker icons or player arrow on a canvas, route planner, new map art or map
+No minimap widget, smooth (anti-aliased) round edge, marker icons or player arrow on a canvas, route planner, new map art or map
 texture (a mod draws its own overlay). Kiln's map layers are not drawn on canvases. A canvas draws on the play HUD's UI
 pass only.

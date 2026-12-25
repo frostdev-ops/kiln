@@ -557,6 +557,7 @@ KilnResult KILN_CALL c_play_step(KilnHandle play, const KilnGameInputStep* step,
     return gi::play_step(env(), play, step, user, out);
 }
 KilnResult KILN_CALL c_play_held(KilnHandle play, uint32_t* out_down) { return gi::play_held(env(), play, out_down); }
+KilnResult KILN_CALL c_held_in_game(uint32_t* out_held) { return gi::held_in_game(env(), out_held); }
 
 const KilnClientGameInputApi kTable = {
     {sizeof(KilnClientGameInputApi), KILN_CLIENT_GAME_INPUT_VERSION},
@@ -569,6 +570,7 @@ const KilnClientGameInputApi kTable = {
     &c_play,
     &c_play_step,
     &c_play_held,
+    &c_held_in_game,
 };
 
 bool init() {

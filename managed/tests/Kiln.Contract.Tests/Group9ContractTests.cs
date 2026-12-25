@@ -26,6 +26,12 @@ public sealed class TimeContractTests : ContractTest
         Assert.False(ClientTime.TryGetState(out _));
         Assert.Equal("kiln.time is not loaded", ClientTime.WhyNot());
         AssertUnavailable("time.client", () => _ = ClientTime.State);
+        // the weather at the local player (since 1.0)
+        AssertOffOffline("time.client_weather", "needs kiln.time");
+        Assert.False(ClientWeather.Available);
+        Assert.False(ClientWeather.TryGetState(out _));
+        Assert.Equal("kiln.time is not loaded", ClientWeather.WhyNot());
+        AssertUnavailable("time.client_weather", () => _ = ClientWeather.State);
     }
 
     [Fact]
@@ -52,6 +58,10 @@ public sealed class TimeContractTests : ContractTest
         AssertHas<AnyThreadAttribute>(Property(typeof(ClientTime), "State"));
         AssertRequires(Property(typeof(ClientTime), "State"), "time.client");
         AssertHas<AnyThreadAttribute>(Method(typeof(ClientTime), "TryGetState", typeof(ClientDayTime).MakeByRefType()));
+        AssertHas<ClientOnlyAttribute>(typeof(ClientWeather));
+        AssertHas<AnyThreadAttribute>(Property(typeof(ClientWeather), "State"));
+        AssertRequires(Property(typeof(ClientWeather), "State"), "time.client_weather");
+        AssertHas<AnyThreadAttribute>(Method(typeof(ClientWeather), "TryGetState", typeof(LocalWeather).MakeByRefType()));
     }
 }
 
@@ -161,14 +171,109 @@ public sealed unsafe class ClientTimeTests : FakeTableTest
         return _rc;
     }
 
+    private static float _rain;
+    private static uint _revision;
+    private static int _weatherUses, _weatherLooks;  // calls without look_only (they begin the sampling), and with it
+
+    // KilnTimeClientWeather (kiln_time.h): 124 bytes
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeClientWeather(byte* s)
+    {
+        if (s == null || *(uint*)s < 124) return 1;
+        if (s[25] == 0) _weatherUses++;
+        else _weatherLooks++;
+        new Span<byte>(s, 124).Clear();
+        *(uint*)s = 124;
+        *(uint*)(s + 4) = _revision;
+        s[24] = _gameClient;
+        if (_rc == 0)
+        {
+            *(float*)(s + 8) = 1 - _rain;
+            *(float*)(s + 12) = _rain;
+        }
+        else System.Text.Encoding.UTF8.GetBytes(_detail, new Span<byte>(s + 28, 95));
+        return _rc;
+    }
+
+    [Fact]
+    public void A_joined_client_reads_the_weather_where_it_stands()
+    {
+        Serve(6);
+        (_rc, _gameClient, _rain, _revision) = (0, 1, 0.75f, 3);
+        Assert.True(ClientWeather.Available);
+        Assert.True(ClientWeather.TryGetState(out var w));
+        Assert.Equal(new LocalWeather(0.25f, 0.75f, 0, 0, 3), w);
+        Assert.Equal((LocalWeatherKind.Rain, 0.75f), (w.Kind, w.Strength));
+        Assert.Equal("Rain", w.DisplayName);
+        Assert.Equal(w, ClientWeather.State);
+        Assert.Null(ClientWeather.WhyNot());
+        StartRows(typeof(Time).Assembly);
+        Assert.True(Capabilities.Is("time.client_weather"), Capabilities.Why("time.client_weather"));
+
+        // the largest share, the earlier one when two are equal
+        Assert.Equal(LocalWeatherKind.Clear, new LocalWeather(0.5f, 0.5f, 0, 0, 1).Kind);
+        Assert.Equal(LocalWeatherKind.Snow, new LocalWeather(0.2f, 0.1f, 0.4f, 0.3f, 1).Kind);
+        Assert.Equal((LocalWeatherKind.Blizzard, 0.7f), (new LocalWeather(0.3f, 0, 0, 0.7f, 1).Kind, new LocalWeather(0.3f, 0, 0, 0.7f, 1).Strength));
+    }
+
+    [Fact]
+    public void Weather_without_a_player_in_a_world_waits_with_the_reason()
+    {
+        Serve(6);
+        (_rc, _gameClient, _detail) = (3, 1, "no local player yet");
+        Assert.False(ClientWeather.Available);
+        Assert.False(ClientWeather.TryGetState(out _));
+        Assert.Equal(_detail, ClientWeather.WhyNot());
+        StartRows(typeof(Time).Assembly);
+        Assert.Equal(CapabilityState.Pending, Capabilities.Get("time.client_weather").State);
+        var e = Assert.Throws<KilnUnavailableException>(() => _ = ClientWeather.State);
+        Assert.Equal("time.client_weather", e.Capability);
+        Assert.Contains("no local player", e.Message);
+    }
+
+    [Fact]
+    public void The_weather_row_is_no_user_of_the_weather()
+    {
+        Serve(6);
+        (_rc, _gameClient, _detail) = (3, 1, "no mod reads it yet");
+        (_weatherUses, _weatherLooks) = (0, 0);
+        StartRows(typeof(Time).Assembly);
+        Assert.Equal(CapabilityState.Pending, Capabilities.Get("time.client_weather").State);
+        Assert.Equal(0, _weatherUses);  // a game no mod reads the weather in samples none
+        Assert.True(_weatherLooks > 0);
+        Assert.False(ClientWeather.TryGetState(out _));
+        Assert.Equal(1, _weatherUses);
+    }
+
+    [Fact]
+    public void A_dedicated_server_has_no_local_weather()
+    {
+        Serve(6);
+        (_rc, _gameClient, _detail) = (3, 0, "not a game client");
+        StartRows(typeof(Time).Assembly);
+        Assert.Equal(CapabilityReason.WrongSide, Capabilities.Get("time.client_weather").Reason);
+    }
+
+    [Fact]
+    public void A_table_before_v6_has_no_local_weather()
+    {
+        Serve(4);
+        Assert.False(ClientWeather.Available);
+        Assert.Equal("kiln.time cannot read the client's weather (an older Kiln)", ClientWeather.WhyNot());
+        StartRows(typeof(Time).Assembly);
+        Assert.Equal(CapabilityReason.ServiceOlder, Capabilities.Get("time.client_weather").Reason);
+        AssertUnavailable("time.client_weather", () => _ = ClientWeather.State);
+    }
+
     private void Serve(int version)
     {
-        var size = sizeof(ServiceHeader) + (version >= 4 ? 14 : 13) * sizeof(nint);
+        var size = sizeof(ServiceHeader) + (version >= 6 ? 21 : version >= 4 ? 14 : 13) * sizeof(nint);
         var t = (byte*)NativeMemory.AllocZeroed((nuint)size);  // left allocated, as Alloc's blocks
         *(ServiceHeader*)t = new ServiceHeader { Size = (uint)size, Version = (uint)version };
         *(delegate* unmanaged[Cdecl]<void*, int>*)(t + sizeof(ServiceHeader)) = &FakeGet;
         if (version >= 4) *(delegate* unmanaged[Cdecl]<byte*, int>*)(t + sizeof(ServiceHeader) + 13 * sizeof(nint)) = &FakeClientGet;
-        foreach (var owner in (Type[])[typeof(Time), typeof(ClientTime)])
+        if (version >= 6) *(delegate* unmanaged[Cdecl]<byte*, int>*)(t + sizeof(ServiceHeader) + 20 * sizeof(nint)) = &FakeClientWeather;
+        foreach (var owner in (Type[])[typeof(Time), typeof(ClientTime), typeof(ClientWeather)])
             Swap(owner, "_table", Pointer.Box(null, owner.GetField("_table", BindingFlags.Static | BindingFlags.NonPublic)!.FieldType));
         Backend.Tables["kiln.time"] = (nint)t;
     }

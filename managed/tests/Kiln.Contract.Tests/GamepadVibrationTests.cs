@@ -368,6 +368,23 @@ public sealed unsafe class GamepadVibrationTests : FakeTableTest
         Assert.Null(GameRumble.Map(Event(positional: true, at: new WorldPosition(20, 0, 0), min: 3, max: 13), 1, at));
     }
 
+    // kiln#271: "a menu click rumbles as hard as a heavy attack". The volumes are those heard in play (about 0.9 to 3) and
+    // the ones most of the game's heavier vibration sounds have (docs/re/pad-rumble.md).
+    [Theory]
+    [InlineData(1.8f)]
+    [InlineData(2.04f)]
+    [InlineData(3f)]
+    public void A_heavy_hit_is_clearly_stronger_than_a_menu_click(float heavy)
+    {
+        var click = GameRumble.Map(Event(0.92f), 1, null)!.Value;
+        var hit = GameRumble.Map(Event(heavy), 1, null)!.Value;
+        Assert.True(hit.Low >= click.Low + 0.4f, $"low motor: click {click.Low}, hit {hit.Low}");
+        Assert.True(hit.High >= click.High * 1.9f, $"high motor: click {click.High}, hit {hit.High}");
+        // and a lower strength keeps the same order
+        var quiet = GameRumble.Map(Event(heavy), 0.5f, null)!.Value;
+        Assert.True(quiet.Low > GameRumble.Map(Event(0.92f), 0.5f, null)!.Value.Low * 1.8f);
+    }
+
     private void InstallPad()
     {
         _input = (UiNative.InputTable*)NativeMemory.AllocZeroed((nuint)sizeof(UiNative.InputTable));

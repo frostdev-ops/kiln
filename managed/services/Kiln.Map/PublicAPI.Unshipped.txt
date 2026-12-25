@@ -174,3 +174,7 @@ static Kiln.MapTerrain.World.get -> Kiln.MapWorldBounds
 [KILNX002]static Kiln.MapPinSize.Scale.get -> double
 [KILNX002]static Kiln.MapPinSize.SetScale(double scale) -> System.IDisposable!
 [KILNX002]static Kiln.MapPinSize.UnavailableReason.get -> string!
+Kiln.MapCanvasStatus.RotationUnavailable = 11 -> Kiln.MapCanvasStatus
+Kiln.MapCanvasView.Rotation.get -> double
+Kiln.MapCanvasView.Rotation.init -> void
+static Kiln.Map.CanvasRotationAvailable.get -> bool

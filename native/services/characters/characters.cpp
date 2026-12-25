@@ -11,9 +11,12 @@
 #include <cstring>
 #include <mutex>
 
+#include "../client_reads_internal.h"
 #include "character_editor.h"
 #include "kiln_api.h"
 #include "kiln_characters.h"
+#include "client_players.h"
+#include "local_character.h"
 #include "server_transport.h"
 #include "services/kiln_players.h"
 
@@ -194,8 +197,15 @@ KilnResult KILN_CALL t_simulate(uint32_t slot, uint64_t account, const uint8_t* 
 
 const KilnCharactersApi kTable = {
     {sizeof(KilnCharactersApi), KILN_CHARACTERS_VERSION}, &t_status, &t_by_handle, &t_by_slot, &t_simulate,
-    &server_characters::availability, &server_characters::enable,
+    &server_characters::availability, &server_characters::enable, &local_characters::local, &client_players::read,
 };
+
+// Kiln.Host's (client_reads_internal.h): an installed mod reads the character or the players on this client.
+void KILN_CALL demand_reads(uint32_t reads) {
+    if (reads & KILN_CLIENT_READ_CHARACTER) local_characters::demand();
+    if (reads & KILN_CLIENT_READ_PLAYERS) client_players::demand();
+}
+const KilnClientReadsApi kClientReads = {{sizeof(KilnClientReadsApi), KILN_CLIENT_READS_VERSION}, &demand_reads};
 }  // namespace
 
 extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api, KilnOwner owner, KilnPluginInfo* info) {
@@ -226,5 +236,10 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     }
     server_characters::initialize(api, owner, g_off_id >= 0 && !g_sim, g_sim);
     kiln::chareditor::initialize(api, owner);
+    local_characters::initialize(api, owner);
+    client_players::initialize(api, owner);
+    if (api->side() == KILN_SIDE_CLIENT)
+        api->register_service(owner, KilnStr{KILN_CLIENT_READS_CHARACTERS_SERVICE, sizeof(KILN_CLIENT_READS_CHARACTERS_SERVICE) - 1},
+                              &kClientReads);
     return api->register_service(owner, KilnStr{KILN_CHARACTERS_SERVICE, sizeof(KILN_CHARACTERS_SERVICE) - 1}, &kTable);
 }

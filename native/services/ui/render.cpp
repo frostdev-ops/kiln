@@ -18,6 +18,7 @@
 #include "imgui_internal.h" // the same UTF-8 decoder as AddText, including malformed input's fallback glyph
 #include "render_math.h"
 #include "font_metrics.h"
+#include "text_strike.h"
 #include "text_style.h"
 #include "theme.h"
 #include "text_glyphs.h"
@@ -303,13 +304,16 @@ void KILN_CALL t_text(float x, float y, uint32_t rgba, float size, uint32_t flag
     x = std::floor(x);
     y = std::floor(y);
     const ImU32 shade = IM_COL32(0, 0, 0, (rgba & 0xFF) * 3 / 4);
+    const auto pass = [&](float dx, float dy, ImU32 color) {  // the text, with its own bar when struck
+        d->AddText(font, fs, ImVec2(x + dx, y + dy), color, s.ptr, s.ptr + s.len);
+        if (striking()) strike_lines(d, font, fs, ImVec2(x + dx, y + dy), color, s.ptr, s.ptr + s.len, 0.0f);
+    };
     if (flags & KILN_RENDER_TEXT_OUTLINE) {
-        for (const ImVec2 o : {ImVec2(-1, 0), ImVec2(1, 0), ImVec2(0, -1), ImVec2(0, 1)})
-            d->AddText(font, fs, ImVec2(x + o.x, y + o.y), shade, s.ptr, s.ptr + s.len);
+        for (const ImVec2 o : {ImVec2(-1, 0), ImVec2(1, 0), ImVec2(0, -1), ImVec2(0, 1)}) pass(o.x, o.y, shade);
     } else if (flags & KILN_RENDER_TEXT_SHADOW) {
-        d->AddText(font, fs, ImVec2(x + 1, y + 1), shade, s.ptr, s.ptr + s.len);
+        pass(1, 1, shade);
     }
-    d->AddText(font, fs, ImVec2(x, y), col(rgba), s.ptr, s.ptr + s.len);
+    pass(0, 0, col(rgba));
 }
 
 // ImGui rounds a requested bake size to an integer: sub-half-pixel text becomes a zero-size bake, while very large
@@ -341,7 +345,7 @@ KilnResult KILN_CALL t_text_styled(uint32_t id, float x, float y, const char* te
     const size_t len = std::strlen(text);
     if (!len) return KILN_OK;
     ImDrawList* d = dl();
-    if (!d || styled_text(d, id, x, y, text, len, size_units, flags, nullptr, nullptr) != KILN_OK)
+    if (!d || styled_text(d, id, x, y, text, len, size_units, flags, nullptr, nullptr, striking()) != KILN_OK)
         t_text(x, y, 0xffffffffu, size_units, 0, {text, len});
     return KILN_OK;
 }
@@ -441,11 +445,30 @@ bool render_install() {
     return g_cam_on;
 }
 
+// Struck-through styled text: one bar per line of the plan's glyphs (blanks at a line's end left out), in the pass's colour.
+static void strike_plan(ImDrawList* d, ImFont* font, const textstyle::Plan& plan, const textstyle::Pass& pass) {
+    const StrikeBar bar = strike_bar(font, plan.pixels);
+    const float bake = text_bake_pixels(plan.pixels);
+    for (size_t i = 0; i < plan.glyphs.size();) {
+        const textstyle::Glyph& first = plan.glyphs[i];
+        const textstyle::Glyph* last = nullptr;
+        for (; i < plan.glyphs.size() && plan.glyphs[i].y == first.y; ++i)
+            if (const char c = plan.text[plan.glyphs[i].at]; c != ' ' && c != '\t') last = &plan.glyphs[i];
+        if (!last) continue;
+        const char* begin = plan.text.data() + last->at;
+        const float advance = font->CalcTextSizeA(bake, FLT_MAX, 0.0f, begin, begin + last->bytes).x * (plan.pixels / bake);
+        const float x0 = std::trunc(pass.x + first.x), x1 = pass.x + last->x + advance;
+        const float y0 = std::trunc(pass.y + first.y) + bar.top;
+        if (std::isfinite(x0) && std::isfinite(x1) && std::isfinite(y0))
+            d->AddRectFilled(ImVec2(x0, y0), ImVec2(x1, y0 + bar.thick), col(pass.color));
+    }
+}
+
 // A kiln.render text style on `d` (null: measured only): the game's styles (style.cpp's cache) and Kiln's game-look type
 // scale (KILN_TEXT_STYLE_UI_*, resolved by kiln.ui.theme). KILN_ERR_NOT_FOUND: NONE, unknown or not available (the caller
 // draws its plain text). t_text_styled and kiln.ui.theme's text draw with it.
 KilnResult styled_text(ImDrawList* d, uint32_t id, float x, float y, const char* text, size_t len, float size_units,
-                       uint32_t flags, float* w, float* h) {
+                       uint32_t flags, float* w, float* h, bool strike) {
     if (w) *w = 0;
     if (h) *h = 0;
     if (!text || !len) return KILN_OK;
@@ -488,6 +511,7 @@ KilnResult styled_text(ImDrawList* d, uint32_t id, float x, float y, const char*
                 const char* begin = plan.text.data() + glyph.at;
                 styled_glyph(d, font, plan.pixels, ImVec2(pass.x + glyph.x, pass.y + glyph.y), col(pass.color), begin, glyph.bytes);
             }
+            if (strike) strike_plan(d, font, plan, pass);
         }
     }
     if (w) *w = plan.width;

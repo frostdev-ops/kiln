@@ -14,6 +14,8 @@ bash "$here/run-window-state.sh"
 bash "$here/run-window-hover.sh"
 # table_sort_specs, the sort of a sortable table's headers (ui.TableSort(), kiln#392)
 bash "$here/run-table-sort.sh"
+# struck-through text (text_strike, ui.Strikethrough())
+bash "$here/run-text-strike.sh"
 # Kiln's pointer space, raw-motion fallback gate, and raw/message button pairing (pointer_space.h)
 bash "$here/pointer_space_test.sh"
 # Native HUD panel registration, current-frame reads and owner retirement without a CLR.

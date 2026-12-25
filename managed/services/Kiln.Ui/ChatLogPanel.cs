@@ -1056,14 +1056,16 @@ internal static class ChatLogPanel
             var py = ty + p.Line * lineH;
             var clickable = p.Run.Action >= 0 && live is not null && live.Contains(p.Run.Action);
             var under = over && pointer is { } q && q.X >= px && q.X < px + p.Width && q.Y >= py && q.Y < py + lineH;
-            ui.DrawText(UiLayer.Window, px, py, p.Text, color);
-            if (p.Run.Bold) ui.DrawText(UiLayer.Window, px + hair, py, p.Text, color);  // the overlay's font has no bold face
+            using (p.Run.Strike ? ui.Strikethrough() : default)
+            {
+                ui.DrawText(UiLayer.Window, px, py, p.Text, color);
+                if (p.Run.Bold) ui.DrawText(UiLayer.Window, px + hair, py, p.Text, color);  // the overlay's font has no bold face
+            }
             var visible = p.Text.TrimEnd();
             var vw = visible.Length == p.Text.Length ? p.Width : ui.MeasureText(visible, 0, 0).Width;
             if (p.Run.Underline || (clickable && under))
                 ui.DrawRect(UiLayer.Window, px, py + lineH - hair, px + vw, py + lineH,
                     clickable && under ? Ink(UiToken.Gold, 0xf5c558ffu) : color);
-            if (p.Run.Strike) ui.DrawRect(UiLayer.Window, px, py + lineH / 2, px + vw, py + lineH / 2 + hair, color);
             if (!under) continue;
             if (clickable) hit = p.Run.Action;
             tooltip = p.Run.Hover is { Length: > 0 } hover ? hover
