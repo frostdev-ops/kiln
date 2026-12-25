@@ -727,6 +727,35 @@
       "confidence": "checked",
       "note": "Kiln-internal table (char-1b2-body, kiln/services DLLs of the same build): server and client body shape physics/camera factor tables feeding visuals.body_colliders, visuals.body_step and visuals.body_camera"
     },
+    "kiln.internal.own_bones": {
+      "kind": "service",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.visuals",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "kiln.visuals"
+        ]
+      },
+      "api": [
+        "KilnOwnBonesApi.set_sets",
+        "KilnOwnBonesApi.set_playing",
+        "KilnOwnBonesApi.set_turns",
+        "KilnOwnBonesApi.drawn"
+      ],
+      "evidence": [
+        "native/core/abi/services/kiln_own_bones.h:89",
+        "native/services/visuals/own_pose.cpp:510",
+        "native/core/src/api.cpp:456",
+        "native/services/visuals/visuals.cpp:1561",
+        "managed/services/Kiln.Visuals/Bones/OwnBonesNative.cs:12"
+      ],
+      "confidence": "checked",
+      "note": "Kiln-internal table (kiln/services DLLs of the same build): a client's bone sets, clips, turns and where a bone is; its writes are visuals.own_bones'"
+    },
     "kiln.internal.creature_model": {
       "kind": "service",
       "sides": [
