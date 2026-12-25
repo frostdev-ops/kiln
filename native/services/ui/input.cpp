@@ -2092,17 +2092,18 @@ void slot_settle(uint32_t user) {
     }
 }
 
-// A good poll that found the slot busy (a mod's press handler runs on another thread): nothing of it is kept, the next one
-// brings it again. The game sees what was decided at the last poll; a button that went down since then waits, as a mod may
-// keep it.
+// A good poll that found the slot busy for all of kSlotWait (a mod's press handler runs on another thread): nothing of it is
+// kept, the next one brings it again. The game sees what was decided at the last poll; a button that went down since then
+// waits, as a mod may keep it. (The game polls from one thread, once a frame; any other comes from a mod.)
 void pad_waits(uint32_t user, PadState* pad) {
     const uint32_t held = kui::pad::held(pad->buttons, pad->lt, pad->rt);
     const bool idle = capturing();
     uint32_t hidden = 0;
     {
         std::lock_guard<std::mutex> lk(g_pad_mu);
-        hidden = g_pad_views[user].undecided(held);
-        if (idle) g_pad_tail[user].step(true, held);
+        uint32_t& tail = g_pad_tail[user].mask;  // held as Kiln had the input: hidden until a poll sees it let go
+        if (idle) tail |= held;
+        hidden = g_pad_views[user].undecided(held) | (tail & held);
     }
     if (idle) std::memset(pad, 0, sizeof *pad);
     else kui::pad::hide(hidden, &pad->buttons, &pad->lt, &pad->rt);
@@ -2136,7 +2137,6 @@ DWORD xinput_poll(SafetyHookInline& hook, size_t dll, size_t exp, const void* ca
         return r;
     }
     const bool nested = g_pad_buttons.stepping(user);  // a press handler polls its own controller
-    if (!nested && g_xinput_gone[user].exchange(false)) pad_lost(user);  // it went and came back meanwhile: let go first
     const PadState polled = st->pad;  // what the pad does, before Kiln hides anything (kiln.ui.input pad_state)
     g_poll_dll.store(static_cast<int>(dll), std::memory_order_relaxed);
     bool was_connected = true;

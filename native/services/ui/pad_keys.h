@@ -76,7 +76,9 @@ struct Tracker {
 // not to a polling thread; serialize its synchronous consumption decisions as well as its state transitions.
 // A mod's press handler runs while the controller is held, and may itself wait for a thread that polls (for a lock of the
 // mod's own, or for another controller): so nobody waits longer than kSlotWait for a controller another thread has.
-constexpr std::chrono::milliseconds kSlotWait{5};
+// A handler that is only slow is waited for: no tap is lost and no press comes late. Only two threads that wait for each
+// other, or a handler still busy after that long, end the wait.
+constexpr std::chrono::milliseconds kSlotWait{100};
 
 class Controllers {
     struct State { std::recursive_timed_mutex mu; Tracker tracker; uint32_t steps = 0; } states_[4];
