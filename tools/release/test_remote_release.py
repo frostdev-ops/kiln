@@ -418,7 +418,7 @@ class FetchTest(unittest.TestCase):
 
     def test_waiting_for_build_and_relay(self):
         for job, relay, want in (("sleep 0.3; exit 4", "sleep 0.6", "4 0"), ("exit 0", "sleep 0.3; exit 3", "0 3"),
-                                 ("sleep 0.3", "sleep 0.6; exit 0", "0 0"), ("sleep 50", "exit 1", "143 1")):
+                                 ("sleep 0.3", "sleep 0.6; exit 0", "0 0"), ("sleep 50", "sleep 0.5; exit 1", "143 1")):   # (setsid has made the group by then)
             r = self.sh(f"setsid bash -c '{job}' & a=$!\nbash -c '{relay}' & b=$!\nwatch_build $a $b\necho $rc $rrc")
             self.assertEqual((0, want + "\n"), (r.returncode, r.stdout), (job, relay, r.stderr))
 
