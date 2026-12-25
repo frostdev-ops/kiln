@@ -628,6 +628,9 @@ length of the build, for tools that start jobs on the machine by themselves and 
   anything, and checks and signs its own copy. What it cannot judge is the code inside Kiln's own files: they are what the
   machine built, so nobody else may have access to it. A
   runtime with a **new** DLL or program needs its path named: `KILN_REMOTE_SIGN_NEW="kiln/plugins/x/kiln-x.dll"`.
+  `remote-build.sh` looks before anything is sent: a native service or plugin, a managed service or a game build's
+  `Kiln.Game` that the last release's runtime does not have stops it at once, with the setting to give. A new file that
+  `tools/package/stage.sh` takes by its own name (the loaders' and helpers') is still found only at signing.
 - **Other people's files are signed once per version of theirs** ("Keys" above): the machine asks for Python's files and the
   NSIS plugins together, once per run, and the PC answers with its kept ones when it has them. The PC takes no signed file
   from the machine, and sends a kept one only when it is the asked file but for its signature. The machine's own copies are
