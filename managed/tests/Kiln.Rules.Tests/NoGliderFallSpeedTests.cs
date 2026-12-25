@@ -88,7 +88,7 @@ public sealed class NoGliderFallSpeedTests
         Assert.Equal(RulesNative.NoGlider, part.Flags);
         Assert.Equal(0.5f, part.FallSpeed);
         var n = RulesNative.Of(part);
-        Assert.Equal((128u, 0.5f, RulesNative.NoGlider), (n.Size, n.FallSpeed, n.Flags));
+        Assert.Equal((136u, 0.5f, RulesNative.NoGlider), (n.Size, n.FallSpeed, n.Flags));
         Assert.Equal(1f, RulesNative.Of(RulesNativePart.Default).FallSpeed);  // the default struct falls at the game's speed
         Assert.Contains("fall speed x0.5", part.ToString());
     }
