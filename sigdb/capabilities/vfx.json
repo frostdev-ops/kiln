@@ -13,12 +13,12 @@
       "writes": [
         {
           "what": "blocks' VFX registered",
-          "at": "native/services/vfx/boot.cpp:957"
+          "at": "native/services/vfx/boot.cpp:959"
         }
       ],
       "evidence": [
-        "native/services/vfx/boot.cpp:957",
-        "native/services/vfx/boot.cpp:1881"
+        "native/services/vfx/boot.cpp:959",
+        "native/services/vfx/boot.cpp:1889"
       ],
       "confidence": "guess",
       "note": "blocks' VFX registered into the game's VFX resources at boot"
@@ -106,8 +106,8 @@
         ]
       },
       "evidence": [
-        "native/services/vfx/boot.cpp:956",
-        "native/services/vfx/boot.cpp:1880",
+        "native/services/vfx/boot.cpp:958",
+        "native/services/vfx/boot.cpp:1888",
         "native/services/vfx/game.cpp:625-627"
       ],
       "confidence": "guess",
@@ -262,7 +262,7 @@
         "ParticleBlock.FallbackTexture"
       ],
       "evidence": [
-        "native/services/vfx/cook/pack.cpp:365-388",
+        "native/services/vfx/cook/pack.cpp:406-429",
         "native/services/vfx/model_particle.cpp:198",
         "native/services/vfx/model_particle.cpp:329-338",
         "native/services/vfx/tests/test_model_particle.cpp:1",

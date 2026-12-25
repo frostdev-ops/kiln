@@ -102,6 +102,8 @@ std::set<kvb::Guid> g_game_materials;  // original KFC keys only: resource_put a
 // Every material the boot build built, by mod and block: define_json takes a block of the same definition whose files still have the same
 // bytes from here instead of decoding its textures again (kvb::MaterialRecord). Written once in on_ready, read under g_mu.
 std::map<std::pair<std::string, std::string>, kvb::MaterialRecord> g_material_records;
+// The same for the particle textures and shaders of effects (kvb::FileRecord): filled by the boot build, read by every define.
+kvb::FileRecords g_file_records;
 kvb::GameCounts g_game;
 std::atomic<bool> g_off{false};           // the late check failed
 std::atomic<bool> g_late_done{true};      // nothing to check until something was built
@@ -1248,6 +1250,7 @@ void build_on_ready(const KilnApi* api, KilnOwner self, const kiln::boot::Input*
         };
         std::vector<kvb::MaterialRecord> records;
         bool records_whole = true;  // a record lost (out of memory): the index is not rewritten from this start
+        opt.record_files = &g_file_records;
         opt.record_material = [&records, &records_whole](const kvb::MaterialRecord& rec) {
             try {
                 records.push_back(rec);
@@ -1430,6 +1433,7 @@ void build_forget() {
     g_reskins.clear();
     g_reskin_defs.clear();
     g_material_records.clear();
+    g_file_records.clear();
     g_foreign.clear();
     g_own_checks.store(0);
     g_reskin_watch.store(false);
@@ -1709,6 +1713,7 @@ kvb::CookResult cook_code(kvb::ModInput m, const std::set<std::string>& named) {
         copy = it->second;
         return &copy;
     };
+    opt.known_files = &g_file_records;  // an effect's files the boot build read and that are still the same are not built again
     if (g_api && g_api->side() == KILN_SIDE_CLIENT) opt.model_of = &kvx::mp::model_of;  // model particles (api-appearance D); not on a dedicated server
     kvb::CookResult r = kvb::cook_mods({std::move(m)}, opt);
     if (g_api && g_self) kvx::mp::start(g_api, g_self);
@@ -1772,6 +1777,9 @@ KilnResult build_define_json(KilnOwner owner, KilnStr json, char* report, size_t
             m.documents.emplace_back("code", only.dump());
             const kvb::CookResult r = cook_code(m, kvx_lookup::named(only));
             if (r.materials_reused) KV_D("vfx: %s: %u material(s) as the boot build made them (same definition and files)", m.id.c_str(), r.materials_reused);
+            if (r.textures_reused || r.shaders_reused || r.textures_built || r.shaders_linked)
+                KV_D("vfx: %s: particle textures %u as the boot build made them, %u built; particle shaders %u and %u", m.id.c_str(), r.textures_reused,
+                     r.textures_built, r.shaders_reused, r.shaders_linked);
             result = kvb::report_json(r);
             if (!r.errors.empty() || !r.refused_mods.empty()) rc = KILN_ERR_INVALID_ARGUMENT;
             const fs::path pending = to_path(api_path(KILN_PATH_DATA)) / L"vfx" / L"pending" / to_path(m.id);
