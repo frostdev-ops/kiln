@@ -170,6 +170,35 @@ class ASmallBuild(SmallBuild):
                 r = self.pipe("run", "alike", "--cores", "1", want=4)
                 self.assertRegex(r.stdout, rf"wrote into an input \({what}[/a-z.]*\)")
 
+    def test_one_that_writes_there_and_is_ended_by_its_limit(self):
+        self.alike("chmod u+w src src/value.txt; echo 43 >src/value.txt; touch written; sleep 30", 'until [ "$(cat src/value.txt)" = 43 ]; do sleep 0.05; done', "true",
+                   more="limit_s = 2\n")
+        r = self.pipe("run", "alike", "--cores", "2", "--keep-going", want=4)
+        self.assertRegex(r.stdout, r"BROKEN  a  .*wrote into an input \(views/1/src/value.txt\)")
+        self.assertNotIn("PASS", {self.verdicts().get(n) for n in "bc"}, "what ran beside it, and after it, proves nothing")
+        self.alike("true", "cat src/value.txt", "true")
+        self.pipe("run", "alike", want=0)
+        self.assertEqual("42\n", self.pipe("log", "b", want=0).stdout, "the next run has the files as they are")
+
+    def test_one_that_writes_beside_a_check_with_other_files(self):
+        self.write("run/c.sh", "#!/bin/bash\nsleep 0.6\ncat src/value.txt\n")
+        self.alike("sleep 0.2; chmod u+w src src/value.txt; echo 43 >src/value.txt", "true")
+        with open(f"{self.repo}/pipeline/steps.toml", encoding="utf-8") as f:
+            text = f.read()
+        self.write("pipeline/steps.toml", text.replace('steps = ["a", "b"]', 'steps = ["a", "b", "c"]') +
+                   '\n[step.c]\nrun = "run/c.sh"\nwhy = "c"\nkind = "check"\nsrc = ["run/c.sh", "src/value.txt"]\nram_gb = 0.25\nlimit_s = 50\n')
+        self.pipe("run", "alike", "--cores", "4", "--keep-going", want=4)
+        self.assertEqual("BROKEN", self.verdicts()["a"])
+        if self.verdicts()["c"] == "PASS":
+            self.assertEqual("42\n", self.pipe("log", "c", want=0).stdout)
+
+    def test_a_red_one_there_is_looked_at_again_in_a_folder_of_its_own(self):
+        self.write("other/file.txt", "x\n")
+        self.alike("cat other/file.txt", "sleep 0.2; ! test -e other", "true")
+        r = self.pipe("run", "alike", "--cores", "4", "--keep-going", want=4)
+        self.assertRegex(r.stdout, r"BROKEN  a  .*an input is missing in src: green with the whole repository in view")
+        self.assertEqual({"a": "BROKEN", "b": "PASS", "c": "PASS"}, {n: self.verdicts()[n] for n in "abc"})
+
     def test_only_a_lab_step_gets_the_parts(self):
         self.write("run/parts.sh", '#!/bin/sh\necho "${PIPE_PARTS-none}" >"$PIPE_OUT/said"\n')
         self.steps("".join(f'[step.{k}]\nrun = "run/parts.sh"\nwhy = "says where the parts are"\nkind = "{k}"\nout = ["said"]\n' for k in ("lab", "check"))
