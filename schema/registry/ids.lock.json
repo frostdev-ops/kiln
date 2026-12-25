@@ -42850,6 +42850,13 @@
           "readOnly": false,
           "joinedClient": "now"
         },
+        "noLandingRoll": {
+          "kind": "bool",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false,
+          "joinedClient": "now"
+        },
         "overgrowthRadius": {
           "kind": "float",
           "applies": "now",

@@ -234,6 +234,12 @@
       "doc": "The player cannot open the glider; one already open ends as in the game. Since 0.2.0-dev.32.12.",
       "joinedClient": "now"
     },
+    "noLandingRoll": {
+      "type": "bool",
+      "ops": "set",
+      "doc": "The character does not roll on its own when a glide ends on the ground; the landing itself is the game's. An explicit false from any rule set wins. Since 1.0.",
+      "joinedClient": "now"
+    },
     "fallSpeed": {
       "type": "float",
       "min": 0,
