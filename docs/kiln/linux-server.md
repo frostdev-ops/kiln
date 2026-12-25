@@ -32,11 +32,11 @@ wine reg add 'HKCU\Software\Wine\Drivers' /v Graphics /d null /f   # headless: n
   the `steamclient64.dll` in its own folder, which SteamCMD installs. The Docker image sets it, and so does `kilnctl` since
   0.2.0-dev.33.34 when that library is missing; with an older `kilnctl` put it into the instance's `[env]`.
 - **Use GE-Proton 11** (11-11 is the one we test) or a distro's Wine 10 or later. GE-Proton 10 does not start the current
-  server: 10-25 and 10-34 end after a few seconds with `Failed to initialize Steamworks system`, with and without Steam
-  on the machine, because their bridge to Steam is older than the Steam version the game asks for. Wine 9 gives .NET no way to interrupt a thread that only computes, so one
-  long loop in a mod's task stops the server at the next garbage collection; `kiln.log` then says at the start `clr: Wine:
-  this Wine is too old ...`. Since 0.2.0-dev.33.27 Kiln handles this on newer versions
-  ([a long loop](modding/tasks.md#a-long-loop)).
+  server: 10-25 and 10-34 end after a few seconds with `Failed to initialize Steamworks system`, with and without Steam's
+  Linux library, because their bridge to Steam is older than the Steam version the game asks for.
+- Wine 9 gives .NET no way to interrupt a thread that only computes, so one long loop in a mod's task stops the server at
+  the next garbage collection; `kiln.log` then says at the start `clr: Wine: this Wine is too old ...`. Since
+  0.2.0-dev.33.27 Kiln handles this on newer versions ([a long loop](modding/tasks.md#a-long-loop)).
 - Kiln starts .NET without AVX-512 under Wine (since 0.2.0-dev.33.27, whatever `DOTNET_EnableAVX512` says). Wine does not
   carry those registers when a garbage collection stops a thread, and calculations then went on with wrong values. The
   game's own code is not affected.
