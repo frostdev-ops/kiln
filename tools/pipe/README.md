@@ -27,7 +27,8 @@ Touched checks of the nightly tier are named, not run. `--plan` lists every chec
 
 `pipe fix ID` runs the check's `fix` command as a build step, so it sees what the check sees and never the working tree, and then copies
 the files it made to their places; files that match `fixes` and are no longer made are removed. `--patch FILE` writes a patch
-for `git apply` instead, for a run on another machine.
+for `git apply` instead, for a run on another machine. It is the one build step that does not run in the build image: so it works in any
+checkout, with the tools that the check itself needs.
 
 Folders: store `~/kiln-store` (`PIPE_STORE`), runs `~/kiln-runs` (`PIPE_RUNS`). Machine name and class in results:
 `PIPE_MACHINE` (else the host name), `PIPE_CLASS` (else cores and memory, `16c64g`).

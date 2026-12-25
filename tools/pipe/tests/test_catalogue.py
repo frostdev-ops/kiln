@@ -184,6 +184,11 @@ class Fix(Checks):
         self.pipe("check", "table", want=0)
         self.assertIn("as they should be", self.pipe("fix", "table", want=0).stdout)
 
+    def test_fix_needs_no_build_image(self):
+        self.pipe("fix", "table", want=0, PIPE_SEAL="auto")
+        self.assertEqual({"42.txt": "made from 42\n", "43.txt": "made from 43\n"}, self.folder())
+        self.assertEqual("none", self.result("table.fix")["seal"])
+
     def test_a_patch_leaves_the_working_tree_alone(self):
         before, status = self.folder(), self.git("status", "--porcelain")
         self.pipe("fix", "table", "--patch", f"{self.home}/table.patch", want=0)

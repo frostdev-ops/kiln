@@ -43,12 +43,13 @@ OPENED = re.compile(r"(?:\) = \d+<|execve\(\")/k/(src|in)/([^>\"]+)[>\"]")
 
 def sealed(step):
     """The steps that make something. Checks, labs and effects need machines, games or the outside world, a fetch the network; its one file is
-    known by its SHA-256. PIPE_SEAL=none: no step is sealed; what is built then counts only on this machine, and no effect gives it
-    out. PIPE_SEAL=test, for the engine's tests with their made-up steps: the same, but effects run."""
+    known by its SHA-256. `pipe fix` (the only build steps with `fix`) makes files for somebody's working tree, on a machine that may not
+    have the image, and the check judges them. PIPE_SEAL=none: no step is sealed; what is built then counts only on this machine, and no
+    effect gives it out. PIPE_SEAL=test, for the engine's tests with their made-up steps: the same, but effects run."""
     how = os.environ.get("PIPE_SEAL") or "auto"
     if how not in ("auto", "none", "test"):
         raise PipeError(f"PIPE_SEAL is {how!r}, must be auto or none")
-    return step.kind in SEALED and how == "auto"
+    return step.kind in SEALED and not step.fix and how == "auto"
 
 
 def images():
