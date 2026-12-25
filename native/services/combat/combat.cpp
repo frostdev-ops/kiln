@@ -759,12 +759,22 @@ void on_conclusion_after(gf::combat::hitConclusion::AfterEvent&) {
 // for its handlers is applied a step late: without this answer the attack makes the same hit again in that step, and
 // both land. A canceled hit is in neither list, so it is offered again as before. The answer is the one the game would give
 // had it applied the hit in its own step: yes for the entities each_counted names, and only until the hit is put back.
+// Not for Kiln's own question in Pre (held_repeat): the hit being judged is still in the list and would count as its own
+// repeat, so no held hit with ignoreConsecutive landed at all (0.2.0-dev.33.31).
+thread_local bool t_asking_the_game = false;
 void on_already_hit_after(gf::combat::alreadyHit::AfterEvent& ev) {
-    if (!g_any_waiting.load(std::memory_order_acquire)) return;  // nothing held (no mod listens): no lock
+    if (!g_any_waiting.load(std::memory_order_acquire) || t_asking_the_game) return;  // nothing held (no mod listens): no lock
     // Inside the conclusion the game and kiln.combat (g_mu held) ask about the very records being put back: unchanged.
     if (t_conclusion_depth || ev.unwinding() || ev.result() || ev.impactSystem != g_system.load(std::memory_order_acquire)) return;
     std::lock_guard lock(g_mu);
     if (g_waiting.contains(ev.impactId, ev.target)) ev.set_result(true);
+}
+// Pre: whether a held hit is a repeat of one the game has already written down (its own record alone, see above).
+bool held_repeat(void* sys, const uint8_t* rec) {
+    t_asking_the_game = true;
+    const bool repeat = consecutive_repeat(rec, H, HitOffsets::ignore_consecutive, [sys](uint32_t imp, uint32_t e) { return already_hit(sys, imp, e); });
+    t_asking_the_game = false;
+    return repeat;
 }
 
 // kiln.creature_control's retired-root deny (19d §4.4, §5.2): a hit whose root is a quarantined or retired controlled
@@ -1660,7 +1670,7 @@ void on_pre_impl(const KilnTickInfo* tick) {
             // calls between its ticks): the game skips it in the step it was made, so it is neither reported nor put back
             // (put back a step late, after a zone's timer cleared the impact's hits, it would land unreported: kiln#174).
             void* sys = g_system.load();
-            if (consecutive_repeat(r, H, HitOffsets::ignore_consecutive, [sys](uint32_t imp, uint32_t e) { return already_hit(sys, imp, e); })) {
+            if (held_repeat(sys, r)) {
                 g.repeat = true;
                 c_repeats.fetch_add(1, std::memory_order_relaxed);
                 continue;

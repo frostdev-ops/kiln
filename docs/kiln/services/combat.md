@@ -584,6 +584,9 @@ again: while it waits its step, kiln.combat answers the game's "already hit?" qu
 before, an attack that hits each target once but leaves that to its own filter, such as each tick of Ball Lightning, made
 it a second time and both landed).
 
+**Don't judge a hit handler by a test on 0.2.0-dev.33.31.** That version dropped most hits of players and creatures while any
+hurt, heal or knockback handler listened: no damage, no event. 0.2.0-dev.33.32 repairs it.
+
 **If your mod counts hits or damage** (since 0.2.0-dev.33.31; read from the game's code and tested on a stand-in, not yet seen
 in a running game):
 
