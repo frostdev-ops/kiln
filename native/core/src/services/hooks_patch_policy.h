@@ -16,22 +16,21 @@ inline KilnResult checked_install_result(KilnResult rc, uint32_t unchecked) {
 
 // A refusal for a thread is mostly over in a moment. A thread that is just ending can no longer be stopped (Windows
 // answers error 5) while its object is not signalled yet, and one paused inside the bytes to replace walks out of them.
-// How long the installation waits before it tries again after its refusal number `refusals` (from 1), in ms; 0: it gives
-// up. 31 ms in all: an installation can run in a frame.
-inline uint32_t checked_retry_wait_ms(uint32_t refusals) {
-    return refusals >= 1 && refusals <= 5 ? 1u << (refusals - 1) : 0;
-}
+// How many waits an installation has, of 1, 2, 4, 8, ... ms (the least: Windows' timer can add up to 16 ms to each). While
+// a world runs five, 31 ms in all: an installation can run in a frame. With no world eight, 255 ms: nobody plays, and a
+// hook that is asked for once at the start stays off for the whole session. None while `in_vain`: an installation used up
+// its waits for a thread that could not be checked, so that thread isn't just ending, and every later hook would wait too.
+inline uint32_t checked_retry_waits(bool no_world, bool in_vain) { return in_vain ? 0 : no_world ? 8 : 5; }
 
-// Runs one checked installation until it is written, is refused for something other than the threads, or has no wait
-// left. `attempt()` does one and says whether it was written, `threads()` how many threads the last one was refused for,
-// `wait(ms)` sleeps with nothing stopped. The number of attempts made is in `attempts`.
+// Runs one checked installation until it is written, is refused for something other than the threads, or has no wait of
+// its `waits` left. `attempt()` does one and says whether it was written, `threads()` how many threads the last one was
+// refused for, `wait(ms)` sleeps with nothing stopped. The number of attempts made is in `attempts`.
 template <class Attempt, class Threads, class Wait>
-bool checked_install(Attempt&& attempt, Threads&& threads, Wait&& wait, uint32_t& attempts) {
+bool checked_install(uint32_t waits, Attempt&& attempt, Threads&& threads, Wait&& wait, uint32_t& attempts) {
     for (attempts = 1;; ++attempts) {
         if (attempt()) return true;
-        const uint32_t ms = threads() ? checked_retry_wait_ms(attempts) : 0;
-        if (!ms) return false;
-        wait(ms);
+        if (attempts > waits || !threads()) return false;
+        wait(1u << (attempts - 1));
     }
 }
 }
