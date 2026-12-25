@@ -1207,7 +1207,7 @@ inline constexpr KilnGateActionDesc kLocalMarkersActions[] = {
 };
 inline constexpr uint32_t kLocalMarkersActionCount = sizeof(kLocalMarkersActions) / sizeof(kLocalMarkersActions[0]);
 
-// localPlayer 1.1.0: key world, side client
+// localPlayer 1.0.0: key world, side client
 inline constexpr const char kLocalPlayerRegistry[] = "localPlayer";
 inline constexpr uint32_t kLocalPlayerKey = KILN_GATE_KEY_WORLD;
 inline constexpr uint32_t kLocalPlayerSide = KILN_SIDE_CLIENT;
