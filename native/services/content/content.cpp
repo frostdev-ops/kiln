@@ -357,7 +357,7 @@ void try_ready(uint64_t step, uint32_t kind, uintptr_t world) {
                  mbi.Type == MEM_PRIVATE ? "MEM_PRIVATE" : mbi.Type == MEM_IMAGE ? "MEM_IMAGE" : "MEM_MAPPED", mbi.BaseAddress,
                  mbi.RegionSize / 1048576.0, mbi.AllocationBase);
     }
-    registry_live_world_begin(kind);
+    registry_live_world_begin(kind, true);  // join-steps-3336: the packs' application adopts the front-ends' definitions, once
     apply_packs(false);
     g_ready.store(true);
     set_detail("ready");

@@ -629,6 +629,53 @@ void world_adoption() {
     g_stage_extra = nullptr;
 }
 
+// join-steps-3336: a world's data packs apply right after its begin and their "add" lists define more, so the begin waits for them: one
+// adoption and composition over the boot's, the OnLoads' and the packs' definitions, not one at each (about 0.6 s each in a big mod list)
+void one_adoption() {
+    world();
+    uint64_t fe_gen = 1;
+    size_t composed = 0;
+    std::vector<FrontEndEntry> defs = {{false, KILN_CONTENT_ITEMS, "0b0b0b0b-0000-4000-8000-000000000001", "x.Blade", guid_text(G2), "x", "NewContent.Register"}};
+    g_stage_extra = [&](RegistryLive& in) {
+        in.adopt = [&](RegistryLive* l) {
+            std::vector<std::string> notes;
+            const size_t n = registry_entries_adopt(l, defs, &notes);
+            composed += n != 0;
+            return n;
+        };
+        in.front_end_gen = [&]() { return fe_gen; };
+    };
+    stage({});
+    registry_live_world_begin(KILN_WORLD_SERVER, true);
+    // apply_all_packs: a pack's "add" list, then the sections' hand-over and the publish
+    defs.push_back({false, KILN_CONTENT_ITEMS, "0b0b0b0b-0000-4000-8000-000000000002", "x.Axe", guid_text(G2), "x", "content/x.json"});
+    ++fe_gen;
+    {
+        std::lock_guard lock(store_mutex());
+        registry_live_apply({}, g.in->schema.get());
+    }
+    registry_live_publish();
+    g6(composed == 1, "one adoption for the world (" + std::to_string(composed) + ")");
+    g6(g.in->result.definitions.count({"items", "x:blade"}) && g.in->result.definitions.count({"items", "x:axe"}) &&
+           g.stage_result->definitions.count({"items", "x:axe"}) && g.kiln_by_guid.count("items|0b0b0b0b-0000-4000-8000-000000000002"),
+       "with the boot's definition and the pack's in the composition the live changes compose over");
+    // the next world: nothing new, nothing composed
+    registry_live_world_stop();
+    registry_live_world_begin(KILN_WORLD_SERVER, true);
+    {
+        std::lock_guard lock(store_mutex());
+        registry_live_apply({}, g.in->schema.get());
+    }
+    registry_live_publish();
+    g6(composed == 1, "the next world composes nothing again (" + std::to_string(composed) + ")");
+    // a definition made after the packs (blocks compiled later) still comes in at the next publish
+    defs.push_back({false, KILN_CONTENT_ITEMS, "0b0b0b0b-0000-4000-8000-000000000003", "x.Pick", guid_text(G2), "x", "a block"});
+    ++fe_gen;
+    registry_live_publish();
+    g6(composed == 2 && g.in->result.definitions.count({"items", "x:pick"}), "a later definition is adopted as before");
+    g_stage_extra = nullptr;
+}
+
 // ids as registry_entries_prepare gives them (an added entry's stable GUID; a loot entry has its item's)
 void prepared_ids(RegistryLive& in) {
     for (const auto& [ref, d] : in.result.definitions) {
@@ -1095,6 +1142,7 @@ int main() {
     storage_adoption();
     following();
     world_adoption();
+    one_adoption();
     stations_placed();
     skills_owned();
     loot_pin();

@@ -269,6 +269,7 @@ struct LiveState {
     std::set<KilnOwner> dead;
     uint64_t world = 0, next_order = 0;
     uint64_t front_end_gen = 0;  // last front-end mutation counter checked for late adoption
+    bool adopt_due = false;      // the world's adoption waits for its data packs (registry_live_world_begin, packs_follow)
     uint32_t world_kind = KILN_WORLD_KINDS;
     // shared, never changed in place: a turn prepared off the world thread composes over the one it took (dev.32)
     std::shared_ptr<const registry::Result> stage_result = std::make_shared<const registry::Result>();
@@ -5958,6 +5959,45 @@ bool ensure_live_base() {
     return true;
 }
 
+// Under store_mutex, the world's one adoption (G6): the older front-ends' definitions as registry entries, before this world binds
+// anything, those of the boot, of the mods' OnLoad (on a dedicated server it runs after the stage's hand-over), registered by the
+// world's ready just now, and of the data packs when the begin waited for them. A data-only start's partial base already holds the
+// registries its packs edit (e.g. storage), so adopt into it too. `lock`: released while a whole base is read; null: kept.
+void adopt_front_ends(std::unique_lock<StoreMutex>* lock) {
+    g.adopt_due = false;
+    if (!(g.in && (!g.in->prepare || g.in->partial_base) && g.in->adopt)) return;
+    if (g.in->front_end_gen) g.front_end_gen = g.in->front_end_gen();
+    if (g.in->adopt(g.in.get())) {
+        snapshot_stage();
+        g.prepared.reset();
+        index_base();
+        ++g.epoch, ++g.bind_epoch;
+    }
+    // spells-registry-builder (32.37): a definition whose base the partial base cannot name (an item clone of a game spell
+    // in a start whose packs edit no items) is no "no entry on this build": the whole base is prepared (which adopts again),
+    // so a mod's later alter of its own block or pack items finds them (More Spells' 50 refusals)
+    if (g.in->partial_base && g.in->adopt_unresolved > 0) {
+        const size_t unresolved = g.in->adopt_unresolved;
+        // the decode reads the archive (seconds on a cold cache): outside the store's lock, as every first use's (review4 NS1;
+        // a caller that holds the recursive lock keeps it); install_live_base adopts again over the whole base
+        const auto t0 = std::chrono::steady_clock::now();
+        if (lock) lock->unlock();
+        const bool whole = ensure_live_base();
+        if (lock) lock->lock();
+        LOGI("registry (live): %zu front-end definition(s) name a base outside this start's partial base: the whole base %s (%lld ms)",
+             unresolved, whole ? "was read and they were adopted again" : "could not be read",
+             static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count()));
+    }
+}
+// A replayed package of this start puts stand-ins, values below every pack (put_stand_ins): its entries must be there before the packs.
+bool replays_stand_ins() {
+    return g.in && std::any_of(g.in->mods.begin(), g.in->mods.end(), [](const registry::ModInput& m) {
+        return std::any_of(m.batches.begin(), m.batches.end(), [](const registry::Batch& b) {
+            return std::any_of(b.edits.begin(), b.edits.end(), [](const registry::Edit& e) { return e.stand_in; });
+        });
+    });
+}
+
 }  // namespace
 
 KilnOwner registry_owner() {
@@ -6009,6 +6049,11 @@ bool registry_live_initialize_entry(uint32_t kind, const Entry& entry, const std
     } restore;
     g.reading = true; g.initializing_entry = &entry; g.initializing_schema = native_schema; g.initializing_values = &fields;
     g.initializing_ref = {registry, id};
+    // an adoption that waits for the packs: a perk an older front-end defined is named by it, so a definition naming one adopts now
+    if (g.adopt_due)
+        if (const auto perks = fields.find("perks"); perks != fields.end() && perks->is_array() &&
+            std::any_of(perks->begin(), perks->end(), [](const registry::json& p) { return p.is_string() && !g.in->ids.count("perks|" + p.get<std::string>()); }))
+            adopt_front_ends(nullptr);
     const auto* rs = g.in->schema->registry(registry);
     if (!rs) return *why = "no stable registry " + registry, false;
     std::vector<std::pair<std::string, Value>> values;
@@ -6062,7 +6107,7 @@ void registry_live_install(RegistryLive in) {
     g.cfg_adds.clear(); g.row_adds.clear(); g.add_layered.clear(); g.row_lists.clear(); g.list_copies.clear(); g.row_cells.clear();
     g.standin_fields.clear(); g.standin_tables.clear(); g.standin_out.clear();
     g.standin_partial.clear(); g.standin_kept_out.clear();
-    g.changes.clear(); g.dead.clear(); g.world = 0; g.world_kind = KILN_WORLD_KINDS; g.front_end_gen = 0;
+    g.changes.clear(); g.dead.clear(); g.world = 0; g.world_kind = KILN_WORLD_KINDS; g.front_end_gen = 0; g.adopt_due = false;
     { std::lock_guard retiring(g_retiring_mu); g_retiring.clear(); }
 
     if (!g.in->schema) g.in->schema = std::make_shared<const registry::Schema>(registry_schema());
@@ -6127,11 +6172,13 @@ bool outside_base(const std::vector<RegistrySection>& sections) {
 }
 
 void registry_live_apply(const std::vector<RegistrySection>& sections, const registry::Schema* schema) {
-    if (!g.in || g.in->schema.get() != schema) return;
+    // the world's adoption waited for these packs (registry_live_world_begin): made here, after their definitions, on every path
+    const auto adopt_due = [] { if (g.adopt_due) adopt_front_ends(nullptr); };
+    if (!g.in || g.in->schema.get() != schema) return adopt_due();
     // a base that waits for a first use (a start with no registry work, a front-end-only or data-only start): prepared before a
     // composition over these sections only when they name what it does not hold (a data-only start's own sections never do)
     const bool late = bool(g.in->prepare) && !sections.empty() && (!g.in->partial_base || outside_base(sections));
-    if (late && !prepare_live_base()) return;
+    if (late && !prepare_live_base()) return adopt_due();
     std::map<std::string, uint64_t> hashes;
     for (const RegistrySection& s : sections) hashes[s.rel] = s.hash;
     g.refused.clear(), g.refused_keys.clear();
@@ -6157,6 +6204,7 @@ void registry_live_apply(const std::vector<RegistrySection>& sections, const reg
     for (const RegistrySection& s : sections) g.section_of[s.rel] = {s.mod, s.source};
     g.applied = true;
     pump_retiring();
+    adopt_due();
     const ApplyOutcome applied = apply_changes(0, true, true);
     if (!applied.error.empty()) LOGW("registry (live): writing: %s", applied.error.c_str());
 }
@@ -6443,6 +6491,11 @@ void registry_live_publish() {
         }
         // A new client must not see even one snapshot of a process owner retired before this tick.
         if (g_fog_refresh && g.applied) fog_written();
+        if (g.world && g.adopt_due) {  // the packs' application never reached registry_live_apply (it failed): adopt now
+            adopt_front_ends(nullptr);
+            const ApplyOutcome adopted = apply_changes(0, false, false, false);
+            if (!adopted.error.empty()) LOGW("registry (live): late front-end adoption: %s", adopted.error.c_str());
+        }
         if (g.world && g.applied && g.in && (!g.in->prepare || g.in->partial_base) && g.in->adopt && g.in->front_end_gen) {
             const uint64_t fg = g.in->front_end_gen();
             if (fg != g.front_end_gen) {
@@ -8012,7 +8065,7 @@ void registry_live_owner_gone(KilnOwner owner) {
     if (!owner) return;
     std::lock_guard lock(g_retiring_mu); g_retiring.insert(owner);
 }
-void registry_live_world_begin(uint32_t kind) {
+void registry_live_world_begin(uint32_t kind, bool packs_follow) {
     // the drift probe's suspects, once per world: read outside the store's lock (the hook map is another service's)
     std::function<std::vector<std::string>()> suspects;
     {
@@ -8034,32 +8087,8 @@ void registry_live_world_begin(uint32_t kind) {
     g.world = ++g_next_world; g.world_kind = kind; ++g.epoch, ++g.bind_epoch;
     g.report_trigger_logged.clear();
     if (ask) g.suspects = std::move(named);
-    // G6: the older front-ends' definitions as registry entries, before this world binds anything: those of the boot and of
-    // the mods' OnLoad (on a dedicated server it runs after the stage's hand-over), registered by the world's ready just now.
-    // A data-only start's partial base already holds the registries its packs edit (e.g. storage), so adopt into it too.
-    if (g.in && (!g.in->prepare || g.in->partial_base) && g.in->adopt) {
-        if (g.in->front_end_gen) g.front_end_gen = g.in->front_end_gen();
-        if (g.in->adopt(g.in.get())) {
-            snapshot_stage();
-            g.prepared.reset();
-            index_base();
-        }
-        // spells-registry-builder (32.37): a definition whose base the partial base cannot name (an item clone of a game spell
-        // in a start whose packs edit no items) is no "no entry on this build": the whole base is prepared (which adopts again),
-        // so a mod's later alter of its own block or pack items finds them (More Spells' 50 refusals)
-        if (g.in->partial_base && g.in->adopt_unresolved > 0) {
-            const size_t unresolved = g.in->adopt_unresolved;
-            // the decode reads the archive (seconds on a cold cache): outside the store's lock, as every first use's (review4 NS1;
-            // a caller that holds the recursive lock keeps it); install_live_base adopts again over the whole base
-            const auto t0 = std::chrono::steady_clock::now();
-            lock.unlock();
-            const bool whole = ensure_live_base();
-            lock.lock();
-            LOGI("registry (live): %zu front-end definition(s) name a base outside this start's partial base: the whole base %s (%lld ms)",
-                 unresolved, whole ? "was read and they were adopted again" : "could not be read",
-                 static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count()));
-        }
-    }
+    g.adopt_due = packs_follow && !replays_stand_ins();
+    if (!g.adopt_due) adopt_front_ends(&lock);
     put_stand_ins();  // J3c: a replayed package's values below every pack, before this world's packs apply
     if (g.in && (!g.entry_failures.empty() || !g.removal_failures.empty())) {
         g.entry_failures.clear(); g.removal_failures.clear(); rebuild_entry_stage();
@@ -8068,6 +8097,7 @@ void registry_live_world_begin(uint32_t kind) {
 void registry_live_world_stop() {
     std::lock_guard lock(store_mutex());
     g.world = 0; g.world_kind = KILN_WORLD_KINDS; ++g.epoch, ++g.bind_epoch;
+    g.adopt_due = false;
     tool_wear_world_stop();  // G11b: kiln.items forgets the ended world's items.toolWear values
     action_speed_world_stop();  // attr-gear: kiln.combat forgets the ended world's items.attackSpeed values
     mod_bonus_world_stop();     // lane modattr-equip: kiln.combat forgets the ended world's mod attribute bonuses
