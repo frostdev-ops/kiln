@@ -314,10 +314,13 @@ def check_glide_steer(side, image, doc, symbols, constants, baseline):
           symbols["rules/GlideSteerEntityId"]["rva"] == symbols["rules/CurrentEntityId"]["rva"],
           side + " the rotation program passes its context slot to CurrentEntityId")
 
+    # the turn factor builds on steering (its place is found inside GlideSteerInput's function, and it reads steering's
+    # context slot), so whatever takes steering off takes it too
     def only_steer_off(edits, why):
         _, _, features = Resolver(changed(image, edits), doc).run()
-        check(not features[feature] and all(features[n] == ok for n, ok in baseline.items() if n != feature),
-              side + " " + why + " turns only " + feature + " off")
+        gone = {feature, "rules.glide_turn"}
+        check(not any(features[n] for n in gone) and all(features[n] == ok for n, ok in baseline.items() if n not in gone),
+              side + " " + why + " turns only " + feature + " (and the turn factor) off")
 
     # a register byte of the site pattern: subss xmm6, xmm14 -> subss xmm6, xmm13
     sub = next(i for i in code if i.mnemonic == "subss" and i.op_str == "xmm6, xmm14")
@@ -410,15 +413,20 @@ def check_falls(side, image, doc, symbols, constants, baseline):
 
 def check_glide_input(side, image, doc, symbols, baseline):
     # GlideSteer's turn factor and held-forward dive (glide_input.cpp; docs/re/rules.md 7.7): one mid hook each. A
-    # changed site turns only its own feature off.
-    for name, feature in (("rules/GlideTurnStep", "rules.glide_turn"), ("rules/GlideDiveArm", "rules.glide_dive")):
+    # changed site turns only its own feature off, but for the turn step's first byte: the pitch step's pattern
+    # (rules/GlideSteer) starts at that very instruction, 83 bytes before its own hook.
+    check(symbols["rules/GlideSteer"]["rva"] - symbols["rules/GlideTurnStep"]["rva"] == 83,
+          side + " the turn step and the pitch step are hooked 83 bytes apart in one run of code")
+    for name, feature, missing_too in (("rules/GlideTurnStep", "rules.glide_turn", ("rules.glide_steer",)),
+                                       ("rules/GlideDiveArm", "rules.glide_dive", ())):
         check(baseline.get(feature) is True, side + " " + feature + " resolves")
         strategy(image, doc, symbols, name)
-        for edits, why in ((missing(image, doc, symbols, name), "a missing "),
-                           (ambiguous(image, doc, symbols, name), "an ambiguous ")):
+        for edits, why, too in ((missing(image, doc, symbols, name), "a missing ", missing_too),
+                                (ambiguous(image, doc, symbols, name), "an ambiguous ", ())):
             _, _, features = Resolver(changed(image, edits), doc).run()
-            check(not features[feature] and all(features[n] == ok for n, ok in baseline.items() if n != feature),
-                  side + " " + why + name + " turns only " + feature + " off")
+            gone = {feature, *too}
+            check(not any(features[n] for n in gone) and all(features[n] == ok for n, ok in baseline.items() if n not in gone),
+                  side + " " + why + name + " turns only " + " and ".join([feature, *too]) + " off")
 
 
 def check_air_jumps(side, image, doc, symbols, constants, baseline):
