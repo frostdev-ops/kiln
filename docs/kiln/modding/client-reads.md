@@ -90,3 +90,25 @@ if (ClientPlaces.IsChestLooted(chest) == false)
 It answers null, not false, when this client cannot tell: a chest that is not loaded here (the server has not sent it),
 an entity that is not a loot chest of the world, or a game build on which the entities cannot be read.
 
+## The game's own keys, buttons and volumes
+
+`GameUserSettings` (in `Kiln.Ui`) reads what the player set in the game's options: which keys and controller buttons an
+action has, named as `GameInput` names actions, and the volumes of the sound options.
+
+```csharp
+if (GameUserSettings.TryGetBinding(GameAction.Interact, out var use))
+    ShowHint("Open: " + use.DisplayName);
+if (GameUserSettings.TryGetVolumes(out var volume))
+    SetMyVolume(volume.Master * volume.Game);
+var watching = GameUserSettings.OnChanged(RedrawHints);
+```
+
+Kiln reads the game's settings file (in Steam's `userdata` folder), never on the game's thread: the first call starts the
+read and answers false, and later calls look again after two seconds. `OnChanged` calls you when a binding or a volume
+changes while the player is in a world; dispose it to stop.
+
+What the answer cannot say is null, not "none". The game saves only what the player changed, and Kiln knows the game's
+default for Interact, Jump, Glide and the two attacks: for another action nobody changed, `Keys` is null. On a controller
+the game's two presets are not in the file, so beyond Interact `Pad` is known only for buttons the player set in their own
+scheme.
+
