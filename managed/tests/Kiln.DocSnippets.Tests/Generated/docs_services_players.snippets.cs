@@ -23,16 +23,21 @@ PlayerStates.ReleaseAutoCollect(player);                  // the player's own me
     }
 }
 
-namespace DocSnippets.docs_services_players_10
+namespace DocSnippets.docs_services_players_3
 {
-    public sealed partial class Snippet { private string _file = ""; }
+    using static DocSnippets.docs_services_players_3.Stubs;
+    internal static class Stubs
+    {
+        public static EntityId player => default!;
+    }
     public sealed partial class Snippet : Mod
     {
         public async Task Run()
         {
-#line 491 "docs/kiln/services/players.md"
-if (Client.TryGetCharacter(out var me))
-    _file = $"progress-{me.Id:N}.json";   // one file per character, whatever server it plays on
+#line 107 "docs/kiln/services/players.md"
+if (Players.SendRangeOf(player) is { Cut: true } range)
+    Log.Info($"{player} is only sent what is within {range.NearMetres:0} m: their game is not keeping up");
+Players.ResendWorld(player);   // server, tick thread; false when there is no such player in game
 #line default
         }
     }
@@ -40,11 +45,26 @@ if (Client.TryGetCharacter(out var me))
 
 namespace DocSnippets.docs_services_players_11
 {
+    public sealed partial class Snippet { private string _file = ""; }
     public sealed partial class Snippet : Mod
     {
         public async Task Run()
         {
-#line 502 "docs/kiln/services/players.md"
+#line 510 "docs/kiln/services/players.md"
+if (Client.TryGetCharacter(out var me))
+    _file = $"progress-{me.Id:N}.json";   // one file per character, whatever server it plays on
+#line default
+        }
+    }
+}
+
+namespace DocSnippets.docs_services_players_12
+{
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+#line 521 "docs/kiln/services/players.md"
 if (Client.TryGetOtherPlayers(out var others))
     foreach (var friend in others)
         Log.Info(friend.Position is { } at ? $"{friend.DisplayName} at {at.X:0}, {at.Z:0}" : $"{friend.DisplayName} is far away");
