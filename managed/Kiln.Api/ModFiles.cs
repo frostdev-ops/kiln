@@ -17,11 +17,13 @@ public sealed class ModFiles
         OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
 
     internal ModFiles(string directory, string name, Func<string, Stream>? open = null,
-        Func<string, bool>? exists = null, Func<IEnumerable<string>>? names = null)
+        Func<string, bool>? exists = null, Func<IEnumerable<string>>? names = null,
+        Func<string, (long Size, byte[] Sha256)>? recorded = null)
     {
         _directory = directory;
         DisplayName = name.Length > 0 ? name + " files" : "Mod files";
         _open = open; _exists = exists; _names = names;
+        Recorded = recorded;
         PhysicalDirectory = directory;
 
     }
@@ -141,6 +143,8 @@ public sealed class ModFiles
     }
 
     internal bool IsPackage => _open is not null;
+    /// <summary>A package's own record of an entry: its size and SHA-256, known without reading the file.</summary>
+    internal Func<string, (long Size, byte[] Sha256)>? Recorded { get; }
     // Only the host sets this: native APIs need real files, never a fictitious path inside a zip.
     internal string PhysicalDirectory { get; set; }
     internal string ReadText(string path) { using var reader = new StreamReader(Open(path)); return reader.ReadToEnd(); }

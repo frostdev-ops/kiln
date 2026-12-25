@@ -57,7 +57,7 @@ public sealed class RegistryStartupTests : ModsFixture
         return directory;
     }
     [Fact]
-    public void Package_registry_author_uses_accepted_bytes_not_the_native_view()
+    public void Package_registry_author_loads_only_the_accepted_bytes()
     {
         var folder = InstallAuthor("registry-package", typeof(RegistryStartupAuthor));
         var source = folder + ".kiln";
@@ -67,8 +67,15 @@ public sealed class RegistryStartupTests : ModsFixture
         var candidates = manager.RegistryCandidates();
         var (manifest, cache) = Assert.Single(candidates);
         var file = Path.Combine(cache, manifest.EntryAssembly);
+        // the author is loaded from the unpacked file: one that was changed there is refused, not loaded
+        var accepted = File.ReadAllBytes(file);
+        var changed = (byte[])accepted.Clone();
+        changed[^1] ^= 1;
         File.SetAttributes(file, FileAttributes.Normal);
-        File.Delete(file);
+        File.WriteAllBytes(file, changed);
+        var refused = Assert.Throws<IOException>(() => manager.CreateRegistryAuthor(manifest, cache, candidates));
+        Assert.Contains(manifest.EntryAssembly, refused.Message);
+        File.WriteAllBytes(file, accepted);
         var author = manager.CreateRegistryAuthor(manifest, cache, candidates)!.Value;
         try
         {
