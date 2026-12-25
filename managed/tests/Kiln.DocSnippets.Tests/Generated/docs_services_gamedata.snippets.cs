@@ -12,7 +12,7 @@ namespace DocSnippets.docs_services_gamedata_1
 #line 520 "docs/kiln/services/gamedata.md"
 
 
-Content.OnReady(_ =>
+if (Capabilities.Is("kiln.content")) Content.OnReady(_ =>
 {
     if (!Content.GameDataAvailable || !Capabilities.Is("gamedata.template_clones")) return;
     var made = Content.Sequences.Define(new GameDataClone

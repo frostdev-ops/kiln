@@ -75,7 +75,7 @@ namespace DocSnippets.docs_services_gate_3
 #line 265 "docs/kiln/services/gate.md"
 // a lunge of a quarter second; `forward` is the way it goes, along the ground
 var key = PlayerKeys.Of(player);
-Context.Tasks.Run("lunge", async ctx =>
+if (Capabilities.Is("tasks.pool")) Context.Tasks.Run("lunge", async ctx =>
 {
     // nothing animates the body: 12 m/s that way
     using GateHold x = Gate.Hold(CharacterState.Velocity.X, key, GateHoldKind.Pin, 12 * forward.X, cadence: GateCadence.Inline);
@@ -84,6 +84,8 @@ Context.Tasks.Run("lunge", async ctx =>
     // an attack's animation carries the body, and the velocity hold does nothing then: it goes twice as far ahead
     using GateHold ahead = Gate.Hold(CharacterState.RootMotionScale.Z, key, GateHoldKind.Pin, 2, cadence: GateCadence.Inline);
 
+    foreach (GateHold hold in new[] { x, z, ahead })
+        if (!hold.Ok) Log.Warn($"lunge: {hold.Reason}");
     await Task.Delay(TimeSpan.FromMilliseconds(250), ctx.Cancellation);
 });   // the holds end with the task's block: the game's own numbers again
 #line default

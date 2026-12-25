@@ -519,7 +519,7 @@ The same from code, with what the clone holds afterwards:
 ```csharp
 using Kiln;
 
-Content.OnReady(_ =>
+if (Capabilities.Is("kiln.content")) Content.OnReady(_ =>
 {
     if (!Content.GameDataAvailable || !Capabilities.Is("gamedata.template_clones")) return;
     var made = Content.Sequences.Define(new GameDataClone
