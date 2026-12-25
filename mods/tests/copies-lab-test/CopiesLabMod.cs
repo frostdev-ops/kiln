@@ -4,6 +4,7 @@
 // Words in data/plant make the mod do the wrong thing on purpose, so a check is seen to fail:
 //   leave      the states are never asked for (no bone moves, no state is held)
 //   nograph    the thrower's plain creature is asked in place of the one on the copy
+//   nopoints   a barrel stands in for the copy whose body points are compared
 //   range      the prompts get a range of 5 (6.5 m is then taken)
 //   keepaggro  Aggro is not taken off (the "gone" check must fail)
 using System.Globalization;
@@ -32,6 +33,7 @@ public sealed partial class CopiesLabMod : Mod
     {
         if (Mods.Side != ModSide.Server) return;
         Directory.CreateDirectory(Context.DataDirectory);
+        Looks();
         _cmd = Commands.Register("cl", Run, CommandPermission.Everyone, usage: "<what> [arguments]", description: "copies-lab-test (lab)");
     }
 
@@ -64,6 +66,7 @@ public sealed partial class CopiesLabMod : Mod
                 case "ground": await Ground(); break;
                 case "villager": await VillagerPoint(); break;
                 case "graph": await GraphPoint(); break;
+                case "points": await PointsPoint(); break;
                 case "rules": RulesPoint(); break;
                 case "station": await Station(); break;
                 case "buffs": Buffs(); break;
