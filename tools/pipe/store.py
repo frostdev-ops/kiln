@@ -52,20 +52,25 @@ class Store:
             raise ValueError(f"not a SHA-256: {sha!r}")
         return f"{self.root}/blob/{sha[:2]}/{sha}"
 
-    def _tmp(self):
+    def tmp(self):
+        """A name for a new file that becomes a blob, or goes."""
         return f"{self.root}/tmp/{os.getpid()}-{os.urandom(6).hex()}"
+
+    def adopt(self, tmp, sha):
+        """Keeps a file written under tmp(), whose hash the writer has checked while writing."""
+        self._settle(tmp, self._path(sha))
 
     def put_bytes(self, data):
         sha = hashlib.sha256(data).hexdigest()
         path = self._path(sha)
         if not self._there(path, len(data)):
-            tmp = self._tmp()
+            tmp = self.tmp()
             try:
                 with open(tmp, "xb") as f:
                     f.write(data)
                 self._settle(tmp, path)
             finally:
-                _gone(tmp)
+                gone(tmp)
         return sha
 
     def put_file(self, path, sha=None):
@@ -73,12 +78,12 @@ class Store:
         sha = sha or file_hash(path)
         size, to = os.path.getsize(path), self._path(sha)
         if not self._there(to, size):
-            tmp = self._tmp()
+            tmp = self.tmp()
             try:
                 link_or_copy(path, tmp)
                 self._settle(tmp, to)
             finally:
-                _gone(tmp)
+                gone(tmp)
         return sha, size
 
     def _there(self, path, size):
@@ -225,7 +230,7 @@ class Store:
         try:
             for e in os.scandir(f"{self.root}/tmp"):
                 if time.time() - _mtime(e.path) > DAY:
-                    _gone(e.path)
+                    gone(e.path)
             try:
                 with open(f"{self.root}/cap", encoding="utf-8") as f:
                     cap = float(f.read()) * 1e9
@@ -242,7 +247,7 @@ class Store:
             for when, size, path in sorted(blobs):
                 if total - freed <= cap or time.time() - when < DAY:
                     break
-                _gone(path)
+                gone(path)
                 freed += size
             return freed
         finally:
@@ -288,7 +293,7 @@ def _mtime(path):
         return 0.0
 
 
-def _gone(path):
+def gone(path):
     try:
         os.unlink(path)
     except FileNotFoundError:

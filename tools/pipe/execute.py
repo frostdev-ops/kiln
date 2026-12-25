@@ -290,13 +290,24 @@ class Task:
         self.way = 0.0           # seconds from its start to the end of everything that waits for it
         self.grant = (0, 0.0)
         self.looked = 0.0
+        # only with a door (far.py)
+        self.away = None         # where it is while it runs, if not here
+        self.sought = False      # the shared store was asked for it
+        self.waits = None        # since when it waits for the machine that runs effects
+        self.held = False        # another machine will take it, only not yet
+        self.lost = 0            # how often it went away and nothing came back
+        self.note = ""           # why it cannot run elsewhere
 
 
 class Engine:
-    def __init__(self, run, tree, folders, store, machine, *, cores, ram_gb, fresh=False, keep_going=False, say=print, estimate=None):
+    def __init__(self, run, tree, folders, store, machine, *, cores, ram_gb, fresh=False, anew=(), keep_going=False, say=print, estimate=None,
+                 far=None, given=None):
         self.run, self.tree, self.folders, self.store, self.machine = run, tree, folders, store, machine
         self.cores, self.ram_gb = cores, ram_gb
-        self.fresh, self.keep_going, self.say = fresh, keep_going, say
+        self.fresh, self.anew, self.keep_going, self.say = fresh, set(anew), keep_going, say
+        self.far = far           # other machines and their store (far.Far), or None
+        self.packs = None        # what other machines have in their object caches (packs.Packs), or None
+        self.given = given       # {step: result} that stand for effects, which are not run (--cold), or None
         self.estimate = estimate or (lambda name: None)
         self.stop = threading.Event()   # somebody stopped the run
         self.cut = threading.Event()    # ends the steps that run: stop, or a red gate
@@ -313,10 +324,17 @@ class Engine:
         self.stop.set()
         self.cut.set()
 
+    def image(self, step):
+        return keys.image_of(step, self.machine.name)
+
+    def reuses(self, t):
+        """May its result come from a store?"""
+        return t.step.reused and not self.fresh and t.step.name not in self.anew
+
     # ------------------------------------------------------------ the loop
 
-    def go(self, steps):
-        """Runs these steps (dependencies first). Returns the run's verdict."""
+    def go(self, steps, afterwards=None):
+        """Runs these steps (dependencies first). Returns the run's verdict. afterwards() may name steps that are wrong all the same."""
         self.tasks = {s.name: Task(s) for s in steps}
         for t in reversed(list(self.tasks.values())):
             t.way += self.estimate(t.step.name) or t.step.est_s
@@ -326,6 +344,13 @@ class Engine:
         for d in ("work", "src", "whole"):
             make_away(f"{self.run.path}/{d}")
         self.tree.export(f"{self.run.path}/src", sorted({p for s in steps for p in s.src}))
+        for name, r in (self.given or {}).items():
+            if name in self.tasks:
+                self.tasks[name].state, self.tasks[name].result, self.tasks[name].key = "done", r, r["key"]
+                self.run.keep(r)
+                self.run.journal.write("end", step=name, key=r["key"], verdict=r["verdict"], wall_s=0.0, message="as it was in the release")
+        if self.far:
+            self.far.join(self)
         self._resume()
         while True:
             self._start_ready()
@@ -336,19 +361,21 @@ class Engine:
                 self._take_in(*self.ended.get(timeout=0.5))
             except queue.Empty:
                 self._accepted()
-        return self._close()
+        return self._close(afterwards)
 
     def _resume(self):
         """What ended in this run before the engine was killed or stopped stays ended."""
         before = {e["step"]: e for e in formats.Journal.read(self.run.journal_path) if e["ev"] == "end"}
         for t in self.tasks.values():
             e = before.get(t.step.name)
-            if not e or e["verdict"] in ("INFRA", "STOPPED") or not self._make_key(t) or t.key != e["key"]:
+            if not e or t.state == "done" or e["verdict"] in ("INFRA", "STOPPED") or not self._make_key(t) or t.key != e["key"]:
                 continue
             r = self.run.result(t.step.name)
             if r and r["key"] == t.key and r["verdict"] == e["verdict"] and all(self.store.get(o["sha256"]) for o in r["outputs"]):
                 t.state, t.result = "done", r
                 self._gate(t)
+                if self.far:
+                    self.far.passed(t)
         done = sum(t.state == "done" for t in self.tasks.values())
         if done:
             self.say(f"goes on with run {self.run.name}: {done} of {len(self.tasks)} steps had ended")
@@ -363,7 +390,7 @@ class Engine:
             if not all(self._passed(d) for d in deps):
                 return False
             t.material = keys.material(t.step, self.tree, self.folders, {d.step.name: d.result["digest"] for d in deps},
-                                       image=keys.image_of(t.step, self.machine.name))
+                                       image=self.image(t.step))
             t.key = self.store.put_bytes(t.material)
         return True
 
@@ -390,36 +417,66 @@ class Engine:
             if self.alone:
                 return
             if not any([self._start(t) for t in ready]):
-                if alone and not any(t.state == "running" for t in self.tasks.values()):
+                if alone and not self._here():
                     self._start(alone[0], alone=True)
                 return
+
+    def _here(self):
+        """The steps that run on this machine."""
+        return [x for x in self.tasks.values() if x.state == "running" and x.away is None]
+
+    def mine(self, t):
+        """Takes the lock on a result that others may make too. False while another engine of this machine makes it: look again
+        soon. When it was made in the meantime, it is taken."""
+        if not self.reuses(t) or t.lock is not None:
+            return True
+        t.lock = self.store.try_lock(t.step.name, t.key)
+        t.looked = time.monotonic()
+        if t.lock is None:
+            return False
+        self._take(t)
+        return True
 
     def _start(self, t, alone=False):
         """Starts a step if it fits. True if something about it changed."""
         s = t.step
         if t.state == "waiting" and not t.tries:
+            if self.given is not None and s.kind == "effect":
+                t.state = "skipped"
+                self.run.journal.write("skip", step=s.name, because=["a cold run has no effects"])
+                return True
             if s.problem:
                 self._finish(t, "BROKEN", s.problem)
                 return True
-            if s.reused and not self.fresh and self._take(t):
+            if self.reuses(t) and (self._take(t) or (self.far and self.far.seek(t))):
                 return True
-            lacks = [n for n in s.needs if not self.machine.offers(n)]
-            if lacks:
-                self._finish(t, "INFRA", f"this machine does not offer {', '.join(lacks)}: start it on one that does, or add --has")
-                return True
-        running = [x for x in self.tasks.values() if x.state == "running"]
+        lacks = [n for n in s.needs if not self.machine.offers(n)]
+        if lacks:
+            other = self.far.elsewhere(t, lacks) if self.far else None
+            text = f"this machine does not offer {', '.join(lacks)}"
+            t.held = other is False
+            if other is None and t.tries:  # it ran elsewhere
+                last = t.tries.pop()
+                self._finish(t, last["verdict"], f"{last['message']} (not run a second time: {text})", last)
+            elif other is None:
+                self._finish(t, "INFRA", f"{text}: start it on one that does, or add --has{t.note}")
+            return other is not False
+        running = self._here()
         view, more = t.next
         want = min(s.cores, self.cores)
         cores = min(want, int(self.cores * OVERSELL) - sum(x.grant[0] for x in running))
         ram = s.ram_gb * more
         if cores < (want + 1) // 2:
-            return False
+            return bool(self.far) and self.far.give(t)
         room = self.ram_gb - sum(x.grant[1] for x in running)
         if ram > room or (running and ram > self.machine.free_gb()):
-            if not running:
+            if running:
+                return bool(self.far) and self.far.give(t)
+            other = self.far.elsewhere(t) if self.far else None
+            t.held = other is False
+            if other is None:
                 self._finish(t, "INFRA", f"needs {ram:g} GB of memory, this machine has {self.ram_gb:g} for the engine: start it on a bigger one")
-                return True
-            return False
+            return other is not False
         low = self.run.disk_low()
         if low and not running:
             self.store.trim()
@@ -429,21 +486,21 @@ class Engine:
                 return True
         if low:
             return False
-        if s.reused and not self.fresh and t.lock is None:
-            t.lock = self.store.try_lock(s.name, t.key)
-            t.looked = time.monotonic()
-            if t.lock is None:
-                return False  # another engine makes it right now: look again soon, then take it
-            if self._take(t):
-                return True
-        t.state, t.grant = "running", (cores, ram)
+        if not self.mine(t):
+            return False
+        if t.state == "done":
+            return True
+        t.state, t.away, t.grant = "running", None, (cores, ram)
         self.alone = t if alone else None
-        self.run.journal.write("start", step=s.name, key=t.key, **{"try": len(t.tries) + 1}, cores=cores, ram_gb=round(ram, 3), view=view)
+        self.started(t, view, cores, ram)
         threading.Thread(target=self._work, args=(t, view, cores, ram), daemon=True, name=s.name).start()
         return True
 
+    def started(self, t, view, cores, ram):
+        self.run.journal.write("start", step=t.step.name, key=t.key, **{"try": len(t.tries) + 1}, cores=cores, ram_gb=round(ram, 3), view=view)
+
     def _waits_for_others(self):
-        return any(t.state == "waiting" and t.key and t.step.reused and not self.halt for t in self.tasks.values())
+        return any(t.state == "waiting" and t.key and (t.step.reused or t.held) and not self.halt for t in self.tasks.values())
 
     def _take(self, t):
         r = self.store.result(t.step.name, t.key)
@@ -457,6 +514,8 @@ class Engine:
         self.run.journal.write("take", step=t.step.name, key=t.key, **{"from": origin})
         self.run.journal.write("end", step=t.step.name, key=t.key, verdict="PASS", wall_s=0.0, message="from the store")
         self.say(f"PASS    {t.step.name}  from the store ({origin['machine']}, {origin['began']})")
+        if self.far:
+            self.far.passed(t)
         return True
 
     def _unlock(self, t):
@@ -467,17 +526,20 @@ class Engine:
     # ------------------------------------------------------------ one try, in its own thread
 
     def _work(self, t, view, cores, ram):
+        self.ended.put((t, self.tried(t, view, cores, ram)))
+
+    def tried(self, t, view, cores, ram):
+        """One try, whatever happens in it."""
         try:
-            self.ended.put((t, self._try(t, view, cores, ram)))
+            return self._try(t, view, cores, ram)
         except OSError as e:
             if e.errno in (errno.ENOSPC, errno.EDQUOT):
-                self.ended.put((t, self._no_try(t, view, ram, str(stores.disk_full(e, self.run.path)))))
-            else:
-                self.ended.put((t, self._no_try(t, view, ram, f"{type(e).__name__}: {e}")))
+                return self._no_try(t, view, ram, str(stores.disk_full(e, self.run.path)))
+            return self._no_try(t, view, ram, f"{type(e).__name__}: {e}")
         except PipeError as e:
-            self.ended.put((t, self._no_try(t, view, ram, str(e), e.verdict)))
+            return self._no_try(t, view, ram, str(e), e.verdict)
         except BaseException:  # a fault of the engine must never look like a red test, or hang the run
-            self.ended.put((t, self._no_try(t, view, ram, "pipe itself failed: " + traceback.format_exc(limit=-3).strip())))
+            return self._no_try(t, view, ram, "pipe itself failed: " + traceback.format_exc(limit=-3).strip())
 
     @staticmethod
     def _no_try(t, view, ram, message, verdict="INFRA"):
@@ -493,10 +555,12 @@ class Engine:
         try:
             v, watched = self._lay_view(t, view, f"{work}/view")
             limits = Limits(cores=cores, ram_gb=ram, limit_s=s.limit_s, env=self._env(s, cores, ram), log=f"{work}/log.txt",
-                            caches={c: self.store.cache(c, keys.image_of(s, self.machine.name)) for c in s.cache}, tmp=f"{work}/tmp",
+                            caches={c: self.store.cache(c, self.image(s)) for c in s.cache}, tmp=f"{work}/tmp",
                             home=f"{work}/home", report=f"{work}/report.json", stop=self.cut, net=s.net)
             with open(limits.log, "wb"):
                 pass
+            for c, folder in limits.caches.items() if self.packs else ():
+                self.packs.fill(c, self.image(s), folder)
             began = formats.now()
             e = run_step(s, v, f"{work}/out", limits)
             if s.verify and e.why == "exit" and e.exit == 0:
@@ -522,6 +586,8 @@ class Engine:
                 with open(limits.log, "ab") as f:
                     f.write(f"\npipe: {e.left} processes were still there when the step had ended, and were ended\n".encode())
             verdict, message = judge(e, report, limits, bad_report, bad_outputs)
+            for c, folder in limits.caches.items() if self.packs and verdict == "PASS" else ():
+                self.packs.keep(c, self.image(s), folder)
             if e.note.startswith("verify") and verdict == "FAIL":
                 message = f"{e.note} ({message})"
             log, _ = self.store.put_file(limits.log)
@@ -653,6 +719,10 @@ class Engine:
     # ------------------------------------------------------------ after a try
 
     def _take_in(self, t, tried):
+        """tried is None when it was away and nothing came of it: it is looked at again as if it had never gone."""
+        if tried is None:
+            t.state, t.away, t.grant = "waiting", None, (0, 0.0)
+            return
         t.tries.append(tried)
         self.alone = None
         if self.cut.is_set() and not self.stop.is_set() and tried["verdict"] == "STOPPED":
@@ -691,20 +761,23 @@ class Engine:
         fields = {k: report[k] for k in formats.LAB_FIELDS if k in report}
         r = formats.new_result(
             step=s.name, key=t.key or "0" * 64, verdict=verdict, exit=tried["exit"], commit=self.tree.commit, tree=self.tree.tree,
-            dirty=self.tree.dirty, machine=self.machine.name, image=keys.image_of(s, self.machine.name), seal=SEAL, began=tried["began"],
+            dirty=self.tree.dirty, machine=tried.get("machine", self.machine.name), image=self.image(s), seal=SEAL, began=tried["began"],
             wall_s=tried["wall_s"], cpu_s=tried["cpu_s"], peak_mb=tried["peak_mb"], outputs=tried["outputs"], tests=report.get("tests"),
             findings=findings, log=tried["log"], again=self.run.again(s.name),
             tries=[{k: x[k] for k in ("verdict", "exit", "began", "wall_s", "peak_mb", "ram_gb", "view", "message", "log")}
                    for x in t.tries if x is not tried],
-            **{"class": self.machine.cls}, **fields)
+            **{"class": tried.get("class", self.machine.cls)}, **fields)
         if verdict != "STOPPED" and t.key:
             self.store.put_result(r)
         self.run.keep(r)
         t.state, t.result = "done", r
         self._unlock(t)
         self.run.journal.write("end", step=s.name, key=r["key"], verdict=verdict, wall_s=r["wall_s"], message=message)
-        self.say(f"{verdict:<7} {s.name}  {r['wall_s']:.1f} s" + (f"  {message}" if message and verdict != "PASS" else ""))
+        self.say(f"{verdict:<7} {s.name}  {r['wall_s']:.1f} s" + (f"  {message}" if message and verdict != "PASS" else "") +
+                 (f"  (on {tried['machine']})" if "machine" in tried else ""))
         self._gate(t)
+        if self.far:
+            self.far.passed(t)
 
     def _gate(self, t):
         if t.step.gate and not self._passed(t) and not self.keep_going and not self.halt:
@@ -718,7 +791,8 @@ class Engine:
     def _accepted(self):
         self.run.read_accepts()
 
-    def _close(self):
+    def _close(self, afterwards=None):
+        forgotten = False
         for t in self.tasks.values():
             if t.state in ("waiting", "again") and not self.stop.is_set():
                 if t.tries:  # its second try could not be started any more
@@ -726,11 +800,16 @@ class Engine:
                     continue
                 bad = [d for d in t.step.deps if not self._passed(self.tasks[d])]
                 self.run.journal.write("skip", step=t.step.name, because=bad or [self.halt[1] if self.halt else "not started"])
+                forgotten |= not bad and not self.halt
         verdicts = ["PASS" if self._passed(t) else t.result["verdict"] for t in self.tasks.values() if t.state == "done"]
         if self.stop.is_set():
             verdicts.append("STOPPED")
         elif self.halt:
             verdicts.append(self.halt[0])
+        elif forgotten:  # a fault of the engine: a run that left out a step without a reason is never green
+            verdicts.append("INFRA")
+        if afterwards and not self.stop.is_set() and afterwards():
+            verdicts.append("FAIL")
         verdict = formats.worst(verdicts)
         self.run.journal.write("done", verdict=verdict, exit=formats.EXIT[verdict], wall_s=round(time.monotonic() - self.began, 1))
         for d in ("src", "whole", "work", "in"):

@@ -11,6 +11,7 @@ RESULT_SCHEMA = 1   # rec/<step>/<key>.json
 JOURNAL_SCHEMA = 1  # journal.jsonl
 STORE_SCHEMA = 1    # the store's folder
 PLAN_SCHEMA = 1     # plan.json, accept.jsonl
+POST_SCHEMA = 1     # what an engine, its helpers and the door say to each other (post.py)
 
 EXIT = {"PASS": 0, "FAIL": 1, "UNSURE": 2, "INFRA": 3, "BROKEN": 4, "STOPPED": 5}
 VERDICTS = tuple(EXIT)
@@ -32,6 +33,11 @@ JOURNAL_EVENTS = {
     "skip": ("step", "because"),
     "accept": ("step", "key", "reason", "by"),
     "done": ("verdict", "exit", "wall_s"),
+    # only in a run that was started from another machine, or with --cold
+    "helper": ("name", "state", "cores", "ram_gb", "message"),
+    "send": ("step", "to"),
+    "wait": ("step", "for"),
+    "cold": ("step", "answer", "message"),
 }
 
 STEP_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.@+-]*(/[A-Za-z0-9_][A-Za-z0-9_.@+-]*)*")
