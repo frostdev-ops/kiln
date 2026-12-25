@@ -1,3 +1,11 @@
 #nullable enable
 [KILNX037]Kiln.WornLook.Bones.get -> string?
 [KILNX037]Kiln.WornLook.Bones.init -> void
+[KILNX037]Kiln.ModelChainBlock.AngleLimit.get -> double?
+[KILNX037]Kiln.ModelChainBlock.AngleLimit.init -> void
+[KILNX037]Kiln.ModelChainBlock.GravityScale.get -> double?
+[KILNX037]Kiln.ModelChainBlock.GravityScale.init -> void
+[KILNX037]Kiln.ModelChainBlock.Inertia.get -> double?
+[KILNX037]Kiln.ModelChainBlock.Inertia.init -> void
+[KILNX037]Kiln.ModelChainBlock.Reach.get -> System.Collections.Generic.IReadOnlyList<double>?
+[KILNX037]Kiln.ModelChainBlock.Reach.init -> void

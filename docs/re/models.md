@@ -549,6 +549,21 @@ RenderModel `0x0a4db420`, ClothData `0x2ced6d9a`, RenderClothMesh `0xffeba681`, 
 - Every chain re-encodes within one code step through the cook's own frame and quantizer
   (`tools/modelcook/tests/game_chain_check.py` on client 26430625: 139 of 139, worst error 1 code).
 
+### Chains on the player's skeleton (client 27410447) [dis] [data]
+
+29 of the game's models on the player skeleton swing extra joints that aren't in it, each line hung on a player bone: the anchor follows the
+animated pose, the line's joints are slots of the model's palette. So a mod's own bones can swing on the player without a skeleton of their own
+(cook/boneset.py, models.md#own-bones). Read in this build's client:
+
+| Address | What |
+|---|---|
+| `0xe92b0` | CreateChains2 (was `0xe7e30`); its loop at `0xe9586` copies count−1 rests with no bounds check: 2 to 8 joints a line |
+| `0xee3d3` | a chain with more than 4 collider spheres gets none of them |
+| `0xefa95` | the queued chain front end takes at most 1,024 (`0x400`) models a frame |
+
+The chain's `gravityScale`, `angleLimitCos`, `motionRadius` and linear inertia of a mod's chain may differ from the table above
+(models.md#assetsphysicsjson); the cook writes them into the same Config2 fields.
+
 ## 10. Changing a living creature's model (33.28; client Steam build of 27410447 / server 27410843) **[dis]**
 
 The client program `dynamic_render_model` (rva `0x30caa0`) gives a creature its body: it takes `ModelResource.model`,

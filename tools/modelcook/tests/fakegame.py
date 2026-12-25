@@ -47,8 +47,9 @@ def types():
     return TypeDb(dump)
 
 
-def build(game, side, t=None, kiln_out=None):
-    """The game folder at `game` for `side` ("server" or "client"). -> its Kfc."""
+def build(game, side, t=None, kiln_out=None, extra=()):
+    """The game folder at `game` for `side` ("server" or "client"). extra: [(guid, type name, value)], resources a test adds on either side.
+    -> its Kfc."""
     from test_kfc import build_kfc
     t = t or types()
     game = Path(game)
@@ -66,6 +67,7 @@ def build(game, side, t=None, kiln_out=None):
         {"$type": "keen::ecs::ModelResource", "value": {"model": BASE_MODEL}},
         {"$type": "keen::ecs::SlotAttachment", "value": {"attachmentSlot": "HandR"}}]})
     res = [(BASE_VISUAL, th["keen::ecs::TemplateResource"], 0, visual)]
+    res += [(g, t.get(n)["hash"], 0, enc.encode(n, v)) for g, n, v in extra]
     contents = [b"unused"]
     if side == "client":  # a dedicated server's files hold neither
         res += [(MATERIAL, th["keen::RenderMaterialResource"], 0, enc.encode("keen::RenderMaterialResource", {"effectId": "Pbr", "flags": [], "debugName": "m"})),

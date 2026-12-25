@@ -147,7 +147,7 @@
       "type": "object",
       "required": ["op"],
       "properties": {
-        "op": { "enum": ["model", "visual", "worn", "region"], "x-kiln-message": "modelcook steps are \"model\", \"visual\", \"worn\" or \"region\" (a sound step needs \"tool\": \"soundcook\")" },
+        "op": { "enum": ["model", "visual", "worn", "region", "boneSet", "boneClip"], "x-kiln-message": "modelcook steps are \"model\", \"visual\", \"worn\", \"region\", \"boneSet\" or \"boneClip\" (a sound step needs \"tool\": \"soundcook\")" },
         "tool": { "$ref": "#/$defs/stepTool" }
       },
       "allOf": [
@@ -165,6 +165,7 @@
               "base": { "type": "string", "x-kiln-cook-base": "keen::RenderModel", "description": "A game model: the default materials. Optional when material, materialMap or materials is given." },
               "skeleton": { "type": "string", "minLength": 1, "description": "The glTF's skin is bound to this skeleton: the name of a skeleton step of this recipe, @input of a game skeleton, or @player, the player's." },
               "attach": { "$ref": "#/$defs/attach" },
+              "bones": { "type": "string", "minLength": 1, "description": "A bone set of this mod (\"boneSets\"): the model is skinned on the player's skeleton with the set's bones after it. Since 0.2.0-dev.33.34." },
               "globalScale": { "type": "number", "exclusiveMinimum": 0, "description": "Stored in the model; only cloth uses it. Default: the base's or game skeleton's value, else 1. It doesn't resize the model." },
               "bounds": {
                 "type": "object",
@@ -201,10 +202,46 @@
               "attach": { "$ref": "#/$defs/attach" },
               "materials": { "type": "object", "additionalProperties": { "$ref": "#/$defs/materialRef" }, "description": "glTF material name, or \"*\" for every one -> a game material, or a material block of this mod by name. One it leaves out becomes a block of its own." },
               "skeleton": { "type": "string", "minLength": 1, "description": "Default @player." },
+              "bones": { "type": "string", "minLength": 1, "description": "A bone set of this mod (\"boneSets\"): the model is skinned on the player's skeleton with the set's bones after it. Since 0.2.0-dev.33.34." },
               "globalScale": { "type": "number", "exclusiveMinimum": 0 }
             },
             "x-kiln-unknownKeys": "warning",
             "x-kiln-unknownKeysMessage": "unknown key in a worn step (modelcook ignores it)"
+          }
+        },
+        {
+          "if": { "properties": { "op": { "const": "boneSet" } }, "required": ["op"] },
+          "then": {
+            "description": "Bones of the mod's own on the player's skeleton, for a set written in code. A \"boneSets\" entry of a blocks/*.json needs no step. <out>/<name>.kbones.",
+            "required": ["name", "model"],
+            "properties": {
+              "op": {}, "tool": {}, "comment": {},
+              "name": { "type": "string", "pattern": "^[A-Za-z0-9_.-]+$", "description": "The set's name: mod:name in the game." },
+              "model": { "$ref": "#/$defs/modPath", "description": "The glTF file: the player's 102 bones and the mod's own below them." },
+              "swing": { "type": "array", "items": { "type": "object" }, "description": "Lines of the set's own bones that swing by themselves, each as physics.json writes a chain." },
+              "was": { "type": "string", "description": "The set's former name, after a rename." }
+            },
+            "x-kiln-unknownKeys": "warning",
+            "x-kiln-unknownKeysMessage": "unknown key in a boneSet step (modelcook ignores it)"
+          }
+        },
+        {
+          "if": { "properties": { "op": { "const": "boneClip" } }, "required": ["op"] },
+          "then": {
+            "description": "A clip for the player's bones or a bone set's, from one animation of a glTF. A \"boneClips\" entry of a blocks/*.json needs no step. <out>/<name>.kbclip.",
+            "required": ["name", "gltf"],
+            "properties": {
+              "op": {}, "tool": {}, "comment": {},
+              "name": { "type": "string", "pattern": "^[A-Za-z0-9_.-]+$", "description": "The clip's name: mod:name in the game." },
+              "gltf": { "$ref": "#/$defs/modPath", "description": "The animated glTF file, made from `kiln skeleton player` (with the set's bones for a set)." },
+              "animation": { "type": "string", "minLength": 1, "description": "Which animation, when the file has several." },
+              "set": { "type": "string", "minLength": 1, "description": "The bone set whose bones it moves: a name under \"boneSets\"." },
+              "bones": { "oneOf": [ { "type": "array", "items": { "type": "string" } }, { "type": "object", "additionalProperties": { "type": "number", "minimum": 0, "maximum": 1 } } ], "description": "The bones and groups it moves, each 1 or with a weight. Left out: every bone the animation moves." },
+              "keepsDirection": { "type": "array", "items": { "type": "string" }, "description": "Bones of the player's that keep the direction the game gave them." },
+              "loop": { "type": "boolean", "description": "Default true." }
+            },
+            "x-kiln-unknownKeys": "warning",
+            "x-kiln-unknownKeysMessage": "unknown key in a boneClip step (modelcook ignores it)"
           }
         },
         {
