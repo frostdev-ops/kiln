@@ -22,7 +22,7 @@ namespace kiln_rules_store {
 
 inline constexpr KilnRulesPlayer kDefault{
     sizeof(KilnRulesPlayer), 0, 1.0f, 1.0f, 1.0f, 0, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
-    0.0f, 0.0f, 0.0f, 1.0f, 0, 1.0f, 1.0f, 1.0f, 1.0f, flight_math::kClimb, flight_math::kFast, 0, 0.0f, 0};
+    0.0f, 0.0f, 0.0f, 1.0f, 0, 1.0f, 1.0f, 1.0f, 1.0f, flight_math::kClimb, flight_math::kFast, 0, 0.0f, 0, 0.0f, 0.0f, 0.0f};
 
 inline constexpr uint32_t kGateFlagBit[KILN_RULES_FIELD_BOOL_COUNT] = {
     KILN_RULES_FLY_ANYWHERE,            // 0
@@ -118,6 +118,9 @@ inline KilnRulesPlayer sanitize(const KilnRulesPlayer& in) {
     d.glide_lift = std::min(clean(d.glide_lift, 0.0f), max_accel);
     d.glide_coast = std::min(clean(d.glide_coast, 0.0f), max_accel);
     d.glide_climb = std::min(clean(d.glide_climb, 0.0f), max_speed);
+    d.glide_min_speed = std::min(clean(d.glide_min_speed, 0.0f), max_speed);
+    d.glide_dive_thrust = std::min(clean(d.glide_dive_thrust, 0.0f), max_accel);
+    d.glide_dive_max = std::min(clean(d.glide_dive_max, 0.0f), max_speed);
     d.glide_steer_limit = std::min(clean(d.glide_steer_limit, 0.0f), kiln_glide::kMaxSteerLimit);
     d.player_compass_distance = clean(d.player_compass_distance, 0.0f);
     d.player_nameplate_distance = clean(d.player_nameplate_distance, 0.0f);
@@ -184,6 +187,7 @@ inline void fill_glide_defaults(KilnRulesPlayer& r) {
     } else {
         r.flags &= ~KILN_RULES_GLIDE_STRENGTH;
         r.glide_thrust = r.glide_max_speed = r.glide_lift = r.glide_coast = r.glide_climb = 0.0f;
+        r.glide_min_speed = r.glide_dive_thrust = r.glide_dive_max = 0.0f;
     }
     if (r.flags & KILN_RULES_GLIDE_STEER) {
         if (r.glide_steer_limit == 0.0f) r.glide_steer_limit = kDefaultGlideSteerLimit;
@@ -234,9 +238,12 @@ inline void apply_policy_and_hooks(KilnRulesPlayer& r, const KilnRulesPolicyNati
     if (!(r.flags & KILN_RULES_GLIDE_BOOST)) {
         r.flags &= ~KILN_RULES_GLIDE_STRENGTH;
         r.glide_thrust = r.glide_max_speed = r.glide_lift = r.glide_coast = r.glide_climb = 0.0f;
+        r.glide_min_speed = r.glide_dive_thrust = r.glide_dive_max = 0.0f;
     } else if (!(r.flags & KILN_RULES_GLIDE_STRENGTH) || (policy.allow_extra & KILN_RULES_POLICY_GLIDE_SPEED_EXPLICIT)) {
         r.glide_max_speed = std::min(r.glide_max_speed, policy.max_glide_speed);
         r.glide_climb = std::min(r.glide_climb, policy.max_glide_speed);
+        r.glide_min_speed = std::min(r.glide_min_speed, policy.max_glide_speed);
+        r.glide_dive_max = std::min(r.glide_dive_max, policy.max_glide_speed);
     }
     if (!(r.flags & KILN_RULES_GLIDE_STEER)) {
         r.glide_steer_limit = 0.0f;
@@ -286,6 +293,7 @@ inline KilnRulesPlayer apply_client_mask(const KilnRulesPlayer& effective, uint3
         h.flags &= ~(kGlideFlags | kFlightFlags | KILN_RULES_NOCLIP);
         h.glide_sink = 1.0f;
         h.glide_thrust = h.glide_max_speed = h.glide_lift = h.glide_coast = h.glide_climb = h.glide_steer_limit = 0.0f;
+        h.glide_min_speed = h.glide_dive_thrust = h.glide_dive_max = 0.0f;
         h.fall_speed = 1.0f;
         h.flight_vertical_speed = flight_math::kClimb;
         h.flight_vertical_sprint = flight_math::kFast;
@@ -295,6 +303,7 @@ inline KilnRulesPlayer apply_client_mask(const KilnRulesPlayer& effective, uint3
     }
     if (!(client_mask & KILN_RULES_CLIENT_AIR_JUMPS)) no_air_jumps();
     if (!(client_mask & KILN_RULES_CLIENT_UPDRAFTS)) no_updrafts();
+    if (!(client_mask & KILN_RULES_CLIENT_GLIDE_SHAPE)) h.glide_min_speed = h.glide_dive_thrust = h.glide_dive_max = 0.0f;
     if (!(client_mask & KILN_RULES_CLIENT_LANDING_ROLL)) h.flags &= ~KILN_RULES_NO_LANDING_ROLL;
     if (!(client_mask & KILN_RULES_CLIENT_FLIGHT)) {
         h.flags &= ~kFlightFlags;
@@ -745,13 +754,16 @@ public:
             }
             if ((v.flags & KILN_RULES_GLIDE_BOOST) &&
                 (v.glide_thrust > 0.0f || v.glide_max_speed > 0.0f || v.glide_lift > 0.0f || v.glide_coast > 0.0f ||
-                 v.glide_climb > 0.0f)) {
+                 v.glide_climb > 0.0f || v.glide_min_speed > 0.0f || v.glide_dive_thrust > 0.0f || v.glide_dive_max > 0.0f)) {
                 out.native_extra_mask |= KILN_RULES_EXT_GLIDE_BOOST_PARAMS;
                 out.values.glide_thrust = std::max(out.values.glide_thrust, v.glide_thrust);
                 out.values.glide_max_speed = std::max(out.values.glide_max_speed, v.glide_max_speed);
                 out.values.glide_lift = std::max(out.values.glide_lift, v.glide_lift);
                 out.values.glide_coast = std::max(out.values.glide_coast, v.glide_coast);
                 out.values.glide_climb = std::max(out.values.glide_climb, v.glide_climb);
+                out.values.glide_min_speed = std::max(out.values.glide_min_speed, v.glide_min_speed);
+                out.values.glide_dive_thrust = std::max(out.values.glide_dive_thrust, v.glide_dive_thrust);
+                out.values.glide_dive_max = std::max(out.values.glide_dive_max, v.glide_dive_max);
             }
             if ((v.flags & KILN_RULES_GLIDE_STEER) && v.glide_steer_limit > 0.0f) {
                 out.native_extra_mask |= KILN_RULES_EXT_GLIDE_STEER_LIMIT;
@@ -895,6 +907,9 @@ private:
                 r.glide_lift = std::max(r.glide_lift, v.glide_lift);
                 r.glide_coast = std::max(r.glide_coast, v.glide_coast);
                 r.glide_climb = std::max(r.glide_climb, v.glide_climb);
+                r.glide_min_speed = std::max(r.glide_min_speed, v.glide_min_speed);
+                r.glide_dive_thrust = std::max(r.glide_dive_thrust, v.glide_dive_thrust);
+                r.glide_dive_max = std::max(r.glide_dive_max, v.glide_dive_max);
             }
             if ((v.flags & KILN_RULES_GLIDE_STEER) && v.glide_steer_limit > 0.0f)
                 r.glide_steer_limit = std::max(r.glide_steer_limit, v.glide_steer_limit);
@@ -926,6 +941,7 @@ private:
                 if (i == KILN_RULES_FIELD_GLIDE_BOOST) {
                     r.flags &= ~KILN_RULES_GLIDE_STRENGTH;
                     r.glide_thrust = r.glide_max_speed = r.glide_lift = r.glide_coast = r.glide_climb = 0.0f;
+                    r.glide_min_speed = r.glide_dive_thrust = r.glide_dive_max = 0.0f;
                 } else if (i == KILN_RULES_FIELD_GLIDE_STEER) {
                     r.glide_steer_limit = 0.0f;
                 } else if (i == KILN_RULES_FIELD_FLIGHT) {

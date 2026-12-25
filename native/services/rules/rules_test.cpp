@@ -20,8 +20,10 @@ int main() {
     check(offsetof(KilnRulesPlayer, fall_speed) == 68 && offsetof(KilnRulesPlayer, active_altar_placement) == 72,
           "ABI appends scoped placement after the earlier 72-byte layout");
     check(offsetof(KilnRulesPlayer, air_jumps) == 100 && offsetof(KilnRulesPlayer, air_jump_speed) == 104 &&
-              offsetof(KilnRulesPlayer, updrafts) == 108 && sizeof(KilnRulesPlayer) == 112,
-          "ABI appends the jumps in the air, their speed and the updrafts after the 100-byte layout (1.0)");
+              offsetof(KilnRulesPlayer, updrafts) == 108 && offsetof(KilnRulesPlayer, glide_min_speed) == 112 &&
+              offsetof(KilnRulesPlayer, glide_dive_thrust) == 116 && offsetof(KilnRulesPlayer, glide_dive_max) == 120 &&
+              sizeof(KilnRulesPlayer) == 124,
+          "ABI appends the jumps in the air, their speed, the updrafts and the glide's shape after the 100-byte layout (1.0)");
     check(offsetof(KilnRulesPlayer, dig_radius) == 76 &&
               offsetof(KilnRulesPlayer, rake_radius) == 80 && offsetof(KilnRulesPlayer, overgrowth_radius) == 84 &&
               offsetof(KilnRulesPlayer, decay_radius) == 88,
@@ -284,6 +286,59 @@ int main() {
         check((snap.flags & KILN_RULES_AIR_JUMPS) && snap.air_jumps == 0, "layers: zero jumps alone stays a rule");
         st2.set_native(10, 1, &one, all_hooks, &before, &after);
         check(after.air_jumps == 5, "layers: another owner's higher count wins over zero");
+    }
+    {  // since 1.0: the glide boost's shape (124 bytes): lowest speed and extra speed in a dive
+        KilnRulesPlayer older = kDefault;
+        older.flags = KILN_RULES_GLIDE_BOOST;
+        older.glide_min_speed = 12, older.glide_dive_thrust = 10, older.glide_dive_max = 90;
+        bool kept = true;
+        for (uint32_t size : {24u, 100u, 112u}) {
+            older.size = size;
+            kept = kept && read_in(&older, &out) && out.glide_min_speed == 0 && out.glide_dive_thrust == 0 && out.glide_dive_max == 0;
+        }
+        check(kept, "an ABI input without the whole fields has no glide shape");
+        older.size = 116;
+        check(read_in(&older, &out) && out.glide_min_speed == 12 && out.glide_dive_thrust == 0, "116 bytes carry the lowest speed alone");
+        older.size = sizeof older;
+        check(read_in(&older, &out) && out.glide_min_speed == 12 && out.glide_dive_thrust == 10 && out.glide_dive_max == 90,
+              "124 bytes carry the whole shape");
+
+        KilnRulesPlayer v = kDefault;
+        v.flags = KILN_RULES_GLIDE_BOOST;
+        v.glide_min_speed = 5000, v.glide_dive_thrust = NAN, v.glide_dive_max = -3;
+        store(g_local, &v);
+        load(g_local, &out);
+        check(out.glide_min_speed == 120 && out.glide_dive_thrust == 0 && out.glide_dive_max == 0,
+              "the shape is bounded like the boost: 120 m/s, and not a number or a negative is none");
+        store(g_local, nullptr);
+
+        kiln_rules_store::Store st;
+        const uint32_t all_hooks = 0xFFFFFFFFu;
+        KilnRulesPlayer managed = kDefault, one = kDefault, two = kDefault, before{}, after{};
+        managed.flags = KILN_RULES_GLIDE_BOOST, managed.glide_min_speed = 8, managed.glide_dive_thrust = 4;
+        one.flags = KILN_RULES_GLIDE_BOOST, one.glide_min_speed = 14, one.glide_dive_max = 40;
+        two.flags = KILN_RULES_GLIDE_BOOST, two.glide_min_speed = 11, two.glide_dive_thrust = 9, two.glide_dive_max = 50;
+        auto snap = st.set_managed(1, &managed, KILN_RULES_CLIENT_ALL, all_hooks);
+        check(snap.glide_min_speed == 8 && snap.glide_dive_thrust == 4, "layers: the managed layer's shape");
+        st.set_native(10, 1, &one, all_hooks, &before, &after);
+        st.set_native(20, 1, &two, all_hooks, &before, &after);
+        check(after.glide_min_speed == 14 && after.glide_dive_thrust == 9 && after.glide_dive_max == 50,
+              "layers: of each value the largest wins");
+        const KilnRulesExternal ext = st.get_external(1);
+        check((ext.native_extra_mask & KILN_RULES_EXT_GLIDE_BOOST_PARAMS) && ext.values.glide_min_speed == 14 &&
+                  ext.values.glide_dive_thrust == 9 && ext.values.glide_dive_max == 50,
+              "layers: get_external reports the native layers' shape");
+        snap = st.set_managed(1, &managed, KILN_RULES_CLIENT_ALL & ~KILN_RULES_CLIENT_GLIDE_SHAPE, all_hooks);
+        check((snap.flags & KILN_RULES_GLIDE_BOOST) && snap.glide_min_speed == 0 && snap.glide_dive_thrust == 0 &&
+                  snap.glide_dive_max == 0,
+              "a player whose game can't predict the shape gets the boost without it");
+        snap = st.set_managed(1, &managed, 0u, all_hooks);
+        check(!(snap.flags & KILN_RULES_GLIDE_BOOST) && snap.glide_min_speed == 0, "a player without Kiln gets none of it");
+        KilnRulesPlayer bare = kDefault;
+        bare.glide_min_speed = 9, bare.glide_dive_thrust = 9;
+        kiln_rules_store::Store st2;
+        st2.set_managed(1, &bare, KILN_RULES_CLIENT_ALL, all_hooks);
+        check(st2.get_effective(1, all_hooks).glide_min_speed == 0, "the shape without the boost is nothing");
     }
     {
         auto scoped = kDefault;

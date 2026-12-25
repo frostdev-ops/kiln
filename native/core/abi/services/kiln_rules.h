@@ -230,6 +230,14 @@ typedef struct KilnRulesPlayer {
      * character is back on the ground, instead of the game's one; 0 = none. At least a second apart. Server world and the
      * client's prediction world (the same number on both, or the client is corrected) */
     uint32_t updrafts;
+    /* since 1.0 (size 124): the glide boost's shape, read with KILN_RULES_GLIDE_BOOST (0, negative, non-finite or an older
+     * struct = none). glide_min_speed: the glider is not slower than this over the ground, m/s: reached at 15 m/s^2, let go
+     * of in a fall of 9 to 15 m/s, not applied to a glider that has stopped. glide_dive_thrust: m/s^2 added while the
+     * glider dives (nose 15 degrees or more below level, falling), up to glide_dive_max m/s (0 = twice glide_max_speed).
+     * Server world and the client's prediction world (the same values on both, or the client is corrected every step) */
+    float glide_min_speed;
+    float glide_dive_thrust;
+    float glide_dive_max;
 } KilnRulesPlayer;
 #define KILN_RULES_PLAYER_V1_SIZE 24u
 

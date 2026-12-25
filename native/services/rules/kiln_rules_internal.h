@@ -84,7 +84,8 @@ enum {
     KILN_RULES_CLIENT_AIR_JUMPS = 1u << 8,     /* CanPredictAirJumps */
     KILN_RULES_CLIENT_UPDRAFTS = 1u << 9,      /* CanPredictUpdrafts */
     KILN_RULES_CLIENT_LANDING_ROLL = 1u << 10, /* CanPredictLandingRoll */
-    KILN_RULES_CLIENT_ALL = 0x77Fu             /* all client prediction bits, without NOCLIP_HOLD */
+    KILN_RULES_CLIENT_GLIDE_SHAPE = 1u << 11,  /* CanPredictGlideShape */
+    KILN_RULES_CLIENT_ALL = 0xF7Fu             /* all client prediction bits, without NOCLIP_HOLD */
 };
 
 /* Extra policy flags in KilnRulesPolicyNative.allow_extra. */

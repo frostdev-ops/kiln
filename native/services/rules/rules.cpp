@@ -83,7 +83,8 @@ static_assert(sizeof(KilnRulesPlayer) == 112 && offsetof(KilnRulesPlayer, player
               offsetof(KilnRulesPlayer, dig_radius) == 76 && offsetof(KilnRulesPlayer, decay_radius) == 88 &&
               offsetof(KilnRulesPlayer, flight_vertical_speed) == 92 && offsetof(KilnRulesPlayer, flight_vertical_sprint) == 96 &&
               offsetof(KilnRulesPlayer, air_jumps) == 100 && offsetof(KilnRulesPlayer, air_jump_speed) == 104 &&
-              offsetof(KilnRulesPlayer, updrafts) == 108);
+              offsetof(KilnRulesPlayer, updrafts) == 108 && offsetof(KilnRulesPlayer, glide_min_speed) == 112 &&
+              offsetof(KilnRulesPlayer, glide_dive_thrust) == 116 && offsetof(KilnRulesPlayer, glide_dive_max) == 120);
 static_assert(sizeof(KilnRulesStatus) == 288 && offsetof(KilnRulesStatus, hooks2) == 280 && offsetof(KilnRulesStatus, detail) == 64 &&
               offsetof(KilnRulesStatus, zone_forced) == 224 && offsetof(KilnRulesStatus, tools_scaled) == 256);
 static_assert(sizeof(KilnRulesLanding) == 32 && offsetof(KilnRulesLanding, fall_speed) == 28);  // since 0.2.0-dev.32.17
@@ -111,7 +112,7 @@ void logf(int level, const char* fmt, ...) {
 
 constexpr KilnRulesPlayer kDefault{sizeof(KilnRulesPlayer), 0, 1.0f, 1.0f, 1.0f, 0, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
                                    0.0f, 0.0f, 0.0f, 1.0f, 0, 1.0f, 1.0f, 1.0f, 1.0f, flight_math::kClimb, flight_math::kFast,
-                                   0, 0.0f, 0};
+                                   0, 0.0f, 0, 0.0f, 0.0f, 0.0f};
 
 // Copy a whole rule set under the lock, then release it before touching game memory. A tick-thread update must not
 // publish a new boost flag alongside the previous speed/sink values to a prediction or program thread.
@@ -228,6 +229,9 @@ bool read_in(const KilnRulesPlayer* r, KilnRulesPlayer* out) {
     if (r->size < offsetof(KilnRulesPlayer, flight_vertical_sprint) + sizeof(float)) out->flight_vertical_sprint = flight_math::kFast;
     if (r->size < offsetof(KilnRulesPlayer, air_jumps) + sizeof(uint32_t)) out->air_jumps = 0;
     if (r->size < offsetof(KilnRulesPlayer, air_jump_speed) + sizeof(float)) out->air_jump_speed = 0.0f;
+    if (r->size < offsetof(KilnRulesPlayer, glide_min_speed) + sizeof(float)) out->glide_min_speed = 0.0f;
+    if (r->size < offsetof(KilnRulesPlayer, glide_dive_thrust) + sizeof(float)) out->glide_dive_thrust = 0.0f;
+    if (r->size < offsetof(KilnRulesPlayer, glide_dive_max) + sizeof(float)) out->glide_dive_max = 0.0f;
     // Normalize before set_rules decides whether a non-player entity needs one of its limited extra slots.
     out->active_altar_placement &= KILN_RULES_ALTAR_PLACEMENT_MASK;
     out->size = sizeof *out;
@@ -252,6 +256,9 @@ bool store_slot(Slot& s, const KilnRulesPlayer* r) {
     d.glide_lift = std::min(clean(d.glide_lift, 0.0f), max_accel);
     d.glide_coast = std::min(clean(d.glide_coast, 0.0f), max_accel);
     d.glide_climb = std::min(clean(d.glide_climb, 0.0f), max_speed);
+    d.glide_min_speed = std::min(clean(d.glide_min_speed, 0.0f), max_speed);
+    d.glide_dive_thrust = std::min(clean(d.glide_dive_thrust, 0.0f), max_accel);
+    d.glide_dive_max = std::min(clean(d.glide_dive_max, 0.0f), max_speed);
     d.glide_steer_limit = std::min(clean(d.glide_steer_limit, 0.0f), kiln_glide::kMaxSteerLimit);
     d.player_compass_distance = clean(d.player_compass_distance, 0.0f);
     d.player_nameplate_distance = clean(d.player_nameplate_distance, 0.0f);
@@ -793,29 +800,31 @@ void glide_post(uint8_t* it, const GlidePre& g) {
     const bool steer = g.steer;
     const bool hold = s.glide_sink == 0.0f && !steer;
     float next[3] = {v[0], v[1], v[2]};
-    if ((flags & KILN_RULES_GLIDE_BOOST) && steer) {
-        // steering (glide_steer_math.h): the game's glide follows the real pitch; sprint sets the speed along the nose
-        kiln_glide::Step st;
+    const bool boosted = (flags & KILN_RULES_GLIDE_BOOST) != 0;
+    kiln_glide::Step st;
+    kiln_glide::Params pr;
+    if (boosted) {
         std::memcpy(st.v0, g.v0, sizeof st.v0);
         std::memcpy(st.v, v, sizeof st.v);
         std::memcpy(st.heading, F, sizeof st.heading);
         st.dt = static_cast<float>(dt);
         const uint64_t held = *reinterpret_cast<const uint64_t*>(g.input + L.input_mask + 8);
         st.boost = kiln_rules_bits::held(held, kiln_rules_bits::g_input.sprint);
-        kiln_glide::Params pr;
         pr.thrust = s.glide_thrust;
         pr.max_speed = s.glide_max_speed;
         pr.coast = s.glide_coast;
         pr.climb = s.glide_climb;
+        pr.min_speed = s.glide_min_speed;
+        pr.dive_thrust = s.glide_dive_thrust;
+        pr.dive_max = s.glide_dive_max;
+    }
+    if (boosted && steer) {
+        // steering (glide_steer_math.h): the game's glide follows the real pitch; sprint sets the speed along the nose
         kiln_glide::steer_boost(st, pr, next);
-    } else if (flags & KILN_RULES_GLIDE_BOOST) {
+    } else if (boosted) {
         // like a plane (glide_math.h): the path's pitch from the movement stick (S up, W down; PlayerInput's replicated
         // copy of it: the same in the server world and in the player's prediction), ramped from the velocity's pitch;
         // the camera's only where the stick is not known on this build; the energy trade, the thrust while sprint is held
-        kiln_glide::Step st;
-        std::memcpy(st.v0, g.v0, sizeof st.v0);
-        std::memcpy(st.v, v, sizeof st.v);
-        std::memcpy(st.heading, F, sizeof st.heading);
         if (L.input_camera_rot >= 0) {
             const auto view_res = gf::rules::quatRotate::call(g_owner, st.view, reinterpret_cast<const float*>(g.input + L.input_camera_rot), fwd);
             if (view_res.status == KILN_GF_ERR_FAULTED) S.faults.fetch_add(1, std::memory_order_relaxed);
@@ -826,23 +835,18 @@ void glide_post(uint8_t* it, const GlidePre& g) {
             std::memcpy(st.stick, g.input + L.input_stick, sizeof st.stick);
             st.has_stick = true;
         }
-        st.dt = static_cast<float>(dt);
-        const uint64_t held = *reinterpret_cast<const uint64_t*>(g.input + L.input_mask + 8);
-        st.boost = kiln_rules_bits::held(held, kiln_rules_bits::g_input.sprint);
-        kiln_glide::Params pr;
-        pr.thrust = s.glide_thrust;
-        pr.max_speed = s.glide_max_speed;
         pr.lift = s.glide_lift;
-        pr.coast = s.glide_coast;
-        pr.climb = s.glide_climb;
         pr.hold_altitude = hold;
         kiln_glide::plane_step(st, pr, next);
     } else if (hold && F[1] > -0.2f && next[1] < 0.0f) {
         // sink 0: hold altitude unless the glider points down (looking down still descends)
         next[1] = 0.0f;
     }
+    // the boost's shape over either form: extra speed in a dive, the lowest speed (both 0 unless a rule sets them)
+    if (boosted) kiln_glide::shape_step(st, pr, next);
     if (next[0] == v[0] && next[1] == v[1] && next[2] == v[2]) return;
-    if (!safe_velocity(next, out, (flags & KILN_RULES_GLIDE_BOOST) ? s.glide_max_speed : 0.0f)) return;
+    const float boost_top = boosted ? std::max({s.glide_max_speed, s.glide_min_speed, s.glide_dive_max}) : 0.0f;
+    if (!safe_velocity(next, out, boost_top)) return;
     out[0] = next[0];
     out[1] = next[1];
     out[2] = next[2];

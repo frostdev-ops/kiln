@@ -85,7 +85,7 @@ inline bool steer_boost(const Step& s, const Params& p, float out[3]) {
     const float a0 = s.v0[0] * F[0] + s.v0[1] * F[1] + s.v0[2] * F[2];  // along the nose at the step's start
     const float ag = s.v[0] * F[0] + s.v[1] * F[1] + s.v[2] * F[2];     // and after the game's step
     const float cap = std::isfinite(p.max_speed) ? std::clamp(p.max_speed, 0.0f, kBoostSpeedLimit) : 0.0f;
-    const float top = dive_limit(cap);
+    const float top = dive_top_of(p, cap);
     float want = ag;
     if (p.coast > 0.0f && std::isfinite(p.coast) && a0 > ag) want = std::max(want, std::min(a0 - p.coast * dt, top));
     if (s.boost && p.thrust > 0.0f && std::isfinite(p.thrust) && cap > 0.0f)
