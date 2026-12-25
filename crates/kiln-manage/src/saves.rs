@@ -13,6 +13,9 @@
 //! `Saved Games/keen games/Enshrouded/` (`<pfx>/drive_c/users/steamuser/...` under Proton, `%USERPROFILE%` on
 //! Windows). A backup is `<backup dir>/<id>/` with one sub folder per source (`steam-<steamid>/`, `local/`) and
 //! `backup.json`; restore puts every file back byte-identically.
+//!
+//! A game folder can also hold saves of the game's old format in a `migrated` folder ([`OLD_COPIES_FOLDER`]): every
+//! backup, restore, profile switch and transfer keeps them, and nothing lists them as a save slot.
 
 use crate::game::{GameInstall, GameKind};
 use crate::hash;
@@ -174,6 +177,23 @@ pub struct BackupManifest {
     #[serde(flatten)]
     pub backup: SaveBackup,
     pub entries: Vec<BackupEntry>,
+}
+
+/// (0.2.0-dev.33.32) The folder the game moves the files of its old save format into once it has converted them (its
+/// log's `[savedata2-migration]`), beside the new files. The game names it only to move files there, and its search for
+/// saves skips folders (read in the client's exe, 2026-12-24): what is in it is never loaded again.
+pub const OLD_COPIES_FOLDER: &str = "migrated";
+
+/// Whether a '/' separated folder path goes through an [`OLD_COPIES_FOLDER`]. Case does not matter: the game is a
+/// Windows program, natively and under Proton.
+pub(super) fn is_old_copy_dir(dir: &str) -> bool {
+    dir.split('/').any(|p| p.eq_ignore_ascii_case(OLD_COPIES_FOLDER))
+}
+
+/// Whether the file at `rel` ('/' separated, relative to `d`) is such an old copy. Only in the game's own save folders:
+/// Kiln's records of the worlds have none.
+pub(super) fn is_old_copy(d: &SaveDir, rel: &str) -> bool {
+    kiln_restore_folder(&d.label).is_none() && rel.rsplit_once('/').is_some_and(|(dir, _)| is_old_copy_dir(dir))
 }
 
 // ---- time (UTC) ----
@@ -472,10 +492,14 @@ fn walk(dir: &Path, prefix: &str, recursive: bool, guarded: bool, out: &mut Vec<
     Ok(())
 }
 
+/// The save files the game reads or writes, never an old copy ([`is_old_copy`]; [`archive::old_copies_in`] counts those).
 pub fn list_in(dirs: &[SaveDir]) -> Result<Vec<SaveSlot>> {
     let mut out = Vec::new();
     for d in dirs {
         for (rel, p) in files_of(d)? {
+            if is_old_copy(d, &rel) {
+                continue;
+            }
             let md = std::fs::metadata(&p)?;
             let file = rel.rsplit('/').next().unwrap_or(&rel).to_string();
             out.push(SaveSlot {
@@ -769,7 +793,7 @@ fn backup_into_checked(
             // that case a character, sidecar or rolling backup alone is insufficient.
             let active_world = |entry: &BackupEntry| {
                 !entry.dir.starts_with("kiln-")
-                    && !entry.rel.split('/').any(|p| p.eq_ignore_ascii_case("backup"))
+                    && !entry.rel.split('/').any(|p| p.eq_ignore_ascii_case("backup") || p.eq_ignore_ascii_case(OLD_COPIES_FOLDER))
                     && voxel_envelope::is_world_ksd(entry.rel.rsplit('/').next().unwrap_or_default())
             };
             // Windows accepts both separators. Compare path components without

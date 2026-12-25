@@ -7855,7 +7855,12 @@
     "steamCloudBadge": "Steam Cloud",
     "needsKilnBadge": "Needs Kiln 33.10+",
     "needsKilnTip": "This world may need extra building memory. Kiln {version} or later expands it automatically. By default, players without Kiln cannot join.",
-    "backupsCount": "Backups ({count})"
+    "backupsCount": "Backups ({count})",
+    "oldCopies": {
+      "one": "{count} old copy from before the game changed its save format. The game doesn't load it.",
+      "other": "{count} old copies from before the game changed its save format. The game doesn't load them."
+    },
+    "oldCopiesOpen": "Open folder"
   },
   "ticks": {
     "now": "now",
@@ -10269,7 +10274,11 @@
       "originalSlot": "Original slot",
       "archived": "Archived",
       "size": "Size"
-    }
+    },
+    "oldCopySlot": "Old copy: {slot}",
+    "oldCopyRestoreNote": "This is an old copy from the folder {folder}. It goes back there, not into a save slot, and the game doesn't load it.",
+    "oldCopyExists": "That folder already has {file}. Kiln backs up your current saves before replacing it.",
+    "oldCopyReplace": "Back up current saves and replace this file"
   },
   "profileSaves": {
     "title": "Profile saves",

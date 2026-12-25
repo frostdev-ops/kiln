@@ -270,3 +270,30 @@ test("Very long profile names truncate cleanly without horizontal overflow at 10
   await expect(page.getByTestId("profile-saves-action")).toContainText("Manage own saves for");
   await checkNoOverflow("isolated@1024x768");
 });
+
+// 0.2.0-dev.33.32: the old-format files the game moved into a `migrated` folder are no slots. The page says they are
+// there in one line, and an archive an earlier launcher made from one goes back into that folder, into no slot.
+test("old copies in a migrated folder are one line with their folder, and an archived one goes back there", async ({ page }) => {
+  const folder = "C:/Users/player/Saved Games/keen games/Enshrouded/default/migrated";
+  await openSaves(page);
+  await expect(page.getByTestId("saves-old-copies")).toHaveCount(0);
+
+  await page.goto("/?oldSaves#/saves");
+  await page.locator(".k-splash").waitFor({ state: "detached" });
+  const line = page.getByTestId("saves-old-copies");
+  await expect(line).toContainText("6 old copies from before the game changed its save format. The game doesn't load them.");
+  await expect(line).toContainText(folder);
+  await line.getByRole("button", { name: "Open folder" }).click();
+  await expect.poll(() => page.evaluate(() =>
+    (window as unknown as { __kilnMock: { openedPaths: () => string[] } }).__kilnMock.openedPaths())).toContain(folder);
+
+  const row = page.locator(".k-table-row", { hasText: "Old base" });
+  await expect(row).toContainText("Old copy: World slot 1 (3ad85aea)");
+  await row.getByRole("button", { name: "Restore" }).click();
+  const modal = page.getByRole("dialog");
+  await expect(modal).toContainText("This is an old copy from the folder default/migrated.");
+  await expect(modal).toContainText("not into a save slot");
+  await expect(modal.getByLabel("Target slot")).toHaveCount(0);
+  await modal.getByRole("button", { name: "Restore" }).click();
+  await expect(page.getByText("Restored Old base to default/migrated")).toBeVisible();
+});

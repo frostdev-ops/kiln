@@ -30,6 +30,7 @@ export default function SavesPage() {
   const status = useGameStatus(game?.id);
   const rawFiles = useQuery({ queryKey: qk.saves(game?.id ?? ""), queryFn: () => api.savesList(game!.id), enabled: !!game });
   const logicalSlots = useQuery({ queryKey: qk.saveSlots(game?.id ?? ""), queryFn: () => api.savesSlots(game!.id), enabled: !!game });
+  const oldCopies = useQuery({ queryKey: qk.saveOldCopies(game?.id ?? ""), queryFn: () => api.savesOldCopies(game!.id), enabled: !!game });
   const profileSaves = useQuery({ queryKey: qk.profileSaves(game?.id ?? ""), queryFn: () => api.savesProfileStatus(game!.id), enabled: !!game });
   const voxelEnvelope = useQuery({ queryKey: qk.voxelEnvelope(game?.id ?? ""), queryFn: () => api.savesVoxelEnvelope(game!.id), enabled: !!game });
   const backups = useQuery({ queryKey: qk.backups(game?.id ?? ""), queryFn: () => api.savesBackups(game!.id), enabled: !!game });
@@ -245,6 +246,13 @@ export default function SavesPage() {
             empty={<EmptyState title={t("saves.noneSlots")} />}
           />
         )}
+        {oldCopies.data?.map((c) => (
+          <div key={c.folder} data-testid="saves-old-copies" className="k-row k-muted" style={{ gap: 8, flexWrap: "wrap", padding: "10px 16px" }}>
+            <span>{t("saves.oldCopies", { count: c.count })}</span>
+            <span className="k-mono" style={{ overflowWrap: "anywhere", minWidth: 0 }}>{c.folder}</span>
+            <Button size="s" onClick={() => api.appOpenPath(c.folder).catch((e) => toast.error(e))}>{t("saves.oldCopiesOpen")}</Button>
+          </div>
+        ))}
       </Card>
       <SaveArchivesCard gameId={game.id} />
       <div ref={backupsRef} data-testid="saves-backups-section" tabIndex={-1}>

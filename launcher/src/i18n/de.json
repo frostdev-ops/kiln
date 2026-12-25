@@ -6302,7 +6302,12 @@
     "steamCloudBadge": "Steam Cloud",
     "needsKilnBadge": "Benötigt Kiln 33.10+",
     "needsKilnTip": "Diese Welt braucht möglicherweise mehr Speicher für Bauten. Kiln ab Version {version} erweitert ihn automatisch. Standardmäßig können Spieler ohne Kiln nicht beitreten.",
-    "backupsCount": "Sicherungen ({count})"
+    "backupsCount": "Sicherungen ({count})",
+    "oldCopies": {
+      "one": "{count} alte Kopie aus der Zeit, bevor das Spiel sein Speicherformat geändert hat. Das Spiel lädt sie nicht.",
+      "other": "{count} alte Kopien aus der Zeit, bevor das Spiel sein Speicherformat geändert hat. Das Spiel lädt sie nicht."
+    },
+    "oldCopiesOpen": "Ordner öffnen"
   },
   "ticks": {
     "now": "jetzt",
@@ -8658,7 +8663,11 @@
       "originalSlot": "Ursprungsplatz",
       "archived": "Archiviert",
       "size": "Größe"
-    }
+    },
+    "oldCopySlot": "Alte Kopie: {slot}",
+    "oldCopyRestoreNote": "Dies ist eine alte Kopie aus dem Ordner {folder}. Sie kommt dorthin zurück, nicht auf einen Platz, und das Spiel lädt sie nicht.",
+    "oldCopyExists": "In diesem Ordner gibt es {file} schon. Kiln sichert deine aktuellen Spielstände vor dem Ersetzen.",
+    "oldCopyReplace": "Aktuelle Spielstände sichern und diese Datei ersetzen"
   },
   "profileSaves": {
     "title": "Profil-Spielstände",

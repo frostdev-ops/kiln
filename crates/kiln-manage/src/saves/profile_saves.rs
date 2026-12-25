@@ -702,10 +702,13 @@ fn apply_set_to_live(
     }
 
     // Collect currently live managed files that are NOT overwritten by `plan` (they must be removed so the incoming
-    // profile doesn't see the outgoing profile's worlds/characters).
+    // profile doesn't see the outgoing profile's worlds/characters). Old copies are no profile's worlds: the game never
+    // loads them, so they stay (and every set stashes a copy of them, which brings back one that went missing).
     let live = collect_managed_files(install, saves)?;
+    let old_copy = |label: &str, rel: &str| saves.iter().any(|d| d.label == label && super::is_old_copy(d, rel));
     let to_remove: Vec<PathBuf> = live
         .into_iter()
+        .filter(|(label, rel, _)| !old_copy(label, rel))
         .map(|(_, _, abs)| abs)
         .filter(|abs| !target_keys.contains(&path_key(abs)))
         .collect();

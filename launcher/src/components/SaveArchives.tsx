@@ -532,7 +532,9 @@ export function RestoreArchiveModalView({
   if (!archive) return null;
 
   const { freshSlots, options, effectiveSelected, currentOpt } = deriveRestoreSlots(slots, selected);
-  const allOccupied = freshSlots && options.length > 0 && options.every((o) => o.occupied);
+  // an old copy has one place to go back to, its `migrated` folder: no slot to pick
+  const oldCopy = !!archive.fromOldCopies;
+  const allOccupied = !oldCopy && freshSlots && options.length > 0 && options.every((o) => o.occupied);
   const needsOverwriteConfirm = !!currentOpt?.occupied && !confirmOverwrite;
   const blocked = running || !freshSlots || !effectiveSelected || needsOverwriteConfirm;
 
@@ -564,6 +566,8 @@ export function RestoreArchiveModalView({
         {running && <Banner tone="warn">{tr("saves.runningSaves")}</Banner>}
         {slots.error ? (
           <EmptyState title={tr("saveArchives.unavailable")} hint={errorText(slots.error)} />
+        ) : oldCopy ? (
+          <Banner tone="info">{tr("saveArchives.oldCopyRestoreNote", { folder: archive.sourceSubdir ?? "" })}</Banner>
         ) : (
           <Field label={tr("saveArchives.restoreSlot")} htmlFor="restore-slot">
             <Select
@@ -591,13 +595,13 @@ export function RestoreArchiveModalView({
         {currentOpt?.occupied && (
           <div className="k-stack" style={{ gap: 10 }}>
             <Banner tone="warn">
-              {tr("saveArchives.restoreOccupiedBanner", { file: currentOpt.existingFile ?? currentOpt.file })}
+              {tr(oldCopy ? "saveArchives.oldCopyExists" : "saveArchives.restoreOccupiedBanner", { file: currentOpt.existingFile ?? currentOpt.file })}
             </Banner>
             <Toggle
               checked={confirmOverwrite}
               disabled={!freshSlots}
               onChange={onConfirmOverwrite}
-              label={tr("saveArchives.restoreOverwriteConfirm")}
+              label={tr(oldCopy ? "saveArchives.oldCopyReplace" : "saveArchives.restoreOverwriteConfirm")}
             />
           </div>
         )}
@@ -663,7 +667,7 @@ export function RestoreArchiveModal({
       const idx = options.find((o) => o.slotKey === res.restoredSlot)?.slotIndex ?? null;
       const lbl = formatSlotLabel(archive!.kind, archive!.slotFormat, res.restoredSlot, idx);
       toast.ok(
-        tr("saveArchives.restoredToast", { name: archive!.name, slot: lbl }),
+        tr("saveArchives.restoredToast", { name: archive!.name, slot: archive!.fromOldCopies ? archive!.sourceSubdir ?? lbl : lbl }),
         res.steamCloudWarning ? tr("saveArchives.archivedCloudDetail") : undefined,
       );
       onDone();
@@ -740,7 +744,8 @@ export function SaveArchivesCard({ gameId }: { gameId: string }) {
       header: tr("saveArchives.col.originalSlot"),
       width: "minmax(0, 1fr)",
       render: (a) => {
-        const slotLbl = formatSlotLabel(a.kind, a.slotFormat, a.originalSlot, a.originalSlotIndex);
+        const live = formatSlotLabel(a.kind, a.slotFormat, a.originalSlot, a.originalSlotIndex);
+        const slotLbl = a.fromOldCopies ? tr("saveArchives.oldCopySlot", { slot: live }) : live;
         return (
           <span className="k-mono k-muted k-ellipsis" title={slotLbl}>
             {slotLbl}
