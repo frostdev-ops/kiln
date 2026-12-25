@@ -35,6 +35,7 @@ public sealed class BodyPlacesTests : IDisposable
         }
 
         public CharacterKey KeyOf(EntityId entity) => Keys.GetValueOrDefault(entity.Value);
+        public (CharacterKey Key, ulong Visit) IdentityOf(EntityId entity) => (KeyOf(entity), 1);
         public LookOverlayValue? LoadOverlay(CharacterKey character) => Store.TryGetValue(character, out var v) ? v.Copy() : null;
 
         public void SaveOverlay(CharacterKey character, LookOverlayValue? value)

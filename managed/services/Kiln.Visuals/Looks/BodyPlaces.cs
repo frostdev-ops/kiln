@@ -312,6 +312,7 @@ public static class BodyPlaces
     /// <param name="character">A player's or villager's entity.</param>
     /// <returns>The parts by place.</returns>
     /// <exception cref="InvalidOperationException">On the server or host: not on the tick thread.</exception>
+    [TickThreadOnly]
     public static IReadOnlyDictionary<BodyPlaceRef, PlacedPart> Of(EntityId character)
     {
         if (character.IsNone) return Nothing;
@@ -480,6 +481,7 @@ public static class BodyRegions
     /// <param name="character">A player's or villager's entity.</param>
     /// <returns>The regions; a region asked for twice is listed twice.</returns>
     /// <exception cref="InvalidOperationException">On the server or host: not on the tick thread.</exception>
+    [TickThreadOnly]
     public static IReadOnlyList<HiddenRegion> HiddenOn(EntityId character)
     {
         if (character.IsNone) return [];
