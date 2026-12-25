@@ -16,6 +16,7 @@ public sealed unsafe class TopSpeedTests
 {
     private const uint Field = 15;
     private static int _answer;
+    private static int? _readAnswer;  // the read's own answer; null: the same as every other call's
     private static double _reads;
     private static readonly List<string> Calls = [];
 
@@ -30,7 +31,7 @@ public sealed unsafe class TopSpeedTests
     private static int FakeGet(uint e, uint field, uint index, CreaturesNative.Value* v)
     {
         v->Number = _reads;
-        return field == Field ? _answer : CreaturesNative.InvalidArgument;
+        return field == Field ? _readAnswer ?? _answer : CreaturesNative.InvalidArgument;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -62,6 +63,7 @@ public sealed unsafe class TopSpeedTests
         }
         Calls.Clear();
         _answer = answer;
+        _readAnswer = null;
         _reads = reads;
         try
         {
@@ -120,6 +122,14 @@ public sealed unsafe class TopSpeedTests
         var read = Assert.Throws<KilnUnavailableException>(() => kiln.Run(() => _ = Ref(e).TopSpeed));
         foreach (var message in new[] { set.Message, read.Message })
             Assert.Contains("a top speed needs a newer kiln.creatures", message, StringComparison.Ordinal);
+    });
+
+    [Fact]
+    public void A_speed_its_factor_makes_no_number_is_not_blamed_on_an_older_core() => With(CreaturesNative.InvalidArgument, -1, (kiln, e) =>
+    {
+        _readAnswer = CreaturesNative.Ok;
+        var ex = Assert.Throws<ArgumentOutOfRangeException>(() => kiln.Run(() => Ref(e).TopSpeed = 3e38f));
+        Assert.Contains("speed factor", ex.Message, StringComparison.Ordinal);
     });
 
     [Fact]

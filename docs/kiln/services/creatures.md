@@ -180,12 +180,15 @@ rest stay its own where they are below. It can be above the creature's own sprin
   ledge, an attack that moves the body by its clip, flight, swimming and riding something are left as they are.
 - **It is yours.** null takes it back. It ends when your mod unloads, when the creature dies or goes, and on
   `CreatureRef.Reset()`. With two mods the newest counts, then the one before. The read is the one that counts.
+- **It is not saved.** After a restart, and for a creature that comes back with its place, set it again.
 - **With `SpeedFactor`:** the factor multiplies the result, yours or another mod's, so a slow still slows.
 - **With `CreatureAttackSpeed`:** nothing. That changes how fast attacks play, not these speeds.
-- **With `RideSeats` and ground orders:** a walk, run or sprint there is the creature's own, so it follows.
+- **With `RideSeats` and ground orders:** a walk, run or sprint there is the creature's own, so it follows. Order
+  `GroundGait.Sprint` for the top speed itself: a run stays the creature's own run where that is slower.
 - **With the server's flight:** nothing. A velocity order has its own speed, and a take-off without limits of its own
   flies at the creature's own run speed (its template's), not at your top speed.
-- A game effect that rewrites these speeds itself was not looked into: it would write over yours until you set it again.
+- **The game can write over it.** Some enemies' attack lists set their speeds, and a hit can too. Then the game's speed
+  counts on the ground until you set yours again. This was read from the game's code, not tried.
 - Above 30 m/s is used, with one warning. Server only; players need nothing new.
 
 `CreatureRef.Footing` (and `Creatures.FootingOf` for any body, a player's too, on the server and on a player's game) says

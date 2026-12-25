@@ -152,6 +152,7 @@ void top_speed_init(const KilnWorldApi* world) { W = world; }
 void top_speed_pre() {
     g_tops.clear();
     layers_top_speeds(&g_tops);
+    if (g_tops.empty() && g_bodies.empty() && !g_has_holds.load(std::memory_order_relaxed)) return;  // nobody uses it
     std::unordered_map<KilnEntity, Hold> holds;
     std::unordered_map<KilnEntity, Body> bodies;
     if (!g_tops.empty() && ready()) {

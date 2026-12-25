@@ -476,11 +476,11 @@ public readonly unsafe partial struct CreatureRef
     /// jump keeps the speed it was started with instead of dropping to the game's own. It can be above the creature's own
     /// sprint, and 0 holds it in place.
     /// <para>It is the calling mod's: null takes it back, and it ends when the mod unloads, when the creature dies or goes, and
-    /// on <see cref="Reset"/>. With two mods the newest counts, then the one before. The read is the one that counts, whoever
-    /// set it. Since 1.0.</para>
+    /// on <see cref="Reset"/>. It is not saved: set it again after a restart. With two mods the newest counts, then the one
+    /// before. The read is the one that counts, whoever set it. Since 1.0.</para>
     /// <para>A speed beyond 30 m/s is used, with one warning. The server's flight is left as it is: a take-off without limits
     /// of its own flies at the creature's own run speed. Not yet seen in the game: how a jump looks at speed.</para></summary>
-    /// <exception cref="ArgumentOutOfRangeException">Below 0, or no number.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">Below 0, or no number (also once a speed factor multiplied it).</exception>
     /// <exception cref="NotSupportedException">The entity has no speeds of its own (a prop, a part). A
     /// <see cref="KilnUnavailableException"/>: the native kiln.creatures is older than 1.0. Nothing is changed then.</exception>
     [TickThreadOnly]
@@ -513,7 +513,14 @@ public readonly unsafe partial struct CreatureRef
             }
             var v = new CreaturesNative.Value { Number = top };
             var rc = t->Set(o.Native, Entity.Value, CreaturesNative.TopSpeed, 0, &v);
-            if (rc == CreaturesNative.InvalidArgument) throw OlderTopSpeed();  // the speed itself was checked above
+            if (rc == CreaturesNative.InvalidArgument)
+            {
+                // The speed itself was checked above. A core that reads top speeds refuses only what a speed factor makes of it.
+                var read = new CreaturesNative.Value();
+                throw t->Get(Entity.Value, CreaturesNative.TopSpeed, 0, &read) == CreaturesNative.InvalidArgument
+                    ? OlderTopSpeed()
+                    : new ArgumentOutOfRangeException(nameof(value), value, $"entity {Entity}: with its speed factor this top speed is no number a body can have");
+            }
             if (rc == CreaturesNative.Unavailable)
                 throw new NotSupportedException($"entity {Entity}: no top speed: it has no speeds of its own (a prop or a part), or this game build keeps them in another shape");
             Creatures.Check(rc, $"entity {Entity}: TopSpeed");
