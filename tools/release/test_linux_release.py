@@ -27,6 +27,9 @@ from unittest.mock import patch
 import zipfile
 
 HERE = Path(os.environ.get("KILN_RELEASE_TEST_ROOT", Path(__file__).resolve().parent))
+# the release's own machines have it (lib/remote-vm.sh); a machine for tests may not
+needs_7z = unittest.skipUnless(shutil.which("7z"), "no 7z here: it unpacks archives inside archives and rpm files")
+VERSION = "0.2.0-dev.99.2"  # the made-up release the reports and folders below are of
 PUBLIC_CLIENT_ID = "unit-test-registration"
 PUBLIC_REDIRECT_URI = "http://127.0.0.1:8089/callback"
 
@@ -97,16 +100,25 @@ class LinuxReleaseTests(unittest.TestCase):
         return {"ok": True, "passed": 1, "failed": 0, "distribution": distribution,
                 "checks": [{"name": "fixture", "ok": True, "detail": "offline fixture"}],
                 "buildMarker": release.BUILD_MARKERS[distribution].decode(), "releaseBuild": True,
+                "kiln": VERSION,
                 "nexusOAuth": {"enabled": enabled, "configured": enabled,
                                "clientId": PUBLIC_CLIENT_ID if enabled else None,
                                "redirectUri": PUBLIC_REDIRECT_URI if enabled else None}}
 
-    def check_report(self, report, distribution="nexus", **expected):
+    def check_report(self, report, distribution="nexus", version=VERSION, **expected):
         path = self.dir / "selftest.json"
         path.write_text(json.dumps(report))
-        return subprocess.run(["bash", "-c", 'set -euo pipefail; source "$1"; ck_report "$2" "$3"',
-                               "test", str(HERE / "checks.sh"), str(path), distribution],
+        return subprocess.run(["bash", "-c", 'set -euo pipefail; source "$1"; ck_report "$2" "$3" "$4"',
+                               "test", str(HERE / "checks.sh"), str(path), distribution, version],
                               env=self.release_env(**expected), capture_output=True, text=True)
+
+    def release(self):
+        """A release folder as far as start-test.sh looks: linux/, and the runtime zip that names the version."""
+        rel = self.dir / "release"
+        (rel / "linux").mkdir(parents=True)
+        (rel / "runtime").mkdir()
+        (rel / f"runtime/kiln-runtime-{VERSION}.zip").touch()
+        return rel
 
     def updater_check(self, data, absent=True):
         pub = base64.b64encode(b"untrusted comment: generated test key\n" + base64.b64encode(b"Ed" + os.urandom(40)) + b"\n")
@@ -299,6 +311,17 @@ class LinuxReleaseTests(unittest.TestCase):
                     r = self.check_report(report, distribution)
                     self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
 
+    def test_selftest_report_of_another_version_is_refused(self):
+        self.assertEqual(self.check_report(self.selftest_report()).returncode, 0)
+        for said in ("0.2.0-dev", "0.2.0-dev.99.1", VERSION + ".local", VERSION + "0", "", None):
+            with self.subTest(said=said):
+                r = self.check_report({**self.selftest_report(), "kiln": said})
+                self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
+        report = self.selftest_report()
+        del report["kiln"]
+        self.assertNotEqual(self.check_report(report).returncode, 0)
+        self.assertNotEqual(self.check_report({**self.selftest_report(), "kiln": ""}, version="").returncode, 0)
+
     def test_only_glibc_requirements_not_definitions_or_filename(self):
         out = (b"/tmp/GLIBC_99.0: file format elf64-x86-64\nVersion definitions:\n"
                b"1 0x00 GLIBC_88.0\nDYNAMIC SYMBOL TABLE:\n"
@@ -315,6 +338,7 @@ class LinuxReleaseTests(unittest.TestCase):
             _, error = release.elf_glibc("elf")
         self.assertIsNotNone(error)
 
+    @needs_7z
     def test_nested_extensionless_archives_and_tar_are_checked(self):
         data = self.elf().read_bytes()
         for _ in range(6):
@@ -361,9 +385,12 @@ class LinuxReleaseTests(unittest.TestCase):
             z.writestr(info, "/bin/true")
         self.assertTrue(any("symlink" in p for p in self.scan(p).problems))
 
+    @needs_7z
     def test_rpm_compressed_payload_is_actually_checked(self):
         for compression in ("gzip", "zstd"):
             with self.subTest(compression=compression):
+                if compression == "zstd" and sys.version_info < (3, 14):
+                    self.skipTest("Python 3.14 packs zstd")
                 p = self.dir / f"probe-{compression}.rpm"
                 p.write_bytes(rpm_fixture(self.elf().read_bytes(), compression))
                 s = self.scan(p)
@@ -617,8 +644,7 @@ if sys.argv[1] == "run":
 
     def test_start_refuses_output_inside_release_without_deleting(self):
         env = self.mock_docker()
-        rel = self.dir / "release"
-        (rel / "linux").mkdir(parents=True)
+        rel = self.release()
         output = rel / "results"
         output.mkdir()
         marker = output / "keep"
@@ -629,8 +655,7 @@ if sys.argv[1] == "run":
 
     def test_start_propagates_docker_failure_and_cleans_up(self):
         env = self.mock_docker()
-        rel = self.dir / "release"
-        (rel / "linux").mkdir(parents=True)
+        rel = self.release()
         output = self.dir / "results"
         r = self.script("start-test.sh", rel, "--out", output, env={**env, "MOCK_EXIT": "23"})
         self.assertEqual(r.returncode, 23, r.stderr)
@@ -643,8 +668,7 @@ if sys.argv[1] == "run":
         tee = self.dir / "bin" / "tee"
         tee.write_text("#!/bin/sh\ncat >/dev/null\nexit 29\n")
         tee.chmod(0o755)
-        rel = self.dir / "release"
-        (rel / "linux").mkdir(parents=True)
+        rel = self.release()
         r = self.script("start-test.sh", rel, "--out", self.dir / "results", env=env)
         self.assertEqual(r.returncode, 29, r.stderr)
 
@@ -666,8 +690,7 @@ runuser() { echo 'kilnctl 1.0'; return 19; }
     def test_nexus_start_selects_variant_and_keeps_release_read_only(self):
         env = self.mock_docker()
         env["MOCK_SELFTEST"] = json.dumps(self.selftest_report("nexus", enabled=False))
-        rel = self.dir / "release"
-        (rel / "linux").mkdir(parents=True)
+        rel = self.release()
         (rel / "nexus/linux").mkdir(parents=True)
         r = self.script("start-test.sh", rel, "--distribution", "nexus", "--out", self.dir / "results", env=env)
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -678,8 +701,7 @@ runuser() { echo 'kilnctl 1.0'; return 19; }
 
     def test_clean_linux_start_checks_actual_report_against_release_environment(self):
         env = self.mock_docker()
-        rel = self.dir / "release"
-        (rel / "linux").mkdir(parents=True)
+        rel = self.release()
         (rel / "nexus/linux").mkdir(parents=True)
         cases = [("0", False, None, True), ("0", True, None, False),
                  ("1", True, None, True), (None, True, None, True),
@@ -690,6 +712,7 @@ runuser() { echo 'kilnctl 1.0'; return 19; }
                  ("0", False, ("releaseBuild", False), False),
                  ("0", False, ("buildMarker", "stale"), False),
                  ("0", False, ("distribution", "other"), False),
+                 ("0", False, ("kiln", "0.2.0-dev.99.1"), False),
                  ("0", False, ("ok", False), False),
                  ("0", False, ("checks", [{"name": "fixture", "ok": False, "detail": "failed"}]), False)]
         for distribution in ("direct", "nexus"):
@@ -708,21 +731,51 @@ runuser() { echo 'kilnctl 1.0'; return 19; }
     def test_clean_linux_start_requires_a_report_even_if_container_succeeds(self):
         env = self.mock_docker()
         env["MOCK_SELFTEST"] = ""
-        rel = self.dir / "release"
-        (rel / "linux").mkdir(parents=True)
+        rel = self.release()
         r = self.script("start-test.sh", rel, "--out", self.dir / "results", env=env)
         self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
 
-    def test_cli_nonzero_exit_cannot_be_hidden_by_expected_text(self):
+    def test_start_knows_the_version_from_the_runtime_zip_or_is_told(self):
+        env = self.release_env("0", base=self.mock_docker())
+        rel = self.release()
+        for i, (told, said, code) in enumerate([
+                ((), VERSION, 0), ((), "0.2.0-dev.99.1", 1),
+                (("--kiln-version", "0.2.0-dev.99.1"), "0.2.0-dev.99.1", 0), (("--kiln-version", "0.2.0-dev.99.1"), VERSION, 1)]):
+            with self.subTest(told=told, said=said):
+                env["MOCK_SELFTEST"] = json.dumps({**self.selftest_report("direct", enabled=False), "kiln": said})
+                r = self.script("start-test.sh", rel, *told, "--out", self.dir / f"results-{i}", env=env)
+                self.assertEqual(r.returncode, code, r.stdout + r.stderr)
+        for zips in ((), (VERSION, "0.2.0-dev.99.1")):
+            with self.subTest(zips=zips):
+                for f in (rel / "runtime").iterdir(): f.unlink()
+                for v in zips: (rel / f"runtime/kiln-runtime-{v}.zip").touch()
+                r = self.script("start-test.sh", rel, "--out", self.dir / "none", env=env)
+                self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+                self.assertIn("--kiln-version", r.stderr)
+
+    def cli_versions(self, kilnctl, code=0, kiln=f"kiln {VERSION}"):
         out = self.dir / "release"
-        for d, name in [("runtime", "kilnctl"), ("sdk", "kiln")]:
+        for d, name, says in [("runtime", "kilnctl", kilnctl), ("sdk", "kiln", kiln)]:
             p = out / d / name
-            p.parent.mkdir(parents=True)
-            p.write_text(f"#!/bin/sh\necho '{name} 1.0'\nexit 19\n")
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(f"#!/bin/sh\necho '{says}'\nexit {code}\n")
             p.chmod(0o755)
-        r = subprocess.run(["bash", "-c", 'set -euo pipefail; source "$1"; out=$2; if check_cli_versions; then exit 0; else exit 1; fi',
-                            "test", str(HERE / "checks.sh"), str(out)], capture_output=True)
-        self.assertNotEqual(r.returncode, 0)
+        return subprocess.run(["bash", "-c", 'set -euo pipefail; source "$1"; out=$2 version=$3; if check_cli_versions; then exit 0; else exit 1; fi',
+                               "test", str(HERE / "checks.sh"), str(out), VERSION], capture_output=True).returncode
+
+    def test_cli_nonzero_exit_cannot_be_hidden_by_expected_text(self):
+        self.assertNotEqual(self.cli_versions(f"kilnctl {VERSION}", 19), 0)
+
+    def test_kilnctl_must_say_this_releases_version(self):
+        self.assertEqual(self.cli_versions(f"kilnctl {VERSION}"), 0)
+        for other in ("kilnctl 0.2.0-dev", "kilnctl 0.2.0-dev.99.1", f"kilnctl {VERSION}.local", "kilnctl ", VERSION):
+            with self.subTest(other=other):
+                self.assertNotEqual(self.cli_versions(other), 0)
+
+    def test_kiln_must_say_this_releases_version_too(self):
+        for other in ("kiln 0.2.0-dev", "kiln 0.2.0-dev.99.1", "kiln ", VERSION):
+            with self.subTest(other=other):
+                self.assertNotEqual(self.cli_versions(f"kilnctl {VERSION}", kiln=other), 0)
 
 
 

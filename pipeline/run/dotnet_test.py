@@ -10,6 +10,9 @@ The tests get the folders they had when everything was built in one place, all t
 Tests that measure time cannot share the machine. <PROJECT>.timing beside the .csproj names them, one Namespace.Class.Method a line,
 "#" begins a reason. They are left out here and run with the word "timing", by a step with nothing beside it.
 
+A test that skips itself is green to xunit, also when it does so because a file is missing that it used to have. So every test that may
+be skipped stands in managed/tests/skips.txt, with the reason, and any other skipped test is a red one.
+
 xunit prints one JSON object per line; everything else it prints is the tests' own and goes into the log."""
 import collections
 import json
@@ -23,6 +26,7 @@ import time
 
 SHOWN_CHARS = 400        # of a message in the report; the log has all of it
 SLOW_S = 60              # a test that runs longer is named in the log: if the step reaches its limit, this is the one
+SKIPS = "managed/tests/skips.txt"
 NOTHING_HERE = "no test ran in this shard; the sum over all shards decides"
 FRAME = re.compile(r" in (?:\.\./)*src/(\S+?):line (\d+)")
 
@@ -30,13 +34,16 @@ FRAME = re.compile(r" in (?:\.\./)*src/(\S+?):line (\d+)")
 class Run:
     """What the lines of one run add up to."""
 
-    def __init__(self):
+    def __init__(self, may_skip=()):
+        self.may_skip = may_skip
         self.units = collections.defaultdict(lambda: [0, 0.0])   # class -> [cases that ended, seconds]
         self.open = {}         # case id -> (its first line, when it began)
         self.names = {}        # test id -> display name
         self.case_of = {}      # case id -> its first line
         self.ended = set()     # Class.Method of every case that ended
         self.findings, self.why = [], collections.Counter()
+        self.alone = []        # Class.Method of the red tests
+        self.wanted = None     # how many cases the program is going to run
         self.total = None      # the last line of a run that came to its end
         self.lock = threading.Lock()
 
@@ -54,13 +61,15 @@ class Run:
 
     def event(self, kind, d):
         case = d.get("TestCaseUniqueID")
-        if kind == "test-case-starting":
+        if kind == "discovery-complete":
+            self.wanted = d.get("TestCasesToRun")
+        elif kind == "test-case-starting":
             self.case_of[case] = d
             self.open[case] = (d, time.monotonic())
         elif kind == "test-starting":
             self.names[d["TestUniqueID"]] = d.get("TestDisplayName", "")
         elif kind == "test-skipped":
-            self.why[d.get("Reason") or "no reason given"] += 1
+            return self.skipped(d, self.case_of[case])
         elif kind == "test-case-finished":
             first, _ = self.open.pop(case)
             unit = self.units[first["TestClassName"]]
@@ -73,11 +82,23 @@ class Run:
             return self.failed(kind, d, self.case_of.get(case))
         return ""
 
+    def skipped(self, d, first):
+        name, reason = self.names.get(d.get("TestUniqueID")) or first["TestCaseDisplayName"], d.get("Reason") or "no reason given"
+        self.why[reason] += 1
+        if {name, name.partition("(")[0], method(first)} & set(self.may_skip):
+            return ""
+        self.alone.append(method(first))
+        self.findings.append(finding(name, f"skipped, but not in skips.txt: {reason}", first))
+        return (f"SKIPPED  {name}\n{reason}\nIf it used to run, find out what it misses here. If it may be skipped in the full check, "
+                f"add it to {SKIPS} with the reason.\n\n")
+
     def failed(self, kind, d, first):
         name = self.names.get(d.get("TestUniqueID")) or (first or {}).get("TestCaseDisplayName") or d.get("TestCollectionDisplayName") or kind
         message = next((m for m in d["Messages"] if m), "") or next(iter(d.get("ExceptionTypes") or []), None) or kind
         stack = "\n".join(s for s in d.get("StackTraces") or [] if s)
         self.findings.append(finding(name, message, first, stack))
+        if first:
+            self.alone.append(method(first))
         output = (d.get("Output") or "").rstrip()
         what = "FAILED" if kind == "test-failed" else kind
         return f"{what}  {name}\n{message}\n{stack}\n" + (f"output:\n{output}\n" if output else "") + "\n"
@@ -99,14 +120,19 @@ def finding(name, message, case, stack=""):
     return f
 
 
+def ended(code):
+    return f"signal {-code} ({signal.strsignal(-code)})" if code < 0 else f"exit {code}"
+
+
 def crashed(run, code, errors):
     """The findings when the program ended in the middle: the tests that ran, those in the crash's own stack first."""
-    how = f"signal {-code} ({signal.strsignal(-code)})" if code < 0 else f"exit {code}"
+    how = ended(code)
     cases = [c for c, _ in run.open.values()]
     # a stack names a method as Class.Method( or, in async code and lambdas, as Class.<Method>
     in_stack = [c for c in cases if any(f"{c['TestClassName']}{x}" in errors for x in
                                         (f".{c['TestMethodName']}(", f".<{c['TestMethodName']}>", f"+<{c['TestMethodName']}>"))]
     named = in_stack or cases
+    run.alone[:0] = [method(c) for c in named]
     if not named:
         return [{"message": f"the test program ended with {how} before its last line, while no test ran"}]
     beside = "" if len(named) == 1 else f", {len(named)} tests ran at that moment"
@@ -114,9 +140,9 @@ def crashed(run, code, errors):
                     f"the test program crashed while this test ran ({how}{beside}; its stack names none of them)", c) for c in named]
 
 
-def execute(command, folder):
+def execute(command, folder, may_skip):
     """Runs the test program. Returns (Run, exit code, what it wrote to stderr)."""
-    run, errors = Run(), []
+    run, errors = Run(may_skip), []
     # after a crash: a report with the stacks of all threads, native frames too, printed below the runtime's own words
     env = {**os.environ, "DOTNET_DbgEnableMiniDump": "1", "DOTNET_EnableCrashReportOnly": "1", "DOTNET_DbgMiniDumpName": f"{os.environ['TMPDIR']}/crash"}
     p = subprocess.Popen(command, cwd=folder, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
@@ -129,8 +155,13 @@ def execute(command, folder):
     done = threading.Event()
 
     def name_slow_ones():
-        named = set()
+        named, over = set(), None
         while not done.wait(5):
+            if run.total and not over:
+                over = time.monotonic()
+            elif over and over + SLOW_S < time.monotonic() and None not in named:
+                named.add(None)
+                say(f"all tests ended {SLOW_S} s ago, but the test program does not end: something that a test started still runs")
             with run.lock:
                 slow = [(c, d) for c, (d, began) in run.open.items() if time.monotonic() - began > SLOW_S and c not in named]
             for c, d in slow:
@@ -155,14 +186,20 @@ def say(text, end="\n"):
     sys.stdout.flush()
 
 
-def timing_of(project):
-    """The tests that measure time, from PROJECT.timing beside the project file."""
+def names_in(path):
+    """The lines of a list of tests, without the reasons."""
+    with open(path, encoding="utf-8") as f:
+        return [x for x in (re.sub(r"(^|\s)#.*", "", line).strip() for line in f) if x]
+
+
+def lists_of(project):
+    """The project's folder in the repository, its tests that measure time, and its tests that may be skipped."""
     from glob import glob
-    out = []
-    for path in glob(f"managed/**/{project}.timing", recursive=True):
-        with open(path, encoding="utf-8") as f:
-            out += [line.split("#")[0].strip() for line in f]
-    return [x for x in out if x]
+    timing = glob(f"managed/**/{project}.timing", recursive=True)
+    files = timing + glob(f"managed/**/{project}.csproj", recursive=True)
+    skips = [x.split(None, 1) for x in (names_in(SKIPS) if os.path.exists(SKIPS) else [])]
+    return (os.path.dirname(files[0]) if files else project, [x for p in timing for x in names_in(p)],
+            {test for name, test in (x for x in skips if len(x) == 2) if name == project})
 
 
 def listed(program, folder):
@@ -201,7 +238,11 @@ def main():
         say(text)
         return report({"verdict": "BROKEN", "message": text}, 1)
     program = ["dotnet", f"{project}.dll"]
-    timing = timing_of(project)
+    home, timing, may_skip = lists_of(project)
+    if what == "timing" and not timing:
+        text = f"{project}.timing names no test: write one Namespace.Class.Method a line into it, or remove the file"
+        say(text)
+        return report({"verdict": "BROKEN", "message": text}, 1)
     options, tests = ["-maxThreads", os.environ["PIPE_CORES"]], {}
     if what == "timing":
         options = ["-parallel", "none"] + [x for m in timing for x in ("-method", m)]
@@ -210,7 +251,13 @@ def main():
     if shard != "all":
         sys.path.insert(0, "tools/pipe")
         import shards
-        cases = [c for c, m in listed(program, folder) if m not in timing]
+        try:
+            cases = [c for c, m in listed(program, folder) if m not in timing]
+        except (subprocess.CalledProcessError, ValueError, KeyError) as e:
+            how = ended(e.returncode) if isinstance(e, subprocess.CalledProcessError) else repr(e)
+            text = f"the test program could not list its tests: {how}"
+            say(text)
+            return report({"findings": [{"message": text}], "message": text}, 1)
         whole = collections.Counter(cases)
         with open(f"{os.environ['PIPE_DEP']}/{shards.TIMES}", encoding="utf-8") as f:
             mine = shards.pick(whole, shard, json.load(f))
@@ -220,7 +267,7 @@ def main():
         if not mine:
             return report({"tests": {**tests, "run": 0, "skipped": 0, "units": {}}, "verdict": "PASS", "message": NOTHING_HERE}, 0)
 
-    run, code, errors = execute([*program, "-reporter", "json", "-noColor", "-noAutoReporters", *options], folder)
+    run, code, errors = execute([*program, "-reporter", "json", "-noColor", "-noAutoReporters", *options], folder, may_skip)
 
     findings = run.findings
     total = run.total or {}
@@ -231,14 +278,22 @@ def main():
         findings.append({"message": "no test ran"})
     elif what == "timing":
         findings += [{"message": f"{project}.timing names {m}, which is no test"} for m in timing if m not in run.ended]
+    ran_cases = sum(n for n, _ in run.units.values())
+    if run.total and run.wanted is not None and ran_cases != run.wanted:
+        findings.append({"message": f"the test program was to run {run.wanted} test cases, and {ran_cases} came to an end"})
     if code and not findings:
-        findings.append({"message": f"the test program ended with exit {code}, but no test failed"})
+        findings.append({"message": f"the test program ended with {ended(code)}, but no test failed"})
+    elif total.get("TestsFailed") and not findings:
+        findings.append({"message": f"the test program counts {total['TestsFailed']} failed tests, but named none"})
     skipped = total.get("TestsSkipped", sum(run.why.values()))
     ran = total.get("TestsTotal", sum(n for n, _ in run.units.values())) - total.get("TestsNotRun", 0) - skipped
     tests.update(run=ran, skipped=skipped, why=dict(run.why), units=run.units)
     say(f"{project}: {ran} tests ran, {total.get('TestsFailed', len(findings))} failed, {skipped} skipped")
     if findings:
         more = {"message": findings[0]["message"]}
+        alone = list(dict.fromkeys(run.alone))[:5]
+        if alone:
+            say("alone, in a checkout:  dotnet run -c Release --project " + home + " --" + "".join(f" -method '{m}'" for m in alone))
     elif shard != "all" and not ran:
         more = {"verdict": "PASS", "message": NOTHING_HERE}
     else:

@@ -1,6 +1,57 @@
 {
   "released": [
     {
+      "version": "0.2.0-dev.33.33",
+      "date": "2026-12-25",
+      "title": "Safer extra storage, and mods make changed copies of game data",
+      "summary": "A bug-fix patch: items in the extra storage, servers with Enshwick mods, and mods that change the same part of the game.",
+      "patch": true,
+      "features": [
+        {
+          "title": "Items in your extra storage",
+          "text": "Items that never made it into your own copy are set aside when you come back from another server, and an admin can give them back.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Servers with Enshwick mods",
+          "text": "Dedicated servers could crash, hang or start without recipes. Kiln also brings Enshwick 1.0.0.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Mods that change the same part of the game",
+          "text": "A mod that replaces a part of the game no longer hides what other mods add to it.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Copies of buffs",
+          "text": "A value a mod sets on its copy of a buff changes that copy only. By matenm.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Prompts on large creatures",
+          "text": "A prompt at the end of a large body takes your press.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Animation states of their own",
+          "text": "Mods can give creatures and villagers new animation states, made on each PC from its own game.",
+          "area": "content",
+          "kind": "new",
+          "gamePending": true
+        }
+      ]
+    },
+    {
       "version": "0.2.0-dev.33.32",
       "date": "2026-12-24",
       "title": "Hits land again next to mods that react to hits",
@@ -9465,58 +9516,65 @@
   ],
   "upcoming": [
     {
-      "version": "0.2.0-dev.33.33",
+      "version": "0.2.0-dev.33.34",
       "status": "next",
-      "title": "Safer extra storage, and mods make changed copies of game data",
-      "summary": "A bug-fix patch: items in the extra storage, servers with Enshwick mods, and mods that change the same part of the game.",
+      "title": "Mods change your character's body, and darker nights",
+      "summary": "Mods can add parts, bones, movements and new proportions to your character, make nights darker and read the game's data on rented servers. Several faults are repaired too.",
       "patch": true,
       "features": [
         {
-          "title": "Items in your extra storage",
-          "text": "Items that never made it into your own copy are set aside when you come back from another server, and an admin can give them back.",
-          "area": "core",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "Servers with Enshwick mods",
-          "text": "Dedicated servers could crash, hang or start without recipes. Kiln also brings Enshwick 1.0.0.",
-          "area": "core",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "Mods that change the same part of the game",
-          "text": "A mod that replaces a part of the game no longer hides what other mods add to it.",
-          "area": "content",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "Copies of buffs",
-          "text": "A value a mod sets on its copy of a buff changes that copy only. By matenm.",
-          "area": "content",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "Prompts on large creatures",
-          "text": "A prompt at the end of a large body takes your press.",
-          "area": "content",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "Animation states of their own",
-          "text": "Mods can give creatures and villagers new animation states, made on each PC from its own game.",
+          "title": "Your character's body",
+          "text": "Mods can add body parts in new places, bones that swing, movements of their own, and longer, shorter, thicker or thinner limbs. Experimental.",
           "area": "content",
           "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Darker nights",
+          "text": "Mods can set how much light a night has. Torches, lanterns and spells should stay as bright as before.",
+          "area": "content",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Game data on rented servers",
+          "text": "Mods that read the game's data while the server starts work without any preparation.",
+          "area": "core",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
+          "title": "Wind and weather for mods",
+          "text": "Mods can ask how the clouds drift and what the weather is at a place.",
+          "area": "content",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Body parts follow your head",
+          "text": "Eyebrows, hair and heads from mods take the shape of your character's head.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "ShroudForge mods",
+          "text": "They no longer all switch off a few seconds after the start.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Mounts in deep tar",
+          "text": "A mount no longer runs backwards because it bumps into its own rider.",
+          "area": "content",
+          "kind": "fix",
           "gamePending": true
         }
       ]
     },
     {
-      "version": "0.2.0-dev.33.34",
+      "version": "0.2.0-dev.33.35",
       "status": "planned",
       "title": "Bug fixes",
       "summary": "The next patch: fixes from players' reports as each is reviewed.",

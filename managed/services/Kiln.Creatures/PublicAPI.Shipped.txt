@@ -974,6 +974,7 @@ Kiln.StateCondition.WantsToLand = 24 -> Kiln.StateCondition
 Kiln.StateCondition.WantsToSleep = 27 -> Kiln.StateCondition
 Kiln.StateCondition.WasHookshotTargetRecently = 20 -> Kiln.StateCondition
 Kiln.Villager
+Kiln.Villager.AnimationGraph.get -> Kiln.AnimationGraphInfo?
 Kiln.Villager.Entity.get -> Kiln.EntityId
 Kiln.Villager.Follow(Kiln.EntityId target, double distance = 4, double catchUp = 40) -> void
 Kiln.Villager.FollowWith(Kiln.EntityId target, Kiln.VillagerFollowOptions! options) -> void

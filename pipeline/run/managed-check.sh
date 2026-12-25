@@ -13,6 +13,12 @@
 set -euo pipefail
 . pipeline/run/dotnet-env.sh
 
+stop() {   # MESSAGE [LOG]
+  echo "managed-check: $1" >&2
+  [[ -z ${PIPE_REPORT:-} ]] || python3 -I pipeline/run/dotnet_errors.py "$@" >"$PIPE_REPORT"
+  exit 1
+}
+
 packages=
 if [[ ${1:-} == packages ]]; then
   packages=1 TMPDIR=$(mktemp -d) PIPE_CORES=$(nproc)
@@ -25,7 +31,7 @@ mkdir -p "$art"
 libraries=()
 while IFS= read -r f; do
   p=("${f%/*}"/*.csproj)
-  [[ ${#p[@]} == 1 && -f ${p[0]} ]] || { echo "managed-check: ${f%/*} has a PublicAPI.Shipped.txt but not exactly one .csproj" >&2; exit 1; }
+  [[ ${#p[@]} == 1 && -f ${p[0]} ]] || stop "${f%/*} has a PublicAPI.Shipped.txt but not exactly one .csproj"
   libraries+=("${p[0]}")
 done < <(find managed -name PublicAPI.Shipped.txt | LC_ALL=C sort)
 if (($#)); then
@@ -34,6 +40,9 @@ else
   projects=("${libraries[@]}" managed/Kiln.Host/Kiln.Host.csproj
     managed/tests/*/*.csproj managed/Kiln.Analyzers/tests/*/*.csproj managed/services/Kiln.DevTools/tests/*.csproj
     managed/Kiln.Analyzers/tools/ApiScan/ApiScan.csproj tools/release/apicompat-report/ApiCompatReport.csproj)
+  # A test project in any other folder would never run, and nothing would say so.
+  other=$(grep -rl --include='*.csproj' 'Include="xunit\.v3"' managed | grep -vxF "$(printf '%s\n' "${projects[@]}")") || true
+  [[ -z $other ]] || stop "no step runs the test project ${other//$'\n'/, }: move it to managed/tests/<name>/, or name its folder in managed-check.sh and in managed.toml"
 fi
 {
   echo '<Solution>'
@@ -64,21 +73,31 @@ if [[ $packages ]]; then
 fi
 SECONDS=0
 python3 pipeline/run/unpack.py nuget "$TMPDIR/nuget" "$PIPE_DEP/fetch-check-nuget/nuget.tar"
-dotnet restore "${options[@]}" ||
-  { echo "managed-check: dotnet restore failed. If it misses a package (NU1101, NU1102, NU1603): pipeline/nuget-check.txt says how to add it" >&2; exit 1; }
+# A version that the list does not have is an error: NuGet would take a higher one and only warn, so this would not be the real build.
+dotnet restore "${options[@]}" "-warnaserror:NU1601;NU1602;NU1603;NU1604;NU1608" 2>&1 | tee "$TMPDIR/restore.log" ||
+  stop "dotnet restore failed. If it misses a package (NU1101, NU1102, NU1603): pipeline/nuget-check.txt says how to add it" "$TMPDIR/restore.log"
 echo "restore: ${SECONDS}s"
 
 SECONDS=0
 # One compiler server for all projects. The image switches it off, since it outlives the build: here it is ended.
-UseSharedCompilation=true dotnet build "${options[@]}" --no-restore
+UseSharedCompilation=true dotnet build "${options[@]}" --no-restore 2>&1 | tee "$TMPDIR/build.log" || stop "dotnet build failed" "$TMPDIR/build.log"
 [[ -n ${PIPE_MARK:-} ]] || dotnet build-server shutdown --vbcscompiler   # outside the image the engine ends it, by its name
 echo "build: ${SECONDS}s, ${#projects[@]} projects named, $(find "$art/bin" -mindepth 1 -maxdepth 1 | wc -l) built"
+
+# What the solution leaves out is not built, and the build is green all the same. So everything named must be there, and every service.
+absent=()
+while IFS= read -r f; do
+  n=$(basename "$f" .csproj) dll=$(sed -n 's:.*<AssemblyName>\(.*\)</AssemblyName>.*:\1:p' "$f")
+  [[ -f $art/bin/$n/release/${dll:-$n}.dll ]] || absent+=("$f")
+done < <({ printf '%s\n' "${projects[@]}"
+           (($#)) || printf '%s\n' managed/Kiln.Testing/Kiln.Testing.csproj managed/services/*/*.csproj; } | LC_ALL=C sort -u)
+((!${#absent[@]})) || stop "not built, though the build is green: ${absent[*]}"
 
 mkdir "$PIPE_OUT/bin" "$PIPE_OUT/api"
 for f in "${libraries[@]}"; do
   n=$(basename "$f" .csproj)
   from=$art/bin/$n/release to=$PIPE_OUT/bin/$n/release
-  [[ -d $from ]] || continue
+  [[ -d $from ]] || continue     # only when single projects were named
   mkdir -p "$to"
   mv "$from/$n.sources" "$PIPE_OUT/api/"
   for x in dll xml; do [[ ! -f $from/$n.$x ]] || cp "$from/$n.$x" "$PIPE_OUT/api/"; done
@@ -89,6 +108,9 @@ done
 find "$art/bin" -name '.msCoverageSourceRootsMapping_*' -delete
 [[ ! -f $art/bin/Kiln.Host/release/Kiln.Host.dll ]] || cp "$art/bin/Kiln.Host/release/Kiln.Host.dll" "$PIPE_OUT/api/"
 mv "$art"/bin/* "$PIPE_OUT/bin/"
+# A mod says in its manifest when it was built, down to the second: here always the moment of the stamp, or no two builds are the same.
+find "$PIPE_OUT/bin" -mindepth 3 -maxdepth 3 -name kiln.mod.json -exec sed -i -E \
+  "s/(\"built\": \")[^\"]*/\1$(date -u -d "@$SOURCE_DATE_EPOCH" +%FT%TZ)/" {} +
 
 lists=$(find "$PIPE_OUT/bin" -name '*.txt' -exec grep -lF "$art/bin/" {} +) || true
 [[ -z $lists ]] || sed -i "s|$art/bin/|@bin@/|g" $lists
@@ -97,4 +119,4 @@ wide() { sed 's/./\\Q&\\E\\x00/g' <<<"$1"; }
 names=
 for p in "$art/" "$NUGET_PACKAGES/" "$PWD/"; do names+="|\Q$p\E|$(wide "$p")"; done
 bad=$(cd "$PIPE_OUT" && find bin api -type f -print0 | LC_ALL=C xargs -0 -P "$PIPE_CORES" -n 100 grep -laP "${names:1}") || true
-[[ -z $bad ]] || { echo "managed-check: these outputs name the folder they were built in:"; head -20 <<<"$bad"; exit 1; } >&2
+[[ -z $bad ]] || stop "these outputs name the folder they were built in: $(head -20 <<<"$bad" | paste -sd' ')"

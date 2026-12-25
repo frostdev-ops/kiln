@@ -29,6 +29,7 @@ import hold  # noqa: E402
 import keys  # noqa: E402
 import packs  # noqa: E402
 import plan as plans  # noqa: E402
+import publish  # noqa: E402
 import post as posts  # noqa: E402
 import report  # noqa: E402
 import runs as runs_  # noqa: E402
@@ -39,7 +40,7 @@ import work  # noqa: E402
 from formats import EXIT, PipeError  # noqa: E402
 from store import Store, disk_full  # noqa: E402
 
-LATER = ("lab", "get", "go", "undo", "prove")
+LATER = ("lab", "get")
 
 
 class Parser(argparse.ArgumentParser):
@@ -49,8 +50,8 @@ class Parser(argparse.ArgumentParser):
 
 def arguments(argv):
     p = Parser(prog="pipe", description=__doc__, allow_abbrev=False)
-    sub = p.add_subparsers(dest="command", required=True, metavar="plan | run | check | fix | status | why | log | accept | work | hold | talk",
-                           parser_class=Parser)
+    sub = p.add_subparsers(dest="command", required=True, parser_class=Parser,
+                           metavar="plan | run | check | fix | status | why | log | accept | go | undo | hold | prove | work | unit | talk")
 
     def command(name, text):
         return sub.add_parser(name, help=text, description=text, allow_abbrev=False)
@@ -102,7 +103,9 @@ def arguments(argv):
     running(c)
     c = command("status", "the state of a run on one screen")
     c.add_argument("run", nargs="?")
-    c.add_argument("--json", action="store_true")
+    how = c.add_mutually_exclusive_group()
+    how.add_argument("--json", action="store_true")
+    how.add_argument("--checks", action="store_true", help="only the PASS/FAIL line of every check")
     c = command("why", "a step's key, its inputs, and which input changed since the last result")
     c.add_argument("step")
     c.add_argument("run", nargs="?")
@@ -116,6 +119,23 @@ def arguments(argv):
     c.add_argument("--reason", required=True)
     c.add_argument("--by", default="", help="who decides (default: git's user.name)")
     c.add_argument("--run", default=None)
+    c.add_argument("--release", metavar="VERSION", help="a red check of a release: write what it found into the release's data file as [[accept]] lines")
+    c = command("go", "publish a prepared release; the same command again goes on where it was")
+    c.add_argument("version")
+    c.add_argument("--receipt", metavar="ID", help="the receipt that pipe run release:VERSION wrote; its first 12 digits are enough")
+    c.add_argument("--by", default="", help="who said go (default: git's user.name)")
+    c.add_argument("--only", action="append", default=[], metavar="STEP", help="only this step, and what it needs; the others stay open")
+    c = command("undo", "take a release back: the channel manifests first, then the rest")
+    c.add_argument("version")
+    c.add_argument("--by", default="", help="who takes it back (default: git's user.name)")
+    c = command("hold", "stop a release until --lift: it wins over every go")
+    c.add_argument("version")
+    c.add_argument("--reason", default="")
+    c.add_argument("--lift", action="store_true")
+    c.add_argument("--by", default="", help="who holds or lifts (default: git's user.name)")
+    c = command("prove", "recompute every key of a receipt from its commit, by hashing alone")
+    c.add_argument("what", metavar="VERSION | RECEIPT.json")
+    c.add_argument("--input", action="append", default=[], metavar="NAME=DIR", help="hash this folder's files too, and compare them")
     c = command("work", "take steps of a run whose engine is on another machine, until that run ends")
     c.add_argument("target")
     c.add_argument("--post", required=True, metavar="DIR")
@@ -123,13 +143,15 @@ def arguments(argv):
     c.add_argument("--cores", type=int)
     c.add_argument("--ram-gb", type=float)
     c.add_argument("--has", action="append", default=[], metavar="TAG")
-    c = command("hold", "start a run that outlives this connection, and wait for its end")
+    c = command("unit", "(also: pipe hold --post) start a run that outlives this connection, and wait for its end")
     c.add_argument("--post", required=True, metavar="DIR")
     c.add_argument("--unit", required=True, metavar="NAME")
     c.add_argument("words", nargs=argparse.REMAINDER, metavar="-- run TARGET ... | check ...")
     c = command("talk", "between a post box and the door at the other end of stdin and stdout")
     c.add_argument("folder")
     c.add_argument("--begin", type=int, default=0, metavar="BYTES", help="so much of the journal is there already")
+    if argv[:1] == ["hold"] and "--post" in argv[:argv.index("--") if "--" in argv else None]:
+        argv = ["unit", *argv[1:]]   # what the door says. `pipe hold VERSION` is the release's
     a = p.parse_args(argv)
     if getattr(a, "cold", False) and (not a.post or a.fresh or a.ahead or a.only or a.anew):
         p.error("--cold needs --post, and none of --fresh, --ahead, --only, --anew")
@@ -137,7 +159,7 @@ def arguments(argv):
         p.error(f"--kinds knows {', '.join(formats.KINDS)}")
     if getattr(a, "cores", None) is not None and a.cores < 1 or getattr(a, "ram_gb", None) is not None and a.ram_gb <= 0:
         p.error("--cores and --ram-gb must be above 0")
-    if a.command == "accept" and not a.reason.strip():
+    if (a.command == "accept" or a.command == "hold" and not a.lift) and not a.reason.strip():
         p.error("--reason must say why")
     if a.command == "check" and a.id and (a.tier or a.base):
         p.error("an ID says what runs: leave out --full, --release, --tier and --base")
@@ -234,24 +256,26 @@ class Door:
             return []
 
 
-def pick(a, l):
-    steps = plans.choose(l.graph, a.target, a.only)
-    unknown = set(a.anew) - {s.name for s in l.graph.steps.values()}
+def pick(l, target, only=(), anew=(), ahead=False):
+    steps = plans.choose(l.graph, target, only)
+    unknown = set(anew) - {s.name for s in l.graph.steps.values()}
     if unknown:
         raise PipeError(f"--anew {sorted(unknown)[0]}: no such step")
-    if not a.ahead:
+    if not ahead:
         return steps
     steps = plans.ahead(steps)
     if not steps:
-        raise PipeError(f"--ahead: nothing in {a.target} is built without version, commit and date")
+        raise PipeError(f"--ahead: nothing in {target} is built without version, commit and date")
     return steps
 
 
 def cmd_plan(a):
+    if publish.release_of(a.target):
+        return publish.plan(sys.modules[__name__], a)
     machine = runs_.Machine(a.cores, a.ram_gb, a.has)
     store = Store(places()[0], create=False)
     with Loaded(a.input) as l:
-        steps = plans.with_times(pick(a, l), store, machine.cls)
+        steps = plans.with_times(pick(l, a.target, a.only, a.anew, a.ahead), store, machine.cls)
         plans.hash_inputs(steps, l.folders, min(8, machine.cores))
         door = Door(a.post, store) if a.post else None
         p = plans.make(l.graph, a.target, steps, l.tree, l.folders, store, machine, a.fresh, anew=a.anew, shared=door and door.shared,
@@ -271,17 +295,22 @@ def cmd_plan(a):
 
 
 def cmd_run(a):
+    if publish.release_of(a.target):
+        return publish.run(sys.modules[__name__], a)
+    machine = runs_.Machine(a.cores, a.ram_gb, a.has)
     with Loaded(a.input) as l:
-        return start(l, a)[0]
+        publish.by_hand(l.graph, pick(l, a.target, a.only, a.anew, a.ahead))
+        return start(l, machine, a.target, only=a.only, fresh=a.fresh, keep_going=a.keep_going, anew=a.anew, ahead=a.ahead, proof=a.cold, post=a.post)[0]
 
 
 def cmd_check(a):
     with Loaded(a.input) as l:
         asked = catalogue.asked(l.graph, l.tree, a.id, a.tier, a.base)
         l.graph.targets[asked.target] = (asked.why, asked.names)
-        a.target, a.only = asked.target, []
+        a.target = asked.target
+        machine = runs_.Machine(a.cores, a.ram_gb, a.has)
         if a.plan:
-            machine, store = runs_.Machine(a.cores, a.ram_gb, a.has), Store(places()[0], create=False)
+            store = Store(places()[0], create=False)
             steps = plans.with_times(plans.choose(l.graph, a.target), store, machine.cls) if asked.names else []
             plans.hash_inputs(steps, l.folders, min(8, machine.cores))
             p = plans.make(l.graph, a.target, steps, l.tree, l.folders, store, machine, a.fresh)
@@ -291,7 +320,9 @@ def cmd_check(a):
         nightly = sorted({l.graph.steps[s].entry for s in asked.later})
         if not asked.names:
             say(f"no check of the full check is touched by {asked.why.removeprefix('what ').removesuffix(' touch')}")
-        code = start(l, a)[0] if asked.names else 0
+        publish.by_hand(l.graph, plans.choose(l.graph, a.target) if asked.names else [])
+        more = sorted(asked.names) if a.target == "check:changed" else None   # the same files against another commit are another question
+        code = start(l, machine, a.target, fresh=a.fresh, keep_going=a.keep_going, anew=a.anew, post=a.post, more=more)[0] if asked.names else 0
         if nightly:
             print(f"touched too, but only in the nightly tier: {', '.join(nightly)} (pipe check NAME runs one)")
         return code
@@ -301,13 +332,13 @@ def cmd_fix(a):
     with Loaded(a.input) as l:
         fixers = catalogue.fixers(l.graph, a.id)
         l.graph.steps.update(fixers)
-        a.target, a.only = "fix:" + "+".join(a.id), []
-        l.graph.targets[a.target] = ("generated files", list(fixers))
-        code, run, store = start(l, a)
+        target = "fix:" + "+".join(a.id)
+        l.graph.targets[target] = ("generated files", list(fixers))
+        code, run = start(l, runs_.Machine(a.cores, a.ram_gb, a.has), target, fresh=a.fresh, keep_going=a.keep_going, anew=a.anew, post=a.post)
         if code:
             return code
         for name, step in fixers.items():
-            did = catalogue.put_back(l.tree, store, step, run.result(name)["outputs"], a.patch)
+            did = catalogue.put_back(l.tree, Store(places()[0]), step, run.result(name)["outputs"], a.patch)
             for what, path in did:
                 print(f"{what:<7}  {path}")
             print(f"{name.removesuffix('.fix')}: " + (f"{len(did)} files " + (f"in {a.patch}" if a.patch else "written; look at them, then commit them")
@@ -315,41 +346,39 @@ def cmd_fix(a):
         return 0
 
 
-def start(l, a):
-    """Runs a.target. -> (exit code, Run, Store)"""
-    machine = runs_.Machine(a.cores, a.ram_gb, a.has)
+def start(l, machine, target, *, only=(), fresh=False, keep_going=False, anew=(), ahead=False, proof=False, post=None, more=None, began=None, **asks):
+    """Runs a target of a loaded repository: (exit code, Run). proof: --cold; post: the post box of the door. `more` tells apart runs whose
+    files are the same; `began(engine)` is called right before the first step; `asks` are the engine's before, after and excuse."""
     where, folder = places()
-    chosen = pick(a, l)
+    steps = pick(l, target, only, anew, ahead)
     if l.graph.unnamed and l.graph.unnamed_rule == "fail":
         raise PipeError("some repository paths belong to no step, so a change of them would go unseen: pipe plan names them")
     store = Store(where)
-    steps = plans.with_times(chosen, store, machine.cls)
-    door = Door(a.post, store) if a.post else None
+    steps = plans.with_times(steps, store, machine.cls)
+    door = Door(post, store) if post else None
     store_runs = runs_.Runs(folder)
     inputs = plans.hash_inputs(steps, l.folders, min(8, machine.cores))
-    fresh = a.fresh or a.cold
-    looks = plans.make(l.graph, a.target, steps, l.tree, l.folders, store, machine, fresh, anew=a.anew, shared=door and door.shared,
+    identity = [target, sorted(only), fresh, l.tree.commit, l.tree.tree, inputs]
+    identity += [w for w, there in (("cold", proof), ("ahead", ahead)) if there] + [f"anew {n}" for n in sorted(anew)] + ([more] if more is not None else [])
+    fresh = fresh or proof
+    looks = plans.make(l.graph, target, steps, l.tree, l.folders, store, machine, fresh, anew=anew, shared=door and door.shared,
                        times=door and door.times(steps, machine.cls))
-    plan = {"schema": formats.PLAN_SCHEMA, "target": a.target, "only": a.only, "fresh": fresh, "keep_going": a.keep_going, "repo": l.tree.repo,
-            "commit": l.tree.commit, "tree": l.tree.tree, "dirty": l.tree.dirty, "inputs": {k: f.path for k, f in l.folders.items()}, "has": a.has,
+    plan = {"schema": formats.PLAN_SCHEMA, "target": target, "only": list(only), "fresh": fresh, "keep_going": keep_going, "repo": l.tree.repo,
+            "commit": l.tree.commit, "tree": l.tree.tree, "dirty": l.tree.dirty, "inputs": {k: f.path for k, f in l.folders.items()}, "has": sorted(machine.has),
             "began": formats.now(), "forecast_s": round(looks.seconds, 1),
             "steps": [{"step": r.step.name, "entry": r.step.entry, "kind": r.step.kind, "why": r.step.why, "deps": list(r.step.deps),
                        "est_s": round(r.est_s, 1), "fix": bool(r.step.fix)} for r in looks.rows]}
-    identity = [a.target, sorted(a.only), a.fresh, l.tree.commit, l.tree.tree, inputs]
-    identity += [w for w in ("cold", "ahead") if getattr(a, w)] + [f"anew {n}" for n in sorted(a.anew)]
-    if a.target == "check:changed":  # the same files against another commit are another question
-        identity.append(sorted(s.name for s in steps))
     while True:
-        run, state = store_runs.open(a.target, identity, plan)
+        run, state = store_runs.open(target, identity, plan)
         if state != "busy":
             break
         say(f"run {run.name} does this already: following it (Ctrl-C ends only this view)")
         code = follow(run)
         if code is not None:
-            return code, run, store
+            return code, run
         say("its engine ended without an answer: going on with it here")
     given = None
-    if a.cold:
+    if proof:
         store = Store(f"{run.path}/store")
         door.shared.store = store
         try:
@@ -363,36 +392,38 @@ def start(l, a):
         for accept in door.accepts():
             run.learn(accept)
         try:
-            door.before(run, store, a.cold)
+            door.before(run, store, proof)
         except (PipeError, KeyError, TypeError, AttributeError) as e:
             raise formats.infra(f"what the door says of this run's earlier machines cannot be read, and a red step in it must not be forgotten: {type(e).__name__}: {e}") from None
     say(f"run {run.name} on {machine.name}: {len(steps)} steps, about {report.span(looks.seconds)}, {machine.cores} cores, {machine.ram_gb:g} GB")
-    far = far_.Far(door.line, door.shared, say) if door and not a.cold else None
-    engine = execute.Engine(run, l.tree, l.folders, store, machine, cores=machine.cores, ram_gb=machine.ram_gb, fresh=fresh, anew=a.anew,
-                            keep_going=a.keep_going, say=say, estimate={r.step.name: r.est_s for r in looks.rows}.get, far=far, given=given)
+    far = far_.Far(door.line, door.shared, say) if door and not proof else None
+    engine = execute.Engine(run, l.tree, l.folders, store, machine, cores=machine.cores, ram_gb=machine.ram_gb, fresh=fresh, anew=anew,
+                            keep_going=keep_going, say=say, estimate={r.step.name: r.est_s for r in looks.rows}.get, far=far, given=given, **asks)
     if door:
         engine.saved = saved.Saved(door.shared, store, say)
     if far:
         engine.packs = packs.Packs(door.shared, store, l.graph.shared_caches, say)
     for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
         signal.signal(s, lambda *_: engine.halt_now())
-    if a.cold:
+    if proof:
         door.listen(engine)
-    run.journal.write("begin", run=run.name, target=a.target, commit=l.tree.commit, tree=l.tree.tree, dirty=l.tree.dirty, machine=machine.name,
+    run.journal.write("begin", run=run.name, target=target, commit=l.tree.commit, tree=l.tree.tree, dirty=l.tree.dirty, machine=machine.name,
                       pid=os.getpid(), cores=machine.cores, ram_gb=machine.ram_gb, **{"class": machine.cls})
     compare = None
-    if a.cold:
+    if proof:
         compare = lambda: cold.compare(run, steps, before, store, door.shared, f"{l.tree.repo}/tools/release/lib/compare_release.py",  # noqa: E731
                                        f"{run.path}/compare")
+    if began:
+        began(engine)
     verdict = engine.go(steps, compare)
-    if a.cold:
+    if proof:
         cold.lighten(store, run, steps)
     finish(run)
     if far:
         far.close()
     damage(store)
     store_runs.tidy()
-    return EXIT[verdict], run, store
+    return EXIT[verdict], run
 
 
 def cmd_work(a):
@@ -432,10 +463,10 @@ def cmd_work(a):
         return EXIT["STOPPED"] if why == "stopped" else 0
 
 
-def cmd_hold(a):
+def cmd_unit(a):
     words = a.words[1:] if a.words[:1] == ["--"] else a.words
     if words[:1] not in (["run"], ["check"]) or "--post" in words:
-        raise PipeError("pipe hold --post DIR --unit NAME -- run TARGET ... (or check ...): it adds --post itself")
+        raise PipeError("pipe unit --post DIR --unit NAME -- run TARGET ... (or check ...): it adds --post itself")
     tree = keys.Tree.of(".", tempfile.mkdtemp(prefix="pipe-tree-"))
     tree.close()
     if tree.dirty:
@@ -480,9 +511,13 @@ def damage(store):
 
 
 def cmd_status(a):
+    if publish.is_version(a.run):
+        return publish.status(a)
     run = runs_.Runs(places()[1]).find(a.run)
     if a.json:
         print(json.dumps(report.state(run), ensure_ascii=False, indent=1))
+    elif a.checks:
+        print("\n".join(report.check_lines(run)))
     else:
         print(report.status(run))
     return 0
@@ -530,6 +565,8 @@ def cmd_log(a):
 
 
 def cmd_accept(a):
+    if a.release:
+        return publish.accept(sys.modules[__name__], a)
     run = runs_.Runs(places()[1]).find(a.run)
     said = run.accept(a.step, a.reason.strip(), a.by)
     print(f"accepted: {a.step} in run {run.name}, by {said['by']}: {said['reason']}\nthe same pipe run command again goes on with it")
@@ -542,7 +579,7 @@ def say(text):
 
 def main():
     if sys.argv[1:2] and sys.argv[1] in LATER:
-        print(f"pipe {sys.argv[1]}: not built yet. Built: plan, run, check, fix, status, why, log, accept, work, hold, talk", file=sys.stderr)
+        print(f"pipe {sys.argv[1]}: not built yet. Built: plan, run, check, fix, status, why, log, accept, go, undo, hold, prove, work, unit, talk", file=sys.stderr)
         return EXIT["BROKEN"]
     a = arguments(sys.argv[1:])
     if a.command in ("run", "check", "fix") and a.post:
@@ -565,7 +602,10 @@ def answered(a):
 def command(a, tell=lambda text: None):
     try:
         return {"plan": cmd_plan, "run": cmd_run, "check": cmd_check, "fix": cmd_fix, "status": cmd_status, "why": cmd_why, "log": cmd_log,
-                "accept": cmd_accept, "work": cmd_work, "hold": cmd_hold, "talk": cmd_talk}[a.command](a)
+                "accept": cmd_accept,
+                "go": lambda a: publish.go(sys.modules[__name__], a), "undo": lambda a: publish.undo(sys.modules[__name__], a),
+                "hold": publish.hold, "prove": lambda a: publish.prove(sys.modules[__name__], a),
+                "work": cmd_work, "unit": cmd_unit, "talk": cmd_talk}[a.command](a)
     except PipeError as e:
         print(f"pipe: {e}", file=sys.stderr)
         tell(str(e))

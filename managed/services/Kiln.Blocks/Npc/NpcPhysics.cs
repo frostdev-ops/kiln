@@ -2,6 +2,7 @@
 // Cloth and bone chains on a body's model (docs/kiln/modding/npc-blocks.md#model-physics): the records, the checks a body's are given
 // at Define, the spec hash the cook writes into <stem>.model.json (tools/modelcook/cook/physics.py spec_bytes, byte for byte), and the warning a
 // mod gets while the cook features that write them wait for their game test. Nothing here cooks: a body asks for what its build cooked.
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
@@ -87,6 +88,39 @@ public sealed record ModelChainBlock
     /// <see cref="ClothSphereBlock"/> on a joint of the skeleton (the game reads no capsule for a chain). Up to 4 work; above that the game uses
     /// none of them, and the cook warns. Since 0.2.0-dev.33.28.</summary>
     public IReadOnlyList<ClothColliderBlock> Colliders { get; init; } = [];
+    /// <summary>How much of the game's gravity pulls the chain, 0 (it floats) to 2.55; the game keeps hundredths. Null: 1. Since
+    /// 0.2.0-dev.33.34, not yet seen in a real game.</summary>
+    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    public double? GravityScale { get; init; }
+    /// <summary>How far a joint may bend away from its rest, in degrees from 0 to 180, the same at every joint. Null: no limit. Since
+    /// 0.2.0-dev.33.34, not yet seen in a real game.</summary>
+    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    public double? AngleLimit { get; init; }
+    /// <summary>How far a joint may move from where the animated pose has it, in metres: one value per joint after the root, up to 7, the
+    /// last standing for those after it (in blocks/*.json also a single number). Null: 1, 2, 3, 3, 3, 3, 3. Since 0.2.0-dev.33.34, not
+    /// yet seen in a real game.</summary>
+    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    [JsonConverter(typeof(NumberOrListConverter))]
+    public IReadOnlyList<double>? Reach { get; init; }
+    /// <summary>How much of the body's own motion the joints take over, 0 to 2. Null: 0.2. Since 0.2.0-dev.33.34, not yet seen in a real
+    /// game.</summary>
+    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    public double? Inertia { get; init; }
+}
+
+/// <summary>A list of numbers that blocks/*.json may also write as one number.</summary>
+internal sealed class NumberOrListConverter : JsonConverter<IReadOnlyList<double>>
+{
+    public override IReadOnlyList<double> Read(ref System.Text.Json.Utf8JsonReader reader, Type type, System.Text.Json.JsonSerializerOptions options) =>
+        reader.TokenType == System.Text.Json.JsonTokenType.Number ? [reader.GetDouble()]
+            : System.Text.Json.JsonSerializer.Deserialize<double[]>(ref reader, options)!;
+
+    public override void Write(System.Text.Json.Utf8JsonWriter writer, IReadOnlyList<double> value, System.Text.Json.JsonSerializerOptions options)
+    {
+        writer.WriteStartArray();
+        foreach (var v in value) writer.WriteNumberValue(v);
+        writer.WriteEndArray();
+    }
 }
 
 internal static class NpcPhysics
@@ -95,6 +129,9 @@ internal static class NpcPhysics
     private const int MaxClothMeshes = 255, MaxParticles = 65535, MaxColliders = 255;  // field widths: what the game only ignores is written, and the cook says so
     private const double MaxParticleRadiusM = 65.535;  // ChainConfig2.particleRadius is u16 millimetres (max 65535 mm)
     private const double Weld = 1e-6;
+    // what ChainConfig2's fields hold (tools/modelcook/cook/physics.py)
+    private const double MaxGravityScale = 2.55, MaxInertia = 2;
+    private const int ReachLinks = 7;
     private const string Spec = "kiln-physics-1;";
 
     /// <summary>Whether a capability is held until its game test (a test sets its own).</summary>
@@ -230,7 +267,25 @@ internal static class NpcPhysics
                 CheckSphere(ctx, s, cw);
                 if (s.Joint is null) throw new BlockError(ctx.Block, $"{cw}.joint", "the joint it follows: a model with chains has a skeleton");
             }
+            CheckTuning(ctx, c, at);
         }
+    }
+
+    /// <summary>The four optional fields of a chain: what its cooked fields can't hold is refused.</summary>
+    internal static void CheckTuning(BlockContext ctx, ModelChainBlock c, string at)
+    {
+        Held(ctx, c.GravityScale, MaxGravityScale, $"{at}.gravityScale", "the game keeps it as a byte of hundredths");
+        Held(ctx, c.AngleLimit, 180, $"{at}.angleLimit", "degrees a joint may bend away from its rest");
+        Held(ctx, c.Inertia, MaxInertia, $"{at}.inertia", "how much of the body's own motion the joints take over");
+        if (c.Reach is not { } reach) return;
+        if (reach.Count is < 1 or > ReachLinks)
+            throw new BlockError(ctx.Block, $"{at}.reach", $"{reach.Count} values: one number, or a list of 1 to {ReachLinks} (one per joint after the root)");
+        for (var i = 0; i < reach.Count; i++) Float32(ctx, reach[i], $"{at}.reach[{i}]", nonneg: true);
+    }
+
+    private static void Held(BlockContext ctx, double? v, double hi, string field, string why)
+    {
+        if (v is { } x && !(x >= 0 && x <= hi)) throw new BlockError(ctx.Block, field, $"{N(x)} is outside [0, {N(hi)}]: {why}");
     }
 
     private static void CheckSphere(BlockContext ctx, ClothSphereBlock s, string at)
@@ -318,24 +373,45 @@ internal static class NpcPhysics
         }
         w.End();
         w.List(chains.Count);
-        foreach (var c in chains)
+        foreach (var c in chains) ChainSpec(w, c);
+        w.End();
+        w.End();
+        return w.Bytes();
+    }
+
+    private static void ChainSpec(SpecWriter w, ModelChainBlock c)
+    {
+        var spheres = c.Colliders ?? [];
+        var tuning = new (string Name, IReadOnlyList<double>? Values, bool IsList)[]
         {
-            var spheres = c.Colliders ?? [];
-            w.List(spheres.Count > 0 ? 8 : 7); // a chain without any is written as before there were any
-            w.Str(c.RootJoint); w.Str(c.TipJoint);
-            w.Double(c.ParticleMassKg); w.Double(c.Damping); w.Double(c.Stiffness); w.Double(c.BendStiffness); w.Double(c.ParticleRadius);
-            if (spheres.Count > 0)
+            ("gravityScale", c.GravityScale is { } g ? [g] : null, false), ("angleLimit", c.AngleLimit is { } a ? [a] : null, false),
+            ("reach", c.Reach, true), ("inertia", c.Inertia is { } i ? [i] : null, false),
+        }.Where(t => t.Values != null).ToArray();
+        // a chain without any of them, spheres or the four fields, is written as before there were any
+        w.List(tuning.Length > 0 ? 9 : spheres.Count > 0 ? 8 : 7);
+        w.Str(c.RootJoint); w.Str(c.TipJoint);
+        w.Double(c.ParticleMassKg); w.Double(c.Damping); w.Double(c.Stiffness); w.Double(c.BendStiffness); w.Double(c.ParticleRadius);
+        if (tuning.Length > 0 || spheres.Count > 0)
+        {
+            w.List(spheres.Count);
+            foreach (var x in spheres)
+                if (x is ClothSphereBlock s) { w.List(5); SphereFields(w, s); w.End(); }
+            w.End();
+        }
+        if (tuning.Length > 0)
+        {
+            w.List(tuning.Length);
+            foreach (var (name, values, isList) in tuning)
             {
-                w.List(spheres.Count);
-                foreach (var x in spheres)
-                    if (x is ClothSphereBlock s) { w.List(5); SphereFields(w, s); w.End(); }
+                w.List(2); w.Str(name);
+                if (isList) w.List(values!.Count);
+                foreach (var v in values!) w.Double(v);
+                if (isList) w.End();
                 w.End();
             }
             w.End();
         }
         w.End();
-        w.End();
-        return w.Bytes();
     }
 
     /// <summary>sha256 of <see cref="SpecBytes"/>, lower-case hex: what the cook writes into <c>&lt;stem&gt;.model.json</c> as <c>physics.spec</c>.</summary>

@@ -199,6 +199,14 @@ internal static partial class KilnApis
         "M:Kiln.Blocks.Define(System.String,Kiln.BuildingMaterialPoolBlock,Kiln.DefinitionRegistrationOptions)", // Blocks.Define(string, BuildingMaterialPoolBlock, DefinitionRegistrationOptions): Game.AssertTickThread
         "M:Kiln.Blocks.Define(System.String,Kiln.VfxBlock,Kiln.DefinitionRegistrationOptions)", // Blocks.Define(string, VfxBlock, DefinitionRegistrationOptions): Services.RequireTickThread
         "M:Kiln.Blocks.UseGroundAim(System.String)", // Blocks.UseGroundAim(string): Services.RequireTickThread
+        "M:Kiln.BodyPlaces.Clear(Kiln.EntityId,Kiln.BodyPlaceRef)", // BodyPlaces.Clear(EntityId, BodyPlaceRef): via AppearanceRuntime.SetPlace(EntityId, string, PlacedPart?, string)
+        "M:Kiln.BodyPlaces.ClearAll(Kiln.EntityId)", // BodyPlaces.ClearAll(EntityId): via AppearanceRuntime.ClearPlacesOf(EntityId, string)
+        "M:Kiln.BodyPlaces.Of(Kiln.EntityId)", // BodyPlaces.Of(EntityId): via AppearanceRuntime.Of(EntityId)
+        "M:Kiln.BodyPlaces.Set(Kiln.EntityId,Kiln.BodyPlaceRef,Kiln.LookItemRef,Kiln.PartColors)", // BodyPlaces.Set(EntityId, BodyPlaceRef, LookItemRef, PartColors?): via AppearanceRuntime.SetPlace(EntityId, string, PlacedPart?, string)
+        "M:Kiln.BodyPlaces.Set(Kiln.EntityId,Kiln.BodyPlaceRef,System.String,Kiln.PartColors)", // BodyPlaces.Set(EntityId, BodyPlaceRef, string, PartColors?): via BodyPlaces.Set(EntityId, BodyPlaceRef, LookItemRef, PartColors?)
+        "M:Kiln.BodyRegions.HiddenOn(Kiln.EntityId)", // BodyRegions.HiddenOn(EntityId): via AppearanceRuntime.HiddenOn(EntityId)
+        "M:Kiln.BodyRegions.Hide(Kiln.EntityId,Kiln.BodyRegionRef)", // BodyRegions.Hide(EntityId, BodyRegionRef): via AppearanceRuntime.SetRegion(EntityId, string, bool, string)
+        "M:Kiln.BodyRegions.Show(Kiln.EntityId,Kiln.BodyRegionRef)", // BodyRegions.Show(EntityId, BodyRegionRef): via AppearanceRuntime.SetRegion(EntityId, string, bool, string)
         "M:Kiln.Boss.KilledBy(Kiln.Player)", // Boss.KilledBy(Player): via ProgressFact.Holds(EntityId)
         "M:Kiln.Boss.get_Killed", // Boss.Killed.get: via ProgressFact.Holds(EntityId)
         "M:Kiln.Build.Add(Kiln.BuildShape,System.Byte,Kiln.BuildOptions)", // Build.Add(BuildShape, byte, BuildOptions?): via Build.RunShape(ShapeOp, BuildShape, byte, byte, double, float, int, BuildOptions?)
@@ -276,6 +284,9 @@ internal static partial class KilnApis
         "M:Kiln.CharacterBody.Of(Kiln.EntityId)", // CharacterBody.Of(EntityId): via Appearance.Of(EntityId)
         "M:Kiln.CharacterBody.Reset(Kiln.EntityId)", // CharacterBody.Reset(EntityId): via CharacterBody.Set(EntityId, BodyShape)
         "M:Kiln.CharacterBody.Set(Kiln.EntityId,Kiln.BodyShape)", // CharacterBody.Set(EntityId, BodyShape): via AppearanceRuntime.SetShape(EntityId, BodyShape)
+        "M:Kiln.CharacterBones.Play(Kiln.EntityId,System.String,Kiln.BonePlayOptions)", // CharacterBones.Play(EntityId, string, BonePlayOptions?): via CharacterBones.RequireServer(string)
+        "M:Kiln.CharacterBones.SetPlace(Kiln.EntityId,System.String,System.Single)", // CharacterBones.SetPlace(EntityId, string, float): via CharacterBones.RequireServer(string)
+        "M:Kiln.CharacterBones.Stop(Kiln.EntityId,System.String,System.Nullable{System.Single})", // CharacterBones.Stop(EntityId, string, float?): via CharacterBones.RequireServer(string)
         "M:Kiln.CharacterData.Carried.Contains(Kiln.CharacterKey,System.String)", // CharacterData.Carried.Contains(CharacterKey, string): via CharacterStore.Contains(string, CharacterKey, string, string)
         "M:Kiln.CharacterData.Carried.Get``1(Kiln.CharacterKey,System.String)", // CharacterData.Carried.Get<T>(CharacterKey, string): via CharacterStore.Get<T>(string, CharacterKey, string, string)
         "M:Kiln.CharacterData.Carried.Get``1(Kiln.EntityId,System.String)", // CharacterData.Carried.Get<T>(EntityId, string): via CharacterData.Carried.Get<T>(CharacterKey, string)
@@ -1196,6 +1207,7 @@ internal static partial class KilnApis
         "M:Kiln.Terrain.Forget(System.String,System.Boolean)", // Terrain.Forget(string, bool): Services.RequireTickThread
         "M:Kiln.Terrain.Inspect(Kiln.TerrainPatch,Kiln.TerrainApplyOptions)", // Terrain.Inspect(TerrainPatch, TerrainApplyOptions?): via Terrain.Begin(TerrainPatch, TerrainApplyOptions?, string, string)
         "M:Kiln.Terrain.get_Applied", // Terrain.Applied.get: Services.RequireTickThread
+        "M:Kiln.Time.KilnWindAt(Kiln.WorldPosition)", // Time.KilnWindAt(WorldPosition): Services.RequireTickThread
         "M:Kiln.Time.ReleaseWeather(System.Nullable{System.Int32},System.Boolean)", // Time.ReleaseWeather(int?, bool): Services.RequireTickThread
         "M:Kiln.Time.ResetWeather", // Time.ResetWeather(): Services.RequireTickThread
         "M:Kiln.Time.Set(System.Double,Kiln.TimeSetMode)", // Time.Set(double, TimeSetMode): Services.RequireTickThread
@@ -1205,6 +1217,7 @@ internal static partial class KilnApis
         "M:Kiln.Time.SetSpeed(System.Nullable{System.Double})", // Time.SetSpeed(double?): Services.RequireTickThread
         "M:Kiln.Time.SetWeather(Kiln.WeatherPhenomenon,System.Nullable{System.TimeSpan})", // Time.SetWeather(WeatherPhenomenon, TimeSpan?): Services.RequireTickThread
         "M:Kiln.Time.SetWeather(System.String,System.Nullable{System.TimeSpan},System.Nullable{System.Int32})", // Time.SetWeather(string, TimeSpan?, int?): Services.RequireTickThread
+        "M:Kiln.Time.WeatherAt(Kiln.WorldPosition)", // Time.WeatherAt(WorldPosition): Services.RequireTickThread
         "M:Kiln.Time.get_Weather", // Time.Weather.get: Services.RequireTickThread
         "M:Kiln.Time.get_WeatherPhenomena", // Time.WeatherPhenomena.get: Services.RequireTickThread
         "M:Kiln.Time.set_OfDay(System.Double)", // Time.OfDay.set: via Time.Set(double, TimeSetMode)
@@ -1478,6 +1491,7 @@ internal static partial class KilnApis
         "P:Kiln.Time.Available=kiln.time", // T != null: Services.Get("kiln.time")
         "P:Kiln.Time.CanSetSpeed=kiln.time", // via Kiln.Time.HasScale
         "P:Kiln.Time.WeatherChoiceAvailable=kiln.time,time.weather_choose", // T3 != null: Services.Get("kiln.time"); Is("time.weather_choose")
+        "P:Kiln.Time.WindAvailable=kiln.wind,time.wind", // [CapabilityGuard("time.wind")]; W != null: Services.Get("kiln.wind")
         "P:Kiln.ToolInput.Available=ui.tool_input", // [CapabilityGuard("ui.tool_input")]
         "P:Kiln.ToolInput.HotbarAvailable=client.actionbar_hold,ui.tool_input", // [CapabilityGuard("client.actionbar_hold")]; via Kiln.ToolInput.Available
         "P:Kiln.ToolMaterials.Available=tools.material_snapshot", // Is("tools.material_snapshot")

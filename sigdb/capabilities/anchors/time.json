@@ -89,6 +89,29 @@
     ],
     "native/services/time/time.cpp#weather_layout_ok": [
       "return o.phenomenon_stride"
+    ],
+    "native/services/time/wind.cpp#kTable": [
+      "const KilnWindApi kTable"
+    ],
+    "native/services/time/wind.cpp#on_layers_after": [
+      "void on_layers_after"
+    ],
+    "native/services/time/wind.cpp#sample_at": [
+      "KilnResult sample_at"
+    ],
+    "native/services/time/wind.cpp#start": [
+      "void start(const KilnApi",
+      "auto sub = gf::time::",
+      "if (api->register_service"
+    ],
+    "native/services/time/wind_core.h#kPageCount": [
+      "constexpr int64_t kPageCount"
+    ],
+    "native/services/time/wind_core.h#kPageStride": [
+      "constexpr int64_t kPageStride"
+    ],
+    "native/services/time/wind_core.h#read_cloud": [
+      "inline bool read_cloud"
     ]
   }
 }

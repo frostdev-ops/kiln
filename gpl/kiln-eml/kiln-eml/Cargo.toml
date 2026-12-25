@@ -35,6 +35,8 @@ png = "0.17.16"
 anyhow.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+# boot_files: its own bounded reads of the resource stream's chunks (the same crate and version as kfc-base's)
+zstd = "0.13.3"
 # kiln_mode: the launch plan is used only when its SHA-256 is kiln.launch's (already in the graph via mod-loader-lua)
 sha2 = "0.10"
 camino.workspace = true

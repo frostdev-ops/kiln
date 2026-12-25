@@ -356,12 +356,19 @@ export function editorMockHandlers(reject: Reject, gameRunning: () => boolean): 
       const old = (sidecar.mods?.["kiln-looks"]?.look ?? null) as Record<string, unknown> | null;
       const look = r.look ? JSON.parse(r.look) as Record<string, unknown> : null;
       // as kiln_manage::saves::editor_look (LookLayer::check_new, build_sidecar): member names in any case; a new or changed
-      // body size is in range, a new part names a slot Kiln has; a member this launcher doesn't know (a newer Kiln's) stays
+      // body size is in range, a new part names a slot Kiln has, a new place is a mod's ("mod:place") with a part and
+      // 0xRRGGBB colours; a member this launcher doesn't know (a newer Kiln's) stays
       // as it is, and then the known fields change in place (a new one added after it)
       const pick = (o: Record<string, unknown> | null, k: string) => (o ? Object.entries(o).find(([n]) => n.toLowerCase() === k.toLowerCase())?.[1] : undefined);
       const isParts = (k: string) => k.toLowerCase() === "parts", isShape = (k: string) => k.toLowerCase() === "shape";
+      const isPlaces = (k: string) => k.toLowerCase() === "places";
       const FIELDS = ["body", "preset", "voice", "hair", "beard", "haircolor", "beardcolor", "skin", "eyebrows", "eyes"];
-      const known = (k: string) => isParts(k) || isShape(k) || FIELDS.includes(k.toLowerCase());
+      const known = (k: string) => isParts(k) || isShape(k) || isPlaces(k) || FIELDS.includes(k.toLowerCase());
+      const places = pick(look, "places") as Record<string, { part?: number; colors?: (number | null)[] }> | undefined;
+      for (const [name, place] of Object.entries(places ?? {})) {
+        if (JSON.stringify(place) === JSON.stringify((pick(old, "places") as Record<string, unknown> | undefined)?.[name])) continue;
+        if (!/^[^:]+:.+$/.test(name) || !place.part || place.colors?.some((c) => c != null && c > 0xffffff)) reject("invalid_argument", `invalid place ${name}`);
+      }
       const partsOf = (o: Record<string, unknown> | null) => Object.entries((pick(o, "parts") ?? {}) as Record<string, unknown>);
       const SLOTS = ["head", "eyebrow", "neck", "collar", "chest", "waist", "crotch", "upperarms", "lowerarms", "hands", "upperlegs", "lowerlegs", "feet"];
       const shape = pick(look, "shape") as Record<string, unknown> | null | undefined;
@@ -383,6 +390,7 @@ export function editorMockHandlers(reject: Reject, gameRunning: () => boolean): 
             if (!known(k)) next[k] = v;
             else if (isParts(k)) { if (partsOf(look).length) next[k] = Object.fromEntries(partsOf(look)); }
             else if (isShape(k)) { if (shape) next[k] = shape; }
+            else if (isPlaces(k)) { if (places) next[k] = places; }
             else next[k] = pick(look, k) ?? (k.toLowerCase() === "body" ? null : 0);
           }
           for (const [k, v] of Object.entries(look ?? {})) if (pick(next, k) === undefined && v != null && v !== 0) next[k] = v;

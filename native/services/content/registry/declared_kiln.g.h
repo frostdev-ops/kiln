@@ -7,6 +7,64 @@
 namespace kc::registry::declared {
 
 inline constexpr std::pair<const char*, const char*> kKilnDeclared[] = {
+    {"bodyPlaces", R"KILN({
+  "registrySchema": 1,
+  "registry": "kiln:bodyPlaces",
+  "declaredBy": "kiln",
+  "typeName": "KilnBodyPlace",
+  "version": "0.1.0",
+  "stability": "experimental",
+  "experimentalId": "KILNX031",
+  "backend": "binder",
+  "doc": "Where a character can wear a part: the game's 15 body slots (game:<slot>) and every place a loaded mod makes (<mod>:<place>, a bodyPlaces block). Read-only: a place is its mod's definition. BodyPlaces.All lists the mods' places with their names.",
+  "ids": {
+    "game": "game:<slot>: the BodyPartSlot's name in lower case (game:head, game:upperarms)",
+    "mod": "<mod>:<place>",
+    "rule": "A place's full name, as saved looks have it, in lower case."
+  },
+  "entry": {
+    "add": false,
+    "remove": false
+  },
+  "raw": "refused",
+  "applies": "now",
+  "fields": {
+    "game": {
+      "type": "bool",
+      "default": false,
+      "readOnly": true,
+      "doc": "One of the game's own body slots.",
+      "joinedClient": "serverOnly"
+    },
+    "parts": {
+      "type": "int",
+      "min": 0,
+      "max": 65535,
+      "default": 0,
+      "readOnly": true,
+      "doc": "How many mod body parts go in a mod's place. 0 for the game's slots, which this registry does not count.",
+      "joinedClient": "serverOnly"
+    }
+  },
+  "entries": {
+    "game:head": {"game": true},
+    "game:hair": {"game": true},
+    "game:eyebrow": {"game": true},
+    "game:beard": {"game": true},
+    "game:neck": {"game": true},
+    "game:collar": {"game": true},
+    "game:chest": {"game": true},
+    "game:waist": {"game": true},
+    "game:crotch": {"game": true},
+    "game:upperarms": {"game": true},
+    "game:lowerarms": {"game": true},
+    "game:hands": {"game": true},
+    "game:upperlegs": {"game": true},
+    "game:lowerlegs": {"game": true},
+    "game:feet": {"game": true}
+  }
+}
+)KILN"},
     {"clearance", R"KILN({
   "registrySchema": 1,
   "registry": "kiln:clearance",

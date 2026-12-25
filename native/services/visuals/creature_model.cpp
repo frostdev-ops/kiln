@@ -655,7 +655,7 @@ void creatures_init(const KilnApi* api, KilnOwner owner, CurrentEntity current) 
 }
 
 KilnResult creatures_register(const KilnApi* api, KilnOwner owner) {
-    return api->register_service(owner, ks(KILN_CREATURE_MODEL_SERVICE), &kWhy);
+    return api->register_service(owner, KilnStr{KILN_CREATURE_MODEL_SERVICE, sizeof(KILN_CREATURE_MODEL_SERVICE) - 1}, &kWhy);
 }
 
 void creatures_ready(const KilnCapsApi* caps) {

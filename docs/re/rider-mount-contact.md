@@ -17,12 +17,35 @@ Each pair carries the seat's height above the mount's origin: the attachment's o
 out again for every step, so a `Move` changes it. A seat on an animation point has none, because the offset does not give
 it, nor has one on a mount whose scale cannot be read.
 
-A seat is **low** when it is less than 0.1 m above the top of the mount's collision shape, `max(height,
-maxStepHeightVoxels + 0.25)`. The shape builder (`S 0x3b110` on 27410843) starts the shape a step height above the feet
-and gives the part above it at least 0.25 m; the movement step reads no transform scale. Kiln reads the two numbers at
-the step's entry, from the `MovementColliderConfig` the step was handed (its fifth argument is `{Locomotion*,
-MovementColliderConfig*}`), after every other hook there: `kiln.visuals` gives a body that a mod resized its own config,
-and that shape is the one the game then moves. A seat without a height, or a config that cannot be read, is not low.
+A seat is **low** when it is less than 0.1 m above the top of the mount's collision shape, `max(height, step + 0.25)`.
+The shape builder (`S 0x3b110` on 27410843) starts the shape a step height above the feet and gives the part above it at
+least 0.25 m; the movement step reads no transform scale. The step height is `maxStepHeightVoxels`, or in soft ground
+`ServerSubmerge.submergeDepth` + 0.1 when that is more (counted since 0.2.0-dev.33.34): the game lifts the walking shape
+out of tar by it ([flight-body.md](flight-body.md), "The shape"), so a seat that is high on firm ground is reached by
+the shape further in. With height 1.0 and step height 0.85 the top is 1.10 m on firm ground and the depth + 0.35 in soft
+ground: a seat at 1.30 m is low from 0.85 m of depth on, and the shape reaches it at 0.95 m.
+
+Kiln reads all of it at the step's entry. Height and step height come from the `MovementColliderConfig` the step was
+handed (its fifth argument is `{Locomotion*, MovementColliderConfig*}`), after every other hook there: `kiln.visuals`
+gives a body that a mod resized its own config, and that shape is the one the game then moves. The depth is the
+mount's, the body whose step it is; the rider's plays no part. Its `ServerSubmerge` lies in the iterator's Actor slot +
+`world/resolve.submerge` (0x48 on every server and client binary), captured where the step hands that address to the
+shape builders (`S 0x3b290` and `S 0x3b090`). `server_submerge` (`S 0x91600`), which writes the component, passes its own
+to the same two. It doesn't run while the movement step does, so Kiln and the shape read one number. In water and in the
+air the game mostly keeps it at 0; Kiln needs no rule of its own for them.
+
+A seat without a height, or a config that cannot be read, is not low. A depth that cannot be read (no component, a game
+version without `world/resolve.submerge`, a value that is no number) counts as firm ground.
+
+Nothing is carried from step to step: each step is judged by the depth it moves with, so a depth that wavers around the
+limit takes the rider out of the mount's queries and puts them back as it goes. That doesn't move the rider, whose place
+comes from the seat. At the switching depth the top of the shape is still 0.1 m under the seat.
+
+How far ahead of the mount's middle the rider sits is not part of the rule. In a lab on a real server a mount with its
+seat 1.298 m up and 0.72 m ahead was pushed backwards, at 0.5 to 1.1 m/s, from about 0.95 m of tar on; with the seat at
+1.178 m it went forwards at every depth down to 1.76 m. Two mounts with seats 0.08 and 0.23 m ahead went forwards
+although the lifted shape reached their seats too. Leaving a rider out of their own mount's queries takes nothing from
+those, so every reached seat is left out. Counting the depth has not yet been seen in a real game.
 
 ## The push
 
@@ -65,6 +88,6 @@ which runs after a sweep has already hit something. None of them goes through th
 
 ## Builds
 
-All three places are found once on every server and client binary Kiln has a record for
-(`native/services/world/tests/rider_mount_contact_sigdb_test.py`). Servers 26430253 and clients 26430625 keep the hit
+All three places are found once on every server and client binary Kiln has a record for, and
+`world/resolve.submerge` is 0x48 on all of them (`native/services/world/tests/rider_mount_contact_sigdb_test.py`). Servers 26430253 and clients 26430625 keep the hit
 count in other registers and have a second pattern for the sweep; riding is not qualified there.

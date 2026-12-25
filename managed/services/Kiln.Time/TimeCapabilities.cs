@@ -19,11 +19,15 @@ internal static unsafe class TimeCaps
     public static readonly string[] Features =
         ["time.read", "time.scale", "time.set", "time.sync_probe", "time.weather", "time.weather_choose"];
 
+    /// <summary>The service of its own behind <c>time.wind</c> (<see cref="Time.WindAvailable"/>).</summary>
+    public const string WindService = "kiln.wind";
+
     internal static readonly ServiceCapRows Rows = new(Service, Report, everySteps: 25, refreshOnlyWithService: true);
 
     private static void Report()
     {
         if (!Time.Available) ServiceCaps.LowerFeatures(Service, Features);
+        ServiceCaps.LowerFeatures(WindService, Time.WindCapability);  // nothing while its table is there
         if (Time.CanSetSpeed)
             ServiceCaps.Session(Speed, Time.ServerClock,
                 "the speed is held on the server world's clock, there once a server world runs", Service, "time.scale");

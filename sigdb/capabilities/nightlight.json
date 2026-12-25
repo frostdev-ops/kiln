@@ -1,0 +1,192 @@
+{
+  "format": 1,
+  "area": "nightlight",
+  "capabilities": {
+    "kiln.nightlight": {
+      "kind": "service",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.nightlight",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "kiln.hooks",
+          "render.night_light",
+          "render.night_fog_glow"
+        ]
+      },
+      "writes": [
+        {
+          "what": "the night drawn from the next picture on (the values the hooks of render.night_light and render.night_fog_glow read)",
+          "via": [],
+          "constants": [],
+          "at": "native/services/nightlight/nightlight.cpp#kTable"
+        }
+      ],
+      "api": [
+        "ClientNightLight",
+        "NightLight"
+      ],
+      "evidence": [
+        "native/core/abi/services/kiln_nightlight.h#KILN_NIGHTLIGHT_SERVICE",
+        "native/services/nightlight/nightlight.cpp#kiln_plugin_main"
+      ],
+      "confidence": "guess",
+      "note": "read from the game client's code, not yet seen in a real game; the service is there also where its levers are off (status.reason says why)"
+    },
+    "nightlight.relay": {
+      "kind": "managed-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "managed",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "kiln.net"
+        ]
+      },
+      "evidence": [
+        "managed/services/Kiln.Vfx/VfxCapabilities.cs#VfxCaps.NightLightRelayRow"
+      ],
+      "confidence": "guess",
+      "note": "the server's night light holds sent over Kiln's channel; a client draws them with render.night_light"
+    },
+    "render.night_light": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.nightlight",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "kiln.hooks"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "night/client.LightDone",
+          "mode": "steer",
+          "at": "native/services/nightlight/nightlight.cpp#kSites"
+        },
+        {
+          "symbol": "night/client.SkyLightDone",
+          "mode": "steer",
+          "at": "native/services/nightlight/nightlight.cpp#kSites"
+        },
+        {
+          "symbol": "night/client.EyeHistogram",
+          "mode": "steer",
+          "at": "native/services/nightlight/nightlight.cpp#kSites"
+        },
+        {
+          "symbol": "night/client.EyeDone",
+          "mode": "steer",
+          "at": "native/services/nightlight/nightlight.cpp#kSites"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the moon's light in the light function's output block (ground, clouds and sky colours), at night",
+          "via": [
+            "night/client.LightDone"
+          ],
+          "constants": [
+            "night/light.active",
+            "night/light.clouds",
+            "night/light.moon"
+          ],
+          "at": "native/services/nightlight/night.h#on_light"
+        },
+        {
+          "what": "the sky light in the light factors of the same picture",
+          "via": [
+            "night/client.SkyLightDone"
+          ],
+          "constants": [
+            "night/factors.sky"
+          ],
+          "at": "native/services/nightlight/night.h#on_sky"
+        },
+        {
+          "what": "the black bin of the automatic exposure's histogram",
+          "via": [
+            "night/client.EyeHistogram"
+          ],
+          "constants": [
+            "night/eye.bins"
+          ],
+          "at": "native/services/nightlight/night.h#on_eye_histogram"
+        },
+        {
+          "what": "the exposure the automatic exposure chose, limited, and its inverse",
+          "via": [
+            "night/client.EyeDone"
+          ],
+          "constants": [
+            "night/eye.main",
+            "night/eye.second",
+            "night/eye.inverse"
+          ],
+          "at": "native/services/nightlight/night.h#on_eye_done"
+        }
+      ],
+      "api": [
+        "ClientNightLight.Hold",
+        "NightLight.Hold"
+      ],
+      "evidence": [
+        "native/services/nightlight/night.h#on_light",
+        "native/services/nightlight/night.h#on_eye_done",
+        "native/services/nightlight/nightlight.cpp#part"
+      ],
+      "confidence": "guess",
+      "note": "offsets read on the archived client builds from 26430625 to 27410447; on only where the running exe's build record qualifies render.night_light (KilnApi.feature(\"qualified/render.night_light\")); not yet seen in a real game"
+    },
+    "render.night_fog_glow": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.nightlight",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "kiln.hooks",
+          "render.night_light"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "night/client.FogGlowStored",
+          "mode": "steer",
+          "at": "native/services/nightlight/nightlight.cpp#kFogSite"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the fog object's own light, scaled after the fog update stored it",
+          "via": [
+            "night/client.FogGlowStored"
+          ],
+          "constants": [
+            "night/fog.glow"
+          ],
+          "at": "native/services/nightlight/night.h#on_fog_glow"
+        }
+      ],
+      "api": [
+        "NightLightOptions.FogGlow"
+      ],
+      "evidence": [
+        "native/services/nightlight/night.h#on_fog_glow",
+        "native/services/nightlight/nightlight.cpp#part"
+      ],
+      "confidence": "guess",
+      "note": "on only where the running exe's build record qualifies render.night_fog_glow; not yet seen in a real game"
+    }
+  }
+}

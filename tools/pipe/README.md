@@ -3,20 +3,28 @@
 `pipe` runs a graph of steps on the machine it is started on. A step has declared inputs, a command, outputs and needs.
 Python 3.12, standard library only, Linux, git. No service, no database. This page is the contract that every script,
 catalogue file and later part of the pipeline builds on. Tests hold it: `pipe run pipe-tests`, or in `tools/pipe`:
-`python3 -m unittest tests.test_graph` (one file; without a file name: all).
+`python3 -m unittest tests.test_graph` (one file; without a file name: all). `pipe run pipe-kills` kills every publish step at every call to the outside, at 20 moments at least.
 
 ```
 pipe plan   TARGET              what would run and why, forecast, everything missing; builds and changes nothing
 pipe run    TARGET [--here] [--fresh] [--keep-going] [--only STEP]     the same command again resumes
 pipe check  [ID…] [--full|--release|--tier T] [--base COMMIT] [--plan]     without an ID: what your changes touch
 pipe fix    ID… [--patch FILE]  makes the generated files a check compares, in the working tree
-pipe status [RUN] [--json]      the answer in the first line; red steps, what runs, what waits
+pipe status [RUN] [--json]      the answer in the first line; red steps, what runs, what waits. --checks: only the line of every check
 pipe why    STEP [RUN]          key, inputs, and which input changed since the last result
 pipe log    STEP [RUN]
 pipe accept STEP --reason "…"   a person decides an UNSURE step of the last run
 
+pipe plan   release:VERSION     is the release's data in order? What would run
+pipe run    release:VERSION --input release=DIR --input image=DIR --input symbols=DIR     checks, receipt, everything before "go"
+pipe go     VERSION --receipt ID      publish it; the same command again goes on
+pipe undo   VERSION             take it back: the channel manifests first
+pipe hold   VERSION --reason "…" | --lift
+pipe status VERSION [--json]    how far a release is, what is open
+pipe prove  VERSION | RECEIPT.json [--input NAME=DIR]
+
 pipe work   TARGET --post DIR   take steps of a run whose engine is on another machine      (these three are started by the door,
-pipe hold   --post DIR --unit NAME -- run TARGET …   a run that outlives this connection     see "Several machines")
+pipe unit   --post DIR --unit NAME -- run TARGET … | check …   a run that outlives this connection     see "Several machines")
 pipe talk   DIR                 between a post box and the door
 ```
 A TARGET is a `[target.x]`, a step, or an entry with `discover` (all its steps). For all that start steps: `--input NAME=DIR` gives a folder outside
@@ -24,7 +32,7 @@ the repository, `--cores N` and `--ram-gb N` limit the engine, `--has TAG` says 
 share of the job it runs in: `PIPE_CORES`, else `CMAKE_BUILD_PARALLEL_LEVEL`, and never more than its control group allows; else the whole
 machine. `--anew STEP` takes that step's result from no store. `--ahead` leaves only what is built without version, commit and date: what can be
 made before the release's commit exists. `run --cold --post DIR` is the proof from nothing, `plan --machines N --json` the forecast for 1 to N
-machines. `lab`, `get`, `go`, `undo` and `prove` answer "not built yet" (exit 4).
+machines. `lab` and `get` answer "not built yet" (exit 4). Releases have their own part below: "A release".
 
 `pipe check` compares the working tree, new files included, with the commit where the branch left `origin/main` (else `main`, or
 `--base`). A check is touched when a file of its `src` differs or went, when its entry differs, or when something it depends on
@@ -82,17 +90,18 @@ Both tables take the same fields. An unknown field, table or option ends the com
 | Field | Meaning | If left out |
 |---|---|---|
 | `run` | script in the repository (executable file) and its arguments; `{name} {path} {dir} {shard}` with `discover` | must be there |
-| `why` | one line: what it makes or proves. For a check it is the text of its PASS/FAIL line | must be there |
+| `why` | one line: what it makes or proves. For a check it is the text of its PASS/FAIL line. `{NAME:x-*.zip}` = what the one `*` stands for in the one file of that input folder (a release's version, for example) | must be there |
 | `kind` | `build` `pack` `check` `lab` `effect` `fetch` | `check` in a `[check]` table, else must be there |
-| `src` | patterns of the files it reads. `*` stays inside a folder, `**` crosses folders, `!x` takes files out, `NAME:x` is a file of the input folder NAME. A pattern without a file is an error, also when `!` took its last one | `[]` |
+| `src` | patterns of the files it reads. `*` stays inside a folder, `**` crosses folders, `!x` takes files out, `NAME:x` is a file of the input folder NAME. `SUBMODULE.commit` is a file with the commit a submodule is pinned to. A pattern without a file is an error, also when `!` took its last one | `[]` |
 | `deps` | steps whose outputs it reads (an entry with `discover` = all its steps). `STEP:bin/{name}/**` takes only the outputs that match: only they are laid out and count in the key; a pattern without a file is `BROKEN` | `[]` |
 | `out` | patterns of the outputs it leaves in `$PIPE_OUT`. Others are refused, a pattern without a file is refused | `[]` |
-| `discover` | patterns; one step `ENTRY/NAME` per file found; finding none is an error. The file counts as read, also when a `!` pattern in `src` leaves out the others of its kind | |
+| `discover` | patterns; one step `ENTRY/NAME` per file found; finding none is an error; in an input folder, a pattern without a file is a step `ENTRY` that is `BROKEN`, also beside others that find some. The file counts as read, also when a `!` pattern in `src` leaves out the others of its kind | |
 | `name` | `stem` (file name without its ending) or `path` (all of it, `/` allowed) | `stem` |
 | `reads` | more patterns, or the name of a file beside the hit that holds `schema = 1` and `reads = […]`, and `deps = […]` if the hit needs more than the entry names | |
 | `split`, `shards` | `class` `file` or `spec` with `shards = 4`: four steps `ENTRY/NAME@1of4`… that run side by side, see "Shards". `project` and `none`: one step, `{shard}` is `all` | `none` |
 | `needs` | what the machine must offer: a program on PATH or a tag given with `--has`. `pc` only for `effect`. Name compilers and the like here if the step is not sealed: its key knows a program outside the system's packages only by this | `[]` |
 | `env` | names of environment values it may see; they are in the key | `[]` |
+| `private` | names of environment values it may see that no key, plan or journal shows; without them it is `INFRA`. Only for `check`, `lab`, `effect`: they always run | `[]` |
 | `stamp` | `true`: it sees version, commit and date. Only steps that `[settings] stamped` names | `false` |
 | `net`, `sha256` | `net = true` only for `fetch`, and each fetch names the SHA-256 of what it brings | `false` |
 | `verify` | reads the outside world back; every `effect` has one | |
@@ -108,7 +117,7 @@ Both tables take the same fields. An unknown field, table or option ends the com
 Other tables of `steps.toml`: `[settings]` with `unnamed_paths = "fail"|"off"` (a repository path that no step names makes
 `plan` fail), `stamped = [patterns of step names]` and `shared_caches = [names]`: caches that travel to other machines, only for those whose
 files are written once under a name that says what is in them (ccache, sccache); `[unused]` with `"pattern" = "why no step needs it"`;
-`[input.NAME] why = "…"`, a folder given with `--input`; `[target.NAME] why = "…"`, `steps = […]`.
+`[input.NAME] why = "…"`, a folder given with `--input`; `[target.NAME] why = "…"`, `steps = […]` (a target may also stand in `pipeline/checks/*.toml`, beside its steps).
 
 ### What a step sees
 
@@ -143,7 +152,8 @@ engine or one of the step's two watcher processes lives.
 `split = "class"` with `shards = 4` makes of each project the steps `ENTRY/NAME@1of4` to `@4of4`, and `ENTRY/NAME`, which starts nothing:
 the engine adds the shards up there. Every shard's script finds out all units (classes, files, specs) of the project and runs its
 own: `tools/pipe/shards.py {shard} "$PIPE_DEP/.times.json" <units` prints them (Python: `shards.pick`; both need `formats.py` beside it).
-`.times.json` holds the last known seconds of each unit, from the last green `ENTRY/NAME`; the times are in the shard's key.
+`.times.json` holds the last known seconds of each unit, from the last green `ENTRY/NAME` in the store of the machine with the engine; the times are in
+the shard's key, and go along when a helper takes the shard. A step with `class = "timing"` never goes to a helper.
 A shard reports `"tests":{"run":9,"skipped":0,"units":{"A":[3,1.2]},"whole":{"A":3,"B":6}}`: what it ran (cases, seconds) and all cases there are.
 `ENTRY/NAME` is `BROKEN` when a unit ran in no shard or in two, ran fewer cases than there are, or when two shards see another whole.
 
@@ -166,7 +176,8 @@ A dirty tree counts with its new files, as git sees them: `.gitignore` holds, an
 unseen). Files marked assume-unchanged or skip-worktree count. The bytes are the work tree's; where git changes them on checkout (`eol=crlf`,
 `ident`), that is part of the mode. Refused: git filters (LFS), and links that lead out of the repository or an input folder.
 A submodule is named by its own path without a pattern below it, and counts with its commit: all of its files are in the view. It must be checked
-out (else `INFRA`) and without changes (else `BROKEN`).
+out (else `INFRA`) and without changes (else `BROKEN`). A step that only wants to know the pinned commit names `PATH.commit` instead: a file that
+only steps see, with the commit and a line end; for it the submodule need not be here.
 
 ### A result: `rec/<step>/<key>.json` in the store
 ```json
@@ -194,7 +205,12 @@ The second run of a red step sees the whole repository. Green there and red agai
 input is missing in `src`: `BROKEN`. Green both times: `UNSURE`, and its `findings` name what was red the first time. Red again: `FAIL`.
 A red try is never forgotten: red and then `UNSURE` or `INFRA` is `FAIL`, and it counts after the run was stopped or killed too. A new run that
 is green where the last result for the same inputs was red is `PASS`, with "red before with the same inputs" among its findings and in `status`.
+What somebody accepted counts as passed; `status` lists it, and the check's PASS line names the step, the reason and the person.
 A red step whose name begins with `gate-` stops the run, unless `--keep-going`.
+
+`execute.Engine` takes three functions from the command that starts it. `before(step)` is asked right before each step; a text stops the run
+with it (`STOPPED`, the same command goes on later). `after(step, verdict)` is told how each step ended. `excuse(result, findings)`
+may answer a `FAIL` or `UNSURE` with `{reason, by}` that somebody wrote down before: it then counts as accepted, and every screen shows it.
 
 ### The store and a run
 ```
@@ -254,14 +270,21 @@ carries over any connection. The connection, the door and every helper may go aw
   key itself and refuses another one. Silent for 60 s (`PIPE_HELPER_SILENT_S`): given up, its steps run at home, which counts as no try.
   Without a word from the run for 300 s (`PIPE_HOME_SILENT_S`) it ends itself. A step whose machine or job is being ended under it gave no answer:
   it is not red. The folder of a killed helper goes when the next `pipe work` or
-  `pipe hold` starts on that machine; post boxes, checkouts and scratch folders of dead engines go after 14 days.
+  `pipe unit` starts on that machine; post boxes, checkouts and scratch folders of dead engines go after 14 days.
 - **Effects** run on the helper with `--kinds effect --has pc`. Until it is there they wait, at most two hours (`PIPE_PC_WAIT_S`); then `INFRA`, and the same
   command goes on later. If that machine is started anew in the middle of an effect, the effect is run again: **an effect must stand being
   repeated, and first read back what is there.** The same machine does a step only once at a time, and an effect that was green there not again,
   also when a run that was moved asks a second time.
-- **`pipe hold`** gives the engine a checkout and a systemd unit of its own and waits. It can be started again and finds the engine;
+- **`pipe unit`** gives the engine a checkout and a systemd unit of its own and waits. It can be started again and finds the engine;
   an engine that died without an answer is started again, at most three times in all. Its own exit is 0 once there is an answer.
-  A unit that everybody forgot ends after 8 hours (`PIPE_UNIT_MAX_S`), as if it was stopped.
+  A unit that everybody forgot ends after 8 hours (`PIPE_UNIT_MAX_S`), as if it was stopped. The door may also say `pipe hold --post DIR …`: with
+  `--post` that is this command, without it the hold of a release.
+- **A machine whose jobs have a memory limit together** (`slices.py`): the system's slice `kiln-jobs.slice` (`PIPE_SLICE`, empty = off) has a
+  `MemoryMax`, and `sudo -n` works. There the engine is a unit of the system, with the uid of whoever started it, in a slice of the run's own,
+  `kiln-jobs-pipe_<unit>.slice`; the steps' scopes and the sealed steps' containers lie in it too. The end of the unit, whatever it was, ends the
+  slice with everything in it. The engine gives out no more memory than the limit allows. If all jobs together reach it, the kernel ends the
+  biggest process, a step before its engine, and that is `INFRA`, not red. A pipe that is started in a job of such a machine puts its scopes
+  into that job's slice. A step that starts containers by itself gives them `--cgroup-parent` with the last slice in `/proc/self/cgroup`.
 - **The machine of a run is lost**: the same command on another one, with the same door, goes on. Builds come from the shared store. The door
   tells what was found before (`before`): a red or unsure step keeps its answer, a red try still counts, an effect that happened is not done
   again; checks that passed run once more. A step that was red in an earlier run with the same inputs says so.
@@ -302,10 +325,79 @@ of `pipeline/checks`. It belongs to one that discovers it, names it in `run` or 
 `pipeline/checks/not-a-check.toml`: `schema = 1`, `[files]`, `"pattern" = "the reason, a sentence"`. A line there that matches nothing,
 or a file that an entry discovers or names, is a finding too; a script that only names such a file does not count.
 
+## A release
+
+Everything about one release is data. The steps (`pipeline/checks/publish.toml`, `pipeline/run/publish-*.sh`) are the same every time.
+
+| File | Holds | Format |
+|---|---|---|
+| `docs/kiln/release-notes/VERSION.toml` | what a person decides about this release: channels, headline, the Nexus texts, `hold`, `[[sign_off]]`, `[[accept]]` | `tools/release/release.example.toml` |
+| the private file, outside every repository, named by `KILN_RELEASE_PRIVATE` | hosts, folders, commands, word lists, and the files that hold logins | `tools/release/private.example.toml` |
+| `receipt.json` | what was checked, from which commit, and every file's SHA-256. Its id is its own SHA-256 | below |
+
+```sh
+pipe plan release:VERSION                            # before anything is built, on the commit that will be
+pipe run server-image --input release=DIR            # on a machine with docker; its outputs are the image folder
+pipe run publish-ask --input release=DIR             # asks every real service once and changes nothing
+pipe run release:VERSION --input release=DIR --input image=DIR --input symbols=DIR
+pipe go VERSION --receipt 0123456789ab
+```
+
+0. **`pipe plan release:VERSION`** needs the commit alone. It exits 1 for a fault in the data file, the notes, or a place that names another version or API number
+   (`check-version-places`, which takes the version from the newest data file, so a build can have it as its first step), and shows every sign-off as there or open.
+   Then it says in words what each step will do, what it leaves out for this release, from where on it is public, who may say go, and what nobody can take back.
+1. **`pipe run release:VERSION`** runs `publish-checks`, writes the receipt, then runs `publish-ready`: the closing commits (made, not pushed), the draft on
+   GitHub, the download folder under a hidden name, the site staged, the Nexus texts and archives, and what was out before (for undo). HEAD must be the commit that was built
+   plus commits that change only `docs/`, `tools/`, `pipeline/` and `agent/`. The same release gives the same receipt, so the command can be repeated.
+   One thing of it can be seen: the branch on GitHub, with the commits and the notes.
+2. **`pipe go VERSION --receipt ID`** publishes exactly those files. Another build has another receipt, so an old "go" can't publish it. First the ground is compared
+   with the receipt (the files themselves, Kiln's main, both sites, the live page, the release's channels, the day); then folder, GitHub, the channel manifests (public from here), and everything else side by side.
+   Without `--receipt` it only takes a patch, and only when the private file has `standing_go = "patches"`.
+3. **Finished** is a release when every step of `[target.publish]` was read back. Anything that was left out, red or forgotten is `open` in `pipe status VERSION`.
+
+**Only these commands publish.** `pipe run` refuses the effects of `publish-ready`, `publish` and `publish-undo`, as targets and as single steps, whatever is given with it:
+started that way nobody would have said go or signed off, and only the manifests step looks at the hold by itself. One step alone is `pipe go VERSION --only STEP`. Checks that wait for none of these effects run with `pipe run` like any other. `run release:VERSION`, `go` and `undo` work
+on the machine that has the private file, without `--post`: a door and its helpers build and check what goes into the folders, and take no part in publishing them.
+
+**The hold** wins over every go until the first channel manifest is out: `pipe hold`, or `hold = "…"` in the data file on the disk. `go` asks before every step,
+and the manifests step asks once more right before each file; that question and the line "public" in the ledger are one, so a hold is in time or is told that it is not.
+Before "go" it stops `pipe run` at the first step that sends something out. A stable release is a pre-release on GitHub until the manifests step, since GitHub's "latest" is the stable channel.
+
+**A release for the beta channel alone** (`channels = ["beta"]`, a version like `1.0.0-beta.2`) moves the beta manifests, the feed's beta line and the image's beta tag, and nothing else:
+`release.py`, `left_alone`, lists what is not done for it, and the plan says so. Its manifests and signatures call it `1.0.0+beta.2`. Its SDK stays out of the download folder.
+
+**Once it is public** nobody can prepare it again, so `go` always goes on: a branch that moved gets a merge, never a forced push; a channel that names a newer release is left alone, and so
+is all that follows the channels (feed, image tags, Nexus); a site that somebody else put live stays, and the step says what to do by hand.
+
+**Sign-offs** are what the release waits for from a person: `[[sign_off]]` in the data file names a file in the release's private folder (`<state>/VERSION/`) and what it must say.
+`{commit}` stands for the first 10 digits of the commit that was built, so an OK for an older build does not count. While one is open, `go` can't be given, also not by a
+standing permission. `sign_off = []` says that there is none; leaving it out is a fault.
+
+**Killed, stopped, red:** start the same command again. Each step looks first (`--look`), acts only on what is missing, and is read back (`verify`). Before a Nexus upload,
+which nobody can take back, the page's number of versions is written down; the next try compares it and knows whether the upload arrived.
+
+**`pipe undo VERSION`** stops a go that runs, puts the manifests back, then GitHub's release (a draft again), the image tags, the site, the feed and the links; only where they still
+name this release. It says what it can't take back, and ends with 2 when the build that players are offered now lacks files on the web server.
+
+**Exceptions** name one check, one file, one finding in the check's own words, and a reason. Anything else that the check finds in that file is red as before, and so are the same words
+a second time. `pipe accept STEP --release VERSION --reason "…"` writes one for each thing that a red check found. Read them before you commit them.
+
+**In a step's script**, `publish-lib.sh` gives the release (`$V $API $BUILD $TOP $CHANNELS …`), the private values (`$P_host_root` for `host.root`) and `need host.root`, which ends
+the step with a clear text when the private file has no such value. A script defines `look` and `act` and ends with `effect "$@"`; a step from before "go" ends with `prepare "$@"`
+and only looks while a go runs. A new step also needs its line in a target of `pipeline/checks/publish.toml`; a test says so.
+
+The receipt: `{schema, kind, version, made, day, commit, top, tree, api, release, go, notes, ground, steps, files, inputs}`. `commit` was built, `top` was checked and is pushed; `release` is
+the data file; `go` says who may say go; each row of `steps` has `step kind key digest verdict class image env began wall_s built reused_from accepted`, each row of `files` and `inputs.NAME`
+`path mode sha256 size`. No machine, folder, address or person is in it: it goes to GitHub and into the download folder. A reason given to `pipe accept` is in it, word for word.
+
+The ledger, `<state>/VERSION/ledger.jsonl`, has lines like the journal's: `receipt prepare ready go step public finished undo undone hold lift`. One command at a time works on a release;
+`undo` and `hold` don't wait for it.
+
 ## The functions others call
 ```python
 graph.load(tree, inputs) -> Graph            # inputs: {name: keys.Folder}. Graph.steps[name] is a Step; graph.parse/expand take plain texts and paths
 keys.Tree.of(repo) ; tree.read(path)         # commit, tree id, dirty, files {path: (mode, blob)}
+keys.Tree.at(repo, commit, scratch)          # the same for a commit that is not checked out
 store.Store(root).put_file(path) .put_bytes(data) .get(sha) .read(sha) .put_result(r) .result(step, key) .last(step) .lay_out(result, folder)
 formats.new_result(step=…, key=…, verdict=…, …) ; formats.check_result(r) ; formats.Journal(path).write(ev, **fields)
 execute.run_step(step, view, out, limits) -> Ended      # starts a step that is not sealed

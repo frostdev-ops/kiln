@@ -157,9 +157,9 @@ void drawn() {
     const float one[3] = {1.f, 1.f, 1.f};
     kbody::drawn_scale(one, kbody::Factors{0.8f, 1.048f, 0.8f}, out);
     check(body_and_hands_agree(out), "an uneven shape: the drawn body and the held items' slots take one scale");
-    check(model_scale(out) == 0.8f, "...the height: the body is drawn 0.8 tall (the width is not drawn)");
-    check(kbody::width_not_drawn(kbody::Factors{0.8f, 1.048f, 0.8f}) && !kbody::width_not_drawn(kbody::Factors{0.8f, 0.8f, 1.f}),
-          "a width other than the height is the one kiln.log names");
+    check(model_scale(out) == 0.8f, "...the height: the body is drawn 0.8 tall (the width is not in this scale)");
+    check(kbody::width_differs(kbody::Factors{0.8f, 1.048f, 0.8f}) && !kbody::width_differs(kbody::Factors{0.8f, 0.8f, 1.f}),
+          "a width other than the height is the one that needs body proportions");
     // BodyShape.Uniform(0.8) drew right on 33.19 (requiredfield) and still does.
     kbody::drawn_scale(one, kbody::Factors{0.8f, 0.8f, 0.8f}, out);
     check(body_and_hands_agree(out) && out[1] == 0.8f, "a uniform shape draws at its factor");

@@ -23,6 +23,7 @@ import formats
 import graph as graphs
 import keys
 import shards
+import slices
 import store as stores
 from formats import PipeError, infra
 
@@ -92,12 +93,18 @@ def run_step(step, view, out, limits):
     # The watcher ends a step that is over its limit. The kernel's own limit lies a little higher, for what grows faster than
     # it looks: a kill by the kernel shows up in counters of the whole machine, which other people's jobs may read.
     env.setdefault("PIPE_MARK", os.urandom(8).hex())
-    prefix, scope = scope_command(ram_mb + max(ram_mb // 4, 256), env["PIPE_MARK"])
+    most_mb = ram_mb + max(ram_mb // 4, 256)
+    prefix, scope = scope_command(most_mb, env["PIPE_MARK"])
+    below = scope_kind() == "slice"
     argv = [f"{view.src}/{step.run[0]}", *step.run[1:]]
     task = {"argv": argv, "cwd": view.src, "env": env, "log": limits.log, "limit_s": limits.limit_s, "ram_mb": ram_mb,
-            "scope": scope, "disks": [out, limits.tmp], "alive": limits.alive}
+            "scope": scope, "disks": [out, limits.tmp], "alive": limits.alive, "rather": slices.RATHER if below else 0}
     p = subprocess.Popen([*prefix, sys.executable, "-I", "-S", f"{HERE}/supervise.py"], stdin=subprocess.PIPE,
                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True, env=_scope_env())
+    wrong = slices.take(p.pid, scope, most_mb) if below else ""
+    if wrong:   # it has not been told what to do yet, so nothing of the step was started
+        p.communicate()
+        return Ended("machinery", None, note=f"systemd gave the step no scope of its own in {slices.inside()}: {wrong}")
     said, errors, late, began = b"", b"", None, time.monotonic()
     try:
         p.stdin.write(json.dumps(task).encode() + b"\n")
@@ -151,13 +158,18 @@ _asking = threading.Lock()
 
 
 def scope_kind():
-    """"user" or "system" where systemd can give a step its own scope with a memory limit, else "" (a container, for example)."""
+    """"user" or "system" where systemd can give a step its own scope with a memory limit, else "" (a container, for example). "slice": in a
+    slice below the limit of all jobs of this machine, which a user's own systemd cannot use (slices.py)."""
     global _scopes
     with _asking:  # the first steps start side by side, and all of them need the answer
         if _scopes is None:
             said = os.environ.get("PIPE_SCOPES") or "auto"  # "none" switches them off
-            if said not in ("auto", "none", "user", "system"):
-                raise PipeError(f"PIPE_SCOPES is {said!r}, must be auto, none, user or system")
+            if said not in ("auto", "none", "user", "system", "slice"):
+                raise PipeError(f"PIPE_SCOPES is {said!r}, must be auto, none, user, system or slice")
+            if said in ("auto", "slice") and slices.inside() and slices.sudo():
+                said = "slice"
+            elif said == "slice":
+                raise PipeError(f"PIPE_SCOPES is slice, but pipe is not in a slice below {slices.parent()}, or sudo asks for a password")
             if said == "auto":
                 said = "none"
                 if shutil.which("systemd-run") and os.path.exists("/sys/fs/cgroup/cgroup.controllers"):
@@ -179,7 +191,7 @@ def _systemd(argv):
 def end_scopes(name):
     """Ends everything in the scopes of this name; it may hold a *."""
     if scope_kind():
-        _systemd(["systemctl", *(["--user"] if scope_kind() == "user" else []), "kill", "--signal=KILL", name])
+        _systemd([*{"user": ["systemctl", "--user"], "slice": ["sudo", "-n", "systemctl"]}.get(scope_kind(), ["systemctl"]), "kill", "--signal=KILL", name])
 
 
 def _scope_env():
@@ -211,10 +223,13 @@ def scope_name(mark):
 
 
 def scope_command(ram_mb, mark):
+    """(what comes before the command, the scope's name). In a slice nothing comes before it: slices.take() puts the process into the scope."""
     kind = scope_kind()
     if not kind:
         return [], ""
     name = f"{scope_name(mark)}-{os.urandom(3).hex()}.scope"
+    if kind == "slice":
+        return [], name
     return [*_scope_words(kind), f"--unit={name}", "-p", f"MemoryMax={ram_mb}M", "-p", "MemorySwapMax=0", "--"], name
 
 
@@ -333,6 +348,10 @@ def settle(tries, verdict, message):
 
 # ---------------------------------------------------------------- the engine
 
+def no_private(names):
+    return f"{', '.join(names)} is not set: this step runs only where the private file is, on the machine that publishes"
+
+
 class Task:
     """One step on its way through a run."""
 
@@ -362,7 +381,7 @@ class Task:
 
 class Engine:
     def __init__(self, run, tree, folders, store, machine, *, cores, ram_gb, fresh=False, anew=(), keep_going=False, say=print, estimate=None,
-                 far=None, given=None):
+                 far=None, given=None, before=None, after=None, excuse=None):
         self.run, self.tree, self.folders, self.store, self.machine = run, tree, folders, store, machine
         self.cores, self.ram_gb = cores, ram_gb
         self.fresh, self.anew, self.keep_going, self.say = fresh, set(anew), keep_going, say
@@ -371,6 +390,9 @@ class Engine:
         self.saved = None        # the build image as another machine saved it (saved.Saved), or None
         self.given = given       # {step: result} that stand for effects, which are not run (--cold), or None
         self.estimate = estimate or (lambda name: None)
+        self.asks = before or (lambda step: "")            # asked right before a step starts: a text stops the run with it
+        self.after = after or (lambda step, verdict: None)  # told how every step of this engine ended
+        self.excuse = excuse or (lambda result, findings: None)  # FAIL or UNSURE -> {"reason", "by"} if somebody accepted it before
         self.stop = threading.Event()   # somebody stopped the run
         self.cut = threading.Event()    # ends the steps that run: stop, or a red gate
         self.ended = queue.Queue()
@@ -547,6 +569,7 @@ class Engine:
         if self._had_ended(t):
             return True
         lacks = [n for n in s.needs if not self.machine.offers(n)]
+        unset = [n for n in s.private if not os.environ.get(n)]
         if s.problem:
             self._finish(t, "BROKEN", s.problem)
         elif s.shard == "sum":
@@ -557,6 +580,8 @@ class Engine:
             self._finish(t, "INFRA", f"it would give out what was built outside the build image ({', '.join(open_[:3])}): run it without PIPE_SEAL=none")
         elif lacks:
             return self._elsewhere(t, f"this machine does not offer {', '.join(lacks)}: start it on one that does, or add --has", lacks)
+        elif unset:
+            self._finish(t, *settle(t.tries, "INFRA", no_private(unset)))
         elif t.state != "again":
             t.ready = True
         return not t.ready
@@ -584,6 +609,14 @@ class Engine:
         if not t.tries:
             self._take(t)
         return True
+
+    def held(self, t):
+        """The last question before a step starts, here or on another machine. True if somebody stops the run with it."""
+        no = self.asks(t.step)
+        if no:
+            self._unlock(t)
+            self._halt("STOPPED", no)
+        return bool(no)
 
     def _unsealed(self, t):
         """For an effect: the steps behind it whose outputs were built outside the build image. Nobody can say what is in those."""
@@ -628,7 +661,7 @@ class Engine:
             return False
         if not self.mine(t):
             return False
-        if t.state == "done":
+        if t.state == "done" or self.held(t):
             return True
         t.state, t.away, t.grant, t.since, t.held = "running", None, (cores, ram), time.monotonic(), 0.0
         running.append(t)
@@ -784,7 +817,7 @@ class Engine:
         env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "LANG": "C.UTF-8", "TZ": "UTC", "PIPE_STEP": s.name, "PIPE_CORES": str(cores),
                "PIPE_MARK": f"{self.run.mark}-{os.urandom(6).hex()}",
                "PIPE_RAM_GB": f"{ram:g}", "CMAKE_BUILD_PARALLEL_LEVEL": str(cores), "CARGO_BUILD_JOBS": str(cores)}
-        env.update({n: os.environ[n] for n in s.env if n in os.environ})
+        env.update({n: os.environ[n] for n in (*s.env, *s.private) if n in os.environ})
         if s.out:
             env["PIPE_OUT_PATTERNS"] = "\n".join(s.out)
         if s.stamp:
@@ -971,6 +1004,11 @@ class Engine:
             self.run.forget_tries(s.name)
         self.say(f"{verdict:<7} {s.name}  {r['wall_s']:.1f} s" + (f"  {message}" if message and (verdict != "PASS" or message.startswith(RED_BEFORE)) else "") +
                  (f"  (on {tried['machine']})" if "machine" in tried else ""))
+        why = self.excuse(r, report.get("findings", [])) if verdict in ("FAIL", "UNSURE") else None
+        if why:
+            self.run.note_accept(s.name, r["key"], why["reason"], why["by"])
+            self.say(f"accepted {s.name}: {why['reason']} ({why['by']})")
+        self.after(s, "PASS" if self._passed(t) else verdict)
         self._gate(t)
         if self.far:
             self.far.passed(t)

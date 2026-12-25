@@ -787,7 +787,7 @@ pub struct KilnFit {
 fn kiln_fit(ix: &PackIndex) -> KilnFit {
     let ok = match ix.kiln.as_deref() {
         None => true,
-        Some(r) => match (crate::semver::VersionRange::try_parse(r), crate::semver::SemVersion::parse(crate::VERSION)) {
+        Some(r) => match (crate::semver::VersionRange::try_parse(r), crate::semver::SemVersion::parse(crate::version())) {
             (Ok(range), Ok(v)) => range.satisfies(&v),
             _ => true,
         },

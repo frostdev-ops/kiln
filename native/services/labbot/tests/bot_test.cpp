@@ -600,6 +600,29 @@ SnapEntry entry_of(uint32_t slot, uint32_t machine_index) {
     return e;
 }
 
+// Two joins in one slot are two visits: nothing that knows a player by the handle takes the second for the first.
+void t_visits() {
+    Visits visits;
+    SnapEntry first = entry_of(15, 16), second = entry_of(15, 16);
+    visits.number(first);
+    visits.number(second);
+    CHECK(first.player == player_handle(15) && first.machine == machine_handle(16), "the first join: generation 0x55");
+    CHECK(first.player != second.player && first.machine != second.machine, "the second join has its own handles (0x%x, 0x%x)",
+          first.player, second.player);
+    CHECK((second.player & 0x3f) == 15 && (second.machine & 0x7f) == 16, "the slot and machine index stay in the low bits");
+    // the first visit's entries are still being cleared when the second is listed: it takes their place and stays
+    Publisher p;
+    Snap s;
+    SnapOps ops(s);
+    p.list(0, first);
+    p.apply(ops);
+    p.unlist(0);
+    p.list(0, second);
+    for (int i = 0; i <= Publisher::kClears; ++i)
+        CHECK(p.apply(ops) && has_entries(s.buf.data(), s.L, second) && !has_entries(s.buf.data(), s.L, first), "publish %d", i + 1);
+    CHECK(p.taken() == 0 && p.faults() == 0, "never refused");
+}
+
 void t_publisher() {
     const SnapEntry a = entry_of(15, 16), b = entry_of(14, 15);
     {   // a bot is listed in every publish, its machine's array grown once through the game's reserve
@@ -975,6 +998,7 @@ int main() {
     t_limits_are_time();
     t_logged_in();
     t_publisher();
+    t_visits();
     t_input();
     t_indices();
     t_store_peers();

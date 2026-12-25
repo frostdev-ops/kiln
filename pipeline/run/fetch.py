@@ -10,11 +10,12 @@
     fetch.py file   URL                           the file itself, under its own name
 
     fetch.py update [STEP…]                       in a checkout: runs these fetch steps (all) and writes their new sha256 into
-                                                  pipeline/steps.toml. For after a lock file or a list changed.
+                                                  the step files (pipeline/steps.toml, pipeline/checks/). For after a lock file or a list changed.
 
 The tar holds plain files, sorted, without times or owners. Its SHA-256 is in the step: other bytes end the step."""
 import base64
 import concurrent.futures
+import glob
 import hashlib
 import io
 import json
@@ -183,9 +184,13 @@ def file(out, url):
 
 
 def update(names):
-    with open("pipeline/steps.toml", encoding="utf-8") as f:
-        text = f.read()
-    steps = {n: s for n, s in tomllib.loads(text)["step"].items() if s["kind"] == "fetch"}
+    texts, steps, place = {}, {}, {}
+    for path in ("pipeline/steps.toml", *sorted(glob.glob("pipeline/checks/*.toml"))):
+        with open(path, encoding="utf-8") as f:
+            texts[path] = f.read()
+        for n, s in tomllib.loads(texts[path]).get("step", {}).items():
+            if s.get("kind") == "fetch":
+                steps[n], place[n] = s, path
     for name in names or steps:
         if name not in steps:
             stop(f"{name} is no fetch step")
@@ -208,16 +213,17 @@ def update(names):
         for name in names or steps:
             bring(name)
         for name, new in done.items():
-            head = f"[step.{name}]\n"
+            text, head = texts[place[name]], f"[step.{name}]\n"
             at = text.index(head) + len(head)
             end = text.find("\n[", at) + 1 or len(text)
             body, n = re.subn(r'(?m)^(sha256\s*=\s*)"[0-9a-f]*"', rf'\g<1>"{new}"', text[at:end])
             if n != 1:
                 stop(f"[step.{name}] has no line sha256 = \"…\"")
             print(f"{name}: {new}{'' if new != steps[name].get('sha256') else ' (as before)'}")
-            text = text[:at] + body + text[end:]
-    with open("pipeline/steps.toml", "w", encoding="utf-8") as f:
-        f.write(text)
+            texts[place[name]] = text[:at] + body + text[end:]
+    for path in {place[name] for name in done}:
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(texts[path])
 
 
 def main(argv):

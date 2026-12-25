@@ -11,8 +11,11 @@
 //  - a mesh without a skin: its node transform, then every vertex on one joint: `attach` (a slot's name or j<index>, the
 //    file's origin at that joint's bind position), else the nearest joint above the mesh in the file;
 //  - morph targets by name (the BlendShapeFlags names, any case: Female, Hat, Hood, Jaw01..16 ...), position deltas only;
-//  - meshes named reference_* (the body `kiln skeleton player` puts in to model around) are left out.
-// Its material is the glTF's own (the cook's material mapping is not in the looks the launcher reads), its textures
+//  - meshes named reference_* (the body `kiln skeleton player` puts in to model around) are left out;
+//  - bones of the mod's own (a look's `bones`) are drawn at rest: each hangs on the nearest bone of the character above it,
+//    and a rigid model's `attach` may name one (found in the bone set's model, `rig`, else in the model's file).
+// Its material is the glTF's own unless the look maps its material name (or "*") to a game material in the character art
+// (CharacterView.js buildModPart, so mod body parts tint with the character's skin/eyebrows/eyes); its textures are
 // scaled down to the art's 1024 cap. Bounded: file sizes, file count, vertices and indices (modfiles.js MOD_LIMITS).
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -30,15 +33,17 @@ const TEXTURE_SLOTS = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMa
   'transmissionMap', 'thicknessMap', 'iridescenceMap', 'iridescenceThicknessMap', 'anisotropyMap', 'lightMap', 'displacementMap'];
 
 /**
- * Loads a mod model for the view: {pieces: [{name, geometry, material}], bytes, dispose()}: geometries with `skinIndex`
+ * Loads a mod model for the view: {pieces: [{name, materialName, geometry, material}], bytes, dispose()}: geometries with `skinIndex`
  * on the character's skeleton joints, morph targets named by their flag. Throws (the part falls back) when it can't be
  * drawn as the game would draw it, or when it names a file outside its folder.
  *   url       the part's model url, relative to the editor art (`modded/looks/<mod>/...`)
  *   attach    its `attach` (a rigid model on one joint) or null
+ *   bones     the model is weighted to bones of the mod's own
+ *   rig       the url of the bone set's model, or null
  *   read(path, maxBytes) -> Promise<ArrayBuffer>: a file under the editor art (the path's segments url-escaped)
  *   skeleton  the character's skeleton from the art (FORMAT.md `skeletons[id]`: jointCount, inverseBind)
  */
-export async function loadModModel({ url, attach = null, read, skeleton, limits = MOD_LIMITS }) {
+export async function loadModModel({ url, attach = null, bones = false, rig = null, read, skeleton, limits = MOD_LIMITS }) {
   const where = modModelPath(url);
   if (!where) throw new Error(`mod model ${url}: not a model file of a mod's looks folder`);
   const jointCount = Number(skeleton?.jointCount ?? skeleton?.inverseBind?.length) || 0;
@@ -62,17 +67,47 @@ export async function loadModModel({ url, attach = null, read, skeleton, limits 
       if (total > limits.totalBytes) throw new Error(`mod model ${url}: its files are more than ${limits.totalBytes} bytes`);
       blobs.set(u.uri, URL.createObjectURL(new Blob([bytes])));
     }
+    // a rigid model on a bone of the mod's own: where the bone set's file has that bone at rest, as the cook takes it, else
+    // the model's own file
+    let own = null;
+    if (bones && attach != null && attach !== '' && attachJoint(attach, jointCount) == null) {
+      const set = modModelPath(rig);
+      if (set) own = restNode(gltfJson(new Uint8Array(take(await read(urlPath(set.path), limits.fileBytes), set.path.join('/')))), String(attach), jointCount);
+      own ??= restNode(gltfJson(main), String(attach), jointCount);
+    }
     const manager = new THREE.LoadingManager();
     manager.setURLModifier((u) => blobs.get(u) ?? REFUSED);
     const gltf = await new GLTFLoader(manager).parseAsync(main.buffer.slice(main.byteOffset, main.byteOffset + main.byteLength), '');
     try {
-      return { ...bind(gltf, { url, attach, skeleton, jointCount, limits }), bytes: total };
+      return { ...bind(gltf, { url, attach, bones, own, skeleton, jointCount, limits }), bytes: total };
     } finally {
       freeSource(gltf);
     }
   } finally {
     for (const b of blobs.values()) URL.revokeObjectURL(b);
   }
+}
+
+/** Where the node named `name` of a glTF's JSON is at rest (its world position) and the nearest joint of the character's
+ *  skeleton on it or above it; null when the file has no such node, or none with a joint. */
+function restNode(doc, name, jointCount) {
+  const nodes = Array.isArray(doc?.nodes) ? doc.nodes : [];
+  const parent = new Map();
+  nodes.forEach((n, i) => { for (const c of n?.children ?? []) parent.set(c, i); });
+  const world = new THREE.Matrix4();
+  let joint = null;
+  const seen = new Set();
+  for (let i = nodes.findIndex((n) => n?.name === name); i >= 0 && !seen.has(i); i = parent.get(i) ?? -1) {
+    seen.add(i);
+    const n = nodes[i] ?? {};
+    const local = new THREE.Matrix4();
+    if (Array.isArray(n.matrix) && n.matrix.length === 16) local.fromArray(n.matrix);
+    else local.compose(new THREE.Vector3().fromArray(n.translation ?? [0, 0, 0]), new THREE.Quaternion().fromArray(n.rotation ?? [0, 0, 0, 1]),
+      new THREE.Vector3().fromArray(n.scale ?? [1, 1, 1]));
+    world.premultiply(local);
+    joint ??= jointOfNode(n.name, n.extras, jointCount);
+  }
+  return joint == null ? null : { joint, position: [world.elements[12], world.elements[13], world.elements[14]] };
 }
 
 /** The loader's own objects: geometries (never uploaded) and whatever bind() did not keep. */
@@ -99,13 +134,13 @@ function differ(a, b) {
 }
 
 /** The meshes of a loaded glTF, bound to the character's skeleton (see the file's header). */
-function bind(gltf, { url, attach, skeleton, jointCount, limits }) {
+function bind(gltf, { url, attach, bones, own, skeleton, jointCount, limits }) {
   gltf.scene.updateMatrixWorld(true);
   const meshes = [];
   const leftOut = (o) => { for (let p = o; p; p = p.parent) if (/^reference_/i.test(p.name ?? '')) return true; return false; };
   gltf.scene.traverse((o) => { if (o.isMesh && !leftOut(o)) meshes.push(o); });
   if (!meshes.length) throw new Error(`mod model ${url}: no mesh in it`);
-  const rigid = attach != null && attach !== '' ? attachJoint(attach, jointCount) : null;
+  const rigid = attach != null && attach !== '' ? attachJoint(attach, jointCount) ?? own?.joint ?? null : null;
   if (attach != null && attach !== '' && rigid == null) throw new Error(`mod model ${url}: attach ${JSON.stringify(attach)} is not a joint of the character's skeleton`);
   let vertices = 0, indices = 0;
   const pieces = [], textures = new Set(), materials = new Set();
@@ -142,13 +177,24 @@ function bind(gltf, { url, attach, skeleton, jointCount, limits }) {
         const sk = m.skeleton, si = src.getAttribute('skinIndex'), sw = src.getAttribute('skinWeight');
         if (!si || !sw) throw new Error(`mod model ${url}: mesh ${m.name || '?'} has a skin but no weights`);
         const to = sk.bones.map((b) => jointOfNode(b.name, b.userData, jointCount));
+        // bones of the mod's own are drawn at rest: each hangs on the nearest bone of the character above it
+        const hung = [];
+        if (bones) {
+          sk.bones.forEach((b, s) => {
+            for (let p = b.parent; p && to[s] == null; p = p.parent) {
+              to[s] = jointOfNode(p.name, p.userData, jointCount);
+              if (to[s] != null) hung[s] = p;
+            }
+          });
+        }
         // the file's rest pose has to be the skeleton's bind pose (the cook's _check_rest): a weighted joint elsewhere
         // would move every vertex by the difference in the game, so the cook refuses the model, and so does the view
         const atRest = new Set();
         const checkRest = (s) => {
           if (atRest.has(s)) return;
           const want = bindMatrix(skeleton, to[s]);
-          if (want && differ(sk.bones[s].matrixWorld, want) > BIND_TOLERANCE) throw new Error(`mod model ${url}: joint ${sk.bones[s].name} is not where the character's skeleton has it (the mesh is bound to another pose)`);
+          const node = hung[s] ?? sk.bones[s];
+          if (want && differ(node.matrixWorld, want) > BIND_TOLERANCE) throw new Error(`mod model ${url}: joint ${node.name} is not where the character's skeleton has it (the mesh is bound to another pose)`);
           atRest.add(s);
         };
         let first = null;
@@ -181,7 +227,10 @@ function bind(gltf, { url, attach, skeleton, jointCount, limits }) {
         }
         if (j == null) throw new Error(`mod model ${url}: mesh ${m.name || '?'} has no skin and no joint above it, and the model names no "attach"`);
         toBind = m.matrixWorld.clone();
-        if (rigid != null) { const b = bindPosition(skeleton, j); toBind.premultiply(new THREE.Matrix4().makeTranslation(b[0], b[1], b[2])); }
+        if (rigid != null) {
+          const b = attachJoint(attach, jointCount) == null ? own.position : bindPosition(skeleton, j);
+          toBind.premultiply(new THREE.Matrix4().makeTranslation(b[0], b[1], b[2]));
+        }
         for (let v = 0; v < n; v++) { joints[v * 4] = j; weights[v * 4] = 1; }
       }
       geo.applyMatrix4(toBind);
@@ -196,7 +245,7 @@ function bind(gltf, { url, attach, skeleton, jointCount, limits }) {
       const material = Array.isArray(m.material) ? m.material[0] : m.material;
       materials.add(material);
       for (const k of TEXTURE_SLOTS) if (material?.[k]?.isTexture) textures.add(material[k]);
-      pieces.push({ name: m.name || `mesh${pieces.length}`, geometry: geo, material });
+      pieces.push({ name: m.name || `mesh${pieces.length}`, materialName: material?.name ?? '', geometry: geo, material });
     }
     if (!pieces.length) throw new Error(`mod model ${url}: no mesh with positions in it`);
     for (const t of textures) capTexture(t, limits.textureSide);
