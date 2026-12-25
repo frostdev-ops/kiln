@@ -232,7 +232,6 @@ internal static class EquipmentBoxes
         ui.PushWindowLook(null, UiStyle.Player, null);
         try
         {
-            using var padding = ui.PushVar(UiStyleVar.WindowPadding, 0, 0);
             using var border = ui.PushVar(UiStyleVar.WindowBorderSize, 0);
             using var spacing = ui.PushVar(UiStyleVar.ItemSpacing, 0, 0);  // each box's hit area is exactly the box
             ui.NextWindowPos(around.X, around.Y, 1);
@@ -241,7 +240,9 @@ internal static class EquipmentBoxes
             if (!focused) flags |= ImGuiFlags.NoFocusOnAppearing | ImGuiFlags.NoNav;
             if (!pointed) flags |= ImGuiFlags.NoMouseInputs;
             if (focused && visit.FocusFrames == 2) ui.FocusNextWindow();
-            var show = ui.BeginWindowNoClose("###kiln.equipment.boxes", flags);
+            bool show;
+            using (ui.PushVar(UiStyleVar.WindowPadding, 0, 0))  // for this window only: the boxes' tooltip keeps its margin
+                show = ui.BeginWindowNoClose("###kiln.equipment.boxes", flags);
             string? name = null;
             try
             {
