@@ -399,9 +399,11 @@ class TheSignatures(OneCheck):
             self.assertIn("2 files", self.check("check-authenticode.sh", "setup", d, want=0))
 
     def test_a_release_with_keys_made_for_a_test(self):
-        """Held against the certificate of the data file and nothing else: the repository's root would let the second one through."""
-        self.assertIn("made for this test", self.check("check-authenticode.sh", "files", want=0, KILN_TEST_SIGNER="-----BEGIN CERTIFICATE-----"))
-        self.assertIn("authenticode FAILED", self.check("check-authenticode.sh", "files", want=1, KILN_TEST_SIGNER="another file"))
+        """Held against the certificate of the data file too, beside Microsoft's, which files of the last release still have. Without the data file's word
+        nothing but Microsoft's counts."""
+        self.put("../../bin/osslsigncode", b'#!/bin/sh\ngrep -q "BEGIN CERTIFICATE" "$3" && grep -q "made for a test" "$3"\n', 0o755)
+        self.assertIn("made for this test", self.check("check-authenticode.sh", "files", want=0, KILN_TEST_SIGNER="made for a test"))
+        self.assertIn("authenticode FAILED", self.check("check-authenticode.sh", "files", want=1))
 
     def test_a_dll_in_the_setup_that_nobody_signed(self):
         self.setup("windows", [*self.SETUP, ("runtime/new.dll", b"MZ")])

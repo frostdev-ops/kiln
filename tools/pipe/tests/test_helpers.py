@@ -7,12 +7,15 @@ import textwrap
 import time
 import types
 import unittest
+import unittest.mock
 
 from tests.made_up_door import EFFECT, SLOW, Several
 from tests import test_shards
 
+import execute
 import formats
 import graph as graphs
+import keys
 import work
 
 
@@ -233,7 +236,7 @@ class Asked(unittest.TestCase):
         w.steps, w.kinds, w.asked = steps, {"effect"}, []
         w.engine = types.SimpleNamespace(cores=2, ram_gb=2)
         w.shared = types.SimpleNamespace(fetch=lambda blobs: w.asked.append(blobs))   # brings nothing
-        why = w._refuse(steps["use"], {"cores": 1, "ram_gb": 1, "key": "0" * 64,
+        why = w._refuse(execute.Task(steps["use"]), {"cores": 1, "ram_gb": 1, "key": "0" * 64,
                                        "deps": {"tool": {"digest": formats.outputs_digest(outputs), "outputs": outputs}}})
         return why, len(w.asked)
 
@@ -246,6 +249,22 @@ class Asked(unittest.TestCase):
     def test_a_build_has_the_files_that_it_declares(self):
         self.assertEqual(("the outputs of tool did not get here", 1), self.refused("build", sha=self.OTHER))
         self.assertIn("left an output that its out does not name: tool.exe", self.refused("build", path="tool.exe")[0])
+
+    def test_two_steps_at_once_that_take_other_files_of_the_same_step(self):
+        """launcher-deb and launcher-nexus-deb came to a helper within 60 ms, and one was laid out with the files of the other (12-25)."""
+        w = work.Worker.__new__(work.Worker)
+        w.steps = {"make": graphs.Step("make", "make", "steps.toml", "build", ("run/x.sh",), "w", out=("a/*", "b/*"))}
+        for x in "ab":
+            w.steps[x] = graphs.Step(x, x, "steps.toml", "pack", ("run/x.sh",), "w", deps=("make",), takes=(("make", (f"{x}/*",)),))
+        w.kinds, w.shared = {"pack"}, types.SimpleNamespace(fetch=lambda blobs: True)
+        w.engine = types.SimpleNamespace(cores=2, ram_gb=2, tasks={}, tree=None, folders=None, image=lambda s: "", store=types.SimpleNamespace(put_bytes=lambda b: None))
+        tasks = {x: execute.Task(w.steps[x]) for x in "ab"}
+        with unittest.mock.patch("keys.material", return_value=b"x"):
+            for x, t in tasks.items():
+                outputs = [{"path": f"{x}/f", "sha256": self.FILE, "size": 3, "mode": "644"}]
+                self.assertEqual("", w._refuse(t, {"cores": 1, "ram_gb": 1, "key": keys.key_of(b"x"),
+                                                   "deps": {"make": {"digest": formats.outputs_digest(outputs), "outputs": outputs}}}))
+        self.assertEqual({"a": ["a/f"], "b": ["b/f"]}, {x: [o["path"] for o in keys.taken(t.step, "make", t.given["make"])] for x, t in tasks.items()})
 
 
 if __name__ == "__main__":

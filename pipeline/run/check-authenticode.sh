@@ -28,8 +28,9 @@ case $1 in
     ((${#files[@]})) || { echo "no program found in the runtime zip: nothing was checked"; exit 1; } ;;
   *) echo "check-authenticode.sh files | setup FOLDER | runtime"; exit 1 ;;
 esac
-if [[ -n ${KILN_TEST_SIGNER:-} ]]; then   # [test_keys] of the data file, which no release that goes out has: all of it signed with that one certificate
-  printf '%s\n' "$KILN_TEST_SIGNER" >"$TMPDIR/test-signer.pem"
+if [[ -n ${KILN_TEST_SIGNER:-} ]]; then   # [test_keys] of the data file, which no release that goes out has
+  # and Microsoft's: a file that is the same as in the last release keeps the signature it went out with
+  { printf '%s\n' "$KILN_TEST_SIGNER"; cat tools/release/authenticode-root.pem; } >"$TMPDIR/test-signer.pem"
   export KILN_AUTHENTICODE_CA=$TMPDIR/test-signer.pem
   echo "held against the certificate that was made for this test"
 fi

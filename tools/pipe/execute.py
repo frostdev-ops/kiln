@@ -400,6 +400,7 @@ class Task:
         self.unasked = False     # a cold run leaves it out on purpose
         self.lost = 0            # how often it went away and nothing came back
         self.note = ""           # why it cannot run elsewhere
+        self.given = None        # {dep: result} as the run sent them with this one step (work.py). Another step may have got other files of the same dep
 
 
 class Engine:
@@ -957,7 +958,7 @@ class Engine:
                     _unread(f"{to}/in/{name}/{p}")
         for d in s.deps:
             os.makedirs(f"{to}/dep/{d}", exist_ok=True)
-            result = self.tasks[d].result
+            result = self.tasks[d].result if t.given is None else t.given[d]
             outputs = keys.taken(s, d, result)
             if not self.store.lay_out({**result, "outputs": outputs}, f"{to}/dep/{d}"):
                 raise infra(f"an output of {d} is gone from the store or damaged: start the same command again and it is made anew")

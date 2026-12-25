@@ -69,12 +69,12 @@ class Worker:
             step = self.steps.get(name)
             if step and step.shard:   # split by the seconds that the run knows, not by those of this machine
                 step = dataclasses.replace(step, times=shards.known_times(do["times"]))
-            why = self._refuse(step, do) if step else f"no step {name} here"
+            t = Task(step) if step else None
+            why = self._refuse(t, do) if step else f"no step {name} here"
             if why:
                 self.line.post.send(refused={"n": n, "why": release.hide(why)})
                 return
             e = self.engine
-            t = Task(step)
             t.key = do["key"]
             self.say(f"runs    {name}  ({do['cores']} cores)")
             with self.once[name]:
@@ -92,17 +92,17 @@ class Worker:
         finally:
             self.running.pop(n, None)
 
-    def _refuse(self, step, do):
+    def _refuse(self, t, do):
         """Everything the step needs comes here. Returns why it cannot run here, or "". What is asked for comes from another machine, and
         this one may be the one that signs: it is held against this machine's own files before any of it is written."""
-        e = self.engine
+        e, step = self.engine, t.step
         if step.kind not in self.kinds or step.problem or step.inputs:
             return step.problem or "not a step for this machine"
         if type(do["cores"]) is not int or not 0 < do["cores"] <= e.cores or not 0 < do["ram_gb"] <= e.ram_gb:
             return f"it was offered {e.cores} cores and {e.ram_gb:g} GB, and is asked for {do['cores']} and {do['ram_gb']}"
         if set(do["deps"]) != set(step.deps):
             return f"it needs {', '.join(step.deps) or 'nothing'} here, and gets {', '.join(sorted(do['deps'])) or 'nothing'}"
-        deps = {}
+        t.given = {}
         for d, r in do["deps"].items():
             wrong = formats.bad_outputs(r["outputs"])
             if wrong or r["digest"] != formats.outputs_digest(r["outputs"]):
@@ -113,9 +113,7 @@ class Worker:
                 return f"the outputs of {d} cannot be right: {wrong}"
             if not self.shared.fetch({o["sha256"]: o["size"] for o in keys.taken(step, d, r)}):
                 return f"the outputs of {d} did not get here"
-            deps[d] = Task(self.steps[d])
-            deps[d].result = {"digest": r["digest"], "outputs": r["outputs"]}
-        e.tasks.update(deps)
+            t.given[d] = {"digest": r["digest"], "outputs": r["outputs"]}
         material = keys.material(step, e.tree, e.folders, keys.digests_for(step, do["deps"]), image=e.image(step))
         if keys.key_of(material) != do["key"]:
             return f"its key is {keys.key_of(material)[:12]} here and {do['key'][:12]} there: other files, another image ({e.image(step)}), or other values of " \
