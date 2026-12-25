@@ -351,6 +351,7 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
                         for (const std::string& h : info.hooks) hooks += (hooks.empty() ? "" : ", ") + h;
                         diag.notes.push_back(mod.id + ": " + p.shader + ": hooks " + hooks + " linked into Kiln's sprite (" + std::to_string(info.cost) +
                                              " instructions" + (info.loop_cap ? ", loops capped at " + std::to_string(info.loop_cap) + " passes" : "") + ")");
+                        ++out.shaders_linked;
                         mod_modules[p.shader] = std::move(linked);
                     }
                 }
@@ -441,6 +442,7 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
                                             std::to_string(t.width) + "x" + std::to_string(t.height) + " (above " +
                                             std::to_string(kMaxTextureSide) + ": heavy on the effect texture pool; using it anyway)");
                 }
+                ++out.textures_built;
                 textures[key] = std::move(t);
             }
             if (bad) continue;
