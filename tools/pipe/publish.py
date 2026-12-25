@@ -239,8 +239,8 @@ def say_steps(l, data):
 def say_known(pipe, l, version):
     try:
         with tempfile.TemporaryDirectory(prefix="pipe-known-") as scratch:
-            run = known.find(l, built_from(l, version), pipe.Store(pipe.places()[0], create=False), run_folders(pipe), scratch)
-        print(f"checked as a whole: {run['run']}")
+            runs = known.find(l, built_from(l, version), pipe.Store(pipe.places()[0], create=False), run_folders(pipe), scratch)
+        print(f"checked as a whole: {', '.join(sorted({r['run'] for r in runs}))}")
         return 0
     except PipeError as e:
         print(f"REFUSED  {e}")
@@ -309,7 +309,8 @@ def run(pipe, a):
             data = release.parse_data(reader(l.tree)(release.data_path(version)) or "", version)
             with tempfile.TemporaryDirectory(prefix="pipe-known-") as scratch:
                 checked = known.find(l, built, pipe.Store(pipe.places()[0]), run_folders(pipe), scratch)
-            pipe.say(f"these very files passed every check in {checked['run']}")
+            pipe.say(f"these very files passed every check in {' and '.join(sorted({r['run'] for r in checked}))}")
+            mine = {}
             if data["build"]:
                 release.set_values(release.build_values(data), over=True)
             secrets(state)
@@ -317,8 +318,8 @@ def run(pipe, a):
                 code, done = pipe.start(l, machine, target, excuse=excuse(data["accept"], earlier(pipe, target, checked)))
                 if code:
                     return code
-                checked[target] = done
-            rid = write_receipt(pipe, l, checked, state, version, data, built)
+                mine[target] = done
+            rid = write_receipt(pipe, l, checked, mine, state, version, data, built)
         folder = state.folder(rid)
         formats.write_atomic(f"{folder}/inputs.json", json.dumps({k: os.path.realpath(v) for k, v in given.items()}).encode())
         state.note("prepare", receipt=rid)
@@ -428,10 +429,10 @@ def accepted(pipe, l, target):
     return {} if l.accepts is None else {"excuse": excuse(l.accepts, earlier(pipe, target))}
 
 
-def earlier(pipe, target, checked=None):
-    """What `pipe accept` said in the newest run of this target, and in the one that saw the folder whole: the same key is the same question."""
+def earlier(pipe, target, checked=()):
+    """What `pipe accept` said in the newest run of this target, and in those that saw the folder whole: the same key is the same question."""
     last = next((r for r in runs_.Runs(pipe.places()[1]).all() if r.plan()["target"] == target), None)
-    return {**{(s["step"], s["key"]): s["accepted"] for s in (checked or {"steps": ()})["steps"] if s["accepted"]}, **(last._accepted if last else {})}
+    return {**{(s["step"], s["key"]): s["accepted"] for r in checked for s in r["steps"] if s["accepted"]}, **(last._accepted if last else {})}
 
 
 def built_from(l, version):
@@ -458,8 +459,9 @@ def built_from(l, version):
 
 # ---------------------------------------------------------------- the receipt
 
-def write_receipt(pipe, l, checked, state, version, data, built):
+def write_receipt(pipe, l, checked, mine, state, version, data, built):
     """What was checked, from which commit, and every file with its SHA-256. It is public: no machine, no folder, no address is in it.
+    checked: the runs that saw the folder whole (known.find); mine: {target: run} of what this machine itself looked at.
     The same release gives the same receipt, so what was prepared for it stays good; only another day makes a new one."""
     store = pipe.Store(pipe.places()[0])
     for f in l.folders.values():
@@ -467,14 +469,14 @@ def write_receipt(pipe, l, checked, state, version, data, built):
     rows = {k: [[p, f.files[p][0], f.sums[p], f.files[p][1][0]] for p in sorted(f.files)] for k, f in l.folders.items()}
     signed = {p for p, *_ in rows["release"]}
     notes = l.tree.read(release.notes_path(version))
-    done = checked.pop(CHECKS)
-    here, steps = ([known.public(r) for r in known.rows_of(x, store, l.graph.steps.values()).values()] for x in (checked.pop(HERE), done))
+    done = mine[CHECKS]
+    here, steps = ([known.public(r) for r in known.rows_of(x, store, l.graph.steps.values()).values()] for x in (mine[HERE], done))
     ground = next(o for o in done.result("publish-ground")["outputs"] if o["path"] == "ground.json")
     new = {"schema": release.SCHEMA, "kind": "kiln-release-receipt", "version": version, "made": formats.now(), "day": release.new_york_day(),
            "commit": built, "top": l.tree.commit, "tree": l.tree.tree, "api": data["api"], "release": data,
            "go": who_may(version, release.private().get("standing_go")),
            "notes": {"path": release.notes_path(version), "sha256": keys.key_of(notes)}, "ground": json.loads(store.read(ground["sha256"])), "steps": steps,
-           "checked": checked, HERE: here,   # the run that saw this very folder whole, and what only the machine that signs can look at
+           "checked": checked, HERE: here,   # the runs that saw this very folder whole, and what only the machine that signs can look at
            "files": [{"path": p, "mode": m, "sha256": h, "size": n, "signature": f"{p}.sig" if f"{p}.sig" in signed else None} for p, m, h, n in rows.pop("release")],
            "inputs": {k: [{"path": p, "mode": m, "sha256": h, "size": n} for p, m, h, n in v] for k, v in rows.items()}}
     now = state.now()
@@ -490,7 +492,7 @@ def write_receipt(pipe, l, checked, state, version, data, built):
     formats.write_atomic(f"{state.folder(rid)}/in/notes.md", notes)
     formats.write_atomic(f"{state.folder(rid)}/in/receipt.json", data)
     state.note("receipt", receipt=rid)
-    pipe.say(f"receipt {rid[:12]}: {len(new['files'])} files, {len(steps) + len(here) + len(checked['steps'])} steps, commit {l.tree.commit[:12]}")
+    pipe.say(f"receipt {rid[:12]}: {len(new['files'])} files, {len(steps) + len(here) + sum(len(c['steps']) for c in checked)} steps, commit {l.tree.commit[:12]}")
     return rid
 
 
@@ -499,7 +501,7 @@ def _lasting(receipt):
     def rows(steps):
         return [{k: s[k] for k in ("step", "key", "digest", "accepted")} for s in steps]
     r = {k: v for k, v in receipt.items() if k not in ("made", HERE)}   # that one has a new key whenever the machine's packages change
-    r["steps"], r["checked"] = rows(r["steps"]), {"commit": r["checked"]["commit"], "steps": rows(r["checked"]["steps"])}
+    r["steps"], r["checked"] = rows(r["steps"]), [{"commit": c["commit"], "steps": rows(c["steps"])} for c in r["checked"]]
     return r
 
 
@@ -541,17 +543,21 @@ def prove(pipe, a):
         folders = {"release": Named(r["files"]), **{k: Named(v) for k, v in r["inputs"].items()}}
         graph = graphs.load(tree, folders)
         said = []   # keys that hold a value of a machine
-        for target, commit, steps in ((CHECKS, r["top"], r["steps"]), (HERE, r["top"], r[HERE]), (r["checked"]["target"], r["checked"]["commit"], r["checked"]["steps"])):
+        saw = {s["step"] for c in r["checked"] for s in c["steps"]}
+        bad += [f"{s.name}: the commit has this check, no run of the receipt does" for t in known.WHOLE for s in graph.wanted(t) if s.name not in saw]
+        for target, commit, steps in ((CHECKS, r["top"], r["steps"]), (HERE, r["top"], r[HERE]), *((c["target"], c["commit"], c["steps"]) for c in r["checked"])):
             if commit != r["top"]:
                 one = keys.Tree.at(".", commit, f"{scratch}/checked")
                 graph, of = graphs.load(one, folders), one
             else:
                 of = tree
-            wrong, untold = known.again(graph.wanted(target if target in graph.targets else known.CHECKS), of, folders, {s["step"]: s for s in steps}, "the receipt")
+            wrong, untold = known.again(graph.wanted(target), of, folders, {s["step"]: s for s in steps}, "the receipt")
             bad, said = bad + wrong, said + untold
-        made = [s for s in r["checked"]["steps"] if s["kind"] != "check"]
-        damaged, read, absent = known.stored(pipe.Store(pipe.places()[0], create=False), made)
-        bad += damaged
+        store, again = pipe.Store(pipe.places()[0], create=False), {}
+        for c in r["checked"]:
+            made = [s for s in c["steps"] if s["kind"] not in ("check", "lab")]
+            again[c["run"], c["target"]] = len(made), *known.stored(store, made)
+            bad += again[c["run"], c["target"]][1]
         notes = tree.read(r["notes"]["path"]) if r["notes"]["path"] in tree.files else b""
         if keys.key_of(notes) != r["notes"]["sha256"]:
             bad.append(f"{r['notes']['path']}: the commit has other notes")
@@ -563,9 +569,10 @@ def prove(pipe, a):
             raise PipeError(f"--input {name}: the receipt knows {', '.join(folders)}")
         bad += other_files(name, keys.Folder(name, path), folders[name].sums)
     print(f"receipt {rid[:12]}: Kiln {r['version']}, built from {r['commit'][:12]}, checked at {r['top'][:12]}, made {r['made']}")
-    print(f"checked as a whole in {r['checked']['run']}" + (f", which made it: {len(made)} steps; {read} files of theirs read again in this store" +
-          (f", {absent} steps are not in it any more" if absent else "") if made else ""))
-    every = [*r["checked"]["steps"], *r[HERE], *r["steps"]]
+    for (name, _), (made, _, read, absent) in again.items():
+        print(f"checked as a whole in {name}" + (f", where {made} steps made something: {read} files of theirs read again in this store" +
+              (f", {absent} steps are not in it any more" if absent else "") if made else ""))
+    every = [*(s for c in r["checked"] for s in c["steps"]), *r[HERE], *r["steps"]]
     for s in every:
         if s["accepted"]:
             print(f"accepted  {s['step']}: {s['accepted']['reason']} ({s['accepted']['by']})")
@@ -591,8 +598,8 @@ def go(pipe, a):
         with pipe.Loaded([*given, f"receipt={state.folder(rid)}/in"]) as l:
             same_checkout(l, r)
             same_files(l, r)
-            rows = {s["step"]: s for s in r["steps"]}
-            lacks = [s.name for s in l.graph.wanted(CHECKS) if not (s.name in rows and (rows[s.name]["verdict"] == "PASS" or rows[s.name]["accepted"]))]
+            rows = {s["step"]: s for s in [*(s for c in r["checked"] for s in c["steps"]), *r["steps"]]}
+            lacks = [s.name for t in (*known.WHOLE, CHECKS) for s in l.graph.wanted(t) if not (s.name in rows and (rows[s.name]["verdict"] == "PASS" or rows[s.name]["accepted"]))]
             if lacks:
                 raise PipeError(f"the receipt is not complete, it lacks {', '.join(lacks)}: pipe run release:{version} makes a new one")
             held = state.hold(l.tree.repo) if not n["public"] else ""

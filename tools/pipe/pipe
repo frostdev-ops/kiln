@@ -205,7 +205,7 @@ class Loaded:
                 self.stages.news()
             elif makes:
                 self.makes(target, makes, given)
-            elif target in (known.CHECKS, "check:release") and given:   # what they compare with is what the release says it is
+            elif target in (*known.WHOLE, "check:release") and given:   # what they compare with is what the release says it is
                 self.asked_by_hand()
             self.load()
         except BaseException:

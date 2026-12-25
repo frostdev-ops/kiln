@@ -426,14 +426,14 @@ class World:
     def _checkout(self):
         """The parts of Kiln's own repository that publishing reads: the real scripts, and small made-up sources."""
         put(f"{self.kiln}/pipeline/steps.toml", release_steps())
-        for p in ("pipeline/checks/publish.toml", "pipeline/run/api-baseline.py", "pipeline/run/fetch.py", "docker/server/scripts/oci_push.py", "launcher/src-tauri/tauri.conf.json", "tools/pipe/release.py",
+        for p in ("pipeline/checks/publish.toml", "pipeline/run/api-baseline.py", "pipeline/run/last-release.py", "pipeline/run/fetch.py", "docker/server/scripts/oci_push.py", "launcher/src-tauri/tauri.conf.json", "tools/pipe/release.py",
                   "tools/pipe/formats.py", "tools/release/nexus.py", "tools/release/roadmap.py", "tools/release/github-draft.sh", "tools/status/feed.py", "tools/docs-site/latest.py",
                   *(str(p.relative_to(KILN)) for g in ("pipeline/run/*.sh", "tools/release/templates/*", "tools/release/lib/*.py", "tools/release/lib/*.sh") for p in Path(KILN).glob(g))):
             os.makedirs(os.path.dirname(f"{self.kiln}/{p}"), exist_ok=True)
             shutil.copy(f"{KILN}/{p}", f"{self.kiln}/{p}")
             os.chmod(f"{self.kiln}/{p}", os.stat(f"{KILN}/{p}").st_mode | 0o200)  # in a step they are read only
-        for name in ("sums", "deb", "bundle", "cli", "glibc"):  # they have tests of their own, and need a real build
-            put(f"{self.kiln}/pipeline/run/check-{name}.sh", "#!/bin/sh\necho looked\n", 0o755)
+        for name in ("check-sums", "check-deb", "check-bundle", "check-cli", "check-glibc", "gate-lab"):  # they have tests of their own, and need a real build
+            put(f"{self.kiln}/pipeline/run/{name}.sh", "#!/bin/sh\necho looked\n", 0o755)
         path = f"{self.kiln}/pipeline/run/check-updates.sh"   # all of it but the signatures: nobody can sign here
         put(path, "".join(line for line in read(path).splitlines(True) if "release.py verify" not in line), 0o755)
         put(f"{self.kiln}/pipeline/run/pc-signed.sh", "#!/bin/sh\ncat $PIPE_IN/relay/signed.jsonl\n", 0o755)
@@ -447,6 +447,20 @@ discover = ["release:runtime/*.zip"]
 run = "pipeline/run/check-cli.sh"
 env = ["KILN_NEXUS_ENABLED"]
 why = "each zip"
+[target.release-gate]
+why = "the labs"
+steps = ["gate-lab"]
+[check.gate-ready]
+kind = "lab"
+run = "pipeline/run/gate-lab.sh"
+env = ["KILN_LAB_GAME"]
+why = "the machine has the game"
+[check.gate-lab]
+kind = "lab"
+run = "pipeline/run/gate-lab.sh"
+src = ["release:runtime/*.zip"]
+deps = ["gate-ready"]
+why = "a real server"
 [target.pc-checks]
 why = "what only the machine that signs can look at"
 steps = ["check-sums", "pc-signed", "pc-scan"]
@@ -615,11 +629,12 @@ why = "no secret in any file"
     def inputs(self):
         return [x for k in ("release", "image", "symbols", "relay") for x in ("--input", f"{k}={self.base}/{k}")]
 
-    def check_whole(self, want=0):
-        """What a release folder needs before anything else: a green run of all of release-checks."""
-        r = self.pipe("run", "release-checks", "--input", f"release={self.release}")
-        if r.code != want:
-            raise AssertionError(f"pipe run release-checks ended {r.code}, not {want}:\n{r.out}")
+    def check_whole(self, want=0, targets=("release-gate", "release-checks")):
+        """What a release folder needs before anything else: a green run of all its labs, and one of all of release-checks (want: how that one ends)."""
+        for t in targets:
+            r = self.pipe("run", t, "--input", f"release={self.release}", KILN_LAB_GAME=f"{self.base}/game")
+            if r.code != (want if t == targets[-1] else 0):
+                raise AssertionError(f"pipe run {t} ended {r.code}, not {want}:\n{r.out}")
         return r
 
     def prepare(self, want=0, checked=True):

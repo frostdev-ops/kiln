@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: MIT
-"""Has this very release folder been checked as a whole? `pipe run release:VERSION` takes a folder only if a green run of release-checks is
-known that saw exactly its content, with no check left out. A run says so itself: the key of every step is worked out again from the run's
-commit and the hashes of the folder's files as they are now. One changed byte gives another key, a check that never ran has none."""
+"""Has this very release folder been checked as a whole? `pipe run release:VERSION` takes a folder only if a green run of release-checks and
+one of release-gate are known that saw exactly its content, with no check and no lab left out; one run may have done both. A run says so itself:
+the key of every step is worked out again from the run's commit and the hashes of the folder's files as they are now. One changed byte gives
+another key, a check that never ran has none."""
 import json
 import os
 import subprocess
@@ -15,7 +16,7 @@ import report
 import runs as runs_
 from formats import PipeError
 
-CHECKS = "release-checks"
+WHOLE = ("release-checks", "release-gate")   # what looks at a finished folder
 
 
 def again(steps, tree, folders, rows, who):
@@ -75,7 +76,8 @@ def rows_of(run, store, steps=(), values=None):
         r = run.result(s["step"])
         if r:
             m = material(store, r["key"])
-            env = m["env"] if m else {n: values.get(n) for n in of.get(s["step"], ())} if values is not None else {} if of.get(s["step"]) == () else None
+            names = of.get(s["step"], None if values is None else ())
+            env = m["env"] if m else {n: (values or {})[n] for n in names} if names is not None and set(names) <= set(values or ()) else None
             left = {d: run.result(d) for d, _ in takes[s["step"]].takes} if s["step"] in takes else {}
             part = {d: keys.part(takes[s["step"]], d, x)["digest"] for d, x in left.items() if x}
             out[s["step"]] = row(r, s["kind"], env, s.get("accepted") or accepted.get((s["step"], r["key"])), part)
@@ -99,11 +101,11 @@ def stored(store, rows):
 
 
 def find(l, built, store, places, scratch):
-    """The newest whole green run on exactly the files of the release folder: {"run", "target", "commit", "steps": [rows]}. Raises, with what
-    the runs that came nearest lack. places: the folders with runs, of this machine and of the door."""
-    folder, git, near, seen = l.folders["release"], ["git", "-C", l.tree.repo], [], {}
+    """The newest whole green run of each of WHOLE on exactly the files of the release folder: [{"run", "target", "commit", "steps": [rows]}],
+    one alone when one run has it all. Raises, with what the runs that came nearest lack. places: the folders with runs, of this machine and
+    of the door."""
+    folder, git, seen = l.folders["release"], ["git", "-C", l.tree.repo], {}
     folder.hash(sorted(folder.files))
-    now = {s.name for s in l.graph.wanted(CHECKS)}
 
     def within(old, new):
         return subprocess.run([*git, "merge-base", "--is-ancestor", old, new], capture_output=True, env=l.tree.env).returncode == 0
@@ -117,8 +119,8 @@ def find(l, built, store, places, scratch):
             seen[commit] = tree, graphs.load(tree, {"release": folder}), release.build_values(data) if data["build"] else None
         return seen[commit]
 
-    def lacks(run, p):
-        """Why this run does not count, or "" and its rows."""
+    def lacks(run, p, target, now):
+        """Why this run does not count, or "" and its rows. now: the steps that target has in this checkout"""
         names = {s["step"] for s in p["steps"]}
         left_out = sorted(now - names)
         if left_out:
@@ -131,8 +133,8 @@ def find(l, built, store, places, scratch):
         if not (within(built, p["commit"]) and within(p["commit"], l.tree.commit)):
             return f"its commit {p['commit'][:12]} is not one between the build ({built[:12]}) and this checkout", None
         tree, graph, values = at(p["commit"])
-        whole = p["target"] in graph.targets and p["target"] != CHECKS   # a run that made the folder too: every step that made it counts
-        steps = graph.wanted(p["target"] if whole else CHECKS)
+        whole = p["target"] in graph.targets and p["target"] != target   # a run that made the folder too: every step that made it counts
+        steps = graph.wanted(p["target"] if whole else target)
         rows = rows_of(run, store, steps, values)
         if not whole:
             rows = {s.name: rows[s.name] for s in steps if s.name in rows}
@@ -147,25 +149,41 @@ def find(l, built, store, places, scratch):
                 if other:
                     return f"{s.name} saw {'another' if other in then and other in there else 'no' if other in there else 'also a'} {other}", None
             given = {n: (rows[s.name]["env"] or {}).get(n) for n in s.env} if s.name in rows and values else {}
-            other = next((n for n, v in given.items() if values[n] is not None and v != values[n]), None)
+            other = next((n for n, v in given.items() if values.get(n) is not None and v != values[n]), None)
             if other:
                 return f"{s.name} ran with another {other} than {release.data_path(release.newest(tree.files))} says", None
         bad, untold = again(steps, tree, {"release": folder}, rows, "the run")
+        about = {s.name for s in steps if s.inputs or s.kind not in ("check", "lab")}
+        untold = [n for n in untold if n in about]   # a check that reads nothing of the folder may keep a value of its machine to itself (gate-ready: where the game lies)
         if bad or untold:
             return bad[0] + (f" (and {len(bad) - 1} more)" if bad[1:] else "") if bad else f"nobody knows the environment of {untold[0]} any more", None
-        return "", {"run": run.name, "target": p["target"], "commit": p["commit"], "steps": [public(r) for r in rows.values()]}
+        return "", {"run": run.name, "target": p["target"] if whole else target, "commit": p["commit"], "steps": [public(r) for r in rows.values()]}
 
-    for run in [r for place in places for r in runs_.Runs(place).all()]:
-        try:
-            p = run.plan()
-            if not now & {s["step"] for s in p["steps"]}:
-                continue
-            why, found = lacks(run, p)
-        except PipeError as e:
-            why, found = str(e).splitlines()[0], None
+    def newest(target):
+        """(its newest whole green run or None, what the others lack)"""
+        now, near = {s.name for s in l.graph.wanted(target)}, []
+        for run in [r for place in places for r in runs_.Runs(place).all()]:
+            try:
+                p = run.plan()
+                if not now & {s["step"] for s in p["steps"]}:
+                    continue
+                why, found = lacks(run, p, target, now)
+            except PipeError as e:
+                why, found = str(e).splitlines()[0], None
+            if found:
+                return found, near
+            near.append(f"{run.name}: {why}")
+        return None, near
+
+    out, open_ = {}, []
+    for target in WHOLE:
+        found, near = newest(target)
         if found:
-            return found
-        near.append(f"{run.name}: {why}")
-    raise PipeError("no whole green run of release-checks is known for exactly these files, so this folder is not released" +
-                    ("".join(f"\n  {x}" for x in near[:4]) if near else ": no run of it is known at all") +
-                    "\ncheck it: pipe run release-checks --input release=DIR", "FAIL")
+            out.setdefault((found["run"], found["target"]), found)
+        else:
+            open_.append(f"no whole green run of {target} is known for exactly these files, so this folder is not released" +
+                         ("".join(f"\n  {x}" for x in near[:4]) if near else ": no run of it is known at all") +
+                         f"\ncheck it: pipe run {target} --input release=DIR")
+    if open_:
+        raise PipeError("\n".join(open_), "FAIL")
+    return list(out.values())

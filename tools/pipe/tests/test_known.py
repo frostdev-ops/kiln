@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""A folder is released only if a whole green run of release-checks saw exactly its content; and `pipe prove` finds one changed source line
+"""A folder is released only if whole green runs of release-checks and release-gate saw exactly its content; and `pipe prove` finds one changed source line
 and one changed byte in the store. Every fault is planted here once."""
 import json
 import os
@@ -12,6 +12,7 @@ from tests.world import OLD, V, World, put, read, run
 import release
 
 NONE = "no whole green run of release-checks is known for exactly these files"
+NO_LAB = "no whole green run of release-gate is known for exactly these files"
 
 
 class Refused(unittest.TestCase):
@@ -51,6 +52,24 @@ class Refused(unittest.TestCase):
         self.assertEqual(1, r.code, r.out)
         self.assertIn(NONE, r.out)
         self.assertFalse(os.path.exists(f"{self.w.state}/{V}/ledger.jsonl"), "nothing was written about it")
+
+    def test_labs_that_nobody_ran(self):
+        self.w.check_whole(targets=("release-checks",))
+        said = self.asked(NO_LAB + ", so this folder is not released: no run of it is known at all\ncheck it: pipe run release-gate --input release=DIR")
+        self.assertNotIn(NONE, said)
+        self.commit_after("pipeline/run/gate-lab.sh", '#!/bin/sh\n[ "$KILN_LAB_GAME" ]\n')   # gate-lab itself sees no such value, so it is red
+        self.w.check_whole(want=1, targets=("release-gate",))
+        said = self.asked(NO_LAB)
+        self.assertIn("its answer is FAIL", said)
+        shutil.rmtree(f"{self.w.base}/runs")
+        self.assertIn(NONE, self.asked(NO_LAB))   # both are said at once
+
+    def test_one_run_with_both(self):
+        """As the target release does it. Without a [build] table the machine's store has to know what the steps saw."""
+        toml = f"{self.w.kiln}/pipeline/checks/release.toml"
+        self.commit_after("pipeline/checks/release.toml", read(toml) + '[target.both]\nwhy = "both"\nsteps = ["release-checks", "release-gate"]\n')
+        self.w.check_whole(targets=("both",))
+        self.assertRegex(self.asked("checked as a whole", 0), r"(?m)^checked as a whole: both-[0-9a-f]{8}-1$")
 
     def test_a_file_more_and_a_mode(self):
         self.w.check_whole()
@@ -138,15 +157,23 @@ class Proved(unittest.TestCase):
             put(path, json.dumps(receipt))
         return self.w.pipe("prove", path, *more)
 
+    def other(self, **more):
+        """The receipt with something else about the run of release-checks."""
+        checks, *labs = self.receipt["checked"]
+        return {**self.receipt, "checked": [{**checks, **more}, *labs]}
+
     def test_the_receipt_names_the_run_and_no_place(self):
-        self.assertRegex(self.receipt["checked"]["run"], "^release-checks-[0-9a-f]{8}-1$")
-        self.assertEqual({"check-sums", "check-cli", f"check-each/kiln-runtime-{V}", f"check-each/kiln-server-{V}"}, {s["step"] for s in self.receipt["checked"]["steps"]})
+        checks, labs = self.receipt["checked"]
+        self.assertRegex(checks["run"], "^release-checks-[0-9a-f]{8}-1$")
+        self.assertRegex(labs["run"], "^release-gate-[0-9a-f]{8}-1$")
+        self.assertEqual({"check-sums", "check-cli", f"check-each/kiln-runtime-{V}", f"check-each/kiln-server-{V}"}, {s["step"] for s in checks["steps"]})
+        self.assertEqual({"gate-ready": None, "gate-lab": {}}, {s["step"]: s["env"] for s in labs["steps"]})   # where the game lies is the machine's
         self.assertEqual({"check-sums", "pc-signed", "pc-scan"}, {s["step"] for s in self.receipt["pc-checks"]})
         self.assertNotIn(self.w.base, read(self.path))
         self.assertIsNone(next(s for s in self.receipt["pc-checks"] if s["step"] == "pc-scan")["env"])
         r = self.proof(None, "--input", f"release={self.w.release}")
         self.assertEqual(0, r.code, r.out)
-        self.assertIn("1 keys hold a value of the machine and are taken as said", r.out)
+        self.assertIn("2 keys hold a value of the machine and are taken as said", r.out)
 
     def test_one_source_line(self):
         w = self.w
@@ -156,7 +183,7 @@ class Proved(unittest.TestCase):
             f.write("# one more line\n")
         w.commit("one line")
         top = w.git("rev-parse", "HEAD")
-        r = self.proof({**self.receipt, "checked": {**self.receipt["checked"], "commit": top}})
+        r = self.proof(self.other(commit=top))
         self.assertEqual(1, r.code, r.out)
         self.assertIn("WRONG  check-cli: its inputs give the key", r.out)
 
@@ -170,11 +197,13 @@ class Proved(unittest.TestCase):
         self.assertIn("WRONG  release:README.txt: it is another file", r.out)
 
     def test_a_check_less_and_a_red_one(self):
-        steps = self.receipt["checked"]["steps"]
-        r = self.proof({**self.receipt, "checked": {**self.receipt["checked"], "steps": steps[1:]}})
+        steps = self.receipt["checked"][0]["steps"]
+        r = self.proof(self.other(steps=steps[1:]))
         self.assertIn(f"WRONG  {steps[0]['step']}: the commit has this check, the receipt does not", r.out)
-        r = self.proof({**self.receipt, "checked": {**self.receipt["checked"], "steps": [{**steps[0], "verdict": "FAIL"}, *steps[1:]]}})
+        r = self.proof(self.other(steps=[{**steps[0], "verdict": "FAIL"}, *steps[1:]]))
         self.assertIn(f"WRONG  {steps[0]['step']}: it is FAIL, and nobody accepted that", r.out)
+        r = self.proof({**self.receipt, "checked": self.receipt["checked"][:1]})
+        self.assertIn("WRONG  gate-lab: the commit has this check, no run of the receipt does", r.out)
 
 
 if __name__ == "__main__":

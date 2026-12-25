@@ -417,10 +417,10 @@ pipe run release:VERSION --input release=DIR --input image=DIR --input symbols=D
    (`check-version-places`, which takes the version from the newest data file, so a build can have it as its first step), and shows every sign-off as there or open.
    Then it says in words what each step will do, what it leaves out for this release, from where on it is public, who may say go, and what nobody can take back.
 1. **`pipe run release:VERSION`** takes the folders from `build.to`/VERSION or, if they are not there, lets `build.start` build them: that is the target `release`, on
-   this machine or, through a door, on others ("A run that makes the folder itself"). Then it asks whether a whole green run of `release-checks` saw exactly this
-   content (`known.py`): it works out the key of every step of that run again, from the run's commit and the hashes of the files as they are now. One changed byte, one
-   file more, a check that was left out, that came later, or that is red and not accepted: refused. The runs of this machine count, and those in `build.runs`.
-   By hand: `pipe run release-checks --input release=DIR`. Then come `pc-checks` (what only the machine that signs can look at: that every signature is one of its own,
+   this machine or, through a door, on others ("A run that makes the folder itself"). Then it asks whether a whole green run of `release-checks` and one of
+   `release-gate` (the labs) saw exactly this content; a run of `release` is both (`known.py`): it works out the key of every step of that run again, from the run's commit
+   and the hashes of the files as they are now. One changed byte, one file more, a check that was left out, that came later, or that is red and not accepted: refused. The runs
+   of this machine count, and those in `build.runs`. By hand: `pipe run release-checks --input release=DIR`, and the same with `release-gate`. Then come `pc-checks` (what only the machine that signs can look at: that every signature is one of its own,
    and the search for its real secrets) and `publish-checks`, the receipt, and `publish-ready`: the closing commits (made, not pushed), the draft on
    GitHub, the download folder under a hidden name, the site staged, the Nexus texts and archives, and what was out before (for undo). HEAD must be the commit that was built
    plus commits that change only `docs/`, `tools/`, `pipeline/` and `agent/`. The same release gives the same receipt, so the command can be repeated.
@@ -461,8 +461,8 @@ a second time. `pipe accept STEP --release VERSION --reason "…"` writes one fo
 the step with a clear text when the private file has no such value. A script defines `look` and `act` and ends with `effect "$@"`; a step from before "go" ends with `prepare "$@"`
 and only looks while a go runs. A new step also needs its line in a target of `pipeline/checks/publish.toml`; a test says so.
 
-The receipt: `{schema, kind, version, made, day, commit, top, tree, api, release, go, notes, ground, steps, checked, pc-checks, files, inputs}`. `checked` is `{run, target, commit, steps}`:
-the run that saw the folder whole; if that run made the folder, its `steps` are the whole way there from the sources. `steps` are those of `publish-checks`. `commit` was built, `top` was checked and is pushed; `release` is
+The receipt: `{schema, kind, version, made, day, commit, top, tree, api, release, go, notes, ground, steps, checked, pc-checks, files, inputs}`. `checked` is `[{run, target, commit, steps}]`:
+the runs that saw the folder whole, one for the checks and one for the labs, or one alone; if a run made the folder, its `steps` are the whole way there from the sources. `steps` are those of `publish-checks`. `commit` was built, `top` was checked and is pushed; `release` is
 the data file; `go` says who may say go; each row of `steps` has `step kind key digest takes verdict class image env began wall_s built reused_from accepted` (`takes`: the digest of the part, where a step takes only a part of
 another's outputs), each row of `files` and `inputs.NAME`
 `path mode sha256 size`. No machine, folder, address or person is in it: it goes to GitHub and into the download folder. So a step whose environment holds a path of the machine has `env = null`.

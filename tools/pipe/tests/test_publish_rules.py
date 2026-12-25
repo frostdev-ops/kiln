@@ -43,11 +43,11 @@ class Rules(Prepared):
         table, targets = doc["step"], doc["target"]
         named = {s for t in ("publish-checks", "publish-ready", "publish", "publish-undo") for s in targets[t]["steps"]}
         self.assertEqual({"server-image", "publish-ask"}, set(table) - named, "a step that no target names is never run, and nobody would see it")
-        # and whatever acts is killed at 20 moments by the kills_*.py; the six Nexus files share one script
+        # and whatever acts is killed at 20 moments by the kills_*.py (kills_release.py: the run that makes the folder); the six Nexus files share one script
         acts = {s for t in ("publish-ready", "publish", "publish-undo") for s in targets[t]["steps"] if s in table and table[s]["kind"] != "check"}
         self.assertEqual({f"publish-nexus-{k}" for k in KINDS} - set(kills.ORDER), acts - set(kills.ORDER))
         self.assertEqual(list(kills.ORDER), [n for a, b in kills.PARTS.values() for n in kills.ORDER[kills.ORDER.index(a):kills.ORDER.index(b) + 1]])
-        self.assertEqual({f"kills_{p}.py" for p in kills.PARTS}, {n for n in os.listdir(os.path.dirname(__file__)) if n.startswith("kills_")})
+        self.assertEqual({"kills_release.py", *(f"kills_{p}.py" for p in kills.PARTS)}, {n for n in os.listdir(os.path.dirname(__file__)) if n.startswith("kills_")})
 
     def test_a_red_step_stays_open_and_the_rest_goes_on(self):
         w = self.world(self.ready)
