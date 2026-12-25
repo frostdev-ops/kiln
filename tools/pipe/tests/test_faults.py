@@ -175,6 +175,12 @@ class Faults(SmallBuild):
         with open(f"{self.repo}/src/value.txt", encoding="ascii") as f:
             self.assertEqual("42\n", f.read())
 
+    def test_an_input_that_only_may_be_written_to(self):
+        """What `chmod -R u+w` does when a machine clears away the folder of a run that was ended: its files are links to the store's, which
+        a step of another run is reading. Nothing was written."""
+        self.one('[ ! -w src/value.txt ] && chmod u+w src/value.txt && [ -w src/value.txt ]', 'src = ["src/value.txt"]')
+        self.run_one(0)
+
     def test_a_step_that_starts_after_an_input_was_written_to(self):
         at = f"{self.home}/spoiled"
         # spoil goes on until copy runs, however long the engine needs to write down that wait has ended: a second was too short on a busy disk
