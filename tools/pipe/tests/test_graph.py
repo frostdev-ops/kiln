@@ -41,6 +41,15 @@ class Rules(unittest.TestCase):
         self.refused("unknown table or field 'input'", OK, checks='[input.x]\nwhy="x"')
         self.refused("{nme} is unknown", OK.replace('"run/a.sh"', '"run/a.sh {nme}"') + 'discover = "src/*.cpp"')
 
+    def test_one_broken_file_hides_no_fault_behind_hundreds(self):
+        """What the broken file declares is missing in every other file: only its own fault is told."""
+        texts = {"pipeline/steps.toml": 'schema = 1\n[input.x]\nwhy = "x"\n[input.x]\nwhy = "twice"\n',
+                 "pipeline/checks/a.toml": "schema = 1\n" + "".join(f'[check.c{i}]\nrun = "run/a.sh"\nwhy = "w"\nsrc = ["x:*"]\n' for i in range(9))}
+        with self.assertRaises(PipeError) as e:
+            graph.parse(texts)
+        self.assertEqual(2, len(str(e.exception).splitlines()), e.exception)
+        self.assertIn("pipeline/steps.toml: not valid TOML", str(e.exception))
+
     def test_format_number(self):
         for text in ("", "schema = 2\n"):
             with self.assertRaisesRegex(PipeError, "must begin with schema = 1"):
@@ -64,6 +73,15 @@ class Rules(unittest.TestCase):
         self.refused("an effect needs verify", OK.replace("build", "effect"))
         self.refused("[settings] stamped does not name it", OK + "stamp = true")
         self.assertTrue(load(OK + "stamp = true", settings='unnamed_paths = "off"\nstamped = ["a*"]').steps["a"].stamp)
+
+    def test_generated_files(self):
+        check = OK.replace("build", "check")
+        self.refused("fix (the command that makes the files) and fixes", check + 'fix = "run/a.sh"')
+        self.refused("fix (the command that makes the files) and fixes", check + 'fixes = ["src/*.cpp"]')
+        self.refused("go together, on a check", OK + 'fix = "run/a.sh"\nfixes = ["src/*.cpp"]')
+        self.refused("run/b.sh is not in the repository", check + 'fix = "run/b.sh"\nfixes = ["src/*.cpp"]')
+        s = load(check + 'fix = "run/a.sh --write"\nfixes = ["src/*.cpp"]').steps["a"]
+        self.assertEqual((("run/a.sh", "--write"), ("src/*.cpp",)), (s.fix, s.fixes))
 
     def test_files_that_are_not_there(self):
         self.refused("no file matches 'src/*.rs'", OK + 'src = ["src/*.rs"]')
@@ -129,6 +147,10 @@ class Discover(unittest.TestCase):
         g = load(OK, checks=self.ENTRY + 'reads = "checks.toml"', read=read)
         self.assertEqual(("run/a.sh", "t/one/A.Tests.csproj"), g.steps["tests/A.Tests"].src)
         self.assertEqual(("docs/z.md", "run/a.sh", "t/two/B.Tests.csproj", "t/two/checks.toml"), g.steps["tests/B.Tests"].src)
+
+    def test_the_others_of_its_kind_left_out(self):
+        g = load(OK, checks=self.ENTRY + 'src = ["t/**", "!t/**/*.csproj"]')
+        self.assertEqual(("run/a.sh", "t/one/A.Tests.csproj", "t/two/checks.toml"), g.steps["tests/A.Tests"].src)
 
     def test_a_dep_on_an_entry_is_a_dep_on_all_of_it(self):
         g = load(OK + 'deps = ["tests"]', checks=self.ENTRY)

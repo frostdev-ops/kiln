@@ -20,7 +20,7 @@
           "kiln.players"
         ],
         "literals": [
-          "native/services/characters/characters.cpp:108 player slot = record handle & 0x3F"
+          "native/services/characters/characters.cpp#on_pre player slot = record handle & 0x3F"
         ]
       },
       "api": [
@@ -28,8 +28,8 @@
         "kiln.characters.by_slot"
       ],
       "evidence": [
-        "native/services/characters/characters.cpp:210-212",
-        "native/services/characters/characters.cpp:79-118"
+        "native/services/characters/characters.cpp#kiln_plugin_main",
+        "native/services/characters/characters.cpp#on_pre"
       ],
       "confidence": "checked",
       "note": "kiln.items' items.storage also reads characters/rec.character (storage.cpp:1840); that use is under items.storage."
@@ -54,37 +54,37 @@
         {
           "symbol": "characters/SendReply",
           "mode": "steer",
-          "at": "native/services/characters/server_transport.cpp:559"
+          "at": "native/services/characters/server_transport.cpp#enable"
         },
         {
           "symbol": "characters/WriteReply",
           "mode": "steer",
-          "at": "native/services/characters/server_transport.cpp:560"
+          "at": "native/services/characters/server_transport.cpp#enable"
         },
         {
           "symbol": "saves/PublishCharacters",
           "mode": "observe",
-          "at": "native/services/characters/server_transport.cpp:561"
+          "at": "native/services/characters/server_transport.cpp#enable"
         },
         {
           "symbol": "characters/StartUpload",
           "mode": "observe",
-          "at": "native/services/characters/server_transport.cpp:562"
+          "at": "native/services/characters/server_transport.cpp#enable"
         },
         {
           "symbol": "characters/SelectSpawn",
           "mode": "steer",
-          "at": "native/services/characters/server_transport.cpp:563"
+          "at": "native/services/characters/server_transport.cpp#enable"
         },
         {
           "symbol": "characters/PlanKnowledge",
           "mode": "steer",
-          "at": "native/services/characters/server_transport.cpp:564"
+          "at": "native/services/characters/server_transport.cpp#enable"
         },
         {
           "symbol": "characters/ParseUpload",
           "mode": "steer",
-          "at": "native/services/characters/server_transport.cpp:565"
+          "at": "native/services/characters/server_transport.cpp#enable"
         }
       ],
       "writes": [
@@ -103,10 +103,10 @@
             "characters/rec.character"
           ],
           "literals": [
-            "native/services/characters/server_wire.h:40-54 Save2 entity and complete knowledge spans",
-            "native/services/characters/server_wire.h:62-66 parser result layout and refusal code"
+            "native/services/characters/server_wire.h#Replication Save2 entity and complete knowledge spans",
+            "native/services/characters/server_wire.h#Result parser result layout and refusal code"
           ],
-          "at": "native/services/characters/server_transport.cpp:234-313"
+          "at": "native/services/characters/server_transport.cpp#swap"
         },
         {
           "what": "Serialize the original entity and knowledge with the complete-map flag. Block replies without the matching private echo.",
@@ -122,9 +122,9 @@
             "labbot/save.final"
           ],
           "literals": [
-            "native/services/characters/server_wire.h:40-54 Save2 entity, generation, full-map flag and knowledge spans"
+            "native/services/characters/server_wire.h#Replication Save2 entity, generation, full-map flag and knowledge spans"
           ],
-          "at": "native/services/characters/server_transport.cpp:365-388"
+          "at": "native/services/characters/server_transport.cpp#send"
         },
         {
           "what": "Request a complete channel 10 player map once for the bound session after its knowledge is ready.",
@@ -143,7 +143,7 @@
             "players/know.block_valid",
             "players/rec.count"
           ],
-          "at": "native/services/characters/server_transport.cpp:392-411"
+          "at": "native/services/characters/server_transport.cpp#request_knowledge"
         },
         {
           "what": "Choose the ordinary start or resolve a named spawn point and its transform for the joining character.",
@@ -161,10 +161,10 @@
             "characters/gs.world"
           ],
           "literals": [
-            "native/services/characters/server_transport.cpp:413-416 Spawn result status and size",
-            "native/services/characters/server_transport.cpp:497 respawn point follows CharacterId by 32 bytes"
+            "native/services/characters/server_transport.cpp#SpawnResult Spawn result status and size",
+            "native/services/characters/server_transport.cpp#spawn respawn point follows CharacterId by 32 bytes"
           ],
-          "at": "native/services/characters/server_transport.cpp:422-499"
+          "at": "native/services/characters/server_transport.cpp#spawn"
         }
       ],
       "api": [
@@ -173,9 +173,9 @@
         "kiln.characters.enable"
       ],
       "evidence": [
-        "native/services/characters/server_transport.cpp:109-148",
-        "native/services/characters/server_transport.cpp:531-566",
-        "docs/re/characters.md:153-264"
+        "native/services/characters/server_transport.cpp#qualify",
+        "native/services/characters/server_transport.cpp#enable",
+        "docs/re/characters.md#server-held-characters-dis"
       ],
       "confidence": "checked",
       "note": "Dedicated servers only. Activation also requires a verified build and exact characters.server qualification. The read-only identity API stays independent of this opt-in transport."
@@ -196,7 +196,7 @@
           "kiln.players"
         ],
         "literals": [
-          "native/services/characters/characters.cpp:108 player slot = record handle & 0x3F"
+          "native/services/characters/characters.cpp#on_pre player slot = record handle & 0x3F"
         ]
       },
       "api": [
@@ -206,8 +206,8 @@
         "kiln.characters.by_slot"
       ],
       "evidence": [
-        "native/services/characters/characters.cpp:200-227",
-        "native/services/characters/characters.cpp:79-118"
+        "native/services/characters/characters.cpp#kiln_plugin_main",
+        "native/services/characters/characters.cpp#on_pre"
       ],
       "confidence": "checked",
       "note": "Copies each player record's CharacterId each Pre (SEH-guarded reads); simulate() only edits Kiln's own snapshot (env KILN_CHARACTERS_SIMULATE)."

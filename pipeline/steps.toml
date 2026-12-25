@@ -12,6 +12,9 @@ shared_caches = ["cc-native"]
 [input.release]
 why = "the finished release folder: linux/, runtime/, sdk/, …, SHA256SUMS"
 
+[input.report-relay]
+why = "a checkout of the relay that takes players' reports (it holds relay/zipcheck.mjs)"
+
 [input.image]
 why = "the server image that `pipe run server-image` made: image.tar and what was found in it"
 

@@ -1,51 +1,109 @@
 {
-  "format": 1,
+  "format": 2,
   "area": "creatures",
-  "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/creatures.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
+  "comment": "Written by tools/capdeps/capdeps.py --fix. Each citation of sigdb/capabilities/creatures.json -> snippets of the code it was written for, which must still be inside what it names. sigdb/capabilities/README.md, Snippets.",
   "anchors": {
-    "docs/re/npc-internals.md:227-262": "### 2.5 The engine's",
-    "managed/services/Kiln.Creatures/VillagerCombat.cs:151-166": "/// var r = VillagerCombat",
-    "managed/services/Kiln.Creatures/VillagerCombat.cs:160": "internal const string",
-    "managed/services/Kiln.Creatures/VillagerFights.cs:831-853": "private void MaybeReturnToPost",
-    "managed/services/Kiln.Creatures/VillagerHolds.cs:107-109": "/// <summary>The capability",
-    "managed/services/Kiln.Creatures/VillagerHomes.cs:45-47": "/// <summary>The capability",
-    "managed/services/Kiln.Creatures/VillagerWalkDriver.cs:37": "Creatures.Check(t->NpcGoTo",
-    "managed/services/Kiln.Creatures/VillagerWalkDriver.cs:46": "int rc = t->NpcGoToDrop",
-    "managed/services/Kiln.Creatures/VillagerWalkDriver.cs:62-80": "internal static WorldPosition",
-    "managed/services/Kiln.Creatures/VillagerWalks.cs:375-442": "private VillagerWalk Admit",
-    "managed/services/Kiln.Creatures/VillagerWalks.cs:419-423": {"text": "if (Arrived(walk, at", "offset": 1},
-    "managed/services/Kiln.Creatures/VillagerWalks.cs:435": "Hold(v);",
-    "managed/services/Kiln.Creatures/VillagerWalks.cs:561-599": "private Exit? CheckDriver",
-    "managed/services/Kiln.Creatures/VillagerWalks.cs:663-711": "private Exit? Drive(",
-    "managed/services/Kiln.Creatures/VillagerWalks.cs:709": "if (!Widen(w, radius",
-    "managed/services/Kiln.Creatures/VillagerWalks.cs:846": "StopWorker(w, here);",
-    "native/core/abi/services/kiln_creatures.h:27": "#define KILN_CREATURES_SERVICE",
-    "native/services/creatures/ai.cpp:133-143": {"text": "bool ai_hooks_on() {", "offset": 2},
-    "native/services/creatures/ai.cpp:140": "gf::creatures::handleCondition::tap_entry::observe",
-    "native/services/creatures/anim_state.cpp:318-349": "bool write_numbers(const",
-    "native/services/creatures/anim_state.cpp:351-404": "uint32_t KILN_CALL each",
-    "native/services/creatures/anim_state.cpp:459-484": "void ask_for_stage()",
-    "native/services/creatures/anim_state.cpp:522-541": "void settle_row() {",
-    "native/services/creatures/arsenal.cpp:967-976": "void arsenal_init() {",
-    "native/services/creatures/creatures.cpp:80-140": {"text": "void resolve() {", "offset": 1},
-    "native/services/creatures/creatures.cpp:87-99": "if (feat(\"creatures.slots",
-    "native/services/creatures/creatures.cpp:97-112": "if (feat(\"creatures.ai",
-    "native/services/creatures/creatures.cpp:111-114": "if (feat(\"creatures.table",
-    "native/services/creatures/creatures.cpp:114-116": {"text": "F.ready = feat(\"creatures", "offset": 1},
-    "native/services/creatures/creatures.cpp:117-121": "if (feat(\"creatures.arsenals",
-    "native/services/creatures/creatures.cpp:120-130": {"text": "if (feat(\"creatures.reflection", "offset": 1},
-    "native/services/creatures/creatures.cpp:165": "F.slots ? \"on\" : \"off\", ai_hooks_on",
-    "native/services/creatures/motion.cpp:147-195": "KilnResult KILN_CALL npc_go_to_api",
-    "native/services/creatures/rules.cpp:859-870": {"text": "void rules_resolve()", "offset": 1},
-    "native/services/creatures/rules.cpp:863-867": "if (g_api->constant(",
-    "native/services/creatures/rules.cpp:864-872": "g_rule_resolved = feat",
-    "native/services/creatures/rules.cpp:865": "gf::creatures::constraintEval::is_resolved",
-    "native/services/creatures/rules.cpp:866": "gf::creatures::actionExec::is_resolved",
-    "native/services/creatures/rules.cpp:952-967": "s.select = gf::creatures",
-    "native/services/creatures/rules.cpp:963": "s.find = gf::creatures",
-    "native/services/creatures/rules.cpp:970": "s.start = gf::creatures",
-    "native/services/creatures/stats.cpp:23-45": "void stats_init() {",
-    "native/services/creatures/stats_values.h:20-53": "// sym(const char* name",
-    "sigdb/symbols/server.d/creature-stats.json:5-28": "\"symbols\": {"
+    "docs/re/npc-internals.md#25-the-engines-contract-with-a-graph-dis-data-rt": [
+      "### 2.5 The engine's"
+    ],
+    "managed/services/Kiln.Creatures/VillagerCombat.cs#VillagerCombat": [
+      "/// var r = VillagerCombat"
+    ],
+    "managed/services/Kiln.Creatures/VillagerCombat.cs#VillagerCombat.Capability": [
+      "internal const string"
+    ],
+    "managed/services/Kiln.Creatures/VillagerFights.cs#VillagerFights.MaybeReturnToPost": [
+      "private void MaybeReturnToPost"
+    ],
+    "managed/services/Kiln.Creatures/VillagerHolds.cs#Villagers.HoldCapability": [
+      "/// <summary>The capability"
+    ],
+    "managed/services/Kiln.Creatures/VillagerHomes.cs#Villagers.HomeCapability": [
+      "/// <summary>The capability"
+    ],
+    "managed/services/Kiln.Creatures/VillagerWalkDriver.cs#VillagerWalkDriver": [
+      "internal static WorldPosition"
+    ],
+    "managed/services/Kiln.Creatures/VillagerWalkDriver.cs#VillagerWalkDriver.QueueWorker": [
+      "Creatures.Check(t->NpcGoTo"
+    ],
+    "managed/services/Kiln.Creatures/VillagerWalkDriver.cs#VillagerWalkDriver.WithdrawWorker": [
+      "int rc = t->NpcGoToDrop"
+    ],
+    "managed/services/Kiln.Creatures/VillagerWalks.cs#VillagerWalks.Admit": [
+      "private VillagerWalk Admit",
+      "if (Arrived(walk, at",
+      "Hold(v);"
+    ],
+    "managed/services/Kiln.Creatures/VillagerWalks.cs#VillagerWalks.CheckDriver": [
+      "private Exit? CheckDriver"
+    ],
+    "managed/services/Kiln.Creatures/VillagerWalks.cs#VillagerWalks.Drive": [
+      "private Exit? Drive("
+    ],
+    "managed/services/Kiln.Creatures/VillagerWalks.cs#VillagerWalks.End": [
+      "StopWorker(w, here);"
+    ],
+    "managed/services/Kiln.Creatures/VillagerWalks.cs#VillagerWalks.Reach": [
+      "if (!Widen(w, radius"
+    ],
+    "native/core/abi/services/kiln_creatures.h#KILN_CREATURES_SERVICE": [
+      "#define KILN_CREATURES_SERVICE"
+    ],
+    "native/services/creatures/ai.cpp#ai_install": [
+      "void ai_install() {",
+      "gf::creatures::handleCondition::tap_entry::observe"
+    ],
+    "native/services/creatures/anim_state.cpp#ask_for_stage": [
+      "void ask_for_stage()"
+    ],
+    "native/services/creatures/anim_state.cpp#each": [
+      "uint32_t KILN_CALL each"
+    ],
+    "native/services/creatures/anim_state.cpp#settle_row": [
+      "void settle_row() {"
+    ],
+    "native/services/creatures/anim_state.cpp#write_numbers": [
+      "bool write_numbers(const"
+    ],
+    "native/services/creatures/arsenal.cpp#arsenal_init": [
+      "void arsenal_init() {"
+    ],
+    "native/services/creatures/creatures.cpp#on_pre": [
+      "F.slots ? \"on\" : \"off\", ai_hooks_on"
+    ],
+    "native/services/creatures/creatures.cpp#resolve": [
+      "void resolve() {",
+      "if (feat(\"creatures.slots",
+      "if (feat(\"creatures.ai",
+      "if (feat(\"creatures.table",
+      "F.ready = feat(\"creatures",
+      "if (feat(\"creatures.arsenals",
+      "if (feat(\"creatures.reflection"
+    ],
+    "native/services/creatures/motion.cpp#npc_go_to_api": [
+      "KilnResult KILN_CALL npc_go_to_api"
+    ],
+    "native/services/creatures/rules.cpp#rules_ensure_attack_hooks": [
+      "s.select = gf::creatures",
+      "s.find = gf::creatures",
+      "s.start = gf::creatures"
+    ],
+    "native/services/creatures/rules.cpp#rules_resolve": [
+      "void rules_resolve()",
+      "if (g_api->constant(",
+      "g_rule_resolved = feat",
+      "gf::creatures::constraintEval::is_resolved",
+      "gf::creatures::actionExec::is_resolved"
+    ],
+    "native/services/creatures/stats.cpp#stats_init": [
+      "void stats_init() {"
+    ],
+    "native/services/creatures/stats_values.h#read_stats_values": [
+      "// sym(const char* name"
+    ],
+    "sigdb/symbols/server.d/creature-stats.json": [
+      "\"symbols\": {"
+    ]
   }
 }

@@ -1,29 +1,57 @@
 {
-  "format": 1,
+  "format": 2,
   "area": "routines",
-  "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/routines.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
+  "comment": "Written by tools/capdeps/capdeps.py --fix. Each citation of sigdb/capabilities/routines.json -> snippets of the code it was written for, which must still be inside what it names. sigdb/capabilities/README.md, Snippets.",
   "anchors": {
-    "native/services/routines/engine.h:41": "enum : uint8_t { Start",
-    "native/services/routines/engine.h:43": "enum : uint8_t { WantsRoam",
-    "native/services/routines/hooks.cpp:62": "uint8_t home[12] = {};",
-    "native/services/routines/hooks.cpp:206-244": "void Engine::snapshot_home",
-    "native/services/routines/hooks.cpp:242": "std::memcpy(rec, t_auth",
-    "native/services/routines/hooks.cpp:299-367": "void Engine::on_decide",
-    "native/services/routines/hooks.cpp:353": "game.set_decision(ctx, native::WantsIdle",
-    "native/services/routines/hooks.cpp:571": "game.mark_written(t,",
-    "native/services/routines/hooks.cpp:578-609": "void Engine::keep_awake",
-    "native/services/routines/hooks.cpp:607": "if (common) common[l",
-    "native/services/routines/routines.cpp:273-306": "// Tick thread. The subscriptions",
-    "native/services/routines/routines.cpp:287": "auto sub_wrk_a = gf::",
-    "native/services/routines/routines.cpp:333": "constexpr uint32_t kActiveSize",
-    "native/services/routines/routines.cpp:337-399": "bool check_layout(std",
-    "native/services/routines/routines.cpp:355": "if (l.ctx_dynamic_tracker",
-    "native/services/routines/routines.cpp:406": "constexpr uint32_t kSavedSize",
-    "native/services/routines/routines.cpp:417-445": "bool decide_keep_home",
-    "native/services/routines/routines.cpp:429": "if (tracker != saved",
-    "native/services/routines/routines.cpp:446-455": "void ensure_keep_link() {",
-    "native/services/routines/routines.cpp:448": "auto sub = gf::routines",
-    "native/services/routines/routines.cpp:776-796": "bool decide(std::string",
-    "native/services/routines/routines.cpp:806-863": "void KILN_CALL on_ready"
+    "native/services/routines/engine.h#enum": [
+      "enum : uint8_t { Start",
+      "enum : uint8_t { WantsRoam"
+    ],
+    "native/services/routines/hooks.cpp#Auth::home": [
+      "uint8_t home[12] = {};"
+    ],
+    "native/services/routines/hooks.cpp#Engine::enter": [
+      "void Engine::enter(void",
+      "game.set_decision(ctx, native::WantsIdle"
+    ],
+    "native/services/routines/hooks.cpp#Engine::keep_awake": [
+      "void Engine::keep_awake",
+      "if (common) common[l"
+    ],
+    "native/services/routines/hooks.cpp#Engine::keep_home": [
+      "// The game's base adoption",
+      "std::memcpy(rec, t_auth"
+    ],
+    "native/services/routines/hooks.cpp#Engine::mark": [
+      "game.mark_written(t,"
+    ],
+    "native/services/routines/routines.cpp#check_layout": [
+      "bool check_layout(std",
+      "if (l.ctx_dynamic_tracker"
+    ],
+    "native/services/routines/routines.cpp#decide": [
+      "bool decide(std::string"
+    ],
+    "native/services/routines/routines.cpp#decide_keep_home": [
+      "bool decide_keep_home",
+      "if (tracker != saved"
+    ],
+    "native/services/routines/routines.cpp#ensure_keep_link": [
+      "void ensure_keep_link() {",
+      "auto sub = gf::routines"
+    ],
+    "native/services/routines/routines.cpp#ensure_links": [
+      "// Tick thread. The subscriptions",
+      "auto sub_wrk_a = gf::"
+    ],
+    "native/services/routines/routines.cpp#kActiveSize": [
+      "constexpr uint32_t kActiveSize"
+    ],
+    "native/services/routines/routines.cpp#kSavedSize": [
+      "constexpr uint32_t kSavedSize"
+    ],
+    "native/services/routines/routines.cpp#on_ready": [
+      "void KILN_CALL on_ready"
+    ]
   }
 }

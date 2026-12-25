@@ -15,6 +15,8 @@ class   = "release"
 ram_gb  = 1.5
 limit_s = 300
 est_s   = 15
+owner   = "release"
+protects = "that our signature stands only on what this release built"
 why     = "every signed file is one this run signed"
 
 [check.pc-updater]
@@ -26,6 +28,8 @@ class   = "release"
 ram_gb  = 1
 limit_s = 60
 est_s   = 2
+owner   = "release"
+protects = "that a launcher takes an update only from us"
 why     = "updater signatures verify against the launcher's key"
 
 # Left out of a build with keys made for a test. What is inside the setups and the runtime zip was looked at where they were built.
@@ -40,6 +44,8 @@ class   = "release"
 ram_gb  = 1
 limit_s = 60
 est_s   = 2
+owner   = "release"
+protects = "that Windows shows who made our programs"
 why     = "Authenticode signatures verify"
 
 # The release's real secrets are on this PC alone, so only here a file can be searched for them. The same parts as check-scan in release.toml.
@@ -55,6 +61,8 @@ class   = "release"
 ram_gb  = 1.5
 limit_s = 600
 est_s   = 35
+owner   = "release"
+protects = "that nobody gets a file with a key, a password or a path of ours in it"
 why     = "no secret of this PC in any file or archive"
 
 [check.pc-scan-api]
@@ -67,6 +75,8 @@ class   = "release"
 ram_gb  = 1
 limit_s = 600
 est_s   = 20
+owner   = "release"
+protects = "that nobody gets a file with a key, a password or a path of ours in it"
 why     = "no secret of this PC in any file or archive"
 
 [check.pc-scan-samples]
@@ -80,6 +90,8 @@ class   = "release"
 ram_gb  = 1
 limit_s = 300
 est_s   = 6
+owner   = "release"
+protects = "that nobody gets a file with a key, a password or a path of ours in it"
 why     = "no secret of this PC in any file or archive"
 
 [check.pc-scan-rest]
@@ -93,4 +105,6 @@ class   = "release"
 ram_gb  = 1
 limit_s = 600
 est_s   = 20
+owner   = "release"
+protects = "that nobody gets a file with a key, a password or a path of ours in it"
 why     = "no secret of this PC in any file or archive"
