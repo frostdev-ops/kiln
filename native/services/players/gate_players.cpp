@@ -13,6 +13,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <deque>
+#include <limits>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -23,6 +24,7 @@
 #include "../../core/src/entity_stamp.h"
 #include "../../core/src/gate_schema.g.h"
 #include "services/kiln_combat.h"
+#include "step_holds.h"
 
 namespace kiln::gate_players {
 
@@ -303,6 +305,7 @@ struct State {
     uint32_t level = 0, experience = 0, needed = 0, points = 0, points_total = 0, nodes = 0, knowledge = 0;
     std::vector<RuleField> rules;
     uint32_t attr_index[6] = {UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX};  // KILN_ATTR_* -> field
+    uint32_t step_index[stepholds::kFields] = {};  // stepholds::Field -> field
     std::mutex mu;  // a leaf: accounts, the dedupe of held writes (never across a Gate call)
     std::map<std::pair<uint64_t, uint64_t>, uint64_t> accounts;
     // tick thread: the lists' books, the knowledge requests (in the game's order) and the groups to answer at the next pump
@@ -331,6 +334,12 @@ uint32_t attr_of(uint32_t field) {
     for (uint32_t a = 1; a <= 5; ++a)
         if (S->attr_index[a] == field) return a;
     return 0;
+}
+// the stepholds::Field of a field (kFields: the game's step does not keep it)
+uint32_t step_of(uint32_t field) {
+    for (uint32_t s = 0; s < stepholds::kFields; ++s)
+        if (S->step_index[s] == field) return s;
+    return stepholds::kFields;
 }
 const RuleField* rule_of(uint32_t field) {
     for (const auto& r : S->rules)
@@ -579,6 +588,13 @@ KilnResult KILN_CALL k_read(void*, const KilnGateKey* key, uint32_t f, KilnConte
         int32_t v = 0;
         if (!S->be.combat_get || S->be.combat_get(S->be.user, e, attr, &v) != KILN_OK) return KILN_ERR_UNAVAILABLE;
         *out = attr == KILN_ATTR_HEALTH ? vint(v) : vflt(v);
+        return KILN_OK;
+    }
+    if (const uint32_t s = step_of(f); s < stepholds::kFields) {  // velocity and the other fields only the step holds
+        double v = 0;
+        if (!S->be.step_read) return KILN_ERR_UNAVAILABLE;
+        if (const KilnResult rc = S->be.step_read(S->be.user, e, s, &v)) return rc;
+        *out = vflt(v);
         return KILN_OK;
     }
     if (f == S->level || f == S->experience || f == S->needed || f == S->points || f == S->points_total) {
@@ -1115,9 +1131,27 @@ void list_write(const KilnGateKey* key, const KilnGateBindWrite* w, KilnEntity e
     if (g->ticket) out->outcome = KILN_GATE_PENDING;  // some went: the ticket answers when they did, refused if one was
 }
 
+// KILN_GATE_BIND_ARM / DISARM of a field the game's step keeps
+void step_bind(const KilnGateKey* key, const KilnGateBindWrite* w, uint32_t s, KilnGateResult* out) {
+    if (w->bind == KILN_GATE_BIND_DISARM) {
+        if (S->be.step_disarm) S->be.step_disarm(S->be.user, key->a, key->b, s);
+        return;
+    }
+    if (!S->be.step_arm) return refuse(out, "gate:unmapped: this build of the game cannot hold this inside its step");
+    const auto bound = [](const KilnContentValue& v) {
+        if (v.type == KILN_CV_FLOAT) return static_cast<float>(v.f);
+        constexpr float inf = std::numeric_limits<float>::infinity();
+        return v.i == INT64_MIN ? -inf : v.i == INT64_MAX ? inf : static_cast<float>(v.i);
+    };
+    S->be.step_arm(S->be.user, key->a, key->b, s, bound(w->value), bound(w->hi));
+}
 KilnResult KILN_CALL k_write(void*, const KilnGateKey* key, const KilnGateBindWrite* w, KilnGateResult* out) {
     if (!S || !key || !w || !out) return KILN_ERR_INVALID_ARGUMENT;
     out->outcome = KILN_GATE_APPLIED;
+    // a hold inside the game's step: the range is kept by character, so one that is away gets it when it plays again
+    if (w->bind == KILN_GATE_BIND_ARM || w->bind == KILN_GATE_BIND_DISARM) {
+        if (const uint32_t s = step_of(w->field); s < stepholds::kFields) return step_bind(key, w, s, out), KILN_OK;
+    }
     const KilnEntity e = entity_of(key);
     if (!e) return refuse(out, away()), KILN_OK;
     if (w->field == S->nodes || w->field == S->knowledge) return list_write(key, w, e, out), KILN_OK;
@@ -1467,6 +1501,18 @@ bool start(const KilnGateInternalApi* gate, const KilnGateActionsInternalApi* ac
         S->rules.push_back(RuleField{i, KILN_RULES_FIELD_DIG_DAMAGE, Rule::Dig, 0, "rules.digDamage"});
     S->fields.assign(schema::kCharacterStateFields, schema::kCharacterStateFields + schema::kCharacterStateFieldCount);
     for (const auto& r : S->rules) S->fields[r.index].flags |= KILN_GATE_FIELD_SAVE_HOLDS_ONLY | KILN_GATE_FIELD_LIVE_REVERT;
+    const uint32_t in_step = S->be.step_fields ? S->be.step_fields(S->be.user) : 0;
+    for (uint32_t f = 0; f < stepholds::kFields; ++f) {
+        const uint32_t i = S->step_index[f] = index_of(stepholds::kFieldNames[f]);
+        if (i == UINT32_MAX || (in_step & (1u << f))) continue;
+        if (f == stepholds::kStamina || f == stepholds::kMana) {
+            S->fields[i].flags &= ~KILN_GATE_F_IN_STEP;  // still held between steps, as before
+        } else {
+            constexpr std::string_view why = "the game's place for it was not found on this build";
+            S->fields[i].mapping = KILN_REGISTRY_UNMAPPED;
+            S->fields[i].reason = KilnStr{why.data(), why.size()};
+        }
+    }
     KilnGateKindDesc& d = S->desc;
     d.size = sizeof d, d.space = KILN_GATE_SPACE_INST;
     d.registry = KilnStr{schema::kCharacterStateRegistry, sizeof(schema::kCharacterStateRegistry) - 1};
@@ -1500,6 +1546,7 @@ bool start(const KilnGateInternalApi* gate, const KilnGateActionsInternalApi* ac
 }
 
 void stop() {
+    if (S && S->be.step_clear) S->be.step_clear(S->be.user);
     if (S && S->gate && S->kind) S->gate->unregister_kind(S->service, S->kind);
     if (S) tell(false);
     S.reset();
@@ -1667,6 +1714,7 @@ void session_end() {
     S->rules_bound.clear();
     S->rules_entity_char.clear();
     S->last_rules_ext_rev = UINT64_MAX;
+    if (S->be.step_clear) S->be.step_clear(S->be.user);  // the Gate dropped the holds without a DISARM
     std::lock_guard l(S->mu);
     S->sent.clear();
     S->kept.clear();

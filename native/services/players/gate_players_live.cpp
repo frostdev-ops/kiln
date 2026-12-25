@@ -20,6 +20,7 @@
 #include "../../core/src/entity_stamp.h"
 #include "kiln_players_gate_internal.h"
 #include "progression.h"
+#include "step_holds_game.h"
 #include "../characters/kiln_characters.h"
 #include "../quests/kiln_knowledge.h"
 #include "../quests/kiln_knowledge_internal.h"
@@ -330,6 +331,19 @@ const KilnPlayersGateInternalApi kTable = {
     &t_rules_set,
 };
 
+// a dead character's holds in the step wait until it lives again
+bool step_dead(void*, KilnEntity e) {
+    int32_t health = 0;
+    return combat_get(nullptr, e, KILN_ATTR_HEALTH, &health) == KILN_OK && health < 1;
+}
+uint32_t step_fields(void*) { return kiln::stepholds::game::fields(); }
+void step_arm(void*, uint64_t a, uint64_t b, uint32_t field, float lo, float hi) {
+    kiln::stepholds::game::holds().arm(a, b, field, {lo, hi});
+}
+void step_disarm(void*, uint64_t a, uint64_t b, uint32_t field) { kiln::stepholds::game::holds().disarm(a, b, field); }
+void step_clear(void*) { kiln::stepholds::game::holds().world_end(); }
+KilnResult step_read(void*, KilnEntity e, uint32_t field, double* out) { return kiln::stepholds::game::read(e, field, out); }
+
 }  // namespace
 
 void main(const KilnApi* api, KilnOwner owner) {
@@ -355,6 +369,11 @@ void ready() {
     b.rules_get_gate_layer = &rules_get_gate_layer;
     b.rules_external_rev = &rules_external_rev, b.live_chars = &live_chars, b.handle_of = &handle_of;
     b.combat_get = &combat_get, b.combat_set = &combat_set, b.generation = &generation, b.session_stamp = &session_stamp;
+    kiln::stepholds::Env who;
+    who.entity_of = &entity_of, who.dead = &step_dead;
+    kiln::stepholds::game::ready(g_api, g_owner, who);  // first: the registry's fields say what the step can keep
+    b.step_fields = &step_fields, b.step_arm = &step_arm, b.step_disarm = &step_disarm, b.step_clear = &step_clear;
+    b.step_read = &step_read;
     std::string why;
     g_started = kiln::gate_players::start(gate, acts, g_owner, b, &why);
     const std::string line = g_started ? "players: playerState is a kind of the Gate (progression, knowledge, rules; a character's health and attributes: it claims creatureState of its entity)"
@@ -369,6 +388,7 @@ void sync_rules() {
 void pre(uint64_t s) {
     g_step.store(s, std::memory_order_relaxed);
     if (g_started) kiln::gate_players::pump();
+    if (g_started) kiln::stepholds::game::publish();
 }
 
 void session_end() {

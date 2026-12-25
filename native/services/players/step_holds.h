@@ -1,0 +1,205 @@
+// SPDX-License-Identifier: MIT
+// Values a hold can keep inside the game's own step (playerState's stamina, mana, velocity, outside-world countdown and
+// pending fall damage): which range each player has for each, where the game's jobs read it without a lock, and which
+// places in the step need their hook. Pure logic, no game access: step_holds.cpp is the game side; the binder tests
+// (tests/gate_players_test.cpp) run this on the host under the real Gate core.
+#pragma once
+#include <array>
+#include <atomic>
+#include <bit>
+#include <cstdint>
+#include <limits>
+#include <map>
+#include <mutex>
+#include <utility>
+
+#include "kiln_api.h"
+
+namespace kiln::stepholds {
+
+inline constexpr uint32_t kPlayers = 16;  // player entity ids are 1..16, on both sides
+inline constexpr uint32_t kSlots = 16;    // room for the next fields
+
+// The fields, in the order the link and the binder use. A new one goes at the end.
+enum Field : uint32_t {
+    kStamina = 0,
+    kMana = 1,
+    kVelocityX = 2,
+    kVelocityY = 3,
+    kVelocityZ = 4,
+    kOutsideCountdown = 5,
+    kPendingFallDamage = 6,
+    kFields = 7,
+};
+static_assert(kFields <= kSlots);
+inline constexpr std::array<const char*, kFields> kFieldNames = {
+    "attributes.stamina", "attributes.mana", "velocity.x", "velocity.y", "velocity.z", "outsideCountdown", "pendingFallDamage"};
+
+// The places in the game's step. A place is hooked only while some player has a range on one of its fields.
+enum Place : uint32_t { kActions = 0, kMotion = 1, kZone = 2, kFall = 3, kPlaces = 4 };
+constexpr Place place_of(uint32_t field) {
+    return field <= kMana ? kActions : field <= kVelocityZ ? kMotion : field == kOutsideCountdown ? kZone : kFall;
+}
+
+// What the holds of one field compose to: the value stays within [lo, hi]
+struct Range {
+    float lo = -std::numeric_limits<float>::infinity();
+    float hi = std::numeric_limits<float>::infinity();
+};
+inline double clamp(const Range& r, double v) { return v < r.lo ? r.lo : v > r.hi ? r.hi : v; }
+
+// An attribute's new value: within the range, never above its own maximum, never below 0; whole numbers, as the turn's
+// write of a hold makes them (kiln.combat takes an int32)
+inline int32_t attribute_value(int32_t current, int32_t maximum, const Range& r) {
+    double v = clamp(r, static_cast<double>(current));
+    if (v > maximum) v = maximum;
+    if (!(v > 0)) return 0;
+    return static_cast<int32_t>(v);
+}
+
+// The ranges by player entity: written under Holds' lock, read by the game's jobs without one
+class Table {
+public:
+    Table() { clear(); }
+    bool get(KilnEntity e, uint32_t field, Range* out) const {
+        if (!e || e > kPlayers || field >= kSlots) return false;
+        const uint64_t v = v_[e - 1][field].load(std::memory_order_relaxed);
+        if (v == kNone) return false;
+        out->lo = std::bit_cast<float>(static_cast<uint32_t>(v));
+        out->hi = std::bit_cast<float>(static_cast<uint32_t>(v >> 32));
+        return true;
+    }
+    static uint64_t pack(const Range& r) {
+        return (static_cast<uint64_t>(std::bit_cast<uint32_t>(r.hi)) << 32) | std::bit_cast<uint32_t>(r.lo);
+    }
+    void set(KilnEntity e, uint32_t field, uint64_t packed) {
+        if (e && e <= kPlayers && field < kSlots) v_[e - 1][field].store(packed, std::memory_order_relaxed);
+    }
+    void clear() {
+        for (auto& p : v_)
+            for (auto& f : p) f.store(kNone, std::memory_order_relaxed);
+    }
+    static constexpr uint64_t kNone = ~uint64_t{0};  // two NaN bit patterns: never a range
+
+private:
+    std::array<std::array<std::atomic<uint64_t>, kSlots>, kPlayers> v_;
+};
+
+struct Env {
+    void* user = nullptr;
+    // the player entity a character plays now (0: not in game)
+    KilnEntity (*entity_of)(void* user, uint64_t a, uint64_t b) = nullptr;
+    // the character on e is dead: nothing is held on it until it lives again
+    bool (*dead)(void* user, KilnEntity e) = nullptr;
+    // bit (1 << Place): that place has a range to apply now; called when the set changes, under Holds' lock
+    void (*places)(void* user, uint32_t wanted) = nullptr;
+};
+
+// One process's ranges. The server's are kept by character (they stand while the character is away or dead and apply to
+// whatever entity it plays), a joined client's by its own player's entity, as the server told it.
+class Holds {
+public:
+    void set_env(const Env& env) {
+        std::lock_guard lock(mu_);
+        env_ = env;
+    }
+    // the Gate's composed holds of a field (KILN_GATE_BIND_ARM / DISARM)
+    void arm(uint64_t a, uint64_t b, uint32_t field, const Range& r) {
+        if (field >= kFields) return;
+        std::lock_guard lock(mu_);
+        Character& c = rules_[{a, b}];
+        c.range[field] = r;
+        c.mask |= 1u << field;
+        publish_locked();
+    }
+    void disarm(uint64_t a, uint64_t b, uint32_t field) {
+        if (field >= kFields) return;
+        std::lock_guard lock(mu_);
+        const auto it = rules_.find({a, b});
+        if (it == rules_.end()) return;
+        it->second.mask &= ~(1u << field);
+        if (!it->second.mask) rules_.erase(it);
+        publish_locked();
+    }
+    // every server step: a character that left, joined, died or came back
+    void publish() {
+        std::lock_guard lock(mu_);
+        if (!rules_.empty() || published_) publish_locked();
+    }
+    // the server world ended: the Gate dropped every hold without a DISARM
+    void world_end() {
+        std::lock_guard lock(mu_);
+        rules_.clear();
+        publish_locked();
+    }
+    // a joined client: the whole of what the server holds on this player (mask 0: nothing)
+    void client_set(KilnEntity e, uint32_t mask, const Range* ranges) {
+        std::lock_guard lock(mu_);
+        mask &= (1u << kFields) - 1;
+        if (!e || e > kPlayers) mask = 0;
+        client_.clear();
+        for (uint32_t f = 0; f < kFields; ++f)
+            if (mask & (1u << f)) client_.set(e, f, Table::pack(ranges[f]));
+        client_mask_ = mask;
+        places_locked();
+    }
+    void client_clear() { client_set(0, 0, nullptr); }
+
+    // ---- any thread, no lock ----
+    bool get(KilnEntity e, uint32_t field, Range* out) const { return server_.get(e, field, out) || client_.get(e, field, out); }
+    bool active() const { return wanted_.load(std::memory_order_relaxed) != 0; }
+    bool wants(Place p) const { return (wanted_.load(std::memory_order_relaxed) & (1u << p)) != 0; }
+
+    // the server's ranges on entity e now (ranges: kFields of them); the mask of fields that have one
+    uint32_t server_ranges(KilnEntity e, Range* ranges) const {
+        uint32_t mask = 0;
+        for (uint32_t f = 0; f < kFields; ++f)
+            if (server_.get(e, f, &ranges[f])) mask |= 1u << f;
+        return mask;
+    }
+    bool server_any() const { return server_any_.load(std::memory_order_relaxed); }
+
+private:
+    struct Character {
+        std::array<Range, kFields> range{};
+        uint32_t mask = 0;
+    };
+    void publish_locked() {
+        std::array<std::array<uint64_t, kFields>, kPlayers> next;
+        for (auto& p : next) p.fill(Table::kNone);
+        bool any = false;
+        for (const auto& [key, c] : rules_) {
+            const KilnEntity e = env_.entity_of ? env_.entity_of(env_.user, key.first, key.second) : 0;
+            if (!e || e > kPlayers || (env_.dead && env_.dead(env_.user, e))) continue;
+            for (uint32_t f = 0; f < kFields; ++f)
+                if (c.mask & (1u << f)) next[e - 1][f] = Table::pack(c.range[f]), any = true;
+        }
+        for (uint32_t p = 0; p < kPlayers; ++p)
+            for (uint32_t f = 0; f < kFields; ++f) server_.set(p + 1, f, next[p][f]);
+        published_ = any;
+        server_any_.store(any, std::memory_order_relaxed);
+        places_locked();
+    }
+    void places_locked() {
+        uint32_t wanted = 0;
+        for (uint32_t f = 0; f < kFields; ++f) {
+            if (client_mask_ & (1u << f)) wanted |= 1u << place_of(f);
+            for (const auto& [key, c] : rules_)
+                if (c.mask & (1u << f)) wanted |= 1u << place_of(f);
+        }
+        if (wanted == wanted_.load(std::memory_order_relaxed)) return;
+        wanted_.store(wanted, std::memory_order_relaxed);
+        if (env_.places) env_.places(env_.user, wanted);
+    }
+
+    std::mutex mu_;  // writers only
+    Env env_;
+    std::map<std::pair<uint64_t, uint64_t>, Character> rules_;
+    Table server_, client_;
+    uint32_t client_mask_ = 0;
+    bool published_ = false;
+    std::atomic<uint32_t> wanted_{0};
+    std::atomic<bool> server_any_{false};
+};
+
+}  // namespace kiln::stepholds

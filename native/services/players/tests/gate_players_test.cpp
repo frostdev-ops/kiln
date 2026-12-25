@@ -7,6 +7,7 @@
 #include "gate_players_fixture.h"
 #include <cmath>
 #include <limits>
+#include "../step_holds.h"
 
 namespace {
 
@@ -2993,6 +2994,172 @@ void test_trial_coexist_regressions() {
 
 }  // namespace
 
+// ---- holds inside the game's step (step_holds.h): a real Holds over a fake game step ----
+namespace sh = kiln::stepholds;
+struct FakeStep {
+    sh::Holds holds;
+    Game* game = nullptr;
+    uint32_t have = (1u << sh::kFields) - 1;  // the fields this build has a place for
+    uint32_t hooked = 0;                      // the places that are hooked now
+    int changes = 0;                          // how often that set changed
+    std::set<KilnEntity> dead;
+    double now = 0;  // what reading a step-only field says
+};
+FakeStep* g_step_fake = nullptr;
+std::unique_ptr<Fixture> step_fixture(FakeStep& s) {
+    g_step_fake = &s;
+    sh::Env env;
+    env.user = &s;
+    env.entity_of = [](void* u, uint64_t a, uint64_t b) -> KilnEntity {
+        const Game* game = static_cast<FakeStep*>(u)->game;
+        if (game)
+            for (const auto& [e, p] : game->players)
+                if (p.a == a && p.b == b) return e;
+        return 0;
+    };
+    env.dead = [](void* u, KilnEntity e) { return static_cast<FakeStep*>(u)->dead.count(e) != 0; };
+    env.places = [](void* u, uint32_t wanted) {
+        static_cast<FakeStep*>(u)->hooked = wanted;
+        ++static_cast<FakeStep*>(u)->changes;
+    };
+    s.holds.set_env(env);
+    auto f = std::make_unique<Fixture>(true, true, [](gp::Backend& b) {
+        b.step_fields = [](void*) { return g_step_fake->have; };
+        b.step_arm = [](void*, uint64_t a, uint64_t bb, uint32_t field, float lo, float hi) { g_step_fake->holds.arm(a, bb, field, {lo, hi}); };
+        b.step_disarm = [](void*, uint64_t a, uint64_t bb, uint32_t field) { g_step_fake->holds.disarm(a, bb, field); };
+        b.step_clear = [](void*) { g_step_fake->holds.world_end(); };
+        b.step_read = [](void*, KilnEntity, uint32_t, double* out) -> KilnResult { return *out = g_step_fake->now, KILN_OK; };
+    });
+    s.game = &f->game;
+    return f;
+}
+struct Held {
+    KilnResult rc = KILN_ERR_INTERNAL;
+    KilnHandle handle = 0;
+    uint64_t ticket = 0;
+};
+Held step_hold(Fixture& f, KilnOwner o, const char* field, uint32_t kind, double v, uint32_t cadence = KILN_GATE_CADENCE_INLINE) {
+    KilnGateHold h = hd(0, KilnGateKey{}, kind, vf(v), vf(v));
+    const std::string r = ref(field);
+    h.ref = ks(r);
+    h.cadence = cadence;
+    Held out;
+    out.rc = f.g->hold(o, &h, &out.handle, &out.ticket);
+    return out;
+}
+std::string range_of(const FakeStep& s, KilnEntity e, uint32_t field) {
+    sh::Range r;
+    return s.holds.get(e, field, &r) ? std::to_string(r.lo) + ".." + std::to_string(r.hi) : "none";
+}
+bool ranged(const FakeStep& s, KilnEntity e, uint32_t field, float lo, float hi) {
+    sh::Range r;
+    return s.holds.get(e, field, &r) && r.lo == lo && r.hi == hi;
+}
+constexpr float kInf = std::numeric_limits<float>::infinity();
+
+void test_step_holds() {
+    FakeStep s;
+    auto fp = step_fixture(s);
+    Fixture& f = *fp;
+    for (int i = 0; i < 3; ++i) f.tick(), s.holds.publish();
+    check(s.changes == 0 && s.hooked == 0 && !s.holds.active() && !s.holds.server_any(), "step: nobody uses it, nothing is hooked");
+
+    const KilnOwner a = f.mod("a"), b = f.mod("b");
+    const Held low = step_hold(f, a, "attributes.stamina", KILN_GATE_PIN, 60);
+    f.tick();
+    check(low.rc == KILN_OK && ranged(s, 1, sh::kStamina, 60, 60) && s.hooked == 1u << sh::kActions,
+          "step: a stamina pin is in the step, only the control program hooked (" + range_of(s, 1, sh::kStamina) + ")");
+    check(f.cr.get(1).stamina == 60, "step: the turn writes it too");
+    const Held high = step_hold(f, b, "attributes.stamina", KILN_GATE_PIN, 80);
+    f.tick();
+    check(ranged(s, 1, sh::kStamina, 80, 80), "step, two owners: the newest counts (" + range_of(s, 1, sh::kStamina) + ")");
+    f.g->release(b, high.handle, 0);
+    f.tick();
+    check(ranged(s, 1, sh::kStamina, 60, 60), "step, two owners: the older comes back (" + range_of(s, 1, sh::kStamina) + ")");
+    step_hold(f, b, "attributes.stamina", KILN_GATE_PIN, 80);
+    f.tick();
+    f.core.revoke(b);  // the mod unloads or crashes
+    for (int i = 0; i < 4; ++i) f.tick();
+    check(ranged(s, 1, sh::kStamina, 60, 60), "step: an unloaded owner's range goes (" + range_of(s, 1, sh::kStamina) + ")");
+    f.g->release(a, low.handle, 0);
+    f.tick();
+    check(range_of(s, 1, sh::kStamina) == "none" && s.hooked == 0 && !s.holds.active(),
+          "step: the last one gone, the game's value and no hook");
+
+    // the player dies, leaves and comes back (as another entity)
+    step_hold(f, a, "velocity.y", KILN_GATE_MIN, -3);
+    f.tick();
+    check(ranged(s, 1, sh::kVelocityY, -3, kInf) && s.hooked == 1u << sh::kMotion, "step: a least falling speed");
+    s.dead.insert(1);
+    s.holds.publish();
+    check(range_of(s, 1, sh::kVelocityY) == "none", "step: nothing is held on a dead character");
+    s.dead.clear();
+    s.holds.publish();
+    check(ranged(s, 1, sh::kVelocityY, -3, kInf), "step: it is again once it lives");
+    const Player left = f.game.players[1];
+    f.game.players.erase(1);
+    f.tick();
+    s.holds.publish();
+    check(range_of(s, 1, sh::kVelocityY) == "none", "step: nothing is held for a character that left");
+    step_hold(f, f.mod("c"), "outsideCountdown", KILN_GATE_MIN, 30);  // asked while it is away
+    f.tick();
+    f.game.players[2] = left;
+    f.tick();
+    s.holds.publish();
+    check(ranged(s, 2, sh::kVelocityY, -3, kInf) && ranged(s, 2, sh::kOutsideCountdown, 30, kInf),
+          "step: both apply to the entity it plays when it is back (" + range_of(s, 2, sh::kOutsideCountdown) + ")");
+    check(s.hooked == ((1u << sh::kMotion) | (1u << sh::kZone)), "step: the zone tick is hooked for the countdown");
+
+    // a joined client gets everything the server holds on its player
+    sh::Range ranges[sh::kFields];
+    const uint32_t mask = s.holds.server_ranges(2, ranges);
+    check(mask == ((1u << sh::kVelocityY) | (1u << sh::kOutsideCountdown)) && ranges[sh::kVelocityY].lo == -3,
+          "step: the server's ranges of a player, for its game (" + std::to_string(mask) + ")");
+
+    gp::session_end();
+    check(range_of(s, 2, sh::kVelocityY) == "none" && s.hooked == 0, "step: the world's end drops every range and hook");
+}
+
+void test_step_only_fields() {
+    FakeStep s;
+    auto fp = step_fixture(s);
+    Fixture& f = *fp;
+    const KilnOwner m = f.mod("m");
+    s.now = 4.5;
+    KilnGateField fd{};
+    fd.size = sizeof fd;
+    KilnGateKey key{};
+    const std::string r = ref("velocity.x");
+    KilnContentValue v{};
+    check(f.g->resolve(ks(r), &fd, &key) == KILN_OK && (fd.flags & KILN_GATE_F_IN_STEP) && f.g->read(f.svc, fd.id, &key, &v) == KILN_OK &&
+              v.f == 4.5,
+          "velocity: read as the entity has it, and says it can be held inside the step");
+    const uint64_t t = f.put(m, r, vf(1));
+    f.tick();
+    check(f.out(t).outcome == KILN_GATE_REFUSED && has(why_of(f, t), "gate:read_only"), "velocity: a write says to hold it: " + why_of(f, t));
+    const Held fall = step_hold(f, m, "pendingFallDamage", KILN_GATE_MAX, 0);
+    f.tick();
+    check(fall.rc == KILN_OK && ranged(s, 1, sh::kPendingFallDamage, -kInf, 0) && s.hooked == 1u << sh::kFall,
+          "pendingFallDamage: a max of 0 is held in the fall check");
+}
+
+void test_step_unavailable() {
+    FakeStep s;
+    s.have = (1u << sh::kVelocityX) | (1u << sh::kVelocityY) | (1u << sh::kVelocityZ);
+    auto fp = step_fixture(s);
+    Fixture& f = *fp;
+    const KilnOwner m = f.mod("m");
+    const Held zone = step_hold(f, m, "outsideCountdown", KILN_GATE_PIN, 5);
+    check(zone.rc != KILN_OK && has(res(*f.g, zone.ticket).reason, "not found on this build"),
+          std::string("step: a field this build has no place for says so: ") + res(*f.g, zone.ticket).reason);
+    const Held in_step = step_hold(f, m, "attributes.stamina", KILN_GATE_PIN, 5);
+    check(in_step.rc != KILN_OK && has(res(*f.g, in_step.ticket).reason, "cannot be held inside the game's step"),
+          std::string("step: stamina without its place says so: ") + res(*f.g, in_step.ticket).reason);
+    const Held turn = step_hold(f, m, "attributes.stamina", KILN_GATE_PIN, 5, KILN_GATE_CADENCE_STEP);
+    f.tick();
+    check(turn.rc == KILN_OK && f.cr.get(1).stamina == 5 && s.hooked == 0, "step: the hold between steps works as before");
+}
+
 int main() {
     test_keys();
     test_values();
@@ -3031,5 +3198,8 @@ int main() {
     test_receipt_without_a_read();
     test_session_end_after_the_change();
     test_notes_and_partial_lists();
+    test_step_holds();
+    test_step_only_fields();
+    test_step_unavailable();
     return finish("gate_players_test");
 }

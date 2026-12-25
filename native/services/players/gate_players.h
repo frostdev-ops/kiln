@@ -145,6 +145,16 @@ struct Backend {
     bool (*session_stamp)(void* user, KilnEntity e, uint64_t* out) = nullptr;
     // the world step (results and notes carry it)
     uint64_t (*step)(void* user) = nullptr;
+    // values the game's own step keeps (step_holds.h; all optional: none set, no field can be held there).
+    // bit (1 << stepholds::Field): this build has the field's place in the step
+    uint32_t (*step_fields)(void* user) = nullptr;
+    // the Gate's composed holds of a field, inside the step (lo/hi may be infinite), and their end. Any thread the Gate binds on
+    void (*step_arm)(void* user, uint64_t a, uint64_t b, uint32_t field, float lo, float hi) = nullptr;
+    void (*step_disarm)(void* user, uint64_t a, uint64_t b, uint32_t field) = nullptr;
+    // the server world's session ended: every range is gone
+    void (*step_clear)(void* user) = nullptr;
+    // tick thread: a field only the step holds (velocity, countdown, pending fall damage), as the entity has it now
+    KilnResult (*step_read)(void* user, KilnEntity e, uint32_t field, double* out) = nullptr;
 };
 
 // Registers playerState (register_kind, the actions table, the aliases). service: kiln-players' own owner (its writes

@@ -533,7 +533,7 @@ struct Fixture {
     KilnOwner svc = 0, combat = 0;
     uint64_t step = 0;
     // The fields and actions keep the schema's own state; map_rules proves rules.buildCost, which the schema still ships unproven
-    explicit Fixture(bool creatures = true, bool map_rules = true) {
+    explicit Fixture(bool creatures = true, bool map_rules = true, const std::function<void(gp::Backend&)>& more = {}) {
         core.world_thread[0] = core.world_thread[1] = core.world_thread[2] = std::this_thread::get_id();
         g = std::make_unique<Gate>(core.env(), kiln::gate::Config());
         core.gate = g.get();
@@ -576,7 +576,9 @@ struct Fixture {
         game.cr = &cr;
         game.rules_store.set_enforce_hooks(true);
         std::string why;
-        const bool started = gp::start(&table, &kActions, svc, game.backend(), &why);
+        gp::Backend backend = game.backend();
+        if (more) more(backend);
+        const bool started = gp::start(&table, &kActions, svc, backend, &why);
         check(started, "the binder registers playerState (" + why + ")");
         // every other member these tests use is proven in the schema itself (a server lab ran it)
         if (map_rules) g->set_mapping(gp::field("rules.buildCost"), KILN_REGISTRY_MAPPED, ks(""));
