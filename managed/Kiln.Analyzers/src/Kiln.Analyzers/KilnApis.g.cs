@@ -91,6 +91,7 @@ internal static partial class KilnApis
         "M:Kiln.ActorAnimations.SetLocomotionStates(Kiln.AnimationLease,System.Nullable{System.UInt32},System.Nullable{System.UInt32})", // ActorAnimations.SetLocomotionStates(AnimationLease, uint?, uint?): via ActorAnimations.SetLocomotionCore(AnimationLease, LocomotionStates)
         "M:Kiln.ActorAnimations.SetStart(Kiln.AnimationLease,Kiln.AnimationStart)", // ActorAnimations.SetStart(AnimationLease, AnimationStart): via ActorAnimations.TryOwn(string, AnimationLease, out ActorAnimations.Request)
         "M:Kiln.ActorAnimations.StartOf(Kiln.AnimationLease)", // ActorAnimations.StartOf(AnimationLease): via ActorAnimations.TryOwn(string, AnimationLease, out ActorAnimations.Request)
+        "M:Kiln.ActorAnimations.TimeOf(Kiln.EntityId)", // ActorAnimations.TimeOf(EntityId): Game.AssertTickThread
         "M:Kiln.AffixPoolHandle.Roll(Kiln.ItemInstanceRef,System.Random,System.Boolean)", // AffixPoolHandle.Roll(ItemInstanceRef, Random?, bool): via Affixes.Roll(ItemInstanceRef, AffixPoolHandle, Random?, bool)
         "M:Kiln.Affixes.Active(Kiln.EntityId)", // Affixes.Active(EntityId): Services.RequireTickThread
         "M:Kiln.Affixes.Add(Kiln.ItemInstanceRef,System.String,System.Int32,System.Nullable{System.Double},System.Random)", // Affixes.Add(ItemInstanceRef, string, int, double?, Random?): via AffixRuntime.Guarded<T>(string, Func<InstanceKey<AffixData>, T>)

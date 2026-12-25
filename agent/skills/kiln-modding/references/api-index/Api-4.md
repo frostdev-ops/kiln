@@ -1,17 +1,5 @@
 # Api (Kiln.Api): part 4 of 4
 
-## Mod — Base class of a Kiln mod.
-- `Context { get; } -> ModContext` — The mod's view of Kiln.
-- `Log { get; } -> Logger` — Shortcut for `Context.Log`.
-- `virtual OnBoot(BootContext boot) -> void` `0.2.3` — The mod's boot phase (its kiln.mod.json says `"boot": true` or `"required"`): called once per process, on the boot...
-- `virtual OnGameTree(GameTreeContext context) -> void` `1.0.0` — Called once per process right after the game's base `SkillTreeResource` (including changes from ShroudForge, EML, or...
-- `virtual OnLoad() -> void` — Called once after the mod is loaded.
-- `virtual OnRegistry(RegistryContext context) -> void` `1.0.0` — Authors registry edits at the declared points (default: GameStart).
-- `virtual OnUnload() -> void` — Called once before the mod is unloaded (server shutdown, reload, unload of a dependency, or disable).
-- `Text(string key, params object?[] args) -> string` — A text of the mod, in the game's language (`Game.Language`): `Text("shop.buy")`, `Text("shop.price", 12)` for `{0}`...
-- `TextIn(string language, string key, params object?[] args) -> string` — Like `Mod.Text` in another language (e.g. one a player chose in your own settings).
-- `WorldConfig<T>(string? name = null) -> WorldConfig<T>` — The mod's settings for the world that is open: `WorldConfig<MySettings>().Value.Difficulty`.
-
 ## ModChangelogEntry `0.2.50` — One version's notes from the mod's `kiln.mod.json "changelog"`.
 - `ModChangelogEntry(string Version, string? Date, IReadOnlyList<string> Notes)`
 - `Date { get; init; } -> string?` — The release day as written (`yyyy-MM-dd`); null when the entry has none.
@@ -165,6 +153,8 @@ enum: Unknown, Kiln, Native, Plugin, Emf, Eml, ShroudForge, Set, Greeneye, Flame
 - `static RuntimeApiVersion { get; } -> string` — The Kiln mod API version of the Kiln that is running (for example `0.2.37`); a manifest's `apiVersion` is checked...
 - `static Send(string targetId, string method, object? payload = null) -> bool` — Sends an inter-mod message (Forge's `InterModComms.sendTo`).
 - `static Side { get; } -> ModSide` — The side this process runs as (from the core: dedicated server or client).
+- `static SkippedStarts { get; } -> IReadOnlyList<SkippedStart>` `1.0.0` — The mods Kiln skips on this side because the game crashed in their start, or because their start was cut off twice...
+- `static TryAgain(string kind, string id) -> bool` `1.0.0` — "Try again" for one of `Mods.SkippedStarts`: takes it off the list, so it starts at the next start.
 - `static Unload(string id, Action<ModOperationResult> done) -> void` — Callback forms for code without a synchronization context (services, chat commands): the operation runs at the start...
 - `static UnloadAsync(string id) -> Task<ModOperationResult>` — Unloads a mod (and its dependents) at the start of the next step.
 - `static VersionOf(string id, ModLoader? loader = null) -> string?` `1.0.0` — The declared version of `id` (optionally for `loader`), or null when the mod is not known or declares no version.
@@ -490,6 +480,14 @@ enum: Booting, Starting, Running, Stopping, Idle
 
 ## ServerWaitHandler — Runs on the thread that waits (the server loop, once a pass): `waitNanoseconds` is what the loop picked; set it to change it.
 - `Invoke(ref long waitNanoseconds) -> void`
+
+## SkippedStart `1.0.0` — A mod Kiln does not start because the game crashed in its last start, or because its start was cut off twice in a row (`SkippedStart.CrashSeen` says which).
+- `CrashSeen { get; } -> bool` — True: Kiln saw the game crash in that start.
+- `Id { get; } -> string` — The mod's id within its kind.
+- `Kind { get; } -> string` — Whose mod it is, as Kiln wrote it down: `"kiln"`, `"native"`, `"dllmod"`, `"greeneye"`, `"emf"`, `"set"`, `"flame"`...
+- `Loader { get; } -> ModLoader` — The loader, or `ModLoader.Unknown` for a kind of a native host's own.
+- `Name { get; } -> string` — The mod's display name; may be empty.
+- `Since { get; } -> DateTimeOffset?` — When the start that did not return began (UTC), when known.
 
 ## SubscribeAttribute — Marks a method of a `Mod` (or of an object passed to `Events.Register`) as an event handler.
 - `SubscribeAttribute(EventPriority priority = EventPriority.Normal)` — Marks the method as a handler that runs at `priority`.
