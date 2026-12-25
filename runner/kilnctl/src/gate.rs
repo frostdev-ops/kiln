@@ -559,8 +559,8 @@ pub fn run(inst: &Instance, o: &GateOpts) -> Result<GateResult> {
     let base = load_baseline(inst);
     let (green, mut why) = verdict(&r, base.as_ref());
     match &stopped {
-        Ok(ops::Stopped::Clean) => {}
-        Ok(ops::Stopped::HungAfterSave) => why.push(format!("{UNCLEAN_STOP}: the game hung after its save")),
+        Ok(None) => {}
+        Ok(Some(_)) => why.push(format!("{UNCLEAN_STOP}: the game hung after its save")),
         Err(e) => why.push(format!("{UNCLEAN_STOP}: {e:#}")),
     }
     std::fs::create_dir_all(results_dir(inst))?;

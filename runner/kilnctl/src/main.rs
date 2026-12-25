@@ -749,9 +749,7 @@ fn dispatch(cmd: Cmd) -> anyhow::Result<i32> {
         Cmd::Preflight { name } => return ops::preflight_cmd(&load(&name)?),
         Cmd::Run { name } => return run::run(&load(&name)?),
         Cmd::Start { name, systemd, timeout } => ops::start(&load(&name)?, systemd, Duration::from_secs(timeout))?,
-        Cmd::Stop { name, timeout } => {
-            ops::stop(&load(&name)?, timeout.map(Duration::from_secs))?;
-        }
+        Cmd::Stop { name, timeout } => drop(ops::stop(&load(&name)?, timeout.map(Duration::from_secs))?),
         Cmd::Status { name } => return ops::status(&load(&name)?),
         Cmd::BuildPacks { name } => return buildpacks::run(&load(&name)?),
         Cmd::Logs { name, lines, follow, kiln, run } => ops::logs(&load(&name)?, lines, follow, kiln, run)?,

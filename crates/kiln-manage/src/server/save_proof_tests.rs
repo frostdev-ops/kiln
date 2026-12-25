@@ -1,4 +1,4 @@
-//! Stops that hung after their save, from the logs of the two seen in the lab (2026-12-25), and what must not pass for one.
+//! Stops that hung after their save, with the log lines of the one of 2026-12-25 whose logs are kept, and what must not pass for one.
 use super::*;
 
 pub(crate) const WORLD: &str = "5f49938c-09b6-467a-8366-67560a2c04ec";
@@ -33,24 +33,29 @@ pub(crate) fn world(revision: u32, unix: u32) -> Vec<u8> {
     b
 }
 
-pub(crate) const RUNNING: &str = "[I 00:00:18,003] [game_server] Switching state from LoadEcsScene to Run after 541.15 ms\n\
+const RUNNING: &str = "[I 00:00:18,003] [game_server] Switching state from LoadEcsScene to Run after 541.15 ms\n\
     [I 00:02:06,101] [server] Bad Performance 17,439 us (peak: 35,912 us)\n";
-pub(crate) const BEGAN: &str = "[I 00:02:06,166] [app] Trigger gameflow shutdown, exit: Ctrl_C\n\
+const BEGAN: &str = "[I 00:02:06,166] [app] Trigger gameflow shutdown, exit: Ctrl_C\n\
     [I 00:02:06,167] [app] start destruction step StartGame\n\
     [I 00:02:06,190] [game_server] Switching state from Run to Shutdown after 108.19 s\n";
-pub(crate) const LEFT: &str = "[I 00:02:06,319] [game_server] Switching state from Shutdown to Destroy after 128.45 ms\n\
+const LEFT: &str = "[I 00:02:06,319] [game_server] Switching state from Shutdown to Destroy after 128.45 ms\n\
     [I 00:02:06,877] [app] start destruction step Init_SaveDataSystem\n";
-pub(crate) const STEAM: &str = "[I 00:02:07,042] [app] start destruction step Init_AsyncIoSystem\n\
+const STEAM: &str = "[I 00:02:07,042] [app] start destruction step Init_AsyncIoSystem\n\
     [I 00:02:07,042] [app] start destruction step Init_Steamworks\n";
-pub(crate) const KILN_BEGAN: &str = "[I 09:14:20.135] [service:kiln-saves.dll] saves: shutdown begins (the game's shutdown line, 0 ms ago): a world \
-    write waits for Kiln.Saves' writer until 6000 ms after that at the latest\n";
 const KILN_AUTOSAVE: &str = "[I 09:14:02.050] [service:kiln-saves.dll] saves: world written: revision 17, world0.ksd, header ok (rev 17, 1798190042), \
     37.1 ms after the request (autosave save #8, Save2Thread 628)\n";
-pub(crate) const KILN_WRITTEN: &str = "[I 09:14:20.195] [service:kiln-saves.dll] saves: world written: revision 18, world0.ksd, header ok (rev 18, \
+const KILN_WRITTEN: &str = "[I 09:14:20.195] [service:kiln-saves.dll] saves: world written: revision 18, world0.ksd, header ok (rev 18, \
     1798190060), 20.1 ms after the request (shutdown save #11, Save2Thread 628)\n";
+const DATA: &str = "0000000018-1798190060.json";
 
+/// A server's folder that saved revision 17 a while ago and runs.
 pub(crate) struct Server {
     pub dir: PathBuf,
+}
+
+fn append(p: PathBuf, text: &str) {
+    use std::io::Write;
+    std::fs::OpenOptions::new().create(true).append(true).open(p).unwrap().write_all(text.as_bytes()).unwrap();
 }
 
 impl Server {
@@ -61,7 +66,9 @@ impl Server {
         }
         let s = Self { dir };
         s.game(RUNNING);
+        s.kiln(KILN_AUTOSAVE);
         s.world(17, 1798190042);
+        s.data("0000000017-1798190042.json");
         s
     }
 
@@ -69,31 +76,42 @@ impl Server {
         self.dir.join("logs/enshrouded_server.log")
     }
 
-    fn append(&self, p: PathBuf, text: &str) {
-        use std::io::Write;
-        std::fs::OpenOptions::new().create(true).append(true).open(p).unwrap().write_all(text.as_bytes()).unwrap();
+    fn game(&self, text: &str) {
+        append(self.log(), text);
     }
 
-    pub fn game(&self, text: &str) {
-        self.append(self.log(), text);
+    fn kiln(&self, text: &str) {
+        append(self.dir.join("kiln/logs/kiln.log"), text);
     }
 
-    pub fn kiln(&self, text: &str) {
-        self.append(self.dir.join("kiln/logs/kiln.log"), text);
-    }
-
-    pub fn world(&self, revision: u32, unix: u32) {
+    fn world(&self, revision: u32, unix: u32) {
         std::fs::write(self.dir.join("savegame/world0.ksd"), world(revision, unix)).unwrap();
     }
 
-    fn manifest(&self, name: &str) {
+    fn data(&self, name: &str) {
         let d = self.dir.join("kiln/data/worlds").join(WORLD).join("manifests");
         std::fs::create_dir_all(&d).unwrap();
         std::fs::write(d.join(name), b"{}").unwrap();
     }
 
+    fn save(&self) {
+        self.data(DATA);
+        self.world(18, 1798190060);
+        self.kiln(KILN_WRITTEN);
+    }
+
+    /// The whole stop up to the step that hangs, with its save or without one.
+    pub fn stop(&self, saved: bool) {
+        self.game(BEGAN);
+        if saved {
+            self.save();
+        }
+        self.game(LEFT);
+        self.game(STEAM);
+    }
+
     fn watch(&self) -> Watch {
-        Watch::running(&self.dir, self.dir.join("savegame"), self.log())
+        Watch::new(&self.dir, self.dir.join("savegame"), self.log())
     }
 }
 
@@ -103,144 +121,127 @@ impl Drop for Server {
     }
 }
 
-/// The two hangs: with Kiln's line, and for a server without Kiln by the game's log and the file.
 #[test]
-fn a_save_the_logs_and_the_file_agree_on_is_proven() {
-    for kiln in [true, false] {
-        let s = Server::new("proven");
-        if kiln {
-            s.kiln(KILN_AUTOSAVE);
-        }
-        let mut w = s.watch();
-        assert_eq!(w.proven(), None, "a running server");
-        s.game(BEGAN);
-        if kiln {
-            s.kiln(KILN_BEGAN);
-        }
-        w.look();
-        assert_eq!(w.proven(), None, "before the save");
-        s.world(18, 1798190060);
-        if kiln {
-            s.kiln(KILN_WRITTEN);
-        }
-        w.look();
-        assert_eq!(w.proven(), None, "the game still is in its Shutdown state");
-        s.game(LEFT);
-        w.look();
-        let p = w.proven().expect("saved");
-        assert_eq!((p.world.as_str(), p.revision, p.unix), (WORLD, 18, 1798190060));
-        assert_eq!(p.text(), format!("world0.ksd, revision 18, {}, 2026-12-25 09:14:20Z", crate::util::human_size(p.bytes)));
-        assert!(p.hung_text().starts_with("the world is saved (world0.ksd, revision 18, ") && p.hung_text().ends_with("so Kiln ended it"), "{}", p.hung_text());
+fn a_save_is_proven_when_the_last_fact_is_there() {
+    let s = Server::new("proven");
+    let mut w = s.watch();
+    let mut then = |what: &str, step: &dyn Fn()| {
+        step();
+        w.look(0);
+        (what.to_string(), w.proven())
+    };
+    let missing = [
+        then("a running server", &|| ()),
+        then("the stop began", &|| s.game(BEGAN)),
+        then("the world file is new", &|| s.world(18, 1798190060)),
+        then("Kiln says so", &|| s.kiln(KILN_WRITTEN)),
+        then("the game left its Shutdown state; the mods' data is missing", &|| s.game(LEFT)),
+        then("another timeline's data of the same revision", &|| s.data("0000000018-1798000000.json")),
+    ];
+    for (what, p) in missing {
+        assert_eq!(p, None, "{what}");
     }
+    let p = then("staged", &|| s.data("0000000018.pending.json")).1.expect("saved");
+    assert_eq!((p.world.as_str(), p.revision, p.unix), (WORLD, 18, 1798190060));
+    assert_eq!(p.text(), format!("world0.ksd, revision 18, {}, 2026-12-25 09:14:20Z", crate::util::human_size(p.bytes)));
+    assert!(p.hung_text().starts_with("the world is saved (world0.ksd, revision 18, ") && p.hung_text().ends_with("so Kiln ended it"), "{}", p.hung_text());
 }
 
-/// A second stop, after one that was given up on: Kiln's line still proves the save, the file alone does not.
-#[test]
-fn a_watch_that_comes_late_needs_kilns_line() {
-    for kiln in [true, false] {
-        let s = Server::new("late");
-        s.game(&format!("{BEGAN}{LEFT}{STEAM}"));
-        s.world(18, 1798190060);
-        if kiln {
-            s.kiln(&format!("{KILN_AUTOSAVE}{KILN_BEGAN}{KILN_WRITTEN}"));
-        }
-        assert_eq!(s.watch().proven().is_some(), kiln);
-    }
-}
-
+/// Every one of these is the stop of `a_save_is_proven...` with one thing wrong.
 #[test]
 fn what_is_not_this_stops_whole_save_is_not_proven() {
-    // (what happens before the stop, what the stop does)
-    type Case = (&'static str, fn(&Server), fn(&Server));
-    let nothing: fn(&Server) = |_| {};
-    let cases: [Case; 13] = [
-        ("no save at all", nothing, |s| s.game(LEFT)),
-        ("Kiln: only the autosave was written", nothing, |s| { s.kiln(KILN_BEGAN); s.kiln(KILN_AUTOSAVE); s.game(LEFT) }),
-        ("Kiln: the last write failed", nothing, |s| {
-            s.kiln(KILN_BEGAN);
-            s.kiln(KILN_WRITTEN);
-            s.kiln("[W 09:14:21.000] [service:kiln-saves.dll] saves: world write #12 FAILED (result 11, shutdown save #11); the game retries\n");
+    type Case = (&'static str, fn(&Server));
+    const FAILED: &str = "[W 09:14:21.000] [service:kiln-saves.dll] saves: world write #12 FAILED (result 11, shutdown save #11); the game retries\n";
+    const BEHIND: &str = "[W 09:14:20.190] [service:kiln-saves.dll] saves: the world write of revision 18 waited 5900 ms for Kiln.Saves' writer and went \
+        ahead for the shutdown (staging 3 of 4 on disk); a crash before the writer finishes loads an older generation of mod data\n";
+    let cases: [Case; 14] = [
+        ("no save at all", |s| s.game(LEFT)),
+        ("the game still is in its Shutdown state", |s| s.save()),
+        ("a server without Kiln", |s| { s.data(DATA); s.world(18, 1798190060); s.game(LEFT) }),
+        ("only an autosave was written", |s| {
+            s.data(DATA);
             s.world(18, 1798190060);
+            s.kiln(&KILN_WRITTEN.replace("shutdown save", "autosave save"));
             s.game(LEFT)
         }),
-        ("Kiln: the file is another revision", nothing, |s| { s.kiln(KILN_BEGAN); s.kiln(KILN_WRITTEN); s.game(LEFT) }),
-        ("Kiln: the file is of another time", nothing, |s| { s.kiln(KILN_BEGAN); s.kiln(KILN_WRITTEN); s.world(18, 1798190061); s.game(LEFT) }),
-        ("Kiln: its writer was behind", nothing, |s| {
-            s.kiln(KILN_BEGAN);
-            s.kiln("[W 09:14:20.190] [service:kiln-saves.dll] saves: the world write of revision 18 waited 5900 ms for Kiln.Saves' writer and went \
-                ahead for the shutdown (staging 3 of 4 on disk); a crash before the writer finishes loads an older generation of mod data\n");
-            s.kiln(KILN_WRITTEN);
+        ("the last write failed", |s| { s.save(); s.kiln(FAILED); s.game(LEFT) }),
+        ("a later write left another revision", |s| { s.save(); s.world(19, 1798190061); s.game(LEFT) }),
+        ("the file is of another time", |s| { s.save(); s.world(18, 1798190061); s.game(LEFT) }),
+        ("Kiln's writer was behind", |s| { s.kiln(BEHIND); s.save(); s.game(LEFT) }),
+        ("a mod that logs Kiln's words", |s| {
+            s.data(DATA);
             s.world(18, 1798190060);
-            s.game(LEFT)
-        }),
-        ("the mods' data of the revision is missing", |s| s.manifest("0000000017-1798190042.json"), |s| {
-            s.kiln(KILN_BEGAN);
-            s.kiln(KILN_WRITTEN);
-            s.world(18, 1798190060);
-            s.game(LEFT)
-        }),
-        ("a mod that writes Kiln's words", nothing, |s| {
-            s.kiln(KILN_BEGAN);
             s.kiln(&KILN_WRITTEN.replace("[service:kiln-saves.dll]", "[mod:x] [service:kiln-saves.dll]"));
-            s.world(18, 1798190060);
-            s.game("[I 00:02:16,319] [game_server] Switching state from Shutdown to Destroy after 10.01 s\n")
-        }),
-        ("the game: a save failed", nothing, |s| {
-            s.world(18, 1798190060);
-            s.game("[W 00:02:06,200] [server] Failed to Save. Retry 1\n");
             s.game(LEFT)
         }),
-        ("the game: it gave up waiting", nothing, |s| {
-            s.world(18, 1798190060);
-            s.game("[I 00:02:16,319] [game_server] Switching state from Shutdown to Destroy after 10.01 s\n")
-        }),
-        ("the game: a time nobody knows", nothing, |s| {
-            s.world(18, 1798190060);
-            s.game("[I 00:02:16,319] [game_server] Switching state from Shutdown to Destroy after 2 min\n")
-        }),
-        ("the file is cut", nothing, |s| {
-            s.kiln(KILN_BEGAN);
-            s.kiln(KILN_WRITTEN);
+        ("the game: a save failed", |s| { s.save(); s.game("[W 00:02:06,200] [server] Failed to Save. Retry 1\n"); s.game(LEFT) }),
+        ("the game: it gave up waiting", |s| { s.save(); s.game(&LEFT.replace("128.45 ms", "10.01 s")) }),
+        ("the game: a time nobody knows", |s| { s.save(); s.game(&LEFT.replace("128.45 ms", "2 min")) }),
+        ("the file is cut", |s| {
+            s.save();
             let w = world(18, 1798190060);
             std::fs::write(s.dir.join("savegame/world0.ksd"), &w[..w.len() - 1]).unwrap();
             s.game(LEFT)
         }),
-        ("the file is another world's", nothing, |s| {
+        ("the file is another world's", |s| {
+            s.save();
             let mut w = world(18, 1798190060);
             w[0x0C] ^= 1;
             std::fs::write(s.dir.join("savegame/world0.ksd"), w).unwrap();
             s.game(LEFT)
         }),
     ];
-    for (what, before, stop) in cases {
+    for (what, stop) in cases {
         let s = Server::new("unproven");
-        before(&s);
         let mut w = s.watch();
         s.game(BEGAN);
         stop(&s);
         s.game(STEAM);
-        w.look();
+        w.look(0);
         assert_eq!(w.seen.step.as_deref(), Some(STEAM_STEP), "{what}: the logs were read");
         assert_eq!(w.proven(), None, "{what}");
     }
 }
 
+/// An earlier run or stop never speaks for this one: only what is logged from now on counts.
 #[test]
-fn the_mods_data_counts_committed_or_pending() {
-    for name in ["0000000018-1798190060.json", "0000000018.pending.json"] {
-        let s = Server::new("data");
-        s.manifest("0000000017-1798190042.json");
-        let mut w = s.watch();
-        s.game(BEGAN);
-        s.kiln(KILN_BEGAN);
-        s.world(18, 1798190060);
-        s.kiln(KILN_WRITTEN);
-        s.game(LEFT);
-        w.look();
-        assert_eq!(w.proven(), None);
-        s.manifest(name);
-        assert!(w.proven().is_some(), "{name}");
-    }
+fn what_was_logged_before_the_watch_does_not_count() {
+    let s = Server::new("before");
+    s.stop(true);
+    let mut w = s.watch();
+    w.look(0);
+    assert!(!w.seen.began && w.proven().is_none());
+    // the next run: the game empties its log, Kiln starts a new one
+    std::fs::write(s.log(), RUNNING).unwrap();
+    std::fs::rename(s.dir.join("kiln/logs/kiln.log"), s.dir.join("kiln/logs/kiln.prev.log")).unwrap();
+    w.look(0);
+    assert!(!w.seen.began && w.seen.written.is_none());
+    s.game(BEGAN);
+    s.data("0000000019.pending.json");
+    s.world(19, 1798190100);
+    s.kiln(&KILN_WRITTEN.replace("revision 18", "revision 19").replace("rev 18", "rev 19").replace("1798190060", "1798190100"));
+    s.game(LEFT);
+    w.look(0);
+    assert_eq!(w.proven().map(|p| p.revision), Some(19), "{:?}", w.seen);
+}
+
+/// A player who leaves while the server stops can bring one more save after the shutdown's, and a slow writer hours ago says
+/// nothing about this save.
+#[test]
+fn the_last_save_may_follow_the_shutdowns() {
+    let s = Server::new("player");
+    let mut w = s.watch();
+    s.kiln("[W 08:00:00.000] [service:kiln-saves.dll] saves: the world write of revision 5 waited 6000 ms for Kiln.Saves' writer and went ahead \
+        (staging 3 of 4 on disk); a crash before the writer finishes loads an older generation of mod data\n");
+    s.game(BEGAN);
+    s.save();
+    s.data("0000000019.pending.json");
+    s.world(19, 1798190061);
+    s.kiln("[I 09:14:20.300] [service:kiln-saves.dll] saves: world written: revision 19, world0.ksd, header ok (rev 19, 1798190061), 30.0 ms \
+        after the request (player left save #12, Save2Thread 628)\n");
+    s.game(LEFT);
+    w.look(0);
+    assert_eq!(w.proven().map(|p| p.revision), Some(19), "{:?}", w.seen);
 }
 
 #[test]
@@ -268,90 +269,89 @@ fn a_world_file_is_whole_or_nothing() {
     assert_eq!(whole_world(&f).unwrap().revision, 18);
 }
 
-/// Follows a stop on a thread of its own while `during` plays the server.
-fn follow(s: &Server, timeout: Duration, quiet: Duration, during: impl FnOnce(&std::sync::atomic::AtomicBool)) -> (End, Duration) {
-    use std::sync::atomic::{AtomicBool, Ordering};
-    let alive = AtomicBool::new(true);
-    std::thread::scope(|sc| {
-        let mut w = s.watch();
-        w.quiet = quiet;
-        let t0 = Instant::now();
-        let alive = &alive;
-        let h = sc.spawn(move || (wait_end(&|| alive.load(Ordering::SeqCst), &mut w, timeout), t0.elapsed()));
-        during(alive);
-        h.join().unwrap()
-    })
+/// A game that waits and writes nothing, for as long as this is there.
+#[cfg(target_os = "linux")]
+struct Idle(std::process::Child);
+
+#[cfg(target_os = "linux")]
+impl Idle {
+    fn new() -> Self {
+        Self(std::process::Command::new("sleep").arg("120").spawn().unwrap())
+    }
 }
 
-fn saved_stop(s: &Server) {
-    s.game(BEGAN);
-    s.kiln(KILN_BEGAN);
-    s.world(18, 1798190060);
-    s.kiln(KILN_WRITTEN);
-    s.game(LEFT);
+#[cfg(target_os = "linux")]
+impl Drop for Idle {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
 }
 
+#[cfg(target_os = "linux")]
 #[test]
-fn a_hang_after_the_save_ends_the_wait_once_it_is_quiet() {
-    let s = Server::new("hang");
-    let quiet = Duration::from_millis(2500);
-    let (end, took) = follow(&s, Duration::from_secs(60), quiet, |_| {
-        saved_stop(&s);
-        s.game(STEAM);
-        // something still writes: the wait starts again
-        std::thread::sleep(Duration::from_millis(1500));
-        s.kiln("[I 09:14:22.000] [mod:x] still here\n");
+fn a_hang_after_the_save_ends_the_wait_once_nothing_is_written() {
+    let (s, game) = (Server::new("hang"), Idle::new());
+    let mut w = s.watch();
+    let t0 = Instant::now();
+    let end = std::thread::scope(|sc| {
+        sc.spawn(|| {
+            s.stop(true);
+            std::thread::sleep(Duration::from_millis(2500));
+            std::fs::create_dir_all(s.dir.join("kiln/state")).unwrap();
+            std::fs::write(s.dir.join("kiln/state/x.json"), b"{}").unwrap(); // something still writes: the count starts again
+        });
+        wait_end(game.0.id(), &|| true, &mut w, Duration::from_secs(60))
     });
     assert!(matches!(&end, End::Hung(p) if p.revision == 18), "{end:?}");
-    assert!(took >= Duration::from_millis(1500) + quiet && took < Duration::from_secs(30), "{took:?}");
+    assert!(t0.elapsed() >= Duration::from_millis(2500) + 3 * LOOK_EVERY && t0.elapsed() < Duration::from_secs(30), "{:?}", t0.elapsed());
 }
 
+/// The clock of a suspended machine jumps: the looks count, not the time between them.
+#[cfg(target_os = "linux")]
 #[test]
-fn only_a_hang_in_steams_shutdown_cuts_the_wait_short() {
-    // saved, but somewhere else in the shutdown: the whole time, then the save is said
-    let s = Server::new("elsewhere");
-    let (end, took) = follow(&s, Duration::from_secs(4), Duration::ZERO, |_| saved_stop(&s));
-    assert!(matches!(&end, End::Late(Some(p)) if p.revision == 18), "{end:?}");
-    assert!(took >= Duration::from_secs(4));
-    // not saved: the whole time, and no word about a save
-    let s = Server::new("unsaved");
-    let (end, took) = follow(&s, Duration::from_secs(4), Duration::ZERO, |_| s.game(&format!("{BEGAN}{LEFT}{STEAM}")));
-    assert_eq!(end, End::Late(None));
-    assert!(took >= Duration::from_secs(4));
+fn looks_are_counted_not_time() {
+    let (s, game) = (Server::new("looks"), Idle::new());
+    let mut w = s.watch();
+    s.stop(true);
+    w.look(game.0.id());
+    std::thread::sleep(LOOK_EVERY * (QUIET_LOOKS + 1));
+    for n in 1..=QUIET_LOOKS {
+        assert_eq!(w.poll(game.0.id(), false).is_some(), n == QUIET_LOOKS, "look {n}");
+        assert_eq!(w.poll(game.0.id(), true), None, "not twice in a second");
+        std::thread::sleep(LOOK_EVERY);
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn everything_else_gets_its_whole_time() {
+    let game = Idle::new();
+    let wait = Duration::from_secs(6);
+    // (what, the game's process, how it stops, whether its save is proven at the end)
+    let cases: [(&str, u32, fn(&Server), bool); 3] = [
+        ("saved, but it hangs in another step", game.0.id(), |s| { s.game(BEGAN); s.save(); s.game(LEFT) }, true),
+        ("saved, but nobody can see what it writes", u32::MAX, |s| s.stop(true), true),
+        ("not saved", game.0.id(), |s| s.stop(false), false),
+    ];
+    for (what, pid, stop, proven) in cases {
+        let s = Server::new("late");
+        let mut w = s.watch();
+        stop(&s);
+        let t0 = Instant::now();
+        let end = wait_end(pid, &|| true, &mut w, wait);
+        assert!(t0.elapsed() >= wait, "{what}");
+        assert!(matches!(&end, End::Late(p) if p.is_some() == proven), "{what}: {end:?}");
+    }
 }
 
 #[test]
 fn a_server_that_ends_by_itself_is_no_hang() {
     let s = Server::new("clean");
-    let (end, took) = follow(&s, Duration::from_secs(30), Duration::from_secs(20), |alive| {
-        saved_stop(&s);
-        s.game(STEAM);
-        std::thread::sleep(Duration::from_millis(300));
-        alive.store(false, std::sync::atomic::Ordering::SeqCst);
-    });
-    assert_eq!(end, End::Itself);
-    assert!(took < Duration::from_secs(10), "{took:?}");
-}
-
-/// A start empties the log or puts a new one there: the run before never speaks for this one.
-#[test]
-fn a_start_does_not_read_the_run_before() {
-    let s = Server::new("start");
-    saved_stop(&s);
-    s.game(STEAM);
-    let mut w = Watch::starting(&s.dir, s.dir.join("savegame"), s.log());
-    assert!(!w.seen.began && w.proven().is_none());
-    std::fs::write(s.log(), RUNNING).unwrap();
-    std::fs::remove_file(s.dir.join("kiln/logs/kiln.log")).unwrap();
-    w.look();
-    assert!(!w.seen.began);
-    s.game(BEGAN);
-    s.kiln(KILN_BEGAN);
-    s.world(19, 1798190100);
-    s.kiln(&KILN_WRITTEN.replace("revision 18", "revision 19").replace("rev 18", "rev 19").replace("1798190060", "1798190100"));
-    s.game(LEFT);
-    w.look();
-    assert_eq!(w.proven().map(|p| p.revision), Some(19), "{:?}", w.seen);
+    let mut w = s.watch();
+    s.stop(true);
+    let t0 = Instant::now();
+    assert_eq!(wait_end(0, &|| t0.elapsed() < Duration::from_millis(1500), &mut w, Duration::from_secs(30)), End::Itself);
 }
 
 #[test]

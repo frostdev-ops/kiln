@@ -198,9 +198,10 @@ The process then exits with a code that says so; restarting gives the same stop,
 ### A stop that hangs after the save
 
 On Linux a server now and then hangs at the very end of its shutdown, after its world was saved. Since 0.2.0-dev.33.35
-`kilnctl`, the server image and the Kiln Launcher check that this stop's save is complete on disk. If it is, they end the
-game after 30 s without any change, say "the world is saved", and report a clean stop (exit status 0). If it can't be proven
-they wait the full time and warn, as before. What counts as proof: [kilnctl.md](kilnctl.md#a-stop-that-hangs).
+`kilnctl`, the server image and the Kiln Launcher look whether this stop's save is complete on disk (this needs Kiln in the
+server). If it is, they end the game once it has written nothing for 30 s, say "the world is saved", and report a clean stop
+(exit status 0). If it can't be proven they wait the full time and warn, as before. What counts as proof:
+[kilnctl.md](kilnctl.md#a-stop-that-hangs).
 
 ### Restarts from an admin tool
 
