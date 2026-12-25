@@ -353,7 +353,9 @@ carries over any connection. The connection, the door and every helper may go aw
   `kiln-jobs-pipe_<unit>.slice`; the steps' scopes and the sealed steps' containers lie in it too. The end of the unit, whatever it was, ends the
   slice with everything in it. The engine gives out no more memory than the limit allows. If all jobs together reach it, the kernel ends the
   biggest process, a step before its engine, and that is `INFRA`, not red. A pipe that is started in a job of such a machine puts its scopes
-  into that job's slice. A step that starts containers by itself gives them `--cgroup-parent` with the last slice in `/proc/self/cgroup`.
+  into that job's slice. The containers that a step starts by itself go there too: with `needs = ["docker"]` and
+  without the seal it finds `shims/docker` first on its `PATH`, which adds `--cgroup-parent` to `docker run`, `create` and `build`. Not to `docker compose`, and not to a builder that
+  buildx starts (its own option does nothing where Docker uses systemd): `docker run` one, as `server-image.sh` does.
 - **The machine of a run is lost**: the same command on another one, with the same door, goes on. Builds come from the shared store. The door
   tells what was found before (`before`): a red or unsure step keeps its answer, a red try still counts, an effect that happened is not done
   again; checks that passed run once more. A step that was red in an earlier run with the same inputs says so.

@@ -9,6 +9,7 @@ import sys
 import tempfile
 import threading
 import time
+import types
 import unittest
 from unittest import mock
 
@@ -20,6 +21,7 @@ import hold
 import runs
 import seal as seals
 import slices
+from formats import PipeError
 
 GB = 1 << 30
 
@@ -123,6 +125,46 @@ class Told(Several):
         self.assertEqual("STOPPED", self.verdict(""))
 
 
+class OwnContainers(unittest.TestCase):
+    """Those that a step starts itself, with `docker` from its PATH."""
+    SLICE = "/kiln.slice/kiln-jobs.slice/kiln-jobs-pipe_x.slice"
+
+    def test_the_docker_in_front_of_path(self):
+        name, path = self.SLICE.rpartition("/")[2], self.SLICE
+        with tempfile.TemporaryDirectory(prefix="pipe-test-") as d:
+            with open(f"{d}/docker", "w", encoding="ascii") as f:
+                f.write('#!/bin/sh\nprintf "%s|" "$@"\n')
+            os.chmod(f"{d}/docker", 0o755)
+            env = {"PATH": f"/nowhere:{execute.HERE}/shims:{d}:/usr/bin:/bin", "PIPE_DOCKER_SLICE": path}
+            for words, want, more in (("docker run --rm 'a b' c", f"run|--cgroup-parent|{name}|--rm|a b|c|", {}), ("docker create x", f"create|--cgroup-parent|{name}|x|", {}),
+                                      ("docker container run x", f"container|run|--cgroup-parent|{name}|x|", {}), ("docker build -t x .", f"build|--cgroup-parent|{path}|-t|x|.|", {}),
+                                      ("docker build -t x .", f"build|--cgroup-parent|{name}|-t|x|.|", {"DOCKER_BUILDKIT": "0"}),
+                                      ("docker buildx build .", f"buildx|build|--cgroup-parent|{path}|.|", {"DOCKER_BUILDKIT": "0"}),
+                                      ("docker buildx build --builder b .", "buildx|build|--builder|b|.|", {}), ("docker buildx build --builder=b .", "buildx|build|--builder=b|.|", {}),
+                                      ("docker image rm run", "image|rm|run|", {}), ("docker exec x run y", "exec|x|run|y|", {}), ("docker ps", "ps|", {}), ("docker", "|", {}),
+                                      ("docker run x", "run|x|", {"PIPE_DOCKER_SLICE": ""}), ("bash -c 'docker run x'", f"run|--cgroup-parent|{name}|x|", {})):
+                with self.subTest(words, **more):
+                    r = subprocess.run(["bash", "-c", words], env={**env, **more}, capture_output=True, text=True, timeout=20)
+                    self.assertEqual((0, want), (r.returncode, r.stdout), r.stderr)
+            os.unlink(f"{d}/docker")
+            r = subprocess.run(["/bin/bash", f"{execute.HERE}/shims/docker", "ps"], env={"PATH": f"{execute.HERE}/shims:{d}"}, capture_output=True, text=True, timeout=20)
+            self.assertEqual((127, "docker: not found on PATH\n"), (r.returncode, r.stderr))
+
+    def test_which_steps_get_it(self):
+        engine = types.SimpleNamespace(sealing=threading.Lock(), _slice=None, run=types.SimpleNamespace(mark="m"), tree=types.SimpleNamespace(submodules=lambda _: {}))
+        engine._docker_slice = lambda: execute.Engine._docker_slice(engine)
+        for there, needs, want in ((["--cgroup-parent", self.SLICE], ("docker",), self.SLICE), ([], ("docker",), None), (["--cgroup-parent", self.SLICE], ("g++",), None)):
+            engine._slice = None
+            step = types.SimpleNamespace(name="s", env=(), private=(), out=(), stamp=False, src=(), needs=needs)
+            with self.subTest(there=there, needs=needs), mock.patch.object(seals.images(), "cgroup_parent", return_value=there) as asked:
+                env = [execute.Engine._env(engine, step, 1, 1) for _ in range(2)][-1]
+                self.assertEqual((want, want is not None, int("docker" in needs)), (env.get("PIPE_DOCKER_SLICE"), env["PATH"].startswith(f"{execute.HERE}/shims:"), asked.call_count))
+        engine._slice = None
+        with mock.patch.object(seals.images(), "cgroup_parent", side_effect=seals.images().ImageError("docker does not answer")), self.assertRaisesRegex(PipeError, "does not answer") as e:
+            execute.Engine._docker_slice(engine)
+        self.assertEqual("INFRA", e.exception.verdict)
+
+
 def _can():
     return slices.sudo() and os.path.exists("/sys/fs/cgroup/cgroup.controllers") and os.path.exists("/run/systemd/system")
 
@@ -154,9 +196,9 @@ class InSlice(Several):
         return self.start("one", "hold", "--post", self.box("one"), "--unit", self.unit, "--", "run", "all", "--cores", "2", "--ram-gb", "64",
                           PIPE_SLICE=f"{self.base}.slice", PIPE_SCOPES="auto", PIPE_DOOR_FIRST_S="0", **more)
 
-    def steps_that_look(self, then):
+    def steps_that_look(self, then, more=""):
         """slow1 and slow2 write down where and as whom they run, start something that gets away from its parent, and go on as `then` says."""
-        self.slow(0, SLOW.replace("cores = 2", "cores = 2\nram_gb = 0.25"))
+        self.slow(0, SLOW.replace("cores = 2", f"cores = 2\nram_gb = 0.25\n{more}"))
         self.write("run/slow.sh", f'''
             #!/bin/bash
             env -i setsid sh -c 'echo $$ >>{self.home}/pids; exec sleep 300' </dev/null >/dev/null 2>&1 &
@@ -282,17 +324,23 @@ class Below(InSlice):
         self.assertEqual(["inactive", "active"], state())
 
     def test_containers_go_too(self):
-        """Also one that was made and never started."""
+        """Also one that was made and never started, and one that a step started itself without a word about its slice."""
         if not shutil.which("docker") or subprocess.run(["docker", "info", "--format", "{{.CgroupDriver}}"], capture_output=True, text=True).stdout.strip() != "systemd":
             self.skipTest("no Docker here that systemd counts")
         image = f"{self.base}:t"
         tar = subprocess.run(["tar", "-c", "--files-from", "/dev/null"], check=True, capture_output=True).stdout
         subprocess.run(["docker", "import", "-", image], input=tar, check=True, capture_output=True)
         self.addCleanup(subprocess.run, ["docker", "rmi", "--force", image], capture_output=True)
-        self.steps_that_look("sleep 300")
-        p = self.hold()
-        self.until(lambda: self.ran(1) + self.ran(2) >= 1, "a slow step")
         mounts = [x for d in ("/usr", "/bin", "/lib", "/lib64") if os.path.exists(d) for x in ("--volume", f"{d}:{d}:ro")]
+        own = f"{self.base}-own"
+        with open(f"{execute.HERE}/../../pipeline/image/image.py", encoding="utf-8") as f:
+            self.write("pipeline/image/image.py", f.read())
+        self.steps_that_look(f"docker run --detach --name {own} --network none {' '.join(mounts)} {image} /bin/sleep 300 && touch {self.home}/started; sleep 300", 'needs = ["docker"]')
+        self.addCleanup(subprocess.run, ["docker", "rm", "--force", own], capture_output=True)
+        p = self.hold()
+        self.until(lambda: os.path.exists(f"{self.home}/started"), "a container that a step starts")
+        pid = subprocess.run(["docker", "inspect", "--format", "{{.State.Pid}}", own], check=True, capture_output=True, text=True).stdout.strip()
+        self.assertIn(f"/{self.of}/", slices.group(pid))
         for name, verb, of in (("runs", ("run", "--detach"), self.of), ("made", ("create",), self.of), ("other", ("create",), f"{self.base}-pipe_other.slice")):
             subprocess.run(["docker", *verb, "--name", f"{self.base}-{name}", "--network", "none", "--cgroup-parent", of, *mounts, image, "/bin/sleep", "300"], check=True, capture_output=True)
             self.addCleanup(subprocess.run, ["docker", "rm", "--force", f"{self.base}-{name}"], capture_output=True)

@@ -787,7 +787,18 @@ class Engine:
 
     # ------------------------------------------------------------ one try, in its own thread
 
-    _seal = None
+    _seal = _slice = None
+
+    def _docker_slice(self):
+        """Where the containers belong that a step starts itself (shims/docker): the path of the slice this run is in, or "" where Docker can put none into it."""
+        import seal as seals
+        with self.sealing:
+            if self._slice is None:
+                try:
+                    self._slice = (seals.images().cgroup_parent(build=True) or [""])[-1]
+                except seals.images().ImageError as e:
+                    raise infra(str(e)) from None
+        return self._slice
 
     def _runner(self, step):
         """What starts this step: the seal, or run_step for one that is not sealed."""
@@ -896,6 +907,8 @@ class Engine:
                "PIPE_MARK": f"{self.run.mark}-{os.urandom(6).hex()}",
                "PIPE_RAM_GB": f"{ram:g}", "CMAKE_BUILD_PARALLEL_LEVEL": str(cores), "CARGO_BUILD_JOBS": str(cores)}
         env.update({n: os.environ[n] for n in (*s.env, *s.private) if n in os.environ})
+        if "docker" in s.needs and self._docker_slice():
+            env.update(PATH=f"{HERE}/shims:{env['PATH']}", PIPE_DOCKER_SLICE=self._docker_slice())
         if s.out:
             env["PIPE_OUT_PATTERNS"] = "\n".join(s.out)
         if s.stamp:
