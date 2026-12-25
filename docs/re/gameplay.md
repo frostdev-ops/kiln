@@ -159,8 +159,9 @@ thresholds, by pattern) is in all 5 server and 6 client builds kept, from 264302
 - **Which cells a building action changed (1.0, `KilnGameplayEvent.box_min`/`box_max`) [static, not run in a game].** None of
   these calls returns the cells it wrote. A keyed `DismantleBlock2` looks its block up first: the two half-metre grid
   endpoints of that block are the box. A terraforming call carries its position and a reach (abilities.md, the work box):
-  position +- reach, one metre more for the cell the edge falls in and the next. `PlaceBlueprint` names the shape item only:
-  Kiln.Gameplay reads its `equipment.placementAABBmin/max` when a mod asks. `DismantleBlock` (by transform) names no block
+  position +- reach, one metre more for the cell the edge falls in and the next. `PlaceBlueprint` (server 27410843 `0x2294d0`)
+  names the shape item only: its third argument is the item the shape is built from (`0x2308d0`, `0x22f230`), the record's
+  +0x1c the material's (it reads its voxel material, `+0x448`). Kiln.Gameplay reads its `equipment.placementAABBmin/max` when a mod asks. `DismantleBlock` (by transform) names no block
   and gets no box. That a dig changes nothing outside its reach and a metre (the game's cleanup of cut-off terrain), and that
   a shape's cells lie within its box as far as it reaches from the placement point, are open: see the lab steps of the lane.
 

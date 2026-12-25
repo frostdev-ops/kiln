@@ -46,6 +46,29 @@ public sealed class BuildChangedCellsTests
         Assert.Equal(new CellBox(67, 104, 64, 1, 1, 1), heard[3].ChangedCells);
     }
 
+    // The game's own building: the event's box in metres, as the cells it covers.
+    [Fact]
+    public void A_building_events_box_is_given_in_cells_or_with_the_reason_it_is_not()
+    {
+        using var kiln = Start();
+        kiln.Run(() =>
+        {
+            var at = new WorldPosition(32, 52, 32);
+            var dug = new BuildEvent
+            {
+                Kind = BuildKind.Terraform, Position = at, Outcome = BuildOutcome.Done,
+                NativeBox = new BuildChangeBox(new(31.75, 52, 32), new(34, 52.5, 32.5), false),
+            };
+            Assert.Equal(new CellBox(63, 104, 64, 5, 1, 1), dug.ChangedCells());
+            Assert.Equal("", dug.ChangedCellsReason());
+            Assert.True(new BuildEvent { Kind = BuildKind.PlaceProp, Position = at }.ChangedCells()!.Value.IsEmpty);
+            var unknown = new BuildEvent { Kind = BuildKind.Dismantle, Position = at, Outcome = BuildOutcome.Done };
+            Assert.Null(unknown.ChangedCells());
+            Assert.Equal(unknown.ChangedBoxReason, unknown.ChangedCellsReason());
+            Assert.NotEqual("", unknown.ChangedCellsReason());
+        });
+    }
+
     [Fact]
     public void Without_history_the_whole_box_stands_and_a_dry_run_changes_nothing()
     {

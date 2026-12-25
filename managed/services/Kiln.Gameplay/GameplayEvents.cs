@@ -276,7 +276,7 @@ public enum BuildOutcome
 /// say which cells changed: the box then surely holds all of them, and may hold cells that did not change.</param>
 public readonly record struct BuildChangeBox(WorldPosition Min, WorldPosition Max, bool Exact)
 {
-    /// <summary>True when the action changed no cell: a prop (props are not cells), or a refusal. <see cref="Min"/> and
+    /// <summary>True when the action changed no cell: a prop (props are not cells), or a zone's refusal. <see cref="Min"/> and
     /// <see cref="Max"/> are then where it happened.</summary>
     public bool IsEmpty => !(Max.X > Min.X && Max.Y > Min.Y && Max.Z > Min.Z);
 }
@@ -300,7 +300,8 @@ public sealed class BuildEvent : GameplayEvent
     public BuildKind Kind { get; internal init; }
     /// <summary>The player who did it.</summary>
     public EntityId Player { get; internal init; }
-    /// <summary>Block / prop item (place), material item (dismantle); 0 for terraforming.</summary>
+    /// <summary>The shape's item (a block) or the prop's (a prop) for a placement, the material item for a dismantle; 0 for
+    /// terraforming.</summary>
     public uint ItemId { get; internal init; }
     /// <summary>Where the operation happened. A keyed dismantle reports the centre of the removed block's bounds.</summary>
     public WorldPosition Position { get; internal init; }
@@ -320,9 +321,11 @@ public sealed class BuildEvent : GameplayEvent
     private string _boxReason = "";
 
     /// <summary>The box of cells this action changed, so a mod that counts or watches blocks looks only there. It is worked
-    /// out when first asked. A prop or a refused action is an empty box (<see cref="BuildChangeBox.IsEmpty"/>): nothing to
-    /// look at. A block placement or a dig comes with a box that surely holds what changed
-    /// (<see cref="BuildChangeBox.Exact"/> false). Null when it cannot be known; <see cref="ChangedBoxReason"/> says why.
+    /// out when first asked. A prop, and an action a zone or a protected object refused, is an empty box
+    /// (<see cref="BuildChangeBox.IsEmpty"/>): nothing to look at. A block placement or a dig comes with a box that surely
+    /// holds what changed (<see cref="BuildChangeBox.Exact"/> false), also with <see cref="BuildOutcome.RefusedByGame"/>:
+    /// the game gives the material back when it reports a failure, but does not say that no cell was written. Null when it
+    /// cannot be known; <see cref="ChangedBoxReason"/> says why.
     /// With a mod that references Kiln.Build, <c>ChangedCells()</c> gives it in cells. Tick thread. Since 1.0.</summary>
     public BuildChangeBox? ChangedBox { get { ResolveBox(); return _box; } }
 

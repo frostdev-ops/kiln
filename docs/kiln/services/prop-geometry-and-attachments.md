@@ -65,8 +65,8 @@ var end = new WorldPosition(eye.X + aim.X * 20, eye.Y + aim.Y * 20, eye.Z + aim.
 var ray = Build.RaycastProps(eye, end);
 if (ray.First is { } hit)
 {
-    var ground = Queries.RaycastVoxels(eye, hit.Point);
-    if (ground is { Ok: true, Hit: null })
+    // (distance 0: the eye is inside the prop's box, so nothing is in front of it)
+    if (hit.Distance == 0 || Queries.RaycastVoxels(eye, hit.Point) is { Ok: true, Hit: null })
         Log.Info($"{hit.DisplayName} at {hit.Distance:0.0} m{(ray.Complete ? "" : " (something nearer may be unknown)")}");
 }
 ```

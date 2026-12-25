@@ -100,8 +100,8 @@ A mod that counts or watches blocks does not have to scan the world after every 
 // the game's own building: placing, taking down, the hammer's terrain tools
 Events.On<BuildEvent>(e =>
 {
-    if (e.ChangedCells() is not { } cells) { RecountAround(e.Position); return; }   // e.ChangedBoxReason says why
-    if (!cells.IsEmpty) Recount(cells);                                          // empty: a prop, or it was refused
+    if (e.ChangedCells() is not { } cells) { RecountAround(e.Position); return; }   // e.ChangedCellsReason() says why
+    if (!cells.IsEmpty) Recount(cells);                                          // empty: a prop, or a zone refused it
 });
 
 // Kiln's own edits (writes, shapes, pastes, undo and redo, jobs)
@@ -119,13 +119,19 @@ and gives it in cells. What each kind gives:
 | a block placed | the shape's own placement box, turned any way: it holds every cell of the shape, and more |
 | a block taken down, when the game names it | the block the game looks up |
 | a dig, a fill or another terrain tool | the tool's reach around where it worked |
-| a prop placed or picked up, or a refusal | empty: no cell changed |
+| a prop placed or picked up; a refusal by a zone or a protected object | empty: no cell changed |
+| a refusal by the game itself (`RefusedByGame`) | as if it had been done: the game does not say that nothing was written |
 | a block taken down some other way | null, with a reason |
 | Kiln's own edits (`BuildEditEvent.ChangedCells`) | the smallest box; `ChangedCellsExact` is false when the edit kept no history or did not read back as asked |
 
 The game does not say which cells its own tools changed, so no `BuildEvent` box with cells in it is exact
 (`BuildChangeBox.Exact` false): treat it as "look in here". Water is not a cell. The events are posted on the server;
 a client that joined gets none, as before.
+
+**What no event tells.** Some cells change without a `BuildEvent` or a `BuildEditEvent`: a player's own building undo
+(the hammer's), the crater of an explosion or of a thrown bomb, and the terrain a creature breaks. A mod that must
+never miss a change looks over its area now and then as well. A rollback (an open group's or a canceled job's) and a write
+that failed partway are `BuildEditEvent`s with their cells, like any other edit of Kiln's.
 
 ## Protection zones
 

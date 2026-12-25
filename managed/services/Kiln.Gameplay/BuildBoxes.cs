@@ -15,7 +15,8 @@ internal static class BuildBoxes
 
     internal static (BuildChangeBox? Box, string Reason) Of(BuildEvent e)
     {
-        // a refusal changes nothing, and a prop is an entity, not a cell
+        // Refused before the game's code ran: nothing changed. A prop is an entity, not a cell. (RefusedByGame is not here:
+        // on a failure the game rolls back the inventory, never voxels.)
         if (e.Outcome is BuildOutcome.DeniedByZone or BuildOutcome.DeniedByObject
             || e.Kind is BuildKind.PlaceProp or BuildKind.PickUpProp)
             return (new BuildChangeBox(e.Position, e.Position, true), "");

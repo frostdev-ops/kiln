@@ -25,14 +25,21 @@ internal static class BuildCells
 public static class BuildEventCells
 {
     /// <summary><see cref="BuildEvent.ChangedBox"/> in cells: the box a mod that counts or watches blocks has to look at.
-    /// Empty (<see cref="CellBox.IsEmpty"/>) for a prop or a refused action. Null when it cannot be known
-    /// (<see cref="BuildEvent.ChangedBoxReason"/> says why) or the server world's grid is not there. Tick thread.
-    /// Since 1.0.</summary>
+    /// Empty (<see cref="CellBox.IsEmpty"/>) for a prop, and for an action a zone or a protected object refused. Null when it
+    /// cannot be known; <see cref="ChangedCellsReason"/> says why. Tick thread. Since 1.0.</summary>
     /// <param name="e">The event.</param>
-    public static CellBox? ChangedCells(this BuildEvent e)
+    public static CellBox? ChangedCells(this BuildEvent e) => Cells(e, out _);
+
+    /// <summary>Why <see cref="ChangedCells"/> is null: <see cref="BuildEvent.ChangedBoxReason"/>, or that the server world's
+    /// grid could not be read. Empty when it is not null. Never null. Tick thread. Since 1.0.</summary>
+    /// <param name="e">The event.</param>
+    public static string ChangedCellsReason(this BuildEvent e) => Cells(e, out var reason) is null ? reason : "";
+
+    private static CellBox? Cells(BuildEvent e, out string reason)
     {
         ArgumentNullException.ThrowIfNull(e);
-        if (e.ChangedBox is not { } box) return null;
+        reason = "";
+        if (e.ChangedBox is not { } box) { reason = e.ChangedBoxReason; return null; }
         try
         {
             var low = Build.CellOf(box.Min);
@@ -44,6 +51,7 @@ public static class BuildEventCells
         }
         catch (Exception x) when (x is BuildException or InvalidOperationException or NotSupportedException)
         {
+            reason = $"the server world's grid could not be read: {x.Message}";
             return null;
         }
     }

@@ -93,6 +93,7 @@ Kiln.BuildEditEvent.ChangedCells.get -> Kiln.CellBox
 Kiln.BuildEditEvent.ChangedCellsExact.get -> bool
 Kiln.BuildEventCells
 static Kiln.BuildEventCells.ChangedCells(this Kiln.BuildEvent! e) -> Kiln.CellBox?
+static Kiln.BuildEventCells.ChangedCellsReason(this Kiln.BuildEvent! e) -> string!
 Kiln.BuildTransaction.Rollback(Kiln.BuildHistoryOptions? options = null, System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task<Kiln.UndoResult?>!
 Kiln.PropRayHit
 Kiln.PropRayHit.<Clone>$() -> Kiln.PropRayHit!

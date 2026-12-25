@@ -11,6 +11,7 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Kiln.Api.Tests" />
+    <InternalsVisibleTo Include="Kiln.Terrain.Tests" />
     <!-- the lab test's missing-items part (mods/tests/repl-test) posts a toss through the gate -->
     <InternalsVisibleTo Include="ReplTest" />
     <InternalsVisibleTo Include="Kiln.Contract.Tests" />
