@@ -68,6 +68,16 @@ export function modGroups(looks) {
   return [...groups.values()].filter((g) => g.presets.length || g.hair.length || g.beard.length || g.parts.length || Object.keys(g.colors).length);
 }
 
+/** The places the installed mods make that the editor offers, each with the parts any enabled mod has for it:
+ *  [{place: {key, name, unlock, ...}, parts: [placed]}], in looks.json's order. A "Mods only" place, a disabled mod's, or
+ *  one without a part isn't offered. */
+export function placeGroups(looks) {
+  const parts = [...looks.placed.values()].filter((p) => p.enabled !== false);
+  return [...looks.places.values()].filter((place) => place.enabled !== false && place.unlock !== 'Mods only')
+    .map((place) => ({ place, parts: parts.filter((p) => p.place.toLowerCase() === place.key.toLowerCase()) }))
+    .filter((g) => g.parts.length > 0);
+}
+
 /** A group with something for the Mod looks tab (a race, a colour, a hairstyle or a beard): a mod with only body parts
  *  has them on the Body parts tab, and nothing under its name here. */
 export const showsModLooks = (g) => g.presets.length > 0 || g.hair.length > 0 || g.beard.length > 0 || Object.keys(g.colors).length > 0;

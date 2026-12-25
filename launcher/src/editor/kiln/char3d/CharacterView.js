@@ -374,11 +374,11 @@ function makeView({ host, canvas, gpu, renderer, scene3, stage: stage0, ctx, opt
     if (!skeleton || !sk) throw new Error("a mod model goes on the character's skeleton, and this art has none");
     const at = s.draw?.editor ?? editorBase;
     if (!at) throw new Error('no address for mod models (scene.model.urls.editor)');
-    const key = `${s.artGen}:${part.model}|${part.attach ?? ''}|${at}`;
+    const key = `${s.artGen}:${part.model}|${part.attach ?? ''}|${part.bones ? part.rig ?? 'own' : ''}|${at}`;
     held.push(['mod', key]);
     try {
       const model = await modPool.get(key, async () => (await import('./gltf.js')).loadModModel({
-        url: part.url, attach: part.attach, skeleton: sk, read: (path, max) => art.bytes(path, at, max),
+        url: part.url, attach: part.attach, bones: !!part.bones, rig: part.rig ?? null, skeleton: sk, read: (path, max) => art.bytes(path, at, max),
       }));
       const gslot = part.gradient === 'beard' ? 'beard' : 'hair';
       const item = part.tint === 'item';
@@ -567,7 +567,7 @@ function makeView({ host, canvas, gpu, renderer, scene3, stage: stage0, ctx, opt
   /** What a part draws: its model (a mod's: its file, joint and mapped game materials) and the colours its materials take. */
   const identity = (p) => {
     const mats = p.materials ? Object.keys(p.materials).sort().map((k) => `${k}=${p.materials[k]}`).join(';') : '';
-    return `${s.artGen}|${p.model}|${p.attach ?? ''}|${mats}|${p.gradient}|${p.tint}:${p.tints ? p.tints.flat().join(',') : ''}`;
+    return `${s.artGen}|${p.model}|${p.attach ?? ''}|${p.bones ? p.rig ?? 'own' : ''}|${mats}|${p.gradient}|${p.tint}:${p.tints ? p.tints.flat().join(',') : ''}`;
   };
   const label = (p) => (p.kind === 'gltf' ? `mod model ${p.url}` : `model ${p.model}`);
 

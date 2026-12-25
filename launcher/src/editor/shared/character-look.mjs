@@ -164,6 +164,14 @@ function readShape(value) {
   return out;
 }
 
+/** The regions of the body a mod's code hides on this character (the layer's `Regions`, full names; the editor only
+ *  keeps them). */
+export function layerRegions(value) {
+  if (value == null || typeof value !== 'object' || Array.isArray(value)) return [];
+  const found = Object.entries(value).find(([k]) => k.toLowerCase() === 'regions')?.[1];
+  return Array.isArray(found) ? found.filter((name) => typeof name === 'string') : [];
+}
+
 /** The body size a stored `Shape` draws, as Kiln.Visuals' LookShapeValue.ToShape reads it: {height, width, labels,
  *  colliders, step, camera}, a height that isn't finite and above 0 read as 1, any other factor missing or not finite and
  *  above 0 following `height`; null for none or every factor 1 (the game's size). */

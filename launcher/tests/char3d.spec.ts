@@ -9,7 +9,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 import config from "../playwright.config";
-import { makeCubeman, COLOURS, GRADIENT_ENDS, MOD_EVIL, MOD_HAT, MOD_SLEEVE, tintOf, type Cubeman } from "../unit/fixtures/char3d/cubeman";
+import { makeCubeman, COLOURS, GRADIENT_ENDS, MOD_EVIL, MOD_HAT, MOD_OWN, MOD_SLEEVE, tintOf, type Cubeman } from "../unit/fixtures/char3d/cubeman";
 // @ts-ignore: browser module
 import * as M from "../src/editor/kiln/char3d/maths.js";
 
@@ -609,6 +609,30 @@ test("mod models (glTF): a rigid hat on its joint with its morph, a skinned slee
   // a dispose frees the mod models too
   const leftover = await page.evaluate(() => { const v = (window as unknown as Win).__cv.view; v.dispose(); return v.debug.leftover; });
   expect(leftover).toEqual({ geometries: 0, textures: 0 });
+});
+
+test("mod models on bones of their own: drawn at rest, hung on the character's nearest joint; the bone set's model places a rigid one", async ({ page }) => {
+  const cm = makeCubeman();
+  const seen = await serve(page, cm);
+  await bare(page);
+  const st = await mount(page, cm.draw({ own: true }));
+  const part = (slot: string) => st.parts.find((p: { slot: string }) => p.slot === slot);
+  expect(part("place:own:sway")).toMatchObject({ kind: "gltf", meshes: ["place:own:sway:mod:part"] });
+  expect(part("place:own:charm")).toMatchObject({ kind: "gltf", meshes: ["place:own:charm:mod:part"] });
+  expect(st.reports).toEqual([]);
+  expect(seen.filter((p) => p.startsWith("modded/")).sort()).toEqual([MOD_OWN.rigid, MOD_OWN.rig, MOD_OWN.skinned]);
+  await shot(page, "cubeman-own-bones");
+  // every vertex of both is a corner of the box at the bone's rest place
+  for (const slot of ["place:own:sway", "place:own:charm"]) {
+    const pts = (await page.evaluate((slot) => Array.from({ length: 24 }, (_, i) => (window as unknown as Win).__cv.view.debug.skinnedPoint(slot, i)), slot)) as number[][];
+    for (const p of pts) for (let k = 0; k < 3; k++) expect(Math.abs(Math.abs(p[k] - MOD_OWN.at[k]) - MOD_OWN.side / 2), `${slot} vertex ${p} axis ${k}`).toBeLessThan(1e-4);
+  }
+  // not said to be on own bones: the same files are refused, as the cook refuses them
+  await page.evaluate((d) => (window as unknown as Win).__cv.set({ model: d }), cm.draw({ own: "plain" }));
+  await drawn(page);
+  const refused = await stats(page);
+  expect(refused.parts.filter((p: { slot: string }) => p.slot.startsWith("place:"))).toEqual([]);
+  expect(refused.reports.map((r: { why: string }) => r.why).sort().join("\n")).toMatch(/attach "tip" is not a joint[\s\S]*joint tip has weights|joint tip has weights[\s\S]*attach "tip" is not a joint/);
 });
 
 test("a part that can't be drawn gives way to the game's part and is reported; the rest of the character is drawn", async ({ page }) => {
