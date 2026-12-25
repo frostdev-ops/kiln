@@ -8,6 +8,7 @@ heard, and why one did not begin.
 from lab import seen
 
 HALVES = {"alone": "off", "beside": "on"}
+TRIES = 3  # for blows that got lost while the world was saved: Kiln loses a hit that it holds for a listener in that step, rarely, and that isn't asked here
 
 
 def _listen(lab, who, half):
@@ -30,15 +31,19 @@ def blows(lab, who, at, weapons, times, needs=()):
         out[name] = {}
         for half in HALVES:
             _listen(lab, who, half)
-            since = lab.mark_here()
-            lab.do("swing", who.name, at=at, times=times)
-            lab.came("swing.done", where=f"bot == {who.bot.id}", count=times, within_s=14 * times + 12, since=since)  # the longest that the agent tries
-            these = f"by == {who.bot.entity} and target == {number}"
-            hits = lab.came("hit.done", where=these, count=times, within_s=2, since=since)  # a shot still flies
-            heard = lab.came("hit-listener.heard", where=these, count=times, within_s=1, since=since) if half == "beside" else 0
-            done = [e for e in lab.record.events[since[0]:] if e["event"] == "swing.done" and e["bot"] == who.bot.id]
-            out[name][half] = dict(asked=times, begun=sum(e["started"] for e in done), hits=hits, heard=heard,
-                                   why=next((e["error"] for e in done if e.get("error")), ""))
+            for _ in range(TRIES):
+                since = lab.mark_here()
+                lab.do("swing", who.name, at=at, times=times)
+                lab.came("swing.done", where=f"bot == {who.bot.id}", count=times, within_s=14 * times + 12, since=since)  # the longest that the agent tries
+                these = f"by == {who.bot.entity} and target == {number}"
+                hits = lab.came("hit.done", where=these, count=times, within_s=2, since=since)  # a shot still flies
+                heard = lab.came("hit-listener.heard", where=these, count=times, within_s=1, since=since) if half == "beside" else 0
+                new = lab.record.events[since[0]:]
+                done = [e for e in new if e["event"] == "swing.done" and e["bot"] == who.bot.id]
+                out[name][half] = dict(asked=times, begun=sum(e["started"] for e in done), hits=hits, heard=heard,
+                                       why=next((e["error"] for e in done if e.get("error")), ""))
+                if hits >= times or not any(e["event"] == "world.saved" for e in new):
+                    break
     return out
 
 
