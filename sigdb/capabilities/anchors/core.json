@@ -641,7 +641,7 @@
     "sigdb/symbols/server.d/hooks.json:361": "\"hooks.foreign_modules",
     "sigdb/symbols/server.d/taming.json:200-223": "\"taming.native_flow\":",
     "sigdb/symbols/server.d/time.json:246-253": "\"@weather/SampleAt.site\":",
-    "sigdb/symbols/server.d/time.json:441": "\"weather.sample\": {",
+    "sigdb/symbols/server.d/time.json:483": "\"weather.sample\": {",
     "sigdb/symbols/server.d/ui-entity-check.json:385-400": "\"qualification\": {",
     "tools/sigport/tests/test_client_actionbar_input.py:141": "def test_every_pattern_matches_once_and_captures_the_offset",
     "tools/sigport/tests/test_client_play_input.py:141": "def test_the_stick_pattern_captures_the_reflected_offset",

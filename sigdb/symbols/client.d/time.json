@@ -52,6 +52,65 @@
         {"pattern": "85 D2 0F 84 ?? ?? ?? ?? 53 57 48 83 EC 28 48 8B"},
         {"pattern": "85 D2 0F 84 ?? ?? ?? ?? 53 56 48 83 EC 28 8B DA"}
       ]
+    },
+    "@time.weather_instance_calls": {
+      "comment": "kiln.wind: the client exe's weather/SampleAt calls out for an instance's position and its fade, where the server's computes both in place",
+      "find": [
+        {"scope": {"symbol": "weather/SampleAt", "size": 1280}, "pattern": "48 8D 4C 24 ?? 48 8B D5 E8 {time/WeatherInstancePosition:rel32}"},
+        {"scope": {"symbol": "weather/SampleAt", "size": 1280}, "pattern": "48 8B CD E8 {time/WeatherInstanceFade:rel32} 44 0F 28 C8"}
+      ]
+    },
+    "@time.weather_instances": {
+      "comment": "client 26430625 to 27410447: the server's reads with other registers; entries are 80 bytes; the times, rotation and speed are read in the two helpers",
+      "find": [
+        {"scope": {"symbol": "weather/SampleAt", "size": 1280}, "pattern": "49 8B 4C 24 {time/weather.inst_shift:d8} 41 0F B7 D0 8B C2 49 23 54 24 {time/weather.inst_mask:d8} 48 D3 E8 49 3B 44 24 {time/weather.inst_page_count:d8}"},
+        {"scope": {"symbol": "weather/SampleAt", "size": 1280}, "pattern": "4D 8B 4C 24 {time/weather.inst_pages:d8} 48 C1 E0 06 4A 3B 54 08 10 72 ?? 48 8B CE EB ?? 48 8D 0C 92 41 C1 E8 10 48 C1 E1 04 4A 03 4C 08 08 8B 01 0F BA F0 1F"},
+        {"scope": {"symbol": "weather/SampleAt", "size": 1280}, "pattern": "0F B6 45 {time/weather.inst_phenomenon:d8} 48 69 F0"},
+        {"scope": {"symbol": "time/WeatherInstancePosition", "size": 256}, "pattern": "48 8B 42 {time/weather.inst_spawned:d8} 49 B9"},
+        {"scope": {"symbol": "time/WeatherInstancePosition", "size": 256}, "pattern": "F3 44 0F 10 42 {time/weather.inst_rotation:d8} 0F 57 C0 F3 44 0F 10 4A {time/weather.inst_speed:d8}"},
+        {"scope": {"symbol": "time/WeatherInstanceFade", "size": 128}, "pattern": "48 8B 49 {time/weather.inst_spawned:d8} E8"},
+        {"scope": {"symbol": "time/WeatherInstanceFade", "size": 128}, "pattern": "48 8B 56 {time/weather.inst_despawn:d8} E8"}
+      ]
+    }
+  },
+  "constants": {
+    "time/weather.inst_stride": {
+      "value": 80
+    }
+  },
+  "features": {
+    "time.wind": {
+      "symbols": [
+        "time/WeatherUpdate",
+        "time/WeatherUpdateLayers",
+        "@time.weather_update",
+        "@time.weather_layers",
+        "@time.weather_start",
+        "@time.weather_table",
+        "@weather/SampleAt.site",
+        "@time.weather_instance_calls",
+        "@time.weather_instances"
+      ],
+      "constants": [
+        "time/weather.mode",
+        "time/weather.layers",
+        "time/weather.layer_count",
+        "time/weather.layer_stride",
+        "time/weather.layer_cur",
+        "time/weather.layer_prev",
+        "time/weather.res_phenomena",
+        "time/weather.res_phenomenon_stride",
+        "time/weather.inst_shift",
+        "time/weather.inst_mask",
+        "time/weather.inst_page_count",
+        "time/weather.inst_pages",
+        "time/weather.inst_phenomenon",
+        "time/weather.inst_rotation",
+        "time/weather.inst_speed",
+        "time/weather.inst_spawned",
+        "time/weather.inst_despawn",
+        "time/weather.inst_stride"
+      ]
     }
   }
 }

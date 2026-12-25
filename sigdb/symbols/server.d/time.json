@@ -250,6 +250,18 @@
           "pattern": "41 0F 10 48 10 4C 8B CB 4C 8D 45 00 0F 29 45 00 F2 0F 11 4D 10 E8 {weather/SampleAt:rel32}"
         }
       ]
+    },
+    "@time.weather_instances": {
+      "comment": "kiln.wind (the cloud drift): weather/SampleAt looks up each running instance by its handle (the pool's shift, mask and page table; a 72-byte entry: generation, then the instance) and reads its phenomenon, rotation, speed and the two times its fade is computed from. Evidence: docs/re/wind.md",
+      "find": [
+        {"scope": {"symbol": "weather/SampleAt", "size": 1280}, "pattern": "49 8B 4D {time/weather.inst_shift:d8} 41 0F B7 D0 8B C2 49 23 55 {time/weather.inst_mask:d8} 48 D3 E8 49 3B 45 {time/weather.inst_page_count:d8}"},
+        {"scope": {"symbol": "weather/SampleAt", "size": 1280}, "pattern": "4D 8B 4D {time/weather.inst_pages:d8} 48 C1 E0 06 4A 3B 54 08 10 72 ?? 48 8B CE EB ?? 4A 8B 44 08 08 48 8D 0C D2 41 C1 E8 10 48 8D 0C C8 8B 01 0F BA F0 1F"},
+        {"scope": {"symbol": "weather/SampleAt", "size": 1280}, "pattern": "41 0F B6 46 {time/weather.inst_phenomenon:d8} 48 69 F0"},
+        {"scope": {"symbol": "weather/SampleAt", "size": 1280}, "pattern": "F3 41 0F 10 7E {time/weather.inst_rotation:d8} 0F 57 C0 F3 45 0F 10 4E"},
+        {"scope": {"symbol": "weather/SampleAt", "size": 1280}, "pattern": "F3 41 0F 59 46 {time/weather.inst_speed:d8} 45 0F 57 DB"},
+        {"scope": {"symbol": "weather/SampleAt", "size": 1280}, "pattern": "49 8B 4E {time/weather.inst_spawned:d8} E8 ?? ?? ?? ?? 44 0F 28 E0"},
+        {"scope": {"symbol": "weather/SampleAt", "size": 1280}, "pattern": "49 8B 56 {time/weather.inst_despawn:d8} E8 ?? ?? ?? ?? F3 44 0F 59 E0"}
+      ]
     }
   },
   "constants": {
@@ -333,6 +345,36 @@
     },
     "time/sg.daytime": {
       "min_votes": 1
+    },
+    "time/weather.inst_shift": {
+      "min_votes": 1
+    },
+    "time/weather.inst_mask": {
+      "min_votes": 1
+    },
+    "time/weather.inst_page_count": {
+      "min_votes": 1
+    },
+    "time/weather.inst_pages": {
+      "min_votes": 1
+    },
+    "time/weather.inst_phenomenon": {
+      "min_votes": 1
+    },
+    "time/weather.inst_rotation": {
+      "min_votes": 1
+    },
+    "time/weather.inst_speed": {
+      "min_votes": 1
+    },
+    "time/weather.inst_spawned": {
+      "min_votes": 1
+    },
+    "time/weather.inst_despawn": {
+      "min_votes": 1
+    },
+    "time/weather.inst_stride": {
+      "value": 72
     }
   },
   "features": {
@@ -441,6 +483,38 @@
     "weather.sample": {
       "symbols": [
         "@weather/SampleAt.site"
+      ]
+    },
+    "time.wind": {
+      "symbols": [
+        "time/WeatherUpdate",
+        "time/WeatherUpdateLayers",
+        "@time.weather_update",
+        "@time.weather_layers",
+        "@time.weather_start",
+        "@time.weather_table",
+        "@weather/SampleAt.site",
+        "@time.weather_instances"
+      ],
+      "constants": [
+        "time/weather.mode",
+        "time/weather.layers",
+        "time/weather.layer_count",
+        "time/weather.layer_stride",
+        "time/weather.layer_cur",
+        "time/weather.layer_prev",
+        "time/weather.res_phenomena",
+        "time/weather.res_phenomenon_stride",
+        "time/weather.inst_shift",
+        "time/weather.inst_mask",
+        "time/weather.inst_page_count",
+        "time/weather.inst_pages",
+        "time/weather.inst_phenomenon",
+        "time/weather.inst_rotation",
+        "time/weather.inst_speed",
+        "time/weather.inst_spawned",
+        "time/weather.inst_despawn",
+        "time/weather.inst_stride"
       ]
     }
   }
