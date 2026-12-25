@@ -248,6 +248,8 @@ Without `--stages` the `stage:` words mean nothing, and they are not in the key:
 A listed file never changes. One that does, that is not what its list says, or that no stage has listed once all are there, ends the run
 (`INFRA`). `--early-cores N` promises steps only N cores until the last stage is listed. The same command again goes on with the run, as always; after an answer too:
 what passed stays as it is while its files are the same, what was red runs again.
+A red step is told at once and has its second try, alone, when the last stage is listed: before that the build itself may be what makes it red. A run that
+the build ended keeps that word (`BROKEN`, `INFRA`) even with a red step in it, since nobody knows whether those files are the final ones.
 
 ## Several machines
 

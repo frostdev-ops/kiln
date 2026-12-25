@@ -691,14 +691,18 @@ an earlier run gave out does no harm and what it fetched is used.
   `tools/pipe/tests/test_release_switch.py`. Until the last stage they have half the cores at the lowest priority.
 - **On the PC** (`lib/remote-early.sh`, `lib/early_files.py`): each file comes when it is listed, over a connection beside the one of the
   signing. It has its name in `<out>.unchecked` only once its SHA-256 is the listed one; until then it lies in `<out>.unchecked.arriving`,
-  where a transfer that was cut goes on. The checks of `pipeline/checks/pc.toml` run on it then, with 4 cores (`KILN_REMOTE_CHECK_CORES`) at the
-  lowest priority. The final comparison with the folder that the build stamped stays as it was.
-- **The updater signatures** are made over the copy that is here already, when it is the file that the machine asks for.
+  where a transfer that was cut goes on. The checks of `pipeline/checks/pc.toml` run on it then, at the lowest priority; systemd holds all of
+  them together to 4 cores (`KILN_REMOTE_CHECK_CORES`) and 8 GB. The final comparison with the folder that the build stamped stays as it was.
+- **An early answer counts only for the folder that is published:** on both sides the finished folder must be, file for file and byte for byte,
+  the one that the last stage listed. Otherwise the checks run again on the finished folder, and the log names the file.
+- **The updater signatures** are made over the copy that is here already, when it is the file that the machine asks for. What comes from the
+  machine instead must have the asked SHA-256 too.
 - **While a game runs** the files come with 2500 KB/s (`KILN_REMOTE_GAME_KBPS`), the signing goes on, and the checks stand still: they run in
-  scopes named `kiln-build-*`, which the game watcher freezes. Time in which a step stood still does not count for its limit.
-- **It never ends a release.** When something does not work out (a full disk, a machine that does not answer for ten minutes, a run of the
-  engine that has no answer), the log says what it was, and the files and checks come after the build as they do without the word. A red
-  check is no such thing: it is red.
+  scopes named `kiln-build-*`, which the game watcher freezes. Time in which a step stood still does not count for its limit. The same holds when
+  files and checks come after the build because something went wrong.
+- **It never ends a release.** When something does not work out (a full disk, a machine that does not answer for ten minutes, an engine that
+  crashed or was stopped, a check that could not decide), the log says what it was, and the files and checks come after the build as they do
+  without the word. A red check is no such thing: it was red twice, the second time without the build beside it, and it is red.
 - **`--resume`** gives the finished stages out at once. What is here already is not fetched again, and a check that passed on the same files is
   not run again, on either side; the search for the PC's secrets runs again when the secrets are other ones. What was red runs again.
 
