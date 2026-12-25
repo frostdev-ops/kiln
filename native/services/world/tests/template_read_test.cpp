@@ -1,0 +1,266 @@
+// SPDX-License-Identifier: MIT
+// kiln.world's read of a template value (template_component, template_read) over the game's own memory layout: the
+// component registry, an entity's record, its template's list of values, an archetype and a chunk, laid out as both
+// supported builds do (docs/re/world.md "Template values"), with GetTemplateComponent as the game's code does it: it
+// asks the archetype's one component bitset and then trusts the slot, whatever is in it.
+#include "services/game_functions_core.h"
+#include "../ecs_lookup.h"
+#include "../entities.cpp"
+
+#include <chrono>
+#include <cstdarg>
+#include <cstdio>
+#include <cstdlib>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include <sys/mman.h>
+#include <sys/uio.h>
+#include <unistd.h>
+
+namespace kw {
+const KilnApi* g_api;
+KilnOwner g_owner = 1;
+Layout L;
+Features F;
+std::atomic<uintptr_t> g_world{0};
+thread_local bool t_in_program = false;
+uint32_t KILN_CALL in_program() { return t_in_program; }
+
+// As the service's __try: a copy from memory that isn't there says so instead of ending the process.
+bool seh_copy(void* out, const void* source, size_t size) {
+    iovec to{out, size}, from{const_cast<void*>(source), size};
+    return process_vm_readv(getpid(), &to, 1, &from, 1, 0) == static_cast<ssize_t>(size);
+}
+std::vector<std::string> g_log;
+void logf(int, const char* format, ...) {
+    char line[512];
+    va_list args;
+    va_start(args, format);
+    std::vsnprintf(line, sizeof line, format, args);
+    va_end(args);
+    g_log.emplace_back(line);
+}
+}  // namespace kw
+
+namespace {
+int g_failed = 0;
+void check(bool ok, const std::string& what) {
+    std::printf("%s %s\n", ok ? "ok  " : "FAIL", what.c_str());
+    if (!ok) ++g_failed;
+}
+
+// The game's layout, server build 27410843 and client build 27410846 alike.
+constexpr size_t kStorage = 0x100;           // 0xe195c0 in the game: the storage in the world
+constexpr size_t kEntityMap = 0x148;         // in the storage
+constexpr size_t kTemplates = 0x30;          // the registry's map from a component's name hash to its number
+constexpr size_t kLayoutAt = 0x18, kChunkAt = 0x20, kTemplateAt = 0x28, kRowAt = 0x30, kIdAt = 0x10;  // an entity's record
+constexpr size_t kValuesAt = 0x88;           // in a template: {entries, count}, an entry {u16 component, .., value at +8}
+constexpr size_t kColumns = 0x584;           // in an archetype: u16 per component, 0 where the type has no template part
+constexpr size_t kChunkHeader = 0x20;
+
+template <class T>
+void put(std::vector<uint8_t>& at, size_t offset, T value) { std::memcpy(at.data() + offset, &value, sizeof value); }
+template <class T>
+T get(uintptr_t at) { T v; std::memcpy(&v, reinterpret_cast<const void*>(at), sizeof v); return v; }
+
+// The game's hash map: capacity, occupancy bits, keys and values, probed one by one from the key's hash.
+struct Map {
+    static constexpr uint64_t kSlots = 256;
+    std::vector<uint64_t> bits = std::vector<uint64_t>(kSlots / 64);
+    std::vector<uint32_t> keys = std::vector<uint32_t>(kSlots);
+    std::vector<uint8_t> values = std::vector<uint8_t>(kSlots * 8);
+    uint32_t count = 0;
+    template <class V>
+    void add(uint32_t key, uint32_t hash, V value) {
+        uint64_t i = hash & (kSlots - 1);
+        while ((bits[i / 64] >> (i % 64)) & 1) i = (i + 1) & (kSlots - 1);
+        bits[i / 64] |= 1ull << (i % 64);
+        keys[i] = key;
+        std::memcpy(values.data() + i * sizeof value, &value, sizeof value);
+        ++count;
+    }
+    void store(std::vector<uint8_t>& into, size_t at) const {
+        put(into, at + 8, bits.data());
+        put(into, at + 0x10, kSlots);
+        put(into, at + 0x28, keys.data());
+        put(into, at + 0x40, values.data());
+        put(into, at + 0x54, count);
+    }
+};
+
+// Component numbers and name hashes of the test's world.
+enum : uint16_t { kFilled = 70, kDynamicOnly = 71, kNotListed = 72, kEmpty = 73, kLost = 74, kSwapped = 75, kMissing = 76, kNumbers = 640 };
+constexpr uint32_t hash_of(uint16_t type) { return 0x9e3779b9u * type; }
+constexpr uint32_t kSize = 24;
+
+uintptr_t g_gone = 0;                                       // an address nothing is mapped at
+struct Value { uint8_t bytes[kSize]; };
+const Value kOwn{{1, 2, 3}}, kOther{{9, 9, 9}}, kPrivate{{7, 7, 7}};
+
+struct Entry { uint16_t type; uint16_t pad[3]; const void* value; };
+static_assert(sizeof(Entry) == 16);
+
+struct Game {
+    std::vector<uint8_t> world = std::vector<uint8_t>(0x800), registry = std::vector<uint8_t>(0x400),
+                         archetype = std::vector<uint8_t>(0x1000), chunk = std::vector<uint8_t>(0x4000), info = std::vector<uint8_t>(0xa8);
+    std::vector<std::vector<uint8_t>> records;
+    std::vector<Entry> values;
+    Map types, entities;
+
+    void has(uint16_t type, uint16_t column) {
+        archetype[type / 8] |= 1u << (type % 8);
+        put(archetype, kColumns + 2 * type, column);
+    }
+    uintptr_t slot(uint32_t row, uint16_t type) const {
+        return reinterpret_cast<uintptr_t>(chunk.data()) + get<uint16_t>(reinterpret_cast<uintptr_t>(archetype.data()) + kColumns + 2 * type) + row * 8ull;
+    }
+    void fill(uint32_t row, uint16_t type, uintptr_t value) { std::memcpy(reinterpret_cast<void*>(slot(row, type)), &value, 8); }
+
+    // `bushes` entities 1.. of one template in one chunk, as the game lays out a hazelnut bush.
+    explicit Game(uint32_t bushes) {
+        for (const uint16_t t : {kFilled, kDynamicOnly, kNotListed, kEmpty, kLost, kSwapped, kMissing}) types.add(hash_of(t), hash_of(t), t);
+        types.store(registry, kTemplates);
+        has(kFilled, 0x1000);
+        has(kDynamicOnly, 0);          // no template part: the layout never gives it a column
+        has(kNotListed, 0x1400);       // a template part, but this template names only the per-entity half
+        has(kEmpty, 0x1800);
+        has(kLost, 0x1c00);
+        has(kSwapped, 0x2000);
+        // the chunk's header (next, previous, rows and flags) and its list of entities
+        put(chunk, 0x10, uint32_t{bushes});
+        put(chunk, 0x14, uint16_t{0x40});
+        for (const uint16_t t : {kFilled, kEmpty, kLost, kSwapped})
+            values.push_back({t, {}, t == kLost ? reinterpret_cast<const void*>(g_gone) : &kOwn});
+        put(info, kValuesAt, values.data());
+        put(info, kValuesAt + 8, uint64_t{values.size()});
+        records.resize(bushes);
+        for (uint32_t row = 0; row < bushes; ++row) {
+            auto& r = records[row];
+            const uint32_t id = row + 1;
+            r.resize(0x40);
+            put(r, kIdAt, id);
+            put(r, kLayoutAt, archetype.data());
+            put(r, kChunkAt, chunk.data());
+            put(r, kTemplateAt, info.data());
+            put(r, kRowAt, row);
+            entities.add(id, kw::ecs::engine::id_hash(id), r.data());
+            put(chunk, 0x40 + row * 16, &kOther);                // the entity list: pointers of other things
+            fill(row, kFilled, reinterpret_cast<uintptr_t>(&kOwn));
+            fill(row, kSwapped, reinterpret_cast<uintptr_t>(&kPrivate));
+            fill(row, kEmpty, 0);
+            fill(row, kLost, g_gone);
+            fill(row, kNotListed, row % 2 ? g_gone : reinterpret_cast<uintptr_t>(&kOther));   // what the chunk held before
+        }
+        entities.store(world, kStorage + kEntityMap);
+        put(world, kStorage, registry.data());
+    }
+};
+Game* g_game = nullptr;
+
+// The game's GetTemplateComponent (server 0x653850 and 0x653770).
+const void* game_answer(uint32_t hash, uint32_t entity) {
+    uint16_t type = 0;
+    if (!kw::map_find_u16(reinterpret_cast<uintptr_t>(g_game->registry.data()) + kTemplates, hash, &type)) return nullptr;
+    if (!entity || entity > g_game->records.size()) return nullptr;
+    const auto rec = reinterpret_cast<uintptr_t>(g_game->records[entity - 1].data());
+    const auto layout = get<uintptr_t>(rec + kLayoutAt);
+    if (!((get<uint64_t>(layout + type / 64 * 8) >> (type % 64)) & 1)) return nullptr;
+    return get<const void*>(get<uintptr_t>(rec + kChunkAt) + get<uint16_t>(layout + kColumns + 2 * type) + get<uint32_t>(rec + kRowAt) * 8ull);
+}
+
+std::unique_ptr<kiln::gate::GameFunctionsCore> g_gf;
+void init_game_functions() {
+    kiln::gate::functions::bind(nullptr);
+    kiln::gate::GameFunctionsEnv env{};
+    env.side = KILN_SIDE_SERVER;
+    env.resolve_symbol = [](void*, std::string_view, uintptr_t* out) -> bool { return *out = 0x2000, true; };
+    env.install_entry_hook = [](void*, uint32_t, uintptr_t, uint32_t, uint32_t, bool, KilnTypedFn, void*, KilnHandle* out) -> KilnResult {
+        return *out = 1, KILN_OK;
+    };
+    g_gf = std::make_unique<kiln::gate::GameFunctionsCore>(env);
+    kiln::gate::functions::bind(g_gf->table());
+    KilnHandle fake = 0;
+    g_gf->set_fake(
+        kiln::gate::functions::world::getTemplateComponent::kStableId,
+        [](KilnCallFrame* frame, void*) -> KilnResult {
+            frame->rax = reinterpret_cast<uint64_t>(game_answer(static_cast<uint32_t>(frame->gpr[1]), static_cast<uint32_t>(frame->gpr[2])));
+            return KILN_OK;
+        },
+        nullptr, &fake);
+}
+
+// kiln.types: every component of the test is 24 bytes.
+int g_size_reads = 0;
+KilnTypesApi g_types{};
+const void* types_service(KilnStr name, uint32_t) {
+    return std::string_view(name.ptr, name.len) == KILN_TYPES_SERVICE ? &g_types : nullptr;
+}
+
+std::string hex(const void* p) {
+    char b[32];
+    std::snprintf(b, sizeof b, "%p", p);
+    return b;
+}
+}  // namespace
+
+int main() {
+    const long page = sysconf(_SC_PAGESIZE);
+    void* hole = mmap(nullptr, page, PROT_READ, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    munmap(hole, page);
+    g_gone = reinterpret_cast<uintptr_t>(hole) + 0x10;
+    init_game_functions();
+    g_types.header.size = sizeof g_types;
+    g_types.type_by_hash = [](uint32_t hash) { return reinterpret_cast<const KilnType*>(static_cast<uintptr_t>(hash)); };
+    g_types.type_info = [](const KilnType* type, KilnTypeInfo* out) -> KilnResult {
+        ++g_size_reads;
+        out->hash = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(type));
+        out->type_size = kSize;
+        return KILN_OK;
+    };
+    KilnApi api{};
+    api.on_tick_thread = [] { return true; };
+    api.service = [](KilnStr name, uint32_t version) { return types_service(name, version); };
+    kw::g_api = &api;
+    kw::L.map = {8, 0x10, 0x28, 0x40, 0x54};
+    kw::L.world_storage = kStorage;
+    kw::L.storage_entities = kEntityMap;
+    kw::L.reg_templates = kTemplates;
+    kw::L.entity_layout = kLayoutAt;
+    kw::L.entity_id = kIdAt;
+    kw::F.entities = true;
+
+    constexpr uint32_t kBushes = 12;
+    Game game(kBushes);
+    g_game = &game;
+    kw::g_world.store(reinterpret_cast<uintptr_t>(game.world.data()));
+
+    uint32_t size = 0;
+    const void* p = kw::template_component(1, hash_of(kFilled), &size);
+    check(p == &kOwn && size == kSize, "a filled slot: the template's own value, and its size");
+    p = kw::template_component(1, hash_of(kSwapped), &size);
+    check(p == &kPrivate && size == kSize, "a slot with one creature's own copy of the value: that copy, as the game's programs read it");
+    p = kw::template_component(1, hash_of(kEmpty), &size);
+    check(!p && !size, "a slot with 0: none");
+    p = kw::template_component(2, hash_of(kNotListed), &size);
+    check(!p && !size, "a slot nobody filled, with an unreadable pointer in it: none, not " + hex(p));
+    p = kw::template_component(1, hash_of(kNotListed), &size);
+    check(!p && !size, "a slot nobody filled, with an older, readable pointer in it: none, not " + hex(p));
+    p = kw::template_component(1, hash_of(kLost), &size);
+    check(!p && !size, "a filled slot whose value is gone: none, not " + hex(p));
+    // The bushes of 12-24: DefaultInventory is per entity only, so its "slots" are the chunk's own header and entity list.
+    for (uint32_t bush = 1; bush <= kBushes; ++bush) {
+        p = kw::template_component(bush, hash_of(kDynamicOnly), &size);
+        check(!p && !size, "bush " + std::to_string(bush) + ", a component without a template part: none, not " + hex(p) +
+                               (game_answer(hash_of(kDynamicOnly), bush) ? " (the game's own function hands out a pointer)" : ""));
+    }
+    p = kw::template_component(1, hash_of(kMissing), &size);
+    check(!p && !size, "a component the entity doesn't have: none");
+    p = kw::template_component(kBushes + 1, hash_of(kFilled), &size);
+    check(!p && !size, "an entity that is gone: none");
+
+    std::printf(g_failed ? "template_read_test: %d FAILED\n" : "template_read_test: all passed\n", g_failed);
+    return g_failed ? 1 : 0;
+}
