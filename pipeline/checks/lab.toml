@@ -5,7 +5,7 @@ schema = 1
 [check.labs]
 run      = "pipeline/run/labs-check.sh"
 src      = ["labs/**", "tools/pipe/pipe", "tools/pipe/*.py", "tools/pipe/lab/**", "tools/labbot/labbot.py", "tools/nettest/nettest.py", "native/**", "managed/**", "sigdb/**",
-            "mods/**", "docs/**", "crates/**", "schema/**"]
+            "mods/**", "docs/**", "crates/**", "gpl/**", "schema/**"]
 needs    = ["git"]
 cores    = 1
 ram_gb   = 1
