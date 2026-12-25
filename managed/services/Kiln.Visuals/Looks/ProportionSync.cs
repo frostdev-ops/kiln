@@ -338,9 +338,8 @@ internal static class ProportionSync
     {
         Received.Clear();
         _clientSession = 0;
-        if (_host.IsServer) return;
         FollowSinkLocked();
-        foreach (var e in Given.ToArray()) GiveLocked(e, []);
+        foreach (var e in Given.Where(e => !Shapes.ContainsKey(e)).ToArray()) GiveLocked(e, []);   // a host's own stay
     }
 
     // Native sets its sink when kiln.visuals starts, which can be after the first rows came: a new sink gets every row held.

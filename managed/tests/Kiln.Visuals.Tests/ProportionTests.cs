@@ -579,6 +579,19 @@ public sealed class ProportionTests : IDisposable
         Assert.Single(_host.Broadcasts);
     }
 
+    [Fact]
+    public void Dropping_a_former_servers_rows_keeps_a_hosts_own()
+    {
+        Join();
+        Assert.True(ProportionSync.OnFrame(true, ProportionWire.MsgSnapshot, ProportionWire.EncodeSnapshot(Entries, 4096)[0]));
+        _host.IsServer = true;                                                  // the same game hosts now, no disconnect seen
+        ProportionSync.Set(P, Legs(0.5f));                                      // its own character, under an id the server used
+        _host.ClientWorldSession = 9;
+        ProportionSync.ClientTick();
+        Assert.Equal(new[] { P.Value }, _sink.Drawn.Keys);
+        Assert.Equal(BodyProportions.Rows(Legs(0.5f)), _sink.Drawn[P.Value]);
+    }
+
     // ---- with the body's other factors ----
 
     [Fact]
