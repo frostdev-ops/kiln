@@ -251,6 +251,20 @@ public static unsafe class Fishing
         }
     }
 
+    /// <summary>The <c>fishing.catchCountFactor</c> kiln.fishing holds for a catch template (1: none), null when it does not
+    /// answer. Kiln's own build proof reads it; mods read the registry.</summary>
+    internal static float? RegistryFactor(Guid template)
+    {
+        var t = Services.Get<FishingNative.Api>(FishingNative.Service, FishingNative.Version);
+        if (t == null || t->Header.Size < (uint)sizeof(FishingNative.Api)) return null;
+        var guid = stackalloc byte[16];
+        template.TryWriteBytes(new Span<byte>(guid, 16));
+        float factor = 1;
+        uint held = 0;
+        if (t->GetRegistryFactor(guid, &factor, &held) != 0) return null;
+        return held != 0 ? factor : 1f;
+    }
+
     private static IFishingTable Require(string api)
     {
         if (!CapabilityOn() || Current is not { } t) throw ServiceCaps.Unavailable(Capability, $"{api}: the catch count is not available here");

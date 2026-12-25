@@ -18,7 +18,7 @@ use std::path::Path;
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Entries {
-    /// resource | array | single
+    /// resource | array | single | arrays | resources | hooks | loreNotes
     #[serde(default)]
     pub kind: String,
     #[serde(default)]
@@ -47,7 +47,8 @@ pub struct Entries {
     /// stations: with key "items", the member whose 32-bit item id names the entry (the item that builds it)
     #[serde(default)]
     pub key_member: String,
-    /// kind arrays (randomLoot): the game sources of the entries, each the array member of every resource of its type
+    /// kind arrays (randomLoot): the game sources of the entries, each the array member of every resource of its type.
+    /// kind resources (fishing): the resource types whose resources are the entries, one source each
     #[serde(default)]
     pub sources: Vec<Source>,
     /// a source of kind arrays without an id member: the array whose elements point at the entries and name them
@@ -74,6 +75,11 @@ pub struct Source {
     pub id: String,
     #[serde(default)]
     pub used_by: Option<UsedBy>,
+    /// kind resources: the member holding a resource's own name, and the template components that make one an entry
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub with_component: Vec<String>,
     /// the process this source exists on (both, server, client)
     #[serde(default = "both")]
     pub side: String,
@@ -91,9 +97,12 @@ pub struct UsedBy {
 }
 
 impl RegFile {
-    /// A kind arrays registry as one kind array registry per source (the rows are the same for every source); any other
-    /// kind as itself.
+    /// A kind arrays registry as one kind array registry per source (the rows are the same for every source), a kind
+    /// resources registry as one kind resource registry per source (with that source's rows); any other kind as itself.
     pub fn per_source(&self) -> Vec<RegFile> {
+        if self.entries.kind == "resources" {
+            return self.entries.sources.iter().map(|s| self.resources_of(s)).collect();
+        }
         if self.entries.kind != "arrays" {
             return vec![self.clone()];
         }
@@ -115,6 +124,38 @@ impl RegFile {
             })
             .collect()
     }
+
+    /// One source of a kind resources registry: the rows naming its resource type. A row naming none (the component row
+    /// that gives an entry's kind) keeps the components of this source: a template source's own, else those of no source.
+    fn resources_of(&self, s: &Source) -> RegFile {
+        let claimed: Vec<&String> = self.entries.sources.iter().flat_map(|o| &o.with_component).collect();
+        let mine = |c: &String| if s.with_component.is_empty() { !claimed.contains(&c) } else { s.with_component.contains(c) };
+        let rows = self
+            .rows
+            .iter()
+            .filter(|(_, r)| r.resource_type.is_empty() || r.resource_type == s.resource_type)
+            .map(|(k, r)| {
+                let mut r = r.clone();
+                if r.resource_type.is_empty() && r.conv == "component" {
+                    r.paths.retain(|p| mine(p));
+                    r.values.retain(|_, c| mine(c));
+                }
+                (k.clone(), r)
+            })
+            .collect();
+        RegFile {
+            registry: self.registry.clone(),
+            entries: Entries {
+                kind: "resource".into(),
+                resource_type: s.resource_type.clone(),
+                name: s.name.clone(),
+                with_component: s.with_component.clone(),
+                side: s.side.clone(),
+                ..Default::default()
+            },
+            rows,
+        }
+    }
 }
 
 /// One Kiln field's row.
@@ -123,6 +164,9 @@ impl RegFile {
 pub struct Row {
     #[serde(default)]
     pub paths: Vec<String>,
+    /// kind resources: the source's resource type the row reads ("" = every source)
+    #[serde(default)]
+    pub resource_type: String,
     #[serde(default)]
     pub conv: String,
     /// live | boot | none
@@ -170,11 +214,12 @@ impl Row {
         self.state.as_deref() != Some("unmapped") && (!self.paths.is_empty() || self.kiln_valued())
     }
 
-    /// A Kiln-valued row (G11b, items.toolWear; attr-gear, items.attackSpeed; 1.0, creatures.visibilityRange): no game
+    /// A Kiln-valued row (G11b, items.toolWear; attr-gear, items.attackSpeed; 1.0, creatures.visibilityRange and
+    /// fishing.catchCountFactor): no game
     /// member holds the value, a Kiln service does; it has no paths, no reflection to diff, and its one raw value is the
     /// service's own reading (regmap/README.md, regmap.h is_kiln_valued).
     pub fn kiln_valued(&self) -> bool {
-        self.conv == "toolWear" || self.conv == "actionSpeed" || self.conv == "visibilityRange"
+        self.conv == "toolWear" || self.conv == "actionSpeed" || self.conv == "visibilityRange" || self.conv == "fishingCatchCount"
     }
 
     /// A write goes through a back-end (live: kiln.content's store at world load; boot: the boot generation; hook: a hooks
@@ -207,7 +252,8 @@ pub fn available(availability: &str, process: &str) -> bool {
 impl RegFile {
     /// The registry's entries exist on `side` (its source there; kind arrays: one of its sources).
     pub fn source_on(&self, side: &str) -> bool {
-        available(&self.entries.side, side) && (self.entries.kind != "arrays" || self.entries.sources.iter().any(|s| available(&s.side, side)))
+        available(&self.entries.side, side)
+            && (!matches!(self.entries.kind.as_str(), "arrays" | "resources") || self.entries.sources.iter().any(|s| available(&s.side, side)))
     }
 
     /// Row `field` applies on `side`: the source is there, the field is that side's (a list's leaf: its list too).

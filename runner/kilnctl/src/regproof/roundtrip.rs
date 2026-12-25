@@ -298,7 +298,7 @@ pub(crate) fn raw_kind(conv: &str) -> Raw {
         "int" | "knowledgeRewards" | "float" | "impactConfig" | "bool" | "time" | "eventTime" | "enum" | "flags" | "optionalEnum" | "position" | "flag" | "configMap" | "hasComponent"
         | "tooltipRow" => Raw::Compared,
         "formula" => Raw::Formula,
-        "toolWear" | "actionSpeed" | "visibilityRange" => Raw::Kiln,
+        "toolWear" | "actionSpeed" | "visibilityRange" | "fishingCatchCount" => Raw::Kiln,
         _ => Raw::SchemaOnly,
     }
 }
@@ -365,6 +365,8 @@ fn raw_mismatch(row: &Row, raw: &[Value], kiln: &Value, config_kind: Option<&str
         "actionSpeed" => num(first).map(|v| if v <= 0.0 { 1.0 } else { v }).zip(num(kiln)).is_some_and(|(a, b)| close(a, b)),
         // 1.0: kiln.world.relevance's custom visibility range in metres (0: the game's own rule)
         "visibilityRange" => num(first).zip(num(kiln)).is_some_and(|(a, b)| close(a, b)),
+        // 1.0: kiln.fishing's registry factor for the catch template (-1: none, the game gives one)
+        "fishingCatchCount" => num(first).map(|v| if v < 0.0 { 1.0 } else { v }).zip(num(kiln)).is_some_and(|(a, b)| close(a, b)),
         // attr-gear: a tooltip row's number (ms for Duration, percent for Percentage and Float) against the Kiln value it shows
         "tooltipRow" => num(first).zip(num(kiln)).is_some_and(|(n, v)| {
             let k = match row.format.as_deref() { Some("Percentage") | Some("Float") => 100.0, Some("Duration") => 1000.0, _ => 1.0 };
