@@ -21,6 +21,8 @@ void places_unload();
 // For the equipment hook (any thread): whether some character's parts hide body parts or raise fits, and the masks of one.
 bool places_masks_wanted();
 bool places_masks(uint32_t entity, uint32_t* hides, uint32_t* fits, void* unused);
+// The hook's answer: the slots only the character's parts hide in this step. The stage reads the masks without them.
+void places_added(uint32_t entity, uint32_t slots, void* unused);
 
 KilnResult KILN_CALL placed_part_defs(KilnOwner owner, const KilnVisualsPlacedPartDef* defs, uint32_t count,
                                       uint32_t row_size);

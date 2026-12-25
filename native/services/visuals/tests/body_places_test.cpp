@@ -28,8 +28,18 @@ static int failures = 0;
         }                                                                                              \
     } while (0)
 
-// A game that records what is asked of it. Models are told apart by their low half.
+// A game that records what is asked of it. Models are told apart by their low half. Its poses keep their instances in the
+// game's intrusive list (client 27410447: bind 0x114220, remove 0x111760, a pose's teardown 0x1096e0): a teardown leaves the
+// instances linked to each other, and bind neither unlinks an instance of a dead pose nor clears its links.
 struct Fake {
+    struct Instance {
+        uint32_t pose = 0, next = 0, prev = 0;
+    };
+    struct Pose {
+        uint32_t head = 0, tail = 0, count = 0;
+    };
+    std::map<uint32_t, Instance> instances;
+    std::map<uint32_t, Pose> alive;  // by pose handle; a released handle never comes back
     std::string calls;
     std::map<uint64_t, int> refs;
     std::set<uint32_t> live;
@@ -72,13 +82,51 @@ struct Fake {
         }
         say("create:" + n(g.lo));
         live.insert(next);
+        instances[next] = {};
         return next++;
     }
     void remove(uint32_t h) {
         CHECK(live.erase(h) == 1);
+        unlink(h);
+        instances.erase(h);
         say("remove:" + n(h));
     }
-    void bind(uint32_t h, uint32_t pose) { say("bind:" + n(h) + ":" + n(pose)); }
+    void unlink(uint32_t h) {
+        Instance& i = instances.at(h);
+        const auto p = alive.find(i.pose);
+        if (p == alive.end()) return;  // the pose is gone: the game leaves the links as they are
+        (i.prev ? instances.at(i.prev).next : p->second.head) = i.next;
+        (i.next ? instances.at(i.next).prev : p->second.tail) = i.prev;
+        --p->second.count;
+        i.next = i.prev = 0;
+    }
+    void bind(uint32_t h, uint32_t pose) {
+        say("bind:" + n(h) + ":" + n(pose));
+        unlink(h);
+        Pose& p = alive[pose];
+        if (p.tail) {
+            instances.at(p.tail).next = h;
+            instances.at(h).prev = p.tail;
+        } else {
+            p.head = h;
+        }
+        p.tail = h;
+        ++p.count;
+        instances.at(h).pose = pose;
+    }
+    void release_pose(uint32_t pose) { alive.erase(pose); }
+    // What the render code does with every pose: walks the list until its end.
+    void walk() const {
+        for (const auto& [handle, p] : alive) {
+            uint32_t met = 0;
+            for (uint32_t h = p.head; h && met <= p.count; ++met) {
+                const auto i = instances.find(h);
+                CHECK(i != instances.end());
+                h = i == instances.end() ? 0 : i->second.next;
+            }
+            CHECK(met == p.count);
+        }
+    }
     void place(uint32_t h, const void*, bool teleport) { say((teleport ? "jump:" : "place:") + n(h)); }
     void color(uint32_t h, uint32_t i, uint32_t v) { say("color:" + n(h) + ":" + n(i) + ":" + n(v)); }
     void gradient(uint32_t h, uint32_t t) { say("gradient:" + n(h) + ":" + n(t)); }
@@ -136,6 +184,7 @@ struct World {
             const PlanEntity* e = plan ? plan->find(c.entity) : nullptr;
             if (e) runner.step(*e, c, game);
         }
+        game.walk();
     }
     uint32_t state(uint32_t entity, size_t i = 0) {
         const auto rows = runner.seen(entity);
@@ -224,43 +273,45 @@ static void steps() {
     w.run({c});
     CHECK_CALLS(w.game, "jump:1");
     c.teleport = false;
-    // another pose handle: bound again (and what was sent, sent again)
+    // another pose handle: a new instance, as the game does with its own (an instance is never bound twice)
+    w.game.release_pose(7);
     c.pose = 8;
     w.run({c});
-    CHECK_CALLS(w.game, "bind:1:8 place:1 " + own_colors(1) + " show:1");
+    CHECK_CALLS(w.game, "remove:1 create:1 bind:2:8 place:2 " + own_colors(2) + " show:2");
+    CHECK(w.game.held() == 0);
     // one colour of the character's changes
     c.colors[1] = 40;
     w.run({c});
-    CHECK_CALLS(w.game, "place:1 color:1:1:40");
+    CHECK_CALLS(w.game, "place:2 color:2:1:40");
     // hidden and shown again
     c.hide = kAllHidden;
     w.run({c});
-    CHECK_CALLS(w.game, "place:1 hide:1");
+    CHECK_CALLS(w.game, "place:2 hide:2");
     CHECK(w.state(1) == kHidden);
     c.hide = 0;
     w.run({c});
-    CHECK_CALLS(w.game, "place:1 show:1");
+    CHECK_CALLS(w.game, "place:2 show:2");
     // the part's own colour 0 in place of the character's
     Part p = part(5, 100);
     p.flags = 1;
     p.color0 = 99;
     CHECK(w.table.set_entity(kA, 1, {p}, {}) == KILN_OK);
     w.run({c});
-    CHECK_CALLS(w.game, "place:1 color:1:0:99");
+    CHECK_CALLS(w.game, "place:2 color:2:0:99");
     // the character is not met in a step: taken off in the next one
     w.run({});
     CHECK_CALLS(w.game, "");
     w.run({});
-    CHECK_CALLS(w.game, "remove:1");
+    CHECK_CALLS(w.game, "remove:2");
     CHECK(w.runner.seen(1).empty() && w.game.live.empty() && w.runner.instances() == 0);
     // and made anew when it is back
     w.run({c});
-    CHECK_CALLS(w.game, "create:1 bind:2:8 place:2 color:2:0:99 color:2:1:40 color:2:2:12 show:2");
+    CHECK_CALLS(w.game, "create:1 bind:3:8 place:3 color:3:0:99 color:3:1:40 color:3:2:12 show:3");
     // an emptied list takes it off without the character being met
     CHECK(w.table.set_entity(kA, 1, {}, {}) == KILN_OK);
     CHECK(!w.table.wanted());
     w.run({});
-    CHECK_CALLS(w.game, "remove:2");
+    CHECK_CALLS(w.game, "remove:3");
 }
 
 static void gradients() {
@@ -415,13 +466,14 @@ static void poses() {
     c.pose = 9;
     w.run({c});
     CHECK_CALLS(w.game, "place:1");
-    // the pose moved (another buffer): bound again
+    // the pose moved (another buffer): a new instance
+    w.game.release_pose(50);
     w.game.poses[uint64_t(1) << 32 | 0xabcd] = 51;
     w.run({c});
-    CHECK_CALLS(w.game, "bind:1:51 place:1 " + own_colors(1) + " show:1");
+    CHECK_CALLS(w.game, "remove:1 create:2 bind:2:51 place:2 " + own_colors(2) + " show:2");
     w.game.poses.clear();
     w.run({c});
-    CHECK_CALLS(w.game, "remove:1");
+    CHECK_CALLS(w.game, "remove:2");
     CHECK(w.state(1) == kNoPose);
     // the player's own pose handle 0: the game draws nothing of the character, and neither does Kiln
     w.table.set_entity(kA, 1, {part(5, 100)}, {});
@@ -443,6 +495,119 @@ static void poses() {
     two.run({character(1)});
     CHECK_CALLS(two.game, "remove:1");
     CHECK(two.state(1) == kNotLoaded);
+}
+
+// Two parts on one pose, the pose replaced and the list in another order: the new pose's list of instances ends (Fake::walk
+// after every step; two instances bound a second time are each other's next, and the game's render code never leaves them).
+static void pose_replaced() {
+    World w;
+    w.table.set_defs(kA, {def(100, 5, 1), def(101, 6, 2), def(102, 7, 3)});
+    w.table.set_entity(kA, 1, {part(5, 100), part(6, 101)}, {});
+    Character c = character(1);
+    w.run({c});
+    w.game.release_pose(7);
+    c.pose = 8;
+    w.table.set_entity(kA, 1, {part(6, 101), part(5, 100)}, {});
+    w.run({c});
+    CHECK(w.game.live.size() == 2 && w.game.held() == 0);
+    // and with one of them gone at the same time, another new
+    w.game.release_pose(8);
+    c.pose = 9;
+    w.table.set_entity(kA, 1, {part(7, 102), part(6, 101)}, {});
+    w.run({c});
+    CHECK(w.game.live.size() == 2 && w.state(1, 0) == kDrawn && w.state(1, 1) == kDrawn && w.game.held() == 0);
+    // a model that has to load again meanwhile: nothing stands about without a pose
+    w.game.release_pose(9);
+    c.pose = 10;
+    w.game.loading = {2};
+    w.run({c});
+    CHECK(w.game.live.size() == 1 && w.state(1, 1) == kNotLoaded);
+    w.game.loading.clear();
+    w.run({c});
+    CHECK(w.game.live.size() == 2 && w.game.held() == 0);
+}
+
+// The next model does not load: the part that was there before goes, it isn't the one worn.
+static void next_model_broken() {
+    World w;
+    w.table.set_defs(kA, {def(100, 5, 1), def(101, 5, 2)});
+    w.table.set_entity(kA, 1, {part(5, 100)}, {});
+    w.run({character(1)});
+    w.game.broken = {2};
+    w.table.set_entity(kA, 1, {part(5, 101)}, {});
+    w.run({character(1)});
+    w.run({character(1)});
+    CHECK(w.game.live.empty() && w.state(1) == kNotLoaded && w.game.held() == 0);
+    CHECK(w.runner.seen(1)[0].failed);
+    // the mod was loaded again: tried once more
+    w.game.broken.clear();
+    w.runner.try_again();
+    w.run({character(1)});
+    CHECK(w.state(1) == kDrawn && !w.runner.seen(1)[0].failed);
+}
+
+// The slots a part hides are hidden while the part is there, not when its model is missing or something worn covers it.
+static void hides_while_there() {
+    constexpr uint32_t kHead = 1u << 0, kHair = 1u << 2;
+    World w;
+    Def head = def(100, 5, 1);
+    head.hides = kHead;
+    head.hidden_with = kHead;  // under a hood that hides the head
+    w.table.set_defs(kA, {head});
+    w.table.set_entity(kA, 1, {part(5, 100)}, {});
+    CHECK(w.table.masks_wanted());
+    Character c = character(1);
+    w.game.loading = {1};
+    w.run({c});
+    CHECK(w.runner.hides(1) == 0);  // still loading: the game's head is drawn
+    w.game.loading.clear();
+    // its own `hides` does not cover it, step after step
+    for (int i = 0; i < 3; ++i) {
+        w.run({c});
+        CHECK(w.state(1) == kDrawn && w.runner.hides(1) == kHead);
+    }
+    // a hood does: the hood hides the head itself
+    c.raw_hide = kHead;
+    w.run({c});
+    CHECK(w.state(1) == kHidden && w.runner.hides(1) == 0);
+    c.raw_hide = 0;
+    // not in first person, and invisible: nobody looks at a hole, and the game's head stays off
+    head.flags = kNotFirstPerson;
+    w.table.set_defs(kA, {head});
+    c.own_first_person = true;
+    w.run({c});
+    CHECK(w.state(1) == kHidden && w.runner.hides(1) == kHead);
+    c.own_first_person = false;
+    c.hide = kAllHidden;
+    w.run({c});
+    CHECK(w.state(1) == kHidden && w.runner.hides(1) == kHead);
+    c.hide = 0;
+    // the scene is full when the pose is replaced
+    w.game.release_pose(7);
+    c.pose = 8;
+    w.game.full = true;
+    w.run({c});
+    CHECK(w.state(1) == kSceneFull && w.runner.hides(1) == 0);
+    w.run({});
+    w.run({});
+    CHECK(w.runner.hides(1) == 0);
+
+    // two parts: what another part hides covers a part that goes with that slot, whether or not both hide it
+    World two;
+    Def mask = def(101, 6, 2), braid = def(102, 7, 3);
+    mask.hides = kHead | kHair;
+    braid.hidden_with = kHair;
+    two.table.set_defs(kA, {mask, braid});
+    two.table.set_entity(kA, 1, {part(6, 101), part(7, 102)}, {});
+    two.run({character(1)});
+    CHECK(two.state(1, 0) == kDrawn && two.state(1, 1) == kHidden && two.runner.hides(1) == (kHead | kHair));
+    braid.hides = kHair;
+    two.table.set_defs(kA, {mask, braid});
+    two.run({character(1)});
+    CHECK(two.state(1, 0) == kDrawn && two.state(1, 1) == kHidden);
+    two.table.set_entity(kA, 1, {part(7, 102)}, {});
+    two.run({character(1)});
+    CHECK(two.state(1, 0) == kDrawn && two.runner.hides(1) == kHair);
 }
 
 static void items_and_defs() {
@@ -540,6 +705,7 @@ static void threads() {
         while (!stop.load()) {
             w.table.masks(1, &hides, &fits);
             w.runner.seen(1);
+            w.runner.hides(1);
         }
     });
     for (int i = 0; i < 3000; ++i) {
@@ -566,6 +732,9 @@ int main(int argc, char** argv) {
         full_scene();
         few_at_a_time();
         poses();
+        pose_replaced();
+        next_model_broken();
+        hides_while_there();
         items_and_defs();
         table();
         world_gone();

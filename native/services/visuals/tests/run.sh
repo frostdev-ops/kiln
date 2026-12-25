@@ -81,6 +81,12 @@ done
     -I"$abi" -I"$here/.." -I"$here/../../../third_party" "$here/body_regions_service_test.cpp" "$here/../body_regions.cpp" \
     -o "$out/body-regions-service"
 "$out/body-regions-service" "$here/data" "$out/body-regions-mods"
+# the stage both share (body_places.cpp) with a game as strict as the real one: the slots rewritten each step, poses that
+# keep their instances in a list, characters that come, go, change and wear a hood, first person, a world's end
+"$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -pthread -I"$here/stubs" \
+    -I"$abi" -I"$here/.." -I"$here/../../../third_party" "$here/body_places_stage_test.cpp" "$here/../body_places.cpp" \
+    "$here/../body_regions.cpp" -o "$out/body-places-stage"
+"$out/body-places-stage" "$here/data" "$out/body-places-mods"
 
 # Body shapes (char-1b-body, body_scale_core.h): table, owner rows, drawn scale, label copies; lock-free reads under TSan
 "$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -pthread \

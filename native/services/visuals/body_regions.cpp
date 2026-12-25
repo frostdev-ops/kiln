@@ -4,8 +4,10 @@
 // gate: raw-function body/InstanceLookup and body/InstanceSetBlendShapes (called from the parts stage, a program worker)
 // Hidden body regions (the join and the blend list: body_regions_core.h).
 //  - At resource readiness: every region file of every mod, grouped by model. The model's resource and renderData are read
-//    as the game would get them, the patches and one blend shape a region are joined in, and the copy is pinned. No game
-//    data ships with a mod: the files were made on this PC from this game's models, and one made from another is left out.
+//    as the game would get them, the patches and one blend shape a region are joined in, and the copy goes over what was
+//    served. No game data ships with a mod: the files were made on this PC from this game's models, and one made from
+//    another is left out. The key stays open: a mod that replaces the model later wins, kiln.assets' log names both, and
+//    regions_refresh joins the regions into the new copy when it can.
 //  - In the parts stage (body_places.cpp): for a slot whose model has such shapes, the instance's blend list gets the
 //    game's own entries and, at weight 1, the shapes of the regions hidden on that character.
 // A dedicated server has no models to draw. Not seen in a real client yet.
@@ -28,6 +30,7 @@
 #include <utility>
 #include <vector>
 
+#include "../assets/kiln_assets_internal.h"
 #include "body_regions_core.h"
 #include "kiln_game_enum.hpp"
 #include "kiln_mod_files.hpp"
@@ -47,11 +50,14 @@ constexpr uint32_t kRenderModelType = 0x177394c7u;  // FNV-1a-32("keen::RenderMo
 constexpr size_t kMaxFiles = 4096, kMaxAllFiles = size_t{256} << 20, kMaxResource = size_t{1} << 20,
                  kMaxBlob = size_t{256} << 20;
 constexpr uintptr_t kMinUser = 0x10000;  // kiln-game-value: not a game value: Win64 null-guard page floor
+// kiln-game-value: not a game value: how often a model is joined again before Kiln leaves it to the mod that keeps replacing it
+constexpr int kMaxJoins = 8;
 
 const KilnApi* g_api = nullptr;
 KilnOwner g_owner = 0;
 const KilnCapsApi* g_caps = nullptr;
 const KilnAssetsApi* g_assets = nullptr;
+const KilnAssetsInternalApi* g_inside = nullptr;  // null: an older kiln.assets, nothing is joined again
 std::vector<std::string> g_folders;  // written by regions_ready before the callback can run
 
 struct Span {
@@ -74,12 +80,41 @@ struct Model {
 struct Published {
     std::vector<Model> models;
     std::vector<kpl::Guid> all;  // every shape Kiln added, to any model
+    std::vector<std::pair<kpl::Guid, std::string>> from;  // whose it is (mod folders)
+    std::string mods_of(const kpl::Guid& shape) const {
+        for (const auto& [g, mods] : from)
+            if (g == shape) return mods;
+        return "?";
+    }
 };
-std::atomic<const Published*> g_published{nullptr};  // never freed: the program's threads may still read it at unload
+std::atomic<const Published*> g_published{nullptr};  // of g_all_published
 std::atomic<bool> g_on{false};
 std::mutex g_said_mu;
 std::set<std::pair<uint64_t, uint64_t>> g_said;  // overlapping pairs already warned about
-bool g_over_said = false;                        // under g_said_mu
+std::set<std::pair<uint64_t, uint64_t>> g_over_said;  // shapes that found no room, under g_said_mu
+
+// What was joined, for regions_refresh.
+using Key = std::pair<uint64_t, uint64_t>;
+struct File {
+    Region region;
+    std::string mod;  // its folder's name
+};
+struct Joins {
+    Layout layout;
+    std::vector<File> files;
+    std::map<Key, std::vector<const File*>> by_model;
+    std::map<Key, int> count;
+    uint64_t registry = 0;  // kiln.assets' generation the join was last looked at in
+};
+std::mutex g_join_mu;  // the two below
+std::unique_ptr<Joins> g_joins;
+// Every one there was, never freed: the program's threads may still read the one before, and the last one at unload.
+std::vector<std::unique_ptr<const Published>>& g_all_published = *new std::vector<std::unique_ptr<const Published>>;
+
+void publish_locked(std::unique_ptr<const Published> p) {
+    g_all_published.push_back(std::move(p));
+    g_published.store(g_all_published.back().get(), std::memory_order_release);
+}
 
 KilnStr ks(const char* s) { return KilnStr{s, s ? std::strlen(s) : 0}; }
 
@@ -146,8 +181,8 @@ std::vector<std::string> mod_folders() {
 }
 
 // Every <mod>/assets/cooked/*.region that reads as one, in load order then by name.
-std::vector<Region> read_files() {
-    std::vector<Region> out;
+std::vector<File> read_files() {
+    std::vector<File> out;
     size_t total = 0;
     for (const std::string& folder : g_folders) {
         std::error_code ec;
@@ -178,7 +213,7 @@ std::vector<Region> read_files() {
                 continue;
             }
             total += bytes.size();
-            out.push_back(std::move(r));
+            out.push_back({std::move(r), to_utf8(to_path(folder).filename())});
         }
     }
     return out;
@@ -228,75 +263,109 @@ bool layout_of(const KilnTypesApi* t, Layout* l) {
     return ok && l->model_size && l->mesh_size && l->lod_size && pntct >= 0 && x21 >= 0;
 }
 
-void join_model(const Layout& l, const kpl::Guid& guid, const std::vector<const Region*>& files, Published* out) {
+KilnAssetKey key_of(const kpl::Guid& model) {
     KilnAssetKey key{};
-    guid.put(key.guid);
+    model.put(key.guid);
     key.type = kRenderModelType;
+    return key;
+}
+
+// The mods of some region files, or of the one shape of them, ", " between them.
+std::string mods_in(const std::vector<const File*>& files, const kpl::Guid* shape = nullptr) {
+    std::set<std::string> mods;
+    for (const File* f : files)
+        if (!shape || f->region.shape == *shape) mods.insert(f->mod);
+    std::string out;
+    for (const std::string& m : mods) out += (out.empty() ? "" : ", ") + m;
+    return out;
+}
+
+// True when the game gets a copy with at least one of the regions from now on.
+bool join_model(const Layout& l, const kpl::Guid& guid, const std::vector<const File*>& files, Published* out) {
+    const KilnAssetKey key = key_of(guid);
     const std::string name = hex(guid);
     size_t len = 0;
     KilnResult rc = g_assets->resource_read(&key, nullptr, 0, &len);
     if (rc != KILN_ERR_BUFFER_TOO_SMALL || !len || len > kMaxResource) {
-        logf(KILN_LOG_INFO, "visuals: model %s of a region file is not in this game (%d)", name.c_str(), static_cast<int>(rc));
-        return;
+        logf(KILN_LOG_INFO, "visuals: model %s of a region file (%s) is not in this game (%d)", name.c_str(),
+             mods_in(files).c_str(), static_cast<int>(rc));
+        return false;
     }
     Bytes model(len);
     rc = g_assets->resource_read(&key, model.data(), model.size(), &len);
     if (rc != KILN_OK || len != model.size() || model.size() < l.render_hash + sizeof(KilnContentHash)) {
         logf(KILN_LOG_WARN, "visuals: model %s could not be read for its hidden regions (%d)", name.c_str(), static_cast<int>(rc));
-        return;
+        return false;
     }
     KilnContentHash hash{};
     std::memcpy(&hash, model.data() + l.render_hash, sizeof hash);
-    if (!hash.size || hash.size > kMaxBlob) return;
+    if (!hash.size || hash.size > kMaxBlob) return false;
     Bytes blob(hash.size);
     size_t got = 0;
     rc = g_assets->blob_read(&hash, blob.data(), blob.size(), &got);
     if (rc != KILN_OK || got != blob.size()) {
         logf(KILN_LOG_WARN, "visuals: model %s: its vertex data could not be read (%d)", name.c_str(), static_cast<int>(rc));
-        return;
+        return false;
     }
     Joined joined;
     std::vector<std::string> left;
     std::string why;
-    const bool ok = join(l, model, blob, files, &joined, &left, &why);
-    for (const std::string& s : left) logf(KILN_LOG_WARN, "visuals: hidden regions of model %s: %s", name.c_str(), s.c_str());
+    std::vector<const Region*> regions;
+    for (const File* f : files) regions.push_back(&f->region);
+    const bool ok = join(l, model, blob, regions, &joined, &left, &why);
+    for (const std::string& s : left) {
+        std::string mods;
+        for (const File* f : files)
+            if (mods.empty() && s.find(hex(f->region.shape)) != std::string::npos) mods = mods_in(files, &f->region.shape);
+        logf(KILN_LOG_WARN, "visuals: a hidden region of model %s (%s) is left out: %s", name.c_str(), mods.c_str(), s.c_str());
+    }
     if (!ok) {
-        logf(KILN_LOG_WARN, "visuals: hidden regions of model %s are not added: %s", name.c_str(), why.c_str());
-        return;
+        logf(KILN_LOG_WARN, "visuals: hidden regions of model %s (%s) are not added: %s", name.c_str(), mods_in(files).c_str(),
+             why.c_str());
+        return false;
     }
     KilnContentHash made{};
     rc = g_assets->blob_add(g_owner, joined.blob.data(), joined.blob.size(), &made);
     if (rc == KILN_OK) {
         std::memcpy(joined.model.data() + l.render_hash, &made, sizeof made);
-        rc = g_assets->resource_put(g_owner, &key, joined.model.data(), joined.model.size(),
-                                    KILN_ASSET_PUT_OVERRIDE | KILN_ASSET_PUT_PIN);
+        // not pinned: a mod may replace the model later, and kiln.assets then names it and these mods
+        const std::string mods = mods_in(files);
+        if (g_inside) g_inside->composed_by(&key, KilnStr{mods.data(), mods.size()}, KILN_ASSETS_AGAIN_NEXT_WORLD);
+        rc = g_assets->resource_put(g_owner, &key, joined.model.data(), joined.model.size(), KILN_ASSET_PUT_OVERRIDE);
     }
     if (rc != KILN_OK) {
-        logf(KILN_LOG_WARN, "visuals: hidden regions of model %s are not added: kiln.assets refused the copy (%d)", name.c_str(),
-             static_cast<int>(rc));
-        return;
+        logf(KILN_LOG_WARN, "visuals: hidden regions of model %s (%s) are not added: kiln.assets refused the copy (%d)", name.c_str(),
+             mods_in(files).c_str(), static_cast<int>(rc));
+        return false;
     }
+    for (const kpl::Guid& s : joined.shapes) out->from.emplace_back(s, mods_in(files, &s));
     out->all.insert(out->all.end(), joined.shapes.begin(), joined.shapes.end());
     out->models.push_back({guid, std::move(joined.shapes), std::move(joined.overlaps)});
+    return true;
 }
 
 void join_all() {
-    const std::vector<Region> files = read_files();
-    if (files.empty()) return;
+    auto joins = std::make_unique<Joins>();
+    joins->files = read_files();
+    if (joins->files.empty()) return;
     const KilnTypesApi* t = kiln::game_enum::types(g_api);
-    Layout l;
-    if (!t || !layout_of(t, &l)) {
+    if (!t || !layout_of(t, &joins->layout)) {
         regions_fail("the game's reflection does not have RenderModel as Kiln knows it on this build");
         return;
     }
-    std::map<std::pair<uint64_t, uint64_t>, std::vector<const Region*>> by_model;
-    for (const Region& r : files) by_model[{r.model.lo, r.model.hi}].push_back(&r);
+    for (const File& f : joins->files) joins->by_model[{f.region.model.lo, f.region.model.hi}].push_back(&f);
     auto out = std::make_unique<Published>();
-    for (const auto& [model, list] : by_model) join_model(l, kpl::Guid{model.first, model.second}, list, out.get());
+    for (const auto& [model, list] : joins->by_model)
+        (void)join_model(joins->layout, kpl::Guid{model.first, model.second}, list, out.get());
     const size_t models = out->models.size(), shapes = out->all.size();
-    if (models) g_published.store(out.release(), std::memory_order_release);
     logf(KILN_LOG_INFO, "visuals: hidden body regions: %zu shape(s) added to %zu model(s) from %zu region file(s)", shapes,
-         models, files.size());
+         models, joins->files.size());
+    if (!models) return;
+    std::lock_guard lock(g_join_mu);
+    publish_locked(std::move(out));
+    if (!g_inside) return;
+    joins->registry = g_inside->registry_generation();
+    g_joins = std::move(joins);
 }
 
 void KILN_CALL on_resources_ready(void*) {
@@ -329,13 +398,13 @@ bool resolve() {
 
 bool has(const std::vector<kpl::Guid>& list, const kpl::Guid& g) { return std::find(list.begin(), list.end(), g) != list.end(); }
 
-void warn_overlap(const Model& m, const std::vector<kpl::Guid>& raised) {
+void warn_overlap(const Published& p, const Model& m, const std::vector<kpl::Guid>& raised) {
     for (const auto& [a, b] : m.overlaps) {
         if (!has(raised, a) || !has(raised, b)) continue;
         std::lock_guard lock(g_said_mu);
         if (g_said.emplace(a.lo, b.lo).second)
-            logf(KILN_LOG_WARN, "visuals: two hidden regions (shapes %s and %s) overlap on one character and add up wrongly",
-                 hex(a).c_str(), hex(b).c_str());
+            logf(KILN_LOG_WARN, "visuals: two hidden regions (shape %s of %s, shape %s of %s) overlap on one character and add up "
+                                "wrongly", hex(a).c_str(), p.mods_of(a).c_str(), hex(b).c_str(), p.mods_of(b).c_str());
     }
 }
 
@@ -373,6 +442,11 @@ void regions_ready(const KilnCapsApi* caps, bool drawn) {
         return;
     }
     g_assets = assets;
+    const auto* inside =
+        static_cast<const KilnAssetsInternalApi*>(g_api->service(ks(KILN_ASSETS_INTERNAL_SERVICE), KILN_ASSETS_INTERNAL_VERSION));
+    if (inside && inside->header.size >= offsetof(KilnAssetsInternalApi, serves) + sizeof inside->serves &&
+        inside->registry_generation && inside->composed_by && inside->serves)
+        g_inside = inside;
     try {
         g_folders = mod_folders();
     } catch (const std::exception& e) {
@@ -387,7 +461,47 @@ void regions_ready(const KilnCapsApi* caps, bool drawn) {
 
 void regions_unload() { g_on.store(false, std::memory_order_release); }
 
-bool regions_active() { return g_on.load(std::memory_order_acquire) && g_published.load(std::memory_order_acquire); }
+void regions_refresh() {
+    if (!g_inside || !regions_active()) return;
+    const uint64_t now = g_inside->registry_generation();
+    std::lock_guard lock(g_join_mu);
+    if (!g_joins || g_joins->registry == now) return;
+    try {
+        const Published* was = g_published.load(std::memory_order_acquire);
+        auto next = std::make_unique<Published>();
+        bool changed = false;
+        for (const Model& m : was->models) {
+            const KilnAssetKey key = key_of(m.guid);
+            if (g_inside->serves(g_owner, &key)) {
+                next->models.push_back(m);
+                next->all.insert(next->all.end(), m.shapes.begin(), m.shapes.end());
+                for (const kpl::Guid& s : m.shapes) next->from.emplace_back(s, was->mods_of(s));
+                continue;
+            }
+            changed = true;
+            const Key at{m.guid.lo, m.guid.hi};
+            const std::vector<const File*>& files = g_joins->by_model.at(at);
+            const std::string name = hex(m.guid), mods = mods_in(files);
+            if (++g_joins->count[at] <= kMaxJoins && join_model(g_joins->layout, m.guid, files, next.get()))
+                logf(KILN_LOG_INFO, "visuals: model %s comes from another copy now (a mod replaced it, or took its own back): the "
+                                    "hidden regions of %s are added to that one too, from the next time the game loads the model",
+                     name.c_str(), mods.c_str());
+            else
+                logf(KILN_LOG_WARN, "visuals: another mod replaces model %s, so the regions of %s are not hidden on it "
+                                    "(kiln/state/registry.json has the mods that changed it)", name.c_str(), mods.c_str());
+        }
+        if (changed) publish_locked(std::move(next));
+        g_joins->registry = g_inside->registry_generation();
+    } catch (const std::exception& e) {
+        g_joins->registry = now;
+        logf(KILN_LOG_WARN, "visuals: the models with hidden regions could not be looked at again: %s", e.what());
+    }
+}
+
+bool regions_active() {
+    const Published* p = g_published.load(std::memory_order_acquire);
+    return p && !p->models.empty() && g_on.load(std::memory_order_acquire);
+}
 
 void regions_fail(const char* why) {
     if (!g_on.exchange(false)) return;
@@ -421,11 +535,15 @@ bool regions_apply(void* renderer, uint32_t handle, const uint8_t model[16], con
     }
     if (over) {
         std::lock_guard lock(g_said_mu);
-        if (!g_over_said)
-            logf(KILN_LOG_WARN, "visuals: a model takes 4 raised blend shapes at once: the last hidden regions are left visible");
-        g_over_said = true;
+        for (const kpl::Guid& g : mine) {
+            if (std::any_of(list, list + n, [&](const Blend& b) { return kpl::Guid::of(b.shape) == g; })) continue;
+            if (g_over_said.emplace(g.lo, g.hi).second)
+                logf(KILN_LOG_WARN, "visuals: a hidden region of %s (shape %s) stays visible on a character: the game raises at most 4 "
+                                    "shapes on one model, its own included, and the ones before it took them",
+                     p->mods_of(g).c_str(), hex(g).c_str());
+        }
     }
-    if (mine.size() > 1) warn_overlap(*m, mine);
+    if (mine.size() > 1) warn_overlap(*p, *m, mine);
     return std::any_of(list, list + n, [&](const Blend& b) { return has(p->all, kpl::Guid::of(b.shape)); });
 }
 

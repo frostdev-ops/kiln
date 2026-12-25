@@ -1571,7 +1571,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     kbl::layer_init(api, owner);
     kpl::places_init(api, owner);
     kbr::regions_init(api, owner);
-    g_store.set_placed_masks(&kpl::places_masks, nullptr);
+    g_store.set_placed_masks(&kpl::places_masks, nullptr, &kpl::places_added);
     gf::bind_from(api);
     info->id = ks(KILN_VISUALS_SERVICE);
     info->version = ks("2");

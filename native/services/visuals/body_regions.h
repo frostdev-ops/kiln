@@ -18,6 +18,9 @@ void regions_init(const KilnApi* api, KilnOwner owner);
 // `drawn`: parts in mods' places are drawn here (their stage raises the shapes).
 void regions_ready(const KilnCapsApi* caps, bool drawn);
 void regions_unload();
+// The client world's thread, now and then while the parts' stage is in: a model another mod replaced since the join gets its
+// regions again when the new copy still has the same vertices, else the log names both. Costs one read when nothing changed.
+void regions_refresh();
 
 // The stage's side. Whether some model has a region of a mod joined into it.
 bool regions_active();
