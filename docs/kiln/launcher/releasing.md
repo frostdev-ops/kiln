@@ -320,6 +320,16 @@ example the tests read.
   signatures and SHA256SUMS. Without the file the build prints "Windows files unsigned", and README.txt explains the
   SmartScreen warning.
 
+  Tauri also has Python's programs and DLLs and NSIS's plugins signed, one by one and again for each setup: 32 of the 41
+  single calls of 0.2.0-dev.33.33. They stay the same bytes until their version changes, so each is signed once and kept in
+  `~/.cache/kiln-release/signed/<of the account and profile>/` under its SHA-256 before and after
+  (`lib/signed-once.sh`): release.sh has the missing ones signed in one call, and Tauri's calls find them there. Before each
+  use the kept file has to have its SHA-256, a signature that verifies, a timestamp (the account's certificates last three
+  days, the timestamp keeps the signature good after that) and the signer of the account's last signature; else it goes and
+  the file is signed again. The folder can be deleted at any time: do so when signatures of the account were revoked, since
+  osslsigncode does not ask for revocations. Kiln's own files are signed every time. `KILN_SIGN_ONCE=0`: every file for
+  every setup, as before. Test: `python3 -I tools/release/test_signed_once.py`.
+
 ## The release folder
 `tools/release/release.sh VERSION` exports the commit with `git archive` (uncommitted work never gets in), builds
 everything (`KILN_RELEASE_NICE=1`: at the lowest priority), signs, writes the manifests and checks the result:
@@ -354,13 +364,24 @@ dev.17: 380 files, 117 MB unpacked, 50 MB zipped; unzipped, it equals `kilnctl b
 (only the receipt and the empty standard folders, which Kiln makes at boot, differ).
 SHA256SUMS lists every file, nexus/ included; README.txt's file list leaves nexus/ out (it describes what GitHub and
 frostdev.io get). The Nexus build is never signed for the updater and has no manifest.
+
+**The setups store the runtime.** The Kiln runtime in a Windows setup is a zip already. The setup keeps it as it is and
+compresses the other files (LZMA, file by file) instead of running LZMA over everything: packing took 64 s instead of
+162 s for 0.2.0-dev.33.32, and the setup grew by 2.4 %. Tauri has no setting for this;
+`tools/launcher/nsis-store-runtime/makensis` changes the script Tauri wrote and stops when a new Tauri writes it another
+way. `KILN_SETUP_STORE_RUNTIME=0`: as before. Test: `python3 -I tools/release/test_setup_store.py`.
+
 THIRD-PARTY-NOTICES.txt comes from the build: the Rust crates of the launcher, kilnctl and kiln (cargo metadata, both
 platforms), the npm production dependencies of the launcher and the VS Code extension, the NuGet packages of the
 shipped projects, `native/third_party`, the fonts, `licenses/`, the .NET runtime's notices, and the system libraries
 inside the AppImage (owners and licences from the system's package manager). The host generates the base notices;
 the container appends only its AppImage library notices, preserving the host's NuGet licences. The AppImage and
 later launcher builds include the appended notices; the initial deb/rpm and runtime zip have the base notices
-(`kiln/THIRD-PARTY-NOTICES.txt` in the runtime).
+(`kiln/THIRD-PARTY-NOTICES.txt` in the runtime). For the AppImage with the complete notices the direct Linux launcher is
+packed again, not compiled again: the notices are a file beside the program (`tools/launcher/build-linux.sh
+--bundle-only`; `KILN_LAUNCHER_COMPILE_ONCE=0` compiles it a second time, as before, and so does a run that has no program
+it can pack; test:
+`python3 -I tools/release/test_launcher_once.py`).
 
 The checks (all run; the script fails at the end if one failed): SHA256SUMS; the updater signatures against the
 launcher's built-in key and version; the AppImage's `--selftest` on a private X display; the NSIS setup installed
@@ -461,9 +482,20 @@ FILE` must exist and not be empty; a first line other than `# Kiln <name>` and a
 `docs/kiln/release-notes/<version>.md` exists are warnings), ShroudForge's source with the submodules inside it
 (`lib/sf-source.sh --check`; a new worktree has none), `VERSION` in the commit, the API gate and
 `KILN_API_BASELINE`, the agent API index, and the doc gate: the managed projects with a `PublicAPI.Shipped.txt` (the
-SDK's assemblies) are built for their XML docs as `pack.sh` builds them, in `<work>/preflight` from an export of their
-own, then `tools/docs-site/build.sh --gate-only` with `KILN_DOCS_STRICT=1` judges them (about two minutes). The
-assemble step still builds the site strictly; the preflight finds the same names an hour earlier.
+SDK's assemblies) are built for their XML docs as `pack.sh` builds them, from an export of their own in
+`<work>/preflight`. That one build serves the index and the doc gate. The gate is the modding site's own strict build
+(`tools/docs-site/build.sh`, `KILN_DOCS_STRICT=1`) into `<work>/preflight/site`, and the assemble step copies that site
+into the folder when its stamp (`docs-site`: this commit, every byte) holds, else builds it there. With `--preflight-only`
+only the gate runs (`--gate-only`). `KILN_DOCS_ONCE=0`: the index and the gate each have a build of their own and the site
+is built in the assemble step, as before.
+
+The index and the doc gate take five minutes, and no compile needs them: in a full run they go on in the background, beside
+the first compiles (log: `<work>/gates.log`, taken into the release's log when they have ended). When one of them is red,
+its message shows at once and the run stops at its next step; the release's folder is never made before both have passed.
+However a run stops, it ends what it had running beside it (the gates, the Windows launchers, the SDK) with every process
+those had started.
+`--preflight-only` and `KILN_GATES_BACKGROUND=0` run them first, before the export, as before.
+
 `tools/release/release.sh $V --notes docs/kiln/release-notes/$V.md --preflight-only` runs the preflight alone: it needs
 no updater key, takes no `KILN_GLIBC_DIR` lock, leaves `--out` alone and does not touch a build in `--work` that
 `--resume` could go on with (its log: `<work>/preflight.log`).
@@ -490,8 +522,8 @@ compare with.
 | cli | `<work>/linux-bin/{kilnctl,kiln}`, `<work>/win-bin/{kilnctl,kiln}.exe` (signed) | Cargo.toml/.lock, VERSION, crates, runner/kilnctl, templates, schema, what the crates embed (launcher/src/i18n and data, native/core/gates, the cook tools, ...) |
 | eml-inspect | `<work>/linux-bin/kiln-eml-inspect` | gpl/kiln-eml |
 | runtime | `<work>/dist` (the runtime zip), `<work>/stage`, `<work>/symbols`, the runtime's notices | native, managed, mods, gpl, third_party, sigdb, regmap, runtime, services, tests, licenses, LICENSE, CREDITS.md, tools/package, sigport, typegen, emf, registrygen, notices.py, plugins.py |
-| launcher-linux | the notices with the AppImage's libraries, the deb, the rpm | launcher, branding, tools/launcher, tools/winres, lib/release.py |
-| launcher-windows | the setups (direct, Nexus) | (the stages above) |
+| launcher-linux | the notices with the AppImage's libraries, the program as compiled, the deb, the rpm | launcher, branding, tools/launcher, tools/winres, lib/release.py |
+| launcher-windows | the setups (direct, Nexus) | lib/signed-once.sh |
 | launcher-linux-final | the AppImage with the complete notices, the Nexus AppImage and deb | (the stages above) |
 | sdk | `$KILN_OUT/nuget`, `$KILN_OUT/mdk-stage`, the vsix | tools/vscode, apicompat.sh, apicompat-report |
 | samples | `<work>/samples` | lib/sample-outdirs.proj, lib/remote-win1.sh |
@@ -516,9 +548,13 @@ the commit's, else a digest of the difference (the release scripts run from the 
 explicitly empty environment values are distinct. The SDK's key adds a digest of `KILN_API_BASELINE`, so replacing a
 baseline at the same path reruns the compatibility gate. The folder's key adds `--out`, the notes' digest, the feed's
 address, and digests of the MCP bundle's external wiki pages and known problems. Input roots that are symlinks are
-resolved before hashing their contents. `KILN_BUILD_REMOTE*` is not in it: kiln-win1 builds the same files. While a
-stage runs it has `<stage>.started`; a failure through `die` turns it into
-`<stage>.failed`.
+resolved before hashing their contents. A stage's own key also has the switches that decide how it makes its files
+(`stage_keys` in release.sh: `KILN_LAUNCHER_COMPILE_ONCE` and the like). `KILN_BUILD_REMOTE*` is not in it: kiln-win1
+builds the same files, and neither is `KILN_GATES_BACKGROUND`, which changes none. Nor is `KILN_ONE_SOLUTION` (`0`: the
+runtime's and the SDK's managed projects, and `Kiln.Game`'s variants, build one after another instead of in one call;
+`tools/package/one_solution.py`): both ways give the same files. So `--resume` keeps a finished runtime or SDK as it was
+built: to build one the other way, start without `--resume`. While a stage runs it has `<stage>.started`; a failure
+through `die` turns it into `<stage>.failed`.
 
 A stamp does not hold, and the stage and every later one are built again, when:
 - there is none: the stage never finished (`interrupted`, `failed in the run before`, `not built yet`);
@@ -611,6 +647,10 @@ checks side by side"): the PC then sends the two images of the start test too.
   anything, and checks and signs its own copy. What it cannot judge is the code inside Kiln's own files: they are what the
   machine built, so nobody else may have access to it. A
   runtime with a **new** DLL or program needs its path named: `KILN_REMOTE_SIGN_NEW="kiln/plugins/x/kiln-x.dll"`.
+- **Other people's files are signed once per version of theirs** ("Keys" above): the machine asks for Python's files and the
+  NSIS plugins together, once per run, and the PC answers with its kept ones when it has them. The PC takes no signed file
+  from the machine, and sends a kept one only when it is the asked file but for its signature. The machine's own copies are
+  one run's: they go before the next run asks.
 - **Nothing is signed while another job runs there.** From the start of the build the script holds every slot of the
   machine; jobs that were there first are waited for, never stopped. `<work>/remote/signed.jsonl` lists each signed file with
   its SHA-256 before and after.
@@ -893,13 +933,13 @@ parameter, and `undocumented-baseline.txt` is empty.
 - `release.sh` builds the modding site with `KILN_DOCS_STRICT=1`: `tools/docs-site/build.sh` fails before `docfx build` on a
   name that has no summary and is not in `tools/docs-site/undocumented-baseline.txt`. The baseline names nothing (it had
   4,777 names at dev.24): write the doc comment, do not add the name. `KILN_DOCS_STRICT=0` makes the gate a warning, only
-  for looking at a tree that has gaps. The preflight runs the same gate before anything is compiled (the SDK's
-  assemblies built for their XML docs in `<work>/preflight`, then `--gate-only`): a gap stops the release in its first
-  minutes, not after an hour (`--preflight-only` runs it alone).
+  for looking at a tree that has gaps. That build runs in the preflight and beside the first compiles ("The preflight" above): a gap
+  stops the release early, not after an hour (`--preflight-only` runs the gate alone).
 - Not gaps (left out by `undocumented.py`, as the compiler leaves them out): a record's `Equals`, `GetHashCode`,
   `ToString`, `==`, `Deconstruct` and copy constructor, a delegate's constructor and `Invoke`/`BeginInvoke`/`EndInvoke`, the
   generated `Kiln.Ecs` types. Experimental (`[KILNX...]`) members are checked like any other.
-- Tests: `python3 -I tools/docs-site/test_undocumented.py`, `test_record_params.py` and `test_build.py`.
+- Tests: `python3 -I tools/docs-site/test_undocumented.py`, `test_record_params.py` and `test_build.py`; the release's side
+  (one build, beside the first compiles; a gap stops it; whose site the folder gets): `python3 -I tools/release/test_release_gates.py`.
 
 **The drift checks** (`tools/docs-site/drift.py`, `tools/check.sh` stage `drift`, a second or two, no build) hold the docs and
 the skill to the code:

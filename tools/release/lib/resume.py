@@ -78,7 +78,7 @@ STAGES = (
              "runner/systemd/kiln-control@.service",
              "native/core/gates/**", "native/core/src/profile.h", "native/services/content/tests/**",
              "native/services/vfx/cook/**", "native/services/vfx/expand.h",
-             "native/services/vfx/tests/effect_*_warnings.txt",
+             "native/services/vfx/tests/effect_*_warnings.txt", "native/plugins/emf/tests/lua_host_cases.txt",
              "tools/vscode/scripts/fetch-netcoredbg.mjs", "tools/sfi/**",
              "tools/animcook/**", "tools/impact/**", "tools/kfc/**", "tools/modelcook/**", "tools/bootsnap/**")),
     # kiln-eml's archive inspector (Linux)
@@ -93,7 +93,7 @@ STAGES = (
     ("launcher-linux", ("launcher/**", "branding/**", "tools/launcher/**", "tools/winres/**",
                         "tools/release/lib/release.py")),
     # the Windows launchers (direct, Nexus): what they read is listed above
-    ("launcher-windows", ()),
+    ("launcher-windows", ("tools/release/lib/signed-once.sh",)),
     # the AppImage again with the complete notices, the Nexus Linux build
     ("launcher-linux-final", ()),
     # the SDK packages and the VS Code extension
