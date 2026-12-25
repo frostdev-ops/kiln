@@ -576,8 +576,8 @@ typedef struct KilnHooksApi {
      * when the bytes jump back themselves). Kiln does not read or check them, so data such as the address of a
      * `jmp [rip+0]` may be among them. They run from somewhere else, so they must be position-independent (a RIP-relative
      * operand or a relative jump only when it lands inside them; an absolute `jmp [rip+0] / address` is fine), must hold
-     * no address inside the mod's own module (they stay after the mod is gone, as the detour does), and must leave the
-     * registers and the stack as the replaced instructions would.
+     * no address inside the mod's own module (they stay in memory after the mod is gone, for calls still inside them), and
+     * must leave the registers and the stack as the replaced instructions would.
      *
      * Before anything changes, the `replaced_len` bytes at `target` must be the exe file's (not what another mod or
      * loader left there): KILN_HOOKS_ERR_PROLOGUE with a reason (last_refusal) otherwise. Only the game's exe (not a
@@ -586,8 +586,10 @@ typedef struct KilnHooksApi {
      * again. A thread that is only on its way back into the replaced bytes (a call among them) is not seen.
      *
      * A target that already has a Kiln detour keeps it: the hook joins its chain like raw_detour, and the brought bytes
-     * are not used (kiln.log and hooks.json say so). Later links on a target with a brought prologue use it: the first
-     * hook on a target decides what is run. */
+     * are neither used nor compared (kiln.log and hooks.json say so). Later links on a target with a brought prologue use
+     * it: the first hook on a target decides what is run. When the last hook of any mod on it goes, the game's own bytes
+     * go back (one stop of the other threads), so nothing a mod brought runs once nobody hooks the function, and the next
+     * hook brings its own instructions or is an ordinary one. */
     KilnResult(KILN_CALL* raw_detour_ex)(KilnOwner owner, uintptr_t target, const KilnHookOrder* order, void* fn,
                                          void** original, const void* prologue, size_t prologue_len,
                                          size_t replaced_len, KilnHandle* out);
@@ -595,17 +597,24 @@ typedef struct KilnHooksApi {
     /* ======== several code patches switched together (since 1.0): check header.size covers each member ========
      * patch_group: `count` (1..KILN_PATCH_GROUP_MAX_ITEMS) places, each 1..4096 bytes, as one handle. The group is made
      * OFF: nothing is written. All or none: a bad item refuses the whole call. Refused (KILN_ERR_UNAVAILABLE, with the
-     * reason and who is there in last_refusal) when a place overlaps another group, a single patch, a Kiln detour or
-     * code a Kiln service protects, and when `expected` differs from the memory. While the group exists no other patch
-     * or group may take these places (kiln.hooks' `write` is not stopped, as for any patch).
+     * reason and who is there in last_refusal) when a place overlaps another group, a single patch, a hook or code a Kiln
+     * service protects, and when `expected` differs from the memory. A Kiln detour no mod hooks any more does not count:
+     * it is taken off first (one stop of the other threads). A removed group whose places are still being put back holds
+     * them until that is done: patch_group waits up to about 30 ms for it, then refuses; try again. While the group exists
+     * no other patch, group or new hook may take these places (kiln.hooks' `write` is not stopped, as for any patch).
      * The bytes before are kept, and restored when the group is turned off.
      *
      * group_set: on != 0 writes every place, 0 puts the old bytes back; every other thread is stopped for it, so no mod
      * stops threads itself. No thread may stand in the middle of a place: then nothing is written and Kiln tries again by
-     * itself shortly (group_state says WAITING_ON / WAITING_OFF until it is done). Returns KILN_OK either way; it never
-     * waits. Turning on again when already on (and off when off) is KILN_OK. KILN_ERR_NOT_FOUND: no such group;
-     * KILN_ERR_UNAVAILABLE (turning on): the memory is no longer what it was when the group was made, so it stays off.
-     * A thread's return address inside a place is not seen.
+     * itself: after 1 ms, 2 ms, 4 ms and so on, later twice a second, after about 16 s every 2 s (group_state says
+     * WAITING_ON / WAITING_OFF until it is done). A thread that cannot be stopped or read is waited for the same way, but
+     * for about 2 s only. Returns KILN_OK either way; it never waits. Turning on again when already on (and off when off)
+     * is KILN_OK. KILN_ERR_NOT_FOUND: no such group; KILN_ERR_UNAVAILABLE (turning on): the memory is no longer what it was
+     * when the group was made, so it stays off; a group that waits to be turned on ends OFF for the same reason.
+     * Turning off puts the game's own bytes back over whatever is there; memory outside the exe that is gone or that
+     * somebody else changed is left alone (kiln.log says so).
+     * A thread's return address inside a place is not seen. Each switch stops the game for a moment (some milliseconds with
+     * many threads), so it is for a key or a setting, not for every frame.
      *
      * group_state: one of KILN_PATCH_GROUP_* above. Any thread.
      *

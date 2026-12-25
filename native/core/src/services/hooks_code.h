@@ -167,7 +167,8 @@ public:
         return std::unique_lock(mutex_);
     }
     // Writers call these ONLY while holding lock(), including the physical write. Prepare all allocations before
-    // changing code. Tokens are never reused; a detour's fact is process-lifetime, as is its trampoline.
+    // changing code. Tokens are never reused; a detour's fact lives as long as its bytes are over the function (mostly the
+    // process: hooks_chain.cpp take_off).
     // A writer records a change BEFORE it writes the bytes, and removes the record BEFORE it writes the old bytes back
     // (both moves changes_ first): a hosted runtime that copied live bytes and then sees changes_ unmoved knows the list
     // it holds covers every byte it copied (code_changes() below).
