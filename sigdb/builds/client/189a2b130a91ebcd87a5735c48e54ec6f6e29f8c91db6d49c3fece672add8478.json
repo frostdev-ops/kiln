@@ -89,9 +89,9 @@
     }
   },
   "declared": {
-    "symbols": 2624,
-    "constants": 2869,
-    "features": 564
+    "symbols": 2645,
+    "constants": 2871,
+    "features": 566
   },
   "features": {
     "abilities.attributes": true,
@@ -619,6 +619,8 @@
     "visuals.body_colliders": true,
     "visuals.body_colors": true,
     "visuals.body_masks": true,
+    "visuals.body_places": true,
+    "visuals.body_places_blend": true,
     "visuals.body_proportions": true,
     "visuals.bone_layer": true,
     "visuals.colors_preview": true,
@@ -723,10 +725,21 @@
     "body/GradientLookup": "0x2535c0",
     "body/GraphGenderInputs": "0x42cbc0",
     "body/GraphSetBool": "0x93f730",
+    "body/InstanceBindPose": "0x114220",
+    "body/InstanceBindPoseThunk": "0xf8420",
     "body/InstanceColorThunk": "0xf8340",
     "body/InstanceGradientThunk": "0xf8400",
+    "body/InstanceLookup": "0xf99a0",
+    "body/InstanceSetBlendShapes": "0x113cc0",
+    "body/InstanceSetBlendShapesThunk": "0xf8360",
     "body/InstanceSetColor": "0x113c00",
     "body/InstanceSetGradient": "0x114140",
+    "body/InstanceSetTransforms": "0x10ea40",
+    "body/InstanceSetTransformsThunk": "0xf75e0",
+    "body/InstanceSetVisibility": "0x100c20",
+    "body/InstanceSetVisibilityThunk": "0xf8e00",
+    "body/InstanceTeleport": "0x115790",
+    "body/InstanceTeleportThunk": "0xf87f0",
     "body/RenderTransformMatrix": "0xfa29b0",
     "body/ShapeBuilder": "0xa276b0",
     "build/AllocatorGetStats": "0x8c7180",
@@ -2398,6 +2411,8 @@
     "body/graph.input_female": "0xd62f6dd5",
     "body/graph.input_new_proportions": "0xcbfe8470",
     "body/graph_resource.retarget": "0x10",
+    "body/instance.blend_count": "0x19c",
+    "body/instance.blend_entries": "0x14c",
     "body/instance.colors": "0x1a4",
     "body/instance.gradient": "0x1a0",
     "body/preset.eye_color": "0x1c4",
@@ -5585,6 +5600,42 @@
       },
       "features": {
         "visuals.body_colliders": "static"
+      }
+    },
+    "body-places": {
+      "level": "static",
+      "date": "2026-12-25",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@body/EquipmentWorker.bind": "static",
+        "@body/EquipmentWorker.blend": "static",
+        "@body/EquipmentWorker.transform": "static",
+        "@body/EquipmentWorker.visible": "static",
+        "@body/InstanceBindPoseThunk.target": "static",
+        "@body/InstanceSetBlendShapes": "static",
+        "@body/InstanceSetBlendShapesThunk.target": "static",
+        "@body/InstanceSetTransformsThunk.target": "static",
+        "@body/InstanceSetVisibilityThunk.target": "static",
+        "@body/InstanceTeleportThunk.target": "static",
+        "body/InstanceBindPose": "static",
+        "body/InstanceBindPoseThunk": "static",
+        "body/InstanceLookup": "static",
+        "body/InstanceSetBlendShapes": "static",
+        "body/InstanceSetBlendShapesThunk": "static",
+        "body/InstanceSetTransforms": "static",
+        "body/InstanceSetTransformsThunk": "static",
+        "body/InstanceSetVisibility": "static",
+        "body/InstanceSetVisibilityThunk": "static",
+        "body/InstanceTeleport": "static",
+        "body/InstanceTeleportThunk": "static"
+      },
+      "constants": {
+        "body/instance.blend_count": "static",
+        "body/instance.blend_entries": "static"
+      },
+      "features": {
+        "visuals.body_places": "static",
+        "visuals.body_places_blend": "static"
       }
     },
     "bone-layer": {
