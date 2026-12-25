@@ -215,6 +215,8 @@ def updater(version):
         pol.made[x["out"]] = x["path"]
     tauri = f"{os.environ['TMPDIR']}/launcher"
     shutil.copytree("launcher", tauri, ignore=lambda d, names: [n for n in names if d == "launcher" and n not in ("package.json", "bun.lock", "bunfig.toml", "packages")])
+    for d, _, _ in os.walk(tauri):   # a step's sources are read only, and the copy has their modes
+        os.chmod(d, 0o755)
     if subprocess.run([sys.executable, "pipeline/run/bun-packages.py", "install", tauri, f"{dep}/fetch-launcher-bun/bun.tar"]).returncode:
         stop("the Tauri program that uses the key could not be unpacked")
     for name, system in UPDATER:
