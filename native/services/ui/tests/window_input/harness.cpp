@@ -48,6 +48,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "key_names.h"
@@ -4292,6 +4293,12 @@ void input_shares() {
         send(WM_KEYUP, 'W', key_l(0x11, false, true));
     }, nullptr).game;
     check(got.size() == 2, "share: the keys stay the game's:%s", join(got).c_str());
+    got = run([] {
+        send(WM_INPUT, RIM_INPUT, raw_mouse(RI_MOUSE_RIGHT_BUTTON_UP, 7, 2));                               // held since before
+        send(WM_INPUT, RIM_INPUT, raw_mouse(RI_MOUSE_LEFT_BUTTON_DOWN | RI_MOUSE_LEFT_BUTTON_UP, 1, 1));  // the panel's own click
+    }, nullptr).game;
+    check(got == std::vector<std::string>{"00ff mouse 8 0 0 0"},
+          "share: a button let go while the mouse moves: the game gets the release, not the motion:%s", join(got).c_str());
     got = escape_key();
     check(got.empty() && ended_once(h, KILN_UI_SHARE_END_ESCAPE) && !live_shares(),
           "share: Escape ends the panel, the game gets neither press nor release:%s", join(got).c_str());
@@ -4359,6 +4366,79 @@ void input_shares() {
     share_teardown(before);
 }
 
+// End functions against share_end, a mod's unload and other threads: none starts after either returned, and only a caller
+// that ends the very share waits.
+KilnHandle g_share_peer = 0;  // what the next end function ends itself
+void KILN_CALL share_ended_closing(KilnHandle h, uint32_t why, void* user) {
+    share_ended(h, why, user);
+    if (const KilnHandle peer = std::exchange(g_share_peer, 0)) kui::input_table()->share_end(peer);
+}
+void KILN_CALL share_ended_retiring(KilnHandle h, uint32_t why, void* user) {
+    share_ended(h, why, user);
+    kui::share_owner_retired(64);
+}
+HANDLE g_share_inside = nullptr, g_share_go_on = nullptr;
+std::atomic<int> g_share_waited{0};  // 1: the other thread went on meanwhile, 2: it did not within two seconds
+void KILN_CALL share_ended_waiting(KilnHandle h, uint32_t why, void* user) {
+    share_ended(h, why, user);
+    SetEvent(g_share_inside);
+    g_share_waited = WaitForSingleObject(g_share_go_on, 2000) == WAIT_OBJECT_0 ? 1 : 2;
+}
+std::atomic<bool> g_share_over{false};
+void KILN_CALL share_ended_slowly(KilnHandle h, uint32_t why, void* user) {
+    share_ended(h, why, user);
+    SetEvent(g_share_inside);
+    Sleep(200);
+    g_share_over = true;
+}
+void share_end_calls() {
+    const KilnApi before = share_setup();
+    const auto focus = [] {
+        send(WM_KILLFOCUS, 0, 0);
+        send(WM_SETFOCUS, 0, 0);
+    };
+    KilnHandle h = take(KILN_UI_SHARE_MOUSE_LOOK, 0, &share_ended_closing);
+    g_share_peer = take(KILN_UI_SHARE_MOUSE_LOOK);
+    focus();
+    check(ended_once(h, KILN_UI_SHARE_END_FOCUS) && !live_shares(), "share ends: one that an end function ended is not called after it");
+
+    h = take(KILN_UI_SHARE_MOUSE_LOOK, 0, &share_ended_retiring);
+    take(KILN_UI_SHARE_MOUSE_LOOK, 0, &share_ended, 64);
+    focus();
+    check(ended_once(h, KILN_UI_SHARE_END_FOCUS) && !live_shares(), "share ends: nor one whose mod went meanwhile");
+
+    g_share_inside = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    g_share_go_on = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    const KilnHandle other = take(KILN_UI_SHARE_MOUSE_LOOK);
+    h = take(KILN_UI_SHARE_MOUSE, 0, &share_ended_waiting);
+    std::thread ends_other([&] {
+        WaitForSingleObject(g_share_inside, INFINITE);
+        kui::input_table()->share_end(other);
+        kui::share_owner_retired(64);
+        SetEvent(g_share_go_on);
+    });
+    escape_key();
+    ends_other.join();
+    check(g_share_waited == 1 && ended_once(h, KILN_UI_SHARE_END_ESCAPE) && !live_shares(),
+          "share ends: another share's end and an unload do not wait for a mod's end function (%d)", g_share_waited.load());
+
+    h = take(KILN_UI_SHARE_MOUSE, 0, &share_ended_slowly);
+    bool over = false;
+    KilnResult rc = KILN_OK;
+    std::thread ends_it([&] {
+        WaitForSingleObject(g_share_inside, INFINITE);
+        rc = kui::input_table()->share_end(h);
+        over = g_share_over;
+    });
+    escape_key();
+    ends_it.join();
+    check(over && rc == KILN_ERR_NOT_FOUND && ended_once(h, KILN_UI_SHARE_END_ESCAPE),
+          "share ends: ending the share whose end function runs waits for it");
+    CloseHandle(g_share_inside);
+    CloseHandle(g_share_go_on);
+    share_teardown(before);
+}
+
 // The movement input's share: kiln.client.game_input writes it, kiln.ui.input says whose it is.
 void movement_shares() {
     const KilnApi before = share_setup();
@@ -4394,9 +4474,10 @@ void movement_shares() {
 void pad_shares() {
     HMODULE m = GetModuleHandleW(L"xinput1_4.dll");
     auto set = m ? reinterpret_cast<void(WINAPI*)(WORD)>(GetProcAddress(m, "KilnFakeXInputSet")) : nullptr;
+    auto plug = m ? reinterpret_cast<void(WINAPI*)(LONG)>(GetProcAddress(m, "KilnFakeXInputConnected")) : nullptr;
     const auto ex = m ? reinterpret_cast<XPollFn>(GetProcAddress(m, MAKEINTRESOURCEA(100))) : nullptr;
-    check(set && ex, "share pad: the test's xinput1_4.dll is loaded");
-    if (!set || !ex) return;
+    check(set && plug && ex, "share pad: the test's xinput1_4.dll is loaded");
+    if (!set || !plug || !ex) return;
     const KilnApi before = share_setup();
     constexpr WORD kStart = 0x0010, kA = 0x1000, kB = 0x2000;
     auto read = [&] {
@@ -4456,6 +4537,18 @@ void pad_shares() {
     read();
     set(kStart);
     check(read().buttons == kStart, "share pad: the next Menu is the game's");
+    set(0);
+    read();
+
+    h = take(KILN_UI_SHARE_PAD);
+    set(kStart);
+    read();
+    plug(0);
+    read();
+    Sleep(1100);
+    plug(1);
+    check(!read().buttons && g_share_ends.empty(), "share pad: Menu down as the pad was pulled does not count while it is out");
+    kui::input_table()->share_end(h);
     set(0);
     read();
     share_teardown(before);
@@ -4579,6 +4672,7 @@ int main(int argc, char** argv) {
     pad_back_in_menu();
     owned_key_game_saw();
     input_shares();
+    share_end_calls();
     movement_shares();
     pad_shares();
     mouse_captured();

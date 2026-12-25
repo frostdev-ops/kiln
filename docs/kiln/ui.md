@@ -2438,7 +2438,9 @@ var watch = GameInput.OnSample((ref GameInputSample s) =>
   oldest first: its mod, what it takes, what it decides now (`Deciding`), its values and its age.
 - **Game screens.** The stick, trigger, camera and movement shares apply while the game is in play (the in-game HUD). A
   menu or the map suspends them (`Suspended`) and they apply again when it closes. A `Mouse` or `Controller` share belongs
-  to the screen it was taken on and ends when that changes.
+  to the screen it was taken on and ends when that changes; one that `Set` adds to a live share belongs to the screen open
+  at that moment.
+- **One share a window.** A second share with the same `Window` ends the first (`Closed`).
 - **The mouse for a panel.** In play Kiln draws and moves its own cursor, as for a Kiln screen. Over the game's map (where
   the game shows its own cursor) the panel follows that one, and buttons and the wheel over a Kiln panel do not reach the
   map. The keyboard stays the game's, except while a text field of the panel is being typed into. Use a window with

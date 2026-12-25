@@ -3001,6 +3001,7 @@ struct FakeStep {
     Game* game = nullptr;
     uint32_t have = (1u << sh::kFields) - 1;  // the fields this build has a place for
     uint32_t hooked = 0;                      // the places that are hooked now
+    uint32_t broken = 0;                      // the places whose hook cannot be made
     int changes = 0;                          // how often that set changed
     std::set<KilnEntity> dead;
     double now = 0;  // what reading a step-only field says
@@ -3019,13 +3020,16 @@ std::unique_ptr<Fixture> step_fixture(FakeStep& s) {
     };
     env.dead = [](void* u, KilnEntity e) { return static_cast<FakeStep*>(u)->dead.count(e) != 0; };
     env.places = [](void* u, uint32_t wanted) {
-        static_cast<FakeStep*>(u)->hooked = wanted;
-        ++static_cast<FakeStep*>(u)->changes;
+        auto* st = static_cast<FakeStep*>(u);
+        ++st->changes;
+        return st->hooked = wanted & ~st->broken;
     };
     s.holds.set_env(env);
     auto f = std::make_unique<Fixture>(true, true, [](gp::Backend& b) {
         b.step_fields = [](void*) { return g_step_fake->have; };
-        b.step_arm = [](void*, uint64_t a, uint64_t bb, uint32_t field, float lo, float hi) { g_step_fake->holds.arm(a, bb, field, {lo, hi}); };
+        b.step_arm = [](void*, uint64_t a, uint64_t bb, uint32_t field, float lo, float hi) {
+            return g_step_fake->holds.arm(a, bb, field, {lo, hi});
+        };
         b.step_disarm = [](void*, uint64_t a, uint64_t bb, uint32_t field) { g_step_fake->holds.disarm(a, bb, field); };
         b.step_clear = [](void*) { g_step_fake->holds.world_end(); };
         b.step_read = [](void*, KilnEntity, uint32_t, double* out) -> KilnResult { return *out = g_step_fake->now, KILN_OK; };
@@ -3072,7 +3076,7 @@ void test_step_holds() {
     check(f.cr.get(1).stamina == 60, "step: the turn writes it too");
     const Held high = step_hold(f, b, "attributes.stamina", KILN_GATE_PIN, 80);
     f.tick();
-    check(ranged(s, 1, sh::kStamina, 80, 80), "step, two owners: the newest counts (" + range_of(s, 1, sh::kStamina) + ")");
+    check(ranged(s, 1, sh::kStamina, 80, 80), "step, two owners: the later in load order counts (" + range_of(s, 1, sh::kStamina) + ")");
     f.g->release(b, high.handle, 0);
     f.tick();
     check(ranged(s, 1, sh::kStamina, 60, 60), "step, two owners: the older comes back (" + range_of(s, 1, sh::kStamina) + ")");
@@ -3169,6 +3173,42 @@ void test_step_unavailable() {
     check(turn.rc == KILN_OK && f.cr.get(1).stamina == 5 && s.hooked == 0, "step: the hold between steps works as before");
 }
 
+// this build has the places, but a hook could not be made
+void test_step_hook_fails() {
+    FakeStep s;
+    s.broken = (1u << sh::kActions) | (1u << sh::kMotion);
+    auto fp = step_fixture(s);
+    Fixture& f = *fp;
+    const KilnOwner m = f.mod("m"), n = f.mod("n");
+    const Held vy = step_hold(f, m, "velocity.y", KILN_GATE_MIN, -3);
+    const Held st = step_hold(f, m, "attributes.stamina", KILN_GATE_PIN, 5);
+    f.tick();
+    const KilnGateResult vr = res(*f.g, vy.ticket), sr = res(*f.g, st.ticket);
+    check(vr.outcome == KILN_GATE_REFUSED && has(vr.reason, "could not hook"), std::string("step: velocity without its hook is refused: ") + vr.reason);
+    check(sr.outcome == KILN_GATE_APPLIED && has(sr.reason, "could not hook") && f.cr.get(1).stamina == 5,
+          std::string("step: stamina without its hook is held at the turn and says so: ") + sr.reason);
+    check(range_of(s, 1, sh::kVelocityY) == "none" && !s.holds.active() && !s.holds.server_any(), "step: nothing of them is left for the jobs");
+    const int tries = s.changes;
+    for (int i = 0; i < 5; ++i) f.tick(), s.holds.publish();
+    check(s.changes == tries, "step: a hook that failed is not tried again at each step");
+    s.broken = 0;
+    const Held again = step_hold(f, n, "velocity.y", KILN_GATE_MIN, -4);
+    f.tick();
+    check(res(*f.g, again.ticket).outcome == KILN_GATE_APPLIED && ranged(s, 1, sh::kVelocityY, -3, kInf) && s.hooked == 1u << sh::kMotion,
+          "step: the next hold tries again, with every mod's hold (" + range_of(s, 1, sh::kVelocityY) + ")");
+    // a joined client's own place that fails: its other ranges still work
+    sh::Holds client;
+    sh::Env env;
+    env.places = [](void*, uint32_t wanted) { return wanted & ~(1u << sh::kZone); };
+    client.set_env(env);
+    sh::Range r[sh::kFields];
+    r[sh::kVelocityX] = {1, 1}, r[sh::kOutsideCountdown] = {30, kInf};
+    client.client_set(3, (1u << sh::kVelocityX) | (1u << sh::kOutsideCountdown), r);
+    check(client.wants(sh::kMotion) && !client.wants(sh::kZone) && client.active(), "step, joined client: what works is held");
+    client.client_clear();
+    check(!client.active(), "step, joined client: cleared");
+}
+
 int main() {
     test_keys();
     test_values();
@@ -3210,5 +3250,6 @@ int main() {
     test_step_holds();
     test_step_only_fields();
     test_step_unavailable();
+    test_step_hook_fails();
     return finish("gate_players_test");
 }

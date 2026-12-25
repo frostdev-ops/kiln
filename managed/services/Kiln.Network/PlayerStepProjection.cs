@@ -12,7 +12,8 @@ internal static unsafe class PlayerStepProjection
 {
     private const string Channel = "kiln:player-step";
     internal const int Slots = 16;  // fields a message carries (players/step_holds_link.h)
-    internal const int SnapshotBytes = 16 + Slots * 8;  // a multiple of 4: kiln.net adds no padding
+    internal const int SnapshotBytes = 16 + Slots * 8;
+    internal const int PaddingBytes = 3;  // the most zero bytes the game's transport adds after a message
     internal const int ResendMs = 1000;
     internal const int ExpireMs = 4000;
     internal const int Clears = 3;  // how often "nothing is held" is sent
@@ -44,8 +45,15 @@ internal static unsafe class PlayerStepProjection
             var revision = r.UInt64();
             var values = new float[Slots * 2];
             for (var i = 0; i < values.Length; i++) values[i] = r.Single();
-            var bad = entity is < 1 or > 64 || revision == 0 || (mask & ~Known) != 0 || r.Remaining != 0;
-            for (var i = 0; i < values.Length; i++) bad |= float.IsNaN(values[i]);
+            var bad = entity is < 1 or > 64 || revision == 0 || (mask & ~Known) != 0 || r.Remaining > PaddingBytes ||
+                r.Rest().IndexOfAnyExcept((byte)0) >= 0;
+            for (var i = 0; i < Slots; i++)
+            {
+                var (low, high) = (values[2 * i], values[2 * i + 1]);
+                bad |= float.IsNaN(low) || float.IsNaN(high);
+                // what is held becomes the game's own value: only an open end may be infinite
+                if ((mask & (1u << i)) != 0) bad |= low > high || float.IsPositiveInfinity(low) || float.IsNegativeInfinity(high);
+            }
             if (bad) throw new NetFormatException("invalid player step hold snapshot");
             return new(entity, mask, revision, values);
         }
@@ -59,6 +67,7 @@ internal static unsafe class PlayerStepProjection
         private ulong _revision;
         private long _sentAt;
         private int _clearsLeft;
+        private bool _unsent;  // the newest change has not gone out: due at once, not at the next repeat
 
         // The state now. A message to send, or null: nothing is due. done: the player's game knows there is nothing held.
         internal Snapshot? Next(uint entity, uint mask, ReadOnlySpan<float> values, long now, ref ulong revisions)
@@ -70,14 +79,16 @@ internal static unsafe class PlayerStepProjection
                 values.CopyTo(_values);
                 _revision = ++revisions;
                 _clearsLeft = mask == 0 ? Clears : 0;
+                _unsent = true;
             }
-            else if (now - _sentAt < ResendMs) return null;
+            else if (!_unsent && now - _sentAt < ResendMs) return null;
             return new(_entity, _mask, _revision, (float[])_values.Clone());
         }
 
         internal void Sent(long now, out bool done)
         {
             _sentAt = now;
+            _unsent = false;
             done = _mask == 0 && --_clearsLeft <= 0;
         }
     }
@@ -105,7 +116,7 @@ internal static unsafe class PlayerStepProjection
         try
         {
             _link = link;
-            _channel = Network.Channel(Channel, "1", required: false, maxMessageBytes: SnapshotBytes)
+            _channel = Network.Channel(Channel, "1", required: false, maxMessageBytes: SnapshotBytes + PaddingBytes)
                 .Register<Snapshot>(0, static (s, w) => s.Encode(w), Snapshot.Decode, Receive, NetDirection.ToClient);
             Network.Disconnected += peer =>
             {

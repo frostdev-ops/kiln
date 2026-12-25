@@ -36,19 +36,58 @@ public sealed class PlayerStepProjectionTests
     }
 
     [Theory]
-    [InlineData(0u, 1u, 7ul, 0f, false)]
-    [InlineData(65u, 1u, 7ul, 0f, false)]
-    [InlineData(1u, 0x10000u, 7ul, 0f, false)]
-    [InlineData(1u, 1u, 0ul, 0f, false)]
-    [InlineData(1u, 1u, 7ul, float.NaN, false)]
-    [InlineData(1u, 1u, 7ul, 0f, true)]
-    public void A_bad_message_is_refused(uint entity, uint mask, ulong revision, float low, bool extra)
+    [InlineData(0u, 1u, 7ul, 0f, 1f)]
+    [InlineData(65u, 1u, 7ul, 0f, 1f)]
+    [InlineData(1u, 0x10000u, 7ul, 0f, 1f)]
+    [InlineData(1u, 1u, 0ul, 0f, 1f)]
+    [InlineData(1u, 1u, 7ul, float.NaN, 1f)]
+    [InlineData(1u, 1u, 7ul, 0f, float.NaN)]
+    [InlineData(1u, 1u, 7ul, 2f, 1f)]
+    [InlineData(1u, 1u, 7ul, float.PositiveInfinity, float.PositiveInfinity)]
+    [InlineData(1u, 1u, 7ul, float.NegativeInfinity, float.NegativeInfinity)]
+    public void A_bad_message_is_refused(uint entity, uint mask, ulong revision, float low, float high)
     {
         var writer = new NetWriter();
-        new Projection.Snapshot(entity, mask, revision, Values(0, low, 1)).Encode(writer);
-        if (extra) writer.UInt32(0);
+        new Projection.Snapshot(entity, mask, revision, Values(0, low, high)).Encode(writer);
 
         Assert.Throws<NetFormatException>(() => Decode(writer.ToArray()));
+    }
+
+    // the game's transport fills a message up with zero bytes
+    [Theory]
+    [InlineData(new byte[] { }, true)]
+    [InlineData(new byte[] { 0 }, true)]
+    [InlineData(new byte[] { 0, 0 }, true)]
+    [InlineData(new byte[] { 0, 0, 0 }, true)]
+    [InlineData(new byte[] { 1 }, false)]
+    [InlineData(new byte[] { 0, 0, 1 }, false)]
+    [InlineData(new byte[] { 0, 0, 0, 0 }, false)]
+    public void Up_to_three_zero_bytes_after_a_message_are_the_transports(byte[] after, bool taken)
+    {
+        var sent = new Projection.Snapshot(3, 1, 7, Values(0, 5, 5));
+        var writer = new NetWriter();
+        sent.Encode(writer);
+        foreach (var b in after) writer.Byte(b);
+        var bytes = writer.ToArray();
+
+        if (taken) Assert.Equal(sent.LoHi, Decode(bytes).LoHi);
+        else Assert.Throws<NetFormatException>(() => Decode(bytes));
+    }
+
+    [Fact]
+    public void A_change_that_did_not_go_out_is_due_at_once()
+    {
+        var peer = new Projection.PeerState();
+        ulong revisions = 0;
+        peer.Next(1, 1, Values(0, 5, 5), 100, ref revisions);
+        peer.Sent(100, out _);
+
+        var six = Values(0, 6, 6);
+        var lost = peer.Next(1, 1, six, 110, ref revisions);  // SendTo said no
+        var again = peer.Next(1, 1, six, 111, ref revisions);
+        Assert.Equal(lost!.Value.Revision, again!.Value.Revision);
+        peer.Sent(111, out _);
+        Assert.Null(peer.Next(1, 1, six, 112, ref revisions));
     }
 
     [Fact]

@@ -96,8 +96,8 @@ public sealed class GameTapOrHoldOptions
     /// jump within 200 ms). Default: at once. At most 10 s.</summary>
     public TimeSpan TapGap { get; init; }
 
-    /// <summary>Asked at each step: false leaves the input to the game. Null: always. Runs on the game's main thread; keep it
-    /// short. One that throws answers false.</summary>
+    /// <summary>Asked at each step, except while the player still keeps a decided hold down: false leaves the input to the
+    /// game. Null: always. Runs on the game's main thread; keep it short. One that throws answers false.</summary>
     public Func<bool>? When { get; init; }
 
     /// <summary>Told each decision, on the game's main thread, at the step the press is sent.</summary>
@@ -377,8 +377,8 @@ public static unsafe class GameInput
     }
 
     /// <summary>The local player's movement input at the newest client step, or null where Kiln cannot read it (a
-    /// server, a build without the movement input, a Kiln before 1.0). Zero and not shared when there is no fresh step.
-    /// Since Kiln 1.0.</summary>
+    /// server, a build without the movement input, a Kiln before 1.0). Zero and not shared when there is no fresh step,
+    /// and at the very first read. Since Kiln 1.0.</summary>
     /// <remarks>Any thread; never throws. The first use installs game input's hooks, and the movement is read from then
     /// on: that first read is zero.</remarks>
     /// <example><code>
@@ -402,10 +402,13 @@ public static unsafe class GameInput
     /// handle to stop. Since Kiln 1.0.</summary>
     /// <remarks>
     /// <para>While undecided, and after a hold until the player lets go, the <see cref="GameTapOrHoldOptions.Source"/>
-    /// actions are kept from the game. Where two watch the same action, the newest whose
-    /// <see cref="GameTapOrHoldOptions.When"/> answers true decides. A closed gate (a game screen, Kiln's UI, the window
-    /// losing the focus, leaving the world) starts it over and keeps nothing back; an input already down is then not a new
-    /// press. Disposing, the mod's unload, or five throws in a row end it, and the input is the player's again.</para>
+    /// actions are kept from the game, so without <see cref="GameTapOrHoldOptions.When"/> a jump on the ground waits for the
+    /// decision too: say when the two meanings apply. Where two watch the same action, the newest whose
+    /// <see cref="GameTapOrHoldOptions.When"/> answers true decides; one that decided a hold keeps the input until it is let
+    /// go. A closed gate (a game screen, Kiln's UI, the window losing the focus, leaving the world) starts it over and keeps
+    /// nothing back; an input already down is then not a new press. Disposing, the mod's unload, or five throws in a row of
+    /// <see cref="GameTapOrHoldOptions.When"/> or of <see cref="GameTapOrHoldOptions.Decided"/> end it, and the input is the
+    /// player's again.</para>
     /// <para>Client only, on this player's game. Any thread.</para>
     /// </remarks>
     /// <exception cref="ArgumentException">No source action, nothing to do with a decision, or a time out of range.</exception>
@@ -413,12 +416,13 @@ public static unsafe class GameInput
     /// <exception cref="InvalidOperationException">On a dedicated server, where GameInput is unavailable, on a Kiln before
     /// 1.0, or when one of the actions has no input on this game build.</exception>
     /// <example><code>
-    /// // jump and glide are one button: tap to jump, hold to open the glider
+    /// // jump and glide are one button: in the air, tap to jump, hold to open the glider
     /// var gesture = GameInput.TapOrHold(new()
     /// {
     ///     Source = [GameAction.Jump, GameAction.Glide],
     ///     Tap = [GameAction.Jump],
     ///     Hold = [GameAction.Glide],
+    ///     When = () => InTheAir(),   // your own test; on the ground the key stays the game's
     /// });
     /// </code></example>
     public static IDisposable TapOrHold(GameTapOrHoldOptions options)
@@ -491,7 +495,7 @@ public static unsafe class GameInput
         }
         catch (Exception e)
         {
-            Fault(reg, $"GameInput.TapOrHold When {when.Method.DeclaringType?.Name}.{when.Method.Name} threw", e);
+            Fault(reg, ref reg.Faults, $"GameInput.TapOrHold When {when.Method.DeclaringType?.Name}.{when.Method.Name} threw", e);
             return 0;
         }
         finally
@@ -512,10 +516,11 @@ public static unsafe class GameInput
         {
             outerMod.SwitchTo(reg.Mod);
             decided((GameTapOrHoldDecision)decision);
+            reg.DecidedFaults = 0;
         }
         catch (Exception e)
         {
-            Fault(reg, $"GameInput.TapOrHold Decided {decided.Method.DeclaringType?.Name}.{decided.Method.Name} threw", e);
+            Fault(reg, ref reg.DecidedFaults, $"GameInput.TapOrHold Decided {decided.Method.DeclaringType?.Name}.{decided.Method.Name} threw", e);
         }
         finally
         {
@@ -694,6 +699,7 @@ public static unsafe class GameInput
         public Action<GameTapOrHoldDecision>? Decided;  // TapOrHold
         public uint Session;  // Repeat: the client world it belongs to (0 until its first sample)
         public int Faults;
+        public int DecidedFaults;  // TapOrHold's Decided counts on its own: When answers at every sample in between
         private int _disposed;
 
         public Registration(ModContext mod, GameInputHandler? handler, Func<bool>? whileHeld, GameAction? action, uint bit)
@@ -815,7 +821,7 @@ public static unsafe class GameInput
         }
         catch (Exception e)
         {
-            Fault(reg, $"GameInput.OnSample handler {handler.Method.DeclaringType?.Name}.{handler.Method.Name} threw", e);
+            Fault(reg, ref reg.Faults, $"GameInput.OnSample handler {handler.Method.DeclaringType?.Name}.{handler.Method.Name} threw", e);
         }
         finally
         {
@@ -849,7 +855,7 @@ public static unsafe class GameInput
         }
         catch (Exception e)
         {
-            Fault(reg, $"GameInput.Repeat({reg.Action}) condition {cond.Method.DeclaringType?.Name}.{cond.Method.Name} threw", e);
+            Fault(reg, ref reg.Faults, $"GameInput.Repeat({reg.Action}) condition {cond.Method.DeclaringType?.Name}.{cond.Method.Name} threw", e);
             return 0;
         }
         finally
@@ -858,12 +864,12 @@ public static unsafe class GameInput
         }
     }
 
-    private static void Fault(Registration reg, string what, Exception e)
+    private static void Fault(Registration reg, ref int faults, string what, Exception e)
     {
         try
         {
             reg.Mod.Log.Error(e, what);
-            if (++reg.Faults < MaxFaults) return;
+            if (++faults < MaxFaults) return;
             reg.Mod.Log.Warn($"{what}: removed after {MaxFaults} faults in a row");
             reg.Dispose();  // from inside the call: kiln.client.game_input marks it and returns at once
         }

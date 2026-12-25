@@ -1643,6 +1643,7 @@ struct Movers {
     std::vector<Bind> binds;
     std::map<uint64_t, double> stamina;
     std::set<uint64_t> away;
+    std::string no_place;  // the reason every ARM is refused with (its hook could not be made), "": taken
     std::vector<KilnGateFieldDesc> descs;
     KilnGateKindDesc kind{};
     uint32_t kind_id = 0, first = 0;
@@ -1684,10 +1685,15 @@ struct Movers {
             *out = vf(it == m->stamina.end() ? 50.0 : it->second);
             return KILN_OK;
         };
-        kind.write = [](void* u, const KilnGateKey* k, const KilnGateBindWrite* w, KilnGateResult*) -> KilnResult {
+        kind.write = [](void* u, const KilnGateKey* k, const KilnGateBindWrite* w, KilnGateResult* out) -> KilnResult {
             auto* m = static_cast<Movers*>(u);
             std::lock_guard l(m->mu);
             const bool range = w->bind == KILN_GATE_BIND_ARM;
+            if (range && !m->no_place.empty()) {
+                out->outcome = KILN_GATE_REFUSED;
+                std::snprintf(out->reason, sizeof out->reason, "%s", m->no_place.c_str());
+                return KILN_OK;
+            }
             m->binds.push_back({w->bind, w->field, range || w->value.type == KILN_CV_FLOAT ? w->value.f : 0,
                                 range ? w->hi.f : 0, k->a});
             if (w->field == 0 && w->bind != KILN_GATE_BIND_ARM && w->bind != KILN_GATE_BIND_DISARM) m->stamina[k->a] = w->value.f;
@@ -1747,7 +1753,7 @@ void test_in_step_holds() {
     // two owners: the later one in load order counts; the older comes back when it ends
     const KilnHandle vb_ = f.hold_of(f.b, 1, 1, KILN_GATE_PIN, 7);
     f.turn();
-    check(f.m.armed(1, 7, 7), "two owners: the newest counts (7)");
+    check(f.m.armed(1, 7, 7), "two owners: the later in load order counts (7)");
     f.g->release(f.b, vb_, 0);
     f.turn();
     check(f.m.armed(1, 3, 3), "two owners: the older comes back (3)");
@@ -1803,6 +1809,35 @@ void test_in_step_holds() {
     f.g->release(d, lo, 0);
     f.turn();
 
+    // held in the step, and checked at every turn as well
+    const KilnHandle both = f.hold_of(d, 0, 4, KILN_GATE_MIN, 80, 0, KILN_GATE_CADENCE_INLINE);
+    f.turn();
+    check(f.m.armed(0, 80, inf) && f.m.stamina[4] == 80, "stamina in the step: armed, and written at the turn");
+    f.m.stamina[4] = 10;  // the game's own doing between two steps
+    f.turn();
+    check(f.m.stamina[4] == 80, "stamina in the step: the turn puts it back too");
+    f.g->release(d, both, 0);
+    f.turn();
+    f.m.stamina[4] = 10;
+    f.turn();
+    check(f.m.stamina[4] == 10, "stamina in the step: released, the turn leaves it");
+
+    // the binder cannot take it into the step (its hook could not be made)
+    f.m.no_place = "gate:unmapped: no place in the step";
+    uint64_t nt = 0, st = 0;
+    const KilnHandle nv = f.hold_of(d, 1, 5, KILN_GATE_PIN, 6, 0, 0, &nt);
+    f.hold_of(d, 0, 5, KILN_GATE_MIN, 70, 0, KILN_GATE_CADENCE_INLINE, &st);
+    f.turn();
+    check(nv && res(*f.g, nt).outcome == KILN_GATE_REFUSED && has(res(*f.g, nt).reason, "no place in the step"),
+          "velocity without its place: REFUSED with the binder's reason, never APPLIED");
+    check(res(*f.g, st).outcome == KILN_GATE_APPLIED && has(res(*f.g, st).reason, "no place in the step") && f.m.stamina[5] == 70,
+          "stamina without its place: applied at the turn, and the result says the step does not keep it");
+    f.m.no_place.clear();
+    uint64_t again = 0;
+    f.hold_of(e, 1, 5, KILN_GATE_MAX, 0, 9, 0, &again);
+    f.turn();
+    check(f.m.armed(1, 6, 6) && res(*f.g, again).outcome == KILN_GATE_APPLIED, "the next hold asks the binder anew, with all of them");
+
     // a character not in game: armed all the same, for when it is back
     f.m.away.insert(9);
     uint64_t at = 0;
@@ -1810,6 +1845,16 @@ void test_in_step_holds() {
     f.hold_of(g9, 1, 9, KILN_GATE_MIN, 4, 0, 0, &at);
     f.turn();
     check(f.m.armed(1, 4, inf) && res(*f.g, at).outcome == KILN_GATE_PENDING, "a character away: armed for when it is back");
+    f.m.away.insert(10);
+    f.m.no_place = "gate:unmapped: no place in the step";
+    uint64_t av = 0, as = 0;
+    f.hold_of(g9, 1, 10, KILN_GATE_MIN, 4, 0, 0, &av);
+    f.hold_of(g9, 0, 10, KILN_GATE_MIN, 70, 0, KILN_GATE_CADENCE_INLINE, &as);
+    f.turn();
+    check(res(*f.g, av).outcome == KILN_GATE_REFUSED && has(res(*f.g, av).reason, "no place in the step"),
+          "a character away, velocity without its place: REFUSED, not told to wait for a hold nobody keeps");
+    check(res(*f.g, as).outcome == KILN_GATE_PENDING, "a character away, stamina without its place: the turn holds it when it is back");
+    f.m.no_place.clear();
     f.g->config().holds = false;
     f.hold_of(g9, 1, 9, KILN_GATE_MIN, 5);
     f.turn();
@@ -1867,6 +1912,17 @@ void test_declare_in_place() {
     f.hold_of(f.b, 0, 3, KILN_GATE_PIN, 10, 0, 0, &ct);
     f.turn();
     check(res(*f.g, ct).flags & KILN_GATE_RESULT_IN_PLACE, "claim: the holder of the claiming field hears of it");
+
+    // two writers, the name of one inside the other's; one of them with two declarations over the same key
+    const KilnOwner big = f.mod("foobar"), small = f.mod("foo");
+    check(f.g->declare_in_place(big, ks("movers.velocity")) == KILN_OK && f.g->declare_in_place(big, ks("movers[c:12].velocity")) == KILN_OK &&
+              f.g->declare_in_place(small, ks("movers.velocity")) == KILN_OK,
+          "declare: two mods, one field");
+    uint64_t two = 0;
+    f.hold_of(f.b, 1, 12, KILN_GATE_PIN, 1, 0, 0, &two);
+    f.turn();
+    check(std::string(res(*f.g, two).reason).starts_with("gate:in_place: foobar, foo also"),
+          std::string("each writer is named once: ") + res(*f.g, two).reason);
 }
 
 void test_budget_round_robin() {

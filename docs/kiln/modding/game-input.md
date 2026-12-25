@@ -55,10 +55,12 @@ GameInput.TapOrHold(new()
     Source = [GameAction.Jump, GameAction.Glide],
     Tap = [GameAction.Jump],
     Hold = [GameAction.Glide],
+    When = () => InTheAir(),   // your own test: is the player in the air?
 });
 ```
 
-Keep the `IDisposable` it returns to switch it off again. The rules:
+`When` is what keeps the jump key normal on the ground. Without it, a jump there waits until the key is let go, and a long
+press does not jump at all. Keep the `IDisposable` that `TapOrHold` returns, to switch it off again. The rules:
 [tap or hold](../services/client-game-input.md#tap-or-hold-since-10). Reading the movement, and replacing it (steering a
 glider, standing still while casting): [movement](../services/client-game-input.md#movement-since-10) and
 [sharing the game's input](../ui.md#sharing-the-games-input-gameinputshare-since-10).

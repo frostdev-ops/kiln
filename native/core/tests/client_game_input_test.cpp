@@ -3014,6 +3014,12 @@ void test_tap_or_hold() {
     g_cond = true;
     check(step_with(kShared, 500) == kShared && d.got.empty(), "cond: true again: a still-held input is not a new press");
     step_with(0);
+    advance_ms(300);
+    check(step_with(kShared) == 0 && step_with(kShared, 250) == B(37), "cond: a hold is decided");
+    g_cond = false;  // what the hold did (the glider opened) ends its own condition
+    check(step_with(kShared) == 0 && step_with(kShared, 500) == 0, "cond: false after the hold: no second press for the game");
+    check(step_with(0) == 0 && step_with(kShared) == kShared, "cond: let go: the next press is the player's");
+    step_with(0);
     gi::unsubscribe(h);
 
     // two on the same input: the newest decides; its cond false: the older one
@@ -3034,7 +3040,15 @@ void test_tap_or_hold() {
     newer.got.clear();
     check(step_with(kShared) == 0 && step_with(0) == B(32), "two: the newest's cond false: the older decides");
     check(older.got == std::vector<uint32_t>{KILN_GAME_TAP} && newer.got.empty(), "two: only the older");
-    g_cond = true;
+    step_with(0);
+    advance_ms(300);
+    newer.got.clear();
+    older.got.clear();
+    check(step_with(kShared) == 0 && step_with(kShared, 250) == B(37), "two: the older decides a hold");
+    g_cond = true;  // the newest wants it from here on
+    check(step_with(kShared) == 0 && step_with(kShared, 300) == 0 && newer.got.empty() &&
+              older.got == std::vector<uint32_t>{KILN_GAME_HOLD},
+          "two: the held input stays back, and is no press for the newest");
     step_with(0);
     gi::owner_gone(kOther);
     gi::owner_gone(kOwner);

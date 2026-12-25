@@ -9,7 +9,7 @@
 //    controller) is above every stick and trigger filter: the game sees an idle pad.
 //  - Filters (sticks, triggers, mouse look) apply only while the game is in play (the in-game HUD, no game screen). A menu
 //    or the map suspends them and they apply again when it closes.
-//  - Panels (PAD, MOUSE) belong to the screen they were taken on: they end when the game's screen changes.
+//  - Panels (PAD, MOUSE) belong to the screen they were taken (or added) on: they end when the game's screen changes.
 //  - Every share ends when the game window loses the focus, the client world starts or stops, the player dies, or its owner
 //    goes. Escape ends the newest MOUSE share; Menu held for a second ends the newest PAD share.
 //  - Ownership of a share is never restored after an end: the subscriber takes a new one.
@@ -119,10 +119,12 @@ public:
         return Take::Ok;
     }
 
-    // New channels and values of a live share; its place in the order stays. False: no such share.
-    bool set(uint64_t handle, uint32_t what, const Values& v) {
+    // New channels and values of a live share; its place in the order stays. A panel it did not have belongs to the screen
+    // open now. False: no such share.
+    bool set(uint64_t handle, uint32_t what, const Values& v, const Screen& screen) {
         for (auto& e : all_)
             if (e.handle == handle) {
+                if (what & kPanels & ~e.what) e.screen = screen.id;
                 e.what = what;
                 e.v = v;
                 return true;
