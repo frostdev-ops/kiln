@@ -13,6 +13,7 @@
 . pipeline/run/runtime-env.sh
 system=${1:?linux or windows}
 export KILN_RUST=$system CARGO_TERM_COLOR=never CARGO_INCREMENTAL=0
+export KILN_COOK_HELPERS=$CARGO_TARGET_DIR/cook-helpers   # rust.sh fills it, rust-stamped.sh finds it in what rust.sh made
 case $system in
   linux) cargo_build=(cargo build) cargo_clean=(cargo clean) made=$CARGO_TARGET_DIR/release x= ;;
   windows)
@@ -35,22 +36,26 @@ nexus=(-p kiln-launcher --no-default-features --features "$(nexus_features),taur
 compile() { "${cargo_build[@]}" --release --locked --offline "$@" 2>&1 | tee -a "$work/cargo.log"; }
 
 # Into the step's report: what cargo compiled here, and how often each package of ours (`pipe status --json`, facts.compiled).
-compiled() {
-  python3 - "$work/cargo.log" "$(ours)" >"$PIPE_REPORT" <<'PY'
-import collections, json, re, sys
-ours, every = sys.argv[2].split(), collections.Counter(re.findall(r"^ *Compiling (\S+) v", open(sys.argv[1], encoding="utf-8").read(), re.M))
-print(json.dumps({"facts": {"compiled": {"ours": {n: every[n] for n in ours if every[n]}, "others": sum(k for n, k in every.items() if n not in ours)}}}))
-PY
+# PACKAGE=TIMES: red unless it was so often.
+compiled() { # [PACKAGE=TIMES...]
+  python3 pipeline/run/rust-stubs.py compiled "$work/cargo.log" "$@" >"$PIPE_REPORT"
   cat "$PIPE_REPORT"
 }
 
-ours() { python3 pipeline/run/rust-stubs.py names; }   # the names of Kiln's own packages
+# What another step brings, by what is in it, not by its name: a release has steps of its own with the signed sound helper
+# (sign-cook-helper, rust-windows-signed) beside those with the unsigned one. Exactly one of the two may be among a step's deps.
+brought() { # PATTERN below $PIPE_DEP
+  local found
+  mapfile -t found < <(compgen -G "$PIPE_DEP/$1")
+  ((${#found[@]} == 1)) || { echo "rust: ${#found[@]} of this step's deps have $1, not one" >&2; return 1; }
+  printf '%s\n' "${found[0]}"
+}
 
 # The folder of an earlier part. All its files get one time, now: later than every source, earlier than all that is compiled next.
-take() { # STEP...
-  local step
+take() { # target.tar.zst...
+  local tar
   mkdir -p "$CARGO_TARGET_DIR"
-  for step in "$@"; do tar --zstd -xf "$PIPE_DEP/$step/target.tar.zst" -C "$CARGO_TARGET_DIR"; done
+  for tar in "$@"; do tar --zstd -xf "$tar" -C "$CARGO_TARGET_DIR"; done
   touch "$work/taken"
   find "$CARGO_TARGET_DIR" -exec touch -h -r "$work/taken" {} +
   sleep 0.05
