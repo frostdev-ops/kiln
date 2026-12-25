@@ -112,7 +112,10 @@ public sealed class CommandIndexProtocolTests
         Assert.Throws<NetFormatException>(() => Decode(Unchecked(big)));
         var encoded = Encode(Reply());
         for (var i = 0; i < encoded.Length; i++) Assert.Throws<NetFormatException>(() => Decode(encoded[..i]));
-        Assert.Throws<NetFormatException>(() => Decode([.. encoded, 0]));
+        // up to 3 zero bytes are the transport's padding (kiln#448); anything else after the list is refused
+        for (var zeros = 1; zeros <= 3; zeros++) Assert.Equal(encoded, Encode(Decode([.. encoded, .. new byte[zeros]])));
+        Assert.Throws<NetFormatException>(() => Decode([.. encoded, 1]));
+        Assert.Throws<NetFormatException>(() => Decode([.. encoded, 0, 0, 0, 0]));
         encoded[4] = 2;
         Assert.Throws<NetFormatException>(() => Decode(encoded));
         Assert.Throws<NetFormatException>(() => Encode(Reply(Entry with { Arguments = [Argument with { Flags = 4 }] })));

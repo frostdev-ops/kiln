@@ -68,7 +68,16 @@ public sealed class ViewTests : IDisposable
 
         var bytes = PetViewCodec.WriteOrders(v);
         Assert.Null(PetViewCodec.ReadOrders(bytes.AsSpan(0, bytes.Length - 1), out _));
-        Assert.Null(PetViewCodec.ReadOrders([.. bytes, 0], out _));
+        // up to 3 zero bytes are the transport's padding (kiln#448); anything else after the states is not
+        for (var zeros = 1; zeros <= 3; zeros++)
+        {
+            var padded = PetViewCodec.ReadOrders([.. bytes, .. new byte[zeros]], out var why);
+            Assert.Null(why);
+            Assert.Equal((v.WorldEpoch, v.CharacterSession, v.Sequence), (padded!.WorldEpoch, padded.CharacterSession, padded.Sequence));
+            Assert.Equal([PetOrderState.WaitingForBody, PetOrderState.CarriedOut], padded.Into(v).Entries.Select(e => e.OrderState));
+        }
+        Assert.Null(PetViewCodec.ReadOrders([.. bytes, 1], out _));
+        Assert.Null(PetViewCodec.ReadOrders([.. bytes, 0, 0, 0, 0], out _));
     }
 
     [Fact]
@@ -110,8 +119,13 @@ public sealed class ViewTests : IDisposable
         Assert.NotNull(PetViewCodec.Read(good, out _));
         Assert.Null(PetViewCodec.Read(good.AsSpan(0, good.Length - 1), out var truncated));
         Assert.Equal("truncated", truncated);
-        Assert.Null(PetViewCodec.Read([.. good, 0], out var trailing));
+        // up to 3 zero bytes are the transport's padding (kiln#448); anything else after the last entry is not
+        for (var zeros = 1; zeros <= 3; zeros++)
+            Assert.Equal(good, PetViewCodec.Write(PetViewCodec.Read([.. good, .. new byte[zeros]], out _)!));
+        Assert.Null(PetViewCodec.Read([.. good, 1], out var trailing));
         Assert.Equal("trailing bytes", trailing);
+        Assert.Null(PetViewCodec.Read([.. good, 0, 0, 0, 0], out var four));
+        Assert.Equal("trailing bytes", four);
         var wrongProtocol = good.ToArray();
         wrongProtocol[0] = 2;
         Assert.Null(PetViewCodec.Read(wrongProtocol, out _));
