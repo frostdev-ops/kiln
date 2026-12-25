@@ -200,7 +200,7 @@ def build_values(d):
     return {"KILN_RELEASE_VERSION": plain, "KILN_RELEASE_NAME": d["version"], "KILN_RELEASE_BUILD_ID": build_id(d["version"]), "KILN_RELEASE_CHANNELS": ",".join(d["channels"]),
             "KILN_LAUNCHER_CHANNEL": "beta" if beta else "", "KILN_LAUNCHER_BETA": beta, "KILN_LAUNCHER_BASE_RELEASE": b.get("after", ""),
             "KILN_NEXUS_ENABLED": "0" if "nexus" in b else "1", "KILN_NEXUS_OAUTH_CLIENT_ID": b.get("nexus_client"), "KILN_NEXUS_OAUTH_REDIRECT_URI": b.get("nexus_redirect"),
-            # a build that is signed with keys made for a test: its signatures are held against those, and it can never go out (publish.faults_of)
+            # a build that is signed with keys made for a test: its signatures are held against those, and it can never go out (publish.run)
             "KILN_TEST_SIGNER": d["test_keys"].get("authenticode"), "KILN_TEST_UPDATER": d["test_keys"].get("updater"),
             "KILN_BUILD_HOME": SEALED_HOME,   # the one that no file may name
             # of the machine's own: a search for secrets with the real ones is the publishing machine's (pipeline/checks/pc.toml)

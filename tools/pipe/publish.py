@@ -132,15 +132,15 @@ def accept(pipe, a):
 
 # ---------------------------------------------------------------- before "go"
 
+MADE_FOR_A_TEST = "test_keys: it is signed with keys made for a test, so it can be built and checked, and never goes out"
+
+
 def faults_of(tree, version):
     """[(file, text)] of the data file, the notes and the places that name the version, without building anything."""
     read = reader(tree)
     bad = release.data_faults(read, version)
     if not any(path == release.data_path(version) for path, _ in bad):
-        data = release.parse_data(read(release.data_path(version)), version)
-        bad += release.place_faults(read, version, data["api"])
-        if data["test_keys"]:
-            bad.append((release.data_path(version), "test_keys: it is signed with keys made for a test, so it can be built and checked, and never goes out"))
+        bad += release.place_faults(read, version, release.parse_data(read(release.data_path(version)), version)["api"])
     newest = release.newest(tree.files)
     if newest != version and release.data_path(version) in tree.files:
         bad.append((release.data_path(newest), f"a data file for a later release: this commit is {newest}'s, and its places are checked for that one"))
@@ -162,6 +162,9 @@ def plan(pipe, a):
             data = release.parse_data(reader(l.tree)(release.data_path(version)) or "", version)
         except PipeError:
             data = {"accept": [], "hold": "", "sign_off": []}
+        if data.get("test_keys"):
+            faults.append((release.data_path(version), MADE_FOR_A_TEST))
+            print(f"FAULT    {release.data_path(version)}: {MADE_FOR_A_TEST}")
         if data.get("channels"):
             print(f"Kiln {version} for {', '.join(data['channels'])}, API {data['api']}: \"{data['headline']}\"")
         for x in data["accept"]:
@@ -289,6 +292,8 @@ def run(pipe, a):
                 raise PipeError(f"this commit has a data file for {newest} already, and its places are checked for that one: release {version} from a branch without it")
             built = built_from(l, version)
             data = release.parse_data(reader(l.tree)(release.data_path(version)) or "", version)
+            if data["test_keys"]:
+                raise PipeError(f"{release.data_path(version)}: {MADE_FOR_A_TEST}")
             with tempfile.TemporaryDirectory(prefix="pipe-known-") as scratch:
                 checked = known.find(l, built, pipe.Store(pipe.places()[0]), run_folders(pipe), scratch)
             pipe.say(f"these very files passed every check in {' and '.join(sorted({r['run'] for r in checked}))}")

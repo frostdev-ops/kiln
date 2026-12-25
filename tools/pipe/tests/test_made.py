@@ -215,6 +215,12 @@ class Made(MadeUp):
         self.data()
         self.pipe("run", "release", "--cores", "4", want=0)
 
+    def test_a_build_with_keys_made_for_a_test(self):
+        """`pipe run release` makes it; only `pipe run release:VERSION` does not take it (test_publish_rules)."""
+        self.data(more='[test_keys]\nauthenticode = "-----BEGIN CERTIFICATE-----"\nupdater = "x"\n')
+        self.commit()
+        self.pipe("run", "release", "--cores", "4", want=0)
+
     def test_a_place_with_another_version_stops_it_at_once(self):
         self.write("agent/skills/kiln-modding/references/setup.md", "nothing\n")
         self.commit()
