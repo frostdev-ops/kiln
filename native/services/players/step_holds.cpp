@@ -234,11 +234,13 @@ void on_fall(const gf::combat::fallDamageInfliction::tap_fallCheck::Event& ev) {
 
 // ---- root motion scale ----------------------------------------------------------------------------------------------
 // An animation that carries the body does it in the graph step, by its inputs' rootMotionConfig.scaleConfig: what the
-// game's RootMotionScaleModifierEvent sets. Two programs read that component (sigdb/programs), behind the last one that
-// writes it: the graph step, and the copy every client gets. They can run at the same time, so the held number is put
-// there right after the writer and the game's own goes back when both are done. Each step ends with the game's number in
-// place, in the server world and in a game's prediction of its own player alike, so the two agree about it, and a released
-// hold leaves nothing behind. The component has no change tracker (creatures/anim_state.cpp): nothing to mark.
+// game's RootMotionScaleModifierEvent sets. The step multiplies the animation's movement by it, along the character's own
+// axes, whenever `enabled` is set (docs/re/npc-internals.md 2.2). Two programs read that component (sigdb/programs),
+// behind the last one that writes it: the graph step, and the copy every client gets. They can run at the same time, so
+// the held number is put there right after the writer and the game's own goes back when both are done. Each step ends
+// with the game's number in place, in the server world and in a game's prediction of its own player alike, so the two
+// agree about it, and a released hold leaves nothing behind. The component has no change tracker
+// (creatures/anim_state.cpp): nothing to mark.
 struct Animation;
 struct Stage {
     const char* program;

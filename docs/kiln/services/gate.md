@@ -252,10 +252,12 @@ A character is moved by one of two things, and each has its hold:
 
 `rootMotionScale` is the number the game's own `RootMotionScaleModifierEvent` sets: without a hold it reads 1, or what the
 running animation asks for. A pin replaces that, a min or max keeps it within your bounds. The held number is there only
-while the game reads it, so a released hold leaves nothing behind. `y` is up and down, as with velocity. Whether `x` and `z`
-turn with the character or point along the world is still to be seen in the game: give both the same number to make a
-lunge longer or shorter whichever way it goes. The first hold of a session takes a step or two longer to start than
-later ones.
+while the game reads it, so a released hold leaves nothing behind.
+
+The two count along different axes. `velocity` goes along the world's: work out `x` and `z` from the way the character
+faces. `rootMotionScale` goes along the character's own: `z` is ahead and back, `x` sideways, `y` up and down, so a longer
+lunge is a bigger `z` whichever way it goes. (Read from the game's code, both the server's and the client's.) The first
+hold of a session takes a step or two longer to start than later ones.
 
 A lunge that works in both cases holds both:
 
@@ -268,9 +270,8 @@ Context.Tasks.Run("lunge", async ctx =>
     using GateHold x = Gate.Hold(CharacterState.Velocity.X, key, GateHoldKind.Pin, 12 * forward.X, cadence: GateCadence.Inline);
     using GateHold z = Gate.Hold(CharacterState.Velocity.Z, key, GateHoldKind.Pin, 12 * forward.Z, cadence: GateCadence.Inline);
 
-    // an attack's animation carries the body, and the velocity hold does nothing then: the animation goes twice as far
-    using GateHold farX = Gate.Hold(CharacterState.RootMotionScale.X, key, GateHoldKind.Pin, 2, cadence: GateCadence.Inline);
-    using GateHold farZ = Gate.Hold(CharacterState.RootMotionScale.Z, key, GateHoldKind.Pin, 2, cadence: GateCadence.Inline);
+    // an attack's animation carries the body, and the velocity hold does nothing then: it goes twice as far ahead
+    using GateHold ahead = Gate.Hold(CharacterState.RootMotionScale.Z, key, GateHoldKind.Pin, 2, cadence: GateCadence.Inline);
 
     await Task.Delay(TimeSpan.FromMilliseconds(250), ctx.Cancellation);
 });   // the holds end with the task's block: the game's own numbers again
