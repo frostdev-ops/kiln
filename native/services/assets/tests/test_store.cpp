@@ -1597,6 +1597,65 @@ void streamed_sounds(KilnOwner manifest) {
 }  // namespace
 #endif
 
+#ifdef KILN_ASSETS_HOOK_HANDLES
+// hooks.cpp's two lookups by handle (on_data_before, on_key_of_before; cut out by run.sh) over this store, with the SDK's
+// events reduced to what they use. Another loader further down the chain numbers resources of its own: Enshwick's served
+// handles have the top bit set.
+namespace hooked {
+namespace gf::assets {
+namespace resourceData { struct BeforeEvent { void* out; uint32_t handle; bool answered = false; void cancel(void*) { answered = true; } }; }
+namespace resourceKeyOf { struct BeforeEvent { void* out; uint32_t handle; bool answered = false; void cancel(void*) { answered = true; } }; }
+}  // namespace gf::assets
+thread_local bool tl_bypass_data = false, tl_bypass_key_of = false;
+#include "hook_handles.inc"
+
+// What Kiln answers for a handle: nothing (the next one in the chain does), its bytes, or "not available".
+std::string served_as(uint32_t handle) {
+    DataSpan d{reinterpret_cast<const uint8_t*>("?"), 1, 0};
+    gf::assets::resourceData::BeforeEvent ev{&d, handle};
+    on_data_before(ev);
+    if (!ev.answered) return "passed on";
+    return d.data ? std::string(reinterpret_cast<const char*>(d.data), d.size) : "not available";
+}
+bool answers_key_of(uint32_t handle) {
+    KeyOfResult r{};
+    gf::assets::resourceKeyOf::BeforeEvent ev{&r, handle};
+    on_key_of_before(ev);
+    return ev.answered;
+}
+
+void other_loaders_handles(uint32_t type) {
+    const KilnOwner mod = 401;  // an owner no earlier section touched
+    constexpr uint32_t kTheirs = 0x80000001u;  // Enshwick's first served handle
+    const Key ours = key("55555555-6666-7777-8888-999999999999", type), theirs = key("66666666-7777-8888-9999-aaaaaaaaaaaa", type);
+    const auto handle_of = [](const Key& k) {
+        ReadGuard g;
+        const Served* sv = g_res.load()->key(k);
+        return sv ? sv->handle : 0u;
+    };
+    const KilnResult made = put(mod, ours, "KILN-NEW", KILN_ASSET_PUT_NEW);
+    check(made == KILN_OK, "other loaders: Kiln serves a new resource (result " + std::to_string(made) + ")");
+    const uint32_t own = handle_of(ours);
+    check(own >= kSynthBase && served_as(own) == "KILN-NEW" && answers_key_of(own), "other loaders: Kiln answers for its own handle");
+    check(served_as(kTheirs) == "passed on", "other loaders: the data of their handle is theirs to answer, not \"not available\"");
+    check(!answers_key_of(kTheirs), "other loaders: the key of their handle is theirs to answer");
+    check(served_as(own + 1000) == "passed on" && !answers_key_of(own + 1000), "other loaders: a handle Kiln never gave out is not Kiln's");
+
+    // A mod overrides a resource the other loader serves: Kiln answers that handle with the mod's bytes while it does.
+    g_game[theirs] = {kTheirs, "THEIRS"};
+    const KilnResult over = put(mod, theirs, "KILN-OVER", KILN_ASSET_PUT_OVERRIDE);
+    check(over == KILN_OK, "other loaders: an override of their resource (result " + std::to_string(over) + ")");
+    check(served_as(kTheirs) == "KILN-OVER", "other loaders: their handle serves the override");
+    check(!answers_key_of(kTheirs), "other loaders: the key of an overridden handle stays theirs");
+    check(remove(mod, theirs) == KILN_OK && served_as(kTheirs) == "passed on", "other loaders: without the override, theirs again");
+
+    check(remove(mod, ours) == KILN_OK && served_as(own) == "not available" && answers_key_of(own),
+          "other loaders: a handle of Kiln's whose resource is gone is still Kiln's to refuse");
+    g_game.erase(theirs);
+}
+}  // namespace hooked
+#endif
+
 int main(int argc, char** argv) {
     KilnApi api{};
     api.log = log_line;
@@ -1990,6 +2049,10 @@ int main(int argc, char** argv) {
     std::puts("-- 18: skipped puts");
     skipped_puts();
     own_puts();
+#ifdef KILN_ASSETS_HOOK_HANDLES
+    std::puts("-- 19: handles of other loaders");
+    hooked::other_loaders_handles(other_type);
+#endif
 
     // mel-1211b: the store's side of the I/O ring decision. Every blob registration tells the decision its mod; Kiln's own
     // icons are not counted; and with Kiln's container out of the game's queue (the game kept its own file loading) the UI

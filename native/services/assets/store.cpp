@@ -48,6 +48,7 @@ bool g_client = false;
 std::atomic<const ResView*> g_res{nullptr};
 std::atomic<uint8_t> g_res_hook_mask{0};
 std::atomic<uint32_t> g_res_vanilla_overrides{0};
+std::atomic<uint32_t> g_res_synth_end{kSynthBase};
 std::atomic<uint64_t> g_res_new_type_bloom{0};
 std::atomic<const ContentSnap*> g_content{nullptr};
 std::atomic<uint64_t> g_content_gen{0};
@@ -675,6 +676,7 @@ void bind_item_locked(ResItem& it, uintptr_t S, GameVfx& game, std::vector<Resou
         }
         it.is_new = true;
         it.handle = kSynthBase + g_next_synth++;
+        g_res_synth_end.store(it.handle + 1, std::memory_order_release);  // before the snapshot that holds it is published
     }
     it.bound = true;
 }

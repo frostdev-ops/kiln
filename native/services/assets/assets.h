@@ -386,6 +386,10 @@ extern std::atomic<uint16_t> g_container_index;  // Kiln's container index (the 
 extern std::wstring g_container_path;
 
 constexpr uint32_t kSynthBase = 0x70000000u;
+// One past the newest synthetic handle Kiln has given out (kSynthBase: none). Kiln answers lookups only for those: another
+// loader further down the chain numbers resources of its own (Enshwick's served handles have the top bit set).
+extern std::atomic<uint32_t> g_res_synth_end;
+inline bool own_synth(uint32_t h) { return h >= kSynthBase && h < g_res_synth_end.load(std::memory_order_acquire); }
 
 // The player's animation graph, reserved for kiln.playeranim (KILN_ASSET_PUT_PIN in kiln_assets.h): store.cpp refuses every other put.
 constexpr uint32_t kPlayerGraphType = 0xa345050eu;  // keen::anim_graph::runtime_graph::AnimationGraphResource2_0
