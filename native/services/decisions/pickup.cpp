@@ -128,14 +128,12 @@ struct SamplePorts {
         if (!range || size < kRangeReceiver + 4) return false;
         *receiver = *reinterpret_cast<const uint32_t*>(range + kRangeReceiver);
         const auto* rec = static_cast<const uint8_t*>(w->component(drop, g_item_hash, &size));
-        auto tpl = [drop](uint32_t* n) -> const uint8_t* {
-            const uintptr_t world = host::api()->server_world();
+        // kiln.world's read, not the game's own: that one can hand out a pointer that leads nowhere (docs/re/world.md
+        // "Template values")
+        auto tpl = [w, drop](uint32_t* n) -> const uint8_t* {
             *n = 0;
-            if (!world) return nullptr;
-            const auto res = gf::world::getTemplateComponent::call(host::owner(), reinterpret_cast<void*>(world), g_tpl_hash, drop);
-            if (!res.ok() || !res.value) return nullptr;
-            *n = g_drop.template_size;
-            return static_cast<const uint8_t*>(res.value);
+            if (w->header.size < offsetof(KilnWorldApi, template_component) + sizeof(void*) || !w->template_component) return nullptr;
+            return static_cast<const uint8_t*>(w->template_component(drop, g_tpl_hash, n));
         };
         return pickup::sample_item(g_drop, rec, size, tpl, item, amount);
     }
