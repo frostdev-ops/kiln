@@ -706,6 +706,7 @@ test("Body size: the height and width tiles write Shape, the factors they don't 
   await expect(page.getByRole("heading", { name: "Width", exact: true })).toBeVisible();
   await expect(page.getByText("Players see the width with Kiln 0.2.0-dev.33.34 or newer; older ones see the height only. The preview here doesn't draw it.")).toBeVisible();
   await expect(sizeTile(page, "width", true)).toHaveText("115%");
+  await page.screenshot({ path: "test-results/editor-size.png" });
   await save(page).click();
   await expect(save(page)).toBeDisabled();
   const look = (await sidecarOf(page, "character1.ksd")).mods["kiln-looks"].look;
