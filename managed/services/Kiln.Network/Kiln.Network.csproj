@@ -40,5 +40,9 @@
     <InternalsVisibleTo Include="Kiln.Blocks.Tests" />
     <!-- kiln:commands (Kiln.Chat's command index) over the engine's loopback: a dedicated server's players, an older server -->
     <InternalsVisibleTo Include="Kiln.Api.Tests" />
+    <!-- TransportPadding: these channels read their own binary messages -->
+    <InternalsVisibleTo Include="Kiln.Chat" />
+    <InternalsVisibleTo Include="Kiln.Pets" />
+    <InternalsVisibleTo Include="Kiln.Taming" />
   </ItemGroup>
 </Project>

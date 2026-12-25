@@ -237,6 +237,29 @@ public sealed class StatusVfxTests
         Assert.Throws<NetFormatException>(() => Read([255, 255]));
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(3)]
+    public void The_transport_s_padding_does_not_change_a_snapshot(int rows)
+    {
+        // kiln#448: 2 + 52 * rows bytes is never a multiple of 4, so the game's transport padded every one-frame snapshot
+        // and a joined player's game refused them all, the empty one too
+        var entries = Enumerable.Range(1, rows).Select(i =>
+            new StatusAuras.Entry(new StatusAuras.Key(new EntityId((uint)i), Guid.NewGuid(), i), new WorldPosition(i, 2, 3))).ToArray();
+        var w = new NetWriter();
+        StatusAuras.Encode(new(entries), w);
+        var bytes = w.ToArray();
+        static StatusAuras.Entry[] Read(byte[] body)
+        {
+            var r = new NetReader(body);
+            return StatusAuras.Decode(ref r).Entries;
+        }
+        for (var zeros = 0; zeros <= 3; zeros++) Assert.Equal(entries, Read([.. bytes, .. new byte[zeros]]));
+        Assert.Throws<NetFormatException>(() => Read([.. bytes, 1]));
+        Assert.Throws<NetFormatException>(() => Read([.. bytes, 0, 0, 0, 0]));
+    }
+
     [Fact]
     public void One_failed_attachment_cannot_block_other_holders_or_cleanup()
     {

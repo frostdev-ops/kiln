@@ -99,7 +99,8 @@ class Kfc(archive.Kfc):
             if not z.eof or z.unused_data:
                 raise ValueError("boot archive zstd frame exceeds its output budget or is incomplete")
         elif archive._zstandard is not None:  # pragma: no cover: older Python with the optional package
-            with archive._zstandard.ZstdDecompressor(max_window_size=8192).stream_reader(io.BytesIO(data), read_across_frames=True) as z:
+            # bytes, not KiB (the package's own text says KiB): the game's frames ask for 4 MiB; 1 << 23 is window_log_max 23 above
+            with archive._zstandard.ZstdDecompressor(max_window_size=1 << 23).stream_reader(io.BytesIO(data), read_across_frames=True) as z:
                 out = z.read(size + 1)
         else:  # system libzstd: use a fixed destination, never the frame's claimed output size
             import ctypes

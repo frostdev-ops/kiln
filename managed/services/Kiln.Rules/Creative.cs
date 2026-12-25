@@ -399,6 +399,8 @@ public static partial class Creative
         var player = c.Get<Player>("player").Entity;
         var item = c.Get<ItemInfo>("item");
         if (!Creative.IsOn(player)) c.Fail($"{NameOf(player)} is not in creative mode (/creative on {NameOf(player)}).");
+        // whatever is refused without asking the game fails the command: after "Giving…" the one who ran it hears no more
+        if (CreativeTools.GiveRefusal(player, item.Id, count, level, null, upgrades: 0, gemSlot: false, out _) is { } why) c.Fail(why);
         _ = GiveAndTell(player, item.Id, count, level);
         c.Reply($"Giving {count} x {item.Label} to {NameOf(player)}...");
     }
@@ -406,6 +408,7 @@ public static partial class Creative
     private static async Task GiveAndTell(EntityId player, ItemId item, int count, int? level)
     {
         var session = CreativeNet.Session;
+        var name = NameOf(player);  // the continuation may run off the tick thread
         CreativeResult r;
         try
         {
@@ -415,6 +418,9 @@ public static partial class Creative
         {
             r = new CreativeResult(false, false, e.Message);
         }
+        // a refusal that comes after the reply must stand somewhere: the chat line below is lost without a chat or when the
+        // world closes first
+        if (!r.Ok) RulesRuntime.Log(LogLevel.Warn, $"creative: /creative give {count} x {item} for {name} gave nothing: {r.Message}");
         CreativeNet.Post(() => Tell(player, r.Message), session);
     }
 
