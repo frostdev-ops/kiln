@@ -1,5 +1,5 @@
 # The runtime's own Windows files, as their paths in the runtime zip. A release signs these and no other (pipeline/run/sign.py runtime).
-# A new DLL or program in the runtime gets its line here; pipeline/run/runtime-split.py says which one is missing. kiln/dotnet/ has Microsoft's signatures.
+# A new DLL or program in the runtime gets its line here; pipeline/run/release-stage.py says which one is missing. kiln/dotnet/ has Microsoft's signatures.
 dinput8.dll
 kiln/host/Kiln.Abilities.dll
 kiln/host/Kiln.Api.dll

@@ -210,16 +210,16 @@ class Sign(unittest.TestCase):
         self.assertGreater(len(names), 100)
         self.assertEqual(sorted(set(names)), names)
         self.assertFalse([x for x in names if x.startswith("kiln/dotnet/") or not x.endswith((".dll", ".exe"))])
-        self.dep({f"runtime-split/unsigned/core/{n}": pe(n.encode()) for n in names[:20]})
+        self.dep({f"release-stage/unsigned/core/{n}": pe(n.encode()) for n in names[:20]})
         self.good("runtime")
         self.assertIn(b"made-up signature", self.read(f"out/signed/core/{names[0]}"))
 
     def test_runtime_with_a_new_file(self):
-        self.dep({"runtime-split/unsigned/core/dinput8.dll": pe(b"a"), "runtime-split/unsigned/core/kiln/core/new.dll": pe(b"b")})
+        self.dep({"release-stage/unsigned/core/dinput8.dll": pe(b"a"), "release-stage/unsigned/core/kiln/core/new.dll": pe(b"b")})
         self.refused("runtime", r"kiln/core/new\.dll: not on the list of files a release signs\n.*signed-names\.txt")
 
     def test_runtime_file_in_two_components(self):
-        self.dep({f"runtime-split/unsigned/{c}/dinput8.dll": pe(c.encode()) for c in ("core", "other")})
+        self.dep({f"release-stage/unsigned/{c}/dinput8.dll": pe(c.encode()) for c in ("core", "other")})
         self.refused("runtime", r"dinput8\.dll: signed 1 time\(s\) in this run already")
 
     def test_library_check(self):
@@ -238,33 +238,33 @@ class Sign(unittest.TestCase):
                 m.size = len(data)
                 t.addfile(m, io.BytesIO(data))
         self.dep({"fetch-pack-tools/files.tar": tar.getvalue()})
-        u = "setup-files/unsigned"
-        self.dep({**{f"{u}/{k}/kiln-launcher.exe": pe(k.encode()) for k in ("direct", "nexus")},
-                  **{f"{u}/{k}/uninstall.exe": pe(b"Nullsoft " + k.encode()) for k in ("direct", "nexus")},
-                  f"{u}/plugins/System.dll": pe(b"system"), f"{u}/plugins/additional/nsis_tauri_utils.dll": pe(b"utils"),
-                  f"{u}/python/python.exe": pe(b"python"), f"{u}/python/x.dll": pe(b"x dll")})
+        self.dep({**{f"setup-programs/unsigned/{k}/kiln-launcher.exe": pe(k.encode()) for k in ("direct", "nexus")},
+                  **{f"setup-uninstallers/unsigned/{k}/uninstall.exe": pe(b"Nullsoft " + k.encode()) for k in ("direct", "nexus")},
+                  "setup-parts/unsigned/plugins/System.dll": pe(b"system"), "setup-parts/unsigned/plugins/additional/nsis_tauri_utils.dll": pe(b"utils"),
+                  "setup-parts/unsigned/python/python.exe": pe(b"python"), "setup-parts/unsigned/python/x.dll": pe(b"x dll")})
 
     def test_setup_files(self):
         self.setup_files()
-        self.good("setup-files")
-        self.assertEqual(8, len(self.read("out/signed.jsonl").splitlines()))
-        self.assertEqual(1, len(self.batches()))
+        self.good("setup-parts")
+        self.good("setup-files", out="files")
+        self.assertEqual([4, 4], [len(self.read(f"{o}/signed.jsonl").splitlines()) for o in ("out", "files")])
+        self.assertEqual(2, len(self.batches()))
 
     def test_a_test_build_has_no_nexus_launcher(self):
         self.setup_files()
-        for name in ("kiln-launcher", "uninstall"):
-            os.remove(f"{self.t}/dep/setup-files/unsigned/nexus/{name}.exe")
+        for name in ("setup-programs/unsigned/nexus/kiln-launcher.exe", "setup-uninstallers/unsigned/nexus/uninstall.exe"):
+            os.remove(f"{self.t}/dep/{name}")
         self.good("setup-files")
-        self.assertEqual(6, len(self.read("out/signed.jsonl").splitlines()))
+        self.assertEqual(2, len(self.read("out/signed.jsonl").splitlines()))
 
     def test_somebody_elses_file_that_is_not_theirs(self):
         self.setup_files()
-        self.dep({"setup-files/unsigned/python/python.exe": pe(b"python, and more")})
-        self.refused("setup-files", r"python\.exe: not the file this PC has under that name")
+        self.dep({"setup-parts/unsigned/python/python.exe": pe(b"python, and more")})
+        self.refused("setup-parts", r"python\.exe: not the file this PC has under that name")
 
     def test_an_uninstaller_that_is_none(self):
         self.setup_files()
-        self.dep({"setup-files/unsigned/direct/uninstall.exe": pe(b"something")})
+        self.dep({"setup-uninstallers/unsigned/direct/uninstall.exe": pe(b"something")})
         self.refused("setup-files", "makensisDirect: not an NSIS program")
 
     # ---- what must stop it

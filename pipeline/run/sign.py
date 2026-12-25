@@ -42,14 +42,14 @@ FILES = {
     "cook-helper": [("cook-helper/cook-helpers/kiln-soundcook.exe", f"{WORK}/cook-helpers/kiln-soundcook.exe", "cook-helpers/kiln-soundcook.exe")],
     "programs": [("rust-stamped-windows-signed/cli/kilnctl.exe", f"{WORK}/win-bin/kilnctl.exe", "release/runtime/kilnctl.exe"),
                  ("rust-stamped-windows-signed/cli/kiln.exe", f"{WORK}/win-bin/kiln.exe", "release/sdk/kiln.exe")],
-    "runtime": [("runtime-split/unsigned", f"{WORK}/stage", "signed")],
+    "runtime": [("release-stage/unsigned", f"{WORK}/stage", "signed")],
     "library-check": [("library-check/unsigned", f"{OUT}/sdk/library-check", "signed")],
-    "setup-files": [("setup-files/unsigned/direct/kiln-launcher.exe", f"{CARGO}/kiln-launcher.exe", "signed/direct/kiln-launcher.exe"),
-                    ("setup-files/unsigned/nexus/kiln-launcher.exe", f"{CARGO}/kiln-launcher.exe", "signed/nexus/kiln-launcher.exe"),
-                    ("setup-files/unsigned/direct/uninstall.exe", "/tmp/makensisDirect", "signed/direct/uninstall.exe"),
-                    ("setup-files/unsigned/nexus/uninstall.exe", "/tmp/makensisNexusM", "signed/nexus/uninstall.exe"),
-                    ("setup-files/unsigned/plugins", PLUGINS, "signed/plugins"),
-                    ("setup-files/unsigned/python", PYTHON, "signed/python")],
+    "setup-parts": [("setup-parts/unsigned/plugins", PLUGINS, "signed/plugins"),
+                    ("setup-parts/unsigned/python", PYTHON, "signed/python")],
+    "setup-files": [("setup-programs/unsigned/direct/kiln-launcher.exe", f"{CARGO}/kiln-launcher.exe", "signed/direct/kiln-launcher.exe"),
+                    ("setup-programs/unsigned/nexus/kiln-launcher.exe", f"{CARGO}/kiln-launcher.exe", "signed/nexus/kiln-launcher.exe"),
+                    ("setup-uninstallers/unsigned/direct/uninstall.exe", "/tmp/makensisDirect", "signed/direct/uninstall.exe"),
+                    ("setup-uninstallers/unsigned/nexus/uninstall.exe", "/tmp/makensisNexusM", "signed/nexus/uninstall.exe")],
     "setups": [("setup-direct/setup.exe", f"{CARGO}/bundle/nsis/Kiln Launcher_{{V}}_x64-setup.exe", "release/windows/kiln-launcher_{V}_x64-setup.exe"),
                ("setup-nexus/setup.exe", f"{CARGO}/bundle/nsis/Kiln Launcher_{{V}}_x64-setup.exe", "release/nexus/windows/kiln-launcher_{V}_x64-setup.exe")],
 }
@@ -113,7 +113,7 @@ def others():
 
 def policy(kind, version):
     names = [x for x in read(NAMES).decode().split("\n") if x and not x.startswith("#")] if kind == "runtime" else []
-    return relay.Policy(WORK, OUT, version, names, others() if kind == "setup-files" else ())
+    return relay.Policy(WORK, OUT, version, names, others() if kind == "setup-parts" else ())
 
 
 def asked(kind, version):
