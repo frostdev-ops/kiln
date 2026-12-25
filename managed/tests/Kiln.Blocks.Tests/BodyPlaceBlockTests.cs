@@ -62,6 +62,47 @@ public sealed class BodyPlaceBlockTests : IDisposable
 
     private static string[] Strings(JsonNode? node) => node!.AsArray().Select(n => (string)n!).ToArray();
 
+    // ---- kiln:bodyPlaces ----
+
+    [Fact]
+    public void The_registry_gets_the_mods_places_and_how_many_parts_go_there()
+    {
+        var prior = BodyPlaceRegistry.Give;
+        var given = new List<string>();
+        string? refuse = "no declared registry here, not here";
+        BodyPlaceRegistry.ResetForTests();
+        BodyPlaceRegistry.Give = (_, entries) =>
+        {
+            if (refuse is { } why) return why;
+            given.Add(entries.ToJsonString());
+            return null;
+        };
+        try
+        {
+            BodyPlaceRegistry.Retry();   // no place of a mod's: the game's slots are the declaration's own
+            Assert.Empty(given);
+
+            var mod = Mod();
+            Compiler.Define(mod, "back", new BodyPlaceBlock { Name = "Back" });
+            Compiler.Define(mod, "pack", new BodyPartBlock { Name = "Pack", Place = "back", Look = Like });
+            BodyPlaceRegistry.Retry();   // not taken: the same places are given again later
+            refuse = null;
+            BodyPlaceRegistry.Retry();
+            Assert.Equal($$$"""{"{{{ModId}}}:back":{"game":false,"parts":1}}""", Assert.Single(given));
+            BodyPlaceRegistry.Retry();
+            Assert.Single(given);
+
+            mod.Reset();
+            BodyPlaceRegistry.Retry();
+            Assert.Equal("{}", given[^1]);
+        }
+        finally
+        {
+            BodyPlaceRegistry.Give = prior;
+            BodyPlaceRegistry.ResetForTests();
+        }
+    }
+
     // ---- where a part goes ----
 
     [Theory]
