@@ -94,15 +94,6 @@ void* component(KilnEntity e, uint32_t hash, uint32_t* size) {
     return it->second.dyn;
 }
 
-bool seh_template_component(uintptr_t w, uint32_t hash, uint32_t entity, void** out) {
-    *out = nullptr;
-    if (!w || hash != H::EntityTagContainer) return false;
-    auto it = g_etc.find(entity);
-    if (it == g_etc.end()) return false;
-    *out = it->second.bytes;
-    return true;
-}
-
 bool seh_read(const void* p, void* out, size_t n) {
     if (!p) return false;
     std::memcpy(out, p, n);
@@ -209,6 +200,15 @@ int checks = 0, failures = 0;
 
 uint32_t g_program_state = KILN_PROGRAM_ACTIVE;
 uint32_t g_noise_state = KILN_PROGRAM_ACTIVE;
+const void* KILN_CALL fake_template_component(KilnEntity entity, uint32_t hash, uint32_t* size) {
+    if (size) *size = 0;
+    if (hash != H::EntityTagContainer) return nullptr;
+    auto it = g_etc.find(entity);
+    if (it == g_etc.end()) return nullptr;
+    if (size) *size = sizeof it->second.bytes;
+    return it->second.bytes;
+}
+
 KilnResult KILN_CALL fake_program_info(KilnHandle h, KilnWorldProgramInfo* out) {
     out->state = (h == g_noise_prog) ? g_noise_state : g_program_state;
     return KILN_OK;
@@ -529,6 +529,7 @@ int main() {
     static KilnWorldApi world_api{};
     world_api.header = {sizeof world_api, KILN_WORLD_VERSION};
     world_api.program_info = &fake_program_info;
+    world_api.template_component = &fake_template_component;
     W = &world_api;
     g_cmd_prog = 1;
     g_cmd_ok = true;

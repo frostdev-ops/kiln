@@ -226,7 +226,11 @@ references (configs, `ApplyBuffEvent.buffTypeOverride`, `onTimeout.followUp`).
   `+0x1c` reads). The BuffRegistry loader (0x924380) resolves the BuffTypeCollectionResource (type 0x1be67cef) through
   the resource service.
 - Kiln's mirror: the records copied to Kiln's memory near the collection (8 self-relative offsets per 184-byte record
-  rebased), clone records appended, a new header + map (same bucket count while the load stays under 3/4), the
+  rebased; they are the BlobArrays `impactValues.simple` / `.scaled`, `uiValues`, `onCreate`, `whileApplied` and
+  `vfxResourceReferences.meshes` / `.models` / `.jointCollections`), clone records appended (since 0.2.0-dev.33.33 with copies of
+  those lists; nothing below them holds a list or a string, the variants in `impactValues` are plain configs **[refl]**. Server
+  27410843, 278 buffs: 493 simple configs, none scaled, 275 tooltip rows, 39 onCreate, 171 whileApplied, 3 joint collections; the
+  copies of one buff's lists take 323 bytes on average, 2,912 in 24 blocks at most, none for 59 **[data]**), a new header + map (same bucket count while the load stays under 3/4), the
   registry's +0x20 swapped (InterlockedExchange; the slot is found as the qword holding the collection and checked
   against the sigdb constant). **[rt]** "Kiln's copy of the buff collection at … (274 game buffs, room for 256
   clones; 8 self-relative offsets per 184-byte record; the game's collection …, 512 map buckets)"; "the server world's

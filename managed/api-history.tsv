@@ -23425,6 +23425,7 @@ managed	Kiln.Creatures	Kiln.StateCondition.WantsToLand = 24 -> Kiln.StateConditi
 managed	Kiln.Creatures	Kiln.StateCondition.WantsToSleep = 27 -> Kiln.StateCondition	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Creatures	Kiln.StateCondition.WasHookshotTargetRecently = 20 -> Kiln.StateCondition	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Creatures	Kiln.Villager	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Creatures	Kiln.Villager.AnimationGraph.get -> Kiln.AnimationGraphInfo?	0.2.0-dev.33.33	0.2.78
 managed	Kiln.Creatures	Kiln.Villager.Entity.get -> Kiln.EntityId	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Creatures	Kiln.Villager.Follow(Kiln.EntityId target, double distance = 4, double catchUp = 40) -> void	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Creatures	Kiln.Villager.FollowWith(Kiln.EntityId target, Kiln.VillagerFollowOptions! options) -> void	0.2.0-dev.32	0.2.33
@@ -31994,6 +31995,25 @@ managed	Kiln.PlayerAnim	Kiln.ActorScreenGraph.Value.get -> float?	0.2.0-dev.33.2
 managed	Kiln.PlayerAnim	Kiln.ActorScreenGraph.Value.init -> void	0.2.0-dev.33.28	0.2.74
 managed	Kiln.PlayerAnim	Kiln.ActorScreenGraph.Waiting.get -> bool	0.2.0-dev.33.28	0.2.74
 managed	Kiln.PlayerAnim	Kiln.ActorScreenGraph.Waiting.init -> void	0.2.0-dev.33.28	0.2.74
+managed	Kiln.PlayerAnim	Kiln.AnimationGraphInfo	0.2.0-dev.33.33	0.2.78
+managed	Kiln.PlayerAnim	Kiln.AnimationGraphInfo.<Clone>$() -> Kiln.AnimationGraphInfo!	0.2.0-dev.33.33	0.2.78
+managed	Kiln.PlayerAnim	Kiln.AnimationGraphInfo.AnimationGraphInfo(System.Guid Graph, Kiln.AnimationGraphSource Source, string! Mod, string! Hash) -> void	0.2.0-dev.33.33	0.2.78
+managed	Kiln.PlayerAnim	Kiln.AnimationGraphInfo.Deconstruct(out System.Guid Graph, out Kiln.AnimationGraphSource Source, out string! Mod, out string! Hash) -> void	0.2.0-dev.33.33	0.2.78
+managed	Kiln.PlayerAnim	Kiln.AnimationGraphInfo.DisplayName.get -> string!	0.2.0-dev.33.33	0.2.78
+managed	Kiln.PlayerAnim	Kiln.AnimationGraphInfo.Enters(uint stateId) -> bool	0.2.0-dev.33.33	0.2.78
+managed	Kiln.PlayerAnim	Kiln.AnimationGraphInfo.Equals(Kiln.AnimationGraphInfo? other) -> bool	0.2.0-dev.33.33	0.2.78
+managed	Kiln.PlayerAnim	Kiln.AnimationGraphInfo.Graph.get -> System.Guid	0.2.0-dev.33.33	0.2.78
+managed	Kiln.PlayerAnim	Kiln.AnimationGraphInfo.Graph.init -> void	0.2.0-dev.33.33	0.2.78
+managed	Kiln.PlayerAnim	Kiln.AnimationGraphInfo.Hash.get -> string!	0.2.0-dev.33.33	0.2.78
+managed	Kiln.PlayerAnim	Kiln.AnimationGraphInfo.Hash.init -> void	0.2.0-dev.33.33	0.2.78
+managed	Kiln.PlayerAnim	Kiln.AnimationGraphInfo.Mod.get -> string!	0.2.0-dev.33.33	0.2.78
+managed	Kiln.PlayerAnim	Kiln.AnimationGraphInfo.Mod.init -> void	0.2.0-dev.33.33	0.2.78
+managed	Kiln.PlayerAnim	Kiln.AnimationGraphInfo.Source.get -> Kiln.AnimationGraphSource	0.2.0-dev.33.33	0.2.78
+managed	Kiln.PlayerAnim	Kiln.AnimationGraphInfo.Source.init -> void	0.2.0-dev.33.33	0.2.78
+managed	Kiln.PlayerAnim	Kiln.AnimationGraphSource	0.2.0-dev.33.33	0.2.78
+managed	Kiln.PlayerAnim	Kiln.AnimationGraphSource.Game = 0 -> Kiln.AnimationGraphSource	0.2.0-dev.33.33	0.2.78
+managed	Kiln.PlayerAnim	Kiln.AnimationGraphSource.Kiln = 1 -> Kiln.AnimationGraphSource	0.2.0-dev.33.33	0.2.78
+managed	Kiln.PlayerAnim	Kiln.AnimationGraphSource.Mod = 2 -> Kiln.AnimationGraphSource	0.2.0-dev.33.33	0.2.78
 managed	Kiln.PlayerAnim	Kiln.AnimationLease	0.2.0-dev.33	0.2.58
 managed	Kiln.PlayerAnim	Kiln.AnimationLease.Reason.get -> string?	0.2.0-dev.33.28	0.2.74
 managed	Kiln.PlayerAnim	Kiln.AnimationLease.Status.get -> Kiln.AnimationPlaybackStatus	0.2.0-dev.33	0.2.58
@@ -32088,6 +32108,8 @@ managed	Kiln.PlayerAnim	Kiln.PlayerAnimPose.Sync.get -> bool	0.2.0-dev.33.31	0.2
 managed	Kiln.PlayerAnim	Kiln.PlayerAnimPose.Sync.init -> void	0.2.0-dev.33.31	0.2.77
 managed	Kiln.PlayerAnim	Kiln.PlayerAnimPose.Timed.get -> bool	0.2.0-dev.33.28	0.2.74
 managed	Kiln.PlayerAnim	Kiln.PlayerAnimPose.Timed.init -> void	0.2.0-dev.33.28	0.2.74
+managed	Kiln.PlayerAnim	Kiln.PlayerAnimPose.Villagers.get -> bool	0.2.0-dev.33.33	0.2.78
+managed	Kiln.PlayerAnim	Kiln.PlayerAnimPose.Villagers.init -> void	0.2.0-dev.33.33	0.2.78
 managed	Kiln.PlayerAnim	Kiln.PlayerAnimState	0.2.0-dev.26	0.2.1
 managed	Kiln.PlayerAnim	Kiln.PlayerAnimState.<Clone>$() -> Kiln.PlayerAnimState!	0.2.0-dev.26	0.2.1
 managed	Kiln.PlayerAnim	Kiln.PlayerAnimState.BlendIn.get -> float?	0.2.0-dev.26	0.2.1
@@ -32105,6 +32127,8 @@ managed	Kiln.PlayerAnim	Kiln.PlayerAnimState.Name.init -> void	0.2.0-dev.26	0.2.
 managed	Kiln.PlayerAnim	Kiln.PlayerAnimState.PlayerAnimState(string! Name, string! Clip, string! Like) -> void	0.2.0-dev.26	0.2.1
 managed	Kiln.PlayerAnim	Kiln.PlayerAnimState.Speed.get -> float?	0.2.0-dev.26	0.2.1
 managed	Kiln.PlayerAnim	Kiln.PlayerAnimState.Speed.init -> void	0.2.0-dev.26	0.2.1
+managed	Kiln.PlayerAnim	Kiln.PlayerAnimState.Villagers.get -> bool	0.2.0-dev.33.33	0.2.78
+managed	Kiln.PlayerAnim	Kiln.PlayerAnimState.Villagers.init -> void	0.2.0-dev.33.33	0.2.78
 managed	Kiln.PlayerAnim	Kiln.PlayerAnimStateInfo	0.2.0-dev.26	0.2.1
 managed	Kiln.PlayerAnim	Kiln.PlayerAnimStateInfo.<Clone>$() -> Kiln.PlayerAnimStateInfo!	0.2.0-dev.26	0.2.1
 managed	Kiln.PlayerAnim	Kiln.PlayerAnimStateInfo.Deconstruct(out string! Mod, out string! Name, out System.Guid Guid, out uint Id, out Kiln.PlayerAnimStateKind Kind, out Kiln.PlayerAnimStateStatus Status, out string! Like, out string! Machine, out string! Reason) -> void	0.2.0-dev.26	0.2.1
@@ -32130,6 +32154,12 @@ managed	Kiln.PlayerAnim	Kiln.PlayerAnimStateInfo.Status.get -> Kiln.PlayerAnimSt
 managed	Kiln.PlayerAnim	Kiln.PlayerAnimStateInfo.Status.init -> void	0.2.0-dev.26	0.2.1
 managed	Kiln.PlayerAnim	Kiln.PlayerAnimStateInfo.Sync.get -> bool	0.2.0-dev.33.31	0.2.77
 managed	Kiln.PlayerAnim	Kiln.PlayerAnimStateInfo.Sync.init -> void	0.2.0-dev.33.31	0.2.77
+managed	Kiln.PlayerAnim	Kiln.PlayerAnimStateInfo.VillagerReason.get -> string!	0.2.0-dev.33.33	0.2.78
+managed	Kiln.PlayerAnim	Kiln.PlayerAnimStateInfo.VillagerReason.init -> void	0.2.0-dev.33.33	0.2.78
+managed	Kiln.PlayerAnim	Kiln.PlayerAnimStateInfo.VillagerStatus.get -> Kiln.PlayerAnimStateStatus?	0.2.0-dev.33.33	0.2.78
+managed	Kiln.PlayerAnim	Kiln.PlayerAnimStateInfo.VillagerStatus.init -> void	0.2.0-dev.33.33	0.2.78
+managed	Kiln.PlayerAnim	Kiln.PlayerAnimStateInfo.Villagers.get -> bool	0.2.0-dev.33.33	0.2.78
+managed	Kiln.PlayerAnim	Kiln.PlayerAnimStateInfo.Villagers.init -> void	0.2.0-dev.33.33	0.2.78
 managed	Kiln.PlayerAnim	Kiln.PlayerAnimStateKind	0.2.0-dev.26	0.2.1
 managed	Kiln.PlayerAnim	Kiln.PlayerAnimStateKind.Overlay = 1 -> Kiln.PlayerAnimStateKind	0.2.0-dev.26	0.2.1
 managed	Kiln.PlayerAnim	Kiln.PlayerAnimStateKind.Pose = 2 -> Kiln.PlayerAnimStateKind	0.2.0-dev.33	0.2.58
@@ -32141,6 +32171,9 @@ managed	Kiln.PlayerAnim	Kiln.PlayerAnimStateStatus.Refused = 1 -> Kiln.PlayerAni
 managed	Kiln.PlayerAnim	Kiln.PlayerAnimStateStatus.Unavailable = 3 -> Kiln.PlayerAnimStateStatus	0.2.0-dev.26	0.2.1
 managed	Kiln.PlayerAnim	Kiln.PlayerAnimStates	0.2.0-dev.26	0.2.1
 managed	Kiln.PlayerAnim	override Kiln.ActorScreenGraph.GetHashCode() -> int	0.2.0-dev.33.28	0.2.74
+managed	Kiln.PlayerAnim	override Kiln.AnimationGraphInfo.Equals(object? obj) -> bool	0.2.0-dev.33.33	0.2.78
+managed	Kiln.PlayerAnim	override Kiln.AnimationGraphInfo.GetHashCode() -> int	0.2.0-dev.33.33	0.2.78
+managed	Kiln.PlayerAnim	override Kiln.AnimationGraphInfo.ToString() -> string!	0.2.0-dev.33.33	0.2.78
 managed	Kiln.PlayerAnim	override Kiln.AnimationRequest.Equals(object? obj) -> bool	0.2.0-dev.33	0.2.58
 managed	Kiln.PlayerAnim	override Kiln.AnimationRequest.GetHashCode() -> int	0.2.0-dev.33	0.2.58
 managed	Kiln.PlayerAnim	override Kiln.AnimationRequest.ToString() -> string!	0.2.0-dev.33	0.2.58
@@ -32185,6 +32218,8 @@ managed	Kiln.PlayerAnim	static Kiln.ActorAnimations.ShowGraphInput(Kiln.EntityId
 managed	Kiln.PlayerAnim	static Kiln.ActorAnimations.StartOf(Kiln.AnimationLease! lease) -> Kiln.AnimationStart?	0.2.0-dev.33.28	0.2.74
 managed	Kiln.PlayerAnim	static Kiln.ActorScreenGraph.operator !=(Kiln.ActorScreenGraph left, Kiln.ActorScreenGraph right) -> bool	0.2.0-dev.33.28	0.2.74
 managed	Kiln.PlayerAnim	static Kiln.ActorScreenGraph.operator ==(Kiln.ActorScreenGraph left, Kiln.ActorScreenGraph right) -> bool	0.2.0-dev.33.28	0.2.74
+managed	Kiln.PlayerAnim	static Kiln.AnimationGraphInfo.operator !=(Kiln.AnimationGraphInfo? left, Kiln.AnimationGraphInfo? right) -> bool	0.2.0-dev.33.33	0.2.78
+managed	Kiln.PlayerAnim	static Kiln.AnimationGraphInfo.operator ==(Kiln.AnimationGraphInfo? left, Kiln.AnimationGraphInfo? right) -> bool	0.2.0-dev.33.33	0.2.78
 managed	Kiln.PlayerAnim	static Kiln.AnimationRequest.operator !=(Kiln.AnimationRequest? left, Kiln.AnimationRequest? right) -> bool	0.2.0-dev.33	0.2.58
 managed	Kiln.PlayerAnim	static Kiln.AnimationRequest.operator ==(Kiln.AnimationRequest? left, Kiln.AnimationRequest? right) -> bool	0.2.0-dev.33	0.2.58
 managed	Kiln.PlayerAnim	static Kiln.AnimationStart.Ago(System.TimeSpan played) -> Kiln.AnimationStart	0.2.0-dev.33.28	0.2.74
@@ -32205,6 +32240,7 @@ managed	Kiln.PlayerAnim	static Kiln.PlayerAnimState.operator ==(Kiln.PlayerAnimS
 managed	Kiln.PlayerAnim	static Kiln.PlayerAnimStateInfo.operator !=(Kiln.PlayerAnimStateInfo? left, Kiln.PlayerAnimStateInfo? right) -> bool	0.2.0-dev.26	0.2.1
 managed	Kiln.PlayerAnim	static Kiln.PlayerAnimStateInfo.operator ==(Kiln.PlayerAnimStateInfo? left, Kiln.PlayerAnimStateInfo? right) -> bool	0.2.0-dev.26	0.2.1
 managed	Kiln.PlayerAnim	static Kiln.PlayerAnimStates.All.get -> System.Collections.Generic.IReadOnlyList<Kiln.PlayerAnimStateInfo!>!	0.2.0-dev.26	0.2.1
+managed	Kiln.PlayerAnim	static Kiln.PlayerAnimStates.AnimationGraph(System.Guid graph) -> Kiln.AnimationGraphInfo?	0.2.0-dev.33.33	0.2.78
 managed	Kiln.PlayerAnim	static Kiln.PlayerAnimStates.Available.get -> bool	0.2.0-dev.26	0.2.1
 managed	Kiln.PlayerAnim	static Kiln.PlayerAnimStates.Define(Kiln.PlayerAnimState! state) -> Kiln.PlayerAnimDefineResult!	0.2.0-dev.26	0.2.1
 managed	Kiln.PlayerAnim	static Kiln.PlayerAnimStates.DefinePlayerPose(Kiln.BootContext! boot, Kiln.PlayerAnimPose! pose) -> Kiln.PlayerAnimDefineResult!	0.2.0-dev.33.28	0.2.74
@@ -32219,6 +32255,9 @@ managed	Kiln.PlayerAnim	static Kiln.PlayerAnimStates.PoseInputOf(Kiln.AnimationL
 managed	Kiln.PlayerAnim	static Kiln.PlayerAnimStates.RequestPose(Kiln.EntityId player, string! name, int priority = 0) -> Kiln.AnimationRequest!	0.2.0-dev.33	0.2.58
 managed	Kiln.PlayerAnim	static Kiln.PlayerAnimStates.RequestPoseFrom(Kiln.EntityId player, string! name, Kiln.AnimationStart start, int priority = 0) -> Kiln.AnimationRequest!	0.2.0-dev.33.28	0.2.74
 managed	Kiln.PlayerAnim	static Kiln.PlayerAnimStates.SetPoseInput(Kiln.AnimationLease! lease, string! input, float value) -> bool	0.2.0-dev.33.28	0.2.74
+managed	Kiln.PlayerAnim	static Kiln.PlayerAnimStates.VillagerEnters(uint stateId) -> bool	0.2.0-dev.33.33	0.2.78
+managed	Kiln.PlayerAnim	static Kiln.PlayerAnimStates.VillagerGraph.get -> Kiln.PlayerAnimGraphState	0.2.0-dev.33.33	0.2.78
+managed	Kiln.PlayerAnim	static Kiln.PlayerAnimStates.VillagerGraphHash.get -> string!	0.2.0-dev.33.33	0.2.78
 managed	Kiln.PlayerAnim	~override Kiln.ActorScreenGraph.Equals(object obj) -> bool	0.2.0-dev.33.28	0.2.74
 managed	Kiln.PlayerAnim	~override Kiln.ActorScreenGraph.ToString() -> string	0.2.0-dev.33.28	0.2.74
 managed	Kiln.PlayerAnim	~override Kiln.AnimationStart.Equals(object obj) -> bool	0.2.0-dev.33.28	0.2.74
@@ -55671,7 +55710,9 @@ native	services/kiln_playeranim.h	services/kiln_playeranim.h:KilnPlayerAnimApi:g
 native	services/kiln_playeranim.h	services/kiln_playeranim.h:KilnPlayerAnimApi:game_state_at	0.2.0-dev.26	0.2.1
 native	services/kiln_playeranim.h	services/kiln_playeranim.h:KilnPlayerAnimApi:game_state_ids	0.2.0-dev.26	0.2.1
 native	services/kiln_playeranim.h	services/kiln_playeranim.h:KilnPlayerAnimApi:game_state_ids_at	0.2.0-dev.26	0.2.1
+native	services/kiln_playeranim.h	services/kiln_playeranim.h:KilnPlayerAnimApi:graph_enters	0.2.0-dev.33.33	0.2.78
 native	services/kiln_playeranim.h	services/kiln_playeranim.h:KilnPlayerAnimApi:graph_hash	0.2.0-dev.26	0.2.1
+native	services/kiln_playeranim.h	services/kiln_playeranim.h:KilnPlayerAnimApi:graph_info	0.2.0-dev.33.33	0.2.78
 native	services/kiln_playeranim.h	services/kiln_playeranim.h:KilnPlayerAnimApi:locomotion	0.2.0-dev.33	0.2.58
 native	services/kiln_playeranim.h	services/kiln_playeranim.h:KilnPlayerAnimApi:mod_state	0.2.0-dev.26	0.2.1
 native	services/kiln_playeranim.h	services/kiln_playeranim.h:KilnPlayerAnimApi:pose_info	0.2.0-dev.33.28	0.2.74
@@ -56574,6 +56615,7 @@ native	services/kiln_world.h	services/kiln_world.h:KilnWorldApi:write_other	0.2.
 native	services/kiln_world.h	services/kiln_world.h:KilnWorldApi:write_status	0.2.0-dev.27	0.2.2
 native	services/kiln_world.h	services/kiln_world.h:KilnWorldApi:write_submit	0.2.0-dev.27	0.2.2
 native	services/kiln_world.h	services/kiln_world.h:KilnWorldBoundedFindApi:find_bounded	0.2.0-dev.33	0.2.58
+native	services/kiln_world.h	services/kiln_world.h:KilnWorldTemplateReadApi:template_read	0.2.0-dev.33.33	0.2.78
 native	services/kiln_world_area.h	services/kiln_world_area.h:KilnWorldAreaApi:info	0.2.0-dev.32.14	0.2.42
 native	services/kiln_world_area.h	services/kiln_world_area.h:KilnWorldAreaApi:keep	0.2.0-dev.32.14	0.2.42
 native	services/kiln_world_area.h	services/kiln_world_area.h:KilnWorldAreaApi:parts	0.2.0-dev.32.14	0.2.42

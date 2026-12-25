@@ -885,6 +885,22 @@ KilnResult layer_reset(KilnOwner owner, KilnEntity e, uint32_t field, uint32_t i
 
 // ---------------------------------------------------------------------------------------------- copies ----
 
+namespace {
+// The creature has no template slot of `comp`: it is gone, or it lacks the component. When it has the component itself,
+// that one exists per creature only (Health, Movement, FriendSensor): a wrong name in a mod, said once for each.
+KilnResult no_template_slot(KilnEntity e, const char* call, const std::string& comp) {
+    static std::vector<uint32_t> said;  // tick thread
+    if (!entity_exists(e)) return KILN_ERR_NOT_FOUND;
+    const uint32_t hash = ecs_hash(comp);
+    if (component(e, hash) && std::find(said.begin(), said.end(), hash) == said.end()) {
+        said.push_back(hash);
+        KC_W("%s: %s exists per creature only, no template gives it settings (asked for on entity %u; said once for each "
+             "component)", call, comp.c_str(), e);
+    }
+    return KILN_ERR_UNAVAILABLE;
+}
+}  // namespace
+
 KilnResult copy_set(KilnOwner owner, KilnEntity e, std::string_view component_in, std::string_view path_in,
                     std::string_view value) {
     if (!F.slots || !F.reflection) return KILN_ERR_UNAVAILABLE;
@@ -905,7 +921,8 @@ KilnResult copy_set(KilnOwner owner, KilnEntity e, std::string_view component_in
     }
     void** slot = slot_of(e, hash);
     void* cur = nullptr;
-    if (!slot || !seh_read(slot, &cur, 8) || !cur) return entity_exists(e) ? KILN_ERR_UNAVAILABLE : KILN_ERR_NOT_FOUND;
+    if (!slot) return no_template_slot(e, "ai_set", comp);
+    if (!seh_read(slot, &cur, 8) || !cur) return entity_exists(e) ? KILN_ERR_UNAVAILABLE : KILN_ERR_NOT_FOUND;
     // what enemy_scaling reads before this edit
     const bool is_scaling = hash == H::EnemyScaling;
     const std::vector<uint8_t> scaling_before = is_scaling ? scaling_view(e, type.size) : std::vector<uint8_t>{};
@@ -989,8 +1006,11 @@ KilnResult copy_get(KilnEntity e, std::string_view component_in, std::string_vie
     FieldRef ref;
     if (!type_info(component_qname(comp), &type, &err)) return KILN_ERR_NOT_FOUND;
     if (!resolve_path(type, path, &ref, &err)) return KILN_ERR_INVALID_ARGUMENT;
+    // through the slot, as copy_set: the game's own read hands out a pointer for a component without a template part too
     void* data = nullptr;
-    if (!seh_template_component(world(), ecs_hash(comp), e, &data) || !data)
+    void** slot = F.slots ? slot_of(e, ecs_hash(comp)) : nullptr;
+    if (F.slots && !slot) return no_template_slot(e, "ai_get", comp);
+    if (!(F.slots ? seh_read(slot, &data, 8) : seh_template_component(world(), ecs_hash(comp), e, &data)) || !data)
         return entity_exists(e) ? KILN_ERR_UNAVAILABLE : KILN_ERR_NOT_FOUND;
     uint8_t buf[16];
     if (!seh_read(static_cast<uint8_t*>(data) + ref.offset, buf, ref.bytes)) return KILN_ERR_INTERNAL;

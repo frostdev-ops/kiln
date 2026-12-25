@@ -78,13 +78,13 @@ public sealed unsafe class WorldContractTests
     }
 
     [Fact]
-    public void The_template_component_mirror_puts_it_where_the_header_does()
+    public void The_template_read_mirror_puts_it_where_the_header_does()
     {
         var abi = Abi();
-        Assert.Equal((int)abi["KilnWorldApiTemplateComponent"]!["size"]!, sizeof(TemplateComponentTable));
-        var f = abi["KilnWorldApiTemplateComponent"]!["fields"]!.AsArray().Single()!;
-        Assert.Equal("template_component", (string)f[0]!);
-        Assert.Equal((int)f[1]!, (int)Marshal.OffsetOf<TemplateComponentTable>(nameof(TemplateComponentTable.TemplateComponent)));
+        Assert.Equal((int)abi["KilnWorldTemplateReadApi"]!["size"]!, sizeof(TemplateReadTable));
+        var f = abi["KilnWorldTemplateReadApi"]!["fields"]!.AsArray().Single()!;
+        Assert.Equal("template_read", (string)f[0]!);
+        Assert.Equal((int)f[1]!, (int)Marshal.OffsetOf<TemplateReadTable>(nameof(TemplateReadTable.TemplateRead)));
     }
 
     [Fact]

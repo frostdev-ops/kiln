@@ -16,7 +16,8 @@ static KilnResult KILN_CALL test_path(int32_t kind, char* out, size_t cap, size_
 static uint32_t KILN_CALL test_side() { return KILN_SIDE_SERVER; }
 static void KILN_CALL test_log(KilnOwner, int32_t, KilnStr) {}
 static const void* KILN_CALL test_service(KilnStr, uint32_t) { return nullptr; }
-static void __stdcall fault_start(uint32_t, uint32_t, uint32_t(__stdcall*)()) { RaiseException(0xE0000042, 0, 0, nullptr); }
+static void __stdcall fault_start(uint32_t, uint32_t(__stdcall*)()) { RaiseException(0xE0000042, 0, 0, nullptr); }
+static void __stdcall fault_alpha_start(uint32_t, uint32_t, uint32_t(__stdcall*)()) { RaiseException(0xE0000043, 0, 0, nullptr); }
 int main() {
     KilnApi api{}; api.size = sizeof api; api.abi_version = KILN_ABI_VERSION;
     api.path = test_path;
@@ -37,7 +38,8 @@ int main() {
     KilnPluginInfo later{}; later.size = sizeof later;
     check(kiln_plugin_main(&later_api, 2, &later) == KILN_OK && later.on_ready == &on_ready);
     check(H.api == &api && H.owner == 1); // early worker's host must not race later entry-point writes
-    check(call_start(&fault_start) == 0xE0000042);
+    check(call_start(reinterpret_cast<FARPROC>(&fault_start), false) == 0xE0000042);
+    check(call_start(reinterpret_cast<FARPROC>(&fault_alpha_start), true) == 0xE0000043);
     fixture = fs::temp_directory_path() / (L"kiln-enshwick-contract-" + std::to_wstring(GetCurrentProcessId()));
     fs::create_directories(fixture / L"source");
     fs::create_directories(fixture / L"mods");

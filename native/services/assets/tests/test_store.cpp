@@ -1402,7 +1402,14 @@ void own_puts() {
 // order among overrides unchanged, and only while the mod that made it has it there.
 void replaced_resources() {
     const uint32_t t = 0x0badf13du;
-    const KilnOwner maker = 221, b = 222, c = 223, again = 224, gen1 = 225;
+    const KilnOwner maker = 221, b = 222, c = 223, again = 224, gen1 = 225, service = 226;
+    // Named as the Gate names them: an owner it does not know is one of Kiln's own, and its puts are layers composed over what it read.
+    set_owner_names([](KilnOwner o) {
+        OwnerNameRec r;
+        r.known = true, r.generation = o == 225 ? 1 : 0, r.mod = o == 221 ? "maker.mod" : o == 222 ? "editor.mod" : "mod" + std::to_string(o);
+        if (o == 226) r.service = true, r.mod = r.label = "kiln.content";
+        return r;
+    });
     const std::string none = "<result " + std::to_string(KILN_ERR_NOT_FOUND) + ">";
     uint32_t next = 1;
     auto fresh_key = [&](const char* game) {
@@ -1487,12 +1494,24 @@ void replaced_resources() {
     put(maker, pinned, "PINNED", KILN_ASSET_PUT_NEW | KILN_ASSET_PUT_PIN);
     check(put(b, pinned, "NO", KILN_ASSET_PUT_OVERRIDE) == KILN_ERR_UNAVAILABLE && read(pinned) == "PINNED", "replaced: a pinned one is refused");
 
+    // A Kiln service's layer composed over such a resource goes with the copy it was made from, as over a game resource.
+    const Key layered = fresh_key(nullptr);
+    put(maker, layered, "MADE", KILN_ASSET_PUT_NEW), put(b, layered, "BY-B", KILN_ASSET_PUT_OVERRIDE);
+    const uint32_t lh = new_handle(layered);
+    check(read(layered) == "BY-B" && put(service, layered, "BY-B+KILN", KILN_ASSET_PUT_OVERRIDE) == KILN_OK && by_handle(lh) == "BY-B+KILN",
+          "replaced: a Kiln layer composed over the override is served");
+    remove(b, layered);
+    check(by_handle(lh) == "MADE" && read(layered) == "MADE", "replaced: and goes with the override it was made from");
+    check(put(service, layered, "MADE+KILN", KILN_ASSET_PUT_OVERRIDE) == KILN_OK && by_handle(lh) == "MADE+KILN",
+          "replaced: composed over the maker's own copy, it is served in its place");
+    from = g_log.size();
+    check(put(b, layered, "BY-B-AGAIN", KILN_ASSET_PUT_OVERRIDE) == KILN_OK && by_handle(lh) == "BY-B-AGAIN" &&
+              logged(from, "editor.mod", "whole after the changes of Kiln (kiln.content)"),
+          "replaced: an override put after it is served without Kiln's changes, and kiln.log says so");
+    remove(maker, layered);
+    check(read(layered) == none && !new_handle(layered), "replaced: and nothing of it is left when the maker goes");
+
     // Generations: a new-SDK layer is above an old-SDK one, as for a game resource.
-    set_owner_names([](KilnOwner o) {
-        OwnerNameRec r;
-        r.known = true, r.generation = o == 225 ? 1 : 0, r.mod = o == 221 ? "maker.mod" : o == 222 ? "editor.mod" : "mod" + std::to_string(o);
-        return r;
-    });
     const Key by1 = fresh_key(nullptr), over1 = fresh_key(nullptr);
     put(gen1, by1, "NEW-SDK", KILN_ASSET_PUT_NEW), put(b, by1, "OLD-SDK", KILN_ASSET_PUT_OVERRIDE);
     put(gen1, over1, "NEW-SDK", KILN_ASSET_PUT_OVERRIDE), put(b, over1, "OLD-SDK", KILN_ASSET_PUT_OVERRIDE), put(maker, over1, "MADE", KILN_ASSET_PUT_NEW);
@@ -1531,7 +1550,7 @@ void replaced_resources() {
     check(logged(from, "maker.mod", "editor.mod") && gets(early) == "EARLY", "replaced: and is served, and said, once the other mod makes it");
     set_owner_names(nullptr);
 
-    for (const KilnOwner o : {maker, b, c, again, gen1}) op_revert_owner(o);
+    for (const KilnOwner o : {maker, b, c, again, gen1, service}) op_revert_owner(o);
     std::erase_if(g_game, [&](const auto& g) { return g.first.type == t; });
 }
 
@@ -1867,6 +1886,73 @@ void late_overrides() {
     op_revert_owner(a), op_revert_owner(b);
     std::erase_if(g_game, [&](const auto& g) { return g.first.type == other || key_str(g.first).find("1a7e0000-0000") != std::string::npos; });
 }
+
+#ifdef KILN_ASSETS_HOOK_HANDLES
+// hooks.cpp's two lookups by handle (on_data_before, on_key_of_before; cut out by run.sh) over this store, with the SDK's
+// events reduced to what they use. Another loader further down the chain numbers resources of its own: Enshwick's served
+// handles have the top bit set.
+namespace hooked {
+namespace gf::assets {
+namespace resourceData { struct BeforeEvent { void* out; uint32_t handle; bool answered = false; void cancel(void*) { answered = true; } }; }
+namespace resourceKeyOf { struct BeforeEvent { void* out; uint32_t handle; bool answered = false; void cancel(void*) { answered = true; } }; }
+}  // namespace gf::assets
+thread_local bool tl_bypass_data = false, tl_bypass_key_of = false;
+#include "hook_handles.inc"
+
+// What Kiln answers for a handle: nothing (the next one in the chain does), its bytes, or "not available".
+std::string served_as(uint32_t handle) {
+    DataSpan d{reinterpret_cast<const uint8_t*>("?"), 1, 0};
+    gf::assets::resourceData::BeforeEvent ev{&d, handle};
+    on_data_before(ev);
+    if (!ev.answered) return "passed on";
+    return d.data ? std::string(reinterpret_cast<const char*>(d.data), d.size) : "not available";
+}
+bool answers_key_of(uint32_t handle) {
+    KeyOfResult r{};
+    gf::assets::resourceKeyOf::BeforeEvent ev{&r, handle};
+    on_key_of_before(ev);
+    return ev.answered;
+}
+
+void other_loaders_handles(uint32_t type) {
+    const KilnOwner mod = 401;  // an owner no earlier section touched
+    constexpr uint32_t kTheirs = 0x80000001u;  // Enshwick's first served handle
+    const Key ours = key("55555555-6666-7777-8888-999999999999", type), theirs = key("66666666-7777-8888-9999-aaaaaaaaaaaa", type);
+    const auto handle_of = [](const Key& k) {
+        ReadGuard g;
+        const Served* sv = g_res.load()->key(k);
+        return sv ? sv->handle : 0u;
+    };
+    const KilnResult made = put(mod, ours, "KILN-NEW", KILN_ASSET_PUT_NEW);
+    check(made == KILN_OK, "other loaders: Kiln serves a new resource (result " + std::to_string(made) + ")");
+    const uint32_t own = handle_of(ours);
+    check(own >= kSynthBase && served_as(own) == "KILN-NEW" && answers_key_of(own), "other loaders: Kiln answers for its own handle");
+    check(served_as(kTheirs) == "passed on", "other loaders: the data of their handle is theirs to answer, not \"not available\"");
+    check(!answers_key_of(kTheirs), "other loaders: the key of their handle is theirs to answer");
+    check(served_as(own + 1000) == "passed on" && !answers_key_of(own + 1000), "other loaders: a handle Kiln never gave out is not Kiln's");
+
+    // A mod overrides a resource the other loader serves: Kiln answers that handle with the mod's bytes while it does.
+    g_game[theirs] = {kTheirs, "THEIRS"};
+    const KilnResult over = put(mod, theirs, "KILN-OVER", KILN_ASSET_PUT_OVERRIDE);
+    check(over == KILN_OK, "other loaders: an override of their resource (result " + std::to_string(over) + ")");
+    check(served_as(kTheirs) == "KILN-OVER", "other loaders: their handle serves the override");
+    check(!answers_key_of(kTheirs), "other loaders: the key of an overridden handle stays theirs");
+    check(remove(mod, theirs) == KILN_OK && served_as(kTheirs) == "passed on", "other loaders: without the override, theirs again");
+
+    check(remove(mod, ours) == KILN_OK && served_as(own) == "not available" && answers_key_of(own),
+          "other loaders: a handle of Kiln's whose resource is gone is still Kiln's to refuse");
+    // The mod is loaded again: its resource gets a new handle, and the game may still hold the old one.
+    check(put(mod, ours, "KILN-AGAIN", KILN_ASSET_PUT_NEW) == KILN_OK, "other loaders: the same resource once more");
+    const uint32_t again = handle_of(ours);
+    check(again > own && served_as(again) == "KILN-AGAIN" && served_as(own) == "not available",
+          "other loaders: the new handle serves, the old one is still Kiln's to refuse");
+    op_revert_owner(mod);
+    check(served_as(again) == "not available" && answers_key_of(again) && served_as(kTheirs) == "passed on",
+          "other loaders: the handles of a mod that stopped stay Kiln's to refuse");
+    g_game.erase(theirs);
+}
+}  // namespace hooked
+#endif
 
 int main(int argc, char** argv) {
     KilnApi api{};
@@ -2264,6 +2350,10 @@ int main(int argc, char** argv) {
     own_puts();
     replaced_resources();
     replaced_from_threads();
+#ifdef KILN_ASSETS_HOOK_HANDLES
+    std::puts("-- 19: handles of other loaders");
+    hooked::other_loaders_handles(other_type);
+#endif
 
     // mel-1211b: the store's side of the I/O ring decision. Every blob registration tells the decision its mod; Kiln's own
     // icons are not counted; and with Kiln's container out of the game's queue (the game kept its own file loading) the UI
@@ -2547,7 +2637,7 @@ int main(int argc, char** argv) {
     streamed_sounds(manifest);
 #endif
 
-    std::puts("-- 19: overrides put while a world runs, and whose a block is");
+    std::puts("-- 20: overrides put while a world runs, and whose a block is");
     late_overrides();
 
     run_fast_path_and_ebr_tests();

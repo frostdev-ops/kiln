@@ -73,6 +73,8 @@ fn table() -> &'static Table {
             include_str!("../../../../schema/registry/difficultyUi.json"),
             include_str!("../../../../schema/registry/fog.json"),
             include_str!("../../../../schema/registry/mapZoom.json"),
+            // 1.0: fishing catches, spots and spawn tables
+            include_str!("../../../../schema/registry/fishing.json"),
             include_str!("../../../../schema/registry/intro.json"),
             include_str!("../../../../schema/registry/mapMarkerLooks.json"),
             // 0.2.0-dev.33.30: the game's lore notes (texts alone, no fields)

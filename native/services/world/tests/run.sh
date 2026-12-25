@@ -18,6 +18,7 @@ python3 -I "$here/entity_lifetime_sigdb_test.py" Definitions Dependents
 "$here/attachment_test.sh"
 "$here/drawn_slots_test.sh"
 "$here/placement_find_test.sh"
+"$here/template_read_test.sh"
 "$here/rider_focus_test.sh"
 "$here/relevance_range_test.sh"
 if [[ -n ${KILN_CLIENT_EXE:-} && -n ${KILN_SERVER_EXE:-} ]]; then

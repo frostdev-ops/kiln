@@ -11,6 +11,11 @@
           "states": { "idle": { "engine": "Idle", "clip": "idle" }, "slam": { "clip": "slam", "blendIn": 0.1 } } }
       ] }
 
+A graph step may instead take one of the game's graphs and add states to it (graphfrom.py; the graph is read from the game that cooks):
+
+        { "op": "graph", "name": "brute", "skeleton": "@rig", "from": "@game",       // both inputs: the creature's skeleton and graph
+          "add": { "throw": { "like": "Machine/State", "clip": "throw" } } }
+
 Every GUID follows from <mod>:<kind>:<name> (the same rule as Kiln.Blocks), so a state's id is the same here and in C#. An input of
 another tool's shape ("inputs": game resources by GUID) can name a game skeleton ("skeleton": "@id") or be overridden ("guid": "@id").
 
@@ -34,6 +39,7 @@ from kfc.blob import Decoder
 from kfc.blobwrite import Encoder
 
 from . import blocks as B, clipops as CO, clips as C, cookpaths as CP, feet as FT, furniture as F, graphgen as G, posestack as PS, retarget as RT, skeleton as K
+from . import graphfrom as FR, playergraph as PG
 from .gltfdoc import Doc
 
 TOOL = "animcook"
@@ -42,8 +48,11 @@ KNOWN_TOOLS = ("modelcook", "soundcook", "animcook")
 STEP_KEYS = {
     "skeleton": {"tool", "op", "comment", "name", "gltf", "skin", "root", "guid", "mode"},
     "clips": {"tool", "op", "comment", "skeleton", "gltf", "clips", "tolerance", "retarget"},  # gltf: needed by clips without "from"
-    "graph": {"tool", "op", "comment", "name", "skeleton", "guid", "mode", "slots", "entry", "states", "layers", "raw", "flightRoles", "furniture", "feet"},
+    "graph": {"tool", "op", "comment", "name", "skeleton", "guid", "mode", "slots", "entry", "states", "layers", "raw", "flightRoles", "furniture", "feet",
+              "from", "add"},
 }
+ADD_KEYS = {"like", "clip", "blendIn", "loop", "speed", "sync", "comment"}  # a state a graph step's "add" names
+NOT_WITH_FROM = ("states", "layers", "entry", "slots", "raw", "flightRoles", "feet", "furniture")  # the game's graph has its own
 CLIP_KEYS = {"animation", "loop", "rootMotion", "events", "guid", "mode", "tolerance", "comment"} | CO.KEYS
 HIER = "keen::ModelHierarchyResource"
 JOINT_ANIM = "keen::JointAnimation"
@@ -145,7 +154,9 @@ def load(path):
                     raise RecipeError(f"step {i}, {e}") from e
             if "gltf" not in st and any("from" not in c for c in st["clips"].values()):
                 raise RecipeError(f"step {i} (clips): gltf missing (only a step whose clips all have \"from\" needs none)")
-        if op == "graph" and "furniture" in st:
+        if op == "graph" and ("from" in st or "add" in st):
+            check_from(i, st)
+        elif op == "graph" and "furniture" in st:
             try:
                 F.check(st)
             except G.GraphError as e:
@@ -153,6 +164,26 @@ def load(path):
         elif op == "graph" and not st.get("states") and "raw" not in st:
             raise RecipeError(f"step {i} (graph): states missing")
     return doc
+
+
+def check_from(i, st):
+    """A graph step's "from" and "add", as written."""
+    where = f"step {i} (graph)"
+    for k in ("from", "add"):
+        if k not in st:
+            raise RecipeError(f"{where}: {k} missing (\"from\" and \"add\" go together)")
+    bad = [k for k in NOT_WITH_FROM if k in st]
+    if bad:
+        raise RecipeError(f"{where}: a graph \"from\" the game's takes no {', '.join(bad)}: it has its own")
+    if not isinstance(st["from"], str) or not st["from"].startswith("@"):
+        raise RecipeError(f"{where}: from: an input of the recipe, \"@name\"")
+    if not isinstance(st["add"], dict) or not st["add"]:
+        raise RecipeError(f"{where}: add is {{ name: state }}")
+    for name, d in st["add"].items():
+        if not isinstance(d, dict) or not all(isinstance(d.get(k), str) and d[k] for k in ("like", "clip")):
+            raise RecipeError(f"{where}, state {name}: an object with \"like\" and \"clip\"")
+        if set(d) - ADD_KEYS:
+            raise RecipeError(f"{where}, state {name}: unknown keys {sorted(set(d) - ADD_KEYS)}")
 
 
 def sources_of(doc, base):
@@ -576,6 +607,42 @@ class Run:
         except (K.SkeletonError, RT.RetargetError, C.ClipError) as e:
             raise RecipeError(f"{st['gltf']}: {e}") from e
 
+    def clip_facts(self):
+        """playergraph's clip_facts over the clips this cook made, then the game's."""
+        game = PG.ClipFacts(self.t, (), self.k)
+        made = {c["guid"]: c for c in self.clips.values()}
+
+        def facts(guid):
+            if guid not in made:
+                return game(guid)
+            mine = {e["type"]: self.files[e["file"]] for e in self.entries if e["guid"] == guid}
+            if JOINT_ANIM not in mine:
+                return None
+            return dict(game._header(mine[JOINT_ANIM]), rootMotion=made[guid]["rootMotion"],
+                        sequences="keen::AnimationSequenceContainer" in mine)
+
+        return facts
+
+    def from_graph(self, name, st, sk):
+        """A graph step's "from" and "add" (graphfrom.py): the graph as the game that cooks has it, with the mod's states in it."""
+        where = f"graph {name}"
+        source = self.input_guid(st["from"], GRAPH)
+        value, warnings = FR.read_source(self.game(f"{where}, from {st['from']}"), self.t, source)
+        adds = FR.states(self.mod, st["add"])
+        mine = {n: c for n, c in self.clips.items() if c["skeleton"] == sk.guid or sk.source == "game"}
+        for s in adds:
+            if s.clip_ref.startswith("@"):
+                s.clip = self.input_guid(s.clip_ref, JOINT_ANIM).lower()
+            elif s.clip_ref in mine:
+                s.clip = mine[s.clip_ref]["guid"]
+            else:
+                raise RecipeError(f"{where}, state {s.name}: clip {s.clip_ref!r} is not made for its skeleton by an earlier step "
+                                  f"(has {', '.join(mine) or 'none'})")
+        info = FR.add_states(value, self.t, self.mod, adds, self.clip_facts(), len(sk.names))
+        info["warnings"] = warnings + info["warnings"]
+        info["from"] = source
+        return value, info
+
     def graph_step(self, st):
         name = st["name"]
         sk = self.skeleton_ref(st["skeleton"])
@@ -589,7 +656,10 @@ class Run:
             feet = FT.read(st["feet"])
             if FT.legs_of(feet, sk) is not None and st["skeleton"] not in self.legs_made:
                 raise RecipeError(f"graph {name}: feet: the joints don't hang on each other, and {st['skeleton']!r} is not a skeleton this recipe makes")
-        if "raw" in st:
+        if "from" in st:
+            value, info = self.from_graph(name, st, sk)
+            masks = []
+        elif "raw" in st:
             if st.get("flightRoles") is not None:
                 raise RecipeError(f"graph {name}: flightRoles require declared, cooked states")
             value = json.loads((self.dir / st["raw"]).read_text())
@@ -609,7 +679,7 @@ class Run:
             masks = comp.masks
             if st.get("flightRoles") is not None:
                 info["flightRoles"] = self.flight_roles(st, info["states"], comp.clips)
-        info["poses"], said, refused = PS.check(value, len(sk.names), raw="raw" in st)
+        info["poses"], said, refused = PS.check(value, len(sk.names), raw="raw" in st or "from" in st)  # the game's own nodes are not ours to refuse
         if refused:
             raise RecipeError(f"graph {name}: {said}")
         if said:

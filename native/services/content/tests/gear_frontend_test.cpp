@@ -1103,6 +1103,14 @@ void gate_documents(const std::string& dir) {
         check(o.fronts.size() == 1 && o.fronts[0].state == "resourcePatch" && has(o.fronts[0].why, "a document of a mod built for the Gate that no registry edit says"),
               "it stays a resource patch, with the reason: " + (o.fronts.empty() ? std::string("none") : o.fronts[0].why));
     }
+    // a Gate document that sets a reference stays a resource patch: no registry edit says one
+    {
+        boothook::OldDoc ref = mfa;
+        ref.refs.insert("playerLevelCap");
+        const Start o = start_lists(dir, g, l, 4.0f, {ref});
+        check(o.fronts.size() == 1 && o.fronts[0].state == "resourcePatch" && has(o.fronts[0].why, "it sets a reference"),
+              "a Gate document with a reference stays a resource patch: " + (o.fronts.empty() ? std::string("none") : o.fronts[0].why));
+    }
     // the documents' identity keys a Gate document apart (a mod rebuilt for the Gate composes otherwise: the plan cache misses)
     {
         boothook::OldDoc old0 = mfa;

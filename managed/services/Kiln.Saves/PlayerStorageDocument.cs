@@ -312,8 +312,10 @@ internal sealed class PlayerStorageDocument
     {
         left = 0;
         if (ReadOnly) return Original!;
-        var copy = new PlayerStorageDocument((JsonObject)Data.DeepClone());
-        foreach (var own in new[] { "shared", "by", "arrived" }) copy.Data.Remove(own);
+        // Without its own notes, and of the history no more than can go along: this runs for every player at every save.
+        PlayerStorageDocument Copy() => new(new JsonObject(Data.Where(d => d.Key is not ("shared" or "by" or "arrived")).Select(d => KeyValuePair.Create(d.Key,
+            d.Key == "history" ? new JsonArray(d.Value!.AsArray().Take(CarriedPairs).Select(e => e?.DeepClone()).ToArray()) : d.Value?.DeepClone()))));
+        var copy = Copy();
         void See(string[] without)
         {
             if (world is null) return;
@@ -322,8 +324,8 @@ internal sealed class PlayerStorageDocument
             copy.PutSeen(world, mark);
         }
         See([]);
-        try { return copy.Write(CarriedPairs); }
-        catch (InvalidDataException) when (Data["current"]!["parked"]!.AsObject().Any(b => IsStale(b.Value))) { }
+        try { return copy.Fit(copy.Data, CarriedPairs, MaxBytes); }
+        catch (InvalidDataException) when (Data["current"]!["parked"]!.AsObject().Any(b => IsStale(b.Value))) { copy = Copy(); }
         var keys = new List<string>();
         foreach (var (pair, _) in copy.Entries().ToArray())
         {
@@ -341,7 +343,7 @@ internal sealed class PlayerStorageDocument
             }
         }
         See([.. keys]);
-        return copy.Write(CarriedPairs);
+        return copy.Fit(copy.Data, CarriedPairs, MaxBytes);
     }
 
     private static bool IsStale(JsonNode? bag) => bag is JsonObject b && Text(b["parkReason"]) == StaleReason;
@@ -353,7 +355,8 @@ internal sealed class PlayerStorageDocument
     /// <param name="world">This world (<see cref="Seen"/>).</param>
     /// <param name="apart">Their copy was left as it came before, so this server's has gone its own way since.</param>
     /// <param name="known">False: it is not certain what their copy had. Nothing is held for a storage only an older Kiln
-    /// saved, unless their copy shows that it never had it, nor in a world that was put back to an older save.</param>
+    /// saved, unless their copy shows that it never had it, nor in a world that was put back to an older save. Nor is what came
+    /// here with another copy than theirs.</param>
     internal List<(string Key, JsonObject Bag)> OnlyHere(PlayerStorageDocument theirs, string? world, bool apart, out bool known)
     {
         known = true;
@@ -364,6 +367,10 @@ internal sealed class PlayerStorageDocument
         List<string> Had(int i) => seen is not null && seen.Held == mine[i].Id ? ItemsWithout(mine[i].Entry.Pair, seen.Without) : Items(mine[i].Entry.Pair);
 
         var mark = !KeepsShared ? null : seen is not null && seen.Revision >= (Shared?.Revision ?? -1) ? seen : Shared;
+        // What came here with a player's copy is never held: as a rule the world it is from still has it and holds it there, and
+        // held here as well it would come twice. When their copy does not show it (another computer's, or one that another server
+        // put in its place), kiln.log says that it was here: after a way there and back no world counts it as its own.
+        var other = mark?.Held is { } last && !ReferenceEquals(mark, seen) && last != NoItems && line.All(t => t.Id != last);
         if (mark?.Held is not null)
         {
             // This world was put back to an older save: their copy went on from a later one of it.
@@ -372,7 +379,11 @@ internal sealed class PlayerStorageDocument
             var same = mine.FindIndex(e => line.Any(t => t.Id == e.Id && Pairs(e.Entry.Pair, e.Entry.Revision)
                 .Any(p => p.Witness.Length != 0 && Pairs(t.Entry.Pair, t.Entry.Revision).Contains(p))));
             var marked = mine.FindIndex(e => e.Id == mark.Held);
-            if (marked >= 0 && (same < 0 || marked <= same)) return Beyond(Had(marked));
+            if (marked >= 0 && (same < 0 || marked <= same))
+            {
+                known = !other;
+                return Beyond(Had(marked));
+            }
             if (same >= 0) return Beyond(Had(same));
             if (mark.Held == NoItems) return Beyond([]);
             // Their copy had a storage of this world that is not here any more: what it shows counts.
@@ -474,7 +485,8 @@ internal sealed class PlayerStorageDocument
     /// <summary>Puts items beside the current storage, held until an admin releases them. The storage without them stays as
     /// the newest history, and the one with them has a number of its own: it is another pair than the one the player's copy
     /// has.</summary>
-    internal void Hold(IEnumerable<(string Key, JsonObject Bag)> bags, uint player)
+    /// <returns>Which lists took how many of them. The others have no room there: their bytes went to the quarantine.</returns>
+    internal List<(string Key, int Stacks)> Hold(IEnumerable<(string Key, JsonObject Bag)> bags, uint player)
     {
         var current = Data["current"]!.AsObject();
         var previous = (JsonObject)current.DeepClone();
@@ -484,6 +496,8 @@ internal sealed class PlayerStorageDocument
         current.Remove("pairs");
         current.Remove("emptyFallback");
         var (storages, parked, quarantine) = (current["storages"]!.AsObject(), current["parked"]!.AsObject(), Data["quarantine"]!.AsArray());
+        static int Stacks(JsonNode? bag) => bag?["records"]?.AsArray().Count ?? 0;
+        var before = parked.ToDictionary(b => b.Key, b => Stacks(b.Value));
         foreach (var group in bags.GroupBy(b => b.Key, b => b.Bag))
         {
             if (!storages.ContainsKey(group.Key) && !parked.ContainsKey(group.Key)
@@ -492,8 +506,22 @@ internal sealed class PlayerStorageDocument
                 foreach (var record in group.SelectMany(b => b["records"]!.AsArray())) Quarantine(group.Key, record, $"held, and more than {MaxStorages} storages");
                 continue;
             }
-            parked[group.Key] = MergeParked(group.Key, quarantine, player, parked[group.Key] is JsonObject waiting ? [waiting, .. group] : [.. group]);
+            foreach (var bag in group) AddParked(parked, group.Key, bag, storages, quarantine, player);
         }
+        return parked.Select(b => (b.Key, Stacks(b.Value) - before.GetValueOrDefault(b.Key))).Where(b => b.Item2 > 0).ToList();
+    }
+
+    /// <summary>The name of the next list for held items of a storage whose list is full. No mod registers it, so every Kiln
+    /// keeps, lists and releases it like the storage of a mod that is gone. At most 32 characters follow the colon (native's
+    /// key_ok; 32 more than "_e1." for an equipment slot).</summary>
+    internal static string FurtherKey(string key)
+    {
+        var (at, number) = (key.LastIndexOf(".held", StringComparison.Ordinal), 2);
+        if (at > 0 && int.TryParse(key.AsSpan(at + 5), System.Globalization.NumberStyles.None, null, out var last)) (key, number) = (key[..at], last + 1);
+        var name = key.IndexOf(':') + 1;
+        if (key.AsSpan(name).StartsWith("_e1.")) name += 4;
+        var end = $".held{number}";
+        return key[..Math.Min(key.Length, name + 32 - end.Length)] + end;
     }
 
     /// <summary>Adds what another copy keeps outside every storage (records nothing could read) where this one lacks it.</summary>
@@ -629,6 +657,34 @@ internal sealed class PlayerStorageDocument
         "" => Number(bag["nativeParkReason"]), _ => Math.Max(16, Number(bag["nativeParkReason"])),
     };
 
+    /// <summary>Adds a bag to the list <paramref name="parked"/> has for a storage. Held items without room there go to a
+    /// further list (<see cref="FurtherKey"/>), so they never push out what only waits for its mod: that one must stay under
+    /// its own name to come back.</summary>
+    /// <param name="others">The other storages, which count toward <see cref="MaxStorages"/> too.</param>
+    private static void AddParked(JsonObject parked, string key, JsonObject bag, IEnumerable<KeyValuePair<string, JsonNode?>> others, JsonArray? quarantine, uint player)
+    {
+        JsonObject[] bags = parked[key] is JsonObject there ? [(JsonObject)there.DeepClone(), (JsonObject)bag.DeepClone()] : [(JsonObject)bag.DeepClone()];
+        var over = bags.Sum(b => b["records"]!.AsArray().Count) - StorageNative.MaxSlots;
+        var next = FurtherKey(key);
+        if (over > 0 && (parked.ContainsKey(next) || others.Select(o => o.Key).Union(parked.Select(p => p.Key)).Append(key).Distinct().Count() < MaxStorages))
+            foreach (var from in bags.Where(b => ParkReason(b) >= 16).Reverse())
+            {
+                var records = from["records"]!.AsArray();
+                var moved = records.OfType<JsonObject>().Where(r => r["waits"] is null).TakeLast(over).ToArray();
+                if (moved.Length == 0) continue;
+                over -= moved.Length;
+                var rest = (JsonObject)from.DeepClone();
+                foreach (var record in moved) records.Remove(record);
+                foreach (var name in (from["refs"] as JsonObject ?? []).Where(r => moved.Any(m => Number(m["s"]) == Number(r.Value))).Select(r => r.Key).ToArray())
+                    from["refs"]!.AsObject().Remove(name);
+                (rest["records"], rest["refs"]) = (new JsonArray(moved), new JsonObject());
+                AddParked(parked, next, rest, others, quarantine, player);
+                if (records.Count == 0) bags = bags.Where(b => b != from).ToArray();  // what waits alone is no held list
+                if (over <= 0) break;
+            }
+        parked[key] = MergeParked(key, quarantine, player, bags);
+    }
+
     // One parked bag per key in v1. Held entries go first, preserving their slots and refs. Overflow keeps its
     // original bytes in quarantine; rewriting byte0 is permitted only when assigning a record a real free cell.
     // The bag takes the held reason. Records that only waited (for their mod, or for room) say so themselves ("waits": their own
@@ -640,6 +696,7 @@ internal sealed class PlayerStorageDocument
         var rows = new JsonArray();
         var used = new HashSet<int>();
         var reason = bags.Select(ParkReason).Max();
+        var full = 0;
         foreach (var bag in ordered)
             foreach (var node in bag["records"]!.AsArray())
             {
@@ -651,7 +708,7 @@ internal sealed class PlayerStorageDocument
                     if (quarantine is null) throw new InvalidDataException("parked storage full; quarantine destination required");
                     var isolated = new JsonObject { ["storage"] = key, ["record"] = record["b64"]!.DeepClone(), ["raw"] = record.ToJsonString(), ["reason"] = "parked storage full" };
                     if (!quarantine.Any(old => JsonNode.DeepEquals(old, isolated))) quarantine.Add(isolated);
-                    SavesRuntime.Log(LogLevel.Warn, $"player-storage: player {player}, key {key}: parked storage full; record bytes preserved in quarantine");
+                    full++;
                     continue;
                 }
                 var copy = (JsonObject)record.DeepClone();
@@ -667,6 +724,8 @@ internal sealed class PlayerStorageDocument
                 used.Add(slot);
                 rows.Add(copy);
             }
+        if (full > 0)
+            SavesRuntime.Log(LogLevel.Warn, $"player-storage: player {player}, key {key}: parked storage full ({rows.Count} stacks); the bytes of {full} more are preserved in quarantine, which /playerstorage release cannot give back");
         merged["records"] = rows;
         merged["slots"] = Math.Max(bags.Select(b => Math.Clamp(Number(b["slots"]), 1, 64)).Max(), used.DefaultIfEmpty(-1).Max() + 1);
         merged["nativeParkReason"] = reason;
@@ -874,10 +933,11 @@ internal sealed class PlayerStorageDocument
         return true;
     }
 
-    internal string Write(int historyLimit, int maxBytes = MaxBytes)
+    internal string Write(int historyLimit, int maxBytes = MaxBytes) => ReadOnly ? Original! : Fit((JsonObject)Data.DeepClone(), historyLimit, maxBytes);
+
+    /// <summary>Drops the oldest pairs of <paramref name="copy"/>, a copy of this document's data, until it fits.</summary>
+    private string Fit(JsonObject copy, int historyLimit, int maxBytes)
     {
-        if (ReadOnly) return Original!;
-        var copy = (JsonObject)Data.DeepClone();
         // The carried copy routinely selects 8 of the server's 32 historical pairs.
         // Only byte pressure removes pairs from the requested window.
         Trim(copy, historyLimit, Pins);
@@ -934,8 +994,7 @@ internal sealed class PlayerStorageDocument
             // and parked bags can both name that slot. Bound them together if both must wait in v1.
             void KeepParked(JsonObject bag)
             {
-                if (waiting[key] is JsonObject already)
-                    waiting[key] = MergeParked(key, quarantine, player, already, bag);
+                if (waiting.ContainsKey(key)) AddParked(waiting, key, bag, storages.Concat(parked), quarantine, player);
                 else if (storages[key] is not null && beside is { } previous)
                 {
                     bag["nativeParkReason"] = Math.Max(ParkReason(bag), ParkReason(previous));

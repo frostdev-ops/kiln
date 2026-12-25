@@ -126,8 +126,11 @@ grep -qF 'if (g_close_hook)' <<<"$reassert_body" && grep -qF 'if (g_ioring_gate)
   { echo "FAIL assets.reassert-slots: reassert_content_imports checks CloseHandle / GetProcAddress where Kiln did not hook them"; exit 1; }
 echo "PASS assets.reassert-slots: reassert_content_imports checks the five slots install_content_hooks hooked, against kernel32's own functions"
 
-g++ -std=c++20 -O1 -g -Wall -Wextra -DKILN_ASSETS_CATALOG_TEST -fsanitize=address,undefined -fno-sanitize-recover=undefined \
-  -I"$here/platform" -I"$here/.." -I"$here/../../../core/abi" -I"$here/../../../third_party" \
+# The two hooks.cpp lookups by handle, tested over the real store (KILN_ASSETS_HOOK_HANDLES).
+sed -n '/^void on_data_before(/,/^void merge_by_type_out(/p' "$here/../hooks.cpp" | sed '$d' > "$out/hook_handles.inc"
+grep -q '^void on_key_of_before(' "$out/hook_handles.inc" || { echo "FAIL assets.hook-handles: hooks.cpp has no on_key_of_before"; exit 1; }
+g++ -std=c++20 -O1 -g -Wall -Wextra -DKILN_ASSETS_CATALOG_TEST -DKILN_ASSETS_HOOK_HANDLES -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+  -I"$here/platform" -I"$here/.." -I"$here/../../../core/abi" -I"$here/../../../third_party" -I"$out" \
   "$here/test_store.cpp" "$here/../store.cpp" "$here/../carry.cpp" "$here/../catalog.cpp" "$here/../util.cpp" "$here/../registry.cpp" "$here/../../vfx/cook/contenthash.cpp" -o "$out/test_store" -pthread
 # Resource bytes are never freed by design (the game keeps pointers into them): no leak check.
 ASAN_OPTIONS=detect_leaks=0 "$out/test_store"

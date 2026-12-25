@@ -10,6 +10,7 @@
 // drops registry id, checked against what kiln.assets has (tables load on demand, so not against what is loaded); a game
 // template keeps its table (drop_table_refusal). An icon's image (UiTexture.image, ObjectReference<keen::UiImage>): the editor type is
 // cooked as keen::UiTextureResource under the same GUID, so a game perk's icon is checked against that (a client refused every one).
+// A template's animation graph (AnimationGraphResourceComponent2.animationGraph) takes a graph a mod serves, on a game template too.
 // Hand-made types and bytes on the host; no game.
 #include "../gamedata_walk.cpp"
 
@@ -110,6 +111,11 @@ TType skill_node, skill_obj_ref, skill_ref;
 // (LogicEntityTypeResource {typeId: LogicEntityTypeId {id: HashKey32 {value: uint32}}, ...}; client 27093864 / server 27094742).
 // keen::ObjectReference<keen::UiImage> (UiTexture.image; client 27093864): cooked as keen::UiTextureResource (0xf9e86997)
 TType ui_image, ui_image_ref;
+// keen::ObjectReference<keen::anim_graph::tool_graph::AnimationGraph2_0>: named by the tool type, loaded as runtime_graph::AnimationGraphResource2_0
+TType tool_graph, tool_graph_ref;
+std::vector<uint8_t> mod_graph(64, 0);
+const uint8_t mod_graph_key[16] = {0x9a, 3};  // a graph a mod cooks and kiln.assets serves
+const uint32_t kRuntimeGraph = kc::fnv1a(std::string("keen::anim_graph::runtime_graph::AnimationGraphResource2_0"));
 // keen::ObjectReference<keen::BuffType> (a BuffTypeReference): buffs are records of the one collection, named by the registry
 TType buff_type, buff_ref;
 std::vector<uint8_t> ui_texture(56, 0);
@@ -156,6 +162,9 @@ void types() {
     ui_image_ref.name = "keen::ObjectReference<keen::UiImage>", ui_image_ref.kind = K_REF, ui_image_ref.size = 16, ui_image_ref.inner_rec = rec(ui_image);
     buff_type.name = "keen::BuffType", buff_type.kind = K_STRUCT;
     buff_ref.name = "keen::ObjectReference<keen::BuffType>", buff_ref.kind = K_REF, buff_ref.size = 16, buff_ref.inner_rec = rec(buff_type);
+    tool_graph.name = "keen::anim_graph::tool_graph::AnimationGraph2_0", tool_graph.kind = K_STRUCT;
+    tool_graph_ref.name = "keen::ObjectReference<keen::anim_graph::tool_graph::AnimationGraph2_0>", tool_graph_ref.kind = K_REF,
+    tool_graph_ref.size = 16, tool_graph_ref.inner_rec = rec(tool_graph);
     logic_u32.name = "keen::uint32", logic_u32.kind = K_U32, logic_u32.size = 4;
     logic_hash32.name = "keen::HashKey32", logic_hash32.kind = K_STRUCT, logic_hash32.size = 4, logic_hash32.fields = {{"value", rec(logic_u32), 0}};
     logic_type_id.name = "keen::LogicEntityTypeId", logic_type_id.kind = K_STRUCT, logic_type_id.size = 4, logic_type_id.fields = {{"id", rec(logic_hash32), 0}};
@@ -207,7 +216,7 @@ const TType* type_hash(uint32_t h) { return h == item_registry.hash ? &item_regi
 const TType* type_named(const std::string& n) {
     for (const TType* t : {&item_registry, &tag_ref, &obj_ref, &info, &item_tag, &model, &shape_def, &terrain_def, &shape_ref, &terrain_ref, &drop_setup, &drop_obj_ref,
                           &drop_ref, &logic_u32, &logic_hash32, &logic_type_id, &logic_entry, &logic_entry_list, &logic_system, &logic_type_def, &logic_type_ref,
-                          &skill_node, &skill_obj_ref, &skill_ref, &ui_image, &ui_image_ref, &buff_type, &buff_ref})
+                          &skill_node, &skill_obj_ref, &skill_ref, &ui_image, &ui_image_ref, &buff_type, &buff_ref, &tool_graph, &tool_graph_ref})
         if (t->name == n) return t;
     return nullptr;
 }
@@ -235,6 +244,10 @@ uintptr_t res_data(const uint8_t g[16], uint32_t type, uint64_t* size) {
     if (type == kc::fnv1a(std::string("keen::UiTextureResource")) && std::memcmp(g, icon_key, 16) == 0) {  // no resource has the editor type keen::UiImage
         if (size) *size = ui_texture.size();
         return reinterpret_cast<uintptr_t>(ui_texture.data());
+    }
+    if (type == kRuntimeGraph && std::memcmp(g, mod_graph_key, 16) == 0) {
+        if (size) *size = mod_graph.size();
+        return reinterpret_cast<uintptr_t>(mod_graph.data());
     }
     if (type == logic_system.hash && std::memcmp(g, logic_key, 16) == 0) {
         if (size) *size = logic_resource.size();
@@ -349,6 +362,24 @@ void drop_tables() {
     kc::Field other = f;
     other.type_name = shape_ref.name;
     check(drop_table_refusal(other, KILN_GD_TEMPLATES, false, id).empty(), "other references on game templates are not touched");
+}
+bool encode_graph(const uint8_t g[16], uint8_t out[16]) {
+    kc::Field f;
+    f.path = "AnimationGraphResourceComponent2.animationGraph", f.type_name = tool_graph_ref.name, f.bytes = 16, f.vt = KILN_CV_GUID, f.ref = true;
+    const uint8_t original[16] = {0x44};  // the game template's own graph
+    bool reset = false;
+    err.clear();
+    return parse_leaf(f, kc::gjson(guid36(g)), original, out, &reset, &err) && !reset;
+}
+void template_graphs() {
+    uint8_t out[16];
+    check(encode_graph(mod_graph_key, out) && !std::memcmp(out, mod_graph_key, 16),
+          "a graph a mod serves is a template's animationGraph (named by the tool type, loaded as its runtime form)");
+    const uint8_t nobody[16] = {0x11};
+    check(!encode_graph(nobody, out) && err.find("is not a loaded") != std::string::npos, "a graph nobody has is refused");
+    kc::Field f;
+    f.path = "AnimationGraphResourceComponent2.animationGraph", f.type_name = tool_graph_ref.name, f.bytes = 16, f.vt = KILN_CV_GUID, f.ref = true;
+    check(drop_table_refusal(f, KILN_GD_TEMPLATES, false, kc::gjson(guid36(mod_graph_key))).empty(), "a game template takes it, not only a clone");
 }
 void tags() {
     uint8_t out[16], want[16];
@@ -600,6 +631,7 @@ int main() {
         logic_entity_types();
         skill_nodes();
         ui_images();
+        template_graphs();
         missing_names();
         std::printf("itemtag-test: %d checks passed, 0 failed\n", checks);
         return 0;

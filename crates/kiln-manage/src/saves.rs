@@ -13,6 +13,10 @@
 //! `Saved Games/keen games/Enshrouded/` (`<pfx>/drive_c/users/steamuser/...` under Proton, `%USERPROFILE%` on
 //! Windows). A backup is `<backup dir>/<id>/` with one sub folder per source (`steam-<steamid>/`, `local/`) and
 //! `backup.json`; restore puts every file back byte-identically.
+//!
+//! A game folder can also hold saves of the game's old format in a `migrated` folder ([`OLD_COPIES_FOLDER`]), Steam's
+//! `remote/` too: every backup and restore holds them, a profile switch leaves them there, and nothing lists them as a
+//! save slot. A transfer carries those of the local folder; those of `remote/` stay on their PC.
 
 use crate::game::{GameInstall, GameKind};
 use crate::hash;
@@ -222,6 +226,36 @@ pub fn format_aside_summary(paths: &[String]) -> Option<String> {
 /// Plain-English line for launcher results / logs when restoring a backup that had no `worldFiles` list.
 pub const WORLD_FILES_OMITTED_NOTE: &str =
     "This older backup did not include temporary blocks or spawned-entity lists, so the current ones were left as they are.";
+
+/// (0.2.0-dev.33.33) The folder the game moves the files of its old save format into once it has converted them (its
+/// log's `[savedata2-migration]`), beside the new files. The game names it only to move files there, and its search for
+/// saves skips folders, in Steam's list every name with a `/` (read in the client's exe, 2026-12-24, docs/re/saves.md):
+/// what is in it is never loaded again.
+pub const OLD_COPIES_FOLDER: &str = "migrated";
+
+/// Whether a '/' separated folder path goes through an [`OLD_COPIES_FOLDER`]. Case does not matter: the game is a
+/// Windows program, natively and under Proton.
+pub(super) fn is_old_copy_dir(dir: &str) -> bool {
+    dir.split('/').any(|p| p.eq_ignore_ascii_case(OLD_COPIES_FOLDER))
+}
+
+/// What of the file at `rel` lies below its [`OLD_COPIES_FOLDER`], None for any other file.
+pub(super) fn old_copy_name(rel: &str) -> Option<&str> {
+    let (dir, rest) = rel.split_once('/')?;
+    if is_old_copy_dir(dir) { Some(rest) } else { old_copy_name(rest) }
+}
+
+/// Whether the file at `rel` ('/' separated, relative to `d`) is such an old copy. Only in the game's own save folders:
+/// Kiln's records of the worlds have none.
+pub(super) fn is_old_copy(d: &SaveDir, rel: &str) -> bool {
+    is_old_copy_entry(&d.label, rel)
+}
+
+/// [`is_old_copy`] for a file of a backup, a set or an archive, which names its folder by label. An old copy is no world
+/// the game loads, so it claims none of the world's files (`kiln-transient`, `kiln-spawn`).
+pub(super) fn is_old_copy_entry(label: &str, rel: &str) -> bool {
+    kiln_restore_folder(label).is_none() && rel.rsplit_once('/').is_some_and(|(dir, _)| is_old_copy_dir(dir))
+}
 
 // ---- time (UTC) ----
 
@@ -489,6 +523,16 @@ pub(super) fn files_of(d: &SaveDir) -> Result<Vec<(String, PathBuf)>> {
 fn files_of_checked(d: &SaveDir, guarded: bool) -> Result<Vec<(String, PathBuf)>> {
     let mut out = Vec::new();
     walk(&d.path, "", d.recursive, guarded, &mut out)?;
+    // Of Steam's remote/ only the top folder is read (`backup/` holds the game's rolling copies) and (0.2.0-dev.33.33)
+    // its old copies: the game has Steam forget them, so no cloud and no other PC has them.
+    if d.steam_id.is_some() && !d.recursive {
+        for e in std::fs::read_dir(&d.path).into_iter().flatten().flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            if is_old_copy_dir(&name) && e.file_type().is_ok_and(|t| t.is_dir()) {
+                walk(&e.path(), &name, true, guarded, &mut out)?;
+            }
+        }
+    }
     out.sort();
     Ok(out)
 }
@@ -524,12 +568,16 @@ fn walk(dir: &Path, prefix: &str, recursive: bool, guarded: bool, out: &mut Vec<
     Ok(())
 }
 
+/// The save files the game reads or writes, never an old copy ([`is_old_copy`]; [`archive::old_copies_in`] counts those).
 pub fn list_in(dirs: &[SaveDir]) -> Result<Vec<SaveSlot>> {
     let mut out = Vec::new();
     for d in dirs {
         for (rel, p) in files_of(d)? {
             // the values of a character's items are part of its record, not a slot of their own
             if d.label == "kiln-characters" && rel.contains('/') {
+                continue;
+            }
+            if is_old_copy(d, &rel) {
                 continue;
             }
             let md = std::fs::metadata(&p)?;
@@ -876,7 +924,7 @@ fn backup_into_checked(
             // that case a character, sidecar or rolling backup alone is insufficient.
             let active_world = |entry: &BackupEntry| {
                 !entry.dir.starts_with("kiln-")
-                    && !entry.rel.split('/').any(|p| p.eq_ignore_ascii_case("backup"))
+                    && !entry.rel.split('/').any(|p| p.eq_ignore_ascii_case("backup") || p.eq_ignore_ascii_case(OLD_COPIES_FOLDER))
                     && voxel_envelope::is_world_ksd(entry.rel.rsplit('/').next().unwrap_or_default())
             };
             // Windows accepts both separators. Compare path components without
@@ -1284,7 +1332,7 @@ fn worlds_in_backup(backup_dir: &Path, entries: &[BackupEntry], world_files: &[B
                     ids.insert(id);
                 }
             }
-            dir if !dir.starts_with("kiln-") => {
+            dir if !dir.starts_with("kiln-") && !is_old_copy_entry(dir, &e.rel) => {
                 let basename = e.rel.rsplit('/').next().unwrap_or(&e.rel);
                 if let Some(ident) = archive::classify_save_file(basename)
                     && ident.kind == archive::ArchiveKind::World
@@ -1316,7 +1364,7 @@ fn worlds_in_backup(backup_dir: &Path, entries: &[BackupEntry], world_files: &[B
 fn has_any_world_entry(entries: &[BackupEntry]) -> bool {
     entries.iter().any(|e| {
         matches!(e.dir.as_str(), "kiln-worlds" | "kiln-worldtables" | "kiln-build-regions" | "kiln-terrain")
-            || (!e.dir.starts_with("kiln-") && {
+            || (!e.dir.starts_with("kiln-") && !is_old_copy_entry(&e.dir, &e.rel) && {
                 let basename = e.rel.rsplit('/').next().unwrap_or(&e.rel);
                 slot_kind(basename) == SlotKind::World
                     || archive::classify_save_file(basename).is_some_and(|id| id.kind == archive::ArchiveKind::World)

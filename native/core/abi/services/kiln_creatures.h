@@ -582,7 +582,8 @@ typedef struct KilnCreaturesApi {
                                  uint32_t* out_count);
 
     /* ---- private template copies (tick) ----
-     * component: template component short name ("Enemy01BehaviorState"); path: reflection path inside it
+     * component: template component short name ("Enemy01BehaviorState"; one that exists per entity only, such as
+     * "Health", has no template value: KILN_ERR_UNAVAILABLE); path: reflection path inside it
      * ("aggroSetup.viewRange", "combatSetup.cooldownGroups[0].cooldown", "enabledFeatures"), or the same with the
      * component in front ("Enemy01BehaviorState.aggroSetup.viewRange", component then empty). value: text (numbers,
      * true/false, enum names, flag names "A|B" or "+A -B", GUIDs, keen::Time in seconds).

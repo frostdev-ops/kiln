@@ -344,6 +344,10 @@ fn collect_managed_files(install: &GameInstall, saves: &[SaveDir]) -> Result<Vec
     for d in &all_dirs {
         let is_kiln = kiln_restore_folder(&d.label).is_some();
         for (rel, abs) in files_of(d)? {
+            // Steam's old copies are in no set and no switch touches them (a set has no sub folder of Steam's remote/)
+            if d.steam_id.is_some() && super::is_old_copy(d, &rel) {
+                continue;
+            }
             let basename = rel.rsplit('/').next().unwrap_or(&rel);
             if is_kiln || is_managed_save_file(basename) {
                 out.push((d.label.clone(), rel, abs));
@@ -785,7 +789,7 @@ fn worlds_in_set(stash: &Path, entries: &[SaveSetEntry]) -> (BTreeSet<String>, b
                     ids.insert(id);
                 }
             }
-            dir if !dir.starts_with("kiln-") => {
+            dir if !dir.starts_with("kiln-") && !super::is_old_copy_entry(dir, &e.rel) => {
                 let basename = e.rel.rsplit('/').next().unwrap_or(&e.rel);
                 if let Some(ident) = classify_save_file(basename)
                     && ident.kind == ArchiveKind::World
@@ -912,12 +916,17 @@ fn apply_set_to_live(
     // Collect currently live managed files that are NOT overwritten by `plan` (they must be removed so the incoming
     // profile doesn't see the outgoing profile's worlds/characters). The item values of characters stay where they are
     // unless the incoming set says it holds its own: they may be the incoming characters', and nothing else reads them.
+    // Old copies are no profile's worlds: the game never loads them, so they stay. They are in the sets all the same: two
+    // profiles can have old copies of one name (the game names them by slot), and the one written over here is whole in
+    // the set of the profile that is left.
     let has_items = to_manifest.is_some_and(|m| m.character_items);
     let has_world_files = to_manifest.is_none() || to_manifest.is_some_and(|m| m.world_files.is_some());
     let live = collect_managed_files(install, saves)?;
+    let old_copy = |label: &str, rel: &str| saves.iter().any(|d| d.label == label && super::is_old_copy(d, rel));
     let mut to_remove: Vec<PathBuf> = live
         .into_iter()
         .filter(|(label, rel, _)| has_items || label != "kiln-characters" || !rel.starts_with(CHARACTER_ITEMS))
+        .filter(|(label, rel, _)| !old_copy(label, rel))
         .map(|(_, _, abs)| abs)
         .filter(|abs| !target_keys.contains(&path_key(abs)))
         .collect();
@@ -2774,6 +2783,47 @@ mod tests {
             assert_eq!(count_backups(&env), backups, "{step:?}");
             switch(&env, &own).unwrap();
             assert_eq!(std::fs::read(env.remote.join("world0.ksd")).unwrap(), OWN_WORLD, "{step:?}");
+        }
+    }
+
+    /// The old copies in the game's `migrated` folder stay through a switch; one the incoming set holds in another
+    /// version is written over. A cut at any step leaves both versions on disk, and the next start puts the first back.
+    #[test]
+    fn a_power_cut_at_any_step_of_a_save_switch_keeps_both_versions_of_an_old_copy() {
+        // the incoming set by place: three files of `local`, then the character and the world in Steam's folder
+        let steps = (0..5).flat_map(|i| [RestoreStep::EntryInstall(i), RestoreStep::EntryInstalled(i)]);
+        for (n, step) in steps.into_iter().enumerate() {
+            let (mut env, own) = two_worlds(&format!("old-power-{n}"));
+            let old = env.root.join("Saved Games/keen games/Enshrouded/default/migrated");
+            env.saves.push(SaveDir { label: "local".into(), path: env.root.join("Saved Games/keen games/Enshrouded"), steam_id: None, recursive: true });
+            let put = |name: &str, bytes: &[u8]| {
+                std::fs::create_dir_all(&old).unwrap();
+                std::fs::write(old.join(name), bytes).unwrap();
+            };
+            for name in ["3ad85aea", "3ad85aea-1", "characters"] { put(name, format!("own {name}").as_bytes()); }
+            switch(&env, &own).unwrap(); // Creative's set gets them at the way back
+            switch(&env, &SaveOwner::Shared).unwrap();
+            for name in ["3ad85aea", "3ad85aea-1", "characters", "36d8549e"] { put(name, format!("shared {name}").as_bytes()); }
+
+            cut_after(step);
+            assert!(is_power_cut(&switch(&env, &own).unwrap_err()), "{step:?}");
+            for name in ["3ad85aea", "3ad85aea-1", "characters"] {
+                let now = std::fs::read(old.join(name)).unwrap_or_else(|e| panic!("{step:?}: {name} is gone: {e}"));
+                assert!(now == format!("own {name}").as_bytes() || now == format!("shared {name}").as_bytes(), "{step:?}: {name}");
+            }
+            assert_eq!(std::fs::read(old.join("36d8549e")).unwrap(), b"shared 36d8549e", "{step:?}");
+            assert!(recover(&env).unwrap().is_some(), "{step:?}");
+            for name in ["3ad85aea", "3ad85aea-1", "characters", "36d8549e"] {
+                assert_eq!(std::fs::read(old.join(name)).unwrap(), format!("shared {name}").as_bytes(), "{step:?}");
+            }
+            assert_eq!(std::fs::read(env.remote.join("world0.ksd")).unwrap(), SHARED_WORLD, "{step:?}");
+            switch(&env, &own).unwrap();
+            for name in ["3ad85aea", "3ad85aea-1", "characters"] {
+                assert_eq!(std::fs::read(old.join(name)).unwrap(), format!("own {name}").as_bytes(), "{step:?}");
+            }
+            let left: Vec<_> = std::fs::read_dir(&old).unwrap().flatten().map(|e| e.file_name())
+                .filter(|n| n.to_string_lossy().ends_with(".kiln-tmp")).collect();
+            assert!(left.is_empty(), "{step:?}: {left:?}");
         }
     }
 

@@ -80,7 +80,7 @@ public sealed partial class PlayerStorageStoreTests
         Assert.Empty(OnlyHere(here, Line((12, "c", [2]), (11, "d", [2, 1]))));        // the same items under another number
         Assert.Empty(OnlyHere(here, Travelled(7), known: false));                     // a world of an older Kiln: not known, so not doubted
         Assert.Empty(OnlyHere(Noted(here), Sent(Travelled(7), 10, 1, 2)));            // too long ago for the pair, but their copy names it
-        Assert.Empty(OnlyHere(Noted(here, 10, 1, 2), Travelled(7)));                  // it came from their copy
+        Assert.Empty(OnlyHere(Noted(here, 10, 1, 2), Travelled(7), known: false));    // it came from a copy, maybe not from this one
         Assert.Empty(OnlyHere(Noted(Line((10, "a", []))), Travelled(7)));             // nothing to lose
         Assert.Empty(OnlyHere(Noted(here), Sent(Travelled(7), 11, 3), known: false)); // this world was put back to an older save
     }
@@ -133,7 +133,7 @@ public sealed partial class PlayerStorageStoreTests
             here = PlayerStorageDocument.Read(here.Write(32), PlayerStorageDocumentTests.Character);
         }
         Assert.Equal(33, here.Data["history"]!.AsArray().Count);
-        Assert.Equal([199], OnlyHere(here, Travelled(7)));
+        Assert.Equal([199], OnlyHere(here, Travelled(7), known: false));  // (or theirs is another copy, which never had 1 and 2)
         Assert.Null(JsonNode.Parse(here.WriteCarried(Here, out _))!["shared"]);  // its own notes stay here
     }
 

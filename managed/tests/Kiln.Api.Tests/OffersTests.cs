@@ -155,7 +155,9 @@ public sealed class OffersTests : KilnTest
 
         var e = new GameplayNative.Event { Kind = GameplayNative.Interact, Actor = guest, Target = Prop };
         Assert.Equal(GameplayNative.Keep, Gameplay.Dispatch(&e));
-        _w.Positions[Prop] = new WorldPosition(3, 0, 3);
+        _w.Positions[Prop] = new WorldPosition(3, 0, 2);  // 7 m: the range and the 2 m on top
+        Assert.Equal(GameplayNative.Keep, Gameplay.Dispatch(&e));
+        _w.Positions[Prop] = new WorldPosition(3, 0, 1.9);
         Assert.Equal(GameplayNative.Cancel, Gameplay.Dispatch(&e));
         _w.Positions.Remove(guest);
         Assert.Equal(GameplayNative.Cancel, Gameplay.Dispatch(&e));

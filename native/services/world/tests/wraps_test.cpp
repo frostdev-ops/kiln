@@ -3107,6 +3107,11 @@ void abi(const char* path) {
         F(KilnWorldApi, template_component);
     }
     {
+        // template_read, after find_bounded (0.2.0-dev.33.33: the guarded copy of a template value).
+        auto& l = list("KilnWorldTemplateReadApi", sizeof(KilnWorldTemplateReadApi));
+        F(KilnWorldTemplateReadApi, template_read);
+    }
+    {
         auto& l = list("KilnEcsRegistrationDetail", sizeof(KilnEcsRegistrationDetail));
         F(KilnEcsRegistrationDetail, size); F(KilnEcsRegistrationDetail, status); F(KilnEcsRegistrationDetail, index);
         F(KilnEcsRegistrationDetail, component); F(KilnEcsRegistrationDetail, runtime_size); F(KilnEcsRegistrationDetail, flags);

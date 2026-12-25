@@ -25,7 +25,7 @@ namespace DocSnippets.docs_services_creatures_4
     public sealed partial class Snippet : Mod
     {
 #pragma warning disable KILN121
-#line 384 "docs/kiln/services/creatures.md"
+#line 391 "docs/kiln/services/creatures.md"
 CircleResult OverTheAltar(EntityId dragon, WorldPosition altar) =>
     Creatures.Of(dragon).Circle(CircleOrder.Of(altar) with { Radius = 40, Height = 25, HoldFire = true });
 

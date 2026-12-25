@@ -4,16 +4,18 @@ graph and a small player-like graph written with kfc.animgraph.Nodes and the bun
 decoded and checked rule by rule. With KILN_VILLAGER_GRAPH and KILN_PLAYER_GRAPH (the game's two graphs, read by path; KILN_TYPES: a type
 dump of the game's exe, else the bundled layouts) the real-graph case runs too. `python3 -m unittest discover -s tools/animcook/tests -p test_villagergraph.py`."""
 import copy
+import json
 import os
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.path[:0] = [str(ROOT), str(ROOT.parent / "kfc"), str(ROOT.parent / "modelcook")]
 
-from anicook import graphgen as G, playergraph as PG, villagergraph as VG  # noqa: E402
+from anicook import graphgen as G, playergraph as PG, playerstates as PS, villagergraph as VG  # noqa: E402
 from kfc import animgraph as A  # noqa: E402
 from kfc.blob import Decoder  # noqa: E402
 from kfc.blobwrite import Encoder  # noqa: E402
@@ -61,10 +63,12 @@ class Villager:
     """A villager-like graph: Main (no parent) with Idle, Walk, Run and a nested emote machine entered on a BoolOrMultiple, every pose a
     SelectPoseByBool over a male and a female clip on a negated bool; the root an additive layer of a lean blend space over Main.
     `fill`: how many more plain states Main has; `with_sprint`: a Sprint state of its own; `run_takes_sprint`: Run entered on a list of
-    Run and Sprint (the game's own Sprint compare on Run's entry)."""
+    Run and Sprint (the game's own Sprint compare on Run's entry); `number`: a FloatParameter node, which a pose on the clock is copied from."""
 
-    def __init__(self, fill=0, extra_ids=(), skeleton=SKELETON, with_sprint=False, run_takes_sprint=False):
+    def __init__(self, fill=0, extra_ids=(), skeleton=SKELETON, with_sprint=False, run_takes_sprint=False, number=False):
         n = self.n = A.Nodes("villager")
+        if number:
+            n._add("FloatParameter", "number", parameterHash={"value": LEAN})
         self.female = n._add("BoolParameter", "b.female", parameterHash={"value": FEMALE})
         self.male = n._add("BoolNegate", "b.male", input={"value": self.female})
         names = ["Idle", "Walk", "Run"] + [f"Fill{i:02d}" for i in range(fill)] + list(extra_ids)
@@ -657,6 +661,180 @@ class Off(Base):
 
     def test_not_a_graph(self):
         self.off(vraw=b"\x01\x02", word="")
+
+
+def clip_facts(_guid):
+    """Every clip of the states' tests: on one skeleton, no root motion (a pose takes it)."""
+    return {"hierarchyHash": 0x1122334455667788, "jointCount": 102, "fps": 30, "frameCount": 45, "loop": False, "rootMotion": False, "sequences": True}
+
+
+def mod_states(states, mod="m"):
+    """The text a mod's player-states.json has and its parsed states."""
+    text = json.dumps({"format": 1, "states": states})
+    return text, PS.parse(text, mod, "both", "mod")
+
+
+def villager_state(like, **kw):
+    return dict({"clip": "a", "like": like, "villagers": True}, **kw)
+
+
+class States(Base):
+    """Mods' states with "villagers", merged on top of the combat merge (playergraph.merge with villagers=True)."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.combat, rep = VG.merge(cls.vraw, cls.praw, TYPES)
+        assert rep["graph"] == "merged", rep
+
+    def states(self, states):
+        out, rep = PG.merge(self.combat, TYPES, [mod_states(states)[1]], clip_facts, villagers=True)
+        return out, rep, {s["name"]: s for s in rep["states"]}
+
+    def node(self, value, nid):
+        return next(n["value"] for n in value["nodeDefinitions"] if n["value"]["id"]["value"] == nid)
+
+    def machine_named(self, value, name):
+        return next(n["value"] for n in value["nodeDefinitions"] if n["value"]["type"] == "StateMachine" and n["value"]["debugName"] == name)
+
+    def names(self, value, machine):
+        return [self.node(value, x["value"])["debugName"] for x in self.machine_named(value, machine)["states"]]
+
+    def test_a_state_like_an_attack_joins_its_machine_and_the_wrappers_list(self):
+        out, rep, by = self.states({"swing": villager_state("Attack_st1_01")})
+        self.assertEqual((rep["graph"], by["swing"]["status"]), ("merged", "live"), rep)
+        value = decode(out)
+        self.assertIn("m.swing", self.names(value, "SM_Attack_Sword_Shield_FullBody"))
+        entered = VG.entry_ids(out, TYPES)
+        self.assertIn(int(by["swing"]["id"], 16), entered)
+        self.assertTrue(set(VG.entry_ids(self.combat, TYPES)) < set(entered))
+        # the list on which Main enters Combat takes the id too: without it no villager would get as far as the machine
+        lists = [n["value"] for n in value["nodeDefinitions"] if n["value"]["id"]["value"] == VG.node_id("list")]
+        self.assertEqual(len(lists), 1)
+        self.assertIn(int(by["swing"]["id"], 16), {x["value"] for x in lists[0]["values"]})
+
+    def test_the_block_and_sm_main_are_the_combat_machine(self):
+        out, rep, by = self.states({"guard": villager_state("Block_FullBody"), "guard2": villager_state("SM_Main/Block_FullBody")})
+        self.assertEqual({n: s["status"] for n, s in by.items()}, {"guard": "live", "guard2": "live"}, rep)
+        self.assertEqual({s["machine"] for s in by.values()}, {VG.NAME})
+
+    def test_a_pose_like_parry_goes_beside_the_hit(self):
+        out, rep, by = self.states({"draw": villager_state("Parry_FullBody", kind="pose")})
+        self.assertEqual((by["draw"]["status"], by["draw"]["machine"]), ("live", VG.NAME), rep)
+
+    def test_neighbours_are_judged_on_the_villagers_graph(self):
+        out, rep, by = self.states({"a": villager_state("Run"), "b": villager_state("Stun_Start_FullBody"), "c": villager_state("Nothing_At_All"),
+                                    "d": villager_state("Hit_FullBody"), "e": villager_state("Attack_st1_01")})
+        self.assertEqual({n: s["status"] for n, s in by.items()}, {"a": "refused", "b": "refused", "c": "refused", "d": "refused", "e": "live"}, rep)
+        for n in ("a", "b", "d"):
+            self.assertIn("cannot be a neighbour in the villagers' graph", by[n]["reason"])
+        self.assertIn("no state of the villagers' graph has that name", by["c"]["reason"])
+
+    def test_room_is_given_out_in_mod_and_name_order_and_the_rest_are_named(self):
+        # room for one nested machine: 40 poses, as many as it holds are in, by name
+        most = A.MAX_GLOBAL
+        wrapped = PG.Graph(decode(self.combat)).wrapped
+        with mock.patch.object(PG, "MAX_COUNTED", PG.counted_nodes(wrapped) + 1):
+            out, rep, by = self.states({f"p{i:02d}": villager_state("Parry_FullBody", kind="pose") for i in range(40)})
+        self.assertEqual(sorted(n for n, s in by.items() if s["status"] == "live"), [f"p{i:02d}" for i in range(most)])
+        for i in range(most, 40):
+            self.assertIn("the villagers' graph is full", by[f"p{i:02d}"]["reason"])
+
+    def test_the_load_order_of_the_mods_changes_nothing(self):
+        mods = [mod_states({"swing": villager_state("Attack_st1_01"), "draw": villager_state("Parry_FullBody", kind="pose")}, mod)[1] for mod in ("b", "a", "c")]
+        merged = {PG.merge(self.combat, TYPES, order, clip_facts, villagers=True)[0] for order in (mods, mods[::-1], [mods[2], mods[0], mods[1]])}
+        self.assertEqual(len(merged), 1)
+        self.assertNotIn(None, merged)
+        # with room for one state, the same one is left out on every side: the last by mod and name
+        with mock.patch.object(PG, "MAX_COUNTED", PG.counted_nodes(PG.Graph(decode(self.combat)).wrapped) + 1):
+            left = [[(s["mod"], s["name"]) for s in PG.merge(self.combat, TYPES, order, clip_facts, villagers=True)[1]["states"] if s["status"] != "live"]
+                    for order in (mods, mods[::-1])]
+        self.assertEqual(left[0], left[1])
+
+    def test_refused_states_leave_the_combat_graph(self):
+        out, rep, by = self.states({"c": villager_state("Nothing_At_All")})
+        self.assertIsNone(out)
+        self.assertEqual(rep["graph"], "untouched", rep)
+
+
+class Already(Base):
+    """A copy of the villagers' graph that has Kiln's moves in it (rule 8): made by a cook from the game's graph, or dumped from a running game."""
+
+    def merged_with(self, graph, states, mod="m"):
+        out, rep = PG.merge(graph, TYPES, [mod_states(states, mod)[1]], clip_facts, villagers=True)
+        self.assertEqual((rep["graph"], [s["status"] for s in rep["states"]]), ("merged", ["live"] * len(states)), rep)
+        return out, [int(s["id"], 16) for s in rep["states"]]
+
+    def test_the_copy_is_the_merge(self):
+        for vraw in (self.vraw, Villager(with_sprint=True).raw(), Villager(run_takes_sprint=True).raw()):
+            _, first, combat = self.merged(vraw=vraw)
+            _, rep, out = self.merged(vraw=combat)
+            self.assertEqual(out, combat)
+            self.assertTrue(rep["already"])
+            self.assertNotIn("already", first)
+            self.assertEqual({k: rep[k] for k in ("graphHash", "machine", "states", "styles", "entryIds", "copies")},
+                             {k: first[k] for k in ("graphHash", "machine", "states", "styles", "entryIds", "copies")})
+            self.assertEqual((rep["nodesAdded"], rep["bytes"]), (0, {"before": len(combat), "after": len(combat)}))
+
+    def test_states_of_the_copy_stay_and_more_go_in(self):
+        combat = self.merged()[2]
+        for theirs in ({"swing": villager_state("Attack_st1_01"), "draw": villager_state("Parry_FullBody", kind="pose")},
+                       {f"p{i:02d}": villager_state("Parry_FullBody", kind="pose") for i in range(40)}):  # the last ones in machines of their own
+            copy_, ids = self.merged_with(combat, theirs, "a")
+            _, rep, out = self.merged(vraw=copy_)
+            self.assertEqual(out, copy_)
+            more, new = self.merged_with(out, {"swing": villager_state("Attack_st1_01"), "guard": villager_state("Block_FullBody")}, "b")
+            self.assertEqual(set(VG.entry_ids(more, TYPES)), set(VG.entry_ids(combat, TYPES)) | set(ids) | set(new))
+
+    def test_a_copy_with_other_blends_is_taken(self):
+        value = decode(self.merged()[2])
+        for m in (self.machine(value, VG.NAME), self.machine(value, "SM_Melee_Attack_FullBody")):
+            for e in m["globalTransitions"][:m["numGlobalTransitions"]]:
+                e["duration"] = 0.75
+        self.assertTrue(self.merged(vraw=encode(value))[1]["already"])
+
+    def test_moves_that_are_not_whole(self):
+        def broken(change, word):
+            value = decode(self.merged()[2])
+            change(value, self.by_id(value))
+            self.assertIn("holds Kiln's moves already, but not whole", self.off(vraw=encode(value), word=word)["reason"])
+
+        def used(value):
+            value["usedInputIds"]["parameterIds"] = [{"value": x} for x in VG.used_rule([n["value"] for n in value["nodeDefinitions"]])]
+
+        def main_drops_combat(value, by):
+            m = self.machine(value, "Main")
+            n = m["numGlobalTransitions"]
+            blank = Decoder(TYPES).decode(TYPES.get(PG.GT_TYPE), b"\0" * TYPES.get(PG.GT_TYPE)["size"])
+            m["globalTransitions"][n - 1], m["numGlobalTransitions"] = blank, n - 1
+
+        def list_forgets_an_id(value, by):
+            by[VG.node_id("list")]["values"].pop()
+            used(value)
+
+        def combat_drops_the_stun(value, by):
+            m = self.machine(value, VG.NAME)
+            stun = next(k for k, v in by.items() if v.get("debugName") == "Stun_FullBody")
+            m["states"] = [x for x in m["states"] if x["value"] != stun]
+
+        def the_layer_is_gone(value, by):
+            value["nodeDefinitions"].remove(next(n for n in value["nodeDefinitions"] if n["value"]["id"]["value"] == VG.node_id("layer")))
+
+        broken(main_drops_combat, "Main does not enter kiln.villager.Combat")
+        broken(list_forgets_an_id, "is not entered on")
+        broken(combat_drops_the_stun, "SM_Main/Stun_FullBody")
+        broken(the_layer_is_gone, "no LayerBlend kiln.villager.layer")
+
+    def test_a_copy_of_another_players_graph(self):
+        combat = self.merged()[2]
+        p = Player()
+        clip = p.value_of(p.n.nid("clip.hit.sword"))
+        clip["id"] = {"value": 0x1234567}
+        for n in p.n.nodes:  # who plays it
+            for x in n["value"].get("inputPoses", ()):
+                if x["value"] == p.n.nid("clip.hit.sword"):
+                    x["value"] = 0x1234567
+        self.off(vraw=combat, praw=p.raw(), word="of the player's graph is not in it")
 
 
 @unittest.skipUnless(os.environ.get("KILN_VILLAGER_GRAPH") and os.environ.get("KILN_PLAYER_GRAPH"),

@@ -53,6 +53,18 @@ button (the stuck-press guard). XHL's Blueprint reference does the same three th
 | The window check before both, `0xFDFDC6` | | while another window is in front the game reads neither XInput nor DirectInput |
 | Raw input `dwType == RIM_TYPEHID` handled at `0xFA3941` | | HID game controllers also through raw input |
 
+### How the game polls XInput **[dis]**
+Client `189a2b13…` (Steam 27410447), read 2026-12-24 for the question whether two threads can meet in Kiln's hook:
+- **One thread, once a frame.** The only call of the state function is in `0xFE0260` (device `+0x10` = the index, `+0x18` = the
+  function table, `+0x20` = connected). It is reached from the game framework's frame alone: `0x913950` (the app's main)
+  -> `0x914BF0` -> `0x9156A0` -> `0xFDFD70` -> `0xFD9070`, four controllers one after the other. (`0xFDFFF0`, `0xFE0170` and
+  `0x914AD0` would reach it too; nothing refers to them.) So a second polling thread is always somebody else's: a mod or an overlay.
+- **The packet number is not read.** `0xFD9070` compares each button with the state of the poll before (`+0x28`), sends the
+  differences and keeps the new state at `+0x24`. A button that Kiln shows one poll late still arrives, with the same packet.
+- **A controller that fails once is left alone.** A failed poll clears `+0x20`, and the frame's poll skips such a
+  controller. `0xFD4760` asks all four again when the manager's byte `+0x28` is set: at the start, and by the window message of
+  type 20 (`0xFDC4C0`, case at `0xFDCDC5`; by what it does Windows' device change **[hyp]**).
+
 `KeyListenFlags.Pad` ownership and `PadInput` cover XInput controllers (an Xbox pad, or any pad Steam Input presents as
 one) and, since 1.0.0, a wired DualSense. Any other pad the game reads through DirectInput or raw HID is outside both, as it
 is outside kiln.ui's pad bindings since 0.2.0-dev.30.5. Covering those needs the game's own normalized dispatch below.

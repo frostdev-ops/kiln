@@ -5,7 +5,8 @@
 use crate::state::{blocking, dirs};
 use kiln_manage::Error;
 use kiln_manage::saves::archive::{
-    self, ArchiveSlotResult, LogicalSaveSlot, RestoreArchiveResult, SaveArchive, SlotOccupancy,
+    self, ArchiveSlotResult, LogicalSaveSlot, OldSaveCopies, RestoreArchiveResult, SaveArchive,
+    SlotOccupancy,
 };
 use kiln_manage::saves::profile_saves::{self, ProfileSavesStatus, SeedMode, SetIsolationResult};
 use kiln_manage::saves::transfer::{
@@ -90,6 +91,12 @@ pub async fn saves_delete(game_id: String, backup_id: String) -> Result<(), Erro
 #[tauri::command]
 pub async fn saves_slots(game_id: String) -> Result<Vec<LogicalSaveSlot>, Error> {
     blocking(move || archive::list_slots(&crate::state::game(&game_id)?)).await
+}
+
+/// The `migrated` folders that hold saves of the old format: no slots, but the player should know they are there.
+#[tauri::command]
+pub async fn saves_old_copies(game_id: String) -> Result<Vec<OldSaveCopies>, Error> {
+    blocking(move || archive::old_copies(&crate::state::game(&game_id)?)).await
 }
 
 #[tauri::command]

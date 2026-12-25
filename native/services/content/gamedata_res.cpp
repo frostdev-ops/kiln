@@ -41,6 +41,9 @@ bool assets_has_data(const KilnAssetsApi* a) {
            a->resource_list;
 }
 
+// The table the reads go through: a boot writer's (gamedata.h EarlyReads), else the world's, once bound and until it stops.
+const KilnAssetsApi* reader() { return early_reads ? early_reads : readable() ? g_assets : nullptr; }
+
 }  // namespace
 
 bool res_ready() { return readable(); }
@@ -51,25 +54,27 @@ void res_exit_begins() { g_exit_begun.store(true, std::memory_order_release); }
 // The game's resources by key, through kiln.assets only (the asset registry's reads, DESIGN 8.1 G12): its served bytes (a mod's
 // override or new resource) or the game's own resident copy. kiln.content no longer finds the resource service itself.
 uintptr_t res_data(const uint8_t guid[16], uint32_t type, uint64_t* size) {
-    if (!readable()) return 0;
+    const KilnAssetsApi* a = reader();
+    if (!a || !a->resource_data) return 0;
     KilnAssetKey k{};
     std::memcpy(k.guid, guid, 16);
     k.type = type;
     const void* p = nullptr;
     size_t n = 0;
-    if (g_assets->resource_data(&k, &p, &n) != KILN_OK || !p) return 0;
+    if (a->resource_data(&k, &p, &n) != KILN_OK || !p) return 0;
     if (size) *size = n;
     return reinterpret_cast<uintptr_t>(p);
 }
 
 namespace {
 bool res_exists_assets(const uint8_t guid[16], uint32_t type) {
-    if (!readable() || !g_assets->resource_read) return false;
+    const KilnAssetsApi* a = reader();
+    if (!a || !a->resource_read) return false;
     KilnAssetKey k{};
     std::memcpy(k.guid, guid, 16);
     k.type = type;
     size_t n = 0;
-    const KilnResult rc = g_assets->resource_read(&k, nullptr, 0, &n);
+    const KilnResult rc = a->resource_read(&k, nullptr, 0, &n);
     return (rc == KILN_OK || rc == KILN_ERR_BUFFER_TOO_SMALL) && n > 0;
 }
 [[maybe_unused]] const bool g_res_exists_hooked = (res_exists = &res_exists_assets, true);
@@ -77,14 +82,15 @@ bool res_exists_assets(const uint8_t guid[16], uint32_t type) {
 
 bool res_list(uint32_t type, std::vector<std::array<uint8_t, 16>>* guids) {
     guids->clear();
-    if (!readable()) return false;
+    const KilnAssetsApi* a = reader();
+    if (!a || !a->resource_list) return false;
     size_t n = 0;
     // an unreadable list (kiln.assets: KILN_ERR_UNAVAILABLE, a faulted game call) is no empty one: the vocabulary's refresh
     // took one for "0 impact programs" and dropped every config name it had
-    const KilnResult counted = g_assets->resource_list(type, nullptr, 0, &n);
+    const KilnResult counted = a->resource_list(type, nullptr, 0, &n);
     if (counted != KILN_OK && counted != KILN_ERR_BUFFER_TOO_SMALL) return false;
     std::vector<KilnAssetKey> keys(n);
-    if (n && g_assets->resource_list(type, keys.data(), keys.size(), &n) != KILN_OK) return false;
+    if (n && a->resource_list(type, keys.data(), keys.size(), &n) != KILN_OK) return false;
     for (const KilnAssetKey& k : keys) {
         if (k.part != 0) continue;
         std::array<uint8_t, 16> g;

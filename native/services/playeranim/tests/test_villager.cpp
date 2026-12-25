@@ -15,6 +15,7 @@
 #include "blob.h"
 #include "merge.h"
 #include "nlohmann/json.hpp"
+#include "states.h"
 #include "typedb.h"
 #include "villager.h"
 
@@ -108,6 +109,30 @@ int main(int argc, char** argv) {
             std::printf("TIME villager merge, the game's graphs: %.1f ms wall (best of 3), %zu -> %zu bytes, %zu entered ids\n", best, v->size(), r.graph->size(),
                         r.entered.size());
         }
+    }
+    // mods' states with "villagers" on the combat merge's graph (merge.h, MergeGraph::Villagers), against playergraph.merge
+    const ClipFactsFn facts = [](const std::string&) -> std::optional<ClipFacts> {
+        ClipFacts f;
+        f.hierarchy_hash = 0x1122334455667788ull, f.joint_count = 102, f.fps = 30, f.frame_count = 45, f.sequences = true;
+        return f;
+    };
+    for (const ojson& c : cases["states"]) {
+        const std::string name = "villager states, " + c["name"].get<std::string>();
+        const TypeDb* types = types_of(c["types"].get<std::string>());
+        if (!types) continue;
+        const Bytes in = slurp_bytes(dir + "/" + c["graph"].get<std::string>());
+        const std::vector<ModStates> mods = {load_bytes(c["text"].get<std::string>(), c["mod"].get<std::string>(), "both", "mod", "player-states.json")};
+        const MergeResult r = merge(GraphSource{&in, {}}, *types, mods, facts, nullptr, MergeGraph::Villagers);
+        check(name + ": report", r.report == c["report"], diff(c["report"], r.report));
+        if (c["merged"].is_null()) {
+            check(name + ": no graph", !r.graph.has_value());
+            continue;
+        }
+        const Bytes want = slurp_bytes(dir + "/" + c["merged"].get<std::string>());
+        check(name + ": bytes", r.graph && *r.graph == want, r.graph ? first_diff(want, *r.graph) : "no graph");
+        std::vector<uint32_t> entered;
+        for (const auto& x : c["entered"]) entered.push_back(x.get<uint32_t>());
+        check(name + ": entered ids", r.graph && graph_entered_ids(*r.graph, *types) == entered);
     }
     if (bundled && synth_v && synth_p) {
         // the lab switch: a field the merge writes taken as missing

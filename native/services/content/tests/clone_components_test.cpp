@@ -5,7 +5,7 @@
 //     store_originals isolation from donor runtime overrides; kCloneRoom invariant; refusals; export preservation).
 //  2. ObjectReference<keen::LogicEntityTypeDefinition> on clones (addComponents + fields: LogicSystemResource.entityTypes
 //     validation, sibling typeId.id auto-sync to FNV-1a(GUID), content-sync follow flag, "none" clearing both, reset
-//     dropping both, unknown GUID refusal).
+//     dropping both, an unlisted GUID written).
 //  3. Authoring empty struct, scalar and variant lists in growArrays (full ColliderResourceComponent authored from scratch
 //     on an addComponents clone in ordered growArrays; qualified and short derived type names; existing non-empty integer
 //     growArrays still copies the last element; non-empty variant list with explicit {"count", "type"} preserves existing
@@ -560,6 +560,12 @@ bool store_drop(KilnOwner owner, uintptr_t addr) {
     const size_t before = ls.size();
     std::erase_if(ls, [&](const Layer& l) { return l.owner == owner; });
     return ls.size() != before;
+}
+bool store_slot_copy(uintptr_t addr, Slot* out) {
+    auto it = fake::slots.find(addr);
+    if (it == fake::slots.end()) return false;
+    *out = it->second;
+    return true;
 }
 bool store_original(uintptr_t addr, uint8_t n, uint8_t* out) {
     auto it = fake::slots.find(addr);
@@ -1362,13 +1368,14 @@ void test_logic_entity_type_clone() {
               read_field(*e, "LogicGraphNodeComponent.typeId.id", &tid) && tid == 0x176ac5deu,
               "reset_path on LogicGraphNodeComponent.type drops both type and followed typeId.id");
 
-        // Unknown GUID is refused and leaves type & typeId untouched
+        // A GUID the game does not list is written with a warning (dev.33.33; refused before), and typeId.id follows it
         errs.clear();
         apply_value(11, 3, KILN_GD_TEMPLATES, *e, "LogicGraphNodeComponent.type", kUnknownLogicGuid, "bad logic", &errs);
         after_changes();
-        check(!errs.empty() && errs[0].find("LogicSystemResource.entityTypes") != std::string::npos &&
-              read_field(*e, "LogicGraphNodeComponent.typeId.id", &tid) && tid == 0x176ac5deu,
-              "unknown LogicEntityTypeDefinition GUID refused with LogicSystemResource.entityTypes message");
+        uint8_t unknown[16] = {};
+        kc::guid_parse(kUnknownLogicGuid, unknown);
+        check(errs.empty() && read_field(*e, "LogicGraphNodeComponent.typeId.id", &tid) && tid == kc::fnv1a(unknown, 16),
+              "an unlisted LogicEntityTypeDefinition GUID is written and typeId.id follows it");
 
         // {"reset": true} via apply_value drops both type and typeId.id
         errs.clear();
@@ -1380,6 +1387,24 @@ void test_logic_entity_type_clone() {
               read_field(*e, "LogicGraphNodeComponent.typeId.id", &tid) && tid == 0x176ac5deu,
               "apply_value {\"reset\": true} on LogicGraphNodeComponent.type reverts both type and typeId.id");
     }
+
+    // A clone of a clone: the first names the id itself and keeps it; the second names only another reference, and its id follows
+    const auto base = define_tmpl({
+        {"guid", "30000000-0000-4000-8000-0000000000b1"}, {"name", "Clone_Logic_OwnId"}, {"base", "Base_Bare"},
+        {"addComponents", {"LogicGraphNodeComponent"}},
+        {"fields", {{"LogicGraphNodeComponent.typeId.id", 5}, {"LogicGraphNodeComponent.type", kLeverLogicTypeGuid}}},
+    }, &rc);
+    const bool based = rc == KILN_OK && base.value("ok", false);
+    const auto derived = define_tmpl({
+        {"guid", "30000000-0000-4000-8000-0000000000b2"}, {"name", "Clone_Logic_Derived"}, {"base", "Clone_Logic_OwnId"},
+        {"fields", {{"LogicGraphNodeComponent.type", kDoorLogicTypeGuid}}},
+    }, &rc);
+    check(based && rc == KILN_OK && derived.value("ok", false), "a clone that names its own typeId, and a clone of it");
+    const GEntry *own = greg(KILN_GD_TEMPLATES).lookup("Clone_Logic_OwnId"), *of_it = greg(KILN_GD_TEMPLATES).lookup("Clone_Logic_Derived");
+    uint32_t own_id = 0, derived_id = 0;
+    check(own && read_field(*own, "LogicGraphNodeComponent.typeId.id", &own_id) && own_id == 5, "the definition's own id stays");
+    check(of_it && read_field(*of_it, "LogicGraphNodeComponent.typeId.id", &derived_id) && derived_id == 0x176ac5deu,
+          "the id of the derived definition's own type: " + std::to_string(derived_id));
 
     // Non-LogicGraphNodeComponent struct with no sibling typeId succeeds safely on set and reset_path
     const auto r_noid = define_tmpl({

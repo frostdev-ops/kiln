@@ -2758,8 +2758,10 @@ def render_hints(model, root):
         if base and name in CONTENT_SECTIONS:
             sections[name] = base
         # the roots its rows start at: one, or one per source of an "arrays" registry (randomLoot's label and chest tables)
-        bases = [b for b in (entry_root({**s, "kind": "array"}) for s in entries.get("sources") or [] if isinstance(s, dict)) if b] \
-            if entries.get("kind") == "arrays" else [base] if base else []
+        # or one per type of a "resources" registry (fishing's templates and spawn tables)
+        each = {"arrays": "array", "resources": "resource"}.get(entries.get("kind"))
+        bases = [b for b in (entry_root({**s, "kind": each}) for s in entries.get("sources") or [] if isinstance(s, dict)) if b] \
+            if each else [base] if base else []
         # KILN124 points at the stable tier: a raw map (dev.32 R2d) is no such field, so no old path is hinted at it
         fields = {r.path for r in reg.rows if r.kind != "map"}
         for field, row in sorted((m.get("rows") or {}).items()):
@@ -2789,9 +2791,11 @@ def render_hints(model, root):
                 # dev.32 J1c: a config id's aliases too (SpellTweaks' "configValues.PushBackStrength" is impacts.pushBack)
                 names += [a for n in list(names) for a in aliases.get(n.lower(), []) if a not in (x.lower() for x in names)]
                 ranked += [(f"{ps[0]}.{n}", 1) for n in names] if ps else []
+            # a row of a "resources" registry starts at its own type; one without a type only tells the entries apart
+            roots = [b for b in bases if b == row.get("resourceType")] if each == "resource" else bases
             for p, rank in ranked:
                 q = hint_path(p)
-                for root_ in bases:
+                for root_ in roots:
                     paths.append((root_, q, f"{name}.{field}", exact, rank))
                     if "/" in root_:
                         # a resource patch on the registry's resource names the element through the array (lower case, as

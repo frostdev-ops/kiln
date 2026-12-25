@@ -3919,8 +3919,9 @@ bool KILN_CALL busy_key(const KilnUiKey* k, void* user) {
 void pad_locks(int which) {
     using Lines = std::vector<std::string>;
     constexpr int kCross = 1, kCircle = 2;
-    constexpr int kA = 0x1000, kB = 0x2000;
-    const std::string a_down = "vk=524 down=1", a_up = "vk=524 down=0", b_down = "vk=525 down=1";
+    constexpr int kA = 0x1000, kB = 0x2000, kX = 0x4000;
+    const std::string a_down = "vk=524 down=1", a_up = "vk=524 down=0", b_down = "vk=525 down=1",
+                      b_up = "vk=525 down=0";
     check(patch_import("GetProcAddress", reinterpret_cast<void*>(&wine_proc), reinterpret_cast<void**>(&g_real_proc)),
           "locks: this exe answers as under Wine (no real controller is looked for)");
     HMODULE m = LoadLibraryW(L"xinput1_4.dll");
@@ -3931,7 +3932,7 @@ void pad_locks(int which) {
     check(set && plug && second && ex, "locks: this exe's xinput1_4.dll is the test's");
     if (!set || !plug || !second || !ex) return;
     std::thread([which] {
-        Sleep(10000);
+        Sleep(30000);  // (a full runner is slow; a run that works takes under a second)
         std::printf("FAIL locks %d: a poll and a mod's press handler wait for each other\n", which);
         std::fflush(stdout);
         TerminateProcess(GetCurrentProcess(), 1);
@@ -3974,12 +3975,14 @@ void pad_locks(int which) {
         check(first == kA && late == kB && took() == Lines{a_down, b_down}, "locks: both presses arrived, once each");
         check(poll(1) == kB && took().empty(), "locks: and B is held");
     } else if (which == 2) {
-        // the mod waits for a lock of its own, and the thread that holds it polls the same controller
+        // the mod waits for a lock of its own, and the thread that holds it polls the same controller. X is held all along
+        // and the game's: it stays so in the poll that did not get the controller
         std::mutex own;
         for (const bool keeps : {false, true}) {
             mod.log.take_vk = keeps ? 0x20C : 0;
             set(0), poll(0), took();
-            set(kA);
+            set(kX), poll(0), took();
+            set(kX | kA);
             ResetEvent(inside.h);
             mod.then = [&] {
                 inside.set();
@@ -3992,10 +3995,31 @@ void pad_locks(int which) {
                 seen = poll(0);
             }
             other.join();
-            check(seen == 0, "locks: the game does not see A before the mod decided (%d)", seen);
-            check(first == (keeps ? 0 : kA) && poll(0) == first && took() == Lines{a_down},
+            check(seen == kX, "locks: the game keeps X and does not see A before the mod decided (0x%x)", seen);
+            check(first == (keeps ? kX : kX | kA) && poll(0) == first && took() == Lines{a_down},
                   "locks: then A is %s, and one press", keeps ? "the mod's" : "the game's");
+            set(kX), poll(0);
+            check(took() == Lines{a_up}, "locks: and one release");
         }
+        // A kept and held: a later busy poll still hides it, and B's undecided press with it
+        mod.log.take_vk = 0x20C;
+        set(0), poll(0);
+        set(kA), poll(0), took();
+        set(kA | kB | kX);
+        ResetEvent(inside.h);
+        mod.then = [&] {
+            inside.set();
+            std::lock_guard lk(own);
+        };
+        {
+            std::lock_guard lk(own);
+            other = std::thread([&] { first = poll(0); });
+            inside.wait();
+            seen = poll(0);
+        }
+        other.join();
+        check(seen == 0, "locks: the busy poll hides the kept A and the undecided B and X (0x%x)", seen);
+        check(first == (kB | kX) && poll(0) == (kB | kX), "locks: then A stays the mod's (0x%x)", first);
     } else if (which == 3) {
         // the controller is unplugged while the mod is busy with its press; the game polls that slot only once then
         set(kA);
@@ -4013,6 +4037,81 @@ void pad_locks(int which) {
               "locks: unplugged meanwhile: A is let go once the mod is done, without another poll");
         plug(1);
         check(poll(0) == kA && took() == Lines{a_down} && state(0).connected, "locks: and it can come back");
+    } else if (which == 6) {
+        // the mod polls its controller itself, then another thread polls before the handler returns
+        set(kA);
+        int nested = -2;
+        mod.then = [&] {
+            nested = poll(0);
+            inside.set();
+            go.wait();
+        };
+        other = std::thread([&] { first = poll(0); });
+        inside.wait();
+        seen = poll(0);
+        go.set();
+        other.join();
+        check(nested >= 0 && took() == Lines{a_down}, "locks: the mod's own poll in its handler is no second press");
+        check(seen == 0 && first == kA, "locks: another thread does not see A before the mod decided (0x%x, 0x%x)", seen, first);
+    } else if (which == 7) {
+        // Kiln's menu opens and closes while the mod is busy with B: A, held since before, was the game's until then
+        set(kA), poll(0), took();
+        set(kA | kB);
+        mod.then = [&] {
+            inside.set();
+            go.wait();
+        };
+        other = std::thread([&] { first = poll(0); });
+        inside.wait();
+        const int play = poll(0);
+        kui::g_menu_open = true;
+        const int menu = poll(0);
+        kui::g_menu_open = false;
+        seen = poll(0);
+        go.set();
+        other.join();
+        check(play == kA && menu == 0, "locks: A is the game's in play, nothing is in Kiln's menu (0x%x, 0x%x)", play, menu);
+        check(seen == 0, "locks: A, held since Kiln's menu had the input, stays hidden (0x%x)", seen);
+        check(first == 0 && poll(0) == 0 && took() == Lines{b_down}, "locks: also once the mod is done (0x%x)", first);
+        set(0), poll(0), set(kA);
+        check(poll(0) == kA, "locks: and the next press of A is the game's");
+    } else if (which == 8) {
+        // unplugged and plugged again while the mod is busy: let go once the mod is done, then pressed again
+        set(kA);
+        mod.then = [&] {
+            inside.set();
+            go.wait();
+        };
+        other = std::thread([&] { first = poll(0); });
+        inside.wait();
+        plug(0);
+        poll(0);
+        plug(1);
+        seen = poll(0);
+        go.set();
+        other.join();
+        check(seen == 0 && took() == Lines{a_down, a_up}, "locks: back meanwhile: A waits (0x%x), and was let go once", seen);
+        check(poll(0) == kA && took() == Lines{a_down} && state(0).connected, "locks: then it is a press again");
+    } else if (which == 9) {
+        // unplugged and plugged again while the mod is busy with the first of two presses, then the mod polls that
+        // controller itself: it is let go after the second press, never before it
+        set(kA | kB);
+        int nested = -2;
+        mod.then = [&] {
+            inside.set();
+            go.wait();
+            nested = poll(0);
+        };
+        other = std::thread([&] { first = poll(0); });
+        inside.wait();
+        plug(0);
+        poll(0);
+        plug(1);
+        go.set();
+        other.join();
+        check(nested >= 0 && took() == Lines{a_down, b_down, a_up, b_up}, "locks: back meanwhile: two presses, then their releases");
+        set(0), poll(0);
+        check(took().empty(), "locks: and nothing is left down");
     } else {
         // a wired DualSense has controller 0, A down; an XInput controller takes it on another thread
         plug(0), poll(0);

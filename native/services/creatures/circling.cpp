@@ -583,10 +583,9 @@ KilnResult KILN_CALL circle_get_api(KilnEntity e, KilnCreatureCircleState* out) 
     if (st == g_f.st[kStateCircling]) s.flags |= KILN_CIRCLE_I_CIRCLING;
     uint64_t bits = 0;
     if (actor_bits(e, &bits) && (bits & g_f.flying_flag)) s.flags |= KILN_CIRCLE_I_FLYING;
-    void* tpl = nullptr;
     uint8_t outer = 0;
-    if (g_f.tpl_outer >= 0 && seh_template_component(world(), H::Tpl, e, &tpl) && tpl &&
-        seh_read(static_cast<uint8_t*>(tpl) + g_f.tpl_outer, &outer, 1) && outer)
+    if (const void* tpl = g_f.tpl_outer >= 0 ? template_value(e, H::Tpl) : nullptr;
+        tpl && seh_read(static_cast<const uint8_t*>(tpl) + g_f.tpl_outer, &outer, 1) && outer)
         s.flags |= KILN_CIRCLE_I_FIGHT_USES_CIRCLE;
     if (auto it = g_orders.find(e); it != g_orders.end() && alive(it->second)) {
         const Order& o = it->second;

@@ -1194,6 +1194,7 @@ fn data_conflicts(ix: &PackIndex, root: &Path, opts: &CheckOptions) -> (Vec<Data
 }
 
 /// kiln lint on the layer with the pack's Kiln mods as its profile (DESIGN.md 6.1). Errors block; warnings show.
+/// The errors about one broken block (KL314, KL327) warn: the game leaves that block out and loads the rest.
 fn lint_layer(ix: &PackIndex, root: &Path, opts: &CheckOptions, out: &mut Out) {
     let Some(l) = &ix.layer else { return };
     let layer = root.join(&l.path);
@@ -1206,9 +1207,10 @@ fn lint_layer(ix: &PackIndex, root: &Path, opts: &CheckOptions, out: &mut Out) {
     let rep = crate::lint::lint_paths(&[layer], &lo);
     let prefix = format!("{}/", root.display());
     for d in rep.diagnostics {
+        let left_out = d.code == crate::lint::codes::BLOCK_REF || d.code == crate::lint::codes::BLOCK_COOK;
         let level = match d.severity {
-            crate::lint::Severity::Error => Level::Error,
-            crate::lint::Severity::Warning => Level::Warning,
+            crate::lint::Severity::Error if !left_out => Level::Error,
+            crate::lint::Severity::Error | crate::lint::Severity::Warning => Level::Warning,
             _ => continue,
         };
         if d.code == crate::lint::codes::DATA_CONFLICT {

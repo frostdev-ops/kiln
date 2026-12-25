@@ -1880,6 +1880,11 @@ void preview_ready(const KilnApi* api, KilnOwner owner) {
             g_preview_client = client;
         backend = g_preview_inputs_ready && (g_backend || preview_backend_install(api, gf_api, owner));
         g_subjects_installed = backend && subject::install(api, gf_api, owner);
+        if (backend && !g_subjects_installed && g_cap_subject_reason == KILN_CAP_REASON_FAULTED && api->log) {
+            const std::string line = std::string("ui: mods can't show a character with its equipment from the world until the game "
+                                                 "starts again: ") + g_cap_subject_why + " (the hooks lines above say why)";
+            api->log(owner, KILN_LOG_WARN, KilnStr{line.data(), line.size()});
+        }
         update_preview_demand();
     }
     const auto* hooks = static_cast<const KilnHooksApi*>(api->service(KilnStr{KILN_HOOKS_SERVICE, sizeof(KILN_HOOKS_SERVICE) - 1}, 2));

@@ -37,14 +37,14 @@
       "writes": [
         {
           "what": "an NPC commanded (go home, reset, follow) or a NoiseEvent emitted (Creatures.MakeNoise)",
-          "at": "native/services/creatures/creatures.cpp:130-136"
+          "at": "native/services/creatures/creatures.cpp:137-143"
         }
       ],
       "api": [
         "Creatures.MakeNoise"
       ],
       "evidence": [
-        "native/services/creatures/creatures.cpp:130-136"
+        "native/services/creatures/creatures.cpp:137-143"
       ],
       "confidence": "guess",
       "note": "NPC commands and noise events issued through the game's command/event programs"

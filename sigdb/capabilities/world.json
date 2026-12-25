@@ -127,7 +127,7 @@
             "native/services/world/wraps.h:14 kEntryUpdateAt 0x28",
             "native/services/world/teleport.cpp:39 Teleport size 80"
           ],
-          "at": "native/services/world/world.cpp:561",
+          "at": "native/services/world/world.cpp:571",
           "layouts": [
             "keen::ecs::DynamicAggro@size",
             "keen::ecs::SelectedTargets@size"
@@ -139,7 +139,7 @@
       ],
       "evidence": [
         "native/core/abi/services/kiln_world.h:48",
-        "native/services/world/world.cpp:519-568"
+        "native/services/world/world.cpp:529-578"
       ],
       "confidence": "checked",
       "note": "The highest class of its table: an available table admits every member; the per-path detail is in the rows (world.programs, world.queue, world.teleport, systems.wraps, world.tracked_writes, world.ecs_write, world.named_write, kiln.internal.world.aitarget). It does not register at all when neither world.entities nor world.programs resolved."
@@ -207,7 +207,7 @@
       ],
       "evidence": [
         "native/services/world/wraps.cpp:941-949",
-        "native/services/world/world.cpp:529",
+        "native/services/world/world.cpp:539",
         "managed/services/Kiln.Systems/Define.cs:155-180"
       ],
       "confidence": "checked"
@@ -447,7 +447,7 @@
       ],
       "evidence": [
         "native/services/world/world.cpp:88",
-        "native/services/world/world.cpp:191",
+        "native/services/world/world.cpp:194",
         "native/services/world/teleport.cpp:295-302"
       ],
       "confidence": "checked",
@@ -574,7 +574,7 @@
       "evidence": [
         "sigdb/symbols/server.d/world.json:631",
         "native/services/world/world.cpp:125",
-        "native/services/world/world.cpp:189",
+        "native/services/world/world.cpp:192",
         "native/services/queries/queries.cpp:345"
       ],
       "confidence": "checked",
@@ -711,7 +711,7 @@
       "evidence": [
         "sigdb/symbols/server.d/world.json:577",
         "native/services/world/world.cpp:85",
-        "native/services/world/world.cpp:150-158"
+        "native/services/world/world.cpp:153-161"
       ],
       "confidence": "checked",
       "note": "Reads the singleton name map (generic keen hash map fields); read only."
@@ -792,8 +792,8 @@
         "EcsPrograms"
       ],
       "evidence": [
-        "native/services/world/world.cpp:186",
-        "native/services/world/world.cpp:139-146",
+        "native/services/world/world.cpp:189",
+        "native/services/world/world.cpp:142-149",
         "native/services/world/programs.cpp:899-988",
         "native/services/world/programs.cpp:1071",
         "native/services/world/world_internal.h:46-63"
@@ -1075,7 +1075,7 @@
         }
       ],
       "evidence": [
-        "native/services/world/world.cpp:134-137",
+        "native/services/world/world.cpp:137-140",
         "native/services/world/wraps.cpp:898-910",
         "native/services/world/wraps.cpp:212-234",
         "native/services/world/wraps.cpp:995-1018"
@@ -1171,13 +1171,28 @@
       ],
       "evidence": [
         "native/services/world/world.cpp:87",
-        "native/services/world/world.cpp:128-132",
+        "native/services/world/world.cpp:131-135",
         "native/services/world/teleport.cpp:323-341",
         "native/services/world/teleport.cpp:710-726",
         "native/services/world/transform_layout.h:20-100"
       ],
       "confidence": "checked",
       "note": "Since 0.2.0-dev.32.15 the transform fields are read by name through kiln.types, including their scalar kinds, widths and enclosing component bounds. Missing transform fields refuse only teleport/transform operations that read them; position reads and scale writes remain independent. The existing bounded byte codecs refuse fields outside their capacity. Trailing Teleport fields remain sigdb constants."
+    },
+    "world.template_values": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.world",
+      "class": 1,
+      "evidence": [
+        "sigdb/symbols/server.d/gamedata.json:725",
+        "sigdb/symbols/client.d/gamedata.json:725"
+      ],
+      "confidence": "checked",
+      "note": "where a TemplateInfo lists the values it gives (entry: u16 component number, pointer at +8): the condition kiln.world's template_component and template_read ask before they trust GetTemplateComponent's slot (docs/re/world.md, Template values)"
     },
     "world.tracked_writes": {
       "kind": "managed-row",
@@ -1673,7 +1688,7 @@
         "sigdb/symbols/server.d/entity-lifetime.json:1",
         "native/services/world/lifetime.cpp:160-179",
         "native/services/world/lifetime.cpp:277-318",
-        "native/services/world/lifetime.cpp:327-334",
+        "native/services/world/lifetime.cpp:331-338",
         "native/services/world/lifetime_ledger.h:1",
         "native/services/world/lifetime_retired.h:1",
         "native/services/world/tests/entity_lifetime_sigdb_test.py:1",
@@ -1705,7 +1720,7 @@
       "evidence": [
         "native/services/world/kiln_world_lifetime_internal.h:1",
         "native/services/world/lifetime.cpp:189-216",
-        "native/services/world/lifetime.cpp:322-325"
+        "native/services/world/lifetime.cpp:326-329"
       ],
       "confidence": "checked",
       "note": "Kiln-internal table over kiln.world's entity lifetime ledger for kiln.creature_control, kiln.playeranim and kiln.queries: reads only (the hooks are world.entity_incarnation's). retired() hands Kiln.Saves (through kiln.saves' gate table) the world objects the server retired and why, with a count of what a reader missed. Published on both sides; ready() refuses wherever the ledger does not cover the server world (including unqualified builds), and its consumers then keep their nonplayer identity rows held."

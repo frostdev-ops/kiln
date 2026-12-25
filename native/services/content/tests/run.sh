@@ -95,6 +95,7 @@ bash "$here/gamedata_types_test.sh"
 bash "$here/walk_test.sh"
 bash "$here/itemtag_test.sh"
 bash "$here/clone_components_test.sh"
+bash "$here/buffclone_lists_test.sh"  # a buff clone's lists are its own: a value set on it leaves its base and other clones alone
 bash "$here/pending_test.sh"
 bash "$here/apply_report_test.sh"
 bash "$here/itemfind_test.sh"
@@ -107,6 +108,7 @@ bash "$here/packreload_test.sh"
 bash "$here/packundo_test.sh"
 bash "$here/drop_appends_test.sh"  # G6b: the drops registry's appended stacks (newcontent.cpp, drop_walk.h)
 bash "$here/gdundo_test.sh"
+bash "$here/gd_rule_refs_test.sh"  # a data rule's reference takes its id; two mods, resets, the content sync
 bash "$here/store_layout_test.sh"  # EMBER #3: leaf puts and the layout flag; a flush per value against one flush, measured
 # the stamina impact templates' LifeTime (impactlife.h, kiln#116)
 bash "$here/impactlife_test.sh"

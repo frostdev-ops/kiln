@@ -31,6 +31,7 @@ public sealed unsafe class CropNativeTests : IDisposable
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int InfoFn(nint type, nint output);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int FieldFn(nint type, uint index, nint output);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate nint ComponentFn(uint entity, uint hash, nint size);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int TemplateFn(uint entity, uint hash, nint into, uint capacity, nint size);
 
     private sealed record Meta(string Name, GameTypeKind Kind, int Size, (string Name, nint Type, int Offset)[] Fields);
 
@@ -65,9 +66,9 @@ public sealed unsafe class CropNativeTests : IDisposable
         Bind<TypesNative.Table>(types, "TypeInfo", new InfoFn(Info));
         Bind<TypesNative.Table>(types, "TypeField", new FieldFn(Field));
         _backend.Tables["kiln.types"] = types;
-        var world = Alloc(sizeof(TemplateComponentTable));
+        var world = Alloc(sizeof(TemplateReadTable));
         Bind<WorldNative.Table>(world, "Component", new ComponentFn((e, h, s) => Component(_entity, e, h, s)));
-        Bind<TemplateComponentTable>(world, "TemplateComponent", new ComponentFn((e, h, s) => Component(_template, e, h, s)));
+        Bind<TemplateReadTable>(world, "TemplateRead", new TemplateFn(Template));
         _backend.Tables["kiln.world"] = world;
     }
 
@@ -150,6 +151,14 @@ public sealed unsafe class CropNativeTests : IDisposable
     private static nint Component(Dictionary<(uint, uint), (nint Ptr, int Size)> table, uint entity, uint hash, nint size)
     {
         var c = table.GetValueOrDefault((entity, hash)); *(uint*)size = (uint)c.Size; return c.Ptr;
+    }
+    private int Template(uint entity, uint hash, nint into, uint capacity, nint size)
+    {
+        var c = _template.GetValueOrDefault((entity, hash));
+        *(uint*)size = (uint)c.Size;
+        if (c.Ptr == 0) return 2;  // KILN_ERR_NOT_FOUND
+        new ReadOnlySpan<byte>((void*)c.Ptr, (int)Math.Min(capacity, c.Size)).CopyTo(new Span<byte>((void*)into, (int)capacity));
+        return 0;
     }
 
     private void Put(bool template, EntityId entity, string name, byte[] bytes)

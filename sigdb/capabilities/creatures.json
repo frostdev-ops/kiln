@@ -55,7 +55,7 @@
         "CreatureControl"
       ],
       "evidence": [
-        "native/services/creatures/creatures.cpp:97-112",
+        "native/services/creatures/creatures.cpp:104-119",
         "native/services/creatures/ai.cpp:134-144"
       ],
       "confidence": "guess",
@@ -159,7 +159,7 @@
         "CreatureRules.Arsenal"
       ],
       "evidence": [
-        "native/services/creatures/creatures.cpp:117-121"
+        "native/services/creatures/creatures.cpp:124-128"
       ],
       "confidence": "checked",
       "note": "ArsenalFind called to look an arsenal up (a read)"
@@ -229,7 +229,7 @@
         "Creatures.IsReady"
       ],
       "evidence": [
-        "native/services/creatures/creatures.cpp:114-116"
+        "native/services/creatures/creatures.cpp:121-123"
       ],
       "confidence": "checked",
       "note": "the actor's ready bit read from its state word"
@@ -306,7 +306,7 @@
         "CreatureRef.LastNoise"
       ],
       "evidence": [
-        "native/services/creatures/creatures.cpp:120-130"
+        "native/services/creatures/creatures.cpp:127-137"
       ],
       "confidence": "checked",
       "note": "the game's type reflection read to name creature fields"
@@ -379,7 +379,7 @@
         "Creatures.Components"
       ],
       "evidence": [
-        "native/services/creatures/creatures.cpp:87-99"
+        "native/services/creatures/creatures.cpp:94-106"
       ],
       "confidence": "checked",
       "note": "component and template-component lookups through the entity map (reads)"
@@ -424,8 +424,8 @@
         "Creatures"
       ],
       "evidence": [
-        "native/services/creatures/creatures.cpp:111-114",
-        "native/services/creatures/creatures.cpp:169"
+        "native/services/creatures/creatures.cpp:118-121",
+        "native/services/creatures/creatures.cpp:176"
       ],
       "confidence": "checked",
       "note": "the FSM transition table's address is kept in fn.transition_table and only logged (creatures.cpp:167); no code in native/services reads or writes through it"
@@ -463,7 +463,7 @@
       ],
       "evidence": [
         "native/core/abi/services/kiln_creatures.h:27",
-        "native/services/creatures/creatures.cpp:80-140"
+        "native/services/creatures/creatures.cpp:87-147"
       ],
       "confidence": "guess",
       "note": "highest class of its table (creatures.ai)"

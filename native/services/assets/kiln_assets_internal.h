@@ -38,6 +38,22 @@
  * KILN_ASSETS_BLOCK_*. GAME: the game's own copy of `key` lies there now, whatever override is served over it. KILN: it is what
  * Kiln serves for `key`; Kiln never frees such a block, so it stays readable and writable after another one is served. NONE: neither.
  * kiln.content asks before it takes a field edit out of a block that is not the served one any more. Any thread; never throws.
+ *
+ * composed_by(key, mods, again) (appended in 0.2.0-dev.33.33; check header.size): a Kiln service that reads a served resource,
+ * changes it and puts it back says, right before that put and on its thread, whose changes the copy holds (mod ids, ", "
+ * between them): kiln.log names them when the copy goes with the mod's copy it was made from, or a mod's later whole copy
+ * covers it. KILN_ASSETS_AGAIN_*: when the service makes the changes again. Unsaid: the owner's mod, else the service. Never throws.
+ *
+ * serves(owner, key) (appended in 0.2.0-dev.33.33; check header.size): 1 while what the game gets for `key` is the copy this
+ * owner put. 0: it put none, a later copy covers it, or it went with the copy it was made from. A service that keeps what it
+ * read for its next build asks first: after a 1, its next put on this thread without a new read replaces that copy where it
+ * stands. Not a read (kiln_assets.h KILN_ASSET_PUT_GAME_LAYOUT): the next put compares as before.
+ * Any thread; takes the store's lock; never throws.
+ *
+ * registry_entry(key, out, cap, out_len) (appended in 0.2.0-dev.33.33; check header.size): registry_json's entry of one
+ * resource alone, built from that key's registrations (registry_json builds, and its reader parses, every entry of every mod).
+ * As registry_json: *out_len without the 0 at the end, KILN_ERR_BUFFER_TOO_SMALL when cap is not above it. KILN_ERR_NOT_FOUND:
+ * no owner has a layer of the key, the game's own is served. Any thread; takes the store's lock.
  */
 #pragma once
 #include <stddef.h>
@@ -58,6 +74,9 @@
 #define KILN_ASSETS_BLOCK_GAME 1u
 #define KILN_ASSETS_BLOCK_KILN 2u
 
+#define KILN_ASSETS_AGAIN_NEXT_START 0u
+#define KILN_ASSETS_AGAIN_NEXT_WORLD 1u
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -70,6 +89,9 @@ typedef struct KilnAssetsInternalApi {
     uint32_t(KILN_CALL* sound_take)(const uint8_t* sound_guid); /* 16 bytes; 0.2.0-dev.33.27 */
     uint32_t(KILN_CALL* resource_late)(const KilnAssetKey* key); /* 1.0 */
     uint32_t(KILN_CALL* resource_block)(const KilnAssetKey* key, const void* data, size_t length); /* 1.0 */
+    void(KILN_CALL* composed_by)(const KilnAssetKey* key, KilnStr mods, uint32_t again); /* KILN_ASSETS_AGAIN_*; 0.2.0-dev.33.33 */
+    uint32_t(KILN_CALL* serves)(KilnOwner owner, const KilnAssetKey* key); /* 0.2.0-dev.33.33 */
+    KilnResult(KILN_CALL* registry_entry)(const KilnAssetKey* key, char* out, size_t cap, size_t* out_len); /* 0.2.0-dev.33.33 */
 } KilnAssetsInternalApi;
 
 #ifdef __cplusplus
