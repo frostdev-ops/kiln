@@ -8,6 +8,7 @@
 // player's own pins". The pure parts are here (tests/pin_size_test.cpp drives them and the hook).
 #ifndef KILN_MARKERS_PIN_SIZE_H
 #define KILN_MARKERS_PIN_SIZE_H
+#include "map_list.h"
 #include <atomic>
 #include <cstdint>
 #include <mutex>
@@ -57,8 +58,26 @@ struct PinSizeStack {
     size_t overflow = 0;
 
     bool push(const PinSizeLayout& layout, const uint8_t* entry, uint8_t* item, double scale);
+    bool push_row(const PinSizeLayout& layout, uint8_t* item, double scale);  // a mod's marker (RowSizes::find)
     void pop(const PinSizeLayout& layout);
 };
+
+// The mods' own markers that ask for a size (MarkerSpec.MapScale, kiln#330): the rows of the last publish. The draw gets
+// an entry, so a row is told by what Kiln writes into one (map_list.h row_matches). publish on the client world's thread,
+// find from the draw.
+class RowSizes {
+public:
+    void publish(const MapLayout& layout, const MapRow* rows, size_t n);  // keeps the rows whose scale is not 1
+    bool any() const { return any_.load(std::memory_order_relaxed); }
+    double find(const uint8_t* entry) const;  // 1: not one of them
+
+private:
+    mutable std::mutex mu_;
+    MapLayout layout_{};
+    std::vector<MapRow> rows_;  // by x as the entry holds it
+    std::atomic<bool> any_{false};
+};
+RowSizes& row_sizes();  // the process's (never destroyed)
 
 // Before the draw: an own pin's size times `scale`, what was there into `saved` (cleared first). False, nothing written:
 // not an own pin, scale 1, or a size or product that is no positive finite number.

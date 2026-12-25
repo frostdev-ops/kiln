@@ -366,6 +366,13 @@ enum: None, Movement, Glider, Dodge, Building, Attack `1.0.0`, Cast `1.0.0`, Blo
 - `WandDamage { get; } -> AttributeRow` — Wand damage, a factor.
 - `WetDurationReduction { get; } -> AttributeRow` — Wet duration reduction, in seconds.
 
+## PlayerAutoCollect `1.0.0` — A player's "auto-collect loose loot" option as the server applies it (`PlayerStates.AutoCollectOf`).
+- `PlayerAutoCollect()`
+- `PlayerAutoCollect(bool On, bool Held)`
+- `DisplayName { get; } -> string` — A short English text: "Auto-collect: on", "Auto-collect: off (set by a mod)".
+- `Held { get; init; } -> bool` — A mod decides it (`PlayerStates.SetAutoCollect`): the player's own menu option is not in effect.
+- `On { get; init; } -> bool` — The server collects loose loot for this player.
+
 ## PlayerBannedEvent `0.2.2` — An entry was added to Kiln's ban list (`Bans.Add`).
 - `Ban { get; } -> BanEntry` — The new entry.
 

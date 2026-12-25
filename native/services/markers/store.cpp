@@ -92,9 +92,19 @@ const char* validate(const KilnMarkerSpec& s, Record* out, std::string_view* key
     Record r;
     if (s.size >= offsetof(KilnMarkerSpec, text_style) + sizeof(s.text_style)) r.text_style = s.text_style;
     if (s.size >= offsetof(KilnMarkerSpec, show_icon) + sizeof(s.show_icon)) r.show_icon = s.show_icon;
-    if (s.size >= sizeof(KilnMarkerSpecEx)) {
+    // the appearance tail: 128 bytes up to scale (kiln#427), 136 with map_scale (kiln#330)
+    if (s.size >= offsetof(KilnMarkerSpecEx, scale) + sizeof(float)) {
         const auto& ex = reinterpret_cast<const KilnMarkerSpecEx&>(s);
-        if (ex.appearance & ~31u) return "unknown appearance flags";
+        const bool has_map_scale = s.size >= sizeof(KilnMarkerSpecEx);
+        if (ex.appearance & ~63u) return "unknown appearance flags";
+        if (ex.appearance & KILN_MARKER_APPEAR_MAP_SCALE) {
+            if (!has_map_scale) return "APPEAR_MAP_SCALE needs the record with map_scale";
+            r.map_scale = map_scale_of(ex.map_scale);
+        } else if (has_map_scale) {
+            uint32_t bits = 0;
+            std::memcpy(&bits, &ex.map_scale, sizeof bits);
+            if (bits) return "map_scale must be 0 without APPEAR_MAP_SCALE";
+        }
         if (ex.shape > 3) return "shape must be diamond, circle, square or none";
         if ((ex.appearance & KILN_MARKER_APPEAR_BAR) && !finite_in(ex.bar, 0, 1)) return "bar must be finite in [0,1]";
         uint32_t scale_bits = 0;

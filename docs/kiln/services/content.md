@@ -754,7 +754,7 @@ public override void OnLoad()   // register early: the registries take them when
         Inputs = [("Kiln_Sample_FrostShard", 3), ("Material_T1_Twigs", 2)],
         Outputs = [("Kiln_Sample_FrostEdge", 1)],
         Duration = null,                                             // the template's
-        Unlock = RecipeUnlock.Always,                                // no knowledge needed; listed once the character picked up an ingredient (see below)
+        Unlock = RecipeUnlock.Always,                                // no knowledge needed; listed once the game knows an ingredient (see below)
     });
 }
 ```
@@ -789,12 +789,40 @@ public override void OnLoad()   // register early: the registries take them when
   `Inputs` (1..32: item names, including new items, or
   `RecipeIngredient.OfCategory(id, n)`), `Outputs` (1..32 items), `Duration`, `DisplayName` (a recipe name; most
   recipes show their result's), `Fields` (other `RecipeInfo` paths), `Unlock`:
-  - `Always` (default): no knowledge requirement. The game's crafting UI lists such a recipe only after the character
-    has picked up one of its ingredients in that world (its rule for recipes without a requirement). This applies to
-    recipes made only of new items too. The "crafted once" query is cleared too.
+  - `Always` (default): no knowledge requirement. The game's crafting UI lists such a recipe once the character's game
+    knows one of its ingredients (its rule for recipes without a requirement). That is not "listed from the start": the
+    game locks most raw materials until the character has picked one up (770 of 4,607 items), and knows the others from
+    the start. This applies to recipes made only of new items too. The "crafted once" query is cleared too.
   - `LikeBase`: the base recipe's requirement (EMF saw a copied requirement keep a recipe hidden: some unlocks are
     tied to the original recipe).
   The server never checks knowledge (EMF), so unlocking is only about what the client lists.
+- **`UnlockedBy`** (`"unlockedBy"`, since 1.0): the requirement in words, in place of `Unlock` (leave that `Always`; with
+  `LikeBase` it is refused).
+  - `"start"`: listed from the start.
+  - `"knowledge:<name>"`: a player who has that knowledge: your mod's (its `quests/*.json` `"knowledge"`), another mod's
+    (`"knowledge:other-mod:name"`) or any knowledge by its id (`"knowledge:0x…"`, what `Knowledge.Resolve` gives for the
+    game's own). A knowledge of a mod has to be in every player's game, as that mod is there. Check the name: a knowledge that no
+    mod defines is one nobody has, so the recipe stays hidden.
+  - `"pickup:<item>"`, `"pickup:a,b"`: a player who has picked up one of these items (name, `"0x…"` id or GUID). The game
+    keeps one record per item and character; with several items Kiln asks the client's game about each of them
+    (`kiln.knowledge` `local_watch`) and stands the requirement on one the player has. An item a mod registers counts
+    from the next start of the game (Kiln writes the record for it then).
+  `NewContent.Definitions()` reads it back (`ContentDefinition.UnlockedBy`).
+  A player whose Kiln is older than 1.0 (on a 1.0 server, or with a 1.0 data pack) ignores `unlockedBy` and lists the
+  recipe as `Always` does. A 1.0 client on an older server sees no `unlockedBy` and behaves as before.
+  ```csharp
+  Content.Recipes.Register(new RecipeDefinition
+  {
+      Guid = new("2b6a0f3d-5c11-4f0e-9a52-7d0c1e9b4a21"), Name = "MyMod_Flint_Axe", Station = "0xbddd74e6",
+      UnlockedBy = "pickup:Material_T1_Stone", Inputs = [("Material_T1_Stone", 3)], Outputs = [("Tool_Axe_T1", 1)],
+  });
+  ```
+  ```jsonc
+  // content/recipes.json
+  { "format": 1, "recipes": { "add": [ { "guid": "2b6a0f3d-5c11-4f0e-9a52-7d0c1e9b4a21", "name": "MyMod_Flint_Axe",
+      "station": "0xbddd74e6", "unlockedBy": "pickup:Material_T1_Stone",
+      "inputs": [ { "item": "Material_T1_Stone", "count": 3 } ], "outputs": [ { "item": "Tool_Axe_T1", "count": 1 } ] } ] } }
+  ```
 - **A recipe's water in code** (`RecipeDefinition.Water`, `ContentEntry.CraftingWater`; since 0.2.0-dev.30.3, mod API
   0.2.13; thanks netjunk). Typed forms of `Fields["waterCharges"]` / `Set("waterCharges", n)`, the game's own recipe
   water: **charges per craft** (one charge is 64 of the game's water units), what the recipe screen shows as its
@@ -1753,7 +1781,7 @@ if (materials?.PlacedBy(heldItem) is { } placed) Log.Info($"{placed.Name}: 1 {It
   "new" mark does (docs/re/content.md 8.4b): Kiln adds the record, and the player object that keeps what the player looked
   at, for every item a mod registers ("New marks").
   Requirement-less recipes whose ingredients are only new items are listed once the character has picked up one
-  ingredient in that world (`Unlock = Always`). There is no item codex; collection shelves sort by `collectionInfo`,
+  ingredient in that world (`Unlock = Always`; `UnlockedBy = "start"` lists them from the start). The game has no page that lists every item; collection shelves sort by `collectionInfo`,
   which the clone has (and `model` brings).
 - C#: `ItemDefinition.Loot = new ItemLoot { Like = "...", StackMin = 2, StackMax = 4 }`,
   `Drops = [new ItemDrop("<table GUID>|like:<item>") { CountMin = 3, CountMax = 3, Chance = 1, Weight = 1 }]`.

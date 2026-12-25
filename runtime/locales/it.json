@@ -2200,6 +2200,10 @@
     "close": "Chiudi",
     "tooltip": "{0}  ({1}/{2}, costo {3})",
     "paused": "Il gioco è in pausa: si applica quando riprendi.",
+    "trimmed": {
+      "one": "Le tue abilità ora costano più dei tuoi punti abilità, quindi è stato restituito {count} livello di abilità. Il resto rimane com'è.",
+      "other": "Le tue abilità ora costano più dei tuoi punti abilità, quindi sono stati restituiti {count} livelli di abilità. Il resto rimane com'è."
+    },
     "effect": {
       "attribute": "attributo {0} +{1}/livello",
       "buff": "potenziamento {0}",

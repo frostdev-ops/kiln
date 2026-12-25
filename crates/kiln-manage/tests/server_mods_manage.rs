@@ -409,7 +409,7 @@ fn the_switch_asks_on_the_files_before_a_mod_that_changes_skill_costs_goes_out_o
 
     let e = manage::switch(&inst, "free-airborne-architect", false, SwitchOptions::default()).unwrap_err();
     assert_eq!(e.code, ErrorCode::ConsentRequired, "{e:?}");
-    assert!(e.message.contains("whole tree reset by the game when they next join"), "{}", e.message);
+    assert!(e.message.contains("lose the skill levels they can no longer pay for when they next join"), "{}", e.message);
     let d = e.detail.as_ref().unwrap();
     assert_eq!(d["skillCosts"][0]["id"], "free-airborne-architect");
     assert_eq!(d["skillCosts"][0]["where"], serde_json::json!(["content/skills.json"]));
@@ -632,7 +632,7 @@ fn removing_a_mod_that_changes_skill_costs_and_adding_one_that_changes_character
     for opts in [RemoveOptions::default(), RemoveOptions { by_hand: true, skill_costs: false }] {
         let e = manage::remove(&dirs, &inst, &all, opts, &mut NoProgress).unwrap_err();
         assert_eq!(e.code, ErrorCode::ConsentRequired, "{e:?}");
-        assert!(e.message.contains("whole tree reset by the game when they next join"), "{}", e.message);
+        assert!(e.message.contains("lose the skill levels they can no longer pay for when they next join"), "{}", e.message);
         let asked: Vec<&str> = e.detail.as_ref().unwrap()["skillCosts"].as_array().unwrap().iter().map(|c| c["id"].as_str().unwrap()).collect();
         assert_eq!(asked, ["free-airborne-architect", "cheap-actives", "half-price"]);
         assert_eq!(e.detail.as_ref().unwrap()["skillCosts"][0]["where"], serde_json::json!(["content/airborne-architect.json"]));

@@ -81,10 +81,24 @@ public sealed class RecipeUnlockTests : IDisposable
         Asks(Lower("knowledge:other-mod:met"), NativeIds.Knowledge("other-mod", "met"), 1, "Equals", "SimpleBool", players: true);
 
     [Theory]
+    [InlineData("start", "start")]
+    [InlineData("pickup:Material_T1_Stone", "pickup:Material_T1_Stone")]
+    [InlineData("pickup:Material_T1_Stone , Material_T1_Twigs", "pickup:Material_T1_Stone,Material_T1_Twigs")]
+    public void Start_and_pickups_are_the_definitions_unlockedBy(string unlock, string sent)
+    {
+        var recipe = Lower(unlock);
+        Assert.Equal(sent, (string)recipe["unlockedBy"]!);
+        Assert.Null(recipe["fields"]);
+    }
+
+    [Theory]
     [InlineData("mods")]
     [InlineData("knowledge:")]
     [InlineData("horn_made")]
     [InlineData("knowledge:marks")]
+    [InlineData("pickup:")]
+    [InlineData("pickup:Material_T1_Stone,,Material_T1_Twigs")]
+    [InlineData("Start")]
     public void Anything_else_is_refused_by_field(string unlock)
     {
         var e = Assert.Throws<BlockError>(() => Lower(unlock));

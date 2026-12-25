@@ -75,6 +75,28 @@ settings no longer put a change back (since 0.2.0-dev.33.4): Kiln holds the slot
 copy of those settings ([a player with a game client](player-state.md#a-player-with-a-game-client-since-020-dev334)).
 `player.ReleaseGear(slots)` hands slots back to the player's own settings and stops restoring them on join.
 
+## Auto-collect loose loot (since mod API 1.0.0)
+
+The game's option "auto-collect loose loot" is each player's own: their client sends it with its input, and the server
+draws loose drops near them (tree and rock drops among them) to them and takes them. A server mod can read it and
+decide it (`player` is a player's `EntityId`; a lab bot is a player too):
+
+```csharp
+var now = PlayerStates.AutoCollectOf(player);             // null: not in game
+if (now is { On: true })
+    PlayerStates.SetAutoCollect(player, false);           // held until released
+PlayerStates.ReleaseAutoCollect(player);                  // the player's own menu option decides again
+```
+
+- Kiln holds the choice in the server's copy of the player's settings, as it holds the Hide settings. The player's own
+  menu and saved settings are not changed. It ends with `ReleaseAutoCollect`, the player leaving, the world stopping or
+  the mod unloading; the last call decides. `AutoCollectOf(...).Held` says that a mod decides.
+- The area-loot key still collects while it is held down, and drops already on their way may still arrive.
+- What the game collects this way arrives as a `LootEvent` with `GameCollected` true. Cancelling it keeps the item out of
+  the inventory, but the drop keeps following the player and the game asks again every step: to leave drops where they
+  lie, switch the option off instead.
+- Only the server needs this Kiln: every game client already sends the option. Not yet confirmed in a real game.
+
 ## Revive a downed player (since 0.2.0-dev.33.23)
 
 A player whose health reaches 0 goes **down**: the game marks them Dead and they wait, for a friend to hold Interact on
@@ -455,14 +477,41 @@ if (me.IsOk && WorldConcurrent.Read<Ecs.CharacterSetup>(me.Value, "CharacterSetu
 
 ## On a joined client: what else is there (0.2.0-dev.32.12)
 `Players` is the server world's list: on a client that joined someone else's server there is no server world, and `Players`
-is empty. What a joined client can read instead:
+is empty (the client's own list of the others is below). What a joined client can read instead:
+- **Your own character** (since 1.0): `Client.TryGetCharacter(out var me)` gives the character this player plays, its
+  `me.Id` (the game's CharacterId, the same on every server and world and after a rename, so it is the key to keep the
+  player's own data under; a copy of a character is a new one) and `me.Name`. It is read from the main menu's selection, so
+  it works on any server, a vanilla one too. False in the menu and while loading, on a dedicated server and on a game build
+  Kiln has not measured (capability `characters.local`). Not yet tried in a running game. Kiln follows the menu's selection
+  only when an installed mod uses this call; a native mod calls `local` of `kiln_characters.h` once at its start, before
+  the player picks a character. The first such mod added while you are in a world gets the character the next time you
+  enter one from the menu.
+
+  ```csharp
+  if (Client.TryGetCharacter(out var me))
+      _file = $"progress-{me.Id:N}.json";   // one file per character, whatever server it plays on
+  ```
 - **Time of day:** `ClientTime` ([time.md](time.md#on-a-game-client-the-clients-own-clock-since-020-dev3212)).
-- **Other players' positions:** the characters the server sends to this client are entities of its client world, under
-  their server ids, with `RenderTransform` and `CharacterSetup` (the game's own client programs draw them from those):
-  query them with `WorldConcurrent.Query(new EntityQuery(WorldKind.Client, "CharacterSetup", "RenderTransform"))` or a
-  client-world program ([world.md](world.md#client-world-programs-since-020-dev29)). Not tried in a client; a character
-  the server does not send (out of range) is not there, and where the game's world map takes far players from was not
-  traced. A typed "other players" list on a joined client is not part of 0.2.0-dev.32.12.
+- **The other players** (since 1.0): `Client.TryGetOtherPlayers(out var others)` lists everyone else in the game as
+  this client knows them, hosting or joined, a server without Kiln too (capability `characters.client_players`, any
+  thread). Each has `Entity` (the same id in the server's world), `Name`, `IsLoaded` and `Position`; `DisplayName` is
+  never empty. The list is as of the client world's last step. Kiln reads it only when an installed mod uses this call (a
+  native mod: from its first call of `client_players` on, so the first answer comes a step later).
+
+  ```csharp
+  if (Client.TryGetOtherPlayers(out var others))
+      foreach (var friend in others)
+          Log.Info(friend.Position is { } at ? $"{friend.DisplayName} at {at.X:0}, {at.Z:0}" : $"{friend.DisplayName} is far away");
+  ```
+
+  **What is missing for a player far away.** The client only has a character the server sends it. For a player without
+  one, `IsLoaded` is false, `Position` is null, and `Name` is the one this client saw since it entered the world, or ""
+  when it never did. Where the line is, and whether the game's servers send far players at all, is not measured; the
+  game's own map markers read the same list. A mod that needs every player's position everywhere sends it from its server
+  side ([network.md](../network.md)). Not yet tried in a running game.
+- **What a loaded character carries** is in the client world under the same entity: `CharacterSetup`, `RenderTransform`
+  and the rest of its components, with `WorldConcurrent.Read` or a client-world program
+  ([world.md](world.md#client-world-programs-since-020-dev29)).
 - **Creature templates:** `WorldConcurrent.Template(entity)` reads an entity's template GUID in any world, the client
   world too; `GameData.Templates.Get(guid)` names it. The client's own programs read creatures' template data
   (`player_camera_control`: `other_tpl Enemy01BehaviorState`), so client-world creatures carry their template. Not tried

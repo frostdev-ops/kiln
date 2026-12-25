@@ -299,7 +299,9 @@ they use the same clip. Mods still receive every `Audio.OnGamepadVibration` even
   Kiln multiplies the container's `Intensity` by this strength and by distance attenuation. A positional sound has
   full strength inside `MinDistance` of `Listener`, falling linearly to zero at `MaxDistance`. Other sounds and
   requests without a known listener have full strength.
-- The low and high motors get 60% and 35% of this value respectively, clamped to 0–1. Kiln skips pulses when
+- The low and high motors get 60% and 35% of this value respectively, clamped to 0–1. At 100% strength a sound of
+  intensity 1, which most have, gives 0.6 and 0.35; the low motor is full from about 1.7 and the high one from about 2.9.
+  A lower strength leaves more room between the heaviest sounds. Kiln skips pulses when
   both values are below 0.02 (out-of-range or below-floor requests do not start or extend a container's repeat delay).
   Pulses fade over the clip length clamped to 150–250 ms, or 200 ms for an unknown length.
   Each accepted effect writes a debug line containing `rumble pulse` (container token, clip, intensity, motor levels,

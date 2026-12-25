@@ -350,6 +350,26 @@ public sealed unsafe class GameTreeEditTests
         return SkillsNative.Ok;
     }
 
+    private static ulong _newestStrip;
+
+    // records after+1.._newestStrip, oldest first, as many as fit
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeStrips(ulong after, SkillsNative.Strip* o, uint cap, uint* n)
+    {
+        var left = after >= _newestStrip ? 0 : (uint)(_newestStrip - after);
+        *n = left;
+        for (uint i = 0; i < left && i < cap; ++i)
+        {
+            o[i] = default;
+            o[i].Seq = after + 1 + i;
+            o[i].Entity = 5;
+            o[i].Count = 1;
+            o[i].Ids[0] = (uint)(after + 1 + i);
+            o[i].Levels[0] = 2 << 5;
+        }
+        return left > cap ? SkillsNative.BufferTooSmall : SkillsNative.Ok;
+    }
+
     private static void WithFakeEx(Action body)
     {
         var table = (SkillsNative.TableEx*)NativeMemory.AllocZeroed((nuint)sizeof(SkillsNative.TableEx));
@@ -361,6 +381,7 @@ public sealed unsafe class GameTreeEditTests
         table->Base.ShadowSet = &FakeShadowSet;
         table->DisconnectedNative = &FakeDisconnectedNative;
         table->BridgeState = &FakeBridgeState;
+        table->Base.Strips = &FakeStrips;
         FakeShadowTable.Clear();
         ShadowSets.Clear();
         _remoteBridgeCalls = 0;
@@ -378,6 +399,20 @@ public sealed unsafe class GameTreeEditTests
             NativeMemory.Free(table);
         }
     }
+
+    [Fact]
+    public void Every_login_guard_record_is_read_however_many_players_joined() => WithFakeEx(() =>
+    {
+        _newestStrip = 0;
+        GameTree.TakeStrips();
+        _newestStrip = 70;  // three whole trees and more, between two reads
+        var all = GameTree.TakeStrips();
+        Assert.Equal(70, all.Count);
+        Assert.Equal(Enumerable.Range(1, 70).Select(i => ((uint)i, 2)), all.Select(e => e.Nodes.Single()));
+        Assert.Empty(GameTree.TakeStrips());
+        // a level given back is not a node the tree does not know
+        Assert.Equal($"1 node(s) or level(s) of the skill tree of entity {new EntityId(5)} given back", all[0].ToString());
+    });
 
     [Fact]
     public void Bridge_state_and_disconnected_native_work_when_native_exposes_table_ex() => WithFakeEx(() =>

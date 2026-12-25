@@ -21,6 +21,9 @@ internal static unsafe class MapCanvasNative
     // the last one this side knows; MapCanvasStatus has the same numbers for them (its own values start at 64, which kiln.map's
     // stay below).
     public const uint WhyDrawLimit = 10;
+    public const uint WhyNoRotation = 11;  // since 1.0: the last one (KILN_MAP_CANVAS_WHY_NO_ROTATION)
+    // kiln-game-value: not a game value: kiln.map v5's own canvas-info flag (KILN_MAP_CANVAS_CAN_ROTATE in kiln_map.h), never the game's
+    public const uint CanRotate = 0x100;   // since 1.0: canvas_info(0).flags
     // kiln-game-value: not a game value: kiln.map v5's own pan-limit state codes (KILN_MAP_PAN_* in kiln_map.h), never the game's
     public const uint PanOff = 0, PanIdle = 1, PanActive = 2;
 
@@ -37,7 +40,8 @@ internal static unsafe class MapCanvasNative
         public NativeStr DisplayName;
         public MapLayersNative.Bounds World;
         public float ClipX, ClipY, ClipWidth, ClipHeight;
-        public uint Reserved0, Reserved1;
+        public float Rotation;   // since 1.0: the bearing at the top, degrees; 0 north up
+        public uint Reserved;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -222,6 +226,14 @@ internal static unsafe class MapCanvasRuntime
         return false;
     }
 
+    // Turning is a second answer of the service (canvas 0's flags): a kiln-core without it leaves the bit clear.
+    internal static bool RotationAvailable()
+    {
+        if (!Available(out _)) return false;
+        var i = InfoOf(MapCanvasNative.T5, 0, out var rc);
+        return rc == MapNative.Ok && (i.Flags & MapCanvasNative.CanRotate) != 0;
+    }
+
     // ---- checks ----
 
     internal static MapCanvasView Check(MapCanvasView? view, string param)
@@ -234,6 +246,8 @@ internal static unsafe class MapCanvasRuntime
             throw new ArgumentException("the canvas's world bounds are empty, not finite or beyond 10 000 km", param);
         if (view.UnitsPerMetre == 0)
             throw new ArgumentException("the canvas needs a positive finite scale and size, with rectangle components within ±1,000,000", param);
+        if (!double.IsFinite(view.Rotation))
+            throw new ArgumentException("the canvas's rotation must be a finite number of degrees", param);
         return view;
     }
 
@@ -334,6 +348,7 @@ internal static unsafe class MapCanvasRuntime
     // know KILN_MAP_CANVAS_ROUND), else the native checks.
     private static string Refused(MapCanvasView view) => view.Shape == MapCanvasShape.Round
         ? "kiln.map refused the canvas's view: a round canvas needs Kiln 0.2.0-dev.33.17 or later"
+        : view.Rotation != 0 ? "kiln.map refused the canvas's view: a turned canvas needs Kiln 1.0 or later"
         : "kiln.map refused the canvas's view";
 
     // the desc without its name (the caller pins `name` and points DisplayName at it)
@@ -347,6 +362,7 @@ internal static unsafe class MapCanvasRuntime
                     (view.Shape == MapCanvasShape.Round ? MapCanvasNative.Round : 0u),
             World = MapCanvasNative.BoundsOf(view.World),
             ClipX = view.Clip.X, ClipY = view.Clip.Y, ClipWidth = view.Clip.Width, ClipHeight = view.Clip.Height,
+            Rotation = (float)view.Bearing,
         };
     }
 
@@ -374,7 +390,7 @@ internal static unsafe class MapCanvasRuntime
     // kiln_map.h's answer for a canvas as the public value; MapCanvasStatus has the numbers of KILN_MAP_CANVAS_WHY_*.
     private static MapCanvasStatus StatusOf(in MapCanvasNative.Info i) =>
         i.State == MapCanvasNative.StateDrawn ? MapCanvasStatus.Drawn
-        : i.Why is > 0 and <= MapCanvasNative.WhyDrawLimit ? (MapCanvasStatus)i.Why
+        : i.Why is > 0 and <= MapCanvasNative.WhyNoRotation ? (MapCanvasStatus)i.Why
         : MapCanvasStatus.Unknown;
 
     /// <summary>The canvas's native state now, or null with why there is none. <paramref name="status"/> and

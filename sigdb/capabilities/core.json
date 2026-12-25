@@ -407,7 +407,7 @@
             "keen::ecs::SelectionInput@size",
             "keen::ecs::ClientPlayerInput@size"
           ],
-          "at": "native/core/src/services/client_game_input.cpp:366"
+          "at": "native/core/src/services/client_game_input.cpp:377"
         },
         {
           "what": "a play's SELECT step (v3): the same actionbarSelection set for one sample to the slot the step names (isAbsolute 1) or its relative step (isAbsolute 0), as the game's own fill writes it; the message guard zeroes it again when the game skipped its writer for that step",
@@ -427,7 +427,7 @@
             "keen::ecs::SelectionInput@size",
             "keen::ecs::ClientPlayerInput@size"
           ],
-          "at": "native/core/src/services/client_game_input.cpp:1266"
+          "at": "native/core/src/services/client_game_input.cpp:1281"
         }
       ],
       "api": [
@@ -440,10 +440,10 @@
       ],
       "evidence": [
         "native/core/src/services/caps.cpp:607-629",
-        "native/core/src/services/client_game_input.cpp:357-372",
-        "native/core/src/services/client_game_input.cpp:1206",
-        "native/core/src/services/client_game_input.cpp:1631-1649",
-        "native/core/src/services/client_game_input.cpp:1708-1747",
+        "native/core/src/services/client_game_input.cpp:368-383",
+        "native/core/src/services/client_game_input.cpp:1220",
+        "native/core/src/services/client_game_input.cpp:1662-1680",
+        "native/core/src/services/client_game_input.cpp:1739-1778",
         "native/core/src/services/client_game_input_service.cpp:405-423",
         "native/core/src/services/client_game_input_service.cpp:456-474"
       ],
@@ -502,7 +502,7 @@
           "native/core/src/services/client_game_input.h:43 kHudInGame=1 keen::HudScreenType InGame",
           "native/core/src/services/client_game_input.h:44 kRangedAimAndCharge=2 keen::ranged_weapon::State",
           "native/core/src/services/client_game_input.h:45 kWeaponBow=0 keen::ranged_weapon::WeaponType",
-          "native/core/src/services/client_game_input.cpp:994 an item name containing \"Bow\" counts as a bow"
+          "native/core/src/services/client_game_input.cpp:1005 an item name containing \"Bow\" counts as a bow"
         ]
       },
       "hooks": [
@@ -527,7 +527,7 @@
           "constants": [
             "client/cpi.digital"
           ],
-          "at": "native/core/src/services/client_game_input.cpp:1282",
+          "at": "native/core/src/services/client_game_input.cpp:1297",
           "enums": [
             "keen::ecs::PlayerInputType.MainhandAction",
             "keen::ecs::PlayerInputType.MainhandAction_Tap",
@@ -559,7 +559,7 @@
           "constants": [
             "client/cpi.digital"
           ],
-          "at": "native/core/src/services/client_game_input.cpp:1372",
+          "at": "native/core/src/services/client_game_input.cpp:1389",
           "layouts": [
             "keen::ecs::ClientPlayerInput@size"
           ]
@@ -569,7 +569,7 @@
           "via": [
             "client/InputObserved"
           ],
-          "at": "native/core/src/services/client_game_input.cpp:1094",
+          "at": "native/core/src/services/client_game_input.cpp:1105",
           "enums": [
             "keen::InputMode.KeyboardMouse"
           ],
@@ -584,7 +584,7 @@
           "via": [
             "client/InputObserved"
           ],
-          "at": "native/core/src/services/client_game_input.cpp:1274",
+          "at": "native/core/src/services/client_game_input.cpp:1289",
           "layouts": [
             "keen::ecs::ClientPlayerInput.clientOnlyPlayerInput",
             "keen::ecs::ClientOnlyPlayerInput.inventoryStockSelection",
@@ -603,9 +603,9 @@
       "evidence": [
         "native/core/src/services/caps.cpp:574-598",
         "native/core/src/services/client_game_input_service.cpp:391-405",
-        "native/core/src/services/client_game_input.cpp:855-874",
-        "native/core/src/services/client_game_input.cpp:1015-1034",
-        "native/core/src/services/client_game_input.cpp:1184-1225"
+        "native/core/src/services/client_game_input.cpp:866-885",
+        "native/core/src/services/client_game_input.cpp:1026-1045",
+        "native/core/src/services/client_game_input.cpp:1197-1238"
       ],
       "confidence": "checked",
       "note": "also reads keen::ecs::NetworkRangedWeapon through GetComponent with sigdb client/nrw.* offsets (read only) and, for the held kind and the aim, kiln.items' item_info, or where that has no such item (a joined client) keen::ItemInfo.equipment.slot, flags and debugName of the client world's g38_items::ItemRegistry, by name from the build's reflection"
@@ -651,7 +651,7 @@
             "client/input.play",
             "client/play.held_item"
           ],
-          "at": "native/core/src/services/client_game_input.cpp:1282",
+          "at": "native/core/src/services/client_game_input.cpp:1297",
           "enums": [
             "keen::ecs::PlayerInputType.MainhandAction",
             "keen::ecs::PlayerInputType.MainhandAction_Tap",
@@ -679,7 +679,7 @@
           "constants": [
             "client/cpi.digital"
           ],
-          "at": "native/core/src/services/client_game_input.cpp:1372",
+          "at": "native/core/src/services/client_game_input.cpp:1389",
           "layouts": [
             "keen::ecs::ClientPlayerInput@size"
           ]
@@ -695,10 +695,10 @@
       "evidence": [
         "native/core/src/services/client_game_input_service.cpp:285",
         "native/core/src/services/client_game_input_service.cpp:391-405",
-        "native/core/src/services/client_game_input.cpp:855-874",
-        "native/core/src/services/client_game_input.cpp:1102-1131",
-        "native/core/src/services/client_game_input.cpp:1282",
-        "native/core/src/services/client_game_input.cpp:1368-1374",
+        "native/core/src/services/client_game_input.cpp:866-885",
+        "native/core/src/services/client_game_input.cpp:1113-1142",
+        "native/core/src/services/client_game_input.cpp:1297",
+        "native/core/src/services/client_game_input.cpp:1385-1391",
         "native/core/src/services/client.cpp:232"
       ],
       "confidence": "checked",
@@ -752,7 +752,7 @@
             "keen::ecs::ClientPlayerInputData.movementStick",
             "keen::ecs::ClientPlayerInput@size"
           ],
-          "at": "native/core/src/services/client_game_input.cpp:1257"
+          "at": "native/core/src/services/client_game_input.cpp:1272"
         }
       ],
       "api": [
@@ -762,8 +762,8 @@
       ],
       "evidence": [
         "native/core/src/services/caps.cpp:634-658",
-        "native/core/src/services/client_game_input.cpp:1749-1768",
-        "native/core/src/services/client_game_input.cpp:1378-1383",
+        "native/core/src/services/client_game_input.cpp:1780-1799",
+        "native/core/src/services/client_game_input.cpp:1395-1400",
         "native/core/src/services/client_game_input_service.cpp:423-436",
         "native/core/src/services/client_game_input_service.cpp:475-492"
       ],
@@ -1669,14 +1669,14 @@
           "constants": [
             "client/cpi.digital"
           ],
-          "at": "native/core/src/services/client_game_input.cpp:1282"
+          "at": "native/core/src/services/client_game_input.cpp:1297"
         }
       ],
       "api": [
         "Kiln.GameInput"
       ],
       "evidence": [
-        "native/core/src/services/client_game_input_service.cpp:561-585"
+        "native/core/src/services/client_game_input_service.cpp:562-586"
       ],
       "confidence": "checked"
     },
@@ -2204,7 +2204,7 @@
         "native/core/src/tickstats_internal.h:18-24",
         "native/core/src/tickstats_internal.h:68",
         "native/core/src/api.cpp:309",
-        "native/core/src/api.cpp:500",
+        "native/core/src/api.cpp:506",
         "native/core/src/tick.cpp:396-401"
       ],
       "confidence": "checked",
@@ -2314,7 +2314,7 @@
       "evidence": [
         "native/core/src/services/ui_map.cpp:234-376",
         "native/core/src/services/ui_map.cpp:1591-1787",
-        "native/core/src/services/ui_map.cpp:1881-1998",
+        "native/core/src/services/ui_map.cpp:1882-1999",
         "native/core/src/services/ui_values_service.cpp:1004"
       ],
       "confidence": "checked",
@@ -3935,12 +3935,12 @@
             "ui/xp.textSize"
           ],
           "literals": [
-            "native/core/src/services/ui_values_internal.h:746 0x150 (text object size bounding the fields)",
+            "native/core/src/services/ui_values_internal.h:747 0x150 (text object size bounding the fields)",
             "native/core/src/services/ui_values_service.cpp:413 0x80 (frame buffer; the game's is 0x28)",
             "native/core/src/services/ui_values_service.cpp:399 0x200 (text object buffer)",
             "native/core/src/services/ui_values_service.cpp:419 8 (small-size flag)",
             "native/core/src/services/ui_native_hudline.cpp:339 +5 (rip past the draw call)",
-            "native/core/src/services/ui_values_internal.h:746 0x150 (text object size bounding the fields)"
+            "native/core/src/services/ui_values_internal.h:747 0x150 (text object size bounding the fields)"
           ],
           "at": "native/core/src/services/ui_values_service.cpp:408"
         },
@@ -4149,9 +4149,9 @@
         ],
         "literals": [
           "native/core/src/services/ui_values_service.cpp:812 5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77 (layout_supported: the only client build kiln.ui.values' private UI layouts are measured on; gate at ui_values.cpp:530)",
-          "native/core/src/services/ui_values_internal.h:643 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)",
+          "native/core/src/services/ui_values_internal.h:644 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)",
           "native/core/src/services/ui_values_slots.cpp:363 22 / 41 / 28 (HudScreenType numbers: chest, chest-style transfer, factory; the screens whose container is proven)",
-          "native/core/src/services/ui_values_internal.h:643 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)"
+          "native/core/src/services/ui_values_internal.h:644 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)"
         ]
       },
       "hooks": [
@@ -4213,8 +4213,8 @@
         ],
         "literals": [
           "native/core/src/services/ui_values_service.cpp:812 5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77 (layout_supported: the only client build kiln.ui.values' private UI layouts are measured on; gate at ui_values.cpp:530)",
-          "native/core/src/services/ui_values_internal.h:643 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)",
-          "native/core/src/services/ui_values_internal.h:643 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)"
+          "native/core/src/services/ui_values_internal.h:644 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)",
+          "native/core/src/services/ui_values_internal.h:644 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)"
         ]
       },
       "hooks": [
@@ -4365,14 +4365,14 @@
             "ui/tt.palUnique"
           ],
           "literals": [
-            "native/core/src/services/ui_values_internal.h:746 0x150 (the game's text object size bounding the field offsets)",
+            "native/core/src/services/ui_values_internal.h:747 0x150 (the game's text object size bounding the field offsets)",
             "native/core/src/services/ui_values_service.cpp:306 0x200 (Kiln's buffer for the text object)",
             "native/core/src/services/ui_values_service.cpp:316 {1, 0} (UiNodeSize mode)",
             "native/core/src/services/ui_values_service.cpp:324 0x40 / bits |= 1 (colour flags)",
             "native/core/src/services/ui_values_service.cpp:330 8 (small-size flag)",
             "native/core/src/services/ui_values_tooltip.cpp:308 0x101 / 0x102 (alignment)",
             "native/core/src/services/ui_values_tooltip.cpp:164 0x100 (palette entry bound)",
-            "native/core/src/services/ui_values_internal.h:746 0x150 (the game's text object size bounding the field offsets)"
+            "native/core/src/services/ui_values_internal.h:747 0x150 (the game's text object size bounding the field offsets)"
           ],
           "at": "native/core/src/services/ui_values_service.cpp:303"
         }
@@ -4388,9 +4388,9 @@
         "native/core/src/services/ui_values_tooltip.cpp:274-312",
         "native/core/src/services/ui_values_tooltip.cpp:792-821",
         "native/core/src/services/ui_values_service.cpp:300-347",
-        "native/core/src/services/ui_values_internal.h:729-746",
+        "native/core/src/services/ui_values_internal.h:730-747",
         "native/core/src/services/ui_values_tooltip.cpp:792-821",
-        "native/core/src/services/ui_values_internal.h:729-746"
+        "native/core/src/services/ui_values_internal.h:730-747"
       ],
       "confidence": "checked"
     },
@@ -4592,8 +4592,8 @@
         ],
         "literals": [
           "native/core/src/services/ui_values_service.cpp:812 5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77 (layout_supported: the only client build kiln.ui.values' private UI layouts are measured on; gate at ui_values.cpp:530)",
-          "native/core/src/services/ui_values_internal.h:643 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)",
-          "native/core/src/services/ui_values_internal.h:643 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)"
+          "native/core/src/services/ui_values_internal.h:644 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)",
+          "native/core/src/services/ui_values_internal.h:644 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)"
         ]
       },
       "hooks": [
@@ -4657,8 +4657,8 @@
         ],
         "literals": [
           "native/core/src/services/ui_values_service.cpp:812 5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77 (layout_supported: the only client build kiln.ui.values' private UI layouts are measured on; gate at ui_values.cpp:530)",
-          "native/core/src/services/ui_values_internal.h:643 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)",
-          "native/core/src/services/ui_values_internal.h:643 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)"
+          "native/core/src/services/ui_values_internal.h:644 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)",
+          "native/core/src/services/ui_values_internal.h:644 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)"
         ]
       },
       "hooks": [
@@ -4790,8 +4790,8 @@
         ],
         "literals": [
           "native/core/src/services/ui_values_service.cpp:812 5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77 (layout_supported: the only client build kiln.ui.values' private UI layouts are measured on; gate at ui_values.cpp:530)",
-          "native/core/src/services/ui_values_internal.h:643 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)",
-          "native/core/src/services/ui_values_internal.h:643 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)"
+          "native/core/src/services/ui_values_internal.h:644 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)",
+          "native/core/src/services/ui_values_internal.h:644 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)"
         ]
       },
       "hooks": [
@@ -4845,8 +4845,8 @@
         ],
         "literals": [
           "native/core/src/services/ui_values_service.cpp:812 5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77 (layout_supported: the only client build kiln.ui.values' private UI layouts are measured on; gate at ui_values.cpp:530)",
-          "native/core/src/services/ui_values_internal.h:643 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)",
-          "native/core/src/services/ui_values_internal.h:643 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)"
+          "native/core/src/services/ui_values_internal.h:644 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)",
+          "native/core/src/services/ui_values_internal.h:644 0x48 (kViewBytes, the ItemView prefix; ui/view.stride must equal it)"
         ]
       },
       "hooks": [

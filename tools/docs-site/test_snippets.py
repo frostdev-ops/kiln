@@ -169,6 +169,17 @@ class Generate(unittest.TestCase):
         finally:
             t.close()
 
+    def test_a_page_or_fence_entered_twice_is_a_mistake(self):
+        tree = Tree({"pages": {}})
+        self.addCleanup(tree.close)
+        (tree.root / snippets.MANIFEST).write_text(
+            '{"pages": {"docs/page.md": {"cover": "listed", "fences": {"1": {"wrap": "method"}, "1": {"wrap": "file"}}},'
+            ' "docs/page.md": {"cover": "listed", "fences": {"2": {"wrap": "file"}}}}}')
+        _, problems = snippets.generate(tree.root)
+        self.assertEqual([p for p in problems if "is there twice" in p], [
+            f"{snippets.MANIFEST}: '1' is there twice; JSON keeps only the last, so join the two entries",
+            f"{snippets.MANIFEST}: 'docs/page.md' is there twice; JSON keeps only the last, so join the two entries"])
+
     def test_nowarn_wraps_the_fence_in_a_pragma(self):
         o = "\n".join(snippets.emit("docs/page.md", 2, {"wrap": "file", "nowarn": ["KILN121: the page shows the warning"]}, 3, ["class A {}"]))
         self.assertIn("#pragma warning disable KILN121\n#line 3", o)

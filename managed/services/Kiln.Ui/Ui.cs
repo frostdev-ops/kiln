@@ -547,7 +547,25 @@ public sealed unsafe partial class UiDraw
         }
     }
 
-    /// <summary>Position and size of the current window in pixels.</summary>
+    /// <summary>Position and size of the window being drawn, in pixels, also inside a child region: inside
+    /// <c>UiKit.BeginBody</c>, <see cref="BeginChild"/> or a scrolling table it is the window around it, where
+    /// <see cref="WindowRect"/> gives the region. A popup is its own window. (0, 0, 0, 0) without the game's UI; on a
+    /// kiln-ui before 1.0 it is <see cref="WindowRect"/>. Since 1.0.</summary>
+    public (float X, float Y, float Width, float Height) OuterWindowRect
+    {
+        get
+        {
+            if (!UiNative.HasGameUi) return (0, 0, 0, 0);
+            var f = UiNative.OuterRectSlot;
+            if (f == null) return WindowRect;
+            float x = 0, y = 0, w = 0, h = 0;
+            f(&x, &y, &w, &h);
+            return (x, y, w, h);
+        }
+    }
+
+    /// <summary>Position and size of the current window in pixels. Inside a child region (<c>UiKit.BeginBody</c>,
+    /// <see cref="BeginChild"/>) it is the region's; <see cref="OuterWindowRect"/> is the window's.</summary>
     public (float X, float Y, float Width, float Height) WindowRect
     {
         get

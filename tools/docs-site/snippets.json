@@ -2,13 +2,6 @@
   "about": "tools/docs-site/snippets.py: how each C# fence of these pages compiles in managed/tests/Kiln.DocSnippets.Tests. Fences count from 1, C# fences only.",
   "pages": {
     "docs/kiln/services/audio.md": {"cover": "listed", "fences": {"2": {"wrap": "method", "stubs": ["EntityId creature", "float speed"]}, "4": {"wrap": "method", "stubs": ["EntityId horse", "System.Collections.Generic.HashSet<SoundId> hooves"]}, "5": {"wrap": "method", "stubs": ["System.Collections.Concurrent.ConcurrentDictionary<EntityId, float> horses", "System.Collections.Generic.HashSet<SoundId> hooves", "VfxId dust", "Color ground"]}}},
-    "docs/kiln/services/queries.md": {
-      "cover": "listed",
-      "fences": {
-        "4": {"wrap": "method", "stubs": ["System.Collections.Generic.List<WorldPosition> hooves", "void Plant(WorldPosition hoof, double height) { }", "double heading", "WorldPosition chest", "WorldPosition ahead", "void FoldWings(double free) { }"]},
-        "5": {"wrap": "method", "stubs": ["WorldPosition place", "void SpawnHerd(WorldPosition at) { }"]}
-      }
-    },
     "docs/kiln/modding/ui-layout-and-client-views.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "stubs": ["void DrawShelf(UiDraw ui) { }"] }
     } },
@@ -47,7 +40,6 @@
       "4": { "wrap": "method", "stubs": ["VfxId dust", "EntityId horse"] }
     } },
     "docs/kiln/modding/creature-attack-speed.md": { "cover": "all", "fences": { "1": { "wrap": "file" } } },
-    "docs/kiln/modding/animations.md": { "cover": "all", "fences": { "1": { "wrap": "file" } } },
     "docs/kiln/services/creature-model.md": { "cover": "all", "fences": { "1": { "wrap": "file" } } },
     "docs/kiln/modding/animations.md": { "cover": "all", "fences": { "1": { "wrap": "members" }, "2": { "wrap": "file" }, "3": { "wrap": "file" }, "4": { "wrap": "file" }, "5": { "wrap": "file" }, "6": { "wrap": "members" }, "7": { "wrap": "file" } } },
     "docs/kiln/modding/game-input.md": { "cover": "all", "fences": {
@@ -151,17 +143,18 @@
       "7": { "wrap": "method", "stubs": ["UiDraw ui"], "types": ["public sealed class Cat { public int Id; public bool Shown; public string Name = \"\"; public int Cost; }", "public sealed partial class Snippet { private readonly Cat[] _cats = []; }"] },
       "8": { "wrap": "method", "stubs": ["UiDraw ui"], "types": ["public sealed class Cat { public int Id; public bool Shown; public string Name = \"\"; public int Cost; }", "public sealed partial class Snippet { private readonly Cat[] _cats = []; private Cat[]? _sorted; }"] },
       "9": { "wrap": "method", "stubs": ["bool compact"], "types": ["public sealed partial class Snippet { private void Draw(UiDraw ui) { } }"] },
-      "20": { "wrap": "members", "stubs": ["void Preview(Color c) { }"] },
-      "27": { "wrap": "method" },
-      "34": { "wrap": "method" },
-      "35": { "wrap": "method", "stubs": ["void OnWandKey(KeyPress p) { }", "void Resize(int by) { }", "void PutAway(ToolInputEnd why) { }", "void Warn(string? why) { }"] },
-      "39": { "wrap": "method", "stubs": ["void BurnLetter() { }", "void AskInKilnsOwnWindow(string? why) { }"] },
-      "40": { "wrap": "method", "stubs": ["EntityId villager", "void TellPlayer(string? text) { }"] },
-      "41": { "wrap": "method", "stubs": ["EntityId[] CraftingSurvivors() => System.Array.Empty<EntityId>()", "string SurvivorName(EntityId survivor) => \"\"", "void TellPlayer(string? text) { }"] },
-      "42": { "wrap": "file" },
+      "18": { "wrap": "method", "stubs": ["UiDraw ui"] },
+      "21": { "wrap": "members", "stubs": ["void Preview(Color c) { }"] },
+      "28": { "wrap": "method" },
+      "35": { "wrap": "method" },
+      "36": { "wrap": "method", "stubs": ["void OnWandKey(KeyPress p) { }", "void Resize(int by) { }", "void PutAway(ToolInputEnd why) { }", "void Warn(string? why) { }"] },
+      "40": { "wrap": "method", "stubs": ["void BurnLetter() { }", "void AskInKilnsOwnWindow(string? why) { }"] },
+      "41": { "wrap": "method", "stubs": ["EntityId villager", "void TellPlayer(string? text) { }"] },
+      "42": { "wrap": "method", "stubs": ["EntityId[] CraftingSurvivors() => System.Array.Empty<EntityId>()", "string SurvivorName(EntityId survivor) => \"\"", "void TellPlayer(string? text) { }"] },
       "43": { "wrap": "file" },
-      "44": { "wrap": "members" },
-      "45": { "wrap": "members" }
+      "44": { "wrap": "file" },
+      "45": { "wrap": "members" },
+      "46": { "wrap": "members" }
     } },
     "docs/kiln/modding/inventory.md": { "cover": "listed", "fences": {
       "2": { "wrap": "method", "method": "public override void OnLoad()" },
@@ -200,10 +193,11 @@
       "1": { "wrap": "file" },
       "2": { "wrap": "file" },
       "3": { "wrap": "file" },
-      "9": { "wrap": "method", "stubs": ["Guid nameGuid"] },
-      "12": { "wrap": "method" },
-      "13": { "wrap": "method", "stubs": ["IReadOnlyList<(ItemId Item, int Count)> stacks", "ItemInfo hammer"] },
-      "14": { "wrap": "method", "attrs": "[RegistryEntryPoints(RegistryEntryPoint.WorldLoad)]", "method": "public override void OnRegistry(RegistryContext context)", "before": ["if (!Kiln.Registry.Registries.Available) return;", "var registry = Kiln.Registry.Registries.For(context);"], "stubs": ["Dictionary<RegistryId, RegistryId> spells"] }
+      "7": { "wrap": "method", "nowarn": ["KILN121: the page's head names the capability (content.new); the example is the call itself"] },
+      "10": { "wrap": "method", "stubs": ["Guid nameGuid"] },
+      "13": { "wrap": "method" },
+      "14": { "wrap": "method", "stubs": ["IReadOnlyList<(ItemId Item, int Count)> stacks", "ItemInfo hammer"] },
+      "15": { "wrap": "method", "attrs": "[RegistryEntryPoints(RegistryEntryPoint.WorldLoad)]", "method": "public override void OnRegistry(RegistryContext context)", "before": ["if (!Kiln.Registry.Registries.Available) return;", "var registry = Kiln.Registry.Registries.For(context);"], "stubs": ["Dictionary<RegistryId, RegistryId> spells"] }
     } },
     "docs/kiln/services/pets.md": { "cover": "all", "fences": {
       "1": { "skip": "a signature listing of the contract (no bodies, no modifiers), not code" },
@@ -219,7 +213,9 @@
       "2": { "wrap": "method", "stubs": ["Villager miller", "WorldPosition market", "WorldPosition millstone", "EntityId chest", "EntityId shelf", "ItemId grain", "Task<RoutineJobOutcome> Grind(RoutineJob job) => Task.FromResult(RoutineJobOutcome.Done)"] }
     } },
     "docs/kiln/services/queries.md": { "cover": "listed", "fences": {
-      "3": { "wrap": "method" }
+      "3": { "wrap": "method" },
+      "5": { "wrap": "method", "stubs": ["System.Collections.Generic.List<WorldPosition> hooves", "void Plant(WorldPosition hoof, double height) { }", "double heading", "WorldPosition chest", "WorldPosition ahead", "void FoldWings(double free) { }"] },
+      "6": { "wrap": "method", "stubs": ["WorldPosition place", "void SpawnHerd(WorldPosition at) { }"] }
     } },
     "docs/kiln/services/gate.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "stubs": ["EntityId wolf"] }
@@ -449,6 +445,14 @@
     "docs/kiln/modding/scene-textures-and-surfaces.md": { "cover": "all", "fences": {
       "1": { "wrap": "file" }
     } },
-    "docs/kiln/modding/map-views-and-pan.md": { "cover": "listed", "fences": { "2": { "wrap": "file" } } }
+    "docs/kiln/modding/map-views-and-pan.md": { "cover": "listed", "fences": { "2": { "wrap": "file" }, "3": { "wrap": "file" } } },
+    "docs/kiln/services/map-views-and-pan.md": { "cover": "listed", "fences": { "1": { "wrap": "file" } } },
+    "docs/kiln/services/markers.md": { "cover": "listed", "fences": { "8": { "wrap": "method" } } },
+    "docs/kiln/services/players.md": { "cover": "listed", "fences": {
+      "2": { "wrap": "method", "stubs": ["EntityId player"] },
+      "10": { "wrap": "method", "types": ["public sealed partial class Snippet { private string _file = \"\"; }"] },
+      "11": { "wrap": "method" }
+    } },
+    "docs/kiln/services/time.md": { "cover": "listed", "fences": { "6": { "wrap": "members" } } }
   }
 }

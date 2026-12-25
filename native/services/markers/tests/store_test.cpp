@@ -880,6 +880,24 @@ void reads() {
     CHECK(h.store.read_local(1, "loot", &row) && row.text == "Moved" && row.rec.appearance == 0u && row.rec.show_icon == 1u);
     a.text.assign(9, 'x');
     CHECK(row.text == "Moved");
+    // MapScale (kiln#330): the 136-byte record's; a 128-byte one keeps working and cannot ask for it
+    a.sync();
+    ex.base.key = a.s.key;
+    ex.base.text = a.s.text;
+    ex.appearance = KILN_MARKER_APPEAR_MAP_SCALE;
+    ex.map_scale = 0.5f;
+    CHECK_EQ(h.store.set_local(1, &ex.base, &r), KILN_OK);
+    CHECK_EQ(r.status, KILN_MARKER_ACCEPTED);
+    CHECK(h.store.read_local(1, "loot", &row) && row.rec.appearance == KILN_MARKER_APPEAR_MAP_SCALE && row.rec.map_scale == 0.5f &&
+          row.rec.scale == 0.0f);
+    ex.base.size = 128;
+    CHECK_EQ(h.store.set_local(1, &ex.base, &r), KILN_ERR_INVALID_ARGUMENT);
+    ex.appearance = KILN_MARKER_APPEAR_SHAPE;
+    CHECK_EQ(h.store.set_local(1, &ex.base, &r), KILN_OK);
+    CHECK(h.store.read_local(1, "loot", &row) && row.rec.appearance == KILN_MARKER_APPEAR_SHAPE && row.rec.map_scale == 0.0f);
+    ex.base.size = sizeof ex;  // map_scale bits without the flag are refused
+    CHECK_EQ(h.store.set_local(1, &ex.base, &r), KILN_ERR_INVALID_ARGUMENT);
+    h.set(1, a);
     // every publisher's records, by namespace then key (owner 2 binds after owner 1 but sorts first)
     Spec b("b_key", "B"), c("a_key", "C");
     h.set(2, b);

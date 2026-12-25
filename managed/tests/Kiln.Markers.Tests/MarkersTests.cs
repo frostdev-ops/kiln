@@ -14,11 +14,11 @@ public sealed class AbiTests
     public unsafe void The_mirror_has_the_headers_v1_layouts()
     {
         Assert.Equal(104, sizeof(MarkersNative.Spec));
-        Assert.Equal(128, sizeof(MarkersNative.SpecEx));
+        Assert.Equal(136, sizeof(MarkersNative.SpecEx));  // 128 before MapScale
         Assert.Equal(160, sizeof(MarkersNative.AppearanceTable));
         var ex = MarkersNative.Extend(default, new MarkerSpec("k", default, "", MarkerIcon.None)
             { ShowDistance = true, Bar = .75f, Shape = MarkerShape.Square, Scale = 1.5f });
-        Assert.Equal(128u, ex.Base.Size);
+        Assert.Equal(136u, ex.Base.Size);
         Assert.Equal(23u, ex.Appearance);
         Assert.Equal(.75f, ex.Bar);
         Assert.Equal(2u, ex.Shape);
@@ -46,7 +46,7 @@ public sealed class AbiTests
         Assert.Equal(32, (int)Marshal.OffsetOf<MarkersNative.Icon>(nameof(MarkersNative.Icon.Key)));
         Assert.Equal(175, (int)Marshal.OffsetOf<MarkersNative.Icon>(nameof(MarkersNative.Icon.TextureName)));
         // 1.0: the read record and the three read slots appended after send_ex (kiln_markers.h)
-        Assert.Equal(392, sizeof(MarkersNative.Record));
+        Assert.Equal(400, sizeof(MarkersNative.Record));
         Assert.Equal(184, sizeof(MarkersNative.ReadTable));
         Assert.Equal(160, (int)Marshal.OffsetOf<MarkersNative.ReadTable>(nameof(MarkersNative.ReadTable.GetLocal)));
         Assert.Equal(168, (int)Marshal.OffsetOf<MarkersNative.ReadTable>(nameof(MarkersNative.ReadTable.ListClient)));
@@ -56,6 +56,7 @@ public sealed class AbiTests
                      ("Flags", 12), ("Owner", 16), ("PublisherGeneration", 24), ("Follow", 32), ("FollowEntity", 40), ("Surfaces", 44),
                      ("Position", 48), ("Height", 72), ("IconType", 80), ("Priority", 88), ("ShowIcon", 100), ("Appearance", 104),
                      ("Bar", 108), ("Image", 112), ("Shape", 120), ("Scale", 124), ("Ns", 128), ("Key", 193), ("Text", 258), ("Pad", 387),
+                     ("MapScale", 392),
                  })
             Assert.Equal((field, at), (field, (int)Marshal.OffsetOf<MarkersNative.Record>(field)));
         // 1.0 (kiln#427): compass strip controls appended after list_sent
@@ -145,7 +146,7 @@ public sealed class MarkersTests : MarkersFixture
         Assert.Throws<KilnUnavailableException>(() => As(mod, () => Markers.Set(spec)));
         FakeMarkers.EnableAppearance();
         Assert.True(As(mod, () => Markers.Set(spec)).Ok);
-        Assert.Equal(128u, FakeMarkers.LastAppearance.Base.Size);
+        Assert.Equal(136u, FakeMarkers.LastAppearance.Base.Size);
         Assert.Equal(23u, FakeMarkers.LastAppearance.Appearance);
         Assert.Equal(.75f, FakeMarkers.LastAppearance.Bar);
         Assert.Equal(2u, FakeMarkers.LastAppearance.Shape);

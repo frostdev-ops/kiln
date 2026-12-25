@@ -107,7 +107,8 @@ KILN_TEST_ASSERT(sizeof(KilnMapCanvasDesc) == 80 && KILN_TEST_ALIGNOF(KilnMapCan
                  offsetof(KilnMapCanvasDesc, flags) == 4 && offsetof(KilnMapCanvasDesc, display_name) == 8 &&
                  offsetof(KilnMapCanvasDesc, world) == 24 && offsetof(KilnMapCanvasDesc, clip_x) == 56 &&
                  offsetof(KilnMapCanvasDesc, clip_y) == 60 && offsetof(KilnMapCanvasDesc, clip_width) == 64 &&
-                 offsetof(KilnMapCanvasDesc, clip_height) == 68 && offsetof(KilnMapCanvasDesc, reserved) == 72,
+                 offsetof(KilnMapCanvasDesc, clip_height) == 68 && offsetof(KilnMapCanvasDesc, rotation) == 72 &&
+                 offsetof(KilnMapCanvasDesc, reserved) == 76,  /* since 1.0: rotation in the first reserved word */
                  "KilnMapCanvasDesc");
 KILN_TEST_ASSERT(sizeof(KilnMapCanvasInfo) == 400 && offsetof(KilnMapCanvasInfo, why) == 8 &&
                  offsetof(KilnMapCanvasInfo, frame) == 16 && offsetof(KilnMapCanvasInfo, session) == 24 &&

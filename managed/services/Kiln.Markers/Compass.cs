@@ -410,13 +410,36 @@ internal static class MarkerScale
         return result;
     }
 
-    public static MarkerSpec NormalizeSpec(MarkerSpec marker, string source, ulong owner, string? modId) =>
-        marker.Scale is { } s ? marker with { Scale = NormalizeFloat(s, source, owner, modId) } : marker;
+    public static MarkerSpec NormalizeSpec(MarkerSpec marker, string source, ulong owner, string? modId)
+    {
+        if (marker.Scale is { } s) marker = marker with { Scale = NormalizeFloat(s, source, owner, modId) };
+        if (marker.MapScale is { } m) marker = marker with { MapScale = NormalizeMap(m, source, owner, modId) };
+        return marker;
+    }
+
+    /// <summary><see cref="MarkerSpec.MapScale"/>: a value that is no size draws at the game's, with a warning; any other is
+    /// used as given (kiln.markers says once per mod that one outside [0.1, 8] is untried).</summary>
+    public static float NormalizeMap(float scale, string source, ulong owner, string? modId)
+    {
+        if (!float.IsFinite(scale) || scale <= 0f)
+        {
+            var who = string.IsNullOrEmpty(modId) ? "kiln" : modId;
+            var given = scale.ToString("G6", System.Globalization.CultureInfo.InvariantCulture);
+            Say("map scale", owner, who, $"{source}: map scale {given} for '{who}' is no size; using 1");
+            return DefaultF;
+        }
+        return scale + 0.0f;
+    }
 
     private static void WarnOnce(string source, ulong owner, string? modId, double given, double applied)
     {
         var who = string.IsNullOrEmpty(modId) ? "kiln" : modId;
         var msg = $"{source}: scale {given.ToString("G6", System.Globalization.CultureInfo.InvariantCulture)} for '{who}' is outside [{Min}, {Max}]; using {applied.ToString("G6", System.Globalization.CultureInfo.InvariantCulture)}";
+        Say(source, owner, who, msg);
+    }
+
+    private static void Say(string source, ulong owner, string who, string msg)
+    {
         if (WarnOverride is { } hook) { hook(msg); return; }
         lock (Lock)
             if (!Warned.Add((source, who))) return;

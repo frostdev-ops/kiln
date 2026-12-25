@@ -954,11 +954,14 @@ internal static partial class KilnApis
         "M:Kiln.PlayerRef.Resolve", // PlayerRef.Resolve(): Game.AssertTickThread
         "M:Kiln.PlayerRef.get_IsOnline", // PlayerRef.IsOnline.get: via EntityRef.IsAlive.get
         "M:Kiln.PlayerStates.AimOf(Kiln.EntityId)", // PlayerStates.AimOf(EntityId): Game.AssertTickThread
+        "M:Kiln.PlayerStates.AutoCollectOf(Kiln.EntityId)", // PlayerStates.AutoCollectOf(EntityId): via PlayerAutoCollectRuntime.Read(EntityId)
         "M:Kiln.PlayerStates.GearVisibilityOf(Kiln.EntityId)", // PlayerStates.GearVisibilityOf(EntityId): via PlayerGearVisibilityRuntime.Read(EntityId)
         "M:Kiln.PlayerStates.InputOf(Kiln.PlayerInputSession)", // PlayerStates.InputOf(PlayerInputSession): Game.AssertTickThread
         "M:Kiln.PlayerStates.InputSessionOf(Kiln.EntityId)", // PlayerStates.InputSessionOf(EntityId): Game.AssertTickThread
+        "M:Kiln.PlayerStates.ReleaseAutoCollect(Kiln.EntityId)", // PlayerStates.ReleaseAutoCollect(EntityId): via PlayerAutoCollectRuntime.Write(EntityId, uint, string)
         "M:Kiln.PlayerStates.ReleaseGear(Kiln.EntityId,Kiln.PlayerGearSlots)", // PlayerStates.ReleaseGear(EntityId, PlayerGearSlots): via PlayerGearVisibilityRuntime.ReleaseByEntity(EntityId, PlayerGearSlots, string)
         "M:Kiln.PlayerStates.ReleaseGear(Kiln.Player,Kiln.PlayerGearSlots)", // PlayerStates.ReleaseGear(Player, PlayerGearSlots): via PlayerGearVisibilityRuntime.ReleaseByPlayer(Player, PlayerGearSlots, string)
+        "M:Kiln.PlayerStates.SetAutoCollect(Kiln.EntityId,System.Boolean)", // PlayerStates.SetAutoCollect(EntityId, bool): via PlayerAutoCollectRuntime.Write(EntityId, uint, string)
         "M:Kiln.PlayerStates.SetGearVisibility(Kiln.EntityId,Kiln.PlayerGearSlots,Kiln.PlayerGearSlots)", // PlayerStates.SetGearVisibility(EntityId, PlayerGearSlots, PlayerGearSlots): via PlayerGearVisibilityRuntime.SetByEntity(EntityId, PlayerGearSlots, PlayerGearSlots, string)
         "M:Kiln.PlayerStates.SetGearVisibility(Kiln.EntityId,Kiln.PlayerGearSlots,System.Boolean)", // PlayerStates.SetGearVisibility(EntityId, PlayerGearSlots, bool): via PlayerStates.SetGearVisibility(EntityId, PlayerGearSlots, PlayerGearSlots)
         "M:Kiln.PlayerStates.SetGearVisibility(Kiln.Player,Kiln.PlayerGearSlots,Kiln.PlayerGearSlots)", // PlayerStates.SetGearVisibility(Player, PlayerGearSlots, PlayerGearSlots): via PlayerGearVisibilityRuntime.SetByPlayer(Player, PlayerGearSlots, PlayerGearSlots, string)
@@ -1449,6 +1452,7 @@ internal static partial class KilnApis
         "P:Kiln.ClientItems.ReadsAvailable=items.client_reads,kiln.items.client", // ClientItemsNative.T != null: Services.Get("kiln.items.client"); Is("items.client_reads")
         "P:Kiln.ClientSkills.CanRequest=client.skill_input", // Is("client.skill_input")
         "P:Kiln.ClientTime.Available=time.client", // [CapabilityGuard("time.client")]
+        "P:Kiln.ClientWeather.Available=time.client_weather", // [CapabilityGuard("time.client_weather")]
         "P:Kiln.Combat.Available=kiln.combat", // CombatNative.T != null: Services.Get("kiln.combat")
         "P:Kiln.Combat.HitsAvailable=kiln.combat", // CombatNative.T != null: Services.Get("kiln.combat")
         "P:Kiln.Commands.DoubledPrefixAvailable=chat.double_prefix", // [CapabilityGuard("chat.double_prefix")]

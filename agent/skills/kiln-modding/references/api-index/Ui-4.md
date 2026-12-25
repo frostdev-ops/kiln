@@ -17,7 +17,7 @@
 ## UiDraw.LookScope — Ends a `UiDraw.Look` or `UiDraw.Theme`.
 - `Dispose() -> void` — Ends the look, if it is still the one on top.
 
-## UiDraw.PopScope — Ends a `UiDraw.PushColor` (kind 1) or `UiDraw.PushVar` (kind 2).
+## UiDraw.PopScope — Ends a `UiDraw.PushColor` (kind 1), `UiDraw.PushVar` (kind 2) or `UiDraw.Strikethrough` (kind 3).
 - `PopScope()`
 - `PopScope(int kind)`
 - `Dispose() -> void` — Takes the colour or spacing off again.

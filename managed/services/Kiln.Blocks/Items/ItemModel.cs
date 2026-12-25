@@ -892,9 +892,12 @@ public sealed record RecipeBlock : IBlock
     /// <summary>Keeps the game's "crafted once" mark of the recipe, as its own recipes have it; a <see cref="KnowledgeBlock"/> with <see cref="KnowledgeTrigger.Craft"/> puts the
     /// recipe in the game's knowledge table, which the mark reads. False: no mark. Since 0.2.0-dev.30.5 (mod API 0.2.14).</summary>
     public bool TrackCrafted { get; init; }
-    /// <summary>Who has it in the crafting menu. Null or <c>"always"</c>: every player. <c>"knowledge:&lt;name&gt;"</c>: a player who has that knowledge, one your mod's
+    /// <summary>Who has it in the crafting menu. Null or <c>"always"</c>: every player whose game would list a game recipe with these ingredients (some ingredients
+    /// count only once the player has picked one up). <c>"knowledge:&lt;name&gt;"</c>: a player who has that knowledge, one your mod's
     /// <c>quests/*.json</c> declares under <c>"knowledge"</c> (a bool or a counter; another mod's: <c>"knowledge:other-mod:name"</c>). It is the requirement the game's own
-    /// recipes have, so the menu follows it as theirs. Grant it with <c>Knowledge.Grant</c> or a quest's action. Since 0.2.0-dev.33.28.</summary>
+    /// recipes have, so the menu follows it as theirs. Grant it with <c>Knowledge.Grant</c> or a quest's action. Since 0.2.0-dev.33.28. Since 1.0 also
+    /// <c>"start"</c> (listed from the start, also before anything was picked up) and <c>"pickup:&lt;item&gt;"</c> or <c>"pickup:a,b"</c> (a player who has picked
+    /// up one of those items: <c>GameItems</c> constants or your own items).</summary>
     public string? Unlock { get; init; }
 }
 

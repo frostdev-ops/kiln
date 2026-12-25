@@ -60,3 +60,5 @@ static Kiln.Markers.Compass.UnavailableReason.get -> string!
 static Kiln.Markers.Get(string! id) -> Kiln.MarkerInfo?
 static Kiln.Markers.Sent(Kiln.EntityId player = default(Kiln.EntityId)) -> System.Collections.Generic.IReadOnlyList<Kiln.MarkerInfo!>!
 static Kiln.Markers.SuppressedSent(Kiln.EntityId player) -> System.Collections.Generic.IReadOnlyList<string!>!
+Kiln.MarkerSpec.MapScale.get -> float?
+Kiln.MarkerSpec.MapScale.init -> void

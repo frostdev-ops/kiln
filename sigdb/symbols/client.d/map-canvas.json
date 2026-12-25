@@ -3,6 +3,35 @@
   "side": "client",
   "comment": "kiln.map v5 canvases (dev.33 lane atlas, Q6): the game's own world-map drawing (ui/MapCanvasDraw, map.view's) called by Kiln into a rectangle a mod names on the play HUD. Kiln's mid sits on the close of the HUD visibility scope in PlayStateUi (ui/PlayHudClose: after the HUD screen, the loot log and every HUD widget, before UiFrameEnd closes the frame), so a canvas is a child of that frame and draws over the HUD. Per canvas: UiScopeOpen with a Kiln node name, the node's laid-out rectangle (ui/node.rect) set to the projected world for the call and put back after, the game's UI scissor pushed (ui/ClipPush on the UI context, its depth ui/ctx.clip_depth checked to come back) and popped (ui/ClipPop), MapCanvasDraw with a Kiln view block (map/view.zoom: UI units per metre, map/view.size: the world, map/view.fit: map/FitBase / the shorter side, as the game's view init sets it), then UiFrameEnd. Before the call Kiln checks the active window, clip and scissor stacks, terrain and fog bindings and the following frame pointers: [menu/UiFrameCtx] + map/canvas.frame_play and + map/canvas.frame_draw, the play data (+ map/canvas.play_data) and its map material block (+ map/canvas.material). Client 27234833 (598f0973) only; static analysis only, nothing of it run. Evidence: dev33/out/api-atlas/NOTES.md (Q6 RE); proofs: native/core/tests/map_canvas_pan_sigdb_test.py.",
   "symbols": {
+    "@map/canvas.edges_call": {
+      "comment": "MapCanvasDraw's first call (27410447 0xd96471) draws the frame art around the world, past the map's edges, each part cut to its own unturned rectangle.",
+      "find": [
+        {
+          "pattern": "48 8B D7 48 8B CB E8 {ui/MapCanvasEdges:rel32} E8",
+          "scope": {"symbol": "ui/MapCanvasDraw", "size": 512}
+        }
+      ]
+    },
+    "ui/MapCanvasEdgeGate": {
+      "comment": "The frame art's function reads the active window and returns at once when there is none (test rax, rax; je to its epilogue). In a turned Kiln draw Kiln answers 0 here, so the art, which cannot turn with the map, is left out.",
+      "find": [
+        {
+          "pattern": "E8 ?? ?? ?? ?? 48 85 C0 0F 84 ?? ?? ?? ?? 0F 29 B4 24 ?? ?? 00 00 48 8D 4C 24",
+          "offset": 5,
+          "scope": {"symbol": "ui/MapCanvasEdges", "size": 96}
+        }
+      ]
+    },
+    "ui/MapQuadTurn": {
+      "comment": "MapTerrainQuad, just before it builds the quad's vertices, both of its branches: the rectangle (4 floats) is at [rsp + map/turn.rect] and the angle (radians, the game's builder turns the quad about its own centre, clockwise on screen) at [rsp + map/turn.angle]. In a turned Kiln draw Kiln moves the rectangle's centre about the canvas's centre and sets the angle. MapTerrainQuad draws the terrain and the fog (and other images of the game's UI, which Kiln leaves alone).",
+      "find": [
+        {
+          "pattern": "F3 0F 11 54 24 {map/turn.angle:d8} 4C 89 5C 24 28 4C 8D 44 24 {map/turn.rect:d8} 48 8B D3 F2 0F 11 44 24 20 48 8D 4C 24 ?? E8",
+          "offset": 6,
+          "scope": {"symbol": "ui/MapTerrainQuad", "size": 640}
+        }
+      ]
+    },
     "@map/canvas.hud": {
       "comment": "PlayStateUi tests bit 0x1000 of play+0xb0 and sets the HUD visibility animation target to the inverse, before opening the scope closed at PlayHudClose.",
       "find": [
@@ -348,6 +377,41 @@
               "ui/sys.frame_arg": 16,
               "ui/sys.canvas_w": 48,
               "ui/sys.canvas_h": 52
+            }
+          }
+        ]
+      }
+    },
+    "map.canvas_rotation": {
+      "symbols": [
+        "ui/MapCanvasDraw",
+        "ui/MapTerrainQuad",
+        "@map/canvas.edges_call",
+        "ui/MapCanvasEdgeGate",
+        "ui/MapQuadTurn"
+      ],
+      "constants": [
+        "map/turn.angle",
+        "map/turn.rect"
+      ],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6",
+            "steam_build": 27234833,
+            "constants": {
+              "map/turn.angle": 48,
+              "map/turn.rect": 64
+            }
+          },
+          {
+            "exe_sha256": "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478",
+            "steam_build": 27410447,
+            "constants": {
+              "map/turn.angle": 48,
+              "map/turn.rect": 64
             }
           }
         ]

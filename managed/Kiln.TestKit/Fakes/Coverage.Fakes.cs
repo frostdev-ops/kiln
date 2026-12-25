@@ -121,7 +121,8 @@ public static partial class Coverage
             BuildingInput.Capability);
         Row("Game input (Kiln.Client, since 0.2.0-dev.31.30)", CoverageKind.Unavailable,
             "no fake: GameInput reads and writes the local player's resolved actions in a game client's input writer; the kit's " +
-            "harness is a server with no client world, so GameInput.Available is false, IsHeld and WasPressed answer false, HeldItem " +
+            "harness is a server with no client world, so GameInput.Available is false, IsHeld, IsHeldInGame and WasPressed answer " +
+            "false, HeldItem " +
             "is null and OnSample and Repeat throw InvalidOperationException. Kiln.Api.Tests drive the managed side on a fake " +
             "kiln.client.game_input table",
             "kiln.client.game_input", "client.game_input");

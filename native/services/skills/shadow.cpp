@@ -2584,6 +2584,70 @@ void record_login_reset_notice_entity(KilnEntity entity) {
                    "Your skill tree exceeded available points and was reset for free (all skill points refunded).");
 }
 
+namespace {
+// Kiln.Skills puts it into words in the player's language (talents.trimmed)
+std::string trim_reason(int levels) { return "@talents.trimmed:" + std::to_string(levels); }
+}  // namespace
+
+bool record_login_trim_notice(const void* unlocked, int levels) {
+    if (!unlocked) return false;
+    const uint64_t key = owner_of(unlocked);
+    if (!key || (key >> 32) != KILN_WORLD_SERVER) return false;
+    record_refusal(key, 0, trim_reason(levels));
+    return true;
+}
+
+void record_login_trim_notice_entity(KilnEntity entity, int levels) {
+    if (entity) record_refusal(key_of(KILN_WORLD_SERVER, entity), 0, trim_reason(levels));
+}
+
+bool client_list(const void* unlocked) {
+    const uint64_t key = unlocked ? owner_of(unlocked) : 0;
+    return key && (key >> 32) == KILN_WORLD_CLIENT;
+}
+
+std::vector<std::pair<uint32_t, uint8_t>> loose_shadow(const void* unlocked, const uint32_t* ids, const uint8_t* levels, int slots) {
+    const repair::Graph* ng = g_native_graph.get();
+    const uint64_t key = unlocked ? owner_of(unlocked) : 0;
+    if (!ng || !key || !g_any.load(std::memory_order_acquire)) return {};
+    const NodesSnap* ns = g_nodes.get();
+    const LevelsSnap* ls = ns ? g_levels.get() : nullptr;
+    if (!ls) return {};
+    const auto it = ls->m.find(key);
+    if (it == ls->m.end()) return {};
+    const Levels& lv = it->second;
+    auto shadow_unlocked = [&](uint32_t sid) {
+        const auto s = lv.find(sid);
+        return s != lv.end() && s->second > 0;
+    };
+    const std::unordered_set<uint32_t> learned(ids, ids + slots);
+    std::unordered_set<uint32_t> reached_native, reached_shadow;
+    repair::walk_combined(*ng, &ns->sg, g_bridges_on.load(std::memory_order_acquire), [&](uint32_t id) { return learned.count(id) != 0; },
+                          shadow_unlocked, reached_native, reached_shadow);
+    std::vector<std::pair<uint32_t, uint8_t>> out;
+    for (const auto& [sid, level] : lv)
+        if (level && ns->sg.nodes.count(sid) && !reached_shadow.count(sid)) out.emplace_back(sid, level);
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
+void drop_loose_shadow(const void* unlocked, const std::vector<std::pair<uint32_t, uint8_t>>& nodes) {
+    const uint64_t key = unlocked ? owner_of(unlocked) : 0;
+    if (!key || nodes.empty()) return;
+    std::lock_guard lock(g_mu);
+    edit_locked(key, [&](Levels& lv) {
+        bool any = false;
+        for (const auto& [id, _] : nodes) {
+            const auto it = lv.find(id);
+            if (it == lv.end()) continue;
+            record_locked(key, id, it->second, 0, KILN_SKILLS_SHADOW_LOGIN);
+            lv.erase(it);
+            any = true;
+        }
+        return any;
+    });
+}
+
 void set_tree_pools(std::unordered_map<uint32_t, std::string> node_pools) {
     std::lock_guard lock(g_mu);
     const PoolDefsSnap* cur = g_pool_defs.get();

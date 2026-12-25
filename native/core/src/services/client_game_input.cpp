@@ -83,8 +83,19 @@ bool load(KilnGameInputSample* out, int64_t* at_ns) {
     return false;
 }
 
+// What the game got at the newest step (held_in_game): the action bits of the word left in its input, with the session
+// they belong to in the high half.
+std::atomic<uint64_t> g_game_word{0};
+std::atomic<int64_t> g_game_ns{0};
+
+void publish_game_held(uint32_t session, uint32_t bits) {
+    g_game_word.store((uint64_t{session} << 32) | bits, std::memory_order_release);
+    g_game_ns.store(now_ns(), std::memory_order_release);
+}
+
 void clear_store() {
     publish(KilnGameInputSample{});
+    publish_game_held(0, 0);
 }
 
 // ---- the gate ----
@@ -1154,6 +1165,7 @@ void observe(const Observation& o, const Game& g) {
     g_samples.fetch_add(1, std::memory_order_relaxed);
 
     if (!g_live_count.load(std::memory_order_acquire)) {
+        publish_game_held(o.session, held);
         settle_aim(base, o.record, 0, digital, g);
         return;
     }
@@ -1165,6 +1177,7 @@ void observe(const Observation& o, const Game& g) {
     if (!lock.owns_lock()) {
         g_skipped.fetch_add(1, std::memory_order_relaxed);
         g_play_gap = KILN_GAME_REFUSED_SKIPPED;  // a play's down action was not written at this sample
+        publish_game_held(o.session, held);
         settle_aim(base, o.record, 0, digital, g);
         return;
     }
@@ -1194,6 +1207,7 @@ void observe(const Observation& o, const Game& g) {
             if (g_slots[i].kind == Kind::Play && !g_slots[i].dead)
                 end_each_step_locked(g_slots[i], why, s.gate, s.sequence);
         if (!open) {
+            publish_game_held(o.session, held);
             settle_aim(base, o.record, 0, digital, g);
             retire_locked();
             return;
@@ -1251,6 +1265,7 @@ void observe(const Observation& o, const Game& g) {
 
     Guard guard{o.record, o.entity, o.session, o.version, written, written & ~digital};
     bool fault = false;
+    uint64_t sent = written;  // the action word the game goes on with (held_in_game)
     if (f.stick) {
         float game_stick[2] = {};
         if (!g.read(game_stick, o.record + l.stick, sizeof game_stick) ||
@@ -1282,6 +1297,7 @@ void observe(const Observation& o, const Game& g) {
         if (!g.write(o.record + l.digital, &written, sizeof written)) {
             fault = true;
             guard.written = guard.synthetic = 0;
+            sent = digital;  // the game's own sample stays
         } else {
             g_writes.fetch_add(1, std::memory_order_relaxed);
         }
@@ -1305,6 +1321,7 @@ void observe(const Observation& o, const Game& g) {
         g_pending_n = pending_from;
         if (f.down) g_play_gap = KILN_GAME_REFUSED_FAULT;
     }
+    publish_game_held(o.session, decode(base, sent) | decode(l, sent));
     g_pending_at = {o.record, o.entity, o.session, o.version};
     g_pending_live.store(g_pending_n, std::memory_order_release);
     guard.plays_down = f.down;
@@ -1459,6 +1476,20 @@ KilnResult last(const Env& env, KilnGameInputSample* out, uint32_t* out_reason) 
     }
     *out = s;
     if (out_reason) *out_reason = reason;
+    return KILN_OK;
+}
+
+KilnResult held_in_game(const Env& env, uint32_t* out_held) {
+    if (!out_held) return KILN_ERR_INVALID_ARGUMENT;
+    *out_held = 0;
+    if (!env.client_side || !env.hooks) return KILN_ERR_UNAVAILABLE;
+    if (!g_bound.load(std::memory_order_acquire) && install_once() == Ready::Off) return KILN_ERR_UNAVAILABLE;
+    const int64_t at = g_game_ns.load(std::memory_order_acquire);
+    const uint64_t word = g_game_word.load(std::memory_order_acquire);
+    const uint32_t session = static_cast<uint32_t>(word >> 32);
+    if (session && env.live_session && session == env.live_session && env.live_session > g_ended.load(std::memory_order_acquire) &&
+        now_ns() - at <= static_cast<int64_t>(KILN_GAME_INPUT_FRESH_NS))
+        *out_held = static_cast<uint32_t>(word);
     return KILN_OK;
 }
 

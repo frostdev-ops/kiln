@@ -74,6 +74,7 @@ native/services/skills/page_overflow.cpp	raw_hook 8, symbol_lookup 11
 native/services/skills/purchase_burst.cpp	symbol_lookup 4
 native/services/skills/skills.cpp	symbol_lookup 1
 native/services/steamguard/steamguard.cpp	symbol_lookup 1
+native/services/time/time.cpp	fn_cast 1
 native/services/tools/hooks/presentation.cpp	symbol_lookup 1
 native/services/types/types.cpp	raw_hook 1
 native/services/ui/backpack_scroll.cpp	symbol_lookup 2

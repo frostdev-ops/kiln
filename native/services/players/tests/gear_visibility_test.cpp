@@ -44,6 +44,9 @@ static_assert(offsetof(KilnPlayerGearWriteResult, reason) == 40);
 static_assert(offsetof(KilnPlayerStateApi, gear_visibility) == offsetof(KilnPlayerStateApi, read_input) + sizeof(void*));
 static_assert(offsetof(KilnPlayerStateApi, set_gear_visibility) == offsetof(KilnPlayerStateApi, gear_visibility) + sizeof(void*));
 static_assert(offsetof(KilnPlayerStateApi, release_gear_visibility) == offsetof(KilnPlayerStateApi, set_gear_visibility) + sizeof(void*));
+// The table only grows at its end: the auto-collect pair comes after the gear calls.
+static_assert(offsetof(KilnPlayerStateApi, auto_collect) == offsetof(KilnPlayerStateApi, release_gear_visibility) + sizeof(void*));
+static_assert(offsetof(KilnPlayerStateApi, set_auto_collect) == offsetof(KilnPlayerStateApi, auto_collect) + sizeof(void*));
 
 int main() {
     // 1. Layout validation: standard layout and moved/renumbered layouts both resolve cleanly.

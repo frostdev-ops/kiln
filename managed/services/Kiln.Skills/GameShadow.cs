@@ -492,7 +492,7 @@ internal static unsafe class GameShadow
         2 => "respec",
         3 => "moved from the save",
         4 => "loaded",
-        5 => "the game's join check reset the tree",
+        5 => "given back at the join check",
         _ => "?",
     };
 

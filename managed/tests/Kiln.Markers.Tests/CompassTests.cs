@@ -122,6 +122,19 @@ public sealed class CompassTests : MarkersFixture
         Assert.Equal(8.0f, FakeMarkers.LastAppearance.Scale);
         Assert.Equal(warnBeforeSpec + 4, warnings.Count);
 
+        // MapScale (kiln#330) rides the same record: any positive number as given, no size draws at the game's
+        var sized = As(mod, () => Markers.Set(new MarkerSpec("den", new WorldPosition(1, 2, 3), "D", MarkerIcon.None, MarkerSurface.Compass) { MapScale = 0.5f }));
+        Assert.True(sized.Ok);
+        Assert.Equal((32u, 0.5f, 136u), (FakeMarkers.LastAppearance.Appearance, FakeMarkers.LastAppearance.MapScale, FakeMarkers.LastAppearance.Base.Size));
+        warnBeforeSpec = warnings.Count;
+        As(mod, () => Markers.Set(new MarkerSpec("den2", new WorldPosition(1, 2, 3), "D", MarkerIcon.None, MarkerSurface.Compass) { MapScale = 40f }));
+        Assert.Equal(40f, FakeMarkers.LastAppearance.MapScale);
+        MarkerSpec.FromJson("""{"id":"k","position":{"x":1,"y":2,"z":3},"text":"","mapScale":40}""");
+        Assert.Equal(warnBeforeSpec, warnings.Count);  // an untried size: kiln.markers says it once, for every way in
+        As(mod, () => Markers.Set(new MarkerSpec("den3", new WorldPosition(1, 2, 3), "D", MarkerIcon.None, MarkerSurface.Compass) { MapScale = float.NaN }));
+        Assert.Equal(1f, FakeMarkers.LastAppearance.MapScale);
+        Assert.Equal(warnBeforeSpec + 1, warnings.Count);
+
         Assert.Throws<ArgumentNullException>(() => As(mod, () => Markers.Compass.SetLimit(null!)));
         Assert.Throws<ArgumentException>(() => As(mod, () => Markers.Compass.SetLimit(new CompassStripLimit(MaxCount: -1))));
         Assert.Throws<ArgumentException>(() => As(mod, () => Markers.Compass.SetLimit(new CompassStripLimit(MaxDistance: 0f))));

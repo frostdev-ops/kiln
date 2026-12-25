@@ -89,9 +89,9 @@
     }
   },
   "declared": {
-    "symbols": 2807,
-    "constants": 2928,
-    "features": 577
+    "symbols": 2815,
+    "constants": 2937,
+    "features": 579
   },
   "features": {
     "abilities.attributes": true,
@@ -138,8 +138,10 @@
     "camera.local_shake": true,
     "camera.rendered_snapshot": true,
     "caps.vfx.expansion_sites": true,
+    "characters.client_players": true,
     "characters.customization_action": true,
     "characters.id": true,
+    "characters.local": true,
     "characters.preset_lookup": true,
     "chat.players": true,
     "chat.receive": true,
@@ -321,6 +323,7 @@
     "log.mirror": true,
     "log.write": true,
     "map.canvas": true,
+    "map.canvas_rotation": true,
     "map.center": true,
     "map.close": true,
     "map.fog": true,
@@ -1422,6 +1425,7 @@
     "players/WriteAttributes": "0x2c4e00",
     "players/WriteMotion": "0x25e540",
     "players/XpForLevel": "0xeb8650",
+    "players/client.ListAppend": "0x2bdf3a",
     "preview/AnimationGuidText": "0x1dc8fa0",
     "preview/AppearancePrefix": "0x1250770",
     "preview/AttrApply": "0x3e0a7b",
@@ -2223,6 +2227,8 @@
     "ui/MainMenuSettingsB": "0xc3946b",
     "ui/MapCanvasDraw": "0xd963d0",
     "ui/MapCanvasDrawReturn": "0xc43fb6",
+    "ui/MapCanvasEdgeGate": "0xd20bb5",
+    "ui/MapCanvasEdges": "0xd20b80",
     "ui/MapCanvasGridGate": "0xd9693e",
     "ui/MapCenteringOpen": "0xc3c56f",
     "ui/MapFilterMenu": "0xc3ec10",
@@ -2234,6 +2240,7 @@
     "ui/MapMenuViewUpdateReturn": "0xc3bff8",
     "ui/MapPinLayer": "0xc4250e",
     "ui/MapPulse": "0xd216b0",
+    "ui/MapQuadTurn": "0x11d7014",
     "ui/MapRebuildMarkers": "0xdbe540",
     "ui/MapTerrainLayer": "0xd96f0e",
     "ui/MapTerrainQuad": "0x11d6ee0",
@@ -3524,6 +3531,8 @@
     "map/tab.map": "0x1",
     "map/tab.none": "0x7",
     "map/tab.skills": "0x6",
+    "map/turn.angle": "0x30",
+    "map/turn.rect": "0x40",
     "map/view.base": "0x30",
     "map/view.centre": "0x20",
     "map/view.cursor": "0x28",
@@ -3746,6 +3755,12 @@
     "players/know.single": "0xd2",
     "players/know.skill_points": "0x38",
     "players/know.system": "0x8",
+    "players/list.count": "0x467898",
+    "players/list.data": "0x467890",
+    "players/list.local": "0x20",
+    "players/list.name": "0xc0",
+    "players/list.position": "0x10",
+    "players/list.stride": "0x240",
     "players/progress.entity": "0x10",
     "players/progress.preferred_base.size": "0x10",
     "players/rec.account": "0x48",
@@ -3758,6 +3773,9 @@
     "players/rec.permissions": "0x10",
     "players/rec.state": "0xa",
     "players/rec.stride": "0x148",
+    "players/roster.account": "0x8",
+    "players/roster.bytes": "0xa00",
+    "players/roster.stride": "0xa0",
     "players/server.records": "0x1e0",
     "players/server.world": "0x1d0",
     "players/singleton.hash": "0xa0",
@@ -6998,6 +7016,32 @@
         "client.movement_input": "static"
       }
     },
+    "client-players": {
+      "level": "static",
+      "date": "2026-12-25",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@players/client.ListName": "static",
+        "@players/client.ListPosition": "static",
+        "@players/client.Roster": "static",
+        "@players/client.RosterAccount": "static",
+        "players/client.ListAppend": "static"
+      },
+      "constants": {
+        "players/list.count": "static",
+        "players/list.data": "static",
+        "players/list.local": "static",
+        "players/list.name": "static",
+        "players/list.position": "static",
+        "players/list.stride": "static",
+        "players/roster.account": "static",
+        "players/roster.bytes": "static",
+        "players/roster.stride": "static"
+      },
+      "features": {
+        "characters.client_players": "static"
+      }
+    },
     "client-skill-input": {
       "level": "static",
       "date": "2026-12-15",
@@ -9017,6 +9061,7 @@
       "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
         "@map/canvas.commands": "static",
+        "@map/canvas.edges_call": "static",
         "@map/canvas.fog": "static",
         "@map/canvas.hud": "static",
         "@map/canvas.layers": "static",
@@ -9032,7 +9077,10 @@
         "map/FitBase": "static",
         "ui/ClipPop": "static",
         "ui/ClipPush": "static",
+        "ui/MapCanvasEdgeGate": "static",
+        "ui/MapCanvasEdges": "static",
         "ui/MapCanvasGridGate": "static",
+        "ui/MapQuadTurn": "static",
         "ui/MapTerrainQuad": "static",
         "ui/PlayHudClose": "static"
       },
@@ -9060,11 +9108,14 @@
         "map/canvas.window_node": "static",
         "map/canvas.windows": "static",
         "map/canvas.world_size": "static",
+        "map/turn.angle": "static",
+        "map/turn.rect": "static",
         "map/view.fit": "static",
         "ui/ctx.clip_depth": "static"
       },
       "features": {
-        "map.canvas": "static"
+        "map.canvas": "static",
+        "map.canvas_rotation": "static"
       }
     },
     "map-control": {
@@ -9378,6 +9429,7 @@
         "menu/world.storage_stride": "static"
       },
       "features": {
+        "characters.local": "static",
         "devbridge.load_world": "static"
       }
     },

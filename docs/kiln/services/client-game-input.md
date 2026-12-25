@@ -25,7 +25,7 @@ TSan) and C# tests over a stand-in table cover it.
 
 | Layer | Where |
 |---|---|
-| C table | `native/core/abi/services/kiln_client_game_input.h` (`kiln.client.game_input` v4, in-core; v2's `hold` since 0.2.0-dev.32.16; v3's `subscribe2`, `play` and `play_step` since 0.2.0-dev.33.18; v4's `play_held` since 0.2.0-dev.33.23) |
+| C table | `native/core/abi/services/kiln_client_game_input.h` (`kiln.client.game_input` v5, in-core; v2's `hold` since 0.2.0-dev.32.16; v3's `subscribe2`, `play` and `play_step` since 0.2.0-dev.33.18; v4's `play_held` since 0.2.0-dev.33.23; v5's `held_in_game` since 1.0) |
 | Native | `native/core/src/services/client_game_input.cpp` (rules), `client_game_input_service.cpp` (hooks, gates, table), `client_input.cpp` / `client.cpp` (the shared observation link) |
 | Managed | `managed/services/Kiln.Client/GameInput.cs`: `GameInput`, `GameAction`, `GameInputSample`, `GameInputHandler`; since 0.2.0-dev.33.18 `GameInputOptions`, `GameInputGate`, `GameInputPlayer`, `GameInputResult`, `GameInputRefusal` |
 | sigdb | `sigdb/symbols/client.d/client-input.json` (`client.input_observation`), `client-game-input.json` (`client.game_input_sites`), `client-actionbar.json` (`client.actionbar_input`, since 0.2.0-dev.32.16), `client-movement.json` (`client.movement_input`, since 0.2.0-dev.33.18) |
@@ -55,6 +55,7 @@ var autoRelease = GameInput.OnSample((ref GameInputSample s) =>
 |---|---|
 | `GameInput.Available` | a game client with a local player, the game's input sites resolved here (row `client.game_input`) |
 | `GameInput.IsHeld(action)` | held at the last sample, as the game sampled it, before any handler or play writes its input (a play's holds are not in it: `GameInputPlayer.IsHeld`); false when there is no fresh sample (250 ms) of the live client world. Any thread, never throws |
+| `GameInput.IsHeldInGame(action)` | down in what the game itself gets at the newest step: the player's keys and controller plus every mod's presses and holds, less what a mod releases ([which read](#is-this-action-held-which-read)). Any thread, never throws. Since 1.0 |
 | `GameInput.WasPressed(action)` | held at the last sample and not at the one before it in the same world. Any thread, never throws |
 | `GameInput.HeldItem` | `ItemId?`: the item held at the last sample (any item, from the game's own held item); null when nothing is held, without a fresh sample (250 ms) or where `Available` is false. Any thread, never throws. Since 0.2.0-dev.32.17 |
 | `GameInput.HotbarSlot` | `int?`: the local player's selected action bar slot, the game's own `SlotSelection.actionbarSlotSelection.index` (0..15: slot `index % 8` of bar `index / 8`, the number a server reads as `HotbarIndex`), what `SelectSlot` and `StepSlot` change. kiln-tools' held-item observer reads it at each client world step ([kiln.tools](tools.md#hotbar-slot-since-020-dev3323)), fresh within one step. Null on a dedicated server, before a local player is in a world, in a new world's first step and on a client build kiln-tools' presentation is not qualified for (the current client 27410447 is). Any thread, never throws. Since 0.2.0-dev.33.23 |
@@ -220,7 +221,7 @@ if (await player.SelectSlot(2) is { Ok: false } slot) Log.Info($"slot: {slot.Rea
 | `Press(action, direction, samples = 1)` | the same with the movement stick held toward `direction` while it is down (below) |
 | `Hold(action)` / `Hold(action, direction)` | down from the next sample until this player's `Release(action)`; answered when the hold ends (`Ok` when a `Release` ended it) |
 | `Release(action)` | ends this player's hold of `action`: up at the next sample; answered at that sample (`NotDown` without such a hold, or behind a `Press` of the same action) |
-| `IsHeld(action)` | whether this player keeps `action` down as of the last sample: a `Press` not yet up, a `Hold` not yet released. Its own steps only; `GameInput.IsHeld`, the game's sample of the keys taken before any play's input is written, counts no play's steps, so `p.IsHeld(action) \|\| GameInput.IsHeld(action)` covers both. False while a step waits its turn, after `Dispose`, where the row is off and on a Kiln before 0.2.0-dev.33.23 (`play_held`). Any thread, never throws. Since 0.2.0-dev.33.23 |
+| `IsHeld(action)` | whether this player keeps `action` down as of the last sample: a `Press` not yet up, a `Hold` not yet released. Its own steps only; `GameInput.IsHeld`, the game's sample of the keys taken before any play's input is written, counts no play's steps, so `p.IsHeld(action) \|\| GameInput.IsHeld(action)` is the keys or this player, not other mods: `GameInput.IsHeldInGame(action)` is all of them (since 1.0). False while a step waits its turn, after `Dispose`, where the row is off and on a Kiln before 0.2.0-dev.33.23 (`play_held`). Any thread, never throws. Since 0.2.0-dev.33.23 |
 | `SelectSlot(slot)` | the action bar's selection input for one sample: an absolute slot (0 the first, as a slot key) |
 | `StepSlot(step)` | the same as a relative step (+1 next, -1 previous, as a wheel notch); the game wraps it. `GameInput.HotbarSlot` reads the slot back (since 0.2.0-dev.33.23) |
 | `SelectAmmo(index)` | the spell of the staff in hand, for one sample: its place in the list the game shows (0 the first), as the game's number keys while aiming. The arrow with a bow, the bait with a fishing rod, the material with a building item. Since 0.2.0-dev.33.22 |
@@ -323,6 +324,18 @@ A hold longer than the Gate keeps a result (10 minutes) reads `UNCERTAIN` there;
 which still ends it. The action stays unproven until a game client has played one: every request is refused `gate:unproven`
 and nothing is played. Use `GameInput.Play` until then.
 
+## Is this action held? Which read
+
+| You want to know | Read |
+|---|---|
+| Does the player hold it themself (keys, controller) | `GameInput.IsHeld(action)`, or `sample.IsHeld(action)` inside `OnSample` |
+| Does my own player keep it down | `player.IsHeld(action)` |
+| Is the game getting it, whoever presses (another mod's charge included) | `GameInput.IsHeldInGame(action)` (since 1.0) |
+
+`IsHeld` and `WasPressed` are the game's sample of the keys, taken before any mod writes into that step; their meaning has
+not changed. `IsHeldInGame` is the input the game goes on with: the keys, every handler's and repeat's presses, every
+`GameInputPlayer`'s steps, less what a release takes away. Do not drive a press from it that it then reads back itself.
+
 ## C (native plugins)
 
 `kiln.client.game_input` v2 (`kiln_client_game_input.h`): `last(sample, reason)`, `subscribe(owner, fn, user, out)`,
@@ -352,7 +365,10 @@ Since 0.2.0-dev.33.23 (v4, an 80-byte table: check `header.size >= 80` before it
 `*out_down` to the actions the play keeps down as of its last sample (bit `1u << KILN_GAME_ACTION_*`): a press from its
 first sample to its up sample, a hold until its release, a closed gate or the play's end. Only the play's own steps, not
 the keys or another play. `*out_down` is 0 on every error: `INVALID_ARGUMENT` (no `out_down`), `NOT_FOUND` (not a play,
-or ended), `UNAVAILABLE` (the row is off). Any thread. The hotbar's selected slot is kiln-tools' `kiln.tools`
+or ended), `UNAVAILABLE` (the row is off). Any thread.
+Since 1.0 (v5, an 88-byte table: check `header.size >= 88` before it): `held_in_game(out_held)` sets `*out_held` to the
+actions down in the input the game goes on with at the newest step, every holder in it; 0 without a sample of the live
+client world within 250 ms. The hotbar's selected slot is kiln-tools' `kiln.tools`
 `hotbar_slot` ([tools](tools.md#hotbar-slot-since-020-dev3323)), not this table.
 
 ## Capability rows

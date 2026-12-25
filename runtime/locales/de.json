@@ -1971,6 +1971,10 @@
     "close": "Schließen",
     "tooltip": "{0}  ({1}/{2}, Kosten {3})",
     "paused": "Das Spiel ist pausiert: Das gilt, sobald du weiterspielst.",
+    "trimmed": {
+      "one": "Deine Fertigkeiten kosten jetzt mehr, als du Fertigkeitspunkte hast. Deshalb wurde {count} Stufe zurückgegeben. Der Rest bleibt, wie er ist.",
+      "other": "Deine Fertigkeiten kosten jetzt mehr, als du Fertigkeitspunkte hast. Deshalb wurden {count} Stufen zurückgegeben. Der Rest bleibt, wie er ist."
+    },
     "effect": {
       "attribute": "Attribut {0} +{1}/Stufe",
       "buff": "Buff {0}",

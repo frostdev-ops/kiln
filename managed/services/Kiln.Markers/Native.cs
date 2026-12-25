@@ -135,6 +135,8 @@ internal static unsafe class MarkersNative
         public ulong Image;
         public uint Shape;
         public float Scale;
+        public float MapScale;  // 128: read by kiln.markers when Size is 136 (kiln#330)
+        public uint Reserved;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -168,7 +170,9 @@ internal static unsafe class MarkersNative
         public fixed byte Ns[65];
         public fixed byte Key[65];
         public fixed byte Text[129];
-        public fixed byte Pad[5];  // 387: the 1.0 record ends at 392
+        public fixed byte Pad[5];  // 387
+        public float MapScale;     // 392 (kiln#330): 0 from a kiln.markers that writes 392 bytes
+        public fixed byte Pad2[4];
     }
 
     /// <summary>The table with the 1.0 reads appended after <see cref="AppearanceTable"/>.</summary>
@@ -226,14 +230,16 @@ internal static unsafe class MarkersNative
     }
 
     internal static bool HasAppearance(MarkerSpec marker) =>
-        marker.ShowDistance || marker.Bar.HasValue || marker.Shape.HasValue || marker.Scale.HasValue;
+        marker.ShowDistance || marker.Bar.HasValue || marker.Shape.HasValue || marker.Scale.HasValue || marker.MapScale.HasValue;
     internal static SpecEx Extend(Spec spec, MarkerSpec marker) => new()
     {
         Base = spec with { Size = (uint)sizeof(SpecEx) },
-        Appearance = (marker.ShowDistance ? 1u : 0u) | (marker.Bar.HasValue ? 2u : 0u) | (marker.Shape.HasValue ? 4u : 0u) | (marker.Scale.HasValue ? 16u : 0u),
+        Appearance = (marker.ShowDistance ? 1u : 0u) | (marker.Bar.HasValue ? 2u : 0u) | (marker.Shape.HasValue ? 4u : 0u) | (marker.Scale.HasValue ? 16u : 0u) |
+                     (marker.MapScale.HasValue ? 32u : 0u),
         Bar = marker.Bar ?? 0,
         Shape = (uint)(marker.Shape ?? MarkerShape.Diamond),
         Scale = marker.Scale ?? 0,
+        MapScale = marker.MapScale ?? 0,
     };
 
     // ---- kiln.markers.bridge (internal; used by the built-in receiver) ----

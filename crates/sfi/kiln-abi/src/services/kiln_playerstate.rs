@@ -3,6 +3,11 @@
 #![allow(non_camel_case_types, non_snake_case, non_upper_case_globals, unused_imports)]
 use crate::*;
 pub type KilnPlayerGearWriteFn = Option<unsafe extern "C" fn(*const KilnPlayerGearWriteResult, *mut core::ffi::c_void)>;
+pub const KILN_AUTO_COLLECT_HELD: i32 = 2;
+pub const KILN_AUTO_COLLECT_MODE_OFF: i32 = 1;
+pub const KILN_AUTO_COLLECT_MODE_ON: i32 = 2;
+pub const KILN_AUTO_COLLECT_MODE_OWN: i32 = 0;
+pub const KILN_AUTO_COLLECT_ON: i32 = 1;
 pub const KILN_GEAR_FLAG_BITS_KNOWN: i32 = 1;
 pub const KILN_GEAR_FLAG_CHECKED: i32 = 8;
 pub const KILN_GEAR_FLAG_HELD: i32 = 64;
@@ -324,4 +329,6 @@ pub struct KilnPlayerStateApi {
     pub gear_visibility: Option<unsafe extern "C" fn(KilnEntity, *mut KilnPlayerGearVisibility) -> KilnResult>,
     pub set_gear_visibility: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, *const KilnPlayerInputSession, u32, u32, KilnPlayerGearWriteFn, *mut core::ffi::c_void, *mut u64) -> KilnResult>,
     pub release_gear_visibility: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, *const KilnPlayerInputSession, u32) -> KilnResult>,
+    pub auto_collect: Option<unsafe extern "C" fn(KilnEntity, *mut u32) -> KilnResult>,
+    pub set_auto_collect: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, *const KilnPlayerInputSession, u32) -> KilnResult>,
 }
