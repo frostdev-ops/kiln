@@ -4,6 +4,7 @@ switch between the two (KILN_PIPE_STAGES, tools/release/lib/pipe-checks.sh)."""
 import importlib.util
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import tomllib
@@ -23,8 +24,8 @@ FILES = f"""README.txt THIRD-PARTY-NOTICES.txt linux/kiln-launcher_{V}_amd64.App
  linux/kiln-launcher_{V}_amd64.deb windows/kiln-launcher_{V}_x64-setup.exe windows/kiln-launcher_{V}_x64-setup.exe.sig
  nexus/linux/kiln-launcher_{V}_amd64.AppImage nexus/linux/kiln-launcher_{V}_amd64.deb nexus/windows/kiln-launcher_{V}_x64-setup.exe
  nexus/README.txt runtime/kiln-runtime-{V}.zip runtime/kiln-server-{V}.zip runtime/kilnctl runtime/kilnctl.exe runtime/kiln@.service
- sdk/kiln sdk/kiln.exe sdk/Kiln.Sdk.{V}.nupkg sdk/kiln-library-check-{V}.zip sdk/library-check/a.dll sdk/api/index.html sdk/api/a/b.html
- sdk/feed/index.json sdk/x.vsix samples/a.zip samples/deep/b.zip source/kiln-{V}-src.tar.gz source/other-src.tar.gz
+ runtime/deeper/a.zip sdk/kiln sdk/kiln.exe sdk/Kiln.Sdk.{V}.nupkg sdk/kiln-library-check-{V}.zip sdk/library-check/a.dll sdk/api/index.html
+ sdk/api/a/b.html sdk/feed/index.json sdk/x.vsix samples/a.zip samples/deep/b.zip source/kiln-{V}-src.tar.gz source/other-src.tar.gz
  updates/github/latest.json a-new-folder/a-new-file.bin a-new-folder/kiln-launcher_9_amd64.deb""".split()
 
 
@@ -91,6 +92,26 @@ class TheCatalogue(MadeUp):
                     seen.setdefault(f, []).append(s.name)
         self.assertEqual({*FILES, "SHA256SUMS"}, set(seen), "a file that no scan step names is never looked at")
         self.assertEqual({}, {f: s for f, s in seen.items() if len(s) > 1})
+
+    def test_a_scan_step_names_the_same_files_in_both_tries(self):
+        """All of what its src names when it sees only that, and no other when it sees the whole release (a red step's second try)."""
+        self.write("bin/python3", f'#!/bin/sh\nshift 3\nprintf "%s\\n" "$@" >{self.home}/asked\n', 0o755)
+        steps = [s for s in self.graph.steps.values() if s.entry.startswith("check-scan")]
+        self.assertLess(8, len(steps))
+        for s in steps:
+            own = sorted({*dict(s.inputs)["release"]} - {"SHA256SUMS"})  # the list itself is not looked at
+            for view, files in (("own", dict(s.inputs)["release"]), ("whole", [*FILES, "SHA256SUMS"])):
+                with self.subTest(step=s.name, view=view):
+                    root = f"{self.home}/views/{s.name}-{view}"
+                    for f in files:
+                        os.makedirs(os.path.dirname(f"{root}/release/{f}"), exist_ok=True)
+                        open(f"{root}/release/{f}", "w").close()
+                    r = bash(shlex.join([f"{KILN}/{s.run[0]}", *s.run[1:]]), PATH=f"{self.repo}/bin:{os.environ['PATH']}", PIPE_IN=root, TMPDIR=self.home,
+                             KILN_BUILD_HOME="/home/somebody")
+                    self.assertEqual(0, r.returncode, r.stdout + r.stderr)
+                    with open(f"{self.home}/asked", encoding="utf-8") as f:
+                        asked = f.read().splitlines()
+                    self.assertEqual([f"{root}/release", *own], asked[:asked.index("--tmp")])
 
     def test_every_check_of_this_file_is_asked_for(self):
         """check-rpm is not: only a stable release has an rpm, and pipe-checks.sh asks for it then."""

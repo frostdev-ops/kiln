@@ -416,7 +416,7 @@ why     = "Authenticode signatures verify"
 [check.check-scan]
 discover = ["release:**/*.AppImage", "release:**/*.deb", "release:**/*-setup.exe", "release:runtime/*.zip", "release:source/**"]
 name    = "path"
-run     = "pipeline/run/check-scan.sh"
+run     = "pipeline/run/check-scan.sh {path}"
 src     = ["tools/release/lib/release.py"]
 needs   = ["unsquashfs", "7z"]
 env     = ["KILN_BUILD_HOME", "KILN_SECRET_FILES"]
@@ -428,7 +428,7 @@ est_s   = 35
 why     = "no game data, home paths, keys, passwords or tokens in any file or archive"
 
 [check.check-scan-api]
-run     = "pipeline/run/check-scan.sh"
+run     = "pipeline/run/check-scan.sh sdk/api"
 src     = ["tools/release/lib/release.py", "release:sdk/api/**"]
 env     = ["KILN_BUILD_HOME", "KILN_SECRET_FILES"]
 tier    = "release"
@@ -439,7 +439,7 @@ est_s   = 20
 why     = "no game data, home paths, keys, passwords or tokens in any file or archive"
 
 [check.check-scan-samples]
-run     = "pipeline/run/check-scan.sh"
+run     = "pipeline/run/check-scan.sh samples"
 src     = ["tools/release/lib/release.py", "release:samples/**"]
 env     = ["KILN_BUILD_HOME", "KILN_SECRET_FILES"]
 tier    = "release"
@@ -450,7 +450,7 @@ est_s   = 6
 why     = "no game data, home paths, keys, passwords or tokens in any file or archive"
 
 [check.check-scan-rest]
-run     = "pipeline/run/check-scan.sh"
+run     = "pipeline/run/check-scan.sh rest"
 src     = ["tools/release/lib/release.py", "release:**", "!release:**/*.AppImage", "!release:**/*.deb", "!release:**/*-setup.exe",
            "!release:runtime/*.zip", "!release:source/**", "!release:sdk/api/**", "!release:samples/**"]
 needs   = ["7z"]

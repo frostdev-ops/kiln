@@ -573,7 +573,7 @@ def cmd_scan(a):
     tmp = tempfile.mkdtemp(prefix="kiln-scan-", dir=a.tmp)
     s = Scanner(literals, tmp)
     try:
-        for rel in release_files(a.dir):
+        for rel in a.files or release_files(a.dir):
             s.scan_file(os.path.join(a.dir, rel), rel)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -942,6 +942,7 @@ def main():
     d.set_defaults(fn=cmd_deb)
     c = sub.add_parser("scan")
     c.add_argument("dir")
+    c.add_argument("files", nargs="*", help="only these files (paths inside dir)")
     c.add_argument("--secret-file", action="append", default=[])
     c.add_argument("--tmp")
     c.set_defaults(fn=cmd_scan)
