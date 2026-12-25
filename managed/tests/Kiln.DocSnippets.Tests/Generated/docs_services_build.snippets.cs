@@ -36,7 +36,7 @@ namespace DocSnippets.docs_services_build_6
         public static Voxel[] wallCells => default!;
         public static CellBox roof => default!;
         public static Voxel[] roofCells => default!;
-        public static void Warn(string why) { }
+        public static void Warn(string? why) { }
     }
     public sealed partial class Snippet : Mod
     {
