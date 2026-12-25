@@ -4,6 +4,7 @@
 A part holds the mod's own files and none of Kiln's: the server has those. What Kiln's projects compile to stays in the store, in
 <store>/part/.build/<hash of their sources>/, so the next mod against the same Kiln compiles only itself.
 """
+import glob
 import hashlib
 import json
 import os
@@ -16,7 +17,7 @@ import time
 from .parts import NAME, _remove, canonical
 from .play import Broken, Machine, Stopped
 from .scenario import _short
-from .server import Keeper
+from .server import held
 
 BUILD_S = 900
 # What every mod is built against: Kiln's projects and what they read elsewhere in the repository. test_mods.py finds what is missing here.
@@ -24,8 +25,23 @@ SHARED = ("managed/", "mods/Directory.", "VERSION", "agent/skills/kiln-modding/r
           "sigdb/types/", "tools/typegen/", "runtime/locales/en.json", "launcher/src/editor/data/skills.json", "launcher/src/data/vendor-components.json",
           "launcher/src/assets/mod-icons/default-", "launcher/src-tauri/icons/128x128.png")
 NOT_SHARED = ("managed/tests/",)
+UPWARDS = re.compile(r"""(?:\.\.[/\\])+[^"'<>;$]+""")  # a path in a project file that leaves its folder: one of a list, a glob, behind $(MSBuildProjectDirectory)/
 LAYOUT = 2        # one more when a part made of the same sources comes out in another way
-KEEP_BUILDS = 2   # of how many states of Kiln's sources the compiled projects stay (a few hundred MB each)
+KEEP_BUILDS = 3   # of how many states of Kiln's sources the compiled projects stay (a few hundred MB each)
+
+
+class Files:
+    """The files of a folder that is no checkout, as keys.Tree: path -> (mode, blob id). A step of the engine has one, and the engine itself notes the commit."""
+    commit, tree, dirty = "", "", False
+
+    def __init__(self, folder):
+        self.files = {}
+        for home, _, names in os.walk(folder):
+            for n in names:
+                p = Path(home, n)
+                data = os.readlink(p).encode() if p.is_symlink() else p.read_bytes()
+                mode = "120000" if p.is_symlink() else "100755" if os.access(p, os.X_OK) else "100644"
+                self.files[p.relative_to(folder).as_posix()] = (mode, hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest())
 
 
 class Mods:
@@ -42,7 +58,22 @@ class Mods:
         else:  # a private mod beside the repository
             own = [[p.relative_to(folder).as_posix(), hashlib.sha256(p.read_bytes()).hexdigest()] for p in folder.rglob("*")
                    if p.is_file() and not {"bin", "obj"} & set(p.relative_to(folder).parts)]
+        own += self._from_beside(folder)
         return hashlib.sha256(canonical([LAYOUT, sorted(own), self.shared() if list(folder.glob("*.csproj")) else None])).hexdigest()[:24]
+
+    def _from_beside(self, folder):
+        """The files outside its folder that its project reads: those of another mod (lab-agent compiles labbot-test's), and another project with all that lies there."""
+        found, projects = set(), sorted(folder.glob("*.csproj"))
+        for p in projects:  # grows on the way
+            for x in UPWARDS.findall(p.read_text(encoding="utf-8")):
+                for f in map(os.path.normpath, glob.glob(str(p.parent / x.strip().replace("\\", "/")), recursive=True)):
+                    if not os.path.isfile(f) or f in found or os.path.relpath(f, self.repo).startswith(SHARED) or Path(f).is_relative_to(folder):
+                        continue
+                    found.add(f)
+                    if f.endswith(".csproj"):
+                        projects.append(Path(f))
+                        found |= {str(o) for o in Path(f).parent.rglob("*") if o.is_file() and not {"bin", "obj"} & set(o.relative_to(Path(f).parent).parts)}
+        return [[os.path.relpath(f, folder), hashlib.sha256(Path(f).read_bytes()).hexdigest()] for f in found]
 
     def shared(self):
         """The hash of what every mod is compiled against."""
@@ -131,11 +162,15 @@ class Mods:
                "MSBUILDTERMINALLOGGER": "off", "SOURCE_DATE_EPOCH": "1", "KILN_GIT": "none"}  # no commit in Kiln.Api: a mod does not depend on it
         self.say(f"builds {len(projects)} lab mods: {', '.join(projects)}")
         (here / "half-done").touch()
+
+        def heed():
+            if self.stop_asked():
+                raise Stopped("stopped while the lab mods were built")
         for only in (["-p:BuildProjectReferences=false"], []) if out.is_dir() else ([],):
             for folder in (out / of / p.stem for p in projects.values() for of in ("bin", "obj")):
                 if folder.exists():
                     _remove(folder)
-            code, text = self.dotnet([*cmd, *only], env, tmp / "build.txt")
+            code, text = held([*cmd, *only], self.repo, env, tmp / "build.txt", BUILD_S, heed, "the build of the lab mods")
             found = self.errors(text)
             if not code or found and "error CS0006" not in text:  # CS0006: an assembly it needs is not there
                 break
@@ -148,23 +183,6 @@ class Mods:
             raise BuildFailed(found, text)
         return out
 
-    def dotnet(self, cmd, env, file):
-        """Runs the build: (its exit code, what it said). Nothing of it is left afterwards; a stop or the time limit ends all its processes."""
-        file.unlink(missing_ok=True)
-        keeper, end = Keeper(cmd, self.repo, env, file), time.monotonic() + BUILD_S
-        try:
-            while (got := keeper.ended()) is None:
-                if self.stop_asked():
-                    raise Stopped("stopped while the lab mods were built")
-                if time.monotonic() > end:
-                    raise Machine(f"the build of the lab mods took longer than {BUILD_S} s")
-                time.sleep(0.05)
-        finally:
-            keeper.tell("kill")
-        if got["how"] != "itself":
-            raise Machine(f"the lab mods could not be built: {got.get('why')}")
-        return got["ended"], file.read_text(encoding="utf-8", errors="replace")
-
     def errors(self, text):
         """[(file, line, message)] of the compiler's errors, each once."""
         found = dict.fromkeys(re.findall(r"^\s*(.+?)\((\d+),\d+\): error (\w+: .+?)(?: \[[^\]]*\])?$", text, re.M))
@@ -174,7 +192,7 @@ class Mods:
 class BuildFailed(Broken):
     """A lab mod does not compile. found: [(file, line, message)]."""
 
-    def __init__(self, found, output):
+    def __init__(self, found, output, which=""):
         self.found, self.output = found, output
         what = "; ".join(f"{f}:{n}: {m}" for f, n, m in found[:3]) or json.dumps(output.strip()[-400:])
-        super().__init__(f"the lab mods do not compile: {what}" + (f"; {len(found) - 3} more errors" if len(found) > 3 else ""))
+        super().__init__(f"the lab mods do not compile {which}".rstrip() + f": {what}" + (f"; {len(found) - 3} more errors" if len(found) > 3 else ""))

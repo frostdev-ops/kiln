@@ -6,13 +6,13 @@
     prefix/<tag>      a prefix that this very Wine made here, with its graphics switched off.
     game/<build>      the dedicated server, from a folder of this machine (KILN_LAB_GAME, --game-from) or from Steam, without an account.
 
-Labs that need a part at the same time make it once. A part that is made here is dropped when no run used it for a month."""
+Labs that need a part at the same time make it once. Wine and prefixes are dropped when no run used them for a month; for the builds of the game,
+which lie once per machine, game.py says when."""
 import contextlib
 import hashlib
 import json
 import os
 from pathlib import Path
-import pwd
 import re
 import shutil
 import signal
@@ -21,7 +21,8 @@ import time
 import urllib.error
 import urllib.request
 
-from . import server as servers
+from . import server as servers, system
+from .game import Games, how_to_get, number
 from .parts import MADE_HERE, file_hash
 from .play import Broken, Machine, Stopped
 
@@ -58,6 +59,7 @@ def newest(known):
 class Maker:
     def __init__(self, repo, parts, say, stop_asked=lambda: False):
         self.repo, self.parts, self.say, self.stop_asked = Path(repo), parts, say, stop_asked
+        self.games = Games(parts, say, self._heed)
 
     # ---- Wine ----
     def wine(self):
@@ -111,7 +113,7 @@ class Maker:
         with self.parts.folder() as tmp:
             pfx, exe, server = tmp / "pfx", wine / "bin/wine", wine / "bin/wineserver"
             env = servers.wine_env(pfx)
-            env["HOME"] = env.get("HOME") or home()
+            env["HOME"] = env.get("HOME") or system.home()
             try:
                 self._run([exe, "wineboot", "--init"], PREFIX_S, f"{wine.name} making a prefix", env, code=False)
                 # without a screen the game would wait for one
@@ -124,36 +126,63 @@ class Maker:
             os.rename(pfx, to)
 
     # ---- the game ----
-    def game(self, source=None):
-        """The dedicated server as a part: from a folder that has it, or from Steam."""
-        with self.parts.lock("game", "to-come"):  # its name is known only when it is here
+    def game(self, source=None, build=None):
+        """The dedicated server as a part: from a folder that has it, or from Steam. build: this one and no other."""
+        have = not source and (self.parts.get("game", build) if build else self.right_game())
+        if have:
+            return have
+        with self.parts.lock("game", "to-come", heed=self._heed):  # its name is known only when it is here
             if source:
                 return self._from_folder(Path(source).expanduser())
-            return self.right_game() or self._from_steam()  # another lab may just have brought it
+            if have := self.parts.get("game", build) if build else self.right_game():
+                return have  # another lab has just brought it
+            folder = os.environ.get("KILN_LAB_GAME")
+            if folder and self._fits(Path(folder).expanduser(), build):
+                return self._from_folder(Path(folder).expanduser())
+            newest_here = next(iter(self.games.all()), None)
+            if build and newest_here and build.isdigit() and number(newest_here) > int(build):
+                raise Machine(f"this machine does not have the game build {build}. {how_to_get(build)}")
+            got = self._from_steam()
+            if build and got.key != build:
+                raise Machine(f"Steam has the game build {got.key} now, which is kept, and {build} is wanted. {how_to_get(build)}")
+            return got
+
+    def _fits(self, folder, build):
+        """Whether the game in the folder that KILN_LAB_GAME names is the one wanted: this build, or none older than the newest that this commit knows."""
+        exe, known = folder / "enshrouded_server.exe", known_builds(self.repo)
+        if not exe.is_file():
+            raise Machine(f"{folder} holds no enshrouded_server.exe: that is no dedicated server")
+        its = int(installed(folder).get("buildid") or known.get(file_hash(exe), 0))
+        wanted = build or str(known.get(newest(known), 0))
+        if not its or not wanted.isdigit() or (its == int(wanted) if build else its >= int(wanted)):
+            return True
+        self.say(f"the folder that KILN_LAB_GAME names has the game build {its}, and {wanted} is wanted: Steam is asked")
+        return False
 
     def right_game(self):
         """The part with the newest game build that this commit knows, or with one that is newer still (Steam has only its present one), or None."""
-        have, known = [p for p in self.parts.all() if p.kind == "game"], known_builds(self.repo)
+        have, known, current = self.games.all(), known_builds(self.repo), self.games.current
         best = newest(known)
         if not best:  # nobody can say which is the right one: no question if there is only one
-            return have[0] if len(have) == 1 else None
-        newer = [p for p in have if p.key.isdigit() and int(p.key) > known[best]]
-        return next((p for p in have if p.facts.get("exe_sha256") == best), None) or max(newer, key=lambda p: int(p.key), default=None)
+            return current or (have[0] if len(have) == 1 else None)
+        newer = [p for p in have if number(p) > known[best]]
+        return next((p for p in have if p.facts.get("exe_sha256") == best), None) or next((p for p in newer if current and p.key == current.key), next(iter(newer), None))
 
     def _from_folder(self, source):
         exe = source / "enshrouded_server.exe"
         if not exe.is_file():
             raise Machine(f"{source} holds no enshrouded_server.exe: that is no dedicated server")
         facts = {"exe_sha256": file_hash(exe), MADE_HERE: "yes"}
-        have = next((p for p in self.parts.all() if p.kind == "game" and p.facts.get("exe_sha256") == facts["exe_sha256"]), None)
-        if have:
-            return have
         before = installed(source)
+        have = next((p for p in self.games.all() if p.facts.get("exe_sha256") == facts["exe_sha256"] and before.get("buildid", p.key) == p.key), None)
+        if have:  # two builds may have the same program and other data: then Steam's number tells them apart
+            return have
         if before and not whole(before):
             raise Machine(f"Steam is not done with the game in {source} (StateFlags {before.get('StateFlags', 'missing')}): start again when it is, or name another folder")
         key = before.get("buildid") or str(known_builds(self.repo).get(facts["exe_sha256"]) or f"exe-{facts['exe_sha256'][:16]}")
+        self.games.make_room()
         self.say(f"takes the game (build {key}) from a folder of this machine")
-        with self.parts.folder() as tmp:
+        with self.parts.folder("game") as tmp:
             tree = tmp / "tree"
             tree.mkdir()
             for x in source.iterdir():  # copies: a lab must never share a file with a folder that others use
@@ -169,13 +198,14 @@ class Maker:
         if not cmd:
             raise Machine("this machine has neither the game nor steamcmd to get it with. Name a folder that holds the dedicated server (--game-from FOLDER or "
                           "KILN_LAB_GAME), or install steamcmd")
-        with self.parts.folder() as tmp:
+        self.games.make_room()
+        with self.parts.folder("game") as tmp:
             tree = tmp / "tree"
             tree.mkdir()
             self.say(f"fetches the game (app {APP}) from Steam, some 8 GB")
-            env = {**os.environ, "HOME": os.environ.get("HOME") or home()}
-            said = self._run([cmd, "+@NoPromptForPassword", "1", "+@sSteamCmdForcePlatformType", "windows", "+force_install_dir", tree, "+login", "anonymous",
-                              "+app_info_update", "1", "+app_update", APP, "validate", "+quit"], STEAM_S, "steamcmd", env, code=False)
+            env = {**os.environ, "HOME": os.environ.get("HOME") or system.home()}
+            _, said = servers.held([cmd, "+@NoPromptForPassword", "1", "+@sSteamCmdForcePlatformType", "windows", "+force_install_dir", tree, "+login", "anonymous",
+                              "+app_info_update", "1", "+app_update", APP, "validate", "+quit"], tmp, env, tmp / "said", STEAM_S, self._heed, "steamcmd")
             got = installed(tree)
             if not (tree / "enshrouded_server.exe").is_file() or not whole(got):  # after a cut download the manifest is there, and some of the files
                 raise Machine(f"steamcmd brought no whole game: {' / '.join(said.splitlines()[-4:])[-600:]}")
@@ -188,7 +218,10 @@ class Maker:
         known = known_builds(self.repo)
         if known and facts["exe_sha256"] not in known:
             self.say(f"this commit does not know the game build {key} (its newest is {known[newest(known)]}): what a lab finds may be the game's doing")
-        return self.parts.get("game", key) or self.parts.add("game", key, tree, facts, take=True)
+        got = self.parts.get("game", key) or self.parts.add("game", key, tree, facts, take=True)
+        if not self.games.current:
+            self.games.point(got)
+        return got
 
     # ---- how ----
     def _heed(self):
@@ -211,18 +244,13 @@ class Maker:
         finally:
             with contextlib.suppress(ProcessLookupError, PermissionError):
                 if p.poll() is None:
-                    os.killpg(p.pid, signal.SIGKILL)
+                    p.kill() if system.WINDOWS else os.killpg(p.pid, signal.SIGKILL)
             p.wait()
             p.stdout.close()
         text = said.decode(errors="replace").strip()
         if code and p.returncode:
             raise Machine(f"{what} ended with code {p.returncode}: {text[-400:] or 'it said nothing'}")
         return text
-
-
-def home():
-    """The user's own folder. A step of the engine has no HOME, and Steam and Wine want one."""
-    return pwd.getpwuid(os.getuid()).pw_dir
 
 
 def installed(folder):

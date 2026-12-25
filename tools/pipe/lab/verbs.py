@@ -4,6 +4,7 @@
 A verb is a function (lab, ...) whose fields are declared in the decorator: a type, with ? when the field may be left out.
 It gives back what `as = "name"` keeps, or nothing. `lab` is play.Lab. A verb that waits listens for an event; none sleeps.
 """
+from . import driver
 from .play import Broken
 
 VERBS = {}
@@ -12,7 +13,7 @@ TYPES = {
     "template": "a template's name", "place": "[x, y, z], or { near = \"name\", by = [x, y, z] }", "thing": "the name of a player or of what a step made",
     "event": "an event of EVENTS.md", "where": "an expression about the event's fields", "values": "a table of name = expression",
     "mods": "a list of mod ids", "mod": "a mod of [server] mods", "start": "the number of an earlier start", "files": "a table of file = content", "end": '"stop" or "kill"', "kiln": '"this" or "last"',
-    "axis": "a number from -1 to 1",
+    "axis": "a number from -1 to 1", "words": "a list of texts, the program first",
     "blow": '"light", "heavy" or "special"',
 }
 
@@ -32,6 +33,8 @@ def verb(who=None, agent=False, **fields):
     """who: None, a step without a player; "must" or "may" name one. agent: only the mod lab-agent can do it."""
     def keep(f):
         name = f.__name__.rstrip("_")
+        if name in VERBS:
+            raise ValueError(f"two verbs are called {name}")
         VERBS[name] = Verb(name, f, who, fields, agent, " ".join(f.__doc__.split()))
         return f
     return keep
@@ -211,6 +214,14 @@ def mark(lab, name):
 def note(lab, values):
     """Expressions are worked out now and kept under `as`, for a fact about how things were at this moment."""
     return lab.note(values)
+
+
+@verb(run="words", within_s="seconds", start="yes?")
+def old_driver(lab, run, within_s, start=True):
+    """An old lab driver runs, unchanged: a program that prints "PASS what" and "FAIL what", and has the server through KILN_LAB_DIR, KILN_LAB_PORT and
+    KILN_LAB_CTL start|stop|restart|status|pid. {here} in its words is the scenario's folder; it runs at the repository's root. start = false: the
+    driver starts the server itself. The fact about it is driver()."""
+    return driver.run(lab, run, within_s, start)
 
 
 @verb(end="end?", without="mods?", config="files?", back_to="start?", kiln="kiln?", over="yes?", new="yes?", anyway="yes?")

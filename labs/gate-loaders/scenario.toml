@@ -3,6 +3,7 @@ id      = "gate-loaders"
 about   = "Mods of EML, ShroudForge and Enshwick do on one server what they are made for, one with a mistake harms nobody, and the game is as before without them"
 level   = "server"
 gate    = true
+smoke   = true
 touches = ["native/plugins/**", "gpl/kiln-eml/**", "crates/sfi/**", "native/core/**", "managed/services/Kiln.Content/**", "managed/services/Kiln.Eml/**"]
 limit_s = 300
 

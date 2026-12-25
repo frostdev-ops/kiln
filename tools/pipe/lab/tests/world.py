@@ -20,7 +20,7 @@ if str(PIPE) not in sys.path:
 
 import formats  # noqa: E402
 import keys  # noqa: E402
-from lab import cli, parts, play, run as runner, scenario as scenarios, server  # noqa: E402
+from lab import cli, game as games, parts, play, run as runner, scenario as scenarios, server  # noqa: E402
 
 STAMP = "Kiln 0.2.0-fake+20260101.abcdef1"
 FROM_REPO = ("labs/EVENTS.md", "tools/labbot/labbot.py", "tools/nettest/nettest.py", "managed/services/Kiln.Items/Data/items.tsv")
@@ -104,12 +104,12 @@ def git(repo, *args):
 
 
 class World(unittest.TestCase):
-    """self.repo, self.store and self.runs are folders of this test alone."""
+    """self.repo, self.store, self.runs and self.games are folders of this test alone."""
 
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix="lab-test-"))
         self.addCleanup(self.gone)
-        self.repo, self.store, self.runs = self.tmp / "repo", self.tmp / "store", self.tmp / "runs"
+        self.repo, self.store, self.runs, self.games = (self.tmp / x for x in ("repo", "store", "runs", "games"))
         for f in FROM_REPO:
             (self.repo / f).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(REPO / f, self.repo / f)
@@ -120,12 +120,14 @@ class World(unittest.TestCase):
         git(self.repo, "init", "-q")
         git(self.repo, "add", "-A")
         git(self.repo, "commit", "-qm", "begin")
-        env = mock.patch.dict(os.environ, {"PIPE_STORE": str(self.store), "PIPE_RUNS": str(self.runs)})
+        env = mock.patch.dict(os.environ, {"PIPE_STORE": str(self.store), "PIPE_RUNS": str(self.runs), "KILN_LAB_GAMES": str(self.games),
+                                            "STEAMCMD": str(put(self.tmp / "no-steam", "#!/bin/sh\necho a test asks the real Steam for nothing\nexit 1\n", 0o755))})
         env.start()
         self.addCleanup(env.stop)
-        for name in ("PIPE_REPORT", "PIPE_CORES", "PIPE_RAM_GB"):
+        for name in ("PIPE_REPORT", "PIPE_CORES", "PIPE_RAM_GB", "KILN_LAB_GAME"):
             os.environ.pop(name, None)
-        for target, name, value in ((play, "INTRO_S", 0.3), (play, "ANSWER_S", 2.0), (server, "AGENT_S", 1.0), (server, "START_S", 4.0), (server, "ROWS_S", 1.0)):
+        for target, name, value in ((play, "INTRO_S", 0.3), (play, "ANSWER_S", 2.0), (server, "AGENT_S", 1.0), (server, "START_S", 4.0), (server, "ROWS_S", 1.0), (server, "IDLE_S", 0.3),
+                                    (games, "GAME_GB", 0.0), (games, "FREE_GB", 0.0)):
             p = mock.patch.object(target, name, value)
             p.start()
             self.addCleanup(p.stop)

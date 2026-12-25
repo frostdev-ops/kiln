@@ -40,7 +40,6 @@ def runs(server):
         recipes = {name: dict(seconds=r["seconds"] / 2, needs=(r["needs"] + 1) // 2) for name, r in recipes.items()}
         if "recipe" in wrong:
             recipes["Food_T3_Flat_Bread"]["seconds"] = 150
-    server.say("kiln", "quests: world progress: 33 boss placements (13 with a kill record) from 12454 templates and 1601 chunks in 9.98 s (views)")
     trail, shrine = "trail" in his, "shrine" in his
     quest = trail and "quest" not in wrong
     server.say("service:kiln-skills.dll", f"skills: first world: skill tree built: {243 + trail} nodes ({243 + trail} game + 0 Kiln)")

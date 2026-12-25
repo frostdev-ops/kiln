@@ -15,7 +15,7 @@ pipe status [RUN] [--json]      the answer in the first line; red steps, what ru
 pipe why    STEP [RUN]          key, inputs, and which input changed since the last result
 pipe log    STEP [RUN]
 pipe accept STEP --reason "…"   a person decides an UNSURE step of the last run
-pipe lab    check | run | judge | list | part | words        server labs: labs/README.md
+pipe lab    check | run | try | ask | judge | list | ready | game | world | part | drive | words        server labs: labs/README.md
 
 pipe plan   release:VERSION     is the release's data in order? What would run
 pipe run    release:VERSION --input release=DIR --input image=DIR --input symbols=DIR     checks, receipt, everything before "go"

@@ -3,6 +3,7 @@ id      = "gate-storage"
 about   = "A chest and a player's extra storage keep everything over a crash, a visit to another server and the way back"
 level   = "server"
 gate    = true
+smoke   = true
 touches = ["managed/services/Kiln.Saves/**", "native/services/saves/**", "managed/services/Kiln.Items/**", "native/services/items/**", "labs/mods/gate-keeper/**"]
 limit_s = 300
 

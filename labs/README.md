@@ -11,10 +11,14 @@ Each folder here is one scenario:
 
     python3 -I tools/pipe/lab check                 is every scenario right? About a second, no server
     python3 -I tools/pipe/lab check --compile ID    builds its lab mods too
+    python3 -I tools/pipe/lab try ID                keeps a server while you write: each save shows what the changed steps do. No result
+    python3 -I tools/pipe/lab ask ID STEP           one more step or question on that server
     python3 -I tools/pipe/lab run ID                plays it
+    python3 -I tools/pipe/lab run --set smoke       the few that say whether Kiln works at all. Also --set gate, and --set touched: those about what your branch changes
     python3 -I tools/pipe/lab judge DIR             asks the questions again about a run that is over. --with DIR: other questions
     python3 -I tools/pipe/lab words                 every verb, function and event
     python3 -I tools/pipe/lab part list             the game, Wine and Kiln as this machine has them
+    python3 -I tools/pipe/lab game list             its builds of the game
 
 `tools/pipe/pipe lab …` is the same command. `check` over all scenarios and the runner's own tests are steps too: `pipeline/checks/lab.toml`.
 
@@ -69,6 +73,7 @@ expect = "swings(A) == 3"
 | `touches` | files as in `pipeline/steps.toml`: `*` stays inside a folder, `**` crosses folders |
 | `limit_s` | the time for all steps; when it is over the scenario ends as UNSURE |
 | `gate` | true: one of the labs a release has to pass. It needs a `[[control]]` |
+| `smoke` | true: one of the few that a new build of the game is asked first. It needs neither the last release nor files that somebody brings |
 | `needs = ["steady"]` | the answer means nothing below 54 server steps a second: then it is UNSURE |
 | `faults = "why"` | this scenario makes Kiln catch a fault on purpose. Without it "Kiln caught no fault" is one more fact of every scenario |
 | `[server]` | exactly one of `new = true`, `world` and `save`; `mods`; `rows`; `kiln = "last"`: the first start has the last released Kiln; `config = { "kiln/config/x.json" = { … } }`, files written before the start (not the two with the lab's ports); `also = ["name"]`: files that are not in the repository, which `run --also name=FOLDER` brings, laid out as in the server's folder |
@@ -115,6 +120,7 @@ UNSURE.
 | `probe` | mod, within_s, [times] | a lab mod works by itself and ends with the line `DONE`, or `FAILED` and why |
 | `settle` (agent) | steps | the server makes this many steps |
 | `pause` | seconds, why | nothing happens |
+| `old_driver` | run, within_s, [start] | a program of its own plays the lab: [An old driver](#an-old-driver). With `start = false` it starts the server itself |
 | `mark` | name | a mark in the events |
 | `note` | values | works expressions out now and keeps them: `values = { before = "len(bag)" }` |
 | `restart` | [end], [without], [config], [back_to], [new], [kiln], [over], [anyway] | the server ends (`"stop"` saves, `"kill"` does not) and starts again; `without`: mods left out this time, a name of `also`, or `"files"` for the scenario's own `files/`; `back_to = 1`: on the world that start 1 left; `new = true`: another server, with a new world; `kiln = "last"` or `"this"`: from now on with the last release, or with the Kiln that is judged. Its files change as an update changes them: settings, world, mods and Kiln's data stay. `over = true`: as somebody does it who unzips the server pack over the old one, so what only the old one had stays there. `anyway = true`: it goes on when the server crashed while it stopped, for a scenario that asks about that |
@@ -147,6 +153,7 @@ Names (players, and what `as` named), numbers, texts, `true`, `false`, `none`, l
 | `min(...)` | the smallest |
 | `max(...)` | the largest |
 | `abs(x)` | without its sign |
+| `driver()` | what the program of `old_driver` printed as `PASS` and `FAIL`: true when it named something, nothing failed and it ended with 0 |
 | `round(x, [digits])` | rounded |
 
 `start` is the number of a server start: 1, and one more after each `restart`. Without it: all starts, and for `row` and `world` the
@@ -189,6 +196,50 @@ without waiting whether a probe is done, for a player who does something meanwhi
 A bot has no Kiln in its game. Where the player's own game matters, `lab.game_of(who, channel, version, heard)` stands in for it on one channel:
 what the server sends to this player comes to `heard(game, msg, body)`, and `game.send(channel, msg, body)` is the player's (`gate-storage`).
 
+## An old driver
+
+A lab script from before runs unchanged, as the only verb of its scenario:
+
+```toml
+[[step]]
+do       = "old_driver"
+run      = ["python3", "{here}/old_driver.py", "--fast"]   # {here}: the scenario's folder. It runs at the repository's root
+within_s = 900
+
+[[fact]]
+id     = "what the driver checks"
+expect = "driver()"
+```
+
+It gets the variables of the old labs: `KILN_LAB_DIR` (the server's folder), `KILN_LAB_PORT` (the control channel), `KILN_LAB_QUERY_PORT`, `KILN_LAB_NAME`,
+`KILN_LAB_OUT` (a folder that is kept with the evidence) and `KILN_LAB_CTL`, a command that is also `labctl` on the PATH: `start`, `stop`, `restart`, `status`, `pid`.
+The server's folder is the driver's own to change.
+
+Each line `PASS what` or `FAIL what` is a fact; a time and a name may stand before it. **A driver that prints none proves nothing**, whatever it ends with: UNSURE.
+So does one that ends with an error and does not say what failed, that says it stopped early, or whose server crashed while it ran, even if it started another. A new lab has steps and facts instead: they say what was seen,
+and a red one is played again on the last release.
+
+`pipe lab drive NAME --deploy COMMAND --driver COMMAND` does the same without a scenario, for scripts that start a lab themselves. `--deploy` lays Kiln out in the
+server's folder (`tools/deploy-server.sh {lab} --policy any --no-build`), `--out DIR` gets the logs and `drive.json`: the verdict, the driver's own exit code and its facts.
+
+## Writing one: try and ask
+
+    python3 -I tools/pipe/lab try combat.hits --runtime FOLDER --tools FOLDER     in one terminal, or in the background
+    python3 -I tools/pipe/lab ask combat.hits swing who=A at=dummy times=2        in another
+    python3 -I tools/pipe/lab ask combat.hits 'hits(dummy)'
+
+`try` starts a server, plays the scenario and keeps the server. After each save it reads the scenario again and goes on from the first step that changed, on
+the same server: what came after that step is forgotten, and what it spawned is taken away. A changed question is asked again without a step. A changed lab mod is
+built and loaded again in the running server, and all steps are played. A new server comes when `[server]`, a player, or a step before a restart changed.
+`ask` also takes `again` (all steps once more), `fresh` (a new server), `facts` and `stop`; what you type into `try`'s own terminal does the same.
+
+**None of it is a result.** The world is not the one that a run begins with, no verdict is worked out, nothing is written that `judge` could read, and both commands
+end with code 5 at best, never 0. `pipe lab run` says what holds.
+
+A kept server takes one of the machine's places. It ends after 20 minutes (`--minutes`, 60 at most), when whoever called it is gone, and when a run that has no
+server at all has waited two minutes for a place. Nothing of it is left then. With `--through 'ssh MACHINE …/try-there'` the server stands on another machine: the
+command starts `pipe lab try ID --fed` in a copy of the repository there, and every save goes there.
+
 ## A lab mod
 
 An ordinary mod with `kiln.mod.json`. A probe that works by itself logs `KIND {json}` lines, which `lines()` reads, and at its end
@@ -223,6 +274,16 @@ machine, and the facts of both are compared:
 | gets the same facts wrong, or its server is gone too | INFRA: another machine has to say. It may be this one, the lab, or a fault older than the release; it never becomes green by itself. When both servers are gone, the game without Kiln is started as well, and the message says whether that one lasts |
 | gives no answer: a control does not hold there, a lab mod does not load in it | a wrong fact stays FAIL, a server that is gone stays UNSURE |
 
+`--last-source FILE` is the last release's source archive. It answers two questions about that Kiln:
+
+- Which builds of the game it knows. After an update of the game the last release does not know the build that this commit is for, and must not be blamed
+  for it. A scenario that hands a world from one Kiln to the other then has all its starts on the newest build that both know; one that gives the last release a
+  world of its own (`gate-start`) has only that start there, and so has the last release when it plays a red lab again: where ours does not last on the new
+  build and the last release does on its own, the game alone has to start on the new one before Kiln is blamed. Both builds have to be on the machine:
+  `ready --last-source FILE` says so before a gate begins.
+- Its version line. A mod compiled against Kiln 1.0.0 does not load in a Kiln 0.2.0. When the lines differ, the lab mods of this commit are compiled a second
+  time against the last release's sources, and its starts get those. With one line nothing is built twice.
+
 Without `--last` a wrong fact is FAIL and a server that is gone is UNSURE. What was wrong before Kiln came into it (a scenario with a mistake,
 a port that is taken, a server killed from outside) asks nobody. The evidence of these starts is in `last/` and `bare/` beside the run's own.
 
@@ -237,18 +298,59 @@ and after each stop; when a byte is not what it was, the part is dropped and the
 
 **A fresh machine needs no hand.** `run` brings what is missing, and `python3 -I tools/pipe/lab ready` does it before anybody waits: the server
 image's Wine from the address and SHA-512 in `docker/server/Dockerfile`, a prefix that this Wine makes, and the dedicated server, from the folder
-that `--game-from` or `KILN_LAB_GAME` names or from Steam without an account (`steamcmd`, some 8 GB). When there are several game builds, a lab
-takes the newest that this commit knows (`sigdb/builds/server`). A part that came like this is dropped when no run used it for 30 days.
+that `--game-from` or `KILN_LAB_GAME` names or from Steam without an account (`steamcmd`, some 8 GB). Wine and a prefix that came like this are dropped
+when no run used them for 30 days.
 
 A name stands for one content: adding other files under it is refused. The folder of `--runtime` is Kiln as it is unpacked, where no server
 ever ran; it becomes a part under the hash of its files, and so does the one of `--tools`. `kiln-labbot.dll` in there has to come from the very
 build of that Kiln: Kiln hooks nothing for the library of another build. Those are dropped when no run used them for 5 days.
-The store and the runs must lie on one file system.
+The store, the builds of the game and the runs must lie on one file system.
 
 A lab runs under the Wine of Kiln's server image: the part `wine/<GE_PROTON_TAG of docker/server/Dockerfile>`, the archive's folder `files`, with
 fsync. `KILN_LAB_WINE=9` or `--wine 9` takes `wine/9` instead, Ubuntu's Wine 9.0, for labs about that Wine; somebody has to add that part. A prefix belongs to the Wine that made
 it: `part add prefix/NAME FOLDER --fact wine=<key of the Wine>`, and no other opens it. The result names the Wine (`parts`), whether fsync was on,
 the server's steps a second and the machine's load (`health`).
+
+**On Windows** (10 1809 or later, Python 3.12 or later) `run` starts the dedicated server as it is: there is no `wine` and no `prefix` part, and scenarios, facts
+and verdicts are the same. `try`, `ask` and `drive` are for Linux. The runner's files for it, `tools/pipe/lab/system.py` and `keeper_win.py`, are tested on Linux as
+far as that goes; no lab ran on Windows yet.
+
+### Builds of the game
+
+They lie side by side, once per machine and not in every store: in `~/kiln-games`, or where `KILN_LAB_GAMES` says, on the file system of the stores and the
+runs. A lab takes the newest build that its commit knows (`sigdb/builds/server`), or the one that `--game` names: Steam's build number, `new` (the newest
+here), `current`, or `old` (`current`, or the one before `new`).
+
+    python3 -I tools/pipe/lab game list                  the builds here, which one is current, which are in use
+    python3 -I tools/pipe/lab game get [BUILD]           brings one, from --from FOLDER, KILN_LAB_GAME or Steam, which has only its present build
+    python3 -I tools/pipe/lab game current BUILD         marks one
+    python3 -I tools/pipe/lab game drop BUILD            not while a lab uses it
+
+Who needs a build that somebody fetches waits and finds it then. A build goes by itself when two newer ones are here, it is not `current`, no lab holds it
+and none used it for a day; when the disk has no room for the next one, the day does not count. What a person added with `part add` stays.
+
+An old build comes from another machine, for Steam no longer has it. Any part goes through any pipe, and every file is held against its hash:
+
+    python3 -I tools/pipe/lab part give game/BUILD | ssh OTHER 'cd REPOSITORY && python3 -I tools/pipe/lab part take'
+
+**When the game gets an update:**
+
+    python3 -I tools/pipe/lab game new BUILD
+    python3 -I tools/pipe/lab run --set smoke --game old,new --runtime FOLDER --tools FOLDER
+
+The first brings the build and does what labs need on it, once and in this order: the game alone starts and stops, for without that nothing can be said about
+Kiln (`<games>/reference/BUILD.json`); its boot data for `OnBoot` mods (`tools/bootsnap`), without which every first start takes minutes; every named world of the
+build before, opened and saved by the new game. It ends at the first of them that does not work, and the logs stay. `current` stays the old build until
+`game current BUILD` says that Kiln is out for the new one.
+
+The second plays each of these labs on both builds, side by side on one machine, and ends with a table: what each lab says on each build, which facts hold only on
+the old one, which capability rows are off on the new one, and which error lines are new. That list is the work of porting Kiln to it. It lies beside the
+evidence as `games.txt`. `--game` takes any two or more builds, and any scenarios.
+
+**Named worlds** (`[server] world = "NAME"`) are one part for each build of the game, `world/NAME@BUILD`, written by that very build:
+
+    python3 -I tools/pipe/lab world make NAME --from SAVEFOLDER      or --empty for a new world; without either, from the build before
+    python3 -I tools/pipe/lab world list
 
 A lab mod is built once for its sources and the Kiln it is compiled against, and its part holds only its own files. What Kiln's projects compile to is
 kept beside the parts, so after a change in one mod only that mod is compiled.

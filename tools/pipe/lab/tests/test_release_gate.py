@@ -158,11 +158,12 @@ class LabStep(Folder):
         return r.stdout.strip(), json.loads(p.read_text())["verdict"] if (p := self.home / "report.json").exists() else ""
 
     def test_what_the_runner_is_asked(self):
-        self.assertEqual(("lab ready", ""), self.lab(0, "ready"))
-        self.assertEqual(("lab check --compile gate-a gate-b", ""), self.lab(0, "mods"))
-        dep = self.home / "dep"
+        dep, source = self.home / "dep", "fetch-last-source/kiln-1.2.3-src.tar.gz"
+        self.put(f"dep/{source}", "")
+        self.assertEqual((f"lab ready --last-source {dep}/{source}", ""), self.lab(0, "ready"))
+        self.assertEqual((f"lab check --compile --last-source {dep}/{source} gate-a gate-b", ""), self.lab(0, "mods"))
         self.assertEqual((f"lab run gate-a --runtime {dep}/gate-kiln/server --tools {dep}/gate-labbot/tools --last {dep}/gate-kiln-last/server "
-                          f"--last-tools {dep}/gate-labbot-last/tools --also own-mods={dep}/gate-own-mods/own-mods", ""), self.lab(0, "run", "labs/gate-a"))
+                          f"--last-tools {dep}/gate-labbot-last/tools --last-source {dep}/{source} --also own-mods={dep}/gate-own-mods/own-mods", ""), self.lab(0, "run", "labs/gate-a"))
 
     def test_a_machine_that_cannot_is_no_red(self):
         self.assertEqual("INFRA", self.lab(3, "ready")[1])
@@ -401,7 +402,7 @@ class Catalogue(unittest.TestCase):
 
     def test_each_lab_gets_both_kilns(self):
         entry = checks()["check"]["gate-lab"]
-        self.assertLessEqual({"gate-kiln", "gate-kiln-last", "gate-labbot", "gate-labbot-last", "gate-own-mods", "gate-ready", "gate-lab-mods"}, set(entry["deps"]))
+        self.assertLessEqual({"gate-kiln", "gate-kiln-last", "gate-labbot", "gate-labbot-last", "gate-own-mods", "gate-ready", "gate-lab-mods", "fetch-last-source"}, set(entry["deps"]))
         steps = {**checks()["step"], **checks("last-release")["step"], **checks("managed")["step"]}
         for name, e in steps.items():
             for d in e.get("deps", []):

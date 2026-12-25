@@ -5,6 +5,8 @@
     <store>/part/<kind>/<key>/MANIFEST.json   every file with size, mode and SHA-256, every link, every empty folder; the same on every machine
     <store>/part/<kind>/<key>/SEEN.json       how the files looked here when they were last hashed (size, time, inode)
 
+The builds of the game are the one kind that lies once for the whole machine and not once in every store: <games>/part/game/<build> (game.py).
+
 Kinds: game (Steam build), wine (release tag), prefix, runtime (Kiln as it is installed), labmods, snapshot, world, tools (files
 that no release has) and files (what an owner puts into the server's folder: finished mods, mods of other loaders). A lab gets hard links to a part's files, so a server that writes through one would change the part. That is
 why a part is looked at before each start and after each stop. A changed part is dropped and the run is INFRA: nobody can say what
@@ -14,7 +16,6 @@ from concurrent.futures import ThreadPoolExecutor
 import contextlib
 from datetime import datetime, timezone
 import errno
-import fcntl
 import hashlib
 import json
 import os
@@ -24,6 +25,7 @@ import shutil
 import stat
 import time
 
+from . import game, system
 from .play import Broken, Machine
 
 PART_SCHEMA = 1
@@ -90,27 +92,35 @@ class Part:
 
 
 class Parts:
-    def __init__(self, store, say=lambda text: None):
+    def __init__(self, store, say=lambda text: None, games=None):
         self.root, self.say, self._whole = Path(store).expanduser() / "part", say, set()
+        self.games = Path(games or game.place()).expanduser() / "part"
+
+    def root_of(self, kind):
+        return self.games if kind == "game" else self.root
 
     def _home(self, kind, key):
         if kind not in KINDS:
             raise Broken(f"there is no kind of part called {kind!r}; there are {', '.join(KINDS)}")
         if not NAME.fullmatch(key):
             raise Broken(f"{key!r} is no key of a part: letters, digits and . _ @ + - only")
-        return self.root / kind / key
+        return self.root_of(kind) / kind / key
 
     @contextlib.contextmanager
-    def lock(self, kind, key, shared=False):
-        """One process at a time makes a part; everybody else who needs it waits here and then finds it."""
+    def lock(self, kind, key, shared=False, heed=lambda: None):
+        """One process at a time makes a part; everybody else who needs it waits here and then finds it. heed: raises when the waiting is to end."""
         self._home(kind, key)
-        (self.root / ".lock").mkdir(parents=True, exist_ok=True)
-        with open(self.root / ".lock" / f"{kind}~{key}", "a") as f:
-            try:
-                fcntl.flock(f, (fcntl.LOCK_SH if shared else fcntl.LOCK_EX) | fcntl.LOCK_NB)
-            except BlockingIOError:
-                self.say(f"part {kind}/{key}: another lab makes it or has it in use, waiting for it")
-                fcntl.flock(f, fcntl.LOCK_SH if shared else fcntl.LOCK_EX)
+        locks, told = self.root_of(kind) / ".lock", False
+        locks.mkdir(parents=True, exist_ok=True)
+        with open(locks / f"{kind}~{key}", "a") as f:
+            while True:
+                if system.lock(f, shared):
+                    break
+                if not told:
+                    self.say(f"part {kind}/{key}: another lab makes it or has it in use, waiting for it")
+                    told = True
+                heed()
+                time.sleep(0.1)
             yield
 
     # ---- making ----
@@ -144,33 +154,53 @@ class Parts:
             have = self.get(kind, key)
             if have:
                 return have
-            with self.folder() as tmp:
+            with self.folder(kind) as tmp:
                 more = make(tmp)
                 return self._add(kind, key, tmp, {**(facts or {}), **(more or {})}, True)
 
     @contextlib.contextmanager
-    def folder(self):
-        """An empty folder on the store's file system, for the time of the `with`."""
-        tmp = self.root / ".tmp" / f"{os.getpid()}-{os.urandom(5).hex()}"
+    def folder(self, kind=""):
+        """An empty folder where the parts of this kind lie, for the time of the `with`."""
+        tmp = self.root_of(kind) / ".tmp" / f"{os.getpid()}-{os.urandom(5).hex()}"
+        its = Path(f"{tmp}.held")  # locked before the folder is there: a folder whose file nobody locks has no maker any more
         try:
-            tmp.mkdir(parents=True)
-            for old in tmp.parent.iterdir():  # what a maker that was killed left there
-                with contextlib.suppress(OSError):   # (not by its age alone: what comes out of an archive is as old as the archive)
-                    if time.time() - old.stat().st_mtime > LEFT_S and not os.path.exists(f"/proc/{old.name.partition('-')[0]}"):
-                        _remove(old)
-            yield tmp
+            tmp.parent.mkdir(parents=True, exist_ok=True)
+            with open(its, "w") as f:
+                system.lock(f)
+                tmp.mkdir()
+                self.left(kind)
+                yield tmp
         except OSError as exc:
             if exc.errno in (errno.ENOSPC, errno.EDQUOT):
-                raise Machine(f"the disk of {self.root} is full: make room (pipe lab part list, pipe lab part drop), then start again") from None
+                raise Machine(f"the disk of {tmp.parent.parent} is full: make room (pipe lab part list, pipe lab part drop), then start again") from None
             raise
         finally:
             _remove(tmp)
+            its.unlink(missing_ok=True)
+
+    def left(self, kind=""):
+        """Removes what makers that were killed left where the parts of this kind lie: a fetch of the game that was cut off is up to 8 GB."""
+        home = self.root_of(kind) / ".tmp"
+        for old in home.glob("*"):
+            its, aged = home / f"{old.name}.held", time.time() - LEFT_S
+            with contextlib.suppress(OSError):
+                if its.exists():
+                    with open(its, "a") as f:
+                        if time.time() - its.stat().st_mtime < 1 or not system.lock(f):  # as new as that: its maker is just about to lock it
+                            continue
+                        _remove(old)
+                    its.unlink()
+                elif old.is_dir():  # one that mods.py made, or that was dropped. Not by its age alone: what comes out of an archive is as old as the archive
+                    if old.stat().st_mtime < aged and not os.path.exists(f"/proc/{old.name.partition('-')[0]}"):
+                        _remove(old)
+                elif old.suffix == ".held" and not old.with_suffix("").exists() and old.stat().st_mtime < aged:  # else its folder is about to come
+                    old.unlink()
 
     def _add(self, kind, key, source, facts, take):
         if not source.is_dir():
             raise Broken(f"{source} is no folder")
         home, began = self._home(kind, key), time.monotonic()
-        with self.folder() as tmp:
+        with self.folder(kind) as tmp:
             if take:
                 os.rename(source, tmp / "files")
             else:
@@ -212,20 +242,22 @@ class Parts:
 
     def all(self):
         for kind in KINDS:
-            for home in sorted((self.root / kind).iterdir()) if (self.root / kind).is_dir() else ():
+            root = self.root_of(kind) / kind
+            for home in sorted(root.iterdir()) if root.is_dir() else ():
                 got = self.get(kind, home.name) if NAME.fullmatch(home.name) else None
                 if got:
                     yield got
 
     def tidy(self, used=()):
-        """Drops what lab runs made by themselves and no run used for some days. What a person named stays. used: this run's own parts."""
+        """Drops what lab runs made by themselves and no run used for some days. What a person named stays. used: this run's own parts.
+        Builds of the game go by a rule of their own (game.py)."""
         used = {p.name for p in used}
         for p in list(self.all()):
             days = KEPT_DAYS if p.kind in ("runtime", "tools", "labmods", "files") and HASHED.fullmatch(p.key) else BROUGHT_DAYS if MADE_HERE in p.facts else None
             with contextlib.suppress(OSError):
                 if p.name in used:
                     os.utime(p.home / "SEEN.json")
-                elif days and time.time() - (p.home / "SEEN.json").stat().st_mtime > days * 86400:
+                elif days and p.kind != "game" and time.time() - (p.home / "SEEN.json").stat().st_mtime > days * 86400:
                     self.drop(p)
                     self.say(f"part {p.name}: not used for {days:g} days, dropped")
 
@@ -261,7 +293,7 @@ class Parts:
                 bad.append(f"{rel} has changed (it had {f['size']} bytes and hash {f['sha256'][:12]}, it has {look[rel][0]} bytes and hash {sha[:12]})")
         if bad:
             raise self._damaged(part, bad, when)
-        loose = [rel for rel in look if "sha256" in want[rel] and stat.S_IMODE(os.lstat(have[rel]).st_mode) != int(want[rel]["mode"], 8)]
+        loose = [rel for rel in look if "sha256" in want[rel] and (os.lstat(have[rel]).st_mode ^ int(want[rel]["mode"], 8)) & (0o222 if system.WINDOWS else 0o7777)]
         for rel in loose:
             os.chmod(have[rel], int(want[rel]["mode"], 8))
         if loose:
@@ -286,7 +318,7 @@ class Parts:
 
     def drop(self, part):
         """The part is gone at once for everybody who looks for it. Labs that hold links to its files keep those."""
-        aside = self.root / ".tmp" / f"dropped-{part.kind}-{os.getpid()}-{os.urandom(4).hex()}"
+        aside = self.root_of(part.kind) / ".tmp" / f"dropped-{part.kind}-{os.getpid()}-{os.urandom(4).hex()}"
         aside.parent.mkdir(parents=True, exist_ok=True)
         with contextlib.suppress(FileNotFoundError):
             os.rename(part.home, aside)
@@ -325,8 +357,8 @@ class Parts:
                 raise self._damaged(part, [f"{rel} is gone"], "while a lab was put together") from None
             except OSError as exc:
                 if exc.errno == errno.EXDEV:
-                    raise Machine(f"the parts ({self.root}) and the runs ({to}) are on two file systems, so files cannot be linked: set PIPE_STORE and "
-                                  "PIPE_RUNS to the same one") from None
+                    raise Machine(f"part {part.name} ({part.home}) and the runs ({to}) are on two file systems, so files cannot be linked: set PIPE_STORE, "
+                                  "KILN_LAB_GAMES and PIPE_RUNS to the same one") from None
                 if exc.errno in (errno.ENOSPC, errno.EDQUOT):
                     raise Machine(f"the disk of {to} is full") from None
                 raise
@@ -345,10 +377,4 @@ def _write(path, value):
     os.replace(tmp, path)
 
 
-def _remove(folder):
-    """A folder with read-only files in it."""
-    def again(f, path, exc):
-        with contextlib.suppress(OSError):
-            os.chmod(os.path.dirname(path), 0o755)
-            f(path)
-    shutil.rmtree(folder, onexc=again)
+_remove = system.remove

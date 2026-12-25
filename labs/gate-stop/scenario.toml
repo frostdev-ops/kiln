@@ -3,6 +3,7 @@ id      = "gate-stop"
 about   = "A server that is killed or stopped comes back with what it saved last, nothing lost and nothing twice, and a stop ends well"
 level   = "server"
 gate    = true
+smoke   = true
 touches = ["managed/services/Kiln.Saves/**", "native/services/saves/**", "managed/services/Kiln.Items/**", "native/services/items/**", "labs/mods/gate-keeper/**"]
 limit_s = 300
 
@@ -29,9 +30,12 @@ mod      = "gate-keeper"
 within_s = 60
 as       = "saved"
 
+# Both starts from here on are stopped, and not before Kiln has read where the bosses stand, which it does in the background and does not leave off at
+# a stop: labs/gate-loaders says more
 [[step]]
-do  = "restart"
-end = "kill"
+do    = "restart"
+end   = "kill"
+until = { line = "boss placements", within_s = 60 }
 
 [[step]]
 who = "Ada"
@@ -65,6 +69,7 @@ do  = "leave"
 do     = "restart"
 end    = "stop"
 anyway = true
+until  = { line = "boss placements", within_s = 60 }
 
 [[step]]
 who = "Ada"
