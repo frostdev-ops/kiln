@@ -418,22 +418,25 @@ class TheKey(MadeUp):
         self.assertEqual(["file a.txt: changed", "rel: f: changed", "output of d: 000000000000 -> 111111111111",
                           "environment SOME: 'x' -> 'y'"], lines)
 
-    def test_a_build_counts_only_with_the_programs_it_was_made_with(self):
+    def test_an_unsealed_build_counts_only_with_the_programs_it_was_made_with_and_a_sealed_one_everywhere(self):
         tool = f"{self.home}/bin/tool"
         os.makedirs(os.path.dirname(tool))
 
-        def image(text, needs=("tool",), kind="build"):
+        def image(text, needs=("tool",), kind="build", seal="none"):
             with open(tool, "w", encoding="ascii") as f:
                 f.write(text)
             os.chmod(tool, 0o755)
             keys.programs.cache_clear()
-            with mock.patch.dict(os.environ, PATH=os.path.dirname(tool)):
+            with mock.patch.dict(os.environ, PATH=os.path.dirname(tool), PIPE_SEAL=seal):
                 return keys.image_of(graph.Step(**{**self.STEP, "kind": kind, "needs": needs}), "box")
         first = image("1")
         self.assertRegex(first, "^unsealed:box:[0-9a-f]{12}$")
         self.assertNotEqual(first, image("22"))
         self.assertEqual(image("1", needs=()), image("22", needs=()))
         self.assertEqual("unsealed", image("1", kind="check"))
+        self.assertRegex(image("1", seal="auto"), "^[0-9a-f]{64}$")
+        self.assertEqual(image("1", seal="auto"), image("22", seal="auto"))
+        self.assertEqual("unsealed", image("1", kind="check", seal="auto"))
 
     def test_a_link_that_leads_out_of_the_folder(self):
         os.symlink("/etc/hostname", f"{self.home}/rel/far")
