@@ -26,7 +26,8 @@
 
 namespace kbc {
 
-// kiln-game-value: the player character's skeleton (hierarchy 87b29df6, 102 joints), which every set begins with
+// kiln-game-value: kept: the player character's 102 joints (hierarchy 87b29df6), which every bone set and clip file is made
+// for; nothing is sent to the game when its graph gives another count (own_pose_core.h, the bones-native lane 12-25)
 constexpr uint32_t kGameJoints = 102;
 // kiln-game-value: not a game value: joint numbers go into a u8 in chains and colliders, so a set's skeleton has at most 255 joints
 constexpr uint32_t kMaxJoints = 255;
@@ -115,13 +116,14 @@ public:
         if (!data || size < kHeaderBytes) return refuse("the file is shorter than a clip's header");
         if (size > kMaxBytes) return refuse("the file is larger than 32 MiB");
         if (std::memcmp(data, "KBC1", 4) != 0) return refuse("it isn't a bone clip (no KBC1 at the start)");
+        // kiln-game-value: not a game value: .kbclip's own
         if (u16(data + 4) != 1) return refuse("it is a clip of another version than 1");
         Clip c;
-        c.fps = u16(data + 6);
-        c.frames = u16(data + 8);
-        const uint32_t tracks = u16(data + 10), keeps = u16(data + 12);
-        c.flags = u16(data + 14);
-        c.seconds = f32(data + 16);
+        c.fps = u16(data + 6);  // kiln-game-value: not a game value: .kbclip's own
+        c.frames = u16(data + 8);  // kiln-game-value: not a game value: .kbclip's own
+        const uint32_t tracks = u16(data + 10), keeps = u16(data + 12);  // kiln-game-value: not a game value: .kbclip's own
+        c.flags = u16(data + 14);  // kiln-game-value: not a game value: .kbclip's own
+        c.seconds = f32(data + 16);  // kiln-game-value: not a game value: .kbclip's own
         std::memcpy(c.set_skeleton, data + 20, 16);
         if (c.fps < 1 || c.fps > 240) return refuse("its frame rate isn't 1 to 240");
         if (c.frames < 1) return refuse("it has no frame");
@@ -135,7 +137,7 @@ public:
         c.tracks.reserve(tracks);
         for (uint32_t i = 0; i < tracks; ++i) {
             const uint8_t* p = data + kHeaderBytes + i * kTrackBytes;
-            Track t{u16(p), p[2], f32(p + 4), u32(p + 8)};
+            Track t{u16(p), p[2], f32(p + 4), u32(p + 8)};  // kiln-game-value: not a game value: .kbclip's own
             if (t.joint >= (c.has_set() ? kMaxJoints : kGameJoints)) return refuse("a track's bone isn't in the skeleton");
             if (seen[t.joint]) return refuse("two tracks move one bone");
             seen[t.joint] = true;
@@ -220,6 +222,7 @@ private:
     std::vector<uint8_t> bytes_;
 
     static uint16_t u16(const uint8_t* p) { return static_cast<uint16_t>(p[0] | p[1] << 8); }
+    // kiln-game-value: not a game value: little-endian bytes
     static uint32_t u32(const uint8_t* p) { return u16(p) | static_cast<uint32_t>(u16(p + 2)) << 16; }
     static float i16(const uint8_t* p) { return static_cast<float>(static_cast<int16_t>(u16(p))); }
     static float f32(const uint8_t* p) {
@@ -234,7 +237,7 @@ private:
     }
     static Vec3 vec_at(const uint8_t* p, uint32_t frame) {
         p += size_t{12} * frame;
-        return {f32(p), f32(p + 4), f32(p + 8)};
+        return {f32(p), f32(p + 4), f32(p + 8)};  // kiln-game-value: not a game value: little-endian bytes
     }
 };
 
