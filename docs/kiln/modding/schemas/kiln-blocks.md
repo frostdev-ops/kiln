@@ -30,6 +30,8 @@ A mod's blocks: spells, weapons, wands, armor, items, stations, statuses, effect
 | `blueprints` | object |  | New shapes for the game's building materials, half a metre a cell: a table each game merges at its start, so needs "clients": "mod". |
 | `bodies` | object |  | Bodies, for creatures and NPCs to name. |
 | `bodyParts` | object |  | Custom humanoid body parts on the existing player rig (head, chest, hands, eyebrows, etc.). A look with files of the mod's own needs "clients": "mod". |
+| `boneClips` | object |  | Clips for the player's bones and a bone set's (Kiln.Blocks BoneClipBlock). Needs "clients": "mod". |
+| `boneSets` | object |  | Bones of a mod's own on the player's skeleton (Kiln.Blocks BoneSetBlock). Needs "clients": "mod". |
 | `buffTags` | object |  | What kind of buff a buff is, beside Kiln's table from the game's data (since 0.2.0-dev.32.37): a buff by id (0x<8 hex digits>, game:buff_<8 hex digits> or a GUID) -> its tags. A status of this mod says its own (tags). |
 | `buildingMaterialPools` | object |  |  |
 | `buildingMaterials` | object |  | New building materials: an id and a GUID in the game's tables, and a block item. 49 fit across all mods. Needs "clients": "mod". |
@@ -554,6 +556,41 @@ Visual extents relative to the body's root in unscaled game-space metres. Indepe
 |---|---|---|---|
 | `max` | array of number | yes | Maximum [x, y, z] on the body's local axes. Every axis must be at least its minimum, with a positive extent on one or more axes. min items 3 max items 3 |
 | `min` | array of number | yes | Minimum [x, y, z] on the body's local axes. min items 3 max items 3 |
+
+## boneClipBlock
+
+A clip for bones: a bone set's own, the player's, or both, laid over what the game plays. Since 0.2.0-dev.33.34.
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `animation` | string |  | The animation's name in the file; left out when the file has one. |
+| `bones` | [boneNames](#bonenames) or object |  | The bones the clip moves: a list, or each with a weight from 0 to 1. Left out: all the file moves. |
+| `fade` | number |  | Seconds it blends in and out. Default `0.2`. min 0 |
+| `gltf` | string | yes | The glTF file that holds the animation. Pattern `\.([gG][lL][bB]\|[gG][lL][tT][fF])$`. |
+| `keepsDirection` | [boneNames](#bonenames) |  | Bones that keep the direction the game gave them. |
+| `loop` | boolean |  | Default `true`. |
+| `name` | string |  | The clip's name as players read it. |
+| `order` | integer |  | A higher order lies over a lower one. |
+| `set` | string |  | The bone set whose own bones the clip may move, by block name. |
+| `speed` | number |  | Default `1`. min 0 |
+| `was` | [name](#name) |  |  |
+| `weight` | number |  | Default `1`. min 0 max 1 |
+| `while` | string |  | "always", or a player state or action: Kiln plays the clip while the player is in it. |
+
+## boneNames
+
+Type: array of string
+
+## boneSetBlock
+
+Bones of a mod's own on the player's skeleton, read from one glTF file made from kiln skeleton player. Since 0.2.0-dev.33.34.
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `model` | string | yes | The glTF file whose armature has the player's bones and the mod's. Pattern `\.([gG][lL][bB]\|[gG][lL][tT][fF])$`. |
+| `name` | string |  | The set's name as players read it. |
+| `swing` | array of [modelChain](#modelchain) |  | Lines of own bones the game swings by itself. |
+| `was` | [name](#name) |  |  |
 
 ## buffTag
 
