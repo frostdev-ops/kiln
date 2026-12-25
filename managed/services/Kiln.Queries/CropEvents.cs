@@ -111,8 +111,7 @@ internal static class CropWatch
         public ulong Mark;
     }
 
-    /// <summary>Steps between two passes over the world's entity map for new growth roots (0.13 s at 60 steps a second, 0.33 s at an
-    /// empty server's 24.5).</summary>
+    /// <summary>Steps between two passes over the world's entity map for new growth roots (8 are 0.13 s at 60 steps a second).</summary>
     internal const int PassEvery = 8;
 
     private static readonly object Lock = new();
