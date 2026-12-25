@@ -6,9 +6,11 @@
 // (no proportions byte). Kiln's look layer (mods' looks the game's bytes cannot hold) is not in the save: it is the
 // character's carried data, `mods["kiln-looks"].look` of kiln/data/characters/<id>.json, an object of the unsigned
 // fields Preset, Voice, Hair, Beard, HairColor, BeardColor, Skin, EyeBrows, Eyes (0: the game's field shows), Body (a
-// body type other than 0 and 1; null: the game's) and Parts (custom body parts, written only when there are some: a
-// BodyPartSlot name -> its item, 0 hides the slot). A field this editor doesn't know (Shape, the body size Kiln keeps
-// there too) stays as it is. crates/kiln-manage/src/saves/editor_look.rs is the same codec.
+// body type other than 0 and 1; null: the game's), Parts (custom body parts, written only when there are some: a
+// BodyPartSlot name -> its item, 0 hides the slot) and Places (the parts in mods' places, written only when there are
+// some: a place's full name -> {part: its item, colors: three 0xRRGGBB or null}; Kiln 0.2.0-dev.33.34). A field this
+// editor doesn't know (Regions, what a mod's code hides of the body) stays as it is.
+// crates/kiln-manage/src/saves/editor_look.rs is the same codec.
 import { Buffer } from 'buffer';
 
 export const LOOK_SIZE = 38;
@@ -77,13 +79,14 @@ export const sameLook = (a, b) => changedFields(a, b).length === 0;
 const layerNumber = (v) => (Number.isSafeInteger(v) && v >= 0 && v <= 0xffffffff ? v : null);
 
 /** The layer from the sidecar's `mods["kiln-looks"].look` value: {body: number | null, preset, voice, ...: number (0:
- *  the game's), shape: the body size or null, parts: {slot: item} or null}, names read in any case. null: no layer
+ *  the game's), shape: the body size or null, parts: {slot: item} or null, places: {name: {part, colors}} or null},
+ *  member names read in any case (a place's name as it is). null: no layer
  *  (absent, or nothing set). Throws on a value Kiln would not read. */
 export function readLayer(value) {
   if (value == null) return null;
   if (typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid Kiln look layer');
   const by = new Map(Object.entries(value).map(([k, v]) => [k.toLowerCase(), v]));
-  const layer = { body: null, shape: readShape(by.get('shape')), parts: readParts(by.get('parts')) };
+  const layer = { body: null, shape: readShape(by.get('shape')), parts: readParts(by.get('parts')), places: readPlaces(by.get('places')) };
   const body = by.get('body');
   if (body != null) {
     if (!Number.isInteger(body) || body < 0 || body > 255) throw new Error('Invalid Kiln look layer');
@@ -109,6 +112,38 @@ function readParts(value) {
   return Object.keys(parts).length ? parts : null;
 }
 
+/** The layer's `Places` as stored: {full place name: {part, colors: [0xRRGGBB | null, ...] | null, ...members a newer
+ *  Kiln adds, kept}}; null when none. */
+function readPlaces(value) {
+  if (value == null) return null;
+  if (typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid Kiln look layer');
+  const places = Object.entries(value).map(([name, entry]) => {
+    if (entry == null || typeof entry !== 'object' || Array.isArray(entry)) throw new Error('Invalid Kiln look layer');
+    let part = 0, colors = null;
+    const rest = {};
+    for (const [k, v] of Object.entries(entry)) {
+      if (k.toLowerCase() === 'part') {
+        if (layerNumber(v) === null) throw new Error('Invalid Kiln look layer');
+        part = v;
+      } else if (k.toLowerCase() === 'colors') {
+        if (v == null) continue;
+        if (!Array.isArray(v) || v.some((c) => c != null && layerNumber(c) === null)) throw new Error('Invalid Kiln look layer');
+        colors = placeColors(v);
+      } else rest[k] = v;
+    }
+    return [name, { ...rest, part, colors }];
+  });
+  return places.length ? Object.fromEntries(places) : null;
+}
+
+/** A place's colours as the layer holds them: at least three, null where the part takes the character's own; null when
+ *  none is set. */
+export const placeColors = (colors) => (colors?.some((c) => c != null)
+  ? Array.from({ length: Math.max(3, colors.length) }, (_, i) => colors[i] ?? null) : null);
+
+/** One place's entry as Kiln writes it. */
+const placeJson = ({ part, colors, ...rest }) => ({ part, ...(placeColors(colors) ? { colors: placeColors(colors) } : {}), ...rest });
+
 /** Kiln.Visuals LookShapeValue's members, in order (Height 1 is the game's; the others follow it when null). */
 export const SHAPE_FACTORS = ['Height', 'Width', 'Labels', 'Colliders', 'Step', 'Camera'];
 
@@ -127,6 +162,14 @@ function readShape(value) {
   out.Height ??= 1;
   for (const f of SHAPE_FACTORS) out[f] ??= null;
   return out;
+}
+
+/** The regions of the body a mod's code hides on this character (the layer's `Regions`, full names; the editor only
+ *  keeps them). */
+export function layerRegions(value) {
+  if (value == null || typeof value !== 'object' || Array.isArray(value)) return [];
+  const found = Object.entries(value).find(([k]) => k.toLowerCase() === 'regions')?.[1];
+  return Array.isArray(found) ? found.filter((name) => typeof name === 'string') : [];
 }
 
 /** The body size a stored `Shape` draws, as Kiln.Visuals' LookShapeValue.ToShape reads it: {height, width, labels,
@@ -152,7 +195,7 @@ export function layerShape(value) {
  *  are; `size` null takes the size out (the game's normal size). A size that draws as the game's is none. null when the
  *  layer is left empty. */
 export function withShape(layer, size) {
-  const base = layer ?? { body: null, parts: null, shape: null, ...Object.fromEntries(ID_FIELDS.map((f) => [f, 0])) };
+  const base = layer ?? noLayer();
   let shape = null;
   if (size) {
     shape = { ...(layer?.shape ?? Object.fromEntries(SHAPE_FACTORS.map((f) => [f, null]))), Height: size.height ?? 1, Width: size.width ?? null };
@@ -165,19 +208,26 @@ export function withShape(layer, size) {
 /** The custom body parts the layer sets: [slot, item] (item 0: the slot is hidden). */
 export const layerParts = (layer) => Object.entries(layer?.parts ?? {});
 
+/** The parts in mods' places: [full place name, {part, colors}]. */
+export const layerPlaces = (layer) => Object.entries(layer?.places ?? {});
+
 /** Nothing set: the game's look shows whole. */
-export const layerEmpty = (layer) => !layer || (layer.body == null && ID_FIELDS.every((f) => !layer[f]) && !layer.shape && layerParts(layer).length === 0);
+export const layerEmpty = (layer) => !layer || (layer.body == null && ID_FIELDS.every((f) => !layer[f]) && !layer.shape
+  && layerParts(layer).length === 0 && layerPlaces(layer).length === 0);
+
+const noLayer = () => ({ body: null, shape: null, parts: null, places: null, ...Object.fromEntries(ID_FIELDS.map((f) => [f, 0])) });
 
 /** The fields the layer sets (shown over the game's bytes in game). */
 export const layerFields = (layer) => (layer ? LOOK_FIELDS.filter((f) => (f === 'body' ? layer.body != null : !!layer[f])) : []);
 
-/** The layer as Kiln writes it (Kiln.Visuals LookOverlayValue: every field, Body null when unset, Shape and Parts only
- *  when set). */
+/** The layer as Kiln writes it (Kiln.Visuals LookOverlayValue: every field, Body null when unset, Shape, Parts and
+ *  Places only when set). */
 export function layerJson(layer) {
   const out = { [LAYER_NAMES.body]: layer?.body ?? null };
   for (const f of ID_FIELDS) out[LAYER_NAMES[f]] = layer?.[f] ?? 0;
   if (layer?.shape) out.Shape = { ...layer.shape };
   if (layerParts(layer).length) out.Parts = { ...layer.parts };
+  if (layerPlaces(layer).length) out.Places = Object.fromEntries(layerPlaces(layer).map(([name, v]) => [name, placeJson(v)]));
   return out;
 }
 
@@ -190,8 +240,8 @@ export function overLook(look, layer) {
   return out;
 }
 
-/** The layer without `fields` (a field the player picked a game look for no longer comes from a mod; 'shape' and
- *  'parts' too); null when empty. */
+/** The layer without `fields` (a field the player picked a game look for no longer comes from a mod; 'shape', 'parts'
+ *  and 'places' too); null when empty. */
 export function clearLayer(layer, fields) {
   if (!layer) return null;
   const out = { ...layer };
@@ -199,6 +249,7 @@ export function clearLayer(layer, fields) {
     if (f === 'body') out.body = null;
     else if (f === 'shape') out.shape = null;
     else if (f === 'parts') out.parts = null;
+    else if (f === 'places') out.places = null;
     else if (ID_FIELDS.includes(f)) out[f] = 0;
   }
   return layerEmpty(out) ? null : out;
@@ -209,8 +260,21 @@ export function clearLayer(layer, fields) {
 export function withPart(layer, slot, item) {
   const parts = Object.fromEntries(layerParts(layer).filter(([s]) => s.toLowerCase() !== String(slot).toLowerCase()));
   if (item != null) parts[slot] = item >>> 0;
-  const base = layer ?? { body: null, shape: null, ...Object.fromEntries(ID_FIELDS.map((f) => [f, 0])) };
+  const base = layer ?? noLayer();
   const out = { ...base, parts: Object.keys(parts).length ? parts : null };
+  return layerEmpty(out) ? null : out;
+}
+
+/** The layer with `part` in the place `name` (a mod's "mod:place") in `colors` (left out: the ones the place had); `part`
+ *  null or 0 takes the place out: nothing is worn there. null when the layer is left empty. */
+export function withPlace(layer, name, part, colors) {
+  const places = { ...(layer?.places ?? {}) };
+  const had = places[name];
+  if (!part) delete places[name];
+  // another part doesn't keep what a newer Kiln said about the old one; the colours stay with the place
+  else places[name] = { ...(had?.part === part ? had : {}), part: part >>> 0, colors: placeColors(colors === undefined ? had?.colors : colors) };
+  const base = layer ?? noLayer();
+  const out = { ...base, places: Object.keys(places).length ? places : null };
   return layerEmpty(out) ? null : out;
 }
 
@@ -220,5 +284,7 @@ export function sameLayer(a, b) {
   if (layerEmpty(a) || layerEmpty(b)) return layerEmpty(a) === layerEmpty(b);
   const pa = layerParts(a), pb = new Map(layerParts(b));
   return LOOK_FIELDS.every((f) => (a[f] ?? null) === (b[f] ?? null)) && shapeKey(a.shape) === shapeKey(b.shape)
-    && pa.length === pb.size && pa.every(([s, v]) => pb.get(s) === v);
+    && pa.length === pb.size && pa.every(([s, v]) => pb.get(s) === v) && placesKey(a) === placesKey(b);
 }
+
+const placesKey = (layer) => JSON.stringify(layerPlaces(layer).map(([name, v]) => [name, placeJson(v)]).sort(([x], [y]) => (x < y ? -1 : 1)));

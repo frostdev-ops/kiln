@@ -32,7 +32,14 @@
 //    CharacterCatalog.Nearest: redmean, ties to the earlier in the creator's list). A mod hairstyle, beard or body part is
 //    its glTF (WornLook.Model, its female file and fit variants) or the game item it is `Like`. A mod look this launcher can't find (mod not installed,
 //    no glTF, unknown id) falls back to what the game's own bytes hold (`base`), then the preset's: never a blank slot.
-//  - Body size (Kiln's look layer `Shape`): keep width in the look and draw height on every axis (`visuals.body_scale`).
+//  - Parts in mods' places (Kiln's look layer `Places`, 0.2.0-dev.33.34; native kiln.visuals draws them beside the game's):
+//    of the part's models, the one with the most fits, all of them raised (then the one with Female, then the lowest
+//    number); they hear every fit, and their `hides` and `fits` join the character's. Their colours are the part's three,
+//    else the character's skin, eyebrow and eye colour. What clothes and gear do to them (`hiddenWith`, `hiddenBy`, Hat
+//    and Hood) is the save's equipment's business, so the preview draws the part that is picked; `hiddenFor` a body fit
+//    (Female, a jaw) is applied.
+//  - Body size (Kiln's look layer `Shape`): draw height on every axis and keep width in the look (the game draws the width
+//    from 0.2.0-dev.33.34; this preview doesn't, and the size tiles say so).
 // Match body_factor.h for an ordinary unit model. Keep the saved height even when the game
 // cannot represent its squared length as a normal float.
 export function drawnHeight(height) {
@@ -242,7 +249,13 @@ export function readIndex(raw) {
  * Installed mods' looks, read into lookups by id and by block key ("mod:block"):
  *   items    [{id, key, mod, kind: 'hair'|'beard'|'part', slot?, like: game item name | null, model: entry | null,
  *             visualModels: [{mask: [fit], model: entry}], hides: [name], fits: [flag]}];
- *            a model entry: {gltf: url (served), morphs: [name], attach?: 'Head' | 'j17'} or {item: game item name}
+ *            a model entry: {gltf: url (served), morphs: [name], attach?: 'Head' | 'j17', bones? (weighted to bones of the
+ *            mod's own), rig?: url (the bone set's model)} or {item: game item name}. An item also has `regions` (full names
+ *            of the regions of the body it hides)
+ *   placed   the parts in mods' places: an item without a kind and a slot, with `place` (the place's full name),
+ *            `gradient` ('hair'|'beard'|null), `hiddenWith`, `hiddenBy`, `hiddenFor`
+ *   places   [{key: 'mod:place', mod, name, description, unlock, enabled}] (read by full name, lower case)
+ *   regions  [{key, mod, name, of}] (likewise)
  *   colors   [{id, key, mod, kind: 'skin'|'hair'|'beard'|'eyes'|'eyeBrows', color: '#rrggbb', tips?, base: id | null}]
  *   presets  [{id, key, mod, base: game preset id, parts: {BodyPart: game item name}}]
  * and what the save editor's pickers show (mod-looks.js): each look's `name` (items: `displayName`), `enabled` (the game
@@ -250,7 +263,8 @@ export function readIndex(raw) {
  * `colors`, a preset's `group` and `look` (the 38 bytes as hex), and `mods` [{id, name, enabled, report, pending}].
  */
 export function readModLooks(raw) {
-  const out = { items: new Map(), colors: new Map(), presets: new Map(), keys: new Map(), mods: [] };
+  const out = { items: new Map(), colors: new Map(), presets: new Map(), keys: new Map(), mods: [], placed: new Map(),
+    places: new Map(), regions: new Map() };
   if (!raw || typeof raw !== 'object') return out;
   const materialsMap = (v) => {
     if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
@@ -266,7 +280,8 @@ export function readModLooks(raw) {
     if (typeof m.item === 'string') return { item: m.item.replace(/^item:/, '') };
     if (typeof m.gltf === 'string' && m.gltf) {
       const mats = materialsMap(m.materials);
-      return { gltf: m.gltf, morphs: names(m.morphs), attach: m.attach ?? null, ...(mats ? { materials: mats } : {}) };
+      return { gltf: m.gltf, morphs: names(m.morphs), attach: m.attach ?? null, ...(mats ? { materials: mats } : {}),
+        ...(m.bones ? { bones: true } : {}), ...(typeof m.rig === 'string' && m.rig ? { rig: m.rig } : {}) };
     }
     return null;
   };
@@ -274,20 +289,38 @@ export function readModLooks(raw) {
     map.set(e.id, e);
     if (e.key) out.keys.set(`${kind}:${e.key.toLowerCase()}`, e);
   };
+  // what an item and a part in a place have alike
+  const worn = (r, id) => ({ id, key: r.key ?? null, mod: r.mod ?? null, name: r.name ?? null,
+    displayName: typeof r.displayName === 'string' ? r.displayName : null, enabled: r.enabled !== false,
+    preview: typeof r.preview === 'string' ? r.preview : null,
+    like: typeof r.like === 'string' ? r.like.replace(/^item:/, '') : null, model: entry(r.model),
+    // a variant whose file this launcher could not copy keeps its place with no model: that fit falls back (never the
+    // plain file, which the game would not draw there)
+    visualModels: list(r.visualModels).map((v) => ({ mask: names(v.mask), model: entry(v.model) })),
+    // left out: a look `Like` an item takes that item's (CosmeticCompiler.ApplyWorn); any other look has none
+    hides: Array.isArray(r.hides) ? names(r.hides) : null, fits: Array.isArray(r.fits) ? names(r.fits) : null,
+    regions: names(r.regions) });
   for (const r of list(raw.items)) {
     const id = idOf(r.id);
     if (!id) continue;
     const kind = r.kind === 'hair' || r.kind === 'beard' ? r.kind : 'part';
-    add(out.items, 'item', { id, key: r.key ?? null, mod: r.mod ?? null, kind, slot: r.slot ?? null, name: r.name ?? null,
-      displayName: typeof r.displayName === 'string' ? r.displayName : null, enabled: r.enabled !== false, base: idOf(r.base) || 0,
-      colors: list(r.colors).map(idOf).filter(Boolean), unlock: typeof r.unlock === 'string' ? r.unlock : null,
-      preview: typeof r.preview === 'string' ? r.preview : null,
-      like: typeof r.like === 'string' ? r.like.replace(/^item:/, '') : null, model: entry(r.model),
-      // a variant whose file this launcher could not copy keeps its place with no model: that fit falls back (never the
-      // plain file, which the game would not draw there)
-      visualModels: list(r.visualModels).map((v) => ({ mask: names(v.mask), model: entry(v.model) })),
-      // left out: a look `Like` an item takes that item's (CosmeticCompiler.ApplyWorn); any other look has none
-      hides: Array.isArray(r.hides) ? names(r.hides) : null, fits: Array.isArray(r.fits) ? names(r.fits) : null });
+    add(out.items, 'item', { ...worn(r, id), kind, slot: r.slot ?? null, base: idOf(r.base) || 0,
+      colors: list(r.colors).map(idOf).filter(Boolean), unlock: typeof r.unlock === 'string' ? r.unlock : null });
+  }
+  for (const r of list(raw.placed)) {
+    const id = idOf(r.id);
+    if (!id || typeof r.place !== 'string') continue;
+    add(out.placed, 'placed', { ...worn(r, id), place: r.place,
+      gradient: r.gradient === 'hair' || r.gradient === 'beard' ? r.gradient : null, hiddenWith: names(r.hiddenWith),
+      hiddenBy: names(r.hiddenBy), hiddenFor: names(r.hiddenFor) });
+  }
+  for (const [map, from] of [[out.places, raw.places], [out.regions, raw.regions]]) {
+    for (const r of list(from)) {
+      if (typeof r.key !== 'string') continue;
+      map.set(r.key.toLowerCase(), { key: r.key, mod: r.mod ?? null, name: typeof r.name === 'string' ? r.name : r.key,
+        description: typeof r.description === 'string' ? r.description : null, of: typeof r.of === 'string' ? r.of : null,
+        unlock: typeof r.unlock === 'string' ? r.unlock : null, enabled: r.enabled !== false });
+    }
   }
   for (const c of list(raw.colors)) {
     const id = idOf(c.id);
@@ -326,6 +359,8 @@ export function colorDistance(a, b) {
  *   base   the game's own bytes under the layer (what a client without the mods draws; default `look`)
  *   mods   {field: value} the layer's mod looks: ids (a save) or "mod:block" names (a server profile)
  *   parts  {BodyPartSlot: item id | "mod:block" | game item name | 0 | "none"} or null
+ *   places {place full name: {part: item id, colors: [0xRRGGBB | null] | null}} or null (a part in a place draws as the
+ *          part `place:<name>`)
  *   shape  {height, width} or null
  * Returns {format, build, urls, gender, body, preset, mask, hidden, parts: [{slot, item, name, source, mod, gradient, tint,
  * tints? (a `tint: 'item'` part's own colours, three RGB byte triples; absent: untinted), model, morphs}], colors: {skin, eyeBrows, eyes: {id, source, bytes, linear, hex}; hair, beard: {id, source, gradient,
@@ -468,7 +503,8 @@ export function resolveModel(input, index, modLooks = NO_MODS) {
       const file = v ? v.model : w.gltf;
       if (file?.gltf) {
         return {
-          model: { kind: 'gltf', url: file.gltf, attach: file.attach ?? null, ...(file.materials ? { materials: file.materials } : {}) },
+          model: { kind: 'gltf', url: file.gltf, attach: file.attach ?? null, ...(file.materials ? { materials: file.materials } : {}),
+            ...(file.bones ? { bones: true } : {}), ...(file.rig ? { rig: file.rig } : {}) },
           morphs: modMorphsOf(file.morphs, slot, blend, w.it.hideMask),
         };
       }
@@ -487,15 +523,30 @@ export function resolveModel(input, index, modLooks = NO_MODS) {
     return { model: { kind: 'game', key }, morphs };
   };
 
+  // ---- the parts in mods' places (Kiln's Places): the part each names, when this launcher knows it for that place ----
+  const inPlaces = [];
+  for (const [place, worn] of Object.entries(input?.places ?? {})) {
+    if (!worn?.part) continue;
+    const slot = `place:${place}`;
+    const m = mods.placed.get(worn.part >>> 0);
+    if (!m || m.place.toLowerCase() !== place.toLowerCase()) { note(slot, m ? 'unknown' : 'mod-missing', hex8(worn.part)); continue; }
+    // its models: the game item it is like, or takes its model from, else its own files
+    const viaItem = gameItemNamed(m.model?.item ?? (m.model ? null : m.like));
+    const like = m.like ? gameItemNamed(m.like) : null;
+    if (!m.model?.gltf && !viaItem) { note(slot, 'mod-undrawable', m.name ?? hex8(m.id)); continue; }
+    inPlaces.push({ slot, m, viaItem, colors: worn.colors ?? null,
+      hideMask: m.hides ?? like?.hideMask ?? [], blendShapeMask: m.fits ?? like?.blendShapeMask ?? [] });
+  }
+
   // ---- masks and models: again while a part gave way (its fallback may raise or hide other flags) ----
   let blend, parts, hidden;
   for (let changed = true; changed;) {
     changed = false;
     blend = new Set(female ? ['Female'] : []);
     const hide = new Set();
-    for (const list of Object.values(chain)) {
-      for (const f of list[0].it.blendShapeMask ?? []) blend.add(f);
-      for (const h of list[0].it.hideMask ?? []) hide.add(h);
+    for (const w of [...Object.values(chain).map((list) => list[0].it), ...inPlaces]) {
+      for (const f of w.blendShapeMask ?? []) blend.add(f);
+      for (const h of w.hideMask ?? []) hide.add(h);
     }
     parts = [];
     hidden = [...hiddenByLayer];
@@ -594,6 +645,42 @@ export function resolveModel(input, index, modLooks = NO_MODS) {
       if (!got) got = { id: 0, source: 'none', gradient: null, hex: null };
     }
     colors[slot] = got;
+  }
+
+  // ---- the parts in places: their variant for the raised fits, their colours ----
+  const flags = (mask) => mask.reduce((bits, f) => bits + 2 ** Math.max(0, BLEND_FLAGS.indexOf(f)), 0);
+  // the most fits, all of them raised; then the one with Female, then the lowest number (native body_places)
+  const variantFor = (variants) => variants.filter((v) => v.mask.length && v.mask.every((f) => blend.has(f))).sort((a, b) =>
+    b.mask.length - a.mask.length || Number(b.mask.includes('Female')) - Number(a.mask.includes('Female')) || flags(a.mask) - flags(b.mask))[0];
+  const channels = (c) => [(c >>> 16) & 255, (c >>> 8) & 255, c & 255];
+  for (const { slot, m, viaItem, colors: own } of inPlaces) {
+    if (m.hiddenFor.some((f) => (f === 'Female' || JAWS.includes(f)) && blend.has(f))) { hidden.push(slot); continue; }
+    // a mod's own file: the variant for the raised fits, else the plain one; a variant whose file this launcher could not
+    // copy draws nothing (never the plain file, which the game would not draw there)
+    let file = m.model;
+    if (file?.gltf) { const v = variantFor(m.visualModels); if (v) file = v.model; }
+    let model = null, shapes = [], source = 'mod';
+    if (file?.gltf) {
+      model = { kind: 'gltf', url: file.gltf, attach: file.attach ?? m.model.attach ?? null,
+        ...(file.materials ? { materials: file.materials } : {}), ...(file.bones ? { bones: true } : {}),
+        ...(file.rig ? { rig: file.rig } : {}) };
+      shapes = file.morphs;
+    } else {
+      const item = file?.item ? gameItemNamed(file.item) : viaItem;
+      if (!item) { note(slot, 'mod-undrawable', m.name ?? hex8(m.id)); continue; }
+      const v = variantFor(item.visualModels ?? []);
+      const key = v ? v.model : item.visualModel;
+      const found = key ? index.models.get(key) : null;
+      if (!found) { if (key) note(slot, 'model-missing', key); continue; }
+      model = { kind: 'game', key };
+      shapes = found.blendShapes;
+      source = 'like';
+    }
+    const has = new Set(shapes ?? []);
+    const tints = own?.some((c) => c != null)
+      ? TINTS.map((f, i) => (own[i] != null ? channels(own[i]) : colors[f].bytes.slice(0, 3))) : null;
+    parts.push({ slot, item: m.id, name: m.name, source, mod: m.mod, gradient: m.gradient, tint: tints ? 'item' : 'body',
+      ...(tints ? { tints } : {}), model, morphs: BLEND_FLAGS.filter((f) => blend.has(f) && has.has(f)).slice(0, MAX_MORPHS) });
   }
 
   // ---- body size ----
