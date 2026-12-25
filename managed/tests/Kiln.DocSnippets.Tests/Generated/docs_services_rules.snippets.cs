@@ -14,7 +14,7 @@ namespace DocSnippets.docs_services_rules_4
         public async Task Run()
         {
 #line 834 "docs/kiln/services/rules.md"
-Rules.Apply(player, new PlayerRules
+Rules.Apply(player.Entity.Id, new PlayerRules
 {
     GlideBoost = new GlideBoostRule
     {
@@ -46,7 +46,7 @@ RuleSet jumps = Rules.Apply(RuleScope.Everyone, new PlayerRules { AirJumps = 3, 
 // on the server: this player gets the jumps it has used back, without landing
 var key = PlayerKeys.Of(player);
 if (Gate.Read(CharacterState.AirJumpsUsed, key) > 0)
-    Gate.Write(CharacterState.AirJumpsUsed, key, 0);
+    _ = Gate.Write(CharacterState.AirJumpsUsed, key, 0);
 
 // when the mod's effect ends
 jumps.Dispose();
@@ -73,7 +73,7 @@ RuleSet lifts = Rules.Apply(RuleScope.Everyone, new PlayerRules { UpdraftsPerFli
 // on the server: end the updraft that is lifting this player, and let them start over without landing
 if (PlayerStates.InUpdraft(player.Entity.Id))
     PlayerStates.EndUpdraft(player.Entity.Id);
-Gate.Write(CharacterState.UpdraftUsed, PlayerKeys.Of(player), false);
+_ = Gate.Write(CharacterState.UpdraftUsed, PlayerKeys.Of(player), false);
 
 // when the mod's effect ends
 lifts.Dispose();
