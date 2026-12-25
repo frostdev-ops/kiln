@@ -7,7 +7,8 @@
 #                            their signed ones (sign-setup-parts), and an empty file for the program, the runtime and the notices, whose
 #                            names it knows but not their bytes. So it is made and signed long before the launcher is compiled
 #   setup.sh programs        unsigned/{direct,nexus}/kiln-launcher.exe: the launchers as a setup holds them (Tauri writes the kind of package in)
-#   setup.sh direct|nexus    setup.exe, which has no signature itself yet (sign-setups)
+#   setup.sh direct|nexus    setup.exe, which has no signature itself yet (sign-setup-direct, sign-setup-nexus)
+# (A test build uses only the direct ones, and both are made all the same: a step has the same files in every release.)
 # An uninstaller or launcher that comes out with other bytes than the ones that were signed ends the last step: nothing gets in unsigned.
 set -euo pipefail
 sign=(python3 "$PIPE_SRC/pipeline/run/setup-sign.py")
@@ -50,7 +51,6 @@ if [[ $1 == uninstallers ]]; then
   printf '__TAURI_BUNDLE_TYPE_VAR_UNK' >"$work/kiln-launcher.exe"
   : >"$work/none"
   for kind in direct nexus; do
-    [[ $kind == direct || ${KILN_RELEASE_NAME:-} != *-beta.* ]] || continue   # a test build has no Nexus Mods launcher
     KILN_SETUP_UNINSTALLER=$PIPE_OUT/unsigned/$kind/uninstall.exe build $kind uninstaller "$work/kiln-launcher.exe" "$work/none" "$work/none"
     [[ -s $PIPE_OUT/unsigned/$kind/uninstall.exe ]] || { echo "setup: Tauri asked for no signature of an uninstaller: did its installer template change (@tauri-apps/cli in launcher/bun.lock)?" >&2; exit 1; }
     rm -r "$KILN_OUT/bundles"

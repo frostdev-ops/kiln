@@ -50,12 +50,11 @@ FILES = {
                     ("setup-programs/unsigned/nexus/kiln-launcher.exe", f"{CARGO}/kiln-launcher.exe", "signed/nexus/kiln-launcher.exe"),
                     ("setup-uninstallers/unsigned/direct/uninstall.exe", "/tmp/makensisDirect", "signed/direct/uninstall.exe"),
                     ("setup-uninstallers/unsigned/nexus/uninstall.exe", "/tmp/makensisNexusM", "signed/nexus/uninstall.exe")],
-    "setups": [("setup-direct/setup.exe", f"{CARGO}/bundle/nsis/Kiln Launcher_{{V}}_x64-setup.exe", "release/windows/kiln-launcher_{V}_x64-setup.exe"),
-               ("setup-nexus/setup.exe", f"{CARGO}/bundle/nsis/Kiln Launcher_{{V}}_x64-setup.exe", "release/nexus/windows/kiln-launcher_{V}_x64-setup.exe")],
+    "setup-direct": [("setup-direct/setup.exe", f"{CARGO}/bundle/nsis/Kiln Launcher_{{V}}_x64-setup.exe", "release/windows/kiln-launcher_{V}_x64-setup.exe")],
+    "setup-nexus": [("setup-nexus/setup.exe", f"{CARGO}/bundle/nsis/Kiln Launcher_{{V}}_x64-setup.exe", "release/nexus/windows/kiln-launcher_{V}_x64-setup.exe")],
 }
-MAY_MISS = {"setup-files": "nexus/", "setups": "setup-nexus/"}   # a test build has no Nexus Mods launcher
 UPDATER = [("launcher-appimage/release/linux/kiln-launcher_{V}_amd64.AppImage", "linux"),
-           ("sign-setups/release/windows/kiln-launcher_{V}_x64-setup.exe", "windows")]
+           ("sign-setup-direct/release/windows/kiln-launcher_{V}_x64-setup.exe", "windows")]
 
 
 def stop(text):
@@ -83,7 +82,7 @@ def files_of(kind, version):
             out += [(f"{path}/{n}", f"{listed}/{n}", f"{to}/{n}") for n in inside]
         elif os.path.isfile(path):
             out.append((path, listed.replace("{V}", version), to.replace("{V}", version)))
-        elif not (kind in MAY_MISS and MAY_MISS[kind] in here):
+        else:
             stop(f"there is no {here}: the step {here.split('/')[0]} did not leave it")
     return out or stop(f"nothing to sign for {kind}")
 
@@ -212,7 +211,7 @@ def verify(kind, version):
 def updater(version):
     p, dep, rows = release.private(), os.environ["PIPE_DEP"], []
     key, pol = p["sign.updater"], policy("updater", version)
-    for x in map(json.loads, read(f"{dep}/sign-setups/signed.jsonl").splitlines()):   # only a setup that this run signed
+    for x in map(json.loads, read(f"{dep}/sign-setup-direct/signed.jsonl").splitlines()):   # only a setup that this run signed
         pol.made[x["out"]] = x["path"]
     tauri = f"{os.environ['TMPDIR']}/launcher"
     shutil.copytree("launcher", tauri, ignore=lambda d, names: [n for n in names if d == "launcher" and n not in ("package.json", "bun.lock", "bunfig.toml", "packages")])

@@ -250,12 +250,11 @@ class Sign(unittest.TestCase):
         self.assertEqual([4, 4], [len(self.read(f"{o}/signed.jsonl").splitlines()) for o in ("out", "files")])
         self.assertEqual(2, len(self.batches()))
 
-    def test_a_test_build_has_no_nexus_launcher(self):
+    def test_a_launcher_that_is_missing(self):
+        """A test build leaves out whole steps, never one file of a step."""
         self.setup_files()
-        for name in ("setup-programs/unsigned/nexus/kiln-launcher.exe", "setup-uninstallers/unsigned/nexus/uninstall.exe"):
-            os.remove(f"{self.t}/dep/{name}")
-        self.good("setup-files")
-        self.assertEqual(2, len(self.read("out/signed.jsonl").splitlines()))
+        os.remove(f"{self.t}/dep/setup-uninstallers/unsigned/nexus/uninstall.exe")
+        self.refused("setup-files", "there is no setup-uninstallers/unsigned/nexus/uninstall.exe")
 
     def test_somebody_elses_file_that_is_not_theirs(self):
         self.setup_files()
@@ -327,7 +326,8 @@ class Sign(unittest.TestCase):
         self.dep({"setup-direct/setup.exe": pe(b"Nullsoft setup"), "setup-nexus/setup.exe": pe(b"Nullsoft nexus"),
                   f"launcher-appimage/release/linux/kiln-launcher_{V}_amd64.AppImage": b"\x7fELF\x02\x01\x01\0AI\x02 the launcher",
                   "fetch-launcher-bun/bun.tar": zero_tar()})
-        self.good("setups", out="dep/sign-setups")
+        self.good("setup-direct", out="dep/sign-setup-direct")
+        self.good("setup-nexus", out="nexus")
 
     def test_updater(self):
         self.for_updater()
@@ -341,7 +341,7 @@ class Sign(unittest.TestCase):
 
     def test_updater_takes_only_a_setup_of_this_run(self):
         self.for_updater()
-        self.dep({f"sign-setups/release/windows/kiln-launcher_{V}_x64-setup.exe": self.read(f"dep/sign-setups/release/nexus/windows/kiln-launcher_{V}_x64-setup.exe") + b"."})
+        self.dep({f"sign-setup-direct/release/windows/kiln-launcher_{V}_x64-setup.exe": self.read(f"nexus/release/nexus/windows/kiln-launcher_{V}_x64-setup.exe")})
         code, text = self.run_("updater")
         self.assertEqual(1, code)
         self.assertRegex(text, "REFUSED: .*not a setup this run signed")
