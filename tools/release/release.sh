@@ -849,6 +849,7 @@ stage_keys=(--stage-key "sdk:baseline=$baseline_sum" --stage-key "folder:notes=$
             --stage-key "folder:feed=$feed_url" --stage-key "folder:out=$out" --stage-key "folder:site=$site_sum")
 # the switches that decide how a stage makes its files (0: off, anything else is on)
 stage_keys+=(--stage-key "launcher-linux-final:compile_once=$([[ ${KILN_LAUNCHER_COMPILE_ONCE:-} == 0 ]] || echo 1)")
+stage_keys+=(--stage-key "launcher-windows:store_runtime=$([[ ${KILN_SETUP_STORE_RUNTIME:-} == 0 ]] || echo 1)")
 order=(cook-tools cli)
 [[ -f $src/gpl/kiln-eml/kiln-eml/src/kiln_eml_inspect.rs ]] && order+=(eml-inspect)
 order+=(runtime launcher-linux)

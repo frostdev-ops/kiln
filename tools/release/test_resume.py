@@ -639,6 +639,7 @@ class ReleaseKeys(Scratch):
         before = self.keys()
         for name, stage in (
                 ("KILN_LAUNCHER_COMPILE_ONCE", "launcher-linux-final"),
+                ("KILN_SETUP_STORE_RUNTIME", "launcher-windows"),
         ):
             with self.subTest(name=name):
                 after = self.keys(env_overrides={name: "0"})
