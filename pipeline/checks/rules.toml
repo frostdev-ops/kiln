@@ -174,3 +174,13 @@ est_s    = 9
 owner    = "game data"
 protects = "that a capability says what it rests on in the game"
 why      = "the capability manifest names code that is there (sigdb/capabilities)"
+
+[check.terrain-docs]
+run      = "pipeline/run/rule.py --find '^FAIL' bash managed/tests/Kiln.Terrain.Tests/doc-contract.sh"
+src      = ["managed/tests/Kiln.Terrain.Tests/doc-contract.sh", "docs/kiln/services/terrain.md", "docs/kiln/services/caps.md", "docs/kiln/modding/limits.md"]
+tier     = "edit"
+class    = "pure"
+est_s    = 1
+owner    = "docs"
+protects = "that a mod author knows when terrain is written over and when it is not"
+why      = "the terrain pages say what adoption, the 25% rule and the shared budget do"

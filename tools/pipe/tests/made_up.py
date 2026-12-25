@@ -13,6 +13,7 @@ PIPE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if PIPE not in sys.path:
     sys.path.insert(0, PIPE)
 
+KILN = os.path.dirname(os.path.dirname(PIPE))
 GIT = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid", "GIT_COMMITTER_NAME": "t",
        "GIT_COMMITTER_EMAIL": "t@example.invalid", "GIT_AUTHOR_DATE": "2026-01-02T03:04:05Z",
        "GIT_COMMITTER_DATE": "2026-01-02T03:04:05Z", "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_SYSTEM": "/dev/null"}

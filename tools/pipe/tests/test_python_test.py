@@ -29,6 +29,9 @@ class PythonTest(MadeUp):
         self.assertIn("AssertionError: 1 != 2", said["findings"][0]["message"])
         code, said, out = self.ran('    def test_c(self):\n        self.skipTest("no game")\n')
         self.assertEqual((0, "every test was skipped: no game"), (code, said["message"]), out)   # 0 tests: the engine makes it UNSURE
+        code, said, out = self.ran('    def test_a(self):\n        pass\n\n' + "".join(f'    def test_{n}(self):\n        self.skipTest("{w}")\n' for n, w in (("b1", "no chip"), ("b2", "no game"), ("b3", "no game"))))
+        self.assertEqual((0, "left out: 3 of 4 tests: no game and 1 other reason"), (code, said["message"]), out)
+        self.assertNotIn("message", self.ran("    def test_a(self):\n        pass\n")[1])
 
     def test_a_socket_in_a_folder_with_a_long_name(self):
         body = ('    def test_a(self):\n        with tempfile.TemporaryDirectory() as d, socket.socket(socket.AF_UNIX) as s:\n'
@@ -54,16 +57,3 @@ class PythonTest(MadeUp):
 if __name__ == "__main__":
     import unittest
     unittest.main()
-
-    def test_a_native_suite_may_change_what_it_copies_and_not_the_sources(self):
-        self.write("data/a/x.json", "1", mode=0o444)
-        os.chmod(f"{self.repo}/data/a", 0o555)
-        self.addCleanup(os.chmod, f"{self.repo}/data/a", 0o755)
-        self.write("tests/x_test.sh", 'set -e\ncp -r data "$KILN_OUT/data"\necho 2 >"$KILN_OUT/data/a/x.json"\ntouch "$KILN_OUT/data/a/new"\n'
-                                      'cp data/a/x.json data/copy.json && [ ! -w data/copy.json ]\n! cp gone here\n')
-        os.makedirs(f"{self.home}/tmp")
-        env = {**os.environ, "TMPDIR": f"{self.home}/tmp", "PIPE_CACHE": f"{self.home}/cache", "PIPE_STEP": "native/x", "PIPE_SRC": self.repo}
-        r = subprocess.run([f"{os.path.dirname(RUN)}/native-suite.sh", "tests/x_test.sh"], cwd=self.repo, env=env,
-                           stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=60)
-        self.assertEqual(0, r.returncode, r.stdout)
-        self.assertEqual(0o444, os.stat(f"{self.repo}/data/a/x.json").st_mode & 0o777)
