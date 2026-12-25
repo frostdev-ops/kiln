@@ -71,6 +71,18 @@ def differs(at, files, lines):
     return ""
 
 
+def against_the_last(top, version, files):
+    """For a person: which files came and went since the release that was delivered before. Neither is a fault by itself."""
+    others = [x for x in os.listdir(top) if x != version and os.path.isdir(f"{top}/{x}/release") and release.is_version(x)]
+    if not others:
+        return print(f"no other release lies in {top}: nothing says which files came and went")
+    last = max(others, key=lambda x: os.stat(f"{top}/{x}").st_mtime)
+    names = lambda paths, v: {x.replace(v, "VERSION") for x in paths}  # noqa: E731
+    old, new = names(walk(f"{top}/{last}/release"), last), names([x.removeprefix("release/") for x in files if x.startswith("release/")], version)
+    for what, some in (("gone", sorted(old - new)), ("new", sorted(new - old))):
+        print(f"against {last}: {len(some)} files {what}" + "".join(f"\n  {x}" for x in some[:40]) + (f"\n  and {len(some) - 40} more" if len(some) > 40 else ""))
+
+
 def main(args):
     if args not in ([], ["--verify"]):
         sys.exit(__doc__)
@@ -104,6 +116,7 @@ def main(args):
         print(f"another build of {version} lay there: it is {before} now")
     os.rename(new, at)
     print(f"{at}: {len(files) + 1} files")
+    against_the_last(top, version, files)
 
 
 if __name__ == "__main__":

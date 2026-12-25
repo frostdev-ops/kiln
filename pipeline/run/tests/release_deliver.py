@@ -97,6 +97,15 @@ class Deliver(Step):
         self.step("deliver.py", says="has this build already")
         self.assertEqual(was, os.stat(at).st_ino)
 
+    def test_what_came_and_went_since_the_last_release(self):
+        self.step("deliver.py", says="no other release lies in")
+        for path in ("0.1.0/release/runtime/kilnctl", "0.1.0/release/linux/kiln_0.1.0.deb", "0.1.0/release/old.txt", "0.1.0.before/release/x", "notes/release/x"):
+            self.write(f"built/{path}", "x")
+        shutil.rmtree(f"{self.t}/built/{V}")
+        self.dep("programs", f"release/linux/kiln_{V}.deb", "a package")
+        said = self.step("deliver.py", says="against 0.1.0: 1 files gone\n  old.txt\n")
+        self.assertIn("against 0.1.0: 2 files new\n  SHA256SUMS\n  runtime/kilnctl.exe\n", said)
+
     def test_what_is_there_is_read_back(self):
         self.step("deliver.py")
         for path, text, says in ((f"built/{V}/release/runtime/kilnctl", "another", "kilnctl is another file"), (f"built/{V}/release/more", "x", "release/more is not of this build")):
