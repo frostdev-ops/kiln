@@ -6,7 +6,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { LibraryEntry, LibraryVersion, ModKind, Profile, ProfileMod, Studio, StudioMod } from "../src/api/commands";
 import { qk } from "../src/api/hooks";
 import { emptyMods } from "../src/api/kinds";
+import { displayRows } from "../src/shell/mods";
+import { modRows, pairsListed } from "../src/shell/pairs";
 import ModsTab from "../src/studio/ModsTab";
+import { addRefs, addableRows, packRows, withChoice } from "../src/studio/pairs";
 import { sk, useAnalysis } from "../src/studio/state";
 
 const hash = (s: string) => `kdh1:${s.padEnd(64, "0").slice(0, 64)}`;
@@ -72,4 +75,57 @@ test("half a pair is a row of its own, as in the Mods list", () => {
   const gameplay = draw([sm("greeneye", "radiance", "Radiance")], [radiance, radianceSettings], profile({ greeneye: [pm("radiance")] }));
   expect(rows(gameplay)).toEqual(["radiance"]);
   expect(gameplay).toContain("Kiln settings off");
+});
+
+test("the pack's rows are the Mods list's rows", () => {
+  const library = [radiance, radianceSettings, lib("kiln", "worst-map-hd", "Worst Map HD")];
+  const p = profile({ kiln: [pm("radiance-controls"), pm("worst-map-hd")], greeneye: [pm("radiance")] });
+  const mods = [sm("kiln", "radiance-controls", "Radiance"), sm("kiln", "worst-map-hd", "Worst Map HD"), sm("greeneye", "radiance", "Radiance")];
+  const listed = displayRows(modRows(library, p)).filter((r) => r.entry).map((r) => r.key).sort();
+  expect(packRows(mods, library, p).map((r) => r.mod.kind + "/" + r.mod.id).sort()).toEqual(listed);
+  expect(pairsListed(library, p)).toBe(1);
+});
+
+test("two settings parts for one mod pair with neither, and a settings part left on without its mod is its own row", () => {
+  const other = lib("kiln", "radiance-extra", "Radiance", settings("greeneye", "radiance"));
+  const two = profile({ kiln: [pm("radiance-controls"), pm("radiance-extra")], greeneye: [pm("radiance")] });
+  const mods = [sm("kiln", "radiance-controls", "Radiance"), sm("kiln", "radiance-extra", "Radiance"), sm("greeneye", "radiance", "Radiance")];
+  expect(packRows(mods, [radiance, radianceSettings, other], two)).toHaveLength(3);
+  const off = profile({ kiln: [pm("radiance-controls")], greeneye: [pm("radiance", false)] });
+  const parts = [sm("kiln", "radiance-controls", "Radiance"), sm("greeneye", "radiance", "Radiance", { enabled: false, dep: "optional", default: false })];
+  expect(packRows(parts, [radiance, radianceSettings], off)).toHaveLength(2);
+  expect(pairsListed([radiance, radianceSettings], off)).toBe(0);
+});
+
+test("one choice covers both; a part that names one side keeps it", () => {
+  const game = sm("greeneye", "radiance", "Radiance", { env: { client: "required", server: "required" } });
+  const part = sm("kiln", "radiance-controls", "Radiance", { side: "client" });
+  expect(withChoice({}, [game, part], { dep: "off" })).toEqual({
+    radiance: { dep: "optional", default: false },
+    "radiance-controls": { dep: "optional", default: false, env: { client: "required", server: "unsupported" } },
+  });
+  expect(withChoice({}, [game, part], { sides: "server" })).toEqual({
+    radiance: { dep: "required", env: { client: "unsupported", server: "required" } },
+    "radiance-controls": { dep: "required", env: { client: "required", server: "unsupported" } },
+  });
+  // the same id in two engines has one choice: the mod's
+  expect(withChoice({}, [game, { ...part, id: "radiance" }], { sides: "server" })).toEqual({ radiance: { dep: "required", env: { client: "unsupported", server: "required" } } });
+});
+
+test("add from the Library: one entry for a pair, one tick adds both, a left out part stays out", () => {
+  const library = [radiance, radianceSettings];
+  const empty = profile({});
+  const listed = addableRows(library, [], empty, "");
+  expect(listed.map((r) => r.entry.id)).toEqual(["radiance"]);
+  expect(addRefs(listed[0]).map((r) => r.kind + "/" + r.id)).toEqual(["greeneye/radiance", "kiln/radiance-controls"]);
+  // found by its settings part's id as well
+  expect(addableRows(library, [], empty, "radiance-controls").map((r) => r.entry.id)).toEqual(["radiance"]);
+  const optedOut = addableRows(library, [], { ...empty, companionOptOuts: ["kiln/radiance-controls"] }, "");
+  expect(addRefs(optedOut[0]).map((r) => r.id)).toEqual(["radiance"]);
+  expect(optedOut[0].optedOut).toBe(true);
+  // the mod is in the pack: its settings part is in its row (Include again), not another entry here
+  expect(addableRows(library, [sm("greeneye", "radiance", "Radiance")], profile({ greeneye: [pm("radiance")] }), "")).toEqual([]);
+  // the settings part is in the pack: its mod is still offered, alone
+  const half = addableRows(library, [sm("kiln", "radiance-controls", "Radiance")], profile({ kiln: [pm("radiance-controls")] }), "");
+  expect(half.map((r) => [r.entry.id, r.settings])).toEqual([["radiance", null]]);
 });

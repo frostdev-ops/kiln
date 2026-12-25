@@ -274,7 +274,7 @@ export function removable(r: ModRow): boolean {
 export const notRemovableText = () => t("shell.removeMod.notRemovable");
 
 /** The loaded profile without the rows' entries (and any companion opt-out entries for them): one edit, one save. */
-export function withoutRows(p: Profile, rows: ModRow[]): void {
+export function withoutRows(p: Profile, rows: readonly Pick<ModRow, "kind" | "id" | "key">[]): void {
   for (const r of rows) {
     if (!r.kind) continue;
     const kind: ModKind = r.kind;

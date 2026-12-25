@@ -1,0 +1,88 @@
+// Pack Studio's rows: a mod and its settings part (settingsFor) are one row, grouped by the Mods list's own pairing
+// (shell/pairs.ts). One choice and one Remove cover both, both go into the pack, and the row opens for someone who wants
+// one part only.
+import type { LibraryEntry, LibraryRef, PackEnv, Profile, StudioMod, StudioModChoice } from "../api/commands";
+import { modRows } from "../shell/pairs";
+import { defaultVersion, hasCompanionOptOut, type ModRow } from "../shell/mods";
+
+export type Dep = "required" | "on" | "off";
+export type Sides = "both" | "client" | "server";
+export const depOf = (m: StudioMod): Dep => (m.dep === "required" ? "required" : m.default === false ? "off" : "on");
+export const sidesOf = (e: PackEnv): Sides => (e.server === "unsupported" ? "client" : e.client === "unsupported" ? "server" : "both");
+export const envOf = (s: Sides): PackEnv => s === "client" ? { client: "required", server: "unsupported" } : s === "server" ? { client: "unsupported", server: "required" } : { client: "required", server: "required" };
+
+const keyOf = (m: { kind: string; id: string }) => m.kind + "/" + m.id;
+
+export interface PackRow {
+  mod: StudioMod;
+  /** Its settings part, when the pack has both. */
+  settings: StudioMod | null;
+  /** A settings part the Library has for it and the pack leaves out. */
+  offer: ModRow | null;
+  /** What the Mods list says of a settings part that has no mod to go with (a warning). */
+  note: string | null;
+}
+
+/** The pack's mods as the table lists them, in the pack's order; a settings part is inside its mod's row. */
+export function packRows(mods: readonly StudioMod[], library: readonly LibraryEntry[] | null | undefined, profile: Profile | null | undefined): PackRow[] {
+  const byKey = new Map(modRows(library, profile).map((r) => [r.key, r]));
+  const inPack = new Map(mods.map((m) => [keyOf(m), m]));
+  return mods.flatMap((m): PackRow[] => {
+    const r = byKey.get(keyOf(m));
+    if (r?.pairedInto && inPack.has(r.pairedInto)) return [];
+    const part = r?.pairedCompanion;
+    const settings = part ? inPack.get(part.key) ?? null : null;
+    const note = r?.settingsFor && !r.pairedInto && r.note?.tone === "warn" ? r.note.text : null;
+    return [{ mod: m, settings, offer: part && !settings ? part : null, note }];
+  });
+}
+
+/** The choices after one change of a row: `parts` are the mod and, when it is in the pack, its settings part. A part
+ *  whose own files name one side keeps it: a client-only settings part does not go to a server with its mod. */
+export function withChoice(mods: Record<string, StudioModChoice>, parts: readonly StudioMod[], change: { dep?: Dep; sides?: Sides }): Record<string, StudioModChoice> {
+  const next = { ...mods };
+  const done = new Set<string>();
+  parts.forEach((m, i) => {
+    // one choice per mod id (a mod and its settings part may share it): the first part's
+    if (done.has(m.id)) return;
+    done.add(m.id);
+    const prev = mods[m.id];
+    const curDep: Dep = prev ? (prev.dep === "required" ? "required" : prev.default === false ? "off" : "on") : depOf(m);
+    const curSides: Sides = prev ? sidesOf(prev.env ?? m.env) : sidesOf(m.env);
+    const keeps = i > 0 && (m.side === "client" || m.side === "server");
+    const dep = change.dep ?? curDep, sides = keeps ? curSides : change.sides ?? curSides;
+    next[m.id] = { dep: dep === "required" ? "required" : "optional", ...(dep === "required" ? {} : { default: dep === "on" }), ...(sides === "both" ? {} : { env: envOf(sides) }) };
+  });
+  return next;
+}
+
+/** Library entries "Add from my Library" lists: those the pack lacks, a settings part inside its mod's entry (when the
+ *  pack or this list has the mod). `filter` finds an entry by its own name or id, or its settings part's. */
+export function addableRows(library: readonly LibraryEntry[], mods: readonly StudioMod[], profile: Profile | null | undefined, filter: string) {
+  const have = new Set(mods.map(keyOf));
+  const byKey = new Map(modRows(library, profile).map((r) => [r.key, r]));
+  const open = library.filter((e) => !have.has(e.kind + "/" + e.id) && !e.id.startsWith("pack.") && !e.id.startsWith("local."));
+  const listed = new Set(open.map((e) => e.kind + "/" + e.id));
+  const needle = filter.trim().toLowerCase();
+  const found = (e: { name: string; id: string } | null | undefined) => !!e && (e.name + " " + e.id).toLowerCase().includes(needle);
+  return open.flatMap((entry) => {
+    const row = byKey.get(entry.kind + "/" + entry.id);
+    const into = row?.pairedInto;
+    if (into && (have.has(into) || listed.has(into))) return [];
+    const part = row?.pairedCompanion;
+    // the settings part goes in with its mod, unless the pack has it or the player left it out of this profile
+    const optedOut = !!part && hasCompanionOptOut(profile?.companionOptOuts, part.key);
+    const settings = part && !have.has(part.key) && !optedOut ? part.lib : null;
+    if (needle && !found(entry) && !found(part ? { name: part.name, id: part.id } : null)) return [];
+    return [{ entry, settings: settings ?? null, optedOut: optedOut && !!part && !have.has(part.key) }];
+  });
+}
+
+/** The Library entries a tick adds: the mod's newest version, and its settings part's when it has one. */
+export function addRefs(row: ReturnType<typeof addableRows>[number]): LibraryRef[] {
+  const ref = (e: LibraryEntry, v: LibraryEntry["versions"][number]): LibraryRef => ({ kind: e.kind, id: e.id, version: v.version, hash: v.hash });
+  const out = [ref(row.entry, row.entry.versions[0])];
+  const v = row.settings ? defaultVersion(row.settings) : undefined;
+  if (row.settings && v) out.push(ref(row.settings, v));
+  return out;
+}
