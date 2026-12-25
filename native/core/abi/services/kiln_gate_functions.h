@@ -121,7 +121,7 @@
  *    KILN_ERR_NOT_FOUND (no such name: an unknown function, or one without that call), KILN_GF_ERR_WRONG_SIDE,
  *    KILN_ERR_UNAVAILABLE (capability off, not found in this build, the bytes there are no call to that function, or
  *    another mod or a Kiln patch changed them: find_call's reason says which).
- *  - The first wrapper on a call changes its five bytes once, with every thread stopped and checked; the last one removed
+ *  - The first wrapper on a call changes its five bytes once, with every other thread stopped; the last one removed
  *    puts them back. A call nobody wraps is never touched. A Kiln hook on the same place (a tap) and wrappers both work,
  *    whichever comes first.
  *  - What a wrapper cannot do: it does not see the registers of the function around the call (the game gives the callee
