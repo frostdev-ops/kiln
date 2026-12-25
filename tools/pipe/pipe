@@ -62,6 +62,7 @@ def arguments(argv):
     c = command("get", "puts what a target makes into a folder: out of the store, or made here first")
     c.add_argument("target", metavar="TARGET[@COMMIT]", help="without @COMMIT: of the working tree as it is")
     c.add_argument("--to", required=True, metavar="DIR", help="what else lies there stays; what an earlier get put there goes")
+    c.add_argument("--unsealed", action="store_true", help="also what PIPE_SEAL=none builds outside the build image; the folder's note says so")
     common(c, only=False)
     c = command("status", "the state of a run on one screen")
     c.add_argument("run", nargs="?")
@@ -189,6 +190,10 @@ def cmd_get(a):
             a.only = sorted(named)
             steps = plans.choose(l.graph, a.target, a.only)
         same_image(l.tree, steps)
+        unsealed = outside_image(steps)
+        if unsealed and not a.unsealed:
+            raise PipeError(f"PIPE_SEAL=none: {', '.join(unsealed[:3])}{' and others' if len(unsealed) > 3 else ''} would be built outside the build image, "
+                            "with whatever this machine has. Run it without PIPE_SEAL=none, or say --unsealed if that is what you want")
         store = Store(places()[0])
         plans.hash_inputs(steps, l.folders, min(8, machine.cores))
         results = None if a.fresh else stored(a, l, steps, store, machine)
@@ -201,9 +206,11 @@ def cmd_get(a):
             results = stored(a, l, steps, store, machine)
             if results is None:
                 raise formats.infra(f"{a.target} was made and is gone from {store.root} again: is something clearing that folder? Its size is in the file cap there")
-        about = {"target": a.target, "version": l.tree.version(), "commit": l.tree.commit, "tree": l.tree.tree, "dirty": l.tree.dirty}
+        about = {"target": a.target, "version": l.tree.version(), "commit": l.tree.commit, "tree": l.tree.tree, "dirty": l.tree.dirty, "unsealed": bool(unsealed)}
         files, size = lay.lay(store, [results[n] for n in named], a.to, about)
         damage(store)
+        if unsealed:
+            say(f"NOT FROM THE BUILD IMAGE (PIPE_SEAL=none): what lies in {a.to} is for this machine only, never for a release or for others")
         say(f"{a.target} of {l.tree.commit[:12]}{' with the changes here' if l.tree.dirty else ''} {l.tree.version()}: {files} files, "
             f"{size / 1e6:.0f} MB in {a.to}, {time.monotonic() - began:.1f} s")
     return 0
@@ -213,6 +220,12 @@ def stored(a, l, steps, store, machine):
     """{step: result} if the store has every one of them, else None."""
     p = plans.make(l.graph, a.target, steps, l.tree, l.folders, store, machine)
     return {r.step.name: store.result(r.step.name, r.key) for r in p.rows} if all(r.action == "take" for r in p.rows) else None
+
+
+def outside_image(steps):
+    """The names of the steps that belong into the build image and are not built there."""
+    import seal
+    return [] if os.environ.get("PIPE_SEAL") == "test" else sorted(s.name for s in steps if s.kind in seal.SEALED and not seal.sealed(s))
 
 
 def same_image(tree, steps):

@@ -158,6 +158,16 @@ class Get(made_up.MadeUp):
         self.assertIn("was left as it is", r.stdout)
         self.assertEqual("one\n", self.read("share/a.txt"))
 
+    def test_what_is_built_outside_the_image(self):
+        r = self.pipe("get", "program", "--to", self.to, want=4, PIPE_SEAL="none")
+        self.assertIn("text, tool would be built outside the build image", r.stdout)
+        self.assertFalse(os.path.exists(self.to) or os.path.exists(self.log))  # it says so before it builds
+        r = self.pipe("get", "program", "--to", self.to, "--unsealed", want=0, PIPE_SEAL="none")
+        self.assertIn("NOT FROM THE BUILD IMAGE", r.stdout)
+        self.assertTrue(json.loads(self.read(".pipe-get.json"))["unsealed"])
+        # also when the store has it already
+        self.assertIn("--unsealed", self.pipe("get", "program", "--to", self.to, want=4, PIPE_SEAL="none").stdout)
+
     def test_two_steps_that_make_the_same_file(self):
         self.write("run/tool.sh", '#!/bin/bash\nmkdir "$PIPE_OUT/share"\necho other > "$PIPE_OUT/share/a.txt"\n')
         self.steps(STEPS.replace('"bin/*"', '"share/a.txt"'))

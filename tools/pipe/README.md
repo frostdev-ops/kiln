@@ -23,7 +23,8 @@ machine. `check`, `lab`, `go`, `undo` and `prove` answer "not built yet" (exit 4
 its changes; with it that commit, whatever is checked out. Several callers of the same thing wait for one build and then each get their
 own copy: ordinary files, 644 or 755, that they may change. In DIR it takes away what an earlier `get` put there (`.pipe-get.json` is the
 list), leaves everything else, and refuses (exit 4, nothing changed) when a file that is not from it is in the way. If the build is not green, its
-exit code comes back and DIR stays as it was. A commit that is built in another image than this pipe's is refused.
+exit code comes back and DIR stays as it was. A commit that is built in another image than this pipe's is refused, and
+so is `PIPE_SEAL=none`; with `--unsealed` that goes, with a loud line and `"unsealed": true` in `.pipe-get.json`.
 
 Folders: store `~/kiln-store` (`PIPE_STORE`), runs `~/kiln-runs` (`PIPE_RUNS`). Machine name and class in results:
 `PIPE_MACHINE` (else the host name), `PIPE_CLASS` (else cores and memory, `16c64g`).
