@@ -2,6 +2,7 @@
 # a BCn encoder subset of bc7enc_rdo (native/third_party/{stb,bc7enc}, MIT/Unlicense).
 kiln_service(assets
     assets.cpp
+    blob_file_win.cpp
     catalog.cpp
     contained.cpp
     container_disk_win.cpp
