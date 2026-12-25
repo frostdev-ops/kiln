@@ -431,11 +431,19 @@ public static unsafe class HiddenLines
 
     private static bool? _applied;
     private static bool _announced;
+    private static long _nextLook;
 
     /// <summary>Kiln.Chat's start: the setting applied now and whenever chat.json changes, and a joined server's answer.</summary>
     internal static void Start()
     {
-        ServiceTick.Add("kiln hidden lines", static (in TickInfo _) => ApplySetting());
+        ServiceTick.Add("kiln hidden lines", static (in TickInfo _) =>
+        {
+            // chat.json is looked at once a second, as often as its watcher looks at the file
+            var now = Environment.TickCount64;
+            if (now < _nextLook) return;
+            _nextLook = now + 1000;
+            ApplySetting();
+        });
         NetHiddenFallback.Carrier = new NetworkCarrier();  // Kiln.Network's channels that asked (UseHiddenLines)
         ApplySetting();
         Network.ServerReady += static peer => Follow(peer.Properties);
@@ -508,5 +516,6 @@ public static unsafe class HiddenLines
         lock (Lock) Listeners.Clear();
         _applied = null;
         _announced = false;
+        _nextLook = 0;
     }
 }
