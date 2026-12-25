@@ -188,6 +188,8 @@ public static unsafe class Fishing
         if (rule.Catches == FishingCatches.None || (rule.Catches & ~FishingCatches.All) != 0)
             throw new ArgumentException($"a rule is for one or more of FishingCatches, not {(int)rule.Catches}", nameof(rule));
         var table = Require("Fishing.SetCatchRule");
+        if (mod is not null && ModContext.LateCall("Fishing.SetCatchRule", mod))
+            return new FishingCatchRule(rule, 0, null, 0) { Gone = true };  // the retired instance's own call: nothing is set
         var owner = mod?.Owner ?? 0;
         var native = new FishingNative.Rule
         {
@@ -199,13 +201,13 @@ public static unsafe class Fishing
         if (rc != ItemsNative.Ok) throw ServiceCaps.Unavailable(Capability, $"Fishing.SetCatchRule: kiln.fishing refused the rule ({rc}); see kiln.log");
         var set = new FishingCatchRule(rule, handle, mod, owner);
         if (ModContext.FiledAsKilns(mod)) set.SetOffMod = true;
+        lock (Gate) Rules[handle] = set;
         if (mod != null)
         {
             Action retire = () => Remove(set, fromOwner: false);
-            mod.Retiring += retire;
-            set.Detach = () => mod.Retiring -= retire;
+            if (mod.TryOnRetiring(retire)) set.Detach = () => mod.Retiring -= retire;
+            else Remove(set, fromOwner: false);  // it unloaded meanwhile
         }
-        lock (Gate) Rules[handle] = set;
         return set;
     }
 
