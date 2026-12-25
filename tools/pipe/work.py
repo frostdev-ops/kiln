@@ -107,7 +107,8 @@ class Worker:
             wrong = formats.bad_outputs(r["outputs"])
             if wrong or r["digest"] != formats.outputs_digest(r["outputs"]):
                 return f"the outputs of {d} cannot be right: {wrong or 'their digest is another one'}"
-            wrong = unfit(self.steps[d], r["outputs"])   # a download is held by the SHA-256 in this machine's own steps.toml, not by the other's word
+            # a download is held by the SHA-256 in this machine's own steps.toml, not by the other's word; what the step names must be there (keys.taken)
+            wrong = unfit(self.steps[d], r["outputs"], d in dict(step.takes))
             if wrong:
                 return f"the outputs of {d} cannot be right: {wrong}"
             if not self.shared.fetch({o["sha256"]: o["size"] for o in keys.taken(step, d, r)}):

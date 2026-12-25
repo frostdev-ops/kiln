@@ -24,7 +24,7 @@ SPLIT = '''
 run = "run/two.sh"
 why = "a build of two parts"
 kind = "build"
-out = ["*/x"]
+out = ["a/x", "b/x"]
 
 [step.t]
 discover = "t/*.classes"

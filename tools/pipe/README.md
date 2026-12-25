@@ -364,7 +364,7 @@ carries over any connection. The connection, the door and every helper may go aw
 - **`pipe unit`** gives the engine a checkout and a systemd unit of its own and waits. It can be started again and finds the engine;
   an engine that died without an answer is started again, at most three times in all. Its own exit is 0 once there is an answer.
   A unit that everybody forgot ends after 8 hours (`PIPE_UNIT_MAX_S`), as if it was stopped. `systemctl stop` and `restart` on the unit itself are
-  refused, because Ubuntu's daily update restarts services; `pipe stop`, or stopping its slice, ends it. The door may also say `pipe hold --post DIR …`: with
+  refused, because Ubuntu's daily update restarts services; the door's `stop`, or stopping its slice, ends it. The door may also say `pipe hold --post DIR …`: with
   `--post` that is this command, without it the hold of a release.
 - **A machine whose jobs have a memory limit together** (`slices.py`): the system's slice `kiln-jobs.slice` (`PIPE_SLICE`, empty = off) has a
   `MemoryMax`, and `sudo -n` works. There the engine is a unit of the system, with the uid of whoever started it, in a slice of the run's own,
