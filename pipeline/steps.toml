@@ -404,7 +404,7 @@ why     = "the launcher's pages, the same in every launcher"
 
 [step.cook-helper]
 run     = "pipeline/run/cook-helper.sh"
-src     = ["pipeline/run/runtime-env.sh", "pipeline/run/rust-link.py", "tools/soundcook/native/**", "native/third_party/**", "native/cmake/**"]
+src     = ["pipeline/run/runtime-env.sh", "tools/soundcook/native/**", "native/third_party/**", "native/cmake/**"]
 kind    = "build"
 out     = ["cook-helpers/kiln-soundcook", "cook-helpers/kiln-soundcook.exe"]
 cores   = 4
