@@ -22,9 +22,9 @@
       ]
     },
     "rules/AirJumpActionMotion": {
-      "comment": "Anchor only, in the same step's updraft branch: where its frame keeps the pointer to the DynamicLocomotion.",
+      "comment": "Anchor only, in the same step, where it marks the updraft used up (LocomotionFlags.IsUpdraftDepleted, 0x40): its frame keeps the pointer to the DynamicLocomotion there. Away from rules/UpdraftSpent, so that neither rule needs the other's code.",
       "find": [
-        { "pattern": "48 8B 85 {rules/action.motion:d32} 45 33 ED F6 80 ?? ?? ?? ?? 40 0F 85" }
+        { "scope": { "symbol": "world/PlayerSystem", "size": 17466 }, "pattern": "48 8B 85 {rules/action.motion:d32} 66 83 88 ?? ?? ?? ?? 40 E9" }
       ]
     },
     "rules/AirJumpSkill": {
