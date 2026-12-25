@@ -21,7 +21,7 @@ static int fails = 0;
 namespace {
 
 KilnTravelCastRequest to(uint32_t player, double x, uint32_t flags = 0) {
-    return KilnTravelCastRequest{sizeof(KilnTravelCastRequest), flags, player, 0, KilnVec3{x, 100, 200}};
+    return KilnTravelCastRequest{sizeof(KilnTravelCastRequest), flags, player, 0, KilnVec3{x, 100, 200}, 0, 0};
 }
 
 Seen standing(uint8_t count = 1) {

@@ -198,7 +198,7 @@ public:
         Cast* c = edit(id);
         if (!c) return false;
         const uint32_t state = c->rec.state;
-        if (!s.exists) return end(id, c->stop ? c->stop : KILN_CAST_END_LEFT), false;
+        if (!s.exists) return end(id, c->stop ? c->stop : uint32_t(KILN_CAST_END_LEFT)), false;
         if (s.dead) return end(id, KILN_CAST_END_DIED), false;
         if (state == KILN_CAST_WAITING) {
             if (now - c->asked > kAskedLimitMs) end(id, KILN_CAST_END_REFUSED);
@@ -221,10 +221,10 @@ public:
                 return true;
             }
             if (now - c->started > kCastLimitMs)
-                end(id, c->stop   ? c->stop
-                        : c->hit  ? KILN_CAST_END_HIT
-                        : c->moved ? KILN_CAST_END_MOVED
-                                   : KILN_CAST_END_INTERRUPTED);
+                end(id, c->stop    ? c->stop
+                        : c->hit   ? uint32_t(KILN_CAST_END_HIT)
+                        : c->moved ? uint32_t(KILN_CAST_END_MOVED)
+                                   : uint32_t(KILN_CAST_END_INTERRUPTED));
             return false;
         }
         // LANDING
@@ -234,9 +234,9 @@ public:
             report(*c);
             finish(id);
         } else if ((c->stop || s.not_loaded) && !s.teleport) {
-            end(id, c->stop ? c->stop : KILN_CAST_END_NOT_LOADED);
+            end(id, c->stop ? c->stop : uint32_t(KILN_CAST_END_NOT_LOADED));
         } else if (now - c->landed > kLandedLimitMs) {
-            end(id, c->stop ? c->stop : KILN_CAST_END_INTERRUPTED);
+            end(id, c->stop ? c->stop : uint32_t(KILN_CAST_END_INTERRUPTED));
         }
         return false;
     }

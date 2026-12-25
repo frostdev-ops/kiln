@@ -110,16 +110,16 @@ public:
         switch (h->state) {
             case State::Armed: start(*h, spot, now); return Verdict::Skip;
             case State::Waiting:
-                if (far(spot, h->spot)) h->ready = 0;
+                if (apart(spot, h->spot)) h->ready = 0;
                 h->spot = spot;
                 return Verdict::Skip;
             case State::Released:
             case State::LandAnyway:
-                if (!far(spot, h->spot)) return Verdict::Pass;
+                if (!apart(spot, h->spot)) return Verdict::Pass;
                 start(*h, spot, now);
                 return Verdict::Skip;
             case State::Stay:
-                if (!far(spot, h->spot)) return Verdict::Abandon;
+                if (!apart(spot, h->spot)) return Verdict::Abandon;
                 start(*h, spot, now);
                 return Verdict::Skip;
         }
@@ -152,7 +152,7 @@ public:
                 h->state = h->land_anyway ? State::LandAnyway : State::Stay;
                 continue;
             }
-            h->ready = loaded && !far(s.spot, h->spot) ? static_cast<uint8_t>(h->ready + 1) : 0;
+            h->ready = loaded && !apart(s.spot, h->spot) ? static_cast<uint8_t>(h->ready + 1) : 0;
             if (h->ready >= kReadyReadings) h->state = State::Released;
         }
         std::lock_guard lock(mu_);
@@ -188,7 +188,7 @@ public:
 
 private:
     static uint32_t bounded(uint32_t wait_ms) { return wait_ms ? std::min(wait_ms, kMaxWaitMs) : kDefaultWaitMs; }
-    static bool far(const Spot& a, const Spot& b) {
+    static bool apart(const Spot& a, const Spot& b) {
         const double dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z;
         return !(dx * dx + dy * dy + dz * dz <= kOtherPlace * kOtherPlace);
     }

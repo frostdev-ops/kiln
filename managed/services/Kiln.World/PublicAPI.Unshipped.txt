@@ -148,3 +148,23 @@ override Kiln.TeleportCastEvent.ToString() -> string!
 static Kiln.Teleport.CanCast.get -> bool
 static Kiln.Teleport.Cast(Kiln.EntityId player, Kiln.WorldPosition target, Kiln.TeleportCastOptions? options = null) -> Kiln.TeleportCast!
 static Kiln.Teleport.CurrentCast(Kiln.EntityId player) -> Kiln.TeleportCast?
+Kiln.TeleportGroundTimeout.Stay = 0 -> Kiln.TeleportGroundTimeout
+Kiln.TeleportGroundTimeout.Land = 1 -> Kiln.TeleportGroundTimeout
+Kiln.TeleportFlags.NotLoaded = 8 -> Kiln.TeleportFlags
+Kiln.TeleportGroundTimeout
+Kiln.TeleportCastEnd.NotLoaded = 11 -> Kiln.TeleportCastEnd
+Kiln.TeleportOptions.Exact.get -> bool
+Kiln.TeleportOptions.Exact.init -> void
+Kiln.TeleportOptions.WaitForGround.get -> bool
+Kiln.TeleportOptions.WaitForGround.init -> void
+Kiln.TeleportOptions.GroundWait.get -> System.TimeSpan?
+Kiln.TeleportOptions.GroundWait.init -> void
+Kiln.TeleportOptions.OnGroundTimeout.get -> Kiln.TeleportGroundTimeout
+Kiln.TeleportOptions.OnGroundTimeout.init -> void
+static Kiln.Teleport.CanWaitForGround.get -> bool
+Kiln.TeleportCastOptions.WaitForGround.get -> bool
+Kiln.TeleportCastOptions.WaitForGround.init -> void
+Kiln.TeleportCastOptions.GroundWait.get -> System.TimeSpan?
+Kiln.TeleportCastOptions.GroundWait.init -> void
+Kiln.TeleportCastOptions.OnGroundTimeout.get -> Kiln.TeleportGroundTimeout
+Kiln.TeleportCastOptions.OnGroundTimeout.init -> void
