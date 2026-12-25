@@ -89,3 +89,62 @@ override Kiln.TravelCheck.ToString() -> string!
 static Kiln.TravelCheck.operator !=(Kiln.TravelCheck? left, Kiln.TravelCheck? right) -> bool
 static Kiln.TravelCheck.operator ==(Kiln.TravelCheck? left, Kiln.TravelCheck? right) -> bool
 static Kiln.Teleport.CanTravel(Kiln.EntityId player) -> Kiln.TravelCheck!
+Kiln.TeleportCastState
+Kiln.TeleportCastState.Waiting = 1 -> Kiln.TeleportCastState
+Kiln.TeleportCastState.Casting = 2 -> Kiln.TeleportCastState
+Kiln.TeleportCastState.Landing = 3 -> Kiln.TeleportCastState
+Kiln.TeleportCastState.Arrived = 4 -> Kiln.TeleportCastState
+Kiln.TeleportCastState.Canceled = 5 -> Kiln.TeleportCastState
+Kiln.TeleportCastEnd
+Kiln.TeleportCastEnd.None = 0 -> Kiln.TeleportCastEnd
+Kiln.TeleportCastEnd.Refused = 1 -> Kiln.TeleportCastEnd
+Kiln.TeleportCastEnd.ByMod = 2 -> Kiln.TeleportCastEnd
+Kiln.TeleportCastEnd.Hit = 3 -> Kiln.TeleportCastEnd
+Kiln.TeleportCastEnd.Moved = 4 -> Kiln.TeleportCastEnd
+Kiln.TeleportCastEnd.Interrupted = 5 -> Kiln.TeleportCastEnd
+Kiln.TeleportCastEnd.Died = 6 -> Kiln.TeleportCastEnd
+Kiln.TeleportCastEnd.Left = 7 -> Kiln.TeleportCastEnd
+Kiln.TeleportCastEnd.Mounted = 8 -> Kiln.TeleportCastEnd
+Kiln.TeleportCastEnd.Stopped = 9 -> Kiln.TeleportCastEnd
+Kiln.TeleportCastEnd.Busy = 10 -> Kiln.TeleportCastEnd
+Kiln.TeleportCastOptions
+Kiln.TeleportCastOptions.<Clone>$() -> Kiln.TeleportCastOptions!
+Kiln.TeleportCastOptions.TeleportCastOptions() -> void
+Kiln.TeleportCastOptions.Equals(Kiln.TeleportCastOptions? other) -> bool
+Kiln.TeleportCastOptions.Replace.get -> bool
+Kiln.TeleportCastOptions.Replace.init -> void
+Kiln.TeleportCastOptions.RespectTravelRules.get -> bool
+Kiln.TeleportCastOptions.RespectTravelRules.init -> void
+Kiln.TeleportCastOptions.FindGround.get -> bool
+Kiln.TeleportCastOptions.FindGround.init -> void
+Kiln.TeleportCastOptions.YawDegrees.get -> double?
+Kiln.TeleportCastOptions.YawDegrees.init -> void
+override Kiln.TeleportCastOptions.Equals(object? obj) -> bool
+override Kiln.TeleportCastOptions.GetHashCode() -> int
+override Kiln.TeleportCastOptions.ToString() -> string!
+static Kiln.TeleportCastOptions.operator !=(Kiln.TeleportCastOptions? left, Kiln.TeleportCastOptions? right) -> bool
+static Kiln.TeleportCastOptions.operator ==(Kiln.TeleportCastOptions? left, Kiln.TeleportCastOptions? right) -> bool
+static readonly Kiln.TeleportCastOptions.Default -> Kiln.TeleportCastOptions!
+Kiln.TeleportCast
+Kiln.TeleportCast.Player.get -> Kiln.EntityId
+Kiln.TeleportCast.FromGame.get -> bool
+Kiln.TeleportCast.Reason.get -> string!
+Kiln.TeleportCast.State.get -> Kiln.TeleportCastState
+Kiln.TeleportCast.End.get -> Kiln.TeleportCastEnd
+Kiln.TeleportCast.Refused.get -> Kiln.TravelRefusals
+Kiln.TeleportCast.Target.get -> Kiln.WorldPosition?
+Kiln.TeleportCast.From.get -> Kiln.WorldPosition
+Kiln.TeleportCast.Running.get -> bool
+Kiln.TeleportCast.Completion.get -> System.Threading.Tasks.Task<Kiln.TeleportCast!>!
+Kiln.TeleportCast.SetTarget(Kiln.WorldPosition target) -> bool
+Kiln.TeleportCast.Cancel() -> bool
+override Kiln.TeleportCast.ToString() -> string!
+Kiln.TeleportCastEvent
+Kiln.TeleportCastEvent.Cast.get -> Kiln.TeleportCast!
+Kiln.TeleportCastEvent.State.get -> Kiln.TeleportCastState
+Kiln.TeleportCastEvent.Player.get -> Kiln.EntityId
+Kiln.TeleportCastEvent.Involves(Kiln.EntityId entity) -> bool
+override Kiln.TeleportCastEvent.ToString() -> string!
+static Kiln.Teleport.CanCast.get -> bool
+static Kiln.Teleport.Cast(Kiln.EntityId player, Kiln.WorldPosition target, Kiln.TeleportCastOptions? options = null) -> Kiln.TeleportCast!
+static Kiln.Teleport.CurrentCast(Kiln.EntityId player) -> Kiln.TeleportCast?

@@ -10,18 +10,40 @@ internal static unsafe class TravelNative
     public const uint Version = 1;
     public const string Capability = "world.travel_rules";
     public const string GlideCapability = "world.travel_rules.glide";
+    public const string CastCapability = "world.travel_casts";
     public const int Ok = 0;
 
     // grants
     public const uint FromShroud = 1u << 0, WhileFalling = 1u << 1, UnderWater = 1u << 2, WhileGliding = 1u << 3;
 
     // parts
-    public const uint GrantPart = 1u << 0, GlidePart = 1u << 1, CheckPart = 1u << 2;
+    public const uint GrantPart = 1u << 0, GlidePart = 1u << 1, CheckPart = 1u << 2, CastPart = 1u << 3;
+
+    // a cast's flags, and the request's
+    public const uint CastFromGame = 1u << 0, CastHasTarget = 1u << 1, CastChanged = 1u << 2;
+    public const uint CastReplace = 1u << 0, CastRespectRules = 1u << 1, CastFindGround = 1u << 2, CastFaceYaw = 1u << 3;
 
     [StructLayout(LayoutKind.Sequential)]
     public struct Check  // 24 bytes
     {
         public uint Size, Known, Refused, GameRefused, Grants, Mounted;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct CastRequest  // 40 bytes
+    {
+        public uint Size, Flags, Player;
+        public float YawDeg;
+        public WorldNative.Vec3 Target;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct CastRecord  // 80 bytes
+    {
+        public uint Size, State;
+        public ulong Id;
+        public uint Player, Flags, End, Refusal;
+        public WorldNative.Vec3 Target, From;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -32,6 +54,12 @@ internal static unsafe class TravelNative
         public delegate* unmanaged[Cdecl]<ulong, uint, uint, int> Set;
         public delegate* unmanaged[Cdecl]<ulong, uint, int> SetLocal;
         public delegate* unmanaged[Cdecl]<uint, Check*, int> Read;
+        public delegate* unmanaged[Cdecl]<ulong, CastRequest*, ulong*, int> Cast;
+        public delegate* unmanaged[Cdecl]<ulong, CastRecord*, int> CastRead;
+        public delegate* unmanaged[Cdecl]<uint, CastRecord*, int> CastOf;
+        public delegate* unmanaged[Cdecl]<ulong, WorldNative.Vec3*, int> CastSetTarget;
+        public delegate* unmanaged[Cdecl]<ulong, int> CastCancel;
+        public delegate* unmanaged[Cdecl]<ulong, delegate* unmanaged[Cdecl]<CastRecord*, void*, void>, void*, int> CastWatch;
     }
 
     private static Table* _table;
