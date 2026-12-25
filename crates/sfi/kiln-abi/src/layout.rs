@@ -12123,7 +12123,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_world::KilnTeleportRequest, yaw_deg) == 32);
     assert!(core::mem::offset_of!(crate::services::kiln_world::KilnTeleportRequest, spawn_point) == 36);
     assert!(core::mem::offset_of!(crate::services::kiln_world::KilnTeleportRequest, flags) == 40);
-    assert!(core::mem::offset_of!(crate::services::kiln_world::KilnTeleportRequest, reserved) == 44);
+    assert!(core::mem::offset_of!(crate::services::kiln_world::KilnTeleportRequest, wait_ms) == 44);
     assert!(core::mem::offset_of!(crate::services::kiln_world::KilnTeleportRequest, callback) == 48);
     assert!(core::mem::offset_of!(crate::services::kiln_world::KilnTeleportRequest, user) == 56);
     assert!(core::mem::size_of::<crate::services::kiln_world::KilnWorldStatus>() == 32);
@@ -12571,13 +12571,15 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_world_relevance::KilnWorldRelevanceApi, get_template) == 40);
     assert!(core::mem::offset_of!(crate::services::kiln_world_relevance::KilnWorldRelevanceApi, get_entity) == 48);
     assert!(core::mem::offset_of!(crate::services::kiln_world_relevance::KilnWorldRelevanceApi, status) == 56);
-    assert!(core::mem::size_of::<crate::services::kiln_world_travel::KilnTravelCastRequest>() == 40);
+    assert!(core::mem::size_of::<crate::services::kiln_world_travel::KilnTravelCastRequest>() == 48);
     assert!(core::mem::align_of::<crate::services::kiln_world_travel::KilnTravelCastRequest>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_world_travel::KilnTravelCastRequest, size) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_world_travel::KilnTravelCastRequest, flags) == 4);
     assert!(core::mem::offset_of!(crate::services::kiln_world_travel::KilnTravelCastRequest, player) == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_world_travel::KilnTravelCastRequest, yaw_deg) == 12);
     assert!(core::mem::offset_of!(crate::services::kiln_world_travel::KilnTravelCastRequest, target) == 16);
+    assert!(core::mem::offset_of!(crate::services::kiln_world_travel::KilnTravelCastRequest, wait_ms) == 40);
+    assert!(core::mem::offset_of!(crate::services::kiln_world_travel::KilnTravelCastRequest, reserved) == 44);
     assert!(core::mem::size_of::<crate::services::kiln_world_travel::KilnTravelCast>() == 80);
     assert!(core::mem::align_of::<crate::services::kiln_world_travel::KilnTravelCast>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_world_travel::KilnTravelCast, size) == 0);

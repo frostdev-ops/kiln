@@ -14,6 +14,7 @@ pub const KILN_CAST_END_LEFT: i32 = 7;
 pub const KILN_CAST_END_MOUNTED: i32 = 8;
 pub const KILN_CAST_END_MOVED: i32 = 4;
 pub const KILN_CAST_END_NONE: i32 = 0;
+pub const KILN_CAST_END_NOT_LOADED: i32 = 11;
 pub const KILN_CAST_END_REFUSED: i32 = 1;
 pub const KILN_CAST_END_STOPPED: i32 = 9;
 pub const KILN_CAST_FACE_YAW: i32 = 8;
@@ -22,10 +23,12 @@ pub const KILN_CAST_F_CHANGED: i32 = 4;
 pub const KILN_CAST_F_FROM_GAME: i32 = 1;
 pub const KILN_CAST_F_HAS_TARGET: i32 = 2;
 pub const KILN_CAST_LANDING: i32 = 3;
+pub const KILN_CAST_LAND_ANYWAY: i32 = 32;
 pub const KILN_CAST_REPLACE: i32 = 1;
 pub const KILN_CAST_RESPECT_RULES: i32 = 2;
 pub const KILN_CAST_WAITING: i32 = 1;
-pub const KILN_TRAVEL_ALL_GRANTS: u32 = 15;
+pub const KILN_CAST_WAIT_FOR_GROUND: i32 = 16;
+pub const KILN_TRAVEL_ALL_GRANTS: u32 = 31;
 pub const KILN_TRAVEL_FROM_SHROUD: i32 = 1;
 pub const KILN_TRAVEL_REFUSED_DEAD: i32 = 16;
 pub const KILN_TRAVEL_REFUSED_FALLING: i32 = 2;
@@ -33,6 +36,7 @@ pub const KILN_TRAVEL_REFUSED_GLIDING: i32 = 8;
 pub const KILN_TRAVEL_REFUSED_SHROUD: i32 = 1;
 pub const KILN_TRAVEL_REFUSED_WATER: i32 = 4;
 pub const KILN_TRAVEL_UNDER_WATER: i32 = 4;
+pub const KILN_TRAVEL_WAIT_FOR_GROUND: i32 = 16;
 pub const KILN_TRAVEL_WHILE_FALLING: i32 = 2;
 pub const KILN_TRAVEL_WHILE_GLIDING: i32 = 8;
 pub const KILN_WORLD_TRAVEL_CAST: i32 = 8;
@@ -41,6 +45,7 @@ pub const KILN_WORLD_TRAVEL_GRANT: i32 = 1;
 pub const KILN_WORLD_TRAVEL_GRANT_GLIDE: i32 = 2;
 pub const KILN_WORLD_TRAVEL_SERVICE: &[u8] = b"kiln.world.travel\0";
 pub const KILN_WORLD_TRAVEL_VERSION: u32 = 1;
+pub const KILN_WORLD_TRAVEL_WAIT: i32 = 16;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -50,6 +55,8 @@ pub struct KilnTravelCastRequest {
     pub player: KilnEntity,
     pub yaw_deg: f32,
     pub target: KilnVec3,
+    pub wait_ms: u32,
+    pub reserved: u32,
 }
 
 #[repr(C)]

@@ -848,6 +848,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `ui.clipPop` | Pop UI Clip Rectangle | client | clientMain | service | call | `-` | `ui/ClipPop` | - |
 | `world.travelChecks` | World: Travel Checks | both | jobWorker | internal | taps only | `world.travel_rules` | `world/TravelGateRet` | gate, stateTest |
 | `world.travelCasts` | World: Travel Casts | both | jobWorker | internal | taps only | `world.travel_casts` | `world/TravelAsk` | ask, started, passEnd |
+| `world.teleportLanding` | World: Teleport Landing | both | jobWorker | internal | taps only | `world.teleport_wait` | `world/TeleportApply` | hold |
 
 ## Signatures and taps
 
@@ -9886,4 +9887,18 @@ Scope anchor for the three places in the player system where a travel request is
 | `ask` | `world/TravelAsk` | observe (mutates memory) | yes | `world.travel_casts` | input:opaquePtr (rdi), control:opaquePtr (r13), programCtx:opaquePtr (rsi) | - |
 | `started` | `world/TravelStarted` | observe | yes | `world.travel_casts` | input:opaquePtr (rdi), programCtx:opaquePtr (rsi) | - |
 | `passEnd` | `world/TravelPassEnd` | observe (mutates memory) | yes | `world.travel_casts` | frameBase:opaquePtr (rbp) | - |
+
+### `world.teleportLanding`
+
+Scope anchor for the place in the game's teleport apply system where a traveller can be left for the next step. Kiln's own way: TeleportOptions.WaitForGround and PlayerRules.TravelWaitForGround.
+
+- Stable id: `0x00360386`
+- Symbol: `world/TeleportApply` (both, jobWorker, win64)
+- Stability: internal; capability: `world.teleport_wait`
+- Parameters: none
+- Returns: `void`
+
+| Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
+|---|---|---|---|---|---|---|
+| `hold` | `world/TeleportApplyHold` | modify | yes | `world.teleport_wait` | programCtx:opaquePtr (rsi), frameBase:opaquePtr (rbp), stack:opaquePtr (rsp) | nextIp:u64 (rip) |
 
