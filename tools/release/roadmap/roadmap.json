@@ -9596,8 +9596,8 @@
     {
       "version": "0.2.0-dev.33.35",
       "status": "next",
-      "title": "A warning before a world gets too big",
-      "summary": "Kiln says in its log when a world gets too big to save, and a Linux server that hangs while stopping ends sooner. Several small faults are repaired too.",
+      "title": "Less memory with large mods",
+      "summary": "Kiln should need less memory with large mods, and its log says where the memory goes. It also warns when a world gets too big to save.",
       "patch": true,
       "features": [
         {
@@ -9631,6 +9631,48 @@
           "text": "After a start, they should no longer hold the server for a moment.",
           "area": "servers",
           "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "A mod's own models in effects",
+          "text": "They should show from the first start of the game, without a restart.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "A main menu that froze with many effects",
+          "text": "Effects are no longer built a second time when the game starts.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Less memory on Windows 11",
+          "text": "Kiln no longer keeps a second copy of mods' models, pictures and sounds in memory.",
+          "area": "core",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
+          "title": "Less memory for large mods",
+          "text": "A mod's package leaves memory once it is unpacked, on the PC and on the server.",
+          "area": "core",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
+          "title": "Joining a server with many mods",
+          "text": "The game should stand still for less time while the mods load.",
+          "area": "content",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
+          "title": "Where the memory goes",
+          "text": "The log says once a minute what the game, Kiln and the mods use, and how much is free.",
+          "area": "core",
+          "kind": "new",
           "gamePending": true
         }
       ]

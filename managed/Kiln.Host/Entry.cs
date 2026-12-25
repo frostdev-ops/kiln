@@ -183,7 +183,7 @@ internal sealed record HostConfig(int FaultLimit, double FaultWindowSeconds, int
 
 /// <summary>The managed side of Kiln: the backend behind <see cref="Kiln.Game"/>, and the tick-thread driver of
 /// the mod manager, the lifecycle events, the control folder and the GC pacer.</summary>
-internal sealed unsafe class HostRuntime : IHostServices, IKilnBackend
+internal sealed unsafe partial class HostRuntime : IHostServices, IKilnBackend
 {
     // The control folder is looked at by the clock (a 60 Hz world listed it 2.4x a second at 25 steps) and off the tick
     // thread (HTR, 2026-12-10: Kiln's file polls in the server's Pre held the hosted world for seconds on a slow disk): a
@@ -214,6 +214,11 @@ internal sealed unsafe class HostRuntime : IHostServices, IKilnBackend
     private readonly NativeLibraryGameRegistry? _libraryGameRegistry;
     private readonly StagedProbation? _staged;  // kiln/staged/probation: the verdict on updates applied at this start
     private readonly CrashReports? _crash;
+    // the memory line (MemoryLine.cs) and what the game's own log says about its memory (GameMemoryLines.cs); both are
+    // worked off by _memoryLook, on a pool thread (MemoryHost.cs)
+    private readonly GameMemoryLines _gameMemory;
+    private readonly MemoryAccount _memory;
+    private OffTickPoller? _memoryLook;
     private readonly KilnBuildInfo _build;
     private readonly HostProfile _profile;
     private readonly string _wine;
@@ -339,6 +344,10 @@ internal sealed unsafe class HostRuntime : IHostServices, IKilnBackend
             TestTimeout = TimeSpan.FromSeconds(_config.TestTimeoutSeconds),
         });
         if (libraries is not null) _libraryWorld = new(_mods, _client);
+        _gameMemory = new(line => Log(LogLevel.Warn, line), ModsOfModel, () => Environment.TickCount64,
+            () => _memoryLook?.Soon((int)GameMemoryLines.ModelLineMs + 500));
+        _memory = new(ReadMemory, MemoryByMod, line => Log(LogLevel.Info, line), Path.Combine(state, "memory.json"),
+            CurrentSide().ToString().ToLowerInvariant(), static (path, text) => OffTickWriter.Write(path, text));
     }
 
     /// <summary>The side this process runs as, from the core (KilnApi.side; KilnBuildInfo.side on the same core).</summary>
@@ -372,6 +381,7 @@ internal sealed unsafe class HostRuntime : IHostServices, IKilnBackend
         ModPackageReader.Read = ModCandidate.ReadPackageManifest;  // Kiln.Admin's staged updates of .kiln packages
         Kiln.Testing.Tests.Starter = host.RequestTests;
         ServiceTick.HostDriven = true;  // Kiln's service tick runs from the host's Pre, not from a mod's
+        host.StartMemoryLook();  // the first memory line now, before the boot phase cooks and the game starts
         host.StartTasks();  // C# tasks on the core's task pool, through the private view's lease table (Tasks.cs)
         try
         {
@@ -597,6 +607,7 @@ internal sealed unsafe class HostRuntime : IHostServices, IKilnBackend
     // ---- game log mirror (core log thread) ----
     public void EnqueueGameLine(int level, string text)
     {
+        _gameMemory.Line(text);  // before the cap: these lines are counted, however busy the log
         if (Interlocked.Increment(ref _queuedLines) > MaxQueuedGameLines)
         {
             Interlocked.Decrement(ref _queuedLines);
@@ -1016,6 +1027,7 @@ internal sealed unsafe class HostRuntime : IHostServices, IKilnBackend
     /// unload; client and both mods stay loaded).</summary>
     public void WorldEvent(KilnWorldEvent* ev)
     {
+        if (ev->Event == KilnWorldEvent.Started) MemoryAtWorldStart();
         if (!_client || !_modsLoaded) return;
         if (ev->Kind != KilnAbi.WorldServer)
         {
@@ -1119,6 +1131,7 @@ internal sealed unsafe class HostRuntime : IHostServices, IKilnBackend
             _lastMenuServiceTick = now;
             _mods.ProcessRequests();
             var tick = HostAccess.Tick(MenuStepBase + ++_menuStep, 0, 0, 0, since);  // limits in seconds run out here too
+            PreTiming.BeginStep();  // a menu tick's slow line counts its own GC pauses, not the process's
             RunServiceTick(in tick);
             _mods.TickRegistry();
         }
@@ -1183,6 +1196,7 @@ internal sealed unsafe class HostRuntime : IHostServices, IKilnBackend
         _mods.LoadAll();
         _staged?.ConfirmKiln();  // a Kiln update this start booted got as far as the mods: it stays
         Lifecycle.ModsLoaded = true;
+        MemoryWithMods();
         var all = Kiln.Mods.All;
         _mods.PostEvent(new ModsLoadedEvent(all.Where(e => e.IsLoaded).ToArray(), all.Where(e => !e.IsLoaded).ToArray()));
         if (_client)
@@ -1213,6 +1227,7 @@ internal sealed unsafe class HostRuntime : IHostServices, IKilnBackend
     private void BeginStop(string reason, ulong step)
     {
         _stopping = true;
+        _memoryLook?.Dispose();
         _libraryWorld?.Retire();
         Lifecycle.Phase = ServerPhase.Stopping;
         var sw = Stopwatch.StartNew();
@@ -1316,7 +1331,8 @@ internal sealed unsafe class HostRuntime : IHostServices, IKilnBackend
                $"Game: {Path.GetFileName(Environment.ProcessPath)} sha256 {sha} ({(_build.Verified != 0 ? "verified" : "unverified")} build, " +
                $"hooks {(_build.HooksEnabled != 0 ? "on" : "off")}), side {CurrentSide().ToString().ToLowerInvariant()}\n" +
                $"Process: pid {Environment.ProcessId}, Kiln.Host up {(int)up.TotalHours}h{up.Minutes:00}m{up.Seconds:00}s, step {_step}, " +
-               $"phase {Lifecycle.Phase}, managed heap {GC.GetTotalMemory(false) / 1048576.0:F1} MB\n";
+               $"phase {Lifecycle.Phase}, managed heap {GC.GetTotalMemory(false) / 1048576.0:F1} MB\n" +
+               (_memory?.Last is { } memory ? memory + "\n" : "");
     }
 
     /// <summary>Wine's version when the game runs under Wine (Proton, a server on Linux), else "".</summary>

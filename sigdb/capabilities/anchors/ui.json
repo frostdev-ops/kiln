@@ -150,6 +150,9 @@
     "native/core/abi/services/kiln_ui_widgets.h#KILN_UI_WIDGETS_SERVICE": [
       "#define KILN_UI_WIDGETS_SERVICE"
     ],
+    "native/core/src/api.cpp#api_service_managed_host": [
+      "sv(name) == kOwnBonesService"
+    ],
     "native/core/src/api.cpp#kPlayerHoldsLinkService": [
       "// kiln-players links"
     ],
@@ -666,9 +669,13 @@
       "def test_sites_are_safe_mid_hook_sites"
     ],
     "native/services/ui/ui.cpp#kiln_plugin_main": [
+      "api->register_service(owner, KilnStr{\"kiln.internal.ui.memory",
       "if (side != KILN_SIDE_CLIENT",
       "if (result == KILN_OK",
       "api->register_service(owner, KilnStr{\""
+    ],
+    "native/services/ui/ui.cpp#memory_video": [
+      "uint32_t KILN_CALL memory_video"
     ],
     "native/services/ui/ui.cpp#report_drawing_off": [
       "const auto* caps = static_cast"
@@ -676,6 +683,9 @@
     "native/services/ui/upscale.cpp#upscale_start": [
       "namespace gf = kiln::",
       "const bool ok = feat"
+    ],
+    "native/services/ui/vk.cpp#vk_video_memory": [
+      "bool vk_video_memory"
     ],
     "sigdb/symbols/client.d/backpack-scroll.json": [
       "{\n\"format\": 1,"

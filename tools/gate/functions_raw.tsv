@@ -50,6 +50,7 @@ native/services/items/stations.cpp	symbol_lookup 23
 native/services/items/storage.cpp	symbol_lookup 1
 native/services/items/wear.cpp	symbol_lookup 1
 native/services/net/net.cpp	symbol_lookup 2
+native/services/net/receive_store_hook.cpp	raw_hook 1, symbol_lookup 1
 native/services/net/steam_messages.cpp	fn_cast 10
 native/services/nightlight/nightlight.cpp	raw_hook 1, symbol_lookup 1
 native/services/npcspeech/npcspeech.cpp	symbol_lookup 2

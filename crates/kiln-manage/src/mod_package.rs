@@ -532,6 +532,38 @@ fn copy_hashed(from: &mut impl std::io::Read, to: &mut impl std::io::Write) -> R
     }
 }
 
+/// Whether a running game may be reading the unpacked folder `root`: Kiln.Host holds `<root>.use` open while it does
+/// (managed/Kiln.Host/ModPackageCache.cs) and reads the files there, so such a folder stays as it is. Asked of the folder
+/// itself, so every caller of [`Content::unpack`] has the rule.
+#[cfg(feature = "zip")]
+fn in_use(root: &Path) -> bool {
+    let mut lease = root.as_os_str().to_owned();
+    lease.push(".use");
+    held(Path::new(&lease))
+}
+
+#[cfg(all(feature = "zip", windows))]
+fn held(file: &Path) -> bool {
+    use std::os::windows::fs::OpenOptionsExt;
+    // shared with nobody: refused (32, ERROR_SHARING_VIOLATION) while anyone has it open
+    matches!(std::fs::OpenOptions::new().read(true).share_mode(0).open(file), Err(e) if e.raw_os_error() == Some(32))
+}
+
+/// Under Wine or Proton no lock shows what the game holds, but its wineserver has the file's descriptor (a native
+/// Kiln.Host has it too). Another user's processes cannot be looked at.
+#[cfg(all(feature = "zip", target_os = "linux"))]
+fn held(file: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let Ok(want) = std::fs::metadata(file) else { return false };
+    std::fs::read_dir("/proc").into_iter().flatten().flatten()
+        .filter(|p| p.file_name().to_str().is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit())))
+        .flat_map(|p| std::fs::read_dir(p.path().join("fd")).into_iter().flatten().flatten())
+        .any(|fd| std::fs::metadata(fd.path()).is_ok_and(|m| m.dev() == want.dev() && m.ino() == want.ino()))
+}
+
+#[cfg(all(feature = "zip", not(any(windows, target_os = "linux"))))]
+fn held(_: &Path) -> bool { false }
+
 /// Reads a package (validated as an install does) for its unpacked folder.
 #[cfg(feature = "zip")]
 pub fn content(path: &Path) -> Result<Content> {
@@ -631,12 +663,21 @@ impl Content {
 
     /// Unpacks the package at `package` into `root` as Kiln.Host does, unless `root` holds it already ([`complete`]:
     /// a cook's files there are kept then, and what an earlier cook set aside: the cook that comes next puts it back or
-    /// clears it). A damaged folder is replaced whole, by a complete one made beside it.
+    /// clears it). A damaged folder is replaced whole, by a complete one made beside it, but never while a running game
+    /// has it open ([`in_use`]: `GameRunning`, nothing moved).
     #[cfg(feature = "zip")]
     pub fn unpack(&self, package: &Path, root: &Path) -> Result<()> {
         if self.holds(root, true) {
             return Ok(());
         }
+        // asked before the work, and again right before the folder moves
+        let not_in_use = || -> Result<()> {
+            if std::fs::symlink_metadata(root).is_ok() && in_use(root) {
+                return Err(Error::new(ErrorCode::GameRunning, format!("{}: a running game has this mod package's files open. Close the game first", root.display())));
+            }
+            Ok(())
+        };
+        not_in_use()?;
         let parent = root.parent().ok_or_else(|| Error::invalid("no package folder"))?;
         std::fs::create_dir_all(parent).map_err(crate::util::io_at(parent, "creating"))?;
         if std::fs::symlink_metadata(parent).is_ok_and(|m| m.file_type().is_symlink() || crate::hash::is_reparse_point(&m)) {
@@ -661,6 +702,7 @@ impl Content {
             file.set_permissions(perms)?;
         }
         // what is there (damaged, or a link: moved as a link, never followed) goes once the new folder is in its place
+        not_in_use()?;
         let damaged = staging.path().with_extension("old");
         let replaced = std::fs::symlink_metadata(root).is_ok();
         if replaced {

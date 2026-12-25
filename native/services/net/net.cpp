@@ -19,6 +19,9 @@
 //    then sends Kiln's queued frames; the GameClient is alive for the duration of the call.
 //  - Delivery in Pre of the client world (main thread); when no client-world step ran for a second (loading), the
 //    hook delivers itself.
+// The store for received messages (receive_store.h; docs/re/network.md "The store for received messages"): on a game client
+// the session is made with 8 MiB for them instead of the game's 1 MiB (receive_store_hook.cpp), and the first of the game's
+// lines about a refused message per world gets one warning with how long the main thread had not read (the receive hook).
 // Clients without Kiln (kiln_net.h, docs/re/network.md "Vanilla clients"):
 //  - Proof: a client sends KILN_NET_KNOCK frames while it loads and once more right before its Gameplay Ready.
 //  - Gate: a hook on the machine login holds an unproven peer's Gameplay Ready; the receive hook lets it go on.
@@ -57,6 +60,8 @@
 #include "health.h"
 #include "holds.h"
 #include "outbound.h"
+#include "receive_store.h"
+#include "receive_store_hook.h"
 #include "kiln_api.h"
 #include "lab.h"
 #include "game_functions/net.g.h"
@@ -296,6 +301,7 @@ knet::ClientQueue g_client_queue(kInboxFrames, kInboxBytes);  // the server conn
 std::deque<std::vector<uint8_t>> g_client_outbox;
 size_t g_client_outbox_bytes = 0;
 knet::ClientWatch g_client_watch;          // the game's receive step and the client world's Pres: when the server counts as gone
+knet::rstore::DropWatch g_drop_watch;      // the game's line about a refused message, and how long the receive step was away
 
 struct Counters {
     std::atomic<uint64_t> rx_frames{0}, rx_bytes{0}, tx_frames{0}, tx_bytes{0}, dropped{0}, send_failures{0}, drains{0},
@@ -1510,6 +1516,30 @@ void on_create_game_drop(const gf::net::createEntityReader::tap_templateMiss::Ev
     if (first) tell_missing(guid, entity);
 }
 
+// The longest Kiln step that ended on this thread within the last age_ms (the core's tickstats.host v4; none: 0).
+size_t slow_step(float age_ms, char* out, size_t cap, float* ms) {
+    static const KilnTickStatsHostApi* const table = [] {
+        const auto* t = static_cast<const KilnTickStatsHostApi*>(g_api->service(
+            KilnStr{KILN_TICKSTATS_HOST_SERVICE, std::strlen(KILN_TICKSTATS_HOST_SERVICE)}, 4u));
+        return t && t->header.size >= offsetof(KilnTickStatsHostApi, slow_within) + sizeof(t->slow_within) ? t : nullptr;
+    }();
+    return table && table->slow_within ? table->slow_within(age_ms, out, cap, ms) : 0;
+}
+
+// The game refused a received message since the last step: the one warning of this world (receive_store.h). The receive
+// hook's thread is the game's main thread, so the wait it saw and the Kiln steps noted here are that thread's.
+void store_drop_step(uint64_t now, uintptr_t gc) {
+    uint64_t held = 0, since = 0;
+    if (!g_drop_watch.step(now, gc, &held, &since)) return;
+    try {
+        char part[64];
+        float part_ms = 0;
+        const size_t n = held ? slow_step(static_cast<float>(now - since), part, sizeof part, &part_ms) : 0;
+        logf(KILN_LOG_WARN, "%s", knet::rstore::drop_warning(knet::rstore::store_size(), held, std::string_view(part, n), part_ms).c_str());
+    } catch (...) {  // a warning is not worth the client role
+    }
+}
+
 // ClientReceive's machine loop, at its first SessionRead call of a channel (net/ClientMachineRead; the pattern fixes the
 // registers): rdx the session, r8 the server machine's socket of channel rsi. Kiln's channel: Kiln reads what came since
 // its drain at the start of this call (the session thread queues while the loop works the voxel and ECS channels, most of
@@ -1530,7 +1560,9 @@ void on_client_take(gf::net::clientReceive::tap_machineRead::ModifyEvent& ev) {
 void on_client_receive_before(gf::net::clientReceive::BeforeEvent& ev) {
     if (g_client_faulted.load()) return;
     const auto gc = reinterpret_cast<uintptr_t>(ev.gameClient);
-    g_client_watch.receive(now_ms());
+    const uint64_t stepped = now_ms();
+    g_client_watch.receive(stepped);
+    store_drop_step(stepped, gc);
     uintptr_t session = 0, set = 0;
     const uintptr_t socket = knet::client_socket(gc, &session, &set);
     try {
@@ -1619,6 +1651,7 @@ void KILN_CALL on_world_event(const KilnWorldEvent* ev, void*) {
     }
     if (ev && ev->event == KILN_WORLD_STARTED && ev->kind == KILN_WORLD_SERVER) g_out.server_world_started();
     if (ev && ev->event == KILN_WORLD_STOPPING && ev->kind == KILN_WORLD_CLIENT) {
+        g_drop_watch.world_stopped();
         // The world is whole until every subscriber of this event ran, so a handler may still look at it. What came in this
         // last step is delivered here, then the connection's end: no Pre of this world follows.
         g_client_watch.world_stopped();
@@ -1636,6 +1669,11 @@ void KILN_CALL on_world_event(const KilnWorldEvent* ev, void*) {
 // dropped; channel 12 is still read and freed (the game never holds a Kiln frame), and nothing answers it.
 void KILN_CALL on_game_log(int32_t, KilnStr text, void*) {
     if (!text.ptr) return;
+    // A received message found no room (a client's line; said in the receive step, on the game's main thread).
+    if (g_side == 1 && knet::rstore::is_drop_line(std::string_view(text.ptr, text.len))) {
+        g_drop_watch.dropped();
+        return;
+    }
     // The game's own network trouble lines (health.h classify) go into the watch: the "net" section of tick-stats.jsonl and
     // the stall watchdog count them. Server role only (a client's game log has its own lines).
     if (g_server_role) {
@@ -2206,6 +2244,29 @@ bool receive_budget_wanted() {
     return true;
 }
 
+// config/network.json "receiveStore" (default true), or the environment's KILN_NET_RECEIVE_STORE=0: the switch of the
+// larger store for received messages (receive_store.h), for a player who wants the game's own back.
+bool receive_store_wanted() {
+    char env[8];
+    const DWORD n = GetEnvironmentVariableA("KILN_NET_RECEIVE_STORE", env, sizeof env);
+    if (n > 0 && n < sizeof env) return env[0] != '0';
+    try {
+        std::string dir = api_path(KILN_PATH_CONFIG);
+        if (dir.empty()) {
+            const std::string kiln = api_path(KILN_PATH_KILN);
+            if (kiln.empty()) return true;
+            dir = kiln + "\\config";
+        }
+        const std::filesystem::path p = std::filesystem::path(std::u8string(dir.begin(), dir.end())) / "network.json";
+        std::ifstream f(p);
+        if (!f) return true;
+        const auto j = nlohmann::json::parse(f, nullptr, false, true);
+        if (j.is_object() && j.contains("receiveStore") && j["receiveStore"].is_boolean()) return j["receiveStore"].get<bool>();
+    } catch (...) {
+    }
+    return true;
+}
+
 // The "net" section of the server world's tick-stats.jsonl line (kiln.internal.tickstats): the window since the last line.
 // Tick thread, once a minute.
 size_t KILN_CALL net_tick_section(char* out, size_t cap, void*) {
@@ -2564,6 +2625,9 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
         }
     }
     if (!g_server_role && !g_client_role) return KILN_ERR_UNAVAILABLE;
+    // Before the game's app makes its session (the entry point has not run yet): the store for received messages.
+    if (g_side == 1)
+        knet::rstore::install(g_api, g_owner, receive_store_wanted(), [](int level, const char* text) { logf(level, "%s", text); });
     if (g_world_api) {
         KilnHandle h = 0;
         g_api->subscribe_world(g_owner, &on_world_event, nullptr, &h);

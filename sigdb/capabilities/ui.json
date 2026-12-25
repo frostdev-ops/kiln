@@ -424,6 +424,28 @@
       "confidence": "checked",
       "note": "The managed host attaches Kiln.Ui's panel registry once. The client panel bridge requires owner retirement notifications and the provider checks the core owner table. Attachment copies only Kiln callbacks."
     },
+    "kiln.internal.ui.memory": {
+      "kind": "service",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.ui",
+      "class": 1,
+      "game": false,
+      "inputs": {
+        "capabilities": [
+          "kiln.ui"
+        ]
+      },
+      "evidence": [
+        "native/services/ui/ui.cpp#memory_video",
+        "native/services/ui/ui.cpp#kiln_plugin_main",
+        "native/services/ui/vk.cpp#vk_video_memory",
+        "native/core/src/api.cpp#api_service_managed_host"
+      ],
+      "confidence": "checked",
+      "note": "The card's memory this process holds and its budget (VK_EXT_memory_budget), for the managed host's memory line. A read of the physical device: no game hook, nothing drawn; unavailable until a device is made and where the driver reports no budget."
+    },
     "kiln.ui": {
       "kind": "service",
       "sides": [

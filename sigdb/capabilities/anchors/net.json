@@ -6,6 +6,9 @@
     "docs/re/network.md#the-receive-livelock-server-d6037fd6--27054986-also-f0d824be-2026-12-01-static-log": [
       "## The receive livelock"
     ],
+    "docs/re/network.md#the-store-for-received-messages-client-26430625-to-27410447-static-log": [
+      "## The store for received"
+    ],
     "managed/services/Kiln.Network/Admission.cs#NetAdmission": [
       "internal interface IGate"
     ],
@@ -195,6 +198,25 @@
     "native/services/net/net.cpp#t_kick": [
       "KilnResult KILN_CALL t_kick",
       "const uintptr_t gs = g_gs.load();\nconst bool ok = send_login_failure(gs, peer, static_cast<uint8_t>(reason > 5 ? 5 : reason));"
+    ],
+    "native/services/net/receive_store.h#kGameSize": [
+      "inline constexpr uint64_t kGameSize"
+    ],
+    "native/services/net/receive_store.h#kParentHeap": [
+      "inline constexpr char"
+    ],
+    "native/services/net/receive_store.h#plan": [
+      "inline Plan plan(const"
+    ],
+    "native/services/net/receive_store_hook.cpp#install": [
+      "if (!g_hook.install("
+    ],
+    "native/services/net/receive_store_hook.cpp#make_session": [
+      "void* make_session(void",
+      "if (grow) std::memcpy(field, &p.size"
+    ],
+    "native/services/net/receive_store_hook.cpp#read_heap": [
+      "// The parent heap's"
     ],
     "native/services/net/session_io.cpp#drain_messages": [
       "int drain_messages(const"

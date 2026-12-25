@@ -60,6 +60,10 @@ restart. Stretched or repeated terrain textures have also been seen with the rin
 - **Refusal.** A failed or short write, a failed read-back or a mismatch is logged with the reason. The blob is then
   refused (`KILN_ERR_UNAVAILABLE`, which reaches C# as `KilnUnavailableException` naming `assets.content`) and is never
   listed. Kiln never reuses that offset. Registrations made before queue creation still depend on queue admission.
+- **The only copy (33.35).** With the content file in use, Kiln keeps no copy of a blob in memory once it has written it
+  and read it back. `blob_read` and a sound's hash check read the bytes back from the file, so a `blob_read` of a blob
+  Kiln serves is a read of the drive. A read the drive refuses is an error to that caller (`KILN_ERR_INTERNAL`), with a
+  line in kiln.log.
 - **Admission.** Kiln needs working content hooks and the game's `CloseHandle` import to track the lifetime of the
   queue. If either is missing or the file cannot be prepared, the earlier automatic rules apply.
   The disk capability stays pending until the game accepts its queue with one unbuffered overlapped reader opened

@@ -269,7 +269,7 @@
         "native/services/vfx/shaders/test/test_model_particle.py"
       ],
       "confidence": "guess",
-      "note": "Static evidence from the vanilla DrawModel module on client 27234833 and CPU tests only. The client registers a sprite at boot when a rigid model is unavailable. A model learned through kiln.internal.model_ref while a world runs draws from the next start."
+      "note": "Static evidence from the vanilla DrawModel module on client 27234833 and CPU tests only. The client registers a sprite at boot when a rigid model is unavailable. A mod's own model named by its files draws from the first start (read from the files; not seen in a game); a model learned through kiln.internal.model_ref while a world runs draws from the next start."
     },
     "vfx.move": {
       "kind": "sigdb-feature",

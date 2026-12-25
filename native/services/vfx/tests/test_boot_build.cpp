@@ -16,6 +16,7 @@
 #include <type_traits>
 #include "services/kiln_assets.h"
 #include "services/kiln_assets_vfx.h"
+#include "../../assets/kiln_assets_internal.h"
 #define KV_I(...) ((void)0)
 #define KV_W(...) ((void)0)
 #define KV_E(...) ((void)0)
@@ -25,7 +26,11 @@ static const char* fingerprint = "ok";
 static void set_status(const char*, const std::string&, const kvb::CookResult*) {}
 static void refuse_required(bool, bool, const std::string&) { ++refusals; }
 void build_forget();
-namespace kvx::mp { void forget() { ++mp_forgets; } }
+namespace kvx::mp {
+void forget() { ++mp_forgets; }
+static std::vector<std::string> served_effects;  // the effects serve() hands on to the check for missing models
+static void served(const std::string&, const std::string& what, const kvb::Guid&, const kvb::Bytes&) { served_effects.push_back(what); }
+}
 // boot.cpp tells the effect texture pool what it served (texture_pool_hook.h): a taken-back build must clear it
 static unsigned pool_clears = 0;
 namespace texpool { struct None {}; static void set_mods(const std::vector<None>& textures) { pool_clears += textures.empty(); } }
@@ -45,6 +50,13 @@ static KilnResult KILN_CALL put(KilnOwner o, const KilnAssetKey* k, const void*,
 }
 static KilnResult KILN_CALL blob(KilnOwner o, const KilnContentHash*, const void*, size_t) { blobs.insert(o); return KILN_OK; }
 static kvb::Bytes payload{1, 2, 3};
+// kiln.internal.assets, as far as serving asks it: whose effect each served blob is
+static std::vector<std::string> accounted;
+static void KILN_CALL blob_for(KilnOwner, KilnStr mod, const KilnContentHash*) { accounted.emplace_back(mod.ptr, mod.len); }
+static KilnAssetsInternalApi inside{};
+static const void* KILN_CALL service(KilnStr name, uint32_t) {
+    return std::string(name.ptr, name.len) == KILN_ASSETS_INTERNAL_SERVICE ? &inside : nullptr;
+}
 static KilnResult KILN_CALL read(const KilnContentHash*, void* out, size_t, size_t* n) { std::memcpy(out, payload.data(), payload.size()); *n = payload.size(); return KILN_OK; }
 static void KILN_CALL revert(KilnOwner o) { resources.erase(o); blobs.erase(o); }
 static KilnOwner KILN_CALL owner(KilnStr) { return 2; }
@@ -83,9 +95,11 @@ int main() {
     KilnApi api{}; api.owner_create = owner; api.post = post; api.subscribe_tick = subscribe;
     KilnAssetsApi assets{}; assets.resource_put = put; assets.resource_remove = remove;
     assets.blob_override = blob; assets.blob_read = read; assets.revert_owner = revert;
+    inside.header = {sizeof(KilnAssetsInternalApi), KILN_ASSETS_INTERNAL_VERSION}; inside.blob_for = blob_for; api.service = service;
     g_api = &api; g_assets = &assets; g_self = 1;
     kvb::CookResult r;
     kvb::ServedBlob b; b.data = payload; b.hash = kvb::content_hash(payload.data(), payload.size()); r.blobs.push_back(b);
+    b.mod = "required-vfx"; r.blobs.push_back(b);
     kvb::ServedResource res; res.type = kvb::kTypeVfx; res.data = payload; res.mod = "required-vfx"; r.resources.push_back(res);
     kiln::boot::Input required; required.required.insert("reskin");
     fail_type = kvb::kTypeVfx;
@@ -93,6 +107,8 @@ int main() {
     std::vector<BuildFailure> serving_failures;
     check(serve(r, nullptr, &serving_failures) && serving_failures.size() == 1 &&
           serving_failures.front().mod == "required-vfx", "ordinary serving retains the originating mod for its required prepare");
+    check(kvx::mp::served_effects.empty(), "an effect kiln.assets refused is not looked at again");
+    check(accounted == std::vector<std::string>(2, "required-vfx"), "each serve counts the mod's blob for it, and Kiln's own for none");
     build_serve(r, &required);
     check(refusals == 1, "failed serving reaches the required-participant refusal check");
     check(resources.empty() && blobs.empty(), "failed serving rolls back before returning");
@@ -111,14 +127,17 @@ int main() {
     build_forget();
     fail_type = 0;
     for (int round = 0; round < 3; ++round) {
+        kvx::mp::served_effects.clear();
         check(serve(r), "retry serves its resources");
+        check(kvx::mp::served_effects.size() == 1, "each effect kiln.assets took goes to the check for missing models");
         subscribe_reskins(&api, 1);
         g_material_records[{"reskin", "m"}] = {};
+        g_file_records.put("texture", {});
         g_reskin_watch.store(true); g_late_done.store(false); g_off.store(true);
         const unsigned forgets_before = mp_forgets;
         build_forget();
         check(mp_forgets == forgets_before + 1, "rollback clears queued model-particle keys");
-        check(resources.empty() && blobs.empty() && g_reskins.empty() && g_material_records.empty(), "rollback clears reskins and material records");
+        check(resources.empty() && blobs.empty() && g_reskins.empty() && g_material_records.empty() && g_file_records.by_key.empty(), "rollback clears reskins, material and file records");
         check(!g_reskin_watch && g_late_done && !g_off, "rollback clears late and owner-watch flags");
     }
     check(subscriptions == 1, "reprepare registers only one lifetime reskin tick");

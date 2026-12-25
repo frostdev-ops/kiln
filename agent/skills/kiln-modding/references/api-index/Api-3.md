@@ -398,3 +398,6 @@ enum: Unavailable, Success, Rejected, Pending, UnauthorizedOrigin, EffectViolati
 - `Readiness { get; } -> LibraryReadiness` — AcceptedPending transfers ownership.
 - `Reason { get; } -> string` — Human-readable explanation of the registration status.
 - `Status { get; } -> LibraryStatus` — Current registration status or the original reason a request was refused.
+
+## LibrarySubscriptionState `0.2.64` — Lifecycle of a listener registration, including pending installation and retirement.
+enum: Unavailable, AcceptedPending, Ready, Closing, Disabled, Stale

@@ -6074,12 +6074,13 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_model_ref::KilnModelRefStatus, resolves) == 24);
     assert!(core::mem::offset_of!(crate::services::kiln_model_ref::KilnModelRefStatus, hits) == 32);
     assert!(core::mem::offset_of!(crate::services::kiln_model_ref::KilnModelRefStatus, detail) == 40);
-    assert!(core::mem::size_of::<crate::services::kiln_model_ref::KilnModelRefApi>() == 32);
+    assert!(core::mem::size_of::<crate::services::kiln_model_ref::KilnModelRefApi>() == 40);
     assert!(core::mem::align_of::<crate::services::kiln_model_ref::KilnModelRefApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_model_ref::KilnModelRefApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_model_ref::KilnModelRefApi, resolve) == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_model_ref::KilnModelRefApi, generation) == 16);
     assert!(core::mem::offset_of!(crate::services::kiln_model_ref::KilnModelRefApi, status) == 24);
+    assert!(core::mem::offset_of!(crate::services::kiln_model_ref::KilnModelRefApi, describe) == 32);
     assert!(core::mem::size_of::<crate::services::kiln_native_image::KilnNativeImageUse>() == 24);
     assert!(core::mem::align_of::<crate::services::kiln_native_image::KilnNativeImageUse>() == 4);
     assert!(core::mem::offset_of!(crate::services::kiln_native_image::KilnNativeImageUse, size) == 0);
