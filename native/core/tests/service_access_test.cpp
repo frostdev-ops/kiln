@@ -114,7 +114,7 @@ const KilnTickStatsInternalApi internal_own{{sizeof(KilnTickStatsInternalApi), K
                                            nullptr};
 const KilnTickStatsInternalApi* tickstats_internal_table() { return &internal_own; }
 const KilnTickStatsHostApi host_own{{sizeof(KilnTickStatsHostApi), KILN_TICKSTATS_HOST_VERSION}, nullptr, nullptr, nullptr,
-                                    nullptr, nullptr, nullptr, nullptr};
+                                    nullptr, nullptr, nullptr, nullptr, nullptr};
 const KilnTickStatsHostApi* tickstats_host_table() { return &host_own; }
 const KilnTickPostInternalApi post_own{{sizeof(KilnTickPostInternalApi), KILN_TICK_POST_INTERNAL_VERSION}, nullptr};
 const KilnTickPostInternalApi* tick_post_internal_table() { return &post_own; }
