@@ -30,6 +30,7 @@
 #include "sigdb.h"
 #include "config.h"
 #include "compat.h"
+#include "core_version.h"
 #include "tick.h"
 #include "worldinfo.h"
 #include "services/kiln_caps.h"
