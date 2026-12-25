@@ -15,7 +15,8 @@ namespace Kiln;
 /// The game is about to give a receiver a drop with no interaction offer that it is standing on. Drops with an offer are
 /// <see cref="LootEvent"/>, also when the game collects them by itself (the player's auto-collect option or the area-loot
 /// key; <see cref="LootEvent.GameCollected"/>): tree and rock drops come that way, and never post this event. Posted on
-/// the tick thread in Pre, one or two steps after the game first tried: until the answer the item stays on the ground. <see cref="CancelableEvent.Cancel"/> refuses it for this
+/// the tick thread in Pre, one or two steps after the game first tried: until the answer the item stays on the ground.
+/// <see cref="CancelableEvent.Cancel"/> refuses it for this
 /// exposure: the item stays, the receiver gets nothing, and the game's later attempts are refused without asking again
 /// until the receiver leaves the item's range and comes back, the item or its amount changes, or a mod calls
 /// <see cref="Decisions.ReevaluatePickup"/>. Not canceling lets the game's next attempt run, once, within two steps of
