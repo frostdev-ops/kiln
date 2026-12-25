@@ -7,6 +7,7 @@ of them has anything to look for outside, nor in the folders of the release that
 
 It sees /usr, /etc and /opt of this machine, read-only; of the step its sources and what it depends on, read-only; and it writes only into the folder that
 holds both the store's parts and the step's own files (one mount for both: the lab links files from one to the other), the step's outputs and its report.
+Without Docker's --init: that program would have to go into /sbin, which is this machine's.
 It ends with the command's exit code, and with 3 when Docker could not start it. Nothing in the container outlives this program, however it ends."""
 import importlib.util
 import json
@@ -51,7 +52,7 @@ def mounts(env, cwd):
 def command(words, image, name, env, cwd, parent=()):
     """`docker run` for these words."""
     ram = env.get("PIPE_RAM_GB")
-    cmd = ["docker", "run", "--rm", "--interactive", "--init", "--pull", "never", "--name", name, "--label", f"kiln.run={env.get('PIPE_MARK', '').rpartition('-')[0]}",
+    cmd = ["docker", "run", "--rm", "--interactive", "--pull", "never", "--name", name, "--label", f"kiln.run={env.get('PIPE_MARK', '').rpartition('-')[0]}",
            "--network", "none", "--hostname", "lab", "--log-driver", "none", "--ulimit", "nofile=65536:65536", *parent, *(["--memory", f"{ram}g"] if ram else []),
            "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--user", f"{os.getuid()}:{os.getgid()}", "--workdir", cwd,
            "--shm-size", "2g", "--tmpfs", "/tmp:exec,mode=1777"]   # Wine keeps what its programs share in /dev/shm: with Docker's own 64 MB the game dies
