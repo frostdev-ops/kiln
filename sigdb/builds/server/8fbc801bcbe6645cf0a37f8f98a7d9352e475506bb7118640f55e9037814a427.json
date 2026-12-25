@@ -44,9 +44,9 @@
     }
   },
   "declared": {
-    "symbols": 1560,
-    "constants": 1590,
-    "features": 357
+    "symbols": 1565,
+    "constants": 1592,
+    "features": 359
   },
   "features": {
     "abilities.attributes": true,
@@ -312,8 +312,10 @@
     "rules.flight_ranged": true,
     "rules.fly": true,
     "rules.glide": true,
+    "rules.glide_dive": true,
     "rules.glide_steer": true,
     "rules.glide_stick": true,
+    "rules.glide_turn": true,
     "rules.glide_view": true,
     "rules.landing": true,
     "rules.landing_roll": true,
@@ -1124,12 +1126,15 @@
     "rules/FlightPoseState": "0x1dadcf",
     "rules/FlightRangedGate": "0x210e31",
     "rules/FlyGate": "0xcb2ae",
+    "rules/GlideDiveArm": "0xcf2dd",
+    "rules/GlideDiveEntityId": "0x65f510",
     "rules/GlideGravity": "0xa22e3",
     "rules/GlideStamina": "0xded2a",
     "rules/GlideSteer": "0x82831",
     "rules/GlideSteerEntityId": "0x65f510",
     "rules/GlideSteerInput": "0x824e6",
     "rules/GlideStep": "0x1d5510",
+    "rules/GlideTurnStep": "0x827de",
     "rules/GliderAllowed": "0xc93e5",
     "rules/InputStickRead": "0xcf279",
     "rules/InventoryPay": "0x19d040",
@@ -2577,6 +2582,7 @@
     "rules/glide.hits": "0x1d8",
     "rules/glide.velocity": "0x158",
     "rules/glide.xform": "0x20",
+    "rules/glide_dive.motion": "0x58",
     "rules/glider.pitch_speed": "0x4d8",
     "rules/glider.roll_speed": "0x4dc",
     "rules/glider.yaw_speed": "0x4d4",
@@ -2592,6 +2598,7 @@
     "rules/loco.dynloco": "0x90",
     "rules/loco.player_input": "0x50",
     "rules/loco.state": "0x59",
+    "rules/motion.glide_dive_ready": "0xe0",
     "rules/ranged.dynloco": "0x20",
     "rules/resolve.collider": "0xc0",
     "rules/resolve.dynloco": "0x90",
@@ -6595,6 +6602,26 @@
       },
       "features": {
         "rules.base_count": "static"
+      }
+    },
+    "rules-glide-input": {
+      "level": "static",
+      "date": "2026-12-25",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@rules/GlideDive.ctx": "static",
+        "@rules/GlideDive.flag": "static",
+        "rules/GlideDiveArm": "static",
+        "rules/GlideDiveEntityId": "static",
+        "rules/GlideTurnStep": "static"
+      },
+      "constants": {
+        "rules/glide_dive.motion": "static",
+        "rules/motion.glide_dive_ready": "static"
+      },
+      "features": {
+        "rules.glide_dive": "static",
+        "rules.glide_turn": "static"
       }
     },
     "rules-roll": {
