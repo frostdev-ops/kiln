@@ -3480,11 +3480,12 @@ void pad_locks(int which) {
     auto set = m ? reinterpret_cast<void(WINAPI*)(WORD)>(GetProcAddress(m, "KilnFakeXInputSet")) : nullptr;
     auto plug = m ? reinterpret_cast<void(WINAPI*)(LONG)>(GetProcAddress(m, "KilnFakeXInputConnected")) : nullptr;
     auto second = m ? reinterpret_cast<void(WINAPI*)(LONG)>(GetProcAddress(m, "KilnFakeXInputSecond")) : nullptr;
+    auto polls = m ? reinterpret_cast<LONG(WINAPI*)()>(GetProcAddress(m, "KilnFakeXInputPolls")) : nullptr;
     const auto ex = m ? reinterpret_cast<XPollFn>(GetProcAddress(m, MAKEINTRESOURCEA(100))) : nullptr;
-    check(set && plug && second && ex, "locks: this exe's xinput1_4.dll is the test's");
-    if (!set || !plug || !second || !ex) return;
+    check(set && plug && second && polls && ex, "locks: this exe's xinput1_4.dll is the test's");
+    if (!set || !plug || !second || !polls || !ex) return;
     std::thread([which] {
-        Sleep(10000);
+        Sleep(30000);  // (a full runner is slow; a run that works takes under a second)
         std::printf("FAIL locks %d: a poll and a mod's press handler wait for each other\n", which);
         std::fflush(stdout);
         TerminateProcess(GetCurrentProcess(), 1);
@@ -3512,14 +3513,17 @@ void pad_locks(int which) {
         // controller 0's press: the mod polls controller 1, while controller 1's press waits for that same mod
         second(0), poll(1);
         set(kA), second(kB);
+        LONG before = 0;
         mod.then = [&] {
             inside.set();
             go.wait();
+            while (polls() == before) Sleep(1);  // the other poll has read controller 1
             Sleep(200);
             seen = poll(1);
         };
         other = std::thread([&] { first = poll(0); });
         inside.wait();
+        before = polls();
         go.set();
         const int late = poll(1);
         other.join();
@@ -3606,6 +3610,28 @@ void pad_locks(int which) {
         other.join();
         check(seen == 0 && took() == Lines{a_down, a_up}, "locks: back meanwhile: A waits (0x%x), and was let go once", seen);
         check(poll(0) == kA && took() == Lines{a_down} && state(0).connected, "locks: then it is a press again");
+    } else if (which == 6) {
+        // Kiln's menu opens and closes while the mod is busy with B: A, held since before, was the game's until then
+        set(kA), poll(0), took();
+        set(kA | kB);
+        mod.then = [&] {
+            inside.set();
+            go.wait();
+        };
+        other = std::thread([&] { first = poll(0); });
+        inside.wait();
+        const int play = poll(0);
+        kui::g_menu_open = true;
+        const int menu = poll(0);
+        kui::g_menu_open = false;
+        seen = poll(0);
+        go.set();
+        other.join();
+        check(play == kA && menu == 0, "locks: A is the game's in play, nothing is in Kiln's menu (0x%x, 0x%x)", play, menu);
+        check(seen == 0, "locks: A, held since Kiln's menu had the input, stays hidden (0x%x)", seen);
+        check(first == 0 && poll(0) == 0 && took() == Lines{b_down}, "locks: also once the mod is done (0x%x)", first);
+        set(0), poll(0), set(kA);
+        check(poll(0) == kA, "locks: and the next press of A is the game's");
     } else {
         // the mod polls its controller itself, then another thread polls before the handler returns
         set(kA);

@@ -30,7 +30,6 @@ struct Ev {
 };
 // A poll that did not get a busy controller (no value).
 bool busy(const std::optional<uint32_t>& kept) { return !kept; }
-[[maybe_unused]] bool busy(uint32_t) { return false; }
 }  // namespace
 
 int main() {
@@ -136,7 +135,7 @@ int main() {
     // A mod's handler runs while the controller is held, and may itself wait for a thread that polls: nobody waits for it
     // for good. A hang ends the test with a FAIL.
     std::thread([] {
-        std::this_thread::sleep_for(std::chrono::seconds(10));
+        std::this_thread::sleep_for(std::chrono::seconds(30));  // (a full runner is slow)
         std::puts("FAIL a poll and a mod's press handler wait for each other");
         std::fflush(stdout);
         std::_Exit(1);
@@ -202,6 +201,29 @@ int main() {
         first.join();
         second.join();
         check(nested_busy && second_downs == 1, "busy controller: two controllers, neither thread waits for good");
+    }
+
+    std::puts("busy controller fixture: a handler that is only slow (30 ms)");
+    std::fflush(stdout);
+    {
+        // The poll waits for it and brings its own state, as with a short handler: no tap is lost and none is late.
+        // (Ten tries: on a full runner the 30 ms can become more than the wait.)
+        bool waited = false;
+        for (int i = 0; i < 10 && !waited; ++i) {
+            Controllers pads;
+            std::promise<void> inside;
+            std::thread other([&] {
+                pads.step(0, 0x1000, [&](uint32_t, bool, uint32_t) {
+                    inside.set_value();
+                    std::this_thread::sleep_for(std::chrono::milliseconds(30));
+                    return true;
+                });
+            });
+            inside.get_future().wait();
+            waited = pads.step(0, 0x1000, [](uint32_t, bool, uint32_t) { return false; }) == 0x1000u;
+            other.join();
+        }
+        check(waited, "busy controller: a handler that is only slow is waited for");
     }
 
     // B closes Kiln's menu while held: the game never sees that B go down after the menu closed
