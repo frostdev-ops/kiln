@@ -1,0 +1,17 @@
+# The scripts of the runtime's steps (pipeline/steps.toml, [target.runtime]).
+schema = 1
+
+[check.runtime-tests]
+discover = "pipeline/run/tests/test_*.py"
+run      = "pipeline/run/runtime-tests.sh {name}"
+src      = ["pipeline/run/tests/**", "pipeline/run/fetch.py", "pipeline/run/unpack.py", "tools/pipe/tests/__main__.py"]
+needs    = ["git"]
+cores    = 1
+ram_gb   = 1
+tier     = "merge"
+class    = "pure"
+limit_s  = 60
+est_s    = 3
+owner    = "pipeline"
+protects = "that nothing gets from the network into a build but what the lock files name"
+why      = "the runtime's step scripts: {name}"
