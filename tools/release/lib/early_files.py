@@ -8,14 +8,17 @@ On the machine that builds; lib/early-files.sh calls these, EARLY is <work>/earl
   folder EARLY COMMIT OUT STAGE...       the finished folder: copies what no stage gave before, then lists all of it. STAGE...: all names, the
                                          last one is the folder's own; one that never came (a build without samples) gets an empty list
   also EARLY NAME COMMIT DIR SUFFIX      lists the files of a folder beside the release where they lie (the symbols, the API's XML files)
-On the PC that started the build; lib/remote-early.sh calls it:
+On the PC that started the build; lib/remote-early.sh calls these:
   pull CONFIG.json                       fetches what is listed until the folder is whole. Exit 0: it is; 3: it gave up, and says why
+  rsync CONFIG.json ARG...               one transfer, slowly while the owner plays: for a folder that could not come early
+On both, for lib/pipe_checks.py: same(LIST, FOLDER), whether the checks beside the build looked at the files of this folder.
 
 Each has two lists: EARLY/files/NAME.json for the PC, with the files' times, and for a stage then EARLY/lists/STAGE.json, as tools/pipe reads
 it (tools/pipe/stages.py). A list is written under another name and renamed when its files are there; a file does not change after that, not
 even its time. On the PC a file has its name only when its hash is the listed one: until then it lies in another folder, CONFIG's "arriving",
 where a transfer that was cut goes on."""
 import concurrent.futures
+import ctypes
 import fcntl
 import hashlib
 import json
@@ -63,21 +66,37 @@ def write_list(path, d):
     write(path, json.dumps({"schema": SCHEMA, **d}, ensure_ascii=False).encode())
 
 
+def links_in(root):
+    """Links to folders too: os.walk names those among the folders, and does not go into them."""
+    return [os.path.join(d, n) for d, dirs, names in os.walk(root) for n in (*dirs, *names) if os.path.islink(os.path.join(d, n))]
+
+
 def files_of(root, suffix=""):
     """{path in root: its stat}"""
-    out = {}
-    for d, _, names in os.walk(root):
-        for n in names:
-            full = os.path.join(d, n)
-            if os.path.islink(full):
-                raise Trouble(f"{full} is a link")
-            if n.endswith(suffix):
-                out[os.path.relpath(full, root)] = os.stat(full)
-    return out
+    for full in links_in(root):
+        raise Trouble(f"{full} is a link")
+    return {os.path.relpath(os.path.join(d, n), root): os.stat(os.path.join(d, n)) for d, _, names in os.walk(root) for n in names if n.endswith(suffix)}
 
 
 def mode_of(st):
     return "755" if st.st_mode & 0o100 else "644"
+
+
+def same(listed, folder):
+    """Trouble if the finished folder is not, byte for byte, what the last list says: then the checks beside the build looked at other files
+    than the ones that are published."""
+    try:
+        with open(listed, encoding="utf-8") as f:
+            want = {p: (mode, sha) for p, mode, sha in json.load(f)["inputs"]["release"]}
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        raise Trouble(f"{listed} cannot be read: {e}") from None
+    there = files_of(folder)
+    for p in sorted(set(there) ^ set(want)):
+        raise Trouble(f"{p} is " + ("in the folder, and no check beside the build looked at it" if p in there else "not in the folder, and was checked"))
+    with concurrent.futures.ThreadPoolExecutor(4) as pool:
+        for p, sha in zip(there, pool.map(lambda p: sha_of(f"{folder}/{p}"), there)):
+            if (mode_of(there[p]), sha) != want[p]:
+                raise Trouble(f"{p} in the folder is another file than the one that was checked")
 
 
 # ---------------------------------------------------------------- on the machine that builds
@@ -205,7 +224,7 @@ class Pull:
             return False
 
     def rsync(self, *args, names=None):
-        """One transfer. It starts again with the other limit when a game begins or ends: what is there already stays."""
+        """One transfer. It ends as Lost or Trouble if it does not work. It starts again with the other limit when a game begins or ends: what is there already stays."""
         while True:
             slow = self.playing()
             limit = [f"--bwlimit={self.c['game_kbps']}"] if slow else []
@@ -352,6 +371,9 @@ class Pull:
                     raise Trouble("a transfer of an earlier run still writes here") from None
                 time.sleep(1)
         os.makedirs(self.c["to"], exist_ok=True)
+        for root in (self.c["to"], self.c["arriving"], *self.c["also"].values()):
+            for link in links_in(root):   # an earlier copy of the whole folder may have brought one: nothing is written through it
+                os.unlink(link)
         for root in (self.c["to"], *self.c["also"].values()):   # what an earlier run fetched
             for p in files_of(root) if os.path.isdir(root) else ():
                 self.have.setdefault(sha_of(f"{root}/{p}"), f"{root}/{p}")
@@ -372,6 +394,31 @@ class Pull:
         shutil.rmtree(self.c["arriving"], ignore_errors=True)
 
 
+def end_with_caller():
+    """remote-build.sh may be killed without a word: nobody would ever say that the build has ended."""
+    PR_SET_PDEATHSIG = 1
+    caller = os.getppid()
+    ctypes.CDLL(None).prctl(PR_SET_PDEATHSIG, signal.SIGTERM)
+    if os.getppid() != caller:
+        sys.exit(143)
+
+
+def one_transfer(config, args):
+    with open(config, encoding="utf-8") as f:
+        c = json.load(f)
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
+    end_with_caller()
+    try:
+        Pull(c, lambda text: print(f"remote-build: {text}", flush=True)).rsync(*args)
+    except Trouble as e:
+        print(e, file=sys.stderr)
+        return 23
+    except Lost as e:
+        print(e, file=sys.stderr)
+        return 12
+    return 0
+
+
 def pull(config):
     with open(config, encoding="utf-8") as f:
         c = json.load(f)
@@ -380,6 +427,7 @@ def pull(config):
     def say(text):
         print(f"early files ({time.monotonic() - t0:.0f} s): {text}", flush=True)
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))   # so that the transfer that runs is ended too
+    end_with_caller()
     try:
         Pull(c, say).run()
     except (Trouble, OSError) as e:
@@ -400,6 +448,8 @@ if __name__ == "__main__":
             also(*rest)
         elif command == "pull" and len(rest) == 1:
             sys.exit(pull(rest[0]))
+        elif command == "rsync" and len(rest) >= 3:
+            sys.exit(one_transfer(rest[0], rest[1:]))
         else:
             sys.exit(__doc__)
     except (Trouble, OSError) as e:

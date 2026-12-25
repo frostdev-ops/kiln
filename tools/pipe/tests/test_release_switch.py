@@ -453,8 +453,8 @@ class TheSwitch(MadeUp):
             early_stage folder
             """
 
-    # what happens until the check of the samples has ended
-    ENDED = """for ((i = 0; i < 600; i++)); do grep -qs '"ev": "end".*check-samples' $work/pipe/runs/*/journal.jsonl && break; sleep 0.1; done"""
+    # what happens until the check of the samples has ended; a red one is tried again when the build is over
+    ENDED = """for ((i = 0; i < 300; i++)); do grep -qsE '"ev": "(end|again)".*check-samples' $work/pipe/runs/*/journal.jsonl && break; sleep 0.1; done"""
 
     def two(self, script="true"):
         stages_ = "".join(f"[stage.{s}]\nwhy = 'x'\n" for s in WhileItIsBuilt.STAGES)
@@ -493,7 +493,7 @@ class TheSwitch(MadeUp):
         engine = "$(sed -n 's/.*\"ev\": \"begin\".*\"pid\": \\([0-9]*\\).*/\\1/p' $work/pipe/runs/*/journal.jsonl | tail -1)"
         for what, then, words in (("nothing is given out any more", "echo 'sdk: no space' >$early_dir/failed", ""),
                                   ("the engine is gone", f"kill -9 {engine}", "ended with 137"),
-                                  ("a file changes that was given out", "echo x >>$early_dir/release/samples/a.zip", "ended with 3")):
+                                  ("a file changes that was given out", "echo x >>$early_dir/release/samples/a.zip", "gave no answer: pipe_checks.py: INFRA")):
             with self.subTest(what):
                 self.afresh()
                 lines, log = self.go(self.two(), self.early(self.ENDED + "\n" + then), "checks files")

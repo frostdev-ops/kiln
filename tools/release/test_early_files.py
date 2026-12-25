@@ -3,6 +3,7 @@
 """The files of a release that come early (lib/early_files.py, lib/early-files.sh): what the machine that builds gives out, and how the PC
 takes it. The machine is a folder here, SSH a script that can be cut; rsync is the real one. No network.
 Run: python3 -I tools/release/test_early_files.py"""
+import contextlib
 import hashlib
 import json
 import os
@@ -17,6 +18,9 @@ import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LIB = f"{HERE}/lib"
+sys.path.insert(0, LIB)
+import early_files  # noqa: E402
+
 COMMIT, V = "a" * 40, "1.2.3-dev.4"
 STAGES = "export cli runtime launcher-linux launcher-linux-final launcher-windows sdk samples folder".split()
 L = f"kiln-launcher_{V}"
@@ -172,6 +176,45 @@ class GivenOut(Build):
         self.assertRegex(said, r"^early files: launcher-linux: .*No such file.*\. Files and checks wait for the finished folder now\n$")
         self.assertEqual([], os.listdir(f"{self.work}/early/lists"), "a stage was still given out after the trouble")
 
+    def test_a_full_disk_never_ends_the_release(self):
+        """Not even the reason can be written down. The copies go, they take 2 GB."""
+        said = self.sh("early_begin; early_stage cli; printf() { return 1; }; python3() { echo 'No space left on device'; return 1; }; "
+                       "early_stage runtime; early_stage samples; early_failed")
+        self.assertEqual("early files: runtime: No space left on device. Files and checks wait for the finished folder now\n", said)
+        self.assertEqual({"lists", "files", "failed"}, set(os.listdir(f"{self.work}/early")))
+        self.assertEqual(["cli.json"], os.listdir(f"{self.work}/early/lists"))
+        said = self.sh("mkdir() { echo 'mkdir: No space left on device' >&2; return 1; }; early_begin; early_stage cli; early_failed")
+        self.assertEqual("early files: mkdir: No space left on device. Files and checks wait for the finished folder now\n", said)
+
+    def test_a_link_to_a_folder_is_no_file_of_a_release(self):
+        self.assemble()
+        os.symlink("/tmp", f"{self.out}/sdk/more")
+        self.assertIn("sdk/more is a link", self.sh("early_begin; for s in " + " ".join(STAGES) + "; do early_stage $s; done"))
+
+    def test_the_folder_that_was_checked(self):
+        """What lib/pipe_checks.py asks before the lines of a run beside the build count."""
+        self.whole()
+        listed = f"{self.work}/early/lists/folder.json"
+        early_files.same(listed, self.out)
+        name = f"runtime/kiln-runtime-{V}.zip"
+        st = os.stat(f"{self.out}/{name}")
+        with open(f"{self.out}/{name}", "rb") as f:
+            as_it_was = f.read()
+        for words, change, back in (
+                (f"{name} in the folder is another file than the one that was checked", lambda: put(f"{self.out}/{name}", as_it_was[::-1]), lambda: put(f"{self.out}/{name}", as_it_was)),
+                (f"{name} in the folder is another file", lambda: os.chmod(f"{self.out}/{name}", 0o755), lambda: os.chmod(f"{self.out}/{name}", 0o644)),
+                ("new.txt is in the folder, and no check beside the build looked at it", lambda: put(f"{self.out}/new.txt", b""), lambda: os.unlink(f"{self.out}/new.txt")),
+                (f"{name} is not in the folder, and was checked", lambda: os.unlink(f"{self.out}/{name}"), lambda: put(f"{self.out}/{name}", as_it_was)),
+                ("cannot be read", lambda: os.rename(listed, listed + "x"), lambda: os.rename(listed + "x", listed))):
+            with self.subTest(words):
+                change()
+                if os.path.exists(f"{self.out}/{name}"):
+                    os.utime(f"{self.out}/{name}", ns=(st.st_atime_ns, st.st_mtime_ns))   # its size and its time say nothing
+                with self.assertRaisesRegex(early_files.Trouble, re.escape(words)):
+                    early_files.same(listed, self.out)
+                back()
+                early_files.same(listed, self.out)
+
     def test_the_finished_folder_holds_another_file_than_the_one_given_out(self):
         for what, change in (("another file than the one that was given out", lambda: put(f"{self.out}/sdk/kiln", b"built again", 0o755)),
                              ("another file than the one that was given out", lambda: os.chmod(f"{self.out}/sdk/kiln", 0o644)),
@@ -263,6 +306,10 @@ if n == 0:
             self.assertLess(time.time(), end, self.log())
             time.sleep(0.02)
 
+    def big(self, megabytes=3):
+        """The runtime zip, as large and as random as needed for a transfer that lasts."""
+        put(self.at(GIVEN["runtime"][f"runtime/kiln-runtime-{V}.zip"]), os.urandom(megabytes << 20))
+
     def is_whole(self):
         self.assertEqual(tree(self.out), tree(self.c["to"]))
         asked = subprocess.run(["rsync", "-ani", "--delete", f"{self.out}/", f"{self.c['to']}/"], capture_output=True, text=True, check=True).stdout
@@ -294,10 +341,6 @@ class Fetched(Pc):
         self.assertEqual({"Kiln.Api/Kiln.Api.xml": (0o644, b"<doc/>")}, tree(f"{self.pc}/xml"))
         self.assertEqual(1700000001, os.stat(f"{self.pc}/symbols/core/kiln-core.pdb").st_mtime)
         self.assertFalse(os.path.exists(self.c["arriving"]))
-
-    def big(self, megabytes=3):
-        """The runtime zip, as large and as random as needed for a transfer that lasts."""
-        put(self.at(GIVEN["runtime"][f"runtime/kiln-runtime-{V}.zip"]), os.urandom(megabytes << 20))
 
     def test_a_cut_connection_goes_on_where_it_was(self):
         self.big()
@@ -413,6 +456,27 @@ class Fetched(Pc):
                 lists(**change)
                 self.assertIn("the list cli from the machine is no list of its files", self.ends(self.begin(), 3))
 
+    def test_a_list_that_is_cut_off(self):
+        self.whole()
+        at = f"{self.work}/early/files/folder.json"
+        with open(at, "rb") as f:
+            text = f.read()
+        put(at, text[:len(text) // 2])
+        self.assertIn("the list folder from the machine is no list of its files", self.ends(self.begin(), 3))
+
+    def test_nothing_is_written_through_a_link(self):
+        """A copy of the whole folder brings links as they are, and --resume goes on in it."""
+        self.whole()
+        os.makedirs(f"{self.d}/elsewhere")
+        for to in (self.c["to"], self.c["also"]["symbols"], self.c["arriving"]):
+            os.makedirs(to)
+        os.symlink(f"{self.d}/elsewhere", f"{self.c['to']}/linux")
+        os.symlink(f"{self.d}/elsewhere", f"{self.c['also']['symbols']}/core")
+        os.symlink(f"{self.d}/elsewhere", f"{self.c['arriving']}/runtime")
+        self.ends(self.begin(), 0)
+        self.assertEqual([], os.listdir(f"{self.d}/elsewhere"))
+        self.is_whole()
+
     def test_a_list_of_another_commit(self):
         self.whole()
         self.assertIn(f"is of another commit than {'b' * 40}", self.ends(self.begin(commit="b" * 40), 3))
@@ -470,36 +534,49 @@ exec {self.d}/bin/ssh "$@"
         put(f"{self.repo}/pipeline/steps.toml", "\n".join(text).encode())
         subprocess.run(["bash", "-c", "git init -q; git add -A; git -c user.name=t -c user.email=t@example.invalid commit -qm x"], cwd=self.repo, check=True)
 
-    def remote_build(self, before_end="", **more):
+    PLAYS = "sleep() { command sleep 0.2; }"   # its looks for a game, in less time
+
+    def remote_build(self, before_end="", old_way="", before_lines="", **more):
         """The part of remote-build.sh that lib/remote-early.sh is for. The build has ended when the file `built` is there."""
         env = {k: v for k, v in os.environ.items() if not k.startswith("PIPE_")}
         p = subprocess.Popen(["bash", "-c", f"""set -euo pipefail
             r={self.pc}/r got={self.pc}/got work={self.pc}/work vm_work={self.work} full={COMMIT} tools={self.d}/tools host=vm lib={LIB} repo={self.repo} test=
             ssh=({self.d}/bin/ssh2 -o ControlPath={self.d}/control) secret_files=({self.d}/secret {self.d}/not-there)
-            mkdir -p "$work"
+            mkdir -p "$work" "$tools/.run"
             early_stop() {{ :; }}
+            before_check() {{ :; }}
+            low=(env)
             trap early_stop EXIT
+            {self.PLAYS}
             source "$lib/remote-early.sh"
-            early_begin
+            early_begin || {{ echo "not early"; exit 0; }}
             until [[ -e {self.d}/built ]]; do sleep 0.05; done
             {before_end}
-            early_end && echo "the folder is here" || {{ echo "the old way"; exit 0; }}
-            early_lines || echo "check it the old way" """], env={**env, "PATH": f"{self.d}/path:{env['PATH']}", "PIPE_SEAL": "test", "PIPE_CLASS": "test", **more},
+            early_end && echo "the folder is here" || {{ early_old_way; echo "the old way"; {old_way}
+              exit 0; }}
+            {before_lines}
+            early_lines || {{ before_check; echo "check it the old way"; }} """], env={**env, "PATH": f"{self.d}/path:{env['PATH']}", "PIPE_SEAL": "test", "PIPE_CLASS": "test", **more},
                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
         self.procs.append(p)
         self.addCleanup(self.nothing_left, p.pid)
         return p
 
-    def nothing_left(self, session):
+    def left(self):
         left = []
         for pid in filter(str.isdigit, os.listdir("/proc")):
             try:
                 with open(f"/proc/{pid}/cmdline", "rb") as f:
                     if self.d.encode() in f.read():
-                        left.append(pid)
-                        os.kill(int(pid), signal.SIGKILL)
+                        left.append(int(pid))
             except (FileNotFoundError, ProcessLookupError, PermissionError):
                 pass
+        return left
+
+    def nothing_left(self, session):
+        left = self.left()
+        for pid in left:
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(pid, signal.SIGKILL)
         self.assertEqual([], left, "still there after the release")
 
     def said(self, p):
@@ -562,12 +639,16 @@ exec {self.d}/bin/ssh "$@"
         self.assertIn("  | a file that nobody signed", self.read("r/local-checks.log"))
 
     def test_no_answer_about_the_files_is_no_line(self):
-        for what, kind in (("the step files are wrong", dict(more="[step.x]\nrun = 5")), ("no network", dict(pc_signed="""echo '{"verdict": "INFRA", "message": "x"}' >$PIPE_REPORT; exit 1"""))):
+        answers = """echo '{"verdict": "%s", "message": "x"}' >$PIPE_REPORT; exit 1"""
+        for what, words, kind in (("the step files are wrong", "no run|earlier one", dict(more="[step.x]\nrun = 5")),
+                                  ("no network", "INFRA: INFRA  the text of pc-signed", dict(pc_signed=answers % "INFRA")),
+                                  ("it could not decide", "UNSURE: UNSURE  the text of pc-signed", dict(pc_signed=answers % "UNSURE")),
+                                  ("it wrote into its input", "BROKEN: BROKEN  the text of pc-signed", dict(pc_signed="chmod u+w $PIPE_IN/relay/signed.jsonl; echo x >>$PIPE_IN/relay/signed.jsonl; exit 1"))):
             with self.subTest(what):
                 self.steps(**kind)
                 self.whole()
                 said = self.said(self.remote_build())
-                self.assertRegex(said[-2], r"^\(the checks beside the build gave no answer, [34]: they run again now; .*/checks\.txt\)$")
+                self.assertRegex(said[-2], rf"^\(the checks beside the build gave no answer: pipe_checks\.py: .*{words}.*\. They run again now; .*/checks\.txt\)$")
                 self.assertEqual("check it the old way", said[-1])
                 self.assertFalse([x for x in said if x.startswith(("PASS", "FAIL"))])
 
@@ -581,6 +662,42 @@ exec {self.d}/bin/ssh "$@"
         said = self.said(p)
         self.assertIn("the machine stopped giving files out early: folder: no space left", said[0])
         self.assertEqual("the old way", said[1])   # and the engine and its step have ended (nothing_left)
+
+    def test_the_folder_changes_after_its_checks(self):
+        """While they stood still for a game, or by the last look at the machine's folder: green about other files is no answer."""
+        self.whole()
+        said = self.said(self.remote_build(before_lines=f"wait $early_checks; echo another >{self.pc}/got/samples/a.zip"))
+        self.assertIn("samples/a.zip in the folder is another file than the one that was checked. They run again now", said[-2])
+        self.assertEqual("check it the old way", said[-1])
+
+    def test_the_old_way_by_the_same_rules_for_a_game(self):
+        self.whole()
+        put(f"{self.work}/early/failed", b"folder: no space left\n")
+        put(f"{self.d}/tools/.run/last-game", b"")
+        with open(f"{self.d}/rsyncs", "w", encoding="ascii"):
+            pass
+        p = self.remote_build(old_way=f"""pull --delete vm:{self.out}/ {self.pc}/got/; pull vm:{self.d}/not-there {self.pc}/x 2>/dev/null || echo "it says so"
+            (command sleep 1; touch -d @1 {self.d}/tools/.run/last-game; echo over) & before_check; echo "a check" """)
+        said = self.said(p)
+        self.assertEqual(["the old way", "it says so", "(a game runs: the checks go on after it)", "over", "a check"], said[1:])
+        with open(f"{self.d}/rsyncs", encoding="utf-8") as f:
+            self.assertRegex(f.readlines()[-1 - 1], "^--bwlimit=2500 .* --delete ")
+        self.assertEqual(tree(self.out), tree(f"{self.pc}/got"))
+
+    def test_a_disk_that_takes_nothing(self):
+        put(f"{self.d}/path/mkdir", b'#!/bin/sh\n[ -e "$2" ] || case "$*" in */lists*) echo no space >&2; exit 1;; esac\nexec /bin/mkdir "$@"\n', 0o755)
+        self.assertEqual(["no space", "not early"], [x for x in self.said(self.remote_build()) if "systemd" not in x])
+
+    def test_a_release_that_is_killed_without_a_word(self):
+        self.steps(pc_scan="sleep 40")
+        self.big(8)
+        self.whole()
+        os.unlink(f"{self.work}/early/files/folder.json")
+        p = self.remote_build()
+        self.until(lambda: self.began() == ["pc-scan"], 40)
+        p.kill()
+        p.wait(timeout=10)
+        self.until(lambda: not self.left(), 15)
 
     def test_a_build_that_stops_takes_everything_with_it(self):
         self.steps(pc_scan="sleep 40")

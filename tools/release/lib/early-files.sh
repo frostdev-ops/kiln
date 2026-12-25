@@ -4,19 +4,32 @@
 # started the build on a rented machine fetches it then, and with the word checks the checks begin on it (pipe_checks_early).
 # Nothing here ends a release: after any trouble $work/early/failed says what it was, and files and checks wait for the finished folder,
 # as they do without the word.
-early_dir=$work/early
+early_dir=$work/early early_why=""
 early_stages=(export cli runtime launcher-linux launcher-linux-final launcher-windows sdk samples folder)   # [stage.*] in pipeline/steps.toml
 
-early_failed() { [[ -e $early_dir/failed ]]; }
-early_begin() { rm -rf -- "$early_dir" && mkdir -p "$early_dir"/{release,lists,files,tmp}; }
+early_failed() { [[ -n $early_why || -e $early_dir/failed ]]; }
+early_begin() {
+  local why
+  why=$({ rm -rf -- "$early_dir" && mkdir -p "$early_dir"/{release,lists,files,tmp}; } 2>&1) || early_give_up "$why"
+}
+# early_give_up WHY: also on a full disk, on which not even the reason can be written down before the copies are gone
+early_give_up() {
+  early_why=${1:-it did not work}
+  if [[ -n ${early_pid:-} ]]; then   # the checks on those copies
+    end_tree "$early_pid"
+    wait "$early_pid" 2>/dev/null || true
+    early_pid=""
+  fi
+  rm -rf -- "$early_dir/release" "$early_dir/tmp" 2>/dev/null || true
+  { printf '%s\n' "$early_why" >"$early_dir/failed"; } 2>/dev/null || true
+  note "early files: $early_why. Files and checks wait for the finished folder now" || true
+}
 
 # early_stage STAGE: it is finished, or taken from the run before. `preflight`: the API's XML files are there.
 early_stage() {
   local why
   early_failed && return
-  why=$(early_give "$1" 2>&1) && return
-  printf '%s: %s\n' "$1" "${why:-it did not work}" >"$early_dir/failed"
-  note "early files: $(<"$early_dir/failed"). Files and checks wait for the finished folder now"
+  why=$(early_give "$1" 2>&1) || early_give_up "$1: ${why:-it did not work}"
 }
 early_give() (   # (set -e does not hold in here: the caller looks at how it ended)
   shopt -s nullglob

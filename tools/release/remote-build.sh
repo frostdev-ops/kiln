@@ -104,6 +104,8 @@ got=$out.unchecked
 job="" relay="" ssh=() held="" early=0
 [[ " ${KILN_PIPE_STAGES:-} " != *" files "* ]] || ((preflight)) || early=1   # the files come while the build runs (lib/remote-early.sh)
 early_stop() { :; }
+before_check() { :; }
+low=(nice -n 19 ionice -c 3)
 cleanup() {
   local rc=$?
   early_stop
@@ -228,7 +230,7 @@ relay=$!
 if ((early)); then
   # shellcheck source=lib/remote-early.sh
   source "$lib/remote-early.sh"
-  early_begin
+  early_begin || { echo "remote-build: the files cannot come early ($r/early): they come when the build is done"; early=0; }
 fi
 watch_build "$job" "$relay"
 job="" relay=""
@@ -236,7 +238,7 @@ grep -E '(PASS|FAIL)  |[]] == ' "$r/build.log" | sed 's/^\[[^]]*\] //' || true
 
 # ---------------------------------------------------------------- 4: back
 say "pulling the results"
-((!early)) || early_end || early=0
+((!early)) || early_end || { early=0; early_old_way; }
 rm -f -- "$r/release.log" "$r/sdk.log" "$r/launcher-windows.log"
 for f in release.log sdk.log launcher-windows.log; do pull "$host:$vm_work/$f" "$r/" 2>/dev/null || true; done
 [[ ! -s $r/release.log ]] || cp -p "$r/release.log" "$work/release.log"   # where a build on this PC has it
@@ -254,11 +256,10 @@ pull --prune-empty-dirs --include='*/' --include='*.xml' --exclude='*' "$host:$v
 # ---------------------------------------------------------------- 5: checks and closing steps here
 say "checks on this PC"
 bad=0
-check() { local t=$1; shift; if "$@" >>"$r/local-checks.log" 2>&1; then echo "PASS  $t"; else echo "FAIL  $t ($r/local-checks.log)"; bad=1; fi; }
+check() { local t=$1; shift; before_check; if "$@" >>"$r/local-checks.log" 2>&1; then echo "PASS  $t"; else echo "FAIL  $t ($r/local-checks.log)"; bad=1; fi; }
 : >"$r/local-checks.log"
 mkdir -p "$r/tmp"   # (the relay removed its own)
 [[ -z $test ]] || echo "signed with keys made for a test ($test): never publish $out" >"$out.TEST-SIGNED"
-low=(nice -n 19 ionice -c 3)
 if ((early)) && early_lines; then ! grep -q '^FAIL' "$r/early/pc-checks.results" || bad=1; else
 check "SHA256SUMS matches the folder" "${low[@]}" python3 -I "$lib/release.py" sums "$got" --check
 check "every signed file is one this run signed" "${low[@]}" python3 -I "$lib/sign_relay.py" audit "$got" "$r/signed.jsonl"
