@@ -488,7 +488,9 @@ the commit's, else a digest of the difference (the release scripts run from the 
 explicitly empty environment values are distinct. The SDK's key adds a digest of `KILN_API_BASELINE`, so replacing a
 baseline at the same path reruns the compatibility gate. The folder's key adds `--out`, the notes' digest, the feed's
 address, and digests of the MCP bundle's external wiki pages and known problems. Input roots that are symlinks are
-resolved before hashing their contents. `KILN_BUILD_REMOTE*` is not in it: kiln-win1 builds the same files. While a
+resolved before hashing their contents. `KILN_BUILD_REMOTE*` is not in it: kiln-win1 builds the same files. Neither is
+`KILN_ONE_SOLUTION` (`0`: the runtime's and the SDK's managed projects, and `Kiln.Game`'s variants, build one after
+another instead of in one call; `tools/package/one_solution.py`): both ways give the same files. While a
 stage runs it has `<stage>.started`; a failure through `die` turns it into
 `<stage>.failed`.
 

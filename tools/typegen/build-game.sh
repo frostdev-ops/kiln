@@ -8,6 +8,8 @@
 # flat <host dir>/Kiln.Game.dll. <host dir>/game/ is rebuilt as a whole: a build that is no longer verified, or whose
 # dump is gone, loses its folder. Any variant that fails to build stops the script (exit 1), naming it.
 #   KILN_OUT=<build dir> tools/typegen/build-game.sh <host dir>
+# All variants build in one MSBuild call, side by side. When that call fails (or with KILN_ONE_SOLUTION=0) each variant
+# builds alone, one after another, so the failing one is named.
 # KILN_OUT (default <repo>/native/build) holds the build ($KILN_OUT/dotnet, logs in $KILN_OUT/build-game/). Needs
 # dotnet and python3 (3.8 or newer), as every Kiln.Game build does.
 set -euo pipefail
@@ -46,11 +48,39 @@ mapfile -t builds <<<"$inventory"
 
 next=$host/game.new
 rm -rf "$next" && mkdir -p "$next"
+# The one call: a project whose Build target builds Kiln.Game once per variant, in parallel. What Kiln.Game references is
+# the same for all of them (GlobalPropertiesToRemove in Kiln.Game.csproj) and builds once.
+together=0
+if [[ ${KILN_ONE_SOLUTION:-} != 0 ]]; then
+  python3 - "$repo/managed/Kiln.Game/Kiln.Game.csproj" "$logs/variants.proj" "${builds[@]}" <<'PY'
+import re, sys
+from xml.sax.saxutils import quoteattr
+project, target, *builds = sys.argv[1:]
+def value(path):  # a path as MSBuild and XML take it literally
+    return re.sub(r"[%$@;()'*?]", lambda m: "%%%02X" % ord(m.group()), path)
+with open(target, "w", encoding="utf-8") as f:
+    f.write('<Project DefaultTargets="Build">\n  <ItemGroup>\n')
+    for line in builds:
+        side, sha, dump = line.split(" ", 2)
+        properties = f"KilnGameDump={value(dump)};KilnGameVariant={side}-{sha[:12]}"
+        f.write(f"    <Variant Include={quoteattr(value(project))} AdditionalProperties={quoteattr(properties)} />\n")
+    f.write('  </ItemGroup>\n'
+            f'  <Target Name="Restore"><MSBuild Projects={quoteattr(value(project))} Targets="Restore" /></Target>\n'
+            '  <Target Name="Build"><MSBuild Projects="@(Variant)" Targets="Build" BuildInParallel="true" /></Target>\n'
+            '</Project>\n')
+PY
+  if dotnet build "$logs/variants.proj" -c Release --artifacts-path "$out/dotnet" -v q -nologo -m -nodeReuse:false >"$logs/variants.log" 2>&1; then
+    together=1
+  else
+    echo "build-game: the one build of all ${#builds[@]} variants failed (log: $logs/variants.log): building each alone" >&2
+  fi
+fi
+
 for line in "${builds[@]}"; do
   read -r side sha dump <<<"$line"
   variant=$side-${sha:0:12}
   log=$logs/$variant.log
-  if ! dotnet build "$repo/managed/Kiln.Game/Kiln.Game.csproj" -c Release --artifacts-path "$out/dotnet" -v q -nologo \
+  if ((!together)) && ! dotnet build "$repo/managed/Kiln.Game/Kiln.Game.csproj" -c Release --artifacts-path "$out/dotnet" -v q -nologo \
        -p:KilnGameDump="$dump" -p:KilnGameVariant="$variant" >"$log" 2>&1; then
     { grep -E '(^|: )error' "$log" | sort -u || tail -25 "$log"; } >&2
     echo "build-game: Kiln.Game for $variant (${dump#"$repo"/}) failed to build (log: $log)" >&2

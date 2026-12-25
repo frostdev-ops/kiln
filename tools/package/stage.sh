@@ -21,6 +21,8 @@
 # kiln-sfi.dll is built with the native build's stamp (its generated kiln_build.h: KILN_BUILD for
 # crates/sfi/kiln-sfi/build.sh), so it exports the stamp of the core it ships with: the core makes it the
 # ShroudForge-dialect owner only then. tools/sfi/sfi_stage.py check refuses a stage where the two differ.
+# KILN_ONE_SOLUTION=0: the managed projects build one after another, a `dotnet build` each, instead of as one solution
+# (tools/package/one_solution.py). A solution build that fails falls back to that by itself, so the failing part is named.
 # KILN_OUT (default <repo>/.out/package) holds the build; the .NET runtime comes from tools/package/fetch-dotnet.sh.
 set -euo pipefail
 repo=$(cd "$(dirname "$0")/../.." && pwd)
@@ -185,17 +187,25 @@ if ((build)); then
       built emf-lua "$repo/native/build.sh" emf-lua || miss "EMF Lua host failed to build (log: $logs/emf-lua.log)"
     fi
   fi
-  dn "$repo/managed/Kiln.Host/Kiln.Host.csproj" -o "$out/host" >/dev/null
-  for proj in "$repo"/managed/services/*/*.csproj; do
-    [[ -f $proj ]] || continue
-    name=$(basename "$proj" .csproj)
-    built "$name" dn "$proj" -o "$out/host" || miss "managed service $name failed to build (log: $logs/$name.log)"
-  done
-  built Kiln.Game dn "$repo/managed/Kiln.Game/Kiln.Game.csproj" -o "$out/host" || miss "Kiln.Game failed to build (log: $logs/Kiln.Game.log)"
+  # The managed parts: all of them as one solution; when that fails (or KILN_ONE_SOLUTION=0) each project builds alone, as
+  # before, so the failing ones are named (and left out with --allow-missing).
+  if ! python3 -I "$repo/tools/package/one_solution.py" runtime \
+      --to "$out/host" "$repo/managed/Kiln.Host/Kiln.Host.csproj" "$repo"/managed/services/*/*.csproj "$repo/managed/Kiln.Game/Kiln.Game.csproj" \
+      --to "$out/mods/hello" "$repo/mods/samples/Hello/Hello.csproj" \
+      --to "$out/mods/kiln-admin" "$repo/mods/Kiln.Admin/Kiln.Admin.csproj"; then
+    echo "stage: building each managed project alone" >&2
+    dn "$repo/managed/Kiln.Host/Kiln.Host.csproj" -o "$out/host" >/dev/null
+    for proj in "$repo"/managed/services/*/*.csproj; do
+      [[ -f $proj ]] || continue
+      name=$(basename "$proj" .csproj)
+      built "$name" dn "$proj" -o "$out/host" || miss "managed service $name failed to build (log: $logs/$name.log)"
+    done
+    built Kiln.Game dn "$repo/managed/Kiln.Game/Kiln.Game.csproj" -o "$out/host" || miss "Kiln.Game failed to build (log: $logs/Kiln.Game.log)"
+    built Hello dn "$repo/mods/samples/Hello/Hello.csproj" -o "$out/mods/hello" || miss "Hello sample failed to build (log: $logs/Hello.log)"
+    built Kiln.Admin dn "$repo/mods/Kiln.Admin/Kiln.Admin.csproj" -o "$out/mods/kiln-admin" || miss "Kiln.Admin failed to build (log: $logs/Kiln.Admin.log)"
+  fi
   # one Kiln.Game per verified game build: host/game/<side>-<sha12>/ (Kiln.Host picks the running exe's)
   built build-game "$repo/tools/typegen/build-game.sh" "$out/host" || miss "Kiln.Game per game build failed (tools/typegen/build-game.sh; log: $logs/build-game.log)"
-  built Hello dn "$repo/mods/samples/Hello/Hello.csproj" -o "$out/mods/hello" || miss "Hello sample failed to build (log: $logs/Hello.log)"
-  built Kiln.Admin dn "$repo/mods/Kiln.Admin/Kiln.Admin.csproj" -o "$out/mods/kiln-admin" || miss "Kiln.Admin failed to build (log: $logs/Kiln.Admin.log)"
   collect kiln-eml "$bg_eml" || miss "plugin kiln-eml failed to build (log: $logs/kiln-eml.log)"
   bg_eml=""
   if [[ -x $repo/tools/prepass/native/build.sh ]]; then
