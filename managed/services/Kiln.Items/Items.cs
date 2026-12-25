@@ -332,9 +332,9 @@ public static unsafe partial class Items
     }
 
     /// <summary>Give by name or id (see <see cref="Lookup"/>); an unknown name completes with
-    /// <see cref="ItemsStatus.UnknownItem"/>. While the game's items are not read yet (<see cref="All"/> is empty: the first
-    /// moments of a world) no name can be looked up: it completes with <see cref="ItemsStatus.Unavailable"/> then, nothing
-    /// happened, and the same call can be tried again.</summary>
+    /// <see cref="ItemsStatus.UnknownItem"/>. While <see cref="All"/> is empty (the first moments of a server's world; always in a
+    /// game that joined another's world) no name can be looked up: it completes with <see cref="ItemsStatus.Unavailable"/>
+    /// then and nothing happened; on the server the same call can be tried again a moment later.</summary>
     /// <param name="target">Whose inventory receives it.</param>
     /// <param name="item">An id, debug name or display name, as <see cref="Lookup"/> takes.</param>
     /// <param name="count">How many (default 1).</param>
@@ -352,7 +352,7 @@ public static unsafe partial class Items
         // with no list yet the name was not looked up at all: a caller told "no such item" gives up for good
         return Task.FromResult(All.Count == 0
             ? ItemsResult.Fail(ItemsStatus.Unavailable, target, ItemId.None, count,
-                $"the game's items are not read yet (a few seconds after a world starts), so '{item}' cannot be looked up: nothing happened")
+                $"the game's items are not read yet (a server's world reads them in its first seconds, a game that joined one never does), so '{item}' cannot be looked up: nothing happened")
             : ItemsResult.Fail(ItemsStatus.UnknownItem, target, ItemId.None, count, $"no item named '{item}'"));
     }
 
