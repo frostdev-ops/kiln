@@ -26,8 +26,8 @@ from .expect import Wrong
 from .mods import BuildFailed, Mods
 from .parts import Parts, canonical
 from .play import Broken, CHANNEL_MODS, Lab, Machine, NotDone, ServerGone, Stopped
+from .ready import Maker, PIN, pinned
 
-WINE_PIN = ("docker/server/Dockerfile", re.compile(r"^ARG GE_PROTON_TAG=(\S+)", re.M))  # the server image's Wine
 LAB_TOOLS = "kiln/services/kiln-labbot.dll"  # no release has it; without it no bot can join
 BUILD = re.compile(rb"\d+\.\d+\.\d+[\w.-]*\+(?:\d{8}|nogit)\.\w+")  # the build that each of Kiln's own libraries says it is of
 EVIDENCE_DAYS = 30
@@ -53,6 +53,7 @@ class Setup:
         self.room = room or servers.Room(self.runs / ".room")
         self.chosen = {}
         self.stop = threading.Event()
+        self.maker = Maker(self.repo, self.parts, say, self.stop.is_set)
 
     def choose(self, kind, key=None, how=""):
         """The part of this kind that the run uses: the one named, or the only one there is."""
@@ -75,11 +76,28 @@ class Setup:
         return got[0]
 
     def choose_wine(self, key=None):
-        """The Wine named, else the one KILN_LAB_WINE names (9: Ubuntu's Wine 9.0), else the server image's, for labs should run as players' servers do."""
-        file, pin = WINE_PIN
-        pinned = pin.search((self.repo / file).read_text(encoding="utf-8")) if (self.repo / file).is_file() else None
-        return self.choose("wine", key or os.environ.get("KILN_LAB_WINE") or (pinned[1] if pinned else None),
-                           f"The server image's Wine is meant ({file}); KILN_LAB_WINE or --wine names another.")
+        """The Wine named, else the one KILN_LAB_WINE names (9: Ubuntu's Wine 9.0), else the server image's, for labs should run as players' servers do.
+        Only that last one can be fetched."""
+        key, tag = key or os.environ.get("KILN_LAB_WINE"), pinned(self.repo).get("TAG")
+        if (key or tag) == tag:
+            self.maker.wine()
+        return self.choose("wine", key or tag, f"The server image's Wine is meant ({PIN}); KILN_LAB_WINE or --wine names another.")
+
+    def choose_machine(self, game=None, wine=None, prefix=None, source=None):
+        """The game, Wine and a prefix of it: those named, or the right ones of this machine, which are made when they are not there.
+        source: a folder with the dedicated server to take the game from."""
+        if source:
+            got = self.maker.game(source)
+            if game and got.key != game:
+                raise Broken(f"{source} holds the game build {got.key}, and --game names {game}")
+            game = got.key
+        elif not game:
+            game = (self.maker.right_game() or self.maker.game(os.environ.get("KILN_LAB_GAME"))).key
+        self.choose("game", game)
+        got = self.choose_wine(wine)
+        if not prefix and not any(p.kind == "prefix" and p.facts.get("wine") == got.key for p in self.parts.all()):
+            prefix = self.maker.prefix(got).key
+        self.choose("prefix", prefix)
 
     def snapshot(self):
         """The game's boot data for this game build, when a lab made it before. Without it a start takes minutes longer, and nothing else changes."""
@@ -355,7 +373,7 @@ def run_all(found, setup, known, once=False):
     home = setup.runs / f"lab-{time.strftime('%Y%m%d-%H%M%S', time.gmtime())}-{os.urandom(3).hex()}"
     home.mkdir(parents=True)
     sweep(setup.runs, home)
-    setup.parts.tidy()
+    setup.parts.tidy(setup.chosen.values())
     setup.say(f"run {home}")
     wanted = {}
     for s in found:

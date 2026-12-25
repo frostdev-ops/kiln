@@ -233,6 +233,14 @@ def end_all(folder, seconds=10.0):
     return sorted(was.values())
 
 
+def wine_env(prefix):
+    """What Wine is started with: none of the runner's own settings, no screen, and as the server image has it. Without fsync GE-Proton runs the
+    game at a third of its speed. Ubuntu's Wine knows neither of the last two. The engine finds what a step started by its mark, so that one stays."""
+    env = {k: v for k, v in os.environ.items() if k == "PIPE_MARK" or not k.startswith(OURS) and k != "DISPLAY"}
+    return {**env, "WINEPREFIX": str(prefix), "WINEDEBUG": "-all", "WINEDLLOVERRIDES": "mshtml=;dinput8=n,b;winedbg.exe=d",
+            "WAYLAND_DISPLAY": "kiln-no-display", "WINEFSYNC": "1", "PROTON_DISABLE_LSTEAMCLIENT": "1"}
+
+
 def written_in_prefix(rel, size):
     """What Wine and Windows programs may write in a prefix: the registry, the user's folders, every small file. The rest is Wine's own, over a GB."""
     return not rel.startswith("drive_c/windows/") or size <= 65536
@@ -312,13 +320,6 @@ class Bench:
                 self.parts.lay(part, to, copy=["*"])  # small, and a probe may write into a mod's folder
 
     # ---- a start ----
-    def env(self):
-        """The server sees none of the runner's own settings. The engine finds what a step started by its mark, so that one stays. The last two
-        are the server image's: without fsync GE-Proton runs the game at a third of its speed. Ubuntu's Wine knows neither."""
-        env = {k: v for k, v in os.environ.items() if k == "PIPE_MARK" or not k.startswith(OURS) and k != "DISPLAY"}
-        return {**env, "WINEPREFIX": str(self.prefix), "WINEDEBUG": "-all", "WINEDLLOVERRIDES": "mshtml=;dinput8=n,b;winedbg.exe=d",
-                "WAYLAND_DISPLAY": "kiln-no-display", "WINEFSYNC": "1", "PROTON_DISABLE_LSTEAMCLIENT": "1"}
-
     def start(self, lab):
         """Starts the server and waits until the world runs, the mods are loaded and the control channel answers."""
         n = self.record.start + 1
@@ -329,7 +330,7 @@ class Bench:
             wine, began = self.parted.wine.files, time.monotonic()
             lab.agent, lab.counted = AGENT in self.scenario.mods and AGENT not in self.out, None
             lab.attach(self.folder, n)
-            self.keeper = Keeper([wine / "bin/wine", "./enshrouded_server.exe"], self.folder, self.env(), Path(self.evidence) / "server-output.txt",
+            self.keeper = Keeper([wine / "bin/wine", "./enshrouded_server.exe"], self.folder, wine_env(self.prefix), Path(self.evidence) / "server-output.txt",
                                  [wine / "bin/wineserver", "-k"], self.grace_s)
             if self.keeper.pid is None:
                 raise Machine(f"the server could not be started: {self.keeper.end.get('why')}")

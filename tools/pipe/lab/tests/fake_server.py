@@ -12,7 +12,7 @@ and stops it exactly as it does the real one. How it misbehaves stands in kiln/c
     lose          so many of a swing's hits get lost            flaky         a file: hits are lost only while it does not exist
     refuses       [op]: "unknown op"                            fault         a fault line: "native" or "mod"
     without_mod   a mod that does not load                      row_off       a capability row that is off
-    stamp         another build stamp                           silent        true: the agent writes nothing
+    stamp, image  another build stamp, another game's hash      silent        true: the agent writes nothing
     writes        a file of the game that it writes into        child         true: leaves a process behind
     drops         a kind of event: counted and never written    exit          the exit code after a stop
     order         the load order that the log tells, or false: none
@@ -106,7 +106,7 @@ class Server:
         starts = int((HERE / "kiln/data/starts").read_text()) + 1 if (HERE / "kiln/data/starts").exists() else 1
         (HERE / "kiln/data/starts").write_text(str(starts))
         self.say("kiln", f"{self.how.get('stamp') or load('kiln/stamp.json', {}).get('stamp', 'Kiln 0.2.0-fake')} starting (pid {os.getpid()})")
-        self.say("kiln", f"game image: base=0 size=0x1 .text=0x1 bytes sha256={'0' * 64} codeview=0 (hashed in 1 ms)")
+        self.say("kiln", f"game image: base=0 size=0x1 .text=0x1 bytes sha256={self.how.get('image', '0' * 64)} codeview=0 (hashed in 1 ms)")
         time.sleep(self.how.get("boot_s", 0.1))
         self.when("start")
         if self.how.get("child") and os.fork() == 0:

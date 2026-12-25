@@ -32,6 +32,8 @@ NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.@+-]{0,120}")
 WHOLE_BYTES = 1 << 30   # parts up to this size are hashed whole once in every run
 FULL_DAYS = 1.0         # larger ones once a day; in between a file is hashed when its size, time or inode changed
 KEPT_DAYS = 5.0         # a part that a run made by itself is dropped when none used it for so long
+BROUGHT_DAYS = 30.0     # and one that takes long to bring (ready.py: the game, Wine, a prefix)
+MADE_HERE = "made_here" # the fact that ready.py gives its parts
 LEFT_S = 6 * 3600       # nobody makes a part for so long: its maker is dead
 HASHED = re.compile(r"(?:.+@)?[0-9a-f]{24}")
 
@@ -142,12 +144,13 @@ class Parts:
             have = self.get(kind, key)
             if have:
                 return have
-            with self._folder() as tmp:
+            with self.folder() as tmp:
                 more = make(tmp)
                 return self._add(kind, key, tmp, {**(facts or {}), **(more or {})}, True)
 
     @contextlib.contextmanager
-    def _folder(self):
+    def folder(self):
+        """An empty folder on the store's file system, for the time of the `with`."""
         tmp = self.root / ".tmp" / f"{os.getpid()}-{os.urandom(5).hex()}"
         try:
             tmp.mkdir(parents=True)
@@ -167,7 +170,7 @@ class Parts:
         if not source.is_dir():
             raise Broken(f"{source} is no folder")
         home, began = self._home(kind, key), time.monotonic()
-        with self._folder() as tmp:
+        with self.folder() as tmp:
             if take:
                 os.rename(source, tmp / "files")
             else:
@@ -184,7 +187,7 @@ class Parts:
             if home.exists():  # a part that cannot be read (get said so): the new one takes its place
                 _remove(home)
             os.rename(tmp, home)
-            tmp.mkdir()  # what _folder removes
+            tmp.mkdir()  # what `folder` removes
         self._whole.add(str(home))
         self.say(f"part {kind}/{key}: {len(files)} files, {manifest['size'] / 1e6:.0f} MB, made in {time.monotonic() - began:.1f} s")
         return Part(home, manifest)
@@ -214,14 +217,17 @@ class Parts:
                 if got:
                     yield got
 
-    def tidy(self):
-        """Drops what lab runs made by themselves, under the hash of its files, and no run used for some days. What a person named stays."""
+    def tidy(self, used=()):
+        """Drops what lab runs made by themselves and no run used for some days. What a person named stays. used: this run's own parts."""
+        used = {p.name for p in used}
         for p in list(self.all()):
-            if p.kind in ("runtime", "tools", "labmods") and HASHED.fullmatch(p.key):
-                with contextlib.suppress(OSError):
-                    if time.time() - (p.home / "SEEN.json").stat().st_mtime > KEPT_DAYS * 86400:
-                        self.drop(p)
-                        self.say(f"part {p.name}: not used for {KEPT_DAYS:g} days, dropped")
+            days = KEPT_DAYS if p.kind in ("runtime", "tools", "labmods") and HASHED.fullmatch(p.key) else BROUGHT_DAYS if MADE_HERE in p.facts else None
+            with contextlib.suppress(OSError):
+                if p.name in used:
+                    os.utime(p.home / "SEEN.json")
+                elif days and time.time() - (p.home / "SEEN.json").stat().st_mtime > days * 86400:
+                    self.drop(p)
+                    self.say(f"part {p.name}: not used for {days:g} days, dropped")
 
     # ---- looking whether it is whole ----
     def check(self, part, when="", whole=None):
