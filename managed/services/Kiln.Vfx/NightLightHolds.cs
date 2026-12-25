@@ -6,21 +6,22 @@ namespace Kiln;
 
 internal sealed class NightLightHolds
 {
-    /// <summary><paramref name="Player"/> None: everyone.</summary>
-    internal sealed record Hold(ModContext? Owner, EntityId Player, NightLightOptions Options)
+    /// <summary><paramref name="Player"/> None: everyone. <paramref name="Order"/>: a later hold has a higher one.</summary>
+    internal sealed record Hold(ModContext? Owner, EntityId Player, NightLightOptions Options, long Order)
     {
         public string Id => Owner?.Info.Id ?? "";
         public string Name => Owner?.Info.Name is { Length: > 0 } n ? n : Id.Length > 0 ? Id : "Kiln";
     }
 
     private readonly List<Hold> _holds = [];  // the newest last
+    private long _order;
 
     public int Count => _holds.Count;
 
     public void Set(ModContext? owner, EntityId player, NightLightOptions options)
     {
         Release(owner, player);
-        _holds.Add(new Hold(owner, player, options));
+        _holds.Add(new Hold(owner, player, options, ++_order));
     }
 
     public Hold? Own(ModContext? owner, EntityId player) => _holds.Find(h => ReferenceEquals(h.Owner, owner) && h.Player == player);

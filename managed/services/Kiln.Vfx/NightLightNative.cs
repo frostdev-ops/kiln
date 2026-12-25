@@ -22,7 +22,7 @@ internal static unsafe class NightLightNative
     {
         public uint Size;
         public byte Available, FogAvailable, Hooked, Drawing;
-        public float Moon, Sky, Ambient, FogGlow, EyeLimit, EyeShare, Night, EyeBrightness, EyeExposure, EyeUsed;
+        public float Moon, Sky, Ambient, FogGlow, EyeLimit, EyeShare, Night, EyeBrightness, EyeExposure, EyeUsed, EyeBlack;
         public byte EyeKnown, Reserved0, Reserved1, Reserved2;
         public fixed byte Reason[160];
     }
@@ -48,7 +48,7 @@ internal static unsafe class NightLightNative
             if (_table != null) return _table;
             if (Volatile.Read(ref _looked) != 0) return null;
             var t = Services.Get<Table>(Name, Version);
-            if (t != null && (t->Header.Size < (uint)sizeof(Table) || Sizes != (24, 212, 24)))
+            if (t != null && (t->Header.Size < (uint)sizeof(Table) || Sizes != (24, 216, 24)))
             {
                 NightLightLog.Warn($"kiln.nightlight's table is {t->Header.Size} bytes and this Kiln.Vfx expects {sizeof(Table)}: the night light is off");
                 t = null;

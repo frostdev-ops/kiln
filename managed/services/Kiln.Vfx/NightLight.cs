@@ -18,9 +18,10 @@ public sealed record NightLightOptions
     public float Ambient { get; init; } = 1f;
     /// <summary>The light the fog gives off by itself (a rainy or foggy night).</summary>
     public float FogGlow { get; init; } = 1f;
-    /// <summary>The most the game's automatic exposure may brighten the picture at night, as an exposure factor; without a limit it
-    /// takes the darkness back. Null: Kiln's default, applied the more the darker the hold (fully from half strength down). The
-    /// default is a guess until somebody has read <see cref="ClientNightLight.Eye"/> on an ordinary night.</summary>
+    /// <summary>The most the game's automatic exposure may brighten the picture at night, as an exposure factor
+    /// (<see cref="NightLightEye.Exposure"/>); without a limit it takes the darkness back. Null: Kiln's default, 3.62, where the game
+    /// stops an exposure of its own. The default never takes a larger part from the exposure than the strengths take from the night's
+    /// light, so it is gentle for a hold near 1; a limit you name applies in full.</summary>
     public float? EyeLimit { get; init; }
     /// <summary>How long the night takes to get there, and back again when this hold ends.</summary>
     public TimeSpan Fade { get; init; } = TimeSpan.FromSeconds(2);
@@ -30,8 +31,8 @@ public sealed record NightLightOptions
     public static NightLightOptions Of(float strength) => new() { Moon = strength, Sky = strength, FogGlow = strength };
 }
 
-/// <summary>What is in force, and whose it is. The values are the ones asked for; the picture eases to them over the hold's fade.
-/// Since 0.2.0-dev.33.34.</summary>
+/// <summary>What is in force, and whose it is. The values are the ones asked for; the picture eases to them over the hold's fade
+/// (<see cref="ClientNightLight.Drawn"/> is what it has got to). Since 0.2.0-dev.33.34.</summary>
 public sealed record NightLightState
 {
     /// <summary>A hold is in force. False: the game's own night.</summary>
@@ -68,14 +69,38 @@ public sealed record NightLightEye
     public float Exposure { get; init; }
     /// <summary>The exposure the picture was drawn with.</summary>
     public float Used { get; init; }
-    /// <summary>The limit in force, and <see cref="LimitShare"/> of it applies.</summary>
+    /// <summary>The part of the picture that was black, 0..1. The game leaves the darkest 28 % out and counts more black than that as
+    /// bright; at night Kiln counts it as dark, by as much as the night is darkened.</summary>
+    public float Black { get; init; }
+    /// <summary>The limit in force, where <see cref="LimitShare"/> is above 0. Kiln's default can leave the exposure above it
+    /// (<see cref="NightLightOptions.EyeLimit"/>); <see cref="Used"/> is what it came to.</summary>
     public float Limit { get; init; }
-    /// <summary>0: no limit; 1: the whole of it.</summary>
+    /// <summary>0: no limit; 1: a limit applies; between them while a hold eases in or out.</summary>
     public float LimitShare { get; init; }
     /// <summary>The game's night in that picture: 0 day, 1 night; -1 when none was seen.</summary>
     public float Night { get; init; } = -1;
     /// <summary>A picture of the world went through the night light in the last second.</summary>
     public bool Drawing { get; init; }
+}
+
+/// <summary>The night light as this screen draws it now: the strengths after the fade has got this far, 1 where the game's own light is
+/// drawn (nothing held, the night light off here, or not in the game's code yet). Since 0.2.0-dev.33.34.</summary>
+public sealed record NightLightDrawn
+{
+    /// <summary>A picture of the world went through the night light in the last second. False in a menu and before the first
+    /// hold.</summary>
+    public bool Drawing { get; init; }
+    /// <summary>How much of the game's night there was in the last picture: 0 day, 1 night; -1 when none was seen. The strengths below
+    /// act by this much.</summary>
+    public float Night { get; init; } = -1;
+    /// <summary>The moon's light on the ground and the clouds.</summary>
+    public float Moon { get; init; } = 1f;
+    /// <summary>The moon's light in the sky.</summary>
+    public float Sky { get; init; } = 1f;
+    /// <summary>The bounced sky light.</summary>
+    public float Ambient { get; init; } = 1f;
+    /// <summary>The fog's own light; 1 where <see cref="ClientNightLight.FogGlowAvailable"/> is false.</summary>
+    public float FogGlow { get; init; } = 1f;
 }
 
 /// <summary>
@@ -94,9 +119,10 @@ public sealed record NightLightEye
 /// </summary>
 public static class NightLight
 {
-    /// <summary>A hold here can reach somebody: the channel to Kiln clients is open, or this game draws it itself.</summary>
+    /// <summary>A hold here can reach somebody: the channel to Kiln clients is open, or this game draws it itself. False in a game that
+    /// joined a server (<see cref="ClientNightLight"/> is the one for its screen).</summary>
     [AnyThread]
-    public static bool Available => NightLightRelay.Open || ClientNightLight.Available;
+    public static bool Available => !NightLightRelay.Joined() && (NightLightRelay.Open || ClientNightLight.Available);
 
     /// <summary>Holds the night at <paramref name="strength"/> for everyone (<see cref="NightLightOptions.Of"/>): 1 the game's,
     /// 0 near black.</summary>
@@ -190,9 +216,15 @@ public static class ClientNightLight
     [AnyThread]
     public static void Release() => NightLightRelay.ReleaseLocal();
 
-    /// <summary>What is in force on this screen.</summary>
+    /// <summary>What is in force on this screen: what was asked for.</summary>
     [AnyThread]
     public static NightLightState State => NightLightRelay.LocalScreenState();
+
+    /// <summary>What this screen draws now.</summary>
+    [AnyThread]
+    public static NightLightDrawn Drawn => !NightLightNative.Read(out var s)
+        ? new NightLightDrawn()
+        : new NightLightDrawn { Drawing = s.Drawing != 0, Night = s.Night, Moon = s.Moon, Sky = s.Sky, Ambient = s.Ambient, FogGlow = s.FogGlow };
 
     /// <summary>The game's automatic exposure, for finding an <see cref="NightLightOptions.EyeLimit"/>.</summary>
     [AnyThread]
@@ -203,8 +235,8 @@ public static class ClientNightLight
             if (!NightLightNative.Read(out var s)) return new NightLightEye();
             return new NightLightEye
             {
-                Known = s.EyeKnown != 0, Brightness = s.EyeBrightness, Exposure = s.EyeExposure, Used = s.EyeUsed, Limit = s.EyeLimit,
-                LimitShare = s.EyeShare, Night = s.Night, Drawing = s.Drawing != 0,
+                Known = s.EyeKnown != 0, Brightness = s.EyeBrightness, Exposure = s.EyeExposure, Used = s.EyeUsed, Black = s.EyeBlack,
+                Limit = s.EyeLimit, LimitShare = s.EyeShare, Night = s.Night, Drawing = s.Drawing != 0,
             };
         }
     }

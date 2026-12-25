@@ -32,7 +32,8 @@ public sealed unsafe class NightLightContractTests : FakeTableTest
         *s = default;
         s->Size = size;
         (s->Available, s->FogAvailable, s->Hooked, s->Drawing) = (_available, _available, _hooked, 1);
-        (s->EyeKnown, s->EyeBrightness, s->EyeExposure, s->EyeUsed, s->EyeLimit, s->EyeShare, s->Night) = (1, -5f, 4f, 2.5f, 2.5f, 1f, 1f);
+        (s->EyeKnown, s->EyeBrightness, s->EyeExposure, s->EyeUsed, s->EyeLimit, s->EyeShare, s->Night) = (1, -5f, 4f, 2.5f, 2.25f, 1f, 1f);
+        (s->Moon, s->Sky, s->Ambient, s->FogGlow, s->EyeBlack) = (0.5f, 0.6f, 0.7f, 0.8f, 0.4f);  // half way there
         if (_available == 0) "not this game build"u8.CopyTo(new Span<byte>(s->Reason, 160));
         return 0;
     }
@@ -67,7 +68,7 @@ public sealed unsafe class NightLightContractTests : FakeTableTest
     }
 
     [Fact]
-    public void The_table_is_the_headers() => Assert.Equal((24, 212, 24), NightLightNative.Sizes);
+    public void The_table_is_the_headers() => Assert.Equal((24, 216, 24), NightLightNative.Sizes);
 
     [Fact]
     public void Nothing_reaches_the_game_before_the_first_hold_and_the_same_night_is_given_once()
@@ -199,6 +200,7 @@ public sealed unsafe class NightLightContractTests : FakeTableTest
         ClientNightLight.Hold(0.5f);
         Assert.Equal(0.5f, ClientNightLight.State.Moon);
         Assert.Equal((false, -1f), (ClientNightLight.Eye.Known, ClientNightLight.Eye.Night));
+        Assert.Equal((false, 1f, 1f, 1f, 1f), (ClientNightLight.Drawn.Drawing, ClientNightLight.Drawn.Moon, ClientNightLight.Drawn.Sky, ClientNightLight.Drawn.Ambient, ClientNightLight.Drawn.FogGlow));
         Assert.Empty(Set);
     }
 
@@ -206,8 +208,17 @@ public sealed unsafe class NightLightContractTests : FakeTableTest
     public void The_eyes_numbers_are_read_back()
     {
         var eye = ClientNightLight.Eye;
-        Assert.Equal((true, -5f, 4f, 2.5f, 2.5f, 1f, 1f, true),
+        Assert.Equal((true, -5f, 4f, 2.5f, 2.25f, 1f, 1f, true),
             (eye.Known, eye.Brightness, eye.Exposure, eye.Used, eye.Limit, eye.LimitShare, eye.Night, eye.Drawing));
+        Assert.Equal(0.4f, eye.Black);
+    }
+
+    [Fact]
+    public void What_is_drawn_is_the_games_answer_not_what_was_asked_for()
+    {
+        ClientNightLight.Hold(0);
+        Assert.Equal(new NightLightDrawn { Drawing = true, Night = 1, Moon = 0.5f, Sky = 0.6f, Ambient = 0.7f, FogGlow = 0.8f }, ClientNightLight.Drawn);
+        Assert.Equal(0, ClientNightLight.State.Moon);
     }
 
     [Theory]
@@ -237,14 +248,55 @@ public sealed unsafe class NightLightContractTests : FakeTableTest
     [Fact]
     public void A_host_that_leaves_its_world_draws_the_games_night_again()
     {
-        var hosting = true;
-        NightLightRelay.LocalState = () => (hosting, EntityId.None);
+        NightLightRelay.LocalState = () => (true, EntityId.None);
         NightLight.Hold(0);
         Assert.Equal(0, Set[^1].Moon);
-        hosting = false;  // the main menu: no client world steps to notice
+        // the client's world ends first: its server's still runs then, and the main menu steps no client world to look again
         NightLightRelay.Forget();
-        Assert.True(Set[^1].GameNight);
+        Assert.Equal(new Given(true, 1, 1, 1, 1, 0, 0), Set[^1]);
         Assert.True(NightLight.State.Held);  // the mod still holds it, for the next world it hosts
+        Assert.False(ClientNightLight.State.Held);
+        As(_other, () => NightLight.Hold(0.5f));  // a server mod's last act in the world that is ending
+        Assert.True(Set[^1].GameNight);
+        ClientNightLight.Hold(0.75f);  // a client mod's own is drawn wherever the player is
+        Assert.Equal(0.75f, Set[^1].Moon);
+        ClientNightLight.Release();
+        Assert.True(Set[^1].GameNight);
+
+        NightLightRelay.ClientStep(1);  // the next world
+        Assert.Equal((0.5f, "second"), (Set[^1].Moon, ClientNightLight.State.HeldBy));
+    }
+
+    [Fact]
+    public void The_same_night_asked_for_quicker_gets_there_quicker()
+    {
+        ClientNightLight.Hold(NightLightOptions.Of(0.2f) with { Fade = TimeSpan.FromSeconds(60) });
+        ClientNightLight.Hold(NightLightOptions.Of(0.2f) with { Fade = TimeSpan.FromSeconds(90) });
+        Assert.Single(Set);  // slower: it is on its way already
+        ClientNightLight.Hold(NightLightOptions.Of(0.2f) with { Fade = TimeSpan.Zero });
+        Assert.Equal(2, Set.Count);
+        Assert.Equal((0.2f, 0f), (Set[^1].Moon, Set[^1].Fade));
+        NightLightRelay.Apply();
+        Assert.Equal(2, Set.Count);
+    }
+
+    [Fact]
+    public void A_mod_that_unloads_goes_back_over_the_hold_that_was_drawn()
+    {
+        NightLightRelay.LocalState = static () => (true, EntityId.None);
+        NightLight.Hold(NightLightOptions.Of(0.5f) with { Fade = TimeSpan.FromSeconds(9) });
+        ClientNightLight.Hold(NightLightOptions.Of(0.2f) with { Fade = TimeSpan.FromSeconds(3) });
+        Mod.Retire();
+        Assert.Equal(new Given(true, 1, 1, 1, 1, 0, 3), Set[^1]);
+    }
+
+    [Fact]
+    public void A_game_that_joined_a_server_says_its_server_holds_reach_nobody()
+    {
+        Assert.True(NightLight.Available);  // this game draws it itself
+        NightLightRelay.Joined = static () => true;
+        Assert.False(NightLight.Available);
+        Assert.True(ClientNightLight.Available);
     }
 
     // ---- the server's way to a player ----
@@ -370,6 +422,37 @@ public sealed unsafe class NightLightContractTests : FakeTableTest
         Assert.False(ClientNightLight.State.Held);
         Tick(loop);
         Assert.Equal(4, loop.ToPlayer);
+    });
+
+    [Fact]
+    public void A_joined_client_takes_as_long_as_a_host_would() => OverLoopback((loop, peer) =>
+    {
+        static NightLightOptions Over(float strength, int seconds) => NightLightOptions.Of(strength) with { Fade = TimeSpan.FromSeconds(seconds) };
+        var me = new EntityId(loop.Entity);
+        NightLight.Hold(Over(0.5f, 30));
+        Tick(loop);
+        Assert.Equal((0.5f, 30f), (Set[^1].Moon, Set[^1].Fade));
+        NightLight.HoldFor(me, Over(0.1f, 1));
+        NightLight.HoldFor(new EntityId(99), Over(0, 60));  // another player's, in the same tick
+        Tick(loop);
+        Assert.Equal((0.1f, 1f), (Set[^1].Moon, Set[^1].Fade));
+        NightLight.ReleaseFor(me);  // back over the ended hold's fade, not the one beneath's
+        Tick(loop);
+        Assert.Equal((0.5f, 1f), (Set[^1].Moon, Set[^1].Fade));
+        NightLight.Hold(Over(0.5f, 40));  // the same night, slower: nothing to say, but it is what ends now
+        Tick(loop);
+        Assert.Equal(3, loop.ToPlayer);
+        NightLight.HoldFor(new EntityId(99), Over(0, 7));
+        NightLight.Release();
+        NightLight.ReleaseFor(new EntityId(99));
+        Tick(loop);
+        Assert.Equal(new Given(true, 1, 1, 1, 1, 0, 40), Set[^1]);
+
+        NightLight.Hold(Over(0.5f, 30));
+        Tick(loop);
+        NightLight.Hold(Over(0.5f, 0));  // the same night, now
+        Tick(loop);
+        Assert.Equal((6, 0.5f, 0f), (loop.ToPlayer, Set[^1].Moon, Set[^1].Fade));
     });
 
     [Fact]

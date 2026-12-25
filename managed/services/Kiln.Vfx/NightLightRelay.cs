@@ -31,10 +31,11 @@ internal static unsafe class NightLightRelay
     private static readonly NightLightHolds Server = new();
     private static readonly NightLightHolds Local = new();
     private static readonly HashSet<ModContext> Watched = new(ReferenceEqualityComparer.Instance);
-    private static readonly Dictionary<NetPeer, SetMsg> Told = new(ReferenceEqualityComparer.Instance);
+    private static readonly Dictionary<NetPeer, (SetMsg Night, long Order)> Told = new(ReferenceEqualityComparer.Instance);  // the hold, with its own fade
     private static NetChannel? _channel;
     private static SetMsg? _received;
-    private static float _fade;             // seconds, of the last change
+    private static volatile bool _left;     // a host's client world is over: its server's, which may run on for a moment, is not drawn
+    private static float _fade;             // seconds, of the last change to what is drawn here
     private static volatile bool _changed;  // server: send at the next tick
     private static IDisposable? _sweep, _playerLeft;
     private static bool _listening, _ticking;
@@ -44,6 +45,9 @@ internal static unsafe class NightLightRelay
 
     /// <summary>Whether this is a hosting client, and its player. Tests set it.</summary>
     internal static Func<(bool Hosting, EntityId Me)> LocalState = DefaultLocalState;
+
+    /// <summary>Whether this game joined a server hosted elsewhere. Tests set it.</summary>
+    internal static Func<bool> Joined = static () => Client.IsRemote;
 
     private static (bool, EntityId) DefaultLocalState() => Client.IsHosting ? (true, Client.LocalPlayer) : (false, EntityId.None);
 
@@ -115,7 +119,7 @@ internal static unsafe class NightLightRelay
             _fade = Seconds(options.Fade);
             _changed = true;
         }
-        if (!LocalState().Hosting && Client.IsRemote && Interlocked.Exchange(ref _warnedRemote, 1) == 0)
+        if (Joined() && Interlocked.Exchange(ref _warnedRemote, 1) == 0)
             NightLightLog.Warn($"{owner?.Info.Id ?? "a mod"} holds NightLight in a game that joined a server: NightLight is the server side's " +
                                "and changes nothing here (ClientNightLight darkens this screen)");
         if (!player.IsNone) WatchPlayers();
@@ -202,7 +206,7 @@ internal static unsafe class NightLightRelay
             var server = Server.RemoveOwner(mod);
             var local = Local.RemoveOwner(mod);
             if (server is null && local is null) return;
-            _fade = Seconds((server ?? local)!.Options.Fade);
+            _fade = Seconds((local ?? server)!.Options.Fade);  // on this screen its own hold went before the server's
             _changed |= server is not null;
         }
         Apply();
@@ -268,30 +272,34 @@ internal static unsafe class NightLightRelay
     /// <summary>Sends every peer what is in force for its player, where that differs from what it was told.</summary>
     internal static void Tell(IReadOnlyList<NetPeer> peers, Func<NetPeer, SetMsg, bool> send)
     {
-        List<(NetPeer Peer, SetMsg Message)> due = [];
+        List<(NetPeer Peer, SetMsg Message, (SetMsg Night, long Order) Now)> due = [];
         lock (Lock)
         {
             foreach (var gone in Told.Keys.Where(k => !peers.Contains(k)).ToList()) Told.Remove(gone);
             foreach (var peer in peers)
             {
-                var want = Server.Winner(peer.Player) is { } h ? Message(h) : null;
-                var told = Told.GetValueOrDefault(peer);
-                if (want is null)
+                var known = Told.TryGetValue(peer, out var told);
+                if (Server.Winner(peer.Player) is not { } h)
                 {
-                    if (told is not null) due.Add((peer, new SetMsg(false, 1, 1, 1, 1, 0, _fade, "", "")));
+                    if (known) due.Add((peer, new SetMsg(false, 1, 1, 1, 1, 0, told.Night.Fade, "", ""), default));
+                    continue;
                 }
-                else if (told is null || !want.SameNight(told))
+                var now = (Night: Message(h), h.Order);
+                if (known && now.Night.SameNight(told.Night) && now.Night.Fade >= told.Night.Fade)
                 {
-                    due.Add((peer, want));
+                    Told[peer] = now;  // nothing to say, but this is the hold that ends one day
+                    continue;
                 }
+                // an older hold is back because the newer one ended: over the ended one's fade, as on a host's own screen
+                due.Add((peer, known && h.Order < told.Order ? now.Night with { Fade = told.Night.Fade } : now.Night, now));
             }
         }
-        foreach (var (peer, message) in due)
+        foreach (var (peer, message, now) in due)
         {
             if (!send(peer, message)) continue;  // looked at again with the next new players
             lock (Lock)
             {
-                if (message.Held) Told[peer] = message;
+                if (message.Held) Told[peer] = now;
                 else Told.Remove(peer);
             }
         }
@@ -318,9 +326,11 @@ internal static unsafe class NightLightRelay
         static bool Fine(float v) => float.IsFinite(v) && v >= 0;
     }
 
-    /// <summary>The connection to the server is gone: so is what it held, at once. Also a host's own, whose world is over.</summary>
+    /// <summary>The connection to the server is gone: so is what it held, at once. Also a host's own, whose client world ends before
+    /// its server's (Client.IsHosting is still true here) and whose main menu steps no client world to look again.</summary>
     internal static void Forget()
     {
+        _left = LocalState().Hosting;
         lock (Lock)
         {
             _received = null;
@@ -336,7 +346,7 @@ internal static unsafe class NightLightRelay
         lock (Lock)
         {
             if (Local.Winner(EntityId.None) is { } own) return (Message(own), false);
-            if (hosting) return Server.Winner(me) is { } h ? (Message(h), true) : (null, false);
+            if (hosting) return !_left && Server.Winner(me) is { } h ? (Message(h), true) : (null, false);
             return _received is { } r ? (r, true) : (null, false);
         }
     }
@@ -351,7 +361,8 @@ internal static unsafe class NightLightRelay
             var (want, _) = InForce();
             if (want is null && !_given) return;
             var same = want is null ? _applied is null : _applied is not null && want.SameNight(_applied);
-            if (_given && same && !(_retry && retryNow)) return;
+            var quicker = same && want is not null && want.Fade < _applied!.Fade;  // kiln.nightlight ignores it once it is there
+            if (_given && same && !quicker && !(_retry && retryNow)) return;
             float fade;
             lock (Lock) fade = _fade;
             int result;
@@ -376,6 +387,13 @@ internal static unsafe class NightLightRelay
         }
     }
 
+    /// <summary>A step of the client world: there is one, so a host's server is drawn again.</summary>
+    internal static void ClientStep(ulong step)
+    {
+        _left = false;
+        Apply(retryNow: step % RetrySteps == 0);
+    }
+
     private static void EnsureClientTick()
     {
         lock (Lock)
@@ -383,7 +401,7 @@ internal static unsafe class NightLightRelay
             if (_ticking) return;
             AsKiln(static () =>
             {
-                Client.Tick += static (in TickInfo t) => Apply(retryNow: t.Step % RetrySteps == 0);
+                Client.Tick += static (in TickInfo t) => ClientStep(t.Step);
                 _ticking = true;
             });
         }
@@ -414,9 +432,10 @@ internal static unsafe class NightLightRelay
             Told.Clear();
             _playerLeft?.Dispose();  // the channel is the process's: it stays open
             (_received, _playerLeft, _applied) = (null, null, null);
-            (_fade, _changed, _given, _retry) = (0, false, false, false);
+            (_fade, _changed, _given, _retry, _left) = (0, false, false, false, false);
             (_warnedBright, _warnedRemote) = (0, 0);
             LocalState = DefaultLocalState;
+            Joined = static () => Client.IsRemote;
         }
     }
 }

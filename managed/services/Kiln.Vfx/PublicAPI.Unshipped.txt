@@ -1,8 +1,26 @@
 #nullable enable
 Kiln.ClientNightLight
 Kiln.NightLight
+Kiln.NightLightDrawn
+Kiln.NightLightDrawn.<Clone>$() -> Kiln.NightLightDrawn!
+Kiln.NightLightDrawn.Ambient.get -> float
+Kiln.NightLightDrawn.Ambient.init -> void
+Kiln.NightLightDrawn.Drawing.get -> bool
+Kiln.NightLightDrawn.Drawing.init -> void
+Kiln.NightLightDrawn.Equals(Kiln.NightLightDrawn? other) -> bool
+Kiln.NightLightDrawn.FogGlow.get -> float
+Kiln.NightLightDrawn.FogGlow.init -> void
+Kiln.NightLightDrawn.Moon.get -> float
+Kiln.NightLightDrawn.Moon.init -> void
+Kiln.NightLightDrawn.Night.get -> float
+Kiln.NightLightDrawn.Night.init -> void
+Kiln.NightLightDrawn.NightLightDrawn() -> void
+Kiln.NightLightDrawn.Sky.get -> float
+Kiln.NightLightDrawn.Sky.init -> void
 Kiln.NightLightEye
 Kiln.NightLightEye.<Clone>$() -> Kiln.NightLightEye!
+Kiln.NightLightEye.Black.get -> float
+Kiln.NightLightEye.Black.init -> void
 Kiln.NightLightEye.Brightness.get -> float
 Kiln.NightLightEye.Brightness.init -> void
 Kiln.NightLightEye.Drawing.get -> bool
@@ -61,6 +79,9 @@ Kiln.NightLightState.OwnHold.get -> Kiln.NightLightOptions?
 Kiln.NightLightState.OwnHold.init -> void
 Kiln.NightLightState.Sky.get -> float
 Kiln.NightLightState.Sky.init -> void
+override Kiln.NightLightDrawn.Equals(object? obj) -> bool
+override Kiln.NightLightDrawn.GetHashCode() -> int
+override Kiln.NightLightDrawn.ToString() -> string!
 override Kiln.NightLightEye.Equals(object? obj) -> bool
 override Kiln.NightLightEye.GetHashCode() -> int
 override Kiln.NightLightEye.ToString() -> string!
@@ -71,6 +92,7 @@ override Kiln.NightLightState.Equals(object? obj) -> bool
 override Kiln.NightLightState.GetHashCode() -> int
 override Kiln.NightLightState.ToString() -> string!
 static Kiln.ClientNightLight.Available.get -> bool
+static Kiln.ClientNightLight.Drawn.get -> Kiln.NightLightDrawn!
 static Kiln.ClientNightLight.Eye.get -> Kiln.NightLightEye!
 static Kiln.ClientNightLight.FogGlowAvailable.get -> bool
 static Kiln.ClientNightLight.Hold(float strength) -> void
@@ -86,6 +108,8 @@ static Kiln.NightLight.Release() -> void
 static Kiln.NightLight.ReleaseFor(Kiln.EntityId player) -> void
 static Kiln.NightLight.State.get -> Kiln.NightLightState!
 static Kiln.NightLight.StateFor(Kiln.EntityId player) -> Kiln.NightLightState!
+static Kiln.NightLightDrawn.operator !=(Kiln.NightLightDrawn? left, Kiln.NightLightDrawn? right) -> bool
+static Kiln.NightLightDrawn.operator ==(Kiln.NightLightDrawn? left, Kiln.NightLightDrawn? right) -> bool
 static Kiln.NightLightEye.operator !=(Kiln.NightLightEye? left, Kiln.NightLightEye? right) -> bool
 static Kiln.NightLightEye.operator ==(Kiln.NightLightEye? left, Kiln.NightLightEye? right) -> bool
 static Kiln.NightLightOptions.Of(float strength) -> Kiln.NightLightOptions!
