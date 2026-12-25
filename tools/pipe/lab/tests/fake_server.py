@@ -26,6 +26,8 @@ and stops it exactly as it does the real one. How it misbehaves stands in kiln/c
     chokes_on     a file: when it is there, a mod fails
     keeper        what goes wrong with the lab mod gate-keeper: fake_keeper.py
     loaders       what goes wrong with the mods of other loaders: fake_loaders.py
+    villager      what a request to a villager comes to (gate-villager): it is "mute" for 45 s as in 0.2.0-dev.33.33, "waits" as long and says
+                  why, "refused", "left" by another action, or there is "nowhere" for the villager to stand
     replay        [file]: one recorded kiln.log for each start, written instead of its own mods' lines
 A mod's file says.txt holds lines that the mod "logs" once the world runs.
 """
@@ -285,6 +287,9 @@ class Server:
         self.bot(q)["at"] = [q["x"], q["y"], q["z"]]
         return dict(position=self.bot(q)["at"])
 
+    def op_drive(self, q):
+        self.bot(q)
+
     def op_position(self, q):
         return dict(position=self.bot(q)["at"])
 
@@ -303,6 +308,9 @@ class Server:
             self.listening = word[1] == "on"
             self.tell("hit-listener.listening", on=self.listening)
             return dict(found=True, done=True, output=[word[1]])
+        if word[0] == "villagers" and "gate-villager" in self.mods:
+            self.later.append((time.monotonic() + 0.2, self.villager))
+            return dict(found=True, done=True, output=[])
         if word[0] == "keep" and self.keeper:
             self.keeper.command(b, q["line"])
             return dict(found=True, done=True, output=[])
@@ -314,6 +322,19 @@ class Server:
             self.world["note"] = word[2]
         self.say("mod:lab", f"lab: SAID {json.dumps(dict(by=b['name'], line=q['line']))}")
         return dict(found=True, done=True, output=["ok"])
+
+    def villager(self):
+        how = self.how.get("villager")
+        asked = dict(n=1, refused=None, end="Completed", waited_s=0.1, silent_s=0.1, busy_with="", reason="")
+        if how in ("mute", "waits"):
+            asked.update(waited_s=45.2, silent_s=45.2 if how == "mute" else 0.1, busy_with="A1B2 (3)", reason="" if how == "mute" else "it plays an action of the game's own")
+        if how == "refused":
+            asked = dict(n=1, refused="the action is not declared")
+        if how == "left":
+            asked["end"] = "Interrupted"
+        if how != "nowhere":
+            self.say("mod:gate-villager", f"ASKED {json.dumps(asked)}")
+        self.say("mod:gate-villager", "FAILED InvalidOperationException: no place holds it" if how == "nowhere" else "DONE")
 
     def op_standin(self, q):
         if self.keeper:

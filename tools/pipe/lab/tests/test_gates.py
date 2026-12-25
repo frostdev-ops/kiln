@@ -51,6 +51,18 @@ CASES = {
         "a-fault-in-its-log": (dict(loaders="fault"), "FAIL", "Enshwick runs its six mods without a fault"),
         "the-changes-stay": (dict(loaders="stuck"), "FAIL", "without the mods the game has its own numbers again"),
     },
+    "gate-own-mods": {
+        "healthy": ({}, "PASS", "6 facts hold"),
+        "a-mod-is-missing": (dict(without_mod="second"), "FAIL", "second is not loaded"),
+        "it-is-missing-in-both": (dict(both=dict(without_mod="second")), "INFRA", "second is not loaded"),
+        "blows-are-lost": (dict(lose=1), "FAIL", "the player's blows land beside them"),
+        "as-33.33": (dict(villager="mute"), "FAIL", "request 1 waited 45.2 s and gave no reason (the villager was busy with the game's action A1B2 (3))"),
+        "it-says-why": (dict(villager="waits"), "PASS", ""),
+        "it-is-refused": (dict(villager="refused"), "FAIL", "request 1 was refused: the action is not declared"),
+        "it-is-broken-off": (dict(villager="left"), "FAIL", "request 1 ended as Interrupted"),
+        "no-place-for-it": (dict(villager="nowhere"), "UNSURE", "no place holds it"),
+        "a-service-is-loud": (dict(errors=["a hook is off"]), "FAIL", "a hook is off"),
+    },
     "gate-storage": {
         "healthy": ({}, "PASS", "8 facts hold"),
         "as-33.32": (dict(keeper="forgets"), "FAIL", "what only the first server knew of is set aside there and not lost"),
@@ -60,6 +72,7 @@ CASES = {
         "the-chest-is-empty": (dict(keeper="empty"), "FAIL", "the world of the first server and its chest are as they were"),
     },
 }
+ALWAYS = {"gate-own-mods": dict(rate=900)}  # how the stand-in is in every case: here a minute of play goes by quickly
 
 
 class Gates(world.Running):
@@ -80,16 +93,21 @@ class Gates(world.Running):
             for pattern in (r"(QUIET_S = )([\d.]+)()$", r"(lab\.until\(.*, )(\d+)(\))$", r"(within_s = )(\d+)( \})$"):
                 text = re.sub(pattern, lambda m: f"{m[1]}{float(m[2]) / 10:g}{m[3]}", text, flags=re.M)
             return text
+        # and the player's minute has two rounds
+        text = re.sub(r"\b(rounds (?:=|>=) |swings\(Ada\) >= )(\d+)", lambda m: f"{m[1]}{int(m[2]) // 10}", text) if name == "gate-own-mods" else text
         script, text = quick(script.read_text(encoding="utf-8")) if script.is_file() else None, quick(text)
         for case, (wrong, *_) in CASES[name].items():
             both, last = wrong.get("both", {}), wrong.get("last", {})
             this = {k: v for k, v in wrong.items() if k not in ("both", "last")}
-            folder = self.scenario(text.replace(f'"{name}"', f'"x.{case}"', 1), script, builds=dict(this=this, last=last), **both)
+            folder = self.scenario(text.replace(f'"{name}"', f'"x.{case}"', 1), script, builds=dict(this=this, last=last), **ALWAYS.get(name, {}), **both)
             if (files := world.REPO / "labs" / name / "files").is_dir():
                 shutil.copytree(files, folder / "files")
         last = self.kiln("last", "Kiln 0.2.0-fake+20251201.1234567", build="last")
         world.put(last / "kiln/services/only-last.dll", "a service that this Kiln has no more")
-        self.run_lab("--once", "--runtime", self.kiln("this", build="this"), "--last", last)
+        for mod in ("first", "second"):
+            world.put(self.tmp / "ours/kiln/mods" / mod / "kiln.mod.json", json.dumps(dict(id=mod, version="1.0.0")))
+        also = ["--also", f"own-mods={self.tmp}/ours"] if "own-mods" in text else []
+        self.run_lab("--once", "--runtime", self.kiln("this", build="this"), "--last", last, *also)
         got = {r["step"].removeprefix("lab/x."): r for r in self.found}
         self.assertEqual(set(got), set(CASES[name]))
         for case, (_, verdict, words) in CASES[name].items():
@@ -112,6 +130,9 @@ class Gates(world.Running):
 
     def test_loaders(self):
         self.gate("gate-loaders")
+
+    def test_own_mods(self):
+        self.gate("gate-own-mods")
 
     def test_storage(self):
         self.gate("gate-storage")
