@@ -623,6 +623,15 @@
       "doc": "Whether the glider's updraft is used up until the character stands on the ground again. Read any time. A write sets it: false gives the updraft back, true takes it away. Under rules.updraftsPerFlight the game keeps it set from the first updraft of the flight, and the number of updrafts given is Kiln's count: false starts that count again. New in 1.0, not yet seen in a running game.",
       "state": "proven",
       "joinedClient": "serverOnly"
+    },
+    "gliderBlocked": {
+      "type": "bool",
+      "readOnly": true,
+      "save": "session",
+      "replicates": "game",
+      "doc": "Whether the game does not let the character's glider open right now. The game works it out again on every step, so it is read only: true on the ground, with no glider equipped, or while something keeps the glider closed. To close it for a while, use rules.noGlider (PlayerRules.NoGlider) or a glider action hold, and end that to give it back. New in 1.0, not yet seen in a running game.",
+      "state": "proven",
+      "joinedClient": "serverOnly"
     }
   },
   "actions": {

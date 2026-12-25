@@ -1359,6 +1359,7 @@ Kiln.CharacterState.Velocity
 static readonly Kiln.CharacterState.AirJumpsUsed -> Kiln.GateField<int>!
 static readonly Kiln.CharacterState.OutsideCountdown -> Kiln.GateField<double>!
 static readonly Kiln.CharacterState.UpdraftUsed -> Kiln.GateField<bool>!
+static readonly Kiln.CharacterState.GliderBlocked -> Kiln.GateField<bool>!
 static readonly Kiln.CharacterState.PendingFallDamage -> Kiln.GateField<double>!
 static readonly Kiln.CharacterState.Velocity.X -> Kiln.GateField<double>!
 static readonly Kiln.CharacterState.Velocity.Y -> Kiln.GateField<double>!

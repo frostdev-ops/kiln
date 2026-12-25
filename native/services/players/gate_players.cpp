@@ -306,7 +306,7 @@ struct State {
     std::vector<RuleField> rules;
     uint32_t attr_index[6] = {UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX};  // KILN_ATTR_* -> field
     uint32_t step_index[stepholds::kFields] = {};  // stepholds::Field -> field
-    uint32_t move_index[kMoves] = {UINT32_MAX, UINT32_MAX};  // Move -> field
+    uint32_t move_index[kMoves] = {UINT32_MAX, UINT32_MAX, UINT32_MAX};  // Move -> field
     std::mutex mu;  // a leaf: accounts, the dedupe of held writes (never across a Gate call)
     std::map<std::pair<uint64_t, uint64_t>, uint64_t> accounts;
     // tick thread: the lists' books, the knowledge requests (in the game's order) and the groups to answer at the next pump

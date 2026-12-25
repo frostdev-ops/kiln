@@ -90,10 +90,13 @@ struct LiveChar {
     uint64_t place = 0;
     uint32_t handle = 0;
 };
-// A character's movement values the game keeps on its DynamicLocomotion (read and written, never held)
-enum Move : uint32_t { kMoveAirJumpsUsed = 0, kMoveUpdraftUsed, kMoves };
-inline constexpr const char* kMoveNames[kMoves] = {"airJumpsUsed", "updraftUsed"};  // playerState's field names
-inline constexpr bool move_is_flag(uint32_t which) { return which == kMoveUpdraftUsed; }  // a bool field: 0 or 1
+// A character's movement values the game keeps with it (read, some written, never held): the jumps and the updraft on its
+// DynamicLocomotion, the glider's answer on its PlayerState
+enum Move : uint32_t { kMoveAirJumpsUsed = 0, kMoveUpdraftUsed, kMoveGliderBlocked, kMoves };
+inline constexpr const char* kMoveNames[kMoves] = {"airJumpsUsed", "updraftUsed", "gliderBlocked"};  // playerState's field names
+inline constexpr bool move_is_flag(uint32_t which) { return which != kMoveAirJumpsUsed; }  // a bool field: 0 or 1
+// PlayerState.playerStateMask holds keen::ecs::PlayerFlags; CanTriggerGlider clear = the glider may not open now
+inline constexpr bool glider_blocked(uint32_t mask, uint32_t can_trigger_bit) { return !(mask >> can_trigger_bit & 1u); }
 
 struct Backend {
     void* user = nullptr;

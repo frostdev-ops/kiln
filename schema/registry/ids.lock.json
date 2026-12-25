@@ -9097,6 +9097,17 @@
           "joinedClient": "serverOnly",
           "save": "session",
           "replicates": "game"
+        },
+        "gliderBlocked": {
+          "id": 46,
+          "since": "1.0.0",
+          "kind": "bool",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "joinedClient": "serverOnly",
+          "save": "session",
+          "replicates": "game"
         }
       },
       "retired": {},

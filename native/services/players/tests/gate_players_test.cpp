@@ -3321,11 +3321,13 @@ void test_step_place_lost() {
 // ---- the movement values (jumps used): read, written and reverted; unmapped where the build lacks the place ----
 namespace {
 struct FakeMoves {
-    uint32_t have = 1u << gp::kMoveAirJumpsUsed | 1u << gp::kMoveUpdraftUsed;
-    std::map<KilnEntity, int32_t> used, spent;
+    uint32_t have = 1u << gp::kMoveAirJumpsUsed | 1u << gp::kMoveUpdraftUsed | 1u << gp::kMoveGliderBlocked;
+    std::map<KilnEntity, int32_t> used, spent, blocked;
     bool gone = false;  // the entity has no such component
     int sets = 0;
-    std::map<KilnEntity, int32_t>& of(uint32_t which) { return which == gp::kMoveUpdraftUsed ? spent : used; }
+    std::map<KilnEntity, int32_t>& of(uint32_t which) {
+        return which == gp::kMoveUpdraftUsed ? spent : which == gp::kMoveGliderBlocked ? blocked : used;
+    }
 };
 FakeMoves* g_moves_fake = nullptr;
 std::unique_ptr<Fixture> move_fixture(FakeMoves& m) {
@@ -3412,6 +3414,34 @@ void test_updraft_used() {
     check(f.out(away).outcome == KILN_GATE_REFUSED, "updraftUsed: without the component the write is refused (" + why_of(f, away) + ")");
 }
 
+// the game's own answer whether the glider may open: read, never written or held
+void test_glider_blocked() {
+    check(gp::glider_blocked(0, 6) && !gp::glider_blocked(1u << 6, 6) && gp::glider_blocked(~(1u << 6), 6),
+          "gliderBlocked: the flag CanTriggerGlider alone decides");
+    FakeMoves s;
+    auto fp = move_fixture(s);
+    Fixture& f = *fp;
+    const KilnOwner m = f.mod("m");
+    KilnGateField fd{};
+    fd.size = sizeof fd;
+    KilnGateKey key{};
+    const std::string r = ref("gliderBlocked");
+    KilnContentValue v{};
+    s.blocked[1] = 1;
+    check(f.g->resolve(ks(r), &fd, &key) == KILN_OK && f.g->read(f.svc, fd.id, &key, &v) == KILN_OK && v.type == KILN_CV_BOOL && v.i == 1,
+          "gliderBlocked: read as the game has it");
+    s.blocked[1] = 0;
+    check(f.g->read(f.svc, fd.id, &key, &v) == KILN_OK && v.i == 0, "gliderBlocked: and again after the game changed it");
+    KilnContentValue yes{};
+    yes.type = KILN_CV_BOOL, yes.i = 1, yes.f = 1;
+    const uint64_t t = f.put(m, r, yes);
+    f.tick();
+    check(f.out(t).outcome == KILN_GATE_REFUSED && s.sets == 0 && s.blocked[1] == 0,
+          "gliderBlocked: takes no write (" + why_of(f, t) + ")");
+    const Held held = step_hold(f, m, "gliderBlocked", KILN_GATE_PIN, 1);
+    check(held.rc != KILN_OK, "gliderBlocked: takes no hold");
+}
+
 // a build without the place: the field says so and takes no write
 void test_move_unavailable() {
     FakeMoves s;
@@ -3471,6 +3501,7 @@ int main() {
     test_step_place_lost();
     test_move_values();
     test_updraft_used();
+    test_glider_blocked();
     test_move_unavailable();
     return finish("gate_players_test");
 }

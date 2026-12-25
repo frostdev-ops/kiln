@@ -627,6 +627,9 @@ inline constexpr KilnGateFieldDesc kCharacterStateFields[] = {
     {{"updraftUsed", 11}, KILN_REGISTRY_TYPE_BOOL, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
      KILN_GATE_F_GAME_REPLICATES, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 1835053u,
      1.0, 0.0, {"", 0}, {"", 0}},
+    {{"gliderBlocked", 13}, KILN_REGISTRY_TYPE_BOOL, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
+     KILN_GATE_F_READ_ONLY | KILN_GATE_F_GAME_REPLICATES, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 1835054u,
+     1.0, 0.0, {"", 0}, {"", 0}},
     {{"addExperience", 13}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
      KILN_GATE_F_ACTION, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 0u,
      1.0, 0.0, {"", 0}, {"", 0}},
@@ -651,56 +654,56 @@ inline constexpr KilnGateFieldDesc kCharacterStateFields[] = {
 };
 inline constexpr uint32_t kCharacterStateFieldCount = sizeof(kCharacterStateFields) / sizeof(kCharacterStateFields[0]);
 // playerState's actions (kiln::gate::actions::Table; field kCharacterStateField<Name>, table index kCharacterStateAct<Name>)
-inline constexpr uint32_t kCharacterStateFieldAddExperience = 45;
+inline constexpr uint32_t kCharacterStateFieldAddExperience = 46;
 inline constexpr uint32_t kCharacterStateActAddExperience = 0;
 inline constexpr KilnGateActionArg kCharacterStateAddExperienceArgs[] = {
     {{"amount", 6}, KILN_GATE_ARG_INT, KILN_GATE_ARG_REQUIRED, 1.0, 100000000.0, {nullptr, 0}, {"Experience to grant.", 20}},
     {{"source", 6}, KILN_GATE_ARG_INT, 0u, 0.0, 6.0, {nullptr, 0}, {"ExperienceSourceType for the game's XP event (0 None .. 6 ItemSetCompleted).", 76}},
 };
-inline constexpr uint32_t kCharacterStateFieldGiveSkillPoints = 46;
+inline constexpr uint32_t kCharacterStateFieldGiveSkillPoints = 47;
 inline constexpr uint32_t kCharacterStateActGiveSkillPoints = 1;
 inline constexpr KilnGateActionArg kCharacterStateGiveSkillPointsArgs[] = {
     {{"points", 6}, KILN_GATE_ARG_INT, KILN_GATE_ARG_REQUIRED, 1.0, 1000.0, {nullptr, 0}, {"Points to give.", 15}},
 };
-inline constexpr uint32_t kCharacterStateFieldRespec = 47;
+inline constexpr uint32_t kCharacterStateFieldRespec = 48;
 inline constexpr uint32_t kCharacterStateActRespec = 2;
-inline constexpr uint32_t kCharacterStateFieldUnlock = 48;
+inline constexpr uint32_t kCharacterStateFieldUnlock = 49;
 inline constexpr uint32_t kCharacterStateActUnlock = 3;
 inline constexpr KilnGateActionArg kCharacterStateUnlockArgs[] = {
     {{"node", 4}, KILN_GATE_ARG_INT, KILN_GATE_ARG_REQUIRED, 1.0, 4294967295.0, {nullptr, 0}, {"The SkillNodeId.", 16}},
     {{"force", 5}, KILN_GATE_ARG_BOOL, 0u, 1.0, 0.0, {nullptr, 0}, {"Skip the link and cost checks.", 30}},
 };
-inline constexpr uint32_t kCharacterStateFieldLock = 49;
+inline constexpr uint32_t kCharacterStateFieldLock = 50;
 inline constexpr uint32_t kCharacterStateActLock = 4;
 inline constexpr KilnGateActionArg kCharacterStateLockArgs[] = {
     {{"node", 4}, KILN_GATE_ARG_INT, KILN_GATE_ARG_REQUIRED, 1.0, 4294967295.0, {nullptr, 0}, {"The SkillNodeId.", 16}},
     {{"force", 5}, KILN_GATE_ARG_BOOL, 0u, 1.0, 0.0, {nullptr, 0}, {"Skip the check that the rest stays connected.", 45}},
 };
-inline constexpr uint32_t kCharacterStateFieldGrantKnowledge = 50;
+inline constexpr uint32_t kCharacterStateFieldGrantKnowledge = 51;
 inline constexpr uint32_t kCharacterStateActGrantKnowledge = 5;
 inline constexpr KilnGateActionArg kCharacterStateGrantKnowledgeArgs[] = {
     {{"id", 2}, KILN_GATE_ARG_INT, KILN_GATE_ARG_REQUIRED, 1.0, 4294967295.0, {nullptr, 0}, {"The GameKnowledgeId.", 20}},
     {{"value", 5}, KILN_GATE_ARG_INT, 0u, 0.0, 4294967295.0, {nullptr, 0}, {"The entry's value (default 1).", 30}},
 };
-inline constexpr uint32_t kCharacterStateFieldRevokeKnowledge = 51;
+inline constexpr uint32_t kCharacterStateFieldRevokeKnowledge = 52;
 inline constexpr uint32_t kCharacterStateActRevokeKnowledge = 6;
 inline constexpr KilnGateActionArg kCharacterStateRevokeKnowledgeArgs[] = {
     {{"id", 2}, KILN_GATE_ARG_INT, KILN_GATE_ARG_REQUIRED, 1.0, 4294967295.0, {nullptr, 0}, {"The GameKnowledgeId.", 20}},
 };
 inline constexpr KilnGateActionDesc kCharacterStateActions[] = {
-    {sizeof(KilnGateActionDesc), 45, {"addExperience", 13}, {"Grants experience the way the game's quest rewards do: the game counts it in its next step and levels up. The receipt has only the values read after the change: none of them when the character left first.", 204}, {"{\"level\":\"int\",\"experience\":\"int\"}", 34}, kCharacterStateAddExperienceArgs, 2u,
+    {sizeof(KilnGateActionDesc), 46, {"addExperience", 13}, {"Grants experience the way the game's quest rewards do: the game counts it in its next step and levels up. The receipt has only the values read after the change: none of them when the character left first.", 204}, {"{\"level\":\"int\",\"experience\":\"int\"}", 34}, kCharacterStateAddExperienceArgs, 2u,
      KILN_GATE_ACTION_F_PENDING | KILN_GATE_ACTION_F_RECEIPT},
-    {sizeof(KilnGateActionDesc), 46, {"giveSkillPoints", 15}, {"Gives skill points as the game's own skill-point knowledge (+1 each, as many as the game has). The receipt's given is how many the game gave. When the character or the world was gone before anyone saw them given, the answer is UNCERTAIN: they wait in the game's queue.", 268}, {"{\"given\":\"int\"}", 15}, kCharacterStateGiveSkillPointsArgs, 1u,
+    {sizeof(KilnGateActionDesc), 47, {"giveSkillPoints", 15}, {"Gives skill points as the game's own skill-point knowledge (+1 each, as many as the game has). The receipt's given is how many the game gave. When the character or the world was gone before anyone saw them given, the answer is UNCERTAIN: they wait in the game's queue.", 268}, {"{\"given\":\"int\"}", 15}, kCharacterStateGiveSkillPointsArgs, 1u,
      KILN_GATE_ACTION_F_PENDING | KILN_GATE_ACTION_F_RECEIPT},
-    {sizeof(KilnGateActionDesc), 47, {"respec", 6}, {"Every skill node back, free, as the game's own reset at login. The receipt has only the values read after the change: none of them when the character left first.", 161}, {"{\"nodes\":\"int\"}", 15}, nullptr, 0u,
+    {sizeof(KilnGateActionDesc), 48, {"respec", 6}, {"Every skill node back, free, as the game's own reset at login. The receipt has only the values read after the change: none of them when the character left first.", 161}, {"{\"nodes\":\"int\"}", 15}, nullptr, 0u,
      KILN_GATE_ACTION_F_PENDING | KILN_GATE_ACTION_F_RECEIPT},
-    {sizeof(KilnGateActionDesc), 48, {"unlock", 6}, {"Unlocks a skill node (or one more level of a node with levels) through the game's own unlock, with its link and cost checks. The receipt has only the values read after the change: none of them when the character left first.", 223}, {"{\"nodes\":\"int\",\"skillPoints\":\"int\"}", 35}, kCharacterStateUnlockArgs, 2u,
+    {sizeof(KilnGateActionDesc), 49, {"unlock", 6}, {"Unlocks a skill node (or one more level of a node with levels) through the game's own unlock, with its link and cost checks. The receipt has only the values read after the change: none of them when the character left first.", 223}, {"{\"nodes\":\"int\",\"skillPoints\":\"int\"}", 35}, kCharacterStateUnlockArgs, 2u,
      KILN_GATE_ACTION_F_PENDING | KILN_GATE_ACTION_F_RECEIPT},
-    {sizeof(KilnGateActionDesc), 49, {"lock", 4}, {"Locks a skill node (or one level of it). The receipt has only the values read after the change: none of them when the character left first.", 139}, {"{\"nodes\":\"int\",\"skillPoints\":\"int\"}", 35}, kCharacterStateLockArgs, 2u,
+    {sizeof(KilnGateActionDesc), 50, {"lock", 4}, {"Locks a skill node (or one level of it). The receipt has only the values read after the change: none of them when the character left first.", 139}, {"{\"nodes\":\"int\",\"skillPoints\":\"int\"}", 35}, kCharacterStateLockArgs, 2u,
      KILN_GATE_ACTION_F_PENDING | KILN_GATE_ACTION_F_RECEIPT},
-    {sizeof(KilnGateActionDesc), 50, {"grantKnowledge", 14}, {"Grants a knowledge entry through the game's knowledge path. The receipt's status is one of three words. done: the entry changed. unchanged: the character had it so already. unconfirmed: the game took the grant, but the entry did not read as set when Kiln looked.", 262}, {"{\"status\":\"string\"}", 19}, kCharacterStateGrantKnowledgeArgs, 2u,
+    {sizeof(KilnGateActionDesc), 51, {"grantKnowledge", 14}, {"Grants a knowledge entry through the game's knowledge path. The receipt's status is one of three words. done: the entry changed. unchanged: the character had it so already. unconfirmed: the game took the grant, but the entry did not read as set when Kiln looked.", 262}, {"{\"status\":\"string\"}", 19}, kCharacterStateGrantKnowledgeArgs, 2u,
      KILN_GATE_ACTION_F_PENDING | KILN_GATE_ACTION_F_RECEIPT},
-    {sizeof(KilnGateActionDesc), 51, {"revokeKnowledge", 15}, {"Takes a knowledge entry back. The receipt's status is one of two words. done: the entry is gone. unchanged: the character did not have it.", 138}, {"{\"status\":\"string\"}", 19}, kCharacterStateRevokeKnowledgeArgs, 1u,
+    {sizeof(KilnGateActionDesc), 52, {"revokeKnowledge", 15}, {"Takes a knowledge entry back. The receipt's status is one of two words. done: the entry is gone. unchanged: the character did not have it.", 138}, {"{\"status\":\"string\"}", 19}, kCharacterStateRevokeKnowledgeArgs, 1u,
      KILN_GATE_ACTION_F_PENDING | KILN_GATE_ACTION_F_RECEIPT},
 };
 inline constexpr uint32_t kCharacterStateActionCount = sizeof(kCharacterStateActions) / sizeof(kCharacterStateActions[0]);

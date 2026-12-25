@@ -947,6 +947,12 @@ Two more rules on the character's movement, as `PlayerRules` members, `kiln:play
   go); with the rule gone the next step's answer is the game's again. The server's answer stands for every player's game:
   a game without the hook predicts the glider opening and is put back by the server, a game with it (Kiln with this
   hook) keeps it closed on the player's screen too. So `NoGlider` is not held back for any player.
+- **The game's own answer** (since 1.0): `playerState.gliderBlocked` (`CharacterState.GliderBlocked`) reads it, true
+  while the glider may not open: standing on the ground, no glider equipped, a state of the character that excludes it,
+  or a mod keeping it closed. The game writes the answer again on every step, so there is nothing to set and no write is
+  taken. To close a player's glider for a while (the way a travel mod does while it carries a player), hold `NoGlider`
+  or a glider action hold (`player.HoldActions(PlayerActions.Glider)`) and end it to give the glider back; `NoGlider` is Kiln's
+  own block and composes across mods. The game has no timed lock of its own that a mod would have to clear.
 - **`FallSpeed`**: the game's gravity step for an actor (`gravity_apply_velocity_actor`) picks a falling gravity while
   the velocity is not rising (the player's locomotion value), adds it, and then holds the velocity to minus a top
   falling speed. Kiln scales both by the factor for a player who is not gliding (the glider's sink stays `GlideSink`'s):
