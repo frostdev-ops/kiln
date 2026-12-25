@@ -12,7 +12,6 @@ import re
 import shutil
 import subprocess
 import tempfile
-import time
 
 from .parts import NAME, _remove, canonical
 from .play import Broken, Machine
@@ -24,7 +23,7 @@ SHARED = ("managed/", "mods/Directory.", "VERSION", "agent/skills/kiln-modding/r
           "sigdb/types/", "tools/typegen/", "runtime/locales/en.json", "launcher/src/editor/data/skills.json", "launcher/src/data/vendor-components.json",
           "launcher/src/assets/mod-icons/default-", "launcher/src-tauri/icons/128x128.png")
 NOT_SHARED = ("managed/tests/",)
-LAYOUT = 1        # one more when a part made of the same sources comes out in another way
+LAYOUT = 2        # one more when a part made of the same sources comes out in another way
 KEEP_BUILDS = 2   # of how many states of Kiln's sources the compiled projects stay (a few hundred MB each)
 
 
@@ -96,8 +95,7 @@ class Mods:
         return room
 
     def kept(self):
-        """The folder with what Kiln's projects compiled to the last time. Its name is the hash of their sources, so what lies there is right
-        whatever the clock says: all files get one new time, and MSBuild has only the mods left to do."""
+        """The folder with what Kiln's projects compiled to. Its name is the hash of their sources, so whatever lies there is right."""
         home = self.parts.root / ".build"
         here = home / self.shared()
         here.mkdir(parents=True, exist_ok=True)
@@ -107,14 +105,11 @@ class Mods:
         if (here / "half-done").exists():  # the last build was killed: nobody knows which files are whole
             _remove(here)
             here.mkdir()
-        now = time.time_ns()
-        for folder, _, files in os.walk(here / "artifacts"):
-            for f in files:
-                os.utime(os.path.join(folder, f), ns=(now, now))
         return here
 
     def build(self, projects, tmp):
-        """One build of all of them: the projects they share are compiled once. The folder with bin/<project>/ and obj/<project>/."""
+        """One build of all of them; Kiln's projects are compiled only when one that they need is not there yet. The folder with
+        bin/<project>/ and obj/<project>/."""
         dotnet = shutil.which("dotnet")
         if not dotnet:
             raise Machine(f"there is no dotnet on this machine, and {len(projects)} lab mods are not built yet: {', '.join(projects)}")
@@ -122,33 +117,37 @@ class Mods:
         if clash:
             raise Broken(f"two lab mods have a project called {clash.pop()}.csproj: their projects need names of their own")
         here = self.kept()
-        for p in projects.values():
-            for of in ("bin", "obj"):
-                if (here / "artifacts" / of / p.stem).exists():
-                    _remove(here / "artifacts" / of / p.stem)
+        out = here / "artifacts"
         solution = tmp / "labs.slnx"
         solution.write_text("<Solution>\n" + "".join(f'  <Project Path="{p}" />\n' for p in projects.values()) + "</Solution>\n", encoding="utf-8")
         cores = int(float(os.environ.get("PIPE_CORES") or min(8, os.cpu_count() or 1)))
         cmd = [dotnet, "build", str(solution), "-c", "Release", f"-m:{cores}", "-nodeReuse:false", "-p:UseSharedCompilation=false", "-p:NuGetAudit=false",
-               "-p:IncludeSourceRevisionInInformationalVersion=false",
                "-p:ShouldUnsetParentConfigurationAndPlatform=false",  # else a solution builds the projects that only its projects name in Debug
-               "--artifacts-path", str(here / "artifacts"), "-v", "q", "-nologo"]
+               # the same sources give the same bytes, wherever the repository lies and whatever its commit is
+               f"-p:PathMap={self.repo.resolve()}/=/_/", "-p:EnableSourceControlManagerQueries=false", "-p:DebugType=none",
+               "--artifacts-path", str(out), "-v", "q", "-nologo"]
         env = {**os.environ, "DOTNET_CLI_TELEMETRY_OPTOUT": "1", "DOTNET_NOLOGO": "1", "DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE": "1",
-               "MSBUILDTERMINALLOGGER": "off", "SOURCE_DATE_EPOCH": "1", "KILN_GIT": "none"}  # no commit in Kiln.Api: it would be compiled for each one
+               "MSBUILDTERMINALLOGGER": "off", "SOURCE_DATE_EPOCH": "1", "KILN_GIT": "none"}  # no commit in Kiln.Api: a mod does not depend on it
         self.say(f"builds {len(projects)} lab mods: {', '.join(projects)}")
         (here / "half-done").touch()
-        try:
-            r = subprocess.run(cmd, cwd=self.repo, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace",
-                               timeout=BUILD_S, env=env)
-        except subprocess.TimeoutExpired:
-            raise Machine(f"the build of the lab mods took longer than {BUILD_S} s") from None
-        found = self.errors(r.stdout)
-        if r.returncode and not found:  # not the compiler's word on a mod: begin the next one from nothing
+        for only in (["-p:BuildProjectReferences=false"], []) if out.is_dir() else ([],):
+            for folder in (out / of / p.stem for p in projects.values() for of in ("bin", "obj")):
+                if folder.exists():
+                    _remove(folder)
+            try:
+                r = subprocess.run([*cmd, *only], cwd=self.repo, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                   errors="replace", timeout=BUILD_S, env=env)
+            except subprocess.TimeoutExpired:
+                raise Machine(f"the build of the lab mods took longer than {BUILD_S} s") from None
+            found = self.errors(r.stdout)
+            if not r.returncode or found and "error CS0006" not in r.stdout:  # CS0006: an assembly it needs is not there
+                break
+        if r.returncode and not found:  # not the compiler's word on a mod: the next build begins from nothing
             raise BuildFailed(found, r.stdout)
         (here / "half-done").unlink()
         if r.returncode:
             raise BuildFailed(found, r.stdout)
-        return here / "artifacts"
+        return out
 
     def errors(self, text):
         """[(file, line, message)] of the compiler's errors, each once."""

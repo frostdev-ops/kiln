@@ -15,6 +15,8 @@ Each folder here is one scenario:
     python3 -I tools/pipe/lab words                 every verb, function and event
     python3 -I tools/pipe/lab part list             the game, Wine and Kiln as this machine has them
 
+`tools/pipe/pipe lab …` is the same command. `check` over all scenarios and the runner's own tests are steps too: `pipeline/checks/lab.toml`.
+
 Start with `check`. It names file, line and the word you may have meant, and most mistakes end there instead of after four minutes.
 
 ## The scenario
@@ -203,3 +205,6 @@ has: each is a folder in the store with a name and the hash of every file. A lab
 and after each stop; when a byte is not what it was, the part is dropped and the run is INFRA.
 
     python3 -I tools/pipe/lab part add game/1234567 FOLDER
+
+A lab mod is built once for its sources and the Kiln it is compiled against, and its part holds only its own files. What Kiln's projects compile to is
+kept beside the parts, so after a change in one mod only that mod is compiled.

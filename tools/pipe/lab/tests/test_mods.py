@@ -3,6 +3,7 @@
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import unittest
 from unittest import mock
@@ -22,6 +23,10 @@ def compile(project):
     name = project.stem
     dll = out / "obj" / name / ("release" if "-p:ShouldUnsetParentConfigurationAndPlatform=false" in sys.argv else "debug") / (name + ".dll")
     sources = sorted(project.parent.rglob("*.cs")) + [project]
+    if "Kiln." in name and "-p:BuildProjectReferences=false" in sys.argv:
+        if not dll.exists():
+            print("CSC : error CS0006: Metadata file '%s' could not be found [%s]" % (dll, project)); sys.exit(1)
+        return dll
     if not dll.exists() or any(s.stat().st_mtime_ns > dll.stat().st_mtime_ns for s in sources):
         log.write("compiled %s\n" % name)
         for s in sources:
@@ -91,6 +96,20 @@ class Building(world.World):
         os.utime(self.repo / "managed/Kiln.Api/Api.cs")  # a new checkout: the same text with a new time
         self.get("first", "second")
         self.assertEqual(self.compiled, ["First"])
+
+    def test_a_mod_that_needs_more_of_kiln_than_is_there(self):
+        self.get("first")
+        world.put(self.repo / "managed/services/Kiln.More/Kiln.More.csproj", "<Project/>")
+        text = (self.repo / "labs/mods/second/Second.csproj").read_text()
+        world.put(self.repo / "labs/mods/second/Second.csproj", text.replace("</Project>", '<ProjectReference Include="../../../managed/services/Kiln.More/Kiln.More.csproj" /></Project>'))
+        self.get("second")
+        world.put(self.repo / "labs/mods/first/First.csproj", text.replace("</Project>", '<ProjectReference Include="../../../managed/services/Kiln.More/Kiln.More.csproj" /></Project>'))
+        self.get("first")
+        self.assertEqual(self.compiled, ["First"])
+        shutil.rmtree(next((self.store / "part/.build").glob(f"{self.mods.shared()}/artifacts/obj/Kiln.More")))
+        world.put(self.repo / "labs/mods/first/Mod.cs", "mod first, changed")
+        self.assertEqual(sorted(p.name for p in self.get("first")["first"].files.glob("*.dll")), ["First.dll", "Third.Party.dll"])
+        self.assertEqual(self.compiled, ["Kiln.More", "First"])
 
     def test_a_change_in_kiln_makes_every_mod_new(self):
         before = self.get("first")["first"]
