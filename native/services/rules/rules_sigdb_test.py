@@ -315,12 +315,12 @@ def check_glide_steer(side, image, doc, symbols, constants, baseline):
           side + " the rotation program passes its context slot to CurrentEntityId")
 
     # the turn factor builds on steering (its place is found inside GlideSteerInput's function, and it reads steering's
-    # context slot), so whatever takes steering off takes it too
-    def only_steer_off(edits, why):
+    # context slot), so what takes one of steering's places away takes it too
+    def only_steer_off(edits, why, turn=True):
         _, _, features = Resolver(changed(image, edits), doc).run()
-        gone = {feature, "rules.glide_turn"}
+        gone = {feature, "rules.glide_turn"} if turn else {feature}
         check(not any(features[n] for n in gone) and all(features[n] == ok for n, ok in baseline.items() if n not in gone),
-              side + " " + why + " turns only " + feature + " (and the turn factor) off")
+              side + " " + why + " turns only " + " and ".join(sorted(gone)) + " off")
 
     # a register byte of the site pattern: subss xmm6, xmm14 -> subss xmm6, xmm13
     sub = next(i for i in code if i.mnemonic == "subss" and i.op_str == "xmm6, xmm14")
@@ -332,7 +332,7 @@ def check_glide_steer(side, image, doc, symbols, constants, baseline):
     only_steer_off([(add.address + len(add.bytes) - 1, bytes([add.bytes[-1] - 1]))], "a changed pitch register in the target")
     # the pitch rate read by the target and the step disagree
     mov = next(i for i in code if i.mnemonic == "movss" and i.op_str.startswith(f"xmm2, dword ptr [rdi + {pitch['value']:#x}]"))
-    only_steer_off([(mov.address + 4, yaw["value"].to_bytes(4, "little"))], "a disagreeing pitch-rate offset")
+    only_steer_off([(mov.address + 4, yaw["value"].to_bytes(4, "little"))], "a disagreeing pitch-rate offset", turn=False)
     # the context slot's call goes elsewhere: the resolver cannot compare two symbols, kiln.rules' install does
     # (steer.cpp: rules/GlideSteerEntityId must be rules/CurrentEntityId, or the hook stays off)
     _, cat, choles = strategy(image, doc, symbols, "@rules/GlideSteer.ctx")
