@@ -152,7 +152,7 @@ public sealed unsafe partial class EquipmentOverlayIntegrationTests
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static byte BoxClicked(uint button)
     {
-        if (button != (uint)UiMouseButton.Right || _fake._boxRight != _fake._boxLast) return 0;
+        if (button != (uint)UiMouseButton.Right || _fake._boxRight is not { } on || on != _fake._boxLast) return 0;
         _fake._boxRight = null;
         return 1;
     }
@@ -162,7 +162,7 @@ public sealed unsafe partial class EquipmentOverlayIntegrationTests
     private static byte BoxDrop(NativeStr kind, byte* buffer, nuint capacity, nuint* length)
     {
         _fake._boxDropKind = kind.ToString();
-        if (_fake._boxDrop != _fake._boxLast || capacity == 0) return 0;
+        if (_fake._boxDrop is not { } on || on != _fake._boxLast || capacity == 0) return 0;
         _fake._boxDrop = null;
         buffer[0] = (byte)'0';
         *length = 1;
