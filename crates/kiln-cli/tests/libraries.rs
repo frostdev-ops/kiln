@@ -8,9 +8,13 @@ fn kiln(args: &[&str], expected: i32) -> Value {
 }
 
 fn kiln_at(executable: &Path, args: &[&str], expected: i32) -> Value {
-    let result = Command::new(executable)
-        .current_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
-        .args(["library", "--json"]).args(args).output().unwrap();
+    let mut command = Command::new(executable);
+    command.current_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")).args(["library", "--json"]).args(args);
+    // a copy made a moment ago is busy (ETXTBSY) while another test's process, forked during the copy, still holds it open
+    let result = (0..200).find_map(|_| match command.output() {
+        Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy => { std::thread::sleep(std::time::Duration::from_millis(10)); None }
+        r => Some(r.unwrap()),
+    }).expect("the program stays busy");
     assert_eq!(result.status.code(), Some(expected), "{}\n{}", String::from_utf8_lossy(&result.stdout), String::from_utf8_lossy(&result.stderr));
     serde_json::from_slice(&result.stdout).unwrap()
 }
@@ -389,9 +393,9 @@ fn standalone_cli_works_without_companion_and_checker_enforces_manifest_and_vers
     std::fs::copy(env!("CARGO_BIN_EXE_kiln"), &cli).unwrap();
 
     // Standalone CLI without library-check/ still runs non-apply commands cleanly.
+    let listed = kiln_at(&cli, &["list", "schema/fixtures/libraries/market.json"], 0);
     let ver = Command::new(&cli).arg("--version").output().unwrap();
     assert!(ver.status.success(), "{}", String::from_utf8_lossy(&ver.stderr));
-    let listed = kiln_at(&cli, &["list", "schema/fixtures/libraries/market.json"], 0);
     assert_eq!(listed["packages"][0]["id"], "market");
 
     // Missing companion fails closed on `kiln library checker` and names the offline archive.
