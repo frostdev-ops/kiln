@@ -380,6 +380,8 @@ class Engine:
             for d in t.step.deps:
                 self.tasks[d].way = max(self.tasks[d].way, t.way)
         self._take_over()
+        if os.environ.get("PIPE_SEAL") == "none":
+            self.say("PIPE_SEAL=none: build and pack steps run outside the build image. What they make counts only on this machine, and no effect gives it out")
         for d in ("work", "src", "whole", "in"):
             make_away(f"{self.run.path}/{d}")
         self.files = {s.name: self.tree.expand(s.src) for s in steps}
@@ -484,9 +486,24 @@ class Engine:
             pass
         elif lacks:
             self._finish(t, *settle(t.tries, "INFRA", f"this machine does not offer {', '.join(lacks)}: start it on one that does, or add --has"))
+        elif open_ := self._unsealed(t):
+            self._finish(t, "INFRA", f"it would give out what was built outside the build image ({', '.join(open_[:3])}): run it without PIPE_SEAL=none")
         elif t.state != "again":
             t.ready = True
         return not t.ready
+
+    def _unsealed(self, t):
+        """For an effect: the steps behind it whose outputs were built outside the build image. Nobody can say what is in those."""
+        if t.step.kind != "effect" or os.environ.get("PIPE_SEAL") == "test":
+            return []
+        import seal as seals
+        behind, look = set(), list(t.step.deps)
+        while look:
+            name = look.pop()
+            if name not in behind:
+                behind.add(name)
+                look += self.tasks[name].step.deps
+        return sorted(n for n in behind if self.tasks[n].step.kind in seals.SEALED and self.tasks[n].result["seal"] == "none")
 
     def _start(self, t, running, alone=False):
         """Starts a step if there is room for it beside the running ones. True if something about it changed."""
@@ -568,7 +585,12 @@ class Engine:
     def _cache(self, step, name):
         """The folder of an object cache. What was compiled in the image and outside it never meet, nor what two machines compiled outside it."""
         import seal as seals
-        return self.store.cache(name, seals.digest() if seals.sealed(step) else keys.this_machine(self.machine.name))
+        sealed = seals.sealed(step)
+        if self.fresh:  # nothing from the store, so nothing out of its caches either: one of them may be what is wrong
+            path = f"{self.run.path}/cache/{'image' if sealed else 'here'}/{name}"
+            os.makedirs(path, exist_ok=True)
+            return path
+        return self.store.cache(name, seals.digest() if sealed else keys.this_machine(self.machine.name))
 
     def _work(self, t, view, cores, ram):
         try:
@@ -621,6 +643,9 @@ class Engine:
             if e.left:
                 with open(limits.log, "ab") as f:
                     f.write(f"\npipe: {e.left} processes were still there when the step had ended, and were ended\n".encode())
+                if start is not run_step and e.why == "exit" and e.exit == 0:  # its outputs would be kept for good
+                    bad_outputs = (f"{e.left} processes that it had started were still at work when it had ended, so an output may be half written: "
+                                   "let the script wait for them or end them (their names are in the log)")
             verdict, message = judge(e, report, limits, bad_report, bad_outputs)
             if e.note.startswith("verify") and verdict == "FAIL":
                 message = f"{e.note} ({message})"
@@ -737,16 +762,17 @@ class Engine:
         if missing and good:
             raise PipeError(f"it ended well but made no file for its out {missing[0]!r}")
         outputs = []
+        modes = {p: os.lstat(os.path.join(out, p)).st_mode for p in made}  # all first: two outputs may be one file, and storing the one changes it
         for p in sorted(made):
-            full = os.path.join(out, p)
-            mode = os.lstat(full).st_mode
+            full, mode = os.path.join(out, p), modes[p]
             if stat.S_ISLNK(mode):
                 target = os.fsencode(os.readlink(full))
                 if formats.link_leaves(p, os.readlink(full)):
                     raise PipeError(f"its output {p} is a link that leads out of its outputs, to {os.readlink(full)}")
                 outputs.append({"path": p, "mode": "link", "sha256": self.store.put_bytes(target), "size": len(target)})
             elif stat.S_ISREG(mode):
-                os.chmod(full, 0o644)
+                if not os.access(full, os.R_OK):
+                    os.chmod(full, 0o644)
                 sha, size = self.store.put_file(full)
                 outputs.append({"path": p, "mode": "755" if mode & 0o111 else "644", "sha256": sha, "size": size})
             else:
