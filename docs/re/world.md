@@ -1659,3 +1659,24 @@ Both read the ProgramContext in `rsi`. The server world is told from a client's 
 there the grants are the entity's, none for a rider, and in a client's world the local player's. The map's calls are
 covered by an after-hook on the check itself, which applies only the local player's grants; the player system's place
 restores what that hook took out before it applies the player's own, so a hosting game's grants never reach a guest.
+
+## The travel action (since 1.0)
+Client 27410447 and server 27410843 [static, not yet seen in the game]. Embervale Teleport and Town Portals
+(Greeneye0, MIT) showed that a travel starts when a request is written into the player system's input.
+
+One player's pass of the player system (`world.PlayerSystem`, `ProgramContext` in `rsi`): the input component in `rdi`,
+the control in `r13`. A travel request is the input's action count (+0x17c) differing from the control's consumed one
+(+0x54), with the target entity at +0x174 and the teleporter type at +0x178 (`keen::ecs::TeleporterType`, `Normal`).
+`Teleport.Cast` writes all three at `world/TravelAsk` (the compare), with the player's own entity as the target, and
+puts the input and the consumed count back at `world/TravelPassEnd`, where every way through a player's pass meets. So a
+request is never there between two steps: not when the game refuses it, when the player leaves or dies, or when two
+mods ask at once. A request the player made in the same step is left alone.
+
+- `world/TravelStarted` (`movzx ecx, byte [rdi + 0x178]`, after the action was started) tells that the game took it. A
+  start with no request of Kiln's is the game's own travel.
+- At `world/TravelGateRet` the answer byte of a mod's cast is cleared, or read as the reason when the cast keeps the
+  game's rules.
+- The action adds `keen::ecs::Teleport` when it is done. Kiln looks on the tick after the step, before the game's
+  `teleport` program moves anybody: it writes the target (position, target entity 0, and for its own casts the ground
+  search) or sets `applied`, which makes the game drop the component. `TeleportCount` changing means the player arrived.
+- The game gives no word when it breaks an action off, so a cast with no component 7 s after it started is over.
