@@ -395,7 +395,7 @@
           ],
           "cadence": "step",
           "replicates": "game",
-          "doc": "The character's stamina: creatureState.attributes.stamina of the entity it plays is this value (one stack, kept by character). A hold with cadence INLINE applies inside the game's own step (new in 1.0, not yet seen in a running game): the game's actions never read less than a min hold allows.",
+          "doc": "The character's stamina: creatureState.attributes.stamina of the entity it plays is this value (one stack, kept by character). A hold with cadence INLINE applies inside the game's own step, between the game's reads of the value (new in 1.0, not yet seen in a running game).",
           "state": "proven",
           "joinedClient": "now",
           "inStep": true
@@ -414,7 +414,7 @@
           ],
           "cadence": "step",
           "replicates": "game",
-          "doc": "The character's mana: creatureState.attributes.mana of the entity it plays is this value (one stack, kept by character). A hold with cadence INLINE applies inside the game's own step (new in 1.0, not yet seen in a running game): the game's actions never read less than a min hold allows.",
+          "doc": "The character's mana: creatureState.attributes.mana of the entity it plays is this value (one stack, kept by character). A hold with cadence INLINE applies inside the game's own step, between the game's reads of the value (new in 1.0, not yet seen in a running game).",
           "state": "proven",
           "joinedClient": "now",
           "inStep": true
