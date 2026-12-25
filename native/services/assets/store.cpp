@@ -2256,8 +2256,13 @@ bool store_disk_admit(disk::Container* c, std::string* why) {
     rebuild_content_locked(true);  // zero-length registrations now occupy a whole step too
     g_next_offset = cursor;
     disk::active().store(c, std::memory_order_release);
-    for (const BlobItem& b : g_blobs) tell_unseen(b);
-    release_copies_locked();
+    // `c` is in use from here on, and a caller that sees an exception deletes it. Cut short (no memory), the release only
+    // leaves copies allocated: they are freed after the last step that can fail, and a blob without its copy is in the file.
+    try {
+        for (const BlobItem& b : g_blobs) tell_unseen(b);
+        release_copies_locked();
+    } catch (...) {
+    }
     return true;
 }
 

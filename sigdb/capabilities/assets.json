@@ -383,7 +383,7 @@
         },
         {
           "what": "a new item's icon is a UiTextureResource Kiln builds (served through assets.resources)",
-          "at": "native/services/assets/store.cpp:2429-2482",
+          "at": "native/services/assets/store.cpp:2434-2487",
           "layouts": [
             "keen::UiTextureResource@size",
             "keen::UiTextureResource.data",
@@ -411,7 +411,7 @@
         "sigdb/symbols/client.d/assets.json:52",
         "native/services/assets/hooks.cpp:1419-1436",
         "native/services/assets/hooks.cpp:941-976",
-        "native/services/assets/store.cpp:2429-2454"
+        "native/services/assets/store.cpp:2434-2459"
       ],
       "confidence": "checked",
       "note": "assets/uitex.map is looked up (install fails without it) but not used for a write; assets/uitex.resources is not read. The install also needs assets.resources on (hooks.cpp:1289); the client sigdb declares no such feature, the client build record carries the resource symbols."

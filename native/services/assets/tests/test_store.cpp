@@ -205,7 +205,12 @@ using namespace ka;
 
 std::vector<std::string> g_log;
 std::mutex g_log_mu;
-void KILN_CALL log_line(KilnOwner, int32_t, KilnStr s) { std::lock_guard lock(g_log_mu); g_log.emplace_back(s.ptr, s.len); }
+const char* g_log_throws = nullptr;  // a line with this text runs out of memory
+void KILN_CALL log_line(KilnOwner, int32_t, KilnStr s) {
+    std::lock_guard lock(g_log_mu);
+    g_log.emplace_back(s.ptr, s.len);
+    if (g_log_throws && g_log.back().find(g_log_throws) != std::string::npos) throw std::bad_alloc();
+}
 
 int g_pass = 0, g_fail = 0;
 void check(bool ok, const std::string& what) {
@@ -2411,6 +2416,27 @@ int main(int argc, char** argv) {
         op_revert_owner(o);
         check(offset_of(g) == -1 && mem->bytes(pending, G.size()) == G && mem->bytes(old, 4) == "NEW2",
               "disk.retire: removal of the owner preserves bytes at both old and pending offsets");
+        // no memory while the RAM copies go: the content file is in use by then, so its caller must not see an exception
+        // (it would delete the file under the store)
+        {
+            drop_every_blob();
+            disk::active().store(nullptr);
+            const std::string K = bytes_of('K', 111);
+            KilnContentHash k{};
+            check(op_blob_add(o, K.data(), K.size(), &k) == KILN_OK, "disk.commit: a blob before the admission");
+            auto* late = new disk::Container(std::make_unique<MemFile>(), "late.dat");
+            bool in = false, escaped = false;
+            g_log_throws = "no longer in memory";
+            try {
+                in = store_disk_admit(late, &why);
+            } catch (const std::bad_alloc&) {
+                escaped = true;
+            }
+            g_log_throws = nullptr;
+            check(in && !escaped && disk::active().load() == late && read_back(k) == K,
+                  "disk.commit: an admitted content file stays, whatever fails after it is in use");
+            op_revert_owner(o);
+        }
 #ifndef KILN_ASSETS_VFX_BASELINE
         // a long sound with the content file on disk: the game reads the file itself; one the disk refuses is said
         {
