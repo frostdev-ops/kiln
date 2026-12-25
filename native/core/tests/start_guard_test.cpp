@@ -58,7 +58,7 @@ std::unique_ptr<Guard> process(uint32_t pid, const std::string& side = "client")
     env.alive = [](uint32_t p, uint64_t started) { return g_live.count(p) && (!started || started == 1000 + p); };
     env.thread = [] { return g_thread; };
     env.now = [] { return std::string("2026-12-25T12:00:00Z"); };
-    env.arm = [](const fs::path& file) { write(file, ""); };
+    env.arm = [](const fs::path& file) { std::ofstream(file, std::ios::binary).flush(); };  // no folder: no note, as in the game
     env.kept_by = [](const std::string&, const std::vector<std::string>& ids) {
         g_asked = ids;
         return g_world;
