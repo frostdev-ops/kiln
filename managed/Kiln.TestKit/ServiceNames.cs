@@ -17,6 +17,7 @@ internal static class ServiceNames
         "kiln.attributes",
         "kiln.audio",
         "kiln.base_rules",
+        "kiln.bases.client",
         "kiln.boot",
         "kiln.build",
         "kiln.camera",

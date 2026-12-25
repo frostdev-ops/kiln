@@ -38,3 +38,24 @@ else if (now.Kind != ClientActivityKind.Unknown)
 On a game build where Kiln has measured the screens and not the rest (the capability `ui.activity_game` is off), a text
 field of the game is not seen, so the map answers `Unknown`; the tabbed menu's map tab answers `Menu`; and `AreaLoaded` is
 null.
+
+## The base the player stands in
+
+`ClientBases` is the client's own copy of the base list: every base it knows, its box, the containers its flame altar
+lists for crafting from storage, and which one the player stands in. A server mod has `Bases`.
+
+```csharp
+var where = ClientBases.Standing(out var home);
+if (where == ClientBaseState.Inside)
+    foreach (var chest in home!.CraftingStorage)
+        Show(chest, ClientItems.Read(chest), ClientItems.ContainerName(chest));
+else if (where == ClientBaseState.Outside)
+    HideStorage();
+```
+
+`Standing` answers `Unknown` until the player is in a world (and for the first frame after the first call of the game);
+`TryGetAll` answers false then. Both read the game's memory when called, on the game's main thread (`Client.Tick`,
+`Client.Post`). `CraftingStorage` is what the altar lists: the Magic storage chests and the refilling trees and bushes
+players planted. A small flame altar lists none, and ordinary chests are never listed: find those with
+`ClientItems.FindInventories` and `ClientBase.InBox`. A chest the server has not sent this client reads as null: unknown,
+not empty.

@@ -503,3 +503,30 @@ static Kiln.GuidePageBlock.operator ==(Kiln.GuidePageBlock? left, Kiln.GuidePage
 static Kiln.Blocks.Define(string! name, Kiln.GuideBlock! block) -> Kiln.GuideHandle!
 Kiln.StatusBlock.StunPlayers.get -> bool?
 Kiln.StatusBlock.StunPlayers.init -> void
+Kiln.ClientBase
+Kiln.ClientBase.ClientBase(Kiln.WorldPosition Min, Kiln.WorldPosition Max, System.Collections.Generic.IReadOnlyList<Kiln.EntityId>! CraftingStorage, bool PlayerInside) -> void
+Kiln.ClientBase.CraftingStorage.get -> System.Collections.Generic.IReadOnlyList<Kiln.EntityId>!
+Kiln.ClientBase.CraftingStorage.init -> void
+Kiln.ClientBase.Deconstruct(out Kiln.WorldPosition Min, out Kiln.WorldPosition Max, out System.Collections.Generic.IReadOnlyList<Kiln.EntityId>! CraftingStorage, out bool PlayerInside) -> void
+Kiln.ClientBase.DisplayName.get -> string!
+Kiln.ClientBase.Equals(Kiln.ClientBase? other) -> bool
+Kiln.ClientBase.InBox(Kiln.WorldPosition p) -> bool
+Kiln.ClientBase.Max.get -> Kiln.WorldPosition
+Kiln.ClientBase.Max.init -> void
+Kiln.ClientBase.Min.get -> Kiln.WorldPosition
+Kiln.ClientBase.Min.init -> void
+Kiln.ClientBase.PlayerInside.get -> bool
+Kiln.ClientBase.PlayerInside.init -> void
+Kiln.ClientBaseState
+Kiln.ClientBaseState.Inside = 2 -> Kiln.ClientBaseState
+Kiln.ClientBaseState.Outside = 1 -> Kiln.ClientBaseState
+Kiln.ClientBaseState.Unknown = 0 -> Kiln.ClientBaseState
+Kiln.ClientBases
+const Kiln.ClientBases.Capability = "bases.client" -> string!
+override Kiln.ClientBase.Equals(object? obj) -> bool
+override Kiln.ClientBase.GetHashCode() -> int
+override Kiln.ClientBase.ToString() -> string!
+static Kiln.ClientBase.operator !=(Kiln.ClientBase? left, Kiln.ClientBase? right) -> bool
+static Kiln.ClientBase.operator ==(Kiln.ClientBase? left, Kiln.ClientBase? right) -> bool
+static Kiln.ClientBases.Standing(out Kiln.ClientBase? base) -> Kiln.ClientBaseState
+static Kiln.ClientBases.TryGetAll(out System.Collections.Generic.IReadOnlyList<Kiln.ClientBase!>! bases) -> bool

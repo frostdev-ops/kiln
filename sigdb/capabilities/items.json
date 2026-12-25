@@ -2,6 +2,65 @@
   "format": 1,
   "area": "items",
   "capabilities": {
+    "bases.client": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.items",
+      "class": 2,
+      "inputs": {
+        "constants": [
+          "clientitems/app.client_host",
+          "clientitems/host.client",
+          "clientitems/client.input"
+        ],
+        "literals": [
+          "native/services/items/client_bases_core.h:60 the player's position is three 32.32 fixed-point values",
+          "native/services/items/client_bases_core.h:30 Kiln's own bounds: a count past them is a layout that no longer holds"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "clientitems/UiCommandLoop",
+          "mode": "observe",
+          "at": "native/services/items/client_bases.cpp:54"
+        }
+      ],
+      "api": [
+        "Kiln.ClientBases"
+      ],
+      "evidence": [
+        "native/services/items/client_bases.cpp:54",
+        "native/services/items/client_bases_core.h:48",
+        "sigdb/symbols/client.d/client-bases.json:4"
+      ],
+      "confidence": "checked",
+      "note": "Reads only, once a mod asks: the client's base list, the chests each base lists and the player's position. The record layout is GreeneyeDS's Find's (fixed values in sigdb). Not tried in a running game yet."
+    },
+    "kiln.bases.client": {
+      "kind": "service",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.items",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "bases.client"
+        ]
+      },
+      "api": [
+        "Kiln.ClientBases"
+      ],
+      "evidence": [
+        "native/core/abi/services/kiln_client_bases.h:1",
+        "native/services/items/client_bases.cpp:143"
+      ],
+      "confidence": "checked",
+      "note": "The bases a game client knows. Registered on both sides; a dedicated server's table answers unavailable."
+    },
     "combat.health": {
       "kind": "sigdb-feature",
       "sides": [

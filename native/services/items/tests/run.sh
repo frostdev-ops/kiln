@@ -95,6 +95,15 @@ python3 -I "$here/storage_sigdb_test.py" || fail=1
 # JoinApply's page builds of the read character's own list (capstone, pefile; a build without its exe is skipped)
 echo "== carried_sigdb_test.py"
 python3 -I "$here/carried_sigdb_test.py" || fail=1
+# kiln.bases.client (client_bases.cpp) on the host over a fake client: nothing until a mod asks, unknown where it cannot
+# tell. A copy under its own folder, so the stand-ins of client_bases_host/ serve its includes.
+echo "== client_bases_test (host)"
+mkdir -p "$KILN_OUT/client_bases_host/items" &&
+  cp "$here/../../start_once.h" "$KILN_OUT/client_bases_host/" &&
+  cp "$here/../client_bases.cpp" "$here/../client_bases.h" "$here/../client_bases_core.h" "$KILN_OUT/client_bases_host/items/" &&
+  g++ -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined '-D__declspec(x)=' -I"$here/client_bases_host" \
+    -I"$here/../../../core/abi" -I"$KILN_OUT/client_bases_host/items" "$here/client_bases_test.cpp" -o "$KILN_OUT/client_bases_test" &&
+  "$KILN_OUT/client_bases_test" || fail=1
 # kiln.stations.client's pure part (client_stations_logic.h, 0.2.0-dev.31.13) on the host (no Wine, no game)
 echo "== client_stations_test (host)"
 g++ -std=c++20 -Wall -Wextra -I"$here/../../../core/abi" "$here/client_stations_test.cpp" -o "$KILN_OUT/client_stations_test" &&
