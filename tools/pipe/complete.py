@@ -5,6 +5,7 @@ complete.py FOLDER     exit 0: every one belongs to an entry or stands in not-a-
 
 A file belongs to an entry when the entry discovers it, names it in `run` or `covers`, or when a script that belongs to
 one names it: by its path, by its file name if the file lies beside or below the script, or by a file name that is there only once.
+A comment names nothing.
 """
 import json
 import os
@@ -28,6 +29,7 @@ SCRIPT = re.compile(r"\.(py|sh|ts|mjs|js)$")
 CHECKS = re.compile(r"""add_argument\([^)\n]*["']--check["'] | ["']--check["']\ (not\ )?in\  | (==|===)\ *["']?--check\b |
                         ^\s*--check(\||\)) | includes\(["']--check["']\) | \ in\ [({\[][^)}\]\n]*["']--check["']""", re.X | re.M)
 WORD = re.compile(r"[A-Za-z0-9_./-]+\.(?:py|sh|mjs|ts|js)\b")
+COMMENT = re.compile(r'\A(?:\s|#[^\n]*\n)*r?"""[\s\S]*?"""|^[ \t]*(?:#|//)[^\n]*', re.M)  # a file's docstring, and whole lines
 MUST = ("tier", "class", "owner", "protects")
 
 
@@ -97,7 +99,7 @@ def owned(repo, declared, wanted):
         if not SCRIPT.search(path):
             continue
         here = path.rpartition("/")[0]
-        for word in set(WORD.findall(repo.text(path))):
+        for word in set(WORD.findall(COMMENT.sub("", repo.text(path)))):
             base = word.rpartition("/")[2]
             for p in names.get(base, ()):
                 if p != path and (word.endswith(p) or p.startswith(here + "/") or len(names[base]) == 1):

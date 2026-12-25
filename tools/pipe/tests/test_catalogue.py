@@ -244,6 +244,14 @@ class Forgotten(MadeUp):
             self.write(p, "")
         self.assertEqual(["far/test_twice.py"], [x.split(":")[0] for x in self.found()])  # a name that is there twice means the one below it
 
+    def test_a_comment_brings_nothing(self):
+        self.write("c/test_new.py", "")
+        for text in ('#!/usr/bin/env python3\n"""test_new.py checks the same.\n"""\n', "# as test_new.py\n", "  // test_new.py\n"):
+            self.write("a/test_one.py", text)
+            self.assertEqual(["c/test_new.py"], [x.split(":")[0] for x in self.found()])
+        self.write("a/test_one.py", '"""x"""\nrun("test_new.py")  # and it runs\n')
+        self.assertEqual([], self.found())
+
     def test_reasons(self):
         self.write("c/test_new.py", "")
         self.excuse('"c/*.py" = "needs a running game, a person starts it"\n')
