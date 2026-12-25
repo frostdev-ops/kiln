@@ -37,8 +37,9 @@ inline constexpr size_t kBytesPerSender = 2 * kMaxMessage;
 inline constexpr size_t kOpenInAll = 32;
 inline constexpr uint64_t kIdleMs = 30000;   // a half message nobody added to for this long is dropped
 
-// Arriving lines, per sender: more than this is a flood and is dropped before it is kept.
-inline constexpr uint32_t kInBurst = 128, kInPerSecond = 32;
+// Arriving lines, per sender: more than this is a flood and is dropped before it is kept. A server's answers reach a
+// client under one sender (the client's own handle, with its echoes), so this is at least what a server sends one player.
+inline constexpr uint32_t kInBurst = 192, kInPerSecond = 64;
 inline constexpr size_t kSendersKept = 64;
 
 // Leaving lines. A game client sends at most 8 a second (after 4 at once), shared between the mods that are sending: the

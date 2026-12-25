@@ -197,11 +197,13 @@ void flood() {
     hl::Flood f;
     uint32_t took = 0;
     for (int i = 0; i < 10000; ++i) took += f.take(1, 1000);
-    check(took == hl::kInBurst, "a burst is cut at 128 lines");
+    check(took == hl::kInBurst, "a burst is cut at 192 lines");
     check(f.take(2, 1000), "another sender is not held back by it");
+    static_assert(hl::kInPerSecond >= hl::kServerPerSecond && hl::kInBurst >= hl::kServerBurst + hl::kClientBurst,
+                  "what a Kiln server sends one player, beside its echoes, is no flood");
     took = 0;
     for (uint64_t t = 1001; t <= 2000; ++t) took += f.take(1, t);
-    check(took >= hl::kInPerSecond - 1 && took <= hl::kInPerSecond, "then 32 a second");
+    check(took >= hl::kInPerSecond - 1 && took <= hl::kInPerSecond, "then 64 a second");
     for (uint64_t sender = 10; sender < 500; ++sender) f.take(sender, 3000);
     check(f.take(1, 3000), "many senders: the table stays bounded and works");
 }
