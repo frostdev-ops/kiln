@@ -11,6 +11,7 @@
 #include <array>
 #include <cstdio>
 #include <utility>
+#include <map>
 #include <set>
 #include <shared_mutex>
 #include <thread>
@@ -171,6 +172,9 @@ std::atomic<uint64_t> g_other_world_slices{0};  // slices refused because their 
 std::atomic<uint64_t> g_late_slices{0};         // slices that stopped mid-way because their world began to stop
 uint32_t g_main_tid = 0;                    // the game's main thread: kiln_plugin_main runs there
 std::set<std::string> g_reasons;            // g_mutex: interned reasons (a small set of texts)
+// g_mutex: why a mod's declaration has no program, by (mod id, key); key "": the mod's whole file (program_refusal)
+std::map<std::pair<std::string, std::string>, std::string> g_refusals;
+thread_local std::string t_refused;         // why this thread's last registration was refused (reserve_boot_program)
 const std::string kReasonWaiting = "waiting for a client world";
 const std::string kReasonNextWorld = "registered from the next client world";
 const std::string kReasonFaulted = "its callback faulted in this world (kiln.log says where); bind it again to run it";
@@ -575,6 +579,11 @@ std::string order_refusal(const Program& p, uint32_t kind, const WorldSlots& slo
     return kOrderHead + order_hint(p, kind) + kOrderTail + slots.moved;
 }
 
+// A mod's declaration the server world has no running program of: kept for program_refusal (g_mutex held).
+void keep_refusal(const Program& p, const std::string& why) {
+    if (!p.reserved_mod.empty()) g_refusals[{p.reserved_mod, p.reserved_key}] = why;
+}
+
 void register_into(uintptr_t world) {
     std::lock_guard lock(g_mutex);
     const auto count_at = reinterpret_cast<const uint16_t*>(world + L.programs_count);
@@ -591,6 +600,7 @@ void register_into(uintptr_t world) {
             if (!engine_slots(*p, world, slots, why)) {
                 p->state.store(KILN_PROGRAM_REFUSED);
                 KW_E("program %s refused: %s", p->name.c_str(), why.c_str());
+                keep_refusal(*p, why);
                 continue;
             }
             // a mod's declaration that name order would have kept out of this world (validate), as on 33.23
@@ -603,6 +613,7 @@ void register_into(uintptr_t world) {
             if (!validate(p->worlds != kWorldBitServer ? copy : *p, world, why, order_hint(*p, KILN_WORLD_SERVER))) {
                 p->state.store(KILN_PROGRAM_REFUSED);
                 KW_E("program %s refused: %s", p->name.c_str(), why.c_str());
+                keep_refusal(*p, why);
                 continue;
             }
         }
@@ -611,12 +622,15 @@ void register_into(uintptr_t world) {
             p->state.store(KILN_PROGRAM_REFUSED);
             KW_E("program %s refused: the world's program table is full (%u/%lld)", p->name.c_str(), before,
                  static_cast<long long>(L.programs_max));
+            keep_refusal(*p, "the world's program table is full (" + std::to_string(before) + "/" +
+                             std::to_string(L.programs_max) + ")");
             continue;
         }
         const auto reg = gf::world::registerProgram::call(g_owner, reinterpret_cast<void*>(world), &p->desc, false);
         if (!reg.ok()) {
             p->state.store(KILN_PROGRAM_REFUSED);
             KW_E("program %s: RegisterProgram faulted (rc %d)", p->name.c_str(), static_cast<int>(reg.status));
+            keep_refusal(*p, "RegisterProgram faulted (rc " + std::to_string(static_cast<int>(reg.status)) + ")");
             continue;
         }
         const bool ok = reg.value;
@@ -626,6 +640,7 @@ void register_into(uintptr_t world) {
             p->state.store(KILN_PROGRAM_REFUSED);
             KW_E("program %s: the engine refused it (duplicate name?) (ok=%d, count %u -> %u)", p->name.c_str(), ok,
                  before, after);
+            keep_refusal(*p, "the engine refused it (duplicate name?)");
             continue;
         }
         p->entry.store(entry);
@@ -1097,6 +1112,7 @@ void programs_after_first_step(uintptr_t world) {
             p->state.store(KILN_PROGRAM_SKIPPED);
             KW_E("program %s: the engine skips it (a required singleton is missing; engine flags 0x%x)",
                  p->name.c_str(), flags);
+            keep_refusal(*p, "the engine skips it (a required singleton is missing)");
         }
     }
     if (g_side_programs.load()) dump_event_map("server world", world);  // a host with client programs (chapter 14 Q4)
@@ -1112,6 +1128,7 @@ KilnResult register_program_in(KilnOwner owner, const KilnProgramDesc* d, KilnHa
     const std::string name(sv(d->name));
     auto refuse = [&](const char* why) {
         KW_E("program '%s' refused: %s", name.c_str(), why);
+        t_refused = why;
         return KILN_ERR_INVALID_ARGUMENT;
     };
     if ((worlds & kWorldBitServer) && g_registered_once.load()) {
@@ -1159,6 +1176,7 @@ KilnResult register_program_in(KilnOwner owner, const KilnProgramDesc* d, KilnHa
             if (!valid_name(s, kListMap[id] == M_SINGLETON)) {
                 delete p;
                 KW_E("program '%s' refused: bad name '%s' in %s", name.c_str(), s.c_str(), kListName[id]);
+                t_refused = "bad name '" + s + "' in " + kListName[id];
                 return KILN_ERR_INVALID_ARGUMENT;
             }
             l.names.push_back(std::move(s));
@@ -1643,6 +1661,8 @@ KilnProgramDesc mod_layout(const KilnProgramDesc* desc, uint32_t worlds) {
 
 KilnResult reserve_program(const std::string& mod, const std::string& key, const KilnProgramDesc* desc) {
     if (programs_registered() + kBuiltinHeadroom >= static_cast<uint32_t>(kMaxPrograms)) {
+        t_refused = "the last " + std::to_string(kBuiltinHeadroom) + " of kiln.world's " + std::to_string(kMaxPrograms) +
+                    " program slots stay for Kiln's own services";
         KW_E("managed program %s/%s refused: the last %d of kiln.world's %d program slots stay for Kiln's own services", mod.c_str(),
              key.c_str(), kBuiltinHeadroom, kMaxPrograms);
         return KILN_ERR_UNAVAILABLE;
@@ -1909,8 +1929,13 @@ KilnResult reserve_program_world(const std::string& mod, const std::string& key,
         return result;
     }
     if (!worlds || (worlds & ~(kWorldBitServer | kWorldBitClient | kWorldBitPrediction))) return KILN_ERR_INVALID_ARGUMENT;
-    if (!g_client_on.load()) return KILN_ERR_UNAVAILABLE;
+    if (!g_client_on.load()) {
+        t_refused = "client-world programs are not available (world.programs.client)";
+        return KILN_ERR_UNAVAILABLE;
+    }
     if (programs_registered() + kBuiltinHeadroom >= static_cast<uint32_t>(kMaxPrograms)) {
+        t_refused = "the last " + std::to_string(kBuiltinHeadroom) + " of kiln.world's " + std::to_string(kMaxPrograms) +
+                    " program slots stay for Kiln's own services";
         KW_E("managed program %s/%s refused: the last %d of kiln.world's %d program slots stay for Kiln's own services", mod.c_str(),
              key.c_str(), kBuiltinHeadroom, kMaxPrograms);
         return KILN_ERR_UNAVAILABLE;
@@ -1925,6 +1950,36 @@ KilnResult reserve_program_world(const std::string& mod, const std::string& key,
     p->reservation = std::move(snapshot);
     p->reserved_mod = mod;
     p->reserved_key = key;
+    return KILN_OK;
+}
+
+void note_refusal(const std::string& mod, const std::string& key, const std::string& why) {
+    std::lock_guard lock(g_mutex);
+    g_refusals[{mod, key}] = why;
+}
+
+KilnResult reserve_boot_program(const std::string& mod, const std::string& key, const KilnProgramDesc* desc, uint32_t worlds,
+                                uint32_t declared_worlds) {
+    t_refused.clear();
+    const KilnResult rc = reserve_program_world(mod, key, desc, worlds, declared_worlds);
+    if (rc != KILN_OK)
+        note_refusal(mod, key, t_refused.empty() ? "kiln.world could not reserve it (result " + std::to_string(rc) + ")" : t_refused);
+    return rc;
+}
+
+KilnResult KILN_CALL program_refusal(KilnStr mod, KilnStr key, char* text, uint32_t capacity, uint32_t* out_size) {
+    if (!out_size) return KILN_ERR_INVALID_ARGUMENT;
+    *out_size = 0;
+    if (!mod.ptr || !key.ptr) return KILN_ERR_INVALID_ARGUMENT;
+    std::lock_guard lock(g_mutex);
+    auto at = g_refusals.find({std::string(sv(mod)), std::string(sv(key))});
+    if (at == g_refusals.end()) at = g_refusals.find({std::string(sv(mod)), std::string()});
+    if (at == g_refusals.end()) return KILN_ERR_NOT_FOUND;
+    *out_size = static_cast<uint32_t>(at->second.size());
+    if (text) {
+        if (capacity < *out_size) return KILN_ERR_BUFFER_TOO_SMALL;
+        std::memcpy(text, at->second.data(), *out_size);
+    }
     return KILN_OK;
 }
 

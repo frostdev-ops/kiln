@@ -65,6 +65,11 @@ typedef struct KilnWorldBudgetApi {
      * NOT_FOUND clears *out_size; BUFFER_TOO_SMALL reports the required bytes and copies nothing. Any thread.
      * Older budget-only tables are 16 bytes; test header.size before reading this member at +16. */
     KilnResult(KILN_CALL* program_reservation)(KilnStr mod_id, KilnStr key, char* text, uint32_t capacity, uint32_t* out_size);
+    /* Since 0.2.0-dev.33.34: why kiln.world refused the declaration (mod id, key) of a mod's kiln.programs.json: the file
+     * did not read, the declaration was not accepted when the game started, or the server world refused or skips the
+     * program. UTF-8, no NUL; sized and copied as program_reservation. NOT_FOUND: no refusal is known. Any thread. Test
+     * header.size before reading this member at +24. */
+    KilnResult(KILN_CALL* program_refusal)(KilnStr mod_id, KilnStr key, char* text, uint32_t capacity, uint32_t* out_size);
 } KilnWorldBudgetApi;
 
 #ifdef __cplusplus

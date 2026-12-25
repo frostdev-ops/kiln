@@ -81,7 +81,9 @@ public static unsafe class EcsPrograms
         if (table == null || (table->Capabilities() & 4) == 0) throw new NotSupportedException("kiln.world programs v2 is unavailable");
         var result = TryBind(mod, key, callback, table, out var binding);
         if (result != 0)
-            throw new InvalidOperationException($"cannot bind ECS program '{key}' ({result}); declare it in kiln.programs.json before starting the server");
+            throw new InvalidOperationException(BindFailure(mod, key, result) is { } why
+                ? $"cannot bind ECS program '{key}' ({result}): {why}"
+                : $"cannot bind ECS program '{key}' ({result}); declare it in kiln.programs.json before starting the server");
         return binding!;
     }
 
@@ -129,13 +131,8 @@ public static unsafe class EcsPrograms
             if (DeclarationChanged(mod, key) is { } changedServer) return new EcsProgramBinding(false, changedServer, world, null);
             var rc = TryBind(mod, key, callback, table, out var bound);
             return rc == 0 ? new EcsProgramBinding(true, null, world, bound)
-                : new EcsProgramBinding(false, rc switch
-                {
-                    2 => $"'{key}' is not reserved for the server world: declare it in kiln.programs.json and restart the server",
-                    1 => $"'{key}': another binding holds the program (bind it once, or dispose the first)",
-                    3 => $"'{key}': the program is not running (it faulted or its world is gone)",
-                    _ => $"'{key}': kiln.world refused the binding (result {rc})",
-                }, world, null);
+                : new EcsProgramBinding(false, BindFailure(mod, key, rc) is { } failure ? $"'{key}': {failure}"
+                    : $"'{key}' is not reserved for the server world: declare it in kiln.programs.json and restart the server", world, null);
         }
         var row = Capabilities.Get(ClientWorldCapability);
         if (row.State != CapabilityState.Available) throw new KilnUnavailableException(ClientWorldCapability, row.ReasonText);
@@ -166,6 +163,7 @@ public static unsafe class EcsPrograms
                 3 when row.State == CapabilityState.Available => new EcsProgramBinding(false,
                     $"'{key}': the last binding's calls are still finishing; try again after the next client step", world, null),
                 3 => throw new KilnUnavailableException(ClientWorldCapability, row.ReasonText),
+                2 when Refusal(mod.Info.Id, key) is { } refused => new EcsProgramBinding(false, $"'{key}': kiln.world refused it: {refused}", world, null),
                 2 => new EcsProgramBinding(false, $"'{key}' is not reserved for the {world} world: declare it in kiln.programs.json " +
                     $"with \"world\": \"{(world == WorldKind.Client ? "client" : "prediction")}\"{(world == WorldKind.Client ? " (or \"both\")" : "")}, rebuild the mod and restart the game", world, null),
                 1 => new EcsProgramBinding(false, $"'{key}': another binding holds the program (bind it once, or dispose the first)", world, null),
@@ -180,6 +178,22 @@ public static unsafe class EcsPrograms
             (state == ProgramPending && why == "registered from the next client world")
             ? new EcsProgramBinding(false, why.Length > 0 ? why : "the client world that runs now refused the program", world, binding)
             : new EcsProgramBinding(true, null, world, binding);
+    }
+
+    // Why the server bind of `key` answered `rc`, or null: nothing is known against it and the mod's kiln.programs.json
+    // does not declare it, so it has to be declared. 1: another binding holds it; 2: nothing reserved; 3: not running.
+    private static string? BindFailure(ModContext mod, string key, int rc)
+    {
+        if (rc == 1) return "another binding holds the program (bind it once, or dispose the first)";
+        if (Refusal(mod.Info.Id, key) is { } refused) return $"kiln.world refused it: {refused}";
+        if (rc == 3) return "the program is not running (it faulted or its world is gone; kiln.log says which)";
+        if (rc != 2) return $"kiln.world refused the binding (result {rc})";
+        bool declared;
+        try { declared = Declaration(Path.Combine(ModFiles.ContentDirectory(mod.Info.Directory), "kiln.programs.json"), key) is not null; }
+        catch (Exception) { declared = false; }  // no file, or one that does not read: it declares nothing
+        return declared ? "kiln.programs.json declares it, but kiln.world reserved nothing for the server world: it was " +
+                          "added after the server started, or kiln.log says why it was not reserved. Restart the server"
+            : null;
     }
 
     internal const int ProgramPending = 0, ProgramActive = 1, ProgramRefused = 2, ProgramFaulted = 3, ProgramSkipped = 4;
@@ -258,7 +272,25 @@ public static unsafe class EcsPrograms
     private static string? Reservation(string mod, string key)
     {
         var t = Services.Get<ReservationTable>("kiln.world.budget", 1);
-        if (t == null || t->ProgramReservation == null) return null;
+        return t == null || t->ProgramReservation == null ? null : BudgetText(t->ProgramReservation, mod, key);
+    }
+
+    /// <summary>Why kiln.world refused <paramref name="key"/> of mod <paramref name="mod"/> (its kiln.programs.json did not
+    /// read, the declaration was not accepted at boot, or the server world refused the program; kiln.world.budget's
+    /// program_refusal, since 0.2.0-dev.33.34), or null: it knows of no refusal, or it is an older kiln.world.</summary>
+    internal static string? Refusal(string mod, string key)
+    {
+        // Appended after program_reservation (offset 24): not a member of ReservationTable, which Services.Get asks whole.
+        var t = Services.Get<ReservationTable>("kiln.world.budget", 1);
+        if (t == null || t->Header.Size < (uint)(sizeof(ReservationTable) + sizeof(nint))) return null;
+        var read = *(delegate* unmanaged[Cdecl]<NativeStr, NativeStr, byte*, uint, uint*, int>*)(t + 1);
+        return read == null ? null : BudgetText(read, mod, key);
+    }
+
+    // A text of kiln.world.budget for (mod, key), sized and then copied, or null.
+    private static string? BudgetText(delegate* unmanaged[Cdecl]<NativeStr, NativeStr, byte*, uint, uint*, int> read,
+        string mod, string key)
+    {
         var modBytes = Encoding.UTF8.GetBytes(mod);
         var keyBytes = Encoding.UTF8.GetBytes(key);
         fixed (byte* m = modBytes, k = keyBytes)
@@ -266,10 +298,10 @@ public static unsafe class EcsPrograms
             var who = new NativeStr { Ptr = m, Len = (nuint)modBytes.Length };
             var name = new NativeStr { Ptr = k, Len = (nuint)keyBytes.Length };
             uint length = 0;
-            if (t->ProgramReservation(who, name, null, 0, &length) != 0 || length == 0 || length > 65536) return null;
+            if (read(who, name, null, 0, &length) != 0 || length == 0 || length > 65536) return null;
             var bytes = new byte[length];
             fixed (byte* text = bytes)
-                if (t->ProgramReservation(who, name, text, length, &length) != 0 || length > bytes.Length) return null;
+                if (read(who, name, text, length, &length) != 0 || length > bytes.Length) return null;
             return Encoding.UTF8.GetString(bytes, 0, (int)length);
         }
     }

@@ -72,6 +72,64 @@ public sealed unsafe class EcsProgramsTests : KilnTest
         Assert.Throws<NotSupportedException>(()=>As(mod,()=>EcsPrograms.Bind("pulse",_=>{})));
     }
     [Fact]
+    public void A_declared_program_that_cannot_be_bound_is_not_told_to_be_declared()
+    {
+        var mod=NewMod("writer");
+        Directory.CreateDirectory(mod.Info.Directory);
+        File.WriteAllText(Path.Combine(mod.Info.Directory,"kiln.programs.json"),
+            """{"format":1,"programs":{"broken":{"read":["Health"]},"refused":{"read":["Health"]}}}""");
+        string Bind(string key)=>Assert.Throws<InvalidOperationException>(()=>As(mod,()=>EcsPrograms.Bind(key,_=>{}))).Message;
+        // an older kiln.world (no program_refusal): declared, and that is all that is known
+        var unknown=Bind("broken");
+        Assert.Contains("kiln.programs.json declares it",unknown);
+        Assert.Contains("kiln.log",unknown);
+        Assert.DoesNotContain("declare it in",unknown);
+        Assert.Contains("declare it in kiln.programs.json",Bind("never-declared"));
+        using var budget=new FakeRefusals(Backend,"events_in: unknown event 'StopGuardingEvent'");
+        foreach (var key in new[] {"broken","refused"})   // not reserved at boot (2), or refused by the server world (3)
+        {
+            var message=Bind(key);
+            Assert.Contains("kiln.world refused it: events_in: unknown event 'StopGuardingEvent'",message);
+            Assert.DoesNotContain("declare it",message);
+            var tried=As(mod,()=>EcsPrograms.TryBind(key,_=>{},WorldKind.Server));
+            Assert.False(tried.Ok);
+            Assert.Equal($"'{key}': kiln.world refused it: events_in: unknown event 'StopGuardingEvent'",tried.Reason);
+        }
+        Assert.Contains("declare it in kiln.programs.json",Bind("never-declared"));
+        using var first=As(mod,()=>EcsPrograms.Bind("pulse",_=>{}));
+        Assert.Contains("another binding holds the program",Bind("pulse"));
+    }
+    // kiln.world.budget with program_refusal (32 bytes): a reason for "broken" and "refused", nothing reserved.
+    private sealed class FakeRefusals : IDisposable
+    {
+        private static byte[] _why=[];
+        private readonly FakeServiceRegistration _service;
+        private readonly byte* _table;
+        internal FakeRefusals(FakeBackend backend,string why)
+        {
+            _why=System.Text.Encoding.UTF8.GetBytes(why);
+            _table=(byte*)NativeMemory.AllocZeroed(32);
+            *(ServiceHeader*)_table=new ServiceHeader {Size=32,Version=1};
+            *(delegate* unmanaged[Cdecl]<NativeStr,NativeStr,byte*,uint,uint*,int>*)(_table+16)=&Reservation;
+            *(delegate* unmanaged[Cdecl]<NativeStr,NativeStr,byte*,uint,uint*,int>*)(_table+24)=&Refusal;
+            _service=new(backend.Tables,"kiln.world.budget",(nint)_table);
+        }
+        public void Dispose() { _service.Dispose(); NativeMemory.Free(_table); }
+        [UnmanagedCallersOnly(CallConvs=[typeof(CallConvCdecl)])]
+        private static int Reservation(NativeStr mod,NativeStr key,byte* text,uint capacity,uint* size) { *size=0;return 2; }
+        [UnmanagedCallersOnly(CallConvs=[typeof(CallConvCdecl)])]
+        private static int Refusal(NativeStr mod,NativeStr key,byte* text,uint capacity,uint* size)
+        {
+            *size=0;
+            if (mod.ToString()!="writer" || key.ToString() is not ("broken" or "refused")) return 2;
+            *size=(uint)_why.Length;
+            if (text==null) return 0;
+            if (capacity<_why.Length) return 5;
+            _why.CopyTo(new Span<byte>(text,_why.Length));
+            return 0;
+        }
+    }
+    [Fact]
     public void Wrong_thread_disposal_keeps_the_callback_alive_until_valid_removal()
     {
         var calls=0;
@@ -186,6 +244,7 @@ public sealed unsafe class EcsProgramsTests : KilnTest
         private static int Bind(ulong owner,NativeStr mod,NativeStr key,delegate* unmanaged[Cdecl]<void*,ulong*,uint,void*,void> callback,void* user,ulong* handle) {
             var self=Current!;
             if (self.Bound) return 1;
+            if (key.ToString()=="refused") return 3;
             if (key.ToString()!="pulse") return 2;
             self.Owner=owner;self.Mod=mod.ToString();self._callback=callback;self._user=user;*handle=1;return 0;
         }

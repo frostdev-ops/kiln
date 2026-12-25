@@ -39,4 +39,5 @@ pub struct KilnWorldBudgetApi {
     pub header: KilnServiceHeader,
     pub program_budget: Option<unsafe extern "C" fn(u32, *mut KilnProgramBudgetReply) -> KilnResult>,
     pub program_reservation: Option<unsafe extern "C" fn(KilnStr, KilnStr, *mut core::ffi::c_char, u32, *mut u32) -> KilnResult>,
+    pub program_refusal: Option<unsafe extern "C" fn(KilnStr, KilnStr, *mut core::ffi::c_char, u32, *mut u32) -> KilnResult>,
 }

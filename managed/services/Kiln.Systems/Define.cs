@@ -187,7 +187,7 @@ public static unsafe partial class Systems
             var who = new NativeStr { Ptr = m, Len = (nuint)modBytes.Length };
             var name = new NativeStr { Ptr = k, Len = (nuint)keyBytes.Length };
             var result = reservations->ProgramReservation(who, name, null, 0, &length);
-            if (result == SystemsNative.NotFound) return new ProgramRegistration(false, NotReserved, key, null);
+            if (result == SystemsNative.NotFound) return new ProgramRegistration(false, Refused(mod, key) ?? NotReserved, key, null);
             if (result != SystemsNative.Ok || length == 0 || length > 65536)
                 throw new KilnUnavailableException("systems.define", "kiln.world.budget.program_reservation could not read the boot snapshot");
             var bytes = new byte[length];
@@ -217,7 +217,8 @@ public static unsafe partial class Systems
             each(ref view);
         };
         var rc = EcsPrograms.TryBind(mod, key, callback, table, out var binding);
-        if (rc == SystemsNative.NotFound) return new ProgramRegistration(false, NotReserved, key, null);
+        if (rc == SystemsNative.NotFound) return new ProgramRegistration(false, Refused(mod, key) ?? NotReserved, key, null);
+        if (rc == SystemsNative.Unavailable && Refused(mod, key) is { } refused) return new ProgramRegistration(false, refused, key, null);
         if (rc != SystemsNative.Ok)
             return new ProgramRegistration(false, rc switch
             {
@@ -227,6 +228,10 @@ public static unsafe partial class Systems
             }, key, null);
         return new ProgramRegistration(true, null, key, binding);
     }
+
+    // kiln.world's refusal of this program as Define says it, or null when it knows of none.
+    private static string? Refused(ModContext mod, string key) =>
+        EcsPrograms.Refusal(mod.Info.Id, key) is { } why ? $"{key}: kiln.world refused it: {why}" : null;
 
     /// <summary>The reservation key of query type <paramref name="type"/> (the rule Kiln.Sdk's KilnPrograms task uses).</summary>
     internal static string QueryKey(Type type, QueryAttribute query)

@@ -16871,12 +16871,13 @@
           "fields": {
             "header": 0,
             "program_budget": 8,
+            "program_refusal": 24,
             "program_reservation": 16
           },
-          "size": 24
+          "size": 32
         }
       },
-      "sha256": "37687301b5ce6fb94ec7ce351494217b9a7dd7605e74cc735f3669dd2a360fdc"
+      "sha256": "0d64687c23f836b352ad8c3fcb17a7ef225ebb5664dbf0ff65c26adc6a7e1466"
     },
     "native/core/abi/services/kiln_worldtables.h": {
       "function_macros": [],
@@ -17242,7 +17243,7 @@
   },
   "outputs": {
     "src/bindings.rs": "2e02272c81ca9711cd2b3e90ce3d23c5f88aa8ec30b7c8adb460fc61b44f316f",
-    "src/layout.rs": "4f0bf478d2e371ed764dc5f135e09743c6803bece897905aae64cb9dd7065924",
+    "src/layout.rs": "46b4351cddf5ffff463b191a1692c8739ff907a4a3eaa6c2de4fcca954010036",
     "src/services/kiln_abilities.rs": "309c3821951700adea5884396ee67b1c26a872c5b5ffdd8809332eeafb608cf0",
     "src/services/kiln_action_speed.rs": "e85964d82278505ab6b9debd9f29e553a260cab6157a916b6e337c3105a83d7c",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -17387,7 +17388,7 @@
     "src/services/kiln_window_clock.rs": "0fedf0f1d97e6aa1959ec46a483181fb930a6f83025a813c31b77bd820a8fa71",
     "src/services/kiln_world.rs": "b276555526416c4bc5730da9204f7e9242caa9413d1cec52f9fd8555af8e0a1f",
     "src/services/kiln_world_area.rs": "dd53fafd521a4c1e9e8de84f1c1c9e4e5c724c10de8c32772911aa5dc8697f30",
-    "src/services/kiln_world_budget.rs": "b196426492d0525df1317c08e4927f3f3ff35817990bed8f2b58c02d174bab98",
+    "src/services/kiln_world_budget.rs": "56f555e02940e1fb7bcc7ae3cf80fa29d8b7c1b064a7b96ec03d7cf4a94294f2",
     "src/services/kiln_worldtables.rs": "71deaafe8bee9c6daee605c8bcf85bf06c3af797424ffe2edce9e3e893d029bf",
     "src/services/mod.rs": "f4ece5ac53a344651a368a9b7a6bb2218ec0714737e8ac9eff51af88e727a52f"
   },

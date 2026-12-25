@@ -416,6 +416,43 @@ int main() {
     g_programs.clear();
     std::fill(std::begin(g_by_slot),std::end(g_by_slot),nullptr);
 
+    // kiln.world.budget's program_refusal (since 0.2.0-dev.33.34): why a mod's declaration has no running program
+    {
+        auto why=[](const char* mod,const char* key) {
+            uint32_t n=0;
+            if (program_refusal(kstr(mod),kstr(key),nullptr,0,&n)!=KILN_OK) return std::string("-");
+            std::string t(n,'\0');
+            program_refusal(kstr(mod),kstr(key),t.data(),n,&n);
+            return t;
+        };
+        g_registered_once=false;
+        KilnStr fuel[]={kstr("Fuel")};
+        KilnProgramDesc bad=sys("mod_bad");
+        bad.read={fuel,1,0};  // a SYSTEM program that asks for a component
+        check(reserve_boot_program("writer","bad",&bad,kWorldBitServer,kWorldBitServer)==KILN_ERR_INVALID_ARGUMENT &&
+              why("writer","bad").find("a SYSTEM program iterates no entities")==0,"a declaration kiln.world does not accept: why");
+        KilnProgramDesc held=sys("mod_full");
+        check(reserve_boot_program("writer","full",&held,kWorldBitServer,kWorldBitServer)==KILN_OK && why("writer","full")=="-" &&
+              why("writer","other")=="-" && why("other-mod","bad")=="-","a reserved program has no refusal; by mod and key");
+        *reinterpret_cast<uint16_t*>(world)=896;
+        engine_on=true;
+        register_into(world);
+        engine_on=false;
+        KilnHandle h=0;
+        check(bind_program(100,kstr("writer"),kstr("full"),held.each,nullptr,&h)==KILN_ERR_UNAVAILABLE &&
+              why("writer","full")=="the world's program table is full (896/896)","refused by the world: unavailable, and why");
+        note_refusal("broken-mod","","kiln.programs.json: unterminated manifest comment");
+        uint32_t n=0;
+        char one[1];
+        check(why("broken-mod","any").find("unterminated manifest comment")!=std::string::npos &&
+              program_refusal(kstr("broken-mod"),kstr("any"),one,1,&n)==KILN_ERR_BUFFER_TOO_SMALL && n>1 &&
+              program_refusal(kstr("broken-mod"),kstr("any"),nullptr,0,nullptr)==KILN_ERR_INVALID_ARGUMENT,
+              "a file that did not read refuses every key of the mod");
+        for (Program* p : g_programs) delete p;
+        g_programs.clear();
+        std::fill(std::begin(g_by_slot),std::end(g_by_slot),nullptr);
+    }
+
     // "world" is part of a reservation's identity (0.2.0-dev.29, chapter 14): a declaration that is not the server
     // world's alone ends its boot snapshot with its world; a server one's text is what it was before
     g_registered_once=false;
