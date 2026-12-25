@@ -137,7 +137,7 @@ public static unsafe partial class Content
         var t = Require("Content.OnReady");
         Track(mod);
         lock (Lock) ReadyHandlers.Add((mod, handler));
-        if (Ready) RunAtNextTick(mod, handler, _dispatches);
+        if (Ready || ReadyStep?.Spreading == true) RunAtNextTick(mod, handler, _dispatches);
     }
 
     /// <summary>Loaded after the world: first make sure this mod's own data packs are in (the mod list changed), then run the
@@ -150,6 +150,11 @@ public static unsafe partial class Content
         {
             SyncMods();
             if (_dispatches != seen) return;  // a re-application ran every handler, this one too
+            if (ReadyStep?.Spreading == true)
+            {
+                RunAtNextTick(mod, handler, seen);  // a joined world's handlers are still going out: after them
+                return;
+            }
             var st = Native();
             if (st.Ready == 0) return;  // the world went away: the next world's load runs every handler, this one too
             if (st.ReloadPending != 0)
@@ -348,6 +353,9 @@ public static unsafe partial class Content
                 Watched.Remove(mod);
                 ReadyHandlers.RemoveAll(h => ReferenceEquals(h.Mod, mod));
             }
+            if (_round is { } round)  // a joined world's handlers go out over several steps: this mod's do not come any more
+                for (var i = 0; i < round.Handlers.Length; i++)
+                    if (ReferenceEquals(round.Handlers[i].Mod, mod)) round.Handlers[i].Handler = null;
             var tt = T;
             if (tt != null) tt->RevertOwner(mod.Owner);  // Retire runs on the tick thread
         };
@@ -358,6 +366,7 @@ public static unsafe partial class Content
         if (_initialized) return;
         _initialized = true;
         if (ContentNative.HasGameItemText(_table)) GameItemTexts.StockLabel = GameItemTextSync.Label;
+        ReadyStep ??= NativeContentReadyStep.Find();  // before the first ready callback
         ulong h = 0;
         _table->SubscribeReady(0, &OnNativeReady, null, &h);
         ServiceTick.Add("kiln content packs", static (in TickInfo tick) =>
@@ -441,6 +450,7 @@ public static unsafe partial class Content
         }
         catch (Exception e)
         {
+            _round = null;
             try { Backend.Current.Log(0, LogLevel.Error, $"Kiln.Content: ready dispatch failed: {e}"); } catch { }
         }
     }
@@ -478,30 +488,64 @@ public static unsafe partial class Content
 
     private static double ReadyMsOf(long ticks) => ticks * 1000.0 / Stopwatch.Frequency;
 
+    /// <summary>A joined player's world: kiln.content's ready callbacks go out over several of its steps, and this one stops
+    /// between two of its parts (the data files, one handler, the event) when its step has used its time. null: every part runs
+    /// in the one step.</summary>
+    internal static IContentReadyStep? ReadyStep;  // replaced by tests
+
+    // One dispatch of the handlers (tick thread), kept from step to step while a joined world's go out.
+    private sealed class ReadyRound(ContentReadyEvent ev, (ModContext Mod, Action<ContentReadyEvent>? Handler)[] handlers)
+    {
+        public readonly ContentReadyEvent Event = ev;
+        public readonly (ModContext Mod, Action<ContentReadyEvent>? Handler)[] Handlers = handlers;  // null: the mod went
+        public readonly long[] Durations = new long[handlers.Length];
+        public readonly byte[] Flags = new byte[handlers.Length];
+        public long TotalTicks;
+        public int Next;
+    }
+
+    private static ReadyRound? _round;
+
     internal static void Dispatch(ulong generation, bool reload)
     {
-        _dispatches++;
-        RunBeforeReady();
-        MissingContent.OnReady(reload);  // placeholders for recorded items nobody defines, before the save is read
-        (ModContext Mod, Action<ContentReadyEvent> Handler)[] handlers;
-        lock (Lock) handlers = ReadyHandlers.ToArray();
-        var ev = new ContentReadyEvent(generation, reload);
+        var step = ReadyStep is { Spreading: true } spreading ? spreading : null;
+        // not continuing: the first call of a dispatch, and a world or a data-pack generation of its own
+        var round = step is { Continuing: true } && _round?.Event.Generation == generation ? _round : null;
+        var ran = false;  // this call has done a part: the next one asks the step for time
+        if (round is null)
+        {
+            _round = null;
+            _dispatches++;
+            RunBeforeReady();
+            MissingContent.OnReady(reload);  // placeholders for recorded items nobody defines, before the save is read
+            lock (Lock) round = new ReadyRound(new ContentReadyEvent(generation, reload), ReadyHandlers.ToArray());
+            _round = round;
+            ran = true;
+        }
+        var handlers = round.Handlers;
+        var durations = round.Durations;
+        var flags = round.Flags;
+        var ev = round.Event;
         var outer = ModAttribution.Capture();
         var warnTicks = ReadyTicksOf(SlowReadyWarnMs);
-        Span<long> durations = handlers.Length <= 64 ? stackalloc long[handlers.Length] : new long[handlers.Length];
-        Span<byte> flags = handlers.Length <= 64 ? stackalloc byte[handlers.Length] : new byte[handlers.Length];
-        long totalTicks = 0;
         try
         {
-            for (var i = 0; i < handlers.Length; i++)
+            for (; round.Next < handlers.Length; round.Next++)
             {
+                if (ran && step is { OutOfTime: true })
+                {
+                    step.Hold();
+                    return;
+                }
+                var i = round.Next;
                 var (mod, handler) = handlers[i];
                 // Both retirement and a refused library callback leave an empty timing slot.
                 durations[i] = 0;
                 flags[i] = 0;
-                if (!mod.Alive) continue;
+                if (handler is null || !mod.Alive) continue;
                 using var admission = ModAttribution.Admit(mod);
                 if (admission.Refused) continue;
+                ran = true;
                 outer.SwitchToScheduled(mod);
                 var start = ReadyNow();
                 long elapsed;
@@ -521,7 +565,7 @@ public static unsafe partial class Content
                 durations[i] = elapsed;
                 byte state = 1;
                 if (threw) state |= 2;
-                totalTicks += elapsed;
+                round.TotalTicks += elapsed;
                 if (elapsed >= warnTicks)
                 {
                     state |= 4;
@@ -534,8 +578,18 @@ public static unsafe partial class Content
         {
             outer.Restore();
         }
-        if (totalTicks >= warnTicks) WarnSlowReadyTotals(handlers, durations, flags, totalTicks, warnTicks);
-        if (Events.HasSubscribers<ContentReadyEvent>()) Events.Post(ev);
+        if (round.TotalTicks >= warnTicks) WarnSlowReadyTotals(handlers, durations, flags, round.TotalTicks, warnTicks);
+        round.TotalTicks = 0;  // said once, also when the event waits for the next step
+        if (Events.HasSubscribers<ContentReadyEvent>())
+        {
+            if (ran && step is { OutOfTime: true })
+            {
+                step.Hold();
+                return;
+            }
+            Events.Post(ev);
+        }
+        _round = null;
     }
 
     private static void WarnSlowReady(ulong owner, string message)
@@ -553,7 +607,7 @@ public static unsafe partial class Content
             ? string.Create(CultureInfo.InvariantCulture, $"Kiln.Content: Content.OnReady handlers for mod '{modId}' took {ms:F0} ms across {count} handlers ({threwCount} threw)")
             : string.Create(CultureInfo.InvariantCulture, $"Kiln.Content: Content.OnReady handlers for mod '{modId}' took {ms:F0} ms across {count} handlers");
 
-    private static void WarnSlowReadyTotals((ModContext Mod, Action<ContentReadyEvent> Handler)[] handlers,
+    private static void WarnSlowReadyTotals((ModContext Mod, Action<ContentReadyEvent>? Handler)[] handlers,
         ReadOnlySpan<long> durations, ReadOnlySpan<byte> flags, long totalTicks, long warnTicks)
     {
         var totals = new List<(ModContext Mod, long Ticks, long UnwarnedTicks, int Ran, int Threw, int Order)>();
