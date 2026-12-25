@@ -1446,10 +1446,12 @@ public sealed class RidersLabTestMod : Mod
         var (ride, mount) = await Board(size, false);
         if (ride.Status != RideStatus.Active)
         {
-            Say("INFO", $"the ride did not start ({ride.Status}, {ride.Reason}; the mount is {(World.Exists(mount) ? "there" : "gone")}); once more");
+            Say("INFO", $"the ride did not start ({ride.Status}, {ride.Reason}; the mount is {(World.Exists(mount) ? "there" : "gone")}; " +
+                        $"the bot {(PlayerStates.Is(_bot, PlayerStateId.Dead) ? "is dead" : "lives")}, health {HealthOf(_bot)}); once more");
             RideSeats.End(ride.Id);
             Clear();
             await Steps(100);
+            await Back(0);  // no ride is asked of a dead rider
             (ride, mount) = await Board(size, false);
         }
         var riding = Size(_bot);
