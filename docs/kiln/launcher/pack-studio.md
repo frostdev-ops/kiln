@@ -31,13 +31,24 @@ in the profile is optional, off, unless the source says otherwise.
 ## Tabs
 | Tab | What | Crate call |
 |---|---|---|
-| Mods | each mod: required / optional on / optional off, runs on players and servers / players / servers, where it comes from (the analysis); Add from my Library, Add file, Remove (the profile) | studio::open, save; library_add_to_profile, profile_save |
+| Mods | each mod: required / optional on / optional off, runs on players and servers / players / servers, where it comes from (the analysis); Add from my Library, Add file, Remove (the profile). A mod and its settings part ([below](#a-mod-and-its-settings-part)) are one row | studio::open, save; library_add_to_profile, profile_save |
 | Settings | "Capture from my current settings": every settings file of the profile (the override allowlist), the keys that differ from the mod's defaults (its .schema/ snapshot; without one, every key and "Whole file"); hotkeys and key bindings are marked personal and left out unless ticked; a key that looks like a secret can never be chosen (the secret scan). With a game whose active profile is the pack's, the game's config is copied back first. Server game settings: taken from one of the launcher's servers (gameSettings only, ticked keys) | studio::capture, set_capture; server_settings_get |
 | Data | the pack layer's editors: Items, Recipes, Loot, Drops, New items ("add" clones), Raw JSON; pickers from the game-data catalog and what the pack's mods (and the layer) add, with the game's art icons; recipe inputs may be "Any of" a category of the game (picked by any of its items; outputs never); "Water from the tank" on recipes (a new recipe's `water`, a change's `waterCharges`: charges a craft), with what the chosen station does with it (its tank and size, no tank, or a crafting menu: src/api/stationWater.ts); a recipe that takes the game's old Water canteen item (hidden since 0.2.0-dev.30.3) gets a note and a "Use tank water instead" button, never a silent rewrite; the live lint after every write | studio::layer_*, pick, categories, fields, layer_lint |
 | Load order | the resolver's order of the Kiln mods (a client hosting its own world), the pack layer forced last, the mods that do not load; the data conflicts of the analysis (later wins) with "Set in the pack" (content/pack.json {section: {selector: {field: value}}}, comments kept) | studio::order, layer_set; analyze |
 | Test | "Test this pack": the source built and installed as "<name> (test)" (pack::install: save backup, activation), the last test instance replaced (a game that has it loaded gets the pack's own profile back first: an active instance cannot be removed); Play starts it; what the game logged in its last boot (conflict lines, errors and warnings) comes back; End the test removes the instance and loads the pack's profile again | studio::test, test_report, test_end |
 | Credits | a row per mod prefilled from the analysis' identification (crucible-checks: Kiln's own list, earlier credits, GitHub, Nexus, the manifest), confirmed or filled by the creator; public packs need an author and an https link for every mod | studio::analyze (modpack::check), set_credits |
 | Publish | version (proposed: the next patch), what changed, game build tested, link only / public (summary, the attestation), the checks of the analysis; Publish; the published versions with "Put on a server"; Save as file | crucible::publish; studio::build |
+
+## A mod and its settings part
+A gameplay mod and the Kiln package that declares [`settingsFor`](../modding/manifest.md#settings-for-a-gameplay-mod-settingsfor)
+it are one row, paired by the Mods list's own rule ([app.md](app.md#the-list-of-every-mod-play): one settings package for
+one mod; never by name). The choice of need and sides goes to both (a settings package whose files name one side keeps
+it), Remove takes both, and both go into the pack. The row's **+ Kiln settings** button opens it: the settings package's
+own choices and **Remove settings only**; a row without it says **Kiln settings off** and offers **Include again**. Add
+from my Library lists the pair once and one tick adds both (not a package the profile opted out of). The pack's mod
+counts and a share's count a pair as one mod. The Credits tab has one row for a pair and writes it to both, unless the
+two are credited differently. A half (the other missing, or the settings package on with its mod off) keeps its own
+row, with the Mods list's warning.
 
 **The game-data catalog.** The pickers, the fields and the lint read the client catalog
 (docs/kiln/modding/catalogs.md); players never run `kiln catalog` for it. Opening Pack Studio asks for it
