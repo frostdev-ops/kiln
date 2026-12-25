@@ -24,16 +24,19 @@ public sealed class CommandIndexLoopbackTests : KilnTest
         public uint Entity;
         public readonly Queue<(uint From, byte[] Frame)> Inbox = new();
         public readonly List<(uint To, byte[] Frame)> Sent = [];
+        public bool Pad;  // zeros to a multiple of 4, as the game's transport (native/services/net/session_io.cpp)
 
         public int Send(uint to, byte[] frame)
         {
+            if (Pad) Array.Resize(ref frame, (frame.Length + 3) & ~3);
             Sent.Add((to, frame));
             if (to == NetNative.PeerServer) Inbox.Enqueue((Peer, frame));
             else if (to == Peer) Inbox.Enqueue((NetNative.PeerServer, frame));
             return NetNative.Ok;
         }
 
-        public NetNative.Status Status() => new() { Roles = NetNative.RoleServer | NetNative.RoleClient, MaxFrame = 1200 };
+        // padded: the game's frame size too, so the list is one frame (the engine cuts a fragmented message's padding itself)
+        public NetNative.Status Status() => new() { Roles = NetNative.RoleServer | NetNative.RoleClient, MaxFrame = Pad ? 8000u : 1200u };
         public NetNative.PeerInfo? Info(uint p) => new NetNative.PeerInfo
             { Peer = p, Flags = p == Peer ? NetNative.PeerProved | NetNative.PeerHasPlayer : 0, Entity = p == Peer ? Entity : 0 };
         public int Kick(uint p, uint reason) => NetNative.Ok;
@@ -117,6 +120,26 @@ public sealed class CommandIndexLoopbackTests : KilnTest
     // The frames that carried kiln:commands' messages (anything sent once the handshakes were done) as one text, to look for
     // what must never cross.
     private string WireSince(int sent) => string.Concat(_loop.Sent.Skip(sent).Select(f => Encoding.UTF8.GetString(f.Frame)));
+
+    // kiln#448. Four description lengths, so the reply's size is not a multiple of 4 in at least three of them.
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    public void The_list_reaches_a_player_whose_transport_pads(int length)
+    {
+        _loop.Pad = true;
+        As(NewMod("padded"), () => Commands.Register(Commands.Literal("padded").Describe(new string('p', length)).Executes(_ => { }),
+            CommandPermission.Everyone));
+        CommandIndexNetwork.Start();
+        Join(Guest);
+        var id = CommandIndexNetwork.Ask();
+        _loop.Pump();
+        Assert.True(CommandIndexNetwork.TakeReply(out var reply));
+        Assert.Equal(id, reply.Id);
+        Assert.Equal(new string('p', length), Assert.Single(reply.Commands, c => c.Name == "padded").Description);
+    }
 
     [Theory]
     [InlineData(true)]

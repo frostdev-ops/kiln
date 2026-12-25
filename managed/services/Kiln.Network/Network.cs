@@ -61,6 +61,7 @@ public interface INetMessage<TSelf> where TSelf : INetMessage<TSelf>
     /// <param name="r">The reader positioned at the start of the body.</param>
     /// <returns>The decoded message.</returns>
     /// <exception cref="NetFormatException">The body is truncated or has a bad value.</exception>
+    /// <remarks>The body can carry up to 3 zero bytes after your content: see <see cref="NetChannel.OnRaw"/>.</remarks>
     static abstract TSelf Decode(ref NetReader r);
 }
 
@@ -68,12 +69,14 @@ public interface INetMessage<TSelf> where TSelf : INetMessage<TSelf>
 /// <typeparam name="T">The message type.</typeparam>
 /// <param name="reader">The reader positioned at the start of the body.</param>
 /// <returns>The decoded message.</returns>
+/// <remarks>The body can carry up to 3 zero bytes after your content: see <see cref="NetChannel.OnRaw"/>.</remarks>
 public delegate T NetDecoder<T>(ref NetReader reader);
 
 /// <summary>Handles a message whose id has no registered type, with its body as raw bytes (see <see cref="NetChannel.OnRaw"/>).</summary>
 /// <param name="context">Who sent the message and how to answer.</param>
 /// <param name="messageId">The message id the sender used.</param>
 /// <param name="body">The message body. The span is only valid during the call; copy what you need to keep.</param>
+/// <remarks>The body can carry up to 3 zero bytes after your content: see <see cref="NetChannel.OnRaw"/>.</remarks>
 public delegate void NetRawHandler(NetContext context, ushort messageId, ReadOnlySpan<byte> body);
 
 /// <summary>A connection: on the server, one client; on a client, the server (<see cref="IsServer"/>).</summary>
@@ -383,6 +386,17 @@ public sealed class NetChannel : IDisposable
     public bool ReachesServer => !Closed && NetEngine.ServerLink is { State: NetPeerState.Ready } link && link.HasChannel(Name);
 
     /// <summary>Receives every message of this channel whose id has no registered type (raw bytes).</summary>
+    /// <remarks>
+    /// A body can be longer than what was sent. The game's own transport pads every frame with zeros to a multiple of 4
+    /// bytes, and Kiln cuts that off only where a message went in several frames: a message that fits one frame can arrive
+    /// with up to 3 zero bytes after your content, in a world the player hosts too. Only the lab transport does not pad, so a
+    /// test there does not show it. The same holds for your own decoder (<c>Register</c> with a codec, or
+    /// <see cref="INetMessage{TSelf}"/>); <c>RegisterJson</c> cuts it itself.
+    /// <para>So: know where your content ends (a fixed size, a length or a count), and take up to 3 zero bytes after it as
+    /// padding instead of refusing the body for being longer. For an optional last field, ask whether
+    /// <see cref="NetReader.Remaining"/> holds its size, not for <see cref="NetReader.End"/>; a field of 3 bytes or less can
+    /// still be read out of the padding, so let zero mean that it is not there.</para>
+    /// </remarks>
     public NetChannel OnRaw(NetRawHandler handler)
     {
         Raw = handler;

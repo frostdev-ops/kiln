@@ -260,8 +260,11 @@ hosting a co-op world, or a world played offline. `Creative.Set(player, on)` doe
 - Remote tools: Kiln.Admin's existing mutation op `creative {entity, effect, on}` changes an effect (explicit boolean required);
   `creative {entity, on?}` still controls the whole mode, and read-only `rules {entity}` includes effect status. These call the same (docs/kiln/launcher/admin-protocol.md).
 - `/creative give <player> <item> [count] [level]`: items from the catalogue for a player in creative mode (refused
-  otherwise), up to one stack and at most 9,999 items; gear at a supported level. Invalid values are refused. The command says it is giving; the player is told the outcome (`Took 7 x Wood Logs.`),
-  and kiln.log has `kiln.rules: creative: <name> took ...`.
+  otherwise), up to one stack and at most 9,999 items; gear at a supported level. What is refused without asking the game
+  (a count over the stack, a level on what is not gear, an item this world doesn't have, a build that cannot give) fails
+  the command with the reason (since 0.2.0-dev.33.34; before, it said it was giving and gave nothing). Otherwise it says
+  it is giving, the player is told the outcome (`Received 7 x Wood Logs.`), and kiln.log has
+  `kiln.rules: creative: <name> took ...`, or `... gave nothing: <why>` for a refusal that came after that reply.
 - `/creative time <time>`: jumps the world's clock forward to a time of day (`7`, `07:30`, `7pm`, `dusk`).
 - `/creative flight off|unlimited|buildingarea [player]`: character flight for a player in creative mode (jump to take off,
   or Kiln's flight key with the Flight key take-off picked in Settings > Kiln > Character flight; hold jump or up to
