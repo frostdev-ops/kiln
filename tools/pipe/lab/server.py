@@ -445,7 +445,7 @@ class Bench:
                 if want <= lab.told and not off and (not lab.agent or lab.agent_spoke):
                     break
                 if off and time.monotonic() - ran_at > ROWS_S:  # said before a channel that does not open for this very reason
-                    raise NotDone(off)
+                    raise NotDone(off + (". That is the last release" if self.parted.now == "last" and self.parted.kiln else ""))
                 if lab.agent and not lab.agent_spoke and time.monotonic() - ran_at > AGENT_S:
                     raise Broken(f"the mod {AGENT} is loaded but writes no events into kiln/data/{AGENT}/events.jsonl")
             if time.monotonic() - began > self.room.start_s:

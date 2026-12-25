@@ -32,7 +32,8 @@ def booted(record, start):
     if not log.strip():
         j.fact("an empty kiln.log", None)
         return j
-    j.fact("no line \"build <hash>: verified\"" + "".join(f"; {x}" for x in re.findall(r"safe idle: .*", log)[:1]), bool(re.search(r"build [0-9a-f]{64}: verified", log)))
+    said = re.findall(r"build [0-9a-f]{64}: (.*)|(safe idle: .*)", log)
+    j.fact("no line \"build <hash>: verified\"" + "".join(f"; it says \"{a or b}\"" for a, b in said[:1]), any(a.startswith("verified") for a, _ in said))
     j.fact("no line \"boot complete\"", "boot complete; handing control to the game" in log)
     mods = re.search(r"mods: (\d+) loaded, (\d+) failed, (\d+) skipped", log)
     j.fact("no line about its mods" if not mods else f"{mods[2]} mods failed and {mods[3]} were skipped", bool(mods) and mods[2] == mods[3] == "0")

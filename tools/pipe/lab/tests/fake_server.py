@@ -22,7 +22,8 @@ and stops it exactly as it does the real one. How it misbehaves stands in kiln/c
                   "both" one with and one without it, or every second one of a swing's, "half"
     without_command  true: hit-listener has no command
     builds        {"this": {...}, "last": {...}}: what goes wrong only in that Kiln; `build` in its fake-build.json says which one it is
-    idle          Kiln does nothing, for this reason              errors        [text]: error lines of a start
+    idle          Kiln does nothing, for this reason              unverified    true: Kiln does not know this build of the game
+    errors        [text]: error lines of a start
     chokes_on     a file: when it is there, a mod fails
     keeper        what goes wrong with the lab mod gate-keeper: fake_keeper.py
     loaders       what goes wrong with the mods of other loaders: fake_loaders.py
@@ -126,7 +127,7 @@ class Server:
         if why := self.how.get("idle"):
             self.say("kiln", f"safe idle: {why}; the game runs without mods", "W")
         else:
-            self.say("kiln", f"build {self.how.get('image', '0' * 64)}: verified")
+            self.say("kiln", f"build {self.how.get('image', '0' * 64)}: {'UNVERIFIED (policy any)' if self.how.get('unverified') else 'verified'}")
         for text in self.how.get("errors", []):
             self.say("kiln", text, "E")
         time.sleep(self.how.get("boot_s", 0.1))

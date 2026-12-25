@@ -15,7 +15,9 @@ CASES = {
         "healthy": ({}, "PASS", "4 facts hold"),
         "a-row-is-gone": (dict(row_off="combat.hits"), "FAIL", "combat.hits is unavailable: switched off"),
         "the-last-one-has-no-row-either": (dict(both=dict(row_off="combat.hits")), "PASS", ""),
-        "the-game-is-unknown": (dict(idle="this build of the game is unknown"), "FAIL", "safe idle: this build of the game is unknown"),
+        "it-is-idle": (dict(idle="no symbol definitions"), "FAIL", 'it says "safe idle: no symbol definitions'),
+        "the-game-is-unknown": (dict(unverified=True), "FAIL", 'it says "UNVERIFIED (policy any)"'),
+        "the-last-one-does-not-know-the-game": (dict(last=dict(unverified=True)), "UNSURE", 'the last release boots here and tells its capabilities: not as meant: no line "build <hash>: verified"; it says "UNVERIFIED'),
         "an-error-line": (dict(errors=["hook 3 is off at 0x12ab"]), "FAIL", "hook 3 is off at 0x12ab"),
         "both-write-it": (dict(errors=["hook 3 is off at 0x12ab"], last=dict(errors=["hook 4 is off at 0x99"])), "PASS", ""),
         "the-last-one-does-not-boot": (dict(last=dict(idle="too old")), "UNSURE", "a control does not hold"),
@@ -34,6 +36,7 @@ CASES = {
         "no-way-back": (dict(keeper="new_form"), "FAIL", "the last release has what this one saved"),
         "the-old-chest-is-empty": (dict(keeper="empty"), "FAIL", "this release has what the last one saved"),
         "an-error-line": (dict(errors=["a chest is unreadable"]), "FAIL", "this release writes no error line about them"),
+        "the-last-one-does-not-know-the-game": (dict(last=dict(unverified=True, row_off="kiln.labbot")), "UNSURE", "it is unavailable: switched off. That is the last release"),
     },
     "gate-update": {
         "healthy": ({}, "PASS", "6 facts hold"),
