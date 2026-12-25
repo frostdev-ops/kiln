@@ -79,6 +79,24 @@ kind answers false (a rock's `MiningNode`, for example; `Harvesting.TargetOf` is
 - No travel show. `Teleport.To` is the move the game's own travel ends with (kiln.world's program adds the game's
   `Teleport` component: the same move, replication and `TeleportCount`), not the travel before it. For the travel action
   itself use `Teleport.Cast` (since 1.0, below).
+- **Exactly there** (since 1.0). `TeleportOptions.Exact` lands on the target itself: no ground search (`FindGround` is
+  ignored), `ToEntity` uses the other entity's own place instead of 1.5 m beside it, and `ToSpawnPoint` the spawn
+  point's own place instead of a landing pad.
+- **Waiting for the ground** (since 1.0). With `TeleportOptions.WaitForGround` the entity is moved only once the
+  destination is loaded on the server, so it is never put into ground that is not there yet. For a player the game
+  starts loading the place while it waits. Nothing loads it for other entities: they go only where the ground is loaded
+  already. A player on a creature is moved as before.
+
+```csharp
+var r = await Teleport.To(player, far, new TeleportOptions { WaitForGround = true, GroundWait = TimeSpan.FromSeconds(20) });
+if ((r.Flags & TeleportFlags.NotLoaded) != 0) Log.Info("the place did not load in time: not moved");
+```
+
+- The wait is 10 s unless `GroundWait` says otherwise (up to 60 s). `OnGroundTimeout` says what happens then: `Stay`
+  (the default: not moved, `Failed` with `TeleportFlags.NotLoaded`) or `Land` (moved as without the option). Nobody is
+  ever left in the air waiting. Where a build cannot do it, `Teleport.CanWaitForGround` is false and such a teleport is
+  refused. A player's own rules can ask for it on the game's travels:
+  [`PlayerRules.TravelWaitForGround`](rules.md#fast-travel). `ProtectedTeleport` uses it where it is there.
 
 ### Travel actions: the game's own cast (since 1.0)
 `Teleport.Cast(player, target, options)` (server, tick thread) makes a player do what they do after picking a place on
@@ -110,6 +128,9 @@ Events.On<TeleportCastEvent>(e =>                   // every travel, the game's 
 - **Breaking off.** When the game breaks an action off (a hit, a jump, a dodge) Kiln sees it because no move comes; the
   event follows within 7 s of the start.
 - **Riders:** a player seated on a creature gets no cast.
+- **Waiting for the ground.** `TeleportCastOptions.WaitForGround`, with `GroundWait` and `OnGroundTimeout` as for
+  `Teleport.To`: after the action the player is moved only once the destination is loaded. With `Stay` the cast then
+  ends `Canceled` with `End = NotLoaded`.
 - **The game's own travels** are followed only while a `TeleportCastEvent` handler is subscribed;
   `Teleport.CurrentCast(player)` reads the one that runs. At the landing Kiln.Gameplay's `TeleportEvent` still comes,
   with the target a cast set.

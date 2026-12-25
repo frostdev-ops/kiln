@@ -376,6 +376,12 @@
       "ops": "set",
       "doc": "The game's fast travel may start under water; otherwise as travelFromShroud (allowTravelUnderWater). Since 1.0.",
       "joinedClient": "now"
+    },
+    "travelWaitForGround": {
+      "type": "bool",
+      "ops": "set",
+      "doc": "The game's own fast travels move the player only once the destination is loaded on the server; after 10 s without that the player stays. The server's alone, so a player without Kiln gets it too. Since 1.0.",
+      "joinedClient": "now"
     }
   }
 }

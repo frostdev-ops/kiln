@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
-// The four travel rules (PlayerRules.TravelFromShroud, TravelWhileFalling, TravelWhileGliding, TravelUnderWater; since 1.0).
+// The travel rules (PlayerRules.TravelFromShroud, TravelWhileFalling, TravelWhileGliding, TravelUnderWater and
+// TravelWaitForGround; since 1.0).
 // The server's world reads them from kiln.world.travel (native/services/world/travel.cpp). The player's own game needs them
 // too, or its map refuses what the server allows: a hosting game's are set here, another Kiln game gets kiln:rules
 // message 5. Nothing is written, sent or read for a player whose rules grant no travel.
@@ -26,9 +27,14 @@ internal static unsafe class RulesTravel
     // TransportPadding.Is in Kiln.Network.
     private static bool IsPadding(ReadOnlySpan<byte> rest) => rest.Length <= 3 && rest.IndexOfAnyExcept((byte)0) < 0;
 
+    // The grants that change what the game answers: these a player's own game needs too. The wait is the server's alone.
+    private const uint CheckGrants = TravelNative.FromShroud | TravelNative.WhileFalling | TravelNative.UnderWater |
+                                     TravelNative.WhileGliding;
+
     internal static uint GrantsOf(EffectiveRules e) =>
         (e.TravelFromShroud ? TravelNative.FromShroud : 0) | (e.TravelWhileFalling ? TravelNative.WhileFalling : 0) |
-        (e.TravelUnderWater ? TravelNative.UnderWater : 0) | (e.TravelWhileGliding ? TravelNative.WhileGliding : 0);
+        (e.TravelUnderWater ? TravelNative.UnderWater : 0) | (e.TravelWhileGliding ? TravelNative.WhileGliding : 0) |
+        (e.TravelWaitForGround ? TravelNative.WaitForGround : 0);
 
     /// <summary>Tests: the parts of kiln.world.travel that work, in place of the native table's answer.</summary>
     internal static uint? PartsOverride;
@@ -40,6 +46,9 @@ internal static unsafe class RulesTravel
     {
         if (GrantsOf(rules) == 0) return rules;
         var parts = Parts;
+        if (rules.TravelWaitForGround && (parts & TravelNative.WaitPart) == 0)
+            rules = rules with { TravelWaitForGround = false, Denied = [.. rules.Denied, "travelWaitForGroundUnavailable"] };
+        if ((GrantsOf(rules) & CheckGrants) == 0) return rules;
         if ((parts & TravelNative.GrantPart) == 0)
             return rules with
             {
@@ -102,7 +111,8 @@ internal static unsafe class RulesTravel
         if (want == 0 && set == 0 && told == 0) return;
         var game = Game;
         if (set != want && game.Grant(player, want)) set = want;
-        var theirs = want != 0 && game.Mounted(player) ? 0u : want;
+        var theirs = want & CheckGrants;
+        if (theirs != 0 && game.Mounted(player)) theirs = 0;
         if (theirs != told && game.Tell(player, theirs)) told = theirs;
     }
 
@@ -146,6 +156,6 @@ internal static unsafe class RulesTravel
         {
             // no kiln.client
         }
-        SetLocal(m.Grants & (TravelNative.FromShroud | TravelNative.WhileFalling | TravelNative.UnderWater | TravelNative.WhileGliding));
+        SetLocal(m.Grants & CheckGrants);
     }
 }

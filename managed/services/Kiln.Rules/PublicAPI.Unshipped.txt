@@ -25,3 +25,7 @@ Kiln.EffectiveRules.TravelUnderWater.get -> bool
 Kiln.EffectiveRules.TravelUnderWater.init -> void
 Kiln.RulesPolicy.AllowTravelUnderWater.get -> bool
 Kiln.RulesPolicy.AllowTravelUnderWater.set -> void
+Kiln.PlayerRules.TravelWaitForGround.get -> bool?
+Kiln.PlayerRules.TravelWaitForGround.init -> void
+Kiln.EffectiveRules.TravelWaitForGround.get -> bool
+Kiln.EffectiveRules.TravelWaitForGround.init -> void

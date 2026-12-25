@@ -136,7 +136,7 @@ public sealed unsafe class TeleportCastTests
     [Fact]
     public void The_mirror_is_the_headers_records()
     {
-        Assert.Equal(40, sizeof(TravelNative.CastRequest));
+        Assert.Equal(48, sizeof(TravelNative.CastRequest));
         Assert.Equal(80, sizeof(TravelNative.CastRecord));
         Assert.Equal(88, sizeof(TravelNative.Table));
         Assert.Equal(16, (int)Marshal.OffsetOf<TravelNative.CastRequest>(nameof(TravelNative.CastRequest.Target)));
@@ -158,6 +158,32 @@ public sealed unsafe class TeleportCastTests
         Assert.True(cast.Cancel() == false);  // the fake knows only the newer one
         Assert.Equal(1, _cancels);
     });
+
+    [Fact]
+    public void A_cast_that_waits_for_the_ground_says_how_long_and_what_then()
+    {
+        With(() =>
+        {
+            Teleport.Cast(P, There, new TeleportCastOptions { WaitForGround = true });
+            Assert.Equal((TravelNative.CastWaitForGround, 0u), (_asked.Flags, _asked.WaitMs));
+            Teleport.Cast(P, There, new TeleportCastOptions
+            {
+                WaitForGround = true, GroundWait = TimeSpan.FromSeconds(2.5), OnGroundTimeout = TeleportGroundTimeout.Land,
+            });
+            Assert.Equal((TravelNative.CastWaitForGround | TravelNative.CastLandAnyway, 2500u), (_asked.Flags, _asked.WaitMs));
+            Assert.Throws<ArgumentOutOfRangeException>(() =>
+            {
+                Teleport.Cast(P, There, new TeleportCastOptions { WaitForGround = true, GroundWait = TimeSpan.FromSeconds(61) });
+            });
+            Assert.Equal(2, _casts);
+        }, parts: TravelNative.CastPart | TravelNative.WaitPart);
+        With(() =>
+        {
+            var no = Teleport.Cast(P, There, new TeleportCastOptions { WaitForGround = true });
+            Assert.Equal((TeleportCastEnd.Refused, 0), (no.End, _casts));
+            Assert.Contains("world.teleport_wait", no.Reason);
+        });
+    }
 
     [Fact]
     public void What_the_native_side_refuses_is_a_cast_that_is_over() => With(() =>

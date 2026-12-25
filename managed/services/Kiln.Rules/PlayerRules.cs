@@ -118,6 +118,14 @@ public sealed record PlayerRules
     /// (<c>allowTravelUnderWater</c>). Since 1.0.</summary>
     public bool? TravelUnderWater { get; init; }
 
+    /// <summary>The game's own fast travels (the map's, an altar's) move this player only once the destination is loaded
+    /// on the server, so that they are never put into unloaded ground. After 10 s without that the player stays where
+    /// they are. The server's alone: it works for a player without Kiln too. Not for a player seated on a creature, and
+    /// not for <see cref="Teleport.To"/>, which asks with <see cref="TeleportOptions.WaitForGround"/>. Effective rules
+    /// deny it where this build has no hook for it (<c>travelWaitForGroundUnavailable</c>;
+    /// <see cref="Teleport.CanWaitForGround"/>). Since 1.0.</summary>
+    public bool? TravelWaitForGround { get; init; }
+
     // ---- costs ----
 
     /// <summary>x what placing blocks, terrain and props takes from the inventory (0 = free; free also lifts the
@@ -485,6 +493,7 @@ public sealed record PlayerRules
         SkillCost = other.SkillCost ?? SkillCost,
         TravelFromShroud = other.TravelFromShroud ?? TravelFromShroud, TravelWhileFalling = other.TravelWhileFalling ?? TravelWhileFalling,
         TravelWhileGliding = other.TravelWhileGliding ?? TravelWhileGliding, TravelUnderWater = other.TravelUnderWater ?? TravelUnderWater,
+        TravelWaitForGround = other.TravelWaitForGround ?? TravelWaitForGround,
         PlayerCompassDistance = other.PlayerCompassDistance ?? PlayerCompassDistance,
         PlayerNameplateDistance = other.PlayerNameplateDistance ?? PlayerNameplateDistance,
         PlayerNearDistance = other.PlayerNearDistance ?? PlayerNearDistance,
@@ -830,6 +839,10 @@ public sealed record EffectiveRules
 
     /// <summary>Fast travel may start under water (<see cref="PlayerRules.TravelUnderWater"/>). Since 1.0.</summary>
     public bool TravelUnderWater { get; init; }
+
+    /// <summary>The game's own fast travels wait until the destination is loaded
+    /// (<see cref="PlayerRules.TravelWaitForGround"/>). Since 1.0.</summary>
+    public bool TravelWaitForGround { get; init; }
     /// <summary>The local viewer's compass radius in metres; null keeps vanilla (200 m).
     /// Since 0.2.0-dev.32.2.</summary>
     public float? PlayerCompassDistance { get; init; }
@@ -865,7 +878,7 @@ public sealed record EffectiveRules
                              !NoGlider && FallSpeed == 1 && Water is null &&
                              CharacterFlight == CharacterFlightMode.Off && !NoClip && SkillCost == 1 &&
                              PlayerCompassDistance is null && PlayerNameplateDistance is null && PlayerNearDistance is null &&
-                             !TravelFromShroud && !TravelWhileFalling && !TravelWhileGliding && !TravelUnderWater;
+                             !TravelFromShroud && !TravelWhileFalling && !TravelWhileGliding && !TravelUnderWater && !TravelWaitForGround;
 
     internal RulesNativePart Native => new(
         (FlyAnywhere ? RulesNative.FlyAnywhere : 0) | (BuildOutsideBases ? RulesNative.BuildOutsideBases : 0) |
@@ -980,6 +993,7 @@ public sealed record EffectiveRules
         if (TravelWhileFalling) parts.Add("travel while falling");
         if (TravelWhileGliding) parts.Add("travel while gliding");
         if (TravelUnderWater) parts.Add("travel under water");
+        if (TravelWaitForGround) parts.Add("travel waits for the ground");
         if (PlayerCompassDistance is { } compass) parts.Add($"player compass {compass:0.##} m");
         if (PlayerNameplateDistance is { } nameplate) parts.Add($"player nameplate {nameplate:0.##} m");
         if (PlayerNearDistance is { } near) parts.Add($"player near {near:0.##} m");
@@ -1114,6 +1128,7 @@ internal static class RulesMath
             TravelWhileFalling = Switch(r => r.TravelWhileFalling),
             TravelWhileGliding = Switch(r => r.TravelWhileGliding),
             TravelUnderWater = Switch(r => r.TravelUnderWater),
+            TravelWaitForGround = Switch(r => r.TravelWaitForGround),
             PlayerCompassDistance = Distance(r => r.PlayerCompassDistance),
             PlayerNameplateDistance = Distance(r => r.PlayerNameplateDistance),
             PlayerNearDistance = Distance(r => r.PlayerNearDistance),

@@ -43050,6 +43050,13 @@
           "readOnly": false,
           "joinedClient": "now"
         },
+        "travelWaitForGround": {
+          "kind": "bool",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false,
+          "joinedClient": "now"
+        },
         "travelWhileFalling": {
           "kind": "bool",
           "applies": "now",

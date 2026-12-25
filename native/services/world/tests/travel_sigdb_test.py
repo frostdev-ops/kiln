@@ -1,12 +1,17 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Read-only sigdb check for world.travel_rules, world.travel_rules.glide and world.travel_casts (server & client exes).
+"""Read-only sigdb check for world.travel_rules, world.travel_rules.glide, world.travel_casts and world.teleport_wait
+(server & client exes).
 
 Verifies that sigdb/symbols/server.d/world-travel.json (read by the client too) resolves on each supplied executable,
 that the gate is the instruction after the player system's call of players/TravelRefusal and reads the answer byte at
 world/travel.mask, that the state test follows a call of combat/ActorStateTest, that the casts' three places are the
 request's compare, the started action and the end of a player's pass, in that order around the gate, and that damaging a
-place turns its feature off (fail-closed). A build whose world/PlayerSystem does not resolve keeps all three off.
+place turns its feature off (fail-closed). A build whose world/PlayerSystem does not resolve keeps the first three off.
+
+The landing wait: the hold is in the game's teleport apply step, on the ground-search flag's test; the target is read from
+the frame slots the two conversions read, and the step's own "next traveller" call is where a held one goes. All three lie
+in that order in world/TeleportApply.
 
 Static input files only; never launches or modifies an executable.
 """
@@ -28,7 +33,8 @@ import sides  # noqa: E402
 TRAVEL = "world.travel_rules"
 GLIDE = "world.travel_rules.glide"
 CASTS = "world.travel_casts"
-FEATURES = (TRAVEL, GLIDE, CASTS)
+WAIT = "world.teleport_wait"
+FEATURES = (TRAVEL, GLIDE, CASTS, WAIT)
 NEWEST = ("27410447", "27410843")  # where all must be on
 
 
@@ -73,17 +79,45 @@ def call_target(img: bytes, at: int):
     return at + struct.unpack_from("<i", img, at - 4)[0]
 
 
+def check_wait(side: str, name: str, image, sub: dict, symbols: dict, constants: dict) -> None:
+    img = image.img
+    apply = symbols["world/TeleportApply"]["rva"]
+    hold = symbols["world/TeleportApplyHold"]["rva"]
+    target = symbols["world/TeleportApplyTarget"]["rva"]
+    nxt = symbols["world/TeleportApplyNext"]["rva"]
+    component = constants["world/teleport_wait.component"]["value"]
+    x, z = constants["world/teleport_wait.x"]["value"], constants["world/teleport_wait.z"]["value"]
+    # the hold comes after the target is used (the destination is loading by then) and before the next traveller
+    assert apply < target < hold < nxt < apply + 0x2000, (side, name, hex(apply), hex(target), hex(hold), hex(nxt))
+    assert img[hold:hold + 3] == b"\x48\x8b\x85" and struct.unpack_from("<i", img, hold + 3)[0] == component, (side, name)
+    assert img[hold + 7:hold + 11] == bytes.fromhex("80784900"), (side, name)         # cmp byte [rax+0x49], 0
+    assert img[nxt:nxt + 6] == bytes.fromhex("41b8b0010000"), (side, name)            # mov r8d, 0x1b0 (the entity's next)
+    assert z == x + 16, (side, name, x, z)  # three 32.32 fixed values, 8 bytes each
+
+    for victim in ("world/TeleportApplyHold", "world/TeleportApplyTarget", "world/TeleportApplyNext"):
+        cut = copy.deepcopy(sub)
+        cut["symbols"][victim] = {"find": [{"pattern": "CC CC CC CC CC CC CC CC CC CC CC CC CC CC CC CC"}]}
+        _, _, off = resolve(image, cut)
+        assert WAIT in off, (side, name, victim, off)
+    print(f"ok  {side:6s} {name}: wait hold={hold:#x} target={target:#x} next={nxt:#x} x={x:#x} z={z:#x}")
+
+
 def check_exe(side: str, path: Path) -> None:
     sub = closure(sides.merged(ROOT / f"sigdb/symbols/{side}.json"))
     image = Image(path)
     symbols, constants, off = resolve(image, sub)
     name = path.parent.name
+    if WAIT in off:
+        assert not any(b in name for b in NEWEST), (side, name, off[WAIT])
+        print(f"ok  {side:6s} {name}: the landing wait is off here")
+    else:
+        check_wait(side, name, image, sub, symbols, constants)
     if not symbols.get("world/PlayerSystem", {}).get("ok"):
         assert not any(b in name for b in NEWEST), (side, name, "world/PlayerSystem")
         assert TRAVEL in off and CASTS in off, (side, name)
         print(f"ok  {side:6s} {name}: off, world/PlayerSystem does not resolve here")
         return
-    assert not off, (side, name, off)
+    assert not set(off) - {WAIT}, (side, name, off)
 
     img = image.img
     system = symbols["world/PlayerSystem"]["rva"]

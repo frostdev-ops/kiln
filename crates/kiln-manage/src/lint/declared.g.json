@@ -721,6 +721,13 @@
      "readOnly": false,
      "type": "bool"
     },
+    "travelWaitForGround": {
+     "applies": "now",
+     "joinedClient": "now",
+     "ops": "set",
+     "readOnly": false,
+     "type": "bool"
+    },
     "travelWhileFalling": {
      "applies": "now",
      "joinedClient": "now",

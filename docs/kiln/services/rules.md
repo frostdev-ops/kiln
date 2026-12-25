@@ -99,6 +99,7 @@ Every member is optional (null: no opinion).
 | `FlightVerticalSpeed`, `FlightVerticalSprintFactor` | m/s, factor | how fast character flight and NoClip go up and down: a held jump climbs and a held sneak sinks at `FlightVerticalSpeed` m/s (null = 8), times `FlightVerticalSprintFactor` while sprint is held (null = 2.5). 0 is no vertical movement; negative, NaN or infinite values are refused; there is no upper limit. Across stays the game's movement speed. Only for a player whose game reads them; any other flies at 8 m/s, on the server too (see "Vertical speed"). Since 0.2.0-dev.33.23 | server + client |
 | `SkillCost` | factor 0..1 | what unlocking a skill node costs, as a factor of the game's points: 0 free, 0.5 half (rounded up: a 1-point node still costs 1), null the game's; out of range throws `ArgumentOutOfRangeException` (since mod API 0.2.30; see "Skill unlock cost") | server + client |
 | `TravelFromShroud`, `TravelWhileFalling`, `TravelWhileGliding`, `TravelUnderWater` | switch | the game's fast travel may start in the Shroud, while falling, while gliding, under water (see "Fast travel"). Since 1.0 | server + client |
+| `TravelWaitForGround` | switch | the game's fast travel moves the player only once the destination is loaded on the server (see "Fast travel"). Since 1.0 | server |
 
 **How rule sets combine** (several mods, scopes and times at once):
 - switches: `true` from any rule set grants, an explicit `false` from any rule set denies, and a denial wins (an arena
@@ -778,6 +779,16 @@ var check = Teleport.CanTravel(player);   // server, tick thread: Allowed, Refus
 - Gliding: the glide goes on while the travel is cast.
 - Native mods: `kiln.world.travel` (`kiln_world_travel.h`) grants the same per owner and reads the check.
 - Cost: nothing is hooked until a travel switch is set.
+
+`TravelWaitForGround` (since 1.0) is a fifth switch of another kind: the game's own travels (the map's, an altar's)
+move this player only once the destination is loaded on the server. After 10 s without that they stay where they are.
+It is the server's alone, so it works for a player without Kiln too. It is not for a player on a creature, and it does
+not change `Teleport.To`, which asks with `TeleportOptions.WaitForGround`. Where the build cannot do it, it is listed in
+`Denied` as `travelWaitForGroundUnavailable`.
+
+```csharp
+Rules.Apply(player, new PlayerRules { TravelWaitForGround = true });
+```
 
 ## Unlimited Flight
 Since 0.2.0-dev.30.7, Kiln.Rules includes `/unlimitedflight on|off|status`, **self only**, host/admin by default

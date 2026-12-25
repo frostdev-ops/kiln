@@ -135,6 +135,43 @@ public sealed class TravelRulesTests : IDisposable
     }
 
     [Fact]
+    public void TheWaitIsTheServersGrantAndNoPlayersGameIsToldIt()
+    {
+        var rules = Combined(new PlayerRules { TravelWaitForGround = true });
+        Assert.False(rules.IsDefault);
+        Assert.Equal(TravelNative.WaitForGround, RulesTravel.GrantsOf(rules));
+        Assert.Contains("travel waits for the ground", rules.ToString());
+        var written = new PlayerRules { TravelWaitForGround = true };
+        Assert.Equal(written, PlayerRules.FromJson(written.ToJson()));
+        Assert.Equal(written, new PlayerRules().With(written));
+        Assert.Equal(0u, RulesTravel.GrantsOf(Combined(written, new PlayerRules { TravelWaitForGround = false })));
+
+        uint set = 0, told = 0;
+        RulesTravel.Step(P, rules, ref set, ref told);
+        RulesTravel.Step(P, rules, ref set, ref told);
+        Assert.Equal(["grant 16"], _game.Calls);  // nobody is asked whether they ride, and nothing is told
+        _game.Calls.Clear();
+        RulesTravel.Step(P, EffectiveRules.None(P), ref set, ref told);
+        Assert.Equal(["grant 0"], _game.Calls);
+    }
+
+    [Fact]
+    public void TheWaitAndTheCheckSwitchesAreDeniedEachOnItsOwn()
+    {
+        var both = Combined(All, new PlayerRules { TravelWaitForGround = true });
+        RulesTravel.PartsOverride = TravelNative.GrantPart | TravelNative.GlidePart;
+        var e = RulesTravel.Supported(both);
+        Assert.Equal(15u, RulesTravel.GrantsOf(e));
+        Assert.Equal(["travelWaitForGroundUnavailable"], e.Denied);
+        RulesTravel.PartsOverride = TravelNative.WaitPart;
+        e = RulesTravel.Supported(both);
+        Assert.Equal(TravelNative.WaitForGround, RulesTravel.GrantsOf(e));
+        Assert.Equal(["travelUnavailable"], e.Denied);
+        RulesTravel.PartsOverride = TravelNative.GrantPart | TravelNative.GlidePart | TravelNative.WaitPart;
+        Assert.Same(both, RulesTravel.Supported(both));
+    }
+
+    [Fact]
     public void Message5TakesTheTransportsPaddingAndNothingElse()
     {
         var w = new NetWriter();

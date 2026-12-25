@@ -1680,3 +1680,26 @@ mods ask at once. A request the player made in the same step is left alone.
   `teleport` program moves anybody: it writes the target (position, target entity 0, and for its own casts the ground
   search) or sets `applied`, which makes the game drop the component. `TeleportCount` changing means the player arrived.
 - The game gives no word when it breaks an action off, so a cast with no component 7 s after it started is over.
+
+## Landing where the ground is loaded (since 1.0)
+Client 27410447 and server 27410843 [static, not yet seen in the game]. Embervale Teleport, Town Portals and Hollow
+Halls Progression (Greeneye0, MIT) showed that a pending teleport can be left for a later step.
+
+The game's apply step for `keen::ecs::Teleport` (`world/TeleportApply`: client `0x282120`, server `0x92880`) takes one
+pending traveller at a time: it skips an applied one (queued for removal), copies the component to its stack, works out
+the target (with the target entity, if any) and, for a player's entity (ids 1 to 1023), makes the destination that
+player's second streaming point, so the server starts to load it. Then it looks at the ground-search flag. While its own
+ground search has no answer it goes straight on to the next traveller and comes back the next step.
+
+Kiln holds a traveller in the same way, at the test of the ground-search flag (`world/TeleportApplyHold`), after the
+streaming point is set:
+
+- The component is at `[rbp + world/teleport_wait.component]`, the target at `[rsp + world/teleport_wait.x]` and the two
+  values after it (32.32 fixed point; the z slot is `world/teleport_wait.z`), the ProgramContext in `rsi`.
+- A held traveller's next instruction is the step's own "next traveller" code (`world/TeleportApplyNext`).
+- When a wait ran out and the caller chose to stay, `applied` is set first, so the game drops the teleport next step
+  without moving anybody.
+
+`kiln.queries` says whether the destination is loaded (two steps in a row before it is let through). Only the server's
+world is held. A player's teleport by a travel rule is told apart from Kiln's own by whether `kiln.world` pushed it.
+Nothing is hooked until a travel asks to wait.
