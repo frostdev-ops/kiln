@@ -164,13 +164,14 @@ class TheTests(Managed):
             kind = "check"
             src = ["pipeline/run/*", "tools/pipe/*.py", "managed/tests/*/*"]
             deps = ["managed-check:bin/{name}/**", "managed-check:bin/Mod/**"]
-            ''')
+            ''').replace(self.left_out, "")
         tests = 'discover = "managed/tests/*/*.csproj"' + entry
         self.steps('[step.managed-check]\nrun = "run/built.sh"\nwhy = "b"\nkind = "build"\nsrc = ["built/**"]\nout = ["bin/**"]\n'
                    f'[step.t]\n{tests}[step.s]\nsplit = "class"\nshards = 2\n{tests}' +
                    ('[step.timing]\nclass = "timing"\n' + tests.replace("csproj", "timing").replace("{shard}", "all timing") if self.timed else ""))
 
     timed = False
+    left_out = "nothing"
 
     def run_it(self, want, step="t/X.Tests"):
         self.pipe("run", step, want=want)
@@ -213,6 +214,19 @@ class TheTests(Managed):
             with self.subTest(needle):
                 self.project(**tests)
                 self.assertEqual(needle, self.finding(self.run_it(1))[3])
+
+    def test_the_output_of_a_project_that_it_does_not_take(self):
+        self.left_out = ', "managed-check:bin/Mod/**"'
+        self.project(A__one="")
+        self.assertEqual('X.Tests uses the output of Mod: add "managed-check:bin/Mod/**" to deps in the checks.toml beside its .csproj',
+                         self.run_it(4)["findings"][0]["message"])
+
+    def test_a_shard_that_only_skips(self):
+        self.project(A__one="skip", B__two="")
+        self.assertEqual((1, 1), tuple(self.run_it(0, "s/X.Tests")["tests"][k] for k in ("run", "skipped")))
+        self.project(A__one="skip", B__two="skip")
+        self.assertIn("ran no test in any shard (2 skipped)", self.run_it(2, "s/X.Tests")["findings"][0]["message"])
+        self.assertIn("so it proves nothing", self.run_it(2)["findings"][0]["message"])
 
     def test_in_shards(self):
         self.project(A__one="", A__two="", B__three="skip", C__four="")

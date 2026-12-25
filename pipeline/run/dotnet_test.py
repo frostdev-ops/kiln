@@ -173,7 +173,8 @@ def listed(program, folder):
 
 
 def lay_out(project):
-    """The folders above. Returns the project's own one."""
+    """The folders above. Returns the project's own one, and the projects that its lists of assemblies name but the step does not take."""
+    missing = set()
     t = f"{os.environ['TMPDIR']}/t"
     os.makedirs(t)
     # copies, not links: tests write into these folders, and what they write to must not be the store's
@@ -187,12 +188,18 @@ def lay_out(project):
             if "@bin@/" in text:
                 with open(f"{folder}/{n}", "w", encoding="utf-8") as f:
                     f.write(text.replace("@bin@/", f"{t}/bin/"))
-    return folder
+                missing |= {x for x in re.findall(r"@bin@/([^/\s]+)/", text) if not os.path.isdir(f"{t}/bin/{x}")}
+    return folder, sorted(missing)
 
 
 def main():
     project, shard, what = [*sys.argv[1:], ""][:3]
-    folder = lay_out(project)
+    folder, missing = lay_out(project)
+    if missing:
+        deps = ", ".join(f'"managed-check:bin/{x}/**"' for x in missing)
+        text = f"{project} uses the output of {', '.join(missing)}: add {deps} to deps in the checks.toml beside its .csproj"
+        say(text)
+        return report({"verdict": "BROKEN", "message": text}, 1)
     program = ["dotnet", f"{project}.dll"]
     timing = timing_of(project)
     options, tests = ["-maxThreads", os.environ["PIPE_CORES"]], {}
