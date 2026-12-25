@@ -7,6 +7,9 @@ import json
 import os
 import random
 import re
+import signal
+import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -414,6 +417,36 @@ class Odd(Folder):
         with mock.patch.object(cc.Cache, "results", side_effect=PermissionError(13, "Permission denied")):
             self.taken(self.a, False)
             self.assertIn("Permission denied", self.why())
+
+    def test_a_launcher_that_was_killed_keeps_no_place(self):
+        """Also when its compiler still runs for a moment: the step it belongs to is ended, and nobody else may wait for it."""
+        os.makedirs(f"{self.home}/tmp/all")
+        env = {**os.environ, "PIPE_CORES": "1", "CC_PLACES": f"{self.home}/tmp/all:1", "PYTHONPATH": os.path.dirname(cc.__file__)}
+        told = f"{self.home}/pid"
+        p = subprocess.Popen([sys.executable, "-c", f"import cc; cc.run(['sh', '-c', 'echo $$ >{told}.new; mv {told}.new {told}; exec sleep 60'], {self.home + '/tmp'!r})"], env=env)
+        try:
+            end = time.monotonic() + 20
+            while not os.path.exists(told) and time.monotonic() < end:
+                time.sleep(0.02)
+            with mock.patch.dict(os.environ, env):
+                self.assertRaises(TimeoutError, self.turn, 0.3)   # taken: this test can fail
+                p.kill()
+                p.wait()
+                self.turn(5)
+        finally:
+            p.kill()
+            p.wait()
+            with open(told, encoding="utf-8") as f:
+                os.kill(int(f.read()), signal.SIGKILL)
+
+    def turn(self, most):
+        end = time.monotonic() + most
+
+        def nap(_):
+            if time.monotonic() > end:
+                raise TimeoutError
+        with mock.patch.object(cc.time, "sleep", nap), cc.Turn(f"{self.home}/tmp"):
+            pass
 
     def kept(self, end):
         (p,) = [os.path.join(b, n) for b, _, ns in os.walk(f"{self.home}/cache.True") for n in ns if n.endswith(end)]

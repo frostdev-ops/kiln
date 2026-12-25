@@ -27,6 +27,7 @@ export PATH=$TMPDIR/bin:$PATH CXX=g++ CC=gcc CC_CACHE=$PIPE_CACHE/cc-tests CC_LO
 compiler_facts() { # what cc.py did, as JSON; and now and then the oldest objects go
   if [[ -z $(find "$CC_CACHE/.trimmed" -mmin -720 2>/dev/null) ]] && mkdir -p "$CC_CACHE" && touch "$CC_CACHE/.trimmed"; then
     python3 -IS "$PIPE_SRC/tools/pipe/cc.py" --trim "${CC_KEEP_GB:-16}" >/dev/null
+    find "/tmp/kiln-suites-$UID/places" -mindepth 1 -maxdepth 1 -mmin +2880 -exec rm -rf {} + 2>/dev/null
   fi
   python3 -IS "$PIPE_SRC/tools/pipe/cc.py" --sum "$CC_LOG"
 }
@@ -49,5 +50,7 @@ same_names() { # NAME: goes to $room/src; the test gets $KILN_OUT and TMPDIR=$ro
   mkdir "$TMPDIR/out"
   ln -sfn "$PIPE_SRC" "$room/src" && ln -sfn "$TMPDIR/out" "$room/out" && ln -sfn "$TMPDIR" "$room/tmp" && cd "$room/src" || return
   export KILN_OUT=$room/out CC_LINKED=$room/src
-  if [[ $room == "$base"/* ]] && mkdir -p "$base/places"; then export CC_PLACES=$base/places:${PIPE_ALL_CORES:-$(nproc)}; fi
+  # one limit for all steps of this run (its name is the first part of PIPE_MARK). A run of another job has its own share of the machine
+  local places=$base/places/${PIPE_MARK%-*}
+  if [[ -n ${PIPE_ALL_CORES:-} && $room == "$base"/* ]] && mkdir -p "$places"; then export CC_PLACES=$places:$PIPE_ALL_CORES; fi
 }

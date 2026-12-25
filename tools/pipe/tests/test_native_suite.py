@@ -191,7 +191,7 @@ class NativeSuites(MadeUp):
             self.assertIn(max(map(int, f)), (6, 7, 8))
 
     def test_two_runs_at_once(self):
-        self.suite("a", SUITE % "a" + f'touch "{self.home}/in.$(basename "$(dirname "$KILN_OUT")")"\n'
+        self.suite("a", SUITE % "a" + f'echo "$CC_PLACES" >>"{self.home}/limits"\ntouch "{self.home}/in.$(basename "$(dirname "$KILN_OUT")")"\n'
                                       f'for i in $(seq 200); do [ $(ls {self.home}/in.* | wc -l) = 2 ] && exit; sleep 0.05; done; exit 1\n')
         self.write("docs/x.md", "1")
         import concurrent.futures
@@ -199,3 +199,5 @@ class NativeSuites(MadeUp):
             for _, out in pool.map(lambda k: self.check(0, **k), ({}, {"PIPE_STORE": f"{self.home}/store2", "PIPE_RUNS": f"{self.home}/runs2"})):
                 self.assertIn("GREEN", out)
         self.assertEqual([1, 2], sorted(int(n.rpartition(".")[2]) for n in os.listdir(self.home) if n.startswith("in.")))
+        with open(f"{self.home}/limits", encoding="utf-8") as f:
+            self.assertEqual(2, len(set(f)), "each run has its own share of the machine, so neither takes the other's places")
