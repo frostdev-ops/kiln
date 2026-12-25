@@ -195,6 +195,7 @@ Kiln.Network/GateRequestEvent.cs	2	0	0
 Kiln.Network/ModCalls.cs	1	2	0
 Kiln.Network/Network.cs	1	0	0
 Kiln.Network/PlayerHoldProjection.cs	1	0	0
+Kiln.Network/PlayerStepProjection.cs	1	0	0
 Kiln.Network/PlayerSettingsSync.cs	1	0	0
 Kiln.Network/SteamGuardRelay.cs	1	0	0
 Kiln.Network/SteamMessages.cs	1	0	1

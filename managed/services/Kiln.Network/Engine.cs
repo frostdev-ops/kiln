@@ -1303,6 +1303,7 @@ internal static partial class NetEngine
         ServerPartsTick();  // before admission: a handshake's deadline ends this side's hold before the hold's own
         if (NetAdmission.StepNeeded) AdmissionStep();  // every step while a requirement can hold a peer
         PlayerHoldProjection.PumpServer();
+        PlayerStepProjection.PumpServer();
         if (AfterServerDispatch is { } after)
         {
             try { after(); }
@@ -1476,6 +1477,7 @@ internal static partial class NetEngine
     {
         ClientTimers();
         PlayerHoldProjection.PumpClient();
+        PlayerStepProjection.PumpClient();
     }
 
     /// <summary>The game's UI frame on a client (kiln.ui.tick, the game's main thread, as the client world's step and the
@@ -2171,6 +2173,7 @@ internal static class NetworkStartup
         SteamGuardRelay.Start();  // both sides, before any hello: a client's hello lists its channels
         GateNet.Start();  // kiln:gate (the Gate in multiplayer), both sides, before any hello as well
         PlayerHoldProjection.Start();
+        PlayerStepProjection.Start();
         VoxelStoreGate.Start();  // dynamic Solid VoxelStore handshake & vanilla-envelope admission (0.2.0-dev.33.10)
     }
 }

@@ -137,9 +137,10 @@ public:
         std::lock_guard lock(mu_);
         mask &= (1u << kFields) - 1;
         if (!e || e > kPlayers) mask = 0;
-        client_.clear();
-        for (uint32_t f = 0; f < kFields; ++f)
-            if (mask & (1u << f)) client_.set(e, f, Table::pack(ranges[f]));
+        // one store a slot: a job that reads while this runs sees the old range or the new one, never a gap
+        for (uint32_t p = 1; p <= kPlayers; ++p)
+            for (uint32_t f = 0; f < kFields; ++f)
+                client_.set(p, f, p == e && (mask & (1u << f)) ? Table::pack(ranges[f]) : Table::kNone);
         client_mask_ = mask;
         places_locked();
     }
