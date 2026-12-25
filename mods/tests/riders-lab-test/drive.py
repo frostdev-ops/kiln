@@ -445,9 +445,12 @@ def main():
                 start()
             globals()[p]()
         except Exception as e:  # one point never stops the others
-            mark("ERROR", f"{type(e).__name__}: {e}")
-            if pid() is None:
+            if pid() is None:  # a server that ends by itself is a failure of the server, not of the question
                 autopsy()
+                code = out / f"dead-start{starts}/exit-code.txt"
+                mark("FAIL", f"the server process ended by itself (exit code {code.read_text().strip() if code.exists() else '?'})")
+            else:
+                mark("ERROR", f"{type(e).__name__}: {e}")
             try:
                 stop()
                 start()

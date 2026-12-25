@@ -215,8 +215,10 @@ public sealed class RidersLabTestMod : Mod
     private static double Flat(WorldPosition a, WorldPosition b) => double.Hypot(a.X - b.X, a.Z - b.Z);
     private static double Dist(WorldPosition a, WorldPosition b) => double.Hypot(Flat(a, b), a.Y - b.Y);
 
-    /// <summary>The terrain's height at a place (the top of the highest solid cell of the column around the bot's level).</summary>
-    private static async Task<double> Floor(double x, double z, double near)
+    /// <summary>The terrain's height at a place: the top of the highest solid cell of the column around the bot's level,
+    /// or (<paramref name="nearest"/>) the surface nearest that level, so that a ledge high above is not taken for the
+    /// ground beside the bot (a mount spawned on one and the rider could not board it, 12-24).</summary>
+    private static async Task<double> Floor(double x, double z, double near, bool nearest = false)
     {
         var box = Build.BoxAround(new WorldPosition(x, near, z), 0.1, 48, 0.1);
         if (!Build.TryRead(box, out var cells) || cells is not { Length: > 0 })
@@ -224,16 +226,22 @@ public sealed class RidersLabTestMod : Mod
             await Build.Load(box);
             if (!Build.TryRead(box, out cells) || cells is not { Length: > 0 }) throw new InvalidOperationException($"no terrain read at {F(x)} {F(z)}");
         }
+        var layer = box.SizeX * box.SizeZ;
+        double Surface(int i) => Build.CornerOf(new CellPos(box.X, box.Y + i / layer, box.Z)).Y + Build.Grid!.CellSize;
         var top = Array.FindLastIndex(cells, c => !c.IsAir);
+        if (nearest)
+            for (var i = 0; i + layer < cells.Length; i++)
+                if (!cells[i].IsAir && cells[i + layer].IsAir && (top < 0 || top >= cells.Length - 2 * layer || Math.Abs(Surface(i) - near) < Math.Abs(Surface(top) - near)))
+                    top = i;
         if (top < 0) throw new InvalidOperationException($"no ground at {F(x)} {F(z)}");
-        if (top / (box.SizeX * box.SizeZ) >= box.SizeY - 2)
+        if (top / layer >= box.SizeY - 2)
             throw new InvalidOperationException($"no open ground at {F(x)} {F(z)}: rock up to the top of the box (near y {F(near)})");
-        return Build.CornerOf(new CellPos(box.X, box.Y + top / (box.SizeX * box.SizeZ), box.Z)).Y + Build.Grid!.CellSize;
+        return Surface(top);
     }
 
     /// <summary>A place on the ground beside <paramref name="home"/>.</summary>
     private static async Task<WorldPosition> On(WorldPosition home, double dx, double dz, double lift = 0) =>
-        new(home.X + dx, await Floor(home.X + dx, home.Z + dz, home.Y) + lift, home.Z + dz);
+        new(home.X + dx, await Floor(home.X + dx, home.Z + dz, home.Y, true) + lift, home.Z + dz);
 
     private async Task<EntityId> Put(string template, WorldPosition at, float yaw = 0)
     {
@@ -1427,7 +1435,7 @@ public sealed class RidersLabTestMod : Mod
         }
         Combat.Heal(_bot, 100000);
         await Clearing(Pos(_bot));
-        var y = await Floor(_ground.X + dx, _ground.Z, _ground.Y);
+        var y = await Floor(_ground.X + dx, _ground.Z, _ground.Y, true);
         await Teleport.To(_bot, new WorldPosition(_ground.X + dx, y + 0.3, _ground.Z), new TeleportOptions { FindGround = true });
         await Steps(75);
     }
