@@ -84,7 +84,8 @@ def _systemd_run(words, env=None):
 
 def _start_below(unit, folder, rest, log, up):
     """A unit of the system with this user's uid, in a slice of its own below the limit of all jobs. Whatever ends the unit, systemd then
-    starts slices.py, which ends the slice."""
+    starts slices.py, which ends the slice. Nobody ends the unit by its own name (RefuseManualStop): on a rented machine the daily update of
+    Ubuntu restarts every service that has an old library open (needrestart), and the engine was one of them on 12-25."""
     of, until = slices.name_of(unit), time.monotonic() + GONE_S
     while slices.show(unit, "ActiveState") not in ("inactive", "failed", ""):
         if up():
@@ -98,7 +99,7 @@ def _start_below(unit, folder, rest, log, up):
         pass
     after = shlex.join([sys.executable, "-I", "-S", f"{folder}/tools/pipe/slices.py", of, f"{unit}.service"])
     _systemd_run(["sudo", "-n", "systemd-run", "--quiet", "--collect", f"--unit={unit}", f"--slice={of}", f"--uid={os.getuid()}", f"--gid={os.getgid()}",
-                  f"--working-directory={folder}", "-p", "OOMPolicy=continue", "-p", f"ExecStopPost={after}", *rest])
+                  f"--working-directory={folder}", "-p", "OOMPolicy=continue", "-p", "RefuseManualStop=yes", "-p", f"ExecStopPost={after}", *rest])
 
 
 def hold(folder, unit, argv, repo, commit, say=print):
