@@ -2374,6 +2374,93 @@ PadRumbleState m = PadRumble.State(0);           // the motors as Kiln last set 
 - **Where.** `PadRumble.Available` requires a game client with kiln.ui.input's rumble and either XInput or an open
   wired DualSense. Elsewhere `Play` returns the default handle. Any thread.
 
+### Sharing the game's input (`GameInput.Share`, since 1.0)
+A mod takes some of what the game reads of the player's input while a **share** lives, and gives it back when the share
+ends: a stick or a trigger it sets itself, the camera held, the character standing still, or a panel that has the mouse
+while the keyboard stays the game's. Nothing else changes, and with no share the game reads exactly what it always did.
+
+| `GameInputChannels` | What the game gets while it is taken |
+|---|---|
+| `LeftStick`, `RightStick` | `Filter.LeftStick`, `Filter.RightStick` instead of the controller's (-1 to 1) |
+| `LeftTrigger`, `RightTrigger` | `Filter.LeftTrigger`, `Filter.RightTrigger` (0 to 1) |
+| `MouseLook` | the mouse motion that turns the camera, times `Filter.MouseLook` (0 to 4; 0 holds the camera) |
+| `Movement` | `Filter.Movement` as the movement the character walks and a glider steers by, from any device; (0, 0) stands still |
+| `Controller` | an idle controller: no button, stick or trigger reaches the game; `PadInput` and `KeyInput` still see them |
+| `Mouse` | no mouse motion, button or wheel: they are the panel's; the keyboard stays the game's |
+
+A value left at its default means nothing: a centred stick, a released trigger, a held camera, standing still.
+
+**Steer a glider** (the values asked for at every client step):
+```csharp
+var steering = GameInput.Share(new()
+{
+    Take = GameInputChannels.Movement,
+    DisplayName = "Autopilot",
+    Update = _ => new() { Movement = Heading() },   // x right, y forward, from where the camera looks
+});
+if (!steering.Ok) Log.Info(steering.Reason!);        // no world in play, a server, a Kiln before 1.0
+// steering.Dispose() when the player takes over
+```
+
+**A search window that has the mouse and the controller** while the player can still walk with the keyboard:
+```csharp
+var window = Ui.Window("Search", ui => DrawSearch(ui), new UiWindowOptions { Interactive = false });
+var panel = GameInput.Share(new()
+{
+    Take = GameInputChannels.Mouse | GameInputChannels.Controller,
+    Window = window,                                 // closes with the share: Escape, Start held, a game screen
+    DisplayName = "Search",
+});
+if (!panel.Ok) Log.Info(panel.Reason!);
+```
+
+**Stand still and hold the camera while casting**, with Jump to cancel:
+```csharp
+var casting = GameInput.Share(new()
+{
+    Take = GameInputChannels.Movement | GameInputChannels.MouseLook | GameInputChannels.RightStick,
+    DisplayName = "Casting",
+});
+var watch = GameInput.OnSample((ref GameInputSample s) =>
+{
+    if (s.IsHeld(GameAction.Jump)) casting.Dispose();
+});
+```
+
+- **Who wins.** Per channel the newest share that takes it; when it ends, the one before decides again. `Controller` is
+  above every stick and trigger share, whenever it was taken. `GameInput.Shares` lists every live share, every mod's,
+  oldest first: its mod, what it takes, what it decides now (`Deciding`), its values and its age.
+- **Game screens.** The stick, trigger, camera and movement shares apply while the game is in play (the in-game HUD). A
+  menu or the map suspends them (`Suspended`) and they apply again when it closes. A `Mouse` or `Controller` share belongs
+  to the screen it was taken on and ends when that changes.
+- **The mouse for a panel.** In play Kiln draws and moves its own cursor, as for a Kiln screen. Over the game's map (where
+  the game shows its own cursor) the panel follows that one, and buttons and the wheel over a Kiln panel do not reach the
+  map. The keyboard stays the game's, except while a text field of the panel is being typed into. Use a window with
+  `Interactive = false` (an interactive Kiln window takes the keyboard too while it has the focus).
+- **When a share ends.** `Ended` and `OnEnd` say why, once: `FocusLost` (the game window lost the focus), `WorldChanged`
+  (leaving or joining a world), `Death` (the local player died), `ScreenChanged` (a game screen changed under a panel),
+  `Escape` (Escape was pressed: the newest mouse share; that press does not reach the game), `MenuHeld` (Menu / Start held
+  for a second: the newest controller share, so there is always a way out on a pad), `Closed` (`Dispose`, or its window
+  closed), `Failed` (`Update` threw or answered a value out of range) and `Unloaded` (the mod unloads; no `OnEnd` then).
+  Where the player left it (everything above but `Closed` and `Unloaded`), its window closes too. Nothing is taken back
+  on its own: take a new share.
+- **Buttons.** A share takes whole channels. To keep single controller buttons from the game (a chord that opens a panel,
+  an interact button while a spell is up), own them with a [key listener](#owning-a-press-until-its-release-keylistenflagsown-since-020-dev3113-mod-api-0222)
+  (`KeyListenFlags.Own | KeyListenFlags.Pad`); to keep a game action from the game whatever it is bound to, release it in
+  [`GameInput.OnSample`](services/client-game-input.md).
+- **Devices.** Keyboard and mouse, XInput controllers (Steam Input's too) and a wired DualSense go through it. Other pads
+  the game reads through DirectInput do not (a `Movement` share still holds their movement). `Movement` needs the movement
+  input's site: a share that takes it is not `Ok` on client 26430625.
+- **Where.** Client only, the player's own game. On a server, a Kiln before 1.0, without a world in play or with the game
+  window not in front, the share is not `Ok` and its `Reason` says why. It needs kiln.ui.input. A server needs nothing: the
+  game it sends is the game the player plays.
+- **Threads.** `Share`, `Set`, `Dispose` and `Shares` from any thread. `Update` runs on the game's main thread; `OnEnd` on
+  the thread that saw the end, as the mod. Keep them short.
+- **Tests.** In `KilnHarness` (with `Side = HarnessSide.HostingClient`) shares are listed and decided as in the game;
+  `kiln.Input.EndShares(GameInputShareEnd.Escape)`, `FocusLost()` and `WorldChange()` play the game's ends, and each
+  `kiln.Step()` asks every `Update`.
+- **Not checked in a real game yet.** Host and window-input tests cover the routing, the ends and the giving back.
+
 ### Tool input sessions (`ToolInput`, since 0.2.0-dev.32.16)
 A tool that takes over input while it is in use (a building wand, a terrain brush, a measuring tape) opens a session.
 While it is active, Kiln holds back from the game exactly what the options name and hands it to the mod; everything else

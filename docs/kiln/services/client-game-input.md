@@ -94,6 +94,11 @@ clear the family.
 | `Sneak` (since 0.2.0-dev.32.37, `KILN_GAME_ACTION_SNEAK` 6) | `Sneak` | - | sneak (the key as held, before the game's own toggle setting; character flight sinks while it is held) |
 | `Sprint` (since 0.2.0-dev.33.4, `KILN_GAME_ACTION_SPRINT` 7) | `Sprint` | - | sprint (the key as held; character flight is faster while it is held) |
 | `Special` (since 0.2.0-dev.33.18, `KILN_GAME_ACTION_SPECIAL` 8) | `SpecialAbility` | `SpecialAbility_Tap`, `_Hold` | the held weapon's special |
+| `Glide` (since 1.0, `KILN_GAME_ACTION_GLIDE` 9) | `Glider` | - | open or close the glider (the jump key, in the air) |
+
+`Jump` and `Glide` are two inputs of the game that one key drives: with the game's own bindings the jump key gives both at
+once, so [tap or hold](#tap-or-hold-since-10) can tell them apart. `Glide`'s bit is named, not numbered; on a build
+without it `Glide` is never held, and a request that names it is refused (`KILN_ERR_UNAVAILABLE`).
 
 **The aim (since 0.2.0-dev.33.22, kiln#359).** The game has two aim inputs, and the right mouse button is not
 `RangedCombatArm`: with keyboard and mouse it writes `Block`, and the game aims the bow, staff or wand in hand by that bit
@@ -324,6 +329,51 @@ A hold longer than the Gate keeps a result (10 minutes) reads `UNCERTAIN` there;
 which still ends it. The action stays unproven until a game client has played one: every request is refused `gate:unproven`
 and nothing is played. Use `GameInput.Play` until then.
 
+## Movement (since 1.0)
+
+`GameInput.Movement` reads the movement the character walks and a glider steers by, x right and y forward from where the
+camera looks, each -1 to 1:
+
+```csharp
+if (GameInput.Movement is { } m) Log.Info($"the player pushes {m.Player}, the game goes on with {m.Game}");
+```
+
+`Player` is the player's own input, `Game` what the game goes on with, `Shared` whether a mod's share replaces it. To
+replace it, take a share of `GameInputChannels.Movement` ([ui.md](../ui.md#sharing-the-games-input-gameinputshare-since-10)):
+the value is the mod's, a zero stands still, and it wins over a play's stick. Null before the first sample, on a client
+without the movement input's site (client 26430625), and on a server.
+
+## Tap or hold (since 1.0)
+
+`GameInput.TapOrHold` splits one input of the player's into two. The usual case: in the air the jump key both jumps and
+opens the glider, so a mod gives a short press to one and a long press to the other.
+
+```csharp
+var split = GameInput.TapOrHold(new()
+{
+    Source = [GameAction.Jump, GameAction.Glide],   // what the jump key carries in the air
+    Tap = [GameAction.Jump],                        // let go quickly: a jump
+    Hold = [GameAction.Glide],                      // keep it down: the glider
+    TapGap = TimeSpan.FromMilliseconds(200),        // the game takes a new jump only 200 ms after the last
+    When = () => InTheAir(),
+    Decided = d => Log.Info($"{d}"),
+});
+// split.Dispose() when the mod switches it off
+```
+
+- **What happens.** When every `Source` action goes down at the same sample and `When` says so, Kiln keeps the source
+  from the game until it is decided. Let go before `HoldTime` (default 250 ms): a tap, the `Tap` actions pressed for one
+  sample. Still down at `HoldTime`: a hold, the `Hold` actions pressed for one sample, and the source stays kept from the
+  game until the player lets the key go. `Decided` hears which, on the game's main thread.
+- **A tap can wait.** With `TapGap`, a tap is pressed only once the `Tap` actions have not been down for that long.
+- **`When` is asked at every sample.** When it says false, the player's input is left as it is and a press that was not
+  decided is forgotten; a closed gate (a menu, no focus) does the same. It reads the player's own input, before the
+  subscribers, so a hold's release still wins over the tap.
+- **Two splits of one input.** The newest whose `When` says so decides; the older one waits.
+- **Ends.** `Dispose`, the mod's unload, and five throws in a row of `When` or `Decided`. Nothing of it stays behind.
+
+The gesture is Air Time's (Greeneye0, MIT, [CREDITS.md](../../../CREDITS.md)), made general: any actions, any hold time.
+
 ## Is this action held? Which read
 
 | You want to know | Read |
@@ -370,6 +420,12 @@ Since 1.0 (v5, an 88-byte table: check `header.size >= 88` before it): `held_in_
 actions down in the input the game goes on with at the newest step, every holder in it; 0 without a sample of the live
 client world within 250 ms. The hotbar's selected slot is kiln-tools' `kiln.tools`
 `hotbar_slot` ([tools](tools.md#hotbar-slot-since-020-dev3323)), not this table.
+
+Since 1.0 (v6, a 104-byte table: check `header.size >= 104` before these): `movement(out)` (a `KilnGameInputMovement`
+{size, flags, player_x, player_y, game_x, game_y}; `KILN_GAME_MOVEMENT_SHARED` when a `kiln.ui.input` movement share
+replaces it) and `tap_or_hold(owner, cfg, cond, decided, user, out)` (a `KilnGameInputTapHold` {size, source, tap, hold,
+hold_ms, tap_gap_ms}; 0 `hold_ms` is 250, both at most 10000; `decided` gets `KILN_GAME_TAP` or `KILN_GAME_HOLD`;
+`unsubscribe` ends it). The header has the full rules.
 
 ## Capability rows
 

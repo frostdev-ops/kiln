@@ -49,17 +49,20 @@
       "1": { "wrap": "file" },
       "2": { "wrap": "method", "types": ["public sealed class GameInputSettings { public bool HoldToAttack { get; set; } }"],
              "before": ["IDisposable? _repeat, _watch;", "var _heldMelee = false;", "var intervalMs = 100;", "var config = new GameInputSettings();"] },
-      "3": { "wrap": "method", "before": ["IDisposable? _bow;"] },
-      "4": { "wrap": "method", "stubs": ["ItemId? myWand"] },
-      "5": { "wrap": "file" },
-      "6": { "wrap": "members" },
+      "3": { "wrap": "method" },
+      "4": { "wrap": "method", "before": ["IDisposable? _bow;"] },
+      "5": { "wrap": "method", "stubs": ["ItemId? myWand"] },
+      "6": { "wrap": "file" },
       "7": { "wrap": "members" },
       "8": { "wrap": "members" },
-      "9": { "wrap": "method", "stubs": ["ItemId fireArrow", "ItemId cursedArrow"] }
+      "9": { "wrap": "members" },
+      "10": { "wrap": "method", "stubs": ["ItemId fireArrow", "ItemId cursedArrow"] }
     } },
     "docs/kiln/services/client-game-input.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "stubs": ["bool holdToRepeat"] },
-      "2": { "wrap": "method" }
+      "2": { "wrap": "method" },
+      "3": { "wrap": "method" },
+      "4": { "wrap": "method", "stubs": ["bool InTheAir() => false"] }
     } },
     "docs/kiln/modding/item-blocks.md": { "cover": "listed", "fences": { "4": { "wrap": "method" }, "16": { "wrap": "method" } } },
     "docs/kiln/modding/community-libraries.md": { "cover": "listed", "fences": {
@@ -141,6 +144,9 @@
       "1": { "wrap": "file" }
     } },
     "docs/kiln/ui.md": { "cover": "listed", "fences": {
+      "36": { "wrap": "method", "stubs": ["System.Numerics.Vector2 Heading() => default"] },
+      "37": { "wrap": "method", "stubs": ["void DrawSearch(UiDraw ui) { }"] },
+      "38": { "wrap": "method" },
       "5": { "wrap": "method", "types": ["public sealed partial class Snippet { private UiWindow _window = null!; private void DrawPalette(UiDraw ui) { } }"] },
       "6": { "wrap": "method", "types": ["public sealed partial class Snippet { private UiWindow _window = null!; private void Draw(UiDraw ui) { } }"] },
       "7": { "wrap": "method", "stubs": ["UiDraw ui"], "types": ["public sealed class Cat { public int Id; public bool Shown; public string Name = \"\"; public int Cost; }", "public sealed partial class Snippet { private readonly Cat[] _cats = []; }"] },
@@ -150,14 +156,14 @@
       "21": { "wrap": "members", "stubs": ["void Preview(Color c) { }"] },
       "28": { "wrap": "method" },
       "35": { "wrap": "method" },
-      "36": { "wrap": "method", "stubs": ["void OnWandKey(KeyPress p) { }", "void Resize(int by) { }", "void PutAway(ToolInputEnd why) { }", "void Warn(string? why) { }"] },
-      "40": { "wrap": "method", "stubs": ["void BurnLetter() { }", "void AskInKilnsOwnWindow(string? why) { }"] },
-      "41": { "wrap": "method", "stubs": ["EntityId villager", "void TellPlayer(string? text) { }"] },
-      "42": { "wrap": "method", "stubs": ["EntityId[] CraftingSurvivors() => System.Array.Empty<EntityId>()", "string SurvivorName(EntityId survivor) => \"\"", "void TellPlayer(string? text) { }"] },
-      "43": { "wrap": "file" },
-      "44": { "wrap": "file" },
-      "45": { "wrap": "members" },
-      "46": { "wrap": "members" }
+      "39": { "wrap": "method", "stubs": ["void OnWandKey(KeyPress p) { }", "void Resize(int by) { }", "void PutAway(ToolInputEnd why) { }", "void Warn(string? why) { }"] },
+      "43": { "wrap": "method", "stubs": ["void BurnLetter() { }", "void AskInKilnsOwnWindow(string? why) { }"] },
+      "44": { "wrap": "method", "stubs": ["EntityId villager", "void TellPlayer(string? text) { }"] },
+      "45": { "wrap": "method", "stubs": ["EntityId[] CraftingSurvivors() => System.Array.Empty<EntityId>()", "string SurvivorName(EntityId survivor) => \"\"", "void TellPlayer(string? text) { }"] },
+      "46": { "wrap": "file" },
+      "47": { "wrap": "file" },
+      "48": { "wrap": "members" },
+      "49": { "wrap": "members" }
     } },
     "docs/kiln/modding/inventory.md": { "cover": "listed", "fences": {
       "2": { "wrap": "method", "method": "public override void OnLoad()" },

@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MIT
 // kiln.client.game_input's rules (client_game_input.h says what and how).
+// Tap or hold (tap_step) follows Air Time's gesture (gesture.h, rules.h), made general: MIT, Copyright (c) 2026 Greeneye0
+// (licenses/AirTime-LICENSE.txt, CREDITS.md).
 #include "client_game_input.h"
 
 #include <array>
