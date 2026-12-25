@@ -22,7 +22,6 @@
 #include <map>
 #include <memory>
 #include <mutex>
-#include <set>
 #include <utility>
 #include <vector>
 
@@ -233,17 +232,6 @@ public:
         else
             owners_[owner].turns[entity] = std::move(rows);
     }
-    // False: there is no such set, or no room.
-    bool want(uint64_t owner, uint32_t entity, uint32_t set, bool on) {
-        std::lock_guard lock(mu_);
-        if (!on) {
-            owners_[owner].wants.erase({entity, set});
-            return true;
-        }
-        if (!find_set(set) || !entry(entity, set)) return false;
-        owners_[owner].wants.insert({entity, set});
-        return true;
-    }
     void retire(uint64_t owner) {
         std::lock_guard lock(mu_);
         if (owners_.erase(owner)) merge_clips();
@@ -292,7 +280,7 @@ public:
             Entry& e = it->second;
             if (e.asked) e.asked_at = step, e.asked = false;
             const auto set = find_set(it->first.second);
-            const bool wanted = set && (wants(it->first) || (e.asked_at && step - e.asked_at <= kAskedSteps));
+            const bool wanted = set && e.asked_at && step - e.asked_at <= kAskedSteps;
             // another file for the set (its mod was loaded again), or the character was not in the last step: the pose goes
             if (e.pose && (!wanted || set != e.set || e.seen < last)) {
                 game.release(e.pose);
@@ -432,7 +420,6 @@ private:
         Clips clips;
         std::map<uint32_t, std::vector<ClipRow>> playing;  // by character
         std::map<uint32_t, std::vector<TurnRow>> turns;
-        std::set<Key> wants;
     };
     struct Entry {
         std::shared_ptr<const Set> set;  // as of this step: own_poses hands out its parents
@@ -452,11 +439,6 @@ private:
         for (auto o = owners_.rbegin(); o != owners_.rend(); ++o)
             if (const auto found = o->second.sets.find(number); found != o->second.sets.end()) return found->second;
         return nullptr;
-    }
-    bool wants(const Key& key) const {
-        for (const auto& [owner, o] : owners_)
-            if (o.wants.count(key)) return true;
-        return false;
     }
     Entry* entry(uint32_t entity, uint32_t set) {
         const auto found = entries_.find({entity, set});

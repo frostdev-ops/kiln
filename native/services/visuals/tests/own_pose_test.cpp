@@ -108,6 +108,7 @@ struct Scene {
     std::map<uint32_t, std::vector<kop::Joint>> last;
     int creates = 0, releases = 0, submits = 0, bad = 0;
     uint32_t own_of_skeleton = 3;
+    std::vector<std::pair<uint32_t, uint32_t>> asks;  // the parts' stage: (character, set) it asks for before each step
 
     Scene() {
         finished.resize(102);
@@ -141,6 +142,7 @@ struct Scene {
 void step(kop::Table& t, Scene& s, uint64_t n, const std::vector<uint32_t>& here, int64_t now = 0, uint64_t world = 1,
           uintptr_t scene = 1) {
     std::vector<kop::Joint> scratch;
+    for (const auto& [entity, set] : s.asks) (void)t.pose_for(entity, set);
     t.begin_step(s, n, world, scene);
     for (uint32_t e : here)
         if (t.has(e)) t.seen(e, n);
@@ -220,21 +222,17 @@ void builds_and_keeps_the_pose() {
     step(t, s, 10, {5});
     check(s.releases == 1 && s.live.empty() && t.idle() && s.creates == 1, "released once, and nothing left");
 
-    // want holds it without asking
-    check(!t.want(1, 5, 2, true) && t.want(1, 5, 1, true), "want needs a set");
-    step(t, s, 11, {5});
-    for (uint64_t i = 12; i <= 20; ++i) step(t, s, i, {5});
-    check(s.live.size() == 1 && s.creates == 2, "wanted");
-    t.want(1, 5, 1, false);
-    step(t, s, 21, {5});
-    check(s.live.empty() && t.idle() && s.bad == 0, "unwanted");
+    // asked again: made again
+    s.asks = {{5, 1}};
+    for (uint64_t i = 11; i <= 20; ++i) step(t, s, i, {5});
+    check(s.live.size() == 1 && s.creates == 2 && s.bad == 0, "wanted again");
 }
 
 void gone_entities_worlds_and_refusals() {
     kop::Table t;
     Scene s;
     t.set_sets(1, {tail()});
-    check(t.want(1, 5, 1, true), "want");
+    s.asks = {{5, 1}};
     step(t, s, 1, {5});
     check(s.live.size() == 1, "made");
     step(t, s, 2, {});  // the character is not there in step 2
@@ -260,7 +258,7 @@ void gone_entities_worlds_and_refusals() {
     // a refused pose is asked for again after kRetrySteps
     s = Scene{};
     s.refuse = true;
-    t.want(1, 5, 1, true);
+    s.asks = {{5, 1}};
     step(t, s, 1, {5});
     check(s.creates == 1 && s.submits == 0 && t.counts().refused == 1, "refused");
     for (uint64_t i = 2; i < 1 + kop::kRetrySteps; ++i) step(t, s, i, {5});
@@ -284,7 +282,7 @@ void sets_change_and_swing() {
     kop::Table t;
     Scene s;
     t.set_sets(1, {tail()});
-    t.want(1, 5, 1, true);
+    s.asks = {{5, 1}};
     step(t, s, 1, {5});
     check(s.creates == 1, "made");
     t.set_sets(1, {tail(1, 8)});  // the mod was loaded again: another skeleton
@@ -319,7 +317,7 @@ void clips_and_turns() {
     clips[3] = turning(8, {102}, 90);  // another set's
     clips[4] = turning(7, {103}, 90, true);
     t.set_clips(1, std::move(clips));
-    t.want(1, 5, 1, true);
+    s.asks = {{5, 1}};
 
     const float nan = std::nanf("");
     auto row = [&](uint32_t clip, float weight, int32_t order, float place = std::nanf("")) {
@@ -388,7 +386,7 @@ void where_a_bone_is() {
     kop::Table t;
     Scene s;
     t.set_sets(1, {tail()});
-    t.want(1, 5, 1, true);
+    s.asks = {{5, 1}};
     std::vector<uint16_t> parents(102, 0);
     parents[0] = 0xffff;
     parents[16] = 1;
@@ -434,7 +432,7 @@ void racing() {
         for (int i = 0; !stop.load(); ++i) {
             t.playing(1, 5, {kop::ClipRow{1, 0, 1, 1, std::nanf(""), 0, 0, 0, 0}});
             t.turns(1, 5, {kop::TurnRow{1, 102, kbc::kTurn, 0, 1, {0, 0, 0, 1}, {}, {1, 1, 1}}});
-            t.want(1, 6, 1, i & 1);
+            if (i & 1) (void)t.pose_for(6, 1);
             if (i % 64 == 0) t.set_sets(1, {set});
             (void)t.drawn(5, 1, 102, &d);
             (void)t.counts();
