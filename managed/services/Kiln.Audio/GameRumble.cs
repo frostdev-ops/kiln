@@ -17,6 +17,9 @@ internal static class GameRumble
     // Kiln's rumble tuning (not values read from the game's data): the share of each motor, the lengths, the floor, the history prune threshold
     // kiln-game-value: not a game value: Kiln's rumble tuning
     internal const float LowShare = 0.6f, HighShare = 0.35f, Floor = 0.02f;
+    // Both motors are full from this intensity on: the top of what was heard in play (kiln#271: about 0.9 to 4.5).
+    // kiln-game-value: not a game value: Kiln's rumble tuning
+    internal const float FullIntensity = 4.5f;
     // kiln-game-value: not a game value: Kiln's repeat-history prune threshold
     internal const int PruneThreshold = 256;
     internal static readonly TimeSpan MinDuration = TimeSpan.FromMilliseconds(150), MaxDuration = TimeSpan.FromMilliseconds(250),
@@ -106,22 +109,29 @@ internal static class GameRumble
     }
 
     /// <summary>
-    /// One vibration sound as a rumble effect, or null when it is too weak to feel: s = intensity × strength × attenuation
-    /// (a positional sound: 1 within its min distance of <paramref name="listener"/>, the event's
-    /// <see cref="GamepadVibrationEvent.Listener"/> (the local player at the client world's last step, hosting or joined),
-    /// falling linearly to 0 at its max distance; 1 when the listener is not known or the sound is not positional); low = 0.6 s, high = 0.35 s (each 0 to 1);
-    /// the duration is the clip's clamped to 150..250 ms, 200 ms when not known. Skipped when both motors are under 0.02.
+    /// One vibration sound as a rumble effect, or null when it is too weak to feel. An intensity of 1 (most sounds) is low =
+    /// 0.6, high = 0.35; below 1 both fall in step with it; above 1 both rise evenly and are full at
+    /// <see cref="FullIntensity"/>. Each is then multiplied by the strength and by the attenuation (a positional sound: 1
+    /// within its min distance of <paramref name="listener"/>, the event's <see cref="GamepadVibrationEvent.Listener"/> (the
+    /// local player at the client world's last step, hosting or joined), falling linearly to 0 at its max distance; 1 when
+    /// the listener is not known or the sound is not positional) and clamped to 0..1. The duration is the clip's clamped to
+    /// 150..250 ms, 200 ms when not known. Skipped when both motors are under 0.02.
     /// </summary>
     internal static (float Low, float High, TimeSpan Duration)? Map(GamepadVibrationEvent e, float strength, WorldPosition? listener)
     {
-        var s = e.Intensity * strength * Attenuation(e, listener);
-        if (!float.IsFinite(s) || s <= 0) return null;
-        var low = Math.Clamp(LowShare * s, 0f, 1f);
-        var high = Math.Clamp(HighShare * s, 0f, 1f);
+        var scale = strength * Attenuation(e, listener);
+        if (!float.IsFinite(e.Intensity) || !float.IsFinite(scale) || e.Intensity <= 0 || scale <= 0) return null;
+        var low = Math.Clamp(Motor(LowShare, e.Intensity) * scale, 0f, 1f);
+        var high = Math.Clamp(Motor(HighShare, e.Intensity) * scale, 0f, 1f);
         if (low < Floor && high < Floor) return null;
         var d = e.Duration <= TimeSpan.Zero ? UnknownDuration : e.Duration < MinDuration ? MinDuration : e.Duration > MaxDuration ? MaxDuration : e.Duration;
         return (low, high, d);
     }
+
+    // One motor at a container's intensity, before strength and distance: share × intensity up to 1, then from the share
+    // evenly to full at FullIntensity, so a heavier sound keeps feeling heavier.
+    private static float Motor(float share, float intensity) =>
+        intensity <= 1 ? share * intensity : share + (1 - share) * Math.Min((intensity - 1) / (FullIntensity - 1), 1f);
 
     /// <summary>1 inside the sound's min distance, linearly to 0 at its max distance; 1 for a sound that is not positional or
     /// a listener that is not known.</summary>

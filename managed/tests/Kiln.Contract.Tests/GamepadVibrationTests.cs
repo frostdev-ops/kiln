@@ -352,6 +352,20 @@ public sealed unsafe class GamepadVibrationTests : FakeTableTest
         // clamped to 0..1, the durations to 150..250 ms
         Assert.Equal((1f, 1f, TimeSpan.FromMilliseconds(250)), GameRumble.Map(Event(10, TimeSpan.FromSeconds(4)), 2, null)!.Value);
         Assert.Equal(TimeSpan.FromMilliseconds(150), GameRumble.Map(Event(duration: TimeSpan.FromMilliseconds(10)), 1, null)!.Value.Duration);
+        // above 1 both motors rise evenly to full at 4.5: a heavier sound stays heavier (kiln#271)
+        var heavy = GameRumble.Map(Event(1.8f), 1, null)!.Value;
+        Assert.Equal(0.691429f, heavy.Low, 5);
+        Assert.Equal(0.498571f, heavy.High, 5);
+        var heavier = GameRumble.Map(Event(3), 1, null)!.Value;
+        Assert.Equal(0.828571f, heavier.Low, 5);
+        Assert.Equal(0.721429f, heavier.High, 5);
+        var top = GameRumble.Map(Event(4.5f), 1, null)!.Value;
+        Assert.Equal((1f, 1f), (top.Low, top.High));
+        // the player's strength scales the pulse, also at the top
+        var strong = GameRumble.Map(Event(), 2, null)!.Value;
+        Assert.Equal((1f, 0.7f), (strong.Low, strong.High));
+        var quiet = GameRumble.Map(Event(4.5f), 0.25f, null)!.Value;
+        Assert.Equal((0.25f, 0.25f), (quiet.Low, quiet.High));
         // too weak to feel, or off
         Assert.Null(GameRumble.Map(Event(0.03f), 1, null));          // 0.018 and 0.0105: both under 0.02
         Assert.NotNull(GameRumble.Map(Event(0.04f), 1, null));       // 0.024 low
