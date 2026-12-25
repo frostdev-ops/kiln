@@ -1636,6 +1636,27 @@ typedef struct KilnLootKnowledge {
     uint32_t value;
 } KilnLootKnowledge;
 
+/* ---- salvage (1.0): the game's own Trash on one piece of gear; docs/kiln/services/items.md "Salvage" ---- */
+#define KILN_SALVAGE_PENDING 0u
+#define KILN_SALVAGE_DONE 1u    /* salvaged; got[] is what came into the player's bags */
+#define KILN_SALVAGE_REFUSED 2u /* the game kept the piece: no room for what comes out, or it can't be salvaged */
+#define KILN_SALVAGE_GONE 3u    /* the piece is no longer in that slot */
+#define KILN_SALVAGE_NOT_RUN 4u /* the player's own item actions kept it from running in time */
+#define KILN_SALVAGE_GOT 16u
+
+typedef struct KilnSalvageGot {
+    KilnItemId item;
+    uint32_t count;
+} KilnSalvageGot;
+
+typedef struct KilnSalvageResult {
+    uint32_t size;  /* in: sizeof(KilnSalvageResult) */
+    uint32_t state; /* KILN_SALVAGE_* */
+    KilnItemId item; /* the piece that was asked for */
+    uint32_t got_count;
+    KilnSalvageGot got[KILN_SALVAGE_GOT];
+} KilnSalvageResult;
+
 typedef struct KilnItemsApi {
     KilnServiceHeader header; /* { sizeof(KilnItemsApi), KILN_ITEMS_VERSION } */
 
@@ -1961,6 +1982,16 @@ typedef struct KilnItemsApi {
     KilnResult(KILN_CALL* loot_mark_container)(KilnOwner owner, KilnEntity container, KilnEntity player, uint32_t source);
     KilnResult(KILN_CALL* loot_knowledge_ask)(KilnOwner owner, KilnEntity player, KilnEntity entity, uint64_t* ticket);
     KilnResult(KILN_CALL* loot_knowledge_take)(uint64_t ticket, KilnLootKnowledge* rows, uint32_t capacity, uint32_t* count);
+    /* Since 1.0, after the loot members: salvage (check header.size first). */
+    /* 1 when this build can salvage. Any thread. */
+    uint32_t(KILN_CALL* salvage_status)(void);
+    /* Queues the salvage of the gear in `slot` (inventory entity in the low 32 bits, index 0-7 from bit 32) of `player`.
+     * KILN_ERR_NOT_FOUND: no such player or an empty slot; KILN_ERR_INVALID_ARGUMENT: a plain stack;
+     * KILN_ERR_UNAVAILABLE: off here, that piece already waits, or too many wait. Tick thread. */
+    KilnResult(KILN_CALL* salvage)(KilnOwner owner, KilnEntity player, uint64_t slot, uint64_t* out_ticket);
+    /* The answer of one request (state KILN_SALVAGE_PENDING while it waits); taking a final state forgets the ticket.
+     * KILN_ERR_NOT_FOUND: no such ticket. Tick thread. */
+    KilnResult(KILN_CALL* salvage_take)(uint64_t ticket, KilnSalvageResult* out);
 } KilnItemsApi;
 
 #ifdef __cplusplus

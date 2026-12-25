@@ -131,6 +131,8 @@ public static unsafe partial class Items
 
         /// <summary>sigdb: what taking a thing teaches (<see cref="Loot.KnowledgeOf"/>).</summary>
         public const string LootKnowledge = Loot.KnowledgeCapability;
+        /// <summary>sigdb: the game's own salvage of one piece of gear (<see cref="Items.Salvage"/>).</summary>
+        public const string Salvage = Items.SalvageCapability;
 
         // sigdb rows the ones above need
         public const string Transaction = "items.transaction";
@@ -160,6 +162,7 @@ public static unsafe partial class Items
         ReportReceived();                           // and kiln.items.received (0.2.0-dev.32.11)
         ReportCatchCount();                         // and kiln.fishing (1.0)
         ReportLoot();                               // and the loot members of kiln.items v9 (1.0)
+        ReportSalvage();                            // and the salvage members after them (1.0)
         ItemCosts.Runtime.ReportCapabilities();     // and kiln.item_costs (0.2.0-dev.32): items.costs.exact, items.costs.wear
         RefreshGiveEquip();
         var t = T;  // Services.Get puts the reason on kiln.items when the table is missing or older
@@ -562,6 +565,18 @@ public static unsafe partial class Items
         }
         else if (ItemLootNative.Get(T) == null)
             foreach (var name in rows) Lower(name, CapabilityReason.ServiceOlder, "this kiln-items.dll has no loot functions (update Kiln)");
+    }
+
+    // The salvage row is kiln-items.dll's, lowered here only when the table has no salvage members.
+    private static void ReportSalvage()
+    {
+        if (T == null)
+        {
+            var (reason, text) = Cause(CapabilityReason.ServiceMissing, "kiln.items is not loaded", Caps.Service);
+            Lower(Caps.Salvage, reason, text);
+        }
+        else if (ItemSalvageNative.Get(T) == null)
+            Lower(Caps.Salvage, CapabilityReason.ServiceOlder, "this kiln-items.dll cannot salvage (update Kiln)");
     }
 
     // KILN_ITEMS_HAS_PICKUP_MOVE in status2, whether or not moves run right now (an older kiln.items never sets it)

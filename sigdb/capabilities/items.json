@@ -5997,6 +5997,56 @@
       ],
       "confidence": "checked",
       "note": "Server world only. Answered on the asking player's next loot pass."
+    },
+    "items.salvage": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.items",
+      "class": 4,
+      "inputs": {
+        "symbols": [
+          "GetComponent",
+          "items/JobStorage"
+        ],
+        "constants": [
+          "world.storage",
+          "gameplay/pi.item.slot",
+          "gameplay/pi.item.version",
+          "gameplay/pi.item.type",
+          "gameplay/scpi.item"
+        ],
+        "literals": [
+          "native/services/items/salvage.cpp:41 Inventory component = 8 x {u32 item; u32 count; u32 item entity} (12-byte slots); the item action is 24 bytes with its version at 0x10 and type at 0x14"
+        ]
+      },
+      "writes": [
+        {
+          "what": "the game's own Trash request written into one player's PlayerInput item action for one run of inventory_actions; after the run the player's last action and its consumed version are put back",
+          "via": [
+            "GetComponent"
+          ],
+          "constants": [
+            "gameplay/pi.item.slot",
+            "gameplay/pi.item.version",
+            "gameplay/pi.item.type",
+            "gameplay/scpi.item"
+          ],
+          "at": "native/services/items/salvage.cpp:161-193"
+        }
+      ],
+      "api": [
+        "kiln.items",
+        "Kiln.Items.Salvage"
+      ],
+      "evidence": [
+        "native/services/items/salvage.cpp:196-229",
+        "native/services/items/tests/salvage_runtime_test.cpp"
+      ],
+      "confidence": "checked",
+      "note": "Server world only. A system hook on inventory_actions (kiln.types; needs types.systems) goes in on the first salvage; with nothing waiting it costs one atomic load. The game does the salvaging: what comes out, the swap and the 'no room' refusal are its own."
     }
   }
 }
