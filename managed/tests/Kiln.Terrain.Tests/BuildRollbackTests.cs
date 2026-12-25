@@ -139,4 +139,44 @@ public sealed class BuildRollbackTests
         var empty = await Done(kiln, kiln.Run(() => Build.BeginTransaction(Mine).Rollback()));
         Assert.Equal((true, 0L), (empty.Complete, empty.CellsRestored));
     }
+
+    // A paste that clears props: the engine destroys the prop and answers an error, so the paste throws with its cells
+    // written. All of it is the group's.
+    [Fact]
+    public async Task It_takes_back_a_paste_that_failed_between_its_props()
+    {
+        using var kiln = Start();
+        var items = new FakeJournalItems();
+        JournalItems.IO = items;
+        var chest = Guid.NewGuid();
+        items.ContainerTemplates.Add(chest);
+        var wood = new ItemId(0x1001);
+        var lo = kiln.Run(() => Build.CornerOf(Box.Min));
+        var at = new WorldPosition(lo.X + 0.3, lo.Y + 0.3, lo.Z + 0.3);
+        var prop = kiln.Run(() => Build.PlaceProp(chest, at, itemId: 0x7001, options: new BuildOptions { Journal = false }));
+        items.Of(prop);
+        items.Put(prop, 0, wood, 5);
+        var schematic = new Schematic(4, 1, 1, Row(7, 7, 7, 7));
+        var heard = new List<BuildEditEvent>();
+        var group = kiln.Run(() => Build.BeginTransaction(Mine));
+        using (kiln.Run(() => Events.On<BuildEditEvent>(heard.Add)))
+        {
+            FakeBuildTable.FailRemoveAfter = 0;
+            await Assert.ThrowsAsync<BuildException>(() => kiln.Run(() => schematic.PasteAt(Box.Min,
+                new PasteOptions { ClearProps = true, Actor = new EntityId(Actor), Transaction = group })));
+        }
+        Assert.Equal(Row(7, 7, 7, 7), World());
+        Assert.Null(kiln.Run(() => Build.Prop(prop)));
+        var told = Assert.Single(heard);
+        Assert.Equal((Box, true), (told.ChangedCells, told.ChangedCellsExact));
+        Assert.Equal(prop, Assert.Single(told.PropsRemoved));
+
+        var rollback = kiln.Run(() => group.Rollback());
+        kiln.StepUntil(() => rollback.IsCompleted, 40);
+        var result = (await rollback)!;
+        Assert.True(result.Complete, result.Reason);
+        Assert.Equal(1, result.PropsRestored);
+        Assert.Equal(Row(0, 0, 0, 0), World());
+        Assert.Equal(5, items.Of(FakeBuildTable.LastPlaced).Slots[0].Count);
+    }
 }

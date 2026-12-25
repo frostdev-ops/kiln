@@ -852,6 +852,8 @@ public static partial class Build
         var rc = BuildNative.By(t, out var owner) is var by && by != null ? by->PropRemoveBy(owner, info.Entity.Value) : t->PropRemove(info.Entity.Value);
         if (first && rc != BuildNative.Ok && (rc == BuildNative.NotFound || Prop(info.Entity) is not null)) into!.DropRemoved(info, mark);
         if (rc == BuildNative.NotFound) return false;
+        // A removal that answers an error can still have destroyed the prop: recorded then too (since 1.0).
+        if (!first && into is not null && rc != BuildNative.Ok && Prop(info.Entity) is null) into.AddRemoved(info, states, items, emptied);
         Check(rc, "remove prop");
         if (!first) into?.AddRemoved(info, states, items, emptied);
         return true;

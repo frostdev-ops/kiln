@@ -112,10 +112,19 @@ public static partial class Build
             return new(entity, PropRemoveRefusal.Zone, info, 0) { Zone = zone };
         var entry = o.Journal ? Journal.Begin(BuildEditKind.RemoveProp, o) : null;
         if (o.KeepFilledContainers && KeptFilled(info) is { } kept) return kept;
-        if (!RemovePropCore(info, entry)) return new(entity, PropRemoveRefusal.NotFound, info, 0);
-        Finish(BuildEditKind.RemoveProp, box, o, null, entry);
-        JournalStates.Removed(entity, o.Transaction);  // an open transaction that placed it forgets it (since 0.2.0-dev.32.17)
+        try
+        {
+            if (!RemovePropCore(info, entry)) return new(entity, PropRemoveRefusal.NotFound, info, 0);
+        }
+        catch (BuildException) when (Prop(entity) is null) { Removed(); throw; }  // gone although the answer was an error (since 1.0)
+        Removed();
         return new(entity, PropRemoveRefusal.None, info, 0);
+
+        void Removed()
+        {
+            Finish(BuildEditKind.RemoveProp, box, o, null, entry);
+            JournalStates.Removed(entity, o.Transaction);  // an open transaction that placed it forgets it (since 0.2.0-dev.32.17)
+        }
     }
 
     // KeepFilledContainers (since 0.2.0-dev.32.18): the refusal for a prop whose inventory holds items or cannot be read, or
