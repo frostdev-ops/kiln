@@ -753,9 +753,9 @@ runuser() { echo 'kilnctl 1.0'; return 19; }
                 self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
                 self.assertIn("--kiln-version", r.stderr)
 
-    def cli_versions(self, kilnctl, code=0):
+    def cli_versions(self, kilnctl, code=0, kiln=f"kiln {VERSION}"):
         out = self.dir / "release"
-        for d, name, says in [("runtime", "kilnctl", kilnctl), ("sdk", "kiln", "kiln 0.2.0-dev")]:
+        for d, name, says in [("runtime", "kilnctl", kilnctl), ("sdk", "kiln", kiln)]:
             p = out / d / name
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_text(f"#!/bin/sh\necho '{says}'\nexit {code}\n")
@@ -771,6 +771,11 @@ runuser() { echo 'kilnctl 1.0'; return 19; }
         for other in ("kilnctl 0.2.0-dev", "kilnctl 0.2.0-dev.99.1", f"kilnctl {VERSION}.local", "kilnctl ", VERSION):
             with self.subTest(other=other):
                 self.assertNotEqual(self.cli_versions(other), 0)
+
+    def test_kiln_must_say_this_releases_version_too(self):
+        for other in ("kiln 0.2.0-dev", "kiln 0.2.0-dev.99.1", "kiln ", VERSION):
+            with self.subTest(other=other):
+                self.assertNotEqual(self.cli_versions(f"kilnctl {VERSION}", kiln=other), 0)
 
 
 

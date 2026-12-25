@@ -37,7 +37,7 @@ use clap::{Parser, Subcommand};
 use std::path::PathBuf;
 
 #[derive(Parser)]
-#[command(name = "kiln", version, about = "Kiln mod development: new, build, cook, run, deploy, reload, test, debug, lint, pack, logs, catalog, mcp",
+#[command(name = "kiln", version = kiln_manage::version(), about = "Kiln mod development: new, build, cook, run, deploy, reload, test, debug, lint, pack, logs, catalog, mcp",
           after_help = "Server resolution: --server (a folder, a lab name or a server instance id), else $KILN_SERVER, else the project's KilnServer property.\nDocs: docs/kiln/modding/cli.md")]
 struct Cli {
     /// Machine-readable output: one JSON document on stdout.

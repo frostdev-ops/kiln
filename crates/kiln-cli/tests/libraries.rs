@@ -396,6 +396,7 @@ fn standalone_cli_works_without_companion_and_checker_enforces_manifest_and_vers
     let listed = kiln_at(&cli, &["list", "schema/fixtures/libraries/market.json"], 0);
     let ver = Command::new(&cli).arg("--version").output().unwrap();
     assert!(ver.status.success(), "{}", String::from_utf8_lossy(&ver.stderr));
+    assert_eq!(String::from_utf8_lossy(&ver.stdout).trim(), format!("kiln {}", kiln_stamp::version!()));  // Kiln's, not the crate's
     assert_eq!(listed["packages"][0]["id"], "market");
 
     // Missing companion fails closed on `kiln library checker` and names the offline archive.

@@ -122,7 +122,7 @@ check_wine_cli() {
   env WINEPREFIX="$ck/wine-pfx" wineserver -w
   kill "$xvfb" 2>/dev/null || true
   echo "kilnctl.exe: $v1; kiln.exe: $v2"
-  [[ $v1 == "kilnctl $version" && $v2 == 'kiln '* ]]
+  [[ $v1 == "kilnctl $version" && $v2 == "kiln $version" ]]
 }
 
 check_rpm() {
@@ -180,14 +180,14 @@ w.writeframes(b"".join(struct.pack("<hh", int(12000 * math.sin(i / 20)), int(120
   env -u KILN_REPO -u KILN_GAME -u KILN_PYTHON KILN_DATA_DIR="$d/data" KILN_OUT="$d/out" "$out/sdk/kiln" cook "$d/mod" --game "$d/client" --check
 }
 
-# kilnctl says this release's version. `kiln --version` prints its crate's (0.2.0-dev in every release so far); that kiln
-# was built for this release shows in check_library_check: it takes a companion of its own version only.
+# Both say this release's version (until 33.34 `kiln --version` printed its crate's, 0.2.0-dev). That kiln was built for this
+# release shows in check_library_check too: it takes a companion of its own version only.
 check_cli_versions() {
   local a b
   a=$("$out/runtime/kilnctl" --version) || return
   b=$("$out/sdk/kiln" --version) || return
   echo "kilnctl: $a; kiln: $b"
-  [[ $a == "kilnctl $version" && $b == 'kiln '* ]]
+  [[ $a == "kilnctl $version" && $b == "kiln $version" ]]
 }
 
 check_start_ubuntu() { # the Linux files on a clean Ubuntu 22.04 (start-test.sh: a throwaway container, needs network)
