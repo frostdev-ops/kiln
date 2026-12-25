@@ -425,6 +425,10 @@ enum {
                                           diameter on a larger one (within half a step); a frame ring over the edge
                                           hides them. An older core refuses the flag (INVALID_ARGUMENT). */
 };
+/* KilnMapCanvasInfo.flags of canvas 0 (the service), since 1.0 */
+enum {
+    KILN_MAP_CANVAS_CAN_ROTATE = 0x100u /* this game build can turn a canvas (KilnMapCanvasDesc.rotation) */
+};
 #define KILN_MAP_CANVAS_ROUND_PIECES 25u /* 1 inscribed rectangle + 4 caps of up to 6 strips */
 #define KILN_MAP_CANVAS_ROUND_EDGE 4.0f  /* UI units: no strip of a cap is deeper than this, unless 6 strips do not cover it */
 /* KilnMapCanvasInfo.state (canvas_info) */
@@ -444,7 +448,10 @@ enum {
     /* since 1.0: the game can clip only so much in one frame, so all canvases share one limit, and this one did not fit
      * whole (or ran out part way). Every owner's first canvas is asked before any owner's second. Before 1.0 the answer
      * was MAP_NOT_READY with the limit in the reason text. */
-    KILN_MAP_CANVAS_WHY_DRAW_LIMIT = 10u
+    KILN_MAP_CANVAS_WHY_DRAW_LIMIT = 10u,
+    /* since 1.0: the canvas asks to be turned (rotation not 0) and this game build cannot turn one; it is not drawn
+     * (state SKIPPED). canvas_info(0).flags says so before (KILN_MAP_CANVAS_CAN_ROTATE). */
+    KILN_MAP_CANVAS_WHY_NO_ROTATION = 11u
     /* 64 and up are left free (Kiln.Map's managed MapCanvasStatus has its own values there, since 1.0); native reasons
      * stay below */
 };
@@ -456,7 +463,12 @@ typedef struct KilnMapCanvasDesc {      /* all of it is copied; change it with c
     KilnMapWorldBounds world;           /* 24  the world to show, metres (x east, z north; finite, max > min) */
     float clip_x, clip_y;               /* 56  where on the HUD: the game's UI units (KilnMapView's clip_* units), */
     float clip_width, clip_height;      /* 64  top-left corner and size (finite, > 0) */
-    uint32_t reserved[2];               /* 72  0 */
+    float rotation;                     /* 72  since 1.0: the compass bearing at the top, degrees clockwise from north
+                                               (0: north up; any finite value). The picture turns about the rectangle's
+                                               centre; the rectangle, the scale and the world's centre stay. Not finite is
+                                               INVALID_ARGUMENT. The frame art past the map's edges is not drawn on a turned
+                                               canvas. 0.x cores refuse a nonzero value */
+    uint32_t reserved;                  /* 76  0 */
 } KilnMapCanvasDesc;                    /* 80 bytes */
 
 typedef struct KilnMapCanvasInfo {
@@ -706,7 +718,8 @@ static_assert(sizeof(KilnMapPanLimitInfo) == 48 && offsetof(KilnMapPanLimitInfo,
               offsetof(KilnMapPanLimitInfo, bounds) == 16, "pan limit info");
 static_assert(sizeof(KilnMapCanvasDesc) == 80 && offsetof(KilnMapCanvasDesc, display_name) == 8 &&
               offsetof(KilnMapCanvasDesc, world) == 24 && offsetof(KilnMapCanvasDesc, clip_x) == 56 &&
-              offsetof(KilnMapCanvasDesc, clip_height) == 68 && offsetof(KilnMapCanvasDesc, reserved) == 72, "canvas desc");
+              offsetof(KilnMapCanvasDesc, clip_height) == 68 && offsetof(KilnMapCanvasDesc, rotation) == 72 &&
+              offsetof(KilnMapCanvasDesc, reserved) == 76, "canvas desc");
 static_assert(sizeof(KilnMapCanvasInfo) == 400 && offsetof(KilnMapCanvasInfo, frame) == 16 &&
               offsetof(KilnMapCanvasInfo, visible) == 40 && offsetof(KilnMapCanvasInfo, clip_x) == 72 &&
               offsetof(KilnMapCanvasInfo, units_per_metre) == 88 && offsetof(KilnMapCanvasInfo, canvases) == 108 &&

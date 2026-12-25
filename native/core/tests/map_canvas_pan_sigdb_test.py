@@ -10,6 +10,7 @@ exists (a missing exe is skipped). Always (no exe needed): every sigdb name ui_m
 gated by map.canvas / map.pan_bounds; neither file declares a name another file declares (shared names are matched as
 literal bytes, never captured, so a stray match cannot vote on map.view's values); both features are qualified (static)
 on clients 27234833 and 27410447, with the measured values; both have their capability rows in sigdb/capabilities/map.json.
+map.canvas_rotation (1.0) is a second feature of map-canvas.json, checked the same way.
 Per exe (the whole client sigdb is resolved: a minute or two):
   1. both features resolve; each of their patterns matches exactly once (in its scope); the qualification's values are
      this exe's;
@@ -22,7 +23,10 @@ Per exe (the whole client sigdb is resolved: a minute or two):
   3. pan limits: MapViewUpdate keeps the view in rsi for its whole body (one `mov rsi, rcx`, one `pop rsi`); its frame
      is 8 pushes + map/pan.frame so the return address is at rsp + map/pan.frame + 0x40 at the merge; the merge window
      (21 bytes) has no branch target and nothing rip-relative; the menu's return pin follows its call of MapViewUpdate;
-     the half-frame constant the update uses next is 0.5.
+     the half-frame constant the update uses next is 0.5;
+  4. turned canvases: the turn mid is in MapTerrainQuad after both arms stored angle 0 and a copy of the rectangle, those
+     are what the quad builder gets, the builder reads that angle and turns the quad about the rectangle's centre, and the
+     frame art's mid makes that function take its own early return.
 """
 import copy
 import hashlib
@@ -59,6 +63,8 @@ CANVAS = {'map/canvas.active_command': 0x35214, 'map/canvas.layer_depth': 0x20, 
           'ui/sys.canvas_w': 0x30, 'ui/sys.canvas_h': 0x34}
 PAN = {'map/pan.frame': 0x138, 'map/view.zoom': 0x10, 'map/view.size': 0x38, 'map/view.centre': 0x20,
        'map/view.base': 0x30, 'map/view.frame': 0x1c0, 'map/view.pivot': 0x188}
+TURN = {'map/turn.angle': 0x30, 'map/turn.rect': 0x40}
+EXTRA = {'map-canvas.json': [('map.canvas_rotation', TURN)]}  # a file's further features
 md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64)
 checks = 0
 
@@ -87,22 +93,24 @@ mine = {'map-canvas.json': ('map.canvas', CANVAS, 'native/core/src/services/ui_m
 caps = json.loads((ROOT / 'sigdb/capabilities/map.json').read_text())['capabilities']
 for fname, (fname_feature, measured, src) in mine.items():
     doc = parts[fname]
-    feat = doc['features'][fname_feature]
+    features = [(fname_feature, measured)] + EXTRA.get(fname, [])
     code = (ROOT / src).read_text()
     used = set(re.findall(r'"((?:map|ui|menu)/[A-Za-z0-9_.]+)"', code))
-    gated = set(feat['symbols']) | set(feat['constants'])
+    gated = {n for f, _ in features for key in ('symbols', 'constants') for n in doc['features'][f][key]}
     check(used and used <= gated, f'{Path(src).name} reads only names {fname_feature} gates ({sorted(used)})')
     declared = set(doc['symbols']) | set(doc.get('constants', {}))
     others = {n: d for n, d in parts.items() if n != fname}
     twice = sorted(n for n in declared for d in others.values() if n in d.get('symbols', {}) or n in d.get('constants', {}))
     check(not twice, f'no name of {fname} is declared by another file ({twice})')
-    q = feat['qualification']
-    check(q['level'] == 'static' and q['side'] == 'client' and [b['steam_build'] for b in q['builds']] == [27234833, 27410447] and
-          all(b['exe_sha256'] in KNOWN and b['constants'] == measured for b in q['builds']),
-          f'{fname_feature} is qualified (static) on clients 27234833 and 27410447, with the measured values')
-    row = caps.get(fname_feature, {})
-    check(row.get('kind') == 'sigdb-feature' and row.get('sides') == ['client'] and row.get('api'),
-          f'{fname_feature} has its capability row (sigdb/capabilities/map.json)')
+    for feature, values in features:
+        q = doc['features'][feature]['qualification']
+        check(q['level'] == 'static' and q['side'] == 'client' and
+              [b['steam_build'] for b in q['builds']] == [27234833, 27410447] and
+              all(b['exe_sha256'] in KNOWN and b['constants'] == values for b in q['builds']),
+              f'{feature} is qualified (static) on clients 27234833 and 27410447, with the measured values')
+        row = caps.get(feature, {})
+        check(row.get('kind') == 'sigdb-feature' and row.get('sides') == ['client'] and row.get('api'),
+              f'{feature} has its capability row (sigdb/capabilities/map.json)')
 canvas_doc = parts['map-canvas.json']
 
 
@@ -132,6 +140,61 @@ def branch_targets(img, lo, hi):
     return out
 
 
+def turned_canvases(build, image, img, funcs, h, rva, val):
+    quad, turn = rva['ui/MapTerrainQuad'], rva['ui/MapQuadTurn']
+    angle, rect = val['map/turn.angle'], val['map/turn.rect']
+    check(h['root_of'](funcs, img, turn)[0] == quad and
+          img[turn - 6:turn + 5] == b'\xf3\x0f\x11\x54\x24' + bytes([angle]) + bytes.fromhex('4c 89 5c 24 28') and
+          not any(turn < t < turn + 5 for t in branch_targets(img, quad, turn + 0x100)),
+          f'{build}: the turn mid is at the join in ui/MapTerrainQuad {quad:#x}; no branch lands inside its 5 bytes')
+    head = bytes(img[quad:turn])
+    copy_rect = bytes([0x0f, 0x29, 0x44, 0x24, rect])  # movaps [rsp + rect], xmm0
+    other = head.find(bytes([0xf3, 0x0f, 0x11, 0x4c, 0x24, angle, 0xeb]))  # movss [rsp + angle], xmm1; jmp
+    check(head.count(copy_rect) == 2 and other >= 0 and quad + other + 8 + head[other + 7] == turn and
+          bytes.fromhex('0f 57 c9') in head[:other] and bytes.fromhex('0f 57 d2') in head[other:],
+          f'{build}: both arms copy the rectangle to rsp + {rect:#x} and store angle 0 at rsp + {angle:#x}')
+    tail = bytes(img[turn:turn + 0x20])
+    lea = tail.find(bytes([0x4c, 0x8d, 0x44, 0x24, rect]))  # lea r8, [rsp + rect]
+    call = tail.find(b'\xe8', lea + 5)
+    builder = call_target(img, turn + call)
+    check(lea == 5 and builder is not None, f'{build}: the next call gets that rectangle in r8 (the quad builder)')
+    # builder: 3 pushes + sub rsp 0xf0, so the caller's [rsp + x] is its [rsp + x + 0x110]
+    check(img[builder:builder + 15] == bytes.fromhex('48 89 5c 24 10 55 56 57 48 81 ec f0 00 00 00') and
+          bytes.fromhex('49 8b e8') in img[builder:builder + 0x40],
+          f'{build}: the quad builder {builder:#x} keeps the rectangle in rbp; its frame is 0x110 below the caller\'s')
+    body = bytes(img[builder:builder + 0x300])
+    read = body.find(bytes.fromhex('f3 0f 10 bc 24') + struct.pack('<I', angle + 0x110))  # movss xmm7, [angle]
+    zero = body.find(bytes.fromhex('0f 2e fe'), read)  # ucomiss xmm7, xmm6 (0)
+    turned = body.find(bytes.fromhex('0f 85'), zero)
+    path = builder + turned + 6 + struct.unpack_from('<i', body, turned + 2)[0]
+    stretch = bytes(img[path:path + 0x140])
+    check(read > 0 and zero > read and turned > zero and stretch.count(bytes.fromhex('0f 28 c7 e8')) == 2,
+          f'{build}: it reads the angle there and, when it is not 0, takes its sine and cosine')
+    halves = 0
+    for ins in md.disasm(stretch, path):
+        if ins.mnemonic == 'mulss' and '[rip' in ins.op_str:
+            at = ins.address + ins.size + int(ins.op_str.split('rip + ')[1].rstrip(']'), 16)
+            halves += struct.unpack_from('<f', img, at)[0] == 0.5
+    check(halves >= 2, f'{build}: about the rectangle\'s own centre (x + w * 0.5, y + h * 0.5)')
+
+    gate, edges, draw = rva['ui/MapCanvasEdgeGate'], rva['ui/MapCanvasEdges'], rva['ui/MapCanvasDraw']
+    check(h['root_of'](funcs, img, gate)[0] == edges and img[gate - 5] == 0xE8 and
+          img[gate:gate + 5] == bytes.fromhex('48 85 c0 0f 84') and
+          not any(gate < t < gate + 9 for t in branch_targets(img, edges, gate + 0x1000)),
+          f'{build}: the frame art\'s mid is at the window test of ui/MapCanvasEdges {edges:#x}')
+    out = gate + 9 + struct.unpack_from('<i', img, gate + 5)[0]
+    leave = []
+    for ins in md.disasm(bytes(img[out:out + 64]), out):
+        leave.append(ins.mnemonic)
+        if ins.mnemonic in ('ret', 'int3'):
+            break
+    check(leave and leave[-1] == 'ret' and not any(m == 'call' or m.startswith('j') for m in leave),
+          f'{build}: with no window it returns at once ({leave})')
+    sites = h['calls_to'](image, edges)
+    check(len(sites) == 1 and h['root_of'](funcs, img, sites[0])[0] == draw,
+          f'{build}: only ui/MapCanvasDraw draws it')
+
+
 def run(exe, h):
     raw = Path(exe).read_bytes()
     sha = hashlib.sha256(raw).hexdigest()
@@ -156,7 +219,10 @@ def run(exe, h):
 
     # 1. resolution, each pattern once, the measured values
     for fname, (feature, measured, _) in mine.items():
-        check(feats.get(feature), f'{build}: {feature} resolves')
+        for f, values in [(feature, measured)] + EXTRA.get(fname, []):
+            check(feats.get(f), f'{build}: {f} resolves')
+            for n, v in values.items():
+                check(val.get(n) == v, f'{build}: the measured {n} = {v:#x} is this exe\'s')
         for name, sym in parts[fname]['symbols'].items():
             for st in sym['find']:
                 lo = hi = None
@@ -165,8 +231,6 @@ def run(exe, h):
                     hi = lo + st['scope']['size'] + 64
                 n = len(hits_of(image, st['pattern'], lo, hi))
                 check(n == 1, f'{build}: {name}\'s pattern matches exactly once{" in its scope" if lo else ""} ({n})')
-        for n, v in measured.items():
-            check(val.get(n) == v, f'{build}: the measured {n} = {v:#x} is this exe\'s')
 
     # 2. canvases
     close, end, psu = rva['ui/PlayHudClose'], rva['ui/UiFrameEnd'], rva['ui/PlayStateUi']
@@ -477,6 +541,8 @@ def run(exe, h):
     check(struct.unpack_from('<f', img, fit)[0] == 2048.0, f'{build}: [map/FitBase] {fit:#x} is 2048.0')
     check(rva['menu/UiFrameCtx'] == struct.unpack_from('<i', img, draw + 0x21)[0] + draw + 0x25,
           f'{build}: MapCanvasDraw\'s frame context global is menu/UiFrameCtx')
+
+    turned_canvases(build, image, img, funcs, h, rva, val)
 
     # 3. pan limits
     upd, merge, ret = rva['ui/MapViewUpdate'], rva['ui/MapViewUpdateMerge'], rva['ui/MapMenuViewUpdateReturn']

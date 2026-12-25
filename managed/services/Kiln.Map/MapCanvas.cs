@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Map canvases (dev.33 lane atlas, Q6): the game's own world map, drawn by the game's own map renderer into a rectangle
-// of the in-game HUD a mod names (a minimap, say), north up. The producer needs no mod draw callback.
+// of the in-game HUD a mod names (a minimap, say), north up or turned to a bearing. The producer needs no mod draw callback.
 // Wraps kiln.map v5 (native/core/abi/services/kiln_map.h; MapCanvasNative). The public contract
 // is docs/kiln/services/map-views-and-pan.md.
 using System.Numerics;
@@ -20,6 +20,13 @@ public static partial class Map
     /// <summary>Why <see cref="CanvasesAvailable"/> is false, in plain words; "" when it is true. Since 0.2.0-dev.33.3.</summary>
     [AnyThread]
     public static string CanvasesUnavailableReason => MapCanvasRuntime.Available(out var why) ? "" : why;
+
+    /// <summary>A map canvas can be turned (<see cref="MapCanvasView.Rotation"/>) on this client and game version
+    /// (capability <c>map.canvas_rotation</c>). False where canvases do not draw at all, with an older kiln-core and on a
+    /// game version where the turn is not measured: there a canvas with a rotation is not drawn
+    /// (<see cref="MapCanvasStatus.RotationUnavailable"/>). Since 1.0.</summary>
+    [AnyThread]
+    public static bool CanvasRotationAvailable => MapCanvasRuntime.RotationAvailable();
 
     /// <summary>Shows a part of the game's world map in a rectangle of the HUD, owned by the calling mod: from the next UI
     /// frame of the in-game HUD on, the game's map renderer draws <see cref="MapCanvasView.World"/> into
@@ -60,7 +67,7 @@ public enum MapCanvasShape
 }
 
 /// <summary>What a map canvas shows and where (<see cref="Map.DrawCanvas"/>, <see cref="MapCanvas.Update"/>). The world
-/// is drawn whole and centred at one scale, north up: the rectangle's shorter side (for the world's shape) fits it, the
+/// is drawn whole and centred at one scale, north up unless <see cref="Rotation"/> turns it: the rectangle's shorter side (for the world's shape) fits it, the
 /// other side shows more world. Since 0.2.0-dev.33.3.</summary>
 /// <param name="World">The world to show, metres (x east, z north; finite, with an area).</param>
 /// <param name="Clip">Where on the HUD: top-left corner and size in the game's UI units (the space the game lays its HUD
@@ -92,6 +99,18 @@ public sealed record MapCanvasView(MapWorldBounds World, UiRect Clip, string Dis
     /// 0.2.0-dev.33.17 (kiln#329).</summary>
     public MapCanvasShape Shape { get; init; }
 
+    /// <summary>The compass bearing at the top of the canvas, in degrees clockwise from north: 0 (the default) is north up,
+    /// 90 puts east at the top. Set it to the player's facing for a minimap that turns with them. The map turns about the
+    /// centre of <see cref="Clip"/>; the rectangle, the scale and the centre of <see cref="World"/> stay, and
+    /// <see cref="ToUi(double, double)"/> and <see cref="VisibleWorld"/> follow. Text and icons you draw stay upright. Any
+    /// finite value (450 is 90). The frame art past the map's edges is not drawn on a turned canvas. Where
+    /// <see cref="Map.CanvasRotationAvailable"/> is false a turned canvas is not drawn. Turning costs a little more than a
+    /// north-up canvas: the game loads the map tiles of the turned view. Since 1.0.</summary>
+    public double Rotation { get; init; }
+
+    // Rotation in [0, 360).
+    internal double Bearing => double.IsFinite(Rotation) ? (Rotation % 360 + 360) % 360 : 0;
+
     /// <summary>UI units per world metre the canvas draws at: the smaller of the rectangle's width over the world's width
     /// and its height over the world's depth (0 for a view that is not valid).</summary>
     public double UnitsPerMetre
@@ -106,7 +125,8 @@ public sealed record MapCanvasView(MapWorldBounds World, UiRect Clip, string Dis
     }
 
     /// <summary>The world the rectangle shows: <see cref="World"/>, widened about its centre on the axis where the
-    /// rectangle is the longer one for it.</summary>
+    /// rectangle is the longer one for it. With a <see cref="Rotation"/> it is the upright box that holds everything the
+    /// turned rectangle shows (so it holds a little more than shows).</summary>
     public MapWorldBounds VisibleWorld
     {
         get
@@ -115,6 +135,12 @@ public sealed record MapCanvasView(MapWorldBounds World, UiRect Clip, string Dis
             if (!(s > 0)) return World;
             double cx = (World.MinX + World.MaxX) / 2, cz = (World.MinZ + World.MaxZ) / 2;
             double hx = Clip.Width / s / 2, hz = Clip.Height / s / 2;
+            if (Bearing != 0)
+            {
+                var a = Bearing * Math.PI / 180;
+                double c = Math.Abs(Math.Cos(a)), n = Math.Abs(Math.Sin(a));
+                (hx, hz) = (c * hx + n * hz, n * hx + c * hz);
+            }
             return new MapWorldBounds(cx - hx, cz - hz, cx + hx, cz + hz);
         }
     }
@@ -128,7 +154,13 @@ public sealed record MapCanvasView(MapWorldBounds World, UiRect Clip, string Dis
     {
         var s = UnitsPerMetre;
         double cx = (World.MinX + World.MaxX) / 2, cz = (World.MinZ + World.MaxZ) / 2;
-        return new Vector2((float)(Clip.X + Clip.Width / 2 + (x - cx) * s), (float)(Clip.Y + Clip.Height / 2 + (cz - z) * s));
+        double dx = (x - cx) * s, dy = (cz - z) * s;
+        if (Bearing != 0)
+        {
+            var a = -Bearing * Math.PI / 180;
+            (dx, dy) = (dx * Math.Cos(a) - dy * Math.Sin(a), dx * Math.Sin(a) + dy * Math.Cos(a));
+        }
+        return new Vector2((float)(Clip.X + Clip.Width / 2 + dx), (float)(Clip.Y + Clip.Height / 2 + dy));
     }
 
     /// <summary>Where a world position shows on the HUD, in UI units (its height is ignored).</summary>
@@ -165,6 +197,9 @@ public enum MapCanvasStatus
     /// <summary>The frame's draw limit: the game can clip only so much in one frame, all mods' canvases share that, and
     /// this one does not fit whole. Ask for less (a rectangle costs far less than a round canvas) or show fewer.</summary>
     DrawLimit = 10,
+    /// <summary>The canvas has a <see cref="MapCanvasView.Rotation"/> and this game version cannot turn a canvas: set the
+    /// rotation to 0 to show it north up. <see cref="Map.CanvasRotationAvailable"/> says it beforehand. Since 1.0.</summary>
+    RotationUnavailable = 11,
     /// <summary>The canvas was never made: canvases could not draw when <see cref="Map.DrawCanvas"/> was called (a dedicated
     /// server, an older kiln-core, a game version Kiln has not measured, a refusal). It never draws; make a new one once
     /// <see cref="Map.CanvasesAvailable"/> is true.</summary>
