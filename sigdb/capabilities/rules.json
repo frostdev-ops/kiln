@@ -1273,6 +1273,108 @@
       ],
       "note": "Installed lazily on the tick thread once a rule set asks for GlideSteer (steer.cpp tick()). Also on the write path, captured inside sigdb patterns (not declared keys, so not listed in via): rules/CurrentEntityId, rules/GlideSteerEntityId."
     },
+    "rules.glide_turn": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.rules",
+      "class": 3,
+      "confidence": "checked",
+      "inputs": {
+        "capabilities": [
+          "kiln.rules"
+        ],
+        "symbols": [
+          "rules/GlideSteerInput"
+        ],
+        "constants": [
+          "rules/rot.ctx",
+          "rules/rot.player_input"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "rules/GlideTurnStep",
+          "mode": "steer",
+          "at": "native/services/rules/glide_input.cpp:207"
+        }
+      ],
+      "writes": [
+        {
+          "what": "actor_rotation's held yaw step (xmm7) multiplied by the player's GlideSteer.TurnFactor (the shared glider item is not written)",
+          "via": [
+            "rules/GlideTurnStep"
+          ],
+          "constants": [
+            "rules/rot.ctx",
+            "rules/rot.player_input"
+          ],
+          "at": "native/services/rules/glide_input.cpp:102"
+        }
+      ],
+      "api": [
+        "PlayerRules.GlideSteer"
+      ],
+      "evidence": [
+        "sigdb/symbols/server.d/rules-glide-input.json:1",
+        "native/services/rules/glide_input.cpp:91-108",
+        "native/services/rules/glide_input.cpp:153-182"
+      ],
+      "note": "Installed lazily on the tick thread while a rule set steers with a TurnFactor other than 1 and taken out again when none does (glide_input.cpp tick())."
+    },
+    "rules.glide_dive": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.rules",
+      "class": 3,
+      "confidence": "checked",
+      "inputs": {
+        "capabilities": [
+          "kiln.rules"
+        ],
+        "symbols": [
+          "players/ControlLocomotionSystem"
+        ],
+        "constants": [
+          "rules/glide_dive.motion",
+          "rules/motion.glide_dive_ready"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "rules/GlideDiveArm",
+          "mode": "steer",
+          "at": "native/services/rules/glide_input.cpp:207"
+        }
+      ],
+      "writes": [
+        {
+          "what": "DynamicLocomotion's 'forward may dive' byte set for a gliding player with GlideSteer.DiveOnHeldForward, as the game sets it when the stick is let go",
+          "via": [
+            "rules/GlideDiveArm"
+          ],
+          "constants": [
+            "rules/glide_dive.motion",
+            "rules/motion.glide_dive_ready"
+          ],
+          "at": "native/services/rules/glide_input.cpp:117"
+        }
+      ],
+      "api": [
+        "PlayerRules.GlideSteer"
+      ],
+      "evidence": [
+        "sigdb/symbols/server.d/rules-glide-input.json:1",
+        "native/services/rules/glide_input.cpp:111-121",
+        "native/services/rules/glide_input.cpp:153-182"
+      ],
+      "note": "Installed lazily on the tick thread while a rule set steers with DiveOnHeldForward and taken out again when none does (glide_input.cpp tick())."
+    },
     "rules.glide_stick": {
       "kind": "sigdb-feature",
       "sides": [

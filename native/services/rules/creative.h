@@ -33,6 +33,8 @@ bool any_fall_speed();
 bool any_air();  // some snapshot carries AIR_JUMPS or an air_jump_speed now
 bool any_updraft();  // some snapshot carries UPDRAFTS now
 bool any_landing_roll();  // some snapshot carries NO_LANDING_ROLL now
+bool any_glide_turn();    // some snapshot steers the glider with a turn factor other than 1 now
+bool any_glide_dive();    // some snapshot steers the glider with GLIDE_DIVE_ON_HELD now
 uint32_t program_entity(void* program_ctx);  // a program's current entity (0: none)
 // The glider's gravity tap is armed (rules.cpp sync_rule_hooks): FallSpeed's top speed waits for its falling gravity.
 bool fall_gravity_armed();
@@ -217,6 +219,23 @@ bool placed();
 uint64_t rolls();  // rolls left out by a rule
 uint64_t faults();
 }  // namespace kiln_rules_roll
+
+namespace kiln_rules_glide_input {
+// GlideSteer's turn factor and dive on a held forward stick (glide_input.cpp; features rules.glide_turn, rules.glide_dive;
+// docs/re/rules.md 7.7). One mid hook each. Boot: resolves and checks, places nothing. Returns the
+// KILN_RULES_HOOK2_GLIDE_TURN and _DIVE bits of what is available; `off` says why not.
+uint32_t install(const KilnApi* api, KilnOwner owner, std::string& off);
+void world_started();  // the first world started (on_world)
+// On the tick thread: each hook is in while, after the first world, some snapshot asks for it. 1: placed or taken out
+// now; -1: placing failed now (lost() says which bits are gone).
+int tick();
+uint32_t lost();  // KILN_RULES_HOOK2_GLIDE_* bits whose hook could not be placed
+bool turn_placed();
+bool dive_placed();
+uint64_t turns();  // yaw steps a rule's turn factor changed
+uint64_t dives();  // glides whose held forward stick a rule let dive
+uint64_t faults();
+}  // namespace kiln_rules_glide_input
 
 namespace kiln_rules_landing {
 // The landing read (landing.cpp; feature rules.landing; since 0.2.0-dev.32.17): resolves the sigdb half at boot (`off`

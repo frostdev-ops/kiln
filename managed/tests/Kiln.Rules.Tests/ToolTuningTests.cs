@@ -102,7 +102,7 @@ public sealed class ToolTuningTests
     [Fact]
     public void TheNativePartAppendsTheRadiiAndTheFlag()
     {
-        Assert.Equal(128, Marshal.SizeOf<RulesNative.Player>());  // 0.2.0-dev.33.23 appended the flight's vertical speeds, 1.0 the air jumps and updrafts
+        Assert.Equal(136, Marshal.SizeOf<RulesNative.Player>());  // 0.2.0-dev.33.23 appended the flight's vertical speeds, 1.0 the air jumps and updrafts
         Assert.Equal(76, (int)Marshal.OffsetOf<RulesNative.Player>(nameof(RulesNative.Player.DigRadius)));
         Assert.Equal(88, (int)Marshal.OffsetOf<RulesNative.Player>(nameof(RulesNative.Player.DecayRadius)));
         Assert.Equal(288, Marshal.SizeOf<RulesNative.Status>());

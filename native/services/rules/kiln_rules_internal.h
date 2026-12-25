@@ -85,7 +85,9 @@ enum {
     KILN_RULES_CLIENT_UPDRAFTS = 1u << 9,      /* CanPredictUpdrafts */
     KILN_RULES_CLIENT_LANDING_ROLL = 1u << 10, /* CanPredictLandingRoll */
     KILN_RULES_CLIENT_GLIDE_SHAPE = 1u << 11,  /* CanPredictGlideShape */
-    KILN_RULES_CLIENT_ALL = 0xF7Fu             /* all client prediction bits, without NOCLIP_HOLD */
+    KILN_RULES_CLIENT_GLIDE_TURN = 1u << 12,   /* CanPredictGlideTurn */
+    KILN_RULES_CLIENT_GLIDE_DIVE = 1u << 13,   /* CanPredictGlideDive */
+    KILN_RULES_CLIENT_ALL = 0x3F7Fu            /* all client prediction bits, without NOCLIP_HOLD */
 };
 
 /* Extra policy flags in KilnRulesPolicyNative.allow_extra. */
@@ -138,7 +140,7 @@ typedef struct KilnRulesPolicyNative {
 
 /* External (Native + Gate) contribution for one entity, read by Kiln.Rules during Combine(). */
 typedef struct KilnRulesExternal {
-    uint32_t size;              /* sizeof(KilnRulesExternal) (152) */
+    uint32_t size;              /* sizeof(KilnRulesExternal) (160) */
     uint32_t present_flags;     /* KILN_RULES_* bits (among the 20 bool rules) present in Native or Gate */
     uint32_t flag_values;       /* effective external values for bits in present_flags */
     uint32_t gate_bool_mask;    /* subset of present_flags coming from the Gate layer (can override managed true to false) */
@@ -202,7 +204,7 @@ typedef struct KilnRulesInternalApi {
 static_assert(sizeof(KilnRulesPolicyNative) == 40 && offsetof(KilnRulesPolicyNative, min_build_cost) == 8 &&
                   offsetof(KilnRulesPolicyNative, allow_extra) == 32,
               "KilnRulesPolicyNative v1 (Kiln-internal)");
-static_assert(sizeof(KilnRulesExternal) == 152 && offsetof(KilnRulesExternal, values) == 24,
+static_assert(sizeof(KilnRulesExternal) == 160 && offsetof(KilnRulesExternal, values) == 24,
               "KilnRulesExternal v1 (Kiln-internal)");
 static_assert(sizeof(KilnRulesGateLayer) == 48 && offsetof(KilnRulesGateLayer, floats) == 20 &&
                   offsetof(KilnRulesGateLayer, saved_float_below) == 32 &&

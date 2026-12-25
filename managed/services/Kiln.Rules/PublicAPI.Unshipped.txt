@@ -31,3 +31,11 @@ Kiln.GlideBoostRule.DiveMaxSpeed.get -> double
 Kiln.GlideBoostRule.DiveMaxSpeed.init -> void
 Kiln.GlideSteerRule.PullUpFactor.get -> double
 Kiln.GlideSteerRule.PullUpFactor.init -> void
+Kiln.GlideSteerRule.TurnFactor.get -> double?
+Kiln.GlideSteerRule.TurnFactor.init -> void
+Kiln.GlideSteerRule.DiveOnHeldForward.get -> bool
+Kiln.GlideSteerRule.DiveOnHeldForward.init -> void
+Kiln.RulesStatus.GlideTurn.get -> bool
+Kiln.RulesStatus.GlideTurn.init -> void
+Kiln.RulesStatus.GlideDive.get -> bool
+Kiln.RulesStatus.GlideDive.init -> void
