@@ -121,6 +121,7 @@ internal static class ServiceNames
         "kiln.skills.client",
         "kiln.spawn",
         "kiln.special_ability",
+        "kiln.start_guard",
         "kiln.stationmenus",
         "kiln.stations",
         "kiln.stations.client",

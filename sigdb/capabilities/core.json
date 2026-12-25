@@ -2442,6 +2442,22 @@
       "confidence": "checked",
       "note": "the core's row of a kiln/services DLL it refused Kiln-internal tables: a load status"
     },
+    "kiln.start_guard": {
+      "kind": "service",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.start_guard",
+      "class": 1,
+      "game": false,
+      "evidence": [
+        "native/core/abi/services/kiln_start_guard.h:1-22",
+        "native/core/src/start_guard.cpp:99-157"
+      ],
+      "confidence": "checked",
+      "note": "the crash guard: which mod's start is running, and the mods skipped because a start never returned; Kiln's own files under state/start-guard, touches no game memory, code or hook"
+    },
     "kiln.stationmenus": {
       "kind": "service",
       "sides": [
