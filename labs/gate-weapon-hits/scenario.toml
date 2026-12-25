@@ -3,6 +3,7 @@ id      = "gate-weapon-hits"
 about   = "A blow with each kind of weapon, and a blow against a guard, lands while a mod listens to hits, as it does without one"
 level   = "server"
 gate    = true
+smoke   = true
 touches = ["managed/services/Kiln.Combat/**", "native/services/combat/**", "mods/tests/lab-agent/**", "mods/tests/hit-listener/**"]
 limit_s = 300
 

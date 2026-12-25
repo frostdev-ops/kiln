@@ -113,7 +113,8 @@ class Lab:
         self.tails, self.names, self.stop_asked = {}, {}, lambda: False
         self.told, self.agent_spoke = set(), 0  # what this start's logs have said; how many events the agent wrote
         self.agent_last = None  # how many it says it wrote
-        self.doing = "the server came up"
+        self.doing, self.repo = "the server came up", None
+        self.aside = None  # what else is looked after while something is waited for
         record.players = list(self.players)
 
     # ---- one server start ----
@@ -212,6 +213,8 @@ class Lab:
         else:
             time.sleep(seconds)
         self.read()
+        if self.aside:
+            self.aside()
         self.heed()
         self.there()
         if self.end is not None and time.monotonic() > self.end:

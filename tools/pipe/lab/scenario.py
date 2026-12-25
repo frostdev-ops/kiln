@@ -28,6 +28,7 @@ MOST_S = 1800
 
 # field -> (type, must be there)
 TOP = {"schema": (int, True), "id": (str, True), "about": (str, True), "level": (str, True), "touches": (list, True), "gate": (bool, False),
+       "smoke": (bool, False),
        "limit_s": ((int, float), True), "needs": (list, False), "faults": (str, False), "server": (dict, True), "player": (list, False),
        "step": (list, True), "fact": (list, True), "control": (list, False)}
 SERVER = {"new": (bool, False), "world": (str, False), "save": (str, False), "mods": (list, True), "rows": (list, False), "config": (dict, False),
@@ -62,6 +63,7 @@ class Scenario:
     level: str = "server"
     touches: list = field(default_factory=list)
     gate: bool = False
+    smoke: bool = False    # it belongs to the few that say on a new build of the game what still works
     limit_s: float = 60
     needs: list = field(default_factory=list)
     faults: str = ""       # why faults are expected here; "" = none are
@@ -83,6 +85,11 @@ class Scenario:
         return path if path.is_file() else None
 
     @property
+    def driver(self):
+        """Whether an old driver plays it (driver.py)."""
+        return any(st["do"] == "old_driver" for st in self.steps)
+
+    @property
     def files(self):
         """Its folder files/, whose files go into the server's folder as they lie there, or None."""
         path = self.folder / "files"
@@ -99,6 +106,16 @@ class Scenario:
         if self.script:
             asked |= set(re.findall(r"""kiln\s*=\s*["'](\w+)["']""", self.script.read_text(encoding="utf-8")))
         return [k for k in KILNS if k in asked]
+
+    @property
+    def hands_over(self):
+        """Whether a start opens a world that another Kiln wrote. What a script starts counts as one that does."""
+        now, fields = self.kiln, [st["fields"] for st in self.steps if st["do"] == "restart"]
+        for f in fields:
+            was, now = now, f.get("kiln", now)
+            if now != was and not f.get("new"):
+                return True
+        return len(self.kilns) > len({self.kiln, *(f["kiln"] for f in fields if "kiln" in f)})
 
 
 class Places:
@@ -171,7 +188,7 @@ class Reader:
             self.wrong(f"schema is {data.get('schema')!r}, this lab knows {SCHEMA}", key="schema")
             return None
         top = self.fields(data, TOP)
-        s = Scenario(self.folder, **{k: top[k] for k in ("id", "about", "level", "touches", "gate", "limit_s", "needs", "faults") if k in top})
+        s = Scenario(self.folder, **{k: top[k] for k in ("id", "about", "level", "touches", "gate", "smoke", "limit_s", "needs", "faults") if k in top})
         if s.level not in LEVELS:
             self.wrong(f"level {s.level!r}: it is one of {', '.join(LEVELS)}", key="level")
         elif LEVELS[s.level]:
@@ -439,6 +456,12 @@ class Checker:
                 self.waited(st, st["fields"])
             if do == "pause":
                 self.step_wrong(st, f"it waits {st['fields'].get('seconds', '?')} s without an event, because: {st['fields'].get('why', '?')}", level="note")
+            if do == "old_driver":
+                self.step_wrong(st, f"it runs a program of its own, {' '.join(map(str, st['fields'].get('run') or ['?']))[:80]}: what an old driver is for. A new lab has steps", level="note")
+                if self.s.players:
+                    self.step_wrong(st, "a driver brings its own players: leave out [[player]]", "do")
+                if other := next((x["do"] for x in self.s.steps if x["do"] != "old_driver"), None):
+                    self.step_wrong(st, f"nobody knows whether a server runs when a driver is done, and the step {other} needs one: old_driver is the only verb of its scenario", "do")
             there = [*self.s.mods, *self.s.also, *(["files"] if self.s.files else [])]
             if do == "restart" and (none := [m for m in st["fields"].get("without") or [] if isinstance(m, str) and m not in there]):
                 self.step_wrong(st, f"without {none[0]!r}: it is no mod of [server] mods and none of its files" + like(none[0], there), "without")
@@ -517,7 +540,7 @@ class Checker:
         if t == "thing":
             return self.thing(v, st)
         ok = {"number": number, "whole": number and isinstance(v, int) and v >= 1, "seconds": number and 0 < v <= MOST_S, "start": number and isinstance(v, int), "yes": isinstance(v, bool), "axis": number and -1 <= v <= 1,
-              "mods": isinstance(v, list) and all(isinstance(x, str) for x in v), "values": isinstance(v, dict) and v, "files": isinstance(v, dict)}
+              "mods": isinstance(v, list) and all(isinstance(x, str) for x in v), "words": isinstance(v, list) and v and all(isinstance(x, str) and x for x in v), "values": isinstance(v, dict) and v, "files": isinstance(v, dict)}
         if not ok.get(t, isinstance(v, str) and bool(v)):
             return "must be " + verbs.TYPES[t]
         if t == "item" and v not in self.known.items:
@@ -607,6 +630,10 @@ class Checker:
                     self.r.wrong(f"[[{table}]] {n}: {why}", table, n, "expect")
         if self.s.gate and not self.s.controls:
             self.r.wrong("it guards a release and has no [[control]]: nothing would show that its facts mean anything", key="gate")
+
+        if self.s.smoke and (self.s.kilns != ["this"] or self.s.also):
+            self.r.wrong("smoke = true: that set runs on any machine and any build of the game, so without the last release and without files that somebody has "
+                         "to bring", key="smoke")
 
     # ---- the rest ----
     def touches(self):
@@ -838,6 +865,27 @@ def questions(folder, repo):
         checker.script()
         checker.asked()
     return s, [p for p in reader.found if p.level == "wrong"]
+
+
+def _afterwards(scenario, known, made):
+    """A Checker for what is asked of a server that has played the scenario's steps. made: the names that are there."""
+    c = Checker(Reader(scenario.folder, known.repo), scenario, known)
+    c.script()
+    c.made, c.r.found, c.starts = dict(made), [], None
+    return c
+
+
+def check_step(scenario, known, step, made):
+    """[Problem] of one more step (`pipe lab ask`)."""
+    c, templates = _afterwards(scenario, known, made), {}
+    c.step(step, templates)
+    c.templates(templates)
+    return c.r.found
+
+
+def check_question(scenario, known, text, made):
+    """Why an expression is wrong, or None."""
+    return _afterwards(scenario, known, made).expression(text) if text else None
 
 
 def load(folder, repo, known=None):

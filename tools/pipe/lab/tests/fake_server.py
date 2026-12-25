@@ -24,6 +24,9 @@ and stops it exactly as it does the real one. How it misbehaves stands in kiln/c
     in_the_way    true: a swing's hits land on something else
     builds        {"this": {...}, "last": {...}}: what goes wrong only in that Kiln; `build` in its fake-build.json says which one it is
     idle          Kiln does nothing, for this reason              unverified    true: Kiln does not know this build of the game
+    no_reload     why a mod is not loaded again (kiln/control)
+    api           "0.2": it loads only mods whose manifest names this mod API, or none
+    hostless      true: nobody loads mods, and the log has no line about them
     errors        [text]: error lines of a start
     chokes_on     a file: when it is there, a mod fails
     keeper        what goes wrong with the lab mod gate-keeper: fake_keeper.py
@@ -145,18 +148,24 @@ class Server:
             os.chmod(f, 0o644)
             with open(f, "r+b") as x:
                 x.write(b"X")
-        good = [m for m in self.mods if m != self.how.get("without_mod")]
+        def loads(m):
+            return m != self.how.get("without_mod") and load(f"kiln/mods/{m}/kiln.mod.json", {}).get("apiVersion", self.how.get("api")) == self.how.get("api")
+        good = [m for m in self.mods if loads(m)]
         for m in set(self.mods) - set(good):
             self.say("host", f"{m}: entry assembly could not be loaded: it asks for a member that is not there", "E")
         rows = ["kiln.labbot", "combat.hits", "labbot.join", "spawn.create", "items.equip", "saves.player_storage", "saves.request", *(f"stand.in_{n:03}" for n in range(120))]
         (HERE / "kiln/state/capabilities.json").write_text(json.dumps(dict(format=1, capabilities=[
             dict(name=r, state="unavailable" if r == self.how.get("row_off") else "available", reasonText="switched off" if r == self.how.get("row_off") else "") for r in rows])))
         order, failed = self.how.get("order", ", ".join(good) or "-"), len(self.mods) - len(good) + bool((f := self.how.get("chokes_on")) and Path(f).exists())
-        self.say("host", f"mods: {len(good)} loaded, {failed} failed, 0 skipped" + (f"; load order: {order}" if order else ""))
+        if self.how.get("hostless"):
+            good = []
+        else:
+            self.say("host", f"mods: {len(good)} loaded, {failed} failed, 0 skipped" + (f"; load order: {order}" if order else ""))
         self.tell("mods.done", loaded=len(good), failed=failed, skipped=0)
         if not self.how.get("idle"):
             self.say("kiln", "boot complete; handing control to the game")
         self.say("service:kiln-saves.dll", f"saves: world loaded: slot 0x0001 (world0.ksd), {self.world['id']}, revision {self.world['revision']}")
+        self.say("kiln", "quests: world progress: 33 boss placements (13 with a kill record) from 12454 templates and 1601 chunks in 9.98 s (views)")
         if self.how.get("port_taken"):
             self.say("service:kiln-net.dll", "net: lab transport: the port is taken", "E")
         elif self.port and {"lab-agent", "labbot-test"} & set(good):
@@ -181,9 +190,22 @@ class Server:
         if "loaders-probe" in good:
             fake_loaders.runs(self)
         for m in good:
-            f = HERE / "kiln/mods" / m / "says.txt"
-            for line in f.read_text().splitlines() if f.exists() else ():
-                self.say(f"mod:{m}", line.replace("NOTE", json.dumps(dict(note=self.world["note"], task=load("kiln/data/task.json", None)))))
+            self.says(m)
+
+    def says(self, m):
+        f = HERE / "kiln/mods" / m / "says.txt"
+        for line in f.read_text().splitlines() if f.exists() else ():
+            self.say(f"mod:{m}", line.replace("NOTE", json.dumps(dict(note=self.world["note"], task=load("kiln/data/task.json", None)))))
+
+    def control(self):
+        """Kiln's control folder: reload <mod>."""
+        for f in sorted((HERE / "kiln/control").glob("*.cmd")):
+            word, mod = f.read_text().split()
+            f.unlink()
+            why = self.how.get("no_reload")
+            if word == "reload" and not why:
+                self.says(mod)
+            f.with_suffix(".result.json").write_text(json.dumps(dict(command=f"{word} {mod}", ok=not why, message=why or f"reloaded {mod}")))
 
     def save(self, stop=False):
         self.world["revision"] += 1
@@ -207,13 +229,15 @@ class Server:
             for x in [x for x in self.later if x[0] <= now]:
                 self.later.remove(x)
                 x[1]()
+            self.control()
             try:
                 data, addr = self.sock.recvfrom(70000) if self.sock.getsockname()[1] else (time.sleep(0.01), None)
             except (TimeoutError, InterruptedError):
                 continue
             if data and data[:2] == nt.MAGIC:
                 self.frame(data, addr)
-        self.save(stop=True)
+        if self.how.get("loaders") != "unsaved":
+            self.save(stop=True)
         self.play("[app] Trigger gameflow shutdown, exit: Ctrl_C")
         sys.exit(self.how.get("exit", 0))
 

@@ -199,15 +199,16 @@ class Fresh(world.Running):
         self.assertEqual(len([x for x in self.said() if "app_update" in x]), 2)
 
     def test_what_nobody_uses_goes_and_what_is_used_stays(self):
+        """The builds of the game go by a rule of their own (test_game.py)."""
         self.pipe("ready")
         have = parts.Parts(self.store)
-        have.add("game", "by-hand", self.tmp / "made/wine")
+        have.add("wine", "by-hand", self.tmp / "made/wine")
         for p in have.all():
             os.utime(p.home / "SEEN.json", (1, 1))
         have.tidy([have.get("wine", "GE-9"), have.get("runtime", "r1")])
-        self.assertEqual(self.have(), ["game/by-hand", "wine/GE-9"])
+        self.assertEqual(self.have(), ["game/2000", "wine/GE-9", "wine/by-hand"])
         have.tidy()  # it was used just now
-        self.assertEqual(self.have(), ["game/by-hand", "wine/GE-9"])
+        self.assertEqual(self.have(), ["game/2000", "wine/GE-9", "wine/by-hand"])
 
     def test_a_stop_ends_what_it_does(self):
         world.put(self.tmp / "steamcmd", "#!/bin/sh\nexec sleep 60\n", 0o755)
@@ -218,7 +219,7 @@ class Fresh(world.Running):
         self.assertLess(time.monotonic() - began, 10)
         with mock.patch.object(ready, "STEAM_S", 0.3), self.assertRaises(Machine) as e:
             ready.Maker(self.repo, parts.Parts(self.store), lambda text: None).game()
-        self.assertIn("did not come to an end within 0.3 s", str(e.exception))
+        self.assertIn("steamcmd took longer than 0.3 s", str(e.exception))
 
 
 if __name__ == "__main__":

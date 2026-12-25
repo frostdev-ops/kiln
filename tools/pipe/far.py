@@ -150,7 +150,7 @@ class Far:
                     if m.get("from"):
                         self._heard(m)
                     elif "stop" in m:
-                        self.engine.halt_now()
+                        self.engine.halt_now("its door said stop")
                     elif "accept" in m:
                         self.engine.run.learn(m["accept"])
                 except Exception as e:  # noqa: BLE001 - a bad message must end neither the only listener nor the messages after it

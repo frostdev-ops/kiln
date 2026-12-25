@@ -112,6 +112,31 @@ def accepts(tree):
     return release.parse_data(tree.read(release.data_path(version)).decode("utf-8", "replace"), version)["accept"] if version else []
 
 
+def runs_in(places):
+    """[(run, whether a door brought it)]. places: the folder of this machine's own runs, then those where a door keeps the runs of other machines"""
+    return [(r, i > 0) for i, place in enumerate(places) for r in runs_.Runs(place).all()]
+
+
+def refused(plan, brought):
+    """Why a run that a door brought does not count for a release, or "". Its journal is what another machine says; `door` in plan.json is what the door says."""
+    door = plan.get("door")
+    if door is None:
+        return "its door says nothing about it: whether it was a run for a release, and how it ended" if brought else ""
+    if door.get("trust") != "release":
+        return "it was no run for a release, so it may have used what any other run left in the shared store"
+    if door.get("exit") != 0:
+        return "its door " + ("has not ended it" if door.get("exit") is None else f"ended it with {door['exit']}")
+    return ""
+
+
+def excused(run, steps):
+    """[{"step", "verdict", "reason", "by"}]: what was red or unsure in a run that ended green all the same: a person accepted it, the release's data file, or
+    the quarantine. steps: those of report.state"""
+    said = {(e["step"], e["key"]): e for e in run.events() if e["ev"] == "accept"}   # the door brings the journal, not accept.jsonl
+    red = [(s, s.get("accepted") or said.get((s["step"], s["key"])) or {"reason": "", "by": ""}) for s in steps if s["state"] == "ended" and s["verdict"] != "PASS"]
+    return [{"step": s["step"], "verdict": s["verdict"], "reason": by["reason"], "by": by["by"]} for s, by in red]
+
+
 def find(l, built, store, places, scratch):
     """The newest whole green run of each of WHOLE on exactly the files of the release folder: [{"run", "target", "commit", "steps": [rows]}],
     one alone when one run has it all. Raises, with what the runs that came nearest lack. places: the folders with runs, of this machine and
@@ -132,12 +157,14 @@ def find(l, built, store, places, scratch):
             seen[commit] = tree, graphs.load(tree, {"release": folder}), release.build_values(data) if data["build"] else None, accepts(tree)
         return seen[commit]
 
-    def lacks(run, p, target, now):
+    def lacks(run, brought, p, target, now):
         """Why this run does not count, or "" and its rows. now: the steps that target has in this checkout"""
         names = {s["step"] for s in p["steps"]}
         left_out = sorted(now - names)
         if left_out:
             return f"it left out {left_out[0]}{f' and {len(left_out) - 1} more' if left_out[1:] else ''}", None
+        if refused(p, brought):
+            return refused(p, brought), None
         if p["dirty"]:
             return "it looked at a checkout with changes that are in no commit", None
         answer = report.state(run)["answer"]
@@ -178,12 +205,12 @@ def find(l, built, store, places, scratch):
     def newest(target):
         """(its newest whole green run or None, what the others lack)"""
         now, near = {s.name for s in l.graph.wanted(target)}, []
-        for run in [r for place in places for r in runs_.Runs(place).all()]:
+        for run, brought in runs_in(places):
             try:
                 p = run.plan()
                 if not now & {s["step"] for s in p["steps"]}:
                     continue
-                why, found = lacks(run, p, target, now)
+                why, found = lacks(run, brought, p, target, now)
             except PipeError as e:
                 why, found = str(e).splitlines()[0], None
             if found:
@@ -207,8 +234,8 @@ def find(l, built, store, places, scratch):
 
 def before_freeze(l, built, version, places):
     """The newest whole green runs of the two checks that a release asks for before its commit is frozen: `pipe check --full`, and `pipe check --base` the
-    release before, which brings what is too long for every full check and was touched since then. -> (their rows for the receipt, what nobody knows of).
-    They run on other machines, whose runs only come here if somebody brings them: what is missing is said, and stops nothing."""
+    release before, which brings what is too long for every full check and was touched since then. -> (their rows for the receipt, {command nobody knows a green run of:
+    what the newest runs of it lack}). They run on other machines: their runs are in the folders that the private file names."""
     def git(*args):
         return subprocess.run(["git", "-C", l.tree.repo, *args], capture_output=True, text=True, env=l.tree.env)
 
@@ -220,16 +247,45 @@ def before_freeze(l, built, version, places):
     asked = {"check:full": "pipe check --full"}
     if last:
         asked["check:changed"] = f"pipe check --base {tags[last]}"
-    out, runs = {}, [r for place in places for r in runs_.Runs(place).all()]
-    for run in runs:
+
+    def data(commit):
+        """The [[accept]] tables that a commit has for this release."""
+        r = git("show", f"{commit}:{release.data_path(version)}")
+        return release.parse_data(r.stdout, version)["accept"] if r.returncode == 0 else []
+
+    def lacks(run, brought, p, answer, red):
+        if p["dirty"]:
+            return "it looked at a checkout with changes that are in no commit"
+        if answer not in ("PASS", "ACCEPTED"):
+            return f"its answer is {answer}"
+        if not (within(built, p["commit"]) and within(p["commit"], l.tree.commit)):
+            return f"its commit {p['commit'][:12]} is not one between the build ({built[:12]}) and this checkout"
+        if p["target"] == "check:changed" and not (p.get("base") and all(within(b, tags[last]) for b in p["base"])):
+            return f"it compared with something younger than {tags[last]}"
+        if refused(p, brought):
+            return refused(p, brought)
+        if not p.get("door") and p.get("trust") != "release":
+            return "it was no run for a release, so it may have used what any run on this machine left in its store (PIPE_TRUST=release, as the door sets it)"
+        for x in red:
+            if not x["reason"]:
+                return f"{x['step']} was {x['verdict']}, and nothing says who accepted that"
+            if x["by"] == release.BY_DATA and any(a["check"] == x["step"] and a not in data(l.tree.commit) for a in data(p["commit"])):
+                return f"{x['step']} was accepted there by an [[accept]] that this checkout's data file has no more"
+        return ""
+
+    out, near = {}, {}
+    for run, brought in runs_in(places):
         with contextlib.suppress(PipeError):
             p = run.plan()
             what = p["target"]
-            if what not in asked or what in out or p["dirty"] or report.state(run)["answer"] not in ("PASS", "ACCEPTED"):
+            if what not in asked or what in out:
                 continue
-            if not (within(built, p["commit"]) and within(p["commit"], l.tree.commit)):
-                continue
-            if what == "check:changed" and not (p.get("base") and all(within(b, tags[last]) for b in p["base"])):
-                continue   # compared with something younger than the release before
-            out[what] = {"run": run.name, "asked": asked[what], "commit": p["commit"], "base": p.get("base", []), "steps": len(p["steps"])}
-    return list(out.values()), [command for what, command in asked.items() if what not in out]
+            state = report.state(run)
+            red = excused(run, state["steps"])
+            why = lacks(run, brought, p, state["answer"], red)
+            if why:
+                near.setdefault(what, []).append(f"{run.name}: {why}")
+            else:
+                out[what] = {"run": run.name, "asked": asked[what], "commit": p["commit"], "base": p.get("base", []), "steps": len(p["steps"]),
+                             "excused": [{k: x[k] for k in ("step", "verdict", "reason")} for x in red]}
+    return list(out.values()), {command: near.get(what, []) for what, command in asked.items() if what not in out}

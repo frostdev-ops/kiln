@@ -115,6 +115,7 @@ why     = "our published mods, laid out as an owner puts them into a server"
 [check.gate-ready]
 run      = "pipeline/run/gate-lab.sh ready"
 src      = ["tools/pipe/pipe", "tools/pipe/*.py", "tools/pipe/lab/**", "tools/labbot/labbot.py", "tools/nettest/nettest.py", "docker/server/Dockerfile", "sigdb/builds/server/**"]
+deps     = ["fetch-last-source"]
 kind     = "lab"
 ram_gb   = 2
 limit_s  = 1800   # a fresh machine gets the game's server from Steam, some 8 GB
@@ -133,7 +134,7 @@ src      = ["pipeline/run/dotnet-env.sh", "pipeline/run/unpack.py", "tools/pipe/
             "tools/nettest/nettest.py", "labs/**", "native/**", "managed/**", "sigdb/**", "mods/**", "docs/**", "crates/**", "gpl/**", "schema/**", "docker/server/Dockerfile", "*",
             "!.git*", "agent/skills/kiln-modding/references/versions.md", "tools/typegen/**", "runtime/locales/en.json", "launcher/src/editor/data/skills.json",
             "launcher/src/data/vendor-components.json", "launcher/src/assets/mod-icons/default-*", "launcher/src-tauri/icons/128x128.png"]
-deps     = ["fetch-check-nuget"]
+deps     = ["fetch-check-nuget", "fetch-last-source"]
 kind     = "lab"
 needs    = ["dotnet"]
 cores    = 8
@@ -154,7 +155,7 @@ src      = ["tools/pipe/pipe", "tools/pipe/*.py", "tools/pipe/lab/**", "tools/la
             "tools/nettest/nettest.py", "labs/**", "native/**", "managed/**", "sigdb/**", "mods/**", "docs/**", "crates/**", "gpl/**", "schema/**", "docker/server/Dockerfile", "*",
             "!.git*", "agent/skills/kiln-modding/references/versions.md", "tools/typegen/**", "runtime/locales/en.json", "launcher/src/editor/data/skills.json",
             "launcher/src/data/vendor-components.json", "launcher/src/assets/mod-icons/default-*", "launcher/src-tauri/icons/128x128.png"]
-deps     = ["gate-kiln", "gate-kiln-last", "gate-labbot", "gate-labbot-last", "gate-own-mods", "gate-ready", "gate-lab-mods"]
+deps     = ["gate-kiln", "gate-kiln-last", "gate-labbot", "gate-labbot-last", "gate-own-mods", "gate-ready", "gate-lab-mods", "fetch-last-source"]
 kind     = "lab"
 out      = ["lab/**"]
 cores    = 2

@@ -421,6 +421,7 @@ class Engine:
         self.after = after or (lambda step, verdict: None)  # told how every step of this engine ended
         self.excuse = excuse or (lambda result, findings: None)  # FAIL or UNSURE -> {"reason", "by"} if somebody accepted it before
         self.stop = threading.Event()   # somebody stopped the run
+        self.stopped_by = ""
         self.cut = threading.Event()    # ends the steps that run: stop, or a red gate
         self.ended = queue.Queue()
         self.tasks = {}
@@ -437,8 +438,9 @@ class Engine:
         self.copies = {}         # copy of an input folder's file -> [lock, how it looks]
         self.began = time.monotonic()
 
-    def halt_now(self):
-        """From a signal: ends what runs. The same command later goes on with this run."""
+    def halt_now(self, by=""):
+        """From a signal or the door: ends what runs. The same command later goes on with this run. by: who wants it, for the journal's last line."""
+        self.stopped_by = self.stopped_by or by
         self.stop.set()
         self.cut.set()
 
@@ -1180,7 +1182,8 @@ class Engine:
         if verdict == "PASS" and open_:  # must not happen; if it does, it is not green
             verdict = "INFRA"
             self.say(f"pipe itself failed: it ended without a reason before {', '.join(open_[:5])}")
-        self.run.journal.write("done", verdict=verdict, exit=formats.EXIT[verdict], wall_s=round(time.monotonic() - self.began, 1))
+        self.run.journal.write("done", verdict=verdict, exit=formats.EXIT[verdict], wall_s=round(time.monotonic() - self.began, 1),
+                               message=self.stopped_by)
         self.tidy_store()
         try:
             self.run.clear_work()

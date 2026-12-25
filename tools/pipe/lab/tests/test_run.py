@@ -72,7 +72,7 @@ class Runs(world.Running):
 
     # ---- INFRA ----
     def test_a_changed_byte_in_a_part_is_seen_before_the_start(self):
-        exe = self.store / "part/game/1000/files/enshrouded_server.kfc"
+        exe = self.games / "part/game/1000/files/enshrouded_server.kfc"
         os.chmod(exe, 0o644)
         with open(exe, "r+b") as f:
             f.write(b"T")

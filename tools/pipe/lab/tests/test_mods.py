@@ -164,6 +164,33 @@ class Building(world.World):
         self.assertEqual(self.left_behind(), [])
         self.assertLess(time.monotonic() - began, 30)
 
+    def test_a_mod_that_compiles_files_of_another(self):
+        """As lab-agent does with those of labbot-test: a change in them is a change in it."""
+        project = self.repo / "labs/mods/first/First.csproj"
+        world.put(project, project.read_text().replace("<Project>", '<Project><Compile Include="../second/*.cs" LinkBase="second" />'))
+        before = self.get("first", "second")
+        world.put(self.repo / "labs/mods/second/Mod.cs", "another second")
+        after = self.get("first", "second")
+        self.assertNotEqual(before["first"].key, after["first"].key)
+        world.put(self.repo / "labs/mods/second/kiln.mod.json", '{"id": "second", "name": "x"}')  # which the first does not take
+        self.assertEqual(self.get("first")["first"].key, after["first"].key)
+
+    def test_the_other_ways_in_which_a_project_reads_a_file_beside_it(self):
+        """Another project with its sources and what those read, a list, a glob of any depth, a path behind MSBuild's own folder."""
+        project, made = self.repo / "labs/mods/first/First.csproj", mods.Mods(self.repo, None, {})
+        for text, file in (('<ProjectReference Include="../second/Second.csproj" />', "labs/mods/second/Mod.cs"),
+                           ('<ProjectReference Include="../second/Second.csproj" />', "labs/more/Deep.cs"),
+                           ('<Compile Include="..\\..\\more\\One.cs;..\\..\\more\\Two.cs" />', "labs/more/Two.cs"),
+                           ('<None Include="../../more/**/*.json" />', "labs/more/a/b/deep.json"),
+                           ("<Data>$(MSBuildProjectDirectory)/../../more/one.txt</Data>", "labs/more/one.txt")):
+            with self.subTest(text=text, file=file):
+                world.put(self.repo / "labs/mods/second/Second.csproj", '<Project><Compile Include="../../more/Deep.cs" /></Project>')
+                world.put(project, f"<Project>{text}</Project>")
+                world.put(self.repo / file, "before")
+                before = made.key(project.parent)
+                world.put(self.repo / file, "after")
+                self.assertNotEqual(made.key(project.parent), before)
+
     def test_few_old_builds_stay(self):
         for n in range(mods.KEEP_BUILDS + 2):
             world.put(self.repo / "managed/Kiln.Api/Api.cs", f"api {n}")

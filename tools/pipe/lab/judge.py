@@ -8,7 +8,7 @@ import inspect
 import json
 from pathlib import Path
 
-from . import expect, seen
+from . import driver as drivers, expect, seen
 from .expect import NotSeen, Unseen, Wrong
 
 RECORD_SCHEMA = 1
@@ -321,6 +321,12 @@ def last(record, xs):
     return xs[-1] if xs else Unseen("the last of nothing")
 
 
+@function
+def driver(record):
+    """What the program of the step `old_driver` printed as PASS and FAIL: true when it named something, nothing failed and it ended with 0."""
+    return drivers.facts(record)
+
+
 PLAIN = ("item_count", "seen", "len", "sum", "min", "max", "abs", "round", "near", "first", "last")  # these look at their arguments only
 NEVER_BELOW_0 = ("hits", "damage", "swings", "count", "said", "item_count", "len", "abs")
 
@@ -439,9 +445,9 @@ def blame_end(why, last):
     """For a server that did not come up, ended by itself or stopped answering."""
     if last is None:
         return "UNSURE", f"{why}. Nobody asked whether the last release does it too: name it with --last"
+    if last["bare"] is False:
+        return "INFRA", f"{why}. Not even the game without Kiln starts here"
     if last["end"] == "gone":
-        if last["bare"] is False:
-            return "INFRA", f"{why}. Not even the game without Kiln starts here"
         return "INFRA", f"{why}. The last release ({last['name']}) does not last here either: {last['why']}. " + \
             ("The game without Kiln starts here, so look at both Kilns if another machine says the same" if last["bare"]
              else f"The game without Kiln gave no answer: {last['bare_why']}. {ELSEWHERE}")

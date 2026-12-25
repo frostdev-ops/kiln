@@ -4,8 +4,10 @@ loaders write their lines.
 
 What goes wrong stands as `loaders` in fake.json or in a build's fake-build.json, one word or several in a list:
     crash      the server dies when an example of Enshwick is there (0.2.0-dev.33.31)     eml        EML's mod changes nothing
-    shroudforge  its mod never gets to write      recipe     one recipe takes as long as before      quest      the quest is not there
+    shroudforge  it runs none of its mods         recipe     one recipe takes as long as before      quest      the quest is not there
     visit      nobody counts the visit            stuck      the changes stay when the mods are gone      fault      a fault in Enshwick's log
+    mistake    ShroudForge's mod with a mistake ends ShroudForge for all      again      it is called again after its mistake
+    unsaved    the server saves nothing when it stops                               shut       the game never lets ShroudForge in to write
 """
 import json
 import os
@@ -52,8 +54,18 @@ def runs(server):
         ready = f"info  [enshwick] ready: {len(his)} of {len(his)} mods running"
         Path("logs/enshwick_1.log").write_text("".join(f"02:40:19.087Z {x}\n" for x in [*lines, ready]))
         server.say("early:kiln-enshwick.dll", f"[enshwick:log] 02:40:19.106Z {ready}")
-    if "gate-shroudforge" in there and "shroudforge" not in wrong:
-        server.say("plugin:kiln-shroudforge.dll", "[sf] [gate-shroudforge] gate-shroudforge: written and read back")
+    forged = {x for x in there if x.startswith("gate-shroudforge")} if "shroudforge" not in wrong else ()
+    if "gate-shroudforge" in forged:
+        what = "waits: ecs::GameSettings needs …: guarded service snapshot is unavailable or changed" if "shut" in wrong else "written and read back"
+        server.say("early:kiln-shroudforge.dll", f"[sf] [gate-shroudforge] gate-shroudforge: {what}")
+    if "gate-shroudforge-fault" in forged:
+        for _ in range(2 if "again" in wrong else 1):
+            server.say("early:kiln-shroudforge.dll", "[sf] [gate-shroudforge-fault] gate-shroudforge-fault: fails now")
+            server.say("early:kiln-shroudforge.dll", "[sf] [gate-shroudforge-fault] on_update failed: runtime error: this mod's mistake", "E")
+    if "mistake" in wrong and forged:
+        server.say("early:kiln-shroudforge.dll", "ShroudForge's runtime update failed: its Lua runtime stops (Kiln runs on)", "E")
+    elif "gate-shroudforge" in forged:
+        server.say("early:kiln-shroudforge.dll", "[sf] [gate-shroudforge] gate-shroudforge: called a hundred times in the world")
     server.visits = "welcome" in his and "visit" not in wrong
 
 

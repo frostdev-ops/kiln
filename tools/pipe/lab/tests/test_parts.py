@@ -147,7 +147,7 @@ class Store(world.World):
                 self.parts.add("game", "2", self.src)
         self.assertIn("full", str(e.exception))
         self.assertIsNone(self.parts.get("game", "2"))
-        self.assertEqual(list((self.store / "part/.tmp").iterdir()), [])
+        self.assertEqual(list((self.games / "part/.tmp").iterdir()), [])
 
     def test_a_make_that_fails_leaves_nothing(self):
         def make(folder):
@@ -211,6 +211,15 @@ class Store(world.World):
             os.utime(p.home / "SEEN.json", (1, 1))
         self.parts.tidy()
         self.assertEqual({p.name for p in self.parts.all()}, {"game/1", "runtime/by-hand", mod.name})
+
+    def test_a_folder_as_old_as_the_archive_it_came_from(self):
+        """Wine's archive gives its folder a date of last year: that alone makes it no leftover, while somebody works in it."""
+        with self.parts.folder() as mine:
+            by_hand = world.put(self.store / f"part/.tmp/{os.getpid()}-mods/x", "x").parent   # one without a lock, of somebody who lives
+            for d in (mine, by_hand):
+                os.utime(d, (1, 1))
+            with self.parts.folder():
+                self.assertTrue(mine.is_dir() and by_hand.is_dir())
 
     def test_the_command(self):
         self.assertIn("game/1", self.pipe("part", "list")[1])

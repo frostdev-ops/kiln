@@ -33,7 +33,7 @@ JOURNAL_EVENTS = {
     "take": ("step", "key", "from"),
     "skip": ("step", "because"),
     "accept": ("step", "key", "reason", "by"),
-    "done": ("verdict", "exit", "wall_s"),
+    "done": ("verdict", "exit", "wall_s", "message"),
     "stage": ("stage", "files"),   # only with --stages
     # only in a run that was started from another machine, or with --cold
     "helper": ("name", "state", "cores", "ram_gb", "message"),

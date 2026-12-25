@@ -167,7 +167,8 @@ def upload(path):
     r["assets"].append(x); save(d)
     moment("gh-asset", "before")
     os.makedirs(f"{HERE}/assets/{r['id']}", exist_ok=True)
-    open(f"{HERE}/assets/{r['id']}/{name}", "wb").write(data)
+    open(f"{HERE}/assets/{r['id']}/.{name}.new", "wb").write(data)
+    os.replace(f"{HERE}/assets/{r['id']}/.{name}.new", f"{HERE}/assets/{r['id']}/{name}")   # somebody may read it right now
     x.update(state="uploaded", digest="sha256:" + hashlib.sha256(data).hexdigest(), size=len(data)); save(d)
 
 def publish():
@@ -499,9 +500,9 @@ why = "no secret in any file"
         self.top = self.git("rev-parse", "HEAD")
 
     def data(self, hold="", accept="", **more):
-        fields, files = {"headline": "Fewer surprises", **more}, [] if self.v != self.plain else list(KINDS)
+        fields, files = {"headline": "Fewer surprises", "unchecked": "a made-up release", **more}, [] if self.v != self.plain else list(KINDS)
         put(f"{self.kiln}/docs/kiln/release-notes/{self.v}.toml", f'schema = 1\nversion = "{self.v}"\napi = "{API}"\nchannels = {json.dumps(list(self.channels))}\n' +
-            "".join(f"{k} = {json.dumps(v)}\n" for k, v in fields.items()) + f'hold = "{hold}"\n\n[nexus]\nbanner = "{BANNER if files else ""}"\nfiles = {json.dumps(files)}\n'
+            "".join(f"{k} = {json.dumps(v)}\n" for k, v in fields.items() if v is not None) + f'hold = "{hold}"\n\n[nexus]\nbanner = "{BANNER if files else ""}"\nfiles = {json.dumps(files)}\n'
             f'\n[[sign_off]]\nname = "the labs"\nfile = "hold-check.txt"\nmust_say = ["OK by", "{{commit}}"]\n{accept}')
 
     def sign(self, build=None):
@@ -584,7 +585,7 @@ why = "no secret in any file"
         values = {
             "state": self.state, "home": f"{b}/home", "author": "Release Bot <release@example.invalid>", "standing_go": "patches",
             "kiln.repo": self.kiln, "kiln.remote": "origin", "kiln.main": "main", "kiln.branch": "release/{version}", "kiln.github": GITHUB,
-            "build.start": "exit 1", "build.to": f"{b}/built", "build.runs": [f"{b}/runs-of-the-door"], "secrets.files": [f"{b}/secret.key"],
+            "build.start": "exit 1", "build.to": f"{b}/built", "build.runs": [f"{b}/runs-of-the-door"], "build.check": "check-elsewhere $CHECK --for $VERSION", "secrets.files": [f"{b}/secret.key"],
             "host.name": HOST, "host.root": self.web, "host.web": f"http://127.0.0.1:{self.port}", "host.rsync": ["--no-motd"],
             "host.tidy": f"mkdir -p {b}/archive && for d in {OLDER}; do test ! -e {self.web}/downloads/$d || mv {self.web}/downloads/$d {b}/archive/; done",
             "host.tidy_left": f"command ls {self.web}/downloads | grep -x {OLDER} || true",
@@ -754,7 +755,7 @@ why = "no secret in any file"
                 limits = execute.Limits(cores=2, ram_gb=2, limit_s=60, env=dict(env), log=f"{work}/log.{i}", caches={}, tmp=f"{work}/tmp", home=f"{work}/home",
                                         report=f"{work}/report.json", stop=self.stop, net=False)
                 put(f"{work}/log.{i}")
-                ended = execute.run_step(types.SimpleNamespace(run=argv, name=step.name), view, f"{work}/out", limits)
+                ended = execute.run_step(types.SimpleNamespace(run=argv, name=step.name, entry=step.entry), view, f"{work}/out", limits)
                 if ended.why != "exit" or ended.exit != 0:
                     break
         finally:

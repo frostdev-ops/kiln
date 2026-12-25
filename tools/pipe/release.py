@@ -113,6 +113,7 @@ DATA = {  # field: (what it must be, must it be there)
     "hold": ((lambda v: isinstance(v, str), "a text; \"\" when nothing holds it"), True),
     "sign_off": ((lambda v: isinstance(v, list), "[[sign_off]] tables, or [] when the release waits for nobody"), True),
     "accept": ((lambda v: isinstance(v, list), "[[accept]] tables"), False),
+    "unchecked": (LINE, False),
     "build": ((lambda v: isinstance(v, dict), "a table that says what `pipe run release` builds into the programs"), False),
 }
 
@@ -164,7 +165,7 @@ def parse_data(text, version):
         bad += _build_faults(d["build"], version)
     if bad:
         raise PipeError(f"{where}:\n  " + "\n  ".join(bad))
-    return {"summary": "", "must_say": [], "accept": [], "build": {}, **d}
+    return {"summary": "", "must_say": [], "accept": [], "unchecked": "", "build": {}, **d}
 
 
 def _build_faults(b, version):
@@ -319,6 +320,7 @@ PRIVATE = {  # every value it may hold: (type, what it is). tools/release/privat
     "build.to": (str, "folder in which a build leaves VERSION/{release,image,symbols,relay}"),
     "build.catalog": (str, "folder with the catalog of the game's data (client.json, server.json), where `kiln catalog build` writes it: the samples are compiled with it"),
     "build.runs": (list, "more folders with runs that count: where the door keeps those of other machines"),
+    "build.check": (str, "command that has a check of the release $VERSION run elsewhere, $CHECK being --full or --base …. It is only shown to whoever lacks one"),
     "sign.updater": (str, "the updater's key; its password is in the same name with .password"),
     "sign.kept": (str, "folder that keeps every signed file, so that the same bytes are signed once; else <state>/signed-files"),
     "sign.command": (list, "for a test: what signs the Windows files it is given, instead of tools/release/authenticode.sh"),

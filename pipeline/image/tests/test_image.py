@@ -10,6 +10,7 @@ import sys
 import tempfile
 import threading
 import time
+import tomllib
 import unittest
 from unittest import mock
 
@@ -308,6 +309,12 @@ class Built(unittest.TestCase):
         known = image.read_toml(IMAGE / "known" / "known.toml")
         self.assertEqual(contents, known["contents"], "image.py known --pin was not run after image.py build --pin")
         self.assertEqual(5, len(known["step"]))
+
+    def test_every_crate_with_a_lock_file_here_is_a_workspace_of_its_own(self):
+        """A release fetches the crates of every Cargo.lock (tools/release/lib/remote-vm.sh), and cargo refuses one below the workspace at the root."""
+        crates = [f.with_suffix(".toml") for f in sorted(IMAGE.rglob("Cargo.lock"))]
+        self.assertGreaterEqual(len(crates), 2)
+        self.assertEqual([], [str(f) for f in crates if "workspace" not in tomllib.loads(f.read_text(encoding="utf-8"))])
 
     def test_a_changed_recipe_is_said(self):
         with tempfile.TemporaryDirectory() as tmp:

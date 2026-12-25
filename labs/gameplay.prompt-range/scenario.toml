@@ -2,6 +2,7 @@ schema  = 1
 id      = "gameplay.prompt-range"
 about   = "A prompt comes on for a player who stands still within its range, goes off when the player leaves and comes on again"
 level   = "server"
+smoke   = true
 touches = ["managed/services/Kiln.Gameplay/**", "native/services/gameplay/**"]
 limit_s = 200
 
