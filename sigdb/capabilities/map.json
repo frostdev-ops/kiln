@@ -310,9 +310,9 @@
         "MapCanvasView.Rotation"
       ],
       "evidence": [
-        "sigdb/symbols/client.d/map-canvas.json:30",
-        "native/core/tests/map_canvas_pan_sigdb_test.py:1",
-        "native/core/tests/ui_map_canvas_test.inc:1"
+        "sigdb/symbols/client.d/map-canvas.json:25",
+        "native/core/tests/map_canvas_pan_sigdb_test.py:66",
+        "native/core/tests/ui_map_canvas_test.inc:1283"
       ],
       "confidence": "checked",
       "note": "Since 1.0 (kiln#329): a map canvas turned by a compass bearing, for a minimap that turns with the player. The terrain and fog quads turn about the canvas's centre through the game's own quad angle; the frame art past the map's edges is not drawn on a turned canvas. Qualified static for clients 27234833 and 27410447; not yet seen on a real client."
