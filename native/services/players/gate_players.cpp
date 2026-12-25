@@ -306,7 +306,7 @@ struct State {
     std::vector<RuleField> rules;
     uint32_t attr_index[6] = {UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX};  // KILN_ATTR_* -> field
     uint32_t step_index[stepholds::kFields] = {};  // stepholds::Field -> field
-    uint32_t move_index[kMoves] = {UINT32_MAX};     // Move -> field
+    uint32_t move_index[kMoves] = {UINT32_MAX, UINT32_MAX};  // Move -> field
     std::mutex mu;  // a leaf: accounts, the dedupe of held writes (never across a Gate call)
     std::map<std::pair<uint64_t, uint64_t>, uint64_t> accounts;
     // tick thread: the lists' books, the knowledge requests (in the game's order) and the groups to answer at the next pump
@@ -601,7 +601,7 @@ KilnResult KILN_CALL k_read(void*, const KilnGateKey* key, uint32_t f, KilnConte
         int32_t v = 0;
         if (!S->be.move_get) return KILN_ERR_UNAVAILABLE;
         if (const KilnResult rc = S->be.move_get(S->be.user, e, m, &v)) return rc;
-        *out = vint(v);
+        *out = move_is_flag(m) ? vbool(v != 0) : vint(v);
         return KILN_OK;
     }
     if (const uint32_t s = step_of(f); s < stepholds::kFields) {  // velocity and the other fields only the step holds
@@ -1345,7 +1345,7 @@ KilnResult KILN_CALL k_write(void*, const KilnGateKey* key, const KilnGateBindWr
             return refuse(out, "gate:unmapped: the game has no place for this value here now"), KILN_OK;
         int32_t now = v;  // what the game keeps (a value it holds within its own bounds)
         if (S->be.move_get && S->be.move_get(S->be.user, e, m, &now) != KILN_OK) now = v;
-        out->after = vint(now);
+        out->after = move_is_flag(m) ? vbool(now != 0) : vint(now);
         if (now != v) {
             out->outcome = KILN_GATE_CLAMPED;
             std::snprintf(out->reason, sizeof out->reason, "gate:range: the game keeps the character's value within its bounds (%d)", now);

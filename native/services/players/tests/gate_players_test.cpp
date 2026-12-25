@@ -3321,10 +3321,11 @@ void test_step_place_lost() {
 // ---- the movement values (jumps used): read, written and reverted; unmapped where the build lacks the place ----
 namespace {
 struct FakeMoves {
-    uint32_t have = 1u << gp::kMoveAirJumpsUsed;
-    std::map<KilnEntity, int32_t> used;
+    uint32_t have = 1u << gp::kMoveAirJumpsUsed | 1u << gp::kMoveUpdraftUsed;
+    std::map<KilnEntity, int32_t> used, spent;
     bool gone = false;  // the entity has no such component
     int sets = 0;
+    std::map<KilnEntity, int32_t>& of(uint32_t which) { return which == gp::kMoveUpdraftUsed ? spent : used; }
 };
 FakeMoves* g_moves_fake = nullptr;
 std::unique_ptr<Fixture> move_fixture(FakeMoves& m) {
@@ -3332,14 +3333,14 @@ std::unique_ptr<Fixture> move_fixture(FakeMoves& m) {
     return std::make_unique<Fixture>(true, true, [](gp::Backend& b) {
         b.move_fields = [](void*) { return g_moves_fake->have; };
         b.move_get = [](void*, KilnEntity e, uint32_t which, int32_t* out) -> KilnResult {
-            if (which != gp::kMoveAirJumpsUsed || g_moves_fake->gone) return KILN_ERR_UNAVAILABLE;
-            *out = g_moves_fake->used[e];
+            if (which >= gp::kMoves || g_moves_fake->gone) return KILN_ERR_UNAVAILABLE;
+            *out = g_moves_fake->of(which)[e];
             return KILN_OK;
         };
         b.move_set = [](void*, KilnEntity e, uint32_t which, int32_t v) -> KilnResult {
-            if (which != gp::kMoveAirJumpsUsed || g_moves_fake->gone) return KILN_ERR_UNAVAILABLE;
+            if (which >= gp::kMoves || g_moves_fake->gone) return KILN_ERR_UNAVAILABLE;
             ++g_moves_fake->sets;
-            g_moves_fake->used[e] = std::min(v, 249);  // the game counts in a byte and stops at 250
+            g_moves_fake->of(which)[e] = which == gp::kMoveUpdraftUsed ? (v != 0) : std::min(v, 249);  // the game counts in a byte and stops at 250
             return KILN_OK;
         };
     });
@@ -3376,6 +3377,39 @@ void test_move_values() {
     const uint64_t away = f.put(m, r, vi(1));
     f.tick();
     check(f.out(away).outcome == KILN_GATE_REFUSED, "airJumpsUsed: without the component the write is refused (" + why_of(f, away) + ")");
+}
+
+void test_updraft_used() {
+    FakeMoves s;
+    auto fp = move_fixture(s);
+    Fixture& f = *fp;
+    const KilnOwner m = f.mod("m");
+    KilnGateField fd{};
+    fd.size = sizeof fd;
+    KilnGateKey key{};
+    const std::string r = ref("updraftUsed");
+    KilnContentValue v{};
+    s.spent[1] = 1;
+    check(f.g->resolve(ks(r), &fd, &key) == KILN_OK && f.g->read(f.svc, fd.id, &key, &v) == KILN_OK && v.type == KILN_CV_BOOL && v.i == 1,
+          "updraftUsed: read as the character has it");
+    KilnContentValue no{};
+    no.type = KILN_CV_BOOL;
+    const uint64_t t = f.put(m, r, no);
+    f.tick();
+    check(f.out(t).outcome == KILN_GATE_APPLIED && s.spent[1] == 0 && s.sets == 1 && s.used.count(1) == 0,
+          "updraftUsed: false gives the updraft back (" + why_of(f, t) + ")");
+    check(f.g->read(f.svc, fd.id, &key, &v) == KILN_OK && v.i == 0, "updraftUsed: reads false after it");
+    KilnContentValue yes = no;
+    yes.i = 1, yes.f = 1;
+    const uint64_t u = f.put(m, r, yes);
+    f.tick();
+    check(f.out(u).outcome == KILN_GATE_APPLIED && s.spent[1] == 1, "updraftUsed: true takes it away (" + why_of(f, u) + ")");
+    const Held held = step_hold(f, m, "updraftUsed", KILN_GATE_PIN, 1);
+    check(held.rc != KILN_OK, "updraftUsed: takes no hold");
+    s.gone = true;
+    const uint64_t away = f.put(m, r, no);
+    f.tick();
+    check(f.out(away).outcome == KILN_GATE_REFUSED, "updraftUsed: without the component the write is refused (" + why_of(f, away) + ")");
 }
 
 // a build without the place: the field says so and takes no write
@@ -3436,6 +3470,7 @@ int main() {
     test_scale_loans();
     test_step_place_lost();
     test_move_values();
+    test_updraft_used();
     test_move_unavailable();
     return finish("gate_players_test");
 }

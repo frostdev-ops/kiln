@@ -91,8 +91,9 @@ struct LiveChar {
     uint32_t handle = 0;
 };
 // A character's movement values the game keeps on its DynamicLocomotion (read and written, never held)
-enum Move : uint32_t { kMoveAirJumpsUsed = 0, kMoves };
-inline constexpr const char* kMoveNames[kMoves] = {"airJumpsUsed"};  // playerState's field names
+enum Move : uint32_t { kMoveAirJumpsUsed = 0, kMoveUpdraftUsed, kMoves };
+inline constexpr const char* kMoveNames[kMoves] = {"airJumpsUsed", "updraftUsed"};  // playerState's field names
+inline constexpr bool move_is_flag(uint32_t which) { return which == kMoveUpdraftUsed; }  // a bool field: 0 or 1
 
 struct Backend {
     void* user = nullptr;

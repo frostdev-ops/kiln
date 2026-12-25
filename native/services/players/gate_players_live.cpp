@@ -26,6 +26,7 @@
 #include "../quests/kiln_knowledge_internal.h"
 #include "../rules/air_math.h"
 #include "../rules/kiln_rules_internal.h"
+#include "../rules/updraft_math.h"
 #include "services/kiln_players.h"
 #include "services/kiln_combat.h"
 #include "services/kiln_world.h"
@@ -296,9 +297,12 @@ bool session_stamp(void*, KilnEntity e, uint64_t* out) { return g_stamps.now(e, 
 const KilnWorldApi* g_motion_world = nullptr;  // set while a value's place is known
 uint32_t g_motion_hash = 0;
 int64_t g_jump_count_at = -1;
+int64_t g_motion_flags_at = -1;  // LocomotionFlags; kiln_updraft::kSpentBit of its first byte is "IsUpdraftDepleted"
 
 uint32_t move_fields(void*) {
-    return g_motion_world && g_jump_count_at >= 0 ? 1u << kiln::gate_players::kMoveAirJumpsUsed : 0u;
+    if (!g_motion_world) return 0;
+    return (g_jump_count_at >= 0 ? 1u << kiln::gate_players::kMoveAirJumpsUsed : 0u) |
+           (g_motion_flags_at >= 0 ? 1u << kiln::gate_players::kMoveUpdraftUsed : 0u);
 }
 void resolve_moves() {
     const auto* w = table<KilnWorldApi>(KILN_WORLD_SERVICE, KILN_WORLD_VERSION, offsetof(KilnWorldApi, component) + sizeof(void*));
@@ -306,9 +310,12 @@ void resolve_moves() {
     constexpr std::string_view type = "keen::ecs::DynamicLocomotion";
     g_motion_hash = w->component_hash(KilnStr{type.data(), type.size()});
     if (!g_motion_hash) return;
-    constexpr std::string_view jumps = "players/motion.jumpCount";
-    int64_t at = -1;
-    if (g_api->constant(KilnStr{jumps.data(), jumps.size()}, &at) == KILN_OK && at >= 0 && at <= 0x1000) g_jump_count_at = at;
+    const auto offset = [](std::string_view name) {
+        int64_t at = -1;
+        return g_api->constant(KilnStr{name.data(), name.size()}, &at) == KILN_OK && at >= 0 && at <= 0x1000 ? at : int64_t{-1};
+    };
+    g_jump_count_at = offset("players/motion.jumpCount");
+    g_motion_flags_at = offset("players/motion.flags");
     g_motion_world = w;
 }
 // the byte at `at` of e's DynamicLocomotion; nullptr without the component (the game's own locomotion step writes it for every
@@ -320,17 +327,20 @@ uint8_t* motion_byte(KilnEntity e, int64_t at) {
     return c && at < size ? const_cast<uint8_t*>(c) + at : nullptr;
 }
 KilnResult move_get(void*, KilnEntity e, uint32_t which, int32_t* out) {
-    if (which != kiln::gate_players::kMoveAirJumpsUsed || !out) return KILN_ERR_INVALID_ARGUMENT;
-    const uint8_t* count = motion_byte(e, g_jump_count_at);
-    if (!count) return KILN_ERR_UNAVAILABLE;
-    *out = static_cast<int32_t>(kiln_air::used(*count));
+    if (which >= kiln::gate_players::kMoves || !out) return KILN_ERR_INVALID_ARGUMENT;
+    const bool jumps = which == kiln::gate_players::kMoveAirJumpsUsed;
+    const uint8_t* at = motion_byte(e, jumps ? g_jump_count_at : g_motion_flags_at);
+    if (!at) return KILN_ERR_UNAVAILABLE;
+    *out = jumps ? static_cast<int32_t>(kiln_air::used(*at)) : (*at & kiln_updraft::kSpentBit) != 0 ? 1 : 0;
     return KILN_OK;
 }
 KilnResult move_set(void*, KilnEntity e, uint32_t which, int32_t value) {
-    if (which != kiln::gate_players::kMoveAirJumpsUsed) return KILN_ERR_INVALID_ARGUMENT;
-    uint8_t* count = motion_byte(e, g_jump_count_at);
-    if (!count) return KILN_ERR_UNAVAILABLE;
-    *count = kiln_air::count_for_used(*count, static_cast<uint32_t>(std::max(value, 0)));
+    if (which >= kiln::gate_players::kMoves) return KILN_ERR_INVALID_ARGUMENT;
+    const bool jumps = which == kiln::gate_players::kMoveAirJumpsUsed;
+    uint8_t* at = motion_byte(e, jumps ? g_jump_count_at : g_motion_flags_at);
+    if (!at) return KILN_ERR_UNAVAILABLE;
+    if (jumps) *at = kiln_air::count_for_used(*at, static_cast<uint32_t>(std::max(value, 0)));
+    else *at = static_cast<uint8_t>(value ? *at | kiln_updraft::kSpentBit : *at & ~kiln_updraft::kSpentBit);
     return KILN_OK;
 }
 
