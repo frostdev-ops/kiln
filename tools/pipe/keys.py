@@ -19,6 +19,7 @@ GIT_SETTINGS = {"core.excludesFile": "", "core.attributesFile": "/dev/null", "co
                 "advice.addEmbeddedRepo": "false"}
 CONVERTS = ("eol", "crlf", "filter", "ident", "working-tree-encoding")   # attributes that make a file differ from its blob
 SUBMODULE, LINK = "160000", "120000"
+PACKAGES = ("/var/lib/dpkg/status", "/var/lib/pacman/local", "/var/lib/rpm/rpmdb.sqlite", "/usr/lib/sysimage/rpm/rpmdb.sqlite", "/lib/apk/db/installed")
 PIN = "pin"  # SUBMODULE.commit, a file that only steps see: the commit a submodule is pinned to
 
 
@@ -347,10 +348,11 @@ def this_machine(machine, needs=()):
 @functools.lru_cache(maxsize=None)
 def programs(needs, path):
     """A short hash that changes when this machine's packages do, its PATH, or a program that the step's `needs` names. What was
-    installed past the package manager and is not named there goes unseen: only the image ends that."""
+    installed past the package manager and is not named there goes unseen: only the image ends that. The made-up steps of the engine's
+    tests use none of it, and somebody may install something on a rented machine while they run."""
     seen = [path, *os.uname()[4:]]
-    for f in ("/etc/os-release", "/var/lib/dpkg/status", "/var/lib/pacman/local", "/var/lib/rpm/rpmdb.sqlite", "/usr/lib/sysimage/rpm/rpmdb.sqlite",
-              "/lib/apk/db/installed", *(shutil.which(n, path=path) or "" for n in needs)):
+    packages = () if os.environ.get("PIPE_SEAL") == "test" else PACKAGES
+    for f in ("/etc/os-release", *packages, *(shutil.which(n, path=path) or "" for n in needs)):
         try:
             s = os.stat(f)
             seen.append([os.path.realpath(f), s.st_size, s.st_mtime_ns])

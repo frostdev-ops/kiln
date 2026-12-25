@@ -46,8 +46,9 @@ so is `PIPE_SEAL=none`; with `--unsealed` that goes, with a loud line and `"unse
 `pipe check` compares the working tree, new files included, with the commit where the branch left `origin/main` (else `main`, or
 `--base`). It works out the steps of both and compares them one by one. A check is touched when a file it reads differs, is new or went,
 when its entry differs, when the build image changed under something that is built for it, or when something it depends on is touched. If this
-pipe cannot read the step files of then, every check counts as new. The tiers hold each other: `edit` < `merge` < `full` < `nightly`;
-`release` stands alone and needs `--input release=DIR`. `--plan` lists every check there is, by what happens to it.
+pipe cannot read the step files of then, every check counts as new. The tiers hold each other: `edit` < `merge` < `full` < `touched` < `nightly`;
+`release` stands alone and needs `--input release=DIR`. The tier `touched` is for checks that are too long for every full check: `pipe check` runs
+those that the change touches, `--full` says that it left them out. `--plan` lists every check there is, by what happens to it.
 
 What was not checked is always said, after the verdict: touched checks of the nightly tier and of a finished release, those whose input folder
 was not given, checks that are gone, changed files that no check reads, and with `--tier` the tiers above it. **A run of nothing is no pass:**
@@ -127,14 +128,16 @@ entry of the same table and file that this one does not name itself: for a step 
 | `ram_gb` | hard limit: the step is ended when it uses more | 2 |
 | `limit_s` | hard limit. Time in which the step stood still (a frozen scope, a machine asleep) does not count | 600; build, pack, fetch 3600 |
 | `est_s` | until results are known | 10 |
-| `tier` `class` `owner` `protects` | `edit merge full release nightly`; `pure timing network device release`; free text. Every entry of `pipeline/checks` has all four. A `timing` step measures time: it runs with nothing beside it, after everything that can run without it | |
+| `tier` `class` `owner` `protects` | `edit merge full touched release nightly`; `pure timing network device release`; free text. Every entry of `pipeline/checks` has all four. A `timing` step measures time: it runs with nothing beside it, after everything that can run without it | |
 | `fix`, `fixes` | the command that makes the generated files this check compares, and their patterns (repository paths) | |
 | `covers` | files that look like a test, or tools with `--check`, that this entry runs besides what it discovers and names | `[]` |
 | `only` | the kinds of release that have this step, out of `stable` (1.0.0), `dev` (0.2.0-dev.34) and `beta` (a test build, 1.0.0-beta.2). For any other it is as if nobody had written it: targets, stages, their `files` and `deps` go without it. The kind is that of the version of the newest data file, before there is one that of `VERSION` | every kind |
 
 Other tables of `steps.toml`: `[settings]` with `unnamed_paths = "fail"|"off"` (a repository path that no step names makes
 `plan` fail), `stamped = [patterns of step names]` and `shared_caches = [names]`: caches that travel to other machines, only for those whose
-files are written once under a name that says what is in them (ccache, sccache); `[unused]` with `"pattern" = "why no step needs it"`;
+files are written once under a name that says what is in them (ccache, sccache). `unsealed_caches = [names]` travel from steps outside the build image too,
+where every machine has other programs: only for a cache whose names hold the compiler and all it read, as those of `cc.py` do, and never to or from a
+release's lane (`PIPE_TRUST`); `[unused]` with `"pattern" = "why no step needs it"`;
 `[input.NAME] why = "…"`, a folder given with `--input`; `[stage.NAME] why = "…"`, a stage of the build that makes such folders; `[target.NAME] why = "…"`, `steps = […]`
 (a target may also stand in `pipeline/checks/*.toml`, beside its steps; a target named in `steps` stands for its steps). `[stage.NAME]` may also name
 `steps` and `files`, see "A run that makes the folder itself".
@@ -143,7 +146,8 @@ files are written once under a name that says what is in them (ccache, sccache);
 
 It starts in `$PIPE_SRC` with a clean environment: `PATH`, `LANG=C.UTF-8`, `TZ=UTC`, an empty `HOME` and `TMPDIR`, the names in
 `env`, and what follows. Inputs are read only (files 444 or 555): a step that writes into one all the same is `BROKEN`, and the run ends, since
-other steps read the same file. The files of an input folder are copies, so the folder itself is out of its reach.
+other steps read the same file. The files of an input folder are copies, so the folder itself is out of its reach. Checks of one run that declare
+the same files work in one folder (`views/N`; one that none shares has its own): a file that one of them puts there, or takes away, is found like a changed one.
 
 | | |
 |---|---|
@@ -155,7 +159,7 @@ other steps read the same file. The files of an input folder are copies, so the 
 | `PIPE_PARTS` | only for `kind = "lab"`: the store's `part/` under its own path (a lab step is not sealed), writable: the game, Wine and Kiln that `pipe lab` puts a server together from. They are not in the key, since a lab always runs; its result names each with its hash (`parts`) |
 | `KILN_LAB_GAME` | only for `kind = "lab"`, when it is set where `pipe` was started: a folder of this machine with the game's server (`pipe unit` hands it on). Not in the key either |
 | `PIPE_REPORT` | a file it may write, see below |
-| `PIPE_CORES` `PIPE_RAM_GB` | its share. `CMAKE_BUILD_PARALLEL_LEVEL` and `CARGO_BUILD_JOBS` are set from it |
+| `PIPE_CORES` `PIPE_RAM_GB` | its share. `CMAKE_BUILD_PARALLEL_LEVEL` and `CARGO_BUILD_JOBS` are set from it. `PIPE_ALL_CORES`: what all steps of the run have together on this machine, not in a sealed step |
 | `PIPE_MARK` | different for every try; everything the step starts can be found by it. Not in a sealed step: its container has the label `kiln.run` |
 | `PIPE_SUBMODULES` | only with a submodule in `src`: `{"third/x": {"commit": "…", "date": 1766600000, "inside": {"path/below": "<commit>"}}}` |
 | `PIPE_STEP` | its name; with `stamp`: `PIPE_VERSION`, `PIPE_COMMIT`, `PIPE_DATE` (seconds since 1970) |
@@ -164,7 +168,8 @@ Exit 0 is PASS, everything else FAIL. A step that knows better writes `$PIPE_REP
 `message`, `tests`, `findings`, `facts`, `controls`, `parts`, `health`, `evidence`. A report can make an exit 0 worse and can turn a
 nonzero exit into `UNSURE`, `INFRA` or `BROKEN`, never into `PASS`. `tests.run` counts what really ran, without the skipped ones: 0 makes an
 exit 0 `UNSURE`, since a check that ran nothing proves nothing. If that is in order (a suite that skips itself where it cannot run), the report says
-`"verdict": "PASS"` itself; then the step is green and `status` names it. Nothing is ever read out of a log.
+`"verdict": "PASS"` itself; then the step is green and `status` names it. A check that is green and did not check all it could here gives a
+`message` that begins with `left out: `; `status` names it too. Nothing is ever read out of a log.
 When a step ends, everything it started is ended too (a sealed step that exits 0 and leaves something at work is `BROKEN`): also what called `setsid` or lost its parent. Each step runs in a systemd scope of its own
 where systemd gives one (`PIPE_SCOPES=none` switches that off; `PIPE_SCOPE_NAME` is the beginning of the scopes' names; the steps of the entries in `PIPE_FIRST`
 get their processor time before everything else on the machine, for a server that must not run slow), else below a watcher
@@ -397,6 +402,15 @@ Any answer may be `{"re": id, "no": "why"}`: then the engine does without.
 of `pipeline/checks`. It belongs to one that discovers it, names it in `run` or `covers`, or whose scripts name it. The rest stands in
 `pipeline/checks/not-a-check.toml`: `schema = 1`, `[files]`, `"pattern" = "the reason, a sentence"`. A line there that matches nothing,
 or a file that an entry discovers or names, is a finding too; a script that only names such a file does not count.
+
+### Quarantine
+
+`pipeline/checks/quarantine.toml` holds `[[quarantine]]` rows: `step` (one step, no pattern), `test` (as the step's report names it; without it the
+whole step is meant), `owner`, `reason`, `since`, `until` (at most 14 days later). `pipe check` runs such a step like any other and shows its red,
+but it counts as accepted, with the row's reason and owner. Another red test beside the one in the row, a crash, or a step that is `BROKEN` or `INFRA`
+is not covered. After `until` the red counts again, and `catalogue` fails until the row is gone. New dates bring no more days: the 14 are counted from the first row
+for that step in the file's git history, and begin anew only when the last quarantine has been over for 14 days. At most 10 rows; a wrong row stops every `pipe check`.
+A check of a finished release takes none: that is an `[[accept]]` line in the release's data file.
 
 ## A release
 

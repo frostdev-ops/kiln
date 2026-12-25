@@ -32,6 +32,7 @@ import lay  # noqa: E402
 import packs  # noqa: E402
 import plan as plans  # noqa: E402
 import publish  # noqa: E402
+import quarantine  # noqa: E402
 import post as posts  # noqa: E402
 import release  # noqa: E402
 import report  # noqa: E402
@@ -101,7 +102,7 @@ def arguments(argv):
     which = c.add_mutually_exclusive_group()
     which.add_argument("--full", dest="tier", action="store_const", const="full", help="everything that must hold before a release is built")
     which.add_argument("--release", dest="tier", action="store_const", const="release", help="the checks on a finished folder: --input release=DIR")
-    which.add_argument("--tier", dest="tier", choices=list(catalogue.TIERS), help="edit < merge < full < nightly; release stands alone")
+    which.add_argument("--tier", dest="tier", choices=list(catalogue.TIERS), help="edit < merge < full < touched < nightly; release stands alone")
     c.add_argument("--base", metavar="COMMIT", help="what your changes are compared with (default: where the branch left origin/main)")
     c.add_argument("--plan", action="store_true", help="every check there is, and what would run; runs nothing")
     common(c)
@@ -380,8 +381,11 @@ def cmd_check(a):
         if asked.names:
             publish.by_hand(l.graph, plans.choose(l.graph, a.target))
             more = sorted(asked.names) if a.target == "check:changed" else None   # the same files against another commit are another question
+            rows = quarantine.of(l.tree, l.graph)
+            excuses = [*publish.accepted(sys.modules[__name__], l, a.target).values(), quarantine.excuse(rows)]   # what this release accepts, then who is in quarantine
             code = start(l, machine, a.target, fresh=a.fresh, keep_going=a.keep_going, anew=a.anew, post=a.post, more=more,
-                         **publish.accepted(sys.modules[__name__], l, a.target))[0]
+                         excuse=lambda *red: next((why for ask in excuses if (why := ask(*red))), None))[0]
+            asked.notes += quarantine.notes(rows, {s.name for s in plans.choose(l.graph, a.target)})
         for line in asked.notes:
             print(line)
         return code
@@ -496,7 +500,7 @@ def start(l, machine, target, *, only=(), fresh=False, keep_going=False, anew=()
     if door:
         engine.saved = saved.Saved(door.shared, store, say)
     if far:
-        engine.packs = packs.Packs(door.shared, store, l.graph.shared_caches, say)
+        engine.packs = packs.Packs(door.shared, store, l.graph.shared_caches, say, l.graph.unsealed_caches)
     for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
         signal.signal(s, lambda *_: engine.halt_now())
     if proof:
@@ -605,7 +609,7 @@ def cmd_work(a):
         os.makedirs(run.path)
         shared = shared_.Shared(store, line, say)
         engine = execute.Engine(run, l.tree, l.folders, store, machine, cores=machine.cores, ram_gb=machine.ram_gb, say=say)
-        engine.packs, engine.saved = packs.Packs(shared, store, l.graph.shared_caches, say), saved.Saved(shared, store, say)
+        engine.packs, engine.saved = packs.Packs(shared, store, l.graph.shared_caches, say, l.graph.unsealed_caches), saved.Saved(shared, store, say)
         if l.release:
             engine.asks = publish.holds(l)
         for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):

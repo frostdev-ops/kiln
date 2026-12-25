@@ -13,6 +13,9 @@
 . pipeline/run/runtime-env.sh
 system=${1:?linux or windows}
 export KILN_RUST=$system CARGO_TERM_COLOR=never CARGO_INCREMENTAL=0
+# The commit's date is for no Rust program, and it must not be here: the crates that compile C (cc: ring, zstd) are made again for
+# another one, and with them kiln-manage. The steps before the programs have no commit, so that was every time.
+unset SOURCE_DATE_EPOCH
 export KILN_COOK_HELPERS=$CARGO_TARGET_DIR/cook-helpers   # rust.sh fills it, rust-stamped.sh finds it in what rust.sh made
 case $system in
   linux) cargo_build=(cargo build) cargo_clean=(cargo clean) made=$CARGO_TARGET_DIR/release x= ;;

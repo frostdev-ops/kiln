@@ -8,7 +8,32 @@ import unittest
 from tests.made_up_door import SeveralMachines
 
 
-class SharedStore(SeveralMachines):
+class WithCache(SeveralMachines):
+    def cached(self, version, settings='shared_caches = ["cc"]'):
+        """prog is built with a cache: a file for each version of the source, and one that changes all the time."""
+        self.write("run/prog.sh", f'''
+            #!/bin/bash -e
+            c="$PIPE_CACHE/cc"; mkdir -p "$PIPE_OUT/bin" "$c/a" "$c/tmp"
+            for v in $(seq {version}); do
+              if [ -e "$c/a/$v" ]; then echo "had $v"; else echo "made $v"; head -c 1500000 /dev/urandom >"$c/a/$v"; fi
+            done
+            date +%N >"$c/stats"; echo half >"$c/tmp/x"; head -c 1500000 /dev/urandom >"$PIPE_CACHE/own/x"
+            g++ -I"$PIPE_DEP/header" -Isrc src/main.cpp -o "$PIPE_OUT/bin/prog"
+            ''')
+        with open(f"{self.repo}/pipeline/steps.toml", encoding="utf-8") as f:
+            text = f.read()
+        if "cache" not in text:
+            text = text.replace('out = ["bin/*"]', 'out = ["bin/*"]\ncache = ["cc", "own"]').replace("[settings]", f"[settings]\n{settings}")
+            self.write("pipeline/steps.toml", text)
+        self.commit()
+
+    def log(self, machine, step="prog"):
+        r = self.made(machine)[step]
+        with open(f"{self.home}/{machine}/store/blob/{r['log'][7:9]}/{r['log'][7:]}", encoding="utf-8") as f:
+            return f.read().split("\n")[:-1]
+
+
+class SharedStore(WithCache):
     def test_a_new_machine_builds_nothing(self):
         self.home_run()
         self.assertEqual({"header", "prog"}, {n.split("/")[1] for n in self.bucket.objects if n.startswith("rec/")})
@@ -163,29 +188,6 @@ out = ["file"]
         self.assertIn("prog", self.where())
         self.assertNotIn("header", self.where())
 
-    def cached(self, version):
-        """prog is built with a cache: a file for each version of the source, and one that changes all the time."""
-        self.write("run/prog.sh", f'''
-            #!/bin/bash -e
-            c="$PIPE_CACHE/cc"; mkdir -p "$PIPE_OUT/bin" "$c/a" "$c/tmp"
-            for v in $(seq {version}); do
-              if [ -e "$c/a/$v" ]; then echo "had $v"; else echo "made $v"; head -c 1500000 /dev/urandom >"$c/a/$v"; fi
-            done
-            date +%N >"$c/stats"; echo half >"$c/tmp/x"; head -c 1500000 /dev/urandom >"$PIPE_CACHE/own/x"
-            g++ -I"$PIPE_DEP/header" -Isrc src/main.cpp -o "$PIPE_OUT/bin/prog"
-            ''')
-        with open(f"{self.repo}/pipeline/steps.toml", encoding="utf-8") as f:
-            text = f.read()
-        if "cache" not in text:
-            text = text.replace('out = ["bin/*"]', 'out = ["bin/*"]\ncache = ["cc", "own"]').replace("[settings]", '[settings]\nshared_caches = ["cc"]')
-            self.write("pipeline/steps.toml", text)
-        self.commit()
-
-    def log(self, machine, step="prog"):
-        r = self.made(machine)[step]
-        with open(f"{self.home}/{machine}/store/blob/{r['log'][7:9]}/{r['log'][7:]}", encoding="utf-8") as f:
-            return f.read().split("\n")[:-1]
-
     def test_a_new_machine_gets_the_object_cache(self):
         self.cached(2)
         self.home_run()
@@ -256,7 +258,7 @@ out = ["after"]
         self.assertFalse(os.path.exists(f"{self.home}/two/store"), "plan builds and changes nothing")
 
 
-class NotSealed(SeveralMachines):
+class NotSealed(WithCache):
     sealed = False
 
     def test_what_was_built_outside_the_image_stays_here(self):
@@ -265,6 +267,37 @@ class NotSealed(SeveralMachines):
         self.door.cut("")
         self.home_run(machine="two")
         self.assertEqual({"header", "prog", "says", "unit"}, set(self.where("two")))
+
+    def test_a_cache_stays_here_too_unless_it_is_named_for_that(self):
+        self.cached(2)
+        self.home_run()
+        self.assertEqual([], self.door.packs)
+        self.door.cut("")
+        self.home_run(machine="two")
+        self.assertEqual(["made 1", "made 2"], self.log("two"))
+
+    def test_a_cache_that_knows_its_compilers_travels(self):
+        self.cached(2, 'unsealed_caches = ["cc"]')
+        self.home_run()
+        self.assertEqual([("cc", "unsealed")], [(p["name"], p["image"]) for p in self.door.packs])
+        self.door.cut("")
+        self.cached(3)
+        self.home_run(machine="two")
+        self.assertEqual(["had 1", "had 2", "made 3"], self.log("two"))
+
+    def test_but_never_for_a_release(self):
+        """What a release's checks run is made on its own machine: no object comes there from another one, and none goes away from it."""
+        self.cached(2, 'unsealed_caches = ["cc"]')
+        self.home_run()
+        self.assertEqual(1, len(self.door.packs))
+        self.door.cut("")
+        self.home_run(machine="two", PIPE_TRUST="release")
+        self.assertEqual(["made 1", "made 2"], self.log("two"))
+        self.door.cut("")
+        self.cached(3)
+        self.home_run(machine="two", PIPE_TRUST="release")
+        self.assertEqual(["had 1", "had 2", "made 3"], self.log("two"), "its own lane on its own machine")
+        self.assertEqual(1, len(self.door.packs))
 
 
 if __name__ == "__main__":

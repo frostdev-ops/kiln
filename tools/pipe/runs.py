@@ -19,7 +19,7 @@ from store import free_bytes, least_free
 
 GB = 1 << 30
 KEEP_RUNS, KEEP_DAYS = 20, 14
-WORK = ("work", "src", "whole", "in", "made", "cache")   # what a run needs only while an engine is at work in it
+WORK = ("work", "src", "views", "whole", "in", "made", "cache")   # what a run needs only while an engine is at work in it
 RESERVED = ("pc", "game-server", "windows", "mac")   # never guessed from a program on PATH
 
 
@@ -365,7 +365,8 @@ class Runs:
         goes on makes most of its files again as they were."""
         os.makedirs(self.root, exist_ok=True)
         ident = hashlib.sha256(canonical(identity)).hexdigest()[:8]
-        base = re.sub(r"[^A-Za-z0-9_.-]", "-", target)[:60] + f"-{ident}"
+        # short: a step's paths are in it, and some names made from a path have a limit (a socket 107 characters, a mutex of .NET 255)
+        base = re.sub(r"[^A-Za-z0-9_.-]", "-", target)[:30] + f"-{ident}"
         guard = os.open(f"{self.root}/.lock", os.O_RDWR | os.O_CREAT, 0o644)
         try:
             fcntl.flock(guard, fcntl.LOCK_EX)

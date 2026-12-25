@@ -104,7 +104,8 @@ class Beside(MadeUp):
         return out
 
     def ended(self):
-        return {e["step"] for e in events(self) if e["ev"] == "end"} if os.path.isdir(self.runs) and any(n != ".lock" for n in os.listdir(self.runs)) else set()
+        return {e["step"] for e in events(self) if e["ev"] == "end"} if os.path.isdir(self.runs) and any(
+            os.path.exists(f"{self.runs}/{n}/plan.json") for n in os.listdir(self.runs)) else set()
 
     def until(self, *steps):
         """Waits until exactly these have ended, and looks a moment later whether that is still all."""

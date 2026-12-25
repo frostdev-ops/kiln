@@ -7,5 +7,7 @@ reads = [
     "native/core/abi/services/kiln_creature_model.h",
     "native/core/abi/services/kiln_render.h",
     "native/core/abi/services/kiln_visuals.h",
+    "native/services/visuals/tests/data/*.txt",
     "sigdb/symbols/client.d/visual-attachments.json",
+    "tools/modelcook/cook/bodybones.py",
 ]
