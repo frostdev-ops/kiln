@@ -19,7 +19,8 @@ public sealed class GateVillagerMod : Mod
     private const string Townsfolk = "8f86c68d-363a-4c6f-91c9-91c35056bbeb", State = "shout", Sequence = "gate-shout", Busy = "gate-busy";
     private const string Clip = "b198a7fe-6893-47a9-84d9-4a39518513d1", Like = "SM_Attack_Sword_Shield_FullBody/Attack_Sword_Shield_01";  // the game's own
     private const double LongestS = 30, ActionS = 1.5, BusyS = 8;
-    private static readonly (double X, double Z)[] Round = [(3, 0), (-3, 0), (0, 3), (0, -3), (5, 5), (-5, 5), (5, -5), (-5, -5)];
+    // The game puts players on a line along Z, on ground that holds; three metres to its side there are drops
+    private static readonly (double X, double Z)[] Round = [(2, 0), (-2, 0), (0, 8), (2, 8), (-2, 8), (0, 3), (0, -3)];
 
     public override void OnBoot(BootContext boot)
     {
@@ -38,20 +39,19 @@ public sealed class GateVillagerMod : Mod
 
     private async Task Run(EntityId player)
     {
-        List<EntityId> villagers = [];
+        var villager = EntityId.None;
         try
         {
-            var gone = await Stand(World.Position(player) ?? throw new InvalidOperationException("the player stands nowhere"), villagers);
-            if (villagers.Count == 0) throw new InvalidOperationException($"no place beside the player holds a townsfolk: {gone}");
-            await Ask(villagers[0], 1);
-            await MakeBusy(villagers[0]);
-            await Ask(villagers[0], 2);
+            villager = await Stand(World.Position(player) ?? throw new InvalidOperationException("the player stands nowhere"));
+            await Ask(villager, 1);
+            await MakeBusy(villager);
+            await Ask(villager, 2);
             Log.Info("DONE");
         }
         catch (Exception e) { Log.Info($"FAILED {e.GetType().Name}: {e.Message.ReplaceLineEndings(" ")}"); }
         finally
         {
-            foreach (var v in villagers.Where(World.Exists)) Spawn.Destroy(v);
+            if (!villager.IsNone && World.Exists(villager)) Spawn.Destroy(villager);
         }
     }
 
@@ -60,27 +60,22 @@ public sealed class GateVillagerMod : Mod
         for (var i = 0; i < n; i++) await Context.Scheduler.NextTick();
     }
 
-    /// <summary>Townsfolk on ground that holds them: round the place where players appear there are drops. Gives where the others went.</summary>
-    private async Task<string> Stand(WorldPosition home, List<EntityId> standing)
+    /// <summary>A townsfolk on ground that holds it. One at a time: with a second one the first is gone.</summary>
+    private async Task<EntityId> Stand(WorldPosition home)
     {
-        List<(EntityId Who, WorldPosition At)> put = [];
+        List<string> gone = [];
         foreach (var (x, z) in Round)
         {
             var at = home with { X = home.X + x, Z = home.Z + z };
             var e = await Spawn.Entity(new Guid(Townsfolk), at, 0, new SpawnOptions { Tag = "gate-villager", Flags = SpawnFlags.Transient });
             Villagers.Of(e)?.Stay();
-            put.Add((e, at));
-        }
-        await Steps(60);
-        List<string> gone = [];
-        foreach (var (e, at) in put)
-        {
+            await Steps(60);
             var p = World.Exists(e) ? World.Position(e) : null;
-            if (p is { } now && Math.Abs(now.Y - home.Y) < 0.8 && at.DistanceTo(now) < 4) { standing.Add(e); continue; }
+            if (p is { } now && at.DistanceTo(now) < 3) return e;
             gone.Add(p is { } far ? string.Create(CultureInfo.InvariantCulture, $"by {far.X - at.X:0.0} {far.Y - at.Y:0.0} {far.Z - at.Z:0.0}") : "gone");
             if (p is not null) Spawn.Destroy(e);
         }
-        return string.Join(", ", gone);
+        throw new InvalidOperationException($"no place beside the player holds a townsfolk: {string.Join(", ", gone)}");
     }
 
     /// <summary>The villager is in the middle of an action that no request of ActorAnimations began.</summary>
