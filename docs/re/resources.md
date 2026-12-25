@@ -103,6 +103,10 @@ only the id made from the GUID counts, and nothing can tell a right GUID from a 
   into is never freed. **[rt]** lab assets-test: register a 256-byte resource under a fresh GUID+type and read the
   exact bytes back; override the Bronze Sword's ItemInfo, read the edited byte, remove the override, read the vanilla
   byte again — all PASS.
+- **Other programs' handles.** Another loader can serve resources through the same functions under handles of its own
+  (Enshwick: the top bit set, `0x80000000 + n`). Since 0.2.0-dev.33.33 the hooks answer only for handles kiln.assets gave
+  out itself, also after that resource is gone ("not available"), and for overrides; every other handle goes on down the
+  hook chain. Before that they took every handle from `0x70000000` up as their own.
 
 ## 3. The content reader and the async IO queue **[dis] [cap]**
 `ContentSubmit` (client 0x1083130) is the only submit path; every content request flows through it. Its first call is
