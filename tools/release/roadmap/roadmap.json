@@ -9544,6 +9544,12 @@
           "gamePending": true
         },
         {
+          "title": "Faster servers on Linux",
+          "text": "A dedicated server on Linux should run at close to full speed with players online on many more machines.",
+          "area": "servers",
+          "kind": "improved"
+        },
+        {
           "title": "Wind and weather for mods",
           "text": "Mods can ask how the clouds drift and what the weather is at a place.",
           "area": "content",
