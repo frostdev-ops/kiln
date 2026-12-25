@@ -310,13 +310,13 @@ void kept_by_a_world() {
     auto a = process(10);
     uint64_t t = 0;
     Subject forge = mod("forge");
-    forge.needed_by = {"anvils"};
+    forge.needed_by = {"hammers"};
     a->begin(forge, &t);
     crash(a, 10);
     g_world = "3ad85aea: Big Forge";
     auto b = process(11);
     check(b->begin(forge, &t) == Why::None && t != 0, "a mod whose things a world would lose is started all the same");
-    check(g_asked == std::vector<std::string>({"forge", "anvils"}), "the mods that need it are asked about too");
+    check(g_asked == std::vector<std::string>({"forge", "hammers"}), "the mods that need it are asked about too");
     const auto list = b->watched();
     const Skipped* kept = in(list, "forge");
     check(kept && kept->kept_by == g_world && kept->why == Why::Crashed && !listed(*b, "forge"), "and is listed with the world");
