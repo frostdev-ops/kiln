@@ -13,7 +13,7 @@ namespace DocSnippets.docs_services_time_4
     {
         public async Task Run()
         {
-#line 120 "docs/kiln/services/time.md"
+#line 121 "docs/kiln/services/time.md"
 if (Time.WindAvailable)
 {
     CloudDrift? drift = Time.CloudDrift;                 // the game's own: Direction, Speed (10..35 m/s), Heading
@@ -39,7 +39,7 @@ namespace DocSnippets.docs_services_time_5
     {
         public async Task Run()
         {
-#line 181 "docs/kiln/services/time.md"
+#line 182 "docs/kiln/services/time.md"
 if (Time.WindAvailable && !PlayerStates.Is(player, PlayerStateId.Sheltered) &&
     Time.KilnWindAt(flame) is { Force: >= KilnWindForce.Strong })
     PutOut();
