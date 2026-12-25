@@ -361,6 +361,19 @@ fn winpath(_t: &Path) -> R {
 
 // ---------------------------------------------------------------- runner
 
+/// The program has its version twice, each from a build step of its own: Tauri's (a release's `--version`: what the
+/// self-update compares and About shows) and Kiln's (`kiln_stamp::version!()`: the tree's VERSION). In a release they are
+/// the same number. A launcher whose Tauri version was left behind would offer itself the same update after every restart.
+fn versions(_: &Path) -> R {
+    versions_agree(&crate::context().package_info().version.to_string(), kiln_manage::version(), option_env!("KILN_RELEASE_BUILD").is_some())
+}
+
+/// `release` false: a development build, whose launcher keeps the crate's version.
+fn versions_agree(launcher: &str, kiln: &str, release: bool) -> R {
+    ensure(!release || launcher == kiln, format!("the launcher says it is {launcher}, its Kiln is {kiln}: a release has one version"))?;
+    Ok(format!("launcher {launcher}, Kiln {kiln}"))
+}
+
 /// The self-update's fixed parts (its crate looks at them: the sources are https and in order), and this binary knows
 /// what it was bundled as (Tauri patches the bundle type into each package's binary; the AppImage and NSIS builds update
 /// in place). The Nexus Mods build: no self-update linked (crate::distribution); the update commands report it disabled.
@@ -407,6 +420,7 @@ pub fn run(args: &[String]) -> i32 {
     run("kiln_json", &kiln_json);
     run("zstd", &zstd);
     run("play_once", &play_once);
+    run("versions", &versions);
     run("self_update", &self_update);
     run("nexus_oauth", &nexus_oauth);
     #[cfg(not(windows))]
@@ -447,4 +461,20 @@ pub fn run(args: &[String]) -> i32 {
         let _ = fs::remove_dir_all(&t);
     }
     if failed == 0 { 0 } else { 1 }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_release_whose_two_versions_differ_fails() {
+        assert_eq!(versions_agree("0.2.0-dev.33.35", "0.2.0-dev.33.35", true).unwrap(), "launcher 0.2.0-dev.33.35, Kiln 0.2.0-dev.33.35");
+        // either one left behind, or a launcher that was built without `--version`
+        for (launcher, kiln) in [("0.2.0-dev.33.34", "0.2.0-dev.33.35"), ("0.2.0-dev.33.35", "0.2.0-dev.33.34"), ("0.2.0-dev", "0.2.0-dev.33.35")] {
+            let said = versions_agree(launcher, kiln, true).unwrap_err();
+            assert!(said.contains(launcher) && said.contains(kiln), "{said}");
+        }
+        assert!(versions_agree("0.2.0-dev", "0.2.0-dev.33.35", false).is_ok(), "a development build");
+    }
 }

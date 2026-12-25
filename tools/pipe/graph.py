@@ -24,7 +24,7 @@ FIELDS = {
     "run": TEXT, "why": TEXT, "kind": TEXT, "src": TEXTS, "deps": TEXTS, "out": TEXTS, "discover": TEXTS, "name": TEXT,
     "reads": TEXTS, "split": TEXT, "shards": NUMBER, "needs": TEXTS, "env": TEXTS, "private": TEXTS, "stamp": YES, "net": YES, "sha256": TEXT, "verify": TEXT,
     "cache": TEXTS, "cores": NUMBER, "ram_gb": NUMBER, "limit_s": NUMBER, "est_s": NUMBER, "tier": TEXT, "class": TEXT,
-    "owner": TEXT, "protects": TEXT,
+    "owner": TEXT, "protects": TEXT, "covers": TEXTS, "fix": TEXT, "fixes": TEXTS,
 }
 CHOICES = {
     "kind": KINDS, "name": ("stem", "path"), "split": ("project", "class", "file", "spec", "none"),
@@ -68,6 +68,8 @@ class Step:
     protects: str = ""
     shard: str = ""       # with split: "2of4", or "sum" for the step that adds the shards up and starts nothing
     times: tuple = ()     # ((unit, seconds), …) as last known, for a shard: plan.with_times
+    fix: tuple = ()       # script and arguments that make the generated files this check compares
+    fixes: tuple = ()     # patterns of those files: repository paths
     problem: str = ""     # it can't run: BROKEN with this text
 
     @property
@@ -105,11 +107,15 @@ class Graph:
     unnamed: list         # repository paths no step names
     unnamed_rule: str     # fail | off
     absent: dict = dataclasses.field(default_factory=dict)  # entry -> input folder that was not given
+    tables: dict = dataclasses.field(default_factory=dict)  # entry -> (file, its table), the absent ones too
     shared_caches: tuple = ()   # names of caches that travel to other machines
 
     def wanted(self, target):
         """The steps of a target and everything they need, dependencies first."""
-        names = self._names(target)
+        return self.ordered(self._names(target))
+
+    def ordered(self, names):
+        """These steps and everything they need, dependencies first."""
         order, state = [], {}
 
         def visit(name):
@@ -200,6 +206,8 @@ def parse(texts):
             else:
                 bad.append(f"{path}: unknown table or field {table!r}; known here: step, check, target" +
                            (", input, stage, unused, settings" if main else f" (input, stage, unused and settings live in {STEPS_FILE})"))
+    if any("not valid TOML" in b or "must begin with schema" in b for b in bad):  # what the other files name may stand in it
+        raise PipeError("the step files are wrong:\n  " + "\n  ".join(bad))
     for k, v in settings_seen.items():
         if k not in SETTINGS:
             bad.append(f"{STEPS_FILE}: [settings] has no {k!r}; known: {', '.join(SETTINGS)}")
@@ -306,6 +314,8 @@ def _rules(d, bad):
             bad.append(f"{at}: private is only for kinds that always run: what a {kind} step depends on must be in its key (env)")
         if any(not PLAIN_NAME.fullmatch(x) for x in e.get("cache", [])):
             bad.append(f"{at}: a cache has a plain name")
+        if ("fix" in e) != ("fixes" in e) or ("fix" in e and kind != "check"):
+            bad.append(f"{at}: fix (the command that makes the files) and fixes (which files) go together, on a check")
         for k in ("name", "reads", "split"):
             if k in e and "discover" not in e:
                 bad.append(f"{at}: {k} goes with discover")
@@ -320,16 +330,16 @@ def _rules(d, bad):
             bad.append(f"{at}: shards goes with split = {' or '.join(SPLITS)}")
         if "cores" in e and type(e["cores"]) is not int:
             bad.append(f"{at}: cores is a whole number")
-        for k in ("run", "verify"):
+        for k in ("run", "verify", "fix"):
             try:
                 if k in e and not shlex.split(e[k]):
                     bad.append(f"{at}: {k} is empty")
             except ValueError as err:
                 bad.append(f"{at}: {k}: {err}")
-        for k in ("src", "discover", "out") + (("reads",) if isinstance(e.get("reads"), list) else ()):
+        for k in ("src", "discover", "out", "covers", "fixes") + (("reads",) if isinstance(e.get("reads"), list) else ()):
             for p in e.get(k, []):
                 folder, _, rest = p.removeprefix("!").rpartition(":")
-                if folder and (folder not in d.inputs or k == "out"):
+                if folder and (folder not in d.inputs or k in ("out", "covers", "fixes")):
                     bad.append(f"{at}: {k} names the input folder {folder!r}, which {STEPS_FILE} does not have")
                 if not _inside(rest):
                     bad.append(f"{at}: {k}: {p!r} is not a path inside the folder")
@@ -415,10 +425,18 @@ def expand(d, tree, inputs, read=None):
     repo = Files(tree)
     given = {k: Files(v) for k, v in inputs.items()}
     check_inputs(d, inputs)
-    bad, steps, entries, absent, named = [], {}, {}, {}, set()
+    bad, steps, entries, absent, named, asked = [], {}, {}, {}, set(), {}
 
     def files(patterns, at):
-        """(repository files, {input folder: files}, problem with an input folder)"""
+        """(repository files, {input folder: files}, problem with an input folder). The hundreds of steps of one entry mostly ask for the
+        same: it is worked out, and sorted, once."""
+        key = (at, *patterns)
+        if key not in asked:
+            in_repo, in_folder, problem = asked[key] = _files(patterns, at)
+            named.update(in_repo)
+        return asked[key]
+
+    def _files(patterns, at):
         found, taken, problem = {"": set()}, {}, ""
         split = [(p.startswith("!"), *p.removeprefix("!").rpartition(":")[::2]) for p in patterns]
         for minus, folder, rest in split:
@@ -435,7 +453,7 @@ def expand(d, tree, inputs, read=None):
                 else:
                     bad.append(f"{at}: " + (f"every file of {rest!r} is taken out again by a ! pattern" if hits else f"no file matches {rest!r}" + _submodule(rest)))
             found.setdefault(folder, set()).update(left)
-        return found.pop(""), found, problem
+        return tuple(sorted(found.pop(""))), {k: tuple(sorted(v)) for k, v in found.items()}, problem
 
     def _submodule(rest):
         """A pattern below a submodule finds nothing: the repository only holds the submodule's commit."""
@@ -445,7 +463,7 @@ def expand(d, tree, inputs, read=None):
     for name, (path, e) in d.entries.items():
         at = f"{path}: [{name}]"
         script = shlex.split(e["run"])[0]
-        for s in {script, *(shlex.split(e["verify"])[:1] if "verify" in e else [])}:
+        for s in {script, *(shlex.split(e[k])[0] for k in ("verify", "fix") if k in e)}:
             if s not in tree:
                 bad.append(f"{at}: {s} is not in the repository")
             elif not str(tree[s]).endswith("755"):
@@ -462,7 +480,7 @@ def expand(d, tree, inputs, read=None):
             continue
         if "discover" in e:
             in_repo, in_folder, problem = files(e["discover"], at)
-            hits = [("", p) for p in sorted(in_repo)] + [(f, p) for f in sorted(in_folder) for p in sorted(in_folder[f])]
+            hits = [("", p) for p in in_repo] + [(f, p) for f in sorted(in_folder) for p in in_folder[f]]
             if problem or not hits:  # a pattern without a file in the folder is a step of its own that says so
                 hits.append(("", None))
                 if not problem:
@@ -474,7 +492,7 @@ def expand(d, tree, inputs, read=None):
             step = _step(name, path, e, folder, hit, files, given, repo, read, bad, "" if hit else problem)
             if step.name in steps:
                 bad.append(f"{at}: two files give the step {step.name}; set name = \"path\"")
-            named.update(step.src)
+            named.update(step.run[:1], step.verify[:1])
             for one in _shards(step, e):
                 steps[one.name] = one
                 entries[name].append(one.name)
@@ -505,7 +523,18 @@ def expand(d, tree, inputs, read=None):
     if bad:
         raise PipeError("the step files are wrong:\n  " + "\n  ".join(dict.fromkeys(bad)))
     unnamed = [p for p in repo.paths if p not in named and p != STEPS_FILE and not CHECKS.fullmatch(p) and tree[p] != "pin"]
-    return Graph(steps, entries, dict(d.targets), dict(d.inputs), unnamed, d.unnamed_paths, absent, d.shared_caches)
+    return Graph(steps, entries, dict(d.targets), dict(d.inputs), unnamed, d.unnamed_paths, absent, dict(d.entries), d.shared_caches)
+
+
+def _with(paths, more):
+    """A sorted tuple of paths with a few more in it."""
+    out = None
+    for p in more:
+        i = bisect.bisect_left(out or paths, p)
+        if (out or paths)[i:i + 1] not in ((p,), [p]):
+            out = out or list(paths)
+            out.insert(i, p)
+    return paths if out is None else tuple(out)
 
 
 def _starred(word, given):
@@ -542,7 +571,8 @@ def _step(name, path, e, folder, hit, files, given, repo, read, bad, problem):
 
     patterns, deps = [] if problem else [fill(p, quoted) for p in e.get("src", [])], list(e.get("deps", []))
     if hit is not None:
-        patterns.insert(0, (folder + ":" if folder else "") + quoted(hit))
+        if folder:
+            patterns.insert(0, folder + ":" + quoted(hit))
         reads = e.get("reads", [])
         if isinstance(reads, str):
             beside = (words["dir"] + "/" if words["dir"] != "." else "") + reads
@@ -552,20 +582,23 @@ def _step(name, path, e, folder, hit, files, given, repo, read, bad, problem):
                 patterns.append(quoted(beside))
         patterns += [fill(p, quoted) for p in reads]
     src, inputs, lacks = files(patterns, at)
+    own = {hit} if hit is not None and not folder else set()  # after the ! patterns: they may leave out the others of its kind
     run = tuple(fill(w) for w in shlex.split(e["run"]))
     verify = tuple(fill(w) for w in shlex.split(e.get("verify", "")))
-    src.update(run[:1], verify[:1])
+    own.update(run[:1], verify[:1])
     kind = e["kind"]
     return Step(
-        name=step_name, entry=name, where=path, kind=kind, run=run, why=fill(e["why"], starred=True), src=tuple(sorted(src)),
-        inputs=tuple((k, tuple(sorted(v))) for k, v in sorted(inputs.items())), found=bool(folder),
+        name=step_name, entry=name, where=path, kind=kind, run=run, why=fill(e["why"], starred=True), src=_with(src, own),
+        inputs=tuple(sorted(inputs.items())), found=bool(folder),
         deps=tuple(fill(x, quoted) for x in deps if not x.startswith("stage:")), stages=tuple(x[6:] for x in deps if x.startswith("stage:")),
         out=tuple(e.get("out", ())), needs=tuple(e.get("needs", ())), env=tuple(sorted(e.get("env", ()))),
         private=tuple(sorted(e.get("private", ()))),
         cache=tuple(e.get("cache", ())), stamp=e.get("stamp", False), net=e.get("net", False), sha256=e.get("sha256", ""),
         verify=verify, cores=e.get("cores", 1), ram_gb=e.get("ram_gb", 2),
         limit_s=e.get("limit_s", 3600 if kind in REUSED else 600), est_s=e.get("est_s", 10), tier=e.get("tier", ""),
-        cls=e.get("class", ""), owner=e.get("owner", ""), protects=e.get("protects", ""), problem=problem or lacks)
+        cls=e.get("class", ""), owner=e.get("owner", ""), protects=e.get("protects", ""),
+        fix=tuple(fill(w) for w in shlex.split(e.get("fix", ""))), fixes=tuple(fill(p, quoted) for p in e.get("fixes", ())),
+        problem=problem or lacks)
 
 
 def _shards(step, e):

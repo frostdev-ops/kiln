@@ -22,6 +22,13 @@ SUBMODULE, LINK = "160000", "120000"
 PIN = "pin"  # SUBMODULE.commit, a file that only steps see: the commit a submodule is pinned to
 
 
+class NotHere(PipeError):
+    """A submodule, or its commit, is not in this checkout."""
+
+    def __init__(self, text):
+        super().__init__(text, "INFRA")
+
+
 def git_env(**more):
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
     env.update(LC_ALL="C", GIT_OPTIONAL_LOCKS="0", GIT_CONFIG_COUNT=str(len(GIT_SETTINGS)))
@@ -39,9 +46,11 @@ class Tree:
         self.env = git_env(GIT_INDEX_FILE=f"{scratch}/index", GIT_OBJECT_DIRECTORY=f"{scratch}/objects")
         self.commit = self.tree = ""
         self.dirty = False
+        self.asked = False    # of a commit that was asked for: the working tree, and what is checked out in it, does not count
         self.files = {}       # path -> (git mode, blob id)
         self.converted = {}   # path -> "eol=crlf": what .gitattributes makes of a file when it is written out, where that is not its blob
         self._inside = {}     # submodule -> its files
+        self._modules = {}    # submodule -> the submodules in it, {path below it: commit}
         self._checked = {}    # link -> what is wrong with it, or ""
 
     @classmethod
@@ -70,15 +79,22 @@ class Tree:
         return t
 
     @classmethod
-    def at(cls, repo, commit, scratch):
-        """The files of one commit, whatever is checked out."""
+    def at(cls, where, commit, scratch):
+        """The files of one commit (its id or a name of it), whatever is checked out in the repository around `where`."""
+        r = subprocess.run(["git", "-C", where, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-path", "objects"],
+                           capture_output=True, text=True, env=git_env())
+        if r.returncode:
+            raise PipeError(f"{os.path.abspath(where)} is not in a git checkout ({r.stderr.strip()}): start pipe inside the repository")
+        repo, objects = r.stdout.splitlines()
         t = cls(repo, scratch)
         os.makedirs(f"{scratch}/objects", exist_ok=True)
-        r = subprocess.run(["git", "-C", repo, "rev-parse", "--path-format=absolute", "--git-path", "objects"], capture_output=True, text=True, env=git_env())
-        t.env["GIT_ALTERNATE_OBJECT_DIRECTORIES"] = r.stdout.strip()
-        if r.returncode or subprocess.run(["git", "-C", repo, "cat-file", "-e", f"{commit}^{{commit}}"], capture_output=True, env=t.env).returncode:
-            raise PipeError(f"the commit {commit[:12]} is not in {os.path.abspath(repo)}: git fetch it there first")
-        t.commit, t.tree = commit, t.git("rev-parse", f"{commit}^{{tree}}").strip()
+        t.env["GIT_ALTERNATE_OBJECT_DIRECTORIES"] = objects
+        r = subprocess.run(["git", "-C", repo, "rev-parse", "--verify", "--end-of-options", f"{commit}^{{commit}}"], capture_output=True, text=True, env=t.env)
+        if r.returncode:
+            raise PipeError(f"the commit {commit[:40]} is not in {repo}: git fetch it there first, or check its name")
+        t.asked, t.commit = True, r.stdout.strip()
+        t.tree = t.git("rev-parse", f"{t.commit}^{{tree}}").strip()
+        t.env["GIT_ATTR_SOURCE"] = t.tree  # that commit's .gitattributes, not those of the working tree, also when files are written out
         t._list()
         t._conversions(f"--source={t.tree}")
         return t
@@ -119,10 +135,11 @@ class Tree:
                 self.converted[path] = " ".join([*self.converted.get(path, "").split(), f"{name}={value}"])
 
     def row(self, path):
-        """A file in a key: [path, mode, blob id]. Raises PipeError if these would not say what a step reads."""
+        """A file in a key: [path, mode, blob id]. Raises PipeError if these would not say what a step reads. Of a submodule that is not here
+        they do say it: what was made of it may be in the store. A step that has to run needs it (away)."""
         mode, blob = self.files[path]
         if mode == SUBMODULE:
-            self.inside(path)
+            self.away(path)
         elif mode == LINK:
             if path not in self._checked:
                 target = self.read(path).decode("utf-8", "surrogateescape")
@@ -137,18 +154,47 @@ class Tree:
         return [path, mode, blob]
 
     def inside(self, path):
-        """The files of a submodule at the commit this tree names: {path below it: mode}."""
+        """The files of a submodule at the commit this tree names, and of the submodules in it at the commits that it names:
+        {path below it: mode}."""
         if path not in self._inside:
-            commit = self.files[path][1]
-            if not os.path.exists(f"{self.repo}/{path}/.git"):
-                raise infra(f"{path} is a submodule and not here: git submodule update --init {path}")
-            r = subprocess.run(["git", "-C", f"{self.repo}/{path}", "status", "--porcelain"], capture_output=True, text=True, env=git_env())
-            if r.returncode or r.stdout:
-                raise PipeError(f"{path} is a submodule with changes that are not committed in it ({(r.stdout or r.stderr).splitlines()[0].strip()}): it "
-                                f"counts with its commit, so they would not be seen. Commit them there, or put them away")
-            rows = [x.split("\t", 1) for x in self.git("ls-tree", "-r", "-z", "--full-tree", commit, sub=path).split("\0") if x]
-            self._inside[path] = {p: meta.split()[0] for meta, p in rows if not meta.startswith(SUBMODULE)}
+            files, modules, todo = {}, {}, [("", self.files[path][1])]
+            for below, commit in todo:
+                at = f"{path}/{below}".rstrip("/")
+                if not os.path.exists(f"{self.repo}/{at}/.git"):
+                    raise NotHere(f"{at} is a submodule and not here: git submodule update --init {'--recursive ' if below else ''}{path}")
+                git = ["git", "-C", f"{self.repo}/{at}"]
+                if subprocess.run([*git, "cat-file", "-e", f"{commit}^{{commit}}"], capture_output=True, env=git_env()).returncode:
+                    raise NotHere(f"{at} is a submodule and does not have the commit {commit}: git -C {at} fetch origin {commit}")
+                r = subprocess.run([*git, "status", "--porcelain"], capture_output=True, text=True, env=git_env())
+                if not self.asked and (r.returncode or r.stdout):
+                    raise PipeError(f"{at} is a submodule with changes that are not committed in it ({(r.stdout or r.stderr).splitlines()[0].strip()}): it "
+                                    f"counts with its commit, so they would not be seen. Commit them there, or put them away")
+                for row in self.git("ls-tree", "-r", "-z", "--full-tree", commit, sub=at).split("\0"):
+                    if row:
+                        meta, p = row.split("\t", 1)
+                        mode, _, blob = meta.split()
+                        if mode == SUBMODULE:
+                            modules[below + p] = blob
+                            todo.append((f"{below}{p}/", blob))
+                        else:
+                            files[below + p] = mode
+            self._inside[path], self._modules[path] = files, modules
         return self._inside[path]
+
+    def away(self, path):
+        """Why a submodule's files are not here, or ""."""
+        try:
+            self.inside(path)
+            return ""
+        except NotHere as e:
+            return str(e)
+
+    def submodules(self, paths):
+        """What the files of the submodules among these paths do not say, and their commit does:
+        {path: {"commit": …, "date": seconds since 1970, "inside": {path below it: commit}}}"""
+        subs = [p for p in paths if self.files[p][0] == SUBMODULE and self.inside(p) is not None]
+        return {p: {"commit": self.files[p][1], "date": int(self.git("show", "-s", "--format=%ct", self.files[p][1], sub=p)),
+                    "inside": self._modules[p]} for p in subs}
 
     def expand(self, paths):
         """These paths as files: a submodule is all its files."""
@@ -184,8 +230,9 @@ class Tree:
                 f.write(self.read(p))
         for sub in subs:
             modes.update({f"{sub}/{p}": mode for p, mode in self.inside(sub).items()})
-            self.git("read-tree", self.files[sub][1], sub=sub)
-            self.git("checkout-index", "-f", "-a", f"--prefix={dest}/{sub}/", sub=sub)
+            for at, commit in [(sub, self.files[sub][1]), *((f"{sub}/{p}", c) for p, c in self._modules[sub].items())]:
+                self.git("read-tree", commit, sub=at)
+                self.git("checkout-index", "-f", "-a", f"--prefix={dest}/{at}/", sub=at)
         for p, mode in modes.items():
             if mode != LINK:
                 os.chmod(f"{dest}/{p}", 0o555 if mode == "100755" else 0o444)

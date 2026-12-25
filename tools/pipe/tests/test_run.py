@@ -130,10 +130,17 @@ class ASmallBuild(SmallBuild):
             with open(f"{self.store}/blob/{o['sha256'][:2]}/{o['sha256']}", encoding="utf-8") as f:
                 got[o["path"]] = f.read().split()
         self.assertEqual({"CARGO_BUILD_JOBS", "CMAKE_BUILD_PARALLEL_LEVEL", "HOME", "LANG", "PATH", "PIPE_CACHE", "PIPE_CORES", "PIPE_DEP", "PIPE_IN",
-                          "PIPE_MARK", "PIPE_OUT", "PIPE_RAM_GB", "PIPE_REPORT", "PIPE_SRC", "PIPE_STEP", "SOME", "TMPDIR", "TZ"},
+                          "PIPE_MARK", "PIPE_OUT", "PIPE_OUT_PATTERNS", "PIPE_RAM_GB", "PIPE_REPORT", "PIPE_SRC", "PIPE_STEP", "SOME", "TMPDIR", "TZ"},
                          set(got["env"]) - {"PWD", "SHLVL", "_", "OLDPWD"})
         self.assertEqual(["./run/x.sh", "./src/value.txt"], got["files"])
         self.assertEqual((["header"], ["cc"]), (got["deps"], got["caches"]))
+
+    def test_a_steps_folder_has_no_character_that_a_shell_quotes(self):
+        for name in ("a", "b"):
+            self.write(f"tests/{name}.txt", name)
+        self.one('echo "$PIPE_STEP in $TMPDIR"; [ "$(printf %q "$TMPDIR")" = "$TMPDIR" ]', 'discover = ["tests/*.txt"]')
+        self.pipe("run", "x", want=0)
+        self.assertEqual({"x/a", "x/b"}, set(self.verdicts()))
 
     def test_only_a_lab_step_gets_the_parts(self):
         self.write("run/parts.sh", '#!/bin/sh\necho "${PIPE_PARTS-none}" >"$PIPE_OUT/said"\n')
@@ -256,7 +263,7 @@ class WhatThePersonSees(SmallBuild):
         for args, needle in ((("run", "all", "--her"), "unrecognized arguments: --her"), (("run",), "required: target"), (("rnu",), "invalid choice"),
                              (("run", "al"), "Did you mean all"), (("run", "all", "--cores", "0"), "must be above 0"),
                              (("run", "all", "--input", "x"), "must be NAME=DIR"), (("run", "all", "--input", "x=/"), "no such input folder"),
-                             (("check", "--full"), "not built yet"), (("lab", "run", "x"), "no scenario"), (("get", "1"), "not built yet"), (("go", "1"), "not a version"), (("hold", "1"), "--reason must say why"),
+                             (("check", "--full"), "no check has the tier"), (("lab", "run", "x"), "no scenario"), (("get", "1"), "arguments are required: --to"), (("go", "1"), "not a version"), (("hold", "1"), "--reason must say why"),
                              (("status",), "no run in"), (("log", "x"), "no run in"), (("accept", "says"), "required: --reason")):
             with self.subTest(args):
                 self.assertIn(needle, self.pipe(*args, want=4).stdout)

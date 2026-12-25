@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 """release.sh --worktree only in a plain test run (an explicit --out that is not a release folder, ~/Kiln-release/kiln-*),
-and no publish step takes a test build of a working tree. Argument handling only: every release.sh run here stops
-before its first build, at the updater key check of a scratch HOME (no key there), so nothing is built, signed or read
+and no publish step takes a test build of a working tree; the words of KILN_PIPE_STAGES. Argument handling only: every
+release.sh run here stops before its first build, at the updater key check of a scratch HOME (no key there), so nothing is built, signed or read
 from the real ~/.config/kiln-release.   python3 -I tools/release/test_worktree_guard.py"""
 import contextlib
 import importlib.util
@@ -33,10 +33,19 @@ class WorktreeGuard(unittest.TestCase):
                                       text=True).stdout.strip()
         self.work = self.root / "work"
 
-    def release(self, *args):
-        env = {"PATH": os.environ["PATH"], "HOME": str(self.home), "KILN_GLIBC_DIR": str(self.root / "glibc")}
+    def release(self, *args, **more):
+        env = {"PATH": os.environ["PATH"], "HOME": str(self.home), "KILN_GLIBC_DIR": str(self.root / "glibc"), **more}
         return subprocess.run(["bash", str(HERE / "release.sh"), self.version, "--work", str(self.work), *map(str, args)],
                               env=env, cwd=self.root, capture_output=True, text=True, timeout=60)
+
+    def test_a_word_of_the_switch_that_nobody_reads_stops_the_run_at_once(self):
+        engine = (HERE.parents[1] / "tools/pipe/pipe").exists()   # without it the checks would fail after the whole build
+        for words, good in (("", True), ("files", True), ("checks", engine), ("checks files", engine), ("cheks", False), ("files,checks", False)):
+            with self.subTest(words=words):
+                r = self.release(KILN_PIPE_STAGES=words)
+                self.assertEqual(r.returncode, 1 if good else 2, r.stderr)
+                self.assertIn(NO_KEY if good else "is not understood here", r.stderr)
+                self.assertNothingMade()
 
     def assertNothingMade(self):
         self.assertFalse(self.work.exists())

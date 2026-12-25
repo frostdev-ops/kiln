@@ -165,6 +165,11 @@ while (($#)); do
   esac
 done
 [[ -n $version ]] || { echo "usage: $0 VERSION [options] (tools/release/version.sh dev|stable prints one)" >&2; exit 2; }
+# KILN_PIPE_STAGES: a word that nobody reads, or checks without the engine that does them, is said here and not after the build
+for w in ${KILN_PIPE_STAGES:-}; do
+  [[ $w == files || ($w == checks && -x $repo/tools/pipe/pipe) ]] || {
+    echo "release: KILN_PIPE_STAGES: '$w' is not understood here (the words: files; checks, when the checkout has tools/pipe)" >&2; exit 2; }
+done
 # a stamp names the commit a stage was built from; a working tree has none to compare with
 if ((resume && worktree)); then
   echo "release: --resume needs a commit: a --worktree test build is not resumable (run it again without --resume)" >&2
@@ -1734,6 +1739,7 @@ if ((checks)); then
     else stage_done checks --data "results=$(printf '%s\n' "${results[@]}")"; fi
   else
     mapfile -t results < <(resume_py get --work "$work" --stage checks results)
+    ((${#results[@]})) || results=("FAIL  the run before left no results of its checks (see $log)")
     printf '%s\n' "${results[@]}" | tee -a "$log"
   fi
 fi

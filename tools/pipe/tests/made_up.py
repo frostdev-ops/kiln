@@ -18,6 +18,14 @@ GIT = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid", "GIT_COM
        "GIT_COMMITTER_DATE": "2026-01-02T03:04:05Z", "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_SYSTEM": "/dev/null"}
 
 
+def release_steps():
+    """Kiln's pipeline/steps.toml without the parts that build the runtime and the Rust programs: a made-up repository does not have
+    their sources, and what is tested in one starts from a finished release."""
+    with open(f"{os.path.dirname(os.path.dirname(PIPE))}/pipeline/steps.toml", encoding="utf-8") as f:
+        parts = re.split(r"(?m)^(?=# ---- )", f.read())
+    return "".join(p for p in parts if not p.startswith(("# ---- the runtime:", "# ---- the Rust programs:")))
+
+
 class MadeUp(unittest.TestCase):
     """self.repo is an empty git repository, self.home holds the store and the runs."""
 

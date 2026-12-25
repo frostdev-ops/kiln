@@ -851,6 +851,10 @@ Each release:
    `/linux`, `/deb`, `/server`, `/runtime`) lists every file of the release with its size and SHA-256. In the site
    repository: `node scripts/kiln-release-data.mjs ~/Kiln-release/kiln-$V --verify`, commit
    `src/data/kilnRelease.json`, deploy. Do it after step 5, so the files are there when the page names them.
+8. Nexus Mods (optional): `python3 -I tools/release/nexus.py ~/Kiln-release/kiln-$V` shows what would go up (a dry
+   run, GET calls only; release.sh runs it at the end when the key is there), then add `--publish` to upload. It
+   uploads the Nexus build (nexus/), never the direct one. When an upload fails half way (a storage error), run it
+   again with `--only` naming the kinds that are still missing: a kind that went up must not be uploaded twice.
 
 ### Publishing with `pipe`
 
@@ -866,10 +870,6 @@ started again after a break. What a person decides about a release is one file b
 
 The steps that publish start only through these commands: `pipe run publish`, or one of its steps by name, is refused, since nobody would have said go or signed off.
 Publish one release with `publish.sh` or with `pipe`, not with both. `publish.sh` stays as it is until a release went out with `pipe`.
-8. Nexus Mods (optional): `python3 -I tools/release/nexus.py ~/Kiln-release/kiln-$V` shows what would go up (a dry
-   run, GET calls only; release.sh runs it at the end when the key is there), then add `--publish` to upload. It
-   uploads the Nexus build (nexus/), never the direct one. When an upload fails half way (a storage error), run it
-   again with `--only` naming the kinds that are still missing: a kind that went up must not be uploaded twice.
 
 ### The roadmap
 Every release, minor patches (0.2.0-dev.29.N) and majors (0.2.0-dev.30) alike, moves on
@@ -1141,6 +1141,9 @@ publishing status.
 - The first release creates the files (`POST /mod-files`); later releases add versions (`POST /mod-files/{id}/versions`).
   The file ids are kept in `~/.config/kiln-release/nexus-state.json`; without it, a file of the same name on the page
   is reused. The changelog goes to `POST /mods/{id}/changelogs` (the release notes). A version is uploaded once.
+  What a run has put up is kept there too: when it broke off, run the same command again, and it goes on where it stopped.
+  If the answer to a `POST` was lost, the page's number of versions tells whether it landed. A page that does not show it
+  yet is asked again after ten minutes, and a number that fits neither stops the run for a person to look.
 - The main files carry `update_mod_version`, so the page's version field (it says "1.0" until the first upload)
   becomes the release version. The API can't set that field on its own.
 - `--sync-description` compares the page's description with `docs/kiln/launcher/nexus-description.bbcode` (the site

@@ -7,6 +7,8 @@
     fetch.py npm    LOCK                          npm.tar: every package of a package-lock.json that Linux x64 installs, checked likewise
     fetch.py nuget  LIST                          nuget.tar: the packages of a list with lines "id version sha256"
     fetch.py git    URL COMMIT                    source.tar: the files of a commit and of its submodules, as git's objects have them
+    fetch.py fork   URL SUBMODULE.commit          the same for the commit that a submodule of this repository is pinned to, with the notes about
+                                                  it that tools/release/lib/sf-source.sh leaves in a source export (KILN-SOURCE-…)
     fetch.py file   URL                           the file itself, under its own name
 
     fetch.py update [STEP…]                       in a checkout: runs these fetch steps (all) and writes their new sha256 into
@@ -38,6 +40,14 @@ def stop(text):
     sys.exit(f"fetch: {text}")
 
 
+def lost(text):
+    """The network failed, or the server: the machine's trouble (INFRA), never a red step."""
+    if os.environ.get("PIPE_REPORT"):
+        with open(os.environ["PIPE_REPORT"], "w", encoding="utf-8") as f:
+            json.dump({"verdict": "INFRA", "message": text}, f)
+    stop(text)
+
+
 def get(url):
     for n in range(TRIES):
         try:
@@ -45,8 +55,10 @@ def get(url):
                 return r.read()
         except (OSError, urllib.error.URLError) as e:
             code = getattr(e, "code", 0)
-            if n + 1 == TRIES or 400 <= code < 500 and code not in (408, 429):
+            if 400 <= code < 500 and code not in (408, 429):
                 stop(f"{url}: {e}")
+            if n + 1 == TRIES:
+                lost(f"{url} did not come: {e}")
             time.sleep(2 ** n)
 
 
@@ -119,7 +131,8 @@ def nuget(out, where):
                                      for i, v, s in rows]))
 
 
-def git(out, url, commit):
+def git(out, url, commit, notes=None):
+    """notes: a function of (the commit's time, {path of a submodule: its commit}) that gives more files."""
     if not re.fullmatch(r"[0-9a-f]{40}", commit):
         stop(f"{commit} is not a full commit id")
     env = {**{k: v for k, v in os.environ.items() if not k.startswith("GIT_")}, "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_SYSTEM": "/dev/null",
@@ -131,7 +144,7 @@ def git(out, url, commit):
             stop(f"git {' '.join(args)[:100]} failed")
         return r.stdout
 
-    files = {}
+    files, inside, when = {}, {}, []
 
     def take(url, commit, below):
         with tempfile.TemporaryDirectory() as repo:
@@ -141,13 +154,14 @@ def git(out, url, commit):
                     break
                 time.sleep(2 ** n)
             run(repo, "fsck", "--full", "--no-reflogs", "--no-dangling")  # every object hashes to its name, the commit's down to each file
+            when.append(int(run(repo, "show", "-s", "--format=%ct", commit)))
             rows = [r.split(b"\t", 1) for r in run(repo, "ls-tree", "-rz", commit).split(b"\0") if r]
             modules = {}
             for meta, raw in rows:
                 mode, _, blob = meta.decode().split()
                 path = raw.decode()
                 if mode == "160000":
-                    modules[path] = blob
+                    modules[path] = inside[below + path] = blob
                     continue
                 data = run(repo, "cat-file", "blob", blob)
                 if path.rpartition("/")[2] == ".gitattributes" and b"filter=lfs" in data:
@@ -165,7 +179,21 @@ def git(out, url, commit):
             take(urls[path], sub, f"{below}{path}/")
 
     take(url, commit, "")
+    files.update(notes(when[0], inside) if notes else {})
     pack(f"{out}/source.tar", files, commit)
+
+
+def fork(out, url, pin):
+    if os.path.exists(pin):
+        with open(pin, encoding="ascii") as f:
+            commit = f.read().strip()
+    else:  # that file is there only for a step; in a checkout git has the pin
+        said = subprocess.run(["git", "ls-files", "-s", "--", pin.removesuffix(".commit")], stdout=subprocess.PIPE, text=True, check=True).stdout.split()
+        commit = said[1] if said[:1] == ["160000"] else stop(f"{pin}: {pin.removesuffix('.commit')} is no submodule here")
+    name = "/".join(url.removesuffix(".git").split("/")[-2:])
+    git(out, url, commit, lambda when, inside: {
+        "KILN-SOURCE-COMMIT": f"{name} {commit}\n".encode(), "KILN-SOURCE-EPOCH": f"{when}\n".encode(),
+        "KILN-SOURCE-SUBMODULES.json": (json.dumps([{"path": p, "commit": c} for p, c in sorted(inside.items())], indent=2) + "\n").encode()})
 
 
 def file(out, url):
@@ -217,7 +245,7 @@ def update(names):
 
 
 def main(argv):
-    what = {"crates": crates, "npm": npm, "nuget": nuget, "git": git, "file": file}
+    what = {"crates": crates, "npm": npm, "nuget": nuget, "git": git, "fork": fork, "file": file}
     if argv[:1] == ["update"]:
         update(argv[1:])
     elif argv and argv[0] in what:

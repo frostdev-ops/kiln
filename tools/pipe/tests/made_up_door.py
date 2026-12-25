@@ -255,12 +255,12 @@ class SeveralMachines(SmallBuild):
         with open(f"{self.home}/{machine}/out.txt", encoding="utf-8") as f:
             return f.read()
 
-    def home_run(self, target="all", *words, machine="one", want=0, connect=True, wait=True, **more):
+    def home_run(self, target="all", *words, machine="one", want=0, connect=True, wait=True, command="run", **more):
         """A run with the door on `machine`."""
         if connect:
             self.door.connect("", self.box(machine))
             self.until(lambda: os.path.exists(f"{self.box(machine)}/door"), "the door's first word")
-        p = self.start(machine, "run", target, "--post", self.box(machine), "--cores", "2", "--ram-gb", "2", *words, **more)
+        p = self.start(machine, command, target, "--post", self.box(machine), "--cores", "2", "--ram-gb", "2", *words, **more)
         return self.ended(p, machine, want) if wait else p
 
     def ended(self, p, machine, want=0, timeout=60):

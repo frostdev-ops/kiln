@@ -19,6 +19,7 @@ if sys.version_info < (3, 12):
     sys.exit(3)
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 
+import catalogue  # noqa: E402
 import cold  # noqa: E402
 import execute  # noqa: E402
 import far as far_  # noqa: E402
@@ -26,6 +27,7 @@ import formats  # noqa: E402
 import graph as graphs  # noqa: E402
 import hold  # noqa: E402
 import keys  # noqa: E402
+import lay  # noqa: E402
 import packs  # noqa: E402
 import plan as plans  # noqa: E402
 import publish  # noqa: E402
@@ -40,8 +42,6 @@ import work  # noqa: E402
 from formats import EXIT, PipeError  # noqa: E402
 from store import Store, disk_full  # noqa: E402
 
-LATER = ("check", "get")
-
 
 class Parser(argparse.ArgumentParser):
     def error(self, message):
@@ -50,7 +50,8 @@ class Parser(argparse.ArgumentParser):
 
 def arguments(argv):
     p = Parser(prog="pipe", description=__doc__, allow_abbrev=False)
-    sub = p.add_subparsers(dest="command", required=True, metavar="plan | run | status | why | log | accept | go | undo | hold | prove | work | unit | talk", parser_class=Parser)
+    sub = p.add_subparsers(dest="command", required=True, parser_class=Parser,
+                           metavar="plan | run | check | fix | get | status | why | log | accept | go | undo | hold | prove | work | unit | talk")
 
     def command(name, text):
         return sub.add_parser(name, help=text, description=text, allow_abbrev=False)
@@ -62,25 +63,52 @@ def arguments(argv):
         c.add_argument("--has", action="append", default=[], metavar="TAG", help="something this machine offers that no program on PATH shows")
         c.add_argument("--fresh", action="store_true", help="take nothing from the store")
         c.add_argument("--anew", action="append", default=[], metavar="STEP", help="take the result of this step from no store")
+        c.add_argument("--post", metavar="DIR", help="the post box of the door that started this: shared store, helpers, the machine for effects")
+        c.set_defaults(only=[], ahead=False, cold=False)
+
+    def running(c):
+        c.add_argument("--here", action="store_true", help="on this machine (today the only way)")
+        c.add_argument("--keep-going", action="store_true", help="go on after a red gate")
+
+    def only(c):
         c.add_argument("--only", action="append", default=[], metavar="STEP", help="only this step of the target, and what it needs")
         c.add_argument("--ahead", action="store_true", help="only what is built without version, commit and date: before the release's commit")
-        c.add_argument("--post", metavar="DIR", help="the post box of the door that started this: shared store, helpers, the machine for effects")
 
     for name, text in (("plan", "what would run and why; builds and changes nothing"), ("run", "run it here; the same command again resumes")):
         c = command(name, text)
         c.add_argument("target")
         common(c)
+        only(c)
         if name == "plan":
             c.add_argument("--machines", type=int, default=1, metavar="N", help="also the forecast with up to N machines like this one")
             c.add_argument("--json", action="store_true")
         if name == "run":
             c.add_argument("--cold", action="store_true", help="the proof from nothing: an empty store, no effects, then every result against the "
                                                                "release's (with --post)")
-            c.add_argument("--here", action="store_true", help="on this machine (today the only way)")
-            c.add_argument("--keep-going", action="store_true", help="go on after a red gate")
+            running(c)
             c.add_argument("--stages", metavar="DIR", help="a build still makes the input folders: DIR/<stage>.json lists a stage's files once they "
                                                            "are finished, and each step starts when its files are there")
             c.add_argument("--early-cores", type=int, metavar="N", help="with --stages: promise steps only this many cores while the build is at work")
+    c = command("get", "puts what a target makes into a folder: out of the store, or made here first")
+    c.add_argument("target", metavar="TARGET[@COMMIT]", help="without @COMMIT: of the working tree as it is")
+    c.add_argument("--to", required=True, metavar="DIR", help="what else lies there stays; what an earlier get put there goes")
+    c.add_argument("--unsealed", action="store_true", help="also what PIPE_SEAL=none builds outside the build image; the folder's note says so")
+    common(c)
+    c = command("check", "the checks: without an ID those that your changes touch")
+    c.add_argument("id", nargs="*", help="an entry, a step, or a pattern of them: 'api-*'")
+    which = c.add_mutually_exclusive_group()
+    which.add_argument("--full", dest="tier", action="store_const", const="full", help="everything that must hold before a release is built")
+    which.add_argument("--release", dest="tier", action="store_const", const="release", help="the checks on a finished folder: --input release=DIR")
+    which.add_argument("--tier", dest="tier", choices=list(catalogue.TIERS), help="edit < merge < full < nightly; release stands alone")
+    c.add_argument("--base", metavar="COMMIT", help="what your changes are compared with (default: where the branch left origin/main)")
+    c.add_argument("--plan", action="store_true", help="every check there is, and what would run; runs nothing")
+    common(c)
+    running(c)
+    c = command("fix", "make the generated files that a check compares, in the working tree")
+    c.add_argument("id", nargs="+")
+    c.add_argument("--patch", metavar="FILE", help="leave the working tree alone and write a patch for git apply")
+    common(c)
+    running(c)
     c = command("status", "the state of a run on one screen")
     c.add_argument("run", nargs="?")
     how = c.add_mutually_exclusive_group()
@@ -90,6 +118,7 @@ def arguments(argv):
     c.add_argument("step")
     c.add_argument("run", nargs="?")
     common(c)
+    only(c)
     c = command("log", "what a step printed")
     c.add_argument("step")
     c.add_argument("run", nargs="?")
@@ -125,7 +154,7 @@ def arguments(argv):
     c = command("unit", "(also: pipe hold --post) start a run that outlives this connection, and wait for its end")
     c.add_argument("--post", required=True, metavar="DIR")
     c.add_argument("--unit", required=True, metavar="NAME")
-    c.add_argument("words", nargs=argparse.REMAINDER, metavar="-- run TARGET ...")
+    c.add_argument("words", nargs=argparse.REMAINDER, metavar="-- run TARGET ... | check ...")
     c = command("talk", "between a post box and the door at the other end of stdin and stdout")
     c.add_argument("folder")
     c.add_argument("--begin", type=int, default=0, metavar="BYTES", help="so much of the journal is there already")
@@ -142,6 +171,10 @@ def arguments(argv):
         p.error("--cores and --ram-gb must be above 0")
     if (a.command == "accept" or a.command == "hold" and not a.lift) and not a.reason.strip():
         p.error("--reason must say why")
+    if a.command == "check" and a.id and (a.tier or a.base):
+        p.error("an ID says what runs: leave out --full, --release, --tier and --base")
+    if a.command == "check" and a.base and a.tier:
+        p.error("--base goes with the checks your changes touch, not with a tier")
     return a
 
 
@@ -153,12 +186,12 @@ def places():
 class Loaded:
     """The repository around this folder, its graph and the given folders."""
 
-    def __init__(self, given, stages=None):
-        """stages: the folder with the lists of a build that still makes the given folders, or None."""
+    def __init__(self, given, stages=None, commit=""):
+        """stages: the folder with the lists of a build that still makes the given folders, or None. commit: its files, not the working tree's."""
         self.scratch = tempfile.mkdtemp(prefix="pipe-tree-")
         try:
             given = runs_.folders_of(given)
-            self.tree = keys.Tree.of(".", self.scratch)
+            self.tree = keys.Tree.at(".", commit, self.scratch) if commit else keys.Tree.of(".", self.scratch)
             self.declared = graphs.declared(self.tree)
             graphs.check_inputs(self.declared, given)  # before a folder is walked that nobody asked for
             self.folders = {name: keys.Folder(name, path, grows=bool(stages)) for name, path in given.items()}
@@ -288,6 +321,51 @@ def cmd_run(a):
                      early_cores=a.early_cores)[0]
 
 
+def cmd_check(a):
+    with Loaded(a.input) as l:
+        asked = catalogue.asked(l.graph, l.tree, a.id, a.tier, a.base, l.folders)
+        l.graph.targets[asked.target] = (asked.why, asked.names)
+        a.target = asked.target
+        machine = runs_.Machine(a.cores, a.ram_gb, a.has)
+        if a.plan:
+            store = Store(places()[0], create=False)
+            steps = plans.with_times(plans.choose(l.graph, a.target), store, machine.cls) if asked.names else []
+            plans.hash_inputs(steps, l.folders, min(8, machine.cores))
+            p = plans.make(l.graph, a.target, steps, l.tree, l.folders, store, machine, a.fresh)
+            print(report.checks(p, asked, l.graph, machine, l.tree))
+            damage(store)
+            return max((code for code, _ in p.missing), default=0 if asked.names else EXIT["UNSURE"])
+        code = EXIT["UNSURE"]   # a run of nothing is no pass
+        if asked.names:
+            publish.by_hand(l.graph, plans.choose(l.graph, a.target))
+            more = sorted(asked.names) if a.target == "check:changed" else None   # the same files against another commit are another question
+            code = start(l, machine, a.target, fresh=a.fresh, keep_going=a.keep_going, anew=a.anew, post=a.post, more=more)[0]
+        for line in asked.notes:
+            print(line)
+        return code
+
+
+def cmd_fix(a):
+    with Loaded(a.input) as l:
+        fixers = catalogue.fixers(l.graph, a.id)
+        l.graph.steps.update(fixers)
+        target = "fix:" + "+".join(a.id)
+        l.graph.targets[target] = ("generated files", list(fixers))
+        code, run = start(l, runs_.Machine(a.cores, a.ram_gb, a.has), target, fresh=a.fresh, keep_going=a.keep_going, anew=a.anew, post=a.post)
+        if code:
+            return code
+        for name, step in fixers.items():
+            keep = f"{run.path}/before"
+            did = catalogue.put_back(l.tree, Store(places()[0]), step, run.result(name)["outputs"], keep, a.patch)
+            for what, path, own in did:
+                print(f"{what:<7}  {path}" + ("  (it held changes that are not committed)" if own else ""))
+            if any(own for _, _, own in did) and not a.patch:
+                print(f"what those files held before is in {keep}")
+            print(f"{name.removesuffix('.fix')}: " + (f"{len(did)} files " + (f"in {a.patch}" if a.patch else "written; look at them, then commit them")
+                                                     if did else "its files were as they should be"))
+        return 0
+
+
 def start(l, machine, target, *, only=(), fresh=False, keep_going=False, anew=(), ahead=False, proof=False, post=None, early_cores=None, more=None, began=None, **asks):
     """Runs a target of a loaded repository: (exit code, Run). proof: --cold; post: the post box of the door; early_cores: with l.stages. `more` tells apart runs whose
     files are the same; `began(engine)` is called right before the first step; `asks` are the engine's before, after and excuse."""
@@ -314,7 +392,8 @@ def start(l, machine, target, *, only=(), fresh=False, keep_going=False, anew=()
 
     def rows(steps):
         est.update({s.name: plans.estimate(store, s, machine.cls)[0] for s in steps if s.name not in est})
-        return [{"step": s.name, "entry": s.entry, "kind": s.kind, "why": s.why, "deps": list(s.deps), "est_s": round(est[s.name], 1)} for s in steps]
+        return [{"step": s.name, "entry": s.entry, "kind": s.kind, "why": s.why, "deps": list(s.deps), "est_s": round(est[s.name], 1),
+                 "fix": bool(s.fix)} for s in steps]
 
     plan = {"schema": formats.PLAN_SCHEMA, "target": target, "only": list(only), "fresh": fresh, "keep_going": keep_going, "repo": l.tree.repo,
             "commit": l.tree.commit, "tree": l.tree.tree, "dirty": l.tree.dirty, "inputs": {k: f.path for k, f in l.folders.items()}, "has": sorted(machine.has),
@@ -392,6 +471,69 @@ def start(l, machine, target, *, only=(), fresh=False, keep_going=False, anew=()
     return EXIT[verdict], run
 
 
+def cmd_get(a):
+    a.target, at, commit = a.target.partition("@")
+    if at and not commit:
+        raise PipeError(f"{a.target}@ names no commit: {a.target}@HEAD, or without the @ for the working tree as it is")
+    a.only, began = [], time.monotonic()
+    machine = runs_.Machine(a.cores, a.ram_gb, a.has)
+    with Loaded(a.input, commit=commit) as l:
+        steps = plans.choose(l.graph, a.target)
+        names = l.graph.targets[a.target][1] if a.target in l.graph.targets else l.graph.entries.get(a.target, [a.target])
+        named = [s for n in names for s in l.graph.entries.get(n, [n]) if s in l.graph.steps and l.graph.steps[s].out and l.graph.steps[s].reused]
+        if not named:
+            raise PipeError(f"nothing comes out of {a.target}: get takes a target or a step that builds something")
+        if any(not s.reused for s in steps):  # its checks are not what the caller asked for
+            a.only = sorted(named)
+            steps = plans.choose(l.graph, a.target, a.only)
+        same_image(l.tree, steps)
+        unsealed = outside_image(steps)
+        if unsealed and not a.unsealed:
+            raise PipeError(f"PIPE_SEAL=none: {', '.join(unsealed[:3])}{' and others' if len(unsealed) > 3 else ''} would be built outside the build image, "
+                            "with whatever this machine has. Run it without PIPE_SEAL=none, or say --unsealed if that is what you want")
+        store = Store(places()[0])
+        plans.hash_inputs(steps, l.folders, min(8, machine.cores))
+        results = None if a.fresh or a.anew else stored(a, l, steps, store, machine)
+        if results is None:
+            code = start(l, machine, a.target, only=a.only, fresh=a.fresh, anew=a.anew, post=a.post)[0]
+            if code:
+                print(f"pipe: {a.to} was left as it is: {a.target} could not be made", file=sys.stderr)
+                return code
+            store = Store(places()[0])  # it knows nothing of what the run found damaged
+            results = stored(a, l, steps, store, machine)
+            if results is None:
+                raise formats.infra(f"{a.target} was made and is gone from {store.root} again: is something clearing that folder? Its size is in the file cap there")
+        about = {"target": a.target, "version": l.tree.version(), "commit": l.tree.commit, "tree": l.tree.tree, "dirty": l.tree.dirty, "unsealed": bool(unsealed)}
+        files, size = lay.lay(store, [results[n] for n in named], a.to, about)
+        damage(store)
+        if unsealed:
+            say(f"NOT FROM THE BUILD IMAGE (PIPE_SEAL=none): what lies in {a.to} is for this machine only, never for a release or for others")
+        say(f"{a.target} of {l.tree.commit[:12]}{' with the changes here' if l.tree.dirty else ''} {l.tree.version()}: {files} files, "
+            f"{size / 1e6:.0f} MB in {a.to}, {time.monotonic() - began:.1f} s")
+    return 0
+
+
+def stored(a, l, steps, store, machine):
+    """{step: result} if the store has every one of them, else None."""
+    p = plans.make(l.graph, a.target, steps, l.tree, l.folders, store, machine)
+    return {r.step.name: store.result(r.step.name, r.key) for r in p.rows} if all(r.action == "take" for r in p.rows) else None
+
+
+def outside_image(steps):
+    """The names of the steps that belong into the build image and are not built there."""
+    return [] if os.environ.get("PIPE_SEAL") == "test" else sorted(s.name for s in steps if s.kind in seal.SEALED and not seal.sealed(s))
+
+
+def same_image(tree, steps):
+    """The seal builds in the image of the commit that this pipe belongs to. Another commit's may be another one."""
+    path = "pipeline/image/built.toml"
+    if tree.asked and any(seal.sealed(s) for s in steps):
+        with open(f"{seal.REPO}/{path}", "rb") as f:
+            if path not in tree.files or tree.git("cat-file", "blob", tree.files[path][1], raw=True) != f.read():
+                raise PipeError(f"{tree.commit[:12]} is built in another image than the one of this pipe ({path} is not the same): start the pipe of a "
+                                f"checkout of that commit")
+
+
 def cmd_work(a):
     machine = runs_.Machine(a.cores, a.ram_gb, a.has)
     where, folder = places()
@@ -400,6 +542,9 @@ def cmd_work(a):
     if not post.hold():
         raise PipeError(f"another pipe works with the post box {a.post}")
     with Loaded([]) as l:
+        if a.target.startswith("check:"):
+            asked = catalogue.again(l.graph, l.tree, a.target)
+            l.graph.targets[asked.target] = (asked.why, asked.names)
         steps = plans.choose(l.graph, a.target)
         store, line = Store(where), posts.Line(post)
         run = runs_.Run(hold.work_folder(os.path.abspath(os.path.expanduser(folder)), post.folder))
@@ -428,8 +573,8 @@ def cmd_work(a):
 
 def cmd_unit(a):
     words = a.words[1:] if a.words[:1] == ["--"] else a.words
-    if words[:1] != ["run"] or "--post" in words:
-        raise PipeError("pipe unit --post DIR --unit NAME -- run TARGET ...: it adds --post itself")
+    if words[:1] not in (["run"], ["check"]) or "--post" in words:
+        raise PipeError("pipe unit --post DIR --unit NAME -- run TARGET ... (or check ...): it adds --post itself")
     tree = keys.Tree.of(".", tempfile.mkdtemp(prefix="pipe-tree-"))
     tree.close()
     if tree.dirty:
@@ -544,11 +689,8 @@ def main():
     if sys.argv[1:2] == ["lab"]:  # it has its own options: tools/pipe/lab/cli.py
         from lab import cli
         return cli.main(sys.argv[2:])
-    if sys.argv[1:2] and sys.argv[1] in LATER:
-        print(f"pipe {sys.argv[1]}: not built yet. Built: plan, run, status, why, log, accept, lab, go, undo, hold, prove, work, unit, talk", file=sys.stderr)
-        return EXIT["BROKEN"]
     a = arguments(sys.argv[1:])
-    if a.command == "run" and a.post:
+    if a.command in ("run", "check", "fix") and a.post:
         return answered(a)
     return command(a)
 
@@ -567,7 +709,8 @@ def answered(a):
 
 def command(a, tell=lambda text: None):
     try:
-        return {"plan": cmd_plan, "run": cmd_run, "status": cmd_status, "why": cmd_why, "log": cmd_log, "accept": cmd_accept,
+        return {"plan": cmd_plan, "run": cmd_run, "check": cmd_check, "fix": cmd_fix, "get": cmd_get, "status": cmd_status, "why": cmd_why,
+                "log": cmd_log, "accept": cmd_accept,
                 "go": lambda a: publish.go(sys.modules[__name__], a), "undo": lambda a: publish.undo(sys.modules[__name__], a),
                 "hold": publish.hold, "prove": lambda a: publish.prove(sys.modules[__name__], a),
                 "work": cmd_work, "unit": cmd_unit, "talk": cmd_talk}[a.command](a)

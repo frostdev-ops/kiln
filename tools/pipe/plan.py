@@ -127,6 +127,7 @@ def make(graph, target, steps, tree, folders, store, machine, fresh=False, *, an
             continue
         if lacks:
             missing.append((EXIT["INFRA"], f"{s.name}: this machine does not offer {', '.join(lacks)}; start it on one that does, or add --has"))
+        missing += [(EXIT["INFRA"], f"{s.name}: {why}") for why in (tree.away(p) for p in s.src if tree.files[p][0] == keys.SUBMODULE) if why]
         lacks = [n for n in s.private if not os.environ.get(n)]
         if lacks:
             missing.append((EXIT["INFRA"], f"{s.name}: {no_private(lacks)}"))

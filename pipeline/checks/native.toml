@@ -1,0 +1,104 @@
+# The native host suites: every tests/**/*_test.sh, tests/run.sh and test-*.sh below native/, one step each. Tier nightly until
+# they are part of the full check. Not here: scripts with the line "# kiln-suite: off (why)"; another suite runs them, or
+# not-a-check.toml says what they need. The *_sigdb_test.py files beside them are run by the suites that name them.
+schema = 1
+
+[check.native-suites]
+discover = ["native/**/tests/**/*_test.sh", "native/**/tests/**/run.sh", "native/**/test-*.sh", "native/services/ui/tests/run-game-retire-host.sh",
+            "!native/third_party/**", "!native/core/tests/test-caps-lab.sh", "!native/core/tests/test-sfi-stamp.sh",
+            "!native/core/tests/test-unload-lab.sh", "!native/services/tools/tests/test-tool-content.sh",
+            "!native/services/tools/tests/test-tool-itemdata.sh", "!native/services/types/test-system-hooks.sh",
+            "!native/services/ui/tests/test-hud-panels.sh", "!native/services/world/tests/test-gate-ai-target.sh",
+            "!native/services/items/tests/windows_runtime_test.sh", "!native/services/combat/tests/run.sh",
+            "!native/services/vfx/tests/bindings_test.sh", "!native/**/test-*-wine.sh",
+            "!native/plugins/set/test-wine.sh", "!native/core/tests/test-clr-wine-apc.sh", "!native/core/tests/test-compat.sh",
+            "!native/core/tests/test-hooks-gate.sh", "!native/core/tests/test-hooks-typed.sh", "!native/core/tests/test-hooks-v2.sh",
+            "!native/core/tests/test-progress-window.sh", "!native/plugins/shroudforge/tests/test-host-chain.sh", "!native/proxy/tests/test-chain.sh",
+            "!native/proxy/tests/test-staged-gate.sh", "!native/services/chat/tests/run.sh", "!native/services/content/tests/run.sh",
+            "!native/services/items/tests/run.sh", "!native/services/net/tests/steam_standin/run.sh", "!native/services/repl/tests/run.sh",
+            "!native/services/skills/tests/run.sh", "!native/services/ui/tests/run.sh"]
+name     = "path"
+run      = "pipeline/run/native-suite.sh {path}"
+src      = ["native/**", "sigdb/**", "schema/**", "regmap/**", "tools/**", "managed/**", "crates/**", "gpl/**", "mods/**", "docs/**", "runtime/**",
+            "launcher/src/**", "launcher/src-tauri/**", "VERSION"]
+needs    = ["g++", "clang++", "python3"]
+cache    = ["native-suites"]
+cores    = 2
+ram_gb   = 6
+limit_s  = 2700
+est_s    = 40
+tier     = "nightly"
+class    = "pure"
+owner    = "framework"
+protects = "the native services, run on the host without a game"
+why      = "native suite {name}"
+
+# The suites that build DLLs and programs for Windows and run them under Wine. `windows-sdk` promises Microsoft's CRT and SDK in the folder
+# $XWIN_ROOT, as cargo-xwin lays them out: pipe check native-windows --has windows-sdk. A machine without them answers 3, "not run".
+[check.native-windows]
+discover = ["native/**/test-*-wine.sh", "native/plugins/set/test-wine.sh", "native/core/tests/test-clr-wine-apc.sh",
+            "native/core/tests/test-compat.sh", "native/core/tests/test-hooks-gate.sh", "native/core/tests/test-hooks-typed.sh",
+            "native/core/tests/test-hooks-v2.sh", "native/core/tests/test-progress-window.sh", "native/plugins/shroudforge/tests/test-host-chain.sh",
+            "native/proxy/tests/test-chain.sh", "native/proxy/tests/test-staged-gate.sh", "native/services/chat/tests/run.sh",
+            "native/services/content/tests/run.sh", "native/services/items/tests/run.sh", "native/services/net/tests/steam_standin/run.sh",
+            "native/services/repl/tests/run.sh", "native/services/skills/tests/run.sh", "native/services/ui/tests/run.sh",
+            "!native/services/ui/tests/test-addon-wine.sh"]
+name     = "path"
+run      = "pipeline/run/native-suite.sh {path}"
+src      = ["native/**", "sigdb/**", "schema/**", "regmap/**", "tools/**", "managed/**", "crates/**", "gpl/**", "mods/**", "docs/**", "runtime/**",
+            "launcher/src/**", "launcher/src-tauri/**", "VERSION"]
+needs    = ["g++", "clang-cl", "lld-link", "cmake", "ninja", "dotnet", "python3", "wine", "windows-sdk"]
+env      = ["XWIN_ROOT"]
+cache    = ["native-suites"]
+cores    = 4
+ram_gb   = 6
+limit_s  = 2700
+est_s    = 120
+tier     = "nightly"
+class    = "pure"
+owner    = "framework"
+protects = "the native services as Windows runs them"
+why      = "native suite under Wine {name}"
+
+# The same kind of tests, written in Python.
+[check.native-python]
+discover = ["native/services/npcai/tests/schema_test.py", "native/services/vfx/shaders/test/test_*.py", "!native/services/vfx/shaders/test/test_gpu.py",
+            "!native/services/vfx/shaders/test/test_mod_module.py", "native/plugins/shroudtopia/tests/run.py", "crates/sfi/kiln-sfi/tests/run-native-sanitizers.py",
+            "native/core/tests/test-native-defer-locks.py", "native/core/tests/test-native-defer-scheduler.py"]
+name     = "path"
+run      = "pipeline/run/script-test.sh {path}"
+src      = ["native/**", "schema/**", "sigdb/**", "tools/**", "crates/sfi/kiln-sfi/**"]
+needs    = ["g++", "clang", "python3"]
+cores    = 2
+ram_gb   = 4
+limit_s  = 900
+est_s    = 20
+tier     = "nightly"
+class    = "pure"
+owner    = "framework"
+protects = "the native services, run on the host without a game"
+why      = "native test in Python {name}"
+
+# Tests of the signature data that hold the code and the data against each other. Most of their kind only resolve signatures in copies of the
+# game's executables (not-a-check.toml); these check something without one too, and that part runs here.
+[check.native-sigdb]
+discover = ["native/services/assets/tests/svc_reader_sigdb_test.py", "native/services/items/tests/storage_sigdb_test.py",
+            "native/services/markers/tests/map_identity_sigdb_test.py", "native/services/players/tests/gear_visibility_sigdb_test.py",
+            "native/services/players/tests/respawn_choice_sigdb_test.py", "native/services/players/tests/special_full_sigdb_test.py",
+            "native/services/repl/tests/players_sigdb_test.py", "native/services/ui/tests/chat_click_sigdb_test.py",
+            "native/services/ui/tests/chat_colors_sigdb_test.py", "native/services/ui/tests/chat_offline_sigdb_test.py",
+            "native/services/ui/tests/chat_pad_sigdb_test.py", "native/services/ui/tests/chat_rich_sigdb_test.py",
+            "native/services/ui/tests/render_sigdb_test.py", "native/services/ui/tests/ui_damagenumbers_sigdb_test.py",
+            "native/services/ui/tests/ui_enemybars_sigdb_test.py", "native/services/ui/tests/ui_playerbars_sigdb_test.py",
+            "native/services/ui/tests/ui_screen_rows_sigdb_test.py", "native/services/world/tests/entity_lifetime_sigdb_test.py",
+            "native/services/world/tests/rider_sigdb_test.py"]
+name     = "path"
+run      = "pipeline/run/python-test.py {path}"
+src      = ["native/**", "schema/**", "sigdb/**", "tools/kfc/**", "tools/sigport/**", "tools/typegen/**"]
+limit_s  = 300
+est_s    = 2
+tier     = "nightly"
+class    = "pure"
+owner    = "framework"
+protects = "that the native services use the signatures and offsets that sigdb declares"
+why      = "code and signature data agree: {name}"

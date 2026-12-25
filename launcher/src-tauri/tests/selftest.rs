@@ -22,4 +22,7 @@ fn the_program_passes_and_names_its_distribution() {
     assert_eq!(report["buildMarker"], marker);
     let check = report["checks"].as_array().unwrap().iter().find(|c| c["name"] == "self_update").unwrap();
     assert_eq!(check["detail"], update);
+    // both versions of the program, as it says them itself: Tauri's (this build's config names none: the crate's) and Kiln's
+    let check = report["checks"].as_array().unwrap().iter().find(|c| c["name"] == "versions").unwrap();
+    assert_eq!(check["detail"], format!("launcher {}, Kiln {}", env!("CARGO_PKG_VERSION"), report["kiln"].as_str().unwrap()));
 }

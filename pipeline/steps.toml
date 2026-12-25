@@ -4,9 +4,16 @@ schema = 1
 [settings]
 # Off while only the first steps live here: a path that no step's src names does not stop `pipe plan` yet.
 unnamed_paths = "off"
+# the steps that carry Kiln's version, commit and date
+stamped = ["native", "managed-runtime", "sfi", "runtime-stage", "rust-stamped-*"]
+# what one machine compiled saves the next one the work: tools/pipe/cc.py names each object by everything it was made from
+shared_caches = ["cc-native"]
 
 [input.release]
 why = "the finished release folder: linux/, runtime/, sdk/, …, SHA256SUMS"
+
+[input.report-relay]
+why = "a checkout of the relay that takes players' reports (it holds relay/zipcheck.mjs)"
 
 [input.image]
 why = "the server image that `pipe run server-image` made: image.tar and what was found in it"
@@ -50,6 +57,493 @@ why = "the sample mods"
 
 [stage.folder]
 why = "everything else, the updater signatures and SHA256SUMS"
+
+# ---- the runtime: native code, .NET and third-party parts, one build per commit for labs and the release. The outputs lie as
+# tools/package/stage.sh and tools/deploy-server.sh want them in $KILN_OUT, so all of them together are a build folder.
+# What comes from the network comes with a fetch step. After a change to a lock file, a list or a pin here:
+# pipeline/run/fetch.py update STEP, on a machine with a network.
+
+[target.runtime]
+why   = "a build of the runtime: what a lab deploys and what the release stages"
+steps = ["native", "managed-runtime", "sfi", "third-party-eml", "third-party-eml-inspect-linux", "third-party-shroudlink",
+         "third-party-enshwick", "third-party-shroudforge", "third-party-prepass"]
+
+[step.fetch-eml-crates]
+run     = "pipeline/run/fetch.py crates gpl/kiln-eml/Cargo.lock"
+src     = ["gpl/kiln-eml/Cargo.lock"]
+kind    = "fetch"
+net     = true
+sha256  = "448bf65ff52a0ab50c20e5b20620753deac52f1b9daf292f2e1ecdaa74ae04e6"
+out     = ["*"]
+ram_gb  = 1
+est_s   = 20
+why     = "the crates of kiln-eml"
+
+[step.fetch-sfi-crates]
+run     = "pipeline/run/fetch.py crates crates/sfi/Cargo.lock"
+src     = ["crates/sfi/Cargo.lock"]
+kind    = "fetch"
+net     = true
+sha256  = "6ed92834d124822db7518f0834722556df3d058ae2441c0d570d1ec530fdc9fb"
+out     = ["*"]
+ram_gb  = 1
+est_s   = 20
+why     = "the crates of kiln-sfi"
+
+[step.fetch-shroudlink-crates]
+run     = "pipeline/run/fetch.py crates native/plugins/shroudlink/Cargo.lock"
+src     = ["native/plugins/shroudlink/Cargo.lock"]
+kind    = "fetch"
+net     = true
+sha256  = "bc65766113f0061bb561324c394d6011ba38dfc1184e93fcf5c9a45cae1f943f"
+out     = ["*"]
+ram_gb  = 1
+est_s   = 20
+why     = "the crates of kiln-shroudlink"
+
+[step.fetch-enshwick]
+run     = "pipeline/run/fetch.py git https://github.com/enshwick/enshwick.git 196831b65ac046db0590011dccdc8a0c1eca3fc8"
+kind    = "fetch"
+net     = true
+sha256  = "2c53f36e04df46d256a45ebf788a829b8063af3a85dece189c44549329da0bd1"
+out     = ["*"]
+ram_gb  = 1
+est_s   = 20
+why     = "Enshwick's source at v1.0.0, the commit that native/plugins/enshwick/tools/build-runtime.sh pins"
+
+[step.fetch-enshwick-crates]
+run     = "pipeline/run/fetch.py crates fetch-enshwick/source.tar:Cargo.lock"
+deps    = ["fetch-enshwick"]
+kind    = "fetch"
+net     = true
+sha256  = "3bd14d0e956b8a05da45ecba30fdb5222e7745c78e039178555c326fdd29d4ea"
+out     = ["*"]
+ram_gb  = 1
+est_s   = 20
+why     = "the crates of Enshwick's loader"
+
+[step.fetch-shroudforge]
+run     = "pipeline/run/fetch.py fork https://github.com/frostdev-ops/shroudforge.git third_party/shroudforge.commit"
+src     = ["third_party/shroudforge.commit"]
+kind    = "fetch"
+net     = true
+sha256  = "6bbf2d2c799124710a653b4ed76ea60d5fa04a031b81f2d96af0ad5d843158d7"
+out     = ["*"]
+ram_gb  = 2
+est_s   = 60
+why     = "the source of ShroudForge's fork at the commit this repository pins: a machine needs no checkout of the submodule"
+
+[step.fetch-shroudforge-crates]
+run     = "pipeline/run/fetch.py crates fetch-shroudforge/source.tar:Cargo.lock"
+deps    = ["fetch-shroudforge"]
+kind    = "fetch"
+net     = true
+sha256  = "ddb8c49faa1fa9913606e92daae4c7c347911bbaf24d891fe3ab2406f7d2edd4"
+out     = ["*"]
+ram_gb  = 2
+est_s   = 40
+why     = "the crates of ShroudForge's runtime"
+
+[step.fetch-shroudforge-npm]
+run     = "pipeline/run/fetch.py npm fetch-shroudforge/source.tar:modules/modloader/ui/package-lock.json"
+deps    = ["fetch-shroudforge"]
+kind    = "fetch"
+net     = true
+sha256  = "52fcd7073ffabcd411856c02ef647d8cde0a972860d7c09cd4c8b4fb3d4f4805"
+out     = ["*"]
+ram_gb  = 1
+est_s   = 20
+why     = "the npm packages of ShroudForge's page in the game"
+
+[step.fetch-zydis]
+run     = "pipeline/run/fetch.py git https://github.com/zyantific/zydis.git a2278f1d254e492f6a6b39f6cb5d1f5d515659dc"
+kind    = "fetch"
+net     = true
+sha256  = "8bf49e61de0e0793819c9b86bc2fa42118b13f0fac12861558765f3ee836c901"
+out     = ["*"]
+ram_gb  = 1
+est_s   = 20
+why     = "zydis and zycore at the commit that ShroudForge's native runtime names"
+
+[step.fetch-dotnet-win]
+run     = "pipeline/run/fetch.py file https://builds.dotnet.microsoft.com/dotnet/Runtime/10.0.14/dotnet-runtime-10.0.14-win-x64.zip"
+kind    = "fetch"
+net     = true
+sha256  = "d861ab80f232adf3bdce83293bc1fa92868400330c477bf854d8558eb91c7ca6"
+out     = ["*"]
+ram_gb  = 1
+est_s   = 20
+why     = "the .NET runtime for Windows that Kiln ships, the version of tools/package/fetch-dotnet.sh"
+
+[step.native]
+run     = "pipeline/run/native.sh"
+src     = ["pipeline/run/runtime-env.sh", "VERSION", "tools/release/version.sh",
+           "agent/skills/kiln-modding/references/versions.md", "native/**", "regmap/**", "tools/pipe/cc.py",
+           # what CMake makes sources of: kiln-set's item names, the fingerprint of the registry's decoder
+           "managed/services/Kiln.Items/Data/items.tsv", "schema/registry/ids.lock.json", "sigdb/symbols/**",
+           # targets that this step does not build, but CMake wants the sources of every target to be there
+           "mods/tests/camera-test/fixture.cpp", "mods/tests/emf-test/probe/emf_probe.cpp", "mods/tests/emf-gate-test/probe/emf_gate_probe.cpp",
+           "mods/tests/emf-client-test/probe.cpp", "mods/tests/emf-net-test/probe.cpp"]
+deps    = []
+kind    = "build"
+cache   = ["cc-native"]
+out     = ["cmake/bin/**", "cmake/generated/*.h"]
+env     = ["KILN_RELEASE_VERSION"]
+stamp   = true
+cores   = 16
+ram_gb  = 12
+est_s   = 300
+why     = "the core, the proxy, every native service and plugin, EMF's Lua host"
+
+[step.cc-proof]
+run     = "pipeline/run/native.sh proof"
+src     = ["pipeline/run/runtime-env.sh", "pipeline/run/cc-proof.py", "VERSION", "tools/release/version.sh",
+           "agent/skills/kiln-modding/references/versions.md", "native/**", "regmap/**", "tools/pipe/cc.py",
+           # what CMake makes sources of: kiln-set's item names, the fingerprint of the registry's decoder
+           "managed/services/Kiln.Items/Data/items.tsv", "schema/registry/ids.lock.json", "sigdb/symbols/**",
+           # targets that this step does not build, but CMake wants the sources of every target to be there
+           "mods/tests/camera-test/fixture.cpp", "mods/tests/emf-test/probe/emf_probe.cpp", "mods/tests/emf-gate-test/probe/emf_gate_probe.cpp",
+           "mods/tests/emf-client-test/probe.cpp", "mods/tests/emf-net-test/probe.cpp"]
+kind    = "build"
+cache   = ["cc-native"]
+out     = ["cc-proof.json"]
+cores   = 16
+ram_gb  = 12
+est_s   = 500
+why     = "the object cache compiles again exactly the units that a changed header reaches (200 changes); in no target, for the night"
+
+[step.managed-runtime]
+run     = "pipeline/run/managed.sh"
+# "*", "mods/*", "mods/samples/*": .NET obeys files in the folders above a project (global.json, .editorconfig, Directory.Build.props,
+# Directory.Packages.props, nuget.config), so a new one there is seen
+src     = ["pipeline/run/runtime-env.sh", "pipeline/run/dotnet-env.sh", "pipeline/run/unpack.py", "*", "!.git*", "!Cargo.*", "!*.md", "!LICENSE",
+           "tools/release/version.sh",
+           "agent/skills/kiln-modding/references/versions.md", "managed/**", "!managed/tests/**", "!managed/Kiln.Analyzers/tests/**",
+           "mods/*", "mods/samples/*", "mods/samples/Hello/**", "mods/Kiln.Admin/**", "tools/package/one_solution.py",
+           "tools/typegen/**", "sigdb/**",
+           # what the DLLs carry from elsewhere: Kiln.Api, Kiln.Saves, Kiln.Ui
+           "runtime/locales/en.json", "launcher/src/editor/data/skills.json", "launcher/src/data/vendor-components.json",
+           "launcher/src/assets/mod-icons/default-*.png", "launcher/src-tauri/icons/128x128.png"]
+deps    = ["fetch-check-nuget"]   # pipeline/checks/managed.toml: one list of packages for the runtime and the tests
+kind    = "build"
+out     = ["host/**", "mods/**", "notices/nuget/**"]
+env     = ["KILN_RELEASE_VERSION"]
+stamp   = true
+cores   = 16
+ram_gb  = 12
+est_s   = 250
+why     = "the .NET host, the services, Kiln.Game with its variant per game build, Hello and Kiln.Admin"
+
+[step.sfi-code]
+run     = "pipeline/run/sfi.sh code"
+src     = ["pipeline/run/runtime-env.sh", "pipeline/run/unpack.py", "pipeline/run/rust-link.py", "crates/sfi/**",
+           "tools/sfi/conformance/prelude.lua", "tools/sfi/conformance/transcript.schema.json"]
+deps    = ["fetch-sfi-crates"]
+kind    = "build"
+out     = ["cmake/bin/plugins/kiln-sfi.dll"]
+cores   = 8
+ram_gb  = 6
+est_s   = 110
+why     = "kiln-sfi.dll without its stamp: compiled again only when its own files change, not for each commit"
+
+[step.sfi]
+run     = "pipeline/run/sfi.sh stamp"
+src     = ["pipeline/run/runtime-env.sh", "pipeline/run/stamp-dll.py", "VERSION", "tools/release/version.sh",
+           "agent/skills/kiln-modding/references/versions.md", "native/cmake/kiln_build_stamp.sh"]
+deps    = ["sfi-code"]
+kind    = "build"
+out     = ["cmake/bin/plugins/kiln-sfi.dll"]
+env     = ["KILN_RELEASE_VERSION"]
+stamp   = true
+cores   = 1
+ram_gb  = 1
+est_s   = 1
+why     = "kiln-sfi.dll, Kiln's interpreter for ShroudForge mods, with the stamp of the core it ships with"
+
+[step.third-party-eml]
+run     = "pipeline/run/third-party.sh eml"
+src     = ["pipeline/run/runtime-env.sh", "pipeline/run/unpack.py", "pipeline/run/rust-link.py", "gpl/kiln-eml/**",
+           "crates/sfi/**",
+           "tools/sfi/conformance/prelude.lua", "tools/sfi/conformance/transcript.schema.json"]
+deps    = ["fetch-eml-crates"]
+kind    = "build"
+out     = ["cmake/bin/plugins/kiln-eml.dll", "eml-inspect/windows-x86_64/kiln-eml-inspect.exe"]
+cores   = 8
+ram_gb  = 6
+est_s   = 200
+why     = "kiln-eml.dll and its archive inspector for Windows (GPL-3)"
+
+[step.third-party-eml-inspect-linux]
+run     = "pipeline/run/third-party.sh eml-inspect-linux"
+src     = ["pipeline/run/runtime-env.sh", "pipeline/run/unpack.py", "gpl/kiln-eml/**", "crates/sfi/**",
+           "tools/sfi/conformance/prelude.lua", "tools/sfi/conformance/transcript.schema.json"]
+deps    = ["fetch-eml-crates"]
+kind    = "build"
+out     = ["eml-inspect/linux-x86_64/kiln-eml-inspect"]
+cores   = 8
+ram_gb  = 6
+est_s   = 120
+why     = "kiln-eml's archive inspector for Linux (GPL-3)"
+
+[step.third-party-shroudlink]
+run     = "pipeline/run/third-party.sh shroudlink"
+src     = ["pipeline/run/runtime-env.sh", "pipeline/run/unpack.py", "pipeline/run/rust-link.py", "native/plugins/shroudlink/**"]
+deps    = ["fetch-shroudlink-crates"]
+kind    = "build"
+out     = ["cmake/bin/plugins/kiln-shroudlink.dll"]
+cores   = 8
+ram_gb  = 4
+est_s   = 30
+why     = "kiln-shroudlink.dll: shroudlink's server core as a Kiln plugin"
+
+[step.third-party-enshwick]
+run     = "pipeline/run/third-party.sh enshwick"
+src     = ["pipeline/run/runtime-env.sh", "pipeline/run/unpack.py", "pipeline/run/rust-link.py",
+           "native/plugins/enshwick/tools/build-runtime.sh"]
+deps    = ["fetch-enshwick", "fetch-enshwick-crates"]
+kind    = "build"
+out     = ["enshwick-runtime/*"]
+cores   = 4
+ram_gb  = 10
+est_s   = 450
+why     = "Enshwick's own loader, from its pinned source"
+
+[step.third-party-shroudforge]
+run     = "pipeline/run/third-party.sh shroudforge"
+src     = ["pipeline/run/runtime-env.sh", "pipeline/run/unpack.py", "pipeline/run/rust-link.py"]
+deps    = ["fetch-shroudforge", "fetch-shroudforge-crates", "fetch-shroudforge-npm", "fetch-zydis"]
+kind    = "build"
+out     = ["shroudforge-build/shroudforge/**"]
+cores   = 16
+ram_gb  = 12
+est_s   = 200
+why     = "ShroudForge's runtime (GPL-3), from Kiln's fork at its pinned commit"
+
+[step.third-party-prepass]
+run     = "pipeline/run/third-party.sh prepass"
+src     = ["pipeline/run/runtime-env.sh", "pipeline/run/rust-link.py", "tools/prepass/**", "native/**"]
+deps    = []
+kind    = "build"
+out     = ["prepass/win/bin/kiln-prepass.exe"]
+cores   = 8
+ram_gb  = 4
+est_s   = 10
+why     = "kiln-prepass.exe, which runs ShroudForge's asset pass before the game starts"
+
+[step.runtime-stage]
+run     = "pipeline/run/runtime-stage.sh"
+src     = ["pipeline/run/runtime-env.sh", "VERSION", "agent/skills/kiln-modding/references/versions.md", "gpl/kiln-eml/**",
+           "licenses/**", "managed/**", "mods/**", "native/**", "regmap/**", "runtime/**", "sigdb/**", "tools/**",
+           "crates/sfi/**"]
+deps    = ["native", "managed-runtime", "sfi", "third-party-eml", "third-party-eml-inspect-linux", "third-party-shroudlink",
+           "third-party-enshwick", "third-party-shroudforge", "third-party-prepass", "fetch-dotnet-win"]
+kind    = "pack"
+out     = ["kiln-runtime.json", "*/**"]
+env     = ["KILN_RELEASE_VERSION"]
+stamp   = true
+cores   = 2
+ram_gb  = 4
+est_s   = 15
+why     = "the runtime as it goes into a bundle: a folder per component"
+
+[step.third-party-compiler]
+run     = """pipeline/run/third-party-compiler.py windows=sfi windows=third-party-eml windows=third-party-shroudlink \
+             windows=third-party-shroudforge linux=third-party-eml-inspect-linux enshwick=third-party-enshwick"""
+src     = ["pipeline/image/lock.toml"]
+deps    = ["sfi", "third-party-eml", "third-party-shroudlink", "third-party-shroudforge", "third-party-eml-inspect-linux", "third-party-enshwick"]
+kind    = "check"
+tier    = "release"
+class   = "pure"
+est_s   = 2
+why     = "every Rust file of the runtime was built with the Rust of its own part"
+
+# ---- the Rust programs: kilnctl, kiln, the direct launcher and the Nexus Mods one, for Linux and for Windows, as they are compiled:
+# unsigned, in no package. pipeline/run/rust-env.sh says how one compile is cut into steps. After a change to Cargo.lock or to
+# launcher/bun.lock: pipeline/run/fetch.py update fetch-rust-crates (fetch-launcher-bun), on a machine with a network.
+
+[target.programs]
+why   = "kilnctl, kiln and both launchers for Linux and Windows, and what holds of them before they are packed"
+steps = ["rust-stamped-linux", "rust-stamped-windows", "check-programs-linux", "check-programs-windows"]
+
+[step.fetch-rust-crates]
+run     = "pipeline/run/fetch.py crates Cargo.lock"
+src     = ["Cargo.lock"]
+kind    = "fetch"
+net     = true
+sha256  = "4e3951599a96f0f003f62a538155aa47239bb8cdc1a396ee873c0cc37445e1c0"
+out     = ["*"]
+ram_gb  = 1
+est_s   = 5
+why     = "the crates of the Rust programs"
+
+[step.fetch-launcher-bun]
+run     = "pipeline/run/bun-packages.py fetch launcher/bun.lock"
+src     = ["pipeline/run/fetch.py", "launcher/bun.lock"]
+kind    = "fetch"
+net     = true
+sha256  = "a5bbc27044eb1570d936d757ed6c80dc66399569e41bf6a16f79bdbd50182da1"
+out     = ["*"]
+ram_gb  = 1
+est_s   = 5
+why     = "the packages of the launcher's pages"
+
+[step.launcher-web]
+run     = "pipeline/run/launcher-web.sh"
+src     = ["pipeline/run/runtime-env.sh", "pipeline/run/bun-packages.py", "pipeline/run/fetch.py", "launcher/**", "!launcher/src-tauri/**",
+           "!launcher/tests/**", "!launcher/unit/**", "!launcher/unit-tests/**", "!launcher/scripts/**",
+           # what the pages show from elsewhere: the logo, the credits, the examples of the preview without a launcher
+           "branding/logo/*.svg", "CREDITS.md", "schema/examples/*.json", "schema/registry/ids.lock.json"]
+deps    = ["fetch-launcher-bun"]
+kind    = "build"
+out     = ["dist/**"]
+cores   = 4
+ram_gb  = 3
+est_s   = 35
+why     = "the launcher's pages, the same in every launcher"
+
+[step.cook-helper]
+run     = "pipeline/run/cook-helper.sh"
+src     = ["pipeline/run/runtime-env.sh", "pipeline/run/rust-link.py", "tools/soundcook/native/**", "native/third_party/**", "native/cmake/**"]
+kind    = "build"
+out     = ["cook-helpers/kiln-soundcook", "cook-helpers/kiln-soundcook.exe"]
+cores   = 4
+ram_gb  = 2
+est_s   = 15
+why     = "the cook tools' sound helper, which kiln and the launcher carry inside"
+
+[step.rust-deps-linux]
+run     = "pipeline/run/rust-deps.sh linux"
+src     = ["pipeline/run/runtime-env.sh", "pipeline/run/rust-env.sh", "pipeline/run/rust-stubs.py", "pipeline/run/unpack.py",
+           "tools/launcher/shipped-runtime.sh", "Cargo.toml", "Cargo.lock", "crates/*/Cargo.toml", "crates/sfi/*/Cargo.toml",
+           "runner/kilnctl/Cargo.toml", "launcher/src-tauri/**/Cargo.toml"]
+deps    = ["fetch-rust-crates"]
+kind    = "build"
+out     = ["target.tar.zst"]
+cores   = 16
+ram_gb  = 12
+est_s   = 240
+why     = "every crate of others in the Rust programs, compiled for Linux"
+
+[step.rust-deps-windows]
+run     = "pipeline/run/rust-deps.sh windows"
+src     = ["pipeline/run/runtime-env.sh", "pipeline/run/rust-env.sh", "pipeline/run/rust-stubs.py", "pipeline/run/unpack.py", "pipeline/run/rust-link.py",
+           "tools/launcher/shipped-runtime.sh", "Cargo.toml", "Cargo.lock", "crates/*/Cargo.toml", "crates/sfi/*/Cargo.toml",
+           "runner/kilnctl/Cargo.toml", "launcher/src-tauri/**/Cargo.toml"]
+deps    = ["fetch-rust-crates"]
+kind    = "build"
+out     = ["target.tar.zst"]
+cores   = 16
+ram_gb  = 12
+est_s   = 240
+why     = "every crate of others in the Rust programs, compiled for Windows"
+
+[step.rust-sources]
+run     = "pipeline/run/rust-sources.sh"
+src     = ["Cargo.toml", "Cargo.lock", "crates/kiln-manage/**", "crates/kiln-cli/**", "crates/kiln-stamp/**", "!crates/*/tests/**",
+           "crates/sfi/Cargo.toml", "crates/sfi/sfi-package/**", "crates/sfi/sfi-policy/**", "!crates/sfi/*/tests/**", "crates/sfi/kiln-abi/abi-manifest.json",
+           "crates/sfi/kiln-sfi/src/state/safety.rs",   # kiln-manage takes this one module (#[path])
+           "runner/**", "!runner/kilnctl/tests/**", "launcher/src-tauri/**", "!launcher/src-tauri/tests/**", "tools/launcher/shipped-runtime.sh",
+           # what only the programs read: they come with rust-stamped-*, and a change in one of them compiles no library again
+           "!crates/kiln-cli/src/main.rs", "!runner/kilnctl/src/main.rs", "!launcher/src-tauri/build.rs", "!launcher/src-tauri/src/main.rs",
+           "!launcher/src-tauri/src/this_program.rs", "!launcher/src-tauri/tauri*.json", "!launcher/src-tauri/capabilities/**",
+           # only the setups and packages have these
+           "!launcher/src-tauri/nsis/**", "!launcher/src-tauri/linux/*.hbs", "!launcher/src-tauri/linux/*.py",
+           # the cook tools, whole: kiln-manage's build script takes what it finds there and names only the main files
+           "tools/animcook/**", "tools/impact/**", "tools/kfc/**", "tools/modelcook/**", "tools/soundcook/**", "tools/bootsnap/**",
+           "!tools/*/tests/**", "!tools/*/lab/**", "!tools/*/samples/**", "!tools/soundcook/native/**",
+           # single files that the sources embed (include_str!, include_bytes!)
+           "branding/logo/kiln.ico", "launcher/src/data/kiln-json.snapshot.json", "launcher/src/data/vendor-components.json", "launcher/src/data/vendor-licenses/*.txt",
+           "managed/Kiln.Host/Kiln.Libraries.json", "managed/Kiln.Sdk/Sdk/Kiln.Version.props", "managed/services/Kiln.Visuals/Data/character-looks.tsv",
+           "mods/Kiln.Admin/kiln.mod.json", "native/core/gates/sfi.json", "native/services/vfx/expand.h", "native/services/vfx/cook/vfxcook.h",
+           "schema/**", "templates/**", "tools/package/admin.json", "tools/vscode/scripts/fetch-netcoredbg.mjs", "tools/winres/winres.rs"]
+kind    = "pack"
+out     = ["sources.tar"]
+est_s   = 2
+why     = "the sources of Kiln's Rust libraries and what they embed"
+
+[step.rust-linux]
+run     = "pipeline/run/rust.sh linux"
+src     = ["pipeline/run/runtime-env.sh", "pipeline/run/rust-env.sh", "pipeline/run/rust-stubs.py", "pipeline/run/unpack.py"]
+deps    = ["fetch-rust-crates", "rust-deps-linux", "rust-sources", "cook-helper"]
+kind    = "build"
+out     = ["target.tar.zst"]
+env     = ["KILN_NEXUS_ENABLED", "KILN_NEXUS_OAUTH_CLIENT_ID", "KILN_NEXUS_OAUTH_REDIRECT_URI"]
+cores   = 8
+ram_gb  = 12
+est_s   = 240
+why     = "Kiln's own Rust libraries for Linux, for every version and both kinds of launcher"
+
+[step.rust-windows]
+run     = "pipeline/run/rust.sh windows"
+src     = ["pipeline/run/runtime-env.sh", "pipeline/run/rust-env.sh", "pipeline/run/rust-stubs.py", "pipeline/run/unpack.py", "pipeline/run/rust-link.py"]
+deps    = ["fetch-rust-crates", "rust-deps-windows", "rust-sources", "cook-helper"]
+kind    = "build"
+out     = ["target.tar.zst"]
+env     = ["KILN_NEXUS_ENABLED", "KILN_NEXUS_OAUTH_CLIENT_ID", "KILN_NEXUS_OAUTH_REDIRECT_URI"]
+cores   = 8
+ram_gb  = 12
+est_s   = 240
+why     = "Kiln's own Rust libraries for Windows, for every version and both kinds of launcher"
+
+[step.rust-stamped-linux]
+run     = "pipeline/run/rust-stamped.sh linux"
+src     = ["pipeline/run/runtime-env.sh", "pipeline/run/rust-env.sh", "pipeline/run/rust-stubs.py", "pipeline/run/unpack.py",
+           "VERSION", "tools/release/version.sh", "agent/skills/kiln-modding/references/versions.md", "crates/kiln-cli/src/main.rs",
+           "runner/kilnctl/src/main.rs", "launcher/src-tauri/build.rs", "launcher/src-tauri/src/main.rs", "launcher/src-tauri/src/this_program.rs",
+           "launcher/src-tauri/tauri*.json", "launcher/src-tauri/capabilities/**"]
+deps    = ["fetch-rust-crates", "rust-deps-linux", "rust-sources", "rust-linux", "cook-helper", "launcher-web"]
+kind    = "build"
+out     = ["cli/kilnctl", "cli/kiln", "direct/kiln-launcher", "nexus/kiln-launcher"]
+env     = ["KILN_RELEASE_VERSION", "KILN_NEXUS_ENABLED", "KILN_NEXUS_OAUTH_CLIENT_ID", "KILN_NEXUS_OAUTH_REDIRECT_URI",
+           "KILN_LAUNCHER_CHANNEL", "KILN_LAUNCHER_BETA", "KILN_LAUNCHER_BASE_RELEASE"]
+stamp   = true
+cores   = 8
+ram_gb  = 8
+est_s   = 40
+why     = "kilnctl, kiln and both launchers for Linux, with their version"
+
+[step.rust-stamped-windows]
+run     = "pipeline/run/rust-stamped.sh windows"
+src     = ["pipeline/run/runtime-env.sh", "pipeline/run/rust-env.sh", "pipeline/run/rust-stubs.py", "pipeline/run/unpack.py", "pipeline/run/rust-link.py",
+           "VERSION", "tools/release/version.sh", "agent/skills/kiln-modding/references/versions.md", "crates/kiln-cli/src/main.rs",
+           "runner/kilnctl/src/main.rs", "launcher/src-tauri/build.rs", "launcher/src-tauri/src/main.rs", "launcher/src-tauri/src/this_program.rs",
+           "launcher/src-tauri/tauri*.json", "launcher/src-tauri/capabilities/**"]
+deps    = ["fetch-rust-crates", "rust-deps-windows", "rust-sources", "rust-windows", "cook-helper", "launcher-web"]
+kind    = "build"
+out     = ["cli/kilnctl.exe", "cli/kilnctl.pdb", "cli/kiln.exe", "cli/kiln.pdb", "direct/kiln-launcher.exe", "direct/kiln_launcher.pdb",
+           "nexus/kiln-launcher.exe", "nexus/kiln_launcher.pdb"]
+env     = ["KILN_RELEASE_VERSION", "KILN_NEXUS_ENABLED", "KILN_NEXUS_OAUTH_CLIENT_ID", "KILN_NEXUS_OAUTH_REDIRECT_URI",
+           "KILN_LAUNCHER_CHANNEL", "KILN_LAUNCHER_BETA", "KILN_LAUNCHER_BASE_RELEASE"]
+stamp   = true
+cores   = 8
+ram_gb  = 8
+est_s   = 40
+why     = "kilnctl, kiln and both launchers for Windows, with their version and debug files"
+
+[check.check-programs-linux]
+run     = "pipeline/run/check-programs.sh linux"
+src     = ["pipeline/run/updater-key.sh", "pipeline/run/third-party-compiler.py", "pipeline/image/lock.toml", "launcher/src-tauri/tauri.conf.json",
+           "tools/release/lib/release.py"]
+deps    = ["rust-stamped-linux"]
+needs   = ["objdump"]
+tier    = "release"
+class   = "pure"
+ram_gb  = 2
+limit_s = 120
+est_s   = 5
+why     = "the Rust programs for Linux: no self-update in the Nexus Mods launcher, all of it in the direct one; glibc 2.35 at most; the pinned Rust"
+
+[check.check-programs-windows]
+run     = "pipeline/run/check-programs.sh windows"
+src     = ["pipeline/run/updater-key.sh", "pipeline/run/third-party-compiler.py", "pipeline/image/lock.toml", "launcher/src-tauri/tauri.conf.json",
+           "tools/release/lib/release.py"]
+deps    = ["rust-stamped-windows"]
+tier    = "release"
+class   = "pure"
+ram_gb  = 2
+limit_s = 120
+est_s   = 5
+why     = "the Rust programs for Windows: no self-update in the Nexus Mods launcher, all of it in the direct one; the pinned Rust"
 
 # ---- the checks on the finished files (moved out of tools/release/checks.sh; `why` is the text of the PASS/FAIL line)
 

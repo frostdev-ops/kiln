@@ -382,8 +382,37 @@ class TheTree(MadeUp):
         self.assertEqual("BROKEN", e.exception.verdict)
         self.git("submodule", "deinit", "-q", "-f", "third/x")
         with self.assertRaisesRegex(PipeError, "git submodule update --init third/x") as e:
-            self.tree().row("third/x")
+            self.tree().inside("third/x")
         self.assertEqual("INFRA", e.exception.verdict)
+        self.assertEqual(t.row("third/x"), self.tree().row("third/x"))  # what the store has of it can be taken
+
+    def test_a_submodule_in_a_submodule(self):
+        def git(where, *args):
+            return subprocess.run(["git", "-C", where, "-c", "protocol.file.allow=always", "-c", "user.name=t", "-c", "user.email=t@t", *args],
+                                  check=True, capture_output=True, text=True).stdout.strip()
+        inner, outer = f"{self.home}/inner", f"{self.home}/outer"
+        for r in (inner, outer):
+            git(self.home, "clone", "-q", self.repo, r)
+        git(outer, "submodule", "add", "-q", inner, "deep/y")
+        git(outer, "commit", "-q", "-m", "a submodule")
+        git(self.repo, "submodule", "add", "-q", outer, "third/x")
+        self.commit("a submodule with one in it")
+        with self.assertRaisesRegex(PipeError, "third/x/deep/y is a submodule and not here: git submodule update --init --recursive third/x") as e:
+            self.tree().inside("third/x")
+        self.assertEqual("INFRA", e.exception.verdict)
+        git(self.repo, "submodule", "update", "-q", "--init", "--recursive")
+        t = self.tree()
+        files = t.expand(["third/x"])
+        self.assertIn("third/x/deep/y/run/x.sh", files)
+        self.assertNotIn("third/x/deep/y", files)
+        self.assertEqual(sorted(files), sorted(t.export(f"{self.home}/view", ["third/x"])))
+        self.assertEqual(0o555, os.stat(f"{self.home}/view/third/x/deep/y/run/x.sh").st_mode & 0o777)
+        said = t.submodules(["a.txt", "third/x"])
+        self.assertEqual({"third/x": {"commit": git(outer, "rev-parse", "HEAD"), "date": int(git(outer, "show", "-s", "--format=%ct")),
+                                      "inside": {"deep/y": git(inner, "rev-parse", "HEAD")}}}, said)
+        self.write("third/x/deep/y/a.txt", "changed\n")
+        with self.assertRaisesRegex(PipeError, "third/x is a submodule with changes that are not committed"):
+            self.tree().row("third/x")
 
     def test_dirty_with_a_new_file_and_nothing_touched(self):
         before = self.tree()
