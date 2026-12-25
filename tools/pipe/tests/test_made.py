@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 """A run whose own steps make the folder that its checks read ([stage.NAME] steps): what starts when, and what must stop it."""
+import glob
 import json
 import os
 import signal
@@ -127,7 +128,7 @@ class Made(MadeUp):
     def until(self, *steps):
         end = time.monotonic() + 40
         while True:
-            ended = {e["step"] for e in events(self) if e["ev"] == "end"} if os.path.isdir(self.runs) and any(n != ".lock" for n in os.listdir(self.runs)) else set()
+            ended = {e["step"] for e in events(self) if e["ev"] == "end"} if glob.glob(f"{self.runs}/*/plan.json") else set()
             if set(steps) <= ended:
                 return ended
             self.assertLess(time.monotonic(), end, f"ended: {ended}")
