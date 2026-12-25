@@ -68,6 +68,7 @@ constexpr uint32_t kMaxPlayers = 1023;
 constexpr ULONGLONG kMarkMs = 500;     // the loot event is handled in this step or the next
 constexpr ULONGLONG kAskMs = 5000;
 constexpr size_t kMaxMarks = 64, kMaxAsks = 64, kKnowledgeRoom = 32;
+// kiln-game-value: not a game value: Kiln's own distance, a little past the game's usual 3.5 m pickup
 constexpr float kHandReach = 4.0f;     // metres: what holding the loot key takes by hand is never filtered
 
 struct QueryList {  // the list world.spatialQuery fills
