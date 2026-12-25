@@ -62,7 +62,7 @@ git -C "$repo" merge-base --is-ancestor "$full" HEAD || die "$commit is not in t
 [[ -z $(git -C "$repo" status --porcelain) ]] || die "the checkout has uncommitted or untracked files (git status): commit them first"
 ((preflight || resume)) || [[ ! -e $out || -z $(ls -A "$out") ]] || die "$out is not empty"
 if [[ -z $test ]]; then
-  other=$(git -C "$repo" diff --name-only "$full" HEAD -- . ':(exclude)tools/release' ':(exclude)tools/pipe' ':(exclude)pipeline' \
+  other=$(git -C "$repo" diff --name-only "$full" HEAD -- . ':(exclude)labs' ':(exclude)tools/release' ':(exclude)tools/pipe' ':(exclude)pipeline' \
     ':(exclude)tools/test-nexus-disabled.sh' ':(exclude)docs/kiln/launcher/releasing.md')
   [[ -z $other ]] || die "this checkout has more than newer release tools on top of $commit: $(head -5 <<<"$other" | tr '\n' ' ')"
 fi

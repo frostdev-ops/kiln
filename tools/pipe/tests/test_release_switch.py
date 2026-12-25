@@ -321,6 +321,16 @@ class TheSwitch(MadeUp):
         self.commit()
         self.assertIn("sources are not the ones of", self.refused(f"full=$(git -C {self.repo} rev-parse HEAD~2)"))
 
+    def test_a_build_on_a_rented_machine_may_have_the_same_newer_files(self):
+        """remote-build.sh refuses a checkout with anything else newer than the release: with a list that is shorter than the steps' own, a repaired lab
+        could not be used for a --resume."""
+        lists = []
+        for name in ("lib/pipe-checks.sh", "remote-build.sh"):
+            with open(f"{RELEASE}/{name}", encoding="utf-8") as f:
+                lists.append(sorted(re.findall(r"':\(exclude\)([^']+)'", f.read())))
+        self.assertEqual(lists[0], lists[1])
+        self.assertIn("labs", lists[0])
+
     def go(self, steps, before="", words="checks"):
         """Stage 10 of release.sh with the word, the real pipe-checks.sh and the real engine, on made-up checks. -> (its lines, release.log)"""
         os.makedirs(f"{self.home}/here/linux-build", exist_ok=True)
