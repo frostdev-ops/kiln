@@ -548,6 +548,7 @@ internal static class BlocksStartup
         AbilityRuntime.Subscribe();
         EffectActions.Subscribe();
         PlayerTriggers.Subscribe();
+        BoneClipStates.Subscribe();
         RoutineRuntime.Start(fromTick: true);
         RoutineSaves.Tick();
         FollowMods();
