@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""How a native host suite runs (pipeline/run/native-suite.sh, host-compilers.sh), with compilers that only write down what they were asked: what is
+"""How a native host suite runs (pipeline/run/native-suite.sh, with-compilers.sh, host-compilers.sh), with compilers that only write down what they were asked: what is
 compiled again, what a suite sees, and what its end means."""
 import os
 import re
@@ -143,6 +143,22 @@ class NativeSuites(MadeUp):
         out = self.check(1)[1]
         self.assertIn("exit 7: FAILED: 1 != 2", out)
         self.assertNotIn("left something out", out)
+
+    def test_another_test_that_compiles(self):
+        """with-compilers.sh: the test's own report and its end stay as they are, and what the compilers did is added."""
+        shutil.copy2(f"{KILN}/pipeline/run/with-compilers.sh", f"{self.repo}/pipeline/run/with-compilers.sh")
+        self.write("pipeline/checks/native.toml", ENTRY.replace('"native/**",', '"native/**", "pipeline/run/with-compilers.sh",', 1)
+                   .replace("native-suite.sh {path}", "with-compilers.sh bash {path}"))
+        text = f"""cd native/{self.unit} && "$CXX" ./a.cpp ./more.cpp -o "$TMPDIR/prog" && "$TMPDIR/prog" || exit\n"""
+        self.suite("a", text + """echo '{"tests": {"run": 3}, "facts": {"seen": 1}}' >"$PIPE_REPORT"\n""")
+        self.suite("b", text + "echo no report from me\nexit 5\n")
+        for done in ({"compiled": 2, "taken": 0}, {"compiled": 0, "taken": 2}):
+            made, out = self.check(1, "--keep-going")
+            r = self.result(self.step())
+            self.assertEqual(("PASS", 3, 1), (r["verdict"], r["tests"]["run"], r["facts"]["seen"]))
+            self.assertEqual(done, {k: r["facts"]["compiler"][k] for k in done})
+            self.assertEqual("FAIL", self.result(self.step("b"))["verdict"])
+            self.write(f"native/{self.unit}/other.txt", "the same sources, a new run\n")
 
     def test_a_source_that_does_not_compile(self):
         self.program("g++-16", '#!/bin/sh\n[ "$1" = -dumpversion ] && echo 16 && exit\necho "a.cpp:1: error: no such thing" >&2\nexit 1\n')

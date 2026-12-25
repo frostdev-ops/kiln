@@ -30,3 +30,24 @@ compiler_facts() { # what cc.py did, as JSON; and now and then the oldest object
   fi
   python3 -IS "$PIPE_SRC/tools/pipe/cc.py" --sum "$CC_LOG"
 }
+
+# The paths of the sources and of $KILN_OUT are in the debug information and in __FILE__, so they are part of an object's name in the
+# cache. The step's own folders are new each time: a test works through links that are called the same in every run, on every machine.
+# A second test of that name at the same time (another run) takes the next room. In no room at all it only compiles more.
+same_names() { # NAME: goes to $room/src; the test gets $KILN_OUT and TMPDIR=$room/tmp
+  local base=/tmp/kiln-suites-$UID n
+  room=
+  if mkdir -p -m 700 "$base" && [[ -O $base && ! -L $base ]]; then
+    for n in 1 2 3 4 5 6 7 8; do
+      room=$base/$(tr / . <<<"$1").$n
+      if mkdir -p "$room" && exec 9>"$room/lock" && flock -n 9; then break; fi
+      room=
+    done
+  fi
+  if [[ -z $room ]]; then room=$TMPDIR/room; mkdir "$room" || return; fi
+  trap 'rm -f "$room/src" "$room/out" "$room/tmp"' EXIT
+  mkdir "$TMPDIR/out"
+  ln -sfn "$PIPE_SRC" "$room/src" && ln -sfn "$TMPDIR/out" "$room/out" && ln -sfn "$TMPDIR" "$room/tmp" && cd "$room/src" || return
+  export KILN_OUT=$room/out CC_LINKED=$room/src
+  if [[ $room == "$base"/* ]] && mkdir -p "$base/places"; then export CC_PLACES=$base/places:${PIPE_ALL_CORES:-$(nproc)}; fi
+}

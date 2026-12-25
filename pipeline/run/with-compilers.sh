@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Runs a test that compiles for this machine: with-compilers.sh PROGRAM ARG... . It gets the compilers of host-compilers.sh and their cache of
-# objects, and what they did is in the step's report beside the test's own words.
+# Runs a test that compiles for this machine: with-compilers.sh PROGRAM ARG... TEST. It gets the compilers of host-compilers.sh and their cache
+# of objects, and what they did is in the step's report beside the test's own words.
 set -uo pipefail
 . pipeline/run/host-compilers.sh
-"$@"
+same_names "${!#}" || exit 1
+TMPDIR=$room/tmp "$@"
 rc=$?
 python3 - "$PIPE_REPORT" "$(compiler_facts)" <<'PY'
 import json, os, sys

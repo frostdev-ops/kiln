@@ -4,23 +4,7 @@
 set -uo pipefail
 . pipeline/run/host-compilers.sh
 
-# The paths of the sources and of $KILN_OUT are in the debug information and in __FILE__, so they are part of an object's name in the
-# cache. The step's own folders are new each time: the suite works through links that are called the same in every run, on every machine.
-# A second suite of that name at the same time (another run) takes the next room. In no room at all it only compiles more.
-base=/tmp/kiln-suites-$UID room=
-if mkdir -p -m 700 "$base" && [[ -O $base && ! -L $base ]]; then
-  for n in 1 2 3 4 5 6 7 8; do
-    room=$base/$(tr / . <<<"$1").$n
-    if mkdir -p "$room" && exec 9>"$room/lock" && flock -n 9; then break; fi
-    room=
-  done
-fi
-if [[ -z $room ]]; then room=$TMPDIR/room; mkdir "$room"; fi
-trap 'rm -f "$room/src" "$room/out" "$room/tmp"' EXIT
-mkdir "$TMPDIR/out"
-ln -sfn "$PIPE_SRC" "$room/src" && ln -sfn "$TMPDIR/out" "$room/out" && ln -sfn "$TMPDIR" "$room/tmp" && cd "$room/src" || exit 1
-export KILN_OUT=$room/out CC_LINKED=$room/src
-if [[ $room == "$base"/* ]] && mkdir -p "$base/places"; then export CC_PLACES=$base/places:${PIPE_ALL_CORES:-$(nproc)}; fi
+same_names "$1" || exit 1
 
 # The sources are read only here, and a person's are not: a suite may change what it copies out of them with cp.
 cat >"$TMPDIR/bin/cp" <<EOF
