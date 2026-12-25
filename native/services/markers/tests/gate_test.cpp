@@ -963,7 +963,7 @@ void reads_local() {
     CHECK_EQ(m->get_local(kReader, KilnStr{nullptr, 0}, &rec), KILN_ERR_INVALID_ARGUMENT);
     CHECK_EQ(m->get_local(kReader, kstr("plate"), nullptr), KILN_ERR_INVALID_ARGUMENT);
     KilnMarkerRecord small{};
-    small.size = sizeof small - 8;
+    small.size = offsetof(KilnMarkerRecord, map_scale) - 8;  // below the smallest record taken (392)
     CHECK_EQ(m->get_local(kReader, kstr("plate"), &small), KILN_ERR_INVALID_ARGUMENT);
     CHECK_EQ(m->get_local(kReader, kstr("plate"), &rec), KILN_ERR_NOT_FOUND);  // nothing set
     // every field of set_local_ex reads back

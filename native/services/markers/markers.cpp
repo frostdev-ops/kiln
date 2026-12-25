@@ -685,8 +685,11 @@ void copy_text(char (&to)[N], const std::string& from) {
     std::memcpy(to, from.data(), std::min(from.size(), N - 1));  // the record was zeroed: NUL-terminated
 }
 
-// One read row as the caller's record, copied to `to` (size: what the caller set; the caller's tail past
-// sizeof(KilnMarkerRecord) stays; `to` may be any address of a list at the caller's stride).
+// The record before map_scale (kiln#330): still taken, and gets the fields up to there.
+constexpr uint32_t kRecordMin = offsetof(KilnMarkerRecord, map_scale);
+
+// One read row as the caller's record, copied to `to` (size: what the caller set, at least kRecordMin; the caller's tail
+// past sizeof(KilnMarkerRecord) stays; `to` may be any address of a list at the caller's stride).
 void fill_record(const kmk::ReadRow& row, uint32_t size, void* to) {
     KilnMarkerRecord r{};
     r.size = size;
@@ -720,11 +723,11 @@ void fill_record(const kmk::ReadRow& row, uint32_t size, void* to) {
     copy_text(r.ns, row.ns);
     copy_text(r.key, row.key);
     copy_text(r.text, row.text);
-    std::memcpy(to, &r, sizeof r);
+    std::memcpy(to, &r, std::min<size_t>(size, sizeof r));
 }
 
 bool list_args_ok(const KilnMarkerRecord* out, uint32_t capacity, const uint32_t* count) {
-    return count && (!capacity || (out && out[0].size >= sizeof(KilnMarkerRecord)));
+    return count && (!capacity || (out && out[0].size >= kRecordMin));
 }
 
 // The rows of owners that are not being revoked, at the caller's stride: *count all of them, min(capacity, *count) written.
@@ -741,7 +744,7 @@ KilnResult copy_rows(std::vector<kmk::ReadRow>& rows, KilnMarkerRecord* out, uin
 }
 
 KilnResult KILN_CALL t_get_local(KilnOwner owner, KilnStr key, KilnMarkerRecord* out) {
-    if (!owner || !out || out->size < sizeof(KilnMarkerRecord) || !kmk::valid_identifier(key.ptr, key.len)) return KILN_ERR_INVALID_ARGUMENT;
+    if (!owner || !out || out->size < kRecordMin || !kmk::valid_identifier(key.ptr, key.len)) return KILN_ERR_INVALID_ARGUMENT;
     kmk::ReadRow row;
     if (kiln::retire::gone(owner) || !g_store.read_local(owner, std::string_view(key.ptr, key.len), &row)) return KILN_ERR_NOT_FOUND;
     fill_record(row, out->size, out);
