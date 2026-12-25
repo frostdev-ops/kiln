@@ -23,6 +23,7 @@
 #include <thread>
 #include <vector>
 
+#include "../assets/kiln_assets_internal.h"  // whose effect a served blob is, for the memory line
 #include "boot.h"
 #include "services/kiln_progress.h"
 #include "cook/vfxcook.h"
@@ -824,6 +825,9 @@ void declare_vfx_ref(KilnOwner owner, const std::string& mod, const std::string&
 // Serves the result. false: something can't be served, and then no VFX is registered, since a VFX with a missing blob is fatal.
 bool serve(const kvb::CookResult& r, const kiln::boot::Input* boot = nullptr, std::vector<BuildFailure>* failures = nullptr) {
     const KilnAssetsVfxApi* vfx = assets_for_mod();
+    const auto* account = g_api->service ? static_cast<const KilnAssetsInternalApi*>(
+        g_api->service(KilnStr{KILN_ASSETS_INTERNAL_SERVICE, sizeof(KILN_ASSETS_INTERNAL_SERVICE) - 1}, KILN_ASSETS_INTERNAL_VERSION)) : nullptr;
+    const bool by_mod = account && account->header.size >= offsetof(KilnAssetsInternalApi, blob_for) + sizeof(void*) && account->blob_for;
     for (const kvb::ServedBlob& b : r.blobs) {
         KilnContentHash h{b.hash.size, b.hash.h0, b.hash.h1, b.hash.h2};
         const KilnResult rc = g_assets->blob_override(g_self, &h, b.data.data(), b.data.size());
@@ -831,6 +835,7 @@ bool serve(const kvb::CookResult& r, const kiln::boot::Input* boot = nullptr, st
             KV_E("vfx: blob %s (%s): kiln.assets refused it (%d): no Kiln VFX this session", b.what.c_str(), kvb::content_hash_text(b.hash).c_str(), static_cast<int>(rc));
             return false;
         }
+        if (by_mod && !b.mod.empty()) account->blob_for(g_self, KilnStr{b.mod.data(), b.mod.size()}, &h);  // whose file it is, for the memory line
         // Read it back: the game reads through this same map. A shader blob it can't find or that doesn't hash right would be fatal.
         Bytes back(b.data.size());
         size_t got = 0;

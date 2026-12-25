@@ -135,9 +135,9 @@
       "evidence": [
         "native/services/assets/container_disk_win.cpp:177-208",
         "native/services/assets/container_disk_win.cpp:117-174",
-        "native/services/assets/store.cpp:2234-2253",
-        "native/services/assets/store.cpp:1267-1281",
-        "native/services/assets/assets.cpp:1427-1454",
+        "native/services/assets/store.cpp:2235-2254",
+        "native/services/assets/store.cpp:1268-1282",
+        "native/services/assets/assets.cpp:1458-1485",
         "native/services/assets/hooks.cpp:487-571"
       ],
       "confidence": "checked",
@@ -383,7 +383,7 @@
         },
         {
           "what": "a new item's icon is a UiTextureResource Kiln builds (served through assets.resources)",
-          "at": "native/services/assets/store.cpp:2434-2487",
+          "at": "native/services/assets/store.cpp:2435-2488",
           "layouts": [
             "keen::UiTextureResource@size",
             "keen::UiTextureResource.data",
@@ -411,7 +411,7 @@
         "sigdb/symbols/client.d/assets.json:52",
         "native/services/assets/hooks.cpp:1419-1436",
         "native/services/assets/hooks.cpp:941-976",
-        "native/services/assets/store.cpp:2434-2459"
+        "native/services/assets/store.cpp:2435-2460"
       ],
       "confidence": "checked",
       "note": "assets/uitex.map is looked up (install fails without it) but not used for a write; assets/uitex.resources is not read. The install also needs assets.resources on (hooks.cpp:1289); the client sigdb declares no such feature, the client build record carries the resource symbols."
@@ -440,12 +440,12 @@
           "literals": [
             "native/services/assets/assets.h:102 DataSpan (see assets.resources)"
           ],
-          "at": "native/services/assets/assets.cpp:1710"
+          "at": "native/services/assets/assets.cpp:1741"
         }
       ],
       "evidence": [
         "native/core/abi/services/kiln_assets.h:58",
-        "native/services/assets/assets.cpp:1660-1708"
+        "native/services/assets/assets.cpp:1691-1739"
       ],
       "confidence": "checked",
       "note": "the table is published also when the hooks are off (safe idle or a failed install); each op then answers unavailable."
@@ -474,13 +474,13 @@
             "native/services/assets/vfx_preflight.h:13 0xe64ee036 (VFX resource type)",
             "native/services/assets/assets.h:107 TypeList layout"
           ],
-          "at": "native/services/assets/store.cpp:2009-2013"
+          "at": "native/services/assets/store.cpp:2010-2014"
         }
       ],
       "evidence": [
         "native/core/abi/services/kiln_assets_vfx.h:10-30",
-        "native/services/assets/assets.cpp:1224-1226",
-        "native/services/assets/store.cpp:2009-2013",
+        "native/services/assets/assets.cpp:1255-1257",
+        "native/services/assets/store.cpp:2010-2014",
         "native/services/assets/hooks.cpp:191-207"
       ],
       "confidence": "checked",
@@ -496,8 +496,8 @@
       "class": 1,
       "game": false,
       "evidence": [
-        "native/services/assets/kiln_assets_internal.h:55-67",
-        "native/services/assets/assets.cpp:1710"
+        "native/services/assets/kiln_assets_internal.h:69-81",
+        "native/services/assets/assets.cpp:1741"
       ],
       "confidence": "checked",
       "note": "one function: the asset registry's generation counter (Kiln state, no game memory)."

@@ -548,6 +548,7 @@ struct ServedBlob {
     ContentHash hash;
     Bytes data;
     std::string what;
+    std::string mod{};  // the mod it was cooked for, the first one when mods share it; empty: Kiln's own
 };
 struct ServedResource {
     Guid guid;

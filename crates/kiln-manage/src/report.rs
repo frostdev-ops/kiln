@@ -1234,6 +1234,7 @@ pub struct Finding {
     /// `creature-room-low` (0.2.0-dev.33.28: hardly any room left for mods' creature templates or action sequences),
     /// `effect-textures-full` (0.2.0-dev.33.28: the game had no room for an effect's texture, so effects are invisible),
     /// `effect-data-full` (0.2.0-dev.33.28: the game had no room for an effect's data, so effects are invisible),
+    /// `model-room-full` (0.2.0-dev.33.35: the game had no room for a model, so it is missing),
     /// `mod-failed`, `boot-content`, `hosted-mods`, `hosted-off`, `crash`, `profile-invalid`, `newer-mods`, `mod-built-for-older-game`, `no-game`,
     /// `sf-profile-missing`, `sf-startup-failed`, `sf-startup-skipped`,
     /// `sf-mod-bundled-newer`, `ioring-kiln-content`, `server-usergroups-capital-keys`, `auto-loot-double`,
@@ -4477,7 +4478,7 @@ pub fn build(input: &ReportInput) -> Report {
                 cx.find("world-writes-off", Level::Problem, format!(
                     "Kiln's own world write program did not start at the last start, so World.Write was off: mods that change creatures, items or \
                      other things in the world through it did not work (kiln.log: {words}). If the world program slots were full too, \
-                     switch off a mod you do not need."));
+                     update Kiln and your mods: a newer Kiln keeps a slot for this program."));
             }
             if !st.world_programs_refused.is_empty() {
                 const NAMED: usize = 8;
@@ -4486,7 +4487,7 @@ pub fn build(input: &ReportInput) -> Report {
                 let more = if more > 0 { format!(" and {more} more") } else { String::new() };
                 cx.find("world-programs-full", Level::Warning, format!(
                     "Kiln's 64 world program slots were full at the last start, so these world programs did not start: {named}{more}. \
-                     Parts of the mods that use them did not work. Switch off mods you do not need."));
+                     Parts of the mods that use them did not work. Update Kiln and your mods: a newer version may need fewer slots."));
             }
         }
     } else {
@@ -4524,6 +4525,12 @@ pub fn build(input: &ReportInput) -> Report {
     }
     if let Some(f) = kiln_text.as_deref().and_then(crate::doctor::effect_data::report_finding) {
         cx.find(&f.id, f.level, f.text);
+    }
+    if let Some(f) = kiln_text.as_deref().and_then(crate::doctor::model_room::report_finding) {
+        cx.find(&f.id, f.level, f.text);
+    }
+    if let Some(line) = kiln_text.as_deref().and_then(crate::doctor::model_room::memory_in_use) {
+        let _ = writeln!(ls, "Memory:        {}", redact(&line, cx.red));
     }
     if !facts.running && install.as_ref().is_none_or(|i| i.kind == GameKind::Client) {
         let platform = facts.platform.unwrap_or(if cfg!(windows) { Platform::Windows } else { Platform::Proton });

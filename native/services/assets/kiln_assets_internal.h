@@ -44,6 +44,20 @@
  * resource alone, built from that key's registrations (registry_json builds, and its reader parses, every entry of every mod).
  * As registry_json: *out_len without the 0 at the end, KILN_ERR_BUFFER_TOO_SMALL when cap is not above it. KILN_ERR_NOT_FOUND:
  * no owner has a layer of the key, the game's own is served. Any thread; takes the store's lock.
+ *
+ * memory(out, cap, out_len) (appended in 0.2.0-dev.33.35; check header.size): the copies Kiln keeps of what it serves, for the host's
+ * memory line, as JSON: {"cooked":N,"effects":N,"mods":[["<mod id>",cooked,effects],...]}, bytes. "effects" are
+ * kiln.vfx's, "cooked" everything else; a copy two entries share counts once; Kiln's own count in the totals only. Buffer
+ * protocol of registry_entry. Any thread; takes the store's lock; never throws.
+ *
+ * model_mods(debug_name, out, cap, out_len) (appended in 0.2.0-dev.33.35; check header.size): the mods that registered a RenderModel
+ * whose debugName is `debug_name` (what the game's log calls a model), their ids joined with ", "; "" when none did. Buffer
+ * protocol of registry_entry. Any thread; takes the store's lock; never throws.
+ *
+ * blob_for(owner, mod, hash) (appended in 0.2.0-dev.33.35; check header.size): the blob `owner` serves under `hash`
+ * (blob_override) was made for `mod`: kiln.vfx says whose effect each of its files is, for memory's account. It changes
+ * nothing about what is served. An unknown owner or hash, or an empty mod, does nothing. Any thread; takes the store's
+ * lock; never throws.
  */
 #pragma once
 #include <stddef.h>
@@ -76,6 +90,9 @@ typedef struct KilnAssetsInternalApi {
     void(KILN_CALL* composed_by)(const KilnAssetKey* key, KilnStr mods, uint32_t again); /* KILN_ASSETS_AGAIN_*; 0.2.0-dev.33.33 */
     uint32_t(KILN_CALL* serves)(KilnOwner owner, const KilnAssetKey* key); /* 0.2.0-dev.33.33 */
     KilnResult(KILN_CALL* registry_entry)(const KilnAssetKey* key, char* out, size_t cap, size_t* out_len); /* 0.2.0-dev.33.33 */
+    KilnResult(KILN_CALL* memory)(char* out, size_t cap, size_t* out_len);                     /* 0.2.0-dev.33.35 */
+    KilnResult(KILN_CALL* model_mods)(KilnStr debug_name, char* out, size_t cap, size_t* out_len); /* 0.2.0-dev.33.35 */
+    void(KILN_CALL* blob_for)(KilnOwner owner, KilnStr mod, const KilnContentHash* hash);      /* 0.2.0-dev.33.35 */
 } KilnAssetsInternalApi;
 
 #ifdef __cplusplus

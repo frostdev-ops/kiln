@@ -470,6 +470,7 @@ struct BlobItem {
     // along when removed; and what Kiln says and knows about the game's reads of it.
     HashK alias_of{};
     SoundNote* note = nullptr;
+    std::string for_mod{};  // the mod a service's blob is for (store_blob_for), for store_memory_json only
 };
 // A reference another Kiln service declared (kiln_assets.h ref_declare): an asset registry entry of its own (a VFX block, a
 // player state) that may name the asset it is served as.
@@ -2850,6 +2851,88 @@ std::string store_status_json() {
     std::snprintf(b, sizeof b, "\"resources\":%zu,\"resourcesNew\":%zu,\"resourcesOverride\":%zu,\"blobs\":%zu,\"icons\":%zu",
                   g_items.size(), new_res, over_res, g_blobs.size(), g_iconv.size());
     return std::string(b) + "," + catalog_status_json() + "," + carry_status_json();
+}
+
+void store_blob_for(KilnOwner owner, std::string_view mod, const KilnContentHash& hash) {
+    HashK h;
+    std::memcpy(&h, &hash, 16);
+    StoreLock lock;
+    for (size_t i = g_blobs.size(); i-- > 0;)  // asked right after its registration; an owner has a hash once
+        if (g_blobs[i].owner == owner && g_blobs[i].hash == h) return void(g_blobs[i].for_mod.assign(mod));
+}
+
+// The copies Kiln keeps of what it serves, by kind and by mod. kiln.vfx's are effect files, everything else cooked files. A
+// copy that two entries share counts once. A copy a later registration replaced is still allocated (the game may hold its
+// pointer) and is not in this account.
+std::string store_memory_json() {
+    struct Copy {
+        const uint8_t* bytes;
+        size_t size;
+        KilnOwner owner;
+        std::string mod;  // "": the owner's
+        bool effect;
+    };
+    std::vector<Copy> copies;
+    {
+        const std::lock_guard<std::mutex> lock(g_mu);  // not StoreLock: nothing changes, and a reader does no other thread's work
+        copies.reserve(g_blobs.size() + g_items.size());
+        for (const BlobItem& b : g_blobs)
+            if (b.bytes && b.size) copies.push_back({b.bytes, b.size, b.owner, !b.for_mod.empty() ? b.for_mod : b.ctx.mod, !b.for_mod.empty()});
+        for (const ResItem& it : g_items)
+            if (it.bytes && it.size) copies.push_back({it.bytes, it.size, it.owner, !it.mod.empty() ? it.mod : it.ctx.mod, false});
+    }
+    // the rest without the lock: the owners' names are the Gate's, and the addresses are only compared
+    struct Held {
+        uint64_t cooked = 0, effects = 0;
+    };
+    std::map<std::string, Held> mods;
+    uint64_t cooked = 0, effects = 0;
+    std::unordered_set<const uint8_t*> seen;
+    seen.reserve(copies.size());
+    std::map<KilnOwner, std::pair<std::string, bool>> owners;  // the owner's mod ("": Kiln's own), and kiln.vfx's
+    for (const Copy& c : copies) {
+        if (!seen.insert(c.bytes).second) continue;
+        auto at = owners.find(c.owner);
+        if (at == owners.end()) {
+            std::string label;
+            std::string mod = owner_mod(c.owner, &label);
+            at = owners.emplace(c.owner, std::make_pair(std::move(mod), label.rfind("kiln.vfx", 0) == 0)).first;
+        }
+        const bool effect = c.effect || at->second.second;
+        (effect ? effects : cooked) += c.size;
+        const std::string& mod = !c.mod.empty() ? c.mod : at->second.first;
+        if (!mod.empty()) (effect ? mods[mod].effects : mods[mod].cooked) += c.size;
+    }
+    nlohmann::json list = nlohmann::json::array();
+    for (const auto& [mod, held] : mods) list.push_back(nlohmann::json::array({mod, held.cooked, held.effects}));
+    return nlohmann::json{{"cooked", cooked}, {"effects", effects}, {"mods", std::move(list)}}.dump(
+        -1, ' ', false, nlohmann::json::error_handler_t::replace);
+}
+
+// The mods that registered a RenderModel whose debugName (a BlobString {i32 rel, u32 length} at offset 0, what the game's
+// log calls the model) is `name`, ", " between them; "" when none did (a game model, Kiln's own, no such name).
+std::string store_model_mods(std::string_view name) {
+    constexpr uint32_t kRenderModel = 0x177394c7u;  // FNV-1a of "keen::RenderModel" (registry.cpp asserts it)
+    if (name.empty()) return {};
+    std::set<std::pair<KilnOwner, std::string>> found;  // whose, and the mod it names ("": the owner's)
+    {
+        const std::lock_guard<std::mutex> lock(g_mu);
+        for (const ResItem& it : g_items) {
+            if (it.key.type != kRenderModel || it.skipped || !it.bytes || it.size < 8) continue;
+            int32_t rel = 0;
+            uint32_t length = 0;
+            std::memcpy(&rel, it.bytes, 4);
+            std::memcpy(&length, it.bytes + 4, 4);
+            if (rel < 0 || length != name.size() || static_cast<size_t>(rel) > it.size || length > it.size - static_cast<size_t>(rel)) continue;
+            if (std::memcmp(it.bytes + rel, name.data(), length) == 0) found.emplace(it.owner, !it.mod.empty() ? it.mod : it.ctx.mod);
+        }
+    }
+    std::set<std::string> mods;
+    for (const auto& [owner, named] : found)
+        if (const std::string mod = !named.empty() ? named : owner_mod(owner, nullptr); !mod.empty()) mods.insert(mod);
+    std::string out;
+    for (const std::string& mod : mods) out += (out.empty() ? "" : ", ") + mod;
+    return out;
 }
 
 }  // namespace ka

@@ -31,6 +31,8 @@ internal sealed class ModPackage
     }
     public IEnumerable<string> Names => _entries.Keys;
     public string Hash { get; }
+    /// <summary>The snapshot's bytes still held, for the memory line.</summary>
+    internal long HeldBytes => _bytes.IsClosed ? 0 : _bytes.Length;
     private ModPackage(PackageMemory bytes) { _bytes = bytes; Hash = Convert.ToHexStringLower(SHA256.HashData(bytes.Span)); }
     public static bool IsPackage(string path) => Path.GetExtension(path).Equals(".kiln", StringComparison.OrdinalIgnoreCase);
 
