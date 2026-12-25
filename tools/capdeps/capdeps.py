@@ -874,7 +874,8 @@ def old_anchors(docs):
 
 
 def kept(root, area, cites):
-    """What is known of the code these citations were written for: ({citation: snippets}, old_anchors), or a text that says why not."""
+    """What is known of the code these citations were written for: ({citation: snippets}, old_anchors, whether two sides of a merge
+    were read), or a text that says why nothing is."""
     p = anchor_path(root, area)
     try:
         with open(p, encoding="utf-8") as fh:
@@ -892,10 +893,11 @@ def kept(root, area, cites):
             for c, v in d["anchors"].items():
                 if parse_cite(c) and isinstance(v, list) and all(good_snippet(t) for t in v):
                     have[c] = list(dict.fromkeys([*have.get(c, ()), *v]))
-    old = old_anchors(docs)
+    old, merge = old_anchors(docs), len(docs) == 2
     if any(LINE_CITE.match(c) and c not in old for c in cites):  # after a merge the other side's file is here, and the line is another one
-        old = old_anchors([*docs, *committed(root, area, ("HEAD:", "MERGE_HEAD:", "HEAD^1:", "HEAD^2:"))])
-    return have, old
+        more = old_anchors([*docs, *committed(root, area, ("HEAD:", "MERGE_HEAD:", "HEAD^1:", "HEAD^2:"))])
+        old, merge = more, merge or more != old
+    return have, old, merge
 
 
 def from_line(src, m, old):
@@ -932,7 +934,7 @@ def fix(root, source):
         if isinstance(known, str):
             left.append(known)
             continue
-        have, old = known
+        have, old, merge = known
         change, keep, stuck = {}, {}, False
         for c in sorted(cites, key=lambda c: (lambda m: (m["file"], int(m["line"]), c) if m else (c, 0, c))(LINE_CITE.match(c))):
             line, p = LINE_CITE.match(c), parse_cite(c)
@@ -960,6 +962,14 @@ def fix(root, source):
             keep.setdefault(new, []).extend(t for t in some if t not in keep.get(new, []))
         if stuck:  # its old snippets are still needed: correct the citation by hand, then the area is converted as a whole
             continue
+        if merge:  # one side changed the code and its own snippet, so the other side's older one goes
+            for c, some in keep.items():
+                p = parse_cite(c)
+                src = source(p[0])
+                here = [t for t in some if src.inside(t, src.ranges(p[1]))]
+                if here and len(here) < len(some):
+                    print(f"capdeps: FIX {area}: {c}: only one side's snippets are still in it, {quoted(here[0])}; the other's go")
+                    keep[c] = here
         if change:
             rewrite_manifest(path, change)
             rewritten += len(change)

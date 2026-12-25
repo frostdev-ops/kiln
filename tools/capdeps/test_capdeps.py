@@ -612,6 +612,32 @@ class FromLines(Snippets):
         self.assertEqual(self.anchors_now()["native/a.cpp#Row::size"], ["int size;"])
         self.assertEqual(self.run_check(write_files=False), 0, self.out)
 
+    def test_a_merge_where_one_side_changed_the_code_and_its_snippet(self):
+        def side(text, snippet):
+            write(self.root, ITEMS_CPP, text)
+            self.anchors = {ITEMS: [snippet]}
+            self.write_manifest()
+            self.git("commit", "-qam", snippet)
+        self.anchors = {ITEMS: ["void g()"]}
+        self.write_manifest()
+        self.git("init", "-q", "-b", "main")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "base")
+        self.git("checkout", "-qb", "work")
+        side(TEXT.replace('"items.equip_sets"), 1', '"items.equip_sets"), 2'), 'ks("items.equip_sets"), 2')
+        self.git("checkout", "-q", "main")
+        side(TEXT, 'ks("items.equip_sets"), 1')
+        self.git("checkout", "-q", "work")
+        self.git("merge", "-q", "main", code=1)
+        self.assertEqual(self.fix(), (0, 0, []))
+        self.assertEqual(self.anchors_now(), {ITEMS: ['ks("items.equip_sets"), 2']})
+        self.assertIn("only one side's snippets are still in it", self.out)
+        self.anchors = {ITEMS: ["void g()", "a_call_that_is_gone()"]}   # without a merge --fix never decides that
+        self.write_manifest()
+        self.git("commit", "-qam", "merged")
+        self.fix()
+        self.assertEqual(self.anchors_now(), {ITEMS: ["void g()", "a_call_that_is_gone()"]})
+
     def test_a_merge_that_took_the_main_lines_snippets(self):
         self.merged()
         self.resolve()
