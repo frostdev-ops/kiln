@@ -327,6 +327,9 @@ void cover(std::vector<ViewField>* fields, const View& root, const map::RegMap* 
         if (m.entries.kind == map::EntryKind::Arrays) {
             for (const map::EntrySource& src : m.entries.sources)
                 if (src.resource_type == root.type && !src.array.empty()) base = src.array + "[].", here = true;
+        } else if (m.entries.kind == map::EntryKind::Resources) {  // each source's resources are entries: rows from the root
+            for (const map::EntrySource& src : m.entries.sources)
+                if (src.resource_type == root.type) here = true;
         } else if (m.entries.resource_type == root.type) {
             base = m.entries.kind == map::EntryKind::Array ? m.entries.array + "[]." : "", here = true;
         }
@@ -337,6 +340,7 @@ void cover(std::vector<ViewField>* fields, const View& root, const map::RegMap* 
         for (const auto& [field, row] : m.rows) {
             if (field.find("[]") != std::string::npos) continue;  // element rows: their paths are from the list's element
             if (!row.config.empty()) continue;
+            if (!row.resource_type.empty() && row.resource_type != root.type) continue;  // another source type's row
             const bool exact = row.paths.size() == 1 && std::find(std::begin(kExactConvs), std::end(kExactConvs), row.conv) != std::end(kExactConvs);
             for (size_t k = 0; k < row.paths.size(); ++k) {
                 const int r = exact ? 0 : k == 0 ? 1 : 2;

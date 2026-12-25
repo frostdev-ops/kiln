@@ -204,6 +204,21 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 ### KilnExampleApi — 16 bytes
 - kiln_example.h `KilnExampleApi.steps` @8
 
+## services/kiln_fishing.h — service `kiln.fishing`
+### KilnFishingApi — 104 bytes
+- kiln_fishing.h `KilnFishingApi.available` @8 `1.0.0` — 1 when fishing.catch_count resolved on this build and has not faulted.
+- kiln_fishing.h `KilnFishingApi.set_rule` @16 `1.0.0` — Adds an owner-scoped catch count rule and lazily installs the hook.
+- kiln_fishing.h `KilnFishingApi.remove_rule` @24 `1.0.0` — Removes a rule by handle.
+- kiln_fishing.h `KilnFishingApi.clear_owner` @32 `1.0.0` — Drops every rule and catch-event subscriber owned by owner.
+- kiln_fishing.h `KilnFishingApi.get_rule` @40 `1.0.0` — Reads a single active rule by handle (KILN_ERR_NOT_FOUND if absent).
+- kiln_fishing.h `KilnFishingApi.list_rules` @48 `1.0.0` — Lists all active rules; writes total count to out_count (may pass capacity=0 to query count).
+- kiln_fishing.h `KilnFishingApi.set_registry_factor` @56 `1.0.0` — Registry back-end setter for fishing.catchCountFactor: factor \< 0 removes the registry layer for...
+- kiln_fishing.h `KilnFishingApi.get_registry_factor` @64 `1.0.0` — Reads the registry catchCountFactor for template_guid (*out_has_registry = 0 and *out_factor = 1.0f if unset).
+- kiln_fishing.h `KilnFishingApi.register_catch_template` @72 `1.0.0` — Registers catch kind (KILN_FISHING_KIND_*) for a catch template GUID (optional metadata cache).
+- kiln_fishing.h `KilnFishingApi.subscribe_catch` @80 `1.0.0` — Subscribes to cancelable/mutable catch events on the tick thread; lazily installs hook.
+- kiln_fishing.h `KilnFishingApi.unsubscribe_catch` @88 `1.0.0` — Removes a catch-event subscription by handle.
+- kiln_fishing.h `KilnFishingApi.status` @96 `1.0.0` — Diagnostics snapshot.
+
 ## services/kiln_gamedata.h — service `kiln.gamedata`
 ### KilnGamedataApi — 176 bytes
 - kiln_gamedata.h `KilnGamedataApi.status` @8 — JSON {ready, sections: {name: {available, count, changed}}, configs, externals, definitions, detail}.

@@ -89,9 +89,9 @@
     }
   },
   "declared": {
-    "symbols": 2801,
-    "constants": 2917,
-    "features": 575
+    "symbols": 2806,
+    "constants": 2926,
+    "features": 576
   },
   "features": {
     "abilities.attributes": true,
@@ -245,6 +245,7 @@
     "events.observe_marks": true,
     "events.pickup": true,
     "events.thread_report": true,
+    "fishing.catch_count": true,
     "gamedata.balance_resident": true,
     "gamedata.buff_lookup": true,
     "gamedata.perk_map_free": true,
@@ -1055,6 +1056,10 @@
     "events/PickupInRangeItem": "0x400ef1",
     "events/PickupToInventory": "0x401260",
     "events/PlayerMaskTest": "0x9b4eb3",
+    "fishing/WaitForLootFish": "0x39c0c0",
+    "fishing/WaitForLootFishAddItemCall": "0x39c2bd",
+    "fishing/WaitForLootFishCleanup": "0x39c2f2",
+    "fishing/WaitForLootFishCommit": "0x39c2d0",
     "fog/client.FogCached": "0x1d0c99",
     "fog/client.FogFrame": "0x857d3b",
     "fog/client.FogRetire": "0x10a076",
@@ -3114,6 +3119,15 @@
     "events/pickup.receiver_arg": "0x38",
     "events/pickup.source_item": "0x8",
     "events/storage.players_mask": "0x7ddc0a",
+    "fishing/additem.count_sp": "0x28",
+    "fishing/additem.err_sp": "0x58",
+    "fishing/additem.item_sp": "0x20",
+    "fishing/additem.rem_sp": "0x60",
+    "fishing/ctx.transition": "0x38",
+    "fishing/iter.items": "0x1d8",
+    "fishing/iter.network": "0xa0",
+    "fishing/iter.server": "0x130",
+    "fishing/network.item": "0x38",
     "fog/live.barrier_dangerous": "0x128",
     "fog/live.barrier_deadly": "0x140",
     "fog/live.blizzard": "0xd4",
@@ -7980,6 +7994,32 @@
         "ui.tooltip.perks": "static",
         "ui.tooltip.stats": "static",
         "ui.tooltip.values": "static"
+      }
+    },
+    "fishing": {
+      "level": "static",
+      "date": "2026-12-25",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@fishing/WaitForLootFish.reads": "static",
+        "fishing/WaitForLootFish": "static",
+        "fishing/WaitForLootFishAddItemCall": "static",
+        "fishing/WaitForLootFishCleanup": "static",
+        "fishing/WaitForLootFishCommit": "static"
+      },
+      "constants": {
+        "fishing/additem.count_sp": "static",
+        "fishing/additem.err_sp": "static",
+        "fishing/additem.item_sp": "static",
+        "fishing/additem.rem_sp": "static",
+        "fishing/ctx.transition": "static",
+        "fishing/iter.items": "static",
+        "fishing/iter.network": "static",
+        "fishing/iter.server": "static",
+        "fishing/network.item": "static"
+      },
+      "features": {
+        "fishing.catch_count": "static"
       }
     },
     "fog-live": {

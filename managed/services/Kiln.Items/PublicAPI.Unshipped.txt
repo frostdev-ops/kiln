@@ -1,4 +1,55 @@
 #nullable enable
+Kiln.FishCaughtEvent
+Kiln.FishCaughtEvent.BaseCount.get -> int
+Kiln.FishCaughtEvent.Count.get -> int
+Kiln.FishCaughtEvent.Count.set -> void
+Kiln.FishCaughtEvent.DisplayName.get -> string!
+Kiln.FishCaughtEvent.Item.get -> Kiln.ItemId
+Kiln.FishCaughtEvent.Kind.get -> Kiln.FishingCatch
+Kiln.FishCaughtEvent.Player.get -> Kiln.EntityId
+Kiln.FishCaughtEvent.SpawnTable.get -> System.Guid
+Kiln.Fishing
+Kiln.FishingCatch
+Kiln.FishingCatch.Boot = 2 -> Kiln.FishingCatch
+Kiln.FishingCatch.Fish = 1 -> Kiln.FishingCatch
+Kiln.FishingCatch.Other = 0 -> Kiln.FishingCatch
+Kiln.FishingCatch.Treasure = 3 -> Kiln.FishingCatch
+Kiln.FishingCatches
+Kiln.FishingCatches.All = Kiln.FishingCatches.Fish | Kiln.FishingCatches.Boot | Kiln.FishingCatches.Treasure | Kiln.FishingCatches.Other -> Kiln.FishingCatches
+Kiln.FishingCatches.Boot = 2 -> Kiln.FishingCatches
+Kiln.FishingCatches.Fish = 1 -> Kiln.FishingCatches
+Kiln.FishingCatches.None = 0 -> Kiln.FishingCatches
+Kiln.FishingCatches.Other = 8 -> Kiln.FishingCatches
+Kiln.FishingCatches.Treasure = 4 -> Kiln.FishingCatches
+Kiln.FishingCatchRule
+Kiln.FishingCatchRule.Dispose() -> void
+Kiln.FishingCatchRule.Rule.get -> Kiln.FishingRule!
+Kiln.FishingRule
+Kiln.FishingRule.<Clone>$() -> Kiln.FishingRule!
+Kiln.FishingRule.Add.get -> int
+Kiln.FishingRule.Add.init -> void
+Kiln.FishingRule.Catches.get -> Kiln.FishingCatches
+Kiln.FishingRule.Catches.init -> void
+Kiln.FishingRule.Count.get -> int?
+Kiln.FishingRule.Count.init -> void
+Kiln.FishingRule.Deconstruct(out double Factor, out Kiln.FishingCatches Catches, out int Add, out int? Count, out Kiln.EntityId Player, out Kiln.ItemId Item) -> void
+Kiln.FishingRule.Equals(Kiln.FishingRule? other) -> bool
+Kiln.FishingRule.Factor.get -> double
+Kiln.FishingRule.Factor.init -> void
+Kiln.FishingRule.FishingRule(double Factor = 1, Kiln.FishingCatches Catches = Kiln.FishingCatches.Fish, int Add = 0, int? Count = null, Kiln.EntityId Player = default(Kiln.EntityId), Kiln.ItemId Item = default(Kiln.ItemId)) -> void
+Kiln.FishingRule.Item.get -> Kiln.ItemId
+Kiln.FishingRule.Item.init -> void
+Kiln.FishingRule.Player.get -> Kiln.EntityId
+Kiln.FishingRule.Player.init -> void
+Kiln.FishingRuleInfo
+Kiln.FishingRuleInfo.<Clone>$() -> Kiln.FishingRuleInfo!
+Kiln.FishingRuleInfo.Deconstruct(out Kiln.FishingRule! Rule, out string! ModId) -> void
+Kiln.FishingRuleInfo.Equals(Kiln.FishingRuleInfo? other) -> bool
+Kiln.FishingRuleInfo.FishingRuleInfo(Kiln.FishingRule! Rule, string! ModId) -> void
+Kiln.FishingRuleInfo.ModId.get -> string!
+Kiln.FishingRuleInfo.ModId.init -> void
+Kiln.FishingRuleInfo.Rule.get -> Kiln.FishingRule!
+Kiln.FishingRuleInfo.Rule.init -> void
 Kiln.GearValuesStatus.ModUnloaded = 3 -> Kiln.GearValuesStatus
 *REMOVED*[KILNX033]Kiln.GameItemCatalog
 Kiln.GameItemCatalog
@@ -39,12 +90,26 @@ Kiln.GameItemEntry.Named.get -> bool
 *REMOVED*[KILNX033]Kiln.GameItemEntry.Named.init -> void
 Kiln.GameItemEntry.Named.init -> void
 *REMOVED*[KILNX033]override Kiln.GameItemEntry.Equals(object? obj) -> bool
+override Kiln.FishCaughtEvent.ToString() -> string!
+override Kiln.FishingRule.Equals(object? obj) -> bool
+override Kiln.FishingRule.GetHashCode() -> int
+override Kiln.FishingRule.ToString() -> string!
+override Kiln.FishingRuleInfo.Equals(object? obj) -> bool
+override Kiln.FishingRuleInfo.GetHashCode() -> int
+override Kiln.FishingRuleInfo.ToString() -> string!
 override Kiln.GameItemEntry.Equals(object? obj) -> bool
 *REMOVED*[KILNX033]override Kiln.GameItemEntry.GetHashCode() -> int
 override Kiln.GameItemEntry.GetHashCode() -> int
 *REMOVED*[KILNX033]override Kiln.GameItemEntry.ToString() -> string!
 override Kiln.GameItemEntry.ToString() -> string!
 *REMOVED*[KILNX033]static Kiln.GameItemCatalog.All.get -> System.Collections.Generic.IReadOnlyList<Kiln.GameItemEntry!>!
+static Kiln.Fishing.Available.get -> bool
+static Kiln.Fishing.CatchRules() -> System.Collections.Generic.IReadOnlyList<Kiln.FishingRuleInfo!>!
+static Kiln.Fishing.SetCatchRule(Kiln.FishingRule! rule) -> Kiln.FishingCatchRule!
+static Kiln.FishingRule.operator !=(Kiln.FishingRule? left, Kiln.FishingRule? right) -> bool
+static Kiln.FishingRule.operator ==(Kiln.FishingRule? left, Kiln.FishingRule? right) -> bool
+static Kiln.FishingRuleInfo.operator !=(Kiln.FishingRuleInfo? left, Kiln.FishingRuleInfo? right) -> bool
+static Kiln.FishingRuleInfo.operator ==(Kiln.FishingRuleInfo? left, Kiln.FishingRuleInfo? right) -> bool
 static Kiln.GameItemCatalog.All.get -> System.Collections.Generic.IReadOnlyList<Kiln.GameItemEntry!>!
 *REMOVED*[KILNX033]static Kiln.GameItemCatalog.Get(Kiln.ItemId id) -> Kiln.GameItemEntry?
 static Kiln.GameItemCatalog.Get(Kiln.ItemId id) -> Kiln.GameItemEntry?

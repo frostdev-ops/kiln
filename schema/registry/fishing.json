@@ -1,0 +1,307 @@
+{
+  "$schema": "../registry-schema.schema.json",
+  "registrySchema": 1,
+  "registry": "fishing",
+  "typeName": "Fishing",
+  "version": "1.0.0",
+  "stability": "stable",
+  "doc": "Every fishing catch template, fishing spot template, and fishing spawn table in the game: bite waits, bite attempts, minigame fight difficulty, catch count factor, spot radius, spot-to-table assignment, and spawn table fish, shoe and trash entries. All fishing gameplay rolls and handouts run on the server; clients receive only replicated state and inventory results.",
+  "ids": {
+    "game": "game:<the entry's stable name>",
+    "mod": "(none: edit existing catch templates, spots and spawn tables)",
+    "rule": "Catch templates and fishing spot templates share the stable id of their template in lower case (for example game:fish_t1_common_01 or game:_fishinglocation_generic_default). Spawn tables are named game:table_<spot template name> from the fishing spot template that uses each table (for example game:table__fishinglocation_generic_default), or game:table_<first 8 hex digits of its GUID> when no spot references it. Clash suffixes (~<8 hex>) are pinned once assigned.",
+    "names": "A readable display name derived from the template or spawn table id."
+  },
+  "traits": {
+    "catch": "a catch template (kind catch: fish, boot or treasure minigame parameters and catchCountFactor)",
+    "spot": "a fishing spot template (kind spot: spotRadius and spawnTable)",
+    "table": "a fishing spawn table (kind table: fish, shoes, canSpawnTrash and trashChance)",
+    "fish": "a fish catch template (kind catch with isFish true; excludes boots and treasure containers)"
+  },
+  "fields": {
+    "kind": {
+      "type": "enum",
+      "values": [
+        "catch",
+        "spot",
+        "table"
+      ],
+      "readOnly": true,
+      "applies": "now",
+      "typeName": "FishingEntryKind",
+      "joinedClient": "serverOnly",
+      "doc": "What kind of fishing entry this is: a catch template (catch), a fishing spot template (spot), or a spawn table (table)."
+    },
+    "isFish": {
+      "type": "bool",
+      "readOnly": true,
+      "applies": "now",
+      "joinedClient": "serverOnly",
+      "doc": "True for fish catch templates, false for boot and treasure catch templates, and null on spots and spawn tables."
+    },
+    "wait": {
+      "type": "struct",
+      "applies": "now",
+      "typeName": "FishingWait",
+      "doc": "How long a catch waits before appearing and biting on each cast, in seconds. Applies to catch templates (read on every cast).",
+      "fields": {
+        "min": {
+          "type": "time",
+          "unit": "s",
+          "min": 0,
+          "max": 3600,
+          "ops": "number",
+          "joinedClient": "serverOnly",
+          "doc": "Minimum wait until the fish becomes visible on a cast, in seconds."
+        },
+        "max": {
+          "type": "time",
+          "unit": "s",
+          "min": 0,
+          "max": 3600,
+          "ops": "number",
+          "joinedClient": "serverOnly",
+          "doc": "Maximum wait until the fish becomes visible on a cast, in seconds."
+        }
+      }
+    },
+    "biteAttempts": {
+      "type": "struct",
+      "applies": "now",
+      "typeName": "FishingBiteAttempts",
+      "doc": "How many nibbles occur before the fish commits to biting. Applies to catch templates (read on every cast).",
+      "fields": {
+        "min": {
+          "type": "int",
+          "min": 0,
+          "max": 255,
+          "ops": "number",
+          "joinedClient": "serverOnly",
+          "doc": "Minimum bite attempts before a hook."
+        },
+        "max": {
+          "type": "int",
+          "min": 0,
+          "max": 255,
+          "ops": "number",
+          "joinedClient": "serverOnly",
+          "doc": "Maximum bite attempts before a hook."
+        }
+      }
+    },
+    "fights": {
+      "type": "int",
+      "min": 0,
+      "max": 255,
+      "ops": "number",
+      "applies": "now",
+      "joinedClient": "serverOnly",
+      "doc": "Number of fight rounds in the fishing minigame for this catch template (read on every cast)."
+    },
+    "endurance": {
+      "type": "float",
+      "min": 0,
+      "max": 10000,
+      "ops": "number",
+      "applies": "now",
+      "joinedClient": "serverOnly",
+      "doc": "Fish endurance in the minigame for this catch template (read on every cast)."
+    },
+    "power": {
+      "type": "float",
+      "min": 0,
+      "max": 10000,
+      "ops": "number",
+      "applies": "now",
+      "joinedClient": "serverOnly",
+      "doc": "Fish pulling power in the minigame for this catch template (read on every cast)."
+    },
+    "speed": {
+      "type": "float",
+      "min": 0,
+      "max": 10000,
+      "ops": "number",
+      "applies": "now",
+      "joinedClient": "serverOnly",
+      "doc": "Fish movement speed in the minigame for this catch template (read on every cast)."
+    },
+    "outbreak": {
+      "type": "struct",
+      "applies": "now",
+      "typeName": "FishingOutbreak",
+      "doc": "Duration range of each fish struggle outbreak during the minigame, in seconds. Applies to catch templates (read on every cast).",
+      "fields": {
+        "min": {
+          "type": "time",
+          "unit": "s",
+          "min": 0,
+          "max": 3600,
+          "ops": "number",
+          "joinedClient": "serverOnly",
+          "doc": "Minimum struggle outbreak duration, in seconds."
+        },
+        "max": {
+          "type": "time",
+          "unit": "s",
+          "min": 0,
+          "max": 3600,
+          "ops": "number",
+          "joinedClient": "serverOnly",
+          "doc": "Maximum struggle outbreak duration, in seconds."
+        }
+      }
+    },
+    "qteWindow": {
+      "type": "time",
+      "unit": "s",
+      "min": 0,
+      "max": 3600,
+      "ops": "number",
+      "applies": "now",
+      "joinedClient": "serverOnly",
+      "doc": "Reaction window for the minigame quick-time prompt, in seconds (read on every cast)."
+    },
+    "advancedMinigame": {
+      "type": "bool",
+      "ops": "set",
+      "applies": "now",
+      "joinedClient": "serverOnly",
+      "doc": "Whether this catch template uses the advanced fishing minigame (read on every cast)."
+    },
+    "catchCountFactor": {
+      "type": "float",
+      "min": 0,
+      "max": 3.4028234663852886e+38,
+      "ops": "number",
+      "applies": "now",
+      "joinedClient": "serverOnly",
+      "doc": "Multiplier on how many items the server hands out when a player catches this catch template (1 = game default, 3 = three per catch, 0 = none). Server-only; Kiln installs its handout hook lazily only when a value differs from 1 or a rule/event is active. Kiln sets no hard upper limit, but values above 100 log one warning per owner because large counts may fill inventories and roll back the handout."
+    },
+    "spotRadius": {
+      "type": "float",
+      "unit": "m",
+      "min": 0,
+      "max": 1000,
+      "ops": "number",
+      "applies": "now",
+      "joinedClient": "serverOnly",
+      "doc": "Horizontal radius of a fishing spot in metres (read when the float lands; null on catch templates and spawn tables)."
+    },
+    "spawnTable": {
+      "type": "ref",
+      "registry": "fishing",
+      "optional": true,
+      "ops": "set",
+      "applies": "now",
+      "joinedClient": "serverOnly",
+      "doc": "The fishing spawn table entry used by a fishing spot (read when the float lands; null on catch templates and spawn tables)."
+    },
+    "fish": {
+      "type": "list",
+      "maxItems": 512,
+      "applies": "restart",
+      "ops": "list",
+      "joinedClient": "serverOnly",
+      "doc": "Fish entries rolled by a spawn table (restart; supports adding, removing and replacing entries). Kiln keeps the written list sorted by item id so bait weight boosts match every entry.",
+      "of": {
+        "type": "struct",
+        "typeName": "FishingSpawnEntry",
+        "doc": "One weighted fish entry in a fishing spawn table.",
+        "fields": {
+          "item": {
+            "type": "ref",
+            "registry": "items",
+            "ops": "set",
+            "joinedClient": "serverOnly",
+            "doc": "The fish item rolled by this entry."
+          },
+          "weight": {
+            "type": "float",
+            "min": 0,
+            "max": 100000,
+            "ops": "number",
+            "joinedClient": "serverOnly",
+            "doc": "Relative roll weight for this fish entry."
+          },
+          "timeOfDay": {
+            "type": "enum",
+            "values": [
+              "allDay",
+              "day",
+              "night"
+            ],
+            "ops": "set",
+            "typeName": "FishingTimeOfDay",
+            "joinedClient": "serverOnly",
+            "doc": "Time of day when this entry can roll (allDay, day or night)."
+          }
+        }
+      }
+    },
+    "shoes": {
+      "type": "list",
+      "maxItems": 512,
+      "applies": "restart",
+      "ops": "list",
+      "joinedClient": "serverOnly",
+      "doc": "Boot/shoe entries rolled by a spawn table (restart; supports adding, removing and replacing entries).",
+      "of": {
+        "type": "struct",
+        "typeName": "FishingShoeEntry",
+        "doc": "One boot/shoe entry in a fishing spawn table.",
+        "fields": {
+          "item": {
+            "type": "ref",
+            "registry": "items",
+            "ops": "set",
+            "joinedClient": "serverOnly",
+            "doc": "The boot/shoe item rolled by this entry."
+          },
+          "chance": {
+            "type": "float",
+            "min": 0,
+            "max": 100,
+            "ops": "number",
+            "joinedClient": "serverOnly",
+            "doc": "Base roll percentage for this shoe entry."
+          },
+          "timeOfDay": {
+            "type": "enum",
+            "values": [
+              "allDay",
+              "day",
+              "night"
+            ],
+            "ops": "set",
+            "typeName": "FishingTimeOfDay",
+            "joinedClient": "serverOnly",
+            "doc": "Time of day when this entry can roll (allDay, day or night)."
+          }
+        }
+      }
+    },
+    "canSpawnTrash": {
+      "type": "bool",
+      "ops": "set",
+      "applies": "restart",
+      "joinedClient": "serverOnly",
+      "doc": "Whether this spawn table can roll trash/treasure catches (restart; null on catch and spot templates)."
+    },
+    "trashChance": {
+      "type": "float",
+      "min": 0,
+      "max": 100,
+      "ops": "number",
+      "applies": "restart",
+      "joinedClient": "serverOnly",
+      "doc": "Base percentage for rolling a trash/treasure catch on this spawn table (restart; null on catch and spot templates)."
+    }
+  },
+  "entry": {
+    "add": false,
+    "addDoc": "The catches, spots and spawn tables are the game's own; edit them.",
+    "remove": false,
+    "removeDoc": "The game's spots name their spawn tables, and catch items name their catch templates."
+  },
+  "raw": "refused"
+}

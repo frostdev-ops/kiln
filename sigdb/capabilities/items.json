@@ -1202,7 +1202,7 @@
         "Items.Catalog"
       ],
       "evidence": [
-        "native/services/items/items.cpp:2507"
+        "native/services/items/items.cpp:2512"
       ],
       "confidence": "checked",
       "note": "the item registry walked for the catalog (max stack, flags)"
@@ -1373,7 +1373,7 @@
         "Items.InPlaceEquipsAvailable"
       ],
       "evidence": [
-        "native/services/items/items.cpp:2648-2672",
+        "native/services/items/items.cpp:2653-2677",
         "native/services/items/equip.cpp:202-237",
         "native/services/items/equip.cpp:338-355",
         "native/services/items/equip.cpp:380-580",
@@ -1545,11 +1545,11 @@
         "Items.EquipSet"
       ],
       "evidence": [
-        "native/services/items/items.cpp:2646-2657",
+        "native/services/items/items.cpp:2651-2662",
         "native/services/items/setexec.cpp:90-161",
         "native/services/items/setexec.cpp:370-374",
         "native/services/items/sets.cpp:502-506",
-        "managed/services/Kiln.Items/ItemsCapabilities.cs:399-423"
+        "managed/services/Kiln.Items/ItemsCapabilities.cs:404-428"
       ],
       "confidence": "checked"
     },
@@ -1589,7 +1589,7 @@
         "Items.Fuel"
       ],
       "evidence": [
-        "native/services/items/items.cpp:2618-2620",
+        "native/services/items/items.cpp:2623-2625",
         "native/services/items/engine.cpp:1096-1193",
         "native/services/items/engine.h:140-147"
       ],
@@ -1807,7 +1807,7 @@
         "DurabilityRule.Repair"
       ],
       "evidence": [
-        "managed/services/Kiln.Items/ItemsCapabilities.cs:381-382",
+        "managed/services/Kiln.Items/ItemsCapabilities.cs:386-387",
         "native/services/items/gear.cpp:401-411"
       ],
       "confidence": "checked"
@@ -2105,7 +2105,7 @@
         "Items.RarityOf"
       ],
       "evidence": [
-        "managed/services/Kiln.Items/ItemsCapabilities.cs:336-381",
+        "managed/services/Kiln.Items/ItemsCapabilities.cs:341-386",
         "native/services/items/gear.cpp:304-348"
       ],
       "confidence": "checked",
@@ -2255,7 +2255,7 @@
         "Items.UpgradeRarity"
       ],
       "evidence": [
-        "managed/services/Kiln.Items/ItemsCapabilities.cs:383-399",
+        "managed/services/Kiln.Items/ItemsCapabilities.cs:388-404",
         "native/services/items/gear.cpp:511-602"
       ],
       "confidence": "checked"
@@ -2322,7 +2322,7 @@
         "Items.SetLevel"
       ],
       "evidence": [
-        "managed/services/Kiln.Items/ItemsCapabilities.cs:336-381",
+        "managed/services/Kiln.Items/ItemsCapabilities.cs:341-386",
         "native/services/items/gear.cpp:389-412"
       ],
       "confidence": "checked"
@@ -2392,7 +2392,7 @@
         "Items.GiveEquip"
       ],
       "evidence": [
-        "native/services/items/items.cpp:2664-2665",
+        "native/services/items/items.cpp:2669-2670",
         "native/services/items/qualified_code.h:10-28",
         "native/services/items/engine.cpp:2566-2668",
         "managed/services/Kiln.Items/GiveEquip.cs:95-121"
@@ -2435,7 +2435,7 @@
         "Items.InPlaceEquipsAvailable"
       ],
       "evidence": [
-        "native/services/items/items.cpp:2671-2678",
+        "native/services/items/items.cpp:2676-2683",
         "native/services/items/qualified_code.h:14-16",
         "native/services/items/engine.cpp:2598-2604",
         "native/services/items/equip.cpp:456-519"
@@ -2478,7 +2478,7 @@
             "items/attr.fuel_max",
             "items/attr.level"
           ],
-          "at": "native/services/items/items.cpp:2631-2650"
+          "at": "native/services/items/items.cpp:2636-2655"
         }
       ],
       "api": [
@@ -2486,7 +2486,7 @@
         "ItemInstanceRef"
       ],
       "evidence": [
-        "native/services/items/items.cpp:2631-2650"
+        "native/services/items/items.cpp:2636-2655"
       ],
       "confidence": "guess",
       "note": "whether stamping writes game memory or only reads the id counter was not settled from the resolve lines; class 4 until traced"
@@ -2652,7 +2652,7 @@
             "items/SlotTransfer",
             "items/SlotTransferAmount"
           ],
-          "at": "native/services/items/items.cpp:2518-2526"
+          "at": "native/services/items/items.cpp:2523-2531"
         }
       ],
       "api": [
@@ -2663,7 +2663,7 @@
         "ExtraEquipmentSlot.Unequip"
       ],
       "evidence": [
-        "native/services/items/items.cpp:2518-2526",
+        "native/services/items/items.cpp:2523-2531",
         "native/services/items/xfer.cpp:636-637"
       ],
       "confidence": "checked"
@@ -2688,7 +2688,7 @@
         "Items.ContainerName"
       ],
       "evidence": [
-        "native/services/items/items.cpp:2576-2592"
+        "native/services/items/items.cpp:2581-2597"
       ],
       "confidence": "checked",
       "note": "container names read from the string table (its map must have the item registry's layout); writes are items.rename"
@@ -2766,15 +2766,15 @@
             "items/world.program_count",
             "items/world.program_stride"
           ],
-          "at": "native/services/items/items.cpp:880"
+          "at": "native/services/items/items.cpp:881"
         }
       ],
       "api": [
         "Items (program-thread work)"
       ],
       "evidence": [
-        "native/services/items/items.cpp:2509-2511",
-        "native/services/items/items.cpp:880"
+        "native/services/items/items.cpp:2514-2516",
+        "native/services/items/items.cpp:881"
       ],
       "confidence": "guess",
       "note": "the registration wraps RegisterAllPrograms; not walked past the call site"
@@ -2809,7 +2809,7 @@
         "Items.Read"
       ],
       "evidence": [
-        "native/services/items/items.cpp:2498-2507"
+        "native/services/items/items.cpp:2503-2512"
       ],
       "confidence": "checked",
       "note": "inventory components and item infos read through GetComponent and the registry maps"
@@ -2860,7 +2860,7 @@
       ],
       "evidence": [
         "sigdb/symbols/server.d/items.json:1393",
-        "native/services/items/items.cpp:2494",
+        "native/services/items/items.cpp:2499",
         "native/services/items/engine.cpp:697-737",
         "managed/services/Kiln.Items/Items.cs:335"
       ],
@@ -2897,14 +2897,14 @@
             "items/strings.pool_used",
             "items/strings.bitmap"
           ],
-          "at": "native/services/items/items.cpp:2595-2619"
+          "at": "native/services/items/items.cpp:2600-2624"
         }
       ],
       "api": [
         "Items.Rename"
       ],
       "evidence": [
-        "native/services/items/items.cpp:2595-2622"
+        "native/services/items/items.cpp:2600-2627"
       ],
       "confidence": "checked"
     },
@@ -2947,7 +2947,7 @@
         "Items.Scan"
       ],
       "evidence": [
-        "native/services/items/items.cpp:2508"
+        "native/services/items/items.cpp:2513"
       ],
       "confidence": "checked",
       "note": "entities' inventories found through the storage's entity map (ReadOtherImpl, HashMapFindEntity: reads)"
@@ -3368,9 +3368,9 @@
           ],
           "literals": [
             "native/services/items/engine.h:132 kSetupBlock 0xF0 (InventoryTx setup block size, compiled in)",
-            "native/services/items/items.cpp:2478-2479 tx.result must be 0x7000..0x10000, tx.ops below 0x200 (the tx size is derived from tx.result)"
+            "native/services/items/items.cpp:2483-2484 tx.result must be 0x7000..0x10000, tx.ops below 0x200 (the tx size is derived from tx.result)"
           ],
-          "at": "native/services/items/items.cpp:2463-2492"
+          "at": "native/services/items/items.cpp:2468-2497"
         }
       ],
       "api": [
@@ -3379,7 +3379,7 @@
         "Items.Transaction"
       ],
       "evidence": [
-        "native/services/items/items.cpp:2463-2492",
+        "native/services/items/items.cpp:2468-2497",
         "native/services/items/engine.h:132",
         "native/services/items/transaction_layout.h:14-23"
       ],
@@ -3406,14 +3406,14 @@
             "items/QuickStack",
             "items/MoveAll"
           ],
-          "at": "native/services/items/items.cpp:2521-2525"
+          "at": "native/services/items/items.cpp:2526-2530"
         }
       ],
       "api": [
         "Items.AreaDeposit"
       ],
       "evidence": [
-        "native/services/items/items.cpp:2518-2527"
+        "native/services/items/items.cpp:2523-2532"
       ],
       "confidence": "checked"
     },
@@ -3466,7 +3466,7 @@
             "gameplay/pi.sort.target"
           ],
           "literals": [
-            "native/services/items/items.cpp:2571-2573 frame layout bounds: sort.tx 8-aligned below 0x8000, pages a negative disp8, input below 0x200, target below 0x5C0"
+            "native/services/items/items.cpp:2576-2578 frame layout bounds: sort.tx 8-aligned below 0x8000, pages a negative disp8, input below 0x200, target below 0x5C0"
           ],
           "at": "native/services/items/xfer.cpp:599-608"
         }
@@ -3475,7 +3475,7 @@
         "Items.KeepRules"
       ],
       "evidence": [
-        "native/services/items/items.cpp:2555-2575",
+        "native/services/items/items.cpp:2560-2580",
         "native/services/items/xfer.cpp:595-605"
       ],
       "confidence": "checked"
@@ -3651,7 +3651,7 @@
           "constants": [
             "items/tx.result"
           ],
-          "at": "native/services/items/items.cpp:2463-2492"
+          "at": "native/services/items/items.cpp:2468-2497"
         }
       ],
       "evidence": [
@@ -3787,7 +3787,7 @@
           "literals": [
             "native/services/items/engine.h:132 kSetupBlock 0xF0 (InventoryTx setup block size, compiled in)"
           ],
-          "at": "native/services/items/items.cpp:2463-2492"
+          "at": "native/services/items/items.cpp:2468-2497"
         }
       ],
       "api": [
@@ -3795,7 +3795,7 @@
       ],
       "evidence": [
         "native/core/abi/services/kiln_items.h:36",
-        "native/services/items/items.cpp:2463-2653",
+        "native/services/items/items.cpp:2468-2658",
         "native/services/items/transaction_layout.h:25-39"
       ],
       "confidence": "checked"
@@ -3869,8 +3869,8 @@
         "Items.EquipLayout"
       ],
       "evidence": [
-        "native/services/items/items.cpp:2128",
-        "native/services/items/items.cpp:2824",
+        "native/services/items/items.cpp:2133",
+        "native/services/items/items.cpp:2832",
         "native/services/items/equip.cpp:1734-1827"
       ],
       "confidence": "checked"
@@ -4043,7 +4043,7 @@
       "evidence": [
         "native/services/items/toolwear_table.cpp:351-361",
         "native/core/abi/services/kiln_toolwear.h:28",
-        "native/services/items/items.cpp:2811"
+        "native/services/items/items.cpp:2818"
       ],
       "confidence": "checked"
     },
@@ -5209,7 +5209,7 @@
       ],
       "evidence": [
         "native/services/items/engine.cpp:1481",
-        "native/services/items/items.cpp:2550"
+        "native/services/items/items.cpp:2555"
       ],
       "confidence": "checked"
     },
@@ -5557,6 +5557,109 @@
       ],
       "confidence": "checked",
       "note": "Registered on both sides (a dedicated server's table answers unavailable). submit checks items.client_moves in code and refuses while it is off, so that row carries the moves' class; the table carries the reads'."
+    },
+    "fishing.catch_count": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.items",
+      "class": 4,
+      "inputs": {
+        "symbols": [
+          "fishing/WaitForLootFish",
+          "fishing/WaitForLootFishAddItemCall",
+          "fishing/WaitForLootFishCommit",
+          "fishing/WaitForLootFishCleanup"
+        ],
+        "constants": [
+          "fishing/iter.server",
+          "fishing/iter.network",
+          "fishing/iter.items",
+          "fishing/network.item",
+          "fishing/ctx.transition",
+          "fishing/additem.count_sp",
+          "fishing/additem.item_sp",
+          "fishing/additem.err_sp",
+          "fishing/additem.rem_sp"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "fishing/WaitForLootFishAddItemCall",
+          "mode": "steer",
+          "at": "native/services/items/fishing.cpp:237"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the count argument of the catch's InventoryTransaction::AddItem call (a rule's or a handler's number); a held catch leaves through the job's cleanup with its transition still 0, a canceled one skips AddItem to the commit",
+          "via": [
+            "fishing/WaitForLootFishAddItemCall",
+            "fishing/WaitForLootFishCommit",
+            "fishing/WaitForLootFishCleanup"
+          ],
+          "constants": [
+            "fishing/additem.count_sp"
+          ],
+          "at": "native/services/items/fishing.cpp:189-229"
+        }
+      ],
+      "api": [
+        "kiln.fishing",
+        "Kiln.Fishing",
+        "Kiln.FishCaughtEvent",
+        "fishing.catchCountFactor"
+      ],
+      "evidence": [
+        "sigdb/symbols/server.d/fishing.json:1-60",
+        "native/services/items/fishing.cpp:228-252",
+        "docs/re/fishing.md:50-85"
+      ],
+      "confidence": "checked",
+      "note": "Server world only (dedicated server or hosted client server world). Lazily mid-hooks WaitForLootFishAddItemCall on the first non-default catchCountFactor, rule, or FishCaughtEvent subscriber. Fault turns only fishing.catch_count off."
+    },
+    "kiln.fishing": {
+      "kind": "service",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.items",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "kiln.items"
+        ],
+        "features": [
+          "fishing.catch_count"
+        ]
+      },
+      "writes": [
+        {
+          "what": "the count argument of the catch's InventoryTransaction::AddItem call (a rule's or a handler's number); a held catch leaves through the job's cleanup with its transition still 0, a canceled one skips AddItem to the commit",
+          "via": [
+            "fishing/WaitForLootFishAddItemCall",
+            "fishing/WaitForLootFishCommit",
+            "fishing/WaitForLootFishCleanup"
+          ],
+          "constants": [
+            "fishing/additem.count_sp"
+          ],
+          "at": "native/services/items/fishing.cpp:189-229"
+        }
+      ],
+      "api": [
+        "Kiln.Fishing",
+        "Kiln.FishCaughtEvent"
+      ],
+      "evidence": [
+        "native/core/abi/services/kiln_fishing.h:1-126",
+        "native/services/items/fishing.cpp:342-407"
+      ],
+      "confidence": "checked",
+      "note": "Published by kiln-items.dll next to kiln.items. Server-authoritative fishing catch count factors, layered catch rules and cancelable FishCaughtEvent."
     }
   }
 }

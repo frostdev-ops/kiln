@@ -110,9 +110,10 @@ bool load_common(const json& doc, RegistryMap* out, std::vector<std::string>* er
                         : kind == "hooks"  ? EntryKind::Hooks
                         : kind == "arrays" ? EntryKind::Arrays
                         : kind == "loreNotes" ? EntryKind::LoreNotes
+                        : kind == "resources" ? EntryKind::Resources
                                               : EntryKind::Resource;
-    if (kind != "resource" && kind != "array" && kind != "single" && kind != "hooks" && kind != "arrays" && kind != "loreNotes")
-        errs->push_back(r + ": entries.kind is resource, array, single, hooks, arrays or loreNotes");
+    if (kind != "resource" && kind != "array" && kind != "single" && kind != "hooks" && kind != "arrays" && kind != "loreNotes" && kind != "resources")
+        errs->push_back(r + ": entries.kind is resource, array, single, hooks, arrays, loreNotes or resources");
     out->entries.resource_type = str(e, "resourceType");
     const bool hooks = out->entries.kind == EntryKind::Hooks;
     if (out->entries.kind == EntryKind::Arrays) {
@@ -157,8 +158,38 @@ bool load_common(const json& doc, RegistryMap* out, std::vector<std::string>* er
                                         "(\"%.8s\"); an index is no stable name");
                 out->entries.sources.push_back(std::move(s));
             }
+    } else if (out->entries.kind == EntryKind::Resources) {
+        // whole resources of several types: each source says its type, how its entries are named and which ones count
+        if (!out->entries.resource_type.empty()) errs->push_back(r + ": entries of kind resources name their types in sources, not resourceType");
+        const json sources = e.value("sources", json::array());
+        if (!sources.is_array() || sources.empty()) errs->push_back(r + ": entries.sources lists the game sources of kind resources");
+        else
+            for (const json& sj : sources) {
+                static const char* const skeys[] = {"resourceType", "name", "unnamed", "withComponent", "namedBy", "namePrefix"};
+                EntrySource s;
+                s.kind = EntryKind::Resource;
+                if (!sj.is_object()) { errs->push_back(r + ": entries.sources holds objects"); continue; }
+                for (const auto& [k, v] : sj.items())
+                    if (std::none_of(std::begin(skeys), std::end(skeys), [&](const char* x) { return k == x; }))
+                        errs->push_back(r + ": entries.sources: unknown member \"" + k + "\"");
+                s.resource_type = str(sj, "resourceType"), s.name = str(sj, "name"), s.unnamed = str(sj, "unnamed");
+                s.named_by = str(sj, "namedBy"), s.name_prefix = str(sj, "namePrefix");
+                if (s.resource_type.empty() || s.unnamed.find("%.8s") == std::string::npos)
+                    errs->push_back(r + ": each entries.sources item of kind resources names resourceType and an unnamed pattern over its GUID (\"%.8s\")");
+                if (sj.contains("withComponent")) {
+                    const json& wc = sj["withComponent"];
+                    if (!wc.is_array() || wc.empty() || s.resource_type != "keen::ecs::TemplateResource")
+                        errs->push_back(r + ": entries.sources[].withComponent is a list of component types (a template source)");
+                    else
+                        for (const json& c : wc) {
+                            if (c.is_string() && !c.get<std::string>().empty()) s.with_component.push_back(c.get<std::string>());
+                            else errs->push_back(r + ": entries.sources[].withComponent names component types");
+                        }
+                }
+                out->entries.sources.push_back(std::move(s));
+            }
     } else {
-        if (e.contains("sources")) errs->push_back(r + ": entries.sources is for kind arrays");
+        if (e.contains("sources")) errs->push_back(r + ": entries.sources is for kinds arrays and resources");
         if (hooks && !out->entries.resource_type.empty()) errs->push_back(r + ": entries of kind hooks have no resourceType (their values are Kiln's hooks)");
         if (hooks && out->entries.unnamed.empty() && str(e, "unnamed").empty()) errs->push_back(r + ": entries of kind hooks name their one entry (\"unnamed\")");
         if (!hooks && out->entries.resource_type.empty()) errs->push_back(r + ": entries.resourceType names the game's root type");
@@ -201,7 +232,8 @@ bool load_common(const json& doc, RegistryMap* out, std::vector<std::string>* er
     }
     if (out->entries.kind == EntryKind::Single && !is_hex_guid(out->entries.resource_guid)) errs->push_back(r + ": entries.resourceGuid is the one resource's GUID");
     static const char* const rkeys[] = {"paths", "conv", "values", "formula", "config", "read", "backend", "clientNeeds", "state", "reason", "evidence", "resize",
-                                        "programs", "meaning", "meaningReason", "needs", "numRange", "live", "row", "format", "signed", "rowBase", "sameAs"};
+                                        "programs", "meaning", "meaningReason", "needs", "numRange", "live", "row", "format", "signed", "rowBase", "sameAs",
+                                        "resourceType", "sortBy"};
     const json rows = doc.value("rows", json::object());
     for (const auto& [field, j] : rows.items()) {
         const std::string q = r + "." + field;
@@ -226,7 +258,7 @@ bool load_common(const json& doc, RegistryMap* out, std::vector<std::string>* er
         if (is_kiln_valued(row.conv)) {
             // G11b / attr-gear / 1.0: Kiln's own value, held by a Kiln service: no game member, so no paths; live, of its one registry
             if (j.contains("paths")) errs->push_back(q + ": a " + row.conv + " row names no game member (no paths)"), ok = false;
-            const std::string want_reg = row.conv == "visibilityRange" ? "creatures" : "items";
+            const std::string want_reg = row.conv == "visibilityRange" ? "creatures" : row.conv == "fishingCatchCount" ? "fishing" : "items";
             if (r != want_reg || str(j, "backend") != "live")
                 errs->push_back(q + ": a " + row.conv + " row is Kiln's value of " + want_reg + ", backend live"), ok = false;
         } else if (!j.contains("paths") || !j["paths"].is_array() || j["paths"].empty()) errs->push_back(q + ": paths names the game's members"), ok = false;
@@ -304,8 +336,21 @@ bool load_common(const json& doc, RegistryMap* out, std::vector<std::string>* er
             else
                 row.num_range = true, row.num_lo = nr[0].get<uint32_t>(), row.num_hi = nr[1].get<uint32_t>();
         }
+        if (j.contains("resourceType")) {
+            row.resource_type = str(j, "resourceType");
+            if (out->entries.kind != EntryKind::Resources ||
+                std::none_of(out->entries.sources.begin(), out->entries.sources.end(),
+                             [&](const EntrySource& s) { return s.resource_type == row.resource_type; }))
+                errs->push_back(q + ": resourceType is one of the source types of a kind resources registry"), ok = false;
+        }
+        if (j.contains("sortBy")) {
+            row.sort_by = str(j, "sortBy");
+            if (row.conv != "list" || row.backend != Backend::Boot || row.sort_by.empty())
+                errs->push_back(q + ": sortBy names a member of the elements of a list row of the boot back-end"), ok = false;
+        }
         if (j.contains("needs")) {
-            if (!j["needs"].is_array() || row.conv != "hasComponent") errs->push_back(q + ": needs is a hasComponent row's list of component types"), ok = false;
+            if (!j["needs"].is_array() || (row.conv != "hasComponent" && !(out->entries.kind == EntryKind::Resources && is_kiln_valued(row.conv))))
+                errs->push_back(q + ": needs is the list of component types of a hasComponent row, or of a Kiln-valued row of kind resources"), ok = false;
             else
                 for (const json& c : j["needs"]) {
                     if (!c.is_string() || c.get<std::string>().empty()) errs->push_back(q + ": needs is a list of component types"), ok = false;

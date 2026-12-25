@@ -1522,6 +1522,79 @@ Kiln.Registry.DropTableEntry.Id.get -> Kiln.Registry.RegistryId
 *REMOVED*[KILNX031]Kiln.Registry.DropTableEntry.Registry.get -> string!
 Kiln.Registry.DropTableEntry.Registry.get -> string!
 *REMOVED*[KILNX031]Kiln.Registry.FogBarrier
+Kiln.Registry.FishingBiteAttempts
+Kiln.Registry.FishingBiteAttempts.Max.get -> int
+Kiln.Registry.FishingBiteAttempts.Max.set -> void
+Kiln.Registry.FishingBiteAttempts.Min.get -> int
+Kiln.Registry.FishingBiteAttempts.Min.set -> void
+Kiln.Registry.FishingEntry
+Kiln.Registry.FishingEntry.AdvancedMinigame.get -> bool
+Kiln.Registry.FishingEntry.AdvancedMinigame.set -> void
+Kiln.Registry.FishingEntry.BiteAttempts.get -> Kiln.Registry.FishingBiteAttempts!
+Kiln.Registry.FishingEntry.CanSpawnTrash.get -> bool
+Kiln.Registry.FishingEntry.CanSpawnTrash.set -> void
+Kiln.Registry.FishingEntry.CatchCountFactor.get -> double
+Kiln.Registry.FishingEntry.CatchCountFactor.set -> void
+Kiln.Registry.FishingEntry.DisplayName.get -> string!
+Kiln.Registry.FishingEntry.DisplayNameSource.get -> Kiln.DisplayNameSource
+Kiln.Registry.FishingEntry.Endurance.get -> double
+Kiln.Registry.FishingEntry.Endurance.set -> void
+Kiln.Registry.FishingEntry.Fights.get -> int
+Kiln.Registry.FishingEntry.Fights.set -> void
+Kiln.Registry.FishingEntry.Fish.get -> Kiln.Registry.RegistryEntryList<Kiln.Registry.FishingSpawnEntry!>!
+Kiln.Registry.FishingEntry.Id.get -> Kiln.Registry.RegistryId
+Kiln.Registry.FishingEntry.IsFish.get -> bool
+Kiln.Registry.FishingEntry.Kind.get -> Kiln.Registry.FishingEntryKind
+Kiln.Registry.FishingEntry.Outbreak.get -> Kiln.Registry.FishingOutbreak!
+Kiln.Registry.FishingEntry.Power.get -> double
+Kiln.Registry.FishingEntry.Power.set -> void
+Kiln.Registry.FishingEntry.QteWindow.get -> System.TimeSpan
+Kiln.Registry.FishingEntry.QteWindow.set -> void
+Kiln.Registry.FishingEntry.Registry.get -> string!
+Kiln.Registry.FishingEntry.Shoes.get -> Kiln.Registry.RegistryEntryList<Kiln.Registry.FishingShoeEntry!>!
+Kiln.Registry.FishingEntry.SpawnTable.get -> Kiln.Registry.RegistryId?
+Kiln.Registry.FishingEntry.SpawnTable.set -> void
+Kiln.Registry.FishingEntry.Speed.get -> double
+Kiln.Registry.FishingEntry.Speed.set -> void
+Kiln.Registry.FishingEntry.SpotRadius.get -> double
+Kiln.Registry.FishingEntry.SpotRadius.set -> void
+Kiln.Registry.FishingEntry.TrashChance.get -> double
+Kiln.Registry.FishingEntry.TrashChance.set -> void
+Kiln.Registry.FishingEntry.Wait.get -> Kiln.Registry.FishingWait!
+Kiln.Registry.FishingEntryKind
+Kiln.Registry.FishingEntryKind.Catch = 0 -> Kiln.Registry.FishingEntryKind
+Kiln.Registry.FishingEntryKind.Spot = 1 -> Kiln.Registry.FishingEntryKind
+Kiln.Registry.FishingEntryKind.Table = 2 -> Kiln.Registry.FishingEntryKind
+Kiln.Registry.FishingOutbreak
+Kiln.Registry.FishingOutbreak.Max.get -> System.TimeSpan
+Kiln.Registry.FishingOutbreak.Max.set -> void
+Kiln.Registry.FishingOutbreak.Min.get -> System.TimeSpan
+Kiln.Registry.FishingOutbreak.Min.set -> void
+Kiln.Registry.FishingShoeEntry
+Kiln.Registry.FishingShoeEntry.Chance.get -> double
+Kiln.Registry.FishingShoeEntry.Chance.set -> void
+Kiln.Registry.FishingShoeEntry.Index.get -> int
+Kiln.Registry.FishingShoeEntry.Item.get -> Kiln.Registry.RegistryId
+Kiln.Registry.FishingShoeEntry.Item.set -> void
+Kiln.Registry.FishingShoeEntry.TimeOfDay.get -> Kiln.Registry.FishingTimeOfDay
+Kiln.Registry.FishingShoeEntry.TimeOfDay.set -> void
+Kiln.Registry.FishingSpawnEntry
+Kiln.Registry.FishingSpawnEntry.Index.get -> int
+Kiln.Registry.FishingSpawnEntry.Item.get -> Kiln.Registry.RegistryId
+Kiln.Registry.FishingSpawnEntry.Item.set -> void
+Kiln.Registry.FishingSpawnEntry.TimeOfDay.get -> Kiln.Registry.FishingTimeOfDay
+Kiln.Registry.FishingSpawnEntry.TimeOfDay.set -> void
+Kiln.Registry.FishingSpawnEntry.Weight.get -> double
+Kiln.Registry.FishingSpawnEntry.Weight.set -> void
+Kiln.Registry.FishingTimeOfDay
+Kiln.Registry.FishingTimeOfDay.AllDay = 0 -> Kiln.Registry.FishingTimeOfDay
+Kiln.Registry.FishingTimeOfDay.Day = 1 -> Kiln.Registry.FishingTimeOfDay
+Kiln.Registry.FishingTimeOfDay.Night = 2 -> Kiln.Registry.FishingTimeOfDay
+Kiln.Registry.FishingWait
+Kiln.Registry.FishingWait.Max.get -> System.TimeSpan
+Kiln.Registry.FishingWait.Max.set -> void
+Kiln.Registry.FishingWait.Min.get -> System.TimeSpan
+Kiln.Registry.FishingWait.Min.set -> void
 Kiln.Registry.FogBarrier
 *REMOVED*[KILNX031]Kiln.Registry.FogBarrier.Dangerous.get -> double
 Kiln.Registry.FogBarrier.Dangerous.get -> double
@@ -1944,6 +2017,8 @@ Kiln.Registry.ItemEntry.FireTime.get -> double
 *REMOVED*[KILNX031]Kiln.Registry.ItemEntry.FireTime.set -> void
 Kiln.Registry.ItemEntry.FireTime.set -> void
 *REMOVED*[KILNX031]Kiln.Registry.ItemEntry.Fuel.get -> Kiln.Registry.ItemFuel!
+Kiln.Registry.ItemEntry.FishingBait.get -> Kiln.Registry.ItemFishingBait!
+Kiln.Registry.ItemEntry.FishingRod.get -> Kiln.Registry.ItemFishingRod!
 Kiln.Registry.ItemEntry.Fuel.get -> Kiln.Registry.ItemFuel!
 *REMOVED*[KILNX031]Kiln.Registry.ItemEntry.Gem.get -> Kiln.Registry.ItemGem!
 Kiln.Registry.ItemEntry.Gem.get -> Kiln.Registry.ItemGem!
@@ -2020,6 +2095,19 @@ Kiln.Registry.ItemEntry.ToolWear.set -> void
 *REMOVED*[KILNX031]Kiln.Registry.ItemEntry.VisualTemplate.get -> Kiln.Registry.RegistryId?
 Kiln.Registry.ItemEntry.VisualTemplate.get -> Kiln.Registry.RegistryId?
 *REMOVED*[KILNX031]Kiln.Registry.ItemFuel
+Kiln.Registry.ItemFishingBait
+Kiln.Registry.ItemFishingBait.Boosts.get -> Kiln.Registry.RegistryEntryList<Kiln.Registry.ItemFishingBaitBoost!>!
+Kiln.Registry.ItemFishingBaitBoost
+Kiln.Registry.ItemFishingBaitBoost.Index.get -> int
+Kiln.Registry.ItemFishingBaitBoost.Item.get -> Kiln.Registry.RegistryId
+Kiln.Registry.ItemFishingBaitBoost.Item.set -> void
+Kiln.Registry.ItemFishingBaitBoost.WeightFactor.get -> double
+Kiln.Registry.ItemFishingBaitBoost.WeightFactor.set -> void
+Kiln.Registry.ItemFishingRod
+Kiln.Registry.ItemFishingRod.ShoeWeightFactor.get -> double
+Kiln.Registry.ItemFishingRod.ShoeWeightFactor.set -> void
+Kiln.Registry.ItemFishingRod.TrashWeightFactor.get -> double
+Kiln.Registry.ItemFishingRod.TrashWeightFactor.set -> void
 Kiln.Registry.ItemFuel
 *REMOVED*[KILNX031]Kiln.Registry.ItemFuel.BurnTime.get -> System.TimeSpan
 Kiln.Registry.ItemFuel.BurnTime.get -> System.TimeSpan
@@ -3455,6 +3543,7 @@ Kiln.Registry.RegistryStage.Entries(string! registry) -> Kiln.Registry.RegistryE
 *REMOVED*[KILNX031]Kiln.Registry.RegistryStage.Final(System.Action<Kiln.Registry.RegistryStage!>! edits) -> void
 Kiln.Registry.RegistryStage.Final(System.Action<Kiln.Registry.RegistryStage!>! edits) -> void
 *REMOVED*[KILNX031]Kiln.Registry.RegistryStage.Fog.get -> Kiln.Registry.FogEntry!
+Kiln.Registry.RegistryStage.Fishing.get -> Kiln.Registry.RegistryEntries<Kiln.Registry.FishingEntry!>!
 Kiln.Registry.RegistryStage.Fog.get -> Kiln.Registry.FogEntry!
 *REMOVED*[KILNX031]Kiln.Registry.RegistryStage.Impacts.get -> Kiln.Registry.RegistryEntries<Kiln.Registry.ImpactEntry!>!
 Kiln.Registry.RegistryStage.Impacts.get -> Kiln.Registry.RegistryEntries<Kiln.Registry.ImpactEntry!>!

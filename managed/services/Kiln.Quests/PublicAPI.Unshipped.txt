@@ -79,6 +79,179 @@ override Kiln.LocalJournalWatch.ToString() -> string!
 static Kiln.LocalJournal.Available.get -> bool
 *REMOVED*[KILNX002]static Kiln.LocalJournal.Watch(System.Collections.Generic.IEnumerable<Kiln.KnowledgeQuery>! queries, Kiln.KnowledgeMode mode = Kiln.KnowledgeMode.Shared, string? displayName = null) -> Kiln.LocalJournalWatch!
 static Kiln.LocalJournal.Watch(System.Collections.Generic.IEnumerable<Kiln.KnowledgeQuery>! queries, Kiln.KnowledgeMode mode = Kiln.KnowledgeMode.Shared, string? displayName = null) -> Kiln.LocalJournalWatch!
+Kiln.ShippedCaveMask
+Kiln.ShippedCaveMask.<Clone>$() -> Kiln.ShippedCaveMask!
+Kiln.ShippedCaveMask.Area.get -> Kiln.WorldBox
+Kiln.ShippedCaveMask.Area.init -> void
+Kiln.ShippedCaveMask.CaveFlags.get -> byte[]!
+Kiln.ShippedCaveMask.CaveFlags.init -> void
+Kiln.ShippedCaveMask.CellMetres.get -> double
+Kiln.ShippedCaveMask.CellMetres.init -> void
+Kiln.ShippedCaveMask.Columns.get -> int
+Kiln.ShippedCaveMask.Columns.init -> void
+Kiln.ShippedCaveMask.Deconstruct(out Kiln.WorldBox Area, out int Columns, out int Rows, out double CellMetres, out byte[]! CaveFlags, out float[]! RoofY) -> void
+Kiln.ShippedCaveMask.Equals(Kiln.ShippedCaveMask? other) -> bool
+override Kiln.ShippedCaveMask.Equals(object? obj) -> bool
+override Kiln.ShippedCaveMask.GetHashCode() -> int
+Kiln.ShippedCaveMask.HasCave(int column, int row) -> bool
+Kiln.ShippedCaveMask.RoofY.get -> float[]!
+Kiln.ShippedCaveMask.RoofY.init -> void
+Kiln.ShippedCaveMask.Rows.get -> int
+Kiln.ShippedCaveMask.Rows.init -> void
+Kiln.ShippedCaveMask.ShippedCaveMask(Kiln.WorldBox Area, int Columns, int Rows, double CellMetres, byte[]! CaveFlags, float[]! RoofY) -> void
+override Kiln.ShippedCaveMask.ToString() -> string!
+static Kiln.ShippedCaveMask.operator !=(Kiln.ShippedCaveMask? left, Kiln.ShippedCaveMask? right) -> bool
+static Kiln.ShippedCaveMask.operator ==(Kiln.ShippedCaveMask? left, Kiln.ShippedCaveMask? right) -> bool
+Kiln.ShippedWaterHit
+Kiln.ShippedWaterHit.BottomY.get -> double
+Kiln.ShippedWaterHit.BottomY.init -> void
+Kiln.ShippedWaterHit.ContainsY(double y) -> bool
+Kiln.ShippedWaterHit.Deconstruct(out double BottomY, out double SurfaceY, out double Depth) -> void
+Kiln.ShippedWaterHit.Depth.get -> double
+Kiln.ShippedWaterHit.Depth.init -> void
+Kiln.ShippedWaterHit.Equals(Kiln.ShippedWaterHit other) -> bool
+~override Kiln.ShippedWaterHit.Equals(object obj) -> bool
+override Kiln.ShippedWaterHit.GetHashCode() -> int
+Kiln.ShippedWaterHit.ShippedWaterHit() -> void
+Kiln.ShippedWaterHit.ShippedWaterHit(double BottomY, double SurfaceY, double Depth) -> void
+Kiln.ShippedWaterHit.SurfaceY.get -> double
+Kiln.ShippedWaterHit.SurfaceY.init -> void
+override Kiln.ShippedWaterHit.ToString() -> string!
+static Kiln.ShippedWaterHit.operator !=(Kiln.ShippedWaterHit left, Kiln.ShippedWaterHit right) -> bool
+static Kiln.ShippedWaterHit.operator ==(Kiln.ShippedWaterHit left, Kiln.ShippedWaterHit right) -> bool
+Kiln.ShippedWaterMask
+Kiln.ShippedWaterMask.<Clone>$() -> Kiln.ShippedWaterMask!
+Kiln.ShippedWaterMask.Area.get -> Kiln.WorldBox
+Kiln.ShippedWaterMask.Area.init -> void
+Kiln.ShippedWaterMask.Columns.get -> int
+Kiln.ShippedWaterMask.Columns.init -> void
+Kiln.ShippedWaterMask.Deconstruct(out Kiln.WorldBox Area, out int Columns, out int Rows, out float[]! SurfaceY) -> void
+Kiln.ShippedWaterMask.Equals(Kiln.ShippedWaterMask? other) -> bool
+override Kiln.ShippedWaterMask.Equals(object? obj) -> bool
+override Kiln.ShippedWaterMask.GetHashCode() -> int
+Kiln.ShippedWaterMask.HasWater(int column, int row) -> bool
+Kiln.ShippedWaterMask.Rows.get -> int
+Kiln.ShippedWaterMask.Rows.init -> void
+Kiln.ShippedWaterMask.ShippedWaterMask(Kiln.WorldBox Area, int Columns, int Rows, float[]! SurfaceY) -> void
+Kiln.ShippedWaterMask.SurfaceY.get -> float[]!
+Kiln.ShippedWaterMask.SurfaceY.init -> void
+override Kiln.ShippedWaterMask.ToString() -> string!
+static Kiln.ShippedWaterMask.operator !=(Kiln.ShippedWaterMask? left, Kiln.ShippedWaterMask? right) -> bool
+static Kiln.ShippedWaterMask.operator ==(Kiln.ShippedWaterMask? left, Kiln.ShippedWaterMask? right) -> bool
+Kiln.TerrainRoofHit
+Kiln.TerrainRoofHit.Deconstruct(out bool UnderRoof, out bool InSolid, out double? FloorY, out double? RoofY, out double? Headroom) -> void
+Kiln.TerrainRoofHit.Equals(Kiln.TerrainRoofHit other) -> bool
+~override Kiln.TerrainRoofHit.Equals(object obj) -> bool
+Kiln.TerrainRoofHit.FloorY.get -> double?
+Kiln.TerrainRoofHit.FloorY.init -> void
+override Kiln.TerrainRoofHit.GetHashCode() -> int
+Kiln.TerrainRoofHit.Headroom.get -> double?
+Kiln.TerrainRoofHit.Headroom.init -> void
+Kiln.TerrainRoofHit.InSolid.get -> bool
+Kiln.TerrainRoofHit.InSolid.init -> void
+Kiln.TerrainRoofHit.RoofY.get -> double?
+Kiln.TerrainRoofHit.RoofY.init -> void
+Kiln.TerrainRoofHit.TerrainRoofHit() -> void
+Kiln.TerrainRoofHit.TerrainRoofHit(bool UnderRoof, bool InSolid, double? FloorY, double? RoofY, double? Headroom) -> void
+override Kiln.TerrainRoofHit.ToString() -> string!
+Kiln.TerrainRoofHit.UnderRoof.get -> bool
+Kiln.TerrainRoofHit.UnderRoof.init -> void
+static Kiln.TerrainRoofHit.operator !=(Kiln.TerrainRoofHit left, Kiln.TerrainRoofHit right) -> bool
+static Kiln.TerrainRoofHit.operator ==(Kiln.TerrainRoofHit left, Kiln.TerrainRoofHit right) -> bool
+Kiln.WorldBox
+static Kiln.WorldBox.Around(Kiln.WorldPosition center, double radius, double? halfHeight = null) -> Kiln.WorldBox
+Kiln.WorldBox.Contains(Kiln.WorldPosition position) -> bool
+Kiln.WorldBox.Contains(double x, double y, double z) -> bool
+Kiln.WorldBox.Deconstruct(out double MinX, out double MinZ, out double MaxX, out double MaxZ, out double? MinY, out double? MaxY) -> void
+Kiln.WorldBox.Depth.get -> double
+Kiln.WorldBox.Equals(Kiln.WorldBox other) -> bool
+~override Kiln.WorldBox.Equals(object obj) -> bool
+override Kiln.WorldBox.GetHashCode() -> int
+Kiln.WorldBox.IsValid.get -> bool
+Kiln.WorldBox.MaxX.get -> double
+Kiln.WorldBox.MaxX.init -> void
+Kiln.WorldBox.MaxY.get -> double?
+Kiln.WorldBox.MaxY.init -> void
+Kiln.WorldBox.MaxZ.get -> double
+Kiln.WorldBox.MaxZ.init -> void
+Kiln.WorldBox.MinX.get -> double
+Kiln.WorldBox.MinX.init -> void
+Kiln.WorldBox.MinY.get -> double?
+Kiln.WorldBox.MinY.init -> void
+Kiln.WorldBox.MinZ.get -> double
+Kiln.WorldBox.MinZ.init -> void
+override Kiln.WorldBox.ToString() -> string!
+static Kiln.WorldBox.WholeWorld.get -> Kiln.WorldBox
+Kiln.WorldBox.Width.get -> double
+Kiln.WorldBox.WorldBox() -> void
+Kiln.WorldBox.WorldBox(double MinX, double MinZ, double MaxX, double MaxZ, double? MinY = null, double? MaxY = null) -> void
+static Kiln.WorldBox.operator !=(Kiln.WorldBox left, Kiln.WorldBox right) -> bool
+static Kiln.WorldBox.operator ==(Kiln.WorldBox left, Kiln.WorldBox right) -> bool
+Kiln.WorldFind
+Kiln.WorldFind.<Clone>$() -> Kiln.WorldFind!
+Kiln.WorldFind.Deconstruct(out Kiln.WorldPosition Position, out string! Template, out System.Guid TemplateGuid, out uint NameTag, out uint LootId, out Kiln.EntityId Entity, out bool? Opened, out bool? Looted, out bool? Toggled) -> void
+Kiln.WorldFind.DisplayName.get -> string!
+Kiln.WorldFind.DisplayNameIn(string? language) -> string!
+Kiln.WorldFind.DisplayNameSource.get -> Kiln.DisplayNameSource
+Kiln.WorldFind.Entity.get -> Kiln.EntityId
+Kiln.WorldFind.Entity.init -> void
+Kiln.WorldFind.Equals(Kiln.WorldFind? other) -> bool
+override Kiln.WorldFind.Equals(object? obj) -> bool
+override Kiln.WorldFind.GetHashCode() -> int
+Kiln.WorldFind.Loaded.get -> bool
+Kiln.WorldFind.LootId.get -> uint
+Kiln.WorldFind.LootId.init -> void
+Kiln.WorldFind.Looted.get -> bool?
+Kiln.WorldFind.Looted.init -> void
+Kiln.WorldFind.NameTag.get -> uint
+Kiln.WorldFind.NameTag.init -> void
+Kiln.WorldFind.Opened.get -> bool?
+Kiln.WorldFind.Opened.init -> void
+Kiln.WorldFind.Position.get -> Kiln.WorldPosition
+Kiln.WorldFind.Position.init -> void
+Kiln.WorldFind.Template.get -> string!
+Kiln.WorldFind.Template.init -> void
+Kiln.WorldFind.TemplateGuid.get -> System.Guid
+Kiln.WorldFind.TemplateGuid.init -> void
+override Kiln.WorldFind.ToString() -> string!
+Kiln.WorldFind.Toggled.get -> bool?
+Kiln.WorldFind.Toggled.init -> void
+Kiln.WorldFind.WorldFind(Kiln.WorldPosition Position, string! Template, System.Guid TemplateGuid, uint NameTag, uint LootId, Kiln.EntityId Entity, bool? Opened, bool? Looted, bool? Toggled) -> void
+static Kiln.WorldFind.operator !=(Kiln.WorldFind? left, Kiln.WorldFind? right) -> bool
+static Kiln.WorldFind.operator ==(Kiln.WorldFind? left, Kiln.WorldFind? right) -> bool
+Kiln.WorldFindKind
+static Kiln.WorldFindKind.All(params Kiln.WorldFindKind![]! kinds) -> Kiln.WorldFindKind!
+static Kiln.WorldFindKind.Any(params Kiln.WorldFindKind![]! kinds) -> Kiln.WorldFindKind!
+static Kiln.WorldFindKind.ByComponent(string! componentName) -> Kiln.WorldFindKind!
+static Kiln.WorldFindKind.ByTemplate(System.Guid templateGuid) -> Kiln.WorldFindKind!
+static Kiln.WorldFindKind.ByTemplate(string! nameOrPattern) -> Kiln.WorldFindKind!
+static Kiln.WorldFindKind.Chests.get -> Kiln.WorldFindKind!
+Kiln.WorldFindKind.DisplayName.get -> string!
+static Kiln.WorldFindKind.FishingSpots.get -> Kiln.WorldFindKind!
+static Kiln.WorldFindKind.LoreNotes.get -> Kiln.WorldFindKind!
+static Kiln.WorldFindKind.PearlClams.get -> Kiln.WorldFindKind!
+static Kiln.WorldFindKind.SecretDoors.get -> Kiln.WorldFindKind!
+override Kiln.WorldFindKind.ToString() -> string!
+Kiln.WorldFinds
+const Kiln.WorldFinds.MaxMaskCells = 16777216 -> int
+static Kiln.WorldFinds.InBox(Kiln.WorldBox box, Kiln.WorldFindKind! kind, bool includeState = true) -> System.Collections.Generic.IReadOnlyList<Kiln.WorldFind!>!
+static Kiln.WorldFinds.InWater(Kiln.WorldPosition at) -> bool
+static Kiln.WorldFinds.Near(Kiln.WorldPosition at, double radius, Kiln.WorldFindKind! kind, bool includeState = true) -> System.Collections.Generic.IReadOnlyList<Kiln.WorldFind!>!
+static Kiln.WorldFinds.Pending(Kiln.WorldBox box) -> bool
+static Kiln.WorldFinds.ReadCaveMask(Kiln.WorldBox area, int columns, int rows, double minHeadroom = 2.5, double minRoofThickness = 2) -> Kiln.ShippedCaveMask?
+static Kiln.WorldFinds.ReadWaterMask(Kiln.WorldBox area, int columns, int rows) -> Kiln.ShippedWaterMask?
+static Kiln.WorldFinds.Ready.get -> bool
+static Kiln.WorldFinds.RefreshState(Kiln.WorldFind! find) -> Kiln.WorldFind!
+static Kiln.WorldFinds.RoofAt(Kiln.WorldPosition at, double minHeadroom = 2, double maxSearchHeight = 256) -> Kiln.TerrainRoofHit?
+static Kiln.WorldFinds.State.get -> Kiln.WorldIndexState
+static Kiln.WorldFinds.TerrainAvailable.get -> bool
+static Kiln.WorldFinds.TerrainUnavailableReason.get -> string!
+static Kiln.WorldFinds.UnderTerrainRoof(Kiln.WorldPosition at) -> bool
+static Kiln.WorldFinds.WaterAt(Kiln.WorldPosition at) -> Kiln.ShippedWaterHit?
+static Kiln.WorldFinds.WaterAvailable.get -> bool
+static Kiln.WorldFinds.WaterColumnsAt(double x, double z) -> System.Collections.Generic.IReadOnlyList<Kiln.ShippedWaterHit>!
+static Kiln.WorldFinds.WaterUnavailableReason.get -> string!
+static Kiln.WorldFinds.WhenReady(System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task<bool>!
 Kiln.LocalNpcDialogue
 Kiln.LocalNpcDialogueHint
 Kiln.LocalNpcDialogueHint.Attention = 2 -> Kiln.LocalNpcDialogueHint

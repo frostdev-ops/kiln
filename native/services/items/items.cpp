@@ -122,6 +122,7 @@ struct QueueIdleFlags {
 #include "inventory_kinds_logic.h"
 #include "xfer.h"
 #include "received.h"
+#include "fishing.h"
 #include "../play_clock.h"
 
 using namespace kitems;
@@ -1322,11 +1323,13 @@ void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
     if (ev->kind != KILN_WORLD_SERVER) return;
     if (ev->event == KILN_WORLD_STOPPING) {
         storage_reset();
+        fishing_world_stop();
         drop_world("the game is closing it");
         g_closed = true;
     } else if (ev->event == KILN_WORLD_STARTED) {
         if (ev->session > 1 && !g_closed) {
             storage_reset();
+            fishing_world_stop();
             drop_world("a new server world started");
         }
         g_closed = false;
@@ -1368,6 +1371,7 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
     equip_pre(server_world, tick->step);  // v5
     gems_pre(tick->step);  // gem wave G3: forge actions' layout check, results, held players' actions
     basestock_server_pre();    // 0.2.0-dev.32.3: the crafting-stock overlay's entries, its hooks on demand, its cache
+    fishing_pre();             // 1.0 (kiln#331): dispatch held FishCaughtEvent catches and cap row updates
     stations_pre(tick->step);  // kiln.stations: unlock checks, results, the watch
     gear_pre(tick->step);      // v8: the gear program's state, timeouts, results
     costs::pre(tick->step);    // kiln.item_costs (0.2.0-dev.32): what did not run, expiry, the receipts' log lines
@@ -1788,6 +1792,7 @@ void KILN_CALL t_cancel_owner(KilnOwner owner) {
     xfer_end_owner(owner);
     craft_sources_cancel_owner(owner);
     storage_cancel_owner(owner);
+    fishing_cancel_owner(owner);
 }
 
 KilnResult KILN_CALL t_read(KilnEntity entity, KilnItemsInventory* info, KilnItemsSlot* slots, uint32_t capacity,
@@ -2703,6 +2708,7 @@ void resolve() {
     perks_resolve(g_api, g_owner);
     item_configs_resolve(g_api, g_owner);
     scale_resolve(g_api, g_owner);  // v8 (P7): power and armour scales (hooks only at the first scale)
+    fishing_resolve();              // 1.0 (kiln#331): fishing.catch_count (lazy mid-hook on WaitForLootFish)
 }
 
 void register_main();
@@ -2719,6 +2725,7 @@ void KILN_CALL on_ready(void*) {
                  kw::g_transform_source.positions(kw::kTransformMinSize) ? "still read" : "are not read: station bases and client positions are off");
     }
     storage_ready();
+    fishing_ready();  // 1.0 (kiln#331): the item fields fishing.catch_count needs, from kiln.types (it starts after kiln.items)
     note_setup(kiln_component_changes_find(g_api), g_owner);  // 07 S7: this service's writes are named in component watches
     const auto* w = static_cast<const KilnWorldApi*>(g_api->service(KilnStr{KILN_WORLD_SERVICE, std::strlen(KILN_WORLD_SERVICE)}, 1));
     g_world_service.store(w, std::memory_order_release);
@@ -2809,6 +2816,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     // Published even when give/take are off on this build: their functions then return KILN_ERR_UNAVAILABLE, and
     // status() says why.
     toolwear::publish(api, owner);  // kiln.toolwear: published also where its hooks are off (status says why)
+    fishing_publish();              // kiln.fishing (1.0, kiln#331): published also where fishing.catch_count is off
     costs::publish(api, owner);     // kiln.item_costs (0.2.0-dev.32): also where costs are off (status says why)
     gems_publish(api, owner);       // kiln.gemcraft: published also where gems.craft is off (status says why)
     stations_publish(api, owner);   // kiln.stations: published also where its features are off (status says why)

@@ -27,6 +27,8 @@
     <ProjectReference Include="../../Kiln.Api/Kiln.Api.csproj" />
     <ProjectReference Include="../../services/Kiln.Saves/Kiln.Saves.csproj" />
     <ProjectReference Include="../../services/Kiln.World/Kiln.World.csproj" />
+    <ProjectReference Include="../../services/Kiln.Quests/Kiln.Quests.csproj" />
+    <ProjectReference Include="../../services/Kiln.Spawn/Kiln.Spawn.csproj" />
     <ProjectReference Include="../../Kiln.Game/Kiln.Game.csproj" />
     <ProjectReference Include="../../Kiln.Sdk/Kiln.Sdk.csproj" />
     <ProjectReference Include="Fixtures/WritesMod/WritesMod.csproj" />

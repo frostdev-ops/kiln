@@ -1,85 +1,5 @@
 # Quests (Kiln.Quests): part 3 of 3
 
-## QuestDefinition — A quest chain: steps that run in order, each with one or more objectives.
-- `Abandonable { get; set; } -> bool` — Players may give it up (never a world quest; default true).
-- `Auto { get; set; } -> bool` — Starts by itself as soon as it is available (a world quest when the world runs, a player quest while the player is...
-- `Description { get; set; } -> UiText?` — A longer description of the quest.
-- `FullId { get; } -> string` — `<modId>:<id>`.
-- `Giver { get; set; } -> string?` — The NPC who offers it (an id of the same mod's `npcs`, or `mod:npc`).
-- `Hidden { get; set; } -> bool` — Not listed until it is active.
-- `Id { get; init; } -> string` — Letters, digits, '_' and '-'.
-- `Journal { get; set; } -> QuestJournalMode` — Where the quest is shown: the game's own journal (the default) or chat lines.
-- `Main { get; set; } -> bool` — Marks it as a main quest (JSON `main`): the game's journal entry gets its main-quest flag.
-- `ModId { get; } -> string` — The mod that defined it.
-- `Name { get; set; } -> UiText` — The quest's name in the journal.
-- `OnFail { get; set; } -> List<QuestAction>` — Actions that run when the quest fails.
-- `OnStart { get; set; } -> List<QuestAction>` — Actions that run when the quest starts.
-- `PartyRadius { get; set; } -> double` — For a `QuestScope.Party` quest: the radius in metres within which players share credit (default 60).
-- `Priority { get; set; } -> int?` — The game's journal: its place in the list (the game uses 40..100; default 50).
-- `Repeatable { get; set; } -> bool` — Can be started again after it is done.
-- `Requires { get; set; } -> List<QuestCondition>` — Conditions that must all hold before the quest can start.
-- `Retryable { get; set; } -> bool` — Can be started again after it failed or was abandoned (default true).
-- `Rewards { get; set; } -> List<QuestAction>` — Actions that run when the quest is completed (items, experience, knowledge...).
-- `Scope { get; set; } -> QuestScope` — Who owns the quest's progress (default `QuestScope.Player`).
-- `Source { get; set; } -> string?` — The game's journal: the portrait (keen::QuestSourceType: None, Flame, Blacksmith, Alchemist, ...).
-- `Step(string id) -> QuestStep?` — The step with this id (case-sensitive); null when there is none.
-- `Steps { get; set; } -> List<QuestStep>` — The steps, in order.
-
-## QuestEngineStatus — What the engine holds and has done.
-- `QuestEngineStatus(bool Started, bool ServerSide, int Quests, int Dialogues, int Npcs, int Conversations, int Errors, ulong Transitions, ulong Actions, ulong ActionFailures, bool Waypoints, IReadOnlyList<string> LoadErrors)`
-- `ActionFailures { get; init; } -> ulong` — The number of those actions that failed.
-- `Actions { get; init; } -> ulong` — The number of actions run since the engine started.
-- `Channel { get; } -> bool` — Always false: the channel kiln.quests is gone with Kiln's journal and windows.
-- `Conversations { get; init; } -> int` — The number of chat conversations open now.
-- `Dialogues { get; init; } -> int` — The number of dialogue definitions held.
-- `Errors { get; init; } -> int` — The number of load errors (see `LoadErrors`).
-- `LoadErrors { get; init; } -> IReadOnlyList<string>` — The load errors as text lines.
-- `Npcs { get; init; } -> int` — The number of NPC definitions held.
-- `Quests { get; init; } -> int` — The number of quest definitions held.
-- `ServerSide { get; init; } -> bool` — This process runs the quests: a dedicated server, or a client hosting a world while it runs.
-- `Started { get; init; } -> bool` — The engine has started (`Quests.EnsureStarted` ran).
-- `Transitions { get; init; } -> ulong` — The number of quest state changes since the engine started.
-- `Waypoints { get; init; } -> bool` — The player-waypoint writer (kiln.questmark) is loaded and its program runs in this world, so waypoints can be set.
-
-## QuestEntry — One quest as a character stands in it.
-- `QuestEntry(string Id, string? Name, QuestKind Kind, QuestStatus Status, int Step, int Steps, string? StepId, uint NameTag, JournalQuest? Journal, QuestDefinition? Definition)`
-- `Active { get; } -> bool` — True when the quest is `QuestStatus.Active`.
-- `Definition { get; init; } -> QuestDefinition?` — The definition of a Kiln quest; null for a vanilla quest.
-- `DisplayName { get; } -> string` `0.2.32` — The quest's name for players, never null or empty (since 0.2.0-dev.31.35).
-- `DisplayNameIn(string? language) -> string` `0.2.32` — The quest's name in `language` ("de-de"; null or "" for the game's text language), as `QuestEntry.DisplayName`.
-- `DisplayNameSource { get; } -> DisplayNameSource` `0.2.32` — Where `QuestEntry.DisplayName` comes from (`DisplayNameSource.Mod` for a Kiln quest).
-- `Done { get; } -> bool` — True when the quest is `QuestStatus.Done`.
-- `Id { get; init; } -> string` — Vanilla: `quest:0x<entryId>`; Kiln: the quest's full id `<mod>:<id>`.
-- `Journal { get; init; } -> JournalQuest?` — The game's journal data for a vanilla quest; null for a Kiln quest.
-- `Kind { get; init; } -> QuestKind` — Whether this is a quest of the game's journal or one a mod defined.
-- `Name { get; init; } -> string?` — A readable name: vanilla quests the game's named query behind them (`NPC_Alchemist_Hint01_HAS_Shelter_Journal`; null...
-- `NameTag { get; init; } -> uint` — Vanilla: the loca tag of the quest's title (the catalog's text).
-- `Status { get; init; } -> QuestStatus` — Vanilla quests are Locked (not started), Active or Done; the game has no failed state.
-- `Step { get; init; } -> int` — The current step (0-based; the last step when done); -1 when not started.
-- `StepId { get; init; } -> string?` — The current step's id: a Kiln quest's step id, or `step<n>` (1-based) for a vanilla quest; null when it has none.
-- `Steps { get; init; } -> int` — The number of steps the quest has.
-
-## QuestFailedEvent — A quest is about to fail.
-- `Reason { get; } -> string` — Why it fails (may be empty).
-
-## QuestHolder — Who owns a quest's state: a character on this world (the game's own key: account + CharacterId), or the world.
-- `QuestHolder()`
-- `QuestHolder(string Key, ulong Account, EntityId Entity)`
-- `Account { get; init; } -> ulong` — The Steam or account id (where the data was filed before characters); 0 for the world and for a session holder.
-- `Character { get; init; } -> CharacterKey` — The character whose book this is; none for the world, synthetic holders and builds without character ids.
-- `Entity { get; init; } -> EntityId` — The player's entity while in game; none when offline, for the world, and for synthetic holders.
-- `static explicit operator PlayerRef(QuestHolder holder) -> PlayerRef` — This holder as a `PlayerRef`.
-- `IsNone { get; } -> bool` — True for the default value (no key): no holder at all.
-- `IsWorld { get; } -> bool` — True for `QuestHolder.World`.
-- `Key { get; init; } -> string` — "world", "character:\<account>.\<id>", "player:\<account>" (a synthetic holder, an offline account, or a build...
-- `static Of(EntityId player) -> QuestHolder` — The holder of a player in game.
-- `static Of(Player p) -> QuestHolder` — The holder of a player in game: keyed by their character when the game gives one, else by their account, else by...
-- `static OfAccount(ulong account) -> QuestHolder` — A player known only by their account (offline): the character they last played in this world, or the account's book...
-- `static OfCharacter(CharacterKey character, ulong legacyAccount = 0) -> QuestHolder` — A character, online or not.
-- `static Parse(string who) -> QuestHolder` — "world", "synthetic:\<name>", or the name or entity number of a player in game.
-- `static Synthetic(string name) -> QuestHolder` — A holder without an entity for tests and tools: its state is saved like a player's, it has no position or inventory...
-- `static World { get; } -> QuestHolder` — The holder of the world's own state: what world-scope quests use.
-
 ## QuestJournalMode — Where a quest is shown (JSON `journal`).
 enum: Chat, Native
 
@@ -319,6 +239,32 @@ enum: Auto, WorldQuest, PlayerQuest
 - `Reason { get; init; } -> string?` — Null when `Ok`; `NoWorld` (no such world in this process now) or `NotReady` (the world has no complete snapshot yet...
 - `World { get; init; } -> CapacityWorldToken?` — The world's token while it lives; null when not `Ok`.
 
+## ShippedCaveMask `1.0.0` — A 2D cave / overhang mask over a world rectangle at a chosen resolution (`WorldFinds.ReadCaveMask`), row-major from the north-west.
+- `ShippedCaveMask(WorldBox Area, int Columns, int Rows, double CellMetres, byte[] CaveFlags, float[] RoofY)`
+- `Area { get; init; } -> WorldBox` — World rectangle sampled.
+- `CaveFlags { get; init; } -> byte[]` — One byte per cell: 1 when the column contains an open-air cavity underneath a solid terrain roof meeting the...
+- `CellMetres { get; init; } -> double` — Voxel LOD cell size used to build this mask (0.5, 1, 2, 4, 8, 16, or 32 m).
+- `Columns { get; init; } -> int` — Cells west to east.
+- `HasCave(int column, int row) -> bool` — True when cell (`column`, `row`) has a shipped cave or terrain overhang.
+- `RoofY { get; init; } -> float[]` — Lowest cave roof elevation (metres) for each cave cell, or `Single.NaN` where no cave was found.
+- `Rows { get; init; } -> int` — Cells north to south.
+
+## ShippedWaterHit `1.0.0` — One vertical water layer in the shipped world at a horizontal position (`WorldFinds.WaterAt`, `WorldFinds.WaterColumnsAt`).
+- `ShippedWaterHit()`
+- `ShippedWaterHit(double BottomY, double SurfaceY, double Depth)`
+- `BottomY { get; init; } -> double` — Bottom elevation of the water layer, in metres.
+- `ContainsY(double y) -> bool` — True when `y` lies within this water layer (inclusive).
+- `Depth { get; init; } -> double` — Thickness of the water layer (`SurfaceY - BottomY`), in metres.
+- `SurfaceY { get; init; } -> double` — Water surface elevation, in metres.
+
+## ShippedWaterMask `1.0.0` — A 2D water mask over a world rectangle at a chosen resolution (`WorldFinds.ReadWaterMask`), row-major from the north-west (matching `MapTerrain.ReadHeights`).
+- `ShippedWaterMask(WorldBox Area, int Columns, int Rows, float[] SurfaceY)`
+- `Area { get; init; } -> WorldBox` — World rectangle sampled.
+- `Columns { get; init; } -> int` — Cells west to east.
+- `HasWater(int column, int row) -> bool` — True when cell (`column`, `row`) has shipped water.
+- `Rows { get; init; } -> int` — Cells north to south.
+- `SurfaceY { get; init; } -> float[]` — Highest shipped water surface height (metres) at each cell centre, or `Single.NaN` where the shipped world has no water.
+
 ## ShrineFoundEvent — A character found a Flame Shrine or Flame Sanctum (the game's record of it; exploration XP is paid with it).
 - `Shrine { get; } -> FlameShrine` — The shrine or sanctum that was found.
 
@@ -469,8 +415,38 @@ enum: None, KnowledgeWritten, RegistryConfirmed, ToolGiven, EntityCreated, HomeM
 
 ## SurvivorToolGivenEvent `0.2.17` — A survivor's summon tool went into a player's inventory (`Survivors.RecruitWorld`).
 
+## TerrainRoofHit `1.0.0` — Result of a terrain-roof check at a point in the shipped world (`WorldFinds.RoofAt`).
+- `TerrainRoofHit()`
+- `TerrainRoofHit(bool UnderRoof, bool InSolid, double? FloorY, double? RoofY, double? Headroom)`
+- `FloorY { get; init; } -> double?` — Elevation of the highest solid terrain cell at or below the point, in metres (null when open to world bottom).
+- `Headroom { get; init; } -> double?` — Clear air distance between `TerrainRoofHit.FloorY` (or the point if no floor found) and `TerrainRoofHit.RoofY`, in...
+- `InSolid { get; init; } -> bool` — True when the point itself lies inside solid shipped terrain.
+- `RoofY { get; init; } -> double?` — Elevation of the lowest solid terrain ceiling above the point, in metres (null when open to the sky).
+- `UnderRoof { get; init; } -> bool` — True when the point is in open air with solid shipped terrain directly above it (within search range).
+
 ## WithheldExperienceKind `0.2.45` — What kind of XP the experience guard kept from a player (`ExperienceWithheldEvent.Kind`).
 enum: Knowledge, QuestReward
+
+## WorldBox `1.0.0` — An axis-aligned horizontal (or 3D) box in world coordinates, in metres.
+- `WorldBox()`
+- `WorldBox(double MinX, double MinZ, double MaxX, double MaxZ, double? MinY = null, double? MaxY = null)`
+- `static Around(WorldPosition center, double radius, double? halfHeight = null) -> WorldBox` — Creates a square box centred on `center` extending `radius` metres in X and Z (and optionally `halfHeight` metres...
+- `Contains(WorldPosition position) -> bool` — True when `position` lies inside this box (inclusive).
+- `Contains(double x, double y, double z) -> bool` — True when (`x`, `y`, `z`) lies inside this box (inclusive).
+- `Deconstruct(out double MinX, out double MinZ, out double MaxX, out double MaxZ, out double? MinY, out double? MaxY) -> void`
+- `Depth { get; } -> double` — Horizontal depth along Z, in metres.
+- `Equals(WorldBox other) -> bool`
+- `IsValid { get; } -> bool` — True when all coordinates are finite and min bounds do not exceed max bounds.
+- `MaxX { get; init; } -> double` — East bound (metres east).
+- `MaxY { get; init; } -> double?` — Optional upper height bound (metres); null means any height.
+- `MaxZ { get; init; } -> double` — North bound (metres north).
+- `MinX { get; init; } -> double` — West bound (metres east).
+- `MinY { get; init; } -> double?` — Optional lower height bound (metres); null means any height.
+- `MinZ { get; init; } -> double` — South bound (metres north).
+- `static operator !=(WorldBox left, WorldBox right) -> bool`
+- `static operator ==(WorldBox left, WorldBox right) -> bool`
+- `static WholeWorld { get; } -> WorldBox` — The whole shipped world (0 to 10,240 m in X and Z, any height).
+- `Width { get; } -> double` — Horizontal width along X, in metres.
 
 ## WorldDifficulty — The world's difficulty: the server's preset and the game settings in effect (kiln.settings).
 - `WorldDifficulty(string? Preset, IReadOnlyDictionary<string, object> Settings)`
@@ -478,6 +454,56 @@ enum: Knowledge, QuestReward
 - `Number(string name) -> double?` — A setting as a number (factors, durations in ns, option values); null when absent or not numeric.
 - `Preset { get; init; } -> string?` — Default, Relaxed, Hard, Survival or Custom (the game's GameSettingsPreset); null when unknown.
 - `Settings { get; init; } -> IReadOnlyDictionary<string, object>` — Every game setting's current value by name, as `enshrouded_server.json` spells it.
+
+## WorldFind `1.0.0` — One placed thing found in the shipped world (`WorldFinds.InBox`, `WorldFinds.Near`).
+- `WorldFind(WorldPosition Position, string Template, Guid TemplateGuid, uint NameTag, uint LootId, EntityId Entity, bool? Opened, bool? Looted, bool? Toggled)`
+- `DisplayName { get; } -> string` — Readable display name, never null or empty: localized game text of `WorldFind.NameTag` when available, otherwise a...
+- `DisplayNameIn(string? language) -> string` — The display name in `language` (e.g. `"de-de"`; null or empty for the current language), never null or empty.
+- `DisplayNameSource { get; } -> DisplayNameSource` — Where `WorldFind.DisplayName` comes from.
+- `Entity { get; init; } -> EntityId` — The live entity while its area is loaded on the server; `EntityId.None` otherwise.
+- `Loaded { get; } -> bool` — True when a live entity exists for this placement (area loaded on the server), so state fields can be read.
+- `Looted { get; init; } -> bool?` — For chests and pearl clams: opened and emptied.
+- `LootId { get; init; } -> uint` — The placement's scene loot container id, or 0 when it has none (for example pearl clams).
+- `NameTag { get; init; } -> uint` — LocaTag hash from the template's lore, loca, map marker, or boss bar component; 0 when none.
+- `Opened { get; init; } -> bool?` — For chests and pearl clams: whether loot was generated.
+- `Position { get; init; } -> WorldPosition` — Where the thing is placed in the shipped world.
+- `Template { get; init; } -> string` — The placement's template name.
+- `TemplateGuid { get; init; } -> Guid` — The placement's template GUID.
+- `Toggled { get; init; } -> bool?` — For toggleable objects (such as secret doors): current toggle state.
+
+## WorldFindKind `1.0.0` — Selects which placed things `WorldFinds.InBox` and `WorldFinds.Near` return: a ready-made preset (`WorldFindKind.Chests`, `WorldFindKind.PearlClams`...
+- `static All(params WorldFindKind[] kinds) -> WorldFindKind` — Matches only placements accepted by every one of `kinds`.
+- `static Any(params WorldFindKind[] kinds) -> WorldFindKind` — Matches any placement accepted by at least one of `kinds`.
+- `static ByComponent(string componentName) -> WorldFindKind` — Every placed entity whose template carries the named ECS component (case-insensitive; accepts either short names...
+- `static ByTemplate(Guid templateGuid) -> WorldFindKind` — Every placed entity of the template with `templateGuid`.
+- `static ByTemplate(string nameOrPattern) -> WorldFindKind` — Every placed entity whose template name matches `nameOrPattern` (case-insensitive; supports `*` and `?` wildcards...
+- `static Chests { get; } -> WorldFindKind` — Loot chests placed in the world (same 3,364 chests as `WorldProgress.Chests`: loot container with inventory and a...
+- `DisplayName { get; } -> string` — A short readable description of what this kind selects.
+- `static FishingSpots { get; } -> WorldFindKind` — Placed fishing spots (templates carrying the `FishingSpot` component; 38 in the shipped world).
+- `static LoreNotes { get; } -> WorldFindKind` — Placed lore notes and readable monuments (templates carrying `LoreReading`; 589 in the shipped world).
+- `static PearlClams { get; } -> WorldFindKind` — Pearl clams placed in the world (template `LootChest_Random_shell`; 99 in the shipped world).
+- `static SecretDoors { get; } -> WorldFindKind` — Interactive secret doors, shelves and hatches (templates carrying `InteractionToggle` and `ServerToggleState` with...
+
+## WorldFinds `1.0.0` — Unified lookups over the shipped world: placed things (chests, pearl clams, fishing spots, lore notes, secret doors, or any game template / component), shipped water...
+- `static InBox(WorldBox box, WorldFindKind kind, bool includeState = true) -> IReadOnlyList<WorldFind>` — Every placed thing matching `kind` inside `box`.
+- `static InWater(WorldPosition at) -> bool` — True when `at` is inside water in the shipped world (without loading the area).
+- `const MaxMaskCells = 16777216 -> int` — Maximum number of cells returned by one mask read (`WorldFinds.ReadWaterMask`, `WorldFinds.ReadCaveMask`).
+- `static Near(WorldPosition at, double radius, WorldFindKind kind, bool includeState = true) -> IReadOnlyList<WorldFind>` — Every placed thing matching `kind` within `radius` metres (horizontally) of `at`, ordered nearest first.
+- `static Pending(WorldBox box) -> bool` — True while a lookup of `box` would still miss placements: the index has not read one of its chunks yet (it reads...
+- `static ReadCaveMask(WorldBox area, int columns, int rows, double minHeadroom = 2.5, double minRoofThickness = 2) -> ShippedCaveMask?` — Reads a 2D cave / terrain-overhang mask over `area` at `columns` x `rows` resolution (row by row from the north-west).
+- `static ReadWaterMask(WorldBox area, int columns, int rows) -> ShippedWaterMask?` — Reads a 2D shipped water mask over `area` at `columns` x `rows` resolution (row by row from the north-west, cell...
+- `static Ready { get; } -> bool` — True once every chunk of the shipped world is indexed.
+- `static RefreshState(WorldFind find) -> WorldFind` — Reads current server-side live state (`WorldFind.Entity`, `WorldFind.Opened`, `WorldFind.Looted`...
+- `static RoofAt(WorldPosition at, double minHeadroom = 2, double maxSearchHeight = 256) -> TerrainRoofHit?` — Checks whether `at` is in open air underneath a roof of terrain in the shipped world (without loading the area; uses...
+- `static State { get; } -> WorldIndexState` — The state of the index of placed things.
+- `static TerrainAvailable { get; } -> bool` — True when shipped baked terrain data (`VoxelWorldResource` Solid) can be read on this machine (server or client).
+- `static TerrainUnavailableReason { get; } -> string` — Why `WorldFinds.TerrainAvailable` is false, in plain words; empty when available.
+- `static UnderTerrainRoof(WorldPosition at) -> bool` — True when `at` is in open air under a roof of solid terrain in the shipped world (without loading the area).
+- `static WaterAt(WorldPosition at) -> ShippedWaterHit?` — Checks whether `at` lies inside shipped water (without loading the area).
+- `static WaterAvailable { get; } -> bool` — True when shipped water data (`WaterWorldResource` and `WaterChunkResource`) can be read on this machine (server or...
+- `static WaterColumnsAt(double x, double z) -> IReadOnlyList<ShippedWaterHit>` — Every vertical water layer at horizontal position (`x`, `z`) in the shipped world (0 to 6 layers, lowest first)...
+- `static WaterUnavailableReason { get; } -> string` — Why `WorldFinds.WaterAvailable` is false, in plain words; empty when available.
+- `static WhenReady(TimeSpan? timeout = null) -> Task<bool>` — Waits off the tick thread until every chunk is indexed (or the index failed).
 
 ## WorldIndexState — How far the index of the game's data is.
 enum: NotStarted, Building, Ready, Failed
