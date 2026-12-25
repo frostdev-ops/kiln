@@ -64,12 +64,51 @@
             "overrides": { "type": "integer", "minimum": 0 },
             "conflicts": { "type": "integer", "minimum": 0 },
             "calls": { "type": "integer", "minimum": 0 },
-            "faults": { "type": "integer", "minimum": 0 }
+            "faults": { "type": "integer", "minimum": 0 },
+            "wrappers": { "type": "integer", "minimum": 0, "description": "Native wrappers placed with wrap(), over all functions." }
           },
           "additionalProperties": true
         },
-        "functions": { "type": "array", "items": { "type": "object", "additionalProperties": true } },
-        "conflicts": { "type": "array", "items": { "type": "object", "additionalProperties": true } }
+        "functions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "wrappers": {
+                "type": "array",
+                "description": "Native wrappers of this function (kiln.gate.functions wrap()), in the order they run. A row's `hooked` is about Kiln's own hook, so it is false on a function that only has wrappers.",
+                "items": {
+                  "type": "object",
+                  "required": ["owner", "priority", "newestFirst", "label"],
+                  "properties": {
+                    "owner": { "type": "string" },
+                    "priority": { "type": "integer" },
+                    "newestFirst": { "type": "boolean" },
+                    "label": { "type": "string" }
+                  },
+                  "additionalProperties": true
+                }
+              }
+            },
+            "additionalProperties": true
+          }
+        },
+        "conflicts": { "type": "array", "items": { "type": "object", "additionalProperties": true } },
+        "nonAdvancedUses": {
+          "type": "array",
+          "description": "One entry per (mod, function) when a mod used a service- or internal-tier game function this session.",
+          "items": {
+            "type": "object",
+            "required": ["mod", "function", "tier", "message"],
+            "properties": {
+              "mod": { "type": "string" },
+              "function": { "type": "string" },
+              "tier": { "enum": ["service", "internal"] },
+              "message": { "type": "string" }
+            },
+            "additionalProperties": true
+          }
+        }
       },
       "additionalProperties": true
     }

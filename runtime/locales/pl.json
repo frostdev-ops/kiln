@@ -642,6 +642,9 @@
       "shroudtopia_aside": "Widziany też przez Shroudtopię, która ustąpiła.",
       "aside": "Ustąpił: te mody uruchamia inny loader {engine}.",
       "aside_why": "Ustąpił: te mody uruchamia inny loader {engine} ({reason}).",
+      "hosted_by": "Uruchamiane przez {host}.",
+      "aside_host": "Ustąpił: mody Greeneye uruchamia {host}.",
+      "host_failed": "{host} miał uruchomić mody Greeneye, ale to się nie udało.",
       "emf_idle": "EMF jest bezczynny w tej wersji gry: {reason}",
       "eml_patched": {
         "one": "Dane gry załatano przed startem gry ({count} zmiana).",

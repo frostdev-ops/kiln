@@ -284,6 +284,82 @@ def greeneye_aside():
     return g
 
 
+def greeneye_native_host():
+    """A native mod hosts Greeneye mods: kiln-greeneye takes no loader claim, starts nothing, does not hot-reload, keeps
+    kiln_greeneye_bridge exported, and writes an early state file marking each enabled mod stepped aside for the host."""
+    g = Game("greeneye-native-host", server=True)
+    greeneye_mod(g, "library/gtest", "gtest", "greeneye_test.dll")
+    greeneye_mod(g, "library/goff", "goff", "greeneye_test.dll")
+    greeneye_mod(g, "greeneye/gdrop", "gdrop", "greeneye_test.dll")
+    g.put("greeneye/hotreload.enable", "")
+    g.put("request", "")
+    g.profile({"greeneye": [
+        {"id": "gtest", "path": winpath(g.p("library", "gtest"))},
+        {"id": "goff", "path": winpath(g.p("library", "goff")), "enabled": False},
+    ]}, dropins=["greeneye"])
+    g.run(g.plugin("kiln-greeneye.dll"), 900, "--engine-host", "greeneye=sample-host:Sample Host",
+          "--at", "200", "--copy", "request", "greeneye\\gdrop\\reload")
+    g.has("kiln-greeneye steps aside: Sample Host hosts the Greeneye mods")
+    g.lacks("[greeneye:gtest]")
+    g.lacks("[greeneye:gdrop]")
+    g.lacks("hot reload on")
+    g.expect(g.result("gt_target") == "5", f"nothing hooked: {g.result('gt_target')}")
+    g.expect(g.result("greeneye_claim_free") == "yes", f"no loader claim taken: {g.result('greeneye_claim_free')}")
+    g.expect(g.result("greeneye_bridge_export") == "yes", "kiln_greeneye_bridge export stays reachable")
+    g.expect(not os.path.isdir(g.p("greeneye", "gdrop", ".hot")), "no hot-reload shadow copies")
+    st = g.state("greeneye")
+    g.expect(st.get("status") == "stepped aside" and st.get("steppedAside") is True, f"state stepped aside: {st}")
+    g.expect(st.get("hostedBy") == {"id": "sample-host", "name": "Sample Host"}, f"state hostedBy: {st.get('hostedBy')}")
+    g.expect("Sample Host hosts the Greeneye mods" in st.get("steppedAsideReason", ""), f"reason: {st}")
+    for mod_id in ("gtest", "gdrop"):
+        m = mods_by(g, "greeneye", "id", mod_id)
+        g.expect(len(m) == 1 and m[0].get("status") == "stepped aside" and
+                 m[0].get("reason") == "stepped aside: Sample Host hosts the Greeneye mods",
+                 f"{mod_id}: stepped aside for host: {m}")
+    goff = mods_by(g, "greeneye", "id", "goff")
+    g.expect(len(goff) == 1 and goff[0].get("status") == "disabled", f"goff stays disabled: {goff}")
+    return g
+
+
+def greeneye_native_host_state_preserved():
+    """When the host mod replaces kiln/state/greeneye.json after on_ready, kiln-greeneye's on_unload must not overwrite it."""
+    g = Game("greeneye-native-host-state-preserved")
+    greeneye_mod(g, "greeneye/gtest", "gtest", "greeneye_test.dll")
+    host_state = {
+        "format": 1,
+        "plugin": "sample-host",
+        "hostName": "Sample Host",
+        "hostedBy": {"id": "sample-host", "name": "Sample Host"},
+        "status": "running",
+        "started": 1,
+        "failed": 0,
+        "steppedAside": False,
+        "mods": [{"id": "gtest", "name": "GTEST", "status": "started", "version": "1.0"}],
+    }
+    g.put("host-greeneye.json", host_state)
+    g.run(g.plugin("kiln-greeneye.dll"), 300,
+          "--engine-host", "greeneye=sample-host:Sample Host",
+          "--after-ready-copy", "host-greeneye.json", "kiln\\state\\greeneye.json")
+    g.expect(g.result("after_ready_copy") == "ok", "host wrote greeneye.json after on_ready")
+    st = g.state("greeneye")
+    g.expect(st.get("plugin") == "sample-host" and st.get("status") == "running" and st.get("started") == 1,
+             f"on_unload preserved the host's greeneye.json: {st}")
+    return g
+
+
+def greeneye_old_core_api_size():
+    """An older core whose KilnApi lacks engine_host still runs kiln-greeneye normally."""
+    g = Game("greeneye-old-core-api-size")
+    greeneye_mod(g, "greeneye/gtest", "gtest", "greeneye_test.dll")
+    g.run(g.plugin("kiln-greeneye.dll"), 300, "--old-api-size")
+    g.checks_pass("greeneye:gtest", 18)
+    g.expect(g.result("gt_target") == "1005", f"gt_target hooked normally: {g.result('gt_target')}")
+    g.expect(g.result("greeneye_claim_free") == "no", "loader claim taken without a native host")
+    st = g.state("greeneye")
+    g.expect(st.get("status") == "running" and "hostedBy" not in st, f"unchanged state without host: {st}")
+    return g
+
+
 def greeneye_nomods():
     g = Game("greeneye-nomods")
     greeneye_mod(g, "greeneye/gtest", "gtest", "greeneye_test.dll")
@@ -1445,7 +1521,8 @@ def wine_builtin_not_a_loader():
 
 
 SCENARIOS = {f.__name__.replace("_", "-"): f for f in [
-    greeneye_legacy_client, greeneye_profile_server, greeneye_hot_reload_server, greeneye_hooks_unavailable, greeneye_aside, greeneye_nomods,
+    greeneye_legacy_client, greeneye_profile_server, greeneye_hot_reload_server, greeneye_hooks_unavailable, greeneye_aside,
+    greeneye_native_host, greeneye_native_host_state_preserved, greeneye_old_core_api_size, greeneye_nomods,
     flame_legacy, flame_profile, flame_reads_from, flame_manifest_id_differs, flame_aside,
     shroudtopia_legacy_server, shroudtopia_hooks_full, shroudtopia_hooks_refused, shroudtopia_profile_client, shroudtopia_with_an_eml_part, shroudtopia_eml_entry_with_a_module, shroudtopia_aside, idle_without_mods,
     invalid_profiles, path_boundaries, flame_dllmain_fault, flame_fault_running, flame_lifetime, flame_late_loader, flame_dependency_loader,

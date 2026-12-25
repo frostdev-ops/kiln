@@ -25182,7 +25182,10 @@
           "stability": "service",
           "symbol": "pins/Create",
           "modes": [
-            "call"
+            "call",
+            "observe",
+            "before",
+            "after"
           ],
           "taps": [],
           "thread": "clientMain",
@@ -25211,7 +25214,10 @@
           "stability": "service",
           "symbol": "pins/Remove",
           "modes": [
-            "call"
+            "call",
+            "observe",
+            "before",
+            "after"
           ],
           "taps": [],
           "thread": "clientMain",
@@ -28525,7 +28531,11 @@
           "side": "client",
           "stability": "internal",
           "symbol": "ui/ActionHints",
-          "modes": [],
+          "modes": [
+            "before",
+            "after",
+            "override"
+          ],
           "taps": [
             "entry",
             "actionRowEnd"
@@ -28566,6 +28576,9 @@
           ],
           "callingConvention": "win64",
           "sret": false,
+          "order": {
+            "priority": 1
+          },
           "tapOptions": [
             {
               "symbol": "ui/ActionHints",
@@ -28586,7 +28599,11 @@
           "side": "client",
           "stability": "internal",
           "symbol": "ui/ActionHint",
-          "modes": [],
+          "modes": [
+            "before",
+            "after",
+            "override"
+          ],
           "taps": [
             "entry",
             "copied"
@@ -28596,7 +28613,7 @@
             "entry:constOpaquePtr@rcx",
             "params:constOpaquePtr@rdx"
           ],
-          "returns": "u64",
+          "returns": "bool",
           "returnSize": 0,
           "stackArgs": 0,
           "tapMasks": [
@@ -28626,6 +28643,9 @@
           ],
           "callingConvention": "win64",
           "sret": false,
+          "order": {
+            "priority": 1
+          },
           "tapOptions": [
             {
               "symbol": "ui/ActionHint",
@@ -30572,15 +30592,26 @@
           "side": "both",
           "stability": "internal",
           "symbol": "items/AreaDeposit",
-          "modes": [],
+          "modes": [
+            "observe",
+            "before",
+            "after",
+            "override"
+          ],
           "taps": [
             "areaDepositStockRet"
           ],
           "thread": "jobWorker",
-          "params": [],
-          "returns": "void",
+          "params": [
+            "resultOut:opaquePtr@rcx",
+            "context:opaquePtr@rdx",
+            "player:u32@r8d",
+            "station:u32@r9d",
+            "payload:opaquePtr@stack0"
+          ],
+          "returns": "opaquePtr",
           "returnSize": 0,
-          "stackArgs": 0,
+          "stackArgs": 1,
           "tapMasks": [
             {
               "name": "areaDepositStockRet",
@@ -34512,13 +34543,20 @@
           "side": "both",
           "stability": "internal",
           "symbol": "creature-flight/FlyingStep",
-          "modes": [],
+          "modes": [
+            "observe",
+            "before",
+            "after"
+          ],
           "taps": [
             "activeVelocityStore",
             "neutralVelocityStore"
           ],
           "thread": "jobWorker",
-          "params": [],
+          "params": [
+            "row:opaquePtr@rcx",
+            "argument:opaquePtr@rdx"
+          ],
           "returns": "void",
           "returnSize": 0,
           "stackArgs": 0,
@@ -38956,6 +38994,2251 @@
             "marginX:f32@xmm0",
             "marginY:f32@xmm1",
             "alpha:f32@xmm2"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "ui.mapInput": {
+          "id": 758,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/MapInput",
+          "modes": [
+            "observe",
+            "before",
+            "override"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "widget:opaquePtr@rcx",
+            "mapState:opaquePtr@rdx"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "ui.mapFilterMenu": {
+          "id": 759,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/MapFilterMenu",
+          "modes": [
+            "observe",
+            "before",
+            "override"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "mapState:opaquePtr@rcx"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "ui.mapMarkerMenu": {
+          "id": 760,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/MapMarkerMenu",
+          "modes": [
+            "observe",
+            "before",
+            "after"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "entries:opaquePtr@rcx",
+            "mapState:opaquePtr@rdx",
+            "marker:opaquePtr@r8"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "markers.mapPlayers": {
+          "id": 761,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "markers/MapPlayers",
+          "modes": [
+            "observe",
+            "before",
+            "after"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "listOut:opaquePtr@rcx",
+            "mapState:opaquePtr@rdx"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "markers.mapPinDraw": {
+          "id": 762,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "markers/MapPinDraw",
+          "modes": [
+            "observe",
+            "before",
+            "after",
+            "override"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "mapState:opaquePtr@rcx",
+            "pin:opaquePtr@rdx",
+            "boxOut:opaquePtr@r8"
+          ],
+          "returns": "bool",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "markers.mapPlateDraw": {
+          "id": 763,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "markers/MapPlateDraw",
+          "modes": [
+            "observe",
+            "before",
+            "after"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "widget:opaquePtr@rcx",
+            "entry:opaquePtr@rdx",
+            "rect:constOpaquePtr@r8"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "markers.typeRecord": {
+          "id": 764,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "markers/TypeRecord",
+          "modes": [
+            "call",
+            "observe",
+            "after",
+            "override"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "type:u32@ecx",
+            "markerTypes:opaquePtr@rdx"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "ui.frameSetSize": {
+          "id": 765,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/FrameSetSize",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "widget:opaquePtr@rcx",
+            "size:u64@rdx"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "ui.drawImageColour": {
+          "id": 766,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/DrawImageColour",
+          "modes": [
+            "call",
+            "observe",
+            "before",
+            "after"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "widget:opaquePtr@rcx",
+            "rect:constOpaquePtr@rdx",
+            "image:u32@r8d",
+            "colour:u64@r9"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "ui.drawImageRef": {
+          "id": 767,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/DrawImageRef",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "widget:opaquePtr@rcx",
+            "rect:constOpaquePtr@rdx",
+            "image:constOpaquePtr@r8",
+            "colour:constOpaquePtr@r9"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "ui.errorRespond": {
+          "id": 768,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/ErrorRespond",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "uiBundle:opaquePtr@rcx",
+            "response:u8@dl"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "ui.focusGroupBegin": {
+          "id": 769,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/FocusGroupBegin",
+          "modes": [
+            "observe"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "group:opaquePtr@rcx",
+            "config:opaquePtr@rdx"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "ui.playSelectTile": {
+          "id": 770,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/PlaySelectTile",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "picture:constOpaquePtr@rcx",
+            "scale:f32@xmm1",
+            "interactive:bool@r8b",
+            "hint:bool@r9b"
+          ],
+          "returns": "bool",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "ui.playSelectTileTexts": {
+          "id": 771,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/PlaySelectTileTexts",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "title:constOpaquePtr@rcx",
+            "description:constOpaquePtr@rdx",
+            "hint:constOpaquePtr@r8",
+            "flag:bool@r9b"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "ui.pushTextCommand": {
+          "id": 772,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/PushTextCommand",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "uiRoot:opaquePtr@rcx",
+            "text:constOpaquePtr@rdx"
+          ],
+          "returns": "bool",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "ui.closeServerBrowser": {
+          "id": 773,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/CloseServerBrowser",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "uiRoot:opaquePtr@rcx"
+          ],
+          "returns": "bool",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "ui.hudShroudTimer": {
+          "id": 774,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/HudShroudTimer",
+          "modes": [
+            "observe"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "params:opaquePtr@rcx"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "players.travelRefusal": {
+          "id": 775,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "players/TravelRefusal",
+          "modes": [
+            "call",
+            "observe",
+            "after"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "maskOut:opaquePtr@rcx",
+            "shroudLevel:s8@dl",
+            "state:u64@r8"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "world.shroudClear": {
+          "id": 776,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "world/ShroudClear",
+          "modes": [
+            "observe",
+            "after",
+            "override"
+          ],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [
+            "sample:constOpaquePtr@rcx"
+          ],
+          "returns": "bool",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "players.jumpStep": {
+          "id": 777,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "players/JumpStep",
+          "modes": [
+            "observe"
+          ],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [
+            "resultOut:opaquePtr@rcx",
+            "motion:opaquePtr@rdx",
+            "a:opaquePtr@r8",
+            "b:opaquePtr@r9",
+            "c:opaquePtr@stack0",
+            "now:s64@stack1",
+            "pressed:bool@stack2"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 3,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "players.terminalFallSpeed": {
+          "id": 778,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "players/TerminalFallSpeed",
+          "modes": [
+            "observe"
+          ],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [
+            "actor:opaquePtr@rcx"
+          ],
+          "returns": "f32",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "players.buttonHeld": {
+          "id": 779,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "players/ButtonHeld",
+          "modes": [
+            "observe"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "input:opaquePtr@rcx",
+            "button:u8@dl"
+          ],
+          "returns": "bool",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "abilities.abilityTest": {
+          "id": 780,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "abilities/AbilityTest",
+          "modes": [
+            "observe"
+          ],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [
+            "actor:opaquePtr@rcx",
+            "ability:u8@dl"
+          ],
+          "returns": "bool",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "abilities.startSequence": {
+          "id": 781,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "abilities/StartSequence",
+          "modes": [
+            "observe"
+          ],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [
+            "resultOut:opaquePtr@rcx",
+            "state:opaquePtr@rdx",
+            "request:constOpaquePtr@r8",
+            "sequence:u32@r9d",
+            "trigger:u16@stack0",
+            "input:u8@stack1",
+            "extra:constOpaquePtr@stack2"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 3,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "world.collectEvents": {
+          "id": 782,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "world/CollectEvents",
+          "modes": [
+            "observe"
+          ],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [
+            "listOut:opaquePtr@rcx",
+            "view:opaquePtr@rdx",
+            "type:opaquePtr@r8",
+            "flag:bool@r9b",
+            "context:opaquePtr@stack0"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 1,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "world.entityComponent": {
+          "id": 783,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "both",
+          "stability": "service",
+          "symbol": "items/ReadOtherImpl",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "out:opaquePtr@rcx",
+            "registry:opaquePtr@rdx",
+            "type:constOpaquePtr@r8",
+            "entity:u32@r9d"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "world.guardedTeleportUpdate": {
+          "id": 784,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "both",
+          "stability": "service",
+          "symbol": "world/GuardedTeleportUpdate",
+          "modes": [
+            "observe"
+          ],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [
+            "context:opaquePtr@rcx"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "world.despawnCheck": {
+          "id": 785,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "both",
+          "stability": "service",
+          "symbol": "world/DespawnCheck",
+          "modes": [
+            "observe"
+          ],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [
+            "context:opaquePtr@rcx"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "render.outlineColour": {
+          "id": 786,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "service",
+          "symbol": "outline/ColorConvert",
+          "modes": [
+            "observe",
+            "before",
+            "after",
+            "override"
+          ],
+          "taps": [],
+          "thread": "render",
+          "params": [
+            "colourOut:opaquePtr@rcx",
+            "colour:u32@edx"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "camera.transform": {
+          "id": 787,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "service",
+          "symbol": "rules/client.CameraTransform",
+          "modes": [
+            "observe",
+            "before",
+            "after"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "transformOut:opaquePtr@rcx",
+            "camera:constOpaquePtr@rdx"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "render.view": {
+          "id": 788,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "service",
+          "symbol": "preview/InnerRender",
+          "modes": [
+            "observe",
+            "before",
+            "after"
+          ],
+          "taps": [],
+          "thread": "render",
+          "params": [
+            "resultOut:sretPtr@rcx",
+            "scene:opaquePtr@rdx",
+            "context:opaquePtr@r8",
+            "input:opaquePtr@r9",
+            "target:opaquePtr@stack0"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 1,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "render.viewCreate": {
+          "id": 789,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "render/ViewCreate",
+          "modes": [
+            "call",
+            "observe",
+            "before",
+            "after"
+          ],
+          "taps": [],
+          "thread": "render",
+          "params": [
+            "resultOut:sretPtr@rcx",
+            "root:opaquePtr@rdx",
+            "description:opaquePtr@r8"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "render.viewDestroy": {
+          "id": 790,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "render/ViewDestroy",
+          "modes": [
+            "call",
+            "observe",
+            "before"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "view:opaquePtr@rcx"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "render.viewUpdate": {
+          "id": 791,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "render/ViewUpdate",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "render",
+          "params": [
+            "view:opaquePtr@rcx",
+            "description:constOpaquePtr@rdx",
+            "flags:u32@r8d"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "render.sceneTick": {
+          "id": 792,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "render/SceneTick",
+          "modes": [
+            "call",
+            "observe",
+            "before"
+          ],
+          "taps": [],
+          "thread": "render",
+          "params": [
+            "view:opaquePtr@rcx",
+            "description:constOpaquePtr@rdx"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "render.sceneReady": {
+          "id": 793,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "render/SceneReady",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "render",
+          "params": [
+            "scene:opaquePtr@rcx"
+          ],
+          "returns": "bool",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "render.sceneEnvironment": {
+          "id": 794,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "render/SceneEnvironment",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "render",
+          "params": [
+            "scene:opaquePtr@rcx",
+            "environment:constOpaquePtr@rdx"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "render.sceneBind": {
+          "id": 795,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "render/SceneBind",
+          "modes": [
+            "call",
+            "observe",
+            "before",
+            "after"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "scene:opaquePtr@rcx",
+            "description:constOpaquePtr@rdx"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "render.sceneCreate": {
+          "id": 796,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "render/SceneStateCreate",
+          "modes": [
+            "call",
+            "observe",
+            "before",
+            "after"
+          ],
+          "taps": [],
+          "thread": "render",
+          "params": [
+            "scene:opaquePtr@rcx",
+            "description:constOpaquePtr@rdx"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "render.renderScale": {
+          "id": 797,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "render/RenderScale",
+          "modes": [
+            "call",
+            "observe",
+            "before"
+          ],
+          "taps": [],
+          "thread": "render",
+          "params": [
+            "state:opaquePtr@rcx",
+            "scale:f32@xmm1"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "render.mipSolver": {
+          "id": 798,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "render/MipSolver",
+          "modes": [
+            "observe",
+            "after"
+          ],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [
+            "task:opaquePtr@rcx"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "render.projectionDescription": {
+          "id": 799,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "render/ProjectionDescription",
+          "modes": [
+            "call",
+            "observe",
+            "after"
+          ],
+          "taps": [],
+          "thread": "render",
+          "params": [
+            "descriptionOut:opaquePtr@rcx",
+            "camera:constOpaquePtr@rdx",
+            "aspect:f32@xmm2"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "render.projectionMatrix": {
+          "id": 800,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "render/ProjectionMatrix",
+          "modes": [
+            "call",
+            "observe",
+            "after"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "matrixOut:opaquePtr@rcx",
+            "description:constOpaquePtr@rdx"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "render.groupCreate": {
+          "id": 801,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "render/GroupCreate",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "render",
+          "params": [
+            "scene:opaquePtr@rcx",
+            "skeleton:constOpaquePtr@rdx"
+          ],
+          "returns": "u32",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "render.groupPose": {
+          "id": 802,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "render/GroupPose",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "render",
+          "params": [
+            "scene:opaquePtr@rcx",
+            "group:u32@edx",
+            "pose:constOpaquePtr@r8"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "render.groupDestroy": {
+          "id": 803,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "render/GroupDestroy",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "render",
+          "params": [
+            "scene:opaquePtr@rcx",
+            "group:u32@edx"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "render.instanceFlag": {
+          "id": 804,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "render/InstanceFlag",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "scene:opaquePtr@rcx",
+            "instance:u32@edx",
+            "on:bool@r8b"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "render.skeletonSubmit": {
+          "id": 805,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "render/SkeletonSubmit",
+          "modes": [
+            "observe"
+          ],
+          "taps": [],
+          "thread": "render",
+          "params": [
+            "view:opaquePtr@rcx",
+            "group:u32@edx",
+            "pose:constOpaquePtr@r8"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "render.brickTreeCreate": {
+          "id": 806,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "render/BrickTreeCreate",
+          "modes": [
+            "call",
+            "observe",
+            "before",
+            "after"
+          ],
+          "taps": [],
+          "thread": "render",
+          "params": [
+            "allocator:opaquePtr@rcx",
+            "params:opaquePtr@rdx"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "render.brickTreeDestroy": {
+          "id": 807,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "render/BrickTreeDestroy",
+          "modes": [
+            "observe"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "tree:opaquePtr@rcx"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "render.fogTilesCreate": {
+          "id": 808,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "render/FogTilesCreate",
+          "modes": [
+            "observe",
+            "before"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "fogTiles:opaquePtr@rcx",
+            "description:constOpaquePtr@rdx"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "render.terrainRequest": {
+          "id": 809,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "render/TerrainRequest",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "terrain:opaquePtr@rcx",
+            "bounds:constOpaquePtr@rdx",
+            "level:u32@r8d"
+          ],
+          "returns": "bool",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "render.terrainMarkDirty": {
+          "id": 810,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "render/TerrainMarkDirty",
+          "modes": [
+            "observe"
+          ],
+          "taps": [],
+          "thread": "render",
+          "params": [
+            "mesher:opaquePtr@rcx",
+            "node:opaquePtr@rdx",
+            "area:constOpaquePtr@r8"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "render.scopeBegin": {
+          "id": 811,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "render/ScopeBegin",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "render",
+          "params": [
+            "scope:opaquePtr@rcx",
+            "graph:opaquePtr@rdx",
+            "flag:u8@r8b"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "render.scopePlan": {
+          "id": 812,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "render/ScopePlan",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "render",
+          "params": [
+            "plan:opaquePtr@rcx",
+            "scope:opaquePtr@rdx",
+            "frame:u32@r8d",
+            "reserved:u64@r9",
+            "flag:u8@stack0"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 1,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "render.scopePlanImage": {
+          "id": 813,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "render/ScopePlanImage",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "render",
+          "params": [
+            "plan:opaquePtr@rcx",
+            "image:opaquePtr@rdx",
+            "use:constOpaquePtr@r8"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "render.scopeCommit": {
+          "id": 814,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "render/ScopeCommit",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "render",
+          "params": [
+            "scope:opaquePtr@rcx",
+            "resultOut:opaquePtr@rdx",
+            "ticketOut:opaquePtr@r8",
+            "queue:opaquePtr@r9"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "render.scopeEnd": {
+          "id": 815,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "render/ScopeEnd",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "render",
+          "params": [
+            "scope:opaquePtr@rcx"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "render.ticketRelease": {
+          "id": 816,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "render/TicketRelease",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "render",
+          "params": [
+            "queue:opaquePtr@rcx",
+            "ticket:opaquePtr@rdx"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "render.passBegin": {
+          "id": 817,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "render/PassBegin",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "render",
+          "params": [
+            "scope:opaquePtr@rcx",
+            "target:constOpaquePtr@rdx",
+            "attachment:constOpaquePtr@r8",
+            "name:constOpaquePtr@r9"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "render.depthPassBegin": {
+          "id": 818,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "render/DepthPassBegin",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "render",
+          "params": [
+            "scope:opaquePtr@rcx",
+            "depth:constOpaquePtr@rdx",
+            "operations:constOpaquePtr@r8",
+            "name:constOpaquePtr@r9"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "render.passEnd": {
+          "id": 819,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "render/PassEnd",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "render",
+          "params": [
+            "scope:opaquePtr@rcx"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "render.copyImage": {
+          "id": 820,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "render/CopyImage",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "render",
+          "params": [
+            "commands:opaquePtr@rcx",
+            "destination:opaquePtr@rdx",
+            "destinationState:u8@r8b",
+            "source:opaquePtr@r9",
+            "sourceState:u8@stack0",
+            "regions:constOpaquePtr@stack1"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 2,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "render.mapVertices": {
+          "id": 821,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "render/MapVertices",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "render",
+          "params": [
+            "scope:opaquePtr@rcx",
+            "layout:opaquePtr@rdx",
+            "count:s32@r8d"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "render.uploadRange": {
+          "id": 822,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "render/UploadRange",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "render",
+          "params": [
+            "scope:opaquePtr@rcx",
+            "range:opaquePtr@rdx",
+            "use:u8@r8b",
+            "bytes:u64@r9",
+            "options:constOpaquePtr@stack0"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 1,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "render.descriptorSet": {
+          "id": 823,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "render/DescriptorSet",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "render",
+          "params": [
+            "graphics:opaquePtr@rcx",
+            "pool:opaquePtr@rdx",
+            "set:constOpaquePtr@r8"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "render.bindingLayoutCreate": {
+          "id": 824,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "render/BindingLayoutCreate",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "render",
+          "params": [
+            "graphics:opaquePtr@rcx",
+            "entries:constOpaquePtr@rdx"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "render.bindingLayoutRelease": {
+          "id": 825,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "render/BindingLayoutRelease",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "render",
+          "params": [
+            "graphics:opaquePtr@rcx",
+            "layout:opaquePtr@rdx"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "render.vertexLayoutCreate": {
+          "id": 826,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "render/VertexLayoutCreate",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "render",
+          "params": [
+            "graphics:opaquePtr@rcx",
+            "entries:constOpaquePtr@rdx"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "render.markerBegin": {
+          "id": 827,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "render/MarkerBegin",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "render",
+          "params": [
+            "marker:opaquePtr@rcx",
+            "commands:opaquePtr@rdx",
+            "name:constOpaquePtr@r8"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "render.markerEnd": {
+          "id": 828,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "render/MarkerEnd",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "render",
+          "params": [
+            "marker:opaquePtr@rcx"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "render.importImage": {
+          "id": 829,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "render/ImportImage",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "viewOut:sretPtr@rcx",
+            "graphics:opaquePtr@rdx",
+            "image:opaquePtr@r8",
+            "format:u8@r9b",
+            "flags:u64@stack0"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 1,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "render.downloadCreate": {
+          "id": 830,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "render/DownloadCreate",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "render",
+          "params": [
+            "allocator:opaquePtr@rcx",
+            "description:constOpaquePtr@rdx"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "render.downloadImage": {
+          "id": 831,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "render/DownloadImage",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "render",
+          "params": [
+            "scope:opaquePtr@rcx",
+            "resultOut:opaquePtr@rdx",
+            "download:opaquePtr@r8",
+            "image:constOpaquePtr@r9",
+            "region:constOpaquePtr@stack0",
+            "tag:constOpaquePtr@stack1"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 2,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "render.downloadPop": {
+          "id": 832,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "render/DownloadPop",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "render",
+          "params": [
+            "resultOut:opaquePtr@rcx",
+            "download:opaquePtr@rdx"
+          ],
+          "returns": "bool",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "render.downloadDestroy": {
+          "id": 833,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "render/DownloadDestroy",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "render",
+          "params": [
+            "download:opaquePtr@rcx"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "render.shaderModuleCreate": {
+          "id": 834,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "render/ShaderModuleCreate",
+          "modes": [
+            "observe",
+            "before",
+            "after"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "device:opaquePtr@rcx",
+            "moduleOut:opaquePtr@rdx",
+            "code:constOpaquePtr@r8"
+          ],
+          "returns": "u8",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "render.pipelineShaderCreate": {
+          "id": 835,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "render/PipelineShaderCreate",
+          "modes": [
+            "observe",
+            "before",
+            "after"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "graphics:opaquePtr@rcx",
+            "description:constOpaquePtr@rdx"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "render.memoryAllocate": {
+          "id": 836,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "render/MemoryAllocateStrict",
+          "modes": [
+            "call",
+            "observe",
+            "after"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "allocator:opaquePtr@rcx",
+            "bytes:u64@rdx",
+            "alignment:u64@r8",
+            "options:constOpaquePtr@r9"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "build.tlsfAllocate": {
+          "id": 837,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "both",
+          "stability": "service",
+          "symbol": "build/TlsfAllocatorAllocInternal",
+          "modes": [
+            "observe",
+            "after"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "self:opaquePtr@rcx",
+            "resultOut:opaquePtr@rdx",
+            "bytes:u64@r8",
+            "alignment:u64@r9",
+            "flags:u8@stack0",
+            "b:u8@stack1"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 2,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "core.taskSystemCreate": {
+          "id": 838,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "core/TaskSystemCreate",
+          "modes": [
+            "observe",
+            "before"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "allocator:opaquePtr@rcx",
+            "description:opaquePtr@rdx"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "ui.meshAllocate": {
+          "id": 839,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/MeshAllocate",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "meshOut:opaquePtr@rcx",
+            "renderer:opaquePtr@rdx",
+            "vertices:u64@r8",
+            "indices:u64@r9"
+          ],
+          "returns": "bool",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "ui.meshSubmit": {
+          "id": 840,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/MeshSubmit",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "renderer:opaquePtr@rcx",
+            "mesh:constOpaquePtr@rdx"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "ui.opacityPop": {
+          "id": 841,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/OpacityPop",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "uiContext:opaquePtr@rcx"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "ui.clipPop": {
+          "id": 842,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "service",
+          "symbol": "ui/ClipPop",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "uiContext:opaquePtr@rcx"
           ],
           "returns": "void",
           "returnSize": 0,

@@ -114,7 +114,7 @@ enum: AllDay, Day, Night
 - `Id { get; init; } -> string` — Canonical function ID.
 - `OverrideCount { get; init; } -> int` — Active override subscribers.
 - `Side { get; init; } -> string` — Process side (`"server"`, `"client"`, or `"both"`).
-- `Stability { get; init; } -> string` — Access tier.
+- `Stability { get; init; } -> string` — Informational stability tier.
 - `State { get; init; } -> string` — Runtime state (`"unresolved"`, `"resolved"`, `"hooked"`, `"faulted"`, or `"unavailable"`).
 - `SubscriberCount { get; init; } -> int` — Active hook registrations.
 

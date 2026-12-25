@@ -384,6 +384,10 @@ void test_deterministic_ids_and_validation() {
 
     // Bypass flags, fakes, invoke_hook_for_test, taps refused visibly
     KilnCallFrame frame{};
+    void* wrapped_orig = nullptr;
+    check(core.wrap(10, id1, nullptr, reinterpret_cast<void*>(&frame), &wrapped_orig, nullptr) == KILN_GF_ERR_MODE_DENIED &&
+              wrapped_orig == nullptr,
+          "wrap refused on dynamic entry (a managed delegate has no game code to link)");
     check(core.call_ex(10, id1, &frame, 0, KILN_GF_CALL_EX_BYPASS_ALL) == KILN_GF_ERR_MODE_DENIED,
           "call_ex BYPASS_ALL refused on dynamic entry");
     check(core.call_ex(10, id1, &frame, 0, KILN_GF_CALL_EX_DOWNSTREAM) == KILN_GF_ERR_MODE_DENIED,

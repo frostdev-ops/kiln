@@ -1549,6 +1549,19 @@ pub struct NativeManifest {
     /// `dlls` may be empty when this is not.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub asi: Vec<String>,
+    /// Engine names this native mod hosts in place of Kiln's own compatibility plugin (e.g. `["greeneye"]`).
+    /// Only `"greeneye"` has an effect in 1.0; unknown names are kept with a plain note.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hosts: Vec<String>,
+}
+
+/// Engine name rule for `native.json` `"hosts"`: `^[a-z][a-z0-9-]{0,31}$`.
+pub fn is_engine_name(s: &str) -> bool {
+    let b = s.as_bytes();
+    !b.is_empty()
+        && b.len() <= 32
+        && b[0].is_ascii_lowercase()
+        && b[1..].iter().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'-')
 }
 
 fn nbad(message: impl std::fmt::Display) -> Error {
@@ -1735,6 +1748,23 @@ pub fn parse_native(text: &str) -> Result<NativeManifest> {
             });
         if !ok {
             return Err(nbad("builds must be an array of sha256 hex strings"));
+        }
+    }
+    if let Some(h) = root.get("hosts").filter(|n| !n.is_null()) {
+        if !h.is_array() {
+            return Err(nbad("'hosts' must be an array of engine names"));
+        }
+        let mut seen = std::collections::BTreeSet::new();
+        for e in h.elements() {
+            let Some(s) = e.node.as_str() else {
+                return Err(nbad("'hosts' must be an array of engine names"));
+            };
+            if !is_engine_name(s) {
+                return Err(nbad(format!("hosts: '{s}' is not a valid engine name (lowercase letters, digits and '-')")));
+            }
+            if !seen.insert(s) {
+                return Err(nbad(format!("hosts: '{s}' is listed twice")));
+            }
         }
     }
     // "updates" is read by its own rules and never refuses the file: a value that breaks one is left out

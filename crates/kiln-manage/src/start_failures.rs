@@ -135,14 +135,27 @@ pub fn collect(boot: Option<&BootJson>, mods: Option<&ModsJson>, native: Option<
         if run.is_some_and(|r| !r.engine_same(st)) {
             continue;
         }
+        let ge_host = (*kind == ModKind::Greeneye).then(|| crate::native_hosts::state_host(st)).flatten();
+        let src_name = ge_host.as_ref().map(|h| h.name.as_str()).unwrap_or_else(|| crate::report::kind_name(*kind));
         let names = display_names(st);
+        let before = out.len();
         for (id, state, why) in crate::report::engine_mod_lines(st) {
             if !state.as_deref().is_some_and(crate::report::failed_word) { continue; }
             // Greeneye's "did not start": GreeneyeModStart returned false by itself (native/plugins/greeneye hot.cpp)
             let declined = *kind == ModKind::Greeneye && why.as_deref() == Some("did not start");
             let name = names.iter().find(|(i, _)| *i == id).map(|(_, n)| n.as_str());
-            out.push(failure(&id, name, kind.as_str(), crate::report::kind_name(*kind), why.as_deref(),
+            out.push(failure(&id, name, kind.as_str(), src_name, why.as_deref(),
                 if declined { Cause::Declined } else { Cause::Error }));
+        }
+        // If a native host for Greeneye failed and no Greeneye mod rows were recorded (and native.json did not already
+        // emit the host as Failed), surface the host failure itself so the Play page and report do not miss it.
+        if let Some(h) = ge_host
+            && h.failed
+            && out.len() == before
+            && !out.iter().any(|f| f.source == "native" && f.id == h.id)
+        {
+            let why = st.get("reason").or_else(|| st.get("error")).and_then(|v| v.as_str());
+            out.push(failure(&h.id, Some(&h.name), kind.as_str(), &h.name, why, Cause::Error));
         }
     }
     out

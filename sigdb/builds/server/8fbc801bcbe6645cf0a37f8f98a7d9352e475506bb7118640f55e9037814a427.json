@@ -44,9 +44,9 @@
     }
   },
   "declared": {
-    "symbols": 1472,
-    "constants": 1544,
-    "features": 350
+    "symbols": 1479,
+    "constants": 1535,
+    "features": 349
   },
   "features": {
     "abilities.attributes": true,
@@ -145,7 +145,6 @@
     "events.observe_marks": true,
     "events.pickup": true,
     "events.thread_report": true,
-    "fishing.catch_count": true,
     "gamedata.balance_resident": true,
     "gamedata.buff_lookup": true,
     "gamedata.perk_map_free": true,
@@ -412,6 +411,7 @@
     "WaitTaskGroup": "0x5df3c0",
     "WaitWorldJobs": "0x6cde40",
     "WorldDestroy": "0x641ae0",
+    "abilities/AbilityTest": "0x39d00",
     "abilities/CreateInstance": "0x9a5e00",
     "abilities/GetProgram": "0x9a4ed0",
     "abilities/InstanceLookup": "0x9a5240",
@@ -421,6 +421,7 @@
     "abilities/SpawnFromImpact": "0x18fae0",
     "abilities/SpecialAbilityChargeCheck": "0x5b660",
     "abilities/SpecialAbilityUpdate": "0x5b270",
+    "abilities/StartSequence": "0x379e0",
     "abilities/TriggerSequence": "0x37850",
     "altar/WorkshopCheck": "0x8bedb",
     "anim/ExportJoints": "0x763ab0",
@@ -586,6 +587,7 @@
     "content/RecipeFinishLoading": "0x97fc70",
     "content/StackClamp": "0x1bb353",
     "content/TypeByHash": "0x7ebe40",
+    "core/TaskSystemCreate": "0x5d8fb0",
     "crafting/PlayerPermissions": "0x1662c0",
     "creature-flight/ActiveVelocityStore": "0x1d543c",
     "creature-flight/BodySweep": "0x647c44",
@@ -644,10 +646,6 @@
     "events/PickupInRangeItem": "0x1a0021",
     "events/PickupToInventory": "0x1a0390",
     "events/PlayerMaskTest": "0x64dcb3",
-    "fishing/WaitForLootFish": "0x158150",
-    "fishing/WaitForLootFishAddItemCall": "0x15834d",
-    "fishing/WaitForLootFishCleanup": "0x158382",
-    "fishing/WaitForLootFishCommit": "0x158360",
     "gamedata/DestroyTemplateStorage": "0x5fd2c0",
     "gamedata/GetBuffType": "0x944ff0",
     "gamedata/LoadBalancingTable": "0x978b10",
@@ -893,6 +891,7 @@
     "players/AttrFind": "0x9a3770",
     "players/AttrRecompute": "0xad380",
     "players/AttrRecomputeNeed": "0x53560",
+    "players/ButtonHeld": "0x20ff30",
     "players/EmitEvent": "0x600b10",
     "players/FallDamageSystem": "0x8b300",
     "players/FallDetectionSystem": "0x8ad90",
@@ -905,6 +904,7 @@
     "players/IsAdmin": "0x1689a0",
     "players/JobEventBuffer": "0x664fc0",
     "players/JobProgramId": "0x663290",
+    "players/JumpStep": "0x1c6b30",
     "players/JumpTypeChooser": "0x1c7f40",
     "players/JumpTypeChosen": "0x1c82a0",
     "players/KnowledgeIndex": "0x9b1c10",
@@ -927,6 +927,8 @@
     "players/SkillTreeConnected": "0x981620",
     "players/SkillUiRebuild": "0x93ef60",
     "players/SubSequence": "0x944220",
+    "players/TerminalFallSpeed": "0x1c71b0",
+    "players/TravelRefusal": "0x948e50",
     "players/TypeByHash": "0x7ebe40",
     "players/UpdatePlayerLevelStats": "0x111780",
     "players/UpdatePlayers": "0x7c9708",
@@ -997,6 +999,9 @@
     "quests/QuestRewardPaid": "0x1beee5",
     "quests/StaticPlayerFind": "0x9b1d40",
     "quests/StaticWorldFind": "0x9b1e70",
+    "render/MemoryAllocateStrict": "0x54a080",
+    "render/ProjectionMatrix": "0x80fba0",
+    "render/TerrainRequest": "0x852a30",
     "repl/AckProcess": "0x67ad50",
     "repl/AckReceive": "0x665da0",
     "repl/Decode": "0x603f00",
@@ -1266,6 +1271,7 @@
     "visuals/ResolveSpawnEntity": "0x40520",
     "visuals/ResolveSpawnEntityMid": "0x410f0",
     "weather/SampleAt": "0xa33b90",
+    "world/CollectEvents": "0x353a0",
     "world/CurrentEntityId": "0x65f510",
     "world/DespawnCheck": "0xf40a0",
     "world/DespawnGather": "0x67f260",
@@ -1305,6 +1311,7 @@
     "world/RunInitPrograms": "0x64cc00",
     "world/SceneCellUnload": "0x634e70",
     "world/ServerCursorSystem": "0x9dfb0",
+    "world/ShroudClear": "0xa5a730",
     "world/SliceTaskFn": "0x68edf0",
     "world/SpatialQuery": "0x67e500",
     "world/StepPrograms": "0x64db20",
@@ -1735,15 +1742,6 @@
     "events/pickup.receiver_arg": "0x38",
     "events/pickup.source_item": "0x8",
     "events/storage.players_mask": "0x7ddc0a",
-    "fishing/additem.count_sp": "0x28",
-    "fishing/additem.err_sp": "0x58",
-    "fishing/additem.item_sp": "0x20",
-    "fishing/additem.rem_sp": "0x60",
-    "fishing/ctx.transition": "0x38",
-    "fishing/iter.items": "0x1d8",
-    "fishing/iter.network": "0xa0",
-    "fishing/iter.server": "0x130",
-    "fishing/network.item": "0x38",
     "gamedata/balancereg.table": "0x20",
     "gamedata/buffreg.collection": "0x20",
     "gamedata/perkmap.bits": "0x8",
@@ -4157,32 +4155,6 @@
         "world.entity_incarnation": "static"
       }
     },
-    "fishing": {
-      "level": "static",
-      "date": "2026-12-25",
-      "evidence": "resolved offline (tools/sigport/build_record.py)",
-      "symbols": {
-        "@fishing/WaitForLootFish.reads": "static",
-        "fishing/WaitForLootFish": "static",
-        "fishing/WaitForLootFishAddItemCall": "static",
-        "fishing/WaitForLootFishCleanup": "static",
-        "fishing/WaitForLootFishCommit": "static"
-      },
-      "constants": {
-        "fishing/additem.count_sp": "static",
-        "fishing/additem.err_sp": "static",
-        "fishing/additem.item_sp": "static",
-        "fishing/additem.rem_sp": "static",
-        "fishing/ctx.transition": "static",
-        "fishing/iter.items": "static",
-        "fishing/iter.network": "static",
-        "fishing/iter.server": "static",
-        "fishing/network.item": "static"
-      },
-      "features": {
-        "fishing.catch_count": "static"
-      }
-    },
     "gamedata": {
       "level": "static",
       "date": "2026-12-15",
@@ -5851,6 +5823,27 @@
         "quests.quest_rewards": "static"
       }
     },
+    "render-device": {
+      "level": "static",
+      "date": "2026-12-24",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "render/MemoryAllocateStrict": "static"
+      },
+      "constants": {},
+      "features": {}
+    },
+    "render-view": {
+      "level": "static",
+      "date": "2026-12-24",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "render/ProjectionMatrix": "static",
+        "render/TerrainRequest": "static"
+      },
+      "constants": {},
+      "features": {}
+    },
     "repl": {
       "level": "static",
       "date": "2026-12-15",
@@ -7328,17 +7321,25 @@
         "@combat/AddToAttribute.call": "static",
         "@players/WriteAttributes.call": "static",
         "@players/WriteMotion.call": "static",
+        "abilities/AbilityTest": "static",
+        "abilities/StartSequence": "static",
         "combat/AddToAttribute": "static",
+        "core/TaskSystemCreate": "static",
         "items/AreaLootSystem": "static",
         "items/LootAction": "static",
+        "players/ButtonHeld": "static",
         "players/FallDamageSystem": "static",
         "players/FallDetectionSystem": "static",
         "players/GliderSystem": "static",
         "players/GravitySystem": "static",
+        "players/JumpStep": "static",
         "players/MotionSystem": "static",
         "players/OutsideZoneTick": "static",
+        "players/TerminalFallSpeed": "static",
+        "players/TravelRefusal": "static",
         "players/WriteAttributes": "static",
         "players/WriteMotion": "static",
+        "world/CollectEvents": "static",
         "world/EntityRecord": "static",
         "world/GroundQuery": "static",
         "world/KnowledgeOps": "static",
@@ -7346,6 +7347,7 @@
         "world/PhysicsRay": "static",
         "world/PlayerSystem": "static",
         "world/ServerCursorSystem": "static",
+        "world/ShroudClear": "static",
         "world/SpatialQuery": "static",
         "world/WaterDispenserAdd": "static",
         "world/WaterDispenserToggle": "static"

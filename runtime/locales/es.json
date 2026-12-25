@@ -720,6 +720,9 @@
       "shroudtopia_aside": "También lo vio Shroudtopia, que se hizo a un lado.",
       "aside": "Se hizo a un lado: otro cargador de {engine} ejecuta estos mods.",
       "aside_why": "Se hizo a un lado: otro cargador de {engine} ejecuta estos mods ({reason}).",
+      "hosted_by": "Ejecutados por {host}.",
+      "aside_host": "Se hizo a un lado: {host} ejecuta los mods de Greeneye.",
+      "host_failed": "{host} iba a ejecutar los mods de Greeneye, pero falló.",
       "emf_idle": "EMF quedó inactivo en esta build del juego: {reason}",
       "eml_patched": {
         "one": "Datos del juego parcheados antes de iniciar el juego ({count} cambio).",

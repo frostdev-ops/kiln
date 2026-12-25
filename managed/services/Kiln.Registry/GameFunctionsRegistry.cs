@@ -18,7 +18,7 @@ public static partial class Registries
 /// <summary>Read-only status of a built-in or community game function visible to mods.</summary>
 /// <param name="Id">Canonical function ID. A library uses its owner prefix, as in <c>orchard:api.harvest</c>.</param>
 /// <param name="DisplayName">Human-readable function name, never null or empty.</param>
-/// <param name="Stability">Access tier. Published library functions report <c>community</c>. Built-in functions report <c>service</c> or <c>advanced</c>.</param>
+/// <param name="Stability">Informational stability tier. Published library functions report <c>community</c>. Built-in functions report <c>service</c> or <c>advanced</c> (the 1.0 promise covers only <c>advanced</c>).</param>
 /// <param name="Side">Process side (<c>"server"</c>, <c>"client"</c>, or <c>"both"</c>).</param>
 /// <param name="State">Runtime state (<c>"unresolved"</c>, <c>"resolved"</c>, <c>"hooked"</c>, <c>"faulted"</c>, or <c>"unavailable"</c>).</param>
 /// <param name="Capability">Capability row gating this function, or empty if ungated.</param>

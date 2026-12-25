@@ -14,6 +14,7 @@
 #include <cstring>
 #include <exception>
 #include <limits>
+#include <map>
 #include <mutex>
 #include <new>
 #include <optional>
@@ -654,7 +655,7 @@ struct OrigScope {
     OrigScope& operator=(const OrigScope&) = delete;
 };
 
-enum class HandleKind : uint8_t { Entry, Tap, DynamicEntry };
+enum class HandleKind : uint8_t { Entry, Tap, DynamicEntry, Wrap };
 
 struct HandleEntry {
     HandleKind kind = HandleKind::Entry;
@@ -1041,15 +1042,25 @@ struct GameFunctionsCore::Impl {
         uintptr_t address = 0;
         uintptr_t rva = 0;
         bool hooked = false;
+        bool wrapped = false;  // a wrapper's raw link was placed here: the detour stays, as a subscription's does (mu)
         std::atomic<bool> checked_entry{false};
         size_t patch_len = 0;
         std::atomic<uint64_t> fault_count{0};
         // feature_version at the last failed resolve (0: none). HotFunc is full, so the negative cache lives here.
         std::atomic<uint64_t> resolve_miss_epoch{0};
+        // The mods whose use of this non-ADVANCED function is noted: every later call of theirs reads it without a lock.
+        // Made with the first one (most functions have none); written under mu, a full table loses its oldest entry.
+        std::unique_ptr<std::atomic<KilnOwner>[]> noted_store;
+        std::atomic<std::atomic<KilnOwner>*> noted{nullptr};
+        uint32_t noted_next = 0;
+        std::vector<std::string> non_adv_users;  // under mu: mod owner names that used this non-ADVANCED function
         std::vector<std::shared_ptr<SubRecord>> subs;
         std::shared_ptr<const EntryPlan> plan = std::make_shared<EntryPlan>();
         std::shared_ptr<FakeRecord> fake;
     };
+
+    // Per function. A host brings its mods in as owners of their own, so this is well above a usual mod list.
+    static constexpr size_t kMaxNonAdvUsersPerFunc = 256;
 
     GameFunctionsCore* owner_core = nullptr;
     Env env;
@@ -1082,6 +1093,22 @@ struct GameFunctionsCore::Impl {
     uint64_t next_seq = 1;
     std::unordered_map<KilnHandle, HandleEntry> handles;
     std::unordered_map<KilnHandle, uint32_t> fake_handles;
+
+    // wrap(): each is a kiln.hooks raw link the dispatch never sees. One vector for all functions: few, and two entries
+    // can name one address. Under mu; added only under install_mu.
+    struct Wrap {
+        KilnHandle handle = 0;  // ours (unsubscribe)
+        KilnHandle link = 0;    // kiln.hooks'
+        KilnOwner owner = 0;
+        uint32_t func_idx = 0;
+        uintptr_t target = 0;
+        void* fn = nullptr;
+        int32_t priority = 0;
+        bool newest_first = false;
+        std::string owner_name;
+        std::string label;
+    };
+    std::vector<Wrap> wraps;
 
     // Host-admitted dynamic community functions (cold miss path only; never touches built-in HotFunc/LUT).
     std::atomic<uint32_t> dyn_count{0};
@@ -1395,6 +1422,61 @@ struct GameFunctionsCore::Impl {
             if (!n.empty()) return n;
         }
         return o == 0 ? std::string("kiln") : ("owner:" + std::to_string(o));
+    }
+
+    static bool mod_use_noted(const ColdFunc& cf, KilnOwner owner) noexcept {
+        const std::atomic<KilnOwner>* noted = cf.noted.load(std::memory_order_acquire);
+        if (!noted) return false;
+        for (size_t i = 0; i < kMaxNonAdvUsersPerFunc; ++i) {
+            const KilnOwner o = noted[i].load(std::memory_order_relaxed);
+            if (o == owner) return true;
+            if (o == 0) return false;
+        }
+        return false;
+    }
+
+    KILN_GF_NOINLINE void note_mod_use_slow(uint32_t func_idx, KilnOwner owner, std::string_view known_name,
+                                            bool notify_hooks) noexcept {
+        try {
+            ColdFunc& cf = cold_funcs[func_idx];
+            if (cf.desc.stability == KILN_GF_STABILITY_ADVANCED) return;
+            const std::string owner_label =
+                known_name.empty() ? name_of_owner(owner) : std::string(known_name);
+            bool first = false;
+            {
+                std::lock_guard l(mu);
+                const bool seen =
+                    std::find(cf.non_adv_users.begin(), cf.non_adv_users.end(), owner_label) != cf.non_adv_users.end();
+                if (!seen) {
+                    if (cf.non_adv_users.size() < kMaxNonAdvUsersPerFunc) {
+                        cf.non_adv_users.push_back(owner_label);
+                        first = true;
+                    }
+                }
+                if (owner != 0 && !mod_use_noted(cf, owner)) {
+                    if (!cf.noted_store) {
+                        cf.noted_store.reset(new (std::nothrow) std::atomic<KilnOwner>[kMaxNonAdvUsersPerFunc]{});
+                        cf.noted.store(cf.noted_store.get(), std::memory_order_release);
+                    }
+                    if (cf.noted_store)
+                        cf.noted_store[cf.noted_next++ % kMaxNonAdvUsersPerFunc].store(owner, std::memory_order_relaxed);
+                }
+            }
+            if (first) {
+                if (env.report_non_advanced_use) {
+                    env.report_non_advanced_use(env.ctx, owner, owner_label, cf.id, cf.desc.stability);
+                }
+                if (notify_hooks && env.notify_changed) {
+                    env.notify_changed(env.ctx);
+                }
+            }
+        } catch (...) {
+        }
+    }
+
+    inline void note_mod_use_hot(uint32_t func_idx, KilnOwner owner) noexcept {
+        if (owner != 0 && mod_use_noted(cold_funcs[func_idx], owner)) [[likely]] return;
+        note_mod_use_slow(func_idx, owner, std::string_view{}, true);
     }
 
     KILN_GF_NOINLINE bool func_capability_miss(uint32_t func_idx, uint64_t g, uint64_t packed) const noexcept {
@@ -2082,7 +2164,7 @@ struct GameFunctionsCore::Impl {
         for (uint32_t fi = 0; fi < num_funcs; ++fi) {
             const ColdFunc& cf = cold_funcs[fi];
             if (!(!skip_is_tap && fi == skip_func)) {
-                if ((cf.hooked || !cf.subs.empty()) && overlaps(cf.address, cf.patch_len)) return true;
+                if ((cf.hooked || cf.wrapped || !cf.subs.empty()) && overlaps(cf.address, cf.patch_len)) return true;
             }
             for (uint32_t ti = 0; ti < cf.tap_count; ++ti) {
                 if (skip_is_tap && fi == skip_func && ti == skip_tap) continue;
@@ -3714,8 +3796,10 @@ KilnResult GameFunctionsCore::subscribe_impl(KilnOwner owner, const KilnGameFunc
 
     // A host projection always observes the catalog stability and priority
     // restrictions. This is independent of any field on the subscribing mod.
+    // Mod subscriptions keep adv_mod for engine-boundary ordering and link aliases,
+    // while stability is informational for mods (logged once on first use below).
     const bool adv_mod = catalog || ((desc->flags & KILN_GF_SUB_ADVANCED_MOD) != 0) || oa.advanced_mod;
-    if (adv_mod && hf.stability != KILN_GF_STABILITY_ADVANCED) return KILN_GF_ERR_STABILITY_DENIED;
+    if (catalog && hf.stability != KILN_GF_STABILITY_ADVANCED) return KILN_GF_ERR_STABILITY_DENIED;
 
     if ((hf.modes & req_mode) == 0) return KILN_GF_ERR_MODE_DENIED;
 
@@ -3728,6 +3812,7 @@ KilnResult GameFunctionsCore::subscribe_impl(KilnOwner owner, const KilnGameFunc
         std::lock_guard ilock(impl_->install_mu);
 
         if (catalog && !observer_available(desc->func_id)) return KILN_ERR_UNAVAILABLE;
+        if (!impl_->func_capability_enabled(func_idx)) return KILN_ERR_UNAVAILABLE;
         bool first_on_func = false;
         bool need_install = false;
         {
@@ -3747,7 +3832,6 @@ KilnResult GameFunctionsCore::subscribe_impl(KilnOwner owner, const KilnGameFunc
         }
 
         if (need_install) {
-            if (!impl_->func_capability_enabled(func_idx)) return KILN_ERR_UNAVAILABLE;
             if (target == 0) return KILN_ERR_UNAVAILABLE;
             const bool checked = (desc->flags & KILN_GF_SUB_CHECKED) != 0;
             const uint32_t sret_size = cf.desc.sret ? cf.desc.ret_size : 0u;
@@ -3812,6 +3896,9 @@ KilnResult GameFunctionsCore::subscribe_impl(KilnOwner owner, const KilnGameFunc
     if (catalog) *out = handle;
     ebr::retire(std::move(old_plan));
     impl_->alias_link(hf.hook_handle.load(std::memory_order_acquire), owner);
+    if (!catalog && adv_mod && hf.stability != KILN_GF_STABILITY_ADVANCED) {
+        impl_->note_mod_use_slow(func_idx, owner, owner_label, false);
+    }
     if (out) *out = handle;
     if (impl_->env.notify_changed) impl_->env.notify_changed(impl_->env.ctx);
     return KILN_OK;
@@ -3842,7 +3929,6 @@ KilnResult GameFunctionsCore::subscribe_tap(KilnOwner owner, const KilnGameFuncT
     if (!hf.side_ok) return KILN_GF_ERR_WRONG_SIDE;
 
     const bool adv_mod = ((desc->flags & KILN_GF_SUB_ADVANCED_MOD) != 0) || oa.advanced_mod;
-    if (adv_mod && hf.stability != KILN_GF_STABILITY_ADVANCED) return KILN_GF_ERR_STABILITY_DENIED;
 
     if (desc->mode == KILN_GF_TAP_MODIFY && ct.desc.mode != KILN_GF_TAP_MODIFY) return KILN_GF_ERR_MODE_DENIED;
 
@@ -3862,6 +3948,7 @@ KilnResult GameFunctionsCore::subscribe_tap(KilnOwner owner, const KilnGameFuncT
     {
         std::lock_guard ilock(impl_->install_mu);
 
+        if (!impl_->tap_capability_enabled(flat)) return KILN_ERR_UNAVAILABLE;
         bool first_on_tap = false;
         bool need_install = false;
         {
@@ -3882,7 +3969,6 @@ KilnResult GameFunctionsCore::subscribe_tap(KilnOwner owner, const KilnGameFuncT
         }
 
         if (need_install) {
-            if (!impl_->tap_capability_enabled(flat)) return KILN_ERR_UNAVAILABLE;
             if (target == 0) return KILN_ERR_UNAVAILABLE;
             const bool checked = ct.desc.checked || ((desc->flags & KILN_GF_SUB_CHECKED) != 0);
             KilnHandle link_h = 0;
@@ -3939,7 +4025,134 @@ KilnResult GameFunctionsCore::subscribe_tap(KilnOwner owner, const KilnGameFuncT
     }
     ebr::retire(std::move(old_plan));
     impl_->alias_link(ht.hook_handle.load(std::memory_order_acquire), owner);
+    if (adv_mod && hf.stability != KILN_GF_STABILITY_ADVANCED) {
+        impl_->note_mod_use_slow(func_idx, owner, owner_label, false);
+    }
     if (out) *out = handle;
+    if (impl_->env.notify_changed) impl_->env.notify_changed(impl_->env.ctx);
+    return KILN_OK;
+}
+
+// A wrapper is a kiln.hooks raw link with a record here: nothing of it is in the entry plan, and no call pays for it.
+// install_mu makes wraps one at a time and serialises them with first hooks (the overlap rule); no lock of the core is
+// held while the link calls anything.
+KilnResult GameFunctionsCore::wrap(KilnOwner owner, uint32_t stable_id, const KilnHookOrder* order, void* fn,
+                                   void** original, KilnHandle* out) {
+    if (out) *out = 0;
+    if (!fn) return KILN_ERR_INVALID_ARGUMENT;
+    KilnHookOrder ord{};
+    if (order) {
+        constexpr uint32_t kBase = offsetof(KilnHookOrder, flags);  // flags was appended in dev.21
+        if (order->size < kBase || !str_valid(order->label) || !str_valid(order->before) || !str_valid(order->after))
+            return KILN_ERR_INVALID_ARGUMENT;
+        std::memcpy(&ord, order, std::min<size_t>(order->size, sizeof(ord)));
+    }
+    ord.size = sizeof(ord);
+
+    const OwnerAccess oa = impl_->check_owner_access(owner);
+    if (!oa.alive) return KILN_ERR_REVOKED;
+
+    const uint32_t func_idx = impl_->find_func_idx(stable_id);
+    if (func_idx == kNoIndex) {
+        // A community function is a managed delegate: there is no game code of its own for a native link.
+        if (impl_->dyn_count.load(std::memory_order_acquire) != 0) {
+            std::lock_guard l(impl_->mu);
+            if (impl_->dyn_by_stable.find(stable_id) != impl_->dyn_by_stable.end()) return KILN_GF_ERR_MODE_DENIED;
+        }
+        return KILN_ERR_NOT_FOUND;
+    }
+    Impl::HotFunc& hf = impl_->hot_funcs[func_idx];
+    Impl::ColdFunc& cf = impl_->cold_funcs[func_idx];
+    if (!hf.side_ok) return KILN_GF_ERR_WRONG_SIDE;
+    // A wrapper does what a BEFORE, an AFTER and an OVERRIDE do. An entry that offers none of them (call-only, or only
+    // taps: a place inside a function) takes no wrapper either.
+    if ((hf.modes & (KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER | KILN_GF_MODE_OVERRIDE)) == 0)
+        return KILN_GF_ERR_MODE_DENIED;
+    if (!impl_->env.install_wrap || !impl_->env.remove_wrap) return KILN_ERR_UNAVAILABLE;
+
+    Impl::Wrap rec;
+    rec.owner = owner;
+    rec.func_idx = func_idx;
+    rec.fn = fn;
+    rec.priority = ord.priority;
+    rec.newest_first = (ord.flags & KILN_HOOK_NEWEST_FIRST) != 0;
+    rec.owner_name = impl_->name_of_owner(owner);
+    rec.label = ord.label.len ? std::string(sv(ord.label)) : cf.id;
+    ord.label = KilnStr{rec.label.data(), rec.label.size()};
+    const std::string owner_label = rec.owner_name;
+
+    KilnHandle handle = 0;
+    KilnHandle link = 0;
+    {
+        std::lock_guard ilock(impl_->install_mu);
+        if (!impl_->func_capability_enabled(func_idx)) return KILN_ERR_UNAVAILABLE;
+        const uintptr_t target = impl_->ensure_func_resolved(func_idx);
+        if (target == 0) return KILN_ERR_UNAVAILABLE;
+        rec.target = target;
+        {
+            // Everything that can fail is done before the link is placed.
+            std::lock_guard l(impl_->mu);
+            if (!cf.hooked && !cf.wrapped && cf.subs.empty() &&
+                impl_->has_overlapping_hook_locked(target, func_idx, 0u, false))
+                return KILN_ERR_UNAVAILABLE;
+            impl_->wraps.reserve(impl_->wraps.size() + 1);
+            handle = impl_->next_handle++;
+            rec.handle = handle;
+            impl_->handles.emplace(handle, HandleEntry{HandleKind::Wrap, func_idx, 0});
+        }
+        const auto forget = [&] {
+            std::lock_guard l(impl_->mu);
+            impl_->handles.erase(handle);
+        };
+        KilnResult rc = KILN_ERR_INTERNAL;
+        try {
+            // `original` goes to kiln.hooks as it is: it is written before `fn` can be reached.
+            rc = impl_->env.install_wrap(impl_->env.ctx, owner, target, &ord, fn, original, &link);
+        } catch (...) {
+            forget();
+            throw;
+        }
+        if (rc != KILN_OK || link == 0) {
+            forget();
+            return rc != KILN_OK ? rc : static_cast<KilnResult>(KILN_ERR_UNAVAILABLE);
+        }
+        rec.link = link;
+        size_t patch_len = 0;
+        try {
+            patch_len = impl_->installed_patch_len(target);
+        } catch (...) {  // the overlap rule then counts kMinPatchBytes
+        }
+        bool gone = false;
+        {
+            std::lock_guard l(impl_->mu);
+            cf.wrapped = true;
+            if (!cf.hooked) cf.patch_len = patch_len;
+            // The same fn at this address again: kiln.hooks replaced that link, so its record goes with it.
+            for (auto it = impl_->wraps.begin(); it != impl_->wraps.end();) {
+                if (it->fn == fn && it->target == target) {
+                    impl_->handles.erase(it->handle);
+                    it = impl_->wraps.erase(it);
+                } else {
+                    ++it;
+                }
+            }
+            // Asked under mu, which revoke_owner takes: an owner that ended meanwhile keeps no wrapper.
+            if (!impl_->owner_is_alive(owner)) {
+                impl_->handles.erase(handle);
+                gone = true;
+            } else {
+                impl_->wraps.push_back(std::move(rec));  // reserved above
+            }
+        }
+        if (gone) {
+            (void)impl_->env.remove_wrap(impl_->env.ctx, link);
+            return KILN_ERR_REVOKED;
+        }
+    }
+    if (out) *out = handle;
+    if (oa.advanced_mod && hf.stability != KILN_GF_STABILITY_ADVANCED) {
+        impl_->note_mod_use_slow(func_idx, owner, owner_label, false);
+    }
     if (impl_->env.notify_changed) impl_->env.notify_changed(impl_->env.ctx);
     return KILN_OK;
 }
@@ -3952,6 +4165,7 @@ KilnResult GameFunctionsCore::unsubscribe(KilnHandle h) {
     std::shared_ptr<const EntryPlan> old_entry_plan;
     std::shared_ptr<const TapPlan> old_tap_plan;
     std::shared_ptr<DynamicEntry> dyn_owner;
+    KilnHandle wrap_link = 0;
     {
         std::lock_guard l(impl_->mu);
         const auto hit = impl_->handles.find(h);
@@ -3959,7 +4173,14 @@ KilnResult GameFunctionsCore::unsubscribe(KilnHandle h) {
         const HandleEntry he = hit->second;
         impl_->handles.erase(hit);
 
-        if (he.kind == HandleKind::DynamicEntry) {
+        if (he.kind == HandleKind::Wrap) {
+            const auto it = std::find_if(impl_->wraps.begin(), impl_->wraps.end(),
+                                         [h](const auto& w) { return w.handle == h; });
+            if (it != impl_->wraps.end()) {
+                wrap_link = it->link;
+                impl_->wraps.erase(it);
+            }
+        } else if (he.kind == HandleKind::DynamicEntry) {
             const auto dit = impl_->dyn_by_stable.find(he.dyn_stable_id);
             if (dit != impl_->dyn_by_stable.end() && dit->second->generation == he.dyn_generation) {
                 dyn_owner = dit->second;
@@ -3994,6 +4215,13 @@ KilnResult GameFunctionsCore::unsubscribe(KilnHandle h) {
             }
         }
     }
+    if (wrap_link) {
+        // Nothing else to retire, and no reclaim here: this path waits for no call and runs nobody's destroy_user.
+        // (kiln.hooks answers "not found" when the link is gone already.)
+        (void)impl_->env.remove_wrap(impl_->env.ctx, wrap_link);
+        if (impl_->env.notify_changed) impl_->env.notify_changed(impl_->env.ctx);
+        return KILN_OK;
+    }
     if (dyn_owner && dyn_owner->on_unsub && !dyn_owner->retired.load(std::memory_order_acquire)) {
         try {
             dyn_owner->on_unsub(dyn_owner->host_ctx, dyn_owner->generation, h);
@@ -4023,6 +4251,23 @@ uint32_t GameFunctionsCore::revoke_owner(KilnOwner owner) {
     bool dyn_changed = false;
     old_entry_plans.reserve(impl_->num_funcs);
     old_tap_plans.reserve(impl_->num_taps);
+
+    // The wrappers first, so they are out before any of this owner's destroy_user runs. One at a time, outside mu: no
+    // allocation, no wait.
+    for (;;) {
+        KilnHandle link = 0;
+        {
+            std::lock_guard l(impl_->mu);
+            const auto it = std::find_if(impl_->wraps.begin(), impl_->wraps.end(),
+                                         [owner](const auto& w) { return w.owner == owner; });
+            if (it == impl_->wraps.end()) break;
+            link = it->link;
+            impl_->handles.erase(it->handle);
+            impl_->wraps.erase(it);
+        }
+        (void)impl_->env.remove_wrap(impl_->env.ctx, link);
+        ++removed;
+    }
 
     {
         std::lock_guard l(impl_->mu);
@@ -4563,13 +4808,17 @@ KilnResult GameFunctionsCore::call(KilnOwner owner, uint32_t stable_id, KilnCall
 
     if ((hf.modes & KILN_GF_MODE_CALL) == 0) return KILN_GF_ERR_MODE_DENIED;
     if (!hf.side_ok) return KILN_GF_ERR_WRONG_SIDE;
-    if (oa.advanced_mod && hf.stability != KILN_GF_STABILITY_ADVANCED) return KILN_GF_ERR_STABILITY_DENIED;
     if (hf.thread != 0 && !impl_->env.on_thread(impl_->env.ctx, hf.thread)) return KILN_ERR_WRONG_THREAD;
 
     if (hf.fake_raw.load(std::memory_order_acquire) != nullptr) [[unlikely]] {
         bool ran = false;
         const KilnResult frc = impl_->call_with_fake_slow(func_idx, frame, &ran);
-        if (ran) return frc;
+        if (ran) {
+            if (oa.advanced_mod && hf.stability != KILN_GF_STABILITY_ADVANCED) [[unlikely]] {
+                impl_->note_mod_use_hot(func_idx, owner);
+            }
+            return frc;
+        }
     }
 
     if (!impl_->func_capability_enabled(func_idx)) return KILN_ERR_UNAVAILABLE;
@@ -4582,6 +4831,9 @@ KilnResult GameFunctionsCore::call(KilnOwner owner, uint32_t stable_id, KilnCall
     if (hf.stack_args > 0 && !frame->stack) return KILN_ERR_INVALID_ARGUMENT;
     if (!impl_->env.call_with_frame) return KILN_ERR_UNAVAILABLE;
 
+    if (oa.advanced_mod && hf.stability != KILN_GF_STABILITY_ADVANCED) [[unlikely]] {
+        impl_->note_mod_use_hot(func_idx, owner);
+    }
     impl_->count_call(func_idx);
     if (!impl_->env.call_with_frame(impl_->env.ctx, target, frame, hf.stack_args)) [[unlikely]] {
         impl_->cold_funcs[func_idx].fault_count.fetch_add(1, std::memory_order_relaxed);
@@ -4614,7 +4866,6 @@ KilnResult GameFunctionsCore::call_ex(KilnOwner owner, uint32_t stable_id, KilnC
 
     if ((hf.modes & KILN_GF_MODE_CALL) == 0) return KILN_GF_ERR_MODE_DENIED;
     if (!hf.side_ok) return KILN_GF_ERR_WRONG_SIDE;
-    if (oa.advanced_mod && hf.stability != KILN_GF_STABILITY_ADVANCED) return KILN_GF_ERR_STABILITY_DENIED;
     if (hf.thread != 0 && !impl_->env.on_thread(impl_->env.ctx, hf.thread)) return KILN_ERR_WRONG_THREAD;
     if (hf.stack_args > 0 && !frame->stack) return KILN_ERR_INVALID_ARGUMENT;
 
@@ -4644,6 +4895,9 @@ KilnResult GameFunctionsCore::call_ex(KilnOwner owner, uint32_t stable_id, KilnC
                 fake = pinned.get();
             }
             if (fake && fake->fn) {
+                if (oa.advanced_mod && hf.stability != KILN_GF_STABILITY_ADVANCED) [[unlikely]] {
+                    impl_->note_mod_use_hot(func_idx, owner);
+                }
                 impl_->count_call(func_idx);
                 return fake->fn(frame, fake->user);
             }
@@ -4652,6 +4906,9 @@ KilnResult GameFunctionsCore::call_ex(KilnOwner owner, uint32_t stable_id, KilnC
         const uintptr_t fn_addr = resolve_continuation_or_target(&cont_link);
         if (fn_addr == 0) return KILN_ERR_UNAVAILABLE;
 
+        if (oa.advanced_mod && hf.stability != KILN_GF_STABILITY_ADVANCED) [[unlikely]] {
+            impl_->note_mod_use_hot(func_idx, owner);
+        }
         impl_->count_call(func_idx);
         Impl::CallerScope caller_scope(impl_->env, cont_link);
         if (!impl_->env.call_with_frame(impl_->env.ctx, fn_addr, frame, hf.stack_args)) [[unlikely]] {
@@ -4680,6 +4937,9 @@ KilnResult GameFunctionsCore::call_ex(KilnOwner owner, uint32_t stable_id, KilnC
         if (fn_addr == 0) return KILN_ERR_UNAVAILABLE;
     }
 
+    if (oa.advanced_mod && hf.stability != KILN_GF_STABILITY_ADVANCED) [[unlikely]] {
+        impl_->note_mod_use_hot(func_idx, owner);
+    }
     impl_->count_call(func_idx);
     return impl_->dispatch_entry_impl(func_idx, frame, 0, OrigMode::DirectTarget, fn_addr, true, below_priority, fake);
 }
@@ -4726,7 +4986,6 @@ KilnResult GameFunctionsCore::prepare_call(KilnOwner owner, uint32_t stable_id, 
 
     if ((hf.modes & KILN_GF_MODE_CALL) == 0) return KILN_GF_ERR_MODE_DENIED;
     if (!hf.side_ok) return KILN_GF_ERR_WRONG_SIDE;
-    if (oa.advanced_mod && hf.stability != KILN_GF_STABILITY_ADVANCED) return KILN_GF_ERR_STABILITY_DENIED;
     if (hf.thread != 0 && !impl_->env.on_thread(impl_->env.ctx, hf.thread)) return KILN_ERR_WRONG_THREAD;
 
     if (hf.fake_raw.load(std::memory_order_acquire) != nullptr) [[unlikely]] {
@@ -4741,6 +5000,9 @@ KilnResult GameFunctionsCore::prepare_call(KilnOwner owner, uint32_t stable_id, 
     }
 
     if (flags == 0) [[likely]] {
+        if (oa.advanced_mod && hf.stability != KILN_GF_STABILITY_ADVANCED) [[unlikely]] {
+            impl_->note_mod_use_hot(func_idx, owner);
+        }
         impl_->count_call(func_idx);
         *out_target = target;
         return KILN_OK;
@@ -4766,6 +5028,9 @@ KilnResult GameFunctionsCore::prepare_call(KilnOwner owner, uint32_t stable_id, 
             }
             call_addr = cont;
         }
+    }
+    if (oa.advanced_mod && hf.stability != KILN_GF_STABILITY_ADVANCED) [[unlikely]] {
+        impl_->note_mod_use_hot(func_idx, owner);
     }
     impl_->count_call(func_idx);
     *out_target = call_addr;
@@ -4991,6 +5256,36 @@ std::string GameFunctionsCore::report_json_string() {
     for (size_t di = 0; di < dyn_snap.size(); ++di) {
         dyn_alive[di] = impl_->owner_is_alive(dyn_snap[di]->provider_owner);
     }
+    // The wrappers in the order they run, by function. The order is kiln.hooks', asked outside mu_.
+    std::vector<Impl::Wrap> wrap_snap;
+    {
+        std::lock_guard l(impl_->mu);
+        wrap_snap = impl_->wraps;
+    }
+    std::map<uint32_t, std::vector<const Impl::Wrap*>> wrap_rows;
+    {
+        std::map<uintptr_t, std::pair<bool, std::vector<KilnHandle>>> chains;  // target -> known, links in order
+        std::map<KilnHandle, size_t> place;
+        for (const auto& w : wrap_snap) {
+            auto [it, fresh] = chains.try_emplace(w.target);
+            auto& [known, links] = it->second;
+            if (fresh) {
+                known = impl_->env.chain_order && impl_->env.chain_order(impl_->env.ctx, w.target, &links);
+                for (size_t i = 0; known && i < links.size(); ++i) place[links[i]] = i;
+            }
+            // A link kiln.hooks no longer has (its fn installed again, or taken out there) is not a wrapper any more.
+            if (known && !place.count(w.link)) continue;
+            wrap_rows[w.func_idx].push_back(&w);
+        }
+        for (auto& [fi, rows] : wrap_rows) {
+            std::sort(rows.begin(), rows.end(), [&](const Impl::Wrap* a, const Impl::Wrap* b) {
+                const auto pa = place.find(a->link), pb = place.find(b->link);
+                if (pa != place.end() && pb != place.end()) return pa->second < pb->second;
+                if (a->priority != b->priority) return a->priority > b->priority;
+                return a->handle < b->handle;
+            });
+        }
+    }
 
     uint64_t cnt_registered = impl_->num_funcs;
     uint64_t cnt_resolved = 0;
@@ -5000,14 +5295,28 @@ std::string GameFunctionsCore::report_json_string() {
     uint64_t cnt_conflicts = 0;
     uint64_t cnt_calls = 0;
     uint64_t cnt_faults = 0;
+    uint64_t cnt_wrappers = 0;
 
     ojson jfuncs = ojson::array();
     ojson jconflicts = ojson::array();
+    ojson jnonadv = ojson::array();
 
     {
         std::lock_guard l(impl_->mu);
         for (uint32_t i = 0; i < impl_->num_funcs; ++i) {
             const auto& cf = impl_->cold_funcs[i];
+            if (!cf.non_adv_users.empty()) {
+                const char* tier = stability_name_of(cf.desc.stability);
+                for (const std::string& who : cf.non_adv_users) {
+                    jnonadv.push_back({
+                        {"mod", who},
+                        {"function", cf.id},
+                        {"tier", tier},
+                        {"message",
+                         who + " uses " + cf.id + ", which is " + tier + ": it may change in any Kiln release."},
+                    });
+                }
+            }
             if (cf.address != 0) ++cnt_resolved;
             if (cf.hooked) ++cnt_hooked;
 
@@ -5084,7 +5393,21 @@ std::string GameFunctionsCore::report_json_string() {
                 }
             }
 
-            if (cf.hooked || !active_subs.empty() || fcalls > 0 || ffaults > 0 || has_conflict || any_tap_active) {
+            ojson jwraps = ojson::array();
+            if (const auto wit = wrap_rows.find(i); wit != wrap_rows.end()) {
+                for (const Impl::Wrap* w : wit->second) {
+                    jwraps.push_back({
+                        {"owner", w->owner_name},
+                        {"priority", w->priority},
+                        {"newestFirst", w->newest_first},
+                        {"label", w->label},
+                    });
+                }
+                cnt_wrappers += jwraps.size();
+            }
+
+            if (cf.hooked || !active_subs.empty() || fcalls > 0 || ffaults > 0 || has_conflict || any_tap_active ||
+                !jwraps.empty()) {
                 ojson jsubs = ojson::array();
                 for (const SubRecord* s : active_subs) {
                     jsubs.push_back({
@@ -5108,6 +5431,7 @@ std::string GameFunctionsCore::report_json_string() {
                 jf["calls"] = fcalls;
                 jf["faults"] = ffaults;
                 jf["subscribers"] = std::move(jsubs);
+                if (!jwraps.empty()) jf["wrappers"] = std::move(jwraps);
                 if (!jtaps.empty()) jf["taps"] = std::move(jtaps);
                 jfuncs.push_back(std::move(jf));
             }
@@ -5188,9 +5512,11 @@ std::string GameFunctionsCore::report_json_string() {
         {"conflicts", cnt_conflicts},
         {"calls", cnt_calls},
         {"faults", cnt_faults},
+        {"wrappers", cnt_wrappers},
     };
     doc["functions"] = std::move(jfuncs);
     doc["conflicts"] = std::move(jconflicts);
+    if (!jnonadv.empty()) doc["nonAdvancedUses"] = std::move(jnonadv);
     return doc.dump(-1, ' ', false, ojson::error_handler_t::replace);
 }
 
@@ -5304,6 +5630,11 @@ KilnResult KILN_CALL b_prepare_call(KilnOwner o, uint32_t sid, int32_t below_pri
     auto* c = active_core();
     return c ? c->prepare_call(o, sid, below_priority, flags, out_target) : KILN_ERR_UNAVAILABLE;
 }
+KilnResult KILN_CALL b_wrap(KilnOwner o, uint32_t sid, const KilnHookOrder* order, void* fn, void** original,
+                            KilnHandle* out) {
+    auto* c = active_core();
+    return c ? c->wrap(o, sid, order, fn, original, out) : KILN_ERR_UNAVAILABLE;
+}
 void KILN_CALL b_note_call_fault(uint32_t sid, uintptr_t target, unsigned long code) {
     auto* c = active_core();
     if (c) c->note_call_fault(sid, target, code);
@@ -5336,6 +5667,7 @@ const KilnGateFunctionsApi kBoundTable = {
     &b_tap_address,
     &b_prepare_call,
     &b_note_call_fault,
+    &b_wrap,
 };
 
 }  // namespace

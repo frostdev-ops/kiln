@@ -720,6 +720,9 @@
       "shroudtopia_aside": "Shroudtopia le voit aussi, mais reste en retrait.",
       "aside": "En retrait : un autre chargeur {engine} exécute ces mods.",
       "aside_why": "En retrait : un autre chargeur {engine} exécute ces mods ({reason}).",
+      "hosted_by": "Exécutés par {host}.",
+      "aside_host": "En retrait : {host} exécute les mods Greeneye.",
+      "host_failed": "{host} devait exécuter les mods Greeneye, mais a échoué.",
       "emf_idle": "EMF s'est mis en veille sur cette version du jeu : {reason}",
       "eml_patched": {
         "one": "Données du jeu modifiées avant le démarrage du jeu ({count} changement).",

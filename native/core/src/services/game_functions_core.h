@@ -5,7 +5,8 @@
 // under ASan+UBSan and TSan (tests/gate_functions_test.cpp).
 //
 // Locking order: install_mu_ < mu_.
-//  - install_mu_: serializes physical hook installation (never taken by dispatch_entry / dispatch_tap / unsubscribe / revoke).
+//  - install_mu_: serializes physical hook installation and wrap() (never taken by dispatch_entry / dispatch_tap /
+//    unsubscribe / revoke, so removing a subscription or a wrapper never waits for one).
 //  - mu_: short leaf mutex protecting subscriptions, plans, handles, fakes, and resolved addresses; never held across
 //    user callbacks, destroy_user, install_*_hook, or notify_changed.
 #pragma once
@@ -15,6 +16,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "../gate_functions_schema.g.h"
 #include "services/kiln_gate_functions.h"
@@ -123,10 +125,24 @@ struct GameFunctionsEnv {
     // `guarded_invoke_*` (preserving full SEH fault isolation while skipping SubscriberTimer's cross-TU ctor/dtor).
     // False by default so offline tests using custom opaque account pointers route every call through timed_invoke_*.
     bool account_is_timing_counter = false;
+    // wrap(): a kiln.hooks raw link (raw_detour) of `owner` on `target`. It writes the caller's `original` before `fn`
+    // can be reached and replaces a live raw link of the same `fn` there; *out is the link handle. Null (either of the
+    // two): wrap() answers KILN_ERR_UNAVAILABLE.
+    KilnResult (*install_wrap)(void* ctx, KilnOwner owner, uintptr_t target, const KilnHookOrder* order, void* fn,
+                               void** original, KilnHandle* out) = nullptr;
+    // Takes that link out again, without waiting for a call inside it. Called outside every lock of the core.
+    KilnResult (*remove_wrap)(void* ctx, KilnHandle link) = nullptr;
+    // The live links on `target` in the order they run, for the report: a wrapper whose link is not among them is
+    // gone (replaced, or taken out through kiln.hooks). False: unknown. Called outside every lock of the core.
+    bool (*chain_order)(void* ctx, uintptr_t target, std::vector<KilnHandle>* out) = nullptr;
     void (*notify_changed)(void* ctx) = nullptr;
     // Called once per fault, after the subscriptions were removed, outside every lock, on the faulting thread (so a
     // host can still read the fault code its guarded_invoke_* recorded).
     void (*report_fault)(void* ctx, const GameFunctionFault& fault) = nullptr;
+    // Called once per (mod owner name, function) on a mod's first call, subscribe, or tap of a non-ADVANCED entry,
+    // outside every lock. Optional.
+    void (*report_non_advanced_use)(void* ctx, KilnOwner owner, std::string_view owner_name,
+                                    std::string_view func_id, uint32_t stability) = nullptr;
     // Checks whether `owner` was created by the managed host (reg::owner_managed_host). Required to admit dynamic entries.
     bool (*owner_is_managed_host)(void* ctx, KilnOwner owner) = nullptr;
     // Optional test seam overriding deterministic dynamic stable_id derivation (e.g. to force hash collisions in tests).
@@ -161,6 +177,10 @@ public:
                          KilnHandle* out);
     KilnResult subscribe_tap(KilnOwner owner, const KilnGameFuncTapDesc* desc, KilnGameTapFn fn, void* user,
                              KilnHandle* out);
+    // A raw link of `owner` on the function's address that the service knows about (kiln_gate_functions.h, Wrappers).
+    // Takes install_mu_ (as a subscription), never held while the wrapper or an original runs.
+    KilnResult wrap(KilnOwner owner, uint32_t stable_id, const KilnHookOrder* order, void* fn, void** original,
+                    KilnHandle* out);
     KilnResult unsubscribe(KilnHandle h);
     uint32_t revoke_owner(KilnOwner owner);
 

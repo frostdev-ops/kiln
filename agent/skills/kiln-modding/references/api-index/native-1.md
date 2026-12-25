@@ -3,7 +3,7 @@
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
 ## kiln_api.h
-### KilnApi — 224 bytes
+### KilnApi — 232 bytes
 - kiln_api.h `KilnApi.version` @8
 - kiln_api.h `KilnApi.log` @16
 - kiln_api.h `KilnApi.build_info` @24
@@ -31,6 +31,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_api.h `KilnApi.subscribe_world` @200
 - kiln_api.h `KilnApi.session` @208
 - kiln_api.h `KilnApi.run_idle` @216 `0.2.48` — run_idle (since 0.2.0-dev.32.24): runs fn(user) now, on the calling thread, while no world of any kind is...
+- kiln_api.h `KilnApi.engine_host` @224 `1.0.0` — engine_host (since 1.0.0): whether a native mod hosts 'engine''s mods in this start (native.json "hosts").
 
 ## services/kiln_abilities.h — service `kiln.abilities`
 ### KilnAbilitiesApi — 400 bytes

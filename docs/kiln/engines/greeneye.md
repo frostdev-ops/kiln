@@ -5,6 +5,18 @@ through `kiln/plugins/kiln-greeneye.dll`: The Worst Map Mod, Find, Quick Deposit
 Hollow Halls Progression. You do not need Greeneye's `dbgcore.dll`. Greeneye Loader does not start under Wine or
 Proton; on Kiln its mods do.
 
+## When a native mod hosts Greeneye mods
+
+A native mod in your profile may declare `"hosts": ["greeneye"]` in its `native.json` to take over running Greeneye
+mods in place of `kiln-greeneye`. When such a native mod is enabled and runs on this side, `kiln-greeneye` steps aside
+cleanly without starting any Greeneye mods or claiming the loader lock, the launcher leaves `<game>/greeneye/` free of
+Kiln's copies (keeping any settings or files your mods wrote in `kiln/kept-mod-files/`), and the Engines page, in-game
+Mods page, support report and Kiln Doctor show your Greeneye mods' status from `kiln/state/greeneye.json` under the
+host mod's name. If that host mod fails to start, Greeneye mods do not run in that session and Kiln reports which mod
+failed and why; switching the host mod off restores Kiln's normal Greeneye handling on the next profile activation.
+Only a host mod of phase `early` that fails before `kiln-greeneye` had its turn is different: Kiln then runs the
+Greeneye mods itself. Not tried in the real game yet.
+
 ## Install a mod
 
 Add the mod's zip to the Kiln Launcher's Library (a release that ships Greeneye's `dbgcore.dll` too is fine: the loader

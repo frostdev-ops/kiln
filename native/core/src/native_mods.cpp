@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <deque>
 #include <functional>
 #include <map>
@@ -25,6 +26,7 @@
 #include "kiln_native.h"
 #include "log.h"
 #include "native_gate.h"
+#include "native_hosts.h"
 #include "native_mods_semver.h"
 #include "native_unsupported.h"
 #include "nlohmann/json.hpp"
@@ -75,6 +77,9 @@ struct Mod {
     std::string init;
     std::vector<std::string> after, before, needs;
     std::vector<std::pair<std::string, semver::Range>> incompatible;
+    std::vector<std::string> hosts;           // native.json "hosts": engine names declared by this mod
+    std::vector<std::string> hosted_engines;  // engines this mod was selected to host this start (subset of hosts)
+    bool host_failure_told = false;           // its failure as a host is in the log and, where it applies, the state
     std::vector<Dll> dlls;
     int gate = -1;  // native.json "gate" (native_gate.h): -1 none (generation 0 as before), 0 or 1 as written
     St state = St::Pending;
@@ -104,6 +109,7 @@ struct Mod {
 
 std::deque<Mod> g_mods;
 std::vector<Mod*> g_order[4];  // per phase, load order
+std::map<std::string, Mod*> g_engine_hosts;  // engine name -> winning qualifying Mod* (decided in discover())
 std::recursive_mutex g_mutex;  // state writes (the world phase runs on a world thread)
 bool g_verified = false;
 bool g_hooks = false;
@@ -327,6 +333,17 @@ void read_manifest(Mod& m, const fs::path& folder) {
         }
         if (!listed) m.notes.push_back("untested build (the exe's sha256 is not in \"builds\")");
     }
+    {
+        std::string host_err;
+        if (!hosts::parse_hosts(doc, &m.hosts, &host_err)) throw Bad{host_err};
+        for (const auto& eng : m.hosts) {
+            if (!hosts::is_supported_engine(eng)) {
+                const std::string note = hosts::unsupported_engine_note(eng);
+                m.notes.push_back(note);
+                KLOG_I("native mod %s: %s", m.id.c_str(), note.c_str());
+            }
+        }
+    }
     if (doc.contains("enabled") && doc["enabled"].is_boolean() && !doc["enabled"].get<bool>()) m.notes.push_back("#off");
     {
         std::string why;
@@ -335,7 +352,8 @@ void read_manifest(Mod& m, const fs::path& folder) {
     }
     static const std::set<std::string> kKnown = {"$schema", "format", "id", "name", "version", "description", "authors",
                                                  "license", "url", "side", "clients", "dlls", "phase", "init", "after",
-                                                 "before", "requires", "incompatible", "enabled", "kiln", "builds", "gate"};
+                                                 "before", "requires", "incompatible", "enabled", "kiln", "builds",
+                                                 "hosts", "gate"};
     for (const auto& [k, v] : doc.items())
         if (!kKnown.count(k)) KLOG_W("native mod %s: unknown key '%s' in native.json (kept, ignored)", m.id.c_str(), k.c_str());
 }
@@ -572,6 +590,26 @@ std::vector<std::vector<Mod*>> cycles(const std::vector<Mod*>& left, const std::
     return out;
 }
 
+// Whether a mod picked to host would really start: its DLLs and those of every mod it requires are there. A missing
+// file otherwise fails the mod only at its load, when kiln-greeneye has already stood aside for it.
+bool can_start(const Mod& m, std::set<const Mod*>& seen) {
+    if (!seen.insert(&m).second) return true;
+    if (m.state == St::Pending) {
+        std::error_code ec;
+        const fs::path folder = to_wide(m.folder);
+        for (const Dll& d : m.dlls) {
+            std::string f = d.file;
+            std::replace(f.begin(), f.end(), '/', '\\');
+            if (!fs::is_regular_file(folder / to_wide(f), ec)) return false;
+        }
+    }
+    for (const auto& r : m.needs) {
+        const Mod* p = any_by_id(r);
+        if (!p || !can_start(*p, seen)) return false;
+    }
+    return true;
+}
+
 void resolve() {
     // 1. duplicates: the first (profile before drop-ins) keeps the id
     for (size_t i = 0; i < g_mods.size(); ++i) {
@@ -728,12 +766,91 @@ void resolve() {
         }
         if (!any_left) break;
     }
+    // 5. Select engine hosts among qualifying mods in load order: dllmain (candidate order), then early, boot, world.
+    g_engine_hosts.clear();
+    std::vector<Mod*> load_order;
+    for (Mod& m : g_mods) {
+        m.hosted_engines.clear();
+        if (m.phase == KILN_NATIVE_PHASE_DLLMAIN && (m.state == St::Loaded || m.state == St::Pending))
+            load_order.push_back(&m);
+    }
+    for (uint32_t phase = KILN_NATIVE_PHASE_EARLY; phase <= KILN_NATIVE_PHASE_WORLD; ++phase)
+        for (Mod* m : g_order[phase]) load_order.push_back(m);
+    for (Mod* m : load_order) {
+        std::set<const Mod*> seen;
+        if (m->hosts.empty() || !can_start(*m, seen)) continue;
+        for (const std::string& eng : m->hosts) {
+            if (!hosts::is_supported_engine(eng)) continue;
+            auto it = g_engine_hosts.find(eng);
+            if (it == g_engine_hosts.end()) {
+                g_engine_hosts.emplace(eng, m);
+                m->hosted_engines.push_back(eng);
+                KLOG_I("native: %s (%s) hosts %s mods this start (phase %s)", m->name.c_str(), m->id.c_str(),
+                       eng.c_str(), kPhases[m->phase]);
+            } else {
+                const Mod* first = it->second;
+                const std::string note = hosts::secondary_host_note(eng, first->id, first->name);
+                m->notes.push_back(note);
+                KLOG_I("native mod %s: %s", m->id.c_str(), note.c_str());
+            }
+        }
+    }
+}
+
+// When this process began, in Unix ms (0: Windows did not say).
+int64_t process_began_unix_ms() {
+    FILETIME created{}, exited{}, kernel{}, user{};
+    if (!GetProcessTimes(GetCurrentProcess(), &created, &exited, &kernel, &user)) return 0;
+    const int64_t t = (static_cast<int64_t>(created.dwHighDateTime) << 32) | created.dwLowDateTime;
+    return t / 10000 - 11644473600000;  // 100 ns steps since 1601
+}
+
+// A host that failed to start: say so once, and write it into kiln/state/greeneye.json when its Greeneye mods are
+// really not running this start. Before every plugin's on_ready returned and with no stood-aside file yet,
+// kiln-greeneye has not had its turn: engine_host then answers that there is no host, and it runs the mods itself.
+void report_failed_hosts() {
+    for (const auto& [engine, m] : g_engine_hosts) {
+        if (engine != "greeneye" || m->host_failure_told || m->state == St::Pending || m->state == St::Loaded) continue;
+        const std::string shown = m->name.empty() ? m->id : m->name;
+        const std::string why = m->reason.empty() ? "failed to start" : m->reason;
+        const std::string msg = hosts::failed_host_reason(shown, why);
+        const fs::path file = paths().state / L"greeneye.json";
+        std::string text;
+        json existing;
+        if (read_file(file, &text)) existing = json::parse(text, nullptr, false);
+        const auto stands = hosts::standing(existing, m->id, GetCurrentProcessId(), process_began_unix_ms());
+        if (stands == hosts::Standing::Handled) {
+            KLOG_W("greeneye: %s; kiln-greeneye handles them in its place", msg.c_str());
+            m->host_failure_told = true;
+            continue;
+        }
+        if (stands != hosts::Standing::StoodAside && !g_defer_ready) continue;
+        m->host_failure_told = true;
+        KLOG_E("greeneye: %s", msg.c_str());
+        m->notes.push_back("was to host Greeneye mods and failed");
+        std::vector<std::pair<std::string, std::string>> profile_mods;
+        const auto& prof = profile::state();
+        for (uint32_t i = 0; i < profile::kEngineKindCount; ++i) {
+            if (std::string_view(profile::kEngineKinds[i]) != "greeneye") continue;
+            for (const auto& e : prof.engine_mods[i])
+                if (e.enabled) profile_mods.emplace_back(e.id, e.path);
+            break;
+        }
+        const int64_t now_unix_ms =
+            std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch())
+                .count();
+        const json doc = hosts::build_failed_host_greeneye_json(
+            stands == hosts::Standing::None ? nullptr : &existing, profile_mods, m->id, shown, side_name(),
+            static_cast<uint64_t>(GetCurrentProcessId()), now_unix_ms, why);
+        if (!write_file_atomic(file, doc.dump(2) + "\n")) KLOG_W("greeneye: cannot write %s", u8(file).c_str());
+    }
 }
 
 // ---- state/native.json ----
 
 void write_state() {
     std::lock_guard lock(g_mutex);
+    report_failed_hosts();  // every phase and failure path ends here; before the rows, whose notes it adds to
     json mods = json::array();
     for (const Mod& m : g_mods) {
         json dlls = json::array();
@@ -750,19 +867,22 @@ void write_state() {
             std::snprintf(code, sizeof code, "0x%08lx", m.init_fault);
             init["fault"] = m.init_faulted ? json(code) : json(nullptr);
         }
-        mods.push_back({{"id", m.id.empty() ? m.key : m.id},
-                        {"version", m.version.empty() ? json(nullptr) : json(m.version)},
-                        {"name", m.name.empty() ? json(nullptr) : json(m.name)},
-                        {"folder", m.folder},
-                        {"source", m.source},
-                        {"phase", kPhases[m.phase]},
-                        {"state", st_name(m.state)},
-                        {"reason", m.reason.empty() ? json(nullptr) : json(m.reason)},
-                        {"notes", m.notes},
-                        {"loadIndex", m.load_index >= 0 ? json(m.load_index) : json(nullptr)},
-                        {"chainProxy", m.chain_proxy.empty() ? json(nullptr) : json(m.chain_proxy)},
-                        {"dlls", dlls},
-                        {"init", init}});
+        json entry = {{"id", m.id.empty() ? m.key : m.id},
+                      {"version", m.version.empty() ? json(nullptr) : json(m.version)},
+                      {"name", m.name.empty() ? json(nullptr) : json(m.name)},
+                      {"folder", m.folder},
+                      {"source", m.source},
+                      {"phase", kPhases[m.phase]},
+                      {"state", st_name(m.state)},
+                      {"reason", m.reason.empty() ? json(nullptr) : json(m.reason)},
+                      {"notes", m.notes},
+                      {"loadIndex", m.load_index >= 0 ? json(m.load_index) : json(nullptr)},
+                      {"chainProxy", m.chain_proxy.empty() ? json(nullptr) : json(m.chain_proxy)},
+                      {"dlls", dlls},
+                      {"init", init}};
+        if (!m.hosts.empty()) entry["hosts"] = m.hosts;
+        if (!m.hosted_engines.empty()) entry["hosting"] = m.hosted_engines;
+        mods.push_back(std::move(entry));
     }
     json doc = {{"format", 1},
                 {"pid", GetCurrentProcessId()},
@@ -1167,6 +1287,7 @@ void plugins_ready() {
         std::lock_guard lock(g_mutex);
         g_defer_ready = true;
         g_first_pass.absent();  // every on_ready returned; an absent/failed/idle host cannot start a pass
+        report_failed_hosts();  // every plugin had its turn: a host that failed so far has no one to stand in
     }
     start_deferred();
 }
@@ -1334,6 +1455,22 @@ Summary summary() {
         else if (m.state == St::Pending) ++s.pending;
     }
     return s;
+}
+
+KilnResult engine_host(std::string_view engine, KilnEngineHostInfo* out) {
+    if (out && out->size < sizeof(KilnEngineHostInfo)) return KILN_ERR_INVALID_ARGUMENT;
+    if (engine.empty()) return KILN_ERR_NOT_FOUND;
+    std::lock_guard lock(g_mutex);
+    const auto it = g_engine_hosts.find(std::string(engine));
+    if (it == g_engine_hosts.end()) return KILN_ERR_NOT_FOUND;
+    const Mod* m = it->second;
+    if (m->state != St::Pending && m->state != St::Loaded) return KILN_ERR_NOT_FOUND;  // it failed to start
+    if (out) {
+        out->phase = m->phase;
+        out->id = kstr(m->id);
+        out->name = kstr(m->name.empty() ? m->id : m->name);
+    }
+    return KILN_OK;
 }
 
 }  // namespace kiln::native_mods

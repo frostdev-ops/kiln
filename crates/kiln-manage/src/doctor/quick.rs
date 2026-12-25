@@ -266,7 +266,7 @@ fn outside_loaders(game: &Path, start: Instant, budget: Duration) -> Seen {
             seen.unread(&name, Unread::OutOfTime);
             continue;
         }
-        let (counts, unread) = loader_read::within(start.checked_add(budget), || loader_counts(game, &view, engine, &kinds, &sf_dropins));
+        let (counts, unread) = loader_read::within(start.checked_add(budget), || loader_counts(game, &profile, &view, engine, &kinds, &sf_dropins));
         if unread == Some(Unread::OutOfTime) {
             // the gate's answer lacks a file: it is not kept
             sf_dropins.take();
@@ -439,7 +439,7 @@ fn kiln_files_present(game: &Path, start: Instant, budget: Duration) -> Seen {
     };
     let profile = st.greeneye.and_then(|_| small_json::<crate::profile::ProfileFile>(game, crate::paths::game::PROFILE))
         .filter(|p| p.format == 1);
-    if let Some(f) = check_kiln_files(&st, profile.as_ref(), inv.as_ref()) {
+    if let Some(f) = check_kiln_files(game, &st, profile.as_ref(), inv.as_ref()) {
         seen.findings.push(f);
     }
     if let Some(i) = inv.as_ref().filter(|i| i.blocks_ready)

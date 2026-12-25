@@ -426,7 +426,7 @@ pub fn scan_with_compat(input: &ScanInput<'_>, compat: Option<&CompatRegistries<
         None,
     );
     if let Some(st) = &state {
-        findings.extend(check_kiln_files(st, profile_file.as_ref(), Some(&inv)));
+        findings.extend(check_kiln_files(game, st, profile_file.as_ref(), Some(&inv)));
         findings.extend(check_kiln_update(input, st, profile_file.as_ref()));
     } else {
         skipped.push("Kiln could not check the installed runtime.".into());
@@ -995,8 +995,14 @@ fn engine_word(engine: crate::engines::Engine) -> String {
 }
 
 /// The engine's plugin stood aside at the last start (its `kiln/state/<plugin>.json`).
+/// Stepping aside for a qualifying native host (`hostedBy` in `greeneye.json`) is not an own-loader stand-aside.
 fn stood_aside_last_start(game: &Path, kinds: &[ModKind]) -> bool {
-    crate::engine_mods::status(game).iter().filter(|s| kinds.contains(&s.kind)).any(|s| s.state.as_ref().is_some_and(crate::report::stood_aside))
+    crate::engine_mods::status(game).iter().filter(|s| kinds.contains(&s.kind)).any(|s| {
+        s.state.as_ref().is_some_and(|st| {
+            crate::report::stood_aside(st)
+                && !(s.kind == ModKind::Greeneye && crate::native_hosts::state_host(st).is_some())
+        })
+    })
 }
 
 fn loader_plans(input: &ScanInput<'_>, profile: Option<&crate::profile::ProfileFile>) -> Vec<LoaderPlan> {
@@ -1065,7 +1071,7 @@ fn loader_plans_with_found(
             p.chain_hash = crate::hash::sha256_hex(bytes);
         }
         (!p.files.is_empty() || !p.chain.is_empty())
-            && loader_counts(game, &view, p.engine, &p.kinds, &sf_dropins)
+            && loader_counts(game, profile, &view, p.engine, &p.kinds, &sf_dropins)
             && (windows || stood_aside_last_start(game, &p.kinds))
     });
     if plans.is_empty() {
@@ -1133,11 +1139,16 @@ fn interpreter_hosts_sf_dropins(_game: &Path) -> bool {
 
 fn loader_counts(
     game: &Path,
+    profile: &crate::profile::ProfileFile,
     view: &crate::own_loaders::ProfileView,
     engine: crate::engines::Engine,
     kinds: &[ModKind],
     sf_dropins: &std::cell::OnceCell<bool>,
 ) -> bool {
+    // a native mod of the profile hosts Greeneye mods: Kiln loads none of them, so their loader takes nothing from Kiln
+    if engine == crate::engines::Engine::Greeneye && crate::native_hosts::host_for_profile_file(profile, game, "greeneye").is_some() {
+        return false;
+    }
     if kinds.iter().any(|k| view.enabled(*k).next().is_some()) {
         return true;
     }
@@ -1394,6 +1405,7 @@ pub fn switch_off_lines(text: &str, entries: &[String]) -> String {
 // ---------------------------------------------------------------- registered repairs (the launcher's own)
 
 fn check_kiln_files(
+    game: &Path,
     st: &InstallState,
     profile: Option<&crate::profile::ProfileFile>,
     inventory: Option<&crate::mixed_inventory::ComponentInventory>,
@@ -1404,8 +1416,13 @@ fn check_kiln_files(
     let foreign = proxy.is_some_and(|k| !matches!(k, crate::pe::ProxyKind::Kiln | crate::pe::ProxyKind::None));
     let missing = &st.missing_files;
     let changed: Vec<&String> = st.modified.iter().filter(|m| !missing.contains(m)).collect();
-    let affected = profile.into_iter().flat_map(|p| &p.mods.greeneye).filter(|m| m.enabled)
-        .map(|m| m.id.as_str()).take(12).collect::<Vec<_>>().join(", ");
+    let greeneye_hosted = profile.is_some_and(|p| crate::native_hosts::host_for_profile_file(p, game, "greeneye").is_some());
+    let affected = if greeneye_hosted {
+        String::new()
+    } else {
+        profile.into_iter().flat_map(|p| &p.mods.greeneye).filter(|m| m.enabled)
+            .map(|m| m.id.as_str()).take(12).collect::<Vec<_>>().join(", ")
+    };
     let support = st.greeneye.filter(|_| !affected.is_empty());
     if !foreign && missing.is_empty() && changed.is_empty() {
         let issue = support?;

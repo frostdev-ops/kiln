@@ -65,4 +65,8 @@ struct Summary {
 };
 Summary summary();
 
+// Answers KilnApi.engine_host: whether a qualifying native mod hosts `engine` this start (decided in discover(),
+// before plugins' on_ready). Strings written into `out` stay valid for the life of the process.
+KilnResult engine_host(std::string_view engine, KilnEngineHostInfo* out);
+
 }  // namespace kiln::native_mods

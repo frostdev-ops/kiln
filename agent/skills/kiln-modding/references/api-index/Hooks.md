@@ -49,7 +49,7 @@
 - `Id { get; } -> string` — Canonical Kiln function identifier.
 - `Modes { get; } -> GameFunctionModes` — Allowed entry hook and call modes.
 - `Side { get; } -> GameFunctionSide` — Process side on which this function exists.
-- `Stability { get; } -> GameFunctionStability` — Access and stability tier.
+- `Stability { get; } -> GameFunctionStability` — Informational stability tier (the 1.0 promise covers only `GameFunctionStability.Advanced`).
 - `StableId { get; } -> uint` — Permanent numeric id from `ids.lock.json`.
 - `Symbol { get; } -> string` — Backing sigdb symbol name.
 - `Thread { get; } -> GameFunctionThread` — Expected execution thread.
@@ -67,7 +67,7 @@
 - `OverrideCount { get; init; } -> int` — Active override subscribers.
 - `Resolved { get; init; } -> bool` — True when the function resolved on this build.
 - `Side { get; init; } -> GameFunctionSide` — Process side on which the function exists.
-- `Stability { get; init; } -> GameFunctionStability` — Access tier.
+- `Stability { get; init; } -> GameFunctionStability` — Informational stability tier (the 1.0 promise covers only `Advanced`).
 - `StableId { get; init; } -> uint` — Permanent ID from `ids.lock.json` for a built-in function.
 - `State { get; init; } -> GameFunctionState` — Current runtime state.
 - `SubscriberCount { get; init; } -> int` — Active hook registrations.
@@ -134,7 +134,7 @@ enum: Observe, Before, After, Override
 ## GameFunctionSide `0.2.64` — Process side on which a cataloged game function exists.
 enum: Server, Client, Both
 
-## GameFunctionStability `0.2.64` — Stability and access tier of a cataloged game function.
+## GameFunctionStability `0.2.64` — Informational stability tier of a cataloged game function.
 enum: Internal, Service, Advanced
 
 ## GameFunctionState `0.2.64` — Runtime resolution and hook state of a cataloged game function or tap.

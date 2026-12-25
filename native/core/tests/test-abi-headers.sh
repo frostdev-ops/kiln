@@ -51,6 +51,18 @@ fi
 "$cxx" -std=c++20 -x c++ -Wall -Wextra -Werror -fsyntax-only "${inc[@]}" -I"$here/../src" -include launch_internal.h /dev/null; n=$((n + 1))
 # ...and kiln.internal.owners (src/owners_internal.h, C++ only: Kiln-internal, like launch_internal.h)
 "$cxx" -std=c++20 -x c++ -Wall -Wextra -Werror -fsyntax-only "${inc[@]}" -I"$here/../src" -include owners_internal.h /dev/null; n=$((n + 1))
+# kiln_api.h: KilnApi.engine_host appended at 224 (232 bytes) and KilnEngineHostInfo (40 bytes), as C11 and C++20
+api_probe='#include <stddef.h>
+#include "kiln_api.h"
+#ifdef __cplusplus
+#define API_ASSERT static_assert
+#else
+#define API_ASSERT _Static_assert
+#endif
+API_ASSERT(sizeof(KilnEngineHostInfo) == 40 && offsetof(KilnEngineHostInfo, size) == 0 && offsetof(KilnEngineHostInfo, phase) == 4 && offsetof(KilnEngineHostInfo, id) == 8 && offsetof(KilnEngineHostInfo, name) == 24, "KilnEngineHostInfo layout");
+API_ASSERT(offsetof(KilnApi, run_idle) == 216 && offsetof(KilnApi, engine_host) == 224 && sizeof(KilnApi) == 232, "KilnApi engine_host appended at 224");'
+printf '%s\n' "$api_probe" | "$cc" -std=c11 -Wall -Wextra -Werror -fsyntax-only "${inc[@]}" -x c -; n=$((n + 1))
+printf '%s\n' "$api_probe" | "$cxx" -std=c++20 -Wall -Wextra -Werror -fsyntax-only "${inc[@]}" -x c++ -; n=$((n + 1))
 # kiln.hooks: the appended members' offsets and the table's size, as C11 and C++20
 "$cc" -std=c11 -Wall -Wextra -Werror -fsyntax-only "${inc[@]}" -include services/kiln_hooks.h -x c /dev/null; n=$((n + 1))
 "$cxx" -std=c++20 -Wall -Wextra -Werror -fsyntax-only "${inc[@]}" -include services/kiln_hooks.h -x c++ /dev/null; n=$((n + 1))

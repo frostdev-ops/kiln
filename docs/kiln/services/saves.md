@@ -670,7 +670,8 @@ recover against the server's own items without marking the personal ledger.
 - **Using.** While the row is unavailable, `Get`, `TryGet`, `Has`, `Set` and `Remove` of a Carried key throw
   `KilnUnavailableException("saves.instance_data.carried")` with its text (while the world's data is not open, every
   InstanceData call throws for `saves.instance_data`, as before). On an item in the inventory of a player
-  whose visit is still being decided (the copy is on its way, up to 15 seconds after the join), they throw the same
+  whose visit is still being decided (the copy is on its way, up to 15 seconds after the join; after that the values here
+  can be used, and a late copy can still replace them while nothing has changed them), they throw the same
   with a retry reason. `All` also waits for affected values, and live sync skips them until the decision.
   A player inventory needs a stable character key. On other holders and after the visit decision, a Carried value
   works as a World value does and stays on this world's save too.
@@ -762,13 +763,15 @@ replaces it at the next visit.
 **Delivery** (`kiln:carried-items` v1, the world and the player's Kiln over kiln.net):
 1. At the join, the world sends a hello: the character, the visit's token, the format, its message limit and whether
    it takes carried data (the server's `importProgress` setting). It asks again every 3 seconds during the 15-second
-   window until the answer is here: a message can get lost behind the traffic of a join.
+   window until the answer is here: a message can get lost behind the traffic of a join. After the window it asks every
+   30 seconds, at most 10 times ("A late answer" below).
 2. The player's Kiln answers with its copy (`kiln/data/characters/items/<character>.json`), no copy (none yet:
    never an empty one), or why it keeps it back (another format, the world takes none, over the message limit, a newer
    schema). It never sends values to a world that takes none. Kiln hands the file read and validation to the
    save writer. A later tick replies only to the connection and visit that asked. The hello of another visit supersedes a
    pending reply; the same visit's hello again is answered again without turning updates off (once while a read is
-   already waiting, and ignored once the world has answered). A failed or withheld offer leaves updates disabled.
+   already waiting, and ignored once the world has answered, unless the hello says that it was sent after the window).
+   A failed or withheld offer leaves updates disabled.
 3. The world decides when its join pass matched the character and, where the visit has a progress offer to decide
    (imports on, the player's Kiln speaks the character channel), once that was decided. A visit is
    [character data](character-data.md)'s session of the player (one rule for a remote player and a hosted world's own),
@@ -777,14 +780,27 @@ replaces it at the next visit.
    reload does not reopen it; the next visit decides again). A late progress offer newer than the world's copy takes
    nothing in and asks no mod, so with a handler it counts as none. Only an offer of the visit's own peer, character and token
    counts, once; one that does not read is refused whole and kept. The window is player storage's (`StorageOfferWindow`,
-   15 seconds from the join): no answer in it decides "no copy", a progress offer that never comes in it takes
-   nothing, and nothing is taken or sent that visit. A client's copy is never proof of anything on the server: it is
+   15 seconds from the join): without an answer in it, or without the progress offer, nothing is taken or sent for now,
+   and the values on the items here can be used. A client's copy is never proof of anything on the server: it is
    checked against this world's own ledger, the join's pairs and the live items.
+   **A late answer** (a slow game, a lost message) is judged by the same rules as one in time, for the whole visit:
+   - While nothing here has changed the character's carried values since this world's last snapshot, the copy is taken when it
+     comes, with both import events. So the values on a player's items can appear up to about five minutes after the join: a
+     mod that keeps its own copy of one reads it again at `CarriedItemsImportedEvent`.
+   - When something here has changed them, both sides are kept: the copy as a kept offer here, and the player's own.
+   - This world's own snapshot, or no copy at all, lets the visit take part from then on.
+   - When the player's progress came late too and a mod has a `CharacterImportingEvent` handler, nothing is taken in this
+     visit, since that mod was not asked. The next join decides.
+
+   Until then a save makes no new snapshot of a character whose values are still the last snapshot's (or that carries
+   nothing here): the player's copy would not descend from it. So a visit that never answered leaves nothing behind that
+   stands in the way at the next join.
 4. `CarriedItemsImportingEvent` (cancelable, server side; `Values` lists every value that would go on an item now, each a
    `CarriedItemValue`: `Item`, `Mod`, `Key`, `Json`, a never-null `DisplayName`; `Reason` says why) comes
    before anything is applied: a mod that cancels it refuses the whole offer, which is kept here, and the player's copy
    stays as it is. `CarriedItemsImportedEvent` lists what was applied and how many values were kept.
-   Each listener sees the same read-only list of values.
+   Each listener sees the same read-only list of values. The visit is still being decided while `CarriedItemsImportingEvent`
+   runs, for a late copy too: a Carried value of the player's items can't be read or written then (the same retry reason).
 5. The world tells the player its verdict, and while the visit takes part sends every published snapshot as an
    update. The player's Kiln hands it to Kiln.Saves' writer, off the tick: the writer reads it and checks it (character,
    visit, id), and writes it atomically through to the disk the way character data's file is written (the copy before
@@ -802,9 +818,10 @@ replaces it at the next visit.
 
 A visit takes part only when this world's lineage replaces the player's copy: the copy was taken, was the same, was
 older, was missing, or was made on another character save. A conflicting lineage, a mod's veto, imports off, a copy
-kept back, a client without the channel (no Kiln, or one before 1.0.0: it is sent nothing) or no answer leaves the
+kept back, a client without the channel (no Kiln, or one before 1.0.0: it is sent nothing) or no answer at all leaves the
 player's copy untouched. A hosted world's own player uses the same writer without the channel. The visit
-stays pending during its read. A late read cannot reopen a decided visit. If the writer falls back to inline
+stays pending during its read, for the window at most. A read that ends after it is dropped, and the copy is read again as a
+remote player is asked again. If the writer falls back to inline
 operation, the calling thread also pays the file and validation cost.
 
 A message is never larger than kiln.net carries on the channel: the smaller of the world's and the player's limit

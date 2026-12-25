@@ -389,7 +389,7 @@ def _extra_change(k, a, b, old):
 
 def field_change(old, new):
     """(additive, breaking) between two recorded contracts of one field (format 2): format 1's rules (rg.contract_change),
-    a side that widens to both, and the extras: holds grow, a field without holds may take them (and their cadence),
+    a side that widens to both, a signature put right with a function's first modes, and the extras: holds grow, a field without holds may take them (and their cadence),
     replicates none -> game/kiln, transactional appears, taps' capabilities append; any other extra change is breaking."""
     function = old.get("kind") == "function" or new.get("kind") == "function"
     base = rg.FUNCTION_CONTRACT_KEYS if function else rg.CONTRACT_KEYS
@@ -415,6 +415,9 @@ def field_change(old, new):
     for k in (FUNCTION_EXTRAS if function else FIELD_EXTRAS + tuple(x for x in DECLARED_EXTRAS if x not in FIELD_EXTRAS)):
         x, y = old.get(k), new.get(k)
         if x == y and (k in old) == (k in new):
+            continue
+        if function and k in rg.FUNCTION_FIRST_MODES_KEYS and rg.first_modes(old, new):
+            add.append(f"{k} {x!r} -> {y!r} (with its first modes)")
             continue
         a, b = _extra_change(k, x, y, old)
         if a:

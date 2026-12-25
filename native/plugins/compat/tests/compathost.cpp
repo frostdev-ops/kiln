@@ -27,6 +27,7 @@
 #include <vector>
 
 #include "kiln_api.h"
+#include "kiln_native.h"
 #include "services/kiln_hooks.h"
 #include "services/kiln_profile.h"
 #include "../../flame/include/kiln_flame.h"
@@ -236,6 +237,25 @@ KilnResult KILN_CALL f_post_world(KilnOwner, uint32_t, KilnTaskFn, void*) { retu
 KilnResult KILN_CALL f_subscribe_world(KilnOwner, KilnWorldEventFn, void*, KilnHandle* out) { if (out) *out = 1; return KILN_OK; }
 KilnResult KILN_CALL f_session(KilnSessionInfo*) { return KILN_ERR_UNAVAILABLE; }
 
+struct EngineHostStub {
+    std::string id;
+    std::string name;
+    uint32_t phase = KILN_NATIVE_PHASE_BOOT;
+};
+std::map<std::string, EngineHostStub> g_engine_hosts;
+
+KilnResult KILN_CALL f_engine_host(KilnStr engine, KilnEngineHostInfo* out) {
+    if (out && out->size < sizeof(KilnEngineHostInfo)) return KILN_ERR_INVALID_ARGUMENT;
+    auto it = g_engine_hosts.find(sv(engine));
+    if (it == g_engine_hosts.end()) return KILN_ERR_NOT_FOUND;
+    if (out) {
+        out->phase = it->second.phase;
+        out->id = ks(it->second.id);
+        out->name = ks(it->second.name);
+    }
+    return KILN_OK;
+}
+
 // ---- kiln.internal.original-code stand-in (kiln-core: compat.cpp, from compat-rules.json and the profile) ----
 std::string g_original_mod;  // --original-code: the Shroudtopia mod ids a rule names, comma-separated
 const std::string kOriginalRule = "test-original-code";
@@ -400,11 +420,11 @@ KilnHooksApi make_hooks() {
 }
 const KilnHooksApi kHooks = make_hooks();
 
-const KilnApi kApi = {sizeof(KilnApi), KILN_ABI_VERSION, &f_version, &f_log, &f_build_info, &f_feature, &f_path,
-                      &f_owner_create, &f_owner_revoke, &f_subscribe_tick, &f_unsubscribe, &f_post, &f_on_tick_thread,
-                      &f_tick_info, &f_subscribe_log, &f_symbol, &f_constant, &f_service, &f_register_service,
-                      &f_server_world, &f_singleton, &f_side, &f_world, &f_on_world_thread, &f_subscribe_world_tick,
-                      &f_post_world, &f_subscribe_world, &f_session};
+KilnApi g_api = {sizeof(KilnApi), KILN_ABI_VERSION, &f_version, &f_log, &f_build_info, &f_feature, &f_path,
+                 &f_owner_create, &f_owner_revoke, &f_subscribe_tick, &f_unsubscribe, &f_post, &f_on_tick_thread,
+                 &f_tick_info, &f_subscribe_log, &f_symbol, &f_constant, &f_service, &f_register_service,
+                 &f_server_world, &f_singleton, &f_side, &f_world, &f_on_world_thread, &f_subscribe_world_tick,
+                 &f_post_world, &f_subscribe_world, &f_session, nullptr, &f_engine_host};
 
 // ---- kiln.profile (from kiln/profile.json; kiln/no-mods selects NO_MODS) ----
 uint32_t KILN_CALL p_mode() { return g_profile_mode; }
@@ -473,7 +493,7 @@ void shared_checks() {
     const fs::path file = root / L"export-probe.dll";
     KilnServiceHeader short_table{sizeof(KilnServiceHeader), 1};
     g_services["short.service"] = &short_table;
-    kcompat::Host host{&kApi, 1, "compat"};
+    kcompat::Host host{&g_api, 1, "compat"};
     check("short_service_refused", host.service<KilnProfileApi>("short.service", 1) == nullptr);
     g_services.erase("short.service");
     KilnProfileApi v1_profile = kProfile;
@@ -572,9 +592,11 @@ int wmain(int argc, wchar_t** argv) {
     bool prehook = false;
     std::wstring load_later;
     std::wstring copy_src, copy_dst;
+    std::wstring after_ready_rel, after_ready_src;
     HANDLE claim = nullptr;
     HMODULE created = nullptr;  // --load-create
     bool st_scenario = false;   // --native / --original-code
+    bool old_api_size = false;
     std::memcpy(st_text_expected, reinterpret_cast<const void*>(&st_text_target), sizeof st_text_expected);
     for (int i = 3; i < argc; ++i) {
         if (!wcscmp(argv[i], L"--claim-greeneye")) {
@@ -582,6 +604,24 @@ int wmain(int argc, wchar_t** argv) {
             swprintf_s(name, L"Local\\Greeneye-Loader-%lu", GetCurrentProcessId());
             claim = CreateMutexW(nullptr, FALSE, name);
             line("[host] holding Greeneye Loader's claim");
+        } else if (!wcscmp(argv[i], L"--engine-host") && i + 1 < argc) {
+            // --engine-host greeneye=id[:name]
+            const std::string spec = u8(argv[++i]);
+            const size_t eq = spec.find('=');
+            if (eq != std::string::npos && eq > 0) {
+                const std::string eng = spec.substr(0, eq);
+                const std::string rest = spec.substr(eq + 1);
+                const size_t colon = rest.find(':');
+                EngineHostStub stub;
+                stub.id = colon == std::string::npos ? rest : rest.substr(0, colon);
+                stub.name = colon == std::string::npos ? stub.id : rest.substr(colon + 1);
+                g_engine_hosts[eng] = std::move(stub);
+            }
+        } else if (!wcscmp(argv[i], L"--old-api-size")) {
+            old_api_size = true;
+        } else if (!wcscmp(argv[i], L"--after-ready-copy") && i + 2 < argc) {
+            after_ready_src = g_game + L"\\" + argv[++i];
+            after_ready_rel = g_game + L"\\" + argv[++i];
         } else if (!wcscmp(argv[i], L"--prehook")) {
             prehook = true;
         } else if (!wcscmp(argv[i], L"--hooks-full")) {
@@ -642,14 +682,29 @@ int wmain(int argc, wchar_t** argv) {
         line("[host] RESULT plugin_load=FAILED error " + std::to_string(GetLastError()));
         return 1;
     }
+    if (old_api_size) g_api.size = offsetof(KilnApi, engine_host);
     auto main_fn = reinterpret_cast<KilnPluginMainFn>(GetProcAddress(h, KILN_PLUGIN_MAIN));
     KilnPluginInfo info{};
     info.size = sizeof info;
-    const KilnResult rc = main_fn ? main_fn(&kApi, 1, &info) : KILN_ERR_NOT_FOUND;
+    const KilnResult rc = main_fn ? main_fn(&g_api, 1, &info) : KILN_ERR_NOT_FOUND;
     line("[host] RESULT plugin_main=" + std::to_string(rc) + " id=" + sv(info.id) + " version=" + sv(info.version));
     if (rc != KILN_OK) return 1;
     if (info.on_ready) info.on_ready(info.user);
     line("[host] on_ready returned");
+    if (!claim) {
+        wchar_t cname[96];
+        swprintf_s(cname, L"Local\\Greeneye-Loader-%lu", GetCurrentProcessId());
+        HANDLE probe = CreateMutexW(nullptr, FALSE, cname);
+        const bool free_claim = probe && GetLastError() != ERROR_ALREADY_EXISTS;
+        if (probe) CloseHandle(probe);
+        line(std::string("[host] RESULT greeneye_claim_free=") + (free_claim ? "yes" : "no"));
+    }
+    line(std::string("[host] RESULT greeneye_bridge_export=") +
+         (GetProcAddress(h, "kiln_greeneye_bridge") ? "yes" : "no"));
+    if (!after_ready_src.empty() && !after_ready_rel.empty()) {
+        const bool ok = CopyFileW(after_ready_src.c_str(), after_ready_rel.c_str(), FALSE) != 0;
+        line(std::string("[host] RESULT after_ready_copy=") + (ok ? "ok" : "FAILED"));
+    }
 
     const DWORD t0 = GetTickCount();
     bool copied = false, freed = false, late_loaded = false;

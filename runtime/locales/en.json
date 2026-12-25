@@ -687,6 +687,9 @@
       "shroudtopia_aside": "Also seen by Shroudtopia, which stood aside.",
       "aside": "Stepped aside: another {engine} loader runs these mods.",
       "aside_why": "Stepped aside: another {engine} loader runs these mods ({reason}).",
+      "hosted_by": "Hosted by {host}.",
+      "aside_host": "Stepped aside: {host} hosts the Greeneye mods.",
+      "host_failed": "{host} was to host the Greeneye mods and failed.",
       "emf_idle": "EMF went idle on this game build: {reason}",
       "eml_patched": {
         "one": "Game data patched before the game started ({count} change).",

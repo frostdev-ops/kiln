@@ -1852,7 +1852,7 @@
       "writes": [
         {
           "what": "invokes cataloged game functions via SEH frame dispatch and allows subscribers to modify call arguments, return values, or tap registers within declared write_mask",
-          "at": "native/core/src/services/game_functions_service.cpp:311-322"
+          "at": "native/core/src/services/game_functions_service.cpp:326-337"
         }
       ],
       "api": [
@@ -1861,10 +1861,10 @@
         "Kiln.GameFunctionTapDescriptor"
       ],
       "evidence": [
-        "native/core/abi/services/kiln_gate_functions.h:78",
+        "native/core/abi/services/kiln_gate_functions.h:129",
         "native/core/src/services/game_functions_service.cpp:200-258",
-        "native/core/src/services/game_functions_service.cpp:565-597",
-        "native/core/src/services/game_functions_service.cpp:667"
+        "native/core/src/services/game_functions_service.cpp:595-627",
+        "native/core/src/services/game_functions_service.cpp:701"
       ],
       "confidence": "checked",
       "note": "canonical single-hook multiplexer and SEH call gateway for cataloged game functions (schema/registry/gameFunctions.json); each function and tap checks its own sigdb symbol and capability row before resolving or subscribing"
@@ -1989,8 +1989,8 @@
         "native/core/src/services/client.cpp:543-554",
         "native/core/src/services/client_aim.cpp:66-82",
         "native/core/src/services/client_game_input_service.cpp:267-313",
-        "native/core/src/api.cpp:314-317",
-        "native/core/src/api.cpp:368-372"
+        "native/core/src/api.cpp:315-318",
+        "native/core/src/api.cpp:369-373"
       ],
       "confidence": "guess",
       "note": "Private table for kiln.camera (camera.local_aim), available only through the services' view. The name is reserved and has no public capability row. Binding needs the shared input observation, the message copy site and step register, and render.camera's input layout. Matching bytes at the copy point confirm a generation. No game client has shown the server's Player.Aim follow a carried pose"
@@ -2170,7 +2170,7 @@
       "evidence": [
         "native/core/src/tasks_host.h:37-61",
         "native/core/src/services/tasks.cpp:236-264",
-        "native/core/src/api.cpp:406"
+        "native/core/src/api.cpp:407"
       ],
       "confidence": "checked",
       "note": "the managed host's lease/hop table over the same pool (tick hops, menu frame); no game memory of its own"
@@ -2203,8 +2203,8 @@
       "evidence": [
         "native/core/src/tickstats_internal.h:18-24",
         "native/core/src/tickstats_internal.h:68",
-        "native/core/src/api.cpp:308",
-        "native/core/src/api.cpp:499",
+        "native/core/src/api.cpp:309",
+        "native/core/src/api.cpp:500",
         "native/core/src/tick.cpp:396-401"
       ],
       "confidence": "checked",
@@ -2809,7 +2809,7 @@
       "evidence": [
         "native/core/src/worldinfo.cpp:20-32",
         "native/core/src/worldinfo.cpp:54-60",
-        "native/core/abi/kiln_api.h:204-208"
+        "native/core/abi/kiln_api.h:213-217"
       ],
       "confidence": "checked",
       "note": "the core's singleton map lookup: guarded reads only. The pointer goes to the raw tier (KilnApi.singleton) and binders that may write into a singleton; those writes are their rows. kiln.content hooks RegisterSingleton by symbol without asking this row (its own row)"

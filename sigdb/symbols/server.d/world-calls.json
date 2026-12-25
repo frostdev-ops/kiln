@@ -170,6 +170,78 @@
           "pattern": "E8 {players/WriteMotion:rel32} 80 78 59 01 0F 85 ?? ?? ?? ?? 48 8B 55 E8"
         }
       ]
+    },
+    "players/TravelRefusal": {
+      "comment": "Writes why a player can't fast travel now into maskOut (u8 bits: 1 in the Shroud, 2 falling, 4 under water) and returns maskOut. The player system calls it on both sides, on job threads; the client's map calls it on the main thread. State bit 14 lets the player travel, bit 0x20 is falling, bit 0x2c is under water.",
+      "find": [
+        {
+          "pattern": "C6 01 00 49 0F BA E0 0E 72 ?? 32 C0 84 D2 74"
+        }
+      ]
+    },
+    "world/ShroudClear": {
+      "comment": "Whether a Shroud sample at a place counts as clear. The build cursor asks it for its zone test, its only caller. sample: the reference value (f32) at 0, sixteen values from 4 on, the margin at 0x44.",
+      "find": [
+        {
+          "pattern": "F3 0F 10 09 B8 01 00 00 00 F3 0F 5C 49 44 66 90"
+        }
+      ]
+    },
+    "players/JumpStep": {
+      "comment": "One step of jumping and falling for a character; motion is its DynamicLocomotion (jump count, last jump time). rcx is the 12-byte result {u8 code, u32 at 4, u8 at 8}, which it returns. a, b and c are not known.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 48 8B 82 B0 00 00 00"
+        }
+      ]
+    },
+    "players/TerminalFallSpeed": {
+      "comment": "The speed a fall ends at (20 metres a second). Observe only.",
+      "find": [
+        {
+          "pattern": "48 83 EC 28 E8 ?? ?? ?? ?? 84 C0 74 ?? F3 0F 10 05"
+        }
+      ]
+    },
+    "players/ButtonHeld": {
+      "comment": "Whether a button's bit is set in the input's u64 mask at 8 and not in the one at 0 (32 jump, 37 glide): it changed in this step, it is not held. Observe only. Many of its 68 callers go through a jump to it, at 0x480070 (server 0x2156d0). Which of the two masks is the newer one is not measured.",
+      "find": [
+        {
+          "pattern": "4C 8B C1 B8 01 00 00 00 0F B6 CA 48 D3 E0 49 85 40 08"
+        }
+      ]
+    },
+    "abilities/AbilityTest": {
+      "comment": "Whether an actor can use an ability now (9 = updraft). Observe only. It tests the ability's bit in the masks at actor+0xbc8 and actor+0xc00; the abilities 7, 10 and 14 need both.",
+      "find": [
+        {
+          "pattern": "F6 81 B1 01 00 00 01 4C 8B C1 74 ?? 80 FA 0E 77"
+        }
+      ]
+    },
+    "abilities/StartSequence": {
+      "comment": "Starts an action sequence of an actor, by the player's action system. Observe only. Seven arguments: the 24-byte result (returned), the sequence state it fills, {u32, u64 start time}, the sequence, then on the stack a u16, a u8 and a pointer to 20 bytes it copies into the state.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 48 89 7C 24 20 41 56 48 83 EC 40 48 8B EA 49 8B F8 4C 8B F1 33 D2 41 B8 70 01 00 00 41 8B D9 48 8D 4D 08 E8 ?? ?? ?? ?? 8B 07 48 8B 8C 24 80 00 00 00 48 8B 74 24 60 89 44 24 30 48 8B 47 08 0F 10 01 48 8B 7C 24 68 48 89 44 24 28 0F B6 85 78 01 00 00 88 44 24 34 0F B7 44 24 70 F2 0F 10 4C 24 30 66 89 45 20 0F B6 44 24 78 88 45 22 8B 41 10 89 5C 24 20"
+        }
+      ]
+    },
+    "world/CollectEvents": {
+      "comment": "Collects the events of one type for a system into a list. Observe only. It returns nothing; r9b is a flag it passes on, the stack argument a context it passes on.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 18 48 89 6C 24 20 56 48 83 EC 50 F6 82 B1 01 00 00 01"
+        }
+      ]
+    },
+    "core/TaskSystemCreate": {
+      "comment": "Makes the pool of task queues; how many is a u32 at 0x20 of the description (32). Runs once, when the game starts. One caller on each exe, on the way up from the start of the game; the code does not tell its thread.",
+      "find": [
+        {
+          "pattern": "40 55 53 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 C8 FB FF FF"
+        }
+      ]
     }
   },
   "constants": {},

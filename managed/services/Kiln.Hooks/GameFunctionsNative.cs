@@ -371,7 +371,7 @@ internal static unsafe class GameFunctionsNative
         ErrFaulted => "faulted during native invocation",
         ErrModeDenied => "mode denied by function declaration",
         ErrWrongSide => "function is not available on this process side",
-        ErrStabilityDenied => "stability denied (only advanced functions can be hooked by mods)",
+        ErrStabilityDenied => "stability denied (only the community projection enforces stability)",
         ErrUseSlowCall => "use slow call path",
         ErrIncompatibleSignature => "function signature is not supported for native call or subscription",
         _ => $"error {rc}",

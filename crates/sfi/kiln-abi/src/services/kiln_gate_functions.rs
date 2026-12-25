@@ -208,4 +208,5 @@ pub struct KilnGateFunctionsApi {
     pub tap_address: Option<unsafe extern "C" fn(u32, u32) -> usize>,
     pub prepare_call: Option<unsafe extern "C" fn(KilnOwner, u32, i32, u32, *mut usize) -> KilnResult>,
     pub note_call_fault: Option<unsafe extern "C" fn(u32, usize, u32)>,
+    pub wrap: Option<unsafe extern "C" fn(KilnOwner, u32, *const KilnHookOrder, *mut core::ffi::c_void, *mut *mut core::ffi::c_void, *mut KilnHandle) -> KilnResult>,
 }

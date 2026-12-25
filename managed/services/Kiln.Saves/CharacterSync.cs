@@ -262,6 +262,11 @@ internal static class CharacterSync
         return peer is { State: NetPeerState.Ready } && !peer.HasChannel(ChannelName) ? Progress.Open : Progress.Waiting;
     }
 
+    /// <summary>The progress offer came late and is not taken, and a mod that may refuse the visit's import was not asked: no
+    /// answer comes in this visit any more.</summary>
+    internal static bool ProgressUnasked(EntityId player, CharacterKey character) =>
+        ProgressGate(player, character, out _) == Progress.Waiting && Sessions[player.Value].KeptRevision is not null;
+
     /// <summary>The player's own copy of their character may still be on its way (ItemCosts.Give waits for it).</summary>
     internal static bool Awaited(EntityId player)
     {
@@ -470,7 +475,10 @@ internal static class CharacterSync
     {
         s.LastSent = revision;
         if (changes.GetValueOrDefault(PlayerStorageStore.Mod)?.GetValueOrDefault(PlayerStorageStore.Key) is { } storage)
+        {
             CharacterStore.SetStorageSent(s.Key, PlayerStorageDocument.PairId(storage));
+            if (s.Local) SavesRuntime.Store.Storage.Arrived(s.Key, storage.GetRawText());
+        }
         if (s.Local) s.Confirmed = revision;  // written here, no acknowledgement comes
         else if (!s.Waiting.Contains(revision))
         {
@@ -942,7 +950,11 @@ internal static class CharacterSync
         {
             if (m.Revision == s.LastSent) s.Confirmed = m.Revision;
             // (a kept number: every update has it, so an ack says nothing about which one; what differs from the offer goes again)
-            if (s.KeptRevision is null && s.Sent is not null && m.Revision == s.SentRevision) s.Acked = s.Sent;
+            if (s.KeptRevision is null && s.Sent is not null && m.Revision == s.SentRevision)
+            {
+                s.Acked = s.Sent;
+                SavesRuntime.Store.Storage.Arrived(s.Key, s.Sent.GetValueOrDefault((PlayerStorageStore.Mod, PlayerStorageStore.Key)));
+            }
             if (s.Waiting.Remove(m.Revision) || m.Revision == s.LastSent) return;
         }
         // Not this session's: a closed visit's, matched by character, connection and revision, each exactly. Said once, and

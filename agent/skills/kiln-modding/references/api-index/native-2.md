@@ -320,7 +320,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_gate_actions.h `KilnGateActionsApi.records_json` @32 `0.2.33` — the action records: {"actions": [{"action", "who", "calls", "noted", "refused", "pending", "lastStep"...
 
 ## services/kiln_gate_functions.h — service `kiln.gate.functions`
-### KilnGateFunctionsApi — 208 bytes
+### KilnGateFunctionsApi — 216 bytes
 - kiln_gate_functions.h `KilnGateFunctionsApi.find` @8 `0.2.55` — Lookup and enumeration (any thread).
 - kiln_gate_functions.h `KilnGateFunctionsApi.find_by_symbol` @16 `0.2.55`
 - kiln_gate_functions.h `KilnGateFunctionsApi.info` @24 `0.2.55`
@@ -346,6 +346,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_gate_functions.h `KilnGateFunctionsApi.tap_address` @184 `0.2.55`
 - kiln_gate_functions.h `KilnGateFunctionsApi.prepare_call` @192 `0.2.55`
 - kiln_gate_functions.h `KilnGateFunctionsApi.note_call_fault` @200 `0.2.55`
+- kiln_gate_functions.h `KilnGateFunctionsApi.wrap` @208 `1.0.0` — A chained wrapper on a cataloged function (v1 tail append; check header.size >= offsetof(wrap) +...
 
 ## services/kiln_gemcraft.h — service `kiln.gemcraft`
 ### KilnGemcraftApi — 120 bytes

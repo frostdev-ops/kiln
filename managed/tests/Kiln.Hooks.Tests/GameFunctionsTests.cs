@@ -519,9 +519,6 @@ internal static unsafe class FakeGameFunctions
             if (ForceUncheckedFor > 0) { ForceUncheckedFor--; return HooksNative.Unchecked; }
             var entry = Funcs.FirstOrDefault(f => f.StableId == desc->FuncId);
             if (entry is null) return GameFunctionsNative.NotFound;
-            if ((desc->Flags & GameFunctionsNative.SubAdvancedMod) != 0 &&
-                entry.Stability != (uint)GameFunctionStability.Advanced)
-                return GameFunctionsNative.ErrStabilityDenied;
             var reqMode = desc->Phase switch
             {
                 (uint)GameFunctionPhase.Observe => (uint)GameFunctionModes.Observe,
@@ -566,9 +563,6 @@ internal static unsafe class FakeGameFunctions
             if (ForceUncheckedFor > 0) { ForceUncheckedFor--; return HooksNative.Unchecked; }
             var entry = Funcs.FirstOrDefault(f => f.StableId == desc->FuncId);
             if (entry is null || desc->TapIndex >= (uint)entry.Taps.Count) return GameFunctionsNative.NotFound;
-            if ((desc->Flags & GameFunctionsNative.SubAdvancedMod) != 0 &&
-                entry.Stability != (uint)GameFunctionStability.Advanced)
-                return GameFunctionsNative.ErrStabilityDenied;
             var tap = entry.Taps[(int)desc->TapIndex];
             if (desc->Mode == (uint)GameFunctionTapMode.Modify && tap.Mode != (uint)GameFunctionTapMode.Modify)
                 return GameFunctionsNative.ErrModeDenied;
@@ -956,15 +950,25 @@ public sealed unsafe class GameFunctionsTests : IDisposable
     }
 
     [Fact]
-    public void StabilityEnforcementRefusesInternalAndServiceAndPostsHookRefusedEvent()
+    public void ModsCanHookInternalAndServiceFunctionsWhileModesStillEnforceRefusals()
     {
-        FakeGameFunctions.Add(new FakeGameFunctions.FuncEntry
+        var intFn = FakeGameFunctions.Add(new FakeGameFunctions.FuncEntry
         {
             StableId = 0x001A0010,
             Id = "engine.internalTick",
             Symbol = "engine/InternalTick",
             DisplayName = "Internal Tick",
             Stability = (uint)GameFunctionStability.Internal,
+            Modes = (uint)(GameFunctionModes.Observe | GameFunctionModes.Before),
+        });
+        intFn.Taps.Add(new FakeGameFunctions.TapEntry
+        {
+            Index = 0,
+            Name = "inner",
+            Symbol = "engine/InternalTap",
+            Mode = (uint)GameFunctionTapMode.Observe,
+            ReadMask = 1UL << 16,
+            WriteMask = 0UL,
         });
         FakeGameFunctions.Add(new FakeGameFunctions.FuncEntry
         {
@@ -973,6 +977,7 @@ public sealed unsafe class GameFunctionsTests : IDisposable
             Symbol = "ui/ServiceFrame",
             DisplayName = "Service Frame",
             Stability = (uint)GameFunctionStability.Service,
+            Modes = (uint)(GameFunctionModes.Observe | GameFunctionModes.Before),
         });
 
         var mod = MakeMod("gf-stability");
@@ -981,19 +986,30 @@ public sealed unsafe class GameFunctionsTests : IDisposable
         try
         {
             var rInt = TestMods.As(mod, () => GameFunctions.Observe("engine.internalTick", (ref GameFunctionCall _) => { }));
-            Assert.False(rInt.Ok);
-            Assert.Null(rInt.Handle);
-            Assert.Contains("stability denied", rInt.Reason, StringComparison.OrdinalIgnoreCase);
+            Assert.True(rInt.Ok, rInt.Reason);
+            Assert.NotNull(rInt.Handle);
+            Assert.NotEqual(0u, FakeGameFunctions.LastSubscribeFlags & GameFunctionsNative.SubAdvancedMod);
 
             var rSvc = TestMods.As(mod, () => GameFunctions.Before("ui.serviceFrame", (ref GameFunctionCall _) => { }));
-            Assert.False(rSvc.Ok);
-            Assert.Null(rSvc.Handle);
-            Assert.Contains("stability denied", rSvc.Reason, StringComparison.OrdinalIgnoreCase);
+            Assert.True(rSvc.Ok, rSvc.Reason);
+            Assert.NotNull(rSvc.Handle);
 
-            Assert.Equal(0, FakeGameFunctions.ActiveSubCount("engine.internalTick"));
-            Assert.Equal(0, FakeGameFunctions.ActiveSubCount("ui.serviceFrame"));
-            // Events are posted or enqueued depending on tick thread; ensure no crash and reason matches.
-            Assert.True(refusedEvents.Count == 0 || refusedEvents.All(e => e.Reason.Contains("stability denied", StringComparison.OrdinalIgnoreCase)));
+            var rTap = TestMods.As(mod, () => GameFunctions.TapObserve("engine.internalTick", "inner", (ref Registers _, nuint _) => { }));
+            Assert.True(rTap.Ok, rTap.Reason);
+
+            // Disallowed mode on a SERVICE entry is still refused and posts HookRefusedEvent.
+            var rMode = TestMods.As(mod, () => GameFunctions.Override("ui.serviceFrame", (ref GameFunctionCall _) => { }));
+            Assert.False(rMode.Ok);
+            Assert.Null(rMode.Handle);
+            Assert.Contains("mode denied", rMode.Reason, StringComparison.OrdinalIgnoreCase);
+
+            Assert.Equal(1, FakeGameFunctions.ActiveSubCount("engine.internalTick"));
+            Assert.Equal(1, FakeGameFunctions.ActiveSubCount("ui.serviceFrame"));
+            Assert.True(refusedEvents.Count == 0 || refusedEvents.All(e => e.Reason.Contains("mode denied", StringComparison.OrdinalIgnoreCase)));
+
+            rInt.Handle!.Remove();
+            rSvc.Handle!.Remove();
+            rTap.Handle!.Remove();
         }
         finally
         {

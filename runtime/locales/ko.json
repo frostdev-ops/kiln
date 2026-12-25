@@ -713,6 +713,9 @@
       "shroudtopia_aside": "Shroudtopia도 감지했지만 비켜섰습니다.",
       "aside": "비켜섬: 다른 {engine} 로더가 이 모드들을 실행합니다.",
       "aside_why": "비켜섬: 다른 {engine} 로더가 이 모드들을 실행합니다 ({reason}).",
+      "hosted_by": "{host}이(가) 실행합니다.",
+      "aside_host": "비켜섬: {host}이(가) Greeneye 모드를 실행합니다.",
+      "host_failed": "{host}이(가) Greeneye 모드를 실행하려 했으나 실패했습니다.",
       "emf_idle": "이 게임 빌드에서 EMF가 대기 상태가 되었습니다: {reason}",
       "eml_patched": {
         "other": "게임이 시작되기 전에 게임 데이터를 패치했습니다 (변경 {count}개)."

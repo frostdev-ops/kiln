@@ -678,7 +678,7 @@
       "evidence": [
         "native/core/abi/services/kiln_body_physics.h:59",
         "native/services/visuals/body_physics.cpp:606",
-        "native/core/src/api.cpp:452-462",
+        "native/core/src/api.cpp:453-463",
         "native/services/visuals/visuals.cpp:1550",
         "managed/services/Kiln.Visuals/Looks/BodyPhysicsNative.cs:10"
       ],
@@ -704,7 +704,7 @@
       "evidence": [
         "native/core/abi/services/kiln_creature_model.h:18",
         "native/services/visuals/creature_model.cpp:588",
-        "native/core/src/api.cpp:475",
+        "native/core/src/api.cpp:476",
         "native/services/visuals/visuals.cpp:1548",
         "managed/services/Kiln.Visuals/CreatureModelNative.cs:10"
       ],

@@ -31,10 +31,57 @@ Ultimate ASI Loader when Kiln is not installed: [modding/native-asi.md](modding/
   "enabled": true,                       // default switch; the player's state and the profile override it
   "kiln": ">=0.2.0-dev",                 // Kiln versions it works with
   "builds": [],                          // exe sha256s it was made for; others load with the note "untested build"
-  "gate": 1                              // (0.2.0-dev.32) built for the Gate: generation 1, see below
+  "gate": 1,                             // (0.2.0-dev.32) built for the Gate: generation 1, see below
+  "hosts": ["greeneye"]                  // (1.0) optional: engines this native mod hosts instead of Kiln's plugin
 }
 ```
 Unknown keys are kept and logged as a warning.
+
+`hosts` (since 1.0): a list of engine names (`^[a-z][a-z0-9-]{0,31}$`, unique) that this native mod hosts in place of
+Kiln's own compatibility plugin. Only `"greeneye"` has an effect in 1.0; any other name is kept with one plain note and
+no refusal. Example:
+```json
+{
+  "format": 1,
+  "id": "my-greeneye-host",
+  "name": "My Greeneye Host",
+  "version": "1.0.0",
+  "side": "client",
+  "dlls": ["my-greeneye-host.dll"],
+  "phase": "boot",
+  "init": "kiln_native_init",
+  "hosts": ["greeneye"]
+}
+```
+A `"hosts"` entry counts only when the mod will actually run on this side: enabled (profile, `<configDir>/native.json`,
+default and no `.disabled` file), right side, its DLLs and those of every mod it requires present on disk, `kiln`
+range satisfied, and not refused by `native.policy`, a compat `disable` rule, a missing requirement, an
+incompatibility or a load-order cycle. Kiln decides
+this right after discovery, before plugins' `on_ready`. If two qualifying mods declare the same engine, the first in
+load order hosts and the second gets a plain note naming the first.
+
+Plugins and native mods can query the chosen host through `KilnApi.engine_host` (appended to `KilnApi`, check
+`api->size >= offsetof(KilnApi, engine_host) + sizeof(api->engine_host)`):
+```c
+KilnEngineHostInfo host = { sizeof(KilnEngineHostInfo), 0, { NULL, 0 }, { NULL, 0 } };
+if (api->size >= offsetof(KilnApi, engine_host) + sizeof(api->engine_host) &&
+    api->engine_host &&
+    api->engine_host((KilnStr){ "greeneye", 8 }, &host) == KILN_OK) {
+    /* host.id, host.name (strings live for the process), host.phase */
+}
+```
+When a qualifying native mod hosts `"greeneye"`, `kiln-greeneye` steps aside before taking the process-wide Greeneye
+loader claim, starts no mods, does not hot-reload, keeps `kiln_greeneye_bridge` reachable, and writes an early
+`kiln/state/greeneye.json` marking each enabled mod stepped aside for the host (without overwriting it at exit). The
+host mod then writes its own format-1 `kiln/state/greeneye.json`, with its own `"plugin"` id and with `"pid"` and
+`"updatedUnixMs"` (Unix time in ms), so that no later start takes the file for its own. If the host mod itself fails to
+load or initialize after `kiln-greeneye` stepped aside (phase `boot` or later), Greeneye mods do not run in that start:
+Kiln logs `greeneye: <mod> was to host them and failed: <why>` and writes that failure into `kiln/state/greeneye.json`
+(`"hostFailed": true`). A host of phase `early` that fails before `kiln-greeneye` has had its turn is no host:
+`engine_host` answers `KILN_ERR_NOT_FOUND` and `kiln-greeneye` runs the mods as without it. The launcher and `kilnctl`
+decide by the same rules (`schema/fixtures/native-hosts/cases.json`), skip copying Greeneye mods into
+`<game>/greeneye/<id>/` while a host is active (removing Kiln's earlier copies while keeping player-written files), and
+restore normal placement when the host is switched off again. Not tried in the real game yet.
 
 `gate` (0 or 1, since 0.2.0-dev.32): the Gate's generation of the mod, which Kiln declares for its owner (kiln.gate
 `declare_generation`). 1: built for the Gate: its kiln.hooks `write_owned` is the Gate's raw write (queued for the Gate's
@@ -93,6 +140,16 @@ __declspec(dllexport) int KILN_CALL kiln_native_init(const KilnNativeContext* ct
 - `config_dir`: `<configDir>/native/<id>` and `data_dir`: `<dataDir>/<id>`, both created before init.
 - `phase`, `side`, `hooks_enabled`, `play_once`.
 - `api->service(KilnStr{"kiln.profile", 12}, 1)` answers in every phase, safe idle included.
+- `api->service(KilnStr{"kiln.gate.functions", 19}, 1)` (`services/kiln_gate_functions.h`, typed C++ headers in
+  `game_functions/<area>.g.h`) lets native mods and their `bind_foreign` sub-owners call, subscribe to and tap every
+  listed game function whose `modes`, side, thread and capability allow it, across all stability tiers; `wrap` puts a
+  native function with the game's own signature around an entry
+  ([hooks](services/hooks.md#wrap-a-function-one-native-hook-that-calls-the-game-in-the-middle)). Stability is
+  informational: **advanced** is kept through 1.x like the rest of the API; **service** sits under Kiln's own services
+  (its order, arguments or entry may change in any release, and cancelling or overriding it can break the Kiln feature
+  that uses it); **internal** is a scope anchor or untried function (may change or go in any release). The 1.0 promise
+  covers only **advanced**. Kiln logs one info line per mod and function on first use of a `service` or `internal` entry
+  and records it in `state/hooks.json`.
 Sample: `native/samples/native-mod/` (phase boot). Template for tests: `native/samples/native-test/`.
 
 **Service headers, one name per struct.** `services/kiln_world.h` and `services/kiln_abilities.h` each had a struct named

@@ -227,7 +227,7 @@ internal sealed unsafe class PlayerStorageNative : IPlayerStoragePersistence
                 if (entry->Reason >= StorageNative.ParkHeld)
                     bag["parkReason"] = entry->Reason switch
                     {
-                        StorageNative.ParkRequested => "requested", StorageNative.ParkStale => "changed elsewhere since this server's copy",
+                        StorageNative.ParkRequested => "requested", StorageNative.ParkStale => PlayerStorageDocument.StaleReason,
                         StorageNative.ParkLocked => "locked", StorageNative.ParkReturned => "returned outside Kiln", _ => "held",
                     };
                 target[key] = target[key] is JsonObject previous
@@ -396,7 +396,7 @@ internal sealed unsafe class PlayerStorageNative : IPlayerStoragePersistence
             if (bag["parkReason"] is { } held)
                 reason = held.GetValue<string>() switch
                 {
-                    "requested" => StorageNative.ParkRequested, "changed elsewhere since this server's copy" => StorageNative.ParkStale,
+                    "requested" => StorageNative.ParkRequested, PlayerStorageDocument.StaleReason => StorageNative.ParkStale,
                     "locked" => StorageNative.ParkLocked, "returned outside Kiln" => StorageNative.ParkReturned,
                     _ => reason >= StorageNative.ParkHeld ? reason : StorageNative.ParkHeld,
                 };

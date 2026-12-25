@@ -36,14 +36,16 @@ public enum GameFunctionThread : uint
     JobWorker = 4,
 }
 
-/// <summary>Stability and access tier of a cataloged game function.</summary>
+/// <summary>Informational stability tier of a cataloged game function. Mods may use any listed function whose modes,
+/// side, thread, and capability allow it; the 1.0 compatibility promise covers only <see cref="Advanced"/>.</summary>
 public enum GameFunctionStability : uint
 {
-    /// <summary>Internal Kiln core implementation detail; mods cannot hook or call it.</summary>
+    /// <summary>A scope anchor or a function nobody has tried from a mod; may change or go in any release.</summary>
     Internal = 1,
-    /// <summary>Used by Kiln's own services; mods cannot hook it directly.</summary>
+    /// <summary>Kiln's own services sit on it; its order, arguments or its entry may change in any release, and
+    /// cancelling or overriding it can break the Kiln feature that uses it.</summary>
     Service = 2,
-    /// <summary>Exposed to mods through <see cref="GameFunctions"/> and typed bindings.</summary>
+    /// <summary>Kept through 1.x like the rest of the API.</summary>
     Advanced = 3,
 }
 
@@ -113,7 +115,7 @@ public enum GameFunctionState : uint
 /// <param name="Capability">Capability row gating this function, or empty if ungated.</param>
 /// <param name="Side">Process side on which the function exists.</param>
 /// <param name="Thread">Expected execution thread.</param>
-/// <param name="Stability">Access tier. This view maps community functions to <c>Advanced</c>. The registry view labels them <c>community</c>.</param>
+/// <param name="Stability">Informational stability tier (the 1.0 promise covers only <c>Advanced</c>). This view maps community functions to <c>Advanced</c>. The registry view labels them <c>community</c>.</param>
 /// <param name="Modes">Allowed entry hook and call modes.</param>
 /// <param name="TapCount">Number of declared mid-function taps.</param>
 /// <param name="State">Current runtime state.</param>
@@ -196,7 +198,7 @@ public sealed class GameFunctionDescriptor
     /// <param name="symbol">Backing sigdb symbol name.</param>
     /// <param name="side">Process side where the function exists.</param>
     /// <param name="thread">Expected execution thread.</param>
-    /// <param name="stability">Access and stability tier.</param>
+    /// <param name="stability">Informational stability tier (the 1.0 promise covers only <see cref="GameFunctionStability.Advanced"/>).</param>
     /// <param name="modes">Allowed entry hook and call modes.</param>
     /// <param name="capability">Optional capability row name.</param>
     /// <param name="displayName">Optional human-readable display name; derived from <paramref name="id"/> when omitted.</param>
@@ -244,7 +246,7 @@ public sealed class GameFunctionDescriptor
     /// <summary>Expected execution thread.</summary>
     public GameFunctionThread Thread { get; }
 
-    /// <summary>Access and stability tier.</summary>
+    /// <summary>Informational stability tier (the 1.0 promise covers only <see cref="GameFunctionStability.Advanced"/>).</summary>
     public GameFunctionStability Stability { get; }
 
     /// <summary>Allowed entry hook and call modes.</summary>
@@ -1027,9 +1029,6 @@ public static unsafe partial class GameFunctions
         if (!TryResolveFunction(id, stableHint, out var info))
             return Refused(mod, id, $"gameFunctions: unknown function '{id}'");
 
-        if ((GameFunctionStability)info.Stability != GameFunctionStability.Advanced)
-            return Refused(mod, id, $"gameFunctions: stability denied for '{id}' (tier {(GameFunctionStability)info.Stability}; mods may only hook Advanced functions)");
-
         var stableId = info.StableId;
         HookResult? Attempt(int attempt) => SubscribeEntryOnce(api, mod, id, stableId, phase, handler, priority, onDisabled, attempt);
         return Attempt(1) ?? Pend(api, mod, id, Attempt);
@@ -1101,9 +1100,6 @@ public static unsafe partial class GameFunctions
 
         if (!TryResolveFunction(id, stableHint, out var info))
             return Refused(mod, $"{id}#{tapName}", $"gameFunctions: unknown function '{id}'");
-
-        if ((GameFunctionStability)info.Stability != GameFunctionStability.Advanced)
-            return Refused(mod, $"{id}#{tapName}", $"gameFunctions: stability denied for '{id}' (tier {(GameFunctionStability)info.Stability}; mods may only hook Advanced functions)");
 
         uint tapIndex = uint.MaxValue;
         for (uint ti = 0; ti < info.TapCount; ti++)

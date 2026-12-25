@@ -720,6 +720,9 @@
       "shroudtopia_aside": "Também visto pelo Shroudtopia, que deu passagem.",
       "aside": "Deu passagem: outro loader {engine} roda estes mods.",
       "aside_why": "Deu passagem: outro loader {engine} roda estes mods ({reason}).",
+      "hosted_by": "Rodados por {host}.",
+      "aside_host": "Deu passagem: {host} roda os mods do Greeneye.",
+      "host_failed": "{host} deveria rodar os mods do Greeneye, mas falhou.",
       "emf_idle": "O EMF ficou ocioso nesta build do jogo: {reason}",
       "eml_patched": {
         "one": "Dados do jogo alterados antes de o jogo iniciar ({count} mudança).",

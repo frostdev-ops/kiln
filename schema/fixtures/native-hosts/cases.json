@@ -1,0 +1,1131 @@
+{
+  "description": "Shared test cases for native.json \"hosts\" eligibility and load-order selection (the loader, native/core/src/native_mods.cpp, and the launcher, crates/kiln-manage/src/native_hosts.rs, give the same answers).",
+  "cases": [
+    {
+      "name": "single_boot_host_qualifies_client",
+      "side": "client",
+      "kilnVersion": "1.0.0",
+      "policy": "always",
+      "verified": true,
+      "mods": [
+        {
+          "folderName": "host-a",
+          "source": "profile",
+          "profileId": "host-a",
+          "profileEnabled": true,
+          "dllsPresent": true,
+          "manifest": {
+            "id": "host-a",
+            "name": "Greeneye Host A",
+            "version": "1.0.0",
+            "side": "client",
+            "phase": "boot",
+            "dlls": ["host.dll"],
+            "hosts": ["greeneye"]
+          }
+        }
+      ],
+      "expectHost": { "id": "host-a", "name": "Greeneye Host A", "phase": "boot" }
+    },
+    {
+      "name": "wrong_side_server_on_client",
+      "side": "client",
+      "kilnVersion": "1.0.0",
+      "policy": "always",
+      "verified": true,
+      "mods": [
+        {
+          "folderName": "srv-host",
+          "source": "profile",
+          "profileId": "srv-host",
+          "profileEnabled": true,
+          "dllsPresent": true,
+          "manifest": {
+            "id": "srv-host",
+            "version": "1.0.0",
+            "side": "server",
+            "phase": "boot",
+            "dlls": ["host.dll"],
+            "hosts": ["greeneye"]
+          }
+        }
+      ],
+      "expectHost": null
+    },
+    {
+      "name": "both_side_qualifies_on_server",
+      "side": "server",
+      "kilnVersion": "1.0.0",
+      "policy": "always",
+      "verified": true,
+      "mods": [
+        {
+          "folderName": "dual-host",
+          "source": "profile",
+          "profileId": "dual-host",
+          "profileEnabled": true,
+          "dllsPresent": true,
+          "manifest": {
+            "id": "dual-host",
+            "name": "Dual Host",
+            "version": "1.0.0",
+            "side": "both",
+            "phase": "boot",
+            "dlls": ["host.dll"],
+            "hosts": ["greeneye"]
+          }
+        }
+      ],
+      "expectHost": { "id": "dual-host", "name": "Dual Host", "phase": "boot" }
+    },
+    {
+      "name": "disabled_in_profile",
+      "side": "client",
+      "kilnVersion": "1.0.0",
+      "policy": "always",
+      "verified": true,
+      "mods": [
+        {
+          "folderName": "host-a",
+          "source": "profile",
+          "profileId": "host-a",
+          "profileEnabled": false,
+          "dllsPresent": true,
+          "manifest": {
+            "id": "host-a",
+            "version": "1.0.0",
+            "side": "client",
+            "phase": "boot",
+            "dlls": ["host.dll"],
+            "hosts": ["greeneye"]
+          }
+        }
+      ],
+      "expectHost": null
+    },
+    {
+      "name": "disabled_in_user_state",
+      "side": "client",
+      "kilnVersion": "1.0.0",
+      "policy": "always",
+      "verified": true,
+      "userState": { "host-a": false },
+      "mods": [
+        {
+          "folderName": "host-a",
+          "source": "profile",
+          "profileId": "host-a",
+          "profileEnabled": true,
+          "dllsPresent": true,
+          "manifest": {
+            "id": "host-a",
+            "version": "1.0.0",
+            "side": "client",
+            "phase": "boot",
+            "dlls": ["host.dll"],
+            "hosts": ["greeneye"]
+          }
+        }
+      ],
+      "expectHost": null
+    },
+    {
+      "name": "off_by_default_without_user_override",
+      "side": "client",
+      "kilnVersion": "1.0.0",
+      "policy": "always",
+      "verified": true,
+      "mods": [
+        {
+          "folderName": "host-a",
+          "source": "profile",
+          "profileId": "host-a",
+          "profileEnabled": true,
+          "dllsPresent": true,
+          "manifest": {
+            "id": "host-a",
+            "version": "1.0.0",
+            "side": "client",
+            "phase": "boot",
+            "enabled": false,
+            "dlls": ["host.dll"],
+            "hosts": ["greeneye"]
+          }
+        }
+      ],
+      "expectHost": null
+    },
+    {
+      "name": "off_by_default_enabled_by_user_state",
+      "side": "client",
+      "kilnVersion": "1.0.0",
+      "policy": "always",
+      "verified": true,
+      "userState": { "host-a": true },
+      "mods": [
+        {
+          "folderName": "host-a",
+          "source": "profile",
+          "profileId": "host-a",
+          "profileEnabled": true,
+          "dllsPresent": true,
+          "manifest": {
+            "id": "host-a",
+            "version": "1.0.0",
+            "side": "client",
+            "phase": "boot",
+            "enabled": false,
+            "dlls": ["host.dll"],
+            "hosts": ["greeneye"]
+          }
+        }
+      ],
+      "expectHost": { "id": "host-a", "name": "host-a", "phase": "boot" }
+    },
+    {
+      "name": "dropin_disabled_marker",
+      "side": "client",
+      "kilnVersion": "1.0.0",
+      "policy": "always",
+      "verified": true,
+      "mods": [
+        {
+          "folderName": "host-a",
+          "source": "dropin",
+          "hasDisabledFile": true,
+          "dllsPresent": true,
+          "manifest": {
+            "id": "host-a",
+            "version": "1.0.0",
+            "side": "client",
+            "phase": "boot",
+            "dlls": ["host.dll"],
+            "hosts": ["greeneye"]
+          }
+        }
+      ],
+      "expectHost": null
+    },
+    {
+      "name": "disabled_by_compat_rule",
+      "side": "client",
+      "kilnVersion": "1.0.0",
+      "policy": "always",
+      "verified": true,
+      "compatDisabled": ["host-a"],
+      "mods": [
+        {
+          "folderName": "host-a",
+          "source": "profile",
+          "profileId": "host-a",
+          "profileEnabled": true,
+          "dllsPresent": true,
+          "manifest": {
+            "id": "host-a",
+            "version": "1.0.0",
+            "side": "client",
+            "phase": "boot",
+            "dlls": ["host.dll"],
+            "hosts": ["greeneye"]
+          }
+        }
+      ],
+      "expectHost": null
+    },
+    {
+      "name": "missing_dll_on_disk",
+      "side": "client",
+      "kilnVersion": "1.0.0",
+      "policy": "always",
+      "verified": true,
+      "mods": [
+        {
+          "folderName": "host-a",
+          "source": "profile",
+          "profileId": "host-a",
+          "profileEnabled": true,
+          "dllsPresent": false,
+          "manifest": {
+            "id": "host-a",
+            "version": "1.0.0",
+            "side": "client",
+            "phase": "boot",
+            "dlls": ["host.dll"],
+            "hosts": ["greeneye"]
+          }
+        }
+      ],
+      "expectHost": null
+    },
+    {
+      "name": "kiln_range_unsatisfied",
+      "side": "client",
+      "kilnVersion": "1.0.0",
+      "policy": "always",
+      "verified": true,
+      "mods": [
+        {
+          "folderName": "host-a",
+          "source": "profile",
+          "profileId": "host-a",
+          "profileEnabled": true,
+          "dllsPresent": true,
+          "manifest": {
+            "id": "host-a",
+            "version": "1.0.0",
+            "side": "client",
+            "phase": "boot",
+            "kiln": ">=2.0.0",
+            "dlls": ["host.dll"],
+            "hosts": ["greeneye"]
+          }
+        }
+      ],
+      "expectHost": null
+    },
+    {
+      "name": "kiln_range_satisfied_by_dev_release",
+      "side": "client",
+      "kilnVersion": "1.0.0-dev.5",
+      "policy": "always",
+      "verified": true,
+      "mods": [
+        {
+          "folderName": "host-a",
+          "source": "profile",
+          "profileId": "host-a",
+          "profileEnabled": true,
+          "dllsPresent": true,
+          "manifest": {
+            "id": "host-a",
+            "version": "1.0.0",
+            "side": "client",
+            "phase": "boot",
+            "kiln": ">=1.0.0",
+            "dlls": ["host.dll"],
+            "hosts": ["greeneye"]
+          }
+        }
+      ],
+      "expectHost": { "id": "host-a", "name": "host-a", "phase": "boot" }
+    },
+    {
+      "name": "policy_never_refuses_host",
+      "side": "client",
+      "kilnVersion": "1.0.0",
+      "policy": "never",
+      "verified": true,
+      "mods": [
+        {
+          "folderName": "host-a",
+          "source": "profile",
+          "profileId": "host-a",
+          "profileEnabled": true,
+          "dllsPresent": true,
+          "manifest": {
+            "id": "host-a",
+            "version": "1.0.0",
+            "side": "client",
+            "phase": "boot",
+            "dlls": ["host.dll"],
+            "hosts": ["greeneye"]
+          }
+        }
+      ],
+      "expectHost": null
+    },
+    {
+      "name": "policy_verified_only_unverified_start_that_runs_mods_keeps_host",
+      "side": "client",
+      "kilnVersion": "1.0.0",
+      "policy": "verified-only",
+      "verified": false,
+      "mods": [
+        {
+          "folderName": "host-a",
+          "source": "profile",
+          "profileId": "host-a",
+          "profileEnabled": true,
+          "dllsPresent": true,
+          "manifest": {
+            "id": "host-a",
+            "version": "1.0.0",
+            "side": "client",
+            "phase": "boot",
+            "dlls": ["host.dll"],
+            "hosts": ["greeneye"]
+          }
+        }
+      ],
+      "expectHost": { "id": "host-a", "phase": "boot" }
+    },
+    {
+      "name": "policy_verified_only_verified_allows_host",
+      "side": "client",
+      "kilnVersion": "1.0.0",
+      "policy": "verified-only",
+      "verified": true,
+      "mods": [
+        {
+          "folderName": "host-a",
+          "source": "profile",
+          "profileId": "host-a",
+          "profileEnabled": true,
+          "dllsPresent": true,
+          "manifest": {
+            "id": "host-a",
+            "version": "1.0.0",
+            "side": "client",
+            "phase": "boot",
+            "dlls": ["host.dll"],
+            "hosts": ["greeneye"]
+          }
+        }
+      ],
+      "expectHost": { "id": "host-a", "name": "host-a", "phase": "boot" }
+    },
+    {
+      "name": "missing_required_dependency",
+      "side": "client",
+      "kilnVersion": "1.0.0",
+      "policy": "always",
+      "verified": true,
+      "mods": [
+        {
+          "folderName": "host-a",
+          "source": "profile",
+          "profileId": "host-a",
+          "profileEnabled": true,
+          "dllsPresent": true,
+          "manifest": {
+            "id": "host-a",
+            "version": "1.0.0",
+            "side": "client",
+            "phase": "boot",
+            "requires": ["missing-lib"],
+            "dlls": ["host.dll"],
+            "hosts": ["greeneye"]
+          }
+        }
+      ],
+      "expectHost": null
+    },
+    {
+      "name": "required_dependency_in_later_phase",
+      "side": "client",
+      "kilnVersion": "1.0.0",
+      "policy": "always",
+      "verified": true,
+      "mods": [
+        {
+          "folderName": "host-a",
+          "source": "profile",
+          "profileId": "host-a",
+          "profileEnabled": true,
+          "dllsPresent": true,
+          "manifest": {
+            "id": "host-a",
+            "version": "1.0.0",
+            "side": "client",
+            "phase": "boot",
+            "requires": ["late-lib"],
+            "dlls": ["host.dll"],
+            "hosts": ["greeneye"]
+          }
+        },
+        {
+          "folderName": "late-lib",
+          "source": "profile",
+          "profileId": "late-lib",
+          "profileEnabled": true,
+          "dllsPresent": true,
+          "manifest": {
+            "id": "late-lib",
+            "version": "1.0.0",
+            "side": "client",
+            "phase": "world",
+            "dlls": ["late.dll"]
+          }
+        }
+      ],
+      "expectHost": null
+    },
+    {
+      "name": "incompatible_mod_active",
+      "side": "client",
+      "kilnVersion": "1.0.0",
+      "policy": "always",
+      "verified": true,
+      "mods": [
+        {
+          "folderName": "host-a",
+          "source": "profile",
+          "profileId": "host-a",
+          "profileEnabled": true,
+          "dllsPresent": true,
+          "manifest": {
+            "id": "host-a",
+            "version": "1.0.0",
+            "side": "client",
+            "phase": "boot",
+            "incompatible": { "conflict-mod": ">=1.0.0" },
+            "dlls": ["host.dll"],
+            "hosts": ["greeneye"]
+          }
+        },
+        {
+          "folderName": "conflict-mod",
+          "source": "profile",
+          "profileId": "conflict-mod",
+          "profileEnabled": true,
+          "dllsPresent": true,
+          "manifest": {
+            "id": "conflict-mod",
+            "version": "1.2.0",
+            "side": "client",
+            "phase": "boot",
+            "dlls": ["conflict.dll"]
+          }
+        }
+      ],
+      "expectHost": null
+    },
+    {
+      "name": "load_order_cycle_disqualifies",
+      "side": "client",
+      "kilnVersion": "1.0.0",
+      "policy": "always",
+      "verified": true,
+      "mods": [
+        {
+          "folderName": "host-a",
+          "source": "profile",
+          "profileId": "host-a",
+          "profileEnabled": true,
+          "dllsPresent": true,
+          "manifest": {
+            "id": "host-a",
+            "version": "1.0.0",
+            "side": "client",
+            "phase": "boot",
+            "after": ["helper-b"],
+            "dlls": ["host.dll"],
+            "hosts": ["greeneye"]
+          }
+        },
+        {
+          "folderName": "helper-b",
+          "source": "profile",
+          "profileId": "helper-b",
+          "profileEnabled": true,
+          "dllsPresent": true,
+          "manifest": {
+            "id": "helper-b",
+            "version": "1.0.0",
+            "side": "client",
+            "phase": "boot",
+            "after": ["host-a"],
+            "dlls": ["helper.dll"]
+          }
+        }
+      ],
+      "expectHost": null
+    },
+    {
+      "name": "duplicate_id_profile_wins_over_dropin",
+      "side": "client",
+      "kilnVersion": "1.0.0",
+      "policy": "always",
+      "verified": true,
+      "mods": [
+        {
+          "folderName": "same-mod-profile",
+          "source": "profile",
+          "profileId": "same-mod",
+          "profileEnabled": true,
+          "dllsPresent": true,
+          "manifest": {
+            "id": "same-mod",
+            "version": "1.0.0",
+            "side": "client",
+            "phase": "boot",
+            "dlls": ["mod.dll"]
+          }
+        },
+        {
+          "folderName": "same-mod-dropin",
+          "source": "dropin",
+          "dllsPresent": true,
+          "manifest": {
+            "id": "same-mod",
+            "version": "2.0.0",
+            "side": "client",
+            "phase": "boot",
+            "dlls": ["mod.dll"],
+            "hosts": ["greeneye"]
+          }
+        }
+      ],
+      "expectHost": null
+    },
+    {
+      "name": "two_hosts_earlier_phase_wins",
+      "side": "client",
+      "kilnVersion": "1.0.0",
+      "policy": "always",
+      "verified": true,
+      "mods": [
+        {
+          "folderName": "alpha-boot",
+          "source": "profile",
+          "profileId": "alpha-boot",
+          "profileEnabled": true,
+          "dllsPresent": true,
+          "manifest": {
+            "id": "alpha-boot",
+            "name": "Alpha Boot",
+            "version": "1.0.0",
+            "side": "client",
+            "phase": "boot",
+            "dlls": ["a.dll"],
+            "hosts": ["greeneye"]
+          }
+        },
+        {
+          "folderName": "zeta-early",
+          "source": "profile",
+          "profileId": "zeta-early",
+          "profileEnabled": true,
+          "dllsPresent": true,
+          "manifest": {
+            "id": "zeta-early",
+            "name": "Zeta Early",
+            "version": "1.0.0",
+            "side": "client",
+            "phase": "early",
+            "dlls": ["z.dll"],
+            "hosts": ["greeneye"]
+          }
+        }
+      ],
+      "expectHost": { "id": "zeta-early", "name": "Zeta Early", "phase": "early" },
+      "expectNotes": {
+        "alpha-boot": ["Zeta Early (zeta-early)"]
+      }
+    },
+    {
+      "name": "two_hosts_same_phase_before_edge_wins",
+      "side": "client",
+      "kilnVersion": "1.0.0",
+      "policy": "always",
+      "verified": true,
+      "mods": [
+        {
+          "folderName": "alpha-host",
+          "source": "profile",
+          "profileId": "alpha-host",
+          "profileEnabled": true,
+          "dllsPresent": true,
+          "manifest": {
+            "id": "alpha-host",
+            "name": "Alpha Host",
+            "version": "1.0.0",
+            "side": "client",
+            "phase": "boot",
+            "dlls": ["a.dll"],
+            "hosts": ["greeneye"]
+          }
+        },
+        {
+          "folderName": "beta-host",
+          "source": "profile",
+          "profileId": "beta-host",
+          "profileEnabled": true,
+          "dllsPresent": true,
+          "manifest": {
+            "id": "beta-host",
+            "name": "Beta Host",
+            "version": "1.0.0",
+            "side": "client",
+            "phase": "boot",
+            "before": ["alpha-host"],
+            "dlls": ["b.dll"],
+            "hosts": ["greeneye"]
+          }
+        }
+      ],
+      "expectHost": { "id": "beta-host", "name": "Beta Host", "phase": "boot" },
+      "expectNotes": {
+        "alpha-host": ["Beta Host (beta-host)"]
+      }
+    },
+    {
+      "name": "two_hosts_same_phase_tie_by_id",
+      "side": "client",
+      "kilnVersion": "1.0.0",
+      "policy": "always",
+      "verified": true,
+      "mods": [
+        {
+          "folderName": "second-host",
+          "source": "profile",
+          "profileId": "second-host",
+          "profileEnabled": true,
+          "dllsPresent": true,
+          "manifest": {
+            "id": "second-host",
+            "name": "Second Host",
+            "version": "1.0.0",
+            "side": "client",
+            "phase": "boot",
+            "dlls": ["b.dll"],
+            "hosts": ["greeneye"]
+          }
+        },
+        {
+          "folderName": "first-host",
+          "source": "profile",
+          "profileId": "first-host",
+          "profileEnabled": true,
+          "dllsPresent": true,
+          "manifest": {
+            "id": "first-host",
+            "name": "First Host",
+            "version": "1.0.0",
+            "side": "client",
+            "phase": "boot",
+            "dlls": ["a.dll"],
+            "hosts": ["greeneye"]
+          }
+        }
+      ],
+      "expectHost": { "id": "first-host", "name": "First Host", "phase": "boot" },
+      "expectNotes": {
+        "second-host": ["First Host (first-host)"]
+      }
+    },
+    {
+      "name": "first_disqualified_second_wins",
+      "side": "client",
+      "kilnVersion": "1.0.0",
+      "policy": "always",
+      "verified": true,
+      "mods": [
+        {
+          "folderName": "alpha-broken",
+          "source": "profile",
+          "profileId": "alpha-broken",
+          "profileEnabled": true,
+          "dllsPresent": false,
+          "manifest": {
+            "id": "alpha-broken",
+            "name": "Alpha Broken",
+            "version": "1.0.0",
+            "side": "client",
+            "phase": "early",
+            "dlls": ["missing.dll"],
+            "hosts": ["greeneye"]
+          }
+        },
+        {
+          "folderName": "beta-ok",
+          "source": "profile",
+          "profileId": "beta-ok",
+          "profileEnabled": true,
+          "dllsPresent": true,
+          "manifest": {
+            "id": "beta-ok",
+            "name": "Beta OK",
+            "version": "1.0.0",
+            "side": "client",
+            "phase": "boot",
+            "dlls": ["ok.dll"],
+            "hosts": ["greeneye"]
+          }
+        }
+      ],
+      "expectHost": { "id": "beta-ok", "name": "Beta OK", "phase": "boot" }
+    },
+    {
+      "name": "unknown_host_engine_kept_with_note_and_greeneye_still_works",
+      "side": "client",
+      "kilnVersion": "1.0.0",
+      "policy": "always",
+      "verified": true,
+      "mods": [
+        {
+          "folderName": "multi-host",
+          "source": "profile",
+          "profileId": "multi-host",
+          "profileEnabled": true,
+          "dllsPresent": true,
+          "manifest": {
+            "id": "multi-host",
+            "name": "Multi Host",
+            "version": "1.0.0",
+            "side": "client",
+            "phase": "boot",
+            "dlls": ["host.dll"],
+            "hosts": ["flame", "greeneye"]
+          }
+        }
+      ],
+      "expectHost": { "id": "multi-host", "name": "Multi Host", "phase": "boot" },
+      "expectNotes": {
+        "multi-host": ["'flame' has no effect"]
+      }
+    },
+    {
+      "name": "unknown_host_engine_only_no_refusal_no_greeneye_host",
+      "side": "client",
+      "kilnVersion": "1.0.0",
+      "policy": "always",
+      "verified": true,
+      "mods": [
+        {
+          "folderName": "flame-host",
+          "source": "profile",
+          "profileId": "flame-host",
+          "profileEnabled": true,
+          "dllsPresent": true,
+          "manifest": {
+            "id": "flame-host",
+            "version": "1.0.0",
+            "side": "client",
+            "phase": "boot",
+            "dlls": ["host.dll"],
+            "hosts": ["flame"]
+          }
+        }
+      ],
+      "expectHost": null,
+      "expectQualifying": ["flame-host"],
+      "expectNotes": {
+        "flame-host": ["'flame' has no effect"]
+      }
+    },
+    {
+      "name": "invalid_hosts_field_refuses_manifest",
+      "side": "client",
+      "kilnVersion": "1.0.0",
+      "policy": "always",
+      "verified": true,
+      "mods": [
+        {
+          "folderName": "bad-host",
+          "source": "profile",
+          "profileId": "bad-host",
+          "profileEnabled": true,
+          "dllsPresent": true,
+          "manifest": {
+            "id": "bad-host",
+            "version": "1.0.0",
+            "side": "client",
+            "phase": "boot",
+            "dlls": ["host.dll"],
+            "hosts": ["Greeneye"]
+          }
+        }
+      ],
+      "expectHost": null,
+      "expectQualifying": []
+    },
+    {
+      "name": "dllmain_not_loaded_by_proxy_disqualified",
+      "side": "client",
+      "kilnVersion": "1.0.0",
+      "policy": "always",
+      "verified": true,
+      "mods": [
+        {
+          "folderName": "dropin-dllmain",
+          "source": "dropin",
+          "dllsPresent": true,
+          "proxyLoaded": false,
+          "manifest": {
+            "id": "dropin-dllmain",
+            "version": "1.0.0",
+            "side": "client",
+            "phase": "dllmain",
+            "dlls": ["host.dll"],
+            "hosts": ["greeneye"]
+          }
+        }
+      ],
+      "expectHost": null
+    },
+    {
+      "name": "dllmain_loaded_by_proxy_wins_over_boot",
+      "side": "client",
+      "kilnVersion": "1.0.0",
+      "policy": "always",
+      "verified": true,
+      "mods": [
+        {
+          "folderName": "boot-host",
+          "source": "profile",
+          "profileId": "boot-host",
+          "profileEnabled": true,
+          "dllsPresent": true,
+          "manifest": {
+            "id": "boot-host",
+            "name": "Boot Host",
+            "version": "1.0.0",
+            "side": "client",
+            "phase": "boot",
+            "dlls": ["boot.dll"],
+            "hosts": ["greeneye"]
+          }
+        },
+        {
+          "folderName": "dm-host",
+          "source": "profile",
+          "profileId": "dm-host",
+          "profileEnabled": true,
+          "dllsPresent": true,
+          "proxyLoaded": true,
+          "manifest": {
+            "id": "dm-host",
+            "name": "DllMain Host",
+            "version": "1.0.0",
+            "side": "client",
+            "phase": "dllmain",
+            "dlls": ["dm.dll"],
+            "hosts": ["greeneye"]
+          }
+        }
+      ],
+      "expectHost": { "id": "dm-host", "name": "DllMain Host", "phase": "dllmain" },
+      "expectNotes": {
+        "boot-host": ["DllMain Host (dm-host)"]
+      }
+    },
+    {
+      "name": "host_ordered_after_a_cycle_still_hosts",
+      "side": "client",
+      "kilnVersion": "1.0.0",
+      "policy": "always",
+      "verified": true,
+      "mods": [
+        {
+          "folderName": "loop-a",
+          "source": "profile",
+          "profileId": "loop-a",
+          "profileEnabled": true,
+          "dllsPresent": true,
+          "manifest": {
+            "id": "loop-a",
+            "version": "1.0.0",
+            "side": "client",
+            "phase": "boot",
+            "dlls": [
+              "loop-a.dll"
+            ],
+            "after": [
+              "loop-b"
+            ]
+          }
+        },
+        {
+          "folderName": "loop-b",
+          "source": "profile",
+          "profileId": "loop-b",
+          "profileEnabled": true,
+          "dllsPresent": true,
+          "manifest": {
+            "id": "loop-b",
+            "version": "1.0.0",
+            "side": "client",
+            "phase": "boot",
+            "dlls": [
+              "loop-b.dll"
+            ],
+            "after": [
+              "loop-a"
+            ]
+          }
+        },
+        {
+          "folderName": "host-c",
+          "source": "profile",
+          "profileId": "host-c",
+          "profileEnabled": true,
+          "dllsPresent": true,
+          "manifest": {
+            "id": "host-c",
+            "name": "Host C",
+            "version": "1.0.0",
+            "side": "client",
+            "phase": "boot",
+            "dlls": [
+              "host-c.dll"
+            ],
+            "hosts": [
+              "greeneye"
+            ],
+            "after": [
+              "loop-a"
+            ]
+          }
+        }
+      ],
+      "expectHost": {
+        "id": "host-c",
+        "name": "Host C",
+        "phase": "boot"
+      }
+    },
+    {
+      "name": "requirement_with_a_missing_dll_is_no_host",
+      "side": "client",
+      "kilnVersion": "1.0.0",
+      "policy": "always",
+      "verified": true,
+      "mods": [
+        {
+          "folderName": "host-a",
+          "source": "profile",
+          "profileId": "host-a",
+          "profileEnabled": true,
+          "dllsPresent": true,
+          "manifest": {
+            "id": "host-a",
+            "version": "1.0.0",
+            "side": "client",
+            "phase": "boot",
+            "dlls": [
+              "host-a.dll"
+            ],
+            "hosts": [
+              "greeneye"
+            ],
+            "requires": [
+              "lib-a"
+            ]
+          }
+        },
+        {
+          "folderName": "lib-a",
+          "source": "profile",
+          "profileId": "lib-a",
+          "profileEnabled": true,
+          "dllsPresent": false,
+          "manifest": {
+            "id": "lib-a",
+            "version": "1.0.0",
+            "side": "client",
+            "phase": "boot",
+            "dlls": [
+              "lib-a.dll"
+            ]
+          }
+        }
+      ],
+      "expectHost": null
+    },
+    {
+      "name": "late_dllmain_host_with_late_dllmain_requirement",
+      "side": "client",
+      "kilnVersion": "1.0.0",
+      "policy": "always",
+      "verified": true,
+      "mods": [
+        {
+          "folderName": "dm-host",
+          "source": "profile",
+          "profileId": "dm-host",
+          "profileEnabled": true,
+          "dllsPresent": true,
+          "lateDeferred": true,
+          "manifest": {
+            "id": "dm-host",
+            "name": "Late Host",
+            "version": "1.0.0",
+            "side": "client",
+            "phase": "dllmain",
+            "dlls": [
+              "dm-host.dll"
+            ],
+            "hosts": [
+              "greeneye"
+            ],
+            "requires": [
+              "dm-lib"
+            ]
+          }
+        },
+        {
+          "folderName": "dm-lib",
+          "source": "profile",
+          "profileId": "dm-lib",
+          "profileEnabled": true,
+          "dllsPresent": true,
+          "lateDeferred": true,
+          "manifest": {
+            "id": "dm-lib",
+            "version": "1.0.0",
+            "side": "client",
+            "phase": "dllmain",
+            "dlls": [
+              "dm-lib.dll"
+            ]
+          }
+        }
+      ],
+      "expectHost": {
+        "id": "dm-host",
+        "name": "Late Host",
+        "phase": "dllmain"
+      }
+    },
+    {
+      "name": "boot_host_needing_a_late_dllmain_library_is_no_host",
+      "side": "client",
+      "kilnVersion": "1.0.0",
+      "policy": "always",
+      "verified": true,
+      "mods": [
+        {
+          "folderName": "host-a",
+          "source": "profile",
+          "profileId": "host-a",
+          "profileEnabled": true,
+          "dllsPresent": true,
+          "manifest": {
+            "id": "host-a",
+            "version": "1.0.0",
+            "side": "client",
+            "phase": "boot",
+            "dlls": [
+              "host-a.dll"
+            ],
+            "hosts": [
+              "greeneye"
+            ],
+            "requires": [
+              "dm-lib"
+            ]
+          }
+        },
+        {
+          "folderName": "dm-lib",
+          "source": "profile",
+          "profileId": "dm-lib",
+          "profileEnabled": true,
+          "dllsPresent": true,
+          "lateDeferred": true,
+          "manifest": {
+            "id": "dm-lib",
+            "version": "1.0.0",
+            "side": "client",
+            "phase": "dllmain",
+            "dlls": [
+              "dm-lib.dll"
+            ]
+          }
+        }
+      ],
+      "expectHost": null
+    }
+  ]
+}

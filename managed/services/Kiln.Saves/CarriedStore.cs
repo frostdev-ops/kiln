@@ -334,6 +334,12 @@ internal sealed class CarriedStore(WorldStore owner)
             }
             try
             {
+                if (Undecided(visit, frozen))
+                {
+                    SavesRuntime.Log(LogLevel.Info, $"carried: character {character}: no snapshot at generation {generation}: its player's copy has not come " +
+                                                    "yet and its values here are the last snapshot's");
+                    continue;
+                }
                 if (StageCharacter(generation, character, map, why, visit, frozen)) made.Add(character);
             }
             catch (Exception e) when (e is FormatException or InvalidDataException or InvalidOperationException or JsonException or ArgumentException)
@@ -347,6 +353,13 @@ internal sealed class CarriedStore(WorldStore owner)
         foreach (var v in CarriedSync.DecidedVisits().ToArray())
             if (!made.Contains(v.Key)) MovedOn(v, frozen, generation, last: true);
     }
+
+    /// <summary>A visit decided without its player's answer (<see cref="CarriedSync.Visit.TimedOut"/>), whose values here are still
+    /// those of the last snapshot (or none, without one): a new snapshot would say nothing new, and the player's copy would not
+    /// descend from it. The copy could then never be taken here, neither when the answer comes nor at a later join.</summary>
+    private bool Undecided(CarriedSync.Visit visit, Dictionary<InstanceSlot, string> frozen) =>
+        visit.TimedOut && RecordOf(visit.Key) is { Unreadable: null, ChangedHere: null } r &&
+        owner.Instances.CarriedSince(visit, r.Last, r.Made, frozen) is null;
 
     /// <summary>True: the character's last snapshot holds the values of this staging (a new one, or they are the same).</summary>
     private bool StageCharacter(uint generation, CharacterKey character, CarriedMap? map, string why, CarriedSync.Visit visit, Dictionary<InstanceSlot, string> frozen)

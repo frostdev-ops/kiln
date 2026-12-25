@@ -50,6 +50,45 @@ pub fn build_policy(text: &str, side: &str) -> BuildPolicy {
     doc.get(side).and_then(parse).unwrap_or(top)
 }
 
+/// The top-level or per-side `native.policy` in kiln.json (`always` | `verified-only` | `never`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum NativePolicy {
+    #[default]
+    Always,
+    VerifiedOnly,
+    Never,
+}
+
+impl NativePolicy {
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "always" => Some(Self::Always),
+            "verified-only" => Some(Self::VerifiedOnly),
+            "never" => Some(Self::Never),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Always => "always",
+            Self::VerifiedOnly => "verified-only",
+            Self::Never => "never",
+        }
+    }
+}
+
+/// The configured `native.policy` for `side` (`"client"` or `"server"`), matching `native/core/src/config.cpp`.
+pub fn native_policy(text: &str, side: &str) -> NativePolicy {
+    let Ok(doc) = jsonc::parse(text.trim_start_matches('\u{feff}')) else { return NativePolicy::Always };
+    let parse = |section: &serde_json::Value| {
+        section.get("native").and_then(|n| n.get("policy")).and_then(|v| v.as_str()).and_then(NativePolicy::parse)
+    };
+    let top = parse(&doc).unwrap_or(NativePolicy::Always);
+    doc.get(side).and_then(parse).unwrap_or(top)
+}
+
 /// Which config folder (Tauri commands): `{"profile": id}` | `{"server": id}` | `{"game": id}` (kiln/config).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]

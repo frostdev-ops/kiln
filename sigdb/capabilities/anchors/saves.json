@@ -4,7 +4,7 @@
   "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/saves.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
   "anchors": {
     "managed/services/Kiln.Saves/CarriedStore.cs:309": "internal void Stage(uint generation",
-    "managed/services/Kiln.Saves/CarriedSync.cs:251": "_channel = Network.Channel(ChannelName",
+    "managed/services/Kiln.Saves/CarriedSync.cs:269": "_channel = Network.Channel(ChannelName",
     "managed/services/Kiln.Saves/InstanceCapabilities.cs:107-125": "? CarriedNow()",
     "managed/services/Kiln.Saves/InstanceData.cs:127": "internal const string CarriedCapability",
     "managed/services/Kiln.Saves/InstanceData.cs:141-149": "internal static string? CarriedRefusal",
@@ -22,8 +22,8 @@
     "native/services/saves/saves.cpp:655-673": "void on_write_before",
     "native/services/saves/saves.cpp:655-750": "void on_write_before",
     "native/services/saves/saves.cpp:658": "const ksaves::StageBarrier",
-    "native/services/saves/saves.cpp:798": "rd(inst + static_cast<uintptr_t>(O.inst_slot_valid -",
     "native/services/saves/saves.cpp:783-835": "void on_load_observe",
+    "native/services/saves/saves.cpp:798": "rd(inst + static_cast<uintptr_t>(O.inst_slot_valid -",
     "native/services/saves/saves.cpp:957": "void apply_staged_restore",
     "native/services/saves/saves.cpp:957-993": "void apply_staged_restore",
     "native/services/saves/saves.cpp:1040-1060": {"text": "uint8_t state = 0xFF,", "offset": 1},

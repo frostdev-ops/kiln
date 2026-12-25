@@ -21,6 +21,7 @@
 #include "image.h"
 #include "launch.h"
 #include "log.h"
+#include "native_mods.h"
 #include "packs.h"
 #include "profile.h"
 #include "progress.h"
@@ -574,6 +575,10 @@ KilnResult KILN_CALL api_run_idle(KilnOwner owner, KilnTaskFn fn, void* user) {
     return tick::run_idle(owner, fn, user);
 }
 
+KilnResult KILN_CALL api_engine_host(KilnStr engine, KilnEngineHostInfo* out) {
+    return native_mods::engine_host(sv(engine), out);
+}
+
 KilnResult KILN_CALL api_subscribe_world(KilnOwner owner, KilnWorldEventFn fn, void* user, KilnHandle* out) {
     if (!g_hooks) return KILN_ERR_UNAVAILABLE;
     return tick::subscribe_world(owner, fn, user, out);
@@ -618,6 +623,7 @@ const KilnApi g_api = {
     &api_subscribe_world,
     &api_session,
     &api_run_idle,  // since 0.2.0-dev.32.24
+    &api_engine_host,  // since 1.0.0
 };
 
 const KilnApi g_service_api = services_api_from(g_api);

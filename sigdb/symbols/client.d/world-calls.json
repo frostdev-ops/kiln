@@ -12,6 +12,14 @@
         }
       ]
     },
+    "markers/TypeRecord": {
+      "comment": "Returns the 0x50-byte record of a marker type by its hash (icon, colour, size), null for an unknown type. About 3,700 calls a frame with the map open. The server exe has the same code, but nothing there calls it. A leaf without a row in the exe's function table.",
+      "find": [
+        {
+          "pattern": "85 C9 74 ?? 48 8B 42 20 48 85 C0 74 ?? 8B D1 48 8B C8"
+        }
+      ]
+    },
     "world/ServerCursorSystem": {
       "comment": "ECS system that only the world's host runs each tick; takes the standard system context in rcx and returns void.",
       "find": [

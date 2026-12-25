@@ -106,7 +106,7 @@ KILN_GF_TEST_ASSERT(offsetof(KilnGameFuncTapDesc, size) == 0 && offsetof(KilnGam
                     "KilnGameFuncTapDesc offsets");
 
 /* KilnGateFunctionsApi */
-KILN_GF_TEST_ASSERT(sizeof(KilnGateFunctionsApi) == 208 && KILN_GF_TEST_ALIGNOF(KilnGateFunctionsApi) == 8,
+KILN_GF_TEST_ASSERT(sizeof(KilnGateFunctionsApi) == 216 && KILN_GF_TEST_ALIGNOF(KilnGateFunctionsApi) == 8,
                     "KilnGateFunctionsApi");
 KILN_GF_TEST_ASSERT(offsetof(KilnGateFunctionsApi, header) == 0 &&
                     offsetof(KilnGateFunctionsApi, find) == 8 &&
@@ -133,5 +133,6 @@ KILN_GF_TEST_ASSERT(offsetof(KilnGateFunctionsApi, header) == 0 &&
                     offsetof(KilnGateFunctionsApi, address) == 176 &&
                     offsetof(KilnGateFunctionsApi, tap_address) == 184 &&
                     offsetof(KilnGateFunctionsApi, prepare_call) == 192 &&
-                    offsetof(KilnGateFunctionsApi, note_call_fault) == 200,
+                    offsetof(KilnGateFunctionsApi, note_call_fault) == 200 &&
+                    offsetof(KilnGateFunctionsApi, wrap) == 208,
                     "KilnGateFunctionsApi offsets");

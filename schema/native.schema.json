@@ -42,6 +42,12 @@
     "incompatible": { "$ref": "common.schema.json#/$defs/incompatible" },
     "enabled": { "type": "boolean", "default": true, "description": "Default state; <configDir>/native.json and the profile entry override it." },
     "kiln": { "$ref": "common.schema.json#/$defs/range", "description": "Kiln versions this mod works with (checked like a 'kiln' dependency)." },
+    "hosts": {
+      "type": "array",
+      "items": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,31}$" },
+      "uniqueItems": true,
+      "description": "Other mod engines whose mods this native mod hosts when it runs on this side. Only \"greeneye\" takes effect in 1.0 (kiln-greeneye steps aside and takes no loader claim; the launcher does not copy Greeneye mods into greeneye/<id>/). Any other engine name is kept with a plain note, without refusal. When two qualifying mods declare the same engine, the first in load order hosts it."
+    },
     "gate": {
       "description": "The Gate's generation of the native mod (0.2.0-dev.32 round 3; DESIGN 3.3): 1: built for the Gate (its kiln.hooks write_owned is the Gate's queued raw write, refused for memory that is not game data; its relative Gate writes stack on the value beneath), 0 or absent: built before it (write_owned lands at once as before, never refused for the memory's class). Kiln declares it for the mod's owner (kiln.gate declare_generation). Another value is ignored with a warning in kiln.log.",
       "enum": [0, 1]

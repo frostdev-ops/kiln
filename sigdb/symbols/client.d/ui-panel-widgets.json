@@ -76,10 +76,18 @@
       ]
     },
     "ui/OpacityPush": {
-      "comment": "Multiplies the opacity of everything drawn until the matching pop. The pop is a separate function (the mod finds it by its bytes).",
+      "comment": "Multiplies the opacity of everything drawn until the matching pop. The pop is a function of its own, ui/OpacityPop.",
       "find": [
         {
           "pattern": "48 83 EC 38 83 79 08 04 0F 29 74 24 20 0F 28 F1"
+        }
+      ]
+    },
+    "ui/OpacityPop": {
+      "comment": "Ends the last opacity push of a drawing context: in a draw pass (kind 4 at +8) it takes one off the draw list's opacity count. A leaf without a row in the exe's function table.",
+      "find": [
+        {
+          "pattern": "83 79 08 04 75 ?? 48 8B 81 E0 6C 00 00 48 FF 88 C0 00 00 00 C3"
         }
       ]
     },
@@ -280,6 +288,150 @@
       "find": [
         {
           "pattern": "48 8B C4 48 81 EC 98 00 00 00 0F 29 70 E8 48 8D 48 98"
+        }
+      ]
+    },
+    "ui/MapInput": {
+      "comment": "Handles the mouse and keys on the open world map for this frame: panning, zooming, clicks on markers.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 08 55 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 10 F8 FF FF"
+        }
+      ]
+    },
+    "ui/MapFilterMenu": {
+      "comment": "Draws the box with the marker filters on the world map.",
+      "find": [
+        {
+          "pattern": "48 8B C4 55 53 56 57 41 54 41 55 41 56 41 57 48 8D A8 D8 F7 FF FF"
+        }
+      ]
+    },
+    "ui/MapMarkerMenu": {
+      "comment": "Fills the list of entries for the menu that opens on a map marker (Remove Marker, Travel...). ui.menuEntryMake makes an entry (0x50 bytes). One caller, the map.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 10 55 56 57 41 54 41 56 48 8D 6C 24 C9"
+        }
+      ]
+    },
+    "markers/MapPlayers": {
+      "comment": "Builds the list of player arrows the world map draws this frame: listOut is {entries, u64 count}.",
+      "find": [
+        {
+          "pattern": "40 55 56 57 41 54 41 55 41 57 48 8D 6C 24 B8 48 81 EC 48 01 00 00"
+        }
+      ]
+    },
+    "markers/MapPinDraw": {
+      "comment": "Draws one pin of the world map. pin: marker pointer at 0x08, f32[2] position at 0x1c, f32[2] label position at 0x24. It returns a byte, 1 when the pin was drawn; every caller ignores it.",
+      "find": [
+        {
+          "pattern": "4C 89 44 24 18 55 53 57 41 55 41 56 41 57 48 8D AC 24 B8 FD FF FF"
+        }
+      ]
+    },
+    "markers/MapPlateDraw": {
+      "comment": "Draws the name plate under a marker on the world map; rect is {x, y, width, height}.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 08 48 89 74 24 20 57 48 83 EC 50 F3 0F 10 42 20"
+        }
+      ]
+    },
+    "ui/FrameSetSize": {
+      "comment": "Sets a widget's size; size is two f32 in one value (width low, height high). Code that places a box itself then writes its position at widget+0x70.",
+      "find": [
+        {
+          "pattern": "48 89 54 24 08 0F 57 C0 F3 0F 10 54 24 08 33 C0"
+        }
+      ]
+    },
+    "ui/DrawImageColour": {
+      "comment": "Draws a picture into a rectangle ({x, y, width, height}) of a widget; image 0 is plain white, colour {u32 ABGR, f32 brightness}. It draws in a draw pass only (kind 4 at +8).",
+      "find": [
+        {
+          "pattern": "48 8B 41 08 48 8B 48 50 48 8B 49 18 48 85 C9 74 ?? 83 79 08 04 75 ?? 48 8B 89 E0 6C 00 00 E9"
+        }
+      ]
+    },
+    "ui/DrawImageRef": {
+      "comment": "The same as ui.drawImageColour with the image id and the colour passed by pointer. Two loads and a jump to it.",
+      "find": [
+        {
+          "pattern": "4D 8B 09 45 8B 00 E9 ?? ?? ?? ?? CC CC CC CC CC"
+        }
+      ]
+    },
+    "ui/ErrorRespond": {
+      "comment": "Answers the open error window as if its button was pressed (7 = OK). Only the first answer counts.",
+      "find": [
+        {
+          "pattern": "48 8B 41 10 80 B8 81 06 00 00 00 75 ?? C6 80 81 06 00 00 01"
+        }
+      ]
+    },
+    "ui/FocusGroupBegin": {
+      "comment": "Opens a group of widgets the controller moves between; config: u32 mode at 0, u64 columns at 0x18. Observe only.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 C6 41 10 00"
+        }
+      ]
+    },
+    "ui/PlaySelectTile": {
+      "comment": "Draws a picture tile of the Play screen in the current widget; true when it was clicked.",
+      "find": [
+        {
+          "pattern": "48 8B C4 44 88 48 20 44 88 40 18 55 53 56 48 8D A8 78 FD FF FF"
+        }
+      ]
+    },
+    "ui/PlaySelectTileTexts": {
+      "comment": "Draws the title, description and hint of a Play screen tile.",
+      "find": [
+        {
+          "pattern": "48 8B C4 48 89 58 10 48 89 70 18 55 57 41 56 48 8D A8 48 FC FF FF"
+        }
+      ]
+    },
+    "ui/PushTextCommand": {
+      "comment": "Sends the typed text of a menu field ({bytes, length}) to the menu's state machine; false when it was not taken. The text may be a password: never log it.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 10 48 89 6C 24 18 56 57 41 56 48 83 EC 20 48 8B 81 D0 00 00 00 4C 8B F2 48 8B B0 20 43 03 00 8B 46 10 48 3B 46 18 0F 84 ?? ?? ?? ?? 8B 5E 40 8B C3 83 E0 0F 74 ?? 2B D8 83 C3 10 48 8B 7E 30 33 D2 8B CB 41 B8 01 04 00 00 48 03 F9 48 8D 4F 01 E8 ?? ?? ?? ?? 33 C0 C6 07 2E"
+        }
+      ]
+    },
+    "ui/CloseServerBrowser": {
+      "comment": "Leaves the server list.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 10 57 48 83 EC 20 48 8B 81 D0 00 00 00 48 8B 98 20 43 03 00 4C 8D 43 18 8B 43 10 49 3B 00 75 ?? 33 FF 48 85 FF 0F 95 C0 48 8B 5C 24 38 48 83 C4 20 5F C3 8B 53 40 8B C2 83 E0 0F 74 ?? 2B D0 83 C2 10 48 8B 7B 30 8D 42 01 8B CA 48 03 F9 C6 07 27"
+        }
+      ]
+    },
+    "ui/HudShroudTimer": {
+      "comment": "Draws the bar with the time left in the Shroud. Observe only.",
+      "find": [
+        {
+          "pattern": "48 8B C4 48 89 58 18 48 89 70 20 55 57 41 56 48 8D A8 08 FC FF FF"
+        }
+      ]
+    },
+    "ui/MeshAllocate": {
+      "comment": "Takes room for up to 65536 vertices and indices of this frame's interface drawing.",
+      "find": [
+        {
+          "pattern": "48 8B C4 53 56 41 56 48 81 EC C0 00 00 00 4D 8B F1"
+        }
+      ]
+    },
+    "ui/MeshSubmit": {
+      "comment": "Draws a mesh made with ui.meshAllocate.",
+      "find": [
+        {
+          "pattern": "40 53 48 83 EC 20 B8 FF FF 00 00 4C 8B C2 48 8B D9"
         }
       ]
     }

@@ -684,9 +684,12 @@ pub fn greeneye_off_warning(count: usize) -> String {
             crate::install::GREENEYE_OFF, if count == 1 { "" } else { "s" }, if count == 1 { "it" } else { "them" })
 }
 
-fn greeneye_warning(game: &Path, mods: &ProfileMods, preview: bool) -> Option<String> {
-    let ids: Vec<_> = mods.greeneye.iter().filter(|m| m.enabled).map(|m| m.id.as_str()).collect();
+fn greeneye_warning(dirs: &DataDirs, game: &Path, profile: &Profile, preview: bool) -> Option<String> {
+    let ids: Vec<_> = profile.mods.greeneye.iter().filter(|m| m.enabled).map(|m| m.id.as_str()).collect();
     if ids.is_empty() { return None; }
+    if crate::native_hosts::host_for_profile(dirs, profile, game, "greeneye").is_some() {
+        return None;
+    }
     let issue = crate::install::greeneye_issue(game)?;
     if preview && issue == crate::install::GreeneyeIssue::Off {
         return Some(greeneye_off_warning(ids.len()));
@@ -1459,7 +1462,7 @@ fn preview_env(dirs: &DataDirs, profile: &Profile, side: RunSide, hosted: bool, 
         }
     }
     if let Some(game) = game {
-        warnings.extend(greeneye_warning(game, &profile.mods, true));
+        warnings.extend(greeneye_warning(dirs, game, profile, true));
     }
     let mut native_env = environment(side);
     if !ncands.is_empty() {
@@ -2523,7 +2526,7 @@ fn prepare(dirs: &DataDirs, profile: &Profile, install: &GameInstall, route: &cr
     } else {
         Vec::new()
     };
-    warnings.extend(greeneye_warning(&install.path, &profile.mods, false));
+    warnings.extend(greeneye_warning(dirs, &install.path, profile, false));
     if mode == PathMode::Copy {
         // the game's config copy of another data folder's profile with this id is that folder's: kept aside, not
         // copied back here and not deleted

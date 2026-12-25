@@ -139,6 +139,15 @@ pub struct KilnSessionInfo {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnEngineHostInfo {
+    pub size: u32,
+    pub phase: u32,
+    pub id: KilnStr,
+    pub name: KilnStr,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnApi {
     pub size: u32,
     pub abi_version: u32,
@@ -169,6 +178,7 @@ pub struct KilnApi {
     pub subscribe_world: Option<unsafe extern "C" fn(KilnOwner, KilnWorldEventFn, *mut core::ffi::c_void, *mut KilnHandle) -> KilnResult>,
     pub session: Option<unsafe extern "C" fn(*mut KilnSessionInfo) -> KilnResult>,
     pub run_idle: Option<unsafe extern "C" fn(KilnOwner, KilnTaskFn, *mut core::ffi::c_void) -> KilnResult>,
+    pub engine_host: Option<unsafe extern "C" fn(KilnStr, *mut KilnEngineHostInfo) -> KilnResult>,
 }
 
 #[repr(C)]

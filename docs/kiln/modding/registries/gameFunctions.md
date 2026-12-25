@@ -10,7 +10,14 @@ From mod API 0.2.64, both C# views and the native registry also list [community 
 - C ABI service: `kiln.gate.functions` (`kiln_gate_functions.h`)
 - C++20 typed bindings: `game_functions/<area>.g.h` or `game_functions.g.h` (`namespace kiln::gate::functions`)
 - C#: `Kiln.GameFunctions` (Kiln.Hooks) and `Registries.GameFunctions` (Kiln.Registry)
-- Listed: the service and advanced tiers (328 functions). Internal-tier functions are Kiln's own and are not listed.
+- Listed: the service and advanced tiers (336 functions). Internal-tier functions are not listed on this page, though mods can still reach them by name through `kiln.gate.functions` and `Kiln.GameFunctions`.
+
+**Stability tiers (information only):** mods (native, hosted, and C#) may call, subscribe to and tap any listed function whose **Stages**, side, thread and capability allow it, regardless of tier. Kiln logs one information line per mod and function on first use of a **service** or **internal** entry and records it in `state/hooks.json`:
+- **advanced**: kept through 1.x like the rest of the API.
+- **service**: Kiln's own services sit on it; its order, arguments or its entry may change in any release, and cancelling or overriding it can break the Kiln feature that uses it.
+- **internal**: a scope anchor or a function nobody has tried from a mod; may change or go in any release.
+
+The 1.0 compatibility promise covers only **advanced**. Only the host's community library catalog projection keeps the narrower advanced-only rule.
 
 How to read it: **Stages** are the ways a mod may use a function (call it; observe, before, after, cancel or override its entry). **Thread** is the game thread it runs on. **Arguments** give each argument's zero-based position, the accessor that reads it from a hooked call (`ArgInt`, `ArgF32`, `ArgF64`) and its kind. A tap's **write_mask** is the set it may change, as `GameFunctionTapInfo.WriteMask` reports it; 0 means observe only.
 
@@ -221,8 +228,8 @@ A before that cancels (where the function allows it) skips the rest of the befor
 | `gameplay.pickUpProp` | Gameplay: Pick Up Prop | both | jobWorker | service | observe, before, after, cancel, override | `-` | - |
 | `gameplay.craftRecipe` | Gameplay: Craft Recipe | both | jobWorker | service | observe, before, after, cancel, override | `-` | - |
 | `gameplay.queueSpawn` | Gameplay: Queue Spawn | both | jobWorker | service | observe, before, after, cancel, override | `gameplay.spawn` | - |
-| `pins.create` | Pins: Create | client | clientMain | service | call | `markers.personal_pins` | - |
-| `pins.remove` | Pins: Remove | client | clientMain | service | call | `markers.personal_pins` | - |
+| `pins.create` | Pins: Create | client | clientMain | service | call, observe, before, after | `markers.personal_pins` | - |
+| `pins.remove` | Pins: Remove | client | clientMain | service | call, observe, before, after | `markers.personal_pins` | - |
 | `pins.listHeader` | Pins: List Header | client | clientMain | service | call | `markers.personal_pins` | - |
 | `pins.generation` | Pins: Generation | client | clientMain | service | call | `markers.personal_pins` | - |
 | `npcai.factionHostile` | Npcai: Faction Hostile | both | jobWorker | service | call, observe, before, after, cancel, override | `-` | - |
@@ -350,6 +357,14 @@ A before that cancels (where the function allows it) skips the rest of the befor
 | `ui.drawListImage` | Draw List Image | client | clientMain | service | call | `-` | - |
 | `ui.clipPush` | Push UI Clip Rectangle | client | clientMain | service | call | `-` | - |
 | `creatureFlight.writeVelocity` | Write Velocity Record | both | jobWorker | service | call | `-` | - |
+| `world.entityComponent` | Entity Component | both | any | service | call | `-` | - |
+| `world.guardedTeleportUpdate` | Teleport System | both | jobWorker | service | observe | `-` | - |
+| `world.despawnCheck` | Despawn Check | both | jobWorker | service | observe | `-` | - |
+| `render.outlineColour` | Outline Colour | client | render | service | observe, before, after, override | `-` | - |
+| `camera.transform` | Player Camera Transform | client | any | service | observe, before, after | `-` | - |
+| `render.view` | Render View | client | render | service | observe, before, after | `-` | - |
+| `build.tlsfAllocate` | Pool Allocate | both | any | service | observe, after | `-` | - |
+| `ui.clipPop` | Pop UI Clip Rectangle | client | clientMain | service | call | `-` | - |
 
 ## Functions in detail
 
@@ -2634,23 +2649,23 @@ Places a building prop in the world. CRITICAL: NEVER entry-hook (modes is empty)
 
 ### `pins.create`
 
-Called only on client Pre under SEH guard after verifying all 20 captured pins/* layout constants. Result byte 0 = success, = alloc failure; returns outResult.
+Puts a pin of the player's own on the world map. position points to s64[3] (32.32 fixed point, metres), type is the pin type's hash, colour the colour's number, nameView {pointer to UTF-8 bytes, u64 length}. It writes {u8 code: 0 when it worked, when there was no room} into outResult and returns outResult. Watch out: a hook also sees the pins Kiln places for mods, and a call belongs on the client's main thread, in the client's Pre step. Kiln's own way: MapCustomPins.Place.
 
 - Stable id: `0x0036015d`
 - Side and thread: client, clientMain
 - Tier: service; capability: `markers.personal_pins`
-- Stages: call
+- Stages: call, observe, before, after
 - Arguments: 0 `outResult`: return buffer (ArgInt), 1 `registry`: pointer (ArgInt), 2 `position`: pointer (ArgInt), 3 `type`: u32 (ArgInt), 4 `colour`: u8 (ArgInt), 5 `nameView`: pointer (ArgInt)
 - Returns: pointer
 
 ### `pins.remove`
 
-UNSAFE for unchecked handles: bitmap dereference precedes slot-count check! pins_watch validates epoch, serial, bounds, and occupancy before calling on client Pre.
+Takes a pin of the player's own off the world map by its slot number. Watch out: the game reads the slot before it checks the number, so a call with a slot that isn't in use can crash the game; a hook also sees the pins Kiln removes for mods. Kiln's own way: MapCustomPins.Remove.
 
 - Stable id: `0x0036015e`
 - Side and thread: client, clientMain
 - Tier: service; capability: `markers.personal_pins`
-- Stages: call
+- Stages: call, observe, before, after
 - Arguments: 0 `registry`: pointer (ArgInt), 1 `slot`: u32 (ArgInt)
 - Returns: nothing
 
@@ -4049,7 +4064,7 @@ Adds a textured quad to a UI drawList (used by the map to draw terrain tiles). r
 
 ### `ui.clipPush`
 
-Pushes a screen-pixel clip rectangle ({x, y, width, height}) onto uiContext for subsequent drawing; when intersect is true it intersects with the active clip rectangle. Kiln's own way: Map.AddLayer and UiDraw.
+Pushes a screen-pixel clip rectangle ({x, y, width, height}) onto uiContext for subsequent drawing; when intersect is true it intersects with the active clip rectangle. Watch out: each push needs its pop (ui.clipPop) in the same draw, or the game's own interface after it is cut off. Kiln's own way: Map.AddLayer and UiDraw.
 
 - Stable id: `0x003602ec`
 - Side and thread: client, clientMain
@@ -4068,4 +4083,92 @@ Returns a writable pointer to the vec3f velocity component (metres per second) f
 - Stages: call
 - Arguments: 0 `slot`: pointer (ArgInt)
 - Returns: pointer
+
+### `world.entityComponent`
+
+Finds a component of an entity by the component's type. type points to the type's u16 number. It writes {pointer, row} into out (16 bytes) and returns out; the pointer is null when the entity has no such component. Watch out: the pointer is good only until the entity changes, so use it at once and keep it nowhere. The game runs this function many thousand times in every step on every thread, which is why it can only be called: a C# hook on it would slow the whole game down. Kiln's own way: World.TryRead, World.Has and EcsProgramContext.TryGetOther.
+
+- Stable id: `0x0036030f`
+- Side and thread: both, any
+- Tier: service; capability: `-`
+- Stages: call
+- Arguments: 0 `out`: pointer (ArgInt), 1 `registry`: pointer (ArgInt), 2 `type`: read-only pointer (ArgInt), 3 `entity`: u32 (ArgInt)
+- Returns: pointer
+
+### `world.guardedTeleportUpdate`
+
+Carries out the queued teleports: it moves each entity and puts its state right. Watch out: it is a system of the game that runs once in every step for a whole batch of entities, on a job thread, and is here for watching only. Kiln's own way: Blink.To and ProtectedTeleport.To, and GameSystems.Hook to run code around the system.
+
+- Stable id: `0x00360310`
+- Side and thread: both, jobWorker
+- Tier: service; capability: `-`
+- Stages: observe
+- Arguments: 0 `context`: pointer (ArgInt)
+- Returns: nothing
+
+### `world.despawnCheck`
+
+Decides which creatures are too far from every player and removes them. Watch out: it is a system of the game that runs in every step for a whole batch of entities, on a job thread, and is here for watching only. Kiln's own way: World.KeepAreaLoaded, and GameSystems.Hook to run code around the system.
+
+- Stable id: `0x00360311`
+- Side and thread: both, jobWorker
+- Tier: service; capability: `-`
+- Stages: observe
+- Arguments: 0 `context`: pointer (ArgInt)
+- Returns: nothing
+
+### `render.outlineColour`
+
+Turns a packed colour (u32 ABGR) into four f32 for the table of outline colours, writes them to colourOut and returns colourOut. Watch out: the table is shared, so a hook that changes a colour changes it for everything outlined with it. Kiln's own way: Ui.World.Outline, which has a colour of its own for each outline.
+
+- Stable id: `0x00360312`
+- Side and thread: client, render
+- Tier: service; capability: `-`
+- Stages: observe, before, after, override
+- Arguments: 0 `colourOut`: pointer (ArgInt), 1 `colour`: u32 (ArgInt)
+- Returns: pointer
+
+### `camera.transform`
+
+Works out where the player's camera is and which way it looks for this frame. transformOut receives the position as s64[3] at 0 (32.32 fixed point, metres), the rotation as a quaternion of f32 and the scale as f32[3]; the callers fill it with no turn and no move first. Watch out: it runs several times in a frame, on job threads and on the main thread, so a hook that changes the result has to give the same answer each time. Kiln's own way: Camera.SetLocal, Camera.Set and Camera.GetVisual.
+
+- Stable id: `0x00360313`
+- Side and thread: client, any
+- Tier: service; capability: `-`
+- Stages: observe, before, after
+- Arguments: 0 `transformOut`: pointer (ArgInt), 1 `camera`: read-only pointer (ArgInt)
+- Returns: nothing
+
+### `render.view`
+
+Draws the world as one camera sees it into target: everything of the frame's picture except the interface happens inside. It returns resultOut. Watch out: it runs once for each view in every frame, and work in a hook here adds straight to the frame's time. Kiln's own way: RenderTexture.CaptureWorld for a picture of the world, Render.DrawSurface for a pass of your own, and RenderFrameEvent.
+
+- Stable id: `0x00360314`
+- Side and thread: client, render
+- Tier: service; capability: `-`
+- Stages: observe, before, after
+- Arguments: 0 `resultOut`: return buffer (ArgInt), 1 `scene`: pointer (ArgInt), 2 `context`: pointer (ArgInt), 3 `input`: pointer (ArgInt), 4 `target`: pointer (ArgInt)
+- Returns: pointer
+
+### `build.tlsfAllocate`
+
+Takes memory from a pool allocator, writes {pointer, two words} to resultOut and returns it. bytes is the size, alignment a power of two; flag 8 lets it take general memory when the pool is full. Watch out: it runs thousands of times a second on every thread, so a C# hook here slows the whole game down; it calls itself once when flag 8 takes the general memory. Kiln's own way: none; Kiln has no call for the game's memory pools.
+
+- Stable id: `0x00360345`
+- Side and thread: both, any
+- Tier: service; capability: `-`
+- Stages: observe, after
+- Arguments: 0 `self`: pointer (ArgInt), 1 `resultOut`: pointer (ArgInt), 2 `bytes`: u64 (ArgInt), 3 `alignment`: u64 (ArgInt), 4 `flags`: u8 (ArgInt), 5 `b`: u8 (ArgInt)
+- Returns: pointer
+
+### `ui.clipPop`
+
+Takes back the clip rectangle set last with ui.clipPush, so the drawing that follows on uiContext is cut to the rectangle from before. Watch out: each push needs exactly one pop in the same draw, and a pop without a push takes away a rectangle of the game's. Kiln's own way: Map.AddLayer and UiDraw.
+
+- Stable id: `0x0036034a`
+- Side and thread: client, clientMain
+- Tier: service; capability: `-`
+- Stages: call
+- Arguments: 0 `uiContext`: pointer (ArgInt)
+- Returns: nothing
 

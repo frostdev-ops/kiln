@@ -1404,6 +1404,363 @@ public sealed class CarriedDeliveryTests : IDisposable
         Assert.Equal((2ul, "world-b"), (Copy()!.Revision, Copy()!.World));
     }
 
+    // ---- no answer within the window: the values here can be used, and the visit is asked for five minutes more ----
+
+    /// <summary>The visit's window ends without a judged offer.</summary>
+    private static CarriedSync.Visit TimeOut(EntityId player, ICarriedLink? link)
+    {
+        for (var i = 0; i <= CarriedSync.OfferSteps; i++) Step((player, link));
+        var v = CarriedSync.VisitOf(player)!;
+        Assert.Equal((true, true, false), (v.Decided, v.TimedOut, v.Participates));
+        return v;
+    }
+
+    /// <summary>... and goes on until the next late hello went out.</summary>
+    private static void AskedLate(EntityId player, ICarriedLink? link)
+    {
+        for (var i = 0; i < CarriedSync.HelloLateSteps; i++) Step((player, link));
+    }
+
+    private const int InWindow = CarriedSync.OfferSteps / CarriedSync.HelloSteps;  // hellos a silent visit sends in its window
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnAnswerAfterTheWindowIsTakenWhileNothingHereChangedTheValues(bool save)
+    {
+        var (_, s1) = FirstVisit();
+        var b = Join(Enter(_rootB, "world-b", load: null));
+        var link = new TestLink(b) { LostHellos = InWindow };
+        var v = TimeOut(b, link);
+        Assert.Contains("asked for again", TestMods.As(_h.Mod, () => InstanceData.CarriedStatus(b)).Reason);
+        Assert.Equal(-1, Travels(_h.World.At(b, 3)));  // usable: this world has none
+        if (save) Save(b, 1);  // an autosave meanwhile: an empty snapshot would shut the player's copy out for good
+        Assert.Null(RecordHere().Last);
+
+        var imported = new List<CarriedItemsImportedEvent>();
+        using (Events.On<CarriedItemsImportedEvent>(imported.Add)) AskedLate(b, link);
+        Assert.Equal(InWindow + 1, link.Of<CarriedHello>().Count());
+        Assert.Equal([.. Enumerable.Repeat(false, InWindow), true], link.Of<CarriedHello>().Select(h => h.Late));
+        Assert.Equal((CarriedVerdict.Accept, true, false), (v.Verdict, v.Participates, v.TimedOut));
+        Assert.Single(imported);
+        Assert.Equal(7, Travels(_h.World.At(b, 3)));
+        AskedLate(b, link);
+        Assert.Equal(InWindow + 1, link.Of<CarriedHello>().Count());  // answered: not asked again
+
+        // the visit counts in full: its next save is the player's copy
+        SetTravels(_h.World.At(b, 3), 8);
+        Save(b, 2);
+        Assert.Equal("world-b", Copy()!.World);
+        Assert.Contains(s1.Id, Copy()!.Ancestry);
+        Assert.Contains("t8", Assert.Single(Copy()!.Entries).Json);
+    }
+
+    [Fact]
+    public void AnAnswerToAnEarlierHelloCountsAsSoonAsItArrives()
+    {
+        FirstVisit();
+        var b = Join(Enter(_rootB, "world-b", load: null));
+        var link = new TestLink(b) { HoldOffers = true };
+        var v = TimeOut(b, link);
+        link.Deliver();
+        Step((b, link));
+        Assert.Equal((CarriedVerdict.Accept, true), (v.Verdict, v.Participates));
+        Assert.Equal(7, Travels(_h.World.At(b, 3)));
+        Assert.DoesNotContain(link.Of<CarriedHello>(), h => h.Late);
+        link.Deliver();  // the same answer again: decided
+        SetTravels(_h.World.At(b, 3), 8);
+        Step((b, link));
+        Assert.Equal(8, Travels(_h.World.At(b, 3)));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnAnswerAfterTheWindowNeverReplacesWhatWasWrittenHereMeanwhile(bool save)
+    {
+        var (_, s1) = FirstVisit();
+        var b = Join(Enter(_rootB, "world-b", load: null));
+        var link = new TestLink(b) { LostHellos = InWindow };
+        var v = TimeOut(b, link);
+        SetTravels(_h.World.At(b, 3), 1);  // a mod starts the count anew on this world
+        if (save) Save(b, 1);
+        AskedLate(b, link);
+        Assert.Equal((CarriedVerdict.Parked, false, false), (v.Verdict, v.Participates, v.TimedOut));
+        Assert.Equal(1, Travels(_h.World.At(b, 3)));
+        Assert.Equal(s1.Id, Assert.Single(RecordHere().Parked).Snapshot);  // both are kept
+        SetTravels(_h.World.At(b, 3), 2);
+        Save(b, 2);
+        Assert.Empty(link.Of<CarriedUpdate>());
+        Assert.Equal(s1.Id, Copy()!.Id);
+    }
+
+    [Fact]
+    public void ALateAnswerWithThisWorldsOwnSnapshotTurnsTheUpdatesOn()
+    {
+        FirstVisit();
+        var a = Join(Enter(_h.Root, "world-a", load: 1));
+        var link = new TestLink(a) { LostHellos = InWindow };
+        var v = TimeOut(a, link);
+        SetTravels(_h.World.At(a, 3), 9);
+        Save(a, 2);
+        Assert.Empty(link.Of<CarriedUpdate>());
+        AskedLate(a, link);
+        Assert.True(v.Participates);
+        Assert.Equal(9, Travels(_h.World.At(a, 3)));  // the values here are later than the copy's
+        Save(a, 3);  // nothing changed since: the snapshot of the save before is the player's now
+        Assert.Contains("t9", Assert.Single(Copy()!.Entries).Json);
+        Assert.Equal(Copy()!.Id, v.AckedId);
+    }
+
+    [Fact]
+    public void ALateAnswerWithoutACopyLetsTheVisitTakePart()
+    {
+        _h.World.CharacterFiles[Hero] = [(3, Rec.Of(Rec.Sword))];
+        var a = Join(_h.World);
+        var link = new TestLink(a) { LostHellos = InWindow };
+        var v = TimeOut(a, link);
+        SetTravels(_h.World.At(a, 3), 4);
+        Save(a, 1);
+        Assert.Null(Copy());
+        AskedLate(a, link);
+        Assert.Equal((CarriedVerdict.Missing, true), (v.Verdict, v.Participates));
+        Save(a, 2);
+        Assert.Contains("t4", Assert.Single(Copy()!.Entries).Json);
+    }
+
+    [Fact]
+    public void AVisitThatNeverAnswersIsAskedTenTimesMoreAndTheNextJoinStillTakesTheCopy()
+    {
+        var (_, s1) = FirstVisit();
+        var w = Enter(_rootB, "world-b", load: null);
+        var b = Join(w);
+        var link = new TestLink(b) { LostHellos = int.MaxValue };
+        var v = TimeOut(b, link);
+        for (var i = 0; i < CarriedSync.HelloLateTries + 2; i++) AskedLate(b, link);
+        Assert.Equal(CarriedSync.HelloLateTries, link.Of<CarriedHello>().Count(h => h.Late));
+        Assert.Contains($"asked {InWindow + CarriedSync.HelloLateTries} times", v.Reason);
+        Assert.False(v.Participates);
+        Save(b, 1);
+
+        // nothing here changed the values in that visit: the copy the player brings again is the first one here, no dispute
+        w.BeginLeave(b);
+        Step();
+        w.Crash(b);
+        var again = Join(w);
+        Step((again, new TestLink(again)));
+        var v2 = CarriedSync.VisitOf(again)!;
+        Assert.Equal((CarriedVerdict.Accept, true, s1.Id), (v2.Verdict, v2.Participates, v2.CopyId));
+        Assert.Equal(7, Travels(w.At(again, 3)));
+        Assert.Empty(RecordHere().Parked);
+    }
+
+    [Fact]
+    public void AProgressDecisionAfterTheWindowLetsTheCopyInWhenItIsAskedForAgain()
+    {
+        FirstVisit();
+        try
+        {
+            var b = Join(Enter(_rootB, "world-b", load: null));
+            var session = Session(b);
+            var link = new TestLink(b);
+            var v = TimeOut(b, link);
+            Assert.Contains("progress offer did not come", v.Reason);
+            AskedLate(b, link);  // answered, and still nothing to judge it by
+            Assert.Equal((true, true), (v.TimedOut, v.OfferCame));
+            Assert.Equal(-1, Travels(_h.World.At(b, 3)));
+            ProgressOffer(session);
+            Step((b, link));
+            Assert.Equal((CarriedVerdict.Accept, true), (v.Verdict, v.Participates));
+            Assert.Equal(7, Travels(_h.World.At(b, 3)));
+
+            // a refused progress import refuses a late copy too
+            Sessions.Clear();
+            var c = Join(Enter(_rootC, "world-c", load: null));
+            session = Session(c);
+            link = new TestLink(c);
+            v = TimeOut(c, link);
+            using (Veto("not on this server")) ProgressOffer(session);
+            AskedLate(c, link);
+            Assert.Equal((CarriedVerdict.Refused, false), (v.Verdict, v.Participates));
+            Assert.Equal(-1, Travels(_h.World.At(c, 3)));
+        }
+        finally
+        {
+            Sessions.Clear();
+        }
+    }
+
+    [Fact]
+    public void AModThatWasNotAskedAboutLateProgressIsNotPassedByWhileItReloads()
+    {
+        FirstVisit();
+        try
+        {
+            var w = Enter(_rootB, "world-b", load: null);
+            var b = Join(w);
+            var session = Session(b);
+            ((StorageOfferWindow)session.GetType().GetField("StorageWindow", AnyHidden)!.GetValue(session)!).Poll(CharacterSync.Clock(), vanilla: true);
+            var link = new TestLink(b);
+            CarriedSync.Visit v;
+            using (Veto("progress is this server's"))
+            {
+                ProgressOffer(session);  // too late to be taken, so no mod is asked
+                v = TimeOut(b, link);
+                Step((b, link));
+            }
+            // The mod is reloaded: for a moment nobody listens.
+            AskedLate(b, link);
+            Assert.Equal((CarriedVerdict.Missing, false), (v.Verdict, v.Participates));
+            Assert.Equal(-1, Travels(w.At(b, 3)));
+            Assert.Contains("was not asked", v.Reason);
+            Assert.DoesNotContain(link.Of<CarriedHello>(), h => h.Late);  // nothing to ask for any more
+            Save(b, 1);
+            Assert.Null(RecordHere().Last);
+
+            // and nothing of that visit stands in the way at the next join
+            Sessions.Clear();
+            w.BeginLeave(b);
+            Step();
+            w.Crash(b);
+            var again = Join(w);
+            Step((again, new TestLink(again)));
+            Assert.Equal(CarriedVerdict.Accept, CarriedSync.VisitOf(again)!.Verdict);
+            Assert.Equal(7, Travels(w.At(again, 3)));
+        }
+        finally
+        {
+            Sessions.Clear();
+        }
+    }
+
+    [Fact]
+    public void ALateHelloGoesOverTheConnectionThePlayerHasNowAndAnOlderKilnIsNotAsked()
+    {
+        FirstVisit();
+        var b = Join(Enter(_rootB, "world-b", load: null));
+        var gone = new TestLink(b) { LostHellos = int.MaxValue };
+        var v = TimeOut(b, gone);
+        gone.IsReady = false;
+        var now = new TestLink(b);
+        AskedLate(b, now);
+        Assert.Equal((CarriedVerdict.Accept, true), (v.Verdict, v.Participates));
+        Assert.True(Assert.Single(now.Of<CarriedHello>()).Late);
+
+        var c = Join(Enter(_rootC, "world-c", load: null));
+        var slow = new TestLink(c) { IsReady = false, HasChannel = false };  // not connected before the window ended
+        v = TimeOut(c, slow);
+        slow.IsReady = true;
+        AskedLate(c, slow);
+        Assert.Equal((true, false), (v.Older, v.Participates));
+        AskedLate(c, slow);
+        Assert.Empty(slow.Sent);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AModThatIsAskedAboutACopyCannotWriteIntoWhatTheCopyReplaces(bool late)
+    {
+        FirstVisit();
+        var b = Join(Enter(_rootB, "world-b", load: null));
+        var link = new TestLink(b) { LostHellos = late ? InWindow : 0 };
+        if (late) TimeOut(b, link);
+        Exception? refused = null;
+        using (Events.On<CarriedItemsImportingEvent>(_ => refused = Record.Exception(() => SetTravels(_h.World.At(b, 3), 1))))
+        {
+            if (late) AskedLate(b, link);
+            else Step((b, link));
+        }
+        Assert.Contains("still being decided", refused?.Message);  // told, and not taken away again a moment later
+        Assert.Equal(CarriedVerdict.Accept, CarriedSync.VisitOf(b)!.Verdict);
+        Assert.Equal(7, Travels(_h.World.At(b, 3)));
+        SetTravels(_h.World.At(b, 3), 8);  // decided: it can
+    }
+
+    [Theory]
+    [InlineData("chest")]
+    [InlineData("other player")]
+    [InlineData("used up")]
+    public void AnItemThatLeftTheBackpackBeforeALateAnswerKeepsItsValueHereOnce(string went)
+    {
+        var (_, s1) = FirstVisit();
+        var w = Enter(_rootB, "world-b", load: null);
+        var b = Join(w);
+        var link = new TestLink(b) { LostHellos = InWindow };
+        TimeOut(b, link);
+        var sword = w.At(b, 3);
+        if (went == "chest") w.Move(sword, w.Chest(ChestTemplate, A), 0);
+        else if (went == "other player") w.Move(sword, w.Join(new CharacterKey(77, Guid.NewGuid())), 0);
+        else w.Destroy(sword);
+        AskedLate(b, link);
+        Save(b, 1);
+        // no value on an item that is not in their backpack any more
+        Assert.False(Store.Instances.LiveOf(sword)?.Values.ByMod.ContainsKey(_h.Mod.Info.Id) == true);
+        var kept = Assert.Single(KeptHere());
+        Assert.Equal(7, kept.Value!.Count);
+        // and after a restart it is still there, once
+        Enter(_rootB, "world-b", load: 1);
+        Assert.Equal(7, Assert.Single(KeptHere()).Value!.Count);
+        Assert.Equal(s1.Id, Assert.Single(RecordHere().Parked).Snapshot);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void APlayerWhoLeavesInTheStepTheirLateAnswerArrivesKeepsTheirValues(bool listed)
+    {
+        var (_, s1) = FirstVisit();
+        var w = Enter(_rootB, "world-b", load: null);
+        var b = Join(w);
+        var link = new TestLink(b) { HoldOffers = true };
+        TimeOut(b, link);
+        link.Deliver();
+        w.BeginLeave(b);
+        if (listed) Step((b, link));  // still counted as here: taken, and the leave save has it
+        else Step();                  // gone: nothing is taken
+        Save(b, 1);
+        w.Crash(b);
+        Assert.Equal(s1.Id, Copy()!.Id);
+        Assert.Empty(RecordHere().Parked);
+        var again = Join(w);
+        Step((again, new TestLink(again)));
+        Assert.Equal(listed ? CarriedVerdict.Same : CarriedVerdict.Accept, CarriedSync.VisitOf(again)!.Verdict);
+        Assert.Equal(7, Travels(w.At(again, 3)));
+        Assert.Empty(RecordHere().Parked);
+    }
+
+    [Fact]
+    public void AHelloOfAnEarlierKilnThatNeverAsksAgainIsRead()
+    {
+        var hello = new CarriedHello(Hero.Id, Guid.NewGuid(), CarriedSync.Format, 5, true, Late: true);
+        var w = new NetWriter();
+        hello.Encode(w);
+        var r = new NetReader(w.WrittenSpan[..^1]);  // without the last field
+        Assert.Equal(hello with { Late = false }, CarriedHello.Decode(ref r));
+    }
+
+    [Fact]
+    public void APlayersKilnAnswersALateHelloAfterTheVerdictMadeWithoutIt()
+    {
+        var (_, s1) = FirstVisit();
+        var hello = new CarriedHello(Hero.Id, Guid.NewGuid(), CarriedSync.Format, 0, true);
+        CarriedOffer? Answer(CarriedHello m)
+        {
+            CarriedOffer? offer = null;
+            CarriedSync.ClientHello(m, null);
+            Written();
+            CarriedSync.SendOffer(0, o => { offer = o; return true; });
+            return offer;
+        }
+        Assert.NotNull(Answer(hello));
+        Assert.True(CarriedSync.ClientUpdate(new(Hero.Id, hello.Visit, s1.Id, CarriedCodec.Encode(s1), false)));  // the world has decided
+        Written();
+        Assert.Null(Answer(hello));
+        Assert.Equal(CarriedCodec.Encode(s1), Answer(hello with { Late = true })!.Snapshot);
+        Assert.True(CarriedSync.ClientUpdate(new(Hero.Id, hello.Visit, s1.Id, CarriedCodec.Encode(s1), false)));
+        Written();
+    }
+
     [Fact]
     public void ALostOfferIsGivenAgainAndASecondOneChangesNothing()
     {
@@ -3000,7 +3357,7 @@ public sealed class CarriedDeliveryTests : IDisposable
     }
 
     [Fact]
-    public void CarriedRoundThreeLateHostedReadCannotReopenAVisit()
+    public void CarriedRoundThreeALateHostedReadIsDroppedAndTheCopyReadAgainLater()
     {
         FirstVisit();
         var b = Join(Enter(_rootB, "world-b", null));
@@ -3022,6 +3379,12 @@ public sealed class CarriedDeliveryTests : IDisposable
         Assert.False(CarriedSync.VisitOf(b)!.Participates);
         Assert.Null(RecordHere().Last);
         Assert.Empty(Store.Instances.CarriedKeysOf(_h.World.At(b, 3)));
+
+        AskedLate(b, null);  // the read of the timed-out window is not used; this one is
+        Written();
+        Step((b, null));
+        Assert.Equal((CarriedVerdict.Accept, true), (CarriedSync.VisitOf(b)!.Verdict, CarriedSync.VisitOf(b)!.Participates));
+        Assert.Equal(7, Travels(_h.World.At(b, 3)));
     }
 
     [Theory]

@@ -144,7 +144,7 @@ __declspec(noinline) OwnerAccess env_owner_access_miss(OwnerCache& cache, KilnOw
     try {
         if (kiln::service_owner(owner) || kiln::trusted_plugin_owner(owner)) {
             advanced = false;
-        } else if (reg::owner_name(owner).starts_with("kiln.")) {
+        } else if (!reg::owner_external(owner) && reg::owner_name(owner).starts_with("kiln.")) {
             advanced = false;
         }
     } catch (...) {
@@ -191,7 +191,7 @@ bool env_owner_is_advanced_mod(void* ctx, KilnOwner owner) {
     bool advanced = true;
     if (kiln::service_owner(owner) || kiln::trusted_plugin_owner(owner)) {
         advanced = false;
-    } else if (reg::owner_name(owner).starts_with("kiln.")) {
+    } else if (!reg::owner_external(owner) && reg::owner_name(owner).starts_with("kiln.")) {
         advanced = false;
     }
     return advanced;
@@ -237,15 +237,30 @@ KilnResult env_install_tap_hook(void*, uint32_t func_idx, uint32_t tap_idx, uint
                                      /*multiplexed=*/true, gpr_only);
 }
 
+// wrap(): the raw link a mod would place with kiln.hooks raw_detour, on the function's address.
+KilnResult env_install_wrap(void*, KilnOwner owner, uintptr_t target, const KilnHookOrder* order, void* fn,
+                            void** original, KilnHandle* out) {
+    if (!hooks::ensure_ready()) return KILN_ERR_UNAVAILABLE;
+    return hooks::chain::install_raw(owner, target, wrap_link_order(*order), fn, original, out);
+}
+
+KilnResult env_remove_wrap(void*, KilnHandle link) { return hooks::chain::revoke(link); }
+
+bool env_chain_order(void*, uintptr_t target, std::vector<KilnHandle>* out) {
+    if (!hooks::chain::ready()) return false;
+    *out = hooks::chain::chain_of(target);
+    return true;
+}
+
 // A Kiln service subscribed through `link` (the function's or tap's multiplexer link): the link answers to its name in
 // other links' before/after, as that service's own link did before gameFunctions (game_functions_link.h).
 void env_add_link_alias(void*, KilnHandle link, std::string_view owner_name) {
     hooks::chain::add_alias(link, owner_name);
 }
 
-// Review-Z F1: a "kiln."-named owner counts as Kiln-side (env_owner_is_advanced_mod) but claims an alias only when Kiln
-// made it: an owner from the public KilnApi's owner_create (a plugin's or native mod's, reg::owner_external) never does.
-// Service and trusted plugin owners are the loader's (reg::owner_create), never external.
+// Review-Z F1: an owner from the public KilnApi's owner_create (a plugin's or native mod's, reg::owner_external) never
+// counts as Kiln-side or claims a link alias, whatever its name. Service and trusted plugin owners are the loader's
+// (reg::owner_create), never external.
 bool env_owner_may_alias(void*, KilnOwner owner) { return owner == 0 || !reg::owner_external(owner); }
 
 bool env_owner_managed_host(void*, KilnOwner owner) { return owner != 0 && reg::owner_managed_host(owner); }
@@ -355,6 +370,14 @@ void env_report_fault(void*, const GameFunctionFault& f) {
            static_cast<int>(f.where.size()), f.where.data(), static_cast<int>(f.label.size()), f.label.data(),
            static_cast<unsigned long long>(f.handle), static_cast<int>(f.owner_name.size()), f.owner_name.data(),
            static_cast<int>(f.func_id.size()), f.func_id.data(), hooks::seh::last_gf_fault_code(), also.c_str());
+}
+
+void env_report_non_advanced_use(void*, KilnOwner, std::string_view owner_name, std::string_view func_id,
+                                 uint32_t stability) {
+    const char* tier = stability == KILN_GF_STABILITY_INTERNAL ? "internal" : "service";
+    KLOG_I("game_functions: %.*s uses %.*s, which is %s: it may change in any Kiln release.",
+           static_cast<int>(owner_name.size()), owner_name.data(), static_cast<int>(func_id.size()), func_id.data(),
+           tier);
 }
 
 void KILN_CALL on_retiring(KilnOwner retiring, void*) {
@@ -532,6 +555,12 @@ KilnResult KILN_CALL t_prepare_call(KilnOwner o, uint32_t sid, int32_t below_pri
 void KILN_CALL t_note_call_fault(uint32_t sid, uintptr_t target, unsigned long code) {
     if (g_core) g_core->note_call_fault(sid, target, code);
 }
+KilnResult KILN_CALL t_wrap(KilnOwner o, uint32_t sid, const KilnHookOrder* order, void* fn, void** original,
+                            KilnHandle* out) {
+    if (!g_core) return KILN_ERR_UNAVAILABLE;
+    GF_GUARD("wrap", static_cast<KilnResult>(KILN_ERR_INTERNAL),
+             return g_core->wrap(o, sid, order, fn, original, out););
+}
 
 const KilnGateFunctionsApi kTable = {
     {sizeof(KilnGateFunctionsApi), KILN_GATE_FUNCTIONS_VERSION},
@@ -560,6 +589,7 @@ const KilnGateFunctionsApi kTable = {
     &t_tap_address,
     &t_prepare_call,
     &t_note_call_fault,
+    &t_wrap,
 };
 
 bool init() {
@@ -581,6 +611,9 @@ bool init() {
     env.install_entry_hook = &env_install_entry_hook;
     env.install_tap_hook = &env_install_tap_hook;
     env.add_link_alias = &env_add_link_alias;
+    env.install_wrap = &env_install_wrap;
+    env.remove_wrap = &env_remove_wrap;
+    env.chain_order = &env_chain_order;
     env.owner_may_alias = &env_owner_may_alias;
     env.call_original_frame = &env_call_original_frame;
     env.caller_of = &env_caller_of;
@@ -600,6 +633,7 @@ bool init() {
     env.account_is_timing_counter = true;
     env.notify_changed = &env_notify_changed;
     env.report_fault = &env_report_fault;
+    env.report_non_advanced_use = &env_report_non_advanced_use;
     env.owner_is_managed_host = &env_owner_managed_host;
     env.ctx = nullptr;
 

@@ -1163,12 +1163,37 @@ internal static class ModCatalog
         return r;
     }
 
+    private static string? GreeneyeHostName(JsonElement d)
+    {
+        if (d.ValueKind != JsonValueKind.Object) return null;
+        string? hbId = null, hbName = null;
+        if (d.TryGetProperty("hostedBy", out var hb) && hb.ValueKind == JsonValueKind.Object)
+        {
+            hbId = Str(hb, "id");
+            hbName = Str(hb, "name");
+        }
+        var plugin = Str(d, "plugin");
+        var customPlugin = plugin is not null && !string.Equals(plugin, "kiln-greeneye", StringComparison.OrdinalIgnoreCase) ? plugin : null;
+        if (hbId is null && customPlugin is null) return null;
+        return Str(d, "hostName") ?? hbName ?? hbId ?? customPlugin;
+    }
+
     /// <summary>The engine's overall state as a short sentence, when it matters.</summary>
     internal static (EngineHealth, string?) EngineNote(string kind, JsonElement d, string? word)
     {
         var tone = ToneOf(word);
         // no word at all (EMF, Greeneye, Flame write none while they run): the engine ran this start, which is fine
         var health = word is null ? EngineHealth.Ok : tone == "err" ? EngineHealth.Problem : tone == "idle" ? EngineHealth.Idle : EngineHealth.Ok;
+        if (kind == "greeneye" && GreeneyeHostName(d) is { } geHost)
+        {
+            if (Bool(d, "hostFailed") == true)
+                return (EngineHealth.Problem, Str(d, "reason") ?? Str(d, "error") ?? KilnText.T("catalog.note.host_failed", ("host", geHost)));
+            if (Bool(d, "steppedAside") == true)
+                return (EngineHealth.Idle, KilnText.T("catalog.note.aside_host", ("host", geHost)));
+            return (health, tone == "err"
+                ? Str(d, "reason") ?? Str(d, "error") ?? KilnText.T("catalog.note.hosted_by", ("host", geHost))
+                : KilnText.T("catalog.note.hosted_by", ("host", geHost)));
+        }
         if (Bool(d, "steppedAside") == true)
         {
             var why = Str(d, "steppedAsideReason");

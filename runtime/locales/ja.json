@@ -713,6 +713,9 @@
       "shroudtopia_aside": "Shroudtopia もこれを検出しましたが、譲りました。",
       "aside": "控え中: 別の {engine} ローダーがこれらのモッドを実行しています。",
       "aside_why": "控え中: 別の {engine} ローダーがこれらのモッドを実行しています（{reason}）。",
+      "hosted_by": "{host} が実行しています。",
+      "aside_host": "控え中: {host} が Greeneye モッドを実行しています。",
+      "host_failed": "{host} は Greeneye モッドを実行するはずでしたが、失敗しました。",
       "emf_idle": "このゲームビルドでは EMF は待機状態になりました: {reason}",
       "eml_patched": {
         "other": "ゲームの起動前にゲームデータをパッチしました（{count} 件の変更）。"

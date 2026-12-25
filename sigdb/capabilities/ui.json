@@ -421,7 +421,7 @@
         "native/services/ui/ui.cpp:1168-1170",
         "native/services/ui/owner_retire.cpp:35-40",
         "native/services/ui/hud_panels.h:31-38",
-        "native/core/src/api.cpp:440-443",
+        "native/core/src/api.cpp:441-444",
         "managed/services/Kiln.Ui/UiHudNativePanels.cs:74-82"
       ],
       "confidence": "checked",
@@ -1926,17 +1926,17 @@
         {
           "symbol": "ui/ActionHints",
           "mode": "steer",
-          "at": "native/core/src/services/ui_native_gamehud.cpp:486"
+          "at": "native/core/src/services/ui_native_gamehud.cpp:489"
         },
         {
           "symbol": "ui/ActionHint",
           "mode": "observe",
-          "at": "native/core/src/services/ui_native_gamehud.cpp:482"
+          "at": "native/core/src/services/ui_native_gamehud.cpp:485"
         },
         {
           "symbol": "ui/ActionHintCopied",
           "mode": "steer",
-          "at": "native/core/src/services/ui_native_gamehud.cpp:449"
+          "at": "native/core/src/services/ui_native_gamehud.cpp:451"
         }
       ],
       "writes": [
@@ -1952,7 +1952,7 @@
             "ui/hint.text",
             "ui/hint.text_flag"
           ],
-          "at": "native/core/src/services/ui_native_gamehud.cpp:247"
+          "at": "native/core/src/services/ui_native_gamehud.cpp:248"
         },
         {
           "what": "Kiln's binding written into ActionHint's own stack copy of the action's binding record (rbp + ui/hint.copy) for one of Kiln's entries; the game's binding table is never written",
@@ -1974,7 +1974,7 @@
             "ui/hintkey.mouse_code",
             "ui/hintkey.pad_code"
           ],
-          "at": "native/core/src/services/ui_native_gamehud.cpp:280"
+          "at": "native/core/src/services/ui_native_gamehud.cpp:282"
         }
       ],
       "api": [
@@ -1984,7 +1984,7 @@
       "evidence": [
         "sigdb/symbols/client.d/ui-game-hud.json:1",
         "native/core/src/services/ui_native_gamehud.cpp:152-196",
-        "native/core/src/services/ui_native_gamehud.cpp:251-303",
+        "native/core/src/services/ui_native_gamehud.cpp:252-304",
         "native/core/src/services/ui_gamehud_core.h:1"
       ],
       "confidence": "guess",
@@ -2001,17 +2001,17 @@
         {
           "symbol": "ui/UiScopeOpen",
           "mode": "observe",
-          "at": "native/core/src/services/ui_native_gamehud.cpp:351"
+          "at": "native/core/src/services/ui_native_gamehud.cpp:353"
         },
         {
           "symbol": "ui/UiScopeClose",
           "mode": "steer",
-          "at": "native/core/src/services/ui_native_gamehud.cpp:341"
+          "at": "native/core/src/services/ui_native_gamehud.cpp:343"
         },
         {
           "symbol": "ui/GameUiFrame",
           "mode": "observe",
-          "at": "native/core/src/services/ui_native_gamehud.cpp:348"
+          "at": "native/core/src/services/ui_native_gamehud.cpp:350"
         }
       ],
       "writes": [
@@ -2047,7 +2047,7 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/ui-game-hud-parts.json:1",
-        "native/core/src/services/ui_native_gamehud.cpp:292",
+        "native/core/src/services/ui_native_gamehud.cpp:294",
         "native/core/src/services/ui_gamehud_parts_core.h:567",
         "native/core/src/services/ui_gamehud_parts_core.h:611",
         "native/core/tests/ui_game_hud_parts_sigdb_test.py:1"
@@ -2071,12 +2071,12 @@
         {
           "symbol": "ui/UiScopeOpen",
           "mode": "observe",
-          "at": "native/core/src/services/ui_native_gamehud.cpp:351"
+          "at": "native/core/src/services/ui_native_gamehud.cpp:353"
         },
         {
           "symbol": "ui/UiScopeClose",
           "mode": "steer",
-          "at": "native/core/src/services/ui_native_gamehud.cpp:341"
+          "at": "native/core/src/services/ui_native_gamehud.cpp:343"
         }
       ],
       "writes": [

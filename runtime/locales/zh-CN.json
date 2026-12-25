@@ -713,6 +713,9 @@
       "shroudtopia_aside": "Shroudtopia 也识别到了它，但没有接手。",
       "aside": "已交由另一个 {engine} 加载器运行这些模组。",
       "aside_why": "已交由另一个 {engine} 加载器运行这些模组（{reason}）。",
+      "hosted_by": "由 {host} 运行。",
+      "aside_host": "已交由 {host} 运行 Greeneye 模组。",
+      "host_failed": "{host} 原定运行 Greeneye 模组，但启动失败。",
       "emf_idle": "EMF 在此游戏版本中未运行：{reason}",
       "eml_patched": {
         "other": "启动前已应用 {count} 项游戏数据修改。"

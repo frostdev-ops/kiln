@@ -13,19 +13,24 @@
 //
 // A visit is one character in game on one player entity, with a token of its own: an offer, an update or an ack of another
 // visit is not this one's. A player whose game has no Kiln, or a Kiln without this channel (an older one), gets nothing and
-// gives nothing; nor does a visit whose offer did not come within 15 seconds, one this world refused (importProgress off, a
-// mod's veto, a damaged record here) or one whose copy is in conflict with this world's (kept here, see CarriedStore.Park).
+// gives nothing; nor does a visit this world refused (importProgress off, a mod's veto, a damaged record here) or one whose
+// copy is in conflict with this world's (kept here, see CarriedStore.Park). A visit whose offer did not come within 15 seconds
+// is decided without it, so the items' values can be used, and asked for five minutes more (AskLate): an answer is then
+// judged as one in time is, so it is taken only while nothing here has changed the character's values.
 // Only a visit that answered and whose copy this world's lineage replaces gets updates: the player's copy is never
 // overwritten otherwise. The values in an offer come from the player's machine: they are validated whole (codec, ledger,
 // pairs, the live items now) and never prove anything. A hosted world's own player reads and writes its copy directly.
 // docs/kiln/services/saves.md "Carried values".
 namespace Kiln;
 
-internal sealed record CarriedHello(Guid Character, Guid Visit, int Format, int MaxBytes, bool Imports)
+/// <summary><see cref="Late"/>: asked after the world went on without an answer. Only such a hello is answered once more
+/// after the world's verdict of the visit; one from before it can arrive late.</summary>
+internal sealed record CarriedHello(Guid Character, Guid Visit, int Format, int MaxBytes, bool Imports, bool Late = false)
 {
-    public void Encode(NetWriter w) => w.Guid(Character).Guid(Visit).Int32(Format).Int32(MaxBytes).Bool(Imports);
+    public void Encode(NetWriter w) => w.Guid(Character).Guid(Visit).Int32(Format).Int32(MaxBytes).Bool(Imports).Bool(Late);
 
-    public static CarriedHello Decode(ref NetReader r) => new(r.Guid(), r.Guid(), r.Int32(), r.Int32(), r.Bool());
+    // (a Kiln from before Late sends none; its own reader passes over it)
+    public static CarriedHello Decode(ref NetReader r) => new(r.Guid(), r.Guid(), r.Int32(), r.Int32(), r.Bool(), !r.End && r.Bool());
 }
 
 /// <summary>The player's copy: <see cref="Snapshot"/> (null: none), or <see cref="Withheld"/> with why it was kept back.
@@ -150,8 +155,15 @@ internal static class CarriedSync
     /// message wait (2 s), so there is never more than one of a visit's in its queue.</summary>
     internal const int HelloSteps = 3;
 
+    /// <summary>After the window a visit without an answer is asked every so many steps, at most so many times (about five
+    /// minutes, as <see cref="CharacterSync"/> does for player storage).</summary>
+    internal const int HelloLateSteps = 30, HelloLateTries = 10;
+
     /// <summary>An update not acknowledged goes again (same id) every <see cref="RetrySteps"/>, at most <see cref="MaxTries"/> times.</summary>
     internal const int RetrySteps = 5, MaxTries = 6;
+
+    private const string OlderText = "the player's game has no Kiln with carried item data (none, or an older one): nothing comes from it and " +
+                                     "nothing is sent to it";
 
     /// <summary>Steps a closed visit still receives its character's leave save.</summary>
     internal const int LeavingSteps = 120;
@@ -186,10 +198,11 @@ internal static class CarriedSync
         public readonly ulong Started = step;
         public ICarriedLink? Link = p.Link;
         public bool Connected => Local || Link is { Ready: true, Speaks: true };
-        /// <summary>A hello went out (it may still have been lost); when the next one is due without an offer; how many went.</summary>
+        /// <summary>A hello went out (it may still have been lost); when the next one is due without an offer; how many went in
+        /// the window, and after it.</summary>
         public bool HelloSent;
         public ulong NextHello;
-        public int Hellos;
+        public int Hellos, LateHellos;
 
         public bool Imports = true, ServerHeld;
         public int MaxCharacters;
@@ -216,7 +229,12 @@ internal static class CarriedSync
         /// limit of the connection.</summary>
         public string? Blocked;
 
+        /// <summary><see cref="TimedOut"/>: decided without the player's answer, or before it could be judged. The visit is
+        /// still asked, and an answer decides it anew (<see cref="AskLate"/>).</summary>
         public bool Decided, Older, TimedOut, Participates;
+
+        /// <summary>A mod that may refuse this visit's import was not asked and will not be: nothing is taken in it.</summary>
+        public bool Unasked;
 
         /// <summary>Decided while kiln.items had read no join of the character, and with no copy from the player: a brand-new
         /// character's join comes only with its first world save (<see cref="LateJoin"/>).</summary>
@@ -341,7 +359,7 @@ internal static class CarriedSync
                 if (v.Key == p.Key && v.Local == p.Local && Current(v) &&
                     !(v.HelloSent && !v.Decided && v.Link is PeerLink bound && p.Link is PeerLink next && !bound.SameConnection(next)))
                 {
-                    if (!v.HelloSent) v.Link = p.Link ?? v.Link;
+                    if (!v.HelloSent || v.TimedOut) v.Link = p.Link ?? v.Link;
                     continue;
                 }
                 Close(v);
@@ -440,6 +458,7 @@ internal static class CarriedSync
         if (v.Decided)
         {
             LateJoin(v);
+            if (v.TimedOut) AskLate(v);
             Retry(v);
             return;
         }
@@ -453,8 +472,7 @@ internal static class CarriedSync
             if (!link.Speaks)
             {
                 v.Older = true;
-                Decide(v, CarriedVerdict.Missing, "the player's game has no Kiln with carried item data (none, or an older one): nothing comes from it " +
-                                                  "and nothing is sent to it", participates: false);
+                Decide(v, CarriedVerdict.Missing, OlderText, participates: false);
                 return;
             }
             if (!v.OfferCame && (!v.HelloSent || _steps >= v.NextHello) && _steps - v.Started < OfferSteps)
@@ -494,12 +512,82 @@ internal static class CarriedSync
                 Decide(v, CarriedVerdict.Missing, (matched
                         ? "the player's progress offer did not come in time (a mod may refuse the visit's import)"
                         : "the world's own records of the character were not matched to its items in time") +
-                    ": the player's copy is not taken and stays as it is", participates: false, timedOut: true);
+                    ": the player's copy is not taken now and stays as it is; it is asked for again", participates: false, timedOut: true);
             return;
         }
         if (v.Window.Poll(TimeSpan.FromSeconds(_steps), vanilla: false))
             Decide(v, CarriedVerdict.Missing, $"no answer from the player's Kiln within {OfferSteps} seconds{(v.Hellos > 1 ? $" (asked {v.Hellos} times)" : "")}: " +
-                                              "nothing is taken, nothing is sent this visit", participates: false, timedOut: true);
+                                              "nothing is taken and nothing is sent; it is asked for again", participates: false, timedOut: true);
+    }
+
+    /// <summary>A visit whose window ended without a judged offer (a hello or its answer was lost, the player's game loaded
+    /// for longer, or this world was not ready to judge it) goes on being asked: every <see cref="HelloLateSteps"/> steps, at
+    /// most <see cref="HelloLateTries"/> times. An answer, also a late one to an earlier hello, is judged as one in time is
+    /// (<see cref="Admit"/>). Meanwhile the values on the items here can be used. So the player's copy is taken only while they
+    /// are still those of this world's last snapshot (<see cref="InstanceStore.CarriedPast"/>, and no save of this visit made
+    /// a newer one: <see cref="CarriedStore"/>). When something here changed them, both are kept, as in every dispute.</summary>
+    private static void AskLate(Visit v)
+    {
+        if (!v.Imports || v.Older) return;
+        if (v.Unasked) return;
+        if (CharacterSync.ProgressUnasked(v.Entity, v.Key))
+        {
+            // For the whole visit: that mod may be reloaded in it, and nobody would ask it then either. Not a verdict: no
+            // snapshot is made here that would keep the copy out at the next join (CarriedStore.Undecided).
+            v.Unasked = true;
+            v.Offer = null;
+            v.Reason = "the player's progress came too late to be taken, and a mod that may refuse the visit's import was not asked: " +
+                       "the player's copy stays as it is, and the next visit decides";
+            SavesRuntime.Log(LogLevel.Info, $"carried: {v}: {v.Reason}");
+            return;
+        }
+        if (!v.OfferCame)
+        {
+            if (_steps < v.NextHello && v.LocalRead is null) return;
+            if (v.LateHellos >= HelloLateTries)
+            {
+                v.NextHello = ulong.MaxValue;  // said once; an answer still on its way counts
+                v.Reason = $"no answer from the player's Kiln (asked {v.Hellos + v.LateHellos} times): nothing is taken, nothing is sent this visit";
+                SavesRuntime.Log(LogLevel.Info, $"carried: {v}: {v.Reason}");
+                return;
+            }
+            if (v.Local) LocalOffer(v);
+            else if (v.Link is { Ready: true } link)
+            {
+                if (!link.Speaks)
+                {
+                    v.Older = true;
+                    v.TimedOut = false;
+                    v.Reason = OlderText;
+                    SavesRuntime.Log(LogLevel.Info, $"carried: {v}: {v.Reason}");
+                    return;
+                }
+                var asked = v.HelloSent;
+                v.HelloSent = true;  // loopback may answer in Send
+                var sent = link.Send(new CarriedHello(v.Key.Id, v.Token, Format, link.MaxBytes, v.Imports, Late: true));
+                if (sent) v.LateHellos++;
+                else v.HelloSent = asked;
+                v.NextHello = _steps + (ulong)(sent ? HelloLateSteps : HelloSteps);
+            }
+        }
+        if (!v.OfferCame) return;
+        if (!v.Connected)
+        {
+            // the connection it came on is gone: a new one is asked
+            v.OfferCame = false;
+            v.Offer = null;
+            v.Withheld = null;
+            return;
+        }
+        ReadJoin(v);
+        if (v.WaitingForItems || !SavesRuntime.Store.Instances.JoinMatched(v.Key, v.Entity, v.Stamp) ||
+            CharacterSync.ProgressGate(v.Entity, v.Key, out _) == CharacterSync.Progress.Waiting) return;
+        SavesRuntime.Log(LogLevel.Info, $"carried: {v}: the player's Kiln answered {_steps - v.Started} seconds after the join");
+        var instances = SavesRuntime.Store.Instances;
+        v.Decided = false;  // for a mod that is asked about the copy too: a value it wrote now would be replaced a moment later
+        instances.BeginPass();
+        try { Admit(v); }
+        finally { instances.EndPass(); }
     }
 
     /// <summary>kiln.items joins a certain new character from its first world save, with an empty and complete carried join:
@@ -530,7 +618,7 @@ internal static class CarriedSync
             file = v.LocalRead.Result;
             if (file is null) return;
         }
-        if (!v.Window.Offer()) return;
+        if (!v.TimedOut && !v.Window.Offer()) return;
         v.LocalRead = null;
         v.OfferCame = true;
         v.OfferAt = _steps;
@@ -803,7 +891,13 @@ internal static class CarriedSync
         if (v.LocalRead is { } pending) pending.Canceled = true;
         v.LocalRead = null;
         v.Offer = null;
-        v.Built.Clear();
+        if (timedOut)
+        {
+            v.OfferCame = false;  // asked again: AskLate
+            v.Withheld = null;
+            v.NextHello = _steps + HelloLateSteps;
+        }
+        else v.Built.Clear();
         v.Verdict = verdict;
         v.Reason = reason;
         v.Participates = participates && !v.Older && !v.ServerHeld;
@@ -973,11 +1067,12 @@ internal static class CarriedSync
         }
     }
 
-    /// <summary>The player's Kiln answered the hello. Only the visit's own peer, character and token, once, before it was decided.</summary>
+    /// <summary>The player's Kiln answered the hello. Only the visit's own peer, character and token, once, before the visit was
+    /// decided or after it was decided without an answer (<see cref="AskLate"/> judges that one).</summary>
     internal static void Offered(EntityId from, CarriedOffer m)
     {
         if (!Visits.TryGetValue(from.Value, out var v) || v.Local || v.Key.Id != m.Character || v.Token != m.Visit || !Current(v)) return;
-        if (v.Decided || v.OfferCame || !v.HelloSent || !v.Window.Offer()) return;  // late, again, or never asked: ignored
+        if (v.OfferCame || !v.HelloSent || (v.Decided ? !v.TimedOut : !v.Window.Offer())) return;  // again, decided or never asked: ignored
         v.OfferCame = true;
         v.OfferAt = _steps;
         v.PeerMax = Math.Max(0, m.MaxBytes);
@@ -1074,10 +1169,11 @@ internal static class CarriedSync
     // The same visit's hello again: the world has no offer yet, the answer to the last one may be lost. It is answered
     // again; a file still being read is answered with once, a hello arriving after the world's verdict or an update is
     // ignored, and updates an answer has allowed stay allowed (this hello can have been sent before the offer arrived).
+    // A late one (Late) was sent after a verdict made without an answer: it is answered.
     internal static void ClientHello(CarriedHello m, NetPeer? server)
     {
         var again = m.Character == _clientCharacter && m.Visit == _clientVisit && server == _clientServer;
-        if (again && (_reply is not null || _clientDecided)) return;
+        if (again && (_reply is not null || (_clientDecided && !m.Late))) return;
         DropOffer();
         _clientServer = server;
         _clientCharacter = m.Character;
