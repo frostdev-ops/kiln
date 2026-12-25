@@ -29311,7 +29311,7 @@
       "modes": [
         "observe"
       ],
-      "doc": "Carries out the queued teleports: it moves each entity and puts its state right. Watch out: it is a system of the game that runs once in every step for a whole batch of entities, on a job thread, and is here for watching only. Kiln's own way: Blink.To and ProtectedTeleport.To, and GameSystems.Hook to run code around the system.",
+      "doc": "Carries out the queued teleports: it moves each entity and puts its state right. Watch out: it is a system of the game that runs once in every step for a whole batch of entities, on a job thread, and is here for watching only. Kiln's own way: Blink.To and ProtectedTeleport.To, TeleportOptions.WaitForGround and PlayerRules.TravelWaitForGround to land only where the ground is loaded, and GameSystems.Hook to run code around the system.",
       "params": [
         {
           "name": "context",
@@ -29321,6 +29321,40 @@
       ],
       "returns": "void",
       "notes": "Nothing calls it directly: the game reaches it through its table of systems.",
+      "taps": [
+        {
+          "name": "hold",
+          "symbol": "world/TeleportApplyHold",
+          "mode": "modify",
+          "checked": true,
+          "capability": "world.teleport_wait",
+          "reads": [
+            {
+              "name": "programCtx",
+              "reg": "rsi",
+              "type": "opaquePtr"
+            },
+            {
+              "name": "frameBase",
+              "reg": "rbp",
+              "type": "opaquePtr"
+            },
+            {
+              "name": "stack",
+              "reg": "rsp",
+              "type": "opaquePtr"
+            }
+          ],
+          "writes": [
+            {
+              "name": "nextIp",
+              "reg": "rip",
+              "type": "u64"
+            }
+          ],
+          "notes": "Once per pending traveller, before the game reads its ground-snap flag. Writing nextIp = world/TeleportApplyNext leaves the entity and its Teleport component as they are for this step, as the game's own ground search does."
+        }
+      ],
       "calls": [
         {
           "name": "firstRow",
@@ -32913,54 +32947,6 @@
             }
           ],
           "notes": "Where every path of the player system's step leaves a player. No register is modified, but puts back what a cast wrote into the input and the control."
-        }
-      ],
-      "params": [],
-      "returns": "void"
-    },
-    {
-      "id": "world.teleportLanding",
-      "displayName": "World: Teleport Landing",
-      "side": "both",
-      "thread": "jobWorker",
-      "symbol": "world/TeleportApply",
-      "callingConvention": "win64",
-      "stability": "internal",
-      "modes": [],
-      "capability": "world.teleport_wait",
-      "doc": "Scope anchor for the place in the game's teleport apply system where a traveller can be left for the next step. Kiln's own way: TeleportOptions.WaitForGround and PlayerRules.TravelWaitForGround.",
-      "taps": [
-        {
-          "name": "hold",
-          "symbol": "world/TeleportApplyHold",
-          "mode": "modify",
-          "checked": true,
-          "capability": "world.teleport_wait",
-          "reads": [
-            {
-              "name": "programCtx",
-              "reg": "rsi",
-              "type": "opaquePtr"
-            },
-            {
-              "name": "frameBase",
-              "reg": "rbp",
-              "type": "opaquePtr"
-            },
-            {
-              "name": "stack",
-              "reg": "rsp",
-              "type": "opaquePtr"
-            }
-          ],
-          "writes": [
-            {
-              "name": "nextIp",
-              "reg": "rip",
-              "type": "u64"
-            }
-          ],
-          "notes": "Once per pending traveller, before the game reads its ground-snap flag. Writing nextIp = world/TeleportApplyNext leaves the entity and its Teleport component as they are for this step, as the game's own ground search does."
         }
       ],
       "params": [],

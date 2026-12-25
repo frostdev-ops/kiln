@@ -60,8 +60,8 @@ public enum GameAction
     /// 1.0.</summary>
     /// <remarks>With keyboard and mouse it is the input of the game's <c>Block</c> binding (the right mouse button unless the
     /// player moved it), with a controller the game's <c>RangedCombatArm</c> (the trigger); decided at each sample. Unlike
-    /// <see cref="Block"/> and <see cref="SecondaryAttack"/> it does not change with the item: read it to aim something of
-    /// your own. It reads the input and does not take it from the game; <see cref="GameInputSample.Release"/> or a hold does,
+    /// <see cref="SecondaryAttack"/> it does not change with the item, and unlike <see cref="Block"/> it is the trigger on a
+    /// controller: read it to aim something of your own. It reads the input and does not take it from the game; <see cref="GameInputSample.Release"/> or a hold does,
     /// and then the item's own block or aim does not happen either. A build whose reflection lacks the input record's device
     /// never reads it as held, and a <see cref="GameInputPlayer"/> step there answers
     /// <see cref="GameInputRefusal.Unsupported"/>. A server reads a player's with <c>PlayerStates.InputOf</c>

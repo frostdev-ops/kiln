@@ -199,7 +199,7 @@ other clients resolve it.
   action-bar hold. While a hold asks and the gate is open, the answer is no: the swap is not submitted. A press that was
   down (or firing) during the hold is **latched**: it stays without effect until the binding is up and the action has
   stopped firing, so a release after the hold's end changes nothing. A press that begins after the hold is the player's
-  own, even while an older release still fires. Kiln writes only the answer's register, no game memory, and reads the
+  own: tap and release fire only while the key is up, so a new press ends what an older release still fires. Kiln writes only the answer's register, no game memory, and reads the
   mapper only while a hold asks or a latched press is not over. While the gate is closed (a menu, Kiln's UI, no focus)
   nothing is held and the page is the game's, like the slot keys.
 - **Not a `GameAction`.** `GameAction` reads the record's digital input (`PlayerInputType`), which has no page bit; this

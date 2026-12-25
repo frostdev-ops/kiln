@@ -40121,7 +40121,9 @@
           "modes": [
             "observe"
           ],
-          "taps": [],
+          "taps": [
+            "hold"
+          ],
           "thread": "jobWorker",
           "params": [
             "context:opaquePtr@rcx"
@@ -40129,11 +40131,34 @@
           "returns": "void",
           "returnSize": 0,
           "stackArgs": 0,
-          "tapMasks": [],
+          "tapMasks": [
+            {
+              "name": "hold",
+              "mode": "modify",
+              "checked": true,
+              "reads": [
+                "programCtx:opaquePtr@rsi",
+                "frameBase:opaquePtr@rbp",
+                "stack:opaquePtr@rsp"
+              ],
+              "writes": [
+                "nextIp:u64@rip"
+              ]
+            }
+          ],
           "capability": "",
-          "tapCapabilities": [],
+          "tapCapabilities": [
+            "world.teleport_wait"
+          ],
           "callingConvention": "win64",
           "sret": false,
+          "tapOptions": [
+            {
+              "symbol": "world/TeleportApplyHold",
+              "mutatesMemory": false,
+              "order": null
+            }
+          ],
           "calls": [
             {
               "name": "firstRow",
@@ -41807,51 +41832,6 @@
             {
               "symbol": "world/TravelPassEnd",
               "mutatesMemory": true,
-              "order": null
-            }
-          ]
-        },
-        "world.teleportLanding": {
-          "id": 902,
-          "since": "1.0.0",
-          "kind": "function",
-          "side": "both",
-          "stability": "internal",
-          "symbol": "world/TeleportApply",
-          "modes": [],
-          "taps": [
-            "hold"
-          ],
-          "thread": "jobWorker",
-          "params": [],
-          "returns": "void",
-          "returnSize": 0,
-          "stackArgs": 0,
-          "tapMasks": [
-            {
-              "name": "hold",
-              "mode": "modify",
-              "checked": true,
-              "reads": [
-                "programCtx:opaquePtr@rsi",
-                "frameBase:opaquePtr@rbp",
-                "stack:opaquePtr@rsp"
-              ],
-              "writes": [
-                "nextIp:u64@rip"
-              ]
-            }
-          ],
-          "capability": "world.teleport_wait",
-          "tapCapabilities": [
-            "world.teleport_wait"
-          ],
-          "callingConvention": "win64",
-          "sret": false,
-          "tapOptions": [
-            {
-              "symbol": "world/TeleportApplyHold",
-              "mutatesMemory": false,
               "order": null
             }
           ]

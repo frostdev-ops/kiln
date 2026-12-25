@@ -1001,7 +1001,7 @@
         }
       ],
       "evidence": [
-        "sigdb/symbols/server.d/rider-teleport.json:21-24",
+        "sigdb/symbols/server.d/rider-teleport.json:22-25",
         "native/services/world/teleport.cpp:143-149",
         "native/services/world/teleport.cpp:179-194",
         "native/services/world/teleport.cpp:226-239",
@@ -2343,7 +2343,7 @@
         "PlayerRules.TravelWaitForGround"
       ],
       "evidence": [
-        "sigdb/symbols/server.d/world-teleport-wait.json:6-24",
+        "sigdb/symbols/server.d/world-teleport-wait.json:6-14",
         "native/services/world/wait_core.h:93-185",
         "native/services/world/wait.cpp:119-144"
       ],

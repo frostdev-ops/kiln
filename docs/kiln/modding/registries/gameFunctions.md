@@ -358,7 +358,7 @@ A before that cancels (where the function allows it) skips the rest of the befor
 | `ui.clipPush` | Push UI Clip Rectangle | client | clientMain | service | call | `-` | - |
 | `creatureFlight.writeVelocity` | Write Velocity Record | both | jobWorker | service | call | `-` | - |
 | `world.entityComponent` | Entity Component | both | any | service | call | `-` | - |
-| `world.guardedTeleportUpdate` | Teleport System | both | jobWorker | service | observe | `-` | - |
+| `world.guardedTeleportUpdate` | Teleport System | both | jobWorker | service | observe | `-` | hold |
 | `world.despawnCheck` | Despawn Check | both | jobWorker | service | observe | `-` | - |
 | `render.outlineColour` | Outline Colour | client | render | service | observe, before, after, override | `-` | - |
 | `camera.transform` | Player Camera Transform | client | any | service | observe, before, after | `-` | - |
@@ -4212,7 +4212,7 @@ Finds a component of an entity by the component's type. type points to the type'
 
 ### `world.guardedTeleportUpdate`
 
-Carries out the queued teleports: it moves each entity and puts its state right. Watch out: it is a system of the game that runs once in every step for a whole batch of entities, on a job thread, and is here for watching only. Kiln's own way: Blink.To and ProtectedTeleport.To, and GameSystems.Hook to run code around the system.
+Carries out the queued teleports: it moves each entity and puts its state right. Watch out: it is a system of the game that runs once in every step for a whole batch of entities, on a job thread, and is here for watching only. Kiln's own way: Blink.To and ProtectedTeleport.To, TeleportOptions.WaitForGround and PlayerRules.TravelWaitForGround to land only where the ground is loaded, and GameSystems.Hook to run code around the system.
 
 - Stable id: `0x00360310`
 - Side and thread: both, jobWorker
@@ -4220,6 +4220,10 @@ Carries out the queued teleports: it moves each entity and puts its state right.
 - Stages: observe
 - Arguments: 0 `context`: pointer (ArgInt)
 - Returns: nothing
+
+| Tap | Mode | Checked | Capability | Reads | Writes | write_mask |
+|---|---|---|---|---|---|---|
+| `hold` | modify | yes | `world.teleport_wait` | programCtx, frameBase, stack | nextIp | `0x400000000` |
 
 ### `world.despawnCheck`
 

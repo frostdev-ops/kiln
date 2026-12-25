@@ -1157,7 +1157,7 @@ void test_swap_press_across_hold() {
     check(s.ask(true), "swap: a new press swaps");
     s.keys(false);
     s.ask(false);
-    // pressed again while the old release still fires: the new press counts
+    // a new press right after that release (the game's own release trigger has stopped by then): it counts at once
     h = take_bar();
     s.keys(true);
     s.ask(false);
@@ -1165,7 +1165,7 @@ void test_swap_press_across_hold() {
     s.keys(false);
     check(!s.ask(true), "swap: the hold's press released");
     s.keys(true);
-    check(s.ask(true), "swap: a press that starts after the hold is the player's own, even while the action still fires");
+    check(s.ask(true), "swap: a press that starts after the hold is the player's own");
 }
 
 void test_swap_pad_and_quiet() {

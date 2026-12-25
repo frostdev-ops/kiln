@@ -44,7 +44,7 @@
     }
   },
   "declared": {
-    "symbols": 1589,
+    "symbols": 1588,
     "constants": 1612,
     "features": 365
   },
@@ -1403,7 +1403,6 @@
     "world/SliceTaskFn": "0x68edf0",
     "world/SpatialQuery": "0x67e500",
     "world/StepPrograms": "0x64db20",
-    "world/TeleportApply": "0x92880",
     "world/TeleportApplyHold": "0x92b8c",
     "world/TeleportApplyNext": "0x93031",
     "world/TeleportApplyTarget": "0x92b17",
@@ -7841,7 +7840,6 @@
       "date": "2026-12-25",
       "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
-        "world/TeleportApply": "static",
         "world/TeleportApplyHold": "static",
         "world/TeleportApplyNext": "static",
         "world/TeleportApplyTarget": "static"
