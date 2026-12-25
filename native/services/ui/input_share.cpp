@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MIT
+// gate: exempt process plumbing (calls the end functions mods gave share_take; Kiln's own share records, the screen and
+// the player's health through other services; no game memory or game function)
 // kiln.ui.input shares (since 1.0.0, kiln_ui_input.h "Sharing input with the game"): the live shares, their end functions,
 // the client world's death watch, and the flags the input paths read. The rules are input_share.h's. Callers: input.cpp
 // (the pads' and the mouse's reads, Escape, focus loss), game.cpp (each UI frame: the screen and the world), input_own.cpp
