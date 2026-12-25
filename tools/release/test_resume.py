@@ -14,6 +14,7 @@ import re
 import subprocess
 import tempfile
 import time
+import tomllib
 import unittest
 
 HERE = Path(__file__).resolve().parent
@@ -330,6 +331,18 @@ class NewCommit(Scratch):
                 self.assertEqual([a for a, *_ in rows], ["run"] * len(resume.NAMES))
                 self.assertIn("in no stage's input list: everything is rebuilt", rows[0][3])
                 git(self.repo, "reset", "-q", "--hard", self.c1)
+
+    def test_every_script_of_the_checks_side_by_side_is_the_folders(self):
+        """A script that pipeline/checks/release.toml or the target's steps read and that no stage lists would rebuild the whole release."""
+        names = set()
+        for f in ("pipeline/steps.toml", "pipeline/checks/release.toml"):
+            d = tomllib.loads((REPO / f).read_text())
+            for e in (*d.get("step", {}).values(), *d.get("check", {}).values()):
+                if e.get("tier") == "release":
+                    names |= {x for x in (e["run"].split()[0], *e["src"]) if x.startswith("pipeline/")}
+        names.discard("pipeline/image/lock.toml")  # the build image's own: a change there is another compiler
+        self.assertLess(20, len(names))
+        self.assertEqual([], [n for n in sorted(names) if resume.first_stage(n) != resume.NAMES.index("folder")])
 
     def test_soundcook_vendored_sources_and_toolchain_rebuild_the_helper_first(self):
         for path in ("native/third_party/dr_libs/dr_flac.h", "native/third_party/stb_vorbis/stb_vorbis.c",
