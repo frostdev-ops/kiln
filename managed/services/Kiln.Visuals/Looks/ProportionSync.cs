@@ -172,6 +172,7 @@ internal static class ProportionSync
     private static uint _clientSession;
     private static int _badFrames;
     private static int _sinkFaults;
+    private static readonly HashSet<string> IdleTold = new(StringComparer.Ordinal);
     private static bool _started;
     private static int _startGeneration = -1;
     private static NetChannel? _channel;
@@ -189,6 +190,7 @@ internal static class ProportionSync
             _clientSession = 0;
             _badFrames = 0;
             _sinkFaults = 0;
+            IdleTold.Clear();
             _started = false;
             _startGeneration = -1;
             try { _channel?.Dispose(); } catch { /* closing on reset */ }
@@ -215,6 +217,13 @@ internal static class ProportionSync
         if (entity.IsNone) return;
         EnsureStarted();
         var rows = shape is null ? [] : BodyProportions.Rows(shape);
+        if (shape?.Proportions is { } given)
+            foreach (var (name, why) in given.Idle())
+            {
+                lock (Gate)
+                    if (!IdleTold.Add(name)) continue;
+                _host.Log(LogLevel.Warn, $"proportions: the size of {name} does not do all it says: {why}");
+            }
         lock (Gate)
         {
             if (rows.Length == 0 ? !Shapes.ContainsKey(entity.Value)
@@ -251,11 +260,16 @@ internal static class ProportionSync
         foreach (var f in BodyShapeWire.EncodeClear(drop, _host.MaxMessageBytes)) _host.Broadcast(ProportionWire.MsgClear, f);
     }
 
-    /// <summary>Server: a Kiln client's channel is ready: it gets every character's rows.</summary>
+    /// <summary>Server: a Kiln client's channel is ready: it gets every character's rows, and nothing when there are none (what
+    /// an earlier server sent went with the client's leaving it).</summary>
     internal static void SendSnapshot(object peer)
     {
         List<ProportionEntry> entries;
-        lock (Gate) entries = [.. Shapes.OrderBy(p => p.Key).Select(p => new ProportionEntry(p.Key, p.Value))];
+        lock (Gate)
+        {
+            if (Shapes.Count == 0) return;
+            entries = [.. Shapes.OrderBy(p => p.Key).Select(p => new ProportionEntry(p.Key, p.Value))];
+        }
         foreach (var f in ProportionWire.EncodeSnapshot(entries, _host.MaxMessageBytes)) _host.Send(peer, ProportionWire.MsgSnapshot, f);
     }
 

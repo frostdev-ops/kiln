@@ -82,8 +82,10 @@ public sealed class CharacterBonesTests : IDisposable
     {
         BoneEntries.Clip("m", "walk", fade: 0.5f);
         Assert.True(CharacterBones.Play(P, "m:walk"));
+        BoneRuntime.ServerTick();
         var frames = _host.Broadcasts.Count;
         Assert.True(CharacterBones.Play(P, "m:walk"));       // nothing new: no event, no frame
+        BoneRuntime.ServerTick();
         Assert.Equal(frames, _host.Broadcasts.Count);
         Assert.True(CharacterBones.Stop(P, "m:walk"));
         Assert.False(CharacterBones.Stop(P, "m:walk"));
@@ -130,6 +132,59 @@ public sealed class CharacterBonesTests : IDisposable
         Assert.True(float.IsNaN(row.Place));
         Assert.Equal(_host.NowMs - 3000, row.StartMs);
         Assert.Equal(["started m:open"], _host.Events());
+    }
+
+    // kbc::fade_of (bone_clip_core.h) while a clip plays, and where it is
+    private float Faded(BoneClipRow r) => r.FadeIn > 0 ? Math.Clamp((_host.NowMs - r.StartMs) / 1000f / r.FadeIn, 0, 1) : 1;
+    private float At(BoneClipRow r) => float.IsNaN(r.Place) ? (_host.NowMs - r.StartMs) / 1000f * r.Speed : r.Place * 4;
+
+    [Theory]
+    [InlineData("let go at the start")]
+    [InlineData("let go in the middle")]
+    [InlineData("much faster")]
+    [InlineData("over again")]
+    public void A_clip_that_is_all_there_does_not_fade_in_again(string how)
+    {
+        BoneEntries.Clip("m", "open", seconds: 4, loop: how == "much faster", fade: 0.5f);
+        if (how.StartsWith("let go")) Assert.True(CharacterBones.SetPlace(P, "open", how.EndsWith("start") ? 0 : 0.5f));
+        else Assert.True(CharacterBones.Play(P, "open"));
+        _host.NowMs += 2000;
+        var before = Assert.Single(_player.Clip[10]);
+        Assert.Equal(1, Faded(before));
+        var at = At(before);
+        Assert.True(CharacterBones.Play(P, "open", how == "much faster" ? new BonePlayOptions { Speed = 20 } : null));
+        var after = Assert.Single(_player.Clip[10]);
+        Assert.Equal(1, Faded(after));
+        Assert.Equal(how == "over again" ? 0 : at, At(after), 0.05f);
+    }
+
+    [Fact]
+    public void A_clip_let_go_while_it_fades_in_goes_on_fading()
+    {
+        BoneEntries.Clip("m", "open", seconds: 4, fade: 1);
+        Assert.True(CharacterBones.SetPlace(P, "open", 0.75f));
+        _host.NowMs += 400;
+        Assert.True(CharacterBones.Play(P, "open"));
+        var row = Assert.Single(_player.Clip[10]);
+        Assert.Equal(0.4f, Faded(row), 0.01f);
+        Assert.Equal(3, At(row), 0.01f);
+    }
+
+    [Fact]
+    public void The_next_player_with_the_same_entity_starts_with_nothing()
+    {
+        BoneEntries.Clip("m", "walk");
+        Assert.True(CharacterBones.Play(P, "walk"));
+        BoneRuntime.ServerTick();
+        BoneRuntime.Gone(P);                                 // left, and another one is in the slot in the same second
+        Assert.Empty(CharacterBones.Playing(P));
+        Assert.Empty(_player.Clip[10]);
+        BoneRuntime.ServerTick();
+        Assert.Equal(BoneWire.MsgClear, _host.Broadcasts.Last().Message);
+        Assert.Equal(["started m:walk", "ended m:walk"], _host.Events());
+        BoneRuntime.Gone(P);
+        BoneRuntime.ServerTick();
+        Assert.Equal(2, _host.Broadcasts.Count);
     }
 
     [Fact]

@@ -1,0 +1,110 @@
+# The player's body
+
+Everything a mod can do to how the player character is built and moves, and where to read on. Most of it is new since
+0.2.0-dev.33.34 (mod API 0.2.79), experimental (`KILNX037`) and **not yet seen in a real game**; the 15 body slots, tints and
+heights are older.
+
+## What do you want to do?
+
+| You want | Use | Read |
+|---|---|---|
+| Swap a piece of the body for a model of yours: head, hands, hair, beard ... | a `bodyParts` block with `part`, `BodyParts.Wear` | [Body parts](cosmetics.md#body-parts-since-020-dev3318-experimental-kilnx037) |
+| **Add** something to the body, and leave the game's pieces as they are | a `bodyPlaces` block, a `bodyParts` block with `place`, `BodyPlaces.Set` | [Places of your own](cosmetics.md#parts-in-places-of-your-own-since-020-dev3334) |
+| Take a piece of the game's body away (its ears, a finger) and keep the face, skin and settings | a `bodyRegions` block, `hidesRegions` in a look or `BodyRegions.Hide` | [Places of your own](cosmetics.md#parts-in-places-of-your-own-since-020-dev3334), *Regions* |
+| Bones the player's skeleton doesn't have, that swing by themselves or that you animate | a `boneSets` block, `bones` in a look | [Bones of your own](character-bones.md) |
+| Another posture or movement over the game's own animation, on the player's bones or yours | a `boneClips` block (with `while`, no code at all), `CharacterBones.Play` | [Clips](character-bones.md#clips) |
+| One bone turned, moved or sized from code, every frame if you like | `CharacterBones.Set` | [Code](character-bones.md#code) |
+| Longer legs, thicker arms, a bigger head | `BodyShape.Proportions`, `CharacterBody.Set` | [Proportions](../services/appearance.md#proportions-since-020-dev3334) |
+| The whole character larger or smaller, wider or narrower | `BodyShape.Uniform`, `CharacterBody.Set` | [Appearance](../services/appearance.md) |
+| Other colours of skin, hair, eyes; whole looks to pick | `characterColors`, `characterPresets`, `Appearance.Set` | [Mod looks](../services/appearance.md#mod-looks) |
+| Something to wear over the body in a vanity slot | a `cosmetics` block | [Cosmetics](cosmetics.md) |
+| A whole new animation state with rules of its own, in the game's animation graph | `assets/player-states.json` | [Animations](animations.md) |
+
+They go together: a part in a place can have bones of its own, clips move those bones and the player's at once, and it all
+follows the character's proportions.
+
+## From nothing to something that moves
+
+A part that hangs on the body, on two bones of its own, and lifts while the player sprints. Nothing of it is code:
+
+```jsonc
+// blocks/body.json
+{ "format": 1,
+  "bodyPlaces": { "back": { "name": "Back" } },
+  "boneSets":   { "fin-bones": { "name": "Fin", "model": "models/fin.glb" } },
+  "bodyParts":  { "fin": { "name": "Back Fin", "place": "back",
+      "look": { "model": "models/fin.glb", "bones": "fin-bones" } } },
+  "boneClips":  { "fin-up": { "gltf": "models/fin_up.glb", "set": "fin-bones", "while": "Sprinting" } } }
+```
+
+1. `kiln skeleton player player.glb` writes the player's skeleton from your own game. Model on it, add your bones to its
+   armature ([Making the file](character-bones.md#making-the-file)).
+2. `kiln cook` makes the files the game reads. Every player's PC does this by itself when the mod is installed.
+3. Put it on: code calls `BodyPlaces.Set`, or a preset names it (`"places": { "back": "fin" }`).
+
+And from code, on the server:
+
+```csharp
+BodyPlaces.Set(player.Entity, "my-mod:back", "my-mod:fin");             // worn from now on, saved with the character
+foreach (var (place, part) in BodyPlaces.Of(player.Entity))
+    Log.Info($"{place.DisplayName}: {part.DisplayName}");
+
+BodyRegions.Hide(player.Entity, "my-mod:human-ears");                   // a region of the game's body, with no part at all
+foreach (var hidden in BodyRegions.HiddenOn(player.Entity)) Log.Info(hidden.DisplayName);
+
+CharacterBones.SetPlace(player.Entity, "fin-up", 0.5f);                 // a clip held half way: any value of yours can drive it
+var playing = CharacterBones.Playing(player.Entity);
+
+var shape = CharacterBody.Of(player.Entity) ?? BodyShape.Normal;        // keep the height somebody else set
+CharacterBody.Set(player.Entity, shape with { Proportions = new() { Legs = new(Length: 1.15f) } });
+
+BodyPlaces.Clear(player.Entity, "my-mod:back");                         // and back again
+BodyRegions.Show(player.Entity, "my-mod:human-ears");
+CharacterBones.Stop(player.Entity, "fin-up");
+CharacterBody.Set(player.Entity, shape with { Proportions = null });
+```
+
+## Who decides, who sees it, what is saved
+
+| | Set where | Players with Kiln see it | Saved with the character |
+|---|---|---|---|
+| Parts in slots and places, regions, size, proportions, colours | the server | yes, also who joins later | yes |
+| Clips | the server | yes, also who joins later, at the same point | no: start them again when a player joins (`while` does it by itself) |
+| Turns (`CharacterBones.Set`), `BodyPlaces.TryOn` | each PC for itself | only this PC | no |
+
+- **A client never changes another player's body, nor its own, for others.** Kiln has no message for it. A mod that lets players
+  choose sends its own request and lets the server decide.
+- **Players without Kiln** see the game's own body and are sent nothing of this. A Kiln before 0.2.0-dev.33.34 shows the same.
+- **The server's hits, reach and collision** go by the game's own pose and body. `BodyShape`'s height and width also scale the
+  capsule; proportions, parts, clips and turns change nothing there.
+- **Without the mod** a character keeps what it wears in its save. It isn't drawn meanwhile, and is there again with the mod.
+
+## What a mod needs
+
+- `"clients": "mod"` as soon as a file of yours is drawn or a region is hidden: every player's PC makes its files from its own
+  game. A part that is `like` a game item's, proportions and clips started by code of a server mod need `kiln`.
+- `"apiVersion": "0.2.79"` in a data-only mod that uses `bodyPlaces`, `bodyRegions`, `boneSets`, `boneClips` or a part with a
+  `place`. Older Kilns then say that the mod needs a newer Kiln. Without it they load the rest of the mod and log one error for
+  each of these sections. A mod with code gets this from the SDK it is built with.
+- Ask what this game can draw before you offer it in a menu:
+
+```csharp
+var parts = Capabilities.Is(BodyPlaces.Capability);                     // parts in places
+var regions = Capabilities.Is(BodyRegions.Capability);                  // hidden regions
+var bones = Capabilities.Is(CharacterBones.OwnBonesCapability);         // bones of mods' own
+var layer = Capabilities.Is(CharacterBones.LayerCapability);            // clips and turns on the player's bones
+var sizes = Capabilities.Is(CharacterBody.ProportionsCapability);       // proportions
+if (!parts) Log.Info(Capabilities.Why(BodyPlaces.Capability));          // the reason, for your log
+```
+
+## Names
+
+A block's full name is `mod-id:name`. Two mods can both call a place, a set or a clip `back`: they are two different things. The
+full name always works. `CharacterBones` reads a short name as one of your own mod's; `BodyPlaces` and `BodyRegions` take a short
+name when only one loaded mod uses it. Renaming a block? Keep its old name in `was`, or saved characters lose what they wear there.
+
+## Not there yet
+
+A whole skeleton of your own with the game's animations on it; bones, parts in places and hidden regions in the game's own
+previews (inventory, character creator, barber); hits that follow what is drawn. More in [limits.md](limits.md) and at the end of
+each page above.

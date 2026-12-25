@@ -13,9 +13,11 @@ namespace Kiln;
 [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed record BoneTurn
 {
-    /// <summary>The turn, in the bone's own frame: added to the pose (or instead of it with <see cref="Replaces"/>).</summary>
+    /// <summary>The turn, in the bone's own frame: added to the pose (or instead of it with <see cref="Replaces"/>). The axes are
+    /// the game's, which mirror glTF's and Blender's X: a turn about the bone's X goes as it does there, one about its Y or Z
+    /// the other way round.</summary>
     public Quaternion? Rotation { get; init; }
-    /// <summary>A move in the parent's frame, metres.</summary>
+    /// <summary>A move in the parent's frame, metres. The game's axes mirror glTF's and Blender's: X points the other way.</summary>
     public Vector3? Offset { get; init; }
     /// <summary>A factor of the size, per axis.</summary>
     public Vector3? Scale { get; init; }
@@ -25,7 +27,7 @@ public sealed record BoneTurn
     public bool Replaces { get; init; }
 
     /// <summary>A turn of <paramref name="x"/>, <paramref name="y"/> and <paramref name="z"/> degrees about the bone's own axes,
-    /// added to the pose: Z first, then X, then Y.</summary>
+    /// added to the pose: Z first, then X, then Y. The axes are the game's (see <see cref="Rotation"/>).</summary>
     public static BoneTurn Euler(float x, float y, float z) => new()
     {
         Rotation = Quaternion.CreateFromYawPitchRoll(float.DegreesToRadians(y), float.DegreesToRadians(x), float.DegreesToRadians(z)),
@@ -44,7 +46,8 @@ public sealed record BonePlayOptions
     public float? Weight { get; init; }
     /// <summary>Seconds in and out. Null: the block's.</summary>
     public float? Fade { get; init; }
-    /// <summary>Speed, 0 or more (1 is as made). Null: the block's.</summary>
+    /// <summary>Speed, 0 or more (1 is as made; 0 stands at the first picture: hold another with <see cref="Place"/>). Null: the
+    /// block's.</summary>
     public float? Speed { get; init; }
     /// <summary>A place of the clip, 0 to 1, to hold it at (<see cref="CharacterBones.SetPlace"/>). Null: it runs.</summary>
     public float? Place { get; init; }
@@ -96,7 +99,8 @@ public sealed class BoneClipStartedEvent : KilnEvent, IEntityEvent
     public bool Involves(EntityId entity) => !entity.IsNone && entity == Character;
 }
 
-/// <summary>A clip on a character was stopped or reached its end; it fades out from now. Raised on the server and on every
+/// <summary>A clip on a character was stopped or reached its end; it fades out from now, so it is still drawn for its fade. Also
+/// raised when the character is gone or the clip's mod unloads, but not when the world ends. Raised on the server and on every
 /// Kiln client, on the tick thread. Since 0.2.0-dev.33.34.</summary>
 [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed class BoneClipEndedEvent : KilnEvent, IEntityEvent
@@ -145,8 +149,9 @@ public static class CharacterBones
     public static IReadOnlyList<BoneClipInfo> Clips =>
         [.. BoneCatalog.Clips.Select(c => new BoneClipInfo(c.Full, c.Mod, c.SetName, c.Bones, c.Seconds, c.Loop, c.DisplayName))];
 
-    /// <summary>Starts a clip on a character for everyone who has Kiln. A clip already playing takes the new options (one with an
-    /// end starts over). Server, tick thread.</summary>
+    /// <summary>Starts a clip on a character for everyone who has Kiln. A clip already playing takes the new options: one that loops
+    /// goes on, one with an end starts over (without a <see cref="BoneClipStartedEvent"/>, as it never ended). Joined players get
+    /// a character's changes once a server step, however many calls it takes. Server, tick thread.</summary>
     /// <param name="character">A player's entity.</param>
     /// <param name="clip">The clip's full name <c>mod:clip</c>, or its name in the calling mod.</param>
     /// <param name="options">Where to differ from the clip's block.</param>

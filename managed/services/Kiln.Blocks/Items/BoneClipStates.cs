@@ -14,7 +14,7 @@ internal static class BoneClipStates
     private static readonly List<While> Entries = new();
     // what was last done for a character and a clip
     private static readonly Dictionary<(uint Entity, string Clip), bool> Held = new();
-    private static IDisposable? _states, _sweep;
+    private static IDisposable? _states, _sweep, _left;
     private static int _epoch;
     private static bool _toldNoStates;
 
@@ -68,7 +68,18 @@ internal static class BoneClipStates
     {
         lock (Gate)
         {
-            if (Entries.Count == 0 || !ServerSide()) return;
+            if (Entries.Count == 0)
+            {
+                // the last one is gone (its mod unloaded): nobody asks any more
+                _states?.Dispose();
+                _sweep?.Dispose();
+                _left?.Dispose();
+                _states = _sweep = _left = null;
+                return;
+            }
+            if (!ServerSide()) return;
+            // the next player gets the same entity: theirs starts again
+            if (Players.Available) _left ??= Events.On<PlayerLeftEvent>(e => Left(e.Player.Entity), EventPriority.Monitor);
             if (Entries.Any(e => e.State != null))
             {
                 if (PlayerStates.Available) _states ??= Events.On<PlayerStateChangedEvent>(e => OnState(e.Player.Entity, e.State, e.Entered));
@@ -84,6 +95,13 @@ internal static class BoneClipStates
                 if (step % 25 == 11 && ServerSide()) Sweep();
             });
         }
+    }
+
+    /// <summary>A player left: what was done for them says nothing about the next one with that entity.</summary>
+    internal static void Left(EntityId who)
+    {
+        lock (Gate)
+            foreach (var key in Held.Keys.Where(k => k.Entity == who.Value).ToList()) Held.Remove(key);
     }
 
     internal static void OnState(EntityId who, PlayerStateId state, bool entered)

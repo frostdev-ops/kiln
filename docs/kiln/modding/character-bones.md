@@ -4,7 +4,8 @@ Since 0.2.0-dev.33.34 (mod API 0.2.79), experimental (`KILNX037`). Not yet seen 
 
 A mod can add bones to the player's skeleton, weight a worn model to them, move them with clips and turn them by code, and lay
 clips and turns over the player's own bones. Everything is drawn by each player's own game: a player without Kiln sees the plain
-character, and the server knows nothing of where bones are ([below](#what-the-server-knows)). It needs `clients: mod`.
+character, and the server knows nothing of where bones are ([below](#what-the-server-knows)). It needs `clients: mod`. Everything
+else a mod can do to the body: [player-body.md](player-body.md).
 
 | You want | You write |
 |---|---|
@@ -188,7 +189,8 @@ Blocks.Define("tucked", new BoneClipBlock
 `CharacterBones` (client and server). Every name a method takes is `mod:name`, or the name alone for your own mod's.
 
 **Clips** are started on the server, on the tick thread, and everyone with Kiln sees them; a player who joins later sees them at
-the same point.
+the same point. A clip that runs sends nothing more, and what you change on a character in one server step is sent once, so a
+`SetPlace` every step costs one small message per step.
 
 ```csharp
 CharacterBones.Play(player, "open");                                    // the block's weight, speed and fade
@@ -199,11 +201,14 @@ foreach (var clip in CharacterBones.Playing(player))
     Log.Info($"{clip.DisplayName} {clip.Weight}");
 ```
 
-`Play` on a clip that already plays takes the new options; a clip with `loop: false` starts over, and one held at a place goes on
-from there. `SetPlace` is how to drive a clip by a value of your own (how far something opens, how much someone is scared).
+`Play` on a clip that already plays takes the new options: one that loops goes on where it is, one with `loop: false` **starts
+over** (without another started event, as it never ended), and one held at a place goes on from there. So call it when
+something happens, not every step. `SetPlace` is how to drive a clip by a value of your own (how far something opens, how much someone is scared).
 
 **Turns** are this PC's own (client), stay until cleared, and apply after clips. A turn is added in the bone's own frame, or
-replaces the pose with `Replaces` (`BoneTurn.To`).
+replaces the pose with `Replaces` (`BoneTurn.To`). The axes are the game's, which mirror Blender's and glTF's X: a turn about a
+bone's X goes as it does there, one about its Y or Z the other way round, and an `Offset`'s X points the other way. Clips need no
+thought about it: the cook turns them.
 
 ```csharp
 CharacterBones.Set(me, "j17_Head", BoneTurn.Euler(0, 0, 10));           // degrees, added to the pose
@@ -217,11 +222,14 @@ CharacterBones.ClearAll(me);                                            // all o
 ```
 
 A swinging bone is the game's: a turn on it does nothing (`Set` returns false), and a clip that names one is refused when it
-loads. Turns go when your mod unloads or the world is left.
+loads. Turns go when your mod unloads or the world is left. They belong to the character's entity id, which the game gives to
+the next player when one leaves. A host can clear them on `PlayerLeftEvent`; a joined client has no such event, so turn only
+the characters you have a reason to turn right now, and clear the others.
 
 **Events** (server and clients, tick thread): `BoneClipStartedEvent` and `BoneClipEndedEvent`, with `Character`, `Clip` and
-`DisplayName`. A joined client also gets a start for clips that already played when it learned of them. Ended is raised when a clip
-begins to fade out.
+`DisplayName`. A joined client also gets a start for clips that already played when it learned of them. **Ended is raised when a
+clip begins to fade out**, so it is still drawn for its `fade`; it also comes when the character is gone or the clip's mod
+unloads, but not when the world ends.
 
 ```csharp
 [Subscribe]
@@ -240,7 +248,7 @@ offer or play them. Ask whether this game draws them with `Capabilities.Is(Chara
 1. The game's pose, with its own body retarget and foot placement.
 2. Clips of mods, by `order`, then mod id, each blended by its weight.
 3. Code turns, in the order of the mod ids.
-4. [Proportions](../services/appearance.md), then held items and slots, then the body.
+4. [Proportions](../services/appearance.md#proportions-since-020-dev3334), then held items and slots, then the body.
 5. Your own bones: rest, clips, code.
 6. Swinging bones, which hang from the last moved one.
 

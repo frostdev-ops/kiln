@@ -14,15 +14,19 @@ namespace Kiln;
 /// The length and thickness of one part of the body or of one bone, as factors of the game's: 1 is the game's. Since
 /// 0.2.0-dev.33.34 (experimental; not yet seen in a real game).
 /// </summary>
-/// <param name="Length">Along the bone: how far the bones that follow it sit from it.</param>
-/// <param name="Thickness">Across the bone: how thick the body is drawn around it.</param>
+/// <param name="Length">Along the bone: how far the bones that follow it sit from it. A bone with none after it has no
+/// length: the toes (<c>Feet</c>), the last bones of the fingers, and the single bones of the face, which the head's own
+/// size moves.</param>
+/// <param name="Thickness">Across the bone: how thick the body is drawn around it, and how far out to its sides the bones
+/// that follow sit (a thick torso sets the shoulders wider). They don't get thicker themselves.</param>
 [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed record BoneSize(float Length = 1f, float Thickness = 1f)
 {
     private readonly float _length = Check(Length, nameof(Length));
     private readonly float _thickness = Check(Thickness, nameof(Thickness));
 
-    /// <summary>Along the bone: how far the bones that follow it sit from it, as a factor of the game's.</summary>
+    /// <summary>Along the bone: how far the bones that follow it sit from it, as a factor of the game's. Nothing moves when
+    /// none follow (the toes, the last bones of the fingers, single bones of the face).</summary>
     /// <exception cref="ArgumentOutOfRangeException">Set to a value that is not finite or not above 0.</exception>
     public float Length
     {
@@ -30,7 +34,8 @@ public sealed record BoneSize(float Length = 1f, float Thickness = 1f)
         init => _length = Check(value, nameof(Length));
     }
 
-    /// <summary>Across the bone: how thick the body is drawn around it, as a factor of the game's.</summary>
+    /// <summary>Across the bone: how thick the body is drawn around it, and how far out to its sides the bones that follow sit,
+    /// as a factor of the game's.</summary>
     /// <exception cref="ArgumentOutOfRangeException">Set to a value that is not finite or not above 0.</exception>
     public float Thickness
     {
@@ -81,7 +86,8 @@ public sealed record BodyProportions
     /// <summary>The neck (the group <c>Neck</c>). Null: the game's.</summary>
     public BoneSize? Neck { get; init; }
 
-    /// <summary>The spine and the shoulders (the groups <c>Spine</c> and <c>Shoulders</c>). Null: the game's.</summary>
+    /// <summary>The spine and the shoulders (the groups <c>Spine</c> and <c>Shoulders</c>). A thicker one also sets the arms
+    /// farther out. Null: the game's.</summary>
     public BoneSize? Torso { get; init; }
 
     /// <summary>Both arms, without the hands (the group <c>Arms</c>). Null: the game's.</summary>
@@ -93,7 +99,8 @@ public sealed record BodyProportions
     /// <summary>Both legs, without the feet (the group <c>Legs</c>). Null: the game's.</summary>
     public BoneSize? Legs { get; init; }
 
-    /// <summary>Both feet (the group <c>Feet</c>). Null: the game's.</summary>
+    /// <summary>Both feet: the toes' bones (the group <c>Feet</c>). Only the thickness is drawn, as no bone follows them; the foot
+    /// up to the toes belongs to <see cref="Legs"/>. Null: the game's.</summary>
     public BoneSize? Feet { get; init; }
 
     /// <summary>Single bones and groups by name: a bone is <c>j40</c> or <c>j17_Head</c>, as <c>kiln skeleton player</c> writes
@@ -164,6 +171,28 @@ public sealed record BodyProportions
         foreach (var (name, size) in _bones) bones ^= HashCode.Combine(name, size);
         return HashCode.Combine(HashCode.Combine(Head, Neck, Torso, Arms), Hands, Legs, Feet, _bones.Count, bones);
     }
+
+    // The bones whose length moves nothing: none follows them, or they are bones of the face (native moves the head as one
+    // block, by j17's factors: body_proportions_core.h).
+    private static readonly HashSet<int> Endings =
+    [
+        5, 9, .. Enumerable.Range(18, 21), 47, 51, 55, 59, 63, 65, 66, 67, 68, 77, 81, 85, 89, 93, 95, 96, 97, 98, 99, 100, 101,
+    ];
+
+    /// <summary>The names given a size that changes nothing, each with the reason (for one line in the log): a length on bones
+    /// that none follow, and any size on <c>j0</c>, which only carries the character's place.</summary>
+    internal IEnumerable<(string Name, string Why)> Idle()
+    {
+        if (Feet is { Length: not 1f }) yield return ("Feet", NoLength);
+        foreach (var (name, size) in _bones)
+        {
+            var joints = BodyBoneNames.Of(name)!;
+            if (joints is [0] && !size.IsGameSize) yield return (name, "it carries the character's place and draws nothing");
+            else if (size.Length != 1f && joints.All(Endings.Contains)) yield return (name, NoLength);
+        }
+    }
+
+    private const string NoLength = "its length moves nothing, as no bones follow it or it is in the face, which the head's own size moves (its thickness is drawn)";
 
     private static bool Unit(BoneSize? size) => size is null || size.IsGameSize;
 

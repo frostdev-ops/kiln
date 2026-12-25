@@ -416,6 +416,11 @@ A model has one scale (3.1) but a joint has three, so the width and `BodyShape.P
 - Native (`bone_layer`, capability `visuals.body_proportions`): a length moves the joints that follow, in the finished
   pose of the graph evaluator. A thickness can't go into the pose, where children inherit a joint's scale and a bent
   elbow would shear the hand: it is multiplied onto the finished matrices, joint by joint.
+- In the pose a joint's place is multiplied by its parent's (length, thickness, thickness), so a thickness also moves the joints
+  that follow out to the sides, without making them thicker. The head (joints 18 to 38 under joint 17) is one block by joint 17's
+  two factors: a single face joint's length is not read. On the matrices the thickness goes across the bone, for the head and
+  the two shoulders (39, 69) on all three axes (`body_proportions_core.h`).
+- A length on a joint that none follows (5, 9, the finger ends, the helpers from 95 up) moves nothing; managed logs the name once.
 - Colliders, step height and camera are untouched by it (3.2 to 3.4 go by `BodyShape`'s factors).
 
 ## 4. R5: the retarget nodes and what selects them

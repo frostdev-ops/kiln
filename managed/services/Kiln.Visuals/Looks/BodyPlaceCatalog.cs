@@ -27,6 +27,14 @@ internal static class BodyPlaceCatalog
     /// <summary>The regions a part in one of the game's 15 slots hides, by its item: native only knows the placed parts'.</summary>
     private static readonly Dictionary<uint, (string Mod, string Block, string[] Regions)> SlotRegions = new();
     private static int _version;
+    /// <summary>What the log named already: the crowds of <see cref="CrowdOf"/>, and parts native can't hold.</summary>
+    private static readonly HashSet<string> CrowdsTold = new(StringComparer.Ordinal);
+
+    /// <summary>The engine raises at most this many blend shapes on one model, its own (Female, Hood, Tight ...) among them.</summary>
+    internal const int MaxHiddenPerSlot = 4;
+
+    /// <summary>What native's list of parts holds: parts of all mods, and models of one part (body_places_core.h).</summary>
+    internal const int MaxParts = 4096, MaxModels = 256;
 
     /// <summary>Where the parts go after a change (native; tests capture it).</summary>
     internal static Action<IReadOnlyList<PlacedPartDef>> Publish = BodyPartNative.SetDefs;
@@ -152,6 +160,7 @@ internal static class BodyPlaceCatalog
             PartList.Clear();
             RegionList.Clear();
             SlotRegions.Clear();
+            CrowdsTold.Clear();
             Interlocked.Increment(ref _version);
         }
     }
@@ -159,8 +168,24 @@ internal static class BodyPlaceCatalog
     private static void PublishDefs()
     {
         PlacedPartDef[] defs;
+        List<string>? left = null;
         lock (Gate)
-            defs = [.. PartList.Select(p => p.Def with { Place = NumberOf(ResolvePlaceLocked(p.Place)), Regions = ShapesLocked(p.Regions) })];
+        {
+            var list = new List<PlacedPartDef>(PartList.Count);
+            foreach (var p in PartList)
+            {
+                var def = p.Def with { Place = NumberOf(ResolvePlaceLocked(p.Place)), Regions = ShapesLocked(p.Regions) };
+                // native refuses the whole list for one part it can't hold: that part stays out, by name
+                var why = def.Models.Count > MaxModels ? $"{def.Models.Count} models, the most is {MaxModels}"
+                    : def.Regions.Count > BodyPartNative.MaxList ? $"hides {def.Regions.Count} regions, the most is {BodyPartNative.MaxList}"
+                    : list.Count == MaxParts ? $"all mods' parts in places together are more than {MaxParts}" : null;
+                if (why is null) list.Add(def);
+                else if (CrowdsTold.Add($"part {p.Mod}:{p.Block}")) (left ??= []).Add($"{p.Mod}:{p.Block} ({why})");
+            }
+            defs = [.. list];
+        }
+        if (left is not null)
+            Backend.Current.Log(0, LogLevel.Warn, $"looks: parts in places that can't be drawn: {string.Join(", ", left)}");
         try { Publish(defs); }
         catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or ArgumentException)
         {
@@ -241,6 +266,38 @@ internal static class BodyPlaceCatalog
             if (SlotRegions.TryGetValue(item, out var s)) return ($"{s.Mod}:{s.Block}", s.Regions);
             return PartList.FirstOrDefault(p => p.Item == item) is { } p ? ($"{p.Mod}:{p.Block}", p.Regions) : ("", []);
         }
+    }
+
+    /// <summary>A sentence for the log when more regions of one body slot are hidden on a character than the engine can hide
+    /// (<see cref="MaxHiddenPerSlot"/>), once per set of names; else null. The order is the one they are drawn in: code's, the
+    /// slot parts', the placed parts'; the first stay hidden.</summary>
+    internal static string? CrowdOf(LookOverlayValue? o)
+    {
+        if (o?.Regions is null && o?.Places is null && o?.Parts is null && (o?.Hair ?? 0) == 0 && (o?.Beard ?? 0) == 0) return null;
+        lock (Gate) if (RegionList.Count <= MaxHiddenPerSlot) return null;
+        var asked = new List<(ModRegion Region, string By)>();
+        void Ask(IEnumerable<string> names, string by)
+        {
+            foreach (var n in names)
+                if (Region(n) is { } r && !asked.Exists(a => a.Region.Shape == r.Shape)) asked.Add((r, by));
+        }
+        Ask(o!.Regions ?? [], "code");
+        var parts = (o.Parts?.Values.AsEnumerable() ?? []).Append(o.Hair).Append(o.Beard)
+            .Concat((o.Places ?? []).OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => p.Value.Part));
+        foreach (var item in parts.Where(i => i != 0))
+        {
+            var (by, regions) = RegionsOfItem(item);
+            Ask(regions, by);
+        }
+        foreach (var slot in asked.GroupBy(a => a.Region.Of).Where(g => g.Count() > MaxHiddenPerSlot))
+        {
+            var names = string.Join(", ", slot.Select(a => $"{a.Region.Key} ({a.By})"));
+            lock (Gate) if (!CrowdsTold.Add(names)) continue;
+            return $"{slot.Count()} regions of the body's {slot.Key} are hidden on one character, and the game hides at most " +
+                   $"{MaxHiddenPerSlot} of one body slot at a time (its own shapes, Female or Hood for example, count too): the last of " +
+                   $"{names} stay visible";
+        }
+        return null;
     }
 
     private static T? FindIn<T>(List<T> list, string name, Func<T, string> key, Func<T, string> block) where T : class

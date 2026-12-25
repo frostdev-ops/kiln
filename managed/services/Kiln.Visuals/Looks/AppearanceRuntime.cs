@@ -846,6 +846,7 @@ internal static class AppearanceRuntime
         _host.DrawPlaces(entity, want);
         if (want is null) DrawnPlaces.Remove(entity.Value);
         else DrawnPlaces[entity.Value] = want;
+        if (BodyPlaceCatalog.CrowdOf(overlay) is { } crowd) _host.Log(LogLevel.Warn, crowd);
     }
 
     /// <summary>What is drawn for an overlay's places and regions: the parts whose place and block a loaded mod has, the

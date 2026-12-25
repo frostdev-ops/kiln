@@ -9,6 +9,10 @@
         "5": {"wrap": "method", "stubs": ["WorldPosition place", "void SpawnHerd(WorldPosition at) { }"]}
       }
     },
+    "docs/kiln/modding/player-body.md": { "cover": "all", "fences": {
+      "1": { "wrap": "method", "stubs": ["Player player"] },
+      "2": { "wrap": "method" }
+    } },
     "docs/kiln/modding/character-bones.md": { "cover": "all", "fences": {
       "1": { "wrap": "method" },
       "2": { "wrap": "method", "stubs": ["EntityId player"] },

@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: MIT
 // kiln:bones and the live game behind BoneRuntime (the form of BodyShapeSync and CreatureModelSync): the channel, the server's
 // step, a joined client's step and disconnect.
-using System.Diagnostics;
-
 namespace Kiln;
 
 internal static class BoneSync
@@ -12,7 +10,7 @@ internal static class BoneSync
     private static int _startGeneration = -1;
     private static NetChannel? _channel;
     private static bool _clientHooked;
-    private static IDisposable? _serverTick;
+    private static IDisposable? _serverTick, _left;
 
     internal static void Reset()
     {
@@ -21,7 +19,8 @@ internal static class BoneSync
             _started = false;
             _startGeneration = -1;
             _serverTick?.Dispose();
-            _serverTick = null;
+            _left?.Dispose();
+            _serverTick = _left = null;
             try { _channel?.Dispose(); } catch { /* closing on reset */ }
             _channel = null;
         }
@@ -38,9 +37,14 @@ internal static class BoneSync
             _started = true;
             _startGeneration = gen;
             _serverTick?.Dispose();
+            _left?.Dispose();
+            _left = null;
             _serverTick = ServiceTick.Add("kiln bones", static (in TickInfo _) =>
             {
                 BoneRuntime.ServerTick();   // also after hosting ended: a joined client's server session is 0, which drops the host's lists
+                // From here, so that the subscription is Kiln's and not a mod's; only once a clip plays.
+                if (_left is null && BoneRuntime.Plays && Players.Available)
+                    _left = Events.On<PlayerLeftEvent>(static e => BoneRuntime.Gone(e.Player.Entity), EventPriority.Monitor);
                 if (BoneRuntime.Host.IsServer && BoneRuntime.Host.IsClient) BoneRuntime.ClientTick();
             });
         }
@@ -85,7 +89,7 @@ internal static class BoneSync
         public uint ClientWorldSession => Client.Available && Client.InGame ? Client.ClientWorldSession : 0u;
         public uint ServerWorldSession => !Client.Available ? 1u : Client.IsClient && !Client.IsHosting ? 0u : Client.ServerWorldSession;
         public int MaxMessageBytes => _channel is { } ch ? Math.Min(ch.MaxMessageBytes, BoneWire.MaxMessageBytes) : BoneWire.MaxMessageBytes;
-        public long NowMs => Stopwatch.GetTimestamp() * 1000 / Stopwatch.Frequency;
+        public long NowMs => Environment.TickCount64;
         public long TickMs => Environment.TickCount64;
 
         public bool Exists(EntityId entity) => World.Available && World.Exists(entity);

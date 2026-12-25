@@ -457,8 +457,28 @@ public sealed class ProportionTests : IDisposable
         Assert.Empty(ProportionSync.Held);
         Assert.True(BodyShapeWire.TryDecodeClear(_host.Broadcasts[^1].Body, out gone));
         Assert.Equal(new[] { Q.Value }, gone);
-        ProportionSync.SendSnapshot(peer);
-        Assert.Empty(Decode(_host.Sent[^1].Body, snapshot: true));
+        ProportionSync.SendSnapshot(peer);                                      // nobody shaped: a new client is sent nothing
+        Assert.Single(_host.Sent);
+    }
+
+    [Fact]
+    public void A_size_that_moves_nothing_is_said_once()
+    {
+        var bones = new Dictionary<string, BoneSize>
+        {
+            ["j35"] = new(2f), ["FootL"] = new(1f, 2f), ["j0"] = new(1f, 2f), ["Hands"] = new(1.1f), ["j44"] = new(1.1f),
+        };
+        var shape = new BodyShape { Proportions = new() { Feet = new(1.3f, 1.2f), Head = new(1.2f, 1.2f), Bones = bones } };
+        ProportionSync.Set(P, shape);
+        ProportionSync.Set(Q, shape);
+        Assert.Equal(3, _host.Logs.Count);
+        Assert.Contains(_host.Logs, l => l.Contains("size of Feet ") && l.Contains("length moves nothing"));
+        Assert.Contains(_host.Logs, l => l.Contains("size of j35 ") && l.Contains("length moves nothing"));
+        Assert.Contains(_host.Logs, l => l.Contains("size of j0 ") && l.Contains("draws nothing"));
+        ProportionSync.Reset(_host);
+        _host.Logs.Clear();
+        ProportionSync.Set(P, Dwarf());
+        Assert.Empty(_host.Logs);
     }
 
     [Fact]
