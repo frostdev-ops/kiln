@@ -230,6 +230,13 @@ internal interface IAppearanceHost
     /// <summary>A new server world (or none): every drawn shape goes.</summary>
     void ClearShapes();
 
+    /// <summary>Sends what the entity wears in mods' places and its hidden regions to Kiln clients, which draw it: the whole
+    /// list each time (null: none; also when the entity went).</summary>
+    void DrawPlaces(EntityId entity, PlacedDraw? draw) { }
+
+    /// <summary>A new server world (or none): every character's places go.</summary>
+    void ClearPlaces() { }
+
     /// <summary>Applies or clears the entity's server-world body physics factors (colliders and step height).</summary>
     void ApplyPhysics(EntityId entity, BodyShape? shape);
 
@@ -388,6 +395,24 @@ internal sealed class LiveAppearanceHost : IAppearanceHost
     private bool _shapeFaultLogged;
 
     public void ClearShapes() => BodyShapeSync.ClearAll();
+
+    public void DrawPlaces(EntityId entity, PlacedDraw? draw)
+    {
+        try
+        {
+            BodyPartSync.Set(entity, draw);
+        }
+        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or ArgumentException)
+        {
+            if (_placesFaultLogged) return;
+            _placesFaultLogged = true;
+            Log(LogLevel.Warn, $"the parts in mods' places can't be sent to Kiln clients ({e.Message}); players don't see them");
+        }
+    }
+
+    private bool _placesFaultLogged;
+
+    public void ClearPlaces() => BodyPartSync.ClearAll();
 
     public void ApplyPhysics(EntityId entity, BodyShape? shape)
     {
@@ -1045,6 +1070,7 @@ internal static class AppearanceRuntime
                 Writing.Clear();
                 _session = serverSession;
                 _host.ClearShapes();   // the shapes drawn for the last world's characters
+                _host.ClearPlaces();   // and what they wore in mods' places
                 _host.ClearPhysics();  // and the server-world collider/step rows for the last world
             }
         }
