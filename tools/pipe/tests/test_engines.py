@@ -11,7 +11,7 @@ import time
 import unittest
 
 import formats
-from tests.made_up import PIPE, SmallBuild, events
+from tests.made_up import PIPE, STEPS, SmallBuild, events
 from store import Store
 
 SEED = int(os.environ.get("PIPE_TEST_SEED") or random.randrange(1 << 30))
@@ -25,15 +25,15 @@ class Killed(SmallBuild):
         more = "".join(f'[step.p{i}]\nrun = "run/part.sh {i}"\nwhy = "part {i}"\nkind = "{kind}"\nout = ["*"]\ndeps = {json.dumps(deps)}\n'
                        for i, kind, deps in ((1, "build", []), (2, "build", ["p1"]), (3, "pack", ["p1", "p2"]), (4, "check", ["p3"])))
         self.write("run/part.sh", '#!/bin/sh -e\nsleep 0.1\ncat "$PIPE_DEP"/*/* /dev/null | sha256sum >"$PIPE_OUT/part$1"\nsleep 0.05\necho "$1 made"\n')
-        self.steps(open(f"{self.repo}/pipeline/steps.toml", encoding="utf-8").read().split("\n", 3)[3].replace('"unit", "says"', '"unit", "says", "p4"') + more)
+        self.steps(STEPS.replace('"unit", "says"', '"unit", "says", "p4"') + more)
         self.commit("parts")
 
     def outcome(self, runs, store):
         """What must be the same however often the engine died: one PASS and the same bytes per step."""
-        run = max(os.scandir(runs), key=lambda e: e.is_dir() and os.stat(f"{e.path}/plan.json").st_mtime_ns).path
+        run = f"{runs}/{self.newest_run(runs)}"
         out = {}
-        for e in os.scandir(f"{run}/steps"):
-            with open(f"{e.path}/result.json", encoding="utf-8") as f:
+        for n in os.listdir(f"{run}/steps"):
+            with open(f"{run}/steps/{n}/result.json", encoding="utf-8") as f:
                 r = formats.check_result(json.load(f))
             self.assertEqual("PASS", r["verdict"], r)
             out[r["step"]] = (r["key"], r["digest"])
@@ -63,7 +63,7 @@ class Killed(SmallBuild):
             p.wait()
             r = subprocess.run(argv, cwd=self.repo, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=60)
             self.assertEqual(0, r.returncode, r.stdout)
-            self.assertEqual(want, self.outcome(env["PIPE_RUNS"], env["PIPE_STORE"]) if hit else want)
+            self.assertEqual(want, self.outcome(env["PIPE_RUNS"], env["PIPE_STORE"]))
             return hit, "goes on with run" in r.stdout
 
         moments = [rng.uniform(0.1, whole * 1.1) for _ in range(self.KILLS)]
@@ -71,6 +71,17 @@ class Killed(SmallBuild):
             got = list(pool.map(one, range(self.KILLS), moments))
             self.assertGreaterEqual(sum(hit for hit, _ in got), self.KILLS * 0.6, "most kills must hit a running engine")
             self.assertGreaterEqual(sum(on for _, on in got), 3, "some runs must have gone on in the middle")
+
+    def test_killed_before_it_had_a_plan(self):
+        self.one("echo done", "")
+        self.pipe("run", "x", want=0)
+        run = self.newest_run()
+        for n in ("plan.json", "journal.jsonl"):
+            os.unlink(f"{self.runs}/{run}/{n}")
+        self.assertIn("no run in", self.pipe("status", want=4).stdout)
+        self.pipe("run", "x", want=0)
+        self.assertEqual([run], [n for n in os.listdir(self.runs) if n != ".lock"], "the folder without a plan is taken over")
+        self.assertIn("GREEN  1 of 1", self.pipe("status", want=0).stdout)
 
     def test_stopped_by_a_person(self):
         self.one("sleep 300", "")

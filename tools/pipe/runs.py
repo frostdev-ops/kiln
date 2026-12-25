@@ -179,11 +179,13 @@ class Runs:
 
     def all(self):
         """Newest first."""
-        try:
-            found = [e for e in os.scandir(self.root) if e.is_dir() and os.path.exists(f"{e.path}/plan.json")]
-        except FileNotFoundError:
-            return []
-        return [Run(e.path) for e in sorted(found, key=lambda e: -os.stat(f"{e.path}/plan.json").st_mtime_ns)]
+        found = []
+        for name in os.listdir(self.root) if os.path.isdir(self.root) else ():
+            try:
+                found.append((os.stat(f"{self.root}/{name}/plan.json").st_mtime_ns, name))
+            except (FileNotFoundError, NotADirectoryError):
+                continue  # never begun, tidied away just now, or not a run
+        return [Run(f"{self.root}/{name}") for _, name in sorted(found, reverse=True)]
 
     def find(self, name=None):
         runs = self.all()
@@ -215,9 +217,9 @@ class Runs:
                     last.journal = formats.Journal(last.journal_path)
                     return last, "resumed"
                 os.close(last.lock)
-            n = 1 + max((int(e.name.rpartition("-")[2]) for e in os.scandir(self.root) if re.fullmatch(re.escape(base) + r"-\d+", e.name)), default=0)
+            n = 1 + max((int(r.name.rpartition("-")[2]) for r in self.all() if re.fullmatch(re.escape(base) + r"-\d+", r.name)), default=0)
             run = Run(f"{self.root}/{base}-{n}")
-            os.makedirs(f"{run.path}/steps")
+            os.makedirs(f"{run.path}/steps", exist_ok=True)  # it is there without a plan if an engine was killed right here
             run.take()
             write_atomic(f"{run.path}/plan.json", _json({**plan, "run": run.name}))
             run.journal = formats.Journal(run.journal_path)

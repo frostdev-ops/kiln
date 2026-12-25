@@ -7,7 +7,7 @@ import sys
 import time
 import unittest
 
-from tests.made_up import PIPE, SmallBuild, alive, events
+from tests.made_up import PIPE, STEPS, SmallBuild, alive, events
 
 
 class Faults(SmallBuild):
@@ -17,7 +17,7 @@ class Faults(SmallBuild):
 
     def test_a_forgotten_input(self):
         self.pipe("run", "prog", want=0)
-        self.steps(open(f"{self.repo}/pipeline/steps.toml", encoding="utf-8").read().split("\n", 3)[3].replace(', "src/*.h"', ""))
+        self.steps(STEPS.replace(', "src/*.h"', ""))
         r = self.pipe("run", "prog", want=4)
         res = self.result("prog")
         self.assertEqual(("BROKEN", ["FAIL", "PASS"]), (res["verdict"], [t["verdict"] for t in res["tries"]]))

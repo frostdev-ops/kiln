@@ -66,9 +66,10 @@ class MadeUp(unittest.TestCase):
         with open(f"{self.runs}/{run}/steps/{step.replace('/', '~')}/result.json", encoding="utf-8") as f:
             return json.load(f)
 
-    def newest_run(self):
-        found = [e for e in os.scandir(self.runs) if e.is_dir() and os.path.exists(f"{e.path}/plan.json")]
-        return max(found, key=lambda e: os.stat(f"{e.path}/plan.json").st_mtime_ns).name
+    def newest_run(self, runs=None):
+        runs = runs or self.runs  # a folder without a plan was never begun: its engine was killed before
+        found = [n for n in os.listdir(runs) if os.path.exists(f"{runs}/{n}/plan.json")]
+        return max(found, key=lambda n: os.stat(f"{runs}/{n}/plan.json").st_mtime_ns)
 
 
 # A small build: a script step makes a header, g++ builds a program with it, and two checks, one of them a Python test.
