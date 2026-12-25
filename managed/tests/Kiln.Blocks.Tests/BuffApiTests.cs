@@ -576,6 +576,31 @@ public sealed class BuffApiTests
         Assert.Equal([(P1, Poisoned), (P1, Poisoned), (P1, Poisoned)], g.Removed);
     }
 
+    // Another buff that comes and goes makes every read a different list; the one that stays is asked off all the same.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_buff_that_stays_is_asked_off_again_while_the_rest_of_the_list_changes_at_every_step(bool forAll)
+    {
+        var (g, w, im, _) = Setup();
+        g.Give(P1, Poisoned, BuffSlots.TerrainDebuff, g.Now + 9000 * Sec);
+        var immunity = im.Grant(forAll ? EntityId.None : P1, Poisoned, null);
+        void Steps(int steps)
+        {
+            for (var i = 0; i < steps; i++)
+            {
+                if (i % 2 == 0) g.Give(P1, Rested, BuffSlots.Rested, g.Now + 600 * Sec);
+                else g.Take(P1, Rested);
+                w.Step();
+            }
+        }
+        Steps(3 * (int)BuffWatch.RemoveRetrySteps);
+        Assert.Equal([(P1, Poisoned), (P1, Poisoned), (P1, Poisoned)], g.Removed);
+        immunity.Dispose();
+        Steps(3 * (int)BuffWatch.RemoveRetrySteps);
+        Assert.Equal(3, g.Removed.Count);
+    }
+
     [Fact]
     public void An_immunity_for_all_asks_again_too_and_a_step_with_nothing_to_ask_allocates_nothing()
     {
