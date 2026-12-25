@@ -158,7 +158,8 @@ internal static unsafe class ShellScenes
         ["equipment-panel"] = new(1920, 1080, r => EquipmentPanelScenes.Page(r, 3)),
         ["equipment-panel-many"] = new(1920, 1080, r => EquipmentPanelScenes.Page(r, 16)),
         // the boxes for modded slots on the game's Character page (EquipmentBoxScenes.cs; kiln#408): 1, 3 and more slots than
-        // room at 16:9, 21:9, 16:10 and the largest Kiln size and text scale, the pointer on one, and a controller
+        // room at 16:9, 21:9, 16:10, 4:3 and the largest Kiln size and text scale, the pointer on one, a controller, German
+        // (the line beside the game's tool slots has the least room with one box), and the game's own UI a quarter larger
         ["equipment-boxes-1"] = new(1920, 1080, r => EquipmentBoxScenes.Page(r, 1)),
         ["equipment-boxes-3"] = new(1920, 1080, r => EquipmentBoxScenes.Page(r, 3)),
         ["equipment-boxes-many"] = new(1920, 1080, r => EquipmentBoxScenes.Page(r, 16)),
@@ -171,6 +172,13 @@ internal static unsafe class ShellScenes
         ["equipment-boxes-16x10-1"] = new(1280, 800, r => EquipmentBoxScenes.Page(r, 1)),
         ["equipment-boxes-16x10-3"] = new(1280, 800, r => EquipmentBoxScenes.Page(r, 3)),
         ["equipment-boxes-16x10-many"] = new(1280, 800, r => EquipmentBoxScenes.Page(r, 16)),
+        ["equipment-boxes-4x3-1"] = new(1024, 768, r => EquipmentBoxScenes.Page(r, 1)),
+        ["equipment-boxes-4x3-3"] = new(1024, 768, r => EquipmentBoxScenes.Page(r, 3)),
+        ["equipment-boxes-4x3-many"] = new(1024, 768, r => EquipmentBoxScenes.Page(r, 16)),
+        ["equipment-boxes-german"] = new(1920, 1080, r => EquipmentBoxScenes.Page(r, 3, hover: 1, german: true)),
+        ["equipment-boxes-german-controller"] = new(1920, 1080, r => EquipmentBoxScenes.Page(r, 1, german: true)) { Input = "xbox" },
+        ["equipment-boxes-german-4x3-max"] = new(1024, 768, r => EquipmentBoxScenes.Page(r, 1, german: true)) { Input = "xbox", UiScale = 1.5f, TextScale = 1.4f },
+        ["equipment-boxes-game-large"] = new(1920, 1080, r => EquipmentBoxScenes.Page(r, 16, gameUi: 1.25f)),
         ["equipment-boxes-max-1"] = new(1920, 1080, r => EquipmentBoxScenes.Page(r, 1)) { UiScale = 1.5f, TextScale = 1.4f },
         ["equipment-boxes-max-3"] = new(1920, 1080, r => EquipmentBoxScenes.Page(r, 3, hover: 1)) { UiScale = 1.5f, TextScale = 1.4f },
         ["equipment-boxes-max-many"] = new(1920, 1080, r => EquipmentBoxScenes.Page(r, 16, focus: true)) { Input = "xbox", UiScale = 1.5f, TextScale = 1.4f },

@@ -8,10 +8,11 @@ namespace Kiln.UiPreview;
 internal static unsafe class EquipmentBoxScenes
 {
     /// <summary><paramref name="slots"/> sample slots (up to 32) on the Character page. <paramref name="focus"/>: the boxes
-    /// have the controller; <paramref name="hover"/>: the pointer rests on the box at this place.</summary>
-    public static void Page(PlateRun r, int slots, bool focus = false, int? hover = null)
+    /// have the controller; <paramref name="hover"/>: the pointer rests on the box at this place; <paramref name="german"/>:
+    /// Kiln's texts in German; <paramref name="gameUi"/>: the size of the game's own UI (1.25: a quarter larger).</summary>
+    public static void Page(PlateRun r, int slots, bool focus = false, int? hover = null, bool german = false, float gameUi = 1)
     {
-        var (tab, current) = (EquipmentPanel.CharacterTab, EquipmentPanel.CurrentScreen);
+        var (tab, current, texts, look) = (EquipmentPanel.CharacterTab, EquipmentPanel.CurrentScreen, KilnText.Directory, PlayerLook.Current);
         var screen = new GameScreen(GameUiState.Play, HudScreen.Character, ScreenKind.Character, 0, null, 0, 1);
         EquipmentPanel.CharacterTab = static () => (1, 1);  // the game's menu, on its Character tab in this very frame
         EquipmentPanel.CurrentScreen = () => screen;
@@ -24,7 +25,21 @@ internal static unsafe class EquipmentBoxScenes
             EquipmentBoxes.ResetForTests();
             PlayerStorageMirror.ResetForTests();
             (EquipmentPanel.CharacterTab, EquipmentPanel.CurrentScreen) = (tab, current);
+            if (!german) return;
+            KilnText.Directory = texts;
+            PlayerLook.Use(look);
         }));
+        if (german)
+        {
+            KilnText.Directory = PlatesSettings.RuntimeLocales();
+            PlayerLook.Use(look with { Language = "de" });
+        }
+        if (gameUi != 1)
+            EquipmentBoxes.GameScale = () =>
+            {
+                var s = UiGameLook.Scale;
+                return s with { PixelsPerUnit = s.PixelsPerUnit * gameUi, CanvasWidth = s.CanvasWidth / gameUi, CanvasHeight = s.CanvasHeight / gameUi };
+            };
         EquipmentOverlayHost.Install(static () => default);  // the player's Equipment Manager is on
         PlayerStorageMirror.ReceiveSheet(EquipmentScenes.Sample(slots, fits: true));
         EquipmentBoxes.Tick(screen, true);
@@ -34,7 +49,7 @@ internal static unsafe class EquipmentBoxScenes
         if (EquipmentBoxes.Drawn == null) r.Notes.Add("no boxes drawn");
         else if (hover is { } at)
         {
-            var box = EquipmentBoxes.Place(r.W, r.H, UiGameLook.Scale, slots)[at].Box;
+            var box = EquipmentBoxes.Place(r.W, r.H, EquipmentBoxes.GameScale(), slots)[at].Box;
             Plates.Mouse(box.X + box.W / 2, box.Y + box.H / 2, 0);
             r.Settle(2);
         }
@@ -43,7 +58,7 @@ internal static unsafe class EquipmentBoxScenes
     // In the game's UI units from the canvas middle.
     private static void GamePage(UiDraw ui)
     {
-        var (canvasW, canvasH) = EquipmentPanel.Canvas(ui.Width, ui.Height, UiGameLook.Scale);
+        var (canvasW, canvasH) = EquipmentPanel.Canvas(ui.Width, ui.Height, EquipmentBoxes.GameScale());
         float ux = ui.Width / canvasW, uy = ui.Height / canvasH, midX = ui.Width / 2, midY = ui.Height / 2;
         void Block(float left, float top, float right, float bottom, uint rgba) => ui.DrawRect(UiLayer.Background,
             midX + left * ux, midY + top * uy, midX + right * ux, midY + bottom * uy, Color.FromRgba(rgba), 4 * ux);
@@ -73,7 +88,7 @@ internal static unsafe class EquipmentBoxScenes
         const string note = "Preview only: the grey blocks stand for the game's own page";
         var font = 22 * uy;
         var size = EquipmentStyle.Measure(ui, note, font);
-        EquipmentStyle.Text(ui, UiLayer.Background, midX - size.Width / 2, midY + 480 * uy, note, EquipmentStyle.Silver, font);
+        EquipmentStyle.Text(ui, UiLayer.Background, midX - size.Width / 2, midY + Math.Min(480, canvasH / 2 - 30) * uy, note, EquipmentStyle.Silver, font);
     }
 
     private sealed class Undo(Action undo) : IDisposable
