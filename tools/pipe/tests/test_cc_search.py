@@ -356,7 +356,8 @@ class Odd(Folder):
             made = run(*a, **k)
             os.link("inc/low.h", f"{self.home}/link{self.n}")
             return made
-        with mock.patch.object(cc, "run", slow):
+        time.sleep(3 * TICK / 1e9)
+        with mock.patch.object(cc, "TICK", TICK), mock.patch.object(cc, "run", slow):
             self.unkept("inc/low.h changed while it was compiled")
             with mock.patch.dict(os.environ, CC_LINKED=f"{self.home}/elsewhere:{self.home}/src/in"):
                 self.unkept("inc/low.h changed while it was compiled")
@@ -364,13 +365,9 @@ class Odd(Folder):
                 self.taken(self.a, False)
                 self.taken(self.a)
 
-        def written(*a, **k):
-            made = run(*a, **k)
-            self.write("inc/low.h", "new\n")
-            return made
         self.write("inc/low.h", "old\n")
-        with mock.patch.object(cc, "run", written), mock.patch.dict(os.environ, CC_LINKED=f"{self.home}/src"):
-            self.both(self.a)
+        with mock.patch.dict(os.environ, CC_LINKED=f"{self.home}/src"):
+            self.while_it_runs(lambda: self.write("inc/low.h", "new\n"))
             self.assertIn("inc/low.h changed while it was compiled", self.why())
 
     def test_a_file_that_went_after_it_was_asked_for(self):
