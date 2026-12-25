@@ -23,7 +23,7 @@ while (($#)); do
     *) [[ -z $rel ]] || { echo "start-test: one release directory only" >&2; exit 2; }; rel=$1; shift ;;
   esac
 done
-[[ -d $rel/linux && $wait =~ ^[0-9]+$ ]] || { echo "usage: $0 RELEASE_DIR [--distro ubuntu22|arch2024] [--distribution direct|nexus] [--out EMPTY_DIR] [--wait SECONDS]" >&2; exit 2; }
+[[ ( -d $rel/linux || $distribution == nexus ) && $wait =~ ^[0-9]+$ ]] || { echo "usage: $0 RELEASE_DIR [--distro ubuntu22|arch2024] [--distribution direct|nexus] [--out EMPTY_DIR] [--wait SECONDS]" >&2; exit 2; }
 case $distribution in direct|nexus) ;; *) echo "--distribution direct|nexus" >&2; exit 2 ;; esac
 [[ $distribution == direct || -d $rel/nexus/linux ]] || { echo "start-test: no Nexus Linux build" >&2; exit 2; }
 rel=$(realpath -e -- "$rel")
