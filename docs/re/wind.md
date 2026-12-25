@@ -51,8 +51,10 @@ rain, program `extinguish`: rain × (1 − a float of the entity, the cover over
 own.
 
 It is the game function `weather.sampleAt` (sigdb `weather/SampleAt`, feature `weather.sample`). It takes and drops a
-reference to the resource: call it on the tick thread. Of the `WorldTransform` it reads the position (32.32 fixed, y
-up).
+reference to the resource, as the weather update itself does on the tick thread (S `0xa35ace`): call it there. Of the
+`WorldTransform` it reads the position (32.32 fixed, y up). A place outside a mask's picture is 0 in the region masks and
+the snow line (S `0xa310a0` checks the pixel against the picture), so a position off the map is clear; when the resource
+is not the one the weather last ran with (`+0x10`), the answer is {1, 0, 0, 0}. It never asks for ground. [dis]
 
 ## Weather instances and the cloud drift
 
@@ -74,15 +76,27 @@ follows at `+8`. [dis]
 
 Its place is spawn place + (cos r, 0, sin r) × speed × age, so the compass heading (0 north +z, 90 east +x) is
 atan2(cos r, sin r) (`cosf` S `0xb76780`, `sinf` S `0xb76f60`). The same fields as
-`weather::save_v0::WeatherSavedLayerInstance`, so it is saved with the world (not checked after a restart).
+`weather::save_v0::WeatherSavedLayerInstance`, so the save has them, but the weather that ran before a stop did not come
+back after the load in a lab ([time.md](time.md), "Restart"), so the drift should be a new one too.
 
-Speeds [data] (`WeatherSystemResource` `2dcf7ad7-…`): clouds 10 to 35; rain and snow fronts 0 to 5; debug entries 0.
-The only phenomenon with the Blizzard effect, `debug_blizzard`, lies in no layer's roll.
+Speeds [data] (`WeatherSystemResource` `2dcf7ad7-…`): clouds 10 to 35, the same range for all four; rain and snow fronts 0
+to 5; debug entries 0. A start rolls the speed evenly between the two, and the rotation evenly over the circle (S
+`0xa34a80`). The only phenomenon with the Blizzard effect, `debug_blizzard`, lies in no layer's roll.
+
+**The clouds in the sky use the same place.** Each weather update of a player's game goes through the running instances (C
+`0xab37f0`, called at `0xab3754`): place by the formula above (C `0xaae100`), rotation, twice the radius, fade times the
+phenomenon's strength, handed to the renderer for every phenomenon with a `renderWeather`, which the four cloud ones have.
+So the drawn clouds should go where the drift says [dis][data]; the shader was not read and nobody has looked.
+
+**Weather frequency** (the world setting) is a factor on a phenomenon's probability in the roll (S `0xa357d8`..`0xa357ed`),
+but only where its effect byte (`+0xa8`) is not None: it makes rain rarer and leaves the clouds alone. The cloud layer's
+"nothing" has probability 0, so the game always runs one. [dis][data]
 
 **Fade.** The game fades an instance in over its phenomenon's spawn fade (`+0x58` of the 176-byte record) and out,
 towards its despawn time, over the despawn fade (`+0x60`): clamp(to − from, 0, duration) / duration, the subtraction
 saturating at the ends of s64 (S `0x1c87f0`); 1 without a fade. Kiln's drift is the layer's `prev` and `cur` blended by
-these weights, the heading the shorter way round, so it turns over the game's fade instead of jumping.
+these weights, the heading the shorter way round, so it turns over the game's fade instead of jumping. (A roll moves `cur`
+to `prev` one despawn fade before that one's end, so the two fades run together.)
 
 ## Signatures
 
@@ -98,8 +112,10 @@ Each pattern matches exactly once on server 26430253, 27054986, 27094742, 272351
 
 ## Only the real game can show
 
-- Whether the clouds in the sky go the way the drift's heading says.
+- That the clouds in the sky go the way the drift's heading says (the code says so, above).
 - The drift over ten minutes of held `clouds_overcast`: the same within an entry, turning at a roll.
 - `WeatherAt` inside and outside a rain front against the rain seen, and up a snowy mountain.
-- Whether the drift is the same after a save and a restart.
-- Whether the world setting "weather frequency: disabled" also stops the cloud entries.
+- Whether the drift is a new one after a save and a restart, as the rest of the weather is.
+
+`mods/tests/wind-test` asks a server all of this but the first and the look of the sky, without a player: PASS and FAIL
+lines in kiln.log.

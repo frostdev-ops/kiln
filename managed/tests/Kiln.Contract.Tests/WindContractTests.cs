@@ -103,7 +103,7 @@ public sealed unsafe class WindTableTests : FakeTableTest
         var weather = Time.WeatherAt(new WorldPosition(1, 2, 3));
         Assert.Equal((1, 2, 3), _asked);
         Assert.Equal(new PlaceWeather(0.25f, 0.5f, 0.25f, 0), weather);
-        Assert.Equal((PlaceWeatherKind.Rain, "Rain"), (weather!.Value.Strongest, weather.Value.DisplayName));
+        Assert.Equal((PlaceWeatherKind.Rain, "Rain"), (weather!.Value.Kind, weather.Value.DisplayName));
         var wind = Time.KilnWindAt(new WorldPosition(4, 5, 6))!.Value;
         Assert.Equal((4, 5, 6), _asked);
         Assert.Equal(new KilnWind(0.6f, KilnWindForce.Strong, new Vector3(1, 0, 0), 90), wind);
@@ -147,11 +147,15 @@ public sealed unsafe class WindTableTests : FakeTableTest
     }
 
     [Fact]
-    public void Each_weather_is_the_strongest_when_it_weighs_most()
+    public void The_kind_is_the_weather_that_weighs_most_and_the_milder_of_two_equal_ones()
     {
-        Assert.Equal(PlaceWeatherKind.Clear, new PlaceWeather(1, 0, 0, 0).Strongest);
-        Assert.Equal(PlaceWeatherKind.Rain, new PlaceWeather(0.5f, 0.5f, 0, 0).Strongest);
-        Assert.Equal(PlaceWeatherKind.Snow, new PlaceWeather(0, 0.5f, 0.5f, 0).Strongest);
-        Assert.Equal(PlaceWeatherKind.Blizzard, new PlaceWeather(0, 0, 0, 1).Strongest);
+        Assert.Equal((PlaceWeatherKind.Clear, "Clear"), Told(new(1, 0, 0, 0)));
+        Assert.Equal((PlaceWeatherKind.Rain, "Rain"), Told(new(0.4f, 0.6f, 0, 0)));
+        Assert.Equal((PlaceWeatherKind.Snow, "Snow"), Told(new(0.1f, 0.3f, 0.6f, 0)));
+        Assert.Equal((PlaceWeatherKind.Blizzard, "Blizzard"), Told(new(0.2f, 0, 0.3f, 0.5f)));
+        Assert.Equal((PlaceWeatherKind.Clear, "Clear"), Told(new(0.5f, 0.5f, 0, 0)));
+        Assert.Equal((PlaceWeatherKind.Rain, "Rain"), Told(new(0, 0.5f, 0.5f, 0)));
+
+        static (PlaceWeatherKind, string) Told(PlaceWeather w) => (w.Kind, w.DisplayName);
     }
 }

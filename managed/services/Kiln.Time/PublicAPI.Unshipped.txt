@@ -29,7 +29,7 @@ Kiln.PlaceWeather.Snow.init -> void
 Kiln.PlaceWeather.Blizzard.get -> float
 Kiln.PlaceWeather.Blizzard.init -> void
 Kiln.PlaceWeather.DisplayName.get -> string!
-Kiln.PlaceWeather.Strongest.get -> Kiln.PlaceWeatherKind
+Kiln.PlaceWeather.Kind.get -> Kiln.PlaceWeatherKind
 override Kiln.PlaceWeather.GetHashCode() -> int
 ~override Kiln.PlaceWeather.ToString() -> string
 static Kiln.PlaceWeather.operator !=(Kiln.PlaceWeather left, Kiln.PlaceWeather right) -> bool

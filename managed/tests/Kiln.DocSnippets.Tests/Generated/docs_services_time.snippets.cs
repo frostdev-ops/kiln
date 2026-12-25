@@ -39,7 +39,7 @@ namespace DocSnippets.docs_services_time_5
     {
         public async Task Run()
         {
-#line 164 "docs/kiln/services/time.md"
+#line 181 "docs/kiln/services/time.md"
 if (Time.WindAvailable && !PlayerStates.Is(player, PlayerStateId.Sheltered) &&
     Time.KilnWindAt(flame) is { Force: >= KilnWindForce.Strong })
     PutOut();

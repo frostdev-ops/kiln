@@ -42,21 +42,24 @@ public readonly record struct CloudDrift(Vector3 Direction, float Speed, float H
 
 /// <summary>The game's weather at one place (<see cref="Time.WeatherAt"/>): the four weights its own fires and wet players
 /// ask for, 0..1 each, adding up to 1. A roof or a cave is not in them. Since 0.2.0-dev.33.34.</summary>
-/// <param name="Clear">How much of it is clear.</param>
+/// <param name="Clear">What is left without rain, snow or blizzard. Clouds and fog are not part of the game's sample: an
+/// overcast sky without rain is clear here.</param>
 /// <param name="Rain">How much rain.</param>
 /// <param name="Snow">How much snow.</param>
 /// <param name="Blizzard">How much blizzard.</param>
 public readonly record struct PlaceWeather(float Clear, float Rain, float Snow, float Blizzard)
 {
-    /// <summary>The weather with the largest weight there; of two equal ones, the worse (blizzard, snow, rain, clear).</summary>
-    public PlaceWeatherKind Strongest =>
-        Blizzard >= Snow && Blizzard >= Rain && Blizzard >= Clear ? PlaceWeatherKind.Blizzard
-        : Snow >= Rain && Snow >= Clear ? PlaceWeatherKind.Snow
-        : Rain >= Clear ? PlaceWeatherKind.Rain
+    /// <summary>The weather with the largest weight there (of two equal ones the first in the order clear, rain, snow,
+    /// blizzard). Light rain under a mostly clear weight is <see cref="PlaceWeatherKind.Clear"/>: ask <see cref="Rain"/>
+    /// for "does it rain at all".</summary>
+    public PlaceWeatherKind Kind =>
+        Blizzard > Snow && Blizzard > Rain && Blizzard > Clear ? PlaceWeatherKind.Blizzard
+        : Snow > Rain && Snow > Clear ? PlaceWeatherKind.Snow
+        : Rain > Clear ? PlaceWeatherKind.Rain
         : PlaceWeatherKind.Clear;
 
-    /// <summary>The name of <see cref="Strongest"/>, in English: "Clear", "Rain", "Snow" or "Blizzard".</summary>
-    public string DisplayName => Strongest switch
+    /// <summary>The name of <see cref="Kind"/>, in English: "Clear", "Rain", "Snow" or "Blizzard".</summary>
+    public string DisplayName => Kind switch
     {
         PlaceWeatherKind.Blizzard => "Blizzard",
         PlaceWeatherKind.Snow => "Snow",
@@ -69,9 +72,10 @@ public readonly record struct PlaceWeather(float Clear, float Rain, float Snow, 
 /// and grass do not follow this number. Since 0.2.0-dev.33.34.</summary>
 /// <param name="Strength">0..1 by the rule under <see cref="Time.KilnWindAt"/>.</param>
 /// <param name="Force">The word for <paramref name="Strength"/>.</param>
-/// <param name="Direction">The cloud drift's unit vector (x east, z north): where it goes TO. Null when there is no
-/// drift.</param>
-/// <param name="Heading">The same as a compass heading in degrees (0 north, 90 east). Null when there is no drift.</param>
+/// <param name="Direction">Unit vector of where the wind blows TO: x east, y 0, z north. It is the cloud drift's; null when
+/// there is no drift.</param>
+/// <param name="Heading">The same direction as a compass heading in degrees: 0 north (+z), 90 east (+x), below 360. A wind
+/// "from the west" has 90 here. Null when there is no drift.</param>
 public readonly record struct KilnWind(float Strength, KilnWindForce Force, Vector3? Direction, float? Heading)
 {
     /// <summary>The word for <see cref="Force"/>, in English: "Calm", "Breezy", "Strong" or "Storm".</summary>
@@ -181,12 +185,13 @@ public static unsafe partial class Time
     /// weather at the place, the same for every player there, and the game's trees and grass do not follow it.
     /// <code>
     /// d        = clamp01((drift - 10) / 25), and 0 when there is no drift
-    /// strength = clamp01(0.10 + 0.40 * d + 0.30 * (rain + snow) + 0.50 * blizzard)
+    /// strength = clamp01(0.10 + 0.40 * d + 0.30 * (rain + snow) + 0.65 * blizzard)
     /// force    = Calm below 0.25, Breezy below 0.55, Strong below 0.75, Storm from 0.75
     /// </code>
     /// <c>drift</c> is <see cref="CloudDrift"/>'s speed; <c>rain</c>, <c>snow</c> and <c>blizzard</c> are
-    /// <see cref="WeatherAt"/>'s weights there. The direction is the drift's, and null without one. A roof or a cave is not
-    /// in it: ask the player's <c>Sheltered</c> state. Null while there is no server world or its weather has not run yet.
+    /// <see cref="WeatherAt"/>'s weights there. The direction is the drift's: where the wind blows TO, and null without a
+    /// drift. A roof or a cave is not in it: ask the player's <c>Sheltered</c> state. Null while there is no server world or
+    /// its weather has not run yet.
     /// Capability <c>time.wind</c>. Tick thread. Since 0.2.0-dev.33.34; not yet seen in a real game.
     /// </summary>
     /// <param name="position">Metres; y is up.</param>
