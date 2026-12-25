@@ -486,6 +486,7 @@
       "error": "Error",
       "restart": "Needs restart",
       "not_loaded": "Not loaded",
+      "skipped": "Skipped",
       "do_not_save": "Do not save",
       "off_this_start": "Off this start"
     },
@@ -567,7 +568,10 @@
       "do_not_save": "Do not save",
       "off_this_start": "Off this start",
       "hide": "Hide the banner",
-      "hidden": "The banner is hidden. It shows again on entering a world, on a new warning and at each save."
+      "hidden": "The banner is hidden. It shows again on entering a world, on a new warning and at each save.",
+      "try_again": "Try again",
+      "try_again_next_start": "{mod} starts again the next time the game starts.",
+      "try_again_gone": "{mod} is not on the skipped list any more."
     }
   },
   "catalog": {
@@ -578,6 +582,10 @@
       "failed": "Failed",
       "not_loaded": "Not loaded",
       "missing": "Missing"
+    },
+    "crash_skipped": {
+      "reason": "Skipped: the game may have crashed while it was starting.",
+      "help": "Kiln tries it again when its files change. Or press Try again."
     },
     "engine": {
       "native": "Native DLL mods",
