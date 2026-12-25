@@ -102,23 +102,34 @@ public sealed class TravelRulesTests : IDisposable
     }
 
     [Fact]
-    public void APlayerOnACreatureIsToldNoneUntilTheyGetOff()
+    public void APlayerOnACreatureIsToldNoneUntilTheyGetOff()  // each of the four switches
     {
-        var rules = Combined(new PlayerRules { TravelWhileFalling = true });
-        uint set = 0, told = 0;
-        RulesTravel.Step(P, rules, ref set, ref told);
-        Assert.Equal(["grant 2", "mounted?", "tell 2"], _game.Calls);
-        _game.Calls.Clear();
-        RulesTravel.Step(P, rules, ref set, ref told);  // nothing changed
-        Assert.Equal(["mounted?"], _game.Calls);
-        _game.Calls.Clear();
-        _game.Seated = true;
-        RulesTravel.Step(P, rules, ref set, ref told);
-        Assert.Equal(["mounted?", "tell 0"], _game.Calls);
-        _game.Calls.Clear();
-        _game.Seated = false;
-        RulesTravel.Step(P, rules, ref set, ref told);
-        Assert.Equal(["mounted?", "tell 2"], _game.Calls);
+        foreach (var (one, grant) in new[]
+        {
+            (new PlayerRules { TravelFromShroud = true }, 1u),
+            (new PlayerRules { TravelWhileFalling = true }, 2u),
+            (new PlayerRules { TravelUnderWater = true }, 4u),
+            (new PlayerRules { TravelWhileGliding = true }, 8u),
+        })
+        {
+            var rules = Combined(one);
+            uint set = 0, told = 0;
+            _game.Seated = false;
+            _game.Calls.Clear();
+            RulesTravel.Step(P, rules, ref set, ref told);
+            Assert.Equal([$"grant {grant}", "mounted?", $"tell {grant}"], _game.Calls);
+            _game.Calls.Clear();
+            RulesTravel.Step(P, rules, ref set, ref told);  // nothing changed
+            Assert.Equal(["mounted?"], _game.Calls);
+            _game.Calls.Clear();
+            _game.Seated = true;
+            RulesTravel.Step(P, rules, ref set, ref told);
+            Assert.Equal(["mounted?", "tell 0"], _game.Calls);
+            _game.Calls.Clear();
+            _game.Seated = false;
+            RulesTravel.Step(P, rules, ref set, ref told);
+            Assert.Equal(["mounted?", $"tell {grant}"], _game.Calls);
+        }
     }
 
     [Fact]
