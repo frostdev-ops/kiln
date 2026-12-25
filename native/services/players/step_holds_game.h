@@ -12,6 +12,8 @@ void ready(const KilnApi* api, KilnOwner owner, const Env& who);
 // bit (1 << Field): this build has the field's place in the step
 uint32_t fields();
 Holds& holds();
+// tick thread: Holds::arm, and for stamina and mana also whether this world's control program fits. False: nothing is held
+bool arm(uint64_t a, uint64_t b, uint32_t field, const Range& range);
 // tick thread, every server Pre: who is in game and alive now, and the program layout of a new world
 void publish();
 // tick thread: a field that only the step holds, as the entity has it now (velocity, countdown, pending fall damage)

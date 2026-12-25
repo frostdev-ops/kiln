@@ -148,8 +148,9 @@ struct Backend {
     // values the game's own step keeps (step_holds.h; all optional: none set, no field can be held there).
     // bit (1 << stepholds::Field): this build has the field's place in the step
     uint32_t (*step_fields)(void* user) = nullptr;
-    // the Gate's composed holds of a field, inside the step (lo/hi may be infinite), and their end. Any thread the Gate binds on
-    void (*step_arm)(void* user, uint64_t a, uint64_t b, uint32_t field, float lo, float hi) = nullptr;
+    // the Gate's composed holds of a field, inside the step (lo/hi may be infinite), and their end. Any thread the Gate binds
+    // on. step_arm false: its place in the step does not work now, and nothing of it (nor of the one before) is held there
+    bool (*step_arm)(void* user, uint64_t a, uint64_t b, uint32_t field, float lo, float hi) = nullptr;
     void (*step_disarm)(void* user, uint64_t a, uint64_t b, uint32_t field) = nullptr;
     // the server world's session ended: every range is gone
     void (*step_clear)(void* user) = nullptr;

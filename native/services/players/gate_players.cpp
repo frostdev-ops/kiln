@@ -1143,7 +1143,8 @@ void step_bind(const KilnGateKey* key, const KilnGateBindWrite* w, uint32_t s, K
         constexpr float inf = std::numeric_limits<float>::infinity();
         return v.i == INT64_MIN ? -inf : v.i == INT64_MAX ? inf : static_cast<float>(v.i);
     };
-    S->be.step_arm(S->be.user, key->a, key->b, s, bound(w->value), bound(w->hi));
+    if (!S->be.step_arm(S->be.user, key->a, key->b, s, bound(w->value), bound(w->hi)))
+        refuse(out, "gate:unmapped: the game's step cannot hold this now: Kiln could not hook its place (kiln.log says which)");
 }
 KilnResult KILN_CALL k_write(void*, const KilnGateKey* key, const KilnGateBindWrite* w, KilnGateResult* out) {
     if (!S || !key || !w || !out) return KILN_ERR_INVALID_ARGUMENT;
