@@ -450,7 +450,7 @@ def start(l, machine, target, *, only=(), fresh=False, keep_going=False, anew=()
     if door:
         engine.saved = saved.Saved(door.shared, store, say)
     if far:
-        engine.packs = packs.Packs(door.shared, store, l.graph.shared_caches, say)
+        engine.packs = packs.Packs(door.shared, store, l.graph.shared_caches, say, l.graph.unsealed_caches)
     for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
         signal.signal(s, lambda *_: engine.halt_now())
     if proof:
@@ -559,7 +559,7 @@ def cmd_work(a):
         os.makedirs(run.path)
         shared = shared_.Shared(store, line, say)
         engine = execute.Engine(run, l.tree, l.folders, store, machine, cores=machine.cores, ram_gb=machine.ram_gb, say=say)
-        engine.packs, engine.saved = packs.Packs(shared, store, l.graph.shared_caches, say), saved.Saved(shared, store, say)
+        engine.packs, engine.saved = packs.Packs(shared, store, l.graph.shared_caches, say, l.graph.unsealed_caches), saved.Saved(shared, store, say)
         for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
             signal.signal(s, lambda *_: engine.halt_now())
         say(f"{machine.name} helps with {a.target} @{l.tree.commit[:7]}: {machine.cores} cores, {machine.ram_gb:g} GB")

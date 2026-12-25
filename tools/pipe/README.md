@@ -132,7 +132,8 @@ Both tables take the same fields. An unknown field, table or option ends the com
 
 Other tables of `steps.toml`: `[settings]` with `unnamed_paths = "fail"|"off"` (a repository path that no step names makes
 `plan` fail), `stamped = [patterns of step names]` and `shared_caches = [names]`: caches that travel to other machines, only for those whose
-files are written once under a name that says what is in them (ccache, sccache); `[unused]` with `"pattern" = "why no step needs it"`;
+files are written once under a name that says what is in them (ccache, sccache). `unsealed_caches = [names]` travel from steps outside the build image too,
+where every machine has other programs: only for a cache whose names hold the compiler and all it read, as those of `cc.py` do; `[unused]` with `"pattern" = "why no step needs it"`;
 `[input.NAME] why = "…"`, a folder given with `--input`; `[stage.NAME] why = "…"`, a stage of the build that makes such folders; `[target.NAME] why = "…"`, `steps = […]`
 (a target may also stand in `pipeline/checks/*.toml`, beside its steps).
 
