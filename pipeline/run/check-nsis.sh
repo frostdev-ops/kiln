@@ -5,13 +5,14 @@
 set -euo pipefail
 source pipeline/run/runtime-version.sh
 source pipeline/run/private-display.sh
+setup=$(launcher "$1" _x64-setup.exe)
 export WINEPREFIX=$TMPDIR/pfx WINEDEBUG=-all WINEDLLOVERRIDES="mscoree,mshtml=;winemenubuilder.exe=d"
 mkdir "$WINEPREFIX"
 wine wineboot -i >/dev/null 2>&1 || true
 # tell the installer WebView2 is there, so it downloads nothing (the selftest does not use it)
 wine reg add 'HKLM\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}' \
   /v pv /t REG_SZ /d 120.0.0.0 /f >/dev/null 2>&1 || true
-wine "$PIPE_IN/release/$1/kiln-launcher_${version}_x64-setup.exe" /S || echo "the setup ended $?"
+wine "$setup" /S || echo "the setup ended $?"
 wineserver -w
 exe=$(find "$WINEPREFIX/drive_c" -iname kiln-launcher.exe -path '*Kiln*' | head -1)
 [[ -n $exe ]] || { echo "the setup installed no kiln-launcher.exe"; exit 1; }

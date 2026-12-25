@@ -402,6 +402,17 @@ class TheSignatures(OneCheck):
         os.unlink(f"{self.rel}/nexus/windows/kiln-launcher_{V}_x64-setup.exe")
         self.assertIn("nexus/windows", self.check("check-authenticode.sh", "files", want=1))
 
+    def test_a_test_build(self):
+        """Its launchers carry its number, the runtime does not, and there is nothing for Nexus Mods."""
+        shutil.rmtree(f"{self.rel}/nexus")
+        for d in ("beta.2", "beta.x"):
+            os.rename(f"{self.rel}/windows/{os.listdir(f'{self.rel}/windows')[0]}", f"{self.rel}/windows/kiln-launcher_{V}-{d}_x64-setup.exe")
+            good = d == "beta.2"
+            self.assertIn("5 files" if good else f"must hold exactly one kiln-launcher_{V}_x64-setup.exe", self.check("check-authenticode.sh", "files", want=not good))
+            self.assertIn("2 files" if good else f"it holds: kiln-launcher_{V}-beta.x_x64", self.check("check-authenticode.sh", "setup", "windows", want=not good))
+        self.setup("windows", self.SETUP)
+        self.assertIn(f"kiln-launcher_{V}-beta.x", self.check("check-authenticode.sh", "setup", "windows", want=1))   # two of them
+
 
 class TheRustOfEveryProgram(OneCheck):
     def setUp(self):

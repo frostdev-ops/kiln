@@ -5,3 +5,16 @@ version=$(cd "$PIPE_IN/release" && find runtime -maxdepth 1 -name 'kiln-runtime-
   echo "the release must hold exactly one runtime/kiln-runtime-<version>.zip; it holds: ${version:-none}"
   exit 1
 }
+# launcher FOLDER SUFFIX: the path of the one launcher file there with this end (_amd64.deb). It must carry this version; the launchers of a test
+# build alone carry its number too (1.0.0-beta.2 has the runtime 1.0.0).
+launcher() {
+  local there file name
+  there=$(cd "$PIPE_IN/release/$1" 2>/dev/null && find . -maxdepth 1 -name "kiln-launcher_*$2" -printf '%f\n') || true
+  file=${there##*$'\n'} name=${there#kiln-launcher_}
+  name=${name%"$2"}
+  [[ $there == "$file" ]] && [[ $name == "$version" || $name =~ ^${version//./\\.}-beta\.[1-9][0-9]*$ ]] || {
+    echo "$1/ must hold exactly one kiln-launcher_$version$2 (or a test build's, $version-beta.N); it holds: ${there:-none}" >&2
+    return 1
+  }
+  echo "$PIPE_IN/release/$1/$file"
+}
