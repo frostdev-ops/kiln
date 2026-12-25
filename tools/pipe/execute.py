@@ -276,6 +276,10 @@ def decide(kind, tries):
 
 # ---------------------------------------------------------------- the engine
 
+def no_private(names):
+    return f"{', '.join(names)} is not set: this step runs only where the private file is, on the machine that publishes"
+
+
 class Task:
     """One step on its way through a run."""
 
@@ -293,11 +297,15 @@ class Task:
 
 
 class Engine:
-    def __init__(self, run, tree, folders, store, machine, *, cores, ram_gb, fresh=False, keep_going=False, say=print, estimate=None):
+    def __init__(self, run, tree, folders, store, machine, *, cores, ram_gb, fresh=False, keep_going=False, say=print, estimate=None,
+                 before=None, after=None, excuse=None):
         self.run, self.tree, self.folders, self.store, self.machine = run, tree, folders, store, machine
         self.cores, self.ram_gb = cores, ram_gb
         self.fresh, self.keep_going, self.say = fresh, keep_going, say
         self.estimate = estimate or (lambda name: None)
+        self.before = before or (lambda step: "")          # asked right before a step starts: a text stops the run with it
+        self.after = after or (lambda step, verdict: None)  # told how every step of this engine ended
+        self.excuse = excuse or (lambda result, findings: None)  # FAIL or UNSURE -> {"reason", "by"} if somebody accepted it before
         self.stop = threading.Event()   # somebody stopped the run
         self.cut = threading.Event()    # ends the steps that run: stop, or a red gate
         self.ended = queue.Queue()
@@ -407,6 +415,10 @@ class Engine:
             if lacks:
                 self._finish(t, "INFRA", f"this machine does not offer {', '.join(lacks)}: start it on one that does, or add --has")
                 return True
+            lacks = [n for n in s.private if not os.environ.get(n)]
+            if lacks:
+                self._finish(t, "INFRA", no_private(lacks))
+                return True
         running = [x for x in self.tasks.values() if x.state == "running"]
         view, more = t.next
         want = min(s.cores, self.cores)
@@ -436,6 +448,10 @@ class Engine:
                 return False  # another engine makes it right now: look again soon, then take it
             if self._take(t):
                 return True
+        no = self.before(s)
+        if no:
+            self._halt("STOPPED", no)
+            return True
         t.state, t.grant = "running", (cores, ram)
         self.alone = t if alone else None
         self.run.journal.write("start", step=s.name, key=t.key, **{"try": len(t.tries) + 1}, cores=cores, ram_gb=round(ram, 3), view=view)
@@ -536,7 +552,7 @@ class Engine:
         env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "LANG": "C.UTF-8", "TZ": "UTC", "PIPE_STEP": s.name, "PIPE_CORES": str(cores),
                "PIPE_MARK": f"{self.run.mark}-{os.urandom(6).hex()}",
                "PIPE_RAM_GB": f"{ram:g}", "CMAKE_BUILD_PARALLEL_LEVEL": str(cores), "CARGO_BUILD_JOBS": str(cores)}
-        env.update({n: os.environ[n] for n in s.env if n in os.environ})
+        env.update({n: os.environ[n] for n in (*s.env, *s.private) if n in os.environ})
         if s.stamp:
             env.update(PIPE_VERSION=self.tree.version(), PIPE_COMMIT=self.tree.commit, PIPE_DATE=str(self.tree.commit_time()))
         return env
@@ -704,6 +720,11 @@ class Engine:
         self._unlock(t)
         self.run.journal.write("end", step=s.name, key=r["key"], verdict=verdict, wall_s=r["wall_s"], message=message)
         self.say(f"{verdict:<7} {s.name}  {r['wall_s']:.1f} s" + (f"  {message}" if message and verdict != "PASS" else ""))
+        why = self.excuse(r, report.get("findings", [])) if verdict in ("FAIL", "UNSURE") else None
+        if why:
+            self.run.note_accept(s.name, r["key"], why["reason"], why["by"])
+            self.say(f"accepted {s.name}: {why['reason']} ({why['by']})")
+        self.after(s, "PASS" if self._passed(t) else verdict)
         self._gate(t)
 
     def _gate(self, t):

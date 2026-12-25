@@ -21,7 +21,7 @@ NOT_ENTRIES = ("pipeline/checks/not-a-check.toml",)  # the list of test-like fil
 TEXT, TEXTS, NUMBER, YES = "a text", "a list of texts", "a number above 0", "true or false"
 FIELDS = {
     "run": TEXT, "why": TEXT, "kind": TEXT, "src": TEXTS, "deps": TEXTS, "out": TEXTS, "discover": TEXTS, "name": TEXT,
-    "reads": TEXTS, "split": TEXT, "needs": TEXTS, "env": TEXTS, "stamp": YES, "net": YES, "sha256": TEXT, "verify": TEXT,
+    "reads": TEXTS, "split": TEXT, "needs": TEXTS, "env": TEXTS, "private": TEXTS, "stamp": YES, "net": YES, "sha256": TEXT, "verify": TEXT,
     "cache": TEXTS, "cores": NUMBER, "ram_gb": NUMBER, "limit_s": NUMBER, "est_s": NUMBER, "tier": TEXT, "class": TEXT,
     "owner": TEXT, "protects": TEXT,
 }
@@ -48,6 +48,7 @@ class Step:
     out: tuple = ()       # patterns
     needs: tuple = ()
     env: tuple = ()
+    private: tuple = ()   # names of environment values that no key, plan or journal shows
     cache: tuple = ()
     stamp: bool = False
     net: bool = False
@@ -282,6 +283,10 @@ def _rules(d, bad):
             bad.append(f"{at}: stamp = true, but [settings] stamped does not name it: a step that sees the version is built again for every release")
         if any(not ENV_NAME.fullmatch(x) or x.startswith("PIPE_") for x in e.get("env", [])):
             bad.append(f"{at}: env lists plain names of environment values, none that begins with PIPE_")
+        if any(not ENV_NAME.fullmatch(x) or x.startswith("PIPE_") or x in e.get("env", []) for x in e.get("private", [])):
+            bad.append(f"{at}: private lists plain names of environment values, none that begins with PIPE_ or is in env too")
+        if e.get("private") and kind in REUSED:
+            bad.append(f"{at}: private is only for kinds that always run: what a {kind} step depends on must be in its key (env)")
         if any(not PLAIN_NAME.fullmatch(x) for x in e.get("cache", [])):
             bad.append(f"{at}: a cache has a plain name")
         for k in ("name", "reads", "split"):
@@ -498,6 +503,7 @@ def _step(name, path, e, folder, hit, files, repo, read, bad, problem):
         name=step_name, entry=name, where=path, kind=kind, run=run, why=fill(e["why"]), src=tuple(sorted(src)),
         inputs=tuple((k, tuple(sorted(v))) for k, v in sorted(inputs.items())), deps=tuple(e.get("deps", ())),
         out=tuple(e.get("out", ())), needs=tuple(e.get("needs", ())), env=tuple(sorted(e.get("env", ()))),
+        private=tuple(sorted(e.get("private", ()))),
         cache=tuple(e.get("cache", ())), stamp=e.get("stamp", False), net=e.get("net", False), sha256=e.get("sha256", ""),
         verify=verify, cores=e.get("cores", 1), ram_gb=e.get("ram_gb", 2),
         limit_s=e.get("limit_s", 3600 if kind in REUSED else 600), est_s=e.get("est_s", 10), tier=e.get("tier", ""),

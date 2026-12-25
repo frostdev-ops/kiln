@@ -43,6 +43,7 @@ Both tables take the same fields. An unknown field, table or option ends the com
 | `split` | `project` `class` `file` `spec` `none`. Kept and shown; `{shard}` is `all` until splitting is built | `none` |
 | `needs` | what the machine must offer: a program on PATH or a tag given with `--has`. `pc` only for `effect` | `[]` |
 | `env` | names of environment values it may see; they are in the key | `[]` |
+| `private` | names of environment values it may see that no key, plan or journal shows; without them it is `INFRA`. Only for `check`, `lab`, `effect`: they always run | `[]` |
 | `stamp` | `true`: it sees version, commit and date. Only steps that `[settings] stamped` names | `false` |
 | `net`, `sha256` | `net = true` only for `fetch`, and each fetch names the SHA-256 of what it brings | `false` |
 | `verify` | reads the outside world back; every `effect` has one | |
@@ -119,6 +120,10 @@ The second run of a red step sees the whole repository. Green there and red agai
 input is missing in `src`: `BROKEN`. Green both times: `UNSURE`. Red again: `FAIL`.
 A red step whose name begins with `gate-` stops the run, unless `--keep-going`.
 
+`execute.Engine` takes three functions from the command that starts it. `before(step)` is asked right before each step; a text stops the run
+with it (`STOPPED`, the same command goes on later). `after(step, verdict)` is told how each step ended. `excuse(result, findings)`
+may answer a `FAIL` or `UNSURE` with `{reason, by}` that somebody wrote down before: it then counts as accepted, and every screen shows it.
+
 ### The store and a run
 ```
 store/  format  blob/<aa>/<sha256>  rec/<step>/<key>.json  part/<name>/<digest>/  cache/<name>/<image>/  tmp/  lock/  cap
@@ -145,6 +150,7 @@ Journal lines: `{"schema":1,"t":"2026-12-25T01:35:49.123Z","ev":"…", …}`. Th
 ```python
 graph.load(tree, inputs) -> Graph            # inputs: {name: keys.Folder}. Graph.steps[name] is a Step; graph.parse/expand take plain texts and paths
 keys.Tree.of(repo) ; tree.read(path)         # commit, tree id, dirty, files {path: (mode, blob)}
+keys.Tree.at(repo, commit, scratch)          # the same for a commit that is not checked out
 store.Store(root).put_file(path) .put_bytes(data) .get(sha) .read(sha) .put_result(r) .result(step, key) .last(step) .lay_out(result, folder)
 formats.new_result(step=…, key=…, verdict=…, …) ; formats.check_result(r) ; formats.Journal(path).write(ev, **fields)
 execute.run_step(step, view, out, limits) -> Ended      # the one place where a step is started; the sealed form replaces it

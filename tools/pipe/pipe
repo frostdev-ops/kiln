@@ -124,42 +124,50 @@ def cmd_plan(a):
 
 def cmd_run(a):
     machine = runs_.Machine(a.cores, a.ram_gb, a.has)
-    where, folder = places()
     with Loaded(a.input) as l:
-        steps = plans.choose(l.graph, a.target, a.only)
-        if l.graph.unnamed and l.graph.unnamed_rule == "fail":
-            raise PipeError("some repository paths belong to no step, so a change of them would go unseen: pipe plan names them")
-        store = Store(where)
-        store_runs = runs_.Runs(folder)
-        inputs = plans.hash_inputs(steps, l.folders, min(8, machine.cores))
-        looks = plans.make(l.graph, a.target, steps, l.tree, l.folders, store, machine, a.fresh)
-        plan = {"schema": formats.PLAN_SCHEMA, "target": a.target, "only": a.only, "fresh": a.fresh, "keep_going": a.keep_going, "repo": l.tree.repo,
-                "commit": l.tree.commit, "tree": l.tree.tree, "dirty": l.tree.dirty, "inputs": {k: f.path for k, f in l.folders.items()},
-                "began": formats.now(), "forecast_s": round(looks.seconds, 1),
-                "steps": [{"step": r.step.name, "entry": r.step.entry, "kind": r.step.kind, "why": r.step.why, "deps": list(r.step.deps),
-                           "est_s": round(r.est_s, 1)} for r in looks.rows]}
-        identity = [a.target, sorted(a.only), a.fresh, l.tree.commit, l.tree.tree, inputs]
-        while True:
-            run, state = store_runs.open(a.target, identity, plan)
-            if state != "busy":
-                break
-            say(f"run {run.name} does this already: following it (Ctrl-C ends only this view)")
-            code = follow(run)
-            if code is not None:
-                return code
-            say("its engine ended without an answer: going on with it here")
-        say(f"run {run.name} on {machine.name}: {len(steps)} steps, about {report.span(looks.seconds)}, {machine.cores} cores, {machine.ram_gb:g} GB")
-        engine = execute.Engine(run, l.tree, l.folders, store, machine, cores=machine.cores, ram_gb=machine.ram_gb, fresh=a.fresh,
-                                keep_going=a.keep_going, say=say, estimate={r.step.name: r.est_s for r in looks.rows}.get)
-        for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
-            signal.signal(s, lambda *_: engine.halt_now())
-        run.journal.write("begin", run=run.name, target=a.target, commit=l.tree.commit, tree=l.tree.tree, dirty=l.tree.dirty, machine=machine.name,
-                          pid=os.getpid(), cores=machine.cores, ram_gb=machine.ram_gb, **{"class": machine.cls})
-        verdict = engine.go(steps)
-        finish(run)
-        damage(store)
-        store_runs.tidy()
-        return EXIT[verdict]
+        return start(l, machine, a.target, only=a.only, fresh=a.fresh, keep_going=a.keep_going)[0]
+
+
+def start(l, machine, target, *, only=(), fresh=False, keep_going=False, more=None, began=None, **asks):
+    """Runs a target of a loaded repository: (exit code, Run). `more` tells apart runs whose files are the same; `began(engine)` is
+    called right before the first step; `asks` are the engine's before, after and excuse."""
+    where, folder = places()
+    steps = plans.choose(l.graph, target, only)
+    if l.graph.unnamed and l.graph.unnamed_rule == "fail":
+        raise PipeError("some repository paths belong to no step, so a change of them would go unseen: pipe plan names them")
+    store = Store(where)
+    store_runs = runs_.Runs(folder)
+    inputs = plans.hash_inputs(steps, l.folders, min(8, machine.cores))
+    looks = plans.make(l.graph, target, steps, l.tree, l.folders, store, machine, fresh)
+    plan = {"schema": formats.PLAN_SCHEMA, "target": target, "only": list(only), "fresh": fresh, "keep_going": keep_going, "repo": l.tree.repo,
+            "commit": l.tree.commit, "tree": l.tree.tree, "dirty": l.tree.dirty, "inputs": {k: f.path for k, f in l.folders.items()},
+            "began": formats.now(), "forecast_s": round(looks.seconds, 1),
+            "steps": [{"step": r.step.name, "entry": r.step.entry, "kind": r.step.kind, "why": r.step.why, "deps": list(r.step.deps),
+                       "est_s": round(r.est_s, 1)} for r in looks.rows]}
+    identity = [target, sorted(only), fresh, l.tree.commit, l.tree.tree, inputs, *([more] if more is not None else [])]
+    while True:
+        run, state = store_runs.open(target, identity, plan)
+        if state != "busy":
+            break
+        say(f"run {run.name} does this already: following it (Ctrl-C ends only this view)")
+        code = follow(run)
+        if code is not None:
+            return code, run
+        say("its engine ended without an answer: going on with it here")
+    say(f"run {run.name} on {machine.name}: {len(steps)} steps, about {report.span(looks.seconds)}, {machine.cores} cores, {machine.ram_gb:g} GB")
+    engine = execute.Engine(run, l.tree, l.folders, store, machine, cores=machine.cores, ram_gb=machine.ram_gb, fresh=fresh,
+                            keep_going=keep_going, say=say, estimate={r.step.name: r.est_s for r in looks.rows}.get, **asks)
+    for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        signal.signal(s, lambda *_: engine.halt_now())
+    run.journal.write("begin", run=run.name, target=target, commit=l.tree.commit, tree=l.tree.tree, dirty=l.tree.dirty, machine=machine.name,
+                      pid=os.getpid(), cores=machine.cores, ram_gb=machine.ram_gb, **{"class": machine.cls})
+    if began:
+        began(engine)
+    verdict = engine.go(steps)
+    finish(run)
+    damage(store)
+    store_runs.tidy()
+    return EXIT[verdict], run
 
 
 def finish(run):

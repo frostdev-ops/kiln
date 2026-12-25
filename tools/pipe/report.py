@@ -63,7 +63,7 @@ def state(run):
         elif e["ev"] == "skip" and i > began:
             s.update(state="skipped", because=e["because"])
     for name, s in steps.items():
-        if s["state"] == "ended" and s["verdict"] == "UNSURE" and run.accepted(name, s["key"]):
+        if s["state"] == "ended" and s["verdict"] != "PASS" and run.accepted(name, s["key"]):
             s["accepted"] = run.accepted(name, s["key"])
         s.pop("try_", None)
     ended = [s for s in steps.values() if s["state"] == "ended"]

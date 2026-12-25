@@ -47,12 +47,29 @@ class Tree:
               "-c", "advice.addEmbeddedRepo=false", "add", "-A", "--", ".")
         t.tree = t.git("write-tree").strip()
         t.dirty = t.tree != head
-        for line in t.git("ls-tree", "-r", "-z", "--full-tree", t.tree).split("\0"):
+        t._list()
+        return t
+
+    @classmethod
+    def at(cls, repo, commit, scratch):
+        """The files of one commit, whatever is checked out."""
+        t = cls(repo, scratch)
+        os.makedirs(f"{scratch}/objects", exist_ok=True)
+        plain = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        r = subprocess.run(["git", "-C", repo, "rev-parse", "--path-format=absolute", "--git-path", "objects"], capture_output=True, text=True, env=plain)
+        t.env["GIT_ALTERNATE_OBJECT_DIRECTORIES"] = r.stdout.strip()
+        if r.returncode or subprocess.run(["git", "-C", repo, "cat-file", "-e", f"{commit}^{{commit}}"], capture_output=True, env=t.env).returncode:
+            raise PipeError(f"the commit {commit[:12]} is not in {os.path.abspath(repo)}: git fetch it there first")
+        t.commit, t.tree = commit, t.git("rev-parse", f"{commit}^{{tree}}").strip()
+        t._list()
+        return t
+
+    def _list(self):
+        for line in self.git("ls-tree", "-r", "-z", "--full-tree", self.tree).split("\0"):
             if line:
                 meta, path = line.split("\t", 1)
                 mode, _, blob = meta.split()
-                t.files[path] = (mode, blob)
-        return t
+                self.files[path] = (mode, blob)
 
     def git(self, *args, data=None, raw=False):
         r = subprocess.run(["git", "-C", self.repo, *args], input=data, capture_output=True, env=self.env)

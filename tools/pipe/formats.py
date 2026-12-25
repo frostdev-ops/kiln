@@ -165,20 +165,21 @@ def read_report(path):
 class Journal:
     """Appends whole lines to journal.jsonl. A line torn by a killed engine is closed off and skipped by read()."""
 
-    def __init__(self, path):
+    def __init__(self, path, events=None):
         self.path = path
+        self.known = events or JOURNAL_EVENTS
         self.fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_APPEND, 0o644)
         size = os.fstat(self.fd).st_size
         if size and os.pread(self.fd, 1, size - 1) != b"\n":
             os.write(self.fd, b"\n")
 
     def write(self, ev, **fields):
-        known = JOURNAL_EVENTS.get(ev)
+        known = self.known.get(ev)
         if known is None or set(fields) != set(known):
             raise ValueError(f"journal line {ev!r}: fields {sorted(fields)}, expected {known}")
         line = json.dumps({"schema": JOURNAL_SCHEMA, "t": now(ms=True), "ev": ev, **fields}, ensure_ascii=False) + "\n"
         os.write(self.fd, line.encode())
-        if ev in ("end", "accept", "done"):
+        if ev in ("end", "accept", "done") or self.known is not JOURNAL_EVENTS:
             os.fsync(self.fd)
 
     def close(self):
