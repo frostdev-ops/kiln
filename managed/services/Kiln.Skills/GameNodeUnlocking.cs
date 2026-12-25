@@ -226,6 +226,19 @@ internal static unsafe class GameNodeUnlockingHost
         GameSkillPoolsRuntime.SyncClientForPlayer(player, force: true);
     }
 
+    /// <summary>A reason as the player reads it here. The login guard's "@talents.trimmed:&lt;levels&gt;" (a tree over its
+    /// skill points gave levels back) is a text of Kiln's own in the language shown here; any other reason as it is.</summary>
+    internal static string Words(string reason)
+    {
+        const string trimmed = "@talents.trimmed:";
+        return reason.StartsWith(trimmed, StringComparison.Ordinal) && int.TryParse(reason.AsSpan(trimmed.Length), out var levels)
+            ? KilnText.Plural("talents.trimmed", levels)
+            : reason;
+    }
+
+    // how long a refusal stays on screen: the login guard's sentence is a long one
+    private static int Seconds(string reason) => reason.StartsWith('@') ? 10 : 3;
+
     internal static void NotifyPlayer(EntityId player, uint node, string reason)
     {
         if (node != 0) ResyncRemoteClient(player, node);
@@ -235,14 +248,14 @@ internal static unsafe class GameNodeUnlockingHost
             return;
         }
         if (node == 0)
-            SkillsInternals.Info($"game-tree login check for entity {player}: {reason}");
+            SkillsInternals.Info($"game-tree login check for entity {player}: {Words(reason)}");
         else
             SkillsInternals.Info($"game-tree unlock 0x{node:x8} for entity {player} refused: {reason}");
         try
         {
             if (Kiln.Client.Available && Kiln.Client.IsHosting && TalentNet.IsHostEntity(player))
             {
-                Hud.Toast(reason, ToastKind.Warning, 3);
+                Hud.Toast(Words(reason), ToastKind.Warning, Seconds(reason));
                 return;
             }
             if (Network.Available && Network.PeerOf(player) is { State: NetPeerState.Ready } peer &&
@@ -252,7 +265,7 @@ internal static unsafe class GameNodeUnlockingHost
             {
                 return;
             }
-            if (Chat.Available) Chat.Tell(player, reason);
+            if (Chat.Available) Chat.Tell(player, Words(reason));  // a vanilla or older client can't translate: ours
         }
         catch (Exception ex)
         {
@@ -265,7 +278,7 @@ internal static unsafe class GameNodeUnlockingHost
         if (string.IsNullOrWhiteSpace(m.Reason)) return;
         try
         {
-            Hud.Toast(m.Reason, ToastKind.Warning, 3);
+            Hud.Toast(Words(m.Reason), ToastKind.Warning, Seconds(m.Reason));
         }
         catch (Exception ex)
         {
