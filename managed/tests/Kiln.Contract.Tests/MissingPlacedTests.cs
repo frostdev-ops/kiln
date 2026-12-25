@@ -1185,6 +1185,25 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         Assert.Equal(["CurrentTransform"], Noted(Gem).Components);
     }
 
+    /// <summary>kiln-core's crash guard reads it (native/core/tests/save_backup_test.cpp): a mod with a thing that would be lost
+    /// without it is not skipped.</summary>
+    [Theory]
+    [InlineData("Container", "InventorySetup:24", true)]
+    [InlineData("Prop", "Crafting", true)]
+    [InlineData("Altar", "Crafting", true)]         // the game's own template in a save
+    [InlineData("Factory", "Crafting", false)]
+    [InlineData("Prop", "RandomSpawner", false)]
+    [InlineData("Npc", "Actor", false)]
+    [InlineData("Container", "Comfort", false)]     // a chest without an inventory in the record
+    public void The_record_notes_what_is_still_there_without_its_mod(string family, string component, bool there)
+    {
+        Templates.Add(new Template(Chest, "chestmod.thing", Family: family, Components: ["CurrentTransform", component]));
+        StartServer(WorldA, 4);
+        Run(120);
+        Save();
+        Assert.Equal(there, Noted(Chest).CanStandIn);
+    }
+
     [Fact]
     public void What_the_game_cannot_tell_keeps_what_was_noted_and_an_update_is_read_again()
     {
@@ -1290,6 +1309,7 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         var rec = (GameDataMissing.Record)typeof(GameDataMissing).GetField("_updated", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
         var json = JsonSerializer.Serialize(rec, options);
         Assert.Contains("\"Components\":[\"CurrentTransform\",\"InventorySetup\"]", json, StringComparison.Ordinal);
+        Assert.Contains("\"CanStandIn\":true", json, StringComparison.Ordinal);  // the name kiln-core reads (save_backup.cpp)
 
         Assert.Equal(1, JsonSerializer.Deserialize<OldRecord>(json, options)!.Format);
         var first = JsonSerializer.Deserialize<FirstRecord>(json, options)!;
@@ -1302,6 +1322,7 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         Assert.Null(seen.Root);
         Assert.Null(seen.Components);
         Assert.Null(seen.Slots);
+        Assert.False(seen.CanStandIn);
     }
 
     [Fact]

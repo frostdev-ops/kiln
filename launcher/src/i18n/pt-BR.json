@@ -11727,5 +11727,23 @@
       "unknownFit": "O Kiln não sabe dizer se {name} {version} serve para este servidor."
     },
     "whereHint": "O Kiln procura lá versões mais novas e baixa de lá quando atualiza o mod."
+  },
+  "crashSkip": {
+    "title": {
+      "one": "O Kiln está pulando {count} mod",
+      "other": "O Kiln está pulando {count} mods"
+    },
+    "why": "O Kiln tenta um mod de novo quando os arquivos dele mudam.",
+    "crashed": "O jogo travou enquanto ele iniciava.",
+    "cutOff": "O início dele foi interrompido duas vezes: o jogo travou, foi fechado ou encerrado.",
+    "label": "Mods que o Kiln está pulando",
+    "tryAgain": "Tentar de novo",
+    "nextStart": "{mod} será iniciado de novo na próxima vez que o jogo iniciar.",
+    "gone": "{mod} não está mais na lista de mods pulados.",
+    "keptTitle": {
+      "one": "{count} mod interrompe o início do jogo, mas um mundo precisa dele",
+      "other": "{count} mods interrompem o início do jogo, mas um mundo precisa deles"
+    },
+    "kept": "Sem ele, um mundo poderia perder coisas: {world}. Atualize o mod ou desative-o; o Kiln copia o mundo antes."
   }
 }

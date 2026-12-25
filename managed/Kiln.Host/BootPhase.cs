@@ -684,6 +684,13 @@ internal sealed partial class ModManager
         uint gameplayRequested = 0;
         var source = _packages.Sources.GetValueOrDefault(directory);
         var sourceDirectory = source?.Directory ?? directory;
+        // the crash guard: written down until OnBoot returns; a mod it skips stays out of this boot
+        if (BeginStart(manifest, sourceDirectory, source?.Package, out var startMark) is { } skipped)
+        {
+            // for a required boot mod this is the line the start stops with, so it says what to do too
+            why = $"its OnBoot did not run: the mod is {skipped}. Update it, press Try again in the launcher, or switch it off";
+            return false;
+        }
         var alc = new ModLoadContext(manifest.Id, sourceDirectory, loaded: assembly => {
             GameplayBuildDemand.Demand(_host, GameplayBuildDemand.UsesOf(assembly));
             var demand=GameplayBuildDemand.GroupsFor(assembly) & ~gameplayRequested;
@@ -733,6 +740,7 @@ internal sealed partial class ModManager
         }
         finally
         {
+            EndStart(startMark);
             alc.Unload();
         }
     }

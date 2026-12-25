@@ -11727,5 +11727,23 @@
       "unknownFit": "Kiln kann nicht sagen, ob {name} {version} zu diesem Server passt."
     },
     "whereHint": "Kiln sucht dort nach neueren Versionen und lädt von dort, wenn es die Mod aktualisiert."
+  },
+  "crashSkip": {
+    "title": {
+      "one": "Kiln überspringt {count} Mod",
+      "other": "Kiln überspringt {count} Mods"
+    },
+    "why": "Kiln versucht eine Mod wieder, wenn sich ihre Dateien ändern.",
+    "crashed": "Das Spiel ist abgestürzt, während sie startete.",
+    "cutOff": "Ihr Start brach zweimal ab: Das Spiel ist abgestürzt oder wurde beendet.",
+    "label": "Mods, die Kiln überspringt",
+    "tryAgain": "Erneut versuchen",
+    "nextStart": "{mod} startet beim nächsten Spielstart wieder.",
+    "gone": "{mod} steht nicht mehr auf der Liste der übersprungenen Mods.",
+    "keptTitle": {
+      "one": "{count} Mod bricht den Spielstart ab, aber eine Welt braucht sie",
+      "other": "{count} Mods brechen den Spielstart ab, aber eine Welt braucht sie"
+    },
+    "kept": "Ohne sie könnte eine Welt Dinge verlieren: {world}. Aktualisiere die Mod oder schalte sie aus; Kiln kopiert die Welt dann zuerst."
   }
 }

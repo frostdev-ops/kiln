@@ -29,12 +29,14 @@
 #include "progress_state.h"
 #include "registry.h"
 #include "sigdb.h"
+#include "start_guard.h"
 #include "config.h"
 #include "compat.h"
 #include "tick.h"
 #include "worldinfo.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_hooks.h"
+#include "services/kiln_start_guard.h"
 #include "services/service.h"
 #include "tasks_host.h"
 #include "boot_internal.h"
@@ -326,6 +328,8 @@ const void* lookup_service(KilnStr name, uint32_t min_version, bool services) {
     // kiln.launch too (launch.h): the loaders read the frozen ShroudForge backend in their early phase, and in safe idle
     // it says why there is none. Only the core's own table: nobody publishes the name (register_published).
     if (sv(name) == KILN_LAUNCH_SERVICE) return min_version <= KILN_LAUNCH_VERSION ? launch::table() : nullptr;
+    // kiln.start_guard too: early native mods and plugins write their mods' starts down, before hooks are decided.
+    if (sv(name) == KILN_START_GUARD_SERVICE) return min_version <= KILN_START_GUARD_VERSION ? start_guard::table() : nullptr;
     // kiln.hooks is the one service early plugins may use before hooks are decided (hooks::serve_early; its `available`
     // flag says whether it is on, and boot clears it again in safe idle).
     // Only the core's own table, never a published one of the same name.
@@ -367,7 +371,7 @@ KilnResult register_published(KilnOwner owner, KilnStr name, const void* table, 
     // kiln.internal.client.aim and kiln.internal.gate (the Gate's binder table, an in-core service:
     // services/gate_service.cpp) are the core's own: nobody publishes those names, not even a Kiln service.
     if (managed_host_name(sv(name)) || sv(name) == boot_svc::author_service ||
-        sv(name) == KILN_LAUNCH_SERVICE || sv(name) == KILN_LAUNCH_INTERNAL_SERVICE ||
+        sv(name) == KILN_LAUNCH_SERVICE || sv(name) == KILN_LAUNCH_INTERNAL_SERVICE || sv(name) == KILN_START_GUARD_SERVICE ||
         sv(name) == KILN_HOOKS_INTERNAL_SERVICE || sv(name) == KILN_OWNERS_INTERNAL_SERVICE ||
         sv(name) == KILN_GATE_INTERNAL_SERVICE || sv(name) == KILN_TICKSTATS_INTERNAL_SERVICE ||
         sv(name) == KILN_TICK_POST_INTERNAL_SERVICE || sv(name) == KILN_CLIENT_AIM_INTERNAL_SERVICE) {

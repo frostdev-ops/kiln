@@ -100,6 +100,7 @@ std::atomic<bool> gTested;     // its build record qualifies set.game_build (rt:
 std::mutex gReportMx;
 std::vector<rt::ModReport> gReports;
 void (*gOnReports)() = nullptr;
+rt::StartMark gStartMark = nullptr;  // rt::setStartMark
 
 // Lua runs on the server thread (tick) or the main thread (frame), and on the render thread (Draw). gLuaMx keeps them
 // apart; gInDraw marks the render-thread side, where game memory is off limits because the game mutates it
@@ -2335,6 +2336,14 @@ void loadMods(lua_State* L) {
             report(name, "failed", "needs Shrouded Engine Tweaks " + info.needs + ", this is " RUNTIME_VERSION, info);
             continue;
         }
+        std::string skipped;  // the crash guard: written down until this mod's init.lua returns
+        const std::shared_ptr<void> mark =
+            gStartMark ? gStartMark(name, pathOf(gModsDir) / pathOf(name), &skipped) : nullptr;
+        if (!skipped.empty()) {
+            gSink((LV_WARN "Mod Skipped: " + name + " (" + skipped + ")").c_str());
+            report(name, "skipped", skipped, info);
+            continue;
+        }
         bool ok = loadText(L, modFolder(name), "init.lua", ("@" + name + "/init.lua").c_str());
         std::string why;
         if (!ok) {
@@ -3187,6 +3196,8 @@ std::vector<rt::ModReport> rt::modReports() {
 }
 
 void rt::onModsReported(void (*fn)()) { gOnReports = fn; }
+
+void rt::setStartMark(StartMark mark) { gStartMark = mark; }
 
 void rt::bindKiln(const KilnApi* api, KilnOwner owner) {
     gKApi = api;

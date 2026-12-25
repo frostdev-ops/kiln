@@ -2,6 +2,7 @@ import { BuildFeatures } from "../components/BuildFeatures";
 import { featureRead, partialMode } from "../shell/partialMode";
 import { StoppedStartNotice } from "../shell/StoppedStartNotice";
 import { ModStartNotice } from "../shell/ModStartNotice";
+import { CrashSkipNotice } from "../shell/CrashSkipNotice";
 import { noticeFailures, startKey, useDismissedStart } from "../shell/startFailures";
 // / Play: in front of the stage. The game's name, one live sentence (how many mods are on, over every kind, and only the
 // exceptions a player must know), "Just once" (vanilla, without mods), the list of every mod with a switch
@@ -389,6 +390,7 @@ function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; 
             {/* "Kiln has a new look." once, for a player who never chose a look (renders nothing for anyone else) */}
             <NewLookWelcome />
             <StoppedStartNotice ctl={ctl} />
+            <CrashSkipNotice target={{ game: game.id }} />
             <Banners game={game} ctl={ctl} pending={pending.data ?? null} onOffer={() => setOfferOpen(true)} boot={fresh ? boot : null}
               state={state.data} nameOf={(f) => mods.rows.find((r) => r.kind === f.source && r.id === f.id)?.name} />
             {crucible && rt?.installed && mods.profileId && <CrucibleUpdateBanner game={game} profileId={mods.profileId} />}
@@ -610,6 +612,7 @@ function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; 
           )}
         </div>
         <StoppedStartNotice ctl={ctl} />
+        <CrashSkipNotice target={{ game: game.id }} />
         <Banners game={game} ctl={ctl} pending={pending.data ?? null} onOffer={() => setOfferOpen(true)} boot={fresh ? boot : null}
           state={state.data} nameOf={(f) => mods.rows.find((r) => r.kind === f.source && r.id === f.id)?.name} />
         {crucible && rt?.installed && mods.profileId && <CrucibleUpdateBanner game={game} profileId={mods.profileId} />}

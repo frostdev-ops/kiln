@@ -777,7 +777,8 @@ Content.OnReady(_ =>
   from version to version. A changed GUID is a missing block to every world that has the old one.
   Each recorded template also notes what a stand-in for it would be made from: the game template its chain of bases starts
   from (`Root`), its components (`Components`) and the slots of a new inventory of it (`Slots`). A Kiln without them reads the
-  record as before.
+  record as before. Since 1.0 `CanStandIn` says whether a stand-in could be made of it: the crash guard
+  ([lifecycle.md](../modding/lifecycle.md)) does not skip a mod with a recorded thing that has none.
 - **Stand-ins for placed things** (since 1.0). kiln.saves raises `LOADING` from the game's load step, before the game makes
   its first placed thing; Kiln.Content then reads the save's own records from its files (the world's store is not opened) and,
   for every recorded template that nothing defines, defines a clone of `Root` under the recorded GUID and name with exactly

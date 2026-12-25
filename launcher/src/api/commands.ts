@@ -1381,6 +1381,22 @@ export interface BootState {
   failed?: StartFailure[];
   preferSystem32?: PreferSystem32 | null;
 }
+/** One mod Kiln's crash guard skips (`launch_crash_skips`; kiln_manage::crash_skips): the game crashed in its start, or its
+ *  start was cut off twice. With `keptBy` it is started all the same. */
+export interface CrashSkip {
+  /** `client` or `server`: whose list it is on. */
+  side: string;
+  /** kiln | native | dllmod | greeneye | emf | flame | shroudtopia | shroudlink | set */
+  kind: string;
+  id: string;
+  /** The mod's display name, else its id. */
+  name: string;
+  since: string;
+  /** `crashed` (Kiln saw the game crash) or `cut-off` (cut off twice, and Kiln saw no crash). */
+  why: string;
+  /** Not skipped, because this world could lose these things of it ("3ad85aea: Big Forge"). */
+  keptBy?: string;
+}
 /** kiln.log's error lines of the run that wrote boot.json (`launch_state.log`). */
 export interface LogErrors {
   /** `[E ...]` lines since the start (an older runtime's slow-writer line is not one). */
@@ -3532,6 +3548,11 @@ export const launchState = (gameId: GameId) => call<BootState>("launch_state", {
 export const launchPrestart = (gameId: GameId) => call<PreStart | null>("launch_prestart", { gameId });
 /** The error lines behind Mod Health's count (kiln#344): null in the same cases as `launch_state.log`. */
 export const launchHealthLog = (gameId: GameId) => call<HealthLog | null>("launch_health_log", { gameId });
+/** (1.0) The mods Kiln's crash guard leaves out of this game's or server's starts; empty for a remote server. */
+export const launchCrashSkips = (target: LogTarget) => call<CrashSkip[]>("launch_crash_skips", { target });
+/** (1.0) Takes one mod off that list: the next start of the game starts it. False when it is not on it. */
+export const launchTryAgain = (target: LogTarget, side: string, kind: string, id: string) =>
+  call<boolean>("launch_try_again", { target, side, kind, id });
 /** Play was pressed (before the cook): the launcher times the start's own steps from now. */
 export const launchBegin = (gameId: GameId, mode: LaunchMode) => call<void>("launch_begin", { gameId, mode });
 /** What the start is doing now (null: nothing to show). */
@@ -4003,7 +4024,7 @@ export const COMMANDS = [
   "mod_package_files",
   "library_list", "library_detect", "library_icon", "library_import", "library_remove", "library_remove_many", "library_remove_settings", "library_unused", "library_users", "library_lint", "library_take_over", "library_rollback", "library_replace_dll",
   "config_list", "config_open_folder", "config_read", "config_set", "config_write", "config_reset", "config_native_state", "config_native_set", "config_clear_orphans", "config_copy",
-  "launch_play", "launch_state", "launch_prestart", "launch_begin", "launch_progress", "launch_end", "launch_health_log",
+  "launch_play", "launch_state", "launch_prestart", "launch_begin", "launch_progress", "launch_end", "launch_health_log", "launch_crash_skips", "launch_try_again",
   "logs_list", "logs_read", "logs_follow", "logs_unfollow", "logs_crash_reports",
   "registry_report_read", "registry_pack_level_cap",
   "registry_rollback", "registry_replay_opt_ins", "registry_replay_opt",

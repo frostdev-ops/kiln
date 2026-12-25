@@ -178,14 +178,17 @@ KilnResult rc = hooks->raw_detour_ex(owner, target, &order, reinterpret_cast<voi
   code, 5 to 32. `prologue` is 1 to 128 bytes that do what they did. Kiln puts a jump back to
   `target + replaced_len` after it. Kiln does not read or check those bytes.
 - The bytes run from somewhere else: use no RIP-relative operand or relative jump that leaves them
-  (`jmp [rip+0]` with the address right behind it is fine), no address inside your own DLL (the copy stays after the
-  mod is gone), and leave registers and stack as the replaced instructions would.
+  (`jmp [rip+0]` with the address right behind it is fine), no address inside your own DLL (the copy stays in memory
+  after the mod is gone, for calls still inside it), and leave registers and stack as the replaced instructions would.
 - Before anything changes, the replaced bytes are compared with the **exe file's**, not with what is in memory.
   Changed by another mod or loader: `KILN_HOOKS_ERR_PROLOGUE`, nothing written. `last_refusal(buf, cap, &len)` says
   why, for every refusal of this call. A thread that could not be checked: `KILN_HOOKS_ERR_UNCHECKED`, try again.
 - Only the game's exe (not a module opened with `open_module`).
-- A target that already has a Kiln detour keeps it: your handler joins the chain and your bytes are not used
-  (kiln.log and `hooks.json` say so). The first hook on a target decides what `*original` runs at the end.
+- A target that already has a Kiln detour keeps it: your handler joins the chain and your bytes are neither used nor
+  compared (kiln.log and `hooks.json` say so). The first hook on a target decides what `*original` runs at the end.
+- When the last hook of any mod on the function goes, the game's own bytes go back (one stop of the other threads).
+  Nothing you brought runs after that, and a reloaded mod can bring corrected bytes. An ordinary detour stays in place,
+  as before.
 - C# has no raw detour, so there is no C# form.
 
 ## Structured detours: `detour2` and the v1 `detour`
@@ -345,7 +348,8 @@ nothing back and never wait for a game or window thread.
 An unreadable page is `KILN_OK` with `KILN_CODE_UNKNOWN`, never the file's bytes passed off as live ones. A detour owns
 exactly the instructions it overwrote, nop padding included: not the whole function, and not the 5 or 14 bytes the
 foreign check above reads. It keeps them after its last link is revoked, because the detour stays (an empty chain calls
-the real function). A patch owns its bytes until `unpatch`, `revoke` or `revoke_owner`; `write` owns nothing.
+the real function); since 1.0 a detour with brought instructions is taken off then, and one that is in the way of a patch
+group. A patch owns its bytes until `unpatch`, `revoke` or `revoke_owner`; `write` owns nothing.
 Patches over patches are unwound newest first, so another module's byte inside a range Kiln owns still reads as
 foreign. The hook map's `foreignBefore` and `foreignOver` play no part in the answer. For a support report of every
 changed place, see the map's `codePatches` below.
@@ -540,16 +544,27 @@ and `group.Remove()`.
 - The places are the group's while it exists, on or off. A second group, a `patch`, or a new Kiln hook on one of them
   is refused and told who has it. A group over a place that is already patched or hooked is refused the same way.
   `write` is not stopped, as for any patch. One bad place refuses the whole group, and `last_refusal` says which.
+- A Kiln detour that no mod hooks any more is not in the way: it is taken off first. Kiln's own hook on a named game
+  function (`GameFunctions`) stays once a mod has used that name, so a group over the start of such a function is
+  refused with `kiln` as the holder until the game restarts.
 - `group_set(group, on)` stops the game's other threads once (no mod stops threads itself) and writes every place, or
   none. It never waits.
-- A thread standing in the middle of a place: nothing is written, and Kiln tries again by itself (1 ms, 2, 4, ... up to
-  500 ms). `group_state` says `KILN_PATCH_GROUP_WAITING_ON` or `_OFF` until it is done. A thread's return address
-  inside a place is not seen, so keep a place from covering a call that can still be running.
-- Turning a group on checks that the memory is what it was when the group was made. If not, it stays off.
+- A thread standing in the middle of a place: nothing is written, and Kiln tries again by itself (after 1 ms, 2, 4 and so
+  on, then twice a second, after about 16 seconds every 2 seconds). `group_state` says `KILN_PATCH_GROUP_WAITING_ON` or
+  `_OFF` until it is done. Each waiting group has its own times. A thread's return address inside a place is not seen, so
+  keep a place from covering a call that can still be running.
+- A thread that cannot be stopped or read holds a switch up for about 2 seconds, then the group is switched and kiln.log
+  says how many there were, as every ordinary hook is written past such a thread too. A thread seen inside a place is
+  always waited for.
+- Turning a group on checks that the memory is what it was when the group was made. If not, it stays off, also when it
+  was waiting. Turning it off gives the game's code its own bytes back whatever is there. Memory outside the exe that is
+  gone or that somebody else changed is left alone. kiln.log says so once.
 - `revoke` or `unpatch` on the handle, and the owner's unload, put the old bytes back and free the places: at once, or
-  as soon as no thread is in the way (`hooks.json` shows `restoring` until then). A removal that only meets threads
-  Kiln cannot read stops waiting after about 16 seconds, writes, and says so in kiln.log. A thread seen inside a place
-  is always waited for.
+  as soon as no thread is in the way (`group_state` says `KILN_PATCH_GROUP_WAITING_OFF` and `hooks.json` `restoring`
+  until then). A mod that is loaded again and asks for the same places in that moment waits up to about 30 ms, then it is
+  refused and told to try again.
+- A place may jump into the mod's own code, so that code has to outlive the bytes. Kiln sees to it: the unload of a C#
+  mod waits until its groups are off, and a native mod's DLL is never unloaded.
 
 ## Hooks inside another module: `open_module`, `module_scan` (since 0.2.0-dev.29.19)
 Every hook kind takes addresses in the game exe's image only (anything else: `KILN_ERR_INVALID_ARGUMENT`). To hook

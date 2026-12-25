@@ -689,6 +689,9 @@ internal sealed partial class PageMods
             case ModPrimaryAction.MenuEntry when d.PrimaryEntry is { } e:
                 Activate(ctx, e);
                 break;
+            case ModPrimaryAction.TryAgain:
+                TryAgain(row);
+                break;
             case ModPrimaryAction.Enable when row.Mod.Engine == "emf":
                 EmfSwitchUi.Set(row.Mod, true);
                 break;
@@ -705,6 +708,23 @@ internal sealed partial class PageMods
                 ToggleRaw(row);
                 break;
         }
+    }
+
+    // The crash guard's Try again: off the list. A Kiln mod loads at once in the menu; in a world (where a crash would cost what
+    // is not saved yet), and for every other loader's mod, it starts at the next game start.
+    private static void TryAgain(ModsRow row)
+    {
+        var m = row.Mod;
+        if (!Kiln.Mods.TryAgain(m.Engine, m.SkippedStartId ?? m.Id))
+            Hud.Toast(KilnText.T("modspage.detail.try_again_gone", ("mod", row.Title)), ToastKind.Info);
+        else if (m.Engine == "kiln" && !Client.InGame)
+            Kiln.Mods.Reload(m.Id, r =>
+            {
+                if (!r.Ok) Hud.Toast(r.Message, ToastKind.Warning);
+                ModCatalog.Invalidate();
+            });
+        else Hud.Toast(KilnText.T("modspage.detail.try_again_next_start", ("mod", row.Title)), ToastKind.Info);
+        ModCatalog.Invalidate();
     }
 
     private void ToggleRaw(ModsRow row)

@@ -210,7 +210,8 @@ bool Session::start_world(const std::string& world_id, std::string* why) {
                    ". Switch it off in the Kiln launcher (or fix it), then start the world again.";
             return false;
         }
-        if (m.status == "waiting" || m.status == "started") wanted.push_back(&m);
+        // a skipped one is still wanted: the check below refuses the world until it may start again
+        if (m.status == "waiting" || m.status == "started" || m.crash_skipped) wanted.push_back(&m);
     }
     if (committed_) {
         if (world_.empty() || world_ == world_id) return true;
@@ -258,6 +259,33 @@ bool Session::start_world(const std::string& world_id, std::string* why) {
         *why = "The mods for Enshrouded ModLoader cannot start: " + error + ".";
         say(KILN_LOG_ERROR, "", "world start refused: " + error);
         return false;
+    }
+
+    // the crash guard, before anything is loaded: a package it skips keeps the world closed, as a rejected one does (a
+    // world started without a mod it has items of can lose them when it saves). Asking also takes one off the list when
+    // its file changed.
+    for (const auto& item : plan) {
+        if (!mark_start) break;
+        Mod* m = by_package.count(item.id) ? by_package[item.id] : nullptr;
+        const std::string shown = m && !m->name.empty() ? m->name : item.id;
+        std::string skipped;
+        mark_start(m ? m->id : item.id, shown, files[item.id], &skipped);  // the returned mark ends at once
+        if (!skipped.empty()) {
+            if (m) {
+                m->status = "skipped";
+                m->reason = skipped;
+                m->crash_skipped = true;
+            }
+            *why = shown + " (a mod for Enshrouded ModLoader) was " + skipped +
+                   ". Press Try again in the Kiln launcher or on the Mods page, or switch it off, then start the world again.";
+            say(KILN_LOG_WARN, m ? m->id : item.id, "world start refused: " + skipped);
+            return false;
+        }
+        if (m && m->crash_skipped) {  // Try again, or a changed file
+            m->status = "waiting";
+            m->reason.clear();
+            m->crash_skipped = false;
+        }
     }
 
     // before anything runs: each DLL once, none already in the process, the exports the package format asks for, and
@@ -318,6 +346,9 @@ bool Session::start_world(const std::string& world_id, std::string* why) {
         Mod* m = by_package.count(item.id) ? by_package[item.id] : nullptr;
         const std::string tag = m ? m->id : item.id;
         const fs::path& dll = files[item.id];
+        std::string skipped;  // asked above; this writes the start down until this package's start returns
+        const std::shared_ptr<void> mark =
+            mark_start ? mark_start(tag, m && !m->name.empty() ? m->name : item.id, dll, &skipped) : nullptr;
         DWORD err = 0, fault = 0;
         HMODULE h = load(dll, &err, &fault);
         resident_ = resident_ || h || fault;

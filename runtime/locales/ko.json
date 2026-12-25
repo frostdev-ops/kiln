@@ -513,7 +513,8 @@
       "restart": "재시작 필요",
       "not_loaded": "로드 안 됨",
       "do_not_save": "저장하지 마세요",
-      "off_this_start": "이번엔 꺼짐"
+      "off_this_start": "이번엔 꺼짐",
+      "skipped": "건너뜀"
     },
     "list": {
       "range": "{count}개 중 {first}–{last}",
@@ -587,7 +588,10 @@
       "metadata_reason_changing": "파일이 기록 중이었습니다",
       "metadata_reason_missing": "파일이 없습니다",
       "metadata_reason_archive": "패키지 아카이브가 잘못되었습니다",
-      "metadata_reason_unreadable": "파일을 읽을 수 없습니다"
+      "metadata_reason_unreadable": "파일을 읽을 수 없습니다",
+      "try_again": "다시 시도",
+      "try_again_next_start": "{mod}은(는) 다음에 게임을 시작할 때 다시 시작됩니다.",
+      "try_again_gone": "{mod}은(는) 더 이상 건너뛴 모드 목록에 없습니다."
     },
     "safety": {
       "do_not_save": "저장하지 마세요",
@@ -604,6 +608,11 @@
       "failed": "실패",
       "not_loaded": "로드 안 됨",
       "missing": "없음"
+    },
+    "crash_skipped": {
+      "reason": "건너뜀: 이 모드가 시작되는 동안 게임이 충돌했습니다.",
+      "reason_cut_off": "건너뜀: 모드 시작이 두 번 중단되었습니다. 게임이 충돌했거나 종료되었습니다.",
+      "help": "파일이 바뀌면 Kiln이 다시 시도합니다. 또는 다시 시도를 누르세요."
     },
     "engine": {
       "native": "네이티브 DLL 모드",

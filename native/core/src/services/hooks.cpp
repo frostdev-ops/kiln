@@ -114,10 +114,12 @@ std::string& refusal_text() {
     return text;
 }
 
+bool in_image(uintptr_t a) { return a >= image().base && a < image().base + image().size; }
+
 // How kiln.log and a refusal name an address: "rva 0x..." in the game exe.
 std::string place_text(uintptr_t addr) {
     char at[32];
-    if (addr >= image().base && addr - image().base < image().size)
+    if (in_image(addr))
         std::snprintf(at, sizeof at, "rva 0x%llx", static_cast<unsigned long long>(addr - image().base));
     else
         std::snprintf(at, sizeof at, "0x%llx", static_cast<unsigned long long>(addr));
@@ -353,6 +355,7 @@ KilnResult patch_bytes(KilnOwner owner, uintptr_t addr, const void* bytes, size_
                        std::vector<uint8_t>* original_out) {
     if (!bytes || n == 0 || n > 4096) return KILN_ERR_INVALID_ARGUMENT;
     KILN_GUARD("patch", KILN_ERR_INTERNAL, {
+        refusal_text().clear();
         std::vector<uint8_t> original(n), installed(n);
         std::lock_guard lock(g_mutex);
         // A revoked owner patches nothing (bugs-1206). Under g_mutex, which revoke_owner takes for the patches: a patch
@@ -360,7 +363,6 @@ KilnResult patch_bytes(KilnOwner owner, uintptr_t addr, const void* bytes, size_
         // refused.
         if (!reg::owner_alive(owner)) return KILN_ERR_REVOKED;
         auto code_guard = code::registry().lock();
-        refusal_text().clear();
         if (protected_refusal("patch", owner, addr, n)) return KILN_ERR_UNAVAILABLE;
         if (const auto* held = code::registry().reserved_overlap_locked(addr, n)) {  // a patch group's place (1.0)
             refusal_text() = "a patch group of " + held->holder + " holds some of the bytes at " + place_text(addr);
@@ -436,7 +438,8 @@ namespace {
 // ---- patch groups (patch_group, group_set, group_state; 1.0) ----
 // A group's places are held in code::registry() while it exists (no other patch, group or new detour takes them); what
 // stands on them is recorded there while it is on, as a patch's bytes are. Everything here is under g_mutex, then the
-// code lock. Nothing runs until a group is switched: no timer, no thread stop.
+// code lock. Nothing runs until a group is switched: no timer, no thread stop. A switch is one stop of the other threads;
+// one that finds a thread in a place is tried again by a timer, each group at its own pace (retry_ms).
 struct GroupPlace {
     uintptr_t address = 0;
     std::vector<uint8_t> original, installed;
@@ -452,14 +455,26 @@ struct Group {
     bool on = false, want = false;
     bool removed = false;                // revoked: turned off, then dropped
     const char* outcome = "unpatched";   // what the Native tier is told when it is turned off
-    uint32_t tries = 0;                  // tries that found a thread in the way
+    uint32_t tries = 0;                  // tries in a row that could not switch it
+    ULONGLONG due = 0;                   // GetTickCount64 of the next one, while it waits
+    uint64_t switches = 0;               // its log lines: the 1st, 2nd, 4th, 8th, ...
+    bool told_changed = false;           // one line about bytes somebody else changed under it
 };
 std::vector<std::unique_ptr<Group>>& groups() {
     static auto& g = *new std::vector<std::unique_ptr<Group>>;
     return g;
 }
 constexpr uint32_t kGroupLogTries = 20;    // about 6 s of waiting: one line
-constexpr uint32_t kGroupForceTries = 40;  // a removal then writes although a thread cannot be checked (never one seen inside)
+// A thread that cannot be stopped or read is waited for about 2 s (one that is just ending is gone by then), then the group
+// is switched, as an ordinary hook is written past such a thread at every start. To wait on would leave the group where it is
+// for the rest of the session and stop the game's threads again and again. A thread seen inside a place is always waited for.
+constexpr uint32_t kGroupForceTries = 12;
+constexpr double kGroupLongStopMs = 50;    // a stop the player can see: a warning
+bool g_waited_in_vain = false;             // under g_mutex: the last switch met such a thread; the next does not wait for it
+
+// The order in which the Native tier hears of switches is the order they happened in: held from before g_mutex until
+// tell_tier returns. Without it the timer's "off" could be told before the "on" it ends, and that row would stay open.
+std::mutex g_group_order;
 
 // One place switched: told to the Native tier once no lock is held.
 struct TierNote {
@@ -498,18 +513,6 @@ Switched switch_locked(Group& g, bool even_unchecked, std::vector<TierNote>& not
     if (g.on == g.want) return Switched::done;
     const bool on = g.want;
     const size_t n = g.places.size();
-    // Places that touch are written as one span, so no thread is let stand between two of them.
-    std::vector<uintptr_t> starts;
-    std::vector<std::vector<uint8_t>> bytes;
-    for (const GroupPlace& p : g.places) {
-        const std::vector<uint8_t>& b = on ? p.installed : p.original;
-        if (!starts.empty() && starts.back() + bytes.back().size() == p.address)
-            bytes.back().insert(bytes.back().end(), b.begin(), b.end());
-        else
-            starts.push_back(p.address), bytes.push_back(b);
-    }
-    std::vector<chain::CodeSpan> spans;
-    for (size_t i = 0; i < starts.size(); ++i) spans.push_back({starts[i], bytes[i].data(), bytes[i].size()});
     // Everything that can fail to allocate is done before a byte changes.
     std::vector<TierNote> mine(n);
     for (size_t i = 0; i < n; ++i) mine[i].place = g.places[i];
@@ -518,19 +521,44 @@ Switched switch_locked(Group& g, bool even_unchecked, std::vector<TierNote>& not
     notes.reserve(notes.size() + n);
 
     auto code_guard = code::registry().lock();
-    if (on) {  // only what was there when the group was made is written over (a later writer's bytes are not lost)
-        std::vector<uint8_t> now;
-        for (const GroupPlace& p : g.places) {
-            now.resize(p.original.size());
-            if (!seh::copy(now.data(), reinterpret_cast<const void*>(p.address), now.size()) || now != p.original)
-                return Switched::changed;
+    // Places that touch are written as one span, so no thread is let stand between two of them. On: only what was there
+    // when the group was made is written over (a later writer's bytes are not lost). Off: the game's code gets its own
+    // bytes back whatever is there now, or the group would stay half on; memory outside the exe that is gone or holds
+    // something else is not the group's any more and is left alone.
+    std::vector<uintptr_t> starts;
+    std::vector<std::vector<uint8_t>> bytes;
+    std::vector<uint8_t> now;
+    size_t changed = 0;
+    for (const GroupPlace& p : g.places) {
+        const std::vector<uint8_t>& was = on ? p.original : p.installed;
+        const std::vector<uint8_t>& b = on ? p.installed : p.original;
+        now.resize(was.size());
+        if (!seh::copy(now.data(), reinterpret_cast<const void*>(p.address), now.size()) || now != was) {
+            if (on) return Switched::changed;
+            ++changed;
+            if (!in_image(p.address)) continue;
         }
+        if (!starts.empty() && starts.back() + bytes.back().size() == p.address)
+            bytes.back().insert(bytes.back().end(), b.begin(), b.end());
+        else
+            starts.push_back(p.address), bytes.push_back(b);
+    }
+    std::vector<chain::CodeSpan> spans;
+    for (size_t i = 0; i < starts.size(); ++i) spans.push_back({starts[i], bytes[i].data(), bytes[i].size()});
+    if (on) {
         for (const GroupPlace& p : g.places)  // recorded before the bytes change (hooks_code.h add_locked)
             records.push_back(code::registry().add_locked(p.address, p.original, p.installed, true));
     } else {
         for (const uint64_t token : g.records) code::registry().remove_locked(token);
     }
-    w = chain::write_spans_stopped(spans.data(), spans.size(), even_unchecked);
+    if (spans.empty())
+        w.written = true;  // nothing left to put back: no thread is stopped
+    else
+        w = chain::write_spans_stopped(spans.data(), spans.size(), even_unchecked);
+    if (!w.unchecked)
+        g_waited_in_vain = false;
+    else if (w.written)
+        g_waited_in_vain = true;
     if (!w.written) {
         if (on) {
             for (const uint64_t token : records) code::registry().remove_locked(token);
@@ -557,24 +585,36 @@ Switched switch_locked(Group& g, bool even_unchecked, std::vector<TierNote>& not
         g.rows.clear();
     }
     for (TierNote& note : mine) notes.push_back(std::move(note));
-    KLOG_I("hooks: patch group %llu of %s turned %s: %zu place(s), the other threads stood still for %.2f ms",
-           static_cast<unsigned long long>(g.handle), g.holder.c_str(), on ? "on" : "off", n, w.stopped_ms);
+    if (changed && !g.told_changed) {
+        g.told_changed = true;
+        KLOG_W("hooks: patch group %llu of %s: somebody else changed %zu of its places while it was on (the game's own bytes "
+               "are back in the game's code; other memory was left alone)", static_cast<unsigned long long>(g.handle),
+               g.holder.c_str(), changed);
+    }
+    char line[96];
+    std::snprintf(line, sizeof line, "%zu place(s), the other threads stood still for %.2f ms", n, w.stopped_ms);
+    std::string text = "hooks: patch group " + std::to_string(g.handle) + " of " + g.holder + " turned " +
+                       (on ? "on: " : "off: ") + line;
+    if (w.unchecked) text += "; " + std::to_string(w.unchecked) + " thread(s) could not be checked";
+    const bool loud = code::Registry::log_refusal(++g.switches);  // a mod that switches every second does not fill the log
+    if (w.stopped_ms > kGroupLongStopMs)
+        KLOG_W("%s", text.c_str());
+    else if (loud)
+        KLOG_I("%s", text.c_str());
+    else
+        KLOG_D("%s", text.c_str());
     return Switched::done;
 }
 
-// g_mutex held. One try at what the group is asked to be. True: nothing is left to do.
+// How long a group waits after its `tries`th try: 1, 2, 4, ... 256 ms, then 500 ms, and 2 s after about 16 s.
+uint32_t retry_ms(uint32_t tries) { return tries <= 9 ? 1u << (tries ? tries - 1 : 0) : tries <= 40 ? 500u : 2000u; }
+
+// g_mutex held. One try at what the group is asked to be. True: nothing is left to do; false: g.due is the next try's time.
 bool try_group_locked(Group& g, std::vector<TierNote>& notes) {
-    // A removal does not wait for ever for a thread Kiln cannot read; a thread seen inside a place is always waited for.
-    const bool even_unchecked = g.removed && g.tries >= kGroupForceTries;
     chain::SpanWrite w;
-    const Switched r = switch_locked(g, even_unchecked, notes, w);
+    const Switched r = switch_locked(g, g_waited_in_vain || g.tries >= kGroupForceTries, notes, w);
+    if (r == Switched::done) return true;
     const auto handle = static_cast<unsigned long long>(g.handle);
-    if (r == Switched::done) {
-        if (even_unchecked && w.unchecked)
-            KLOG_W("hooks: patch group %llu of %s was put back although %u thread(s) could not be checked", handle,
-                   g.holder.c_str(), w.unchecked);
-        return true;
-    }
     if (g.want && (r == Switched::changed || r == Switched::failed)) {
         KLOG_W("hooks: patch group %llu of %s stays off: %s", handle, g.holder.c_str(),
                r == Switched::changed ? "the memory is no longer what it was when the group was made"
@@ -582,10 +622,11 @@ bool try_group_locked(Group& g, std::vector<TierNote>& notes) {
         g.want = false;
         return true;
     }
-    if (++g.tries == kGroupLogTries)  // putting the old bytes back is tried until it works
+    if (++g.tries == kGroupLogTries)  // tried until it works
         KLOG_W("hooks: patch group %llu of %s still waits to be turned %s: %u thread(s) stand in a place, %u cannot be "
                "checked%s", handle, g.holder.c_str(), g.want ? "on" : "off", w.inside, w.unchecked,
                w.protect_failed ? ", and a page cannot be made writable" : "");
+    g.due = GetTickCount64() + retry_ms(g.tries);
     return false;
 }
 
@@ -599,38 +640,42 @@ void drop_group_locked(const Group* g) {
     all.erase(std::remove_if(all.begin(), all.end(), [&](const auto& x) { return x.get() == g; }), all.end());
 }
 
-// The retry timer of groups that wait (1, 2, 4, ... 500 ms). Under g_mutex.
+// The one retry timer of all groups that wait. Under g_mutex.
 HANDLE g_group_timer = nullptr;
-uint32_t g_group_timer_ms = 0;  // what the armed timer waits; 0: none is armed
-uint32_t retry_ms(uint32_t tries) { return tries < 9 ? 1u << tries : 500u; }
+ULONGLONG g_group_timer_due = 0;  // when it fires (GetTickCount64); 0: none is armed
 void CALLBACK on_group_timer(PVOID, BOOLEAN);
-void arm_group_timer_locked(uint32_t ms) {
-    if (g_group_timer_ms && g_group_timer_ms <= ms) return;
+void arm_group_timer_locked(ULONGLONG due) {
+    if (g_group_timer_due && g_group_timer_due <= due) return;
     if (g_group_timer) DeleteTimerQueueTimer(nullptr, g_group_timer, nullptr), g_group_timer = nullptr;  // never waits
-    g_group_timer_ms =
-        CreateTimerQueueTimer(&g_group_timer, nullptr, &on_group_timer, nullptr, ms, 0, WT_EXECUTEONLYONCE) ? ms : 0;
+    const ULONGLONG now = GetTickCount64();
+    const DWORD ms = due > now ? static_cast<DWORD>(due - now) : 1;
+    g_group_timer_due =
+        CreateTimerQueueTimer(&g_group_timer, nullptr, &on_group_timer, nullptr, ms, 0, WT_EXECUTEONLYONCE) ? due : 0;
 }
 
 void retry_groups() {
     std::vector<TierNote> notes;
+    bool finished = false;
+    std::lock_guard order(g_group_order);
     {
         std::lock_guard lock(g_mutex);
-        g_group_timer_ms = 0;
-        uint32_t next = 0;
+        g_group_timer_due = 0;
+        ULONGLONG next = 0;
         for (size_t i = groups().size(); i-- > 0;) {
             Group& g = *groups()[i];
             if (g.on == g.want && !g.removed) continue;
-            if (try_group_locked(g, notes)) {
+            // only those whose time has come: another group's first, quick tries never add a thread stop for this one
+            if (g.due <= GetTickCount64() && try_group_locked(g, notes)) {
+                finished = true;
                 if (g.removed) drop_group_locked(&g);
                 continue;
             }
-            const uint32_t ms = retry_ms(g.tries);
-            next = next ? std::min(next, ms) : ms;
+            next = next ? std::min(next, g.due) : g.due;
         }
         if (next) arm_group_timer_locked(next);
     }
     tell_tier(notes);
-    if (!notes.empty()) mark_map_dirty();
+    if (finished) mark_map_dirty();
 }
 void CALLBACK on_group_timer(PVOID, BOOLEAN) {
     static std::atomic<bool> once{false};
@@ -640,7 +685,7 @@ void CALLBACK on_group_timer(PVOID, BOOLEAN) {
     });
 }
 
-// g_mutex held. Takes a group down: at once when no thread is in the way, else by the timer; nothing waits.
+// g_group_order and g_mutex held. Takes a group down: at once when no thread is in the way, else by the timer; nothing waits.
 void remove_group_locked(Group& g, const char* outcome, std::vector<TierNote>& notes) {
     g.removed = true;
     g.want = false;
@@ -649,11 +694,12 @@ void remove_group_locked(Group& g, const char* outcome, std::vector<TierNote>& n
     if (try_group_locked(g, notes))
         drop_group_locked(&g);
     else
-        arm_group_timer_locked(retry_ms(g.tries));
+        arm_group_timer_locked(g.due);
 }
 
 bool remove_group(KilnHandle h) {
     std::vector<TierNote> notes;
+    std::lock_guard order(g_group_order);
     {
         std::lock_guard lock(g_mutex);
         Group* g = find_group_locked(h);
@@ -663,6 +709,41 @@ bool remove_group(KilnHandle h) {
     tell_tier(notes);
     mark_map_dirty();
     return true;
+}
+
+// Every group of an owner that goes. Returns how many.
+size_t remove_groups_of(KilnOwner owner) {
+    std::vector<TierNote> notes;
+    size_t n = 0;
+    std::lock_guard order(g_group_order);
+    {
+        std::lock_guard lock(g_mutex);
+        for (size_t i = groups().size(); i-- > 0;) {
+            Group& g = *groups()[i];
+            if (g.owner != owner || g.removed) continue;
+            ++n;
+            remove_group_locked(g, "restored", notes);
+        }
+    }
+    tell_tier(notes);
+    if (n) mark_map_dirty();
+    return n;
+}
+
+// A removed group keeps its places until no thread stands in one, and a mod that is loaded again asks for the same places
+// right after. The timer gets up to 31 ms to put those back (no lock is held meanwhile).
+void let_leaving_groups_finish(const std::vector<std::pair<uintptr_t, size_t>>& at) {
+    const auto leaving = [&] {
+        std::lock_guard lock(g_mutex);
+        for (const auto& g : groups()) {
+            if (!g->removed) continue;
+            for (const GroupPlace& p : g->places)
+                for (const auto& [address, n] : at)
+                    if (address < p.address + p.original.size() && p.address < address + n) return true;
+        }
+        return false;
+    };
+    for (DWORD ms = 1; ms <= 16 && leaving(); ms *= 2) Sleep(ms);
 }
 
 KilnResult patch_group(KilnOwner owner, const KilnPatchItem* items, uint32_t count, KilnHandle* out) {
@@ -715,9 +796,13 @@ KilnResult patch_group(KilnOwner owner, const KilnPatchItem* items, uint32_t cou
         if (asked[i].place.address - asked[i - 1].place.address < asked[i - 1].place.installed.size())
             return refuse(KILN_ERR_INVALID_ARGUMENT,
                           "two of its places overlap at " + place_text(asked[i].place.address));
-    // Kiln's hooks on these places, by name (the chain mutex, taken before the patch mutex and never inside it).
+    std::vector<std::pair<uintptr_t, size_t>> at_all;
+    for (const Asked& a : asked) at_all.emplace_back(a.place.address, a.place.installed.size());
+    let_leaving_groups_finish(at_all);
+    // Kiln's hooks on these places, by name (the chain mutex, taken before the patch mutex and never inside it). A detour
+    // no mod uses any more is taken off.
     std::vector<std::string> hooked;
-    for (const Asked& a : asked) hooked.push_back(chain::detour_over(a.place.address, a.place.installed.size()));
+    for (const auto& [address, n] : at_all) hooked.push_back(chain::take_off_idle(address, n));
 
     std::lock_guard lock(g_mutex);
     if (!reg::owner_alive(owner)) return refuse(KILN_ERR_REVOKED, "the owner is gone");
@@ -729,8 +814,15 @@ KilnResult patch_group(KilnOwner owner, const KilnPatchItem* items, uint32_t cou
         const std::string at = place_text(p.address);
         if (protected_refusal("patch_group", owner, p.address, n))
             return refuse(KILN_ERR_UNAVAILABLE, at + " is code a Kiln service protects for an engine call");
-        if (const auto* held = registry.reserved_overlap_locked(p.address, n))
-            return refuse(KILN_ERR_UNAVAILABLE, at + " is already in a patch group of " + held->holder);
+        if (const auto* held = registry.reserved_overlap_locked(p.address, n)) {
+            const bool leaving = std::any_of(groups().begin(), groups().end(), [&](const auto& other) {
+                return other->hold == held->token && other->removed;
+            });
+            return refuse(KILN_ERR_UNAVAILABLE,
+                          at + (leaving ? " is still being put back for a removed patch group of " + held->holder +
+                                              " (a thread stands in one of its places); try again"
+                                        : " is already in a patch group of " + held->holder));
+        }
         if (const auto* wrapped = registry.wrapped_overlap_locked(p.address, n))
             return refuse(KILN_ERR_UNAVAILABLE,
                           "the call at " + place_text(wrapped->address) + " is wrapped by " + wrapped->who);
@@ -770,6 +862,7 @@ KilnResult group_set(KilnHandle h, bool on) {
     why.clear();
     std::vector<TierNote> notes;
     KilnResult rc = KILN_OK;
+    std::lock_guard order(g_group_order);
     {
         std::lock_guard lock(g_mutex);
         Group* g = find_group_locked(h);
@@ -781,7 +874,7 @@ KilnResult group_set(KilnHandle h, bool on) {
         g->want = on;
         g->tries = 0;
         if (!try_group_locked(*g, notes)) {
-            arm_group_timer_locked(retry_ms(g->tries));
+            arm_group_timer_locked(g->due);
         } else if (g->on != on) {
             why = "the memory is no longer what it was when the group was made, or a page cannot be written; the group "
                   "stays off";
@@ -804,9 +897,9 @@ uint32_t KILN_CALL h_group_state(KilnHandle group) {
     return guarded("group_state", once, static_cast<uint32_t>(KILN_PATCH_GROUP_NONE), [&]() -> uint32_t {
         std::lock_guard lock(g_mutex);
         const Group* g = find_group_locked(group);
-        if (!g || g->removed) return KILN_PATCH_GROUP_NONE;
+        if (!g) return KILN_PATCH_GROUP_NONE;  // a removed one is there until its bytes are back
         if (g->on == g->want) return g->on ? KILN_PATCH_GROUP_ON : KILN_PATCH_GROUP_OFF;
-        if (!g_group_timer_ms) arm_group_timer_locked(retry_ms(g->tries));  // a timer that could not be made before
+        if (!g_group_timer_due) arm_group_timer_locked(g->due);  // a timer that could not be made before
         return g->want ? KILN_PATCH_GROUP_WAITING_ON : KILN_PATCH_GROUP_WAITING_OFF;
     });
 }
@@ -849,8 +942,6 @@ std::vector<OpenModule>& opened() {
     static auto& v = *new std::vector<OpenModule>;
     return v;
 }
-
-bool in_image(uintptr_t a) { return a >= image().base && a < image().base + image().size; }
 
 bool in_opened_code(uintptr_t a) {
     std::lock_guard lock(g_modules_mutex);
@@ -1281,8 +1372,6 @@ KilnResult KILN_CALL h_revoke_owner(KilnOwner owner) {
     static std::atomic<bool> once{false};
     size_t removed = guarded("revoke_owner", once, size_t{0}, [&] { return chain::revoke_owner(owner); });
     std::vector<KilnHandle> restored;
-    std::vector<TierNote> notes;
-    bool had_groups = false;
     {
         std::lock_guard lock(g_mutex);
         // Newest first: an owner's patch over another of its own holds that one's bytes as its original, and an owner whose
@@ -1294,22 +1383,11 @@ KilnResult KILN_CALL h_revoke_owner(KilnOwner owner) {
             restore_patch_locked(patches().begin() + static_cast<std::ptrdiff_t>(i));
             ++removed;
         }
-        static std::atomic<bool> once_groups{false};
-        guarded("revoke_owner's patch groups", once_groups, false, [&] {
-            for (size_t i = groups().size(); i-- > 0;) {
-                Group& g = *groups()[i];
-                if (g.owner != owner || g.removed) continue;
-                had_groups = true;
-                ++removed;
-                remove_group_locked(g, "restored", notes);
-            }
-            return true;
-        });
     }
+    static std::atomic<bool> once_groups{false};
+    removed += guarded("revoke_owner's patch groups", once_groups, size_t{0}, [&] { return remove_groups_of(owner); });
     if (const NativeTier* t = tier())  // their raw entries close (the Gate's report: restored)
         for (KilnHandle h : restored) t->restored(h, "restored");
-    tell_tier(notes);
-    if (had_groups) mark_map_dirty();
     if (removed) KLOG_I("hooks: revoked %zu hook(s)/patch(es) of owner %llu", removed,
                         static_cast<unsigned long long>(owner));
     return KILN_OK;

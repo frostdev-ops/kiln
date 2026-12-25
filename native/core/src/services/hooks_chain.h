@@ -104,7 +104,8 @@ struct Brought {
 };
 // install_raw with the mod's own first instructions. The replaced bytes must be the exe file's, and the write is always a
 // checked one (KILN_HOOKS_ERR_UNCHECKED when a thread stands in them or cannot be checked). A target with a Kiln detour
-// already keeps it and the brought bytes are not used. `why` (may be null) gets the reason of a refusal.
+// already keeps it: nothing is compared or written and the brought bytes are not used. When the last link leaves a target
+// with brought bytes, the game's own go back over it. `why` (may be null) gets the reason of a refusal.
 KilnResult install_raw_ex(KilnOwner owner, uintptr_t target, const Order& order, void* fn, const Brought& brought,
                           void** original, KilnHandle* out, std::string* why);
 KilnResult install_structured(KilnOwner owner, uintptr_t target, const Order& order, uint32_t arg_count,
@@ -147,7 +148,7 @@ bool continuation_has_links(KilnHandle link);
 // One `call rel32` of the exe is led to a chain of raw links that ends at the function the game's call goes to, entered
 // at its normal start: its hooks run, and the wrapper called last sees what the game would have got. The chain is
 // ordered and revoked as any raw chain is (revoke, revoke_owner, one live link per fn); *original is written before fn
-// can be called. The five bytes change once, with every thread stopped and checked, and come back when the last link
+// can be called. The five bytes change once, with every other thread stopped, and come back when the last link
 // goes. No register and no stack change between the call and the first link, whose return address is site + 5.
 // A Kiln detour on the same five bytes (a tap) and a wrapped call both work, whichever comes first.
 //
@@ -176,9 +177,11 @@ struct SpanWrite {
 // first byte is fine), nor while a thread cannot be checked (`even_unchecked`: written then). The caller holds its own
 // writer lock and code::registry()'s, merges spans that touch, and logs; nothing is logged here.
 SpanWrite write_spans_stopped(const CodeSpan* spans, size_t count, bool even_unchecked);
-// The target whose detour bytes overlap [address, address + size), as "rva 0x... (<owners of its links>)"; "" when none.
-// Takes the chain mutex: call it before the patch mutex, never under code::registry()'s lock.
-std::string detour_over(uintptr_t address, size_t size);
+// Clears [address, address + size) of the detours no link uses any more: the exe file's bytes go back (one stop of the
+// other threads for each), and the next hook there writes its detour again. Returns the detour that stays, as
+// "rva 0x... (<owners of its links>)"; "" when none does. Takes the chain mutex and code::registry()'s lock: call it with
+// neither held, and before the patch mutex.
+std::string take_off_idle(uintptr_t address, size_t size);
 
 // True when `h` is a link handle (revoke() of a patch handle is the caller's business).
 bool is_link_handle(KilnHandle h);

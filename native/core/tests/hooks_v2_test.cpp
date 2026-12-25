@@ -3837,6 +3837,14 @@ struct LB {  // a raw link that records its letter and calls on
     }
 };
 uint64_t call_br(uintptr_t fn, uint64_t x) { return reinterpret_cast<FnBr>(fn)(x); }
+// A raw link that revokes itself and then calls on: its own call is still inside when the last hook goes.
+KilnHandle g_leaving = 0;
+FnBr g_leaving_orig = nullptr;
+uint64_t leaves_inside(uint64_t x) {
+    A->revoke(g_leaving);
+    ran('z');
+    return g_leaving_orig(x);
+}
 
 // The instructions of a GAME_JZ function up to its short jump, with the jump written over two absolute ones: one back
 // into the function and one to where it pointed (how a hand-relocating mod writes it).
@@ -3927,7 +3935,28 @@ void test_brought_prologue() {
     check(call_br(rip, 2) == 1002 && take_order() == "b", "the bringing mod leaves: the other stays and still calls on");
     check(A->revoke(h_rip2) == KILN_OK, "then the other");
     take_order();
-    check(call_br(rip, 3) == 1003 && take_order().empty(), "nobody left: the function answers as before");
+    check(call_br(rip, 3) == 1003 && take_order().empty() && same_as_file(rip),
+          "nobody left: the function answers as before, with its own bytes back");
+
+    // ---- a reload: the same bytes again, then corrected ones ----
+    KilnHandle h_again = 0;
+    r = A->raw_detour_ex(6, rip, &o, reinterpret_cast<void*>(&LB<8>::fn), reinterpret_cast<void**>(&LB<8>::orig), load,
+                         sizeof load, 7, &h_again);
+    take_order();
+    check(r == KILN_OK && call_br(rip, 5) == 1005 && take_order() == "i", "the same hook goes in again", why_refused());
+    A->revoke_owner(6);
+    static uint64_t other_value = 2000;
+    static uint8_t load2[13];
+    std::memcpy(load2, load, sizeof load2);
+    const uint64_t other_at = reinterpret_cast<uint64_t>(&other_value);
+    std::memcpy(load2 + 2, &other_at, 8);
+    r = A->raw_detour_ex(6, rip, &o, reinterpret_cast<void*>(&LB<9>::fn), reinterpret_cast<void**>(&LB<9>::orig), load2,
+                         sizeof load2, 7, &h_again);
+    take_order();
+    check(r == KILN_OK && call_br(rip, 5) == 2005 && take_order() == "j",
+          "with other instructions, the new ones run and not the first ones", why_refused());
+    A->revoke_owner(6);
+    check(same_as_file(rip) && call_br(rip, 5) == 1005, "and they leave with it");
 
     // ---- a short jump, the second mod first ----
     static std::array<uint8_t, 40> code2;
@@ -3949,6 +3978,22 @@ void test_brought_prologue() {
     check(call_br(jz2, 7) == 8 && take_order() == "d", "the brought one stays on the chain");
     A->revoke_owner(6);
 
+    // another loader hooks over Kiln's detour: the brought bytes are not used there, so nothing is compared
+    check(A->raw_detour(4, jz2, &o2, reinterpret_cast<void*>(&LB<2>::fn), reinterpret_cast<void**>(&LB<2>::orig), &h_first) ==
+              KILN_OK, "the first mod's hook again");
+    std::array<uint8_t, 14> ours{};
+    std::memcpy(ours.data(), reinterpret_cast<const void*>(jz2), ours.size());
+    const uint8_t theirs[5] = {0xE9, 0, 0, 0, 0};
+    foreign_write(jz2, theirs, sizeof theirs);
+    r = A->raw_detour_ex(6, jz2, &o, reinterpret_cast<void*>(&LB<3>::fn), reinterpret_cast<void**>(&LB<3>::orig),
+                         code2.data(), code2.size(), 12, &h_ex);
+    foreign_write(jz2, ours.data(), ours.size());
+    take_order();
+    check(r == KILN_OK && call_br(jz2, 7) == 8 && take_order() == "cd",
+          "a hook joins a Kiln detour that another loader hooked over", why_refused());
+    A->revoke_owner(4);
+    A->revoke_owner(6);
+
     // ---- a short jump, the brought one first ----
     static std::array<uint8_t, 40> code;
     code = brought_for_jz(jz);
@@ -3966,7 +4011,23 @@ void test_brought_prologue() {
     check(call_br(jz, 7) == 8 && take_order() == "e", "the second mod leaves");
     A->revoke_owner(6);
     take_order();
-    check(call_br(jz, 0) == 100 && take_order().empty(), "and the first");
+    check(call_br(jz, 0) == 100 && take_order().empty() && same_as_file(jz), "and the first: the function's own bytes are back");
+
+    // ---- the last hook leaves while a call is inside it ----
+    r = A->raw_detour_ex(6, jz, &o, reinterpret_cast<void*>(&leaves_inside), reinterpret_cast<void**>(&g_leaving_orig),
+                         code.data(), code.size(), 12, &g_leaving);
+    take_order();
+    check(r == KILN_OK && call_br(jz, 0) == 100 && take_order() == "z" && same_as_file(jz),
+          "a call inside the last hook ends right through the brought instructions, though the detour is gone", why_refused());
+    check(call_br(jz, 7) == 8 && take_order().empty(), "the next call is the game's own");
+
+    // ---- an ordinary hook where a brought one was ----
+    r = A->raw_detour(4, jz, &o2, reinterpret_cast<void*>(&LB<10>::fn), reinterpret_cast<void**>(&LB<10>::orig), nullptr);
+    take_order();
+    row = map_target(jz);
+    check(r == KILN_OK && call_br(jz, 7) == 8 && take_order() == "k" && row.is_object() && !row.contains("prologue"),
+          "an ordinary hook goes in after it and runs nothing the gone mod brought", row.dump());
+    A->revoke_owner(4);
 
     // ---- refusals: each says why, and nothing is written ----
     std::array<uint8_t, 40> code3 = brought_for_jz(jz3);
@@ -4014,12 +4075,17 @@ void test_brought_prologue() {
     check(same_as_file(jz3), "still nothing written");
 
     // a hook inside the replaced bytes of a brought target cannot go in
+    check(refuse(code3.data(), code3.size(), 12) == KILN_OK && !same_as_file(jz3), "then nothing is in the way", why_refused());
     const KilnMidFn mid = +[](KilnRegisters*, void*) {};
     static const KilnHookOrder om = ord(0, "t/brought-inside");
     KilnHandle h_in = 0;
-    check(A->mid2(4, jz + 4, &om, mid, nullptr, &h_in) == KILN_ERR_UNAVAILABLE &&
+    check(A->mid2(4, jz3 + 4, &om, mid, nullptr, &h_in) == KILN_ERR_UNAVAILABLE &&
               log_has("is inside the first 12 bytes of rva 0x"),
           "a hook inside another mod's replaced bytes is refused and says whose they are");
+    chain::check_foreign();
+    check(!log_has("patched over Kiln's t/brought"), "a brought detour is not taken for someone else's patch");
+    A->revoke_owner(6);
+    check(same_as_file(jz3), "and its bytes leave with it");
 
     // ---- a thread stands in the bytes: nothing is written, a later try is ----
     g_exit_thread = reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "ExitThread"));
@@ -4047,8 +4113,6 @@ void test_brought_prologue() {
               why_refused());
         A->revoke_owner(6);
     }
-    chain::check_foreign();
-    check(!log_has("patched over Kiln's t/brought"), "a brought detour is not taken for someone else's patch");
     take_order();
 }
 
@@ -4155,6 +4219,29 @@ void test_patch_groups() {
               why_refused().find("native:alpha") != std::string::npos,
           "a group over a hook is told whose it is", why_refused());
 
+    // ---- a detour no mod uses any more is no dead end ----
+    A->revoke_owner(4);
+    const auto own_bytes = [](uintptr_t f) {
+        return !std::memcmp(reinterpret_cast<const void*>(f), g_file[f].data(), 32);
+    };
+    check(!own_bytes(hooked) && game_group_hooked(1) == 2, "an ordinary detour stays when its last hook goes");
+    static const uint8_t h100[] = {0x89, 0xC8, 0x83, 0xC0, 100, 0xC3};  // mov eax, ecx; add eax, 100; ret
+    const KilnPatchItem over_idle[] = {place(hooked, h100, sizeof h100, g_file[hooked].data())};
+    KilnHandle idle = 0;
+    check(A->patch_group(6, over_idle, 1, &idle) == KILN_OK && own_bytes(hooked) && game_group_hooked(1) == 2,
+          "a group over it is made: the game's own bytes go back first", why_refused());
+    check(A->group_set(idle, 1) == KILN_OK && wait_state(idle, KILN_PATCH_GROUP_ON) && game_group_hooked(1) == 101,
+          "and it can be turned on", why_refused());
+    static int seen = 0;
+    static auto count_on = +[](int x) { return ++seen, cont(x); };
+    check(A->raw_detour(4, hooked, &o, reinterpret_cast<void*>(count_on), reinterpret_cast<void**>(&cont), nullptr) ==
+              KILN_ERR_UNAVAILABLE && game_group_hooked(1) == 101 && seen == 0,
+          "a hook does not go back in while the group has the place");
+    check(A->unpatch(idle) == KILN_OK && game_group_hooked(1) == 2, "the group ends");
+    check(A->raw_detour(4, hooked, &o, reinterpret_cast<void*>(count_on), reinterpret_cast<void**>(&cont), nullptr) ==
+              KILN_OK && game_group_hooked(1) == 2 && seen == 1, "then the hook goes in again");
+    A->revoke_owner(4);
+
     const uint8_t not_there[] = {0x11, 0x22, 0x33, 0x44};
     const KilnPatchItem expects[] = {place(c, c100, sizeof c100, not_there)};
     check(A->patch_group(6, expects, 1, &other) == KILN_ERR_UNAVAILABLE &&
@@ -4187,8 +4274,26 @@ void test_patch_groups() {
     if (!th) return;
     check(A->group_set(gce, 1) == KILN_OK && A->group_state(gce) == KILN_PATCH_GROUP_WAITING_ON && game_group_e(0) == 5 &&
               byte_at(c + 3) == 1, "it waits, and neither place is written", std::to_string(A->group_state(gce)));
-    ResumeThread(th);
     DWORD exit_code = 0;
+    // Another group's first, quick tries are not this one's: its own come further and further apart (the 20th, which is
+    // logged, after about 6 s), so many switches elsewhere do not stop the game's threads more often for it.
+    HANDLE in_b = park_thread(reinterpret_cast<void*>(b), 1, false, 0, false);
+    check(in_b != nullptr, "a thread parked inside a place of the other group");
+    if (in_b) {
+        const size_t long_waits = log_count("still waits to be turned");
+        for (int i = 0; i < 40; ++i) {
+            A->group_set(g, i % 2 == 0 ? 1 : 0);
+            Sleep(10);
+        }
+        check(log_count("still waits to be turned") == long_waits && A->group_state(g) == KILN_PATCH_GROUP_OFF &&
+                  A->group_state(gce) == KILN_PATCH_GROUP_WAITING_ON && game_group_a(0) == 1,
+              "each waiting group keeps its own pace");
+        ResumeThread(in_b);
+        check(WaitForSingleObject(in_b, kMustEndMs) == WAIT_OBJECT_0 && GetExitCodeThread(in_b, &exit_code) && exit_code == 10,
+              "that thread runs on in the old code", std::to_string(exit_code));
+        CloseHandle(in_b);
+    }
+    ResumeThread(th);
     check(WaitForSingleObject(th, kMustEndMs) == WAIT_OBJECT_0 && GetExitCodeThread(th, &exit_code) && exit_code == 42,
           "the thread runs on in the old code", std::to_string(exit_code));
     CloseHandle(th);
@@ -4200,12 +4305,16 @@ void test_patch_groups() {
     check(th != nullptr, "a thread parked inside the patched place");
     if (!th) return;
     check(A->group_set(gce, 0) == KILN_OK && A->group_state(gce) == KILN_PATCH_GROUP_WAITING_OFF, "asked off: it waits");
-    check(A->revoke_owner(6) == KILN_OK && A->group_state(gce) == KILN_PATCH_GROUP_NONE &&
+    check(A->revoke_owner(6) == KILN_OK && A->group_state(gce) == KILN_PATCH_GROUP_WAITING_OFF &&
               A->group_state(g) == KILN_PATCH_GROUP_NONE && game_group_e(0) == 6,
-          "the owner goes: the call does not wait, and nothing is half put back");
+          "the owner goes: the call does not wait, nothing is half put back, and the state says so");
+    check(A->group_set(gce, 1) == KILN_ERR_NOT_FOUND, "nobody switches it any more");
     groups = map_groups();
     check(groups.size() == 1 && groups[0]["state"] == "restoring", "hooks.json says it is being put back", groups.dump());
     check(A->patch(4, e, e6, sizeof e6, &patch) == KILN_ERR_UNAVAILABLE, "its places stay held until then");
+    check(A->patch_group(6, ce, 2, &other) == KILN_ERR_UNAVAILABLE &&
+              why_refused().find("still being put back for a removed patch group of test") != std::string::npos,
+          "the same group made again too early is told to try again", why_refused());
     ResumeThread(th);
     check(WaitForSingleObject(th, kMustEndMs) == WAIT_OBJECT_0 && GetExitCodeThread(th, &exit_code) && exit_code == 141,
           "the thread runs on in the patched code", std::to_string(exit_code));
@@ -4213,7 +4322,25 @@ void test_patch_groups() {
     bool back = false;
     for (int i = 0; i < 10000 && !back; ++i, Sleep(1)) back = map_groups().empty();
     check(back && game_group_e(0) == 5 && game_group_c(41) == 42, "then both places are the game's again");
+    check(A->group_state(gce) == KILN_PATCH_GROUP_NONE, "and the group is gone");
     check(A->patch(4, e, e6, sizeof e6, &patch) == KILN_OK && A->unpatch(patch) == KILN_OK, "and free");
+    check(A->patch_group(6, ce, 2, &other) == KILN_OK && A->unpatch(other) == KILN_OK, "for the same group too", why_refused());
+
+    // ---- somebody else changes a place while the group is on, and memory outside the exe goes away ----
+    auto* page = static_cast<uint8_t*>(VirtualAlloc(nullptr, 4096, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
+    const KilnPatchItem outside[] = {place(a, a2, sizeof a2), place(reinterpret_cast<uintptr_t>(page), e6, sizeof e6)};
+    KilnHandle gone = 0;
+    check(page && A->patch_group(6, outside, 2, &gone) == KILN_OK && A->group_set(gone, 1) == KILN_OK &&
+              wait_state(gone, KILN_PATCH_GROUP_ON) && game_group_a(0) == 2 && page[1] == 6,
+          "a group with a place in memory a mod allocated", why_refused());
+    foreign_write(a + 1, &eleven, 1);
+    VirtualFree(page, 0, MEM_RELEASE);
+    check(A->group_set(gone, 0) == KILN_OK && wait_state(gone, KILN_PATCH_GROUP_OFF) && game_group_a(0) == 1 &&
+              log_has("somebody else changed 2 of its places"),
+          "turned off: the game's code is its own again, and the memory that is gone does not hold it up");
+    check(A->group_set(gone, 1) == KILN_ERR_UNAVAILABLE && A->group_state(gone) == KILN_PATCH_GROUP_OFF &&
+              game_group_a(0) == 1, "it cannot be turned on again without all its places", why_refused());
+    check(A->unpatch(gone) == KILN_OK, "and ends");
 
     // ---- 1000 switches while two threads run through the places ----
     KilnHandle churn = 0;
@@ -4405,6 +4532,15 @@ void test_wrapped_calls() {
     check(s3.run(1) == 102 && take_order() == "B", "the hook removed: the wrapper stays");
     A->revoke(hb);
     check(s3.run(1) == 102 && take_order().empty(), "both removed");
+    // the hook nobody uses any more stays while the call under it is wrapped: the wrapper is reached through it
+    KilnHandle group3 = 0;
+    const KilnPatchItem over3[] = {place(s3.call, nops, sizeof nops)};
+    check(wc_wrap(5, s3, 0, "t/wc-b3", &wc_b, &g_wc_b, &hb, &why) == KILN_OK, "wrapped once more", why);
+    take_order();
+    check(A->patch_group(4, over3, 1, &group3) == KILN_ERR_UNAVAILABLE &&
+              why_refused().find("is wrapped by") != std::string::npos && s3.run(1) == 102 && take_order() == "B",
+          "a patch group does not take that hook off", why_refused());
+    A->revoke(hb);
 
     // ---- a hook on the same five bytes, second ----
     check(wc_wrap(4, s4, 0, "t/wc-a4", &wc_a, &g_wc_a, &ha, &why) == KILN_OK, "a wrapper first", why);
@@ -4421,6 +4557,18 @@ void test_wrapped_calls() {
     A->revoke(hb);
     take_order();
     check(s4.run(1) == 102 && take_order().empty(), "both removed");
+    // the hook was placed over the changed call and neither has a user now: a patch group there puts the game's call back
+    KilnHandle group4 = 0;
+    const std::vector<uint8_t> file4(g_file[s4.call].begin(), g_file[s4.call].begin() + 5);
+    const KilnPatchItem over4[] = {place(s4.call, nops, sizeof nops, g_file[s4.call].data())};
+    check(A->patch_group(4, over4, 1, &group4) == KILN_OK && wc_bytes(s4.call) == file4 && s4.run(1) == 102,
+          "a patch group over an idle hook on a call that was wrapped: the game's own call is back", why_refused());
+    check(A->unpatch(group4) == KILN_OK &&
+              wc_wrap(5, s4, 0, "t/wc-b4", &wc_b, &g_wc_b, &hb, &why) == KILN_OK && s4.run(1) == 102 &&
+              take_order() == "B",
+          "and it can be wrapped again", why);
+    A->revoke(hb);
+    check(wc_bytes(s4.call) == file4, "the bytes come back");
 
     // ---- a call someone else changed ----
     const std::vector<uint8_t> file5 = wc_bytes(s5.call);

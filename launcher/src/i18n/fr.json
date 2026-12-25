@@ -11728,5 +11728,23 @@
       "unknownFit": "Kiln ne peut pas savoir si {name} {version} convient à ce serveur."
     },
     "whereHint": "Kiln y cherche les nouvelles versions et les télécharge depuis cet endroit quand il met le mod à jour."
+  },
+  "crashSkip": {
+    "title": {
+      "one": "Kiln ignore {count} mod",
+      "other": "Kiln ignore {count} mods"
+    },
+    "why": "Kiln réessaie un mod quand ses fichiers changent.",
+    "crashed": "Le jeu a planté pendant son démarrage.",
+    "cutOff": "Son démarrage a été coupé deux fois : le jeu a planté, a été fermé ou arrêté.",
+    "label": "Mods que Kiln ignore",
+    "tryAgain": "Réessayer",
+    "nextStart": "{mod} sera relancé au prochain démarrage du jeu.",
+    "gone": "{mod} n'est plus dans la liste des mods ignorés.",
+    "keptTitle": {
+      "one": "{count} mod coupe le démarrage du jeu, mais un monde en a besoin",
+      "other": "{count} mods coupent le démarrage du jeu, mais un monde en a besoin"
+    },
+    "kept": "Sans lui, un monde pourrait perdre des choses : {world}. Mettez le mod à jour ou désactivez-le ; Kiln copie alors d'abord le monde."
   }
 }

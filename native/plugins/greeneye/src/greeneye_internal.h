@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // kiln-greeneye: shared between the plugin (plugin.cpp: Kiln, mod discovery, status) and the hook owner ported from
-// Greeneye Loader (hot.cpp: GreeneyeHost API 2, hooks, leases, hot reload).
+// Greeneye Loader (hot.cpp: GreeneyeHost API 3, hooks, leases, hot reload).
 #pragma once
 
 #include <string>
@@ -19,7 +19,10 @@ namespace kgreeneye {
 constexpr const char* kPluginId = "kiln-greeneye";
 constexpr const char* kPluginVersion = "1.0.0";
 // The Greeneye Loader release whose API (and behaviour) this plugin reproduces.
-constexpr const char* kUpstreamVersion = "1.2.2";
+constexpr const char* kUpstreamVersion = "1.2.4";
+// GreeneyeHost::loader (API 3, loader 1.2.4): who runs the mods, as a mod's own log line says it. Keep the version in step
+// with kPluginVersion.
+constexpr const char* kLoaderName = "kiln-greeneye 1.0.0 (Kiln)";
 
 void Log(const char* fmt, ...);                         // [greeneye] ... in kiln.log (and logs/greeneye-loader.log)
 void ModLog(size_t index, const char* line);            // [greeneye:<id>] ... for the mod at that index
@@ -58,6 +61,10 @@ void InstallSafePoint();
 
 // Loads and starts the first generation of a mod. Returns a line for the log; ok = it runs.
 std::string StartMod(const ModInfo& mod, bool* ok);
+
+// After every mod started (and the loader's safe point): greeneye\hooks.txt, every place patched for a Greeneye mod and
+// what was there before, in Greeneye Loader 1.2.4's format.
+void WriteHookList();
 
 // After every mod started: the reload watcher (hot reload only).
 void StartWatcher();

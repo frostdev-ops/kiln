@@ -513,7 +513,8 @@
       "restart": "需重启",
       "not_loaded": "未加载",
       "do_not_save": "请勿保存",
-      "off_this_start": "本次未启用"
+      "off_this_start": "本次未启用",
+      "skipped": "已跳过"
     },
     "list": {
       "range": "{first}–{last} / {count}",
@@ -587,7 +588,10 @@
       "metadata_reason_changing": "文件正在写入",
       "metadata_reason_missing": "文件缺失",
       "metadata_reason_archive": "模组包归档无效",
-      "metadata_reason_unreadable": "无法读取文件"
+      "metadata_reason_unreadable": "无法读取文件",
+      "try_again": "重试",
+      "try_again_next_start": "{mod} 将在下次启动游戏时重新启动。",
+      "try_again_gone": "{mod} 已不在跳过列表中。"
     },
     "safety": {
       "do_not_save": "请勿保存",
@@ -604,6 +608,11 @@
       "failed": "失败",
       "not_loaded": "未加载",
       "missing": "缺失"
+    },
+    "crash_skipped": {
+      "reason": "已跳过：该模组启动时游戏崩溃了。",
+      "reason_cut_off": "已跳过：它的启动连续中断了两次。游戏崩溃了或被关闭了。",
+      "help": "模组文件变化后，Kiln 会再次尝试。也可以点击“重试”。"
     },
     "engine": {
       "native": "原生 DLL 模组",
