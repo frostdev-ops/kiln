@@ -42,6 +42,9 @@ JOURNAL_EVENTS = {
     "cold": ("step", "answer", "message"),
 }
 
+# The home folder inside a sealed step. In two parts: the sources of a release are searched for this path, and this file is one of them.
+SEALED_HOME = "/k/" + "home"
+
 STEP_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.@+-]*(/[A-Za-z0-9_][A-Za-z0-9_.@+-]*)*")
 SHA256 = re.compile(r"[0-9a-f]{64}")
 LOG = re.compile(r"sha256:[0-9a-f]{64}")

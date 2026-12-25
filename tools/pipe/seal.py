@@ -30,13 +30,14 @@ import time
 import execute
 import runs
 import supervise
-from formats import PipeError, infra
+from formats import SEALED_HOME, PipeError, infra
 
 SEALED = ("build", "pack")
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 FULL = 8 << 20           # a disk with less free than this is full
 KILL_S = 60              # so long may Docker take to end a container, or to come back after it was started again
 ASK_S = 20               # so long may it take for an answer
+NAMES_SHOWN = 40         # in the log, of the files that a red step read and does not declare
 NOT_THERE = re.compile(r"no such file|not found|cannot find|can't find|could not find|cannot open|can't open|could not open|couldn't read|"
                        r"couldn't open|does not exist|doesn't exist|unable to find", re.I)
 WORD = re.compile(r"[\w@+.\-/]*[\w@+\-]")
@@ -148,7 +149,9 @@ class Seal:
                     if ended.why == "exit" and ended.exit == 0:
                         ended.undeclared = tuple(sorted(opened))
                     elif opened:
-                        log.write(f"\nseal: it also read, and does not declare: {', '.join(sorted(opened))}\n".encode())
+                        names = sorted(opened)
+                        more = f", and {len(names) - NAMES_SHOWN} more" if len(names) > NAMES_SHOWN else ""
+                        log.write(f"\nseal: it also read, and does not declare: {', '.join(names[:NAMES_SHOWN])}{more}\n".encode())
                 elif ended.exit:
                     for line in self._hints(limits.log, start, undeclared):
                         log.write(f"\nseal: {line}\n".encode())
@@ -165,14 +168,14 @@ class Seal:
         when a path, a value or a limit changes here in a way that could change an output."""
         uid, gid = os.getuid(), os.getgid()
         with open(f"{end}/passwd", "w", encoding="ascii") as f:  # some tools refuse a user without a name
-            f.write(f"root:x:0:0:root:/root:/bin/bash\n{'' if uid == 0 else f'kiln:x:{uid}:{gid}:kiln:/k/home:/bin/bash'}\n")
-        env = {**limits.env, "HOME": "/k/home", "TMPDIR": "/tmp", "PIPE_SRC": "/k/src", "PIPE_DEP": "/k/dep", "PIPE_IN": "/k/in",
+            f.write(f"root:x:0:0:root:/root:/bin/bash\n{'' if uid == 0 else f'kiln:x:{uid}:{gid}:kiln:{SEALED_HOME}:/bin/bash'}\n")
+        env = {**limits.env, "HOME": SEALED_HOME, "TMPDIR": "/tmp", "PIPE_SRC": "/k/src", "PIPE_DEP": "/k/dep", "PIPE_IN": "/k/in",
                "PIPE_OUT": "/k/out", "PIPE_CACHE": "/k/cache", "PIPE_REPORT": "/k/end/report.json"}
         env.pop("PATH", None)  # the image's own
         env.pop("PIPE_ALL_CORES", None)  # of the machine: only for what steps outside the image share
         run = env.pop("PIPE_MARK", "").rpartition("-")[0]  # other in every try: it must not get into an output. The label carries it
         mounts = [(view.src, "/k/src", True), (view.dep, "/k/dep", True), (view.inputs, "/k/in", True), (out, "/k/out", False),
-                  (limits.home, "/k/home", False), (limits.tmp, "/tmp", False), (end, "/k/end", False), (f"{end}/passwd", "/etc/passwd", True),
+                  (limits.home, SEALED_HOME, False), (limits.tmp, "/tmp", False), (end, "/k/end", False), (f"{end}/passwd", "/etc/passwd", True),
                   *((folder, f"/k/cache/{c}", False) for c, folder in limits.caches.items())]
         memory = f"{max(16, int(limits.ram_gb * 1024))}m"
         cmd = ["docker", "run", "--rm", "--interactive", "--pull", "never", "--name", name,

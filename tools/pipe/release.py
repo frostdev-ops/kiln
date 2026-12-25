@@ -35,10 +35,9 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 
 import formats  # noqa: E402
-from formats import PipeError  # noqa: E402
+from formats import SEALED_HOME, PipeError  # noqa: E402
 
 PRIVATE_ENV = "KILN_RELEASE_PRIVATE"
-SEALED_HOME = "/k/home"   # the home folder in the build image (seal.py)
 BY_DATA = "[[accept]] in the release's data file"
 SCHEMA = 1                      # the data file, the private file, the receipt and the ledger
 NOTES = "docs/kiln/release-notes"
