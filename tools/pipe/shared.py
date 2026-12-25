@@ -22,6 +22,8 @@ from formats import PipeError
 from post import Away
 
 AT_ONCE = 16             # transfers side by side
+MANY = 200               # files of one step: from here on they go beside the others, not before them
+MANY_AT_ONCE = 64
 TRIES = 3
 BLOCK = 1 << 20
 QUIET_S = 30             # a connection that brings nothing for so long is given up
@@ -81,12 +83,18 @@ class Shared:
         self.enough = threading.Event()  # ends those that bring something: no new step will need it
         self._wire = Wire()
         self._pool = concurrent.futures.ThreadPoolExecutor(AT_ONCE, thread_name_prefix="blob")
+        self._many = concurrent.futures.ThreadPoolExecutor(MANY_AT_ONCE, thread_name_prefix="blobs")
         self._offers = queue.Queue()
         self._offered, self._reported = set(), set()
         self._left = 0
         self._mx = threading.Condition()
         for _ in range(3):
             threading.Thread(target=self._send_offers, daemon=True, name="offer").start()
+
+    def _each(self, do, blobs):
+        """do(blob) for all of them side by side. The thousands of small files of one step (the docs) have threads of their own: every other
+        transfer would wait behind them, until the machines gave each other up."""
+        return list((self._many if len(blobs) > MANY else self._pool).map(do, blobs))
 
     # ------------------------------------------------------------ from the shared store
 
@@ -132,7 +140,7 @@ class Shared:
             return False
         if not all(addresses.get(s) for s in todo):
             return False
-        return all(list(self._pool.map(lambda s: self._bring(s, addresses[s], blobs[s]), sorted(todo, key=lambda s: -(blobs[s] or 0)))))
+        return all(self._each(lambda s: self._bring(s, addresses[s], blobs[s]), sorted(todo, key=lambda s: -(blobs[s] or 0))))
 
     def _bring(self, sha, url, size=None):
         """size: what it must have. None for a log or a key's inputs, whose size nobody noted."""
@@ -236,7 +244,7 @@ class Shared:
             return []
         addresses = self.line.ask("put", blobs=[[s, n] for s, n in new.items()])["put"] if new else {}
         send = [s for s in new if addresses.get(s)]
-        bad = [s for s, ok in zip(send, self._pool.map(lambda s: self._send(s, addresses[s]), send)) if not ok]
+        bad = [s for s, ok in zip(send, self._each(lambda s: self._send(s, addresses[s]), send)) if not ok]
         if bad:
             record = pack = None
         answer = self.line.ask("keep", patience_s=900, blobs=[[s, n] for s, n in new.items() if s not in bad], record=record, pack=pack)
@@ -283,4 +291,5 @@ class Shared:
     def close(self):
         self.stop.set()
         self.enough.set()
-        self._pool.shutdown(wait=False, cancel_futures=True)
+        for pool in (self._pool, self._many):
+            pool.shutdown(wait=False, cancel_futures=True)

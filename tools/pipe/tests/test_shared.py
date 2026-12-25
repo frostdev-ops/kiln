@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: MIT
 """The shared store: what one machine built is taken on another, and a fault in it costs time and nothing else."""
+import concurrent.futures
 import json
 import os
+import threading
 import time
 import unittest
 
@@ -152,6 +154,15 @@ out = ["file"]
         self.assertEqual(["a/1"], packs.Packs._unpack(f"{self.home}/pack", folder))
         self.assertEqual([("a", 0), ("1", 0o755)], [(n, os.stat(os.path.join(b, n)).st_mode & 0o7777 if n == "1" else 0) for b, d, f in os.walk(folder) for n in [*d, *f]])
         self.assertFalse(os.path.exists(f"{self.home}/out"))
+
+    def test_thousands_of_files_hold_up_no_other_transfer(self):
+        import shared
+        s, go = shared.Shared(None, None), threading.Event()
+        self.addCleanup(s.close)
+        self.addCleanup(go.set)
+        threading.Thread(target=s._each, args=(lambda _: go.wait(30), range(shared.MANY + 1)), daemon=True).start()
+        with concurrent.futures.ThreadPoolExecutor(1) as one:
+            self.assertEqual([0, 2, 4], one.submit(s._each, lambda x: 2 * x, range(3)).result(10))
 
     def test_the_bucket_is_away(self):
         self.bucket.shutdown()
