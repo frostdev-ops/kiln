@@ -11,7 +11,7 @@ import { useT } from "../i18n";
 import { defaultVersion, setCompanionOptOut } from "../shell/mods";
 import { withoutRows } from "../shell/removeMod";
 import { Badge, Button, Modal, Select, Spinner, WellInput, pickPaths, runTask, toast } from "../ui";
-import { addRefs, addableRows, depOf, packRows, sidesOf, withChoice, type Dep, type PackRow, type Sides } from "./pairs";
+import { addRefs, addableRows, depOf, packRows, sidesOf, withChoice, withIncluded, type Dep, type PackRow, type Sides } from "./pairs";
 import { latestSource, matchWord, refreshStudio, useAnalysisOf, useSaveSource } from "./state";
 
 export default function ModsTab({ studio: st, gameId }: { studio: Studio; gameId: GameId | null }) {
@@ -51,13 +51,8 @@ export default function ModsTab({ studio: st, gameId }: { studio: Studio; gameId
       const next = { ...p, mods: { ...p.mods, [part.kind]: [...(p.mods[part.kind] ?? []).filter((x) => x.id !== part.id), entry] }, companionOptOuts: [...(p.companionOptOuts ?? [])] };
       setCompanionOptOut(next, part.key, false);
       await api.profileSave(next);
-      // an earlier choice of the part must not differ from its mod's
       const base = latestSource(qc, st.source.id, st.source);
-      const mods = { ...base.mods };
-      const dep = depOf(row.mod);
-      if (dep === "required") delete mods[part.id];
-      else mods[part.id] = { dep: "optional", default: dep === "on" };
-      await api.studioSave(st.source.id, { ...base, mods });
+      await api.studioSave(st.source.id, { ...base, mods: withIncluded(base.mods, row.mod, { id: part.id, side: version.side }) });
       refreshStudio(qc, st.source.id);
     } catch (e) { toast.error(e, t("studio.mods.addFailed")); }
   };

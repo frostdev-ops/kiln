@@ -51,3 +51,23 @@ test("a mod and its settings part are one row, one choice and one tick", async (
   await page.getByTestId("studio-include-worst-map-controls").click();
   await expect(page.getByTestId("studio-pair-unlock-map-markers")).toHaveText("+ Kiln settings");
 });
+
+test("a settings part by someone else gets a credit of its own", async ({ page }) => {
+  await page.goto("/?mock=1&companions=1#/studio/ember-run/credits");
+  await page.locator(".k-splash").waitFor({ state: "detached" });
+  const credits = page.getByTestId("studio-credits");
+  await expect(credits.getByTestId("studio-credit-unlock-map-markers")).toBeVisible();
+  await expect(credits.getByTestId("studio-credit-worst-map-controls")).toHaveCount(0);
+  await page.getByTestId("studio-credit-pair-unlock-map-markers").click();
+  await expect(credits.getByTestId("studio-credit-worst-map-controls")).toContainText("Settings · Map");
+  await page.getByTestId("studio-author-unlock-map-markers").fill("Iona");
+  await page.getByTestId("studio-source-unlock-map-markers").fill("https://example.test/map");
+  await page.getByTestId("studio-author-worst-map-controls").fill("Bram");
+  await page.getByTestId("studio-source-worst-map-controls").fill("https://example.test/map-settings");
+  await shot(page, "pack-maker-credits");
+  await page.getByTestId("studio-credits-save").click();
+  // saved: both people, and still two rows
+  await expect(page.getByTestId("studio-credits-save")).toBeDisabled();
+  await expect(page.getByTestId("studio-author-unlock-map-markers")).toHaveValue("Iona");
+  await expect(page.getByTestId("studio-author-worst-map-controls")).toHaveValue("Bram");
+});

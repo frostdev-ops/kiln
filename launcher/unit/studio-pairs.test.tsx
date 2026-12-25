@@ -10,7 +10,7 @@ import { displayRows } from "../src/shell/mods";
 import { modRows, pairsListed } from "../src/shell/pairs";
 import ModsTab from "../src/studio/ModsTab";
 import CreditsTab from "../src/studio/CreditsTab";
-import { addRefs, addableRows, creditRows, packRows, withChoice } from "../src/studio/pairs";
+import { addRefs, addableRows, creditRows, packRows, pairedCredits, withChoice, withIncluded } from "../src/studio/pairs";
 import { sk, useAnalysis } from "../src/studio/state";
 
 const hash = (s: string) => `kdh1:${s.padEnd(64, "0").slice(0, 64)}`;
@@ -113,6 +113,22 @@ test("one choice covers both; a part that names one side keeps it", () => {
   expect(withChoice({}, [game, { ...part, id: "radiance" }], { sides: "server" })).toEqual({ radiance: { dep: "required", env: { client: "unsupported", server: "required" } } });
 });
 
+test("a settings part included again gets its mod's choice, and never replaces it", () => {
+  const optional = { dep: "optional", default: true, env: { client: "required", server: "unsupported" } } as const;
+  const game = sm("greeneye", "radiance", "Radiance", { dep: "optional", default: true });
+  // what it had before counts no more
+  expect(withIncluded({ radiance: optional, "radiance-controls": { dep: "required" } }, game, { id: "radiance-controls" }))
+    .toEqual({ radiance: optional, "radiance-controls": optional });
+  // off in the profile, required in the pack: said for the part too
+  expect(withIncluded({}, sm("greeneye", "radiance", "Radiance", { enabled: false, env: { client: "required", server: "required" } }), { id: "radiance-controls" }))
+    .toEqual({ "radiance-controls": { dep: "required" } });
+  // its own files name one side
+  expect(withIncluded({}, sm("greeneye", "radiance", "Radiance", { env: { client: "required", server: "required" } }), { id: "radiance-controls", side: "client" }))
+    .toEqual({ "radiance-controls": { dep: "required", env: { client: "required", server: "unsupported" } } });
+  // one id, one choice
+  expect(withIncluded({ radiance: optional }, game, { id: "radiance", side: "client" })).toEqual({ radiance: optional });
+});
+
 test("add from the Library: one entry for a pair, one tick adds both, a left out part stays out", () => {
   const library = [radiance, radianceSettings];
   const empty = profile({});
@@ -142,6 +158,17 @@ test("one credit row for a pair, two when the parts are credited differently", (
   expect(by({ radiance: one })).toEqual([{ ids: ["radiance", "radiance-controls"], part: false }]);
   expect(by({ radiance: one, "radiance-controls": { author: "b", source: "https://example.test/b" } }))
     .toEqual([{ ids: ["radiance"], part: false }, { ids: ["radiance-controls"], part: true }]);
+  // one author, one link still missing: no other credit
+  expect(by({ radiance: one, "radiance-controls": { author: "a", source: "" } })).toEqual([{ ids: ["radiance", "radiance-controls"], part: false }]);
+  // opened by the creator, to credit the settings part on its own
+  expect(creditRows(mods, library, p, () => one, { "greeneye/radiance": true }).map((r) => r.mods.map((m) => m.id))).toEqual([["radiance"], ["radiance-controls"]]);
+  const none = { author: "", source: "" };
+  const pair = [["radiance", "radiance-controls"]] as const;
+  expect(pairedCredits({ radiance: one, "radiance-controls": none }, pair, {})).toEqual({ radiance: one, "radiance-controls": one });
+  expect(pairedCredits({ radiance: { author: "a", source: "" }, "radiance-controls": one }, pair, {})).toEqual({ radiance: one, "radiance-controls": one });
+  expect(pairedCredits({ radiance: one, "radiance-controls": { author: "b", source: "" } }, pair, {}))
+    .toEqual({ radiance: one, "radiance-controls": { author: "b", source: "" } });
+  expect(pairedCredits({ radiance: one, "radiance-controls": none }, pair, { "radiance-controls": true })).toEqual({ radiance: one, "radiance-controls": none });
   // the tab draws them so
   const studio: Studio = {
     dir: "", mods, credits: {}, profileName: p.name, layerFiles: 0, revision: "one",
@@ -152,5 +179,6 @@ test("one credit row for a pair, two when the parts are credited differently", (
   qc.setQueryData(qk.profile(p.id), p);
   useAnalysis.getState().set("pack1", { stamp: "one" });
   const html = renderToStaticMarkup(<QueryClientProvider client={qc}><CreditsTab studio={studio} /></QueryClientProvider>);
-  expect([...html.matchAll(/data-testid="studio-credit-([^"]+)"/g)].map((m) => m[1])).toEqual(["radiance"]);
+  expect([...html.matchAll(/<tr data-testid="studio-credit-([^"]+)"/g)].map((m) => m[1])).toEqual(["radiance"]);
+  expect(html).toContain('data-testid="studio-credit-pair-radiance"');
 });

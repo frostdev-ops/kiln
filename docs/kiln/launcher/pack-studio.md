@@ -47,7 +47,7 @@ it), Remove takes both, and both go into the pack. The row's **+ Kiln settings**
 own choices and **Remove settings only**; a row without it says **Kiln settings off** and offers **Include again**. Add
 from my Library lists the pair once and one tick adds both (not a package the profile opted out of). The pack's mod
 counts and a share's count a pair as one mod. The Credits tab has one row for a pair and writes it to both, unless the
-two are credited differently. A half (the other missing, or the settings package on with its mod off) keeps its own
+two are credited differently; the row's **+ Kiln settings** gives the settings package a row of its own. A half (the other missing, or the settings package on with its mod off) keeps its own
 row, with the Mods list's warning. The "You made this pack" dialog counts a pair as one mod; a pair that is only in the
 profile or only in the pack is one line, and where the settings package's own version differs it has its line too
 ("Settings · …").

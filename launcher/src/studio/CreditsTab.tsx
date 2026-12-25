@@ -1,7 +1,8 @@
 // Credits (DESIGN 3.6): attribution for every mod, prefilled from the pack analysis' identification (Kiln's own mods,
 // earlier Crucible credits, GitHub, Nexus, the manifest); the creator confirms or fills each row. Public packs need an
 // author and an https link for every mod; link-only shares need none. A mod and its settings part are one row (the Mods
-// list's pairing, ./pairs.ts) whose credit goes to both, unless the two are credited to different people or places.
+// list's pairing, ./pairs.ts) whose credit goes to both, unless the two are credited to different people or places; its
+// "+ Kiln settings" gives the settings part a row of its own.
 import { useEffect, useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import * as api from "../api/commands";
@@ -9,7 +10,7 @@ import type { PackCredit, PackCreditRow, Studio, StudioMod } from "../api/comman
 import { useLibrary, useProfile } from "../api/hooks";
 import { useT } from "../i18n";
 import { Badge, Button, Spinner, TextInput, toast } from "../ui";
-import { creditRows } from "./pairs";
+import { creditRows, packRows, pairedCredits } from "./pairs";
 import { analyze, confidenceWord, matchWord, sk, useAnalysisOf } from "./state";
 
 const https = (s: string) => /^https:\/\/[^\s]+\.[^\s]+/.test(s.trim());
@@ -22,6 +23,8 @@ export default function CreditsTab({ studio: st }: { studio: Studio }) {
   // rows the creator typed in keep their text when the analysis or the pack is read again
   const [touched, setTouched] = useState<Record<string, true>>({});
   const [busy, setBusy] = useState(false);
+  // pairs the creator opened, to credit the settings part on its own
+  const [apart, setApart] = useState<Record<string, boolean>>({});
   /** A typed credit: the row's mod and, when its settings part shares the row, that part too. */
   const edit = (ids: string[], c: PackCredit) => {
     setTouched((x) => ({ ...x, ...Object.fromEntries(ids.map((id) => [id, true as const])) }));
@@ -31,8 +34,9 @@ export default function CreditsTab({ studio: st }: { studio: Studio }) {
   const lib = useLibrary(null);
   const profile = useProfile(st.source.profile);
   // what is saved or identified, never what is being typed: a row does not split or join under the creator's cursor
-  const lines = useMemo(() => creditRows(st.mods, lib.data, profile.data, (m: StudioMod) => st.credits[m.id] ?? found.get(m.id)),
-    [st.mods, st.credits, found, lib.data, profile.data]);
+  const lines = useMemo(() => creditRows(st.mods, lib.data, profile.data, (m: StudioMod) => st.credits[m.id] ?? found.get(m.id), apart),
+    [st.mods, st.credits, found, lib.data, profile.data, apart]);
+  const pairs = useMemo(() => packRows(st.mods, lib.data, profile.data).flatMap((r) => (r.settings ? [[r.mod.id, r.settings.id] as const] : [])), [st.mods, lib.data, profile.data]);
   // the saved credit, else the analysis' prefill
   useEffect(() => {
     setRows((prev) => {
@@ -43,14 +47,9 @@ export default function CreditsTab({ studio: st }: { studio: Studio }) {
         const c = found.get(m.id);
         next[m.id] = own ?? { author: c?.author ?? "", source: c?.source ?? "", ...(c?.match ? { match: c.match } : {}) };
       }
-      // one row for a pair: the part with nothing takes the other's
-      for (const { mods } of lines) {
-        const full = mods.map((m) => next[m.id]).find((c) => c?.author || c?.source);
-        if (full) for (const m of mods) if (!next[m.id]?.author && !next[m.id]?.source) next[m.id] = full;
-      }
-      return next;
+      return pairedCredits(next, pairs, touched);
     });
-  }, [st.mods, st.credits, found, touched, lines]);
+  }, [st.mods, st.credits, found, touched, pairs]);
   const missing = lines.filter(({ mods }) => mods.some((m) => !(rows[m.id]?.author?.trim() && https(rows[m.id]?.source ?? ""))));
   const changed = st.mods.some((m) => JSON.stringify(rows[m.id] ?? null) !== JSON.stringify(st.credits[m.id] ?? null) && (rows[m.id]?.author || rows[m.id]?.source));
   const save = async () => {
@@ -85,7 +84,10 @@ export default function CreditsTab({ studio: st }: { studio: Studio }) {
             const ok = r.author.trim() && https(r.source);
             return (
               <tr key={m.kind + ":" + m.id} data-testid={"studio-credit-" + m.id}>
-                <td>{name} <span className="kst-dim kst-mono">{m.version}</span>{mods.length > 1 && <> <span className="k-mod-companion-pill">{t("companions.pairedBadge")}</span></>}</td>
+                <td>{name} <span className="kst-dim kst-mono">{m.version}</span>
+                  {mods.length > 1 && <> {mods[1].id === m.id ? <span className="k-mod-companion-pill">{t("companions.pairedBadge")}</span>
+                    : <button type="button" className="k-mod-companion-pill" title={t("companions.pairedBadgeTitle", { id: mods[1].kind + ":" + mods[1].id })}
+                      aria-expanded={false} data-testid={"studio-credit-pair-" + m.id} onClick={() => setApart((x) => ({ ...x, [m.kind + "/" + m.id]: true }))}>{t("companions.pairedBadge")}</button>}</>}</td>
                 <td><TextInput value={r.author} placeholder="?" aria-label={t("studio.credits.authorAria", { name })} data-testid={"studio-author-" + m.id}
                   onChange={(e) => edit(ids, { ...r, author: e.target.value })} /></td>
                 <td><TextInput value={r.source} placeholder="https://" invalid={bad} aria-label={t("studio.credits.sourceAria", { name })} data-testid={"studio-source-" + m.id}
