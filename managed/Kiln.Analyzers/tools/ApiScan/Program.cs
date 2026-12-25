@@ -50,7 +50,8 @@ var frameworkRefs = Directory.GetFiles(refDir, "*.dll").Select(p => (MetadataRef
 // Only what is scanned: Kiln.Game's GameTypes namespace, for one, conflicts with Kiln.Api's class of that name.
 var projectRefs = projects.Select(p => (p.Name, File: Path.Combine(stage, p.Name + ".dll"))).Where(p => File.Exists(p.File))
     .Select(p => (p.Name, Ref: (MetadataReference)MetadataReference.CreateFromFile(p.File))).ToList();
-var parse = new CSharpParseOptions(LanguageVersion.Preview);
+// Without the flow analysis of nullable references: it only makes warnings, and is a good part of the work.
+var parse = new CSharpParseOptions(LanguageVersion.Preview).WithFeatures([KeyValuePair.Create("run-nullable-analysis", "never")]);
 const string implicitUsings = "global using System; global using System.Collections.Generic; global using System.IO; " +
                               "global using System.Linq; global using System.Net.Http; global using System.Threading; " +
                               "global using System.Threading.Tasks;";
