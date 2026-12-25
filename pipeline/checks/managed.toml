@@ -3,6 +3,8 @@
 # A test project sees its own build folder and the repository files it declares: checks.toml beside its .csproj, with
 # reads = [patterns] and, where it uses other projects' output, deps = ["managed-check:bin/<project>/**"].
 # A test that measures time is named in <project>.timing beside the .csproj, with the reason: it runs alone, after the others.
+# (Such a file is found below managed/tests; the analyzers' and the DevTools' tests have none.)
+# A test that may be skipped is named in managed/tests/skips.txt: any other skipped test is a red one.
 schema = 1
 
 [target.managed]
@@ -23,7 +25,7 @@ why     = "the NuGet packages of the managed projects and their tests"
 [step.managed-check]
 run     = "pipeline/run/managed-check.sh"
 src     = ["pipeline/run/dotnet-env.sh", "pipeline/run/unpack.py", "VERSION", "agent/skills/kiln-modding/references/versions.md", "managed/**", "mods/**",
-           "!managed/**/checks.toml", "!managed/**/*.timing",
+           "!managed/**/checks.toml", "!managed/**/*.timing", "!managed/tests/skips.txt",
            "sigdb/types/**", "sigdb/typealias/**", "sigdb/programs/**", "schema/fixtures/**", "schema/registry/ids.lock.json",
            "runtime/locales/en.json", "tools/typegen/*.py", "tools/impact/data/natives.json", "native/core/abi/**",
            "native/cmake/clang-cl-xwin.cmake", "native/services/content/tests/fixtures/drops_sync.json",
@@ -44,7 +46,7 @@ why     = "every managed project, its mods and its tests"
 discover = ["managed/tests/*/*.csproj", "managed/Kiln.Analyzers/tests/*/*.csproj", "managed/services/Kiln.DevTools/tests/*.csproj",
             "!managed/tests/Kiln.TestKit.Tests/*", "!managed/tests/Kiln.Saves.Tests/*", "!managed/tests/Kiln.Sdk.Tests/*", "!managed/tests/Kiln.Rules.Tests/*"]
 run      = "pipeline/run/dotnet-test.sh {name} {shard}"
-src      = ["VERSION", "managed/tests/*/*.timing", "pipeline/run/dotnet_test.py", "pipeline/run/dotnet-env.sh"]
+src      = ["VERSION", "managed/tests/*/*.timing", "managed/tests/skips.txt", "pipeline/run/dotnet_test.py", "pipeline/run/dotnet-env.sh"]
 reads    = "checks.toml"
 deps     = ["managed-check:bin/{name}/**"]
 needs    = ["dotnet"]
@@ -65,7 +67,7 @@ discover = ["managed/tests/Kiln.TestKit.Tests/*.csproj", "managed/tests/Kiln.Sav
 run      = "pipeline/run/dotnet-test.sh {name} {shard}"
 split    = "class"
 shards   = 4
-src      = ["VERSION", "managed/tests/*/*.timing", "pipeline/run/dotnet_test.py", "pipeline/run/dotnet-env.sh", "tools/pipe/shards.py", "tools/pipe/formats.py"]
+src      = ["VERSION", "managed/tests/*/*.timing", "managed/tests/skips.txt", "pipeline/run/dotnet_test.py", "pipeline/run/dotnet-env.sh", "tools/pipe/shards.py", "tools/pipe/formats.py"]
 reads    = "checks.toml"
 deps     = ["managed-check:bin/{name}/**"]
 needs    = ["dotnet"]
@@ -83,7 +85,7 @@ why      = "unit tests of the managed projects"
 [check.managed-timing]
 discover = "managed/tests/*/*.timing"
 run      = "pipeline/run/dotnet-test.sh {name} {shard} timing"
-src      = ["VERSION", "pipeline/run/dotnet_test.py", "pipeline/run/dotnet-env.sh"]
+src      = ["VERSION", "managed/tests/skips.txt", "pipeline/run/dotnet_test.py", "pipeline/run/dotnet-env.sh"]
 reads    = "checks.toml"
 deps     = ["managed-check:bin/{name}/**"]
 needs    = ["dotnet"]

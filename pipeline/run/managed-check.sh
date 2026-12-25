@@ -31,6 +31,10 @@ if (($#)); then
 else
   projects=("${libraries[@]}" managed/Kiln.Host/Kiln.Host.csproj
     managed/tests/*/*.csproj managed/Kiln.Analyzers/tests/*/*.csproj managed/services/Kiln.DevTools/tests/*.csproj)
+  # A test project in any other folder would never run, and nothing would say so.
+  other=$(grep -rl --include='*.csproj' 'Include="xunit\.v3"' managed | grep -vxF "$(printf '%s\n' "${projects[@]}")") || true
+  [[ -z $other ]] || { echo "managed-check: no step runs these test projects: move them to managed/tests/<name>/, or name their folder" \
+    "here and in discover in pipeline/checks/managed.toml:"$'\n'"$other" >&2; exit 1; }
 fi
 {
   echo '<Solution>'
@@ -61,7 +65,8 @@ if [[ $packages ]]; then
 fi
 SECONDS=0
 python3 pipeline/run/unpack.py nuget "$TMPDIR/nuget" "$PIPE_DEP/fetch-check-nuget/nuget.tar"
-dotnet restore "${options[@]}" ||
+# A version that the list does not have is an error: NuGet would take a higher one and only warn, so this would not be the real build.
+dotnet restore "${options[@]}" "-warnaserror:NU1601;NU1602;NU1603;NU1604;NU1608" ||
   { echo "managed-check: dotnet restore failed. If it misses a package (NU1101, NU1102, NU1603): pipeline/nuget-check.txt says how to add it" >&2; exit 1; }
 echo "restore: ${SECONDS}s"
 
@@ -71,11 +76,20 @@ UseSharedCompilation=true dotnet build "${options[@]}" --no-restore
 [[ -n ${PIPE_MARK:-} ]] || dotnet build-server shutdown --vbcscompiler   # outside the image the engine ends it, by its name
 echo "build: ${SECONDS}s, ${#projects[@]} projects named, $(find "$art/bin" -mindepth 1 -maxdepth 1 | wc -l) built"
 
+# What the solution leaves out is not built, and the build is green all the same. So everything named must be there, and every service.
+absent=()
+while IFS= read -r f; do
+  n=$(basename "$f" .csproj) dll=$(sed -n 's:.*<AssemblyName>\(.*\)</AssemblyName>.*:\1:p' "$f")
+  [[ -f $art/bin/$n/release/${dll:-$n}.dll ]] || absent+=("$f")
+done < <({ printf '%s\n' "${projects[@]}"
+           (($#)) || printf '%s\n' managed/Kiln.Testing/Kiln.Testing.csproj managed/services/*/*.csproj; } | LC_ALL=C sort -u)
+((!${#absent[@]})) || { echo "managed-check: not built, though the build is green: ${absent[*]}" >&2; exit 1; }
+
 mkdir "$PIPE_OUT/bin"
 for f in "${libraries[@]}"; do
   n=$(basename "$f" .csproj)
   from=$art/bin/$n/release to=$PIPE_OUT/bin/$n/release
-  [[ -d $from ]] || continue
+  [[ -d $from ]] || continue     # only when single projects were named
   mkdir -p "$to"
   for x in dll xml pdb; do [[ ! -f $from/$n.$x ]] || mv "$from/$n.$x" "$to/"; done
   rm -rf "$art/bin/$n"
