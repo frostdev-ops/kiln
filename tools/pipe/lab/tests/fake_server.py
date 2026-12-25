@@ -1,0 +1,298 @@
+# SPDX-License-Identifier: MIT
+"""A stand-in for the game's server with Kiln: writes the same log lines and files, and speaks the bots' control channel.
+
+world.py puts it into a `game` part as enshrouded_server.exe, and the `wine` part's bin/wine just runs it. So the runner starts, watches
+and stops it exactly as it does the real one. How it misbehaves stands in kiln/config/fake.json, which a scenario writes with
+[server] config or restart's config:
+
+    boot_s        how long the start takes                      rate          server steps a second (60)
+    die           [when, exit code]: when = "start" or an op    hang          when: it stops answering and working
+    killed        when: ends by SIGKILL, as if from outside     deaf          true: a stop is not heard
+    lose          so many of a swing's hits get lost            flaky         a file: hits are lost only while it does not exist
+    refuses       [op]: "unknown op"                            fault         true: writes a fault line
+    without_mod   a mod that does not load                      row_off       a capability row that is off
+    stamp         another build stamp                           silent        true: the agent writes nothing
+    writes        a file of the game that it writes into        child         true: leaves a process behind
+    port_taken    true: the lab port cannot be opened           never         true: a swing's blows never begin
+    replay        [file]: one recorded kiln.log for each start, written instead of its own mods' lines
+A mod's file says.txt holds lines that the mod "logs" once the world runs.
+"""
+import json
+import os
+from pathlib import Path
+import signal
+import socket
+import sys
+import time
+
+REPO = "@REPO@"
+sys.path.insert(0, REPO + "/tools/nettest")
+import nettest as nt  # noqa: E402
+
+CID = 7
+T0 = time.monotonic()
+HERE = Path.cwd()
+
+
+def load(rel, empty):
+    try:
+        return json.loads((HERE / rel).read_text())
+    except (OSError, ValueError):
+        return empty
+
+
+class Server:
+    def __init__(self):
+        self.how = load("kiln/config/fake.json", {})
+        self.port = load("kiln/config/network.json", {}).get("labPort")
+        self.mods = sorted(p.parent.name for p in (HERE / "kiln/mods").glob("*/kiln.mod.json"))
+        self.agent = "lab-agent" in self.mods and not self.how.get("silent")
+        for d in ("logs", "kiln/logs", "kiln/state", "kiln/data/lab-agent", "savegame"):
+            (HERE / d).mkdir(parents=True, exist_ok=True)
+        self.game, self.log = open("logs/enshrouded_server.log", "a", newline=""), open("kiln/logs/kiln.log", "a")
+        self.events = open("kiln/data/lab-agent/events.jsonl", "a") if self.agent else None
+        self.world = load("savegame/world0.ksd", dict(id="00000000-1111-2222-3333-444444444444", revision=0, note=""))
+        self.bots, self.things, self.later, self.ending = {}, {}, [], False
+        self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.sock.settimeout(0.01)
+
+    # ---- what it writes ----
+    def step(self):
+        return int((time.monotonic() - T0) * self.how.get("rate", 60))
+
+    def say(self, who, text, letter="I"):
+        t = time.time()
+        self.log.write(f"[{letter} {time.strftime('%H:%M:%S', time.gmtime(t))}.{int(t % 1 * 1000):03d}] [{who}] {text}\n")
+        self.log.flush()
+
+    def play(self, text):
+        self.game.write(f"[I 00:00:00,000] {text}\r\n")
+        self.game.flush()
+
+    def tell(self, name, /, **fields):
+        if self.agent:
+            self.events.write(json.dumps(dict(event=name, step=self.step(), utc=time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime()), **fields)) + "\n")
+            self.events.flush()
+
+    def when(self, moment):
+        """What goes wrong at the start or at an operation."""
+        code = self.how.get("die", ["", 0])
+        if code[0] == moment:
+            self.log.flush()
+            os._exit(code[1])
+        if self.how.get("killed") == moment:
+            os.kill(os.getpid(), signal.SIGKILL)
+        if self.how.get("hang") == moment:
+            while not self.ending:
+                time.sleep(0.05)
+            os._exit(0)
+
+    # ---- its life ----
+    def boot(self):
+        starts = int((HERE / "kiln/data/starts").read_text()) + 1 if (HERE / "kiln/data/starts").exists() else 1
+        (HERE / "kiln/data/starts").write_text(str(starts))
+        self.say("kiln", f"{self.how.get('stamp') or load('kiln/stamp.json', {}).get('stamp', 'Kiln 0.2.0-fake')} starting (pid {os.getpid()})")
+        self.say("kiln", f"game image: base=0 size=0x1 .text=0x1 bytes sha256={'0' * 64} codeview=0 (hashed in 1 ms)")
+        time.sleep(self.how.get("boot_s", 0.1))
+        self.when("start")
+        if self.how.get("child") and os.fork() == 0:
+            os.setsid()
+            if os.fork():
+                os._exit(0)
+            for f in (0, 1, 2):
+                os.dup2(os.open(os.devnull, os.O_RDWR), f)
+            time.sleep(600)
+            os._exit(0)
+        if f := self.how.get("writes"):
+            os.chmod(f, 0o644)
+            with open(f, "r+b") as x:
+                x.write(b"X")
+        good = [m for m in self.mods if m != self.how.get("without_mod")]
+        for m in set(self.mods) - set(good):
+            self.say("host", f"{m}: entry assembly could not be loaded: it asks for a member that is not there", "E")
+        rows = ["kiln.labbot", "combat.hits"]
+        (HERE / "kiln/state/capabilities.json").write_text(json.dumps(dict(format=1, capabilities=[
+            dict(name=r, state="unavailable" if r == self.how.get("row_off") else "available", reasonText="switched off" if r == self.how.get("row_off") else "") for r in rows])))
+        self.say("host", f"mods: {len(good)} loaded, {len(self.mods) - len(good)} failed, 0 skipped; load order: {', '.join(good)}")
+        self.tell("mods.done", loaded=len(good), failed=len(self.mods) - len(good), skipped=0)
+        self.say("service:kiln-saves.dll", f"saves: world loaded: slot 0x0001 (world0.ksd), {self.world['id']}, revision {self.world['revision']}")
+        if self.how.get("port_taken"):
+            self.say("service:kiln-net.dll", "net: lab transport: the port is taken", "E")
+        elif self.port and {"lab-agent", "labbot-test"} & set(good):
+            try:
+                self.sock.bind(("127.0.0.1", self.port))
+                self.say("mod:lab", "control channel labbot:control v1 open")
+                self.tell("channel.open", channel="labbot:control", version="1")
+            except OSError as exc:
+                self.say("service:kiln-net.dll", f"net: lab transport: {exc}", "E")
+        self.play("[game_server] Switching state from LoadEcsScene to Run after 1.0s")
+        self.tell("world.running")
+        self.tell("registry.done")
+        if self.how.get("fault"):
+            self.say("mod:lab", "tick handler faulted (0xC0000005) and is off now", "E")
+        if replay := self.how.get("replay"):
+            text = Path(replay[starts - 1]).read_text(errors="replace")
+            self.log.write("".join(x + "\n" for x in text.splitlines() if "[mod:" in x or "] saves: " in x or x.startswith("[E ")))
+            self.log.flush()
+        for m in good:
+            f = HERE / "kiln/mods" / m / "says.txt"
+            for line in f.read_text().splitlines() if f.exists() else ():
+                self.say(f"mod:{m}", line.replace("NOTE", json.dumps(dict(note=self.world["note"], task=load("kiln/data/task.json", None)))))
+
+    def save(self):
+        self.world["revision"] += 1
+        (HERE / "savegame/world0.ksd").write_text(json.dumps(self.world))
+        self.say("service:kiln-saves.dll", f"saves: world written: revision {self.world['revision']}")
+        self.tell("world.saved", revision=self.world["revision"])
+        return self.world["revision"]
+
+    def end(self, *_):
+        if not self.how.get("deaf"):
+            self.ending = True
+
+    def run(self):
+        signal.signal(signal.SIGINT, self.end)
+        self.boot()
+        while not self.ending:
+            now = time.monotonic()
+            for x in [x for x in self.later if x[0] <= now]:
+                self.later.remove(x)
+                x[1]()
+            try:
+                data, addr = self.sock.recvfrom(70000) if self.sock.getsockname()[1] else (time.sleep(0.01), None)
+            except (TimeoutError, InterruptedError):
+                continue
+            if data and data[:2] == nt.MAGIC:
+                self.frame(data, addr)
+        self.save()
+        self.play("[app] Trigger gameflow shutdown, exit: Ctrl_C")
+
+    # ---- the channel ----
+    def frame(self, data, addr):
+        r = nt.R(data, 4)
+        if data[3] == nt.T_HELLO:
+            w = nt.frame(nt.T_WELCOME).u16(1).string("0.2.0-fake").u32(1).string("refuse").u32(8000).varu(0).varu(1)
+            w.u16(CID).string("labbot:control").string("1").boolean(False)
+            self.sock.sendto(bytes(w.varu(0).varu(0).b), addr)
+        elif data[3] == nt.T_DATA and r.u16() == CID and r.u16() == 0:
+            q = json.loads(nt.R(r.rest()).string())
+            self.when(q["op"])
+            try:
+                if q["op"] in self.how.get("refuses", []) or not hasattr(self, "op_" + q["op"]):
+                    raise ValueError(f"unknown op '{q['op']}'")
+                if q["op"] in ("clock", "settle", "mark", "swing", "block", "arm", "health", "chest", "save") and not self.agent:
+                    raise ValueError(f"unknown op '{q['op']}'")
+                a = dict(getattr(self, "op_" + q["op"])(q) or {})
+            except (ValueError, KeyError) as exc:
+                a = dict(ok=False, error=str(exc))
+            a = {"ok": True, **a, "seq": q["seq"]}
+            wait = a.pop("after", 0)
+            self.later.append((time.monotonic() + wait, lambda: self.sock.sendto(bytes(nt.frame(nt.T_DATA).u16(CID).u16(1).raw(nt.W().string(json.dumps(a)).b).b), addr)))
+
+    def op_status(self, q):
+        return dict(available=True, bots=len(self.bots))
+
+    def op_join(self, q):
+        i = len(self.bots) + 1
+        self.bots[i] = dict(id=i, name=q["name"], group=q["group"], phase="Connecting", entity=0, reason="", at=[10.0, 20.0, 30.0], items=[])
+        return dict(id=i)
+
+    def bot(self, q):
+        if q.get("id") not in self.bots:
+            raise ValueError(f"no bot {q.get('id')}")
+        return self.bots[q["id"]]
+
+    def op_info(self, q):
+        b = self.bot(q)
+        if b["phase"] == "Connecting":
+            b.update(phase="InGame", entity=100 + b["id"])
+            self.tell("bot.spawned", bot=b["id"], entity=b["entity"], name=b["name"])
+        elif b["phase"] == "Leaving":
+            b.update(phase="Left", entity=0, reason="logged out")
+            self.tell("bot.left", bot=b["id"], reason="logged out")
+        return dict(bot={k: b[k] for k in ("id", "name", "phase", "entity", "reason")})
+
+    def op_ready(self, q):
+        b = self.bot(q)
+        self.later.append((time.monotonic() + 0.2, lambda: self.tell("bot.intro_over", bot=b["id"])))
+
+    def op_leave(self, q):
+        self.bot(q)["phase"] = "Leaving"
+
+    def op_teleport(self, q):
+        self.bot(q)["at"] = [q["x"], q["y"], q["z"]]
+        return dict(position=self.bot(q)["at"])
+
+    def op_position(self, q):
+        return dict(position=self.bot(q)["at"])
+
+    def op_give(self, q):
+        self.bot(q)["items"].append(dict(slot=len(self.bot(q)["items"]), item=1, name=q["item"], count=q["count"], category="x"))
+        return dict(status="Done", done=q["count"])
+
+    def op_inventory(self, q):
+        return dict(slots=self.bot(q)["items"])
+
+    def op_command(self, q):
+        b, word = self.bot(q), q["line"].split()
+        if word[0] not in ("lab", "admin"):
+            return dict(found=False)
+        if word[0] == "admin" and b["group"] != "admin":
+            return dict(found=True, denied=True)
+        if word[1:2] == ["note"]:
+            self.world["note"] = word[2]
+        self.say("mod:lab", f"lab: SAID {json.dumps(dict(by=b['name'], line=q['line']))}")
+        return dict(found=True, done=True, output=["ok"])
+
+    def op_spawn(self, q):
+        if q["template"].startswith("Wrong"):
+            raise ValueError(f"no template {q['template']}")
+        e = 5000 + len(self.things)
+        self.things[e] = dict(health=1000.0)
+        return dict(entity=e, serial=e + 7, template=q["template"])
+
+    def op_destroy(self, q):
+        return dict(destroyed=self.things.pop(q["entity"], None) is not None)
+
+    def op_clock(self, q):
+        return dict(step=self.step())
+
+    def op_settle(self, q):
+        return dict(step=self.step() + q["steps"], after=q["steps"] / self.how.get("rate", 60))
+
+    def op_mark(self, q):
+        self.tell("mark", name=q["name"])
+        return dict(step=self.step())
+
+    def op_arm(self, q):
+        self.bot(q)["arm"] = q["item"]
+        return dict(slot=0)
+
+    def op_health(self, q):
+        return dict(health=self.things[q["entity"]]["health"], max=1000.0)
+
+    def op_save(self, q):
+        return dict(revision=self.save())
+
+    def op_swing(self, q):
+        b, lost = self.bot(q), self.how.get("lose", 0)
+        if (f := self.how.get("flaky")) and Path(f).exists():
+            lost = 0
+        elif f:
+            Path(f).write_text("the first run was here")
+
+        def blow(n):
+            if self.how.get("never"):
+                self.tell("swing.done", bot=b["id"], weapon="", blow=n + 1, started=False, error="the bot sits")
+                return
+            if n >= lost and q["target"] in self.things:
+                t = self.things[q["target"]]
+                t["health"] -= 25.0
+                self.tell("hit.done", by=b["entity"], target=q["target"], damage=25.0, health=t["health"])
+            self.tell("swing.done", bot=b["id"], weapon=b.get("arm", ""), blow=n + 1, started=True)
+        for n in range(q["times"]):
+            self.later.append((time.monotonic() + 0.03 * (n + 1), lambda n=n: blow(n)))
+        return dict(started=q["times"])
+
+
+Server().run()

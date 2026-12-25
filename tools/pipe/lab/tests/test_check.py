@@ -1,0 +1,164 @@
+# SPDX-License-Identifier: MIT
+"""pipe lab check: every mistake of the old labs' first weeks, found without a machine."""
+import json
+import time
+import unittest
+
+import world
+from world import HITS, plain
+from lab import scenario as scenarios, verbs, judge
+
+
+class Check(world.World):
+    def wrong(self, text, script=None, mods=None):
+        """The mistakes of a scenario, as one text with a line for each."""
+        folder = self.scenario(text, script, mods)
+        s, found = scenarios.load(folder, self.repo, scenarios.Known(self.repo, [self.repo / "labs"]))
+        self.last = found
+        return "\n".join(str(p) for p in found if p.level == "wrong")
+
+    def test_a_good_one(self):
+        self.assertEqual(self.wrong(HITS), "")
+        self.assertEqual(self.wrong(plain()), "")
+
+    def test_one_change_each(self):
+        cases = [  # (what stands there, what is written instead, what the message names, the word it proposes)
+            ('do = "spawn"', 'do = "spwan"', "spwan", "spawn"),
+            ('do  = "swing"', 'do  = "sleep"', "sleep", ""),
+            ('who = "A"', 'who = "B"', "'B'", ""),
+            ('at  = "dummy"', 'at  = "dumy"', "dumy", "dummy"),
+            ('at  = "dummy"\n', "", "at is missing", ""),
+            ("times = 3", 'times = "3"', "times", "whole number"),
+            ("times = 3", "tims = 3", "tims", "times"),
+            ("count = 3, within_s = 5", "count = 3", "within_s", ""),
+            ('event = "swing.done"', 'event = "swing.dun"', "swing.dun", "swing.done"),
+            ('event = "swing.done"', 'event = "swing.done", line = "x"', "exactly one", ""),
+            ('event = "swing.done"', 'event = "swing.done", where = "bott == 1"', "bott", "bot"),
+            ('expect = "hits(dummy) == 3"', 'expect = "hits(dummy) = 3"', "==", ""),
+            ('expect = "hits(dummy) == 3"', 'expect = "hits(dumy) == 3"', "dumy", "dummy"),
+            ('expect = "hits(dummy) == 3"', 'expect = "count(\\"hit.dun\\") == 3"', "hit.dun", "hit.done"),
+            ('expect = "hits(dummy) == 3"', 'expect = "__import__(\\"os\\") == 3"', "__import__", ""),
+            ('expect = "hits(dummy) == 3"', 'expect = "row(\\"combat.hit\\") == 1"', "combat.hit", "combat.hits"),
+            ('expect = "hits(dummy) == 3"', 'expect = "len(lines(\\"other\\", \\"X\\")) == 1"', "other", ""),
+            ('kind = "bot"', 'kind = "client"', "not built", ""),
+            ('level   = "server"', 'level   = "client"', "not built", ""),
+            ('kind = "bot"', 'kind = "bott"', "bott", ""),
+            ('rows = ["kiln.labbot"]', 'rows = ["kiln.labot"]', "kiln.labot", "kiln.labbot"),
+            ('mods = ["lab-agent"]', 'mods = ["lab-agnt"]', "lab-agnt", "lab-agent"),
+            ('mods = ["lab-agent"]', 'mods = ["labbot-test"]', "only the mod lab-agent", ""),
+            ('mods = ["lab-agent"]', 'mods = ["labbot-test", "lab-agent"]', "take one of them", ""),
+            ("new  = true", 'new  = true\nworld = "old"', "exactly one", ""),
+            ("new  = true\n", "", "exactly one", ""),
+            ("new  = true", 'new  = true\nconfig = { "../x.json" = "" }', "../x.json", ""),
+            ("schema  = 1", "schema  = 2", "schema", ""),
+            ("limit_s = 20", "limit_s = 0", "limit_s", ""),
+            ("limit_s = 20", "limit = 20", "limit", "limit_s"),
+            ('id      = "combat.hits"', 'id      = "combat.hits"\ngate = "yes"', "gate", "true or false"),
+            ('native/services/combat/**', 'native/services/combatt/**', "combatt", ""),
+            ('id = "three blows were made"', 'id = "three blows hit three times"', "taken", ""),
+            ('as = "dummy"', 'as = "A"', "taken", ""),
+            ('near = "A"', 'near = "dummy"', "dummy", ""),
+            ("by = [2, 0, 0]", "by = [2, 0]", "by", ""),
+            ("[[fact]]", "[[facts]]", "facts", "fact"),
+        ]
+        for old, new, names, proposes in cases:
+            with self.subTest(new):
+                self.assertEqual(HITS.count(old), 1, old)
+                got = self.wrong(HITS.replace(old, new))
+                self.assertIn(names, got)
+                self.assertIn(proposes, got)
+                self.assertRegex(got, r"(?m)^labs/combat\.hits/scenario\.toml:\d+: ")
+
+    def test_the_line_is_the_right_one(self):
+        got = self.wrong(HITS.replace("times = 3", "tims = 3"))
+        line = next(i for i, x in enumerate(HITS.splitlines(), 1) if x.startswith("times"))
+        self.assertIn(f"scenario.toml:{line}: ", got)
+
+    def test_all_mistakes_at_once(self):
+        got = self.wrong(HITS.replace('"spawn"', '"spwan"').replace("tims", "").replace("times = 3", "tims = 3"))
+        self.assertGreaterEqual(len(got.splitlines()), 2)
+
+    def test_no_toml(self):
+        self.assertRegex(self.wrong(HITS + "\n[[step\n"), r"scenario\.toml:\d+: is no TOML")
+
+    def test_an_item(self):
+        self.assertIn("no item", self.wrong(HITS.replace('do  = "swing"\nat  = "dummy"\ntimes = 3', 'do  = "give"\nitem = "No_Such_Item_At_All"')))
+
+    def test_a_template_is_a_note(self):
+        self.assertEqual(self.wrong(HITS.replace("Animal_Test_Dummy", "Animal_Nobody_Wrote")), "")
+        self.assertIn("Animal_Nobody_Wrote", "\n".join(map(str, self.last)))
+
+    def test_a_pause_needs_a_reason_and_is_shown(self):
+        text = HITS.replace('[[fact]]', '[[step]]\ndo = "pause"\nseconds = 2\n[[fact]]', 1)
+        self.assertIn("why is missing", self.wrong(text))
+        self.assertEqual(self.wrong(text.replace("seconds = 2", 'seconds = 2\nwhy = "the arrow has no event"')), "")
+        self.assertIn("the arrow has no event", "\n".join(map(str, self.last)))
+
+    def script(self, body, step='do = "own"\n'):
+        text = HITS.replace("[[fact]]", f"[[step]]\n{step}[[fact]]", 1)
+        return self.wrong(text, "import time\n" + body)
+
+    def test_steps_py(self):
+        self.assertEqual(self.script('def own(lab):\n    lab.pause(1, "why")\n'), "")
+        for body, names in (("def own(lab):\n    time.sleep(3)\n", "sleep"), ("def own(lab):\n    lab.slep(3)\n", "slep"), ("def own(lab):\n    return eval('1')\n", "eval"),
+                            ("def own(lab):\n    return undefined_name\n", "undefined_name"), ("def own(lab)\n", "no Python"), ("def own(x):\n    pass\n", "own"),
+                            ("def own(lab):\n    lab.pause(1)\n", "why"), ("import subprocess\ndef own(lab):\n    pass\n", "subprocess"),
+                            ("def own(lab, more):\n    pass\n", "needs more"), ("def swing(lab):\n    pass\ndef own(lab):\n    pass\n", "already"),
+                            ("def own(lab):\n    pass\ndef hits(record):\n    pass\n", "already")):
+            with self.subTest(body):
+                self.assertIn(names, self.script(body))
+
+    def test_a_mod_that_cannot_be_used(self):
+        text = HITS.replace('mods = ["lab-agent"]', 'mods = ["lab-agent", "probe"]')
+        self.assertIn("probe", self.wrong(text))
+        self.assertEqual(self.wrong(text, mods={"probe": ""}), "")
+        world.put(self.repo / "labs/combat.hits/mods/probe/kiln.mod.json", '{"id": "other"}')
+        self.assertIn("other", self.wrong(text))
+        world.put(self.repo / "labs/combat.hits/mods/probe/kiln.mod.json", '{"id": "probe", "dependencies": {"missing-one": "*"}}')
+        self.assertIn("missing-one", self.wrong(text))
+
+    def test_the_command(self):
+        self.scenario(HITS)
+        self.scenario(plain())
+        code, said = self.pipe("check")
+        self.assertEqual((code, "PASS: 2 scenarios" in said), (0, True), said)
+        self.scenario(HITS.replace("times = 3", "tims = 3"))
+        code, said = self.pipe("check", "--json")
+        self.assertEqual(code, 4)
+        self.assertIn("tims", json.loads(said)["problems"][0]["text"])
+        self.assertEqual(self.pipe("check", "plain.start")[0], 0)
+        for args in (["check", "plain.strat"], ["check", "--jsn"], ["chek"], ["run", "--gat"], []):
+            code, said = self.pipe(*args)
+            self.assertEqual(code, 4, args)
+        self.assertIn("plain.start", self.pipe("check", "plain.strat")[1])
+
+    def test_private_scenarios_stay_outside(self):
+        self.scenario(plain())
+        outside = self.tmp / "private"
+        outside.mkdir()
+        (self.repo / "labs/plain.start").rename(outside / "plain.start")
+        self.scenario(plain("plain.other"))
+        self.assertIn("PASS: 1 ", self.pipe("check")[1])
+        self.assertIn("PASS: 2 ", self.pipe("check", "--labs", outside)[1])
+
+
+class Real(unittest.TestCase):
+    """The repository's own labs and their documents."""
+
+    def test_the_labs_have_no_mistake(self):
+        known = scenarios.Known(world.REPO, [world.REPO / "labs"])
+        began = time.monotonic()
+        folders = scenarios.folders([world.REPO / "labs"])
+        found = [str(p) for f in folders for p in scenarios.load(f, world.REPO, known)[1] if p.level == "wrong"]
+        print(f"\n{len(folders)} labs checked in {time.monotonic() - began:.2f} s")
+        self.assertGreaterEqual(len(folders), 5)
+        self.assertEqual(found, [])
+
+    def test_the_readme_has_every_word(self):
+        text = (world.REPO / "labs/README.md").read_text(encoding="utf-8")
+        missing = [n for n in [*verbs.VERBS, *judge.FUNCTIONS] if f"| `{n}" not in text]
+        self.assertEqual(missing, [])
+
+
+if __name__ == "__main__":
+    unittest.main()
