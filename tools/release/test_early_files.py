@@ -617,6 +617,10 @@ exec {self.d}/bin/ssh "$@"
         with open(f"{self.d}/paths", encoding="utf-8") as f:
             self.assertEqual({f"ControlPath={self.d}/control-early"}, set(f.read().split()))
 
+    def again(self, p):
+        """The lines of the checks, without the note that a result is from an earlier run of the same release."""
+        return [re.sub(r" \(as it was in \S+: pipe log \S+\)$", "", x) for x in self.said(p)[2:]]
+
     def test_the_secrets_themselves_are_in_no_file_of_the_run(self):
         self.steps(pc_scan='[[ $KILN_SECRET_FILES == */secret && -n $KILN_SECRET_SET ]] && grep -q horse "$KILN_SECRET_FILES"')
         self.whole()
@@ -624,10 +628,10 @@ exec {self.d}/bin/ssh "$@"
         self.assertEqual(1, subprocess.run(["grep", "-rlE", "correct-horse|" + sha(b"correct-horse-battery\n"), f"{self.pc}/r", f"{self.pc}/got"]).returncode)
         first = self.read("r/secret-set")
         self.assertEqual(0o600, os.stat(f"{self.pc}/r/secret-set").st_mode & 0o777)
-        self.assertEqual(self.LINES, self.said(self.remote_build())[2:])
+        self.assertEqual(self.LINES, self.again(self.remote_build()))
         self.assertEqual((first, 1), (self.read("r/secret-set"), self.began().count("pc-scan")), "the same files and secrets: nothing is looked at again")
         put(f"{self.d}/secret", b"another-horse\n", 0o600)
-        self.assertEqual(self.LINES, self.said(self.remote_build())[2:])
+        self.assertEqual(self.LINES, self.again(self.remote_build()))
         self.assertEqual(2, self.began().count("pc-scan"), "other secrets: every file is searched again")
         self.assertNotEqual(first.split()[1], self.read("r/secret-set").split()[1])
 
