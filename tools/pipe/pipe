@@ -58,7 +58,9 @@ def arguments(argv):
             c.add_argument("--keep-going", action="store_true", help="go on after a red gate")
     c = command("status", "the state of a run on one screen")
     c.add_argument("run", nargs="?")
-    c.add_argument("--json", action="store_true")
+    how = c.add_mutually_exclusive_group()
+    how.add_argument("--json", action="store_true")
+    how.add_argument("--checks", action="store_true", help="only the PASS/FAIL line of every check")
     c = command("why", "a step's key, its inputs, and which input changed since the last result")
     c.add_argument("step")
     c.add_argument("run", nargs="?")
@@ -198,6 +200,8 @@ def cmd_status(a):
     if a.json:
         import json
         print(json.dumps(report.state(run), ensure_ascii=False, indent=1))
+    elif a.checks:
+        print("\n".join(report.check_lines(run)))
     else:
         print(report.status(run))
     return 0

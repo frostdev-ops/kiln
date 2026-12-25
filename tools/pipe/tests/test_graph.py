@@ -159,6 +159,24 @@ class InputFolder(unittest.TestCase):
         self.assertIn("has no file **/*.deb", g.steps["deb"].problem)
         self.assertEqual("", g.steps["whole"].problem)
 
+    def test_a_pattern_that_finds_nothing_beside_one_that_does(self):
+        steps = self.STEPS.replace('discover = "release:**/*.deb"', 'discover = ["release:**/*.deb", "release:**/*.exe"]')
+        self.assertNotEqual(steps, self.STEPS)
+        g = load(steps, inputs={"release": ["linux/a.deb", "README.txt"]})
+        self.assertEqual(["deb/linux/a.deb", "deb"], g.entries["deb"])
+        self.assertIn("has no file **/*.exe", g.steps["deb"].problem)
+        self.assertEqual("", g.steps["deb/linux/a.deb"].problem)
+
+    def test_a_why_that_names_what_a_star_stands_for(self):
+        steps = self.STEPS + '[step.v]\nrun = "run/a.sh"\nkind = "check"\nsrc = ["release:README.txt"]\nwhy = "signed for {release:linux/x-*.zip}!"\n'
+        for files, said in ((["linux/x-1.2.zip"], "signed for 1.2!"), ([], "signed for {release:linux/x-*.zip}!"),
+                            (["linux/x-1.zip", "linux/x-2.zip"], "signed for {release:linux/x-*.zip}!")):
+            g = load(steps, inputs={"release": ["README.txt", "linux/a.deb", *files]})
+            self.assertEqual(said, g.steps["v"].why)
+        for wrong in ("{other:x-*.zip}", "{release:x.zip}", "{release:*-*.zip}", "{release:x-?*.zip}"):
+            with self.assertRaisesRegex(PipeError, "must be an input folder of .* exactly one"):
+                load(steps.replace("{release:linux/x-*.zip}", wrong), inputs={"release": ["README.txt", "linux/a.deb"]})
+
     def test_an_unknown_folder(self):
         with self.assertRaisesRegex(PipeError, "--input relase: no such input folder. Did you mean release"):
             load(self.STEPS, inputs={"relase": []})

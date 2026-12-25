@@ -106,6 +106,17 @@ class ASmallBuild(SmallBuild):
         self.steps(STEPS)
         self.assertIn("is off ([settings] unnamed_paths): 2 paths belong to none", self.pipe("plan", "all", want=0).stdout)
 
+    def test_a_submodule_is_a_file_with_its_commit(self):
+        pins = "ab" * 20, "cd" * 20
+        self.one('[ "$(cat third/part)" = %s ]' % pins[0], 'src = ["third/part"]')
+        os.makedirs(f"{self.repo}/third/part")
+        for pin, code in zip(pins, (0, 1)):  # the pin is what the step reads, and its second, whole view has it too
+            self.git("add", "-A")
+            self.git("update-index", "--add", "--cacheinfo", f"160000,{pin},third/part")
+            self.git("commit", "-q", "-m", "pin")
+            self.pipe("run", "x", want=code)
+        self.assertEqual("FAIL", self.result("x")["verdict"])
+
     def test_only(self):
         self.pipe("run", "all", "--only", "says", want=0)
         self.assertEqual({"header", "prog", "says"}, set(self.verdicts()))
@@ -140,6 +151,12 @@ class WhatThePersonSees(SmallBuild):
         self.assertIn("and 34 more", "\n".join(lines))
         d = json.loads(self.pipe("status", "--json", want=0).stdout)
         self.assertEqual((1, "FAIL", 40), (d["schema"], d["answer"], len(d["steps"])))
+
+    def test_the_lines_of_the_checks_alone(self):
+        self.write("tests/test_a.py", "import unittest\n\n\nclass A(unittest.TestCase):\n    def test_a(self):\n        self.fail('no')\n")
+        self.pipe("run", "all", want=1)
+        self.assertEqual(["FAIL  the unit tests (see pipe log unit)", "PASS  the program says 42"], self.pipe("status", "--checks", want=0).stdout.splitlines())
+        self.pipe("status", "--checks", "--json", want=4)
 
     def test_commands_that_are_wrong(self):
         for args, needle in ((("run", "all", "--her"), "unrecognized arguments: --her"), (("run",), "required: target"), (("rnu",), "invalid choice"),

@@ -8,7 +8,7 @@ catalogue file and later part of the pipeline builds on. Tests hold it: `pipe ru
 ```
 pipe plan   TARGET              what would run and why, forecast, everything missing; builds and changes nothing
 pipe run    TARGET [--here] [--fresh] [--keep-going] [--only STEP]     the same command again resumes
-pipe status [RUN] [--json]      the answer in the first line; red steps, what runs, what waits
+pipe status [RUN] [--json]      the answer in the first line; red steps, what runs, what waits. --checks: only the line of every check
 pipe why    STEP [RUN]          key, inputs, and which input changed since the last result
 pipe log    STEP [RUN]
 pipe accept STEP --reason "…"   a person decides an UNSURE step of the last run
@@ -32,12 +32,12 @@ Both tables take the same fields. An unknown field, table or option ends the com
 | Field | Meaning | If left out |
 |---|---|---|
 | `run` | script in the repository (executable file) and its arguments; `{name} {path} {dir} {shard}` with `discover` | must be there |
-| `why` | one line: what it makes or proves. For a check it is the text of its PASS/FAIL line | must be there |
+| `why` | one line: what it makes or proves. For a check it is the text of its PASS/FAIL line. `{NAME:x-*.zip}` = what the one `*` stands for in the one file of that input folder (a release's version, for example) | must be there |
 | `kind` | `build` `pack` `check` `lab` `effect` `fetch` | `check` in a `[check]` table, else must be there |
-| `src` | patterns of the files it reads. `*` stays inside a folder, `**` crosses folders, `!x` takes files out, `NAME:x` is a file of the input folder NAME | `[]` |
+| `src` | patterns of the files it reads. `*` stays inside a folder, `**` crosses folders, `!x` takes files out, `NAME:x` is a file of the input folder NAME. A submodule's path is a file with the commit it is pinned to | `[]` |
 | `deps` | steps whose outputs it reads (an entry with `discover` = all its steps) | `[]` |
 | `out` | patterns of the outputs it leaves in `$PIPE_OUT`. Others are refused, a pattern without a file is refused | `[]` |
-| `discover` | patterns; one step `ENTRY/NAME` per file found. The file counts as read | |
+| `discover` | patterns; one step `ENTRY/NAME` per file found. The file counts as read. A pattern without a file in an input folder is a step `ENTRY` that is `BROKEN` | |
 | `name` | `stem` (file name without its ending) or `path` (all of it, `/` allowed) | `stem` |
 | `reads` | more patterns, or the name of a file beside the hit that holds `schema = 1` and `reads = […]` | |
 | `split` | `project` `class` `file` `spec` `none`. Kept and shown; `{shard}` is `all` until splitting is built | `none` |

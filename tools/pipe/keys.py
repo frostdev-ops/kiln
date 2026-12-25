@@ -71,9 +71,16 @@ class Tree:
         return int(self.git("show", "-s", "--format=%ct", self.commit).strip())
 
     def export(self, dest, paths):
-        """Writes these files into dest, read only. Submodules are left out: their content is not in this repository."""
-        paths = [p for p in paths if self.files[p][0] != "160000"]
+        """Writes these files into dest, read only. A submodule becomes a file with the commit it is pinned to: its content is not in
+        this repository."""
         os.makedirs(dest, exist_ok=True)
+        for p in paths:
+            if self.files[p][0] == "160000":
+                os.makedirs(os.path.dirname(f"{dest}/{p}"), exist_ok=True)
+                with open(f"{dest}/{p}", "w", encoding="ascii") as f:
+                    f.write(self.files[p][1] + "\n")
+                os.chmod(f"{dest}/{p}", 0o444)
+        paths = [p for p in paths if self.files[p][0] != "160000"]
         if not paths:
             return
         self.git("read-tree", self.tree)

@@ -549,8 +549,7 @@ class Engine:
             src = self._whole()
         else:
             for p in s.src:
-                if self.tree.files[p][0] != "160000":
-                    link(f"{self.run.path}/src/{p}", f"{src}/{p}")
+                link(f"{self.run.path}/src/{p}", f"{src}/{p}")
         for name, paths in s.inputs:
             folder = self.folders[name]
             changed = folder.changed(paths)
@@ -567,7 +566,7 @@ class Engine:
                 raise infra(f"an output of {d} is gone from the store or damaged: start the same command again and it is made anew")
             watched.update({f"{to}/dep/{d}/{o['path']}": None for o in self.tasks[d].result["outputs"]})
         if view != "whole":
-            watched.update({f"{src}/{p}": None for p in s.src if self.tree.files[p][0] != "160000"})
+            watched.update({f"{src}/{p}": None for p in s.src})
         read_only(to)
         return View(src, f"{to}/dep", f"{to}/in"), {p: _look(p) for p in watched}
 
