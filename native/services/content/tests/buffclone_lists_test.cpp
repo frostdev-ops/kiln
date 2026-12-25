@@ -64,6 +64,7 @@ uint8_t* arena(size_t n) {
     std::memset(arena_mem + at, 0, n);
     return arena_mem + at;
 }
+size_t near_left = SIZE_MAX;  // how many more blocks near memory gives (near_alloc_between), then none
 
 // Simple in-memory store that writes effective bytes to live memory and preserves originals.
 std::map<uintptr_t, kc::Slot> slots;
@@ -216,7 +217,11 @@ uintptr_t active_world() { return fake::world_ptr; }
 uint32_t active_kind() { return KILN_WORLD_SERVER; }
 bool map_read(uintptr_t, std::vector<uint32_t>*, std::vector<uint64_t>*) { return false; }
 void* near_alloc(uintptr_t, size_t n) { return fake::arena(n); }
-void* near_alloc_between(uintptr_t, uintptr_t, uintptr_t, size_t n) { return fake::arena(n); }
+void* near_alloc_between(uintptr_t, uintptr_t, uintptr_t, size_t n) {
+    if (!fake::near_left) return nullptr;
+    if (fake::near_left != SIZE_MAX) --fake::near_left;
+    return fake::arena(n);
+}
 void near_alloc_add(uintptr_t, size_t) {}
 uint64_t next_code_seq() { static uint64_t s = 100; return ++s; }
 uint64_t store_failed_flush_revision() { return 0; }
@@ -628,6 +633,125 @@ void test_what_points_at_a_clone_reads_its_values() {
     check(value_by_id("Ration_B") == 1, "found by its id, clone B reads the base's value (" + std::to_string(value_by_id("Ration_B")) + ")");
     check(value_by_id(kBase) == 1, "found by its id, the game's buff reads the game's value (" + std::to_string(value_by_id(kBase)) + ")");
 }
+
+constexpr uint32_t STAMINA = 0x57a31a00u, SCALED = 0x5ca1ed00u;
+const char* const kLists = "0x3c6ef372";  // the game's second buff (record 1), given two simple configs and a scaled one
+
+// Record 1's impactValues: simple {HEALTH 1, STAMINA 2}, scaled {SCALED 3}, as the game's own data.
+void give_lists() {
+    const uintptr_t rec = greg(KILN_GD_BUFFS).lookup(kLists)->addr;
+    auto list = [](uintptr_t header, std::vector<std::pair<uint32_t, int32_t>> values) {
+        const uint32_t n = static_cast<uint32_t>(values.size()), hash = fake::t_whole.hash, size = 8;
+        const auto els = reinterpret_cast<uintptr_t>(fake::arena(n * 12));
+        const int32_t hrel = static_cast<int32_t>(els - header);
+        std::memcpy(reinterpret_cast<void*>(header), &hrel, 4), std::memcpy(reinterpret_cast<void*>(header + 4), &n, 4);
+        for (uint32_t i = 0; i < n; ++i) {
+            const uintptr_t el = els + i * 12;
+            uint8_t* cfg = fake::arena(8);
+            const int32_t rel = static_cast<int32_t>(reinterpret_cast<uintptr_t>(cfg) - (el + 4));
+            std::memcpy(cfg, &values[i].first, 4), std::memcpy(cfg + 4, &values[i].second, 4);
+            std::memcpy(reinterpret_cast<void*>(el), &hash, 4), std::memcpy(reinterpret_cast<void*>(el + 4), &rel, 4);
+            std::memcpy(reinterpret_cast<void*>(el + 8), &size, 4);
+        }
+    };
+    list(rec + 8, {{HEALTH, 1}, {STAMINA, 2}});
+    list(rec + 16, {{SCALED, 3}});
+}
+
+// Every config of a record as the game walks it, simple then scaled: "id=value ...", "wild" for an offset that leads out of the
+// test's memory (the game would read whatever lies there).
+std::string configs_of(uintptr_t rec) {
+    const auto arena = reinterpret_cast<uintptr_t>(fake::arena_mem);
+    const auto in = [&](uintptr_t p, size_t n) { return p >= arena && p + n <= arena + fake::arena_used; };
+    std::string out;
+    if (!in(rec, kStride)) return "no record";
+    for (const uintptr_t h : {rec + 8, rec + 16}) {
+        int32_t rel = 0;
+        uint32_t n = 0;
+        std::memcpy(&rel, reinterpret_cast<const void*>(h), 4), std::memcpy(&n, reinterpret_cast<const void*>(h + 4), 4);
+        for (uint32_t i = 0; rel && i < n; ++i) {
+            const uintptr_t el = h + static_cast<intptr_t>(rel) + i * 12;
+            if (!in(el, 12)) return "wild";
+            int32_t r = 0;
+            std::memcpy(&r, reinterpret_cast<const void*>(el + 4), 4);
+            const uintptr_t c = el + 4 + static_cast<intptr_t>(r);
+            if (!in(c, 8)) return "wild";
+            uint32_t id = 0;
+            int32_t v = 0;
+            std::memcpy(&id, reinterpret_cast<const void*>(c), 4), std::memcpy(&v, reinterpret_cast<const void*>(c + 4), 4);
+            out += (out.empty() ? "" : " ") + std::string(id == HEALTH ? "health" : id == STAMINA ? "stamina" : id == SCALED ? "scaled" : "wild") +
+                   "=" + std::to_string(v);
+        }
+    }
+    return out;
+}
+std::string configs_by_id(const char* entry) { return configs_of(game_lookup(id_of(entry))); }
+
+// Near memory that runs out part of the way through a clone's lists: the clone is registered as before 0.2.0-dev.33.33 (a list
+// that has no copy stays its base's, whole) and says so, and what the game reads through its map never leads astray.
+void test_no_room_for_the_lists() {
+    std::printf("-- test_no_room_for_the_lists\n");
+    for (size_t left = 0; left <= 5; ++left) {  // 5 blocks: simple's two elements and their data, scaled's one and its data
+        make_game();
+        give_lists();
+        check(define("4d3c2b1a-0f1e-4a2b-9c3d-5e6f7a8b9c31", "First", kLists, gjson()) == KILN_OK, "the first clone, with room");
+        fake::near_left = left;
+        define("4d3c2b1a-0f1e-4a2b-9c3d-5e6f7a8b9c32", "Tight", kLists, {{"impactValues.0x57a31a00", 20}});
+        fake::near_left = SIZE_MAX;
+        define("4d3c2b1a-0f1e-4a2b-9c3d-5e6f7a8b9c33", "Later", kLists, gjson());  // a header that lists Tight's record, also a refused one's
+        uint8_t guid[16];
+        guid_parse("4d3c2b1a-0f1e-4a2b-9c3d-5e6f7a8b9c32", guid);
+        const std::string tight = configs_of(game_lookup(fnv1a(guid, 16)));
+        const std::string at = std::to_string(left) + " blocks left: ";
+        const auto it = std::find_if(g_defs.begin(), g_defs.end(), [](const Def& d) { return d.name == "Tight"; });
+        check(it != g_defs.end() && it->state == "registered", at + "the clone is registered (" + (it == g_defs.end() ? "gone" : it->state + " " + it->problem) + ")");
+        check(tight == "health=1 stamina=20 scaled=3", at + "found by its id it has every config (" + tight + ")");
+        check(configs_by_id("First") == "health=1 stamina=2 scaled=3", at + "the clone before it keeps its own (" + configs_by_id("First") + ")");
+        const bool warned = it != g_defs.end() && std::any_of(it->warnings.begin(), it->warnings.end(), [](const std::string& w) {
+            return w.find("impactValues") != std::string::npos && w.find("base") != std::string::npos;
+        });
+        check(warned == (left < 5), at + "its definition " + (left < 5 ? "says which lists are still its base's" : "has nothing to say"));
+        define("4d3c2b1a-0f1e-4a2b-9c3d-5e6f7a8b9c32", "Tight", kLists, gjson());
+        check(configs_by_id(kLists) == "health=1 stamina=2 scaled=3", at + "its value taken back, the game's buff is as it was (" + configs_by_id(kLists) + ")");
+    }
+}
+
+// Rules on the base: a clone starts from the game's own values whether the rule came before it or after it, two mods' clones of one
+// base are apart, and what is taken back leaves each as it was.
+void test_rules_on_the_base() {
+    std::printf("-- test_rules_on_the_base\n");
+    make_game();
+    give_lists();
+    std::string why;
+    const auto rule = [&](const char* entry, const char* path, const gjson& v) {
+        std::vector<std::string> errs;
+        apply_value(20, 5, KILN_GD_BUFFS, *greg(KILN_GD_BUFFS).lookup(entry), path, v, "content/rules.json", &errs);
+        check(errs.empty(), std::string("a rule on ") + entry + (errs.empty() ? "" : ": " + errs[0]));
+        store_flush(&why);
+    };
+    rule(kLists, "impactValues.0x4ea1c0de", 50);
+    check(define("4d3c2b1a-0f1e-4a2b-9c3d-5e6f7a8b9c41", "After", kLists, {{"impactValues.0x57a31a00", {{"mul", 10}}}}) == KILN_OK, "a clone after the rule");
+    check(configs_by_id("After") == "health=1 stamina=20 scaled=3", "it starts from the game's own values (" + configs_by_id("After") + ")");
+    rule(kLists, "impactValues.0x57a31a00", 60);
+    check(configs_by_id("After") == "health=1 stamina=20 scaled=3", "a rule on the base after it leaves it alone (" + configs_by_id("After") + ")");
+    check(clones_define(11, KILN_GD_BUFFS, R"({"guid":"4d3c2b1a-0f1e-4a2b-9c3d-5e6f7a8b9c42","name":"Other","base":"0x3c6ef372","fields":{"impactValues.0x4ea1c0de":9}})",
+                        false, "other.json", &why) == KILN_OK, "another mod's clone of the same buff");
+    store_flush(&why);
+    rule("Other", "impactValues.0x5ca1ed00", 30);
+    check(configs_by_id("Other") == "health=9 stamina=2 scaled=30", "it has its definition's value and a rule's (" + configs_by_id("Other") + ")");
+    check(configs_by_id("After") == "health=1 stamina=20 scaled=3", "the first mod's clone has its own (" + configs_by_id("After") + ")");
+    check(configs_by_id(kLists) == "health=50 stamina=60 scaled=3", "the game's buff has its rules' values (" + configs_by_id(kLists) + ")");
+    std::vector<uintptr_t> all;
+    for (const auto& [a, s] : fake::slots) all.push_back(a);
+    for (const uintptr_t a : all) store_drop(20, a);
+    store_flush(&why), after_changes();
+    check(configs_by_id(kLists) == "health=1 stamina=2 scaled=3", "the rules taken off, the game's buff is the game's (" + configs_by_id(kLists) + ")");
+    check(configs_by_id("Other") == "health=9 stamina=2 scaled=3" && configs_by_id("After") == "health=1 stamina=20 scaled=3",
+          "and each clone is as its definition says (" + configs_by_id("Other") + "; " + configs_by_id("After") + ")");
+    define("4d3c2b1a-0f1e-4a2b-9c3d-5e6f7a8b9c41", "After", kLists, gjson());
+    check(configs_by_id("After") == "health=1 stamina=2 scaled=3", "a definition without values takes its own back (" + configs_by_id("After") + ")");
+    check(configs_by_id("Other") == "health=9 stamina=2 scaled=3", "the other mod's clone keeps its own (" + configs_by_id("Other") + ")");
+}
 }  // namespace
 
 int main() {
@@ -635,6 +759,8 @@ int main() {
     test_a_clone_sets_its_own_values();
     test_a_clone_of_a_clone_sets_its_own_values();
     test_what_points_at_a_clone_reads_its_values();
+    test_no_room_for_the_lists();
+    test_rules_on_the_base();
     std::printf("buffclone-lists-test: %d checks, %d failed\n", checks, failed);
     return failed ? 1 : 0;
 }
