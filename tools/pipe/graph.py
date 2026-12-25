@@ -29,7 +29,7 @@ CHOICES = {
     "kind": KINDS, "name": ("stem", "path"), "split": ("project", "class", "file", "spec", "none"),
     "tier": ("edit", "merge", "full", "release", "nightly"), "class": ("pure", "timing", "network", "device", "release"),
 }
-SETTINGS = {"unnamed_paths": ("fail", "off"), "stamped": TEXTS}
+SETTINGS = {"unnamed_paths": ("fail", "off"), "stamped": TEXTS, "shared_caches": TEXTS}
 PLAIN_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*")
 ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
@@ -85,6 +85,7 @@ class Declared:
     unused: dict          # pattern -> why
     unnamed_paths: str = "fail"
     stamped: tuple = ()
+    shared_caches: tuple = ()
 
 
 @dataclasses.dataclass
@@ -96,6 +97,7 @@ class Graph:
     unnamed: list         # repository paths no step names
     unnamed_rule: str     # fail | off
     absent: dict = dataclasses.field(default_factory=dict)  # entry -> input folder that was not given
+    shared_caches: tuple = ()   # names of caches that travel to other machines
 
     def wanted(self, target):
         """The steps of a target and everything they need, dependencies first."""
@@ -201,7 +203,7 @@ def parse(texts):
         elif not _is(v, TEXTS):
             bad.append(f"{STEPS_FILE}: [settings] {k} must be {TEXTS}")
         else:
-            d.stamped = tuple(v)
+            setattr(d, k, tuple(v))
     _rules(d, bad)
     if bad:
         raise PipeError("the step files are wrong:\n  " + "\n  ".join(bad))
@@ -467,7 +469,7 @@ def expand(d, tree, inputs, read=None):
     if bad:
         raise PipeError("the step files are wrong:\n  " + "\n  ".join(dict.fromkeys(bad)))
     unnamed = [p for p in repo.paths if p not in named and p != STEPS_FILE and not CHECKS.fullmatch(p) and tree[p] != "pin"]
-    return Graph(steps, entries, dict(d.targets), dict(d.inputs), unnamed, d.unnamed_paths, absent)
+    return Graph(steps, entries, dict(d.targets), dict(d.inputs), unnamed, d.unnamed_paths, absent, d.shared_caches)
 
 
 def _starred(word, given):

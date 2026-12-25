@@ -4,15 +4,15 @@ schema = 1
 [check.pipe-tests]
 discover = "tools/pipe/tests/test_*.py"
 run      = "pipeline/run/pipe-tests.sh {name}"
-src      = ["tools/pipe/**", "pipeline/steps.toml", "pipeline/checks/release.toml", "pipeline/run/*", "tools/release/release.sh",
-            "tools/release/checks.sh", "tools/release/lib/pipe-checks.sh", "tools/release/lib/pipe_checks.py", "tools/release/lib/release.py",
-            "tools/release/linux-build/start-test.sh", "tools/release/linux-build/paths.sh"]
+src      = ["tools/pipe/**", "pipeline/image/**", "pipeline/steps.toml", "pipeline/checks/release.toml", "pipeline/run/*",
+            "tools/release/release.sh", "tools/release/checks.sh", "tools/release/lib/pipe-checks.sh", "tools/release/lib/pipe_checks.py",
+            "tools/release/lib/release.py", "tools/release/linux-build/start-test.sh", "tools/release/linux-build/paths.sh"]
 needs    = ["git", "g++", "objdump"]
 cores    = 2
 ram_gb   = 2
 tier     = "merge"
 class    = "pure"
-limit_s  = 120
+limit_s  = 240
 est_s    = 30
 owner    = "pipeline"
 protects = "keys, results, retries, and that nothing a step starts stays behind"

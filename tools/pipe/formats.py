@@ -11,6 +11,7 @@ RESULT_SCHEMA = 1   # rec/<step>/<key>.json
 JOURNAL_SCHEMA = 1  # journal.jsonl
 STORE_SCHEMA = 1    # the store's folder
 PLAN_SCHEMA = 1     # plan.json, accept.jsonl
+POST_SCHEMA = 1     # what an engine, its helpers and the door say to each other (post.py)
 
 EXIT = {"PASS": 0, "FAIL": 1, "UNSURE": 2, "INFRA": 3, "BROKEN": 4, "STOPPED": 5}
 VERDICTS = tuple(EXIT)
@@ -32,10 +33,16 @@ JOURNAL_EVENTS = {
     "skip": ("step", "because"),
     "accept": ("step", "key", "reason", "by"),
     "done": ("verdict", "exit", "wall_s"),
+    # only in a run that was started from another machine, or with --cold
+    "helper": ("name", "state", "cores", "ram_gb", "message"),
+    "send": ("step", "to"),
+    "wait": ("step", "for"),
+    "cold": ("step", "answer", "message"),
 }
 
 STEP_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.@+-]*(/[A-Za-z0-9_][A-Za-z0-9_.@+-]*)*")
 SHA256 = re.compile(r"[0-9a-f]{64}")
+LOG = re.compile(r"sha256:[0-9a-f]{64}")
 
 
 class PipeError(Exception):
@@ -114,6 +121,26 @@ def link_leaves(path, target):
     return target.startswith("/") or os.path.normpath(os.path.join(os.path.dirname(path), target)).split("/")[0] == ".."
 
 
+def bad_outputs(outputs):
+    """What is wrong with a list of outputs, or "". Another machine may have written it, and it is laid out in folders: no path may lead out
+    of them, and none may go through another output, which could be a link."""
+    if not isinstance(outputs, list):
+        return "outputs is not a list"
+    paths = set()
+    for o in outputs:
+        if not isinstance(o, dict) or set(o) != {"path", "mode", "sha256", "size"} or not SHA256.fullmatch(str(o["sha256"])) or not inside(o["path"]) or \
+                "\0" in o["path"] or o["mode"] not in ("644", "755", "link") or type(o["size"]) is not int or o["size"] < 0:
+            return f"output {o!r}"
+        if o["path"] in paths:
+            return f"output {o['path']!r} twice"
+        paths.add(o["path"])
+    for p in paths:
+        while p := p.rpartition("/")[0]:
+            if p in paths:
+                return f"output {p!r} is a file and a folder"
+    return ""
+
+
 def bad_tests(tests):
     """What is wrong with a count of tests, or "". None is no count."""
     if tests is None:
@@ -145,12 +172,12 @@ def check_result(r, where="result"):
         for k in ("outputs", "findings", "tries"):
             if not isinstance(r[k], list):
                 raise PipeError(f"{where}: {k} is not a list")
-        for o in r["outputs"]:  # the paths are laid out in folders: none may lead out of them
-            if not isinstance(o, dict) or set(o) != {"path", "mode", "sha256", "size"} or not SHA256.fullmatch(str(o["sha256"])) or \
-                    not inside(o["path"]) or o["mode"] not in ("644", "755", "link"):
-                bad.append(f"output {o!r}")
-        if not any(b.startswith("output") for b in bad) and r["digest"] != outputs_digest(r["outputs"]):
+        if bad_outputs(r["outputs"]):
+            bad.append(bad_outputs(r["outputs"]))
+        elif r["digest"] != outputs_digest(r["outputs"]):
             bad.append("digest is not the outputs' digest")
+        if r["log"] is not None and not LOG.fullmatch(str(r["log"])):
+            bad.append(f"log {r['log']!r}")
         bad += [f"finding without a message: {f!r}" for f in r["findings"] if not (isinstance(f, dict) and f.get("message"))]
         bad += [bad_tests(r["tests"])] if bad_tests(r["tests"]) else []
     if bad:
@@ -171,6 +198,10 @@ def read_report(path):
         r = json.loads(data)
     except ValueError as e:
         raise PipeError(f"the step's report ($PIPE_REPORT) is not JSON: {e}") from None
+    return check_report(r)
+
+
+def check_report(r):
     if not isinstance(r, dict):
         raise PipeError("the step's report ($PIPE_REPORT) is not a JSON object")
     unknown = [k for k in r if k not in REPORT_FIELDS]
@@ -188,6 +219,24 @@ def read_report(path):
     if bad_tests(r.get("tests")):
         raise PipeError(f"the step's report ($PIPE_REPORT): {bad_tests(r['tests'])}")
     return r
+
+
+def check_tried(t):
+    """Returns one try as execute.Engine._try gives it, or raises PipeError: it came from another machine."""
+    number = lambda x: type(x) in (int, float) and 0 <= x < 1e12
+    if not isinstance(t, dict):
+        raise PipeError("a try that is not a JSON object")
+    bad = [k for k, good in {
+        "verdict": lambda x: x in VERDICTS, "exit": lambda x: x is None or type(x) is int, "began": lambda x: isinstance(x, str), "wall_s": number,
+        "cpu_s": number, "peak_mb": number, "ram_gb": number, "view": lambda x: x in ("declared", "whole"), "message": lambda x: isinstance(x, str),
+        "log": lambda x: x is None or bool(LOG.fullmatch(str(x))), "outputs": lambda x: not bad_outputs(x), "why": lambda x: isinstance(x, str),
+        "machine": lambda x: isinstance(x, str), "class": lambda x: isinstance(x, str)}.items() if k not in t or not good(t[k])]
+    if bad:
+        raise PipeError(f"a try whose {', '.join(bad)} cannot be right" + (f": {bad_outputs(t['outputs'])}" if "outputs" in bad and "outputs" in t else ""))
+    if t["verdict"] == "PASS" and t["exit"] not in (0, None):
+        raise PipeError(f"a try that is PASS with exit {t['exit']}")
+    check_report(t.get("report"))
+    return t
 
 
 # ---------------------------------------------------------------- the journal
