@@ -22,6 +22,7 @@ PR_SET_CHILD_SUBREAPER = 36
 PAGE = os.sysconf("SC_PAGE_SIZE")
 GRACE_S = 0.5            # for helpers that end by themselves right after the command, a `tee` for example
 FULL = 8 << 20           # a disk with less free than this is full
+STOOD_S = 2.0            # longer than this between two looks: everything here stood still (a frozen scope, a machine asleep)
 
 
 def subreaper():
@@ -250,6 +251,7 @@ def watch(task, group):
     gate.register(main_fd, select.POLLIN)
     limit, longest = task["ram_mb"] << 20, 0.1 if group.folder else 0.25  # without a scope a look costs a walk through /proc
     peak, least, status, pause = 0, free(task["disks"]), None, 0.01
+    looked, stood = began, 0.0   # what somebody freezes and lets go again has not run in that time, so it counts for no limit
     while status is None and not ended:
         for fd, _ in gate.poll(pause * 1000):
             if fd == 0:
@@ -260,11 +262,15 @@ def watch(task, group):
         status = reap().get(child.pid)
         if status is None and used > limit:
             ended.append("memory")
-        if status is None and time.monotonic() - began > task["limit_s"]:
+        now = time.monotonic()
+        if now - looked > STOOD_S:
+            stood += now - looked
+        looked = now
+        if status is None and now - began - stood > task["limit_s"]:
             ended.append("limit")
     if status is not None:
         ended.clear()  # it had ended by itself before anything here could end it: that is the answer
-    out["wall_s"] = round(time.monotonic() - began, 3)
+    out["wall_s"] = round(time.monotonic() - began - stood, 3)
     if not ended:
         out["exit"] = os.WEXITSTATUS(status) if os.WIFEXITED(status) else None
         if os.WIFSIGNALED(status):

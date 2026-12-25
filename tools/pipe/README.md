@@ -87,7 +87,7 @@ Both tables take the same fields. An unknown field, table or option ends the com
 | `cache` | names of folders that stay on this machine from run to run, writable; not in the key | `[]` |
 | `cores` | the most it can use: a hint | 1 |
 | `ram_gb` | hard limit: the step is ended when it uses more | 2 |
-| `limit_s` | hard limit | 600; build, pack, fetch 3600 |
+| `limit_s` | hard limit. Time in which the step stood still (a frozen scope, a machine asleep) does not count | 600; build, pack, fetch 3600 |
 | `est_s` | until results are known | 10 |
 | `tier` `class` `owner` `protects` | `edit merge full release nightly`; `pure timing network device release`; free text | |
 

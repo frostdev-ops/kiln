@@ -23,6 +23,7 @@ import formats
 import graph as graphs
 import keys
 import store as stores
+import supervise
 from formats import PipeError, infra
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -98,6 +99,7 @@ def run_step(step, view, out, limits):
     p = subprocess.Popen([*prefix, sys.executable, "-I", "-S", f"{HERE}/supervise.py"], stdin=subprocess.PIPE,
                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True, env=_scope_env())
     said, errors, late, began = b"", b"", None, time.monotonic()
+    looked, stood = began, 0.0
     try:
         p.stdin.write(json.dumps(task).encode() + b"\n")
         p.stdin.flush()
@@ -113,8 +115,13 @@ def run_step(step, view, out, limits):
                     errors += data
             if limits.stop.is_set() and not p.stdin.closed:
                 p.stdin.close()
-            if late is None and (time.monotonic() - began > limits.limit_s + 60 or p.stdin.closed):
-                late = time.monotonic() + 30
+            now = time.monotonic()
+            if now - looked > supervise.STOOD_S:   # the engine itself stood still, and the watcher with it
+                stood += now - looked
+                late = late and late + now - looked
+            looked = now
+            if late is None and (now - began - stood > limits.limit_s + 60 or p.stdin.closed):
+                late = now + 30
             if late and time.monotonic() > late:
                 break  # the watcher itself hangs
     except BrokenPipeError:
@@ -220,7 +227,6 @@ def scope_command(ram_mb, mark):
 def sweep(mark):
     """Ends every process whose PIPE_MARK begins so, and returns how many it could not end. For the case that engine and watcher were
     killed at once. Only what a step of this very run started has such a mark; what cleared its environment is only found by its scope."""
-    import supervise
     found, needle = [], f"PIPE_MARK={mark}".encode()
     for _ in range(200):
         found = []
