@@ -379,7 +379,10 @@ internal sealed class VoxelWorldModel
 {
     public const int HeaderSize = 4360;
     public const int LevelCount = 7;
+    // The game does not reflect VoxelWorldResource; Parse refuses a file whose tile counts or bounds do not fit these.
+    // kiln-game-value: kept: the shipped file's layout (docs/re/world-status.md 13; reviewed in the world finds lane)
     public const int LevelsAt = 0x1040;
+    // kiln-game-value: kept: the shipped file's layout (docs/re/world-status.md 13; reviewed in the world finds lane)
     public const int LevelStride = 24;
     public const int RefSize = 32;
     public const int KeptTiles = 64;   // a row of the largest mask crosses some 40 tiles

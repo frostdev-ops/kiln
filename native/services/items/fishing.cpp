@@ -164,6 +164,7 @@ bool read_catch_frame(const KilnRegisters* regs, CapturedCatch* out, unsigned lo
 
         const uintptr_t state_ctx = regs->rsi;
         if (state_ctx != 0) {
+            // kiln-game-value: sigdb fishing/WaitForLootFish (its pattern holds the `mov rbx,[rcx+8]` that loads the iterator)
             const uintptr_t iter = *reinterpret_cast<const uintptr_t*>(state_ctx + 0x08);
             if (iter != 0) {
                 if (g_lay.server_spawn_table >= 0) {
@@ -190,7 +191,7 @@ bool read_catch_frame(const KilnRegisters* regs, CapturedCatch* out, unsigned lo
                             if (g_lay.item_debug_name >= 0) {
                                 const uintptr_t bs = info + static_cast<uintptr_t>(g_lay.item_debug_name);
                                 const int32_t rel = *reinterpret_cast<const int32_t*>(bs);
-                                const uint32_t len = *reinterpret_cast<const uint32_t*>(bs + 4);
+                                const uint32_t len = *reinterpret_cast<const uint32_t*>(bs + 4);  // kiln-game-value: not a game value: the engine's BlobString {i32 offset, u32 length}
                                 if (rel != 0 && len > 0 && len < 1024) {
                                     const char* s = reinterpret_cast<const char*>(bs + static_cast<intptr_t>(rel));
                                     const size_t n = len < sizeof(out->item_name) - 1 ? len : sizeof(out->item_name) - 1;

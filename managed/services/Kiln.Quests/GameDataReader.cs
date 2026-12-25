@@ -365,7 +365,7 @@ internal static class GameDataReader
             }
             else if (h == GameLayout.LoreReading && size == GameLayout.LoreReadingSize)
             {
-                lore = b.GuidHash(at + 0x10);
+                lore = b.GuidHash(at + 0x10);  // kiln-game-value: kiln.types keen::ecs::LoreReading.entryName (the size is checked above)
             }
             else if (h == GameLayout.LocaTagComponent && size == GameLayout.LocaTagComponentSize)
             {

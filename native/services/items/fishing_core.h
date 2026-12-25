@@ -70,9 +70,9 @@ inline bool contains_ci(const char* haystack, const char* needle) {
 
 // The game's two catch templates that are no fish (docs/re/fishing.md 2), as keen::Guid memory order.
 // TreasureContainer c08981eb-9f1d-4e68-a8a8-10884ba8fb04, TreasureContainer_Shoe 398cdee9-ddd8-4e8e-8be9-7b99d003614c.
-// kiln-game-value: resource GUID of a shipped catch template (game content id, the same on every build; docs/re/fishing.md 2)
+// kiln-game-value: kept: resource GUID of a shipped catch template, a content id that is the same on every build (docs/re/fishing.md 2; reviewed in the fishing lane)
 inline constexpr Guid kTreasureTemplate{0xeb, 0x81, 0x89, 0xc0, 0x1d, 0x9f, 0x68, 0x4e, 0xa8, 0xa8, 0x10, 0x88, 0x4b, 0xa8, 0xfb, 0x04};
-// kiln-game-value: resource GUID of a shipped catch template (game content id, the same on every build; docs/re/fishing.md 2)
+// kiln-game-value: kept: resource GUID of a shipped catch template, a content id that is the same on every build (docs/re/fishing.md 2; reviewed in the fishing lane)
 inline constexpr Guid kBootTemplate{0xe9, 0xde, 0x8c, 0x39, 0xd8, 0xdd, 0x8e, 0x4e, 0x8b, 0xe9, 0x7b, 0x99, 0xd0, 0x03, 0x61, 0x4c};
 
 // What was caught. An item with a catch minigame of its own (FishableItemSetup) is a fish, unless that minigame is the
