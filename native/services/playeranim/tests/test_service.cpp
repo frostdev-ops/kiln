@@ -1428,7 +1428,7 @@ bool villager_state_tests(const std::string& cases, const std::string& types_jso
     say(kept("swing").villagers == 1 && kept("swing").villager_status == KILN_PA_LIVE && kept("run").villager_status == KILN_PA_REFUSED &&
             kept("run").villager_reason.len != 0 && kept("mine").villagers == 0 && kept("mine").villager_reason.len == 0,
         "villager states: the lookup gives each state's status in the villagers' graph");
-    // the record grew twice (112 bytes, 120 since 33.31, 144 since 33.32): a caller gets as much as it has room for, and nothing behind
+    // the record grew twice (112 bytes, 120 since 33.31, 144 since 33.33): a caller gets as much as it has room for, and nothing behind
     bool sizes = sizeof(KilnPaState) == 144;
     for (const uint32_t size : {112u, 120u, 144u, 160u}) {
         alignas(8) uint8_t room[176];

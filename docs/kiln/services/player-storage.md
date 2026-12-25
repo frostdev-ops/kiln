@@ -105,7 +105,7 @@ Tick-thread events are:
 
 Unregistered, overflow, and filter parking may restore automatically when the key becomes usable. Requested, stale,
 and locked parking is held back; registration alone does not release it. Records that only waited for their mod or for
-room lie in one list with held ones, since a storage has one; since 0.2.0-dev.33.32 they return by themselves and the
+room lie in one list with held ones, since a storage has one; since 0.2.0-dev.33.33 they return by themselves and the
 held ones stay. `PlayerStorageParkReason.ReturnedOutsideKiln`
 means the server held its copy because character items were likely returned outside Kiln; an admin should release it
 only if that is wrong, through `Items.PlayerStorages.ReturnOrphans`. Records from a newer document version remain
@@ -148,7 +148,7 @@ History retains at most 8 carried pairs and 32 server pairs, also bounded by enc
 parked records, quarantine, and the newest history entry. Irreducible excess preserves the previous durable copy and
 reports degraded persistence rather than deleting items to fit.
 
-Since 0.2.0-dev.33.32, when a player's own copy is loaded and replaces a server's storage for them, items only that
+Since 0.2.0-dev.33.33, when a player's own copy is loaded and replaces a server's storage for them, items only that
 server had are held beside it (reason "changed elsewhere since this server's copy") for an admin to release, not
 dropped. [Character data](character-data.md#player-storage-copies-since-020-dev307) says what counts as the same item,
 what stays on the server when it does not fit into the player's copy, and when the server cannot tell and holds nothing.
@@ -159,7 +159,7 @@ There is one parked bag per key, holding at most 64 records in this document ver
 and a held bag when it is unregistered or shrunk, the held records and stricter reason win. Live records are renumbered
 into free parked slots; records beyond 64 are preserved byte-for-byte in quarantine with reason `parked storage full`,
 counted as quarantined and logged with the player and key. The native reason is `KIS_QUARANTINE_PARKED_FULL = 6`.
-Since 0.2.0-dev.33.32 a join no longer does that for held records: those without room move to a further key, such as
+Since 0.2.0-dev.33.33 a join no longer does that for held records: those without room move to a further key, such as
 `mod:bag.held2`, and the live ones keep theirs. No mod registers that key, so it is listed as an unregistered storage and
 released by its own name. When a mod stops on a running server, records beyond 64 still go to quarantine.
 These bytes are kept, not deleted, but `/playerstorage release` cannot release quarantine in 30.7. A future multi-bag
@@ -391,7 +391,7 @@ client (the fill is checked on the host and against the static reads of all nine
 
 ## Changelog
 
-- **0.2.0-dev.33.32:** items only a server had are held for an admin (`/playerstorage list` and `release`) when the
+- **0.2.0-dev.33.33:** items only a server had are held for an admin (`/playerstorage list` and `release`) when the
   player's own copy replaces its storage for them; before, they were dropped. Items waiting for their mod come back
   with it even while held ones lie in the same list. More than 64 held stacks of one storage go to a further list
   (`mod:bag.held2`) that can be released too; before, they went to quarantine.

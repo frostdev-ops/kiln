@@ -285,7 +285,7 @@ client: network_to_client_animation_graph_input -> ClientAnimationGraphInput, cl
 
 **Both sides need the same graph and clips.** The server's matter: root motion and slot positions are gameplay. A vanilla server-side change to a clip therefore changes melee hit positions, as `docs/re/abilities.md` 5 suspected: `SpawnImpact` colliders with an `attachmentSlot` read these slots, whose values follow the clip **[rt for the slots; hyp for the impact]**.
 
-**How a graph asks for a state** **[data]** (dev33.32, the 281 graphs of the dedicated server's data). Most conditions are `IdParameterEqualsConstant`
+**How a graph asks for a state** **[data]** (dev33.33, the 281 graphs of the dedicated server's data). Most conditions are `IdParameterEqualsConstant`
 or `IdParameterEqualsConstantList`, which name the input themselves (`parameterHash`). Some are `IdEqualsConstant` instead: it holds `comparatorValue` and
 reads its number from the node in `a`, an `IDParameter` whose `parameterHash` is the state input. A state can also be asked for by an overlay
 (`IsOverlayActive`), by a global transition or by a local one only. Of 4,421 states, 3,996 are asked for in one of these ways; of the other 425 the graph goes

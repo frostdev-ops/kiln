@@ -2,7 +2,7 @@
 // Client and server have to serve the same villager animation graph (since 0.2.0-dev.31.33, villager combat): a fighting villager's
 // sequences, run on the server, send state ids every client's copy of the villager graph must enter the same way. Each side's
 // kiln.playeranim merges the player's combat machines into the villager graph in a start with villager combat bodies or with mods'
-// states for villagers (since 0.2.0-dev.33.32), and hashes what it serves (kiln_playeranim.h, villager_graph_hash). HELLO and WELCOME carry that hash; a server with the merge refuses a client
+// states for villagers (since 0.2.0-dev.33.33), and hashes what it serves (kiln_playeranim.h, villager_graph_hash). HELLO and WELCOME carry that hash; a server with the merge refuses a client
 // without it or with another one, as PlayerGraphGate does for the player's graph. A server without it (the game's own villager graph)
 // lets a client with it in: the server never sends a villager a combat state id, and the villager's own states are the same bytes in
 // both graphs, so a player who has a villager combat mod for his own worlds is not kept off other servers (a log line says so). A side

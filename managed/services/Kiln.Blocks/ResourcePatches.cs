@@ -11,7 +11,7 @@ namespace Kiln;
 
 /// <summary>Fields of one game resource, set before the game reads it. Stage it in <see cref="Mod.OnBoot"/>:
 /// <c>BootDefinitions.For(boot).Define("more-altars", new ResourcePatchBlock { ... })</c>. Fields set are numbers,
-/// bools, enums and, since 0.2.0-dev.33.32, references; lists are cleared, replaced or appended to, a template's components removed, added or copied from another
+/// bools, enums and, since 0.2.0-dev.33.33, references; lists are cleared, replaced or appended to, a template's components removed, added or copied from another
 /// template. Two mods that set one field are not combined: the later mod's boot content is refused. A patch is applied whole
 /// or not at all: when one of its changes cannot be written, none of them is kept and the fault names the patch.</summary>
 /// <example>
@@ -204,7 +204,7 @@ public readonly record struct ResourceValue
     public static implicit operator ResourceValue(int value) => new() { Value = (long)value };
     /// <inheritdoc cref="op_Implicit(double)"/>
     public static implicit operator ResourceValue(bool value) => new() { Value = value };
-    /// <summary>The member is set to <paramref name="name"/>: an enum member by its name or, since 0.2.0-dev.33.32, a reference
+    /// <summary>The member is set to <paramref name="name"/>: an enum member by its name or, since 0.2.0-dev.33.33, a reference
     /// by its GUID, a name or <c>"none"</c> (docs/kiln/modding/resource-patches.md, References).</summary>
     public static implicit operator ResourceValue(string name) => new() { Value = name ?? throw new ArgumentNullException(nameof(name)) };
 

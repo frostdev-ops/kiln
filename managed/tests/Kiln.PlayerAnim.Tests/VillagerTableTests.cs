@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // The villager graph's members of PlayerAnimStates (villager combat's contract): the table's appended functions, and an older table
-// (no villager functions) that answers Off, the zero hash and false. And any graph's graph_info and graph_enters (33.32).
+// (no villager functions) that answers Off, the zero hash and false. And any graph's graph_info and graph_enters (33.33).
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;

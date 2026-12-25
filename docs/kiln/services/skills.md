@@ -373,7 +373,7 @@ What the issue asked that this release does not do, and what each would take:
 - Nodes stay in a running world until it ends. A definition that goes away (mod unloaded) is left out of the next
   world, and the login guard refunds it there.
 - **A mod that replaces the whole tree** (an asset override of the `SkillTreeResource`): Kiln's nodes go into its tree (since
-  0.2.0-dev.33.32). When that tree is removed, reloaded or followed by another mod's while the game runs, they go into the
+  0.2.0-dev.33.33). When that tree is removed, reloaded or followed by another mod's while the game runs, they go into the
   one that is served then, at the next world load.
 
 ### Order and the caps

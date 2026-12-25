@@ -947,7 +947,7 @@ void an_order_out_of_reach_is_tried_once() {
 }  // namespace
 
 // A config a mod adds whose value is a reference: a target Kiln cannot confirm is written and said once, as for a config the
-// struct already has (refused before dev.33.32).
+// struct already has (refused before dev.33.33).
 void an_added_reference_is_written_and_said() {
     g_test_log.clear();
     apply_packs({with(A, {{path(FIFTH), "01010101-0101-0101-0101-010101010101"}})});  // apply_packs: applied, no error

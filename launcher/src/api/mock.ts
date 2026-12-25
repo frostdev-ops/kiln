@@ -543,7 +543,7 @@ const liveSaveFiles: Record<string, SaveSlot[]> = {};
 const liveSaveOwner: Record<string, SaveOwner> = {};
 const stashedSaveSets: Record<string, Record<string, { files: SaveSlot[]; updated: string }>> = {};
 const mockArchivesByGame: Record<string, { archive: SaveArchive; files: SaveSlot[] }[]> = {};
-/** `?oldSaves`: the game has moved six old worlds into `default/migrated`, and one of them was archived before 33.32.
+/** `?oldSaves`: the game has moved six old worlds into `default/migrated`, and one of them was archived before 33.33.
  *  `?oldSaves=taken`: the folder has another file of the archived one's name by now. */
 const OLD_SAVES = typeof location !== "undefined" ? new URLSearchParams(location.search).get("oldSaves") : null;
 const OLD_SAVES_SEED = OLD_SAVES !== null;

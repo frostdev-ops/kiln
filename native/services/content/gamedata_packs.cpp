@@ -972,7 +972,7 @@ uint32_t apply_value(KilnOwner owner, uint64_t seq, uint32_t section, const GEnt
         if (f.ref && resolve_beside_id(R, section, e, r, f, &id_path, &idf, &ia)) {
             // On a joined client the server's document says what an id is, as a number wherever it is not the game's (gd_export): one it
             // names stays, whatever the section, and one it does not name is the game's there (an older Kiln's server, where few ids
-            // followed). Only one that is never sent, or that followed before 0.2.0-dev.33.32 on every Kiln, is made here; the
+            // followed). Only one that is never sent, or that followed before 0.2.0-dev.33.33 on every Kiln, is made here; the
             // game's own comes back with the game's reference ({"mul": 1}).
             bool stays = false;
             if (!is_sync_seq(seq)) stays = named_id(owner, ia, seq, reset ? nullptr : &source);
@@ -2232,7 +2232,7 @@ uint32_t gd_export(gjson& doc, uint32_t kinds) {
         gjson& body = doc[item_ref ? "itemdata" : section_name(sec)][entry_key(sec, *e)];
         if (!body.contains("@name")) body["@name"] = e->name;
         if (item_ref) body["@refs"] = true;
-        // a target Kiln could not confirm: Kiln before 0.2.0-dev.33.32 refuses it, and with it the whole state. The server sends what
+        // a target Kiln could not confirm: Kiln before 0.2.0-dev.33.33 refuses it, and with it the whole state. The server sends what
         // is listed here apart, where such a client does not look (Kiln.Content UncheckedReferences.cs)
         const auto unchecked = [&](const std::string& path, const Field& f, const uint8_t* b) {
             if (f.ref && !g_unconfirmed.empty() && g_unconfirmed.count({f.type_name, guid_text(b)}))

@@ -180,7 +180,7 @@ pub struct BackupManifest {
     pub entries: Vec<BackupEntry>,
 }
 
-/// (0.2.0-dev.33.32) The folder the game moves the files of its old save format into once it has converted them (its
+/// (0.2.0-dev.33.33) The folder the game moves the files of its old save format into once it has converted them (its
 /// log's `[savedata2-migration]`), beside the new files. The game names it only to move files there, and its search for
 /// saves skips folders, in Steam's list every name with a `/` (read in the client's exe, 2026-12-24, docs/re/saves.md):
 /// what is in it is never loaded again.
@@ -465,7 +465,7 @@ pub(super) fn files_of(d: &SaveDir) -> Result<Vec<(String, PathBuf)>> {
 fn files_of_checked(d: &SaveDir, guarded: bool) -> Result<Vec<(String, PathBuf)>> {
     let mut out = Vec::new();
     walk(&d.path, "", d.recursive, guarded, &mut out)?;
-    // Of Steam's remote/ only the top folder is read (`backup/` holds the game's rolling copies) and (0.2.0-dev.33.32)
+    // Of Steam's remote/ only the top folder is read (`backup/` holds the game's rolling copies) and (0.2.0-dev.33.33)
     // its old copies: the game has Steam forget them, so no cloud and no other PC has them.
     if d.steam_id.is_some() && !d.recursive {
         for e in std::fs::read_dir(&d.path).into_iter().flatten().flatten() {

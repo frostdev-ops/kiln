@@ -144,7 +144,7 @@ fn every_backup_holds_the_old_copies_and_a_restore_brings_them_back() {
     assert_eq!(tree(&fx.local), before);
 }
 
-/// The first old world as a launcher before 0.2.0-dev.33.32 archived and freed it, listed as a world slot: all four of
+/// The first old world as a launcher before 0.2.0-dev.33.33 archived and freed it, listed as a world slot: all four of
 /// its files.
 const ARCHIVED: &[(&str, &str)] = &[
     ("default/migrated/3ad85aea", "old world one"),
@@ -297,7 +297,7 @@ fn a_profile_switch_leaves_the_old_copies_where_they_are() {
 }
 
 /// Two profiles whose worlds the game converted apart: both have old copies of the same names. A launcher before
-/// 0.2.0-dev.33.32 kept each one's in its own set (they went out of the game folder with the other profile's worlds).
+/// 0.2.0-dev.33.33 kept each one's in its own set (they went out of the game folder with the other profile's worlds).
 #[test]
 fn switching_there_and_back_keeps_every_version_of_an_old_copy() {
     let fx = fixture("versions");

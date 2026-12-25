@@ -474,7 +474,7 @@ another machine or over the internet.
 - New items and recipes of mods with `"clients": "kiln"` (and placeholders) travel as `@definitions`; the client
   defines them as the "server sync" owner and sets them aside on leave (kiln.content A5). Their names and texts travel
   with the definitions; PNG icons do not (the mod must be on the client for those).
-- References the server wrote without finding their target ([gamedata.md](services/gamedata.md), since 0.2.0-dev.33.32) travel
+- References the server wrote without finding their target ([gamedata.md](services/gamedata.md), since 0.2.0-dev.33.33) travel
   apart, as `@unchecked` (section, entry, path, value). The client puts them back in their place and checks each against its own
   game: one it cannot confirm either keeps the client's own value, with one warning, and the rest of the state applies. A
   client with an older Kiln does not read `@unchecked`: it keeps its own value there and takes the rest, the ids beside

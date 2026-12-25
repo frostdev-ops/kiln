@@ -237,11 +237,11 @@ assets, never their bytes (they stay in the mods' files and in the blob catalog)
   load order. Among old mods nothing changes (the last registration, as before the Gate): old mods keep their bytes. A layer
   takes its mod's generation when it is registered: the mod's owner's as the Gate composes it (Kiln.Host's order,
   `declare_generation`; a hosted loader's package is 0); an assets.json entry its mod folder's `kiln.mod.json` (or
-  `native.json`); a Kiln service's layer for a mod (kiln.vfx's built VFX, and since 0.2.0-dev.33.32 its reskins of game
+  `native.json`); a Kiln service's layer for a mod (kiln.vfx's built VFX, and since 0.2.0-dev.33.33 its reskins of game
   materials) that mod's; Kiln's own layers are 0, except the composed ones below.
   The content catalog's served registration and the report's winner follow the same rule, and the conflict line says when a
   new-SDK layer sits above old-SDK ones.
-- **What Kiln composes into a resource** (since 0.2.0-dev.33.32). A Kiln service that reads the served copy, changes it and
+- **What Kiln composes into a resource** (since 0.2.0-dev.33.33). A Kiln service that reads the served copy, changes it and
   puts it back (kiln.content's resource patches, restart registry fields and villager bodies, the quest pack, kiln.skills'
   tree, kiln.worldtables, kiln.surfaces) takes the generation of the copy it read and is served right above it, so a mod's
   whole copy does not hide those changes, whatever that mod's generation (before, a mod built for the Gate did). Composed
@@ -673,7 +673,7 @@ timeout.
   `Assets.Register` throw `ArgumentException`. Add states in `assets/player-states.json` instead
   ([playeranim.md](playeranim.md)). `KILN_ASSET_PUT_PIN` is for native services only; kiln.playeranim is its one caller.
 - **The villagers' graph** (`402df515-5965-4b01-a17b-17d482a91af4`) is not reserved: a mod may serve its own copy of it.
-  Since 0.2.0-dev.33.32 kiln.playeranim makes its merge from the served bytes and pins it. The pin is taken over the mod's
+  Since 0.2.0-dev.33.33 kiln.playeranim makes its merge from the served bytes and pins it. The pin is taken over the mod's
   copy because it was made from the copy served at that moment (a pin made from anything else is refused as before); the mod's
   registration stays beneath it, and Registry Conflicts does not call the two rivals. The pin is there only in a start where
   a mod uses villager combat or villager states. In such a start the graph is settled before play, so a mod brings its own

@@ -88,7 +88,7 @@ never creates an extra grave just for it. `PlayerStorageDeathEvent` reports the 
 
 Rejected items, overflow and records with missing item definitions wait parked. Invalid records go to quarantine.
 Each key has one parked bag (64 records). When live records join a held bag, held records and their reason take
-priority. Joining records get free slot numbers. Since 0.2.0-dev.33.32 a join moves held records without room to a
+priority. Joining records get free slot numbers. Since 0.2.0-dev.33.33 a join moves held records without room to a
 further key such as `mod:bag.held2`, which a list of the player's storages shows as unregistered. Kiln preserves other
 excess records in quarantine as `parked storage full`, not deleted. See the [persistence limits](../services/player-storage.md#saving-travel-removal-and-trust).
 `PlayerStorageParkedEvent` and `PlayerStorageStatus` explain the outcome. Parking does not authorize

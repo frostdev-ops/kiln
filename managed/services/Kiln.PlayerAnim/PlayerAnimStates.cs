@@ -38,7 +38,7 @@ public sealed record PlayerAnimState(string Name, string Clip, string Like)
     /// of the player's melee machines (unarmed, sword and shield, greatsword, hammer, dual daggers) or like
     /// <c>Block_FullBody</c>, and a pose like <c>Parry_FullBody</c> goes beside their hit state.
     /// <see cref="PlayerAnimStateInfo.VillagerStatus"/> says what became of it. The code form of <c>"villagers": true</c>.
-    /// Since 0.2.0-dev.33.32.</summary>
+    /// Since 0.2.0-dev.33.33.</summary>
     public bool Villagers { get; init; }
 }
 
@@ -111,20 +111,20 @@ public sealed record PlayerAnimStateInfo(string Mod, string Name, Guid Guid, uin
     public bool Sync { get; init; }
 
     /// <summary>The mod asked for the state in the villagers' graph too (<see cref="PlayerAnimState.Villagers"/>,
-    /// <see cref="PlayerAnimPose.Villagers"/>, or <c>"villagers"</c> in the file). Since 0.2.0-dev.33.32.</summary>
+    /// <see cref="PlayerAnimPose.Villagers"/>, or <c>"villagers"</c> in the file). Since 0.2.0-dev.33.33.</summary>
     public bool Villagers { get; init; }
 
     /// <summary>What became of it in the villagers' graph, beside <see cref="Status"/> for the player's; null when the mod
-    /// did not ask for it there. Since 0.2.0-dev.33.32.</summary>
+    /// did not ask for it there. Since 0.2.0-dev.33.33.</summary>
     public PlayerAnimStateStatus? VillagerStatus { get; init; }
 
     /// <summary>Why it is not in the villagers' graph; empty when it is, or when it was not asked for. Since
-    /// 0.2.0-dev.33.32.</summary>
+    /// 0.2.0-dev.33.33.</summary>
     public string VillagerReason { get; init; } = "";
 }
 
 /// <summary>Whose animation graph a graph resource is, as this side serves it (<see cref="AnimationGraphInfo.Source"/>).
-/// Since 0.2.0-dev.33.32.</summary>
+/// Since 0.2.0-dev.33.33.</summary>
 public enum AnimationGraphSource
 {
     /// <summary>The game's own graph.</summary>
@@ -137,7 +137,7 @@ public enum AnimationGraphSource
 
 /// <summary>An animation graph as this side serves it: which one, whose, its hash, and what it can be asked to play.
 /// <see cref="PlayerAnimStates.AnimationGraph"/> gives one for a graph's GUID, <c>Villager.AnimationGraph</c> for a
-/// villager. Since 0.2.0-dev.33.32.</summary>
+/// villager. Since 0.2.0-dev.33.33.</summary>
 /// <param name="Graph">The graph resource's GUID.</param>
 /// <param name="Source">Whose it is.</param>
 /// <param name="Mod">For <see cref="AnimationGraphSource.Mod"/>, the mod whose graph it is; for
@@ -256,7 +256,7 @@ public static unsafe partial class PlayerAnimStates
 
     internal static bool IsHash(string h) => h.Length == 16 && h.All(Uri.IsHexDigit);
 
-    // ---- the villager graph (since 0.2.0-dev.31.33; public since 0.2.0-dev.33.32; docs/kiln/services/playeranim.md) ----
+    // ---- the villager graph (since 0.2.0-dev.31.33; public since 0.2.0-dev.33.33; docs/kiln/services/playeranim.md) ----
 
     /// <summary>The capability of the villager graph's merge.</summary>
     internal const string VillagerCapability = "anim.villager_states";
@@ -265,7 +265,7 @@ public static unsafe partial class PlayerAnimStates
     /// side: <see cref="PlayerAnimGraphState.Merged"/> when it serves a graph with the player's combat machines or mods'
     /// villager states, <see cref="PlayerAnimGraphState.Untouched"/> when there was nothing to add in this start,
     /// <see cref="PlayerAnimGraphState.Off"/> when the merge cannot be proven, without the service or on an older one. For the
-    /// graph one villager really uses, see <c>Villager.AnimationGraph</c>. Since 0.2.0-dev.33.32. Any thread.</summary>
+    /// graph one villager really uses, see <c>Villager.AnimationGraph</c>. Since 0.2.0-dev.33.33. Any thread.</summary>
     [AnyThread]
     public static PlayerAnimGraphState VillagerGraph
     {
@@ -279,7 +279,7 @@ public static unsafe partial class PlayerAnimStates
     }
 
     /// <summary>Which villager graph Kiln serves on this side (as <see cref="GraphHash"/>): all zero when it is not Kiln's
-    /// merge. Server and client must have the same. Since 0.2.0-dev.33.32. Any thread.</summary>
+    /// merge. Server and client must have the same. Since 0.2.0-dev.33.33. Any thread.</summary>
     [AnyThread]
     public static string VillagerGraphHash
     {
@@ -294,7 +294,7 @@ public static unsafe partial class PlayerAnimStates
 
     /// <summary>Whether Kiln's merged villager graph enters a state on <paramref name="stateId"/> (<see cref="IdOf"/> of the
     /// state GUID a sequence names). False when Kiln serves no merge of it; <see cref="AnimationGraphInfo.Enters"/> asks a
-    /// graph itself, whoever's it is. Since 0.2.0-dev.33.32. Any thread.</summary>
+    /// graph itself, whoever's it is. Since 0.2.0-dev.33.33. Any thread.</summary>
     [AnyThread]
     public static bool VillagerEnters(uint stateId)
     {
@@ -302,14 +302,14 @@ public static unsafe partial class PlayerAnimStates
         return t != null && PlayerAnimNative.HasVillager(t) && t->VillagerEnters(stateId) == 1;
     }
 
-    // ---- any animation graph (since 0.2.0-dev.33.32) ----
+    // ---- any animation graph (since 0.2.0-dev.33.33) ----
 
     internal static readonly Guid PlayerGraphId = new("21319e83-5087-4fff-8795-22997843649e");
     internal static readonly Guid VillagerGraphId = new("402df515-5965-4b01-a17b-17d482a91af4");
 
     /// <summary>The animation graph resource <paramref name="graph"/> as this side serves it: whose it is, its hash, and
     /// whether it enters a state. Null: there is no such graph, it cannot be asked yet (the game's resources are not up), or
-    /// the service is missing or older. Since 0.2.0-dev.33.32. Any thread.</summary>
+    /// the service is missing or older. Since 0.2.0-dev.33.33. Any thread.</summary>
     /// <param name="graph">The graph resource's GUID.</param>
     [AnyThread]
     public static AnimationGraphInfo? AnimationGraph(Guid graph)

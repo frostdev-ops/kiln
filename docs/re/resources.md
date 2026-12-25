@@ -70,7 +70,7 @@ not resolve fails to load (models.md) **[dis]**; an unknown sound starts nothing
 is a log line ("Could not lock template resource") and no entity (server `0x627920` / `0x627ace`, client `0x98ecce`) **[dis]**;
 an unknown item in a drop table is skipped (content.md). A voxel model of the other
 kind (terrain / shape) is read one byte a cell either way by the client's preview (`0x52350`) **[dis]**. Other reference fields were not traced. kiln.content's boot resource
-patches (`set` on a reference) and data rules (both since 0.2.0-dev.33.32) rest on this: they warn and write.
+patches (`set` on a reference) and data rules (both since 0.2.0-dev.33.33) rest on this: they warn and write.
 (Client build 189a2b13: UiTextureGet `0xa55590`, the unknown key at `0xa558d8` **[dis]**.)
 
 **The id beside a reference.** Many structs hold a reference and, next to it, a u32 that is the FNV-1a 32 of its 16 GUID

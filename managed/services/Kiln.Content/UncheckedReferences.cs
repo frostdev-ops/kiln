@@ -2,7 +2,7 @@
 using System.Text.Json.Nodes;
 namespace Kiln;
 
-/// <summary>The references in a server's content state whose target Kiln could not confirm (a rule writes them since 0.2.0-dev.33.32, docs/kiln/services/gamedata.md).
+/// <summary>The references in a server's content state whose target Kiln could not confirm (a rule writes them since 0.2.0-dev.33.33, docs/kiln/services/gamedata.md).
 /// A client with an older Kiln refuses such a reference, and one refused value fails the whole state there. So they travel apart, under a key no Kiln reads as
 /// content: an older client keeps its own value there and takes the rest, this one puts them back in their place first.</summary>
 internal static class UncheckedReferences

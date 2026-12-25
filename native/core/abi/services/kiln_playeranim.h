@@ -82,7 +82,7 @@ typedef struct KilnPaState {
     /* Since 0.2.0-dev.33.31. A caller built before it gives the smaller size and gets what that holds. */
     uint32_t sync;     /* 1: a pose that begins as far through its clip as the pose before it (its "sync") */
     uint32_t reserved; /* 0 */
-    /* Since 0.2.0-dev.33.32. */
+    /* Since 0.2.0-dev.33.33. */
     uint32_t villagers;       /* 1: the mod asks for this state in the villagers' graph too (its "villagers") */
     uint32_t villager_status; /* KILN_PA_LIVE ... of it in the villagers' graph; read it only when villagers is 1 */
     KilnStr villager_reason;  /* why it is not in the villagers' graph; empty when it is, or when villagers is 0 */
@@ -226,7 +226,7 @@ typedef struct KilnPlayerAnimApi {
      * KILN_ERR_UNAVAILABLE when it cannot be read. */
     KilnResult(KILN_CALL* clock)(int64_t* now);
 
-    /* ---- any animation graph (appended in 0.2.0-dev.33.32; check header.size before calling) ---- */
+    /* ---- any animation graph (appended in 0.2.0-dev.33.33; check header.size before calling) ---- */
     /* Any thread. guid: an animation graph resource (game byte order), such as the one a creature's template names.
      * KILN_ERR_NOT_FOUND: there is no such graph; KILN_ERR_UNAVAILABLE: it cannot be asked yet (the game's resource
      * service isn't up). */

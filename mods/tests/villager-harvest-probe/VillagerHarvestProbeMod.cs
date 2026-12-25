@@ -3,7 +3,7 @@
 // tools' harvest swings, Abilities.HarvestSequenceOf of the T1 and T7 axe and pickaxe, and (a control) the tool combat chain that
 // already animates. While each plays, every tick, his ServerAnimationGraphInput is read: the state id the game asks his graph for
 // (animationStateId) and the WantsToMove bool the pickaxe's MineOre pose selects on. Each id seen is checked against the served
-// villager graph (PlayerAnimStates.VillagerEnters, by reflection: internal before 33.32), with his actor state bits Grounded, Mining and
+// villager graph (PlayerAnimStates.VillagerEnters, by reflection: internal before 33.33), with his actor state bits Grounded, Mining and
 // InRangeCombat (Actor.currentState; the chop requires Grounded, MineOre needs Mining and not InRangeCombat). Then three diagnostics:
 // Mine_Chop_Tree_Interaction3 (no trigger requirement, the same states as the chop), the chop with Grounded written on him, and
 // the pickaxe swing with Mining written on him (does the game's Mining -> MineOre run for a villager).

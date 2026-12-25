@@ -88,7 +88,7 @@ enum: Here, Aim
 - `static implicit operator ResourceValue(double value) -> ResourceValue` — The member is set to `value`.
 - `static implicit operator ResourceValue(int value) -> ResourceValue` — The member is set to `value`.
 - `static implicit operator ResourceValue(long value) -> ResourceValue` — The member is set to `value`.
-- `static implicit operator ResourceValue(string name) -> ResourceValue` — The member is set to `name`: an enum member by its name or, since 0.2.0-dev.33.32, a reference by its GUID, a name...
+- `static implicit operator ResourceValue(string name) -> ResourceValue` — The member is set to `name`: an enum member by its name or, since 0.2.0-dev.33.33, a reference by its GUID, a name...
 - `LowerOnly { get; init; } -> bool` — The result is never above the game's value.
 - `Max { get; init; } -> double?` — The result is at most this.
 - `Min { get; init; } -> double?` — The result is at least this.

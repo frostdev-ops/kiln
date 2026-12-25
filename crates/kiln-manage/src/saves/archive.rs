@@ -124,7 +124,7 @@ pub struct SaveArchive {
     pub files: u32,
     pub bytes: u64,
     pub manifest_sha256: String,
-    /// (0.2.0-dev.33.32) The files came out of a `migrated` folder ([`super::OLD_COPIES_FOLDER`]): a save of the game's
+    /// (0.2.0-dev.33.33) The files came out of a `migrated` folder ([`super::OLD_COPIES_FOLDER`]): a save of the game's
     /// old format, which goes back there and nowhere else. Worked out from `source_subdir` when listed, never written.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub from_old_copies: bool,
@@ -623,7 +623,7 @@ pub fn list_slots(install: &GameInstall) -> Result<Vec<LogicalSaveSlot>> {
     list_slots_in(install, &super::save_dirs(install)?)
 }
 
-/// (0.2.0-dev.33.32) A `migrated` folder that holds saves of the old format, and how many worlds and characters.
+/// (0.2.0-dev.33.33) A `migrated` folder that holds saves of the old format, and how many worlds and characters.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OldSaveCopies {

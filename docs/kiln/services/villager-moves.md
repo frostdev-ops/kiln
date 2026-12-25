@@ -11,7 +11,7 @@ graph, and the move sets (one arsenal per fight style) Kiln owns. The body and t
 | Reference | `tools/animcook/anicook/villagergraph.py` (tests `tools/animcook/tests/test_villagergraph.py`) |
 | Native | `native/services/playeranim/villager.cpp` (portable, the same bytes as the Python: `tests/run.sh`), wired in `playeranim.cpp` |
 | C table | `kiln.playeranim` v1, appended: `villager_state`, `villager_graph_hash`, `villager_enters` (`kiln_playeranim.h`) |
-| Managed | `PlayerAnimStates.VillagerGraph`, `VillagerGraphHash`, `VillagerEnters`, `AnimationGraph` (Kiln.PlayerAnim; public since 0.2.0-dev.33.32); `Villager.AnimationGraph`; `VillagerMoves` (Kiln.Creatures, internal) |
+| Managed | `PlayerAnimStates.VillagerGraph`, `VillagerGraphHash`, `VillagerEnters`, `AnimationGraph` (Kiln.PlayerAnim; public since 0.2.0-dev.33.33); `Villager.AnimationGraph`; `VillagerMoves` (Kiln.Creatures, internal) |
 | Join | `VillagerGraphGate` (Kiln.Network): a client must serve the server's villager graph |
 | Capability | `anim.villager_states` |
 | Tests | `native/services/playeranim/tests/test_villager.cpp`, `test_service.cpp`; `managed/tests/Kiln.PlayerAnim.Tests/VillagerTableTests.cs`, `Kiln.Blocks.Tests/VillagerMovesTests.cs`, `Kiln.Network.Tests/VillagerGraphGateTests.cs` |
@@ -65,7 +65,7 @@ skeleton, an id of the copies the villager graph already uses, an entry id the v
 that fails its checks, or kiln.assets refusing the put: no merged graph, the served one stays as it is,
 `anim.villager_states` is unavailable with the reason, and villager combat refuses every style.
 
-**A mod's own villager graph** (since 0.2.0-dev.33.32). When a mod serves its own copy of `402df515`, the merge is made
+**A mod's own villager graph** (since 0.2.0-dev.33.33). When a mod serves its own copy of `402df515`, the merge is made
 into that copy: it is read as served, merged where all the checks above hold for it, and pinned right above the mod's copy
 (taken because it was made from the copy served then, [assets.md](assets.md#limits)). kiln.log names the mod once. Where the merge does not fit the copy, the
 mod's graph is served and the reason says which mod and why. `Main/Walk` and `Main/Run` are what a copy most easily loses: with
@@ -89,7 +89,7 @@ playeranim: villager graph: a copy with Kiln's moves in it (63 entry ids), 98464
 playeranim: villager graph: off: mod <id> replaces the villagers' graph (402df515) and Kiln's moves don't fit it: <reason>: mod <id>'s graph is served as it is, villagers fight with no moves of their own
 ```
 
-**Mods' states for villagers** (since 0.2.0-dev.33.32). A state with `"villagers": true` in `player-states.json` (or
+**Mods' states for villagers** (since 0.2.0-dev.33.33). A state with `"villagers": true` in `player-states.json` (or
 `Villagers = true` in `PlayerAnimStates.Define` and `DefinePlayerPose`) is merged into the graph above, after the combat merge and
 with the player merge's own rules (`playergraph.py`, `merge.cpp`), judged on this graph: a neighbour is a state of the five
 attack machines or `Block_FullBody` (`SM_Main/...` names the combat machine), and a pose like `Parry_FullBody` goes beside the

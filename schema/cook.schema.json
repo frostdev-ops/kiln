@@ -433,7 +433,7 @@
         {
           "if": { "properties": { "op": { "const": "graph" } }, "required": ["op"] },
           "then": {
-            "description": "States, blends and layers -> <out>/graph_<name>.bin (AnimationGraphResource2_0) and <name>.graph.json. More than 34 states nest by themselves. Or, since 0.2.0-dev.33.32, \"from\" and \"add\": one of the game's graphs with states of yours added.",
+            "description": "States, blends and layers -> <out>/graph_<name>.bin (AnimationGraphResource2_0) and <name>.graph.json. More than 34 states nest by themselves. Or, since 0.2.0-dev.33.33, \"from\" and \"add\": one of the game's graphs with states of yours added.",
             "required": ["name", "skeleton"],
             "anyOf": [ { "required": ["states"] }, { "required": ["raw"] }, { "required": ["from", "add"] } ],
             "dependentRequired": { "from": ["add"], "add": ["from"] },
@@ -447,11 +447,11 @@
               "slots": { "type": "object", "description": "keen::AttachmentSlot name -> joint.", "additionalProperties": { "type": "string" } },
               "entry": { "type": "string", "description": "The first state. Default: the engine's Idle, else the first." },
               "raw": { "$ref": "#/$defs/path", "description": "A graph as tools/kfc decodes it, for what states cannot say." },
-              "from": { "type": "string", "pattern": "^@", "description": "An input of the recipe: one of the game's animation graphs (AnimationGraphResource2_0), read from the game that cooks. Everything of the graph is kept; \"add\" puts your states beside its own. Not with states, layers, entry, slots, raw, flightRoles or feet. Since 0.2.0-dev.33.32." },
+              "from": { "type": "string", "pattern": "^@", "description": "An input of the recipe: one of the game's animation graphs (AnimationGraphResource2_0), read from the game that cooks. Everything of the graph is kept; \"add\" puts your states beside its own. Not with states, layers, entry, slots, raw, flightRoles or feet. Since 0.2.0-dev.33.33." },
               "add": {
                 "type": "object",
                 "minProperties": 1,
-                "description": "With \"from\": new state name -> the clip it plays and the state of the graph it is like. Since 0.2.0-dev.33.32.",
+                "description": "With \"from\": new state name -> the clip it plays and the state of the graph it is like. Since 0.2.0-dev.33.33.",
                 "additionalProperties": {
                   "type": "object",
                   "required": ["like", "clip"],

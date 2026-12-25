@@ -89,7 +89,7 @@ inline uint32_t value(const uint8_t ref[16], const uint8_t was[16], uint32_t id)
     if (std::all_of(ref, ref + 16, [](uint8_t b) { return !b; })) return id == fnv1a(was, 16) ? 0 : id;
     return fnv1a(ref, 16);
 }
-// Whether the id at `path` followed its reference before 0.2.0-dev.33.32 too (with programId, which no rule names, and a logic
+// Whether the id at `path` followed its reference before 0.2.0-dev.33.33 too (with programId, which no rule names, and a logic
 // graph's typeId).
 inline bool followed_before(const std::string& path) {
     const std::string last = folded(last_member(path));

@@ -1289,7 +1289,7 @@ void test_logic_entity_type_clone() {
               read_field(*e, "LogicGraphNodeComponent.typeId.id", &tid) && tid == 0x176ac5deu,
               "reset_path on LogicGraphNodeComponent.type drops both type and followed typeId.id");
 
-        // A GUID the game does not list is written with a warning (dev.33.32; refused before), and typeId.id follows it
+        // A GUID the game does not list is written with a warning (dev.33.33; refused before), and typeId.id follows it
         errs.clear();
         apply_value(11, 3, KILN_GD_TEMPLATES, *e, "LogicGraphNodeComponent.type", kUnknownLogicGuid, "bad logic", &errs);
         after_changes();

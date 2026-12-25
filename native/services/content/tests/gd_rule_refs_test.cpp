@@ -655,7 +655,7 @@ void the_sync_sends_both() {
     check(body.value("itemRef", std::string()) == G_NEW && body.value("item", 0u) == idof(G_NEW), "the content sync sends both: " + doc.dump());
     check(!doc.contains("@unchecked"), "nothing unchecked: " + doc.dump());
     clean();
-    // what a client before 33.32 would refuse is listed, for the server to send it apart (UncheckedReferences.cs)
+    // what a client before 33.33 would refuse is listed, for the server to send it apart (UncheckedReferences.cs)
     apply_packs({A({{"itemRef", G_NEW}, {"model", NOWHERE}, {"workshop", W_NEW}, {"icon", I_NEW}})});
     doc = sent();
     const gjson b2 = doc.value("templates", gjson::object()).value("Row_A", gjson::object());
@@ -729,7 +729,7 @@ void a_joined_client() {
 }
 
 // The game never animates a creature whose graph is not there (docs/re/models.md). A graph a mod cooks on this machine can be missing (the
-// cook failed), so the rule is refused and the game's graph stays, as before 0.2.0-dev.33.32.
+// cook failed), so the rule is refused and the game's graph stays, as before 0.2.0-dev.33.33.
 void a_graph_nothing_has() {
     apply_packs({A({{"animationGraph", GR_NEW}})});
     no_errors("a graph a mod serves");

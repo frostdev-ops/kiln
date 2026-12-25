@@ -49,7 +49,7 @@ public sealed record PlayerAnimPose(string Name)
     /// <summary>The pose is for the villagers too (<see cref="PlayerAnimState.Villagers"/>): Kiln adds it to the villagers'
     /// graph beside <c>Hit_FullBody</c>, which stands there for the player's <c>Parry_FullBody</c>. A villager plays it with
     /// a sequence: <see cref="ActorAnimations.DefineSequence"/> with the pose's GUID, then
-    /// <see cref="ActorAnimations.Play"/>. The code form of <c>"villagers": true</c>. Since 0.2.0-dev.33.32.</summary>
+    /// <see cref="ActorAnimations.Play"/>. The code form of <c>"villagers": true</c>. Since 0.2.0-dev.33.33.</summary>
     public bool Villagers { get; init; }
 
     internal bool Clocked => Timed || !Loop;

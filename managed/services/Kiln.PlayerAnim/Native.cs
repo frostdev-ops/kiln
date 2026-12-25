@@ -34,7 +34,7 @@ internal static unsafe class PlayerAnimNative
         public fixed byte Guid[16];  // game byte order (= Guid.ToByteArray())
         public NativeStr Mod, Name, Like, Machine, Reason;
         public uint Sync, Reserved;  // since 0.2.0-dev.33.31; an older native side leaves them 0
-        public uint Villagers, VillagerStatus;  // since 0.2.0-dev.33.32
+        public uint Villagers, VillagerStatus;  // since 0.2.0-dev.33.33
         public NativeStr VillagerReason;
     }
 
@@ -110,7 +110,7 @@ internal static unsafe class PlayerAnimNative
         public delegate* unmanaged[Cdecl]<NativeStr, NativeStr, PoseInfo*, int> PoseInfo;
         public delegate* unmanaged[Cdecl]<Target*, Ticket*, Number*, uint, int> PoseNumbers;
         public delegate* unmanaged[Cdecl]<long*, int> Clock;
-        // appended in 0.2.0-dev.33.32, any animation graph: an older table stops before these (HasGraphs)
+        // appended in 0.2.0-dev.33.33, any animation graph: an older table stops before these (HasGraphs)
         public delegate* unmanaged[Cdecl]<byte*, GraphInfo*, int> GraphInfo;
         public delegate* unmanaged[Cdecl]<byte*, uint, uint*, int> GraphEnters;
     }
@@ -139,7 +139,7 @@ internal static unsafe class PlayerAnimNative
     public static bool HasPoses(Table* t) => t != null && t->Header.Size >= FirstSize + 13 * (uint)sizeof(nint) &&
         t->PoseInfo != null && t->PoseNumbers != null && t->Clock != null;
 
-    /// <summary>Whether the table has graph_info and graph_enters (0.2.0-dev.33.32).</summary>
+    /// <summary>Whether the table has graph_info and graph_enters (0.2.0-dev.33.33).</summary>
     public static bool HasGraphs(Table* t) => t != null && t->Header.Size >= FirstSize + 15 * (uint)sizeof(nint) &&
         t->GraphInfo != null && t->GraphEnters != null;
 }

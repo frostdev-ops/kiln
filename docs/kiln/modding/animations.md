@@ -826,7 +826,7 @@ public static class Shivers
 
 ## One of the game's graphs with states of your own
 
-Since 0.2.0-dev.33.32. For a creature or villager that should keep everything its graph does and get a few states more,
+Since 0.2.0-dev.33.33. For a creature or villager that should keep everything its graph does and get a few states more,
 a `graph` step names one of the game's graphs (`from`) and lists the new states (`add`) in place of `states`. Every
 player's computer and the dedicated server cook the new graph from their own game's graph: your mod ships its clips and
 nothing of the game. The game's graph itself stays as it is, so only the templates you point at the new one use it.
@@ -900,7 +900,7 @@ For a sequence with hits and sounds, copy one of the creature's own in the data 
 The mod's manifest:
 
 ```json
-{ "side": "both", "clients": "mod", "boot": true, "dependencies": { "kiln": ">=0.2.0-dev.33.32" } }
+{ "side": "both", "clients": "mod", "boot": true, "dependencies": { "kiln": ">=0.2.0-dev.33.33" } }
 ```
 
 `boot` is for `DefineSequence`. Every player needs the mod, because their own computer cooks the graph. An older Kiln
@@ -1023,7 +1023,7 @@ and guard are states of its own, with their clips written by a script):
 | `timed` | a pose only: `true` places the clip by the server's clock, so every screen shows the same place of it. Always so with `"loop": false`. Since 0.2.0-dev.33.28 |
 | `sync` | a pose only: `true` takes over the place in the stride. While two poses are faded neither moves on, so it has no fade unless you give it a `blendIn` ([a pose that keeps the step](../services/playeranim.md#a-pose-that-keeps-the-step)). Not with `timed` or `"loop": false`. Since 0.2.0-dev.33.31 |
 | `speed` | how fast the clip plays, above 0. Default: the neighbour's, which is 1 in every state of the game |
-| `villagers` | `true`: the state goes into the villagers' graph as well ([for villagers too](#for-villagers-too)). Since 0.2.0-dev.33.32 |
+| `villagers` | `true`: the state goes into the villagers' graph as well ([for villagers too](#for-villagers-too)). Since 0.2.0-dev.33.33 |
 
 Strict JSON: no comments, no trailing commas, no key twice, no key outside the table. The mod's id comes from its
 `kiln.mod.json`; the file has none. Schema: `schema/player-states.schema.json`.
@@ -1083,7 +1083,7 @@ refused, and another name fixes it.
 
 ### For villagers too
 
-Since 0.2.0-dev.33.32. The game's villagers on the player's skeleton use one graph of their own, not the player's. With
+Since 0.2.0-dev.33.33. The game's villagers on the player's skeleton use one graph of their own, not the player's. With
 `"villagers": true` (in code, `Villagers = true` in `Define` or `DefinePlayerPose`) Kiln adds your state to that graph too, on
 every machine that has your mod, over its own merge of the player's melee moves into it
 ([villager-moves.md](../services/villager-moves.md)). That merge runs when one state asks for it, also in a start without a
@@ -1279,7 +1279,7 @@ A copied client folder also holds the models; a server skips them by their type.
 - `FindGameStates(name)`: the game's states of that name, with their machine, kind and the ids that enter them;
 - `GuidOf(mod, name)`: a state's GUID, by the rule alone;
 - `Graph` and `GraphHash`: which graph this side serves; `VillagerGraph`, `VillagerGraphHash` and `VillagerEnters(id)`, the
-  same for the villagers' graph, and `AnimationGraph(guid)` for any graph resource (since 0.2.0-dev.33.32);
+  same for the villagers' graph, and `AnimationGraph(guid)` for any graph resource (since 0.2.0-dev.33.33);
 - the capability is `anim.player_states`: `Capabilities.Is("anim.player_states")` says whether player states work on
   this game build, `Capabilities.Why` says why not, and a mod that cannot do without them can name it under `features` in
   its `kiln.mod.json` (it is then not loaded where they are off, with the reason in kiln.log);

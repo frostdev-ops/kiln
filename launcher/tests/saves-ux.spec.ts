@@ -271,7 +271,7 @@ test("Very long profile names truncate cleanly without horizontal overflow at 10
   await checkNoOverflow("isolated@1024x768");
 });
 
-// 0.2.0-dev.33.32: the old-format files the game moved into a `migrated` folder are no slots. The page says they are
+// 0.2.0-dev.33.33: the old-format files the game moved into a `migrated` folder are no slots. The page says they are
 // there in one line, and an archive an earlier launcher made from one goes back into that folder, into no slot.
 test("old copies in a migrated folder are one line with their folder, and an archived one goes back there", async ({ page }) => {
   const folder = "C:/Users/player/Saved Games/keen games/Enshrouded/default/migrated";

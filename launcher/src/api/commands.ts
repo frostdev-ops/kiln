@@ -1585,11 +1585,11 @@ export interface SaveArchive {
   files: number;
   bytes: number;
   manifestSha256: string;
-  /** (0.2.0-dev.33.32) The files came out of a `migrated` folder (old copies the game doesn't load): they go back
+  /** (0.2.0-dev.33.33) The files came out of a `migrated` folder (old copies the game doesn't load): they go back
    *  there and into no save slot. */
   fromOldCopies?: boolean;
 }
-/** (0.2.0-dev.33.32) A `migrated` folder with saves of the old format, and how many worlds and characters it holds. */
+/** (0.2.0-dev.33.33) A `migrated` folder with saves of the old format, and how many worlds and characters it holds. */
 export interface OldSaveCopies {
   folder: string;
   count: number;

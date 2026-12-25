@@ -95,7 +95,7 @@ public sealed partial class Villager
     public WorldPosition? Position => World.Position(Entity);
     /// <summary>The animation graph this villager uses (the one its template names, which a data rule can change), as this
     /// server serves it: whose it is, its hash, and whether it enters a state (<see cref="AnimationGraphInfo.Enters"/>). Null:
-    /// it is gone, it has none, or this cannot be told here. Since 0.2.0-dev.33.32.</summary>
+    /// it is gone, it has none, or this cannot be told here. Since 0.2.0-dev.33.33.</summary>
     [ServerOnly, TickThreadOnly]
     public AnimationGraphInfo? AnimationGraph => VillagerMoves.GraphOfVillager(Entity);
     /// <summary>A <see cref="Follow"/> is running for it (false for a <see cref="Stay"/>).</summary>
