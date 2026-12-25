@@ -107,6 +107,7 @@ pub mod kiln_skills_canvas;
 pub mod kiln_skills_client;
 pub mod kiln_spawn;
 pub mod kiln_special_ability;
+pub mod kiln_start_guard;
 pub mod kiln_station_menus;
 pub mod kiln_stations;
 pub mod kiln_stations_client;

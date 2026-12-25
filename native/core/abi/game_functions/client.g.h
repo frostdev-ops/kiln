@@ -43,6 +43,21 @@ inline CallResult<void> invoke_for_test(uintptr_t kiln_caller_ = 0) noexcept {
     return invoke_for_test(bound(), kiln_caller_);
 }
 
+// Client Input Writer: Camera View: the call client.inputWriter makes to camera.transform at one place. A wrapper has
+// camera.transform's signature.
+struct call_cameraView {
+    static constexpr const char* kName = "client.inputWriter#cameraView";
+    static constexpr const char* kDisplayName = "Client Input Writer: Camera View";
+    static constexpr const char* kCallee = "camera.transform";
+
+    static KilnResult wrap(KilnOwner owner, const KilnHookOrder* order, void* fn, void** original, KilnHandle* out,
+                           const KilnGateFunctionsApi* api = bound()) noexcept {
+        if (!api || api->header.size < offsetof(KilnGateFunctionsApi, wrap_call) + sizeof(api->wrap_call) || !api->wrap_call)
+            return KILN_ERR_UNAVAILABLE;
+        return api->wrap_call(owner, KilnStr{kName, 29u}, order, fn, original, out);
+    }
+};
+
 struct tap_inputObserved {
     static constexpr const char* kName = "inputObserved";
     static constexpr uint32_t kTapIndex = 0u;
@@ -384,6 +399,213 @@ struct tap_cursorQueryObserved {
 };
 
 }  // namespace client::cursorTrace
+
+namespace client::inputDigital {
+
+inline constexpr const char* kId = "client.inputDigital";
+inline constexpr uint32_t kStableId = 0x00360411u;
+inline constexpr const char* kSymbol = "client/InputDigital";
+inline constexpr uint32_t kSide = KILN_GF_SIDE_CLIENT;
+inline constexpr uint32_t kThread = KILN_GF_THREAD_CLIENT_MAIN;
+inline constexpr uint32_t kModes = 0u;
+inline constexpr uint32_t kStability = KILN_GF_STABILITY_INTERNAL;
+
+inline bool is_resolved(const KilnGateFunctionsApi* api = bound()) noexcept {
+    return kiln::gate::functions::is_resolved(kStableId, api);
+}
+inline uintptr_t address(const KilnGateFunctionsApi* api = bound()) noexcept {
+    return kiln::gate::functions::address_of(kStableId, api);
+}
+
+struct Event {
+    void* const input;
+    uint64_t const arg1;
+    uint64_t const arg2;
+    uint64_t const arg3;
+    uint64_t const arg4;
+    uint64_t const arg5;
+    uint64_t const arg6;
+    uint64_t const mode;
+    uint64_t const arg8;
+    uint64_t const arg9;
+    uint64_t const arg10;
+    uint64_t const arg11;
+    uintptr_t caller() const noexcept { return caller_; }
+    bool cancelled() const noexcept { return (flags_ & KILN_GF_CALL_CANCELLED) != 0; }
+    uint64_t result() const noexcept { return result_; }
+    explicit Event(const KilnGameFuncCall* kiln_call_) noexcept
+        : input(detail::read_arg<void*, 0>(kiln_call_->frame)), arg1(detail::read_arg<uint64_t, 1>(kiln_call_->frame)), arg2(detail::read_arg<uint64_t, 2>(kiln_call_->frame)), arg3(detail::read_arg<uint64_t, 3>(kiln_call_->frame)), arg4(detail::read_arg<uint64_t, 4>(kiln_call_->frame)), arg5(detail::read_arg<uint64_t, 5>(kiln_call_->frame)), arg6(detail::read_arg<uint64_t, 6>(kiln_call_->frame)), mode(detail::read_arg<uint64_t, 7>(kiln_call_->frame)), arg8(detail::read_arg<uint64_t, 8>(kiln_call_->frame)), arg9(detail::read_arg<uint64_t, 9>(kiln_call_->frame)), arg10(detail::read_arg<uint64_t, 10>(kiln_call_->frame)), arg11(detail::read_arg<uint64_t, 11>(kiln_call_->frame)), caller_(kiln_call_->caller), flags_(kiln_call_->flags), result_(detail::read_ret<uint64_t>(kiln_call_->frame)) {}
+
+private:
+    uintptr_t caller_;
+    uint32_t flags_;
+    uint64_t result_;
+};
+
+inline CallResult<uint64_t> invoke_for_test(const KilnGateFunctionsApi* kiln_api_, void* input, uint64_t arg1, uint64_t arg2, uint64_t arg3, uint64_t arg4, uint64_t arg5, uint64_t arg6, uint64_t mode, uint64_t arg8, uint64_t arg9, uint64_t arg10, uint64_t arg11, uintptr_t kiln_caller_ = 0) noexcept {
+    return detail::invoke_test_impl<uint64_t, 8>(kiln_api_, kStableId, kiln_caller_, std::index_sequence<0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11>{}, input, arg1, arg2, arg3, arg4, arg5, arg6, mode, arg8, arg9, arg10, arg11);
+}
+inline CallResult<uint64_t> invoke_for_test(void* input, uint64_t arg1, uint64_t arg2, uint64_t arg3, uint64_t arg4, uint64_t arg5, uint64_t arg6, uint64_t mode, uint64_t arg8, uint64_t arg9, uint64_t arg10, uint64_t arg11, uintptr_t kiln_caller_ = 0) noexcept {
+    return invoke_for_test(bound(), input, arg1, arg2, arg3, arg4, arg5, arg6, mode, arg8, arg9, arg10, arg11, kiln_caller_);
+}
+
+}  // namespace client::inputDigital
+
+namespace client::cursorEntity {
+
+inline constexpr const char* kId = "client.cursorEntity";
+inline constexpr uint32_t kStableId = 0x00360422u;
+inline constexpr const char* kSymbol = "client/CursorEntitySystem";
+inline constexpr uint32_t kSide = KILN_GF_SIDE_CLIENT;
+inline constexpr uint32_t kThread = KILN_GF_THREAD_JOB_WORKER;
+inline constexpr uint32_t kModes = 0u;
+inline constexpr uint32_t kStability = KILN_GF_STABILITY_INTERNAL;
+
+inline bool is_resolved(const KilnGateFunctionsApi* api = bound()) noexcept {
+    return kiln::gate::functions::is_resolved(kStableId, api);
+}
+inline uintptr_t address(const KilnGateFunctionsApi* api = bound()) noexcept {
+    return kiln::gate::functions::address_of(kStableId, api);
+}
+
+struct Event {
+    uintptr_t caller() const noexcept { return caller_; }
+    bool cancelled() const noexcept { return (flags_ & KILN_GF_CALL_CANCELLED) != 0; }
+    explicit Event(const KilnGameFuncCall* kiln_call_) noexcept
+        : caller_(kiln_call_->caller), flags_(kiln_call_->flags) {}
+
+private:
+    uintptr_t caller_;
+    uint32_t flags_;
+};
+
+inline CallResult<void> invoke_for_test(const KilnGateFunctionsApi* kiln_api_, uintptr_t kiln_caller_ = 0) noexcept {
+    return detail::invoke_test_impl<void, 0>(kiln_api_, kStableId, kiln_caller_, std::index_sequence<>{});
+}
+inline CallResult<void> invoke_for_test(uintptr_t kiln_caller_ = 0) noexcept {
+    return invoke_for_test(bound(), kiln_caller_);
+}
+
+// Cursor Entity System: Rows Begin: the call client.cursorEntity makes to world.iterBegin at one place. A wrapper has
+// world.iterBegin's signature.
+struct call_rowsBegin {
+    static constexpr const char* kName = "client.cursorEntity#rowsBegin";
+    static constexpr const char* kDisplayName = "Cursor Entity System: Rows Begin";
+    static constexpr const char* kCallee = "world.iterBegin";
+
+    static KilnResult wrap(KilnOwner owner, const KilnHookOrder* order, void* fn, void** original, KilnHandle* out,
+                           const KilnGateFunctionsApi* api = bound()) noexcept {
+        if (!api || api->header.size < offsetof(KilnGateFunctionsApi, wrap_call) + sizeof(api->wrap_call) || !api->wrap_call)
+            return KILN_ERR_UNAVAILABLE;
+        return api->wrap_call(owner, KilnStr{kName, 29u}, order, fn, original, out);
+    }
+};
+
+}  // namespace client::cursorEntity
+
+namespace client::interactionToggle {
+
+inline constexpr const char* kId = "client.interactionToggle";
+inline constexpr uint32_t kStableId = 0x00360423u;
+inline constexpr const char* kSymbol = "client/InteractionToggleSystem";
+inline constexpr uint32_t kSide = KILN_GF_SIDE_CLIENT;
+inline constexpr uint32_t kThread = KILN_GF_THREAD_JOB_WORKER;
+inline constexpr uint32_t kModes = 0u;
+inline constexpr uint32_t kStability = KILN_GF_STABILITY_INTERNAL;
+
+inline bool is_resolved(const KilnGateFunctionsApi* api = bound()) noexcept {
+    return kiln::gate::functions::is_resolved(kStableId, api);
+}
+inline uintptr_t address(const KilnGateFunctionsApi* api = bound()) noexcept {
+    return kiln::gate::functions::address_of(kStableId, api);
+}
+
+struct Event {
+    uintptr_t caller() const noexcept { return caller_; }
+    bool cancelled() const noexcept { return (flags_ & KILN_GF_CALL_CANCELLED) != 0; }
+    explicit Event(const KilnGameFuncCall* kiln_call_) noexcept
+        : caller_(kiln_call_->caller), flags_(kiln_call_->flags) {}
+
+private:
+    uintptr_t caller_;
+    uint32_t flags_;
+};
+
+inline CallResult<void> invoke_for_test(const KilnGateFunctionsApi* kiln_api_, uintptr_t kiln_caller_ = 0) noexcept {
+    return detail::invoke_test_impl<void, 0>(kiln_api_, kStableId, kiln_caller_, std::index_sequence<>{});
+}
+inline CallResult<void> invoke_for_test(uintptr_t kiln_caller_ = 0) noexcept {
+    return invoke_for_test(bound(), kiln_caller_);
+}
+
+// Interaction Toggle System: Rows Begin: the call client.interactionToggle makes to world.iterBegin at one place. A wrapper has
+// world.iterBegin's signature.
+struct call_rowsBegin {
+    static constexpr const char* kName = "client.interactionToggle#rowsBegin";
+    static constexpr const char* kDisplayName = "Interaction Toggle System: Rows Begin";
+    static constexpr const char* kCallee = "world.iterBegin";
+
+    static KilnResult wrap(KilnOwner owner, const KilnHookOrder* order, void* fn, void** original, KilnHandle* out,
+                           const KilnGateFunctionsApi* api = bound()) noexcept {
+        if (!api || api->header.size < offsetof(KilnGateFunctionsApi, wrap_call) + sizeof(api->wrap_call) || !api->wrap_call)
+            return KILN_ERR_UNAVAILABLE;
+        return api->wrap_call(owner, KilnStr{kName, 34u}, order, fn, original, out);
+    }
+};
+
+}  // namespace client::interactionToggle
+
+namespace client::inputSample {
+
+inline constexpr const char* kId = "client.inputSample";
+inline constexpr uint32_t kStableId = 0x0036042eu;
+inline constexpr const char* kSymbol = "client/InputSample";
+inline constexpr uint32_t kSide = KILN_GF_SIDE_CLIENT;
+inline constexpr uint32_t kThread = KILN_GF_THREAD_CLIENT_MAIN;
+inline constexpr uint32_t kModes = 0u;
+inline constexpr uint32_t kStability = KILN_GF_STABILITY_INTERNAL;
+
+inline bool is_resolved(const KilnGateFunctionsApi* api = bound()) noexcept {
+    return kiln::gate::functions::is_resolved(kStableId, api);
+}
+inline uintptr_t address(const KilnGateFunctionsApi* api = bound()) noexcept {
+    return kiln::gate::functions::address_of(kStableId, api);
+}
+
+struct Event {
+    uintptr_t caller() const noexcept { return caller_; }
+    bool cancelled() const noexcept { return (flags_ & KILN_GF_CALL_CANCELLED) != 0; }
+    explicit Event(const KilnGameFuncCall* kiln_call_) noexcept
+        : caller_(kiln_call_->caller), flags_(kiln_call_->flags) {}
+
+private:
+    uintptr_t caller_;
+    uint32_t flags_;
+};
+
+inline CallResult<void> invoke_for_test(const KilnGateFunctionsApi* kiln_api_, uintptr_t kiln_caller_ = 0) noexcept {
+    return detail::invoke_test_impl<void, 0>(kiln_api_, kStableId, kiln_caller_, std::index_sequence<>{});
+}
+inline CallResult<void> invoke_for_test(uintptr_t kiln_caller_ = 0) noexcept {
+    return invoke_for_test(bound(), kiln_caller_);
+}
+
+// Input Sample: Button Input: the call client.inputSample makes to client.inputDigital at one place. A wrapper has
+// client.inputDigital's signature.
+struct call_digitalInput {
+    static constexpr const char* kName = "client.inputSample#digitalInput";
+    static constexpr const char* kDisplayName = "Input Sample: Button Input";
+    static constexpr const char* kCallee = "client.inputDigital";
+
+    static KilnResult wrap(KilnOwner owner, const KilnHookOrder* order, void* fn, void** original, KilnHandle* out,
+                           const KilnGateFunctionsApi* api = bound()) noexcept {
+        if (!api || api->header.size < offsetof(KilnGateFunctionsApi, wrap_call) + sizeof(api->wrap_call) || !api->wrap_call)
+            return KILN_ERR_UNAVAILABLE;
+        return api->wrap_call(owner, KilnStr{kName, 31u}, order, fn, original, out);
+    }
+};
+
+}  // namespace client::inputSample
 
 }  // namespace kiln::gate::functions
 

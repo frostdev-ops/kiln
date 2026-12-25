@@ -5207,6 +5207,21 @@ inline CallResult<void> invoke_for_test(void* span, uint16_t alignment, void* pa
     return invoke_for_test(bound(), span, alignment, padding, background, stretch, kiln_caller_);
 }
 
+// Chest Footer Draw: Hint Bar: the call ui.chestFooter makes to ui.actionHints at one place. A wrapper has
+// ui.actionHints's signature.
+struct call_hintBar {
+    static constexpr const char* kName = "ui.chestFooter#hintBar";
+    static constexpr const char* kDisplayName = "Chest Footer Draw: Hint Bar";
+    static constexpr const char* kCallee = "ui.actionHints";
+
+    static KilnResult wrap(KilnOwner owner, const KilnHookOrder* order, void* fn, void** original, KilnHandle* out,
+                           const KilnGateFunctionsApi* api = bound()) noexcept {
+        if (!api || api->header.size < offsetof(KilnGateFunctionsApi, wrap_call) + sizeof(api->wrap_call) || !api->wrap_call)
+            return KILN_ERR_UNAVAILABLE;
+        return api->wrap_call(owner, KilnStr{kName, 22u}, order, fn, original, out);
+    }
+};
+
 }  // namespace ui::chestFooter
 
 namespace ui::confirmRenderer {
@@ -8955,6 +8970,21 @@ inline CallResult<void> invoke_for_test(const KilnGateFunctionsApi* kiln_api_, v
 inline CallResult<void> invoke_for_test(void* span, const void* options, uintptr_t kiln_caller_ = 0) noexcept {
     return invoke_for_test(bound(), span, options, kiln_caller_);
 }
+
+// Action Hints Bar: Hint: the call ui.actionHints makes to ui.actionHint at one place. A wrapper has
+// ui.actionHint's signature.
+struct call_hint {
+    static constexpr const char* kName = "ui.actionHints#hint";
+    static constexpr const char* kDisplayName = "Action Hints Bar: Hint";
+    static constexpr const char* kCallee = "ui.actionHint";
+
+    static KilnResult wrap(KilnOwner owner, const KilnHookOrder* order, void* fn, void** original, KilnHandle* out,
+                           const KilnGateFunctionsApi* api = bound()) noexcept {
+        if (!api || api->header.size < offsetof(KilnGateFunctionsApi, wrap_call) + sizeof(api->wrap_call) || !api->wrap_call)
+            return KILN_ERR_UNAVAILABLE;
+        return api->wrap_call(owner, KilnStr{kName, 19u}, order, fn, original, out);
+    }
+};
 
 struct tap_entry {
     static constexpr const char* kName = "entry";
@@ -17785,6 +17815,21 @@ inline CallResult<void> invoke_for_test(void* entries, void* mapState, void* mar
     return invoke_for_test(bound(), entries, mapState, marker, kiln_caller_);
 }
 
+// Map Marker Menu: Travel Check: the call ui.mapMarkerMenu makes to players.travelRefusal at one place. A wrapper has
+// players.travelRefusal's signature.
+struct call_travelCheck {
+    static constexpr const char* kName = "ui.mapMarkerMenu#travelCheck";
+    static constexpr const char* kDisplayName = "Map Marker Menu: Travel Check";
+    static constexpr const char* kCallee = "players.travelRefusal";
+
+    static KilnResult wrap(KilnOwner owner, const KilnHookOrder* order, void* fn, void** original, KilnHandle* out,
+                           const KilnGateFunctionsApi* api = bound()) noexcept {
+        if (!api || api->header.size < offsetof(KilnGateFunctionsApi, wrap_call) + sizeof(api->wrap_call) || !api->wrap_call)
+            return KILN_ERR_UNAVAILABLE;
+        return api->wrap_call(owner, KilnStr{kName, 28u}, order, fn, original, out);
+    }
+};
+
 }  // namespace ui::mapMarkerMenu
 
 namespace ui::frameSetSize {
@@ -18827,6 +18872,958 @@ inline CallResult<void> invoke_for_test(void* uiContext, uintptr_t kiln_caller_ 
 }
 
 }  // namespace ui::clipPop
+
+namespace ui::possibleInteractions {
+
+inline constexpr const char* kId = "ui.possibleInteractions";
+inline constexpr uint32_t kStableId = 0x0036042bu;
+inline constexpr const char* kSymbol = "ui/PossibleInteractionsSystem";
+inline constexpr uint32_t kSide = KILN_GF_SIDE_CLIENT;
+inline constexpr uint32_t kThread = KILN_GF_THREAD_JOB_WORKER;
+inline constexpr uint32_t kModes = 0u;
+inline constexpr uint32_t kStability = KILN_GF_STABILITY_INTERNAL;
+
+inline bool is_resolved(const KilnGateFunctionsApi* api = bound()) noexcept {
+    return kiln::gate::functions::is_resolved(kStableId, api);
+}
+inline uintptr_t address(const KilnGateFunctionsApi* api = bound()) noexcept {
+    return kiln::gate::functions::address_of(kStableId, api);
+}
+
+struct Event {
+    uintptr_t caller() const noexcept { return caller_; }
+    bool cancelled() const noexcept { return (flags_ & KILN_GF_CALL_CANCELLED) != 0; }
+    explicit Event(const KilnGameFuncCall* kiln_call_) noexcept
+        : caller_(kiln_call_->caller), flags_(kiln_call_->flags) {}
+
+private:
+    uintptr_t caller_;
+    uint32_t flags_;
+};
+
+inline CallResult<void> invoke_for_test(const KilnGateFunctionsApi* kiln_api_, uintptr_t kiln_caller_ = 0) noexcept {
+    return detail::invoke_test_impl<void, 0>(kiln_api_, kStableId, kiln_caller_, std::index_sequence<>{});
+}
+inline CallResult<void> invoke_for_test(uintptr_t kiln_caller_ = 0) noexcept {
+    return invoke_for_test(bound(), kiln_caller_);
+}
+
+// Possible Interactions System: Rows Begin: the call ui.possibleInteractions makes to world.iterBegin at one place. A wrapper has
+// world.iterBegin's signature.
+struct call_rowsBegin {
+    static constexpr const char* kName = "ui.possibleInteractions#rowsBegin";
+    static constexpr const char* kDisplayName = "Possible Interactions System: Rows Begin";
+    static constexpr const char* kCallee = "world.iterBegin";
+
+    static KilnResult wrap(KilnOwner owner, const KilnHookOrder* order, void* fn, void** original, KilnHandle* out,
+                           const KilnGateFunctionsApi* api = bound()) noexcept {
+        if (!api || api->header.size < offsetof(KilnGateFunctionsApi, wrap_call) + sizeof(api->wrap_call) || !api->wrap_call)
+            return KILN_ERR_UNAVAILABLE;
+        return api->wrap_call(owner, KilnStr{kName, 33u}, order, fn, original, out);
+    }
+};
+
+}  // namespace ui::possibleInteractions
+
+namespace ui::dataUpdate {
+
+inline constexpr const char* kId = "ui.dataUpdate";
+inline constexpr uint32_t kStableId = 0x0036042du;
+inline constexpr const char* kSymbol = "ui/UpdateDataSystem";
+inline constexpr uint32_t kSide = KILN_GF_SIDE_CLIENT;
+inline constexpr uint32_t kThread = KILN_GF_THREAD_JOB_WORKER;
+inline constexpr uint32_t kModes = 0u;
+inline constexpr uint32_t kStability = KILN_GF_STABILITY_INTERNAL;
+
+inline bool is_resolved(const KilnGateFunctionsApi* api = bound()) noexcept {
+    return kiln::gate::functions::is_resolved(kStableId, api);
+}
+inline uintptr_t address(const KilnGateFunctionsApi* api = bound()) noexcept {
+    return kiln::gate::functions::address_of(kStableId, api);
+}
+
+struct Event {
+    uintptr_t caller() const noexcept { return caller_; }
+    bool cancelled() const noexcept { return (flags_ & KILN_GF_CALL_CANCELLED) != 0; }
+    explicit Event(const KilnGameFuncCall* kiln_call_) noexcept
+        : caller_(kiln_call_->caller), flags_(kiln_call_->flags) {}
+
+private:
+    uintptr_t caller_;
+    uint32_t flags_;
+};
+
+inline CallResult<void> invoke_for_test(const KilnGateFunctionsApi* kiln_api_, uintptr_t kiln_caller_ = 0) noexcept {
+    return detail::invoke_test_impl<void, 0>(kiln_api_, kStableId, kiln_caller_, std::index_sequence<>{});
+}
+inline CallResult<void> invoke_for_test(uintptr_t kiln_caller_ = 0) noexcept {
+    return invoke_for_test(bound(), kiln_caller_);
+}
+
+// UI Data System: Rows Begin: the call ui.dataUpdate makes to world.iterBegin at one place. A wrapper has
+// world.iterBegin's signature.
+struct call_rowsBegin {
+    static constexpr const char* kName = "ui.dataUpdate#rowsBegin";
+    static constexpr const char* kDisplayName = "UI Data System: Rows Begin";
+    static constexpr const char* kCallee = "world.iterBegin";
+
+    static KilnResult wrap(KilnOwner owner, const KilnHookOrder* order, void* fn, void** original, KilnHandle* out,
+                           const KilnGateFunctionsApi* api = bound()) noexcept {
+        if (!api || api->header.size < offsetof(KilnGateFunctionsApi, wrap_call) + sizeof(api->wrap_call) || !api->wrap_call)
+            return KILN_ERR_UNAVAILABLE;
+        return api->wrap_call(owner, KilnStr{kName, 23u}, order, fn, original, out);
+    }
+};
+
+}  // namespace ui::dataUpdate
+
+namespace ui::entityScreenMarkers {
+
+inline constexpr const char* kId = "ui.entityScreenMarkers";
+inline constexpr uint32_t kStableId = 0x0036042fu;
+inline constexpr const char* kSymbol = "ui/EntityScreenMarkers";
+inline constexpr uint32_t kSide = KILN_GF_SIDE_CLIENT;
+inline constexpr uint32_t kThread = KILN_GF_THREAD_CLIENT_MAIN;
+inline constexpr uint32_t kModes = 0u;
+inline constexpr uint32_t kStability = KILN_GF_STABILITY_INTERNAL;
+
+inline bool is_resolved(const KilnGateFunctionsApi* api = bound()) noexcept {
+    return kiln::gate::functions::is_resolved(kStableId, api);
+}
+inline uintptr_t address(const KilnGateFunctionsApi* api = bound()) noexcept {
+    return kiln::gate::functions::address_of(kStableId, api);
+}
+
+struct Event {
+    uintptr_t caller() const noexcept { return caller_; }
+    bool cancelled() const noexcept { return (flags_ & KILN_GF_CALL_CANCELLED) != 0; }
+    explicit Event(const KilnGameFuncCall* kiln_call_) noexcept
+        : caller_(kiln_call_->caller), flags_(kiln_call_->flags) {}
+
+private:
+    uintptr_t caller_;
+    uint32_t flags_;
+};
+
+inline CallResult<void> invoke_for_test(const KilnGateFunctionsApi* kiln_api_, uintptr_t kiln_caller_ = 0) noexcept {
+    return detail::invoke_test_impl<void, 0>(kiln_api_, kStableId, kiln_caller_, std::index_sequence<>{});
+}
+inline CallResult<void> invoke_for_test(uintptr_t kiln_caller_ = 0) noexcept {
+    return invoke_for_test(bound(), kiln_caller_);
+}
+
+// Entity Screen Markers: Marker Projection: the call ui.entityScreenMarkers makes to render.perspectiveProjection at one place. A wrapper has
+// render.perspectiveProjection's signature.
+struct call_markerProjection {
+    static constexpr const char* kName = "ui.entityScreenMarkers#markerProjection";
+    static constexpr const char* kDisplayName = "Entity Screen Markers: Marker Projection";
+    static constexpr const char* kCallee = "render.perspectiveProjection";
+
+    static KilnResult wrap(KilnOwner owner, const KilnHookOrder* order, void* fn, void** original, KilnHandle* out,
+                           const KilnGateFunctionsApi* api = bound()) noexcept {
+        if (!api || api->header.size < offsetof(KilnGateFunctionsApi, wrap_call) + sizeof(api->wrap_call) || !api->wrap_call)
+            return KILN_ERR_UNAVAILABLE;
+        return api->wrap_call(owner, KilnStr{kName, 39u}, order, fn, original, out);
+    }
+};
+
+}  // namespace ui::entityScreenMarkers
+
+namespace ui::airborneHints {
+
+inline constexpr const char* kId = "ui.airborneHints";
+inline constexpr uint32_t kStableId = 0x00360433u;
+inline constexpr const char* kSymbol = "ui/AirborneHints";
+inline constexpr uint32_t kSide = KILN_GF_SIDE_CLIENT;
+inline constexpr uint32_t kThread = KILN_GF_THREAD_CLIENT_MAIN;
+inline constexpr uint32_t kModes = 0u;
+inline constexpr uint32_t kStability = KILN_GF_STABILITY_INTERNAL;
+
+inline bool is_resolved(const KilnGateFunctionsApi* api = bound()) noexcept {
+    return kiln::gate::functions::is_resolved(kStableId, api);
+}
+inline uintptr_t address(const KilnGateFunctionsApi* api = bound()) noexcept {
+    return kiln::gate::functions::address_of(kStableId, api);
+}
+
+struct Event {
+    uintptr_t caller() const noexcept { return caller_; }
+    bool cancelled() const noexcept { return (flags_ & KILN_GF_CALL_CANCELLED) != 0; }
+    explicit Event(const KilnGameFuncCall* kiln_call_) noexcept
+        : caller_(kiln_call_->caller), flags_(kiln_call_->flags) {}
+
+private:
+    uintptr_t caller_;
+    uint32_t flags_;
+};
+
+inline CallResult<void> invoke_for_test(const KilnGateFunctionsApi* kiln_api_, uintptr_t kiln_caller_ = 0) noexcept {
+    return detail::invoke_test_impl<void, 0>(kiln_api_, kStableId, kiln_caller_, std::index_sequence<>{});
+}
+inline CallResult<void> invoke_for_test(uintptr_t kiln_caller_ = 0) noexcept {
+    return invoke_for_test(bound(), kiln_caller_);
+}
+
+// Airborne Action Hints: Cancel Hint: the call ui.airborneHints makes to ui.hintRow at one place. A wrapper has
+// ui.hintRow's signature.
+struct call_cancelHint {
+    static constexpr const char* kName = "ui.airborneHints#cancelHint";
+    static constexpr const char* kDisplayName = "Airborne Action Hints: Cancel Hint";
+    static constexpr const char* kCallee = "ui.hintRow";
+
+    static KilnResult wrap(KilnOwner owner, const KilnHookOrder* order, void* fn, void** original, KilnHandle* out,
+                           const KilnGateFunctionsApi* api = bound()) noexcept {
+        if (!api || api->header.size < offsetof(KilnGateFunctionsApi, wrap_call) + sizeof(api->wrap_call) || !api->wrap_call)
+            return KILN_ERR_UNAVAILABLE;
+        return api->wrap_call(owner, KilnStr{kName, 27u}, order, fn, original, out);
+    }
+};
+
+}  // namespace ui::airborneHints
+
+namespace ui::collectionMenu {
+
+inline constexpr const char* kId = "ui.collectionMenu";
+inline constexpr uint32_t kStableId = 0x00360434u;
+inline constexpr const char* kSymbol = "ui/CollectionMenu";
+inline constexpr uint32_t kSide = KILN_GF_SIDE_CLIENT;
+inline constexpr uint32_t kThread = KILN_GF_THREAD_CLIENT_MAIN;
+inline constexpr uint32_t kModes = 0u;
+inline constexpr uint32_t kStability = KILN_GF_STABILITY_INTERNAL;
+
+inline bool is_resolved(const KilnGateFunctionsApi* api = bound()) noexcept {
+    return kiln::gate::functions::is_resolved(kStableId, api);
+}
+inline uintptr_t address(const KilnGateFunctionsApi* api = bound()) noexcept {
+    return kiln::gate::functions::address_of(kStableId, api);
+}
+
+struct Event {
+    uintptr_t caller() const noexcept { return caller_; }
+    bool cancelled() const noexcept { return (flags_ & KILN_GF_CALL_CANCELLED) != 0; }
+    explicit Event(const KilnGameFuncCall* kiln_call_) noexcept
+        : caller_(kiln_call_->caller), flags_(kiln_call_->flags) {}
+
+private:
+    uintptr_t caller_;
+    uint32_t flags_;
+};
+
+inline CallResult<void> invoke_for_test(const KilnGateFunctionsApi* kiln_api_, uintptr_t kiln_caller_ = 0) noexcept {
+    return detail::invoke_test_impl<void, 0>(kiln_api_, kStableId, kiln_caller_, std::index_sequence<>{});
+}
+inline CallResult<void> invoke_for_test(uintptr_t kiln_caller_ = 0) noexcept {
+    return invoke_for_test(bound(), kiln_caller_);
+}
+
+// Collection Menu: Hint Bar: the call ui.collectionMenu makes to ui.actionHints at one place. A wrapper has
+// ui.actionHints's signature.
+struct call_hintBar {
+    static constexpr const char* kName = "ui.collectionMenu#hintBar";
+    static constexpr const char* kDisplayName = "Collection Menu: Hint Bar";
+    static constexpr const char* kCallee = "ui.actionHints";
+
+    static KilnResult wrap(KilnOwner owner, const KilnHookOrder* order, void* fn, void** original, KilnHandle* out,
+                           const KilnGateFunctionsApi* api = bound()) noexcept {
+        if (!api || api->header.size < offsetof(KilnGateFunctionsApi, wrap_call) + sizeof(api->wrap_call) || !api->wrap_call)
+            return KILN_ERR_UNAVAILABLE;
+        return api->wrap_call(owner, KilnStr{kName, 25u}, order, fn, original, out);
+    }
+};
+
+}  // namespace ui::collectionMenu
+
+namespace ui::survivalMeters {
+
+inline constexpr const char* kId = "ui.survivalMeters";
+inline constexpr uint32_t kStableId = 0x00360435u;
+inline constexpr const char* kSymbol = "ui/SurvivalMeters";
+inline constexpr uint32_t kSide = KILN_GF_SIDE_CLIENT;
+inline constexpr uint32_t kThread = KILN_GF_THREAD_CLIENT_MAIN;
+inline constexpr uint32_t kModes = 0u;
+inline constexpr uint32_t kStability = KILN_GF_STABILITY_INTERNAL;
+
+inline bool is_resolved(const KilnGateFunctionsApi* api = bound()) noexcept {
+    return kiln::gate::functions::is_resolved(kStableId, api);
+}
+inline uintptr_t address(const KilnGateFunctionsApi* api = bound()) noexcept {
+    return kiln::gate::functions::address_of(kStableId, api);
+}
+
+struct Event {
+    uintptr_t caller() const noexcept { return caller_; }
+    bool cancelled() const noexcept { return (flags_ & KILN_GF_CALL_CANCELLED) != 0; }
+    explicit Event(const KilnGameFuncCall* kiln_call_) noexcept
+        : caller_(kiln_call_->caller), flags_(kiln_call_->flags) {}
+
+private:
+    uintptr_t caller_;
+    uint32_t flags_;
+};
+
+inline CallResult<void> invoke_for_test(const KilnGateFunctionsApi* kiln_api_, uintptr_t kiln_caller_ = 0) noexcept {
+    return detail::invoke_test_impl<void, 0>(kiln_api_, kStableId, kiln_caller_, std::index_sequence<>{});
+}
+inline CallResult<void> invoke_for_test(uintptr_t kiln_caller_ = 0) noexcept {
+    return invoke_for_test(bound(), kiln_caller_);
+}
+
+// Survival Meters: Shroud Timer: the call ui.survivalMeters makes to ui.hudShroudTimer at one place. A wrapper has
+// ui.hudShroudTimer's signature.
+struct call_shroudTimer {
+    static constexpr const char* kName = "ui.survivalMeters#shroudTimer";
+    static constexpr const char* kDisplayName = "Survival Meters: Shroud Timer";
+    static constexpr const char* kCallee = "ui.hudShroudTimer";
+
+    static KilnResult wrap(KilnOwner owner, const KilnHookOrder* order, void* fn, void** original, KilnHandle* out,
+                           const KilnGateFunctionsApi* api = bound()) noexcept {
+        if (!api || api->header.size < offsetof(KilnGateFunctionsApi, wrap_call) + sizeof(api->wrap_call) || !api->wrap_call)
+            return KILN_ERR_UNAVAILABLE;
+        return api->wrap_call(owner, KilnStr{kName, 29u}, order, fn, original, out);
+    }
+};
+
+}  // namespace ui::survivalMeters
+
+namespace ui::itemDetailFooter {
+
+inline constexpr const char* kId = "ui.itemDetailFooter";
+inline constexpr uint32_t kStableId = 0x00360436u;
+inline constexpr const char* kSymbol = "ui/ItemDetailFooter";
+inline constexpr uint32_t kSide = KILN_GF_SIDE_CLIENT;
+inline constexpr uint32_t kThread = KILN_GF_THREAD_CLIENT_MAIN;
+inline constexpr uint32_t kModes = 0u;
+inline constexpr uint32_t kStability = KILN_GF_STABILITY_INTERNAL;
+
+inline bool is_resolved(const KilnGateFunctionsApi* api = bound()) noexcept {
+    return kiln::gate::functions::is_resolved(kStableId, api);
+}
+inline uintptr_t address(const KilnGateFunctionsApi* api = bound()) noexcept {
+    return kiln::gate::functions::address_of(kStableId, api);
+}
+
+struct Event {
+    uintptr_t caller() const noexcept { return caller_; }
+    bool cancelled() const noexcept { return (flags_ & KILN_GF_CALL_CANCELLED) != 0; }
+    explicit Event(const KilnGameFuncCall* kiln_call_) noexcept
+        : caller_(kiln_call_->caller), flags_(kiln_call_->flags) {}
+
+private:
+    uintptr_t caller_;
+    uint32_t flags_;
+};
+
+inline CallResult<void> invoke_for_test(const KilnGateFunctionsApi* kiln_api_, uintptr_t kiln_caller_ = 0) noexcept {
+    return detail::invoke_test_impl<void, 0>(kiln_api_, kStableId, kiln_caller_, std::index_sequence<>{});
+}
+inline CallResult<void> invoke_for_test(uintptr_t kiln_caller_ = 0) noexcept {
+    return invoke_for_test(bound(), kiln_caller_);
+}
+
+// Item Detail Footer: Hint Bar: the call ui.itemDetailFooter makes to ui.actionHints at one place. A wrapper has
+// ui.actionHints's signature.
+struct call_hintBar {
+    static constexpr const char* kName = "ui.itemDetailFooter#hintBar";
+    static constexpr const char* kDisplayName = "Item Detail Footer: Hint Bar";
+    static constexpr const char* kCallee = "ui.actionHints";
+
+    static KilnResult wrap(KilnOwner owner, const KilnHookOrder* order, void* fn, void** original, KilnHandle* out,
+                           const KilnGateFunctionsApi* api = bound()) noexcept {
+        if (!api || api->header.size < offsetof(KilnGateFunctionsApi, wrap_call) + sizeof(api->wrap_call) || !api->wrap_call)
+            return KILN_ERR_UNAVAILABLE;
+        return api->wrap_call(owner, KilnStr{kName, 27u}, order, fn, original, out);
+    }
+};
+
+}  // namespace ui::itemDetailFooter
+
+namespace ui::travelPrompt {
+
+inline constexpr const char* kId = "ui.travelPrompt";
+inline constexpr uint32_t kStableId = 0x00360437u;
+inline constexpr const char* kSymbol = "ui/TravelPrompt";
+inline constexpr uint32_t kSide = KILN_GF_SIDE_CLIENT;
+inline constexpr uint32_t kThread = KILN_GF_THREAD_CLIENT_MAIN;
+inline constexpr uint32_t kModes = 0u;
+inline constexpr uint32_t kStability = KILN_GF_STABILITY_INTERNAL;
+
+inline bool is_resolved(const KilnGateFunctionsApi* api = bound()) noexcept {
+    return kiln::gate::functions::is_resolved(kStableId, api);
+}
+inline uintptr_t address(const KilnGateFunctionsApi* api = bound()) noexcept {
+    return kiln::gate::functions::address_of(kStableId, api);
+}
+
+struct Event {
+    uintptr_t caller() const noexcept { return caller_; }
+    bool cancelled() const noexcept { return (flags_ & KILN_GF_CALL_CANCELLED) != 0; }
+    explicit Event(const KilnGameFuncCall* kiln_call_) noexcept
+        : caller_(kiln_call_->caller), flags_(kiln_call_->flags) {}
+
+private:
+    uintptr_t caller_;
+    uint32_t flags_;
+};
+
+inline CallResult<void> invoke_for_test(const KilnGateFunctionsApi* kiln_api_, uintptr_t kiln_caller_ = 0) noexcept {
+    return detail::invoke_test_impl<void, 0>(kiln_api_, kStableId, kiln_caller_, std::index_sequence<>{});
+}
+inline CallResult<void> invoke_for_test(uintptr_t kiln_caller_ = 0) noexcept {
+    return invoke_for_test(bound(), kiln_caller_);
+}
+
+// Travel Prompt: Travel Check: the call ui.travelPrompt makes to players.travelRefusal at one place. A wrapper has
+// players.travelRefusal's signature.
+struct call_travelCheck {
+    static constexpr const char* kName = "ui.travelPrompt#travelCheck";
+    static constexpr const char* kDisplayName = "Travel Prompt: Travel Check";
+    static constexpr const char* kCallee = "players.travelRefusal";
+
+    static KilnResult wrap(KilnOwner owner, const KilnHookOrder* order, void* fn, void** original, KilnHandle* out,
+                           const KilnGateFunctionsApi* api = bound()) noexcept {
+        if (!api || api->header.size < offsetof(KilnGateFunctionsApi, wrap_call) + sizeof(api->wrap_call) || !api->wrap_call)
+            return KILN_ERR_UNAVAILABLE;
+        return api->wrap_call(owner, KilnStr{kName, 27u}, order, fn, original, out);
+    }
+};
+
+}  // namespace ui::travelPrompt
+
+namespace ui::loreMenu {
+
+inline constexpr const char* kId = "ui.loreMenu";
+inline constexpr uint32_t kStableId = 0x00360438u;
+inline constexpr const char* kSymbol = "ui/LoreMenu";
+inline constexpr uint32_t kSide = KILN_GF_SIDE_CLIENT;
+inline constexpr uint32_t kThread = KILN_GF_THREAD_CLIENT_MAIN;
+inline constexpr uint32_t kModes = 0u;
+inline constexpr uint32_t kStability = KILN_GF_STABILITY_INTERNAL;
+
+inline bool is_resolved(const KilnGateFunctionsApi* api = bound()) noexcept {
+    return kiln::gate::functions::is_resolved(kStableId, api);
+}
+inline uintptr_t address(const KilnGateFunctionsApi* api = bound()) noexcept {
+    return kiln::gate::functions::address_of(kStableId, api);
+}
+
+struct Event {
+    uintptr_t caller() const noexcept { return caller_; }
+    bool cancelled() const noexcept { return (flags_ & KILN_GF_CALL_CANCELLED) != 0; }
+    explicit Event(const KilnGameFuncCall* kiln_call_) noexcept
+        : caller_(kiln_call_->caller), flags_(kiln_call_->flags) {}
+
+private:
+    uintptr_t caller_;
+    uint32_t flags_;
+};
+
+inline CallResult<void> invoke_for_test(const KilnGateFunctionsApi* kiln_api_, uintptr_t kiln_caller_ = 0) noexcept {
+    return detail::invoke_test_impl<void, 0>(kiln_api_, kStableId, kiln_caller_, std::index_sequence<>{});
+}
+inline CallResult<void> invoke_for_test(uintptr_t kiln_caller_ = 0) noexcept {
+    return invoke_for_test(bound(), kiln_caller_);
+}
+
+// Lore Menu: Hint Bar: the call ui.loreMenu makes to ui.actionHints at one place. A wrapper has
+// ui.actionHints's signature.
+struct call_hintBar {
+    static constexpr const char* kName = "ui.loreMenu#hintBar";
+    static constexpr const char* kDisplayName = "Lore Menu: Hint Bar";
+    static constexpr const char* kCallee = "ui.actionHints";
+
+    static KilnResult wrap(KilnOwner owner, const KilnHookOrder* order, void* fn, void** original, KilnHandle* out,
+                           const KilnGateFunctionsApi* api = bound()) noexcept {
+        if (!api || api->header.size < offsetof(KilnGateFunctionsApi, wrap_call) + sizeof(api->wrap_call) || !api->wrap_call)
+            return KILN_ERR_UNAVAILABLE;
+        return api->wrap_call(owner, KilnStr{kName, 19u}, order, fn, original, out);
+    }
+};
+
+}  // namespace ui::loreMenu
+
+namespace ui::mainMenu {
+
+inline constexpr const char* kId = "ui.mainMenu";
+inline constexpr uint32_t kStableId = 0x00360439u;
+inline constexpr const char* kSymbol = "ui/PregameMainMenu";
+inline constexpr uint32_t kSide = KILN_GF_SIDE_CLIENT;
+inline constexpr uint32_t kThread = KILN_GF_THREAD_CLIENT_MAIN;
+inline constexpr uint32_t kModes = 0u;
+inline constexpr uint32_t kStability = KILN_GF_STABILITY_INTERNAL;
+
+inline bool is_resolved(const KilnGateFunctionsApi* api = bound()) noexcept {
+    return kiln::gate::functions::is_resolved(kStableId, api);
+}
+inline uintptr_t address(const KilnGateFunctionsApi* api = bound()) noexcept {
+    return kiln::gate::functions::address_of(kStableId, api);
+}
+
+struct Event {
+    uintptr_t caller() const noexcept { return caller_; }
+    bool cancelled() const noexcept { return (flags_ & KILN_GF_CALL_CANCELLED) != 0; }
+    explicit Event(const KilnGameFuncCall* kiln_call_) noexcept
+        : caller_(kiln_call_->caller), flags_(kiln_call_->flags) {}
+
+private:
+    uintptr_t caller_;
+    uint32_t flags_;
+};
+
+inline CallResult<void> invoke_for_test(const KilnGateFunctionsApi* kiln_api_, uintptr_t kiln_caller_ = 0) noexcept {
+    return detail::invoke_test_impl<void, 0>(kiln_api_, kStableId, kiln_caller_, std::index_sequence<>{});
+}
+inline CallResult<void> invoke_for_test(uintptr_t kiln_caller_ = 0) noexcept {
+    return invoke_for_test(bound(), kiln_caller_);
+}
+
+// Main Menu: Play Entry: the call ui.mainMenu makes to ui.mainMenuEntry at one place. A wrapper has
+// ui.mainMenuEntry's signature.
+struct call_playEntry {
+    static constexpr const char* kName = "ui.mainMenu#playEntry";
+    static constexpr const char* kDisplayName = "Main Menu: Play Entry";
+    static constexpr const char* kCallee = "ui.mainMenuEntry";
+
+    static KilnResult wrap(KilnOwner owner, const KilnHookOrder* order, void* fn, void** original, KilnHandle* out,
+                           const KilnGateFunctionsApi* api = bound()) noexcept {
+        if (!api || api->header.size < offsetof(KilnGateFunctionsApi, wrap_call) + sizeof(api->wrap_call) || !api->wrap_call)
+            return KILN_ERR_UNAVAILABLE;
+        return api->wrap_call(owner, KilnStr{kName, 21u}, order, fn, original, out);
+    }
+};
+
+}  // namespace ui::mainMenu
+
+namespace ui::mapControlHints {
+
+inline constexpr const char* kId = "ui.mapControlHints";
+inline constexpr uint32_t kStableId = 0x0036043au;
+inline constexpr const char* kSymbol = "ui/MapControlHints";
+inline constexpr uint32_t kSide = KILN_GF_SIDE_CLIENT;
+inline constexpr uint32_t kThread = KILN_GF_THREAD_CLIENT_MAIN;
+inline constexpr uint32_t kModes = 0u;
+inline constexpr uint32_t kStability = KILN_GF_STABILITY_INTERNAL;
+
+inline bool is_resolved(const KilnGateFunctionsApi* api = bound()) noexcept {
+    return kiln::gate::functions::is_resolved(kStableId, api);
+}
+inline uintptr_t address(const KilnGateFunctionsApi* api = bound()) noexcept {
+    return kiln::gate::functions::address_of(kStableId, api);
+}
+
+struct Event {
+    uintptr_t caller() const noexcept { return caller_; }
+    bool cancelled() const noexcept { return (flags_ & KILN_GF_CALL_CANCELLED) != 0; }
+    explicit Event(const KilnGameFuncCall* kiln_call_) noexcept
+        : caller_(kiln_call_->caller), flags_(kiln_call_->flags) {}
+
+private:
+    uintptr_t caller_;
+    uint32_t flags_;
+};
+
+inline CallResult<void> invoke_for_test(const KilnGateFunctionsApi* kiln_api_, uintptr_t kiln_caller_ = 0) noexcept {
+    return detail::invoke_test_impl<void, 0>(kiln_api_, kStableId, kiln_caller_, std::index_sequence<>{});
+}
+inline CallResult<void> invoke_for_test(uintptr_t kiln_caller_ = 0) noexcept {
+    return invoke_for_test(bound(), kiln_caller_);
+}
+
+// Map Control Hints: Travel Check: the call ui.mapControlHints makes to players.travelRefusal at one place. A wrapper has
+// players.travelRefusal's signature.
+struct call_travelCheck {
+    static constexpr const char* kName = "ui.mapControlHints#travelCheck";
+    static constexpr const char* kDisplayName = "Map Control Hints: Travel Check";
+    static constexpr const char* kCallee = "players.travelRefusal";
+
+    static KilnResult wrap(KilnOwner owner, const KilnHookOrder* order, void* fn, void** original, KilnHandle* out,
+                           const KilnGateFunctionsApi* api = bound()) noexcept {
+        if (!api || api->header.size < offsetof(KilnGateFunctionsApi, wrap_call) + sizeof(api->wrap_call) || !api->wrap_call)
+            return KILN_ERR_UNAVAILABLE;
+        return api->wrap_call(owner, KilnStr{kName, 30u}, order, fn, original, out);
+    }
+};
+
+}  // namespace ui::mapControlHints
+
+namespace ui::mapTravelNote {
+
+inline constexpr const char* kId = "ui.mapTravelNote";
+inline constexpr uint32_t kStableId = 0x0036043bu;
+inline constexpr const char* kSymbol = "ui/MapTravelNote";
+inline constexpr uint32_t kSide = KILN_GF_SIDE_CLIENT;
+inline constexpr uint32_t kThread = KILN_GF_THREAD_CLIENT_MAIN;
+inline constexpr uint32_t kModes = 0u;
+inline constexpr uint32_t kStability = KILN_GF_STABILITY_INTERNAL;
+
+inline bool is_resolved(const KilnGateFunctionsApi* api = bound()) noexcept {
+    return kiln::gate::functions::is_resolved(kStableId, api);
+}
+inline uintptr_t address(const KilnGateFunctionsApi* api = bound()) noexcept {
+    return kiln::gate::functions::address_of(kStableId, api);
+}
+
+struct Event {
+    uintptr_t caller() const noexcept { return caller_; }
+    bool cancelled() const noexcept { return (flags_ & KILN_GF_CALL_CANCELLED) != 0; }
+    explicit Event(const KilnGameFuncCall* kiln_call_) noexcept
+        : caller_(kiln_call_->caller), flags_(kiln_call_->flags) {}
+
+private:
+    uintptr_t caller_;
+    uint32_t flags_;
+};
+
+inline CallResult<void> invoke_for_test(const KilnGateFunctionsApi* kiln_api_, uintptr_t kiln_caller_ = 0) noexcept {
+    return detail::invoke_test_impl<void, 0>(kiln_api_, kStableId, kiln_caller_, std::index_sequence<>{});
+}
+inline CallResult<void> invoke_for_test(uintptr_t kiln_caller_ = 0) noexcept {
+    return invoke_for_test(bound(), kiln_caller_);
+}
+
+// Map Travel Note: Travel Check: the call ui.mapTravelNote makes to players.travelRefusal at one place. A wrapper has
+// players.travelRefusal's signature.
+struct call_travelCheck {
+    static constexpr const char* kName = "ui.mapTravelNote#travelCheck";
+    static constexpr const char* kDisplayName = "Map Travel Note: Travel Check";
+    static constexpr const char* kCallee = "players.travelRefusal";
+
+    static KilnResult wrap(KilnOwner owner, const KilnHookOrder* order, void* fn, void** original, KilnHandle* out,
+                           const KilnGateFunctionsApi* api = bound()) noexcept {
+        if (!api || api->header.size < offsetof(KilnGateFunctionsApi, wrap_call) + sizeof(api->wrap_call) || !api->wrap_call)
+            return KILN_ERR_UNAVAILABLE;
+        return api->wrap_call(owner, KilnStr{kName, 28u}, order, fn, original, out);
+    }
+};
+
+}  // namespace ui::mapTravelNote
+
+namespace ui::materialCatalog {
+
+inline constexpr const char* kId = "ui.materialCatalog";
+inline constexpr uint32_t kStableId = 0x0036043cu;
+inline constexpr const char* kSymbol = "ui/MaterialCatalog";
+inline constexpr uint32_t kSide = KILN_GF_SIDE_CLIENT;
+inline constexpr uint32_t kThread = KILN_GF_THREAD_CLIENT_MAIN;
+inline constexpr uint32_t kModes = 0u;
+inline constexpr uint32_t kStability = KILN_GF_STABILITY_INTERNAL;
+
+inline bool is_resolved(const KilnGateFunctionsApi* api = bound()) noexcept {
+    return kiln::gate::functions::is_resolved(kStableId, api);
+}
+inline uintptr_t address(const KilnGateFunctionsApi* api = bound()) noexcept {
+    return kiln::gate::functions::address_of(kStableId, api);
+}
+
+struct Event {
+    uintptr_t caller() const noexcept { return caller_; }
+    bool cancelled() const noexcept { return (flags_ & KILN_GF_CALL_CANCELLED) != 0; }
+    explicit Event(const KilnGameFuncCall* kiln_call_) noexcept
+        : caller_(kiln_call_->caller), flags_(kiln_call_->flags) {}
+
+private:
+    uintptr_t caller_;
+    uint32_t flags_;
+};
+
+inline CallResult<void> invoke_for_test(const KilnGateFunctionsApi* kiln_api_, uintptr_t kiln_caller_ = 0) noexcept {
+    return detail::invoke_test_impl<void, 0>(kiln_api_, kStableId, kiln_caller_, std::index_sequence<>{});
+}
+inline CallResult<void> invoke_for_test(uintptr_t kiln_caller_ = 0) noexcept {
+    return invoke_for_test(bound(), kiln_caller_);
+}
+
+// Material Catalog: Hint Bar: the call ui.materialCatalog makes to ui.actionHints at one place. A wrapper has
+// ui.actionHints's signature.
+struct call_hintBar {
+    static constexpr const char* kName = "ui.materialCatalog#hintBar";
+    static constexpr const char* kDisplayName = "Material Catalog: Hint Bar";
+    static constexpr const char* kCallee = "ui.actionHints";
+
+    static KilnResult wrap(KilnOwner owner, const KilnHookOrder* order, void* fn, void** original, KilnHandle* out,
+                           const KilnGateFunctionsApi* api = bound()) noexcept {
+        if (!api || api->header.size < offsetof(KilnGateFunctionsApi, wrap_call) + sizeof(api->wrap_call) || !api->wrap_call)
+            return KILN_ERR_UNAVAILABLE;
+        return api->wrap_call(owner, KilnStr{kName, 26u}, order, fn, original, out);
+    }
+};
+
+}  // namespace ui::materialCatalog
+
+namespace ui::playSelectMenu {
+
+inline constexpr const char* kId = "ui.playSelectMenu";
+inline constexpr uint32_t kStableId = 0x0036043du;
+inline constexpr const char* kSymbol = "ui/PlaySelectMenu";
+inline constexpr uint32_t kSide = KILN_GF_SIDE_CLIENT;
+inline constexpr uint32_t kThread = KILN_GF_THREAD_CLIENT_MAIN;
+inline constexpr uint32_t kModes = 0u;
+inline constexpr uint32_t kStability = KILN_GF_STABILITY_INTERNAL;
+
+inline bool is_resolved(const KilnGateFunctionsApi* api = bound()) noexcept {
+    return kiln::gate::functions::is_resolved(kStableId, api);
+}
+inline uintptr_t address(const KilnGateFunctionsApi* api = bound()) noexcept {
+    return kiln::gate::functions::address_of(kStableId, api);
+}
+
+struct Event {
+    uintptr_t caller() const noexcept { return caller_; }
+    bool cancelled() const noexcept { return (flags_ & KILN_GF_CALL_CANCELLED) != 0; }
+    explicit Event(const KilnGameFuncCall* kiln_call_) noexcept
+        : caller_(kiln_call_->caller), flags_(kiln_call_->flags) {}
+
+private:
+    uintptr_t caller_;
+    uint32_t flags_;
+};
+
+inline CallResult<void> invoke_for_test(const KilnGateFunctionsApi* kiln_api_, uintptr_t kiln_caller_ = 0) noexcept {
+    return detail::invoke_test_impl<void, 0>(kiln_api_, kStableId, kiln_caller_, std::index_sequence<>{});
+}
+inline CallResult<void> invoke_for_test(uintptr_t kiln_caller_ = 0) noexcept {
+    return invoke_for_test(bound(), kiln_caller_);
+}
+
+// Play Menu: Tile Focus Group: the call ui.playSelectMenu makes to ui.focusGroupBegin at one place. A wrapper has
+// ui.focusGroupBegin's signature.
+struct call_tileFocus {
+    static constexpr const char* kName = "ui.playSelectMenu#tileFocus";
+    static constexpr const char* kDisplayName = "Play Menu: Tile Focus Group";
+    static constexpr const char* kCallee = "ui.focusGroupBegin";
+
+    static KilnResult wrap(KilnOwner owner, const KilnHookOrder* order, void* fn, void** original, KilnHandle* out,
+                           const KilnGateFunctionsApi* api = bound()) noexcept {
+        if (!api || api->header.size < offsetof(KilnGateFunctionsApi, wrap_call) + sizeof(api->wrap_call) || !api->wrap_call)
+            return KILN_ERR_UNAVAILABLE;
+        return api->wrap_call(owner, KilnStr{kName, 27u}, order, fn, original, out);
+    }
+};
+
+// Play Menu: Tile Size: the call ui.playSelectMenu makes to ui.frameSetSize at one place. A wrapper has
+// ui.frameSetSize's signature.
+struct call_tileSize {
+    static constexpr const char* kName = "ui.playSelectMenu#tileSize";
+    static constexpr const char* kDisplayName = "Play Menu: Tile Size";
+    static constexpr const char* kCallee = "ui.frameSetSize";
+
+    static KilnResult wrap(KilnOwner owner, const KilnHookOrder* order, void* fn, void** original, KilnHandle* out,
+                           const KilnGateFunctionsApi* api = bound()) noexcept {
+        if (!api || api->header.size < offsetof(KilnGateFunctionsApi, wrap_call) + sizeof(api->wrap_call) || !api->wrap_call)
+            return KILN_ERR_UNAVAILABLE;
+        return api->wrap_call(owner, KilnStr{kName, 26u}, order, fn, original, out);
+    }
+};
+
+// Play Menu: Join Tile Size: the call ui.playSelectMenu makes to ui.frameSetSize at one place. A wrapper has
+// ui.frameSetSize's signature.
+struct call_joinTileSize {
+    static constexpr const char* kName = "ui.playSelectMenu#joinTileSize";
+    static constexpr const char* kDisplayName = "Play Menu: Join Tile Size";
+    static constexpr const char* kCallee = "ui.frameSetSize";
+
+    static KilnResult wrap(KilnOwner owner, const KilnHookOrder* order, void* fn, void** original, KilnHandle* out,
+                           const KilnGateFunctionsApi* api = bound()) noexcept {
+        if (!api || api->header.size < offsetof(KilnGateFunctionsApi, wrap_call) + sizeof(api->wrap_call) || !api->wrap_call)
+            return KILN_ERR_UNAVAILABLE;
+        return api->wrap_call(owner, KilnStr{kName, 30u}, order, fn, original, out);
+    }
+};
+
+// Play Menu: Session Starter Tile: the call ui.playSelectMenu makes to ui.uiScopeOpen at one place. A wrapper has
+// ui.uiScopeOpen's signature.
+struct call_sessionStarterTile {
+    static constexpr const char* kName = "ui.playSelectMenu#sessionStarterTile";
+    static constexpr const char* kDisplayName = "Play Menu: Session Starter Tile";
+    static constexpr const char* kCallee = "ui.uiScopeOpen";
+
+    static KilnResult wrap(KilnOwner owner, const KilnHookOrder* order, void* fn, void** original, KilnHandle* out,
+                           const KilnGateFunctionsApi* api = bound()) noexcept {
+        if (!api || api->header.size < offsetof(KilnGateFunctionsApi, wrap_call) + sizeof(api->wrap_call) || !api->wrap_call)
+            return KILN_ERR_UNAVAILABLE;
+        return api->wrap_call(owner, KilnStr{kName, 36u}, order, fn, original, out);
+    }
+};
+
+}  // namespace ui::playSelectMenu
+
+namespace ui::savedWorldInspector {
+
+inline constexpr const char* kId = "ui.savedWorldInspector";
+inline constexpr uint32_t kStableId = 0x0036043eu;
+inline constexpr const char* kSymbol = "ui/SavedWorldInspector";
+inline constexpr uint32_t kSide = KILN_GF_SIDE_CLIENT;
+inline constexpr uint32_t kThread = KILN_GF_THREAD_CLIENT_MAIN;
+inline constexpr uint32_t kModes = 0u;
+inline constexpr uint32_t kStability = KILN_GF_STABILITY_INTERNAL;
+
+inline bool is_resolved(const KilnGateFunctionsApi* api = bound()) noexcept {
+    return kiln::gate::functions::is_resolved(kStableId, api);
+}
+inline uintptr_t address(const KilnGateFunctionsApi* api = bound()) noexcept {
+    return kiln::gate::functions::address_of(kStableId, api);
+}
+
+struct Event {
+    uintptr_t caller() const noexcept { return caller_; }
+    bool cancelled() const noexcept { return (flags_ & KILN_GF_CALL_CANCELLED) != 0; }
+    explicit Event(const KilnGameFuncCall* kiln_call_) noexcept
+        : caller_(kiln_call_->caller), flags_(kiln_call_->flags) {}
+
+private:
+    uintptr_t caller_;
+    uint32_t flags_;
+};
+
+inline CallResult<void> invoke_for_test(const KilnGateFunctionsApi* kiln_api_, uintptr_t kiln_caller_ = 0) noexcept {
+    return detail::invoke_test_impl<void, 0>(kiln_api_, kStableId, kiln_caller_, std::index_sequence<>{});
+}
+inline CallResult<void> invoke_for_test(uintptr_t kiln_caller_ = 0) noexcept {
+    return invoke_for_test(bound(), kiln_caller_);
+}
+
+// Saved World Inspector: Hint Bar: the call ui.savedWorldInspector makes to ui.actionHints at one place. A wrapper has
+// ui.actionHints's signature.
+struct call_hintBar {
+    static constexpr const char* kName = "ui.savedWorldInspector#hintBar";
+    static constexpr const char* kDisplayName = "Saved World Inspector: Hint Bar";
+    static constexpr const char* kCallee = "ui.actionHints";
+
+    static KilnResult wrap(KilnOwner owner, const KilnHookOrder* order, void* fn, void** original, KilnHandle* out,
+                           const KilnGateFunctionsApi* api = bound()) noexcept {
+        if (!api || api->header.size < offsetof(KilnGateFunctionsApi, wrap_call) + sizeof(api->wrap_call) || !api->wrap_call)
+            return KILN_ERR_UNAVAILABLE;
+        return api->wrap_call(owner, KilnStr{kName, 30u}, order, fn, original, out);
+    }
+};
+
+}  // namespace ui::savedWorldInspector
+
+namespace ui::textInputDialog {
+
+inline constexpr const char* kId = "ui.textInputDialog";
+inline constexpr uint32_t kStableId = 0x0036043fu;
+inline constexpr const char* kSymbol = "ui/TextInputDialog";
+inline constexpr uint32_t kSide = KILN_GF_SIDE_CLIENT;
+inline constexpr uint32_t kThread = KILN_GF_THREAD_CLIENT_MAIN;
+inline constexpr uint32_t kModes = 0u;
+inline constexpr uint32_t kStability = KILN_GF_STABILITY_INTERNAL;
+
+inline bool is_resolved(const KilnGateFunctionsApi* api = bound()) noexcept {
+    return kiln::gate::functions::is_resolved(kStableId, api);
+}
+inline uintptr_t address(const KilnGateFunctionsApi* api = bound()) noexcept {
+    return kiln::gate::functions::address_of(kStableId, api);
+}
+
+struct Event {
+    uintptr_t caller() const noexcept { return caller_; }
+    bool cancelled() const noexcept { return (flags_ & KILN_GF_CALL_CANCELLED) != 0; }
+    explicit Event(const KilnGameFuncCall* kiln_call_) noexcept
+        : caller_(kiln_call_->caller), flags_(kiln_call_->flags) {}
+
+private:
+    uintptr_t caller_;
+    uint32_t flags_;
+};
+
+inline CallResult<void> invoke_for_test(const KilnGateFunctionsApi* kiln_api_, uintptr_t kiln_caller_ = 0) noexcept {
+    return detail::invoke_test_impl<void, 0>(kiln_api_, kStableId, kiln_caller_, std::index_sequence<>{});
+}
+inline CallResult<void> invoke_for_test(uintptr_t kiln_caller_ = 0) noexcept {
+    return invoke_for_test(bound(), kiln_caller_);
+}
+
+// Text Input Dialog: First Field State: the call ui.textInputDialog makes to chat.textInputState at one place. A wrapper has
+// chat.textInputState's signature.
+struct call_firstFieldState {
+    static constexpr const char* kName = "ui.textInputDialog#firstFieldState";
+    static constexpr const char* kDisplayName = "Text Input Dialog: First Field State";
+    static constexpr const char* kCallee = "chat.textInputState";
+
+    static KilnResult wrap(KilnOwner owner, const KilnHookOrder* order, void* fn, void** original, KilnHandle* out,
+                           const KilnGateFunctionsApi* api = bound()) noexcept {
+        if (!api || api->header.size < offsetof(KilnGateFunctionsApi, wrap_call) + sizeof(api->wrap_call) || !api->wrap_call)
+            return KILN_ERR_UNAVAILABLE;
+        return api->wrap_call(owner, KilnStr{kName, 34u}, order, fn, original, out);
+    }
+};
+
+// Text Input Dialog: Second Field State: the call ui.textInputDialog makes to chat.textInputState at one place. A wrapper has
+// chat.textInputState's signature.
+struct call_secondFieldState {
+    static constexpr const char* kName = "ui.textInputDialog#secondFieldState";
+    static constexpr const char* kDisplayName = "Text Input Dialog: Second Field State";
+    static constexpr const char* kCallee = "chat.textInputState";
+
+    static KilnResult wrap(KilnOwner owner, const KilnHookOrder* order, void* fn, void** original, KilnHandle* out,
+                           const KilnGateFunctionsApi* api = bound()) noexcept {
+        if (!api || api->header.size < offsetof(KilnGateFunctionsApi, wrap_call) + sizeof(api->wrap_call) || !api->wrap_call)
+            return KILN_ERR_UNAVAILABLE;
+        return api->wrap_call(owner, KilnStr{kName, 35u}, order, fn, original, out);
+    }
+};
+
+// Text Input Dialog: Third Field State: the call ui.textInputDialog makes to chat.textInputState at one place. A wrapper has
+// chat.textInputState's signature.
+struct call_thirdFieldState {
+    static constexpr const char* kName = "ui.textInputDialog#thirdFieldState";
+    static constexpr const char* kDisplayName = "Text Input Dialog: Third Field State";
+    static constexpr const char* kCallee = "chat.textInputState";
+
+    static KilnResult wrap(KilnOwner owner, const KilnHookOrder* order, void* fn, void** original, KilnHandle* out,
+                           const KilnGateFunctionsApi* api = bound()) noexcept {
+        if (!api || api->header.size < offsetof(KilnGateFunctionsApi, wrap_call) + sizeof(api->wrap_call) || !api->wrap_call)
+            return KILN_ERR_UNAVAILABLE;
+        return api->wrap_call(owner, KilnStr{kName, 34u}, order, fn, original, out);
+    }
+};
+
+// Text Input Dialog: Button Row End: the call ui.textInputDialog makes to ui.uiScopeClose at one place. A wrapper has
+// ui.uiScopeClose's signature.
+struct call_buttonRowEnd {
+    static constexpr const char* kName = "ui.textInputDialog#buttonRowEnd";
+    static constexpr const char* kDisplayName = "Text Input Dialog: Button Row End";
+    static constexpr const char* kCallee = "ui.uiScopeClose";
+
+    static KilnResult wrap(KilnOwner owner, const KilnHookOrder* order, void* fn, void** original, KilnHandle* out,
+                           const KilnGateFunctionsApi* api = bound()) noexcept {
+        if (!api || api->header.size < offsetof(KilnGateFunctionsApi, wrap_call) + sizeof(api->wrap_call) || !api->wrap_call)
+            return KILN_ERR_UNAVAILABLE;
+        return api->wrap_call(owner, KilnStr{kName, 31u}, order, fn, original, out);
+    }
+};
+
+// Text Input Dialog: Fourth Field State: the call ui.textInputDialog makes to chat.textInputState at one place. A wrapper has
+// chat.textInputState's signature.
+struct call_fourthFieldState {
+    static constexpr const char* kName = "ui.textInputDialog#fourthFieldState";
+    static constexpr const char* kDisplayName = "Text Input Dialog: Fourth Field State";
+    static constexpr const char* kCallee = "chat.textInputState";
+
+    static KilnResult wrap(KilnOwner owner, const KilnHookOrder* order, void* fn, void** original, KilnHandle* out,
+                           const KilnGateFunctionsApi* api = bound()) noexcept {
+        if (!api || api->header.size < offsetof(KilnGateFunctionsApi, wrap_call) + sizeof(api->wrap_call) || !api->wrap_call)
+            return KILN_ERR_UNAVAILABLE;
+        return api->wrap_call(owner, KilnStr{kName, 35u}, order, fn, original, out);
+    }
+};
+
+// Text Input Dialog: Fifth Field State: the call ui.textInputDialog makes to chat.textInputState at one place. A wrapper has
+// chat.textInputState's signature.
+struct call_fifthFieldState {
+    static constexpr const char* kName = "ui.textInputDialog#fifthFieldState";
+    static constexpr const char* kDisplayName = "Text Input Dialog: Fifth Field State";
+    static constexpr const char* kCallee = "chat.textInputState";
+
+    static KilnResult wrap(KilnOwner owner, const KilnHookOrder* order, void* fn, void** original, KilnHandle* out,
+                           const KilnGateFunctionsApi* api = bound()) noexcept {
+        if (!api || api->header.size < offsetof(KilnGateFunctionsApi, wrap_call) + sizeof(api->wrap_call) || !api->wrap_call)
+            return KILN_ERR_UNAVAILABLE;
+        return api->wrap_call(owner, KilnStr{kName, 34u}, order, fn, original, out);
+    }
+};
+
+}  // namespace ui::textInputDialog
 
 }  // namespace kiln::gate::functions
 

@@ -153,6 +153,33 @@ pub struct KilnGameFuncTapInfo {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnGameCallPointInfo {
+    pub size: u32,
+    pub func_id: u32,
+    pub call_index: u32,
+    pub callee_id: u32,
+    pub available: u32,
+    pub wrappers: u32,
+    pub name: [core::ffi::c_char; 128],
+    pub display_name: [core::ffi::c_char; 96],
+    pub callee: [core::ffi::c_char; 96],
+    pub reason: [core::ffi::c_char; 248],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnGameCallPointLink {
+    pub size: u32,
+    pub priority: i32,
+    pub newest_first: u32,
+    pub pad: u32,
+    pub handle: KilnHandle,
+    pub owner: [core::ffi::c_char; 64],
+    pub label: [core::ffi::c_char; 96],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnGameFuncSubDesc {
     pub size: u32,
     pub func_id: u32,
@@ -209,4 +236,8 @@ pub struct KilnGateFunctionsApi {
     pub prepare_call: Option<unsafe extern "C" fn(KilnOwner, u32, i32, u32, *mut usize) -> KilnResult>,
     pub note_call_fault: Option<unsafe extern "C" fn(u32, usize, u32)>,
     pub wrap: Option<unsafe extern "C" fn(KilnOwner, u32, *const KilnHookOrder, *mut core::ffi::c_void, *mut *mut core::ffi::c_void, *mut KilnHandle) -> KilnResult>,
+    pub wrap_call: Option<unsafe extern "C" fn(KilnOwner, KilnStr, *const KilnHookOrder, *mut core::ffi::c_void, *mut *mut core::ffi::c_void, *mut KilnHandle) -> KilnResult>,
+    pub find_call: Option<unsafe extern "C" fn(KilnStr, *mut KilnGameCallPointInfo) -> KilnResult>,
+    pub call_at: Option<unsafe extern "C" fn(u32, u32, *mut KilnGameCallPointInfo) -> KilnResult>,
+    pub call_link: Option<unsafe extern "C" fn(KilnStr, u32, *mut KilnGameCallPointLink) -> KilnResult>,
 }

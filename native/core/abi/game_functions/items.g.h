@@ -5968,6 +5968,21 @@ inline CallResult<void> invoke_for_test(void* context, bool collecting, uintptr_
     return invoke_for_test(bound(), context, collecting, kiln_caller_);
 }
 
+// Area Loot System: Loot Search: the call items.areaLootSystem makes to world.spatialQuery at one place. A wrapper has
+// world.spatialQuery's signature.
+struct call_lootSearch {
+    static constexpr const char* kName = "items.areaLootSystem#lootSearch";
+    static constexpr const char* kDisplayName = "Area Loot System: Loot Search";
+    static constexpr const char* kCallee = "world.spatialQuery";
+
+    static KilnResult wrap(KilnOwner owner, const KilnHookOrder* order, void* fn, void** original, KilnHandle* out,
+                           const KilnGateFunctionsApi* api = bound()) noexcept {
+        if (!api || api->header.size < offsetof(KilnGateFunctionsApi, wrap_call) + sizeof(api->wrap_call) || !api->wrap_call)
+            return KILN_ERR_UNAVAILABLE;
+        return api->wrap_call(owner, KilnStr{kName, 31u}, order, fn, original, out);
+    }
+};
+
 }  // namespace items::areaLootSystem
 
 namespace items::lootAction {
@@ -6032,7 +6047,131 @@ inline CallResult<void> invoke_for_test(void* context, uintptr_t kiln_caller_ = 
     return invoke_for_test(bound(), context, kiln_caller_);
 }
 
+// Loot Action: Loot Source Inventory: the call items.lootAction makes to items.lootSourceInventory at one place. A wrapper has
+// items.lootSourceInventory's signature.
+struct call_sourceInventory {
+    static constexpr const char* kName = "items.lootAction#sourceInventory";
+    static constexpr const char* kDisplayName = "Loot Action: Loot Source Inventory";
+    static constexpr const char* kCallee = "items.lootSourceInventory";
+
+    static KilnResult wrap(KilnOwner owner, const KilnHookOrder* order, void* fn, void** original, KilnHandle* out,
+                           const KilnGateFunctionsApi* api = bound()) noexcept {
+        if (!api || api->header.size < offsetof(KilnGateFunctionsApi, wrap_call) + sizeof(api->wrap_call) || !api->wrap_call)
+            return KILN_ERR_UNAVAILABLE;
+        return api->wrap_call(owner, KilnStr{kName, 32u}, order, fn, original, out);
+    }
+};
+
 }  // namespace items::lootAction
+
+namespace items::areaDepositTrigger {
+
+inline constexpr const char* kId = "items.areaDepositTrigger";
+inline constexpr uint32_t kStableId = 0x00360407u;
+inline constexpr const char* kSymbol = "items/AreaDepositTriggerSystem";
+inline constexpr uint32_t kSide = KILN_GF_SIDE_BOTH;
+inline constexpr uint32_t kThread = KILN_GF_THREAD_JOB_WORKER;
+inline constexpr uint32_t kModes = 0u;
+inline constexpr uint32_t kStability = KILN_GF_STABILITY_INTERNAL;
+
+inline bool is_resolved(const KilnGateFunctionsApi* api = bound()) noexcept {
+    return kiln::gate::functions::is_resolved(kStableId, api);
+}
+inline uintptr_t address(const KilnGateFunctionsApi* api = bound()) noexcept {
+    return kiln::gate::functions::address_of(kStableId, api);
+}
+
+struct Event {
+    uintptr_t caller() const noexcept { return caller_; }
+    bool cancelled() const noexcept { return (flags_ & KILN_GF_CALL_CANCELLED) != 0; }
+    explicit Event(const KilnGameFuncCall* kiln_call_) noexcept
+        : caller_(kiln_call_->caller), flags_(kiln_call_->flags) {}
+
+private:
+    uintptr_t caller_;
+    uint32_t flags_;
+};
+
+inline CallResult<void> invoke_for_test(const KilnGateFunctionsApi* kiln_api_, uintptr_t kiln_caller_ = 0) noexcept {
+    return detail::invoke_test_impl<void, 0>(kiln_api_, kStableId, kiln_caller_, std::index_sequence<>{});
+}
+inline CallResult<void> invoke_for_test(uintptr_t kiln_caller_ = 0) noexcept {
+    return invoke_for_test(bound(), kiln_caller_);
+}
+
+// Area Deposit Trigger: Deposit Events: the call items.areaDepositTrigger makes to world.collectEvents at one place. A wrapper has
+// world.collectEvents's signature.
+struct call_depositEvents {
+    static constexpr const char* kName = "items.areaDepositTrigger#depositEvents";
+    static constexpr const char* kDisplayName = "Area Deposit Trigger: Deposit Events";
+    static constexpr const char* kCallee = "world.collectEvents";
+
+    static KilnResult wrap(KilnOwner owner, const KilnHookOrder* order, void* fn, void** original, KilnHandle* out,
+                           const KilnGateFunctionsApi* api = bound()) noexcept {
+        if (!api || api->header.size < offsetof(KilnGateFunctionsApi, wrap_call) + sizeof(api->wrap_call) || !api->wrap_call)
+            return KILN_ERR_UNAVAILABLE;
+        return api->wrap_call(owner, KilnStr{kName, 38u}, order, fn, original, out);
+    }
+};
+
+// Area Deposit Trigger: Station Prop Lookup: the call items.areaDepositTrigger makes to world.entityRecord at one place. A wrapper has
+// world.entityRecord's signature.
+struct call_stationProp {
+    static constexpr const char* kName = "items.areaDepositTrigger#stationProp";
+    static constexpr const char* kDisplayName = "Area Deposit Trigger: Station Prop Lookup";
+    static constexpr const char* kCallee = "world.entityRecord";
+
+    static KilnResult wrap(KilnOwner owner, const KilnHookOrder* order, void* fn, void** original, KilnHandle* out,
+                           const KilnGateFunctionsApi* api = bound()) noexcept {
+        if (!api || api->header.size < offsetof(KilnGateFunctionsApi, wrap_call) + sizeof(api->wrap_call) || !api->wrap_call)
+            return KILN_ERR_UNAVAILABLE;
+        return api->wrap_call(owner, KilnStr{kName, 36u}, order, fn, original, out);
+    }
+};
+
+}  // namespace items::areaDepositTrigger
+
+namespace items::lootSourceInventory {
+
+inline constexpr const char* kId = "items.lootSourceInventory";
+inline constexpr uint32_t kStableId = 0x0036040au;
+inline constexpr const char* kSymbol = "items/LootSourceInventory";
+inline constexpr uint32_t kSide = KILN_GF_SIDE_BOTH;
+inline constexpr uint32_t kThread = KILN_GF_THREAD_JOB_WORKER;
+inline constexpr uint32_t kModes = 0u;
+inline constexpr uint32_t kStability = KILN_GF_STABILITY_INTERNAL;
+
+inline bool is_resolved(const KilnGateFunctionsApi* api = bound()) noexcept {
+    return kiln::gate::functions::is_resolved(kStableId, api);
+}
+inline uintptr_t address(const KilnGateFunctionsApi* api = bound()) noexcept {
+    return kiln::gate::functions::address_of(kStableId, api);
+}
+
+struct Event {
+    void* const context;
+    void* const source;
+    void* const reader;
+    uintptr_t caller() const noexcept { return caller_; }
+    bool cancelled() const noexcept { return (flags_ & KILN_GF_CALL_CANCELLED) != 0; }
+    void* result() const noexcept { return result_; }
+    explicit Event(const KilnGameFuncCall* kiln_call_) noexcept
+        : context(detail::read_arg<void*, 0>(kiln_call_->frame)), source(detail::read_arg<void*, 1>(kiln_call_->frame)), reader(detail::read_arg<void*, 2>(kiln_call_->frame)), caller_(kiln_call_->caller), flags_(kiln_call_->flags), result_(detail::read_ret<void*>(kiln_call_->frame)) {}
+
+private:
+    uintptr_t caller_;
+    uint32_t flags_;
+    void* result_;
+};
+
+inline CallResult<void*> invoke_for_test(const KilnGateFunctionsApi* kiln_api_, void* context, void* source, void* reader, uintptr_t kiln_caller_ = 0) noexcept {
+    return detail::invoke_test_impl<void*, 0>(kiln_api_, kStableId, kiln_caller_, std::index_sequence<0, 1, 2>{}, context, source, reader);
+}
+inline CallResult<void*> invoke_for_test(void* context, void* source, void* reader, uintptr_t kiln_caller_ = 0) noexcept {
+    return invoke_for_test(bound(), context, source, reader, kiln_caller_);
+}
+
+}  // namespace items::lootSourceInventory
 
 }  // namespace kiln::gate::functions
 

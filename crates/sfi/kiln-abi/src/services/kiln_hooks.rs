@@ -12,14 +12,23 @@ pub const KILN_CODE_MANAGED: u32 = 1;
 pub const KILN_CODE_ORIGINAL: u32 = 0;
 pub const KILN_CODE_UNKNOWN: u32 = 3;
 pub const KILN_HOOKS_CODE_RANGE_MAX: u32 = 65536;
+pub const KILN_HOOKS_ERR_PROLOGUE: i32 = 103;
 pub const KILN_HOOKS_ERR_SIG_MISMATCH: i32 = 100;
 pub const KILN_HOOKS_ERR_SIG_UNKNOWN: i32 = 101;
 pub const KILN_HOOKS_ERR_UNCHECKED: i32 = 102;
 pub const KILN_HOOKS_MODULE_GAME: u32 = 1;
 pub const KILN_HOOKS_MODULE_PINNED: u32 = 2;
+pub const KILN_HOOKS_PROLOGUE_MAX: u32 = 128;
+pub const KILN_HOOKS_PROLOGUE_REPLACED_MAX: u32 = 32;
 pub const KILN_HOOKS_SERVICE: &[u8] = b"kiln.hooks\0";
 pub const KILN_HOOKS_VERSION: u32 = 2;
 pub const KILN_HOOK_NEWEST_FIRST: u32 = 1;
+pub const KILN_PATCH_GROUP_MAX_ITEMS: u32 = 64;
+pub const KILN_PATCH_GROUP_NONE: u32 = 0;
+pub const KILN_PATCH_GROUP_OFF: u32 = 1;
+pub const KILN_PATCH_GROUP_ON: u32 = 2;
+pub const KILN_PATCH_GROUP_WAITING_OFF: u32 = 4;
+pub const KILN_PATCH_GROUP_WAITING_ON: u32 = 3;
 pub const KILN_SIG_BOOL: u32 = 11;
 pub const KILN_SIG_BYVAL: u32 = 13;
 pub const KILN_SIG_F32: u32 = 9;
@@ -38,6 +47,17 @@ pub const KILN_SIG_U8: u32 = 2;
 pub const KILN_SIG_VOID: u32 = 0;
 pub const KILN_TYPED_CONTINUE: u64 = 0;
 pub const KILN_TYPED_SKIP: u64 = 1;
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnPatchItem {
+    pub size: u32,
+    pub reserved: u32,
+    pub address: usize,
+    pub bytes: *const core::ffi::c_void,
+    pub n: usize,
+    pub expected: *const core::ffi::c_void,
+}
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -240,4 +260,9 @@ pub struct KilnHooksApi {
     pub write_owned: Option<unsafe extern "C" fn(KilnOwner, usize, *const core::ffi::c_void, usize) -> KilnResult>,
     pub read_owned: Option<unsafe extern "C" fn(KilnOwner, usize, *mut core::ffi::c_void, usize) -> KilnResult>,
     pub note_owned: Option<unsafe extern "C" fn(KilnOwner, usize, *const core::ffi::c_void, *const core::ffi::c_void, usize, u32, KilnStr) -> KilnResult>,
+    pub raw_detour_ex: Option<unsafe extern "C" fn(KilnOwner, usize, *const KilnHookOrder, *mut core::ffi::c_void, *mut *mut core::ffi::c_void, *const core::ffi::c_void, usize, usize, *mut KilnHandle) -> KilnResult>,
+    pub patch_group: Option<unsafe extern "C" fn(KilnOwner, *const KilnPatchItem, u32, *mut KilnHandle) -> KilnResult>,
+    pub group_set: Option<unsafe extern "C" fn(KilnHandle, u32) -> KilnResult>,
+    pub group_state: Option<unsafe extern "C" fn(KilnHandle) -> u32>,
+    pub last_refusal: Option<unsafe extern "C" fn(*mut core::ffi::c_char, usize, *mut usize) -> KilnResult>,
 }

@@ -1852,7 +1852,7 @@
       "writes": [
         {
           "what": "invokes cataloged game functions via SEH frame dispatch and allows subscribers to modify call arguments, return values, or tap registers within declared write_mask",
-          "at": "native/core/src/services/game_functions_service.cpp:347-358"
+          "at": "native/core/src/services/game_functions_service.cpp:354-365"
         }
       ],
       "api": [
@@ -1861,10 +1861,10 @@
         "Kiln.GameFunctionTapDescriptor"
       ],
       "evidence": [
-        "native/core/abi/services/kiln_gate_functions.h:155",
+        "native/core/abi/services/kiln_gate_functions.h:156",
         "native/core/src/services/game_functions_service.cpp:200-258",
-        "native/core/src/services/game_functions_service.cpp:639-671",
-        "native/core/src/services/game_functions_service.cpp:748"
+        "native/core/src/services/game_functions_service.cpp:646-678",
+        "native/core/src/services/game_functions_service.cpp:757"
       ],
       "confidence": "checked",
       "note": "canonical single-hook multiplexer and SEH call gateway for cataloged game functions (schema/registry/gameFunctions.json); each function and tap checks its own sigdb symbol and capability row before resolving or subscribing"
@@ -1902,7 +1902,7 @@
         "native/core/src/services/hooks.cpp:1-20",
         "native/core/src/services/hooks.cpp:245-321",
         "native/core/src/services/hooks.cpp:1096-1140",
-        "native/core/src/services/hooks.cpp:1531-1581"
+        "native/core/src/services/hooks.cpp:1539-1589"
       ],
       "confidence": "checked",
       "note": "the raw tier: every write and detour target comes from the caller (a mod's own sigdb fragment or scan), so the dependence on game layout is the caller's; the service is the highest class it can be without its own offsets"
