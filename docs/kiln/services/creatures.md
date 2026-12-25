@@ -168,7 +168,8 @@ template bytes, applies the field, and points that creature's slot at the copy; 
   when the path names none), `EnemyArsenalReference`, `Aggro`, `EnemyScaling`, `EnemyAiming`, `FleeSensor`, `EnemyPhases`,
   `HitReactionBehavior`, `Locomotion`, `PathWalker`, `SubEntities` and other components with a template part. A component
   that exists only per creature (`Health`, `Movement`, `FriendSensor`, `Actor`) has no template value: both throw
-  `NotSupportedException`. Read those with `World.TryRead`. Before 0.2.0-dev.33.32 such a name was not refused: `AiAccess.Get`
+  `NotSupportedException`, as they do for a component this creature lacks, and kiln.log says once for each such component
+  why. Read those with `World.TryRead`. Before 0.2.0-dev.33.33 such a name was not refused: `AiAccess.Get`
   could answer a meaningless value, and `Ai.Set` could write into the game's own bookkeeping. Don't use one there.
 - Values are text: numbers, `true/false`, enum names (`Melee`), flags (`UseTaunt|Move` sets, `+Sleep -FleeHome`
   changes), GUIDs, `keen::Time` in seconds (`4`, `250ms`). `Creatures.AiFields("Enemy01BehaviorState")` lists every

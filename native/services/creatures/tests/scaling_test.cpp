@@ -44,7 +44,16 @@ Layout L;
 Fns fn;
 Features F;
 
-void logf(int, const char*, ...) {}
+std::vector<std::string> g_log;
+void logf(int level, const char* format, ...) {
+    if (level != KILN_LOG_WARN) return;
+    char line[512];
+    va_list args;
+    va_start(args, format);
+    std::vsnprintf(line, sizeof line, format, args);
+    va_end(args);
+    g_log.emplace_back(line);
+}
 bool parse_guid(std::string_view, uint8_t*) { return false; }
 std::string guid_text(const uint8_t*) { return {}; }
 void ai_release_owner(KilnOwner) {}
@@ -93,6 +102,7 @@ struct Entity {
     uint8_t level_comp[16] = {};
     // DamageMod attribute component: header(8) + DamageMod(+8) + Base(+12) + Mult(+16) + Adder(+20)
     uint8_t damage_comp[24] = {};
+    uint8_t health_comp[16] = {};
     // DynamicEnemyScaling component (resizable for shifted-offset tests)
     std::vector<uint8_t> scaling_comp;
     // Health and stamina state updated by enemy_scaling
@@ -216,6 +226,8 @@ struct World {
         reg_type("keen::ecs::Enemy01BehaviorState", 0x12, 16, {
             {"aggroRange", t_f32, 0},
         });
+        reg_type("keen::ecs::Health", 0x12, 16, {{"Health", t_s32, 8}});           // per entity only
+        reg_type("keen::ecs::EnemyPhases", 0x12, 16, {{"phaseCount", t_u32, 0}});  // a template part, not this creature's
     }
 
     Entity& add_entity(KilnEntity id, uint32_t level = 1, uint32_t level_max = 105) {
@@ -365,6 +377,10 @@ void* component(KilnEntity e, uint32_t hash, uint32_t* size) {
         if (size) *size = static_cast<uint32_t>(it->second.scaling_comp.size());
         return it->second.scaling_comp.data();
     }
+    if (hash == ecs_hash("Health")) {
+        if (size) *size = sizeof it->second.health_comp;
+        return it->second.health_comp;
+    }
     return nullptr;
 }
 
@@ -401,7 +417,7 @@ bool seh_template_slot(uintptr_t, uint32_t hash, uint32_t e, void*** out) {
         *out = &it->second.behavior_slot;
         return true;
     }
-    return false;
+    return true;  // the creature is there and has no such slot
 }
 bool seh_template_component(uintptr_t w, uint32_t hash, uint32_t e, void** out) {
     void** s = nullptr;
@@ -811,6 +827,26 @@ void test_a_copy_waits_ten_seconds_at_any_step_rate() {
     kiln::play_clock.now = &kiln::PlayClock::steady_ms;
 }
 
+// Ai.Set and Ai.Get with a component that has no template settings: refused, and the reason is in kiln.log once for each
+// component. A creature that merely lacks the component is an ordinary answer, and nothing is logged.
+void test_a_component_without_template_settings_is_said_once() {
+    kcr::test::reset_state();
+    kcr::test::g_w.add_entity(60);
+    kcr::g_log.clear();
+    std::string out = "untouched";
+    CHECK(kcr::copy_get(60, "EnemyPhases", "phaseCount", &out, nullptr) == KILN_ERR_UNAVAILABLE);
+    CHECK(kcr::g_log.empty());
+    for (int i = 0; i < 3; ++i) {
+        CHECK(kcr::copy_get(60, "Health", "Health", &out, nullptr) == KILN_ERR_UNAVAILABLE);
+        CHECK(kcr::copy_set(kVillagerOwner, 60, "Health", "Health", "5") == KILN_ERR_UNAVAILABLE);
+    }
+    CHECK(out == "untouched");
+    CHECK(kcr::g_log.size() == 1 && kcr::g_log[0].find("Health") != std::string::npos &&
+          kcr::g_log[0].find("per creature only") != std::string::npos);
+    CHECK(kcr::copy_get(61, "Health", "Health", &out, nullptr) == KILN_ERR_NOT_FOUND);
+    CHECK(kcr::g_log.size() == 1);
+}
+
 }  // namespace
 
 int main() {
@@ -821,6 +857,7 @@ int main() {
     test_direct_enemy_scaling_edits_same_level_write_and_edge_cases();
     test_shifted_reflection_offsets_and_fallback();
     test_noop_changes_keep_a_raised_max_health();
+    test_a_component_without_template_settings_is_said_once();
     kcr::test::free_all_copies();
     std::printf("scaling: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

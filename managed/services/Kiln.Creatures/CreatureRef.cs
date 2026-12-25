@@ -603,8 +603,8 @@ public readonly unsafe struct CreatureRef
 /// ("Aggro.applyEnemyValue", "EnemyScaling.enemyLevelScaling.health"); without one it is Enemy01BehaviorState.
 /// <para>Only components whose values a template gives have such settings: Enemy01BehaviorState, EnemyArsenalReference,
 /// Aggro, EnemyScaling, EnemyAiming, FleeSensor, EnemyPhases, HitReactionBehavior, Locomotion, PathWalker, SubEntities and
-/// the like. One that exists only per creature (Health, Movement, FriendSensor) has none:
-/// <see cref="NotSupportedException"/>.</para></summary>
+/// the like. One that exists only per creature (Health, Movement, FriendSensor) has none: <see cref="Get(string)"/> and
+/// <see cref="Set(string, string)"/> throw <see cref="NotSupportedException"/>, as for a component this creature lacks.</para></summary>
 public readonly unsafe struct AiAccess
 {
     private readonly EntityId _e;
