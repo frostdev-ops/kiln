@@ -99,6 +99,8 @@ data):
 
 `op: "visual"` makes a visual template for a new item: a copy of `base` whose ModelResource points at `model`.
 
+`op: "region"` makes the files that hide a part of the player's own body: [Regions of the player's body](#regions-of-the-players-body).
+
 **One recipe for models and sounds.** A step may name its own cooker with `"tool"`, which defaults to the file's
 `tool`, which defaults to `modelcook`. A mod with models and sounds keeps one `cook.json`:
 ```json
@@ -470,6 +472,47 @@ model; only the behaviour is a copy of the Vukah's.
 - whether the shadow follows the pose.
 
 **Afterwards:** quit the game, then `tools/client/client.sh undeploy --real`. Don't use `level`, `xp` or `skillpoints` for these checks: on a real client they can fire Steam achievements.
+
+## Regions of the player's body
+
+Since 0.2.0-dev.33.34. Not yet seen in a real game.
+
+A **region** is a part of the game's own body that a mod can hide: the ears, say, so that the mod's own can take their place. The mod says
+where the part is. The cook on the player's PC does the rest: for every model of that body slot in the player's game (every head, of both
+sexes) it makes a patch that closes the skin over the part, curved like the skin around it. The player keeps their own face and skin. The
+files are made from the game's data, so they stay in `assets/cooked/` and no package holds them.
+
+A `bodyRegions` block needs no step in `cook.json`:
+```json
+{ "format": 1,
+  "bodyRegions": {
+    "human-ears": { "name": "Ears", "of": "Head",
+      "volumes": [ { "center": [0.1, 1.733, -0.024], "radii": [0.034, 0.076, 0.056], "mirror": true } ] } } }
+```
+A region that code defines needs a step, since the cook can't see code: `{ "op": "region", "name": "human-ears", "of": "Head", "volumes": […] }`,
+with the same values as in the code. A step wins over a block of the same name.
+
+- `of`: the body slot whose models the part is cut from: `Head`, `Hair`, `EyeBrow`, `Beard`, `Neck`, `Collar`, `Chest`, `Waist`, `Crotch`,
+  `UpperArms`, `LowerArms`, `Hands`, `UpperLegs`, `LowerLegs` or `Feet`.
+- `volumes`: ellipsoids, each with a `center` and `radii` in metres. They are written in the rest pose of the glTF that
+  `kiln skeleton player` writes: y up, +z forward. `"mirror": true` takes the other side of the body too.
+- `model`: a closed glTF mesh of yours in the same space, for a shape that ellipsoids don't fit. What is inside it is the region.
+- `bone`: a bone of the player (`j17_Head`) or a group (`Head`, `Neck`, `Spine`, `Arms`, `Hands`, `Legs`, `Feet`, `Body`, …): everything
+  weighted at least half to it.
+
+Give at least one of `volumes`, `model` and `bone`; with several, the region is all of them together.
+
+**What the cook writes:** `assets/cooked/<model>.<shape>.region`, one for each model the region touches. `<shape>` follows from the region's
+values and its mesh file, so two mods with the same region share it. The cook report lists the models it patched and the ones it left, with
+the reason. A file an earlier cook made of a region that has changed or gone is deleted. A dedicated server makes none.
+
+**Limits:**
+- A region that touches no model of its slot is an error, in one line that names it. A player's cook goes on without that region.
+- One region hides one part of a model. Where it reaches into a part with another material, those vertices stay, and the cook says so.
+- Cloth is not patched.
+- The patch does not move with the model's own shapes (the ones a hood or hat uses).
+- A piece that lies in the region as a whole (nothing of it sticks out to join) is only folded away.
+- Try your volumes on several heads: ears and noses differ from head to head, and a volume that is too tight leaves a rim.
 
 ## Physics
 Since 0.2.0-dev.31 the cook writes **cloth** (a primitive the game simulates as cloth: a banner, a cape, a skirt) and **bone chains** (2 to 8 joints
