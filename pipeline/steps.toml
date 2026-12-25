@@ -12,6 +12,15 @@ shared_caches = ["cc-native"]
 [input.release]
 why = "the finished release folder: linux/, runtime/, sdk/, …, SHA256SUMS"
 
+[input.image]
+why = "the server image that `pipe run server-image` made: image.tar and what was found in it"
+
+[input.symbols]
+why = "the debug symbols of the release's programs"
+
+[input.receipt]
+why = "receipt.json and notes.md of the release; pipe gives this folder itself"
+
 # ---- the runtime: native code, .NET and third-party parts, one build per commit for labs and the release. The outputs lie as
 # tools/package/stage.sh and tools/deploy-server.sh want them in $KILN_OUT, so all of them together are a build folder.
 # What comes from the network comes with a fetch step. After a change to a lock file, a list or a pin here:
@@ -297,15 +306,6 @@ tier    = "release"
 class   = "pure"
 est_s   = 2
 why     = "every Rust file of the runtime was built with the Rust of its own part"
-
-[input.image]
-why = "the server image that `pipe run server-image` made: image.tar and what was found in it"
-
-[input.symbols]
-why = "the debug symbols of the release's programs"
-
-[input.receipt]
-why = "receipt.json and notes.md of the release; pipe gives this folder itself"
 
 # ---- the checks on the finished files (moved out of tools/release/checks.sh; `why` is the text of the PASS/FAIL line)
 
