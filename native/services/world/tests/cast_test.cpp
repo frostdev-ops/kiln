@@ -126,6 +126,26 @@ void refused_and_never_taken() {
     CHECK(b.empty());
 }
 
+// The game's check let it through and the game still did not start it: in a glide or a long fall it never does without the
+// player's switch. Said before anybody reads the end.
+void a_refusal_says_why() {
+    Book b;
+    uint64_t id = 0, other = 0;
+    b.ask(7, to(3, 500), 0, &id);
+    b.passed(id, false, 0, 10);
+    b.ask(7, to(4, 500), 0, &other);
+    b.passed(other, false, KILN_TRAVEL_REFUSED_WATER, 10);
+    const auto open = b.unexplained();
+    CHECK(open.size() == 1 && open[0].id == id && open[0].player == 3);
+    b.explain(id, KILN_TRAVEL_REFUSED_GLIDING);
+    KilnTravelCast r{};
+    CHECK(b.read(id, &r) && r.end == KILN_CAST_END_REFUSED && r.refusal == KILN_TRAVEL_REFUSED_GLIDING);
+    CHECK(b.read(other, &r) && r.refusal == KILN_TRAVEL_REFUSED_WATER);
+    const auto told = b.take_reports();
+    CHECK(told.size() == 2 && told[0].refusal == KILN_TRAVEL_REFUSED_GLIDING && told[1].refusal == KILN_TRAVEL_REFUSED_WATER);
+    CHECK(b.unexplained().empty());
+}
+
 uint32_t broken_off(Seen later) {
     Book b;
     uint64_t id = 0;
@@ -353,6 +373,7 @@ int main() {
     the_whole_way();
     one_cast_per_player();
     refused_and_never_taken();
+    a_refusal_says_why();
     every_wait_ends();
     cancel_takes_effect_at_the_landing();
     the_games_own();

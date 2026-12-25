@@ -124,8 +124,9 @@ Events.On<TeleportCastEvent>(e =>                   // every travel, the game's 
   `TeleportCastOptions.Replace` is set: then the running action goes to the new target, the game's own too.
 - **Travel rules.** A mod's cast starts in the Shroud, while falling and under water too. With
   `RespectTravelRules = true` the game may refuse it as it refuses a map travel (`End = Refused`, `Refused` says which
-  rule), with the player's four travel switches (`PlayerRules.TravelFromShroud` and the others) counted. While gliding or in a long fall the game refuses it
-  unless the player has the matching switch.
+  rule), with the player's four travel switches (`PlayerRules.TravelFromShroud` and the others) counted. While gliding or
+  in a long fall the game refuses any cast unless the player has the matching switch (`TravelWhileGliding`,
+  `TravelWhileFalling`); `Refused` then says `Gliding` or `Falling`.
 - **Cancel** takes effect at the landing: the character plays the action to its end and stays where it is.
 - **Breaking off.** When the game breaks an action off (a hit, a jump, a dodge) Kiln sees it because no move comes; the
   event follows within 7 s of the start.

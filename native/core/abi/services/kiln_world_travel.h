@@ -132,7 +132,8 @@ typedef struct KilnTravelCast {
     KilnEntity player;
     uint32_t flags;
     uint32_t end;
-    uint32_t refusal; /* KILN_TRAVEL_REFUSED_* when the game's travel rules refused it */
+    uint32_t refusal; /* KILN_TRAVEL_REFUSED_*: the game's travel rules, or the glide or fall the character was in; 0:
+                         it was busy with something else */
     KilnVec3 target;  /* valid with KILN_CAST_F_HAS_TARGET */
     KilnVec3 from;    /* where the player stood when it started */
 } KilnTravelCast;     /* 80 bytes */

@@ -23,6 +23,7 @@ public sealed unsafe class TeleportCastTests
 
     private static uint _parts;
     private static int _casts, _refuse, _watches, _unwatches, _cancels;
+    private static bool _mounted;
     private static ulong _next, _busyWith;
     private static TravelNative.CastRequest _asked;
     private static TravelNative.CastRecord _record;  // the one cast the fake knows
@@ -34,6 +35,14 @@ public sealed unsafe class TeleportCastTests
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static uint Parts() => _parts;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Check(uint player, TravelNative.Check* o)
+    {
+        o->Known = 1;
+        o->Mounted = _mounted ? 1u : 0;
+        return 0;
+    }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int Cast(ulong owner, TravelNative.CastRequest* r, ulong* id)
@@ -98,6 +107,7 @@ public sealed unsafe class TeleportCastTests
         var t = (TravelNative.Table*)NativeMemory.AllocZeroed((nuint)sizeof(TravelNative.Table));
         t->Header = new ServiceHeader { Size = (uint)sizeof(TravelNative.Table), Version = TravelNative.Version };
         t->Parts = &Parts;
+        t->Read = &Check;
         t->Cast = &Cast;
         t->CastRead = &CastRead;
         t->CastOf = &CastOf;
@@ -110,6 +120,7 @@ public sealed unsafe class TeleportCastTests
         _parts = parts;
         _casts = _refuse = _watches = _unwatches = _cancels = 0;
         _busyWith = 0;
+        _mounted = false;
         _record = default;
         _watcher = 0;
         try
@@ -199,6 +210,15 @@ public sealed unsafe class TeleportCastTests
         Assert.Equal(TeleportCastEnd.Busy, Teleport.Cast(P, There).End);
         Assert.Equal(TeleportCastEnd.Refused, Teleport.Cast(EntityId.None, There).End);
         Assert.Equal((2, 0), (_casts, _cancels));
+        // a request the game's side takes for wrong says what is wrong with it
+        _busyWith = 0;
+        _refuse = WorldNative.InvalidArgument;
+        no = Teleport.Cast(P, new WorldPosition(90000, 50, 2000));
+        Assert.Equal(TeleportCastEnd.Refused, no.End);
+        Assert.Contains("no place in the world", no.Reason);
+        _mounted = true;
+        no = Teleport.Cast(P, There);
+        Assert.Equal((TeleportCastEnd.Mounted, "the player sits on a creature"), (no.End, no.Reason));
     });
 
     [Fact]

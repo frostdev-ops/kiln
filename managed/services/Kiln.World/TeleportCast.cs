@@ -67,7 +67,9 @@ public sealed record TeleportCastOptions
     public bool Replace { get; init; }
 
     /// <summary>The game may refuse the cast as it refuses a travel from the map (in the Shroud, falling, under water).
-    /// The player's own travel rules count. Off: the cast starts there too.</summary>
+    /// The player's own travel rules count. Off: the cast starts there too. On or off, a player who glides or has fallen
+    /// for a while starts none without <c>PlayerRules.TravelWhileGliding</c> or <c>TravelWhileFalling</c>
+    /// (<see cref="TeleportCast.Refused"/> says so).</summary>
     public bool RespectTravelRules { get; init; }
 
     /// <summary>The game's ground search near the target.</summary>
@@ -132,8 +134,8 @@ public sealed class TeleportCast
     /// <summary>Why it ended without a move.</summary>
     public TeleportCastEnd End => Read().End;
 
-    /// <summary>With <see cref="TeleportCastEnd.Refused"/>: the travel rules that refused it
-    /// (<see cref="TravelRefusals.None"/>: the character was busy).</summary>
+    /// <summary>With <see cref="TeleportCastEnd.Refused"/>: what refused it, a travel rule of the game or the glide or fall
+    /// the character was in (<see cref="TravelRefusals.None"/>: it was busy with something else).</summary>
     public TravelRefusals Refused => Read().Refused;
 
     /// <summary>Where it goes. Null for a travel of the game whose target is not known yet (known from
@@ -371,7 +373,9 @@ internal static unsafe class TeleportCasts
         if (rc != TravelNative.Ok)
             return id != 0
                 ? No("the player already travels (TeleportCastOptions.Replace takes it over)", TeleportCastEnd.Busy)
-                : No(WorldNative.Describe(rc));
+                : rc != WorldNative.InvalidArgument ? No(WorldNative.Describe(rc))
+                : Mounted(t, player) ? No("the player sits on a creature", TeleportCastEnd.Mounted)
+                : No("the target is no place in the world (x and z -1000 to 12000, y -1000 to 5000), or an option is not a number");
         var cast = new TeleportCast(id, player, fromGame: false, TeleportCastState.Waiting, target);
         lock (Gate)
         {
@@ -384,6 +388,12 @@ internal static unsafe class TeleportCasts
             }
         }
         return cast;
+    }
+
+    private static bool Mounted(TravelNative.Table* t, EntityId player)
+    {
+        TravelNative.Check c = new() { Size = (uint)sizeof(TravelNative.Check) };
+        return t->Read != null && t->Read(player.Value, &c) == TravelNative.Ok && c.Mounted != 0;
     }
 
     internal static TeleportCast? Current(EntityId player)

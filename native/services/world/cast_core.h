@@ -183,6 +183,21 @@ public:
         report(*c);
     }
 
+    // Casts the game's check let through and the game did not start, whose end is not reported yet: explain() says why
+    // before anybody reads it.
+    std::vector<KilnTravelCast> unexplained() const {
+        std::vector<KilnTravelCast> out;
+        for (const KilnTravelCast& r : reports_)
+            if (r.end == KILN_CAST_END_REFUSED && !r.refusal) out.push_back(r);
+        return out;
+    }
+    void explain(uint64_t id, uint32_t refusal) {
+        for (KilnTravelCast& r : reports_)
+            if (r.id == id && r.end == KILN_CAST_END_REFUSED) r.refusal = refusal;
+        for (KilnTravelCast& r : done_)
+            if (r.id == id && r.end == KILN_CAST_END_REFUSED) r.refusal = refusal;
+    }
+
     // The waiting cast of a player, to put into the player system's pass.
     const Cast* waiting(uint32_t player) const {
         for (const Cast& c : live_)

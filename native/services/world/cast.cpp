@@ -296,10 +296,16 @@ void report_body(void* p) {
 
 // Hands the reports to every watcher, with no lock held: a watcher may call back into the table.
 void flush() {
-    std::vector<KilnTravelCast> reports;
+    std::vector<KilnTravelCast> reports, unexplained;
     std::vector<Watcher> watchers;
     {
         std::lock_guard lock(g_mu);
+        unexplained = g_book.unexplained();
+    }
+    for (KilnTravelCast& r : unexplained) r.refusal = travel_busy_refusal(travel_actor_state(r.player));
+    {
+        std::lock_guard lock(g_mu);
+        for (const KilnTravelCast& r : unexplained) g_book.explain(r.id, r.refusal);
         reports = g_book.take_reports();
         if (!reports.empty()) watchers = g_watchers;
         // a cast that is over takes back its arm, unless another cast of that player is the one that armed
@@ -423,6 +429,7 @@ KilnResult KILN_CALL cast_request(KilnOwner owner, const KilnTravelCastRequest* 
         } else if (!wait_arm(req->player, wait::Source::Cast, req->wait_ms, (req->flags & KILN_CAST_LAND_ANYWAY) != 0,
                              cast::kAskedLimitMs + cast::kCastLimitMs + 2000.0)) {
             (void)g_book.cancel(*out);
+            *out = 0;  // no cast, and none of the player's own in the way
             publish_locked();
             return KILN_ERR_UNAVAILABLE;
         }
