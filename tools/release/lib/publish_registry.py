@@ -99,7 +99,10 @@ def main(argv):
         with open(path, encoding="utf-8") as f:
             saved = json.load(f)
         for t, v in saved.items():
-            if v is None or (r.manifest(t) or ("",))[0] == v["digest"]:
+            if v is None:
+                print(f"the tag {t} is new with this release: it stays")
+                continue
+            if (r.manifest(t) or ("",))[0] == v["digest"]:
                 continue
             if look:
                 print(f"{t} does not name the image from before")

@@ -120,7 +120,7 @@ class AWholeRelease(unittest.TestCase):
         self.assertEqual(f"downloads/{V}/sdk/api", os.readlink(f"{w.web}/api"))
         self.assertEqual(f"kiln-mcp-data-{V}.zip", os.readlink(f"{w.web}/mcp/current.zip"))
         self.assertEqual(V, read(f"{w.web}/mcp/program").strip())
-        self.assertEqual(1, len({w.image(t) for t in (V, "dev", "latest")}))
+        self.assertEqual(1, len({w.image(t) for t in (V, "dev", "beta", "latest")}))
         self.assertNotEqual(w.old_image, w.image("dev"))
         # Nexus: one version of every file, one changelog, the page's text
         self.assertEqual({}, {k: n for k, n in self.versions().items() if n != 1})

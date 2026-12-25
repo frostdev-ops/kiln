@@ -574,7 +574,7 @@ est_s   = 3
 [step.publish-undo-image]
 run     = "pipeline/run/publish-undo-image.sh"
 verify  = "pipeline/run/publish-undo-image.sh --verify"
-why     = "the tags dev and latest name the image from before"
+why     = "the channels' tags and latest name the image from before"
 kind    = "effect"
 src     = ["pipeline/run/publish-lib.sh", "tools/pipe/release.py", "tools/pipe/formats.py", "receipt:receipt.json",
            "tools/release/lib/publish_registry.py", "docker/server/scripts/oci_push.py"]

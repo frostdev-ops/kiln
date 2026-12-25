@@ -302,7 +302,7 @@ LEDGER = {
     "ready": ("receipt",),                                         # everything before "go" is done
     "go": ("receipt", "by", "checkout", "steps"),                  # somebody said go; steps = all that must be done
     "step": ("receipt", "step", "verdict"),
-    "public": ("receipt",),                                        # the first channel manifest names it
+    "public": ("receipt",),                                        # a channel manifest goes out now: from here only undo helps
     "finished": ("receipt",),
     "undo": ("receipt", "by"),
     "undone": ("receipt",),
@@ -426,6 +426,11 @@ def load_receipt(path):
 RECEIPT = "receipt/receipt.json"    # in $PIPE_IN
 
 
+def image_tags(channels):
+    """What names the server image besides its version: one tag per channel, and latest, unless the release is for the beta channel alone."""
+    return [*channels, *([] if set(channels) == {"beta"} else ["latest"])]
+
+
 def shell(version=None):
     """The release and the private file's values, as shell variables. With a version there is no receipt yet: the data file speaks."""
     p = private()
@@ -437,8 +442,8 @@ def shell(version=None):
         n = state.now()
         out = {"RECEIPT": rid, "ID": rid[:12], "BUILD": r["commit"], "TOP": r["top"], "DAY": r["day"], "MADE": r["made"], "MAIN0": g["main"], "SITE0": g["site"],
                "LIVE0": g["live"], "PUB0": g["public"], "STATE": state.folder(rid), "SHARED": state.path, "GONE": "yes" if n["go"] else "", "EVER": "yes" if n["ever_public"] else ""}
-    out.update(V=version, API=data["api"], CHANNELS=data["channels"], HEADLINE=data["headline"], SUMMARY=data["summary"],
-               NEXUS_FILES=data["nexus"]["files"], BANNER=data["nexus"]["banner"])
+    out.update(V=version, API=data["api"], CHANNELS=data["channels"], IMAGE_TAGS=image_tags(data["channels"]),
+               HEADLINE=data["headline"], SUMMARY=data["summary"], NEXUS_FILES=data["nexus"]["files"], BANNER=data["nexus"]["banner"])
     for k in p.values:
         v = p[k]
         out["P_" + k.replace(".", "_")] = v.replace("{version}", version) if k == "kiln.branch" else v

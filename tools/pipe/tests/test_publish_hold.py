@@ -65,6 +65,19 @@ class Hold(Prepared):
         w.pipe("hold", V, "--lift")
         self.assertIn("FINISHED", w.go().out)
 
+    def test_the_connection_breaks_right_after_the_first_manifest(self):
+        """It is out and the answer got lost. From then on nobody may read that a hold keeps it back."""
+        w = self.world(self.ready)
+        ssh = read(f"{w.base}/bin/ssh")
+        put(f"{w.base}/bin/ssh", ssh.replace("moment ssh after\n", "moment ssh after\n[[ $* != 'mv -f '*latest.json.new* ]] || exit 255\n"), 0o755)
+        w.go(want=None)
+        self.assertEqual({OLD, V}, set(w.manifests().values()))
+        self.assertRegex(w.pipe("status", V).out, "^NOT FINISHED")
+        r = w.pipe("hold", V, "--reason", "wait", "--by", "owner")
+        self.assertEqual((1, True), (r.code, "is public already, so nothing is held: pipe undo" in r.out), r.out)
+        put(f"{w.base}/bin/ssh", ssh, 0o755)
+        self.assertIn("FINISHED", w.go().out)
+
     def test_go_waits_for_every_sign_off(self):
         w = self.world(self.ready)
         path = f"{w.state}/{V}/hold-check.txt"

@@ -26,8 +26,8 @@ act() {
   for ch in "${CHANNELS[@]}"; do
     f=$(q "$P_host_root/updates/$ch")
     why=$(rel stopped) || no_answer "$why"
+    rel note public   # before, not after: when the connection breaks in the middle, nobody is told that it is not public
     remote "mv -f $f/.latest.json.new $f/latest.json"
-    rel note public
   done
   gh_ pointers "$P_kiln_github" "$BUILD" "$PIPE_IN/release/updates/github/latest.json" "${CHANNELS[@]}"
 }

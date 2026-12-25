@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The server image: the tags of this version, dev and latest name it.
+# The server image: this version's tag, one per channel and latest name it (release.py, image_tags).
 . pipeline/run/publish-lib.sh
-look() { registry look "$PIPE_IN/image/image.tar" "$V" dev latest; }
-act() { registry push "$PIPE_IN/image/image.tar" "$V" dev latest; }
+look() { registry look "$PIPE_IN/image/image.tar" "$V" "${IMAGE_TAGS[@]}"; }
+act() { registry push "$PIPE_IN/image/image.tar" "$V" "${IMAGE_TAGS[@]}"; }
 effect "$@"

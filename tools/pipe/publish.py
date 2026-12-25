@@ -165,7 +165,10 @@ def plan(pipe, a):
             p = release.private()
             state = release.State(p["state"], version)
             print(state.hold(l.tree.repo) or "nothing holds it")
-            build = l.tree.commit
+            build, n = l.tree.commit, state.now()
+            if n["receipt"]:  # what is prepared from this commit names the one that was built
+                r = release.load_receipt(f"{state.folder(n['receipt'])}/in/receipt.json")[0]
+                build = r["commit"] if r["top"] == l.tree.commit else build
             if "release" in l.folders:
                 with contextlib.suppress(PipeError):  # a run says why
                     build = built_from(l, version)

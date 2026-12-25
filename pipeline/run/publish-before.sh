@@ -20,7 +20,7 @@ act() {
   remote "readlink $(q "$P_host_root/api"); true" >"$d/api"
   remote "readlink $(q "$P_host_root/mcp/current.zip"); true" >"$d/mcp"
   remote "$P_site_live" >"$d/site"
-  registry save "$d/image" dev latest
+  registry save "$d/image" "${IMAGE_TAGS[@]}"
   sed -n 's/^ *"version": "\(.*\)",*$/\1/p' "$d"/*.json | sort -u | paste -sd' ' >"$d/names"
   mv -T "$d" "$STATE/before"
 }

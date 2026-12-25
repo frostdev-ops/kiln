@@ -32,8 +32,6 @@ class Rules(Prepared):
         r = w.pipe("plan", f"release:{V}")
         self.assertEqual(1, r.code, r.out)
         self.assertIn("a release has one data file", r.out)
-        r = w.prepare(want=4)
-        self.assertIn("in no commit", r.out)
         w.commit("no release yet")
         self.assertIn(f"{DATA} does not exist", w.prepare(want=4).out)
 

@@ -128,6 +128,13 @@ class Places(unittest.TestCase):
         self.assertEqual(["the API number does not say 0.2.79"], [t for _, t in release.place_faults(stale.get, V, API)])
 
 
+class ImageTags(unittest.TestCase):
+    def test_a_release_for_beta_alone_is_not_latest(self):
+        self.assertEqual(["dev", "beta", "latest"], release.image_tags(["dev", "beta"]))
+        self.assertEqual(["beta"], release.image_tags(["beta"]), "who runs latest gets no beta")
+        self.assertEqual(["stable", "latest"], release.image_tags(["stable"]))
+
+
 class Moved(unittest.TestCase):
     """What the release stands on outside, then and now."""
 
