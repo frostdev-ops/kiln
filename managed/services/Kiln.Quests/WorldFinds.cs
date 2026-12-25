@@ -4,6 +4,8 @@
 // and answered from memory, never reading on the caller's thread. Works on dedicated servers and game clients from the game
 // data on disk; live entity state (Opened, Looted, Toggled) is filled on the server tick thread while the area is loaded.
 // Evidence: docs/re/world-status.md §13.
+using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
 namespace Kiln;
@@ -241,44 +243,56 @@ public sealed record WorldFind(WorldPosition Position, string Template, Guid Tem
 /// is filled on the server tick thread when the area is loaded. Since 1.0.</summary>
 public static partial class WorldFinds
 {
+    // Every member that reads what WorldFinds keeps asks this first: false for a mod that is gone, whose late call answers
+    // with nothing. The member takes its calling assembly itself, only when the mod on the thread is not known yet.
+    private static bool Known => WorldFindsUsers.Knows(ModContext.CurrentMod);
+
     /// <summary>True once every chunk of the shipped world is indexed. Asking starts the index.</summary>
     [AnyThread]
-    public static bool Ready => State == WorldIndexState.Ready;
+    public static bool Ready
+    {
+        [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
+        get => (Known || WorldFindsUsers.Enter("WorldFinds.Ready", Assembly.GetCallingAssembly()))
+               && PlacedIndex.Started().State == WorldIndexState.Ready;
+    }
 
     /// <summary>The state of the index of placed things. It is built in the background from the first ask on (a server without
-    /// a mod that asks builds none) and takes some 32 MB.</summary>
+    /// a mod that asks builds none), takes some 50 MB, and is freed when the last mod that asked unloads.</summary>
     [AnyThread]
     public static WorldIndexState State
     {
-        get
-        {
-            PlacedIndex.EnsureStarted();
-            return PlacedIndex.State;
-        }
+        [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
+        get => Known || WorldFindsUsers.Enter("WorldFinds.State", Assembly.GetCallingAssembly())
+            ? PlacedIndex.Started().State
+            : WorldIndexState.NotStarted;
     }
 
     /// <summary>Waits off the tick thread until every chunk is indexed (or the index failed). False on timeout or failure.
     /// Default timeout: 2 minutes.</summary>
     [AnyThread]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static Task<bool> WhenReady(TimeSpan? timeout = null)
     {
-        PlacedIndex.EnsureStarted();
-        return Task.Run(() => PlacedIndex.Wait(timeout ?? TimeSpan.FromMinutes(2)));
+        if (!Known && !WorldFindsUsers.Enter("WorldFinds.WhenReady", Assembly.GetCallingAssembly())) return Task.FromResult(false);
+        var index = PlacedIndex.Started();
+        return Task.Run(() => index.Wait(timeout ?? TimeSpan.FromMinutes(2)));
     }
 
     /// <summary>True while a lookup of <paramref name="box"/> would still miss placements: the index has not read one of its
     /// chunks yet (it reads asked chunks first). False once nothing is left to wait for, also when the index failed. Never
     /// waits.</summary>
     [AnyThread]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static bool Pending(WorldBox box)
     {
         if (!box.IsValid) throw new ArgumentException("box must be finite with min <= max", nameof(box));
-        PlacedIndex.EnsureStarted();
-        if (WorldIndex.Scene is not { Width: > 0 } scene) return PlacedIndex.State == WorldIndexState.Building;
+        if (!Known && !WorldFindsUsers.Enter("WorldFinds.Pending", Assembly.GetCallingAssembly())) return false;
+        var index = PlacedIndex.Started();
+        if (WorldIndex.Scene is not { Width: > 0 } scene) return index.State == WorldIndexState.Building;
         var pending = false;
         foreach (var part in Parts(scene, box))
-            pending |= PlacedIndex.Pending(part);
-        if (pending) PlacedIndex.EnsureStarted();
+            pending |= index.Pending(part);
+        if (pending) PlacedIndex.Started();
         return pending;
     }
 
@@ -292,10 +306,12 @@ public static partial class WorldFinds
     /// <exception cref="ArgumentNullException"><paramref name="kind"/> is null.</exception>
     /// <exception cref="InvalidDataException">A chunk inside <paramref name="box"/> failed to read.</exception>
     [AnyThread]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static IReadOnlyList<WorldFind> InBox(WorldBox box, WorldFindKind kind, bool includeState = true)
     {
         if (!box.IsValid) throw new ArgumentException("box must be finite with min <= max", nameof(box));
         ArgumentNullException.ThrowIfNull(kind);
+        if (!Known && !WorldFindsUsers.Enter("WorldFinds.InBox", Assembly.GetCallingAssembly())) return [];
         var list = Placed(box, kind);
         if (includeState) ReadLiveStates(list);
         return list;
@@ -307,11 +323,13 @@ public static partial class WorldFinds
     /// <exception cref="ArgumentNullException"><paramref name="kind"/> is null.</exception>
     /// <exception cref="InvalidDataException">A chunk in range failed to read.</exception>
     [AnyThread]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static IReadOnlyList<WorldFind> Near(WorldPosition at, double radius, WorldFindKind kind, bool includeState = true)
     {
         if (!double.IsFinite(radius) || radius < 0)
             throw new ArgumentOutOfRangeException(nameof(radius), radius, "radius must be finite and non-negative");
         ArgumentNullException.ThrowIfNull(kind);
+        if (!Known && !WorldFindsUsers.Enter("WorldFinds.Near", Assembly.GetCallingAssembly())) return [];
         var list = Placed(WorldBox.Around(at, radius), kind);
         list.RemoveAll(f => WorldCatalogBuilder.Horizontal(f.Position, at) > radius);
         list.Sort((a, b) => WorldCatalogBuilder.Horizontal(a.Position, at).CompareTo(WorldCatalogBuilder.Horizontal(b.Position, at)));
@@ -324,9 +342,11 @@ public static partial class WorldFinds
     /// <exception cref="ArgumentNullException"><paramref name="find"/> is null.</exception>
     /// <exception cref="InvalidOperationException">Not called on the tick thread.</exception>
     [ServerOnly, TickThreadOnly]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static WorldFind RefreshState(WorldFind find)
     {
         ArgumentNullException.ThrowIfNull(find);
+        if (!Known && !WorldFindsUsers.Enter("WorldFinds.RefreshState", Assembly.GetCallingAssembly())) return find;
         Services.RequireTickThread("WorldFinds.RefreshState");
         var list = new List<WorldFind> { find with { Entity = EntityId.None, Opened = null, Looted = null, Toggled = null } };
         ReadLiveStates(list);
@@ -353,20 +373,20 @@ public static partial class WorldFinds
     private static List<WorldFind> Placed(WorldBox box, WorldFindKind kind)
     {
         var found = new List<WorldFind>();
-        PlacedIndex.EnsureStarted();
+        var index = PlacedIndex.Started();
         if (WorldIndex.Scene is not { Width: > 0 } scene) return found;
         var chunks = new List<PlacedIndex.Chunk>();
         var pending = false;
         foreach (var part in Parts(scene, box))
         {
-            pending |= PlacedIndex.Pending(part);
-            if (!PlacedIndex.Chunks.TryGetValue(part, out var chunk)) continue;
+            pending |= index.Pending(part);
+            if (!index.Chunks.TryGetValue(part, out var chunk)) continue;
             if (chunk.Error is not null) throw new InvalidDataException(chunk.Error);
             chunks.Add(chunk);
         }
-        if (pending) PlacedIndex.EnsureStarted();
+        if (pending) PlacedIndex.Started();
         // read after the chunks: a chunk is published only once its templates are
-        var templates = PlacedIndex.Templates;
+        var templates = index.Templates;
         var matches = new sbyte[templates.Length];   // 0 unasked, 1 matches, -1 not
         foreach (var chunk in chunks)
             foreach (var r in chunk.Items)

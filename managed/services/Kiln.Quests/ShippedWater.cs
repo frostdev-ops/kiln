@@ -4,6 +4,8 @@
 // vertical spans). Pure decoder is host-tested without a game. Evidence: docs/re/world-status.md §13.
 using System.Buffers.Binary;
 using System.Numerics;
+using System.Reflection;
+using System.Runtime.CompilerServices;
 
 namespace Kiln;
 
@@ -44,20 +46,35 @@ public static partial class WorldFinds
     public const int MaxMaskCells = 4096 * 4096;
 
     private static int _warnedLargeWaterMask;
+    private const string ModGone = "the mod that asks has unloaded";
 
     /// <summary>True when shipped water data (<c>WaterWorldResource</c> and <c>WaterChunkResource</c>) can be read on this
     /// machine (server or client). Any thread. Since 1.0.</summary>
     [AnyThread]
-    public static bool WaterAvailable => ShippedWaterRuntime.Model(out _) is not null;
+    public static bool WaterAvailable
+    {
+        [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
+        get => (Known || WorldFindsUsers.Enter("WorldFinds.WaterAvailable", Assembly.GetCallingAssembly()))
+               && ShippedWaterRuntime.Model(out _) is not null;
+    }
 
     /// <summary>Why <see cref="WaterAvailable"/> is false, in plain words; empty when available. Any thread. Since 1.0.</summary>
     [AnyThread]
-    public static string WaterUnavailableReason => ShippedWaterRuntime.Model(out var why) is not null ? "" : why;
+    public static string WaterUnavailableReason
+    {
+        [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
+        get => !Known && !WorldFindsUsers.Enter("WorldFinds.WaterUnavailableReason", Assembly.GetCallingAssembly()) ? ModGone
+            : ShippedWaterRuntime.Model(out var why) is not null ? "" : why;
+    }
 
     /// <summary>Checks whether <paramref name="at"/> lies inside shipped water (without loading the area). Returns the matching
     /// water layer (bottom, surface, depth in metres) or null when dry or when water data is unavailable. Any thread. Since 1.0.</summary>
     [AnyThread]
-    public static ShippedWaterHit? WaterAt(WorldPosition at)
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
+    public static ShippedWaterHit? WaterAt(WorldPosition at) =>
+        Known || WorldFindsUsers.Enter("WorldFinds.WaterAt", Assembly.GetCallingAssembly()) ? Water(at) : null;
+
+    private static ShippedWaterHit? Water(WorldPosition at)
     {
         if (!double.IsFinite(at.X) || !double.IsFinite(at.Y) || !double.IsFinite(at.Z)) return null;
         var model = ShippedWaterRuntime.Model(out _);
@@ -67,13 +84,17 @@ public static partial class WorldFinds
 
     /// <summary>True when <paramref name="at"/> is inside water in the shipped world (without loading the area). Any thread. Since 1.0.</summary>
     [AnyThread]
-    public static bool InWater(WorldPosition at) => WaterAt(at) is not null;
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
+    public static bool InWater(WorldPosition at) =>
+        (Known || WorldFindsUsers.Enter("WorldFinds.InWater", Assembly.GetCallingAssembly())) && Water(at) is not null;
 
     /// <summary>Every vertical water layer at horizontal position (<paramref name="x"/>, <paramref name="z"/>) in the shipped
     /// world (0 to 6 layers, lowest first), empty when dry or when water data is unavailable. Any thread. Since 1.0.</summary>
     [AnyThread]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static IReadOnlyList<ShippedWaterHit> WaterColumnsAt(double x, double z)
     {
+        if (!Known && !WorldFindsUsers.Enter("WorldFinds.WaterColumnsAt", Assembly.GetCallingAssembly())) return [];
         if (!double.IsFinite(x) || !double.IsFinite(z)) return [];
         var model = ShippedWaterRuntime.Model(out _);
         if (model is null) return [];
@@ -88,6 +109,7 @@ public static partial class WorldFinds
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="columns"/> or <paramref name="rows"/> is below 1, or
     /// total cells exceed <see cref="MaxMaskCells"/>.</exception>
     [AnyThread]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static ShippedWaterMask? ReadWaterMask(WorldBox area, int columns, int rows)
     {
         if (!area.IsValid || area.Width <= 0 || area.Depth <= 0)
@@ -97,6 +119,7 @@ public static partial class WorldFinds
         var total = (long)columns * rows;
         if (total > MaxMaskCells)
             throw new ArgumentOutOfRangeException(nameof(columns), $"a mask has at most {MaxMaskCells} cells");
+        if (!Known && !WorldFindsUsers.Enter("WorldFinds.ReadWaterMask", Assembly.GetCallingAssembly())) return null;
         if (total > 1024 * 1024 && Interlocked.Exchange(ref _warnedLargeWaterMask, 1) == 0)
             QuestsInternals.Warn($"world finds: ReadWaterMask requested {columns}x{rows} ({total:N0} cells); large masks should run on a background task");
         var model = ShippedWaterRuntime.Model(out _);
@@ -431,6 +454,10 @@ internal static class ShippedWaterRuntime
 
     internal static ISource Source { get; set; } = new GameSource();
 
+    /// <summary>Lets go of the data and its cached blobs (the last mod that asked unloaded). Under
+    /// <see cref="WorldFindsUsers.Gate"/>; never waits for a load that is under way.</summary>
+    internal static void Drop() => _model = null;
+
     internal static void Reset()
     {
         lock (Gate)
@@ -468,7 +495,8 @@ internal static class ShippedWaterRuntime
             }
             var model = Load(Source, out _why);
             _retryAt = model is null ? now + RetryMs : 0;
-            _model = model;
+            lock (WorldFindsUsers.Gate)
+                if (WorldFindsUsers.Any) _model = model;   // else the mod it was loaded for went meanwhile
             why = _why;
             return model;
         }

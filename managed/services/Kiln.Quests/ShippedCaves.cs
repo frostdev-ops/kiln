@@ -4,6 +4,8 @@
 // clients without loading world areas; reads tiles lazily through kiln.assets into a bounded LRU cache and picks the
 // LOD level matching the requested resolution automatically. Evidence: docs/re/world-status.md §13.
 using System.Buffers.Binary;
+using System.Reflection;
+using System.Runtime.CompilerServices;
 
 namespace Kiln;
 
@@ -48,11 +50,21 @@ public static partial class WorldFinds
     /// <summary>True when shipped baked terrain data (<c>VoxelWorldResource</c> Solid) can be read on this machine (server
     /// or client). Any thread. Since 1.0.</summary>
     [AnyThread]
-    public static bool TerrainAvailable => ShippedCavesRuntime.Model(out _) is not null;
+    public static bool TerrainAvailable
+    {
+        [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
+        get => (Known || WorldFindsUsers.Enter("WorldFinds.TerrainAvailable", Assembly.GetCallingAssembly()))
+               && ShippedCavesRuntime.Model(out _) is not null;
+    }
 
     /// <summary>Why <see cref="TerrainAvailable"/> is false, in plain words; empty when available. Any thread. Since 1.0.</summary>
     [AnyThread]
-    public static string TerrainUnavailableReason => ShippedCavesRuntime.Model(out var why) is not null ? "" : why;
+    public static string TerrainUnavailableReason
+    {
+        [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
+        get => !Known && !WorldFindsUsers.Enter("WorldFinds.TerrainUnavailableReason", Assembly.GetCallingAssembly()) ? ModGone
+            : ShippedCavesRuntime.Model(out var why) is not null ? "" : why;
+    }
 
     /// <summary>Checks whether <paramref name="at"/> is in open air underneath a roof of terrain in the shipped world (without
     /// loading the area; uses 1 m baked solid voxels by default). Returns null when terrain data is unavailable or the tile
@@ -65,12 +77,19 @@ public static partial class WorldFinds
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="minHeadroom"/> is negative or <paramref name="maxSearchHeight"/>
     /// is not positive.</exception>
     [AnyThread]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static TerrainRoofHit? RoofAt(WorldPosition at, double minHeadroom = 2.0, double maxSearchHeight = 256.0)
     {
         if (!double.IsFinite(minHeadroom) || minHeadroom < 0)
             throw new ArgumentOutOfRangeException(nameof(minHeadroom), minHeadroom, "minHeadroom must be finite and non-negative");
         if (!double.IsFinite(maxSearchHeight) || maxSearchHeight <= 0)
             throw new ArgumentOutOfRangeException(nameof(maxSearchHeight), maxSearchHeight, "maxSearchHeight must be finite and positive");
+        if (!Known && !WorldFindsUsers.Enter("WorldFinds.RoofAt", Assembly.GetCallingAssembly())) return null;
+        return Roof(at, minHeadroom, maxSearchHeight);
+    }
+
+    private static TerrainRoofHit? Roof(WorldPosition at, double minHeadroom, double maxSearchHeight)
+    {
         if (!double.IsFinite(at.X) || !double.IsFinite(at.Y) || !double.IsFinite(at.Z)) return null;
         var model = ShippedCavesRuntime.Model(out _);
         if (model is null) return null;
@@ -80,7 +99,10 @@ public static partial class WorldFinds
     /// <summary>True when <paramref name="at"/> is in open air under a roof of solid terrain in the shipped world (without
     /// loading the area). Any thread. Since 1.0.</summary>
     [AnyThread]
-    public static bool UnderTerrainRoof(WorldPosition at) => RoofAt(at) is { UnderRoof: true };
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
+    public static bool UnderTerrainRoof(WorldPosition at) =>
+        (Known || WorldFindsUsers.Enter("WorldFinds.UnderTerrainRoof", Assembly.GetCallingAssembly()))
+        && Roof(at, 2.0, 256.0) is { UnderRoof: true };
 
     /// <summary>Reads a 2D cave / terrain-overhang mask over <paramref name="area"/> at <paramref name="columns"/> x
     /// <paramref name="rows"/> resolution (row by row from the north-west). Automatically selects the baked voxel LOD matching
@@ -96,6 +118,7 @@ public static partial class WorldFinds
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="columns"/>, <paramref name="rows"/>,
     /// <paramref name="minHeadroom"/>, or <paramref name="minRoofThickness"/> is out of range.</exception>
     [AnyThread]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static ShippedCaveMask? ReadCaveMask(WorldBox area, int columns, int rows,
         double minHeadroom = 2.5, double minRoofThickness = 2.0)
     {
@@ -110,6 +133,7 @@ public static partial class WorldFinds
             throw new ArgumentOutOfRangeException(nameof(minHeadroom), minHeadroom, "minHeadroom must be finite and positive");
         if (!double.IsFinite(minRoofThickness) || minRoofThickness <= 0)
             throw new ArgumentOutOfRangeException(nameof(minRoofThickness), minRoofThickness, "minRoofThickness must be finite and positive");
+        if (!Known && !WorldFindsUsers.Enter("WorldFinds.ReadCaveMask", Assembly.GetCallingAssembly())) return null;
         if (total > 262_144 && Interlocked.Exchange(ref _warnedLargeCaveMask, 1) == 0)
             QuestsInternals.Warn($"world finds: ReadCaveMask requested {columns}x{rows} ({total:N0} cells); large masks should run on a background task");
         var model = ShippedCavesRuntime.Model(out _);
@@ -463,12 +487,13 @@ internal sealed class VoxelWorldModel
         var lv = Levels[levelIndex];
         var cm = lv.CellMetres;
         var cx = (int)Math.Floor((x - OriginX) / cm);
-        var cy = (int)Math.Floor((y - OriginY) / cm);
         var cz = (int)Math.Floor((z - OriginZ) / cm);
         if ((uint)cx >= (uint)lv.CellsX || (uint)cz >= (uint)lv.CellsZ)
             return new TerrainRoofHit(false, false, null, null, null);
         if (!TryDecodeColumn(lv, cx, cz, out var heightCells)) return null;
-        if (cy < 0) return new TerrainRoofHit(false, false, null, null, null);
+        var cell = Math.Floor((y - OriginY) / cm);
+        if (cell < 0) return new TerrainRoofHit(false, false, null, null, null);
+        var cy = (int)Math.Min(cell, heightCells);   // any height above the column is the same open sky
         if (cy < heightCells && _colScratch[cy] != 0)
             return new TerrainRoofHit(false, true, OriginY + (cy + 1) * cm, null, null);
 
@@ -483,7 +508,7 @@ internal sealed class VoxelWorldModel
             }
         }
         // Find roof above cy within maxSearchHeight
-        var maxYCell = Math.Min(heightCells - 1, cy + (int)Math.Ceiling(maxSearchHeight / cm));
+        var maxYCell = (int)Math.Min(heightCells - 1, cy + Math.Ceiling(maxSearchHeight / cm));
         double? roofY = null;
         for (var k = cy + 1; k <= maxYCell; k++)
         {
@@ -646,6 +671,10 @@ internal static class ShippedCavesRuntime
 
     internal static ISource Source { get; set; } = new GameSource();
 
+    /// <summary>Lets go of the data and its cached blobs (the last mod that asked unloaded). Under
+    /// <see cref="WorldFindsUsers.Gate"/>; never waits for a load that is under way.</summary>
+    internal static void Drop() => _model = null;
+
     internal static void Reset()
     {
         lock (Gate)
@@ -683,7 +712,8 @@ internal static class ShippedCavesRuntime
             }
             var model = Load(Source, out _why);
             _retryAt = model is null ? now + RetryMs : 0;
-            _model = model;
+            lock (WorldFindsUsers.Gate)
+                if (WorldFindsUsers.Any) _model = model;   // else the mod it was loaded for went meanwhile
             why = _why;
             return model;
         }

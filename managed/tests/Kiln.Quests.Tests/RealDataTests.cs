@@ -118,10 +118,10 @@ public sealed class RealDataTests(ITestOutputHelper output)
             WorldIndex.Data = new RawWorldData(WorldIndex.Source);
             var clock = System.Diagnostics.Stopwatch.StartNew();
             var before = GC.GetTotalMemory(true);
-            Assert.True(PlacedIndex.Wait(TimeSpan.FromMinutes(10)), string.Join("; ", WorldIndex.Problems));
+            Assert.True(WorldFinds.WhenReady(TimeSpan.FromMinutes(10)).GetAwaiter().GetResult(), string.Join("; ", WorldIndex.Problems));
             var kept = (GC.GetTotalMemory(true) - before) / 1048576.0;
             output.WriteLine($"indexed in {clock.Elapsed.TotalSeconds:0.0} s, {kept:0} MB kept (with the progress index), " +
-                             $"{PlacedIndex.Chunks.Values.Sum(c => (long)c.Items.Length):N0} placements; problems: {string.Join("; ", WorldIndex.Problems)}");
+                             $"{PlacedIndex.Current.Chunks.Values.Sum(c => (long)c.Items.Length):N0} placements; problems: {string.Join("; ", WorldIndex.Problems)}");
 
             var world = WorldBox.WholeWorld;
             int Count(WorldFindKind kind)

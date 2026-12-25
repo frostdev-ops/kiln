@@ -117,14 +117,14 @@ public sealed class WorldFindsTests : IDisposable
 
         // the released chest lookups work from the released index and keep no list of placements
         Assert.NotEmpty(WorldIndex.ChestsNear(new(55, 10, 52), 50));
-        Assert.Equal(WorldIndexState.NotStarted, PlacedIndex.State);
-        Assert.Empty(PlacedIndex.Chunks);
+        Assert.Equal(WorldIndexState.NotStarted, PlacedIndex.Current.State);
+        Assert.Empty(PlacedIndex.Current.Chunks);
 
         var box = new WorldBox(0, 0, 200, 200);
         _ = WorldFinds.InBox(box, WorldFindKind.FishingSpots);   // asks: the index starts
         Assert.True(SpinWait.SpinUntil(() => !WorldFinds.Pending(box), TimeSpan.FromSeconds(30)));
         Assert.Single(WorldFinds.InBox(box, WorldFindKind.FishingSpots));
-        Assert.True(PlacedIndex.Wait(TimeSpan.FromSeconds(30)));
+        Assert.True(WorldFinds.WhenReady(TimeSpan.FromSeconds(30)).GetAwaiter().GetResult());
         Assert.True(WorldFinds.Ready);
         Assert.Equal(WorldIndexState.Ready, WorldFinds.State);
         Assert.False(WorldFinds.Pending(new WorldBox(0, 0, 1024, 1024)));
@@ -132,7 +132,7 @@ public sealed class WorldFindsTests : IDisposable
         Assert.Equal(0, fake.ReadsOnThisThread);
 
         // every chunk once: the 16 regular ones and the global one
-        Assert.Equal(FakeFindsWorld.Global + 1, PlacedIndex.Chunks.Count);
+        Assert.Equal(FakeFindsWorld.Global + 1, PlacedIndex.Current.Chunks.Count);
     }
 
     [Fact]
@@ -140,7 +140,7 @@ public sealed class WorldFindsTests : IDisposable
     {
         var fake = SetupFindsWorld();
         var all = new WorldBox(0, 0, 1024, 1024);
-        Assert.True(PlacedIndex.Wait(TimeSpan.FromSeconds(30)));
+        Assert.True(WorldFinds.WhenReady(TimeSpan.FromSeconds(30)).GetAwaiter().GetResult());
 
         // Chests vs PearlClams: Chests only returns LootId != 0 (preserving WorldProgress.Chests), PearlClams returns LootId == 0
         var chests = WorldFinds.InBox(all, WorldFindKind.Chests);
@@ -225,14 +225,14 @@ public sealed class WorldFindsTests : IDisposable
         Assert.Equal(1, terrain.ResourceReads);
 
         a.Retire();   // one that asked is still there: it keeps its answers, nothing is read again
-        Assert.Equal(WorldIndexState.Ready, PlacedIndex.State);
+        Assert.Equal(WorldIndexState.Ready, PlacedIndex.Current.State);
         Assert.Equal(2, As(b, () => WorldFinds.InBox(Everything, WorldFindKind.PearlClams)).Count);
         Assert.NotNull(As(b, () => WorldFinds.RoofAt(new(3.5, 10.5, 3.5))));
         Assert.Equal(1, terrain.ResourceReads);
 
         b.Retire();
-        Assert.Equal(WorldIndexState.NotStarted, PlacedIndex.State);
-        Assert.Empty(PlacedIndex.Chunks);
+        Assert.Equal(WorldIndexState.NotStarted, PlacedIndex.Current.State);
+        Assert.Empty(PlacedIndex.Current.Chunks);
         Assert.Equal(1, terrain.ResourceReads);
 
         // the next one builds it anew
@@ -253,23 +253,23 @@ public sealed class WorldFindsTests : IDisposable
         As(a, () => WorldFinds.InBox(Everything, WorldFindKind.PearlClams));
         var ready = As(a, () => WorldFinds.WhenReady(TimeSpan.FromSeconds(20)));
         var before = fake.Reads.Count;
-        Assert.True(SpinWait.SpinUntil(() => fake.Reads.Count > before - 1 && PlacedIndex.State == WorldIndexState.Building, TimeSpan.FromSeconds(10)));
+        Assert.True(SpinWait.SpinUntil(() => fake.Reads.Count > before - 1 && PlacedIndex.Current.State == WorldIndexState.Building, TimeSpan.FromSeconds(10)));
 
         var clock = System.Diagnostics.Stopwatch.StartNew();
         a.Retire();   // the tick thread: it must not wait for the read that is under way
         Assert.True(clock.Elapsed < TimeSpan.FromSeconds(5), $"the unload took {clock.Elapsed}");
         Assert.False(ready.WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult());
-        Assert.Equal(WorldIndexState.NotStarted, PlacedIndex.State);
+        Assert.Equal(WorldIndexState.NotStarted, PlacedIndex.Current.State);
 
         // the old thread ends and leaves nothing in the index of the mod that asks next
         var b = NewMod("finds-next", 305);
         As(b, () => WorldFinds.InBox(Everything, WorldFindKind.PearlClams));
         hold.Set();
         Assert.True(As(b, () => WorldFinds.WhenReady(TimeSpan.FromSeconds(30))).GetAwaiter().GetResult());
-        Assert.Equal(FakeFindsWorld.Global + 1, PlacedIndex.Chunks.Count);
+        Assert.Equal(FakeFindsWorld.Global + 1, PlacedIndex.Current.Chunks.Count);
         Assert.Equal(2, As(b, () => WorldFinds.InBox(Everything, WorldFindKind.PearlClams)).Count);
         b.Retire();
-        Assert.Empty(PlacedIndex.Chunks);
+        Assert.Empty(PlacedIndex.Current.Chunks);
     }
 
     [Fact]
@@ -301,7 +301,7 @@ public sealed class WorldFindsTests : IDisposable
         ];
         foreach (var (name, call, nothing) in calls)
             Kiln.TestKit.LateCalls.LateCall(mod, () => Assert.True(Equals(nothing, call()), $"{name} answered a gone mod"),
-                () => (PlacedIndex.State, PlacedIndex.Chunks.Count, terrain.ResourceReads));
+                () => (PlacedIndex.Current.State, PlacedIndex.Current.Chunks.Count, terrain.ResourceReads));
     }
 
     // ---- Shipped Water: modes 0, 1, 2, 3, 4 + multi-layer + area mask ----
