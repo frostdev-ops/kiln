@@ -77,6 +77,7 @@ public static class MinimapHeading
     public static void Turn(MapCanvas minimap)
     {
         if (!Map.CanvasRotationAvailable) return;  // a turned canvas would not draw here: stay north up
+        if (!Capabilities.Is("camera.rendered_snapshot")) return;
         if (Camera.GetVisual() is not { Ok: true, Snapshot: { } camera }) return;
         var forward = Vector3.Transform(Vector3.UnitZ, camera.Pose.Rotation);
         minimap.Update(minimap.View with { Rotation = Math.Atan2(forward.X, forward.Z) * 180 / Math.PI });

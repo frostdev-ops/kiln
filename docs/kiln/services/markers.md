@@ -502,10 +502,11 @@ negative, NaN and infinity log a warning and use 1. It does not touch the compas
 own pins (`Kiln.Map`'s `MapPinSize`) or the game's markers. The icon's hover and click area keep the game's size.
 
 ```csharp
-var den = Markers.Icons.Resolve("well_plant");
-if (Capabilities.Is("markers.local") && den.Icon is { } icon)
-    Markers.Set(new MarkerSpec("den", new WorldPosition(3670, 820, 1500), "Den", icon.Icon,
-        MarkerSurface.Map) { MapScale = 0.6f });
+if (!Capabilities.Is("markers.catalog") || !Capabilities.Is("markers.local")) return;
+if (Markers.Icons.Resolve("well_plant").Icon is not { } icon) return;
+var set = Markers.Set(new MarkerSpec("den", new WorldPosition(3670, 820, 1500), "Den", icon.Icon,
+    MarkerSurface.Map) { MapScale = 0.6f });
+if (!set.Ok) Log.Warn($"the den's marker was refused: {set.Reason}");
 ```
 
 It needs `markers.map_pin_size` on the player who sees the map; where that is off the icon has the game's size. A marker
