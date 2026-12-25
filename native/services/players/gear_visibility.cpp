@@ -751,7 +751,8 @@ KilnResult KILN_CALL auto_collect(KilnEntity entity, uint32_t* out) {
     if (g_world_session != world_session || !g_settings.valid || g_settings.collect_bit < 0) return KILN_ERR_UNAVAILABLE;
     const SettingsHold& hold = g_holds[entity - 1];
     if (hold.collect != KILN_AUTO_COLLECT_MODE_OWN && same_session(hold.session, live)) {
-        *out = KILN_AUTO_COLLECT_HELD | (hold.collect == KILN_AUTO_COLLECT_MODE_ON ? KILN_AUTO_COLLECT_ON : 0u);
+        *out = static_cast<uint32_t>(KILN_AUTO_COLLECT_HELD);
+        if (hold.collect == KILN_AUTO_COLLECT_MODE_ON) *out |= static_cast<uint32_t>(KILN_AUTO_COLLECT_ON);
         return KILN_OK;
     }
     uint64_t size = 0;
@@ -759,7 +760,7 @@ KilnResult KILN_CALL auto_collect(KilnEntity entity, uint32_t* out) {
     if (!input) return KILN_ERR_NOT_FOUND;
     uint16_t raw = 0;
     if (size != g_settings.input_size || !read_settings_guarded(input + g_settings.flags_offset, &raw)) return KILN_ERR_UNAVAILABLE;
-    *out = (raw & (1u << g_settings.collect_bit)) ? KILN_AUTO_COLLECT_ON : 0u;
+    *out = (raw & (1u << g_settings.collect_bit)) ? static_cast<uint32_t>(KILN_AUTO_COLLECT_ON) : 0u;
     return KILN_OK;
 }
 
