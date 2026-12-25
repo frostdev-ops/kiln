@@ -222,7 +222,8 @@ Read the case-sensitive `AttachmentPoints` dictionary from the `CreatureHandle` 
 Each resolved point carries its graph, skeleton, slot, joint and offset. Use it with a parent on that graph and the animated-slot path.
 The point's origin is the animated joint. Its local axes are the cooked game-space joint axes. The model's frame uses +X right,
 +Y up and +Z forward, and individual joints can turn relative to that frame. Supply `OffsetMetres(currentParentScale)` to convert
-the offset once for the unit-scale animated frame. An entity-root attachment is a separate target, including on a rig whose graph names a `Root` slot.
+the offset once for the unit-scale animated frame. A [creature visual](creature-attachments.md#choose-a-point-and-fit-the-model)
+on a named point needs that very graph, not a copy of it under another guid. An entity-root attachment is a separate target, including on a rig whose graph names a `Root` slot.
 
 #### Visual bounds
 

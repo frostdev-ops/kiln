@@ -4,11 +4,17 @@
 
 python3 tools/kfc/creature_points.py client.kfc client-types.json server.kfc server-types.json
 The type dumps are the full tools/kfc reflection cache, not sigdb's component subset.
+
+python3 tools/kfc/creature_points.py --raw OUT.zip one.kfc its-types.json
+writes every graph's and skeleton's bytes with this reader's answer, for CreatureRigGameDataTests (KILN_RIGS_RAW), which
+reads them with Kiln's own reader. The game's own bytes: never commit it.
 """
 import argparse
+import json
 from pathlib import Path
 import re
 import sys
+import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from kfc.adding import sum  # match Python 3.14 float rounding across 3.10+
@@ -19,6 +25,7 @@ from kfc.refl import TypeDb
 
 ROOT = Path(__file__).resolve().parents[2]
 GRAPH = "keen::anim_graph::runtime_graph::AnimationGraphResource2_0"
+HIERARCHY = "keen::ModelHierarchyResource"
 SAMPLE = {
     "Enemy_Wildbeast_Wolf_hook_AG2": "Wolf",
     "Enemy_Wildbeast_wolf_earlygame": "Early wolf",
@@ -36,7 +43,7 @@ def rigs(path, cache):
     decoder = Decoder(types, max_array=1 << 26)
     names = {v["value"]: v["name"] for v in types.get("keen::AttachmentSlot")["values"]}
     graph = types.get(GRAPH)["hash"]
-    hierarchy = types.get("keen::ModelHierarchyResource")["hash"]
+    hierarchy = types.get(HIERARCHY)["hash"]
     templates = types.get("keen::ecs::TemplateResource")
     offset = next(f["offset"] for f in types.all_fields(templates) if f["name"] == "name")
     samples, maps = {}, {}
@@ -62,6 +69,21 @@ def rigs(path, cache):
         # never claim an unmapped hand or generic is a separate point.
         maps[key.guid] = (sk.guid, count, tuple(slots))
     return tuple(names[i] for i in range(36)), samples, maps
+
+
+def raw(path, cache, out):
+    archive, types = Kfc(path), TypeDb.load(cache)
+    skeletons, rows = {}, {}
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        for guid, (skeleton, count, slots) in rigs(path, cache)[2].items():
+            rows[guid] = {"skeleton": skeleton, "jointCount": count, "slots": slots}
+            z.writestr(f"graphs/{guid}", archive.read(ResourceKey(guid, types.get(GRAPH)["hash"])))
+            skeletons[skeleton] = archive.read(ResourceKey(skeleton, types.get(HIERARCHY)["hash"]))
+        for guid, data in skeletons.items():
+            z.writestr(f"skeletons/{guid}", data)
+        z.writestr("rigs.json", json.dumps(rows))
+        z.writestr("types.json", json.dumps(types.closure([GRAPH, HIERARCHY, "keen::AttachmentSlot"])["types"]))
+    return len(rows)
 
 
 def generate(client, server):
@@ -103,9 +125,15 @@ def generate(client, server):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("paths", nargs=4)
+    parser.add_argument("paths", nargs="+", metavar="kfc types")
     parser.add_argument("--check", action="store_true")
+    parser.add_argument("--raw", metavar="ZIP")
     args = parser.parse_args()
+    if len(args.paths) != (2 if args.raw else 4):
+        parser.error("give one game's kfc and types with --raw, else the client's and the server's")
+    if args.raw:
+        print(raw(*args.paths, args.raw), "graphs in", args.raw)
+        sys.exit()
     for file, lines in generate(rigs(*args.paths[:2]), rigs(*args.paths[2:])).items():
         content = "\n".join(lines) + "\n"
         if args.check:

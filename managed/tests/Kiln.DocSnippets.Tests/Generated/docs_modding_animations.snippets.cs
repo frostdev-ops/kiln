@@ -206,7 +206,7 @@ public AnimationLease? Throw(EntityId creature)
 
 namespace DocSnippets.docs_modding_animations_7
 {
-#line 1117 "docs/kiln/modding/animations.md"
+#line 1122 "docs/kiln/modding/animations.md"
 public sealed class VillagerMovesMod : Mod
 {
     private const string Id = "my-mod";
