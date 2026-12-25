@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 """What a command can add to a run (tools/pipe/publish.py does): private values, a question before each step, exceptions written down before."""
 import contextlib
+import fcntl
 import importlib.machinery
 import importlib.util
 import io
@@ -66,6 +67,9 @@ class Hooks(SmallBuild):
         self.assertIn("somebody said wait", out)
         self.assertIn(("header", "PASS"), ended)
         self.assertNotIn("prog", {e["step"] for e in events(self) if e["ev"] == "start"})
+        for n in os.listdir(f"{self.store}/lock"):   # one that is kept would let every other engine of this machine wait for it
+            with open(f"{self.store}/lock/{n}", "rb") as f:
+                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
         code, again, _ = self.start("all", after=lambda s, v: ended.append((s.name, v)))
         self.assertEqual((0, run.name), (code, again.name), "the same command goes on with the stopped run")
         self.assertIn(("says", "PASS"), ended)
