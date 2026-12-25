@@ -558,7 +558,7 @@ def two():
     same(st["backpack"], base, "back on A: the backpack is the bot's own")
     check(any("is held" in n for n in p.notices()) == bool(held), f"back on A: the player is told: {p.notices() or 'no notice'}")
     ledger.update(carry=expected, held=x, s0=s0)
-    self_test(p, expected, x)
+    self_test(p, expected, holding(held))  # what is set aside now: nothing on a release that does not set aside
 
 
 def self_test(p, expected, held):
