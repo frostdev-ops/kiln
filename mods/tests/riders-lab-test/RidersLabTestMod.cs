@@ -151,7 +151,8 @@ public sealed class RidersLabTestMod : Mod
                 await Steps(100);
             }
             Combat.Heal(_bot, 100000);
-            if (args[0] is not ("bushes" or "tpl" or "pub" or "fresh" or "land")) await Clearing(Pos(_bot));
+            if (args[0] is "arm" or "attacks" or "ball") await Back(0);  // these need room: the bot back where it stood
+            else if (args[0] is not ("bushes" or "tpl" or "pub" or "fresh" or "land")) await Clearing(Pos(_bot));
             switch (args[0])
             {
                 case "ground": await Ground(); break;
@@ -230,10 +231,15 @@ public sealed class RidersLabTestMod : Mod
         double Surface(int i) => Build.CornerOf(new CellPos(box.X, box.Y + i / layer, box.Z)).Y + Build.Grid!.CellSize;
         var top = Array.FindLastIndex(cells, c => !c.IsAir);
         if (nearest)
+        {
+            // only surfaces with air above them and within 12 m: never a cave far below a column of rock
+            top = -1;
             for (var i = 0; i + layer < cells.Length; i++)
-                if (!cells[i].IsAir && cells[i + layer].IsAir && (top < 0 || top >= cells.Length - 2 * layer || Math.Abs(Surface(i) - near) < Math.Abs(Surface(top) - near)))
+                if (!cells[i].IsAir && cells[i + layer].IsAir && Math.Abs(Surface(i) - near) <= 12 &&
+                    (top < 0 || Math.Abs(Surface(i) - near) < Math.Abs(Surface(top) - near)))
                     top = i;
-        if (top < 0) throw new InvalidOperationException($"no ground at {F(x)} {F(z)}");
+        }
+        if (top < 0) throw new InvalidOperationException($"no ground at {F(x)} {F(z)} (near y {F(near)})");
         if (top / layer >= box.SizeY - 2)
             throw new InvalidOperationException($"no open ground at {F(x)} {F(z)}: rock up to the top of the box (near y {F(near)})");
         return Surface(top);
@@ -242,6 +248,22 @@ public sealed class RidersLabTestMod : Mod
     /// <summary>A place on the ground beside <paramref name="home"/>.</summary>
     private static async Task<WorldPosition> On(WorldPosition home, double dx, double dz, double lift = 0) =>
         new(home.X + dx, await Floor(home.X + dx, home.Z + dz, home.Y, true) + lift, home.Z + dz);
+
+    /// <summary>A place on the ground <paramref name="away"/> metres from <paramref name="home"/>: the first side that
+    /// has open ground at that level.</summary>
+    private static async Task<WorldPosition> Beside(WorldPosition home, double away)
+    {
+        foreach (var (x, z) in new[] { (1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0), (0.7, 0.7), (-0.7, -0.7) })
+        {
+            try
+            {
+                var at = await On(home, x * away, z * away, 0.3);
+                if (Math.Abs(at.Y - home.Y) <= 3) return at;
+            }
+            catch (InvalidOperationException) { }
+        }
+        throw new InvalidOperationException($"no open ground {F(away)} m from the bot");
+    }
 
     private async Task<EntityId> Put(string template, WorldPosition at, float yaw = 0)
     {
@@ -1053,7 +1075,7 @@ public sealed class RidersLabTestMod : Mod
         var sword = await Items.Give(_bot, "Weapon_T1_1H_Sword_01");
         var shield = Items.Lookup("Shield_T1_DPS") is { } item ? (await Items.GiveEquip(_bot, item.Id, 1, EquipmentSlot.Shield)).ToString() : "no such item";
         Say("INFO", $"sword: {sword.Status}; shield: {shield}");
-        _attacker = await Put(Fighter, await On(home, 2, 0, 0.3), 270);
+        _attacker = await Put(Fighter, await Beside(home, 2), 270);
         await Steps(50);
         Creatures.Of(_attacker).AiEnabled = false;
         await Steps(50);
@@ -1174,7 +1196,7 @@ public sealed class RidersLabTestMod : Mod
     {
         var home = Pos(_bot);
         var foes = new List<EntityId>();
-        foreach (var dx in new[] { 2.5, -2.5 }) foes.Add(await Put(Fighter, await On(home, dx, 0, 0.3), dx > 0 ? 270 : 90));
+        foreach (var away in new[] { 2.5, 3.5 }) foes.Add(await Put(Fighter, await Beside(home, away), 270));
         Dictionary<uint, int> damaged = [];
         Dictionary<uint, List<Offer>> offers = [];
         var how = "watch";
@@ -1194,10 +1216,11 @@ public sealed class RidersLabTestMod : Mod
             await Drive((i, dt) =>
             {
                 if (i % 12 == 0) Combat.Heal(_bot, 100000);
-                if (i % 100 == 0)  // the attackers back within reach: a blow pushes the bot
-                    foreach (var foe in foes)
-                        if (World.Exists(foe) && Flat(Pos(foe), Pos(_bot)) > 6)
-                            _ = Teleport.To(foe, Pos(_bot) with { X = Pos(_bot).X + 2.5 }, new TeleportOptions { FindGround = true });
+                // the attackers back at striking distance: a blow pushes the bot, and one standing inside 1.3 m never swings
+                if (i % 100 == 0)
+                    for (var n = 0; n < foes.Count; n++)
+                        if (World.Exists(foes[n]) && Flat(Pos(foes[n]), Pos(_bot)) is < 1.3 or > 6)
+                            _ = Teleport.To(foes[n], Pos(_bot) with { X = Pos(_bot).X + (n == 0 ? 2.2 : -2.2) }, new TeleportOptions { FindGround = true });
                 if (i % 100 == 0)
                     foreach (var foe in foes)
                         if (World.Exists(foe)) Creatures.Of(foe).Command.Attack(_bot);
@@ -1316,7 +1339,7 @@ public sealed class RidersLabTestMod : Mod
     private async Task Ball(int expected)
     {
         var home = Pos(_bot);
-        var foe = await Spawn.Entity(Fighter, await On(home, 8, 0, 0.3), 270, new SpawnOptions { Tag = Tag, Flags = SpawnFlags.Transient, Level = 35 });
+        var foe = await Spawn.Entity(Fighter, await Beside(home, 8), 270, new SpawnOptions { Tag = Tag, Flags = SpawnFlags.Transient, Level = 35 });
         _spawned.Add(foe);
         await Steps(75);
         Creatures.Of(foe).AiEnabled = false;
