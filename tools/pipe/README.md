@@ -80,7 +80,7 @@ Both tables take the same fields. An unknown field, table or option ends the com
 | `src` | patterns of the files it reads. `*` stays inside a folder, `**` crosses folders, `!x` takes files out, `NAME:x` is a file of the input folder NAME. A pattern without a file is an error, also when `!` took its last one | `[]` |
 | `deps` | steps whose outputs it reads (an entry with `discover` = all its steps) | `[]` |
 | `out` | patterns of the outputs it leaves in `$PIPE_OUT`. Others are refused, a pattern without a file is refused | `[]` |
-| `discover` | patterns; one step `ENTRY/NAME` per file found; finding none is an error. The file counts as read | |
+| `discover` | patterns; one step `ENTRY/NAME` per file found; finding none is an error. The file counts as read, also when a `!` pattern in `src` leaves out the others of its kind | |
 | `name` | `stem` (file name without its ending) or `path` (all of it, `/` allowed) | `stem` |
 | `reads` | more patterns, or the name of a file beside the hit that holds `schema = 1` and `reads = […]` | |
 | `split` | `project` `class` `file` `spec` `none`. Kept and shown; `{shard}` is `all` until splitting is built | `none` |

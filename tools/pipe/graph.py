@@ -497,7 +497,8 @@ def _step(name, path, e, folder, hit, files, repo, read, bad, problem):
 
     patterns = [] if problem else [fill(p, quoted) for p in e.get("src", [])]
     if hit is not None:
-        patterns.insert(0, (folder + ":" if folder else "") + quoted(hit))
+        if folder:
+            patterns.insert(0, folder + ":" + quoted(hit))
         reads = e.get("reads", [])
         if isinstance(reads, str):
             beside = (words["dir"] + "/" if words["dir"] != "." else "") + reads
@@ -506,6 +507,8 @@ def _step(name, path, e, folder, hit, files, repo, read, bad, problem):
                 patterns.append(quoted(beside))
         patterns += [fill(p, quoted) for p in reads]
     src, inputs, lacks = files(patterns, at)
+    if hit is not None and not folder:
+        src.add(hit)  # after the ! patterns: they may leave out the others of its kind
     run = tuple(fill(w) for w in shlex.split(e["run"]))
     verify = tuple(fill(w) for w in shlex.split(e.get("verify", "")))
     src.update(run[:1], verify[:1])

@@ -123,6 +123,10 @@ class Discover(unittest.TestCase):
         self.assertEqual(("run/a.sh", "t/one/A.Tests.csproj"), g.steps["tests/A.Tests"].src)
         self.assertEqual(("docs/z.md", "run/a.sh", "t/two/B.Tests.csproj", "t/two/checks.toml"), g.steps["tests/B.Tests"].src)
 
+    def test_the_others_of_its_kind_left_out(self):
+        g = load(OK, checks=self.ENTRY + 'src = ["t/**", "!t/**/*.csproj"]')
+        self.assertEqual(("run/a.sh", "t/one/A.Tests.csproj", "t/two/checks.toml"), g.steps["tests/A.Tests"].src)
+
     def test_a_dep_on_an_entry_is_a_dep_on_all_of_it(self):
         g = load(OK + 'deps = ["tests"]', checks=self.ENTRY)
         self.assertEqual(("tests/A.Tests", "tests/B.Tests"), g.steps["a"].deps)
