@@ -17,6 +17,7 @@ from unittest import mock
 
 import cc
 
+TICK = cc.TICK
 LINE = re.compile(r'\s*#\s*(include_next|include|if __has_include_next|if __has_include|else|endif|pragma once)\b\s*\(?(?:"([^"]+)"|<([^>]+)>)?')
 
 
@@ -313,15 +314,21 @@ class Odd(Folder):
         with mock.patch.dict(os.environ, PWD="/"):                    # that one does not: it is another folder
             self.taken(self.a)
 
-    def test_a_file_that_came_while_it_was_compiled(self):
+    def while_it_runs(self, change):
+        """A compile during which this happens. With the real TICK: many systems write a file's time by a clock that is some milliseconds behind,
+        so a file of now may look older than the start of the compiler."""
         run = self.run_it
 
         def slow(*a, **k):
             made = run(*a, **k)
-            self.write("first/low.h", "new\n")
+            change()
             return made
-        with mock.patch.object(cc, "run", slow):
+        time.sleep(3 * TICK / 1e9)   # what the test wrote is no news
+        with mock.patch.object(cc, "TICK", TICK), mock.patch.object(cc, "run", slow):
             self.both(self.a)
+
+    def test_a_file_that_came_while_it_was_compiled(self):
+        self.while_it_runs(lambda: self.write("first/low.h", "new\n"))
         self.assertIn("first/low.h came while it was compiled", self.why())
         self.taken(self.a, False)
 
@@ -369,14 +376,7 @@ class Odd(Folder):
     def test_a_file_that_went_after_it_was_asked_for(self):
         self.write("a.cpp", '#if __has_include("maybe.h")\nyes\n#endif\n')
         self.write("inc/maybe.h", "")
-        run = self.run_it
-
-        def slow(*a, **k):
-            made = run(*a, **k)
-            os.unlink("inc/maybe.h")
-            return made
-        with mock.patch.object(cc, "run", slow):
-            self.both(self.a)
+        self.while_it_runs(lambda: os.unlink("inc/maybe.h"))
         self.assertIn("inc changed while a __has_include looked into it", self.why())
         self.taken(self.a, False)
 
