@@ -210,7 +210,7 @@ class HintsTest(unittest.TestCase):
         paths = [r for r in rows(rg.render_hints(rg.load(REPO), REPO), "Paths") if r[2].startswith("fishing.")]
         self.assertIn(("keen::ecs::TemplateResource", "fishable.endurance", "fishing.endurance", True), paths)
         self.assertIn(("keen::fishing::FishSpawnTableResource", "canspawntrash", "fishing.canSpawnTrash", True), paths)
-        self.assertFalse([r for r in paths if (r[0] == "keen::ecs::TemplateResource") != r[1].startswith("fishable.")], paths)
+        self.assertFalse([r for r in paths if (r[0] == "keen::ecs::TemplateResource") != r[1].startswith(("fishable.", "fishingspot."))], paths)
         self.assertFalse([r for r in paths if r[2] == "fishing.kind"], paths)  # it tells the types apart
 
     def test_every_registry_of_the_schema_is_in_the_table(self):
