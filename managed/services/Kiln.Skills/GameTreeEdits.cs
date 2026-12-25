@@ -56,8 +56,9 @@ public sealed class GameNodeEdit
     /// <summary>Moves it by this much (after <see cref="Position"/>, and after other mods' moves).</summary>
     public (float X, float Y)? Move { get; set; }
     /// <summary>Skill points (per level for a node with levels), 0..65535. A raise can put a saved character over their points:
-    /// the game then resets that character's whole tree for free at the next join (their points come back), as with the skills
-    /// registry's <c>cost</c>. Raise the cost of a node players may have taken only with a new world or a note to them.</summary>
+    /// at their next join they then lose the levels they can no longer pay for, and get the points back (since 1.0.0; before, the
+    /// game reset the whole tree), as with the skills registry's <c>cost</c>. Tell players before you raise the cost of a node they
+    /// may have taken.</summary>
     public int? Cost { get; set; }
     /// <summary>0 = one unlock, 1..7 = levels. A node that gets levels takes one of the game's 100 level slots (refused, with a note,
     /// when none is left). A saved level above it is cut to it at the next join (its points come back).</summary>

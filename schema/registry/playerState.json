@@ -49,7 +49,7 @@
       "min": -100000,
       "max": 100000,
       "readOnly": true,
-      "doc": "Skill points available: the total less what the unlocked nodes cost (negative: over budget, the game resets the tree at the next login).",
+      "doc": "Skill points available: the total less what the unlocked nodes cost (negative: over budget, the next join gives back the levels that are not paid for).",
       "joinedClient": "now",
       "state": "proven"
     },
