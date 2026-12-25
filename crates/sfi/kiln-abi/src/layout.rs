@@ -9343,7 +9343,8 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_time::KilnTimeClientWeather, snow) == 16);
     assert!(core::mem::offset_of!(crate::services::kiln_time::KilnTimeClientWeather, blizzard) == 20);
     assert!(core::mem::offset_of!(crate::services::kiln_time::KilnTimeClientWeather, game_client) == 24);
-    assert!(core::mem::offset_of!(crate::services::kiln_time::KilnTimeClientWeather, reserved) == 25);
+    assert!(core::mem::offset_of!(crate::services::kiln_time::KilnTimeClientWeather, look_only) == 25);
+    assert!(core::mem::offset_of!(crate::services::kiln_time::KilnTimeClientWeather, reserved) == 26);
     assert!(core::mem::offset_of!(crate::services::kiln_time::KilnTimeClientWeather, detail) == 28);
     assert!(core::mem::size_of::<crate::services::kiln_time::KilnTimeApi>() == 176);
     assert!(core::mem::align_of::<crate::services::kiln_time::KilnTimeApi>() == 8);

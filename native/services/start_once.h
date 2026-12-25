@@ -17,7 +17,7 @@ public:
             const std::lock_guard lock(mutex_);
             state = state_.load(std::memory_order_relaxed);
             if (state == kIdle) {
-                state = start() ? kOn : kOff;
+                state = start() ? kOn : kFailed;
                 state_.store(state, std::memory_order_release);
             }
         }
@@ -25,7 +25,7 @@ public:
     }
 
 private:
-    static constexpr int kIdle = 0, kOn = 1, kOff = 2;
+    static constexpr int kIdle = 0, kOn = 1, kFailed = 2;
     std::mutex mutex_;
     std::atomic<int> state_{kIdle};
 };

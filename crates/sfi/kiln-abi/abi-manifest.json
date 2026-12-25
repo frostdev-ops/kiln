@@ -13170,8 +13170,9 @@
             "clear": 8,
             "detail": 28,
             "game_client": 24,
+            "look_only": 25,
             "rain": 12,
-            "reserved": 25,
+            "reserved": 26,
             "revision": 4,
             "size": 0,
             "snow": 16
@@ -13287,7 +13288,7 @@
           "size": 176
         }
       },
-      "sha256": "4011ce6553bda2f741054c428c5be436e3367668caf4dbcf22c106dfcb148aac"
+      "sha256": "57e76a1e5a004da8e6f04a937c663c90db15635bca4c0a601e986af430b3022a"
     },
     "native/core/abi/services/kiln_tools.h": {
       "function_macros": [],
@@ -17859,7 +17860,7 @@
   },
   "outputs": {
     "src/bindings.rs": "682e38bb88a5d917262c9b618438cd7e31355ee2e06566dfb7723cc5372842c6",
-    "src/layout.rs": "e8fa5aced3faf9db66631859c0ed58d550f4eeb55223066afdc4f805270aeda0",
+    "src/layout.rs": "d16c6299a563f1392dea3f30d63af34437e96ca0421dc97b610f0a7adb8fd264",
     "src/services/kiln_abilities.rs": "309c3821951700adea5884396ee67b1c26a872c5b5ffdd8809332eeafb608cf0",
     "src/services/kiln_action_speed.rs": "2b261f2e1e6bbd8d349b0ace411311e76668a58609c7bab924c4af5db833cdaf",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -17972,7 +17973,7 @@
     "src/services/kiln_surfaces.rs": "d4d991aef0a14f4be7246227b95a0f34161ca23fe04561e9c94d6d2aba0db4a0",
     "src/services/kiln_survivors.rs": "e5983b5613fffc247942d8734be58019a7c97c0c66f64d32d756a257de2b7b1c",
     "src/services/kiln_tasks.rs": "da41943b4ac01aaa77cfb43091e8c209f0e55707c3a3105dd9070313750a6f79",
-    "src/services/kiln_time.rs": "91053fe78501645aa0598fb8dc6c180b7b02c436cec3f14af8ba42b1cc32e19f",
+    "src/services/kiln_time.rs": "4d673732bc28d186867fd8c0a8aa700e11334ed203cd9b4e5541c9d5147b4e94",
     "src/services/kiln_tools.rs": "f0cb5bb78cbc3de0074dbc12532a789071a1366e42ce8f29db81bc755d85fdf9",
     "src/services/kiln_toolwear.rs": "bfb7c79cc8ddea86236700983a4deac4d08826a8f4d3ac5648c2fc9e346dcbcb",
     "src/services/kiln_types.rs": "4dda1a6acb58bd5565e109428606b078b64db5e92da993cdbd438a1d0419e55d",
