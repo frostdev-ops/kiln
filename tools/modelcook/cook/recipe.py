@@ -612,6 +612,11 @@ def _bone_sets(doc, p, mod_dir, k, t):
         if s.number in numbers:
             raise RecipeError(f"{where}: {s.full} and {numbers[s.number]} come to the same number in the game ({s.number:#010x}): rename one of them")
         numbers[s.number] = s.full
+        if not s.swings_only:
+            if k.by_guid(s.guid):
+                raise RecipeError(f"{where}: {s.guid}, the GUID of its skeleton, already names a game resource: rename the set")
+            if _skeleton_step(doc, name) is not None:
+                raise RecipeError(f"{where}: a skeleton step of this mod is named {name!r} too, and both would write {name}.skeleton: rename one of them")
         out[name] = s
     return out, player
 
@@ -753,7 +758,13 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
             if op == "boneSet":
                 s = sets[st["name"]]
                 said = {"op": op, "name": s.full, "number": s.number, "bones": len(s.names), "swinging": len(s.swinging), "ok": True, "warnings": s.warnings}
-                plan.append({"i": i, "op": op, "st": st, "deferred": False, "blocks": [], "made": ({f"{out}/{st['name']}.kbones": s.file()}, [], said)})
+                made_files, made_entries = {f"{out}/{st['name']}.kbones": s.file()}, []
+                if not s.swings_only:  # a pose of its own, and so a skeleton: a copy of the player's, made here from the game's data
+                    rel = f"{out}/{st['name']}.skeleton"
+                    made_files[rel] = BS.skeleton(s, t, player)
+                    made_entries = [{"kind": "resource", "guid": s.guid, "type": HIERARCHY, "part": 0, "file": rel, "mode": "new"}]
+                    said["skeleton"] = s.guid
+                plan.append({"i": i, "op": op, "st": st, "deferred": False, "blocks": [], "made": (made_files, made_entries, said)})
                 continue
             try:
                 deferred = AB.body_step(p, st, body_specs) if AB is not None else False

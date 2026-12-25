@@ -80,6 +80,7 @@ class Target:
         # these four are a bone set's (with_own): the joints that are the game's, the rest being the mod's own; the game's skeleton it starts
         # with; and what <stem>.model.json says of the set
         self.game_joints = self.game_guid = self.bone_set = None
+        self.hierarchy = None  # the decoded resource, which a set's skeleton is a longer copy of (steps.player_target)
 
     def with_own(self, names, bind, parents, guid, joint_count, source):
         """This skeleton, whose parents are known, with a mod's own joints after its own (cook/boneset.py)."""

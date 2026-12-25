@@ -70,6 +70,7 @@ def player_target(k, t):
     value = Decoder(t, max_array=1 << 26).decode(ht, k.read(key))
     out = SK.Target.from_game(value, key.guid)
     out.parents = [None if p == 0xFFFF else p for p in value["jointParentIndices"][:len(out)]]
+    out.hierarchy = value
     return out
 
 

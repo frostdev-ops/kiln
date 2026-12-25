@@ -27,12 +27,16 @@ from pathlib import Path
 from anicook.gltfdoc import mat_to_quat
 from anicook.graphgen import derive
 from kfc import modjson as J
+from kfc.animgraph import joint_name_hash
+from kfc.blob import Decoder
+from kfc.blobwrite import Encoder
 from kfc.util import fnv1a32, guid_bytes
 
 from . import bodybones as B, chains as CH, gltf, physics as PH, skin as SK, steps as S
 
 GAME_JOINTS = B.JOINTS
 MAX_OWN = 255 - GAME_JOINTS  # 153: chains and colliders hold joint numbers in a u8
+HIERARCHY = "keen::ModelHierarchyResource"
 MOVED_M = 0.002  # a bone of the player's further than this from where the game has it is said
 NAME = re.compile(r"[A-Za-z0-9_]+", re.ASCII)
 PLAYERS_NAMES = re.compile(r"j\d", re.ASCII)  # j and a digit: the player's bones
@@ -156,6 +160,39 @@ class OwnSet:
         if not self.swings_only:
             t.bone_set["notSwinging"] = [n for i, n in enumerate(self.names) if GAME_JOINTS + i not in self.swinging]
         return t
+
+
+def skeleton(s, types, player):
+    """<set>.skeleton, the skeleton of a set that does not only swing: the game's ModelHierarchyResource of the player with the set's bones after
+    its 102 in every list that has an entry per joint, under the set's own GUID. It is made of the game's data, so it is made on the player's
+    machine and ships with no mod."""
+    value, n, m = player.hierarchy, GAME_JOINTS, len(s.names)
+    aligned, was = (n + m + 3) & ~3, value["defaultPose"]["alignedJointCount"]
+    pad = aligned - n - m
+
+    def four(*v):
+        return {"data": list(struct.pack("<4f", *v))}
+
+    def v3(v):
+        return dict(zip("xyz", map(float, v)))
+
+    # the pose as the game keeps it: all rotations, then all places, then all sizes, each block to a multiple of four joints
+    old = value["defaultPose"]["data"]
+    pose = old[:n] + [four(*rot) for _, rot in s.rest] + [four(0, 0, 0, 1)] * pad
+    pose += old[was:was + n] + [four(*pos, 0) for pos, _ in s.rest] + [four(0, 0, 0, 0)] * pad
+    pose += old[2 * was:2 * was + n] + [four(1, 1, 1, 1)] * (m + pad)
+    joints = value["defaultPoseJoints"][:n]
+    joints += [{"orientation": dict(zip("xyzw", map(float, rot))), "position": v3(pos), "scale": v3((1, 1, 1))} for pos, rot in s.rest]
+    joints += [{"orientation": dict(zip("xyzw", (0.0, 0.0, 0.0, 1.0))), "position": v3((0, 0, 0)), "scale": v3((1, 1, 1))} for _ in range(pad)]
+    new = dict(value, hierarchyId=s.guid, jointNames=value["jointNames"][:n] + [joint_name_hash(x) for x in s.names],
+               jointParentIndices=value["jointParentIndices"][:n] + s.parents,
+               skinToJointMatrices=value["skinToJointMatrices"][:n] + [CH._matrix43(CH.f32m(CH.inv_rigid(b))) for b in s.bind],
+               jointCount=n + m, defaultPose={"data": pose, "alignedJointCount": aligned}, defaultPoseJoints=joints)
+    encoder, th = Encoder(types), types.get(HIERARCHY)
+    data = encoder.encode(HIERARCHY, new)
+    if encoder.encode(HIERARCHY, Decoder(types, max_array=1 << 26).decode(th, data)) != data:
+        raise BoneSetError(f"{s.full}: this game's skeleton does not come out of its own reader as written: nothing of it is written. Report this as a bug of the cook")
+    return data
 
 
 def _check_players(bones, player):

@@ -300,20 +300,66 @@ class Cooks(Player):
         self.assertEqual((d["skinningMap"], d["chain"]), ([105], None), "a model takes the lines it has weight on")
         self.assertEqual(side["skeleton"], guid)
 
+    def test_a_set_with_a_pose_of_its_own_gets_a_copy_of_the_players_skeleton(self):
+        root = self.mod({"a.json": {"boneSets": {"tufts": {"model": "models/set.gltf", "swing": [CHAIN]}}, "cosmetics": {}}},
+                        {"models/set.gltf": {"own": LINE + STILL, "weigh": ()}})
+        report = self.cook(root)
+        self.assertTrue(report["ok"], report)
+        guid = derive(MOD, "bone-set", "tufts")
+        self.assertEqual(report["steps"][0]["skeleton"], guid)
+        entries = json.loads((root / "assets" / "assets.json").read_text())["entries"]
+        self.assertEqual(entries, [{"kind": "resource", "guid": guid, "type": HIERARCHY, "part": 0, "file": "cooked/tufts.skeleton", "mode": "new"}])
+        ht = self.types.get(HIERARCHY)
+        d = Decoder(self.types).decode(ht, (root / "assets" / "cooked" / "tufts.skeleton").read_bytes())
+        game = self.player.hierarchy
+        self.assertEqual((d["hierarchyId"], d["jointCount"], len(d["defaultPoseJoints"]), d["defaultPose"]["alignedJointCount"], len(d["defaultPose"]["data"])),
+                         (guid, 106, 108, 108, 324))
+        for field in ("jointNames", "jointParentIndices", "skinToJointMatrices", "defaultPoseJoints"):
+            self.assertEqual(d[field][:102], game[field][:102], field)
+        for block in range(3):
+            self.assertEqual(d["defaultPose"]["data"][108 * block:108 * block + 102], game["defaultPose"]["data"][104 * block:104 * block + 102], block)
+        self.assertEqual(d["unbendableJoints"], game["unbendableJoints"])
+        self.assertEqual(d["jointParentIndices"][102:], [17, 102, 103, 1])
+        self.assertEqual(d["jointNames"][102:], [animgraph.joint_name_hash(n) for n in ("a0", "a1", "a2", "b0")])
+        # the rest the game starts the pose from, and what takes a vertex back to its bone, are the file's
+        s = self.read(own=LINE + STILL, swing=[CHAIN])
+        for i, (pos, rot) in enumerate(s.rest):
+            j = d["defaultPoseJoints"][102 + i]
+            for a, b in zip([*j["position"].values(), *j["orientation"].values()], [*pos, *rot]):
+                self.assertAlmostEqual(a, b, places=6)
+            back = CH.mul(CH.matrix_of(d["skinToJointMatrices"][102 + i]), s.bind[i])
+            for r in range(3):
+                for c in range(4):
+                    self.assertAlmostEqual(back[r][c], 1.0 if r == c else 0.0, places=5)
+            self.assertEqual(struct.unpack("<4f", bytes(d["defaultPose"]["data"][102 + i]["data"])), tuple(CH.f32(x) for x in rot))
+        # a set that comes to swing only has no skeleton any more
+        (root / "blocks" / "a.json").write_text(json.dumps({"boneSets": {"tufts": {"model": "models/set.gltf", "swing": [CHAIN, dict(CHAIN, rootJoint="b0", tipJoint="b1", colliders=[])]}}}))
+        rig(root / "models" / "set.gltf", own=LINE + STILL + [("b1", "b0", (0.0, -0.1, 0.0))], weigh=())
+        report = self.cook(root)
+        self.assertNotIn("skeleton", report["steps"][0])
+        self.assertEqual([o["file"] for o in report["outputs"]], ["cooked/tufts.kbones"])
+
     def test_a_server_cooks_the_same_set_file(self):
         blocks = {"a.json": {"boneSets": {"tufts": {"model": "models/set.gltf", "swing": [CHAIN]}}, "cosmetics": {"plume": look("models/set.gltf", bones="tufts")}}}
         files = {"models/set.gltf": {"own": LINE, "weigh": ("a0",)}}
         client, server = self.mod(blocks, files), self.mod(blocks, files)
+        held = {"a.json": {"boneSets": {"tufts": {"model": "models/set.gltf", "swing": [CHAIN]}}}}
+        held_files = {"models/set.gltf": {"own": LINE + STILL, "weigh": ()}}
+        mine, theirs = self.mod(held, held_files), self.mod(held, held_files)
         self.assertTrue(self.cook(client)["ok"])
         k = fakegame.build(self.folder() / "server", "server", self.types, extra=[(PLAYER, HIERARCHY, player_value())])
         try:
             report = self.cook(server, k)
+            self.assertTrue(self.cook(theirs, k)["ok"])
         finally:
             k.close()
         self.assertTrue(report["ok"], report)
         for f in ("assets/cooked/tufts.kbones",):
             self.assertEqual((client / f).read_bytes(), (server / f).read_bytes())
         self.assertEqual((client / "assets/assets.json").read_bytes(), (server / "assets/assets.json").read_bytes())
+        self.assertTrue(self.cook(mine)["ok"])
+        for f in ("assets/cooked/tufts.kbones", "assets/cooked/tufts.skeleton", "assets/assets.json"):
+            self.assertEqual((mine / f).read_bytes(), (theirs / f).read_bytes(), f)
 
     def test_refusals_of_a_mod(self):
         def refused(said, looks, physics=None, sets=None, files=None):
