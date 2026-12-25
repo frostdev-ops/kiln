@@ -24,6 +24,7 @@
 #include "../../compat/module_watch.h"
 #include "../../compat/first_pass.h"
 #include "../../compat/export_cache.h"
+#include "../../compat/start_guard.h"
 #include "own_loader.h"
 
 #include <psapi.h>
@@ -54,6 +55,7 @@ struct Loaded {
     bool loaded = false, active = false;  // snapshots read only under the foreign-code guard
     bool activate_repeats = false;    // the mod left its `active` flag off after Activate: said once (update_mods)
     bool deactivate_repeats = false;  // the mod left it on after Deactivate: said once
+    bool activated = false;           // Activate has returned once: the crash guard watches only the first
     // registered, loaded, active, activating (switched on, the mod does not report itself active), inactive, skipped,
     // faulted, own-loader
     std::string status = "registered";
@@ -438,6 +440,24 @@ void check_and_load() {
             g_mods.push_back(std::move(m));
             continue;
         }
+        // Kiln's crash guard: written down until the DLL is loaded and its instance made (Load and the first Activate
+        // below have their own); a mod one of these never returned for is not loaded
+        const kcompat::StartGuard guard(H, "shroudtopia", c.id, c.id, {c.dll});
+        if (guard.skip()) {
+            auto m = std::make_unique<Loaded>();
+            m->dll = c.dll;
+            m->origin = c.origin;
+            m->id = c.id;
+            m->name = c.id;
+            m->status = "skipped";
+            m->reason = kcompat::kCrashSkippedReason;
+            loader_log(KILN_LOG_WARN, c.id + " (" + path_utf8(c.dll) + "): " + m->reason);
+            std::lock_guard lock(g_mu);
+            g_seen.insert(key);
+            g_refused.erase(key);
+            g_mods.push_back(std::move(m));
+            continue;
+        }
         g_foreign_started = true;
         HMODULE h = checked.load(&code);
         if (!h) {
@@ -543,7 +563,10 @@ void update_mods() {
             }
             prepare_original_code(*m);
             loader_log(KILN_LOG_INFO, "Loading mod: " + m->name);
-            drive(*m, "Load", [&] { m->mod->Load(g_ctx); m->mod->loaded = true; });
+            {
+                const kcompat::StartGuard guard(H, "shroudtopia", m->id, m->name, {m->dll});
+                drive(*m, "Load", [&] { m->mod->Load(g_ctx); m->mod->loaded = true; });
+            }
             if (m->status == "faulted") continue;
             g_ctx->loadedMods.insert(m->mod);
             m->status = "loaded";
@@ -562,7 +585,13 @@ void update_mods() {
         if (should) {
             if (!m->active) {
                 if (!m->activate_repeats) loader_log(KILN_LOG_INFO, "Activating: " + m->name);
-                drive(*m, "Activate", [&] { m->mod->Activate(g_ctx); });
+                if (m->activated) {
+                    drive(*m, "Activate", [&] { m->mod->Activate(g_ctx); });
+                } else {  // the first one is part of the mod's start (most mods patch the game here)
+                    const kcompat::StartGuard guard(H, "shroudtopia", m->id, m->name, {m->dll});
+                    drive(*m, "Activate", [&] { m->mod->Activate(g_ctx); });
+                    m->activated = true;
+                }
                 if (m->status == "faulted") continue;
                 if (!m->active && !m->activate_repeats) {
                     m->activate_repeats = true;
