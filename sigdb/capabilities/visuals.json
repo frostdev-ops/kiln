@@ -894,7 +894,7 @@
       ],
       "evidence": [
         "native/core/abi/services/kiln_own_bones.h#KilnOwnBonesApi::set_sets",
-        "native/services/visuals/own_pose.cpp#register_service",
+        "native/services/visuals/own_pose.cpp#pose_register",
         "native/core/src/api.cpp#kCreatureModelService",
         "native/services/visuals/visuals.cpp#kiln_plugin_main",
         "managed/services/Kiln.Visuals/Bones/OwnBonesNative.cs#OwnBonesNative.Service"

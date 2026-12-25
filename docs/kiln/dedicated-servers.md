@@ -109,7 +109,7 @@ You need:
 |---|---|
 | `steamcmd` | downloads the server |
 | GE-Proton (in a Steam `compatibilitytools.d` folder) or your distro's wine | runs the server |
-| Linux 6.14 or newer, for `/dev/ntsync` | fast Wine sync; set `require_ntsync = false` in the instance file to run without |
+| Linux 5.16 or newer with GE-Proton, or Linux 6.14 or newer with `/dev/ntsync` | full speed with players online ([why](linux-server.md#install-and-prefix)); the server also starts without, and `kilnctl` warns that it will be slow |
 | `python3`, GNU `tar`, `systemctl` | used by some commands |
 
 From the release, put `kilnctl` in `~/.local/bin` (the systemd units expect it there; on GitHub the file is called
@@ -194,6 +194,14 @@ The process then exits with a code that says so; restarting gives the same stop,
   19202, 19203) is Kiln's.
 - Kiln's own tools never restart on it: `kilnctl run` passes the status on and starts nothing again, `kilnctl start`
   waits for the world and reports the failed start, and the Kiln Launcher restarts a server only when you press Restart.
+
+### A stop that hangs after the save
+
+On Linux a server now and then hangs at the very end of its shutdown, after its world was saved. Since 0.2.0-dev.33.35
+`kilnctl`, the server image and the Kiln Launcher look whether this stop's save is complete on disk (this needs Kiln in the
+server). If it is, they end the game once it has written nothing for 30 s, say "the world is saved", and report a clean stop
+(exit status 0). If it can't be proven they wait the full time and warn, as before. What counts as proof:
+[kilnctl.md](kilnctl.md#a-stop-that-hangs).
 
 ### Restarts from an admin tool
 

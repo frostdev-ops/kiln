@@ -230,12 +230,12 @@ public enum BuffGrantEnd
 /// <summary>The grants of the running world, by target and buff id (tick thread).</summary>
 internal sealed class BuffGrants
 {
-    /// <summary>How far apart two ends may be and still be the same end (buff times are read a step late; steps are 41 ms
-    /// on a dedicated server).</summary>
+    /// <summary>How far apart two ends may be and still be the same end (buff times are read a step late; a step is
+    /// 17 ms at best, 41 ms on an empty dedicated server).</summary>
     internal const long ToleranceMs = 1000;
 
     /// <summary>How much earlier than the shares' latest end the game's end may read and still need no write: the end is read
-    /// a step late (41 ms on a dedicated server), so a few steps, never the second of <see cref="ToleranceMs"/> (the buff
+    /// a step late (17 to 41 ms on a dedicated server), so a few steps, never the second of <see cref="ToleranceMs"/> (the buff
     /// would end up to a second before the grant, and a short grant renewed often would have a gap).</summary>
     internal const long ShortMs = 250;
 

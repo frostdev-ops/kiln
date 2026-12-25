@@ -175,7 +175,8 @@ destroyed before the first run). Keys: a variable alias or debug name of the pro
 `BuffType`, `Duration`, ...). Values: float, int, bool, `TimeSpan`, `Guid` (template/buff references), `DamageSetup`,
 `byte[]`; converted to the variable's type.
 - **Holds.** Handlers run on the tick thread, so while anyone subscribes Kiln holds each new instance for one step:
-  its first `runImpact` is skipped until the handlers ran in the next Pre (about 41 ms on a dedicated server).
+  its first `runImpact` is skipped until the handlers ran in the next Pre (one step: 17 ms at best, longer on a slow or
+  empty server).
   `Abilities.HoldPrograms(ids)` narrows that to some programs (the union over all mods; no filter = every new
   instance is held). Lab: `held: the instance had not run when the handler saw it (flags 0x1)`, then `after release it
   ran with the handler's value: NoiseRange 33, flags 0x3`. Whether a held projectile or explosion still gets its
@@ -2139,7 +2140,7 @@ goes when that mod unloads (Kiln.Abilities drops it, and the native service drop
 **Pressure.** `Abilities.Impacts.WatchPressure(percent, rearmBelow)` → `ImpactPressureWatch` (`Percent`, `RearmBelow`,
 event `Crossed`, `Dispose()`): `ImpactPoolPressureEvent` (`Pool`, `Threshold`) when the pool's bytes in use reach the
 threshold, once per crossing; it fires again after the usage fell below `rearmBelow` (default 5 points under the
-threshold). Kiln reads the pool every 12 steps (about 0.5 s on a dedicated server) while a watch exists. The watch goes
+threshold). Kiln reads the pool every 12 steps (0.2 s with players, 0.5 s on an empty server) while a watch exists. The watch goes
 with its mod.
 
 **Costs.** With no track the createImpactInstance detour and the Pre are as before. With tracks: each new instance a track

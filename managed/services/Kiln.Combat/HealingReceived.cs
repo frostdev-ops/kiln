@@ -19,7 +19,7 @@ public static partial class Combat
     /// (<see cref="PendingHitEvent.OriginalAmount"/> keeps the heal as it came) and can still change it. The share holds until
     /// it is disposed or its mod unloads. Tick thread, server. Since 0.2.0-dev.32.37.</summary>
     /// <remarks>While any share is registered, or Kiln's healing-received attribute is defined, Kiln subscribes to
-    /// <see cref="EntityHealEvent"/>, which holds every entity hit for one step (about 41 ms on a dedicated server), as any
+    /// <see cref="EntityHealEvent"/>, which holds every entity hit for one step (17 ms at 60 steps a second), as any
     /// heal or hurt handler does.</remarks>
     /// <example><code>
     /// using var blessed = Combat.AddHealingReceived(player.Entity, 0.5);   // heals on this player are 50% stronger

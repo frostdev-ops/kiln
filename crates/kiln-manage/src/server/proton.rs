@@ -207,6 +207,16 @@ pub fn find_tool(name: &str, tool_roots: &[PathBuf], libraries: &[PathBuf]) -> O
     None
 }
 
+/// `WINEFSYNC` as the `proton` script sets it, which is not run here: on, and off with `PROTON_NO_FSYNC=1` in the launch
+/// options. None: they name `WINEFSYNC` themselves, and that stays.
+fn fsync(options: &[(String, String)]) -> Option<&'static str> {
+    let last = |k: &str| options.iter().rev().find(|(n, _)| n == k).map(|(_, v)| v.as_str());
+    if last("PROTON_NO_FSYNC").is_some_and(|v| !v.is_empty() && v != "0") {
+        return Some("0");
+    }
+    last(crate::wine_sync::FSYNC_ENV).is_none().then(crate::wine_sync::fsync_default)
+}
+
 /// What a start of a Steam install runs (module docs). Fails with a message that says what to do.
 pub fn plan(instance: &ServerInstance) -> Result<SteamLaunch> {
     let dir = instance.local_dir()?;
@@ -262,6 +272,7 @@ pub fn plan(instance: &ServerInstance) -> Result<SteamLaunch> {
         ("WINEDEBUG".into(), "-all".into()),
         ("WINEDLLOVERRIDES".into(), crate::wine::DLL_OVERRIDES.into()),
     ];
+    let mut options = Vec::new();
     let mut args = Vec::new();
     if let Some(r) = &root {
         let all = crate::steam::launch_options(r, crate::SERVER_APP_ID).unwrap_or_default();
@@ -271,6 +282,7 @@ pub fn plan(instance: &ServerInstance) -> Result<SteamLaunch> {
             }
             notes.push(format!("Steam launch options: {}", first.value));
             let o = parse_launch_options(&first.value);
+            options = o.env.clone();
             for (k, v) in o.env {
                 match k.as_str() {
                     "WINEDLLOVERRIDES" => {
@@ -289,6 +301,9 @@ pub fn plan(instance: &ServerInstance) -> Result<SteamLaunch> {
             }
             args = o.args;
         }
+    }
+    if let Some(v) = fsync(&options) {
+        env.push((crate::wine_sync::FSYNC_ENV.into(), v.into()));
     }
     let overrides = env.iter().find(|(k, _)| k == "WINEDLLOVERRIDES").map(|(_, v)| v.clone()).unwrap_or_default();
     crate::wine::check_mscoree(&overrides)?;
@@ -323,6 +338,19 @@ mod tests {
         let merged = format!("{};{}", crate::wine::DLL_OVERRIDES, "dinput8,dbghelp,winmm=n,b");
         assert!(crate::wine::dinput8_native_first(&merged));
         assert!(crate::wine::check_mscoree(&merged).is_ok());
+    }
+
+    #[test]
+    fn fsync_as_the_proton_script_has_it() {
+        let set = |s: &str| fsync(&parse_launch_options(s).env);
+        let on = Some(crate::wine_sync::fsync_default());
+        for s in ["", "%command% -log", "PROTON_NO_FSYNC=0 %command%", "PROTON_NO_FSYNC= %command%", "PROTON_NO_FSYNC=1 PROTON_NO_FSYNC=0 %command%"] {
+            assert_eq!(set(s), on, "{s}");
+        }
+        for s in ["PROTON_NO_FSYNC=1 %command%", "WINEFSYNC=1 PROTON_NO_FSYNC=1 %command%"] {
+            assert_eq!(set(s), Some("0"), "{s}");
+        }
+        assert_eq!(set("WINEFSYNC=0 %command%"), None, "the options' own value stays");
     }
 
     #[test]

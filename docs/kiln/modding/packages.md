@@ -161,7 +161,9 @@ is package-ready. Folder mods need no migration unless you choose to package the
 
 Packages are never written or used as writable directories. Keep settings in Kiln's config system
 (`kiln/config/<id>…`) and state, runtime bakes and caches under `Context.DataDirectory` (`kiln/data/<id>/`, or the
-profile's data root when configured):
+profile's data root when configured). Since 0.2.0-dev.33.35 the first read of the property makes the folder (not inside
+[`OnBoot`](onboot.md), where a read writes nothing). Keep the `CreateDirectory` line if your mod also runs on an older
+Kiln, or writes from `OnBoot`:
 
 ```csharp
 Directory.CreateDirectory(Context.DataDirectory);

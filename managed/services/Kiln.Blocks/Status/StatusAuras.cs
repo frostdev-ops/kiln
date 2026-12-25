@@ -77,7 +77,7 @@ internal static class StatusAuras
     internal static Snapshot Decode(ref NetReader r)
     {
         var count = r.UInt16();
-        if (count > MaxVisible || r.Remaining != count * RowBytes) throw new NetFormatException("invalid status VFX snapshot length");
+        if (count > MaxVisible || r.Remaining < count * RowBytes) throw new NetFormatException("invalid status VFX snapshot length");
         var entries = new Entry[count];
         HashSet<(EntityId, Guid)> seen = [];
         for (var i = 0; i < count; i++)
@@ -89,6 +89,7 @@ internal static class StatusAuras
                 throw new NetFormatException("invalid status VFX holder or position");
             entries[i] = new Entry(key, at);
         }
+        if (!TransportPadding.Is(r.Rest())) throw new NetFormatException("invalid status VFX snapshot length");
         return new Snapshot(entries);
     }
 

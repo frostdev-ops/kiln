@@ -456,3 +456,27 @@ fn a_transfer_carries_the_old_copies_and_never_puts_one_among_live_saves() {
     saves::restore_to(&fx.dirs, &fx.inst, &steam, &guard.id).unwrap();
     assert_eq!(fs::read(remote.join("migrated/3ad85aea")).unwrap(), b"that PC's own old world");
 }
+
+/// The game can have moved one name away twice, in two of its save folders. In Steam's `remote/` both would go to one place.
+#[cfg(feature = "zip")]
+#[test]
+fn a_transfer_keeps_two_old_copies_of_one_name() {
+    use kiln_manage::saves::transfer::{self, TransferScope};
+    let fx = fixture("transfer-twice");
+    put(&fx.local.join("migrated/3ad85aea"), b"old world one, from the folder above");
+    let zip = fx.root.join("move.zip");
+    transfer::export_transfer_in(&fx.dirs, &fx.inst, &fx.saves, &zip, TransferScope::Full, &|| Ok(false)).unwrap();
+
+    let remote = fx.root.join("steam/userdata/1/1203620/remote");
+    fs::create_dir_all(&remote).unwrap();
+    let steam = vec![SaveDir { label: "steam-1".into(), path: remote.clone(), steam_id: Some("1".into()), recursive: false }];
+    transfer::import_transfer_in(&fx.dirs, &fx.inst, &steam, &zip, false, &|| Ok(false)).unwrap();
+    let got = tree(&remote);
+    assert_eq!(got.len(), LIVE.len() - 1 + OLD.len() + 1, "{got:?}");
+    let mut both = [got["migrated/3ad85aea"].clone(), got["migrated/2/3ad85aea"].clone()];
+    both.sort();
+    assert_eq!(both, [b"old world one".to_vec(), b"old world one, from the folder above".to_vec()]);
+    // and the backups see them there
+    let b = saves::backup_from(&fx.dirs, &fx.inst, &steam, BackupReason::Manual, None, None).unwrap();
+    assert_eq!(b.files as usize, got.len());
+}

@@ -34,6 +34,14 @@ pub fn run(a: ReportArgs) -> Result<i32> {
         let inst = crate::config::load(name)?;
         input.facts.push(("Instance".into(), format!("{} (query port {})", inst.name, inst.query_port)));
         input.facts.push(("Wine".into(), inst.wine.to_config()));
+        if let Some(sync) = sync_line(&inst) {
+            input.facts.push(("Wine sync".into(), sync));
+        }
+        if crate::procs::find_server(&inst.prefix).is_none()
+            && let Some(n) = kiln_manage::server::save_proof::read_note(&inst.run_log(), &crate::ops::log_path(&inst))
+        {
+            input.facts.push(("Last stop".into(), n.text()));
+        }
         input.facts.push(("Policy".into(), inst.kiln.policy.as_str().to_string()));
         match kiln_manage::game::inspect(&inst.dir) {
             Ok(mut g) => {
@@ -69,6 +77,15 @@ pub fn run(a: ReportArgs) -> Result<i32> {
     println!("\nwrote {} ({}): attach it to your report. Names and paths in it are replaced; summary.txt says what was left out.",
         out.display(), kiln_manage::util::human_size(size));
     Ok(0)
+}
+
+/// What Wine keeps the server's threads in step with: the running server's, else what a start would use.
+fn sync_line(inst: &crate::config::Instance) -> Option<String> {
+    if let Some(p) = crate::procs::find_server(&inst.prefix) {
+        return Some(kiln_manage::wine_sync::running(p).text());
+    }
+    let runner = crate::wine::resolve(&inst.wine, &crate::util::home()).ok()?;
+    Some(kiln_manage::wine_sync::expected(&runner, inst).text())
 }
 
 /// `--contents`: each file with its size and what was replaced in it, grouped as the launcher's "What's in this report".

@@ -174,6 +174,12 @@ class Coverage(Fixture):
 
 
 class Names(Fixture):
+    def test_a_sigdb_file_the_core_would_not_load_is_an_error(self):
+        write(self.root, "sigdb/symbols/client.d/bases.json", {"side": "client"})
+        self.assertError('needs "format": 1')
+        write(self.root, "sigdb/symbols/client.d/bases.json", {"format": 1, "side": "client"})
+        self.assertEqual(self.run_check(), 0, self.out)
+
     def test_unknown_sigdb_names_are_errors(self):
         self.manifest["items.read"]["inputs"] = {"symbols": ["items/Nope"]}
         self.assertError("sigdb symbol items/Nope: not declared on server")

@@ -535,7 +535,8 @@ GCHandle.Alloc(this);                     // KILN104 (no Free in the type)
 - `Process.WaitForExit`.
 
 **Why.**
-- The server steps its world about 24.5 times a second on that thread. While it waits, nothing steps.
+- The server steps its world on that thread, up to 60 times a second with players online (16.7 ms a step). While it
+  waits, nothing steps.
 - It deadlocks when the awaited work itself needs the tick thread: an `await` continuation of mod code, a
   `Scheduler.Post`, or a service task that completes "on the tick thread two steps later" (Spawn, Teleport,
   Combat.Damage). That work can never run.

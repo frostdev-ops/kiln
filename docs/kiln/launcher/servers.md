@@ -101,7 +101,8 @@ use, read-only from Steam's files (never writes Steam's configuration or the pre
 - the launch options (`userdata/*/config/localconfig.vdf`): `VAR=value` words before `%command%` are the environment
   (`WINEDLLOVERRIDES` is added to Kiln's `mshtml=;dinput8=n,b`; `WINEPREFIX`, `DISPLAY`, `LD_PRELOAD` are left out),
   words after it are arguments, wrappers (`gamemoderun`) are left out; all noted in the console.
-The server then runs under `<build>/files/bin/wine` like a kilnctl instance; without `steam.exe` it loads the
+The server then runs under `<build>/files/bin/wine` like a kilnctl instance, with fsync as Proton's own script has it
+(since 0.2.0-dev.33.34; `PROTON_NO_FSYNC=1` or `WINEFSYNC=0` in the launch options turns it off); without `steam.exe` it loads the
 `steamclient64.dll` next to it, like a SteamCMD install. Valve's own Proton builds are made for Steam's runtime
 container; their wine is run directly too (works for GE-Proton; untested for Valve's).
 

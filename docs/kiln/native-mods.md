@@ -95,6 +95,15 @@ __declspec(dllexport) int KILN_CALL kiln_native_init(const KilnNativeContext* ct
 - `api->service(KilnStr{"kiln.profile", 12}, 1)` answers in every phase, safe idle included.
 Sample: `native/samples/native-mod/` (phase boot). Template for tests: `native/samples/native-test/`.
 
+**A `__try` around plain memory needs one more step with clang-cl.** `kiln_plugin` builds C++ with `/EHsc`, and
+clang-cl then covers only the function calls written inside a `__try`. A `memcpy`, a pointer read or an `Interlocked`
+operation gets no handler, without a warning, and its fault goes past your guard (Microsoft's compiler covers those too).
+Put the work into a `__declspec(noinline)` function that lives in another source file and call that inside the `__try`; in
+the same file the compiler may still move a read out in front of the guard. Or build your target with
+`target_compile_options(<target> PRIVATE /EHa)` after `kiln_plugin(...)`: the later option wins, and a `__try` then covers
+the memory instructions as well. With `/EHa` a `catch (...)` can also swallow access violations, in some functions and not
+in others, so catch the exception types you expect instead.
+
 **Service headers, one name per struct.** `services/kiln_world.h` and `services/kiln_abilities.h` each had a struct named
 `KilnProgramInfo` (a Kiln ECS program's state; an Impact program in the ImpactRegistry), so no translation unit could
 include both. Since 0.2.0-dev.29 they are `KilnWorldProgramInfo` (kiln.world's `program_info`) and

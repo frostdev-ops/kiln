@@ -214,6 +214,15 @@ with tempfile.TemporaryDirectory(prefix='kiln-sf-fixtures-', dir=build.parent) a
          verify=update_failure('KfcRuntimeTick', 'fault', ['KfcRuntimeTick (ShroudForge\'s native runtime, kfc-runtime.dll) faulted',
                                                           '(access violation: read of 0x20) at kfc-runtime.dll+0x'],
                                where='kfc-runtime.dll+0x'))
+    # faults the native runtime's own guards took (the fork's guard_fault.h): a line each, once, and the loop runs on
+    def survived(status, calls, out):
+        own = [l for l in out.splitlines() if "met memory that is no longer there and runs on" in l]
+        game = [l for l in out.splitlines() if "a game function ShroudForge's native runtime called failed" in l]
+        assert len(own) == 1 and len(game) == 1, out
+        assert 'read of 0x2196303D000) at kfc-runtime.dll+0x' in own[0] and 'EcsImplementation::guarded_copy' in own[0], own
+        assert 'write of 0x2196303D000) at sfhost.exe+0x1000' in game[0] and 'WorldRuntime::safe_destroy' in game[0], game
+        assert status['mode'] == 'hosted' and stop_line not in out, (status, out)
+    case('faulted-guards', installed='corrupt', extra_env={'KILN_SF_GUARD_FAULTS': '1'}, verify=survived)
     # update returns false (the runtime caught a Rust panic): ShroudForge's own line about it reaches kiln.log first,
     # and the step from the runtime's export comes cleaned (a tab is a space)
     def false_return(status, calls, out):

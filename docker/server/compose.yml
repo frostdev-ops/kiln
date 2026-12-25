@@ -12,7 +12,7 @@ services:
       # The Kiln control port (KILN_CONTROL=on): TCP, the query port's number unless KILN_CONTROL_PORT is set.
       # Bound to localhost by default; set KILN_CONTROL_PUBLISH=0.0.0.0 to link the server from the Kiln Launcher
       - "${KILN_CONTROL_PUBLISH:-127.0.0.1}:${KILN_CONTROL_PORT:-${QUERY_PORT:-15637}}:${KILN_CONTROL_PORT:-${QUERY_PORT:-15637}}/tcp"
-    # Uncomment on Linux 6.14+ hosts with kernel ntsync support for lower Wine sync overhead:
+    # Linux 6.14+ hosts with /dev/ntsync: uncomment to use it. Without it Wine uses fsync, which needs nothing here:
     # devices:
     #   - /dev/ntsync:/dev/ntsync
     volumes:

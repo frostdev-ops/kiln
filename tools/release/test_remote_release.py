@@ -40,6 +40,62 @@ def policy(foreign=()):
     return sr.Policy(W, O, "1.0.0", {"kiln/core/kiln-core.dll", "dxgi.dll"}, {sr.sha(sr.content(b)) for b in foreign})
 
 
+class NewRuntimeFilesTest(unittest.TestCase):
+    """remote-build.sh's preflight: a program the runtime will hold that the last release's did not have is named before
+    anything is built (the relay would refuse it in the middle of the build)."""
+    def tree(self, d):
+        def write(path, text=""):
+            os.makedirs(os.path.dirname(f"{d}/{path}"), exist_ok=True)
+            with open(f"{d}/{path}", "w") as f:
+                f.write(text)
+        write("native/services/items/CMakeLists.txt", "kiln_service(items a.cpp)\n")
+        write("native/services/creature_control/CMakeLists.txt", "# x\nkiln_service(creature-control b.cpp)\n")
+        write("native/services/labbot/CMakeLists.txt", "kiln_service(labbot c.cpp)\n")   # never in a runtime
+        write("native/services/notes/README.md")                                          # no target
+        write("native/plugins/flame/CMakeLists.txt", "add_library(kiln-flame SHARED f.cpp)\n")
+        write("native/plugins/compat/CMakeLists.txt", "# Builds no plugin\n")
+        write("native/plugins/emf/lua/CMakeLists.txt")
+        write("managed/services/Kiln.Items/Kiln.Items.csproj", "<Project/>")
+        for sha, verified in (("a" * 64, True), ("b" * 64, False)):
+            write(f"sigdb/types/client/{sha}.json", json.dumps({"schema": 2, "side": "client", "exe_sha256": sha}))
+            write(f"sigdb/builds/client/{sha}.json", json.dumps({"verified": verified}))
+
+    def run_it(self, d, held, *allowed):
+        with zipfile.ZipFile(d + "/last.zip", "w") as z:
+            for n in held:
+                z.writestr(n, b"x")
+        return subprocess.run([sys.executable, "-I", here + "/lib/sign_relay.py", "new-files", d, d + "/last.zip", *allowed],
+                              capture_output=True, text=True)
+
+    HELD = ["kiln/services/kiln-items.dll", "kiln/services/kiln-creature-control.dll", "kiln/plugins/kiln-flame.dll",
+            "kiln/plugins/emf-lua/lua.dll", "kiln/host/Kiln.Items.dll", "kiln/host/game/client-aaaaaaaaaaaa/Kiln.Game.dll"]
+
+    def test_nothing_new(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.tree(d)
+            r = self.run_it(d, self.HELD)
+            self.assertEqual((0, ""), (r.returncode, r.stderr))
+
+    def test_what_is_new_is_named_with_the_setting_to_give(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.tree(d)
+            held = [n for n in self.HELD if "flame" not in n and "Items.dll" not in n and "Game" not in n]
+            r = self.run_it(d, held)
+            self.assertEqual(1, r.returncode, r.stderr)
+            self.assertIn('KILN_REMOTE_SIGN_NEW="kiln/host/Kiln.Items.dll kiln/host/game/client-aaaaaaaaaaaa/Kiln.Game.dll '
+                          'kiln/plugins/kiln-flame.dll"', r.stderr)
+
+    def test_what_is_allowed_already_is_not_asked_again_and_stays_in_the_setting(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.tree(d)
+            held = [n for n in self.HELD if "flame" not in n and "Items.dll" not in n]
+            r = self.run_it(d, held, "kiln/plugins/kiln-flame.dll", "kiln/host/Kiln.Items.dll")
+            self.assertEqual(0, r.returncode, r.stderr)
+            r = self.run_it(d, held, "kiln/plugins/kiln-flame.dll")
+            self.assertEqual(1, r.returncode, r.stderr)
+            self.assertIn('KILN_REMOTE_SIGN_NEW="kiln/host/Kiln.Items.dll kiln/plugins/kiln-flame.dll"', r.stderr)
+
+
 class PolicyTest(unittest.TestCase):
     def ok(self, p, path, data): self.assertEqual("", p.check(path, data))
     def no(self, p, path, data, why): self.assertIn(why, p.check(path, data))

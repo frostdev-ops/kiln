@@ -1,9 +1,10 @@
 # Tasks: heavy work off the server's tick
 
 A mod's tick handlers, event handlers and commands run on the server's tick thread, and every millisecond they take
-comes out of the frame: the dedicated server steps its world about 24.5 times a second (≈41 ms a step). A Kiln task
-moves the heavy part of a mod's work (a scan, path finding, a big calculation, file or network IO) onto Kiln's own
-worker threads, and hands the result back to the tick in small pieces.
+comes out of the frame: with players online the dedicated server steps its world up to 60 times a second, so a step has
+16.7 ms for the game and every mod together (an empty server makes about 24.5 steps a second). A Kiln task moves the
+heavy part of a mod's work (a scan, path finding, a big calculation, file or network IO) onto Kiln's own worker threads,
+and hands the result back to the tick in small pieces.
 
 This page is the mod author's guide. The pool's contract (limits, states, configuration, exit) is in
 [../services/tasks.md](../services/tasks.md); the world reads are in

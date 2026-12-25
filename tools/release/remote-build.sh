@@ -98,6 +98,9 @@ pyzip=$HOME/.cache/kiln-release/python-$(pin VERSION)-embed-amd64.zip
 last=$(dirname "$(dirname "$(realpath -e "$KILN_API_BASELINE")")")  # the last release's folder
 last_runtime=$(ls "$last"/runtime/kiln-runtime-*.zip) && last_setup=$(ls "$last"/windows/*-setup.exe) \
   || die "KILN_API_BASELINE is not in a release folder: that folder's runtime and setup name the files to sign"
+# the relay refuses a program that runtime does not have, in the middle of the build: said here instead (this checkout is the
+# release's; a comparison build is of an older commit, whose files it does not list)
+[[ -n $test ]] || python3 -I "$lib/sign_relay.py" new-files "$repo" "$last_runtime" ${KILN_REMOTE_SIGN_NEW:-} || die "new files in the runtime (above)"
 
 mkdir -p "$work/remote"
 source "$lib/run-locks.sh"

@@ -1723,14 +1723,21 @@ internal static class NetEngine
             CountDrop(p, e.Message);
             return;
         }
-        if (body.Length > _config.MaxMessageBytes) { CountDrop(p, "message over the limit"); return; }
+        // A message of one frame still has the transport's padding on it (a fragmented one was cut above), so one of
+        // exactly a limit arrives up to 3 zero bytes over it.
+        var padding = type == Wire.Type.Data ? 3 : 0;
+        if (body.Length > _config.MaxMessageBytes + padding) { CountDrop(p, "message over the limit"); return; }
         var ch = ChannelForWire(p, chanId, dir);
         if (ch is null) return;  // a channel closed meanwhile
         p.MessagesIn++;
         p.BytesIn += body.Length;
         ch.MessagesIn++;
         ch.BytesIn += body.Length;
-        if (body.Length > ch.MaxMessageBytes) { CountDrop(p, $"message over {ch.Name}'s limit"); return; }
+        if (body.Length > ch.MaxMessageBytes)
+        {
+            if (padding == 0 || !TransportPadding.Is(body.AsSpan(ch.MaxMessageBytes))) { CountDrop(p, $"message over {ch.Name}'s limit"); return; }
+            body = body[..ch.MaxMessageBytes];  // the handler never sees more than the channel's limit
+        }
         NetChannel.MessageType? mt;
         lock (Lock) ch.ById.TryGetValue(msgId, out mt);
         var ctx = new NetContext(ch, p, dir);

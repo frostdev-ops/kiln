@@ -105,6 +105,7 @@ struct Game {
     int gear_writes = 0;
     bool gear_done_inline = false;
     uint32_t last_move_flags = 0;
+    bool unread = false;  // a world's first moments: kiln.items has no item list yet
     static Game* of(void* u) { return static_cast<Game*>(u); }
     gi::Backend backend() {
         gi::Backend b;
@@ -198,7 +199,9 @@ struct Game {
             });
             return KILN_OK;
         };
-        b.item_of = [](void*, std::string_view id, KilnItemId* out) {
+        b.items_read = [](void* u) { return !of(u)->unread; };
+        b.item_of = [](void* u, std::string_view id, KilnItemId* out) {
+            if (of(u)->unread) return false;
             if (id == "game:wood") return *out = 0x2222, true;
             if (id == "game:sword") return *out = 0x1111, true;
             return false;
@@ -524,6 +527,15 @@ void test_inventory() {
     const uint64_t tu = f.act(m, "inventoryState[h:1].give", R"({"item":"game:nothing"})");
     f.turn();
     check(res(*f.g, tu).outcome == KILN_GATE_REFUSED && has(res(*f.g, tu).reason, "no item game:nothing"), "an unknown item id: refused");
+    // before the item list is read no id can be looked up: that is said, not "no such item"
+    f.game.unread = true;
+    const uint64_t te = f.act(m, "inventoryState[h:1].give", R"({"item":"game:wood","count":1})");
+    f.turn();
+    const KilnGateResult early = res(*f.g, te);  // once: a finished result is kept for two reads
+    check(early.outcome == KILN_GATE_REFUSED && has(early.reason, "gate:unavailable: ") && has(early.reason, "not read yet") &&
+              !has(early.reason, "no item game:wood"),
+          "an id given before the items are read: unavailable, not unknown: " + std::string(early.reason));
+    f.game.unread = false;
     const uint64_t tm = f.act(m, "inventoryState[h:1].move", R"({"from":4294967298,"to":300,"item":"game:wood","actionBar":true})");
     f.tick();
     check(res(*f.g, tm).outcome == KILN_GATE_APPLIED && f.game.holders[300].size() == 1, "move: the wood stack went to holder 300");

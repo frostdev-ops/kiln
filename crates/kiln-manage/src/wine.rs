@@ -94,14 +94,21 @@ impl Runner {
     }
 
     pub fn command(&self, inst: &Instance) -> Command {
-        let mut c = crate::hostenv::command(&self.wine);
-        apply_env(&mut c, inst);
-        c
+        self.call(&self.wine, inst)
     }
 
     pub fn wineserver(&self, inst: &Instance) -> Command {
-        let mut c = crate::hostenv::command(&self.wineserver);
+        self.call(&self.wineserver, inst)
+    }
+
+    /// With [`env`], except that a call beside a running wineserver takes that one's fsync setting: GE-Proton 9 and 10
+    /// refuse to join it with the other one ("fsync_init", exit 1).
+    fn call(&self, program: &Path, inst: &Instance) -> Command {
+        let mut c = crate::hostenv::command(program);
         apply_env(&mut c, inst);
+        if let Some(j) = crate::wine_sync::joined(&inst.prefix) {
+            c.env(crate::wine_sync::FSYNC_ENV, j.fsync());
+        }
         c
     }
 }
@@ -222,14 +229,25 @@ pub fn resolve(spec: &WineSpec, home: &Path) -> Result<Runner> {
     }
 }
 
+/// GE-Proton puts its bridge to Steam's Linux library in the place of the server's own `steamclient64.dll`. Without that
+/// library (no Steam here) the server then ends in its first second ("No SteamClient023"), so the bridge is turned off,
+/// as in the Docker image. GE-Proton 11 knows the variable; other Wines have no bridge.
+fn own_steam_library(home: &Path) -> Option<(String, String)> {
+    (!home.join(".steam/sdk64/steamclient.so").exists()).then(|| ("PROTON_DISABLE_LSTEAMCLIENT".into(), "1".into()))
+}
+
 /// Variables set for every Wine call of the instance (in order; `[env]` entries override the defaults).
 pub fn env(inst: &Instance) -> Vec<(String, String)> {
     let mut v: Vec<(String, String)> = vec![
         ("WINEPREFIX".into(), inst.prefix.display().to_string()),
         ("WINEDEBUG".into(), "-all".into()),
         ("WINEDLLOVERRIDES".into(), DLL_OVERRIDES.into()),
+        (crate::wine_sync::FSYNC_ENV.into(), crate::wine_sync::fsync_default().into()),
         ("KILN_INSTANCE".into(), inst.name.clone()),
     ];
+    if let Some(e) = own_steam_library(&util::home()) {
+        v.push(e);
+    }
     for (k, val) in &inst.env {
         match v.iter_mut().find(|(n, _)| n == k) {
             Some(slot) => slot.1 = val.clone(),
@@ -322,6 +340,46 @@ mod tests {
         assert_eq!(ge_version("GE-Proton"), None);
         assert!(ge_version("GE-Proton11-11-x86_64") > ge_version("GE-Proton11-7-x86_64"));
         assert!(ge_version("GE-Proton10-4") > ge_version("GE-Proton9-27"));
+    }
+
+    /// Every Wine call asks for fsync where this system allows it; the instance's `[env]` goes over that.
+    #[test]
+    fn fsync_is_asked_for_and_the_instance_overrides_it() {
+        let mut inst = Instance {
+            name: "srv".into(),
+            file: "/i/srv.toml".into(),
+            dir: "/i/server".into(),
+            prefix: "/i/pfx".into(),
+            wine: WineSpec::GeLatest,
+            query_port: 15637,
+            backup_dir: "/i/backups".into(),
+            stop_timeout: std::time::Duration::from_secs(90),
+            kiln: crate::server::instance::Kiln {
+                source: "/i/src".into(),
+                build: "/i/out".into(),
+                policy: Default::default(),
+                policy_explicit: false,
+                samples: false,
+            },
+            env: Default::default(),
+            steamcmd: None,
+            control_port: None,
+        };
+        let want = if crate::wine_sync::fsync_check().is_ok() { "1" } else { "0" };
+        assert_eq!(effective(&inst, "WINEFSYNC").as_deref(), Some(want));
+        inst.env.insert("WINEFSYNC".into(), "0".into());
+        let set: Vec<_> = env(&inst).into_iter().filter(|(k, _)| k == "WINEFSYNC").collect();
+        assert_eq!(set, [("WINEFSYNC".to_string(), "0".to_string())], "once, the instance's");
+    }
+
+    #[test]
+    fn without_steam_the_server_uses_its_own_steam_library() {
+        let home = std::env::temp_dir().join(format!("kiln-wine-home-{}", std::process::id()));
+        assert_eq!(own_steam_library(&home), Some(("PROTON_DISABLE_LSTEAMCLIENT".into(), "1".into())));
+        std::fs::create_dir_all(home.join(".steam/sdk64")).unwrap();
+        std::fs::write(home.join(".steam/sdk64/steamclient.so"), "").unwrap();
+        assert_eq!(own_steam_library(&home), None, "with Steam's library nothing changes");
+        std::fs::remove_dir_all(&home).unwrap();
     }
 
     #[test]

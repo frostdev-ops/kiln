@@ -1295,7 +1295,8 @@ internal static unsafe partial class GameDataMissing
         public DateTime LastSeen { get; set; }
     }
 
-    /// <summary>Fallback safety pass when kiln.internal.registry v6 export_revision is unavailable (~50 s at 60 Hz).</summary>
+    /// <summary>Fallback safety pass when kiln.internal.registry v6 export_revision is unavailable. In steps, not time:
+    /// 50 s with players, two minutes on an empty server, where less changes.</summary>
     internal const ulong SafetyPassEverySteps = 3000;
 
     private readonly struct ProbeState(bool hasStatus, byte ready, ulong generation, uint packs, uint changed,
