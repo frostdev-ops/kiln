@@ -275,6 +275,9 @@ public sealed class CharacterBonesTests : IDisposable
         Assert.Throws<ArgumentException>(() => CharacterBones.Set(P, "j1", new BoneTurn()));
         Assert.Throws<ArgumentException>(() => CharacterBones.Set(P, "j1", new BoneTurn { Rotation = default(Quaternion) }));
         Assert.Throws<ArgumentException>(() => CharacterBones.Set(P, "j1", new BoneTurn { Offset = new Vector3(float.NaN) }));
+        // native would refuse the whole list for them, other mods' turns with it
+        Assert.Throws<ArgumentException>(() => CharacterBones.Set(P, "j1", new BoneTurn { Offset = new Vector3(0, 1001, 0) }));
+        Assert.Throws<ArgumentException>(() => CharacterBones.Set(P, "j1", new BoneTurn { Scale = new Vector3(1, 1, -1001) }));
         _host.IsServer = false;
         Assert.Throws<InvalidOperationException>(() => CharacterBones.Play(P, "walk"));
         Assert.Throws<InvalidOperationException>(() => CharacterBones.Stop(P, "walk"));

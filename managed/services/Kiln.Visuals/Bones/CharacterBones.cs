@@ -17,9 +17,10 @@ public sealed record BoneTurn
     /// the game's, which mirror glTF's and Blender's X: a turn about the bone's X goes as it does there, one about its Y or Z
     /// the other way round.</summary>
     public Quaternion? Rotation { get; init; }
-    /// <summary>A move in the parent's frame, metres. The game's axes mirror glTF's and Blender's: X points the other way.</summary>
+    /// <summary>A move in the parent's frame, metres, each number from -1000 to 1000. The game's axes mirror glTF's and Blender's: X points
+    /// the other way.</summary>
     public Vector3? Offset { get; init; }
-    /// <summary>A factor of the size, per axis.</summary>
+    /// <summary>A factor of the size, per axis, each from -1000 to 1000.</summary>
     public Vector3? Scale { get; init; }
     /// <summary>How much of it applies, 0 to 1.</summary>
     public float Weight { get; init; } = 1f;
@@ -285,15 +286,18 @@ public static class CharacterBones
         if (v is { } x && !(x >= 0f && float.IsFinite(x))) throw new ArgumentOutOfRangeException(name, x, "0 or more");
     }
 
+    /// <summary>The largest number of a turn's offset or scale native takes (kiln_bone_layer.h, KilnBoneTurnRow).</summary>
+    private const int MaxNumber = 1000;
+
     private static BoneTurn Check(BoneTurn t)
     {
         if (t.Rotation is null && t.Offset is null && t.Scale is null)
             throw new ArgumentException("a turn says a rotation, an offset or a scale (CharacterBones.Clear takes turns off)", nameof(t));
         Share(t.Weight, nameof(t.Weight));
-        if (t.Offset is { } o && !(float.IsFinite(o.X) && float.IsFinite(o.Y) && float.IsFinite(o.Z)))
-            throw new ArgumentException("the offset has a number that is none", nameof(t));
-        if (t.Scale is { } s && !(float.IsFinite(s.X) && float.IsFinite(s.Y) && float.IsFinite(s.Z)))
-            throw new ArgumentException("the scale has a number that is none", nameof(t));
+        // native refuses the character's whole list for one number past this, so the other mods' turns would go with it
+        static bool Fits(Vector3 v) => MathF.Abs(v.X) <= MaxNumber && MathF.Abs(v.Y) <= MaxNumber && MathF.Abs(v.Z) <= MaxNumber;
+        if (t.Offset is { } o && !Fits(o)) throw new ArgumentException($"each number of the offset is from -{MaxNumber} to {MaxNumber}", nameof(t));
+        if (t.Scale is { } s && !Fits(s)) throw new ArgumentException($"each number of the scale is from -{MaxNumber} to {MaxNumber}", nameof(t));
         if (t.Rotation is not { } r) return t;
         var length = r.LengthSquared();
         if (!float.IsFinite(length) || length < 1e-12f) throw new ArgumentException("the rotation is no quaternion", nameof(t));
