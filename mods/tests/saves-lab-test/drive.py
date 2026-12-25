@@ -416,7 +416,7 @@ class Player:
         server["ids"][server["world"]] = m[1]
         manifests = lab / "kiln/data/worlds" / m[1] / "manifests"
         end = time.time() + 15
-        while not list(manifests.glob(f"{revision}-*.json")):
+        while not list(manifests.glob(f"{revision:010}-*.json")):  # Kiln pads the revision to ten digits
             if time.time() > end:
                 raise Incomplete(f"the mod data of save {revision} was never confirmed")
             self.pump(0.2)
