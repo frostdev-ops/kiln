@@ -255,14 +255,13 @@ fn real_game_equals_its_snapshot() {
     // per query form: how many, the reader's own time, the slowest
     let mut forms: std::collections::BTreeMap<String, (usize, std::time::Duration, std::time::Duration)> =
         Default::default();
-    let mut last = String::new();
+    let mut seen = std::collections::BTreeSet::new();
     for line in answers.lines() {
         let line: Value = serde_json::from_str(&line.unwrap()).unwrap();
         let query = line["q"].as_str().unwrap();
         let form = query.split(':').next().unwrap_or("").to_string();
-        if form != last {
+        if seen.insert(form.clone()) {
             println!("at the first {form}: peak {}", peak());
-            last = form.clone();
         }
         let before = Instant::now();
         let _ = files.query(query);
