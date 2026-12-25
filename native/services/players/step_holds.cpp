@@ -4,7 +4,8 @@
 // each player: no allocation, no lock that waits, no C# call.
 //
 // The places for stamina and mana (between two of the game's reads of them), velocity (around the game's movement step)
-// and pending fall damage are Greeneye0's Air Time and Embervale Teleport's, MIT, Copyright (c) 2026 Greeneye0.
+// and the outside-world countdown (at the game's zone tick) are Greeneye0's Air Time's; the pending fall fraction is the
+// one Air Time and Embervale Teleport clear. MIT, Copyright (c) 2026 Greeneye0.
 #include "step_holds_game.h"
 
 #include <windows.h>
