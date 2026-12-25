@@ -136,7 +136,7 @@ def state(run):
     spent = done["wall_s"] if done else (_seconds(formats.now(), first["t"]) if alive else _seconds(events[-1]["t"], first["t"]) if events else 0)
     return {"schema": formats.PLAN_SCHEMA, "run": run.name, "target": p["target"], "only": p["only"], "commit": p["commit"], "tree": p["tree"], "dirty": p["dirty"],
             "machine": first.get("machine", "?"), "answer": answer, "alive": alive, "exit": done["exit"] if done else None, "wall_s": round(spent, 1),
-            "forecast_s": p["forecast_s"], "helpers": list(helpers.values()), "cold": differ, "steps": list(steps.values())}
+            "forecast_s": p["forecast_s"], "stages": p.get("stages", []), "helpers": list(helpers.values()), "cold": differ, "steps": list(steps.values())}
 
 
 def _seconds(a, b):
@@ -179,6 +179,8 @@ def status(run):
                          (f" and {len(running) - 5} more" if running[5:] else "")))
     for s in [s for s in steps if s.get("waits_for") and d["alive"]][:3]:
         lines.append(cut(f"waits for the {s['waits_for']}: {s['step']}, since {span(_seconds(formats.now(), s['since']))}"))
+    if d["stages"] and d["alive"]:
+        lines.append(cut("the build beside it still makes: " + ", ".join(d["stages"])))
     here = [h["name"] for h in d["helpers"] if h["state"] == "joined"]
     if here and d["alive"]:
         lines.append(cut("helpers: " + ", ".join(here)))

@@ -3,7 +3,7 @@
 # usage: check-nsis.sh windows direct | nexus/windows nexus
 # nexus: the installed launcher is this step's output; check-updater-absent-installed looks into it.
 set -euo pipefail
-source pipeline/run/release-version.sh
+source pipeline/run/runtime-version.sh
 source pipeline/run/private-display.sh
 export WINEPREFIX=$TMPDIR/pfx WINEDEBUG=-all WINEDLLOVERRIDES="mscoree,mshtml=;winemenubuilder.exe=d"
 mkdir "$WINEPREFIX"

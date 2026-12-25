@@ -68,7 +68,7 @@ class TheFiveChecks(MadeUp):
             asked = tomllib.load(f)["target"]["release-checks"]
         wanted = {n: doc["step"][n] for n in asked["steps"] if n in {s.split("/")[0] for s in self.ALL}}
         lines = ["schema = 1", "[settings]", 'unnamed_paths = "off"', "[input.release]", 'why = "x"', "[target.release-checks]", 'why = "x"',
-                 f"steps = {json.dumps(list(wanted))}"]
+                 f"steps = {json.dumps(list(wanted))}", *(f"[stage.{n}]\nwhy = 'x'" for n in doc["stage"])]
         files = set()
         wanted["check-glibc"]["discover"] = ["release:**/*.deb"]  # there is no made-up AppImage
         for name, e in wanted.items():
@@ -189,11 +189,13 @@ with open(out + "/inside", "wb") as f:
 
 
 def packed(files):
-    """A zip of these (name, bytes)."""
+    """A zip of these (name, bytes): the same bytes whenever it is packed (an entry without a date would get the clock's)."""
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
         for name, data in files:
-            z.writestr(name, data)
+            entry = zipfile.ZipInfo(name)
+            entry.external_attr = 0o600 << 16
+            z.writestr(entry, data, zipfile.ZIP_DEFLATED)
     return out.getvalue()
 
 
@@ -284,6 +286,82 @@ class TheScan(OneCheck):
         self.assertIn("samples", self.check("check-scan.sh", "samples", want=1, KILN_BUILD_HOME="/home/somebody"))
 
 
+class OnThePC(OneCheck):
+    """The checks on the PC that started a build on a rented machine (pipeline/checks/pc.toml): the ones with a script of their own."""
+    SECRET = b"correct-horse-battery"
+
+    def scan(self, *what, want, files=None, **env):
+        with open(f"{self.home}/key.password", "wb") as f:
+            f.write(self.SECRET + b"\n")
+        env = {"KILN_SECRET_FILES": f"{self.home}/key.password", "KILN_SECRET_SET": "made-up", "KILN_BUILD_HOME": "/home/somebody", **env}
+        said = self.check("pc-scan.sh", *what, want=want, **{k: v for k, v in env.items() if v is not None})
+        self.assertNotIn(self.SECRET.decode(), said)
+        return said
+
+    def test_a_secret_of_this_pc(self):
+        self.put("runtime/kiln.zip", packed([("a.txt", b"nothing")]))
+        self.assertIn("scan: clean", self.scan("runtime/kiln.zip", want=0))
+        self.put("runtime/kiln.zip", packed([("a.txt", b"x" + self.SECRET)]))
+        self.assertIn("runtime/kiln.zip!a.txt: a release secret", self.scan("runtime/kiln.zip", want=1))
+        self.put("README.txt", self.SECRET)
+        self.assertIn("README.txt: a release secret", self.scan("rest", want=1))
+
+    def test_no_secrets_to_look_for_is_no_answer(self):
+        self.put("samples/a.txt", b"clean")
+        for env, words in (({"KILN_SECRET_FILES": None}, "no secrets to look for"), ({"KILN_SECRET_FILES": ""}, "no secrets to look for"),
+                           ({"KILN_SECRET_SET": None}, "no secrets to look for"),
+                           ({"KILN_SECRET_FILES": f"{self.home}/key.password:{self.home}/gone"}, "is not there any more")):
+            with self.subTest(env):
+                self.assertIn(words, self.scan("samples", want=1, **env))
+                with open(f"{self.home}/report", encoding="utf-8") as f:
+                    report = json.load(f)
+                self.assertEqual("UNSURE", report["verdict"])
+                self.assertIn(words, report["message"])
+                os.unlink(f"{self.home}/report")
+
+    @staticmethod
+    def pe(body, cert=b""):
+        """The smallest Windows program with room for a signature."""
+        h = bytearray(0x200)
+        h[0:2], h[0x3C:0x40], h[0x80:0x84] = b"MZ", (0x80).to_bytes(4, "little"), b"PE\0\0"
+        h[0x94:0x96], h[0x98:0x9A] = (240).to_bytes(2, "little"), (0x20B).to_bytes(2, "little")
+        b = bytes(h) + body
+        b += bytes(-len(b) % 8)
+        if cert:
+            b = b[:0x128] + len(b).to_bytes(4, "little") + len(cert).to_bytes(4, "little") + b[0x130:]
+        return b + cert
+
+    def test_a_file_that_changes_after_it_was_signed(self):
+        exe, app = self.pe(b"program", b"signature of this run"), b"\x7fELF an AppImage"
+        relay = f"{self.home}/in/relay"
+        os.makedirs(relay)
+        with open(f"{relay}/signed.jsonl", "w", encoding="ascii") as f:
+            f.writelines(json.dumps(r) + "\n" for r in ({"path": "a", "out": hashlib.sha256(exe).hexdigest()}, {"path": "b", "updater": hashlib.sha256(app).hexdigest()}))
+        good = {"sdk/kiln.exe": exe, "linux/a.AppImage": app, "linux/a.AppImage.sig": b"sig"}
+        for path, data, words in ((None, None, "0 problem(s)"), ("sdk/kiln.exe", exe[:-1] + b"!", "signed, but not by this run's relay: sdk/kiln.exe"),
+                                  ("linux/a.AppImage", app + b"!", "has an updater signature, but not from this run's relay: linux/a.AppImage"),
+                                  ("windows/a-setup.exe", self.pe(b"setup"), "not signed: windows/a-setup.exe")):
+            with self.subTest(path):
+                for p, d in good.items():
+                    self.put(p, d)
+                if path:
+                    self.put(path, data)
+                self.assertIn(words, self.check("pc-signed.sh", want=1 if path else 0))
+
+    def test_an_updater_signature_that_is_not_one(self):
+        """The version comes from the runtime's name, the key from relay/: without a good signature it is red, whatever the reason."""
+        self.put(f"runtime/kiln-runtime-{V}.zip", packed([("a", b"a")]))
+        for p in (f"linux/kiln-launcher_{V}_amd64.AppImage", f"windows/kiln-launcher_{V}_x64-setup.exe"):
+            self.put(p, b"program")
+            self.put(p + ".sig", b"no signature")
+        os.makedirs(f"{self.home}/in/relay")
+        with open(f"{self.home}/in/relay/updater.pub", "w", encoding="ascii") as f:
+            f.write("bm8ga2V5\n")
+        self.check("pc-updater.sh", want=1)
+        os.unlink(f"{self.rel}/runtime/kiln-runtime-{V}.zip")
+        self.check("pc-updater.sh", want=1)
+
+
 class TheSignatures(OneCheck):
     TOOLS = {"7z": SEVEN, "osslsigncode": '#!/bin/sh\n[ "$1 $2" = "verify -in" ] && grep -q signed "$3"\n'}
     SETUP = [("kiln-launcher.exe", b"MZ signed"), ("python/python3.dll", b"MZ signed"), ("$PLUGINSDIR/MicrosoftEdgeWebview2Setup.exe", b"MZ")]
@@ -292,6 +370,7 @@ class TheSignatures(OneCheck):
         super().setUp()
         for path in ("runtime/kilnctl.exe", "sdk/kiln.exe", "sdk/library-check/Kiln.LibraryCheck.dll", "sdk/library-check/Kiln.Api.dll"):
             self.put(path, b"MZ signed")
+        self.put(f"runtime/kiln-runtime-{V}.zip", packed([]))
         for d in ("windows", "nexus/windows"):
             self.setup(d, self.SETUP)
 

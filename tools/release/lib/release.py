@@ -343,6 +343,10 @@ BAD_NAMES = [
     (re.compile(r"(?i)(^|[/!])devbridge-(pipe|plugin)-test\.(exe|pdb)$"), "a kiln-devbridge test program (a developer tool, never shipped)"),
     (re.compile(r"(?i)(^|[/!])labbot-test/"), "the labbot-test mod (lab servers only)"),
     (re.compile(r"(?i)(^|[/!])LabBotTest\.(dll|pdb)$"), "the labbot-test mod's assembly (lab servers only)"),
+    (re.compile(r"(?i)(^|[/!])lab-agent/"), "the lab-agent mod (lab servers only)"),
+    (re.compile(r"(?i)(^|[/!])LabAgent\.(dll|pdb)$"), "the lab-agent mod's assembly (lab servers only)"),
+    (re.compile(r"(?i)(^|[/!])hit-listener/"), "the hit-listener mod (lab servers only)"),
+    (re.compile(r"(?i)(^|[/!])HitListener\.(dll|pdb)$"), "the hit-listener mod's assembly (lab servers only)"),
     (re.compile(r"(?i)(^|[/!])tools-test/"), "the tools-test mod (lab servers only)"),
     (re.compile(r"(?i)(^|[/!])ToolsTest\.(dll|pdb)$"), "the tools-test mod's assembly (lab servers only)"),
     (re.compile(r"(?i)(^|[/!])aitarget-lab/"), "the aitarget-lab mod (lab servers only)"),
@@ -358,7 +362,8 @@ BAD_NAMES = [
 # source folders like every other test mod: source nobody runs, so the folder rules do not apply inside it. Built
 # parts (kiln-labbot.dll/.pdb, LabBotTest.dll/.pdb, ToolsTest.dll/.pdb) are refused there too.
 SOURCE_ARCHIVE = re.compile(r"^source/[^/!]+-src\.tar\.gz!")
-SOURCE_ALLOWED = {"the labbot-test mod (lab servers only)", "the tools-test mod (lab servers only)", "the aitarget-lab mod (lab servers only)",
+SOURCE_ALLOWED = {"the labbot-test mod (lab servers only)", "the lab-agent mod (lab servers only)", "the hit-listener mod (lab servers only)",
+                  "the tools-test mod (lab servers only)", "the aitarget-lab mod (lab servers only)",
                   "the damage-lab mod (lab servers only)",
                   "the atkspeed-test mod (lab servers only)", "the modattr-lab mod (lab servers only)"}
 # Test fixtures that carry a refused name on purpose, each allowed by its exact bytes only: repository path -> (size,
@@ -574,8 +579,14 @@ def extract(kind, path, dest):
                 raise ValueError("unrecognized RPM payload; expected compressed cpio")
             sub = os.path.join(dest, f"payload-{level}")
             os.mkdir(sub)
-            subprocess.run(["7z", "x", "-y", f"-o{sub}", "--", payload], check=True,
-                           stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+            if head.startswith(b"\x28\xb5\x2f\xfd"):   # 7z reads zstd since 24.01 only
+                if not shutil.which("zstd"):
+                    raise ValueError("this rpm is packed with zstd: the program zstd is needed to open it")
+                with open(os.path.join(sub, "payload"), "wb") as f:
+                    subprocess.run(["zstd", "-q", "-d", "-c", "--", payload], check=True, stdout=f, stderr=subprocess.PIPE)
+            else:
+                subprocess.run(["7z", "x", "-y", f"-o{sub}", "--", payload], check=True,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
             os.remove(payload)
             if cpio:
                 break

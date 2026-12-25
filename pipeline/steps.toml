@@ -8,8 +8,8 @@ unnamed_paths = "off"
 [input.release]
 why = "the finished release folder: linux/, runtime/, sdk/, …, SHA256SUMS"
 
-[input.relay]
-why = "a checkout of the report relay (it holds relay/zipcheck.mjs)"
+[input.report-relay]
+why = "a checkout of the relay that takes players' reports (it holds relay/zipcheck.mjs)"
 
 [input.image]
 why = "the server image that `pipe run server-image` made: image.tar and what was found in it"
@@ -17,8 +17,42 @@ why = "the server image that `pipe run server-image` made: image.tar and what wa
 [input.symbols]
 why = "the debug symbols of the release's programs"
 
+[input.relay]
+why = "what the PC signed for a build on a rented machine: signed.jsonl, and updater.pub (tools/release/lib/remote-early.sh)"
+
 [input.receipt]
 why = "receipt.json and notes.md of the release; pipe gives this folder itself"
+
+# What release.sh finishes one after another, each with its files in the release folder. With `pipe run … --stages` (KILN_PIPE_STAGES, words
+# "checks files") a check begins when its files are there: one file per step needs no words here, another names its stages in deps, and one
+# without either waits for the folder. What measures time on a quiet machine (Wine, Ubuntu, a launcher's window) stays without.
+
+[stage.export]
+why = "the sources, packed: source/"
+
+[stage.cli]
+why = "kilnctl and kiln, for Linux and Windows"
+
+[stage.runtime]
+why = "the runtime zip"
+
+[stage.launcher-linux]
+why = "the Linux launcher's deb, and the notices"
+
+[stage.launcher-linux-final]
+why = "the Linux launcher's AppImage, and its Nexus build"
+
+[stage.launcher-windows]
+why = "the setups of the Windows launcher"
+
+[stage.sdk]
+why = "the SDK's packages and the VS Code extension"
+
+[stage.samples]
+why = "the sample mods"
+
+[stage.folder]
+why = "everything else, the updater signatures and SHA256SUMS"
 
 # ---- the checks on the finished files (moved out of tools/release/checks.sh; `why` is the text of the PASS/FAIL line)
 
@@ -35,7 +69,8 @@ why     = "SHA256SUMS matches the folder"
 
 [step.check-deb-direct]
 run     = "pipeline/run/check-deb.sh linux"
-src     = ["pipeline/run/release-version.sh", "tools/release/lib/release.py", "release:SHA256SUMS", "release:linux/*.deb"]
+src     = ["pipeline/run/runtime-version.sh", "tools/release/lib/release.py", "release:runtime/kiln-runtime-*.zip", "release:linux/*.deb"]
+deps    = ["stage:launcher-linux", "stage:runtime"]
 kind    = "check"
 tier    = "release"
 class   = "release"
@@ -46,7 +81,8 @@ why     = "deb control and files (dpkg-deb -I/-c equivalent)"
 
 [step.check-bundle]
 run     = "pipeline/run/check-bundle.sh"
-src     = ["pipeline/run/release-version.sh", "release:SHA256SUMS", "release:runtime/kilnctl", "release:runtime/kiln-runtime-*.zip"]
+src     = ["pipeline/run/runtime-version.sh", "release:runtime/kilnctl", "release:runtime/kiln-runtime-*.zip"]
+deps    = ["stage:cli", "stage:runtime"]
 kind    = "check"
 tier    = "release"
 class   = "release"
@@ -57,7 +93,8 @@ why     = "kilnctl bundle verify on the runtime zip"
 
 [step.check-cli]
 run     = "pipeline/run/check-cli.sh"
-src     = ["pipeline/run/release-version.sh", "release:SHA256SUMS", "release:runtime/kilnctl", "release:sdk/kiln"]
+src     = ["pipeline/run/runtime-version.sh", "release:runtime/kiln-runtime-*.zip", "release:runtime/kilnctl", "release:sdk/kiln"]
+deps    = ["stage:cli", "stage:runtime"]
 kind    = "check"
 tier    = "release"
 class   = "release"

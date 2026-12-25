@@ -1,4 +1,4 @@
-# Sourced after release-version.sh: SOURCE_DATE_EPOCH = the one time that release.sh gives everything it makes, read from the runtime
+# Sourced after runtime-version.sh: SOURCE_DATE_EPOCH = the one time that release.sh gives everything it makes, read from the runtime
 # zip's manifest ("created").
 SOURCE_DATE_EPOCH=$(python3 -I -c 'import datetime, json, sys, zipfile
 made = json.loads(zipfile.ZipFile(sys.argv[1]).read("kiln-runtime.json"))["created"]

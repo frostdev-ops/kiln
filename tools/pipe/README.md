@@ -14,6 +14,7 @@ pipe status [RUN] [--json]      the answer in the first line; red steps, what ru
 pipe why    STEP [RUN]          key, inputs, and which input changed since the last result
 pipe log    STEP [RUN]
 pipe accept STEP --reason "…"   a person decides an UNSURE step of the last run
+pipe lab    check | run | judge | list | part | words        server labs: labs/README.md
 
 pipe plan   release:VERSION     is the release's data in order? What would run
 pipe run    release:VERSION --input release=DIR --input image=DIR --input symbols=DIR     checks, receipt, everything before "go"
@@ -32,7 +33,7 @@ the repository, `--cores N` and `--ram-gb N` limit the engine, `--has TAG` says 
 share of the job it runs in: `PIPE_CORES`, else `CMAKE_BUILD_PARALLEL_LEVEL`, and never more than its control group allows; else the whole
 machine. `--anew STEP` takes that step's result from no store. `--ahead` leaves only what is built without version, commit and date: what can be
 made before the release's commit exists. `run --cold --post DIR` is the proof from nothing, `plan --machines N --json` the forecast for 1 to N
-machines. `lab` and `get` answer "not built yet" (exit 4). Releases have their own part below: "A release".
+machines. `get` answers "not built yet" (exit 4). Releases have their own part below: "A release".
 
 `pipe check` compares the working tree, new files included, with the commit where the branch left `origin/main` (else `main`, or
 `--base`). A check is touched when a file of its `src` differs or went, when its entry differs, or when something it depends on
@@ -93,7 +94,7 @@ Both tables take the same fields. An unknown field, table or option ends the com
 | `why` | one line: what it makes or proves. For a check it is the text of its PASS/FAIL line. `{NAME:x-*.zip}` = what the one `*` stands for in the one file of that input folder (a release's version, for example) | must be there |
 | `kind` | `build` `pack` `check` `lab` `effect` `fetch` | `check` in a `[check]` table, else must be there |
 | `src` | patterns of the files it reads. `*` stays inside a folder, `**` crosses folders, `!x` takes files out, `NAME:x` is a file of the input folder NAME. `SUBMODULE.commit` is a file with the commit a submodule is pinned to. A pattern without a file is an error, also when `!` took its last one | `[]` |
-| `deps` | steps whose outputs it reads (an entry with `discover` = all its steps). `STEP:bin/{name}/**` takes only the outputs that match: only they are laid out and count in the key; a pattern without a file is `BROKEN` | `[]` |
+| `deps` | steps whose outputs it reads (an entry with `discover` = all its steps). `STEP:bin/{name}/**` takes only the outputs that match: only they are laid out and count in the key; a pattern without a file is `BROKEN`. `stage:NAME`: a stage whose files it reads, see "A build that still runs" | `[]` |
 | `out` | patterns of the outputs it leaves in `$PIPE_OUT`. Others are refused, a pattern without a file is refused | `[]` |
 | `discover` | patterns; one step `ENTRY/NAME` per file found; finding none is an error; in an input folder, a pattern without a file is a step `ENTRY` that is `BROKEN`, also beside others that find some. The file counts as read, also when a `!` pattern in `src` leaves out the others of its kind | |
 | `name` | `stem` (file name without its ending) or `path` (all of it, `/` allowed) | `stem` |
@@ -108,7 +109,7 @@ Both tables take the same fields. An unknown field, table or option ends the com
 | `cache` | names of folders that stay on this machine from run to run, writable; not in the key | `[]` |
 | `cores` | the most it can use: a hint | 1 |
 | `ram_gb` | hard limit: the step is ended when it uses more | 2 |
-| `limit_s` | hard limit | 600; build, pack, fetch 3600 |
+| `limit_s` | hard limit. Time in which the step stood still (a frozen scope, a machine asleep) does not count | 600; build, pack, fetch 3600 |
 | `est_s` | until results are known | 10 |
 | `tier` `class` `owner` `protects` | `edit merge full release nightly`; `pure timing network device release`; free text. Every entry of `pipeline/checks` has all four. A `timing` step measures time: it runs with nothing beside it, after everything that can run without it | |
 | `fix`, `fixes` | the command that makes the generated files this check compares, and their patterns (repository paths) | |
@@ -117,7 +118,8 @@ Both tables take the same fields. An unknown field, table or option ends the com
 Other tables of `steps.toml`: `[settings]` with `unnamed_paths = "fail"|"off"` (a repository path that no step names makes
 `plan` fail), `stamped = [patterns of step names]` and `shared_caches = [names]`: caches that travel to other machines, only for those whose
 files are written once under a name that says what is in them (ccache, sccache); `[unused]` with `"pattern" = "why no step needs it"`;
-`[input.NAME] why = "…"`, a folder given with `--input`; `[target.NAME] why = "…"`, `steps = […]` (a target may also stand in `pipeline/checks/*.toml`, beside its steps).
+`[input.NAME] why = "…"`, a folder given with `--input`; `[stage.NAME] why = "…"`, a stage of the build that makes such folders; `[target.NAME] why = "…"`, `steps = […]`
+(a target may also stand in `pipeline/checks/*.toml`, beside its steps).
 
 ### What a step sees
 
@@ -132,6 +134,7 @@ other steps read the same file. The files of an input folder are copies, so the 
 | `PIPE_IN` | `$PIPE_IN/<NAME>/…`, its declared files of an input folder (`/k/in`), read only |
 | `PIPE_OUT` | empty, for its outputs (`/k/out`): files, and links that stay inside it. `PIPE_OUT_PATTERNS`: the patterns of its `out`, one on a line |
 | `PIPE_CACHE` | `$PIPE_CACHE/<name>/` (`/k/cache`) |
+| `PIPE_PARTS` | only for `kind = "lab"`: the store's `part/` under its own path (a lab step is not sealed), writable: the game, Wine and Kiln that `pipe lab` puts a server together from. They are not in the key, since a lab always runs; its result names each with its hash (`parts`) |
 | `PIPE_REPORT` | a file it may write, see below |
 | `PIPE_CORES` `PIPE_RAM_GB` | its share. `CMAKE_BUILD_PARALLEL_LEVEL` and `CARGO_BUILD_JOBS` are set from it |
 | `PIPE_MARK` | different for every try; everything the step starts can be found by it. Not in a sealed step: its container has the label `kiln.run` |
@@ -190,6 +193,7 @@ only steps see, with the commit and a line end; for it the submodule need not be
 `exit` is null when the step never started or did not end by itself. `seal` is `docker` or `none`. `tests` may be null. A finding always has `message`.
 `tries` holds the earlier tries of the same run: `{verdict, exit, began, wall_s, peak_mb, ram_gb, view, message, log}`.
 `digest` is the SHA-256 of the outputs' `[path, mode, sha256]` lines as canonical JSON. Labs add `facts controls parts health evidence`.
+A lab step talks to its server over 127.0.0.1 and needs no network: a container without one (`--network none`) has a loopback of its own.
 
 | Verdict | Exit | Meaning | |
 |---|---|---|---|
@@ -245,10 +249,34 @@ Journal lines: `{"schema":1,"t":"2026-12-25T01:35:49.123Z","ev":"…", …}`. Th
 | `skip` | `step because` (steps that did not pass) |
 | `accept` | `step key reason by` |
 | `done` | `verdict exit wall_s` |
+| `stage` | `stage files` (with `--stages`: this stage was listed, and so many files are there now) |
 | `helper` | `name state cores ram_gb message` (`joined` or `gone`) |
 | `send` | `step to` (after `start`: it runs on that helper) |
 | `wait` | `step for` (an effect waits for the machine that runs them) |
 | `cold` | `step answer message` (`same` `alike` `different` `unknown`, against the release) |
+
+## A build that still runs
+
+`pipe run TARGET --input release=DIR --stages LISTS` begins while something else still makes the files in DIR, stage by stage. When the files of a
+stage lie in DIR under their final names, their maker writes `LISTS/<stage>.json` (under another name, then renamed):
+```json
+{"schema":1,"stage":"runtime","commit":"…","inputs":{"release":[["runtime/kiln-runtime-1.0.zip","644","<sha256>"]]}}
+```
+The engine looks there every second. Only listed files exist for it. When a step starts:
+
+| The step | starts when |
+|---|---|
+| has `deps = ["stage:runtime", …]` | these stages are listed. It must name every stage whose files it reads: one that turns out to have started too early ends the run (`BROKEN`), and the message names the file |
+| only reads the one file that its `discover` found | that file is listed |
+| reads nothing of an input folder | at once |
+| anything else | every `[stage.NAME]` of `steps.toml` is listed |
+
+Without `--stages` the `stage:` words mean nothing, and they are not in the key: the steps, keys and lines are those of a run on the finished folder.
+A listed file never changes. One that does, that is not what its list says, or that no stage has listed once all are there, ends the run
+(`INFRA`). `--early-cores N` promises steps only N cores until the last stage is listed. The same command again goes on with the run, as always; after an answer too:
+what passed stays as it is while its files are the same, what was red runs again.
+A red step is told at once and has its second try, alone, when the last stage is listed: before that the build itself may be what makes it red. A run that
+the build ended keeps that word (`BROKEN`, `INFRA`) even with a red step in it, since nobody knows whether those files are the final ones.
 
 ## Several machines
 
@@ -403,6 +431,6 @@ formats.new_result(step=…, key=…, verdict=…, …) ; formats.check_result(r
 execute.run_step(step, view, out, limits) -> Ended      # starts a step that is not sealed
 seal.Seal(tree.files).run_step(step, view, out, limits) -> Ended      # starts one that is, in the build image
 ```
-`seal.Seal` refuses `limits.net`: only a `fetch` has a network, and it is never sealed. `view` has `src`, `dep`, `inputs` (folders); `limits` has `cores ram_gb limit_s env caches log tmp home report stop net alive`; `Ended` says how it
+`seal.Seal` refuses `limits.net`: only a `fetch` has a network, and it is never sealed. `view` has `src`, `dep`, `inputs` (folders); `limits` has `cores ram_gb limit_s env caches log tmp home report stop net alive parts`; `Ended` says how it
 ended and what it used. Whatever starts the step holds a shared `flock` on the file `limits.alive` (if there is one) until nothing of the step lives.
 See `execute.py`.

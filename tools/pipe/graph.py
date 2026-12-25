@@ -46,6 +46,8 @@ class Step:
     src: tuple = ()       # repository files it reads, its script among them
     inputs: tuple = ()    # ((input name, (paths)), …)
     deps: tuple = ()      # step names
+    stages: tuple = ()    # of a build beside the engine: those whose files it reads (stages.py)
+    found: bool = False   # discover found it in an input folder
     takes: tuple = ()     # ((step name, (patterns)), …): of these deps it takes only the outputs the patterns name
     out: tuple = ()       # patterns
     needs: tuple = ()
@@ -88,6 +90,7 @@ class Declared:
     entries: dict         # name -> (where, table)
     targets: dict         # name -> (why, [names])
     inputs: dict          # name -> why
+    stages: dict          # name -> why
     unused: dict          # pattern -> why
     unnamed_paths: str = "fail"
     stamped: tuple = ()
@@ -167,7 +170,7 @@ def _near(name, known):
 
 def parse(texts):
     """{path: TOML text} -> Declared. Every fault of every file is in the one error."""
-    d = Declared({}, {}, {}, {})
+    d = Declared({}, {}, {}, {}, {})
     bad = []
     settings_seen = {}
     for path in sorted(texts, key=lambda p: (p != STEPS_FILE, p)):
@@ -187,12 +190,12 @@ def parse(texts):
             elif table == "target" and isinstance(body, dict):
                 for name, t in body.items():
                     _target(d, bad, path, name, t)
-            elif table == "input" and main and isinstance(body, dict):
+            elif table in ("input", "stage") and main and isinstance(body, dict):
                 for name, t in body.items():
                     if not PLAIN_NAME.fullmatch(name) or not isinstance(t, dict) or set(t) != {"why"} or not _is(t["why"], TEXT):
-                        bad.append(f"{path}: [input.{name}] needs a plain name and exactly one field, why")
+                        bad.append(f"{path}: [{table}.{name}] needs a plain name and exactly one field, why")
                     else:
-                        d.inputs[name] = t["why"]
+                        (d.inputs if table == "input" else d.stages)[name] = t["why"]
             elif table == "unused" and main and isinstance(body, dict):
                 for pattern, why in body.items():
                     if not _is(why, TEXT):
@@ -202,7 +205,9 @@ def parse(texts):
                 settings_seen = body
             else:
                 bad.append(f"{path}: unknown table or field {table!r}; known here: step, check, target" +
-                           (", input, unused, settings" if main else f" (input, unused and settings live in {STEPS_FILE})"))
+                           (", input, stage, unused, settings" if main else f" (input, stage, unused and settings live in {STEPS_FILE})"))
+    if any("not valid TOML" in b or "must begin with schema" in b for b in bad):  # what the other files name may stand in it
+        raise PipeError("the step files are wrong:\n  " + "\n  ".join(bad))
     for k, v in settings_seen.items():
         if k not in SETTINGS:
             bad.append(f"{STEPS_FILE}: [settings] has no {k!r}; known: {', '.join(SETTINGS)}")
@@ -285,6 +290,8 @@ def _rules(d, bad):
         at, kind = f"{path}: [{name}]", e.get("kind")
         if name in d.targets:
             bad.append(f"{at}: a target has the same name")
+        if name == "stage":
+            bad.append(f"{at}: stage: in deps means a stage of the build, so no step can have that name")
         if e.get("net") and kind != "fetch":
             bad.append(f"{at}: net = true is only for kind = \"fetch\"; bring the file in with a fetch step and name that in deps")
         if kind == "fetch" and not re.fullmatch(r"[0-9a-f]{64}", e.get("sha256", "")):
@@ -342,6 +349,10 @@ def _rules(d, bad):
                 bad.append(f"{at}: why: {{{word}}} must be an input folder of {STEPS_FILE}, a colon and a path with exactly one *")
         for x in e.get("deps", []):
             dep, colon, what = x.partition(":")
+            if colon and dep == "stage":
+                if what not in d.stages:
+                    bad.append(f"{at}: deps names {x!r}, and {STEPS_FILE} has no such [stage.NAME].{_near(what, d.stages)}")
+                continue
             if dep not in d.entries and dep.split("/")[0] not in d.entries:
                 bad.append(f"{at}: deps names {dep!r}, which is no step.{_near(dep, d.entries)}")
             if colon and not _inside(what):
@@ -578,7 +589,8 @@ def _step(name, path, e, folder, hit, files, given, repo, read, bad, problem):
     kind = e["kind"]
     return Step(
         name=step_name, entry=name, where=path, kind=kind, run=run, why=fill(e["why"], starred=True), src=_with(src, own),
-        inputs=tuple(sorted(inputs.items())), deps=tuple(fill(x, quoted) for x in deps),
+        inputs=tuple(sorted(inputs.items())), found=bool(folder),
+        deps=tuple(fill(x, quoted) for x in deps if not x.startswith("stage:")), stages=tuple(x[6:] for x in deps if x.startswith("stage:")),
         out=tuple(e.get("out", ())), needs=tuple(e.get("needs", ())), env=tuple(sorted(e.get("env", ()))),
         private=tuple(sorted(e.get("private", ()))),
         cache=tuple(e.get("cache", ())), stamp=e.get("stamp", False), net=e.get("net", False), sha256=e.get("sha256", ""),
@@ -608,6 +620,9 @@ def _beside(path, text, bad):
     reads, deps = doc.get("reads", []), doc.get("deps", [])
     if doc.get("schema") != STEPS_SCHEMA or set(doc) - {"schema", "reads", "deps"} or not _is(reads, TEXTS) or not _is(deps, TEXTS):
         bad.append(f"{path}: must hold schema = {STEPS_SCHEMA}, reads = [patterns] and deps = [steps], nothing else")
+        return [], []
+    if any(x.startswith("stage:") for x in deps):
+        bad.append(f"{path}: a stage of the build belongs into the deps of the step's own table")
         return [], []
     return reads, deps
 

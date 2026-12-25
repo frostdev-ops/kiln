@@ -2,7 +2,7 @@
 # ShroudForge ships with the source it was built from: the commit that this repository pins (third_party/shroudforge) is named by the
 # runtime's version.json, by the archive in source/ and by the notices, and anybody can fetch it from the public fork.
 set -euo pipefail
-source pipeline/run/release-version.sh
+source pipeline/run/runtime-version.sh
 rel=$PIPE_IN/release fork=https://github.com/frostdev-ops/shroudforge branch=kiln bad=0
 pin=$(<third_party/shroudforge.commit) # the engine's file with the commit this repository pins
 [[ $pin =~ ^[0-9a-f]{40}$ ]] || { echo "third_party/shroudforge is pinned to no commit: '$pin'"; exit 1; }

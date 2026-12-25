@@ -1,0 +1,245 @@
+# Server labs
+
+A lab starts the game's real dedicated server with Kiln, lets bot players do something there and asks questions about what happened.
+Each folder here is one scenario:
+
+    labs/combat.hits/scenario.toml   what is set up, what is done, what must be true
+    labs/combat.hits/steps.py        only when it needs steps or functions of its own
+    labs/combat.hits/mods/<mod>/     lab mods that only this scenario uses (sources; the lab builds them)
+    labs/mods/<mod>/                 lab mods that several scenarios use; the repository's mods/tests/ are found too
+
+    python3 -I tools/pipe/lab check                 is every scenario right? About a second, no server
+    python3 -I tools/pipe/lab check --compile ID    builds its lab mods too
+    python3 -I tools/pipe/lab run ID                plays it
+    python3 -I tools/pipe/lab judge DIR             asks the questions again about a run that is over. --with DIR: other questions
+    python3 -I tools/pipe/lab words                 every verb, function and event
+    python3 -I tools/pipe/lab part list             the game, Wine and Kiln as this machine has them
+
+`tools/pipe/pipe lab …` is the same command. `check` over all scenarios and the runner's own tests are steps too: `pipeline/checks/lab.toml`.
+
+Start with `check`. It names file, line and the word you may have meant, and most mistakes end there instead of after four minutes.
+
+## The scenario
+
+```toml
+schema  = 1
+id      = "combat.hits"                      # the folder's name
+about   = "Each blow of a sword hits once"
+level   = "server"
+touches = ["native/services/combat/**"]      # a change in these files makes this lab run
+gate    = true                               # it guards a release
+limit_s = 60                                 # all steps together, from the first one on
+
+[server]
+new     = true                               # or: world = "name", a world part
+mods    = ["lab-agent", "many-hits"]
+rows    = ["combat.damage-events"]           # capability rows that must be on
+
+[[player]]
+name  = "A"
+kind  = "bot"
+ready = "intro_over"                         # it is going to fight, so its first-time scene must be over
+
+[[step]]
+do       = "spawn"
+template = "Animal_Turtle"
+at       = { near = "A", by = [2, 0, 0] }
+as       = "dummy"
+
+[[step]]
+who   = "A"
+do    = "swing"
+at    = "dummy"
+times = 3
+until = { event = "swing.done", count = 3, within_s = 10 }
+
+[[fact]]
+id     = "three blows hit three times"
+expect = "hits(dummy) == 3"
+
+[[control]]
+id     = "three blows were made"
+expect = "swings(A) == 3"
+```
+
+| Field | Meaning |
+|---|---|
+| `schema`, `id`, `about`, `level` | 1, the folder's name, one sentence, `"server"` |
+| `touches` | files as in `pipeline/steps.toml`: `*` stays inside a folder, `**` crosses folders |
+| `limit_s` | the time for all steps; when it is over the scenario ends as UNSURE |
+| `gate` | true: one of the labs a release has to pass. It needs a `[[control]]` |
+| `needs = ["steady"]` | the answer means nothing below 54 server steps a second: then it is UNSURE |
+| `faults = "why"` | this scenario makes Kiln catch a fault on purpose. Without it "Kiln caught no fault" is one more fact of every scenario |
+| `[server]` | exactly one of `new = true`, `world` and `save`; `mods`; `rows`; `config = { "kiln/config/x.json" = { … } }`, files written before the start (not the two with the lab's ports) |
+| `[[player]]` | `name`; `kind = "bot"`; `group` (`admin`, or `least`); `join = false`: comes with a `join` step; `ready`: `spawned` or `intro_over` |
+| `[[step]]` | `do` and the verb's fields; `who`; `as`: a name for what it gives; `until`: goes on once an event or a line came, or after `within_s` |
+| `[[fact]]` | what must be true |
+| `[[control]]` | what must be true for the facts to mean anything: that the bot really struck, that the dog was there |
+
+A place is `[x, y, z]` or `{ near = "A", by = [2, 0, 0] }`. The events are in [EVENTS.md](EVENTS.md).
+
+**No sleeping.** A step that takes time names the event that ends it. `settle` lets the server make steps, `pause` is for the rare case
+without an event and wants the reason, which `check` shows to everybody. When `until` does not come, the scenario goes on: the facts may
+be red then, but they cannot make it green any more, and the result names the step. When `wait` or `probe` does not come, it ends there as
+UNSURE.
+
+## Verbs
+
+"agent": needs the mod `lab-agent` in `[server] mods`. A field in brackets may be left out.
+
+| Verb | Fields | What it does |
+|---|---|---|
+| `join` | who | the player joins; only for one with `join = false` |
+| `leave` | who, [drop] | the player logs out, or with `drop = true` is cut off |
+| `give` | who, item, [count] | an item through the game's own inventory |
+| `use` | who, item, [at] | uses an item as from the hotbar, thrown ones towards `at` |
+| `say` | who, text | types a chat line |
+| `command` | who, line | runs a command of Kiln or a lab mod, without the `/` |
+| `move` | who, to | is put somewhere |
+| `look` | who, at | looks at a place |
+| `drive` | who, [x], [y], [jump], [sprint], [sneak], [glider] | movement keys held until the next `drive`; without fields all are let go |
+| `inventory` | who | what the player carries |
+| `position` | who | where the player stands, to come back to later: `{ near = "that name" }` |
+| `arm` (agent) | who, item, [count] | the weapon is in the hand; arrows and spells go into their slot |
+| `swing` (agent) | who, at, [times], [kind], [weapon] | strikes. Each blow ends with `swing.done`; with a bow wait for `hit.done` |
+| `block` (agent) | who, [on], [at] | the guard goes up, or down |
+| `spawn` | template, at, [yaw] | a creature or thing appears; it is never saved |
+| `destroy` | what | what a `spawn` made goes away |
+| `near` | at, radius, [component] | the things around a place, nearest first |
+| `health` (agent) | what | `{ health, max }` |
+| `chest` (agent) | what | what a chest holds |
+| `save` (agent) | | the world is saved; ends when the file is written: `{ revision }` |
+| `wait` | event or line, [count], within_s, [where] | goes on once it came |
+| `probe` | mod, within_s, [times] | a lab mod works by itself and ends with the line `DONE`, or `FAILED` and why |
+| `settle` (agent) | steps | the server makes this many steps |
+| `pause` | seconds, why | nothing happens |
+| `mark` | name | a mark in the events |
+| `note` | values | works expressions out now and keeps them: `values = { before = "len(bag)" }` |
+| `restart` | [end], [without], [config], [back_to] | the server ends (`"stop"` saves, `"kill"` does not) and starts again; `without`: mods left out this time; `back_to = 1`: on the world that start 1 left |
+
+## What `expect` can say
+
+Names (players, and what `as` named), numbers, texts, `true`, `false`, `none`, lists, `.field`, `[0]`, `== != < <= > >=`, `in`, `not in`,
+`and`, `or`, `not`, `+ - * /` and these functions. It is a language of its own: no Python, no files, nothing else.
+
+| Function | Meaning |
+|---|---|
+| `hits(target, [by])` | hits the server took for this target, all or those of one attacker |
+| `damage(target, [by])` | the sum of their damage |
+| `swings(who)` | blows this player made, whether they hit or not |
+| `count(event, [where])` | events of this name: `count("hit.done", "damage > 20")` |
+| `lines(mod, kind, [start])` | what a lab mod wrote as `KIND {json}`, as a list |
+| `said(text, [start])` | lines of kiln.log with this text |
+| `errors([start])` | Kiln's error lines |
+| `warnings([start])` | Kiln's warnings |
+| `row(name, [start])` | the state of a capability row: `"available"` or why not |
+| `world([start])` | the world a start loaded: `{ id, revision }` |
+| `saved([start])` | the revisions that were written |
+| `item_count(slots, item)` | how many of an item are in what `inventory` or `chest` gave |
+| `seen(value)` | whether the value was observed at all |
+| `near(a, b, within)` | two numbers or places are at most this far apart |
+| `first(list)` | its first entry |
+| `last(list)` | its last entry |
+| `len(x)` | how many entries |
+| `sum(...)` | of numbers or a list of them |
+| `min(...)` | the smallest |
+| `max(...)` | the largest |
+| `abs(x)` | without its sign |
+| `round(x, [digits])` | rounded |
+
+`start` is the number of a server start: 1, and one more after each `restart`. Without it: all starts, and for `row` and `world` the
+newest one.
+
+**Not seen is not false.** `hits(dummy) == 3` has no answer when nobody counted hits, and `lines("probe", "LAMP")[0]` has none when
+the line never came. The same holds for `hits(A) == 0` when the agent was not in that start, for `len(lines("probe", "WRONG")) == 0` when the
+probe wrote nothing at all, and for a start without a log. A fact without an answer makes the run UNSURE. It never makes it red, and never
+green. A fact that cannot fail, as `hits(dummy) >= 0`, is a mistake that `check` finds.
+
+## steps.py
+
+For what the verbs and functions cannot say. A function with `lab` first is a verb of this scenario, one with `record` first a
+function for `expect`:
+
+```python
+from lab import seen
+
+
+def chase(lab, who, at):
+    """The player follows the dog until it stands."""
+    for _ in range(5):
+        lab.do("move", who.name, to={"near": at, "by": [1, 0, 0]})
+        lab.settle(30)
+    return {"rounds": 5}
+
+
+def lamp(record):
+    """What the probe saw of the lamp, fact by fact."""
+    look = seen.Facts()
+    look.same("name", "Copper Lamp", seen.one(seen.records(record.log(1), "names-probe"), "LAMP")["name"])
+    return look
+```
+
+`check` reads it without running it and finds sleeps, names that do not exist (verbs, events, items, what a bot can do), wrong arguments and
+loops that never ask `lab` for anything. Everything that waits goes through
+`lab` (`lab.wait`, `lab.probe`, `lab.settle`, `lab.pause`), so that the server's pings are answered and its end is noticed.
+
+## A lab mod
+
+An ordinary mod with `kiln.mod.json`. A probe that works by itself logs `KIND {json}` lines, which `lines()` reads, and at its end
+`DONE`, or `FAILED` and why it could not do its work. What is wrong in Kiln is not FAILED: log what you saw and let a fact judge it.
+
+## What comes out
+
+| Verdict | Exit | When |
+|---|---|---|
+| PASS | 0 | every fact and control holds, no step waited in vain, and the server stopped with code 0 when asked |
+| FAIL | 1 | every control holds, a fact does not, and the same again in a second run |
+| UNSURE | 2 | a control does not hold, a fact was not seen, a step could not be done, red and then green, the facts hold but a step waited in vain or the server crashed while it stopped, or the server was gone and nobody asked yet whether the last release does it too |
+| INFRA | 3 | the machine, a part that is not what it was, events that were lost on the way, or a fault of the lab runner |
+| BROKEN | 4 | the scenario, its script or its lab mod is wrong |
+| STOPPED | 5 | somebody stopped it |
+
+A run keeps its evidence: the scenario, the logs of every start, all events, what `as` named. `judge` works on that alone, so a question
+that was asked wrongly costs a second and not another server. It is removed after 30 days.
+
+Only FAIL says that Kiln is broken. The result says so in a sentence, with the line of the fact and the code it is about.
+
+## Parts
+
+The game, Wine, a Wine prefix, Kiln as it is installed (`runtime`), built lab mods, the game's boot data, worlds, and tools that no release
+has: each is a folder in the store with a name and the hash of every file. A lab gets links to them. They are looked at before each start
+and after each stop; when a byte is not what it was, the part is dropped and the run is INFRA.
+
+    python3 -I tools/pipe/lab part add game/1234567 FOLDER
+    python3 -I tools/pipe/lab run ID --runtime FOLDER --tools FOLDER
+
+A name stands for one content: adding other files under it is refused. The folder of `--runtime` is Kiln as it is unpacked, where no server
+ever ran; it becomes a part under the hash of its files, and so does the one of `--tools`. `kiln-labbot.dll` in there has to come from the very
+build of that Kiln: Kiln hooks nothing for the library of another build. Those are dropped when no run used them for 5 days.
+The store and the runs must lie on one file system.
+
+A lab runs under the Wine of Kiln's server image: the part `wine/<GE_PROTON_TAG of docker/server/Dockerfile>`, the archive's folder `files`, with
+fsync. `KILN_LAB_WINE=9` or `--wine 9` takes `wine/9` instead, Ubuntu's Wine 9.0, for labs about that Wine. A prefix belongs to the Wine that made
+it: `part add prefix/NAME FOLDER --fact wine=<key of the Wine>`, and no other opens it. The result names the Wine (`parts`), whether fsync was on,
+the server's steps a second and the machine's load (`health`).
+
+A lab mod is built once for its sources and the Kiln it is compiled against, and its part holds only its own files. What Kiln's projects compile to is
+kept beside the parts, so after a change in one mod only that mod is compiled.
+
+## As a step of the engine
+
+A step of `kind = "lab"` finds the parts in `$PIPE_PARTS` ([tools/pipe/README.md](../tools/pipe/README.md)), and `pipe lab run` leaves its evidence as
+the step's output `lab/`:
+
+```toml
+[check.gate-lab]                               # one step for each scenario
+discover = "labs/*/scenario.toml"
+name     = "path"
+run      = "pipeline/run/gate-lab.sh {dir}"    # … pipe lab run "$(basename "$1")" --runtime "$PIPE_DEP/…" --tools "$PIPE_DEP/…"
+kind     = "lab"
+out      = ["lab/**"]
+ram_gb   = 4                                   # the server takes 1.8 to 2.4
+```
+
+The engine makes the second try of a red step, so none is made here. Such a step has no packages of NuGet, so the lab mods must be parts
+already, or a dependency brings what their build needs. There is no such step yet.

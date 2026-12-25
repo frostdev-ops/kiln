@@ -120,6 +120,7 @@ class Run:
         self.journal = None
         self.lock = None
         self.mark = hashlib.sha256(os.path.realpath(path).encode()).hexdigest()[:16]
+        self.earlier = None   # the run before this one, whose passed checks count here too when their keys are the same (Runs.open)
         self._accepted = {}
         self._again = None
         self.read_accepts()
@@ -135,6 +136,9 @@ class Run:
         if p.get("schema") != PLAN_SCHEMA:
             raise PipeError(f"{self.path}/plan.json has format {p.get('schema')!r}, this pipe knows {PLAN_SCHEMA}: use the pipe that wrote it")
         return p
+
+    def write_plan(self, plan):
+        write_atomic(f"{self.path}/plan.json", _json({**plan, "run": self.name}))
 
     def events(self):
         return formats.Journal.read(self.journal_path)
@@ -357,7 +361,8 @@ class Runs:
 
     def open(self, target, identity, plan):
         """(Run, state): "new", "resumed", or "busy" when another engine runs the same thing now. The same command goes on with its
-        last run unless that one gave an answer."""
+        last run unless that one gave an answer. Beside a build (--stages) the new run knows that one as `earlier`: a build that is mended and
+        goes on makes most of its files again as they were."""
         os.makedirs(self.root, exist_ok=True)
         ident = hashlib.sha256(canonical(identity)).hexdigest()[:8]
         base = re.sub(r"[^A-Za-z0-9_.-]", "-", target)[:60] + f"-{ident}"
@@ -371,7 +376,7 @@ class Runs:
                     return last, "busy"
                 done = last.done()
                 if done is None or done["verdict"] in ("STOPPED", "INFRA") or (done["verdict"] == "UNSURE" and last._accepted):
-                    write_atomic(f"{last.path}/plan.json", _json({**plan, "run": last.name}))
+                    last.write_plan(plan)
                     last.journal = formats.Journal(last.journal_path)
                     return last, "resumed"
                 os.close(last.lock)
@@ -379,8 +384,9 @@ class Runs:
             run = Run(f"{self.root}/{base}-{n}")
             os.makedirs(f"{run.path}/steps", exist_ok=True)  # it is there without a plan if an engine was killed right here
             run.take()
-            write_atomic(f"{run.path}/plan.json", _json({**plan, "run": run.name}))
+            run.write_plan(plan)
             run.journal = formats.Journal(run.journal_path)
+            run.earlier = last if "stages" in plan else None
             return run, "new"
         finally:
             os.close(guard)

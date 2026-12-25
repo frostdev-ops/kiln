@@ -426,7 +426,8 @@ the notices. The scan is stricter than the old one: it opens archives by their c
 FAIL. What each check printed is in `<work>/release.log`, indented; the engine's files are in `<work>/pipe`. The clean Ubuntu 22.04 is an
 image with its packages in it (`linux-build/start-image.sh`, built once per machine), so a release installs nothing. Builds that are no
 ordinary release (`--worktree`, `--beta`, `--skip-windows`, unsigned, another feed address, sources that are not the commit's) take
-the old way by themselves and say why.
+the old way by themselves and say why. With the word `files` too (`KILN_PIPE_STAGES="checks files"`) a check begins as soon as the stage
+that makes its files is done, beside the build ("Files that come early" below).
 
 A FAIL line ends with the word for what is no plain red: `[INFRA]` (the machine or the network), `[UNSURE]` (red and then green, or it
 could not decide), `[NOT RUN]`, `[BROKEN]`. Each of them stops the release like a red check. `--resume` runs the checks again: after
@@ -642,8 +643,9 @@ tools/release/remote-verify.sh $V --commit REV --out DIR --work DIR --last DIR  
 REV is the checkout's HEAD, or a commit under it when only `tools/release/` and this page changed since. The folder is
 `DIR.unchecked` until every check on the PC has passed, so a folder at `--out` is whole and good; `<work>/remote/result` says how
 the run ended (`rc=0 ...`). remote-verify.sh only reads: run it before publishing. `KILN_REMOTE_HOLD=FILE` makes a file for the
-length of the build, for tools that start jobs on the machine by themselves and look for it. `KILN_PIPE_STAGES` goes along (above, "The
-checks side by side"): the PC then sends the two images of the start test too.
+length of the build, for tools that start jobs on the machine by themselves and look for it. `KILN_PIPE_STAGES` goes along: with `checks`
+(above, "The checks side by side") the PC sends the two images of the start test too, with `files` the files come and are checked here
+while the build runs ("Files that come early" below).
 
 - **No key leaves the PC.** release.sh there has none; `authenticode.sh sign` and the updater step put a request into a
   folder (`lib/sign-relay.sh`), and `lib/sign_relay.py` on the PC fetches the file, checks it, signs it and sends it
@@ -675,6 +677,37 @@ checks side by side"): the PC then sends the two images of the start test too.
 
 Tests: `python3 -I tools/release/test_remote_release.py` (what the relay signs and refuses, a request's whole way, no
 signature beside another job, and that an old, changed or partly fetched folder is not taken).
+
+### Files that come early
+`KILN_PIPE_STAGES` with the word `files` (`"checks files"` for a release; the default is neither). The result is the same folder, checked by
+the same checks with the same lines; only the waiting at the end is gone. Leave the word out to go back, also for a `--resume`: what
+an earlier run gave out does no harm and what it fetched is used.
+
+- **On the machine that builds** (`lib/early-files.sh`): when a stage is stamped, or taken from the run before, its files are copied to
+  `<work>/early/release` under their final names, and then listed. Copies, because a later stage may write into its own file again. The
+  finished folder is compared with what was given out: another file there is no early file any more.
+- **The checks there** (with `checks`) are one run of `tools/pipe` beside the build. `deps = ["stage:runtime"]` in `pipeline/checks/release.toml` says
+  which stages a check needs; one without it waits for the whole folder, and one that names too few is found by
+  `tools/pipe/tests/test_release_switch.py`. Until the last stage they have half the cores at the lowest priority.
+- **On the PC** (`lib/remote-early.sh`, `lib/early_files.py`): each file comes when it is listed, over a connection beside the one of the
+  signing. It has its name in `<out>.unchecked` only once its SHA-256 is the listed one; until then it lies in `<out>.unchecked.arriving`,
+  where a transfer that was cut goes on. The checks of `pipeline/checks/pc.toml` run on it then, at the lowest priority; systemd holds all of
+  them together to 4 cores (`KILN_REMOTE_CHECK_CORES`) and 8 GB. The final comparison with the folder that the build stamped stays as it was.
+- **An early answer counts only for the folder that is published:** on both sides the finished folder must be, file for file and byte for byte,
+  the one that the last stage listed. Otherwise the checks run again on the finished folder, and the log names the file.
+- **The updater signatures** are made over the copy that is here already, when it is the file that the machine asks for. What comes from the
+  machine instead must have the asked SHA-256 too.
+- **While a game runs** the files come with 2500 KB/s (`KILN_REMOTE_GAME_KBPS`), the signing goes on, and the checks stand still: they run in
+  scopes named `kiln-build-*`, which the game watcher freezes. Time in which a step stood still does not count for its limit. The same holds when
+  files and checks come after the build because something went wrong.
+- **It never ends a release.** When something does not work out (a full disk, a machine that does not answer for ten minutes, an engine that
+  crashed or was stopped, a check that could not decide), the log says what it was, and the files and checks come after the build as they do
+  without the word. A red check is no such thing: it was red twice, the second time without the build beside it, and it is red.
+- **`--resume`** gives the finished stages out at once. What is here already is not fetched again, and a check that passed on the same files is
+  not run again, on either side; the search for the PC's secrets runs again when the secrets are other ones. What was red runs again.
+
+`<work>/remote/early.log` says when each stage came, `<work>/remote/early/checks.txt` what the checks here did; on the machine it is
+`<work>/early/checks.txt`. Tests: `python3 -I tools/release/test_early_files.py`.
 
 ## Linux builds (the Ubuntu 22.04 container)
 Every Linux ELF file of a release (the launcher's AppImage, deb and rpm, `kilnctl`, `kiln`) is compiled and bundled

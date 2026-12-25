@@ -110,7 +110,7 @@ why      = "the Rust tests of gpl/kiln-eml"
 
 [check.relay-reports]
 run      = "pipeline/run/relay-reports.sh"
-src      = ["relay:relay/zipcheck.mjs", "Cargo.toml", "Cargo.lock", "VERSION", "LICENSE", "agent/skills/**", "crates/**", "launcher/src-tauri/**",
+src      = ["report-relay:relay/zipcheck.mjs", "Cargo.toml", "Cargo.lock", "VERSION", "LICENSE", "agent/skills/**", "crates/**", "launcher/src-tauri/**",
             "launcher/src/data/**", "launcher/src/i18n/**", "managed/Kiln.Host/*", "managed/Kiln.Sdk/**", "managed/services/Kiln.Visuals/Data/**",
             "mods/Kiln.Admin/**", "mods/samples/Community/**", "native/core/gates/**", "native/plugins/emf/tests/**",
             "native/services/content/tests/**", "native/services/vfx/**", "runner/**", "schema/**", "templates/**", "tools/winres/**", "tools/package/admin.json",

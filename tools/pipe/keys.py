@@ -205,17 +205,29 @@ class Tree:
 class Folder:
     """A folder outside the repository that a step reads, declared by content. It is never written to."""
 
-    def __init__(self, name, path):
+    def __init__(self, name, path, grows=False):
+        """grows: a build still writes into it, and its files are added one by one (stages.py)."""
         self.name = name
         self.path = os.path.realpath(path)
         if not os.path.isdir(self.path):
             raise PipeError(f"--input {name}={path}: no such folder")
         self.files = {}   # path -> (mode, (size, mtime_ns, inode))
         self.sums = {}
+        for p in () if grows else self.walk():
+            self.files[p] = self.look(os.path.join(self.path, p))
+
+    def walk(self):
+        """Every file and link in the folder."""
         for base, dirs, files in os.walk(self.path, onerror=self._error):
             for n in [*files, *(x for x in dirs if os.path.islink(os.path.join(base, x)))]:
-                p = os.path.join(base, n)
-                self.files[os.path.relpath(p, self.path)] = self.look(p)
+                yield os.path.relpath(os.path.join(base, n), self.path)
+
+    def add(self, path):
+        if path not in self.files:
+            try:
+                self.files[path] = self.look(os.path.join(self.path, path))
+            except FileNotFoundError:
+                raise infra(f"{os.path.join(self.path, path)} is listed by its stage and is not there") from None
 
     @staticmethod
     def _error(e):

@@ -124,12 +124,13 @@ RELEASE_ONLY = (
     # building on a rented machine: who signs and how the folder comes back (lib/remote-vm.sh, the toolchain there, is not here)
     "tools/release/remote-build.sh", "tools/release/remote-verify.sh", "tools/release/lib/remote-fetch.sh",
     "tools/release/lib/sign_relay.py", "tools/release/lib/sign-relay.sh",
+    "tools/release/lib/early_files.py", "tools/release/lib/early-files.sh", "tools/release/lib/remote-early.sh",
     "tools/release/lib/pe_equiv.py", "tools/release/test_*.py", "tools/release/testdata/**",
     "tools/test-nexus-disabled.sh",
     # the checks side by side (KILN_PIPE_STAGES=checks): the engine, its steps, and the start test's images. Nothing of a release is built
     # by them; pipeline/image/ and whatever else pipeline/ gets is not here, so a step that builds something is an unknown path.
-    "tools/pipe/**", "pipeline/steps.toml", "pipeline/checks/**", "pipeline/run/check-*", "pipeline/run/private-display.sh",
-    "pipeline/run/release-time.sh", "pipeline/run/release-version.sh", "pipeline/run/rustc-threads.sh", "pipeline/run/selftest-report.py",
+    "tools/pipe/**", "pipeline/steps.toml", "pipeline/checks/**", "pipeline/run/check-*", "pipeline/run/pc-*", "pipeline/run/private-display.sh",
+    "pipeline/run/release-time.sh", "pipeline/run/release-version.sh", "pipeline/run/runtime-version.sh", "pipeline/run/rustc-threads.sh", "pipeline/run/selftest-report.py",
     "pipeline/run/third-party-compiler.py", "pipeline/run/updater-key.sh",
     "tools/release/lib/pipe-checks.sh", "tools/release/lib/pipe_checks.py", "tools/release/linux-build/start-*",
     "tools/release/linux-build/ends-with-caller.sh",

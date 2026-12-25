@@ -1,19 +1,24 @@
 # SPDX-License-Identifier: MIT
 """The release's checks in the engine beside the ones of tools/release/checks.sh: the same lines, every file looked at, and release.sh's
 switch between the two (KILN_PIPE_STAGES, tools/release/lib/pipe-checks.sh)."""
+import glob
 import importlib.util
+import json
 import os
 import re
 import shlex
 import shutil
 import subprocess
+import time
 import tomllib
+import types
 import unittest
 
 from tests.made_up import PIPE, MadeUp
 
 import graph as graphs
 import keys
+import stages
 
 KILN = os.path.dirname(os.path.dirname(PIPE))
 RELEASE = f"{KILN}/tools/release"
@@ -40,10 +45,13 @@ def writable(src, dst):
     os.chmod(dst, os.stat(dst).st_mode | 0o200)
 
 
-class TheCatalogue(MadeUp):
+class Catalogue(MadeUp):
+    """The real step files over a made-up repository and a made-up release folder."""
+    TOML = ("pipeline/steps.toml", "pipeline/checks/release.toml")
+
     def setUp(self):
         super().setUp()
-        for p in ("pipeline/steps.toml", "pipeline/checks/release.toml"):
+        for p in self.TOML:
             os.makedirs(os.path.dirname(f"{self.repo}/{p}"), exist_ok=True)
             shutil.copy(f"{KILN}/{p}", f"{self.repo}/{p}")
             with open(f"{KILN}/{p}", "rb") as f:
@@ -61,10 +69,12 @@ class TheCatalogue(MadeUp):
         with open(f"{self.rel}/SHA256SUMS", "w", encoding="ascii"):
             pass
         os.mkdir(f"{self.home}/scratch")
-        tree = keys.Tree.of(self.repo, f"{self.home}/scratch")
+        self.tree = keys.Tree.of(self.repo, f"{self.home}/scratch")
         self.addCleanup(os.chdir, os.getcwd())
-        self.graph = graphs.load(tree, {"release": keys.Folder("release", self.rel)})
+        self.graph = graphs.load(self.tree, {"release": keys.Folder("release", self.rel)})
 
+
+class TheCatalogue(Catalogue):
     def old_lines(self):
         """The texts that run_checks of checks.sh gives a normal dev release, from running it with a check that only writes them down."""
         for d in ("work/stage/sfi", "src/tools/sfi", "src/launcher/src-tauri"):
@@ -122,7 +132,7 @@ class TheCatalogue(MadeUp):
 
     def test_every_program_that_lies_in_the_folder_has_its_signature_checked(self):
         self.assertEqual({f for f in FILES if f.endswith((".exe", ".dll"))},
-                         {f for f in dict(self.graph.steps["check-authenticode-files"].inputs)["release"] if f != "SHA256SUMS"})
+                         {f for f in dict(self.graph.steps["check-authenticode-files"].inputs)["release"] if not f.startswith("runtime/kiln-runtime-")})
 
     def test_the_tag_of_enshwick_and_the_rust_it_pins_move_together(self):
         """Enshwick's own rust-toolchain.toml is not in this repository, and a release only sees at its end that the two don't fit."""
@@ -149,6 +159,89 @@ class TheCatalogue(MadeUp):
                 r = bash(f"{RELEASE}/linux-build/start-test.sh {rel} --distribution {kind} --distro made-up --out {rel}-out")
                 self.assertEqual(2, r.returncode)
                 self.assertTrue(r.stderr.startswith(says), r.stderr)
+
+
+class WhileItIsBuilt(Catalogue):
+    """KILN_PIPE_STAGES with the word files: which check begins when, on the machine that builds and on the PC."""
+    TOML = (*Catalogue.TOML, "pipeline/checks/pc.toml")
+    STAGES = "export cli runtime launcher-linux launcher-linux-final launcher-windows sdk samples folder".split()
+    MADE = (("export", "source/.*"), ("cli", r"(runtime/kilnctl|sdk/kiln)(\.exe)?"), ("runtime", "runtime/kiln-runtime-.*"),
+            ("launcher-linux", r"linux/.*\.deb|THIRD-PARTY-NOTICES\.txt"), ("launcher-linux-final", r"linux/.*\.AppImage|nexus/linux/.*"),
+            ("launcher-windows", "(nexus/)?windows/.*-setup.exe"), ("sdk", r"sdk/[^/]*\.(nupkg|vsix)"), ("samples", "samples/.*"), ("folder", ".*"))
+    # what looks at the whole folder, at files that only the last stage makes, or needs a machine without a build beside it
+    LATE = {"release-checks": "check-sums check-sig check-appimage-direct check-appimage-nexus check-nsis-direct check-nsis-nexus check-wine-cli "
+                              "check-debug-inspect check-updater-absent-installed check-library-check check-mcp "
+                              "check-server-pack check-glibc-rest check-ubuntu-direct check-ubuntu-nexus check-template-library check-docs check-feed "
+                              "check-authenticode-files check-scan-api check-scan-rest check-third-party-compiler",
+            "pc-checks": "check-sums pc-signed pc-updater pc-scan-api pc-scan-rest"}
+
+    def made_by(self, path):
+        return next(s for s, p in self.MADE if re.fullmatch(p, path))
+
+    def of(self, stages):
+        """The steps when these stages are finished and nothing else is there."""
+        folders = {"release": keys.Folder("release", self.rel, grows=True), "relay": keys.Folder("relay", f"{self.home}/relay", grows=True)}
+        for f in (*FILES, "SHA256SUMS"):
+            if self.made_by(f) in stages:
+                folders["release"].add(f)
+        for f in os.listdir(f"{self.home}/relay") if "folder" in stages else ():
+            folders["relay"].add(f)
+        return graphs.load(self.tree, folders)
+
+    def setUp(self):
+        super().setUp()
+        os.mkdir(f"{self.home}/relay")
+        for f in ("signed.jsonl", "updater.pub"):
+            open(f"{self.home}/relay/{f}", "w").close()
+        self.whole = self.of(self.STAGES)
+
+    def test_a_check_that_begins_early_reads_what_it_reads_in_the_end(self):
+        """The engine stops a run where that is not so, in the middle of a release. So it is seen here first."""
+        known = {}
+        for target, late in self.LATE.items():
+            waits = set()
+            for s in self.whole.wanted(target):
+                need = stages.reads(s, self.STAGES) or {self.made_by(p) for _, paths in s.inputs for p in paths}
+                if set(need) == {"folder"}:   # one file that nobody gives out before: the made-up new ones
+                    continue
+                if "folder" in need:
+                    waits.add(s.name)
+                    continue
+                self.assertFalse(s.problem, s.name)
+                then = known.setdefault(frozenset(need), self.of(need))
+                self.assertIn(s.name, then.steps, f"{s.name} is not there yet when {', '.join(need)} are finished")
+                t = then.steps[s.name]
+                self.assertEqual((s.inputs, s.run, s.src, s.why, s.problem), (t.inputs, t.run, t.src, t.why, t.problem), s.name)
+                open_ = types.SimpleNamespace(names=self.STAGES, open=[x for x in self.STAGES if x not in need])
+                self.assertIn(s.name, [x.name for x in stages.startable(then.wanted(target), open_)])
+            self.assertEqual(set(late.split()), waits, f"{target}: what waits for the whole folder")
+
+    def test_the_pc_says_the_lines_that_remote_build_sh_says_without_the_word(self):
+        with open(f"{RELEASE}/remote-build.sh", encoding="utf-8") as f:
+            old = re.findall(r'^ *check "(.*?)" ', f.read(), re.M)
+        self.assertEqual(5, len(old))
+        lines = []
+        for s in self.whole._names("pc-checks"):
+            if self.whole.steps[s].why not in lines:
+                lines.append(self.whole.steps[s].why)
+        self.assertEqual(old, lines)
+
+    def test_the_pc_looks_for_its_secrets_in_every_file_once(self):
+        def scanned(prefix):
+            return {s.name.removeprefix(prefix): dict(s.inputs)["release"] for s in self.whole.steps.values() if s.entry.startswith(prefix + "scan")}
+        pc = scanned("pc-")
+        self.assertEqual(sorted((*FILES, "SHA256SUMS")), sorted(f for files in pc.values() for f in files))
+        self.assertEqual(scanned("check-"), pc, "the same parts as where it was built")
+
+    def test_the_pc_leaves_out_one_check_with_keys_made_for_a_test(self):
+        with open(f"{RELEASE}/lib/remote-early.sh", encoding="utf-8") as f:
+            only = re.search(r'for s in (.*?); do only\+=', f.read())[1].split()
+        self.assertEqual({"pc-authenticode"}, {self.whole.steps[s].entry for s in self.whole._names("pc-checks")} - set(only))
+
+    def test_nothing_of_the_secrets_is_part_of_a_key(self):
+        for s in self.whole.wanted("pc-checks"):
+            if s.entry.startswith("pc-scan"):
+                self.assertEqual({"KILN_BUILD_HOME", "KILN_SECRET_FILES", "KILN_SECRET_SET"}, set(s.env), "their names and a made-up word, never what is in them")
 
 
 class TheSwitch(MadeUp):
@@ -225,7 +318,7 @@ class TheSwitch(MadeUp):
         self.commit()
         self.assertIn("sources are not the ones of", self.refused(f"full=$(git -C {self.repo} rev-parse HEAD~2)"))
 
-    def go(self, steps, before=""):
+    def go(self, steps, before="", words="checks"):
         """Stage 10 of release.sh with the word, the real pipe-checks.sh and the real engine, on made-up checks. -> (its lines, release.log)"""
         os.makedirs(f"{self.home}/here/linux-build", exist_ok=True)
         with open(f"{self.home}/here/linux-build/start-image.sh", "w", encoding="ascii") as f:
@@ -238,9 +331,9 @@ class TheSwitch(MadeUp):
         self.write(".gitignore", "__pycache__/\n")
         self.steps(steps)
         self.commit()
-        return self.go_on(before)
+        return self.go_on(before, words)
 
-    def go_on(self, before=""):
+    def go_on(self, before="", words="checks"):
         """The same again, as release.sh --resume does it. It must end like release.sh: 1 and no stamp with a red line, else 0 and a stamp."""
         r = bash(f"""{self.HERE} repo={self.repo} full=$(git -C {self.repo} rev-parse HEAD) here={self.home}/here lib={RELEASE}/lib
                      out={self.home}/out work={self.home}/work log={self.home}/log; mkdir -p "$work"; : >"$log"
@@ -249,7 +342,7 @@ class TheSwitch(MadeUp):
                      {before}
                      {self.stage_10()}
                      [[ ! -v PIPE_RUNS && ! -v KILN_SECRET_FILES ]] || echo "they stay set for the rest of release.sh" """,
-                 KILN_PIPE_STAGES="checks", **{k: v for k, v in self.env().items() if k not in ("PIPE_STORE", "PIPE_RUNS")})
+                 KILN_PIPE_STAGES=words, **{k: v for k, v in self.env().items() if k not in ("PIPE_STORE", "PIPE_RUNS")})
         with open(f"{self.home}/log", encoding="utf-8") as f:
             log = f.read()
         lines = r.stdout.splitlines()
@@ -342,6 +435,130 @@ class TheSwitch(MadeUp):
         text = self.HEAD % '"check-a"' + self.one("check-a", "true") + self.one("check-rpm", "echo no kiln-launcher in it; exit 1")
         lines, _ = self.go(text, before="rpm=x.rpm")
         self.assertEqual(["PASS  the text of check-a", f"FAIL  the text of check-rpm (see pipe log check-rpm) (see {self.home}/log)"], lines)
+
+    # ------------------------------------------------------------ with the word files too
+
+    def early(self, then="", first="", last=""):
+        """release.sh between its plan and stage 10: its own lines, then a build of two stages. `then`: what happens before the last one;
+        `first`: before the checks begin beside it; `last`: when all of it is listed."""
+        with open(f"{RELEASE}/release.sh", encoding="utf-8") as f:
+            text = f.read()
+        ends = "\n".join(re.search(rf"^{name}\(\) \{{.*?^\}}|^{name}\(\) \{{.*\}}$", text, re.M | re.S)[0] for name in ("tree_of", "end_tree"))
+        block = re.search(r"^# KILN_PIPE_STAGES with the word files.*?^fi$", text, re.S | re.M)[0]
+        return f"""
+            {ends}
+            declare -A plan=([checks]=run)
+            count={self.home}/count
+            {first}
+            {block}
+            mkdir -p $work/samples $out/samples; echo "a sample" >$work/samples/a.zip; cp $work/samples/a.zip $out/samples/
+            python3 -I $lib/release.py sums $out >/dev/null
+            early_stage samples
+            {then}
+            early_stage folder
+            {last}
+            """
+
+    # what happens until the check of the samples has ended; a red one is tried again when the build is over
+    ENDED = """for ((i = 0; i < 300; i++)); do grep -qsE '"ev": "(end|again)".*check-samples' $work/pipe/runs/*/journal.jsonl && break; sleep 0.1; done"""
+
+    def two(self, script="true"):
+        stages_ = "".join(f"[stage.{s}]\nwhy = 'x'\n" for s in WhileItIsBuilt.STAGES)
+        when = f"[[ -e {self.home}/work/early/lists/folder.json ]] && echo late >>{self.home}/count || echo early >>{self.home}/count\n"
+        return (stages_ + self.HEAD % '"check-a", "check-samples"' + self.one("check-a", "cat $PIPE_IN/release/a.txt") +
+                self.one("check-samples", when + script, 'deps = ["stage:samples"]').replace("release:a.txt", "release:samples/*"))
+
+    def count(self):
+        with open(f"{self.home}/count", encoding="ascii") as f:
+            return f.read().split()
+
+    BOTH = ["PASS  the text of check-a", "PASS  the text of check-samples"]
+
+    def test_files_and_checks_the_checks_begin_beside_the_build(self):
+        lines, log = self.go(self.two(), self.early(self.ENDED), "checks files")
+        self.assertEqual((self.BOTH, ["early"]), (lines, self.count()))
+        self.assertIn("checks: they begin when their files are finished", log)
+        self.assertRegex(log, "the build has finished .*folder: 1 more steps can start, and that was all of it")
+
+    def afresh(self):
+        for f in ("count", "mended", "work", "out"):
+            subprocess.run(["rm", "-rf", f"{self.home}/{f}"], check=True)
+
+    def test_files_alone_starts_no_check_beside_the_build(self):
+        os.makedirs(f"{self.home}/here")
+        with open(f"{self.home}/here/checks.sh", "w", encoding="ascii") as f:
+            f.write('run_checks() { results+=("PASS  by run_checks"); }\n')
+        lines, _ = self.go(self.two(), self.early("[[ -z $early_pid && -e $work/early/lists/samples.json ]]"), "files")
+        self.assertEqual((["PASS  by run_checks"], False), (lines, os.path.exists(f"{self.home}/count")))
+
+    def test_without_the_word_files_nothing_is_given_out(self):
+        self.assertEqual(self.BOTH, self.go(self.two(), self.early("[[ -z $early_pid && ! -e $work/early ]]"), "checks")[0])
+        self.assertEqual(1, len(self.count()))
+
+    def test_trouble_beside_the_build_leads_back_to_the_finished_folder(self):
+        engine = "$(sed -n 's/.*\"ev\": \"begin\".*\"pid\": \\([0-9]*\\).*/\\1/p' $work/pipe/runs/*/journal.jsonl | tail -1)"
+        for what, then, words in (("nothing is given out any more", "echo 'sdk: no space' >$early_dir/failed", ""),
+                                  ("the engine is gone", f"kill -9 {engine}", "ended with 137"),
+                                  ("a file changes that was given out", "echo x >>$early_dir/release/samples/a.zip", "gave no answer: pipe_checks.py: INFRA")):
+            with self.subTest(what):
+                self.afresh()
+                lines, log = self.go(self.two(), self.early(self.ENDED + "\n" + then), "checks files")
+                self.assertEqual((self.BOTH, 2), (lines, len(self.count())), log)
+                self.assertIn(words, log)
+
+    def test_no_answer_from_beside_the_build_is_asked_for_again(self):
+        """None of these says anything about the release's files: the same checks run on the finished folder, and those count."""
+        early = f"[[ ! -e {self.home}/work/early/lists/folder.json ]]"
+        unsure = f"""{early} && echo '{{"verdict": "UNSURE", "message": "too slow to say"}}' >$PIPE_REPORT; true"""
+        sums = "python3 -I $lib/release.py sums $out >/dev/null"
+        for what, script, hooks, words, count in (
+                ("the engine does not start", "true", {"first": 'nproc() { [[ ! -e $work/early/sh ]] && : >"$work/early/sh" && echo "1 1" || command nproc; }'},
+                 "no run in ", ["late"]),
+                ("a check cannot decide", unsure, {"then": self.ENDED}, "UNSURE: UNSURE  the text of check-samples", ["early", "late"]),
+                ("a file of the folder is made again after the checks", "true",
+                 {"then": self.ENDED, "last": f"echo newer >>$out/samples/a.zip; {sums}"}, "SHA256SUMS in the folder is another file", ["early", "late"]),
+                ("one more file is in the folder after the checks", "true", {"then": self.ENDED, "last": "echo x >$out/samples/b.zip"}, "samples/b.zip",
+                 ["early", "late"])):
+            with self.subTest(what):
+                self.afresh()
+                lines, log = self.go(self.two(script), self.early(**hooks), "checks files")
+                self.assertEqual((self.BOTH, count), (lines, self.count()), log)
+                self.assertRegex(log, r"the checks beside the build gave no answer: .*" + re.escape(words))
+                self.assertIn("They run again, on the finished folder", log)
+
+    def test_a_release_that_is_killed_leaves_no_engine(self):
+        self.go(self.two(), "", "checks")
+        self.afresh()
+        r = bash(f"""{self.HERE} repo={self.repo} full=$(git -C {self.repo} rev-parse HEAD) here={self.home}/here lib={RELEASE}/lib out={self.home}/out
+                     work={self.home}/work log={self.home}/log; mkdir -p $work $out; echo a >$out/a.txt; {self.AROUND}
+                     {self.early(self.ENDED + "; exec >&-; kill -9 $$")}""",
+                 KILN_PIPE_STAGES="checks files", **{k: v for k, v in self.env().items() if k not in ("PIPE_STORE", "PIPE_RUNS")})
+        self.assertEqual(-9, r.returncode, r.stderr)
+        with open(glob.glob(f"{self.home}/work/pipe/runs/*/journal.jsonl")[0], encoding="utf-8") as f:
+            pid = next(json.loads(x) for x in f if '"ev": "begin"' in x)["pid"]
+        end = time.monotonic() + 15
+        while os.path.exists(f"/proc/{pid}"):
+            self.assertLess(time.monotonic(), end, "the engine still waits for a build that nobody makes any more")
+            time.sleep(0.1)
+
+    def test_a_red_check_and_the_next_try_with_and_without_the_words(self):
+        with_, without = (self.early(self.ENDED), "checks files"), ('mkdir -p $out/samples; echo "a sample" >$out/samples/a.zip', "checks")
+        for first, second in ((with_, with_), (with_, without), (without, with_)):
+            with self.subTest(first=first[1], second=second[1]):
+                self.afresh()
+                text = self.two(f"[[ -e {self.home}/mended ]] || {{ echo it is broken; exit 1; }}")
+                lines, log = self.go(text, *first)
+                self.assertEqual([self.BOTH[0], f"FAIL  the text of check-samples (see pipe log check-samples) (see {self.home}/log)"], lines)
+                self.assertIn("  | it is broken", log)
+                open(f"{self.home}/mended", "w").close()
+                self.assertEqual(self.BOTH, self.go_on(*second)[0])
+
+    def test_a_build_that_the_steps_do_not_fit_gets_its_files_early_and_no_check(self):
+        self.go(self.two(), "", "checks")
+        r = bash(f"""{self.HERE} repo={self.repo} full=$(git -C {self.repo} rev-parse HEAD) here={self.home}/here lib={RELEASE}/lib out={self.home}/out
+                     work={self.home}/work log={self.home}/log; {self.AROUND} launcher_only=1
+                     {self.early('echo "[$early_pid]"; ls $work/early/lists')}""", KILN_PIPE_STAGES="checks files")
+        self.assertEqual((0, "[]\nexport.json\nsamples.json\n"), (r.returncode, r.stdout), r.stderr)
 
 
 if __name__ == "__main__":
