@@ -32671,7 +32671,7 @@
           "displayName": "Play Menu: Tile Size",
           "callee": "ui.frameSetSize",
           "symbol": "ui/PlaySelectMenu.TileSizeCall",
-          "notes": "Sets the size of a tile."
+          "notes": "Sets the size of the tile the game calls sessionStarterTile."
         },
         {
           "name": "joinTileSize",

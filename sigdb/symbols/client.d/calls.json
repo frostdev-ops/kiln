@@ -199,7 +199,7 @@
             "symbol": "world/PlayerSystem",
             "size": 17466
           },
-          "pattern": "48 8B CB 41 B8 C8 05 00 00 E8 ?? ?? ?? ?? 84 C0",
+          "pattern": "48 8B CB 41 B8 C8 05 00 00 E8 ?? ?? ?? ?? 84 C0 0F 85",
           "offset": 9
         }
       ]
@@ -223,7 +223,8 @@
             "symbol": "world/PlayerSystem",
             "size": 17466
           },
-          "pattern": "E8 ?? ?? ?? ?? 84 C0 0F 84 ?? ?? ?? ?? 48 8B 8D ?? ?? ?? ?? 48 85 C9 74 ?? 0F B6 85 ?? ?? ?? ?? 4C 8B 8D ?? ?? ?? ?? 4C 8B 85 ?? ?? ?? ?? 48 8B 95 ?? ?? ?? ?? 88 44 24 28 0F B7 85 ?? ?? ?? ?? 66 89 44 24 20 E8 ?? ?? ?? ?? 48 8B 8D ?? ?? ?? ?? B2 25"
+          "pattern": "B2 09 E8 ?? ?? ?? ?? 84 C0 0F 84 ?? ?? ?? ?? 48 8B 8D ?? ?? ?? ?? 48 85 C9 74 ?? 0F B6 85 ?? ?? ?? ?? 4C 8B 8D ?? ?? ?? ?? 4C 8B 85 ?? ?? ?? ?? 48 8B 95 ?? ?? ?? ?? 88 44 24 28 0F B7 85 ?? ?? ?? ?? 66 89 44 24 20 E8 ?? ?? ?? ?? 48 8B 8D ?? ?? ?? ?? B2 25",
+          "offset": 2
         }
       ]
     },
@@ -258,7 +259,8 @@
             "symbol": "players/ControlLocomotionSystem",
             "size": 9902
           },
-          "pattern": "E8 ?? ?? ?? ?? 48 8B 8D ?? ?? ?? ?? 84 C0 0F 84 ?? ?? ?? ?? 48 85 C9 74"
+          "pattern": "B2 25 E8 ?? ?? ?? ?? 48 8B 8D ?? ?? ?? ?? 84 C0 0F 84 ?? ?? ?? ?? 48 85 C9 74",
+          "offset": 2
         }
       ]
     },
@@ -433,21 +435,32 @@
     "outline/Palette0.Group1.Group3ColourCall": {
       "find": [
         {
-          "pattern": "E8 ?? ?? ?? ?? 0F 10 18 48 8D 4C 24 70 0F 28 C6 0F 28 CE F3 0F 59 C3"
+          "scope": {
+            "symbol": "outline/Palette0.Group1",
+            "size": 320
+          },
+          "pattern": "8B 53 60 E8 ?? ?? ?? ?? 0F 10 18 48 8D 4C 24 70 0F 28 C6 0F 28 CE F3 0F 59 C3",
+          "offset": 3
         }
       ]
     },
     "outline/Palette0.Group1.Group4ColourCall": {
       "find": [
         {
-          "pattern": "E8 ?? ?? ?? ?? 0F 28 C6 0F 28 CE 0F 28 D6 0F 10 18 F3 0F 59 C3"
+          "scope": {
+            "symbol": "outline/Palette0.Group1",
+            "size": 320
+          },
+          "pattern": "8B 53 64 E8 ?? ?? ?? ?? 0F 28 C6 0F 28 CE 0F 28 D6 0F 10 18 F3 0F 59 C3",
+          "offset": 3
         }
       ]
     },
     "outline/Palette1.Group1.Group1ColourCall": {
       "find": [
         {
-          "pattern": "E8 ?? ?? ?? ?? 0F 28 C6 0F 28 CE 0F 10 18 F3 0F 59 C3 F3 0F 11 85"
+          "pattern": "8B 53 58 E8 ?? ?? ?? ?? 0F 28 C6 0F 28 CE 0F 10 18 F3 0F 59 C3 F3 0F 11 85",
+          "offset": 3
         }
       ]
     },
@@ -470,7 +483,12 @@
     "outline/Palette1.Group1.Group4ColourCall": {
       "find": [
         {
-          "pattern": "E8 ?? ?? ?? ?? 0F 28 C6 48 8D 8D ?? ?? ?? ?? 0F 28 CE 0F 28 D6 48 8B D3"
+          "scope": {
+            "symbol": "outline/Palette1.Group1",
+            "size": 320
+          },
+          "pattern": "8B 53 64 E8 ?? ?? ?? ?? 0F 28 C6 48 8D 8D ?? ?? ?? ?? 0F 28 CE 0F 28 D6 48 8B D3",
+          "offset": 3
         }
       ]
     },
@@ -1269,8 +1287,8 @@
             "symbol": "ui/AirborneHints",
             "size": 2333
           },
-          "pattern": "F2 0F 10 45 A0 F2 0F 11 45 60 E8 ?? ?? ?? ?? E9",
-          "offset": 10
+          "pattern": "B1 17 F2 0F 10 55 ?? 0F 11 45 ?? 0F 10 44 24 ?? 0F 29 4D ?? 0F 10 4C 24 ?? 0F 29 45 ?? 0F 10 44 24 ?? 0F 29 4D ?? 0F 10 4D ?? 0F 29 45 ?? 0F 10 44 24 ?? 0F 29 4D ?? 0F 29 45 ?? 0F 10 45 ?? 66 0F 14 C2 0F 11 45 ?? 0F 29 45 ?? F2 0F 10 45 ?? F2 0F 11 45 ?? E8 ?? ?? ?? ?? E9",
+          "offset": 85
         }
       ]
     },
@@ -1395,8 +1413,8 @@
             "symbol": "ui/PlaySelectMenu",
             "size": 3808
           },
-          "pattern": "45 0F 14 D0 66 4C 0F 7E D2 E8 ?? ?? ?? ?? 48 8B 05",
-          "offset": 9
+          "pattern": "48 B8 8A 7D 5C 07 CA D9 BD 37 48 8D 4D ?? 48 89 44 24 ?? E8 ?? ?? ?? ?? 48 8B 4D ?? 45 0F 14 D0 66 4C 0F 7E D2 E8",
+          "offset": 37
         }
       ]
     },
@@ -1407,8 +1425,8 @@
             "symbol": "ui/PlaySelectMenu",
             "size": 3808
           },
-          "pattern": "48 8B 4D 70 66 4C 0F 7E D2 E8 ?? ?? ?? ?? 48 8B 05",
-          "offset": 9
+          "pattern": "48 B8 25 CE 44 A4 6B 0D 0A 30 48 8D 4D ?? 48 89 44 24 ?? E8 ?? ?? ?? ?? 48 8B 4D ?? 66 4C 0F 7E D2 E8",
+          "offset": 33
         }
       ]
     },
@@ -1512,7 +1530,8 @@
             "symbol": "ui/PlaySelectMenu",
             "size": 3808
           },
-          "pattern": "E8 ?? ?? ?? ?? 48 8B 4D 70 45 0F 14 D0 66 4C 0F 7E D2"
+          "pattern": "48 B8 8A 7D 5C 07 CA D9 BD 37 48 8D 4D ?? 48 89 44 24 ?? E8 ?? ?? ?? ?? 48 8B 4D ??",
+          "offset": 19
         }
       ]
     }
