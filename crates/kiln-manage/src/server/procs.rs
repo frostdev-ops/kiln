@@ -63,6 +63,11 @@ fn environ_in(pid: u32, want: &Path) -> Option<Vec<u8>> {
     parse_environ(&env, "WINEPREFIX").is_some_and(|v| canon(&os_path(v)) == want).then_some(env)
 }
 
+/// The value of `key` in the environment a process was started with.
+pub fn env_value(pid: u32, key: &str) -> Option<String> {
+    parse_environ(&fs::read(format!("/proc/{pid}/environ")).ok()?, key).map(|v| String::from_utf8_lossy(v).into_owned())
+}
+
 /// Wine's own `wineserver` processes for `prefix`, each with its value of the variable `key`.
 pub fn wineservers(prefix: &Path, key: &str) -> Vec<(u32, Option<String>)> {
     let want = canon(prefix);

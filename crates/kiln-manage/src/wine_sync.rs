@@ -72,8 +72,9 @@ pub fn fsync_check() -> Result<(), String> {
 #[cfg(target_os = "linux")]
 fn fsync_answer(errno: i32) -> Result<(), String> {
     match errno {
-        libc::ENOSYS => Err("no futex_waitv, which needs Linux 5.16 or newer".into()),
-        libc::EPERM | libc::EACCES => Err("this container's security filter refuses futex_waitv; a newer Docker allows it".into()),
+        // an old kernel, or the filter of a Docker that does not know the call yet: both answer this
+        libc::ENOSYS => Err("no futex_waitv, which needs Linux 5.16 or newer and, in a container, Docker 20.10.18 or newer".into()),
+        libc::EPERM | libc::EACCES => Err("a security filter refuses futex_waitv; Docker 20.10.18 and newer allow it".into()),
         _ => Ok(()),
     }
 }
@@ -134,9 +135,18 @@ pub fn running(pid: u32) -> Sync {
     if procs::uses_fsync(pid) {
         return Sync::Fsync;
     }
-    // why: this machine lacks them, else the server was started without
-    let why = |check: Result<(), String>| check.err().unwrap_or_else(|| "this server was started without it; a restart takes it when its Wine has it".into());
-    Sync::Neither { ntsync: why(ntsync_check(Path::new(NTSYNC_DEVICE))), fsync: why(fsync_check()) }
+    let ntsync = ntsync_check(Path::new(NTSYNC_DEVICE));
+    Sync::Neither { ntsync: why_not(ntsync, None), fsync: why_not(fsync_check(), procs::env_value(pid, FSYNC_ENV)) }
+}
+
+/// Why a running server lacks one of them: this machine has none, the server's own variable is off, else it was
+/// started without (by an older Kiln, say).
+fn why_not(check: Result<(), String>, set: Option<String>) -> String {
+    match (check, set) {
+        (Err(e), _) => e,
+        (Ok(()), Some(v)) if !fsync_on(Some(&v)) => format!("{FSYNC_ENV}={v} turns it off"),
+        (Ok(()), _) => "this server was started without it; a restart takes it when its Wine has it".into(),
+    }
 }
 
 #[cfg(all(test, target_os = "linux"))]
@@ -153,7 +163,8 @@ mod tests {
     fn a_refused_futex_waitv_is_told_from_one_that_answers() {
         assert_eq!(fsync_answer(libc::EINVAL), Ok(()));
         assert_eq!(fsync_answer(0), Ok(()));
-        assert!(fsync_answer(libc::ENOSYS).unwrap_err().contains("5.16"));
+        let no_call = fsync_answer(libc::ENOSYS).unwrap_err();
+        assert!(no_call.contains("5.16") && no_call.contains("Docker 20.10.18"), "an old Docker on a new kernel too: {no_call}");
         assert!(fsync_answer(libc::EPERM).unwrap_err().contains("security filter"));
     }
 
@@ -193,6 +204,14 @@ mod tests {
         assert_eq!(is(b"#!/bin/sh\nexec wine"), (true, true), "a script tells nothing");
         assert_eq!(known_to(&d.join("gone")), (true, true));
         fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_running_server_says_why_it_has_no_fsync() {
+        assert_eq!(why_not(Err("no call".into()), Some("0".into())), "no call");
+        assert_eq!(why_not(Ok(()), Some("0".into())), "WINEFSYNC=0 turns it off");
+        assert!(why_not(Ok(()), None).contains("a restart takes it"));
+        assert!(why_not(Ok(()), Some("1".into())).contains("a restart takes it"));
     }
 
     #[test]
