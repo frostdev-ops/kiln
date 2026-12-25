@@ -109,6 +109,17 @@ binds to the pass's `.kfc` so the next start reuses it unchanged).
 The `sf-settings-newer` lane pins `aa76c05e` (branch `kiln-settings-newer`, on `71b74c42`): a settings file another
 ShroudForge wrote never stops the mods, nor does one that cannot be written; `shroudforge_prepare_ahead` only reads it,
 without the migrations; a byte order mark in it or in a mod's JSON and Lua files is skipped (section 11c).
+The `sf-guards` lane pins `b4873832` (branch `kiln-guards`, on `aa76c05e`): the runtime's exception guards are in
+`kfc-runtime.dll` again. clang-cl puts a handler over the calls written in a `__try` and over nothing else, so a guard
+around a copy, a pointer read or an Interlocked operation was left out without a warning (Microsoft's compiler, which
+upstream builds with, covers those too). A read of memory the game had given back then stopped every ShroudForge mod
+until the next start (player report KR-RDEN: the search for the game's component registry, in the main menu). Every
+guarded body now works through calls (`modules/game-runtime/native/guarded_access.h`, `__declspec(noinline)`), and
+`kiln/build.sh` runs `kiln/check-guards.py`, which stops the build when a listed guarded function has no handler in the
+built DLL or a `__try` touches memory itself. `/EHa` was not taken: with clang-cl it makes `catch (...)` take memory
+faults in some functions and not in others. `kiln/native/tests/guard_test.cpp` (built as `kfc-runtime-test-guards`, run
+under Wine) drives the copies, output pointers, scene locks, game calls and the registry search over memory that is not
+there; not yet seen in a real game.
 
 ## 1. How ShroudForge loads (source facts)
 
