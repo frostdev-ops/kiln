@@ -742,11 +742,18 @@ public sealed class RidersLabTestMod : Mod
         // the ground) would look felled
         async Task<(EntityId Node, WorldPosition At)> Node(string template, WorldPosition? where = null)
         {
-            var at = where ?? await Spot();
-            var node = await Put(template, at);
-            await Steps(50);
-            if (!await Until(() => Harvesting.TargetOf(node).Ok, 100) || !World.Exists(node))
-                throw new InvalidOperationException($"{template} did not stay as a harvest target at {F(at.X)} {F(at.Y)} {F(at.Z)}: {Harvesting.TargetOf(node).Reason}");
+            WorldPosition at;
+            EntityId node;
+            for (var tries = 1; ; tries++)
+            {
+                at = where ?? await Spot();
+                node = await Put(template, at);
+                await Steps(50);
+                if (await Until(() => Harvesting.TargetOf(node).Ok, 100) && World.Exists(node)) break;
+                var why = $"{template} did not stay as a harvest target at {F(at.X)} {F(at.Y)} {F(at.Z)}: {Harvesting.TargetOf(node).Reason}";
+                if (tries == 3 || where is not null) throw new InvalidOperationException(why);
+                Say("INFO", why + "; the next place");
+            }
             return (node, at);
         }
 
@@ -1301,9 +1308,7 @@ public sealed class RidersLabTestMod : Mod
     private async Task Attacks()
     {
         const int chosen = 7;
-        var home = Pos(_bot);
         var foes = new List<EntityId>();
-        foreach (var away in new[] { 2.5, 3.5 }) foes.Add(await Put(Fighter, await Beside(home, away), 270));
         var seen = new Seen();
         var how = "watch";
         bool Ours(EntityId target, EntityId attacker) => target == _bot && attacker != _bot && !attacker.IsNone;
@@ -1321,6 +1326,12 @@ public sealed class RidersLabTestMod : Mod
         static ulong[] Counts() => Combat.Status is { } s ? [s.HitsSeen, s.HitsHeld, s.HitsReleased, s.HitsCanceled, s.RepeatHits] : [0, 0, 0, 0, 0];
         async Task<Seen> Phase(string name, int seconds)
         {
+            // two fresh attackers for each phase: after a phase or two the same ones can stand by and not swing
+            foreach (var foe in foes)
+                if (World.Exists(foe)) Spawn.Destroy(foe);
+            foes.Clear();
+            foreach (var away in new[] { 2.5, 3.5 }) foes.Add(await Put(Fighter, await Beside(Pos(_bot), away), 270));
+            await Steps(30);
             await Clearing(Pos(_bot));  // only the lab's two strike, as far as the world lets it
             await Steps(5);  // a blow already on its way lands before the count starts
             how = name;
