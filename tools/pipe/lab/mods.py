@@ -1,5 +1,9 @@
 # SPDX-License-Identifier: MIT
-"""Lab mods as parts: each one built once for the sources it was made from, all that a run names in one build."""
+"""Lab mods as parts: each one built once for the sources it was made from, all that a run names in one build.
+
+A part holds the mod's own files and none of Kiln's: the server has those. What Kiln's projects compile to stays in the store, in
+<store>/part/.build/<hash of their sources>/, so the next mod against the same Kiln compiles only itself.
+"""
 import hashlib
 import json
 import os
@@ -8,20 +12,26 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
 
-from .parts import NAME, canonical
+from .parts import NAME, _remove, canonical
 from .play import Broken, Machine
 from .scenario import _short
 
 BUILD_S = 900
-SHARED = ("managed/", "Directory.", "NuGet.config", "nuget.config", "global.json", "VERSION")  # what every mod is built against
+# What every mod is built against: Kiln's projects and what they read elsewhere in the repository. test_mods.py finds what is missing here.
+SHARED = ("managed/", "mods/Directory.", "VERSION", "agent/skills/kiln-modding/references/versions.md", "sigdb/programs/", "sigdb/typealias/",
+          "sigdb/types/", "tools/typegen/", "runtime/locales/en.json", "launcher/src/editor/data/skills.json", "launcher/src/data/vendor-components.json",
+          "launcher/src/assets/mod-icons/default-", "launcher/src-tauri/icons/128x128.png")
 NOT_SHARED = ("managed/tests/",)
+LAYOUT = 1        # one more when a part made of the same sources comes out in another way
+KEEP_BUILDS = 2   # of how many states of Kiln's sources the compiled projects stay (a few hundred MB each)
 
 
 class Mods:
     def __init__(self, repo, parts, files, say=lambda text: None):
         """files: path -> (mode, git blob) of the repository as it lies there, new and changed files too (keys.Tree)."""
-        self.repo, self.parts, self.files, self.say = Path(repo), parts, files, say
+        self.repo, self.parts, self.files, self.say, self._shared = Path(repo), parts, files, say, None
 
     def key(self, folder):
         """The hash of all that decides how the mod comes out."""
@@ -32,8 +42,14 @@ class Mods:
         else:  # a private mod beside the repository
             own = [[p.relative_to(folder).as_posix(), hashlib.sha256(p.read_bytes()).hexdigest()] for p in folder.rglob("*")
                    if p.is_file() and not {"bin", "obj"} & set(p.relative_to(folder).parts)]
-        shared = [[p, *f] for p, f in self.files.items() if p.startswith(SHARED) and not p.startswith(NOT_SHARED)] if list(folder.glob("*.csproj")) else []
-        return hashlib.sha256(canonical([sorted(own), sorted(shared)])).hexdigest()[:24]
+        return hashlib.sha256(canonical([LAYOUT, sorted(own), self.shared() if list(folder.glob("*.csproj")) else None])).hexdigest()[:24]
+
+    def shared(self):
+        """The hash of what every mod is compiled against."""
+        if self._shared is None:
+            found = [[p, *f] for p, f in self.files.items() if p.startswith(SHARED) and not p.startswith(NOT_SHARED)]
+            self._shared = hashlib.sha256(canonical(sorted(found))).hexdigest()[:24]
+        return self._shared
 
     def get(self, wanted):
         """{mod id: its Part}. wanted: {mod id: its folder}. What is missing is built, all in one go."""
@@ -52,47 +68,87 @@ class Mods:
         out = {}
         with tempfile.TemporaryDirectory(prefix="lab-mods-", dir=self._room()) as tmp:
             projects = {m: p for m, f in missing.items() if (p := next(iter(sorted(f.glob("*.csproj"))), None))}
-            if projects:
-                self.build(projects, Path(tmp))
+            made = self.build(projects, Path(tmp)) if projects else None
             for m, folder in missing.items():
                 to = Path(tmp) / "out" / m
                 if m in projects:
-                    made = Path(tmp) / "artifacts/bin" / projects[m].stem / "release"
-                    if not made.is_dir():
-                        raise Broken(f"the build of {m} left nothing in {made.relative_to(tmp)}")
-                    shutil.copytree(made, to, ignore=shutil.ignore_patterns("*.pdb", "*.deps.json"))
+                    self.own_files(made, projects[m].stem, to)
                 else:
                     shutil.copytree(folder, to)
                 shutil.copyfile(folder / "kiln.mod.json", to / "kiln.mod.json")
                 out[m] = self.parts.add("labmods", names[m], to, facts=dict(id=m), take=True)
         return out
 
+    @staticmethod
+    def own_files(made, project, to):
+        """What the build of a mod left, without the copies of other projects' assemblies that .NET puts beside it."""
+        if not (made / "bin" / project / "release").is_dir():
+            raise Broken(f"the build of {project}.csproj left nothing in bin/{project}/release")
+        others = {f.stem for p in (made / "obj").iterdir() if p.name != project for f in p.glob("*/*.dll")}  # obj: what it compiled itself
+
+        def not_its_own(folder, names):
+            return [n for n in names if n.endswith((".pdb", ".deps.json")) or n.endswith((".dll", ".xml")) and n[:-4] in others]
+        shutil.copytree(made / "bin" / project / "release", to, ignore=not_its_own)
+
     def _room(self):
         room = self.parts.root / ".tmp"
         room.mkdir(parents=True, exist_ok=True)
         return room
 
+    def kept(self):
+        """The folder with what Kiln's projects compiled to the last time. Its name is the hash of their sources, so what lies there is right
+        whatever the clock says: all files get one new time, and MSBuild has only the mods left to do."""
+        home = self.parts.root / ".build"
+        here = home / self.shared()
+        here.mkdir(parents=True, exist_ok=True)
+        os.utime(here)
+        for old in sorted((p for p in home.iterdir() if p.is_dir()), key=lambda p: p.stat().st_mtime, reverse=True)[KEEP_BUILDS:]:
+            _remove(old)
+        if (here / "half-done").exists():  # the last build was killed: nobody knows which files are whole
+            _remove(here)
+            here.mkdir()
+        now = time.time_ns()
+        for folder, _, files in os.walk(here / "artifacts"):
+            for f in files:
+                os.utime(os.path.join(folder, f), ns=(now, now))
+        return here
+
     def build(self, projects, tmp):
-        """One build of all of them: the projects they share are compiled once."""
+        """One build of all of them: the projects they share are compiled once. The folder with bin/<project>/ and obj/<project>/."""
         dotnet = shutil.which("dotnet")
         if not dotnet:
             raise Machine(f"there is no dotnet on this machine, and {len(projects)} lab mods are not built yet: {', '.join(projects)}")
         clash = {p.stem for p in projects.values() if sum(q.stem == p.stem for q in projects.values()) > 1}
         if clash:
             raise Broken(f"two lab mods have a project called {clash.pop()}.csproj: their projects need names of their own")
+        here = self.kept()
+        for p in projects.values():
+            for of in ("bin", "obj"):
+                if (here / "artifacts" / of / p.stem).exists():
+                    _remove(here / "artifacts" / of / p.stem)
         solution = tmp / "labs.slnx"
         solution.write_text("<Solution>\n" + "".join(f'  <Project Path="{p}" />\n' for p in projects.values()) + "</Solution>\n", encoding="utf-8")
         cores = int(float(os.environ.get("PIPE_CORES") or min(8, os.cpu_count() or 1)))
-        cmd = [dotnet, "build", str(solution), "-c", "Release", f"-m:{cores}", "-nodeReuse:false", "-p:UseSharedCompilation=false", "--artifacts-path",
-               str(tmp / "artifacts"), "-v", "q", "-nologo"]
+        cmd = [dotnet, "build", str(solution), "-c", "Release", f"-m:{cores}", "-nodeReuse:false", "-p:UseSharedCompilation=false", "-p:NuGetAudit=false",
+               "-p:IncludeSourceRevisionInInformationalVersion=false",
+               "-p:ShouldUnsetParentConfigurationAndPlatform=false",  # else a solution builds the projects that only its projects name in Debug
+               "--artifacts-path", str(here / "artifacts"), "-v", "q", "-nologo"]
+        env = {**os.environ, "DOTNET_CLI_TELEMETRY_OPTOUT": "1", "DOTNET_NOLOGO": "1", "DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE": "1",
+               "MSBUILDTERMINALLOGGER": "off", "SOURCE_DATE_EPOCH": "1", "KILN_GIT": "none"}  # no commit in Kiln.Api: it would be compiled for each one
         self.say(f"builds {len(projects)} lab mods: {', '.join(projects)}")
+        (here / "half-done").touch()
         try:
             r = subprocess.run(cmd, cwd=self.repo, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace",
-                               timeout=BUILD_S, env={**os.environ, "DOTNET_CLI_TELEMETRY_OPTOUT": "1", "MSBUILDTERMINALLOGGER": "off"})
+                               timeout=BUILD_S, env=env)
         except subprocess.TimeoutExpired:
             raise Machine(f"the build of the lab mods took longer than {BUILD_S} s") from None
+        found = self.errors(r.stdout)
+        if r.returncode and not found:  # not the compiler's word on a mod: begin the next one from nothing
+            raise BuildFailed(found, r.stdout)
+        (here / "half-done").unlink()
         if r.returncode:
-            raise BuildFailed(self.errors(r.stdout), r.stdout)
+            raise BuildFailed(found, r.stdout)
+        return here / "artifacts"
 
     def errors(self, text):
         """[(file, line, message)] of the compiler's errors, each once."""
