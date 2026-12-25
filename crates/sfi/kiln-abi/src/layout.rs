@@ -11955,11 +11955,12 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_world_budget::KilnProgramBudgetReply, access) == 24);
     assert!(core::mem::offset_of!(crate::services::kiln_world_budget::KilnProgramBudgetReply, kiln_slots) == 56);
     assert!(core::mem::offset_of!(crate::services::kiln_world_budget::KilnProgramBudgetReply, engine_slots) == 104);
-    assert!(core::mem::size_of::<crate::services::kiln_world_budget::KilnWorldBudgetApi>() == 24);
+    assert!(core::mem::size_of::<crate::services::kiln_world_budget::KilnWorldBudgetApi>() == 32);
     assert!(core::mem::align_of::<crate::services::kiln_world_budget::KilnWorldBudgetApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_world_budget::KilnWorldBudgetApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_world_budget::KilnWorldBudgetApi, program_budget) == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_world_budget::KilnWorldBudgetApi, program_reservation) == 16);
+    assert!(core::mem::offset_of!(crate::services::kiln_world_budget::KilnWorldBudgetApi, program_refusal) == 24);
     assert!(core::mem::size_of::<crate::services::kiln_worldtables::KilnWtMaterial>() == 104);
     assert!(core::mem::align_of::<crate::services::kiln_worldtables::KilnWtMaterial>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_worldtables::KilnWtMaterial, size) == 0);

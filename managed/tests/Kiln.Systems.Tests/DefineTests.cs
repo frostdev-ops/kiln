@@ -182,6 +182,24 @@ public sealed unsafe class DefineTests
     }
 
     [Fact]
+    public void A_key_kiln_world_refused_says_the_refusal_not_to_rebuild()
+    {
+        using var w = World();
+        var mod = NewMod("define-r");
+        const string why = "events_in: unknown event 'StopGuardingEvent'";
+        w.Refuse("define-r", BarrelsKey, why);
+        ProgramRegistration Define() => InMod(mod, () => Systems.Define(BarrelsKey, new ProgramOptions { HostOnly = true }, (ref Barrels b) => { }));
+        var r = Define();  // not reserved at boot: refused there
+        Assert.False(r.Ok);
+        Assert.Equal($"{BarrelsKey}: kiln.world refused it: {why}", r.Reason);
+        Reserve(w, "define-r", BarrelsKey);  // reserved, and the server world refused it: the bind is unavailable
+        w.BindResult = SystemsNative.Unavailable;
+        r = Define();
+        Assert.False(r.Ok);
+        Assert.Equal($"{BarrelsKey}: kiln.world refused it: {why}", r.Reason);
+    }
+
+    [Fact]
     public void A_reservation_whose_lists_are_not_the_query_s_throws_and_is_unbound_again()
     {
         using var w = World();

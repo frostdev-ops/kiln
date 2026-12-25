@@ -9,7 +9,7 @@
 // pushed into the ground. In the step of a ridden creature an empty second id becomes a rider's, and riders' hits are
 // dropped from the answer of the sweep's shape search: all of them while it flies (actor state flag 39), on the ground
 // and in a jump only those on a low seat, less than 0.1 m above the top of the shape this very step moves. A body whose
-// size a mod changed is judged by its changed shape.
+// size a mod changed is judged by its changed shape, one in soft ground by its lifted shape.
 //
 // Host test: tests/rider_mount_contact_test.cpp.
 #pragma once
@@ -33,6 +33,9 @@ struct Config {
     // MovementColliderConfig's height and maxStepHeightVoxels. Without them no seat counts as low: on the ground a mount
     // then collides with its riders as in 33.x.
     int64_t shape_height = -1, shape_step = -1;
+    // How deep the mount stands in soft ground (since 0.2.0-dev.33.34): from the step's slots to its ServerSubmerge,
+    // and from that to submergeDepth. Without both the ground counts as firm.
+    int64_t submerge_slot = -1, submerge_depth = -1;
 };
 
 // Server tick thread, before the step's jobs, when somebody sits. The first call hooks the places of the push and of the

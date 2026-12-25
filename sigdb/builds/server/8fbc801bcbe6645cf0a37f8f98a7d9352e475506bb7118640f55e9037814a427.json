@@ -44,8 +44,8 @@
     }
   },
   "declared": {
-    "symbols": 1401,
-    "constants": 1496,
+    "symbols": 1402,
+    "constants": 1497,
     "features": 340
   },
   "features": {
@@ -2725,6 +2725,7 @@
     "world/registry.singletons.keys": "0x7459f8",
     "world/registry.singletons.values": "0x745a10",
     "world/registry.templates": "0x30",
+    "world/resolve.submerge": "0x48",
     "world/riderContact.found": "0x20",
     "world/riderContact.hits": "0x1c48",
     "world/scene_cell.size": "0x100",
@@ -6932,6 +6933,7 @@
         "@world/ProgramRunner.slice": "static",
         "@world/RegisterProgram.fields": "static",
         "@world/ResolveAccess.maps": "static",
+        "@world/ResolveActorCollider.submerge": "static",
         "@world/ResolveEvents.map": "static",
         "@world/ResolveSingletons.map": "static",
         "@world/WriteMark.bits": "static",
@@ -7013,6 +7015,7 @@
         "world/registry.singletons.keys": "static",
         "world/registry.singletons.values": "static",
         "world/registry.templates": "static",
+        "world/resolve.submerge": "static",
         "world/riderContact.found": "static",
         "world/riderContact.hits": "static",
         "world/singletons.count": "static",
