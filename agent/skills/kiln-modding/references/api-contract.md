@@ -102,7 +102,8 @@ public sealed class MyMod : Mod
 - `Mod.OnBoot(BootContext)` (dev.28+, with `"boot"` in the manifest) runs before the game is entered: [boot.md](boot.md).
 - `Game`: `KilnVersion`, `IsTickThread`, `HasFeature(name)`, `AssertTickThread()`. dev.26+: `HasFeature` is
   `Capabilities.Is`.
-- The dedicated server steps about 24.5 times a second (~41 ms). 1470 steps ≈ 1 minute.
+- A world steps up to 60 times a second (~17 ms), less on a slow machine; an empty dedicated server about 24.5 times
+  (~41 ms). A number of steps is not a time.
 
 ## Lifecycle events (Kiln.Api; tick thread; not cancelable)
 `ModsLoadedEvent` (once, after the last `OnLoad`), `ServerStartingEvent`, `ServerStartedEvent` (`Step`, `Source`:
