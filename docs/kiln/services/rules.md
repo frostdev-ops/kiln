@@ -94,6 +94,7 @@ Every member is optional (null: no opinion).
 | `FallSpeed` | multiplier | how fast the character falls outside a glide: the falling gravity and the top falling speed both scaled (0.5 floats down at half speed, 0 does not fall, at most 10); a jump still rises as before. Only for a player whose game confirmed the hook (see "No glider, fall speed"). Since 0.2.0-dev.32.12 | server + client |
 | `AirJumps` | whole number | how many jumps the character may take in one time in the air, also out of a fall; no skill needed; 0 = none; 250 or more never runs out. Only for a player whose game confirmed the hook (see "Jumps in the air"). Since 1.0 | server + client |
 | `UpdraftsPerFlight` | whole number | how many updrafts the glider gives in one flight; 1 = the game's own, 0 = none. Only for a player whose game confirmed the hook (see "Updrafts per flight"). Since 1.0 | server + client |
+| `NoLandingRoll` | switch | the character does not roll on its own when a glide ends on the ground; the landing is the game's. Only for a player whose game confirmed the hook (see "No landing roll"). Since 1.0 | server + client |
 | `AirJumpSpeed` | m/s | the least upward speed a jump in the air leaves a falling character with (null or 0: the game's). Since 1.0 | server + client |
 | `Water` | `WaterRule` | the player's water containers refilled: `WaterRule.KeepFull(items)`, `WaterRule.Rate(chargesPerSecond, items)`; no items = every container | server |
 | `CharacterFlight` | `Off`, `Unlimited`, `BuildingArea` | the character itself flies (see "Character flight"); only when the server's rules.json allows it | server + client |
@@ -1047,6 +1048,27 @@ lifts.Dispose();
 The server's world and the player's own prediction both run the rule, so a player gets it only once their game confirmed
 its hook; until then, and for a player without Kiln, they have the game's one updraft, on the server too. A server without
 the places denies the rule (`EffectiveRules.Denied`: `updraftsUnavailable`), and `Rules.Status().Updrafts` is false. The
+two hooks are in only while some rule set carries the rule. Not yet seen in a running game.
+
+## No landing roll
+Since 1.0 (`native/services/rules/roll.cpp`; docs/re/rules.md 7.6). A `PlayerRules` member, also the `kiln:playerRules`
+field `noLandingRoll`:
+
+```csharp
+// this player lands on their feet after a glide, without the game's roll
+RuleSet stand = Rules.Apply(player.Entity.Id, new PlayerRules { NoLandingRoll = true });
+
+// when the mod's effect ends
+stand.Dispose();
+```
+
+When a glide ends on the ground, the game can start a roll of its own, from either of two places in the player's action
+step. With the rule neither starts it; the landing itself, and what it costs, are the game's. A roll the player does
+with the dodge button is not this one and stays. Combined as a switch: an explicit false from any rule set wins.
+
+The roll is started in the player's own game too, so the rule applies to a player only once their game confirmed its
+hooks; until then, and for a player without Kiln, the game rolls as usual, on the server too. A server without the places
+denies the rule (`EffectiveRules.Denied`: `noLandingRollUnavailable`), and `Rules.Status().NoLandingRoll` is false. The
 two hooks are in only while some rule set carries the rule. Not yet seen in a running game.
 
 ## Tool tuning

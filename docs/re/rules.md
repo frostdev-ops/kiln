@@ -556,6 +556,21 @@ actor's action and empties the pushes of `keen::ecs::Impulse.impulses` whose `ke
 (1<<37) and which go straight up, the ones Air Time drops to cut an updraft short. The method is Air Time's (Greeneye0,
 MIT). Not seen at runtime.
 
+### 7.6 The landing roll: `rules/LandingRoll` and `rules/LandingRollOther` **[dis]**
+Since 1.0 (sigdb/symbols/server.d/rules-roll.json). The player's action step has two branches that start the same
+sequence, `0xd977c78b`, with trigger 24 (ExternalAbortAndOverride) when a glide ends on the ground. Each is
+`mov r9d, 0xd977c78b` / `mov word [rsp+0x20], 0x18` / `call abilities/TriggerSequence`, the answer 24 bytes at rcx.
+Kiln's mid hook is on the 7-byte store: for a player with `NoLandingRoll` it zeroes the answer, sets rax = rcx and
+continues 12 bytes on, past the call. ProgramContext is in r13.
+
+| Site | client 27410447 | server 27410843 |
+|---|---|---|
+| `rules/LandingRoll` | `0x2e4da6` | `0xcf746` |
+| `rules/LandingRollOther` | `0x2e5b09` | `0xd04a9` |
+
+The two calls are Air Time's (Greeneye0, MIT), which replaces them; Kiln steps over them so that other chains on the
+same call keep their place. Not seen at runtime.
+
 ## 8. The character's collision step (NoClip) **[refl] [dis] [cap]**
 
 How a character moves in one step, as the program catalog and the disassembly of both exes show it (the per-entity
