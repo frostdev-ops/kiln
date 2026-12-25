@@ -181,6 +181,7 @@ void KILN_CALL on_pre(const KilnTickInfo* t, void*) {
     if (g_spawn && g_spawn->world_state && g_spawn->world_state() == KILN_SPAWN_WORLD_RUNNING) catalog_check_engine();
     motion_pre();
     layers_pre();
+    top_speed_pre();
     arsenal_pre();
     rules_pre_work();
     ai_pre();
@@ -200,6 +201,7 @@ void KILN_CALL on_ready(void*) {
     const void* world_svc = g_api->service(kstr(KILN_WORLD_SERVICE), 1);
     program_register(world_svc);
     hit_shapes_init(world_svc);
+    top_speed_init(static_cast<const KilnWorldApi*>(world_svc));
     brains_init(g_api);
     anim_state_init(g_api);
     anim_screen_init(g_api);

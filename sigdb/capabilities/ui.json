@@ -2,6 +2,65 @@
   "format": 1,
   "area": "ui",
   "capabilities": {
+    "ui.activity_game": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.ui",
+      "class": 2,
+      "inputs": {
+        "constants": [
+          "clientitems/app.client_host",
+          "clientitems/host.client"
+        ],
+        "literals": [
+          "native/services/ui/activity.cpp:91 the game's text field flag is a byte, 0 or 1",
+          "native/services/ui/activity.cpp:93 the tabbed menu's tab is a byte below 16, 1 is the map",
+          "native/services/ui/activity.cpp:100 the client's area-ready mark is a byte, 0 or 1"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "clientitems/UiCommandLoop",
+          "mode": "observe",
+          "at": "native/services/ui/activity.cpp:144"
+        }
+      ],
+      "api": [
+        "Client.Activity"
+      ],
+      "evidence": [
+        "native/services/ui/activity.cpp:144",
+        "native/services/ui/activity.cpp:100"
+      ],
+      "confidence": "checked",
+      "note": "Reads only, once a mod asks: the text field flag and menu tab of the UI root, the game client's area-ready latch. Not tried in a running game yet."
+    },
+    "kiln.ui.activity": {
+      "kind": "service",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.ui",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "ui.activity_game",
+          "kiln.playerstate"
+        ]
+      },
+      "api": [
+        "Client.Activity"
+      ],
+      "evidence": [
+        "native/core/abi/services/kiln_ui_activity.h:1",
+        "native/services/ui/activity.cpp:157"
+      ],
+      "confidence": "checked",
+      "note": "What the player of this client is doing, as one answer. Registered on both sides; a dedicated server's table answers unavailable."
+    },
     "chat.ui.click": {
       "kind": "sigdb-feature",
       "sides": [
@@ -418,7 +477,7 @@
       },
       "evidence": [
         "native/services/ui/ui.cpp:1054",
-        "native/services/ui/ui.cpp:1170-1172",
+        "native/services/ui/ui.cpp:1172-1174",
         "native/services/ui/owner_retire.cpp:36-41",
         "native/services/ui/hud_panels.h:31-38",
         "native/core/src/api.cpp:441-444",
@@ -442,7 +501,7 @@
       },
       "evidence": [
         "native/services/ui/ui.cpp:788-795",
-        "native/services/ui/ui.cpp:1166",
+        "native/services/ui/ui.cpp:1168",
         "managed/Kiln.Host/GameplayBuildDemand.cs:63-69"
       ],
       "confidence": "checked",
@@ -805,7 +864,7 @@
       },
       "evidence": [
         "native/core/abi/services/kiln_ui_hudpanels.h:51-65",
-        "native/services/ui/ui.cpp:1171-1173",
+        "native/services/ui/ui.cpp:1173-1175",
         "native/services/ui/hud_panels.h:62-69",
         "managed/services/Kiln.Ui/UiHudNativePanels.cs:176-188",
         "native/services/ui/game.cpp:965-971"

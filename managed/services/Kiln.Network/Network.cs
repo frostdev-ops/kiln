@@ -217,10 +217,19 @@ public sealed class NetContext
     /// <see cref="NetDirection.ToClient"/> when it is handled on a client.</summary>
     public NetDirection Direction { get; }
 
-    /// <summary>The sending player's entity (server side).</summary>
-    public EntityId Player => Sender.Player;
+    /// <summary>The sending player's entity (server side; on a client only for a message that came over hidden lines,
+    /// <see cref="OverHiddenLines"/>, where it is <see cref="EntityId.None"/> when this game does not know it).</summary>
+    public EntityId Player => HiddenSender ?? Sender.Player;
 
-    /// <summary>Sends <paramref name="message"/> back to the sender on the same channel.</summary>
+    /// <summary>True when the message came over hidden chat lines (<see cref="NetChannel.UseHiddenLines"/>): another
+    /// player's game sent it, not the server, and any program on their PC could have. Trust it as little as anything a
+    /// stranger sends. Since 1.0.</summary>
+    public bool OverHiddenLines => HiddenSender is not null;
+
+    internal EntityId? HiddenSender { get; init; }
+
+    /// <summary>Sends <paramref name="message"/> back to the sender on the same channel. A reply to a message that came over
+    /// hidden lines (<see cref="OverHiddenLines"/>) goes to every player.</summary>
     public bool Reply<T>(T message) where T : notnull => Channel.SendTo(Sender, message);
 }
 
@@ -441,9 +450,48 @@ public sealed class NetChannel : IDisposable
         return this;
     }
 
+    // ---- without the mod on the server ----
+
+    private volatile bool _hiddenLines;
+
+    /// <summary>Asks that this channel reaches the other players' games when the server cannot carry it: a server without
+    /// Kiln, or one without this channel. Then <see cref="SendToServer{T}"/> sends to every other player who has the mod,
+    /// over hidden chat lines (<c>HiddenLines</c> in Kiln.Chat), and their handlers for messages to a client run
+    /// (<see cref="NetDirection.ToClient"/> or <see cref="NetDirection.Both"/>), with <see cref="NetContext.OverHiddenLines"/>
+    /// true. No handler written for the server runs anywhere. A <see cref="NetContext.Reply{T}"/> to such a message goes to
+    /// every player. On a server that has the channel nothing changes.
+    /// <para>Hidden is not secret: every player's game gets these lines and any program on those PCs can read them or send
+    /// their own. Send nothing private. A message and its header must fit 4096 bytes, and a game sends only a few lines a
+    /// second, so keep such messages small and rare.</para>
+    /// <para>Client side; harmless on a server. Since 1.0.</para></summary>
+    /// <returns>This channel.</returns>
+    /// <example><code>
+    /// var ch = Network.Channel("mymod:pings", "1", required: false).UseHiddenLines()
+    ///     .Register&lt;Ping&gt;((ping, ctx) => ShowPing(ping, ctx.Player), NetDirection.Both);
+    /// ch.SendToServer(new Ping());  // to the server, or to the other players when it has no such mod
+    /// </code></example>
+    public NetChannel UseHiddenLines()
+    {
+        _hiddenLines = true;
+        NetHiddenFallback.Ask();
+        return this;
+    }
+
+    /// <summary>Whether <see cref="UseHiddenLines"/> was called on this channel. Any thread. Since 1.0.</summary>
+    [AnyThread]
+    public bool UsesHiddenLines => _hiddenLines;
+
+    /// <summary>Client side: <see cref="SendToServer{T}"/> goes over hidden lines to the other players now, because the
+    /// server cannot carry this channel. False on a server that has it, during the handshake, and out of a game. Whether the
+    /// lines leave also depends on <c>HiddenLines.Status</c>. Any thread. Since 1.0.</summary>
+    [ClientOnly]
+    [AnyThread]
+    public bool SendsOverHiddenLines => NetHiddenFallback.Applies(this, NetEngine.ServerLink);
+
     // ---- sending ----
 
-    /// <summary>Client side: sends to the server. False when not connected to a Kiln server that has this channel.</summary>
+    /// <summary>Client side: sends to the server. False when not connected to a Kiln server that has this channel (with
+    /// <see cref="UseHiddenLines"/> it then goes to the other players, and false means it could not).</summary>
     [ClientOnly]
     [AnyThread]
     public bool SendToServer<T>(T message) where T : notnull => NetEngine.SendToServer(this, Encode(message));

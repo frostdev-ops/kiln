@@ -93,7 +93,8 @@ public static unsafe partial class CreatureControl
     public static FlightState StartFlight(ControlLeaseSnapshot authority, FlightProfile profile)
         => StartFlightCore(authority, profile, null);
 
-    /// <summary>Starts scripted hover with the body's spawned run speed and the declared acceleration multiplier.</summary>
+    /// <summary>Starts scripted hover with the creature's own run speed (its template's, whatever a top speed or speed factor
+    /// made of the body's) and the declared acceleration multiplier.</summary>
     /// <remarks>Limits are sampled at each start from the ground. The multiplier scales the template acceleration. The horizontal speed and acceleration are capped
     /// at 60. Vertical speed is capped at 4 m/s and the clearance ceiling is 24 m. A late call (code of the mod after it unloaded: from a thread, a timer or an await)
     /// asks nothing and answers <see cref="FlightResult.NoAuthority"/> (since 1.0).</remarks>
@@ -121,7 +122,7 @@ public static unsafe partial class CreatureControl
         return StartFlightCore(authority, profile, momentum);
     }
 
-    /// <summary>Starts scripted momentum flight using the body's spawned speed and the declared momentum profile.</summary>
+    /// <summary>Starts scripted momentum flight with the creature's own run speed (as <see cref="StartFlight(ControlLeaseSnapshot)"/>) and the declared momentum profile.</summary>
     /// <remarks>Each start from the ground samples acceleration, deceleration and turn rate together.
     /// Subsequent pack edits apply to the next one. A late call (code of the mod after it unloaded: from a thread, a timer or an await)
     /// asks nothing and answers <see cref="FlightResult.NoAuthority"/> (since 1.0).</remarks>
@@ -348,8 +349,12 @@ public static unsafe partial class CreatureControl
             request.Place = new() { X = place.X, Y = place.Y, Z = place.Z };
             request.MaxSpeed = velocity.MaxMetresPerSecond ?? 0;
         }
+        if (velocity.StayOnGround) request.Flags |= CreatureControlNative.VelocityOnGround;
         var result = (uint)FlightResult.NotReady;  // an unwritten result is not a yes
-        Check(table->DriveVelocity(OwnerOf(mod), &request, &result), "CreatureControl.DriveFlightVelocity");
+        var rc = table->DriveVelocity(OwnerOf(mod), &request, &result);
+        // Everything else of the order was checked above: a service from before 1.0 refuses the flag alone.
+        if (rc == CreatureControlNative.InvalidArgument && velocity.StayOnGround) return FlightResult.Unavailable;
+        Check(rc, "CreatureControl.DriveFlightVelocity");
         return (FlightResult)result;
     }
 
@@ -700,6 +705,7 @@ public static unsafe partial class CreatureControl
             SecondsAhead = ahead ? r.AheadSeconds : 0,
             Place = placed ? new WorldPosition(r.Place.X, r.Place.Y, r.Place.Z) : null,
             MaxMetresPerSecond = placed && r.MaxSpeed > 0 ? r.MaxSpeed : null,
+            Walk = r.Walk <= (uint)FlightWalk.Unknown ? (FlightWalk)r.Walk : FlightWalk.Unknown,
         };
     }
 

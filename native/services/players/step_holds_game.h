@@ -16,7 +16,8 @@ Holds& holds();
 bool arm(uint64_t a, uint64_t b, uint32_t field, const Range& range);
 // tick thread, every server Pre: who is in game and alive now, and the program layout of a new world
 void publish();
-// tick thread: a field that only the step holds, as the entity has it now (velocity, countdown, pending fall damage)
+// tick thread: a field that only the step holds, as the entity has it now (velocity, countdown, pending fall damage, root
+// motion scale)
 KilnResult read(KilnEntity e, uint32_t field, double* out);
 
 }  // namespace kiln::stepholds::game

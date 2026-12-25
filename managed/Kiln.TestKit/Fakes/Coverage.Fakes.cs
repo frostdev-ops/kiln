@@ -53,7 +53,8 @@ public static partial class Coverage
             "(FakePlayer.Say) reaches Chat.Received, ChatMessageEvent and chat commands at the start of the next step, and one nobody " +
             "consumed is shown to every player; Tell, Broadcast, Say and command replies are shown at once from the step the server " +
             "started, per player (FakePlayer.Chat, KilnHarness.Chat). Offline: the game's inbox (Chat.Diagnostics.LastLine), " +
-            "enableTextChat, the account hash and connection state of a chat player",
+            "enableTextChat, the account hash and connection state of a chat player, hidden lines (HiddenLines.Send answers false, " +
+            "On and OnServer throw)",
             ChatAbi.Service, ChatFake.SendFeature, ChatFake.ReceiveFeature, ChatFake.PlayersFeature);
         Row("Items", CoverageKind.RecordingFake,
             "Kiln.Items' own code on the kit's kiln.items (the v1 table, v8's gear functions and v9's container renames): the items are the ones the test adds " +

@@ -452,7 +452,7 @@ typedef struct KilnQueryRayUsage { /* 64 bytes */
 } KilnQueryRayUsage;
 
 typedef struct KilnQueriesApi {
-    KilnServiceHeader header; /* { sizeof(KilnQueriesApi) = 224 (216 before 1.0, 200 before 0.2.0-dev.33.7, 192 before 0.2.0-dev.33.3, 176 before dev.33, 160 before kiln#142 G2, 104 before 0.2.47, 80 before
+    KilnServiceHeader header; /* { sizeof(KilnQueriesApi) = 240 (216 before 1.0, 200 before 0.2.0-dev.33.7, 192 before 0.2.0-dev.33.3, 176 before dev.33, 160 before kiln#142 G2, 104 before 0.2.47, 80 before
                                  0.2.0-dev.32.17, 72 before 0.2.0-dev.32.14, 56 before 0.2.0-dev.32), KILN_QUERIES_VERSION } */
     KilnResult(KILN_CALL* ray_voxels)(const KilnQueryRayRequest* request, KilnQueryRayResult* out);
     KilnResult(KILN_CALL* entities)(const KilnQueryEntityRequest* request, KilnEntity* out, uint32_t capacity,
@@ -614,6 +614,14 @@ typedef struct KilnQueriesApi {
      * KILN_OK with ok = 0: "WorldNotReady", "FrameBudget", or an engine query refusal reason. */
     KilnResult(KILN_CALL* colliders_by)(KilnOwner owner, const KilnQueryEntityRequest* request,
                                         KilnEntity* ids, uint32_t capacity, KilnQueryEntityResult* out);
+    /* ---- since 1.0. Check header.size before calling it. ----
+     * As entities_by, of the entities that also have the per-entity component `component`, a name as kiln.world's find
+     * takes it ("X" is "keen::ecs::X"). Kiln starts from kiln.world's find of that component and reads the position of
+     * those entities only, not of every entity with a transform; the answer is entities_by's with the others left out.
+     * A component the world does not know: ok = 1 and nothing. The positions read are charged to `owner`.
+     * KILN_ERR_INVALID_ARGUMENT: also an empty component; else as entities. */
+    KilnResult(KILN_CALL* entities_with_by)(KilnOwner owner, KilnStr component, const KilnQueryEntityRequest* request,
+                                            KilnEntity* out, uint32_t capacity, KilnQueryEntityResult* result);
 } KilnQueriesApi;
 
 /* ---- the world's own cells: the ground under a point, and how far a ball or a box is free (since 0.2.0-dev.33.28) -------
@@ -689,11 +697,36 @@ typedef struct KilnQueryCastResult { /* 72 bytes */
     KilnVec3 stop;   /* the shape's middle after `distance` */
 } KilnQueryCastResult;
 
+#define KILN_QUERY_BOX_MAX_SIDE 128u /* cells along one side of box(): 64 m */
+
+typedef struct KilnQueryBoxRequest { /* 48 bytes */
+    uint32_t size;     /* sizeof(KilnQueryBoxRequest) */
+    uint32_t world;    /* KILN_WORLD_SERVER or KILN_WORLD_CLIENT */
+    KilnVec3 from;     /* metres: any point of the first cell, the box's low corner */
+    uint32_t cells[3]; /* how many cells along x, y, z: 1 to KILN_QUERY_BOX_MAX_SIDE */
+    uint32_t reserved; /* 0 */
+} KilnQueryBoxRequest;
+
+typedef struct KilnQueryBoxResult { /* 56 bytes */
+    uint32_t size; /* set by the caller: sizeof(KilnQueryBoxResult) */
+    uint32_t ok;
+    KilnStr reason;  /* empty when ok */
+    KilnVec3 origin; /* metres: the low corner of the first cell */
+    double cell;     /* metres along one side of a cell */
+} KilnQueryBoxResult;
+
 typedef struct KilnQueriesCellsApi {
     KilnServiceHeader header; /* { sizeof(KilnQueriesCellsApi), KILN_QUERIES_CELLS_VERSION } */
     /* `owner`: the asking mod's KilnOwner, 0: none. Not charged to a budget. */
     KilnResult(KILN_CALL* ground)(KilnOwner owner, const KilnQueryGroundRequest* request, KilnQueryGroundResult* out);
     KilnResult(KILN_CALL* cast)(KilnOwner owner, const KilnQueryCastRequest* request, KilnQueryCastResult* out);
+    /* Since 1.0 (check header.size). The packed cells of a box as they are now, cells[0]*cells[1]*cells[2] of them into
+     * `cells`, x first, then y, then z (material in the low byte, 128 and up a building's block; fill in the high byte).
+     * All or nothing: ok = 0 "NotLoaded" when the game has not loaded one of them, and `cells` is then not to be used.
+     * cells NULL with capacity 0: only whether they are all loaded. KILN_ERR_BUFFER_TOO_SMALL: capacity is less than
+     * the box holds. Not cached; the cost grows with the box. */
+    KilnResult(KILN_CALL* box)(KilnOwner owner, const KilnQueryBoxRequest* request, uint16_t* cells, uint32_t capacity,
+                               KilnQueryBoxResult* out);
 } KilnQueriesCellsApi;
 
 #ifdef __cplusplus

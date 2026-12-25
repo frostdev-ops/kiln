@@ -38,7 +38,7 @@ public static unsafe partial class CreatureControl
         public const string Ridden = "creature_control.flight.ridden";
         /// <summary>A flight can give the creature a collision body of its own (<see cref="FlightTakeOff.Body"/>).</summary>
         public const string FlightBody = "creature_control.flight.body";
-        /// <summary>Flight can start without an explicit profile, from the body's spawned speed and declared limits.</summary>
+        /// <summary>Flight can start without an explicit profile, from the creature's own run speed and declared limits.</summary>
         public const string FlightProfiles = "creature_control.flight.profiles";
 
         internal static readonly ServiceCapRows Rows = new(Service, Report);

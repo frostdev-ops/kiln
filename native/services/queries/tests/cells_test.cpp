@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <functional>
+#include <vector>
 
 #include "cells_core.h"
 
@@ -247,6 +248,42 @@ void casts_say_what_they_could_not_see() {
     CHECK(broken.ball(0.5, 8, 10, 10, 14, 10, 10).answer == Answer::ReadFailed);
 }
 
+// A box of cells as they are: x first, then y, then z, whatever blocks it lies across; all or nothing.
+void raw_boxes() {
+    World w;
+    w.at = [](int x, int y, int z) { return static_cast<uint16_t>(x * 7 + y * 131 + z * 523); };
+    const double from[3] = {2.6, 3.6, 4.6};  // cells 5, 7, 9
+    const uint32_t n[3] = {13, 5, 11};
+    std::vector<uint16_t> out(13 * 5 * 11 + 1, 0xABCD);
+    int32_t first[3] = {};
+    CHECK(box(kGrid, w, from, n, out.data(), first) == Answer::Clear);
+    CHECK(first[0] == 5 && first[1] == 7 && first[2] == 9);
+    int wrong = 0;
+    for (int z = 0; z < 11; ++z)
+        for (int y = 0; y < 5; ++y)
+            for (int x = 0; x < 13; ++x) wrong += out[(z * 5 + y) * 13 + x] != w.at(5 + x, 7 + y, 9 + z);
+    CHECK(wrong == 0);
+    CHECK(out.back() == 0xABCD);  // nothing past the box
+    CHECK(box(kGrid, w, from, n, nullptr, first) == Answer::Clear);
+
+    // one block of it not loaded: nothing is said of the box
+    w.unloaded = [](int x, int, int) { return x >= 16; };
+    CHECK(box(kGrid, w, from, n, out.data(), first) == Answer::NotLoaded);
+    CHECK(box(kGrid, w, from, n, nullptr, first) == Answer::NotLoaded);
+    w.unloaded = [](int, int, int) { return false; };
+
+    // the grid's last cell is in, one past an edge is not
+    const uint32_t one[3] = {1, 1, 1}, two[3] = {2, 1, 1};
+    const double corner[3] = {127.9, 127.9, 127.9}, before[3] = {-0.1, 1, 1};
+    CHECK(box(kGrid, w, corner, one, out.data(), first) == Answer::Clear);
+    CHECK(first[0] == 255 && out[0] == w.at(255, 255, 255));
+    CHECK(box(kGrid, w, corner, two, out.data(), first) == Answer::OutOfGrid);
+    CHECK(box(kGrid, w, before, one, out.data(), first) == Answer::OutOfGrid);
+
+    w.broken = true;
+    CHECK(box(kGrid, w, from, n, out.data(), first) == Answer::ReadFailed);
+}
+
 }  // namespace
 
 int main() {
@@ -259,6 +296,7 @@ int main() {
     box_casts();
     a_lone_block_never_slips_through();
     casts_say_what_they_could_not_see();
+    raw_boxes();
     if (g_failed) {
         std::printf("cells_test: %d failed\n", g_failed);
         return EXIT_FAILURE;

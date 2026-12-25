@@ -2011,3 +2011,40 @@ static Kiln.GameInputShareInfo.operator !=(Kiln.GameInputShareInfo? left, Kiln.G
 static Kiln.GameInputShareInfo.operator ==(Kiln.GameInputShareInfo? left, Kiln.GameInputShareInfo? right) -> bool
 ~override Kiln.GameInputFilter.Equals(object obj) -> bool
 ~override Kiln.GameInputFilter.ToString() -> string
+Kiln.GameBinding
+Kiln.GameBinding.<Clone>$() -> Kiln.GameBinding!
+Kiln.GameBinding.GameBinding(Kiln.GameAction Action, System.Collections.Generic.IReadOnlyList<Kiln.KeyChord>? Keys, Kiln.PadButtons? Pad) -> void
+Kiln.GameBinding.Deconstruct(out Kiln.GameAction Action, out System.Collections.Generic.IReadOnlyList<Kiln.KeyChord>? Keys, out Kiln.PadButtons? Pad) -> void
+Kiln.GameBinding.DisplayName.get -> string!
+Kiln.GameBinding.Action.get -> Kiln.GameAction
+Kiln.GameBinding.Action.init -> void
+Kiln.GameBinding.Keys.get -> System.Collections.Generic.IReadOnlyList<Kiln.KeyChord>?
+Kiln.GameBinding.Keys.init -> void
+Kiln.GameBinding.Pad.get -> Kiln.PadButtons?
+Kiln.GameBinding.Pad.init -> void
+Kiln.GameBinding.Equals(Kiln.GameBinding? other) -> bool
+override Kiln.GameBinding.Equals(object? obj) -> bool
+override Kiln.GameBinding.GetHashCode() -> int
+override Kiln.GameBinding.ToString() -> string!
+static Kiln.GameBinding.operator ==(Kiln.GameBinding? left, Kiln.GameBinding? right) -> bool
+static Kiln.GameBinding.operator !=(Kiln.GameBinding? left, Kiln.GameBinding? right) -> bool
+Kiln.GameVolumes
+Kiln.GameVolumes.GameVolumes() -> void
+Kiln.GameVolumes.GameVolumes(float Master, float Game, float Voice) -> void
+Kiln.GameVolumes.Deconstruct(out float Master, out float Game, out float Voice) -> void
+Kiln.GameVolumes.Master.get -> float
+Kiln.GameVolumes.Master.init -> void
+Kiln.GameVolumes.Game.get -> float
+Kiln.GameVolumes.Game.init -> void
+Kiln.GameVolumes.Voice.get -> float
+Kiln.GameVolumes.Voice.init -> void
+Kiln.GameVolumes.Equals(Kiln.GameVolumes other) -> bool
+~override Kiln.GameVolumes.Equals(object obj) -> bool
+override Kiln.GameVolumes.GetHashCode() -> int
+~override Kiln.GameVolumes.ToString() -> string
+static Kiln.GameVolumes.operator ==(Kiln.GameVolumes left, Kiln.GameVolumes right) -> bool
+static Kiln.GameVolumes.operator !=(Kiln.GameVolumes left, Kiln.GameVolumes right) -> bool
+Kiln.GameUserSettings
+static Kiln.GameUserSettings.OnChanged(System.Action! changed) -> System.IDisposable!
+static Kiln.GameUserSettings.TryGetBinding(Kiln.GameAction action, out Kiln.GameBinding! binding) -> bool
+static Kiln.GameUserSettings.TryGetVolumes(out Kiln.GameVolumes volumes) -> bool

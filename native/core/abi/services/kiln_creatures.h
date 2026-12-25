@@ -91,7 +91,11 @@ enum {
                                   chasing a target farther than this from homeZonePosition. Per entity and optional: the
                                   game's spawners give it to their creatures and Kiln to a villager's combat body;
                                   KILN_ERR_UNAVAILABLE for a creature without it. Older cores answer INVALID_ARGUMENT */
-    KILN_CF_COUNT = 15,
+    KILN_CF_TOP_SPEED = 15,    /* number (m/s, >= 0): the fastest it goes over the ground: its sprint is this, and no other
+                                  speed is above it (KILN_CF_SPEED multiplies the result). Kept in a jump. get: -1 when no
+                                  owner set one. An owner's layer only (set with owner 0: INVALID_ARGUMENT); every layer
+                                  goes when the creature dies. Older cores answer INVALID_ARGUMENT (since 1.0) */
+    KILN_CF_COUNT = 16,
 };
 
 typedef struct KilnCreatureValue {

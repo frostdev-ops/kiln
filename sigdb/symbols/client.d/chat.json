@@ -2,11 +2,87 @@
   "format": 1,
   "side": "client",
   "extends": "server.d/chat.json",
-  "comment": "Client build 26404966 (enshrouded.exe ce6fdba6...): ChatReceive's call to ChatLogAdd keeps the GameServer in r15 (server: r13) and its frame is 0x2C0 bytes smaller, so the receive-call pattern is re-cut; it also captures chat/gs.chat. Everything else in chat.json matches unchanged. Evidence: docs/re/client.md.",
+  "comment": "Client build 26404966 (enshrouded.exe ce6fdba6...): ChatReceive's call to ChatLogAdd keeps the GameServer in r15 (server: r13) and its frame is 0x2C0 bytes smaller, so the receive-call pattern is re-cut; it also captures chat/gs.chat. Everything else in chat.json matches unchanged. Evidence: docs/re/client.md. Feature chat.hidden (hidden lines, 1.0): the game client's chat command, its 'text chat allowed' byte and its own connection handle, from GreeneyeDS's mods' shared hidden_chat (MIT); docs/re/chat.md.",
   "symbols": {
     "chat/ReceiveAddLine": {
       "find": [
         {"scope": {"symbol": "chat/ServerReceive", "size": 8192}, "offset": 59, "pattern": "49 8B 57 {chat/gs.chat:d8} 4C 8D 4D ?? 48 89 44 24 40 48 8D 8D ?? ?? ?? ?? 8B 85 ?? ?? ?? ?? 48 89 5C 24 38 89 44 24 30 8B 85 ?? ?? ?? ?? 89 44 24 28 8B 85 ?? ?? ?? ?? 89 44 24 20 C6 45 ?? 00 E8 {chat/ChatLogAdd:rel32}"}
+      ]
+    },
+    "@chat/client.HiddenType": {
+      "comment": "The function that queues a typed line builds the send-chat UI command: mov byte [rsi], <command id> (0x78 since the game build of 2026-12-01 and 0x74 before it, by Radiance's hidden_chat.h; read from the code, so Kiln does not depend on either number).",
+      "find": [
+        {"scope": {"symbol": "emf/QueueChatMessage", "size": 512}, "pattern": "C6 06 {chat/cmd.send_chat:d8} 8D 87 ?? ?? ?? ?? 89 45 40 48 8B 55 10 48 FF C2 48 89 54 24 50"}
+      ]
+    },
+    "@chat/client.HiddenTail": {
+      "comment": "The same function fills the command: text at +2, type at +1; the last store is the field 2 past the text's u16 length (length at +0x402, the text before it 0x400 bytes).",
+      "find": [
+        {"scope": {"symbol": "emf/QueueChatMessage", "size": 512}, "pattern": "48 8D 4E 02 44 88 7E 01 49 8B D4 E8 ?? ?? ?? ?? 8B 44 24 70 89 86 ?? ?? ?? ?? B0 01 89 9E {chat/cmd.tail:d32}"}
+      ]
+    },
+    "@chat/client.ChatAllowed": {
+      "comment": "UiDispatch's chat case: a line that is not a system line (type 4) leaves only with the server's text chat on: cmp byte [rdi + client.allowed], 0; jne; cmp byte [rdx + 1], 4.",
+      "find": [
+        {"scope": {"symbol": "clientitems/UiDispatch", "size": 12288}, "pattern": "80 BF {chat/client.allowed:d32} 00 75 ?? 80 7A 01 04"}
+      ]
+    },
+    "@chat/client.LocalHandleCompare": {
+      "comment": "The game client's own connection handle, as the server stamps this player's lines (first of two sites that must agree).",
+      "find": [
+        {"pattern": "39 BF {chat/client.local_handle:d32} 75 ?? 4C 39 7C 24 58"}
+      ]
+    },
+    "@chat/client.LocalHandleSpawn": {
+      "comment": "The second site of the same field.",
+      "find": [
+        {"pattern": "8D 9E {chat/client.local_handle:d32} E9 ?? ?? ?? ?? FF C9"}
+      ]
+    }
+  },
+  "constants": {
+    "chat/cmd.send_chat": {
+      "min_votes": 1,
+      "comment": "UiDispatch's command id of a chat line"
+    },
+    "chat/cmd.tail": {
+      "min_votes": 1,
+      "comment": "chat command: the text's u16 length is at this - 2"
+    },
+    "chat/client.allowed": {
+      "min_votes": 1,
+      "comment": "game client + this = u8 'text chat allowed'"
+    },
+    "chat/client.local_handle": {
+      "min_votes": 2,
+      "comment": "game client + this = u32 own connection handle (0x46a154 on 27410447)"
+    }
+  },
+  "features": {
+    "chat.hidden": {
+      "comment": "Hidden lines of a game client (kiln.chat, 1.0): send through the chat command, read what the server passes on.",
+      "symbols": [
+        "chat/ChatLogAdd",
+        "chatui/ClientReceiveAddLine",
+        "emf/QueueChatMessage",
+        "clientitems/UiCommandLoop",
+        "@clientitems/UiCommandLoop.forward",
+        "clientitems/UiHostCommand",
+        "@clientitems/UiHostCommand.forward",
+        "clientitems/UiDispatch",
+        "@chat/client.HiddenType",
+        "@chat/client.HiddenTail",
+        "@chat/client.ChatAllowed",
+        "@chat/client.LocalHandleCompare",
+        "@chat/client.LocalHandleSpawn"
+      ],
+      "constants": [
+        "chat/cmd.send_chat",
+        "chat/cmd.tail",
+        "chat/client.allowed",
+        "chat/client.local_handle",
+        "clientitems/app.client_host",
+        "clientitems/host.client"
       ]
     }
   }

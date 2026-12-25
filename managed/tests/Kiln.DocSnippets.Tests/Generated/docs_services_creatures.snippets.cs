@@ -6,7 +6,7 @@ namespace DocSnippets.docs_services_creatures_2
 {
     public sealed partial class Snippet : Mod
     {
-#line 128 "docs/kiln/services/creatures.md"
+#line 129 "docs/kiln/services/creatures.md"
 void GiveSize(EntityId entity)
 {
     if (!Capabilities.Is("kiln.creatures") || !Capabilities.Is("kiln.saves")) return;
@@ -20,12 +20,30 @@ public sealed class HorseSize { public float Scale { get; set; } }
     }
 }
 
-namespace DocSnippets.docs_services_creatures_4
+namespace DocSnippets.docs_services_creatures_3
+{
+    public sealed partial class Snippet : Mod
+    {
+#line 164 "docs/kiln/services/creatures.md"
+[ServerOnly]
+public static void Urge(CreatureRef horse, float wanted)
+{
+    if (!Capabilities.Is("kiln.creatures")) return;
+    horse.TopSpeed = wanted;   // its sprint is now this; null takes it back
+}
+
+[ServerOnly]
+public static bool MayRear(CreatureRef horse) => horse.Footing == BodyFooting.Standing;
+#line default
+    }
+}
+
+namespace DocSnippets.docs_services_creatures_5
 {
     public sealed partial class Snippet : Mod
     {
 #pragma warning disable KILN121
-#line 391 "docs/kiln/services/creatures.md"
+#line 431 "docs/kiln/services/creatures.md"
 CircleResult OverTheAltar(EntityId dragon, WorldPosition altar) =>
     Creatures.Of(dragon).Circle(CircleOrder.Of(altar) with { Radius = 40, Height = 25, HoldFire = true });
 

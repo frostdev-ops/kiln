@@ -208,6 +208,7 @@ pub fn pack(a: PackArgs, json: bool) -> Result<i32> {
     let ok = tools::run_passthrough(&mut cmd, json)?.success();
     let mut zip = Value::Null;
     let mut package = Value::Null;
+    let mut warnings = Vec::new();
     if ok {
         let props = p.properties(&["KilnModId", "Version", "KilnPackageOutputPath", "IntermediateOutputPath"], a.config.as_deref())?;
         let s = |k: &str| props.get(k).and_then(Value::as_str).unwrap_or("").to_string();
@@ -222,7 +223,8 @@ pub fn pack(a: PackArgs, json: bool) -> Result<i32> {
             package = Value::String(f.display().to_string());
         }
         // KilnPack's own folder, which the package was made from (Kiln.Mod.targets)
-        if stops(&uncookable_blocks(&p.dir.join(s("IntermediateOutputPath")).join("kilnpack"), &p.dir), a.allow_left_out, json) {
+        let stage = p.dir.join(s("IntermediateOutputPath")).join("kilnpack");
+        if stops(&uncookable_blocks(&stage, &p.dir), a.allow_left_out, json) {
             for made in [&zip, &package] {
                 if let Some(made) = made.as_str() {
                     std::fs::remove_file(made)?;
@@ -230,9 +232,17 @@ pub fn pack(a: PackArgs, json: bool) -> Result<i32> {
             }
             return Ok(1);
         }
+        warnings = refused_at_install(&stage, &p.dir);
+    }
+    for line in &warnings {
+        eprintln!("{line}");
     }
     if json {
-        out::print_json(&json!({"ok": ok, "zip": zip, "package": package}));
+        let mut r = json!({"ok": ok, "zip": zip, "package": package});
+        if !warnings.is_empty() {
+            r["warnings"] = json!(warnings);
+        }
+        out::print_json(&r);
     } else if let Some(p) = package.as_str() {
         println!("{p}");
     }
@@ -252,14 +262,55 @@ fn uncookable_blocks(stage: &Path, project: &Path) -> Vec<Diagnostic> {
     if !stage.is_dir() || stage.join("assets/cooked").is_dir() {
         return vec![];
     }
+    of_stage(stage, project, "KL327")
+}
+
+/// `kiln lint`'s findings of one code over the folder the package is made of, with the project's own file where it has it.
+fn of_stage(stage: &Path, project: &Path, code: &str) -> Vec<Diagnostic> {
     let mut left = lint(stage);
-    left.retain(|d| d.code == "KL327");
+    left.retain(|d| d.code == code);
     for d in &mut left {
         if let Ok(own) = Path::new(&d.file).strip_prefix(stage).map(|f| project.join(f)) && own.is_file() {
             d.file = own.display().to_string();
         }
     }
     left
+}
+
+/// The lines `kiln pack` says when the cook on a player's PC would change the package's own lists, which the launcher
+/// refuses at install: assets.json entries a recipe step needs (KL512) and steps of its sound blocks that
+/// assets/cook.json lacks. From the folder the package is made of. The package is made all the same: other cook steps are
+/// not looked at, so this is no promise either way. A mod that ships its cooked files is not cooked.
+fn refused_at_install(stage: &Path, project: &Path) -> Vec<String> {
+    if !stage.is_dir() || stage.join("assets/cooked").is_dir() {
+        return vec![];
+    }
+    let mut said: Vec<String> = of_stage(stage, project, "KL512")
+        .iter()
+        .map(|d| format!("{}:{}:{}: warning {}: {}", d.file, d.line, d.col, d.code, d.message))
+        .collect();
+    if sound_steps_stale(stage) {
+        said.push(format!("{}: warning: it lacks steps of the mod's sound blocks", project.join("assets/cook.json").display()));
+    }
+    if !said.is_empty() {
+        said.push("kiln pack: packed, but a player's cook would change the package's own lists, and the launcher refuses such \
+                   a package at install: run `kiln cook` on the project, then pack again".into());
+    }
+    said
+}
+
+/// Whether soundcook would still write steps into the folder's assets/cook.json: only where it says so itself. False
+/// where it cannot be asked (no cook tools or Python here), fails or takes too long: nothing is said then.
+fn sound_steps_stale(stage: &Path) -> bool {
+    use kiln_manage::cook;
+    if !cook::has_sound_blocks(stage) {
+        return false;
+    }
+    let Ok(tools) = tools::cook_tools_without_zstd() else { return false };
+    let opts = cook::CookOptions { check: true, strict: true, limits: cook::Limits::LAUNCHER, ..Default::default() };
+    let mut behind = false;  // a script that breaks ends with 1 too, without this line
+    let current = cook::sound_blocks(&tools, stage, &opts, &mut |line| behind |= line.contains("behind the blocks"));
+    behind && matches!(current, Ok(false))
 }
 
 fn lint(dir: &Path) -> Vec<Diagnostic> {
@@ -332,6 +383,7 @@ fn pack_native(p: &Project, a: &PackArgs, json: bool) -> Result<i32> {
     if stops(&uncookable_blocks(&stage.join(&id), &p.dir), a.allow_left_out, json) {
         return Ok(1);
     }
+    let warnings = refused_at_install(&stage.join(&id), &p.dir);
     let dir = a.output.clone().unwrap_or_else(|| p.dir.join("build"));
     std::fs::create_dir_all(&dir)?;
     let zip = std::path::absolute(dir.join(format!("{id}-{version}.zip")))?;
@@ -345,8 +397,15 @@ fn pack_native(p: &Project, a: &PackArgs, json: bool) -> Result<i32> {
     }
     .map(|s| s.success())
     .unwrap_or(false);
+    for line in &warnings {
+        eprintln!("{line}");
+    }
     if json {
-        out::print_json(&json!({"ok": ok, "zip": if ok { Value::String(zip.display().to_string()) } else { Value::Null }}));
+        let mut r = json!({"ok": ok, "zip": if ok { Value::String(zip.display().to_string()) } else { Value::Null }});
+        if !warnings.is_empty() {
+            r["warnings"] = json!(warnings);
+        }
+        out::print_json(&r);
     } else if ok {
         println!("{}", zip.display());
     }
@@ -736,6 +795,47 @@ mod package_cook_tests {
         std::fs::remove_dir_all(stage.join("models")).unwrap();
         std::fs::create_dir_all(stage.join("assets/cooked")).unwrap();
         assert!(uncookable_blocks(&stage, &t).is_empty(), "the mod ships what it cooked");
+        std::fs::remove_dir_all(&t).unwrap();
+    }
+
+    /// A model step whose output assets.json does not list: the player's cook would add it, and the launcher refuses a
+    /// package whose own lists a cook changes. `kiln pack` says so, with the project's file.
+    #[test]
+    fn pack_says_what_a_players_cook_would_add_to_the_package() {
+        let t = std::env::temp_dir().join(format!("kiln-cli-pack-lists-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&t);
+        let stage = t.join("obj/Debug/net10.0/kilnpack");
+        let recipe = r#"{ "format": 1, "tool": "modelcook", "out": "cooked", "steps": [ { "op": "model", "stem": "fox" } ] }"#;
+        for dir in [&t, &stage] {
+            std::fs::create_dir_all(dir.join("assets")).unwrap();
+            std::fs::write(dir.join("kiln.mod.json"), r#"{ "id": "fox-mod", "version": "1.0.0", "clients": "mod" }"#).unwrap();
+            std::fs::write(dir.join("assets/cook.json"), recipe).unwrap();
+            std::fs::write(dir.join("assets/assets.json"), r#"{ "format": 1, "entries": [] }"#).unwrap();
+        }
+        let said = refused_at_install(&stage, &t);
+        assert!(said.len() == 2 && said[0].contains("warning KL512") && said[0].contains("fox.bin"), "{said:?}");
+        assert!(said[0].contains("cook.json:") && !said[0].contains("kilnpack"), "the project's file: {said:?}");
+        assert!(said[1].contains("refuses such a package at install"), "{said:?}");
+
+        std::fs::write(stage.join("assets/assets.json"), r#"{ "format": 1, "entries": [ { "file": "cooked/fox.bin" } ] }"#).unwrap();
+        assert!(refused_at_install(&stage, &t).is_empty(), "listed: the player's cook adds nothing for it");
+
+        // sound blocks whose steps the recipe lacks; one that can't be read is no reason to say anything, or to stop
+        for sub in ["blocks", "audio"] {
+            std::fs::create_dir_all(stage.join(sub)).unwrap();
+        }
+        std::fs::write(stage.join("audio/a.wav"), "RIFF").unwrap();
+        std::fs::write(stage.join("blocks/s.json"), r#"{ "format": 1, "sounds": { "hum": { "clips": ["audio/a.wav"] } } }"#).unwrap();
+        let said = refused_at_install(&stage, &t);
+        assert!(said.len() == 2 && said[0].contains("lacks steps of the mod's sound blocks"), "{said:?}");
+        std::fs::write(stage.join("assets/cook.json"), "{ \"format\": 1, \"blockSounds\": [").unwrap();
+        assert!(!sound_steps_stale(&stage));
+        std::fs::write(stage.join("assets/cook.json"), recipe).unwrap();
+        std::fs::remove_dir_all(stage.join("blocks")).unwrap();
+
+        std::fs::write(stage.join("assets/assets.json"), r#"{ "format": 1, "entries": [] }"#).unwrap();
+        std::fs::create_dir_all(stage.join("assets/cooked")).unwrap();
+        assert!(refused_at_install(&stage, &t).is_empty(), "a mod that ships what it cooked is not cooked");
         std::fs::remove_dir_all(&t).unwrap();
     }
 

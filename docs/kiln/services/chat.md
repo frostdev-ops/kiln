@@ -8,7 +8,7 @@ Evidence and offsets: [docs/re/chat.md](../../re/chat.md).
 |---|---|
 | C table | `native/core/abi/services/kiln_chat.h` (`kiln.chat` v1) |
 | Native | `native/services/chat/chat.cpp` -> `kiln/services/kiln-chat.dll` |
-| Symbols | `sigdb/symbols/server.d/chat.json` (features `chat.receive`, `chat.send`, `chat.players`) |
+| Symbols | `sigdb/symbols/server.d/chat.json` (features `chat.receive`, `chat.send`, `chat.players`), `sigdb/symbols/client.d/chat.json` (`chat.hidden`) |
 | Managed | `managed/services/Kiln.Chat` -> `kiln/host/Kiln.Chat.dll` (`Kiln.Chat`, `Kiln.Commands`) |
 | Test | `mods/tests/chat-test` |
 
@@ -52,6 +52,73 @@ the ref was captured in lasts (false otherwise), so a line sent after an `await`
 entity slot now; `(PlayerRef)chatPlayer` gives the person behind a `ChatPlayer`. `CommandResult` implements
 `IKilnResult` (`Reason` is its `Error`). `Chat.Received` is not a second event source: its handlers run first in the
 dispatch that then posts `ChatMessageEvent`, which starts canceled when one of them canceled the line.
+
+## Hidden lines (since 1.0)
+Short messages between the client half and the server half of a mod, or between the mod on two players' games, sent as
+chat lines that the chat window never draws. They cross a server that does not have the mod, and one without Kiln, and
+they work with text chat turned off. With Kiln on the server, use [Kiln.Network](../network.md) instead: it goes only
+between a player and the server and has none of the limits below. The path through the game is in
+[docs/re/chat.md](../../re/chat.md#hidden-lines); GreeneyeDS's MIT mods found it, and Kiln keeps their wire form.
+Not yet seen in a running game through Kiln.
+
+```csharp
+const string Channel = "mymod";
+if (Capabilities.Is("kiln.chat"))        // the server half: a dedicated server, or a game that hosts
+    HiddenLines.OnServer(Channel, line =>
+    {
+        if (line.Text == "ping") HiddenLines.SendTo(line.Sender, Channel, "pong");
+    }, keep: true);                      // keep: players' lines on this channel reach only the server
+if (Capabilities.Is("chat.hidden"))      // the client half
+{
+    HiddenLines.On(Channel, line =>
+    {
+        if (line.Origin == HiddenLineOrigin.Server) Log.Info($"the server says {line.Text}");
+        else if (line.Origin == HiddenLineOrigin.Player) Log.Info($"{line.SenderName} says {line.Text}");
+    });
+}
+// later, in a world:
+if (!HiddenLines.Send(Channel, "ping")) Log.Info(HiddenLines.Status.ClientReason);
+```
+
+**Hidden is not secret.** The server passes every line to every player, and any program on their computers can read it
+or send one of its own. Send nothing private, and check everything that arrives: the channel is only a name.
+
+What the others see:
+
+| Where | What happens |
+|---|---|
+| A player with a mod that uses hidden lines | nothing in chat, nothing in the chat history |
+| A player with Kiln 1.0 and no such mod | what the game itself shows for such a line: nothing to read, maybe an empty chat line |
+| A player without Kiln, without the mod | the same as above |
+| A player with a Kiln before 1.0 | nothing in the chat window; the line may appear as text in Kiln's chat history |
+| A server without Kiln, or a Kiln before 1.0 | passes them on to every player |
+
+- **The calls.** `HiddenLines.Send(channel, data)` (a game client, to everyone; its own line comes back as
+  `HiddenLineOrigin.Echo`), `SendTo(player, ...)` and `Broadcast(...)` (a server; they arrive as
+  `HiddenLineOrigin.Server`), `On(channel, handler)` (client), `OnServer(channel, handler, keep)` (server), `Status`.
+  A `HiddenLine` has `Channel`, `Data`, `Text`, `Origin`, `OnServer`, `Sender` and `SenderName` (the player, when this
+  side knows them), `Connection` and `AccountId`. Listeners stop when disposed or when their mod unloads; one that throws
+  5 times is removed.
+- **Sizes.** A channel is 1 to 32 printable ASCII characters without spaces. A message holds up to 4096 bytes. One line
+  of text up to 1024 bytes travels as `<channel> <text>`, which GreeneyeDS's mods read too (their readers take shorter
+  lines: 160 bytes in Radiance and Deshrouded, 240 in Town Portals). Longer or binary data travels in several lines in a
+  form only Kiln reads.
+- **Speed.** A game client sends at most 8 lines a second (4 at once), shared by its mods, so that players' own chat is
+  not held back; a mod may have 128 lines waiting. A server sends 64 lines a second, all players together, and a mod may
+  have 2048 waiting there. A receiver drops what one sender sends beyond 64 lines a second (after 192 at once). `Send`
+  answers false when a message was not queued.
+- **The server's say.** `"hiddenLines": false` in [`chat.json`](#server-settings) makes a server drop players' hidden
+  lines and send none, and tells joining Kiln 1.0 games, whose `Send` then answers false (`Status.Client` is
+  `Refused`). A game that was already connected learns it at its next join. On by default. A mod for another loader
+  is not told; its lines are just dropped.
+- **Where it works.** `Status` says, for the client side and the server side, `Works`, `NotInGame`, `Refused` or
+  `Unsupported`, with the reason. The client half needs the capability `chat.hidden`; a dedicated server has no client
+  half, and listening there is harmless.
+- **Kiln's own records.** A hidden line never raises `Chat.Received` or `ChatMessageEvent`, is never run as a command
+  and is never put in Kiln's chat history or log.
+
+C plugins: `hidden_send`, `hidden_send_to`, `hidden_subscribe`, `hidden_unsubscribe` and `hidden_status` at the end of
+`KilnChatApi` (`kiln_chat.h`; check `header.size`).
 
 ## Rich text (since 0.2.0-dev.32.11)
 GitHub issue 44 phase 2. A server line can be a `ChatText`: styled pieces with colours, bold/italic, the game's small images,
@@ -476,6 +543,7 @@ are ignored; read when first needed and again whenever the file changes, so an e
 | `rich` | `true`, `false` | `true` | `false`: every line goes plain to everyone (no `kiln:chatlines` RichLine). Since 0.2.0-dev.32.11. |
 | `plainClickHints` | `true`, `false` | `true` | A rich line's plain text ends with each run click's command in brackets, " (/home)". Since 0.2.0-dev.32.11. |
 | `prefixes` | `{ "<mod id>": "<markup>" }` | none | The prefix of a mod's rich lines (`ChatText.Parse` markup; `"kiln"` for Kiln's own), over the mod's own `Chat.Styles.Prefix`. String sends are not changed. Since 0.2.0-dev.32.11. |
+| `hiddenLines` | `true`, `false` | `true` | `false`: the server refuses [hidden lines](#hidden-lines-since-10): players' are dropped, mods send none, and joining games are told. Since 1.0. |
 
 A bad value is logged (`kiln.chat: .../chat.json: unknownCommands must be "reply" or "passThrough" ...; ignored`) and
 the default applies.

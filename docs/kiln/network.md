@@ -620,6 +620,27 @@ peer and its holder (`admission: proved peer lab-5 (0x80000005) held by …`). T
 Kiln-only entities until a client's content ack) is not admission: the page lists the peers that wait for it, and it
 works as described above.
 
+## Without the mod on the server (since 1.0)
+A channel can ask to reach the other players when the server cannot take it: `channel.UseHiddenLines()`. It applies on a
+server **without Kiln**, and on a Kiln server **without this channel**. Then:
+- `SendToServer` sends the message to every other player who has the mod, over [hidden chat
+  lines](services/chat.md#hidden-lines-since-10); the server only passes the lines on. It answers false when it could
+  not queue it: not in a world, too big, too many waiting, or a game build without hidden lines.
+- On the other games the message's handler runs if it is registered for a client (`ToClient` or `Both`), with
+  `NetContext.OverHiddenLines` true and `NetContext.Player` the sending player (`EntityId.None` when that game does not
+  know it). Handlers written for the server run nowhere, and `Network.ServerReady` is not raised: react to
+  `Network.ServerVanilla` for the mod's own "no server half" state.
+- `ctx.Reply` to such a message goes to every player.
+- On a server that has the channel nothing changes, and **messages from hidden lines are ignored**, so no player can send
+  what the server would.
+
+Read `channel.UsesHiddenLines` (asked), `channel.SendsOverHiddenLines` (in use now) and `HiddenLines.Status`.
+
+**Trust nothing that comes this way.** Another player's game sent it, and any program on their PC can send its own;
+every player's computer gets every line. Send nothing private. A message and its header (the channel's name and version)
+fit 4096 bytes, and a game sends only a few lines a second (about 150 bytes each), so this suits a ping or a small state,
+not bulk data. A player without the mod sees what the [hidden lines page](services/chat.md#hidden-lines-since-10) says.
+
 ## The contract (dev.27)
 
 Kiln.Network follows [the API contract](modding/contract.md).
@@ -631,7 +652,7 @@ Kiln.Network follows [the API contract](modding/contract.md).
   `Network.Kick` throws `KilnUnavailableException` naming `players.kick` (dev.27).
 - **Sides and threads.** `[ServerOnly]`: `Peers`, `PeerOf`, `Kick`, `ServerId`, `ServerName`, `Advertised`,
   `RefreshRequired`, `NetChannel.SendTo(EntityId, ...)`, `SendToAll`, `SendNear`. `[ClientOnly]`: `Server`,
-  `ServerHasKiln`, `ServerAdvert`, the four client events, `NetChannel.SendToServer` (also `[AnyThread]`, as the
+  `ServerHasKiln`, `ServerAdvert`, the four client events, `NetChannel.SendsOverHiddenLines`, `NetChannel.SendToServer` (also `[AnyThread]`, as the
   remarks say). `[TickThreadOnly]` where the code checks it: `NetChannel.SendNear`, `ConfigSync.CheckRoundTrip`.
   **Not marked:** the server's other sends, which the remarks ask for on the tick thread but which do not check it: a
   mark would give code that works today a new analyzer warning.

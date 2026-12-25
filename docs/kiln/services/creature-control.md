@@ -138,7 +138,8 @@ if (CreatureControl.Inspect(lease) is { CanDrive: true } authority)
 Move and Look are on the world's X/Z plane. Move is clamped to unit length. Walk, Run and Sprint use the body's
 spawned `creatures.speed.walk`, `speed.run` and `speed.sprint` in metres per second. Since 0.2.0-dev.33.28 a creature with a rider runs
 exactly as fast as ordered too; before, the game's push away from its own rider could make it up to 2 m/s slower or faster.
-Packs edit these defaults
+To change one creature's speed while it is in the world, set its
+[`TopSpeed`](creatures.md#a-creatures-top-speed-and-its-feet-since-10) (since 1.0). Packs edit these defaults
 through the [creatures registry](../modding/registries/creatures.md). After a successful pack reload or unload,
 new spawns take the resolved values. A body already in the world keeps the speed it spawned with, including
 when it takes a new input lease. Zero Look preserves facing input. The most recent accepted command is used once; without a refresh the
@@ -350,6 +351,10 @@ itself: the phase, the measured and the commanded velocity, the height over the 
 whether it could take off here. An empty or refused answer never says yes. A creature that flies again after its flight is
 over reads `Airborne` with `NotStarted`; the next `TakeOff` takes it over.
 
+**Is the server still moving it?** Read the phase: since 1.0 it is `FlightPhase.Suspended`, with both velocities zero,
+while the server holds the creature in place because the ground around it isn't loaded. The flight is still yours and
+goes on by itself ([when that happens](#what-a-flying-creature-collides-with)).
+
 `Height` is measured to terrain and to what players have built. The game's own props aren't seen: over a wooden bridge of the
 game it is the height above the ground below the bridge. It is straight down from the body's feet, as they are at the start of
 the step you read it in. `Below` is `Unknown` and `Height` null in a step whose shared
@@ -365,6 +370,57 @@ looks, so the creature shows none. For a look of your own, listen to `EntityHurt
 `ActorAnimations.SetLocomotionStates`. A flying creature of the game whose data lets a hit take it down still falls; one that
 got its flight from Kiln doesn't, unless its block sets `fallsWhenHit`. A clip that moves the body by its root can take over
 while it moves it, and the orders count again after it.
+
+#### Walking: an order that stays on the ground
+
+Since 1.0, `new FlightVelocity(metresPerSecond, look) { StayOnGround = true }` walks a flying creature: a big flyer
+can cross a meadow without ever rising or landing. It goes over the ground at the order's X and Z (with a `Place`, to
+that place over X and Z), and Kiln takes the height from the ground, so that the feet ride 10 cm above the terrain and
+what players have built. `MetresPerSecond.Y` and `Place.Y` count for nothing.
+
+- **To the game it flies.** The flight's clips play unless your mod plays its own, `Creatures.FootingOf` says `InAir`,
+  and `Look`, `Attitude` and `Pivot` work as in any flight order. It holds for one step, like every flight order.
+- **Get it into flight first;** `TakeOffStyle.Running` does that on the run. Ordered from higher up, it comes down on
+  its way, no faster than its climb speed or the ordered speed, whichever is more.
+- **It stops where walking would end.** It looks ahead at the front of its body and about a metre further:
+
+| `FlightReading.Walk` | What it means |
+|---|---|
+| `OnGround` | it follows the ground, going or standing |
+| `ComingDown` | still above the ground, on its way down |
+| `Ledge` | stopped: the ground falls away by more than the body steps down, or than a slope it can stand on |
+| `TooSteep` | stopped: a wall, or a slope too steep to stand on (45 degrees at most) |
+| `Water` | stopped: water deeper than a third of its height, at least half a metre. Already in water that deep, it may walk out |
+| `Unknown` | stands: the ground can't be read (not loaded, or the server's [ray budget](queries.md#the-budget) is used up) |
+| `None` | no such order was carried out in this step |
+
+```csharp
+using System.Numerics;
+
+private float _heading;   // radians
+
+// Once every server step, for a creature in flight: it walks on, and turns where it can't go.
+private void Walk(ControlLeaseSnapshot now)
+{
+    if (!Capabilities.Is("creature_control.flight")) return;
+    var walk = CreatureControl.ReadFlight(now).Walk;   // what became of the order of the step before
+    if (walk is FlightWalk.Ledge or FlightWalk.TooSteep or FlightWalk.Water) _heading += 0.1f;
+    var ahead = new Vector3(MathF.Sin(_heading), 0, MathF.Cos(_heading));
+    _ = CreatureControl.DriveFlightVelocity(now, new FlightVelocity(ahead * 5, ahead) { StayOnGround = true });
+}
+```
+
+- A step it takes is what the game lets the body step up, at least half a metre. On a slope a wide body rides as high as
+  the ground under its front needs, and stands at that height too.
+- Only terrain and buildings are looked for. A prop, a door or a creature in the way is met by the body's collision, as
+  in flight. A ceiling less than about a metre and a half above the ground reads as a wall.
+- A flight uses one voxel ray a step, and up to three more while it walks. All mods share the server's budget (64 a step
+  by default), so with many walking at once some stand and read `Unknown` until there are rays for them again.
+- During a landing at a run the order gives only the way over the ground; the landing sinks it.
+- A server from before Kiln 1.0 answers `FlightResult.Unavailable` and carries nothing out.
+
+Not yet seen in a running game: how the flight clips look on a walking creature, and how the body takes a step in the
+ground.
 
 #### Tilting the body
 
@@ -559,8 +615,10 @@ seen it in a running game yet.
 ### Movement profiles
 
 `StartFlight(authority)` selects `kiln:hover` and `StartMomentumFlight(authority)` selects `kiln:momentum` in the
-[declared registry](../modding/registries/declared.md) `kiln:movementProfiles`. Both use a compatible creature's spawned
-run speed and native flight acceleration. They sample the registry when a new flight transition starts.
+[declared registry](../modding/registries/declared.md) `kiln:movementProfiles`. Both use a compatible creature's own run
+speed and native flight acceleration. They sample the registry when a new flight transition starts. Since 1.0 the run
+speed is the creature's template's: a slowed or hurried body, by a `TopSpeed`, a `SpeedFactor` or a mod's own write,
+takes off with the same limits as any other of its kind.
 
 ```json
 {

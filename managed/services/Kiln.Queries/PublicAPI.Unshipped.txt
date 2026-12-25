@@ -18,6 +18,38 @@ override Kiln.RayBudgetUser.ToString() -> string!
 const Kiln.Queries.MaxColliderExtent = 256 -> double
 static Kiln.Queries.CollidersInBox(Kiln.WorldPosition center, Kiln.WorldPosition halfExtents, Kiln.EntityId exclude = default(Kiln.EntityId), int max = 4096) -> Kiln.EntityQueryResult!
 static Kiln.Queries.CollidersInSphere(Kiln.WorldPosition center, double radius, Kiln.EntityId exclude = default(Kiln.EntityId), int max = 4096) -> Kiln.EntityQueryResult!
+static Kiln.Queries.EntitiesInSphereWith(string! component, Kiln.WorldPosition center, double radius, Kiln.EntityId exclude = default(Kiln.EntityId), int max = 4096) -> Kiln.EntityQueryResult!
 static Kiln.Queries.PropsInBox(Kiln.WorldPosition center, Kiln.WorldPosition halfExtents, Kiln.EntityId exclude = default(Kiln.EntityId), int max = 4096) -> Kiln.EntityQueryResult!
 static Kiln.Queries.PropsInSphere(Kiln.WorldPosition center, double radius, Kiln.EntityId exclude = default(Kiln.EntityId), int max = 4096) -> Kiln.EntityQueryResult!
 static Kiln.Queries.RayUsage() -> Kiln.RayBudgetUsage?
+Kiln.CellBoxReading
+Kiln.CellBoxReading.CellBoxReading() -> void
+Kiln.CellBoxReading.CellBoxReading(bool Ok, string? Reason, Kiln.WorldPosition Origin, double CellSize) -> void
+Kiln.CellBoxReading.Cells.get -> System.ReadOnlyMemory<ushort>
+Kiln.CellBoxReading.Cells.init -> void
+Kiln.CellBoxReading.CellSize.get -> double
+Kiln.CellBoxReading.CellSize.init -> void
+Kiln.CellBoxReading.Deconstruct(out bool Ok, out string? Reason, out Kiln.WorldPosition Origin, out double CellSize) -> void
+Kiln.CellBoxReading.Equals(Kiln.CellBoxReading other) -> bool
+Kiln.CellBoxReading.Ok.get -> bool
+Kiln.CellBoxReading.Ok.init -> void
+Kiln.CellBoxReading.Origin.get -> Kiln.WorldPosition
+Kiln.CellBoxReading.Origin.init -> void
+Kiln.CellBoxReading.Reason.get -> string?
+Kiln.CellBoxReading.Reason.init -> void
+Kiln.CellBoxReading.SizeX.get -> int
+Kiln.CellBoxReading.SizeX.init -> void
+Kiln.CellBoxReading.SizeY.get -> int
+Kiln.CellBoxReading.SizeY.init -> void
+Kiln.CellBoxReading.SizeZ.get -> int
+Kiln.CellBoxReading.SizeZ.init -> void
+Kiln.CellBoxReading.this[int x, int y, int z].get -> ushort
+const Kiln.Queries.MaxCellsPerSide = 128 -> int
+const Kiln.Queries.MaxLoadedRadius = 64 -> double
+override Kiln.CellBoxReading.GetHashCode() -> int
+static Kiln.CellBoxReading.operator !=(Kiln.CellBoxReading left, Kiln.CellBoxReading right) -> bool
+static Kiln.CellBoxReading.operator ==(Kiln.CellBoxReading left, Kiln.CellBoxReading right) -> bool
+static Kiln.Queries.IsAreaLoaded(Kiln.WorldKind world, Kiln.WorldPosition center, double radius = 16) -> bool?
+static Kiln.Queries.ReadCells(Kiln.WorldKind world, Kiln.WorldPosition from, int sizeX, int sizeY, int sizeZ) -> Kiln.CellBoxReading
+~override Kiln.CellBoxReading.Equals(object obj) -> bool
+~override Kiln.CellBoxReading.ToString() -> string

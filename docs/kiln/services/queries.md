@@ -28,10 +28,13 @@ Two things to know before anything else:
 | `CropStageEvent` | `queries.crops` | a planted crop's stage appeared: planted, grown, set back, or there when the world loaded ([Crops](#crops)) |
 | `Queries.GroundHeight(world, from, maxDown = 4)` | `queries.cells` | since 0.2.0-dev.33.28: how high the ground is under a point, in the server's world or the player's own game, cheap enough for every frame ([Ground height and shape casts](#ground-height-and-shape-casts-since-020-dev3328)) |
 | `Queries.ShapeCast(world, from, to, shape)` | `queries.cells` | since 0.2.0-dev.33.28: how far a ball or a box is free on a straight way, against terrain and buildings |
+| `Queries.ReadCells(world, from, sizeX, sizeY, sizeZ)` | `queries.cells` | since 1.0: the half-metre cells of a box, all or nothing ([The cells themselves](#the-cells-themselves-and-what-is-loaded-since-10)) |
+| `Queries.IsAreaLoaded(world, center, radius = 16)` | `queries.cells` | since 1.0: whether the ground of a square is loaded; null when not known |
 | `Queries.ShroudAt(at)` | `queries.shroud` | since 0.2.0-dev.33.28: whether a point is in the shroud, and whether a player can live there ([The playable area and the shroud](#the-playable-area-and-the-shroud-kiln142-g2)) |
 | `Queries.PlayableBounds()` | `queries.playable_bounds` | since 0.2.0-dev.33.28: the box the game keeps players inside |
 | `Queries.EntitiesInSphere(center, radius, exclude = default, max = 4096)` | `queries.overlap_origins` | entities whose origin is within the sphere, nearest first |
 | `Queries.EntitiesInBox(center, halfExtents, exclude = default, max = 4096)` | `queries.overlap_origins` | entities whose origin is within the axis-aligned box, nearest to its centre first |
+| `Queries.EntitiesInSphereWith(component, center, radius, exclude = default, max = 4096)` | `queries.overlap_origins` | since 1.0: as `EntitiesInSphere`, of the entities that have the component ([Entities with a component](#entities-with-a-component-since-10)) |
 | `Queries.CollidersInBox(center, halfExtents, exclude = default, max = 4096)` | `queries.collider_volume` | since 1.0: entities whose physics collider overlaps the axis-aligned box, nearest origin first ([Colliders and props](#colliders-and-props-since-10)) |
 | `Queries.CollidersInSphere(center, radius, exclude = default, max = 4096)` | `queries.collider_volume` | since 1.0: collider entities overlapping the sphere's enclosing box whose origin is within `radius`, nearest first |
 | `Queries.PropsInBox(center, halfExtents, exclude = default, max = 4096)` | `queries.collider_volume` | since 1.0: non-creature, non-player root props whose physics collider overlaps the box, nearest first |
@@ -559,6 +562,36 @@ ball of 4 m over 64 m half a million, which is no question for every frame).
 through the engine's voxel reader (`build/VoxelGridReady`, `build/VoxelGridRead`, the reader locks the game's own
 readers take), asks whether a tile is loaded first, and writes nothing. A fault turns `queries.cells` off for the process.
 
+### The cells themselves, and what is loaded (since 1.0)
+
+`Queries.ReadCells` gives the half-metre cells of a box (at most 128 a side, 64 m) for a mod with its own idea of the
+ground: a free place to put somebody, a slice for its own picture of a cave, where a material lies. All or nothing: with
+one cell of the box not loaded the answer is `NotLoaded` and there are no cells.
+
+`Queries.IsAreaLoaded(world, center, radius)` says whether the ground of a square is there, without copying a cell: true,
+false, or **null when that can't be known** (the world is not there, the square leaves the world, `queries.cells` is off).
+
+```csharp
+// Wait for the ground round the goal, then find the first free cell above its lowest one.
+if (!Capabilities.Is("queries.cells")) return;
+if (Queries.IsAreaLoaded(WorldKind.Client, goal, radius: 8) != true) return; // not yet, or not known: ask again later
+var cells = Queries.ReadCells(WorldKind.Client, goal with { Y = goal.Y - 2 }, 1, 16, 1);
+if (!cells.Ok) return;
+for (var y = 0; y < cells.SizeY; y++)
+    if ((cells[0, y, 0] & 0xff) == 0) // the low byte is the material, 0 is nothing
+    {
+        Mark(cells.Origin with { Y = cells.Origin.Y + y * cells.CellSize });
+        break;
+    }
+```
+
+A cell is the material in the low byte (1 to 127 terrain, 128 and up a building's block) and how full it is in the high
+byte; `cells[x, y, z]` counts from `Origin`, the low corner of the first cell. Nothing is kept between calls and the cost
+grows with the box: each answer is two bytes of new memory for each cell, 4 MB for the largest, and while a box is read
+other questions about the same world's cells wait (`GroundHeight` and `ShapeCast` too, also another mod's). So read a large
+box in slices over several frames. How long the largest takes in a running game has not been measured. On a player joined to someone else's server both answer from what that player's own game has streamed
+in: a far place is not loaded there, which says nothing about what the server has. The server needs no mod for it.
+
 ## The playable area and the shroud (kiln#142 G2)
 
 `Queries.ShroudAt(at)` (since 0.2.0-dev.33.28) samples the shroud of the server's world with the game's own sampler:
@@ -786,6 +819,32 @@ if (near.Ok)
   calls throw `KilnUnavailableException` naming `queries.collider_volume`. Verified by native and managed unit tests;
   dense-base live server profiling has not been run yet.
 
+## Entities with a component (since 1.0)
+
+A mod that asks which creatures are near a point, again and again, wants only a few of the entities there.
+`Queries.EntitiesInSphere` reads the position of every entity in the world, which takes milliseconds in a wood.
+`Queries.EntitiesInSphereWith` starts from the entities that have one component and reads only theirs.
+
+```csharp
+if (!Capabilities.Is("queries.overlap_origins")) return;
+var near = Queries.EntitiesInSphereWith("Movement", center, radius: 30);
+if (near.Ok)
+    foreach (var mover in near.Entities)   // whatever has a Movement, creatures among them, nearest first
+        Log.Info($"near: {mover}");
+```
+
+- **The same answer** as `EntitiesInSphere` with the others left out: the same order, `exclude`, `max`, `Total` and
+  `Truncated`.
+- **The component** is one the entity itself has, named as for `World.Find` (`"Movement"` is `keen::ecs::Movement`).
+  What only its template lists doesn't count, as with `World.Has`. A name the world doesn't know gives an empty list,
+  so check the spelling.
+- **Cost.** One pass over the game's entity map to find who has the component, then a position read for each of those
+  only. The pass was measured at 0.43 ms for 2,800 entities, a one-time check included; the whole call has not been timed
+  in a wood in the game yet. Your mod's Gate frame budget is charged one read for each position.
+- **Threads and callers** as for `EntitiesInSphere`: server, tick thread. A late call from a mod that already unloaded
+  returns `Ok = false`, `Reason = "OwnerRetired"`. A sphere only. Players need nothing new. A `kiln.queries` older than
+  1.0 throws `KilnUnavailableException`.
+
 ## What the hit does not say
 
 No surface normal, no cell coordinate, no entity. The position lies a hair before the voxel's face
@@ -848,6 +907,9 @@ server's broad-phase physics scene for unique entities whose colliders overlap t
 `KilnQueryEntityRequest` (extents at most `KILN_QUERY_COLLIDER_MAX_EXTENT` = 256 m), writing ids into `out` sorted
 nearest first and counts/status into `KilnQueryEntityResult`. Tick thread, outside programs; requires
 `queries.collider_volume` ([Colliders and props](#colliders-and-props-since-10)).
+Since 1.0 also `entities_with_by(owner, component, &request, out, capacity, &result)` at offset 232 (table size 240):
+`entities_by` over the entities that have the per-entity component `component`
+([Entities with a component](#entities-with-a-component-since-10)).
 
 
 ### Extended native paths (0.2.0-dev.32.23, mod API 0.2.47)
