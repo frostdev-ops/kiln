@@ -246,14 +246,16 @@ public:
         Entry* e = s ? entry(entity, set) : nullptr;
         if (!e) return 0;
         e->asked = true;
-        return s->swings_only ? e->normal : e->pose;
+        if (s->swings_only) return e->normal;
+        // one the game has no joints for yet would draw its skeleton's rest, far from the character
+        return e->drawn.empty() ? 0 : e->pose;
     }
     bool own_poses(uint32_t entity, OwnPoseRef* out, uint32_t capacity, uint32_t* count) {
         std::lock_guard lock(mu_);
         uint32_t n = 0;
         for (auto it = entries_.lower_bound({entity, 0}); it != entries_.end() && it->first.first == entity; ++it) {
             const Entry& e = it->second;
-            if (!e.pose) continue;
+            if (!e.pose || e.drawn.empty()) continue;  // none, or not filled yet (pose_for)
             if (out && n < capacity) out[n] = {it->first.second, e.pose, e.set->own(), e.set->parents.data()};
             ++n;
         }

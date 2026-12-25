@@ -228,6 +228,25 @@ void builds_and_keeps_the_pose() {
     check(s.live.size() == 1 && s.creates == 2 && s.bad == 0, "wanted again");
 }
 
+// A pose the game hasn't been given joints for would draw its skeleton's rest, far from the character.
+void a_pose_is_handed_out_once_it_is_filled() {
+    kop::Table t;
+    Scene s;
+    t.set_sets(1, {tail()});
+    s.asks = {{5, 1}};
+    const std::vector<kop::Joint> ready = s.finished;
+    s.finished.clear();  // the graph isn't ready
+    step(t, s, 1, {5});
+    step(t, s, 2, {5});
+    kop::OwnPoseRef ref{};
+    uint32_t n = 9;
+    check(s.creates == 1 && s.submits == 0 && t.pose_for(5, 1) == 0, "made, not filled, not handed out");
+    check(t.own_poses(5, &ref, 1, &n) && n == 0, "nor listed");
+    s.finished = ready;
+    step(t, s, 3, {5});
+    check(t.pose_for(5, 1) != 0 && t.own_poses(5, &ref, 1, &n) && n == 1 && s.creates == 1, "filled: handed out");
+}
+
 void gone_entities_worlds_and_refusals() {
     kop::Table t;
     Scene s;
@@ -454,6 +473,7 @@ int main(int argc, char** argv) {
     } else {
         reads_sets();
         builds_and_keeps_the_pose();
+        a_pose_is_handed_out_once_it_is_filled();
         gone_entities_worlds_and_refusals();
         sets_change_and_swing();
         clips_and_turns();
