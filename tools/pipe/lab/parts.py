@@ -12,6 +12,7 @@ it ran on.
 """
 from concurrent.futures import ThreadPoolExecutor
 import contextlib
+from datetime import datetime, timezone
 import errno
 import fcntl
 import hashlib
@@ -53,13 +54,6 @@ def file_hash(path):
         return hashlib.file_digest(f, "sha256").hexdigest()
 
 
-def _inode(path):
-    try:
-        return os.stat(path).st_ino
-    except OSError:
-        return None
-
-
 def _look(path):
     s = os.lstat(path)
     return [s.st_size, s.st_mtime_ns, s.st_ino]
@@ -81,7 +75,6 @@ class Part:
     def __init__(self, home, manifest):
         self.home, self.files, self.manifest = home, home / "files", manifest
         self.kind, self.key, self.digest, self.facts = manifest["kind"], manifest["key"], manifest["digest"], manifest["facts"]
-        self.inode = _inode(self.files)  # a part that is made anew under the same name is another one
 
     @property
     def name(self):
@@ -181,7 +174,7 @@ class Parts:
                 if f["mode"] != "link":
                     os.chmod(tmp / "files" / rel, int(f["mode"], 8))
             manifest = dict(schema=PART_SCHEMA, kind=kind, key=key, digest=digest_of(files), size=sum(f["size"] for f in files.values()),
-                            made=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), facts=facts, files=files)
+                            made=datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"), facts=facts, files=files)
             _write(tmp / "MANIFEST.json", manifest)
             _write(tmp / "SEEN.json", dict(at=time.time(), files={rel: _look(tmp / "files" / rel) for rel in files}))
             home.parent.mkdir(parents=True, exist_ok=True)
@@ -235,7 +228,8 @@ class Parts:
         hashed whole once in every run, a large one once a day (or whole = True). A mode that somebody changed is put back: a server must
         not be able to write into a part."""
         want, seen, bad = part.manifest["files"], self._seen(part), []
-        if _inode(part.files) not in (None, part.inode):
+        now = self.get(part.kind, part.key)
+        if now and now.manifest["made"] != part.manifest["made"]:
             raise Machine(f"part {part.name} was dropped and made anew while this lab used it{' ' + when if when else ''}: nobody can say what it ran on")
         try:
             have = dict(_walk(part.files))

@@ -10,8 +10,20 @@ import world
 HOME = "labs/combat.weapon-hits"
 
 
+CASES = {  # what goes wrong on the server: (the verdict, words of its message, whether the controls hold)
+    "healthy": ({}, "PASS", "7 facts hold", True),
+    "hits-are-lost": (dict(listener="loses"), "FAIL", "0 hits of 2 blows, 2 heard by the mod", True),
+    "the-mod-hears-none": (dict(listener="nothing"), "FAIL", "2 hits of 2 blows, 0 heard by the mod", True),
+    "the-bot-never-strikes": (dict(never=True), "UNSURE", "a control does not hold", False),
+    "it-strikes-only-without-a-listener": (dict(listener="sits"), "UNSURE", "the game began 0 of 2 blows (the bot sits)", True),
+    "the-mod-does-not-answer": (dict(listener="dead"), "UNSURE", "hit-listener.listening came 0 times", None),
+    "no-mod-has-the-command": (dict(without_command=True), "BROKEN", "no mod of this lab has the command /listen", None),
+}
+
+
 class WeaponHits(world.Running):
-    def play(self, verdict, words="", controls=True, **fake):
+    def test_each_way_it_can_go(self):
+        """All cases in one run, side by side: each is the scenario under a name of its own, with its own trouble."""
         text = (world.REPO / HOME / "scenario.toml").read_text(encoding="utf-8")
         for x in re.search(r"touches = \[(.*)\]", text)[1].split(","):
             world.put(self.repo / x.strip(' "').replace("/**", "/x.txt"), "x")
@@ -20,37 +32,19 @@ class WeaponHits(world.Running):
         world.git(self.repo, "add", "-A")
         # the stand-in strikes in 30 ms, so the waits in vain may be a tenth of what a real server needs
         script = re.sub(r"within_s=(\d+)", lambda m: f"within_s={int(m[1]) / 10:g}", (world.REPO / HOME / "steps.py").read_text(encoding="utf-8"))
-        self.scenario(text, script, **fake)
-        r, said = self.run_lab("--once")
-        self.assertEqual(r["verdict"], verdict, said)
-        self.assertIn(words, r["message"])
-        if controls:
-            self.assertEqual([c["id"] for c in r["controls"] if c["ok"] is not True], [], said)
-        return r
-
-    def test_healthy(self):
-        self.play("PASS")
-
-    def test_hits_are_lost_beside_a_listener(self):
-        r = self.play("FAIL", "hits of 2 blows", listener="loses")
-        self.assertEqual([f["ok"] for f in r["facts"]], [False] * 6 + [True])
-
-    def test_the_listener_hears_none(self):
-        self.play("FAIL", "0 heard by the mod", listener="nothing")
-
-    def test_the_bot_strikes_only_without_a_listener(self):
-        """The game began no blow, so nobody knows whether it would have landed."""
-        self.play("UNSURE", "the game began 0 of 2 blows (the bot sits)", listener="sits")
-
-    def test_the_bot_never_strikes(self):
-        self.play("UNSURE", "a control does not hold", controls=False, never=True)
-
-    def test_the_listener_does_not_answer(self):
-        self.play("UNSURE", "hit-listener.listening came 0 times", controls=False, listener="dead")
-
-    def test_no_mod_has_the_command(self):
-        """As with a release that was built before the mod: the lab is wrong, not Kiln."""
-        self.play("BROKEN", "no mod of this lab has the command /listen", controls=False, order="lab-agent, hit-listener", without_command=True)
+        for case, (fake, *_) in CASES.items():
+            self.scenario(text.replace('"combat.weapon-hits"', f'"combat.{case}"', 1), script, **fake)
+        _, said = self.run_lab("--once")
+        got = {r["step"].removeprefix("lab/combat."): r for r in self.found}
+        self.assertEqual(set(got), set(CASES))
+        for case, (_, verdict, words, controls) in CASES.items():
+            with self.subTest(case):
+                r = got[case]
+                self.assertEqual(r["verdict"], verdict, r["message"])
+                self.assertIn(words, r["message"])
+                if controls is not None:
+                    self.assertEqual(all(c["ok"] is True for c in r["controls"]), controls)
+        self.assertEqual([f["ok"] for f in got["hits-are-lost"]["facts"]], [False] * 6 + [True])  # every weapon and the guard, and no fault
 
 
 if __name__ == "__main__":
