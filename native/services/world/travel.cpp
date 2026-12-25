@@ -274,6 +274,7 @@ const KilnWorldTravelApi kTravelTable = {
 void KILN_CALL travel_owner_retiring(KilnOwner owner, void*) {
     g_grants.drop_owner(owner);
     cast_owner_retiring(owner);
+    teleport_owner_retiring(owner);
 }
 
 }  // namespace

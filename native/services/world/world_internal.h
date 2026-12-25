@@ -445,6 +445,7 @@ void teleport_pre(const KilnTickInfo* tick);       // tick thread, Pre
 void teleport_in_program(KilnProgramCtx* ctx);      // kiln.world's own program update (worker thread)
 KilnResult teleport(KilnOwner owner, const KilnTeleportRequest* req, uint64_t* out);
 KilnResult teleport_cancel(uint64_t id);
+void teleport_owner_retiring(KilnOwner owner);  // its teleports go on, its callbacks are gone
 uint32_t teleports_pending();
 bool teleport_pushed(KilnEntity entity);  // its Teleport component is one asked for here, not the game's or the rider recovery's
 KilnResult teleport_force_stuck(KilnEntity entity, KilnTeleportFn cb, void* user);  // self-test only
