@@ -2780,31 +2780,43 @@ void store_blob_for(KilnOwner owner, std::string_view mod, const KilnContentHash
 // copy that two entries share counts once. A copy a later registration replaced is still allocated (the game may hold its
 // pointer) and is not in this account.
 std::string store_memory_json() {
+    struct Copy {
+        const uint8_t* bytes;
+        size_t size;
+        KilnOwner owner;
+        std::string mod;  // "": the owner's
+        bool effect;
+    };
+    std::vector<Copy> copies;
+    {
+        const std::lock_guard<std::mutex> lock(g_mu);  // not StoreLock: nothing changes, and a reader does no other thread's work
+        copies.reserve(g_blobs.size() + g_items.size());
+        for (const BlobItem& b : g_blobs)
+            if (b.bytes && b.size) copies.push_back({b.bytes, b.size, b.owner, !b.for_mod.empty() ? b.for_mod : b.ctx.mod, !b.for_mod.empty()});
+        for (const ResItem& it : g_items)
+            if (it.bytes && it.size) copies.push_back({it.bytes, it.size, it.owner, !it.mod.empty() ? it.mod : it.ctx.mod, false});
+    }
+    // the rest without the lock: the owners' names are the Gate's, and the addresses are only compared
     struct Held {
         uint64_t cooked = 0, effects = 0;
     };
     std::map<std::string, Held> mods;
     uint64_t cooked = 0, effects = 0;
-    {
-        const std::lock_guard<std::mutex> lock(g_mu);  // not StoreLock: nothing changes, and a reader does no other thread's work
-        std::unordered_set<const uint8_t*> seen;
-        seen.reserve(g_blobs.size() + g_items.size());
-        std::map<KilnOwner, std::pair<std::string, bool>> owners;  // the owner's mod ("": Kiln's own), and kiln.vfx's
-        const auto add = [&](const uint8_t* bytes, size_t size, KilnOwner owner, const std::string& named, const std::string& for_mod) {
-            if (!bytes || !size || !seen.insert(bytes).second) return;
-            auto at = owners.find(owner);
-            if (at == owners.end()) {
-                std::string label;
-                std::string mod = owner_mod(owner, &label);
-                at = owners.emplace(owner, std::make_pair(std::move(mod), label.rfind("kiln.vfx", 0) == 0)).first;
-            }
-            const bool effect = !for_mod.empty() || at->second.second;
-            (effect ? effects : cooked) += size;
-            const std::string& mod = !for_mod.empty() ? for_mod : !named.empty() ? named : at->second.first;
-            if (!mod.empty()) (effect ? mods[mod].effects : mods[mod].cooked) += size;
-        };
-        for (const BlobItem& b : g_blobs) add(b.bytes, b.size, b.owner, b.ctx.mod, b.for_mod);
-        for (const ResItem& it : g_items) add(it.bytes, it.size, it.owner, !it.mod.empty() ? it.mod : it.ctx.mod, {});
+    std::unordered_set<const uint8_t*> seen;
+    seen.reserve(copies.size());
+    std::map<KilnOwner, std::pair<std::string, bool>> owners;  // the owner's mod ("": Kiln's own), and kiln.vfx's
+    for (const Copy& c : copies) {
+        if (!seen.insert(c.bytes).second) continue;
+        auto at = owners.find(c.owner);
+        if (at == owners.end()) {
+            std::string label;
+            std::string mod = owner_mod(c.owner, &label);
+            at = owners.emplace(c.owner, std::make_pair(std::move(mod), label.rfind("kiln.vfx", 0) == 0)).first;
+        }
+        const bool effect = c.effect || at->second.second;
+        (effect ? effects : cooked) += c.size;
+        const std::string& mod = !c.mod.empty() ? c.mod : at->second.first;
+        if (!mod.empty()) (effect ? mods[mod].effects : mods[mod].cooked) += c.size;
     }
     nlohmann::json list = nlohmann::json::array();
     for (const auto& [mod, held] : mods) list.push_back(nlohmann::json::array({mod, held.cooked, held.effects}));
@@ -2816,8 +2828,8 @@ std::string store_memory_json() {
 // log calls the model) is `name`, ", " between them; "" when none did (a game model, Kiln's own, no such name).
 std::string store_model_mods(std::string_view name) {
     constexpr uint32_t kRenderModel = 0x177394c7u;  // FNV-1a of "keen::RenderModel" (registry.cpp asserts it)
-    std::set<std::string> mods;
     if (name.empty()) return {};
+    std::set<std::pair<KilnOwner, std::string>> found;  // whose, and the mod it names ("": the owner's)
     {
         const std::lock_guard<std::mutex> lock(g_mu);
         for (const ResItem& it : g_items) {
@@ -2827,12 +2839,12 @@ std::string store_model_mods(std::string_view name) {
             std::memcpy(&rel, it.bytes, 4);
             std::memcpy(&length, it.bytes + 4, 4);
             if (rel < 0 || length != name.size() || static_cast<size_t>(rel) > it.size || length > it.size - static_cast<size_t>(rel)) continue;
-            if (std::memcmp(it.bytes + rel, name.data(), length) != 0) continue;
-            std::string label;
-            const std::string mod = !it.mod.empty() ? it.mod : !it.ctx.mod.empty() ? it.ctx.mod : owner_mod(it.owner, &label);
-            if (!mod.empty()) mods.insert(mod);
+            if (std::memcmp(it.bytes + rel, name.data(), length) == 0) found.emplace(it.owner, !it.mod.empty() ? it.mod : it.ctx.mod);
         }
     }
+    std::set<std::string> mods;
+    for (const auto& [owner, named] : found)
+        if (const std::string mod = !named.empty() ? named : owner_mod(owner, nullptr); !mod.empty()) mods.insert(mod);
     std::string out;
     for (const std::string& mod : mods) out += (out.empty() ? "" : ", ") + mod;
     return out;
