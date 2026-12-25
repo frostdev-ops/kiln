@@ -162,64 +162,92 @@ public sealed partial class CopiesLabMod
         (byte[]?)typeof(World).GetMethod("ReadTemplateBytes", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public)
             ?.Invoke(null, [e, component]);
 
+    // Aggro is a template component; its per-entity half is DynamicAggro (the same component number, docs/re/world.md)
     private async Task Aggro()
     {
         var home = Pos(_bot);
         var e = await Put(Vukah, home with { X = home.X + 30 });
+        Creatures.Of(e).AiEnabled = false;
         await Steps(90);
+        static string Hex(byte[]? b) => b is null ? "none" : Convert.ToHexString(b);
         var before = TemplateBytes(e, "Aggro");
-        var own = World.ReadBytes(e, "Aggro");
-        var has = World.Has(e, "Aggro");
-        Info($"a fresh Vukah: has Aggro {has}, {own?.Length ?? 0} B of its own, its template's {Convert.ToHexString(before ?? [])}");
-        if (before is null) { Check(false, "no Aggro in a Vukah's template"); return; }
-        if (!has)
+        var own = World.ReadBytes(e, "DynamicAggro");
+        bool On() => World.Has(e, "DynamicAggro");
+        Info($"a fresh Vukah: has DynamicAggro {On()}, {own?.Length ?? 0} B of its own; its template's Aggro {Hex(before)}");
+        if (before is null || own is not { Length: > 0 }) { Check(false, "a Vukah without Aggro in its template or without DynamicAggro"); return; }
+
+        if (!Plant("keepaggro"))
         {
-            Check(await Component(e, "Aggro", before), "it has none of its own yet: putting it on is queued");
-            await Steps(20);
-            var on = TemplateBytes(e, "Aggro");
-            Check(World.Has(e, "Aggro") && on is not null && on.AsSpan().SequenceEqual(before), $"with Aggro put on, its template's reads as before: {World.Has(e, "Aggro")} {Convert.ToHexString(on ?? [])}");
-            own = World.ReadBytes(e, "Aggro");
+            foreach (var name in new[] { "DynamicAggro", "Aggro" })
+            {
+                var queued = await Component(e, name, null);
+                await Steps(20);
+                Info($"removal by the name {name}: queued {queued}, on it afterwards {On()}");
+                if (!On()) break;
+            }
         }
-        if (!Plant("keepaggro")) Check(await Component(e, "Aggro", null), "Aggro's removal is queued");
-        await Steps(20);
-        Check(!World.Has(e, "Aggro"), $"Aggro is off it: {!World.Has(e, "Aggro")}");
+        Check(!On(), $"Aggro is off it: {!On()}");
         var without = TemplateBytes(e, "Aggro");
-        Check(without is not null && without.AsSpan().SequenceEqual(before), $"its template's Aggro reads the same while it has none of its own: {Convert.ToHexString(without ?? [])}");
-        Check(await Component(e, "Aggro", own is { Length: > 0 } ? own : before), "putting it back is queued");
-        await Steps(20);
+        Check(without is null || without.AsSpan().SequenceEqual(before), $"while it is off, no other value is read as its template's: {Hex(without)}");
+
+        foreach (var name in new[] { "DynamicAggro", "Aggro" })
+        {
+            if (On()) break;
+            var queued = await Component(e, name, own);
+            await Steps(20);
+            Info($"putting back by the name {name}: queued {queued}, on it afterwards {On()}");
+        }
         var after = TemplateBytes(e, "Aggro");
-        Check(World.Has(e, "Aggro") && after is not null && after.AsSpan().SequenceEqual(before), $"back on it, the template reads as before: {Convert.ToHexString(after ?? [])}");
+        Check(On() && after is not null && after.AsSpan().SequenceEqual(before), $"back on it, the template reads as before: {On()} {Hex(after)}");
     }
 
     // ---- prompts ----
 
+    // The server takes a press up to RangeMeters + 2 m from the entity (Offers.PressReach); the game lights the prompt
+    // only closer (its own range is 2 m more and it turns on 2 m under it): so the creature starts near and moves away
     private async Task Prompts()
     {
         var home = Pos(_bot);
-        var near = await Put(Vukah, home with { X = home.X + 5.5 });
-        var far = await Put(Vukah, home with { Z = home.Z + 6.5 });
-        foreach (var e in new[] { near, far }) Creatures.Of(e).AiEnabled = false;  // held where they were put
+        var e = await Put(Vukah, home with { X = home.X + 3 });
+        Creatures.Of(e).AiEnabled = false;  // held where it is put
         await Steps(90);
-        var handled = new Dictionary<EntityId, int> { [near] = 0, [far] = 0 };
+        var handled = 0;
         var options = new OfferOptions { RangeMeters = (byte)(Plant("range") ? 5 : 4) };
-        foreach (var e in new[] { near, far })
-            Check(Offers.TryAdd(e, null, OfferVerbs.Inspect, x => handled[x.Entity]++, out var why, options), $"a prompt on {e}: {why}");
-        async Task<bool> Offered(EntityId e) => await Until(() => Reflected.Component(e, "InteractionOfferRuntime") is { } o && o.Get<bool>("isOffered"), 150);
-        Info($"offered: near {await Offered(near)}, far {await Offered(far)}");
+        Check(Offers.TryAdd(e, null, OfferVerbs.Inspect, _ => handled++, out var why, options), $"a prompt on {e}: {why}");
+        bool Lit() => Reflected.Component(e, "InteractionOfferRuntime") is { } o && o.Get<bool>("isOffered");
+        Info($"lit at first: {await Until(Lit, 300)}");
 
-        async Task Press(string what, EntityId e)
+        async Task Move(double want)
+        {
+            var offset = want;
+            for (var i = 0; i < 4; i++)
+            {
+                var moved = await Teleport.To(e, home with { X = home.X + offset });
+                await Steps(45);
+                var at = Pos(_bot).DistanceTo(Pos(e));
+                Info($"moved for {want} m: now {F(at)} m ({(moved.Ok ? "ok" : moved.Reason)})");
+                if (Math.Abs(at - want) < 0.2) break;
+                offset *= want / at;  // uneven ground
+            }
+        }
+
+        async Task Press(string what)
         {
             var d = Pos(_bot).DistanceTo(Pos(e));
+            var lit = Lit();
             var o = Reflected.Component(e, "InteractionOfferRuntime");
             if (o is null) { Check(false, $"{what}: no offer on it"); return; }
             Gameplay.Inject.Interact(_bot, e, o.Get<uint>("offerId"));
             await Steps(30);
-            Value($"press.{what}", $"{F(d)} {handled[e]}");
+            Value($"press.{what}", $"{F(d)} {handled} {lit}");
         }
 
-        await Press("near", near);
-        await Press("far", far);
-        await Press("far-again", far);
-        foreach (var e in new[] { near, far }) Offers.Remove(e);
+        await Press("plain");
+        await Move(5.5);
+        await Press("near");
+        await Move(6.5);
+        await Press("far");
+        await Press("far-again");
+        Offers.Remove(e);
     }
 }

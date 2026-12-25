@@ -11,7 +11,7 @@ Kiln's own whole copies of resources, prompts and the template read.
 data mods, which this driver installs and, where a file has to be made from the game's data, writes on the lab's machine.
 Prints PASS/FAIL/SKIP/INFO/ERROR lines, a table and "RESULT passed" (exit 0), "RESULT failed" (1) or
 "RESULT incomplete" (3: a question couldn't be asked). One point never stops the others.
---only villager,rules runs some points. --plant "leave nograph nopoints range keepaggro stillclip" makes the lab mod do the wrong
+--only villager,rules runs some points. --plant "leave nograph nopoints range keepaggro wrongclip stillclip" makes the lab mod do the wrong
 thing, --fault "rules buffs patch own join sync cook" makes a data mod or a question wrong: each must turn a check red.
 """
 import argparse
@@ -436,17 +436,17 @@ def points():
 
 def prompts():
     since = len(lines())
-    values, _ = cl("prompts", 150)
+    values, _ = cl("prompts", 200)
     got = {}
-    for what in ("near", "far", "far-again"):
-        d, n = (values.get(f"press.{what}") or "-1 -1").split()
-        got[what] = (float(d), int(n))
+    for what in ("plain", "near", "far", "far-again"):
+        d, n, lit = (values.get(f"press.{what}") or "-1 -1 False").split()
+        got[what] = (float(d), int(n), lit == "True")
     # the server measures from the entity's position to the player and takes up to RangeMeters + 2 = 6 m (Offers.cs PressReach)
-    check(abs(got["near"][0] - 5.5) < 0.3 and abs(got["far"][0] - 6.5) < 0.3,
-          f"the creatures were held where they were put: {got['near'][0]} m (5.5) and {got['far'][0]} m (6.5)")
-    check(got["near"][1] == 1 and 5.2 < got["near"][0] < 6.0, f"range 4: a press from {got['near'][0]} m is taken (handled {got['near'][1]})")
-    check(got["far"][1] == 0 and got["far"][0] > 6.0, f"range 4: a press from {got['far'][0]} m is refused (handled {got['far'][1]})")
-    check(got["far-again"][1] == 0, f"pressing again there is refused too (handled {got['far-again'][1]})")
+    check(all(g[2] for g in got.values()), f"the prompt was lit at each press: {[g[2] for g in got.values()]}")
+    check(got["plain"][1] == 1 and 0 < got["plain"][0] < 4.0, f"range 4: a press from {got['plain'][0]} m is taken (handled {got['plain'][1]})")
+    check(got["near"][1] == 2 and 5.2 < got["near"][0] < 6.0, f"range 4: a press from {got['near'][0]} m is taken (handled {got['near'][1]})")
+    check(got["far"][1] == 2 and got["far"][0] > 6.2, f"range 4: a press from {got['far'][0]} m is refused (handled {got['far'][1]})")
+    check(got["far-again"][1] == 2, f"pressing again there is refused too (handled {got['far-again'][1]})")
     said = logged(r"turned down a press from", since)
     check(len(said) == 1, f"kiln.log says the refusal once over both presses: {len(said)} line(s) {[tail(s) for s in said][:2]}")
 

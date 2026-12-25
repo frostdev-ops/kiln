@@ -7,6 +7,6 @@
   "side": "both",
   "clients": "mod",
   "boot": true,
-  "writes": ["ActorInput", "Aggro"],
+  "writes": ["ActorInput", "Aggro", "DynamicAggro"],
   "description": "Lab only: villager states, copies of game graphs, data rules that hold references, resource patch references, buff clones, prompts and Kiln's own writes beside a mod's copy. Driven by drive.py beside it."
 }

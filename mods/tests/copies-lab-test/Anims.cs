@@ -237,6 +237,65 @@ public sealed partial class CopiesLabMod
         catch (Exception x) { Info($"{e}: no AI switch: {x.Message.ReplaceLineEndings(" ")}"); }
     }
 
+    // ---- two bodies side by side: something the idle can't give ----
+
+    /// <summary>The farthest any slot of one body is from the same slot of the other (slots are in the body's own space).</summary>
+    private static double Apart(float[] a, float[] b)
+    {
+        var far = 0.0;
+        for (var i = 0; i + 2 < a.Length && i + 2 < b.Length; i += 3)
+            far = Math.Max(far, Math.Sqrt(Math.Pow(a[i] - b[i], 2) + Math.Pow(a[i + 1] - b[i + 1], 2) + Math.Pow(a[i + 2] - b[i + 2], 2)));
+        return far;
+    }
+
+    private sealed record Paired(bool Ok, string? Refused, double Median, double Worst);
+
+    /// <summary>Asks both bodies in the same step (null: left idle) and compares them step by step once the state has
+    /// blended in.</summary>
+    private async Task<Paired> Pair(EntityId one, EntityId two, Anim? first, Anim? second)
+    {
+        var leases = new List<AnimationLease>();
+        string? refused = null;
+        foreach (var (body, anim) in new[] { (one, first), (two, second) })
+        {
+            if (anim is null || Plant("leave")) continue;
+            var request = ActorAnimations.Play(body, anim.Sequence);
+            if (request.Lease is { } l) leases.Add(l);
+            if (!request.Ok) refused = request.Reason;
+        }
+        await Steps(12);
+        var seen = new List<double>();
+        for (var i = 0; i < 16; i++)
+        {
+            await Steps(1);
+            seen.Add(Apart(Read(one), Read(two)));
+        }
+        foreach (var l in leases) ActorAnimations.Release(l);
+        await Steps(90);
+        seen.Sort();
+        return new(refused is null, refused, seen[seen.Count / 2], seen[^1]);
+    }
+
+    // a villager's idle shifts too much to tell a pose from it, so: asked of both, they hold one pose; asked of one, not
+    private async Task SideBySide(EntityId v, EntityId w, string name, Anim a, Anim? wrong)
+    {
+        var both = await Pair(v, w, a, Plant("wrongclip") && wrong is not null ? wrong : a);
+        var one = await Pair(v, w, a, null);
+        var none = await Pair(v, w, null, null);
+        Info($"{name}: metres between the same slots of two villagers (median, worst of 16 steps): both asked {F(both.Median)} {F(both.Worst)}, one asked {F(one.Median)} {F(one.Worst)}, neither {F(none.Median)} {F(none.Worst)}");
+        Check(both.Ok && both.Median <= 0.05, $"{name}: two villagers asked for it hold the same pose: {F(both.Median)} m apart ({both.Refused})");
+        Check(one.Ok && one.Median > 0.1 && one.Median > both.Median * 3, $"{name}: one asked for it and one left idle do not: {F(one.Median)} m apart ({one.Refused})");
+    }
+
+    private void JudgeAsked(string name, Anim a, Played p)
+    {
+        var floor = Floor(p.Noise);
+        if (!p.Ok) { Check(false, $"{name} ({a.What}): refused: {p.Refused}"); return; }
+        Check(p.Asked > 0, $"{name} ({a.What}): the graph was asked for its id on {p.Asked} steps; the lease ended {p.Ends}");
+        Info($"{name}: a slot got {F(p.Moved)} m from everywhere its own idle had it (the idle itself gets {F(p.Noise)} m)");
+        Check(!p.StillAsked && p.After < floor, $"{name}: after it the body is back to {F(p.After)} m of the idle and the graph {(p.StillAsked ? "STILL asks for it" : "asks for it no more")}");
+    }
+
     // ---- the villagers ----
 
     private async Task VillagerPoint()
@@ -272,12 +331,26 @@ public sealed partial class CopiesLabMod
         await Steps(120);
         var (first, noise) = await Rest(v);
         Info($"a townfolk {v}: {first[0].Length / 3} slots, the idle gets {F(noise)} m from itself, plays {Villagers.Of(v)?.AnimationGraph}");
-        foreach (var name in new[] { "warshout", "highguard", "kneel", "clocked", "stride", "packwave" })
+        var w = await Put(Townfolk, home with { X = home.X + 14, Z = home.Z + 3 });
+        await Steps(120);
+        Villagers.Of(w)?.Stay();
+        Hold(w);
+        await Steps(120);
+        var names = new[] { "warshout", "highguard", "kneel", "clocked", "stride", "packwave" };
+        for (var i = 0; i < names.Length; i++)
         {
+            var name = names[i];
             if (!_anims.TryGetValue(name, out var a)) { Check(false, $"{name}: no sequence"); continue; }
-            Judge(name, a, await Play(v, a));
+            JudgeAsked(name, a, await Play(v, a));
+            await SideBySide(v, w, name, a, _anims.GetValueOrDefault(names[(i + 2) % names.Length]));
         }
-        if (_anims.TryGetValue("staffcast", out var none)) NotMoved("staffcast, which the villagers' graph has no state for,", await Play(v, none));
+        if (_anims.TryGetValue("staffcast", out var no))
+        {
+            var both = await Pair(v, w, no, no);
+            var one = await Pair(v, w, no, null);
+            Check(!(both.Median <= 0.05 && one.Median > 0.1),
+                $"control: staffcast, which the villagers' graph has no state for, does not pass both ways: both asked {F(both.Median)} m apart, one asked {F(one.Median)} m ({one.Refused})");
+        }
         else Check(false, "staffcast: no sequence");
 
         // the blend: held at 0, at 0 again and at 1, each with its own play (a hold stays until it is let go)
