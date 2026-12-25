@@ -48,10 +48,38 @@ public sealed class BodyPlacesTests : IDisposable
         public void ClearShapes() { }
         public void ApplyPhysics(EntityId entity, BodyShape? shape) { }
         public void ClearPhysics() { }
-        public void DrawPlaces(EntityId entity, PlacedDraw? draw) => Places.Add((entity.Value, draw));
+        public Action<EntityId, PlacedDraw?>? OnPlaces;
+        public void DrawPlaces(EntityId entity, PlacedDraw? draw)
+        {
+            Places.Add((entity.Value, draw));
+            OnPlaces?.Invoke(entity, draw);
+        }
         public bool JoinedClient => Joined;
         public bool IsClient => Joined;
         public void Log(LogLevel level, string text) => Logs.Add($"{level}: {text}");
+    }
+
+    /// <summary>The network and native's table behind the real BodyPartSync.</summary>
+    private sealed class FakePartHost : IBodyPartHost
+    {
+        public bool IsServer { get; init; }
+        public bool IsClient { get; init; }
+        public uint ClientWorldSession { get; init; }
+        public int MaxMessageBytes => BodyPartWire.MaxMessageBytes;
+        public readonly List<(ushort Message, byte[] Body)> Sent = [];
+        public readonly List<(ushort Message, byte[] Body)> ToPeer = [];
+        public readonly Dictionary<uint, PlacedDraw> Table = [];
+        public void Broadcast(ushort message, byte[] body) => Sent.Add((message, body));
+        public void Send(object peer, ushort message, byte[] body) => ToPeer.Add((message, body));
+        public PlacedPartState State(uint entity, uint place) => PlacedPartState.NoPose;
+        public void Log(LogLevel level, string text) { }
+
+        public bool Native(uint entity, PlacedDraw? draw)
+        {
+            if (draw is null) Table.Remove(entity);
+            else Table[entity] = draw;
+            return true;
+        }
     }
 
     private readonly VisualsRuntimeTests.MockVisualsHost _visuals = new();
@@ -256,6 +284,110 @@ public sealed class BodyPlacesTests : IDisposable
         Assert.Empty(LastDraw!.Regions);
         Assert.Equal("m:ears", Assert.Single(BodyRegions.HiddenOn(P)).By);
         Assert.Throws<ArgumentException>(() => BodyRegions.Hide(P, "m:nothing"));
+    }
+
+    [Fact]
+    public void More_hidden_regions_of_one_slot_than_the_game_can_hide_are_named_once()
+    {
+        Join();
+        for (var i = 1; i <= 5; i++)
+            BodyPlaceCatalog.Register(new ModRegion("m", $"r{i}", $"m:r{i}", $"R{i}", BodyPartSlot.Head,
+                new Guid(i, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1)));
+        BodyPlaceCatalog.Register(new ModRegion("m", "arm", "m:arm", "Arm", BodyPartSlot.Hands, new Guid(9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1)));
+        foreach (var r in new[] { "r1", "r2", "r3", "arm", "r4" }) Assert.True(BodyRegions.Hide(P, $"m:{r}"));
+        Assert.DoesNotContain(_host.Logs, l => l.Contains("at most"));   // four of the head, one of another slot
+
+        Assert.True(BodyRegions.Hide(P, "m:r5"));
+        var said = Assert.Single(_host.Logs, l => l.Contains("at most"));
+        Assert.StartsWith("Warn", said);
+        Assert.Contains("5 regions of the body's Head", said);
+        Assert.Contains("m:r5 (code)", said);
+        Assert.DoesNotContain("m:arm", said);
+        Assert.Equal(6, LastDraw!.Regions.Count);   // nothing is left out: the player's game takes the first it has room for
+
+        BodyRegions.Show(P, "m:r5");
+        BodyRegions.Hide(P, "m:r5");
+        Assert.Single(_host.Logs, l => l.Contains("at most"));
+    }
+
+    [Fact]
+    public void A_part_native_cannot_hold_stays_out_and_the_others_are_still_handed_over()
+    {
+        IReadOnlyList<PlacedPartDef> given = [];
+        BodyPlaceCatalog.Publish = d => given = d;
+        BodyPlaceCatalog.Register(new ModPlacedPart("m", "huge", 0x51a0d00f, "m:back", "Huge",
+            new PlacedPartDef(0x51a0d00f, Number("back"), 0, 0, 0, 0, 0, 0,
+                [.. Enumerable.Range(0, BodyPlaceCatalog.MaxModels + 1).Select(i => new PlacedModelDef((uint)i, Guid.Empty, 0))], []), []));
+        Assert.Equal([Pack, Cape, Ears], given.Select(d => d.Item));
+        BodyPlaceCatalog.Forget("m");
+        Assert.Empty(given);
+    }
+
+    [Fact]
+    public void Two_mods_with_one_short_name_have_two_places_and_the_short_name_means_neither()
+    {
+        Assert.True(BodyPlaceCatalog.TryRegister(new ModPlace("n", "back", "n:back", "Their Back", null, LookUnlock.Always), out _));
+        Assert.Equal(["m:back", "n:back"], BodyPlaces.All.Where(p => p.Place.Key.EndsWith(":back")).Select(p => p.Place.Key));
+        Assert.Null(BodyPlaces.Find("back"));
+        Assert.Equal("Their Back", BodyPlaces.Find("n:back")!.DisplayName);
+        Assert.Equal(["m:cape", "m:pack"], BodyPlaces.PartsFor("m:back").Select(p => p.BlockKey).Order());
+        Assert.Empty(BodyPlaces.PartsFor("n:back"));
+
+        Join();
+        Assert.Throws<ArgumentException>(() => BodyPlaces.Set(P, "back", new LookItemRef(Pack)));
+        Assert.True(BodyPlaces.Set(P, "m:back", new LookItemRef(Pack)));
+        // the other mod goes: this one's place, and what is worn there, stay
+        BodyPlaceCatalog.Forget("n");
+        Assert.Equal("m:back", BodyPlaces.Find("back")!.Place.Key);
+        Assert.Equal(Pack, Assert.Single(BodyPlaces.Of(P)).Value.Part.Value);
+    }
+
+    // The real look side, the real channel frames and the real client side, one after the other (they are statics of one
+    // process): what the server's API sets is what the other PC writes into its native table and reads back.
+    [Fact]
+    public void What_the_server_sets_is_what_another_players_game_draws()
+    {
+        var net = new FakePartHost { IsServer = true };
+        BodyPartSync.Reset(net);
+        try
+        {
+            _host.OnPlaces = BodyPartSync.Set;
+            Join();
+            Assert.Empty(net.Sent);   // a character that wears nothing there costs no message
+            Assert.True(BodyPlaces.Set(P, "m:back", new LookItemRef(Pack), new PartColors { Main = Copper }));
+            Assert.True(BodyRegions.Hide(P, "m:human-ears"));
+            var draw = LastDraw!;
+            BodyPartSync.SendSnapshot("late");
+            var frames = net.Sent.ToList();
+            var late = Assert.Single(net.ToPeer);
+            _host.PlayerList.Clear();   // the player leaves
+            _host.Setups.Clear();
+            AppearanceRuntime.Pump(1);
+            var gone = Assert.Single(net.Sent.Skip(frames.Count));
+            Assert.Empty(BodyPartSync.Held);
+
+            List<(ushort Message, byte[] Body)>[] ways = [frames, [(late.Message, late.Body)]];
+            foreach (var how in ways)
+            {
+                var pc = new FakePartHost { IsClient = true, ClientWorldSession = 1 };
+                BodyPartSync.Reset(pc);
+                BodyPlacesClient.Reset();
+                _host.Joined = true;
+                foreach (var (message, body) in how) Assert.True(BodyPartSync.OnFrame(true, message, body));
+                Assert.True(PlacedDraws.Same(draw, pc.Table[P.Value]));
+                var worn = Assert.Single(BodyPlaces.Of(P));
+                Assert.Equal(("m:back", Pack, Copper), (worn.Key.Key, worn.Value.Part.Value, worn.Value.Colors!.Main!.Value));
+                Assert.Equal("m:human-ears", Assert.Single(BodyRegions.HiddenOn(P)).Region.Key);
+                Assert.True(BodyPartSync.OnFrame(true, gone.Message, gone.Body));
+                Assert.Empty(pc.Table);
+                Assert.Empty(BodyPlaces.Of(P));
+            }
+        }
+        finally
+        {
+            _host.OnPlaces = null;
+            BodyPartSync.Reset();
+        }
     }
 
     [Fact]

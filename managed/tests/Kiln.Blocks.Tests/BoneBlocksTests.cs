@@ -402,6 +402,20 @@ public sealed class BoneBlocksTests : IDisposable
     }
 
     [Fact]
+    public void Always_starts_for_the_next_player_with_the_same_entity()
+    {
+        BoneClipStates.Roster = () => [P];
+        Clip("breathe", "always");
+        BoneClipStates.Sweep();
+        Assert.Equal(["breathe"], Playing(P));
+        BoneRuntime.Gone(P);
+        BoneClipStates.Left(P);
+        Assert.Empty(Playing(P));
+        BoneClipStates.Sweep();
+        Assert.Equal(["breathe"], Playing(P));
+    }
+
+    [Fact]
     public void A_mod_that_makes_its_blocks_again_takes_its_sets_clips_and_whiles()
     {
         BoneClipStates.Roster = () => [P];

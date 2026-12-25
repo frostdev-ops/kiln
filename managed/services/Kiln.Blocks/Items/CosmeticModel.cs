@@ -187,7 +187,7 @@ public sealed record WornLook : IBlock
     [JsonConverter(typeof(FitsConverter))]
     public Fit? Fits { get; init; }
 
-    /// <summary>What is not drawn while this is worn. Nothing else is hidden: a chest piece that covers the chest has to say so.</summary>
+    /// <summary>What is not drawn while this is worn. Nothing else is hidden: a chest piece that covers the chest has to say so. A part in a place (<see cref="BodyPartBlock.Place"/>) hides them while it is there: not while its model loads or something worn covers it.</summary>
     [JsonConverter(typeof(NamedEnumListConverter<BodyPart>))]
     public IReadOnlyList<BodyPart>? Hides { get; init; }
 

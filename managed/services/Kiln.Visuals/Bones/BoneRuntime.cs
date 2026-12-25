@@ -18,7 +18,8 @@ internal interface IBoneHost
     uint ClientWorldSession { get; }
     uint ServerWorldSession { get; }
     int MaxMessageBytes { get; }
-    /// <summary>The steady clock in milliseconds (QPC, as <c>std::chrono::steady_clock</c>): what the sinks get.</summary>
+    /// <summary>The clock the sinks count by: <see cref="Environment.TickCount64"/>, which is native's GetTickCount64
+    /// (kiln_own_bones.h, kiln_bone_layer.h). Another clock would put every clip at another place than this side thinks.</summary>
     long NowMs { get; }
     /// <summary><see cref="Environment.TickCount64"/>: what a mod reads.</summary>
     long TickMs { get; }
@@ -46,12 +47,17 @@ internal static class BoneRuntime
         public uint Clip;
         public float Weight, Speed, Place = float.NaN, FadeIn, FadeOut;
         public long Start, StartedTick, End;
+        /// <summary>Joined client: its start was raised and its end not yet.</summary>
+        public bool Announced;
     }
 
     private static readonly object Gate = new();
     private static IBoneHost _host = BoneSync.LiveHost.Instance;
     /// <summary>Server: what each character plays.</summary>
     private static readonly Dictionary<uint, List<Play>> Server = new();
+    /// <summary>Server: whose list changed since it was last sent. A list goes out at most once a step, however often mods
+    /// change it.</summary>
+    private static readonly HashSet<uint> Changed = new();
     /// <summary>Joined client: what the server sent.</summary>
     private static readonly Dictionary<uint, List<Play>> Received = new();
     /// <summary>This PC's code turns, by character, mod (ordinal: the order they apply in) and joint.</summary>
@@ -59,7 +65,8 @@ internal static class BoneRuntime
     // The characters each sink holds a list that isn't empty for.
     private static readonly HashSet<uint> OwnClips = new(), PlayerClips = new(), OwnTurns = new(), PlayerTurns = new();
     private static IBoneSink? _ownTold, _playerTold;
-    private static int _catalogTold = -1;
+    private static int _catalogTold = -1, _announcedFor = -1;
+    private static bool _filesTold;
     private static readonly Dictionary<uint, int> Misses = new();
     private static readonly List<KilnEvent> Queued = new();
     private static readonly HashSet<string> Told = new(StringComparer.Ordinal);
@@ -75,6 +82,7 @@ internal static class BoneRuntime
         {
             _host = host ?? BoneSync.LiveHost.Instance;
             Server.Clear();
+            Changed.Clear();
             Received.Clear();
             Turned.Clear();
             OwnClips.Clear();
@@ -82,7 +90,8 @@ internal static class BoneRuntime
             OwnTurns.Clear();
             PlayerTurns.Clear();
             _ownTold = _playerTold = null;
-            _catalogTold = -1;
+            _catalogTold = _announcedFor = -1;
+            _filesTold = false;
             Misses.Clear();
             Queued.Clear();
             Told.Clear();
@@ -143,48 +152,55 @@ internal static class BoneRuntime
             else
             {
                 var (start, startedTick, fadeIn) = (p.Start, p.StartedTick, p.FadeIn);
+                var over = false;
                 if (place is null)
                 {
                     if (!float.IsNaN(p.Place)) start = now - At(p.Place, clip.Seconds, speed);                      // goes on from where it was held
-                    else if (!clip.Loop) (start, startedTick, fadeIn) = (now, _host.TickMs, 0);                     // a clip with an end starts over
+                    else if (!clip.Loop) (start, startedTick, over) = (now, _host.TickMs, true);                    // a clip with an end starts over
                     else if (speed != p.Speed && speed > 0) start = now - (long)((now - p.Start) * (double)p.Speed / speed);  // keeps its place
                 }
+                // The fade counts from the start: when that moves, a clip that is all there must not fade in again.
+                if (start != p.Start) fadeIn = FadeAt(p.FadeIn, now - p.Start, over ? 0 : now - start);
                 var next = place ?? float.NaN;
                 changed = weight != p.Weight || speed != p.Speed || fade != p.FadeOut || start != p.Start || !next.Equals(p.Place);
                 (p.Weight, p.Speed, p.FadeOut, p.Start, p.StartedTick, p.FadeIn, p.Place) = (weight, speed, fade, start, startedTick, fadeIn, next);
             }
-            if (changed) PushLocked(character.Value);
+            if (changed) ChangedLocked(character.Value);
         }
-        if (changed) Send(character.Value);
         Raise(events);
         return true;
 
         static long At(float place, float seconds, float speed) => speed > 0 ? (long)(place * seconds * 1000 / speed) : 0;
+
+        // The fade-in that is as far at age `to` as `fade` was at age `from`; 0: it is over.
+        static float FadeAt(float fade, long from, long to) => from >= fade * 1000 ? 0 : from <= 0 ? fade : fade * to / from;
+    }
+
+    // Under Gate, server: this character's list goes to this game's sinks now, and to the joined clients with this step.
+    private static void ChangedLocked(uint entity)
+    {
+        Changed.Add(entity);
+        PushLocked(entity);
     }
 
     /// <summary>Server: puts a clip at a place for everyone, and starts it there when it doesn't play.</summary>
     internal static bool Hold(EntityId character, BoneClipEntry clip, float place)
     {
         if (character.IsNone || !_host.Exists(character)) return false;
-        var playing = false;
-        var moved = false;
         lock (Gate)
         {
             // already playing: only the place changes, the weight and speed stay as they were
             if (Server.TryGetValue(character.Value, out var list) && list.Find(x => x.Clip == clip.Number && x.End == 0) is { } p)
             {
-                playing = true;
                 if (!p.Place.Equals(place))
                 {
                     p.Place = place;
-                    moved = true;
-                    PushLocked(character.Value);
+                    ChangedLocked(character.Value);
                 }
+                return true;
             }
         }
-        if (!playing) return StartClip(character, clip, null, place);
-        if (moved) Send(character.Value);
-        return true;
+        return StartClip(character, clip, null, place);
     }
 
     internal static bool StopClip(EntityId character, BoneClipEntry clip, float? fade)
@@ -198,11 +214,33 @@ internal static class BoneRuntime
             p.FadeOut = fade ?? clip.Fade;
             p.End = _host.NowMs;
             ev = new BoneClipEndedEvent(character, clip.Full, clip.DisplayName);
-            PushLocked(character.Value);
+            ChangedLocked(character.Value);
         }
-        Send(character.Value);
         Raise([ev]);
         return true;
+    }
+
+    /// <summary>Server: a character is gone (a player left): its list goes, so the next one with this id starts with none.</summary>
+    internal static void Gone(EntityId character)
+    {
+        List<KilnEvent> events = [];
+        lock (Gate) GoneLocked(character.Value, events);
+        Raise(events);
+    }
+
+    private static void GoneLocked(uint entity, List<KilnEvent> events)
+    {
+        Misses.Remove(entity);
+        if (!Server.Remove(entity, out var gone)) return;
+        foreach (var p in gone.Where(p => p.End == 0))
+            if (BoneCatalog.FindClip(p.Clip) is { } c) events.Add(new BoneClipEndedEvent(new EntityId(entity), c.Full, c.DisplayName));
+        ChangedLocked(entity);
+    }
+
+    /// <summary>Server: some character plays a clip.</summary>
+    internal static bool Plays
+    {
+        get { lock (Gate) return Server.Count != 0; }
     }
 
     /// <summary>The clips this game knows a character to play (not those that are ending), in the order they apply.</summary>
@@ -218,24 +256,31 @@ internal static class BoneRuntime
     }
 
     /// <summary>Server tick: a new world drops everything; a clip without a loop ends at its end; ended clips go once their fade
-    /// is over; a character that is gone (seen gone twice, a second apart) takes its list with it.</summary>
+    /// is over; a character that is gone (seen gone twice, a second apart) takes its list with it. Then the lists that changed
+    /// since the last step are sent. Without any list it does nothing.</summary>
     internal static void ServerTick()
     {
         var session = _host.ServerWorldSession;
-        List<uint> send = [];
-        List<KilnEvent> events = [];
+        List<KilnEvent> events;
         var reset = false;
         List<uint>? check = null;
         lock (Gate)
         {
             reset = _serverSession != 0 && session != _serverSession;
             _serverSession = session;
+            if (!reset && Server.Count == 0 && Changed.Count == 0)
+            {
+                TellSinksLocked();
+                return;
+            }
+            events = [];
+            List<uint> touched = [];
             var now = _host.NowMs;
             if (!reset)
             {
                 foreach (var (entity, list) in Server)
                 {
-                    var touched = false;
+                    var change = false;
                     for (var i = list.Count - 1; i >= 0; i--)
                     {
                         var p = list[i];
@@ -248,9 +293,14 @@ internal static class BoneRuntime
                         }
                         else if (now - p.End < (long)(p.FadeOut * 1000)) continue;
                         else list.RemoveAt(i);
-                        touched = true;
+                        change = true;
                     }
-                    if (touched) send.Add(entity);
+                    if (change) touched.Add(entity);
+                }
+                foreach (var entity in touched)
+                {
+                    if (Server[entity].Count == 0) Server.Remove(entity);
+                    ChangedLocked(entity);
                 }
                 if (Server.Count != 0 && now - _pruned >= PruneEveryMs)
                 {
@@ -273,21 +323,10 @@ internal static class BoneRuntime
                     }
                     var misses = Misses.GetValueOrDefault(entity) + 1;
                     Misses[entity] = misses;
-                    if (misses < 2) continue;
-                    Misses.Remove(entity);
-                    if (!Server.Remove(entity, out var gone)) continue;
-                    foreach (var p in gone.Where(p => p.End == 0))
-                        if (BoneCatalog.FindClip(p.Clip) is { } c) events.Add(new BoneClipEndedEvent(new EntityId(entity), c.Full, c.DisplayName));
-                    send.Add(entity);
+                    if (misses >= 2) GoneLocked(entity, events);
                 }
             }
-        lock (Gate)
-            foreach (var entity in send)
-            {
-                if (Server.TryGetValue(entity, out var list) && list.Count == 0) Server.Remove(entity);
-                PushLocked(entity);
-            }
-        foreach (var entity in send.Distinct()) Send(entity);
+        SendChanged();
         Raise(events);
         lock (Gate) TellSinksLocked();
     }
@@ -300,6 +339,7 @@ internal static class BoneRuntime
         {
             drop = [.. Server.Keys];
             Server.Clear();
+            Changed.Clear();
             _epoch++;
             Misses.Clear();
             _serverSession = 0;
@@ -309,29 +349,38 @@ internal static class BoneRuntime
         foreach (var f in BoneWire.EncodeClear(drop, _host.MaxMessageBytes)) _host.Broadcast(BoneWire.MsgClear, f);
     }
 
-    /// <summary>Server: a Kiln client's kiln:bones is ready: it gets every list held.</summary>
+    /// <summary>Server: a Kiln client's kiln:bones is ready: it gets every list held, and nothing when there is none (what an
+    /// earlier server sent went with the client's leaving it).</summary>
     internal static void SendSnapshot(object peer)
     {
         List<BoneWireEntity> entities;
         lock (Gate)
         {
+            if (Server.Count == 0) return;
             var now = _host.NowMs;
             entities = [.. Server.Where(p => p.Value.Count != 0).OrderBy(p => p.Key).Select(p => Wire(p.Key, p.Value, now))];
         }
         foreach (var f in BoneWire.EncodeSnapshot(entities, _host.MaxMessageBytes)) _host.Send(peer, BoneWire.MsgSnapshot, f);
     }
 
-    private static void Send(uint entity)
+    // Server: the lists that changed since the last step, together in as few frames as they fit in.
+    private static void SendChanged()
     {
-        BoneWireEntity? block;
+        List<BoneWireEntity> lists = [];
+        List<uint> none = [];
         lock (Gate)
         {
-            if (!_host.IsServer) return;
-            block = Server.TryGetValue(entity, out var list) && list.Count != 0 ? Wire(entity, list, _host.NowMs) : null;
+            if (Changed.Count == 0) return;
+            var now = _host.NowMs;
+            foreach (var entity in Changed.Order())
+                if (Server.TryGetValue(entity, out var list) && list.Count != 0) lists.Add(Wire(entity, list, now));
+                else none.Add(entity);
+            Changed.Clear();
         }
+        if (!_host.IsServer) return;
         var limit = _host.MaxMessageBytes;
-        var frames = block is { } b ? BoneWire.EncodeSet([b], limit) : BoneWire.EncodeClear([entity], limit);
-        foreach (var f in frames) _host.Broadcast(block is null ? BoneWire.MsgClear : BoneWire.MsgSet, f);
+        if (lists.Count != 0) foreach (var f in BoneWire.EncodeSet(lists, limit)) _host.Broadcast(BoneWire.MsgSet, f);
+        if (none.Count != 0) foreach (var f in BoneWire.EncodeClear([.. none], limit)) _host.Broadcast(BoneWire.MsgClear, f);
     }
 
     private static BoneWireEntity Wire(uint entity, List<Play> list, long now) => new(entity,
@@ -373,20 +422,28 @@ internal static class BoneRuntime
                         foreach (var c in e.Clips)
                         {
                             var was = had?.Find(x => x.Clip == c.Clip);
-                            var start = now - c.AgeMs;
                             var play = new Play
                             {
                                 Clip = c.Clip, Weight = c.Weight, Speed = c.Speed, Place = c.Place, FadeIn = c.Fade, FadeOut = c.Fade,
-                                Start = start, StartedTick = _host.TickMs - c.AgeMs, End = c.EndingMs == 0 ? 0 : now - c.EndingMs,
+                                Start = now - c.AgeMs, StartedTick = _host.TickMs - c.AgeMs, End = c.EndingMs == 0 ? 0 : now - c.EndingMs,
                             };
-                            if (was is not null && Math.Abs(was.Start - start) <= SameStartMs)
-                                (play.Start, play.StartedTick, play.FadeIn) = (was.Start, was.StartedTick, was.FadeIn);
+                            play.Announced = was is { Announced: true };
+                            if (was is not null && (was.End == 0 || play.End != 0))   // not one that was ending and starts again
+                            {
+                                // where this PC has the clip: a new speed goes on from the same place (as StartClip does)
+                                var faster = was.Speed != c.Speed && was.Speed > 0 && c.Speed > 0;
+                                var mine = faster ? now - (long)((now - was.Start) * (double)was.Speed / c.Speed) : was.Start;
+                                if (Math.Abs(mine - play.Start) <= SameStartMs)
+                                {
+                                    (play.Start, play.StartedTick) = (mine, was.StartedTick);
+                                    if (!faster) play.FadeIn = was.FadeIn;
+                                }
+                            }
                             list.Add(play);
-                            if (play.End == 0 && (was is null || was.End != 0)) QueueLocked(e.Entity, c.Clip, started: true);
-                            else if (play.End != 0 && was is { End: 0 }) QueueLocked(e.Entity, c.Clip, started: false);
+                            if (play.Announced != (play.End == 0)) TellLocked(e.Entity, play);
                         }
-                        foreach (var gone in had?.Where(x => x.End == 0 && list.All(n => n.Clip != x.Clip)) ?? [])
-                            QueueLocked(e.Entity, gone.Clip, started: false);
+                        foreach (var gone in had?.Where(x => x.Announced && list.All(n => n.Clip != x.Clip)) ?? [])
+                            TellLocked(e.Entity, gone);
                         Received[e.Entity] = list;
                         PushLocked(e.Entity);
                     }
@@ -402,7 +459,7 @@ internal static class BoneRuntime
                     foreach (var e in entities)
                     {
                         if (!Received.Remove(e, out var had)) continue;
-                        foreach (var p in had.Where(p => p.End == 0)) QueueLocked(e, p.Clip, started: false);
+                        foreach (var p in had.Where(p => p.Announced)) TellLocked(e, p);
                         PushLocked(e);
                     }
                 }
@@ -413,10 +470,12 @@ internal static class BoneRuntime
         }
     }
 
-    private static void QueueLocked(uint entity, uint number, bool started)
+    // Joined client: a clip's start, or its end when the start was raised. A clip this game's mods don't have raises nothing.
+    private static void TellLocked(uint entity, Play p)
     {
-        if (BoneCatalog.FindClip(number) is not { } c) return;   // a clip this game's mods don't have
-        Queued.Add(started ? new BoneClipStartedEvent(new EntityId(entity), c.Full, c.DisplayName)
+        if (BoneCatalog.FindClip(p.Clip) is not { } c) return;
+        p.Announced = !p.Announced;
+        Queued.Add(p.Announced ? new BoneClipStartedEvent(new EntityId(entity), c.Full, c.DisplayName)
             : new BoneClipEndedEvent(new EntityId(entity), c.Full, c.DisplayName));
     }
 
@@ -425,7 +484,7 @@ internal static class BoneRuntime
     internal static void ClientTick()
     {
         if (!_host.IsClient) return;
-        List<KilnEvent> events;
+        List<KilnEvent>? events = null;
         lock (Gate)
         {
             var now = _host.ClientWorldSession;
@@ -436,11 +495,21 @@ internal static class BoneRuntime
                 Queued.Clear();
                 DropClientLocked(received: !_host.IsServer);
             }
-            events = [.. Queued];
-            Queued.Clear();
+            if (_announcedFor != BoneCatalog.Version)
+            {
+                // a mod's clips are here again (or only now): what the server has them play starts for this game's mods
+                _announcedFor = BoneCatalog.Version;
+                foreach (var (entity, list) in Received)
+                    foreach (var p in list.Where(p => p is { End: 0, Announced: false })) TellLocked(entity, p);
+            }
+            if (Queued.Count != 0)
+            {
+                events = [.. Queued];
+                Queued.Clear();
+            }
             TellSinksLocked();
         }
-        Raise(events);
+        if (events is not null) Raise(events);
     }
 
     /// <summary>A joined client left its server: what it sent goes, and this PC's turns with it.</summary>
@@ -548,48 +617,64 @@ internal static class BoneRuntime
             }
     }
 
-    /// <summary>A mod's sets and clips are gone from the catalogue: nothing of them plays or is turned any more.</summary>
+    /// <summary>A mod's sets and clips are gone from the catalogue: nothing of them plays or is turned any more. A joined client
+    /// keeps what the server sent, undrawn: only the server ends a clip, and when the mod makes its blocks again here, the clip
+    /// goes on.</summary>
     internal static void OnForgot(IReadOnlyList<BoneClipEntry> clips, IReadOnlyList<uint> sets)
     {
         if (clips.Count == 0 && sets.Count == 0) return;
-        List<uint> send = [];
         List<KilnEvent> events = [];
         lock (Gate)
         {
-            foreach (var table in new[] { Server, Received })
-                foreach (var entity in table.Keys.ToList())
+            foreach (var entity in Server.Keys.ToList())
+            {
+                var list = Server[entity];
+                var gone = list.Where(p => clips.Any(c => c.Number == p.Clip)).ToList();
+                if (gone.Count == 0) continue;
+                foreach (var p in gone.Where(p => p.End == 0)) events.Add(Ended(entity, p));
+                list.RemoveAll(gone.Contains);
+                if (list.Count == 0) Server.Remove(entity);
+                ChangedLocked(entity);
+            }
+            foreach (var (entity, list) in Received)
+            {
+                var gone = list.Where(p => clips.Any(c => c.Number == p.Clip)).ToList();
+                if (gone.Count == 0) continue;
+                foreach (var p in gone.Where(p => p.Announced))
                 {
-                    var list = table[entity];
-                    var gone = list.Where(p => clips.Any(c => c.Number == p.Clip)).ToList();
-                    if (gone.Count == 0) continue;
-                    foreach (var p in gone.Where(p => p.End == 0))
-                    {
-                        var c = clips.First(x => x.Number == p.Clip);
-                        events.Add(new BoneClipEndedEvent(new EntityId(entity), c.Full, c.DisplayName));
-                    }
-                    list.RemoveAll(p => clips.Any(c => c.Number == p.Clip));
-                    if (list.Count == 0) table.Remove(entity);
-                    if (table == Server) send.Add(entity);
-                    PushLocked(entity);
+                    p.Announced = false;
+                    Queued.Add(Ended(entity, p));
                 }
+                PushLocked(entity);
+            }
             foreach (var entity in Turned.Keys.ToList())
             {
                 var mods = Turned[entity];
                 var changed = false;
-                foreach (var mine in mods.Values)
+                foreach (var (mod, mine) in mods.ToList())
+                {
                     foreach (var j in mine.Keys.Where(k => sets.Contains(k.Set)).ToList())
                         changed |= mine.Remove(j);
+                    if (mine.Count == 0) mods.Remove(mod);
+                }
+                if (mods.Count == 0) Turned.Remove(entity);
                 if (changed) PushLocked(entity);
             }
         }
-        foreach (var e in send) Send(e);
         Raise(events);
         lock (Gate) TellSinksLocked();
+
+        BoneClipEndedEvent Ended(uint entity, Play p)
+        {
+            var c = clips.First(x => x.Number == p.Clip);
+            return new BoneClipEndedEvent(new EntityId(entity), c.Full, c.DisplayName);
+        }
     }
 
     // ---- the sinks ----
 
-    /// <summary>Tells a sink that is new, or both after the catalogue changed, everything again.</summary>
+    /// <summary>Tells a sink that is new, or both after the catalogue changed, everything again. While no mod has a set or a
+    /// clip, they hear nothing.</summary>
     internal static void TellSinksLocked()
     {
         if (!_host.IsClient) return;
@@ -602,11 +687,14 @@ internal static class BoneRuntime
         (_ownTold, _playerTold, _catalogTold) = (own, player, version);
         var sets = BoneCatalog.Sets.Where(s => s.Cooked.Length != 0).Select(s => new BoneSetFile(s.Number, s.Cooked)).ToList();
         var clips = BoneCatalog.Clips.Where(c => c.Cooked.Length != 0).Select(c => new BoneClipFile(c.Number, c.Set, c.Cooked)).ToList();
-        foreach (var sink in new[] { own, player })
-        {
-            sink?.Sets(sets);
-            sink?.Clips(clips);
-        }
+        var files = sets.Count != 0 || clips.Count != 0;
+        if (files || _filesTold)
+            foreach (var sink in new[] { own, player })
+            {
+                sink?.Sets(sets);
+                sink?.Clips(clips);
+            }
+        _filesTold = files;
         var table = _host.IsServer ? Server : Received;
         foreach (var entity in table.Keys.Concat(Turned.Keys).Concat(OwnClips).Concat(PlayerClips).Concat(OwnTurns).Concat(PlayerTurns).Distinct().ToList())
             PushLocked(entity);

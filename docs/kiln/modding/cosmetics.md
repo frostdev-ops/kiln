@@ -103,7 +103,7 @@ BodyParts.Clear(player, BodyPartSlot.Hands);
 - **`clients` level**: `kiln` when reusing a game item's model, `mod` when shipping a glTF/GLB model or PNG icon. Players without Kiln still see the character's vanilla-valid base look. See [Appearance](../services/appearance.md) and `mods/samples/CharacterLooks`.
 
 ### Parts in places of your own (since 0.2.0-dev.33.34)
-Not yet seen in a real game. A **place** is a spot on the character that holds one part. Make as many as you want; another
+Not yet seen in a real game. What else a mod can do to the body: [player-body.md](player-body.md). A **place** is a spot on the character that holds one part. Make as many as you want; another
 mod can offer parts for yours by naming it `your-mod:place`. A part with a `place` adds to the character, a part with a
 `part` replaces one of the game's slots as before; a block says exactly one of the two.
 
@@ -134,7 +134,7 @@ BodyPlaces.Set(player.Entity, "my-mod:braids", "my-mod:iron-braids", new PartCol
 | Field of a `bodyParts` entry with `place` | What |
 |---|---|
 | `place` | A place of this mod (its block name) or another mod's (`mod-id:name`; the part waits while that mod is missing) |
-| `hiddenWith` | Body parts: not drawn while the game hides any of them (a chest piece covers the waist) |
+| `hiddenWith` | Body parts: not drawn while what the character wears hides any of them (a chest piece covers the waist). What the part hides itself doesn't count, so a head with `hides: [ "head" ]` and `hiddenWith: [ "head" ]` stands in place of the game's, and not under a hood |
 | `hiddenBy` | Equipment slots: not drawn while one of them draws something |
 | `hiddenFor` | Fits: not drawn while one is raised (`hat`, `hood`, ...) |
 | `hideInFirstPerson` | Not drawn on your own character in first person |
@@ -144,6 +144,8 @@ Nothing given, the part is always drawn. The look is a `WornLook` as everywhere:
 `materials`, `hides`, `hidesRegions`, `bones`, `attach`. A `bones` set may be any skeleton for a part in a place; in one
 of the game's 15 slots only a set whose bones all swing is drawn.
 
+- **What it hides** (`hides` in the look) is hidden while the part is there. While its model loads or is missing, or something
+  worn covers the part, the game's own body shows again, so there is never a hole.
 - **What follows by itself:** the character's animation and size, skin and hair colours, the fit variant (female, hat,
   hood, jaw shape: of a part's variants the one with the most raised fits is drawn, whatever the slot), invisibility,
   teleport, shadows and death. A part with `like` takes that item's models; what it hides and which fits it raises come
@@ -159,11 +161,13 @@ of the game's 15 slots only a set whose bones all swing is drawn.
   replaces keeps its own shape.
 - **Costs:** one more model per part and character, about as much as a piece of equipment. No cost while nobody wears a
   part in a place.
-- **Limits:** 255 places with a part on one character, 4,096 parts in places from all mods, 256 bones in a model, 32 blend
-  shapes in a model with 4 raised at once. At most 4 regions are hidden on one character at a time (the first by name), and
-  one of the game's models takes at most 32 different regions from all mods together (two mods that describe the same
-  region share one). Two different regions that overlap on one character can look wrong. The game has room for 65,536
-  models and 8,192 skinned ones at once, everything it draws included; past that a part isn't drawn and Kiln logs it once.
+- **Limits:** 255 places with a part on one character, 256 models (variants) in one part, 256 bones in a model, 32 blend
+  shapes in a model with 4 raised at once. For regions that means at most 4 hidden on one character **per body slot**, and the
+  shapes the game raises on that slot's model itself (`Female`, `Hood`, `Tight` ...) take their room first. Then come the
+  regions code hides, in the order it hid them, then those of the worn parts; what has no room stays visible, and the
+  server's log names the regions when more than 4 of one slot are asked for. One of the game's models takes at most 32
+  different regions from all mods together (two mods that describe the same region share one). Two different regions that
+  overlap on one character can look wrong. The game has room for 65,536 models and 8,192 skinned ones at once, everything it draws included; past that a part isn't drawn and Kiln logs it once.
 - **Not in the game's own previews yet:** the paper doll, the character creator and the barber show the character without
   parts in places and hidden regions.
 

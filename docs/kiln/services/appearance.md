@@ -179,7 +179,7 @@ tells why a piece is off on a given build.
 
 ### Proportions (since 0.2.0-dev.33.34)
 
-A shape can also change how long and how thick parts of the body are. Experimental (`KILNX037`), and **not yet seen in a
+(What else a mod can do to the body: [player-body.md](../modding/player-body.md).) A shape can also change how long and how thick parts of the body are. Experimental (`KILNX037`), and **not yet seen in a
 real game**: what follows is how it is built to look.
 
 ```csharp
@@ -199,8 +199,12 @@ var legs = CharacterBody.Of(player.Entity)?.Proportions?.Legs;               // 
 ```
 
 - **`BoneSize(Length, Thickness)`** is two factors of the game's, each 1 by default, finite and above 0. Length is along
-  the bone: how far the bones that follow it sit. Thickness is how thick the body is drawn around the bone; the bones
-  that follow don't inherit it.
+  the bone: how far the bones that follow it sit. Thickness is how thick the body is drawn around the bone, and how far
+  out to its sides the bones that follow sit: a thicker torso sets the shoulders wider and the arms with them. The bones
+  that follow don't get thicker themselves.
+- **Sizes that do nothing.** A bone with none after it has no length: the toes (`Feet`; the foot up to them belongs to
+  `Legs`), the last bones of the fingers, and single bones of the face, which the head's own size moves. `j0` only carries
+  the character's place and takes no size. Kiln names such a size in the log once.
 - **Parts:** `Head`, `Neck`, `Torso` (spine and shoulders), `Arms`, `Hands`, `Legs`, `Feet`. A part left null has the
   game's length.
 - **`Bones`** names single bones (`j40`, `j17_Head`, as `kiln skeleton player` writes them) and groups: `Hips`, `Spine`,

@@ -77,6 +77,7 @@ public sealed class BoneSyncTests : IDisposable
     {
         var walk = BoneEntries.Clip("m", "walk");
         Assert.True(BoneRuntime.StartClip(P, walk, null));
+        BoneRuntime.ServerTick();
         return _host.Broadcasts.Last(x => x.Message == BoneWire.MsgSet).Body;
     }
 
@@ -198,6 +199,105 @@ public sealed class BoneSyncTests : IDisposable
         _host.IsClient = false;
         ServerFrame();
         Assert.Equal(0, _own.Calls + _player.Calls);
+    }
+
+    [Fact]
+    public void With_nobody_using_it_nothing_is_sent_and_no_sink_hears_anything()
+    {
+        for (var i = 0; i < 3; i++, _host.NowMs += 2000)
+        {
+            BoneRuntime.ServerTick();
+            BoneRuntime.ClientTick();
+        }
+        BoneRuntime.SendSnapshot(new object());                  // a Kiln client joins
+        Assert.Empty(_host.Broadcasts);
+        Assert.Empty(_host.Sent);
+        Assert.Equal(0, _own.Calls + _player.Calls);
+
+        // and after the last user is gone it is quiet again
+        ServerFrame();
+        BoneCatalog.Forget("m");
+        BoneRuntime.ServerTick();
+        Assert.Empty(_player.ClipFiles);
+        var (calls, frames) = (_player.Calls, _host.Broadcasts.Count);
+        BoneRuntime.ServerTick();
+        BoneRuntime.ClientTick();
+        BoneRuntime.SendSnapshot(new object());
+        Assert.Equal((calls, frames, 0), (_player.Calls, _host.Broadcasts.Count, _host.Sent.Count));
+    }
+
+    [Fact]
+    public void However_often_a_step_changes_the_lists_each_goes_out_once()
+    {
+        var open = BoneEntries.Clip("m", "open");
+        var walk = BoneEntries.Clip("m", "walk");
+        for (var i = 0; i <= 10; i++) Assert.True(BoneRuntime.Hold(P, open, i / 10f));
+        Assert.True(BoneRuntime.StartClip(new EntityId(11), walk, null));
+        Assert.Empty(_host.Broadcasts);
+        Assert.Equal(1f, Assert.Single(_player.Clip[10]).Place);         // this PC draws it at once
+        BoneRuntime.ServerTick();
+        var (message, body) = Assert.Single(_host.Broadcasts);           // both characters in one frame
+        Assert.Equal(BoneWire.MsgSet, message);
+        Assert.True(BoneWire.TryDecodeLists(body, false, out _, out var lists));
+        Assert.Equal([(10u, open.Number, 1f), (11u, walk.Number, float.NaN)],
+            lists.Select(e => (e.Entity, Assert.Single(e.Clips).Clip, e.Clips[0].Place)));
+        for (var i = 0; i < 50; i++, _host.NowMs += 40) BoneRuntime.ServerTick();
+        Assert.Single(_host.Broadcasts);                                 // a clip in motion sends nothing
+    }
+
+    // The sinks hand times to native as they are, and native counts with GetTickCount64 (kiln_own_bones.h, kiln_bone_layer.h).
+    [Fact]
+    public void The_live_clock_is_the_one_native_counts_by()
+    {
+        var until = Environment.TickCount64 + 50;
+        while (Environment.TickCount64 < until)
+        {
+            var before = Environment.TickCount64;
+            var now = BoneSync.LiveHost.Instance.NowMs;
+            Assert.InRange(now, before, Environment.TickCount64);
+        }
+    }
+
+    [Fact]
+    public void A_joined_clients_mod_that_makes_its_blocks_again_gets_the_servers_clips_back()
+    {
+        var good = ServerFrame();
+        Join();
+        Assert.True(BoneRuntime.OnFrame(true, BoneWire.MsgSet, good));
+        var row = Assert.Single(_player.Clip[10]);
+        BoneRuntime.ClientTick();
+        BoneCatalog.Forget("m");                    // kiln reload on this PC only: the server says nothing new
+        BoneRuntime.ClientTick();
+        Assert.Empty(_player.Clip[10]);
+        Assert.Empty(CharacterBones.Playing(P));
+        BoneEntries.Clip("m", "walk");
+        BoneRuntime.ClientTick();
+        Assert.Equal(row, Assert.Single(_player.Clip[10]));
+        Assert.Equal("m:walk", Assert.Single(CharacterBones.Playing(P)).Clip);
+        Assert.True(BoneRuntime.OnFrame(true, BoneWire.MsgClear, BoneWire.EncodeClear([10], BoneWire.MaxMessageBytes)[0]));
+        BoneRuntime.ClientTick();
+        Assert.Equal(["started m:walk", "ended m:walk", "started m:walk", "ended m:walk"], _host.Events());
+    }
+
+    [Fact]
+    public void A_new_speed_goes_on_from_the_same_place_on_a_joined_client()
+    {
+        var walk = BoneEntries.Clip("m", "walk", seconds: 10);
+        Assert.True(BoneRuntime.StartClip(P, walk, null));
+        BoneRuntime.ServerTick();
+        var first = _host.Broadcasts[^1].Body;
+        _host.NowMs += 2000;
+        Assert.True(BoneRuntime.StartClip(P, walk, new BonePlayOptions { Speed = 1.1f }));
+        BoneRuntime.ServerTick();
+        var second = _host.Broadcasts[^1].Body;
+
+        Join();
+        Assert.True(BoneRuntime.OnFrame(true, BoneWire.MsgSet, first));
+        _host.NowMs += 2000;
+        var before = Assert.Single(_player.Clip[10]);
+        Assert.True(BoneRuntime.OnFrame(true, BoneWire.MsgSet, second));
+        var after = Assert.Single(_player.Clip[10]);
+        Assert.Equal((_host.NowMs - before.StartMs) * before.Speed, (_host.NowMs - after.StartMs) * after.Speed, 2.0);
     }
 
     [Fact]
