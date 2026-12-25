@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 """pipe check, pipe fix and the check that finds forgotten checks, on a made-up repository."""
+import json
 import os
 import pathlib
 import subprocess
@@ -170,6 +171,54 @@ class Checks(SmallBuild):
             f.write("x")
         self.pipe("check", "--release", "--input", f"release={self.home}/done", want=0)
         self.assertEqual(["finished"], self.ran())
+
+    def test_a_plan_for_a_door(self):
+        self.write("pipeline/checks/a.toml", CHECKS.replace('why = "gen/ is', 'needs = ["no-such-program"]\nwhy = "gen/ is'))
+        self.commit("a need")
+        base = self.git("rev-parse", "HEAD")
+        p = json.loads(self.pipe("check", "--full", "--plan", "--json", "--machines", "2", want=3).stdout)
+        self.assertEqual(("check:full", [], ["1", "2"]), (p["target"], p["base"], list(p["seconds"])))
+        self.assertEqual({"header": "build", "prog": "build", "says": "check", "table": "check", "unit/test_a": "check"}, {s["step"]: s["kind"] for s in p["steps"]})
+        self.assertEqual({"table": ["no-such-program"]}, {s["step"]: s["needs"] for s in p["steps"] if s["needs"]})
+        self.assertIn("not part of this: 1 checks of the tier nightly: slow", p["notes"])
+        self.write("gen/42.txt", "made from 42\n\n")
+        self.commit("one")
+        p = json.loads(self.pipe("check", "--base", base, "--plan", "--json", want=3).stdout)
+        self.assertEqual(("check:changed", [base], ["table"]), (p["target"], p["base"], [s["step"] for s in p["steps"]]))
+        p = json.loads(self.pipe("check", "--base", "HEAD", "--plan", "--json", want=2).stdout)
+        self.assertEqual([], p["steps"])
+        self.assertIn("NOTHING CHECKED", p["notes"][0])
+        self.assertFalse(os.path.exists(self.runs))
+        for words in (["--json"], ["--machines", "2"], ["--plan", "--machines", "2"]):
+            self.assertIn("--json goes with --plan, and --machines with both", self.pipe("check", *words, want=4).stdout)
+
+    def test_two_commits_to_compare_with(self):
+        first = self.git("rev-parse", "HEAD")
+        self.write("gen/42.txt", "made from 42\n\n")
+        self.commit("one")
+        second = self.git("rev-parse", "HEAD")
+        self.write("tests/test_a.py", pathlib.Path(self.repo, "tests/test_a.py").read_text() + "\n")
+        self.commit("two")
+        for words, want in (((second,), {"unit/test_a"}), ((second, first), {"unit/test_a", "table"})):
+            p = json.loads(self.pipe("check", *(x for c in words for x in ("--base", c)), "--plan", "--json", want=0).stdout)
+            self.assertEqual((list(words), want), (p["base"], {s["step"] for s in p["steps"]}))
+        self.assertIn("there is no commit 'nonsense'", self.pipe("check", "--base", first, "--base", "nonsense", want=4).stdout)
+
+    def test_a_nightly_check_whose_folder_nobody_gave(self):
+        """The rest of the night runs, and it is named. A tier that a release asks for is whole or refused."""
+        self.steps(STEPS + '[input.other]\nwhy = "another folder"\n')
+        self.write("pipeline/checks/a.toml", CHECKS.replace('src = ["src/value.txt"]\nwhy = "a long one"', 'src = ["other:*"]\nwhy = "a long one"'))
+        r = self.pipe("check", "--tier", "nightly", want=0).stdout
+        self.assertNotIn("slow", self.ran())
+        self.assertIn("table", self.ran())
+        self.assertRegex(r, "(?m)^NOT CHECKED, without --input other=DIR: slow$")
+        os.makedirs(f"{self.home}/other")
+        with open(f"{self.home}/other/a", "w", encoding="ascii") as f:
+            f.write("x")
+        self.assertNotIn("NOT CHECKED", self.pipe("check", "--tier", "nightly", "--input", f"other={self.home}/other", want=0).stdout)
+        self.assertIn("slow", self.ran())
+        self.write("pipeline/checks/a.toml", pathlib.Path(self.repo, "pipeline/checks/a.toml").read_text().replace('tier = "nightly"', 'tier = "full"'))
+        self.assertIn("add --input other=DIR", self.pipe("check", "--full", want=4).stdout)
 
     def test_the_plan_lists_every_check(self):
         r = self.pipe("check", "--full", "--plan", want=0).stdout

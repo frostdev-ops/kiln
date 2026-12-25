@@ -103,8 +103,11 @@ def arguments(argv):
     which.add_argument("--full", dest="tier", action="store_const", const="full", help="everything that must hold before a release is built")
     which.add_argument("--release", dest="tier", action="store_const", const="release", help="the checks on a finished folder: --input release=DIR")
     which.add_argument("--tier", dest="tier", choices=list(catalogue.TIERS), help="edit < merge < full < touched < nightly; release stands alone")
-    c.add_argument("--base", metavar="COMMIT", help="what your changes are compared with (default: where the branch left origin/main)")
+    c.add_argument("--base", action="append", metavar="COMMIT", help="what your changes are compared with (default: where the branch left origin/main); "
+                                                                      "again for a second commit")
     c.add_argument("--plan", action="store_true", help="every check there is, and what would run; runs nothing")
+    c.add_argument("--json", action="store_true", help="with --plan: as pipe plan --json, and what is not checked")
+    c.add_argument("--machines", type=int, default=1, metavar="N", help="with --plan --json: also the forecast with up to N machines like this one")
     common(c)
     running(c)
     c = command("fix", "make the generated files that a check compares, in the working tree")
@@ -154,6 +157,7 @@ def arguments(argv):
     c.add_argument("--cores", type=int)
     c.add_argument("--ram-gb", type=float)
     c.add_argument("--has", action="append", default=[], metavar="TAG")
+    c.add_argument("--base", action="append", metavar="COMMIT", help="for check:changed: what the run compares with")
     c = command("unit", "(also: pipe hold --post) start a run that outlives this connection, and wait for its end")
     c.add_argument("--post", required=True, metavar="DIR")
     c.add_argument("--unit", required=True, metavar="NAME")
@@ -178,6 +182,8 @@ def arguments(argv):
         p.error("an ID says what runs: leave out --full, --release, --tier and --base")
     if a.command == "check" and a.base and a.tier:
         p.error("--base goes with the checks your changes touch, not with a tier")
+    if a.command == "check" and (a.json or a.machines != 1) and not (a.plan and a.json):
+        p.error("--json goes with --plan, and --machines with both")
     return a
 
 
@@ -336,12 +342,9 @@ def cmd_plan(a):
         door = Door(a.post, store) if a.post else None
         p = plans.make(l.graph, a.target, steps, l.tree, l.folders, store, machine, a.fresh, anew=a.anew, shared=door and door.shared,
                        times=door and door.times(steps, machine.cls), later={s.name for s in steps} - {s.name for s in now})
-        seconds = {n + 1: round(plans.forecast(p.rows, machine, n)[0], 1) for n in range(a.machines)}
+        seconds = forecasts(p, machine, a.machines)
         if a.json:
-            print(json.dumps({"schema": formats.PLAN_SCHEMA, "target": a.target, "commit": l.tree.commit, "tree": l.tree.tree, "dirty": l.tree.dirty,
-                              "seconds": seconds, "needs": sorted({n for s in steps for n in s.needs}), "missing": [{"exit": code, "text": text} for code, text in p.missing],
-                              "steps": [{"step": r.step.name, "kind": r.step.kind, "action": r.action, "key": r.key, "est_s": round(r.est_s, 1),
-                                         "measured": r.measured, "because": r.because} for r in p.rows]}, ensure_ascii=False, indent=1))
+            print(told(p, l.tree, seconds))
         else:
             if l.release:
                 print("\n".join(publish.before_build(l, runs_.Runs(places()[1]))))
@@ -350,6 +353,19 @@ def cmd_plan(a):
                 print("machines: " + ", ".join(f"{n}: {report.span(s)}" for n, s in seconds.items()))
         damage(store)
         return EXIT[formats.worst(v for v, code in EXIT.items() if code in {c for c, _ in p.missing})]
+
+
+def forecasts(p, machine, machines):
+    """{1: seconds, 2: …}: with so many machines like this one"""
+    return {n + 1: round(plans.forecast(p.rows, machine, n)[0], 1) for n in range(machines)}
+
+
+def told(p, tree, seconds, **more):
+    """A plan as --json gives it, for a door."""
+    return json.dumps({"schema": formats.PLAN_SCHEMA, "target": p.target, "commit": tree.commit, "tree": tree.tree, "dirty": tree.dirty, **more,
+                       "seconds": seconds, "needs": sorted({n for r in p.rows for n in r.step.needs}), "missing": [{"exit": code, "text": text} for code, text in p.missing],
+                       "steps": [{"step": r.step.name, "kind": r.step.kind, "action": r.action, "key": r.key, "est_s": round(r.est_s, 1), "needs": list(r.step.needs),
+                                  "measured": r.measured, "because": r.because} for r in p.rows]}, ensure_ascii=False, indent=1)
 
 
 def cmd_run(a):
@@ -374,8 +390,11 @@ def cmd_check(a):
             store = Store(places()[0], create=False)
             steps = plans.with_times(plans.choose(l.graph, a.target), store, machine.cls) if asked.names else []
             plans.hash_inputs(steps, l.folders, min(8, machine.cores))
-            p = plans.make(l.graph, a.target, steps, l.tree, l.folders, store, machine, a.fresh)
-            print(report.checks(p, asked, l.graph, machine, l.tree))
+            door = Door(a.post, store) if a.post else None
+            p = plans.make(l.graph, a.target, steps, l.tree, l.folders, store, machine, a.fresh, anew=a.anew, shared=door and door.shared,
+                           times=door and door.times(steps, machine.cls))
+            print(told(p, l.tree, forecasts(p, machine, a.machines), base=list(asked.base), notes=asked.notes) if a.json else
+                  report.checks(p, asked, l.graph, machine, l.tree))
             damage(store)
             return max((code for code, _ in p.missing), default=0 if asked.names else EXIT["UNSURE"])
         code = EXIT["UNSURE"]   # a run of nothing is no pass
@@ -602,7 +621,7 @@ def cmd_work(a):
         raise PipeError(f"another pipe works with the post box {a.post}")
     with Loaded([], target=a.target) as l:
         if a.target.startswith("check:"):
-            asked = catalogue.again(l.graph, l.tree, a.target)
+            asked = catalogue.again(l.graph, l.tree, a.target, a.base)
             l.graph.targets[asked.target] = (asked.why, asked.names)
         steps = plans.choose(l.graph, a.target)
         store, line = Store(where), posts.Line(post)
@@ -751,7 +770,7 @@ def main():
         from lab import cli
         return cli.main(sys.argv[2:])
     a = arguments(sys.argv[1:])
-    if a.command in ("run", "check", "fix") and a.post:
+    if a.command in ("run", "check", "fix") and a.post and not getattr(a, "plan", False):
         return answered(a)
     return command(a)
 

@@ -44,7 +44,9 @@ def asked(graph, tree, ids, tier=None, base=None, inputs=None):
         names = [n for n, e in entries(graph).items() if e.get("tier") in TIERS[tier]]
         if not names:
             raise PipeError(f"no check has the tier {' or '.join(TIERS[tier])}: a run of nothing would look like a pass")
-        return Asked(f"check:{tier}", f"every check of the tier {tier}", names, notes=_not_part(graph, tier))
+        lacks = [n for n in names if n in graph.absent and entries(graph)[n]["tier"] == "nightly"]   # a tier that a release asks for is whole, or refused
+        return Asked(f"check:{tier}", f"every check of the tier {tier}", [n for n in names if n not in lacks], notes=_not_part(graph, tier) + [
+            f"NOT CHECKED, without --input {folder}=DIR: {_some([n for n in lacks if graph.absent[n] == folder])}" for folder in sorted({graph.absent[n] for n in lacks})])
     c = Change(graph, tree, inputs or {}, base)
     checks = entries(graph)
     run = {s: why for s, why in c.steps.items() if checks.get(graph.steps[s].entry, {}).get("tier") in TIERS["touched"]}
@@ -97,11 +99,13 @@ def _some(names, most=12, sort=True):
     return ", ".join(names[:most]) + (f" and {len(names) - most} more" if len(names) > most else "")
 
 
-def again(graph, tree, target):
-    """What another machine was asked for, from the target of its run."""
+def again(graph, tree, target, base=None):
+    """What another machine was asked for, from the target of its run, and for check:changed the commits that it compares with."""
     words = target.removeprefix("check:")
     if words == "changed":
-        raise PipeError("check:changed depends on what one machine compares with: name the checks, or a tier")
+        if not base:
+            raise PipeError("check:changed depends on what one machine compares with: say it (--base COMMIT), name the checks, or a tier")
+        return asked(graph, tree, [], base=base)
     return asked(graph, tree, [], words) if words in TIERS else asked(graph, tree, words.split("+"))
 
 
@@ -197,15 +201,20 @@ class Change:
 
 
 def _left(tree, base):
-    """(the name of the main line, the commits where this branch left it)"""
-    for ref in [base] if base else ["origin/main", "main"]:
-        if _git(tree, "rev-parse", "--verify", "-q", f"{ref}^{{commit}}"):
-            commits = _git(tree, "merge-base", "--all", ref, "HEAD").split()
-            if not commits:
-                raise PipeError(f"{ref} and this branch have no commit in common (a clone without its history?): "
-                                f"name the commit to compare with: --base COMMIT")
-            return "" if commits[0].startswith(ref) else ref, commits
-    raise PipeError((f"there is no commit {base!r}" if base else "there is neither origin/main nor main to compare with") +
+    """(the name of the main line, the commits where this branch left it). base: another commit than the main line's, or several of them"""
+    base = [base] if isinstance(base, str) else base
+    for refs in [base] if base else [["origin/main"], ["main"]]:
+        lost = [r for r in refs if not _git(tree, "rev-parse", "--verify", "-q", f"{r}^{{commit}}")]
+        if not lost:
+            commits = []
+            for ref in refs:
+                found = _git(tree, "merge-base", "--all", ref, "HEAD").split()
+                if not found:
+                    raise PipeError(f"{ref} and this branch have no commit in common (a clone without its history?): "
+                                    f"name the commit to compare with: --base COMMIT")
+                commits += [c for c in found if c not in commits]
+            return "" if commits[0].startswith(refs[0]) else refs[0], commits
+    raise PipeError((f"there is no commit {lost[0]!r}" if base else "there is neither origin/main nor main to compare with") +
                     ": name one with --base COMMIT, or run everything with --full")
 
 

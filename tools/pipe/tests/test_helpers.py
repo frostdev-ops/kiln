@@ -192,6 +192,32 @@ ram_gb = 0.25
         self.assertEqual(4, self.helper("two", "check:changed", connect=False).wait(30))
         self.assertIn("name the checks, or a tier", self.said("two"))
 
+    def test_what_a_change_touches_with_a_helper(self):
+        """Both compare with the commit that they are told."""
+        self.write("pipeline/checks/t.toml", "schema = 1\n" + "".join(f'''
+            [check.t{i}]
+            run = "run/slow.sh {i}"
+            why = "slow check {i}"
+            src = ["run/word.txt"]
+            tier = "full"
+            cores = 2
+            class = "pure"
+            owner = "o"
+            protects = "p"
+            ram_gb = 0.25
+            ''' for i in (7, 8)))
+        self.write("run/slow.sh", "#!/bin/sh\nsleep 4\n", mode=0o755)
+        self.write("run/word.txt", "one")
+        self.commit()
+        base = self.git("rev-parse", "HEAD")
+        self.write("run/word.txt", "two")
+        self.commit()
+        h = self.helper("two", "check:changed", "--base", base)
+        self.home_run(f"--base={base}", command="check")
+        self.ended(h, "two")
+        self.assertEqual({"t7", "t8"}, set(self.where()))
+        self.assertEqual({"one", "two"}, set(self.where().values()))
+
 
 class Asked(unittest.TestCase):
     """What a machine that signs makes of an order: everything in it comes from a machine that may lie."""
