@@ -169,6 +169,20 @@ public sealed unsafe class BodyPartSyncTests : IDisposable
     }
 
     [Fact]
+    public void With_nobody_in_a_part_a_joining_client_gets_no_message()
+    {
+        var h = Server();
+        BodyPartSync.SendSnapshot("peer");
+        BodyPartSync.Set(A, null);
+        BodyPartSync.Set(A, Draw());
+        Assert.Empty(h.ToPeer);
+        Assert.Empty(h.Sent);
+        BodyPartSync.Set(A, Draw(1));
+        BodyPartSync.SendSnapshot("peer");
+        Assert.Single(h.ToPeer);
+    }
+
+    [Fact]
     public void A_list_over_255_is_cut_and_said_once()
     {
         var h = Server();

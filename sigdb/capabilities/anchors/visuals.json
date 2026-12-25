@@ -75,7 +75,7 @@
     "native/services/visuals/body_proportions_core.h:189": "for (uint32_t i = 0; i < 3",
     "native/services/visuals/body_regions.cpp:328": "rc = g_assets->blob_add",
     "native/services/visuals/body_regions.cpp:418": "void regions_ready(const",
-    "native/services/visuals/body_regions.cpp:533": "g_calls.blend(renderer",
+    "native/services/visuals/body_regions.cpp:534": "g_calls.blend(renderer",
     "native/services/visuals/body_scale.cpp:146": "std::memcpy(rt + ra,",
     "native/services/visuals/body_scale.cpp:150": "void KILN_CALL stage_scale",
     "native/services/visuals/body_scale.cpp:160": "void KILN_CALL labels_update",

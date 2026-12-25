@@ -647,7 +647,7 @@
             "body/instance.blend_count",
             "body/instance.blend_entries"
           ],
-          "at": "native/services/visuals/body_regions.cpp:533"
+          "at": "native/services/visuals/body_regions.cpp:534"
         }
       ],
       "api": [],

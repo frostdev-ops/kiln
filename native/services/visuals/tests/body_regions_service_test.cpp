@@ -370,7 +370,7 @@ int main(int argc, char** argv) {
     g_composed.clear();
     kbr::regions_refresh();
     CHECK(g_puts == 2 && g_ours && g_composed == "mod-one, mod-two" && g_put[0] == painted[0]);
-    CHECK(times(g_log, "another mod replaced model") == 1);
+    CHECK(times(g_log, "comes from another copy now") == 1);
     CHECK(kbr::regions_apply(renderer, 9, g_model_guid, {top_shape}));
     kbr::regions_refresh();
     CHECK(g_puts == 2);

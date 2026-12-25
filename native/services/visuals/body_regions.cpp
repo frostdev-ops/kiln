@@ -483,8 +483,9 @@ void regions_refresh() {
             const std::vector<const File*>& files = g_joins->by_model.at(at);
             const std::string name = hex(m.guid), mods = mods_in(files);
             if (++g_joins->count[at] <= kMaxJoins && join_model(g_joins->layout, m.guid, files, next.get()))
-                logf(KILN_LOG_INFO, "visuals: another mod replaced model %s; the hidden regions of %s are added to its copy too, "
-                                    "from the next time the game loads the model", name.c_str(), mods.c_str());
+                logf(KILN_LOG_INFO, "visuals: model %s comes from another copy now (a mod replaced it, or took its own back): the "
+                                    "hidden regions of %s are added to that one too, from the next time the game loads the model",
+                     name.c_str(), mods.c_str());
             else
                 logf(KILN_LOG_WARN, "visuals: another mod replaces model %s, so the regions of %s are not hidden on it "
                                     "(kiln/state/registry.json has the mods that changed it)", name.c_str(), mods.c_str());

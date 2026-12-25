@@ -336,11 +336,13 @@ internal static class BodyPartSync
         foreach (var f in BodyPartWire.EncodeClear(had, _host.MaxMessageBytes)) _host.Broadcast(BodyPartWire.MsgClear, f);
     }
 
-    /// <summary>Server: a Kiln client's kiln:body-parts is ready: it gets every list held.</summary>
+    /// <summary>Server: a Kiln client's kiln:body-parts is ready: it gets every list held, and nothing while nobody has one (a
+    /// client drops an earlier server's lists when it leaves it or its world changes).</summary>
     internal static void SendSnapshot(object peer)
     {
         List<BodyPartEntry> entries;
         lock (Gate) entries = [.. Lists.Select(p => new BodyPartEntry(p.Key, p.Value)).OrderBy(e => e.Entity)];
+        if (entries.Count == 0) return;
         foreach (var f in BodyPartWire.EncodeSnapshot(entries, _host.MaxMessageBytes))
             _host.Send(peer, BodyPartWire.MsgSnapshot, f);
     }
