@@ -4064,6 +4064,8 @@ void test_patch_groups() {
     const size_t turned = log_count("stood still for");
     check(game_group_a(0) == 1 && game_group_b(0) == 10 && game_group_e(0) == 5 && game_group_c(41) == 42,
           "the functions before any group");
+    check(!json::parse(chain::map_text({}, "test"), nullptr, false).contains("patchGroups"),
+          "nobody has a group: hooks.json has no patchGroups section");
 
     const KilnPatchItem ab[] = {place(b, b20, sizeof b20), place(a, a2, sizeof a2)};  // any order
     KilnHandle g = 0;
