@@ -169,7 +169,9 @@ lab.health(foe); lab.chest(chest); lab.save()  # facts, without any other mod
   asks again after every two server steps. `lab.settle(n)` lets the server make `n` steps.
 - Bots that join by themselves, before a script asks: `kiln/data/lab-agent/bots.json`, `[{"name": "Alder"}, ...]`, four at
   most. A new character's first scene takes 17.7 s, so they are ready when the script comes.
-- Another mod adds an event of its own with `Mods.Send("lab-agent", "event", ...)` (`mods/tests/hit-listener` does).
+- Another mod adds an event of its own with `Mods.Send("lab-agent", "event", ...)` (`mods/tests/hit-listener` does). Its step
+  is the one the message arrived in, up to one after it happened.
+- The agent keeps the last 18,000 events or more for questions and answers with 500 at most; `events.jsonl` has them all.
 - Events, their fields and how a button becomes a blow: the heads of `AgentMod.cs`, `AgentBots.cs` and `FightOps.cs`;
   `docs/re/labbot.md`, "Blows and guards".
 
