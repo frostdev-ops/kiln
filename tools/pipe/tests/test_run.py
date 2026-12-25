@@ -124,6 +124,13 @@ class ASmallBuild(SmallBuild):
         self.assertEqual(["./run/x.sh", "./src/value.txt"], got["files"])
         self.assertEqual((["header"], ["cc"]), (got["deps"], got["caches"]))
 
+    def test_a_steps_folder_has_no_character_that_a_shell_quotes(self):
+        for name in ("a", "b"):
+            self.write(f"tests/{name}.txt", name)
+        self.one('echo "$PIPE_STEP in $TMPDIR"; [ "$(printf %q "$TMPDIR")" = "$TMPDIR" ]', 'discover = ["tests/*.txt"]')
+        self.pipe("run", "x", want=0)
+        self.assertEqual({"x/a", "x/b"}, set(self.verdicts()))
+
     def test_two_outputs_that_are_one_file(self):
         self.one('echo "echo hi" >"$PIPE_OUT/a"; chmod 755 "$PIPE_OUT/a"; ln "$PIPE_OUT/a" "$PIPE_OUT/b"', 'out = ["*"]', kind="build")
         self.pipe("run", "x", want=0)

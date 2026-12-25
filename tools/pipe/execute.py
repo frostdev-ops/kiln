@@ -724,7 +724,7 @@ class Engine:
 
     def _try(self, t, view, cores, ram):
         s, n = t.step, len(t.tries) + 1
-        work = f"{self.run.path}/work/{s.name.replace('/', '~')}.{n}"
+        work = f"{self.run.path}/work/{s.name}.{n}"  # no ~ in it: a shell quotes that, and tests compare paths that a script printed
         make_away(work)
         for d in ("view/dep", "view/in", "out", "tmp", "home"):
             os.makedirs(f"{work}/{d}")
