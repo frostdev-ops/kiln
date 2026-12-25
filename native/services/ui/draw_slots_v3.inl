@@ -24,9 +24,9 @@ inline int& font_depth() {  // v4 push_font (draw_slots_v4.inl)
 // The slots' pushes still open on this thread (font sizes, fonts, colours, spacings): a draw scope's begin
 // (imgui_errors.h, ui.cpp) keeps them, its end pops what the drawing inside it left open.
 struct PushDepths {
-    int font_size = 0, font = 0, color = 0, var = 0;
+    int font_size = 0, font = 0, color = 0, var = 0, strike = 0;
 };
-inline PushDepths push_depths() { return {font_size_depth(), font_depth(), color_depth(), var_depth()}; }
+inline PushDepths push_depths() { return {font_size_depth(), font_depth(), color_depth(), var_depth(), kui::strike_depth()}; }
 // Pops the pushes made since `to` was taken (none when fewer are open now). ImGui's stacks are never popped below `floor`
 // (their sizes at a draw scope's begin; nullptr: at the frame's begin): what ImGui's own recovery popped already (a
 // window's End pops what was pushed inside it) is only counted off.
@@ -48,6 +48,7 @@ inline void unwind_pushes_to(const PushDepths& to, const ImGuiErrorRecoveryState
         if (const int k = std::min(n, g.StyleVarStack.Size - f.SizeOfStyleVarStack); k > 0) ImGui::PopStyleVar(k);
         var_depth() -= n;
     }
+    kui::strike_depth() = std::min(kui::strike_depth(), std::max(to.strike, 0));  // struck text: a count of its own
 }
 
 // End of frame (ui.cpp, the preview): pushes a callback left open.
@@ -166,7 +167,18 @@ void KILN_CALL t_draw_text_in(uint32_t layer, float x, float y, uint32_t rgba, f
     if (!s.ptr || !s.len) return;
     const float fs = size > 0 ? size : ImGui::GetFontSize();
     kui::note_text(s.ptr, s.len);
-    layer_list(layer)->AddText(ImGui::GetFont(), fs, ImVec2(x, y), col(rgba), s.ptr, s.ptr + s.len, wrap > 0 ? wrap : 0.0f);
+    ImDrawList* dl = layer_list(layer);
+    ImFont* font = ImGui::GetFont();
+    dl->AddText(font, fs, ImVec2(x, y), col(rgba), s.ptr, s.ptr + s.len, wrap > 0 ? wrap : 0.0f);
+    if (kui::striking()) kui::strike_lines(dl, font, fs, ImVec2(x, y), col(rgba), s.ptr, s.ptr + s.len, wrap > 0 ? wrap : 0.0f);
+}
+
+// Struck-through text (since 1.0): begin and end a scope; calls nest, and one end too many does nothing.
+void KILN_CALL t_text_strike(bool on) {
+    IN_FRAME();
+    int& depth = kui::strike_depth();
+    if (on) ++depth;
+    else if (depth > 0) --depth;
 }
 
 void KILN_CALL t_text_size_ex(KilnStr s, float size, float wrap, float* w, float* h) {

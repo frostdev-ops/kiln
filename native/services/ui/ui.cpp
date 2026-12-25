@@ -906,8 +906,8 @@ static_assert(sizeof(KilnUiMenuPage) == 104 && offsetof(KilnUiMenuPage, ui_frame
 static_assert(sizeof(KilnUiCursor) == 60 && sizeof(KilnUiItem) == 28, "KilnUiCursor / KilnUiItem layout (UiNative.Cursor / Item)");
 static_assert(sizeof(KilnUiWheel) == 40 && offsetof(KilnUiWheel, hold_key) == 36, "KilnUiWheel layout");
 static_assert(offsetof(KilnUiApi, wheel_open_tree) == 1152 && offsetof(KilnUiApi, wheel_rings_shown) == 1160 &&
-                  sizeof(KilnUiApi) == 1168,
-              "kiln.ui appends wheel_open_tree and wheel_rings_shown after table_sort_specs (1.0; UiNative.TableWheelRings)");
+                  offsetof(KilnUiApi, text_strike) == 1168 && sizeof(KilnUiApi) == 1176,
+              "kiln.ui appends wheel_open_tree, wheel_rings_shown and text_strike after table_sort_specs (1.0; UiNative.TableTextStrike)");
 static_assert(sizeof(KilnUiWheelItem) == 24 && offsetof(KilnUiWheelItem, parent) == 16 && sizeof(KilnUiWheelTree) == 48 &&
                   offsetof(KilnUiWheelTree, items) == 24 && offsetof(KilnUiWheelTree, item_size) == 36 &&
                   offsetof(KilnUiWheelTree, hold_key) == 40,
@@ -969,6 +969,7 @@ const KilnUiApi kTable = {
     &t_table_sort_specs,  // a sortable table's current sort (ImGui's TableGetSortSpecs)
     &t_wheel_open_tree,   // a wheel whose entries have entries of their own (1.0)
     &t_wheel_rings_shown, // the player's switch for a wheel's outer rings (1.0)
+    &t_text_strike,  // struck-through text (1.0)
 };
 
 // kiln.ui.blocks (kiln_ui_blocks.h, 0.2.0-dev.31): the richer UI blocks' slots, a table of its own while kiln.ui is frozen.

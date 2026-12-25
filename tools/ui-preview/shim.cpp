@@ -489,6 +489,7 @@ KilnUiApi make_table() {
     t.table_sort_specs = &t_table_sort_specs;  // sortable table headers (kiln#392): without it a sortable table has none
     t.wheel_open_tree = &p_wheel_open_tree;  // no wheel here, as wheel_open
     t.wheel_rings_shown = &p_wheel_rings_shown;
+    t.text_strike = &t_text_strike;  // struck-through text (1.0)
     return t;
 }
 KilnUiApi g_table;
