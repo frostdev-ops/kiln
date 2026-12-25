@@ -22,7 +22,7 @@ internal unsafe struct EcsReadsTable
     public delegate* unmanaged[Cdecl]<ulong, EcsObjectRefNative*, byte*, int> TemplateUuid;
 }
 
-/// <summary>kiln.world's table as far as template_read (kiln_world.h, 688 bytes since 0.2.0-dev.33.32; abi.json
+/// <summary>kiln.world's table as far as template_read (kiln_world.h, 688 bytes since 0.2.0-dev.33.33; abi.json
 /// "KilnWorldTemplateReadApi"): every member before it, then the one member. A caller uses it only when header.size
 /// covers it.</summary>
 [StructLayout(LayoutKind.Sequential)]

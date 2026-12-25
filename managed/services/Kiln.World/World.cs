@@ -178,7 +178,7 @@ public static unsafe partial class World
     }
 
     /// <summary>Copies the first <c>sizeof(T)</c> bytes of the entity's template value of <paramref name="component"/>
-    /// (kiln.world's template_read, since 0.2.0-dev.33.32): the data its template gives every entity spawned from it,
+    /// (kiln.world's template_read, since 0.2.0-dev.33.33): the data its template gives every entity spawned from it,
     /// what the game's programs read through a <c>tpl</c> slot. False when its template has none, the type is smaller
     /// than T, or kiln.world is older. The copy is made in kiln.world, guarded: the game's pointer never comes here.
     /// Kiln.Game's per-build aliases read it where the game does (docs/kiln/typegen.md §7).</summary>
@@ -203,7 +203,7 @@ public static unsafe partial class World
     }
 
     /// <summary>kiln.world here reads template values (<see cref="TryReadTemplate{T}"/>, <see cref="ReadTemplateBytes"/>):
-    /// its table has template_read (since 0.2.0-dev.33.32). False without kiln.world. Any thread.</summary>
+    /// its table has template_read (since 0.2.0-dev.33.33). False without kiln.world. Any thread.</summary>
     internal static bool HasTemplateReads
     {
         get

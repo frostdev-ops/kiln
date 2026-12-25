@@ -208,13 +208,15 @@ uintptr_t record_of(uintptr_t storage, uint32_t entity) {
     return 0;
 }
 
-// Whether the entity's template gives it a value of that component: the template's own list, which the game fills an
-// entity's slots from when it creates it. GetTemplateComponent doesn't ask that: it tests the archetype's one component
-// bitset, which a component's per-entity half sets as well. A component without a template part (DefaultInventory and 472
-// others of 634) has no column of slots then, and the "slot" it reads is the chunk's own header or its list of
-// entities; a component with both parts, whose template names only the per-entity one, has a slot nobody ever filled
-// (docs/re/world.md "Template values").
-bool template_gives(uintptr_t world, uint32_t hash, uint32_t entity) {
+// The value the entity's template gives it of that component (`value`), from the template's own list, which the game fills
+// an entity's slots from when it creates it; false when the list has none. GetTemplateComponent doesn't ask that: it
+// tests the archetype's one component bitset, which a component's per-entity half sets as well. A component without a
+// template part (DefaultInventory and 472 others of 634) has no column of slots, and the "slot" it reads is the chunk's
+// own header or its list of entities. A component with both parts that was added to an entity later has in its slot
+// whatever stands at place `number` of the list, because there the game takes the component's number for its place
+// (`misread`: that address). docs/re/world.md "Template values".
+struct Given { uintptr_t value = 0, misread = 0; };
+bool template_gives(uintptr_t world, uint32_t hash, uint32_t entity, Given* out) {
     constexpr uint64_t kMost = 4096;      // more values than there are components: not a list
     struct Span { uintptr_t at; uint64_t count; } values{};
     uint16_t type = 0;
@@ -230,7 +232,11 @@ bool template_gives(uintptr_t world, uint32_t hash, uint32_t entity) {
         n = std::min(n, values.count - i);
         if (!seh_copy(block, reinterpret_cast<const void*>(values.at + i * stride), n * stride)) return false;
         for (uint64_t k = 0; k < n; ++k)
-            if (uint16_t listed; std::memcpy(&listed, block + k * stride, sizeof listed), listed == type) return true;
+            if (uint16_t listed; std::memcpy(&listed, block + k * stride, sizeof listed), listed == type) {
+                std::memcpy(&out->value, block + k * stride + 8, sizeof out->value);
+                out->misread = values.at + type * stride + 8;
+                return true;
+            }
     }
     return false;
 }
@@ -282,17 +288,23 @@ const void* template_component(KilnEntity entity, uint32_t hash, uint32_t* out_s
         // another thread may take the cell for its component meanwhile: then this one is asked again next time
         if (held = 0; kind && !kind->compare_exchange_strong(held, uint64_t{hash} << 32 | size) && held >> 32 != hash) kind = nullptr;
     }
-    if (!template_gives(world, hash, entity)) return nullptr;
+    Given given;
+    if (!template_gives(world, hash, entity, &given)) return nullptr;
     const auto res = gf::world::getTemplateComponent::call(g_owner, reinterpret_cast<void*>(world), hash, entity);
     if (!res.ok() || !res.value) return nullptr;
-    if (!readable(res.value, size)) {
+    // Another pointer than the template's is one creature's own copy, or what the game misread as it put the component back.
+    const void* value = res.value;
+    if (uintptr_t misread = 0; reinterpret_cast<uintptr_t>(value) != given.value && read_at(given.misread, 0, misread) &&
+                               misread == reinterpret_cast<uintptr_t>(value))
+        value = reinterpret_cast<const void*>(given.value);
+    if (!readable(value, size)) {
         if (kind && !(kind->fetch_or(kKindLogged) & kKindLogged))
             KW_W("entity %u: the game's own pointer to its template's component 0x%08x (%u bytes) leads nowhere; it reads "
                  "as none (said once for each component)", entity, hash, size);
         return nullptr;
     }
     if (out_size) *out_size = size;
-    return res.value;
+    return value;
 }
 
 KilnResult template_read(KilnEntity entity, uint32_t hash, void* out, uint32_t capacity, uint32_t* out_size) {

@@ -133,6 +133,8 @@ struct Game {
         put(chunk, 0x14, uint16_t{0x40});
         for (const uint16_t t : {kFilled, kEmpty, kLost, kSwapped})
             values.push_back({t, {}, t == kLost ? reinterpret_cast<const void*>(g_gone) : &kOwn});
+        // more of its values, so that the list has a place for every component number of the test (see "put back" below)
+        values.resize(kMissing + 1, Entry{600, {}, &kOther});
         put(info, kValuesAt, values.data());
         put(info, kValuesAt + 8, uint64_t{values.size()});
         records.resize(bushes);
@@ -282,6 +284,20 @@ int main() {
     check(!kw::template_component(1, hash_of(kFilled), &size), "an entity without a template: none");
     put(wide.records[0], kTemplateAt, g_gone);
     check(!kw::template_component(1, hash_of(kFilled), &size), "an entity whose template can't be read: none");
+    // A component taken off an entity and put back: the game fills the slot again from place `number` of the template's
+    // list, whatever component is listed there (server 0x673db8), not from the entry that names this one.
+    Game again(3);
+    g_game = &again;
+    kw::g_world.store(reinterpret_cast<uintptr_t>(again.world.data()));
+    again.fill(0, kFilled, reinterpret_cast<uintptr_t>(again.values[kFilled].value));
+    p = kw::template_component(1, hash_of(kFilled), &size);
+    check(p == &kOwn && size == kSize, "a component put back, its slot at another component's value: the template's own value, not " + hex(p));
+    again.values[kFilled].value = reinterpret_cast<const void*>(g_gone);
+    again.fill(1, kFilled, g_gone);
+    p = kw::template_component(2, hash_of(kFilled), &size);
+    check(p == &kOwn && size == kSize && kw::g_log.empty(), "the same where that place leads nowhere: the template's own value, and nothing in the log");
+    p = kw::template_component(3, hash_of(kSwapped), &size);
+    check(p == &kPrivate && size == kSize, "a creature's own copy beside them stays its own copy");
     g_game = &game;
     kw::g_world.store(reinterpret_cast<uintptr_t>(game.world.data()));
 

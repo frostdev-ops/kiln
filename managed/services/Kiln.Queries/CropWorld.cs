@@ -107,7 +107,7 @@ internal sealed class KilnCropWorld : ICropWorld
         if (!Capabilities.Is("world.entities") || !Capabilities.Is("world.find"))
             return new CropsOff(CapabilityReason.ServiceMissing, "kiln.world cannot read or walk the entities on this build (world.entities, world.find)");
         if (!World.HasTemplateReads)
-            return new CropsOff(CapabilityReason.ServiceOlder, "kiln.world reads no template values (older than 0.2.0-dev.33.32)");
+            return new CropsOff(CapabilityReason.ServiceOlder, "kiln.world reads no template values (older than 0.2.0-dev.33.33)");
         if (!Capabilities.Is(TypesService))
             return new CropsOff(CapabilityReason.ServiceMissing, "kiln.types is not loaded");
         return CropLayouts.Layout is null ? new CropsOff(CapabilityReason.SymbolMissing, CropLayouts.Why) : null;

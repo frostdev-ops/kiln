@@ -187,7 +187,7 @@ explain the stock `enemy01` layout refusal on either build.
 | `GetEntityTransform` | `0x64fd40` → `0x5ea2a0`: CurrentTransform (`0x027ac564` looked up in the `+0x30` map) | static |
 | live | 2818 entities; `find(TeleportCount)` = 6 (0.43 ms incl. a one-time cross-check of 256 entities with GetComponent: `find: archetype bitset agrees with GetComponent`); `find(NpcCommon)` = 8 | live |
 
-### Template values (0.2.0-dev.33.32; server 27410843, client 27410447)
+### Template values (0.2.0-dev.33.33; server 27410843, client 27410447)
 
 What `GetTemplateComponent` answers, and when that is a template value at all.
 
@@ -214,12 +214,21 @@ What `GetTemplateComponent` answers, and when that is a template value at all.
   the second list alone (S `0x62858d`), at once, before the entity can be found. So an entity has a template value of t
   exactly when that list names t. Sigdb: `gamedata/tmplinfo.tpl_spans` 0x88, `tpl_span_shift` 4, the same on all eleven
   supported exes.
-- **A slot nobody filled can exist.** A template that names only the `Dynamic…` half of a component with both, or an
-  entity that got that half later, has the bit and a column and keeps what the chunk's memory held. None of the game's
-  12,454 templates does it, and no entity of the survey had one **[rt]**; a mod's added component can.
+- **A slot nobody filled can exist.** A template that names only the `Dynamic…` half of a component with both has the bit
+  and a column, and its entities keep what the chunk's memory held. None of the game's 12,454 templates does it, and no
+  entity of the survey had one **[rt]**.
+- **A component added to an entity that exists gets a wrong slot [dis].** Every change of an entity's archetype goes
+  through S `0x673ad0` (C `0x9dac70`; its callers S `0x5ffe90`, `0x605b00`, `0x632f30`, `0x6898b0`, `0x6c5610`). It
+  carries the slots of the components the entity had, and for a new one with a template part writes
+  `list[t].pointer` (S `0x673db8`, C `0x9daf58`): the entry at **place t** of the template's list, not the entry that
+  names t. The list has one entry for each component the template gives, so the slot then points at another component's
+  value, or takes what lies behind the list. It happens to a component the template doesn't list, and to a listed one that was taken off the
+  entity and put back. The game's own programs read that slot too. Not seen in a game; a mod that adds a component with
+  a template part (`Aggro`, `Flying`, `Growth`) to a live entity would meet it.
 - **What Kiln does.** kiln.world's `template_component` and `template_read` ask the template's list first and answer none
   without an entry; then the slot is taken as the game has it (kiln.creatures points one creature's slot at a copy of its
-  own), if it can be read. Before 0.2.0-dev.33.32 a caller got whatever the slot held, and copying it ended the server.
+  own), if it can be read. A slot that holds the pointer from place t is the wrong one of the point above: they answer the
+  list's own value for t instead. Before 0.2.0-dev.33.33 a caller got whatever the slot held, and copying it ended the server.
   Lab: `mods/tests/template-read-test`.
 
 ## Teleport

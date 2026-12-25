@@ -83,7 +83,7 @@ public unsafe class CompatAliasTests
                 Assert.Null(World.ReadTemplateBytes(new EntityId(18), "RuntimePickupItem"));
                 Assert.Null(World.ReadTemplateBytes(EntityId.None, "RuntimePickupItem"));
                 Assert.True(World.HasTemplateReads);
-                ((WorldNative.Table*)table)->Header.Size = 680;  // the table before 33.32: its pointer isn't taken
+                ((WorldNative.Table*)table)->Header.Size = 680;  // the table before 33.33: its pointer isn't taken
                 Assert.Null(World.ReadTemplateBytes(new EntityId(17), "RuntimePickupItem"));
                 Assert.False(World.HasTemplateReads);
             }
