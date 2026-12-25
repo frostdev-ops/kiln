@@ -1199,21 +1199,22 @@ class Engine:
             self.say(f"the store was not tidied: {e}")
 
 
-def misnamed(step, paths):
-    """What is wrong with the names of what a step made that passed, or "": it must have made exactly what it declares."""
+def misnamed(step, paths, part=False):
+    """What is wrong with the names of what a step made that passed, or "": it must have made exactly what it declares. part: these are only
+    the files that another step takes of it (keys.part)."""
     rules = {p: graphs.pattern(p) for p in step.out}
     extra = [p for p in paths if not any(r.fullmatch(p) for r in rules.values())]
     if extra:
         return f"it left an output that its out does not name: {extra[0]}" + (f" (and {len(extra) - 1} more)" if extra[1:] else "")
-    missing = [p for p, r in rules.items() if not any(r.fullmatch(x) for x in paths)]
+    missing = [p for p, r in rules.items() if not part and not any(r.fullmatch(x) for x in paths)]
     return f"it ended well but made no file for its out {missing[0]!r}" if missing else ""
 
 
-def unfit(step, outputs):
+def unfit(step, outputs, part=False):
     """The same of outputs as a result lists them, which may come from a store or another machine; and a fetch brings what it names."""
     if step.kind == "fetch" and [o["sha256"] for o in outputs] != [step.sha256]:
         return f"it brought {', '.join(o['sha256'] for o in outputs) or 'nothing'}, not the one file with the SHA-256 it names ({step.sha256})"
-    return misnamed(step, [o["path"] for o in outputs])
+    return misnamed(step, [o["path"] for o in outputs], part)
 
 
 def link_all(pairs):
