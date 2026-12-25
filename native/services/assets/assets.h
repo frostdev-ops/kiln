@@ -337,8 +337,8 @@ private:
     uint64_t fallback_epoch_ = 0;
 };
 // A streamed sound's blob (docs/kiln/services/assets.md "Sound blobs"). The game's sound loader keeps a blob only when the
-// game's own ContentHash of its bytes is the one the SoundResource names, so Kiln serves it under that hash. Process-lived,
-// like the blob bytes; sounds with the same bytes share one.
+// game's own ContentHash of its bytes is the one the SoundResource names, so Kiln serves it under that hash. Process-lived;
+// sounds with the same bytes share one.
 struct SoundNote {
     Guid16 sound;               // the first SoundResource that named it
     HashK hash;                 // what the resource names, as Kiln serves it
