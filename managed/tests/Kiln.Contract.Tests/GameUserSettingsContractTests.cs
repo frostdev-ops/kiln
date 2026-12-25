@@ -148,6 +148,15 @@ public sealed unsafe class GameUserSettingsContractTests : FakeTableTest
         finally { users.Delete(recursive: true); }
     }
 
+    [Fact]
+    public void Under_Proton_the_file_is_looked_for_in_Steams_own_folder_first()
+    {
+        Assert.Equal([@"Z:\home\a\.local\share\Steam\userdata", @"C:\Program Files (x86)\Steam\userdata"],
+            GameUserSettings.UserFolders("/home/a/.local/share/Steam", @"C:\Program Files (x86)\Steam").ToArray());
+        Assert.Equal([@"c:/steam\userdata"], GameUserSettings.UserFolders(null, "c:/steam").ToArray());
+        Assert.Empty(GameUserSettings.UserFolders("", null));
+    }
+
     // On Windows an open that does not share writing fails while the game has the file open, and the game's own would fail
     // while Kiln reads.
     [Fact]

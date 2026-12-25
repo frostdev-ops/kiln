@@ -112,7 +112,8 @@ var watching = GameUserSettings.OnChanged(RedrawHints);
 
 Kiln reads the game's settings file (in Steam's `userdata` folder, of the account Steam says is signed in) and nothing
 else there, never on the game's thread, and never writes it: the first call starts the read and answers false, and later
-calls look again after two seconds. The file is what counts, not the options page: a change shows once the game has saved
+calls look again after two seconds. On Linux and the Steam Deck the game's side of Proton does not name the account, so
+there the file saved last counts. The file is what counts, not the options page: a change shows once the game has saved
 it. `OnChanged` calls you when a binding or a volume changes while the player is in a world; dispose it to stop.
 
 What the answer cannot say is null, not "none". The game saves only what the player changed, and Kiln knows the game's

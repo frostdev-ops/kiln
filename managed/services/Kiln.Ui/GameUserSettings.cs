@@ -197,14 +197,25 @@ public static class GameUserSettings
     private static string? FindInSteam()
     {
         if (!OperatingSystem.IsWindows()) return null;
-        if (Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Valve\Steam", "SteamPath", null) is not string steam) return null;
+        var steam = Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Valve\Steam", "SteamPath", null) as string;
         var account = Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Valve\Steam\ActiveProcess", "ActiveUser", null) is int id
             ? unchecked((uint)id) : 0;
-        return FileOf(Path.Combine(steam, "userdata"), account);
+        foreach (var users in UserFolders(Environment.GetEnvironmentVariable("STEAM_COMPAT_CLIENT_INSTALL_PATH"), steam))
+            if (FileOf(users, account) is { } file) return file;
+        return null;
+    }
+
+    // Steam's userdata folders. Under Proton that is Steam's own folder outside the prefix (`outside`, a Linux path), which
+    // the prefix's registry does not name.
+    internal static IEnumerable<string> UserFolders(string? outside, string? steam)
+    {
+        if (outside?.StartsWith('/') == true) yield return "Z:" + outside.Replace('/', '\\') + @"\userdata";
+        if (!string.IsNullOrWhiteSpace(steam)) yield return steam + @"\userdata";
     }
 
     // The settings file of the Steam account signed in now: another account's would be somebody else's keys, so without a
-    // file of its own nothing is known. Where Steam does not name the account (0), the newest of those that played on this PC.
+    // file of its own nothing is known. Where the account is not named (0: under Proton always), the newest of those that
+    // played on this PC.
     internal static string? FileOf(string users, uint account)
     {
         if (account != 0)
