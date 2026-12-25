@@ -5,8 +5,8 @@ schema = 1
 [check.image-tests]
 discover = "pipeline/image/tests/test_*.py"
 run      = "pipeline/run/image-tests.sh {name}"
-src      = ["pipeline/image/**", "pipeline/run/third-party-compiler.py", "pipeline/run/rust-link.py", "pipeline/run/image-tests.sh", "tools/pipe/*",
-             "tools/pipe/tests/made_up.py", "tools/pipe/tests/__main__.py",
+src      = ["pipeline/image/**", "pipeline/run/third-party-compiler.py", "pipeline/run/rust-link.py", "pipeline/run/image-*.sh", "pipeline/run/bench.sh",
+             "tools/pipe/*", "tools/pipe/tests/made_up.py", "tools/pipe/tests/__main__.py",
              "tools/release/lib/remote-vm.sh", "tools/release/linux-build/Dockerfile", "pipeline/checks/image.toml"]
 needs    = ["docker"]
 cores    = 2
