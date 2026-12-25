@@ -94,14 +94,21 @@ impl Runner {
     }
 
     pub fn command(&self, inst: &Instance) -> Command {
-        let mut c = crate::hostenv::command(&self.wine);
-        apply_env(&mut c, inst);
-        c
+        self.call(&self.wine, inst)
     }
 
     pub fn wineserver(&self, inst: &Instance) -> Command {
-        let mut c = crate::hostenv::command(&self.wineserver);
+        self.call(&self.wineserver, inst)
+    }
+
+    /// With [`env`], except that a call beside a running wineserver takes that one's fsync setting: GE-Proton 9 and 10
+    /// refuse to join it with the other one ("fsync_init", exit 1).
+    fn call(&self, program: &Path, inst: &Instance) -> Command {
+        let mut c = crate::hostenv::command(program);
         apply_env(&mut c, inst);
+        if let Some(j) = crate::wine_sync::joined(&inst.prefix) {
+            c.env(crate::wine_sync::FSYNC_ENV, j.fsync());
+        }
         c
     }
 }

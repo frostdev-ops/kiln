@@ -45,8 +45,8 @@ public sealed class KilnHarnessOptions
     /// <c>timeout</c>), so a test can step between starting and started.</summary>
     public bool WaitForWorldRunning { get; init; }
 
-    /// <summary>Wall-clock milliseconds one step stands for (<see cref="TickInfo.WallDeltaMs"/>); 40.8 is a dedicated
-    /// server's 24.5 steps a second. The game clock advances by the same time in 60 Hz units (2 or 3 a step at 40.8).</summary>
+    /// <summary>Wall-clock milliseconds one step stands for (<see cref="TickInfo.WallDeltaMs"/>); 40.8 is an empty
+    /// dedicated server's 24.5 steps a second, 16.7 one with players at full speed. The game clock advances by the same time in 60 Hz units (2 or 3 a step at 40.8).</summary>
     public double WallDeltaMs { get; init; } = 40.8;
 
     /// <summary>Faults within <see cref="FaultWindowSeconds"/> that disable a mod (kiln.json <c>mods.fault_limit</c>).</summary>

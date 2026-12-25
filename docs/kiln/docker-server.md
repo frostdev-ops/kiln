@@ -336,9 +336,9 @@ If you already run `mornedhels/enshrouded-server` with an existing data volume:
 
 ## Server speed: `fsync` and `ntsync`
 
-With players online, the server needs one of two fast paths from the host's kernel. Without either it reaches only a third of its speed.
+With players online, the server needs one of two fast paths from the host's kernel. Without either it is slow: 10 to 30 steps a second with one player in our tests, instead of up to 60.
 
-- **fsync** (since 0.2.0-dev.33.34) needs nothing from you: Linux 5.16 or newer on the host, and Docker 20.10.18 or newer. An older Docker's security filter refuses the kernel call it uses. `WINEFSYNC=0` turns it off.
+- **fsync** (since 0.2.0-dev.33.34) needs nothing from you: Linux 5.16 or newer on the host, and Docker 20.10.18 or newer. An older Docker's security filter refuses the kernel call it uses (`futex_waitv`), and so may another runtime's or a hosting panel's. `WINEFSYNC=0` turns it off.
 - **ntsync** needs Linux 6.14 or newer with the `ntsync` module loaded (`/dev/ntsync` exists on the host). Uncomment `devices: ["/dev/ntsync:/dev/ntsync"]` in `compose.yml`; the server then uses it instead of fsync.
 
 The container's log says which one a start uses: `Wine uses fsync`, `Wine uses ntsync (/dev/ntsync)`, or a warning that the server will be slow, with the reason. The server starts either way.

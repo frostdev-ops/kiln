@@ -638,7 +638,7 @@ internal static unsafe class ImpactTracking
     private static readonly AbilitiesNative.ImpactNoteRaw[] Buf = new AbilitiesNative.ImpactNoteRaw[64];
     private static bool _ticking;
     private static ulong _nextPressureStep;
-    internal const int PressureEverySteps = 12;  // about 0.5 s on a dedicated server (24.5 steps a second)
+    internal const int PressureEverySteps = 12;  // 0.2 s at 60 steps a second, 0.5 s at an empty server's 24.5
 
     internal static int TrackerCount => Trackers.Count;
     internal static int WatchCount => Watches.Count;

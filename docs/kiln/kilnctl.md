@@ -63,13 +63,18 @@ away (`mscoree=`, `mscoree=d`, `mscoree=n`, `*=n`).
 
 ## What every Wine call gets
 ```
-WINEPREFIX=<prefix>  WINEDEBUG=-all  WINEDLLOVERRIDES="mshtml=;dinput8=n,b"  KILN_INSTANCE=<name>   (+ [env])
+WINEPREFIX=<prefix>  WINEDEBUG=-all  WINEDLLOVERRIDES="mshtml=;dinput8=n,b"  WINEFSYNC=1  KILN_INSTANCE=<name>   (+ [env])
 unset: DISPLAY WAYLAND_DISPLAY WINESERVER WINELOADER WINEDLLPATH WINEARCH STEAM_COMPAT_DATA_PATH
        STEAM_COMPAT_CLIENT_INSTALL_PATH KILN_DISABLE (inherited values; [env] may set KILN_DISABLE)
 ```
 `dinput8=n,b` loads Kiln's proxy; `mshtml=` stops the Gecko prompt. Never disable `mscoree`: under Wine the .NET
 runtime opens assemblies through it, and every managed load then fails with `0x8007007E`. Unsetting `DISPLAY` and
 `WAYLAND_DISPLAY` matters under systemd too: the user manager often carries the desktop's display variables.
+
+`WINEFSYNC` (since 0.2.0-dev.33.34) is `0` where this system can't do fsync ([linux-server.md](linux-server.md#install-and-prefix)).
+A call beside a running `wineserver` of the prefix takes that one's setting instead, because GE-Proton 9 and 10 refuse any
+other. A start first waits up to 10 seconds for a `wineserver` that an earlier run left; it never ends one, since other
+programs may use it.
 
 ## Commands
 | Command | What it does |

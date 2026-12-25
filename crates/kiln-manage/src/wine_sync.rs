@@ -3,7 +3,7 @@
 //! The game's threads take locks and wake each other thousands of times a second once a player is online. Wine hands
 //! each of those to the kernel through `/dev/ntsync` (Linux 6.14) or through futexes ("fsync", the kernel call
 //! `futex_waitv`, Linux 5.16). With neither, every one goes through `wineserver`, one process with one thread, and the
-//! server reaches 10 to 20 steps a second instead of up to 60 (measured with GE-Proton 11-11 on Linux 6.8).
+//! server made 10 to 30 steps a second with one player, instead of up to 60 (measured with GE-Proton 11-11 on Linux 6.8).
 //!
 //! GE-Proton takes ntsync when it can and fsync only when `WINEFSYNC=1` asks for it, which its `proton` script does and
 //! Kiln, which calls its wine directly, does in [`crate::wine::env`]. [`expected`] says what a start will use and
@@ -56,31 +56,81 @@ pub fn ntsync_check(path: &Path) -> Result<(), String> {
     })
 }
 
-/// Whether this process, and so the Wine it starts, may call `futex_waitv`.
-#[cfg(target_os = "linux")]
+/// Whether this process, and so the Wine it starts, may use what fsync needs: the kernel call `futex_waitv` and files in
+/// `/dev/shm`. Asked once.
 pub fn fsync_check() -> Result<(), String> {
-    // SAFETY: no waiters, no memory: a kernel that has the call refuses the arguments (EINVAL).
-    let r = unsafe { libc::syscall(libc::SYS_futex_waitv, std::ptr::null::<u8>(), 0, 0, std::ptr::null::<u8>(), 0) };
-    fsync_answer(if r == 0 { 0 } else { std::io::Error::last_os_error().raw_os_error().unwrap_or(0) })
+    static ANSWER: std::sync::OnceLock<Result<(), String>> = std::sync::OnceLock::new();
+    ANSWER.get_or_init(ask_fsync).clone()
 }
 
 #[cfg(not(target_os = "linux"))]
-pub fn fsync_check() -> Result<(), String> {
+fn ask_fsync() -> Result<(), String> {
     Err("needs Linux".into())
 }
 
 #[cfg(target_os = "linux")]
-fn fsync_answer(errno: i32) -> Result<(), String> {
+fn ask_fsync() -> Result<(), String> {
+    // SAFETY: a raw system call without waiters and without memory: a kernel that has it refuses the arguments (EINVAL).
+    fsync_answer(in_child(|| match unsafe { libc::syscall(libc::SYS_futex_waitv, std::ptr::null::<u8>(), 0, 0, std::ptr::null::<u8>(), 0) } {
+        0 => 0,
+        _ => std::io::Error::last_os_error().raw_os_error().unwrap_or(0),
+    }))?;
+    shared_memory(Path::new("/dev/shm"))
+}
+
+/// Runs `call` in a child process and returns its answer, None when that ended the child: a security filter may end a
+/// program for a call instead of refusing it (systemd's `SystemCallFilter=` does). `call` must be async-signal-safe.
+#[cfg(target_os = "linux")]
+fn in_child(call: impl Fn() -> i32) -> Option<i32> {
+    // SAFETY: the child makes system calls only and leaves with _exit; the parent waits for that child alone.
+    unsafe {
+        let pid = libc::fork();
+        if pid == 0 {
+            libc::_exit(call());
+        }
+        let mut st = 0;
+        while pid > 0 && libc::waitpid(pid, &mut st, 0) < 0 {
+            if std::io::Error::last_os_error().raw_os_error() != Some(libc::EINTR) {
+                return Some(call()); // somebody else took the child's answer
+            }
+        }
+        if pid < 0 { Some(call()) } else { libc::WIFEXITED(st).then(|| libc::WEXITSTATUS(st)) }
+    }
+}
+
+/// Wine keeps its fsync objects in a file in `/dev/shm`. Where it can't make one it ends, and where the file finds no
+/// room it hangs.
+#[cfg(target_os = "linux")]
+fn shared_memory(dir: &Path) -> Result<(), String> {
+    use std::os::fd::AsRawFd;
+    let f = dir.join(format!("kiln-fsync-check-{}", std::process::id()));
+    let made = fs::OpenOptions::new().read(true).write(true).create_new(true).open(&f).and_then(|h| {
+        // 65,536 objects; SAFETY: plain call on an open file.
+        match unsafe { libc::posix_fallocate(h.as_raw_fd(), 0, 1 << 20) } {
+            0 => Ok(()),
+            e => Err(std::io::Error::from_raw_os_error(e)),
+        }
+    });
+    let _ = fs::remove_file(&f);
+    made.map_err(|e| format!("it needs room for files in {}: {e}", dir.display()))
+}
+
+/// What the answer to the call says (an errno; None: the filter ended the program that asked).
+#[cfg(target_os = "linux")]
+fn fsync_answer(errno: Option<i32>) -> Result<(), String> {
     match errno {
-        // an old kernel, or the filter of a Docker that does not know the call yet: both answer this
-        libc::ENOSYS => Err("no futex_waitv, which needs Linux 5.16 or newer and, in a container, Docker 20.10.18 or newer".into()),
-        libc::EPERM | libc::EACCES => Err("a security filter refuses futex_waitv; Docker 20.10.18 and newer allow it".into()),
+        // an old kernel, or the filter of a container that does not know the call yet: both answer this
+        Some(libc::ENOSYS) => Err(format!(
+            "no futex_waitv here: it needs Linux 5.16 or newer (this is {}) and, in a container, a filter that knows it (Docker's does since 20.10.18)",
+            fs::read_to_string("/proc/sys/kernel/osrelease").map_or("unknown".into(), |v| v.trim().to_string())
+        )),
+        None | Some(libc::EPERM | libc::EACCES) => Err("a security filter, a container's or a systemd unit's, refuses futex_waitv".into()),
         _ => Ok(()),
     }
 }
 
-/// `WINEFSYNC` for every Wine call of an instance: on, except where the kernel call is refused. GE-Proton 9 looks for
-/// ENOSYS alone and turns fsync on where a container's filter answers EPERM, and its waits then fail.
+/// `WINEFSYNC` for every Wine call of an instance: on, except where fsync can't work. Wine itself falls back only on
+/// ENOSYS (GE-Proton 9 turns fsync on under EPERM, and its waits then fail), and ends where `/dev/shm` refuses files.
 pub fn fsync_default() -> &'static str {
     if fsync_check().is_ok() { "1" } else { "0" }
 }
@@ -92,12 +142,34 @@ pub fn fsync_on(value: Option<&str>) -> bool {
     digits.bytes().take_while(u8::is_ascii_digit).any(|b| b != b'0')
 }
 
-/// What this Wine build knows, from its `wineserver`: (ntsync, fsync). A script around it (some distros) tells nothing:
-/// both true, and Wine then does what it can.
+/// A wineserver that runs in a prefix without ntsync, so that a Wine program there has to use its fsync setting.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Joined {
+    pub pid: u32,
+    pub has_fsync: bool,
+}
+
+impl Joined {
+    /// `WINEFSYNC` for a program that joins it.
+    pub fn fsync(&self) -> &'static str {
+        if self.has_fsync { "1" } else { "0" }
+    }
+}
+
+/// The wineserver a start in `prefix` would join now. What it uses is read from its open files, not from its
+/// environment: `WINEFSYNC=1` does nothing where the kernel lacks the call.
+pub fn joined(prefix: &Path) -> Option<Joined> {
+    use crate::server::procs;
+    let pid = procs::wineserver(prefix)?;
+    (!procs::uses_ntsync(pid)).then(|| Joined { pid, has_fsync: procs::uses_fsync(pid) })
+}
+
+/// What this Wine build knows, from its `wineserver`: (ntsync, fsync). Some distros put a script around it, which tells
+/// nothing: their Wine may have ntsync and has no fsync, which only Proton's and its relatives have.
 fn known_to(wineserver: &Path) -> (bool, bool) {
     let Ok(b) = fs::read(wineserver) else { return (true, true) };
     if !b.starts_with(b"\x7fELF") {
-        return (true, true);
+        return (true, false);
     }
     let has = |needle: &[u8]| b.windows(needle.len()).any(|w| w == needle);
     (has(NTSYNC_DEVICE.as_bytes()), has(FSYNC_ENV.as_bytes()))
@@ -113,14 +185,21 @@ fn choose(ntsync: Result<(), String>, fsync: Result<(), String>) -> Sync {
 
 /// What a start of this instance will use.
 pub fn expected(runner: &Runner, inst: &Instance) -> Sync {
-    let (has_ntsync, has_fsync) = known_to(&runner.wineserver);
+    expected_in(&runner.wineserver, &inst.prefix, crate::wine::effective(inst, FSYNC_ENV).as_deref())
+}
+
+/// What a server started in `prefix` with this `wineserver` and this `WINEFSYNC` will use.
+pub fn expected_in(wineserver: &Path, prefix: &Path, set: Option<&str>) -> Sync {
+    let (has_ntsync, has_fsync) = known_to(wineserver);
     let ntsync = if has_ntsync { ntsync_check(Path::new(NTSYNC_DEVICE)) } else { Err("this Wine has none".into()) };
     let fsync = if !has_fsync {
         Err("this Wine has none; GE-Proton has it".into())
     } else {
-        fsync_check().and_then(|()| {
-            let v = crate::wine::effective(inst, FSYNC_ENV);
-            if fsync_on(v.as_deref()) { Ok(()) } else { Err(format!("{FSYNC_ENV}={} turns it off", v.unwrap_or_default())) }
+        fsync_check().and_then(|()| match joined(prefix) {
+            Some(j) if j.has_fsync => Ok(()),
+            Some(j) => Err(format!("the wineserver that already runs in this prefix, pid {}, was started without it", j.pid)),
+            None if fsync_on(set) => Ok(()),
+            None => Err(format!("{FSYNC_ENV}={} turns it off", set.unwrap_or_default())),
         })
     };
     choose(ntsync, fsync)
@@ -161,11 +240,30 @@ mod tests {
 
     #[test]
     fn a_refused_futex_waitv_is_told_from_one_that_answers() {
-        assert_eq!(fsync_answer(libc::EINVAL), Ok(()));
-        assert_eq!(fsync_answer(0), Ok(()));
-        let no_call = fsync_answer(libc::ENOSYS).unwrap_err();
-        assert!(no_call.contains("5.16") && no_call.contains("Docker 20.10.18"), "an old Docker on a new kernel too: {no_call}");
-        assert!(fsync_answer(libc::EPERM).unwrap_err().contains("security filter"));
+        assert_eq!(fsync_answer(Some(libc::EINVAL)), Ok(()));
+        assert_eq!(fsync_answer(Some(0)), Ok(()));
+        let no_call = fsync_answer(Some(libc::ENOSYS)).unwrap_err();
+        assert!(no_call.contains("5.16") && no_call.contains("20.10.18"), "an old Docker on a new kernel too: {no_call}");
+        for refused in [Some(libc::EPERM), Some(libc::EACCES), None] {
+            assert!(fsync_answer(refused).unwrap_err().contains("security filter"));
+        }
+    }
+
+    #[test]
+    fn a_filter_that_ends_the_caller_ends_only_the_child() {
+        assert_eq!(in_child(|| libc::EINVAL), Some(libc::EINVAL));
+        // SAFETY: SIGSYS to the child itself, as a filter's kill action sends it.
+        assert_eq!(in_child(|| unsafe { libc::kill(libc::getpid(), libc::SIGSYS) }), None);
+    }
+
+    #[test]
+    fn fsync_needs_files_in_shared_memory() {
+        let d = std::env::temp_dir().join(format!("kiln-wine-shm-{}", std::process::id()));
+        assert!(shared_memory(&d).unwrap_err().contains("it needs room for files in"), "no such folder");
+        fs::create_dir_all(&d).unwrap();
+        assert_eq!(shared_memory(&d), Ok(()));
+        assert_eq!(fs::read_dir(&d).unwrap().count(), 0, "leaves nothing behind");
+        fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]
@@ -201,7 +299,7 @@ mod tests {
         assert_eq!(is(b"\x7fELF..\0/dev/ntsync\0WINEFSYNC\0"), (true, true));
         assert_eq!(is(b"\x7fELF..\0/dev/ntsync\0"), (true, false));
         assert_eq!(is(b"\x7fELF.."), (false, false));
-        assert_eq!(is(b"#!/bin/sh\nexec wine"), (true, true), "a script tells nothing");
+        assert_eq!(is(b"#!/bin/sh\nexec wine"), (true, false), "a distro's script: no fsync promised");
         assert_eq!(known_to(&d.join("gone")), (true, true));
         fs::remove_dir_all(&d).unwrap();
     }

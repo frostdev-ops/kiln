@@ -34,13 +34,15 @@ wine reg add 'HKCU\Software\Wine\Drivers' /v Graphics /d null /f   # headless: n
   carry those registers when a garbage collection stops a thread, and calculations then went on with wrong values. The
   game's own code is not affected.
 - **Fast sync, ntsync or fsync.** With players online the game's threads wake each other thousands of times a second. Wine
-  hands that to the kernel in one of two ways, and without either the server reaches only a third of its speed:
+  hands that to the kernel in one of two ways. Without either the server is slow: 10 to 30 steps a second with one player
+  in our tests, instead of up to 60.
   - ntsync: Linux 6.14 or newer, with `/dev/ntsync` open to the server's user. Wine takes it by itself.
-  - fsync: Linux 5.16 or newer and GE-Proton. Wine takes it only when `WINEFSYNC=1` is set, which `kilnctl` and the Docker
+  - fsync: Linux 5.16 or newer, a writable `/dev/shm`, and GE-Proton. Wine takes it only when `WINEFSYNC=1` is set, which `kilnctl` and the Docker
     image do since 0.2.0-dev.33.34. Set it yourself when you start Wine by hand, for `wine` and every other program you run
     in the prefix: GE-Proton 9 and 10 refuse to join a running server that has the other setting.
 
-  `kilnctl preflight` and `kilnctl status` say which one is used.
+  `kilnctl preflight` and `kilnctl status` say which one is used. A server that starts while something else still runs in
+  its prefix takes that program's setting; its log then says what to end.
 
 ## Start / stop
 - Start: `cd <dir> && wine ./enshrouded_server.exe` (foreground; logs in `<dir>/logs/`). The world reaches

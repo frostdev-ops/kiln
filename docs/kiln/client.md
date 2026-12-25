@@ -395,7 +395,7 @@ Details: [services/abilities.md](services/abilities.md#makers-and-orphaned-insta
   (the prediction clock steps back when it re-simulates).
 - Kiln skips SimStep calls that do not advance the world (`ticked == 0`). Client-world ticks therefore follow its
   fixed step, not the frame rate.
-- EMF measured the hosted server world at 60 Hz (the dedicated server: 24.5 Hz). Use `ClockDelta`/`WallDelta` for
+- EMF measured the hosted server world at 60 Hz (a dedicated server: 24.5 Hz empty, up to 60 with players online). Use `ClockDelta`/`WallDelta` for
   time, never step counts.
 - `tick-stats.jsonl` lines carry `"world": "server" | "client" | "prediction"` on a client. A dedicated server's lines
   keep their old shape.
