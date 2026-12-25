@@ -38,7 +38,7 @@ class Rules(unittest.TestCase):
         self.refused("Did you mean src", OK + 'srcs = ["src/**"]')
         self.refused("unknown table or field 'steps'", '[steps.a]\nrun = "run/a.sh"')
         self.refused("[settings] has no 'unamed'", OK, settings="unamed = 1")
-        self.refused("unknown table or field 'target'", OK, checks='[target.x]\nwhy="x"\nsteps=["a"]')
+        self.refused("unknown table or field 'input'", OK, checks='[input.x]\nwhy="x"')
         self.refused("{nme} is unknown", OK.replace('"run/a.sh"', '"run/a.sh {nme}"') + 'discover = "src/*.cpp"')
 
     def test_format_number(self):
@@ -81,6 +81,12 @@ class Rules(unittest.TestCase):
         self.refused("[target.t] names 'q'", OK + '[target.t]\nwhy = "t"\nsteps = ["q"]')
         with self.assertRaisesRegex(PipeError, "no target, step or entry is called 'al'.*Did you mean all"):
             load(OK + '[target.all]\nwhy = "all"\nsteps = ["a"]\n').wanted("al")
+
+    def test_a_target_beside_its_steps(self):
+        there = '[target.t]\nwhy = "t"\nsteps = ["a", "b"]\n[check.b]\nrun = "run/a.sh"\nwhy = "b"\n'
+        self.assertEqual(["a", "b"], [x.name for x in load(OK, checks=there).wanted("t")])
+        self.refused("pipeline/checks/x.toml: [target.t] names 'q', which is no step", OK, checks=there.replace('"b"]', '"q"]'))
+        self.refused("pipeline/checks/x.toml: [target.t]: the name is taken by pipeline/steps.toml", OK + '[target.t]\nwhy = "t"\nsteps = ["a"]\n', checks=there)
 
     def test_a_cycle_is_named(self):
         self.refused("a -> b -> c -> a", "".join(

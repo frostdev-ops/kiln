@@ -19,18 +19,6 @@ why = "receipt.json and notes.md of the release; pipe gives this folder itself"
 
 # ---- the checks on the finished files (moved out of tools/release/checks.sh; `why` is the text of the PASS/FAIL line)
 
-[target.release-checks]
-why   = "what a finished release folder must pass: pipe run release-checks --input release=FOLDER"
-# in the order of their lines; most of them are in checks/release.toml
-steps = ["check-sums", "check-sig", "check-appimage-direct", "check-appimage-nexus", "check-nsis-direct", "check-wine-cli",
-         "check-debug-inspect", "check-nsis-nexus", "check-deb-direct", "check-deb-nexus", "check-updater-absent",
-         "check-updater-absent-installed", "check-updater-present", "check-bundle", "check-plugins", "check-sfi", "check-cli",
-         "check-library-check", "check-mcp", "check-cook", "check-server-pack", "check-glibc", "check-glibc-rest", "check-ubuntu-direct",
-         "check-ubuntu-nexus", "check-nexus-off-launcher", "check-nexus-off-manage", "check-template-mod", "check-template-library",
-         "check-template-boot", "check-vsix", "check-docs", "check-feed", "check-authenticode-files", "check-authenticode-direct",
-         "check-authenticode-nexus", "check-authenticode-runtime", "check-scan", "check-scan-api", "check-scan-samples", "check-scan-rest",
-         "check-third-party-compiler", "check-shroudforge-source"]
-
 [step.check-sums]
 run     = "pipeline/run/check-sums.sh"
 src     = ["tools/release/lib/release.py", "release:**"]
@@ -103,26 +91,3 @@ ram_gb  = 2
 limit_s = 300
 est_s   = 18
 why     = "every Linux ELF needs glibc 2.35 at most (objdump -p requirements, archives unpacked)"
-
-# ---- a release: `pipe run release:VERSION`, `pipe go VERSION`, `pipe undo VERSION` run these (pipeline/checks/publish.toml)
-
-[target.publish-checks]
-why   = "what must hold before a receipt is written"
-steps = ["check-sums", "check-deb-direct", "check-bundle", "check-cli", "check-glibc", "check-glibc-rest", "check-updates", "check-release-data",
-         "check-version-places", "check-server-image", "publish-ground"]
-
-[target.publish-ready]
-why   = "everything before go"
-steps = ["publish-closing", "publish-site-commit", "check-site-public", "check-commit-words", "publish-branch", "publish-draft",
-         "publish-upload", "publish-site-stage", "publish-nexus-ready", "publish-before"]
-
-[target.publish]
-why   = "everything a release needs to be finished"
-steps = ["publish-ground-unmoved", "publish-folder", "publish-github", "publish-manifests", "publish-feed", "publish-api", "publish-mcp",
-         "publish-site", "publish-main", "publish-site-source", "publish-image", "publish-nexus-launcher-windows",
-         "publish-nexus-launcher-linux", "publish-nexus-launcher-deb", "publish-nexus-runtime", "publish-nexus-server",
-         "publish-nexus-sdk", "publish-nexus-page", "publish-tidy", "publish-symbols"]
-
-[target.publish-undo]
-why   = "what undo takes back"
-steps = ["publish-undo-manifests", "publish-undo-github", "publish-undo-image", "publish-undo-site", "publish-undo-links"]

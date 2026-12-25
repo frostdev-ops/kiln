@@ -87,6 +87,7 @@ class Declared:
     unnamed_paths: str = "fail"
     stamped: tuple = ()
     shared_caches: tuple = ()
+    target_files: dict = dataclasses.field(default_factory=dict)   # name -> its file
 
 
 @dataclasses.dataclass
@@ -174,7 +175,7 @@ def parse(texts):
             if table in ("step", "check") and isinstance(body, dict):
                 for name, entry in body.items():
                     _entry(d, bad, path, table, name, entry)
-            elif table == "target" and main and isinstance(body, dict):
+            elif table == "target" and isinstance(body, dict):
                 for name, t in body.items():
                     _target(d, bad, path, name, t)
             elif table == "input" and main and isinstance(body, dict):
@@ -191,8 +192,8 @@ def parse(texts):
             elif table == "settings" and main and isinstance(body, dict):
                 settings_seen = body
             else:
-                bad.append(f"{path}: unknown table or field {table!r}; known here: step, check" +
-                           (", target, input, unused, settings" if main else f" (target, input, unused and settings live in {STEPS_FILE})"))
+                bad.append(f"{path}: unknown table or field {table!r}; known here: step, check, target" +
+                           (", input, unused, settings" if main else f" (input, unused and settings live in {STEPS_FILE})"))
     for k, v in settings_seen.items():
         if k not in SETTINGS:
             bad.append(f"{STEPS_FILE}: [settings] has no {k!r}; known: {', '.join(SETTINGS)}")
@@ -260,8 +261,10 @@ def _target(d, bad, path, name, t):
     at = f"{path}: [target.{name}]"
     if not isinstance(t, dict) or set(t) != {"why", "steps"} or not _is(t["why"], TEXT) or not _is(t["steps"], TEXTS) or not t["steps"]:
         bad.append(f"{at}: needs exactly why (a text) and steps (a list of names)")
+    elif name in d.targets:
+        bad.append(f"{at}: the name is taken by {d.target_files[name]}")
     else:
-        d.targets[name] = (t["why"], t["steps"])
+        d.targets[name], d.target_files[name] = (t["why"], t["steps"]), path
 
 
 def _rules(d, bad):
@@ -319,7 +322,7 @@ def _rules(d, bad):
     for name, (_, steps) in d.targets.items():
         for x in steps:
             if x not in d.entries and x.split("/")[0] not in d.entries:
-                bad.append(f"{STEPS_FILE}: [target.{name}] names {x!r}, which is no step.{_near(x, d.entries)}")
+                bad.append(f"{d.target_files[name]}: [target.{name}] names {x!r}, which is no step.{_near(x, d.entries)}")
 
 
 # ---------------------------------------------------------------- the files
@@ -462,7 +465,7 @@ def expand(d, tree, inputs, read=None):
     for name, (_, asked) in d.targets.items():
         for x in asked:
             if x not in entries and x not in steps and x.split("/")[0] not in absent:
-                bad.append(f"{STEPS_FILE}: [target.{name}] names {x!r}, which is no step.{_near(x, steps)}")
+                bad.append(f"{d.target_files[name]}: [target.{name}] names {x!r}, which is no step.{_near(x, steps)}")
     cycle = _cycle(steps)
     if cycle:
         bad.append(f"these steps wait for each other: {' -> '.join(cycle)}")

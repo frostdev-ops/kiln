@@ -64,7 +64,8 @@ class TheFiveChecks(MadeUp):
         super().setUp()
         with open(f"{KILN}/pipeline/steps.toml", "rb") as f:
             doc = tomllib.load(f)
-        asked = doc["target"]["release-checks"]
+        with open(f"{KILN}/pipeline/checks/release.toml", "rb") as f:
+            asked = tomllib.load(f)["target"]["release-checks"]
         wanted = {n: doc["step"][n] for n in asked["steps"] if n in {s.split("/")[0] for s in self.ALL}}
         lines = ["schema = 1", "[settings]", 'unnamed_paths = "off"', "[input.release]", 'why = "x"', "[target.release-checks]", 'why = "x"',
                  f"steps = {json.dumps(list(wanted))}"]
