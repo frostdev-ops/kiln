@@ -12495,12 +12495,14 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_world_area::KilnWorldAreaStatus, creature_skipped) == 40);
     assert!(core::mem::offset_of!(crate::services::kiln_world_area::KilnWorldAreaStatus, cells_kept) == 48);
     assert!(core::mem::offset_of!(crate::services::kiln_world_area::KilnWorldAreaStatus, faults) == 56);
-    assert!(core::mem::size_of::<crate::services::kiln_world_area::KilnWorldSendRange>() == 16);
+    assert!(core::mem::size_of::<crate::services::kiln_world_area::KilnWorldSendRange>() == 24);
     assert!(core::mem::align_of::<crate::services::kiln_world_area::KilnWorldSendRange>() == 4);
     assert!(core::mem::offset_of!(crate::services::kiln_world_area::KilnWorldSendRange, size) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_world_area::KilnWorldSendRange, flags) == 4);
     assert!(core::mem::offset_of!(crate::services::kiln_world_area::KilnWorldSendRange, factor) == 8);
-    assert!(core::mem::offset_of!(crate::services::kiln_world_area::KilnWorldSendRange, reserved) == 12);
+    assert!(core::mem::offset_of!(crate::services::kiln_world_area::KilnWorldSendRange, near_metres) == 12);
+    assert!(core::mem::offset_of!(crate::services::kiln_world_area::KilnWorldSendRange, far_metres) == 16);
+    assert!(core::mem::offset_of!(crate::services::kiln_world_area::KilnWorldSendRange, reserved) == 20);
     assert!(core::mem::size_of::<crate::services::kiln_world_area::KilnWorldAreaApi>() == 72);
     assert!(core::mem::align_of::<crate::services::kiln_world_area::KilnWorldAreaApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_world_area::KilnWorldAreaApi, header) == 0);

@@ -85,6 +85,8 @@ pub struct KilnWorldSendRange {
     pub size: u32,
     pub flags: u32,
     pub factor: f32,
+    pub near_metres: f32,
+    pub far_metres: f32,
     pub reserved: u32,
 }
 
