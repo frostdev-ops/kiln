@@ -246,7 +246,7 @@ export async function oneAtATime<T>(id: string, f: () => Promise<T>, busy: () =>
 export const askEmpty = (a: ModsAsk | null) => !a || (!a.byHand.length && !a.skillCosts.length && !a.changesCharacters.length);
 
 /** "Match a profile": a removal starts ticked unless the mod is a server-only one (profiles rarely list Kilnwarden) or
- *  changes skill costs (players' trees reset at their next join: owner's server, 12-06); an add starts ticked unless it
+ *  changes skill costs (players lose the levels they can't pay for any more at their next join); an add starts ticked unless it
  *  changes characters when players join. The player ticks the rest. */
 export const removalDefault = (m: MatchRemoval) => !m.serverOnly && !m.effects?.skillCosts?.length;
 export const addDefault = (i: ServerAddItem) => !i.effects?.changesCharacters;

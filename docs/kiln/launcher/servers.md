@@ -491,7 +491,9 @@ list's right-click menu have Open folder for a server on this PC.
       `PlayerRules.SkillCost` (Kiln.Rules), edits a skill node's `Cost` through the registry (`SkillNodeEntry`), or
       edits the skills' `costs`; read from its JSON and DLLs (a `.kiln`'s
       entries, never extracted). Removing or switching off such a mod asks first: "Players whose skill trees rely on
-      this mod's cheaper skills will have their whole tree reset by the game when they next join." "Keep the mod" is
+      this mod's cheaper skills lose the skill levels they can no longer pay for when they next join. The points come
+      back. If the server runs a Kiln older than 1.0, the game resets their whole tree instead."
+      ([what a Kiln 1.0 server does](../services/skills.md#a-tree-over-its-skill-points-since-100)) "Keep the mod" is
       the first button; with other mods in the change, "Keep <mod>, remove the rest".
     - `changesCharacters`: the mod changes characters (or, since 0.2.0-dev.32.27, the world) when players join; the
       text is what it does. The mod says so itself with `joinEffects` in its `kiln.mod.json`

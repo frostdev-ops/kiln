@@ -102,7 +102,7 @@ export async function putPack(o: PutPackOptions): Promise<boolean> {
   const p = o.plan;
   const answers: ServerExactOptions = {};
   if (p) {
-    // taking off a mod that changes skill costs resets the talent trees bought at its prices: keeping it is the main choice
+    // taking off a mod that changes skill costs costs players the levels they bought at its prices: keeping it is the main choice
     const costs = p.remove.filter((m) => m.effects?.skillCosts?.length);
     if (costs.length) {
       const names = costs.map((m) => m.name || m.id).join(", ");
