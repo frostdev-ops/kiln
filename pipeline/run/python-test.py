@@ -71,15 +71,21 @@ def report(file):
         json.dump(out, f)
 
 
+def copies_are_writable():
+    """The sources are read only here, and a person's are not: a test may change what it copies out of them with shutil."""
+    def writable(real):
+        def copy(src, dst, *, follow_symlinks=True):
+            real(src, dst, follow_symlinks=follow_symlinks)
+            if not os.path.islink(dst):
+                os.chmod(dst, os.stat(dst).st_mode | 0o200)
+        return copy
+    shutil.copymode, shutil.copystat = writable(shutil.copymode), writable(shutil.copystat)
+
+
 def checkout():
     """A copy of the sources that git knows."""
     to = f"{os.environ.get('TMPDIR', '/tmp')}/checkout"
     shutil.copytree(".", to, symlinks=True, copy_function=shutil.copy)
-    for base, dirs, files in os.walk(to):  # the view is read only
-        for n in [".", *files]:
-            p = os.path.join(base, n)
-            if not os.path.islink(p):
-                os.chmod(p, os.stat(p).st_mode | 0o200)
     git = ["git", "-C", to, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "-c", "init.defaultBranch=main"]
     for words in (["init", "-q"], ["add", "-A", "-f"], ["commit", "-q", "-m", "the sources"]):
         subprocess.run([*git, *words], check=True)
@@ -101,6 +107,7 @@ def main(argv):
     os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
     if os.environ.get("TMPDIR"):  # where a test's own CMake build goes, which is else a folder of the repository
         os.environ.setdefault("KILN_OUT", f"{os.environ['TMPDIR']}/out")
+    copies_are_writable()
     if "--git" in words:
         checkout()
     if "--short-tmp" in words:  # it goes when this program ends, whatever ends it

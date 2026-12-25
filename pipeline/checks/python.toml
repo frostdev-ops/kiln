@@ -324,7 +324,8 @@ why      = "comparing registries of two versions: {name}"
 discover = ["tools/registrygen/tests/test_*.py"]
 run      = "pipeline/run/python-test.py {path}"
 src      = ["tools/registrygen/**", "tools/bootsnap/**", "tools/impact/**", "tools/kfc/**", "docs/kiln/modding/**", "docs/re/*",
-            "managed/**", "native/core/**", "native/services/content/**", "regmap/**", "schema/**", "sigdb/**", "tools/check.sh", "tools/sigport/*.py"]
+            "managed/**", "native/core/**", "native/services/content/**", "regmap/**", "schema/**", "sigdb/**", "tools/check.sh", "tools/sigport/*.py",
+            "native/third_party/nlohmann/**"]
 tier     = "nightly"
 class    = "pure"
 limit_s  = 900

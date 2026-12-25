@@ -39,6 +39,17 @@ class PythonTest(MadeUp):
         self.assertEqual((0, 1), (code, said["tests"]["run"]), out)
         self.assertTrue(out.endswith("[]"), out)
 
+    def test_what_is_copied_out_of_the_read_only_sources_may_be_changed(self):
+        self.write("data/a/x.json", "1", mode=0o444)
+        for d in ("data/a", "data"):
+            os.chmod(f"{self.repo}/{d}", 0o555)
+            self.addCleanup(os.chmod, f"{self.repo}/{d}", 0o755)
+        body = ('    def test_a(self):\n        import shutil\n        with tempfile.TemporaryDirectory() as d:\n            shutil.copytree("data", f"{d}/data")\n'
+                '            shutil.copy("data/a/x.json", f"{d}/data/a/y.json")\n            for n in "xyz":\n                with open(f"{d}/data/a/{n}.json", "w") as f:\n'
+                '                    f.write("2")\n')
+        code, said, out = self.ran(body)
+        self.assertEqual((0, 1), (code, said["tests"]["run"]), out)
+
 
 if __name__ == "__main__":
     import unittest
