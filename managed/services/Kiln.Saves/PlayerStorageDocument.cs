@@ -312,8 +312,10 @@ internal sealed class PlayerStorageDocument
     {
         left = 0;
         if (ReadOnly) return Original!;
-        var copy = new PlayerStorageDocument((JsonObject)Data.DeepClone());
-        foreach (var own in new[] { "shared", "by", "arrived" }) copy.Data.Remove(own);
+        // Without its own notes, and of the history no more than can go along: this runs for every player at every save.
+        PlayerStorageDocument Copy() => new(new JsonObject(Data.Where(d => d.Key is not ("shared" or "by" or "arrived")).Select(d => KeyValuePair.Create(d.Key,
+            d.Key == "history" ? new JsonArray(d.Value!.AsArray().Take(CarriedPairs).Select(e => e?.DeepClone()).ToArray()) : d.Value?.DeepClone()))));
+        var copy = Copy();
         void See(string[] without)
         {
             if (world is null) return;
@@ -322,8 +324,8 @@ internal sealed class PlayerStorageDocument
             copy.PutSeen(world, mark);
         }
         See([]);
-        try { return copy.Write(CarriedPairs); }
-        catch (InvalidDataException) when (Data["current"]!["parked"]!.AsObject().Any(b => IsStale(b.Value))) { }
+        try { return copy.Fit(copy.Data, CarriedPairs, MaxBytes); }
+        catch (InvalidDataException) when (Data["current"]!["parked"]!.AsObject().Any(b => IsStale(b.Value))) { copy = Copy(); }
         var keys = new List<string>();
         foreach (var (pair, _) in copy.Entries().ToArray())
         {
@@ -341,7 +343,7 @@ internal sealed class PlayerStorageDocument
             }
         }
         See([.. keys]);
-        return copy.Write(CarriedPairs);
+        return copy.Fit(copy.Data, CarriedPairs, MaxBytes);
     }
 
     private static bool IsStale(JsonNode? bag) => bag is JsonObject b && Text(b["parkReason"]) == StaleReason;
@@ -877,10 +879,11 @@ internal sealed class PlayerStorageDocument
         return true;
     }
 
-    internal string Write(int historyLimit, int maxBytes = MaxBytes)
+    internal string Write(int historyLimit, int maxBytes = MaxBytes) => ReadOnly ? Original! : Fit((JsonObject)Data.DeepClone(), historyLimit, maxBytes);
+
+    /// <summary>Drops the oldest pairs of <paramref name="copy"/>, a copy of this document's data, until it fits.</summary>
+    private string Fit(JsonObject copy, int historyLimit, int maxBytes)
     {
-        if (ReadOnly) return Original!;
-        var copy = (JsonObject)Data.DeepClone();
         // The carried copy routinely selects 8 of the server's 32 historical pairs.
         // Only byte pressure removes pairs from the requested window.
         Trim(copy, historyLimit, Pins);
