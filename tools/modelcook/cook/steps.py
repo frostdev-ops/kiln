@@ -554,5 +554,16 @@ def gltf_blocks(gltf_file, mod_dir, stem, out):
     return names, blocks, files, warnings
 
 
+def region(k, t, spec, subdir="cooked", shared=None, say=None):
+    """A region of the game's body that a mod hides (cook/region.py, the "bodyRegions" blocks): one file per model of its slot. It serves nothing through kiln.assets,
+    so it has no entries: kiln.visuals reads the files of a mod's assets/cooked. Returns (files {relative name: bytes}, [], report)."""
+    from . import region as RG
+    try:
+        files, report = RG.cook(k, t, spec, shared, say)
+    except RG.RegionError as e:
+        raise StepError(str(e)) from e
+    return {f"{subdir}/{name}": data for name, data in files.items()}, [], report
+
+
 def sha256(b):
     return hashlib.sha256(b).hexdigest()
