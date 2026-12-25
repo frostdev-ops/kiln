@@ -628,11 +628,13 @@ def ground(p):
 
 
 def released_by(p, key):
-    """One release through the test mod, and what it put into the backpack."""
+    """One /playerstorage release from the server console: the result it logs, and what it put into the backpack."""
     before = p.state()["backpack"]
-    r = p.sl("release", key)
+    since = len(lines())
+    asked = p.sl("admin", "playerstorage", "release", p.name, key)
+    m = p.wait(rf"release of {re.escape(key)} for {p.name}: (.*)", since)
     after = p.state()["backpack"]
-    return r, {i: n for i, n in (Counter(after) - Counter(before)).items()}
+    return (m[1] if m else asked["error"]), {i: n for i, n in (Counter(after) - Counter(before)).items()}
 
 
 def release():
@@ -640,17 +642,19 @@ def release():
     base = ledger["base"]
     held = dict(ledger["held"])
     keys = Counter(k for k, _, _ in p.held())
-    listing = p.bot.command(f"playerstorage list {p.name}")
-    check(all(k in " ".join(listing.get("output", [])) for k in keys), f"/playerstorage list names every held list: {listing.get('output')}")
+    refused = p.bot.command(f"playerstorage release {p.name} {BAG}")
+    check(bool(refused.get("denied") or "may not" in str(refused.get("error"))), f"a player who is no admin is refused: {refused.get('error')}")
+    listing = p.sl("admin", "playerstorage", "list", p.name)
+    check(listing["ok"] and all(f"{k}:" in " ".join(listing["output"]) for k in keys), f"/playerstorage list names every held list: {listing['output'] or listing['error']}")
     filler = ledger.setdefault("filler", items(p, 80, "filler"))
     filled = p.sl("fill", ",".join(map(str, filler)))
     given = {i: n for i, n in filled["given"]}
     check(filled["stopped"] != "ran out of items", f"the backpack is full after {len(given)} filler stack(s) ({filled['stopped']})")
     lying, pack = ground(p), p.state()["backpack"]
     since = len(lines())
-    p.bot.command(f"playerstorage release {p.name} {BAG}")
-    m = p.wait(rf"release of {BAG} for {p.name}: (.*)", since)
-    check(bool(m), f"full backpack: /playerstorage release answers: {m[1] if m else 'nothing in kiln.log'}")
+    asked = p.sl("admin", "playerstorage", "release", p.name, BAG)
+    m = p.wait(rf"release of {re.escape(BAG)} for {p.name}: (.*)", since)
+    check(asked["ok"] and bool(m), f"full backpack: /playerstorage release answers: {m[1] if m else asked['error'] or 'nothing in kiln.log'}")
     same(p.state()["backpack"], pack, "full backpack: nothing went in, nothing was dropped from it")
     same(holding(p.held()), held, "full backpack: every stack still set aside")
     check(ground(p) == lying, "full backpack: nothing on the ground")
@@ -661,8 +665,8 @@ def release():
     rounds = 0
     while any(k == BAG for k, _, _ in p.held(save=False)) and rounds < 8:
         rounds += 1
-        r, got = released_by(p, BAG)
-        check(bool(got) and all(held.get(i) == n for i, n in got.items()), f"release {rounds} with room: {r['status']}, {brief(got)} of the set-aside stacks into the backpack")
+        status, got = released_by(p, BAG)
+        check(bool(got) and all(held.get(i) == n for i, n in got.items()), f"release {rounds} with room: {status}, {brief(got)} of the set-aside stacks into the backpack")
         left = holding(p.held())
         same({**left, **got}, held, f"release {rounds}: in the backpack or still set aside, each once")
         check(not set(left) & set(got), f"release {rounds}: none in both")
@@ -696,39 +700,35 @@ def leave():
     p.sl("drop", ",".join(f"{i}:{n}" for i, n in free.items()))
     p.save()
     since = len(lines())
-    token, _ = p.sl("release", key, f"leave={p.bot.id}", wait=False)
-    saved = p.wait(r"saves-lab-test: SAVED PlayerLeft True (\d+)", since)
+    token, _ = p.sl("release", key, f"cmd={p.name}", f"leave={p.bot.id}", wait=False)
+    saved = p.wait(r"saves-lab-test: SAVED (PlayerLeft|Unknown) True (\d+)", since)
     done = p.wait(rf"saves-lab-test: {token} (OK|FAIL) (.*)", since, 20)
+    result = p.wait(rf"release of {re.escape(key)} for {p.name}: (.*)", since, 20)
     p.pump(4)
-    info(f"the release asked in the tick the player leaves answers: {done[0].split('saves-lab-test: ')[1][:160] if done else 'nothing'}")
+    info(f"/playerstorage release asked in the tick the player leaves: {done[2][:120] if done else 'nothing'}; then: {result[1][:120] if result else 'no result logged'}")
     if not saved:
         raise Incomplete("no world save of the player leaving was reported")
-    revision = int(saved[1])
-    seen = [stacks for reason, at, stacks in backpacks(lines()[since:]) if reason == "PlayerLeft" and at == revision]
+    info(f"the save when the bot left is reported with the reason {saved[1]}")
+    revision = int(saved[2])
+    seen = [stacks for reason, at, stacks in backpacks(lines()[since:]) if reason == saved[1] and at == revision]
     in_pack = among(seen[-1], held) if seen else {}
-    released = {}
-    if done and done[1] == "OK":
-        r = json.loads(done[2])
-        released = {i: n for i, n in among(r["after"], held).items() if i not in among(r["before"], held)}
     doc = server_document("A", p.character, revision)
     parked = holding([r for r in records(doc["current"]["parked"]) if r[0] == key])
-    latest = holding([r for r in records(server_document("A", p.character)["current"]["parked"]) if r[0] == key])
-    gone = set(held) - set(parked) - set(in_pack) - set(released)
-    check(not gone and not set(held) - set(latest) - set(in_pack) - set(released),
-          f"release while leaving: of {brief(held)}, the leave save {revision} keeps {brief(parked)} set aside, "
-          f"{brief(in_pack)} are in the leaving backpack at that save, the release itself put {brief(released)} there; none lost")
+    check(set(held) <= set(parked) | set(in_pack), f"release while leaving: the save of the leave ({revision}) has all of {brief(held)}: {brief(parked)} set aside, {brief(in_pack)} in the leaving backpack")
     check(not set(parked) & set(in_pack), "release while leaving: none both set aside and in the backpack at the leave save")
-    if released and not in_pack:
-        info(f"the leave save {'did not let the backpack be read' if not seen or seen[-1] is None else 'saw none of them in the backpack'}: whether the character file has them is not seen here")
+    latest = holding([r for r in records(server_document("A", p.character)["current"]["parked"]) if r[0] == key])
+    if gone := set(held) - set(latest) - set(in_pack):
+        info(f"after the leave the server's newest save has {len(gone)} of the stacks neither set aside nor in a backpack it saw: the release ran after the player had left")
     p.gone()
     stop()
     start("head", "A")
     p.join().ready()
     again = holding([r for r in p.held() if r[0] == key])
-    check(set(parked) <= set(again), f"after the next join: what was set aside is still there ({brief(again)})")
-    if back := set(again) & (set(in_pack) | set(released)):
-        info(f"after the next join {len(back)} of the released stacks are set aside again: the bot came back without them (its backpack starts anew), so Kiln takes the save that matches its character")
-    check(all(held.get(i) == n for i, n in again.items()), "after the next join: nothing there twice or changed")
+    backpack = p.state()["backpack"]
+    check(set(held) <= set(again) | set(backpack), f"after the next join: every one of the {len(held)} stacks is set aside ({len(again)}) or in the backpack ({len(set(held) & set(backpack))})")
+    check(all(held.get(i) == n for i, n in again.items()) and not set(again) & set(backpack), "after the next join: nothing twice or changed")
+    if back := set(again) - set(latest):
+        info(f"after the next join {len(back)} released stack(s) are set aside again: the bot came back without them (its backpack starts anew), so Kiln takes the save that matches its character")
     ledger["held2"] = again
 
 
@@ -765,6 +765,29 @@ def stop_release():
     p.join().ready()
     again = holding([r for r in p.held() if r[0] == key])
     after_restart(again, parked, held, released)
+    # and the command with the server stopped right behind it
+    held = again
+    if not held:
+        raise Incomplete(f"nothing under {key} left to release at the second stop")
+    since = len(lines())
+    p.sl("release", key, f"cmd={p.name}")
+    stop_and_read = out / f"kiln-{server['starts']:02}-{server['world']}-{server['version']}.log"
+    stop()
+    text = stop_and_read.read_text(errors="replace").replace("\r", "").splitlines()
+    result = [l for l in text if f"release of {key} for {p.name}:" in l]
+    info(f"release, then the stop at once: {result[-1].split(': ', 2)[-1][:120] if result else 'no result logged'}")
+    seen = [stacks for reason, _, stacks in backpacks(text) if reason == "Shutdown"]
+    in_pack = among(seen[-1], held) if seen else {}
+    doc = server_document("A", p.character)
+    parked = holding([r for r in records(doc["current"]["parked"]) if r[0] == key])
+    check(set(held) <= set(parked) | set(in_pack), f"stop right after a release: the last save has {brief(parked)} set aside and {brief(in_pack)} in the backpack; none of {brief(held)} lost")
+    check(not set(parked) & set(in_pack), "stop right after a release: none both set aside and in the backpack")
+    start("head", "A")
+    p.join().ready()
+    again = holding([r for r in p.held() if r[0] == key])
+    check(all(held.get(i) == n for i, n in again.items()), f"after that restart: {brief(again)} set aside, nothing twice or changed")
+    if len(again) > len(parked):
+        info(f"after that restart {len(set(again) - set(parked))} released stack(s) are set aside again: the bot came back without them")
 
 
 def after_restart(again, parked, held, released):

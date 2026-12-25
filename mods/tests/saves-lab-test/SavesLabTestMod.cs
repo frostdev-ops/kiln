@@ -9,9 +9,11 @@
 //   sl <t> fill <first id>,...       one of each into the backpack until nothing more goes in
 //   sl <t> drop <id:n>,...           those items out of the backpack, gone
 //   sl <t> save                      a world save
-//   sl <t> release <key> [save] [leave=<bot id>]
-//                                    Items.PlayerStorages.ReturnOrphans to the backpack; with "save" or "leave" the world
-//                                    save or the bot's logout is asked for in the same tick
+//   sl <t> release <key> [cmd=<name>] [save] [leave=<bot id>]
+//                                    Items.PlayerStorages.ReturnOrphans to the backpack, or with "cmd" the admin's own
+//                                    "/playerstorage release <name> <key>" from the server console; with "save" or "leave"
+//                                    the world save or the bot's logout is asked for in the same tick
+//   sl <t> admin <command line>      that command run from the server console, and what it answered
 //   sl <t> arm <key>                 the same release at the server's last (shutdown) save
 // Every world save and, after a release, the backpack of the released-to entity at each save are logged too.
 using System.Text.Json;
@@ -73,6 +75,7 @@ public sealed class SavesLabTestMod : Mod
             "drop" => TakeFrom(player, Pairs(rest[0])),
             "save" => Save(),
             "release" => Release(player, rest),
+            "admin" => Task.FromResult<object>(Console(string.Join(' ', rest))),
             "arm" => Task.FromResult<object>(Arm(player, rest[0])),
             _ => throw new ArgumentException("items | state | put | take | fill | drop | save | release | arm"),
         });
@@ -173,15 +176,26 @@ public sealed class SavesLabTestMod : Mod
     {
         var key = args[0];
         var before = Stacks(Items.Read(player));
-        var task = Items.PlayerStorages.ReturnOrphans(player, key, OrphanTarget.Backpack);
+        var name = args.FirstOrDefault(a => a.StartsWith("cmd=", StringComparison.Ordinal))?[4..];
+        Task<MoveResult>? task = null;
+        object? command = null;
+        if (name is null) task = Items.PlayerStorages.ReturnOrphans(player, key, OrphanTarget.Backpack);
+        else command = Console($"playerstorage release {name} {key}");
         _watch = player;
         foreach (var also in args.Skip(1))
         {
             if (also == "save") _ = Saves.Request();
             else if (also.StartsWith("leave=", StringComparison.Ordinal)) LabBots.Leave(int.Parse(also[6..]));
         }
+        if (task is null) return new { command, before };
         var r = await task;
         return new { status = r.Status.ToString(), done = r.Done, stacks = r.Stacks, before, after = Stacks(Items.Read(player)) };
+    }
+
+    private static object Console(string line)
+    {
+        var r = Commands.Execute(CommandSource.Console, line);
+        return new { ok = r.Ok, error = r.Error, output = r.Output };
     }
 
     private object Arm(EntityId player, string key)
