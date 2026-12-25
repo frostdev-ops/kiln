@@ -66,32 +66,38 @@ impl Saved {
 }
 
 /// A world file, when it is whole and the system has put it on the disk. The header: `SV2C`, `+0x08` file size, `+0x0C`
-/// world id, `+0x1C` revision, `+0x20` UTC seconds, `+0x28` directory offset, `+0x2C` blob count. The directory at the end:
-/// 40 bytes, 20 bytes a blob {name offset from the entry, name length, blob offset, size, checksum}, the names
-/// (docs/re/saves.md). The game writes the file from its start to its end, in place.
+/// world id, `+0x1C` revision, `+0x20` UTC seconds, `+0x28` where the directory begins, counted from this field, `+0x2C`
+/// blob count. The blobs follow, one right after the other. The directory at the next multiple of 16: 20 bytes a blob
+/// {name offset from the entry, name length, blob offset, size, checksum}, the names (docs/re/saves.md; all 80 world files
+/// looked at are like this). The game writes the file from its start to its end, in place.
 fn whole_world(file: &Path) -> Option<Saved> {
     let mut f = std::fs::File::open(file).ok()?;
     let bytes = f.metadata().ok()?.len();
     let mut head = [0u8; 0x30];
     f.read_exact(&mut head).ok()?;
     let u32_at = |b: &[u8], at: usize| u32::from_le_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]]);
-    let (stored, at, count) = (u64::from(u32_at(&head, 0x08)), u64::from(u32_at(&head, 0x28)), u64::from(u32_at(&head, 0x2C)));
-    if &head[..4] != b"SV2C" || stored != bytes || at < head.len() as u64 || at >= bytes {
+    let (stored, at, count) = (u64::from(u32_at(&head, 0x08)), 0x28 + u64::from(u32_at(&head, 0x28)), u64::from(u32_at(&head, 0x2C)));
+    if &head[..4] != b"SV2C" || stored != bytes || at >= bytes {
         return None;
     }
     let length = bytes - at;
-    if !(40..=DIRECTORY_MAX).contains(&length) || count == 0 || count > (length - 40) / 20 {
+    if length > DIRECTORY_MAX || count == 0 || count > length / 20 {
         return None;
     }
     f.seek(SeekFrom::Start(at)).ok()?;
     let mut dir = vec![0u8; length as usize];
     f.read_exact(&mut dir).ok()?;
+    let mut end = head.len() as u64;
     for i in 0..count {
-        let e = 40 + 20 * i;
+        let e = 20 * i;
         let n = |k: u64| u64::from(u32_at(&dir, (e + k) as usize));
-        if e + n(0) + n(4) > length || n(8) + n(12) > at {
+        if e + n(0) + n(4) > length || n(8) != end {
             return None;
         }
+        end += n(12);
+    }
+    if at != end.next_multiple_of(16) {
+        return None;
     }
     #[cfg(unix)] // (Windows wants a file opened for writing here, and no Windows server is judged by this)
     f.sync_all().ok()?;

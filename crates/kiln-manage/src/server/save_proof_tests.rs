@@ -3,34 +3,52 @@ use super::*;
 
 pub(crate) const WORLD: &str = "5f49938c-09b6-467a-8366-67560a2c04ec";
 
-/// A world file as the game writes it: header, two blobs, the directory.
-pub(crate) fn world(revision: u32, unix: u32) -> Vec<u8> {
-    let blobs: [(&[u8], &[u8]); 2] = [(b"world_info", &[7; 100]), (b"base00", &[9; 300])];
+/// A world file as the game writes it: header, blobs, the directory.
+fn container(revision: u32, unix: u32, blobs: &[(&str, usize)]) -> Vec<u8> {
     let mut b = vec![0u8; 0x30];
     b[..4].copy_from_slice(b"SV2C");
     b[0x0C..0x1C].copy_from_slice(&[0x8c, 0x93, 0x49, 0x5f, 0xb6, 0x09, 0x7a, 0x46, 0x83, 0x66, 0x67, 0x56, 0x0a, 0x2c, 0x04, 0xec]);
     b[0x1C..0x20].copy_from_slice(&revision.to_le_bytes());
     b[0x20..0x24].copy_from_slice(&unix.to_le_bytes());
     let mut offsets = Vec::new();
-    for (_, data) in blobs {
+    for (_, size) in blobs {
         offsets.push(b.len() as u32);
-        b.extend_from_slice(data);
+        b.resize(b.len() + size, 7);
     }
-    let at = b.len() as u32;
-    b.extend_from_slice(&[0; 40]);
+    b.resize(b.len().next_multiple_of(16), 0);
+    let at = b.len() as u32 - 0x28;
     let mut name = 20 * blobs.len() as u32;
-    for (i, (n, data)) in blobs.iter().enumerate() {
-        for v in [name - 20 * i as u32, n.len() as u32, offsets[i], data.len() as u32, 0xABCD] {
+    for (i, (n, size)) in blobs.iter().enumerate() {
+        for v in [name - 20 * i as u32, n.len() as u32, offsets[i], *size as u32, 0xABCD] {
             b.extend_from_slice(&v.to_le_bytes());
         }
         name += n.len() as u32;
     }
-    blobs.iter().for_each(|(n, _)| b.extend_from_slice(n));
+    blobs.iter().for_each(|(n, _)| b.extend_from_slice(n.as_bytes()));
     let size = b.len() as u32;
     b[0x08..0x0C].copy_from_slice(&size.to_le_bytes());
     b[0x28..0x2C].copy_from_slice(&at.to_le_bytes());
-    b[0x2C..0x30].copy_from_slice(&2u32.to_le_bytes());
+    b[0x2C..0x30].copy_from_slice(&(blobs.len() as u32).to_le_bytes());
     b
+}
+
+fn world(revision: u32, unix: u32) -> Vec<u8> {
+    container(revision, unix, &[("world_metadata", 133), ("base00", 301)])
+}
+
+/// The names and sizes of a real server's world (2026-12-25) give that file's own length and directory offset.
+#[test]
+fn the_made_up_world_is_like_a_real_one() {
+    let blobs = [
+        ("world_metadata", 133), ("base00", 20601), ("entity_chunk00", 273), ("snapping", 41), ("miscellaneous", 51), ("world_knowledge", 57),
+        ("weather", 1250), ("logic", 34), ("chunk_persistent_data", 40907),
+    ];
+    let b = container(2, 1798190060, &blobs);
+    assert_eq!((b.len(), &b[0x28..0x2C]), (63691, &63368u32.to_le_bytes()[..]));
+    let f = std::env::temp_dir().join(format!("km-save-proof-real-{}.ksd", crate::util::uuid_v4().unwrap()));
+    std::fs::write(&f, b).unwrap();
+    assert!(whole_world(&f).is_some());
+    std::fs::remove_file(&f).unwrap();
 }
 
 const RUNNING: &str = "[I 00:00:18,003] [game_server] Switching state from LoadEcsScene to Run after 541.15 ms\n\
@@ -259,7 +277,7 @@ fn a_world_file_is_whole_or_nothing() {
     std::fs::write(&f, long).unwrap();
     assert_eq!(whole_world(&f), None, "longer than its header says");
     let at = u32::from_le_bytes(good[0x28..0x2C].try_into().unwrap()) as usize;
-    for (what, at, v) in [("the directory lies outside", 0x28, u32::MAX), ("too many blobs", 0x2C, 1000), ("no blob", 0x2C, 0), ("a blob outside", at + 40 + 12, 1 << 20)] {
+    for (what, at, v) in [("the directory lies outside", 0x28, u32::MAX), ("too many blobs", 0x2C, 1000), ("no blob", 0x2C, 0), ("a blob that is longer", at + 40 + 12, 134), ("a blob elsewhere", at + 40 + 20 + 8, 0x30), ("the last blob is shorter", at + 40 + 20 + 12, 200)] {
         let mut b = good.clone();
         b[at..at + 4].copy_from_slice(&u32::to_le_bytes(v));
         std::fs::write(&f, b).unwrap();
