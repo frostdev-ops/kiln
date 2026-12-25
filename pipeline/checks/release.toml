@@ -476,7 +476,7 @@ why     = "every Rust program is built with the Rust that its own part pins (Ens
 
 [check.check-shroudforge-source]
 run     = "pipeline/run/check-shroudforge-source.sh"
-src     = ["pipeline/run/release-version.sh", "third_party/shroudforge", "release:SHA256SUMS", "release:runtime/kiln-runtime-*.zip",
+src     = ["pipeline/run/release-version.sh", "third_party/shroudforge.commit", "release:SHA256SUMS", "release:runtime/kiln-runtime-*.zip",
            "release:source/*", "release:THIRD-PARTY-NOTICES.txt"]
 needs   = ["unzip"]
 tier    = "release"

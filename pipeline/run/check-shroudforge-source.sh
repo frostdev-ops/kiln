@@ -4,7 +4,7 @@
 set -euo pipefail
 source pipeline/run/release-version.sh
 rel=$PIPE_IN/release fork=https://github.com/frostdev-ops/shroudforge branch=kiln bad=0
-pin=$(<third_party/shroudforge) # in a step, a submodule is a file with its commit
+pin=$(<third_party/shroudforge.commit) # the engine's file with the commit this repository pins
 [[ $pin =~ ^[0-9a-f]{40}$ ]] || { echo "third_party/shroudforge is pinned to no commit: '$pin'"; exit 1; }
 wrong() { echo "$*"; bad=1; }
 

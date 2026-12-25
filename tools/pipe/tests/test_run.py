@@ -46,9 +46,7 @@ class ASmallBuild(SmallBuild):
 
     def test_the_same_output_stops_the_wave(self):
         self.pipe("run", "all", want=0)
-        self.write("src/main.cpp", "// a comment\n" + open(f"{self.repo}/src/main.cpp", encoding="utf-8").read())
         self.write("run/header.sh", '#!/bin/sh -e\n# says the same\necho "#define VALUE $(cat src/value.txt)" >"$PIPE_OUT/value.h"\n')
-        self.git("checkout", "src/main.cpp")
         self.pipe("run", "all", want=0)
         self.assertEqual({"header", "says", "unit"}, self.ran())
 
@@ -106,11 +104,11 @@ class ASmallBuild(SmallBuild):
         self.steps(STEPS)
         self.assertIn("is off ([settings] unnamed_paths): 2 paths belong to none", self.pipe("plan", "all", want=0).stdout)
 
-    def test_a_submodule_is_a_file_with_its_commit(self):
+    def test_the_commit_of_a_submodule_is_a_file(self):
         pins = "ab" * 20, "cd" * 20
-        self.one('[ "$(cat third/part)" = %s ]' % pins[0], 'src = ["third/part"]')
+        self.one('[ "$(cat third/part.commit)" = %s ]' % pins[0], 'src = ["third/part.commit"]')
         os.makedirs(f"{self.repo}/third/part")
-        for pin, code in zip(pins, (0, 1)):  # the pin is what the step reads, and its second, whole view has it too
+        for pin, code in zip(pins, (0, 1)):  # the submodule is not checked out, and needs not be
             self.git("add", "-A")
             self.git("update-index", "--add", "--cacheinfo", f"160000,{pin},third/part")
             self.git("commit", "-q", "-m", "pin")
@@ -169,7 +167,7 @@ class WhatThePersonSees(SmallBuild):
         self.assertIn("is not in a git checkout", self.pipe("plan", "all", cwd="/", want=4).stdout)
 
     def test_step_files_that_are_wrong(self):
-        self.steps(STEPS.replace("limit", "limit") + '[step.y]\nrun = "run/says.sh"\nwhy = "y"\nkind = "check"\nlimits = 5\n')
+        self.steps(STEPS + '[step.y]\nrun = "run/says.sh"\nwhy = "y"\nkind = "check"\nlimits = 5\n')
         self.assertIn("pipeline/steps.toml: [step.y]: unknown field 'limits'. Did you mean limit_s?", self.pipe("plan", "all", want=4).stdout)
         self.steps(STEPS.replace('src = ["src/value.txt"]', 'src = ["src/value.txt"]\ndeps = ["prog"]'))
         self.assertIn("these steps wait for each other: header -> prog -> header", self.pipe("run", "all", want=4).stdout)
@@ -183,6 +181,16 @@ class WhatThePersonSees(SmallBuild):
         self.one("true", "ram_gb = 4000")
         self.assertIn("needs 4000 GB of memory", self.pipe("plan", "x", want=3).stdout)
         self.assertIn("start it on a bigger one", self.pipe("run", "x", want=3).stdout)
+
+    def test_it_takes_its_jobs_share_of_a_machine(self):
+        self.one("true")
+        self.assertRegex(self.pipe("run", "x", want=0, CMAKE_BUILD_PARALLEL_LEVEL="1").stdout, r" on box: 1 steps, .*, 1 cores, ")
+
+    def test_a_fault_of_pipe_is_no_red_test(self):
+        self.one("true")
+        r = self.changed_pipe("execute.Engine.go = lambda *_: 1 / 0", "run", "x")
+        self.assertEqual(3, r.returncode, r.stdout)
+        self.assertRegex(r.stdout, "(?s)ZeroDivisionError.*pipe itself failed")
 
 
 if __name__ == "__main__":
