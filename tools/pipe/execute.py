@@ -1240,7 +1240,7 @@ def _ended_by_others(e):
 def _look(path):
     try:
         s = os.lstat(path)
-        return s.st_size, s.st_mtime_ns, s.st_mode
+        return s.st_size, s.st_mtime_ns, s.st_mode & ~stat.S_IWUSR   # u+w: a machine clears away an ended run, whose files are links too
     except FileNotFoundError:
         return None
 

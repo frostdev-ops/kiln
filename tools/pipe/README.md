@@ -149,7 +149,8 @@ release's lane (`PIPE_TRUST`); `[unused]` with `"pattern" = "why no step needs i
 
 It starts in `$PIPE_SRC` with a clean environment: `PATH`, `LANG=C.UTF-8`, `TZ=UTC`, an empty `HOME` and `TMPDIR`, the names in
 `env`, and what follows. Inputs are read only (files 444 or 555): a step that writes into one all the same is `BROKEN`, and the run ends, since
-other steps read the same file. The files of an input folder are copies, so the folder itself is out of its reach. Checks of one run that declare
+other steps read the same file. (`chmod u+w` alone is no write: a machine that clears away the folder of an ended run does that
+to files which are links to the store's.) The files of an input folder are copies, so the folder itself is out of its reach. Checks of one run that declare
 the same files work in one folder (`views/N`; one that none shares has its own): a file that one of them puts there, or takes away, is found like a changed one.
 
 | | |

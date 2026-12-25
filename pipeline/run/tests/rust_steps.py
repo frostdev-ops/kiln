@@ -101,7 +101,7 @@ PLANTS = {
     "pipeline/run/rust-link.py": {f"{n}-windows" for n in ("rust-deps", "rust", "rust-stamped", "check-programs")},
 }
 # what no program holds: nothing runs again
-NOTHING = ("crates/kiln-manage/tests/a.rs", "runner/kilnctl/tests/a.rs", "launcher/tests/a.spec.ts", "launcher/src-tauri/tests/a.rs",
+NOTHING = ("crates/kiln-manage/tests/a.rs", "schema/tests/a.mjs", "runner/kilnctl/tests/a.rs", "launcher/tests/a.spec.ts", "launcher/src-tauri/tests/a.rs",
            "tools/kfc/tests/a.py", "launcher/src-tauri/nsis/hooks.nsh", "launcher/src-tauri/linux/kiln-launcher.desktop.hbs", "native/core/src/a.cpp", "managed/Kiln.Host/Program.cs", "README.md")
 
 
