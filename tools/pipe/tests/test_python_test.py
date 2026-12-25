@@ -54,3 +54,16 @@ class PythonTest(MadeUp):
 if __name__ == "__main__":
     import unittest
     unittest.main()
+
+    def test_a_native_suite_may_change_what_it_copies_and_not_the_sources(self):
+        self.write("data/a/x.json", "1", mode=0o444)
+        os.chmod(f"{self.repo}/data/a", 0o555)
+        self.addCleanup(os.chmod, f"{self.repo}/data/a", 0o755)
+        self.write("tests/x_test.sh", 'set -e\ncp -r data "$KILN_OUT/data"\necho 2 >"$KILN_OUT/data/a/x.json"\ntouch "$KILN_OUT/data/a/new"\n'
+                                      'cp data/a/x.json data/copy.json && [ ! -w data/copy.json ]\n! cp gone here\n')
+        os.makedirs(f"{self.home}/tmp")
+        env = {**os.environ, "TMPDIR": f"{self.home}/tmp", "PIPE_CACHE": f"{self.home}/cache", "PIPE_STEP": "native/x", "PIPE_SRC": self.repo}
+        r = subprocess.run([f"{os.path.dirname(RUN)}/native-suite.sh", "tests/x_test.sh"], cwd=self.repo, env=env,
+                           stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=60)
+        self.assertEqual(0, r.returncode, r.stdout)
+        self.assertEqual(0o444, os.stat(f"{self.repo}/data/a/x.json").st_mode & 0o777)

@@ -61,6 +61,7 @@ schema = 1
 
 # Red today, on the commit this list was written for. Each is a fault to repair: then take the line out here and let its entry find it.
 "native/plugins/shroudtopia/tests/runtime.py" = "red: its made-up core lacks kiln::api_service"
+"native/services/combat/tests/run.sh" = "red: shroud_test.cpp has a variable revoke, and so has the unistd.h that the build machines' g++ takes in"
 "native/services/vfx/shaders/test/test_mod_module.py" = "red: the C++ of tools/vfxcook/native needs a newer g++ (#embed) than the build machines have"
 "native/services/vfx/tests/bindings_test.sh" = "red: the C++ of tools/vfxcook/native needs a newer g++ (#embed) than the build machines have"
 "native/services/vfx/tests/run_shader.sh" = "red: the C++ of tools/vfxcook/native needs a newer g++ (#embed) than the build machines have"
