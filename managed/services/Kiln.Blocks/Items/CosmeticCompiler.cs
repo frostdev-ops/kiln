@@ -132,7 +132,7 @@ internal static partial class Compiler
         if (cooked is not { } set || !gameSlot || set.TryGetProperty("swingsOnly", out var only) && only.ValueKind == JsonValueKind.True) return;
         var still = set.TryGetProperty("notSwinging", out var list) && list.ValueKind == JsonValueKind.Array && list.GetArrayLength() > 0 ? list[0].GetString() : null;
         throw new BlockError(ctx.Block, path, $"{file} is on the bone set {name}, {(still == null ? "which has bones that do not swing" : $"whose bone {still} does not swing by itself")}: " +
-            "the game's own slots (armor, cosmetics, hair) take a set whose bones all swing. Give the bone a line under the set's \"swing\", or wear the model as a body part");
+            "the game's own slots (armor, cosmetics, hair) take a set whose bones all swing. Give the bone a line under the set's \"swing\", or wear the model as a part in a place of your own (bodyParts with \"place\")");
     }
 
     private static void WarnWorn(BlockContext ctx, Lowered low, string text)
