@@ -12,9 +12,10 @@ import keys
 import seal
 from formats import PipeError, write_atomic
 
-# what a tier runs: a later one holds the earlier ones, `release` needs a finished folder and stands alone
-TIERS = {"edit": ("edit",), "merge": ("edit", "merge"), "full": ("edit", "merge", "full"),
-         "nightly": ("edit", "merge", "full", "nightly"), "release": ("release",)}
+# what a tier runs: a later one holds the earlier ones, `release` needs a finished folder and stands alone. `touched`: too long for every full
+# check, so it runs when a change touches it
+TIERS = {"edit": ("edit",), "merge": ("edit", "merge"), "full": ("edit", "merge", "full"), "touched": ("edit", "merge", "full", "touched"),
+         "nightly": ("edit", "merge", "full", "touched", "nightly"), "release": ("release",)}
 
 
 @dataclasses.dataclass
@@ -45,7 +46,7 @@ def asked(graph, tree, ids, tier=None, base=None, inputs=None):
         return Asked(f"check:{tier}", f"every check of the tier {tier}", names, notes=_not_part(graph, tier))
     c = Change(graph, tree, inputs or {}, base)
     checks = entries(graph)
-    run = {s: why for s, why in c.steps.items() if checks.get(graph.steps[s].entry, {}).get("tier") in TIERS["full"]}
+    run = {s: why for s, why in c.steps.items() if checks.get(graph.steps[s].entry, {}).get("tier") in TIERS["touched"]}
     rest = {}
     for s, why in c.steps.items():
         entry = graph.steps[s].entry
@@ -62,7 +63,8 @@ def _not_part(graph, tier):
         names = [n for n, e in entries(graph).items() if e.get("tier") == t]
         if names:
             count = sum(len(graph.entries.get(n, "?")) for n in names)
-            out.append(f"not part of this: {count} checks of the tier {t}: {_some(sorted(names, key=lambda n: -len(graph.entries.get(n, ()))), 4, False)}")
+            out.append(f"not part of this: {count} checks of the tier {t}{' (pipe check runs those that a change touches)' if t == 'touched' else ''}: "
+                       f"{_some(sorted(names, key=lambda n: -len(graph.entries.get(n, ()))), 4, False)}")
     return out
 
 

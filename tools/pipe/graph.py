@@ -29,7 +29,7 @@ FIELDS = {
 }
 CHOICES = {
     "kind": KINDS, "name": ("stem", "path"), "split": ("project", "class", "file", "spec", "none"),
-    "tier": ("edit", "merge", "full", "release", "nightly"), "class": ("pure", "timing", "network", "device", "release"),
+    "tier": ("edit", "merge", "full", "touched", "release", "nightly"), "class": ("pure", "timing", "network", "device", "release"),
 }
 SETTINGS = {"unnamed_paths": ("fail", "off"), "stamped": TEXTS, "shared_caches": TEXTS, "unsealed_caches": TEXTS}
 PLAIN_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*")

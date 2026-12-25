@@ -113,6 +113,23 @@ class Checks(SmallBuild):
         self.assertNotIn("slow", self.ran())
         self.assertIn("only in the nightly tier: slow", r.stdout)
 
+    def test_a_check_that_runs_only_when_it_is_touched(self):
+        self.write("pipeline/checks/a.toml", CHECKS.replace('tier = "nightly"', 'tier = "touched"'))
+        self.commit("the tier")
+        self.git("branch", "-f", "main", "HEAD")
+        self.write("src/value.txt", "42\n\n")
+        self.pipe("check", want=0)
+        self.assertIn("slow", self.ran())
+        r = self.pipe("check", "--full", want=0).stdout
+        self.assertNotIn("slow", self.ran())
+        self.assertIn("not part of this: 1 checks of the tier touched (pipe check runs those that a change touches): slow", r)
+        self.assertRegex(self.pipe("check", "--full", "--plan", want=0).stdout, r"only when a change touches them, and nightly\n +slow")
+        self.pipe("check", "--tier", "nightly", want=0)
+        self.assertIn("slow", self.ran())
+        self.git("checkout", "-q", "--", "src/value.txt")
+        self.write("docs/x.md", "nothing reads this\n")
+        self.assertNotIn("slow  ", self.pipe("check", "--plan", want=2).stdout.split("only when a change")[0])
+
     def test_a_changed_entry_and_a_file_that_went(self):
         text = CHECKS.replace('why = "a long one"', 'why = "a long one"\nlimit_s = 9').replace('run/says.sh 42', 'run/says.sh  42 ')
         self.write("pipeline/checks/a.toml", text)
@@ -370,7 +387,7 @@ class Fix(Checks):
         self.write("gen/old.txt", "from a value that is gone\n")
         self.write("gen/42.txt", "somebody typed here\n")
 
-    test_only_what_the_change_touches = test_nightly_checks_are_named_and_not_run = test_a_changed_entry_and_a_file_that_went = None
+    test_only_what_the_change_touches = test_nightly_checks_are_named_and_not_run = test_a_changed_entry_and_a_file_that_went = test_a_check_that_runs_only_when_it_is_touched = None
     test_what_a_change_is_compared_with = test_named_checks_and_tiers = test_the_plan_lists_every_check = None
     test_a_machine_that_cannot_is_no_red_check = None
 

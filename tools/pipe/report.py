@@ -75,7 +75,7 @@ def checks(p, asked, graph, machine, tree):
     for name, e in all_.items():
         if name not in by_entry:
             tier = e.get("tier")
-            rest.setdefault("only nightly" if tier == "nightly" else "only on a finished release: pipe check --release --input release=DIR" if tier == "release"
+            rest.setdefault("only nightly" if tier == "nightly" else "only when a change touches them, and nightly" if tier == "touched" else "only on a finished release: pipe check --release --input release=DIR" if tier == "release"
                             else "no tier: only by name" if tier is None else "of the full check, not run now", []).append(name)
     for title, names in rest.items():
         lines.append(title)

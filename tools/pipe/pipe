@@ -100,7 +100,7 @@ def arguments(argv):
     which = c.add_mutually_exclusive_group()
     which.add_argument("--full", dest="tier", action="store_const", const="full", help="everything that must hold before a release is built")
     which.add_argument("--release", dest="tier", action="store_const", const="release", help="the checks on a finished folder: --input release=DIR")
-    which.add_argument("--tier", dest="tier", choices=list(catalogue.TIERS), help="edit < merge < full < nightly; release stands alone")
+    which.add_argument("--tier", dest="tier", choices=list(catalogue.TIERS), help="edit < merge < full < touched < nightly; release stands alone")
     c.add_argument("--base", metavar="COMMIT", help="what your changes are compared with (default: where the branch left origin/main)")
     c.add_argument("--plan", action="store_true", help="every check there is, and what would run; runs nothing")
     common(c)

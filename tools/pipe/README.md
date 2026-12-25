@@ -46,8 +46,9 @@ so is `PIPE_SEAL=none`; with `--unsealed` that goes, with a loud line and `"unse
 `pipe check` compares the working tree, new files included, with the commit where the branch left `origin/main` (else `main`, or
 `--base`). It works out the steps of both and compares them one by one. A check is touched when a file it reads differs, is new or went,
 when its entry differs, when the build image changed under something that is built for it, or when something it depends on is touched. If this
-pipe cannot read the step files of then, every check counts as new. The tiers hold each other: `edit` < `merge` < `full` < `nightly`;
-`release` stands alone and needs `--input release=DIR`. `--plan` lists every check there is, by what happens to it.
+pipe cannot read the step files of then, every check counts as new. The tiers hold each other: `edit` < `merge` < `full` < `touched` < `nightly`;
+`release` stands alone and needs `--input release=DIR`. The tier `touched` is for checks that are too long for every full check: `pipe check` runs
+those that the change touches, `--full` says that it left them out. `--plan` lists every check there is, by what happens to it.
 
 What was not checked is always said, after the verdict: touched checks of the nightly tier and of a finished release, those whose input folder
 was not given, checks that are gone, changed files that no check reads, and with `--tier` the tiers above it. **A run of nothing is no pass:**
@@ -126,7 +127,7 @@ Both tables take the same fields. An unknown field, table or option ends the com
 | `ram_gb` | hard limit: the step is ended when it uses more | 2 |
 | `limit_s` | hard limit. Time in which the step stood still (a frozen scope, a machine asleep) does not count | 600; build, pack, fetch 3600 |
 | `est_s` | until results are known | 10 |
-| `tier` `class` `owner` `protects` | `edit merge full release nightly`; `pure timing network device release`; free text. Every entry of `pipeline/checks` has all four. A `timing` step measures time: it runs with nothing beside it, after everything that can run without it | |
+| `tier` `class` `owner` `protects` | `edit merge full touched release nightly`; `pure timing network device release`; free text. Every entry of `pipeline/checks` has all four. A `timing` step measures time: it runs with nothing beside it, after everything that can run without it | |
 | `fix`, `fixes` | the command that makes the generated files this check compares, and their patterns (repository paths) | |
 | `covers` | files that look like a test, or tools with `--check`, that this entry runs besides what it discovers and names | `[]` |
 
