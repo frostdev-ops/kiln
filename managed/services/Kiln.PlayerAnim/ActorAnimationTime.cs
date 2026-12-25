@@ -20,8 +20,8 @@ public enum ActorAnimationTimeStatus
     NotRunYet = 4,
     /// <summary>What plays has no clip to be far into: an empty pose, a single still picture, a bare transition.</summary>
     NoClip = 5,
-    /// <summary>Asked from inside the world's step (a program or a wrap), where the numbers may be half written; or they
-    /// changed while they were read.</summary>
+    /// <summary>Asked in the middle of the world's step, where the numbers may be half written: from a program or a wrap,
+    /// or while the game was playing the creature's graph. Ask between two steps, from a tick or frame callback.</summary>
     InsideStep = 6,
     /// <summary>A check on what was read failed, and kiln.log names it once. No number is given rather than a wrong one.</summary>
     Unreadable = 7,

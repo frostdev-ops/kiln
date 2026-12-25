@@ -66,8 +66,9 @@ instance at `+0` and the definition at `+0x10`. The function goes down from a no
 | 3, 4 (empty poses) | ends: 1 |
 | all others | ends: 0 |
 
-S `0x7717d0` / C `0x9390d0` goes the same way and also gives the clip's handle, its length and whether it loops. For a blend it
-picks one item, so that length is not the mixed one.
+S `0x7717d0` / C `0x9390d0` goes the same way and also gives the clip's handle, its length and the definition's `loop`
+(without the loop mode and the force loop, so it does not say whether the clip repeats). For a blend it picks one item, so
+that length is not the mixed one.
 
 The longest way in the player's graph (2,944 nodes) is 41 nodes.
 

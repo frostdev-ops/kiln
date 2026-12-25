@@ -953,10 +953,12 @@ input; in a state machine the state it is in.
 - For a player it is the lowest layer of their graph, as a rule the legs, not what the arms play.
 
 Without a number `Status` says why: `NoCreature`, `NoGraph`, `NotRunYet` (only just spawned), `NoClip` (what plays has
-nothing to be far into), `InsideStep` (asked from a program or a wrap, in the middle of the game's step), `Unreadable`
-(named once in kiln.log), `Unavailable` (this game build, or a screen's call on a server). Nothing is watched or kept
-before or after a call. A call walks the creature's graph down to the clip, a hundred or so small reads (more for a deep
-graph), and is made to be asked every step.
+nothing to be far into), `InsideStep` (asked in the middle of the game's step: from a program or a wrap, or while the
+graph was being played), `Unreadable` (named once in kiln.log), `Unavailable` (this game build, or a screen's call on a
+server). Nothing is watched or kept before or after a call. A call walks the creature's graph down to the clip, a hundred
+or so small reads (more for a deep graph), and is made to be asked every step.
+
+Read in the game's code on the server and on the player's side, not yet tried in the game.
 
 ## One of the game's graphs with states of your own
 

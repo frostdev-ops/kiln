@@ -432,7 +432,7 @@ typedef struct KilnCreatureScreenGraph {
 #define KILN_CLIP_TIME_NO_GRAPH 3u    /* it has no animation graph, or the graph's data is not loaded */
 #define KILN_CLIP_TIME_NOT_RUN_YET 4u /* its graph was not evaluated yet (the first step after a spawn) */
 #define KILN_CLIP_TIME_NO_CLIP 5u     /* what plays has no clip to be far into: an empty pose, a still one, a bare transition */
-#define KILN_CLIP_TIME_INSIDE_STEP 6u /* asked from inside the world's step (a program or wrap), or it changed while read */
+#define KILN_CLIP_TIME_INSIDE_STEP 6u /* asked from inside the world's step (a program or wrap), or while its graph was evaluated */
 #define KILN_CLIP_TIME_UNREADABLE 7u  /* a check failed; kiln.log names it once */
 #define KILN_CLIP_TIME_UNAVAILABLE 8u /* this build or this process cannot (the capability row says why) */
 #define KILN_CLIP_TIME_F_LOOPS 1u  /* at its end it begins again */
