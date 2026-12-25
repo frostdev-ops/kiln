@@ -6,6 +6,7 @@ import io
 import json
 import lzma
 import os
+import re
 import shutil
 import subprocess
 import tarfile
@@ -281,6 +282,21 @@ class TheScan(OneCheck):
     def test_files_that_only_begin_like_an_archive(self):
         for data in (b"BZh is how bzip2 begins\n", b"\x1f\x8b\x00\x01", b"MSCF", b"MZ" + b"\0" * 50 + b"PK\x05\x06", b""):
             self.assertIn("scan: clean", self.scan("a", data, 0))
+
+    def test_the_launchers_pages_before_they_are_packed_into_it(self):
+        """Compressed in the program nobody finds it any more, so the same list is asked before."""
+        dist = "../../dep/launcher-web/dist"
+        look = lambda want: self.check("gate-launcher-pages.sh", want=want, PIPE_DEP=f"{self.home}/dep", KILN_BUILD_HOME="/home/somebody")  # noqa: E731
+        self.assertIn("launcher-web left no dist/index.html", look(1))
+        self.put(f"{dist}/index.html", b"<html>")
+        self.assertIn("scan: clean", look(0))
+        for name, data, words in (("app.js.map", b'{"sources":["/home/somebody/kiln/launcher/src/a.ts"]}', "a home path"), ("a.js", b"token='ghp_" + b"a" * 36 + b"'", "a GitHub token"),
+                                  ("a.pem", b"-----BEGIN PRIVATE KEY-----\n" + b"A" * 64 + b"\n", "a private key"), ("a.bin", b"KFC4" + b"\0" * 5000, "game data"),
+                                  ("a.zip", packed([("b", b"at /home/somebody/x")]), "a home path")):
+            with self.subTest(name):
+                self.put(f"{dist}/assets/{name}", data)
+                self.assertRegex(look(1), rf"scan: assets/{re.escape(name)}(!b)?: {words}")
+                os.remove(f"{self.home}/dep/launcher-web/dist/assets/{name}")
 
     def test_nothing_to_look_at(self):
         self.assertIn("samples", self.check("check-scan.sh", "samples", want=1, KILN_BUILD_HOME="/home/somebody"))
