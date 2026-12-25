@@ -17,6 +17,7 @@ namespace {
 
 // VfxResource.models (docs/re/vfx.md 3.1): a BlobArray header (offset from the field, count) of VfxModelPatchPoint: u16 place in
 // the particle data, u16 size, the model's GUID.
+// kiln-game-value: kept: only bytes Kiln's own cook wrote with this layout (cook/build.cpp) are read; before it cooks, kiln.vfx compares the layout with the running build's keen::VfxResource (boot.cpp check_layouts, cook/fingerprint.cpp); the patch point is as the cook writes it
 constexpr size_t kField = 0x3c, kPoint = 20, kPointGuid = 4;
 
 uint32_t u32(const kvb::Bytes& b, size_t at) {
