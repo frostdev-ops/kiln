@@ -93,7 +93,8 @@ if (ClientPlaces.IsChestLooted(chest) == false)
 ```
 
 It answers null, not false, when this client cannot tell: a chest that is not loaded here (the server has not sent it),
-an entity that is not a loot chest of the world, or a game build on which the entities cannot be read.
+an entity that is not a loot chest of the world, or a game build on which the entities cannot be read. Ask on the game's
+main thread (`Client.Tick`, `Client.Post`); a tick or a Kiln task works too.
 
 ## The game's own keys, buttons and volumes
 
@@ -127,7 +128,8 @@ if (Appearance.ClientOf(Client.LocalPlayer) is { Voice: { IsNone: false } voice 
     PickLines(voice.DisplayName);
 ```
 
-Null means this game cannot tell. It is the game's own look, without what Kiln's look layer adds.
+Null means this game cannot tell. It is the game's own look, without what Kiln's look layer adds. Ask on the game's main
+thread, a tick or in a Kiln task.
 
 ## The player and the others
 
