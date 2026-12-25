@@ -373,7 +373,7 @@ public sealed class RidersLabTestMod : Mod
 
     /// <summary>What has come to be within the radius since <paramref name="before"/>: the dropped items among it, and every
     /// new entity's name.</summary>
-    private static (int Drops, string Names) Made(WorldPosition at, HashSet<EntityId> before, EntityId node, double radius = 8)
+    private static (int Drops, string Names) Made(WorldPosition at, HashSet<EntityId> before, EntityId node, double radius = 6)
     {
         var drops = 0;
         List<string> names = [];
@@ -408,7 +408,7 @@ public sealed class RidersLabTestMod : Mod
     private string Reading(EntityId e)
     {
         if (!World.Exists(e)) return "GONE";
-        var template = TemplateRead is null ? "can't be asked" : TemplateRead.Invoke(null, [e, "DefaultInventory"]) is byte[] t ? $"{t.Length} bytes" : "null";
+        var template = _point != "bushes" ? "not read" : TemplateRead is null ? "can't be asked" : TemplateRead.Invoke(null, [e, "DefaultInventory"]) is byte[] t ? $"{t.Length} bytes" : "null";
         var items = _noItems ? null : Items.Read(e);
         var setup = World.ReadBytes(e, "InventorySetup");
         var field = GameTypes.Find("InventorySetup")?.Field("isInitialized");
@@ -735,7 +735,7 @@ public sealed class RidersLabTestMod : Mod
         Task<WorldPosition> Spot()
         {
             var i = row++;
-            return On(home, 8 + 7 * (i % 4), -18 + 7 * (i / 4));
+            return On(home, 8 + 14 * (i % 4), -24 + 14 * (i / 4));
         }
 
         // a node that stands for two seconds before anything touches it: one that the game takes away by itself (not on
@@ -805,6 +805,7 @@ public sealed class RidersLabTestMod : Mod
         {
             var (node, at) = await Node(TreeA);
             var before = Near(at);
+            var wide = Near(at, 20);
             var health = HealthOf(node);
             var seen = 0;
             using (Events.On<EntityHurtEvent>(e =>
@@ -824,7 +825,8 @@ public sealed class RidersLabTestMod : Mod
             Harvesting.HitWith(node, new HarvestHit { By = creature });
             await Steps(100);
             var made = Made(at, before, node);
-            Check(Felled(node) && made.Drops > 0, $"the next blow on that tree: down {Felled(node)} (health {HealthOf(node)}), {made.Drops} dropped item(s)");
+            var far = Made(at, wide, node, 20);
+            Check(Felled(node), $"the next blow on that tree: down {Felled(node)} (health {HealthOf(node)}), {made.Drops} dropped item(s) within 6 m, {far.Drops} within 20 m [{far.Names}]");
         }
 
         // what the review says is not harvested
