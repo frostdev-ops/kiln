@@ -52,6 +52,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from build_record import codeview  # noqa: E402
 import must_port  # noqa: E402
+import one_call  # noqa: E402
 from defs import Editor, Tree, new_overlay  # noqa: E402
 from exeinfo import DEFAULT_CACHE, Exe, norm_token  # noqa: E402
 from matcher import Matcher, _shape, align  # noqa: E402
@@ -1169,6 +1170,8 @@ def main(argv=None):
     clow = [n for n in cneed if rconsts[n]["ok_new"] and rconsts[n]["confidence"] < a.min_confidence]
     clost = [n for n in cneed if not rconsts[n]["ok_new"]]
     must = must_port.port_check(must_entries, side, rsyms, rconsts, feats, a.min_confidence)
+    # Said, not gated: a second caller changes what a hook on the whole function means, not what the port carries.
+    single = [line for ok, line in one_call.check(new.image, side, syms) if not ok]
     changed = [s.tag for s in P.strats if s.new_pattern and s.conf >= a.min_confidence and
                (s.new_pattern != s.pattern or (s.new_offset or 0) != s.offset or s.new_size)]
     feats_old = P.old_feats
@@ -1193,6 +1196,7 @@ def main(argv=None):
         "sig_review": sig_review,
         "matcher": P.M.stats(),
         "must_port": must,
+        "one_call": single,
         "complete": not (low or lost or clow or clost or must["failed"] or mism),
         "partial": partial,
     }
@@ -1247,6 +1251,8 @@ def main(argv=None):
         print(f"sigport: {line}", file=sys.stderr)  # with --quiet too: this port must not be taken as complete
     for line in must["warned"]:
         print(f"sigport: warning: {line}", file=sys.stderr)  # with --quiet too; the port can still be complete
+    for line in single:
+        print(f"sigport: {line}", file=sys.stderr)  # with --quiet too
     if a.prove_identical:
         from qualify import run as qualify_run
         try:
@@ -1340,6 +1346,7 @@ def render_text(r):
             L.append(f"          {line}")
         for line in mp.get("warned", []):
             L.append(f"          warning: {line}")
+    L.extend(s.get("one_call", []))
     L.append(f"patterns  {len(s['strategies_changed'])} strategies changed"
              + ("" if s["defs_unchanged"] else " (symbols.patch)") + f"; matcher {s['matcher']}")
     if s["fixed_constants_changed"]:
