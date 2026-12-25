@@ -69,6 +69,10 @@ class Rules(unittest.TestCase):
         self.refused("no file matches 'src/*.rs'", OK + 'src = ["src/*.rs"]')
         self.refused("run/b.sh is not in the repository", OK.replace("a.sh", "b.sh"))
         self.refused("run/plain.sh is not executable", OK.replace("a.sh", "plain.sh"))
+        self.refused("every file of 'src/*' is taken out again by a ! pattern", OK + 'src = ["src/*", "!src/x*"]')
+        self.refused("Name 'third/x' itself, that brings all of it", OK + 'src = ["third/x/*.h"]', tree={**TREE, "third/x": "160000"})
+        self.refused("discover finds no file", OK + '[step.b]\ndiscover = "t/**/*.rs"\nrun = "run/a.sh"\nwhy = "b"\nkind = "check"\n')
+        self.refused("discover finds no file", OK + '[step.b]\ndiscover = ["src/*.cpp", "!src/x*"]\nrun = "run/a.sh"\nwhy = "b"\nkind = "check"\n')
         self.refused("matches no file any more", OK + '[unused]\n"old/**" = "gone"')
 
     def test_names_and_deps(self):
@@ -158,6 +162,8 @@ class InputFolder(unittest.TestCase):
         g = load(self.STEPS, inputs={"release": ["README.txt"]})
         self.assertIn("has no file **/*.deb", g.steps["deb"].problem)
         self.assertEqual("", g.steps["whole"].problem)
+        g = load(self.STEPS, inputs={"release": ["linux/a.deb"]})
+        self.assertIn("has no file ** that no ! pattern takes out again", g.steps["whole"].problem)
 
     def test_an_unknown_folder(self):
         with self.assertRaisesRegex(PipeError, "--input relase: no such input folder. Did you mean release"):

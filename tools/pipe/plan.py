@@ -7,7 +7,7 @@ import statistics
 
 import graph as graphs
 import keys
-from execute import OVERSELL
+from execute import OVERSELL, PATIENCE_S
 from formats import EXIT, PipeError
 
 
@@ -132,7 +132,7 @@ def forecast(rows, machine):
     left = {r.step.name: set(r.step.deps) for r in rows if r.step not in impossible}
     done = {r.step.name for r in rows if r.action == "take"} | {s.name for s in impossible}
     left = {n: d - done for n, d in left.items() if n not in done}
-    cores, ram, now, running = int(machine.cores * OVERSELL), machine.ram_gb, 0.0, []
+    cores, ram, now, running, held = int(machine.cores * OVERSELL), machine.ram_gb, 0.0, [], {}
     while left or running:
         for n in sorted((n for n, d in left.items() if not d), key=lambda n: -ways[n]):
             s = by_name[n].step
@@ -142,6 +142,8 @@ def forecast(rows, machine):
                 cores, ram = cores - grant, ram - s.ram_gb
                 heapq.heappush(running, (now + by_name[n].est_s, n, grant, s.ram_gb))
                 del left[n]
+            elif now - held.setdefault(n, now) > PATIENCE_S:
+                break
         if not running:
             break
         now, n, grant, gb = heapq.heappop(running)
