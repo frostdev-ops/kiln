@@ -15,6 +15,9 @@ public sealed partial class HookBitsTests
     [GeneratedRegex(@"\bKILN_RULES_HOOK_([A-Z0-9_]+)\s*=\s*(0x[0-9a-fA-F]+)u")]
     private static partial Regex HookLine();
 
+    [GeneratedRegex(@"\bKILN_RULES_HOOK2_([A-Z0-9_]+)\s*=\s*(0x[0-9a-fA-F]+)u")]
+    private static partial Regex SecondHookLine();
+
     private static string Root([CallerFilePath] string source = "")
     {
         var d = Path.GetDirectoryName(source);
@@ -33,10 +36,14 @@ public sealed partial class HookBitsTests
             .ToDictionary(m => m.Groups[1].Value, m => Convert.ToUInt32(m.Groups[2].Value, 16), StringComparer.Ordinal);
     }
 
-    // RulesNative's public const uint Hook* fields
-    private static Dictionary<string, uint> ManagedHooks() =>
+    // RulesNative's public const uint Hook* fields: the first word's (KilnRulesStatus.hooks)
+    private static Dictionary<string, uint> ManagedHooks() => Constants("Hook")
+        .Where(h => !h.Key.StartsWith("Hook2", StringComparison.Ordinal))
+        .ToDictionary(h => h.Key, h => h.Value, StringComparer.Ordinal);
+
+    private static Dictionary<string, uint> Constants(string prefix) =>
         typeof(RulesNative).GetFields(BindingFlags.Public | BindingFlags.Static)
-            .Where(f => f.IsLiteral && f.FieldType == typeof(uint) && f.Name.StartsWith("Hook", StringComparison.Ordinal))
+            .Where(f => f.IsLiteral && f.FieldType == typeof(uint) && f.Name.StartsWith(prefix, StringComparison.Ordinal))
             .ToDictionary(f => f.Name, f => (uint)f.GetRawConstantValue()!, StringComparer.Ordinal);
 
     private static void OneDistinctBitEach(Dictionary<string, uint> hooks)
@@ -71,6 +78,20 @@ public sealed partial class HookBitsTests
             Assert.Equal(bit, h.Value);
         });
         Assert.Equal(0x10000000u, RulesNative.HookLanding);
+    }
+
+    [Fact]
+    public void EveryManagedSecondHookBitMatchesKilnRulesH()
+    {
+        // KilnRulesStatus.hooks2: RulesNative.Hook2AirJumps is KILN_RULES_HOOK2_AIR_JUMPS, a bit of its own word
+        var managed = Constants("Hook2");
+        OneDistinctBitEach(managed);
+        var text = File.ReadAllText(Path.Combine(Root(), "native", "core", "abi", "services", "kiln_rules.h"));
+        var native = SecondHookLine().Matches(text).ToDictionary(
+            m => m.Groups[1].Value.Replace("_", "", StringComparison.Ordinal).ToLowerInvariant(),
+            m => Convert.ToUInt32(m.Groups[2].Value, 16), StringComparer.Ordinal);
+        Assert.Equal(native.Count, managed.Count);
+        Assert.All(managed, h => Assert.Equal(native[h.Key["Hook2".Length..].ToLowerInvariant()], h.Value));
     }
 
     [Fact]
