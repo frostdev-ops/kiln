@@ -172,7 +172,7 @@ of the game's 15 slots only a set whose bones all swing is drawn.
 ```
 kiln skeleton player player.glb             # --body female, or --body none
 ```
-It holds the skeleton, with joints named `j<index>` and `j17_Head` where a slot sits, and a body to model around. Import it in Blender, model, weight to its bones and export the whole scene: the cook leaves out the node named `reference_body`. The file is the game's data, so keep it out of your mod. Both bodies share the one skeleton.
+It holds the skeleton, with joints named `j<index>` and `j17_Head` where a slot sits, and a body to model around. Import it in Blender, model, weight to its bones and export the armature with your mesh. The body is the game's data, so keep `player.glb` out of your mod and `reference_body` out of what you export: the cook never makes it part of your model, but your glTF ships with the mod (`kiln pack` warns, KILN048). Both bodies share the one skeleton.
 
 **Rigid.** A hat, a mask, a buckle: a plain mesh with no skin and `Attach`. The file's origin is the joint and its axes are the character's: y up, the wearer faces +z, their left is +x. The cook puts every vertex on that joint. No armature is needed.
 

@@ -115,7 +115,7 @@ def attach_joint(k, t, target, name):
 
 def player_reference(k, t, out, body="male"):
     """The player's skeleton as a glTF to weight against, from the installed game, with a body in it to model around unless body is None. Joints are named j<index>, and j<index>_<slot> where a
-    slot sits. The body is a mesh node named reference_body, which a cook leaves out, so an author can export the whole scene. Returns what it wrote: {"joints", "named", "body_parts", "vertices"}."""
+    slot sits. The body is a mesh node named reference_body, which a cook leaves out of a model (`kiln pack` warns of a file that still holds it). Returns what it wrote: {"joints", "named", "body_parts", "vertices"}."""
     from kfc import mesh as M
     h = M.load_hierarchy(k, t, PLAYER_SKELETON)
     names = {i: f"j{i}" for i in range(h["jointCount"])}
