@@ -63,6 +63,7 @@ SKILLTREE = "108ac23f-a77d-4f18-bfac-acc397edaaf0"
 WORKSHOP_A, WORKSHOP_B = "91bf1e57-6f70-475e-bc89-b7d602499f7b", "63dc5f14-aa2c-4e1e-b6d7-17e2b15d879a"
 MATERIAL = "7ebbe006-d9e6-41d4-bf0d-fdbc56ff3db5"
 WRONG, DEAD = "11111111-2222-3333-4444-555555555555", "dead0000-0000-4000-8000-00000000beef"
+NOITEM = "22222222-3333-4444-5555-666666666666"  # an item reference a server can check: no item has it
 ITEM, PERK = "4fbf9866-7d39-4473-b3f1-b9d03a55ca83", "08d96828-e115-44a2-8997-8d34bc1a39f7"
 SEQUENCE = "c0b1e500-0000-4000-8000-0000000000d1"
 game_values = {}  # what the lab's own data says, read before the first start
@@ -237,6 +238,7 @@ def prepare():
         edit(mods / "copies-lab-patch/blocks/patches.json", ITEM, "item:Material_T1_Twigs")
     if "rules" in faults:
         edit(mods / "copies-lab-rules-b/content/rules.json", WORKSHOP_B, WORKSHOP_A)
+        edit(mods / "copies-lab-rules-wrong/content/rules.json", NOITEM, ITEM)  # an item that is there: no warning
     made, entries = read_game()
     entries(mods / "copies-lab-patch", *made["sequence"])
     later = lab / "packs-later"
@@ -337,9 +339,14 @@ def stop():
 def cl(line, seconds=150):
     """One /cl command as the bot: waits for its END line, marks what it said, returns (its values, its lines' texts)."""
     since, word = len(lines()), line.split()[0]
-    answer = bot.command("cl " + line)
-    if answer.get("denied") or answer.get("error") or not answer.get("found", True):
-        raise Broken(f"cl {line}: {answer}")
+    if bot is None:  # a start without a bot: the mod reads what is asked from its data folder
+        data = lab / "kiln/data/copies-lab-test"
+        (data / "ask.tmp").write_text(line + "\n")
+        (data / "ask.tmp").rename(data / "ask")
+    else:
+        answer = bot.command("cl " + line)
+        if answer.get("denied") or answer.get("error") or not answer.get("found", True):
+            raise Broken(f"cl {line}: {answer}")
     end, shown, values = time.time() + seconds, 0, {}
     while time.time() < end:
         got = [m for m in (re.search(r"copies-lab: (PASS|FAIL|INFO|SKIP|ERROR|END) (\S+) ?(.*)", ln) for ln in lines()[since:])
@@ -385,6 +392,17 @@ def guid(value):
 def number(value):
     m = re.fullmatch(r'"?(-?\d+(?:\.\d+)?(?:[eE]-?\d+)?)"?', (value or "").strip())
     return float(m[1]) if m else None
+
+
+def val(values, key):
+    """A value line's value: the "value" of an entry's JSON, or the text itself."""
+    text = values.get(key) or ""
+    if text.startswith("{"):
+        try:
+            return str(json.loads(text).get("value"))
+        except ValueError:
+            pass
+    return text
 
 
 def near(value, want):
@@ -433,7 +451,7 @@ def aggro():
 
 
 def station_values(values, key):
-    return guid(values.get(f"{key}.workshop")), number(values.get(f"{key}.workshopId"))
+    return guid(val(values, f"{key}.workshop")), number(val(values, f"{key}.workshopId"))
 
 
 def rules():
@@ -442,16 +460,24 @@ def rules():
     for ln in conflicts:
         mark("INFO", tail(ln))
     check(any(re.search(r"wins: copies-lab-rules-b\b", ln) for ln in conflicts), f"two mods on the bench's workshop: a conflict line names both, the later wins ({len(conflicts)})")
-    wrong = [ln for ln in logged(WRONG) if ln[:2] in ("[W", "[E")]
-    for ln in logged(WRONG):
+    # a server's data has no workshop resources at all, so Kiln says it can't check the GUID, as a note
+    notes = logged(r"gamedata: copies-lab-rules-wrong/.*" + WRONG)
+    for ln in notes:
         mark("INFO", tail(ln))
-    check(len(wrong) == 1 and "copies-lab-rules-wrong" in wrong[0], f"a GUID nothing has is said once, with its mod: {len(wrong)} warning(s)")
+    check(len(notes) == 1 and "is not checked" in notes[0], f"a workshop GUID nothing has is named once in kiln.log, with its mod: {len(notes)} line(s)")
+    # an item reference is one the server can check: a warning with mod, file and rule
+    warned = [ln for ln in logged(NOITEM) if ln[:2] in ("[W", "[E")]
+    for ln in warned:
+        mark("INFO", tail(ln)[:300])
+    named = len(warned) == 1 and all(s in warned[0] for s in ("copies-lab-rules-wrong/content/rules.json", "T3_Oven_Factory", "itemRef", "keen::ItemInfo"))
+    check(named, f"an item GUID nothing has is warned of once, with mod, file and rule: {len(warned)} warning(s)")
 
     values, _ = cl("rules")
     check(station_values(values, "bench") == (b, fnv(b)), f"the bench's workshop is the later mod's, with its id: {station_values(values, 'bench')} (want {b[:8]}, {fnv(b)})")
-    mat = (guid(values.get("bench.materialOverride")), number(values.get("bench.materialFeedbackId")))
+    mat = (guid(val(values, "bench.materialOverride")), number(val(values, "bench.materialFeedbackId")))
     check(mat == (MATERIAL, fnv(MATERIAL)), f"the collider's material and its id follow the rule: {mat} (want {MATERIAL[:8]}, {fnv(MATERIAL)})")
     check(station_values(values, "oven") == (WRONG, fnv(WRONG)), f"a workshop the data has no resource of is written as named: {station_values(values, 'oven')}")
+    check(guid(val(values, "oven.itemRef")) == NOITEM, f"and the item reference nothing has is written as named: {val(values, 'oven.itemRef')}")
     values, _ = cl("station")
     check(station_values(values, "spawned") == (b, fnv(b)), f"a bench spawned now has it in its Crafting component: {station_values(values, 'spawned')}")
 
@@ -465,7 +491,7 @@ def rules():
         else:
             check(now[0] is not None and now[0] not in (WORKSHOP_A, WORKSHOP_B) and now[0].startswith("05063373") and now[1] == fnv(now[0]),
                   f"both unloaded: the game's workshop and id: {now}")
-            mat = (guid(values.get("bench.materialOverride")), number(values.get("bench.materialFeedbackId")))
+            mat = (guid(val(values, "bench.materialOverride")), number(val(values, "bench.materialFeedbackId")))
             check(mat[0] != MATERIAL and mat[1] != fnv(MATERIAL), f"both unloaded: the game's material: {mat}")
     for back in ("rules-a", "rules-b"):
         control(f"load copies-lab-{back}")
@@ -477,7 +503,7 @@ def rules():
 def buff_values(label):
     values, texts = cl("buffs")
     for key, want in (("buff.a", -0.2), ("buff.b", -0.8), ("buff.base", -0.6), ("buff.c", -0.5), ("buff.base.original", -0.5)):
-        check(near(values.get(key), want), f"{label}: {key} reads {values.get(key)} (want {want})")
+        check(near(val(values, key), want), f"{label}: {key} reads {val(values, key)} (want {want})")
 
 
 def buffs():
@@ -501,15 +527,16 @@ def patch():
     values, _ = cl("patch")
     drops = game_values["drops"]
     for i, how in ((0, "by GUID"), (1, "by item:<name>")):
-        ref, item = guid(values.get(f"drop{i}.itemRef")), number(values.get(f"drop{i}.item"))
+        ref, item = guid(val(values, f"drop{i}.itemRef")), number(val(values, f"drop{i}.item"))
         check(ref == ITEM and item == fnv(ITEM), f"drop row {i}, written {how}: {ref} with id {item} (want {ITEM[:8]}, {fnv(ITEM)}; the game has {drops[i][:8]})")
-    check(guid(values.get("drop2.itemRef")) == drops[2].lower(), f"a template named where an item belongs is not written: {values.get('drop2.itemRef')}")
-    seq = (guid(values.get("sword.sequence")), number(values.get("sword.sequenceId")))
+    row = guid(val(values, "drop2.itemRef"))
+    check(row == TOWNFOLK, f"a template named where an item belongs is written as named (the docs: looks wrong, written, one warning): {row} (the game has {drops[2][:8]})")
+    seq = (guid(val(values, "sword.sequence")), number(val(values, "sword.sequenceId")))
     check(seq == (SEQUENCE, fnv(SEQUENCE)), f"the sword's sequence is the mod's own resource, with its id: {seq} (want ..d1, {fnv(SEQUENCE)})")
-    perk = (guid(values.get("sword.perk")), number(values.get("sword.perkId")))
+    perk = (guid(val(values, "sword.perk")), number(val(values, "sword.perkId")))
     check(perk == (PERK, fnv(PERK)), f"the sword's perk and its id: {perk} (want {PERK[:8]}, {fnv(PERK)})")
     skipped = [ln for ln in logged(MODEL + r"|workbench-sword") if ln[:2] in ("[W", "[E")]
-    check(not skipped, f"the docs' personal patch of a model a server has not: nothing warned ({values.get('model.material')}) {[tail(s)[:200] for s in skipped[:2]]}")
+    check(not skipped, f"the docs' personal patch of a model a server has not: nothing warned ({val(values, 'model.material')}) {[tail(s)[:200] for s in skipped[:2]]}")
     for ln in logged(r"copies-lab-patch|not a keen::ItemInfo|workbench-sword"):
         mark("INFO", tail(ln)[:300])
     wrong = [ln for ln in logged(r"is a keen::ecs::TemplateResource, not a keen::ItemInfo") if ln[:2] in ("[W", "[E")]
@@ -629,8 +656,8 @@ def again(before):
 def own():
     replaces = lambda since: [ln for ln in logged(r"two mods replace the whole resource", since)]
     values, _ = cl("own")
-    check(near(values.get("town.distance"), 7), f"one mod's whole villager template and another's patch: the replaced value is there: {values.get('town.distance')}")
-    check(near(values.get("town.checkRange"), 60), f"and the patch too: {values.get('town.checkRange')} (the game has 50)")
+    check(near(val(values, "town.distance"), 7), f"one mod's whole villager template and another's patch: the replaced value is there: {val(values, 'town.distance')}")
+    check(near(val(values, "town.checkRange"), 60), f"and the patch too: {val(values, 'town.checkRange')} (the game has 50)")
     check(values.get("conflicts") == "0" and not replaces(0), f"Registry Conflicts lists nothing: {values.get('conflicts')}, {len(replaces(0))} line(s)")
     node = values.get("node", "(none)")
     check(re.search(r"\b(re)?defined\b", node) is not None, f"the mod's skill node is in: {node}")
@@ -662,7 +689,9 @@ def second_start(before):
     for pack in ("own-a", "own-b", "tree-a", "tree-b"):
         shutil.copytree(later / f"copies-lab-{pack}", mods / f"copies-lab-{pack}", dirs_exist_ok=True)
     point = "again"
-    start()
+    start(with_bot=False)  # a mod's skill node: a client without Kiln, the lab bot too, is refused
+    for ln in logged(r"game tree: clients without Kiln are refused"):
+        say("INFO [again]", tail(ln))
     try:
         if "again" in only:
             say("== again")
@@ -695,8 +724,8 @@ def timing():
     took = {"with": [], "without": []}
     node = []
     for _ in range(a.timing):
-        took["with"].append(start(with_bot=not node and "own" in only))
-        if bot is not None:
+        took["with"].append(start(with_bot=False))
+        if not node and "own" in only:
             values, _ = cl("own")
             node.append(values.get("tree.holdsNode"))
             check(node[0] == "True", f"in the next world the node is back: the served tree holds it ({node[0]})")

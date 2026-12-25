@@ -24,6 +24,7 @@ public sealed partial class CopiesLabMod
         var oven = Content.Templates.Get("T3_Oven_Factory");
         Value("oven.workshop", Json(oven, "Crafting.workshop"));
         Value("oven.workshopId", Json(oven, "Crafting.workshopId"));
+        Value("oven.itemRef", Json(oven, "CollisionFeedbackMaterialComponent.itemRef"));
     }
 
     private async Task Station()
@@ -123,9 +124,10 @@ public sealed partial class CopiesLabMod
         return rc == 0;
     }
 
+    // kiln.world's template read (internal); null where the release has none
     private static byte[]? TemplateBytes(EntityId e, string component) =>
-        (byte[]?)typeof(World).GetMethod("ReadTemplateBytes", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public)!
-            .Invoke(null, [e, component]);
+        (byte[]?)typeof(World).GetMethod("ReadTemplateBytes", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public)
+            ?.Invoke(null, [e, component]);
 
     private async Task Aggro()
     {
@@ -134,14 +136,23 @@ public sealed partial class CopiesLabMod
         await Steps(90);
         var before = TemplateBytes(e, "Aggro");
         var own = World.ReadBytes(e, "Aggro");
-        Info($"a Vukah's Aggro: {own?.Length} B of its own, {before?.Length} B in its template {Convert.ToHexString(before ?? [])}");
-        if (own is null || before is null) { Check(false, "a Vukah has no Aggro to take off, or none in its template"); return; }
+        var has = World.Has(e, "Aggro");
+        Info($"a fresh Vukah: has Aggro {has}, {own?.Length ?? 0} B of its own, its template's {Convert.ToHexString(before ?? [])}");
+        if (before is null) { Check(false, "no Aggro in a Vukah's template"); return; }
+        if (!has)
+        {
+            Check(Component(e, "Aggro", before), "it has none of its own yet: putting it on is queued");
+            await Steps(20);
+            var on = TemplateBytes(e, "Aggro");
+            Check(World.Has(e, "Aggro") && on is not null && on.AsSpan().SequenceEqual(before), $"with Aggro put on, its template's reads as before: {World.Has(e, "Aggro")} {Convert.ToHexString(on ?? [])}");
+            own = World.ReadBytes(e, "Aggro");
+        }
         if (!Plant("keepaggro")) Check(Component(e, "Aggro", null), "Aggro's removal is queued");
         await Steps(20);
         Check(!World.Has(e, "Aggro"), $"Aggro is off it: {!World.Has(e, "Aggro")}");
         var without = TemplateBytes(e, "Aggro");
         Check(without is not null && without.AsSpan().SequenceEqual(before), $"its template's Aggro reads the same while it has none of its own: {Convert.ToHexString(without ?? [])}");
-        Check(Component(e, "Aggro", own), "putting it back is queued");
+        Check(Component(e, "Aggro", own is { Length: > 0 } ? own : before), "putting it back is queued");
         await Steps(20);
         var after = TemplateBytes(e, "Aggro");
         Check(World.Has(e, "Aggro") && after is not null && after.AsSpan().SequenceEqual(before), $"back on it, the template reads as before: {Convert.ToHexString(after ?? [])}");
@@ -152,9 +163,12 @@ public sealed partial class CopiesLabMod
     private async Task Prompts()
     {
         var home = Pos(_bot);
-        var near = await Put("Prop_Deco_Steppeprops_Barrel_01", home with { X = home.X + 5.5 });
-        var far = await Put("Prop_Deco_Steppeprops_Barrel_01", home with { Z = home.Z + 6.5 });
-        await Steps(30);
+        var near = await Put(Vukah, home with { X = home.X + 5.5 });
+        var far = await Put(Vukah, home with { Z = home.Z + 6.5 });
+        await Steps(2);
+        foreach (var e in new[] { near, far })
+            if (!Component(e, "Enemy01BehaviorState", null)) Info($"{e}: its brain could not be taken off");
+        await Steps(90);
         var handled = new Dictionary<EntityId, int> { [near] = 0, [far] = 0 };
         var options = new OfferOptions { RangeMeters = (byte)(Plant("range") ? 5 : 4) };
         foreach (var e in new[] { near, far })

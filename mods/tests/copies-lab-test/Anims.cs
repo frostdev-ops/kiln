@@ -19,35 +19,38 @@ public sealed partial class CopiesLabMod
     private sealed record Anim(string Sequence, Guid State, bool Villager, string What);
     private readonly Dictionary<string, Anim> _anims = [];
     private readonly Dictionary<string, Guid> _graphs = [];
-    private readonly List<string> _boot = [];
+
+    private void Note(string line) => Log.Info($"copies-lab: BOOT {line}");
 
     private JsonElement? Cooked(string mod, string name)
     {
         var file = Path.Combine(Path.GetDirectoryName(Context.Info.Directory.TrimEnd('/', '\\'))!, mod, "assets", "cooked", name + ".graph.json");
         if (mod == Context.Info.Id) file = Path.Combine(Context.Info.Directory, "assets", "cooked", name + ".graph.json");
-        if (!File.Exists(file)) { _boot.Add($"no cooked file {name}.graph.json of {mod}"); return null; }
+        if (!File.Exists(file)) { Note($"no cooked file {name}.graph.json of {mod}"); return null; }
         using var d = JsonDocument.Parse(File.ReadAllText(file));
         _graphs[name] = d.RootElement.GetProperty("guid").GetGuid();
         return d.RootElement.Clone();
     }
 
+    /// <summary>OnBoot runs on an instance of its own: it declares (<paramref name="boot"/>), and the running mod reads the
+    /// same names and cooked files again, declaring nothing (null).</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private void BootAnims(BootContext boot)
+    private void BootAnims(BootContext? boot)
     {
         // each on its own: one refusal or missing member leaves the others standing
         void Try(string what, Action act)
         {
             try { act(); }
-            catch (Exception e) { _boot.Add($"{what}: {e.GetType().Name}: {e.Message.ReplaceLineEndings(" ")}"); }
+            catch (Exception e) { Note($"{what}: {e.GetType().Name}: {e.Message.ReplaceLineEndings(" ")}"); }
         }
 
         void Declare(string name, Guid state, bool villager, string what, double seconds, bool timed = false)
         {
             var sequence = "cl-" + name;
-            var ok = timed ? ActorAnimations.DefineTimedSequence(boot, sequence, state, TimeSpan.FromSeconds(seconds))
-                : ActorAnimations.DefineSequence(boot, sequence, state, TimeSpan.FromSeconds(seconds));
-            if (ok) _anims[name] = new Anim(sequence, state, villager, what);
-            else _boot.Add($"sequence {sequence} was not declared");
+            if (boot is not null && !(timed ? ActorAnimations.DefineTimedSequence(boot, sequence, state, TimeSpan.FromSeconds(seconds))
+                    : ActorAnimations.DefineSequence(boot, sequence, state, TimeSpan.FromSeconds(seconds))))
+                Note($"sequence {sequence} was not declared");
+            _anims[name] = new Anim(sequence, state, villager, what);
         }
 
         Try("villager states", () => VillagerStates(boot, Declare));
@@ -73,21 +76,31 @@ public sealed partial class CopiesLabMod
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private void VillagerStates(BootContext boot, Action<string, Guid, bool, string, double, bool> declare)
+    private void VillagerStates(BootContext? boot, Action<string, Guid, bool, string, double, bool> declare)
     {
-        var mod = boot.ModId;
+        var mod = Context.Info.Id;
         void State(PlayerAnimState s, string what, double seconds)
         {
-            var r = PlayerAnimStates.Define(s);
-            _boot.Add($"define {s.Name}: {r.Status} {r.Reason}");
-            declare(s.Name, r.Guid != Guid.Empty ? r.Guid : PlayerAnimStates.GuidOf(mod, s.Name), true, what, seconds, false);
+            var guid = PlayerAnimStates.GuidOf(mod, s.Name);
+            if (boot is not null)
+            {
+                var r = PlayerAnimStates.Define(s);
+                Note($"define {s.Name}: {r.Status} {r.Reason}");
+                if (r.Guid != Guid.Empty && r.Guid != guid) Note($"{s.Name}: its GUID is {r.Guid}, not GuidOf's {guid}");
+            }
+            declare(s.Name, guid, true, what, seconds, false);
         }
 
         void Pose(PlayerAnimPose p, string what, double seconds)
         {
-            var r = PlayerAnimStates.DefinePlayerPose(boot, p);
-            _boot.Add($"define {p.Name}: {r.Status} {r.Reason}");
-            declare(p.Name, r.Guid != Guid.Empty ? r.Guid : PlayerAnimStates.GuidOf(mod, p.Name), true, what, seconds, p.Timed);
+            var guid = PlayerAnimStates.GuidOf(mod, p.Name);
+            if (boot is not null)
+            {
+                var r = PlayerAnimStates.DefinePlayerPose(boot, p);
+                Note($"define {p.Name}: {r.Status} {r.Reason}");
+                if (r.Guid != Guid.Empty && r.Guid != guid) Note($"{p.Name}: its GUID is {r.Guid}, not GuidOf's {guid}");
+            }
+            declare(p.Name, guid, true, what, seconds, p.Timed);
         }
 
         State(new("warshout", Slash, "SM_Attack_Sword_Shield_FullBody/Attack_Sword_Shield_01") { Villagers = true }, "a mod's attack", 1.5);
@@ -190,7 +203,6 @@ public sealed partial class CopiesLabMod
 
     private async Task VillagerPoint()
     {
-        foreach (var line in _boot) Info($"at boot: {line}");
         var info = PlayerAnimStates.AnimationGraph(new Guid(VillagerGraph));
         Info($"the villagers' graph: {PlayerAnimStates.VillagerGraph}, hash {PlayerAnimStates.VillagerGraphHash}, served from {info?.Source} {info?.Mod}");
         Check(PlayerAnimStates.VillagerGraph == PlayerAnimGraphState.Merged, $"the villagers' graph is Merged (it is {PlayerAnimStates.VillagerGraph})");
@@ -204,8 +216,8 @@ public sealed partial class CopiesLabMod
                 $"{name}: the player's graph {f?.Status}, the villagers' {f?.VillagerStatus} {f?.VillagerReason}; the villagers' graph compares its id: {PlayerAnimStates.VillagerEnters(id)}");
         }
         var staff = PlayerAnimStates.Find(Context.Info.Id, "staffcast");
-        Check(staff is not null && staff.VillagerStatus != PlayerAnimStateStatus.Live && staff.VillagerReason.Length > 0 && !PlayerAnimStates.VillagerEnters(staff.Id),
-            $"staffcast is refused for villagers, with a reason: {staff?.VillagerStatus} \"{staff?.VillagerReason}\"");
+        Check(staff is { Status: PlayerAnimStateStatus.Live } && staff.VillagerStatus != PlayerAnimStateStatus.Live && staff.VillagerReason.Length > 0 && !PlayerAnimStates.VillagerEnters(staff.Id),
+            $"staffcast is live for players and refused for villagers only, with a reason: {staff?.Status}, villagers {staff?.VillagerStatus} \"{staff?.VillagerReason}\"");
         if (_anims.TryGetValue("packwave", out var pw))
         {
             var id = PlayerAnimStates.IdOf(pw.State);
@@ -280,7 +292,6 @@ public sealed partial class CopiesLabMod
 
     private async Task GraphPoint()
     {
-        foreach (var line in _boot.Where(l => !l.StartsWith("define "))) Info($"at boot: {line}");
         if (!_graphs.TryGetValue("thrower", out var thrower) || !_anims.TryGetValue("throw", out var a))
         {
             Check(false, "the cooked graph of the thrower is not there");

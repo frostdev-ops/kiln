@@ -42,15 +42,19 @@ public sealed partial class CopiesLabMod
         var plain = await Put(Vukah, home with { X = home.X + 30 });
         var copy = await Put(Plant("nopoints") ? "Prop_Deco_Steppeprops_Barrel_01" : "CL_Vukah_Thrower", home with { X = home.X + 30, Z = home.Z + 8 });
         await Steps(90);
-        Info($"graphs: the plain Vukah {Graph(plain)}, the other {Graph(copy)}");
+        var (g1, g2) = (Graph(plain), Graph(copy));
+        Check(g1 != "none" && g2 != "none" && g1 != g2, $"the two Vukahs are on different graphs: {g1} and {g2}");
         await SamePoints("Vukah", plain, copy, _chest);
         var stock = await Put(Townfolk, home with { X = home.X + 14 });
         var villager = await Put("CL_Townfolk_Copy", home with { X = home.X + 14, Z = home.Z + 8 });
         await Steps(120);
-        Info($"graphs: the plain townfolk {Graph(stock)}, the other {Graph(villager)}");
+        var (g3, g4) = (Graph(stock), Graph(villager));
+        Check(g3 != "none" && g4 != "none" && g3 != g4, $"the two townfolk are on different graphs: {g3} and {g4}");
         await SamePoints("villager", stock, villager, _hand);
     }
 
+    // the component is the entity's own or its template's
     private static string Graph(EntityId e) =>
-        World.ReadBytes(e, "AnimationGraphResourceComponent2") is { Length: >= 16 } b ? new Guid(b.AsSpan(0, 16)).ToString() : "none";
+        (World.ReadBytes(e, "AnimationGraphResourceComponent2") is { Length: >= 16 } own ? own : TemplateBytes(e, "AnimationGraphResourceComponent2")) is { Length: >= 16 } b
+            ? new Guid(b.AsSpan(0, 16)).ToString() : "none";
 }

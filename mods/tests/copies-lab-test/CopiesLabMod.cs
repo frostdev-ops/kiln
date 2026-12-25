@@ -34,11 +34,15 @@ public sealed partial class CopiesLabMod : Mod
         if (Mods.Side != ModSide.Server) return;
         Directory.CreateDirectory(Context.DataDirectory);
         Looks();
+        try { BootAnims(null); }
+        catch (Exception e) { Note($"{e.GetType().Name}: {e.Message.ReplaceLineEndings(" ")}"); }
+        _ = Asked();
         _cmd = Commands.Register("cl", Run, CommandPermission.Everyone, usage: "<what> [arguments]", description: "copies-lab-test (lab)");
     }
 
     public override void OnUnload()
     {
+        _stop = true;
         Clear();
         _cmd?.Dispose();
     }
@@ -49,15 +53,31 @@ public sealed partial class CopiesLabMod : Mod
     {
         if (!c.Source.IsPlayer || c.Count == 0 || _busy) return;
         _bot = c.Source.Player;
-        var file = Path.Combine(Context.DataDirectory, "plant");
-        _plant = File.Exists(file) ? File.ReadAllText(file).Split([' ', ',', '\n', '\r'], StringSplitOptions.RemoveEmptyEntries).ToHashSet() : [];
         _ = Go([.. c.Args]);
+    }
+
+    private bool _stop;
+
+    // A start whose skill tree refuses a client without Kiln has no bot: the driver asks by file for what needs none.
+    private async Task Asked()
+    {
+        var file = Path.Combine(Context.DataDirectory, "ask");
+        while (!_stop)
+        {
+            await Context.Scheduler.NextTick();
+            if (_busy || !File.Exists(file)) continue;
+            var words = File.ReadAllText(file).Split([' ', '\n', '\r'], StringSplitOptions.RemoveEmptyEntries);
+            File.Delete(file);
+            if (words.Length > 0) await Go(words);
+        }
     }
 
     private async Task Go(string[] args)
     {
         _busy = true;
         _point = args[0];
+        var file = Path.Combine(Context.DataDirectory, "plant");
+        _plant = File.Exists(file) ? File.ReadAllText(file).Split([' ', ',', '\n', '\r'], StringSplitOptions.RemoveEmptyEntries).ToHashSet() : [];
         try
         {
             await Steps(2);
