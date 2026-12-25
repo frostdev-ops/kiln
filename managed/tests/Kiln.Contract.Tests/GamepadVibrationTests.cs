@@ -153,14 +153,15 @@ public sealed unsafe class GamepadVibrationTests : FakeTableTest
 
     /// <summary>kiln.audio reports one vibration sound, as audio.cpp does.</summary>
     private static void Send(float intensity = 1, string name = "", long durationNs = 0, bool positional = false, WorldPosition at = default,
-        float min = 0, float max = 0, bool extra = false, WorldPosition? listener = null, uint container = 0, Guid? clip = null)
+        float min = 0, float max = 0, bool extra = false, WorldPosition? listener = null, uint container = 0, Guid? clip = null,
+        delegate* unmanaged[Cdecl]<AudioNative.Vibration*, void*, void> late = null, void* lateUser = null)
     {
         delegate* unmanaged[Cdecl]<AudioNative.Vibration*, void*, void> fn;
         void* user;
         lock (FlightGate)
         {
-            fn = _fn;
-            user = _user;
+            fn = late != null ? late : _fn;
+            user = late != null ? lateUser : _user;
             Assert.True(fn != null, "no vibration subscription");
             _inFlight++;
         }
@@ -306,10 +307,13 @@ public sealed unsafe class GamepadVibrationTests : FakeTableTest
         }
         Send();
         Assert.Equal(["worker"], ran);
+        var fn = _fn;  // a report kiln.audio began before the unload: the unsubscribe runs on its own thread
+        var user = _user;
         other.Retire();
-        Send();
+        Send(late: fn, lateUser: user);
         Assert.Equal(["worker"], ran);
         Assert.Equal(0, GamepadVibrations.Count);
+        Assert.True(GamepadVibrations.WaitUnsubscribeIdleForTests());
     }
 
     [Fact]
