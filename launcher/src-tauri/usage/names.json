@@ -876,6 +876,8 @@
 "rules/ShroudDrain",
 "rules/StepDelta",
 "rules/TerrainDamage",
+"rules/UpdraftSpent",
+"rules/UpdraftStart",
 "rules/UpgradeStoragePaid",
 "rules/ZoneFlag",
 "rules/client.CameraInput",

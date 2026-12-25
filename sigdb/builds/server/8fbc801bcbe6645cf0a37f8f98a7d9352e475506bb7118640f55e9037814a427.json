@@ -44,9 +44,9 @@
     }
   },
   "declared": {
-    "symbols": 1497,
-    "constants": 1558,
-    "features": 354
+    "symbols": 1499,
+    "constants": 1559,
+    "features": 355
   },
   "features": {
     "abilities.attributes": true,
@@ -321,6 +321,7 @@
     "rules.shroud": true,
     "rules.storage": true,
     "rules.tool_radius": true,
+    "rules.updrafts": true,
     "rules.zone": true,
     "saves.buffer": true,
     "saves.load": true,
@@ -1114,6 +1115,8 @@
     "rules/ShroudDrain": "0xc3a35",
     "rules/StepDelta": "0x6649f0",
     "rules/TerrainDamage": "0x230360",
+    "rules/UpdraftSpent": "0xcd5c0",
+    "rules/UpdraftStart": "0xcd8a6",
     "rules/UpgradeStoragePaid": "0x1aa852",
     "rules/ZoneFlag": "0x9e44e",
     "saves/CapturesDone": "0x721640",
@@ -2195,6 +2198,7 @@
     "players/know.skill_points": "0x38",
     "players/know.system": "0x8",
     "players/motion.airJumpFrom": "0xb0",
+    "players/motion.flags": "0xf8",
     "players/motion.jumpCount": "0x155",
     "players/motion.jumpTime": "0xb8",
     "players/motion.jumpType": "0x154",
@@ -6405,6 +6409,21 @@
       },
       "features": {
         "rules.base_count": "static"
+      }
+    },
+    "rules-updraft": {
+      "level": "static",
+      "date": "2026-12-25",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "rules/UpdraftSpent": "static",
+        "rules/UpdraftStart": "static"
+      },
+      "constants": {
+        "players/motion.flags": "static"
+      },
+      "features": {
+        "rules.updrafts": "static"
       }
     },
     "saves": {

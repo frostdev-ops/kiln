@@ -430,6 +430,37 @@ def check_air_jumps(side, image, doc, symbols, constants, baseline):
         only_off(missing(image, doc, symbols, name), "a missing " + name)
 
 
+def check_updrafts(side, image, doc, symbols, constants, baseline):
+    # UpdraftsPerFlight (updraft.cpp; rules-updraft.json): two mid hooks in the player's action step, on the test of
+    # IsUpdraftDepleted and right before the updraft's StartSequence call. A changed pattern turns only rules.updrafts off.
+    feature = "rules.updrafts"
+    check(baseline.get(feature) is True, side + " " + feature + " resolves")
+    check(constants["players/motion.flags"]["ok"] and constants["players/motion.flags"]["value"] == 0xF8,
+          side + " players/motion.flags = 0xf8")
+    decoder = Cs(CS_ARCH_X86, CS_MODE_64)
+    wanted = {"rules/UpdraftSpent": ("test", "byte ptr [rax + 0xf8], 0x40"),
+              "rules/UpdraftStart": ("movaps", "xmmword ptr [rsp + 0x60], xmm6")}
+    for name, (mnemonic, operands) in wanted.items():
+        site = symbols[name]["rva"]
+        _, start, _ = strategy(image, doc, symbols, name)
+        found = next((i for i in decoder.disasm(image.img[start:site + 16], start) if i.address == site), None)
+        check(found is not None and found.mnemonic == mnemonic and found.op_str == operands,
+              f"{side} {name}: the hook is on '{mnemonic}' at an instruction boundary ({site:#x})")
+    # the start site is five bytes before the last store and the call: the call is StartSequence
+    site = symbols["rules/UpdraftStart"]["rva"] + 9
+    target = site + 5 + int.from_bytes(image.img[site + 1:site + 5], "little", signed=True)
+    check(image.img[site] == 0xE8 and target == symbols["abilities/StartSequence"]["rva"],
+          side + " the start site is right before the call to abilities/StartSequence")
+
+    def only_off(edits, why):
+        _, _, features = Resolver(changed(image, edits), doc).run()
+        check(not features[feature] and all(features[n] == ok for n, ok in baseline.items() if n != feature),
+              side + " " + why + " turns only " + feature + " off")
+
+    for name in wanted:
+        only_off(missing(image, doc, symbols, name), "a missing " + name)
+
+
 def check_tuning(side, image, doc, symbols, constants, baseline):
     # Tool tuning (tuning.cpp; docs/re/rules.md 4.1, since 0.2.0-dev.32.16): rules.tool_radius links on gameplay/TerraformImpact
     # and reads the Terraforming native's argument places (static constants); rules.mine_any rides rules.dig's TerrainDamage
@@ -1248,6 +1279,8 @@ def run(side, path):
         check_falls(side, image, tree.doc, symbols, constants, features)
     if needs(side, off, "rules.air_jumps"):
         check_air_jumps(side, image, tree.doc, symbols, constants, features)
+    if needs(side, off, "rules.updrafts"):
+        check_updrafts(side, image, tree.doc, symbols, constants, features)
     if needs(side, off, "rules.mine_any", "rules.dig"):
         check_tuning(side, image, tree.doc, symbols, constants, features)
     check_view_ranges(side, path, image, record, off)
