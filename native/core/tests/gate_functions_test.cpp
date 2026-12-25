@@ -115,6 +115,7 @@ struct MockHost {
     std::function<void()> during_wrap_install;  // inside env.install_wrap, after the link is placed, outside mu
     std::function<void()> during_wrap_remove;   // inside env.remove_wrap, outside mu
     std::string call_refusal;                   // not empty: env.install_call and call_blocker refuse with it
+    std::vector<std::string> call_log;          // env.log_call_refused, under mu
 
     size_t live_wrap_links() {
         std::lock_guard l(mu);
@@ -297,6 +298,12 @@ struct MockHost {
             return h->call_refusal;
         };
         e.call_order = e.chain_order;
+        e.same_function = [](void*, uintptr_t a, uintptr_t b) { return a >> 12 == b >> 12; };  // 0x1000 bytes each
+        e.log_call_refused = [](void* c, std::string_view call, std::string_view mod, std::string_view why) {
+            auto* h = static_cast<MockHost*>(c);
+            std::lock_guard l(h->mu);
+            h->call_log.push_back(std::string(call) + "|" + std::string(mod) + "|" + std::string(why));
+        };
         e.call_original_frame = [](void* c, KilnCallFrame* frame) -> KilnResult {
             auto* h = static_cast<MockHost*>(c);
             std::lock_guard l(h->mu);
@@ -5791,7 +5798,9 @@ const CallDesc kCalls[] = {
     {"held", "Around: Held", "calls/Held", "calls.held", kTarget, KILN_GF_SIDE_BOTH},
     {"lost", "Around: Lost", "calls/Lost", "", kTarget, KILN_GF_SIDE_BOTH},
     {"noCallee", "Around: No Callee", "calls/NoCallee", "", kGone, KILN_GF_SIDE_BOTH},
+    {"moved", "Around: Moved", "calls/Moved", "", kTarget, KILN_GF_SIDE_BOTH},  // found, but in another function
 };
+const CallDesc kGoneCalls[] = {{"inside", "Gone: Inside", "calls/InGone", "", kTarget, KILN_GF_SIDE_BOTH}};
 
 const std::vector<FuncDesc>& catalog() {
     static const std::vector<FuncDesc> funcs = [] {
@@ -5802,6 +5811,8 @@ const std::vector<FuncDesc>& catalog() {
         };
         v[0].calls = kCalls;
         v[0].call_count = static_cast<uint32_t>(std::size(kCalls));
+        v[2].calls = kGoneCalls;
+        v[2].call_count = 1;
         return v;
     }();
     return funcs;
@@ -5811,7 +5822,7 @@ void symbols(MockHost& h) {
     const uintptr_t b = h.image_base;
     h.symbols = {{"calls/Around", b + 0x1000}, {"calls/Target", b + 0x2000},   {"calls/First", b + 0x1010},
                  {"calls/Next", b + 0x1020},   {"calls/Server", b + 0x1030},   {"calls/Held", b + 0x1040},
-                 {"calls/NoCallee", b + 0x1050}};
+                 {"calls/NoCallee", b + 0x1050}, {"calls/Moved", b + 0x2010}, {"calls/InGone", b + 0x3010}};
 }
 
 KilnStr str(std::string_view s) { return KilnStr{s.data(), s.size()}; }
@@ -5867,7 +5878,7 @@ void test_reads_while_nobody_wraps() {
     at.size = sizeof(at);
     check(api->call_at(kAround, 1, &at) == KILN_OK && std::string(at.name) == "test.around#next" && at.call_index == 1,
           "calls: call_at counts from 0 inside the function");
-    check(api->call_at(kAround, 6, &at) == KILN_ERR_NOT_FOUND && api->call_at(kTarget, 0, &at) == KILN_ERR_NOT_FOUND &&
+    check(api->call_at(kAround, 7, &at) == KILN_ERR_NOT_FOUND && api->call_at(kTarget, 0, &at) == KILN_ERR_NOT_FOUND &&
               api->call_at(0x00990abcu, 0, &at) == KILN_ERR_NOT_FOUND,
           "calls: past the last one, a function without calls, an unknown function");
 
@@ -5880,6 +5891,10 @@ void test_reads_while_nobody_wraps() {
     check(reason("test.around#held").find("calls.held") != std::string::npos, "calls: capability off");
     check(reason("test.around#lost").find("not found") != std::string::npos, "calls: the call's own name unresolved");
     check(reason("test.around#noCallee").find("test.gone") != std::string::npos, "calls: the callee unresolved");
+    check(reason("test.around#moved").find("not inside test.around") != std::string::npos,
+          "calls: a place in another function is never the named call");
+    check(reason("test.gone#inside").find("test.gone, the function the call is in, was not found") != std::string::npos,
+          "calls: the function around it unresolved");
 
     check(on(api, "test.around#first").empty() && host.wrap_links.empty() && point_of(core, "test.around#first").is_null(),
           "calls: reading places nothing and reports nothing");
@@ -5907,8 +5922,16 @@ void test_errors() {
     check(wrap(api, 1, "test.around#held", nullptr, wraps::handler(0)) == KILN_ERR_UNAVAILABLE &&
               wrap(api, 1, "test.around#lost", nullptr, wraps::handler(0)) == KILN_ERR_UNAVAILABLE &&
               wrap(api, 1, "test.around#noCallee", nullptr, wraps::handler(0)) == KILN_ERR_UNAVAILABLE &&
+              wrap(api, 1, "test.around#moved", nullptr, wraps::handler(0)) == KILN_ERR_UNAVAILABLE &&
               host.wrap_links.empty(),
           "calls: nothing is asked of kiln.hooks for a call that is off");
+    const int notified = host.notify_count.load();
+    check(host.call_log.size() == 4 && host.call_log[3].rfind("test.around#moved|", 0) == 0 &&
+              host.call_log[3].find("not inside test.around") != std::string::npos,
+          "calls: one log line for each");
+    check(wrap(api, 1, "test.around#moved", nullptr, wraps::handler(0)) == KILN_ERR_UNAVAILABLE &&
+              host.call_log.size() == 4 && host.notify_count.load() == notified,
+          "calls: asked again: no second line");
 
     // kiln.hooks' refusal (the bytes are not a call to that function any more) is the answer and stays readable.
     host.call_refusal = "another mod or loader changed the call (it goes to other.dll+0x10)";
@@ -5930,6 +5953,14 @@ void test_errors() {
     check(wrap(api, 61, "test.around#first", nullptr, wraps::handler(0)) == KILN_OK &&
               !point_of(core, "test.around#first").contains("refused"),
           "calls: once it works the refusal is gone");
+    check(host.call_log.size() == 4, "calls: kiln.hooks logs its own refusals");
+
+    // a mod that goes takes its refusals along
+    check(!point_of(core, "test.around#moved").is_null(), "calls: refused, so in the report");
+    const int before = host.notify_count.load();
+    check(api->revoke_owner(1) == 0 && point_of(core, "test.around#moved").is_null() &&
+              nlohmann::json::parse(core.report_json_string())["conflicts"].empty() && host.notify_count.load() == before + 1,
+          "calls: until the mod is unloaded");
 }
 
 void test_order_and_removal() {

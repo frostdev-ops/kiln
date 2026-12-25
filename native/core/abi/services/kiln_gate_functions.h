@@ -110,8 +110,9 @@
  * function the call is in, then the call's name); there is no way to wrap a place by address, rva or pattern. Take the
  * function itself (wrap) whenever it has few callers: it does not break when a game update adds or moves a call. A call
  * that has no name can be asked for.
- *  - A name is on only when the exe holds a call instruction there that goes to the start of the callee it names (or to
- *    a jump the linker left that goes there). Anything else turns that one call off, with the reason.
+ *  - A name is on only when the exe holds a call instruction there, inside the function the name says, that goes to the
+ *    start of the callee it names (or to a jump the linker left that goes there). Anything else turns that one call off,
+ *    with the reason.
  *  - `fn` has the callee's signature (find_call gives the callee's id; its params are in the catalog and in
  *    native/core/abi/game_functions/). *original leads to the next wrapper on this call and, behind the last one, to the
  *    callee at its normal start, so every hook, wrapper and subscriber of the callee still runs. It is written before

@@ -273,6 +273,13 @@ bool env_call_order(void*, uintptr_t site, std::vector<KilnHandle>* out) {
     return true;
 }
 
+bool env_same_function(void*, uintptr_t a, uintptr_t b) { return sigdb::same_function(a, b); }
+
+void env_log_call_refused(void*, std::string_view call, std::string_view mod, std::string_view why) {
+    KLOG_W("game_functions: wrapping the call %.*s by %.*s refused, nothing written: %.*s", static_cast<int>(call.size()),
+           call.data(), static_cast<int>(mod.size()), mod.data(), static_cast<int>(why.size()), why.data());
+}
+
 // A Kiln service subscribed through `link` (the function's or tap's multiplexer link): the link answers to its name in
 // other links' before/after, as that service's own link did before gameFunctions (game_functions_link.h).
 void env_add_link_alias(void*, KilnHandle link, std::string_view owner_name) {
@@ -661,6 +668,8 @@ bool init() {
     env.install_call = &env_install_call;
     env.call_blocker = &env_call_blocker;
     env.call_order = &env_call_order;
+    env.same_function = &env_same_function;
+    env.log_call_refused = &env_log_call_refused;
     env.owner_may_alias = &env_owner_may_alias;
     env.call_original_frame = &env_call_original_frame;
     env.caller_of = &env_caller_of;

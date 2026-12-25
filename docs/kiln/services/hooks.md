@@ -113,8 +113,9 @@ be found again in every new game build, and one that is not found is off.
   function can be reached, `unsubscribe` and your mod's end take it out without waiting (keep the module loaded), and
   faults are not caught. Any number of mods can wrap one call.
 - The first wrapper changes the five bytes of the call, with the game's other threads stopped for the write; the last
-  one removed puts them back. A call nobody wraps is never touched. A Kiln hook on the same place (a tap) and wrappers
-  both work, in either order.
+  one removed puts them back. If another mod changed them meanwhile, Kiln leaves them alone and puts the game's back once
+  that change is gone. A call nobody wraps is never touched. A Kiln hook on the same place (a tap) and wrappers both
+  work, in either order, and your wrapper returns straight into the game with both.
 
 This is the whole of [`native/samples/native-wrap-call`](../../../native/samples/native-wrap-call/mod.cpp) that matters:
 
@@ -133,9 +134,9 @@ if (gf::bind_from(ctx->api))
 ```
 
 **When a call is off.** `wrap_call` answers `KILN_ERR_UNAVAILABLE` and writes nothing, and `find_call`'s `reason` says
-why: this game build has no call to that function at the place, or another mod, another loader or a Kiln patch changed
-the bytes there. Only that call is off. A `patch` or `patch_group` over a wrapped call is refused in turn, naming who
-wraps it.
+why: this game build has no call to that function at the place, the place is not inside the function the name says, or
+another mod, another loader or a Kiln patch stands on it. `kiln.log` says it once. Only that call is off. A `patch` or
+`patch_group` over a wrapped call is refused in turn, naming who wraps it.
 
 **Reading.** `find_call(name)` and `call_at(stable_id, index)` describe a call (`available`, `reason`, how many wrappers),
 `call_link(name, index)` lists who is on it in the order they run. C# mods read the same with
@@ -151,7 +152,6 @@ What a wrapper on a call cannot do:
 - A mod that replaces the whole function around the call (an override, or a wrapper that never calls `original`) leaves
   the call out with it.
 - A hook on the callee that asks who called it (`caller()`) sees your wrapper for this call, not the game's function.
-- With a Kiln hook on the same place, your wrapper's return address is inside Kiln, not inside the game.
 
 **A call without a name** can't be wrapped. Ask for it in an issue on
 [Kiln's repository](https://github.com/frostdev-ops/kiln/issues): the function it is in, the function it calls, and what

@@ -1038,7 +1038,11 @@ struct GameFunctionsCore::Impl {
         bool side_ok = false;
         uintptr_t address = 0;                                   // the call instruction (mu)
         uintptr_t rva = 0;                                       // (mu)
-        std::vector<std::pair<std::string, std::string>> refused;  // (mod, why) of refused wrappers (mu)
+        struct Refused {
+            KilnOwner owner = 0;
+            std::string mod, why;
+        };
+        std::vector<Refused> refused;                            // refused wrappers of mods still there (mu)
     };
     static constexpr size_t kMaxRefusedPerCall = 16;
 
@@ -1157,6 +1161,12 @@ struct GameFunctionsCore::Impl {
         if (!env.install_call || !env.remove_wrap) return "kiln.hooks is not available";
         *site = ensure_call_resolved(call_idx);
         if (*site == 0) return "the call was not found in this build of the game";
+        // A pattern can fit a call of another function in a build it was not written on: that is never the named call.
+        const std::string& around = cold_funcs[cc.func_idx].id;
+        const uintptr_t inside = ensure_func_resolved(cc.func_idx);
+        if (inside == 0) return around + ", the function the call is in, was not found in this build of the game";
+        if (env.same_function && !env.same_function(env.ctx, inside, *site))
+            return "the place found for the call is not inside " + around + " in this build of the game";
         const uint32_t to = find_func_idx(cc.desc.callee_id);
         if (to == kNoIndex) return "the function it calls is not in the catalog";
         *callee = ensure_func_resolved(to);
@@ -1164,15 +1174,21 @@ struct GameFunctionsCore::Impl {
         return {};
     }
 
-    void note_refused(uint32_t call_idx, const std::string& who, const std::string& why) {
+    // Keeps the refusal for the report until it works or the mod goes. True when it is news (another reason counts).
+    bool note_refused(uint32_t call_idx, KilnOwner owner, const std::string& who, const std::string& why) {
         std::lock_guard l(mu);
+        if (!owner_is_alive(owner)) return false;  // under mu, which revoke_owner takes: no row outlives its mod
         auto& refused = calls[call_idx].refused;
-        for (auto& [mod, reason] : refused)
-            if (mod == who) {
-                reason = why;
-                return;
+        for (auto& r : refused)
+            if (r.mod == who) {
+                const bool news = r.why != why;
+                r.owner = owner;
+                r.why = why;
+                return news;
             }
-        if (refused.size() < kMaxRefusedPerCall) refused.emplace_back(who, why);
+        if (refused.size() >= kMaxRefusedPerCall) return false;
+        refused.push_back({owner, who, why});
+        return true;
     }
 
     // The wrappers of one call in the order they run. Outside every lock.
@@ -4329,7 +4345,10 @@ KilnResult GameFunctionsCore::wrap_call(KilnOwner owner, KilnStr name, const Kil
         uintptr_t site = 0, callee = 0;
         std::string why = impl_->call_places(call_idx, &site, &callee);
         if (!why.empty()) {
-            impl_->note_refused(call_idx, owner_label, why);
+            if (impl_->note_refused(call_idx, owner, owner_label, why)) {
+                if (impl_->env.log_call_refused) impl_->env.log_call_refused(impl_->env.ctx, cc.name, owner_label, why);
+                if (impl_->env.notify_changed) impl_->env.notify_changed(impl_->env.ctx);
+            }
             return KILN_ERR_UNAVAILABLE;
         }
         rec.target = site;
@@ -4353,7 +4372,7 @@ KilnResult GameFunctionsCore::wrap_call(KilnOwner owner, KilnStr name, const Kil
         }
         if (rc != KILN_OK || link == 0) {
             forget();
-            if (!why.empty()) impl_->note_refused(call_idx, owner_label, why);
+            if (!why.empty()) (void)impl_->note_refused(call_idx, owner, owner_label, why);  // kiln.hooks logged it
             if (impl_->env.notify_changed) impl_->env.notify_changed(impl_->env.ctx);
             return rc != KILN_OK ? rc : static_cast<KilnResult>(KILN_ERR_UNAVAILABLE);
         }
@@ -4372,7 +4391,7 @@ KilnResult GameFunctionsCore::wrap_call(KilnOwner owner, KilnStr name, const Kil
             }
             auto& refused = impl_->calls[call_idx].refused;  // it works now
             refused.erase(std::remove_if(refused.begin(), refused.end(),
-                                         [&](const auto& r) { return r.first == owner_label; }),
+                                         [&](const auto& r) { return r.mod == owner_label; }),
                           refused.end());
             // Asked under mu, which revoke_owner takes: an owner that ended meanwhile keeps no wrapper.
             if (!impl_->owner_is_alive(owner)) {
@@ -4518,7 +4537,7 @@ uint32_t GameFunctionsCore::revoke_owner(KilnOwner owner) {
     std::vector<std::pair<std::shared_ptr<DynamicEntry>, KilnHandle>> dyn_unsubs;
     std::vector<std::shared_ptr<DynamicEntry>> retired_providers;
     uint32_t removed = 0;
-    bool dyn_changed = false;
+    bool dyn_changed = false, refusals_changed = false;
     old_entry_plans.reserve(impl_->num_funcs);
     old_tap_plans.reserve(impl_->num_taps);
 
@@ -4541,6 +4560,12 @@ uint32_t GameFunctionsCore::revoke_owner(KilnOwner owner) {
 
     {
         std::lock_guard l(impl_->mu);
+        for (Impl::ColdCall& cc : impl_->calls) {  // what was refused to a mod that is gone is no conflict any more
+            const auto gone = std::remove_if(cc.refused.begin(), cc.refused.end(),
+                                             [owner](const auto& r) { return r.owner == owner; });
+            refusals_changed |= gone != cc.refused.end();
+            cc.refused.erase(gone, cc.refused.end());
+        }
         for (uint32_t fi = 0; fi < impl_->num_funcs; ++fi) {
             auto& hf = impl_->hot_funcs[fi];
             auto& cf = impl_->cold_funcs[fi];
@@ -4645,7 +4670,8 @@ uint32_t GameFunctionsCore::revoke_owner(KilnOwner owner) {
     for (auto& p : old_entry_plans) ebr::retire(std::move(p));
     for (auto& p : old_tap_plans) ebr::retire(std::move(p));
     ebr::reclaim();
-    if ((removed > 0 || dyn_changed) && impl_->env.notify_changed) impl_->env.notify_changed(impl_->env.ctx);
+    if ((removed > 0 || dyn_changed || refusals_changed) && impl_->env.notify_changed)
+        impl_->env.notify_changed(impl_->env.ctx);
     return removed;
 }
 
@@ -5576,7 +5602,7 @@ std::string GameFunctionsCore::report_json_string() {
     std::map<uint32_t, ojson> call_rows;
     for (uint32_t ci = 0; ci < impl_->calls.size(); ++ci) {
         const Impl::ColdCall& cc = impl_->calls[ci];
-        std::vector<std::pair<std::string, std::string>> refused;
+        std::vector<Impl::ColdCall::Refused> refused;
         {
             std::lock_guard l(impl_->mu);
             refused = cc.refused;
@@ -5604,9 +5630,9 @@ std::string GameFunctionsCore::report_json_string() {
         jc["wrappers"] = std::move(jw);
         if (!refused.empty()) {
             ojson jr = ojson::array(), losers = ojson::array();
-            for (const auto& [mod, reason] : refused) {
-                jr.push_back({{"mod", mod}, {"reason", reason}});
-                losers.push_back({{"owner", mod}, {"label", cc.name}});
+            for (const auto& r : refused) {
+                jr.push_back({{"mod", r.mod}, {"reason", r.why}});
+                losers.push_back({{"owner", r.mod}, {"label", cc.name}});
             }
             jc["refused"] = std::move(jr);
             ++cnt_conflicts;
@@ -5618,7 +5644,7 @@ std::string GameFunctionsCore::report_json_string() {
                                   {"winner", ""},
                                   {"winnerLabel", ""},
                                   {"losers", std::move(losers)},
-                                  {"reason", refused.back().second}});
+                                  {"reason", refused.back().why}});
         }
         call_rows[cc.func_idx].push_back(std::move(jc));
     }

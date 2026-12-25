@@ -145,6 +145,11 @@ struct GameFunctionsEnv {
     std::string (*call_blocker)(void* ctx, uintptr_t site, uintptr_t callee) = nullptr;
     // chain_order for a wrapped call.
     bool (*call_order)(void* ctx, uintptr_t site, std::vector<KilnHandle>* out) = nullptr;
+    // Whether two addresses are in one function of the exe: a named call must be inside the function its name says.
+    // Null: not checked.
+    bool (*same_function)(void* ctx, uintptr_t a, uintptr_t b) = nullptr;
+    // wrap_call() refused `mod` before kiln.hooks was asked (which logs its own refusals). Once per mod, call and reason.
+    void (*log_call_refused)(void* ctx, std::string_view call, std::string_view mod, std::string_view why) = nullptr;
     void (*notify_changed)(void* ctx) = nullptr;
     // Called once per fault, after the subscriptions were removed, outside every lock, on the faulting thread (so a
     // host can still read the fault code its guarded_invoke_* recorded).
