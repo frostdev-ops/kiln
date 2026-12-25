@@ -170,7 +170,7 @@ public static unsafe class CreatureVisuals
         if (points != null)
             return points.Where(p => p.Value != null && p.Value.Graph == graph && Has(slots, p.Value.Slot))
                 .Select(p => p.Key).Order(StringComparer.Ordinal).ToArray();
-        var mapped = slots & CreatureRigs.Slots.GetValueOrDefault(graph);
+        var mapped = slots & CreatureRigSlots.Of(graph);
         return Enum.GetValues<Slot>().Where(s => Has(mapped, s)).Select(s => s.ToString()).ToArray();
     }
 
@@ -240,7 +240,7 @@ public static unsafe class CreatureVisuals
     private static ulong Set(CreatureVisualHandle look, ulong owner, Rig rig, ulong replace)
     {
         if (owner != look.Owner || (look.Graph == Guid.Empty
-                ? !Has(CreatureRigs.Slots.GetValueOrDefault(rig.Graph), look.Slot)
+                ? !Has(CreatureRigSlots.Of(rig.Graph), look.Slot)
                 : look.Graph != rig.Graph)) return 0;
         if (!VfxSlots.TryNative(look.Slot, out var bit, out _) || bit >= 36) return 0;
         var guid = look.Guid;

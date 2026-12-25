@@ -39,7 +39,7 @@ public sealed unsafe class VillagerTableTests
     private static int GEnters(byte* guid, uint id, uint* enters)
     {
         *enters = guid[3] == 0x40 && id == 7 ? 1u : 0u;  // the villager graph's first group is 402df515
-        return PlayerAnimNative.Ok;
+        return id == 9 ? 3 : PlayerAnimNative.Ok;  // 9: as for a graph whose bytes do not decode
     }
 
     private static void WithTable(uint size, Action check)
@@ -128,6 +128,9 @@ public sealed unsafe class VillagerTableTests
             Assert.Equal("Kiln's merged villager graph", kiln.DisplayName);
             Assert.True(kiln.Enters(7));
             Assert.False(kiln.Enters(8));
+            Assert.False(kiln.Enters(9));
+            Assert.Equal((true, false, null), (PlayerAnimStates.GraphEntersOrUnknown(villager, 7), PlayerAnimStates.GraphEntersOrUnknown(villager, 8),
+                PlayerAnimStates.GraphEntersOrUnknown(villager, 9)));
             Assert.Equal("Kiln's merge into othermod's villager graph", (kiln with { Mod = "othermod" }).DisplayName);
             graphSource = 2;
             var mods = PlayerAnimStates.AnimationGraph(other)!;

@@ -4,6 +4,7 @@ using Xunit;
 
 namespace Kiln.BlockTests;
 
+[Collection("CreatureRigSlots")]
 public sealed class CreatureVisualTests
 {
     private static readonly Guid Wolf = new("3180813f-a50d-47fc-be92-29a2383bd47d");
