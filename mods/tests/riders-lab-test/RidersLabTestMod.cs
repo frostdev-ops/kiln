@@ -813,10 +813,14 @@ public sealed class RidersLabTestMod : Mod
         // one tree nothing ever touches: it must stand at the end, or the lab's ground takes nodes away by itself
         var untouched = await Put(TreeA, await On(home, -6, 6));
         var row = 0;
-        Task<WorldPosition> Spot()
+        async Task<WorldPosition> Spot()
         {
-            var i = row++;
-            return On(home, 8 + 14 * (i % 4), -24 + 14 * (i / 4));
+            while (true)
+            {
+                var i = row++;
+                try { return await On(home, 8 + 14 * (i % 4), -24 + 14 * (i / 4)); }
+                catch (InvalidOperationException) when (row < 40) { }  // no ground that far out: the next place
+            }
         }
 
         // a node that stands for two seconds before anything touches it: one that the game takes away by itself (not on
