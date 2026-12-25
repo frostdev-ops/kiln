@@ -1504,6 +1504,10 @@ void replaced_resources() {
     check(by_handle(lh) == "MADE" && read(layered) == "MADE", "replaced: and goes with the override it was made from");
     check(put(service, layered, "MADE+KILN", KILN_ASSET_PUT_OVERRIDE) == KILN_OK && by_handle(lh) == "MADE+KILN",
           "replaced: composed over the maker's own copy, it is served in its place");
+    from = g_log.size();
+    check(put(b, layered, "BY-B-AGAIN", KILN_ASSET_PUT_OVERRIDE) == KILN_OK && by_handle(lh) == "BY-B-AGAIN" &&
+              logged(from, "editor.mod", "whole after the changes of Kiln (kiln.content)"),
+          "replaced: an override put after it is served without Kiln's changes, and kiln.log says so");
     remove(maker, layered);
     check(read(layered) == none && !new_handle(layered), "replaced: and nothing of it is left when the maker goes");
 
