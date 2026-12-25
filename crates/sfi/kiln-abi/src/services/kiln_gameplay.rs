@@ -9,6 +9,8 @@ pub const KILN_GAMEPLAY_ALTAR_ABANDON: i32 = 0;
 pub const KILN_GAMEPLAY_ALTAR_RECLAIM: i32 = 1;
 pub const KILN_GAMEPLAY_ALTAR_REMOVE_WATER: i32 = 2;
 pub const KILN_GAMEPLAY_ALTAR_SET_SPAWN: i32 = 3;
+pub const KILN_GAMEPLAY_BOX_CONTAINS: i32 = 1;
+pub const KILN_GAMEPLAY_BOX_NONE: i32 = 0;
 pub const KILN_GAMEPLAY_BUILD: i32 = 7;
 pub const KILN_GAMEPLAY_BUILD_DISMANTLE: i32 = 3;
 pub const KILN_GAMEPLAY_BUILD_PICK_UP_PROP: i32 = 4;
@@ -134,6 +136,10 @@ pub struct KilnGameplayEvent {
     pub outputs: [KilnGameplayItem; 8],
     pub host_kind: u32,
     pub object: u32,
+    pub box_kind: u32,
+    pub reserved0: u32,
+    pub box_min: KilnVec3,
+    pub box_max: KilnVec3,
 }
 
 #[repr(C)]

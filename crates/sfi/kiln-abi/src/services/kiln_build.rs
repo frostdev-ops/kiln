@@ -63,6 +63,9 @@ pub const KILN_BUILD_GEO_VISIBLE: i32 = 8;
 pub const KILN_BUILD_GEO_VISIBLE_KNOWN: i32 = 4;
 pub const KILN_BUILD_KEPT_BASE_KNOWN: i32 = 1;
 pub const KILN_BUILD_KEPT_IN_BASE: i32 = 2;
+pub const KILN_BUILD_LOOT_FRESH: u32 = 2;
+pub const KILN_BUILD_LOOT_NONE: u32 = 1;
+pub const KILN_BUILD_LOOT_TEMPLATE: u32 = 0;
 pub const KILN_BUILD_OP_ADD: i32 = 2;
 pub const KILN_BUILD_OP_DIG: i32 = 1;
 pub const KILN_BUILD_OP_FLATTEN: i32 = 3;
@@ -176,6 +179,8 @@ pub struct KilnBuildProp {
     pub origin_mod: KilnStr,
     pub scale: f32,
     pub reserved: u32,
+    pub loot: u32,
+    pub loot_node: u32,
 }
 
 #[repr(C)]
