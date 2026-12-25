@@ -127,7 +127,8 @@ public sealed class BuildRollbackTests
             Build.Write(Box, Row(7, 7, 7, 7), group.Options);
             var r = group.Rollback(new BuildHistoryOptions { CellsPerTick = 1 });
             Assert.Throws<InvalidOperationException>(() => group.Commit());
-            Assert.Throws<InvalidOperationException>(() => { group.Rollback(); });
+            Action again = () => group.Rollback();   // refused at once, not in its task
+            Assert.Throws<InvalidOperationException>(again);
             group.Dispose();
             return r;
         });
