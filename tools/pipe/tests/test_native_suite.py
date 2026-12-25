@@ -11,6 +11,7 @@ from tests.made_up import KILN, MadeUp
 COMPILER = '''#!/bin/bash
 [[ $1 == -dumpversion ]] && { echo @VERSION@; exit; }
 [[ $1 == -print-prog-name=* ]] && { echo "${1#*=}"; exit; }
+[[ " $* " == *" -E "* ]] && { printf '%s\\n' '#include <...> search starts here:' ' @HOME@/usr' 'End of search list.' >&2; exit; }
 now() { flock @HOME@/count.lock bash -c 'n=$(($(cat "$0" 2>/dev/null || echo 0) + $1)); echo $n >"$0"; [ $1 = -1 ] || echo $n >>"$0.all"' @HOME@/count "$1"; }
 for a; do
   case $last in -o) out=$a ;; -MF) dep=$a ;; esac

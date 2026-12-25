@@ -20,11 +20,11 @@ LINE = re.compile(r'\s*#\s*(include_next|include|if __has_include_next|if __has_
 class Compiler:
     """stack: "x" is also looked for beside the files that include the one it stands in, the nearest first."""
 
-    def __init__(self, builtin):
-        self.builtin = builtin    # a folder of its own, that no option names
+    def __init__(self, *builtin):
+        self.builtin = builtin    # folders of its own, that no option names
 
     def compile(self, args, stack):
-        search = [d for d, _ in cc.folders(args)] + [self.builtin]
+        search = [d for d, _ in cc.folders(args)] + [*self.builtin]
         forced = [args[i + 1] for i, a in enumerate(args) if a == "-include"] + [a[3:] for a in args if a.startswith("/FI")]
         read, out, once = [], [], set()
 
@@ -462,11 +462,135 @@ class Odd(Folder):
         said = {"cc1plus": f"{self.home}/bin/cc1plus"}
         unit = lambda: cc.Cache(self.home, cc.Files(f"{self.home}/tmp/parts")).unit(cc.gnu_calls(f"{self.home}/bin/g++", ["-c", "a.cpp"], "/tmp")[0][0])
         os.makedirs(f"{self.home}/tmp/parts")
-        with mock.patch.object(cc, "run", lambda cmd, tmp: (0, said.get(cmd[1].rpartition("=")[2], "").encode() + b"\n", b"", 0.0)):
+        looks = b"#include <...> search starts here:\n /x\nEnd of search list.\n"
+        with mock.patch.object(cc, "run", lambda cmd, *_, **__: (0, said.get(cmd[1].rpartition("=")[2], "").encode() + b"\n", looks, 0.0)):
             first = unit()
             self.assertEqual(first, unit())
             self.write(f"{self.home}/bin/cc1plus", "another\n")
             self.assertNotEqual(first, unit())
+
+
+class OutsideTheImage(Folder):
+    """g++ and clang++ of a machine: nobody promises that their own folders stay as they are, and another machine has other packages."""
+
+    def setUp(self):
+        super().setUp()
+        self.usr = [f"{self.home}/usr/{d}" for d in ("c++", "local/include", "include")]
+        for d in self.usr:
+            os.makedirs(d)
+        self.compiler = Compiler(*self.usr)
+        self.says = lambda: "ignoring nonexistent directory \"/x\"\n#include \"...\" search starts here:\n#include <...> search starts here:\n" + \
+            "".join(f" {d}\n" for d in self.compiler.builtin) + "End of search list.\nCOMPILER_PATH=/x\n"
+        self.program = f"{self.home}/bin/g++"
+        self.write(self.program, "g++")
+        os.chmod(self.program, 0o755)
+        del os.environ["CC_FIXED"]
+        self.write("a.cpp", '#include <big.h>\n#include "own.h"\n')
+        self.write("own.h", "own\n")
+        self.write(f"{self.usr[2]}/big.h", "#include <low.h>\n#if __has_include(<maybe.h>)\nmaybe\n#endif\n")
+        self.write(f"{self.usr[2]}/low.h", "low\n")
+
+    def run_it(self, cmd, *_, **more):
+        if "-E" in cmd:
+            self.assertEqual("C", more["LC_ALL"])   # in the words that are looked for
+            return 0, b"", self.says().encode(), 0.0
+        if "-o" not in cmd:
+            return 0, b"", b"", 0.0
+        said, self.ran = self.ran, self.ran + 1
+        data, read = self.compiler.compile(cmd, self.stack)
+        for option, text in (("-o", data), ("-MF", ("x: " + " ".join(read) + "\n").encode())):
+            with open(cmd[cmd.index(option) + 1], "wb") as f:
+                f.write(text)
+        return 0, b"", b"", 0.0
+
+    def both(self, args, stack=False):
+        self.stack, self.ran, self.n = stack, 0, self.n + 1
+        truth, tmp = self.compiler.compile(args, stack)[0], f"{self.home}/tmp/{self.n}"
+        (call,), _, why = cc.gnu_calls(self.program, [*args, "-o", f"{self.home}/out.o"], self.home)
+        self.assertEqual(("", ""), (why, call.why))
+        with contextlib.redirect_stdout(io.TextIOWrapper(io.BytesIO())), contextlib.redirect_stderr(io.TextIOWrapper(io.BytesIO())):
+            self.assertEqual(0, cc.compile_one(call, cc.Cache(f"{self.home}/cache", cc.Files(tmp)), tmp, 0.0))
+        with open(f"{self.home}/out.o", "rb") as f:
+            return f.read(), truth, not self.ran
+
+    def test_a_package_that_brings_a_header(self):
+        for new in (f"{self.usr[1]}/low.h", f"{self.usr[0]}/big.h", f"{self.usr[1]}/maybe.h", f"{self.usr[2]}/maybe.h", f"{self.usr[0]}/own.h"):
+            with self.subTest(new[len(self.home):]):
+                args = ["-c", "a.cpp"]
+                if new.endswith("own.h"):   # found beside the source: not in the way
+                    self.both(args, False)
+                    self.write(new, "new\n")
+                    self.taken(args, stack=False)
+                else:
+                    self.shadowed(args, new, False)
+
+    def test_another_machine_looks_in_other_folders(self):
+        """clang++ takes the headers of the newest g++ there is: an older one's may be there all the same, unchanged."""
+        self.taken(["-c", "a.cpp"], False, False)
+        self.taken(["-c", "a.cpp"], True, False)
+        newer = f"{self.home}/usr/c++16"
+        self.write(f"{newer}/big.h", "of the newer one\n")
+        self.compiler = Compiler(newer, *self.usr)
+        self.taken(["-c", "a.cpp"], False, False)
+        self.compiler = Compiler(*self.usr)
+        self.taken(["-c", "a.cpp"], True, False)
+
+    def test_a_file_with_options_of_the_machine(self):
+        for words in ("Configuration file: {}", "Reading specs from {}"):
+            with self.subTest(words):
+                said, file = self.says, f"{self.home}/etc/{words[:4]}.cfg"
+                self.write(file, "-O1\n")
+                self.says = lambda: words.format(file) + "\n" + said()
+                self.taken(["-c", "a.cpp"], False, False)
+                self.taken(["-c", "a.cpp"], True, False)
+                self.write(file, "-O2\n")
+                self.taken(["-c", "a.cpp"], False, False)
+                self.says = said
+
+    def test_a_compiler_that_does_not_say_where_it_looks(self):
+        self.says = lambda: "g++: error\n"
+        for _ in range(2):
+            self.taken(["-c", "a.cpp"], False, False)
+            self.assertIn("does not say where it looks for headers", self.why())
+
+    def test_many(self):
+        """Headers at random in the sources and in the machine's own folders, then packages that bring, change and take away some of them."""
+        dice, names, changed = random.Random(7), [f"h{n}.h" for n in range(8)], 0
+        os.makedirs("inc")
+        places = ["", "inc/", *(f"{d}/" for d in self.usr)]
+
+        def text(n):
+            low = [dice.choice(('"{}"', "<{}>")).format(x) for x in dice.sample(names[n + 1:], min(len(names) - n - 1, 2))]
+            return "".join(f"#if __has_include({x})\n#include {x}\n#else\nno {x[1:-1]}\n#endif\n" for x in low) + f"{dice.random()}\n"
+        self.write("a.cpp", "#include <h0.h>\n#include <h1.h>\n")
+        for n, name in enumerate(names):
+            self.write(f"{self.usr[2]}/{name}", text(n))
+        args, before, taken = ["-Iinc", "-c", "a.cpp"], b"", 0
+        for k in range(400):
+            n = dice.randrange(len(names))
+            p = dice.choice(places) + names[n]
+            if n < 2 and p.startswith(self.usr[2]):
+                pass
+            elif os.path.exists(p) and dice.random() < 0.6:
+                os.unlink(p)
+            else:
+                self.write(p, text(n))
+            got, truth, was = self.both(args)
+            self.assertEqual(truth, got, f"plant {k}, {p}: {'taken' if was else 'compiled'}")
+            changed, taken, before = changed + (truth != before), taken + was, truth
+        self.assertGreater(changed, 80)
+        self.assertGreater(taken, 40)
+
+    def test_what_it_is_asked(self):
+        asked = []
+        with mock.patch.object(cc, "run", lambda cmd, *_, **__: asked.append(cmd) or (0, b"", self.says().encode(), 0.0)):
+            for compiler, args in (("g++", ["-m32", "-Wall", "-c", "a.c"]), ("gcc", ["-nostdinc", "-c", "a.c"]), ("clang++", ["-target", "x", "-stdlib=libc++", "-c", "a.cpp"])):
+                files = cc.Files(f"{self.home}/tmp/asked")
+                (call,), _, _ = cc.gnu_calls(compiler, args, "/tmp")
+                self.assertEqual((self.usr, []), files.own(call, self.program))
+                self.assertEqual((self.usr, []), files.own(call, self.program))   # asked once
+        self.assertEqual([["g++", "-m32", "-v", "-E", "-x", "c++", "/dev/null"], ["gcc", "-nostdinc", "-v", "-E", "-x", "c", "/dev/null"],
+                          ["clang++", "-target", "x", "-stdlib=libc++", "-v", "-E", "-x", "c++", "/dev/null"]], asked)
 
 
 class ManyFiles(Folder):
@@ -474,7 +598,7 @@ class ManyFiles(Folder):
     TREES, PLANTS = 40, 80
 
     def tree(self, dice):
-        ours, sdk = ["", "m1", "m2", "m2/deep", "inc", "inc/sub", "inc2"], [f"{self.sdk}/xwin/um", f"{self.sdk}/xwin/shared", self.compiler.builtin]
+        ours, sdk = ["", "m1", "m2", "m2/deep", "inc", "inc/sub", "inc2"], [f"{self.sdk}/xwin/um", f"{self.sdk}/xwin/shared", *self.compiler.builtin]
         names = [f"h{n}.h" for n in range(9)]
         files = {}
         for n, name in enumerate(names):   # a header includes only later ones, so none includes itself, except by include_next

@@ -24,7 +24,8 @@ with their SHA-256. A result counts only while
   - no file has appeared that the compiler could find instead. Every name that an #include or __has_include gives, and every name under which
     a file of the SDK was found, counts in every folder where the compiler may look for it: beside every file that was read (Microsoft's
     way) and in all folders that the options name, also behind the one where it was found. That is more than the compiler looks at: a new
-    file of such a name may compile a unit for nothing, never the other way round;
+    file of such a name may compile a unit for nothing, never the other way round. The folders where g++ and clang++ look by themselves count
+    too (Files.own): outside the build image packages come and go, and another machine that takes this object has others;
   - what __has_include found is still there.
 Not kept, but compiled each time: what asks for the time of day (__DATE__), what includes a file by the value of a macro (unless an option
 gives it: -DCONFIG="x.h") or in a way that is not understood here (odd), calls with options that read or write more files than these lists
@@ -33,7 +34,7 @@ environment (ENV_PASS), and a file that changed or came while it was compiled. A
 bytes and what is noted about it are checked before they are used. Trouble with the cache itself (a full disk, a damaged file) never stops a
 compile: it is done without the cache, and CC_LOG says why.
 
-What is trusted: that nothing changes below CC_FIXED, and in the compiler's own folders outside it, as long as the cache's name stays."""
+What is trusted: that nothing changes below CC_FIXED as long as the cache's name stays, and that clang-cl lies there."""
 import fcntl
 import hashlib
 import json
@@ -65,6 +66,10 @@ PASS_GNU = re.compile(rf"@|-(?:E$|S$|M|B|F|{MORE})")
 PASS_CL = re.compile(rf"@|[-/](?:Y[cu]|F[pAaRrx]|P$|EP?$|ifc|sourceDependencies|analyze|exportHeader|headerUnit|reference|scanDependencies|"
                      rf"showIncludes)|(?:[-/]clang:)?-(?:{MORE})|[-/]clang:-(?:E$|S$|M|B)")
 BY_ITSELF = ("stdc-predef.h",)  # what gcc includes without being told
+# options that change where g++ and clang++ look by themselves, and how they say where that is and which files with options they read
+WHERE = re.compile(r"-(?:m(?:32|64|x32)$|-?target|stdlib|nostd)")
+LOOKS = re.compile(rb"(?ms)^#include <\.\.\.> search starts here:\n(.*?)^End of search list")
+TOLD_BY = re.compile(rb"(?m)^(?:Reading specs from|Configuration file:) (.+)$")
 SOURCES = (".cpp", ".cc", ".cxx", ".c")
 # the folders that are searched, in this order: iquote (only for "x"), I, then the systems' own
 SEARCH = re.compile(r"(?:[-/]clang:-|[-/])(I|imsvc|external:I|isystem|iquote|idirafter)(.*)", re.S)
@@ -86,11 +91,11 @@ EMBED = re.compile(rb"(?m)^\s*#\s*embed\b|\b__has_embed\b")
 class Call:
     """One compile of one source: cmd runs it, obj and dep are the files it writes. search: [(folder, only for "x")]. stack: whether "x" is
     also looked for beside the files that include the one it stands in, as Microsoft's compiler does. why: the reason not to look into
-    the cache. unit: the arguments that its key is made of."""
+    the cache. unit: the arguments that its key is made of. own: the folders where the compiler looks by itself, None: it must be asked."""
 
-    def __init__(self, cmd, source, obj, dep, search, stack=False, why="", unit=None):
+    def __init__(self, cmd, source, obj, dep, search, stack=False, why="", unit=None, own=()):
         self.cmd, self.source, self.obj, self.dep, self.search, self.stack, self.why = cmd, source, obj, dep, search, stack, why
-        self.unit = unit or cmd
+        self.unit, self.own = unit or cmd, own
         self.why = self.why or next((f"{n} is set" for n in ENV_PASS if os.environ.get(n)), "") or \
             next((f"option {a}" for a in cmd[1:] if a != source and (PASS.match(a) or CLOCK.search(os.fsencode(a)))), "")
 
@@ -168,7 +173,7 @@ def gnu_calls(compiler, args, tmp):
         unit = [compiler, *flags, *(["-MT", listed["-MT"]] if listed else []), "-c", s]
         dep = listed.get("-MF") or f"{tmp}/{n}.d"
         calls.append(Call([*unit, "-o", obj, "-MD", "-MF", dep], s, obj, dep, search,
-                          "clang" in os.path.basename(compiler), unit=unit))  # clang++ for Windows looks like Microsoft's compiler
+                          "clang" in os.path.basename(compiler), unit=unit, own=None))  # clang++ for Windows looks like Microsoft's compiler
     if only:
         return calls, None, ""
     return calls, [compiler, *flags, *(calls[x].obj if isinstance(x, int) else x for x in link), *(["-o", out] if out else [])], ""
@@ -254,6 +259,23 @@ class Files:
             parts = sorted(set(parts))
             self.remember(self.memo_of(f"parts of {real}"), mark, parts)
         return [(p, (self.look(p) or {}).get("sha")) for p in parts]
+
+    def own(self, call, real):
+        """([the folders where this compiler looks for headers by itself], [(file with options that it reads by itself, SHA-256)]), as it says.
+        clang++ takes the headers of the newest g++ on the machine, so the compiler alone does not say which ones."""
+        told = [x for a, b in zip(call.cmd[1:], [*call.cmd[2:], ""]) if WHERE.match(a) for x in ((a, b) if a == "-target" else (a,))]
+        ask = [call.cmd[0], *told, "-v", "-E", "-x", "c" if call.source.endswith(".c") and "++" not in os.path.basename(call.cmd[0]) else "c++", os.devnull]
+        s = os.stat(real)
+        memo, mark = self.memo_of(json.dumps(ask)), [self.me, real, s.st_dev, s.st_ino, s.st_size, s.st_mtime_ns, s.st_ctime_ns]
+        had = self.remembered(memo, mark)
+        if had is None:
+            rc, _, said, _ = run(ask, self.tmp, LC_ALL="C")
+            looks = LOOKS.search(said)
+            if rc or not looks:
+                raise ValueError(f"{call.cmd[0]} does not say where it looks for headers")
+            had = [[os.fsdecode(d.strip()) for d in looks[1].splitlines()], sorted({os.fsdecode(f.strip()) for f in TOLD_BY.findall(said)})]
+            self.remember(memo, mark, had)
+        return had[0], [(f, (self.look(f) or {}).get("sha")) for f in had[1]]
 
     def listing(self, folder):
         if folder not in self.lists:
@@ -402,8 +424,8 @@ def guards(call, listed, files, given):
     open_ = lambda folders: tuple(dict.fromkeys(d for d in folders if not files.is_fixed(f"{d}/")))
     # Microsoft's compiler looks for "x" beside the file that asks, then beside the one that includes that one, and so on. Which way led to a
     # file cannot be told from the list, so each file that was read counts
-    everywhere = open_([*(os.path.dirname(p) for p in ours if call.stack), *search])
-    angled = open_(d for d, only in call.search if not only)
+    everywhere = open_([*(os.path.dirname(p) for p in ours if call.stack), *search, *call.own])
+    angled = open_([*(d for d, only in call.search if not only), *call.own])
     there, present, explained, todo = set(), set(), set(), {}
 
     def found(p, ask):
@@ -484,7 +506,10 @@ class Cache:
         # object then: a link with one name may lead to another folder in every run
         here = os.environ.get("PWD", "")
         here = here if here.startswith("/") and os.path.isdir(here) and os.path.samefile(here, ".") else os.getcwd()
-        what = [FORMAT, self.files.me, self.files.compiler(real), call.cmd[0], call.unit, here, {n: os.environ.get(n) for n in ENV}, self.files.fixed]
+        settings = []
+        if call.own is None:
+            call.own, settings = self.files.own(call, real)
+        what = [FORMAT, self.files.me, self.files.compiler(real), call.cmd[0], call.unit, call.own, settings, here, {n: os.environ.get(n) for n in ENV}, self.files.fixed]
         key = hashlib.sha256(json.dumps(what, sort_keys=True).encode("utf-8", "surrogateescape")).hexdigest()
         return f"{self.root}/{key[:2]}/{key[2:]}"
 
@@ -662,11 +687,11 @@ def environment():
     return env
 
 
-def run(cmd, tmp, catch=True):
-    """(exit, stdout, stderr, CPU seconds)"""
+def run(cmd, tmp, catch=True, **more):
+    """(exit, stdout, stderr, CPU seconds). more: values for its environment"""
     with Turn(tmp):
         before = os.times()
-        r = subprocess.run(cmd, env=environment(), stdin=subprocess.DEVNULL if catch else None, stdout=subprocess.PIPE if catch else None, stderr=subprocess.PIPE if catch else None)
+        r = subprocess.run(cmd, env={**environment(), **more}, stdin=subprocess.DEVNULL if catch else None, stdout=subprocess.PIPE if catch else None, stderr=subprocess.PIPE if catch else None)
         after = os.times()
     return r.returncode, r.stdout or b"", r.stderr or b"", after.children_user + after.children_system - before.children_user - before.children_system
 
