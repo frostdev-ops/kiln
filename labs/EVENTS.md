@@ -21,7 +21,11 @@ runs and keeps it with the result. A file and not a network message, because it 
 - The runner removes the file before each start, so the agent only appends.
 
 Without `lab-agent` the runner makes the events marked "log" out of the lines that Kiln and the game write themselves. They then
-have no `step`, and `settle` cannot be used. When both are there, the agent's count and the log's copy is dropped.
+have no `step`, and `settle` cannot be used. When both are there, the agent's count and the log's copy is dropped. Only `fault` is
+taken from both: the agent sees the exceptions of C# mods, Kiln's log has the faults in native code, which the agent never sees.
+
+A lab mod can tell events of its own through the agent: `Mods.Send("lab-agent", "event", "{\"event\": \"done\", \"count\": 3}")` is the
+event `<the mod's id>.done`.
 
 ## The events
 
@@ -30,37 +34,37 @@ have no `step`, and `settle` cannot be used. When both are there, the agent's co
 | `server.started` | `pid` | runner | the server's process exists |
 | `world.running` | | agent, log | the game runs its world: server steps are being made |
 | `channel.open` | `channel`, `version` | agent, log | the control channel answers lab scripts |
-| `mods.done` | `loaded`, `failed`, `skipped` | agent, log | every mod is loaded, or was refused |
-| `registry.done` | | agent | the definitions of all mods are applied to the running world |
-| `bot.spawned` | `bot`, `entity` | agent, runner | the bot's player stands in the world |
-| `bot.intro_over` | `bot` | agent | the first-time spawn scene of a new character (17.7 s) is over: it can use items and fight |
+| `mods.done` | `loaded`, `failed`, `skipped`, `failed_mods` | agent, log | every mod is loaded, or was refused. `failed_mods`: a list of `"id: why"`, from the agent only |
+| `registry.done` | `generation` | agent | the definitions of all mods are applied to the running world; again after every later time |
+| `bot.spawned` | `bot`, `entity`, `name` | agent, runner | the bot's player stands in the world |
+| `bot.intro_over` | `bot`, `seconds`, `scene` | agent | the first-time spawn scene of a new character (17.7 s) is over: it can use items and fight. `scene` is false for a character that was in this world before: it has none |
 | `bot.died` | `bot`, `by` | agent | the bot's health reached zero |
 | `bot.left` | `bot`, `reason` | agent, runner | the bot is gone from the world |
-| `swing.done` | `bot`, `weapon`, `blow` | agent | one blow of a bot is over, whether it hit or not |
-| `hit.done` | `by`, `target`, `damage`, `health` | agent | the game's server took a hit: once for each blow and target. `health` is the target's, afterwards |
-| `block.done` | `bot`, `by`, `damage` | agent | the bot blocked a blow |
+| `swing.done` | `bot`, `weapon`, `blow`, `started`, `hits`, `distance`, `sequence`, `trigger`, `error` | agent | one blow of a bot is over, whether it hit or not. A blow that never began ends too, with `started` false and `error`, and so do those after it; `swings()` does not count them. An arrow may still fly: with a bow wait for `hit.done` |
+| `hit.done` | `by`, `target`, `damage`, `health`, `impact` | agent | the game's server took a hit: once for each blow and target. `health` is the target's, afterwards, or null when it is gone. Heals, terrain and buildings are left out |
+| `block.done` | `bot`, `by`, `damage`, `stamina` | agent | the bot blocked a blow. `damage` is what still went through, `stamina` what the guard cost |
 | `world.saved` | `revision` | agent, log | the world file was written |
 | `mark` | `name` | agent, runner | a scenario's own mark (`do = "mark"`) |
 | `fault` | `mod`, `text` | agent, log | Kiln caught a fault. The runner counts them for every scenario |
 | `server.ended` | `code` | runner | the server's process is gone |
 
-`hit.done` must not depend on Kiln's own hit events: it is there to notice when those are lost. The agent reads it from what the
-game changed (the target's health and its last hit), and says so in its own documentation.
+`hit.done` does not depend on Kiln's own hit events: it is there to notice when those are lost. The agent reads it from the game's
+own records of the step.
 
 ## Questions the runner asks
 
 Over the control channel `labbot:control` v1, the way `tools/labbot/labbot.py` does it: one JSON object with `op` and `seq`, one
-answer with the same `seq`, `ok` and, when not ok, `error`. Everything `labbot-test` answers today stays as it is. New with
-`lab-agent`:
+answer with the same `seq`, `ok` and, when not ok, `error`. Everything `labbot-test` answers today stays as it is, and `lab-agent` answers all of it too: a scenario names one of the two, never both. New
+with `lab-agent`:
 
 | `op` | Fields | Answer |
 |---|---|---|
-| `clock` | | `step`, `utc`: now |
+| `clock` | | `step`, `utc`: now; `last`: the number of the agent's last event |
 | `settle` | `steps` | `step`, after that many further server steps |
 | `mark` | `name` | `step`; it also writes the event `mark` |
-| `swing` | `id`, `target` or `at`, `times` | `started`: how many blows were begun. Each ends with `swing.done` |
-| `block` | `id`, `on` | the guard is up, or down |
-| `arm` | `id`, `item` | `slot`: the item is given, equipped and in the bot's hand |
+| `swing` | `id`, `target`, `times`; also `kind` (`light`, `heavy`, `special`), `weapon` (`RangedWeapon`: the bow in the ranged slot) | at once: `started`, how many blows it will do. Each ends with `swing.done`. Not ok when none can begin |
+| `block` | `id`, `on`; also `target`: the guard is kept towards it | the guard is up, or down. Not ok when it is not up after 3 s |
+| `arm` | `id`, `item`; also `count` | `slot`, `class`: the item is given, equipped and in the bot's hand; arrows and spells go into their slot, 50 when no count is given |
 | `health` | `entity` | `health`, `max` |
 | `chest` | `entity` | `slots`, as `inventory` gives them |
 | `save` | | `revision`, once the world file is written |
