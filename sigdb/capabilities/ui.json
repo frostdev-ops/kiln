@@ -392,11 +392,11 @@
       "writes": [
         {
           "what": "kiln.ui's crafting-menu extension point (tabs, subcategories): content.recipe_menu's hook",
-          "at": "native/core/abi/services/kiln_ui.h:1788"
+          "at": "native/core/abi/services/kiln_ui.h:1800"
         }
       ],
       "evidence": [
-        "native/core/abi/services/kiln_ui.h:1788"
+        "native/core/abi/services/kiln_ui.h:1800"
       ],
       "confidence": "guess",
       "note": "kiln.ui's crafting-menu extension point (tabs, subcategories): content.recipe_menu's hook"
@@ -417,9 +417,9 @@
         ]
       },
       "evidence": [
-        "native/services/ui/ui.cpp:1052",
-        "native/services/ui/ui.cpp:1168-1170",
-        "native/services/ui/owner_retire.cpp:35-40",
+        "native/services/ui/ui.cpp:1054",
+        "native/services/ui/ui.cpp:1170-1172",
+        "native/services/ui/owner_retire.cpp:36-41",
         "native/services/ui/hud_panels.h:31-38",
         "native/core/src/api.cpp:441-444",
         "managed/services/Kiln.Ui/UiHudNativePanels.cs:74-82"
@@ -442,8 +442,8 @@
       },
       "evidence": [
         "native/services/ui/ui.cpp:788-795",
-        "native/services/ui/ui.cpp:1164",
-        "managed/Kiln.Host/GameplayBuildDemand.cs:49-55"
+        "native/services/ui/ui.cpp:1166",
+        "managed/Kiln.Host/GameplayBuildDemand.cs:63-69"
       ],
       "confidence": "checked",
       "note": "Kiln.Host tells kiln.ui before the game's entry point that an installed mod uses character overlays, so the overlay is linked into the model G-buffer shaders. It only sets a flag."
@@ -805,10 +805,10 @@
       },
       "evidence": [
         "native/core/abi/services/kiln_ui_hudpanels.h:51-65",
-        "native/services/ui/ui.cpp:1169-1171",
+        "native/services/ui/ui.cpp:1171-1173",
         "native/services/ui/hud_panels.h:62-69",
         "managed/services/Kiln.Ui/UiHudNativePanels.cs:176-188",
-        "native/services/ui/game.cpp:960-966"
+        "native/services/ui/game.cpp:965-971"
       ],
       "confidence": "checked",
       "note": "Native mods register their own panels and read Kiln's current frame geometry and visibility. Play-only visibility can use the cached screen snapshot when ui.screens is available. The panel service installs no game hooks and draws nothing."
@@ -829,11 +829,11 @@
       "writes": [
         {
           "what": "input captured for Kiln's UI (the game's input held while a Kiln window has focus)",
-          "at": "native/core/abi/services/kiln_ui_input.h:88"
+          "at": "native/core/abi/services/kiln_ui_input.h:113"
         }
       ],
       "evidence": [
-        "native/core/abi/services/kiln_ui_input.h:88"
+        "native/core/abi/services/kiln_ui_input.h:113"
       ],
       "confidence": "guess",
       "note": "input captured for Kiln's UI (the game's input held while a Kiln window has focus)"
@@ -1009,7 +1009,7 @@
         ]
       },
       "evidence": [
-        "native/core/abi/services/kiln_ui.h:1741"
+        "native/core/abi/services/kiln_ui.h:1753"
       ],
       "confidence": "guess",
       "note": "kiln.ui's UI tick after the game's UI frame (a callback point, no game writes of its own)"
@@ -1100,14 +1100,14 @@
         {
           "symbol": "render/client.CameraWritten",
           "mode": "observe",
-          "at": "native/services/ui/render.cpp:432"
+          "at": "native/services/ui/render.cpp:436"
         }
       ],
       "api": [
         "Render.WorldToScreen"
       ],
       "evidence": [
-        "native/services/ui/render.cpp:419-434"
+        "native/services/ui/render.cpp:423-438"
       ],
       "confidence": "checked",
       "note": "the game's camera read at render/client.CameraWritten for world-space drawing; the log line says read only"
@@ -1562,7 +1562,7 @@
         {
           "symbol": "ui/CraftingMenu",
           "mode": "steer",
-          "at": "native/services/ui/game.cpp:888"
+          "at": "native/services/ui/game.cpp:890"
         }
       ],
       "writes": [
@@ -1571,12 +1571,12 @@
           "via": [
             "ui/CraftingMenu"
           ],
-          "at": "native/services/ui/game.cpp:888"
+          "at": "native/services/ui/game.cpp:890"
         }
       ],
       "evidence": [
-        "native/services/ui/game.cpp:850",
-        "native/services/ui/game.cpp:888"
+        "native/services/ui/game.cpp:852",
+        "native/services/ui/game.cpp:890"
       ],
       "confidence": "guess",
       "note": "the crafting menu hooked (Kiln's crafting extensions); the handler was not read"
@@ -2133,7 +2133,7 @@
         "Ui.Language"
       ],
       "evidence": [
-        "native/services/ui/game.cpp:790"
+        "native/services/ui/game.cpp:792"
       ],
       "confidence": "checked",
       "note": "the UI's current language read from the loca pool"
@@ -2149,7 +2149,7 @@
         {
           "symbol": "ui/MainMenuEntry",
           "mode": "steer",
-          "at": "native/services/ui/game.cpp:836"
+          "at": "native/services/ui/game.cpp:838"
         }
       ],
       "writes": [
@@ -2160,15 +2160,15 @@
             "ui/MainMenuSettingsA",
             "ui/MainMenuSettingsB"
           ],
-          "at": "native/services/ui/game.cpp:836"
+          "at": "native/services/ui/game.cpp:838"
         }
       ],
       "api": [
         "PageTools"
       ],
       "evidence": [
-        "native/services/ui/game.cpp:791-792",
-        "native/services/ui/game.cpp:836"
+        "native/services/ui/game.cpp:793-794",
+        "native/services/ui/game.cpp:838"
       ],
       "confidence": "guess",
       "note": "Kiln's entry inserted into the game's main menu (the hook on MainMenuEntry steers the menu build)"
@@ -2296,7 +2296,7 @@
       "evidence": [
         "native/services/ui/native_images.cpp:354-366",
         "native/services/ui/character_preview.cpp:1386-1394",
-        "native/services/ui/game.cpp:816"
+        "native/services/ui/game.cpp:818"
       ],
       "confidence": "guess",
       "note": "kiln.ui.native_image v1 (kiln#184, Kiln-internal): keyed RGBA8 tiles kiln.map's layers supply, uploaded into the game's own GPU images at a pace the game's upload heap takes, handed out as the game's UI image ids, recycled only once the GPU frame clock is past their last use; a fault in a game call turns it off for the session and kiln-ui lowers this row. Not run in a game yet (the lab check and bisdat's roads test cover it)"
@@ -2356,7 +2356,7 @@
       "evidence": [
         "native/services/ui/overlay_store.cpp:264-288",
         "native/services/ui/character_preview.cpp:1387-1406",
-        "native/services/ui/game.cpp:817"
+        "native/services/ui/game.cpp:819"
       ],
       "confidence": "checked",
       "note": "the whole-character overlay's GPU side: a fault in a game call turns it off for the session with one log line. Seen on a Windows client over players, villagers and creatures: body, armour, hair and a held weapon"
@@ -2681,7 +2681,7 @@
       ],
       "evidence": [
         "managed/services/Kiln.Ui/UiCapabilities.cs:255",
-        "native/services/ui/render.cpp:368"
+        "native/services/ui/render.cpp:372"
       ],
       "confidence": "checked",
       "note": "images over four-cornered areas in Kiln's overlay (kiln.render v6 image_quad), WorldDraw.Image's planes in the world; the camera is render.camera's row"
@@ -3277,7 +3277,7 @@
         {
           "symbol": "dinput/PadStateRead",
           "mode": "steer",
-          "at": "native/services/ui/dinput_pad.cpp:127"
+          "at": "native/services/ui/dinput_pad.cpp:130"
         }
       ],
       "writes": [
@@ -3286,13 +3286,13 @@
           "via": [
             "dinput/PadStateRead"
           ],
-          "at": "native/services/ui/dinput_pad.cpp:179"
+          "at": "native/services/ui/dinput_pad.cpp:182"
         }
       ],
       "evidence": [
-        "native/services/ui/dinput_pad.cpp:101-104",
-        "native/services/ui/dinput_pad.cpp:127",
-        "native/services/ui/dinput_pad.cpp:179"
+        "native/services/ui/dinput_pad.cpp:104-107",
+        "native/services/ui/dinput_pad.cpp:130",
+        "native/services/ui/dinput_pad.cpp:182"
       ],
       "confidence": "checked",
       "note": "A wired DualSense (054C:0CE6) as the game reads it through DirectInput, handed to the code behind the XInput hooks: Kiln's screens, the Keys page, Pad: bindings, KeyInput and PadInput. Host tests and tests against fake pads; seen in the game on client 27410447."

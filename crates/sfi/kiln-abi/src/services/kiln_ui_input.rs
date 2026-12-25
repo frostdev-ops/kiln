@@ -3,6 +3,7 @@
 #![allow(non_camel_case_types, non_snake_case, non_upper_case_globals, unused_imports)]
 use crate::*;
 pub type KilnUiOwnedFn = Option<unsafe extern "C" fn(*const KilnUiOwnedInput, *mut core::ffi::c_void) -> u32>;
+pub type KilnUiShareEndFn = Option<unsafe extern "C" fn(KilnHandle, u32, *mut core::ffi::c_void)>;
 pub const KILN_UI_INPUT_SERVICE: &[u8] = b"kiln.ui.input\0";
 pub const KILN_UI_INPUT_VERSION: u32 = 1;
 pub const KILN_UI_OWNED_END: i32 = 4;
@@ -32,6 +33,21 @@ pub const KILN_UI_PAD_SLOT_READY: i32 = 1;
 pub const KILN_UI_PAD_SLOT_UNSUPPORTED: i32 = 3;
 pub const KILN_UI_RUMBLE_FADE: i32 = 1;
 pub const KILN_UI_RUMBLE_STATE_V1_SIZE: u32 = 32;
+pub const KILN_UI_SHARE_END_DEATH: i32 = 4;
+pub const KILN_UI_SHARE_END_ESCAPE: i32 = 5;
+pub const KILN_UI_SHARE_END_FOCUS: i32 = 1;
+pub const KILN_UI_SHARE_END_MENU_HELD: i32 = 6;
+pub const KILN_UI_SHARE_END_SCREEN: i32 = 3;
+pub const KILN_UI_SHARE_END_WORLD: i32 = 2;
+pub const KILN_UI_SHARE_LEFT_STICK: i32 = 1;
+pub const KILN_UI_SHARE_LEFT_TRIGGER: i32 = 4;
+pub const KILN_UI_SHARE_MOUSE: i32 = 64;
+pub const KILN_UI_SHARE_MOUSE_LOOK: i32 = 16;
+pub const KILN_UI_SHARE_MOVEMENT: i32 = 128;
+pub const KILN_UI_SHARE_PAD: i32 = 32;
+pub const KILN_UI_SHARE_RIGHT_STICK: i32 = 2;
+pub const KILN_UI_SHARE_RIGHT_TRIGGER: i32 = 8;
+pub const KILN_UI_SHARE_SUSPENDED: i32 = 1;
 pub const KILN_UI_TOUCH_GAP: i32 = 2;
 pub const KILN_UI_TOUCH_RESET: i32 = 1;
 
@@ -151,6 +167,47 @@ pub struct KilnUiTouchSample {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnUiShare {
+    pub size: u32,
+    pub what: u32,
+    pub left_x: f32,
+    pub left_y: f32,
+    pub right_x: f32,
+    pub right_y: f32,
+    pub left_trigger: f32,
+    pub right_trigger: f32,
+    pub mouse_look: f32,
+    pub move_x: f32,
+    pub move_y: f32,
+    pub reserved: u32,
+    pub why: KilnStr,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnUiShareInfo {
+    pub size: u32,
+    pub what: u32,
+    pub deciding: u32,
+    pub flags: u32,
+    pub handle: KilnHandle,
+    pub owner: KilnOwner,
+    pub left_x: f32,
+    pub left_y: f32,
+    pub right_x: f32,
+    pub right_y: f32,
+    pub left_trigger: f32,
+    pub right_trigger: f32,
+    pub mouse_look: f32,
+    pub move_x: f32,
+    pub move_y: f32,
+    pub reserved: u32,
+    pub age_ms: u64,
+    pub why: [core::ffi::c_char; 64],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnUiInputApi {
     pub header: KilnServiceHeader,
     pub subscribe_owned: Option<unsafe extern "C" fn(KilnOwner, u32, KilnUiOwnedFn, *mut core::ffi::c_void, *mut KilnHandle) -> KilnResult>,
@@ -166,4 +223,9 @@ pub struct KilnUiInputApi {
     pub game_rumble: Option<unsafe extern "C" fn(*mut f32) -> u32>,
     pub touch_status: Option<unsafe extern "C" fn(u32, *mut KilnUiTouchStatus) -> KilnResult>,
     pub touch_read: Option<unsafe extern "C" fn(u64, *mut KilnUiTouchSample, u32, u32, *mut u32) -> KilnResult>,
+    pub share_take: Option<unsafe extern "C" fn(KilnOwner, *const KilnUiShare, KilnUiShareEndFn, *mut core::ffi::c_void, *mut KilnHandle) -> KilnResult>,
+    pub share_set: Option<unsafe extern "C" fn(KilnHandle, *const KilnUiShare) -> KilnResult>,
+    pub share_end: Option<unsafe extern "C" fn(KilnHandle) -> KilnResult>,
+    pub share_list: Option<unsafe extern "C" fn(*mut KilnUiShareInfo, u32, u32, *mut u32) -> KilnResult>,
+    pub share_movement: Option<unsafe extern "C" fn(*mut f32) -> KilnResult>,
 }

@@ -2423,15 +2423,17 @@
             "held_in_game": 80,
             "hold": 40,
             "last": 8,
+            "movement": 88,
             "play": 56,
             "play_held": 72,
             "play_step": 64,
             "repeat": 24,
             "subscribe": 16,
             "subscribe2": 48,
+            "tap_or_hold": 96,
             "unsubscribe": 32
           },
-          "size": 88
+          "size": 104
         },
         "KilnGameInputHold": {
           "align": 4,
@@ -2442,6 +2444,18 @@
             "size": 0
           },
           "size": 16
+        },
+        "KilnGameInputMovement": {
+          "align": 4,
+          "fields": {
+            "flags": 4,
+            "game_x": 16,
+            "game_y": 20,
+            "player_x": 8,
+            "player_y": 12,
+            "size": 0
+          },
+          "size": 24
         },
         "KilnGameInputResult": {
           "align": 8,
@@ -2493,9 +2507,21 @@
             "stick_y": 28
           },
           "size": 32
+        },
+        "KilnGameInputTapHold": {
+          "align": 4,
+          "fields": {
+            "hold": 12,
+            "hold_ms": 16,
+            "size": 0,
+            "source": 4,
+            "tap": 8,
+            "tap_gap_ms": 20
+          },
+          "size": 24
         }
       },
-      "sha256": "f0384d5bd012136e7fb8cf8cd08213c814216c1f75d99677b07f41b64146df08"
+      "sha256": "0968241ae3db73dd96bd38454d6401c6f99369c4ec9548efb180e69c614ec1f0"
     },
     "native/core/abi/services/kiln_client_skill_input.h": {
       "function_macros": [],
@@ -15158,12 +15184,17 @@
             "rumble_stop": 56,
             "rumble_stop_owner": 64,
             "set_game_rumble": 80,
+            "share_end": 128,
+            "share_list": 136,
+            "share_movement": 144,
+            "share_set": 120,
+            "share_take": 112,
             "subscribe_owned": 8,
             "touch_read": 104,
             "touch_status": 96,
             "unsubscribe": 16
           },
-          "size": 112
+          "size": 152
         },
         "KilnUiOwnedInput": {
           "align": 4,
@@ -15245,6 +15276,49 @@
           },
           "size": 40
         },
+        "KilnUiShare": {
+          "align": 8,
+          "fields": {
+            "left_trigger": 24,
+            "left_x": 8,
+            "left_y": 12,
+            "mouse_look": 32,
+            "move_x": 36,
+            "move_y": 40,
+            "reserved": 44,
+            "right_trigger": 28,
+            "right_x": 16,
+            "right_y": 20,
+            "size": 0,
+            "what": 4,
+            "why": 48
+          },
+          "size": 64
+        },
+        "KilnUiShareInfo": {
+          "align": 8,
+          "fields": {
+            "age_ms": 72,
+            "deciding": 8,
+            "flags": 12,
+            "handle": 16,
+            "left_trigger": 48,
+            "left_x": 32,
+            "left_y": 36,
+            "mouse_look": 56,
+            "move_x": 60,
+            "move_y": 64,
+            "owner": 24,
+            "reserved": 68,
+            "right_trigger": 52,
+            "right_x": 40,
+            "right_y": 44,
+            "size": 0,
+            "what": 4,
+            "why": 80
+          },
+          "size": 144
+        },
         "KilnUiTouchContact": {
           "align": 4,
           "fields": {
@@ -15287,7 +15361,7 @@
           "size": 32
         }
       },
-      "sha256": "9f97c8e8acb5ba06467f93698315ff6aaa1f4f6452acb046b5a7e5396bb623bb"
+      "sha256": "b0d86e9d4e55cb752b14218f9299e2cc017857a970a9cbac30121634fa15601b"
     },
     "native/core/abi/services/kiln_ui_inventory.h": {
       "function_macros": [],
@@ -17860,7 +17934,7 @@
   },
   "outputs": {
     "src/bindings.rs": "682e38bb88a5d917262c9b618438cd7e31355ee2e06566dfb7723cc5372842c6",
-    "src/layout.rs": "d16c6299a563f1392dea3f30d63af34437e96ca0421dc97b610f0a7adb8fd264",
+    "src/layout.rs": "7f8be436627fe643c663d253301355597cc734bc932165f877cf0d0086845eed",
     "src/services/kiln_abilities.rs": "309c3821951700adea5884396ee67b1c26a872c5b5ffdd8809332eeafb608cf0",
     "src/services/kiln_action_speed.rs": "2b261f2e1e6bbd8d349b0ace411311e76668a58609c7bab924c4af5db833cdaf",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -17882,7 +17956,7 @@
     "src/services/kiln_client.rs": "76d3a26b8c1dce6a03621ce0d2f10392113fda59a2ac83a5d837939641e73b13",
     "src/services/kiln_client_build_cursor.rs": "38f5415afe8e705a1984f2b3a528af6f26f53122e9ec976a0c97fc10c3621729",
     "src/services/kiln_client_crosshair.rs": "09a1563a385122b9a6c5952bc016876c03c4c72a31fe41ef76ccff8702a27dda",
-    "src/services/kiln_client_game_input.rs": "0cd860aa5fa5caa65d882a4af342517c0d45a0f5b5f261929d8be12505cea908",
+    "src/services/kiln_client_game_input.rs": "64dbfcf39ef41919a93fcee459554f4fc59b61a62e98900638d0140115208e91",
     "src/services/kiln_client_skill_input.rs": "125cc4cba2d3500ec8968e9f439eed401ebafd3f65615b89d5b2a4e95c7e96f5",
     "src/services/kiln_combat.rs": "fe68b9dafe5a709298232709e7ba1c0124122ba44c71605ae516c1f36e51d2b2",
     "src/services/kiln_combat_cast.rs": "1fcffda66893fb440ba53e05c9836e98d5647219e090beb91d3493a152ec50f9",
@@ -17990,7 +18064,7 @@
     "src/services/kiln_ui_gamehud.rs": "f2a9f235ac69f8b6c0c66f3fa61f3cbe8c01006c555f9c8c6aafa6382db140e1",
     "src/services/kiln_ui_hudline.rs": "82ab146a46dd38c98c390f34cb33156c8a57b03042b0b217248c24ddcab7c44a",
     "src/services/kiln_ui_hudpanels.rs": "3757d21eece36440ee2cbc653f1fca0ff349d156e340fc5ab77204eb2813b98c",
-    "src/services/kiln_ui_input.rs": "df89d8f3729d95746d9c239dbd7d808be736465c57681e98672cb81cd76e1dbb",
+    "src/services/kiln_ui_input.rs": "84c60e9adb8fbf6be144cf62f6f4f5d753f9ca5cd4db20bb2028032b8f7ea237",
     "src/services/kiln_ui_inventory.rs": "0d926c07d14e7a23eb2fd6a29ee444804087d41d9290db17d3bdd4ad192e0d49",
     "src/services/kiln_ui_item_detail.rs": "196b73cac32c28c4a4971df8916aa8d81e90bfe515769965ade4cc7d18c13d18",
     "src/services/kiln_ui_playerbars.rs": "871fa3b5697acdb81da7c8c1509a7e9ff31ad02843cd1bab65c451dc1bdf077c",

@@ -11132,7 +11132,7 @@
     },
     "localPlayer": {
       "id": 35,
-      "version": "1.0.0",
+      "version": "1.1.0",
       "since": "0.1.0",
       "history": [
         {
@@ -11145,6 +11145,9 @@
         {
           "version": "1.0.0",
           "freeze": true
+        },
+        {
+          "version": "1.1.0"
         }
       ],
       "fields": {
@@ -11385,7 +11388,8 @@
                 "interact",
                 "sneak",
                 "sprint",
-                "special"
+                "special",
+                "glide"
               ]
             },
             "samples": {
