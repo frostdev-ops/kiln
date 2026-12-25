@@ -327,6 +327,18 @@ public sealed partial class CopiesLabMod
         if (!both.Clean || !one.Clean) { Say("SKIP", $"{name}: the two were never both free for a whole try"); return; }
         Check(both.Refused is null && both.Median <= 0.05, $"{name}: two villagers asked for it hold the same pose: {F(both.Median)} m apart ({both.Refused})");
         Check(one.Refused is null && one.Median > 0.1 && one.Median > both.Median * 3, $"{name}: one asked for it and one left idle do not: {F(one.Median)} m apart ({one.Refused})");
+        // two bodies also agree while they play a sequence the graph has no state for, so agreeing alone shows no clip
+        await Differ(v, w, name, a, _anims.GetValueOrDefault("staffcast"), "a sequence the villagers' graph has no state for");
+        await Differ(v, w, name, a, wrong, "a state with another clip");
+    }
+
+    private async Task Differ(EntityId v, EntityId w, string name, Anim a, Anim? other, string what)
+    {
+        if (other is null) { Check(false, $"{name}: no sequence to hold against it ({what})"); return; }
+        var pair = await Pair(v, w, a, Plant("wrongclip") ? a : other);
+        Info($"{name} on one and {what} on the other: {F(pair.Median)} m apart (worst {F(pair.Worst)}); {pair.Detail}");
+        if (!pair.Clean) Say("SKIP", $"{name} against {what}: the two were never both free for a whole try");
+        else Check(pair.Refused is null && pair.Median > 0.1, $"{name}: the body shows it, not {what}: {F(pair.Median)} m between the two ({pair.Refused})");
     }
 
     private void JudgeAsked(string name, Anim a, Played p)
@@ -426,14 +438,13 @@ public sealed partial class CopiesLabMod
             var name = names[i];
             if (!_anims.TryGetValue(name, out var a)) { Check(false, $"{name}: no sequence"); continue; }
             JudgeAsked(name, a, await Play(v, a));
-            await SideBySide(v, w, name, a, _anims.GetValueOrDefault(names[(i + 2) % names.Length]));
+            await SideBySide(v, w, name, a, _anims.GetValueOrDefault(name is "kneel" or "stride" ? "highguard" : "kneel"));
         }
         if (_anims.TryGetValue("staffcast", out var no))
         {
             var both = await Pair(v, w, no, no);
             var one = await Pair(v, w, no, null);
-            Check(!(both.Median <= 0.05 && one.Median > 0.1),
-                $"control: staffcast, which the villagers' graph has no state for, does not pass both ways: both asked {F(both.Median)} m apart, one asked {F(one.Median)} m ({one.Refused})");
+            Info($"staffcast, which the villagers' graph has no state for: both asked {F(both.Median)} m apart, one asked and one idle {F(one.Median)} m ({one.Refused})");
         }
         else Check(false, "staffcast: no sequence");
 

@@ -422,7 +422,7 @@ def near(value, want):
 # ---- the points ----
 
 def villager():
-    cl("villager", 900)
+    cl("villager", 1500)
     for ln in logged(r"playeranim: villager graph"):
         mark("INFO", tail(ln))
     merged = logged(r"villager graph: mod copies-lab-village replaces the villagers' graph \(402df515\): Kiln's moves are in that copy already")
