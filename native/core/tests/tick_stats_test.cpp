@@ -464,13 +464,14 @@ int main(int argc, char** argv) {
     // ---- kiln.internal.tickstats.host v2: native hold stack, last_slow across server steps, and TSan concurrency ----
     {
         using namespace kiln::tick::hold;
-        check(KILN_TICKSTATS_HOST_VERSION == 3u && sizeof(KilnTickStatsHostApi) == 64 &&
+        check(KILN_TICKSTATS_HOST_VERSION == 4u && sizeof(KilnTickStatsHostApi) == 72 &&
                   offsetof(KilnTickStatsHostApi, note_slow) == 8 && offsetof(KilnTickStatsHostApi, enter_hold) == 16 &&
                   offsetof(KilnTickStatsHostApi, leave_hold) == 24 &&
                   offsetof(KilnTickStatsHostApi, current_hold) == 32 &&
                   offsetof(KilnTickStatsHostApi, last_slow) == 40 &&
-                  offsetof(KilnTickStatsHostApi, prediction_state) == 48 && offsetof(KilnTickStatsHostApi, note_gc) == 56,
-              "tickstats.host v3 layout: v1/v2 offsets unchanged, the new ones appended");
+                  offsetof(KilnTickStatsHostApi, prediction_state) == 48 && offsetof(KilnTickStatsHostApi, note_gc) == 56 &&
+                  offsetof(KilnTickStatsHostApi, slow_within) == 64,
+              "tickstats.host v4 layout: v1/v2/v3 offsets unchanged, the new one appended");
 
         check_eq(format_sub_hold_label("service:kiln-content.dll"), "kiln service kiln-content.dll",
                  "hold label strips service: prefix");

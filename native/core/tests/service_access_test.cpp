@@ -609,11 +609,11 @@ void tickstats_views() {
     const KilnStr host{KILN_TICKSTATS_HOST_SERVICE, std::strlen(KILN_TICKSTATS_HOST_SERVICE)};
     check(std::string_view(KILN_TICKSTATS_HOST_SERVICE) == "kiln.internal.tickstats.host" && internal_name(sv(host)),
           "the host's tick-stats note has a Kiln-internal name");
-    check(KILN_TICKSTATS_HOST_VERSION == 3u && sizeof(KilnTickStatsHostApi) == 64,
-          "kiln.internal.tickstats.host is append-only v3 (64 bytes)");
+    check(KILN_TICKSTATS_HOST_VERSION == 4u && sizeof(KilnTickStatsHostApi) == 72,
+          "kiln.internal.tickstats.host is append-only v4 (72 bytes)");
     check(api_service_managed_host(host, 1) == &tick::host_own &&
               api_service_managed_host(host, KILN_TICKSTATS_HOST_VERSION) == &tick::host_own,
-          "the managed host's view resolves kiln.internal.tickstats.host v1 to v3");
+          "the managed host's view resolves kiln.internal.tickstats.host v1 to v4");
     check(api_service_managed_host(host, KILN_TICKSTATS_HOST_VERSION + 1) == nullptr, "...not for a later version");
     check(api_service_services(host, 1) == &tick::host_own &&
               api_service_services(host, KILN_TICKSTATS_HOST_VERSION) == &tick::host_own &&
