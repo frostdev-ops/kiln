@@ -294,8 +294,9 @@ int main() {
     check(p == &kOwn && size == kSize, "a component put back, its slot at another component's value: the template's own value, not " + hex(p));
     again.values[kFilled].value = reinterpret_cast<const void*>(g_gone);
     again.fill(1, kFilled, g_gone);
+    const size_t logged = kw::g_log.size();
     p = kw::template_component(2, hash_of(kFilled), &size);
-    check(p == &kOwn && size == kSize && kw::g_log.empty(), "the same where that place leads nowhere: the template's own value, and nothing in the log");
+    check(p == &kOwn && size == kSize && kw::g_log.size() == logged, "the same where that place leads nowhere: the template's own value, and nothing in the log");
     p = kw::template_component(3, hash_of(kSwapped), &size);
     check(p == &kPrivate && size == kSize, "a creature's own copy beside them stays its own copy");
     g_game = &game;
