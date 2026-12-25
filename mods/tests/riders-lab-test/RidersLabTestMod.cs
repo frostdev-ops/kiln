@@ -1130,9 +1130,9 @@ public sealed class RidersLabTestMod : Mod
         Check(o.Result.State == HitState.Applied && o.Stopped, $"guard up, Blockable true: {o}");
         o = await Blow(_bot, _attacker, null);
         Check(o.Result.State == HitState.Dropped && o.Stopped, $"guard up, Blockable unset: {o}");
-        o = await Blow(_bot, _attacker, new DamageOptions { Blockable = flip });
+        o = await Blow(_bot, _attacker, new DamageOptions { Blockable = flip || Plant("front") });
         Check(o.Result.State == HitState.Applied && o.Landed, $"guard up, Blockable false: {o}");
-        o = await Blow(_bot, _attacker, new DamageOptions { Blockable = true, BlockFrom = flip ? front : behind });
+        o = await Blow(_bot, _attacker, new DamageOptions { Blockable = true, BlockFrom = flip || Plant("front") ? front : behind });
         Check(o.Result.State == HitState.Applied && o.Landed, $"guard up, Blockable true from behind: {o}");
 
         // two in one step, from the front and from behind: each its own answer
@@ -1362,6 +1362,7 @@ public sealed class RidersLabTestMod : Mod
         if (Plant("keep")) await World.SetTransformScale(_bot, Scale3.Uniform(1.3f));
         await Steps(25);
         Say("INFO", $"size {F(Size(_bot))}");
+        if (Plant("keep")) await World.SetTransformScale(_bot, Scale3.Uniform(1));
     }
 
     private async Task<(RideSnapshot Ride, EntityId Mount)> Board(float size, bool groundBlows)
@@ -1421,7 +1422,7 @@ public sealed class RidersLabTestMod : Mod
         var after = Size(_bot);
         Check(status.Status == RideStatus.Ended && Math.Abs(after - own) < 0.01f,
             $"mount size {F(size)}, {(way == "die" ? "the mount died" : "got off")}: ride {status.Status} ({status.Reason}), rider size {F(after)}, before the ride {F(own)}");
-        if (way == "own") await World.SetTransformScale(_bot, Scale3.Uniform(1));
+        if (way == "own" || Plant("keep")) await World.SetTransformScale(_bot, Scale3.Uniform(1));
         Clear();
     }
 
