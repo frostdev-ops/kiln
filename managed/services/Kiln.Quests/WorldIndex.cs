@@ -30,15 +30,52 @@ internal sealed class AssetResources : IGameResources
 }
 
 /// <summary>The end of this service's background reads of the game's data. A stopping server's game closes that data next, so
-/// a reading thread is given an end (<see cref="EndsWith"/>), asks before each read (<see cref="ThrowIfEnded"/>), and the
-/// stop waits for the one read in flight. A thread that was given none (a lookup on the tick, a mod's call) is never cut.</summary>
+/// a reading thread is given an end (<see cref="UntilServerStop"/>, <see cref="EndsWith"/>), asks before each read
+/// (<see cref="ThrowIfEnded"/>), and the stop waits for the reads in flight. A thread that was given none (a lookup on the
+/// tick, a mod's call) is never cut.</summary>
 internal static class GameReads
 {
     [ThreadStatic] private static CancellationToken _end;
+    private static readonly object Lock = new();
+    private static CancellationTokenSource _reads = new();   // ends every read running now; a new one after each stop
+    private static EventSubscription? _atStop;
 
-    /// <summary>How long a stop waits for the read in flight before it leaves the thread behind: within the time Kiln holds
-    /// the server's stop signal for the mods (mods.stop_timeout_ms, 5 s).</summary>
+    /// <summary>How long a stop waits for the reads in flight, for all of them together, before it leaves their threads
+    /// behind: within the time Kiln holds the server's stop signal for the mods (mods.stop_timeout_ms, 5 s).</summary>
     public static readonly TimeSpan StopWait = TimeSpan.FromSeconds(2);
+
+    /// <summary>The end of a read that starts now: the server's next stop. Take it before the look at the server's phase: a
+    /// stop in between has ended it.</summary>
+    public static CancellationToken UntilServerStop()
+    {
+        lock (Lock)
+        {
+            // as Kiln's: it outlives the mod that asked first; again only when a test's reset dropped it. Monitor: what the
+            // mods and Kiln.Saves write at the stop never waits for a read
+            if (_atStop is not { Active: true })
+                _atStop = QuestsInternals.RunAs(null, () => Events.On<ServerStoppingEvent>(static _ => ServerStops(), EventPriority.Monitor));
+            return _reads.Token;
+        }
+    }
+
+    // All end first and are waited for then: the categories read the index's places, and would keep an answer without them for
+    // the next world when only the index had ended.
+    private static void ServerStops()
+    {
+        CancellationTokenSource reads;
+        lock (Lock) (reads, _reads) = (_reads, new CancellationTokenSource());
+        reads.Cancel();
+        var until = Environment.TickCount64 + (long)StopWait.TotalMilliseconds;
+        WorldIndex.Stopped(until);
+        KnowledgeCategoryIndex.Stopped(until);
+    }
+
+    /// <summary>The stop's wait for a reading thread, until <paramref name="until"/> (Environment.TickCount64).</summary>
+    public static void WaitFor(Thread reader, long until, string what)
+    {
+        if (!reader.Join((int)Math.Max(0, until - Environment.TickCount64)))
+            QuestsInternals.Info($"{what}: a read of the game's data did not end within {StopWait.TotalSeconds:0} s of the server's stop");
+    }
 
     public static void EndsWith(CancellationToken end) => _end = end;
     public static bool Ended => _end.IsCancellationRequested;
@@ -49,13 +86,6 @@ internal static class GameReads
     {
         _end.WaitHandle.WaitOne(milliseconds);
         ThrowIfEnded();
-    }
-
-    /// <summary>Runs <paramref name="stop"/> at the server's stop, after every mod's handler. Subscribed once (again only when
-    /// a test's reset dropped it), as Kiln's: it outlives the mod that asked for the data first.</summary>
-    public static void AtServerStop(ref EventSubscription? held, Action<ServerStoppingEvent> stop)
-    {
-        if (held is not { Active: true }) held = QuestsInternals.RunAs(null, () => Events.On(stop, EventPriority.Lowest));
     }
 }
 
@@ -76,8 +106,7 @@ internal static class WorldIndex
     private static volatile SceneInfo? _scene;
     private static volatile IWorldData? _data;
     private static volatile IReadOnlyList<QueryRecord>? _queries;
-    private static CancellationTokenSource _build = new();   // ends the build running now; a new one for each
-    private static EventSubscription? _atStop;
+    private static CancellationToken _end;   // of the build running now
 
     /// <summary>Tests: the route a test gives (null: chosen at the build's start, Choose).</summary>
     internal static IWorldData? Data { get; set; }
@@ -186,10 +215,10 @@ internal static class WorldIndex
         if (_thread is not null) return;
         lock (Lock)
         {
-            if (_thread is not null || Lifecycle.Phase == ServerPhase.Stopping) return;
-            GameReads.AtServerStop(ref _atStop, static _ => Stop());
-            _build = new CancellationTokenSource();
-            var end = _build.Token;
+            if (_thread is not null) return;
+            var end = GameReads.UntilServerStop();
+            if (Lifecycle.Phase == ServerPhase.Stopping) return;
+            _end = end;
             if (_placesState != WorldIndexState.Ready) _placesState = WorldIndexState.Building;
             _bossesState = WorldIndexState.Building;
             _thread = new Thread(() => Run(end)) { IsBackground = true, Name = "kiln world progress index", Priority = ThreadPriority.BelowNormal };
@@ -197,17 +226,19 @@ internal static class WorldIndex
         }
     }
 
-    /// <summary>The server stops and the game closes its data next: a build still reading it ends between two reads, and the one
-    /// read in flight is waited for here. Places already listed stay; the next <see cref="EnsureStarted"/> builds the rest.</summary>
-    private static void Stop()
+    /// <summary>The server stopped and the build was told to end (<see cref="GameReads"/>): waits for its read in flight. What is
+    /// not listed is as if never asked, and the next <see cref="EnsureStarted"/> builds it; places already listed stay. Only
+    /// this sets the states back: a thread left behind may end after a later build began.</summary>
+    internal static void Stopped(long until)
     {
         lock (Lock)
         {
             if (_thread is not { } thread || _bossesState != WorldIndexState.Building) return;
-            _build.Cancel();
-            if (!thread.Join(GameReads.StopWait))
-                QuestsInternals.Info($"world progress: a read of the game's data did not end within {GameReads.StopWait.TotalSeconds:0} s of the server's stop");
-            if (_bossesState != WorldIndexState.Ready) _thread = null;
+            GameReads.WaitFor(thread, until, "world progress");
+            if (_bossesState != WorldIndexState.Building) return;   // it had read them all, or failed before the stop
+            if (_placesState != WorldIndexState.Ready) _placesState = WorldIndexState.NotStarted;
+            _bossesState = WorldIndexState.NotStarted;
+            _thread = null;
         }
     }
 
@@ -216,7 +247,7 @@ internal static class WorldIndex
     public static bool Wait(bool bosses, TimeSpan timeout)
     {
         EnsureStarted();
-        var end = _build.Token;
+        var end = _end;
         var until = Until(DateTime.UtcNow, timeout);
         while (DateTime.UtcNow < until)
         {
@@ -252,13 +283,14 @@ internal static class WorldIndex
             var sw = Stopwatch.StartNew();
             GameReads.ThrowIfEnded();
             var queries = data.Queries();
-            _queries = queries;
             GameReads.ThrowIfEnded();
+            _queries = queries;
             var scene = data.Scene() ?? throw new InvalidDataException("no world scene (keen::SceneEntityChunkResource) in the game's data");
             _scene = scene;
             var global = Chunk(scene.Global, all: false, want: null).Placements;
             Prefetch(global.Select(p => p.Template));
             var catalog = WorldCatalogBuilder.Places(queries, global, TemplateOf, ScopeOf, SkillPointsOf, new ProblemSink());
+            GameReads.ThrowIfEnded();   // the last read may have failed for the stop
             _places = catalog;
             _placesSeconds = sw.Elapsed.TotalSeconds;
             _placesState = WorldIndexState.Ready;
@@ -276,13 +308,6 @@ internal static class WorldIndex
         }
         catch (Exception) when (end.IsCancellationRequested)
         {
-            // ended, not failed: what is not listed is as if never asked (a build left behind by the stop, whose read came back
-            // after a later one started, changes nothing of that one's)
-            if (end == _build.Token)
-            {
-                if (_placesState != WorldIndexState.Ready) _placesState = WorldIndexState.NotStarted;
-                if (_bossesState != WorldIndexState.Ready) _bossesState = WorldIndexState.NotStarted;
-            }
             QuestsInternals.Info("world progress: the server is stopping, so the index build ended early");
         }
         catch (Exception e)
@@ -315,6 +340,7 @@ internal static class WorldIndex
                 Problem($"chunk {part}: {e.Message}");
             }
         }
+        GameReads.ThrowIfEnded();   // the last chunk may be missing for the stop
         placements = [.. placements.OrderBy(p => p.Chunk)];   // whatever order the scan took: a root's first placement gives its position
         var bosses = WorldCatalogBuilder.Bosses(placements, placers, ScopeOf);
         _roots = WorldCatalogBuilder.WithPositions(catalog.Roots, placements);
@@ -355,10 +381,13 @@ internal static class WorldIndex
             GameReads.ThrowIfEnded();
             try
             {
-                return data.Template(g);
+                var t = data.Template(g);
+                if (t is null) GameReads.ThrowIfEnded();   // no answer while the server stops: not kept as "no such template"
+                return t;
             }
             catch (InvalidDataException e)
             {
+                GameReads.ThrowIfEnded();
                 Problem($"template {g}: {e.Message}");
                 return null;
             }
@@ -375,10 +404,13 @@ internal static class WorldIndex
         GameReads.ThrowIfEnded();
         try
         {
-            foreach (var (g, t) in data.Templates(missing)) Templates.TryAdd(g, t);
+            var read = data.Templates(missing);
+            GameReads.ThrowIfEnded();   // as TemplateOf: what a batch does not name may be missing for the stop
+            foreach (var (g, t) in read) Templates.TryAdd(g, t);
         }
         catch (InvalidDataException e)
         {
+            GameReads.ThrowIfEnded();
             Problem($"templates: {e.Message}");
         }
     }
@@ -461,6 +493,7 @@ internal static class WorldIndex
         }
         catch (Exception e) when (e is InvalidDataException or ArgumentException)
         {
+            GameReads.ThrowIfEnded();   // failed for the stop: the next world's lookups read it
             var failed = new ChestChunk([], $"chunk {part} of the world scene did not read: {e.Message}", Environment.TickCount64 + (long)ChunkRetry.TotalMilliseconds);
             ChestChunks.AddOrUpdate(part, failed, (_, was) => was.Error is null ? was : failed);
             throw;

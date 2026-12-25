@@ -202,9 +202,6 @@ internal static class KnowledgeCategoryIndex
     /// <summary>Tests: the sources to read (null: the game's, <see cref="KnowledgeCategorySources"/>).</summary>
     internal static IKnowledgeCategoryInputs? Inputs { get; set; }
 
-    private static CancellationTokenSource _reading = new();   // ends the read running now; a new one for each
-    private static EventSubscription? _atStop;
-
     /// <summary>How long the read waits for a world's knowledge objects before it gives up (a server's world can take minutes).</summary>
     internal static TimeSpan ObjectsWait = TimeSpan.FromMinutes(30);
 
@@ -231,30 +228,27 @@ internal static class KnowledgeCategoryIndex
         if (_thread is not null) return;
         lock (Lock)
         {
-            if (_thread is not null || Lifecycle.Phase == ServerPhase.Stopping) return;
-            GameReads.AtServerStop(ref _atStop, static _ => Stop());
-            _reading = new CancellationTokenSource();
-            var end = _reading.Token;
+            if (_thread is not null) return;
+            var end = GameReads.UntilServerStop();
+            if (Lifecycle.Phase == ServerPhase.Stopping) return;
             _report = Waiting("starting");
             _thread = new Thread(() => Run(end)) { IsBackground = true, Name = "kiln knowledge categories", Priority = ThreadPriority.BelowNormal };
             _thread.Start();
         }
     }
 
-    // The server stops and the game closes its data next: a read still under way ends between two reads, the one in flight is
-    // waited for, and those awaiting it are answered now with what there is (nothing). The next ask reads again.
-    private static void Stop()
+    /// <summary>The server stopped and the read was told to end (<see cref="GameReads"/>): waits for the one in flight, and
+    /// answers those awaiting it with what there is (nothing). The next ask reads again.</summary>
+    internal static void Stopped(long until)
     {
         lock (Lock)
         {
             if (_thread is not { } thread || _done.Task.IsCompleted) return;
-            _reading.Cancel();
-            if (!thread.Join(GameReads.StopWait))
-                QuestsInternals.Info($"knowledge categories: a read of the game's data did not end within {GameReads.StopWait.TotalSeconds:0} s of the server's stop");
+            GameReads.WaitFor(thread, until, "knowledge categories");
             if (_done.Task.IsCompleted) return;   // it had read them all
             var done = _done;
+            _thread = null;   // before the new _done: WhenDone reads them the other way round
             _done = new TaskCompletionSource<KnowledgeCategoryReport>(TaskCreationOptions.RunContinuationsAsynchronously);
-            _thread = null;
             _report = Waiting("not read: the server stopped first; the next ask reads them");
             ReportRow();
             done.TrySetResult(_report);
@@ -263,11 +257,12 @@ internal static class KnowledgeCategoryIndex
 
     public static async Task<KnowledgeCategoryReport> WhenDone(TimeSpan timeout)
     {
+        var done = _done;
         if (_thread is null) return _report;   // nothing reads (the server is stopping): there is nothing to wait for
         try
         {
             // WaitAsync disposes its timeout timer when the shared read wins (including an already completed read).
-            return await _done.Task.WaitAsync(timeout).ConfigureAwait(false);
+            return await done.Task.WaitAsync(timeout).ConfigureAwait(false);
         }
         catch (TimeoutException)
         {
@@ -342,6 +337,7 @@ internal static class KnowledgeCategoryIndex
             IReadOnlyList<(uint Id, KnowledgeObjectFlags Flags)>? world, player;
             while (!inputs.Objects(out world, out player, out var why))
             {
+                GameReads.ThrowIfEnded();   // "off" is kept for the process: never for a world that closes
                 if (why is not null)
                 {
                     Finish(new KnowledgeCategoryReport(KnowledgeCategoryState.Off, why, 0, 0, Empty, Empty, sources, sw.Elapsed.TotalSeconds));

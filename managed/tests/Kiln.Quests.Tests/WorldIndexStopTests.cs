@@ -8,14 +8,17 @@ using Xunit;
 
 namespace Kiln.QuestTests;
 
-/// <summary>A 4 x 4 scene and four templates; the read named <see cref="Hold"/> stands until <see cref="Go"/> is set.</summary>
-internal sealed class SlowWorld : IWorldData
+/// <summary>A 4 x 4 scene and four templates; the read named <see cref="Hold"/> stands until <see cref="Go"/> is
+/// released, and then fails when <see cref="HeldFails"/> (the game closed its data under it).</summary>
+internal class SlowWorld : IWorldData
 {
     private const int Width = 4, Global = Width * Width;
     private readonly Guid[] _templates = [Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid()];
 
     public volatile string Hold = "";
-    public readonly ManualResetEventSlim Reading = new(), Go = new();
+    public volatile bool HeldFails;
+    public readonly ManualResetEventSlim Reading = new();
+    public readonly SemaphoreSlim Go = new(0);
     public readonly ConcurrentQueue<string> Reads = new();
 
     private void Read(string what)
@@ -25,6 +28,7 @@ internal sealed class SlowWorld : IWorldData
         Hold = "";   // once: the next world's build reads through
         Reading.Set();
         Go.Wait(TimeSpan.FromMinutes(1));
+        if (HeldFails) throw new InvalidDataException("the game closed its data");
     }
 
     public string Route => "fake";
@@ -40,17 +44,29 @@ internal sealed class SlowWorld : IWorldData
     }
 }
 
+/// <summary>As <see cref="SlowWorld"/>, but no batch of templates reads: each is read by itself.</summary>
+internal sealed class SingleReads : SlowWorld, IWorldData
+{
+    Dictionary<Guid, TemplateData?> IWorldData.Templates(IReadOnlyCollection<Guid> guids) => throw new InvalidDataException("no batch");
+}
+
 /// <summary>Sources that are read at once, and a world whose knowledge objects are not there until <see cref="World"/>.</summary>
 internal sealed class NoWorldYet : IKnowledgeCategoryInputs
 {
-    public volatile bool World;
-    public readonly ManualResetEventSlim Asked = new();
+    public volatile bool World, NeedsPlaces;
+    public readonly ManualResetEventSlim Asked = new(), Comes = new(true);
     public int Reads;
 
     public void Read(KnowledgeCategoryBuilder build, List<KnowledgeCategorySource> sources, Action<string> step)
     {
         Interlocked.Increment(ref Reads);
+        // as the game's sources: the index's places are waited for, and without them the categories are Partial
         sources.Add(new KnowledgeCategorySource("fake", true, 0, ""));
+        if (!Comes.IsSet) Asked.Set();
+        Comes.Wait(TimeSpan.FromMinutes(1));   // reset by a test: a read that does not come back
+        if (!NeedsPlaces) return;
+        Asked.Set();
+        sources.Add(new KnowledgeCategorySource("places", WorldIndex.Wait(bosses: false, TimeSpan.FromMinutes(1)), 0, ""));
     }
 
     public bool Objects(out IReadOnlyList<(uint Id, KnowledgeObjectFlags Flags)>? world, out IReadOnlyList<(uint Id, KnowledgeObjectFlags Flags)>? player,
@@ -69,7 +85,7 @@ internal sealed class NoWorldYet : IKnowledgeCategoryInputs
 [Collection("Flame service")]   // WorldIndex, the categories' index and the server's phase are static
 public sealed class WorldIndexStopTests : IDisposable
 {
-    private readonly SlowWorld _world = new();
+    private SlowWorld _world = new();
     private readonly NoWorldYet _inputs = new();
     private readonly ServerPhase _phase = Lifecycle.Phase;
 
@@ -84,7 +100,8 @@ public sealed class WorldIndexStopTests : IDisposable
 
     public void Dispose()
     {
-        _world.Go.Set();
+        _world.Go.Release(8);
+        _inputs.Comes.Set();
         _inputs.World = true;   // a read still waiting for a world ends here, so the reset below can wait for it
         Phase(_phase);
         KnowledgeCategoryIndex.Inputs = null;
@@ -112,7 +129,7 @@ public sealed class WorldIndexStopTests : IDisposable
         {
             Thread.Sleep(300);
             ended = true;
-            _world.Go.Set();
+            _world.Go.Release();
         }) { IsBackground = true };
         release.Start();
         ServerStops();
@@ -206,5 +223,98 @@ public sealed class WorldIndexStopTests : IDisposable
         KnowledgeCategoryIndex.EnsureStarted();
         Assert.Equal(KnowledgeCategoryState.Ready, (await KnowledgeCategoryIndex.WhenDone(TimeSpan.FromSeconds(60))).State);
         Assert.Equal(2, _inputs.Reads);
+    }
+
+    // What the read in flight says while the game closes its data is no fact about the data: nothing of it is kept.
+    [Fact]
+    public void A_template_that_failed_for_the_stop_is_read_again_by_the_next_world()
+    {
+        WorldIndex.Data = _world = new SingleReads { Hold = "template 1", HeldFails = true };
+        WorldIndex.EnsureStarted();
+        Assert.True(_world.Reading.Wait(TimeSpan.FromSeconds(60)));
+        var problems = WorldIndex.Problems.Count;   // the batch that did not read, before the stop
+
+        StopDuring("template 1");
+
+        Assert.Equal(problems, WorldIndex.Problems.Count);
+        Phase(ServerPhase.Idle);
+        Assert.True(WorldIndex.Wait(bosses: true, TimeSpan.FromSeconds(60)), string.Join("; ", WorldIndex.Problems));
+        Assert.Equal(2, _world.Reads.Count(r => r == "template 1"));
+    }
+
+    [Fact]
+    public void A_last_chunk_that_failed_for_the_stop_leaves_no_half_list_and_no_failed_chunk()
+    {
+        _world.Hold = "chunk 0";   // the global chunk, the scan's last, is also the places' first: held only once the scan runs
+        WorldIndex.EnsureStarted();
+        Assert.True(_world.Reading.Wait(TimeSpan.FromSeconds(60)));
+        _world.Reading.Reset();
+        _world.HeldFails = false;
+        _world.Hold = "chunk 16";
+        _world.Go.Release();
+        Assert.True(_world.Reading.Wait(TimeSpan.FromSeconds(60)));
+        _world.HeldFails = true;
+
+        StopDuring("chunk 16");
+
+        NoReadFollows("chunk 16");
+        Assert.Equal(WorldIndexState.NotStarted, WorldIndex.BossesState);
+        Assert.Null(WorldIndex.Bosses);
+        Assert.DoesNotContain(WorldIndex.ChestChunks, c => c.Value.Error is not null);
+    }
+
+    // The two reads end together: the categories wait for the index's places, and an index that ended first would leave them
+    // Partial for every later world.
+    [Fact]
+    public async Task Categories_that_wait_for_the_places_at_the_stop_do_not_keep_an_answer_without_them()
+    {
+        _world.Hold = "queries";
+        WorldIndex.EnsureStarted();   // first: its stop comes first too
+        _inputs.NeedsPlaces = _inputs.World = true;
+        KnowledgeCategoryIndex.Inputs = _inputs;
+        KnowledgeCategoryIndex.EnsureStarted();
+        Assert.True(_inputs.Asked.Wait(TimeSpan.FromSeconds(60)));
+
+        StopDuring("queries");
+
+        Assert.Equal(KnowledgeCategoryState.Reading, KnowledgeCategoryIndex.Report.State);
+        Phase(ServerPhase.Idle);
+        KnowledgeCategoryIndex.EnsureStarted();
+        Assert.Equal(KnowledgeCategoryState.Ready, (await KnowledgeCategoryIndex.WhenDone(TimeSpan.FromSeconds(60))).State);
+    }
+
+    // Reads that do not come back: the stop leaves both behind after one StopWait (Kiln holds the stop signal for 5 s, the mods'
+    // own stop included), and what comes back later changes nothing of the next world's build.
+    [Fact]
+    public void A_read_left_behind_by_the_stop_changes_nothing_of_the_next_build()
+    {
+        var first = _world;
+        first.Hold = "chunk 2";
+        first.HeldFails = true;
+        WorldIndex.EnsureStarted();
+        Assert.True(first.Reading.Wait(TimeSpan.FromSeconds(60)));
+        _inputs.Comes.Reset();
+        KnowledgeCategoryIndex.Inputs = _inputs;
+        KnowledgeCategoryIndex.EnsureStarted();
+        Assert.True(_inputs.Asked.Wait(TimeSpan.FromSeconds(60)));
+
+        var took = System.Diagnostics.Stopwatch.StartNew();
+        ServerStops();
+        Assert.InRange(took.Elapsed, GameReads.StopWait - TimeSpan.FromMilliseconds(100), GameReads.StopWait + TimeSpan.FromSeconds(1.5));
+        Assert.Equal(WorldIndexState.NotStarted, WorldIndex.BossesState);
+
+        WorldIndex.Data = _world = new SlowWorld { Hold = "chunk 5" };
+        Phase(ServerPhase.Running);
+        WorldIndex.EnsureStarted();
+        Assert.True(_world.Reading.Wait(TimeSpan.FromSeconds(60)));
+        first.Go.Release();
+        _inputs.Comes.Set();
+        Thread.Sleep(200);
+        Assert.Equal(KnowledgeCategoryState.Reading, KnowledgeCategoryIndex.Report.State);
+        Assert.Equal(WorldIndexState.Building, WorldIndex.BossesState);
+        Assert.Empty(WorldIndex.Problems);
+        Assert.Equal("chunk 2", first.Reads.Last());
+        _world.Go.Release();
+        Assert.True(WorldIndex.Wait(bosses: true, TimeSpan.FromSeconds(60)), string.Join("; ", WorldIndex.Problems));
     }
 }
