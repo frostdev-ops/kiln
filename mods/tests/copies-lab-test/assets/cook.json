@@ -9,12 +9,14 @@
     "lidrig":   { "guid": "761314e1-a428-491f-b83b-ede23b905fd0", "type": "keen::ModelHierarchyResource" },
     "lid":      { "guid": "2015f6ea-ff4d-473c-ab67-0fa66f139fc3", "type": "keen::anim_graph::runtime_graph::AnimationGraphResource2_0" },
     "atk2":     { "guid": "dbeab5ee-96d7-4d8e-bf53-916d14bdfb9c", "type": "keen::JointAnimation" },
+    "vukahidle": { "guid": "d099cbe2-d3fc-4b3e-af5a-ebb1aa7e4324", "type": "keen::JointAnimation" },
     "heavy":    { "guid": "3875e634-1fab-4670-88f8-236ca91817ce", "type": "keen::JointAnimation" },
     "lidopen":  { "guid": "132409b6-b249-4244-820b-0427f6f4f8dc", "type": "keen::JointAnimation" }
   },
   "steps": [
     { "op": "graph", "name": "thrower", "skeleton": "@rig", "from": "@vukah",
-      "add": { "rock-throw": { "like": "SM_Alive/Attack_01", "clip": "@atk2", "blendIn": 0.15 } } },
+      "add": { "rock-throw": { "like": "SM_Alive/Attack_01", "clip": "@atk2", "blendIn": 0.15 },
+               "still": { "like": "SM_Alive/Attack_01", "clip": "@vukahidle", "blendIn": 0.15 } } },
     { "op": "graph", "name": "villagecopy", "skeleton": "@vrig", "from": "@villagers",
       "add": { "cheer": { "like": "Main/Emote_Wave", "clip": "@heavy" } } },
     { "op": "graph", "name": "lid", "skeleton": "@lidrig", "from": "@lid",

@@ -110,18 +110,41 @@ public sealed partial class CopiesLabMod
         return h;
     }
 
-    // ---- components taken off and put back (kiln.gameplay's own change, as Offers uses it) ----
+    // ---- components taken off and put back: a world program of the mod's own (kiln.programs.json "strip") ----
 
-    private static uint TypeHash(string component) => Fnv(System.Text.Encoding.ASCII.GetBytes("keen::ecs::" + component));
+    private sealed class Change(EntityId entity, string component, byte[]? data)
+    {
+        public readonly EntityId Entity = entity;
+        public readonly string Component = component;
+        public readonly byte[]? Data = data;
+        public volatile int Result;  // 0 waiting, 1 queued, 2 refused
+    }
+
+    private readonly System.Collections.Concurrent.ConcurrentQueue<Change> _changes = new();
+    private IDisposable? _strip;
+
+    // runs on a worker of the game once a step
+    private void Strip(EcsProgramContext context)
+    {
+        while (_changes.TryDequeue(out var c))
+        {
+            try { c.Result = (c.Data is null ? context.QueueRemove(c.Entity, c.Component) : context.QueueAdd(c.Entity, c.Component, c.Data)) ? 1 : 2; }
+            catch (Exception e)
+            {
+                Log.Info($"copies-lab: program: {c.Component} of {c.Entity}: {e.Message.ReplaceLineEndings(" ")}");
+                c.Result = 2;
+            }
+        }
+    }
 
     /// <summary>Takes the component off (<paramref name="data"/> null) or puts it on with these bytes.</summary>
-    private static bool Component(EntityId e, string component, byte[]? data)
+    private async Task<bool> Component(EntityId e, string component, byte[]? data)
     {
-        var type = typeof(Offers).Assembly.GetType("Kiln.NativeOfferWorld", true)!;
-        var world = Activator.CreateInstance(type, nonPublic: true)!;
-        _ = type.GetProperty("Available")!.GetValue(world);  // asks kiln.gameplay to listen
-        var rc = (int)type.GetMethod("Change")!.Invoke(world, [0UL, e.Value, TypeHash(component), data, data is not null])!;
-        return rc == 0;
+        var c = new Change(e, component, data);
+        _changes.Enqueue(c);
+        await Until(() => c.Result != 0, 100);
+        await Steps(3);  // applied at the end of a step
+        return c.Result == 1;
     }
 
     // kiln.world's template read (internal); null where the release has none
@@ -141,18 +164,18 @@ public sealed partial class CopiesLabMod
         if (before is null) { Check(false, "no Aggro in a Vukah's template"); return; }
         if (!has)
         {
-            Check(Component(e, "Aggro", before), "it has none of its own yet: putting it on is queued");
+            Check(await Component(e, "Aggro", before), "it has none of its own yet: putting it on is queued");
             await Steps(20);
             var on = TemplateBytes(e, "Aggro");
             Check(World.Has(e, "Aggro") && on is not null && on.AsSpan().SequenceEqual(before), $"with Aggro put on, its template's reads as before: {World.Has(e, "Aggro")} {Convert.ToHexString(on ?? [])}");
             own = World.ReadBytes(e, "Aggro");
         }
-        if (!Plant("keepaggro")) Check(Component(e, "Aggro", null), "Aggro's removal is queued");
+        if (!Plant("keepaggro")) Check(await Component(e, "Aggro", null), "Aggro's removal is queued");
         await Steps(20);
         Check(!World.Has(e, "Aggro"), $"Aggro is off it: {!World.Has(e, "Aggro")}");
         var without = TemplateBytes(e, "Aggro");
         Check(without is not null && without.AsSpan().SequenceEqual(before), $"its template's Aggro reads the same while it has none of its own: {Convert.ToHexString(without ?? [])}");
-        Check(Component(e, "Aggro", own is { Length: > 0 } ? own : before), "putting it back is queued");
+        Check(await Component(e, "Aggro", own is { Length: > 0 } ? own : before), "putting it back is queued");
         await Steps(20);
         var after = TemplateBytes(e, "Aggro");
         Check(World.Has(e, "Aggro") && after is not null && after.AsSpan().SequenceEqual(before), $"back on it, the template reads as before: {Convert.ToHexString(after ?? [])}");
@@ -165,9 +188,7 @@ public sealed partial class CopiesLabMod
         var home = Pos(_bot);
         var near = await Put(Vukah, home with { X = home.X + 5.5 });
         var far = await Put(Vukah, home with { Z = home.Z + 6.5 });
-        await Steps(2);
-        foreach (var e in new[] { near, far })
-            if (!Component(e, "Enemy01BehaviorState", null)) Info($"{e}: its brain could not be taken off");
+        foreach (var e in new[] { near, far }) Creatures.Of(e).AiEnabled = false;  // held where they were put
         await Steps(90);
         var handled = new Dictionary<EntityId, int> { [near] = 0, [far] = 0 };
         var options = new OfferOptions { RangeMeters = (byte)(Plant("range") ? 5 : 4) };

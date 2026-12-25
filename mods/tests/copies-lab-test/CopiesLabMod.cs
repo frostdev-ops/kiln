@@ -7,6 +7,7 @@
 //   nopoints   a barrel stands in for the copy whose body points are compared
 //   range      the prompts get a range of 5 (6.5 m is then taken)
 //   keepaggro  Aggro is not taken off (the "gone" check must fail)
+//   stillclip  the copy's idle-only state is played for rock-throw (the movement check must fail)
 using System.Globalization;
 using Kiln;
 
@@ -34,6 +35,8 @@ public sealed partial class CopiesLabMod : Mod
         if (Mods.Side != ModSide.Server) return;
         Directory.CreateDirectory(Context.DataDirectory);
         Looks();
+        try { _strip = EcsPrograms.Bind("strip", Strip); }
+        catch (Exception e) { Note($"no world program: {e.Message.ReplaceLineEndings(" ")}"); }
         try { BootAnims(null); }
         catch (Exception e) { Note($"{e.GetType().Name}: {e.Message.ReplaceLineEndings(" ")}"); }
         _ = Asked();
@@ -43,6 +46,7 @@ public sealed partial class CopiesLabMod : Mod
     public override void OnUnload()
     {
         _stop = true;
+        _strip?.Dispose();
         Clear();
         _cmd?.Dispose();
     }

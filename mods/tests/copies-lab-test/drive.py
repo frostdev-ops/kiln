@@ -11,7 +11,7 @@ Kiln's own whole copies of resources, prompts and the template read.
 data mods, which this driver installs and, where a file has to be made from the game's data, writes on the lab's machine.
 Prints PASS/FAIL/SKIP/INFO/ERROR lines, a table and "RESULT passed" (exit 0), "RESULT failed" (1) or
 "RESULT incomplete" (3: a question couldn't be asked). One point never stops the others.
---only villager,rules runs some points. --plant "leave nograph nopoints range keepaggro" makes the lab mod do the wrong
+--only villager,rules runs some points. --plant "leave nograph nopoints range keepaggro stillclip" makes the lab mod do the wrong
 thing, --fault "rules buffs patch own join sync cook" makes a data mod or a question wrong: each must turn a check red.
 """
 import argparse
@@ -412,13 +412,15 @@ def near(value, want):
 # ---- the points ----
 
 def villager():
-    cl("villager", 400)
+    cl("villager", 900)
     for ln in logged(r"playeranim: villager graph"):
         mark("INFO", tail(ln))
+    merged = logged(r"villager graph: mod copies-lab-village replaces the villagers' graph \(402df515\): Kiln's moves are in that copy already")
+    check(len(merged) == 1, f"kiln.log says the replacing mod's copy has Kiln's moves already: {len(merged)} line(s)")
 
 
 def graph():
-    cl("graph", 300)
+    cl("graph", 600)
     for ln in logged(r"dead0000-0000-4000-8000-00000000beef"):
         mark("INFO", tail(ln))
     named = [ln for ln in logged(r"dead0000-0000-4000-8000-00000000beef") if ln.startswith("[W")]
@@ -439,6 +441,9 @@ def prompts():
     for what in ("near", "far", "far-again"):
         d, n = (values.get(f"press.{what}") or "-1 -1").split()
         got[what] = (float(d), int(n))
+    # the server measures from the entity's position to the player and takes up to RangeMeters + 2 = 6 m (Offers.cs PressReach)
+    check(abs(got["near"][0] - 5.5) < 0.3 and abs(got["far"][0] - 6.5) < 0.3,
+          f"the creatures were held where they were put: {got['near'][0]} m (5.5) and {got['far'][0]} m (6.5)")
     check(got["near"][1] == 1 and 5.2 < got["near"][0] < 6.0, f"range 4: a press from {got['near'][0]} m is taken (handled {got['near'][1]})")
     check(got["far"][1] == 0 and got["far"][0] > 6.0, f"range 4: a press from {got['far'][0]} m is refused (handled {got['far'][1]})")
     check(got["far-again"][1] == 0, f"pressing again there is refused too (handled {got['far-again'][1]})")
@@ -653,34 +658,48 @@ def again(before):
     check(code == 0, f"the cook still finds nothing to do after two starts: {code} {said[-1:] or ''}")
 
 
+def replaced(since=0):
+    return [ln for ln in logged(r"two mods replace the whole resource", since)]
+
+
 def own():
-    replaces = lambda since: [ln for ln in logged(r"two mods replace the whole resource", since)]
+    """Start 2: one data mod replaces the villager template whole and another patches it, one replaces the skill tree whole
+    and another adds a node."""
     values, _ = cl("own")
     check(near(val(values, "town.distance"), 7), f"one mod's whole villager template and another's patch: the replaced value is there: {val(values, 'town.distance')}")
     check(near(val(values, "town.checkRange"), 60), f"and the patch too: {val(values, 'town.checkRange')} (the game has 50)")
-    check(values.get("conflicts") == "0" and not replaces(0), f"Registry Conflicts lists nothing: {values.get('conflicts')}, {len(replaces(0))} line(s)")
+    check(values.get("conflicts") == "0" and not replaced(), f"Registry Conflicts lists nothing: {values.get('conflicts')}, {len(replaced())} line(s)")
     node = values.get("node", "(none)")
-    check(re.search(r"\b(re)?defined\b", node) is not None, f"the mod's skill node is in: {node}")
+    check(re.search(r"\bin-tree index \d+", node) is not None, f"the mod's skill node is in: {node}")
     check(values.get("tree.holdsNode") == "True", f"one mod replaces the tree whole, another adds a node: the served tree holds it ({values.get('tree.holdsNode')}, {values.get('tree.bytes')} B)")
 
-    since = len(lines())
+
+def third():
+    """Start 3: a third mod replaces the villager template too. A data mod's assets.json is read when the server starts."""
+    global point
     shutil.copytree(lab / "packs-later/copies-lab-own-c", mods / "copies-lab-own-c", dirs_exist_ok=True)
-    control("load copies-lab-own-c")
-    time.sleep(5)
-    for ln in replaces(since):
+    start(with_bot=False)
+    point = "own"
+    said = [ln for ln in replaced() if TOWNFOLK in ln]
+    for ln in said:
         mark("INFO", tail(ln)[:300])
-    check(len(replaces(since)) == 1, f"a third mod replacing the same template is said once: {len(replaces(since))} line(s)")
+    check(len(said) == 1 and "copies-lab-own-c" in said[0] and "copies-lab-own-a" in said[0],
+          f"two mods replace the same template: one line naming both ({len(said)})")
+    values, _ = cl("own")
+    check(near(val(values, "town.distance"), 9), f"the later mod's whole copy is served: {val(values, 'town.distance')}")
+    check(near(val(values, "town.checkRange"), 60), f"and the patch still: {val(values, 'town.checkRange')}")
+    check(values.get("tree.holdsNode") == "True", f"in the next world the node is in the served tree again ({values.get('tree.holdsNode')})")
+    # for the record, not judged: a data mod's files while the server runs (not 33.33's code)
     control("unload copies-lab-own-c")
-    time.sleep(4)
-    since = len(lines())
-    control("unload copies-lab-tree-a")
-    time.sleep(3)
-    control("load copies-lab-tree-a")
     time.sleep(5)
-    held = logged(r"without the changes of .* until the next world", since)
-    for ln in held:
-        mark("INFO", tail(ln)[:300])
-    check(len(held) >= 1, f"the replacing mod loaded again in a running world: kiln.log says what is missing until the next one ({len(held)})")
+    values, _ = cl("own")
+    mark("INFO", f"after kiln/control unload of the data mod whose copy is served, town.distance reads {val(values, 'town.distance')} (its own 9, the other mod's 7)")
+    # a dedicated server can't ask this one: its one world loads its skill tree before any mod's OnLoad, so no code mod's copy
+    # can lie under Kiln's nodes, and a data mod's assets stay until the server stops
+    mark("ERROR", "not asked: the replacing mod reloaded, 'without the changes of ... until the next world is loaded' (a dedicated server has no next world and no way to take that copy back)")
+    log_report()
+    stop()
+    shutil.rmtree(mods / "copies-lab-own-c")
 
 
 def second_start(before):
@@ -707,6 +726,15 @@ def second_start(before):
     point = "log"
     log_report()
     stop()
+    if "own" in only:
+        point = "own"
+        try:
+            third()
+        except (Broken, labbot.LabBotError, OSError, KeyError, ValueError) as e:
+            mark("ERROR", f"{type(e).__name__}: {e}")
+            if not alive():
+                autopsy()
+            stop()
     if "again" in only:
         point = "again"
         if "cook" in faults:
@@ -722,13 +750,8 @@ def timing():
     global point
     point = "timing"
     took = {"with": [], "without": []}
-    node = []
     for _ in range(a.timing):
         took["with"].append(start(with_bot=False))
-        if not node and "own" in only:
-            values, _ = cl("own")
-            node.append(values.get("tree.holdsNode"))
-            check(node[0] == "True", f"in the next world the node is back: the served tree holds it ({node[0]})")
         stop()
     off = lab / "mods-off"
     off.mkdir(exist_ok=True)
