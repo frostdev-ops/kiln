@@ -108,6 +108,18 @@ class LabAgentTests(unittest.TestCase):
         self.assertEqual(lab.hits(), 2)
         self.assertEqual(lab.hits(7, since=0), 2)
 
+    def test_a_busy_server_does_not_keep_the_question_for_events_open(self):
+        lab = self.lab()
+        self.fake.add("hit.done", target=7)
+        answer = self.fake.answer
+
+        def busy(rq):
+            if rq["op"] == "events":
+                self.fake.add("hit.done", target=7)  # one more with every question
+            return answer(rq)
+        with mock.patch.object(self.fake, "answer", busy):
+            self.assertLess(len(lab.events("hit.done", since=0)), 4)
+
     def test_a_wait_in_vain_says_what_came(self):
         lab = self.lab()
         self.fake.add("hit.done", target=7)

@@ -71,12 +71,12 @@ class Agent(labbot.Lab):
     def events(self, event=None, since=None, **where):
         """The events so far (called `event`, with these fields), without waiting."""
         since, found, where = self.seen if since is None else since, [], _plain(where)
-        while True:
+        now = self.clock()["last"]  # what comes while it asks is not waited for
+        while since < now:
             rep = self.call("events", since=since, **({"name": event} if event else {}))
             found += [e for e in rep["events"] if all(e.get(k) == v for k, v in where.items())]
-            if rep["last"] == since:
-                return found
             since = rep["last"]
+        return found
 
     def hits(self, target=None, **where):
         """How many hits took health since the script's last deed."""
