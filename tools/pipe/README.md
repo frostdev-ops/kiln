@@ -15,11 +15,43 @@ pipe accept STEP --reason "…"   a person decides an UNSURE step of the last ru
 pipe lab    check | run | judge | list | part | words        server labs: labs/README.md
 ```
 A TARGET is a `[target.x]`, a step, or an entry with `discover` (all its steps). For `plan` and `run`: `--input NAME=DIR` gives a folder outside
-the repository, `--cores N` and `--ram-gb N` limit the engine, `--has TAG` says what this machine offers. `check`,
-`get`, `go`, `undo` and `prove` answer "not built yet" (exit 4).
+the repository, `--cores N` and `--ram-gb N` limit the engine, `--has TAG` says what this machine offers. Without them the engine takes the
+share of the job it runs in: `PIPE_CORES`, else `CMAKE_BUILD_PARALLEL_LEVEL`, and never more than its control group allows; else the whole
+machine. `check`, `get`, `go`, `undo` and `prove` answer "not built yet" (exit 4).
 
 Folders: store `~/kiln-store` (`PIPE_STORE`), runs `~/kiln-runs` (`PIPE_RUNS`). Machine name and class in results:
 `PIPE_MACHINE` (else the host name), `PIPE_CLASS` (else cores and memory, `16c64g`).
+
+## A step, start to end
+
+In `pipeline/steps.toml` (or a check in `pipeline/checks/<area>.toml`, as `[check.count-lines]` without `kind`):
+```toml
+[step.make-list]
+run  = "pipeline/run/make-list.sh docs"
+src  = ["docs/**/*.md", "!docs/drafts/**"]       # everything it reads; the script itself always counts
+kind = "build"
+out  = ["list.txt"]
+why  = "the list of all pages"
+
+[step.count-lines]
+run  = "pipeline/run/count-lines.sh"
+deps = ["make-list"]
+kind = "check"
+why  = "the list of pages is not empty"
+```
+`pipeline/run/make-list.sh`, executable (`git update-index --chmod=+x`), and `pipeline/run/count-lines.sh`:
+```bash
+#!/usr/bin/env bash
+set -euo pipefail
+find "$1" -name '*.md' | sort > "$PIPE_OUT/list.txt"       # it starts in $PIPE_SRC
+```
+```bash
+#!/usr/bin/env bash
+set -euo pipefail
+n=$(wc -l < "$PIPE_DEP/make-list/list.txt")
+echo "{\"tests\": {\"run\": $n, \"skipped\": 0}}" > "$PIPE_REPORT"       # 0 of them: UNSURE, not green
+```
+`pipe plan count-lines`, then `pipe run count-lines`. If it is red: `pipe log count-lines`.
 
 ## Formats
 
@@ -35,14 +67,14 @@ Both tables take the same fields. An unknown field, table or option ends the com
 | `run` | script in the repository (executable file) and its arguments; `{name} {path} {dir} {shard}` with `discover` | must be there |
 | `why` | one line: what it makes or proves. For a check it is the text of its PASS/FAIL line | must be there |
 | `kind` | `build` `pack` `check` `lab` `effect` `fetch` | `check` in a `[check]` table, else must be there |
-| `src` | patterns of the files it reads. `*` stays inside a folder, `**` crosses folders, `!x` takes files out, `NAME:x` is a file of the input folder NAME | `[]` |
+| `src` | patterns of the files it reads. `*` stays inside a folder, `**` crosses folders, `!x` takes files out, `NAME:x` is a file of the input folder NAME. A pattern without a file is an error, also when `!` took its last one | `[]` |
 | `deps` | steps whose outputs it reads (an entry with `discover` = all its steps) | `[]` |
 | `out` | patterns of the outputs it leaves in `$PIPE_OUT`. Others are refused, a pattern without a file is refused | `[]` |
-| `discover` | patterns; one step `ENTRY/NAME` per file found. The file counts as read | |
+| `discover` | patterns; one step `ENTRY/NAME` per file found; finding none is an error. The file counts as read | |
 | `name` | `stem` (file name without its ending) or `path` (all of it, `/` allowed) | `stem` |
 | `reads` | more patterns, or the name of a file beside the hit that holds `schema = 1` and `reads = […]` | |
 | `split` | `project` `class` `file` `spec` `none`. Kept and shown; `{shard}` is `all` until splitting is built | `none` |
-| `needs` | what the machine must offer: a program on PATH or a tag given with `--has`. `pc` only for `effect` | `[]` |
+| `needs` | what the machine must offer: a program on PATH or a tag given with `--has`. `pc` only for `effect`. Name compilers and the like here: until steps are sealed, the key of a build knows a program outside the system's packages only by this | `[]` |
 | `env` | names of environment values it may see; they are in the key | `[]` |
 | `stamp` | `true`: it sees version, commit and date. Only steps that `[settings] stamped` names | `false` |
 | `net`, `sha256` | `net = true` only for `fetch`, and each fetch names the SHA-256 of what it brings | `false` |
@@ -61,14 +93,15 @@ Other tables of `steps.toml`: `[settings]` with `unnamed_paths = "fail"|"off"` (
 ### What a step sees
 
 It starts in `$PIPE_SRC` with a clean environment: `PATH`, `LANG=C.UTF-8`, `TZ=UTC`, an empty `HOME` and `TMPDIR`, the names in
-`env`, and:
+`env`, and what follows. Inputs are read only (files 444 or 555): a step that writes into one all the same is `BROKEN`, and the run ends, since
+other steps read the same file. The files of an input folder are copies, so the folder itself is out of its reach.
 
 | | |
 |---|---|
 | `PIPE_SRC` | exactly its declared files (sealed: `/k/src`), read only |
 | `PIPE_DEP` | `$PIPE_DEP/<step>/…`, the outputs of each dependency (`/k/dep`), read only |
 | `PIPE_IN` | `$PIPE_IN/<NAME>/…`, its declared files of an input folder (`/k/in`), read only |
-| `PIPE_OUT` | empty, for its outputs (`/k/out`) |
+| `PIPE_OUT` | empty, for its outputs (`/k/out`): files, and links that stay inside it |
 | `PIPE_CACHE` | `$PIPE_CACHE/<name>/` (`/k/cache`) |
 | `PIPE_REPORT` | a file it may write, see below |
 | `PIPE_CORES` `PIPE_RAM_GB` | its share. `CMAKE_BUILD_PARALLEL_LEVEL` and `CARGO_BUILD_JOBS` are set from it |
@@ -77,10 +110,13 @@ It starts in `$PIPE_SRC` with a clean environment: `PATH`, `LANG=C.UTF-8`, `TZ=U
 
 Exit 0 is PASS, everything else FAIL. A step that knows better writes `$PIPE_REPORT`, a JSON object with any of `verdict`,
 `message`, `tests`, `findings`, `facts`, `controls`, `parts`, `health`, `evidence`. A report can make an exit 0 worse and can turn a
-nonzero exit into `UNSURE`, `INFRA` or `BROKEN`, never into `PASS`. Nothing is ever read out of a log.
+nonzero exit into `UNSURE`, `INFRA` or `BROKEN`, never into `PASS`. `tests.run` counts what really ran, without the skipped ones: 0 makes an
+exit 0 `UNSURE`, since a check that ran nothing proves nothing. If that is in order (a suite that skips itself where it cannot run), the report says
+`"verdict": "PASS"` itself; then the step is green and `status` names it. Nothing is ever read out of a log.
 When a step ends, everything it started is ended too: also what called `setsid` or lost its parent. Each step runs in a systemd scope of its own
 where systemd gives one (`PIPE_SCOPES=none` switches that off; `PIPE_SCOPE_NAME` is the beginning of the scopes' names), else below a watcher
-that orphans fall back to.
+that orphans fall back to. In a scope that holds for everything; without one, a process that clears its environment is found as long as the
+engine or one of the step's two watcher processes lives.
 
 ### The key
 
@@ -91,8 +127,14 @@ SHA-256 of this canonical JSON (sorted keys, no spaces, UTF-8), which is itself 
  "image":"<digest>","env":{"NAME":"value or null"},"sha256":null,"stamp":null}
 ```
 A dependency counts with the digest of its **output**. `cores`, `ram_gb`, `limit_s`, `cache`, `why` and the like are not in it.
-A step that runs outside the image has `image = "unsealed"`; a build or pack step also names its machine there, so its
-result is never taken on another one. A dirty tree counts with its new files; `.gitignore` holds.
+A step that runs outside the image has `image = "unsealed"`; a build or pack step has `unsealed:<machine>:<12 digits>` there, so its result is
+never taken on another machine, nor after this one's PATH, system packages or a program in its `needs` changed.
+
+A dirty tree counts with its new files, as git sees them: `.gitignore` holds, and so does `.git/info/exclude` (a new file named there is
+unseen). Files marked assume-unchanged or skip-worktree count. The bytes are the work tree's; where git changes them on checkout (`eol=crlf`,
+`ident`), that is part of the mode. Refused: git filters (LFS), and links that lead out of the repository or an input folder.
+A submodule is named by its own path without a pattern below it, and counts with its commit: all of its files are in the view. It must be checked
+out (else `INFRA`) and without changes (else `BROKEN`).
 
 ### A result: `rec/<step>/<key>.json` in the store
 ```json
@@ -118,16 +160,22 @@ result is never taken on another one. A dirty tree counts with its new files; `.
 The command ends with the exit of the worst step, in this order: STOPPED, FAIL, BROKEN, INFRA, UNSURE, PASS.
 The second run of a red step sees the whole repository. Green there and red again with its declared files means that an
 input is missing in `src`: `BROKEN`. Green both times: `UNSURE`. Red again: `FAIL`.
+A red try is never forgotten: red and then `UNSURE` or `INFRA` is `FAIL`, and it counts after the run was stopped or killed too. A new run that
+is green where the last result for the same inputs was red is `PASS`, with "red before with the same inputs" among its findings and in `status`.
 A red step whose name begins with `gate-` stops the run, unless `--keep-going`.
 
 ### The store and a run
 ```
 store/  format  blob/<aa>/<sha256>  rec/<step>/<key>.json  part/<name>/<digest>/  cache/<name>/<image>/  tmp/  lock/  cap
-run/    plan.json  journal.jsonl  lock  accept.jsonl  steps/<step, "/" as "~">/{log.txt,result.json}
+run/    plan.json  journal.jsonl  lock  alive  accept.jsonl  steps/<step, "/" as "~">/{log.txt,result.json,tries.json}
 ```
+`log.txt` is the newest try's and grows while it runs. `tries.json` is there while a step waits for another try. `alive` is locked while anything
+of a step may live.
+
 Everything is written under a temporary name, synced and renamed. A blob's hash is checked on every read; a damaged one is a
 miss. `build`, `pack` and `fetch` results are taken from the store; `check`, `lab` and `effect` always run, an old result is only
-shown. The same command again while a run is unfinished goes on with that run, and what ended in it stays ended.
+shown. The step with the longest way behind it starts first. One that does not fit lets smaller ones pass for 10 seconds; then what runs has to
+end for it. The same command again while a run is unfinished goes on with that run, and what ended in it stays ended.
 
 Journal lines: `{"schema":1,"t":"2026-12-25T01:35:49.123Z","ev":"…", …}`. The last line may be torn; a reader skips it.
 
@@ -136,7 +184,7 @@ Journal lines: `{"schema":1,"t":"2026-12-25T01:35:49.123Z","ev":"…", …}`. Th
 | `begin` | `run target commit tree dirty machine class pid cores ram_gb` (again on every resume) |
 | `start` | `step key try cores ram_gb view` (`declared` or `whole`) |
 | `end` | `step key verdict wall_s message` (only the final verdict of a step) |
-| `again` | `step verdict message` (a try that did not count) |
+| `again` | `step verdict message` (a try that another one follows) |
 | `take` | `step key from` (a stored result) |
 | `skip` | `step because` (steps that did not pass) |
 | `accept` | `step key reason by` |
@@ -150,5 +198,6 @@ store.Store(root).put_file(path) .put_bytes(data) .get(sha) .read(sha) .put_resu
 formats.new_result(step=…, key=…, verdict=…, …) ; formats.check_result(r) ; formats.Journal(path).write(ev, **fields)
 execute.run_step(step, view, out, limits) -> Ended      # the one place where a step is started; the sealed form replaces it
 ```
-`view` has `src`, `dep`, `inputs` (folders); `limits` has `cores ram_gb limit_s env caches log tmp home report stop`; `Ended` says how it ended
-and what it used. See `execute.py`.
+`view` has `src`, `dep`, `inputs` (folders); `limits` has `cores ram_gb limit_s env caches log tmp home report stop net alive`; `Ended` says how it
+ended and what it used. Whatever starts the step holds a shared `flock` on the file `limits.alive` (if there is one) until nothing of the step lives.
+See `execute.py`.
