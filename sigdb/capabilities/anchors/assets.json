@@ -139,7 +139,7 @@
       "const char* write_off"
     ],
     "native/services/assets/store.cpp#add_blob_locked": [
-      "if (disk::Container* c = disk::active().load"
+      "KilnResult add_blob_locked"
     ],
     "native/services/assets/store.cpp#op_icon_register": [
       "const HashK blob = content_hash_of"
