@@ -320,10 +320,13 @@ def flight():
 
 
 def blows():
-    m = said(rl("arm", 90), r"attacker (\S+) (\S+) (\S+)")
-    bot.look(at=(float(m[1]), float(m[2]) + 1, float(m[3])))
-    time.sleep(1)
-    rl("blows", 200)
+    for attempt in range(3):
+        m = said(rl("arm", 90), r"attacker (\S+) (\S+) (\S+)")
+        bot.look(at=(float(m[1]), float(m[2]) + 1, float(m[3])))
+        time.sleep(1)
+        if not any("arm again" in t for t in rl("blows", 200)):
+            return
+    raise Broken("the bot died three times between being armed and being struck")
 
 
 def attacks():

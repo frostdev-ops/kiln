@@ -59,6 +59,10 @@ public sealed class RidersLabTestMod : Mod
     private EntityId _guardState;  // whose Actor gets the Blocking state bit written (a guard no input can raise)
     private EntityId _unguard;     // whose written bit is taken out again
     private long _now;              // steps since the mod loaded
+    // the bot's last drops of health, read from outside (no handler: that would have kiln.combat hold hits), to say
+    // what killed it when the lab finds it dead
+    private readonly Queue<string> _hurts = new();
+    private float _lastHealth;
     private Func<int, double, bool>? _each;
     private int _eachStep;
     private TaskCompletionSource? _eachDone;
@@ -84,6 +88,7 @@ public sealed class RidersLabTestMod : Mod
         _now++;
         _wall.Enqueue(tick.WallDeltaMs);
         while (_wall.Count > 300) _wall.Dequeue();
+        Watch();
         if (!_bot.IsNone && (_press != 0 || _pressed != 0))
         {
             var at = Field<ulong>("PlayerInput", "fromClient.digitalInput");
@@ -129,6 +134,26 @@ public sealed class RidersLabTestMod : Mod
         return _eachDone.Task;
     }
 
+    private void Watch()
+    {
+        if (_bot.IsNone || Combat.GetHealth(_bot) is not { } h) return;
+        if (h.Current < _lastHealth && World.Transform(_bot) is { } t)
+        {
+            var by = Near(t.Position, 8).Where(e => e != _bot && Combat.GetHealth(e) is not null)
+                .Select(e => $"{Spawn.Inspect(e)?.TemplateName ?? "?"} {HealthOf(e)}");
+            _hurts.Enqueue($"step {_now} ({_point}): {_lastHealth} -> {h.Current} at {F(t.Position.X)} {F(t.Position.Y)} {F(t.Position.Z)}; creatures within 8 m: [{string.Join(", ", by)}]");
+            while (_hurts.Count > 6) _hurts.Dequeue();
+        }
+        _lastHealth = h.Current;
+    }
+
+    private void SayHurts()
+    {
+        Say("INFO", $"the bot's last drops of health (now step {_now}):");
+        foreach (var line in _hurts) Say("INFO", $"  {line}");
+        _hurts.Clear();
+    }
+
     private void Run(CommandContext c)
     {
         if (!c.Source.IsPlayer || c.Count == 0 || _busy) return;
@@ -147,6 +172,12 @@ public sealed class RidersLabTestMod : Mod
             await Steps(2);
             if (PlayerStates.Is(_bot, PlayerStateId.Dead))
             {
+                SayHurts();
+                if (args[0] == "blows")  // drive.py turned it to the attacker before it died: that is lost
+                {
+                    Say("INFO", $"the bot died after it was turned to the attacker; revived: {(await Players.Revive(_bot, 1)).ToString()}; arm again");
+                    return;
+                }
                 Say("INFO", $"the bot was dead as this began; revived: {(await Players.Revive(_bot, 1)).ToString()}");
                 await Steps(100);
             }
@@ -1601,6 +1632,7 @@ public sealed class RidersLabTestMod : Mod
             await Back(0);  // no ride is asked of a dead rider
             (ride, mount) = await Board(size, false);
         }
+        if (ride.Status != RideStatus.Active) SayHurts();
         var riding = Size(_bot);
         if (ride.Status != RideStatus.Active)
         {
@@ -1628,6 +1660,7 @@ public sealed class RidersLabTestMod : Mod
         // no ride is asked of a dead rider: the attachment refuses it (ChildDied), which a ride sums up as Stale
         if (PlayerStates.Is(_bot, PlayerStateId.Dead))
         {
+            SayHurts();
             Say("INFO", $"the bot had died; revived: {await Players.Revive(_bot, 1)}");
             await Steps(100);
         }
