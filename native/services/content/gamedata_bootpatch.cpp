@@ -17,7 +17,7 @@
 // bool and enum members take a plain value only.
 // A "set" may end in a reference too: a GUID, a name or "none", as kiln.gamedata's data rules spell it. There is no world yet,
 // so its check of the target is gamedata_walk.cpp's boot_reference over the resources served now, which warns where the data
-// rules would refuse what is not loaded; the id the game keeps beside some references follows (beside_of).
+// rules would refuse what is not loaded; the id the game keeps beside some references follows (gamedata_beside.h).
 //
 // Two steps, as kiln.knowledge's collector:
 //   prepare (kiln.boot's commit, before the game's entry point): the documents are read and checked against the exe's
@@ -70,6 +70,7 @@
 #include <vector>
 
 #include "gamedata.h"
+#include "gamedata_beside.h"
 #include "baserules.hpp"
 #include "bootpack_internal.h"
 #include "villagercombat.hpp"
@@ -86,6 +87,10 @@
 
 namespace kc {
 namespace {
+namespace beside = gd::beside;
+using beside::folded;
+using beside::is_id;
+using beside::last_member;
 
 constexpr char kRow[] = "mods.boot.resource_patches";
 constexpr char kBaseRulesRow[] = "build.base_rules";  // Kiln's base rules can be staged and are applied here (baserules.hpp)
@@ -236,12 +241,6 @@ bool segments(const std::string& path, std::vector<Seg>* out, std::string* err) 
     return true;
 }
 
-std::string folded(std::string s) {
-    for (char& c : s)
-        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
-    return s;
-}
-
 // The path's segments as one text for the conflict keys: member names lower-case (the game's names match ignoring
 // case), indices as plain numbers, joined again, so "A.b[03]." and "a.B[3]" are one path. On a template, "#0" of the first
 // segment is the first component of its type, as no "#" is.
@@ -344,61 +343,6 @@ bool names_reference(const std::string& s) {
 template <class S> bool surely_reference(const S& s) {
     return s.ref || (s.maybe && names_reference(s.value.template get<std::string>()) && s.value != "none" && s.value != "");
 }
-std::string last_member(const std::string& path) {  // without its index
-    const size_t dot = path.find_last_of('.');
-    const std::string last = dot == std::string::npos ? path : path.substr(dot + 1);
-    return last.substr(0, last.find('['));
-}
-// The ids the game keeps beside its references, each the FNV-1a of the reference's 16 bytes, 0 for none. The game mostly reads the
-// id and never the reference (a drop table's stack, a recipe, a station: docs/re/resources.md), so a reference written alone would
-// change nothing. The members (any case) and their ids, from the game's types and data: every struct with both has this pair, and
-// no value of the game's says otherwise. kiln.gamedata's writes have four of them (apply_value, gamedata_packs.cpp).
-constexpr struct {
-    const char *ref, *id;
-} kBeside[] = {
-    {"sequence", "sequenceId"},
-    {"deathsequence", "deathSequenceId"},
-    {"program", "programId"},
-    {"perkreferences", "perkIds"},
-    {"itemref", "item"},
-    {"itemref", "itemId"},
-    {"itemrefs", "items"},
-    {"requireditemref", "requiredItem"},
-    {"activeskillunlockref", "activeSkillUnlock"},
-    {"type", "typeId"},
-    {"type", "craftingPropId"},
-    {"workshop", "workshopId"},
-    {"workshopguid", "workshopId"},
-    {"buff", "buffId"},
-    {"material", "materialId"},
-    {"materialref", "materialId"},
-    {"materialoverride", "materialFeedbackId"},
-    {"collisionfeedbackmaterial", "materialFeedbackId"},
-    {"product", "productId"},
-    {"product", "id"},
-    {"commerceproduct", "commerceProductId"},
-    {"characterpresetreference", "characterPresetId"},
-    {"categoryref", "category"},
-    {"defaultanimation", "defaultAnimationStateId"},
-    {"pose", "poseId"},
-    {"animation", "animationHash"},
-    {"additivereferenceanimation", "additiveReferenceAnimationHash"},
-    {"rootmotionanimation", "rootMotionAnimationHash"},
-};
-// Where the id of the reference at `path` may be: the first of these that is a plain 4-byte number (an id in a struct of its own
-// is that struct's one member). None is: nothing follows this reference.
-std::vector<std::string> beside_of(const std::string& path) {
-    const size_t dot = path.find_last_of('.');
-    const std::string head = dot == std::string::npos ? "" : path.substr(0, dot + 1);
-    const size_t index = path.find('[', head.size());
-    const std::string at = index == std::string::npos ? "" : path.substr(index), name = folded(last_member(path));
-    std::vector<std::string> out;
-    for (const auto& b : kBeside)
-        if (name == b.ref)
-            for (const char* in : {"", ".id", ".value"}) out.push_back(head + b.id + at + in);
-    return out;
-}
-bool is_id(const Field& f) { return f.vt == KILN_CV_INT && f.enum_kind == KILN_CONTENT_PLAIN && f.bytes == 4; }
 
 // The path against the types alone. true: it ends in `leaf` (checked), or *unknown (a variant or optional on the way:
 // only the bytes can say). false + *err: no such member, not a list, not a scalar. list: it has to end in a list of scalars
@@ -1552,7 +1496,7 @@ KilnResult KILN_CALL prepare_boot(void*, const KilnBootPrepareInputV1* in, KilnB
                 dp.ops.push_back(std::move(op));
             }
         }
-        // "set", and after each reference with an id beside it (beside_of) that id's path: the game's value of it follows the
+        // "set", and after each reference with an id beside it (gamedata_beside.h) that id's path: the game's value of it follows the
         // reference, so it is this mod's change too and claimed as one (build() writes it)
         struct Change {
             std::string path;
@@ -1662,7 +1606,7 @@ KilnResult KILN_CALL prepare_boot(void*, const KilnBootPrepareInputV1* in, KilnB
             if (follows) continue;
             dp.sets.push_back({path, value, ref, unknown && value.is_string()});
             if (!ref) continue;
-            for (const std::string& beside : beside_of(path)) {
+            for (const std::string& beside : beside::of(path)) {
                 std::vector<Seg> at, below;
                 const gd::TType* from = nullptr;
                 Field id;
@@ -1714,10 +1658,11 @@ using Sources = std::map<std::string, Source>;
 std::atomic<std::shared_ptr<const Sources>> g_clone_sources;
 
 // One reference a "set" names, at one element of its path (boot_reference: the data rules' words and their check of the
-// target's type, before any world), and the id beside it (beside_of), as bytes to write into the copy at [lo, hi). false +
-// *why: nothing of it can be written. A warning is logged once, and so is what nothing could check.
+// target's type, before any world), and the id beside it (gamedata_beside.h), as bytes to write into the copy at [lo, hi). false +
+// *why: nothing of it can be written. A warning is logged once, and so is what nothing could check. `game`: the copy before any
+// "set", whose reference and id say what the new one's is, as for a data rule.
 bool reference_writes(const ResPatch& rp, const DocPatch& d, const Set& s, const gd::Resolved& r, const Field& f, gd::Root root_kind,
-                      const gd::Node& top, uintptr_t lo, uintptr_t hi, gd::BootNames* names,
+                      const gd::Node& top, uintptr_t lo, uintptr_t hi, const std::vector<uint8_t>& game, gd::BootNames* names,
                       std::vector<std::pair<uintptr_t, std::vector<uint8_t>>>* writes, std::string* why) {
     nlohmann::json v = s.value;
     if (v.is_object() && v.size() == 1 && v.contains("set")) v = nlohmann::json(v["set"]);
@@ -1735,7 +1680,7 @@ bool reference_writes(const ResPatch& rp, const DocPatch& d, const Set& s, const
         logf(ref.warning.empty() ? KILN_LOG_INFO : KILN_LOG_WARN, "boot: resource patch %s/%s: %s %s \"%s\": %s", d.mod.c_str(), d.key.c_str(), rp.type.c_str(),
              guid_text(rp.res.guid).c_str(), r.path.c_str(), say.c_str());
     writes->emplace_back(r.node.addr, std::vector<uint8_t>(ref.guid, ref.guid + 16));
-    for (const std::string& beside : beside_of(r.path)) {
+    for (const std::string& beside : beside::of(r.path)) {
         std::vector<gd::Resolved> found;
         std::string err;
         Field id;
@@ -1743,13 +1688,10 @@ bool reference_writes(const ResPatch& rp, const DocPatch& d, const Set& s, const
             continue;
         const uintptr_t at = found[0].node.addr;
         if (at < lo || at + 4 > hi) continue;
-        // no reference: 0, as everywhere in the game's data, but only for an id that was this reference's (a collider without a
-        // material of its own holds its template's, a recipe its station's: those stay)
-        const bool none = std::all_of(ref.guid, ref.guid + 16, [](uint8_t b) { return !b; });
-        uint32_t was = 0;
-        std::memcpy(&was, reinterpret_cast<const void*>(at), 4);
-        if (none && was != fnv1a(reinterpret_cast<const void*>(r.node.addr), 16)) break;
-        const uint32_t hash = none ? 0u : fnv1a(ref.guid, 16);
+        uint32_t was = 0, now = 0;
+        std::memcpy(&was, game.data() + (at - lo), 4), std::memcpy(&now, reinterpret_cast<const void*>(at), 4);
+        const uint32_t hash = gd::beside::value(ref.guid, game.data() + (r.node.addr - lo), was);
+        if (hash == now && std::all_of(ref.guid, ref.guid + 16, [](uint8_t b) { return !b; })) break;  // none, and its id is as it should be
         const uint8_t* bytes = reinterpret_cast<const uint8_t*>(&hash);
         writes->emplace_back(at, std::vector<uint8_t>(bytes, bytes + 4));
         break;
@@ -1834,6 +1776,7 @@ bool build(const ResPatch& rp, const gd::TType* type, const uint8_t* data, size_
         }
     }
     const uintptr_t lo = reinterpret_cast<uintptr_t>(copy->data()), hi = lo + copy->size();
+    const std::vector<uint8_t> game(*copy);  // before any "set"
     for (size_t i = 0; i < rp.docs.size(); ++i) {
         if (left_out[i]) continue;
         const DocPatch& d = rp.docs[i];
@@ -1878,7 +1821,7 @@ bool build(const ResPatch& rp, const gd::TType* type, const uint8_t* data, size_
                         bad_value = r.path + " lies outside the resource's own bytes";
                         break;
                     }
-                    if (!reference_writes(rp, d, s, r, f, root_kind, gd::Node{type->resolved(), lo}, lo, hi, names, &writes, &bad_value)) break;
+                    if (!reference_writes(rp, d, s, r, f, root_kind, gd::Node{type->resolved(), lo}, lo, hi, game, names, &writes, &bad_value)) break;
                     continue;
                 }
                 if (!check_value(f, s.value, &bad_value)) break;
