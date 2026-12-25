@@ -129,6 +129,19 @@ owner    = "labs"
 protects = "the test client's start and stop"
 why      = "the test client's start and stop: {name}"
 
+[check.py-client-checks]
+discover = ["tools/client-checks/test_*.py", "!tools/client-checks/test_one_verdict.py", "!tools/client-checks/test_report.py"]
+run      = "pipeline/run/python-test.py {path}"
+src      = ["tools/client-checks/**", "mods/tests/**", "native/CMakeLists.txt", "native/core/gates/**"]
+needs    = ["cmake", "ninja"]
+tier     = "nightly"
+class    = "pure"
+limit_s  = 900
+est_s    = 2
+owner    = "labs"
+protects = "the list of what a person looks at in the game"
+why      = "the plan of the checks in the game: {name}"
+
 [check.py-docs-site]
 discover = ["tools/docs-site/test_*.py"]
 run      = "pipeline/run/python-test.py --git {path}"
@@ -394,8 +407,7 @@ protects = "the shared framework interface's tools"
 why      = "the shared framework interface's tools: {name}"
 
 [check.py-sigport]
-discover = ["tools/sigport/tests/test_*.py", "!tools/sigport/tests/test_gemforge.py", "!tools/sigport/tests/test_gpu_frames.py",
-            "!tools/sigport/tests/test_ui_text_layout.py"]
+discover = ["tools/sigport/tests/test_*.py", "!tools/sigport/tests/test_gemforge.py", "!tools/sigport/tests/test_ui_text_layout.py"]
 run      = "pipeline/run/python-test.py {path}"
 src      = ["tools/sigport/**", "docs/**", "managed/**", "native/**", "sigdb/**", "schema/**", "regmap/**"]
 tier     = "nightly"
@@ -468,3 +480,22 @@ est_s    = 8
 owner    = "game data"
 protects = "the type generator"
 why      = "the type generator: {name}"
+
+# These build the effect cooker, with the compilers and the cache of the native suites.
+[check.py-vfxcook]
+discover = ["tools/vfxcook/tests/test_*.py"]
+run      = "pipeline/run/with-compilers.sh pipeline/run/python-test.py --python python3.14 {path}"
+src      = ["tools/vfxcook/**", "tools/kfc/**", "native/services/vfx/**", "native/third_party/**", "native/core/abi/**", "managed/services/Kiln.Vfx/**",
+            "mods/samples/**", "schema/**", "tools/pipe/cc.py", "pipeline/run/host-compilers.sh", "pipeline/run/python-test.py"]
+needs    = ["python3.14", "g++-16", "cmake", "ninja"]
+env      = ["KILN_PLAIN_COMPILERS"]
+cache    = ["cc-tests"]
+tier     = "nightly"
+class    = "pure"
+cores    = 2
+ram_gb   = 4
+limit_s  = 900
+est_s    = 60
+owner    = "cooks"
+protects = "the effect cook"
+why      = "the effect cook: {name}"
