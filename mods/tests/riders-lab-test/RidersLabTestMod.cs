@@ -50,6 +50,7 @@ public sealed class RidersLabTestMod : Mod
     private bool _busy;
     private EntityId _bot, _attacker;
     private WorldPosition _ground;
+    private string GroundFile => Path.Combine(Context.DataDirectory, "ground");
     private RideSessionId _ride;
     private readonly List<EntityId> _spawned = [];
 
@@ -71,6 +72,8 @@ public sealed class RidersLabTestMod : Mod
     {
         if (Mods.Side != ModSide.Server) return;
         Directory.CreateDirectory(Context.DataDirectory);
+        if (File.Exists(GroundFile) && File.ReadAllText(GroundFile).Split(' ') is [var x, var y, var z])
+            _ground = new WorldPosition(double.Parse(x, CultureInfo.InvariantCulture), double.Parse(y, CultureInfo.InvariantCulture), double.Parse(z, CultureInfo.InvariantCulture));
         Context.Tick.Pre += Pre;
         _cmd = Commands.Register("rl", Run, CommandPermission.Everyone, usage: "<point> [arguments]", description: "riders-lab-test (lab)");
     }
@@ -89,6 +92,10 @@ public sealed class RidersLabTestMod : Mod
         _wall.Enqueue(tick.WallDeltaMs);
         while (_wall.Count > 300) _wall.Dequeue();
         Watch();
+        // the world's own creatures (fog bugs found the bot and killed it between two rides): gone while no creature's
+        // blows are being counted
+        if (_now % 15 == 0 && _point is "seats" or "strike" or "refell" or "blows" or "arm" && !_bot.IsNone && World.Transform(_bot) is { } here)
+            foreach (var e in Wild(here.Position)) _ = Combat.Kill(e);
         if (!_bot.IsNone && (_press != 0 || _pressed != 0))
         {
             var at = Field<ulong>("PlayerInput", "fromClient.digitalInput");
@@ -385,6 +392,7 @@ public sealed class RidersLabTestMod : Mod
                 around.Add(await Floor(last.X + dx, last.Z + dz, last.Y) - y);
         var ok = still >= 50 && Math.Abs(last.Y - y) < 2;
         _ground = last;
+        File.WriteAllText(GroundFile, FormattableString.Invariant($"{last.X} {last.Y} {last.Z}"));
         await Clearing(last);
         Say(ok ? "INFO" : "ERROR", $"the bot at {F(last.X)} {F(last.Y)} {F(last.Z)}, terrain {F(y)}, still for {still} steps ({move.Ok}); " +
                                    $"ground 12 places around: {F(around.Min())} to {F(around.Max())} m from here; the bot plays [{Acting()}]");
@@ -1219,6 +1227,7 @@ public sealed class RidersLabTestMod : Mod
         {
             Say("INFO", "the held block key raised no guard; writing the Blocking state bit instead");
             bit = true;
+            _press = 0;  // the key let go: the game could still answer it between two blows
             _guardState = _bot;
             await Steps(10);
             up = PlayerStates.Is(_bot, PlayerStateId.Blocking);
@@ -1405,6 +1414,7 @@ public sealed class RidersLabTestMod : Mod
             foreach (var foe in foes)
                 if (World.Exists(foe)) Spawn.Destroy(foe);
             foes.Clear();
+            await Back(0);
             foreach (var away in new[] { 2.5, 3.5 }) foes.Add(await Put(Fighter, await Beside(Pos(_bot), away), 270));
             await Steps(30);
             await Clearing(Pos(_bot));  // only the lab's two strike, as far as the world lets it
@@ -1662,6 +1672,7 @@ public sealed class RidersLabTestMod : Mod
             await World.SetTransformScale(_bot, Scale3.Uniform(0.8f));
             await Steps(25);
         }
+        await Back(0);
         var own = Size(_bot);
         var (ride, mount) = await Board(size, false);
         if (ride.Status != RideStatus.Active)
@@ -1698,7 +1709,7 @@ public sealed class RidersLabTestMod : Mod
 
     private async Task Back(double dx)
     {
-        if (_ground.X == 0 && _ground.Z == 0) _ground = Pos(_bot);  // loaded again mid-run: the bot stands on it
+        if (_ground.X == 0 && _ground.Z == 0) _ground = Pos(_bot);  // no standing place asked for yet: the bot's own
         // no ride is asked of a dead rider: the attachment refuses it (ChildDied), which a ride sums up as Stale
         if (PlayerStates.Is(_bot, PlayerStateId.Dead))
         {
