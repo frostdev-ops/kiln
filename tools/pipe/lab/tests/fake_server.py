@@ -328,11 +328,11 @@ class Server:
 
     def villager(self):
         how = self.how.get("villager")
-        asked = dict(n=1, refused=None, end="Completed", waited_s=0.1, silent_s=0.1, busy_with="", reason="")
+        asked = dict(n=1, asked_s=7.1, busy=True, refused=None, end="Completed", waited_s=0.1, silent_s=0.1, busy_with="", reason="")
         if how in ("mute", "waits"):
             asked.update(waited_s=45.2, silent_s=45.2 if how == "mute" else 0.1, busy_with="A1B2 (3)", reason="" if how == "mute" else "it plays an action of the game's own")
         if how == "refused":
-            asked = dict(n=1, refused="the action is not declared")
+            asked = dict(n=1, asked_s=7.1, busy=True, refused="the action is not declared")
         if how == "left":
             asked["end"] = "Interrupted"
         if how != "nowhere":

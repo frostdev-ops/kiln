@@ -45,7 +45,7 @@ player = "Ada"
 at     = "doll"
 rounds = 20
 asks   = "Bea"
-line   = "villagers ask 1"
+line   = "villagers ask 4 40"
 mod    = "gate-villager"
 as     = "played"
 
