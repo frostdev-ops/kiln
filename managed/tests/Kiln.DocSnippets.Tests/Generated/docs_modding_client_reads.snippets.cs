@@ -24,3 +24,27 @@ else if (now.Kind != ClientActivityKind.Unknown)
         }
     }
 }
+
+namespace DocSnippets.docs_modding_client_reads_2
+{
+    using static DocSnippets.docs_modding_client_reads_2.Stubs;
+    internal static class Stubs
+    {
+        public static void Show(EntityId chest, InventoryContents? items, string? name) { }
+        public static void HideStorage() { }
+    }
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+#line 48 "docs/kiln/modding/client-reads.md"
+var where = ClientBases.Standing(out var home);
+if (where == ClientBaseState.Inside)
+    foreach (var chest in home!.CraftingStorage)
+        Show(chest, ClientItems.Read(chest), ClientItems.ContainerName(chest));
+else if (where == ClientBaseState.Outside)
+    HideStorage();
+#line default
+        }
+    }
+}

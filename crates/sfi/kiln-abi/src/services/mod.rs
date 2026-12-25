@@ -19,6 +19,7 @@ pub mod kiln_character_editor;
 pub mod kiln_chat;
 pub mod kiln_chat_commands;
 pub mod kiln_client;
+pub mod kiln_client_bases;
 pub mod kiln_client_build_cursor;
 pub mod kiln_client_crosshair;
 pub mod kiln_client_game_input;
