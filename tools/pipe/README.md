@@ -371,6 +371,14 @@ of `pipeline/checks`. It belongs to one that discovers it, names it in `run` or 
 `pipeline/checks/not-a-check.toml`: `schema = 1`, `[files]`, `"pattern" = "the reason, a sentence"`. A line there that matches nothing,
 or a file that an entry discovers or names, is a finding too; a script that only names such a file does not count.
 
+### Quarantine
+
+`pipeline/checks/quarantine.toml` holds `[[quarantine]]` rows: `step` (one step, no pattern), `test` (as the step's report names it; without it the
+whole step is meant), `owner`, `reason`, `since`, `until` (at most 14 days later). `pipe check` runs such a step like any other and shows its red,
+but it counts as accepted, with the row's reason and owner. Another red test beside the one in the row, a crash, or a step that is `BROKEN` or `INFRA`
+is not covered. After `until` the red counts again, and `catalogue` fails until the row is gone. At most 10 rows; a wrong row stops every `pipe check`.
+A check of a finished release takes none: that is an `[[accept]]` line in the release's data file.
+
 ## A release
 
 Everything about one release is data. The steps (`pipeline/checks/publish.toml`, `pipeline/run/publish-*.sh`) are the same every time.

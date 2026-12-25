@@ -17,7 +17,8 @@ from shards import SPLITS
 
 STEPS_FILE = "pipeline/steps.toml"
 CHECKS = re.compile(r"pipeline/checks/[^/]+\.toml")
-NOT_ENTRIES = ("pipeline/checks/not-a-check.toml",)  # the list of test-like files that are no check; not a catalogue file
+# not catalogue files: the list of test-like files that are no check (complete.py), and of checks whose red blocks nobody for a while (quarantine.py)
+NOT_ENTRIES = ("pipeline/checks/not-a-check.toml", "pipeline/checks/quarantine.toml")
 
 TEXT, TEXTS, NUMBER, YES = "a text", "a list of texts", "a number above 0", "true or false"
 FIELDS = {

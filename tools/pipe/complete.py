@@ -2,6 +2,7 @@
 """Finds forgotten checks: a file that looks like a test, a script in a test folder or a tool with --check, that no entry of pipeline/checks runs.
 
 complete.py FOLDER     exit 0: every one belongs to an entry or stands in not-a-check.toml with a reason; 1: the findings
+                       (also: a row of quarantine.toml whose time is over)
 
 A file belongs to an entry when the entry discovers it, names it in `run` or `covers`, or when a script that belongs to
 one names it: by its path, by its file name if the file lies beside or below the script, or by a file name that is there only once.
@@ -17,6 +18,7 @@ import tomllib
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import graph  # noqa: E402
+import quarantine  # noqa: E402
 from formats import STEPS_SCHEMA, PipeError  # noqa: E402
 
 NOT = graph.NOT_ENTRIES[0]
@@ -179,6 +181,8 @@ def findings(folder):
     helpers = parts(repo, wanted, mine, excused)
     bad += [(p, f"{why} and no entry runs it: add it to an entry of pipeline/checks (discover or covers), or to {NOT} with the reason")
             for p, why in wanted.items() if p not in mine and p not in excused and p not in helpers]
+    if quarantine.FILE in repo.files.known:
+        bad += [(quarantine.FILE, text) for text in quarantine.over(quarantine.parse(repo.text(quarantine.FILE)))]
     return bad, len(wanted) - len(helpers), len(excused - set(mine))
 
 

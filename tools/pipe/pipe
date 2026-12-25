@@ -31,6 +31,7 @@ import lay  # noqa: E402
 import packs  # noqa: E402
 import plan as plans  # noqa: E402
 import publish  # noqa: E402
+import quarantine  # noqa: E402
 import post as posts  # noqa: E402
 import report  # noqa: E402
 import runs as runs_  # noqa: E402
@@ -339,7 +340,9 @@ def cmd_check(a):
         if asked.names:
             publish.by_hand(l.graph, plans.choose(l.graph, a.target))
             more = sorted(asked.names) if a.target == "check:changed" else None   # the same files against another commit are another question
-            code = start(l, machine, a.target, fresh=a.fresh, keep_going=a.keep_going, anew=a.anew, post=a.post, more=more)[0]
+            rows = quarantine.of(l.tree, l.graph)
+            code = start(l, machine, a.target, fresh=a.fresh, keep_going=a.keep_going, anew=a.anew, post=a.post, more=more, excuse=quarantine.excuse(rows))[0]
+            asked.notes += quarantine.notes(rows, {s.name for s in plans.choose(l.graph, a.target)})
         for line in asked.notes:
             print(line)
         return code
