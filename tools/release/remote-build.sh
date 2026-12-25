@@ -20,8 +20,9 @@
 # the machine while it exists; made here for the build and removed at its end (one that is there already stays).
 # KILN_REMOTE_SIGN_NEW: runtime files (their paths in the runtime zip) that the last release did not have.
 # For a comparison build of an old release only, with keys made for the test: KILN_REMOTE_TEST=DIR (DIR/sign signs PE files,
-# DIR/updater.key), KILN_REMOTE_WORK=DIR (the --work path there), KILN_REMOTE_SITE_REV (the site's commit). Such a folder has
-# a TEST-SIGNED file beside it and no closing step runs.
+# DIR/updater.key), KILN_REMOTE_WORK=DIR (the --work path there), KILN_REMOTE_SITE_REV (the site's commit), KILN_RELEASE_OVERLAY
+# (release.sh: newer build scripts for that release's sources). Such a folder has a TEST-SIGNED file beside it and no closing
+# step runs.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
@@ -147,6 +148,8 @@ send "$KILN_API_BASELINE" "$host:$rin/"
 send --rsync-path="sudo mkdir -p /usr/share/licenses && sudo rsync" /usr/share/licenses/spdx "$host:/usr/share/licenses/"
 if [[ -d $KILN_GLIBC_DIR/home/.cache/tauri ]]; then send "$KILN_GLIBC_DIR/home/.cache/tauri" "$host:$rin/"; fi
 git -C "$KILN_SITE_DIR" archive "${KILN_REMOTE_SITE_REV:-HEAD}" astro.config.mjs src public/kiln/known-issues.json | on "tar -x -C '$rin/site'"
+overlay=""
+if [[ -n $test && -n ${KILN_RELEASE_OVERLAY:-} ]]; then overlay=$rin/overlay; send "$KILN_RELEASE_OVERLAY/" "$host:$overlay/"; fi
 image=$("$here/linux-build/image.sh")
 for i in "$image" kiln-osslsigncode:1; do
   if ! grep -qF "have image $i" "$r/prepare.log"; then
@@ -167,6 +170,7 @@ build_dir=${CARGO_BUILD_BUILD_DIR:-$(sed -n 's/^build-dir *= *"\(.*\)"/\1/p' "${
   printf '%s\n' "KILN_VM_WORK=$vm_work" "KILN_GLIBC_DIR=$KILN_GLIBC_DIR" ${build_dir:+"CARGO_BUILD_BUILD_DIR=$build_dir"} \
     "KILN_API_BASELINE=$rin/$(basename "$KILN_API_BASELINE")" "KILN_SITE_DIR=$rin/site" "KILN_NEXUS_ENABLED=$KILN_NEXUS_ENABLED" \
     "KILN_DOCS_STRICT=1" "LANG=${LANG:-C.UTF-8}" "TZ=$(timedatectl show -p Timezone --value)" "KILN_SIGN_RELAY_AUTHENTICODE=1"
+  [[ -z $overlay ]] || echo "KILN_RELEASE_OVERLAY=$overlay"
   echo "KILN_SIGN_RELAY_IDENTITY=${test:+test-}pc"   # for --resume; nothing that comes from a key or a setting goes there
   # (the second line: release.sh's switches back to the way before, =0)
   for v in KILN_NEXUS_OAUTH_CLIENT_ID KILN_NEXUS_OAUTH_REDIRECT_URI KILN_FEED_URL \
