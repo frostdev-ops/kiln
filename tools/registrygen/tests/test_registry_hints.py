@@ -205,6 +205,14 @@ class HintsTest(unittest.TestCase):
             self.assertIn((rtype, "lootsettings[].modifier.level.value", "randomLoot.level.value", True), paths)
             self.assertIn((f"{rtype}/lootSettings[]", "modifier.level.value", "randomLoot.level.value", True), paths)
 
+    def test_a_registry_over_resources_of_several_types_covers_each_rows_own_type(self):
+        # fishing (kind "resources"): catches and spots are templates, spawn tables a resource of their own
+        paths = [r for r in rows(rg.render_hints(rg.load(REPO), REPO), "Paths") if r[2].startswith("fishing.")]
+        self.assertIn(("keen::ecs::TemplateResource", "fishable.endurance", "fishing.endurance", True), paths)
+        self.assertIn(("keen::fishing::FishSpawnTableResource", "canspawntrash", "fishing.canSpawnTrash", True), paths)
+        self.assertFalse([r for r in paths if (r[0] == "keen::ecs::TemplateResource") != r[1].startswith("fishable.")], paths)
+        self.assertFalse([r for r in paths if r[2] == "fishing.kind"], paths)  # it tells the types apart
+
     def test_every_registry_of_the_schema_is_in_the_table(self):
         # the merged tree's registries (17 at dev.32's integration) each cover old paths or hooked functions
         model = rg.load(REPO)

@@ -454,7 +454,7 @@
               "entry": { "type": "string", "description": "The first state. Default: the engine's Idle, else the first." },
               "raw": { "$ref": "#/$defs/path", "description": "A graph as tools/kfc decodes it, for what states cannot say." },
               "furniture": { "$ref": "#/$defs/furniture" },
-              "from": { "type": "string", "pattern": "^@", "description": "An input of the recipe: one of the game's animation graphs (AnimationGraphResource2_0), read from the game that cooks. Everything of the graph is kept; \"add\" puts your states beside its own. Not with states, layers, entry, slots, raw, flightRoles or feet. Since 0.2.0-dev.33.33." },
+              "from": { "type": "string", "pattern": "^@", "description": "An input of the recipe: one of the game's animation graphs (AnimationGraphResource2_0), read from the game that cooks. Everything of the graph is kept; \"add\" puts your states beside its own. Not with states, furniture, layers, entry, slots, raw, flightRoles or feet. Since 0.2.0-dev.33.33." },
               "add": {
                 "type": "object",
                 "minProperties": 1,
