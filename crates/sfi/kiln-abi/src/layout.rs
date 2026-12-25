@@ -6182,7 +6182,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_nightlight::KilnNightLight, ambient) == 12);
     assert!(core::mem::offset_of!(crate::services::kiln_nightlight::KilnNightLight, fog_glow) == 16);
     assert!(core::mem::offset_of!(crate::services::kiln_nightlight::KilnNightLight, eye_limit) == 20);
-    assert!(core::mem::size_of::<crate::services::kiln_nightlight::KilnNightLightStatus>() == 212);
+    assert!(core::mem::size_of::<crate::services::kiln_nightlight::KilnNightLightStatus>() == 216);
     assert!(core::mem::align_of::<crate::services::kiln_nightlight::KilnNightLightStatus>() == 4);
     assert!(core::mem::offset_of!(crate::services::kiln_nightlight::KilnNightLightStatus, size) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_nightlight::KilnNightLightStatus, available) == 4);
@@ -6199,9 +6199,10 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_nightlight::KilnNightLightStatus, eye_brightness) == 36);
     assert!(core::mem::offset_of!(crate::services::kiln_nightlight::KilnNightLightStatus, eye_exposure) == 40);
     assert!(core::mem::offset_of!(crate::services::kiln_nightlight::KilnNightLightStatus, eye_used) == 44);
-    assert!(core::mem::offset_of!(crate::services::kiln_nightlight::KilnNightLightStatus, eye_known) == 48);
-    assert!(core::mem::offset_of!(crate::services::kiln_nightlight::KilnNightLightStatus, reserved) == 49);
-    assert!(core::mem::offset_of!(crate::services::kiln_nightlight::KilnNightLightStatus, reason) == 52);
+    assert!(core::mem::offset_of!(crate::services::kiln_nightlight::KilnNightLightStatus, eye_black) == 48);
+    assert!(core::mem::offset_of!(crate::services::kiln_nightlight::KilnNightLightStatus, eye_known) == 52);
+    assert!(core::mem::offset_of!(crate::services::kiln_nightlight::KilnNightLightStatus, reserved) == 53);
+    assert!(core::mem::offset_of!(crate::services::kiln_nightlight::KilnNightLightStatus, reason) == 56);
     assert!(core::mem::size_of::<crate::services::kiln_nightlight::KilnNightLightApi>() == 24);
     assert!(core::mem::align_of::<crate::services::kiln_nightlight::KilnNightLightApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_nightlight::KilnNightLightApi, header) == 0);

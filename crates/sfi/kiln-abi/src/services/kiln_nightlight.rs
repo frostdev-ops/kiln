@@ -34,6 +34,7 @@ pub struct KilnNightLightStatus {
     pub eye_brightness: f32,
     pub eye_exposure: f32,
     pub eye_used: f32,
+    pub eye_black: f32,
     pub eye_known: u8,
     pub reserved: [u8; 3],
     pub reason: [core::ffi::c_char; 160],

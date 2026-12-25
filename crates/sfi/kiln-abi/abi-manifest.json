@@ -8800,9 +8800,10 @@
             "ambient": 16,
             "available": 4,
             "drawing": 7,
+            "eye_black": 48,
             "eye_brightness": 36,
             "eye_exposure": 40,
-            "eye_known": 48,
+            "eye_known": 52,
             "eye_limit": 24,
             "eye_share": 28,
             "eye_used": 44,
@@ -8811,15 +8812,15 @@
             "hooked": 6,
             "moon": 8,
             "night": 32,
-            "reason": 52,
-            "reserved": 49,
+            "reason": 56,
+            "reserved": 53,
             "size": 0,
             "sky": 12
           },
-          "size": 212
+          "size": 216
         }
       },
-      "sha256": "eca8bf648b580c3d891927e0666c3d9dc04d30ad4e829488ee9a8b165ed3e126"
+      "sha256": "104acf3e672f16cfbbe24c6bed68b3c9caa5e7620a1f5cac223b5a1dc4e030d6"
     },
     "native/core/abi/services/kiln_npcai.h": {
       "function_macros": [],
@@ -17294,7 +17295,7 @@
   },
   "outputs": {
     "src/bindings.rs": "2e02272c81ca9711cd2b3e90ce3d23c5f88aa8ec30b7c8adb460fc61b44f316f",
-    "src/layout.rs": "804aa77a98b6ee19f7abd415bb1546ed410598e3ba49db552a454de2e37dd4d6",
+    "src/layout.rs": "8d995f1a77cf633c81f36fcd2c851cb668d9e7d4697f72cab080067468bcec2f",
     "src/services/kiln_abilities.rs": "309c3821951700adea5884396ee67b1c26a872c5b5ffdd8809332eeafb608cf0",
     "src/services/kiln_action_speed.rs": "e85964d82278505ab6b9debd9f29e553a260cab6157a916b6e337c3105a83d7c",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -17370,7 +17371,7 @@
     "src/services/kiln_native_image.rs": "29ca640c61b13b2ff6441de4609708fbaf6a7337d40088d7f1afca4a5714d487",
     "src/services/kiln_net.rs": "a80d9ff754549a78c03fdc6423f97a582bacbcc11a114ce68a75ecefd873b9ca",
     "src/services/kiln_net_holds.rs": "e8cc62ce376786acb56cabbeb9e47878dcade75684e46008acb1161223619ec5",
-    "src/services/kiln_nightlight.rs": "31f391a5904de6c3b422632d5c3e8a4ea983f33f5968d320a32e0e88b42b7510",
+    "src/services/kiln_nightlight.rs": "e1566a22a868a2ed24875b7a4e99d1adff4f508d5e69dfc3dc24be8e7ac69252",
     "src/services/kiln_npcai.rs": "eb967055d2786da5ce015622875740e9efbe9f1c5f3b6d58d00240094907a7f9",
     "src/services/kiln_npcspeech.rs": "4c558200c0f57867b9917ac0fc24f37a04230ec2b56352f01e800f584d731388",
     "src/services/kiln_pacing.rs": "2cc1f9c6c389216b999d3cccf105d3fb348c7605400e76858ec40628e40c04b3",
