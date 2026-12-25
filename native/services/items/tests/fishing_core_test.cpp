@@ -2,6 +2,7 @@
 // Host unit tests for kiln.fishing's portable core (fishing_core.h): runs under ASan/UBSan and TSan.
 #include <atomic>
 #include <cassert>
+#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <thread>
@@ -171,6 +172,48 @@ static void test_cancelable_event_hold_and_verdict() {
     assert(!e.needs_hook());
 }
 
+// A player who logs out (or leaves the state) in the one held step never collects the verdict. It must not wait for that
+// player's next catch of the same item, and must not fill the queue until no event is raised at all.
+static void test_uncollected_verdict_is_dropped() {
+    Engine e;
+    const Guid fish_g = make_guid(3), spot_g = make_guid(7);
+    int calls = 0;
+    uint64_t sh = 0;
+    auto cb = +[](KilnFishingCatchEvent* ev, void* user) {
+        ++*static_cast<int*>(user);
+        ev->canceled = 1;
+    };
+    assert(e.subscribe_catch(77, cb, &calls, &sh) == KILN_OK);
+    for (KilnEntity p = 1; p <= 256; ++p)
+        assert(e.evaluate_catch(p, 5001, KILN_FISHING_KIND_FISH, fish_g, spot_g, 1).action == HookAction::Hold);
+    for (int i = 0; i < 200; ++i) e.pump_tick_events();
+    assert(calls == 256);
+    // the queue has room again, and the same player's next catch asks the handlers again instead of using the old answer
+    assert(e.evaluate_catch(9999, 5001, KILN_FISHING_KIND_FISH, fish_g, spot_g, 1).action == HookAction::Hold);
+    assert(e.evaluate_catch(1, 5001, KILN_FISHING_KIND_FISH, fish_g, spot_g, 1).action == HookAction::Hold);
+    e.pump_tick_events();
+    assert(calls == 258);
+    // a verdict that is collected a few steps late (a busy server) is still the one that was given
+    for (int i = 0; i < 5; ++i) e.pump_tick_events();
+    assert(e.evaluate_catch(1, 5001, KILN_FISHING_KIND_FISH, fish_g, spot_g, 1).action == HookAction::Cancel);
+}
+
+// A handler that takes another one away (a mod unloading another) in the middle of the dispatch: that one is not called.
+static void test_unsubscribed_during_dispatch() {
+    static Engine* engine = nullptr;
+    static uint64_t second = 0;
+    static int second_calls = 0;
+    Engine e;
+    engine = &e;
+    uint64_t first = 0;
+    assert(e.subscribe_catch(1, +[](KilnFishingCatchEvent* ev, void*) { ev->count = 3; engine->clear_owner(2); }, nullptr, &first) == KILN_OK);
+    assert(e.subscribe_catch(2, +[](KilnFishingCatchEvent* ev, void*) { ev->count = 9; ++second_calls; }, nullptr, &second) == KILN_OK);
+    assert(e.evaluate_catch(1, 5001, KILN_FISHING_KIND_FISH, Guid{}, Guid{}, 1).action == HookAction::Hold);
+    e.pump_tick_events();
+    const auto d = e.evaluate_catch(1, 5001, KILN_FISHING_KIND_FISH, Guid{}, Guid{}, 1);
+    assert(second_calls == 0 && d.action == HookAction::Pass && d.count == 3);
+}
+
 static void test_concurrent_workers_and_tick() {
     Engine e;
     const Guid fish_g = make_guid(11);
@@ -188,6 +231,7 @@ static void test_concurrent_workers_and_tick() {
     std::thread tick([&] {
         while (!stop.load(std::memory_order_acquire)) {
             e.pump_tick_events();
+            std::this_thread::sleep_for(std::chrono::microseconds(50));
         }
         e.pump_tick_events();
     });
@@ -219,6 +263,8 @@ int main() {
     test_classification();
     test_registry_factor_and_rules_fast_path();
     test_cancelable_event_hold_and_verdict();
+    test_uncollected_verdict_is_dropped();
+    test_unsubscribed_during_dispatch();
     test_concurrent_workers_and_tick();
     std::printf("fishing_core_test: all checks passed\n");
     return 0;

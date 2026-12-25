@@ -176,6 +176,7 @@ void start(fake_types::Catalog* c) {
     static KilnTypesApi types;
     if (c) {
         types = fake_types::api(c);
+        types.type_enum = [](const KilnType*, uint32_t, KilnStr*, int64_t*) -> KilnResult { return KILN_ERR_NOT_FOUND; };
         g_types = &types;
     }
     kitems::fishing_ready();
