@@ -283,6 +283,9 @@ against 2.11 m for the motion as authored on the body's own rig (the bigger rig'
 A state's source is one of `clip` or `blend`; a state's id comes from `engine` (a name the engine knows, below), `id`, or
 its name.
 
+To keep one of the game's graphs and add states to it, use `from` and `add` instead of `states`:
+[One of the game's graphs with states of your own](#one-of-the-games-graphs-with-states-of-your-own).
+
 | Key | Meaning |
 |---|---|
 | `engine` | this state is what the engine asks for: `Idle`, `Walk`, `Run`, `Sprint`, `IdleCombat`, `Fall`, `IdleSneak`, `Sneak`, `Dead`, `Stun` |
@@ -821,6 +824,164 @@ public static class Shivers
   own. Null: the state began before a mod first asked about the creature. The next change of state is timed, and so is
   the first state of a creature that was asked about before it came into view.
 
+## One of the game's graphs with states of your own
+
+Since 0.2.0-dev.33.32. For a creature or villager that should keep everything its graph does and get a few states more,
+a `graph` step names one of the game's graphs (`from`) and lists the new states (`add`) in place of `states`. Every
+player's computer and the dedicated server cook the new graph from their own game's graph: your mod ships its clips and
+nothing of the game. The game's graph itself stays as it is, so only the templates you point at the new one use it.
+
+### A whole example: the melee Vukah with a throw of its own
+
+`assets/cook.json`:
+
+```json
+{
+  "format": 1,
+  "tool": "animcook",
+  "inputs": {
+    "rig":   { "guid": "aa1770ef-e285-453c-a5c5-2356d2c3b7be", "type": "keen::ModelHierarchyResource" },
+    "vukah": { "guid": "6d44ec65-6ae2-405f-9f62-12a10d721eb7", "type": "keen::anim_graph::runtime_graph::AnimationGraphResource2_0" }
+  },
+  "steps": [
+    { "op": "clips", "skeleton": "@rig", "gltf": "src/vukah.glb", "clips": { "throw": { "animation": "Throw" } } },
+    { "op": "graph", "name": "thrower", "skeleton": "@rig", "from": "@vukah",
+      "add": { "rock-throw": { "like": "SM_Alive/Attack_01", "clip": "throw", "blendIn": 0.15 } } }
+  ]
+}
+```
+
+The first cook writes `cooked/thrower.graph.json`: the graph's `guid`, and under `states` the `guid` of `rock-throw`.
+Both follow from your mod's id and the names, so they are the same on every computer and after every game update: write
+them into the files below.
+
+The data pack, `content/thrower.json`, points a template at the new graph
+([kiln.gamedata](../services/gamedata.md)):
+
+```json
+{
+  "format": 1,
+  "templates": {
+    "Enemy_Vukah_Melee": { "AnimationGraphResourceComponent2.animationGraph": "<guid of cooked/thrower.graph.json>" }
+  }
+}
+```
+
+That gives every melee Vukah the new graph. For a creature of your own, put the same field on a template clone
+(`templates.add`) and leave the game's alone. The new graph keeps the skeleton of the game's graph it was made from, so
+point only creatures with that skeleton at it. A creature takes its graph when it comes into the world: one that stood
+there before the rule came keeps the game's until it is loaded again.
+
+Something then has to ask for the state. A sequence of your own does, declared in C#:
+
+```csharp
+// The state's guid, from cooked/thrower.graph.json: states["rock-throw"].guid.
+private static readonly Guid RockThrowState = new("00000000-0000-0000-0000-000000000000");
+
+public override void OnBoot(BootContext boot)
+{
+    if (!ActorAnimations.DefineSequence(boot, "rock-throw", RockThrowState, TimeSpan.FromSeconds(1.4)))
+        Log.Warn("Could not declare the throw");
+}
+
+// On the server tick. The lease says how the sequence is doing.
+public AnimationLease? Throw(EntityId creature)
+{
+    var request = ActorAnimations.Play(creature, "rock-throw");
+    if (!request.Ok) Log.Warn($"The throw was refused: {request.Reason}");
+    return request.Lease;
+}
+```
+
+Such a sequence shows the clip and nothing else ([server actor animation](../services/playeranim.md#server-actor-animation)).
+For a sequence with hits and sounds, copy one of the creature's own in the data pack (`sequences.add`) and set its
+`events[SetAnimationEvent#0].animationName` to the state's guid.
+
+The mod's manifest:
+
+```json
+{ "side": "both", "clients": "mod", "boot": true, "dependencies": { "kiln": ">=0.2.0-dev.33.32" } }
+```
+
+`boot` is for `DefineSequence`. Every player needs the mod, because their own computer cooks the graph. An older Kiln
+does not know `from` and its cook fails, so ask for the version.
+
+Where the graph could not be cooked, that one computer or server refuses the data rule: kiln.log says that the graph's
+guid `is not a loaded keen::ObjectReference<keen::anim_graph::tool_graph::AnimationGraph2_0>`. The creature keeps the
+game's graph there and moves as always, without your states.
+
+### The keys
+
+`from` is `"@input"`, an input that names one of the game's graphs. `add` holds your states by name (1 to 64 characters,
+no `/`):
+
+| Key | Meaning |
+|---|---|
+| `like` | the state yours is added beside, `State` or `Machine/State` (`Machine/State#2` for the second of two with one name): yours goes into that machine, is entered the way that one is entered and leaves the way it leaves |
+| `clip` | a clip of this recipe by its key, for the same skeleton, or `"@input"` (one of the game's clips) |
+| `blendIn` | seconds the fade into it takes; without the key, as for `like` |
+| `loop` | without the key, as your clip is |
+| `speed` | without the key, as `like` plays its clip (1 where only your clip is taken, see below) |
+| `sync` | `true`: it [begins in the stride](#a-state-that-begins-in-the-stride). Both stand still while they are faded, so it has no fade unless `blendIn` gives one; the cook warns above 0.1 s |
+| `comment` | for you |
+
+A step with `from` takes no `states`, `layers`, `entry`, `slots`, `raw`, `flightRoles` or `feet`: all of that is the
+game graph's.
+
+### Which states a `like` may name
+
+```
+python3 tools/animcook/animcook.py graph-states 6d44ec65-6ae2-405f-9f62-12a10d721eb7
+```
+
+lists them for a graph of your game, by the names `like` takes, and says for each other state why it can't be one. A
+`like` has to be a state that something asks for, by its state id or as an overlay. A state the graph goes to by itself
+(the end of an attack), the first state of a machine, and a state that is entered by a number or a bool alone can't: name
+the state that is asked for. The game's graphs and their ids are also in the `graphs` section of the [catalog](catalogs.md).
+
+`cooked/<name>.graph.json` says each state's `kind`. A `state` is asked for by a `SetAnimationEvent` (which is what
+`DefineSequence` makes), an `overlay` by a `SetAnimationOverlayEvent`, so it needs a sequence copied from one that has
+that event.
+
+### What your state takes over, and what not
+
+- The way in and out, with its conditions and blend times. A condition that needs something besides the state (a bool)
+  still needs it.
+- Where `like` is entered from some states only (a chest opens when it is closed), yours is entered from those only. Asked
+  for in another state, it begins once the graph gets to one of them. The cook names them.
+- An `overlay` that is asked for again while it plays begins again. For its own hits the game often has two states and goes
+  from one to the other; yours stays your clip.
+- A pose that is one clip, or a clip over the upper body, is copied with its mask. Where `like` plays a blend by speed, a
+  choice by gender or weapon, or a machine of its own, your state plays your clip alone, without that. The cook warns.
+- Your state has one clip: it takes no `blend`.
+- What else in the graph looks at `like` does not know yours: another machine with a state for the same id (a second
+  `Idle`, say), a way that is open as long as `like` is asked for, a pose chosen by it. The cook names each:
+  `the graph also takes X/Y when its neighbour is asked for`.
+- A machine takes 34 ways in from anywhere, the game's included. When yours are more than it has left, all your states of
+  that machine go into one of their own inside it, without `like`'s ways on to other states: they last until another state
+  is asked for. From the game's states they all fade in as the first of them by name does. The cook warns.
+
+### Two mods, one creature
+
+Graphs made this way do not add up. Each is a whole graph, and a creature uses the one its template names, so of two
+mods that point the same template at their own graphs only one shows its states. Where several mods want states on one
+body, use the graph Kiln merges for all of them: [player states](#player-states-states-of-your-own-in-the-players-graph)
+for the player, and the same with `"villagers": true` for villagers.
+
+A copy of the villagers' graph (`402df515-5965-4b01-a17b-17d482a91af4`) is made with Kiln's own villager moves in it
+(the combat and mining moves), so villagers you point at it keep them. A copy under a guid of its own, as the example
+makes it, does not get the states other mods add [for villagers](#for-villagers-too): those go into the villagers' graph
+alone. Point templates of your own at the copy and leave the villagers' graph to all mods.
+
+### After an update
+
+After a game update the graph is cooked again from the new game's, as [every cooked file](cooking.md) is: by the launcher,
+and on a dedicated server by `kiln cook`. If the state a `like` names is gone, the cook fails with the state's name and the
+names the graph has, and keeps the files of the last good cook.
+
+A Kiln update alone cooks nothing again. A copy of the villagers' graph therefore has the villager moves of the Kiln that
+cooked it; ask for a newer Kiln in the manifest, and it is cooked again.
+
 ## Player states: states of your own in the player's graph
 
 This is about the player's **animation graph**. The game's own player states (gliding, sitting, ...) are something else:
@@ -993,8 +1154,8 @@ public sealed class VillagerMovesMod : Mod
   are named in kiln.log.
 - **Joining.** The state changes the villagers' graph, so server and players need the mod alike, as for player states. A player
   without it is told that the server's villager animations don't match and to join with the same mods.
-- **Your own copy of the villagers' graph** (`402df515-5965-4b01-a17b-17d482a91af4`) and these states go together: Kiln adds
-  them to your copy where its moves fit it, or are in it already ([villager-moves.md](../services/villager-moves.md#the-villager-graph)).
+- **A mod that replaces the villagers' graph** (`402df515-5965-4b01-a17b-17d482a91af4`) with a copy of its own and these states
+  go together: Kiln adds them to that copy where its moves fit it, or are in it already ([villager-moves.md](../services/villager-moves.md#the-villager-graph)).
 
 ### The clip
 
@@ -1278,6 +1439,7 @@ python3 tools/animcook/animcook.py info FILE.glb                                
 python3 tools/animcook/animcook.py clip cooked/clip_idle.bin                               # a cooked clip, decoded
 python3 tools/animcook/animcook.py player-states assets/player-states.json                # player states against the game's graph
 python3 tools/animcook/animcook.py player-graph --mod DIR --out DIR                        # the merged player graph, outside git
+python3 tools/animcook/animcook.py graph-states GUID                                      # the states a graph step's "like" may name
 python3 tools/kfc/kfc.py graph GUID                                                        # a game graph, readable
 python3 -m unittest discover -s tools/animcook/tests                                       # needs no game
 python3 tools/animcook/tests/game_retarget_check.py                                        # retargeting on the game's clips
