@@ -357,7 +357,7 @@ fn a_server_without_the_interpreter_starts_as_before() {
         // a server that runs EML mods through ShroudForge is locked while the start looks after their folders (33.31): the
         // empty lock file stays, and nothing else
         let mut after = snapshot(&s.root);
-        after.retain(|path, _| before.contains_key(path) || !(path.ends_with("kiln/state") || path.ends_with("kiln/state/server-library.lock")));
+        after.retain(|path, _| before.contains_key(path) || !(path.ends_with("kiln/state/") || path.ends_with("kiln/state/server-library.lock")));
         assert_eq!(after, before, "{setting:?}: nothing written");
         assert_eq!(inspections(&s.dir), inspected);
     }
