@@ -49,8 +49,8 @@ ch.SendTo(player, msg); ch.SendTo(peer, msg); ch.SendToAll(msg, except: peer); c
 ### Padding
 The game's transport pads every frame with zeros to a multiple of 4 bytes, and Kiln cuts that only from a message sent in
 several frames. A message of one frame reaches your `OnRaw` handler, your codec or your `INetMessage<T>` with up to 3 zero
-bytes after your content. The lab transport and the hosting player's own game do not pad, so only a player who joined
-shows it. `RegisterJson` cuts it itself.
+bytes after your content, on a server and in a world the player hosts. Only the lab transport does not pad, so a lab peer
+never shows it. `RegisterJson` cuts it itself.
 
 - Know where your content ends (a fixed size, a length or a count), and take up to 3 zero bytes after it as padding. Do
   not ask for `r.End`, `r.Remaining == n` or `body.Length == n`: ask `r.Remaining >= n`, and after your content that

@@ -389,8 +389,8 @@ public sealed class NetChannel : IDisposable
     /// <remarks>
     /// A body can be longer than what was sent. The game's own transport pads every frame with zeros to a multiple of 4
     /// bytes, and Kiln cuts that off only where a message went in several frames: a message that fits one frame can arrive
-    /// with up to 3 zero bytes after your content. The lab transport and the hosting player's own game do not pad, so a test
-    /// there does not show it. The same holds for your own decoder (<c>Register</c> with a codec, or
+    /// with up to 3 zero bytes after your content, in a world the player hosts too. Only the lab transport does not pad, so a
+    /// test there does not show it. The same holds for your own decoder (<c>Register</c> with a codec, or
     /// <see cref="INetMessage{TSelf}"/>); <c>RegisterJson</c> cuts it itself.
     /// <para>So: know where your content ends (a fixed size, a length or a count), and take up to 3 zero bytes after it as
     /// padding instead of refusing the body for being longer. For an optional last field, ask whether

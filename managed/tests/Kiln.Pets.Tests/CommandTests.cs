@@ -99,7 +99,7 @@ public sealed class CommandTests : IDisposable
     [InlineData(3)]
     public void The_transport_s_padding_changes_neither_a_command_nor_its_answer(int zeros)
     {
-        // kiln#448: the game's transport pads a one-frame message to a multiple of 4, so a joined player's 62-byte command
+        // kiln#448: the game's transport pads a one-frame message to a multiple of 4, so every player's 62-byte command
         // arrived as 64 bytes and was refused every time
         var command = new PetCommand(PetCommandKind.Attack, PetA) { Target = new EntityId(9) };
         Assert.Equal(command, PetCommandCodec.Read([.. PetCommandCodec.Write(command), .. new byte[zeros]], out var why));

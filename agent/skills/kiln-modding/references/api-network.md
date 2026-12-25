@@ -12,7 +12,7 @@ var ch = Network.Channel("mymod:main", version: "1")
 ch.SendToServer(new Ping(...)); ch.SendTo(player, msg); ch.SendToAll(msg);
 ```
 Register messages in the same order on both sides. A binary body of your own (`OnRaw`, `INetMessage<T>`, a codec) can
-end in up to 3 zero bytes of padding for a joined player: allow exactly those (`docs/kiln/network.md` "Padding").
+end in up to 3 zero bytes of padding (never on the lab transport): allow exactly those (`docs/kiln/network.md` "Padding").
 Server handlers on the tick thread, client handlers on the main
 thread. Content changes reach Kiln clients without any code (content sync); configs need `[Synced]`, or the server owner's
 locked settings (dev.32.37+, any entry of any config: docs/kiln/server-locked-settings.md).

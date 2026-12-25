@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 // kiln#448: the game's transport pads every frame with zeros to a multiple of 4 bytes, and the engine cuts that only from a
-// fragmented message. The lab transport and the hosting player's own game do not pad, so no test saw Kiln's own readers
-// refuse a joined player's messages: a pet command (62 bytes) arrived as 64 and was refused every time. Here those messages
-// go through the real engine over a loopback that pads like the game, each read by its own codec (kiln:commands does so in
-// Kiln.Api.Tests' CommandIndexLoopbackTests).
+// fragmented message. The lab transport and the tests' loopbacks did not pad, so no test saw Kiln's own readers refuse a
+// real game's messages: a pet command (62 bytes) arrived as 64 and was refused every time, in a hosted world too. Here
+// those messages go through the real engine over a loopback that pads like the game, each read by its own codec
+// (kiln:commands does so in Kiln.Api.Tests' CommandIndexLoopbackTests).
 using Xunit;
 
 namespace Kiln.BlockTests;
