@@ -203,9 +203,10 @@ bool parse_leaf(const Field& f, const gjson& v, const uint8_t* original, uint8_t
 // While a LenientRefs stands, this thread's parse_leaf writes a reference whose target's type it cannot confirm and says so in
 // RefSay instead of refusing it (a data rule warns). warning: what looks wrong, and then: what comes of it once it is written;
 // note: what nothing can check. brief: only whether there is one, not what (the types that have the GUID are all of them asked).
+// needed: nothing works without the target (an animation graph), so a rule is refused and the game's own stays.
 struct RefSay {
     std::string warning, then, note;
-    bool brief = false;
+    bool brief = false, needed = false;
 };
 inline RefSay*& ref_say() {
     thread_local RefSay* say = nullptr;

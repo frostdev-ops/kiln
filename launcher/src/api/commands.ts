@@ -1585,6 +1585,14 @@ export interface SaveArchive {
   files: number;
   bytes: number;
   manifestSha256: string;
+  /** (0.2.0-dev.33.32) The files came out of a `migrated` folder (old copies the game doesn't load): they go back
+   *  there and into no save slot. */
+  fromOldCopies?: boolean;
+}
+/** (0.2.0-dev.33.32) A `migrated` folder with saves of the old format, and how many worlds and characters it holds. */
+export interface OldSaveCopies {
+  folder: string;
+  count: number;
 }
 export interface ArchiveSlotResult {
   archive: SaveArchive;
@@ -3543,6 +3551,7 @@ export const savesBackup = (gameId: GameId, note: string | null = null, expected
 export const savesRestore = (gameId: GameId, backupId: string) => call<null>("saves_restore", { gameId, backupId });
 export const savesDelete = (gameId: GameId, backupId: string) => call<null>("saves_delete", { gameId, backupId });
 export const savesSlots = (gameId: GameId) => call<LogicalSaveSlot[]>("saves_slots", { gameId });
+export const savesOldCopies = (gameId: GameId) => call<OldSaveCopies[]>("saves_old_copies", { gameId });
 export const savesArchives = (gameId: GameId) => call<SaveArchive[]>("saves_archives", { gameId });
 export const savesArchive = (gameId: GameId, path: string, name: string, note: string | null, freeSlot: boolean) =>
   call<ArchiveSlotResult>("saves_archive", { gameId, path, name, note, freeSlot });
@@ -3926,7 +3935,7 @@ export const COMMANDS = [
   "registry_report_read", "registry_pack_level_cap",
   "registry_rollback", "registry_replay_opt_ins", "registry_replay_opt",
   "saves_list", "saves_backups", "saves_backup", "saves_restore", "saves_delete",
-  "saves_slots", "saves_archives", "saves_archive", "saves_archive_slots", "saves_archive_restore", "saves_archive_delete",
+  "saves_slots", "saves_old_copies", "saves_archives", "saves_archive", "saves_archive_slots", "saves_archive_restore", "saves_archive_delete",
   "saves_profile_status", "saves_profile_set_isolation",
   "saves_transfer_summary", "saves_export_transfer", "saves_inspect_transfer", "saves_import_transfer", "saves_voxel_envelope",
   "editor_list_saves", "editor_file_info", "editor_read_file", "editor_zstd_decompress", "editor_zstd_compress",

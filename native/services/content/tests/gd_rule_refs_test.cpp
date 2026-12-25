@@ -12,7 +12,8 @@
 //    gone gives the game's reference and id;
 //  - code writes and resets, and a reset of a code path or of a whole list, take the id with the reference;
 //  - the content sync sends the reference and its id, and lists what an older client would refuse;
-//  - a joined client takes the server's ids as they are, and keeps the game's own for a target it lacks.
+//  - a joined client takes the server's ids as they are, and keeps the game's own for a target it lacks;
+//  - an animation graph nothing has is refused, and a joined client keeps its own: a creature without its graph stands still.
 // gd_rule_refs_test.sh builds and runs it. No game, no Wine.
 #include "../gamedata_walk.cpp"
 #include "../gamedata_packs.cpp"
@@ -220,7 +221,8 @@ const std::string G_OLD = "11111111-1111-1111-1111-111111111111", G_NEW = "22222
                   NOWHERE2 = "f0f0f0f0-f0f0-f0f0-f0f0-f0f0f0f0f0f0", NOWHERE3 = "f1f1f1f1-f1f1-f1f1-f1f1-f1f1f1f1f1f1",
                   NOWHERE4 = "f2f2f2f2-f2f2-f2f2-f2f2-f2f2f2f2f2f2", MODS_ITEM = "f3f3f3f3-f3f3-f3f3-f3f3-f3f3f3f3f3f3",
                   I_OLD = "f4f4f4f4-f4f4-f4f4-f4f4-f4f4f4f4f4f4", R_OLD = "f5f5f5f5-f5f5-f5f5-f5f5-f5f5f5f5f5f5",
-                  R_NEW = "f6f6f6f6-f6f6-f6f6-f6f6-f6f6f6f6f6f6";
+                  R_NEW = "f6f6f6f6-f6f6-f6f6-f6f6-f6f6f6f6f6f6", GR_OLD = "f7f7f7f7-f7f7-f7f7-f7f7-f7f7f7f7f7f7",
+                  GR_NEW = "f8f8f8f8-f8f8-f8f8-f8f8-f8f8f8f8f8f8", NOWHERE5 = "f9f9f9f9-f9f9-f9f9-f9f9-f9f9f9f9f9f9";
 constexpr uint32_t ELSEWHERE = 0x1234abcd;  // the id a collider holds from its template's material, not from its reference
 
 std::array<uint8_t, 16> gb(const std::string& s) {
@@ -251,7 +253,7 @@ bool have_texture(const uint8_t g[16], uint32_t type) {
 
 // The row's members and where they are. The ids: the game's reference and its number beside it.
 constexpr uint32_t ITEM_REF = 0, ITEM = 16, WORKSHOP = 20, WORKSHOP_ID = 36, SEQUENCE = 40, SEQUENCE_ID = 56, PERKS = 60, PERK_IDS = 92,
-                   MATERIAL = 100, FEEDBACK_ID = 116, MODEL = 120, LOCA = 136, STATE = 152, ICON = 168, PROGRAM = 184, PROGRAM_ID = 200, SIZE = 204;
+                   MATERIAL = 100, FEEDBACK_ID = 116, MODEL = 120, LOCA = 136, STATE = 152, ICON = 168, PROGRAM = 184, PROGRAM_ID = 200, GRAPH = 204, SIZE = 220;
 constexpr uint32_t ROW_B = 512;  // a second row, for rules on several
 
 std::vector<uint8_t> arena;
@@ -273,6 +275,7 @@ void setup() {
     const TType& icon = *ref_type("keen::UiImage", "keen::UiImageReference");
     type("keen::UiTextureResource", K_STRUCT, 56);
     const TType& program = *ref_type("keen::ImpactDefinition", "keen::ImpactProgramReference");
+    const TType& graph = *ref_type("keen::anim_graph::tool_graph::AnimationGraph2_0");  // the tool type; what is loaded is the runtime form
     TType& perks = type("keen::PerkRefs", K_ARRAY, 32, &perk);
     perks.count = 2;
     TType& ids = type("keen::PerkIds", K_ARRAY, 8, &u32);
@@ -285,12 +288,14 @@ void setup() {
                 {"materialOverride", rec(material), MATERIAL}, {"materialFeedbackId", rec(u32), FEEDBACK_ID},
                 {"model", rec(model), MODEL},             {"caption", rec(loca), LOCA},
                 {"state", rec(state), STATE},             {"icon", rec(icon), ICON},
-                {"program", rec(program), PROGRAM},       {"programId", rec(u32), PROGRAM_ID}};
+                {"program", rec(program), PROGRAM},       {"programId", rec(u32), PROGRAM_ID},
+                {"animationGraph", rec(graph), GRAPH}};
     for (const auto& [t, g] : std::vector<std::pair<std::string, std::string>>{
              {"keen::ItemInfo", G_OLD}, {"keen::ItemInfo", G_NEW}, {"keen::ItemInfo", G_TWO},
              {"keen::actor::ActorSequenceResource", S_OLD}, {"keen::actor::ActorSequenceResource", S_NEW},
              {"keen::Perk", P_OLD}, {"keen::Perk", P_NEW}, {"keen::RenderMaterialResource", M_NEW}, {"keen::RenderModel", G_OLD},
-             {"keen::UiTextureResource", I_OLD}, {"keen::ImpactProgram", R_OLD}, {"keen::ImpactProgram", R_NEW}})
+             {"keen::UiTextureResource", I_OLD}, {"keen::ImpactProgram", R_OLD}, {"keen::ImpactProgram", R_NEW},
+             {"keen::anim_graph::runtime_graph::AnimationGraphResource2_0", GR_OLD}, {"keen::anim_graph::runtime_graph::AnimationGraphResource2_0", GR_NEW}})
         resources[{kc::fnv1a(t.data(), t.size()), g}].assign(64, 0);
 
     arena.assign(1 << 16, 0);
@@ -304,6 +309,7 @@ void setup() {
     num(FEEDBACK_ID, ELSEWHERE);  // materialOverride is none
     ref(MODEL, G_OLD), ref(ICON, I_OLD);
     ref(PROGRAM, R_OLD), num(PROGRAM_ID, idof(R_OLD));
+    ref(GRAPH, GR_OLD);
     std::copy(arena.begin(), arena.begin() + SIZE, arena.begin() + ROW_B);
     pristine.assign(arena.begin(), arena.begin() + SIZE);
     row.id = 7, row.name = "Row_A", row.addr = reinterpret_cast<uintptr_t>(arena.data());
@@ -722,6 +728,36 @@ void a_joined_client() {
     clean();
 }
 
+// The game never animates a creature whose graph is not there (docs/re/models.md). A graph a mod cooks on this machine can be missing (the
+// cook failed), so the rule is refused and the game's graph stays, as before 0.2.0-dev.33.32.
+void a_graph_nothing_has() {
+    apply_packs({A({{"animationGraph", GR_NEW}})});
+    no_errors("a graph a mod serves");
+    check(ref_at(GRAPH) == GR_NEW && g_test_log.empty(), "it is written, without a line: " + ref_at(GRAPH));
+    clean();
+    apply_packs({A({{"animationGraph", NOWHERE5}, {"workshop", W_NEW}})});
+    check(ref_at(GRAPH) == GR_OLD, "a graph nothing has: the game's own stays: " + ref_at(GRAPH));
+    check(ref_at(WORKSHOP) == W_NEW, "the rule's other values are written");
+    check(pack_errors.size() == 1 && pack_errors[0].find("animationGraph: " + NOWHERE5 + " is not a loaded") != std::string::npos,
+          "one error names the graph" + (pack_errors.empty() ? std::string() : ": " + pack_errors[0]));
+    check(logged(KILN_LOG_INFO, NOWHERE5) == 0, "and no line says that it can't be checked");
+    clean();
+    {
+        std::lock_guard lock(store_mutex());
+        std::vector<std::string> errs;
+        apply_value(31, kCodeSeq | 1, KILN_GD_TEMPLATES, row, "animationGraph", NOWHERE5, "code", &errs);
+        after_changes();
+        check(errs.size() == 1, "code is told: " + std::to_string(errs.size()));
+    }
+    check(ref_at(GRAPH) == GR_OLD, "code: the game's own stays: " + ref_at(GRAPH));
+    clean();
+    server_says({{"animationGraph", NOWHERE5}, {"itemRef", G_NEW}, {"item", idof(G_NEW)}});
+    no_errors("a server's graph this game lacks");
+    check(ref_at(GRAPH) == GR_OLD && logged(KILN_LOG_WARN, "keeps its own") == 1, "a joined client keeps its own, one warning: " + ref_at(GRAPH));
+    pair_is(ITEM_REF, ITEM, G_NEW, idof(G_NEW), "the rest of the server's state");
+    clean();
+}
+
 }  // namespace
 
 int main() {
@@ -739,7 +775,8 @@ int main() {
                                                      {"code", code_takes_and_gives_back},
                                                      {"once a rule", a_rule_says_it_once},
                                                      {"sync", the_sync_sends_both},
-                                                     {"a joined client", a_joined_client}};
+                                                     {"a joined client", a_joined_client},
+                                                     {"a graph nothing has", a_graph_nothing_has}};
     for (const auto& [name, fn] : all) {
         const size_t before = failures.size();
         fn();

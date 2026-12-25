@@ -6720,7 +6720,11 @@
     "steamCloudBadge": "Steam 云存档",
     "needsKilnBadge": "需要 Kiln 33.10+",
     "needsKilnTip": "这个世界的建筑可能需要更多内存。Kiln {version} 或更高版本会自动扩展建筑内存。默认情况下，未安装 Kiln 的玩家无法加入。",
-    "backupsCount": "备份 ({count})"
+    "backupsCount": "备份 ({count})",
+    "oldCopies": {
+      "other": "有 {count} 个旧副本，是游戏更改存档格式之前留下的。游戏不会加载它们。"
+    },
+    "oldCopiesOpen": "打开文件夹"
   },
   "ticks": {
     "now": "现在",
@@ -9055,7 +9059,10 @@
       "originalSlot": "原始槽位",
       "archived": "归档时间",
       "size": "大小"
-    }
+    },
+    "oldCopySlot": "旧副本：{slot}",
+    "oldCopyRestoreNote": "这是来自文件夹 {folder} 的旧副本。它会放回该文件夹，而不是某个槽位，游戏不会加载它。",
+    "oldCopyExists": "文件夹 {folder} 中已有一个不同的 {file}。Kiln 不会替换它，因此这个旧副本会留在归档中。"
   },
   "profileSaves": {
     "title": "配置存档",

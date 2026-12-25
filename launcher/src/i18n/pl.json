@@ -7909,7 +7909,14 @@
     "steamCloudBadge": "Steam Cloud",
     "needsKilnBadge": "Wymaga Kiln 33.10+",
     "needsKilnTip": "Ten świat może wymagać więcej pamięci na budowle. Kiln w wersji {version} lub nowszej zwiększa ją automatycznie. Domyślnie gracze bez Kiln nie mogą dołączyć.",
-    "backupsCount": "Kopie zapasowe ({count})"
+    "backupsCount": "Kopie zapasowe ({count})",
+    "oldCopies": {
+      "one": "{count} stara kopia sprzed zmiany formatu zapisu w grze. Gra jej nie wczytuje.",
+      "few": "{count} stare kopie sprzed zmiany formatu zapisu w grze. Gra ich nie wczytuje.",
+      "many": "{count} starych kopii sprzed zmiany formatu zapisu w grze. Gra ich nie wczytuje.",
+      "other": "{count} starej kopii sprzed zmiany formatu zapisu w grze. Gra ich nie wczytuje."
+    },
+    "oldCopiesOpen": "Otwórz folder"
   },
   "ticks": {
     "now": "teraz",
@@ -10491,7 +10498,10 @@
       "originalSlot": "Pierwotne miejsce",
       "archived": "Zarchiwizowano",
       "size": "Rozmiar"
-    }
+    },
+    "oldCopySlot": "Stara kopia: {slot}",
+    "oldCopyRestoreNote": "To stara kopia z folderu {folder}. Wraca tam, a nie do miejsca zapisu, i gra jej nie wczytuje.",
+    "oldCopyExists": "W folderze {folder} jest już inny plik {file}. Kiln go nie zastępuje, więc ta stara kopia zostaje w archiwum."
   },
   "profileSaves": {
     "title": "Zapisy profilu",
