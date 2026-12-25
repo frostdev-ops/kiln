@@ -90,6 +90,28 @@ class Sealed(unittest.TestCase):
         self.assertEqual("exit", self.ended([3, 4], why="exit").why)
 
 
+class Told(Several):
+    """systemd ends a scope with SIGTERM when the kernel has ended a process in it, and that looks like a person who ends the step."""
+
+    def verdict(self, kernel):
+        path = f"{self.repo}/tools/pipe/supervise.py"
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text.replace("    by_kernel = group.killed_for_memory()\n", f"    by_kernel = {kernel!r} if ended else ''\n"))
+        self.slow(0)
+        self.write("run/slow.sh", "#!/bin/sh\nkill -TERM $PPID\nsleep 20\n")
+        self.commit()
+        self.home_run("slow1", want=None)
+        return self.made()["slow1"]["verdict"]
+
+    def test_the_kernel_ended_a_process_of_it(self):
+        self.assertEqual("INFRA", self.verdict("machine"))
+
+    def test_somebody_ended_it(self):
+        self.assertEqual("STOPPED", self.verdict(""))
+
+
 def _can():
     return slices.sudo() and os.path.exists("/sys/fs/cgroup/cgroup.controllers") and os.path.exists("/run/systemd/system")
 
@@ -161,6 +183,8 @@ class Below(InSlice):
         engine = self.main_pid()
         self.assertEqual(f"/{self.base}.slice/{self.of}/{self.unit}.service", slices.group(engine))
         self.assertEqual(os.getuid(), os.stat(f"/proc/{engine}").st_uid)
+        with open(f"/proc/{engine}/oom_score_adj", encoding="ascii") as f:
+            rather = int(f.read())
         time.sleep(1)
         with open(f"{self.home}/go", "w", encoding="ascii"):
             pass
@@ -171,7 +195,8 @@ class Below(InSlice):
         for n in (1, 2):
             where, uid, score = self.looked(n)
             self.assertRegex(where, rf"^0::/{self.base}\.slice/{self.of}/pipe-step-[0-9a-f-]+\.scope$")
-            self.assertEqual((os.getuid(), slices.RATHER), (int(uid), int(score)))
+            self.assertEqual(os.getuid(), int(uid))
+            self.assertGreaterEqual(int(score), rather + 100, "without memory the kernel takes a step before the engine")
         self.nothing_left()
 
     def test_the_engine_is_killed(self):
@@ -201,6 +226,24 @@ class Below(InSlice):
         os.kill(self.main_pid(), 9)
         self.ended(p, "one")
         self.assertEqual(("PASS", 2), (self.lines()[-1]["verdict"], [e["ev"] for e in self.lines()].count("begin")))
+        self.nothing_left()
+
+    def test_an_engine_that_is_just_coming_is_left_alone(self):
+        """Its connection was cut at once, and the next `pipe hold` is there before the engine holds its post box."""
+        self.steps_that_look("true")
+        path = f"{self.repo}/tools/pipe/pipe"
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text.replace("import argparse\n", "import argparse, sys, time\nsys.argv[1] == 'run' and time.sleep(4)\n", 1))
+        self.commit()
+        p = self.hold()
+        self.until(self.main_pid, "the unit")
+        engine = self.main_pid()
+        self.kill(p)
+        self.assertEqual([], self.lines(), "too late for this test")
+        self.ended(self.hold(), "one")
+        self.assertEqual([engine], [e["pid"] for e in self.lines() if e["ev"] == "begin"])
         self.nothing_left()
 
     def test_its_time_is_up(self):
