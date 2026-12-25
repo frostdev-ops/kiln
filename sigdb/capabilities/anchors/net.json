@@ -10,7 +10,7 @@
     "managed/services/Kiln.Network/Admission.cs:693-701": "private static void RequireHoldAll",
     "managed/services/Kiln.Network/Engine.cs:1268": "var rc = NetAdmission",
     "managed/services/Kiln.Network/EntityHolds.cs:280-303": "private static void Report",
-    "managed/services/Kiln.Network/Network.cs:620": "[RequiresCapability(\"",
+    "managed/services/Kiln.Network/Network.cs:668": "[RequiresCapability(\"",
     "managed/services/Kiln.Network/PlayerGate.cs:22-71": "internal static void Start",
     "managed/services/Kiln.Players/PlayerAdmin.cs:259": "internal const string KickCapability",
     "native/core/abi/services/kiln_net_holds.h:48-56": "typedef struct KilnNetHoldsApi",

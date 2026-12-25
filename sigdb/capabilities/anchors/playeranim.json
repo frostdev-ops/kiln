@@ -3,7 +3,7 @@
   "area": "playeranim",
   "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/playeranim.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
   "anchors": {
-    "docs/re/npc-internals.md:257": "| `0x168af2e0` | `DynamicLocomotion",
+    "docs/re/npc-internals.md:258": "| `0x168af2e0` | `DynamicLocomotion",
     "native/core/abi/services/kiln_playeranim.h:38": "#define KILN_PLAYERANIM_SERVICE",
     "native/services/playeranim/numbers.cpp:173-190": "uint32_t KILN_CALL request_one",
     "native/services/playeranim/numbers.cpp:194-218": "void creature_one(const",

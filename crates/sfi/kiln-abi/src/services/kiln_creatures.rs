@@ -37,6 +37,18 @@ pub const KILN_CIRCLE_PHASE_FIGHTING: i32 = 2;
 pub const KILN_CIRCLE_PHASE_NONE: i32 = 0;
 pub const KILN_CIRCLE_PHASE_WAITING: i32 = 3;
 pub const KILN_CIRCLE_RADIUS: i32 = 1;
+pub const KILN_CLIP_TIME_F_FADING: u32 = 2;
+pub const KILN_CLIP_TIME_F_LENGTH: u32 = 4;
+pub const KILN_CLIP_TIME_F_LOOPS: u32 = 1;
+pub const KILN_CLIP_TIME_INSIDE_STEP: u32 = 6;
+pub const KILN_CLIP_TIME_KNOWN: u32 = 1;
+pub const KILN_CLIP_TIME_NOT_RUN_YET: u32 = 4;
+pub const KILN_CLIP_TIME_NO_CLIP: u32 = 5;
+pub const KILN_CLIP_TIME_NO_CREATURE: u32 = 2;
+pub const KILN_CLIP_TIME_NO_GRAPH: u32 = 3;
+pub const KILN_CLIP_TIME_UNAVAILABLE: u32 = 8;
+pub const KILN_CLIP_TIME_UNKNOWN: u32 = 0;
+pub const KILN_CLIP_TIME_UNREADABLE: u32 = 7;
 pub const KILN_CREATURES_SERVICE: &[u8] = b"kiln.creatures\0";
 pub const KILN_CREATURES_VERSION: u32 = 1;
 pub const KILN_CREATURE_ANIMAL: i32 = 3;
@@ -411,6 +423,18 @@ pub struct KilnCreatureScreenGraph {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnCreatureClipTime {
+    pub size: u32,
+    pub status: u32,
+    pub share: f32,
+    pub length: f32,
+    pub state: u32,
+    pub node: u32,
+    pub flags: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnCreatureNoiseRequest {
     pub size: u32,
     pub source: KilnEntity,
@@ -594,4 +618,6 @@ pub struct KilnCreaturesApi {
     pub circle_set: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, *const KilnCreatureCircleOrder, *mut KilnStr) -> KilnResult>,
     pub circle_stop: Option<unsafe extern "C" fn(KilnOwner, KilnEntity) -> KilnResult>,
     pub circle_get: Option<unsafe extern "C" fn(KilnEntity, *mut KilnCreatureCircleState) -> KilnResult>,
+    pub graph_time_get: Option<unsafe extern "C" fn(KilnEntity, *mut KilnCreatureClipTime) -> KilnResult>,
+    pub graph_screen_time_get: Option<unsafe extern "C" fn(KilnEntity, *mut KilnCreatureClipTime) -> KilnResult>,
 }

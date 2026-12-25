@@ -280,6 +280,7 @@ enum: Ignored, Granted, Declined
 
 ## Memory — Reads and writes the game process's memory, and applies byte patches (access transformers) that are restored automatically when the mod unloads.
 - `static Patch(nuint address, params byte[] bytes) -> HookHandle` — Overwrites bytes at `address`, remembering the originals; restored when the handle is removed or the mod unloads.
+- `static PatchGroup(params PatchPlace[] places) -> PatchGroup` `1.0.0` — Makes a patch group: several places switched together, all or none.
 - `static Read<T>(nuint address) -> T` — Reads `T` from `address`.
 - `static ReadBytes(nuint address, int count) -> byte[]` — Copies `count` bytes from `address`.
 - `static TryRead<T>(nuint address, out T value) -> bool` — Reads `T` from `address` like `Memory.Read` but returns false instead of throwing when the memory is unreadable.
@@ -293,6 +294,21 @@ enum: Ignored, Granted, Declined
 - `static FindUnique(string pattern) -> nuint` — The single address whose original bytes match `pattern` ("48 8B ??
 - `static Read(nuint address, int count) -> byte[]` — The bytes at `address` as they are in the exe file.
 - `static TryFindUnique(string pattern, out nuint address, out string why) -> bool` — Like `OriginalCode.FindUnique`, without throwing; `why` says "no match", "N+ matches", or why the pattern or...
+
+## PatchGroup `1.0.0` — Several code patches switched together: every place gets its new bytes, or none does.
+- `Dispose() -> void` — Ends the group, like `PatchGroup.Remove`.
+- `Remove() -> void` — Ends the group and frees its places.
+- `Set(bool on) -> PatchGroupState` — Switches the group on or off and returns where it stands: `PatchGroupState.On` or `PatchGroupState.Off` when it was...
+- `State { get; } -> PatchGroupState` — Where the group stands now.
+
+## PatchGroupState `1.0.0` — Where a `PatchGroup` stands.
+enum: Removed, Off, On, WaitingOn, WaitingOff
+
+## PatchPlace `1.0.0` — One place of a `PatchGroup`: the bytes an address holds while the group is on.
+- `PatchPlace(nuint address, byte[] bytes, byte[]? expected = null)` — A place at `address` that holds `bytes` while the group is on; off, it holds what was there when the group was made.
+- `Address { get; } -> nuint` — Where the bytes go.
+- `Bytes { get; } -> ReadOnlyMemory<byte>` — The bytes the place holds while the group is on.
+- `Expected { get; } -> ReadOnlyMemory<byte>?` — The bytes that must be there when the group is made, or null when the group takes what it finds.
 
 ## PeCode — The .text section of a PE32+ file as it is mapped at `loadedBase`: its bytes, with the image's DIR64 base relocations applied for the difference between the preferred...
 - `FindUnique(ReadOnlySpan<short> pattern, out int count) -> long` — The RVA of the single match of `pattern` (see `BytePattern`), or -1.

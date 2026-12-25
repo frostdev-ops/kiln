@@ -28,11 +28,13 @@ public static class BuildEventCells
     /// Empty (<see cref="CellBox.IsEmpty"/>) for a prop, and for an action a zone or a protected object refused. Null when it
     /// cannot be known; <see cref="ChangedCellsReason"/> says why. Tick thread. Since 1.0.</summary>
     /// <param name="e">The event.</param>
+    [TickThreadOnly]
     public static CellBox? ChangedCells(this BuildEvent e) => Cells(e, out _);
 
     /// <summary>Why <see cref="ChangedCells"/> is null: <see cref="BuildEvent.ChangedBoxReason"/>, or that the server world's
     /// grid could not be read. Empty when it is not null. Never null. Tick thread. Since 1.0.</summary>
     /// <param name="e">The event.</param>
+    [TickThreadOnly]
     public static string ChangedCellsReason(this BuildEvent e) => Cells(e, out var reason) is null ? reason : "";
 
     private static CellBox? Cells(BuildEvent e, out string reason)

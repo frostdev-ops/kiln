@@ -193,9 +193,9 @@ Kiln.PropLootState.Rolled.init -> void
 Kiln.PropLootState.Deconstruct(out Kiln.EntityId Container, out uint Node, out bool Rolled) -> void
 Kiln.PropLootState.DisplayName.get -> string!
 Kiln.PropLootState.Equals(Kiln.PropLootState other) -> bool
-override Kiln.PropLootState.Equals(object? obj) -> bool
+~override Kiln.PropLootState.Equals(object obj) -> bool
 override Kiln.PropLootState.GetHashCode() -> int
-override Kiln.PropLootState.ToString() -> string!
+~override Kiln.PropLootState.ToString() -> string
 static Kiln.PropLootState.operator ==(Kiln.PropLootState left, Kiln.PropLootState right) -> bool
 static Kiln.PropLootState.operator !=(Kiln.PropLootState left, Kiln.PropLootState right) -> bool
 static Kiln.Build.LootOf(Kiln.EntityId entity) -> Kiln.PropLootState?

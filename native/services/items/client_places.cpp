@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder localPlayer (the player's graves and the flame altars from the client's own lists, copied when a mod asks; reads only)
 // kiln.places.client (kiln_client_places.h): the player's graves and the flame altars, read from the lists the game's
 // client keeps for its map (client_places_core.h; feature places.client, sigdb/symbols/client.d/client-places.json). The
 // lists are the ones GreeneyeDS's Embervale Teleport and Town Portals read (MIT, Copyright (c) 2026 Greeneye0).

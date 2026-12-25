@@ -4241,9 +4241,9 @@ void test_patch_groups() {
     DWORD exit_code = 0;
     // Another group's first, quick tries are not this one's: its own come further and further apart (the 20th, which is
     // logged, after about 6 s), so many switches elsewhere do not stop the game's threads more often for it.
-    HANDLE in_b = park_thread(reinterpret_cast<void*>(b), 1, false, 0, false);
-    check(in_b != nullptr, "a thread parked inside a place of the other group");
-    if (in_b) {
+    HANDLE in_other = park_thread(reinterpret_cast<void*>(b), 1, false, 0, false);
+    check(in_other != nullptr, "a thread parked inside a place of the other group");
+    if (in_other) {
         const size_t long_waits = log_count("still waits to be turned");
         for (int i = 0; i < 40; ++i) {
             A->group_set(g, i % 2 == 0 ? 1 : 0);
@@ -4252,10 +4252,10 @@ void test_patch_groups() {
         check(log_count("still waits to be turned") == long_waits && A->group_state(g) == KILN_PATCH_GROUP_OFF &&
                   A->group_state(gce) == KILN_PATCH_GROUP_WAITING_ON && game_group_a(0) == 1,
               "each waiting group keeps its own pace");
-        ResumeThread(in_b);
-        check(WaitForSingleObject(in_b, kMustEndMs) == WAIT_OBJECT_0 && GetExitCodeThread(in_b, &exit_code) && exit_code == 10,
+        ResumeThread(in_other);
+        check(WaitForSingleObject(in_other, kMustEndMs) == WAIT_OBJECT_0 && GetExitCodeThread(in_other, &exit_code) && exit_code == 10,
               "that thread runs on in the old code", std::to_string(exit_code));
-        CloseHandle(in_b);
+        CloseHandle(in_other);
     }
     ResumeThread(th);
     check(WaitForSingleObject(th, kMustEndMs) == WAIT_OBJECT_0 && GetExitCodeThread(th, &exit_code) && exit_code == 42,

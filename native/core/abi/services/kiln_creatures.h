@@ -422,6 +422,32 @@ typedef struct KilnCreatureScreenGraph {
     uint32_t waiting;  /* 1: its graph has not run since it is followed: the rest says nothing yet */
 } KilnCreatureScreenGraph;
 
+/* Where in its clip a creature is (graph_time_get, graph_screen_time_get, since 1.0; capability
+ * creatures.animation_time). "Clip" is what the game's graph nodes RelevantAnimTimeRatio look at: from the graph's root
+ * through layers (their base), containers, cached poses, choices and state machines (the state they are in) to the first
+ * clip or number blend (docs/re/animation-graph-time.md). */
+#define KILN_CLIP_TIME_UNKNOWN 0u     /* never answered by a call */
+#define KILN_CLIP_TIME_KNOWN 1u       /* share, node and flags say where it is */
+#define KILN_CLIP_TIME_NO_CREATURE 2u /* no such entity in this world, or no such world */
+#define KILN_CLIP_TIME_NO_GRAPH 3u    /* it has no animation graph, or the graph's data is not loaded */
+#define KILN_CLIP_TIME_NOT_RUN_YET 4u /* its graph was not evaluated yet (the first step after a spawn) */
+#define KILN_CLIP_TIME_NO_CLIP 5u     /* what plays has no clip to be far into: an empty pose, a still one, a bare transition */
+#define KILN_CLIP_TIME_INSIDE_STEP 6u /* asked from inside the world's step (a program or wrap), or while its graph was evaluated */
+#define KILN_CLIP_TIME_UNREADABLE 7u  /* a check failed; kiln.log names it once */
+#define KILN_CLIP_TIME_UNAVAILABLE 8u /* this build or this process cannot (the capability row says why) */
+#define KILN_CLIP_TIME_F_LOOPS 1u  /* at its end it begins again */
+#define KILN_CLIP_TIME_F_FADING 2u /* a state machine on the way is in a transition: this is the incoming state's */
+#define KILN_CLIP_TIME_F_LENGTH 4u /* `length` is known */
+typedef struct KilnCreatureClipTime {
+    uint32_t size;   /*  0  in: sizeof(KilnCreatureClipTime) */
+    uint32_t status; /*  4  KILN_CLIP_TIME_* */
+    float share;     /*  8  how far into the clip, 0 to 1; a number blend's, of the blend as a whole. 0 unless KNOWN */
+    float length;    /* 12  seconds it takes at speed 1 (a blend: its items' lengths mixed); 0 without F_LENGTH */
+    uint32_t state;  /* 16  the state id the graph is asked for; 0: none, or not read */
+    uint32_t node;   /* 20  the graph's id of the clip or blend that counts; 0 unless KNOWN */
+    uint32_t flags;  /* 24  KILN_CLIP_TIME_F_* */
+} KilnCreatureClipTime; /* 28 bytes */
+
 /* Noise event emission & heard-noise readback (since 1.0, kiln#425). */
 #define KILN_NOISE_SNEAKING 1u /* bit 0 of KilnCreatureNoiseRequest.flags: NoiseEventFlag::IsSneaking */
 typedef struct KilnCreatureNoiseRequest {
@@ -933,6 +959,17 @@ typedef struct KilnCreaturesApi {
     KilnResult(KILN_CALL* circle_set)(KilnOwner owner, KilnEntity entity, const KilnCreatureCircleOrder* order, KilnStr* out_reason);
     KilnResult(KILN_CALL* circle_stop)(KilnOwner owner, KilnEntity entity);
     KilnResult(KILN_CALL* circle_get)(KilnEntity entity, KilnCreatureCircleState* out);
+
+    /* ---- since 1.0: where in its clip a creature is (appended; check header.size >= 632) ----
+     * graph_time_get: the server's creature. Tick thread, server world, between world steps.
+     * graph_screen_time_get: this screen's creature, by the id the client knows it by. The client world's thread, between
+     *   its steps. The two worlds play their graphs on their own clocks: draw by the screen's.
+     * Both fill `out` whole and return KILN_OK; out->status says whether there is a number, and why not. Reads only:
+     * nothing is hooked, followed or kept, before or after a call. KILN_ERR_INVALID_ARGUMENT: entity 0, out NULL or
+     * out->size too small; KILN_ERR_WRONG_THREAD: another thread (from inside a program or wrap on any thread the answer
+     * is KILN_CLIP_TIME_INSIDE_STEP instead). */
+    KilnResult(KILN_CALL* graph_time_get)(KilnEntity entity, KilnCreatureClipTime* out);
+    KilnResult(KILN_CALL* graph_screen_time_get)(KilnEntity entity, KilnCreatureClipTime* out);
 } KilnCreaturesApi;
 
 #if defined(__cplusplus) && (defined(_WIN64) || defined(__x86_64__) || defined(__aarch64__))
@@ -951,7 +988,9 @@ static_assert(offsetof(KilnCreaturesApi, hit_shapes_bind) == 536, "KilnCreatures
 static_assert(offsetof(KilnCreaturesApi, make_noise) == 576, "KilnCreaturesApi.make_noise (managed mirror: Kiln.Creatures/Noise.cs, NoiseNative.Table)");
 static_assert(offsetof(KilnCreaturesApi, last_noise) == 584, "KilnCreaturesApi.last_noise (managed mirror: Kiln.Creatures/Noise.cs, NoiseNative.Table)");
 static_assert(offsetof(KilnCreaturesApi, circle_set) == 592, "KilnCreaturesApi.circle_set (managed mirror: Kiln.Creatures/Circling.cs, CircleNative.Table)");
-static_assert(sizeof(KilnCreaturesApi) == 616, "KilnCreaturesApi ends after circle_get (append rows after it)");
+static_assert(offsetof(KilnCreaturesApi, graph_time_get) == 616, "KilnCreaturesApi.graph_time_get (managed mirror: Kiln.PlayerAnim/GraphNumbersNative.cs, Table)");
+static_assert(sizeof(KilnCreaturesApi) == 632, "KilnCreaturesApi ends after graph_screen_time_get (append rows after it)");
+static_assert(sizeof(KilnCreatureClipTime) == 28, "KilnCreatureClipTime (managed mirror: Kiln.PlayerAnim/GraphNumbersNative.cs, ClipTime)");
 static_assert(sizeof(KilnCreatureCircleOrder) == 56 && sizeof(KilnCreatureCircleState) == 160,
               "KilnCreatureCircle* layouts (managed mirror: Kiln.Creatures/Circling.cs)");
 static_assert(sizeof(KilnCreatureNoiseRequest) == 48 && sizeof(KilnCreatureLastNoise) == 72,

@@ -172,7 +172,7 @@
       ],
       "evidence": [
         "managed/services/Kiln.Spawn/SpawnCapabilities.cs:48-49",
-        "native/services/spawn/spawn.cpp:1902",
+        "native/services/spawn/spawn.cpp:1916",
         "native/services/spawn/spawn.cpp:524-530"
       ],
       "confidence": "checked",
@@ -238,7 +238,7 @@
       ],
       "evidence": [
         "native/services/spawn/game.cpp:512-527",
-        "native/services/spawn/spawn.cpp:1900",
+        "native/services/spawn/spawn.cpp:1914",
         "native/services/spawn/tests/spawn_owner_sigdb_test.py:26-27"
       ],
       "confidence": "checked",

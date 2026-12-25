@@ -213,4 +213,5 @@ pub struct KilnSpawnApi {
     pub owner_info: Option<unsafe extern "C" fn(KilnEntity, *mut KilnSpawnOwnerInfo) -> KilnResult>,
     pub set_owner_listener: Option<unsafe extern "C" fn(KilnOwner, KilnSpawnOwnerListenerFn, *mut core::ffi::c_void) -> KilnResult>,
     pub owner_items: Option<unsafe extern "C" fn(KilnEntity, *mut u32, *mut u32) -> KilnResult>,
+    pub loot_node_at: Option<unsafe extern "C" fn(*const KilnVec3, *mut u32) -> KilnResult>,
 }

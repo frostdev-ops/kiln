@@ -532,6 +532,7 @@ const KilnCreaturesApi kTable = {
     &hit_shapes_bind_api, &hit_shapes_unbind_api, &hit_shapes_set_enabled_api, &hit_shapes_get_api, &hit_shapes_status_api,
     &program_make_noise, &program_last_noise,
     &circle_set_api, &circle_stop_api, &circle_get_api,
+    &graph_time_get_api, &graph_screen_time_get_api,
 };
 
 }  // namespace

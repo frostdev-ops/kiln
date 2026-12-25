@@ -3314,8 +3314,9 @@ void test_step_place_lost() {
     check(!s.holds.wants(sh::kAnimation) && s.holds.wants(sh::kFall), "lost: only that place, and it is not claimed again");
     const Held late = step_hold(f, n, "rootMotionScale.z", KILN_GATE_PIN, 2);
     f.tick();
-    check(res(*f.g, late.ticket).outcome == KILN_GATE_REFUSED && has(res(*f.g, late.ticket).reason, "could not hook"),
-          std::string("lost: a new hold there is refused with the reason: ") + res(*f.g, late.ticket).reason);
+    const KilnGateResult r = res(*f.g, late.ticket);  // once: a result is gone after its second reading
+    check(r.outcome == KILN_GATE_REFUSED && has(r.reason, "could not hook"),
+          std::string("lost: a new hold there is refused with the reason: ") + r.reason);
 }
 
 // ---- the movement values (jumps used): read, written and reverted; unmapped where the build lacks the place ----

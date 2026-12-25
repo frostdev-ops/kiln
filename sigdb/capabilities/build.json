@@ -36,7 +36,7 @@
         "managed/services/Kiln.Build/Water.cs:14-19",
         "managed/services/Kiln.Build/Water.cs:279-290",
         "managed/services/Kiln.Build/WaterWorld.cs:91-109",
-        "managed/services/Kiln.Build/Journal.cs:761-842"
+        "managed/services/Kiln.Build/Journal.cs:793-874"
       ],
       "confidence": "checked",
       "note": "Since 0.2.0-dev.32.17. Requested base/zone/persistence rules are checked per operation, and again before every undo, redo or rollback water write. WaterBehaviour is read from reflected data by name. No managed game offsets, material-id tables or new native hook. Runtime behavior remains unverified in a game."
@@ -619,8 +619,8 @@
       },
       "evidence": [
         "native/services/build/build.cpp:715-720",
-        "native/services/build/props.cpp:534-545",
-        "native/services/build/props.cpp:109"
+        "native/services/build/props.cpp:538-549",
+        "native/services/build/props.cpp:113"
       ],
       "confidence": "checked",
       "note": "ItemFind + reads at the item offsets (g38_items::ItemRegistry singleton by name); the template it yields feeds kiln.build's prop spawn (class 4 on kiln.build)"
@@ -767,7 +767,7 @@
             "keen::WorldTransform.scale",
             "keen::ecs::ScaleComponent.uniformScale"
           ],
-          "at": "native/services/build/props.cpp:617-655"
+          "at": "native/services/build/props.cpp:648-686"
         }
       ],
       "api": [
@@ -776,8 +776,8 @@
       ],
       "evidence": [
         "native/services/build/prop_scale.h:96-127",
-        "native/services/build/props.cpp:493-526",
-        "docs/re/build.md:762-817"
+        "native/services/build/props.cpp:497-530",
+        "docs/re/build.md:777-832"
       ],
       "confidence": "checked",
       "note": "since 0.2.0-dev.32.17; decided at kiln.build's on_ready (pending until the world runs when the build's reflection is not there yet); placement at the template's own size does not depend on it"
@@ -1174,7 +1174,7 @@
         "native/services/build/water_store_dynamic.h:104-338",
         "native/services/build/water_store_dynamic.cpp:860-932",
         "sigdb/symbols/server.d/build.json:529-600",
-        "docs/re/world.md:1180-1411"
+        "docs/re/world.md:1202-1433"
       ],
       "confidence": "checked",
       "note": "Since 0.2.0-dev.33.17. Default on (kiln/config/build.json waterStoreDynamic: true, waterStoreMaxMiB: 0 = uncapped, waterStoreCapForVanilla: false). Off with one warning when the feature, a constant, a gate function or the shared registry is missing; a heap whose name or size differs is left alone. Lab-tested on a dedicated server; the hosted path (client exe) and optional waterStoreCapForVanilla switch (off by default) are verified by host tests, not seen in a game. The switch reads kiln.net's peer list (KilnNetApi.peers: not proved, record state 3) and stays off, with one warning, where net.players is unmapped or kiln.net has no server role; it is not an input of this row, whose growth does not rest on it. A player's own 40 MiB \"WaterData_Client\" display heap (the host's too) grows under build.water_display_dynamic, with the same switch."
@@ -1218,7 +1218,7 @@
         "native/services/build/water_wake.h:71-178",
         "native/services/build/water_wake.cpp:40-112",
         "sigdb/symbols/server.d/build.json:609-620",
-        "docs/re/world.md:1280-1350"
+        "docs/re/world.md:1302-1372"
       ],
       "confidence": "checked",
       "note": "Since 0.2.0-dev.33.23. On with no setting wherever this process runs a world's water (a dedicated server, a hosting player's game), with or without the water heap's growth. Off with one line when the feature or the gate function is missing, and when the set does not look as expected or cannot be read: the game then acts as without Kiln. 26430253 / 26430625 have no such set: the feature is off there. Lab-tested on a dedicated server before the once-a-second pacing (the paced fix is checked in the host tests; its lab check is due in the 33.23 lab phase); the hosting player's game is read (the same step, set and pattern on client 27410447), not run."
@@ -1305,7 +1305,7 @@
         "native/services/build/water_store_dynamic.h:44-214",
         "native/services/build/water_store_dynamic.cpp:936-981",
         "sigdb/symbols/client.d/build.json:7-66",
-        "docs/re/world.md:1412-1507"
+        "docs/re/world.md:1434-1529"
       ],
       "confidence": "checked",
       "note": "Since 0.2.0-dev.33.17. Client only: a dedicated server makes no display heap (each server exe holds an uncalled copy of the function). The same switch as build.water_store_dynamic (kiln/config/build.json waterStoreDynamic: true); waterStoreMaxMiB does not apply. Off with one line when the switch is off, or with one warning when the feature, the constant, the gate function or the shared registry is missing; a heap whose name or size differs is left alone. Checked on all six pinned client builds (water_display_dynamic_sigdb_test.py) and in host tests (ASan/UBSan, TSan); not seen in a game (the lab runs no client). A game-log watch (subscribe_log, no game symbol) says once in plain words when growth could not help, and when the game's fixed 6 MiB message buffer inside the heap is full (Kiln does not grow it)."
@@ -1367,7 +1367,7 @@
         "sigdb/symbols/server.d/build.json:433-530",
         "native/services/build/fog_jobs.h:120-146",
         "native/services/build/fog_jobs.cpp:148-199",
-        "docs/re/build.md:1091-1155"
+        "docs/re/build.md:1106-1170"
       ],
       "confidence": "checked",
       "note": "Default on (kiln/config/build.json fogJobOverflow: true): nothing changes while the queue never fills. Off with one warning when the feature, a constant or a hook is missing; off for the session when the game's push does not take a job back into a free slot."
@@ -1535,10 +1535,10 @@
             "build/item.material_ref"
           ],
           "literals": [
-            "native/services/build/props.cpp:41 component hashes CurrentTransform 0x027ac564, UsedItem 0x0b02361d, DisableRandomLootOnDestroy 0x72462ce1, BaseId 0x4927f4e2",
-            "native/services/build/props.cpp:64 WorldTransform {i64 pos[3] (32.32), float rot[4], float scale[3], pad} packed"
+            "native/services/build/props.cpp:42 component hashes CurrentTransform 0x027ac564, UsedItem 0x0b02361d, DisableRandomLootOnDestroy 0x72462ce1, BaseId 0x4927f4e2",
+            "native/services/build/props.cpp:67 WorldTransform {i64 pos[3] (32.32), float rot[4], float scale[3], pad} packed"
           ],
-          "at": "native/services/build/props.cpp:622"
+          "at": "native/services/build/props.cpp:653"
         },
         {
           "what": "releases the baked-world column lock that build/BaseColumnAcquire took (InterlockedDecrement or +0x7fff0000 on the lock word) after copying a brick out of a 0xa0-byte handle",
@@ -1571,7 +1571,7 @@
       "evidence": [
         "native/services/build/build.cpp:615-644",
         "native/services/build/build.cpp:766-787",
-        "native/services/build/props.cpp:549-660",
+        "native/services/build/props.cpp:571-682",
         "native/core/abi/services/kiln_build.h:48"
       ],
       "confidence": "checked",
@@ -1595,7 +1595,7 @@
       "writes": [
         {
           "what": "compare-and-write history reversal and sliced cell edits through existing Kiln.Build APIs; transactions also group prop calls",
-          "at": "managed/services/Kiln.Build/Journal.cs:313"
+          "at": "managed/services/Kiln.Build/Journal.cs:321"
         }
       ],
       "api": [
@@ -1605,8 +1605,8 @@
       ],
       "evidence": [
         "managed/services/Kiln.Build/Build.cs:63-64",
-        "managed/services/Kiln.Build/Jobs.cs:392",
-        "managed/services/Kiln.Build/Journal.cs:313"
+        "managed/services/Kiln.Build/Jobs.cs:404",
+        "managed/services/Kiln.Build/Journal.cs:321"
       ],
       "confidence": "checked",
       "note": "Since 0.2.0-dev.32.16. The row/Available guard says the managed mechanism and table are present; the existing per-operation read/write/prop guards still decide each call. No new native layout or game values."
@@ -1629,7 +1629,7 @@
       "writes": [
         {
           "what": "compare-and-write history reversal and sliced cell edits through existing Kiln.Build APIs; transactions also group prop calls",
-          "at": "managed/services/Kiln.Build/Journal.cs:313"
+          "at": "managed/services/Kiln.Build/Journal.cs:321"
         }
       ],
       "api": [
@@ -1641,8 +1641,8 @@
       ],
       "evidence": [
         "managed/services/Kiln.Build/Build.cs:63-64",
-        "managed/services/Kiln.Build/Jobs.cs:392",
-        "managed/services/Kiln.Build/Journal.cs:313"
+        "managed/services/Kiln.Build/Jobs.cs:404",
+        "managed/services/Kiln.Build/Journal.cs:321"
       ],
       "confidence": "checked",
       "note": "Since 0.2.0-dev.32.16. The row/Available guard says the managed mechanism and table are present; the existing per-operation read/write/prop guards still decide each call. No new native layout or game values. Since 0.2.0-dev.32.18 the same row covers a job's own pace (BuildOptions.CellsPerTick/MillisecondsPerTick) and BuildJob.Hold: managed scheduling only, nothing a game build can turn off."
@@ -1676,13 +1676,13 @@
         "KilnBuildApi.prop_geometry"
       ],
       "evidence": [
-        "native/services/build/props.cpp:950",
-        "native/services/build/props.cpp:999",
-        "native/services/build/props.cpp:775",
-        "native/services/build/props.cpp:805",
-        "native/services/build/props.cpp:1060",
-        "native/services/build/props.cpp:1172",
-        "native/services/build/props.cpp:1298",
+        "native/services/build/props.cpp:995",
+        "native/services/build/props.cpp:1044",
+        "native/services/build/props.cpp:820",
+        "native/services/build/props.cpp:850",
+        "native/services/build/props.cpp:1105",
+        "native/services/build/props.cpp:1217",
+        "native/services/build/props.cpp:1343",
         "native/services/build/prop_bounds_core.h:66",
         "native/services/build/prop_bounds_core.h:159"
       ],
@@ -1710,10 +1710,10 @@
         "KilnBuildApi.props_overlapping"
       ],
       "evidence": [
-        "native/services/build/props.cpp:861",
-        "native/services/build/props.cpp:1206",
-        "native/services/build/props.cpp:1125",
-        "native/services/build/props.cpp:1275",
+        "native/services/build/props.cpp:906",
+        "native/services/build/props.cpp:1251",
+        "native/services/build/props.cpp:1170",
+        "native/services/build/props.cpp:1320",
         "native/services/build/prop_bounds_core.h:216"
       ],
       "confidence": "checked",
@@ -1744,11 +1744,11 @@
         "KilnBuildApi.prop_collider_bounds"
       ],
       "evidence": [
-        "native/services/build/props.cpp:790",
-        "native/services/build/props.cpp:1030",
-        "native/services/build/props.cpp:1060",
-        "native/services/build/props.cpp:1172",
-        "native/services/build/props.cpp:1315",
+        "native/services/build/props.cpp:835",
+        "native/services/build/props.cpp:1075",
+        "native/services/build/props.cpp:1105",
+        "native/services/build/props.cpp:1217",
+        "native/services/build/props.cpp:1360",
         "native/services/build/prop_colliders.h:47",
         "native/services/build/prop_colliders.h:120",
         "native/services/build/prop_colliders.h:237"
@@ -1777,10 +1777,10 @@
         "KilnBuildApi.props_overlapping"
       ],
       "evidence": [
-        "native/services/build/props.cpp:1221",
-        "native/services/build/props.cpp:1273",
-        "native/services/build/props.cpp:1283",
-        "native/services/build/props.cpp:1321"
+        "native/services/build/props.cpp:1266",
+        "native/services/build/props.cpp:1318",
+        "native/services/build/props.cpp:1328",
+        "native/services/build/props.cpp:1366"
       ],
       "confidence": "checked",
       "note": "Compares the authored collider bounds of loaded top-level props, including origins outside the query. Known hits remain in entity order. A complete result requires known extents, an intact scan and resident query cells in one running session."

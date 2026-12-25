@@ -73,6 +73,8 @@ uint64_t GetTickCount64(){return clock_ms;}
 void Sleep(unsigned n){++sleeps;clock_ms+=n;if(on_sleep)on_sleep();}
 HANDLE CreateThread(void*,size_t,DWORD (*fn)(void*),void*,unsigned,void*){thread_fn=fn;return thread_failure?nullptr:reinterpret_cast<HANDLE>(1);}
 void CloseHandle(HANDLE){}
+namespace emf_loader {constexpr const wchar_t* kRunningVar=L"KILN_TEST_EMF_RUNNING";}
+void SetEnvironmentVariableW(const wchar_t*,const wchar_t*){}
 struct Channel {
  first_pass::State status=first_pass::State::Expected;uint64_t start=100;
  bool open(bool){return !channel_failure;}
@@ -85,6 +87,7 @@ void write_state(){++writes;}
 void fail(Mod& m,St state,const std::string&){m.state=state;}
 void load_mod(Mod& m,unsigned){if(on_load)on_load();loads.push_back(m.id);m.state=m.fail?St::Failed:St::Loaded;
  for(const auto& need:m.needs)for(const auto& d:g_mods)if(d.id==need && d.state!=St::Loaded)m.state=St::Failed;}
+void report_failed_hosts(){}
 void start_deferred();
 void plugins_ready();
 void load_plugins(){g_first_pass.status=first_pass::State::Running;}

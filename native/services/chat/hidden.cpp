@@ -57,7 +57,8 @@ struct StrView {
     uint64_t size;
 };
 
-constexpr size_t kCommandBytes = 0x420;  // the game's UI command is 0x410 bytes; the text at +2, its length after it
+// The game's UI command: the text at +2, its length after it.
+constexpr size_t kCommandBytes = 0x420;  // kiln-game-value: not a game value: Kiln's own buffer around it, checked against chat/cmd.tail
 constexpr uint32_t kRosterSlots = 16;    // BasicPlayerInfos' records
 constexpr uint64_t kSweepMs = 1000;      // how often half messages of players who left are looked for
 
@@ -459,6 +460,7 @@ void resolve_client() {
                         cst("chat/client.allowed", &l.allowed) && cst("chat/client.local_handle", &l.own) &&
                         cst("clientitems/app.client_host", &l.app_host) && cst("clientitems/host.client", &l.host_client);
     const bool sane = consts && l.command > 0 && l.command < 256 && l.tail - 2 == static_cast<int64_t>(2 + hl::kPlainLine) &&
+                      l.tail <= static_cast<int64_t>(kCommandBytes) &&
                       l.allowed > 0 && l.own > 0;
     const bool has_api = api->size >= offsetof(KilnApi, session) + sizeof(api->session) && api->world && api->on_world_thread &&
                          api->subscribe_world_tick && api->subscribe_world;

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: exempt kiln record (Kiln's own marks and the names of its files; no game memory)
 // The crash guard's rules (start_guard.h), free of Windows calls so tests/start_guard_test.cpp runs them on any host.
 //
 // Before a mod's start code runs, a small mark says which mod is starting; when the start returns (however it returns) the

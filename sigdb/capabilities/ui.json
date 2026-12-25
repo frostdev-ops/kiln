@@ -15,24 +15,24 @@
           "clientitems/host.client"
         ],
         "literals": [
-          "native/services/ui/activity.cpp:91 the game's text field flag is a byte, 0 or 1",
-          "native/services/ui/activity.cpp:93 the tabbed menu's tab is a byte below 16, 1 is the map",
-          "native/services/ui/activity.cpp:100 the client's area-ready mark is a byte, 0 or 1"
+          "native/services/ui/activity.cpp:93 the game's text field flag is a byte, 0 or 1",
+          "native/services/ui/activity.cpp:95 the tabbed menu's tab is a byte below 16, 1 is the map",
+          "native/services/ui/activity.cpp:102 the client's area-ready mark is a byte, 0 or 1"
         ]
       },
       "hooks": [
         {
           "symbol": "clientitems/UiCommandLoop",
           "mode": "observe",
-          "at": "native/services/ui/activity.cpp:144"
+          "at": "native/services/ui/activity.cpp:146"
         }
       ],
       "api": [
         "Client.Activity"
       ],
       "evidence": [
-        "native/services/ui/activity.cpp:144",
-        "native/services/ui/activity.cpp:100"
+        "native/services/ui/activity.cpp:146",
+        "native/services/ui/activity.cpp:102"
       ],
       "confidence": "checked",
       "note": "Reads only, once a mod asks: the text field flag and menu tab of the UI root, the game client's area-ready latch. Not tried in a running game yet."
@@ -56,7 +56,7 @@
       ],
       "evidence": [
         "native/core/abi/services/kiln_ui_activity.h:1",
-        "native/services/ui/activity.cpp:157"
+        "native/services/ui/activity.cpp:159"
       ],
       "confidence": "checked",
       "note": "What the player of this client is doing, as one answer. Registered on both sides; a dedicated server's table answers unavailable."
@@ -291,13 +291,13 @@
         {
           "symbol": "chat/ChatLogAdd",
           "mode": "observe",
-          "at": "native/services/ui/chat_log.cpp:169"
+          "at": "native/services/ui/chat_log.cpp:171"
         }
       ],
       "evidence": [
-        "native/services/ui/chat_log.cpp:169",
-        "native/services/ui/chat_log.cpp:128",
-        "native/services/ui/chat_log.cpp:93"
+        "native/services/ui/chat_log.cpp:171",
+        "native/services/ui/chat_log.cpp:129",
+        "native/services/ui/chat_log.cpp:94"
       ],
       "confidence": "guess",
       "note": "the chat log's store (GitHub #44 phase 4): a raw link on ChatLogAdd, after every other link, that calls the original first and keeps a copy of a line the client's server-line handler (chatui/ClientReceiveAddLine) added; memory only. Open: that hosted and offline worlds' lines come through that handler (CLIENT-TEST)"
@@ -480,7 +480,7 @@
         "native/services/ui/ui.cpp:1172-1174",
         "native/services/ui/owner_retire.cpp:36-41",
         "native/services/ui/hud_panels.h:31-38",
-        "native/core/src/api.cpp:441-444",
+        "native/core/src/api.cpp:445-448",
         "managed/services/Kiln.Ui/UiHudNativePanels.cs:74-82"
       ],
       "confidence": "checked",
