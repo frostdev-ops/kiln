@@ -118,7 +118,8 @@ public sealed unsafe class KeepAreaTests
         Assert.Equal(40, sizeof(AreaNative.Reply));
         Assert.Equal(56, sizeof(AreaNative.Info));
         Assert.Equal(64, sizeof(AreaNative.Status));
-        Assert.Equal(56, sizeof(AreaNative.Table));
+        Assert.Equal(72, sizeof(AreaNative.Table));
+        Assert.Equal(16, sizeof(AreaNative.SendRangeRecord));
         Assert.Equal(8, (int)Marshal.OffsetOf<AreaNative.Request>(nameof(AreaNative.Request.Center)));
         Assert.Equal(24, (int)Marshal.OffsetOf<AreaNative.Reply>(nameof(AreaNative.Reply.Reason)));
         Assert.Equal(48, (int)Marshal.OffsetOf<AreaNative.Info>(nameof(AreaNative.Info.MsLeft)));
