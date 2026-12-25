@@ -479,7 +479,9 @@ a second time. `pipe accept STEP --release VERSION --reason "…"` writes one fo
 the step with a clear text when the private file has no such value. A script defines `look` and `act` and ends with `effect "$@"`; a step from before "go" ends with `prepare "$@"`
 and only looks while a go runs. A new step also needs its line in a target of `pipeline/checks/publish.toml`; a test says so.
 
-The receipt: `{schema, kind, version, made, day, commit, top, tree, api, release, go, notes, ground, steps, checked, pc-checks, files, inputs}`. `checked` is `[{run, target, commit, steps}]`:
+The receipt: `{schema, kind, version, made, day, commit, top, tree, api, release, go, notes, ground, steps, checked, before_freeze, pc-checks, files, inputs}`. `before_freeze` names the two checks of the commit
+that a release asks for before it is built: `pipe check --full`, and `pipe check --base vLAST`, which brings the tier `touched` for everything since the release before (`--full` takes no
+`--base`). They run on other machines; `pipe run release:VERSION` says `NOT KNOWN HERE` of one whose run is in neither run folder of this machine, and goes on. `checked` is `[{run, target, commit, steps}]`:
 the runs that saw the folder whole, one for the checks and one for the labs, or one alone; if a run made the folder, its `steps` are the whole way there from the sources. `steps` are those of `publish-checks`. `commit` was built, `top` was checked and is pushed; `release` is
 the data file; `go` says who may say go; each row of `steps` has `step kind key digest takes verdict class image env began wall_s built reused_from accepted` (`takes`: the digest of the part, where a step takes only a part of
 another's outputs), each row of `files` and `inputs.NAME`

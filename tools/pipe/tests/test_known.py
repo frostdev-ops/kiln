@@ -5,10 +5,12 @@ import json
 import os
 import shutil
 import tempfile
+import types
 import unittest
 
 from tests.world import OLD, V, World, put, read, run
 
+import known
 import release
 
 NONE = "no whole green run of release-checks is known for exactly these files"
@@ -174,6 +176,40 @@ class Proved(unittest.TestCase):
         r = self.proof(None, "--input", f"release={self.w.release}")
         self.assertEqual(0, r.code, r.out)
         self.assertIn("1 keys hold a value of the machine and are taken as said", r.out)
+
+    def test_the_checks_before_the_freeze(self):
+        """The receipt names the full check, and the one of what was touched since the release before. Without them it is made too, and says so."""
+        self.assertEqual([], self.receipt["before_freeze"])
+        l = types.SimpleNamespace(tree=types.SimpleNamespace(repo=self.w.kiln, env=None, commit=self.w.git("rev-parse", "HEAD")))
+        built, places = self.receipt["commit"], [f"{self.w.base}/before"]
+        first = self.w.git("rev-list", "--max-parents=0", "HEAD").splitlines()[0]
+        full, touched = "pipe check --full", f"pipe check --base v{OLD}"
+        self.w.git("tag", "-f", f"v{OLD}", built)
+        self.w.git("tag", "-f", f"v{V}", built)       # not the one before, and a test build is none
+        self.w.git("tag", "-f", "v99.0.0", built)
+
+        def made(name, target, commit=built, answer="PASS", dirty=False, **more):
+            run = f"{places[0]}/{name}"
+            put(f"{run}/plan.json", json.dumps({"target": target, "commit": commit, "dirty": dirty, "steps": [{"step": "x"}], "answer": answer, **more}))
+        real, state = known.runs_.Runs, known.report.state
+        self.addCleanup(setattr, known.runs_, "Runs", real)
+        self.addCleanup(setattr, known.report, "state", state)
+        known.runs_.Runs = lambda place: types.SimpleNamespace(all=lambda: [types.SimpleNamespace(name=n, plan=lambda n=n: json.loads(read(f"{place}/{n}/plan.json")))
+                                                                            for n in sorted(os.listdir(place))])
+        known.report.state = lambda run: {"answer": run.plan()["answer"]}
+        os.makedirs(places[0])
+        self.assertEqual(([], [full, touched]), known.before_freeze(l, built, V, places))
+        made("a-red", "check:full", answer="FAIL")
+        made("b-dirty", "check:full", dirty=True)
+        made("c-elsewhere", "check:full", commit=first if first != built else "0" * 40)
+        made("d-no-base", "check:changed")
+        made("e-young", "check:changed", base=["0" * 40])
+        self.assertEqual(([], [full, touched]), known.before_freeze(l, built, V, places))
+        made("f-full", "check:full")
+        made("g-touched", "check:changed", base=[built])
+        found, open_ = known.before_freeze(l, built, V, places)
+        self.assertEqual([], open_)
+        self.assertEqual([("f-full", full, []), ("g-touched", touched, [built])], [(r["run"], r["asked"], r["base"]) for r in found])
 
     def test_one_source_line(self):
         w = self.w

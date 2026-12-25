@@ -3,6 +3,7 @@
 one of release-gate are known that saw exactly its content, with no check and no lab left out; one run may have done both. A run says so itself:
 the key of every step is worked out again from the run's commit and the hashes of the folder's files as they are now. One changed byte gives
 another key, a check that never ran has none."""
+import contextlib
 import json
 import os
 import subprocess
@@ -185,3 +186,33 @@ def find(l, built, store, places, scratch):
     if open_:
         raise PipeError("\n".join(open_), "FAIL")
     return list(out.values())
+
+
+def before_freeze(l, built, version, places):
+    """The newest whole green runs of the two checks that a release asks for before its commit is frozen: `pipe check --full`, and `pipe check --base` the
+    release before, which brings what is too long for every full check and was touched since then. -> (their rows for the receipt, what nobody knows of).
+    They run on other machines, whose runs only come here if somebody brings them: what is missing is said, and stops nothing."""
+    def git(*args):
+        return subprocess.run(["git", "-C", l.tree.repo, *args], capture_output=True, text=True, env=l.tree.env)
+
+    def within(old, new):
+        return git("merge-base", "--is-ancestor", old, new).returncode == 0
+
+    tags = {t[1:]: t for t in git("tag", "--list", "v*").stdout.split() if release.is_version(t[1:]) and "-beta." not in t}
+    last = max((v for v in tags if release.order(v) < release.order(version)), default=None, key=release.order)
+    asked = {"check:full": "pipe check --full"}
+    if last:
+        asked["check:changed"] = f"pipe check --base {tags[last]}"
+    out, runs = {}, [r for place in places for r in runs_.Runs(place).all()]
+    for run in runs:
+        with contextlib.suppress(PipeError):
+            p = run.plan()
+            what = p["target"]
+            if what not in asked or what in out or p["dirty"] or report.state(run)["answer"] not in ("PASS", "ACCEPTED"):
+                continue
+            if not (within(built, p["commit"]) and within(p["commit"], l.tree.commit)):
+                continue
+            if what == "check:changed" and not (p.get("base") and all(within(b, tags[last]) for b in p["base"])):
+                continue   # compared with something younger than the release before
+            out[what] = {"run": run.name, "asked": asked[what], "commit": p["commit"], "base": p.get("base", []), "steps": len(p["steps"])}
+    return list(out.values()), [command for what, command in asked.items() if what not in out]

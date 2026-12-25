@@ -310,6 +310,7 @@ def run(pipe, a):
             with tempfile.TemporaryDirectory(prefix="pipe-known-") as scratch:
                 checked = known.find(l, built, pipe.Store(pipe.places()[0]), run_folders(pipe), scratch)
             pipe.say(f"these very files passed every check in {' and '.join(sorted({r['run'] for r in checked}))}")
+            before = full_check(pipe, l, built, version)
             mine = {}
             if data["build"]:
                 release.set_values(release.build_values(data), over=True)
@@ -319,7 +320,7 @@ def run(pipe, a):
                 if code:
                     return code
                 mine[target] = done
-            rid = write_receipt(pipe, l, checked, mine, state, version, data, built)
+            rid = write_receipt(pipe, l, checked, before, mine, state, version, data, built)
         folder = state.folder(rid)
         formats.write_atomic(f"{folder}/inputs.json", json.dumps({k: os.path.realpath(v) for k, v in given.items()}).encode())
         state.note("prepare", receipt=rid)
@@ -338,6 +339,16 @@ def run(pipe, a):
     say_signs(state.signs(data["sign_off"], built))
     print(f"publish it: pipe go {version} --receipt {rid[:12]}")
     return 0
+
+
+def full_check(pipe, l, built, version):
+    """The runs of the full check and of what was touched since the release before, on the commit that was built; it says which of them nobody knows of."""
+    found, open_ = known.before_freeze(l, built, version, run_folders(pipe))
+    for r in found:
+        pipe.say(f"before the freeze: {r['asked']}, green in {r['run']} @{r['commit'][:7]}, {r['steps']} steps")
+    for command in open_:
+        pipe.say(f"NOT KNOWN HERE: a green `{command}` of {built[:12]}. The receipt says so")
+    return found
 
 
 def build(version):
@@ -459,9 +470,9 @@ def built_from(l, version):
 
 # ---------------------------------------------------------------- the receipt
 
-def write_receipt(pipe, l, checked, mine, state, version, data, built):
+def write_receipt(pipe, l, checked, before, mine, state, version, data, built):
     """What was checked, from which commit, and every file with its SHA-256. It is public: no machine, no folder, no address is in it.
-    checked: the runs that saw the folder whole (known.find); mine: {target: run} of what this machine itself looked at.
+    checked: the runs that saw the folder whole (known.find); before: the checks of its commit (known.before_freeze); mine: {target: run} of what this machine itself looked at.
     The same release gives the same receipt, so what was prepared for it stays good; only another day makes a new one."""
     store = pipe.Store(pipe.places()[0])
     for f in l.folders.values():
@@ -476,7 +487,7 @@ def write_receipt(pipe, l, checked, mine, state, version, data, built):
            "commit": built, "top": l.tree.commit, "tree": l.tree.tree, "api": data["api"], "release": data,
            "go": who_may(version, release.private().get("standing_go")),
            "notes": {"path": release.notes_path(version), "sha256": keys.key_of(notes)}, "ground": json.loads(store.read(ground["sha256"])), "steps": steps,
-           "checked": checked, HERE: here,   # the runs that saw this very folder whole, and what only the machine that signs can look at
+           "checked": checked, "before_freeze": before, HERE: here,   # the runs that saw this very folder whole, and what only the machine that signs can look at
            "files": [{"path": p, "mode": m, "sha256": h, "size": n, "signature": f"{p}.sig" if f"{p}.sig" in signed else None} for p, m, h, n in rows.pop("release")],
            "inputs": {k: [{"path": p, "mode": m, "sha256": h, "size": n} for p, m, h, n in v] for k, v in rows.items()}}
     now = state.now()

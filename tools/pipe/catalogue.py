@@ -27,6 +27,7 @@ class Asked:
     because: dict = dataclasses.field(default_factory=dict)   # step -> what touches it
     aside: dict = dataclasses.field(default_factory=dict)     # entry -> what touches it, though it does not run now
     notes: list = dataclasses.field(default_factory=list)     # lines that say what was not checked, and why
+    base: tuple = ()  # the commits it compared with
 
 
 def entries(graph):
@@ -53,7 +54,7 @@ def asked(graph, tree, ids, tier=None, base=None, inputs=None):
         if entry in checks and s not in run:
             rest.setdefault(entry, why)
     rest.update(c.absent)
-    return Asked("check:changed", f"what the {c.count} files changed since {c.since} touch", list(run), run, rest, _notes(graph, c, run, rest))
+    return Asked("check:changed", f"what the {c.count} files changed since {c.since} touch", list(run), run, rest, _notes(graph, c, run, rest), c.base)
 
 
 def _not_part(graph, tier):
@@ -125,6 +126,7 @@ class Change:
     def __init__(self, graph, tree, inputs, base=None):
         self.graph, self.tree = graph, tree
         ref, commits = _left(tree, base)
+        self.base = tuple(commits)
         self.since = f"{commits[0][:9]} ({ref})" if ref else commits[0][:9]
         self.steps = {}    # step -> why, for every check and what checks depend on
         self.absent = {}   # entry -> why, for checks whose input folder was not given: they have no steps
