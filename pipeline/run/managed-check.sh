@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # The one build of all managed projects for the full check: managed-check.sh [PROJECT.csproj …]   (without names: all of them)
+#   managed-check.sh packages     by hand, in a checkout, with the network and .NET's SDK: prints pipeline/nuget-check.txt anew
 #
 # Every project with a PublicAPI.Shipped.txt (so the PublicApiAnalyzers see it), Kiln.Host and every unit test project, as one
 # solution, so that each project is built once. Leaves bin/<project>/release/…: the whole folder of Kiln.Host, the tests and the
@@ -10,6 +11,12 @@
 set -euo pipefail
 . pipeline/run/dotnet-env.sh
 
+packages=
+if [[ ${1:-} == packages ]]; then
+  packages=1 TMPDIR=$(mktemp -d) PIPE_CORES=$(nproc)
+  trap 'rm -rf "$TMPDIR"' EXIT
+  shift
+fi
 art=$TMPDIR/art
 mkdir -p "$art"
 
@@ -38,17 +45,30 @@ export KILN_OUT=$art          # where mods built in the repository put Kiln's bu
 options=("$TMPDIR/check.slnx" --artifacts-path "$art" -v q -nologo -nodeReuse:false "-m:$PIPE_CORES"
   -p:Configuration=Release -p:ShouldUnsetParentConfigurationAndPlatform=false -p:EnableSourceControlManagerQueries=false)
 
-# One restore at a time in a packages folder. NuGet's own locks lie in TMPDIR, which every step has for itself: two restores that
-# unpack the same package at once end with "Could not find file …/packages/…". -o: what dotnet leaves running must not hold the lock.
-export NUGET_PACKAGES=$PIPE_CACHE/nuget/packages
-mkdir -p "$NUGET_PACKAGES"
+# Each build unpacks the packages into a folder of its own, from the one file that the fetch step brought: two restores that unpack
+# the same package into one folder at once end with "Could not find file …/packages/…".
+export NUGET_PACKAGES=$TMPDIR/packages
+if [[ $packages ]]; then
+  dotnet restore "${options[@]}" >&2
+  echo "# The NuGet packages of managed-check: id, version, SHA-256 of the .nupkg on nuget.org. After a change of a package:"
+  echo "# pipeline/run/managed-check.sh packages >pipeline/nuget-check.new && mv pipeline/nuget-check.new pipeline/nuget-check.txt,"
+  echo "# then pipeline/run/fetch.py update fetch-check-nuget."
+  for f in "$NUGET_PACKAGES"/*/*/*.nupkg; do
+    v=$(dirname "$f") sum=$(sha256sum "$f")
+    echo "$(basename "$(dirname "$v")") $(basename "$v") ${sum%% *}"
+  done | LC_ALL=C sort
+  exit
+fi
 SECONDS=0
-flock -o -w 900 "$PIPE_CACHE/nuget/lock" dotnet restore "${options[@]}" ||
-  { echo "managed-check: dotnet restore failed, or another restore on this machine held $PIPE_CACHE/nuget/lock for 15 minutes" >&2; exit 1; }
+python3 pipeline/run/unpack.py nuget "$TMPDIR/nuget" "$PIPE_DEP/fetch-check-nuget/nuget.tar"
+dotnet restore "${options[@]}" ||
+  { echo "managed-check: dotnet restore failed. If it misses a package (NU1101, NU1102, NU1603): pipeline/nuget-check.txt says how to add it" >&2; exit 1; }
 echo "restore: ${SECONDS}s"
 
 SECONDS=0
-dotnet build "${options[@]}" --no-restore
+# One compiler server for all projects. The image switches it off, since it outlives the build: here it is ended.
+UseSharedCompilation=true dotnet build "${options[@]}" --no-restore
+[[ -n ${PIPE_MARK:-} ]] || dotnet build-server shutdown --vbcscompiler   # outside the image the engine ends it, by its name
 echo "build: ${SECONDS}s, ${#projects[@]} projects named, $(find "$art/bin" -mindepth 1 -maxdepth 1 | wc -l) built"
 
 mkdir "$PIPE_OUT/bin"
@@ -68,6 +88,7 @@ lists=$(find "$PIPE_OUT/bin" -name '*.txt' -exec grep -lF "$art/bin/" {} +) || t
 [[ -z $lists ]] || sed -i "s|$art/bin/|@bin@/|g" $lists
 # Whatever still names the build's folder (as UTF-8, or as UTF-16 in an assembly) would send a test to a place that is gone.
 wide() { sed 's/./\\Q&\\E\\x00/g' <<<"$1"; }
-names="\Q$TMPDIR\E|\Q$PWD/\E|$(wide "$TMPDIR")|$(wide "$PWD/")"
-bad=$(cd "$PIPE_OUT" && find bin -type f -print0 | LC_ALL=C xargs -0 -P "$PIPE_CORES" -n 100 grep -laP "$names") || true
+names=
+for p in "$art/" "$NUGET_PACKAGES/" "$PWD/"; do names+="|\Q$p\E|$(wide "$p")"; done
+bad=$(cd "$PIPE_OUT" && find bin -type f -print0 | LC_ALL=C xargs -0 -P "$PIPE_CORES" -n 100 grep -laP "${names:1}") || true
 [[ -z $bad ]] || { echo "managed-check: these outputs name the folder they were built in:"; head -20 <<<"$bad"; exit 1; } >&2

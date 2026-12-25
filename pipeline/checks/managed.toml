@@ -7,7 +7,7 @@ schema = 1
 
 [step.managed-check]
 run     = "pipeline/run/managed-check.sh"
-src     = ["pipeline/run/dotnet-env.sh", "VERSION", "agent/skills/kiln-modding/references/versions.md", "managed/**", "mods/**",
+src     = ["pipeline/run/dotnet-env.sh", "pipeline/run/unpack.py", "VERSION", "agent/skills/kiln-modding/references/versions.md", "managed/**", "mods/**",
            "!managed/**/checks.toml", "!managed/**/*.timing",
            "sigdb/types/**", "sigdb/typealias/**", "sigdb/programs/**", "schema/fixtures/**", "schema/registry/ids.lock.json",
            "runtime/locales/en.json", "tools/typegen/*.py", "tools/impact/data/natives.json", "native/core/abi/**",
@@ -15,10 +15,9 @@ src     = ["pipeline/run/dotnet-env.sh", "VERSION", "agent/skills/kiln-modding/r
            "crates/kiln-manage/src/catalog/testdata/client.json", "crates/sfi/kiln-abi/abi-manifest.json",
            "launcher/src-tauri/icons/128x128.png", "launcher/src/assets/mod-icons/default-*.png",
            "launcher/src/data/vendor-components.json", "launcher/src/editor/data/skills.json"]
+deps    = ["fetch-check-nuget"]
 kind    = "build"
 out     = ["bin/**"]
-needs   = ["dotnet", "python3"]
-cache   = ["nuget"]
 cores   = 16
 ram_gb  = 12
 limit_s = 1500

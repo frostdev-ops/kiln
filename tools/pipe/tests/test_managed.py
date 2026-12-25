@@ -11,17 +11,21 @@ from tests.made_up import PIPE, MadeUp
 
 KILN = os.path.dirname(os.path.dirname(PIPE))
 SCRIPTS = ("pipeline/run/dotnet-env.sh", "pipeline/run/managed-check.sh", "pipeline/run/dotnet-test.sh", "pipeline/run/dotnet_test.py",
-           "tools/pipe/shards.py", "tools/pipe/formats.py")
+           "pipeline/run/unpack.py", "tools/pipe/shards.py", "tools/pipe/formats.py")
 
 # `dotnet restore` and `build` make bin/<project>/release for every project of the solution; `dotnet X.dll` is a test program whose
 # tests stand in tests.json: {"Class.Method": what happens}
 DOTNET = r'''#!/usr/bin/env python3
 import json, os, re, signal, sys, time
 a = sys.argv[1:]
+if a[0] == "build-server": sys.exit()
 if a[0] in ("restore", "build"):
     art = a[a.index("--artifacts-path") + 1]
     packages = os.environ["NUGET_PACKAGES"]
     if a[0] == "restore":
+        os.makedirs(packages, exist_ok=True)
+        places = open(os.environ["HOME"] + "/.nuget/NuGet/NuGet.Config").read()
+        if os.listdir(re.search('key="fetched" value="([^"]*)"', places)[1]) != ["x.1.0.0.nupkg"]: sys.exit("error NU1101: Unable to find package x")
         try: os.mkdir(packages + "/unpacking")
         except FileExistsError: sys.exit("NuGet.targets(198,5): error : Could not find file '" + packages + "/x.cet'")
         time.sleep(0.3)
@@ -104,10 +108,20 @@ class TheBuild(Managed):
             run = "pipeline/run/managed-check.sh"
             why = "all"
             kind = "build"
-            src = ["managed/**", "pipeline/run/dotnet-env.sh"]
+            src = ["managed/**", "pipeline/run/dotnet-env.sh", "pipeline/run/unpack.py"]
+            deps = ["fetch-check-nuget"]
             out = ["bin/**"]
-            cache = ["nuget"]
-            ''') for n in names) + f'[target.all]\nwhy = "all"\nsteps = {json.dumps(names)}\n')
+            ''') for n in names) + textwrap.dedent('''
+            [step.fetch-check-nuget]
+            run = "run/nuget.sh"
+            why = "packages"
+            kind = "build"
+            out = ["nuget.tar"]
+            ''') + f'[target.all]\nwhy = "all"\nsteps = {json.dumps(names)}\n')
+
+    def setUp(self):
+        super().setUp()
+        self.write("run/nuget.sh", '#!/bin/sh -e\ncd "$TMPDIR"\necho x >x.1.0.0.nupkg\ntar -cf "$PIPE_OUT/nuget.tar" x.1.0.0.nupkg\n')
 
     def outputs(self, step):
         return {o["path"]: self.blob(o["sha256"]) for o in self.result(step)["outputs"]}
@@ -137,18 +151,25 @@ class TheBuild(Managed):
         self.pipe("run", "all", want=1)
         self.assertIn("managed/services/Two has a PublicAPI.Shipped.txt but not exactly one .csproj", self.pipe("log", "managed-check").stdout)
 
-    def test_restores_wait_for_each_other(self):
+    def test_builds_side_by_side_do_not_share_a_packages_folder(self):
         names = [f"b{i}" for i in range(4)]
         self.steps_of(*names)
         self.pipe("run", "all", "--cores", "4", want=0)
-        # the fault is there without the lock, or this test would prove nothing
+        # the fault is there with one folder for all, or this test would prove nothing
         script = f"{self.repo}/pipeline/run/managed-check.sh"
         with open(script, encoding="utf-8") as f:
             text = f.read()
-        self.assertIn('flock -o -w 900 "$PIPE_CACHE/nuget/lock" ', text)
-        self.write("pipeline/run/managed-check.sh", text.replace('flock -o -w 900 "$PIPE_CACHE/nuget/lock" ', ""))
+        own = "export NUGET_PACKAGES=$TMPDIR/packages\n"
+        self.assertIn(own, text)
+        self.write("pipeline/run/managed-check.sh", text.replace(own, f"export NUGET_PACKAGES={self.home}/packages\n"))
         self.assertIn("FAIL", self.pipe("run", "all", "--cores", "4").stdout)
         self.assertRegex("".join(self.pipe("log", n).stdout for n in names), r"Could not find file '.*/x\.cet'")
+
+    def test_a_package_that_is_not_in_the_list(self):
+        self.write("run/nuget.sh", '#!/bin/sh -e\ntar -cf "$PIPE_OUT/nuget.tar" -T /dev/null\n')
+        self.steps_of("managed-check")
+        self.pipe("run", "all", want=1)
+        self.assertIn("pipeline/nuget-check.txt says how to add it", self.pipe("log", "managed-check").stdout)
 
 
 class TheTests(Managed):
