@@ -420,7 +420,11 @@ pub fn run(args: &[String]) -> i32 {
     run("kiln_json", &kiln_json);
     run("zstd", &zstd);
     run("play_once", &play_once);
-    run("versions", &versions);
+    // The library's own test (lib.rs) has no app, so no Tauri version to compare: tests/selftest.rs runs this check on the
+    // real program.
+    if cfg!(not(test)) {
+        run("versions", &versions);
+    }
     run("self_update", &self_update);
     run("nexus_oauth", &nexus_oauth);
     #[cfg(not(windows))]
