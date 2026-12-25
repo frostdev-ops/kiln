@@ -1384,12 +1384,12 @@
             "items/SlotTransfer",
             "items/SlotTransferAmount"
           ],
-          "at": "managed/services/Kiln.Items/ItemsCapabilities.cs:430"
+          "at": "managed/services/Kiln.Items/ItemsCapabilities.cs:448"
         }
       ],
       "evidence": [
-        "managed/services/Kiln.Items/ItemsCapabilities.cs:39",
-        "managed/services/Kiln.Items/ItemsCapabilities.cs:430"
+        "managed/services/Kiln.Items/ItemsCapabilities.cs:40",
+        "managed/services/Kiln.Items/ItemsCapabilities.cs:448"
       ],
       "confidence": "checked",
       "note": "moves run on the kiln_items program (items.move's writes); available while it runs"
