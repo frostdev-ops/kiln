@@ -847,6 +847,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `ui.opacityPop` | UI Opacity Pop | client | clientMain | internal | call | `-` | `ui/OpacityPop` | - |
 | `ui.clipPop` | Pop UI Clip Rectangle | client | clientMain | service | call | `-` | `ui/ClipPop` | - |
 | `world.travelChecks` | World: Travel Checks | both | jobWorker | internal | taps only | `world.travel_rules` | `world/TravelGateRet` | gate, stateTest |
+| `world.travelCasts` | World: Travel Casts | both | jobWorker | internal | taps only | `world.travel_casts` | `world/TravelAsk` | ask, started, passEnd |
 
 ## Signatures and taps
 
@@ -9869,4 +9870,20 @@ Scope anchor for the two places in the player system where a travel request is j
 |---|---|---|---|---|---|---|
 | `gate` | `world/TravelGateRet` | observe (mutates memory) | yes | `world.travel_rules` | frameBase:opaquePtr (rbp), programCtx:opaquePtr (rsi) | - |
 | `stateTest` | `world/TravelStateTest` | modify | yes | `world.travel_rules.glide` | mayStart:u8 (al), frameBase:opaquePtr (rbp), programCtx:opaquePtr (rsi) | mayStart:u8 (al) |
+
+### `world.travelCasts`
+
+Scope anchor for the three places in the player system where a travel request is read, started and left. Kiln's own way: Teleport.Cast and TeleportCastEvent.
+
+- Stable id: `0x00360385`
+- Symbol: `world/TravelAsk` (both, jobWorker, win64)
+- Stability: internal; capability: `world.travel_casts`
+- Parameters: none
+- Returns: `void`
+
+| Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
+|---|---|---|---|---|---|---|
+| `ask` | `world/TravelAsk` | observe (mutates memory) | yes | `world.travel_casts` | input:opaquePtr (rdi), control:opaquePtr (r13), programCtx:opaquePtr (rsi) | - |
+| `started` | `world/TravelStarted` | observe | yes | `world.travel_casts` | input:opaquePtr (rdi), programCtx:opaquePtr (rsi) | - |
+| `passEnd` | `world/TravelPassEnd` | observe (mutates memory) | yes | `world.travel_casts` | frameBase:opaquePtr (rbp) | - |
 

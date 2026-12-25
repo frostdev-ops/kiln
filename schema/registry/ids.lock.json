@@ -41483,6 +41483,82 @@
               "order": null
             }
           ]
+        },
+        "world.travelCasts": {
+          "id": 901,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "world/TravelAsk",
+          "modes": [],
+          "taps": [
+            "ask",
+            "started",
+            "passEnd"
+          ],
+          "thread": "jobWorker",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [
+            {
+              "name": "ask",
+              "mode": "observe",
+              "checked": true,
+              "reads": [
+                "input:opaquePtr@rdi",
+                "control:opaquePtr@r13",
+                "programCtx:opaquePtr@rsi"
+              ],
+              "writes": []
+            },
+            {
+              "name": "started",
+              "mode": "observe",
+              "checked": true,
+              "reads": [
+                "input:opaquePtr@rdi",
+                "programCtx:opaquePtr@rsi"
+              ],
+              "writes": []
+            },
+            {
+              "name": "passEnd",
+              "mode": "observe",
+              "checked": true,
+              "reads": [
+                "frameBase:opaquePtr@rbp"
+              ],
+              "writes": []
+            }
+          ],
+          "capability": "world.travel_casts",
+          "tapCapabilities": [
+            "world.travel_casts",
+            "world.travel_casts",
+            "world.travel_casts"
+          ],
+          "callingConvention": "win64",
+          "sret": false,
+          "tapOptions": [
+            {
+              "symbol": "world/TravelAsk",
+              "mutatesMemory": true,
+              "order": null
+            },
+            {
+              "symbol": "world/TravelStarted",
+              "mutatesMemory": false,
+              "order": null
+            },
+            {
+              "symbol": "world/TravelPassEnd",
+              "mutatesMemory": true,
+              "order": null
+            }
+          ]
         }
       },
       "retired": {},
