@@ -283,6 +283,11 @@ class PrivateFile(unittest.TestCase):
         p = release.Private(f"{KILN}/tools/release/private.example.toml")
         self.assertEqual({k for k, v in release.PRIVATE.items() if not v[1].startswith("for a test: ")}, set(p.values))
 
+    def test_a_home_folder_is_the_one_of_the_machine_that_reads_it(self):
+        p = self.private('schema = 1\n[host]\ntidy = "~/bin/tidy"\ntidy_left = "~/bin/tidy --left"\n[site]\nrepo = "~/site"\nlive = "~/bin/live"\nstaged = "~/bin/staged $1"\n')
+        self.assertEqual(os.path.expanduser("~/site"), p["site.repo"])
+        self.assertEqual(["~/bin/tidy", "~/bin/tidy --left", "~/bin/live", "~/bin/staged $1"], [p[k] for k in ("host.tidy", "host.tidy_left", "site.live", "site.staged")])
+
     def test_the_example_is_made_up(self):
         with open(f"{KILN}/tools/release/private.example.toml", encoding="utf-8") as f:
             text = f.read()

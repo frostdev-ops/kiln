@@ -163,6 +163,18 @@ class AWholeRelease(unittest.TestCase):
         return {k: now.get(KINDS[k][1], 0) - had.get(k, 0) for k in KINDS}
 
 
+class TheWords(unittest.TestCase):
+    def test_a_receipt_is_searched_where_a_person_wrote(self):
+        with tempfile.TemporaryDirectory(prefix="pipe-test-") as d:
+            def found(**receipt):
+                put(f"{d}/receipt.json", json.dumps({"release": {"headline": "Fine"}, **receipt}))
+                return publish_git.words({"attribution": [], "banned": [r"\bgravel\b"], "unpublished": []}, [], [f"{d}/receipt.json"])
+            self.assertEqual([], found(files=[{"path": "sdk/gravel.json"}], inputs={"image": [{"path": "gravel"}]}, steps=[{"step": "make-gravel"}], checked=[{"steps": ["gravel"]}],
+                                       **{"pc-checks": [{"step": "gravel"}]}))
+            for where in ({"release": {"headline": "Gravel for all"}}, {"notes_of_somebody": ["the Gravel"]}):
+                self.assertEqual(["receipt.json"], [w for w, _ in found(**where)])
+
+
 class TheClosingCommit(unittest.TestCase):
     """What of the repository it changes: the roadmap, and where the commit has them the package that the API is compared with and the files that
     the labs hold a new Kiln against."""

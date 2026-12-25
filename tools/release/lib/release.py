@@ -31,6 +31,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import tomllib
 import zipfile
 from datetime import datetime, timezone
 
@@ -410,7 +411,12 @@ def secrets_from_files(paths):
             continue
         with open(p, "rb") as f:
             text = f.read()
-        if p.endswith(".env"):
+        if p.endswith(".toml"):
+            try:
+                out.extend(v for v in _texts(tomllib.loads(text.decode())) if len(v) >= 8)
+            except ValueError:
+                sys.exit(f"{p} is no TOML that can be read, so nothing can be looked for")
+        elif p.endswith(".env"):
             for line in text.splitlines():
                 if b"=" in line and not line.lstrip().startswith(b"#"):
                     v = line.split(b"=", 1)[1].strip().strip(b"\"'")
@@ -424,6 +430,13 @@ def secrets_from_files(paths):
                     lines = base64.b64decode(v).splitlines()
                     out.extend(l for l in lines[1:2] if len(l) >= 16)
     return out
+
+
+def _texts(v):
+    """Every text in what a TOML file holds."""
+    if isinstance(v, str):
+        return [v.strip().encode()]
+    return [t for x in (v.values() if isinstance(v, dict) else v if isinstance(v, list) else ()) for t in _texts(x)]
 
 
 def _is_b64(v):

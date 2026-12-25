@@ -235,7 +235,10 @@ def words(lists, ranges, files):  # lists: {"attribution": [pattern…], "banned
         texts += [(f"commit {c[:12]} of {name}", git("show", "-s", "--format=%B", c), True) for c in git("rev-list", span, "--not", f"--remotes={remote}").split()]
     for path in files:
         with open(path, encoding="utf-8") as f:
-            texts.append((os.path.basename(path), f.read(), False))
+            text = f.read()
+        if os.path.basename(path) == "receipt.json":   # its lists of files and steps are names that the build gave, not words that a person wrote
+            text = json.dumps({k: v for k, v in json.loads(text).items() if k not in ("files", "inputs", "steps", "checked", "pc-checks")}, ensure_ascii=False, indent=1)
+        texts.append((os.path.basename(path), text, False))
     bad = []
     for where, text, message in texts:
         for kind in ("attribution", "banned", "unpublished"):

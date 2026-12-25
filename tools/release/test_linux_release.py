@@ -514,6 +514,16 @@ class LinuxReleaseTests(unittest.TestCase):
         password.write_bytes(b"short\n")
         self.assertIn(b"short", release.secrets_from_files([str(password)]))
 
+    def test_every_value_of_a_toml_file_is_a_secret(self):
+        """Not the whole file as one: no file of a release would ever hold that."""
+        f = self.dir / "store.toml"
+        f.write_text('schema = 1\n[bucket]\nkey_id = "made-up-key-id"  # of the bucket\nsecret = \'\'\'\nmade-up-secret\'\'\'\nport = 12345678\nmore = ["made-up-token", "short"]\n')
+        self.assertEqual([b"made-up-key-id", b"made-up-secret", b"made-up-token"], release.secrets_from_files([str(f)]))
+        f.write_text("made-up-secret")
+        with self.assertRaises(SystemExit) as e:
+            release.secrets_from_files([str(f)])
+        self.assertNotIn("made-up-secret", str(e.exception))
+
     def test_directory_symlinks_are_checked_without_escaping_release(self):
         root = self.dir / "release"
         root.mkdir()

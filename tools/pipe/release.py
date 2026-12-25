@@ -369,6 +369,9 @@ PRIVATE = {  # every value it may hold: (type, what it is). tools/release/privat
 }
 
 
+ON_THE_SERVER = ("host.tidy", "host.tidy_left", "site.live", "site.staged")   # commands for the web server's shell: a ~ in them is its home, not this one's
+
+
 class Private:
     """The file that KILN_RELEASE_PRIVATE names. A value that is missing ends the step that needs it, never becomes a guess."""
 
@@ -408,7 +411,7 @@ class Private:
         if key not in self.values:
             raise PipeError(f"the private file ({PRIVATE_ENV}) has no {key}: {PRIVATE[key][1]}")
         v = self.values[key]
-        return os.path.expanduser(v) if isinstance(v, str) and v.startswith("~/") else v
+        return os.path.expanduser(v) if isinstance(v, str) and v.startswith("~/") and key not in ON_THE_SERVER else v
 
     def get(self, key, other=None):
         return self[key] if key in self.values else other
