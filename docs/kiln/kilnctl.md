@@ -158,10 +158,14 @@ route, not the change:
    not need the same length — the report compares rates and per-step means, and says how many windows and steps
    each side has. Copy `tick-stats.jsonl` away after the first run, before the next start: Kiln starts the file
    afresh each time the game or server starts.
-4. Run both shapes this feature serves: a dedicated server (`kilnctl start`, no `world` field in its lines,
-   40.9 ms budget) and a hosting client (the game client hosting a world; its `"world":"server"` lines, 16.8 ms
-   budget). A client file also carries `client`/`prediction` worlds; they are reported per world, without a
-   budget, and only its server world judges the hosted game.
+4. Run both shapes this feature serves: a dedicated server (`kilnctl start`, no `world` field in its lines) and
+   a hosting client (the game client hosting a world; its `"world":"server"` lines). Both are judged against
+   16.7 ms, a step's time at the 60 steps a second a server makes with players. An empty dedicated server waits
+   40.9 ms between steps (24.5 a second): a pause, not a budget. The lines hold no player count, so look at the
+   steps a second the report gives for each side (`rate` in `--json`): about 24.5 means a run without players. A
+   report made before 0.2.0-dev.33.35 judged a dedicated server against 40.9 ms, so its over-budget numbers do
+   not compare with a new one's. A client file also carries `client`/`prediction` worlds; they are reported per
+   world, without a budget, and only its server world judges the hosted game.
 5. Read the whole step first (Pre + the game's step + Post: did its mean, max and over-budget windows move?), then
    the mod (its Pre/Post mean and share of the step should fall by about what its `tasks` CPU gained), then
    `tasks` (CPU/wall per window, longest segment, apply time and deferred items: work deferred every window is

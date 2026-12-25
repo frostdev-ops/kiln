@@ -5,7 +5,7 @@
   "anchors": {
     "managed/services/Kiln.Blocks/Npc/NpcPerception.cs:61": "internal const string",
     "managed/services/Kiln.Queries/BodyPlacement.cs:166": "if ((!request.Body.IsNone",
-    "managed/services/Kiln.Queries/CropEvents.cs:167-225": "private static void Poll",
+    "managed/services/Kiln.Queries/CropEvents.cs:168-226": "private static void Poll",
     "managed/services/Kiln.Queries/CropReads.cs:127-151": "internal static CropResult Of",
     "managed/services/Kiln.Queries/CropWorld.cs:55-70": "private static (CropLayout",
     "managed/services/Kiln.Queries/CropWorld.cs:102-114": "public CropsOff? Unavailable",
