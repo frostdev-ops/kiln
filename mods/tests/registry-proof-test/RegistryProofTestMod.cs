@@ -151,6 +151,7 @@ public sealed unsafe partial class RegistryProofTestMod : Mod
         "creatures" => Content.Templates, "arsenals" => Content.Arsenals, "perks" => Content.Perks,
         "storage" => Content.Templates, "skills" => Content.Skills,  // dev.32 R3c: a container's template; the skill tree's nodes
         "movement" => Content.Templates,  // 0.2.0-dev.32.1: a player template
+        "fishing" => Content.Templates,  // 1.0: the id table names the catch and spot templates among them
         _ => null,
     };
 
@@ -163,7 +164,6 @@ public sealed unsafe partial class RegistryProofTestMod : Mod
             // has no public property for them (the registries are their API), so the lab reaches them by kind, as it reaches
             // kiln.registry.live through the internal bridge
             "lootRules" => ByKind(5), "randomLoot" => ByKind(6),
-            "fishing" => Content.Templates,  // 1.0: the id table names the catch and spot templates among them
             _ => Content.Drops,
         }).Select(Probed.Of);
 
