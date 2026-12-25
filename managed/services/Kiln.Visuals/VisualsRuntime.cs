@@ -429,6 +429,7 @@ internal static unsafe partial class VisualsRuntime
                 BodyShapeSync.EnsureStarted();   // kiln:bodies (char-1b-body): opened before anyone joins, as kiln:visuals
                 CreatureModelSync.EnsureStarted();  // kiln:models (33.28), the same
                 ProportionSync.EnsureStarted();     // kiln:body-proportions (33.34), the same
+                OwnBonesNative.EnsureStarted();     // mods' own bones (own_pose.cpp): the sink native takes them by
                 _peerLeftSub?.Dispose();
                 _peerLeftSub = Events.On<NetPeerLeftEvent>(OnNetPeerLeft, EventPriority.Monitor);
                 if (!_netDisconnectedHooked && Client.Available && Client.IsClient)

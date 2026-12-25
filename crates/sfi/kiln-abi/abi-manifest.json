@@ -8910,6 +8910,93 @@
       },
       "sha256": "f4ec900735c5f5ee88bac5d2d3ade8e6e6a62ddfac366413b7074674f1c59fad"
     },
+    "native/core/abi/services/kiln_own_bones.h": {
+      "function_macros": [],
+      "inline_helpers": [],
+      "layouts": {
+        "KilnOwnBonesApi": {
+          "align": 8,
+          "fields": {
+            "clear_owner": 56,
+            "drawn": 48,
+            "header": 0,
+            "set_clips": 16,
+            "set_player_skeleton": 24,
+            "set_playing": 32,
+            "set_sets": 8,
+            "set_turns": 40,
+            "status": 64
+          },
+          "size": 72
+        },
+        "KilnOwnBonesClip": {
+          "align": 8,
+          "fields": {
+            "clip": 0,
+            "end_ms": 40,
+            "fade_in": 20,
+            "fade_out": 24,
+            "order": 4,
+            "place": 16,
+            "reserved": 28,
+            "speed": 12,
+            "start_ms": 32,
+            "weight": 8
+          },
+          "size": 48
+        },
+        "KilnOwnBonesDrawn": {
+          "align": 8,
+          "fields": {
+            "local_position": 48,
+            "local_rotation": 60,
+            "local_scale": 76,
+            "position": 8,
+            "reserved": 4,
+            "rotation": 32,
+            "size": 0
+          },
+          "size": 88
+        },
+        "KilnOwnBonesFile": {
+          "align": 8,
+          "fields": {
+            "bytes": 8,
+            "number": 0,
+            "size": 4
+          },
+          "size": 16
+        },
+        "KilnOwnBonesStatus": {
+          "align": 4,
+          "fields": {
+            "clips": 12,
+            "installed": 4,
+            "poses": 20,
+            "refused": 24,
+            "sets": 8,
+            "size": 0,
+            "wanted": 16
+          },
+          "size": 28
+        },
+        "KilnOwnBonesTurn": {
+          "align": 4,
+          "fields": {
+            "flags": 6,
+            "joint": 4,
+            "offset": 32,
+            "order": 8,
+            "scale": 44,
+            "set": 0,
+            "turn": 16,
+            "weight": 12
+          },
+          "size": 56
+        }
+      },
+      "sha256": "48a69d9dab4f0c9b4659fd133332ad2cb668787a6abd4c6a1c7193716ffc1297"
+    },
     "native/core/abi/services/kiln_pacing.h": {
       "function_macros": [],
       "inline_helpers": [],
@@ -17242,7 +17329,7 @@
   },
   "outputs": {
     "src/bindings.rs": "2e02272c81ca9711cd2b3e90ce3d23c5f88aa8ec30b7c8adb460fc61b44f316f",
-    "src/layout.rs": "4f0bf478d2e371ed764dc5f135e09743c6803bece897905aae64cb9dd7065924",
+    "src/layout.rs": "684815d4363fc73dc098c832375608d195dbccc995da2f35184b993e8b5c2d69",
     "src/services/kiln_abilities.rs": "309c3821951700adea5884396ee67b1c26a872c5b5ffdd8809332eeafb608cf0",
     "src/services/kiln_action_speed.rs": "e85964d82278505ab6b9debd9f29e553a260cab6157a916b6e337c3105a83d7c",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -17320,6 +17407,7 @@
     "src/services/kiln_net_holds.rs": "e8cc62ce376786acb56cabbeb9e47878dcade75684e46008acb1161223619ec5",
     "src/services/kiln_npcai.rs": "eb967055d2786da5ce015622875740e9efbe9f1c5f3b6d58d00240094907a7f9",
     "src/services/kiln_npcspeech.rs": "4c558200c0f57867b9917ac0fc24f37a04230ec2b56352f01e800f584d731388",
+    "src/services/kiln_own_bones.rs": "a30752a00c5c4343da46a74146c74e94de7ba6577e0c9b975b3e4af834ce1d00",
     "src/services/kiln_pacing.rs": "2cc1f9c6c389216b999d3cccf105d3fb348c7605400e76858ec40628e40c04b3",
     "src/services/kiln_pets.rs": "d83830cfcd2c90f03e29afd4e7ab06f06764e9d0e97fcf821213151cc2416d7b",
     "src/services/kiln_pins.rs": "ff0f5a756b7ecfdb09a6d0ec91fe4b238efbb4c14636844224221587f0f01d8d",
@@ -17389,7 +17477,7 @@
     "src/services/kiln_world_area.rs": "dd53fafd521a4c1e9e8de84f1c1c9e4e5c724c10de8c32772911aa5dc8697f30",
     "src/services/kiln_world_budget.rs": "b196426492d0525df1317c08e4927f3f3ff35817990bed8f2b58c02d174bab98",
     "src/services/kiln_worldtables.rs": "71deaafe8bee9c6daee605c8bcf85bf06c3af797424ffe2edce9e3e893d029bf",
-    "src/services/mod.rs": "f4ece5ac53a344651a368a9b7a6bb2218ec0714737e8ac9eff51af88e727a52f"
+    "src/services/mod.rs": "297dc56d9fa3e2e02b2bb6312f8acba0cfdaddd97c9b72b6a5439e20bba0d68e"
   },
   "schema": 1,
   "target": "x86_64-pc-windows-msvc"
