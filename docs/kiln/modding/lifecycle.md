@@ -147,6 +147,39 @@ var r = await Mods.ReloadAsync("my-mod");  // also UnloadAsync(id), LoadAsync(fo
 `BootModState`, its committed definitions and its issues ([onboot.md](onboot.md#afterwards)). `ModInfo` (on `Context.Info` and `ModEntry.Info`) carries the whole manifest: side,
 authors, description, license, url, apiVersion, dependencies, exports, features, `Advanced`.
 
+## A mod that crashes the start (since 1.0)
+Before a mod's start code runs, Kiln writes down which mod is starting, and takes the note away when the start returns.
+This covers .NET mods (`OnGameTree`, `OnBoot`, `OnLoad`), native mods, Enshrouded ModLoader DLL mods, Greeneye, EMF (each DLL
+mod and each Lua script), Flame, Shroudtopia, Shroudlink and SET. What a start that did not return leads to:
+
+- **Kiln saw the game crash:** the next start leaves the mod out: "skipped, the game crashed while it was starting". That is
+  an exception nobody handled, in native code or in .NET, on any thread.
+- **Kiln saw no crash** (a power cut, a killed process, a game closed while it loads, `abort`, `Environment.FailFast`, a stack
+  overflow): the next start tries the mod once more. Cut off again, it is left out: "skipped, its start was cut off twice (the
+  game crashed, was closed or was ended)".
+- A changed file, or one press of **Try again** (launcher or Mods page), brings the mod back.
+- **A mod is never skipped when a world would lose things for it.** If a world on this side was last saved with placed things
+  of the mod, or of a mod that needs it, that get no stand-in ([gamedata.md](../services/gamedata.md)), it is started all the
+  same; the log and the launcher name the world and the things.
+- Only the mod whose own start was running counts. A crash on the thread of one start is that start's; when starts ran on two
+  threads and the crash was on another, or was not seen, each of them counts: Kiln cannot tell which one it was.
+- A loader that starts other mods from inside its own start (EMF's Lua host) is skipped only when it had written those
+  starts down.
+- A skipped .NET mod is `ModState.Skipped` with that text in `Error`, and a mod that needs it is skipped with it. What they
+  changed and saved in a world waits for them.
+- A start that returned, also by throwing, is not this: such a mod is `Failed`, as before.
+- The list is each game folder's own, one for the client and one for the server, and nothing about it goes over the
+  network.
+
+```csharp
+// every loader's skipped mods on this side, not only .NET mods
+foreach (var skipped in Mods.SkippedStarts)
+    Log.Warn($"{skipped.Name} ({skipped.Loader}) skipped since {skipped.Since:u}");
+// take one off the list: it starts at the next start of the game; a .NET mod can be started at once with a reload
+if (Mods.SkippedStarts.FirstOrDefault(s => s.Id == "my-mod") is { } held && Mods.TryAgain(held.Kind, held.Id))
+    Mods.Reload(held.Id, result => Log.Info(result.Message));
+```
+
 ## Inter-mod messages (Forge's InterModComms)
 ```csharp
 // receiver (in OnLoad)

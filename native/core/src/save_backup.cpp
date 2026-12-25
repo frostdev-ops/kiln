@@ -938,13 +938,10 @@ bool parse_file(const fs::path& p, json* out) {
     return out->is_object();
 }
 
-// Whether Kiln's record of exactly this save (Kiln.Saves' manifest of the header's revision and time, or the pending one of
-// that revision) names things from mods: Kiln.Content's items (MissingContent.cs, "missing-content") or game data clones
-// and placed templates (GameData.cs, "missing-gamedata"; PlacedAt says that they were noted). No manifest of it: the game saved the world without Kiln since,
-// so what it did not know is gone already and a copy now would only push out the one from before.
-Recorded recorded_mod_content(const fs::path& worlds, const WorldHeader& h) {
+// Kiln.Saves' manifest of exactly this save (of the header's revision and time, or the pending one of that revision). Yes:
+// read; No: there is none.
+Recorded manifest_of(const fs::path& worlds, const WorldHeader& h, json* manifest) {
     char name[40];
-    json manifest;
     const fs::path manifests = worlds / p8(h.world) / "manifests";
     bool there = false, read = false;
     for (const int kind : {0, 1, 2}) {
@@ -953,10 +950,35 @@ Recorded recorded_mod_content(const fs::path& worlds, const WorldHeader& h) {
         else std::snprintf(name, sizeof name, "%010u-0.json", h.revision);
         if (!real_file(manifests / name)) continue;
         there = true;
-        if ((read = parse_file(manifests / name, &manifest))) break;
+        if ((read = parse_file(manifests / name, manifest))) break;
     }
     if (!there) return Recorded::No;
-    if (!read || !manifest.contains("bundles") || !manifest["bundles"].is_object()) return Recorded::Unreadable;
+    return read && manifest->contains("bundles") && (*manifest)["bundles"].is_object() ? Recorded::Yes : Recorded::Unreadable;
+}
+
+// What a save's bundle `scope` holds under `key`. No: nothing.
+Recorded record_in(const fs::path& worlds, const WorldHeader& h, const json& manifest, const char* scope, const char* key, json* record) {
+    const json& bundles = manifest["bundles"];
+    if (!bundles.contains(scope)) return Recorded::No;
+    const json& b = bundles[scope];
+    if (!b.is_object() || !b.contains("sha256") || !b["sha256"].is_string()) return Recorded::Unreadable;
+    const std::string sha = b["sha256"].get<std::string>();
+    json blob;
+    if (!boot_gd::lower_hex(sha, 64) || !parse_file(worlds / p8(h.world) / "blobs" / sha.substr(0, 2) / (sha + ".json"), &blob) ||
+        !blob.contains("keys") || !blob["keys"].is_object())
+        return Recorded::Unreadable;
+    if (!blob["keys"].contains(key)) return Recorded::No;
+    *record = blob["keys"][key];
+    return record->is_object() ? Recorded::Yes : Recorded::Unreadable;
+}
+
+// Whether Kiln's record of exactly this save names things from mods: Kiln.Content's items (MissingContent.cs,
+// "missing-content") or game data clones and placed templates (GameData.cs, "missing-gamedata"; PlacedAt says that they were
+// noted). No manifest of it: the game saved the world without Kiln since, so what it did not know is gone already and a copy
+// now would only push out the one from before.
+Recorded recorded_mod_content(const fs::path& worlds, const WorldHeader& h) {
+    json manifest;
+    if (const Recorded m = manifest_of(worlds, h, &manifest); m != Recorded::Yes) return m;
     struct Where {
         const char *scope, *key;
         std::vector<const char*> lists;
@@ -964,18 +986,10 @@ Recorded recorded_mod_content(const fs::path& worlds, const WorldHeader& h) {
     const Where where[] = {{"world/kiln.content", "missing-content", {"Items"}}, {"world/kiln.gamedata", "missing-gamedata", {"Clones", "Placed"}}};
     bool listed = false;
     for (const Where& w : where) {
-        const json& bundles = manifest["bundles"];
-        if (!bundles.contains(w.scope)) continue;
-        const json& b = bundles[w.scope];
-        if (!b.is_object() || !b.contains("sha256") || !b["sha256"].is_string()) return Recorded::Unreadable;
-        const std::string sha = b["sha256"].get<std::string>();
-        json blob;
-        if (!boot_gd::lower_hex(sha, 64) || !parse_file(worlds / p8(h.world) / "blobs" / sha.substr(0, 2) / (sha + ".json"), &blob) ||
-            !blob.contains("keys") || !blob["keys"].is_object())
-            return Recorded::Unreadable;
-        if (!blob["keys"].contains(w.key)) continue;
-        const json& record = blob["keys"][w.key];
-        if (!record.is_object()) return Recorded::Unreadable;
+        json record;
+        const Recorded r = record_in(worlds, h, manifest, w.scope, w.key, &record);
+        if (r == Recorded::No) continue;
+        if (r != Recorded::Yes) return r;
         for (const char* list : w.lists)
             if (record.contains(list) && record[list].is_object() && !record[list].empty()) return Recorded::Yes;
         listed = listed || (record.contains("PlacedAt") && record["PlacedAt"].is_number_unsigned() && record["PlacedAt"] != 0u);
@@ -989,19 +1003,60 @@ const Folder* folder_of(const Env& env, std::string_view label) {
     return nullptr;
 }
 
+// Any world file, whatever the game calls it; not the game's own rolling copies of one, nor another backup of Kiln's (a server
+// whose save folder is its game folder).
+bool may_be_world(const File& f) {
+    return f.label.rfind("kiln-", 0) != 0 && f.rel.rfind("kiln/", 0) != 0 && last_segment(f.rel).find(".backup-") == std::string::npos;
+}
+
 // The worlds among `files` whose last save Kiln made with mod content in it, or may have.
 std::vector<World> modded_worlds(const Env& env, const std::vector<File>& files) {
     std::vector<World> out;
     const Folder* records = folder_of(env, "kiln-worlds");
     if (!records) return out;
     for (const File& f : files) {
-        // any world file, whatever the game calls it; not the game's own rolling copies of one, nor another backup of Kiln's
-        // (a server whose save folder is its game folder)
-        if (f.label.rfind("kiln-", 0) == 0 || f.rel.rfind("kiln/", 0) == 0 || last_segment(f.rel).find(".backup-") != std::string::npos) continue;
+        if (!may_be_world(f)) continue;
         World w{f, {}};
         if (!read_world_header(f.src, &w.header)) continue;
         w.recorded = recorded_mod_content(records->path, w.header);
         if (w.recorded != Recorded::No) out.push_back(std::move(w));
+    }
+    return out;
+}
+
+std::string text_in(const json& o, const char* key) {
+    const auto it = o.find(key);
+    return it != o.end() && it->is_string() ? it->get<std::string>() : std::string();
+}
+
+std::vector<WorldLoss> would_lose_inner(const Env& env, const std::vector<std::string>& mods, bool unnamed) {
+    std::vector<WorldLoss> out;
+    const Folder* records = folder_of(env, "kiln-worlds");
+    if (!records) return out;
+    Env saves = env;  // the save folders alone: Kiln's own records are many files
+    std::erase_if(saves.folders, [](const Folder& f) { return f.label.rfind("kiln-", 0) == 0; });
+    std::vector<File> files;
+    uint64_t ignored = 0;
+    std::string why;
+    list_files(saves, &files, &ignored, &why);  // a folder that cannot be read: what was listed before it counts
+    for (const File& f : files) {
+        WorldHeader h;
+        json manifest, record;
+        if (!may_be_world(f) || !read_world_header(f.src, &h) || manifest_of(records->path, h, &manifest) != Recorded::Yes ||
+            record_in(records->path, h, manifest, "world/kiln.gamedata", "missing-gamedata", &record) != Recorded::Yes ||
+            !record.contains("Placed") || !record["Placed"].is_object())
+            continue;
+        WorldLoss loss{last_segment(f.rel), {}};
+        for (const auto& [guid, seen] : record["Placed"].items()) {
+            if (!seen.is_object()) continue;
+            const std::string mod = text_in(seen, "Mod");
+            if (mod.empty() ? !unnamed : std::find(mods.begin(), mods.end(), mod) == mods.end()) continue;
+            if (seen.contains("CanStandIn") && seen["CanStandIn"] == true) continue;
+            std::string shown = text_in(seen, "DisplayName");
+            if (shown.empty()) shown = text_in(seen, "Name");
+            loss.things.push_back(shown.empty() ? guid : shown);
+        }
+        if (!loss.things.empty()) out.push_back(std::move(loss));
     }
     return out;
 }
@@ -1408,6 +1463,25 @@ Result run_idle(const Env& env, const std::string& without_mods, const std::stri
 }
 Result run_world(const Env& env, const WorldCopy& w) {
     return guarded(env, "", [&] { return run_world_inner(env, w); });
+}
+
+std::vector<WorldLoss> would_lose(const Env& env, const std::vector<std::string>& mods, bool unnamed) {
+    try {
+        return would_lose_inner(env, mods, unnamed);
+    } catch (const std::exception& e) {
+        say(env, Level::Warn, std::string("which worlds have things of a mod could not be read: ") + e.what());
+        return {};
+    }
+}
+
+std::string loss_text(const std::vector<WorldLoss>& worlds) {
+    if (worlds.empty()) return {};
+    const std::vector<std::string>& things = worlds[0].things;
+    std::string out = worlds[0].world + ": ";
+    for (size_t i = 0; i < things.size() && i < 3; ++i) out += (i ? ", " : "") + things[i];
+    if (things.size() > 3) out += " and " + std::to_string(things.size() - 3) + " more";
+    if (worlds.size() > 1) out += "; and in " + std::to_string(worlds.size() - 1) + " more world" + (worlds.size() > 2 ? "s" : "");
+    return out;
 }
 
 bool read_world_header(const std::filesystem::path& file, WorldHeader* out) {

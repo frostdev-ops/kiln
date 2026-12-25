@@ -65,7 +65,8 @@ internal sealed class GateKeys
         ModEntry? Mod(string id);
 
         /// <summary>A native mod's state as kiln-core wrote it (kiln/state/native.json: loaded, failed, disabled, skipped,
-        /// policy, unsupported, pending); null when kiln-core lists no native mod of that id.</summary>
+        /// policy, unsupported, pending), or <c>crash-skipped</c> for one the crash guard skips; null when kiln-core lists no
+        /// native mod of that id.</summary>
         string? NativeModState(string id);
     }
 
@@ -141,7 +142,8 @@ internal sealed class GateKeys
                 foreach (var m in mods.EnumerateArray())
                     if (m.ValueKind == JsonValueKind.Object && m.TryGetProperty("id", out var i) && i.ValueKind == JsonValueKind.String &&
                         m.TryGetProperty("state", out var st) && st.ValueKind == JsonValueKind.String)
-                        map[i.GetString()!] = st.GetString()!;
+                        map[i.GetString()!] = m.TryGetProperty("crashSkipped", out var crash) && crash.ValueKind == JsonValueKind.True
+                            ? "crash-skipped" : st.GetString()!;
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
             {
@@ -527,7 +529,7 @@ internal sealed class GateKeys
                 null => OwnerUnknown,  // in no list of this side: the core's order rows, or nobody (uninstalled)
                 "loaded" => OwnerLoaded,
                 "disabled" or "skipped" => OwnerAbsent,  // switched off, or not for this side
-                _ => OwnerInstalled,  // failed, pending, refused by policy, unsupported: installed, set aside (Q2)
+                _ => OwnerInstalled,  // failed, pending, refused by policy, unsupported, crash-skipped: installed, set aside (Q2)
             };
         return m.State switch
         {
@@ -535,6 +537,8 @@ internal sealed class GateKeys
             ModState.Failed or ModState.Pending or ModState.Disabled or ModState.Unloaded => OwnerInstalled,
             // side "server" on a client: off by kiln.json or waiting for a hosted world: installed, not removed
             ModState.Skipped when m.Error == HostedReasons.Waiting || m.Error == HostedReasons.Off => OwnerInstalled,
+            // the crash guard skips it (or a mod it needs): it comes back, so its saved changes wait for it
+            ModState.Skipped when StartGuardReasons.In(m.Error) is not null => OwnerInstalled,
             ModState.Skipped => OwnerAbsent,  // a .disabled file (or not for this side): not in the order
             _ => OwnerUnknown,
         };

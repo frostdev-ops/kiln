@@ -44,6 +44,25 @@ internal static class HostedReasons
     public const string Off = "side 'server': not loaded on a client (kiln.json mods.hosted is false)";
 }
 
+/// <summary>Why Kiln's crash guard skips a mod (<see cref="ModState.Skipped"/>), in the words kiln-core and every loader use
+/// (native/core/abi/services/kiln_start_guard.h): Kiln.Host writes them to <see cref="ModEntry.Error"/>, the core and the
+/// other loaders to their state files; Kiln.Saves and the Mods page read them. One place, so they cannot drift.</summary>
+internal static class StartGuardReasons
+{
+    /// <summary>Kiln saw the game crash in the mod's start (KILN_START_SKIPPED_CRASHED).</summary>
+    public const string Crashed = "skipped, the game crashed while it was starting";
+
+    /// <summary>Its start was cut off twice in a row, and Kiln saw no crash (KILN_START_SKIPPED_CUT_OFF).</summary>
+    public const string CutOff = "skipped, its start was cut off twice (the game crashed, was closed or was ended)";
+
+    /// <summary>The words <paramref name="error"/> ends with: the skipped mod's own reason, or that of a mod waiting behind
+    /// one. Null: not the crash guard's.</summary>
+    public static string? In(string? error) =>
+        error is null ? null
+        : error.EndsWith(Crashed, StringComparison.Ordinal) ? Crashed
+        : error.EndsWith(CutOff, StringComparison.Ordinal) ? CutOff : null;
+}
+
 /// <summary>Why Kiln.Host skipped a <c>kiln/mods</c> drop-in (<see cref="ModState.Skipped"/>): Kiln.Host writes it to
 /// <see cref="ModEntry.Error"/>, and the in-game Mods page reads it to offer moving that skipped copy aside (kiln#352).
 /// One place, so the two cannot drift.</summary>
@@ -477,6 +496,24 @@ public static class Mods
         return ModsBackend.Current?.Send(sender, targetId, method, payload) ?? false;
     }
 
+    /// <summary>The mods Kiln skips on this side because the game crashed in their start, or because their start was cut
+    /// off twice in a row: every loader's, not only .NET mods. Empty when there are none. Any thread. Since 1.0.</summary>
+    public static IReadOnlyList<SkippedStart> SkippedStarts => ModsBackend.Current?.SkippedStarts ?? [];
+
+    /// <summary>"Try again" for one of <see cref="SkippedStarts"/>: takes it off the list, so it starts at the next
+    /// start. A .NET mod can be started at once with <see cref="ReloadAsync"/> after this. Any thread. Since 1.0.</summary>
+    /// <param name="kind">The entry's <see cref="SkippedStart.Kind"/>.</param>
+    /// <param name="id">The entry's <see cref="SkippedStart.Id"/>.</param>
+    /// <returns>False when it was not listed, and for a late call (the calling mod has unloaded), which does
+    /// nothing.</returns>
+    public static bool TryAgain(string kind, string id)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(kind);
+        ArgumentException.ThrowIfNullOrEmpty(id);
+        if (!ModContext.TryCaller("Mods.TryAgain", out _)) return false;
+        return ModsBackend.Current?.TryAgain(kind, id) ?? false;
+    }
+
     /// <summary>Reloads a mod from disk at the start of the next step, together with every mod that depends on it
     /// (dependents unload first and load again after it). Completes on the tick thread; if the caller itself is part
     /// of the reload, its continuation is dropped with its old instance.</summary>
@@ -723,6 +760,8 @@ internal interface IModsBackend
     bool Send(ModContext? sender, string targetId, string method, object? payload);
     Task<ModOperationResult> Request(ModOperation op, string arg);
     void Request(ModOperation op, string arg, Action<ModOperationResult> done, ModContext? caller);
+    IReadOnlyList<SkippedStart> SkippedStarts => [];
+    bool TryAgain(string kind, string id) => false;
 }
 
 internal static class ModsBackend

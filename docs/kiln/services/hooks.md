@@ -160,6 +160,37 @@ Rules:
 - `install()` on a global is the safe way to hook after the game started. `create()` returns the hook by value and a
   game thread can run the handler before your global is assigned.
 
+## A hook with its own first instructions: `raw_detour_ex` (since 1.0)
+
+Kiln moves a function's first instructions aside before it writes its jump there, and `*original` runs the moved copy.
+Some starts cannot be moved for you (a RIP-relative load, a short jump). Then the mod brings the replacement itself:
+
+```cpp
+// The function starts with a 7-byte `mov rax, [rip+x]`. The replacement loads the same global by its address.
+uint8_t prologue[] = {0x48, 0xB8, 0, 0, 0, 0, 0, 0, 0, 0,   // mov rax, <address of the global>
+                      0x48, 0x8B, 0x00};                     // mov rax, [rax]
+memcpy(prologue + 2, &global_address, sizeof global_address);
+KilnResult rc = hooks->raw_detour_ex(owner, target, &order, reinterpret_cast<void*>(&hk), &original,
+                                     prologue, sizeof prologue, /*replaced_len*/ 7, &h);
+```
+
+- `replaced_len` is how many bytes at the function's start the detour takes over: whole instructions of the game's
+  code, 5 to 32. `prologue` is 1 to 128 bytes that do what they did. Kiln puts a jump back to
+  `target + replaced_len` after it. Kiln does not read or check those bytes.
+- The bytes run from somewhere else: use no RIP-relative operand or relative jump that leaves them
+  (`jmp [rip+0]` with the address right behind it is fine), no address inside your own DLL (the copy stays in memory
+  after the mod is gone, for calls still inside it), and leave registers and stack as the replaced instructions would.
+- Before anything changes, the replaced bytes are compared with the **exe file's**, not with what is in memory.
+  Changed by another mod or loader: `KILN_HOOKS_ERR_PROLOGUE`, nothing written. `last_refusal(buf, cap, &len)` says
+  why, for every refusal of this call. A thread that could not be checked: `KILN_HOOKS_ERR_UNCHECKED`, try again.
+- Only the game's exe (not a module opened with `open_module`).
+- A target that already has a Kiln detour keeps it: your handler joins the chain and your bytes are neither used nor
+  compared (kiln.log and `hooks.json` say so). The first hook on a target decides what `*original` runs at the end.
+- When the last hook of any mod on the function goes, the game's own bytes go back (one stop of the other threads).
+  Nothing you brought runs after that, and a reloaded mod can bring corrected bytes. An ordinary detour stays in place,
+  as before.
+- C# has no raw detour, so there is no C# form.
+
 ## Structured detours: `detour2` and the v1 `detour`
 
 For integer and pointer signatures. Kiln collects the arguments for you:
@@ -317,7 +348,8 @@ nothing back and never wait for a game or window thread.
 An unreadable page is `KILN_OK` with `KILN_CODE_UNKNOWN`, never the file's bytes passed off as live ones. A detour owns
 exactly the instructions it overwrote, nop padding included: not the whole function, and not the 5 or 14 bytes the
 foreign check above reads. It keeps them after its last link is revoked, because the detour stays (an empty chain calls
-the real function). A patch owns its bytes until `unpatch`, `revoke` or `revoke_owner`; `write` owns nothing.
+the real function); since 1.0 a detour with brought instructions is taken off then, and one that is in the way of a patch
+group. A patch owns its bytes until `unpatch`, `revoke` or `revoke_owner`; `write` owns nothing.
 Patches over patches are unwound newest first, so another module's byte inside a range Kiln owns still reads as
 foreign. The hook map's `foreignBefore` and `foreignOver` play no part in the answer. For a support report of every
 changed place, see the map's `codePatches` below.
@@ -429,6 +461,11 @@ returns the same text; `buf` may be null to ask for the length. Offsets and RVAs
 - `aliases` (only on a link that has some): the more owner names the link answers to in
   `before`/`after` (see Order), normalised (`kiln.chat`).
 - `symbol` is the sigdb name of the address, or null. `label` is the symbol name, else the first link's label.
+- `prologue` (since 1.0, only on a target made by `raw_detour_ex`): `{owner, bytes, replaced}`, whose first
+  instructions the target runs, their length and how many bytes they stand for. A link that brought its own has
+  `ownPrologue`: `used`, or `unused` when the target already had a detour.
+- `patchGroups` (since 1.0, only while there is one): `[{owner, state, places: [{at, bytes}]}]`, `state` being `on`,
+  `off`, `waiting on`, `waiting off` or `restoring`.
 - `foreignBefore` and `foreignOver` are `{module, offset, address, own}` or null. `module` is empty when the jump goes
   to memory outside any module (a relay stub); `"inPlace": true` means bytes were changed but no jump was found;
   `"game": true` means the jump goes into the game's own unchanged code (`address`, with its RVA in `offset`; since
@@ -483,6 +520,51 @@ with the mod's owner; `Memory.Patch` is `patch`. KilnApi's `symbol`, `constant`,
 up by the same back-end and counted per calling module. `state/hooks.json` gains `"nativeTier": {"gate", "callers":
 [{who, reads, writes, patches, symbols, singletons, unrecorded?}]}`. Tests: `native/core/tests/test-hooks-gate.sh` (Wine:
 the real back-end with the real Gate core and service).
+
+## Several patches switched together: patch groups (since 1.0)
+
+A feature that changes several places of the game's code has to change all of them or none. A patch group does that:
+
+```cpp
+static const uint8_t ret_only[] = {0xC3};
+static const uint8_t nops[] = {0x90, 0x90, 0x90, 0x90, 0x90};
+const KilnPatchItem places[] = {
+    {sizeof(KilnPatchItem), 0, draw_marker, ret_only, sizeof ret_only, nullptr},
+    {sizeof(KilnPatchItem), 0, marker_call, nops, sizeof nops, nullptr},
+};
+KilnHandle group = 0;
+if (hooks->patch_group(owner, places, 2, &group) == KILN_OK) hooks->group_set(group, 1);
+```
+
+In C#: `var group = Memory.PatchGroup(new PatchPlace(address, bytes), ...); group.Set(true);`, then `group.State`
+and `group.Remove()`.
+
+- `patch_group` takes 1 to 64 places of 1 to 4096 bytes. The group is made **off**: nothing is written. A place may
+  name the bytes it expects to find.
+- The places are the group's while it exists, on or off. A second group, a `patch`, or a new Kiln hook on one of them
+  is refused and told who has it. A group over a place that is already patched or hooked is refused the same way.
+  `write` is not stopped, as for any patch. One bad place refuses the whole group, and `last_refusal` says which.
+- A Kiln detour that no mod hooks any more is not in the way: it is taken off first. Kiln's own hook on a named game
+  function (`GameFunctions`) stays once a mod has used that name, so a group over the start of such a function is
+  refused with `kiln` as the holder until the game restarts.
+- `group_set(group, on)` stops the game's other threads once (no mod stops threads itself) and writes every place, or
+  none. It never waits.
+- A thread standing in the middle of a place: nothing is written, and Kiln tries again by itself (after 1 ms, 2, 4 and so
+  on, then twice a second, after about 16 seconds every 2 seconds). `group_state` says `KILN_PATCH_GROUP_WAITING_ON` or
+  `_OFF` until it is done. Each waiting group has its own times. A thread's return address inside a place is not seen, so
+  keep a place from covering a call that can still be running.
+- A thread that cannot be stopped or read holds a switch up for about 2 seconds, then the group is switched and kiln.log
+  says how many there were, as every ordinary hook is written past such a thread too. A thread seen inside a place is
+  always waited for.
+- Turning a group on checks that the memory is what it was when the group was made. If not, it stays off, also when it
+  was waiting. Turning it off gives the game's code its own bytes back whatever is there. Memory outside the exe that is
+  gone or that somebody else changed is left alone. kiln.log says so once.
+- `revoke` or `unpatch` on the handle, and the owner's unload, put the old bytes back and free the places: at once, or
+  as soon as no thread is in the way (`group_state` says `KILN_PATCH_GROUP_WAITING_OFF` and `hooks.json` `restoring`
+  until then). A mod that is loaded again and asks for the same places in that moment waits up to about 30 ms, then it is
+  refused and told to try again.
+- A place may jump into the mod's own code, so that code has to outlive the bytes. Kiln sees to it: the unload of a C#
+  mod waits until its groups are off, and a native mod's DLL is never unloaded.
 
 ## Hooks inside another module: `open_module`, `module_scan` (since 0.2.0-dev.29.19)
 Every hook kind takes addresses in the game exe's image only (anything else: `KILN_ERR_INVALID_ARGUMENT`). To hook
@@ -788,6 +870,8 @@ per build). `tools/sigport/sigdb_check.py --fptool` checks the contracts on an e
   must not install at the same instant from two threads: each could stop the other.
 - Stack arguments, rcx/rdx/r8/r9, xmm0-3 and the flags reach your handler as the game left them. Handlers are called with the
   standard stack alignment.
+- Every switch of a patch group stops the other threads once, like a first link, at about the same cost per thread,
+  on the thread that calls `group_set` (the game's main thread too). Switch groups on an event, not every frame.
 
 ## Limits and failures
 
@@ -801,6 +885,8 @@ From C#: without kiln.hooks every call of `Hooks`, `Memory`, `Symbols` and `Cons
 | Hooked addresses | 512 (`stats().targets_cap`) |
 | Link slots | 65,536 per process (stubs are never freed) |
 | `detour2` arguments | 12 |
+| Places in one patch group | 64, of 1 to 4096 bytes each |
+| `raw_detour_ex` | 5 to 32 replaced bytes, 1 to 128 brought bytes |
 
 `raw_detour`, `detour2` and `mid2` return `KILN_ERR_INVALID_ARGUMENT` for an address outside the game image or a null
 handler, and `KILN_ERR_UNAVAILABLE` when safetyhook cannot place the detour (kiln.log says why) or a table is full.

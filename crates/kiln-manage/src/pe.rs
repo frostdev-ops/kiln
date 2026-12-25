@@ -53,7 +53,7 @@ pub enum ProxyKind {
     Set,
     /// Enshwick's stub (powrprof.dll).
     Enshwick,
-    /// Greeneye Loader (dbgcore.dll, umpdc.dll, cfgmgr32.dll).
+    /// Greeneye Loader (dbgcore.dll, umpdc.dll, cfgmgr32.dll; on Linux dinput8.dll since its 1.2.4).
     Greeneye,
     /// Shroudtopia or its Shroudweave fork (winmm.dll).
     Shroudtopia,

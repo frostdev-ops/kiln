@@ -534,7 +534,8 @@
       "restart": "Перезапуск",
       "not_loaded": "Не загружен",
       "do_not_save": "Не сохраняйтесь",
-      "off_this_start": "Выкл. в этот раз"
+      "off_this_start": "Выкл. в этот раз",
+      "skipped": "Пропущен"
     },
     "list": {
       "range": "{first}–{last} из {count}",
@@ -608,7 +609,10 @@
       "metadata_reason_changing": "файл записывался",
       "metadata_reason_missing": "файл отсутствует",
       "metadata_reason_archive": "архив пакета повреждён",
-      "metadata_reason_unreadable": "не удалось прочитать файл"
+      "metadata_reason_unreadable": "не удалось прочитать файл",
+      "try_again": "Повторить",
+      "try_again_next_start": "{mod} снова запустится при следующем запуске игры.",
+      "try_again_gone": "{mod} больше нет в списке пропущенных модов."
     },
     "safety": {
       "do_not_save": "Не сохраняйтесь",
@@ -625,6 +629,11 @@
       "failed": "Ошибка",
       "not_loaded": "Не загружен",
       "missing": "Отсутствует"
+    },
+    "crash_skipped": {
+      "reason": "Пропущен: игра аварийно завершилась во время запуска этого мода.",
+      "reason_cut_off": "Пропущен: его запуск прервался два раза. Игра аварийно завершилась или была закрыта.",
+      "help": "Kiln попробует снова, когда изменятся его файлы. Или нажмите «Повторить»."
     },
     "engine": {
       "native": "Нативные DLL-моды",

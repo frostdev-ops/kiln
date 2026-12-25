@@ -520,7 +520,8 @@
       "restart": "À relancer",
       "not_loaded": "Non chargé",
       "do_not_save": "Ne pas sauvegarder",
-      "off_this_start": "Ignoré cette fois"
+      "off_this_start": "Ignoré cette fois",
+      "skipped": "Ignoré"
     },
     "list": {
       "range": "{first}–{last} sur {count}",
@@ -594,7 +595,10 @@
       "metadata_reason_changing": "le fichier était en cours d'écriture",
       "metadata_reason_missing": "le fichier est manquant",
       "metadata_reason_archive": "l'archive du paquet est invalide",
-      "metadata_reason_unreadable": "le fichier n'a pas pu être lu"
+      "metadata_reason_unreadable": "le fichier n'a pas pu être lu",
+      "try_again": "Réessayer",
+      "try_again_next_start": "{mod} sera relancé au prochain démarrage du jeu.",
+      "try_again_gone": "{mod} n'est plus dans la liste des mods ignorés."
     },
     "safety": {
       "do_not_save": "Ne pas sauvegarder",
@@ -611,6 +615,11 @@
       "failed": "Échec",
       "not_loaded": "Non chargé",
       "missing": "Manquant"
+    },
+    "crash_skipped": {
+      "reason": "Ignoré : le jeu a planté pendant le démarrage du mod.",
+      "reason_cut_off": "Ignoré : son démarrage a été coupé deux fois. Le jeu a planté, a été fermé ou arrêté.",
+      "help": "Kiln réessaie quand ses fichiers changent. Ou appuyez sur Réessayer."
     },
     "engine": {
       "native": "Mods DLL natifs",

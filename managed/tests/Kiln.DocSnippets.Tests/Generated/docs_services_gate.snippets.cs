@@ -39,7 +39,7 @@ namespace DocSnippets.docs_services_gate_2
     {
         public async Task Run()
         {
-#line 213 "docs/kiln/services/gate.md"
+#line 218 "docs/kiln/services/gate.md"
 // while the mod's effect is on: stamina never under 20, and falls no faster than about 4 m/s, inside the game's own step
 var key = PlayerKeys.Of(player);
 GateHold? stamina = null, falling = null;

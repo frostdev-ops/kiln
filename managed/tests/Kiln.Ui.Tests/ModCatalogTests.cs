@@ -23,6 +23,58 @@ public sealed class ModCatalogTests : IDisposable
         catch (IOException) { }
     }
 
+    [Fact]
+    public void A_mod_the_crash_guard_skips_says_so_and_offers_try_again()
+    {
+        var rows = new Dictionary<string, List<CatalogMod>>
+        {
+            ["greeneye"] = [new() { Engine = "greeneye", Id = "Lantern", Name = "Lantern", State = ModRunState.Loaded },
+                            new() { Engine = "greeneye", Id = "slow", Name = "Slow", State = ModRunState.Loaded }],
+            ["kiln"] = [new() { Engine = "kiln", Id = "lantern", Name = "Another", State = ModRunState.Loaded }],
+        };
+        ModCatalog.CrashSkipped(rows, [("greeneye", "lantern", true), ("greeneye", "slow", false), ("set", "gone", true)]);
+        var skipped = rows["greeneye"][0];
+        Assert.True(skipped.CrashSkipped && skipped.NeedsAttention);
+        Assert.Equal((ModRunState.NotLoaded, "skipped"), (skipped.State, skipped.Word));
+        Assert.Equal("lantern", skipped.SkippedStartId);  // Try again asks for it as the list spells it
+        var cutOff = rows["greeneye"][1];
+        Assert.True(cutOff.CrashSkipped);
+        Assert.NotEqual(skipped.Reason, cutOff.Reason);   // the reason says which of the two it was
+        Assert.False(rows["kiln"][0].CrashSkipped);  // another kind's mod with the same id is not skipped
+    }
+
+    [Fact]
+    public void The_texts_of_a_skipped_mod_are_in_every_language()
+    {
+        var root = AppContext.BaseDirectory;
+        while (root is not null && !Directory.Exists(Path.Combine(root, "runtime", "locales"))) root = Path.GetDirectoryName(root);
+        root ??= SourceRoot();
+        foreach (var file in Directory.GetFiles(Path.Combine(root, "runtime", "locales"), "*.json"))
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllText(file));
+            foreach (var key in new[]
+                     {
+                         "modspage.state.skipped", "modspage.detail.try_again", "modspage.detail.try_again_next_start",
+                         "modspage.detail.try_again_gone", "catalog.crash_skipped.reason", "catalog.crash_skipped.reason_cut_off",
+                         "catalog.crash_skipped.help",
+                     })
+            {
+                var at = doc.RootElement;
+                foreach (var part in key.Split('.'))
+                    Assert.True(at.TryGetProperty(part, out at), $"{Path.GetFileName(file)}: {key}");
+                Assert.Equal(JsonValueKind.String, at.ValueKind);
+            }
+        }
+    }
+
+    // the repository from this source file: the build output may be outside it
+    private static string SourceRoot([System.Runtime.CompilerServices.CallerFilePath] string here = "")
+    {
+        var root = Path.GetDirectoryName(here);
+        while (root is not null && !Directory.Exists(Path.Combine(root, "runtime", "locales"))) root = Path.GetDirectoryName(root);
+        return root ?? throw new DirectoryNotFoundException("runtime/locales");
+    }
+
     private void Write(string file, object o) => File.WriteAllText(Path.Combine(State, file), JsonSerializer.Serialize(o));
     private void WriteRaw(string file, string text) => File.WriteAllText(Path.Combine(State, file), text);
 

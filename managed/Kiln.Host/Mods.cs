@@ -80,6 +80,9 @@ internal sealed class ModManagerOptions
     /// <summary>kiln/staged/probation: mod folders updated at this start are watched while they load (server only; null:
     /// nothing is watched).</summary>
     public StagedProbation? Probation { get; init; }
+
+    /// <summary>The crash guard around a mod's start (kiln.start_guard); null: the core's service.</summary>
+    internal IStartGuard? StartGuard { get; init; }
 }
 
 /// <summary>One collectible context per loaded mod instance. Assemblies load from bytes, so the files on disk stay
@@ -250,6 +253,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
 {
     public const int MaxFaults = 5;
     private readonly IHostServices _host;
+    private readonly IStartGuard _startGuard;
     private readonly string _modsDirectory, _dataDirectory;
     private readonly ModManagerOptions _options;
     private readonly List<LoadedMod> _mods = [];
@@ -284,6 +288,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
     public ModManager(IHostServices host, string modsDirectory, string dataDirectory, ModManagerOptions? options = null)
     {
         _host = host;
+        _startGuard = options?.StartGuard ?? new NativeStartGuard(host);
         _modsDirectory = modsDirectory;
         _dataDirectory = dataDirectory;
         _options = options ?? new ModManagerOptions();
@@ -615,9 +620,11 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             var failedDep = m.Dependencies.FirstOrDefault(d => !d.Optional && d.Id != Manifest.KilnId && !_byId.ContainsKey(d.Id));
             if (failedDep is not null)
             {
-                var reason = $"dependency {failedDep.Id} failed to load";
-                SetRecord(c, ModState.Failed, reason, blockedBy: failedDep.Id);
-                LogLifecycle(m, LogLevel.Error, $"mod {c} not loaded: {reason}");
+                // behind a mod the crash guard skips, a mod did nothing: it is skipped too, not failed
+                var held = StartGuardReasons.In(RecordById(failedDep.Id)?.Error);
+                var reason = held is not null ? $"its dependency {failedDep.Id} is {held}" : $"dependency {failedDep.Id} failed to load";
+                SetRecord(c, held is not null ? ModState.Skipped : ModState.Failed, reason, blockedBy: failedDep.Id);
+                LogLifecycle(m, held is not null ? LogLevel.Warn : LogLevel.Error, $"mod {c} not loaded: {reason}");
                 continue;
             }
             if (m.BuiltWith is { } built && _options.KilnBuild is { } runtime)
@@ -654,10 +661,25 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
                 LogLifecycle(m, LogLevel.Warn, $"mod {c} not loaded: {why}");
                 continue;
             }
+            // the crash guard: written down until this mod's start returns; one it skips is not started
+            ulong startMark = 0;
+            if ((m.HasCode || m.Libraries is not null) && BeginStart(m, c.Directory, c.Package, out startMark) is { } skipped)
+            {
+                if (publications?.GetValueOrDefault(m.Id) is { } heldSet)
+                    (setupFailures ??= []).TryAdd(heldSet, $"mod {m.Id} is {skipped}");
+                SetRecord(c, ModState.Skipped, skipped);
+                LogLifecycle(m, LogLevel.Warn, $"mod {m.Id} {m.Version} {skipped}. It is tried again when its files change, or " +
+                                               "after Try again on the Mods page or in the launcher");
+                continue;
+            }
             _options.Probation?.Loading(c.Directory);
             var provisional = publications is { Count: > 0 } &&
                 (m.Libraries is not null || closure.Any(publications.ContainsKey));
-            if (!LoadCore(c, publications?.GetValueOrDefault(m.Id), provisional, out var error))
+            bool started;
+            string error;
+            try { started = LoadCore(c, publications?.GetValueOrDefault(m.Id), provisional, out error); }
+            finally { EndStart(startMark); }
+            if (!started)
             {
                 // Save the first failure for rollback diagnostics. Changing
                 // admission here would skip the rest of this component.
@@ -720,6 +742,46 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             }
         }
         return FinishLoadSet(loaded, count);
+    }
+
+    // The crash guard around one of a mod's starts (OnGameTree, OnBoot, the load and OnLoad): null to start it, else why it
+    // is skipped (StartGuardReasons). Every phase asks with the same words, so one never undoes another: a changed package,
+    // or a folder mod's changed DLL or manifest, lets it start again.
+    internal string? BeginStart(Manifest manifest, string directory, ModPackage? package, out ulong mark)
+    {
+        var manifestFile = Path.Combine(directory, Manifest.FileName);
+        string[] files = package is not null ? [directory]
+            : manifest.HasCode ? [Path.Combine(directory, manifest.EntryAssembly), manifestFile] : [manifestFile];
+        // only a mod on the list is asked for the mods that need it: their things in a world count as its own
+        var listed = _startGuard.Skipped().Any(s => s.Kind == NativeStartGuard.Kind && s.Id == manifest.Id);
+        return _startGuard.Begin(manifest.Id, manifest.Name, files, package?.Hash ?? "", listed ? NeededBy(manifest.Id) : [], out mark);
+    }
+
+    internal void EndStart(ulong mark) => _startGuard.End(mark);
+
+    /// <summary>An exception nobody handled ends the process (its thread): the crash guard hears of it.</summary>
+    internal void Crashing(uint code) => _startGuard.Crashing(code);
+
+    // The enabled mods that do not start without this one, those behind them included.
+    private List<string> NeededBy(string id)
+    {
+        var needing = new List<string>();
+        try
+        {
+            var set = new HashSet<string>(StringComparer.Ordinal) { id };
+            var mods = EnabledCandidates().Select(c => c.Manifest).OfType<Manifest>().ToList();
+            for (var before = 0; before != set.Count;)
+            {
+                before = set.Count;
+                foreach (var m in mods)
+                    if (m.Dependencies.Any(d => !d.Optional && set.Contains(d.Id)) && set.Add(m.Id)) needing.Add(m.Id);
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            _host.Log(LogLevel.Warn, $"mod {id}: the mods that need it could not be listed ({e.Message})");
+        }
+        return needing;
     }
 
     private List<string> FinishLoadSet(List<string> loaded, ulong count)
@@ -1099,7 +1161,8 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         finally { PublishContentSources(); }
     }
 
-    /// <summary>Failed mods whose manifest requires one of <paramref name="ids"/> (directly or transitively).</summary>
+    /// <summary>Failed mods, and mods the crash guard's skipped one held back, whose manifest requires one of
+    /// <paramref name="ids"/> (directly or transitively).</summary>
     private List<ModRecord> FailedDependents(IEnumerable<string> ids)
     {
         var set = new HashSet<string>(ids, StringComparer.Ordinal);
@@ -1108,7 +1171,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         {
             changed = false;
             foreach (var r in _records)
-                if (r.State == ModState.Failed && r.Manifest is { } m && !found.Contains(r) && m.Dependencies.Any(d => set.Contains(d.Id)))
+                if ((r.State == ModState.Failed || HeldByStartGuard(r)) && r.Manifest is { } m && !found.Contains(r) && m.Dependencies.Any(d => set.Contains(d.Id)))
                 {
                     found.Add(r);
                     set.Add(m.Id);
@@ -1117,6 +1180,9 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         }
         return found;
     }
+
+    // skipped by the crash guard, or behind a mod it skips
+    private static bool HeldByStartGuard(ModRecord r) => r.State == ModState.Skipped && StartGuardReasons.In(r.Error) is not null;
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private WeakReference UnloadOne(LoadedMod mod, ModState state, string? reason)
@@ -1861,7 +1927,9 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         ServerWorldLinks.Run();
         Hosting = true;
         if (!_options.HostedServerMods) return [];
-        var dirs = _records.Where(r => r.Mod is null && r.State == ModState.Skipped && r.Error == HostedReason)
+        // one the crash guard skipped in an earlier world is asked about again (Try again, or a changed file)
+        var dirs = _records.Where(r => r.Mod is null && r.State == ModState.Skipped &&
+                (r.Error == HostedReason || HeldByStartGuard(r) && r.Manifest?.Side == ManifestSide.Server))
             .Select(r => r.Directory).Distinct().ToList();
         if (dirs.Count == 0) return [];
         var sw = Stopwatch.StartNew();
@@ -2497,6 +2565,8 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
     }
 
     IReadOnlyList<ModEntry> IModsBackend.All => _snapshot;
+    IReadOnlyList<SkippedStart> IModsBackend.SkippedStarts => _startGuard.Skipped();
+    bool IModsBackend.TryAgain(string kind, string id) => _startGuard.Clear(kind, id);
 
     IReadOnlyList<KnownModInfo> IModsBackend.Known
     {

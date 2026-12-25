@@ -1,1 +1,18 @@
 #nullable enable
+Kiln.PatchGroup
+Kiln.PatchGroup.Dispose() -> void
+Kiln.PatchGroup.Remove() -> void
+Kiln.PatchGroup.Set(bool on) -> Kiln.PatchGroupState
+Kiln.PatchGroup.State.get -> Kiln.PatchGroupState
+Kiln.PatchGroupState
+Kiln.PatchGroupState.Off = 1 -> Kiln.PatchGroupState
+Kiln.PatchGroupState.On = 2 -> Kiln.PatchGroupState
+Kiln.PatchGroupState.Removed = 0 -> Kiln.PatchGroupState
+Kiln.PatchGroupState.WaitingOff = 4 -> Kiln.PatchGroupState
+Kiln.PatchGroupState.WaitingOn = 3 -> Kiln.PatchGroupState
+Kiln.PatchPlace
+Kiln.PatchPlace.Address.get -> nuint
+Kiln.PatchPlace.Bytes.get -> System.ReadOnlyMemory<byte>
+Kiln.PatchPlace.Expected.get -> System.ReadOnlyMemory<byte>?
+Kiln.PatchPlace.PatchPlace(nuint address, byte[]! bytes, byte[]? expected = null) -> void
+static Kiln.Memory.PatchGroup(params Kiln.PatchPlace![]! places) -> Kiln.PatchGroup!

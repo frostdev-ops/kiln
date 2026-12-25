@@ -386,6 +386,7 @@ bool wheel_is_open();                              // a wheel is open (any mod's
 // the Lua host's private wheel table (lua_host/wheel_api.h, an emf::lua::WheelTreeApi): mods.cpp hands it to lua.dll
 const void* wheel_tree_api();
 const void* window_look_api();  // kiln.emf.window, the Lua host's table (lua_host/window_api.h): api_windows.cpp
+const void* script_start_mark_api();  // kiln.emf.start_mark, the crash guard around a script's load: mods.cpp
 void components_world_stopping();
 void components_world_started();
 bool server_requests_allowed();

@@ -626,6 +626,44 @@ static Modded modded_fixture(const std::string& name, Log* log) {
     m.env = env_for(m.c.game, m.c.folders, kSha1, log);
     return m;
 }
+// A start without a mod (the crash guard asks before it skips one): only things the game would drop count.
+static void test_what_a_start_without_a_mod_would_cost() {
+    reset_hooks();
+    Log log;
+    Modded m = modded_fixture("would-lose", &log);
+    CHECK(would_lose(m.env, {"forges"}, true).empty());  // A: items only; B: nothing; C: the game saved it without Kiln since
+    const auto placed = [](json things) { return json{{"Format", 1}, {"Clones", json::object()}, {"Placed", std::move(things)}, {"PlacedAt", 40}}; };
+    const json forge{{"Name", "big_forge"}, {"Mod", "forges"}, {"DisplayName", "Big Forge"}, {"Family", "Factory"}, {"CanStandIn", false}};
+    const json chest{{"Name", "chest"}, {"Mod", "forges"}, {"Family", "Container"}, {"CanStandIn", true}};
+    const json native_well{{"Name", "well"}, {"Mod", nullptr}, {"Family", "Water"}, {"CanStandIn", false}};
+    record(m.data / "worlds", kWorldA, 40, 1000, kItems, placed({{"g1", forge}, {"g2", chest}}));
+    auto lost = would_lose(m.env, {"forges"}, false);
+    CHECK_MSG(lost.size() == 1 && lost[0].world == "world0.ksd" && lost[0].things == std::vector<std::string>{"Big Forge"}, loss_text(lost));
+    CHECK(would_lose(m.env, {"another"}, true).empty());
+    CHECK(loss_text(lost) == "world0.ksd: Big Forge" && loss_text({}).empty());
+    // a chest, a sign or a bed stays as a stand-in: no loss; from a save before 1.0 nobody knows, so it is one
+    record(m.data / "worlds", kWorldA, 40, 1000, kItems, placed({{"g2", chest}}));
+    CHECK(would_lose(m.env, {"forges"}, true).empty());
+    json older = chest;
+    older.erase("CanStandIn");
+    record(m.data / "worlds", kWorldA, 40, 1000, kItems, placed({{"g2", older}}));
+    lost = would_lose(m.env, {"forges"}, true);
+    CHECK(lost.size() == 1 && lost[0].things == std::vector<std::string>{"chest"});
+    // a native mod's thing names no mod
+    record(m.data / "worlds", kWorldA, 40, 1000, kItems, placed({{"g3", native_well}}));
+    CHECK(would_lose(m.env, {"wells"}, false).empty() && would_lose(m.env, {"wells"}, true).size() == 1);
+    // two worlds, many things
+    record(m.data / "worlds", kWorldA, 40, 1000, kItems, placed({{"g1", forge}, {"g4", forge}, {"g5", forge}, {"g6", forge}}));
+    record(m.data / "worlds", kWorldB, 7, 2000, kNoItems, placed({{"g1", forge}}));
+    CHECK_MSG(loss_text(would_lose(m.env, {"forges"}, false)) == "world0.ksd: Big Forge, Big Forge, Big Forge and 1 more; and in 1 more world",
+              loss_text(would_lose(m.env, {"forges"}, false)));
+    // a world that is not in the saves any more, and a record that cannot be read, hold nobody back
+    fs::remove(m.remote / "world1.ksd");
+    put(m.data / "worlds" / kWorldA / "manifests" / "0000000040-1000.json", "{ broken");
+    CHECK(would_lose(m.env, {"forges"}, true).empty());
+    CHECK(backups_in(m.env.root).empty());  // it only reads
+}
+
 static std::set<std::string> copied(const fs::path& backup) {
     std::set<std::string> out;
     const json m = json::parse(read(backup / "backup.json"));
@@ -1526,6 +1564,7 @@ int main() {
     test_restore_lock();
     test_idle_start_copies_modded_worlds();
     test_idle_start_edges();
+    test_what_a_start_without_a_mod_would_cost();
     test_one_loaded_world();
     test_a_disk_that_fills_up();
     test_the_two_kinds_keep_their_own();

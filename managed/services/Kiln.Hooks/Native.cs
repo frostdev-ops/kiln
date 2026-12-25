@@ -197,6 +197,66 @@ internal static unsafe class HooksNative
     /// <summary>read_owned's bound (1 MiB): a longer copy takes the old read.</summary>
     public const int OwnedReadMax = 1 << 20;
 
+    public const uint PatchGroupMaxItems = 64;  // KILN_PATCH_GROUP_MAX_ITEMS
+
+    /// <summary>KilnPatchItem (1.0): one place of a patch group.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct PatchItemRaw
+    {
+        public uint Size;
+        public uint Reserved;
+        public nuint Address;
+        public byte* Bytes;
+        public nuint N;
+        public byte* Expected;  // null: the group takes what it finds
+    }
+
+    /// <summary>The table with patch_group, group_set, group_state and last_refusal (1.0).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct GroupsTable
+    {
+        public OwnedTable Owned;
+        public void* NoteOwned;    // note_owned, not used by Kiln.Hooks
+        public void* RawDetourEx;  // raw_detour_ex: C# has no raw detour
+        public delegate* unmanaged[Cdecl]<ulong, PatchItemRaw*, uint, ulong*, int> PatchGroup;
+        public delegate* unmanaged[Cdecl]<ulong, uint, int> GroupSet;
+        public delegate* unmanaged[Cdecl]<ulong, uint> GroupState;
+        public delegate* unmanaged[Cdecl]<byte*, nuint, nuint*, int> LastRefusal;
+    }
+
+    /// <summary>header.size that covers last_refusal (offset 384).</summary>
+    public const uint GroupsSize = 392;
+
+    /// <summary>The table with patch groups, or null on a core without them (older than 1.0). Never cached: it follows
+    /// <see cref="T"/>.</summary>
+    public static GroupsTable* Groups => T != null && T->Header.Size >= GroupsSize &&
+        ((GroupsTable*)T)->PatchGroup != null && ((GroupsTable*)T)->GroupSet != null &&
+        ((GroupsTable*)T)->GroupState != null && ((GroupsTable*)T)->LastRefusal != null ? (GroupsTable*)T : null;
+
+    /// <summary>The groups table, or <see cref="KilnUnavailableException"/>.</summary>
+    public static GroupsTable* RequireGroups(string api)
+    {
+        var t = Groups;
+        if (t != null) return t;
+        HooksCaps.Rows.Ensure();
+        throw ServiceCaps.Unavailable(HooksCaps.Service, T == null
+            ? $"{api}: kiln.hooks is unavailable on this build"
+            : $"{api}: this Kiln runtime's kiln.hooks has no patch groups (older than 1.0)");
+    }
+
+    /// <summary>Why this thread's last refused patch or patch group call was refused; <paramref name="rc"/> in words when
+    /// the service gave no reason.</summary>
+    public static string Refusal(GroupsTable* t, int rc)
+    {
+        nuint len = 0;
+        t->LastRefusal(null, 0, &len);  // asks for the length (BufferTooSmall)
+        if (len == 0 || len > 64 * 1024) return Describe(rc);
+        var buf = new byte[(int)len + 1];
+        fixed (byte* p = buf)
+            if (t->LastRefusal(p, (nuint)buf.Length, &len) != Ok) return Describe(rc);
+        return Encoding.UTF8.GetString(buf, 0, (int)len);
+    }
+
     /// <summary>The table with write_owned and read_owned, or null on a core without them (older than 0.2.0-dev.32):
     /// Memory then calls the old read and write. Never cached: it follows <see cref="T"/>.</summary>
     public static OwnedTable* Owned => T != null && T->Header.Size >= OwnedSize &&

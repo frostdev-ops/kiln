@@ -67,6 +67,10 @@ KilnStr kstr(const std::string& s){return {s.data(),s.size()};}
 std::string_view sv(KilnStr s){return {s.ptr?s.ptr:"",s.len};}
 bool fail_write=false;
 bool exists(const fs::path& p) { return fs::exists(p); }
+std::vector<std::string> starts;  // what the crash guard (compat/start_guard.h) was asked to write down
+struct StartGuard {
+ template<class Hosting> StartGuard(const Hosting&,const char*,const std::string& id,const std::string&,std::vector<fs::path>){starts.push_back(id);}
+};
 std::string path_utf8(const fs::path& p) { return p.string(); }
 bool read_file(const fs::path& p, std::string* s) { std::ifstream f(p); if (!f) return false; *s={std::istreambuf_iterator<char>(f),{}}; return true; }
 bool write_file_atomic(const fs::path& p, const std::string& s) {
@@ -136,6 +140,7 @@ int main(int argc, char** argv) {
  json base={{"active",true},{"unknown",{{"keep",json::array({1,"text",false})}}},{"mods",{{"Other",{{"active",false},{"custom",42}}}}}};
  auto [active,doc]=run(base,"profile",nullptr);
  check(active,"DLL-only profile mod activates first start");
+ check(kcompat::starts==std::vector<std::string>{"library-id","library-id"},"Load and the first Activate are each written down for the crash guard");
  check(doc["mods"]["Reported Name.With Dot"]==json({{"active",true}}),"persists exact reported name, not id/stem/dotted path");
  doc["mods"].erase("Reported Name.With Dot"); check(doc==base,"all other content survives");
  auto off=base; off["mods"]["Reported Name.With Dot"]={{"active",false},{"custom",9}};
