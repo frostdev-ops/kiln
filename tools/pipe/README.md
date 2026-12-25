@@ -37,7 +37,7 @@ made before the release's commit exists. `run --cold --post DIR` is the proof fr
 machines. Releases have their own part below: "A release".
 
 `pipe get` brings the outputs of the steps that a target names (its checks are not run). Without `@COMMIT` it means the working tree as it is, with
-its changes; with it that commit, whatever is checked out. Several callers of the same thing wait for one build and then each get their
+its changes; with it that commit, whatever is checked out. What stands on an effect is made anew each time, as an effect is in no store. Several callers of the same thing wait for one build and then each get their
 own copy: ordinary files, 644 or 755, that they may change. In DIR it takes away what an earlier `get` put there (`.pipe-get.json` is the
 list), leaves everything else, and refuses (exit 4, nothing changed) when a file that is not from it is in the way. If the build is not green, its
 exit code comes back and DIR stays as it was. With `--post DIR` it also takes from the shared store. A commit that is built in another image than this pipe's is refused, and

@@ -180,6 +180,30 @@ class Get(made_up.MadeUp):
         self.assertEqual([".pipe-get.json", "share/a.txt"], self.files())
         self.assertIn("nothing comes out of red", self.pipe("get", "red", "--to", self.to, want=4).stdout)
 
+    def test_what_stands_on_an_effect(self):
+        """An effect is in no store, so nothing above one ever comes out of it whole: the files are the ones that the run just made."""
+        self.write("run/given.sh", '#!/bin/bash\necho given > "$PIPE_OUT/given.txt"\n')
+        self.write("run/seen.sh", "#!/bin/bash\nexit 0\n")
+        self.steps(STEPS + """
+[step.given]
+run = "run/given.sh"
+verify = "run/seen.sh"
+why = "what only one machine has"
+kind = "effect"
+out = ["given.txt"]
+
+[step.upon]
+run = "run/upon.sh"
+why = "made of it"
+kind = "build"
+deps = ["given"]
+out = ["upon.txt"]
+""")
+        self.write("run/upon.sh", '#!/bin/bash\ncat "$PIPE_DEP/given/given.txt" > "$PIPE_OUT/upon.txt"\n')
+        for _ in range(2):
+            self.pipe("get", "upon", "--to", self.to, want=0)
+            self.assertEqual("given\n", self.read("upon.txt"))
+
     def test_a_build_that_fails(self):
         self.pipe("get", "program", "--to", self.to, want=0)
         self.write("run/text.sh", "#!/bin/bash\nexit 1\n")

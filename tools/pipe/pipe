@@ -548,13 +548,13 @@ def cmd_get(a):
         plans.hash_inputs(steps, l.folders, min(8, machine.cores))
         results = None if a.fresh or a.anew else stored(a, l, steps, store, machine)
         if results is None:
-            code = start(l, machine, a.target, only=a.only, fresh=a.fresh, anew=a.anew, post=a.post)[0]
+            code, run = start(l, machine, a.target, only=a.only, fresh=a.fresh, anew=a.anew, post=a.post)
             if code:
                 print(f"pipe: {a.to} was left as it is: {a.target} could not be made", file=sys.stderr)
                 return code
             store = Store(places()[0])  # it knows nothing of what the run found damaged
-            results = stored(a, l, steps, store, machine)
-            if results is None:
+            results = {n: store.result(n, r["key"]) for n in named if (r := run.result(n))}   # of these alone: an effect below them is in no store
+            if None in results.values() or len(results) < len(named):
                 raise formats.infra(f"{a.target} was made and is gone from {store.root} again: is something clearing that folder? Its size is in the file cap there")
         about = {"target": a.target, "version": l.tree.version(), "commit": l.tree.commit, "tree": l.tree.tree, "dirty": l.tree.dirty, "unsealed": bool(unsealed)}
         files, size = lay.lay(store, [results[n] for n in named], a.to, about)
