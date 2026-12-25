@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# No game data, home path, key, password or token in the given files of the release, nor in any archive among them.
+# No game data, home path, key, password or token in the given files of the release, nor in any archive among them. --strict: an archive
+# that cannot be looked into is red.
 # usage: check-scan.sh FILE | FOLDER | rest     rest: what the other check-scan steps don't name, the same patterns as in its src
 # It names its files itself, because a red step's second try sees the whole release, which takes minutes.
 # KILN_BUILD_HOME: the home folder of the machine that built the release, whose path must not be in it (else: this user's).
@@ -21,4 +22,4 @@ if [[ $1 == rest ]]; then
 fi
 mapfile -d '' -t files < <(cd "$PIPE_IN/release" && find "${own[@]}" -not -type d -print0 | sort -z)
 ((${#files[@]})) || { echo "no file to look at: $1"; exit 1; }
-HOME=$home python3 -I tools/release/lib/release.py scan "$PIPE_IN/release" "${files[@]#./}" --tmp "$TMPDIR" "${secrets[@]}"
+HOME=$home python3 -I tools/release/lib/release.py scan "$PIPE_IN/release" "${files[@]#./}" --strict --tmp "$TMPDIR" "${secrets[@]}"

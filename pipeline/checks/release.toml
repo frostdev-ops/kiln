@@ -429,6 +429,7 @@ why     = "no game data, home paths, keys, passwords or tokens in any file or ar
 [check.check-scan-api]
 run     = "pipeline/run/check-scan.sh sdk/api"
 src     = ["tools/release/lib/release.py", "release:sdk/api/**"]
+needs   = ["7z"]
 env     = ["KILN_BUILD_HOME", "KILN_SECRET_FILES"]
 tier    = "release"
 class   = "release"
@@ -440,6 +441,7 @@ why     = "no game data, home paths, keys, passwords or tokens in any file or ar
 [check.check-scan-samples]
 run     = "pipeline/run/check-scan.sh samples"
 src     = ["tools/release/lib/release.py", "release:samples/**"]
+needs   = ["7z"]
 env     = ["KILN_BUILD_HOME", "KILN_SECRET_FILES"]
 tier    = "release"
 class   = "release"
