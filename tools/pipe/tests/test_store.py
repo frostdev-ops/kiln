@@ -55,6 +55,47 @@ class TheStore(MadeUp):
             put(Store(self.store))
             self.assertEqual(b"hello", Store(self.store).read(sha))
 
+    def test_a_release_takes_only_what_releases_made(self):
+        """The results and object caches of other runs lie beside those of releases, the files are the same."""
+        sha = self.s.put_bytes(b"x")
+        r = lambda key: formats.new_result(step="x", key=key, verdict="PASS", exit=0, outputs=[{"path": "a", "mode": "644", "sha256": sha, "size": 1}])
+        with mock.patch.dict(os.environ, PIPE_TRUST="release"):
+            release = Store(self.store)
+        self.s.put_result(r("1" * 64))
+        release.put_result(r("2" * 64))
+        self.assertIsNone(release.result("x", "1" * 64))
+        self.assertEqual([1, 1], [len(s.last("x", 5)) for s in (self.s, release)])
+        self.assertTrue(release.usable(release.result("x", "2" * 64)))
+        self.assertTrue(self.s.usable(self.s.result("x", "2" * 64)), "what a release made is good for everybody")
+        self.assertNotEqual(self.s.cache("cc", "sha256:1"), release.cache("cc", "sha256:1"))
+        for s in (self.s, release):
+            for used in (time.time() - 20 * 86400,):
+                os.utime(f"{s.cache('cc', 'sha256:1')}.used", (used, used))
+        self.s.trim()
+        self.assertEqual([[], []], [os.listdir(f"{s.caches}/cc") for s in (self.s, release)], "both are tidied")
+        with mock.patch.dict(os.environ, PIPE_TRUST="yes"), self.assertRaises(PipeError):
+            Store(self.store)
+
+    def test_outputs_that_lead_out_of_their_folder(self):
+        """A record may come from another machine."""
+        sha, link = self.s.put_bytes(b"x"), self.s.put_bytes(b"../..")
+        one = lambda path, mode="644", sha256=sha, size=1: {"path": path, "mode": mode, "sha256": sha256, "size": size}
+        for outputs in ([one("../out")], [one(f"{self.home}/out")], [one("a//b")], [one("a\0b")], [one("a"), one("a")], [one("a", "link"), one("a/b")],
+                        [one("a", size=-1)], [one("a", size=True)], [one("a", "777")], [{"path": "a"}], ["a"], "a"):
+            with self.subTest(outputs=outputs):
+                self.assertTrue(formats.bad_outputs(outputs))
+                with self.assertRaises(PipeError):
+                    self.s.lay_out({"outputs": outputs}, f"{self.home}/laid")
+        self.assertFalse(os.path.exists(f"{self.home}/laid"))
+        self.assertEqual("", formats.bad_outputs([one("a/b"), one("a/c", "link"), one("ab")]))
+        for target in (b"../..", b"/etc", b"", b"a\0b"):
+            r = formats.new_result(step="x", key=KEY, verdict="PASS", exit=0, outputs=[one("a", "link", self.s.put_bytes(target), len(target))])
+            with self.subTest(target=target):
+                self.assertFalse(self.s.usable(r))
+                self.assertFalse(self.s.lay_out(r, f"{self.home}/links"))
+        self.assertEqual([], os.listdir(f"{self.home}/links"))
+        self.assertTrue(link)
+
     def test_results(self):
         a = self.s.put_bytes(b"#!/bin/sh\n")
         out = [{"path": "bin/x", "mode": "755", "sha256": a, "size": 10}, {"path": "y", "mode": "644", "sha256": a, "size": 10},
@@ -112,6 +153,34 @@ class TheStore(MadeUp):
         self.assertTrue(self.s.get(old[3]) and self.s.get(new))
         formats.write_atomic(f"{self.store}/cap", b"0")
         self.assertTrue(self.s.trim() >= 0 and self.s.get(new))
+
+    def cache(self, name, image, days, mb):
+        path = self.s.cache(name, image)
+        os.makedirs(f"{path}/closed")
+        for f in (f"{path}/x", f"{path}/closed/y"):
+            with open(f, "wb") as out:
+                out.write(os.urandom(mb << 19))
+        os.chmod(f"{path}/closed", 0o555)
+        with open(f"{path}.packed", "w") as f:
+            f.write("x\n")
+        when = time.time() - days * 86400
+        os.utime(f"{path}.used", (when, when))
+        return path
+
+    def test_trim_takes_whole_caches(self):
+        """The old one always, the others from the one unused for longest while all are too big, today's never."""
+        old, second, first, today = (self.cache(n, i, d, 2) for n, i, d in (("a", "1", 15), ("b", "1", 5), ("a", "2", 9), ("a", "3", 0)))
+        os.makedirs(f"{self.store}/part/game/1")
+        self.s.trim()
+        self.assertEqual([False, True, True, True], [os.path.exists(p) for p in (old, second, first, today)])
+        self.assertEqual([], [p for p in (f"{old}.packed", f"{old}.used") if os.path.exists(p)])
+        with mock.patch("store.CACHE_GB", 0.005):
+            self.s.trim()
+        self.assertEqual([True, False, True], [os.path.exists(p) for p in (second, first, today)])
+        with mock.patch("store.CACHE_GB", 0):
+            self.s.trim()
+        self.assertEqual([False, True, True], [os.path.exists(p) for p in (second, today, f"{self.store}/part/game/1")])
+        self.assertEqual([], os.listdir(f"{self.store}/tmp"))
 
     def test_trim_sweeps_what_killed_engines_left(self):
         held, old = self.s.try_lock("held"), self.s.try_lock("old")
@@ -418,22 +487,25 @@ class TheKey(MadeUp):
         self.assertEqual(["file a.txt: changed", "rel: f: changed", "output of d: 000000000000 -> 111111111111",
                           "environment SOME: 'x' -> 'y'"], lines)
 
-    def test_a_build_counts_only_with_the_programs_it_was_made_with(self):
+    def test_an_unsealed_build_counts_only_with_the_programs_it_was_made_with_and_a_sealed_one_everywhere(self):
         tool = f"{self.home}/bin/tool"
         os.makedirs(os.path.dirname(tool))
 
-        def image(text, needs=("tool",), kind="build"):
+        def image(text, needs=("tool",), kind="build", seal="none"):
             with open(tool, "w", encoding="ascii") as f:
                 f.write(text)
             os.chmod(tool, 0o755)
             keys.programs.cache_clear()
-            with mock.patch.dict(os.environ, PATH=os.path.dirname(tool)):
+            with mock.patch.dict(os.environ, PATH=os.path.dirname(tool), PIPE_SEAL=seal):
                 return keys.image_of(graph.Step(**{**self.STEP, "kind": kind, "needs": needs}), "box")
         first = image("1")
         self.assertRegex(first, "^unsealed:box:[0-9a-f]{12}$")
         self.assertNotEqual(first, image("22"))
         self.assertEqual(image("1", needs=()), image("22", needs=()))
         self.assertEqual("unsealed", image("1", kind="check"))
+        self.assertRegex(image("1", seal="auto"), "^[0-9a-f]{64}$")
+        self.assertEqual(image("1", seal="auto"), image("22", seal="auto"))
+        self.assertEqual("unsealed", image("1", kind="check", seal="auto"))
 
     def test_a_link_that_leads_out_of_the_folder(self):
         os.symlink("/etc/hostname", f"{self.home}/rel/far")

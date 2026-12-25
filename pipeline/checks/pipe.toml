@@ -4,7 +4,7 @@ schema = 1
 [check.pipe-tests]
 discover = "tools/pipe/tests/test_*.py"
 run      = "pipeline/run/pipe-tests.sh {name}"
-src      = ["tools/pipe/**", "pipeline/steps.toml", "pipeline/checks/publish.toml", "pipeline/run/*.sh", "tools/release/lib/*", "tools/release/templates/*",
+src      = ["tools/pipe/**", "pipeline/image/**", "pipeline/steps.toml", "pipeline/checks/publish.toml", "pipeline/run/*.sh", "tools/release/lib/*", "tools/release/templates/*",
             "tools/release/*.example.toml", "tools/release/nexus.py", "tools/release/test_nexus.py", "tools/release/roadmap.py", "tools/release/github-draft.sh",
             "tools/status/feed.py", "tools/docs-site/latest.py", "launcher/src-tauri/tauri.conf.json", "docker/server/scripts/*.py", "docker/server/tests/*.py"]
 needs    = ["git", "g++", "objdump", "rsync", "curl", "zip"]

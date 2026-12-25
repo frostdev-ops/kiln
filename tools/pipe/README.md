@@ -20,11 +20,17 @@ pipe undo   VERSION             take it back: the channel manifests first
 pipe hold   VERSION --reason "…" | --lift
 pipe status VERSION [--json]    how far a release is, what is open
 pipe prove  VERSION | RECEIPT.json [--input NAME=DIR]
+
+pipe work   TARGET --post DIR   take steps of a run whose engine is on another machine      (these three are started by the door,
+pipe unit   --post DIR --unit NAME -- run TARGET …   a run that outlives this connection     see "Several machines")
+pipe talk   DIR                 between a post box and the door
 ```
 A TARGET is a `[target.x]`, a step, or an entry with `discover` (all its steps). For `plan` and `run`: `--input NAME=DIR` gives a folder outside
 the repository, `--cores N` and `--ram-gb N` limit the engine, `--has TAG` says what this machine offers. Without them the engine takes the
 share of the job it runs in: `PIPE_CORES`, else `CMAKE_BUILD_PARALLEL_LEVEL`, and never more than its control group allows; else the whole
-machine. `check`, `lab` and `get` answer "not built yet" (exit 4). Releases have their own part below: "A release".
+machine. `--anew STEP` takes that step's result from no store. `--ahead` leaves only what is built without version, commit and date: what can be
+made before the release's commit exists. `run --cold --post DIR` is the proof from nothing, `plan --machines N --json` the forecast for 1 to N
+machines. `check`, `lab` and `get` answer "not built yet" (exit 4). Releases have their own part below: "A release".
 
 Folders: store `~/kiln-store` (`PIPE_STORE`), runs `~/kiln-runs` (`PIPE_RUNS`). Machine name and class in results:
 `PIPE_MACHINE` (else the host name), `PIPE_CLASS` (else cores and memory, `16c64g`).
@@ -81,13 +87,13 @@ Both tables take the same fields. An unknown field, table or option ends the com
 | `name` | `stem` (file name without its ending) or `path` (all of it, `/` allowed) | `stem` |
 | `reads` | more patterns, or the name of a file beside the hit that holds `schema = 1` and `reads = […]` | |
 | `split` | `project` `class` `file` `spec` `none`. Kept and shown; `{shard}` is `all` until splitting is built | `none` |
-| `needs` | what the machine must offer: a program on PATH or a tag given with `--has`. `pc` only for `effect`. Name compilers and the like here: until steps are sealed, the key of a build knows a program outside the system's packages only by this | `[]` |
+| `needs` | what the machine must offer: a program on PATH or a tag given with `--has`. `pc` only for `effect`. Name compilers and the like here if the step is not sealed: its key knows a program outside the system's packages only by this | `[]` |
 | `env` | names of environment values it may see; they are in the key | `[]` |
 | `private` | names of environment values it may see that no key, plan or journal shows; without them it is `INFRA`. Only for `check`, `lab`, `effect`: they always run | `[]` |
 | `stamp` | `true`: it sees version, commit and date. Only steps that `[settings] stamped` names | `false` |
 | `net`, `sha256` | `net = true` only for `fetch`, and each fetch names the SHA-256 of what it brings | `false` |
 | `verify` | reads the outside world back; every `effect` has one | |
-| `cache` | names of object caches, mounted writable; not in the key | `[]` |
+| `cache` | names of folders that stay on this machine from run to run, writable; not in the key | `[]` |
 | `cores` | the most it can use: a hint | 1 |
 | `ram_gb` | hard limit: the step is ended when it uses more | 2 |
 | `limit_s` | hard limit | 600; build, pack, fetch 3600 |
@@ -95,7 +101,8 @@ Both tables take the same fields. An unknown field, table or option ends the com
 | `tier` `class` `owner` `protects` | `edit merge full release nightly`; `pure timing network device release`; free text | |
 
 Other tables of `steps.toml`: `[settings]` with `unnamed_paths = "fail"|"off"` (a repository path that no step names makes
-`plan` fail) and `stamped = [patterns of step names]`; `[unused]` with `"pattern" = "why no step needs it"`;
+`plan` fail), `stamped = [patterns of step names]` and `shared_caches = [names]`: caches that travel to other machines, only for those whose
+files are written once under a name that says what is in them (ccache, sccache); `[unused]` with `"pattern" = "why no step needs it"`;
 `[input.NAME] why = "…"`, a folder given with `--input`; `[target.NAME] why = "…"`, `steps = […]`.
 
 ### What a step sees
@@ -113,7 +120,7 @@ other steps read the same file. The files of an input folder are copies, so the 
 | `PIPE_CACHE` | `$PIPE_CACHE/<name>/` (`/k/cache`) |
 | `PIPE_REPORT` | a file it may write, see below |
 | `PIPE_CORES` `PIPE_RAM_GB` | its share. `CMAKE_BUILD_PARALLEL_LEVEL` and `CARGO_BUILD_JOBS` are set from it |
-| `PIPE_MARK` | different for every try; everything the step starts can be found by it |
+| `PIPE_MARK` | different for every try; everything the step starts can be found by it. Not in a sealed step: its container has the label `kiln.run` |
 | `PIPE_STEP` | its name; with `stamp`: `PIPE_VERSION`, `PIPE_COMMIT`, `PIPE_DATE` (seconds since 1970) |
 
 Exit 0 is PASS, everything else FAIL. A step that knows better writes `$PIPE_REPORT`, a JSON object with any of `verdict`,
@@ -121,7 +128,7 @@ Exit 0 is PASS, everything else FAIL. A step that knows better writes `$PIPE_REP
 nonzero exit into `UNSURE`, `INFRA` or `BROKEN`, never into `PASS`. `tests.run` counts what really ran, without the skipped ones: 0 makes an
 exit 0 `UNSURE`, since a check that ran nothing proves nothing. If that is in order (a suite that skips itself where it cannot run), the report says
 `"verdict": "PASS"` itself; then the step is green and `status` names it. Nothing is ever read out of a log.
-When a step ends, everything it started is ended too: also what called `setsid` or lost its parent. Each step runs in a systemd scope of its own
+When a step ends, everything it started is ended too (a sealed step that exits 0 and leaves something at work is `BROKEN`): also what called `setsid` or lost its parent. Each step runs in a systemd scope of its own
 where systemd gives one (`PIPE_SCOPES=none` switches that off; `PIPE_SCOPE_NAME` is the beginning of the scopes' names), else below a watcher
 that orphans fall back to. In a scope that holds for everything; without one, a process that clears its environment is found as long as the
 engine or one of the step's two watcher processes lives.
@@ -135,7 +142,10 @@ SHA-256 of this canonical JSON (sorted keys, no spaces, UTF-8), which is itself 
  "image":"<digest>","env":{"NAME":"value or null"},"sha256":null,"stamp":null}
 ```
 A dependency counts with the digest of its **output**. `cores`, `ram_gb`, `limit_s`, `cache`, `why` and the like are not in it.
-A step that runs outside the image has `image = "unsealed"`; a build or pack step has `unsealed:<machine>:<12 digits>` there, so its result is
+So the same bytes have to come out of any number of cores and of an empty cache (`pipeline/image/README.md`, "In a step"). How the engine and the
+seal start a step is not in it either: whoever changes something there that a step can notice raises `KEY_SCHEMA` in `formats.py`.
+`build` and `pack` steps run in the build image (`seal.py`, `pipeline/image/README.md`), and `image` is its digest; `PIPE_SEAL=none` runs them
+outside it, and then no `effect` of the run gives out what they made (`INFRA`). A step that runs outside the image has `image = "unsealed"`; a build or pack step has `unsealed:<machine>:<12 digits>` there, so its result is
 never taken on another machine, nor after this one's PATH, system packages or a program in its `needs` changed.
 
 A dirty tree counts with its new files, as git sees them: `.gitignore` holds, and so does `.git/info/exclude` (a new file named there is
@@ -184,9 +194,17 @@ run/    plan.json  journal.jsonl  lock  alive  accept.jsonl  steps/<step, "/" as
 `log.txt` is the newest try's and grows while it runs. `tries.json` is there while a step waits for another try. `alive` is locked while anything
 of a step may live.
 
+After a run the store is tidied: the blobs unused for longest go while all of them are over 60 GB (or the number in `cap`), a cache goes as a
+whole when no step used it for two weeks, or the one unused for longest while all are over 40 GB. What was used in the last day stays.
+`part/` belongs to the labs.
+
+`PIPE_TRUST=release`, set by the door for a release, uses `rec.release/` and `cache.release/`: a release takes only results that releases
+made. Every other run may read those too, and writes beside them. The blobs are one set, since each is checked by its hash.
+
 Everything is written under a temporary name, synced and renamed. A blob's hash is checked on every read; a damaged one is a
 miss. `build`, `pack` and `fetch` results are taken from the store; `check`, `lab` and `effect` always run, an old result is only
-shown. The step with the longest way behind it starts first. One that does not fit lets smaller ones pass for 10 seconds; then what runs has to
+shown. `--fresh` takes nothing from the store and gives each step empty object caches, in the run's folder.
+The step with the longest way behind it starts first. One that does not fit lets smaller ones pass for 10 seconds; then what runs has to
 end for it. The same command again while a run is unfinished goes on with that run, and what ended in it stays ended.
 
 Journal lines: `{"schema":1,"t":"2026-12-25T01:35:49.123Z","ev":"…", …}`. The last line may be torn; a reader skips it.
@@ -201,6 +219,71 @@ Journal lines: `{"schema":1,"t":"2026-12-25T01:35:49.123Z","ev":"…", …}`. Th
 | `skip` | `step because` (steps that did not pass) |
 | `accept` | `step key reason by` |
 | `done` | `verdict exit wall_s` |
+| `helper` | `name state cores ram_gb message` (`joined` or `gone`) |
+| `send` | `step to` (after `start`: it runs on that helper) |
+| `wait` | `step for` (an effect waits for the machine that runs them) |
+| `cold` | `step answer message` (`same` `alike` `different` `unknown`, against the release) |
+
+## Several machines
+
+One machine is always enough. With `--post DIR` a run has a **door**: a program on a machine of ours that keeps the bucket's key, picks
+machines, and is not part of this repository. Engine and door only exchange files in the post box DIR (`post.py`), which `pipe talk`
+carries over any connection. The connection, the door and every helper may go away at any time; the run goes on with what is left.
+
+- **The shared store** (`shared.py`) is an S3 bucket: `blob/ rec/ pack/ incoming/`. A machine never has a key. It asks for addresses that
+  are signed for one object and a short time: reading a named blob, or writing `incoming/<run>/<sha256>`. The door checks the hash,
+  copies into place and writes the record. Every read is hashed again here; a wrong blob is a miss, an alarm, and the door is told.
+  A result is taken on another machine only if its step ran in the image (or is a `fetch`, whose file must have the SHA-256 the step names).
+  What comes from there or from a helper is checked before it is laid out: plain paths inside the folder, no link out of it, the sizes that were said,
+  and never more than the disk has room for.
+- **The build image** (`saved.py`): a machine without it takes it from the shared store (`docker save | zstd`, its SHA-256 checked before
+  `docker load`); then `image.py build` compares what Docker has with `built.toml`, and builds it if it is another one or none.
+- **Helpers** (`far.py`, `work.py`): `pipe work TARGET` on another machine with the same commit. It gets a step when there is no room for it at home, or
+  when home does not offer what it needs. Never: steps with input folders, second tries of red steps, unsealed builds. It works out the
+  key itself and refuses another one. Silent for 60 s (`PIPE_HELPER_SILENT_S`): given up, its steps run at home, which counts as no try.
+  Without a word from the run for 300 s (`PIPE_HOME_SILENT_S`) it ends itself. A step whose machine or job is being ended under it gave no answer:
+  it is not red. The folder of a killed helper goes when the next `pipe work` or
+  `pipe unit` starts on that machine; post boxes, checkouts and scratch folders of dead engines go after 14 days.
+- **Effects** run on the helper with `--kinds effect --has pc`. Until it is there they wait, at most two hours (`PIPE_PC_WAIT_S`); then `INFRA`, and the same
+  command goes on later. If that machine is started anew in the middle of an effect, the effect is run again: **an effect must stand being
+  repeated, and first read back what is there.** The same machine does a step only once at a time, and an effect that was green there not again,
+  also when a run that was moved asks a second time.
+- **`pipe unit`** gives the engine a checkout and a systemd unit of its own and waits. It can be started again and finds the engine;
+  an engine that died without an answer is started again, at most three times in all. Its own exit is 0 once there is an answer.
+  A unit that everybody forgot ends after 8 hours (`PIPE_UNIT_MAX_S`), as if it was stopped. The door may also say `pipe hold --post DIR …`: with
+  `--post` that is this command, without it the hold of a release.
+- **The machine of a run is lost**: the same command on another one, with the same door, goes on. Builds come from the shared store. The door
+  tells what was found before (`before`): a red or unsure step keeps its answer, a red try still counts, an effect that happened is not done
+  again; checks that passed run once more. A step that was red in an earlier run with the same inputs says so.
+- **The cold proof**: an empty store, no effects (their results are taken from the release), then every output is held against the release's:
+  bytes first, then `tools/release/lib/compare_release.py`. One `different` makes the run `FAIL`.
+
+The post box: `out/<n>.json` to the door, kept until it says `ack`; `in/<n>.json` from it; `door` (its time: when the door was last heard;
+over 20 s ago means away; an engine waits up to 30 s for its first word), `lock`, `pipe`, `run`, `end.json`. Every message has `"schema": 1`. `pipe talk` writes and reads one JSON object a line:
+
+| To the door | |
+|---|---|
+| `{"mail": n, "message": {…}}` | a message; answer `{"ack": n}`, to a question only after its answer: a door that dies before is asked again |
+| `{"plan": {…}, "folder": "…"}`, `{"journal": bytes, "text": "…"}`, `{"result": {…}, "log": "…"}` | the run, as it goes; `--begin BYTES` goes on where an earlier connection ended |
+| `{"engine": "works" or "none", "end": {"exit": 1, "error": "…"}}`, `{"beat": 1}` | |
+
+| Message | Answer or effect |
+|---|---|
+| `{"ask": "find", "id", "step", "key"}` | `{"re": id, "record": {…} or null}`: only if every blob of it is there |
+| `{"ask": "get", "id", "blobs": [sha]}` | `{"get": {sha: address or null}}` |
+| `{"ask": "put", "id", "blobs": [[sha, size]]}` | `{"put": {sha: {"url", "headers"} or null}}`; null: it is there already |
+| `{"ask": "keep", "id", "blobs": [[sha, size]], "record", "pack"}` | `{"kept": [sha], "refused": {sha: why}}` |
+| `{"ask": "packs", "id", "name", "image"}` | `{"packs": [{"sha256", "size"}]}` |
+| `{"ask": "times", "id", "steps", "class"}` | `{"times": {step: seconds}}` |
+| `{"ask": "made", "id", "steps"}` | `{"made": {step: the result the release used}}` |
+| `{"ask": "before", "id"}` | `{"results": [result], "events": [journal line], "red": [result]}`: what this run found on machines it is no longer on, and red results of earlier runs. A door that has something to tell takes no green end from an engine that never asked |
+| `{"ask": "accepts", "id"}` | `{"accepts": [a line of accept.jsonl]}`: what a person accepted in this run before |
+| from the door: `{"accept": {…}}`, `{"stop": 1}` | the same, while the engine works; the engine ends what runs and ends itself (`STOPPED`) |
+| `{"damaged": sha}` | the door removes that blob and the records that name it |
+| `{"to": helper, "do" or "beat" or "stop": …}` | goes to that helper's post box without `to` |
+| from a helper: `beat` (every 2 s, with the steps it has), `ended`, `refused`, `bye` | goes to the run's post box with `"from": helper`, which the door adds |
+
+Any answer may be `{"re": id, "no": "why"}`: then the engine does without.
 
 ## A release
 
@@ -272,8 +355,9 @@ keys.Tree.of(repo) ; tree.read(path)         # commit, tree id, dirty, files {pa
 keys.Tree.at(repo, commit, scratch)          # the same for a commit that is not checked out
 store.Store(root).put_file(path) .put_bytes(data) .get(sha) .read(sha) .put_result(r) .result(step, key) .last(step) .lay_out(result, folder)
 formats.new_result(step=…, key=…, verdict=…, …) ; formats.check_result(r) ; formats.Journal(path).write(ev, **fields)
-execute.run_step(step, view, out, limits) -> Ended      # the one place where a step is started; the sealed form replaces it
+execute.run_step(step, view, out, limits) -> Ended      # starts a step that is not sealed
+seal.Seal(tree.files).run_step(step, view, out, limits) -> Ended      # starts one that is, in the build image
 ```
-`view` has `src`, `dep`, `inputs` (folders); `limits` has `cores ram_gb limit_s env caches log tmp home report stop net alive`; `Ended` says how it
+`seal.Seal` refuses `limits.net`: only a `fetch` has a network, and it is never sealed. `view` has `src`, `dep`, `inputs` (folders); `limits` has `cores ram_gb limit_s env caches log tmp home report stop net alive`; `Ended` says how it
 ended and what it used. Whatever starts the step holds a shared `flock` on the file `limits.alive` (if there is one) until nothing of the step lives.
 See `execute.py`.

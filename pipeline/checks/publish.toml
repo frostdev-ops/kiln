@@ -47,10 +47,11 @@ ram_gb  = 1
 limit_s = 60
 est_s   = 1
 
+# It makes something, and yet it is no `pack`: those run in the build image, which has neither docker nor a network.
 [step.server-image]
 run     = "pipeline/run/server-image.sh"
 why     = "the server image as one archive, made from the release's kilnctl and runtime and started once"
-kind    = "pack"
+kind    = "check"
 src     = ["docker/**", "pipeline/run/release-version.sh", "release:SHA256SUMS", "release:runtime/kilnctl", "release:runtime/kiln-runtime-*.zip"]
 out     = ["image.tar", "image.tar.sha256", "inputs.sha256", "image-check.txt"]
 needs   = ["docker"]
