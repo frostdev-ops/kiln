@@ -2717,7 +2717,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_creature_control::KilnFlightReading, reserved3) == 348);
     assert!(core::mem::offset_of!(crate::services::kiln_creature_control::KilnFlightReading, place) == 352);
     assert!(core::mem::offset_of!(crate::services::kiln_creature_control::KilnFlightReading, max_mps) == 376);
-    assert!(core::mem::offset_of!(crate::services::kiln_creature_control::KilnFlightReading, reserved4) == 380);
+    assert!(core::mem::offset_of!(crate::services::kiln_creature_control::KilnFlightReading, walk) == 380);
     assert!(core::mem::size_of::<crate::services::kiln_creature_control::KilnCreatureControlApi>() == 200);
     assert!(core::mem::align_of::<crate::services::kiln_creature_control::KilnCreatureControlApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_creature_control::KilnCreatureControlApi, header) == 0);
