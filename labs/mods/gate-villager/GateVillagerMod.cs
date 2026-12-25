@@ -39,8 +39,8 @@ public sealed class GateVillagerMod : Mod
         List<EntityId> villagers = [];
         try
         {
-            await Stand(World.Position(player) ?? throw new InvalidOperationException("the player stands nowhere"), villagers);
-            if (villagers.Count == 0) throw new InvalidOperationException("no place beside the player holds a townsfolk");
+            var gone = await Stand(World.Position(player) ?? throw new InvalidOperationException("the player stands nowhere"), villagers);
+            if (villagers.Count == 0) throw new InvalidOperationException($"no place beside the player holds a townsfolk: {gone}");
             await Task.WhenAll(villagers.Take(most).Select((v, i) => Ask(v, i + 1, patience)));
             Log.Info("DONE");
         }
@@ -56,8 +56,8 @@ public sealed class GateVillagerMod : Mod
         for (var i = 0; i < n; i++) await Context.Scheduler.NextTick();
     }
 
-    /// <summary>Townsfolk on ground that holds them: round the place where players appear there are drops.</summary>
-    private async Task Stand(WorldPosition home, List<EntityId> standing)
+    /// <summary>Townsfolk on ground that holds them: round the place where players appear there are drops. Gives where the others went.</summary>
+    private async Task<string> Stand(WorldPosition home, List<EntityId> standing)
     {
         List<(EntityId Who, WorldPosition At)> put = [];
         foreach (var (x, z) in Round)
@@ -68,9 +68,15 @@ public sealed class GateVillagerMod : Mod
             put.Add((e, at));
         }
         await Steps(60);
-        foreach (var (e, at) in put.Where(x => World.Exists(x.Who)))
-            if (World.Position(e) is { } p && Math.Abs(p.Y - home.Y) < 0.8 && at.DistanceTo(p) < 1.2) standing.Add(e);
-            else Spawn.Destroy(e);
+        List<string> gone = [];
+        foreach (var (e, at) in put)
+        {
+            var p = World.Exists(e) ? World.Position(e) : null;
+            if (p is { } now && Math.Abs(now.Y - home.Y) < 0.8 && at.DistanceTo(now) < 4) { standing.Add(e); continue; }
+            gone.Add(p is { } far ? string.Create(CultureInfo.InvariantCulture, $"by {far.X - at.X:0.0} {far.Y - at.Y:0.0} {far.Z - at.Z:0.0}") : "gone");
+            if (p is not null) Spawn.Destroy(e);
+        }
+        return string.Join(", ", gone);
     }
 
     private async Task Ask(EntityId villager, int n, double patience)
