@@ -6,8 +6,8 @@ characters.local (the character the player plays, sigdb/symbols/client.d/menu-st
 
     python3 -I native/services/characters/tests/characters_client_sigdb_test.py [client.exe ...]
 
-Without arguments it takes KILN_CLIENT_EXE and the measured clients under /mnt/Dongus/kiln-wave/sfi/out/binaries that
-exist. Always (no exe needed): the sources read only names their feature gates; both features are qualified (static) on
+Without arguments it takes KILN_CLIENT_EXE and those of the measured clients that exist where
+character_editor_ui_sigdb_test.py looks for them. Always (no exe needed): the sources read only names their feature gates; both features are qualified (static) on
 clients 27234833 and 27410447 with the same values; both have their capability rows. Per exe (the whole client sigdb is
 resolved: a minute or two): both features resolve, the values are this exe's; each of the list's patterns matches exactly
 once in its scope; the list's positions are scaled by 2^-32 (32.32 fixed point to metres); player_ui reads
@@ -25,11 +25,12 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(ROOT / 'tools/sigport'))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from character_editor_ui_sigdb_test import BIN  # noqa: E402  (the measured clients' folder)
 from peimg import Image  # noqa: E402
 from sides import compose  # noqa: E402
 from sigdb_check import Resolver, parse  # noqa: E402
 
-BIN = Path('/mnt/Dongus/kiln-wave/sfi/out/binaries')
 KNOWN = {'598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6': 27234833,
          '189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478': 27410447}
 FEATURES = {'characters.local': ('menu-start.json', 'native/services/characters/local_character.cpp', r'"((?:menu|save)/[A-Za-z0-9_.]+)"'),
