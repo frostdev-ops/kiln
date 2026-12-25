@@ -194,11 +194,13 @@ refuses an inline hold, and so does one this game build has no place for.
 | `velocity.x`, `velocity.y`, `velocity.z` | before and after the game's movement step, walking, falling and gliding alike | the server holds them; that player's body may be pulled back |
 | `outsideCountdown` | just before the game counts it down, only while the character is already outside | the server decides; the seconds that game shows may differ |
 | `pendingFallDamage` | where the game checks a fall that is about to hurt | the server decides the damage |
+| `rootMotionScale.x`, `.y`, `.z` | while the game's animation step reads it; the game's own number is back before the step ends | the server holds them; that player's body may be pulled back or jump ahead |
 
-Gravity comes after the movement step, so a falling character moves a little faster than a held `velocity.y`, and while an
-animation moves the body itself the game's own velocity counts.
+Gravity comes after the movement step, so a falling character moves a little faster than a held `velocity.y`. While an
+animation moves the body itself, a velocity hold does nothing: `rootMotionScale` is the hold for that
+([a push](#a-push-velocity-or-the-animations-own-movement)).
 
-The last three rows are the game's own values of one step, so they take **holds only**: a write is refused
+Every row but the first is the game's own value of one step, so those take **holds only**: a write is refused
 (`gate:read_only`), and so is a hold at cadence step. Reading them gives the value the character has now.
 
 A server with Kiln 1.0 tells each player's game what it holds on that player (`kiln:player-step`), and their game applies
@@ -208,7 +210,8 @@ table says what they see.
 As with every hold: the holds of two mods combine in load order, so of two pins the later mod's counts, and a minimum and a
 maximum both do; when one ends, the other's is what counts. A released hold or an unloaded mod gives the game's own value
 back; a character that is away keeps its holds for when it plays again; on a dead character nothing is held until it lives
-again. While nobody holds one of these fields, nothing is added to the game's step.
+again. While nobody holds one of these fields, nothing is added to the game's step. Only `rootMotionScale` keeps its place
+once it was held, so that the next hold need not wait for it.
 
 If Kiln cannot hook the place in the running game, the hold's result says so (`gate:unmapped`, in C#
 `hold.Ticket.Result`): `REFUSED` for the fields only the step holds, `APPLIED` with that reason for stamina and mana, which
@@ -237,6 +240,45 @@ adds its time once and lets the game count down: its native code wraps `players.
 original on the first tick outside, and says so with `DeclareInPlace`.
 
 Not yet seen in a running game: every one of these places is read from the game's code and tested against a stand-in.
+
+#### A push: velocity, or the animation's own movement
+
+A character is moved by one of two things, and each has its hold:
+
+| what moves the character | the hold | what a number means |
+|---|---|---|
+| the game's movement step: standing, walking, falling, gliding | `velocity.x`, `.y`, `.z` | metres a second |
+| an animation that carries the body itself, such as an attack that steps forward | `rootMotionScale.x`, `.y`, `.z` | a multiple of what the animation does: 1 as it was made, 0 not at all, 2 twice as far |
+
+`rootMotionScale` is the number the game's own `RootMotionScaleModifierEvent` sets: without a hold it reads 1, or what the
+running animation asks for. A pin replaces that, a min or max keeps it within your bounds. The held number is there only
+while the game reads it, so a released hold leaves nothing behind.
+
+The two count along different axes. `velocity` goes along the world's: work out `x` and `z` from the way the character
+faces. `rootMotionScale` goes along the character's own: `z` is ahead and back, `x` sideways, `y` up and down, so a longer
+lunge is a bigger `z` whichever way it goes. (Read from the game's code, both the server's and the client's.) The first
+hold of a session takes a step or two longer to start than later ones.
+
+A lunge that works in both cases holds both:
+
+```csharp
+// a lunge of a quarter second; `forward` is the way it goes, along the ground
+var key = PlayerKeys.Of(player);
+Context.Tasks.Run("lunge", async ctx =>
+{
+    // nothing animates the body: 12 m/s that way
+    using GateHold x = Gate.Hold(CharacterState.Velocity.X, key, GateHoldKind.Pin, 12 * forward.X, cadence: GateCadence.Inline);
+    using GateHold z = Gate.Hold(CharacterState.Velocity.Z, key, GateHoldKind.Pin, 12 * forward.Z, cadence: GateCadence.Inline);
+
+    // an attack's animation carries the body, and the velocity hold does nothing then: it goes twice as far ahead
+    using GateHold ahead = Gate.Hold(CharacterState.RootMotionScale.Z, key, GateHoldKind.Pin, 2, cadence: GateCadence.Inline);
+
+    await Task.Delay(TimeSpan.FromMilliseconds(250), ctx.Cancellation);
+});   // the holds end with the task's block: the game's own numbers again
+```
+
+To give one attack its own scale for good, without code, add the game's event to a clone of its sequence instead
+([events added to a sequence clone](gamedata.md#events-added-to-a-sequence-clone)).
 
 ### A mod's own code in the step: `declare_in_place` (since 1.0)
 

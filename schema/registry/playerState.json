@@ -556,6 +556,53 @@
       "doc": "What a fall that is about to hurt would take, as a fraction of the character's health (1 = all of it). A hold changes it only while such a fall is pending, inside the game's step, and never makes one; max 0 = no fall damage. It takes holds only. New in 1.0, not yet seen in a running game.",
       "state": "proven",
       "joinedClient": "serverOnly"
+    },
+    "rootMotionScale": {
+      "type": "struct",
+      "fields": {
+        "x": {
+          "type": "float",
+          "min": -1000,
+          "max": 1000,
+          "ops": "number",
+          "holds": ["pin", "min", "max", "range"],
+          "cadence": "inline",
+          "inStep": true,
+          "save": "session",
+          "replicates": "kiln",
+          "doc": "How far the character's own animations move it sideways, seen from the character, as a multiple: 1 = as the animation was made, 0 = not at all, 2 = twice as far. Read without a hold: 1, or what the running animation asks for. A hold applies inside the game's animation step and the game's own number is put back right after, so it takes holds only and is never saved. New in 1.0, not yet seen in a running game.",
+          "state": "proven",
+          "joinedClient": "serverOnly"
+        },
+        "y": {
+          "type": "float",
+          "min": -1000,
+          "max": 1000,
+          "ops": "number",
+          "holds": ["pin", "min", "max", "range"],
+          "cadence": "inline",
+          "inStep": true,
+          "save": "session",
+          "replicates": "kiln",
+          "doc": "How far the character's own animations move it up and down, as a multiple: 1 = as the animation was made, 0 = not at all. A hold applies inside the game's animation step and the game's own number is put back right after, so it takes holds only and is never saved. New in 1.0, not yet seen in a running game.",
+          "state": "proven",
+          "joinedClient": "serverOnly"
+        },
+        "z": {
+          "type": "float",
+          "min": -1000,
+          "max": 1000,
+          "ops": "number",
+          "holds": ["pin", "min", "max", "range"],
+          "cadence": "inline",
+          "inStep": true,
+          "save": "session",
+          "replicates": "kiln",
+          "doc": "How far the character's own animations move it ahead and back, seen from the character, as a multiple: 1 = as the animation was made, 0 = not at all, 2 = twice as far. A hold applies inside the game's animation step and the game's own number is put back right after, so it takes holds only and is never saved. New in 1.0, not yet seen in a running game.",
+          "state": "proven",
+          "joinedClient": "serverOnly"
+        }
+      }
     }
   },
   "actions": {

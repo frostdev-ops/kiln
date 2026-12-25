@@ -9010,6 +9010,69 @@
           "inStep": true,
           "save": "session",
           "replicates": "none"
+        },
+        "rootMotionScale.x": {
+          "id": 41,
+          "since": "1.0.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "joinedClient": "serverOnly",
+          "min": -1000,
+          "max": 1000,
+          "holds": [
+            "max",
+            "min",
+            "pin",
+            "range"
+          ],
+          "cadence": "inline",
+          "inStep": true,
+          "save": "session",
+          "replicates": "kiln"
+        },
+        "rootMotionScale.y": {
+          "id": 42,
+          "since": "1.0.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "joinedClient": "serverOnly",
+          "min": -1000,
+          "max": 1000,
+          "holds": [
+            "max",
+            "min",
+            "pin",
+            "range"
+          ],
+          "cadence": "inline",
+          "inStep": true,
+          "save": "session",
+          "replicates": "kiln"
+        },
+        "rootMotionScale.z": {
+          "id": 43,
+          "since": "1.0.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "joinedClient": "serverOnly",
+          "min": -1000,
+          "max": 1000,
+          "holds": [
+            "max",
+            "min",
+            "pin",
+            "range"
+          ],
+          "cadence": "inline",
+          "inStep": true,
+          "save": "session",
+          "replicates": "kiln"
         }
       },
       "retired": {},
@@ -9026,7 +9089,8 @@
           "types": {
             "rules": "Rules",
             "attributes": "Attributes",
-            "velocity": "Velocity"
+            "velocity": "Velocity",
+            "rootMotionScale": "RootMotionScale"
           },
           "enums": {},
           "properties": {}

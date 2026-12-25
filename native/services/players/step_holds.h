@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: MIT
-// Values a hold can keep inside the game's own step (playerState's stamina, mana, velocity, outside-world countdown and
-// pending fall damage): which range each player has for each, where the game's jobs read it without a lock, and which
-// places in the step need their hook. Pure logic, no game access: step_holds.cpp is the game side; the binder tests
+// Values a hold can keep inside the game's own step (playerState's stamina, mana, velocity, outside-world countdown,
+// pending fall damage and root motion scale): which range each player has for each, where the game's jobs read it without
+// a lock, and which places in the step need their hook. Pure logic, no game access: step_holds.cpp is the game side; the binder tests
 // (tests/gate_players_test.cpp) run this on the host under the real Gate core.
 #pragma once
 #include <array>
 #include <atomic>
 #include <bit>
+#include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <limits>
 #include <map>
 #include <mutex>
@@ -29,16 +31,24 @@ enum Field : uint32_t {
     kVelocityZ = 4,
     kOutsideCountdown = 5,
     kPendingFallDamage = 6,
-    kFields = 7,
+    kRootMotionScaleX = 7,
+    kRootMotionScaleY = 8,
+    kRootMotionScaleZ = 9,
+    kFields = 10,
 };
 static_assert(kFields <= kSlots);
 inline constexpr std::array<const char*, kFields> kFieldNames = {
-    "attributes.stamina", "attributes.mana", "velocity.x", "velocity.y", "velocity.z", "outsideCountdown", "pendingFallDamage"};
+    "attributes.stamina", "attributes.mana", "velocity.x", "velocity.y", "velocity.z", "outsideCountdown", "pendingFallDamage",
+    "rootMotionScale.x", "rootMotionScale.y", "rootMotionScale.z"};
 
 // The places in the game's step. A place is hooked only while some player has a range on one of its fields.
-enum Place : uint32_t { kActions = 0, kMotion = 1, kZone = 2, kFall = 3, kPlaces = 4 };
+enum Place : uint32_t { kActions = 0, kMotion = 1, kZone = 2, kFall = 3, kAnimation = 4, kPlaces = 5 };
 constexpr Place place_of(uint32_t field) {
-    return field <= kMana ? kActions : field <= kVelocityZ ? kMotion : field == kOutsideCountdown ? kZone : kFall;
+    return field <= kMana                 ? kActions
+         : field <= kVelocityZ            ? kMotion
+         : field == kOutsideCountdown     ? kZone
+         : field == kPendingFallDamage    ? kFall
+                                          : kAnimation;
 }
 
 // What the holds of one field compose to: the value stays within [lo, hi]
@@ -147,6 +157,11 @@ public:
         places_locked();
     }
     void client_clear() { client_set(0, 0, nullptr); }
+    // a place that worked and does not any more: nothing is held there, and a new hold is refused until the set changes
+    void lost(Place p) {
+        std::lock_guard lock(mu_);
+        working_.fetch_and(~(1u << p), std::memory_order_relaxed);
+    }
 
     // ---- any thread, no lock ----
     bool get(KilnEntity e, uint32_t field, Range* out) const { return server_.get(e, field, out) || client_.get(e, field, out); }
@@ -214,6 +229,73 @@ private:
     std::atomic<uint32_t> working_{0};
     std::atomic<bool> server_rules_{false};
     std::atomic<bool> server_any_{false};
+};
+
+// ---- the root motion scale ------------------------------------------------------------------------------------------
+// The game's keen::RootMotionScaleConfig. Not enabled: an animation moves the body as it was made
+struct MotionScale {
+    uint8_t enabled = 0;
+    std::array<float, 3> value{};
+    double axis(uint32_t i) const { return enabled ? value[i] : 1.0; }
+    bool same(const MotionScale& o) const {  // to the bit
+        return enabled == o.enabled && std::memcmp(value.data(), o.value.data(), sizeof value) == 0;
+    }
+};
+using ScaleHolds = std::array<const Range*, 3>;  // an axis nothing holds: null
+
+// The held number stands in the game's place only while the game's own readers of it run: it is lent there right before them
+// and the game's number is put back by the last one. One world's players, by entity. A player is lent to while nothing else
+// touches its component; its readers can run at the same time as each other. No lock, no allocation.
+class ScaleLoans {
+public:
+    static constexpr uint32_t kReaders = 2;
+    // Before the readers, for each player that has something held or is in out(). `now`: what the place has. True: write
+    // *put there. A loan that was not given back (a reader did not run for this player) is taken back first.
+    bool lend(KilnEntity e, const MotionScale& now, const ScaleHolds& holds, MotionScale* put) {
+        if (!e || e > kPlayers) return false;
+        Player& p = players_[e - 1];
+        const MotionScale game = game_number(e, now);
+        MotionScale want{1, {}};
+        bool change = false;
+        for (uint32_t i = 0; i < 3; ++i) {
+            const auto have = static_cast<float>(game.axis(i));
+            want.value[i] = holds[i] && !std::isnan(have) ? static_cast<float>(clamp(*holds[i], have)) : have;
+            change = change || std::memcmp(&want.value[i], &have, sizeof have) != 0;
+        }
+        if (change) {
+            p.game = game;
+            p.lent = want;
+            p.reading.store(kReaders, std::memory_order_relaxed);
+            out_.fetch_or(bit(e), std::memory_order_release);
+        } else {
+            out_.fetch_and(~bit(e), std::memory_order_release);
+        }
+        *put = change ? want : game;
+        return !put->same(now);
+    }
+    // One of the readers is done with the player. True: it was the last one, and *put (the game's own number) goes back
+    bool read(KilnEntity e, const MotionScale& now, MotionScale* put) {
+        if (!(out() & bit(e)) || players_[e - 1].reading.fetch_sub(1, std::memory_order_acq_rel) != 1) return false;
+        *put = game_number(e, now);
+        out_.fetch_and(~bit(e), std::memory_order_release);
+        return !put->same(now);
+    }
+    // The game's own number where the place has `now`: the one kept aside while the held one stands there. Anything else
+    // there is the game's: it wrote one since, or the entity number is another player's by now
+    MotionScale game_number(KilnEntity e, const MotionScale& now) const {
+        return (out() & bit(e)) && now.same(players_[e - 1].lent) ? players_[e - 1].game : now;
+    }
+    // the players whose place has the held number, bit (entity - 1)
+    uint32_t out() const { return out_.load(std::memory_order_acquire); }
+    static uint32_t bit(KilnEntity e) { return e && e <= kPlayers ? 1u << (e - 1) : 0; }
+
+private:
+    struct Player {
+        MotionScale game, lent;
+        std::atomic<uint32_t> reading{0};
+    };
+    std::array<Player, kPlayers> players_;
+    std::atomic<uint32_t> out_{0};
 };
 
 }  // namespace kiln::stepholds
