@@ -198,6 +198,7 @@ public sealed partial class CopiesLabMod
         var id = PlayerAnimStates.IdOf(a.State);
         var (seen, noise) = await Rest(e);
         if (Plant("leave")) return new(true, null, 0, 0, 0, "planted: not asked for", false, noise);
+        await Until(() => Free(e), 900);
         var request = ActorAnimations.Play(e, a.Sequence);
         if (!request.Ok) return new(false, request.Reason, 0, 0, 0, "", false, noise);
         var asked = 0;
@@ -254,40 +255,64 @@ public sealed partial class CopiesLabMod
         return far;
     }
 
-    private sealed record Paired(bool Ok, string? Refused, double Median, double Worst, string Detail);
+    private sealed record Paired(bool Clean, string? Refused, double Median, double Worst, string Given, string Detail);
 
-    /// <summary>Asks both bodies in the same step (null: left idle) and compares them step by step once the state has
-    /// blended in.</summary>
-    private async Task<Paired> Pair(EntityId one, EntityId two, Anim? first, Anim? second)
+    // a townsfolk plays actions of its own now and then and a request waits for them (Watch): is it between two of them?
+    private static bool Free(EntityId e) => Field(e, "Actor", "currentAction.playbackContext.state") == "0";
+
+    /// <summary>Asks both bodies in the same step (null: left idle), each with the lean number it is given held, and
+    /// compares them step by step once the state has blended in. A try counts only if every request was taken up and not
+    /// interrupted and a body left idle played nothing of its own.</summary>
+    private async Task<Paired> Pair(EntityId one, EntityId two, Anim? first, Anim? second, float? held1 = null, float? held2 = null)
     {
-        var leases = new List<AnimationLease>();
-        string? refused = null;
-        foreach (var (body, anim) in new[] { (one, first), (two, second) })
+        var input = ActorAnimations.GraphInputId("cl-lean");
+        var lost = new List<string>();
+        while (true)
         {
-            if (anim is null || Plant("leave")) continue;
-            var request = ActorAnimations.Play(body, anim.Sequence);
-            if (request.Lease is { } l) leases.Add(l);
-            if (!request.Ok) refused = request.Reason;
+            await Until(() => Free(one) && Free(two), 900);
+            var plays = new List<AnimationLease>();
+            var holds = new List<AnimationLease>();
+            string? refused = null;
+            foreach (var (body, anim, value) in new[] { (one, first, held1), (two, second, held2) })
+            {
+                if (anim is null || Plant("leave")) continue;
+                var request = ActorAnimations.Play(body, anim.Sequence);
+                if (request.Lease is { } l) plays.Add(l);
+                if (!request.Ok) refused = request.Reason;
+                if (value is not { } x) continue;
+                var hold = ActorAnimations.HoldGraphInput(body, input, x);
+                if (hold.Lease is { } h) holds.Add(h);
+                else refused = hold.Reason;
+            }
+            var idle = new[] { (body: one, anim: first), (body: two, anim: second) }.Where(p => p.anim is null).Select(p => p.body).ToArray();
+            await Steps(12);
+            var clean = plays.All(l => l.Status == AnimationPlaybackStatus.Playing);
+            var mine = new List<float[]>();
+            var theirs = new List<float[]>();
+            var given = "";
+            for (var i = 0; i < 16; i++)
+            {
+                await Steps(1);
+                mine.Add(Read(one));
+                theirs.Add(Read(two));
+                if (i == 0) given = $"{ActorAnimations.GraphInputOf(one, input)} {ActorAnimations.GraphInputOf(two, input)}";
+                clean &= plays.All(l => l.Status is AnimationPlaybackStatus.Playing or AnimationPlaybackStatus.Completed) && idle.All(Free);
+            }
+            var ends = string.Join(' ', plays.Select(l => l.Status));
+            var busy = $"{Busy(one)} | {Busy(two)}";
+            foreach (var h in holds) ActorAnimations.Release(h);
+            foreach (var l in plays) ActorAnimations.Release(l);
+            await Steps(90);
+            if (!clean && refused is null && lost.Count < 14) { lost.Add($"[{ends}]"); continue; }
+            var seen = mine.Select((m, i) => Apart(m, theirs[i])).ToList();
+            var steps = string.Join(' ', seen.Select(F));
+            // the same snapshots with one body taken up to four steps later: the best of them
+            var shift = Enumerable.Range(-4, 9).Select(by => (by, median: Enumerable.Range(4, 8).Select(i => Apart(mine[i], theirs[i + by])).Order().ElementAt(4)))
+                .MinBy(x => x.median);
+            seen.Sort();
+            return new(clean, refused, seen[seen.Count / 2], seen[^1], given,
+                $"{lost.Count} tries thrown away {string.Join(' ', lost.Take(4))}, leases [{ends}], steps [{steps}], best with a shift of {shift.by} steps {F(shift.median)}, at the end {busy}");
         }
-        await Steps(12);
-        var mine = new List<float[]>();
-        var theirs = new List<float[]>();
-        for (var i = 0; i < 16; i++)
-        {
-            await Steps(1);
-            mine.Add(Read(one));
-            theirs.Add(Read(two));
-        }
-        var busy = $"{Busy(one)} | {Busy(two)}";
-        foreach (var l in leases) ActorAnimations.Release(l);
-        await Steps(90);
-        var seen = mine.Select((m, i) => Apart(m, theirs[i])).ToList();
-        var steps = string.Join(' ', seen.Select(F));
-        // the same snapshots with one body taken up to four steps later: the best of them
-        var shift = Enumerable.Range(-4, 9).Select(by => (by, median: Enumerable.Range(4, 8).Select(i => Apart(mine[i], theirs[i + by])).Order().ElementAt(4)))
-            .MinBy(x => x.median);
-        seen.Sort();
-        return new(refused is null, refused, seen[seen.Count / 2], seen[^1], $"steps [{steps}], best with a shift of {shift.by} steps {F(shift.median)}, at the end {busy}");
     }
 
     // a villager's idle shifts too much to tell a pose from it, so: asked of both, they hold one pose; asked of one, not
@@ -297,9 +322,11 @@ public sealed partial class CopiesLabMod
         var one = await Pair(v, w, Plant("oneidle") ? null : a, null);
         var none = await Pair(v, w, null, null);
         Info($"{name}: two villagers differ by (metres between two slots; median, worst of 16 steps): both asked {F(both.Median)} {F(both.Worst)}, one asked {F(one.Median)} {F(one.Worst)}, neither {F(none.Median)} {F(none.Worst)}");
-        if (both.Median > 0.05 || name == "packwave") Info($"{name}, both asked: {both.Detail}");
-        Check(both.Ok && both.Median <= 0.05, $"{name}: two villagers asked for it hold the same pose: {F(both.Median)} m apart ({both.Refused})");
-        Check(one.Ok && one.Median > 0.1 && one.Median > both.Median * 3, $"{name}: one asked for it and one left idle do not: {F(one.Median)} m apart ({one.Refused})");
+        foreach (var (which, pair) in new[] { ("both asked", both), ("one asked", one), ("neither", none) })
+            Info($"{name}, {which}: {pair.Detail}");
+        if (!both.Clean || !one.Clean) { Say("SKIP", $"{name}: the two were never both free for a whole try"); return; }
+        Check(both.Refused is null && both.Median <= 0.05, $"{name}: two villagers asked for it hold the same pose: {F(both.Median)} m apart ({both.Refused})");
+        Check(one.Refused is null && one.Median > 0.1 && one.Median > both.Median * 3, $"{name}: one asked for it and one left idle do not: {F(one.Median)} m apart ({one.Refused})");
     }
 
     private void JudgeAsked(string name, Anim a, Played p)
@@ -315,7 +342,11 @@ public sealed partial class CopiesLabMod
 
     private static string Field(EntityId e, string component, string path)
     {
-        try { return Reflected.Component(e, component) is { } c ? c.Get<ulong>(path).ToString() : "no " + component; }
+        try
+        {
+            if (Reflected.Component(e, component) is not { } c) return "no " + component;
+            return c[path] is ReflectedValue whole ? Convert.ToHexString(whole.Bytes) : $"{c[path]}";
+        }
         catch (Exception x) { return x.GetType().Name; }
     }
 
@@ -409,41 +440,20 @@ public sealed partial class CopiesLabMod
         // the blend: two villagers asked for it in the same step, each held at its own value (a hold stays until let go)
         if (_anims.TryGetValue("lean", out var lean))
         {
-            var input = ActorAnimations.GraphInputId("cl-lean");
-            async Task<(double median, double worst, string given)> Held(float left, float right)
+            var right = Plant("leave") || Plant("oneidle") ? 0f : 1f;
+            var same = await Pair(v, w, lean, lean, 0, 0);
+            var ends = await Pair(v, w, lean, lean, 0, right);
+            Info($"lean on two villagers, metres between two slots (median, worst of 16 steps): both held at 0 {F(same.Median)} {F(same.Worst)}, held at 0 and at {right} {F(ends.Median)} {F(ends.Worst)}");
+            Info($"lean, 0 and 0: {same.Detail}");
+            Info($"lean, 0 and {right}: {ends.Detail}");
+            if (!same.Clean || !ends.Clean) Say("SKIP", "lean: the two were never both free for a whole try");
+            else
             {
-                var leases = new List<AnimationLease>();
-                var holds = new List<AnimationLease>();
-                foreach (var (body, value) in new[] { (v, left), (w, right) })
-                {
-                    var play = ActorAnimations.Play(body, lean.Sequence);
-                    Check(play.Ok, $"lean (a blended pose) plays on a villager: {play.Reason}");
-                    if (play.Lease is { } p) leases.Add(p);
-                    var hold = ActorAnimations.HoldGraphInput(body, input, value);
-                    if (hold.Lease is { } h) holds.Add(h);
-                    else Check(false, $"lean: the input is not held: {hold.Reason}");
-                }
-                await Steps(30);
-                var (g1, g2) = (ActorAnimations.GraphInputOf(v, input), ActorAnimations.GraphInputOf(w, input));
-                Check(g1 == left && g2 == right, $"lean held at {left} and {right}: the two villagers' graphs are given {g1} and {g2}");
-                var seen = new List<double>();
-                for (var i = 0; i < 16; i++)
-                {
-                    await Steps(1);
-                    seen.Add(Apart(Read(v), Read(w)));
-                }
-                foreach (var h in holds) ActorAnimations.Release(h);
-                foreach (var p in leases) ActorAnimations.Release(p);
-                await Steps(90);
-                seen.Sort();
-                return (seen[seen.Count / 2], seen[^1], $"{g1} {g2}");
+                Check(same.Refused is null && same.Given == "0 0" && ends.Given == $"0 {right}", $"the two villagers' graphs are given the numbers held: {same.Given} and {ends.Given} ({same.Refused}{ends.Refused})");
+                var needs = Math.Max(0.05, same.Median * 3);
+                Check(same.Median <= 0.05, $"two villagers leaning at the same value hold the same pose: {F(same.Median)} m apart");
+                Check(ends.Median > needs, $"the blend's two ends differ: {F(ends.Median)} m between a villager held at 0 and one at 1 (more than {F(needs)} m counts)");
             }
-            var same = await Held(0, 0);
-            var ends = await Held(0, Plant("leave") || Plant("oneidle") ? 0 : 1);
-            var needs = Math.Max(0.05, same.median * 3);
-            Info($"lean on two villagers, metres between two slots (median, worst of 16 steps): both held at 0 {F(same.median)} {F(same.worst)}, held at 0 and at 1 {F(ends.median)} {F(ends.worst)}");
-            Check(same.median <= 0.05, $"two villagers leaning at the same value hold the same pose: {F(same.median)} m apart");
-            Check(ends.median > needs, $"the blend's two ends differ: {F(ends.median)} m between a villager held at 0 and one at 1 (more than {F(needs)} m counts)");
         }
 
         // templates pointed elsewhere
