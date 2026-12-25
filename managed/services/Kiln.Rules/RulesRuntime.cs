@@ -584,20 +584,17 @@ internal static unsafe class RulesRuntime
             if ((values & RulesNative.GlideSteer) != 0)
             {
                 // with no rule set that steers, the native mod's own numbers, as the server's step has them
+                var options = ext.Values.GlideOptions;
                 var angle = (ext.NativeExtraMask & RulesInternalNative.ExtGlideSteerLimit) != 0
                     ? Math.Max(steer?.MaxClimbAngle ?? 0, ext.Values.GlideSteerLimit)
                     : steer?.MaxClimbAngle ?? GlideSteerRule.AngleLimit;
-                var pullUp = ext.Values.GlidePullUp > 0  // 0: no native mod steers
-                    ? Math.Max(steer?.PullUpFactor ?? 0, ext.Values.GlidePullUp)
-                    : steer?.PullUpFactor ?? 1;
+                double? Theirs(float factor, uint set) => (options & set) != 0 ? factor : null;  // null: no native mod names one
                 steer = new GlideSteerRule
                 {
                     MaxClimbAngle = Math.Clamp(angle, 0, GlideSteerRule.AngleLimit),
-                    PullUpFactor = pullUp,
-                    TurnFactor = (ext.Values.GlideOptions & RulesNative.GlideTurnSet) != 0
-                        ? Math.Max(steer?.TurnFactor ?? double.NegativeInfinity, ext.Values.GlideTurn)
-                        : steer?.TurnFactor,
-                    DiveOnHeldForward = (steer?.DiveOnHeldForward ?? false) || (ext.Values.GlideOptions & RulesNative.GlideDiveOnHeld) != 0,
+                    PullUpFactor = RulesMath.Larger(steer?.PullUpFactor, Theirs(ext.Values.GlidePullUp, RulesNative.GlidePullUpSet)),
+                    TurnFactor = RulesMath.Larger(steer?.TurnFactor, Theirs(ext.Values.GlideTurn, RulesNative.GlideTurnSet)),
+                    DiveOnHeldForward = (steer?.DiveOnHeldForward ?? false) || (options & RulesNative.GlideDiveOnHeld) != 0,
                 };
             }
             else

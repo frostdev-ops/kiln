@@ -101,20 +101,29 @@ inline KilnRulesPolicyNative clean_policy(const KilnRulesPolicyNative* in) {
     return p;
 }
 
-// glide_turn and the bit that says it is set: any finite number but 0 is set by itself, 0 only with the bit
-inline void no_glide_turn(KilnRulesPlayer& r) {
-    r.glide_turn = 0.0f;
-    r.glide_options &= ~KILN_RULES_GLIDE_TURN_SET;
+// glide_pull_up and glide_turn, each with the bit that says it is set: any finite number but 0 is set by itself, 0 only
+// with the bit
+inline void no_glide_factor(KilnRulesPlayer& r, float KilnRulesPlayer::*factor, uint32_t set) {
+    r.*factor = 0.0f;
+    r.glide_options &= ~set;
 }
-inline void clean_glide_turn(KilnRulesPlayer& r) {
-    r.glide_options &= KILN_RULES_GLIDE_DIVE_ON_HELD | KILN_RULES_GLIDE_TURN_SET;
+inline void no_glide_pull_up(KilnRulesPlayer& r) { no_glide_factor(r, &KilnRulesPlayer::glide_pull_up, KILN_RULES_GLIDE_PULL_UP_SET); }
+inline void no_glide_turn(KilnRulesPlayer& r) { no_glide_factor(r, &KilnRulesPlayer::glide_turn, KILN_RULES_GLIDE_TURN_SET); }
+inline void clean_glide_options(KilnRulesPlayer& r) {
+    r.glide_options &= KILN_RULES_GLIDE_DIVE_ON_HELD | KILN_RULES_GLIDE_TURN_SET | KILN_RULES_GLIDE_PULL_UP_SET;
+    if (!std::isfinite(r.glide_pull_up)) no_glide_pull_up(r);
     if (!std::isfinite(r.glide_turn)) no_glide_turn(r);
+    if (r.glide_pull_up != 0.0f) r.glide_options |= KILN_RULES_GLIDE_PULL_UP_SET;
     if (r.glide_turn != 0.0f) r.glide_options |= KILN_RULES_GLIDE_TURN_SET;
 }
-// Another layer's turn factor and options: the largest factor that is set wins, an option any layer asks for is on
-inline void join_glide_turn(KilnRulesPlayer& r, const KilnRulesPlayer& v) {
-    if (v.glide_options & KILN_RULES_GLIDE_TURN_SET)
-        r.glide_turn = (r.glide_options & KILN_RULES_GLIDE_TURN_SET) ? std::max(r.glide_turn, v.glide_turn) : v.glide_turn;
+// Another steering layer's factors and options: the largest factor that is set wins (a layer that sets none says nothing),
+// an option any layer asks for is on
+inline void join_glide_options(KilnRulesPlayer& r, const KilnRulesPlayer& v) {
+    const auto join = [&](float KilnRulesPlayer::*factor, uint32_t set) {
+        if (v.glide_options & set) r.*factor = (r.glide_options & set) ? std::max(r.*factor, v.*factor) : v.*factor;
+    };
+    join(&KilnRulesPlayer::glide_pull_up, KILN_RULES_GLIDE_PULL_UP_SET);
+    join(&KilnRulesPlayer::glide_turn, KILN_RULES_GLIDE_TURN_SET);
     r.glide_options |= v.glide_options;
 }
 
@@ -139,8 +148,7 @@ inline KilnRulesPlayer sanitize(const KilnRulesPlayer& in) {
     d.glide_min_speed = std::min(clean(d.glide_min_speed, 0.0f), max_speed);
     d.glide_dive_thrust = std::min(clean(d.glide_dive_thrust, 0.0f), max_accel);
     d.glide_dive_max = std::min(clean(d.glide_dive_max, 0.0f), max_speed);
-    d.glide_pull_up = clean(d.glide_pull_up, 0.0f);
-    clean_glide_turn(d);
+    clean_glide_options(d);
     d.glide_steer_limit = std::min(clean(d.glide_steer_limit, 0.0f), kiln_glide::kMaxSteerLimit);
     d.player_compass_distance = clean(d.player_compass_distance, 0.0f);
     d.player_nameplate_distance = clean(d.player_nameplate_distance, 0.0f);
@@ -192,13 +200,6 @@ inline double field_value_of(const KilnRulesPlayer& r, uint32_t field) {
 inline bool same_field_value(uint32_t field, double a, double b) {
     if (field < KILN_RULES_FIELD_BOOL_COUNT) return (a != 0.0) == (b != 0.0);
     return static_cast<float>(a) == static_cast<float>(b);
-}
-
-// Two steering layers' pull-up factors: the larger one. 0 stands for the game's own rate, 1, so a slower factor beside a
-// layer that names none stays at 1, as Kiln.Rules combines them for the player's game (PlayerRules.cs, OverlayExternal).
-inline float larger_pull_up(float a, float b) {
-    const float most = std::max(a > 0.0f ? a : 1.0f, b > 0.0f ? b : 1.0f);
-    return most == 1.0f ? 0.0f : most;
 }
 
 // A boost or a steering that a native mod or a Gate write turned on without saying its values gets GlideBoostRule's and
@@ -338,8 +339,10 @@ inline KilnRulesPlayer apply_client_mask(const KilnRulesPlayer& effective, uint3
     }
     if (!(client_mask & KILN_RULES_CLIENT_AIR_JUMPS)) no_air_jumps();
     if (!(client_mask & KILN_RULES_CLIENT_UPDRAFTS)) no_updrafts();
-    if (!(client_mask & KILN_RULES_CLIENT_GLIDE_SHAPE))
-        h.glide_min_speed = h.glide_dive_thrust = h.glide_dive_max = h.glide_pull_up = 0.0f;
+    if (!(client_mask & KILN_RULES_CLIENT_GLIDE_SHAPE)) {
+        h.glide_min_speed = h.glide_dive_thrust = h.glide_dive_max = 0.0f;
+        no_glide_pull_up(h);
+    }
     if (!(client_mask & KILN_RULES_CLIENT_LANDING_ROLL)) h.flags &= ~KILN_RULES_NO_LANDING_ROLL;
     if (!(client_mask & KILN_RULES_CLIENT_GLIDE_TURN)) no_glide_turn(h);
     if (!(client_mask & KILN_RULES_CLIENT_GLIDE_DIVE)) h.glide_options &= ~KILN_RULES_GLIDE_DIVE_ON_HELD;
@@ -807,10 +810,7 @@ public:
                 out.native_extra_mask |= KILN_RULES_EXT_GLIDE_STEER_LIMIT;
                 out.values.glide_steer_limit = std::max(out.values.glide_steer_limit, v.glide_steer_limit);
             }
-            if (v.flags & KILN_RULES_GLIDE_STEER) {  // pull-up 0 only while no native layer steers
-                out.values.glide_pull_up = std::max(out.values.glide_pull_up, v.glide_pull_up > 0.0f ? v.glide_pull_up : 1.0f);
-                join_glide_turn(out.values, v);
-            }
+            if (v.flags & KILN_RULES_GLIDE_STEER) join_glide_options(out.values, v);
             if (v.player_compass_distance > 0.0f) {
                 out.native_extra_mask |= KILN_RULES_EXT_COMPASS;
                 out.values.player_compass_distance = v.player_compass_distance;
@@ -937,10 +937,7 @@ private:
             r.air_jump_speed = std::max(r.air_jump_speed, v.air_jump_speed);
             if (v.flags & KILN_RULES_UPDRAFTS)
                 r.updrafts = (r.flags & KILN_RULES_UPDRAFTS) ? std::max(r.updrafts, v.updrafts) : v.updrafts;
-            if (v.flags & KILN_RULES_GLIDE_STEER) {
-                r.glide_pull_up = (r.flags & KILN_RULES_GLIDE_STEER) ? larger_pull_up(r.glide_pull_up, v.glide_pull_up) : v.glide_pull_up;
-                join_glide_turn(r, v);
-            }
+            if (v.flags & KILN_RULES_GLIDE_STEER) join_glide_options(r, v);
             r.flags |= v.flags & ~KILN_RULES_FLIGHT_POSE_MASK;
             if (v.flags & KILN_RULES_FLIGHT_POSE_MASK)
                 r.flags = (r.flags & ~KILN_RULES_FLIGHT_POSE_MASK) | (v.flags & KILN_RULES_FLIGHT_POSE_MASK);

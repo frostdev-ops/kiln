@@ -472,11 +472,11 @@ researcher's sweep; the hook site's reads were rechecked).
 **Kiln's change** (`native/services/rules/steer.cpp`; the math `glide_steer_math.h`): a mid hook on `0x818f1` / client
 `0x26f7f1`, the roll-rate load `movss xmm2, [rdi+0x4d8]` (8 bytes; the only branch to it is the step's `jbe` at
 `0x818ca`, none lands inside it). For an entity whose rules have `GLIDE_STEER` (keyed as the glide step's: the
-per-entity rules, else the local player's for the local player) it replaces xmm6 with `steer_step(xmm6, xmm14, xmm2, z,
-mode, limit)`: S `-min(xmm2 x |z|, pitch + limit)`, centred (`|z| <= 0.1`) drops a positive step while the pitch is
-below 5 degrees, W keeps the game's step (with the pitch below 5 degrees at most `xmm2 x min(z, 1)`), a nose above the
-limit comes back at xmm2; mode != 0, a non-finite value or `xmm2 <= 0` keeps the game's step. Only xmm6 changes, only to
-a finite value; the ItemInfo is never written. The
+per-entity rules, else the local player's for the local player) it replaces xmm6 with `steer_step(xmm6, xmm14, xmm2,
+z, mode, limit, factor)`: S `-min(xmm2 x factor x |z|, pitch + limit)` (a factor below 0: down, to 80 degrees),
+centred (`|z| <= 0.1`) drops a positive step while the pitch is below 5 degrees, W keeps the game's step (with the
+pitch below 5 degrees at most `xmm2 x min(z, 1)`), a nose above the limit comes back at xmm2; mode != 0, a non-finite
+value or `xmm2 <= 0` keeps the game's step. Only xmm6 changes, only to a finite value; the ItemInfo is never written. The
 ProgramContext is its home slot `[rbp+0x1670]` (the prologue's `mov [rsp+8], rcx`, two pushes, `lea rbp, [rsp-0x1658]`),
 which the function passes to `CurrentEntityId` itself (`0x82001`); the install checks that call's target is
 `rules/CurrentEntityId`. **[cap]** for the layout, **[dis]** for the roles. Not seen at runtime: the prediction world

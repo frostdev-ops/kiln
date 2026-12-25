@@ -89,7 +89,7 @@ Every member is optional (null: no opinion).
 | `UnlimitedGliding` | switch | gliding costs no stamina, so the glider is never forced down for lack of it | server + client |
 | `GlideSink` | multiplier | how fast the glider sinks (0 = holds altitude unless it points down) | server + client |
 | `GlideBoost` | `GlideBoostRule` | gliding like a plane: S pitches up, W pitches down (the mouse stays free), climbing trades speed for height and diving height for speed, holding sprint pushes along the path: `Thrust` (m/s², 15), `MaxSpeed` (m/s, 35), `Lift` (m/s² up, 0), `Coast` (m/s² of slow-down after letting go, 8), `Climb` (the highest climb rate, m/s, 15; 0 never climbs). With `GlideSteer` in effect: no path, sprint speeds the glider up along its nose ("Gliding"). Since 1.0 `MinSpeed`, `DiveThrust` and `DiveMaxSpeed` (all 0; "A lowest speed, and more speed in a dive"). `MaxStrength` (since 0.2.0-dev.32.17): in the server's creative preset only, the highest boost strength its players may pick (1-50; left out = 50; see "Glider boost strength") | server + client |
-| `GlideSteer` | `GlideSteerRule` | the glider's own nose follows the movement keys: S raises it (up to `MaxClimbAngle` degrees above level, 85; 0 = level at most), a centred stick holds the pitch, W dives as in the game. Since 1.0 `PullUpFactor` (x the pull-up rate, 1), `TurnFactor` (x the turn rate; unset = 1) and `DiveOnHeldForward` (a Forward held through the take-off dives at once). Only for a player whose game confirms it steers too; others glide as before | server + client |
+| `GlideSteer` | `GlideSteerRule` | the glider's own nose follows the movement keys: S raises it (up to `MaxClimbAngle` degrees above level, 85; 0 = level at most), a centred stick holds the pitch, W dives as in the game. Since 1.0 `PullUpFactor` (x the pull-up rate; unset = 1), `TurnFactor` (x the turn rate; unset = 1) and `DiveOnHeldForward` (a Forward held through the take-off dives at once). Only for a player whose game confirms it steers too; others glide as before | server + client |
 | `NoGlider` | switch | the glider cannot be opened: the game's own "may the glider open" check answers no each step (one already open ends as in the game). The server's answer holds for every game; a game with Kiln's hook also keeps it closed on the player's screen (see "No glider, fall speed"). Since 0.2.0-dev.32.12 | server + client |
 | `FallSpeed` | multiplier | how fast the character falls outside a glide: the falling gravity and the top falling speed both scaled (0.5 floats down at half speed, 0 does not fall, at most 10); a jump still rises as before. Only for a player whose game confirmed the hook (see "No glider, fall speed"). Since 0.2.0-dev.32.12 | server + client |
 | `AirJumps` | whole number | how many jumps the character may take in one time in the air, also out of a fall; no skill needed; 0 = none; 250 or more never runs out. Only for a player whose game confirmed the hook (see "Jumps in the air"). Since 1.0 | server + client |
@@ -114,7 +114,7 @@ Every member is optional (null: no opinion).
 - `GlideBoost` takes the most generous of each value (the server's `maxGlideSpeed` holds `MaxSpeed`, `Climb`, `MinSpeed` and `DiveMaxSpeed`; a
   Creative player's boost strength then multiplies the boost, and a `maxGlideSpeed` the server set itself holds the
   result too, see "Glider boost strength");
-- `GlideSteer` takes the largest `MaxClimbAngle` (the server's `maxGlideSteerAngle` holds it), the largest `PullUpFactor`, the
+- `GlideSteer` takes the largest `MaxClimbAngle` (the server's `maxGlideSteerAngle` holds it), the largest `PullUpFactor` and the
   largest `TurnFactor` any set names (a set that names none says nothing), and `DiveOnHeldForward` if any set asks;
 - `AirJumps`, `AirJumpSpeed` and `UpdraftsPerFlight` take the largest of each (a set that says 0 jumps or 0 updrafts loses to one
   that says 2; a speed of 0 says nothing);
@@ -971,10 +971,11 @@ nose down. `GlideSteer` changes that one step for the player (`native/services/r
 - Holding **S** raises the nose at the game's own rate (the glider's `pitchAngleSpeed`: 85 to 70 degrees a second for
   T1 to T4), in proportion for an analog stick, up to `MaxClimbAngle` (85 by default; never straight up). A nose above a
   lowered limit comes back to it at the same rate.
-- **`PullUpFactor`** (since 1.0; default 1) multiplies that rate while S raises the nose: 2 pulls up twice as fast,
-  0.5 half as fast. Only the pull-up. The dive and letting go stay the game's. The server's world and the
-  player's prediction use the same number; a player whose Kiln is older (33.x) steers at the game's rate. Not seen in a
-  running game yet.
+- **`PullUpFactor`** (since 1.0; unset or 1: the game's) multiplies that rate while S raises the nose: 2 pulls up twice
+  as fast, 0.5 half as fast. Only what S does: the dive and letting go stay the game's. Any finite number is taken: with 0
+  S holds the nose where it is, below 0 S lowers it (to the game's 80 degrees nose down at most), and past 10 the nose
+  rises faster than a stick can follow; for these Kiln logs one line. The server's world and the player's prediction use
+  the same number; a player whose Kiln is older (33.x) steers at the game's rate. Not seen in a running game yet.
 - **`TurnFactor`** (since 1.0; unset or 1: the game's) multiplies how fast this player's glider turns: 2 twice as fast,
   0.5 half as fast, the stick's proportion unchanged. The glider item, which every player shares, is not touched; only
   this player's turn step is (`rules.glide_turn`). It applies in both stick modes. Any finite number is taken: 0 does not

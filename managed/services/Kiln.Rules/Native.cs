@@ -45,6 +45,7 @@ internal static unsafe class RulesNative
     // KilnRulesPlayer.glide_options (since 1.0)
     public const uint GlideDiveOnHeld = 0x1; // kiln-game-value: not a game value: Kiln's own C ABI option bit (kiln_rules.h)
     public const uint GlideTurnSet = 0x2; // kiln-game-value: not a game value: Kiln's own C ABI option bit (kiln_rules.h)
+    public const uint GlidePullUpSet = 0x4; // kiln-game-value: not a game value: Kiln's own C ABI option bit (kiln_rules.h)
 
     // KilnRulesStatus.hooks
     public const uint HookFly = 0x01, HookCursor = 0x02, HookCosts = 0x04, HookDig = 0x08, HookZone = 0x10, HookShroud = 0x20,
@@ -127,9 +128,9 @@ internal static unsafe class RulesNative
         public float GlideMinSpeed;  // since 1.0 (size 124); the boost's shape, read with GlideBoost; 0 = none
         public float GlideDiveThrust;
         public float GlideDiveMax;
-        public float GlidePullUp;  // since 1.0 (size 128); x the steered glider's pull-up rate, 0 = the game's
+        public float GlidePullUp;  // since 1.0 (size 128); x the steered glider's pull-up rate, with GlidePullUpSet
         public float GlideTurn;  // since 1.0 (size 136); x the steered glider's turn rate, with GlideTurnSet
-        public uint GlideOptions;  // GlideDiveOnHeld and GlideTurnSet, read with the steering
+        public uint GlideOptions;  // GlideDiveOnHeld, GlideTurnSet and GlidePullUpSet, read with the steering
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -477,11 +478,16 @@ internal readonly record struct RulesNativePart(uint Flags, float BuildCost, flo
 
     /// <summary>The glide's 1.0 values: the boost's lowest speed and dive speed, the steered glider's pull-up factor (which
     /// the player's game predicts).</summary>
-    public bool HasGlideShape => GlideMinSpeed > 0f || GlideDiveThrust > 0f || GlideDiveMax > 0f || GlidePullUp > 0f;
+    public bool HasGlideShape => GlideMinSpeed > 0f || GlideDiveThrust > 0f || GlideDiveMax > 0f || HasGlidePullUp;
+    public bool HasGlidePullUp => (GlideOptions & RulesNative.GlidePullUpSet) != 0;  // any number, 0 and below too
 
     /// <summary>Without them: for a game that does not read them (its prediction would fly without them while the server's
     /// character does not). Since 1.0.</summary>
-    public RulesNativePart WithoutGlideShape => this with { GlideMinSpeed = 0f, GlideDiveThrust = 0f, GlideDiveMax = 0f, GlidePullUp = 0f };
+    public RulesNativePart WithoutGlideShape => this with
+    {
+        GlideMinSpeed = 0f, GlideDiveThrust = 0f, GlideDiveMax = 0f, GlidePullUp = 0f,
+        GlideOptions = GlideOptions & ~RulesNative.GlidePullUpSet,
+    };
 
     /// <summary>Without glider steering: for a game that has not confirmed it predicts the steering hook, the glide
     /// (GlideBoost's plane path included) runs as before steering existed.</summary>
@@ -574,7 +580,7 @@ internal readonly record struct RulesNativePart(uint Flags, float BuildCost, flo
         (HasUpdrafts ? $", updrafts per flight {Updrafts}" : "") +
         (GlideMinSpeed > 0f || GlideDiveThrust > 0f || GlideDiveMax > 0f
             ? $", glide at least {GlideMinSpeed} m/s, dive {GlideDiveThrust} m/s² up to {GlideDiveMax} m/s" : "") +
-        (GlidePullUp > 0f ? $", pull-up x{GlidePullUp}" : "") +
+        (HasGlidePullUp ? $", pull-up x{GlidePullUp}" : "") +
         (HasGlideTurn ? $", turn x{GlideTurn}" : "") + (HasGlideDive ? ", a held forward dives" : "") +
         (HasNoLandingRoll ? ", no landing roll" : "") +
         (Landing != 0 ? $", protected teleport {Landing}" : "");

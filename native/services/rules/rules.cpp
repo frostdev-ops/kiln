@@ -274,8 +274,7 @@ bool store_slot(Slot& s, const KilnRulesPlayer* r) {
     d.glide_min_speed = std::min(clean(d.glide_min_speed, 0.0f), max_speed);
     d.glide_dive_thrust = std::min(clean(d.glide_dive_thrust, 0.0f), max_accel);
     d.glide_dive_max = std::min(clean(d.glide_dive_max, 0.0f), max_speed);
-    d.glide_pull_up = clean(d.glide_pull_up, 0.0f);
-    kiln_rules_store::clean_glide_turn(d);
+    kiln_rules_store::clean_glide_options(d);
     d.glide_steer_limit = std::min(clean(d.glide_steer_limit, 0.0f), kiln_glide::kMaxSteerLimit);
     d.player_compass_distance = clean(d.player_compass_distance, 0.0f);
     d.player_nameplate_distance = clean(d.player_nameplate_distance, 0.0f);

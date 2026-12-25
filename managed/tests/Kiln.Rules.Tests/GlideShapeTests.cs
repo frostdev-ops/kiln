@@ -52,6 +52,9 @@ public class GlideShapeTests
             GlideSteer = new GlideSteerRule { PullUpFactor = 2 },
         };
         Assert.Equal(set, PlayerRules.FromJson(set.ToJson()));
+        foreach (var factor in new[] { 1, 0, -2.5 })  // a set 1 is not "none": it is written and read back as 1
+            Assert.Equal(factor, PlayerRules.FromJson(Steer(factor).ToJson()).GlideSteer!.PullUpFactor);
+        Assert.Null(PlayerRules.FromJson(plain).GlideSteer!.PullUpFactor);
     }
 
     [Fact]
@@ -184,49 +187,81 @@ public class GlideShapeTests
         }
     }
 
-    private static PlayerRules Steer(double pullUp, double angle = 85) =>
+    private static PlayerRules Steer(double? pullUp, double angle = 85) =>
         new() { GlideSteer = new() { MaxClimbAngle = angle, PullUpFactor = pullUp } };
 
     [Fact]
-    public void ThePullUpFactorIsOneUnlessARuleSetsItAndTheLargestWins()
+    public void ThePullUpFactorIsUnsetUnlessARuleSetsItAndTheLargestWins()
     {
-        Assert.Equal(1, new GlideSteerRule().PullUpFactor);
+        Assert.Null(new GlideSteerRule().PullUpFactor);
         var plain = Combine(PlayerRules.Creative);
-        Assert.Equal(1, plain.GlideSteer!.PullUpFactor);
-        Assert.Equal(0f, RulesNative.Of(plain.Native).GlidePullUp);
+        Assert.Null(plain.GlideSteer!.PullUpFactor);
+        Assert.Equal((0f, 0u), PullUp(plain.Native));
         Assert.False(plain.Native.HasGlideShape);
         Assert.DoesNotContain("pulls up", plain.ToString());
         var two = Combine(Steer(2, 30), Steer(3, 20), new PlayerRules { GlideSteer = new() });
-        Assert.Equal((85d, 3d), (two.GlideSteer!.MaxClimbAngle, two.GlideSteer.PullUpFactor));
-        Assert.Equal(3f, RulesNative.Of(two.Native).GlidePullUp);
+        Assert.Equal((85d, (double?)3), (two.GlideSteer!.MaxClimbAngle, two.GlideSteer.PullUpFactor));
+        Assert.Equal((3f, RulesNative.GlidePullUpSet), PullUp(two.Native));
         Assert.Contains("pulls up x3", two.ToString());
-        Assert.Equal(0.5, Combine(Steer(0.5)).GlideSteer!.PullUpFactor);  // slower than the game's is a rule too
-        foreach (var bad in new[] { 0, -1, double.NaN, double.PositiveInfinity })
+        Assert.Contains("pull-up x3", two.Native.ToString());
+        // slower than the game's is a rule too, also beside a set that names none; a set 1 is one as well
+        Assert.Equal(0.5, Combine(Steer(0.5), Steer(null)).GlideSteer!.PullUpFactor);
+        Assert.Equal(1d, Combine(Steer(0.5), Steer(1)).GlideSteer!.PullUpFactor);
+        Assert.Equal((1f, RulesNative.GlidePullUpSet), PullUp(Combine(Steer(1)).Native));
+    }
+
+    private static (float, uint) PullUp(RulesNativePart part) => (RulesNative.Of(part).GlidePullUp, RulesNative.Of(part).GlideOptions);
+
+    [Fact]
+    public void OfAPullUpOnlyWhatIsNoNumberIsRefusedAndZeroNegativeAndLargeGetOneWarning()
+    {
+        foreach (var bad in new[] { double.NaN, double.PositiveInfinity, double.NegativeInfinity })
+        {
             Assert.Contains(Steer(bad).Problems(), p => p.StartsWith("glideSteer.pullUpFactor: "));
-        Assert.Empty(Steer(1000).Problems());
+            Assert.Null(Combine(Steer(bad)).GlideSteer!.PullUpFactor);
+        }
+        foreach (var odd in new[] { 0, -1, 1000, 1e300, -1e300 })
+        {
+            Assert.Empty(Steer(odd).Problems());
+            Assert.StartsWith("glideSteer.pullUpFactor: ", Assert.Single(Steer(odd).Warnings()));
+            Assert.Equal(odd, Combine(Steer(odd)).GlideSteer!.PullUpFactor);
+            Assert.Equal(((float)Math.Clamp(odd, -float.MaxValue, float.MaxValue), RulesNative.GlidePullUpSet), PullUp(Combine(Steer(odd)).Native));
+        }
+        foreach (var plain in new double?[] { null, 0.01, 1, 10 })
+            Assert.Empty(Steer(plain).Warnings());
+        Assert.Equal(0d, Combine(Steer(-1), Steer(0), Steer(null)).GlideSteer!.PullUpFactor);
     }
 
     [Fact]
     public void ThePullUpFactorTravelsAndGoesWithTheSteering()
     {
-        var server = Combine(Steer(2.5)).Native;
-        var bytes = Body(server);
-        for (var padding = 0; padding < 4; padding++)
+        foreach (var factor in new[] { 2.5, 1, 0, -1 })
         {
-            var reader = new NetReader(bytes.Concat(new byte[padding]).ToArray());
-            var client = RulesNet.PartOf(RulesNet.ReadRules(ref reader));
-            Assert.Equal(2.5f, client.GlidePullUp);
-            Assert.Equal(RulesNative.Of(server).GlidePullUp, RulesNative.Of(client).GlidePullUp);
+            var sent = Combine(Steer(factor)).Native;
+            var bytes = Body(sent);
+            for (var padding = 0; padding < 4; padding++)
+            {
+                var reader = new NetReader(bytes.Concat(new byte[padding]).ToArray());
+                var client = RulesNet.PartOf(RulesNet.ReadRules(ref reader));
+                Assert.Equal(((float)factor, RulesNative.GlidePullUpSet), PullUp(client));
+                Assert.Equal(PullUp(sent), PullUp(client));
+                Assert.False(client.HasGlideTurn);
+            }
         }
-        Assert.Equal(0f, server.WithoutSteer.GlidePullUp);
-        Assert.Equal(0f, server.WithoutGlideShape.GlidePullUp);
+        var server = Combine(Steer(0)).Native;
+        Assert.True(server.HasGlideShape);  // a set 0 waits for the player's game to confirm it, as 2 does
+        Assert.Equal((0f, 0u), PullUp(RulesNet.PartOf(RulesNet.MessageOf(server) with { GlidePullUp = float.NaN })));
+        foreach (var without in new[] { server.WithoutSteer, server.WithoutGlideShape, server.WithoutPredicted })
+        {
+            Assert.False(without.HasGlideShape);
+            Assert.Equal((0f, 0u), PullUp(without));
+        }
         Assert.NotEqual(0u, server.WithoutGlideShape.Flags & RulesNative.GlideSteer);  // an older Kiln steers at the game's rate
-        Assert.Equal(0f, server.WithoutPredicted.GlidePullUp);
         Assert.Null(Combine(RulesLimits.Default with { AllowGlideSteer = false }, Steer(2.5)).GlideSteer);
     }
 
     // What kiln.rules' store tells about native mods' glider (rules_store.h get_external)
-    private static RulesInternalNative.External FromNativeMods(float thrust = 0, float maxSpeed = 0, float minSpeed = 0, float limit = 0, float pullUp = 0)
+    private static RulesInternalNative.External FromNativeMods(float thrust = 0, float maxSpeed = 0, float minSpeed = 0, float limit = 0, float? pullUp = null)
     {
         const uint both = RulesNative.GlideBoost | RulesNative.GlideSteer;
         return new RulesInternalNative.External
@@ -234,7 +269,11 @@ public class GlideShapeTests
             PresentFlags = both, FlagValues = both,
             NativeExtraMask = (thrust > 0 || maxSpeed > 0 || minSpeed > 0 ? RulesInternalNative.ExtGlideBoostParams : 0) |
                               (limit > 0 ? RulesInternalNative.ExtGlideSteerLimit : 0),
-            Values = new RulesNative.Player { GlideThrust = thrust, GlideMaxSpeed = maxSpeed, GlideMinSpeed = minSpeed, GlideSteerLimit = limit, GlidePullUp = pullUp },
+            Values = new RulesNative.Player
+            {
+                GlideThrust = thrust, GlideMaxSpeed = maxSpeed, GlideMinSpeed = minSpeed, GlideSteerLimit = limit,
+                GlidePullUp = pullUp ?? 0, GlideOptions = pullUp is null ? 0 : RulesNative.GlidePullUpSet,
+            },
         };
     }
 
@@ -246,19 +285,23 @@ public class GlideShapeTests
         // the server's step takes a native mod's own numbers (rules_test.cpp has the same cases), so the game gets them too
         var alone = With(FromNativeMods(thrust: 10, maxSpeed: 20, limit: 30, pullUp: 0.5f));
         Assert.Equal((10d, 20d, 0d, 0d), (alone.GlideBoost!.Thrust, alone.GlideBoost.MaxSpeed, alone.GlideBoost.Coast, alone.GlideBoost.Climb));
-        Assert.Equal((30d, 0.5), (alone.GlideSteer!.MaxClimbAngle, alone.GlideSteer.PullUpFactor));
+        Assert.Equal((30d, (double?)0.5), (alone.GlideSteer!.MaxClimbAngle, alone.GlideSteer.PullUpFactor));
         // named none: the defaults, and a lowest speed beside them
-        var bare = With(FromNativeMods(minSpeed: 14, pullUp: 1));
+        var bare = With(FromNativeMods(minSpeed: 14));
         Assert.Equal((15d, 35d, 8d, 15d, 14d), (bare.GlideBoost!.Thrust, bare.GlideBoost.MaxSpeed, bare.GlideBoost.Coast, bare.GlideBoost.Climb, bare.GlideBoost.MinSpeed));
-        Assert.Equal((85d, 1d), (bare.GlideSteer!.MaxClimbAngle, bare.GlideSteer.PullUpFactor));
+        Assert.Equal((85d, (double?)null), (bare.GlideSteer!.MaxClimbAngle, bare.GlideSteer.PullUpFactor));
         // beside a rule set the larger of each
         var both = With(FromNativeMods(thrust: 10, maxSpeed: 50, limit: 30, pullUp: 0.5f), Steer(1, 20), Shaped());
         Assert.Equal((15d, 50d), (both.GlideBoost!.Thrust, both.GlideBoost.MaxSpeed));
-        Assert.Equal((30d, 1d), (both.GlideSteer!.MaxClimbAngle, both.GlideSteer.PullUpFactor));
+        Assert.Equal((30d, (double?)1), (both.GlideSteer!.MaxClimbAngle, both.GlideSteer.PullUpFactor));  // a set 1 beats 0.5
         Assert.Equal(0.5, With(FromNativeMods(limit: 30, pullUp: 0.25f), Steer(0.5)).GlideSteer!.PullUpFactor);
+        // a layer that names none says nothing, on either side; a set 0 or -1 is a value
+        Assert.Equal(0.5, With(FromNativeMods(limit: 30, pullUp: 0.5f), Steer(null)).GlideSteer!.PullUpFactor);
+        Assert.Equal(0d, With(FromNativeMods(limit: 30, pullUp: -1), Steer(0)).GlideSteer!.PullUpFactor);
+        Assert.Equal(0d, With(FromNativeMods(limit: 30, pullUp: 0), Steer(null)).GlideSteer!.PullUpFactor);
         // a Gate write turns the steering on and names no factor: the rule set's stays
         Assert.Equal(0.5, With(FromNativeMods(), Steer(0.5)).GlideSteer!.PullUpFactor);
-        Assert.Equal((1d, 85d), (With(FromNativeMods()).GlideSteer!.PullUpFactor, With(FromNativeMods()).GlideSteer!.MaxClimbAngle));
+        Assert.Equal(((double?)null, 85d), (With(FromNativeMods()).GlideSteer!.PullUpFactor, With(FromNativeMods()).GlideSteer!.MaxClimbAngle));
     }
 
     private static byte[] Body(RulesNativePart part)

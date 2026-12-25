@@ -305,7 +305,7 @@ int main() {
         v.glide_turn = NAN, v.glide_options = 0xFFFFFFFFu;
         store(g_local, &v);
         load(g_local, &out);
-        check(out.glide_turn == 0 && out.glide_options == KILN_RULES_GLIDE_DIVE_ON_HELD,
+        check(out.glide_turn == 0 && out.glide_options == (KILN_RULES_GLIDE_DIVE_ON_HELD | KILN_RULES_GLIDE_PULL_UP_SET),
               "a turn that is no number is none; unknown option bits are dropped");
         check(!kiln_rules_bridge::any_glide_turn() && kiln_rules_bridge::any_glide_dive(), "only what is asked for is live");
         v.glide_turn = 1.0f, v.glide_options = 0;
@@ -423,14 +423,14 @@ int main() {
         quick.flags = KILN_RULES_GLIDE_STEER, quick.glide_pull_up = 3;
         kiln_rules_store::Store st3;
         snap = st3.set_managed(1, &steered, KILN_RULES_CLIENT_ALL, all_hooks);
-        check(snap.glide_pull_up == 2, "layers: the managed layer's pull-up");
+        check(snap.glide_pull_up == 2 && snap.glide_options == KILN_RULES_GLIDE_PULL_UP_SET, "layers: the managed layer's pull-up");
         st3.set_native(10, 1, &quick, all_hooks, &before, &after);
         check(after.glide_pull_up == 3, "layers: the largest pull-up wins");
         snap = st3.set_managed(1, &steered, KILN_RULES_CLIENT_ALL & ~KILN_RULES_CLIENT_GLIDE_SHAPE, all_hooks);
-        check((snap.flags & KILN_RULES_GLIDE_STEER) && snap.glide_pull_up == 0,
+        check((snap.flags & KILN_RULES_GLIDE_STEER) && snap.glide_pull_up == 0 && snap.glide_options == 0,
               "a player whose game can't predict it steers at the game's rate");
-        // 0 stands for the game's rate, 1: a slower factor counts only where no other layer steers at 1, on the server as
-        // in the player's game (GlideShapeTests.ANativeModsGlideValuesAreTheSameInThePlayersGame has the same cases)
+        // a layer that sets no factor says nothing; a set 1, 0 or less is a value, and the largest wins, on the server as in
+        // the player's game (GlideShapeTests.ANativeModsGlideValuesAreTheSameInThePlayersGame has the same cases)
         KilnRulesPlayer plain = kDefault, slow = kDefault;
         plain.flags = KILN_RULES_GLIDE_STEER, plain.glide_steer_limit = 85;
         slow.flags = KILN_RULES_GLIDE_STEER, slow.glide_steer_limit = 30, slow.glide_pull_up = 0.5f;
@@ -439,10 +439,26 @@ int main() {
         check(after.glide_pull_up == 0.5f && after.glide_steer_limit == 30 && st4.get_external(1).values.glide_pull_up == 0.5f,
               "layers: a native mod's slower pull-up counts alone");
         st4.set_managed(1, &plain, KILN_RULES_CLIENT_ALL, all_hooks);
-        check(st4.get_effective(1, all_hooks).glide_pull_up == 0, "layers: beside a rule set that steers at the game's rate, that rate wins");
-        st4.set_managed(1, nullptr, KILN_RULES_CLIENT_ALL, all_hooks);
+        check(st4.get_effective(1, all_hooks).glide_pull_up == 0.5f, "layers: and beside a rule set that names no factor");
         st4.set_native(20, 1, &plain, all_hooks, &before, &after);
-        check(after.glide_pull_up == 0 && st4.get_external(1).values.glide_pull_up == 1, "layers: and beside another native mod that does");
+        check(after.glide_pull_up == 0.5f && st4.get_external(1).values.glide_pull_up == 0.5f, "layers: and beside another native mod that names none");
+        const auto pull = [&](KilnRulesPlayer& r, float factor, uint32_t options = 0) { r.glide_pull_up = factor, r.glide_options = options; };
+        const auto joined = [&](float want) {
+            st4.set_managed(1, &plain, KILN_RULES_CLIENT_ALL, all_hooks);
+            st4.set_native(20, 1, nullptr, all_hooks, &before, &after);
+            st4.set_native(10, 1, &slow, all_hooks, &before, &after);
+            return after.glide_pull_up == want && (after.glide_options & KILN_RULES_GLIDE_PULL_UP_SET);
+        };
+        pull(plain, 1);
+        check(joined(1), "layers: a rule set's 1 is a value, it wins over 0.5");
+        pull(plain, 0, KILN_RULES_GLIDE_PULL_UP_SET), pull(slow, -1);
+        check(joined(0), "layers: so is a set 0, over -1");
+        pull(plain, -2);
+        check(joined(-1), "layers: -1 over -2");
+        pull(slow, 0);
+        check(joined(-2), "layers: a pull-up of 0 without its bit says nothing");
+        pull(slow, NAN, KILN_RULES_GLIDE_PULL_UP_SET);
+        check(joined(-2), "layers: a pull-up that is no number is not set, with the bit too");
         // a rule set names every value: its zeros are no gaps for the defaults
         KilnRulesPlayer level = kDefault;
         level.flags = KILN_RULES_GLIDE_STEER | KILN_RULES_GLIDE_BOOST, level.glide_min_speed = 14;

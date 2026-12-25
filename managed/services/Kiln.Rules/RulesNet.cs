@@ -465,7 +465,7 @@ internal static unsafe class RulesNet
         // since 1.0 the jumps in the air follow them, the same way
         // since 1.0 the glide's lowest speed, dive speed and pull-up factor follow the updrafts
         // since 1.0 the steered glider's turn factor and options are last of all, after those
-        var feel = m.GlideOptions != 0;  // a set turn factor has its bit there, whatever the number
+        var feel = m.GlideOptions != 0;  // a set factor has its bit there, whatever the number
         var shape = feel || m.GlideMinSpeed > 0f || m.GlideDiveThrust > 0f || m.GlideDiveMax > 0f || m.GlidePullUp > 0f;
         var updrafts = shape || (m.Flags & RulesNative.Updrafts) != 0;
         var jumps = updrafts || (m.Flags & RulesNative.AirJumps) != 0 || m.AirJumpSpeed > 0f;
@@ -512,11 +512,12 @@ internal static unsafe class RulesNet
         FlightVerticalSprint: Clean(m.FlightVerticalSprint, RulesNativePart.DefaultFlightVerticalSprint),
         AirJumps: Math.Max(m.AirJumps, 0), AirJumpSpeed: Clean(m.AirJumpSpeed, 0f), Updrafts: Math.Max(m.Updrafts, 0),
         GlideMinSpeed: Clean(m.GlideMinSpeed, 0f), GlideDiveThrust: Clean(m.GlideDiveThrust, 0f), GlideDiveMax: Clean(m.GlideDiveMax, 0f),
-        GlidePullUp: Clean(m.GlidePullUp, 0f), GlideTurn: TurnOf(m),
-        GlideOptions: m.GlideOptions & (RulesNative.GlideDiveOnHeld | (float.IsFinite(m.GlideTurn) ? RulesNative.GlideTurnSet : 0u)));
+        GlidePullUp: Factor(m.GlidePullUp, m.GlideOptions & RulesNative.GlidePullUpSet), GlideTurn: Factor(m.GlideTurn, m.GlideOptions & RulesNative.GlideTurnSet),
+        GlideOptions: m.GlideOptions & (RulesNative.GlideDiveOnHeld | (float.IsFinite(m.GlideTurn) ? RulesNative.GlideTurnSet : 0u) |
+            (float.IsFinite(m.GlidePullUp) ? RulesNative.GlidePullUpSet : 0u)));
 
     // 0 and below are factors too; what is no number, or is not marked as set, is none
-    private static float TurnOf(RulesMsg m) => (m.GlideOptions & RulesNative.GlideTurnSet) != 0 && float.IsFinite(m.GlideTurn) ? m.GlideTurn : 0f;
+    private static float Factor(float v, uint set) => set != 0 && float.IsFinite(v) ? v : 0f;
 
     public static bool Open => _channel is not null;
 
@@ -629,7 +630,7 @@ internal static unsafe class RulesNet
                       (part.HasGlideShape ? $", at least {part.GlideMinSpeed} m/s, dive {part.GlideDiveThrust} m/s² up to {part.GlideDiveMax} m/s" : "")
                     : "") +
                 ((part.Flags & RulesNative.GlideSteer) != 0 ? $", glider steering up to {part.GlideSteerLimit}°" : "") +
-                (part.GlidePullUp > 0f ? $", pull-up x{part.GlidePullUp}" : "") +
+                (part.HasGlidePullUp ? $", pull-up x{part.GlidePullUp}" : "") +
                 (part.HasGlideTurn ? $", turn x{part.GlideTurn}" : "") + (part.HasGlideDive ? ", a held forward dives" : "") +
                 ((part.Flags & RulesNative.NoClip) != 0 ? ", NoClip" : "") +
                 ((part.Flags & RulesNative.NoGlider) != 0 ? ", no glider" : "") +

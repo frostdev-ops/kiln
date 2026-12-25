@@ -238,8 +238,10 @@ typedef struct KilnRulesPlayer {
     float glide_min_speed;
     float glide_dive_thrust;
     float glide_dive_max;
-    /* since 1.0 (size 128): with KILN_RULES_GLIDE_STEER, x the game's pitch rate while the stick raises the nose (0,
-     * negative, non-finite or an older struct = 1). Read by the same steering step on both sides */
+    /* since 1.0 (size 128): with KILN_RULES_GLIDE_STEER, x the game's pitch rate while the stick raises the nose: any
+     * number, below 0 that stick lowers it (to the game's 80 degrees nose down at most). 0 says nothing (the game's rate),
+     * as does a non-finite number or an older struct; 0 with KILN_RULES_GLIDE_PULL_UP_SET is a stick that does not raise
+     * the nose. Read by the same steering step on both sides */
     float glide_pull_up;
     /* since 1.0 (size 136): with KILN_RULES_GLIDE_STEER (HOOK2_GLIDE_TURN), x the game's turn rate of the player's glider:
      * any number, below 0 it turns the other way. 0 says nothing (the game's rate), as does a non-finite number or an
@@ -258,6 +260,8 @@ enum {
     KILN_RULES_GLIDE_DIVE_ON_HELD = 0x1u,
     /* glide_turn counts although it is 0 (any other number counts without the bit; get answers with the bit) */
     KILN_RULES_GLIDE_TURN_SET = 0x2u,
+    /* the same for glide_pull_up */
+    KILN_RULES_GLIDE_PULL_UP_SET = 0x4u,
 };
 
 /* KilnRulesStatus.hooks bits: which hooks are installed on this build and side */

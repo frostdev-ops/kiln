@@ -145,8 +145,9 @@ public class GlideTurnDiveTests
     [Fact]
     public void MessageZeroCarriesThemLastAndAnOlderMessageHasNone()
     {
-        var shaped = Body(Combine(new PlayerRules { GlideSteer = new() { PullUpFactor = 2 } }).Native);
-        var both = Body(Combine(new PlayerRules { GlideSteer = new() { PullUpFactor = 2, TurnFactor = 3, DiveOnHeldForward = true } }).Native);
+        var boost = new GlideBoostRule { MinSpeed = 8 };
+        var shaped = Body(Combine(new PlayerRules { GlideBoost = boost, GlideSteer = new() }).Native);
+        var both = Body(Combine(new PlayerRules { GlideBoost = boost, GlideSteer = new() { TurnFactor = 3, DiveOnHeldForward = true } }).Native);
         Assert.Equal(shaped.Length + 8, both.Length);
         Assert.Equal(shaped, both[..shaped.Length]);  // the new fields are last
         for (var padding = 0; padding < 4; padding++)
@@ -155,7 +156,7 @@ public class GlideTurnDiveTests
             var part = RulesNet.PartOf(RulesNet.ReadRules(ref old));
             Assert.False(part.HasGlideTurn);
             Assert.False(part.HasGlideDive);
-            Assert.Equal(2f, part.GlidePullUp);
+            Assert.Equal(8f, part.GlideMinSpeed);
         }
     }
 
