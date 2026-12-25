@@ -252,6 +252,14 @@ class TimingSteps(SmallBuild):
         self.assertEqual("start", lines[1][0], "the others run side by side")
         self.assertEqual([("start", "a1"), ("end", "a1"), ("start", "a2"), ("end", "a2")], lines[8:])
 
+    def test_one_that_has_no_room_here_does_not_end_the_run_before_the_others(self):
+        self.write("run/ok.sh", "#!/bin/sh\n")
+        self.steps("".join(f'[step.{n}]\nrun = "run/ok.sh"\nwhy = "{n}"\nkind = "check"\nclass = "timing"\nest_s = {est}\nram_gb = {ram}\n'
+                           for n, est, ram in (("a1", 300, 4000), ("a2", 200, 0.25), ("a3", 100, 0.25))) + '[target.t]\nwhy = "t"\nsteps = ["a1", "a2", "a3"]\n')
+        self.commit()
+        out = self.pipe("run", "t", "--keep-going", want=3).stdout
+        self.assertEqual(["INFRA", "PASS", "PASS"], [e["verdict"] for e in events(self) if e["ev"] == "end"], out)
+
 
 class APartOfADependency(SmallBuild):
     def setUp(self):

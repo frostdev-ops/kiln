@@ -621,7 +621,8 @@ class Engine:
             if not changed:
                 # alone: also without the build beside the engine, which may be why the step was red or its machine had no room
                 if alone and not running and not self.halt and not (self.grows and self.grows.open):
-                    self._start(alone[0], running, alone=True)
+                    if self._start(alone[0], running, alone=True) and not self.alone:
+                        continue   # no room for it here, or the store had it: with nothing running the run would end before the next one
                 return
 
     def _look_at(self, t):
