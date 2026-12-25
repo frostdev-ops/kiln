@@ -52,7 +52,8 @@ python3 "$here/lib/release.py" sums "$dir" --check
 tag=v$name
 pre=(); [[ $version == *-* || -n $beta ]] && pre=(--prerelease)
 
-stage=${stage_only:-$dir.github}
+stage=$dir.github
+[[ -z ${stage_only:-} ]] || stage=$stage_only
 rm -rf "$stage" && mkdir -p "$stage"
 reserve_asset() {
   [[ ! -e $stage/$1 && ! -L $stage/$1 ]] || { echo "duplicate GitHub asset name: $1" >&2; return 1; }
