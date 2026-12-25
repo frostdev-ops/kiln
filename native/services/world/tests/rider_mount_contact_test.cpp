@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // The rider doesn't hold the mount back: the production hooks and taps over the real dispatcher, with a stand-in for the
 // game's movement step that chooses a second id, runs its sweep and reads the hit list the way the game does.
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
@@ -324,6 +325,18 @@ void soft_ground() {
     actor(0);
     check(low(1.30f, 1.1f), "the same in a jump");
     actor(kGrounded);
+
+    // Firm ground: the top is max(height, step + 0.25) for every shape, also a tiny one whose step is under 0.1 m.
+    for (void* ground : {static_cast<void*>(g_submerge), static_cast<void*>(nullptr)})
+        for (const float height : {0.1f, 0.25f, 0.34f, 0.6f, 1.0f, 2.0f})
+            for (const float up : {0.0f, 0.03f, 0.09f, 0.1f, 0.4f, 0.85f}) {
+                component = ground;
+                g_shape.height = height, g_shape.step = up;
+                const float limit = std::max(height, up + 0.25f) + 0.1f;
+                check(low(limit - 0.01f, 0) && !low(limit + 0.01f, 0), "firm ground is judged as before 0.2.0-dev.33.34");
+            }
+    component = g_submerge;
+    g_shape.height = 1.0f, g_shape.step = 0.85f;
 
     // Unreadable: the ground counts as firm, as before.
     for (const float bad : {-3.0f, NAN, INFINITY}) {

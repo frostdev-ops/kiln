@@ -85,7 +85,7 @@ float low_line(const void* arg5, const void* slots) {
     if (!std::isfinite(height) || !std::isfinite(step) || height <= 0 || step < 0) return none;
     // kiln-game-value: kept: 0.25, and 0.1 over the depth, are fixed in the movement shape's code (read on 27410843:
     // docs/re/rider-mount-contact.md), no member or build value holds them; the last 0.1 m is Kiln's own margin
-    step = std::max(step, depth_in_ground(slots) + 0.1f);
+    if (const float depth = depth_in_ground(slots); depth > 0) step = std::max(step, depth + 0.1f);  // 0: firm ground
     return std::max(height, step + 0.25f) + 0.1f;
 }
 
