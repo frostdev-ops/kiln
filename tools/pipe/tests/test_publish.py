@@ -1,0 +1,148 @@
+# SPDX-License-Identifier: MIT
+"""A whole release against a made-up outside world (tests/world.py): prepared, published, finished, taken back, published again."""
+import json
+import os
+import re
+import tempfile
+import time
+import unittest
+
+from tests.world import API, BANNER, GITHUB, KINDS, MOD, OLD, OLDER, V, World, put, read, run
+
+
+class AWholeRelease(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        tmp = tempfile.TemporaryDirectory(prefix="pipe-test-", ignore_cleanup_errors=True)
+        cls.addClassCleanup(tmp.cleanup)
+        cls.w = World(f"{tmp.name}/w")
+        cls.addClassCleanup(cls.w.close)
+
+    def test_from_plan_to_undo(self):
+        w = self.w
+        plan = w.pipe("plan", f"release:{V}", *w.inputs())
+        self.assertEqual(0, plan.code, plan.out)
+        self.assertIn("in order", plan.out)
+        self.assertIn("sign-off OPEN  the labs", plan.out)
+        # what will happen, in words, what is public from where on, and what nobody can take back
+        order = [plan.out.index(x) for x in ("the draft is the release, and its tag names the commit", "the channel manifests name this release on both hosts", "from here on it is public",
+                                             "the tags name this release's image".replace("the tags", "the server image's tags"), "what nobody can take back")]
+        self.assertEqual(sorted(order), order, plan.out)
+        self.assertIn("who may say go: a patch: the standing permission", plan.out)
+        self.assertRegex(w.pipe("status", V).out, "^NOT PREPARED")
+
+        # everything before "go": nobody sees any of it
+        w.prepare()
+        self.assertEqual({OLD}, set(w.manifests().values()))
+        self.assertFalse(os.path.exists(f"{w.web}/downloads/{V}"))
+        self.assertTrue(w.releases(f"v{V}")[0]["draft"])
+        self.assertEqual("", w.tag(f"v{V}"))
+        self.assertEqual(w.build, w.remote("kiln"), "main moved before go")
+        self.assertEqual(w.top, w.remote("kiln", f"release/{V}"))
+        self.assertEqual({}, w.nexus.uploads)
+        self.assertRegex(w.pipe("status", V).out, "^READY")
+
+        # the same again: the same receipt, nothing made twice
+        receipt = w.receipt
+        w.prepare()
+        self.assertEqual(receipt, w.receipt)
+        self.assertEqual(1, len(w.releases(f"v{V}")))
+        proof = w.pipe("prove", V, "--input", f"release={w.release}")
+        self.assertEqual(0, proof.code, proof.out)
+        self.assertIn("PROVED", proof.out)
+
+        out = w.go().out
+        self.assertIn("FINISHED", out)
+        self.is_out(once=True)
+        self.assertRegex(w.pipe("status", V).out, "^FINISHED")
+
+        # go again: every step looks, none acts
+        before = self.outside()
+        w.go()
+        self.assertEqual(before, self.outside())
+
+        began = time.monotonic()
+        undo = w.pipe("undo", V)
+        took = time.monotonic() - began
+        self.assertEqual(0, undo.code, undo.out)
+        back = float(re.search(r"no launcher is offered .* any more, ([\d.]+) s", undo.out)[1])
+        print(f"undo: the manifests back after {back} s, all of it after {took:.1f} s")
+        self.assertLess(back, 10)
+        self.assertEqual({OLD}, set(w.manifests().values()))
+        self.assertTrue(w.releases(f"v{V}")[0]["draft"])
+        self.assertEqual({w.old_image}, {w.image("dev"), w.image("latest")})
+        self.assertEqual(f"releases/{w.site0}", os.readlink(f"{w.base}/live/current"))
+        self.assertEqual(f"downloads/{OLD}/sdk/api", os.readlink(f"{w.web}/api"))
+        self.assertNotIn(V, read(f"{w.web}/status/feed.json"))
+        self.assertRegex(w.pipe("status", V).out, "^TAKEN BACK")
+
+        # and out again with the same receipt: still one upload of everything
+        w.go()
+        self.is_out(once=True)
+
+    def outside(self):
+        """What the world looks like: a step that acted a second time would show."""
+        w = self.w
+        return (len(w.nexus.uploads), len(w.nexus.versions), len(w.nexus.files), len(w.nexus.changelogs), read(f"{w.base}/log/push"), read(f"{w.web}/status/feed.json"),
+                [json.loads(x)[1] for x in read(f"{w.base}/log/gh").splitlines() if json.loads(x)[0] == "release" and json.loads(x)[1] != "download"])
+
+    def is_out(self, once):
+        w = self.w
+        self.assertEqual({V}, set(w.manifests().values()))
+        for ch in ("dev", "beta"):
+            self.assertEqual(read(f"{w.release}/updates/frostdev.io/{ch}/latest.json"), read(f"{w.web}/updates/{ch}/latest.json"))
+        self.assertFalse(os.path.exists(f"{w.web}/updates/stable"), "a channel moved that the release does not name")
+        # the download folder: all of the release but nexus/ and updates/, and the receipt
+        d = f"{w.web}/downloads/{V}"
+        run("sha256sum", "--quiet", "-c", "SHA256SUMS", cwd=d)
+        self.assertFalse(os.path.exists(f"{d}/nexus") or os.path.exists(f"{d}/updates"))
+        self.assertEqual(w.receipt, run("sha256sum", f"{d}/receipt.json")[:12])
+        self.assertEqual([], [n for n in os.listdir(f"{w.web}/downloads") if n.startswith(".")])
+        self.assertEqual([OLDER], os.listdir(f"{w.base}/archive"))
+        # GitHub: one release, one tag on the commit that was built, every asset whole
+        [r] = w.releases(f"v{V}")
+        self.assertFalse(r["draft"])
+        self.assertTrue(r["prerelease"])
+        self.assertEqual(w.build, w.tag(f"v{V}"))
+        self.assertIn(f"kiln-receipt-{V}.json", [a["name"] for a in r["assets"]])
+        self.assertEqual({"uploaded"}, {a["state"] for a in r["assets"]})
+        self.assertEqual([f"v{V}"], [t for t in json.loads(read(f"{w.base}/github/state.json"))["tags_made"] if t == f"v{V}"])
+        # git: main has the release and one closing commit, the public site one commit with listed files only
+        self.assertIn(f"Kiln roadmap: {V} released", run("git", "-C", f"{w.base}/remote/kiln.git", "log", "-1", "--format=%s", "main"))
+        self.assertEqual(w.top, w.remote("kiln", "main^"))
+        road = json.loads(run("git", "-C", f"{w.base}/remote/kiln.git", "show", "main:tools/release/roadmap/roadmap.json"))
+        self.assertEqual(V, road["released"][0]["version"])
+        public = run("git", "-C", f"{w.base}/remote/public.git", "ls-tree", "-r", "--name-only", "main").split()
+        self.assertIn(f"content/notes/{V}.md", public)
+        self.assertIn("README.md", public)
+        self.assertNotIn("plans/secret-plan.md", public)
+        self.assertEqual("2", run("git", "-C", f"{w.base}/remote/public.git", "rev-list", "--count", "main"))
+        self.assertEqual(w.remote("site"), os.readlink(f"{w.base}/live/current").split("/")[1])
+        # feed, links, MCP, image
+        latest = json.loads(read(f"{w.web}/status/feed.json"))["latest"]
+        self.assertEqual({V}, {latest[c]["version"] for c in ("dev", "beta")})
+        self.assertEqual("Fewer surprises", latest["dev"]["headline"])
+        self.assertEqual(f"downloads/{V}/sdk/api", os.readlink(f"{w.web}/api"))
+        self.assertEqual(f"kiln-mcp-data-{V}.zip", os.readlink(f"{w.web}/mcp/current.zip"))
+        self.assertEqual(V, read(f"{w.web}/mcp/program").strip())
+        self.assertEqual(1, len({w.image(t) for t in (V, "dev", "beta", "latest")}))
+        self.assertNotEqual(w.old_image, w.image("dev"))
+        # Nexus: one version of every file, one changelog, the page's text
+        self.assertEqual({}, {k: n for k, n in self.versions().items() if n != 1})
+        self.assertEqual([V], [c["version"] for c in w.nexus.changelogs])
+        self.assertIn(f"Kiln {V} is out", w.nexus.description)
+        self.assertIn(BANNER, w.nexus.description)
+        self.assertIn(f"Mod API [b]{API}[/b] (use the 4.2 SDK)", w.nexus.description)
+        self.assertIn("It said so in 4.1 too.", w.nexus.description)
+        self.assertEqual([], w.nexus.errors)
+        self.assertEqual(1, len(os.listdir(f"{w.base}/kept-symbols")))
+
+    def versions(self):
+        """How many versions of this release each Nexus file got."""
+        had = {"launcher-linux": 5, "launcher-windows": 5, "sdk": 5}
+        now = {f["name"]: f["versions"] for f in self.w.nexus.files}
+        return {k: now.get(KINDS[k][1], 0) - had.get(k, 0) for k in KINDS}
+
+
+if __name__ == "__main__":
+    unittest.main()
