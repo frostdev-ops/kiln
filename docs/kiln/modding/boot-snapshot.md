@@ -147,33 +147,46 @@ Since 0.2.0-dev.33.34. When there is no snapshot of the running game build (a re
 `kiln boot-snapshot`; a start from Steam before the launcher made one; a tool that failed), or the one there does not
 match its checksums, kiln.boot reads what a mod asks for straight from the game's files: the executable's type
 reflection and the game's archive (the `.kfc.bak` pair where a loader patched the files). Nothing is written, nothing is
-prepared at start, and nothing is read until a mod asks. A player's game does the same as a server. **Not yet seen in a
-real game**: the reader's answers were compared with the snapshot's, outside the game.
+prepared at start, and nothing is read until a mod asks; the start waits for the reads, as it waits for all of `OnBoot`.
+A player's game does the same as a server. **Not yet seen in a real game**: the reader's answers were compared with the
+snapshot's, outside the game.
 
-- **The answers are the snapshot's**: the same names, values, enum and flag names and lists. Compared on one dedicated
-  server build: every item, template, skill node and material, every name list and 25 resources of each resource type,
-  18,651 answers, no difference.
+- **The answers are the snapshot's**: the same names, values, enum and flag names and lists, in the same order. Compared
+  with what Kiln's own snapshot reader answers, on one build of the dedicated server (every item, template, skill node and
+  material, every name list and 25 resources of each resource type: 18,651 answers) and on one of the game (a sample over
+  all 146 resource types: 4,843 answers): no difference.
 - **kiln.log** says once what was read, at the first query ("boot: reading the game's data from its own files: the
   installed files (opened in 100 ms)"), and once at the end of `OnBoot` how many reads were answered and how long they
-  took. When the files cannot be read it says why once, every read answers unavailable, and a mod does what it does
-  then.
+  took. Reads that go on for ten seconds are said while they last ("OnBoot's reads of the game's data took 10 s so far").
+  When the files cannot be read it says why once, every read answers unavailable, and a mod does what it does then. Single
+  reads that answer unavailable have a line each, 20 at most for one mod; the rest are counted.
+- **Files that do not belong together are refused**, not guessed at: an archive in which a resource type has another
+  layout than in the executable (a server that is half updated), a resource file shorter than its index says (a copy or an
+  update that is not finished), and files another program changes while they are read. An archive of another build whose
+  layouts are all the executable's is read: the answers are that archive's values.
+- **A `.kfc.bak` counts** when it is of the installed build and is the original of the installed files. One that was made
+  from the installed files with changes in it (another loader's backup, taken too late) is left alone, and the installed
+  files are read.
 - **It needs kiln-eml.dll**, one of Kiln's plugins: with `"plugins"` off in kiln.json, or the file missing, there is
   nothing to read the files with.
 - **One difference**: a `names:` list also holds a record that cannot be decoded (the snapshot leaves such a record out
   and lists it under `skipped`). The compared build had none.
 
-What it costs, measured on the server build above (reader built for Linux, held to 2 processor cores, the files already
-in the system's file cache):
+What it costs, measured on the server build above (reader built for Linux, on a busy shared machine, held to 2 processor
+cores; time in the reader, a mod's own work not counted):
 
 | | time | process memory at its highest | read from the archive |
 |---|---|---|---|
-| opening | 0.1 s | 59 MiB | |
-| one read of each kind, a list and a resource (6 reads) | 0.2 s | 113 MiB | 14 MiB |
-| all 18,651 reads of the comparison | 26 s | 212 MiB | 76 MiB |
+| opening | 0.15 s | 59 MiB | |
+| one read of each kind, a list and a resource (6 reads) | 0.3 s | 114 MiB | 14 MiB |
+| one mod that reads until its 16 MiB are used up (1,188 reads of all kinds) | 0.7 s | 136 MiB | 23 MiB |
+| all 18,651 reads of the comparison, more than one mod may read | 5.4 s | 208 MiB | 76 MiB |
 
-From a slow disk add the time to read the executable and the archive's index (about 27 MB) and the archive column. The
-memory is let go when `OnBoot` is over. The first `names:templates/<component>` of a component reads every template
-(about 25 ms); `names:resources/<type>` reads that type's resources (under 0.1 s).
+On the game's larger archive the sample of 4,843 reads took 268 MiB at its highest. The reader holds at most 160 MiB of
+the game's data, however much is asked for. From a slow disk add the time to read the executable and the archive's index
+(about 27 MB on the server, 45 MB in the game) and the archive column. The memory is let go when `OnBoot` is over. The
+first `names:templates/<component>` reads every template (about 25 ms) and keeps the lists of all components;
+`names:resources/<type>` reads that type's resources (about 0.1 s for the large ones).
 
 ## When there is no game data
 

@@ -120,14 +120,18 @@ snapshot made without them is made again at the next start through the launcher.
 kiln-eml reads the files and kiln.boot asks it through a C table (`native/core/src/services/boot_files_eml.h`, export
 `kiln_eml_boot_files_service`; `gpl/kiln-eml/kiln-eml/src/boot_files.rs`). It reads only: no startup pass, no grant, no
 lock and no write, and it does not matter whether kiln-eml stands aside for another loader. The files are the producer's
-(the `.kfc.bak` pair where one of the same game build is there), the types come from the executable, and a record is
+(the `.kfc.bak` pair where one of the same game build is there), with one exception: a `.kfc.bak` made from the installed
+files with changes in it (kiln-eml's own backup rule) is not read, the installed pair is. An archive with another layout
+of a type than the executable has, a resource file shorter than its index says and files that change while they are read
+are refused. The types come from the executable, and a record is
 decoded when it is asked for, with the producer's rules: the same names, the first of two records with one name, enum and
 flag names, configuration names, the same limits and the same resource types without values. The queries and results are
 those of [What kiln.boot answers](#what-kilnboot-answers). The first query opens the files; a failure to open them is not
 tried again in that start, and every query then answers unavailable. The table is closed, and its memory let go, when the
 boot generation ends. `tools/bootsnap/tests/boot_files_answers.py` writes what the producer's snapshot answers, which
 the reader's tests compare with: on a synthetic game in the repository, and on a real one with
-`cargo test -p kiln-eml --lib real_game -- --ignored`.
+`cargo test -p kiln-eml --lib real_game -- --ignored`. `tools/bootsnap/tests/boot_reader_answers.cpp` asks Kiln's own
+snapshot reader the same questions, so a comparison on a real game needs no second copy of its rules.
 
 ## In a ShroudForge kiln-mode start
 When ShroudForge mods run on Kiln's own interpreter ([shroudforge-kiln-mode.md](../shroudforge-kiln-mode.md)), `OnBoot`
