@@ -206,8 +206,42 @@ public sealed unsafe class GameInputTests : IDisposable
         var s = FakeGameInputTable.Sample(0, 0, 0);
         FakeGameInputTable.Decision(0, 1);  // logged, nothing unwinds
         for (var i = 0; i < 4; i++) Assert.False(FakeGameInputTable.Ask(0, &s));
-        Assert.Single(FakeGameInputTable.Unsubscribed);  // the fifth fault removed it
+        Assert.Empty(FakeGameInputTable.Unsubscribed);
+        Assert.False(FakeGameInputTable.Ask(0, &s));
+        Assert.Single(FakeGameInputTable.Unsubscribed);  // When's fifth in a row removed it
         handle.Dispose();
+        Assert.Single(FakeGameInputTable.Unsubscribed);
+    }
+
+    [Fact]
+    public void Tap_or_hold_counts_the_throws_of_Decided_on_their_own()
+    {
+        var fail = true;
+        using var handle = GameInput.TapOrHold(new()
+        {
+            Source = [GameAction.Interact],
+            When = () => true,
+            Decided = _ =>
+            {
+                if (fail) throw new InvalidOperationException("boom");
+            },
+        });
+        static void Decide(int times)
+        {
+            var s = FakeGameInputTable.Sample(0, 0, 0);
+            for (var i = 0; i < times; i++)
+            {
+                Assert.True(FakeGameInputTable.Ask(0, &s));  // When answers in between, as in the game
+                FakeGameInputTable.Decision(0, 1);
+            }
+        }
+        Decide(4);
+        fail = false;
+        Decide(1);  // one that went well starts the count over
+        fail = true;
+        Decide(4);
+        Assert.Empty(FakeGameInputTable.Unsubscribed);
+        Decide(1);
         Assert.Single(FakeGameInputTable.Unsubscribed);
     }
 
