@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MIT
 """The page on Nexus Mods, one step at a time, with nexus.py's own functions. A version that is up there cannot be taken back, so
 before each POST the file's number of versions is written down: a step that was killed looks at the page and knows whether it landed.
+It is written where nexus.py writes it (state["sent"][VERSION] in the state file), so a release that broke off may go on with either of the two.
 
   publish_nexus.py CONFIG.json ready          save the page's text, make the new one, the changelog and the archives (reads only)
   publish_nexus.py CONFIG.json file KIND      one new version of that file
@@ -158,7 +159,7 @@ class Page:
                 raise Missing("the changelog is not made yet")
             self.write("changelog.md", changelog)
         for kind in c["files"]:
-            if self.record(kind).get("version") or self.archive(kind):
+            if self.record(kind).get("done") or self.by_hand(kind) or self.archive(kind):
                 continue
             if self.look:
                 raise Missing(f"the archive of {kind} is not made yet")
@@ -184,20 +185,30 @@ class Page:
     # ------------------------------------------------------------ after "go"
 
     def record(self, name):
-        return json.loads(self.text(f"{name}.json") or "{}")
+        return nexus.load_state(self.c["state"]).get("sent", {}).get(self.c["version"], {}).get(name, {})
+
+    def by_hand(self, kind):
+        """nexus.py finished this version, this file with it."""
+        return kind in (nexus.load_state(self.c["state"]).get("releases", {}).get(self.c["version"], {}).get("files") or {})
+
+    def send(self, name, before, path, body):
+        state = nexus.load_state(self.c["state"])
+        sent = state.setdefault("sent", {}).setdefault(self.c["version"], {})
+        return nexus.send(self.api, path, body, sent, name, before, lambda: nexus.save_state(self.c["state"], state))
 
     def landed(self, name, count):
         """After a POST whose answer nobody saw: did it land? count() is what the page says now."""
         rec = self.record(name)
-        if "before" not in rec:
-            return False
+        if not rec or rec.get("done"):
+            return bool(rec)
         while True:
             now = count()
             if now == rec["before"] + 1:
                 return True
             if now != rec["before"]:
                 raise Unsure(f"the page had {rec['before']} of {name} before this release's POST and has {now} now, so somebody else added one too: look at "
-                             f"{self.c['page']}. If this release's is there, write {{\"version\": \"by hand\"}} into {self.path(name)}.json, else remove that file")
+                             f"{self.c['page']}. If this release's is there, write \"done\": true into sent / {self.c['version']} / {name} in {self.c['state']}, else "
+                             "take that entry out")
             if not self.wait(rec):
                 return False
 
@@ -225,14 +236,13 @@ class Page:
         c = self.c
         category, name, about = nexus.KINDS[kind]
         done = self.record(kind)
-        if done.get("version"):
-            while (self.files().get(name) or {}).get("versions_count", 0) < done.get("after", 1):
-                if "at" in done and self.wait(done):
+        if done.get("done"):
+            while (self.files().get(name) or {}).get("versions_count", 0) < (done.get("before") or 0) + 1:
+                if self.wait(done):
                     continue
-                raise nexus.Fail(f"{kind} was uploaded (version {done['version']}), but the page does not list it: look at {c['page']}")
-            return f"{name}: version {done['version']} is there"
-        state = nexus.load_state(c["state"])
-        if kind in (state.get("releases", {}).get(c["version"], {}).get("files") or {}):
+                raise nexus.Fail(f"{kind} was uploaded, but the page does not list it: look at {c['page']}")
+            return f"{name}: this release's version is there"
+        if self.by_hand(kind):
             return f"{name}: nexus.py uploaded {c['version']} already"
 
         def count():
@@ -241,7 +251,10 @@ class Page:
         if self.landed(kind, count):
             if self.look:
                 raise Missing(f"{kind}: it is there, but not written down")
-            return self.uploaded(kind, name, "unknown: the answer was lost", self.record(kind)["before"] + 1)
+            state = nexus.load_state(c["state"])
+            state["sent"][c["version"]][kind]["done"] = True
+            nexus.save_state(c["state"], state)
+            return self.uploaded(kind, name, "that lost its answer")
         if self.look:
             raise Missing(f"{kind} has no version of this release")
         z = self.archive(kind)
@@ -252,17 +265,15 @@ class Page:
                 "file_category": category, "allow_mod_manager_download": False, "primary_mod_manager_download": False,
                 "update_mod_version": category == "main"}
         before = (have or {}).get("versions_count", 0)
-        self.write(f"{kind}.json", json.dumps({"before": before, "at": time.time()}))
         if have:
-            r = self.api.call("POST", f"/mod-files/{have['id']}/versions", {**body, "archive_existing_file": True} if kind in nexus.LAUNCHER_KINDS else body)
-            version = r["data"]["version"]["id"]
+            version = self.send(kind, before, f"/mod-files/{have['id']}/versions",
+                                {**body, "archive_existing_file": True} if kind in nexus.LAUNCHER_KINDS else body)["data"]["version"]["id"]
         else:
-            version = self.api.call("POST", "/mod-files", {**body, "mod_id": c["mod"]})["data"]["id"]
-        return self.uploaded(kind, name, version, before + 1)
+            version = self.send(kind, before, "/mod-files", {**body, "mod_id": c["mod"]})["data"]["id"]
+        return self.uploaded(kind, name, version)
 
-    def uploaded(self, kind, name, version, after):
-        shutil.rmtree(self.path(f"files/{kind}"), ignore_errors=True)  # first of all: without it nothing can go up a second time
-        self.write(f"{kind}.json", json.dumps({"version": str(version), "after": after, "at": time.time()}))
+    def uploaded(self, kind, name, version):
+        shutil.rmtree(self.path(f"files/{kind}"), ignore_errors=True)   # without it nothing can go up a second time
         return f"{name}: version {version} added"
 
     def page(self):
@@ -276,8 +287,7 @@ class Page:
         if not posted and not self.landed("changelog", lambda: len(self.changelogs())):
             if self.look:
                 raise Missing("the page has no changelog of this release")
-            self.write("changelog.json", json.dumps({"before": 0, "at": time.time()}))
-            self.api.call("POST", f"/mods/{c['mod']}/changelogs", {"version": c["version"], "changelog": changelog})
+            self.send("changelog", 0, f"/mods/{c['mod']}/changelogs", {"version": c["version"], "changelog": changelog})
         live = plain(self.mod().get("description"))
         if live != new.strip():
             if live != (self.text("page-before.bbcode") or "").strip():
@@ -285,7 +295,7 @@ class Page:
             if self.look:
                 raise Missing("the page still has the old text")
             self.api.call("PATCH", f"/mods/{c['mod']}", {"description": new.strip()})
-        if not self.look:  # nexus.py's own memory, so that the old way knows this release too
+        if not self.look:  # nexus.py refuses this version from here on; what was sent stays written down, for a second look at the files
             state = nexus.load_state(c["state"])
             ids = {k: f["id"] for k, (_, name, _) in nexus.KINDS.items() for f in [self.files().get(name)] if f and k in c["files"]}
             state.setdefault("files", {}).update(ids)

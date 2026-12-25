@@ -288,6 +288,7 @@ class RelayTest(unittest.TestCase):
                 ("a link to another file lies here", "link", False, once, "signed", ""),
                 ("another file lies here", "other", False, once, "signed", ""),
                 ("the file there changes after it was asked for", None, False, f"{late} || echo refused", "refused", "not the file any more that was asked for"),
+                ("nobody says which bytes are meant", None, False, f"sha256sum() {{ :; }}; {ask} || echo refused", "refused", "asked for without its sha256"),
                 ("it changes there, and is here as it was asked for", "file", False, f"{late} && echo signed", "signed", ""),
                 ("a second one under the same name", "file", False,
                  f'{ask} && echo signed; cp {self.d}/other "{there}"; {ask} || echo refused', "signed refused", "in this run already")):
