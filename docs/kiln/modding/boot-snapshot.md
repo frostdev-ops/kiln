@@ -34,6 +34,19 @@ start writes its profile file (`kiln_manage::boot_snapshot::boot_mods_once`: the
 Kiln drop-ins when that profile loads them). Launching through Steam does not run the producer: it uses a snapshot
 already made, else the game's own files.
 
+### By hand, for a server you can only upload to
+
+A server with 0.2.0-dev.33.34 or newer needs none of this. For an older one, or to spare it the reading at each start:
+
+1. On your PC, have the dedicated server installed in the **same game build** as the rented one (Steam: Enshrouded Dedicated
+   Server). It needs no Kiln.
+2. Have `kiln` (a release's `sdk/` folder) and a Python for it. On Windows the easiest is python.org's embeddable 3.14 zip,
+   unzipped into a folder `python\` beside `kiln.exe`; or set `KILN_PYTHON` to a `python.exe`. Without either it takes the
+   `python` on `PATH`, which can be the Microsoft Store's.
+3. `kiln boot-snapshot --game "<your PC's server folder>"`. The last line names the folder it made: 11 files, about 300 MB.
+4. Upload that folder, with its name, into the host's `kiln/data/boot-gamedata/`, `index.json` last.
+5. Start the server: `kiln.log` says `boot: game-data snapshot <key> found`. After a game update the steps are due again.
+
 ## What it costs
 
 **Only a game or server with an OnBoot mod pays it**: the launcher and the deploy step make the snapshot only when an
