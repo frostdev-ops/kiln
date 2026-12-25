@@ -785,6 +785,9 @@ struct Gate::Impl {
         uint32_t flags = 0;
         uint64_t ticket = 0;
         bool armed = false, orphan = false, parked = false;
+        // checked at the turn: a STEP hold, and an INLINE one of a field whose own cadence is STEP (the step keeps it, the
+        // turn does too: the reads between two steps, and a binder that could not take it into the step)
+        bool at_turn = false;
         uint64_t deadline = 0;
         Value before{};
         bool has_before = false;
@@ -881,7 +884,7 @@ struct Gate::Impl {
         uint64_t lag(uint64_t step) const { return lag_step && step > lag_step ? step - lag_step : 0; }
         bool has_step_hold() const {
             return std::any_of(holds.begin(), holds.end(), [](const HoldRec* h) {
-                return h->armed && !h->parked && h->cadence == KILN_GATE_CADENCE_STEP;
+                return h->armed && !h->parked && h->at_turn;
             });
         }
     };
@@ -1091,8 +1094,9 @@ struct Gate::Impl {
         std::string out;
         if (!in_place_count.load(std::memory_order_acquire)) return out;
         std::lock_guard l(ipmu);
+        std::set<std::string_view> named;  // a mod with several declarations over this key is named once
         for (const InPlace& d : in_place) {
-            if (d.mod == mod || !d.of(field, key) || out.find(d.label) != std::string::npos) continue;
+            if (d.mod == mod || !d.of(field, key) || !named.insert(d.mod).second) continue;
             out += (out.empty() ? "" : ", ") + d.label;
         }
         return out;
@@ -1120,6 +1124,7 @@ struct Gate::Impl {
             covers = covered_by(field);
         }
         const OwnerSnap o = snap(owner);
+        bool again = false;
         {
             std::lock_guard l(ipmu);
             size_t mine = 0;
@@ -1128,13 +1133,22 @@ struct Gate::Impl {
                 ++mine;
                 if (d.field == field && d.key.kind == key.kind && d.key.a == key.a && d.key.b == key.b) {
                     d.owner = owner, d.gen = o.gen, d.label = o.label;  // the mod again (a hot reload)
-                    return KILN_OK;
+                    again = true;
+                    break;
                 }
             }
-            if (mine >= KILN_GATE_IN_PLACE_MAX) return KILN_ERR_BUFFER_TOO_SMALL;
-            in_place.push_back(InPlace{owner, o.gen, o.mod, o.label, field, covers, key});
-            in_place_count.store(static_cast<uint32_t>(in_place.size()), std::memory_order_release);
+            if (!again) {
+                if (mine >= KILN_GATE_IN_PLACE_MAX) return KILN_ERR_BUFFER_TOO_SMALL;
+                in_place.push_back(InPlace{owner, o.gen, o.mod, o.label, field, covers, key});
+                in_place_count.store(static_cast<uint32_t>(in_place.size()), std::memory_order_release);
+            }
         }
+        // revoked on another thread since the first look: its cleanup may have run before this declaration was there
+        if (const KilnResult rc = owner_ok(owner)) {
+            end_in_place(owner);
+            return rc;
+        }
+        if (again) return KILN_OK;
         // whoever holds it already hears of it too (the log; its report and result do)
         std::set<std::string> holders;
         for (World& W : worlds) {
@@ -2867,7 +2881,7 @@ struct Gate::Impl {
                 dst->checked_step = 0;
                 dst->recompose = true;
                 bool step = false;
-                for (HoldRec* h : dst->holds) step |= h->armed && !h->parked && h->cadence == KILN_GATE_CADENCE_STEP;
+                for (HoldRec* h : dst->holds) step |= h->armed && !h->parked && h->at_turn;
                 if (step && b.ok && b.hold_point == KILN_GATE_POINT_PRE && !dst->in_rr) {
                     dst->in_rr = true;
                     W.rr.push_back(nk);
@@ -3322,6 +3336,9 @@ struct Gate::Impl {
 
     // ---- holds over a value ----
     static bool in_step_only(const Bind& b) { return (b.flags & KILN_GATE_F_IN_STEP) && b.cadence == KILN_GATE_CADENCE_INLINE; }
+    static bool at_turn(const Bind& b, uint32_t cadence) {
+        return cadence == KILN_GATE_CADENCE_STEP || (cadence == KILN_GATE_CADENCE_INLINE && b.cadence == KILN_GATE_CADENCE_STEP);
+    }
     static bool lt(const Value& a, const Value& b) {
         return int_like(a.type) && int_like(b.type) ? a.i < b.i : as_d(a) < as_d(b);
     }
@@ -3556,14 +3573,17 @@ struct Gate::Impl {
         // held inside the game's step only: the game makes the value anew every step, so nothing is read or written at the turn;
         // the binder applies the composed holds in the step
         if (in_step_only(b)) {
+            const std::string why = holds_changed ? sync_inline(W, c, b, key) : std::string();
             for (HoldRec* h : c.holds)
-                if (h->ticket) finish(W.kind, std::exchange(h->ticket, 0), KILN_GATE_APPLIED, nullptr, nullptr, "", 0);
-            if (holds_changed) {
-                sync_inline(W, c, b, key);
-                W.serial.fetch_add(1, std::memory_order_relaxed);
-            }
+                if (h->ticket)
+                    finish(W.kind, std::exchange(h->ticket, 0), why.empty() ? KILN_GATE_APPLIED : KILN_GATE_REFUSED, nullptr, nullptr, why, 0);
+            if (holds_changed) W.serial.fetch_add(1, std::memory_order_relaxed);
             return writes.empty();
         }
+        // a value that cannot be read or written now does not keep the step from its holds: the binder has them for later
+        const auto sync_step = [&] {
+            if (holds_changed && (b.flags & KILN_GATE_F_IN_STEP)) sync_inline(W, c, b, key);
+        };
         Value current{};
         if (const KilnResult rrc = bread(b, key, &current); rrc != KILN_OK) {
             // the read before the write failed (a live key without this value, e.g. a creature without Mana): refused with the
@@ -3577,6 +3597,7 @@ struct Gate::Impl {
             }
             for (HoldRec* h : c.holds) if (h->ticket) finish(W.kind, std::exchange(h->ticket, 0), KILN_GATE_REFUSED, nullptr, nullptr, why);
             if (txn_reason) *txn_reason = why;
+            sync_step();
             return writes.empty();
         }
         if (c.has_left && !same(current, c.left) && !c.holds.empty()) game_change(W, c, current, "game");
@@ -3679,6 +3700,7 @@ struct Gate::Impl {
                 for (W1& x : ws) if (x.ok) finish(W.kind, x.e->ticket, KILN_GATE_REFUSED, &current, &current, why, 0);
                 for (HoldRec* h : c.holds) if (h->ticket) finish(W.kind, std::exchange(h->ticket, 0), KILN_GATE_REFUSED, &current, &current, why, 0);
                 if (txn_reason) *txn_reason = why;
+                sync_step();
                 return false;
             }
             if (txn_reason && br.outcome != KILN_GATE_APPLIED && br.outcome != KILN_GATE_CLAMPED) {
@@ -3795,18 +3817,18 @@ struct Gate::Impl {
                 finish(W.kind, x.e->ticket, KILN_GATE_APPLIED, &receipt_before, &out, "", multi);
             }
         }
+        const std::string not_in_step = holds_changed ? sync_inline(W, c, b, key) : std::string();
         for (HoldRec* h : c.holds)
             if (h->ticket) {
+                // asked for the step too, and the binder could not take it there: applied at the turn, and the result says so
+                const std::string turn_only = h->cadence == KILN_GATE_CADENCE_INLINE && h->at_turn ? not_in_step : std::string();
                 if (pending) pend(W, std::exchange(h->ticket, 0), current, hv, KILN_GATE_RESULT_HOLD, bind_ticket);
                 else if (bclamped) finish(W.kind, std::exchange(h->ticket, 0), KILN_GATE_CLAMPED, &receipt_before, &out, br.reason[0] ? br.reason : "gate:range: the game kept another value", 0);
-                else finish(W.kind, std::exchange(h->ticket, 0), KILN_GATE_APPLIED, &receipt_before, &out, "", 0);
+                else finish(W.kind, std::exchange(h->ticket, 0), KILN_GATE_APPLIED, &receipt_before, &out, turn_only, 0);
             }
         if (effect) effect_ready(W, c, effect_write, br, effect);
         if (!owned && pending && bind_ticket) pending_ready(W, bind_ticket);
-        if (holds_changed) {
-            sync_inline(W, c, b, key);
-            W.serial.fetch_add(1, std::memory_order_relaxed);
-        }
+        if (holds_changed) W.serial.fetch_add(1, std::memory_order_relaxed);
         return true;
     }
 
@@ -3997,6 +4019,7 @@ struct Gate::Impl {
         h.hi = e.hi.type ? e.hi : e.value;
         if (h.kind == KILN_GATE_PIN) h.hi = h.lo;
         h.cadence = e.cadence ? e.cadence : b.cadence;
+        h.at_turn = at_turn(b, h.cadence);
         h.removal = e.removal, h.flags = e.flags, h.ticket = e.ticket, h.armed = true, h.armed_step = W.step;
         Value cur{};
         if (bread(b, e.key, &cur) == KILN_OK) h.before = cur, h.has_before = true;
@@ -4023,11 +4046,11 @@ struct Gate::Impl {
             ++r.writes;
             ring_push(c, W.step, kRowHold, o.label, cur, h.lo);
         }
-        if ((h.cadence == KILN_GATE_CADENCE_STEP && b.hold_point == KILN_GATE_POINT_PRE) && !c.in_rr) {
+        if (h.at_turn && b.hold_point == KILN_GATE_POINT_PRE && !c.in_rr) {
             c.in_rr = true;
             W.rr.push_back(c.key);
         }
-        if (h.cadence == KILN_GATE_CADENCE_STEP && b.hold_point == KILN_GATE_POINT_AFTER_PROGRAMS) {
+        if (h.at_turn && b.hold_point == KILN_GATE_POINT_AFTER_PROGRAMS) {
             W.after_programs[b.kind_index].insert(c.key);
         }
         if (replaced) {
@@ -4278,8 +4301,9 @@ struct Gate::Impl {
         sync_inline(W, c, b, c.gkey);
     }
 
-    // inline cadence: the binder enforces the composed interval of the cell's inline holds
-    void sync_inline(World& W, Cell& c, const Bind& b, const KilnGateKey& key) {
+    // inline cadence: the binder enforces the composed interval of the cell's inline holds. The binder's reason when it could
+    // not take them ("": it did, or there are none): it keeps nothing of them then, and the next change of the holds asks anew
+    std::string sync_inline(World& W, Cell& c, const Bind& b, const KilnGateKey& key) {
         std::vector<HoldRec*> hs = active_holds(c, true);
         // an in-step field: once one hold asks for the step, the step gets every hold of the field composed, as the turn does
         // (two mods, one of them without INLINE, still see one value)
@@ -4292,7 +4316,7 @@ struct Gate::Impl {
                 bwrite(W, b, key, bw, &r, Value{});
                 c.inline_armed = false;
             }
-            return;
+            return {};
         }
         // the clamps compose into one interval [L, H] (monotone clamps): apply the chain to the bounds
         const uint32_t t = cv_of(b.type);
@@ -4301,7 +4325,7 @@ struct Gate::Impl {
         if (t == KILN_CV_GUID) L = H = hs.back()->lo;
         else
             for (HoldRec* h : hs) L = clamp1(L, *h), H = clamp1(H, *h);
-        if (c.inline_armed && same(L, c.inline_lo) && same(H, c.inline_hi)) return;
+        if (c.inline_armed && same(L, c.inline_lo) && same(H, c.inline_hi)) return {};
         KilnGateBindWrite bw{};
         bw.bind = KILN_GATE_BIND_ARM;
         bw.value = L, bw.hi = H;
@@ -4311,6 +4335,8 @@ struct Gate::Impl {
         bwrite(W, b, key, bw, &r, Value{});
         c.inline_armed = r.outcome != KILN_GATE_REFUSED;
         c.inline_lo = L, c.inline_hi = H;
+        if (c.inline_armed) return {};
+        return r.reason[0] ? r.reason : "gate:no_key: the binder refused the hold";
     }
 
     static void track_lag(World& W, Cell& c, uint64_t step) {
@@ -4515,7 +4541,7 @@ struct Gate::Impl {
                 auto c = W.cells.find(ck);
                 bool keep = false;
                 if (c != W.cells.end())
-                    for (HoldRec* h : c->second.holds) keep |= h->armed && !h->parked && h->cadence == KILN_GATE_CADENCE_STEP;
+                    for (HoldRec* h : c->second.holds) keep |= h->armed && !h->parked && h->at_turn;
                 if (!keep) { gone.push_back(ck); continue; }
                 const Bind b = bind_of(ck.field);
                 if (b.ok && !b.failed && cfg.holds) check_cell(W, c->second, b, step);
@@ -5770,6 +5796,7 @@ struct Gate::Impl {
         h.seq = e.seq, h.field = c.key.field, h.key = c.gkey, h.kind = r.hold_kind, h.lo = r.lo;
         h.hi = r.hold_kind == KILN_GATE_PIN ? r.lo : r.hi;
         h.cadence = r.cadence ? r.cadence : b.cadence, h.removal = r.removal, h.flags = r.flags, h.armed = true;
+        h.at_turn = at_turn(b, h.cadence);
         h.before = r.base, h.has_before = true, h.armed_step = W.step;
         if (!c.has_left && r.last.type != KILN_CV_NONE && r.base.type != KILN_CV_NONE) {
             // The first composition uses this base only if the field still equals the saved result.
@@ -5782,12 +5809,11 @@ struct Gate::Impl {
         W.holds.emplace(h.handle, std::move(rec));
         c.base = r.base, c.since = r.since;
         c.game_count = r.game_count, c.game_last = r.game_last, c.game_step = r.game_step;
-        if (h.cadence == KILN_GATE_CADENCE_STEP && b.hold_point == KILN_GATE_POINT_PRE && !c.in_rr) {
+        if (h.at_turn && b.hold_point == KILN_GATE_POINT_PRE && !c.in_rr) {
             c.in_rr = true;
             W.rr.push_back(c.key);
         }
-        if (h.cadence == KILN_GATE_CADENCE_STEP && b.hold_point == KILN_GATE_POINT_AFTER_PROGRAMS)
-            W.after_programs[b.kind_index].insert(c.key);
+        if (h.at_turn && b.hold_point == KILN_GATE_POINT_AFTER_PROGRAMS) W.after_programs[b.kind_index].insert(c.key);
         c.recompose = true;
         return true;
     }
