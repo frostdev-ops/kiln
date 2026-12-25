@@ -432,6 +432,9 @@ def places():
         for x in v if isinstance(v, list) else [v]:
             if k == "host.name" or re.search(r"[/@\\]", x):   # not a branch or a remote's name: "main" stands in every other line
                 out.update(dict.fromkeys((x, os.path.expanduser(x)), f"[{k}]"))
+            host = re.match(r"(?:\w+://)?[^@/\s]+@([^/:\s]+)", x) if k.endswith(".remote") else None   # ssh names it alone when it does not answer
+            if host:
+                out[host[1]] = f"[the host of {k}]"
     home = os.path.expanduser("~")
     if home.count("/") > 1:
         out.setdefault(home, "~")

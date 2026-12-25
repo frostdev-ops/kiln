@@ -115,7 +115,7 @@ ram_gb = 0.25
             f.write(f'schema = 1\nstate = "{self.home}/kept"\n[kiln]\nremote = "origin"\n[site]\nremote = "ssh://somebody@made-up.invalid/site"\n[host]\nname = "web-one"\n')
         self.slow(0, EFFECT.replace('needs = ["pc"]', 'needs = ["pc"]\nprivate = ["KILN_RELEASE_PRIVATE"]'), '"after"')
         self.write("run/sign.sh", '#!/bin/sh -e\necho "read $KILN_RELEASE_PRIVATE"; grep -E "state|remote|name" "$KILN_RELEASE_PRIVATE"\n[ "$1" ] || echo x >"$PIPE_OUT/signed"\n'
-                   'echo \'{"findings": [{"message": "asked ssh://somebody@made-up.invalid/site"}]}\' >"$PIPE_REPORT"\n')
+                   'echo \'{"findings": [{"message": "asked ssh://somebody@made-up.invalid/site, and host made-up.invalid did not answer"}]}\' >"$PIPE_REPORT"\n')
         self.write("run/after.sh", "#!/bin/sh\n")
         self.commit()
         self.helper("pc", "all", "--kinds", "effect", "--has", "pc", KILN_RELEASE_PRIVATE=private)
@@ -124,7 +124,7 @@ ram_gb = 0.25
         with open(f"{self.home}/one/store/blob/{r['log'][7:9]}/{r['log'][7:]}", encoding="utf-8") as f:
             said = f.read()
         self.assertIn('read [the private file]\nstate = "[state]"\nremote = "origin"\nremote = "[site.remote]"\nname = "[host.name]"\n', said)
-        self.assertEqual("asked [site.remote]", r["findings"][0]["message"])
+        self.assertEqual("asked [site.remote], and host [the host of site.remote] did not answer", r["findings"][0]["message"])
         told = [n for n, x in self.bucket.objects.items() if b"made-up.invalid" in x or b"web-one" in x or self.home.encode() + b"/kept" in x]
         self.assertEqual([], told, "in the shared store")
         self.assertIn("as it was written: ", self.said("pc"))
