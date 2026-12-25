@@ -145,10 +145,24 @@ class Hold(Several):
         self.assertEqual((1, "PASS"), (self.ran("sign"), self.made("two")["sign"]["verdict"]))
         self.assertIn("after", self.where("two"), "a check that passed there runs once more")
 
+    def test_a_door_that_is_silent_for_a_moment_is_asked_again(self):
+        self.slow(0, target='"slow1"')
+        self.red_once("exit 1", f'[ -e "{self.home}/go" ]')
+        self.home_run(want=1)
+        self.until(lambda: "slow1" in self.door.results, "the red result at the door")
+        self.door.cut("")
+        self.door.red, self.door.results = [r for r, _ in self.door.results.values()], {}
+        self.write_out("go")
+        asked, tells = [], self.door.ask_before
+        self.door.ask_before = lambda *a: asked.append(1) or ({"no": "not now"} if len(asked) < 3 else tells(*a))
+        self.home_run(machine="two")
+        self.assertIn("red before with the same inputs: FAIL", self.said("two"))
+
     def test_red_in_an_earlier_run_is_said(self):
         self.slow(0, target='"slow1"')
         self.red_once("exit 1", f'[ -e "{self.home}/go" ]')
         self.home_run(want=1)
+        self.until(lambda: "slow1" in self.door.results, "the red result at the door")
         self.door.cut("")
         self.door.red, self.door.results = [r for r, _ in self.door.results.values()], {}
         self.write_out("go")

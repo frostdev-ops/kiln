@@ -262,7 +262,7 @@ over 20 s ago means away; an engine waits up to 30 s for its first word), `lock`
 | `{"ask": "packs", "id", "name", "image"}` | `{"packs": [{"sha256", "size"}]}` |
 | `{"ask": "times", "id", "steps", "class"}` | `{"times": {step: seconds}}` |
 | `{"ask": "made", "id", "steps"}` | `{"made": {step: the result the release used}}` |
-| `{"ask": "before", "id"}` | `{"results": [result], "events": [journal line], "red": [result]}`: what this run found on machines it is no longer on, and red results of earlier runs |
+| `{"ask": "before", "id"}` | `{"results": [result], "events": [journal line], "red": [result]}`: what this run found on machines it is no longer on, and red results of earlier runs. A door that has something to tell takes no green end from an engine that never asked |
 | `{"ask": "accepts", "id"}` | `{"accepts": [a line of accept.jsonl]}`: what a person accepted in this run before |
 | from the door: `{"accept": {…}}`, `{"stop": 1}` | the same, while the engine works; the engine ends what runs and ends itself (`STOPPED`) |
 | `{"damaged": sha}` | the door removes that blob and the records that name it |

@@ -158,7 +158,8 @@ class Door:
         until = time.monotonic() + posts.FIRST_S   # the run may be started a moment before the connection stands
         while not self.post.there() and time.monotonic() < until:
             time.sleep(0.05)
-        if not self.post.there():
+        self.met = self.post.there()
+        if not self.met:
             say(f"nothing was heard of the door for {posts.FIRST_S:g} s: this machine goes on alone")
 
     def times(self, steps, cls):
@@ -178,10 +179,17 @@ class Door:
 
     def before(self, run, store, cold):
         """What was found before on machines that are gone: in this run, and red in earlier ones with the same inputs."""
-        try:
-            m = self.line.ask("before")
-        except posts.Away:
-            return
+        until = time.monotonic() + posts.FIRST_S   # a door that was there is asked again: what is not heard now would be forgotten for good
+        while True:
+            try:
+                m = self.line.ask("before")
+                break
+            except posts.Away as e:
+                if not self.met or time.monotonic() > until:
+                    if self.met:
+                        say(f"the door does not say what was found on earlier machines: {e}")
+                    return
+                time.sleep(0.2)
         results = [r for r in m.get("results", []) if not cold or r["verdict"] != "PASS"]   # the proof makes everything itself
         run.learn_before(results, m.get("events", []), store, self.shared.fetch)
         for r in m.get("red", []):
