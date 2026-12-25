@@ -1,5 +1,12 @@
 # Players (Kiln.Players): part 2 of 2
 
+## PlayerKickedEvent `0.2.2` — Kiln kicked a player: `Players.Kick`, a ban, or a `PlayerLoginEvent` handler that refused.
+- `Banned { get; } -> bool` — True when Kiln's ban list refused the connection.
+- `By { get; } -> string?` — The mod that kicked; null for Kiln (a ban, a login refusal) or the console.
+- `Name { get; } -> string` — The player's name, "" when unknown.
+- `Player { get; } -> PlayerRef` — The player (Steam id 0 when the connection named only an account).
+- `Reason { get; } -> string` — What the player was told.
+
 ## PlayerLeftEvent — A player left (disconnect, kick, shutdown).
 - `Player { get; } -> Player` — The player who left, as they were last seen in game.
 - `Sequence { get; } -> ulong` — kiln.players' running event number.

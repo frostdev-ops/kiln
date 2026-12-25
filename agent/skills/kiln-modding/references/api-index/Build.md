@@ -1,5 +1,22 @@
 # Build (Kiln.Build)
 
+## AltarPlacementCheck `1.0.0` — Whether a Flame Altar may stand at a spot, and every reason against it (`Build.CheckAltarPlacement`).
+- `Allowed { get; } -> bool?` — False when a reason applies; true when none does and each was judged; null when none was found but some could not be...
+- `AltarLimit { get; init; } -> int?` — How many altars the game allows now: its own answer at the world's Flame level, with every mod's change of it.
+- `DisplayName { get; } -> string` — The answer as players read it; never null or empty.
+- `Limits { get; init; } -> BaseLimits?` — The altar count and limit read (`Build.BaseLimits`); null when they could not be.
+- `OverlappingBases { get; init; } -> IReadOnlyList<PlayerBase>?` — The bases whose build zone the new altar's first zone would meet.
+- `Placement { get; init; } -> PlacementCheck` — The item, its boxes and the game's zone checks (`Build.CheckPlacement`).
+- `Refused { get; init; } -> AltarRefusal` — Every reason that applies; `AltarRefusal.None` when none was found.
+- `Shroud { get; init; } -> ShroudReading?` — The shroud reading at the spot (`Queries.ShroudAt`); null when the item is not refused in the shroud or the shroud...
+- `Unknown { get; init; } -> AltarRefusal` — The reasons that could not be judged here (the shroud there is not loaded, a count cannot be read ...).
+
+## AltarRefusal `1.0.0` — A reason a Flame Altar may not stand at a spot (`Build.CheckAltarPlacement`).
+enum: None, OutsidePlayableArea, NoBuildZone, NpcNoBuildZone, Shroud, Water, AltarLimit
+
+## AltarRefusals `1.0.0` — Names for `AltarRefusal`.
+- `static DisplayName(AltarRefusal refusal) -> string` — What players call `refusal`, every reason in it, separated by commas; never null or empty.
+
 ## AltarSize `0.2.17` — The build zone of one altar level: the full size of the box an altar of that level lets players build in.
 - `AltarSize(int AltarLevel, Vector3 Size)`
 - `AltarLevel { get; init; } -> int` — The altar level, 1 to 5 (an altar's upgrades; the game's table has a 0 for "no altar").
@@ -99,6 +116,7 @@ enum: None, SymbolMissing, ServiceMissing, ServiceOlder, WrongSide, Offline, NoS
 - `static BreakBox(CellBox box, BlockBreakOptions? options = null) -> BlockBreakResult` `0.2.15` — Breaks selected cells in an exact box of at most 4096 loaded cells.
 - `static CellOf(WorldPosition p) -> CellPos` — The cell that contains a world position.
 - `static CenterOf(CellPos c) -> WorldPosition` — World position of a cell's centre.
+- `static CheckAltarPlacement(WorldPosition position, Quaternion rotation = default(Quaternion), string? item = null) -> AltarPlacementCheck` `1.0.0` — Places nothing: says whether a Flame Altar may stand at `position` turned by `rotation`, with every reason against it.
 - `static CheckPlacement(string item, WorldPosition position, Quaternion rotation) -> PlacementCheck` `0.2.45` — Places nothing: checks `item` at `position` turned by `rotation` the way the game's build cursor checks it, with the...
 - `static CheckPlacementZones(WorldPosition noBuildMin, WorldPosition noBuildMax, WorldPosition boundsMin, WorldPosition boundsMax) -> PlacementZones` `0.2.45` — The game's own placement-zone checks for a box, the two its build cursor runs before it places an item: the world's...
 - `static CheckUndo(long id, BuildHistoryOptions options) -> UndoCheckResult` `1.0.0` — Whether the undo of the entry `id` (or its redo, when it is on the redo list) would be refused now, asked as the run...
@@ -120,6 +138,7 @@ enum: None, SymbolMissing, ServiceMissing, ServiceOlder, WrongSide, Offline, NoS
 - `static Keep(CellBox box) -> void` — Adds a box to Kiln's save regions: the game then saves every terrain change there, players' digging included (as...
 - `static KeptChunks() -> IReadOnlyList<KeptChunk>` `0.2.60` — A snapshot of the 16 m chunks Kiln keeps in its save regions: the chunks its own edits touched (unless...
 - `static Load(CellBox box, TimeSpan? timeout = null) -> Task<bool>` — Waits (on the tick thread) until the tiles under the box are loaded.
+- `static LootOf(EntityId entity) -> PropLootState?` `1.0.0` — The random loot of a container (a loot chest, a barrel, a creature's remains): the node it rolls from and whether it...
 - `static MaterialOf(uint itemId) -> byte` — The voxel material a building-material item places ("Stone Block" ...), 0 when none.
 - `static Paint(BuildShape shape, byte material, BuildOptions? options = null) -> Task<BuildResult>` — Gives every non-air cell inside `material`, keeping its fill.
 - `static PatchesAvailable { get; } -> bool` `0.2.46` — Whether `Build.ApplyPatches` and `Build.StartPatchJob` can run: capability `build.patches` (kiln.build's block...
@@ -140,6 +159,7 @@ enum: None, SymbolMissing, ServiceMissing, ServiceOlder, WrongSide, Offline, NoS
 - `static PropScaleAvailable { get; } -> bool` `0.2.45` — Whether props can be placed at a scale (`BuildOptions.Scale`; capability `build.prop_scale`): kiln.build checked its...
 - `static PropsOverlapping(WorldPosition min, WorldPosition max, PropExtent extent = PropExtent.Model, PropFilter filter = PropFilter.Placed) -> PropOverlap` `0.2.61` — The props of `filter` whose `extent` meets the closed box between `min` and `max` (corners in any order), read on...
 - `static RaiseStructureEvent(string name, PlaceStructureOptions? options = null) -> Task<IReadOnlyList<StructureResult>>` `0.2.44` — Raises the structure event `name` (ignoring case): places every data-pack structure whose rule says...
+- `static RaycastProps(WorldPosition from, WorldPosition to, PropExtent extent = PropExtent.Collider, PropFilter filter = PropFilter.Static) -> PropRayResult` `1.0.0` — The props of `filter` that the straight line from `from` to `to` meets, nearest first, read on the server world's...
 - `static Read(CellBox box) -> Voxel[]` — Reads the cells of a box (x fastest).
 - `static ReadAsync(CellBox box, TimeSpan? timeout = null) -> Task<Voxel[]>` — Loads the tiles, then reads.
 - `static ReadCell(CellPos c) -> Voxel` — One cell.
@@ -187,6 +207,8 @@ enum: Air, Terrain, Building
 - `Actor { get; } -> EntityId` — The player the edit was for, or none (Kiln itself).
 - `Box { get; } -> CellBox` — The cells the edit covered (props: the cell of the prop's position).
 - `Changed { get; } -> bool` — True when cells changed (`BuildResult.Changed`), the edit placed or removed props, or (kind `BuildEditKind.State`...
+- `ChangedCells { get; } -> CellBox` `1.0.0` — The cells the edit changed, so a mod that counts or watches blocks looks only there.
+- `ChangedCellsExact { get; } -> bool` `1.0.0` — True when `BuildEditEvent.ChangedCells` is the smallest box; false when it may hold cells that did not change.
 - `JournalId { get; } -> long` — The journal entry (0 = not journaled).
 - `Kind { get; } -> BuildEditKind` — What kind of edit it was.
 - `Label { get; } -> string?` — The label of the edit (`BuildOptions.Label`); null when it has none.
@@ -205,6 +227,10 @@ enum: Air, Terrain, Building
 
 ## BuildEditKind — What a Kiln edit is.
 enum: Write, Dig, Add, Flatten, Smooth, Paint, Replace, Paste, PlaceProp, RemoveProp, Undo, Transaction `0.2.44`, Redo `0.2.44`, Water `0.2.45`, State `0.2.45`
+
+## BuildEventCells `1.0.0` — The cells of a building action of the game.
+- `static ChangedCells(this BuildEvent e) -> CellBox?` — `BuildEvent.ChangedBox` in cells: the box a mod that counts or watches blocks has to look at.
+- `static ChangedCellsReason(this BuildEvent e) -> string` — Why `BuildEventCells.ChangedCells` is null: `BuildEvent.ChangedBoxReason`, or that the server world's grid could not...
 
 ## BuildException — An edit Kiln could not run at all (service unavailable, bad box, engine fault).
 - `BuildException(string message, int code = 0)`
@@ -279,6 +305,8 @@ enum: Waiting, Running, Paused, RollingBack, Completed
 - `KeepFilledContainers { get; init; } -> bool` `0.2.46` — Props only: never destroy items with a prop.
 - `Label { get; init; } -> string?` — Shown in the journal and events ("paste outpost", "/build dig").
 - `LoadTimeout { get; init; } -> TimeSpan` — How long an async edit waits for the voxel tiles to stream in.
+- `Loot { get; init; } -> PropLoot` `1.0.0` — Props only: the loot a container prop gives (`PropLoot`).
+- `LootNode { get; init; } -> uint` `1.0.0` — With `PropLoot.Fresh`: the loot node the container rolls from (0, the default: that of the nearest loaded spawner).
 - `MillisecondsPerTick { get; init; } -> double?` `0.2.46` — Jobs only (`Build.StartJob`, `Build.StartPatchJob`): this job's own time a tick, in milliseconds, kernel calls included.
 - `Scale { get; init; } -> float?` `0.2.45` — Props only (`Build.PlaceProp`): the prop's absolute scale, one uniform factor, the value `PlacedProp.Scale` reads...
 - `Transaction { get; init; } -> BuildTransaction?` `0.2.44` — Explicit journal group; null keeps one entry per call.
@@ -415,8 +443,9 @@ enum: None, Air, Terrain, Building, All, Occupied
 - `DisplayName { get; } -> string` — Never-null label for a UI.
 - `Dispose() -> void` — Commits the group.
 - `JournalId { get; } -> long` — The journal id after commit (0 for an empty/uncommitted transaction).
-- `Options { get; } -> BuildOptions` — Options carrying this transaction and the original actor, flags, label, timeout and...
+- `Options { get; } -> BuildOptions` — Options carrying this transaction and the original actor, flags, label, timeout, `BuildOptions.KeepFilledContainers`...
 - `Owner { get; } -> string` — The journal owner.
+- `Rollback(BuildHistoryOptions? options = null, TimeSpan? timeout = null) -> Task<UndoResult?>` `1.0.0` — Takes back what the group has written so far and closes it: no history entry is made, so it also works with no...
 
 ## CaptureOptions — Capture settings.
 - `Anchor { get; init; } -> CellPos?` — The paste point, in cells from the low corner.
@@ -509,6 +538,7 @@ enum: Replace, Merge
 - `KeepFilledContainers { get; init; } -> bool` `0.2.46` — With `PasteOptions.ClearProps`: never destroy items.
 - `Label { get; init; } -> string?` — Shown in the journal and events.
 - `LoadTimeout { get; init; } -> TimeSpan` — How long the paste waits for the voxel tiles to stream in.
+- `Loot { get; init; } -> PropLoot` `1.0.0` — The loot every container the paste places gives (`PropLoot`; Fresh: each from the nearest loaded spawner's node).
 - `Mode { get; init; } -> PasteMode` — Whether the schematic's air overwrites the world: `PasteMode.Replace` (the default) or `PasteMode.Merge`.
 - `Offset { get; init; } -> CellPos` — Extra offset in cells after rotation.
 - `Props { get; init; } -> bool` — Place the schematic's props.
@@ -622,6 +652,17 @@ enum: None, Placed, Altar, Saved
 - `Prop { get; init; } -> PlacedProp` — The prop (its template, transform and item).
 - `Reason { get; init; } -> string` — Why the requested extent is unknown.
 
+## PropLoot `1.0.0` — The loot a container prop gives when it is placed (`BuildOptions.Loot`, `PasteOptions.Loot`): a loot chest, a barrel, anything that rolls loot when a player first...
+enum: Template, None, Fresh
+
+## PropLootState `1.0.0` — What a container holds in the way of random loot (`Build.LootOf`).
+- `PropLootState()`
+- `PropLootState(EntityId Container, uint Node, bool Rolled)`
+- `Container { get; init; } -> EntityId` — The entity.
+- `DisplayName { get; } -> string` — One short line for logs and menus.
+- `Node { get; init; } -> uint` — The loot node it rolls from, the place in the world's loot tables: 0 when it has none.
+- `Rolled { get; init; } -> bool` — Its random loot has been rolled, or it was placed with `PropLoot.None`.
+
 ## PropOverlap `0.2.61` — The props whose extent meets a box (`Build.PropsOverlapping`).
 - `PropOverlap(IReadOnlyList<PropGeometry> Matches, bool Complete, string Reason)`
 - `Complete { get; init; } -> bool` — True when every loaded candidate was decided and the query cells were resident.
@@ -630,6 +671,23 @@ enum: None, Placed, Altar, Saved
 - `Reason { get; init; } -> string` — Why the answer is incomplete, as players read it; empty when `Complete`.
 - `Scanned { get; init; } -> int` — Candidates examined (top-level props of the filter that are loaded).
 - `Undecided { get; init; } -> int` — Candidates whose requested extent could neither match nor be ruled out.
+
+## PropRayHit `1.0.0` — A prop a line meets (`Build.RaycastProps`).
+- `PropRayHit(PropGeometry Prop, WorldPosition Point, double Distance)`
+- `DisplayName { get; } -> string` — The prop's name as players read it; never null or empty.
+- `Distance { get; init; } -> double` — Metres from the start of the line to `Point`.
+- `Point { get; init; } -> WorldPosition` — Where the line enters that box, in world metres; the start of the line when it starts inside.
+- `Prop { get; init; } -> PropGeometry` — The prop and the box the line met: `PropGeometry.Collider`, or `PropGeometry.Model` when the model extent was asked for.
+
+## PropRayResult `1.0.0` — The props a line meets, nearest first (`Build.RaycastProps`).
+- `PropRayResult(IReadOnlyList<PropRayHit> Hits, bool Complete, string Reason)`
+- `Complete { get; init; } -> bool` — True when every loaded candidate was decided and the cells of the box around the line were resident.
+- `DisplayName { get; } -> string` — The answer as players read it; never null or empty.
+- `First { get; } -> PropRayHit?` — The nearest hit, or null when the line meets no known prop.
+- `Hits { get; init; } -> IReadOnlyList<PropRayHit>` — Every prop whose box the line is known to meet, nearest first (the same distance: by entity id).
+- `Reason { get; init; } -> string` — Why the answer is incomplete, as players read it; empty when `Complete`.
+- `Scanned { get; init; } -> int` — Candidates examined (top-level props of the filter that are loaded).
+- `Undecided { get; init; } -> int` — Candidates whose box could neither be met nor ruled out.
 
 ## PropRemoveRefusal `0.2.46` — Why `Build.TryRemoveProp` did not remove a prop.
 enum: None, NotFound, Canceled, HoldsItems, ItemsUnreadable, Zone `1.0.0`

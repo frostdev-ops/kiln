@@ -23,6 +23,7 @@ void set_error(const char*, ...) {}
 void start_drawn(const char*) {}
 void chat_input_frame_end(uintptr_t) {}
 void chat_click_after_frame(uintptr_t) {}
+void share_frame(const KilnUiScreen&) {}
 void input_poll_window() {}
 void own_world_poll() {}
 void page_after_frame(uintptr_t, uint64_t) {}

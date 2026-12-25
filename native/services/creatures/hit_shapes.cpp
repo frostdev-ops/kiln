@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "../owner_retire.h"
+#include "anim_time.h"
 #include "game_functions/creatures.g.h"
 #include "hit_shapes_math.h"
 #include "internal.h"
@@ -129,18 +130,12 @@ bool parent_is_dead(KilnEntity parent) {
 
 // SEH-safe resolution of ServerAnimationGraphComponent2.animationGraphHandle -> AnimationGraphInstance + pose_offset.
 uintptr_t resolve_pose_ptr(uintptr_t anim_sys, uint32_t handle) {
-    if (!g_sig.resolved || !anim_sys || !handle) return 0;
-    const uint32_t idx = handle & 0xffffffu;
-    const uint32_t expected_gen = (handle >> 24) - 1u;
-    uintptr_t gens = 0;
-    uintptr_t instances = 0;
-    if (!seh_read(reinterpret_cast<const void*>(anim_sys + g_sig.sys_generations), &gens, 8) || !gens) return 0;
-    uint8_t raw_gen = 0;
-    if (!seh_read(reinterpret_cast<const void*>(gens + idx), &raw_gen, 1)) return 0;
-    if (static_cast<uint32_t>(raw_gen % 255u) != expected_gen) return 0;
-    if (!seh_read(reinterpret_cast<const void*>(anim_sys + g_sig.sys_instances), &instances, 8) || !instances) return 0;
-    const uintptr_t instance = instances + static_cast<uintptr_t>(idx) * static_cast<uintptr_t>(g_sig.instance_stride);
-    return instance + static_cast<uintptr_t>(g_sig.instance_pose);
+    if (!g_sig.resolved) return 0;
+    const auto read = [](uintptr_t at, void* out, size_t n) { return seh_read(reinterpret_cast<const void*>(at), out, n); };
+    const uintptr_t instance = anim_time::instance_of(read, anim_sys, handle, static_cast<uint32_t>(g_sig.sys_generations),
+                                                      static_cast<uint32_t>(g_sig.sys_instances),
+                                                      static_cast<uint32_t>(g_sig.instance_stride));
+    return instance ? instance + static_cast<uintptr_t>(g_sig.instance_pose) : 0;
 }
 
 void on_export_joints_after(gf::creatures::exportJoints::AfterEvent& ev) {

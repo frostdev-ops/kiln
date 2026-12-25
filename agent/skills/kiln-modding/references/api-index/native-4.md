@@ -183,7 +183,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_skills_client.h `KilnSkillsClientApi.links` @24 `0.2.22`
 
 ## services/kiln_spawn.h — service `kiln.spawn`
-### KilnSpawnApi — 208 bytes
+### KilnSpawnApi — 216 bytes
 - kiln_spawn.h `KilnSpawnApi.spawn` @8 — tick.
 - kiln_spawn.h `KilnSpawnApi.spawn_item` @16 — tick.
 - kiln_spawn.h `KilnSpawnApi.destroy` @24 — tick.
@@ -209,12 +209,22 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_spawn.h `KilnSpawnApi.owner_info` @184 `0.2.51`
 - kiln_spawn.h `KilnSpawnApi.set_owner_listener` @192 `0.2.51`
 - kiln_spawn.h `KilnSpawnApi.owner_items` @200 `0.2.56` — Appended since 0.2.0-dev.32.37 (check header.size): the items a game-spawned entity was made with, from...
+- kiln_spawn.h `KilnSpawnApi.loot_node_at` @208 `1.0.0` — Appended since 1.0 (check header.size): the loot node a spawn at 'at' gets (*node): that of the nearest...
 
 ## services/kiln_special_ability.h — service `kiln.special_ability`
 ### KilnSpecialAbilityApi — 32 bytes
 - kiln_special_ability.h `KilnSpecialAbilityApi.status` @8 `0.2.56`
 - kiln_special_ability.h `KilnSpecialAbilityApi.copy_recent` @16 `0.2.56` — Records with seq > after_seq, oldest first (capacity at most); *out_last_seq = the newest seq so far.
 - kiln_special_ability.h `KilnSpecialAbilityApi.fire` @24 `0.2.56` — entity 0 = the first entity the world's test runs for (the prediction storage predicts one character: the...
+
+## services/kiln_start_guard.h — service `kiln.start_guard`
+### KilnStartGuardApi — 56 bytes
+- kiln_start_guard.h `KilnStartGuardApi.begin` @8 `1.0.0` — Before the mod's start code. *skip KILN_START_SKIPPED_*: do not start it, and say why in the words above....
+- kiln_start_guard.h `KilnStartGuardApi.end` @16 `1.0.0` — The start returned (or failed without taking the game down).
+- kiln_start_guard.h `KilnStartGuardApi.count` @24 `1.0.0` — The mods this side skips now.
+- kiln_start_guard.h `KilnStartGuardApi.get` @32 `1.0.0`
+- kiln_start_guard.h `KilnStartGuardApi.clear` @40 `1.0.0` — "Try again": takes one off the list.
+- kiln_start_guard.h `KilnStartGuardApi.crashing` @48 `1.0.0` — For a host of its own runtime (.NET, a script engine) whose unhandled error ends the process where no...
 
 ## services/kiln_station_menus.h — service `kiln.stationmenus`
 ### KilnStationMenusApi — 72 bytes

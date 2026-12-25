@@ -9,11 +9,21 @@ enum: Abandon, Reclaim, RemoveWater, SetAsSpawn
 - `Player { get; } -> EntityId` — The player.
 - `Position { get; } -> WorldPosition?` — Where the altar is; null when it has no position.
 
+## BuildChangeBox `1.0.0` — The box round the building cells and terrain an action changed (`BuildEvent.ChangedBox`), in world metres.
+- `BuildChangeBox()`
+- `BuildChangeBox(WorldPosition Min, WorldPosition Max, bool Exact)`
+- `Exact { get; init; } -> bool` — True when this is the smallest box that holds every cell that changed.
+- `IsEmpty { get; } -> bool` — True when the action changed no cell: a prop (props are not cells), or a zone's refusal.
+- `Max { get; init; } -> WorldPosition` — The high corner.
+- `Min { get; init; } -> WorldPosition` — The low corner.
+
 ## BuildEvent — A building or terraforming operation of this step (Forge's BlockEvent.EntityPlaceEvent / BreakEvent).
+- `ChangedBox { get; } -> BuildChangeBox?` `1.0.0` — The box of cells this action changed, so a mod that counts or watches blocks looks only there.
+- `ChangedBoxReason { get; } -> string` `1.0.0` — Why `BuildEvent.ChangedBox` is null; empty when it is not.
 - `DeniedByZone { get; } -> uint` — The id of the zone that refused it (0 = none).
 - `IsPlacement { get; } -> bool` — True for placing a block or a prop.
 - `IsRemoval { get; } -> bool` — True for dismantling a block, picking up a prop, or digging terrain (terraform type 0).
-- `ItemId { get; } -> uint` — Block / prop item (place), material item (dismantle); 0 for terraforming.
+- `ItemId { get; } -> uint` — The shape's item (a block) or the prop's (a prop) for a placement, the material item for a dismantle; 0 for...
 - `Kind { get; } -> BuildKind` — What the operation was.
 - `Outcome { get; } -> BuildOutcome` — How it ended.
 - `Player { get; } -> EntityId` — The player who did it.

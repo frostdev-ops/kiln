@@ -34,7 +34,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_creature_model.h `KilnCreatureModelApi.why` @8 `0.2.77` — One line of plain English about this creature's change in this game: which of the two ways it is drawn...
 
 ## services/kiln_creatures.h — service `kiln.creatures`
-### KilnCreaturesApi — 616 bytes
+### KilnCreaturesApi — 632 bytes
 - kiln_creatures.h `KilnCreaturesApi.status` @8 — any thread
 - kiln_creatures.h `KilnCreaturesApi.template_count` @16 — catalog (thread-safe) ----
 - kiln_creatures.h `KilnCreaturesApi.template_at` @24 — sorted by name
@@ -111,6 +111,8 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_creatures.h `KilnCreaturesApi.circle_set` @592 `1.0.0` — circle_set: 'owner''s order on 'entity' (the newest order on a creature wins and the earlier one is gone).
 - kiln_creatures.h `KilnCreaturesApi.circle_stop` @600 `1.0.0`
 - kiln_creatures.h `KilnCreaturesApi.circle_get` @608 `1.0.0`
+- kiln_creatures.h `KilnCreaturesApi.graph_time_get` @616 `1.0.0` — graph_time_get: the server's creature.
+- kiln_creatures.h `KilnCreaturesApi.graph_screen_time_get` @624 `1.0.0`
 
 ## services/kiln_decisions.h — service `kiln.decisions`
 ### KilnDecisionsApiV1 — 192 bytes
@@ -288,7 +290,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_gameplay_protect.h `KilnGameplayProtectApi.held_decide` @96 `0.2.46` — Judges one held action of held_input 'index': 'payload' = the action's struct as the client sent it...
 
 ## services/kiln_gate.h — service `kiln.gate`
-### KilnGateApi — 208 bytes
+### KilnGateApi — 216 bytes
 - kiln_gate.h `KilnGateApi.status` @8 `0.2.33` — where one world's Gate stands (set out->size and out->world_kind).
 - kiln_gate.h `KilnGateApi.resolve` @16 `0.2.33` — a text ref -> its field (out, size set by the caller) and, when the ref names a key, the key (key_out may...
 - kiln_gate.h `KilnGateApi.read` @24 `0.2.33` — a scalar field's value as mods see it (resolved: the Gate's writes and holds included)
@@ -314,6 +316,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_gate.h `KilnGateApi.declare_generation` @184 `0.2.33` — declare_generation: plugins and native mods say which generation they are (KILN_GATE_GEN_*); others are...
 - kiln_gate.h `KilnGateApi.bind_foreign` @192 `0.2.33`
 - kiln_gate.h `KilnGateApi.hold_status` @200 `1.0.0` — since 1.0: KILN_OK while the Gate holds this hold of the owner's (from hold() on, also while its key is...
+- kiln_gate.h `KilnGateApi.declare_in_place` @208 `1.0.0` — since 1.0: the owner says, once, that its own code writes this field inside the game's own step (a hook of...
 
 ## services/kiln_gate_actions.h — service `kiln.gate.actions`
 ### KilnGateActionsApi — 40 bytes
@@ -380,7 +383,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_hit_shapes_internal.h `KilnHitShapesInternalApi.any_active` @16 `1.0.0` — Any thread.
 
 ## services/kiln_hooks.h — service `kiln.hooks`
-### KilnHooksApi — 352 bytes
+### KilnHooksApi — 392 bytes
 - kiln_hooks.h `KilnHooksApi.image_base` @8
 - kiln_hooks.h `KilnHooksApi.image_size` @16
 - kiln_hooks.h `KilnHooksApi.symbol` @24
@@ -424,6 +427,11 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_hooks.h `KilnHooksApi.write_owned` @328 `0.2.33` — ======== the Native tier through the Gate (since 0.2.0-dev.32): check header.size covers each member...
 - kiln_hooks.h `KilnHooksApi.read_owned` @336 `0.2.33`
 - kiln_hooks.h `KilnHooksApi.note_owned` @344 `0.2.33` — note_owned (since 0.2.0-dev.32 round 3, lane G5b): n bytes the caller ALREADY wrote at addr for 'owner'...
+- kiln_hooks.h `KilnHooksApi.raw_detour_ex` @352 `1.0.0` — ======== a hook that brings its own first instructions (since 1.0): check header.size covers it ========...
+- kiln_hooks.h `KilnHooksApi.patch_group` @360 `1.0.0` — ======== several code patches switched together (since 1.0): check header.size covers each member ========...
+- kiln_hooks.h `KilnHooksApi.group_set` @368 `1.0.0`
+- kiln_hooks.h `KilnHooksApi.group_state` @376 `1.0.0`
+- kiln_hooks.h `KilnHooksApi.last_refusal` @384 `1.0.0` — last_refusal (since 1.0): why the last raw_detour_ex, patch_group or group_set on this thread was refused...
 
 ## services/kiln_item_costs.h — service `kiln.item_costs`
 ### KilnItemCostsApi — 56 bytes

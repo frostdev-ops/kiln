@@ -301,7 +301,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_character_editor.h `KilnCharacterEditorApi.poll_events` @80 `0.2.68`
 
 ## services/kiln_chat.h — service `kiln.chat`
-### KilnChatApi — 112 bytes
+### KilnChatApi — 160 bytes
 - kiln_chat.h `KilnChatApi.subscribe` @8 — Players' typed lines.
 - kiln_chat.h `KilnChatApi.unsubscribe` @16
 - kiln_chat.h `KilnChatApi.send` @24 — Server line to one player (to = entity) or to every connected player (to = 0): a notice, shown as its text...
@@ -315,6 +315,12 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_chat.h `KilnChatApi.say_by` @88 `0.2.33`
 - kiln_chat.h `KilnChatApi.inject_by` @96 `0.2.33`
 - kiln_chat.h `KilnChatApi.send_tagged_by` @104 `0.2.39` — since 0.2.0-dev.32.11 (GitHub issue 44 phase 2, rich chat lines): send_by with the line's tag2.
+- kiln_chat.h `KilnChatApi.hidden_send` @112 `1.0.0` — Errors: KILN_ERR_INVALID_ARGUMENT (a bad channel, over KILN_CHAT_HIDDEN_MAX_BYTES), KILN_ERR_UNAVAILABLE...
+- kiln_chat.h `KilnChatApi.hidden_send_to` @120 `1.0.0` — A server's message to one player ('to' = entity) or to every connected player ('to' = 0), in each reader's...
+- kiln_chat.h `KilnChatApi.hidden_subscribe` @128 `1.0.0` — The messages of one channel that reach one side ('side' = KILN_SIDE_CLIENT or KILN_SIDE_SERVER).
+- kiln_chat.h `KilnChatApi.hidden_unsubscribe` @136 `1.0.0`
+- kiln_chat.h `KilnChatApi.hidden_status` @144 `1.0.0`
+- kiln_chat.h `KilnChatApi.hidden_refuse` @152 `1.0.0` — For Kiln.Chat's own use: the server's setting (side = KILN_SIDE_SERVER: players' hidden lines are dropped...
 
 ## services/kiln_chat_commands.h — service `kiln.chat.commands`
 ### KilnChatCommandsApi — 40 bytes
@@ -335,6 +341,11 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_client.h `KilnClientApi.building_input_status` @64 `0.2.12`
 - kiln_client.h `KilnClientApi.building_input_cancel` @72 `0.2.12`
 
+## services/kiln_client_bases.h — service `kiln.bases.client`
+### KilnClientBasesApi — 24 bytes
+- kiln_client_bases.h `KilnClientBasesApi.list` @8 `1.0.0` — Every base, *count how many (KILN_ERR_BUFFER_TOO_SMALL when capacity is less: the first capacity are filled).
+- kiln_client_bases.h `KilnClientBasesApi.chests` @16 `1.0.0` — The entity ids of base 'index' (list()'s order, same frame), results as list(); KILN_ERR_INVALID_ARGUMENT...
+
 ## services/kiln_client_build_cursor.h — service `kiln.client.build_cursor`
 ### KilnClientBuildCursorApi — 40 bytes
 - kiln_client_build_cursor.h `KilnClientBuildCursorApi.begin` @8 `0.2.44` — Begins the client's session for 'owner' in the live client world: *out_session (never 0).
@@ -347,7 +358,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_client_crosshair.h `KilnClientCrosshairApi.get` @8 `0.2.22` — The newest sample, copied into *out (out->size >= sizeof(KilnCrosshairHit)); *out_reason (may be NULL)...
 
 ## services/kiln_client_game_input.h — service `kiln.client.game_input`
-### KilnClientGameInputApi — 88 bytes
+### KilnClientGameInputApi — 104 bytes
 - kiln_client_game_input.h `KilnClientGameInputApi.last` @8 `0.2.28` — The newest sample into *out (out->size >= sizeof(KilnGameInputSample)); *out_reason (may be NULL) says...
 - kiln_client_game_input.h `KilnClientGameInputApi.subscribe` @16 `0.2.28` — fn(sample, user) at every sample whose gate is OPEN, until unsubscribe or the owner is revoked.
 - kiln_client_game_input.h `KilnClientGameInputApi.repeat` @24 `0.2.28` — Presses 'action' for one sample and releases it at the following ones, again every interval_ms (raised to...
@@ -358,6 +369,14 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_client_game_input.h `KilnClientGameInputApi.play_step` @64 `0.2.68` — v3: queues *step on the play 'play'.
 - kiln_client_game_input.h `KilnClientGameInputApi.play_held` @72 `0.2.71` — v4 (since 0.2.0-dev.33.23; Kiln.Client GameInputPlayer.IsHeld): the actions the play 'play' keeps down as...
 - kiln_client_game_input.h `KilnClientGameInputApi.held_in_game` @80 `1.0.0` — v5 (since 1.0; Kiln.Client GameInput.IsHeldInGame): the actions down in the input the game goes on with at...
+- kiln_client_game_input.h `KilnClientGameInputApi.movement` @88 `1.0.0` — since 1.0: the movement input at the newest sample into *out (out->size >= sizeof(KilnGameInputMovement))...
+- kiln_client_game_input.h `KilnClientGameInputApi.tap_or_hold` @96 `1.0.0` — since 1.0: tap or hold (above) until unsubscribe(*out) or the owner is revoked.
+
+## services/kiln_client_places.h — service `kiln.places.client`
+### KilnClientPlacesApi — 32 bytes
+- kiln_client_places.h `KilnClientPlacesApi.graves` @8 `1.0.0` — Every grave the client's map has, *count how many (KILN_ERR_BUFFER_TOO_SMALL when capacity is less: the...
+- kiln_client_places.h `KilnClientPlacesApi.altars` @16 `1.0.0` — Every flame altar the client's altar list has, results as graves().
+- kiln_client_places.h `KilnClientPlacesApi.tracked_quest` @24 `1.0.0` — The quest the player has set as tracked in the journal (the one the game's map follows), as the game keeps...
 
 ## services/kiln_client_skill_input.h — service `kiln.client.skill_input`
 ### KilnClientSkillInputApi — 32 bytes

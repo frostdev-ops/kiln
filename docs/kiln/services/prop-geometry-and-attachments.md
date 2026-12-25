@@ -61,6 +61,7 @@ A collider query can decide one kind of unknown prop by distance. Some templates
 
 ```csharp
 // The first prop within 20 m along the aim, unless terrain or building blocks are in front of it.
+if (!Capabilities.Is("kiln.build") || !Capabilities.Is("queries.voxel_ray")) return;
 var end = new WorldPosition(eye.X + aim.X * 20, eye.Y + aim.Y * 20, eye.Z + aim.Z * 20);
 var ray = Build.RaycastProps(eye, end);
 if (ray.First is { } hit)
