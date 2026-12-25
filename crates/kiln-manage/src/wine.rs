@@ -229,6 +229,13 @@ pub fn resolve(spec: &WineSpec, home: &Path) -> Result<Runner> {
     }
 }
 
+/// GE-Proton puts its bridge to Steam's Linux library in the place of the server's own `steamclient64.dll`. Without that
+/// library (no Steam here) the server then ends in its first second ("No SteamClient023"), so the bridge is turned off,
+/// as in the Docker image. GE-Proton 11 knows the variable; other Wines have no bridge.
+fn own_steam_library(home: &Path) -> Option<(String, String)> {
+    (!home.join(".steam/sdk64/steamclient.so").exists()).then(|| ("PROTON_DISABLE_LSTEAMCLIENT".into(), "1".into()))
+}
+
 /// Variables set for every Wine call of the instance (in order; `[env]` entries override the defaults).
 pub fn env(inst: &Instance) -> Vec<(String, String)> {
     let mut v: Vec<(String, String)> = vec![
@@ -238,6 +245,9 @@ pub fn env(inst: &Instance) -> Vec<(String, String)> {
         (crate::wine_sync::FSYNC_ENV.into(), crate::wine_sync::fsync_default().into()),
         ("KILN_INSTANCE".into(), inst.name.clone()),
     ];
+    if let Some(e) = own_steam_library(&util::home()) {
+        v.push(e);
+    }
     for (k, val) in &inst.env {
         match v.iter_mut().find(|(n, _)| n == k) {
             Some(slot) => slot.1 = val.clone(),
@@ -360,6 +370,16 @@ mod tests {
         inst.env.insert("WINEFSYNC".into(), "0".into());
         let set: Vec<_> = env(&inst).into_iter().filter(|(k, _)| k == "WINEFSYNC").collect();
         assert_eq!(set, [("WINEFSYNC".to_string(), "0".to_string())], "once, the instance's");
+    }
+
+    #[test]
+    fn without_steam_the_server_uses_its_own_steam_library() {
+        let home = std::env::temp_dir().join(format!("kiln-wine-home-{}", std::process::id()));
+        assert_eq!(own_steam_library(&home), Some(("PROTON_DISABLE_LSTEAMCLIENT".into(), "1".into())));
+        std::fs::create_dir_all(home.join(".steam/sdk64")).unwrap();
+        std::fs::write(home.join(".steam/sdk64/steamclient.so"), "").unwrap();
+        assert_eq!(own_steam_library(&home), None, "with Steam's library nothing changes");
+        std::fs::remove_dir_all(&home).unwrap();
     }
 
     #[test]

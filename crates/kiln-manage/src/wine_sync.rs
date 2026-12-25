@@ -223,7 +223,10 @@ pub fn running(pid: u32) -> Sync {
 fn why_not(check: Result<(), String>, set: Option<String>) -> String {
     match (check, set) {
         (Err(e), _) => e,
-        (Ok(()), Some(v)) if !fsync_on(Some(&v)) => format!("{FSYNC_ENV}={v} turns it off"),
+        // the settings' own value, or that of a wineserver it joined (Runner::command)
+        (Ok(()), Some(v)) if !fsync_on(Some(&v)) => {
+            format!("this server was started with {FSYNC_ENV}={v}, because of its settings or of another program in its prefix; its log says which")
+        }
         (Ok(()), _) => "this server was started without it; a restart takes it when its Wine has it".into(),
     }
 }
@@ -307,7 +310,7 @@ mod tests {
     #[test]
     fn a_running_server_says_why_it_has_no_fsync() {
         assert_eq!(why_not(Err("no call".into()), Some("0".into())), "no call");
-        assert_eq!(why_not(Ok(()), Some("0".into())), "WINEFSYNC=0 turns it off");
+        assert!(why_not(Ok(()), Some("0".into())).contains("started with WINEFSYNC=0"));
         assert!(why_not(Ok(()), None).contains("a restart takes it"));
         assert!(why_not(Ok(()), Some("1".into())).contains("a restart takes it"));
     }

@@ -117,7 +117,10 @@ fn lock_holder(fd: std::os::fd::RawFd) -> Option<u32> {
 }
 
 /// Wine's own programs, which end with the last program a user started.
-const WINE_OWN: [&str; 9] = ["wineserver", "services.exe", "winedevice.exe", "plugplay.exe", "svchost.exe", "explorer.exe", "rpcss.exe", "tabtip.exe", "conhost.exe"];
+const WINE_OWN: [&str; 11] = [
+    "wineserver", "services.exe", "winedevice.exe", "plugplay.exe", "svchost.exe", "explorer.exe", "rpcss.exe", "tabtip.exe",
+    "conhost.exe", "lsass.exe", "start.exe",
+];
 
 /// The programs that keep the wineserver of `prefix` alive: `name (pid n)`, Wine's own left out.
 pub fn programs_in(prefix: &Path) -> Vec<String> {
