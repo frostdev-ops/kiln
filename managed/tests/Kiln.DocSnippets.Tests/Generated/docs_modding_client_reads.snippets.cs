@@ -37,7 +37,7 @@ namespace DocSnippets.docs_modding_client_reads_2
     {
         public async Task Run()
         {
-#line 48 "docs/kiln/modding/client-reads.md"
+#line 49 "docs/kiln/modding/client-reads.md"
 var where = ClientBases.Standing(out var home);
 if (where == ClientBaseState.Outside)
     HideStorage();
@@ -60,13 +60,102 @@ namespace DocSnippets.docs_modding_client_reads_3
     {
         public async Task Run()
         {
-#line 69 "docs/kiln/modding/client-reads.md"
+#line 70 "docs/kiln/modding/client-reads.md"
 if (ClientPlaces.TryGetGraves(out var graves))
     foreach (var grave in graves)
         PointAt("Your grave", grave);
 if (ClientPlaces.TryGetAltars(out var altars))
     foreach (var altar in altars)
         PointAt(altar.IsPreferredSpawn ? "Home: " + altar.DisplayName : altar.DisplayName, altar.Position);
+#line default
+        }
+    }
+}
+
+namespace DocSnippets.docs_modding_client_reads_4
+{
+    using static DocSnippets.docs_modding_client_reads_4.Stubs;
+    internal static class Stubs
+    {
+        public static void PointAt(string label, WorldPosition at) { }
+    }
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+            EntityId chest = default;
+            WorldPosition at = default;
+#line 92 "docs/kiln/modding/client-reads.md"
+if (ClientPlaces.IsChestLooted(chest) == false)
+    PointAt("Not looted yet", at);
+#line default
+        }
+    }
+}
+
+namespace DocSnippets.docs_modding_client_reads_5
+{
+    using static DocSnippets.docs_modding_client_reads_5.Stubs;
+    internal static class Stubs
+    {
+        public static void ShowHint(string text) { }
+        public static void SetMyVolume(float volume) { }
+        public static void RedrawHints() { }
+    }
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+#line 106 "docs/kiln/modding/client-reads.md"
+if (GameUserSettings.TryGetBinding(GameAction.Interact, out var use))
+    ShowHint("Open: " + use.DisplayName);
+if (GameUserSettings.TryGetVolumes(out var volume))
+    SetMyVolume(volume.Master * volume.Game);
+var watching = GameUserSettings.OnChanged(RedrawHints);
+#line default
+        }
+    }
+}
+
+namespace DocSnippets.docs_modding_client_reads_6
+{
+    using static DocSnippets.docs_modding_client_reads_6.Stubs;
+    internal static class Stubs
+    {
+        public static void PickLines(string voice) { }
+    }
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+#line 131 "docs/kiln/modding/client-reads.md"
+if (Appearance.ClientOf(Client.LocalPlayer) is { Voice: { IsNone: false } voice })
+    PickLines(voice.DisplayName);
+#line default
+        }
+    }
+}
+
+namespace DocSnippets.docs_modding_client_reads_7
+{
+    using static DocSnippets.docs_modding_client_reads_7.Stubs;
+    internal static class Stubs
+    {
+        public static void ShowShroud(System.TimeSpan left, int? fullSeconds) { }
+        public static void ShowGlider(string name) { }
+    }
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+#line 144 "docs/kiln/modding/client-reads.md"
+var me = PlayerStates.Read(Client.LocalPlayer);
+if (me?.ShroudTimeLeft is { } left)
+    ShowShroud(left, me.ShroudResistanceMax); // the full time, in seconds
+if (Client.TryGetOtherPlayers(out var others))
+    foreach (var other in others)
+        if (PlayerStates.Check(other.Entity, PlayerStateId.Gliding) == true)
+            ShowGlider(other.DisplayName);
 #line default
         }
     }

@@ -6,7 +6,7 @@ namespace DocSnippets.docs_modding_animations_1
 {
     public sealed partial class Snippet : Mod
     {
-#line 482 "docs/kiln/modding/animations.md"
+#line 487 "docs/kiln/modding/animations.md"
 public static LayerBlock Legs { get; } = new()
 {
     Name = "legs", Mode = "override", Bones = ["leg_r"],
@@ -22,7 +22,7 @@ public static LayerBlock Legs { get; } = new()
 
 namespace DocSnippets.docs_modding_animations_2
 {
-#line 659 "docs/kiln/modding/animations.md"
+#line 664 "docs/kiln/modding/animations.md"
 public sealed class Leaning : Mod
 {
     private sealed class Lean { public required AnimationLease Lease; public double Yaw; }
@@ -68,7 +68,7 @@ public sealed class Leaning : Mod
 
 namespace DocSnippets.docs_modding_animations_3
 {
-#line 734 "docs/kiln/modding/animations.md"
+#line 739 "docs/kiln/modding/animations.md"
 public sealed class Watching : Mod
 {
     // What the outer clips hold, and how fast the head moves.
@@ -147,7 +147,7 @@ public sealed class Watching : Mod
 
 namespace DocSnippets.docs_modding_animations_4
 {
-#line 825 "docs/kiln/modding/animations.md"
+#line 830 "docs/kiln/modding/animations.md"
 public static class Beats
 {
     // On the server tick, when the second beat of two begins.
@@ -158,7 +158,7 @@ public static class Beats
 
 namespace DocSnippets.docs_modding_animations_5
 {
-#line 854 "docs/kiln/modding/animations.md"
+#line 859 "docs/kiln/modding/animations.md"
 public static class Shivers
 {
     // From client code: this player sees their mount shiver, and nobody is sent anything.
@@ -183,7 +183,7 @@ namespace DocSnippets.docs_modding_animations_6
 {
     public sealed partial class Snippet : Mod
     {
-#line 934 "docs/kiln/modding/animations.md"
+#line 939 "docs/kiln/modding/animations.md"
 // The state's guid, from cooked/thrower.graph.json: states["rock-throw"].guid.
 private static readonly Guid RockThrowState = new("00000000-0000-0000-0000-000000000000");
 
@@ -206,7 +206,7 @@ public AnimationLease? Throw(EntityId creature)
 
 namespace DocSnippets.docs_modding_animations_7
 {
-#line 1178 "docs/kiln/modding/animations.md"
+#line 1183 "docs/kiln/modding/animations.md"
 public sealed class VillagerMovesMod : Mod
 {
     private const string Id = "my-mod";

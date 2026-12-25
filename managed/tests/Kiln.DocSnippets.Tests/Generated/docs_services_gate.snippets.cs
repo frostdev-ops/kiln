@@ -39,7 +39,7 @@ namespace DocSnippets.docs_services_gate_2
     {
         public async Task Run()
         {
-#line 213 "docs/kiln/services/gate.md"
+#line 221 "docs/kiln/services/gate.md"
 // while the mod's effect is on: stamina never under 20, and falls no faster than about 4 m/s, inside the game's own step
 var key = PlayerKeys.Of(player);
 GateHold? stamina = null, falling = null;
@@ -55,6 +55,37 @@ falling?.Dispose();
 // the mod's own code writes the countdown inside the step: it says so, once
 GateDeclaration said = Gate.DeclareInPlace(CharacterState.OutsideCountdown);
 if (!said.Ok) throw new InvalidOperationException(said.Reason);
+#line default
+        }
+    }
+}
+
+namespace DocSnippets.docs_services_gate_3
+{
+    using static DocSnippets.docs_services_gate_3.Stubs;
+    internal static class Stubs
+    {
+        public static PlayerRef player => default!;
+        public static System.Numerics.Vector3 forward => default!;
+    }
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+#line 265 "docs/kiln/services/gate.md"
+// a lunge of a quarter second; `forward` is the way it goes, along the ground
+var key = PlayerKeys.Of(player);
+Context.Tasks.Run("lunge", async ctx =>
+{
+    // nothing animates the body: 12 m/s that way
+    using GateHold x = Gate.Hold(CharacterState.Velocity.X, key, GateHoldKind.Pin, 12 * forward.X, cadence: GateCadence.Inline);
+    using GateHold z = Gate.Hold(CharacterState.Velocity.Z, key, GateHoldKind.Pin, 12 * forward.Z, cadence: GateCadence.Inline);
+
+    // an attack's animation carries the body, and the velocity hold does nothing then: it goes twice as far ahead
+    using GateHold ahead = Gate.Hold(CharacterState.RootMotionScale.Z, key, GateHoldKind.Pin, 2, cadence: GateCadence.Inline);
+
+    await Task.Delay(TimeSpan.FromMilliseconds(250), ctx.Cancellation);
+});   // the holds end with the task's block: the game's own numbers again
 #line default
         }
     }

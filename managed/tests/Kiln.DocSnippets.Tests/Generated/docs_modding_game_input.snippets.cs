@@ -46,6 +46,11 @@ _watch = GameInput.OnSample((ref GameInputSample s) => _heldMelee = s.HeldKind =
 
 namespace DocSnippets.docs_modding_game_input_3
 {
+    using static DocSnippets.docs_modding_game_input_3.Stubs;
+    internal static class Stubs
+    {
+        public static bool InTheAir() => false;
+    }
     public sealed partial class Snippet : Mod
     {
         public async Task Run()
@@ -56,6 +61,7 @@ GameInput.TapOrHold(new()
     Source = [GameAction.Jump, GameAction.Glide],
     Tap = [GameAction.Jump],
     Hold = [GameAction.Glide],
+    When = () => InTheAir(),   // your own test: is the player in the air?
 });
 #line default
         }
@@ -69,7 +75,7 @@ namespace DocSnippets.docs_modding_game_input_4
         public async Task Run()
         {
             IDisposable? _bow;
-#line 69 "docs/kiln/modding/game-input.md"
+#line 71 "docs/kiln/modding/game-input.md"
 _bow = GameInput.OnSample((ref GameInputSample s) =>
 {
     if (s.HeldKind == ActionKind.Bow && s.BowFullyDrawn && s.IsHeld(GameAction.PrimaryAttack))
@@ -91,7 +97,7 @@ namespace DocSnippets.docs_modding_game_input_5
     {
         public async Task Run()
         {
-#line 82 "docs/kiln/modding/game-input.md"
+#line 84 "docs/kiln/modding/game-input.md"
 if (GameInput.WasPressed(GameAction.Dodge)) Log.Info("dodge went down at the last sample");
 bool aiming = GameInput.IsHeld(GameAction.SecondaryAttack);
 bool wandInHand = GameInput.HeldItem == myWand;  // ItemId? of the item in hand, null when nothing is held
@@ -104,7 +110,7 @@ namespace DocSnippets.docs_modding_game_input_6
 {
     using System.Numerics;
     using Kiln;
-#line 101 "docs/kiln/modding/game-input.md"
+#line 103 "docs/kiln/modding/game-input.md"
 
 
 
@@ -154,7 +160,7 @@ namespace DocSnippets.docs_modding_game_input_7
 {
     public sealed partial class Snippet : Mod
     {
-#line 160 "docs/kiln/modding/game-input.md"
+#line 162 "docs/kiln/modding/game-input.md"
 public async Task CastOnce(GameInputPlayer player, TimeSpan charge)
 {
     var aim = player.Hold(GameAction.SecondaryAttack);
@@ -174,7 +180,7 @@ namespace DocSnippets.docs_modding_game_input_8
 {
     public sealed partial class Snippet : Mod
     {
-#line 177 "docs/kiln/modding/game-input.md"
+#line 179 "docs/kiln/modding/game-input.md"
 public async Task<bool> ThirdSpell(GameInputPlayer player) => (await player.SelectAmmo(2)).Ok;
 public async Task<bool> NextSpell(GameInputPlayer player) => (await player.StepAmmo(1)).Ok;  // while aiming only
 #line default
@@ -185,7 +191,7 @@ namespace DocSnippets.docs_modding_game_input_9
 {
     public sealed partial class Snippet : Mod
     {
-#line 194 "docs/kiln/modding/game-input.md"
+#line 196 "docs/kiln/modding/game-input.md"
 // what is nocked, and everything this bow can shoot, in the game's order
 public void ShowArrows()
 {
@@ -228,7 +234,7 @@ namespace DocSnippets.docs_modding_game_input_10
     {
         public async Task Run()
         {
-#line 242 "docs/kiln/modding/game-input.md"
+#line 244 "docs/kiln/modding/game-input.md"
 // a fire arrow: two more per shot and half again the damage; nobody may choose the cursed one
 if (Capabilities.Is("combat.release"))  // off on a joined client or a build without the shot's hook
     Combat.OnRelease((ref ReleaseEvent e) =>
