@@ -16,11 +16,12 @@ case ${1:-} in
     : "${KILN_RELEASE_VERSION:?the version of the release}"
     cp -a "$PIPE_SRC/." "$work/src/"
     chmod -R u+w "$work/src"
-    # `git archive` leaves an empty folder where a submodule is; here a file beside it has its commit
-    while IFS= read -r pin; do
-      mkdir -p "${pin%.commit}"
+    # `git archive` leaves an empty folder where a submodule is. Here a file beside it has its commit, and no other *.commit is of that kind
+    while IFS= read -r -d '' pin; do
+      [[ $(<"$pin") =~ ^[0-9a-f]{40}$ && ! -e ${pin%.commit} ]] || continue
+      mkdir "${pin%.commit}"
       rm "$pin"
-    done < <(python3 -I -c 'import json, os; print(*(f"{x}.commit" for x in json.loads(os.environ.get("PIPE_SUBMODULES", "{}"))), sep="\n")' | sed "/^$/d; s|^|$work/src/|")
+    done < <(find "$work/src" -type f -name '*.commit' -print0)
     pack src "kiln-$KILN_RELEASE_VERSION" "$PIPE_DATE" "kiln-$KILN_RELEASE_VERSION-src.tar.gz"
     ;;
   shroudforge)
