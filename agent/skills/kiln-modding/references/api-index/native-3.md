@@ -1,4 +1,4 @@
-# Native ABI rows (mod API 0.2.77): part 3 of 4
+# Native ABI rows (mod API 0.2.78): part 3 of 4
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
@@ -81,8 +81,8 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_playeranim.h `KilnPlayerAnimApi.pose_info` @168 `0.2.74` — a pose's numbers (appended in 0.2.0-dev.33.28; check header.size before calling) ---- Any thread.
 - kiln_playeranim.h `KilnPlayerAnimApi.pose_numbers` @176 `0.2.74` — Server tick outside programs.
 - kiln_playeranim.h `KilnPlayerAnimApi.clock` @184 `0.2.74` — Server tick outside programs.
-- kiln_playeranim.h `KilnPlayerAnimApi.graph_info` @192 `upcoming` — any animation graph (appended in 0.2.0-dev.33.33; check header.size before calling) ---- Any thread. guid...
-- kiln_playeranim.h `KilnPlayerAnimApi.graph_enters` @200 `upcoming` — Any thread. *out = 1 when the served graph enters a state on this state-input id (the FNV-1a-32 of the...
+- kiln_playeranim.h `KilnPlayerAnimApi.graph_info` @192 `0.2.78` — any animation graph (appended in 0.2.0-dev.33.33; check header.size before calling) ---- Any thread. guid...
+- kiln_playeranim.h `KilnPlayerAnimApi.graph_enters` @200 `0.2.78` — Any thread. *out = 1 when the served graph enters a state on this state-input id (the FNV-1a-32 of the...
 
 ## services/kiln_players.h — service `kiln.players`
 ### KilnPlayersApi — 120 bytes
