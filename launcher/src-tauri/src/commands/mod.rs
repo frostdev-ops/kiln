@@ -148,6 +148,7 @@ pub const NAMES: &[&str] = &[
     "saves_restore",
     "saves_delete",
     "saves_slots",
+    "saves_old_copies",
     "saves_archives",
     "saves_archive",
     "saves_archive_slots",

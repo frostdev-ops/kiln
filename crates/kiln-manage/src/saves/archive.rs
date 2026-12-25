@@ -5,8 +5,8 @@
 
 use super::{
     BackupReason, SaveDir, active_profile, backup_into, backup_lock, backup_relative, client_store, copy_verified,
-    files_of, kiln_restore_folder, new_build_lock, prune_in, restore_files, restore_path, rfc3339, stamp,
-    with_kiln_world_dirs,
+    files_of, is_old_copy, is_old_copy_dir, kiln_restore_folder, new_build_lock, prune_in, restore_files, restore_path,
+    rfc3339, stamp, with_kiln_world_dirs,
 };
 use crate::game::{GameInstall, GameKind};
 use crate::hash;
@@ -124,6 +124,10 @@ pub struct SaveArchive {
     pub files: u32,
     pub bytes: u64,
     pub manifest_sha256: String,
+    /// (0.2.0-dev.33.32) The files came out of a `migrated` folder ([`super::OLD_COPIES_FOLDER`]): a save of the game's
+    /// old format, which goes back there and nowhere else. Worked out from `source_subdir` when listed, never written.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub from_old_copies: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -522,13 +526,18 @@ struct GroupedSlot {
     files: Vec<(String, String, PathBuf, u64, SystemTime)>,
 }
 
-fn scan_grouped_slots(saves: &[SaveDir]) -> Result<Vec<GroupedSlot>> {
+/// The save files of `saves` grouped into worlds and characters: the ones the game loads, or (`old`) the old copies in
+/// its `migrated` folders.
+fn scan_grouped_slots(saves: &[SaveDir], old: bool) -> Result<Vec<GroupedSlot>> {
     let mut map: BTreeMap<(String, String, String), GroupedSlot> = BTreeMap::new();
     for d in saves {
         if is_kiln_dir_label(&d.label) {
             continue;
         }
         for (rel, abs) in files_of(d)? {
+            if is_old_copy(d, &rel) != old {
+                continue;
+            }
             let (sub, file) = split_rel(&rel);
             let sub = sub.to_string();
             let file_name = file.to_string();
@@ -606,12 +615,40 @@ fn to_logical_slot(install: &GameInstall, g: &GroupedSlot) -> Result<LogicalSave
 }
 
 pub fn list_slots_in(install: &GameInstall, saves: &[SaveDir]) -> Result<Vec<LogicalSaveSlot>> {
-    let groups = scan_grouped_slots(saves)?;
+    let groups = scan_grouped_slots(saves, false)?;
     groups.iter().map(|g| to_logical_slot(install, g)).collect()
 }
 
 pub fn list_slots(install: &GameInstall) -> Result<Vec<LogicalSaveSlot>> {
     list_slots_in(install, &super::save_dirs(install)?)
+}
+
+/// (0.2.0-dev.33.32) A `migrated` folder that holds saves of the old format, and how many worlds and characters.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OldSaveCopies {
+    pub folder: String,
+    pub count: u32,
+}
+
+/// The `migrated` folders of `saves` that hold saves of the old format, by path. Empty when there are none.
+pub fn old_copies_in(saves: &[SaveDir]) -> Result<Vec<OldSaveCopies>> {
+    let mut folders: BTreeMap<PathBuf, u32> = BTreeMap::new();
+    for g in scan_grouped_slots(saves, true)? {
+        let mut folder = g.dir.path.clone();
+        for part in g.subdir.split('/') {
+            folder.push(part);
+            if is_old_copy_dir(part) {
+                break;
+            }
+        }
+        *folders.entry(folder).or_default() += 1;
+    }
+    Ok(folders.into_iter().map(|(folder, count)| OldSaveCopies { folder: folder.display().to_string(), count }).collect())
+}
+
+pub fn old_copies(install: &GameInstall) -> Result<Vec<OldSaveCopies>> {
+    old_copies_in(&super::save_dirs(install)?)
 }
 
 // ---- archive storage ----
@@ -783,8 +820,9 @@ pub fn list_archives(dirs: &DataDirs, install: &GameInstall) -> Result<Vec<SaveA
         if !e.file_type().is_ok_and(|t| t.is_dir()) {
             continue;
         }
-        let Ok(m) = read_manifest_from(&e.path()) else { continue };
+        let Ok(mut m) = read_manifest_from(&e.path()) else { continue };
         if m.archive.game_id == install.id && m.archive.id == name {
+            m.archive.from_old_copies = is_old_copy_dir(&m.archive.source_subdir);
             out.push(m.archive);
         }
     }
@@ -851,7 +889,7 @@ pub fn archive_slot_in(
     // a profile switch that was cut short would bring back what this frees, or archive the other profile's world
     super::profile_saves::recover_pending_locked(dirs, install, saves, running)?;
 
-    let groups = scan_grouped_slots(saves)?;
+    let groups = scan_grouped_slots(saves, false)?;
     let group = groups
         .into_iter()
         .find(|g| g.files.iter().any(|(_, _, abs, _, _)| same_host_path(abs, req_path)))
@@ -953,6 +991,7 @@ pub fn archive_slot_in(
         files: entries.len() as u32,
         bytes: entries.iter().map(|e| e.size).sum(),
         manifest_sha256,
+        from_old_copies: false,
     };
     let mut manifest = ArchiveManifest { format: 1, archive: archive.clone(), entries };
     let mut json = serde_json::to_vec_pretty(&manifest)?;
@@ -1036,6 +1075,16 @@ pub fn archive_slot_in(
 // ---- slot occupancy & remapping ----
 
 fn resolve_target_dir<'a>(saves: &'a [SaveDir], archive: &SaveArchive) -> Result<&'a SaveDir> {
+    // An old copy goes back to where it came from or stays in the archive: anywhere else (Steam's remote/ has no sub
+    // folders) a file of its name is a save the game loads.
+    if is_old_copy_dir(&archive.source_subdir) {
+        return saves
+            .iter()
+            .find(|d| d.label == archive.source_dir_label && d.recursive && !is_kiln_dir_label(&d.label))
+            .ok_or_else(|| {
+                Error::new(ErrorCode::Refused, "The folder this old copy came from is not there, so it stays in the archive.")
+            });
+    }
     if let Some(d) = saves.iter().find(|d| d.label == archive.source_dir_label && !is_kiln_dir_label(&d.label)) {
         return Ok(d);
     }
@@ -1135,6 +1184,22 @@ fn existing_files_in_slot(dir: &SaveDir, subdir: &str, slot_key: &str) -> Result
     Ok(out)
 }
 
+/// The first file of an archived old copy whose place in the `migrated` folder holds something else. Nothing there is
+/// ever written over: the game reads none of it, so neither copy is worth the other.
+fn other_old_copy(dir: &SaveDir, m: &ArchiveManifest) -> Result<Option<String>> {
+    for e in m.entries.iter().filter(|e| e.role == "slot") {
+        let file = split_rel(&e.rel).1;
+        let there = restore_path(&dir.path, &join_rel(&m.archive.source_subdir, file))?;
+        match std::fs::symlink_metadata(&there) {
+            Ok(md) if md.is_file() && md.len() == e.size && hash::sha256_file(&there)?.0.eq_ignore_ascii_case(&e.sha256) => {}
+            Ok(_) => return Ok(Some(file.to_string())),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+            Err(err) => return Err(err.into()),
+        }
+    }
+    Ok(None)
+}
+
 pub fn slot_options_in(
     dirs: &DataDirs,
     install: &GameInstall,
@@ -1146,8 +1211,10 @@ pub fn slot_options_in(
     let target_dir = resolve_target_dir(saves, &m.archive)?;
     let subdir = effective_subdir(target_dir, &m.archive);
     let mut cands = candidate_slots(m.archive.kind, m.archive.slot_format);
-    // Include the archive's original slot only if it was a custom legacy 8-hex id outside the standard 10.
-    if m.archive.slot_format == SlotFormat::LegacyHex
+    if is_old_copy_dir(&m.archive.source_subdir) {
+        // an old copy has no slot of the game to go to, only the place it came from
+        cands = vec![(m.archive.original_slot.clone(), m.archive.original_slot_index, m.archive.original_slot.clone())];
+    } else if m.archive.slot_format == SlotFormat::LegacyHex
         && !cands.iter().any(|(k, _, _)| k.eq_ignore_ascii_case(&m.archive.original_slot))
     {
         cands.insert(0, (m.archive.original_slot.clone(), m.archive.original_slot_index, m.archive.original_slot.clone()));
@@ -1155,14 +1222,18 @@ pub fn slot_options_in(
 
     let mut out = Vec::new();
     for (slot_key, slot_index, file) in cands {
-        let existing = existing_files_in_slot(target_dir, subdir, &slot_key)?;
+        let existing = if is_old_copy_dir(&m.archive.source_subdir) {
+            other_old_copy(target_dir, &m)?.into_iter().collect()
+        } else {
+            existing_files_in_slot(target_dir, subdir, &slot_key)?.into_iter().map(|(f, _)| f).collect::<Vec<_>>()
+        };
         let is_original = slot_key.eq_ignore_ascii_case(&m.archive.original_slot);
         out.push(SlotOccupancy {
             slot_key,
             slot_index,
             file,
             occupied: !existing.is_empty(),
-            existing_file: existing.first().map(|(f, _)| f.clone()),
+            existing_file: existing.into_iter().next(),
             is_original,
             recommended: false,
             target_dir_label: target_dir.label.clone(),
@@ -1308,9 +1379,14 @@ pub fn restore_archive_in(
         ));
     }
     let subdir = effective_subdir(target_dir, &m.archive);
+    let old_copy = is_old_copy_dir(&m.archive.source_subdir);
 
     let chosen_slot = match target_slot {
+        Some(s) if old_copy && !s.trim().eq_ignore_ascii_case(&m.archive.original_slot) => {
+            return Err(Error::invalid("An old copy goes back where it came from, not into another slot."));
+        }
         Some(s) => validate_target_slot(m.archive.kind, m.archive.slot_format, s)?,
+        None if old_copy => m.archive.original_slot.clone(),
         None => {
             let opts = slot_options_in(dirs, install, saves, archive_id)?;
             opts.into_iter()
@@ -1325,7 +1401,13 @@ pub fn restore_archive_in(
         }
     };
 
-    let existing_in_slot = existing_files_in_slot(target_dir, subdir, &chosen_slot)?;
+    if old_copy && let Some(file) = other_old_copy(target_dir, &m)? {
+        return Err(Error::new(
+            ErrorCode::Conflict,
+            format!("{subdir} already has a different {file}. Kiln doesn't replace it, so this old copy stays in the archive."),
+        ));
+    }
+    let existing_in_slot = if old_copy { Vec::new() } else { existing_files_in_slot(target_dir, subdir, &chosen_slot)? };
     if !existing_in_slot.is_empty() && !allow_overwrite {
         return Err(Error::new(
             ErrorCode::Conflict,
@@ -1342,6 +1424,11 @@ pub fn restore_archive_in(
     let mut will_overwrite_any = !existing_in_slot.is_empty();
 
     for e in &m.entries {
+        // Kiln's records in an old copy's archive are from the day it was made. Freeing the "slot" left the ones in the
+        // game folder, which the characters and worlds of today use: those stay.
+        if old_copy && e.role != "slot" {
+            continue;
+        }
         let src = restore_path(&dir, &format!("{}/{}", e.dir, e.rel))?;
         let target = if e.role == "slot" {
             let remapped_rel = remap_slot_rel(
@@ -1353,6 +1440,9 @@ pub fn restore_archive_in(
             )?;
             let target = restore_path(&target_dir.path, &remapped_rel)?;
             restored_files.push(split_rel(&remapped_rel).1.to_string());
+            if old_copy && std::fs::symlink_metadata(&target).is_ok() {
+                continue; // the same file is there already (other_old_copy)
+            }
             planned_slot_targets.insert(target.clone());
             target
         } else if let Some(kiln_rel) = kiln_restore_folder(&e.role) {

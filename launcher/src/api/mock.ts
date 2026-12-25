@@ -543,6 +543,32 @@ const liveSaveFiles: Record<string, SaveSlot[]> = {};
 const liveSaveOwner: Record<string, SaveOwner> = {};
 const stashedSaveSets: Record<string, Record<string, { files: SaveSlot[]; updated: string }>> = {};
 const mockArchivesByGame: Record<string, { archive: SaveArchive; files: SaveSlot[] }[]> = {};
+/** `?oldSaves`: the game has moved six old worlds into `default/migrated`, and one of them was archived before 33.32.
+ *  `?oldSaves=taken`: the folder has another file of the archived one's name by now. */
+const OLD_SAVES = typeof location !== "undefined" ? new URLSearchParams(location.search).get("oldSaves") : null;
+const OLD_SAVES_SEED = OLD_SAVES !== null;
+const MOCK_OLD_COPIES_FOLDER = "C:/Users/player/Saved Games/keen games/Enshrouded/default/migrated";
+const mockOldCopyArchive = (gameId: string): { archive: SaveArchive; files: SaveSlot[] } => ({
+  archive: {
+    id: "20261221T203000Z-old",
+    gameId,
+    name: "Old base",
+    kind: "world",
+    slotFormat: "legacy-hex",
+    originalSlot: "3ad85aea",
+    originalSlotIndex: 0,
+    sourceDirLabel: "local",
+    sourceSubdir: "default/migrated",
+    created: "2026-12-21T20:30:00Z",
+    freedSlot: true,
+    hasKilnData: false,
+    files: 4,
+    bytes: 6_291_456,
+    manifestSha256: "0".repeat(64),
+    fromOldCopies: true,
+  },
+  files: [],
+});
 let mockArchiveSeq = 1;
 type MockKilnDataFile = {
   category: "kiln-characters" | "kiln-worlds" | "kiln-worldtables" | "kiln-build-regions" | "kiln-terrain";
@@ -1355,6 +1381,11 @@ function mockLogicalSlots(gameId: string): LogicalSaveSlot[] {
 function mockSlotOptions(gameId: string, archiveId: string): SlotOccupancy[] {
   const rec = (mockArchivesByGame[gameId] ?? []).find((r) => r.archive.id === archiveId) ?? reject("not_found", `No archive '${archiveId}'.`);
   const a = rec.archive;
+  if (a.fromOldCopies) {
+    const taken = OLD_SAVES === "taken";
+    return [{ slotKey: a.originalSlot, slotIndex: a.originalSlotIndex ?? null, file: a.originalSlot, occupied: taken,
+      existingFile: taken ? a.originalSlot : null, isOriginal: true, recommended: !taken, targetDirLabel: a.sourceDirLabel, steamCloud: false }];
+  }
   const active = mockLogicalSlots(gameId);
   const cands: { slotKey: string; slotIndex: number | null; file: string }[] =
     a.slotFormat === "ksd"
@@ -3466,7 +3497,13 @@ const handlers: Record<string, Handler> = {
   },
   saves_delete: (a) => { backups[S(a.gameId)] = (backups[S(a.gameId)] ?? []).filter((b) => b.id !== a.backupId); return null; },
   saves_slots: (a) => { const gid = S(a.gameId); gameOf(gid); return mockLogicalSlots(gid); },
-  saves_archives: (a) => { const gid = S(a.gameId); gameOf(gid); return (mockArchivesByGame[gid] ?? []).map((r) => clone(r.archive)); },
+  saves_old_copies: (a) => { gameOf(S(a.gameId)); return OLD_SAVES_SEED ? [{ folder: MOCK_OLD_COPIES_FOLDER, count: 6 }] : []; },
+  saves_archives: (a) => {
+    const gid = S(a.gameId);
+    gameOf(gid);
+    if (OLD_SAVES_SEED) mockArchivesByGame[gid] ??= [mockOldCopyArchive(gid)];
+    return (mockArchivesByGame[gid] ?? []).map((r) => clone(r.archive));
+  },
   saves_archive: (a) => {
     const gid = S(a.gameId);
     gameOf(gid);
@@ -3523,6 +3560,9 @@ const handlers: Record<string, Handler> = {
     const chosen = requested
       ? (opts.find((o) => o.slotKey.toLowerCase() === requested.toLowerCase()) ?? reject("invalid_argument", `Invalid target slot ${requested}`))
       : (opts.find((o) => o.recommended) ?? reject("conflict", "All save slots are occupied."));
+    if (chosen.occupied && rec.archive.fromOldCopies) {
+      reject("conflict", `${rec.archive.sourceSubdir} already has a different ${chosen.existingFile}. Kiln doesn't replace it, so this old copy stays in the archive.`);
+    }
     if (chosen.occupied && !allowOverwrite) {
       reject("conflict", `Slot ${chosen.slotKey} is occupied. Choose a free slot or confirm overwriting with a backup.`);
     }

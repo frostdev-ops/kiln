@@ -511,7 +511,9 @@ impl Walk {
                 if world { self.unchecked_worlds.push(path.display().to_string()); }
                 continue;
             };
-            let recurse = source.recursive && (include_backups || !name.eq_ignore_ascii_case("backup"));
+            // neither the game's rolling copies nor its old-format ones are a world it loads
+            let copies = name.eq_ignore_ascii_case("backup") || name.eq_ignore_ascii_case(saves::OLD_COPIES_FOLDER);
+            let recurse = source.recursive && (include_backups || !copies);
             if crate::util::is_link_path(&path, &md) || (world && !md.is_file()) {
                 self.incomplete |= world || recurse;
                 if world { self.unchecked_worlds.push(path.display().to_string()); }
@@ -553,7 +555,7 @@ pub fn scan_dirs_with_options(dirs: &[SaveDir], include_backups: bool) -> VoxelE
     report
 }
 
-/// Scans local save directories (ignoring `backup/` folders) and returns worlds exceeding vanilla limits.
+/// Scans local save directories (ignoring `backup/` and `migrated/` folders) and returns worlds exceeding vanilla limits.
 pub fn scan_dirs(dirs: &[SaveDir]) -> VoxelEnvelopeReport {
     scan_dirs_with_options(dirs, false)
 }
