@@ -74,7 +74,7 @@ public sealed unsafe class GameInputTests : IDisposable
     public void The_binding_is_kiln_client_game_input_h_byte_for_byte()
     {
         Assert.Equal(72, sizeof(GameInputNative.Sample));
-        Assert.Equal(80, sizeof(GameInputNative.Table));
+        Assert.Equal(88, sizeof(GameInputNative.Table));
         Assert.Equal(16, sizeof(GameInputNative.HoldSpec));
         var s = default(GameInputNative.Sample);
         Assert.Equal(4, Offset(&s, &s.Player));
@@ -162,7 +162,7 @@ public sealed unsafe class GameInputTests : IDisposable
     {
         var input = typeof(GameInput);
         Assert.True(input.IsAbstract && input.IsSealed);  // static
-        Assert.Equal(new[] { "Available", "HeldItem", "HotbarSlot", "IsHeld", "OnSample", "OnSampleWith", "Play", "Repeat", "WasPressed" },
+        Assert.Equal(new[] { "Available", "HeldItem", "HotbarSlot", "IsHeld", "IsHeldInGame", "OnSample", "OnSampleWith", "Play", "Repeat", "WasPressed" },
             input.GetMembers(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.DeclaredOnly)
                 .Where(m => m is not System.Reflection.MethodInfo { IsSpecialName: true }).Select(m => m.Name).Order());
         var sample = typeof(GameInputSample);
