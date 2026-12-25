@@ -33,6 +33,7 @@ PATIENCE_S = 10          # so long smaller steps may pass one that does not fit;
 GROWS_S = 30             # so long after its start a step's memory may not show yet in what the machine has free
 RED_BEFORE = "red before with the same inputs"
 NO_TEST = "ran no test"
+GOING_S = 3              # after a step was ended by a signal from outside: so long the engine waits to hear whether it is to end too
 
 
 # ---------------------------------------------------------------- one step
@@ -369,6 +370,7 @@ class Engine:
         self.cut = threading.Event()    # ends the steps that run: stop, or a red gate
         self.ended = queue.Queue()
         self.tasks = {}
+        self.before = {}         # step -> the line with which it ended before an earlier engine of this run went away
         self.halt = None         # (verdict, text): why no new step is started
         self.alone = None        # the step that runs with nothing beside it
         self.files = {}          # step -> its files of the repository, a submodule as all of its files
@@ -446,20 +448,26 @@ class Engine:
 
     def _resume(self):
         """What ended in this run before the engine was killed or stopped stays ended."""
-        before = {e["step"]: e for e in formats.Journal.read(self.run.journal_path) if e["ev"] == "end"}
+        self.before = {e["step"]: e for e in formats.Journal.read(self.run.journal_path) if e["ev"] == "end" and e["verdict"] not in ("INFRA", "STOPPED")}
         for t in self.tasks.values():
-            e = before.get(t.step.name)
-            if not e or t.state == "done" or e["verdict"] in ("INFRA", "STOPPED") or not self._make_key(t) or t.key != e["key"]:
-                continue
-            r = self.run.result(t.step.name)
-            if r and r["key"] == t.key and r["verdict"] == e["verdict"] and all(self.store.get(o["sha256"]) for o in r["outputs"]):
-                t.state, t.result = "done", r
-                self._gate(t)
-                if self.far:
-                    self.far.passed(t)
+            if t.state != "done" and t.step.name in self.before and self._make_key(t):
+                self._had_ended(t)
         done = sum(t.state == "done" for t in self.tasks.values())
         if done:
             self.say(f"goes on with run {self.run.name}: {done} of {len(self.tasks)} steps had ended")
+
+    def _had_ended(self, t):
+        """Did this run end the step before, with the key it has now? On another machine than that one its key is known only later, once
+        what it needs has come from the shared store."""
+        e = self.before.pop(t.step.name, None)
+        r = self.run.result(t.step.name) if e and e["key"] == t.key else None
+        if not r or r["key"] != t.key or r["verdict"] != e["verdict"] or not all(self.store.get(o["sha256"]) for o in r["outputs"]):
+            return False
+        t.state, t.result = "done", r
+        self._gate(t)
+        if self.far:
+            self.far.passed(t)
+        return True
 
     def _passed(self, t):
         return t.state == "done" and (t.result["verdict"] == "PASS" or self.run.accepted(t.step.name, t.key))
@@ -518,6 +526,8 @@ class Engine:
             return True
         if not self._make_key(t):
             return False
+        if self._had_ended(t):
+            return True
         lacks = [n for n in s.needs if not self.machine.offers(n)]
         if s.problem:
             self._finish(t, "BROKEN", s.problem)
@@ -574,7 +584,7 @@ class Engine:
             return False
         low = self.run.disk_low()
         if low and not running:
-            self._trim()
+            self.tidy_store()
             low = self.run.disk_low()
             if low:
                 self._halt("INFRA", low)
@@ -600,7 +610,7 @@ class Engine:
 
     def _take(self, t):
         r = self.store.result(t.step.name, t.key)
-        if not r or not self.store.usable(r):
+        if not r or unfit(t.step, r["outputs"]) or not self.store.usable(r):
             return False
         origin = r["reused_from"] or {"commit": r["commit"], "began": r["began"], "machine": r["machine"]}
         r = {**r, "reused_from": origin, "commit": self.tree.commit, "tree": self.tree.tree, "dirty": self.tree.dirty, "tries": []}
@@ -663,6 +673,8 @@ class Engine:
                 if e2.why == "exit":
                     e2.note = "verify: the outside world is not what the step says it made"
                 e = e2
+            if e.why in ("signal", "exit") and not (e.why == "exit" and e.exit == 0) and self.stop.wait(GOING_S if _ended_by_others(e) else 0.2):
+                e.why = "stopped"   # the machine, or the job this runs in, is being ended: that is no answer of the step
             spoiled = next((p for p, look in must.items() if _look(p) != look), "")
             bad_report, bad_outputs, outputs, report = "", "", [], {}
             try:
@@ -784,15 +796,11 @@ class Engine:
         for base, dirs, files in stores.open_walk(out):
             made += [os.path.relpath(os.path.join(base, n), out) for n in [*files, *(d for d in dirs if os.path.islink(os.path.join(base, d)))]]
         good = ended.why == "exit" and ended.exit == 0
-        rules = {p: graphs.pattern(p) for p in s.out}
-        extra = [p for p in made if not any(r.fullmatch(p) for r in rules.values())]
         if not good:  # what a red step leaves is kept as far as it is declared
-            made = [p for p in made if p not in extra]
-        elif extra:
-            raise PipeError(f"it left an output that its out does not name: {extra[0]}" + (f" (and {len(extra) - 1} more)" if extra[1:] else ""))
-        missing = [p for p, r in rules.items() if not any(r.fullmatch(x) for x in made)]
-        if missing and good:
-            raise PipeError(f"it ended well but made no file for its out {missing[0]!r}")
+            rules = [graphs.pattern(p) for p in s.out]
+            made = [p for p in made if any(r.fullmatch(p) for r in rules)]
+        elif misnamed(s, made):
+            raise PipeError(misnamed(s, made))
         outputs = []
         for p in sorted(made):
             full = os.path.join(out, p)
@@ -808,8 +816,8 @@ class Engine:
                 outputs.append({"path": p, "mode": "755" if mode & 0o111 else "644", "sha256": sha, "size": size})
             else:
                 raise PipeError(f"its output {p} is neither a file nor a link")
-        if s.kind == "fetch" and good and [o["sha256"] for o in outputs] != [s.sha256]:
-            raise PipeError(f"it brought {', '.join(o['sha256'] for o in outputs) or 'nothing'}, not the one file with the SHA-256 it names ({s.sha256})")
+        if good and unfit(s, outputs):
+            raise PipeError(unfit(s, outputs))
         return outputs
 
     # ------------------------------------------------------------ after a try
@@ -914,19 +922,36 @@ class Engine:
             verdict = "INFRA"
             self.say(f"pipe itself failed: it ended without a reason before {', '.join(open_[:5])}")
         self.run.journal.write("done", verdict=verdict, exit=formats.EXIT[verdict], wall_s=round(time.monotonic() - self.began, 1))
-        self._trim()
+        self.tidy_store()
         try:
             self.run.clear_work()
         except (OSError, PipeError) as e:
             self.say(f"left behind: {e}")
         return verdict
 
-    def _trim(self):
+    def tidy_store(self):
         """Makes room in the store. What goes wrong with that changes no verdict."""
         try:
             self.store.trim()
         except (OSError, PipeError) as e:
             self.say(f"the store was not tidied: {e}")
+
+
+def misnamed(step, paths):
+    """What is wrong with the names of what a step made that passed, or "": it must have made exactly what it declares."""
+    rules = {p: graphs.pattern(p) for p in step.out}
+    extra = [p for p in paths if not any(r.fullmatch(p) for r in rules.values())]
+    if extra:
+        return f"it left an output that its out does not name: {extra[0]}" + (f" (and {len(extra) - 1} more)" if extra[1:] else "")
+    missing = [p for p, r in rules.items() if not any(r.fullmatch(x) for x in paths)]
+    return f"it ended well but made no file for its out {missing[0]!r}" if missing else ""
+
+
+def unfit(step, outputs):
+    """The same of outputs as a result lists them, which may come from a store or another machine; and a fetch brings what it names."""
+    if step.kind == "fetch" and [o["sha256"] for o in outputs] != [step.sha256]:
+        return f"it brought {', '.join(o['sha256'] for o in outputs) or 'nothing'}, not the one file with the SHA-256 it names ({step.sha256})"
+    return misnamed(step, [o["path"] for o in outputs])
 
 
 def link_all(pairs):
@@ -943,6 +968,11 @@ def read_only(folder):
     """No step makes or removes a file here. Folders only: the files in them are read only already, or not ours to change."""
     for base, _, _ in os.walk(folder):
         os.chmod(base, 0o555)
+
+
+def _ended_by_others(e):
+    """Did it end by a signal that a program does not get from its own faults?"""
+    return e.signal in (signal.SIGTERM, signal.SIGKILL, signal.SIGHUP) or e.exit in (128 + signal.SIGTERM, 128 + signal.SIGKILL, 128 + signal.SIGHUP)
 
 
 def _look(path):

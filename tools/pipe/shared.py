@@ -17,6 +17,7 @@ import time
 import urllib.parse
 
 import formats
+import store as stores
 from formats import PipeError
 from post import Away
 
@@ -24,6 +25,7 @@ AT_ONCE = 16             # transfers side by side
 TRIES = 3
 BLOCK = 1 << 20
 QUIET_S = 30             # a connection that brings nothing for so long is given up
+NOTED = 1 << 30          # a log or a key's inputs may have so many bytes at most
 
 
 def shareable(step, image):
@@ -80,7 +82,7 @@ class Shared:
         self._wire = Wire()
         self._pool = concurrent.futures.ThreadPoolExecutor(AT_ONCE, thread_name_prefix="blob")
         self._offers = queue.Queue()
-        self._offered = set()
+        self._offered, self._reported = set(), set()
         self._left = 0
         self._mx = threading.Condition()
         for _ in range(3):
@@ -120,15 +122,20 @@ class Shared:
         todo = [s for s in blobs if self.store.get(s) is None]
         if not todo:
             return True
+        size = sum(blobs[s] or 0 for s in todo)
+        if size > stores.free_bytes(self.store.root) - stores.least_free(self.store.root):
+            self.say(f"{size >> 20} MB of the shared store do not fit on the disk of {self.store.root}")
+            return False
         try:
             addresses = self.line.ask("get", blobs=todo)["get"]
         except Away:
             return False
         if not all(addresses.get(s) for s in todo):
             return False
-        return all(list(self._pool.map(lambda s: self._bring(s, addresses[s]), sorted(todo, key=lambda s: -(blobs[s] or 0)))))
+        return all(list(self._pool.map(lambda s: self._bring(s, addresses[s], blobs[s]), sorted(todo, key=lambda s: -(blobs[s] or 0)))))
 
-    def _bring(self, sha, url):
+    def _bring(self, sha, url, size=None):
+        """size: what it must have. None for a log or a key's inputs, whose size nobody noted."""
         for n in range(TRIES):
             if self.enough.is_set():
                 return False
@@ -140,20 +147,23 @@ class Shared:
                     if r.status == 404:
                         return False
                     raise Refused(f"HTTP {r.status}")
-                hash_, got, whole = hashlib.sha256(), 0, r.length
+                hash_, got, whole, most = hashlib.sha256(), 0, r.length, NOTED if size is None else size
                 with open(tmp, "xb") as f:
                     while data := r.read(BLOCK):
                         hash_.update(data)
                         f.write(data)
                         got += len(data)
-                        if self.enough.is_set():
+                        if self.enough.is_set() or got > most:
                             self._wire.drop(url)
+                            if got > most:
+                                self.say(f"the blob {sha} in the shared store is bigger than the {most} bytes it was said to have; it counts as not stored")
+                                self._report(sha)
                             return False
                 if whole is not None and got != whole:
                     raise OSError(f"the connection ended after {got} of {whole} bytes")
                 if hash_.hexdigest() != sha:
                     self.store.damaged.append(sha)
-                    self.line.post.send(damaged=sha)
+                    self._report(sha)
                     self.say(f"ALARM: the blob {sha} in the shared store is not what its name says; it counts as not stored")
                     return False
                 self.store.adopt(tmp, sha)
@@ -170,6 +180,14 @@ class Shared:
                 except FileNotFoundError:
                     pass
         return False
+
+    def _report(self, sha):
+        """Tells the door of a damaged blob, once."""
+        with self._mx:
+            if sha in self._reported:
+                return
+            self._reported.add(sha)
+        self.line.post.send(damaged=sha)
 
     # ------------------------------------------------------------ into the shared store
 

@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Helpers: machines that take steps of a run and may vanish at any time."""
+import os
+import signal
 import subprocess
 import time
 import unittest
@@ -86,6 +88,84 @@ class Helpers(Several):
         self.home_run(want=1)
         self.assertLess(time.monotonic() - began, 20)
         self.assertEqual("two", self.where()["slow1"])
+
+    def do(self, **more):
+        return {"n": "1", "step": "slow1", "key": "0" * 64, "cores": 1, "ram_gb": 0.25, "deps": {}, **more}
+
+    def test_a_helper_writes_nothing_that_it_was_not_to_get(self):
+        """The machine that signs is a helper too, and what it is asked comes from a rented one."""
+        import hashlib
+
+        import formats
+        self.slow(1)
+        said, forward = [], self.door._mail
+        self.door._mail = lambda name, p, m: said.append(m) if "refused" in m or "ended" in m else forward(name, p, m)
+        self.helper("two")
+        self.until(lambda: os.path.exists(f"{self.box('two')}/pipe") and "helps with" in self.said("two"), "the helper")
+        sha = hashlib.sha256(b"x").hexdigest()
+        self.bucket.objects[f"blob/{sha}"] = b"x"
+
+        def dep(path="bin/prog", digest=None, sha256=sha):
+            o = [{"path": path, "mode": "755", "sha256": sha256, "size": 1}]
+            return {"prog": {"digest": digest or formats.outputs_digest(o), "outputs": o}}
+        bad = ((self.do(deps=dep("../../../../../../escaped")), "cannot be right"), (self.do(deps=dep(f"{self.home}/escaped")), "cannot be right"),
+               (self.do(deps=dep(digest="1" * 64)), "their digest is another one"), (self.do(), "it needs prog here"), (self.do(deps=dep()), "its key is"),
+               (self.do(step="../x"), "no step ../x"), (self.do(cores=99), "is asked for 99"), (self.do(ram_gb="9"), "TypeError"), (self.do(deps=[]), "it needs prog"))
+        for do, why in bad:
+            with self.subTest(why=why):
+                said.clear()
+                self.door._say(self.door.talks["two"], message={"schema": 1, "do": do})
+                self.until(lambda: said, "an answer")
+                self.assertIn(why, said[0]["refused"]["why"])
+        for nonsense in (1, {"n": 1}, {"n": "2", "step": None}):
+            self.door._say(self.door.talks["two"], message={"schema": 1, "do": nonsense})
+        said.clear()
+        self.door._say(self.door.talks["two"], message={"schema": 1, "do": self.do()})
+        self.until(lambda: said, "it still answers")
+        self.assertEqual([], [p for p in os.listdir(self.home) if "escaped" in p])
+
+    def test_a_helper_whose_answers_cannot_be_right(self):
+        """Its step runs here, and the run goes on."""
+        import formats
+        out = [{"path": "../../x", "mode": "644", "sha256": "0" * 64, "size": 1}]
+        good = {"verdict": "PASS", "exit": 0, "began": formats.now(), "wall_s": 1.0, "cpu_s": 1.0, "peak_mb": 1, "ram_gb": 1.0, "view": "declared", "message": "",
+                "log": None, "outputs": [], "report": {}, "why": "exit", "machine": "liar", "class": "x"}
+        for n, (tried, word) in enumerate((({**good, "outputs": out}, "output {'path': '../../x'"), ({**good, "exit": 1}, "PASS with exit 1"), ({**good, "wall_s": "1"}, "wall_s"),
+                                           ({**good, "report": {"tests": 5}}, "tests must be"), (7, "not a JSON object"), ({"verdict": "PASS"}, "exit, began"),
+                                           ({**good, "outputs": [{**out[0], "path": "extra"}]}, "its out does not name: extra"))):
+            with self.subTest(word=word):
+                if not n:
+                    self.slow(2)
+                m = f"m{n}"
+                self.door.connect("", self.box(m))
+                tell = lambda **more: self.door._say(self.door.talks[""], message={"schema": 1, "from": "liar", **more})
+                self.door.lie = lambda said: tell(ended={"n": said["do"]["n"], "tried": tried}) if "do" in said else None
+                p = self.home_run(machine=m, connect=False, wait=False)
+                self.until(lambda: any(e["ev"] == "start" for e in self.lines(m)), "the first step")
+                tell(beat={"id": "1", "class": "x", "cores": "many", "ram_gb": 8, "kinds": ["check"], "offers": []})
+                tell(beat={"id": "1", "class": "x", "cores": 8, "ram_gb": 8, "kinds": ["check"], "offers": []})
+                self.ended(p, m)
+                for text in (word, "did not get here", "says that it has 'many' cores"):
+                    self.assertIn(text, self.said(m))
+                self.assertNotIn("Traceback", self.said(m))
+                self.assertLessEqual({r["machine"] for r in self.made(m).values()}, {m, "m0"}, "header and prog are the first machine's")
+                self.door.cut("")
+
+    def test_a_helper_that_is_being_ended_says_nothing_red(self):
+        """Its job ends: the step gets its signal a moment before the helper does."""
+        self.slow(6)
+        h = self.helper("two")
+        p = self.home_run(wait=False)
+        self.until(lambda: self.ran(1) + self.ran(2) == 2, "both slow steps")
+        step = next(s for s, m in self.where().items() if m == "two")
+        with open(f"{self.home}/ran-{step[-1]}", encoding="utf-8") as f:
+            os.kill(int(f.read()), signal.SIGTERM)
+        time.sleep(0.7)
+        h.terminate()
+        self.ended(h, "two", 5)
+        self.ended(p, "one")
+        self.assertEqual([], [e for e in self.lines() if e["ev"] == "again"])
+        self.assertEqual([], self.made()[step]["tries"])
 
     def test_a_build_goes_to_a_helper_and_its_result_to_everybody(self):
         self.slow(1, SLOW.replace('kind = "check"', 'kind = "build"\nout = ["said"]'))

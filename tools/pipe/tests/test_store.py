@@ -55,6 +55,26 @@ class TheStore(MadeUp):
             put(Store(self.store))
             self.assertEqual(b"hello", Store(self.store).read(sha))
 
+    def test_outputs_that_lead_out_of_their_folder(self):
+        """A record may come from another machine."""
+        sha, link = self.s.put_bytes(b"x"), self.s.put_bytes(b"../..")
+        one = lambda path, mode="644", sha256=sha, size=1: {"path": path, "mode": mode, "sha256": sha256, "size": size}
+        for outputs in ([one("../out")], [one(f"{self.home}/out")], [one("a//b")], [one("a\0b")], [one("a"), one("a")], [one("a", "link"), one("a/b")],
+                        [one("a", size=-1)], [one("a", size=True)], [one("a", "777")], [{"path": "a"}], ["a"], "a"):
+            with self.subTest(outputs=outputs):
+                self.assertTrue(formats.bad_outputs(outputs))
+                with self.assertRaises(PipeError):
+                    self.s.lay_out({"outputs": outputs}, f"{self.home}/laid")
+        self.assertFalse(os.path.exists(f"{self.home}/laid"))
+        self.assertEqual("", formats.bad_outputs([one("a/b"), one("a/c", "link"), one("ab")]))
+        for target in (b"../..", b"/etc", b"", b"a\0b"):
+            r = formats.new_result(step="x", key=KEY, verdict="PASS", exit=0, outputs=[one("a", "link", self.s.put_bytes(target), len(target))])
+            with self.subTest(target=target):
+                self.assertFalse(self.s.usable(r))
+                self.assertFalse(self.s.lay_out(r, f"{self.home}/links"))
+        self.assertEqual([], os.listdir(f"{self.home}/links"))
+        self.assertTrue(link)
+
     def test_results(self):
         a = self.s.put_bytes(b"#!/bin/sh\n")
         out = [{"path": "bin/x", "mode": "755", "sha256": a, "size": 10}, {"path": "y", "mode": "644", "sha256": a, "size": 10},

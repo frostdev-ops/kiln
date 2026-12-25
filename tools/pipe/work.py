@@ -4,6 +4,7 @@ import os
 import threading
 import time
 
+import formats
 import keys
 from execute import Task
 from post import Away
@@ -37,6 +38,8 @@ class Worker:
             for m in self.line.news():
                 heard = time.monotonic()
                 if "do" in m:
+                    if not (isinstance(m["do"], dict) and isinstance(m["do"].get("n"), str) and isinstance(m["do"].get("step"), str)):
+                        continue   # nobody to answer to
                     self.running[m["do"]["n"]] = m["do"]["step"]
                     threading.Thread(target=self._one, args=(m["do"],), daemon=True, name=m["do"]["step"]).start()
                 elif "stop" in m:
@@ -78,18 +81,25 @@ class Worker:
             self.running.pop(n, None)
 
     def _refuse(self, step, do):
-        """Everything the step needs comes here. Returns why it cannot run here, or ""."""
+        """Everything the step needs comes here. Returns why it cannot run here, or "". What is asked for comes from another machine, and
+        this one may be the one that signs: it is held against this machine's own files before any of it is written."""
         e = self.engine
         if step.kind not in self.kinds or step.problem or step.inputs:
             return step.problem or "not a step for this machine"
+        if type(do["cores"]) is not int or not 0 < do["cores"] <= e.cores or not 0 < do["ram_gb"] <= e.ram_gb:
+            return f"it was offered {e.cores} cores and {e.ram_gb:g} GB, and is asked for {do['cores']} and {do['ram_gb']}"
+        if set(do["deps"]) != set(step.deps):
+            return f"it needs {', '.join(step.deps) or 'nothing'} here, and gets {', '.join(sorted(do['deps'])) or 'nothing'}"
+        deps = {}
         for d, r in do["deps"].items():
+            wrong = formats.bad_outputs(r["outputs"])
+            if wrong or r["digest"] != formats.outputs_digest(r["outputs"]):
+                return f"the outputs of {d} cannot be right: {wrong or 'their digest is another one'}"
             if not self.shared.fetch({o["sha256"]: o["size"] for o in r["outputs"]}):
                 return f"the outputs of {d} did not get here"
-            dep = Task(self.steps[d]) if d in self.steps else None
-            if dep is None:
-                return f"no step {d} here"
-            dep.result = r
-            e.tasks[d] = dep
+            deps[d] = Task(self.steps[d])
+            deps[d].result = {"digest": r["digest"], "outputs": r["outputs"]}
+        e.tasks.update(deps)
         material = keys.material(step, e.tree, e.folders, {d: r["digest"] for d, r in do["deps"].items()}, image=e.image(step))
         if keys.key_of(material) != do["key"]:
             return f"its key is {keys.key_of(material)[:12]} here and {do['key'][:12]} there: other files, another image ({e.image(step)}), or other values of " \

@@ -54,6 +54,80 @@ class SharedStore(SeveralMachines):
         self.door.cut("")
         self.ended(p, "one")
 
+    def test_a_blob_that_is_bigger_than_it_was_said_to_be(self):
+        self.home_run()
+        name = next(n for n in self.bucket.objects if n.startswith("rec/prog/"))
+        r = json.loads(self.bucket.objects[name])
+        r["outputs"][0]["size"] -= 1
+        self.bucket.objects[name] = json.dumps(r).encode()
+        self.door.cut("")
+        self.home_run(machine="two")
+        self.assertEqual("two", self.where("two").get("prog"))
+        self.assertIn("is bigger than the", self.said("two"))
+        self.assertEqual([r["outputs"][0]["sha256"]], self.door.damaged)
+
+    def test_no_room_for_what_is_there(self):
+        from unittest import mock
+
+        import shared
+        import store
+        line = mock.Mock()
+        line.ask.side_effect = AssertionError("nothing is asked for")
+        said = []
+        s = shared.Shared(store.Store(self.store), line, said.append)
+        self.addCleanup(s.close)
+        self.assertFalse(s.fetch({"0" * 64: store.free_bytes(self.store)}))
+        self.assertIn("do not fit on the disk", said[0])
+
+    def test_a_fetch_is_taken_only_with_the_bytes_it_names(self):
+        """Its record needs no build image, so nothing but the SHA-256 it names holds it."""
+        import hashlib
+        self.write("run/get.sh", '#!/bin/sh -e\nprintf right >"$PIPE_OUT/file"\n')
+        with open(f"{self.repo}/pipeline/steps.toml", encoding="utf-8") as f:
+            text = f.read().replace('steps = ["unit", "says"]', 'steps = ["get"]')
+        self.write("pipeline/steps.toml", text + f'''
+[step.get]
+run = "run/get.sh"
+why = "a file"
+kind = "fetch"
+net = true
+sha256 = "{hashlib.sha256(b"right").hexdigest()}"
+out = ["file"]
+''')
+        self.commit()
+        self.home_run()
+        name = next(n for n in self.bucket.objects if n.startswith("rec/get/"))
+        r, wrong = json.loads(self.bucket.objects[name]), hashlib.sha256(b"wrong").hexdigest()
+        self.bucket.objects[f"blob/{wrong}"] = b"wrong"
+        r["outputs"][0]["sha256"] = wrong
+        import formats
+        r["digest"] = formats.outputs_digest(r["outputs"])
+        self.bucket.objects[name] = json.dumps(r).encode()
+        self.door.cut("")
+        self.home_run(machine="two")
+        self.assertEqual({"get": "two"}, self.where("two"))
+        self.assertEqual(hashlib.sha256(b"right").hexdigest(), self.made("two")["get"]["outputs"][0]["sha256"])
+
+    def test_a_pack_brings_only_what_a_pack_may_hold(self):
+        import io
+        import tarfile
+
+        import packs
+        folder, names = f"{self.home}/cache", ("a/1", "../out", "/out", "a/../../out", "tmp/x", ".hidden", ".d/x", "ccache.conf", "stats", "a/stats", "x.lock", "a/n\nl")
+        os.makedirs(folder)
+        with tarfile.open(f"{self.home}/pack", "w") as t:
+            for n in names:
+                i = tarfile.TarInfo(n)
+                i.size, i.mode = 1, 0o7777
+                t.addfile(i, io.BytesIO(b"x"))
+            for kind in (tarfile.SYMTYPE, tarfile.LNKTYPE, tarfile.FIFOTYPE):
+                i = tarfile.TarInfo(f"l{kind.decode()}")
+                i.type, i.linkname = kind, "/etc/passwd"
+                t.addfile(i)
+        self.assertEqual(["a/1"], packs.Packs._unpack(f"{self.home}/pack", folder))
+        self.assertEqual([("a", 0), ("1", 0o755)], [(n, os.stat(os.path.join(b, n)).st_mode & 0o7777 if n == "1" else 0) for b, d, f in os.walk(folder) for n in [*d, *f]])
+        self.assertFalse(os.path.exists(f"{self.home}/out"))
+
     def test_the_bucket_is_away(self):
         self.bucket.shutdown()
         self.bucket.server_close()

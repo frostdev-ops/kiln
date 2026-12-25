@@ -2,7 +2,7 @@
 """Object caches for machines that are new: what one machine compiled comes to the next one as packs in the shared store.
 
 Only the caches that `[settings] shared_caches` names travel. Their files must be written once, under a name that says what is in them
-(ccache, sccache). A pack is a tar of the files that no pack had yet. Hidden files, `tmp`, `stats` and `*.lock` stay here.
+(ccache, sccache). A pack is a tar of the files that no pack had yet. Hidden files, `tmp`, `stats`, `*.lock` and `*.conf` stay here.
 A cache only saves time: whatever goes wrong here is said and forgotten.
 """
 import hashlib
@@ -11,6 +11,7 @@ import shutil
 import tarfile
 import threading
 
+import formats
 import store as stores
 from post import Away
 
@@ -77,8 +78,8 @@ class Packs:
         names = []
         with tarfile.open(path, "r:") as t:
             for m in t:
-                to = os.path.normpath(os.path.join(folder, m.name))
-                if not m.isreg() or not to.startswith(folder + os.sep):
+                to = os.path.join(folder, m.name)
+                if not m.isreg() or m.issparse() or not _belongs(m.name):
                     continue
                 names.append(m.name)
                 if os.path.exists(to):
@@ -87,7 +88,7 @@ class Packs:
                 tmp = f"{folder}/.{os.urandom(8).hex()}.tmp"
                 with open(tmp, "xb") as f:
                     shutil.copyfileobj(t.extractfile(m), f, 1 << 20)
-                os.chmod(tmp, m.mode & 0o777)
+                os.chmod(tmp, m.mode & 0o755)
                 os.utime(tmp, (m.mtime, m.mtime))
                 os.replace(tmp, to)
         return names
@@ -135,13 +136,20 @@ class Packs:
         for base, dirs, files in os.walk(folder):
             dirs[:] = [d for d in dirs if d != "tmp" and not d.startswith(".")]
             for n in files:
-                if n.startswith(".") or n == "stats" or n.endswith((".lock", ".tmp")):
-                    continue
                 full = os.path.join(base, n)
+                path = os.path.relpath(full, folder)
                 try:
-                    yield os.path.relpath(full, folder), os.stat(full)
+                    if _belongs(path) and not os.path.islink(full):
+                        yield path, os.stat(full)
                 except FileNotFoundError:
                     continue
+
+
+def _belongs(path):
+    """Is this a file of the cache that may travel? Not its settings and counters: another machine must not set them here."""
+    *folders, name = path.split("/")
+    return formats.inside(path) and "\n" not in path and not any(d == "tmp" or d.startswith(".") for d in folders) and \
+        not name.startswith(".") and name != "stats" and not name.endswith((".lock", ".tmp", ".conf"))
 
 
 class _Hashed:

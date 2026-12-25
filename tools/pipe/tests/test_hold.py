@@ -7,7 +7,7 @@ import sys
 import time
 import unittest
 
-from tests.made_up_door import EFFECT, Several
+from tests.made_up_door import EFFECT, SLOW, Several
 
 
 class Effects(Several):
@@ -83,6 +83,102 @@ class Hold(Several):
         self.door.accepted = [{"schema": 1, "t": "2026-01-02T03:04:05Z", "step": "says", "key": r["key"], "reason": "seen", "by": "t"}]
         self.home_run(machine="two")
         self.assertIn("accepted  says: seen (t)", self.said("two"))
+
+    def red_once(self, first="exit 1", then="exit 0"):
+        """slow1 is red the first time it runs, wherever that is, and then as `then` says."""
+        self.write("run/slow.sh", f'''
+            #!/bin/bash
+            echo $$ >>"{self.home}/ran-$1"
+            [ "$1" = 1 ] || {{ sleep 1; exit 0; }}
+            [ "$(wc -l <"{self.home}/ran-1")" = 1 ] && {{ echo broken; {first}; }}
+            {then}
+            ''')
+        self.commit()
+
+    def moved(self, p):
+        """The machine of the run is switched off, and the run goes on on another one."""
+        self.kill(p)
+        time.sleep(0.5)
+        self.door.machine_is_gone()
+
+    def test_a_red_try_counts_on_the_next_machine_too(self):
+        self.slow(0, target='"slow1"')
+        self.red_once(then=f'[ "$(wc -l <"{self.home}/ran-1")" = 2 ] && sleep 30; exit 0')
+        p = self.home_run(wait=False)
+        self.until(lambda: self.ran(1) == 2 and any(e["ev"] == "again" for e in map(json.loads, self.door.journal.get("", (0, ""))[1].splitlines())), "the second try")
+        self.moved(p)
+        self.home_run(machine="two", want=2)
+        r = self.made("two")["slow1"]
+        self.assertEqual("UNSURE", r["verdict"])
+        self.assertIn("red, then green with the same inputs", r["findings"][0]["message"])
+        self.assertEqual("FAIL", r["tries"][0]["verdict"])
+
+    def test_a_red_step_stays_red_on_the_next_machine(self):
+        self.slow(0)
+        self.write("run/slow.sh", f'#!/bin/bash\necho $$ >>"{self.home}/ran-$1"\n[ $1 = 2 ] || [ "$(wc -l <"{self.home}/ran-1")" -gt 2 ]\n')
+        self.commit()
+        self.home_run(want=1)
+        self.until(lambda: self.door.engine and self.door.engine[0] == "none", "the end at the door")
+        self.door.machine_is_gone()
+        self.door.events = [e for e in self.door.events if e["ev"] != "done"]   # it was switched off a moment before its end
+        self.home_run(machine="two", want=1)
+        self.assertEqual("FAIL", self.made("two")["slow1"]["verdict"])
+        self.assertEqual(2, self.ran(1), "it would be green now, and is not run again")
+        self.assertEqual("PASS", self.made("two")["slow2"]["verdict"])
+
+    def write_out(self, name):
+        with open(f"{self.home}/{name}", "w", encoding="utf-8"):
+            pass
+
+    def test_an_effect_that_happened_is_not_done_again(self):
+        self.slow(30, SLOW + EFFECT.replace('needs = ["pc"]\n', ""), '"after", "slow1"')
+        self.write("run/sign.sh", f'#!/bin/sh -e\n[ "$1" = verify ] && exec test -s "$PIPE_OUT/signed"\necho x >>"{self.home}/ran-sign"\necho 42 >"$PIPE_OUT/signed"\n')
+        self.write("run/after.sh", '#!/bin/sh -e\ngrep -q 42 "$PIPE_DEP/sign/signed"\n')
+        self.write("run/slow.sh", f'#!/bin/sh\necho $$ >>"{self.home}/ran-1"\n[ -e "{self.home}/go" ] || sleep 30\n')
+        self.commit()
+        p = self.home_run(wait=False)
+        self.until(lambda: "after" in self.door.results and "sign" in self.door.results and self.ran(1), "the effect and what comes after it")
+        self.until(lambda: f"blob/{self.door.results['sign'][0]['outputs'][0]['sha256']}" in self.bucket.objects, "what the effect made, in the shared store")
+        self.moved(p)
+        self.write_out("go")
+        self.home_run(machine="two")
+        self.assertEqual((1, "PASS"), (self.ran("sign"), self.made("two")["sign"]["verdict"]))
+        self.assertIn("after", self.where("two"), "a check that passed there runs once more")
+
+    def test_red_in_an_earlier_run_is_said(self):
+        self.slow(0, target='"slow1"')
+        self.red_once("exit 1", f'[ -e "{self.home}/go" ]')
+        self.home_run(want=1)
+        self.door.cut("")
+        self.door.red, self.door.results = [r for r, _ in self.door.results.values()], {}
+        self.write_out("go")
+        self.home_run(machine="two")
+        self.assertIn("red before with the same inputs: FAIL", self.said("two"))
+
+    def test_the_end_is_told_after_the_whole_journal(self):
+        """Also a long one with bytes in it that are no text; and both sides count its bytes alike."""
+        self.home_run(connect=False, PIPE_DOOR_FIRST_S="0.1")
+        runs = f"{self.home}/one/runs"
+        path = f"{runs}/{self.newest_run(runs)}/journal.jsonl"
+        with open(path, "ab") as f:
+            for n in range(30):
+                f.write(b'{"ev": "x", "text": "' + b"\xff\xc3" * 80_000 + b'"}\n')
+        self.door.connect("", self.box("one"))
+        self.until(lambda: self.door.engine and self.door.engine[0] == "none", "the end")
+        so_far, text = self.door.journal[""]
+        self.assertEqual(os.path.getsize(path), so_far, "nothing of it is missing when the end is told")
+        self.assertEqual(os.path.getsize(path), len(text.encode()))
+
+    def test_the_unit_has_an_end_of_its_own(self):
+        from unittest import mock
+
+        import hold
+        with mock.patch.object(hold.subprocess, "run") as run, mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": self.home}), mock.patch("hold.os.path.exists", return_value=True):
+            run.return_value.returncode = 0
+            hold.start("u", self.repo, ["run", "all"], f"{self.home}/log")
+        words = run.call_args.args[0]
+        self.assertIn(f"RuntimeMaxSec={8 * 3600}", words)
+        self.assertIn("KillMode=mixed", words)
 
     def test_the_door_says_stop(self):
         """A cold run hears it too, though it has no helpers."""

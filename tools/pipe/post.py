@@ -14,6 +14,7 @@ So a message is a file, and it stays until the other side has it.
 
 `pipe talk FOLDER` is what the door starts over its connection. README.md lists the messages.
 """
+import codecs
 import fcntl
 import json
 import os
@@ -266,7 +267,8 @@ def talk(folder, place, begin=0, stdin=None, stdout=None):
             if not planned and os.path.exists(f"{path}/plan.json"):
                 say(plan=run.plan(), folder=path)
                 planned = True
-            at = _journal(run, store, at, say) if planned else at
+            while planned and at != (at := _journal(run, store, at, say)):
+                pass   # all of it: an engine that has ended is only said to have when the door has its last line
         if state != last:
             last = state
             say(engine=state[0], end=state[1])
@@ -275,12 +277,21 @@ def talk(folder, place, begin=0, stdin=None, stdout=None):
             say(beat=1)
 
 
+def _same_length(e):
+    """In the place of bytes that are no text, as many bytes: both sides count them."""
+    return "?" * (e.end - e.start), e.end
+
+
+codecs.register_error("same-length", _same_length)
+
+
 def _journal(run, store, at, say):
     """Whole lines that are new, and the results they speak of."""
     try:
         with open(run.journal_path, "rb") as f:
             f.seek(at)
             data = f.read(1 << 20)
+            data += b"" if data.endswith(b"\n") else f.readline()
     except FileNotFoundError:
         return at
     data = data[:data.rfind(b"\n") + 1]
@@ -297,5 +308,5 @@ def _journal(run, store, at, say):
         if r:
             text = store.read(r["log"].removeprefix("sha256:")) if r["log"] and r["verdict"] != "PASS" else None
             say(result=r, log=text[-LOG_TAIL:].decode(errors="replace") if text is not None else None)
-    say(journal=at + len(data), text=data.decode(errors="replace"))
+    say(journal=at + len(data), text=data.decode(errors="same-length"))
     return at + len(data)

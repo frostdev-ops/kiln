@@ -12,7 +12,7 @@ import os
 import shutil
 import time
 
-from formats import SHA256, STORE_SCHEMA, PipeError, canonical, check_result, infra, write_atomic
+from formats import SHA256, STORE_SCHEMA, PipeError, bad_outputs, canonical, check_result, infra, link_leaves, write_atomic
 from keys import file_hash
 
 DAY = 86400
@@ -178,18 +178,28 @@ class Store:
 
     def usable(self, r):
         """A PASS whose every output is still here, whole."""
-        return r["verdict"] == "PASS" and all(self.get(o["sha256"]) for o in r["outputs"])
+        return r["verdict"] == "PASS" and all(self.get(o["sha256"]) and (o["mode"] != "link" or self._target(o)) for o in r["outputs"])
+
+    def _target(self, o):
+        """Where a link among the outputs points to, or None if that is out of them: no step of ours keeps such a link (execute.py)."""
+        data = self.read(o["sha256"]) if o["size"] < 4096 else None
+        target = os.fsdecode(data) if data and b"\0" not in data else ""
+        return target if target and not link_leaves(o["path"], target) else None
 
     def lay_out(self, r, folder):
         """Puts a result's outputs into a folder, read only. False if a blob is missing or damaged: make them again."""
+        if bad_outputs(r["outputs"]):   # a record is checked when it is read; this is for what came another way
+            raise PipeError(f"outputs that cannot be laid out: {bad_outputs(r['outputs'])}")
         for o in r["outputs"]:
             blob, to = self.get(o["sha256"]), os.path.join(folder, o["path"])
             if blob is None:
                 return False
             os.makedirs(os.path.dirname(to), exist_ok=True)
             if o["mode"] == "link":
-                with open(blob, "rb") as f:
-                    os.symlink(os.fsdecode(f.read()), to)
+                target = self._target(o)
+                if target is None:
+                    return False
+                os.symlink(target, to)
             elif o["mode"] == "755":  # a link would share the blob's mode
                 copy(blob, to)
                 os.chmod(to, 0o555)
@@ -323,6 +333,12 @@ def link_or_copy(src, to):
 def free_bytes(path):
     s = os.statvfs(path)
     return s.f_bavail * s.f_frsize
+
+
+def least_free(path):
+    """So many bytes stay free on every disk that pipe writes to."""
+    s = os.statvfs(path)
+    return min(0.05 * s.f_blocks * s.f_frsize, 20e9)
 
 
 def disk_full(e, where):

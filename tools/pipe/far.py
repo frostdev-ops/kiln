@@ -10,7 +10,9 @@ import os
 import threading
 import time
 
-from execute import OVERSELL
+import formats
+from execute import OVERSELL, unfit
+from formats import PipeError
 from shared import shareable
 
 SILENT_S = float(os.environ.get("PIPE_HELPER_SILENT_S", 60))
@@ -81,7 +83,8 @@ class Far:
         if r["verdict"] != "PASS":
             return
         record = shareable(s, self.engine.image(s)) and (s.name, t.key) not in self._found
-        if record or (self.helpers and r["outputs"] and not self.shared.has(r)):
+        # what an effect made must outlive this machine: it is not simply done again (runs.learn_before)
+        if record or ((self.helpers or s.kind == "effect") and r["outputs"] and not self.shared.has(r)):
             self.shared.offer(r, record)
 
     # ------------------------------------------------------------ steps for others
@@ -163,6 +166,8 @@ class Far:
             h = self.helpers.get(name)
             if "beat" in m:
                 about = m["beat"]
+                if type(about["cores"]) is not int or type(about["ram_gb"]) not in (int, float):
+                    raise PipeError(f"{name} says that it has {about['cores']!r} cores and {about['ram_gb']!r} GB")
                 if h and h.id != about["id"]:
                     self._lose(h, "it was started anew")
                     h = None
@@ -204,6 +209,10 @@ class Far:
     def _bring(self, name, t, tried):
         """The outputs of a step that ran elsewhere come here before it counts as ended: its helper may be gone the next moment."""
         try:
+            formats.check_tried(tried)
+            wrong = unfit(t.step, tried["outputs"]) if tried["verdict"] == "PASS" else ""
+            if wrong:
+                raise PipeError(f"its answer from {name} is not one of this step: {wrong}")
             here = self.shared.fetch({o["sha256"]: o["size"] for o in tried["outputs"]})
             if tried["log"]:
                 self.shared.fetch({tried["log"].removeprefix("sha256:"): None})

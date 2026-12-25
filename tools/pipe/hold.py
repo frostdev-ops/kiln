@@ -20,6 +20,7 @@ from formats import PipeError, infra
 OURS = (b"tools/pipe/", b"tools/release/lib/")
 STARTS = 3       # an engine that dies without an answer is started again, it goes on where it was
 UP_S = float(os.environ.get("PIPE_UP_S", 60))
+LONGEST_S = int(os.environ.get("PIPE_UNIT_MAX_S", 8 * 3600))   # so long the unit lives at most, whoever forgets it
 
 
 def checkout(repo, commit, folder):
@@ -64,7 +65,7 @@ def start(unit, folder, argv, log):
             break
         time.sleep(0.1)
     words = ["systemd-run", "--user", "--quiet", "--collect", f"--unit={unit}", f"--working-directory={folder}", "-p", "KillMode=mixed",
-             "-p", "TimeoutStopSec=60", "-p", f"StandardOutput=append:{log}", "-p", f"StandardError=append:{log}"]
+             "-p", "TimeoutStopSec=60", "-p", f"RuntimeMaxSec={LONGEST_S}", "-p", f"StandardOutput=append:{log}", "-p", f"StandardError=append:{log}"]
     r = subprocess.run([*words, *(f"--setenv={k}={v}" for k, v in env.items()), "--", *command], env=here, stdin=subprocess.DEVNULL,
                        capture_output=True, text=True)
     if r.returncode:
