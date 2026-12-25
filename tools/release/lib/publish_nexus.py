@@ -168,18 +168,24 @@ class Page:
             if now != rec["before"]:
                 raise Unsure(f"the page had {rec['before']} of {name} before this release's POST and has {now} now, so somebody else added one too: look at "
                              f"{self.c['page']}. If this release's is there, write {{\"version\": \"by hand\"}} into {self.path(name)}.json, else remove that file")
-            left = self.c["settle_s"] - (time.time() - rec["at"])  # the page may show it late
-            if left <= 0:
+            if not self.wait(rec):
                 return False
+
+    def wait(self, rec):
+        """The page may show a POST late. Waits a little; False once that time is over."""
+        left = self.c["settle_s"] - (time.time() - rec["at"])
+        if left > 0:
             time.sleep(min(left, 2))
+        return left > 0
 
     def file(self, kind):
         c = self.c
         category, name, about = nexus.KINDS[kind]
         done = self.record(kind)
         if done.get("version"):
-            have = self.files().get(name)
-            if not have or have.get("versions_count", 0) < done.get("after", 0):
+            while (self.files().get(name) or {}).get("versions_count", 0) < done.get("after", 1):
+                if "at" in done and self.wait(done):
+                    continue
                 raise nexus.Fail(f"{kind} was uploaded (version {done['version']}), but the page does not list it: look at {c['page']}")
             return f"{name}: version {done['version']} is there"
         state = nexus.load_state(c["state"])
@@ -212,7 +218,7 @@ class Page:
         return self.uploaded(kind, name, version, before + 1)
 
     def uploaded(self, kind, name, version, after):
-        self.write(f"{kind}.json", json.dumps({"version": str(version), "after": after}))
+        self.write(f"{kind}.json", json.dumps({"version": str(version), "after": after, "at": time.time()}))
         z = self.archive(kind)
         if z:
             os.unlink(z)

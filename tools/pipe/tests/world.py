@@ -231,7 +231,7 @@ class World:
         self._registry.__enter__()
         self.port, self.nexus_port = (s.server_address[1] for s in self._servers)
         self._graph = None
-        self.late, self._shown = 0, {}   # after a POST, so many looks at the Nexus page still show what was there before
+        self.late, self._shown = 0, {}   # after a POST the Nexus page still shows what was there before, for so many seconds
         if like is None:
             os.makedirs(f"{self.base}/log")
             self._outside()
@@ -310,11 +310,10 @@ class World:
                     self.close_connection = True
                     return None
                 if world.late and self.command == "POST" and (self.path == "/mod-files" or self.path.endswith(("/versions", "/changelogs"))):
-                    world._shown = {k: [world.late, copy.deepcopy(getattr(mock, k))] for k in ("files", "changelogs")}
+                    world._shown = {k: (time.monotonic() + world.late, copy.deepcopy(getattr(mock, k))) for k in ("files", "changelogs")}
                 shown = world._shown.get(self.path.rpartition("/")[2]) if self.command == "GET" else None
-                if shown and shown[0]:
+                if shown and time.monotonic() < shown[0]:
                     what = self.path.rpartition("/")[2]
-                    shown[0] -= 1
                     now = getattr(mock, what)
                     setattr(mock, what, shown[1])
                     try:
