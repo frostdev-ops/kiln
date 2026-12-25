@@ -52,8 +52,9 @@ public enum GateRemoval
     Keep = 2,
 }
 
-/// <summary>How often a hold is re-applied (kiln_gate.h KILN_GATE_CADENCE_*). A mod may ask for <see cref="Step"/> of any field;
-/// <see cref="Change"/> and <see cref="Inline"/> only of a field whose default they are.</summary>
+/// <summary>How often a hold is re-applied (kiln_gate.h KILN_GATE_CADENCE_*). A mod may ask for <see cref="Step"/> of any field
+/// but one that is held inside the game's step only; <see cref="Change"/> of a field whose default it is; and
+/// <see cref="Inline"/> of a field whose default it is or that <see cref="Gate.CanHoldInStep{T}(GateField{T}, GateKey)"/> names.</summary>
 public enum GateCadence
 {
     /// <summary>The field's own cadence.</summary>
@@ -62,7 +63,8 @@ public enum GateCadence
     Step = 1,
     /// <summary>Re-applied when the field's binder sees it written.</summary>
     Change = 2,
-    /// <summary>Enforced inside the game's own code path (invulnerability).</summary>
+    /// <summary>Enforced inside the game's own code path: invulnerability, and since 1.0 the fields the game's own step can
+    /// hold (<see cref="Gate.CanHoldInStep{T}(GateField{T}, GateKey)"/>: a player's stamina, mana, velocity).</summary>
     Inline = 3,
 }
 

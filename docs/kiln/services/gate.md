@@ -166,8 +166,8 @@ own threads, Tasks and timers (since 1.0): off a callback the owner is the mod w
 `GateTransaction` stay the mod's that made them, whoever's code calls them later: a library's hold can be released inside the
 mod that uses the library. A Task that outlives its mod gets `Ok` false and `gate:revoked` from its next call; nothing is written.
 
-Cadence (the binder declares the default; a hold may ask STEP of any field, and CHANGE or INLINE only of a field whose
-default they are):
+Cadence (the binder declares the default; a hold may ask STEP of any field but one that is held inside the game's step only,
+CHANGE only of a field whose default it is, and INLINE also of a field with `KILN_GATE_F_IN_STEP`):
 - **step**: checked every step at the kind's hold point. For plain memory that is the turn. For ECS components
   (`KILN_GATE_POINT_AFTER_PROGRAMS`) it is the binder's own program after the game's programs, which calls `run_holds`.
   Past the 0.5 ms hold budget (`"holdBudgetUs"`) the Gate checks holds round-robin and reports `holdLag` (steps behind);
@@ -207,9 +207,14 @@ A server with Kiln 1.0 tells each player's game what it holds on that player (`k
 the same, so that what it predicts agrees with the server. A player on Kiln 33.x or without Kiln gets no message: the
 table says what they see.
 
-As with every hold: the newest of two mods counts and the older comes back when it ends; a released hold or an unloaded
-mod gives the game's own value back; a character that is away keeps its holds for when it plays again; on a dead character
-nothing is held until it lives again. While nobody holds one of these fields, nothing is added to the game's step.
+As with every hold: the holds of two mods combine in load order, so of two pins the later mod's counts, and a minimum and a
+maximum both do; when one ends, the other's is what counts. A released hold or an unloaded mod gives the game's own value
+back; a character that is away keeps its holds for when it plays again; on a dead character nothing is held until it lives
+again. While nobody holds one of these fields, nothing is added to the game's step.
+
+If Kiln cannot hook the place in the running game, the hold's result says so (`gate:unmapped`, in C#
+`hold.Ticket.Result`): `REFUSED` for the fields only the step holds, `APPLIED` with that reason for stamina and mana, which
+the turn still holds. The next hold of the field tries again.
 
 ```csharp
 // while the mod's effect is on: stamina never under 20, and falls no faster than about 4 m/s, inside the game's own step

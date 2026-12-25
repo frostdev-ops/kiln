@@ -402,7 +402,7 @@ uint32_t dispatch_locked(KilnGameInputSample& base, uint64_t now_ms, const Game&
     return holds;
 }
 
-// One sample of a tap or hold whose cond says so: returns the decision (0, KILN_GAME_TAP or KILN_GAME_HOLD); *block:
+// One sample of a tap or hold that is not decided as a hold and whose cond says so: returns the decision (0, KILN_GAME_TAP or KILN_GAME_HOLD); *block:
 // keep the source actions from the game at this sample.
 uint32_t tap_step(Slot& s, const KilnGameInputSample& sample, uint64_t now_ms, bool* block) {
     const uint32_t source = s.tap.source;
@@ -413,10 +413,6 @@ uint32_t tap_step(Slot& s, const KilnGameInputSample& sample, uint64_t now_ms, b
         s.since_ms = now_ms;
     }
     *block = true;
-    if (s.phase == Tap::Held) {
-        if (!down) s.phase = Tap::Idle;
-        return 0;
-    }
     if (s.phase == Tap::Pending) {
         if (now_ms - s.since_ms >= s.tap.hold_ms) {
             s.phase = down ? Tap::Held : Tap::Idle;
@@ -439,6 +435,16 @@ void run_taps_locked(const KilnGameInputSample& sample, uint64_t now_ms, const G
     for (uint32_t i = g_count; i-- > 0;) {
         Slot& s = g_slots[i];
         if (s.dead || s.kind != Kind::TapHold) continue;
+        // decided as a hold: the source stays back until it is let go, whatever cond says by now (the hold itself may have
+        // changed it: the glider is open) and whoever came since; let through now it would be a second press for the game
+        if (s.phase == Tap::Held) {
+            if (sample.held & s.tap.source) {
+                *block |= s.tap.source;
+                claimed |= s.tap.source;
+                continue;
+            }
+            s.phase = Tap::Idle;
+        }
         bool eligible = !(s.tap.source & claimed);
         if (eligible && s.cond && !g.call_cond(s.cond, &sample, s.user, &eligible)) {
             s.dead = true;

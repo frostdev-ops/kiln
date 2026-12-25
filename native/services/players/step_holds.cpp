@@ -379,8 +379,8 @@ bool hook_row(MidHook2& h, const char* name) {
     uintptr_t site = 0;
     return g_api->symbol(str(name), &site) == KILN_OK && site && h.install(g_api, g_owner, site, &on_row, name);
 }
-// Under Holds' lock, on the thread that changed it
-void set_places(void*, uint32_t wanted) {
+// Under Holds' lock, on the thread that changed it. A place with two hooks has both or neither
+uint32_t set_places(void*, uint32_t wanted) {
     const auto want = [wanted](Place p) { return (wanted & (1u << p)) != 0; };
     if (!want(kActions)) {
         g_row_first.revoke();
@@ -400,7 +400,11 @@ void set_places(void*, uint32_t wanted) {
             g_owner, [](gf::creatureFlight::flyingStep::BeforeEvent& ev) { hold_velocity(ev.row); }, 0, 0, "players/StepMotionBefore");
         g_motion_after = gf::creatureFlight::flyingStep::after(
             g_owner, [](gf::creatureFlight::flyingStep::AfterEvent& ev) { hold_velocity(ev.row); }, 0, 0, "players/StepMotionAfter");
-        if (!g_motion_before.ok() || !g_motion_after.ok()) log(KILN_LOG_WARN, "players: velocity holds are off: the movement step could not be hooked");
+        if (!g_motion_before.ok() || !g_motion_after.ok()) {
+            g_motion_before.reset();
+            g_motion_after.reset();
+            log(KILN_LOG_WARN, "players: velocity holds are off: the movement step could not be hooked");
+        }
     }
     if (!want(kZone)) {
         g_zone.reset();
@@ -416,6 +420,8 @@ void set_places(void*, uint32_t wanted) {
         g_fall = gf::combat::fallDamageInfliction::tap_fallCheck::observe<&on_fall>(g_owner, -10, 0, "players/StepFall");
         if (!g_fall.ok()) log(KILN_LOG_WARN, "players: pending fall damage holds are off: the fall check could not be hooked");
     }
+    return (g_row_first && g_row_more ? 1u << kActions : 0) | (g_motion_before.ok() && g_motion_after.ok() ? 1u << kMotion : 0) |
+           (g_zone.ok() ? 1u << kZone : 0) | (g_fall.ok() ? 1u << kFall : 0);
 }
 
 // ---- the control program's view (tick thread, a client's main thread) ----------------------------------------------
@@ -596,6 +602,18 @@ void ready(const KilnApi* api, KilnOwner owner, const Env& who) {
 
 uint32_t fields() { return g_fields; }
 Holds& holds() { return g_holds; }
+
+bool arm(uint64_t a, uint64_t b, uint32_t field, const Range& range) {
+    if (!g_api || !g_holds.arm(a, b, field, range)) return false;
+    if (field > kMana) return true;
+    ensure_layout(KILN_WORLD_SERVER);
+    // this world's control program was looked at and does not fit (its warning is in the log): not in the step
+    if (g_layout[KILN_WORLD_SERVER].load(std::memory_order_acquire) ||
+        g_tried[KILN_WORLD_SERVER] != g_world->game_world_session(KILN_WORLD_SERVER))
+        return true;
+    g_holds.disarm(a, b, field);
+    return false;
+}
 
 void publish() {
     if (!g_api) return;

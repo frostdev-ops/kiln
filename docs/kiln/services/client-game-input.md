@@ -341,8 +341,8 @@ if (GameInput.Movement is { } m) Log.Info($"the player pushes {m.Player}, the ga
 `Player` is the player's own input, `Game` what the game goes on with, `Shared` whether a mod's share replaces it. The
 stick is read from the first call on (and while a movement share lives), so the very first read is zero; ask each step. To
 replace it, take a share of `GameInputChannels.Movement` ([ui.md](../ui.md#sharing-the-games-input-gameinputshare-since-10)):
-the value is the mod's, a zero stands still, and it wins over a play's stick. Null before the first sample, on a client
-without the movement input's site (client 26430625), and on a server.
+the value is the mod's, a zero stands still, and it wins over a play's stick. Zero and not shared when there is no step of
+the last 250 ms. Null on a client without the movement input's site (client 26430625), on a server and on a Kiln before 1.0.
 
 ## Tap or hold (since 1.0)
 
@@ -367,11 +367,17 @@ var split = GameInput.TapOrHold(new()
   sample. Still down at `HoldTime`: a hold, the `Hold` actions pressed for one sample, and the source stays kept from the
   game until the player lets the key go. `Decided` hears which, on the game's main thread.
 - **A tap can wait.** With `TapGap`, a tap is pressed only once the `Tap` actions have not been down for that long.
-- **`When` is asked at every sample.** When it says false, the player's input is left as it is and a press that was not
-  decided is forgotten; a closed gate (a menu, no focus) does the same. It reads the player's own input, before the
-  subscribers, so a hold's release still wins over the tap.
-- **Two splits of one input.** The newest whose `When` says so decides; the older one waits.
-- **Ends.** `Dispose`, the mod's unload, and five throws in a row of `When` or `Decided`. Nothing of it stays behind.
+- **`When` is asked at every sample,** except while the player still keeps a decided hold down: that key stays kept from
+  the game until it is let go, whatever `When` says by then (the glider that just opened may be what changed it). When it
+  says false, the player's input is left as it is and a press that was not decided is forgotten; a closed gate (a menu, no
+  focus) does the same. It reads the player's own input, before the subscribers, so a hold's release still wins over the
+  tap.
+- **Say when it applies.** With no `When` the split is on everywhere: on the ground a jump would wait until the key is let
+  go, and a long press would not jump at all.
+- **Two splits of one input.** The newest whose `When` says so decides; the older one waits. One that decided a hold keeps
+  the input until it is let go, also from a newer one.
+- **Ends.** `Dispose`, the mod's unload, and five throws in a row of `When`, or of `Decided`. Nothing of it stays behind.
+- **Not checked in a real game yet.** Host tests cover the decisions, the times and the ends.
 
 The gesture is Air Time's (Greeneye0, MIT, [CREDITS.md](../../../CREDITS.md)), made general: any actions, any hold time.
 

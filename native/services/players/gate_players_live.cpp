@@ -337,8 +337,8 @@ bool step_dead(void*, KilnEntity e) {
     return combat_get(nullptr, e, KILN_ATTR_HEALTH, &health) == KILN_OK && health < 1;
 }
 uint32_t step_fields(void*) { return kiln::stepholds::game::fields(); }
-void step_arm(void*, uint64_t a, uint64_t b, uint32_t field, float lo, float hi) {
-    kiln::stepholds::game::holds().arm(a, b, field, {lo, hi});
+bool step_arm(void*, uint64_t a, uint64_t b, uint32_t field, float lo, float hi) {
+    return kiln::stepholds::game::arm(a, b, field, {lo, hi});
 }
 void step_disarm(void*, uint64_t a, uint64_t b, uint32_t field) { kiln::stepholds::game::holds().disarm(a, b, field); }
 void step_clear(void*) { kiln::stepholds::game::holds().world_end(); }

@@ -136,7 +136,8 @@ public sealed class GameInputShareOptions
     /// share ends because the player left it (Escape, Menu / Start held, the focus, the world, the screen, death) or
     /// <see cref="Update"/> failed. With <see cref="GameInputChannels.Mouse"/> or <see cref="GameInputChannels.Controller"/>
     /// the window takes the pointer and the pad even with <see cref="UiWindowOptions.Interactive"/> false, which is how a
-    /// panel lets the keyboard stay the game's. It must be open.</summary>
+    /// panel lets the keyboard stay the game's. It must be open. A window has one share: a second one with the same window
+    /// ends the first (<see cref="GameInputShareEnd.Closed"/>).</summary>
     public UiWindow? Window { get; init; }
 
     /// <summary>Asked for the values at each client step while the share lives, with the values it has; the answer replaces
@@ -165,6 +166,9 @@ public sealed unsafe class GameInputShare : IDisposable, IKilnResult
     private readonly Func<GameInputFilter, GameInputFilter>? _update;
     private readonly Action<GameInputShareEnd>? _onEnd;
     private readonly UiWindow? _window;
+    private readonly object _valueGate = new();  // _take and _filter are what the native side took last
+    private GameInputChannels _take;
+    private GameInputFilter _filter;
     private Action? _retire;
     private GameInputFilter _next;
     private ulong _handle;
@@ -177,8 +181,8 @@ public sealed unsafe class GameInputShare : IDisposable, IKilnResult
         _update = options.Update;
         _onEnd = options.OnEnd;
         _window = options.Window;
-        Take = options.Take;
-        Filter = options.Filter;
+        _take = options.Take;
+        _filter = options.Filter;
         DisplayName = name;
         Reason = reason;
         Ok = reason == null;
@@ -200,10 +204,22 @@ public sealed unsafe class GameInputShare : IDisposable, IKilnResult
     public string DisplayName { get; }
 
     /// <summary>The channels it takes.</summary>
-    public GameInputChannels Take { get; private set; }
+    public GameInputChannels Take
+    {
+        get
+        {
+            lock (_valueGate) return _take;
+        }
+    }
 
     /// <summary>What it gives the game for them.</summary>
-    public GameInputFilter Filter { get; private set; }
+    public GameInputFilter Filter
+    {
+        get
+        {
+            lock (_valueGate) return _filter;
+        }
+    }
 
     // only where kiln.client says so: without it (the test kit has none) kiln.ui.input answers for itself
     internal static bool NotAClient => Client.Available && !Client.IsClient;
@@ -222,10 +238,13 @@ public sealed unsafe class GameInputShare : IDisposable, IKilnResult
         Check(take, filter);
         if (!Active || !UiNative.InputHasShares) return false;
         var s = Build(take, filter, default);
-        var rc = UiNative.Input->ShareSet(Volatile.Read(ref _handle), &s);
-        if (rc != UiNative.Ok) return false;  // NotFound: the native side ended it; its end call says why
-        Take = take;
-        Filter = filter;
+        lock (_valueGate)  // share_set calls no mod code: two threads' sets end with the same values on both sides
+        {
+            var rc = UiNative.Input->ShareSet(Volatile.Read(ref _handle), &s);
+            if (rc != UiNative.Ok) return false;  // NotFound: the native side ended it; its end call says why
+            _take = take;
+            _filter = filter;
+        }
         return true;
     }
 
@@ -372,7 +391,8 @@ public sealed unsafe class GameInputShare : IDisposable, IKilnResult
     // one client step (the test kit's step calls it: it has no client tick)
     internal static void RunUpdates()
     {
-        foreach (var share in Live.Values)
+        if (Live.IsEmpty) return;
+        foreach (var (_, share) in Live)  // not Values: that copies the table at every step
             if (share._update != null)
                 try
                 {

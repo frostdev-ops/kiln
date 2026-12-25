@@ -8,7 +8,9 @@
 // (the table's members), owner_retire.cpp (a mod that goes).
 #include <windows.h>
 
+#include <algorithm>
 #include <atomic>
+#include <condition_variable>
 #include <cstring>
 #include <mutex>
 #include <vector>
@@ -39,14 +41,20 @@ static_assert(sizeof(KilnUiShare) == 64 && sizeof(KilnUiShareInfo) == 144 && off
                   share::kWhyBytes == sizeof(KilnUiShareInfo::why),
               "kiln_ui_input.h share layout (UiNative.Share, UiNative.ShareInfo)");
 
-std::mutex g_mu;          // g_shares and g_screen
-std::mutex g_call_mu;     // one end function at a time; share_end and a mod's retirement wait for it
+std::mutex g_mu;  // g_shares, g_screen, g_due and g_calls
+struct Call {
+    uint64_t handle = 0;
+    DWORD thread = 0;
+};
+std::vector<share::Ended> g_due;         // ended, their end function not started: share_end and an unload still stop it
+std::vector<Call> g_calls;               // end functions running now
+std::condition_variable g_call_over;     // one of g_calls returned
 thread_local bool t_in_end = false;
 share::Table g_shares;
 share::Screen g_screen{};
 std::atomic<uint32_t> g_count{0};  // g_shares' size (every read path returns at 0)
 std::atomic<bool> g_death_watch{false};
-bool g_fault_said = false;
+std::atomic<bool> g_fault_said{false};
 
 share::Screen screen_of(const KilnUiScreen& s) {
     share::Screen r;
@@ -77,27 +85,30 @@ bool guarded(KilnUiShareEndFn fn, KilnHandle h, uint32_t why, void* user) {
     }
 }
 
-// The end functions of shares that ended, outside g_mu (a mod's function may take a new share).
+// The end functions of the shares that ended in one change(), on the thread that saw it and outside g_mu (a mod's function
+// may take a new share, end another or wait for a thread of its own). Each leaves g_due under g_mu just before its call:
+// one that share_end or its mod's unload took out by then is never called.
 void deliver(const std::vector<share::Ended>& ended) {
     for (const auto& e : ended) {
         logf(KILN_LOG_DEBUG, "ui: input share %llu ended (%u)", static_cast<unsigned long long>(e.handle), e.why);
-        if (!e.fn || owner_gone(e.owner)) continue;
-        std::unique_lock<std::mutex> call(g_call_mu, std::defer_lock);
-        if (!t_in_end) call.lock();
+        if (!e.fn) continue;
+        {
+            std::lock_guard lk(g_mu);
+            if (!std::erase_if(g_due, [&](const share::Ended& d) { return d.handle == e.handle; }) || owner_gone(e.owner)) continue;
+            g_calls.push_back({e.handle, GetCurrentThreadId()});
+        }
         const bool outer = t_in_end;
         t_in_end = true;
         const bool ok = guarded(reinterpret_cast<KilnUiShareEndFn>(e.fn), e.handle, e.why, e.user);
         t_in_end = outer;
-        if (!ok && !g_fault_said) {
-            g_fault_said = true;
-            logf(KILN_LOG_ERROR, "ui: a kiln.ui.input share's end function faulted; the share had already ended");
+        {
+            std::lock_guard lk(g_mu);
+            std::erase_if(g_calls, [&](const Call& c) { return c.handle == e.handle; });
         }
+        g_call_over.notify_all();
+        if (!ok && !g_fault_said.exchange(true))
+            logf(KILN_LOG_ERROR, "ui: a kiln.ui.input share's end function faulted; the share had already ended");
     }
-}
-
-// Waits for an end function in flight (not from inside one).
-void drain() {
-    if (!t_in_end) std::lock_guard<std::mutex> call(g_call_mu);
 }
 
 template <class Change>
@@ -106,6 +117,8 @@ void change(Change&& what) {
     {
         std::lock_guard lk(g_mu);
         what(&ended);
+        for (const auto& e : ended)
+            if (e.fn) g_due.push_back(e);
         publish_locked();
     }
     deliver(ended);
@@ -206,13 +219,12 @@ share::Effective share_effective() {
     return g_shares.effective(g_screen);
 }
 
+// Never waits (ui.h, owner_retire.cpp): an end function that runs now ends on its own, and none starts after this.
 void share_owner_retired(KilnOwner owner) {
-    {
-        std::lock_guard lk(g_mu);
-        g_shares.owner_gone(owner);
-        publish_locked();
-    }
-    drain();
+    std::lock_guard lk(g_mu);
+    g_shares.owner_gone(owner);
+    std::erase_if(g_due, [&](const share::Ended& e) { return e.owner == owner; });
+    publish_locked();
 }
 
 // ---- the table's members ----
@@ -256,20 +268,26 @@ KilnResult share_set(KilnHandle h, const KilnUiShare* values) {
     if ((s.what & share::kMouse) && !overlay_draws()) return KILN_ERR_UNAVAILABLE;
     if ((s.what & share::kMovement) && !movement_ready()) return KILN_ERR_UNAVAILABLE;
     std::lock_guard lk(g_mu);
-    if (!g_shares.set(h, s.what, values_of(s))) return KILN_ERR_NOT_FOUND;
+    if (!g_shares.set(h, s.what, values_of(s), g_screen)) return KILN_ERR_NOT_FOUND;
     publish_locked();
     return KILN_OK;
 }
 
 KilnResult share_release(KilnHandle h) {
-    bool was = false;
-    {
-        std::lock_guard lk(g_mu);
-        was = g_shares.release(h);
-        if (was) publish_locked();
+    std::unique_lock lk(g_mu);
+    if (g_shares.release(h)) {
+        publish_locked();
+        return KILN_OK;
     }
-    drain();  // an end function of a share that ended just now is over when this returns
-    return was ? KILN_OK : KILN_ERR_NOT_FOUND;
+    // It ended on its own just now. Its end function: taken back when it has not started; when it runs on another thread,
+    // over before this returns, so what `user` points at can go. Not from inside a callback, which would wait for itself.
+    if (std::erase_if(g_due, [&](const share::Ended& e) { return e.handle == h; })) return KILN_ERR_NOT_FOUND;
+    if (!t_in_end && !t_callback)
+        g_call_over.wait(lk, [&] {
+            return std::none_of(g_calls.begin(), g_calls.end(),
+                                [&](const Call& c) { return c.handle == h && c.thread != GetCurrentThreadId(); });
+        });
+    return KILN_ERR_NOT_FOUND;
 }
 
 KilnResult share_list(KilnUiShareInfo* out, uint32_t item_size, uint32_t cap, uint32_t* count) {

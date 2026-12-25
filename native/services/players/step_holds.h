@@ -99,8 +99,9 @@ struct Env {
     KilnEntity (*entity_of)(void* user, uint64_t a, uint64_t b) = nullptr;
     // the character on e is dead: nothing is held on it until it lives again
     bool (*dead)(void* user, KilnEntity e) = nullptr;
-    // bit (1 << Place): that place has a range to apply now; called when the set changes, under Holds' lock
-    void (*places)(void* user, uint32_t wanted) = nullptr;
+    // bit (1 << Place): that place has a range to apply now; called when the set changes, under Holds' lock. Answers which
+    // of them work (their hooks are in); null: all of them
+    uint32_t (*places)(void* user, uint32_t wanted) = nullptr;
 };
 
 // One process's ranges. The server's are kept by character (they stand while the character is away or dead and apply to
@@ -111,28 +112,29 @@ public:
         std::lock_guard lock(mu_);
         env_ = env;
     }
-    // the Gate's composed holds of a field (KILN_GATE_BIND_ARM / DISARM)
-    void arm(uint64_t a, uint64_t b, uint32_t field, const Range& r) {
-        if (field >= kFields) return;
+    // the Gate's composed holds of a field (KILN_GATE_BIND_ARM / DISARM). False: the field's place does not work now, and
+    // nothing of the hold is kept (the next arm tries the place again)
+    bool arm(uint64_t a, uint64_t b, uint32_t field, const Range& r) {
+        if (field >= kFields) return false;
         std::lock_guard lock(mu_);
         Character& c = rules_[{a, b}];
         c.range[field] = r;
         c.mask |= 1u << field;
         publish_locked();
+        if (wants(place_of(field))) return true;
+        disarm_locked(a, b, field);
+        return false;
     }
     void disarm(uint64_t a, uint64_t b, uint32_t field) {
         if (field >= kFields) return;
         std::lock_guard lock(mu_);
-        const auto it = rules_.find({a, b});
-        if (it == rules_.end()) return;
-        it->second.mask &= ~(1u << field);
-        if (!it->second.mask) rules_.erase(it);
-        publish_locked();
+        disarm_locked(a, b, field);
     }
     // every server step: a character that left, joined, died or came back
     void publish() {
+        if (!server_rules_.load(std::memory_order_acquire)) return;  // nobody holds anything
         std::lock_guard lock(mu_);
-        if (!rules_.empty() || published_) publish_locked();
+        publish_locked();
     }
     // the server world ended: the Gate dropped every hold without a DISARM
     void world_end() {
@@ -156,8 +158,9 @@ public:
 
     // ---- any thread, no lock ----
     bool get(KilnEntity e, uint32_t field, Range* out) const { return server_.get(e, field, out) || client_.get(e, field, out); }
-    bool active() const { return wanted_.load(std::memory_order_relaxed) != 0; }
-    bool wants(Place p) const { return (wanted_.load(std::memory_order_relaxed) & (1u << p)) != 0; }
+    bool active() const { return working_.load(std::memory_order_relaxed) != 0; }
+    // some player has a range at that place, and the place works
+    bool wants(Place p) const { return (working_.load(std::memory_order_relaxed) & (1u << p)) != 0; }
 
     // the server's ranges on entity e now (ranges: kFields of them); the mask of fields that have one
     uint32_t server_ranges(KilnEntity e, Range* ranges) const {
@@ -173,7 +176,15 @@ private:
         std::array<Range, kFields> range{};
         uint32_t mask = 0;
     };
+    void disarm_locked(uint64_t a, uint64_t b, uint32_t field) {
+        const auto it = rules_.find({a, b});
+        if (it == rules_.end()) return;
+        it->second.mask &= ~(1u << field);
+        if (!it->second.mask) rules_.erase(it);
+        publish_locked();
+    }
     void publish_locked() {
+        server_rules_.store(!rules_.empty(), std::memory_order_release);
         std::array<std::array<uint64_t, kFields>, kPlayers> next;
         for (auto& p : next) p.fill(Table::kNone);
         bool any = false;
@@ -185,7 +196,6 @@ private:
         }
         for (uint32_t p = 0; p < kPlayers; ++p)
             for (uint32_t f = 0; f < kFields; ++f) server_.set(p + 1, f, next[p][f]);
-        published_ = any;
         server_any_.store(any, std::memory_order_relaxed);
         places_locked();
     }
@@ -196,9 +206,11 @@ private:
             for (const auto& [key, c] : rules_)
                 if (c.mask & (1u << f)) wanted |= 1u << place_of(f);
         }
-        if (wanted == wanted_.load(std::memory_order_relaxed)) return;
-        wanted_.store(wanted, std::memory_order_relaxed);
-        if (env_.places) env_.places(env_.user, wanted);
+        if (wanted == asked_) return;  // a place that failed is tried again when the set changes, never at each step
+        asked_ = wanted;
+        // the ranges are there before the first hook runs, and gone from the readers' view before the last one goes
+        working_.store(wanted, std::memory_order_relaxed);
+        if (env_.places) working_.store(env_.places(env_.user, wanted) & wanted, std::memory_order_relaxed);
     }
 
     std::mutex mu_;  // writers only
@@ -206,8 +218,9 @@ private:
     std::map<std::pair<uint64_t, uint64_t>, Character> rules_;
     Table server_, client_;
     uint32_t client_mask_ = 0;
-    bool published_ = false;
-    std::atomic<uint32_t> wanted_{0};
+    uint32_t asked_ = 0;  // the places asked of env_.places last
+    std::atomic<uint32_t> working_{0};
+    std::atomic<bool> server_rules_{false};
     std::atomic<bool> server_any_{false};
 };
 

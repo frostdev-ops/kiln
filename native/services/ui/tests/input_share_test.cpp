@@ -98,10 +98,10 @@ static void filters() {
     const uint64_t a = f.take(kLeftStick, steer);
     Pad p = f.read();
     CHECK(p.lx == -32767 && p.ly == 16384 && p.rx == 300 && p.ry == 400 && p.lt == 10 && p.rt == 20 && p.buttons == 0x1000);
-    CHECK(f.t.set(a, kRightTrigger, {}));  // "nothing" instead of the trigger; the stick is the game's again
+    CHECK(f.t.set(a, kRightTrigger, {}, kPlay));  // "nothing" instead of the trigger; the stick is the game's again
     p = f.read();
     CHECK(p.lx == 100 && p.rt == 0 && p.lt == 10);
-    CHECK(!f.t.set(99, kRightTrigger, {}));
+    CHECK(!f.t.set(99, kRightTrigger, {}, kPlay));
     CHECK(f.t.release(a) && !f.t.release(a) && untouched(f.read()));
 }
 
@@ -116,7 +116,7 @@ static void two_owners() {
     Pad p = f.read();
     CHECK(p.lx == -32767 && p.rx == 32767);  // the newest share that takes a channel decides it
     CHECK(f.t.deciding(a, kPlay) == kRightStick && f.t.deciding(b, kPlay) == kLeftStick && f.t.deciding(99, kPlay) == 0);
-    CHECK(f.t.set(a, kLeftStick | kRightStick, one));  // new values do not move it up
+    CHECK(f.t.set(a, kLeftStick | kRightStick, one, kPlay));  // new values do not move it up
     CHECK(f.read().lx == -32767);
     CHECK(f.t.release(b) && f.read().lx == 32767);  // the older one decides again
     // the whole pad is above every stick and trigger filter, older or newer
@@ -163,6 +163,17 @@ static void ends() {
         CHECK(untouched(f.read(kMap)) && !f.t.effective(kMap).any() && f.t.deciding(1, kMap) == 0);
         f.t.frame(kPlay, 1, &f.out);
         CHECK(f.ended().empty() && f.read().lx == 32767);
+    }
+    {  // a panel added over the map to a share taken in play: the map's, not the screen's the share was taken on
+        Fixture f;
+        const uint64_t h = f.take(kLeftStick, v);
+        f.t.frame(kMap, 1, &f.out);
+        CHECK(f.t.set(h, kLeftStick | kMouse, v, kMap));
+        f.t.frame(kMap, 1, &f.out);
+        CHECK(f.ended().empty() && f.t.effective(kMap).mouse);
+        CHECK(f.t.set(h, kMouse, v, kPlay));  // the panel it has stays the map's
+        f.t.frame(kPlay, 1, &f.out);
+        CHECK(f.ended() == "1:3");
     }
     {  // a panel opened over the map: it stays while the map does, and ends when the map closes
         Fixture f;

@@ -148,9 +148,10 @@
  * decided: let go before hold_ms, a TAP, cfg->tap's actions pressed for one sample; still down at hold_ms, a HOLD,
  * cfg->hold's actions pressed for one sample and the source kept from the game until the input is let go. decided (may be
  * NULL) hears which, on the game's main thread like a subscriber. tap_gap_ms delays a tap until cfg->tap's actions have
- * not been down for that long (the game takes a new jump only 200 ms after the last). cond is asked at every sample: false
- * leaves the input as the player gives it and forgets a press not decided yet, as a closed gate does. It reads the
- * player's own input, before the subscribers; a hold's release still wins over the tap. Of two that share a source action
+ * not been down for that long (the game takes a new jump only 200 ms after the last). cond is asked at every sample but
+ * those of a decided hold: false leaves the input as the player gives it and forgets a press not decided yet, as a closed
+ * gate does. A decided hold keeps the source back until it is let go whatever cond would say (the hold may have changed
+ * it), so the game never sees a second press. It reads the player's own input, before the subscribers; a hold's release still wins over the tap. Of two that share a source action
  * the newest whose cond says so decides; the other one waits. Ends with unsubscribe or the owner's revocation; nothing of
  * it stays behind.
  *
