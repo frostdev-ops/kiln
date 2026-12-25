@@ -22,6 +22,9 @@ namespace kmk {
 constexpr uint32_t kCompassLimitFlags =
     KILN_MARKER_COMPASS_MAX_COUNT | KILN_MARKER_COMPASS_MAX_DISTANCE | KILN_MARKER_COMPASS_KEEP_PRIORITY;
 
+// What an owner is warned about once each (note_scale_warn).
+enum ScaleWarning : uint32_t { kWarnMapScale = 0, kWarnMarkerScale = 1, kWarnSentScale = 2, kWarnStripScale = 3, kScaleWarnings = 4 };
+
 struct CompassLimitState {
     bool active = false;
     uint32_t flags = 0;
@@ -121,7 +124,7 @@ public:
     // Returns true the first time a given (owner, kind) pair triggers a scale warning, until the owner is dropped.
     bool note_scale_warn(KilnOwner owner, uint32_t kind) {
         std::lock_guard lk(mu_);
-        return scale_warned_.insert((owner << 2) ^ static_cast<uint64_t>(kind)).second;
+        return scale_warned_.insert(warn_key(owner, kind)).second;
     }
 
     void drop_owner(KilnOwner owner, bool retiring) {
@@ -130,7 +133,7 @@ public:
         if (retiring) retired_.insert(owner);
         erase_owner(scales_, owner);
         erase_owner(limits_, owner);
-        for (uint32_t k = 0; k < 4; ++k) scale_warned_.erase((owner << 2) ^ static_cast<uint64_t>(k));
+        for (uint32_t k = 0; k < kScaleWarnings; ++k) scale_warned_.erase(warn_key(owner, k));
         publish_scale_locked();
         has_limit_.store(!limits_.empty(), std::memory_order_relaxed);
         if (limits_.empty()) hidden_.store(0, std::memory_order_relaxed);
@@ -167,6 +170,7 @@ private:
     std::vector<std::pair<KilnOwner, double>> scales_;
     std::vector<std::pair<KilnOwner, CompassLimitState>> limits_;
     std::unordered_set<KilnOwner> retired_;
+    static uint64_t warn_key(KilnOwner owner, uint32_t kind) { return (owner << 2) ^ static_cast<uint64_t>(kind); }
     std::unordered_set<uint64_t> scale_warned_;
     std::atomic<double> scale_{1.0};
     std::atomic<KilnOwner> scale_holder_{0};

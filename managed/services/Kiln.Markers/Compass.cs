@@ -417,24 +417,18 @@ internal static class MarkerScale
         return marker;
     }
 
-    /// <summary><see cref="MarkerSpec.MapScale"/>: a value that is no size draws at the game's; any other is used as given,
-    /// with a warning outside [0.1, 8].</summary>
+    /// <summary><see cref="MarkerSpec.MapScale"/>: a value that is no size draws at the game's, with a warning; any other is
+    /// used as given (kiln.markers says once per mod that one outside [0.1, 8] is untried).</summary>
     public static float NormalizeMap(float scale, string source, ulong owner, string? modId)
     {
         if (!float.IsFinite(scale) || scale <= 0f)
         {
-            WarnMap(source + " (map scale)", owner, modId, scale, "is no size; using 1");
+            var who = string.IsNullOrEmpty(modId) ? "kiln" : modId;
+            var given = scale.ToString("G6", System.Globalization.CultureInfo.InvariantCulture);
+            Say("map scale", owner, who, $"{source}: map scale {given} for '{who}' is no size; using 1");
             return DefaultF;
         }
-        if (scale > MaxF || scale < MinF) WarnMap(source + " (map scale, far from 1)", owner, modId, scale, "is untried; drawn as asked");
         return scale + 0.0f;
-    }
-
-    private static void WarnMap(string source, ulong owner, string? modId, float given, string what)
-    {
-        var who = string.IsNullOrEmpty(modId) ? "kiln" : modId;
-        var msg = $"{source}: {given.ToString("G6", System.Globalization.CultureInfo.InvariantCulture)} for '{who}' {what}";
-        Say(source, owner, who, msg);
     }
 
     private static void WarnOnce(string source, ulong owner, string? modId, double given, double applied)

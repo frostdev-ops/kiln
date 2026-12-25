@@ -129,9 +129,11 @@ public sealed class CompassTests : MarkersFixture
         warnBeforeSpec = warnings.Count;
         As(mod, () => Markers.Set(new MarkerSpec("den2", new WorldPosition(1, 2, 3), "D", MarkerIcon.None, MarkerSurface.Compass) { MapScale = 40f }));
         Assert.Equal(40f, FakeMarkers.LastAppearance.MapScale);
+        MarkerSpec.FromJson("""{"id":"k","position":{"x":1,"y":2,"z":3},"text":"","mapScale":40}""");
+        Assert.Equal(warnBeforeSpec, warnings.Count);  // an untried size: kiln.markers says it once, for every way in
         As(mod, () => Markers.Set(new MarkerSpec("den3", new WorldPosition(1, 2, 3), "D", MarkerIcon.None, MarkerSurface.Compass) { MapScale = float.NaN }));
         Assert.Equal(1f, FakeMarkers.LastAppearance.MapScale);
-        Assert.Equal(warnBeforeSpec + 2, warnings.Count);
+        Assert.Equal(warnBeforeSpec + 1, warnings.Count);
 
         Assert.Throws<ArgumentNullException>(() => As(mod, () => Markers.Compass.SetLimit(null!)));
         Assert.Throws<ArgumentException>(() => As(mod, () => Markers.Compass.SetLimit(new CompassStripLimit(MaxCount: -1))));
