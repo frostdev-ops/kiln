@@ -9653,6 +9653,13 @@
           "area": "core",
           "kind": "improved",
           "gamePending": true
+        },
+        {
+          "title": "Less memory for large mods",
+          "text": "A mod's package leaves memory once it is unpacked, on the PC and on the server.",
+          "area": "core",
+          "kind": "improved",
+          "gamePending": true
         }
       ]
     },
