@@ -34,20 +34,13 @@ case $part in
       --source "$PIPE_DEP/fetch-enshwick/source.tar" --out "$KILN_OUT/enshwick-runtime"
     keep enshwick-runtime
     ;;
-  shroudforge) # ShroudForge's runtime (GPL-3), from the fork that third_party/shroudforge names
+  shroudforge) # ShroudForge's runtime (GPL-3), from the fork at the commit that third_party/shroudforge is pinned to
     sf=$src/third_party/shroudforge
+    python3 "$src/pipeline/run/unpack.py" source "$sf" "$PIPE_DEP/fetch-shroudforge/source.tar"
+    [[ -s $sf/KILN-SOURCE-COMMIT ]] || { echo "third-party: the step fetch-shroudforge brought no KILN-SOURCE-COMMIT" >&2; exit 1; }
     crates "$PIPE_DEP/fetch-shroudforge-crates/crates.tar"
     python3 "$src/pipeline/run/unpack.py" npm "$PIPE_DEP/fetch-shroudforge-npm/npm.tar"
     export npm_config_offline=true
-    # no git here: what the build writes about its source comes in the files that tools/release/lib/sf-source.sh leaves
-    python3 - "$sf" <<'PY'
-import json, os, sys
-sub = json.loads(os.environ["PIPE_SUBMODULES"])["third_party/shroudforge"]
-for name, text in (("COMMIT", "frostdev-ops/shroudforge " + sub["commit"]), ("EPOCH", str(sub["date"])),
-                   ("SUBMODULES.json", json.dumps([{"path": p, "commit": c} for p, c in sorted(sub["inside"].items())], indent=2))):
-    with open(f"{sys.argv[1]}/KILN-SOURCE-{name}", "w", encoding="utf-8") as f:
-        f.write(text + "\n")
-PY
     # zydis: CMake would clone the commit that the native runtime names. It is there already, where the clone would be
     zydis=$KILN_OUT/shroudforge-build/native/_deps/zydis-src
     want=$(sed -n 's/^ *GIT_TAG \([0-9a-f]\{40\}\)$/\1/p' "$sf/modules/game-runtime/native/CMakeLists.txt")
@@ -56,6 +49,11 @@ PY
     python3 "$src/pipeline/run/unpack.py" source "$zydis" "$PIPE_DEP/fetch-zydis/source.tar"
     printf '#!/bin/sh\n[ "$1" = -S ] && set -- "$@" "-DFETCHCONTENT_SOURCE_DIR_ZYDIS=%s"\nexec %s "$@"\n' "$zydis" "$(command -v cmake)" >"$work/bin/cmake"
     chmod +x "$work/bin/cmake"
+    # Two of its build.rs take the clock for BUILD_ID, the name that its startup caches are kept under. Here it is the time of the fork's
+    # commit, which kiln/build.sh gives as SOURCE_DATE_EPOCH: the same source makes the same DLL, and another commit has another name
+    printf '#!/bin/sh\n[ -z "$BUILD_ID" ] || export BUILD_ID="${SOURCE_DATE_EPOCH:?}000"\nexec "$@"\n' >"$work/bin/rustc-steady"
+    chmod +x "$work/bin/rustc-steady"
+    export RUSTC_WRAPPER=$work/bin/rustc-steady
     "$sf/kiln/build.sh" "$KILN_OUT/shroudforge-build"
     keep shroudforge-build/shroudforge
     ;;

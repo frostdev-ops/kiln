@@ -13,4 +13,10 @@ python3 -I "$src/tools/package/one_solution.py" runtime \
   --to "$KILN_OUT/mods/hello" "$src/mods/samples/Hello/Hello.csproj" \
   --to "$KILN_OUT/mods/kiln-admin" "$src/mods/Kiln.Admin/Kiln.Admin.csproj"
 "$src/tools/typegen/build-game.sh" "$KILN_OUT/host"
-keep host mods
+# which packages went into it, for THIRD-PARTY-NOTICES.txt (tools/release/lib/notices.py --nuget-assets). Not where a later dotnet build of a
+# lab's mods would take them for its own
+while IFS= read -r list; do
+  install -D -m 644 "$list" "$KILN_OUT/notices/nuget/$(basename "$(dirname "$list")")/project.assets.json"
+done < <(find "$KILN_OUT/dotnet/obj" -name project.assets.json -not -path '*Tests*')
+[[ -s $KILN_OUT/notices/nuget/Kiln.Host/project.assets.json ]] || { echo "managed: no list of the packages of Kiln.Host in $KILN_OUT/dotnet/obj: the notices would miss their licences" >&2; exit 1; }
+keep host mods notices

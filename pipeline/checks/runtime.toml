@@ -4,7 +4,7 @@ schema = 1
 [check.runtime-tests]
 discover = "pipeline/run/tests/test_*.py"
 run      = "pipeline/run/runtime-tests.sh {name}"
-src      = ["pipeline/run/tests/**", "pipeline/run/fetch.py", "pipeline/run/unpack.py", "tools/pipe/tests/__main__.py"]
+src      = ["pipeline/run/tests/**", "pipeline/run/fetch.py", "pipeline/run/unpack.py", "pipeline/run/stamp-dll.py", "tools/pipe/tests/__main__.py"]
 needs    = ["git"]
 cores    = 1
 ram_gb   = 1

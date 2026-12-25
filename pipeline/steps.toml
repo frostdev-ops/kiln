@@ -85,9 +85,20 @@ ram_gb  = 1
 est_s   = 20
 why     = "the crates of Enshwick's loader"
 
+[step.fetch-shroudforge]
+run     = "pipeline/run/fetch.py fork https://github.com/frostdev-ops/shroudforge.git third_party/shroudforge.commit"
+src     = ["third_party/shroudforge.commit"]
+kind    = "fetch"
+net     = true
+sha256  = "6bbf2d2c799124710a653b4ed76ea60d5fa04a031b81f2d96af0ad5d843158d7"
+out     = ["*"]
+ram_gb  = 2
+est_s   = 60
+why     = "the source of ShroudForge's fork at the commit this repository pins: a machine needs no checkout of the submodule"
+
 [step.fetch-shroudforge-crates]
-run     = "pipeline/run/fetch.py crates third_party/shroudforge/Cargo.lock"
-src     = ["third_party/shroudforge"]
+run     = "pipeline/run/fetch.py crates fetch-shroudforge/source.tar:Cargo.lock"
+deps    = ["fetch-shroudforge"]
 kind    = "fetch"
 net     = true
 sha256  = "ddb8c49faa1fa9913606e92daae4c7c347911bbaf24d891fe3ab2406f7d2edd4"
@@ -97,8 +108,8 @@ est_s   = 40
 why     = "the crates of ShroudForge's runtime"
 
 [step.fetch-shroudforge-npm]
-run     = "pipeline/run/fetch.py npm third_party/shroudforge/modules/modloader/ui/package-lock.json"
-src     = ["third_party/shroudforge"]
+run     = "pipeline/run/fetch.py npm fetch-shroudforge/source.tar:modules/modloader/ui/package-lock.json"
+deps    = ["fetch-shroudforge"]
 kind    = "fetch"
 net     = true
 sha256  = "52fcd7073ffabcd411856c02ef647d8cde0a972860d7c09cd4c8b4fb3d4f4805"
@@ -166,18 +177,19 @@ why     = "the object cache compiles again exactly the units that a changed head
 
 [step.managed-runtime]
 run     = "pipeline/run/managed.sh"
-# "*": .NET obeys files in the root (global.json, .editorconfig, Directory.Build.props, nuget.config), so a new one there is seen
+# "*", "mods/*", "mods/samples/*": .NET obeys files in the folders above a project (global.json, .editorconfig, Directory.Build.props,
+# Directory.Packages.props, nuget.config), so a new one there is seen
 src     = ["pipeline/run/runtime-env.sh", "pipeline/run/dotnet-env.sh", "pipeline/run/unpack.py", "*", "!.git*", "!Cargo.*", "!*.md", "!LICENSE",
            "tools/release/version.sh",
            "agent/skills/kiln-modding/references/versions.md", "managed/**", "!managed/tests/**", "!managed/Kiln.Analyzers/tests/**",
-           "mods/Directory.Build.props", "mods/samples/Hello/**", "mods/Kiln.Admin/**", "tools/package/one_solution.py",
+           "mods/*", "mods/samples/*", "mods/samples/Hello/**", "mods/Kiln.Admin/**", "tools/package/one_solution.py",
            "tools/typegen/**", "sigdb/**",
            # what the DLLs carry from elsewhere: Kiln.Api, Kiln.Saves, Kiln.Ui
            "runtime/locales/en.json", "launcher/src/editor/data/skills.json", "launcher/src/data/vendor-components.json",
            "launcher/src/assets/mod-icons/default-*.png", "launcher/src-tauri/icons/128x128.png"]
 deps    = ["fetch-check-nuget"]   # pipeline/checks/managed.toml: one list of packages for the runtime and the tests
 kind    = "build"
-out     = ["host/**", "mods/**"]
+out     = ["host/**", "mods/**", "notices/nuget/**"]
 env     = ["KILN_RELEASE_VERSION"]
 stamp   = true
 cores   = 16
@@ -185,21 +197,31 @@ ram_gb  = 12
 est_s   = 250
 why     = "the .NET host, the services, Kiln.Game with its variant per game build, Hello and Kiln.Admin"
 
-[step.sfi]
-run     = "pipeline/run/sfi.sh"
-src     = ["pipeline/run/runtime-env.sh", "pipeline/run/unpack.py", "pipeline/run/rust-link.py", "VERSION",
-           "tools/release/version.sh", "agent/skills/kiln-modding/references/versions.md", "crates/sfi/**",
-           "native/cmake/kiln_build_stamp.sh",
+[step.sfi-code]
+run     = "pipeline/run/sfi.sh code"
+src     = ["pipeline/run/runtime-env.sh", "pipeline/run/unpack.py", "pipeline/run/rust-link.py", "crates/sfi/**",
            "tools/sfi/conformance/prelude.lua", "tools/sfi/conformance/transcript.schema.json"]
 deps    = ["fetch-sfi-crates"]
 kind    = "build"
 out     = ["cmake/bin/plugins/kiln-sfi.dll"]
-env     = ["KILN_RELEASE_VERSION"]
-stamp   = true
 cores   = 8
 ram_gb  = 6
 est_s   = 110
-why     = "kiln-sfi.dll, Kiln's interpreter for ShroudForge mods"
+why     = "kiln-sfi.dll without its stamp: compiled again only when its own files change, not for each commit"
+
+[step.sfi]
+run     = "pipeline/run/sfi.sh stamp"
+src     = ["pipeline/run/runtime-env.sh", "pipeline/run/stamp-dll.py", "VERSION", "tools/release/version.sh",
+           "agent/skills/kiln-modding/references/versions.md", "native/cmake/kiln_build_stamp.sh"]
+deps    = ["sfi-code"]
+kind    = "build"
+out     = ["cmake/bin/plugins/kiln-sfi.dll"]
+env     = ["KILN_RELEASE_VERSION"]
+stamp   = true
+cores   = 1
+ram_gb  = 1
+est_s   = 1
+why     = "kiln-sfi.dll, Kiln's interpreter for ShroudForge mods, with the stamp of the core it ships with"
 
 [step.third-party-eml]
 run     = "pipeline/run/third-party.sh eml"
@@ -251,8 +273,8 @@ why     = "Enshwick's own loader, from its pinned source"
 
 [step.third-party-shroudforge]
 run     = "pipeline/run/third-party.sh shroudforge"
-src     = ["pipeline/run/runtime-env.sh", "pipeline/run/unpack.py", "pipeline/run/rust-link.py", "third_party/shroudforge"]
-deps    = ["fetch-shroudforge-crates", "fetch-shroudforge-npm", "fetch-zydis"]
+src     = ["pipeline/run/runtime-env.sh", "pipeline/run/unpack.py", "pipeline/run/rust-link.py"]
+deps    = ["fetch-shroudforge", "fetch-shroudforge-crates", "fetch-shroudforge-npm", "fetch-zydis"]
 kind    = "build"
 out     = ["shroudforge-build/shroudforge/**"]
 cores   = 16

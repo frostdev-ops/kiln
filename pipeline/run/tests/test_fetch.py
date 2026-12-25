@@ -143,6 +143,25 @@ class Fetch(unittest.TestCase):
         with mock.patch.object(fetch.time, "sleep"), contextlib.redirect_stderr(io.StringIO()):
             self.assertIn("failed", self.refused(fetch.git, f"{self.tmp}/out", f"file://{outer}", "0" * 40))
 
+    def test_a_fork_at_the_commit_a_submodule_is_pinned_to(self):
+        inner, at = self.repo("inner", {"run.sh": "inner\n"})
+        fork, commit = self.repo("some/fork", {"run.sh": "outer\n", ".gitmodules": f'[submodule "x"]\n\tpath = deep/x\n\turl = file://{inner}\n'}, ("deep/x", at))
+        ours, _ = self.repo("ours", {"run.sh": ""}, ("third/fork", commit))
+        pin = self.write("view/third/fork.commit", f"{commit}\n")
+        fetch.fork(self.out(), f"file://{fork}", pin)     # as a step: the engine's file with the pin
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(ours)
+        fetch.fork(self.out("two"), f"file://{fork}", "third/fork.commit")   # as `fetch.py update` in a checkout
+        with open(f"{self.tmp}/out/source.tar", "rb") as a, open(f"{self.tmp}/two/source.tar", "rb") as b:
+            self.assertEqual(a.read(), b.read())
+        unpack.source(f"{self.tmp}/src", f"{self.tmp}/out/source.tar")
+        said = {}
+        for n in ("COMMIT", "EPOCH", "SUBMODULES.json"):
+            with open(f"{self.tmp}/src/KILN-SOURCE-{n}", encoding="utf-8") as f:
+                said[n] = f.read()
+        self.assertEqual((f"some/fork {commit}\n", "1767323045\n", [{"path": "deep/x", "commit": at}]), (said["COMMIT"], said["EPOCH"], json.loads(said["SUBMODULES.json"])))
+        self.assertIn("third/other is no submodule here", self.refused(fetch.fork, f"{self.tmp}/two", f"file://{fork}", "third/other.commit"))
+
     def test_update_writes_the_new_sum_of_one_step(self):
         self.write("pipeline/run/made.py", "import os\nopen(os.environ['PIPE_OUT'] + '/f', 'w').write('new')\n")
         steps = '[step.one]\nrun = "pipeline/run/made.py"\nkind = "fetch"\nsha256 = "00"\n\n[step.two]\nrun = "pipeline/run/made.py"\nkind = "fetch"\nsha256 = "11"\n'
