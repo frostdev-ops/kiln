@@ -54,6 +54,9 @@ for w in ${KILN_PIPE_STAGES:-}; do   # (as release.sh asks there, before the mac
     || die "KILN_PIPE_STAGES: '$w' is not understood here (the words: files; checks and gate, when the checkout has tools/pipe)"
 done
 [[ " ${KILN_PIPE_STAGES:-} " != *" gate "* || " $KILN_PIPE_STAGES " == *" checks "* ]] || die "KILN_PIPE_STAGES: the word gate goes with checks"
+if [[ " ${KILN_PIPE_STAGES:-} " == *" gate "* ]]; then   # the gate asks this too, after a whole build
+  last_says=$(cd "$repo" && python3 -I pipeline/run/last-release.py 2>&1) || die "the release gate holds a new Kiln against the last one: $last_says"
+fi
 runner=${KILN_REMOTE:-hz2} tools=${KILN_REMOTE_TOOLS:-/mnt/Dongus/kiln-wave/tools} test=${KILN_REMOTE_TEST:-}
 [[ $runner =~ ^hz[1-5]$ && -x $tools/$runner ]] || die "no runner $runner"
 for d in "$out" "$work" "$KILN_GLIBC_DIR"; do [[ $d == /mnt/?*/?* ]] || die "$d: --out, --work and KILN_GLIBC_DIR have to be under /mnt/"; done
