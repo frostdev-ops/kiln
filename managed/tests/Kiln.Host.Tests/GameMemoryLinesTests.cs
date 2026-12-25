@@ -18,7 +18,12 @@ public sealed class GameMemoryLinesTests
         public readonly List<string> Said = [];
         public long Now = 100_000;
         public readonly GameMemoryLines Lines;
-        public Run() => Lines = new(Said.Add, name => name.StartsWith("cave_", StringComparison.Ordinal) ? "Big Mod" : null, () => Now);
+        public int Asked, RanOut;
+        public Run() => Lines = new(Said.Add, name =>
+        {
+            Asked++;
+            return name.StartsWith("cave_", StringComparison.Ordinal) ? "Big Mod" : null;
+        }, () => Now, () => RanOut++);
         public void Feed(params string[] lines)
         {
             foreach (var l in lines) Lines.Line(l);
@@ -88,6 +93,44 @@ public sealed class GameMemoryLinesTests
     }
 
     [Fact]
+    public void The_first_model_without_room_asks_for_a_look_soon_and_only_the_first()
+    {
+        var run = new Run();
+        run.Feed("[render] could not allocate 4096 bytes of voxel mesh data (free: 0 bytes)", NotLoaded("rock_01"));
+        Assert.Equal(0, run.RanOut);
+        Model(run, "cave_wyrm_body");
+        Model(run, "cave_wyrm_wing");
+        Assert.Equal(1, run.RanOut);
+    }
+
+    [Fact]
+    public void Hundreds_of_failed_models_are_looked_up_a_few_at_a_time_and_give_one_warning()
+    {
+        var run = new Run();
+        for (var i = 0; i < 300; i++) run.Feed(NotLoaded($"rock_{i:000}"));
+        run.Feed(NotLoaded("cave_wyrm_body"));
+        run.Lines.Drain();
+        Assert.Equal(50, run.Asked);
+        for (var i = 0; i < 6; i++) run.Lines.Drain();
+        Assert.Equal([Warnings[3]], run.Said);
+        run.Feed(NotLoaded("cave_wyrm_wing"));
+        run.Lines.Drain();
+        Assert.Equal(301, run.Asked);  // said once: no more names are looked up
+    }
+
+    [Fact]
+    public void A_hundred_models_without_room_are_one_warning_and_a_count()
+    {
+        var run = new Run();
+        for (var i = 0; i < 100; i++) Model(run, $"cave_{i:000}");
+        run.Lines.Drain();
+        run.Lines.Drain();
+        Assert.Single(run.Said);
+        Assert.Equal(100, run.Lines.ModelsMissed);
+        Assert.EndsWith(", no room for 100 models", MemoryLine.Text(new() { Dotnet = 1 << 20, ModelsMissed = run.Lines.ModelsMissed }));
+    }
+
+    [Fact]
     public void Terrain_and_other_lines_are_not_models()
     {
         var run = new Run();
@@ -126,6 +169,9 @@ public sealed class GameMemoryLinesTests
             "[graphics] created device memory '': 0x000001001d328488 size:92,274,688 type:3 prio:Highest total(type:3):92,274,688");
         Assert.Equal(7_051_136_672 + 4_194_304, run.Lines.GameVideo);
         run.Feed("[graphics] freed device memory '': 0x000001001d97fbf8 size:67,108,864 type:1 prio:High total(type:1):5,170,884,800");
+        Assert.Equal(5_170_884_800 + 4_194_304, run.Lines.GameVideo);
+        // digits parted in another way are no total: the number would be 6 bytes
+        run.Feed("[graphics] created device memory '': 0x000001001d97fbf8 size:67.108.864 type:1 prio:High total(type:1):6.170.884.800");
         Assert.Equal(5_170_884_800 + 4_194_304, run.Lines.GameVideo);
     }
 }

@@ -214,9 +214,11 @@ internal sealed unsafe partial class HostRuntime : IHostServices, IKilnBackend
     private readonly NativeLibraryGameRegistry? _libraryGameRegistry;
     private readonly StagedProbation? _staged;  // kiln/staged/probation: the verdict on updates applied at this start
     private readonly CrashReports? _crash;
-    // the memory line (MemoryLine.cs) and what the game's own log says about its memory (GameMemoryLines.cs)
+    // the memory line (MemoryLine.cs) and what the game's own log says about its memory (GameMemoryLines.cs); both are
+    // worked off by _memoryLook, on a pool thread (MemoryHost.cs)
     private readonly GameMemoryLines _gameMemory;
     private readonly MemoryAccount _memory;
+    private OffTickPoller? _memoryLook;
     private readonly KilnBuildInfo _build;
     private readonly HostProfile _profile;
     private readonly string _wine;
@@ -342,7 +344,8 @@ internal sealed unsafe partial class HostRuntime : IHostServices, IKilnBackend
             TestTimeout = TimeSpan.FromSeconds(_config.TestTimeoutSeconds),
         });
         if (libraries is not null) _libraryWorld = new(_mods, _client);
-        _gameMemory = new(line => Log(LogLevel.Warn, line), ModsOfModel, () => Environment.TickCount64);
+        _gameMemory = new(line => Log(LogLevel.Warn, line), ModsOfModel, () => Environment.TickCount64,
+            () => _memoryLook?.Soon((int)GameMemoryLines.ModelLineMs + 500));
         _memory = new(ReadMemory, MemoryByMod, line => Log(LogLevel.Info, line), Path.Combine(state, "memory.json"),
             CurrentSide().ToString().ToLowerInvariant(), static (path, text) => OffTickWriter.Write(path, text));
     }
@@ -378,6 +381,7 @@ internal sealed unsafe partial class HostRuntime : IHostServices, IKilnBackend
         ModPackageReader.Read = ModCandidate.ReadPackageManifest;  // Kiln.Admin's staged updates of .kiln packages
         Kiln.Testing.Tests.Starter = host.RequestTests;
         ServiceTick.HostDriven = true;  // Kiln's service tick runs from the host's Pre, not from a mod's
+        host.StartMemoryLook();  // the first memory line now, before the boot phase cooks and the game starts
         host.StartTasks();  // C# tasks on the core's task pool, through the private view's lease table (Tasks.cs)
         try
         {
@@ -1023,6 +1027,7 @@ internal sealed unsafe partial class HostRuntime : IHostServices, IKilnBackend
     /// unload; client and both mods stay loaded).</summary>
     public void WorldEvent(KilnWorldEvent* ev)
     {
+        if (ev->Event == KilnWorldEvent.Started) MemoryAtWorldStart();
         if (!_client || !_modsLoaded) return;
         if (ev->Kind != KilnAbi.WorldServer)
         {
@@ -1190,6 +1195,7 @@ internal sealed unsafe partial class HostRuntime : IHostServices, IKilnBackend
         _mods.LoadAll();
         _staged?.ConfirmKiln();  // a Kiln update this start booted got as far as the mods: it stays
         Lifecycle.ModsLoaded = true;
+        MemoryWithMods();
         var all = Kiln.Mods.All;
         _mods.PostEvent(new ModsLoadedEvent(all.Where(e => e.IsLoaded).ToArray(), all.Where(e => !e.IsLoaded).ToArray()));
         if (_client)
@@ -1220,6 +1226,7 @@ internal sealed unsafe partial class HostRuntime : IHostServices, IKilnBackend
     private void BeginStop(string reason, ulong step)
     {
         _stopping = true;
+        _memoryLook?.Dispose();
         _libraryWorld?.Retire();
         Lifecycle.Phase = ServerPhase.Stopping;
         var sw = Stopwatch.StartNew();
@@ -1362,13 +1369,11 @@ internal sealed unsafe partial class HostRuntime : IHostServices, IKilnBackend
         (_gc0, _gc1, _gc2, _gcPause) = (g0, g1, g2, pause);
         foreach (var line in _mods.TakeStats(seconds)) Log(LogLevel.Info, "stats: " + line);
         if (MemoryWarning.Check() is { } shortOfMemory) Log(LogLevel.Warn, shortOfMemory);
-        _gameMemory.Drain();
         // StatsEverySteps is a minute on a dedicated server and 25 s of a hosted world: these two long lines keep to the minute
         var totals = (now - _totalsSince).TotalSeconds;
         if (totals < 55) return;
         _totalsSince = now;
         foreach (var line in PreTiming.TakeTotals()) Log(LogLevel.Info, string.Create(System.Globalization.CultureInfo.InvariantCulture, $"stats: in {totals:F0} s, {line}"));
-        _memory.Minute();
     }
 
     // ---- control folder: kiln/control/<name>.cmd -> <name>.result.json ----

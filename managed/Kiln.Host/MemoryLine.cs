@@ -13,7 +13,11 @@ internal readonly record struct MemoryReading
     /// <summary>The process's working set, now and at its highest.</summary>
     public long? Process { get; init; }
     public long? ProcessPeak { get; init; }
-    /// <summary>The .NET runtime's committed memory: Kiln's managed code and every mod's heap.</summary>
+    /// <summary>What Windows has promised the process, in RAM or in the page file, now and at its highest: it goes on growing
+    /// where a full machine makes the working set smaller. Left out under Wine.</summary>
+    public long? ProcessCommit { get; init; }
+    public long? ProcessCommitPeak { get; init; }
+    /// <summary>The .NET runtime's committed memory at its last collection: Kiln's managed code and every mod's heap.</summary>
     public long? Dotnet { get; init; }
     /// <summary>What Kiln holds outside that heap: mod packages read in, the cooked files it serves, the effect files.</summary>
     public long? Packages { get; init; }
@@ -65,7 +69,12 @@ internal static class MemoryLine
     {
         var parts = new List<string>(10);
         if (r.Process is { } process)
-            parts.Add(r.ProcessPeak is { } peak ? $"process {Amount(process)} (peak {Amount(peak)})" : $"process {Amount(process)}");
+        {
+            var more = new List<string>(2);
+            if (r.ProcessPeak is { } peak) more.Add("peak " + Amount(peak));
+            if (r.ProcessCommit is { } own) more.Add("committed " + Amount(own));
+            parts.Add($"process {Amount(process)}" + (more.Count == 0 ? "" : $" ({string.Join(", ", more)})"));
+        }
         if (r.Dotnet is { } dotnet) parts.Add($".NET {Amount(dotnet)}");
         if (Kinds(r.Packages, r.Cooked, r.Effects) is { } kinds) parts.Add(r.KilnHeld is { } all ? $"Kiln {Amount(all)} ({kinds})" : $"Kiln ({kinds})");
         if (r.RamFree is { } free) parts.Add(r.RamTotal is { } total ? $"RAM free {Amount(free)} of {Amount(total)}" : $"RAM free {Amount(free)}");
@@ -95,20 +104,22 @@ internal static class MemoryLine
     }
 }
 
-/// <summary>Once a minute, on the tick's thread: the memory line, once per start the line by mod, and the session's peaks in
-/// <c>kiln/state/memory.json</c> (written off that thread when one grew; no mod's name):
-/// <c>{"format":1,"side":"client"|"server","started":UTC,"updated":UTC,"peaks":{"process","dotnet","kiln","video",
-/// "gameVideo"},"ramTotal","videoBudget"}</c>, bytes, a value that was never read left out.</summary>
+/// <summary>At the start, once the mods are loaded, when a world starts and once a minute, never on a game thread
+/// (Entry.cs): the memory line, once per start the line by mod, and the session's peaks in <c>kiln/state/memory.json</c>
+/// (rewritten when one grew; no mod's name): <c>{"format":1,"side":"client"|"server","started":UTC,"updated":UTC,
+/// "peaks":{"process","commit","dotnet","kiln","video","gameVideo"},"ramTotal","videoBudget"}</c>, bytes, a value that was never
+/// read left out. One call at a time.</summary>
 internal sealed class MemoryAccount(Func<MemoryReading> read, Func<IReadOnlyList<ModMemory>> byMod, Action<string> log,
     string? stateFile, string side, Action<string, string> write)
 {
-    private static readonly string[] PeakNames = ["process", "dotnet", "kiln", "video", "gameVideo"];
+    private static readonly string[] PeakNames = ["process", "commit", "dotnet", "kiln", "video", "gameVideo"];
     private readonly DateTime _started = DateTime.UtcNow;
-    private readonly long?[] _peaks = new long?[5];
+    private readonly long?[] _peaks = new long?[6];
     private bool _saidMods, _saidFailure;
+    private volatile string? _last;
 
-    /// <summary>The latest minute line, for a crash report; null before the first.</summary>
-    public string? Last { get; private set; }
+    /// <summary>The latest minute line, for a crash report (any thread); null before the first.</summary>
+    public string? Last => _last;
 
     public void Minute()
     {
@@ -120,7 +131,7 @@ internal sealed class MemoryAccount(Func<MemoryReading> read, Func<IReadOnlyList
             Failed(e);
             return;
         }
-        if (MemoryLine.Text(r) is { Length: > 0 } line) log(Last = line);
+        if (MemoryLine.Text(r) is { Length: > 0 } line) log(_last = line);
         if (!_saidMods)
         {
             try
@@ -134,7 +145,8 @@ internal sealed class MemoryAccount(Func<MemoryReading> read, Func<IReadOnlyList
             }
             catch (Exception e) { Failed(e); }
         }
-        Save(r);
+        try { Save(r); }
+        catch (Exception e) { Failed(e); }
     }
 
     private void Failed(Exception e)
@@ -146,7 +158,7 @@ internal sealed class MemoryAccount(Func<MemoryReading> read, Func<IReadOnlyList
 
     private void Save(MemoryReading r)
     {
-        long?[] now = [r.ProcessPeak ?? r.Process, r.Dotnet, r.KilnHeld, r.VideoUsed, r.GameVideo];
+        long?[] now = [r.ProcessPeak ?? r.Process, r.ProcessCommitPeak ?? r.ProcessCommit, r.Dotnet, r.KilnHeld, r.VideoUsed, r.GameVideo];
         var grew = false;
         for (var i = 0; i < now.Length; i++)
             if (now[i] is { } value && !(_peaks[i] >= value))

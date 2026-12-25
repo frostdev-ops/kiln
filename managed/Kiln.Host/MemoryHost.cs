@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MIT
-// The host's side of the memory line (MemoryLine.cs): what each part of Kiln holds, asked once a minute on the tick's thread.
+// The host's side of the memory line (MemoryLine.cs): when it is written, and what each part of Kiln holds. All of it runs on
+// a pool thread (OffTickPoller), never on a game thread: it goes on in the menu and while a world loads, and no frame or
+// step waits for the graphics driver or for the asset store.
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
@@ -24,6 +26,38 @@ internal sealed unsafe partial class HostRuntime
     {
         public uint Size, Version;
         public delegate* unmanaged[Cdecl]<ulong*, ulong*, uint> Video;
+    }
+
+    private const int MemoryEveryMs = 60_000;
+    private long _memoryAtWorldStart = long.MinValue / 2;
+    private volatile List<(string Id, long Bytes)>? _packageBytes;  // by mod, as the first mod load left them; null before it
+
+    private void StartMemoryLook()
+    {
+        _memoryLook = new OffTickPoller("kiln memory line", MemoryEveryMs, LookAtMemory);
+        _memoryLook.Soon(0);
+    }
+
+    /// <summary>The mods are loaded (the thread that loaded them): a line now, with the one by mod.</summary>
+    private void MemoryWithMods()
+    {
+        _packageBytes = _mods.HeldPackages();
+        _memoryLook?.Soon(0);
+    }
+
+    /// <summary>A world starts, any of a game's worlds, which start within a moment: one line before it fills.</summary>
+    private void MemoryAtWorldStart()
+    {
+        var now = Environment.TickCount64;
+        if (now - Interlocked.Read(ref _memoryAtWorldStart) < 5000) return;
+        Interlocked.Exchange(ref _memoryAtWorldStart, now);
+        _memoryLook?.Soon(0);
+    }
+
+    private void LookAtMemory()
+    {
+        try { _gameMemory.Drain(); }
+        finally { _memory.Minute(); }
     }
 
     private AssetsMemoryApi* AssetsMemory()
@@ -93,11 +127,12 @@ internal sealed unsafe partial class HostRuntime
 
     private IReadOnlyList<ModMemory> MemoryByMod()
     {
+        if (_packageBytes is not { } packages) return [];  // said once a start: not before the mods are loaded
         var names = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var mod in ((IModsBackend)_mods).All) names[mod.Id] = mod.Name;
         var held = new Dictionary<string, ModMemory>(StringComparer.Ordinal);
         ModMemory Of(string id) => held.TryGetValue(id, out var m) ? m : new(id, names.GetValueOrDefault(id, id), 0, 0, 0);
-        foreach (var (id, bytes) in _mods.HeldPackages())
+        foreach (var (id, bytes) in packages)
         {
             var mod = Of(id);
             held[id] = mod with { Package = mod.Package + bytes };

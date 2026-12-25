@@ -2,13 +2,16 @@
 namespace Kiln.Host;
 
 /// <summary>What the game's own log lines say about its memory: the graphics memory it holds, and models and textures it had
-/// no room for. A line comes on the log's thread, where <see cref="Line"/> only reads and keeps it; <see cref="Drain"/>, on
-/// the tick's thread, says what came of it (a model's mod is looked up there). Kiln Doctor reads the room warning
-/// (crates/kiln-manage, doctor/model_room.rs; the words are pinned in Kiln.Host.Tests/model_room_warnings.txt).</summary>
-internal sealed class GameMemoryLines(Action<string> warn, Func<string, string?> modOf, Func<long> clock)
+/// no room for. A line comes on the log's thread, where <see cref="Line"/> only reads and keeps it; <see cref="Drain"/>, with
+/// the memory line and never on a game thread, says what came of it (a model's mod is looked up there). Kiln Doctor reads
+/// the room warning (crates/kiln-manage, doctor/model_room.rs; the words are pinned in
+/// Kiln.Host.Tests/model_room_warnings.txt). <paramref name="roomRanOut"/> is called once, at the first model without room, on
+/// the log's thread: a look soon after, so that the warning is in kiln.log if the game does not last the minute.</summary>
+internal sealed class GameMemoryLines(Action<string> warn, Func<string, string?> modOf, Func<long> clock, Action? roomRanOut = null)
 {
     private const int NamesMax = 1000;
-    private const long ModelLineMs = 2000;  // the model's line follows its room line at once
+    private const int LookupsMax = 50;  // names looked up in one Drain; the rest wait for the next
+    internal const long ModelLineMs = 2000;  // the model's line follows its room line at once
     private readonly object _gate = new();
     private readonly HashSet<int> _onCard = [];           // the memory types that are the card's own
     private readonly Dictionary<int, long> _totals = [];  // what the game holds, by memory type
@@ -19,7 +22,7 @@ internal sealed class GameMemoryLines(Action<string> warn, Func<string, string?>
     private int _pending, _unnamed;
     private long _pendingAt;
     private string? _first;
-    private bool _saidRoom, _saidFailed;
+    private bool _saidRoom, _saidFailed, _ranOut;
 
     public int ModelsMissed
     {
@@ -59,11 +62,15 @@ internal sealed class GameMemoryLines(Action<string> warn, Func<string, string?>
         else if (text.Contains("[render] could not allocate ", StringComparison.Ordinal) &&
                  text.Contains(" bytes of mesh data (free:", StringComparison.Ordinal))  // "voxel mesh data" is the terrain's
         {
+            bool first;
             lock (_gate)
             {
                 _pending++;
                 _pendingAt = clock();
+                first = !_ranOut;
+                _ranOut = true;
             }
+            if (first) roomRanOut?.Invoke();
         }
         else if (Between(text, "[model_loader] Model '", "' could not be loaded!") is { } model) Failed(model);
         else if ((Between(text, "[graphics] Could not create texture '", "'") ??
@@ -89,7 +96,7 @@ internal sealed class GameMemoryLines(Action<string> warn, Func<string, string?>
     }
 
     /// <summary>Writes what is due: one warning for models without room (the rest are counted in the memory line), and one
-    /// for a mod's model that failed with no room line. On the tick's thread.</summary>
+    /// for a mod's model that failed with no room line. One call at a time.</summary>
     public void Drain()
     {
         var sayRoom = false;
@@ -107,8 +114,9 @@ internal sealed class GameMemoryLines(Action<string> warn, Func<string, string?>
                 _saidRoom = sayRoom = true;
                 first = _first;
             }
-            unchecked_ = [.. _unchecked];
-            _unchecked.Clear();
+            if (_saidFailed) _unchecked.Clear();  // said once: no more names to look up
+            unchecked_ = [.. _unchecked.Take(LookupsMax)];
+            _unchecked.RemoveRange(0, unchecked_.Length);
         }
         if (sayRoom)
             warn(first is null ? "model memory: no room for a model: the game's model memory is full, so something is missing in the game"
@@ -141,6 +149,8 @@ internal sealed class GameMemoryLines(Action<string> warn, Func<string, string?>
         if (at < 0 || Number(text, at + key.Length) is not { } type) return;
         var close = text.IndexOf("):", at, StringComparison.Ordinal);
         if (close < 0 || Number(text, close + 2) is not { } total) return;
+        // the total ends the line: digits parted in another way than the game's commas would be read as a small number
+        if (text.AsSpan(close + 2).Trim().ContainsAnyExcept("0123456789,")) return;
         lock (_gate) _totals[(int)type] = total;
     }
 

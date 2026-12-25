@@ -2772,8 +2772,8 @@ void store_blob_for(KilnOwner owner, std::string_view mod, const KilnContentHash
     HashK h;
     std::memcpy(&h, &hash, 16);
     StoreLock lock;
-    for (BlobItem& b : g_blobs)
-        if (b.owner == owner && b.hash == h) b.for_mod.assign(mod);
+    for (size_t i = g_blobs.size(); i-- > 0;)  // asked right after its registration; an owner has a hash once
+        if (g_blobs[i].owner == owner && g_blobs[i].hash == h) return void(g_blobs[i].for_mod.assign(mod));
 }
 
 // The copies Kiln keeps of what it serves, by kind and by mod. kiln.vfx's are effect files, everything else cooked files. A
@@ -2786,8 +2786,9 @@ std::string store_memory_json() {
     std::map<std::string, Held> mods;
     uint64_t cooked = 0, effects = 0;
     {
-        StoreLock lock;
+        const std::lock_guard<std::mutex> lock(g_mu);  // not StoreLock: nothing changes, and a reader does no other thread's work
         std::unordered_set<const uint8_t*> seen;
+        seen.reserve(g_blobs.size() + g_items.size());
         std::map<KilnOwner, std::pair<std::string, bool>> owners;  // the owner's mod ("": Kiln's own), and kiln.vfx's
         const auto add = [&](const uint8_t* bytes, size_t size, KilnOwner owner, const std::string& named, const std::string& for_mod) {
             if (!bytes || !size || !seen.insert(bytes).second) return;
@@ -2818,7 +2819,7 @@ std::string store_model_mods(std::string_view name) {
     std::set<std::string> mods;
     if (name.empty()) return {};
     {
-        StoreLock lock;
+        const std::lock_guard<std::mutex> lock(g_mu);
         for (const ResItem& it : g_items) {
             if (it.key.type != kRenderModel || it.skipped || !it.bytes || it.size < 8) continue;
             int32_t rel = 0;
