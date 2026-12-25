@@ -86,14 +86,17 @@ class ActionbarDefinitions(unittest.TestCase):
     def test_the_feature_names_what_it_reads_and_nothing_else(self):
         self.assertEqual("client", self.doc["side"])
         feature = self.doc["features"]["client.actionbar_input"]
-        self.assertEqual(sorted([*self.doc["symbols"], "client/InputSample", "client/ActionbarFill"]), sorted(feature["symbols"]))
-        self.assertEqual(sorted(self.doc["constants"]), sorted(feature["constants"]))
+        page = self.doc["features"]["client.actionbar_page"]  # the fragment's other feature, checked on its own below
+        own = [s for s in self.doc["symbols"] if s not in page["symbols"]]
+        constants = [c for c in self.doc["constants"] if c not in page["constants"]]
+        self.assertEqual(sorted([*own, "client/InputSample", "client/ActionbarFill"]), sorted(feature["symbols"]))
+        self.assertEqual(sorted(constants), sorted(feature["constants"]))
         # its own captures only: a lost probe here turns this feature off, never client.input_observation or game input
         patterns = " ".join(f["pattern"] for s in self.doc["symbols"].values() for f in s["find"])
         self.assertNotIn("{client/input.", patterns)
         self.assertNotIn("{client/cpi.digital", patterns)
         service = SERVICE.read_text()
-        for name in [*self.doc["constants"], "client.actionbar_input"]:
+        for name in [*constants, "client.actionbar_input"]:
             self.assertIn(f'"{name}"', service, name)
 
     def test_no_offset_is_fixed_and_the_selection_is_captured_twice(self):
@@ -200,6 +203,9 @@ class ActionbarSignatures(unittest.TestCase):
             sha, offset, writer, read, *_rest = BUILDS[build]
             img = image.img
             syms, consts, features = resolver.run()
+            if build == 26430625:  # the update reaches its input mapper another way there: the page stays the player's
+                self.assertFalse(features["client.actionbar_page"], build)
+                continue
             self.assertTrue(features["client.actionbar_page"], build)
             self.assertEqual(PAGE, {name: consts[name]["value"] for name in PAGE}, build)
             site = syms["client/ActionbarPageQuery"]["rva"]
@@ -219,9 +225,8 @@ class ActionbarSignatures(unittest.TestCase):
     @staticmethod
     def records(image, name):
         """(second, third) qword of every place that points at the string at rva `name`."""
-        img = bytes(image.img)
-        pe = struct.unpack_from("<I", img, 0x3C)[0]
-        pointer = struct.pack("<Q", struct.unpack_from("<Q", img, pe + 24 + 24)[0] + name)
+        img = image.img
+        pointer = struct.pack("<Q", image.base + name)  # image.img has no headers: the base is the loader's
         found, at = [], img.find(pointer)
         while at >= 0:
             found.append(struct.unpack_from("<QQ", img, at + 8))
