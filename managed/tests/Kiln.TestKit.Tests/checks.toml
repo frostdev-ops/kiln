@@ -2,10 +2,11 @@
 schema = 1
 reads = [
     "docs/kiln/modding/unit-tests.md",
-    "mods/samples/Community/Local/*.py",
+    "mods/samples/Community/Local/*",
     "mods/samples/Community/Local/*/*",
     "mods/samples/Community/contracts/*.json",
     "native/**/*.h",
+    "native/services/ui/tests/own_parity.json",
     "native/services/world/tests/*.json",
     "tools/modelcook/cook/features.py",
 ]
