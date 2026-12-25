@@ -178,6 +178,12 @@ internal static unsafe class ShellScenes
         ["creative-world-1080-max"] = new(1920, 1080, r => CreativeScenes.Scene(r, new() { On = true, Tab = 2 })) { UiScale = 1.5f, TextScale = 1.4f },
         ["creative-4k"] = new(3840, 2160, r => CreativeScenes.Scene(r, new() { On = true, Pick = HammerEpic })),
         ["creative-powers-old"] = new(2560, 1440, r => CreativeScenes.Scene(r, new() { On = true, Tab = 1, Effects = false })),
+        // a mod and its Kiln settings part ("settingsFor") as one row of the Mods page (PairScenes.cs): the pair, the pair with
+        // its Kiln part failed, the settings part of a mod that is off, and the pair at the largest Kiln size and text scale
+        ["mods-pair"] = new(1920, 1080, r => PairScenes.Scene(r, PairScenes.Show.Pair)),
+        ["mods-pair-failed"] = new(1920, 1080, r => PairScenes.Scene(r, PairScenes.Show.Failed)),
+        ["mods-pair-off"] = new(1920, 1080, r => PairScenes.Scene(r, PairScenes.Show.GameOff)),
+        ["mods-pair-max"] = new(1920, 1080, r => PairScenes.Scene(r, PairScenes.Show.Pair)) { UiScale = 1.5f, TextScale = 1.4f },
     };
 
     private const int ImGuiKeyRight = 514;
