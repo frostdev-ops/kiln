@@ -272,6 +272,9 @@ public sealed unsafe partial class EquipmentOverlayIntegrationTests
         Assert.Null(EquipmentBoxes.Drawn);
         Assert.Empty(_boxes);
         Assert.Equal(0u, EquipmentBoxes.Demand + EquipmentBoxes.Capture);
+        var allocated = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < 100; ++i) EquipmentBoxes.Draw(_ui);  // in every overlay frame
+        Assert.Equal(allocated, GC.GetAllocatedBytesForCurrentThread());
     }
 
     [Fact]

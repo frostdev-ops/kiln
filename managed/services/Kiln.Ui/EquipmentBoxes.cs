@@ -211,6 +211,13 @@ internal static class EquipmentBoxes
             _noRoomSaid = true;
             return;
         }
+        Show(ui, visit, sheet, spots, game, confirmed, mousePressed, input.Device == UiInputDevice.Gamepad);
+    }
+
+    // Apart from Draw, which runs in every overlay frame of every player: the lambdas here allocate when the method starts.
+    private static void Show(UiDraw ui, EquipmentPanel.Visit visit, EquipmentSheet sheet, Spot[] spots, UiScaleInfo game,
+        bool confirmed, bool mousePressed, bool pad)
+    {
         var around = Around(spots);
         Drawn = around;
         var focused = visit.Focused && ReferenceEquals(visit, Current);
@@ -248,7 +255,7 @@ internal static class EquipmentBoxes
             }
             finally { ui.EndWindow(); }
             Line(ui, sheet, around, spots[^1].Row == LastRow, units, popups,
-                name ?? (input.Device == UiInputDevice.Gamepad && !visit.Focused ? KilnText.T("equipment_manager.reach_slots") : null));
+                name ?? (pad && !visit.Focused ? KilnText.T("equipment_manager.reach_slots") : null));
         }
         finally { ui.RestoreLooks(depth); }
     }
