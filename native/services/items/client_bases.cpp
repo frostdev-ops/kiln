@@ -116,15 +116,11 @@ KilnResult KILN_CALL t_chests(uint32_t index, uint32_t* out, uint32_t capacity, 
     if (!count || (capacity && !out)) return KILN_ERR_INVALID_ARGUMENT;
     *count = 0;
     if (const KilnResult r = gate(); r != KILN_OK) return r;
-    uintptr_t registry = 0;
-    uint32_t total = 0;
-    float pos[3] = {};
-    if (const Found f = open(g_layout, input_object(), guarded_read, &registry, &total, pos); f != Found::Ok) return unknown(f);
-    if (index >= total) return KILN_ERR_INVALID_ARGUMENT;
-    Base base;
+    std::vector<Base> bases;  // by t_list's order, which leaves records out
+    if (const Found f = collect(g_layout, input_object(), guarded_read, &bases); f != Found::Ok) return unknown(f);
+    if (index >= bases.size()) return KILN_ERR_INVALID_ARGUMENT;
     std::vector<uint32_t> ids;
-    if (const Found f = record(g_layout, registry, index, pos, guarded_read, &base); f != Found::Ok) return unknown(f);
-    if (!chests(base, guarded_read, &ids)) return unknown(Found::Bad);
+    if (!chests(bases[index], guarded_read, &ids)) return unknown(Found::Bad);
     *count = static_cast<uint32_t>(ids.size());
     if (const size_t n = std::min<size_t>(ids.size(), capacity)) std::memcpy(out, ids.data(), n * sizeof *out);
     return *count <= capacity ? KILN_OK : KILN_ERR_BUFFER_TOO_SMALL;

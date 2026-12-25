@@ -34,6 +34,7 @@ struct Base {
     uintptr_t chest_ids = 0;
     uint32_t chest_count = 0;
     bool standing = false;
+    bool boxed = false;  // it has a box; a record without one (inside out, not finite) is no base
 };
 
 enum class Found : uint8_t {
@@ -71,16 +72,18 @@ Found record(const Layout& l, uintptr_t registry, uint32_t index, const float po
         !read(&b->chest_ids, at + static_cast<uintptr_t>(l.chests), sizeof b->chest_ids) ||
         !read(&chests, at + static_cast<uintptr_t>(l.chest_count), sizeof chests) || chests > kMaxChests)
         return Found::Bad;
-    b->standing = true;
+    b->standing = b->boxed = true;
     for (int a = 0; a < 3; ++a) {
-        if (!std::isfinite(b->min[a]) || !std::isfinite(b->max[a]) || b->min[a] > b->max[a]) return Found::Bad;
+        b->boxed = b->boxed && std::isfinite(b->min[a]) && std::isfinite(b->max[a]) && b->min[a] <= b->max[a];
         b->standing = b->standing && pos[a] >= b->min[a] && pos[a] < b->max[a];
     }
+    b->standing = b->standing && b->boxed;
     b->chest_count = b->chest_ids ? static_cast<uint32_t>(chests) : 0;
     return Found::Ok;
 }
 
-// Every base. Only Found::Ok leaves a list in *out (empty: the client knows no base).
+// Every base. A record without a box is left out: nobody can stand in it, and it must not hide the others. Only Found::Ok
+// leaves a list in *out (empty: the client knows no base).
 template <class Read>
 Found collect(const Layout& l, uintptr_t input, Read read, std::vector<Base>* out) {
     out->clear();
@@ -91,9 +94,10 @@ Found collect(const Layout& l, uintptr_t input, Read read, std::vector<Base>* ou
     for (uint32_t i = 0; i < count; ++i) {
         Base b;
         if (const Found f = record(l, registry, i, pos, read, &b); f != Found::Ok) return out->clear(), f;
-        out->push_back(b);
+        if (b.boxed) out->push_back(b);
     }
-    return Found::Ok;
+    // records, and not one with a box: the layout has moved, so this is not "no base"
+    return count && out->empty() ? Found::Bad : Found::Ok;
 }
 
 // The ids of one base's chests, empty slots left out. false: the list cannot be read (unknown).

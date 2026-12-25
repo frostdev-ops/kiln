@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <limits>
 #include <string_view>
 #include <vector>
 
@@ -148,7 +149,13 @@ int main() {
     put(registry, 36, uint32_t{5000});
     CHECK(table->list(out, 3, &n) == KILN_ERR_NOT_FOUND);
     put(registry, 36, uint32_t{2});
-    record(0, 30, 20, 4);  // a box inside out
+    record(0, 30, 20, 0);  // a box inside out: that record is no base, and the others stay known, in the order of the list
+    record(1, 100, 200, 4);
+    stand(150);
+    CHECK(table->list(out, 3, &n) == KILN_OK && n == 1 && out[0].min[0] == 100 && out[0].standing == 1);
+    CHECK(table->chests(0, ids, 8, &n) == KILN_OK && n == 3 && ids[0] == 41);
+    CHECK(table->chests(1, ids, 8, &n) == KILN_ERR_INVALID_ARGUMENT);
+    record(1, std::numeric_limits<float>::quiet_NaN(), 200, 4);  // no record has a box: unknown, not "no base"
     CHECK(table->list(out, 3, &n) == KILN_ERR_NOT_FOUND && n == 0);
 
     // a dedicated server answers unavailable

@@ -16,7 +16,7 @@
           "clientitems/client.input"
         ],
         "literals": [
-          "native/services/items/client_bases_core.h:60 the player's position is three 32.32 fixed-point values",
+          "native/services/items/client_bases_core.h:61 the player's position is three 32.32 fixed-point values",
           "native/services/items/client_bases_core.h:30 Kiln's own bounds: a count past them is a layout that no longer holds"
         ]
       },
@@ -32,7 +32,7 @@
       ],
       "evidence": [
         "native/services/items/client_bases.cpp:54",
-        "native/services/items/client_bases_core.h:48",
+        "native/services/items/client_bases_core.h:49",
         "sigdb/symbols/client.d/client-bases.json:4"
       ],
       "confidence": "checked",
@@ -56,7 +56,7 @@
       ],
       "evidence": [
         "native/core/abi/services/kiln_client_bases.h:1",
-        "native/services/items/client_bases.cpp:143"
+        "native/services/items/client_bases.cpp:139"
       ],
       "confidence": "checked",
       "note": "The bases a game client knows. Registered on both sides; a dedicated server's table answers unavailable."
