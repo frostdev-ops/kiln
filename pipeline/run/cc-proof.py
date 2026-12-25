@@ -198,7 +198,7 @@ def main(build, report, plants="200"):
     aside = f"{out}/cmake.first"
     os.rename(build, aside)
     try:
-        with Planted(middle, b"\n// planted\n"):
+        with Planted(middle, f"\n// planted {os.urandom(8).hex()}\n".encode()):  # another line each time: this one is compiled, and its objects are kept
             subprocess.run([f"{SRC}/native/build.sh", *json.loads(os.environ["CC_PROOF_TARGETS"])], check=True, env={**os.environ, "CC_LOG": log}, stdout=subprocess.DEVNULL)
         with open(log, encoding="utf-8") as f:
             made = {os.path.relpath(os.path.realpath(r["source"]), SRC) for r in map(json.loads, f) if r["did"] != "taken"
