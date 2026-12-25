@@ -3141,6 +3141,23 @@ void test_step_only_fields() {
     f.tick();
     check(fall.rc == KILN_OK && ranged(s, 1, sh::kPendingFallDamage, -kInf, 0) && s.hooked == 1u << sh::kFall,
           "pendingFallDamage: a max of 0 is held in the fall check");
+
+    const Held along = step_hold(f, m, "rootMotionScale.x", KILN_GATE_PIN, 0.5);
+    const Held ahead = step_hold(f, m, "rootMotionScale.z", KILN_GATE_MAX, 2);
+    f.tick();
+    check(along.rc == KILN_OK && ahead.rc == KILN_OK && ranged(s, 1, sh::kRootMotionScaleX, 0.5f, 0.5f) &&
+              ranged(s, 1, sh::kRootMotionScaleZ, -kInf, 2) && range_of(s, 1, sh::kRootMotionScaleY) == "none" &&
+              s.hooked == ((1u << sh::kFall) | (1u << sh::kAnimation)),
+          "rootMotionScale: each axis is held by itself, in the animation step");
+    sh::Range ranges[sh::kFields];
+    const uint32_t mask = s.holds.server_ranges(1, ranges);
+    check((mask & (1u << sh::kRootMotionScaleX)) && (mask & (1u << sh::kRootMotionScaleZ)) && !(mask & (1u << sh::kRootMotionScaleY)),
+          "rootMotionScale: a joined client is told the held axes (" + std::to_string(mask) + ")");
+    f.g->release(m, along.handle, 0);
+    f.g->release(m, ahead.handle, 0);
+    f.tick();
+    check(range_of(s, 1, sh::kRootMotionScaleX) == "none" && s.hooked == 1u << sh::kFall,
+          "rootMotionScale: released, nothing of it is held");
 }
 
 void test_step_unavailable() {

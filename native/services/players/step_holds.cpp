@@ -3,7 +3,8 @@
 // gate: raw-function players/ControlRowFirst and players/ControlRowMore are places inside a program, not functions: two mid hooks
 // Where each field of step_holds.h is applied in the game's own step, hooked only while some player has a range on it,
 // and the link a joined client gets its own ranges through. Everything on the hooks runs on the game's job workers, for
-// each player: no allocation, no lock that waits, no C# call.
+// each player: no allocation, no lock that waits, no C# call. The root motion scale is kiln.world wraps on the game's
+// animation graph step instead of a hook.
 //
 // The places for stamina and mana (between two of the game's reads of them), velocity (around the game's movement step)
 // and the outside-world countdown (at the game's zone tick) are Greeneye0's Air Time's; the pending fall fraction is the
@@ -18,6 +19,7 @@
 #include <cstddef>
 #include <cstdio>
 #include <cstring>
+#include <mutex>
 #include <string_view>
 
 #include "game_functions/combat.g.h"
@@ -59,7 +61,9 @@ int64_t g_zone_state = -1, g_zone_countdown = -1, g_zone_flags = -1, g_zone_bit 
 int64_t g_fall_frame = 0, g_fall_pct = -1;
 // component offsets by the types' own names, for reading back
 uint64_t g_velocity_at = 0, g_countdown_at = 0, g_pending_at = 0;
-uint32_t g_velocity_hash = 0, g_state_hash = 0, g_damage_hash = 0;
+uint32_t g_velocity_hash = 0, g_state_hash = 0, g_damage_hash = 0, g_graph_hash = 0;
+// ServerAnimationGraphInput's animationInputs.rootMotionConfig.scaleConfig: enabled and scaleMod
+int64_t g_enabled_at = -1, g_scale_at = -1;
 
 // one view of the control program per world kind; a new world makes a new one, the old one stays for jobs that hold it
 struct Layout {
@@ -226,6 +230,150 @@ void on_fall(const gf::combat::fallDamageInfliction::tap_fallCheck::Event& ev) {
     std::memcpy(block + g_fall_pct, &want, sizeof want);
 }
 
+// ---- root motion scale ----------------------------------------------------------------------------------------------
+// The animation graph step reads its inputs' rootMotionConfig.scaleConfig (what the game's RootMotionScaleModifierEvent
+// writes), and no other program applies it (sigdb/programs: only that step and the network copy read the component). The
+// held numbers are put there just before the step and the game's are put back right after it, so nothing else keeps
+// them and a released hold leaves nothing behind.
+constexpr const char* kGraphProgram = "server_update_animation_graph_2";
+constexpr std::string_view kGraphInput = "ServerAnimationGraphInput";
+
+struct GraphWrap {
+    uint32_t kind;  // KILN_WORLD_SERVER, KILN_WORLD_PREDICTION
+    KilnHandle before = 0, after = 0;
+    int32_t list = -1, slot = -1;  // ServerAnimationGraphInput in the program's descriptor
+    bool refused = false;
+};
+GraphWrap g_graph[2] = {{KILN_WORLD_SERVER}, {KILN_WORLD_PREDICTION}};
+std::mutex g_graph_mu;  // the wraps: the server's tick thread and a client's main thread
+
+// what the slice's Before changed, on its thread, until its After
+struct Changed {
+    uint8_t* at;
+    uint8_t enabled;
+    float scale[3];
+};
+thread_local Changed t_changed[kPlayers];
+thread_local uint32_t t_changes = 0;
+
+struct GraphSlice {
+    KilnGameSlice* slice;
+    const GraphWrap* wrap;
+};
+
+// The held ranges of entity e in a run of that world kind; false: nothing held on it
+bool held_scale(uint32_t kind, KilnEntity e, Range* range, bool* held) {
+    if (!e || e > kPlayers) return false;
+    bool any = false;
+    for (uint32_t i = 0; i < 3; ++i) {
+        held[i] = g_holds.get(e, kRootMotionScaleX + i, &range[i]);
+        any = any || held[i];
+    }
+    if (!any) return false;
+    if (kind != KILN_WORLD_SERVER) {  // a prediction runs this game's own player only
+        KilnClientState client{};
+        client.size = sizeof client;
+        if (!g_client || g_client->state(&client) != KILN_OK || client.local_player != e) return false;
+    }
+    return true;
+}
+
+uint32_t KILN_CALL hold_inputs(uint64_t* iter, uint32_t, KilnEntity e, void* user) {
+    const auto& c = *static_cast<const GraphSlice*>(user);
+    Range range[3];
+    bool held[3];
+    if (t_changes >= kPlayers || !held_scale(c.wrap->kind, e, range, held)) return 0;
+    uint32_t size = 0;
+    uint8_t writable = 0;  // the step only reads it: what is written here is put back by the After
+    auto* data = static_cast<uint8_t*>(g_world->game_slice_slot(c.slice, iter, c.wrap->list, c.wrap->slot, &size, &writable));
+    if (!data || (size && static_cast<int64_t>(size) < g_scale_at + 12)) return 0;
+    const uint8_t enabled = data[g_enabled_at];
+    float game[3], want[3];
+    std::memcpy(game, data + g_scale_at, sizeof game);
+    bool change = false;
+    for (uint32_t i = 0; i < 3; ++i) {
+        const float now = enabled ? game[i] : 1.0f;  // off: the animation as it was made
+        want[i] = held[i] && !std::isnan(now) ? static_cast<float>(clamp(range[i], now)) : now;
+        change = change || want[i] != now;
+    }
+    if (!change) return 0;
+    Changed& was = t_changed[t_changes++];
+    was.at = data;
+    was.enabled = enabled;
+    std::memcpy(was.scale, game, sizeof game);
+    std::memcpy(data + g_scale_at, want, sizeof want);
+    data[g_enabled_at] = 1;
+    return 0;
+}
+
+void KILN_CALL before_graph(KilnGameSlice* slice, void* user) {
+    t_changes = 0;
+    const auto* w = static_cast<const GraphWrap*>(user);
+    if (!g_holds.wants(kAnimation) || !slice || slice->world_kind != w->kind || !slice->count) return;
+    // most slices are creatures: look for a player that has something held before walking the slice
+    if (slice->entity_ids && slice->entity_stride >= 4) {
+        const auto* ids = reinterpret_cast<const uint8_t*>(slice->entity_ids);
+        bool any = false;
+        Range range[3];
+        bool held[3];
+        for (uint32_t i = 0; i < slice->count && !any; ++i)
+            any = held_scale(w->kind, read<uint32_t>(ids + static_cast<size_t>(i) * slice->entity_stride), range, held);
+        if (!any) return;
+    }
+    GraphSlice c{slice, w};
+    g_world->game_slice_iterate(slice, &hold_inputs, &c);
+}
+
+void KILN_CALL after_graph(KilnGameSlice*, void*) {
+    for (uint32_t i = 0; i < t_changes; ++i) {
+        const Changed& was = t_changed[i];
+        was.at[g_enabled_at] = was.enabled;
+        std::memcpy(was.at + g_scale_at, was.scale, sizeof was.scale);
+    }
+    t_changes = 0;
+}
+
+bool input_slot(uint32_t directory, int32_t index, GraphWrap& w) {
+    for (const int32_t list : {int32_t(KILN_GAME_LIST_READ), int32_t(KILN_GAME_LIST_READ_OPT), int32_t(KILN_GAME_LIST_WRITE)}) {
+        KilnStr names[64]{};
+        const int32_t n = g_world->game_program_list(directory, index, list, names, 64);
+        for (int32_t i = 0; i < n && i < 64; ++i) {
+            const std::string_view name(names[i].ptr, names[i].len);
+            if (name != kGraphInput && name != "keen::ecs::ServerAnimationGraphInput") continue;
+            w.list = list;
+            w.slot = i;
+            return true;
+        }
+    }
+    return false;
+}
+
+// The tick thread, or a client's main thread: the two stages in the worlds this process runs, from the first hold on.
+// They stay (a hold that starts later has no step to wait for); with nothing held a stage reads one number and returns.
+void ensure_graph() {
+    if (!(g_fields & (1u << kRootMotionScaleX)) || !g_holds.wants(kAnimation)) return;
+    std::lock_guard lock(g_graph_mu);
+    for (GraphWrap& w : g_graph) {
+        if (w.refused || (w.before && w.after)) continue;
+        if (w.kind == KILN_WORLD_PREDICTION && g_api->side() != KILN_SIDE_CLIENT) continue;
+        const uint32_t directory = w.kind == KILN_WORLD_PREDICTION ? KILN_WORLD_CLIENT : w.kind;
+        const int32_t index = g_world->game_program_find(directory, str(kGraphProgram));
+        if (index < 0) continue;  // that world's programs are not there (yet)
+        KilnResult rc = KILN_ERR_UNAVAILABLE;
+        if (input_slot(directory, index, w)) {
+            // the After first: a Before alone would leave the held numbers where the game keeps its own
+            rc = w.after ? KILN_OK : g_world->game_program_wrap(g_owner, w.kind, index, KILN_WRAP_AFTER, 0, &after_graph, &w, &w.after);
+            if (rc == KILN_OK && !w.before) rc = g_world->game_program_wrap(g_owner, w.kind, index, KILN_WRAP_BEFORE, 0, &before_graph, &w, &w.before);
+        }
+        if (rc == KILN_OK) continue;
+        w.refused = true;
+        char line[200];
+        std::snprintf(line, sizeof line, "players: root motion scale holds are off %s: the animation step could not be wrapped (%d)",
+                      w.kind == KILN_WORLD_SERVER ? "in the server world" : "in this game's prediction", static_cast<int>(rc));
+        log(KILN_LOG_WARN, line);
+    }
+}
+
 // ---- hooks ----------------------------------------------------------------------------------------------------------
 bool hook_row(MidHook2& h, const char* name) {
     uintptr_t site = 0;
@@ -333,6 +481,7 @@ void KILN_CALL l_client_set(KilnEntity entity, uint32_t mask, const float* lo_hi
     for (uint32_t f = 0; lo_hi && f < kFields; ++f) ranges[f] = Range{lo_hi[2 * f], lo_hi[2 * f + 1]};
     g_holds.client_set(entity, lo_hi ? mask & g_fields : 0, ranges);
     ensure_layout(KILN_WORLD_PREDICTION);
+    ensure_graph();
 }
 void KILN_CALL l_client_clear(void) { g_holds.client_clear(); }
 const KilnPlayerStepLink kLink = {{sizeof(KilnPlayerStepLink), KILN_PLAYER_STEP_LINK_VERSION},
@@ -407,6 +556,19 @@ uint32_t resolve() {
         g_fall_pct >= 0 && g_fall_pct <= 0x100 && g_damage_hash &&
         field_offset(types, "keen::ecs::DynamicFallDamage", "detectedFallDamagePercentage", &g_pending_at))
         fields |= 1u << kPendingFallDamage;
+    g_graph_hash = g_world->component_hash(str("keen::ecs::ServerAnimationGraphInput"));
+    uint64_t inputs = 0, config = 0, scale = 0, enabled = 0, values = 0;
+    if (g_world->header.size >= offsetof(KilnWorldApi, game_slice_mark) + sizeof(void*) && g_world->game_program_wrap &&
+        g_world->game_program_list && g_world->game_slice_iterate && g_world->game_slice_slot && g_graph_hash &&
+        field_offset(types, "keen::ecs::ServerAnimationGraphInput", "animationInputs", &inputs) &&
+        field_offset(types, "keen::AnimationGraphInputs", "rootMotionConfig", &config) &&
+        field_offset(types, "keen::RootMotionConfig", "scaleConfig", &scale) &&
+        field_offset(types, "keen::RootMotionScaleConfig", "enabled", &enabled) &&
+        field_offset(types, "keen::RootMotionScaleConfig", "scaleMod", &values)) {
+        g_enabled_at = static_cast<int64_t>(inputs + config + scale + enabled);
+        g_scale_at = static_cast<int64_t>(inputs + config + scale + values);
+        fields |= (1u << kRootMotionScaleX) | (1u << kRootMotionScaleY) | (1u << kRootMotionScaleZ);
+    }
     return fields;
 }
 
@@ -440,6 +602,7 @@ void publish() {
     g_holds.publish();
     ensure_layout(KILN_WORLD_SERVER);
     ensure_layout(KILN_WORLD_PREDICTION);
+    ensure_graph();
 }
 
 KilnResult read(KilnEntity e, uint32_t field, double* out) {
@@ -453,6 +616,8 @@ KilnResult read(KilnEntity e, uint32_t field, double* out) {
         hash = g_state_hash, at = g_countdown_at, need = sizeof(int64_t);
     } else if (field == kPendingFallDamage) {
         hash = g_damage_hash, at = g_pending_at;
+    } else if (field >= kRootMotionScaleX && field <= kRootMotionScaleZ) {
+        hash = g_graph_hash, at = static_cast<uint64_t>(g_scale_at) + (field - kRootMotionScaleX) * sizeof(float);
     } else {
         return KILN_ERR_INVALID_ARGUMENT;
     }
@@ -461,6 +626,12 @@ KilnResult read(KilnEntity e, uint32_t field, double* out) {
     if (!component || at + need > size) return KILN_ERR_UNAVAILABLE;
     *out = field == kOutsideCountdown ? static_cast<double>(read<int64_t>(component + at)) / 1e9
                                       : static_cast<double>(read<float>(component + at));
+    if (field >= kRootMotionScaleX && field <= kRootMotionScaleZ) {
+        // the game's own number (off: 1), within what is held: what the animation step uses
+        if (static_cast<uint64_t>(g_enabled_at) >= size || !component[g_enabled_at]) *out = 1.0;
+        Range range;
+        if (g_holds.get(e, field, &range)) *out = clamp(range, *out);
+    }
     return KILN_OK;
 }
 

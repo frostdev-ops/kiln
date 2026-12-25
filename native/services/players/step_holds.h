@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
-// Values a hold can keep inside the game's own step (playerState's stamina, mana, velocity, outside-world countdown and
-// pending fall damage): which range each player has for each, where the game's jobs read it without a lock, and which
-// places in the step need their hook. Pure logic, no game access: step_holds.cpp is the game side; the binder tests
+// Values a hold can keep inside the game's own step (playerState's stamina, mana, velocity, outside-world countdown,
+// pending fall damage and root motion scale): which range each player has for each, where the game's jobs read it without
+// a lock, and which places in the step need their hook. Pure logic, no game access: step_holds.cpp is the game side; the binder tests
 // (tests/gate_players_test.cpp) run this on the host under the real Gate core.
 #pragma once
 #include <array>
@@ -29,16 +29,24 @@ enum Field : uint32_t {
     kVelocityZ = 4,
     kOutsideCountdown = 5,
     kPendingFallDamage = 6,
-    kFields = 7,
+    kRootMotionScaleX = 7,
+    kRootMotionScaleY = 8,
+    kRootMotionScaleZ = 9,
+    kFields = 10,
 };
 static_assert(kFields <= kSlots);
 inline constexpr std::array<const char*, kFields> kFieldNames = {
-    "attributes.stamina", "attributes.mana", "velocity.x", "velocity.y", "velocity.z", "outsideCountdown", "pendingFallDamage"};
+    "attributes.stamina", "attributes.mana", "velocity.x", "velocity.y", "velocity.z", "outsideCountdown", "pendingFallDamage",
+    "rootMotionScale.x", "rootMotionScale.y", "rootMotionScale.z"};
 
 // The places in the game's step. A place is hooked only while some player has a range on one of its fields.
-enum Place : uint32_t { kActions = 0, kMotion = 1, kZone = 2, kFall = 3, kPlaces = 4 };
+enum Place : uint32_t { kActions = 0, kMotion = 1, kZone = 2, kFall = 3, kAnimation = 4, kPlaces = 5 };
 constexpr Place place_of(uint32_t field) {
-    return field <= kMana ? kActions : field <= kVelocityZ ? kMotion : field == kOutsideCountdown ? kZone : kFall;
+    return field <= kMana                 ? kActions
+         : field <= kVelocityZ            ? kMotion
+         : field == kOutsideCountdown     ? kZone
+         : field == kPendingFallDamage    ? kFall
+                                          : kAnimation;
 }
 
 // What the holds of one field compose to: the value stays within [lo, hi]
