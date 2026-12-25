@@ -133,9 +133,7 @@ foreach (var m in scans.SelectMany(scan => scan.Members))
 
 Scanned ScanProject(string name, IReadOnlyList<string> files, IReadOnlyList<string> noWarn)
 {
-    var guards = new List<(string, ApiScanGuards.Guard)>();
-    var guardsPublic = new List<string>();
-    var trees = files.Select(f => CSharpSyntaxTree.ParseText(File.ReadAllText(f), parse, f)).ToList();
+    var trees = files.AsParallel().AsOrdered().Select(f => CSharpSyntaxTree.ParseText(File.ReadAllText(f), parse, f)).ToList();
     trees.Add(CSharpSyntaxTree.ParseText(implicitUsings, parse, "ImplicitUsings.g.cs"));
     var comp = CSharpCompilation.Create(name, trees,
         frameworkRefs.Concat(projectRefs.Where(p => !string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase)).Select(p => p.Ref)),
@@ -145,56 +143,13 @@ Scanned ScanProject(string name, IReadOnlyList<string> files, IReadOnlyList<stri
     // CS8795: [GeneratedRegex] partials, whose other half a source generator writes (not run here).
     var diags = ApiScanCompilationErrors.Read(comp);
 
+    // The files side by side, put together in their order: the reasons ("via ...") depend on it.
+    var read = new FileFacts[trees.Count];
+    Parallel.For(0, trees.Count, i => read[i] = ReadFile(comp.GetSemanticModel(trees[i]), comp));
     var facts = new Dictionary<IMethodSymbol, Facts>(SymbolEqualityComparer.Default);
-    foreach (var tree in trees)
-    {
-        var model = comp.GetSemanticModel(tree);
-        foreach (var node in tree.GetRoot().DescendantNodes())
-        {
-            IMethodSymbol? m = null;
-            SyntaxNode? body = null;
-            switch (node)
-            {
-                case BaseMethodDeclarationSyntax md:
-                    m = model.GetDeclaredSymbol(md) as IMethodSymbol;
-                    body = (SyntaxNode?)md.Body ?? md.ExpressionBody;
-                    if (md is ConstructorDeclarationSyntax { Initializer: { } init }) Scan(model, init, Get(m), comp);
-                    break;
-                case AccessorDeclarationSyntax ad:
-                    m = model.GetDeclaredSymbol(ad) as IMethodSymbol;
-                    body = (SyntaxNode?)ad.Body ?? ad.ExpressionBody;
-                    break;
-                case PropertyDeclarationSyntax { ExpressionBody: { } eb } pd:
-                    m = (model.GetDeclaredSymbol(pd) as IPropertySymbol)?.GetMethod;
-                    body = eb;
-                    break;
-                case IndexerDeclarationSyntax { ExpressionBody: { } ib } idx:
-                    m = (model.GetDeclaredSymbol(idx) as IPropertySymbol)?.GetMethod;
-                    body = ib;
-                    break;
-            }
-            if (node is PropertyDeclarationSyntax gpd && ApiScanGuards.Read(model, gpd) is { } guard &&
-                model.GetDeclaredSymbol(gpd) is { GetMethod: { } getter } gp && gp.GetDocumentationCommentId() is { } gid)
-            {
-                guards.Add((gid, guard));
-                if (IsPublicApi(getter)) guardsPublic.Add(gid);
-            }
-            if (m is null || body is null) continue;
-            var facts0 = Get(m);
-            facts0.ReturnsTask = m.ReturnType is INamedTypeSymbol { Name: "Task" or "ValueTask" } rt &&
-                                 rt.ContainingNamespace?.ToDisplayString() == "System.Threading.Tasks";
-            facts0.Async = m.IsAsync;
-            Scan(model, body, facts0, comp);
-        }
-    }
-
-    Facts Get(IMethodSymbol? m)
-    {
-        if (m is null) return new Facts();
-        m = m.OriginalDefinition;
-        if (!facts.TryGetValue(m, out var f)) facts[m] = f = new Facts();
-        return f;
-    }
+    foreach (var (m, f) in read.SelectMany(r => r.Bodies)) facts.Add(m, f);
+    var guards = read.SelectMany(r => r.Guards).ToList();
+    var guardsPublic = read.SelectMany(r => r.PublicGuards).ToList();
 
     // Fixpoint over the same-assembly call graph.
     bool changed;
@@ -313,6 +268,54 @@ File.WriteAllText(outFile, sb.ToString().Replace("\r\n", "\n"));
 Console.WriteLine($"apiscan: {tick.Count} tick-thread, {completed.Count} completed-task members, {guards.Count} capability guards, {services.Count} services, {bootWorks.Count} boot-path, {bootRefused.Count} boot-refused and {passWorks.Count} registry-pass members -> {outFile}" +
                   (errors > 0 ? $" ({errors} compile errors while scanning)" : ""));
 return 0;
+
+// What the bodies of one file say, in the order they stand in it.
+static FileFacts ReadFile(SemanticModel model, Compilation comp)
+{
+    var read = new FileFacts([], [], []);
+    foreach (var node in model.SyntaxTree.GetRoot().DescendantNodes())
+    {
+        IMethodSymbol? m = null;
+        SyntaxNode? body = null;
+        ConstructorInitializerSyntax? initializer = null;
+        switch (node)
+        {
+            case BaseMethodDeclarationSyntax md:
+                m = model.GetDeclaredSymbol(md) as IMethodSymbol;
+                body = (SyntaxNode?)md.Body ?? md.ExpressionBody;
+                initializer = (md as ConstructorDeclarationSyntax)?.Initializer;
+                break;
+            case AccessorDeclarationSyntax ad:
+                m = model.GetDeclaredSymbol(ad) as IMethodSymbol;
+                body = (SyntaxNode?)ad.Body ?? ad.ExpressionBody;
+                break;
+            case PropertyDeclarationSyntax { ExpressionBody: { } eb } pd:
+                m = (model.GetDeclaredSymbol(pd) as IPropertySymbol)?.GetMethod;
+                body = eb;
+                break;
+            case IndexerDeclarationSyntax { ExpressionBody: { } ib } idx:
+                m = (model.GetDeclaredSymbol(idx) as IPropertySymbol)?.GetMethod;
+                body = ib;
+                break;
+        }
+        if (node is PropertyDeclarationSyntax gpd && ApiScanGuards.Read(model, gpd) is { } guard &&
+            model.GetDeclaredSymbol(gpd) is { GetMethod: { } getter } gp && gp.GetDocumentationCommentId() is { } gid)
+        {
+            read.Guards.Add((gid, guard));
+            if (IsPublicApi(getter)) read.PublicGuards.Add(gid);
+        }
+        if (m is null || (body is null && initializer is null)) continue;
+        var facts = new Facts();
+        read.Bodies.Add((m.OriginalDefinition, facts));
+        if (initializer is not null) Scan(model, initializer, facts, comp);
+        if (body is null) continue;
+        facts.ReturnsTask = m.ReturnType is INamedTypeSymbol { Name: "Task" or "ValueTask" } rt &&
+                            rt.ContainingNamespace?.ToDisplayString() == "System.Threading.Tasks";
+        facts.Async = m.IsAsync;
+        Scan(model, body, facts, comp);
+    }
+    return read;
+}
 
 static string Short(IMethodSymbol m) => m.ToDisplayString(SymbolDisplayFormat.CSharpShortErrorMessageFormat);
 
@@ -497,6 +500,9 @@ static bool PassBranch(SemanticModel model, IfStatementSyntax ifs)
 
 static bool InsideTickGuard(SyntaxNode n) =>
     n.Ancestors().OfType<IfStatementSyntax>().FirstOrDefault() is { } ifs && IsTickGuard(ifs) && ifs.Condition.Span.Contains(n.Span);
+
+// What one file says: each member with a body, the properties that ask a capability row, and which of those are public.
+sealed record FileFacts(List<(IMethodSymbol Member, Facts Facts)> Bodies, List<(string Id, ApiScanGuards.Guard Guard)> Guards, List<string> PublicGuards);
 
 // A project's members as the tables need them.
 sealed record Scanned(string Name, IReadOnlyList<string> Errors, Member[] Members, List<(string Id, ApiScanGuards.Guard Guard)> Guards, List<string> PublicGuards);
