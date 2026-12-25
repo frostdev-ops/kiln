@@ -4406,6 +4406,42 @@ void test_patch_groups() {
     take_order();
 }
 
+// The switch is tried again and again, without a pause, from the moment a thread that stood in a place goes on. Whenever
+// the try comes, the thread runs the code it stood in to its end: the bytes never change under it.
+void test_group_switch_as_a_thread_goes_on() {
+    std::puts("-- a patch group is switched just as a thread that stood in its place goes on");
+    static const uint8_t c100[] = {0x90, 0x8D, 0x41, 100};  // nop; lea eax, [rcx + 100]
+    const auto c = reinterpret_cast<uintptr_t>(&game_group_c);
+    g_exit_thread = reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "ExitThread"));
+    const KilnPatchItem item[] = {place(c, c100, sizeof c100)};
+    KilnHandle g = 0;
+    check(A->patch_group(6, item, 1, &g) == KILN_OK, "a group of one place", why_refused());
+    constexpr int kRounds = 300;
+    int rounds = 0, waited = 0, wrong = 0;
+    DWORD last_wrong = 0;
+    for (int i = 0; i < kRounds; ++i) {
+        if (A->group_set(g, 1) != KILN_OK || !wait_state(g, KILN_PATCH_GROUP_ON)) break;
+        HANDLE th = park_thread(reinterpret_cast<void*>(c), 1, false, 41, false);
+        if (!th) break;
+        A->group_set(g, 0);
+        waited += A->group_state(g) == KILN_PATCH_GROUP_WAITING_OFF;
+        ResumeThread(th);
+        // "on" and "off" again is a new try at once; the timer's next one could be too late for this moment
+        for (int n = 0; n < 100000 && A->group_state(g) != KILN_PATCH_GROUP_OFF; ++n) A->group_set(g, 1), A->group_set(g, 0);
+        DWORD code = 0;
+        const bool done = WaitForSingleObject(th, kMustEndMs) == WAIT_OBJECT_0 && GetExitCodeThread(th, &code);
+        CloseHandle(th);
+        if (!done || code != 141) ++wrong, last_wrong = code;
+        if (!wait_state(g, KILN_PATCH_GROUP_OFF) || game_group_c(41) != 42) break;
+        ++rounds;
+    }
+    check(rounds == kRounds && waited == kRounds && wrong == 0,
+          "300 times: it waits for the thread, the thread runs on in the patched code, then the bytes are the game's",
+          std::to_string(rounds) + " rounds, " + std::to_string(waited) + " waited, " + std::to_string(wrong) +
+              " threads ran other code (the last one gave " + std::to_string(last_wrong) + ")");
+    check(A->unpatch(g) == KILN_OK && game_group_c(41) == 42, "and the group ends");
+}
+
 // ---- wrapped calls (chain::install_call; kiln.gate.functions wrap_call) ----
 using WcFn = int (*)(int);
 struct WcSite {
@@ -4794,6 +4830,7 @@ int main(int argc, char** argv) {
         g_service->init();
         A = static_cast<const KilnHooksApi*>(g_service->table);
         test_patch_groups();
+        test_group_switch_as_a_thread_goes_on();
         std::printf("%d passed, %d failed\n", g_pass, g_fail);
         std::puts(g_fail ? "FAILED" : "all passed");
         return g_fail ? 1 : 0;
@@ -4870,6 +4907,7 @@ int main(int argc, char** argv) {
     test_protected_ranges();
     test_brought_prologue();
     test_patch_groups();
+    test_group_switch_as_a_thread_goes_on();
     test_wrapped_calls();
 
     {
