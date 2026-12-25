@@ -38,6 +38,17 @@ public sealed class NewContentJsonTests
         Assert.Equal(expected.Trim(), NewContent.ToJson(def).ToJsonString());
     }
 
+    [Fact]
+    public void A_recipes_UnlockedBy_is_sent_in_words()
+    {
+        var def = Tea(null) with { UnlockedBy = "pickup:Material_T1_Stone,Material_T1_Twigs" };
+        var json = NewContent.ToJson(def);
+        Assert.Equal("pickup:Material_T1_Stone,Material_T1_Twigs", (string)json["unlockedBy"]!);
+        Assert.Equal("always", (string)json["unlock"]!);  // what a Kiln before 1.0 reads
+        Assert.Null(NewContent.ToJson(Tea(null))["unlockedBy"]);
+        Assert.Throws<ArgumentException>(() => NewContent.ToJson(def with { Unlock = RecipeUnlock.LikeBase }));
+    }
+
     private static RecipeDefinition Tea(int? water, IReadOnlyDictionary<string, object>? fields = null) => new()
     {
         Guid = Guid.Parse("1f0c8a52-3b7e-4d21-9a6c-2e5d8b4f7a10"), Name = "MyMod_Herb_Tea", Station = "0x6b8247d6",

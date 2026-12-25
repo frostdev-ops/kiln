@@ -682,6 +682,71 @@ void crafted() {
     check(!kc::crafted_query(q, 8, 1, &why) && !why.empty(), "a smaller KnowledgeQueryData than the reflection says is refused");
 }
 
+// Since 1.0: a recipe's "unlockedBy": what nc_define accepts and refuses, the requirement write_unlock puts into the recipe,
+// and that a pickup of several items stands on the first one's knowledge.
+void unlocked_by() {
+    std::printf("== unlockedBy\n");
+    const bool was_on = kc::N.on;
+    kc::N.on = true;
+    std::string report;
+    const auto recipe = [](const char* guid, const std::string& unlock) {
+        return std::string(R"({"guid":")") + guid + R"(","name":"unlock.)" + guid + R"(","station":"0xc4acc104",)" + unlock +
+               R"("inputs":[{"item":"Material_T1_Wood_Logs","count":1}],"outputs":[{"item":"Material_T1_Wood_Logs","count":1}]})";
+    };
+    for (const char* bad : {R"("unlockedBy":"mods",)", R"("unlockedBy":"knowledge:npc:x",)", R"("unlockedBy":"start","unlock":"base",)"}) {
+        check(kc::nc_define(21, KILN_CONTENT_RECIPES, recipe("aaaaaaaa-1111-4222-8333-444444444444", bad), false, "test", &report) ==
+                      KILN_ERR_INVALID_ARGUMENT && report.find("unlockedBy") != std::string::npos,
+              "nc_define refuses " + std::string(bad) + " " + report);
+    }
+    check(kc::nc_define(21, KILN_CONTENT_RECIPES, recipe("bbbbbbbb-1111-4222-8333-444444444444", R"("unlockedBy":"knowledge:0x1234abcd",)"), false,
+                        "test", &report) == KILN_OK,
+          "an id is taken: " + report);
+    check(kc::nc_define(21, KILN_CONTENT_RECIPES, recipe("cccccccc-1111-4222-8333-444444444444", R"("unlockedBy":"pickup:Material_T1_Stone,Material_T1_Wood_Logs",)"),
+                        false, "test", &report) == KILN_OK,
+          "a pickup of one of two items: " + report);
+
+    kc::WorldState ws;
+    ws.names_built = true;
+    const auto item = [&](const char* name, uint32_t id) {
+        kc::NameRec r{};
+        r.id = id;
+        r.info = 1;
+        ws.names.emplace(name, r);
+    };
+    item("material_t1_wood_logs", 0x11110001u);
+    item("material_t1_stone", 0x11110002u);
+    kc::Def d;
+    d.kind = KILN_CONTENT_RECIPES;
+    uint8_t q[12];
+    std::string why;
+    const auto asks = [&](uint32_t id, uint32_t value, uint8_t op, uint8_t type, uint8_t mine) {
+        uint32_t got_id = 0, got_value = 0;
+        std::memcpy(&got_id, q, 4);
+        std::memcpy(&got_value, q + 4, 4);
+        return got_id == id && got_value == value && q[8] == op && q[9] == type && q[10] == mine;
+    };
+    const auto written = [&](kc::recipe_unlock::Spec::Kind kind) {
+        std::memset(q, 0xAA, sizeof q);
+        why.clear();
+        d.unlocked_by.kind = kind;
+        return kc::write_unlock(d, ws, q, sizeof q, &why);
+    };
+    check(written(kc::recipe_unlock::Spec::Kind::None) && q[0] == 0xAA, "no unlockedBy: the requirement as it was");
+    check(written(kc::recipe_unlock::Spec::Kind::Start) && asks(0x11110001u, 0xFFFFFFFFu, 1, 2, 0), "start: a count below the maximum of the wood logs' knowledge: " + why);
+    d.unlock_knowledge = 0x1234abcdu;
+    check(written(kc::recipe_unlock::Spec::Kind::Knowledge) && asks(0x1234abcdu, 0, 0, 2, 0), "knowledge: set");
+    d.unlocked_by.items = {"Material_T1_Stone", "Material_T1_Wood_Logs"};
+    check(written(kc::recipe_unlock::Spec::Kind::Pickup) && asks(0x11110002u, 1, 2, 3, 1) &&
+              d.unlock_items == (std::vector<uint32_t>{0x11110002u, 0x11110001u}),
+          "pickup: the first item's Pickup flag, the others remembered: " + why);
+    d.unlocked_by.items = {"Nope"};
+    check(!written(kc::recipe_unlock::Spec::Kind::Pickup) && why.find("Nope") != std::string::npos, "an item no world has: " + why);
+    std::memset(q, 0, sizeof q);
+    d.unlocked_by.kind = kc::recipe_unlock::Spec::Kind::Start;
+    check(!kc::write_unlock(d, ws, q, 8, &why), "a smaller KnowledgeQueryData than the reflection says is refused");
+    kc::N.on = was_on;
+}
+
 // Since 0.2.0-dev.32.3: the recipes a mod registered are written down for kiln.knowledge's boot build (recipe_knowledge.h), so
 // that the crafting menu's "new" mark clears on them as on the game's own. A definition Kiln.Blocks made under its own
 // owner ("blocks:<mod>") is that mod's (def_mod, also the model exception of a dedicated server, refs.cpp).
@@ -1738,6 +1803,7 @@ void own_workshop_unloaded() {
 int main() {
     menu_groups();
     crafted();
+    unlocked_by();
     recipe_record();
     recipe_record_robust();
     item_record();
