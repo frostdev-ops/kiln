@@ -354,7 +354,8 @@ system (`pregame + 0x140`), with the selected slot id (`u16` at `+0x7024e`, vali
 plus one, high byte 0 local or 1 Steam Cloud) and one `CharacterRecord` per slot (from `+0x2ad8`, `0x560` bytes each,
 `0x5600` between the storages; name `{char*, u64}` at `+0x10`, `CharacterId` at `+0x130`), the same numbers on clients
 27234833 and 27410447 (features `characters.local`, `devbridge.load_world`). Start Play can free the pregame inside its own
-handler, so `kiln.characters` reads the selection before each `pregameState` call and keeps the last one: in a world it is
+handler, so `kiln.characters` reads the selection before each `pregameState` call (the hook goes in only once a mod uses
+the read) and keeps the last one: in a world it is
 the character that entered it (`native/services/characters/local_character.cpp`, `kiln.characters` `local`, since 1.0).
 Read only; not yet seen in a running game.
 
@@ -371,5 +372,6 @@ list record: in the game, not loaded. Whether the game's servers send far player
 loop a second pass can append records for further entities (empty names); Kiln takes only the records of roster slots.
 
 `kiln.characters` `client_players` (since 1.0, `native/services/characters/client_players.cpp`, capability
-`characters.client_players`) copies both at the end of each client-world step and keeps the names it has seen, by account
-key, until the world changes. Nothing is hooked or written; not yet seen in a running game.
+`characters.client_players`) copies both at the end of each client-world step, once a mod uses the read, and keeps the names
+it has seen, by account key and entity id (one account can come back with another character), until the client world's
+session number changes. Nothing is hooked or written; not yet seen in a running game.

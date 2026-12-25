@@ -72,7 +72,8 @@ public readonly record struct LocalWeather(float Clear, float Rain, float Snow, 
 /// <remarks>
 /// <para><b>What it is.</b> The game's own weather sample of the client's weather system at the player's position: the
 /// server says which weather runs, the client works out what that means here (cold places turn rain into snow). Kiln takes
-/// it a few times a second and only reads. Choosing and holding weather is the server's: <see cref="Time.Weather"/>.</para>
+/// it a few times a second and only reads, and only while an installed mod uses this class. Choosing and holding weather is
+/// the server's: <see cref="Time.Weather"/>.</para>
 /// <para><b>When.</b> While a client world runs and the local player is in it: not in the main menu, not while loading,
 /// never on a dedicated server. <see cref="TryGetState"/> and <see cref="WhyNot"/> never throw.</para>
 /// <para><b>Threads.</b> Any thread: every read answers from the last sample.</para>
@@ -81,7 +82,7 @@ public readonly record struct LocalWeather(float Clear, float Rain, float Snow, 
 public static unsafe class ClientWeather
 {
     /// <summary>The capability row: the weather at the local player can be read here (pending without a player in a
-    /// world; off on a dedicated server and with an older kiln.time). Since 1.0.</summary>
+    /// world and while no mod reads it; off on a dedicated server and with an older kiln.time). Since 1.0.</summary>
     public const string Capability = "time.client_weather";
 
     private const int Ok = 0, Unavailable = 3;
@@ -92,7 +93,7 @@ public static unsafe class ClientWeather
     {
         public uint Size, Revision;
         public float Clear, Rain, Snow, Blizzard;
-        public byte GameClient, R0, R1, R2;
+        public byte GameClient, LookOnly, R0, R1;
         public fixed byte Detail[96];
     }
 
@@ -167,7 +168,7 @@ public static unsafe class ClientWeather
                 TimeCaps.Service);
             return;
         }
-        var rc = Read(out var s);
+        var rc = Read(out var s, lookOnly: true);  // the row is no user: Kiln samples only for a mod that reads
         if (rc != Ok && s.GameClient == 0)
         {
             ServiceCaps.Report(Capability, CapabilityState.Unavailable, CapabilityReason.WrongSide,
@@ -178,11 +179,12 @@ public static unsafe class ClientWeather
             TimeCaps.Service, "time.weather", "weather.sample", "world.lifecycle");
     }
 
-    private static int Read(out NativeState s)
+    private static int Read(out NativeState s, bool lookOnly = false)
     {
         s = default;
         if (!Has) return Unavailable;
         s.Size = (uint)sizeof(NativeState);
+        s.LookOnly = lookOnly ? (byte)1 : (byte)0;
         fixed (NativeState* p = &s) return T->ClientWeather(p);
     }
 

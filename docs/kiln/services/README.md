@@ -244,6 +244,11 @@ named `mod:<manifest id>` that id as its namespace only then. Two more are the c
 services' `KilnApi` only, and nobody may publish them either: `kiln.internal.launch` ([launch.md](launch.md)) and
 `kiln.internal.hooks`, the code ranges Kiln's services protect for their engine calls
 ([hooks.md](hooks.md#protected-code-ranges-kilninternalhooks-kiln-internal)).
+Two more belong to services and resolve for the managed host too: `kiln.internal.client_reads.characters` (kiln.characters)
+and `kiln.internal.client_reads.time` (kiln.time), both `native/services/client_reads_internal.h`, since 1.0 and on game
+clients only. Kiln.Host calls `demand(reads)` there before the main menu when an installed C# mod uses
+`Client.TryGetCharacter`, `Client.TryGetOtherPlayers` or `ClientWeather`. Without such a mod, and until a native mod calls
+the read itself, the service hooks, follows and samples nothing for it.
 One more is the core's own, resolves through the services' `KilnApi` only, and nobody may publish it:
 `kiln.internal.tickstats` (`native/core/src/tickstats_internal.h`, since 0.2.0-dev.32.9): a service adds a section to the
 server world's tick-stats.jsonl line (`add_section(owner, key, fn, user, &handle)`; fn writes one JSON object once a

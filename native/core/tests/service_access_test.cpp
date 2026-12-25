@@ -323,6 +323,16 @@ void managed_host_view() {
     check(api_register_service_services(1, drawn, &holds_tbl) == KILN_OK &&
               api_service_managed_host(drawn, 1) == &holds_tbl && !api_service(drawn, 1),
           "only the host and Kiln services see where slots are drawn");
+    constexpr const char* read_names[] = {"kiln.internal.client_reads.characters", "kiln.internal.client_reads.time"};
+    for (const char* read_name : read_names) {
+        const KilnStr reads{read_name, std::strlen(read_name)};
+        check(api_register_service(1, reads, &holds_tbl) == KILN_ERR_INVALID_ARGUMENT &&
+                  api_register_service_services(2, reads, &holds_tbl) == KILN_ERR_INVALID_ARGUMENT,
+              "a mod cannot publish kiln.internal.client_reads.* ahead of kiln-characters and kiln-time");
+        check(api_register_service_services(1, reads, &holds_tbl) == KILN_OK &&
+                  api_service_managed_host(reads, 1) == &holds_tbl && !api_service(reads, 1),
+              "only the host and Kiln services see who asks for the client reads");
+    }
     constexpr char model_name[] = "kiln.internal.creature_model";
     const KilnStr model{model_name, sizeof model_name - 1};
     check(api_register_service(1, model, &holds_tbl) == KILN_ERR_INVALID_ARGUMENT &&

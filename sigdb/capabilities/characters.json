@@ -271,6 +271,27 @@
       ],
       "confidence": "checked",
       "note": "Copies each player record's CharacterId each Pre (SEH-guarded reads); simulate() only edits Kiln's own snapshot (env KILN_CHARACTERS_SIMULATE)."
+    },
+    "kiln.internal.client_reads.characters": {
+      "kind": "service",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.characters",
+      "class": 1,
+      "game": false,
+      "inputs": {
+        "capabilities": [
+          "kiln.characters"
+        ]
+      },
+      "evidence": [
+        "native/services/characters/characters.cpp:203-208",
+        "native/services/characters/characters.cpp:241-243",
+        "managed/Kiln.Host/GameplayBuildDemand.cs:74-83"
+      ],
+      "confidence": "checked",
+      "note": "Kiln.Host tells kiln.characters before the main menu that an installed mod reads the player's own character or the other players, so the reads' hook and step go in. Without such a mod nothing of them runs."
     }
   }
 }

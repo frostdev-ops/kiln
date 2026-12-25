@@ -6,8 +6,12 @@
 
 namespace local_characters {
 
-// Client only (sigdb feature characters.local): watches the main menu's character selection. A server does nothing.
+// Client only (sigdb feature characters.local): gets ready to watch the main menu's character selection. A server does
+// nothing.
 void initialize(const KilnApi* api, KilnOwner owner);
+// A mod uses the read (client_reads_internal.h): hooks the main menu's state function, once. Any thread.
+void demand();
+// The same, then the answer.
 KilnResult KILN_CALL local(KilnCharacterLocal* out);
 
 }  // namespace local_characters

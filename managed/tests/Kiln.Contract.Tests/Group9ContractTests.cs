@@ -173,12 +173,15 @@ public sealed unsafe class ClientTimeTests : FakeTableTest
 
     private static float _rain;
     private static uint _revision;
+    private static int _weatherUses, _weatherLooks;  // calls without look_only (they begin the sampling), and with it
 
     // KilnTimeClientWeather (kiln_time.h): 124 bytes
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int FakeClientWeather(byte* s)
     {
         if (s == null || *(uint*)s < 124) return 1;
+        if (s[25] == 0) _weatherUses++;
+        else _weatherLooks++;
         new Span<byte>(s, 124).Clear();
         *(uint*)s = 124;
         *(uint*)(s + 4) = _revision;
@@ -226,6 +229,20 @@ public sealed unsafe class ClientTimeTests : FakeTableTest
         var e = Assert.Throws<KilnUnavailableException>(() => _ = ClientWeather.State);
         Assert.Equal("time.client_weather", e.Capability);
         Assert.Contains("no local player", e.Message);
+    }
+
+    [Fact]
+    public void The_weather_row_is_no_user_of_the_weather()
+    {
+        Serve(6);
+        (_rc, _gameClient, _detail) = (3, 1, "no mod reads it yet");
+        (_weatherUses, _weatherLooks) = (0, 0);
+        StartRows(typeof(Time).Assembly);
+        Assert.Equal(CapabilityState.Pending, Capabilities.Get("time.client_weather").State);
+        Assert.Equal(0, _weatherUses);  // a game no mod reads the weather in samples none
+        Assert.True(_weatherLooks > 0);
+        Assert.False(ClientWeather.TryGetState(out _));
+        Assert.Equal(1, _weatherUses);
     }
 
     [Fact]

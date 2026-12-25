@@ -114,12 +114,13 @@ typedef struct KilnCharactersApi {
     KilnResult(KILN_CALL* enable)(KilnCharacterDispatch dispatch);
     /* Appended in 1.0 (check header.size >= offsetof(KilnCharactersApi, local) + sizeof(void*)). Any thread. The character
      * the player plays in the world the game client is in (hosting or joined; any server, a vanilla one too).
-     * KILN_ERR_UNAVAILABLE: not a game client, or this build's character selection is unknown; KILN_ERR_NOT_FOUND: in the
-     * main menu or loading, or the selection could not be read. */
+     * The main menu is followed only for who uses this, from the first call on (Kiln.Host makes it for C# mods): call it
+     * once at your start. KILN_ERR_UNAVAILABLE: not a game client, or this build's character selection is unknown;
+     * KILN_ERR_NOT_FOUND: in the main menu or loading, or the selection could not be read or was made before the first call. */
     KilnResult(KILN_CALL* local)(KilnCharacterLocal* out);
     /* Appended in 1.0 (check header.size >= offsetof(KilnCharactersApi, client_players) + sizeof(void*)). Any thread. The
      * players in the game as this game client knows them (hosting or joined; any server, a vanilla one too), the local one
-     * included, as of the last step of the client's world. *count gets how many there are; out (with room for `capacity`,
+     * included, as of the last step of the client's world (read from the first call on, for who uses it). *count gets how many there are; out (with room for `capacity`,
      * out[0].size set) gets that many at most. KILN_ERR_UNAVAILABLE: not a game client, or this build's list is unknown;
      * KILN_ERR_NOT_FOUND: in the main menu or loading; KILN_ERR_INVALID_ARGUMENT: no count, or a short out. */
     KilnResult(KILN_CALL* client_players)(KilnClientPlayer* out, uint32_t capacity, uint32_t* count);

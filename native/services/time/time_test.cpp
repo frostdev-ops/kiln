@@ -557,6 +557,23 @@ void client_weather_tests() {
     KilnTimeClientWeather small{};
     small.size = 8;
     check(w.get(&small) == KILN_ERR_INVALID_ARGUMENT, "a record smaller than v6's: invalid argument");
+    // nothing is sampled before somebody uses it; a status row only looks
+    ClientWeatherCopy unused;
+    auto look = [&](ClientWeatherCopy& copy, uint8_t only) {
+        out = KilnTimeClientWeather{};
+        out.size = sizeof out;
+        out.look_only = only;
+        return copy.get(&out);
+    };
+    check(look(unused, 1) == KILN_ERR_UNAVAILABLE && !unused.wanted() && std::strstr(out.detail, "no mod reads it yet"),
+          "a look says that nobody uses it, and starts nothing");
+    check(look(unused, 0) == KILN_ERR_UNAVAILABLE && unused.wanted() && std::strstr(out.detail, "no client world"),
+          "a mod's first read starts it");
+    check(look(unused, 1) == KILN_ERR_UNAVAILABLE && std::strstr(out.detail, "no client world"), "then the look has the reason");
+    ClientWeatherCopy cannot;
+    cannot.never("this game build cannot");
+    check(look(cannot, 1) == KILN_ERR_UNAVAILABLE && std::strstr(out.detail, "this game build cannot"),
+          "a build without the read says so, used or not");
     ClientWeatherCopy server;
     server.set_game_client(false);
     server.clear("not a game client: a dedicated server has no local player");

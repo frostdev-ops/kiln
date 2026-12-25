@@ -41,6 +41,7 @@
 #include "game_functions/world.g.h"
 #include "world_state.h"
 #endif
+#include "../client_reads_internal.h"
 #include "../owner_retire.h"
 #include "services/kiln_time.h"
 #ifndef KILN_TIME_HOST_TEST
@@ -751,9 +752,13 @@ private:
 
 // The copy client_weather answers from (any thread): the last sample at the local player, and a revision that goes up
 // only when a reader would see something else. Written from the client weather update; cleared with the client world.
+// Nothing is sampled for it before its first user (wanted): Kiln.Host's word that an installed mod uses ClientWeather
+// (client_reads_internal.h), or a call that is no mere look.
 class ClientWeatherCopy {
 public:
     void set_game_client(bool on) { game_client_.store(on ? 1 : 0); }
+    void want() { wanted_.store(true, std::memory_order_release); }
+    bool wanted() const { return wanted_.load(std::memory_order_acquire); }
     // weights: clear, rain, snow, blizzard, as the game's WeatherSample has them
     void publish(const float (&w)[4]) {
         for (const float v : w)
@@ -774,8 +779,16 @@ public:
         have_ = false;
         std::snprintf(why_, sizeof why_, "%s", why);
     }
+    // There will never be a read here (a server, a build without it): that reason is said whether somebody uses it or not.
+    void never(const char* why) {
+        clear(why);
+        std::lock_guard lock(mu_);
+        can_ = false;
+    }
     KilnResult get(KilnTimeClientWeather* out, bool lifecycle = true) {
         if (!out || out->size < sizeof(KilnTimeClientWeather)) return KILN_ERR_INVALID_ARGUMENT;
+        if (!out->look_only) want();
+        const bool used = wanted();
         if (game_client_.load() && !lifecycle) clear("world.lifecycle unavailable: cannot follow the client world's lifetime");
         std::lock_guard lock(mu_);
         *out = KilnTimeClientWeather{};
@@ -783,7 +796,7 @@ public:
         out->revision = revision_;
         out->game_client = game_client_.load();
         if (!have_) {
-            std::snprintf(out->detail, sizeof out->detail, "%s", why_);
+            std::snprintf(out->detail, sizeof out->detail, "%s", used || !can_ ? why_ : "no mod reads it yet");
             return KILN_ERR_UNAVAILABLE;
         }
         out->clear = last_[0];
@@ -801,7 +814,9 @@ private:
         return best;
     }
     std::atomic<uint8_t> game_client_{1};
+    std::atomic<bool> wanted_{false};
     std::mutex mu_;
+    bool can_ = true;
     float last_[4]{}, seen_[4]{};
     bool have_ = false;
     uint32_t revision_ = 0;
@@ -1071,7 +1086,7 @@ void sample_client_weather(const void* ws, const uint8_t* when) {
 void on_weather_update_after(gf::time::weatherUpdate::AfterEvent& ev) {
     if (ev.cancelled()) return;
     auto* ws = static_cast<uint8_t*>(ev.weatherSystem);
-    if (g_can_client_weather && at<uint32_t>(ws, W.mode) == 1)
+    if (g_can_client_weather && g_client_weather.wanted() && at<uint32_t>(ws, W.mode) == 1)
         sample_client_weather(ws, reinterpret_cast<const uint8_t*>(ev.a));
     if (g_reset_pending.load(std::memory_order_relaxed) && ws == g_ws.load(std::memory_order_relaxed)) {
         g_reset_pending.store(false);
@@ -2218,8 +2233,6 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
     }
 }
 
-// v4: the end of each client-world step (the game's main thread): copy the client world's Daytime. Reads only, under SEH;
-// the game's own client_update_daytime wrote it inside the step.
 // Where the local player is, for the weather sample. The client world's main thread, at the end of its step.
 void note_client_player(uintptr_t world) {
     static const KilnClientApi* client = nullptr;  // main thread only
@@ -2240,9 +2253,11 @@ void note_client_player(uintptr_t world) {
     if (ok) std::memcpy(g_client_pos.at, at_pos, sizeof at_pos);
 }
 
+// v4: the end of each client-world step (the game's main thread): copy the client world's Daytime. Reads only, under SEH;
+// the game's own client_update_daytime wrote it inside the step.
 void KILN_CALL on_client_post(const KilnTickInfo* tick, void*) {
     const uintptr_t world = g_api->world(KILN_WORLD_CLIENT);
-    if (g_can_client_weather) {
+    if (g_can_client_weather && g_client_weather.wanted()) {
         note_client_player(world);
         if (!world) g_client_weather.clear("no client world (the main menu, or loading)");
     }
@@ -2277,6 +2292,12 @@ KilnResult KILN_CALL client_get(KilnTimeClientState* out) {
 KilnResult KILN_CALL client_weather(KilnTimeClientWeather* out) {
     return g_client_weather.get(out, g_api->feature(KilnStr{"world.lifecycle", sizeof("world.lifecycle") - 1}));
 }
+
+// Kiln.Host's (client_reads_internal.h): an installed mod uses ClientWeather.
+void KILN_CALL demand_reads(uint32_t reads) {
+    if (reads & KILN_CLIENT_READ_WEATHER) g_client_weather.want();
+}
+const KilnClientReadsApi kClientReads = {{sizeof(KilnClientReadsApi), KILN_CLIENT_READS_VERSION}, &demand_reads};
 
 const KilnTimeApi kTable = {{sizeof(KilnTimeApi), KILN_TIME_VERSION}, &get, &set_time_of_day, &reset_weather,
                             &set_time_scale, &time_scale_hold, &weather_table, &weather_layers, &weather_set,
@@ -2409,9 +2430,9 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
                            gf::weather::sampleAt::is_resolved() && gf::world::getEntityTransform::is_resolved() &&
                            feat("world.lifecycle") && world_events;
     if (api->side() != KILN_SIDE_CLIENT)
-        g_client_weather.clear("not a game client: a dedicated server has no local player (read Time.Weather there)");
+        g_client_weather.never("not a game client: a dedicated server has no local player (read Time.Weather there)");
     else if (!g_can_client_weather)
-        g_client_weather.clear("this game build or Kiln cannot sample the client's weather (features time.weather, "
+        g_client_weather.never("this game build or Kiln cannot sample the client's weather (features time.weather, "
                                "weather.sample, world.lifecycle)");
     if (api->side() != KILN_SIDE_CLIENT) {
         g_client_clock.clear("not a game client: a dedicated server has no client world (read Time.State there)");
@@ -2421,13 +2442,15 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
         g_client_clock.clear("kiln.time could not follow the client world's lifetime");
     } else if (api->subscribe_world_tick(owner, KILN_WORLD_CLIENT, KILN_TICK_POST, &on_client_post, nullptr, &h) != KILN_OK) {
         g_can_client_weather = false;
-        g_client_weather.clear("kiln.time could not follow the client world's steps");
+        g_client_weather.never("kiln.time could not follow the client world's steps");
         g_client_clock.clear("kiln.time could not follow the client world's steps");
         logf(KILN_LOG_WARN, "time: could not subscribe to client-world steps: the client's clock (client_get) is unavailable");
     }
     logf(KILN_LOG_INFO, "time: hooks on setTimeOfDay rva 0x%llx; set %s, weather %s, weather choice %s, sync probe %s, speed %s",
          static_cast<unsigned long long>(set_fn - g_base), g_can_set ? "on" : "off", g_can_weather ? "on" : "off",
          g_can_choose ? "on" : "off", g_can_probe ? "on" : "off", g_can_scale ? "on" : "off");
+    if (api->side() == KILN_SIDE_CLIENT)
+        api->register_service(owner, KilnStr{KILN_CLIENT_READS_TIME_SERVICE, sizeof(KILN_CLIENT_READS_TIME_SERVICE) - 1}, &kClientReads);
     return api->register_service(owner, KilnStr{KILN_TIME_SERVICE, sizeof(KILN_TIME_SERVICE) - 1}, &kTable);
 }
 

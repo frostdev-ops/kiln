@@ -2,6 +2,27 @@
   "format": 1,
   "area": "time",
   "capabilities": {
+    "kiln.internal.client_reads.time": {
+      "kind": "service",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.time",
+      "class": 1,
+      "game": false,
+      "inputs": {
+        "capabilities": [
+          "kiln.time"
+        ]
+      },
+      "evidence": [
+        "native/services/time/time.cpp:2296-2300",
+        "native/services/time/time.cpp:2452-2453",
+        "managed/Kiln.Host/GameplayBuildDemand.cs:74-83"
+      ],
+      "confidence": "checked",
+      "note": "Kiln.Host tells kiln.time before the main menu that an installed mod reads the client's weather, so it is sampled. It only sets a flag."
+    },
     "kiln.time": {
       "kind": "service",
       "sides": [
@@ -139,6 +160,44 @@
       ],
       "confidence": "checked",
       "note": "since 0.2.0-dev.32.12: the game client's own clock, the client world's g38_daytime::Daytime singleton, copied under SEH at the end of each client-world step (kiln.time v4 client_get); reads only. Pending on a game client without a client world or before its clock has a day phase; unavailable on a dedicated server (wrong side) and with a kiln.time older than v4. Static evidence: tools/sigport/tests/test_client_reads.py; not run in a client. Requires the installed world.lifecycle destroy hook; otherwise no clock is published and client_get drops any old copy. ClientTime.Available is a current-clock guard, not installed-service support."
+    },
+    "time.client_weather": {
+      "kind": "managed-row",
+      "sides": [
+        "client"
+      ],
+      "producer": "Kiln.Time",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "kiln.time",
+          "kiln.client",
+          "time.weather",
+          "weather.sample",
+          "world.lifecycle"
+        ],
+        "symbols": [
+          "GetEntityTransform"
+        ],
+        "constants": [
+          "time/weather.mode"
+        ]
+      },
+      "api": [
+        "ClientWeather.State",
+        "ClientWeather.TryGetState",
+        "ClientWeather.WhyNot",
+        "ClientWeather.Available",
+        "kiln.time.client_weather"
+      ],
+      "evidence": [
+        "managed/services/Kiln.Time/ClientWeather.cs:161-180",
+        "native/services/time/time.cpp:1066-1084",
+        "native/services/time/time.cpp:2237-2254",
+        "docs/re/time.md:210"
+      ],
+      "confidence": "checked",
+      "note": "since 1.0: the game's own weather sample at the local player, taken a few times a second inside the client WeatherSystem's update once an installed mod uses it; calls the game's read only function by address, writes nothing. Pending on a game client without a sample; unavailable on a dedicated server and with a kiln.time older than v6. Static evidence; not run in a client."
     },
     "time.read": {
       "kind": "sigdb-feature",
