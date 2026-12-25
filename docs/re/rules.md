@@ -519,6 +519,24 @@ server 26430253 `0xa0ff4`, 27054986 `0xa2384`. Embervale (MIT) patches this func
 +0x25e; Kiln's sites are elsewhere. **[dis]** The rising threshold (xmm8) was not read: Kiln treats "not above 0" as
 falling. Not seen at runtime: a client prediction falling slowly.
 
+### 7.4 Jumps in the air: `players/JumpStep` **[dis] [cap]**
+Since 1.0 (`rules/AirJump*`, sigdb/symbols/server.d/rules-air.json). The game's one jump in the air is `players/JumpStep`
+(rcx = its answer, byte 0 = 0 for a jump and 0x1e for none; rdx = the character's `DynamicLocomotion`): it wants
+`jumpCount` (+0x155) at most 1, the skill, and 0.2 to 0.85 s since `airJumpFrom` (+0xb0). It only reads the component.
+Two callers: the jump-type chooser, and `player_can_trigger_glider`, which keeps the glider shut while it answers a jump.
+The bookkeeping after a jump adds one to `jumpCount` (+0x155) and the jump's impulse to the velocity. Kiln's four mid
+hooks:
+
+| Site | Where | What | client 27410447 | server 27410843 |
+|---|---|---|---|---|
+| `rules/AirJumpOffer` | the chooser's call to `players/JumpStep` | rdx swapped for a copy that says what the rule allows | `0x42abcf` | `0x1c81ef` |
+| `rules/AirJumpGlideOffer` | the glider check's test of `jumpCount` | rdi swapped the same way; after it rdi is only passed to `players/JumpStep`, then restored from the stack | `0x427dad` | `0x1c53cd` |
+| `rules/AirJumpSkill` | after the skill test inside `players/JumpStep` | al = 1 when rsi is the copy | `0x42959a` | `0x1c6bba` |
+| `rules/AirJumpCommit` | the bookkeeping, before it counts | `jumpCount` made 1 for a jump out of a fall with none before it; velocity y held to `AirJumpSpeed` | `0x428349` | `0x1c5969` |
+
+The method is Air Time's (Greeneye0, MIT); Air Time changes the code at its places, Kiln only swaps registers there and
+writes the two values. Not seen at runtime.
+
 ## 8. The character's collision step (NoClip) **[refl] [dis] [cap]**
 
 How a character moves in one step, as the program catalog and the disassembly of both exes show it (the per-entity
