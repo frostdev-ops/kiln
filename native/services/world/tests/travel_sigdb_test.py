@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Read-only sigdb check for world.travel_rules and world.travel_rules.glide (server & client exes).
+"""Read-only sigdb check for world.travel_rules, world.travel_rules.glide and world.travel_casts (server & client exes).
 
 Verifies that sigdb/symbols/server.d/world-travel.json (read by the client too) resolves on each supplied executable,
 that the gate is the instruction after the player system's call of players/TravelRefusal and reads the answer byte at
-world/travel.mask, that the state test follows a call of combat/ActorStateTest, and that damaging a place turns its
-feature off (fail-closed). A build whose world/PlayerSystem does not resolve keeps world.travel_rules off.
+world/travel.mask, that the state test follows a call of combat/ActorStateTest, that the casts' three places are the
+request's compare, the started action and the end of a player's pass, in that order around the gate, and that damaging a
+place turns its feature off (fail-closed). A build whose world/PlayerSystem does not resolve keeps all three off.
 
 Static input files only; never launches or modifies an executable.
 """
@@ -26,13 +27,15 @@ import sides  # noqa: E402
 
 TRAVEL = "world.travel_rules"
 GLIDE = "world.travel_rules.glide"
-NEWEST = ("27410447", "27410843")  # where both must be on
+CASTS = "world.travel_casts"
+FEATURES = (TRAVEL, GLIDE, CASTS)
+NEWEST = ("27410447", "27410843")  # where all must be on
 
 
 def closure(doc: dict) -> dict:
-    """The part of the symbol database the two features rest on."""
-    want = {s for f in (TRAVEL, GLIDE) for s in doc["features"][f]["symbols"]}
-    consts = {c for f in (TRAVEL, GLIDE) for c in doc["features"][f]["constants"]}
+    """The part of the symbol database the features rest on."""
+    want = {s for f in FEATURES for s in doc["features"][f]["symbols"]}
+    consts = {c for f in FEATURES for c in doc["features"][f]["constants"]}
     text = {k: json.dumps(v) for k, v in doc["symbols"].items()}
     while True:
         more = set(want)
@@ -49,7 +52,7 @@ def closure(doc: dict) -> dict:
     return {"format": 1, "side": doc["side"],
             "symbols": {k: v for k, v in doc["symbols"].items() if k in want},
             "constants": {k: v for k, v in doc.get("constants", {}).items() if k in consts},
-            "features": {f: doc["features"][f] for f in (TRAVEL, GLIDE)}}
+            "features": {f: doc["features"][f] for f in FEATURES}}
 
 
 def resolve(image: Image, doc: dict):
@@ -77,7 +80,7 @@ def check_exe(side: str, path: Path) -> None:
     name = path.parent.name
     if not symbols.get("world/PlayerSystem", {}).get("ok"):
         assert not any(b in name for b in NEWEST), (side, name, "world/PlayerSystem")
-        assert TRAVEL in off, (side, name)
+        assert TRAVEL in off and CASTS in off, (side, name)
         print(f"ok  {side:6s} {name}: off, world/PlayerSystem does not resolve here")
         return
     assert not off, (side, name, off)
@@ -104,16 +107,29 @@ def check_exe(side: str, path: Path) -> None:
     assert struct.unpack_from("<i", img, start - 14)[0] == actor, (side, name, hex(actor))
     assert img[start - 10:start - 8] == b"\xb2\x0b", (side, name)
 
+    # the casts: the request is compared before the gate, the action starts after it, and every pass ends after both
+    ask = symbols["world/TravelAsk"]["rva"]
+    started = symbols["world/TravelStarted"]["rva"]
+    done = symbols["world/TravelPassEnd"]["rva"]
+    ctx = constants["world/travel.ctx"]["value"]
+    assert system < ask < gate < started < done < system + 0x2000, (side, name, hex(ask), hex(started), hex(done))
+    assert img[ask:ask + 6] == bytes.fromhex("39877c010000"), (side, name, img[ask:ask + 6].hex())  # cmp [rdi+0x17c], eax
+    assert img[ask - 4:ask] == bytes.fromhex("418b4554"), (side, name)                                # mov eax, [r13+0x54]
+    assert img[started:started + 7] == bytes.fromhex("0fb68f78010000"), (side, name)                  # movzx ecx, [rdi+0x178]
+    assert img[done:done + 3] == b"\x48\x8b\x9d" and struct.unpack_from("<i", img, done + 3)[0] == ctx, (side, name)
+
     # fail-closed: each damaged place turns off what rests on it, and only that
-    for victim, gone, stays in (("world/TravelGateRet", TRAVEL, GLIDE), ("@world/TravelGateRet.ctx", TRAVEL, GLIDE),
-                                ("world/TravelStateTest", GLIDE, TRAVEL)):
+    # (world/travel.ctx has three captures, so losing one of them turns nothing off)
+    for victim, gone, stays in (("world/TravelGateRet", TRAVEL, GLIDE),
+                                ("world/TravelStateTest", GLIDE, TRAVEL), ("world/TravelAsk", CASTS, TRAVEL),
+                                ("world/TravelStarted", CASTS, TRAVEL), ("world/TravelPassEnd", CASTS, TRAVEL)):
         cut = copy.deepcopy(sub)
         cut["symbols"][victim] = {"find": [{"pattern": "CC CC CC CC CC CC CC CC CC CC CC CC CC CC CC CC"}]}
         _, _, coff = resolve(image, cut)
         assert gone in coff and stays not in coff, (side, name, victim, coff)
 
-    print(f"ok  {side:6s} {name}: gate={gate:#x} start={start:#x} mask={mask:#x} actor={actor:#x} "
-          f"ctx={constants['world/travel.ctx']['value']:#x}")
+    print(f"ok  {side:6s} {name}: gate={gate:#x} start={start:#x} mask={mask:#x} actor={actor:#x} ctx={ctx:#x} "
+          f"ask={ask:#x} started={started:#x} end={done:#x}")
 
 
 def main() -> int:
@@ -122,7 +138,7 @@ def main() -> int:
     ap.add_argument("--client", type=Path, action="append", default=[])
     args = ap.parse_args()
     if not args.server and not args.client:
-        print("SKIP world.travel_rules sigdb check: supply --server and/or --client static exe copies")
+        print("SKIP world.travel sigdb check: supply --server and/or --client static exe copies")
         return 0
     for p in args.server:
         check_exe("server", p)
