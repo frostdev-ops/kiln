@@ -1156,7 +1156,18 @@ Target* target_for(uintptr_t addr, const Place& where, bool* refused_quietly, ui
         ~CodeAdmission() { if (!committed) code::registry().remove_locked(token); }
     } admission{code_token};
     FreezeReport rep;
-    if (enable_detour(*t, rep, unchecked)) {
+    uint32_t attempts = 1;
+    // A checked installation that a thread refused is tried again within a few milliseconds (hooks_patch_policy.h): each
+    // attempt lists and stops the threads anew, and nothing is stopped or written between two of them.
+    const bool written = unchecked
+        ? checked_install([&] { rep = FreezeReport{}; *unchecked = 0; return enable_detour(*t, rep, unchecked); },
+                          [&] { return rep.unopened + rep.unstopped + rep.no_context + rep.in_range; },
+                          [](uint32_t ms) { Sleep(ms); }, attempts)
+        : enable_detour(*t, rep);
+    if (written) {
+        if (attempts > 1)
+            KLOG_I("hooks: %s: checked installation written at attempt %u: before, a thread that was just ending or stood in "
+                   "the bytes to replace refused it", where.text.c_str(), attempts);
         KLOG_D("hooks: detour on %s written with %zu other thread(s) stopped (of %zu listed) for %.2f ms, %.2f ms to "
                "list and open them (%zu not openable, %zu moved out of the replaced bytes, %zu without a context, %zu "
                "ended, %zu not started yet)",
@@ -1180,15 +1191,15 @@ Target* target_for(uintptr_t addr, const Place& where, bool* refused_quietly, ui
             if (rep.why_n)
                 KLOG_W("hooks: %s: checked installation refused, nothing written: %zu thread(s) could not be checked "
                        "(%zu not opened, %zu not stopped, %zu without an id or a context; %zu ended ones not counted); the "
-                       "first: thread %lu, stop error %lu, exit code %lu%s",
+                       "first: thread %lu, stop error %lu, exit code %lu%s; %u attempts",
                        where.text.c_str(), rep.unopened + rep.unstopped + rep.no_context, rep.unopened, rep.unstopped,
                        rep.no_context, rep.exited, static_cast<unsigned long>(rep.why[0].tid),
                        static_cast<unsigned long>(rep.why[0].error), static_cast<unsigned long>(rep.why[0].exit_code),
-                       rep.why[0].no_id ? " (its id could not be read)" : "");
+                       rep.why[0].no_id ? " (its id could not be read)" : "", attempts);
             else if (rep.in_range || rep.no_context || rep.unopened)
                 KLOG_W("hooks: %s: checked installation refused, nothing written: %zu thread(s) paused inside the bytes "
-                       "to replace, %zu stopped one(s) without a context, %zu not opened",
-                       where.text.c_str(), rep.in_range, rep.no_context, rep.unopened);
+                       "to replace, %zu stopped one(s) without a context, %zu not opened; %u attempts",
+                       where.text.c_str(), rep.in_range, rep.no_context, rep.unopened, attempts);
             else
                 KLOG_W("hooks: %s: checked installation refused, nothing written: %s", where.text.c_str(),
                        *unchecked ? "the process's threads could not be listed" : "the detour's bytes could not be prepared");

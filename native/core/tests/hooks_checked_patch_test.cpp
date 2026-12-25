@@ -24,6 +24,28 @@ int main() {
               checked_install_result(KILN_ERR_INVALID_ARGUMENT, 0) == KILN_ERR_INVALID_ARGUMENT,
           "typed: the descriptor's refusals pass through unchanged");
     check(checked_install_result(KILN_OK, 0) == KILN_OK, "typed: an installation stays KILN_OK");
+    // A refusal for a thread is tried again within a few milliseconds (a thread that is just ending, 33.32 on Windows)
+    using kiln::hooks::chain::checked_install;
+    using kiln::hooks::chain::checked_retry_wait_ms;
+    struct Run { bool ok; uint32_t attempts, waited, calls; };
+    auto run = [](uint32_t refused, uint32_t threads) {  // the first `refused` attempts fail, for `threads` threads
+        Run r{false, 0, 0, 0};
+        r.ok = checked_install([&] { return ++r.calls > refused; }, [&] { return threads; }, [&](uint32_t ms) { r.waited += ms; },
+                               r.attempts);
+        return r;
+    };
+    Run r = run(0, 0);
+    check(r.ok && r.calls == 1 && r.attempts == 1 && r.waited == 0, "written at once: one attempt, no wait");
+    r = run(1, 1);
+    check(r.ok && r.calls == 2 && r.attempts == 2 && r.waited == 1, "one thread just ending: written at the second attempt, 1 ms later");
+    r = run(5, 2);
+    check(r.ok && r.calls == 6 && r.attempts == 6 && r.waited == 31, "...and at the last one");
+    r = run(1000, 1);
+    check(!r.ok && r.calls == 6 && r.attempts == 6 && r.waited == 31, "a thread that stays: refused after 6 attempts and 31 ms");
+    r = run(1000, 0);
+    check(!r.ok && r.calls == 1 && r.waited == 0, "a refusal that is not about threads is not tried again");
+    check(checked_retry_wait_ms(0) == 0 && checked_retry_wait_ms(1) == 1 && checked_retry_wait_ms(5) == 16 && checked_retry_wait_ms(6) == 0,
+          "the waits: 1, 2, 4, 8, 16 ms, then none");
     std::printf("checked_patch_test: %d PASS, %d FAIL\n", pass, fail);
     return fail ? 1 : 0;
 }

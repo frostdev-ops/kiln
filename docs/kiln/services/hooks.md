@@ -457,8 +457,10 @@ link with `mid2_checked`'s patch policy: the descriptor is checked first, then t
 only when every other thread of the process could be stopped and checked and none stands inside the bytes it replaces.
 Otherwise nothing is written, there is no fallback to an unchecked patch, and the result is `KILN_HOOKS_ERR_UNCHECKED`
 (102): a later attempt may succeed, and kiln.log says which threads (`checked installation refused, nothing written:
-...`). A target that already has its detour needs no patch, so a further link goes in as with `detour_typed`. Managed
-typed hooks use only this member.
+...`). Since 0.2.0-dev.33.33 every checked installation tries again by itself first, up to five times within 31 ms (1, 2, 4, 8 and
+16 ms apart, nothing stopped in between), because the thread in the way is mostly one that is just ending: Windows refuses to
+stop it, and it isn't gone yet. A target that already has its detour needs no patch, so a further link goes in as with
+`detour_typed`. Managed typed hooks use only this member.
 
 The typed-safety extension (since 0.2.0-dev.29; check `header.size` for each member) lets a caller validate its own
 compiled descriptor and choose when to install:
