@@ -129,8 +129,9 @@ def main(spec):
     if spec.get("code") and server.returncode is not None:
         try:
             os.makedirs(os.path.dirname(spec["code"]), exist_ok=True)
-            with open(spec["code"], "w", encoding="ascii") as f:
+            with open(spec["code"] + ".new", "w", encoding="ascii") as f:
                 f.write(f"{server.returncode if server.returncode >= 0 else 128 - server.returncode}\n")
+            os.replace(spec["code"] + ".new", spec["code"])  # whoever waits for the file never reads half of it
         except OSError:
             pass  # nobody waits for it then
     if spec.get("after"):  # wineserver -k: Wine's own way to end what the server left running

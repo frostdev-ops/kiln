@@ -19,7 +19,6 @@ The steps' scripts start it as a program:
 """
 import contextlib
 import datetime
-import fcntl
 import glob
 import hashlib
 import json
@@ -489,6 +488,7 @@ class State:
 
     @contextlib.contextmanager
     def _alone(self):
+        import fcntl  # Windows has none, and its labs load this file too
         os.makedirs(self.path, exist_ok=True)
         fd = os.open(f"{self.path}/ledger.lock", os.O_RDWR | os.O_CREAT, 0o644)
         try:
@@ -581,6 +581,7 @@ class State:
 @contextlib.contextmanager
 def working(state, who, wait=0.0):
     """One command at a time works on a release. Yields False when another one is still at it after `wait` seconds (only with wait)."""
+    import fcntl  # as above
     os.makedirs(state.path, exist_ok=True)
     fd = os.open(f"{state.path}/work.lock", os.O_RDWR | os.O_CREAT, 0o644)
     until, mine = time.monotonic() + wait, False

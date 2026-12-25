@@ -178,10 +178,11 @@ class Drivers(Running):
             check("the output", os.path.isfile(beside + ".wine.log"))
             code = f"{lab}/kiln/state/exit-code.txt"
             check("no code while it runs", not os.path.exists(code))
+            os.symlink("elsewhere", code)  # a file that is opened first and filled then would fill that one; this one has to come whole, by a rename
             os.kill(int(pid), signal.SIGKILL)
             end = time.monotonic() + 5
             while not os.path.exists(code) and time.monotonic() < end: time.sleep(0.05)
-            check("the code", open(code).read() == "137\\n")
+            check("the code", not os.path.islink(code) and open(code).read() == "137\\n")
             check("a new start", ctl("start")[0] == 0 and not os.path.exists(code))
             """)
         self.assertEqual(r[0]["verdict"], "PASS", r[1])
