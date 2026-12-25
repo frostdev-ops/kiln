@@ -106,12 +106,15 @@ bool player_row(uintptr_t ctx, KilnEntity* entity, uint32_t* kind_out) {
 }
 
 // ---- stamina and mana -----------------------------------------------------------------------------------------------
-// The game's current and maximum attribute values, found as the game's own network_stamina_attribute finds them (Air Time)
+// The game's current and maximum attribute values, found as the game's own network_stamina_attribute finds them (Air
+// Time). The root id and the offset's range are checked, so a layout that changed writes nothing.
 bool attribute(const uint8_t* data, void* registry, uint32_t id, int32_t* out) {
     alignas(16) uint8_t result[32]{};
     if (!gf::items::attrFind::call(g_owner, result, id, registry).ok()) return false;
+    // kiln-game-value: the attribute lookup's result (status byte, then the definition), as players/progression.cpp reads it
     const auto* def = read<const uint8_t*>(result + 8);
     if (result[0] || !def || read<uint32_t>(def) != read<uint32_t>(data)) return false;
+    // kiln-game-value: the component's value offset and the definition's slot, as the game's stamina system adds them
     const uint32_t offset = read<uint16_t>(data + 4) + 4u * read<uint16_t>(def + 12);
     if (offset < 8 || offset > 36) return false;
     *out = read<int32_t>(data + offset);
@@ -183,16 +186,19 @@ void hold_countdown(void* row_ptr) {
     if (!player_row(read<uintptr_t>(row), &e, nullptr)) return;
     Range range;
     if (!g_holds.get(e, kOutsideCountdown, &range)) return;
-    uint8_t* wrapper = row + g_zone_state;
-    auto* state = read<uint8_t*>(wrapper);
+    // the row's slot for PlayerState: the engine's iterator record of six words (data, three chunk words, index and tag,
+    // change tracker), as world/wraps.cpp game_slice_mark reads it
+    const auto* rec = reinterpret_cast<const uint64_t*>(row + g_zone_state);
+    auto* state = reinterpret_cast<uint8_t*>(rec[0]);
     if (!state || !(read<uint32_t>(state + g_zone_flags) & static_cast<uint32_t>(g_zone_bit))) return;
     const double seconds = static_cast<double>(read<int64_t>(state + g_zone_countdown)) / 1e9;
     const double want = clamp(range, seconds);
     if (want == seconds) return;
     const int64_t ns = want >= 9.2e9 ? INT64_MAX : want <= -9.2e9 ? INT64_MIN : static_cast<int64_t>(want * 1e9);
-    if (void* tracker = read<void*>(wrapper + 0x28))  // the row slot's own mark-written record, as the game marks it
-        gf::world::markWritten::call(g_owner, tracker, read<void*>(wrapper + 8), read<void*>(wrapper + 0x10),
-                                     read<void*>(wrapper + 0x18), read<uint16_t>(wrapper + 0x20), read<uint8_t>(wrapper + 0x22));
+    if (rec[5])  // marked written, as the game marks it
+        gf::world::markWritten::call(g_owner, reinterpret_cast<void*>(rec[5]), reinterpret_cast<void*>(rec[1]),
+                                     reinterpret_cast<void*>(rec[2]), reinterpret_cast<void*>(rec[3]),
+                                     static_cast<uint16_t>(rec[4]), static_cast<uint8_t>(rec[4] >> 16));
     std::memcpy(state + g_zone_countdown, &ns, sizeof ns);
 }
 
