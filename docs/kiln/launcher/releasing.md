@@ -389,12 +389,26 @@ setup, zips, nupkgs, vsix, tarball) for game data, home paths, keys, the key's p
 
 **The checks side by side.** With `KILN_PIPE_STAGES=checks` the stage `checks` runs them as steps of `tools/pipe` (its README; the
 steps are in `pipeline/checks/release.toml`), each as soon as the machine has room for it, instead of one after another; without the
-word nothing changes. The lines in the log are the same, plus two: every Rust program was built with the Rust that its own part pins,
-and ShroudForge's pinned commit is public and named by the runtime, the source archive and the notices. What each check printed is in
-`<work>/release.log`, indented; the engine's files are in `<work>/pipe`. `--resume` runs the checks again (a stage that was cut off goes on where it was). The clean Ubuntu 22.04 is an
+word nothing changes. The lines in the log are the same, plus two: every Rust program (also the launcher's, in each of its builds) was
+built with the Rust that its own part pins, and ShroudForge's pinned commit is public and named by the runtime, the source archive and
+the notices. The scan is stricter than the old one: it opens archives by their content, at any depth, and one that it cannot open is a
+FAIL. What each check printed is in `<work>/release.log`, indented; the engine's files are in `<work>/pipe`. The clean Ubuntu 22.04 is an
 image with its packages in it (`linux-build/start-image.sh`, built once per machine), so a release installs nothing. Builds that are no
 ordinary release (`--worktree`, `--beta`, `--skip-windows`, unsigned, another feed address, sources that are not the commit's) take
-the old way by themselves and say why. The same on any finished release folder, without a build:
+the old way by themselves and say why.
+
+A FAIL line ends with the word for what is no plain red: `[INFRA]` (the machine or the network), `[UNSURE]` (red and then green, or it
+could not decide), `[NOT RUN]`, `[BROKEN]`. Each of them stops the release like a red check. `--resume` runs the checks again: after
+`[INFRA]` or an engine that was cut off only the open ones, else all. To look into a run, and to let an `[UNSURE]` pass that you have looked at
+(nothing else can be accepted, and only for these very files; its PASS line then says who and why):
+
+```
+export PIPE_STORE=<work>/pipe/store PIPE_RUNS=<work>/pipe/runs
+tools/pipe/pipe status                                           # or: pipe log STEP
+tools/pipe/pipe accept STEP --reason "what you saw"              # then release.sh ... --resume
+```
+
+The same on any finished release folder, without a build:
 
 ```
 tools/pipe/pipe run release-checks --input release=DIR           # KILN_NEXUS_ENABLED as in the build; --only check-scan: one of them
