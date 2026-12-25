@@ -1,11 +1,13 @@
 # SPDX-License-Identifier: MIT
 """`pipe work`: this machine takes steps of a run whose engine is somewhere else, and may vanish at any time (far.py)."""
+import dataclasses
 import os
 import threading
 import time
 
 import formats
 import keys
+import shards
 from execute import Task
 from post import Away
 
@@ -64,6 +66,8 @@ class Worker:
         n, name = do["n"], do["step"]
         try:
             step = self.steps.get(name)
+            if step and step.shard:   # split by the seconds that the run knows, not by those of this machine
+                step = dataclasses.replace(step, times=shards.known_times(do["times"]))
             why = self._refuse(step, do) if step else f"no step {name} here"
             if why:
                 self.line.post.send(refused={"n": n, "why": why})
@@ -100,12 +104,12 @@ class Worker:
             wrong = formats.bad_outputs(r["outputs"])
             if wrong or r["digest"] != formats.outputs_digest(r["outputs"]):
                 return f"the outputs of {d} cannot be right: {wrong or 'their digest is another one'}"
-            if not self.shared.fetch({o["sha256"]: o["size"] for o in r["outputs"]}):
+            if not self.shared.fetch({o["sha256"]: o["size"] for o in keys.taken(step, d, r)}):
                 return f"the outputs of {d} did not get here"
             deps[d] = Task(self.steps[d])
             deps[d].result = {"digest": r["digest"], "outputs": r["outputs"]}
         e.tasks.update(deps)
-        material = keys.material(step, e.tree, e.folders, {d: r["digest"] for d, r in do["deps"].items()}, image=e.image(step))
+        material = keys.material(step, e.tree, e.folders, keys.digests_for(step, do["deps"]), image=e.image(step))
         if keys.key_of(material) != do["key"]:
             return f"its key is {keys.key_of(material)[:12]} here and {do['key'][:12]} there: other files, another image ({e.image(step)}), or other values of " \
                    f"{', '.join(step.env) or 'the commit'}"

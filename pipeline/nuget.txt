@@ -1,3 +1,0 @@
-# The NuGet packages that the managed build of the runtime restores: id, version, SHA-256 of the .nupkg on nuget.org.
-# A new one: its line here, then pipeline/run/fetch.py update fetch-nuget.
-microsoft.codeanalysis.publicapianalyzers 5.6.0 d3ea70f5682d7538e628e8bfff90632649e7702d9e4ebf365c643ed82ee1e510

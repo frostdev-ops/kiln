@@ -11,6 +11,7 @@ import threading
 import time
 
 import formats
+import keys
 from execute import OVERSELL, unfit
 from formats import PipeError
 from shared import shareable
@@ -108,8 +109,8 @@ class Far:
         return False if time.monotonic() - t.waits < PC_WAIT_S else None
 
     def _may_go(self, t):
-        s = t.step
-        return not s.inputs and t.next[0] == "declared" and t.lost < LOST.get(s.kind, 1) and all(x["verdict"] == "INFRA" for x in t.tries) and \
+        s = t.step   # one that measures time has nothing beside it, and only the engine at home can see to that
+        return not s.inputs and s.cls != "timing" and t.next[0] == "declared" and t.lost < LOST.get(s.kind, 1) and all(x["verdict"] == "INFRA" for x in t.tries) and \
             (s.kind not in ("build", "pack") or shareable(s, self.engine.image(s)))
 
     def give(self, t):
@@ -121,10 +122,10 @@ class Far:
             h, cores = max(((h, h.room(t)) for h in self.helpers.values()), key=lambda x: x[1], default=(None, 0))
             if not cores:
                 return False
-            deps = {d: e.tasks[d].result for d in s.deps}
-            missing = [r for r in deps.values() if not self.shared.has(r)]
-            for r in missing:
-                self.shared.offer(r, False)
+            deps = {d: keys.part(s, d, e.tasks[d].result) for d in s.deps}
+            missing = [d for d, r in deps.items() if not self.shared.has(r)]
+            for d in missing:
+                self.shared.offer(e.tasks[d].result, False)
             if missing or not e.mine(t):
                 return False
             if t.state == "done" or e.held(t):  # another engine of this machine had just made it, or somebody stops the run
@@ -136,7 +137,7 @@ class Far:
         e.started(t, "declared", cores, ram)
         e.run.journal.write("send", step=s.name, to=h.name)
         self.line.post.send(to=h.name, do={"n": n, "step": s.name, "key": t.key, "cores": cores, "ram_gb": ram, "deps": {
-            d: {"digest": r["digest"], "outputs": r["outputs"]} for d, r in deps.items()}})
+            d: {"digest": r["digest"], "outputs": r["outputs"]} for d, r in deps.items()}, **({"times": dict(s.times)} if s.shard else {})})
         return True
 
     # ------------------------------------------------------------ what the helpers say

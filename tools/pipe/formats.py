@@ -147,6 +147,12 @@ def bad_tests(tests):
         return ""
     if not isinstance(tests, dict) or any(type(tests.get(k, 0)) is not int or tests.get(k, 0) < 0 for k in ("run", "skipped")) or "run" not in tests:
         return f"tests must be {{\"run\": N, \"skipped\": N, …}}, is {tests!r}"
+    count, second = lambda x: type(x) is int and x >= 0, lambda x: type(x) in (int, float) and 0 <= x < 1e9
+    units, whole = tests.get("units", {}), tests.get("whole", {})   # of a shard (shards.py)
+    if not isinstance(units, dict) or not all(isinstance(u, list) and len(u) == 2 and count(u[0]) and second(u[1]) for u in units.values()):
+        return "tests.units must be {unit: [cases, seconds]}"
+    if not isinstance(whole, dict) or not all(map(count, whole.values())):
+        return "tests.whole must be {unit: cases}"
     return ""
 
 

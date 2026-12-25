@@ -31,17 +31,6 @@ why   = "a build of the runtime: what a lab deploys and what the release stages"
 steps = ["native", "managed-runtime", "sfi", "third-party-eml", "third-party-eml-inspect-linux", "third-party-shroudlink",
          "third-party-enshwick", "third-party-shroudforge", "third-party-prepass"]
 
-[step.fetch-nuget]
-run     = "pipeline/run/fetch.py nuget pipeline/nuget.txt"
-src     = ["pipeline/nuget.txt"]
-kind    = "fetch"
-net     = true
-sha256  = "47b806d372e5ad457246fe47d0a711b17da0c73b0aecd56fe3071ed2ca24b396"
-out     = ["*"]
-ram_gb  = 1
-est_s   = 20
-why     = "the NuGet packages of the managed build"
-
 [step.fetch-eml-crates]
 run     = "pipeline/run/fetch.py crates gpl/kiln-eml/Cargo.lock"
 src     = ["gpl/kiln-eml/Cargo.lock"]
@@ -177,14 +166,16 @@ why     = "the object cache compiles again exactly the units that a changed head
 
 [step.managed-runtime]
 run     = "pipeline/run/managed.sh"
-src     = ["pipeline/run/runtime-env.sh", "pipeline/run/unpack.py", "VERSION", "tools/release/version.sh",
+# "*": .NET obeys files in the root (global.json, .editorconfig, Directory.Build.props, nuget.config), so a new one there is seen
+src     = ["pipeline/run/runtime-env.sh", "pipeline/run/dotnet-env.sh", "pipeline/run/unpack.py", "*", "!.git*", "!Cargo.*", "!*.md", "!LICENSE",
+           "tools/release/version.sh",
            "agent/skills/kiln-modding/references/versions.md", "managed/**", "!managed/tests/**", "!managed/Kiln.Analyzers/tests/**",
            "mods/Directory.Build.props", "mods/samples/Hello/**", "mods/Kiln.Admin/**", "tools/package/one_solution.py",
            "tools/typegen/**", "sigdb/**",
            # what the DLLs carry from elsewhere: Kiln.Api, Kiln.Saves, Kiln.Ui
            "runtime/locales/en.json", "launcher/src/editor/data/skills.json", "launcher/src/data/vendor-components.json",
            "launcher/src/assets/mod-icons/default-*.png", "launcher/src-tauri/icons/128x128.png"]
-deps    = ["fetch-nuget"]
+deps    = ["fetch-check-nuget"]   # pipeline/checks/managed.toml: one list of packages for the runtime and the tests
 kind    = "build"
 out     = ["host/**", "mods/**"]
 env     = ["KILN_RELEASE_VERSION"]
