@@ -876,6 +876,8 @@ stage_keys+=(--stage-key "launcher-linux-final:compile_once=$([[ ${KILN_LAUNCHER
 stage_keys+=(--stage-key "launcher-windows:store_runtime=$([[ ${KILN_SETUP_STORE_RUNTIME:-} == 0 ]] || echo 1)")
 stage_keys+=(--stage-key "launcher-windows:sign_once=$([[ ${KILN_SIGN_ONCE:-} == 0 ]] || echo 1)")
 stage_keys+=(--stage-key "folder:docs_once=$docs_once")
+# checks that passed without the labs are not done when the labs are asked for (without the word their key is what it always was)
+[[ " ${KILN_PIPE_STAGES:-} " != *" gate "* ]] || stage_keys+=(--stage-key "checks:gate=1")
 order=(cook-tools cli)
 [[ -f $src/gpl/kiln-eml/kiln-eml/src/kiln_eml_inspect.rs ]] && order+=(eml-inspect)
 order+=(runtime launcher-linux)
