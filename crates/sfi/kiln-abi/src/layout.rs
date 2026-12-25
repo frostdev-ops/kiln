@@ -1709,7 +1709,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_client_game_input::KilnGameInputResult, last_step) == 28);
     assert!(core::mem::offset_of!(crate::services::kiln_client_game_input::KilnGameInputResult, first_sequence) == 32);
     assert!(core::mem::offset_of!(crate::services::kiln_client_game_input::KilnGameInputResult, last_sequence) == 40);
-    assert!(core::mem::size_of::<crate::services::kiln_client_game_input::KilnClientGameInputApi>() == 80);
+    assert!(core::mem::size_of::<crate::services::kiln_client_game_input::KilnClientGameInputApi>() == 88);
     assert!(core::mem::align_of::<crate::services::kiln_client_game_input::KilnClientGameInputApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_client_game_input::KilnClientGameInputApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_client_game_input::KilnClientGameInputApi, last) == 8);
@@ -1721,6 +1721,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_client_game_input::KilnClientGameInputApi, play) == 56);
     assert!(core::mem::offset_of!(crate::services::kiln_client_game_input::KilnClientGameInputApi, play_step) == 64);
     assert!(core::mem::offset_of!(crate::services::kiln_client_game_input::KilnClientGameInputApi, play_held) == 72);
+    assert!(core::mem::offset_of!(crate::services::kiln_client_game_input::KilnClientGameInputApi, held_in_game) == 80);
     assert!(core::mem::size_of::<crate::services::kiln_client_skill_input::KilnSkillInputRequest>() == 16);
     assert!(core::mem::align_of::<crate::services::kiln_client_skill_input::KilnSkillInputRequest>() == 4);
     assert!(core::mem::offset_of!(crate::services::kiln_client_skill_input::KilnSkillInputRequest, size) == 0);
@@ -5763,7 +5764,8 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_map::KilnMapCanvasDesc, clip_y) == 60);
     assert!(core::mem::offset_of!(crate::services::kiln_map::KilnMapCanvasDesc, clip_width) == 64);
     assert!(core::mem::offset_of!(crate::services::kiln_map::KilnMapCanvasDesc, clip_height) == 68);
-    assert!(core::mem::offset_of!(crate::services::kiln_map::KilnMapCanvasDesc, reserved) == 72);
+    assert!(core::mem::offset_of!(crate::services::kiln_map::KilnMapCanvasDesc, rotation) == 72);
+    assert!(core::mem::offset_of!(crate::services::kiln_map::KilnMapCanvasDesc, reserved) == 76);
     assert!(core::mem::size_of::<crate::services::kiln_map::KilnMapCanvasInfo>() == 400);
     assert!(core::mem::align_of::<crate::services::kiln_map::KilnMapCanvasInfo>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_map::KilnMapCanvasInfo, size) == 0);
@@ -5876,7 +5878,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_markers::KilnMarkerSpec, text) == 80);
     assert!(core::mem::offset_of!(crate::services::kiln_markers::KilnMarkerSpec, text_style) == 96);
     assert!(core::mem::offset_of!(crate::services::kiln_markers::KilnMarkerSpec, show_icon) == 100);
-    assert!(core::mem::size_of::<crate::services::kiln_markers::KilnMarkerSpecEx>() == 128);
+    assert!(core::mem::size_of::<crate::services::kiln_markers::KilnMarkerSpecEx>() == 136);
     assert!(core::mem::align_of::<crate::services::kiln_markers::KilnMarkerSpecEx>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_markers::KilnMarkerSpecEx, base) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_markers::KilnMarkerSpecEx, appearance) == 104);
@@ -5884,6 +5886,8 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_markers::KilnMarkerSpecEx, image) == 112);
     assert!(core::mem::offset_of!(crate::services::kiln_markers::KilnMarkerSpecEx, shape) == 120);
     assert!(core::mem::offset_of!(crate::services::kiln_markers::KilnMarkerSpecEx, scale) == 124);
+    assert!(core::mem::offset_of!(crate::services::kiln_markers::KilnMarkerSpecEx, map_scale) == 128);
+    assert!(core::mem::offset_of!(crate::services::kiln_markers::KilnMarkerSpecEx, reserved) == 132);
     assert!(core::mem::size_of::<crate::services::kiln_markers::KilnMarkerResult>() == 280);
     assert!(core::mem::align_of::<crate::services::kiln_markers::KilnMarkerResult>() == 4);
     assert!(core::mem::offset_of!(crate::services::kiln_markers::KilnMarkerResult, size) == 0);
@@ -5952,7 +5956,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_markers::KilnMarkerCatalogChange, count) == 12);
     assert!(core::mem::offset_of!(crate::services::kiln_markers::KilnMarkerCatalogChange, generation) == 16);
     assert!(core::mem::offset_of!(crate::services::kiln_markers::KilnMarkerCatalogChange, reason) == 24);
-    assert!(core::mem::size_of::<crate::services::kiln_markers::KilnMarkerRecord>() == 392);
+    assert!(core::mem::size_of::<crate::services::kiln_markers::KilnMarkerRecord>() == 400);
     assert!(core::mem::align_of::<crate::services::kiln_markers::KilnMarkerRecord>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_markers::KilnMarkerRecord, size) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_markers::KilnMarkerRecord, source) == 4);
@@ -5981,6 +5985,8 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_markers::KilnMarkerRecord, key) == 193);
     assert!(core::mem::offset_of!(crate::services::kiln_markers::KilnMarkerRecord, text) == 258);
     assert!(core::mem::offset_of!(crate::services::kiln_markers::KilnMarkerRecord, pad) == 387);
+    assert!(core::mem::offset_of!(crate::services::kiln_markers::KilnMarkerRecord, map_scale) == 392);
+    assert!(core::mem::offset_of!(crate::services::kiln_markers::KilnMarkerRecord, pad2) == 396);
     assert!(core::mem::size_of::<crate::services::kiln_markers::KilnMarkerCompassLimit>() == 24);
     assert!(core::mem::align_of::<crate::services::kiln_markers::KilnMarkerCompassLimit>() == 4);
     assert!(core::mem::offset_of!(crate::services::kiln_markers::KilnMarkerCompassLimit, size) == 0);
@@ -9269,7 +9275,18 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_time::KilnTimeClientState, change_counter) == 52);
     assert!(core::mem::offset_of!(crate::services::kiln_time::KilnTimeClientState, step) == 56);
     assert!(core::mem::offset_of!(crate::services::kiln_time::KilnTimeClientState, detail) == 64);
-    assert!(core::mem::size_of::<crate::services::kiln_time::KilnTimeApi>() == 168);
+    assert!(core::mem::size_of::<crate::services::kiln_time::KilnTimeClientWeather>() == 124);
+    assert!(core::mem::align_of::<crate::services::kiln_time::KilnTimeClientWeather>() == 4);
+    assert!(core::mem::offset_of!(crate::services::kiln_time::KilnTimeClientWeather, size) == 0);
+    assert!(core::mem::offset_of!(crate::services::kiln_time::KilnTimeClientWeather, revision) == 4);
+    assert!(core::mem::offset_of!(crate::services::kiln_time::KilnTimeClientWeather, clear) == 8);
+    assert!(core::mem::offset_of!(crate::services::kiln_time::KilnTimeClientWeather, rain) == 12);
+    assert!(core::mem::offset_of!(crate::services::kiln_time::KilnTimeClientWeather, snow) == 16);
+    assert!(core::mem::offset_of!(crate::services::kiln_time::KilnTimeClientWeather, blizzard) == 20);
+    assert!(core::mem::offset_of!(crate::services::kiln_time::KilnTimeClientWeather, game_client) == 24);
+    assert!(core::mem::offset_of!(crate::services::kiln_time::KilnTimeClientWeather, reserved) == 25);
+    assert!(core::mem::offset_of!(crate::services::kiln_time::KilnTimeClientWeather, detail) == 28);
+    assert!(core::mem::size_of::<crate::services::kiln_time::KilnTimeApi>() == 176);
     assert!(core::mem::align_of::<crate::services::kiln_time::KilnTimeApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_time::KilnTimeApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_time::KilnTimeApi, get) == 8);
@@ -9292,6 +9309,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_time::KilnTimeApi, weather_holder) == 144);
     assert!(core::mem::offset_of!(crate::services::kiln_time::KilnTimeApi, weather_change_owner) == 152);
     assert!(core::mem::offset_of!(crate::services::kiln_time::KilnTimeApi, reset_weather_by) == 160);
+    assert!(core::mem::offset_of!(crate::services::kiln_time::KilnTimeApi, client_weather) == 168);
     assert!(core::mem::size_of::<crate::services::kiln_tools::KilnToolsStatus>() == 32);
     assert!(core::mem::align_of::<crate::services::kiln_tools::KilnToolsStatus>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_tools::KilnToolsStatus, size) == 0);
@@ -9976,7 +9994,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_ui::KilnUiTableSort, column) == 4);
     assert!(core::mem::offset_of!(crate::services::kiln_ui::KilnUiTableSort, direction) == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_ui::KilnUiTableSort, changed) == 12);
-    assert!(core::mem::size_of::<crate::services::kiln_ui::KilnUiApi>() == 1168);
+    assert!(core::mem::size_of::<crate::services::kiln_ui::KilnUiApi>() == 1184);
     assert!(core::mem::align_of::<crate::services::kiln_ui::KilnUiApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_ui::KilnUiApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_ui::KilnUiApi, status) == 8);
@@ -10124,6 +10142,8 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_ui::KilnUiApi, table_sort_specs) == 1144);
     assert!(core::mem::offset_of!(crate::services::kiln_ui::KilnUiApi, wheel_open_tree) == 1152);
     assert!(core::mem::offset_of!(crate::services::kiln_ui::KilnUiApi, wheel_rings_shown) == 1160);
+    assert!(core::mem::offset_of!(crate::services::kiln_ui::KilnUiApi, text_strike) == 1168);
+    assert!(core::mem::offset_of!(crate::services::kiln_ui::KilnUiApi, outer_window_rect) == 1176);
     assert!(core::mem::size_of::<crate::services::kiln_ui::KilnUiTickApi>() == 32);
     assert!(core::mem::align_of::<crate::services::kiln_ui::KilnUiTickApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_ui::KilnUiTickApi, header) == 0);

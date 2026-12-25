@@ -6,6 +6,7 @@ pub type KilnMapDoneFn = Option<unsafe extern "C" fn(*const KilnMapResult, *mut 
 pub type KilnMapLayerDrawFn = Option<unsafe extern "C" fn(*const KilnMapLayerFrame, *mut core::ffi::c_void)>;
 pub type KilnMapLayerReleaseFn = Option<unsafe extern "C" fn(*mut core::ffi::c_void)>;
 pub const KILN_MAP_CANVAS_ALL_SCREENS: i32 = 2;
+pub const KILN_MAP_CANVAS_CAN_ROTATE: i32 = 256;
 pub const KILN_MAP_CANVAS_DRAWN: i32 = 2;
 pub const KILN_MAP_CANVAS_HIDDEN: i32 = 1;
 pub const KILN_MAP_CANVAS_OFF: i32 = 0;
@@ -22,6 +23,7 @@ pub const KILN_MAP_CANVAS_WHY_NONE: i32 = 0;
 pub const KILN_MAP_CANVAS_WHY_NOT_DRAW_PASS: i32 = 9;
 pub const KILN_MAP_CANVAS_WHY_NOT_PLAYING: i32 = 3;
 pub const KILN_MAP_CANVAS_WHY_NO_FRAME: i32 = 2;
+pub const KILN_MAP_CANVAS_WHY_NO_ROTATION: i32 = 11;
 pub const KILN_MAP_CANVAS_WHY_OFF_SCREEN: i32 = 8;
 pub const KILN_MAP_CANVAS_WHY_SCREEN: i32 = 4;
 pub const KILN_MAP_CANVAS_WHY_UNAVAILABLE: i32 = 1;
@@ -300,7 +302,8 @@ pub struct KilnMapCanvasDesc {
     pub clip_y: f32,
     pub clip_width: f32,
     pub clip_height: f32,
-    pub reserved: [u32; 2],
+    pub rotation: f32,
+    pub reserved: u32,
 }
 
 #[repr(C)]

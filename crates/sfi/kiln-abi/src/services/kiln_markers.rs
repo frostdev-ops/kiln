@@ -18,6 +18,7 @@ pub const KILN_MARKER_ANCHOR_ENDED: i32 = 7;
 pub const KILN_MARKER_API: i32 = 0;
 pub const KILN_MARKER_APPEAR_BAR: i32 = 2;
 pub const KILN_MARKER_APPEAR_DISTANCE: i32 = 1;
+pub const KILN_MARKER_APPEAR_MAP_SCALE: i32 = 32;
 pub const KILN_MARKER_APPEAR_MINIMAP: i32 = 8;
 pub const KILN_MARKER_APPEAR_SCALE: i32 = 16;
 pub const KILN_MARKER_APPEAR_SHAPE: i32 = 4;
@@ -99,6 +100,8 @@ pub struct KilnMarkerSpecEx {
     pub image: KilnHandle,
     pub shape: u32,
     pub scale: f32,
+    pub map_scale: f32,
+    pub reserved: u32,
 }
 
 #[repr(C)]
@@ -217,6 +220,8 @@ pub struct KilnMarkerRecord {
     pub key: [core::ffi::c_char; 65],
     pub text: [core::ffi::c_char; 129],
     pub pad: [u8; 5],
+    pub map_scale: f32,
+    pub pad2: [u8; 4],
 }
 
 #[repr(C)]
