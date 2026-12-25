@@ -77,6 +77,7 @@ pub mod kiln_net;
 pub mod kiln_net_holds;
 pub mod kiln_npcai;
 pub mod kiln_npcspeech;
+pub mod kiln_own_bones;
 pub mod kiln_pacing;
 pub mod kiln_pets;
 pub mod kiln_pins;
