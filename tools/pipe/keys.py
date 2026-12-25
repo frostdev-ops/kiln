@@ -237,8 +237,11 @@ def file_hash(path, mode="644"):
 
 
 def image_of(step, machine):
-    """The digest of the build image. Until steps run in it: a build made on this machine counts only here, and only while the
-    same programs are installed."""
+    """The digest of the build image, for a step that runs in it (seal.py). A build made outside it counts only on this machine, and only
+    while the same programs are installed."""
+    import seal  # it needs execute.py, which needs this file
+    if seal.sealed(step):
+        return seal.digest()
     return this_machine(machine, step.needs) if step.kind in ("build", "pack") else "unsealed"
 
 

@@ -14,11 +14,11 @@ import time
 
 import formats
 from formats import PLAN_SCHEMA, PipeError, canonical, write_atomic
-from store import free_bytes
+from store import free_bytes, least_free
 
 GB = 1 << 30
 KEEP_RUNS, KEEP_DAYS = 20, 14
-WORK = ("work", "src", "whole", "in")   # what a run needs only while an engine is at work in it
+WORK = ("work", "src", "whole", "in", "cache")   # what a run needs only while an engine is at work in it
 RESERVED = ("pc", "game-server", "windows", "mac")   # never guessed from a program on PATH
 
 
@@ -172,6 +172,41 @@ class Run:
         except FileNotFoundError:
             pass
 
+    def learn_before(self, results, events, store, fetch):
+        """What this run found on a machine that is gone, told by the door. A red step stays red, a red try still counts, an effect that
+        happened is not done again. Builds come from the shared store, and checks that passed there run once more.
+        fetch: brings the outputs of an effect."""
+        ended = {e["step"]: e["key"] for e in self.events() if e["ev"] == "end" and e["verdict"] not in ("INFRA", "STOPPED")}
+        kinds = {s["step"]: s["kind"] for s in self.plan()["steps"]}
+        for r in results:
+            r = formats.check_result(r)
+            if r["step"] not in kinds or ended.get(r["step"]) == r["key"] or r["verdict"] in ("INFRA", "STOPPED"):
+                continue
+            if r["verdict"] == "PASS":
+                if kinds[r["step"]] != "effect" or not fetch({o["sha256"]: o["size"] for o in r["outputs"]}):
+                    continue
+            else:   # what a red step left lies on the machine that is gone
+                r = {**r, "outputs": [], "digest": formats.outputs_digest([])}
+            self.keep(r)
+            self.journal.write("end", step=r["step"], key=r["key"], verdict=r["verdict"], wall_s=0.0, message=f"as it was on {r['machine']}")
+        tries, begun = {}, {}
+        for e in events:
+            step = e.get("step")
+            if e.get("ev") == "start":
+                begun[step] = e
+                if tries.get(step, {}).get("key") != e["key"]:
+                    tries.pop(step, None)
+            elif e.get("ev") == "again" and step in begun and e["verdict"] in ("PASS", "FAIL"):
+                b = begun[step]
+                tries.setdefault(step, {"key": b["key"], "tries": []})["tries"].append(
+                    {"verdict": e["verdict"], "exit": None, "began": b["t"], "wall_s": 0.0, "cpu_s": 0.0, "peak_mb": 0, "ram_gb": b["ram_gb"], "view": b["view"],
+                     "message": e["message"], "log": None, "outputs": [], "report": {}, "why": "exit"})
+            elif e.get("ev") == "end" and e["verdict"] not in ("INFRA", "STOPPED"):
+                tries.pop(step, None)
+        for step, t in tries.items():
+            if step in kinds and step not in ended and formats.SHA256.fullmatch(t["key"]) and not self.red_tries(step, t["key"]):
+                self.keep_tries(step, t["key"], t["tries"])
+
     def read_accepts(self):
         try:
             with open(f"{self.path}/accept.jsonl", "rb") as f:
@@ -195,14 +230,20 @@ class Run:
         if r["verdict"] != "UNSURE":
             raise PipeError(f"{step} is {r['verdict']}, and only UNSURE can be accepted: " +
                             {"PASS": "there is nothing to accept", "FAIL": "mend what it found, or the check"}.get(r["verdict"], "mend that first"))
-        by = by or _person()
-        a = {"schema": PLAN_SCHEMA, "t": formats.now(), "step": step, "key": r["key"], "reason": reason, "by": by}
+        return self.learn({"schema": PLAN_SCHEMA, "t": formats.now(), "step": step, "key": r["key"], "reason": reason, "by": by or _person()})
+
+    def learn(self, a):
+        """Notes what a person accepted, here or on the machine they sit at."""
+        step, reason, by = a["step"], a["reason"], a["by"]
+        self.read_accepts()
+        if (step, a["key"]) in self._accepted:
+            return a
         with open(f"{self.path}/accept.jsonl", "ab") as f:
             f.write(canonical(a) + b"\n")
             f.flush()
             os.fsync(f.fileno())
         j = formats.Journal(self.journal_path)
-        j.write("accept", step=step, key=r["key"], reason=reason, by=by)
+        j.write("accept", step=step, key=a["key"], reason=reason, by=by)
         j.close()
         self.read_accepts()
         return a
@@ -215,9 +256,7 @@ class Run:
         return f"pipe run {step}{self._again}"
 
     def disk_low(self):
-        s = os.statvfs(self.path)
-        least = min(0.05 * s.f_blocks * s.f_frsize, 20e9)
-        have = free_bytes(self.path)
+        least, have = least_free(self.path), free_bytes(self.path)
         return f"the disk of {self.path} has {have / 1e9:.1f} GB free, under the {least / 1e9:.1f} GB kept free. Make room" if have < least else ""
 
     # ------------------------------------------------------------ who works on it
