@@ -398,6 +398,15 @@ class Catalogue(unittest.TestCase):
     def test_each_lab_gets_both_kilns(self):
         entry = checks()["check"]["gate-lab"]
         self.assertLessEqual({"gate-kiln", "gate-kiln-last", "gate-labbot", "gate-labbot-last", "gate-own-mods", "gate-ready", "gate-lab-mods"}, set(entry["deps"]))
+
+    def test_the_files_that_a_scenario_names_are_there_where_its_step_runs(self):
+        """A step sees the files of its src and no others: a folder that is missing there ends the whole gate BROKEN."""
+        entries = {**checks("gate")["check"], **checks("lab")["check"]}
+        for scenario in sorted(REPO.glob("labs/*/scenario.toml")):
+            lab = tomllib.loads(scenario.read_text(encoding="utf-8"))
+            for x in lab["touches"]:
+                for name in ("labs", *(("gate-lab", "gate-lab-mods") if lab.get("gate") else ())):
+                    self.assertTrue(any(s.endswith("/**") and x.startswith(s[:-2]) or s == x for s in entries[name]["src"]), f"{scenario.parent.name} touches {x}, and [check.{name}] has no such src")
         steps = {**checks()["step"], **checks("last-release")["step"], **checks("managed")["step"]}
         for name, e in steps.items():
             for d in e.get("deps", []):
