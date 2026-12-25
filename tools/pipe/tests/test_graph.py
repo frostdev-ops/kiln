@@ -131,6 +131,29 @@ class Discover(unittest.TestCase):
         self.assertEqual(("tests/A.Tests", "tests/B.Tests"), g.steps["a"].deps)
         self.assertEqual(["tests/A.Tests", "tests/B.Tests", "a"], [s.name for s in g.wanted("a")])
 
+    def test_a_part_of_a_dep(self):
+        entry = self.ENTRY + 'reads = "checks.toml"\ndeps = ["a:bin/{name}/*", "a:all.txt"]'
+        read = {"t/two/checks.toml": 'schema = 1\ndeps = ["a:bin/more[1].x", "c"]'}.get
+        steps = OK + OK.replace("step.a", "step.c")
+        g = load(steps, checks=entry, read=read)
+        a, b = g.steps["tests/A.Tests"], g.steps["tests/B.Tests"]
+        self.assertEqual((("a",), (("a", ("bin/A.Tests/*", "all.txt")),)), (a.deps, a.takes))
+        self.assertEqual((("a", "c"), (("a", ("bin/B.Tests/*", "all.txt", "bin/more[1].x")),)), (b.deps, b.takes))
+        self.assertEqual(["a", "tests/A.Tests", "c", "tests/B.Tests"], [s.name for s in g.wanted("tests")])
+        # somewhere all of it: then all of it, whichever comes first
+        for deps in ('["a:x", "a"]', '["a", "a:x"]'):
+            self.assertEqual((), load(steps + f"deps = {deps}".replace("a", "b") + "\n" + OK.replace("step.a", "step.b")).steps["c"].takes)
+
+    def test_a_part_of_a_dep_that_cannot_be(self):
+        for deps, needle in (('"a:"', "deps: '' is not a path among the outputs of a"), ('"a:../x"', "'../x' is not a path"),
+                             ('"a:/x"', "'/x' is not a path"), ('"q:x"', "deps names 'q', which is no step"), ('"a:{nme}"', "{nme} is unknown")):
+            with self.subTest(deps), self.assertRaises(PipeError) as e:
+                load(OK, checks=self.ENTRY + f"deps = [{deps}]")
+            self.assertIn(needle, str(e.exception))
+        for text in ('schema = 1\ndeps = "a"', 'schema = 1\ncores = 2'):
+            with self.assertRaisesRegex(PipeError, "must hold schema = 1, reads = .patterns. and deps = .steps., nothing else"):
+                load(OK, checks=self.ENTRY + 'reads = "checks.toml"', read={"t/two/checks.toml": text}.get)
+
     def test_two_files_of_one_name(self):
         tree = {**TREE, "t/three/A.Tests.csproj": "100644"}
         with self.assertRaisesRegex(PipeError, 'two files give the step tests/A.Tests; set name = "path"'):

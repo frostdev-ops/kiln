@@ -10,7 +10,8 @@ import stat
 import subprocess
 import tempfile
 
-from formats import KEY_SCHEMA, PipeError, canonical, infra, link_leaves
+import graph as graphs
+from formats import KEY_SCHEMA, PipeError, canonical, infra, link_leaves, outputs_digest
 
 # A person's or a machine's own git settings change neither which files count nor the bytes a step sees.
 GIT_SETTINGS = {"core.excludesFile": "", "core.attributesFile": "/dev/null", "core.autocrlf": "false", "core.eol": "lf", "core.safecrlf": "false",
@@ -304,12 +305,45 @@ def programs(needs, path):
     return hashlib.sha256(canonical(seen)).hexdigest()[:12]
 
 
+_listed = {}   # digest of a result's outputs -> (graph.Files, {path: output}): many steps ask about the same build
+
+
+def taken(step, dep, result):
+    """The outputs of a dependency that the step takes: all of them, or those that its deps name behind the colon."""
+    patterns = dict(step.takes).get(dep)
+    if patterns is None:
+        return result["outputs"]
+    if result["digest"] not in _listed:
+        _listed[result["digest"]] = graphs.Files(o["path"] for o in result["outputs"]), {o["path"]: o for o in result["outputs"]}
+    files, by_path = _listed[result["digest"]]
+    found = {p: files.match(p) for p in patterns}
+    empty = [p for p, hits in found.items() if not hits]
+    if empty:
+        raise PipeError(f"{step.name}: {dep} made no file {empty[0]!r}, which its deps names")
+    return [by_path[p] for p in sorted({p for hits in found.values() for p in hits})]
+
+
+def part(step, dep, result):
+    """The dependency's result with only what the step takes of it, for a machine that has nothing of it yet."""
+    if dep not in dict(step.takes):
+        return result
+    outputs = taken(step, dep, result)
+    return {**result, "outputs": outputs, "digest": outputs_digest(outputs)}
+
+
+def digests_for(step, results):
+    """{dep: digest of what the step takes of it}. results: {dep: its result}"""
+    part = dict(step.takes)
+    return {d: outputs_digest(taken(step, d, results[d])) if d in part else results[d]["digest"] for d in step.deps}
+
+
 def material(step, tree, folders, dep_digests, *, image, env=os.environ):
     """The canonical bytes a key is the hash of. dep_digests: {step: output digest} for every step in step.deps."""
     missing = [d for d in step.deps if d not in dep_digests]
     if missing:
         raise ValueError(f"{step.name}: no output digest of {missing}")
     script = step.script
+    split = {"times": dict(step.times)} if step.shard not in ("", "sum") else {}  # they decide which units a shard runs
     what = {
         "schema": KEY_SCHEMA, "step": step.name, "run": list(step.run), "script": [script, *tree.files[script]],
         "out": list(step.out), "src": [tree.row(p) for p in step.src],
@@ -317,7 +351,7 @@ def material(step, tree, folders, dep_digests, *, image, env=os.environ):
         "deps": {d: dep_digests[d] for d in step.deps}, "image": image, "env": {n: env.get(n) for n in step.env},
         "sha256": step.sha256 or None,
         "stamp": {"version": tree.version(), "commit": tree.commit, "date": tree.commit_time(),
-                  "tree": tree.tree if tree.dirty else None} if step.stamp else None,
+                  "tree": tree.tree if tree.dirty else None} if step.stamp else None, **split,
     }
     try:
         return canonical(what)
@@ -354,4 +388,6 @@ def differences(old, new):
     rows("output of", old["deps"], new["deps"], lambda a, b: f"{a[:12]} -> {b[:12]}")
     rows("environment", old["env"], new["env"], lambda a, b: f"{a!r} -> {b!r}")
     rows("stamp", old["stamp"] or {}, new["stamp"] or {}, lambda a, b: f"{a} -> {b}")
+    if old.get("times") != new.get("times"):
+        out.append("the times it was split by: changed")
     return out

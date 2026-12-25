@@ -14,6 +14,9 @@
     <DebugType>portable</DebugType>
     <!-- Warnings Kiln.Sdk/pack.sh leaves out for the packed SDK (KilnPackNoWarn), added to each project's own list. -->
     <NoWarn Condition="'$(KilnPackNoWarn)' != ''">$(NoWarn);$(KilnPackNoWarn)</NoWarn>
+    <!-- Where a test that reads files of the repository finds it: the tree it was built from. The full check builds in one
+         place and tests in another, so it gives the way from the test's own folder instead. Ends with a slash. -->
+    <KilnTestRepository Condition="'$(KilnTestRepository)' == ''">$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..'))</KilnTestRepository>
   </PropertyGroup>
 
   <!-- Public API gate (Microsoft.CodeAnalysis.PublicApiAnalyzers). On for a project exactly when PublicAPI.Shipped.txt

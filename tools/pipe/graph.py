@@ -13,6 +13,7 @@ import shlex
 import tomllib
 
 from formats import KINDS, REUSED, STEP_NAME, STEPS_SCHEMA, PipeError
+from shards import SPLITS
 
 STEPS_FILE = "pipeline/steps.toml"
 CHECKS = re.compile(r"pipeline/checks/[^/]+\.toml")
@@ -21,7 +22,7 @@ NOT_ENTRIES = ("pipeline/checks/not-a-check.toml",)  # the list of test-like fil
 TEXT, TEXTS, NUMBER, YES = "a text", "a list of texts", "a number above 0", "true or false"
 FIELDS = {
     "run": TEXT, "why": TEXT, "kind": TEXT, "src": TEXTS, "deps": TEXTS, "out": TEXTS, "discover": TEXTS, "name": TEXT,
-    "reads": TEXTS, "split": TEXT, "needs": TEXTS, "env": TEXTS, "private": TEXTS, "stamp": YES, "net": YES, "sha256": TEXT, "verify": TEXT,
+    "reads": TEXTS, "split": TEXT, "shards": NUMBER, "needs": TEXTS, "env": TEXTS, "private": TEXTS, "stamp": YES, "net": YES, "sha256": TEXT, "verify": TEXT,
     "cache": TEXTS, "cores": NUMBER, "ram_gb": NUMBER, "limit_s": NUMBER, "est_s": NUMBER, "tier": TEXT, "class": TEXT,
     "owner": TEXT, "protects": TEXT,
 }
@@ -47,6 +48,7 @@ class Step:
     deps: tuple = ()      # step names
     stages: tuple = ()    # of a build beside the engine: those whose files it reads (stages.py)
     found: bool = False   # discover found it in an input folder
+    takes: tuple = ()     # ((step name, (patterns)), …): of these deps it takes only the outputs the patterns name
     out: tuple = ()       # patterns
     needs: tuple = ()
     env: tuple = ()
@@ -64,7 +66,8 @@ class Step:
     cls: str = ""
     owner: str = ""
     protects: str = ""
-    split: str = "none"
+    shard: str = ""       # with split: "2of4", or "sum" for the step that adds the shards up and starts nothing
+    times: tuple = ()     # ((unit, seconds), …) as last known, for a shard: plan.with_times
     problem: str = ""     # it can't run: BROKEN with this text
 
     @property
@@ -270,11 +273,17 @@ def _target(d, bad, path, name, t):
         d.targets[name], d.target_files[name] = (t["why"], t["steps"]), path
 
 
+def _inside(path):
+    return bool(path) and not {"", ".."} & set(path.split("/"))
+
+
 def _rules(d, bad):
     for name, (path, e) in d.entries.items():
         at, kind = f"{path}: [{name}]", e.get("kind")
         if name in d.targets:
             bad.append(f"{at}: a target has the same name")
+        if name == "stage":
+            bad.append(f"{at}: stage: in deps means a stage of the build, so no step can have that name")
         if e.get("net") and kind != "fetch":
             bad.append(f"{at}: net = true is only for kind = \"fetch\"; bring the file in with a fetch step and name that in deps")
         if kind == "fetch" and not re.fullmatch(r"[0-9a-f]{64}", e.get("sha256", "")):
@@ -300,6 +309,15 @@ def _rules(d, bad):
         for k in ("name", "reads", "split"):
             if k in e and "discover" not in e:
                 bad.append(f"{at}: {k} goes with discover")
+        if e.get("split") in SPLITS:
+            if type(e.get("shards")) is not int or e["shards"] < 2:
+                bad.append(f"{at}: split = \"{e['split']}\" needs shards, a whole number above 1")
+            if "{shard}" not in str(e.get("run")):
+                bad.append(f"{at}: split = \"{e['split']}\" needs {{shard}} in run, or every shard runs everything")
+            if kind != "check" or "out" in e:
+                bad.append(f"{at}: split = \"{e['split']}\" is for checks without outputs: only tests can be added up")
+        elif "shards" in e:
+            bad.append(f"{at}: shards goes with split = {' or '.join(SPLITS)}")
         if "cores" in e and type(e["cores"]) is not int:
             bad.append(f"{at}: cores is a whole number")
         for k in ("run", "verify"):
@@ -313,18 +331,22 @@ def _rules(d, bad):
                 folder, _, rest = p.removeprefix("!").rpartition(":")
                 if folder and (folder not in d.inputs or k == "out"):
                     bad.append(f"{at}: {k} names the input folder {folder!r}, which {STEPS_FILE} does not have")
-                if not rest or rest.startswith("/") or ".." in rest.split("/") or "" in rest.split("/"):
+                if not _inside(rest):
                     bad.append(f"{at}: {k}: {p!r} is not a path inside the folder")
         for word in re.findall(r"\{([^{}]*:[^{}]*)\}", e.get("why", "")):
             folder, _, rest = word.partition(":")
             if folder not in d.inputs or rest.count("*") != 1 or re.search(r"[?\[]", rest):
                 bad.append(f"{at}: why: {{{word}}} must be an input folder of {STEPS_FILE}, a colon and a path with exactly one *")
         for x in e.get("deps", []):
-            if x.startswith("stage:"):
-                if x[6:] not in d.stages:
-                    bad.append(f"{at}: deps names {x!r}, and {STEPS_FILE} has no such [stage.NAME].{_near(x[6:], d.stages)}")
-            elif x not in d.entries and x.split("/")[0] not in d.entries:
-                bad.append(f"{at}: deps names {x!r}, which is no step.{_near(x, d.entries)}")
+            dep, colon, what = x.partition(":")
+            if colon and dep == "stage":
+                if what not in d.stages:
+                    bad.append(f"{at}: deps names {x!r}, and {STEPS_FILE} has no such [stage.NAME].{_near(what, d.stages)}")
+                continue
+            if dep not in d.entries and dep.split("/")[0] not in d.entries:
+                bad.append(f"{at}: deps names {dep!r}, which is no step.{_near(dep, d.entries)}")
+            if colon and not _inside(what):
+                bad.append(f"{at}: deps: {what!r} is not a path among the outputs of {dep}")
     for name, (_, steps) in d.targets.items():
         for x in steps:
             if x not in d.entries and x.split("/")[0] not in d.entries:
@@ -452,22 +474,22 @@ def expand(d, tree, inputs, read=None):
             step = _step(name, path, e, folder, hit, files, given, repo, read, bad, "" if hit else problem)
             if step.name in steps:
                 bad.append(f"{at}: two files give the step {step.name}; set name = \"path\"")
-            steps[step.name] = step
-            entries[name].append(step.name)
             named.update(step.src)
+            for one in _shards(step, e):
+                steps[one.name] = one
+                entries[name].append(one.name)
 
     for n, s in steps.items():
-        deps = []
+        deps = {}  # step -> the patterns of its outputs; an empty list stands for all of them
         for x in s.deps:
-            if x in entries:
-                deps += entries[x]
-            elif x in steps:
-                deps.append(x)
-            elif x.split("/")[0] in absent:
-                deps.append(x)
-            else:
-                bad.append(f"{s.where}: [{s.entry}]: deps names {x!r}, which is no step.{_near(x, steps)}")
-        steps[n] = dataclasses.replace(s, deps=tuple(dict.fromkeys(deps)))
+            dep, _, what = x.partition(":")
+            if dep not in entries and dep not in steps and dep.split("/")[0] not in absent:
+                bad.append(f"{s.where}: [{s.entry}]: deps names {dep!r}, which is no step.{_near(dep, steps)}")
+                continue
+            for y in entries.get(dep, [dep]):
+                before = deps.get(y)
+                deps[y] = [] if not what or before == [] else [*(before or []), what]
+        steps[n] = dataclasses.replace(s, deps=tuple(deps), takes=tuple((k, tuple(v)) for k, v in deps.items() if v))
     for name, (_, asked) in d.targets.items():
         for x in asked:
             if x not in entries and x not in steps and x.split("/")[0] not in absent:
@@ -503,7 +525,8 @@ def _step(name, path, e, folder, hit, files, given, repo, read, bad, problem):
         part = re.sub(r"[^A-Za-z0-9_.@+/-]", "_", stem if e.get("name", "stem") == "stem" else hit)
         part = "/".join(x if re.match(r"[A-Za-z0-9_]", x) else "_" + x for x in part.split("/"))
         step_name = f"{name}/{part}"
-        words = {"name": part, "path": hit, "dir": hit.rpartition("/")[0] or ".", "shard": "all"}
+        words = {"name": part, "path": hit, "dir": hit.rpartition("/")[0] or ".",
+                 "shard": "{shard}" if e.get("split") in SPLITS else "all"}  # _shards puts the number in
 
     def fill(text, safe=lambda x: x, starred=False):
         def one(m):
@@ -517,13 +540,14 @@ def _step(name, path, e, folder, hit, files, given, repo, read, bad, problem):
             return safe(words[m[1]])
         return re.sub(r"\{([^{}]*)\}", one, text)
 
-    patterns = [] if problem else [fill(p, quoted) for p in e.get("src", [])]
+    patterns, deps = [] if problem else [fill(p, quoted) for p in e.get("src", [])], list(e.get("deps", []))
     if hit is not None:
         patterns.insert(0, (folder + ":" if folder else "") + quoted(hit))
         reads = e.get("reads", [])
         if isinstance(reads, str):
             beside = (words["dir"] + "/" if words["dir"] != "." else "") + reads
-            reads = _beside(beside, read(beside), bad) if beside in repo.known and read else []
+            reads, more = _beside(beside, read(beside), bad) if beside in repo.known and read else ([], [])
+            deps += more
             if beside in repo.known:
                 patterns.append(quoted(beside))
         patterns += [fill(p, quoted) for p in reads]
@@ -535,27 +559,39 @@ def _step(name, path, e, folder, hit, files, given, repo, read, bad, problem):
     return Step(
         name=step_name, entry=name, where=path, kind=kind, run=run, why=fill(e["why"], starred=True), src=tuple(sorted(src)),
         inputs=tuple((k, tuple(sorted(v))) for k, v in sorted(inputs.items())), found=bool(folder),
-        deps=tuple(x for x in e.get("deps", ()) if not x.startswith("stage:")),
-        stages=tuple(x[6:] for x in e.get("deps", ()) if x.startswith("stage:")),
+        deps=tuple(fill(x, quoted) for x in deps if not x.startswith("stage:")), stages=tuple(x[6:] for x in deps if x.startswith("stage:")),
         out=tuple(e.get("out", ())), needs=tuple(e.get("needs", ())), env=tuple(sorted(e.get("env", ()))),
         private=tuple(sorted(e.get("private", ()))),
         cache=tuple(e.get("cache", ())), stamp=e.get("stamp", False), net=e.get("net", False), sha256=e.get("sha256", ""),
         verify=verify, cores=e.get("cores", 1), ram_gb=e.get("ram_gb", 2),
         limit_s=e.get("limit_s", 3600 if kind in REUSED else 600), est_s=e.get("est_s", 10), tier=e.get("tier", ""),
-        cls=e.get("class", ""), owner=e.get("owner", ""), protects=e.get("protects", ""), split=e.get("split", "none"),
-        problem=problem or lacks)
+        cls=e.get("class", ""), owner=e.get("owner", ""), protects=e.get("protects", ""), problem=problem or lacks)
+
+
+def _shards(step, e):
+    """The step itself, or with split its shards and then the step that adds them up under the step's own name."""
+    if e.get("split") not in SPLITS or step.problem:
+        return [step]
+    shards = [dataclasses.replace(step, name=f"{step.name}@{i}of{e['shards']}", shard=f"{i}of{e['shards']}",
+                                  run=tuple(w.replace("{shard}", f"{i}of{e['shards']}") for w in step.run)) for i in range(1, e["shards"] + 1)]
+    return [*shards, dataclasses.replace(step, shard="sum", deps=tuple(s.name for s in shards), needs=(), est_s=0, cls="")]
 
 
 def _beside(path, text, bad):
+    """(reads, deps) of the file beside a hit."""
     try:
         doc = tomllib.loads(text)
     except tomllib.TOMLDecodeError as err:
         bad.append(f"{path}: not valid TOML: {err}")
-        return []
-    if doc.get("schema") != STEPS_SCHEMA or set(doc) - {"schema", "reads"} or not _is(doc.get("reads", []), TEXTS):
-        bad.append(f"{path}: must hold schema = {STEPS_SCHEMA} and reads = [patterns], nothing else")
-        return []
-    return doc.get("reads", [])
+        return [], []
+    reads, deps = doc.get("reads", []), doc.get("deps", [])
+    if doc.get("schema") != STEPS_SCHEMA or set(doc) - {"schema", "reads", "deps"} or not _is(reads, TEXTS) or not _is(deps, TEXTS):
+        bad.append(f"{path}: must hold schema = {STEPS_SCHEMA}, reads = [patterns] and deps = [steps], nothing else")
+        return [], []
+    if any(x.startswith("stage:") for x in deps):
+        bad.append(f"{path}: a stage of the build belongs into the deps of the step's own table")
+        return [], []
+    return reads, deps
 
 
 def _cycle(steps):
