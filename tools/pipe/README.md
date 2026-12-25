@@ -250,6 +250,7 @@ may answer a `FAIL` or `UNSURE` with `{reason, by}` that somebody wrote down bef
 store/  format  blob/<aa>/<sha256>  rec/<step>/<key>.json  part/<name>/<digest>/  cache/<name>/<image>/  tmp/  lock/  cap
 run/    plan.json  journal.jsonl  lock  alive  accept.jsonl  steps/<step, "/" as "~">/{log.txt,result.json,tries.json}
 ```
+`version` in `plan.json` and `status --json` is the release that the commit is made for: the newest data file in it, or null.
 `log.txt` is the newest try's and grows while it runs. `tries.json` is there while a step waits for another try. `alive` is locked while anything
 of a step may live.
 

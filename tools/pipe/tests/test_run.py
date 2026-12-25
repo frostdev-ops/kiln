@@ -316,7 +316,13 @@ class WhatThePersonSees(SmallBuild):
         self.assertLessEqual(max(map(len, lines)), 118)
         self.assertIn("and 34 more", "\n".join(lines))
         d = json.loads(self.pipe("status", "--json", want=0).stdout)
-        self.assertEqual((1, "FAIL", 40), (d["schema"], d["answer"], len(d["steps"])))
+        self.assertEqual((1, "FAIL", 40, None), (d["schema"], d["answer"], len(d["steps"]), d["version"]))
+
+    def test_a_run_names_the_release_its_commit_is_made_for(self):
+        for v in ("0.2.0-dev.9", "0.2.0-dev.10"):
+            self.write(f"docs/kiln/release-notes/{v}.toml", "schema = 1\n")
+        self.pipe("run", "all")
+        self.assertEqual("0.2.0-dev.10", json.loads(self.pipe("status", "--json", want=0).stdout)["version"])
 
     def test_the_lines_of_the_checks_alone(self):
         self.write("tests/test_a.py", "import unittest\n\n\nclass A(unittest.TestCase):\n    def test_a(self):\n        self.fail('no')\n")
