@@ -24,7 +24,7 @@ int main() {
     CHECK(layout.complete());
     CHECK(!Layout{}.complete());
 
-    std::vector<uint8_t> memory(1024 + 459345 + 4096);
+    std::vector<uint8_t> memory(1024 + 459345 + 16 + 2 * 8192);  // the pregame, the save system, both storages' names
     const uintptr_t base = 0x100000;  // where the fake memory is said to be
     const uintptr_t pregame = base, save = base + 1024, names = base + 1024 + 459345 + 16;
     const auto at = [&](uintptr_t address) { return memory.data() + (address - base); };

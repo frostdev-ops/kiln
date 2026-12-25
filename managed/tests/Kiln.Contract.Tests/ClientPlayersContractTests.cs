@@ -46,8 +46,8 @@ public sealed unsafe class ClientPlayersContractTests : FakeTableTest
         var t = (byte*)NativeMemory.AllocZeroed((nuint)size);  // left allocated, as Alloc's blocks
         *(ServiceHeader*)t = new ServiceHeader { Size = (uint)size, Version = 1 };
         if (withPlayers) *(delegate* unmanaged[Cdecl]<byte*, uint, uint*, int>*)(t + 64) = &FakePlayers;
-        var field = typeof(Client).GetField("_characters", BindingFlags.Static | BindingFlags.NonPublic)!;
-        Swap(typeof(Client), "_characters", Pointer.Box(null, field.FieldType));
+        var field = typeof(Client).GetField("_playerList", BindingFlags.Static | BindingFlags.NonPublic)!;
+        Swap(typeof(Client), "_playerList", Pointer.Box(null, field.FieldType));
         Backend.Tables["kiln.characters"] = (nint)t;
     }
 

@@ -37,6 +37,19 @@ public static unsafe partial class Client
         public fixed byte Name[128];
     }
 
+    // kiln_characters.h's table with 1.0's client_players behind local. Its own type: Services.Get refuses a table shorter
+    // than the type asked for, and a table without this member must still serve TryGetCharacter.
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    internal struct PlayerListTable
+    {
+        public CharacterTable Character;
+        public delegate* unmanaged[Cdecl]<NativePlayer*, uint, uint*, int> ClientPlayers;
+    }
+
+    private static PlayerListTable* _playerList;
+    private static PlayerListTable* PlayerList =>
+        _playerList != null ? _playerList : (_playerList = Services.Get<PlayerListTable>("kiln.characters", 1));
+
     /// <summary>The other players in the world, as this game client knows them: hosting or joined, a server without Kiln or
     /// the mod too. A player far away, whose character the server does not send here, is listed with
     /// <see cref="ClientPlayer.IsLoaded"/> false and no position. The list is as of the client world's last step. True with
@@ -51,8 +64,8 @@ public static unsafe partial class Client
     public static bool TryGetOtherPlayers(out IReadOnlyList<ClientPlayer> players)
     {
         players = [];
-        var t = Characters;
-        if (t == null || t->Header.Size < PlayersEnd || t->ClientPlayers == null) return false;
+        var t = PlayerList;
+        if (t == null || t->ClientPlayers == null) return false;
         var native = stackalloc NativePlayer[PlayerSlots];
         native[0].Size = (uint)sizeof(NativePlayer);
         uint count = 0;

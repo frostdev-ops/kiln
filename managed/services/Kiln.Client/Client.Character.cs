@@ -30,26 +30,26 @@ public static unsafe partial class Client
         public fixed byte Name[124];
     }
 
-    // kiln_characters.h's KilnCharactersApi with 1.0's local and client_players; the members before them are Kiln.Players' and
-    // Kiln.Saves'
+    // kiln_characters.h's KilnCharactersApi up to 1.0's local; the members before it are Kiln.Players' and Kiln.Saves', and
+    // client_players behind it is PlayerListTable's (Client.Players.cs)
     [StructLayout(LayoutKind.Sequential)]
     internal struct CharacterTable
     {
         public ServiceHeader Header;
         public nint Status, ByHandle, BySlot, Simulate, Availability, Enable;
         public delegate* unmanaged[Cdecl]<NativeCharacter*, int> Local;
-        public delegate* unmanaged[Cdecl]<NativePlayer*, uint, uint*, int> ClientPlayers;
     }
-
-    // how long the table is with each of 1.0's members (a shorter table lacks it)
-    private const uint LocalEnd = 64, PlayersEnd = 72;
 
     private static CharacterTable* _characters;
     private static CharacterTable* Characters =>
         _characters != null ? _characters : (_characters = Services.Get<CharacterTable>("kiln.characters", 1));
 
     /// <summary>Tests: kiln.characters' table again.</summary>
-    internal static void ResetCharacterForTests() => _characters = null;
+    internal static void ResetCharacterForTests()
+    {
+        _characters = null;
+        _playerList = null;
+    }
 
     /// <summary>The character the local player plays in the world the game is in (hosting or joined, a server without Kiln
     /// or the mod too). False in the main menu and while loading, on a dedicated server, on a game build Kiln has not
@@ -64,7 +64,7 @@ public static unsafe partial class Client
     {
         character = default;
         var t = Characters;
-        if (t == null || t->Header.Size < LocalEnd || t->Local == null) return false;
+        if (t == null || t->Local == null) return false;
         NativeCharacter n = default;
         n.Size = (uint)sizeof(NativeCharacter);
         if (t->Local(&n) != 0) return false;
