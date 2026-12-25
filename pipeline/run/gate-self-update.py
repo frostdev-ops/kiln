@@ -244,9 +244,16 @@ def setup():
     new, last = one(f"{release}/windows/kiln-launcher_*_x64-setup.exe"), dep("setup")
     version = re.search(r"kiln-launcher_(.+)_x64-setup", os.path.basename(new))[1]
 
+    print(f"under {subprocess.run(['wine', '--version'], capture_output=True, text=True, timeout=60).stdout.strip() or 'a Wine that does not say which'}", flush=True)
+
     def wine(*words):
-        code = subprocess.run(["wine", *words], capture_output=True, timeout=180).returncode
-        subprocess.run(["wineserver", "-w"], timeout=180)
+        with open(f"{tmp}/wine.log", "w+", encoding="utf-8", errors="replace") as log:   # a file: a pipe would also wait for whatever the setup leaves running
+            try:
+                code = subprocess.run(["wine", *words], stdin=subprocess.DEVNULL, stdout=log, stderr=log, timeout=180).returncode
+                subprocess.run(["wineserver", "-w"], timeout=180)
+            finally:
+                log.seek(0)
+                print("\n".join(f"  wine {os.path.basename(words[0])}: {x}" for x in log.read().splitlines()[-15:]), flush=True)
         return code
 
     def launchers():

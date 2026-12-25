@@ -20,15 +20,16 @@ and stops it exactly as it does the real one. How it misbehaves stands in kiln/c
     listener      what goes wrong while the mod hit-listener listens: it "loses" the hits that it heard, it hears "nothing",
                   the bot "sits" and strikes no blow, its command is "dead", or one hit is lost "once", or
                   "both" one with and one without it, or every second one of a swing's, "half"
-    without_command  true: hit-listener has no command
+    without_command  true: hit-listener has no command            lazy          true: the first creature that a guard waits for never strikes
+    in_the_way    true: a swing's hits land on something else
     builds        {"this": {...}, "last": {...}}: what goes wrong only in that Kiln; `build` in its fake-build.json says which one it is
     idle          Kiln does nothing, for this reason              unverified    true: Kiln does not know this build of the game
     errors        [text]: error lines of a start
     chokes_on     a file: when it is there, a mod fails
     keeper        what goes wrong with the lab mod gate-keeper: fake_keeper.py
     loaders       what goes wrong with the mods of other loaders: fake_loaders.py
-    villager      what a request to a villager comes to (gate-villager): it is "mute" for 45 s as in 0.2.0-dev.33.33, "waits" as long and says
-                  why, "refused", "left" by another action, or there is "nowhere" for the villager to stand
+    villager      what a request to a busy villager comes to (gate-villager), which else waits 8 s and says why: it is "mute" as in
+                  0.2.0-dev.33.33, "refused", "left" by another action, comes at "once", or there is "nowhere" for the villager to stand
     replay        [file]: one recorded kiln.log for each start, written instead of its own mods' lines
 A mod's file says.txt holds lines that the mod "logs" once the world runs.
 """
@@ -328,16 +329,15 @@ class Server:
 
     def villager(self):
         how = self.how.get("villager")
-        asked = dict(n=1, refused=None, end="Completed", waited_s=0.1, silent_s=0.1, busy_with="", reason="")
-        if how in ("mute", "waits"):
-            asked.update(waited_s=45.2, silent_s=45.2 if how == "mute" else 0.1, busy_with="A1B2 (3)", reason="" if how == "mute" else "it plays an action of the game's own")
-        if how == "refused":
-            asked = dict(n=1, refused="the action is not declared")
-        if how == "left":
-            asked["end"] = "Interrupted"
-        if how != "nowhere":
-            self.say("mod:gate-villager", f"ASKED {json.dumps(asked)}")
-        self.say("mod:gate-villager", "FAILED InvalidOperationException: no place holds it" if how == "nowhere" else "DONE")
+        if how == "nowhere":
+            self.say("mod:gate-villager", "FAILED InvalidOperationException: no place holds it")
+            return
+        idle = dict(n=1, busy=False, refused=None, end="Completed", waited_s=0.1, silent_s=0.1, busy_with="", reason="")
+        asked = dict(idle, n=2, busy=True, waited_s=8.1, busy_with="A1B2 (3)", reason="it plays another action")
+        asked.update(dict(mute=dict(silent_s=8.1, reason=""), refused=dict(refused="the action is not declared"), left=dict(end="Interrupted"), once=dict(waited_s=0.2)).get(how, {}))
+        for x in (idle, asked):
+            self.say("mod:gate-villager", f"ASKED {json.dumps(x)}")
+        self.say("mod:gate-villager", "DONE")
 
     def op_standin(self, q):
         if self.keeper:
@@ -368,6 +368,8 @@ class Server:
         return dict(slot=0)
 
     def op_block(self, q):
+        if q["on"] and self.how.pop("lazy", False):
+            return dict(id=q["id"], on=True)
         if q["on"] and not (self.listening and self.trouble == "loses"):
             self.later.append((time.monotonic() + 0.1, lambda: self.tell("block.done", bot=q["id"], by=q["target"], damage=0, stamina=9)))
         return dict(id=q["id"], on=q["on"])
@@ -394,7 +396,9 @@ class Server:
                 self.trouble = "once" if self.trouble == "both" else ""
             if self.listening and self.trouble != "nothing":
                 self.tell("hit-listener.heard", by=b["entity"], target=q["target"], impact=n)
-            if n >= lost and not gone and q["target"] in self.things:
+            if self.how.get("in_the_way"):
+                self.tell("hit.done", by=b["entity"], target=1, damage=25.0, health=900.0)
+            elif n >= lost and not gone and q["target"] in self.things:
                 t = self.things[q["target"]]
                 t["health"] -= 25.0
                 self.tell("hit.done", by=b["entity"], target=q["target"], damage=25.0, health=t["health"])

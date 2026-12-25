@@ -11,6 +11,7 @@
 //   keep look              what is there now                                                                       LOOK { world, revision, chest, storage, ready, backpack }
 // Items stand there by name with their count. The pool is every material that stacks, in the order of its id, so number 7 is the same item in
 // each start; its count is 1 + number % 4.
+using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json.Nodes;
 using Kiln;
@@ -21,6 +22,7 @@ public sealed class GateKeeperMod : Mod
 {
     private const string Chest = "Prop_Decoration_T1_Storage_24";
     private static readonly (string Item, int Count)[] Fill = [("Material_T1_Wood_Logs", 23), ("Material_T1_Metal_Scraps", 3)];
+    private const double LongestS = 40;  // Kiln waits up to 15 s for a player's own game before it gives the storage back
     private static readonly BuildOptions InBases = new() { Flags = BuildFlags.InBases };
     private PlayerStorage? _storage;
     private bool _busy;
@@ -44,6 +46,7 @@ public sealed class GateKeeperMod : Mod
         _busy = true;
         _ = Finish(async () =>
         {
+            for (var n = 0; n < 600 && Items.All.Count == 0; n++) await Steps(1);  // a world that just began has no names of items yet
             foreach (var words in asked) await Do(player, words);
         });
     }
@@ -149,7 +152,8 @@ public sealed class GateKeeperMod : Mod
 
     private async Task Ready(EntityId player)
     {
-        for (var saves = 0; saves <= 12; saves++)
+        var watch = Stopwatch.StartNew();
+        for (var saves = 0; watch.Elapsed.TotalSeconds < LongestS; saves++)
         {
             for (var n = 0; n < 60 && !_storage!.IsReady(player); n++) await Steps(1);
             if (_storage!.IsReady(player))

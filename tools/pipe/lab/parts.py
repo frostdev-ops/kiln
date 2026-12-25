@@ -155,8 +155,8 @@ class Parts:
         try:
             tmp.mkdir(parents=True)
             for old in tmp.parent.iterdir():  # what a maker that was killed left there
-                with contextlib.suppress(OSError):
-                    if time.time() - old.stat().st_mtime > LEFT_S:
+                with contextlib.suppress(OSError):   # (not by its age alone: what comes out of an archive is as old as the archive)
+                    if time.time() - old.stat().st_mtime > LEFT_S and not os.path.exists(f"/proc/{old.name.partition('-')[0]}"):
                         _remove(old)
             yield tmp
         except OSError as exc:
