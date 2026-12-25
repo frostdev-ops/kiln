@@ -301,7 +301,8 @@ public sealed unsafe class MapCanvasTests : MapTestBase, IDisposable
         Assert.Equal(24, (int)Marshal.OffsetOf<MapCanvasNative.Desc>(nameof(MapCanvasNative.Desc.World)));
         Assert.Equal(56, (int)Marshal.OffsetOf<MapCanvasNative.Desc>(nameof(MapCanvasNative.Desc.ClipX)));
         Assert.Equal(68, (int)Marshal.OffsetOf<MapCanvasNative.Desc>(nameof(MapCanvasNative.Desc.ClipHeight)));
-        Assert.Equal(72, (int)Marshal.OffsetOf<MapCanvasNative.Desc>(nameof(MapCanvasNative.Desc.Reserved0)));
+        Assert.Equal(72, (int)Marshal.OffsetOf<MapCanvasNative.Desc>(nameof(MapCanvasNative.Desc.Rotation)));  // since 1.0
+        Assert.Equal(76, (int)Marshal.OffsetOf<MapCanvasNative.Desc>(nameof(MapCanvasNative.Desc.Reserved)));
         Assert.Equal(400, sizeof(MapCanvasNative.Info));
         Assert.Equal(16, (int)Marshal.OffsetOf<MapCanvasNative.Info>(nameof(MapCanvasNative.Info.Frame)));
         Assert.Equal(40, (int)Marshal.OffsetOf<MapCanvasNative.Info>(nameof(MapCanvasNative.Info.Visible)));
@@ -328,7 +329,7 @@ public sealed unsafe class MapCanvasTests : MapTestBase, IDisposable
         Assert.Equal(0u, m.Desc.Flags);
         Assert.Equal((1000d, 2000d, 3000d, 3000d), (m.Desc.World.MinX, m.Desc.World.MinZ, m.Desc.World.MaxX, m.Desc.World.MaxZ));
         Assert.Equal((1600f, 40f, 280f, 280f), (m.Desc.ClipX, m.Desc.ClipY, m.Desc.ClipWidth, m.Desc.ClipHeight));
-        Assert.Equal((0u, 0u), (m.Desc.Reserved0, m.Desc.Reserved1));
+        Assert.Equal((0f, 0u), (m.Desc.Rotation, m.Desc.Reserved));
         Assert.Equal("Minimap", c.DisplayName);
         Assert.Equal("Minimap", c.ToString());
         Assert.False(c.IsDisposed);
