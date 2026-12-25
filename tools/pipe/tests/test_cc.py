@@ -161,6 +161,15 @@ class WhatIsTaken(Folder):
         self.expect("compiled", *self.a)
         self.assertIn("inc/maybe.h is gone", self.did()["why"])
 
+    def test_a_name_says_what_a_result_was_made_from(self):
+        self.write("a.cpp", '#if __has_include("maybe.h")\nint f() { return 1; }\n#else\nint f() { return 2; }\n#endif\n')
+        self.expect("compiled", *self.a)
+        self.write("inc/maybe.h", "")
+        self.expect("compiled", *self.a)  # the same files were read, with another answer
+        kept = sorted(n for _, _, names in os.walk(f"{self.home}/cache") for n in names)
+        self.assertEqual([4, 2], [len(kept), len({n.partition(".")[0] for n in kept})])
+        self.expect("taken", *self.a)
+
     def test_what_is_never_kept(self):
         self.write("name.txt", "1")
         for text, why in (('#include "a.h"\nconst char *f() { return __DATE__; }\n', "asks for the time"),

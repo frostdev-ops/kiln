@@ -6,6 +6,8 @@ schema = 1
 unnamed_paths = "off"
 # the steps that carry Kiln's version, commit and date
 stamped = ["native", "managed-runtime", "sfi", "runtime-stage"]
+# what one machine compiled saves the next one the work: tools/pipe/cc.py names each object by everything it was made from
+shared_caches = ["cc-native"]
 
 [input.release]
 why = "the finished release folder: linux/, runtime/, sdk/, …, SHA256SUMS"

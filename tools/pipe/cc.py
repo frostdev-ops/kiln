@@ -198,7 +198,7 @@ class Files:
 
 
 def write(path, data):
-    part = f"{path}.{os.getpid()}.part"
+    part = f"{path}.{os.getpid()}.tmp"
     with open(part, "wb") as f:
         f.write(data)
     os.replace(part, path)
@@ -409,7 +409,8 @@ class Cache:
         said = {"schema": FORMAT, "source": call.source, "deps": deps, "absent": absent, "present": present, "list": text,
                 "obj": hashlib.sha256(obj).hexdigest(), "out": out.decode("utf-8", "surrogateescape"), "err": err.decode("utf-8", "surrogateescape")}
         os.makedirs(unit, exist_ok=True)
-        name = f"{unit}/{hashlib.sha256(json.dumps(deps).encode('utf-8', 'surrogateescape')).hexdigest()[:24]}"
+        # the name says what the result was made from, so the same name is the same result on every machine (packs.py takes them along)
+        name = f"{unit}/{hashlib.sha256(json.dumps([deps, absent, present], sort_keys=True).encode('utf-8', 'surrogateescape')).hexdigest()[:24]}"
         write(f"{name}.o", obj)
         write(f"{name}.json", json.dumps(said).encode("utf-8", "surrogateescape"))
         for old in self.results(unit)[KEEP:]:
@@ -580,7 +581,7 @@ def trim(root, gb):
                 s = os.stat(p)
             except FileNotFoundError:
                 continue
-            if n.endswith(".part"):
+            if n.endswith(".tmp"):
                 if time.time() - s.st_mtime > 86400:
                     os.unlink(p)
             elif n.endswith(".json"):
