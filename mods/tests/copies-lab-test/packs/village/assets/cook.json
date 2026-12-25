@@ -1,0 +1,13 @@
+{
+  "format": 1,
+  "tool": "animcook",
+  "inputs": {
+    "vrig":      { "guid": "87b29df6-6518-43ef-9298-e3f85a6204b9", "type": "keen::ModelHierarchyResource" },
+    "villagers": { "guid": "402df515-5965-4b01-a17b-17d482a91af4", "type": "keen::anim_graph::runtime_graph::AnimationGraphResource2_0" },
+    "guard":     { "guid": "263941ec-3361-42b0-96e2-35a29f22224b", "type": "keen::JointAnimation" }
+  },
+  "steps": [
+    { "op": "graph", "name": "village402", "skeleton": "@vrig", "from": "@villagers", "guid": "@villagers", "mode": "override",
+      "add": { "packwave": { "like": "Main/Emote_Wave", "clip": "@guard" } } }
+  ]
+}
