@@ -171,6 +171,33 @@ class Link(unittest.TestCase):
         self.assertEqual(want, self.link("rustcZZ9xy0", "utf-16"))
 
 
+    def test_two_at_once_in_one_folder_each_get_their_own_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(f"{tmp}/bin")
+            with open(f"{tmp}/bin/lld-link", "w", encoding="ascii") as f:  # reads its file only after the other one has begun
+                f.write('#!/bin/sh\nsleep 0.5\ncat "$1"\n')
+            os.chmod(f"{tmp}/bin/lld-link", 0o755)
+            running = []
+            for name in ("rustcAAAAAA", "rustcBBBBBB"):
+                os.makedirs(f"{tmp}/deps/{name}")
+                with open(f"{tmp}/deps/{name}/symbols.o", "w", encoding="ascii") as f:
+                    f.write(name)
+                running.append(subprocess.Popen([sys.executable, REPO / "pipeline/run/rust-link.py", f"{tmp}/deps/{name}/symbols.o"], text=True,
+                                                stdout=subprocess.PIPE, env={**os.environ, "PATH": f"{tmp}/bin:{os.environ['PATH']}"}))
+            self.assertEqual([("rustcAAAAAA", 0), ("rustcBBBBBB", 0)], [(p.communicate(timeout=30)[0], p.returncode) for p in running])
+
+
+class Script(unittest.TestCase):
+    def test_a_machine_without_the_image_does_not_look_as_if_the_tests_had_run(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            r = subprocess.run([REPO / "pipeline/run/image-tests.sh", "test_seal"], cwd=REPO, capture_output=True, text=True,
+                               env={**os.environ, "DOCKER_HOST": f"unix://{tmp}/nowhere", "PIPE_REPORT": f"{tmp}/report"})
+            self.assertEqual(0, r.returncode, r.stderr)
+            tests = json.loads(pathlib.Path(f"{tmp}/report").read_text())["tests"]
+        self.assertEqual(0, tests["run"])  # which the engine calls UNSURE
+        self.assertGreater(tests["skipped"], 20)
+
+
 class Built(unittest.TestCase):
     def test_the_pinned_digest_belongs_to_the_recipe_and_the_known_steps_to_the_digest(self):
         contents = image.pinned()["contents"]  # raises when pipeline/image was changed and not built again

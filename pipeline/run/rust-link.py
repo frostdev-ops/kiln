@@ -5,7 +5,9 @@
     RUSTFLAGS="-C link-arg=/Brepro -C linker=$PIPE_SRC/pipeline/run/rust-link.py" cargo xwin build …
 
 rustc hands the linker files from a folder with a random name (…/rustcXXXXXX/), lld writes that name into the PDB, and the PDB's
-hash goes into the DLL. Here the linker gets the same folder under a fixed name. /Brepro puts a hash where the time would be."""
+hash goes into the DLL. Here the linker gets the same folder under a fixed name. /Brepro puts a hash where the time would be.
+cargo links several programs at once, in one folder: they take turns, or one would get the other's files."""
+import fcntl
 import os
 import re
 import subprocess
@@ -32,7 +34,8 @@ def main(args):
             with open(a[1:], "wb") as f:
                 f.write(text.encode(code))
         out.append(fixed(a))
-    for link, target in links.items():
+    for link, target in sorted(links.items()):
+        fcntl.flock(os.open(os.path.dirname(link), os.O_RDONLY), fcntl.LOCK_EX)  # to the end of this program
         if os.path.lexists(link):
             os.unlink(link)
         os.symlink(target, link)
