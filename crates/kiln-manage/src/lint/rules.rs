@@ -1403,6 +1403,14 @@ fn contents(m: &LMod) -> Contents {
                         c.block_talents.get_or_insert((f.display.clone(), t.key_span));
                     }
                 }
+                // every player's game draws and moves a mod's bones from the mod's own files
+                for section in ["boneSets", "boneClips"] {
+                    if c.client_assets.is_none()
+                        && let Some(b) = r.get(section).and_then(Node::as_object).and_then(|o| o.first())
+                    {
+                        c.client_assets = Some((f.display.clone(), b.key_span, "bones or bone clips of the mod's own".into()));
+                    }
+                }
                 // a quest block is in the game's journal, a dialogue block in its NPC menu and a knowledge block in its knowledge table, all built by
                 // every client from the mod's files
                 for section in ["quests", "dialogues", "knowledge"] {
@@ -2648,7 +2656,7 @@ fn blocks(out: &mut Out, m: &LMod, code: &Code, cat: Option<&Catalog>) {
         ("vfx", "vfx"), ("materials", "material"), ("screenEffects", "screen effect"), ("materialTweaks", "material tweak"), ("buildingMaterials", "building material"), ("terrainMaterials", "terrain material"), ("surfaces", "surface"), ("strengths", "strength"), ("spells", "spell"), ("weapons", "weapon"), ("statuses", "status"), ("effects", "effect"), ("items", "item"), ("wands", "wand"), ("armor", "armor"), ("stations", "station"),
         ("looks", "look"), ("weaponStats", "weapon stats"), ("armorStats", "armor stats"), ("weaponClasses", "weapon class"), ("armorSlots", "armor slot"), ("armorSets", "armor set"), ("onHits", "on-hit"),
         ("cosmetics", "cosmetic"), ("wornLooks", "worn look"),
-        ("containers", "container"), ("doors", "door"), ("beds", "bed"), ("seats", "seat"), ("interactions", "interaction"), ("blueprints", "blueprint"), ("scaledShapes", "scaled shape"), ("hair", "hair"), ("beards", "beard"), ("bodyParts", "body part"), ("bodyPlaces", "body place"), ("bodyRegions", "body region"),
+        ("containers", "container"), ("doors", "door"), ("beds", "bed"), ("seats", "seat"), ("interactions", "interaction"), ("blueprints", "blueprint"), ("scaledShapes", "scaled shape"), ("hair", "hair"), ("beards", "beard"), ("bodyParts", "body part"), ("bodyPlaces", "body place"), ("bodyRegions", "body region"), ("boneSets", "bone set"), ("boneClips", "bone clip"),
         ("perks", "perk"), ("abilities", "ability"), ("talents", "talent"), ("talentTrees", "talent tree"), ("triggers", "trigger"),
         ("creatures", "creature"), ("npcs", "NPC"), ("bodies", "body"), ("animations", "animation"), ("ais", "AI"), ("behaviours", "behaviour"), ("attacks", "attack"), ("rules", "rule"),
         ("lootTables", "loot table"), ("recipes", "recipe"),

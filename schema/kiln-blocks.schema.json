@@ -185,6 +185,8 @@
     "bodyParts": {"type": "object", "description": "Custom humanoid body parts on the existing player rig: in one of the game's 15 slots (part), or in a place of a mod's (place, since 0.2.0-dev.33.34). A look with files of the mod's own needs \"clients\": \"mod\".", "propertyNames": {"$ref": "#/$defs/name"}, "additionalProperties": {"$ref": "#/$defs/bodyPartBlock"}},
     "bodyPlaces": {"type": "object", "description": "Places on the character for parts of a mod's own, one part each, as many as the mod wants; any mod can offer parts for them (BodyPlaceBlock, experimental KILNX037, since 0.2.0-dev.33.34).", "propertyNames": {"$ref": "#/$defs/name"}, "additionalProperties": {"$ref": "#/$defs/bodyPlace"}},
     "bodyRegions": {"type": "object", "description": "Regions of the game's own body parts that a worn part can hide (look.hidesRegions) or code (BodyRegions.Hide), as the ears of the head (BodyRegionBlock, experimental KILNX037, since 0.2.0-dev.33.34). Made on each player's PC from their own game files: needs \"clients\": \"mod\".", "propertyNames": {"$ref": "#/$defs/name"}, "additionalProperties": {"$ref": "#/$defs/bodyRegion"}},
+    "boneSets": {"type": "object", "description": "Bones of a mod's own on the player's skeleton (Kiln.Blocks BoneSetBlock). Needs \"clients\": \"mod\".", "propertyNames": {"$ref": "#/$defs/name"}, "additionalProperties": {"$ref": "#/$defs/boneSetBlock"}},
+    "boneClips": {"type": "object", "description": "Clips for the player's bones and a bone set's (Kiln.Blocks BoneClipBlock). Needs \"clients\": \"mod\".", "propertyNames": {"$ref": "#/$defs/name"}, "additionalProperties": {"$ref": "#/$defs/boneClipBlock"}},
     "lootTables": {"type": "object", "description": "Tables of what drops, rolled by Kiln: a creature's drops name one, and so does code (LootTableHandle.Roll/Drop/Give). Server only.", "propertyNames": {"$ref": "#/$defs/name"}, "additionalProperties": {"$ref": "#/$defs/lootTable"}},
     "recipes": {"type": "object", "description": "Recipes of their own: one more way to make any item at a station, such as a game item at the game's workbench.", "propertyNames": {"$ref": "#/$defs/name"}, "additionalProperties": {"allOf": [{"$ref": "#/$defs/recipe"}, {"required": ["output"]}]}},
     "quests": {
@@ -280,6 +282,43 @@
   },
   "additionalProperties": false,
   "$defs": {
+    "boneNames": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+    "boneSetBlock": {
+      "type": "object",
+      "required": ["model"],
+      "additionalProperties": false,
+      "description": "Bones of a mod's own on the player's skeleton, read from one glTF file made from kiln skeleton player. Since 0.2.0-dev.33.34.",
+      "properties": {
+        "name": {"type": "string", "description": "The set's name as players read it."},
+        "model": {"type": "string", "pattern": "\\.([gG][lL][bB]|[gG][lL][tT][fF])$", "description": "The glTF file whose armature has the player's bones and the mod's."},
+        "swing": {"type": "array", "items": {"$ref": "#/$defs/modelChain"}, "description": "Lines of own bones the game swings by itself."},
+        "was": {"$ref": "#/$defs/name"}
+      }
+    },
+    "boneClipBlock": {
+      "type": "object",
+      "required": ["gltf"],
+      "additionalProperties": false,
+      "description": "A clip for bones: a bone set's own, the player's, or both, laid over what the game plays. Since 0.2.0-dev.33.34.",
+      "properties": {
+        "name": {"type": "string", "description": "The clip's name as players read it."},
+        "gltf": {"type": "string", "pattern": "\\.([gG][lL][bB]|[gG][lL][tT][fF])$", "description": "The glTF file that holds the animation."},
+        "animation": {"type": "string", "description": "The animation's name in the file; left out when the file has one."},
+        "set": {"type": "string", "description": "The bone set whose own bones the clip may move, by block name."},
+        "while": {"type": "string", "description": "\"always\", or a player state or action: Kiln plays the clip while the player is in it."},
+        "bones": {
+          "description": "The bones the clip moves: a list, or each with a weight from 0 to 1. Left out: all the file moves.",
+          "anyOf": [{"$ref": "#/$defs/boneNames"}, {"type": "object", "additionalProperties": {"type": "number", "minimum": 0, "maximum": 1}}]
+        },
+        "keepsDirection": {"$ref": "#/$defs/boneNames", "description": "Bones that keep the direction the game gave them."},
+        "loop": {"type": "boolean", "default": true},
+        "speed": {"type": "number", "minimum": 0, "default": 1},
+        "weight": {"type": "number", "minimum": 0, "maximum": 1, "default": 1},
+        "fade": {"type": "number", "minimum": 0, "default": 0.2, "description": "Seconds it blends in and out."},
+        "order": {"type": "integer", "description": "A higher order lies over a lower one."},
+        "was": {"$ref": "#/$defs/name"}
+      }
+    },
     "animationFeet": {
       "type": "object",
       "required": [

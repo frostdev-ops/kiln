@@ -551,6 +551,8 @@ internal sealed class ModBlocks(string id, ulong owner)
         InteractRuntime.Forget(Id);
         StatusControls.Forget(Id);
         Volleys.Forget(Id);
+        BoneClipStates.Forget(Id);
+        BoneCatalog.Forget(Id);
         CharacterCatalog.UnregisterModParts(Id);
         VfxRaw.Clear();
         VfxRefused = null;

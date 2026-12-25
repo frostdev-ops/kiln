@@ -9,6 +9,12 @@
         "5": {"wrap": "method", "stubs": ["WorldPosition place", "void SpawnHerd(WorldPosition at) { }"]}
       }
     },
+    "docs/kiln/modding/character-bones.md": { "cover": "all", "fences": {
+      "1": { "wrap": "method" },
+      "2": { "wrap": "method", "stubs": ["EntityId player"] },
+      "3": { "wrap": "method", "stubs": ["EntityId me"] },
+      "4": { "wrap": "members" }
+    } },
     "docs/kiln/modding/ui-layout-and-client-views.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "stubs": ["void DrawShelf(UiDraw ui) { }"] }
     } },

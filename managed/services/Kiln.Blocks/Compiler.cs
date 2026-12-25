@@ -90,6 +90,9 @@ internal sealed class BlockContext(ModBlocks mod, string block)
         throw new BlockError(Block, path, $"mod {Mod.Id} says \"clients\": \"{Mod.ManifestClients}\", and {why}. Set <KilnClients>{want}</KilnClients> in the project (\"clients\": \"{want}\" in kiln.mod.json)");
     }
 
+    /// <summary>The block a field names, compiled now when it waits in a data file.</summary>
+    public BlockHandle Named(string name, string path) => Lookup(name, path);
+
     private BlockHandle Lookup(string name, string path)
     {
         if (Lowered._bootLowering) return BootLowering.Reference(Mod, Block, name, path);  // only what this OnBoot staged before it
@@ -197,7 +200,7 @@ internal static partial class Compiler
         TwinNameFree(mod, name, block, label);
         var ctx = new BlockContext(mod, label);
         // a new item or template is drawn by the player's game; an effect alone is nothing a client sees; a VFX or material asks for more, and says so itself
-        if (block is not EffectBlock and not VfxBlock and not MaterialBlock and not AbilityBlock and not TriggerBlock and not MaterialTweakBlock and not StrengthBlock and not SurfaceBlock and not BuildingMaterialBlock and not BuildingMaterialPoolBlock and not TerrainMaterialBlock and not ScreenEffectBlock and not LootTableBlock and not INpcBlock and not IQuestBlock and not IUiBlock and not AffixBlock and not AffixPoolBlock and not RarityRollBlock and not RarityUpgradeBlock and not PetBlock and not TamingBlock and not CharacterColorBlock and not CharacterPresetBlock) ctx.Need(ClientsLevel.Kiln, null, "vanilla clients cannot show new items, spells or statuses: Kiln clients then get the definitions from the server");
+        if (block is not EffectBlock and not VfxBlock and not MaterialBlock and not AbilityBlock and not TriggerBlock and not MaterialTweakBlock and not StrengthBlock and not SurfaceBlock and not BuildingMaterialBlock and not BuildingMaterialPoolBlock and not TerrainMaterialBlock and not ScreenEffectBlock and not LootTableBlock and not INpcBlock and not IQuestBlock and not IUiBlock and not AffixBlock and not AffixPoolBlock and not RarityRollBlock and not RarityUpgradeBlock and not PetBlock and not TamingBlock and not CharacterColorBlock and not CharacterPresetBlock and not BoneSetBlock and not BoneClipBlock) ctx.Need(ClientsLevel.Kiln, null, "vanilla clients cannot show new items, spells or statuses: Kiln clients then get the definitions from the server");
         var low = new Lowered(mod);
         ctx.Low = low;
         BlockHandle handle = block switch
@@ -224,7 +227,7 @@ internal static partial class Compiler
             RarityUpgradeBlock u => DefineRarityUpgrade(ctx, low, name, u),
             CharacterColorBlock c => DefineCharacterColor(ctx, low, name, c),
             CharacterPresetBlock p => DefineCharacterPreset(ctx, low, name, p),
-            _ => DefineItemBlock(ctx, low, name, block) ?? DefineAbilityBlock(ctx, low, name, block) ?? DefineScreenBlock(ctx, low, name, block) ?? DefineNpcBlock(ctx, low, name, block) ?? DefineQuestBlock(ctx, low, name, block) ?? DefineUiBlock(ctx, low, name, block) ?? DefinePetBlock(ctx, low, name, block) ?? DefineTamingBlock(ctx, low, name, block) ?? throw new BlockError(label, null, $"{typeof(T).Name} is not a block Kiln can compile yet"),
+            _ => DefineItemBlock(ctx, low, name, block) ?? DefineAbilityBlock(ctx, low, name, block) ?? DefineScreenBlock(ctx, low, name, block) ?? DefineNpcBlock(ctx, low, name, block) ?? DefineQuestBlock(ctx, low, name, block) ?? DefineUiBlock(ctx, low, name, block) ?? DefinePetBlock(ctx, low, name, block) ?? DefineTamingBlock(ctx, low, name, block) ?? DefineBoneBlock(ctx, low, name, block) ?? throw new BlockError(label, null, $"{typeof(T).Name} is not a block Kiln can compile yet"),
         };
         if (block is ITweakable { Tweak.Count: > 0 } tweak) low.Tweak(label, block is StatusBlock ? "buffs" : block is PerkBlock ? "perks" : "items", handle.GameName, tweak.Tweak);
         if (ctx.Tolerated.Count > 0)
