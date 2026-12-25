@@ -481,7 +481,7 @@ Since 0.2.0-dev.33.34. Not yet seen in a real game.
 A **region** is a part of the game's own body that a mod can hide: the ears, say, so that the mod's own can take their place. The mod says
 where the part is. The cook on the player's PC does the rest: for every model of that body slot in the player's game (every head, of both
 sexes) it makes a patch that closes the skin over the part, curved like the skin around it. The player keeps their own face and skin. The
-files are made from the game's data, so they stay in `assets/cooked/` and no package holds them.
+files are made from the game's data, so they stay in `assets/cooked/` and no package holds them (`kiln pack` stops at one, KILN047).
 
 A `bodyRegions` block needs no step in `cook.json`:
 ```json
@@ -663,7 +663,7 @@ The game goes on playing its own animations on the player's bones. The blocks, t
    153 of them. Keep scale 1 (Ctrl+A, All Transforms).
 3. Keep all 102 of the player's bones, each on its parent. Where one is more than 2 mm from where the game has it, the cook warns: your bones are
    placed against the game's.
-4. Export as glTF. A mesh in this file isn't read.
+4. Export as glTF. A mesh in this file isn't read, but it ships with the file: leave `reference_body` out of the export.
 
 Name the file in a blocks file, or declare the set in code and give it a step in `assets/cook.json`
 (`{ "op": "boneSet", "name": "tufts", "model": "models/tufts_bones.gltf", "swing": [ … ] }`):
@@ -694,7 +694,7 @@ copy of the file. A set is of the mod that declares it: another mod's models can
 `assets/cooked/<set>.kbones` (your bones, their rest and what swings), and for a set with a bone that doesn't swing `assets/cooked/<set>.skeleton`, the
 player's skeleton with your bones after it, under a GUID that follows from the mod's id and the set's name (`"was"` keeps it through a rename), with
 its entry in `assets.json`. That file is a copy of the game's skeleton, made on each machine from its own game: it is in `assets/cooked/`, which never
-ships. A server's cook writes the same files.
+ships (`kiln pack` stops at one, KILN047). A server's cook writes the same files.
 
 ## Clips for bones
 Since 0.2.0-dev.33.34, not yet seen in a real game. A clip is one animation of a glTF file, for the player's bones, a set's own, or both: Kiln lays it

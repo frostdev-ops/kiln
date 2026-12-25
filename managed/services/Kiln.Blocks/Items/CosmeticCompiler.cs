@@ -95,10 +95,7 @@ internal static partial class Compiler
         var side = Path.Combine(dir, "assets", "cooked", WornStem(file) + ".model.json");
         if (!File.Exists(side))
         {
-            var step = new JsonObject { ["op"] = "worn", ["model"] = file };
-            if (isModel && look.Attach != null) step["attach"] = look.Attach;
-            if (look.Bones != null) step["bones"] = look.Bones;
-            WarnWorn(ctx, low, $"block {ctx.Block}, {path}: {file} is not cooked, so it shows the look it starts from. Run kiln cook. A look in blocks/*.json is found by itself; one in code needs a line in assets/cook.json's steps: {step.ToJsonString()}");
+            WarnWorn(ctx, low, $"block {ctx.Block}, {path}: {file} is not cooked, so it shows the look it starts from. Run kiln cook. A look in blocks/*.json is found by itself; one in code needs a line in assets/cook.json's steps: {WornStep(look, file, isModel)}");
             return;
         }
         using var doc = JsonDocument.Parse(File.ReadAllText(side));
@@ -116,6 +113,19 @@ internal static partial class Compiler
                 if (Enum.TryParse<Fit>(m.GetString(), out var f) && (heard & f) == 0)
                     WarnWorn(ctx, low, $"block {ctx.Block}, {path}: its morph target {m.GetString()} is never raised on the {s} slot, which looks at {string.Join(", ", FitNames(heard))}");
         }
+    }
+
+    /// <summary>The step of assets/cook.json that cooks a file of this look as the look would be cooked from blocks/*.json (cook/worn.py, steps_of_look): its levels of detail
+    /// are its model's alone.</summary>
+    internal static string WornStep(WornLook look, string file, bool isModel)
+    {
+        var step = new JsonObject { ["op"] = "worn", ["model"] = file };
+        if (look.Attach != null) step["attach"] = look.Attach;
+        if (look.Bones != null) step["bones"] = look.Bones;
+        if (isModel && look.Lods is { Count: > 0 } lods) step["lods"] = new JsonArray(lods.Select(f => (JsonNode?)f).ToArray());
+        if (isModel && look.PixelSizes is { Count: > 0 } sizes) step["pixelSizes"] = new JsonArray(sizes.Select(s => (JsonNode?)s).ToArray());
+        if (look.Materials.Count > 0) step["materials"] = new JsonObject(look.Materials.Select(m => KeyValuePair.Create(m.Key, (JsonNode?)m.Value)));
+        return step.ToJsonString(new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
     }
 
     private const string PlayerSkeleton = "87b29df6-6518-43ef-9298-e3f85a6204b9";
