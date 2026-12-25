@@ -110,6 +110,25 @@ def outputs_digest(outputs):
     return hashlib.sha256(canonical(sorted([o["path"], o["mode"], o["sha256"]] for o in outputs))).hexdigest()
 
 
+def inside(path):
+    """Is this the plain relative path of something in a folder?"""
+    return isinstance(path, str) and bool(path) and not path.startswith("/") and not {"", ".", ".."} & set(path.split("/"))
+
+
+def link_leaves(path, target):
+    """Does a link at this path, with this target, point out of the folder that the path is relative to?"""
+    return target.startswith("/") or os.path.normpath(os.path.join(os.path.dirname(path), target)).split("/")[0] == ".."
+
+
+def bad_tests(tests):
+    """What is wrong with a count of tests, or "". None is no count."""
+    if tests is None:
+        return ""
+    if not isinstance(tests, dict) or any(type(tests.get(k, 0)) is not int or tests.get(k, 0) < 0 for k in ("run", "skipped")) or "run" not in tests:
+        return f"tests must be {{\"run\": N, \"skipped\": N, …}}, is {tests!r}"
+    return ""
+
+
 def check_result(r, where="result"):
     """Returns r, or raises PipeError with every fault in it."""
     if not isinstance(r, dict):
@@ -129,12 +148,17 @@ def check_result(r, where="result"):
             bad.append(f"exit {r['exit']!r}")
         if r["verdict"] == "PASS" and r["exit"] not in (0, None):
             bad.append(f"PASS with exit {r['exit']}")
-        for o in r["outputs"]:
-            if set(o) != {"path", "mode", "sha256", "size"} or not SHA256.fullmatch(str(o["sha256"])):
+        for k in ("outputs", "findings", "tries"):
+            if not isinstance(r[k], list):
+                raise PipeError(f"{where}: {k} is not a list")
+        for o in r["outputs"]:  # the paths are laid out in folders: none may lead out of them
+            if not isinstance(o, dict) or set(o) != {"path", "mode", "sha256", "size"} or not SHA256.fullmatch(str(o["sha256"])) or \
+                    not inside(o["path"]) or o["mode"] not in ("644", "755", "link"):
                 bad.append(f"output {o!r}")
         if not any(b.startswith("output") for b in bad) and r["digest"] != outputs_digest(r["outputs"]):
             bad.append("digest is not the outputs' digest")
         bad += [f"finding without a message: {f!r}" for f in r["findings"] if not (isinstance(f, dict) and f.get("message"))]
+        bad += [bad_tests(r["tests"])] if bad_tests(r["tests"]) else []
     if bad:
         raise PipeError(f"{where}: " + "; ".join(bad))
     return r
@@ -160,9 +184,15 @@ def read_report(path):
         raise PipeError(f"the step's report ($PIPE_REPORT) has unknown fields: {', '.join(unknown)}; known: {', '.join(REPORT_FIELDS)}")
     if "verdict" in r and r["verdict"] not in ("PASS", "FAIL", "UNSURE", "INFRA", "BROKEN"):
         raise PipeError(f"the step's report ($PIPE_REPORT) has the verdict {r['verdict']!r}")
+    if not isinstance(r.get("message", ""), str):
+        raise PipeError(f"the step's report ($PIPE_REPORT) has a message that is no text: {r['message']!r}")
+    if not isinstance(r.get("findings", []), list):
+        raise PipeError("the step's report ($PIPE_REPORT) has findings that are no list")
     for f in r.get("findings", []):
-        if not (isinstance(f, dict) and f.get("message")):
+        if not (isinstance(f, dict) and f.get("message") and isinstance(f["message"], str)):
             raise PipeError(f"the step's report ($PIPE_REPORT) has a finding without a message: {f!r}")
+    if bad_tests(r.get("tests")):
+        raise PipeError(f"the step's report ($PIPE_REPORT): {bad_tests(r['tests'])}")
     return r
 
 
@@ -175,15 +205,18 @@ class Journal:
         self.path = path
         self.fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_APPEND, 0o644)
         size = os.fstat(self.fd).st_size
-        if size and os.pread(self.fd, 1, size - 1) != b"\n":
-            os.write(self.fd, b"\n")
+        self.torn = bool(size) and os.pread(self.fd, 1, size - 1) != b"\n"
 
     def write(self, ev, **fields):
         known = JOURNAL_EVENTS.get(ev)
         if known is None or set(fields) != set(known):
             raise ValueError(f"journal line {ev!r}: fields {sorted(fields)}, expected {known}")
         line = json.dumps({"schema": JOURNAL_SCHEMA, "t": now(ms=True), "ev": ev, **fields}, ensure_ascii=False) + "\n"
-        os.write(self.fd, line.encode())
+        data = (b"\n" if self.torn else b"") + line.encode(errors="backslashreplace")
+        self.torn = True  # until all of it is written: a full disk may take only the first part
+        while data:
+            data = data[os.write(self.fd, data):]
+        self.torn = False
         if ev in ("end", "accept", "done"):
             os.fsync(self.fd)
 

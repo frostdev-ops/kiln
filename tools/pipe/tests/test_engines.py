@@ -83,6 +83,54 @@ class Killed(SmallBuild):
         self.assertEqual([run], [n for n in os.listdir(self.runs) if n != ".lock"], "the folder without a plan is taken over")
         self.assertIn("GREEN  1 of 1", self.pipe("status", want=0).stdout)
 
+    def begun(self, *args, until, **env):
+        """An engine that runs, once the file `until` is there."""
+        p = subprocess.Popen([sys.executable, f"{PIPE}/pipe", "run", *args], cwd=self.repo, env=self.env(**env), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.addCleanup(lambda: (p.kill(), p.wait()))
+        end = time.monotonic() + 30
+        while not os.path.exists(until):
+            self.assertLess(time.monotonic(), end, "it never came so far")
+            time.sleep(0.02)
+        return p
+
+    def test_a_red_try_is_not_forgotten(self):
+        for how, code in ((signal.SIGKILL, -9), (signal.SIGINT, 5)):
+            with self.subTest(how):
+                at = f"{self.home}/{how.name}"
+                os.makedirs(at)
+                self.one(f"""n=$(ls {at} | wc -l); touch {at}/$n; echo "try $n"
+                             case $n in 0) exit 1;; 1) touch {at}/ready; sleep 300;; esac""", "")
+                p = self.begun("x", until=f"{at}/ready")
+                self.assertRegex(self.pipe("log", "x", want=0).stdout, "^try 1\npipe: it has not ended; this is what it printed so far")
+                p.send_signal(how)
+                self.assertEqual(code, p.wait(20))
+                out = self.pipe("run", "x", want=2).stdout
+                self.assertIn("red, then green with the same inputs. First: exit 1", out)
+                self.assertEqual(["FAIL", "PASS", "UNSURE"], [t["verdict"] for t in self.result("x")["tries"]] + [self.result("x")["verdict"]])
+
+    def test_the_last_run_by_its_number(self):
+        self.one("exit 1")
+        self.pipe("run", "x", want=1)
+        first = self.newest_run()
+        self.pipe("run", "x", want=1)
+        os.utime(f"{self.runs}/{first}/plan.json", (time.time() + 99, time.time() + 99))  # the clock was set back since
+        self.pipe("run", "x", want=1)
+        self.assertEqual([first, first[:-1] + "2", first[:-1] + "3"], sorted(n for n in os.listdir(self.runs) if n != ".lock"))
+
+    def test_what_a_killed_engine_left_is_cleared_by_the_next_run(self):
+        self.one(f"touch {self.home}/ready; sleep 300")
+        p = self.begun("x", until=f"{self.home}/ready")
+        left = f"{self.runs}/{self.newest_run()}"
+        self.assertTrue(os.path.exists(f"{left}/src/run/x.sh"))
+        p.kill()
+        p.wait()
+        for _ in range(20):  # its watchers may need a moment to end the step
+            self.pipe("run", "header", want=0)
+            if not os.path.exists(f"{left}/src"):
+                break
+        self.assertEqual([], [d for d in ("src", "work", "in", "whole") if os.path.exists(f"{left}/{d}")])
+        self.assertTrue(os.path.exists(f"{left}/journal.jsonl"))
+
     def test_stopped_by_a_person(self):
         self.one("sleep 300", "")
         p = subprocess.Popen([sys.executable, f"{PIPE}/pipe", "run", "x"], cwd=self.repo, env=self.env(), stdout=subprocess.PIPE, text=True)
@@ -126,10 +174,10 @@ class Beside(SmallBuild):
                 now += {"start": 1, "end": -1}.get(e["ev"], 0)
                 most = max(most, now)
             return most, {e["cores"] for e in events(self) if e["ev"] == "start"}
-        self.assertEqual((4, {1}), overlap("", "--cores", "4", "--ram-gb", "8"))
-        self.assertEqual((2, {1}), overlap("", "--cores", "4", "--ram-gb", "4"))
-        self.assertEqual((1, {2}), overlap("cores = 8", "--cores", "2", "--ram-gb", "8"))
-        self.assertEqual((2, {2, 3}), overlap("cores = 3", "--cores", "4", "--ram-gb", "8"))
+        self.assertEqual((4, {1}), overlap("", "--cores", "4", "--ram-gb", "1"))
+        self.assertEqual((2, {1}), overlap("", "--cores", "4", "--ram-gb", "0.5"))
+        self.assertEqual((1, {2}), overlap("cores = 8", "--cores", "2", "--ram-gb", "1"))
+        self.assertEqual((2, {2, 3}), overlap("cores = 3", "--cores", "4", "--ram-gb", "1"))
 
     def test_the_longest_way_first(self):
         self.write("run/nap.sh", "#!/bin/sh\nsleep 0.05\n")
@@ -138,6 +186,19 @@ class Beside(SmallBuild):
                    '[target.t]\nwhy = "t"\nsteps = ["short", "long", "tail"]\n')
         self.pipe("run", "t", "--cores", "1", want=0)
         self.assertEqual(["head", "tail", "long", "short"], [e["step"] for e in events(self) if e["ev"] == "start"])
+
+
+    def test_a_wide_step_gets_its_turn(self):
+        """head -> wide has the longest way, but while it waits for head, small steps fill the machine and end one at a time."""
+        self.write("run/nap.sh", '#!/bin/sh\nsleep "$1"\n')
+        naps = 24
+        self.steps("".join(f'[step.{n}]\nrun = "run/nap.sh {s}"\nwhy = "{n}"\nkind = "check"\nest_s = {est}\ncores = {c}\nram_gb = 0.1\n{more}\n' for n, s, est, c, more in (
+            ("head", 0.2, 1, 1, ""), ("wide", 0.1, 90, 4, 'deps = ["head"]'), *((f"n{i}", 0.4 + 0.05 * (i % 5), 5, 1, "") for i in range(naps)))) +
+            '[target.t]\nwhy = "t"\nsteps = ["wide", ' + ", ".join(f'"n{i}"' for i in range(naps)) + "]\n")
+        r = self.changed_pipe("execute.PATIENCE_S = 0.3", "run", "t", "--cores", "4", "--ram-gb", "8")
+        self.assertEqual(0, r.returncode, r.stdout)
+        order = [e["step"] for e in events(self) if e["ev"] == "start"]
+        self.assertLess(order.index("wide"), naps * 0.75, order)
 
 
 class Rules(unittest.TestCase):
@@ -154,6 +215,8 @@ class Rules(unittest.TestCase):
                             ([(F, d), (P, w), (P, d)], ("end", "UNSURE")), ([(F, d), (P, w), (F, d)], ("end", "BROKEN")),
                             ([(I, d)], ("again", d)), ([(I, d), (I, d)], ("again", d)), ([(I, d)] * 3, ("end", I)), ([(I, d), (P, d)], ("end", P)),
                             ([(F, d), (I, w)], ("again", w)), ([(F, d), (I, w), (F, w)], ("end", F)), ([("BROKEN", d)], ("end", "BROKEN")),
+                            ([(F, d), (I, w), (I, w), (I, w)], ("end", F)), ([(F, d), ("UNSURE", w)], ("end", F)),
+                            ([(F, d), (P, w), ("UNSURE", d)], ("end", "UNSURE")), ([(F, d), (P, w), (I, d), (I, d), (I, d)], ("end", "UNSURE")),
                             ([("UNSURE", d)], ("end", "UNSURE")), ([("STOPPED", d)], ("end", "STOPPED"))):
             with self.subTest(tries):
                 self.assertEqual(want, self.decide(*tries))
@@ -164,6 +227,7 @@ class Rules(unittest.TestCase):
         from execute import Ended, judge
         limits = type("L", (), {"ram_gb": 2, "limit_s": 5})
         for ended, report, want in ((Ended("exit", 0), {}, "PASS"), (Ended("exit", 3), {}, "FAIL"), (Ended("disk", 1), {}, "INFRA"),
+                                    (Ended("exit", 0), {"tests": {"run": 0, "skipped": 2}}, "UNSURE"), (Ended("exit", 0), {"tests": {"run": 1, "skipped": 2}}, "PASS"),
                                     (Ended("memory", None), {}, "INFRA"), (Ended("machinery", None, note="x"), {}, "INFRA"),
                                     (Ended("limit", None), {"verdict": "PASS"}, "FAIL"), (Ended("signal", None, signal=6), {}, "FAIL"),
                                     (Ended("exit", 1, undeclared=("a",)), {}, "BROKEN"), (Ended("stopped", None), {}, "STOPPED")):

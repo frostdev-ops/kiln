@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import socket
 import subprocess
@@ -17,19 +18,24 @@ from store import free_bytes
 
 GB = 1 << 30
 KEEP_RUNS, KEEP_DAYS = 20, 14
+WORK = ("work", "src", "whole", "in")   # what a run needs only while an engine is at work in it
 RESERVED = ("pc", "game-server", "windows", "mac")   # never guessed from a program on PATH
 
 
 class Machine:
+    """What pipe may use here. On a machine that others use too that is the share of the job it was started in: PIPE_CORES and PIPE_RAM_GB (a
+    pipe that is itself a step), else CMAKE_BUILD_PARALLEL_LEVEL and the limits of the control group."""
+
     def __init__(self, cores=None, ram_gb=None, has=()):
         env = os.environ
         self.name = env.get("PIPE_MACHINE") or socket.gethostname()
-        have, free = len(os.sched_getaffinity(0)), self.free_gb()
-        # a pipe that is itself a step of another one takes that step's share
-        self.cores = cores or int(env.get("PIPE_CORES") or have)
-        self.ram_gb = ram_gb or float(env.get("PIPE_RAM_GB") or max(1, int(free * 0.9)))
+        have = len(os.sched_getaffinity(0))
+        share = [int(env[k]) for k in ("PIPE_CORES", "CMAKE_BUILD_PARALLEL_LEVEL") if re.fullmatch("[1-9][0-9]*", env.get(k, ""))][:1]
+        self.cores = cores or max(1, min(have, _group_cores(), *share))
+        self.ram_gb = ram_gb or float(env.get("PIPE_RAM_GB") or max(1, int(self.free_gb() * 0.9)))
         self.cls = env.get("PIPE_CLASS") or f"{have}c{round(self._mem('MemTotal') / GB)}g"
         self.has = set(has)
+        self._offers = {}
 
     @staticmethod
     def _mem(field):
@@ -40,29 +46,69 @@ class Machine:
         return 0
 
     def free_gb(self):
-        free = self._mem("MemAvailable")
-        try:  # in a container with a limit of its own
-            with open("/sys/fs/cgroup/memory.max", encoding="ascii") as f, open("/sys/fs/cgroup/memory.current", encoding="ascii") as g:
-                free = min(free, int(f.read()) - int(g.read()))
-        except (OSError, ValueError):
-            pass
-        return free / GB
+        return min(self._mem("MemAvailable"), _group_free()) / GB
 
     def offers(self, tag):
-        return tag in self.has or (tag not in RESERVED and shutil.which(tag) is not None)
+        if tag not in self._offers:
+            self._offers[tag] = tag in self.has or (tag not in RESERVED and shutil.which(tag) is not None)
+        return self._offers[tag]
+
+
+def _groups():
+    """The folders of the control groups this process is in, innermost first (in a container the outermost is its root)."""
+    try:
+        with open("/proc/self/cgroup", encoding="utf-8") as f:
+            path = next((line[3:].strip() for line in f if line.startswith("0::")), "")
+    except OSError:
+        return []
+    out = []
+    while path.strip("/"):
+        out.append(f"/sys/fs/cgroup{path}")
+        path = path.rpartition("/")[0]
+    return [*out, "/sys/fs/cgroup"]
+
+
+def _group_text(folder, name):
+    try:
+        with open(f"{folder}/{name}", encoding="ascii") as f:
+            return f.read()
+    except (OSError, ValueError):
+        return ""
+
+
+def _group_free():
+    """Bytes until the tightest memory limit of these groups; what is only file cache counts as free."""
+    free = [float("inf")]
+    for g in _groups():
+        most, used = _group_text(g, "memory.max").strip(), _group_text(g, "memory.current").strip()
+        if most.isdigit() and used.isdigit():
+            cache = sum(int(line.split()[1]) for line in _group_text(g, "memory.stat").splitlines() if line.startswith(("inactive_file ", "active_file ")))
+            free.append(max(0, int(most) - int(used) + cache))
+    return min(free)
+
+
+def _group_cores():
+    cores = [1 << 20]
+    for g in _groups():
+        quota, _, period = _group_text(g, "cpu.max").strip().partition(" ")
+        if quota.isdigit() and period.isdigit():
+            cores.append(max(1, round(int(quota) / int(period))))
+    return min(cores)
 
 
 class Run:
-    """~/kiln-runs/<name>/: plan.json, journal.jsonl, accept.jsonl, steps/<step>/{result.json,log.txt}"""
+    """~/kiln-runs/<name>/: plan.json, journal.jsonl, accept.jsonl, steps/<step>/{result.json,log.txt,tries.json}"""
 
     def __init__(self, path):
         self.path = path
         self.name = os.path.basename(path)
         self.journal_path = f"{path}/journal.jsonl"
+        self.alive_path = f"{path}/alive"
         self.journal = None
         self.lock = None
         self.mark = hashlib.sha256(os.path.realpath(path).encode()).hexdigest()[:16]
         self._accepted = {}
+        self._again = None
         self.read_accepts()
 
     # ------------------------------------------------------------ what is in it
@@ -94,6 +140,37 @@ class Run:
         folder = self.folder(r["step"])
         os.makedirs(folder, exist_ok=True)
         write_atomic(f"{folder}/result.json", json.dumps(r, ensure_ascii=False, indent=1).encode() + b"\n")
+
+    def new_log(self, step):
+        """An empty steps/<step>/log.txt for the next try. The one before is a link to its copy in the store: it is not written over."""
+        path = f"{self.folder(step)}/log.txt"
+        os.makedirs(self.folder(step), exist_ok=True)
+        if os.path.lexists(path):
+            os.unlink(path)
+        with open(path, "xb"):
+            return path
+
+    # ---- a step's tries before its last one, while it has no result: an engine that goes on with this run must know of a red one
+
+    def keep_tries(self, step, key, tries):
+        os.makedirs(self.folder(step), exist_ok=True)
+        write_atomic(f"{self.folder(step)}/tries.json", _json({"schema": PLAN_SCHEMA, "key": key, "tries": tries}))
+
+    def red_tries(self, step, key):
+        """The answers (PASS, FAIL) kept for this key, if a red one is among them."""
+        try:
+            with open(f"{self.folder(step)}/tries.json", "rb") as f:
+                d = json.loads(f.read())
+        except (FileNotFoundError, ValueError):
+            return []
+        tries = [t for t in d["tries"] if t["verdict"] in ("PASS", "FAIL")] if d.get("schema") == PLAN_SCHEMA and d["key"] == key else []
+        return tries if any(t["verdict"] == "FAIL" for t in tries) else []
+
+    def forget_tries(self, step):
+        try:
+            os.unlink(f"{self.folder(step)}/tries.json")
+        except FileNotFoundError:
+            pass
 
     def read_accepts(self):
         try:
@@ -137,8 +214,11 @@ class Run:
         return a
 
     def again(self, step):
-        inputs = "".join(f" --input {k}={v}" for k, v in sorted(self.plan()["inputs"].items()))
-        return f"pipe run {step}{inputs}"
+        if self._again is None:
+            p = self.plan()
+            self._again = "".join(f" --input {shlex.quote(f'{k}={v}')}" for k, v in sorted(p["inputs"].items()))
+            self._again += "".join(f" --has {shlex.quote(x)}" for x in p.get("has", []))
+        return f"pipe run {step}{self._again}"
 
     def disk_low(self):
         s = os.statvfs(self.path)
@@ -158,6 +238,26 @@ class Run:
             return False
         self.lock = fd
         return True
+
+    def steps_ended(self, wait_s):
+        """Waits until nothing holds the file that a step's watcher holds as long as something of the step lives. False if that takes too long."""
+        fd, until = os.open(self.alive_path, os.O_RDWR | os.O_CREAT, 0o644), time.monotonic() + wait_s
+        try:
+            while True:
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    return True
+                except BlockingIOError:
+                    if time.monotonic() > until:
+                        return False
+                    time.sleep(0.02)
+        finally:
+            os.close(fd)
+
+    def clear_work(self):
+        import execute
+        for d in WORK:
+            execute.make_away(f"{self.path}/{d}")
 
     def alive(self):
         """Is an engine at work here?"""
@@ -213,7 +313,8 @@ class Runs:
         guard = os.open(f"{self.root}/.lock", os.O_RDWR | os.O_CREAT, 0o644)
         try:
             fcntl.flock(guard, fcntl.LOCK_EX)
-            last = next((r for r in self.all() if re.fullmatch(re.escape(base) + r"-\d+", r.name)), None)
+            same = [r for r in self.all() if re.fullmatch(re.escape(base) + r"-\d+", r.name)]
+            last = max(same, key=lambda r: int(r.name.rpartition("-")[2]), default=None)  # by number: a clock may have been set back
             if last:
                 if not last.take():
                     return last, "busy"
@@ -223,7 +324,7 @@ class Runs:
                     last.journal = formats.Journal(last.journal_path)
                     return last, "resumed"
                 os.close(last.lock)
-            n = 1 + max((int(r.name.rpartition("-")[2]) for r in self.all() if re.fullmatch(re.escape(base) + r"-\d+", r.name)), default=0)
+            n = 1 + (int(last.name.rpartition("-")[2]) if last else 0)
             run = Run(f"{self.root}/{base}-{n}")
             os.makedirs(f"{run.path}/steps", exist_ok=True)  # it is there without a plan if an engine was killed right here
             run.take()
@@ -234,11 +335,25 @@ class Runs:
             os.close(guard)
 
     def tidy(self):
-        """Old runs go: more than 14 days old and not among the newest 20. Their results stay in the store."""
+        """Old runs go: more than 14 days old and not among the newest 20. Their results stay in the store. And of every run that no engine
+        works on, the source and input copies that a killed engine left."""
         import execute
-        for r in self.all()[KEEP_RUNS:]:
-            if time.time() - os.stat(f"{r.path}/plan.json").st_mtime > KEEP_DAYS * 86400 and not r.alive():
-                execute.make_away(r.path)
+        for i, r in enumerate(self.all()):
+            try:
+                old = i >= KEEP_RUNS and time.time() - os.stat(f"{r.path}/plan.json").st_mtime > KEEP_DAYS * 86400
+                if not old and not any(os.path.lexists(f"{r.path}/{d}") for d in WORK) or not r.take():
+                    continue
+                try:
+                    if not r.steps_ended(wait_s=0):
+                        continue
+                    if old:
+                        execute.make_away(r.path)
+                    else:
+                        r.clear_work()
+                finally:
+                    os.close(r.lock)
+            except (OSError, PipeError):
+                continue  # somebody else's tidying, or something to look at another day
 
 
 def _json(v):

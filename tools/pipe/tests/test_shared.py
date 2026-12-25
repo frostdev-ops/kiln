@@ -86,7 +86,8 @@ class SharedStore(SeveralMachines):
         with open(f"{self.repo}/pipeline/steps.toml", encoding="utf-8") as f:
             text = f.read()
         if "cache" not in text:
-            self.write("pipeline/steps.toml", text.replace('out = ["bin/*"]', 'out = ["bin/*"]\ncache = ["cc"]'))
+            text = text.replace('out = ["bin/*"]', 'out = ["bin/*"]\ncache = ["cc"]')
+            self.write("pipeline/steps.toml", text)
         self.commit()
 
     def log(self, machine, step="prog"):
@@ -156,11 +157,11 @@ out = ["after"]
         self.door.cut("")
         self.door.connect("", self.box("two"))
         self.until(lambda: os.path.exists(f"{self.box('two')}/door"), "the door")
-        p = self.start("two", "plan", "all", "--post", self.box("two"), "--machines", "2", "--json", "--cores", "2", "--ram-gb", "2")
+        p = self.start("two", "plan", "all", "--post", self.box("two"), "--machines", "2", "--json", "--cores", "2", "--ram-gb", "0.4")
         self.ended(p, "two")
         plan = json.loads(self.said("two"))
         self.assertEqual({"header": "take", "prog": "take", "says": "run", "unit": "run"}, {s["step"]: s["action"] for s in plan["steps"]})
-        self.assertEqual({"1": 43.0, "2": 33.0}, plan["seconds"], "the two checks of 2 GB fit side by side only on two machines")
+        self.assertEqual({"1": 43.0, "2": 33.0}, plan["seconds"], "the two checks of 0.25 GB fit side by side only on two machines")
         self.assertFalse(os.path.exists(f"{self.home}/two/store"), "plan builds and changes nothing")
 
 

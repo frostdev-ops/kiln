@@ -202,6 +202,9 @@ class SeveralMachines(SmallBuild):
     def setUp(self):
         super().setUp()
         shutil.copytree(PIPE, f"{self.repo}/tools/pipe", ignore=shutil.ignore_patterns("__pycache__", "tests"))
+        for base, _, files in os.walk(f"{self.repo}/tools/pipe"):   # inside a step the original is read only
+            for path in (base, *(f"{base}/{f}" for f in files)):
+                os.chmod(path, os.stat(path).st_mode | 0o200)
         if self.sealed:
             with open(f"{self.repo}/tools/pipe/keys.py", "a", encoding="utf-8") as f:
                 f.write(f"\n\ndef image_of(step, machine):\n    return {IMAGE!r}\n")

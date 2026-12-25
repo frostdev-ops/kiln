@@ -29,6 +29,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 OVERSELL = 1.25          # so many times the cores are promised at most
 MORE_MEMORY = 1.5        # after a memory limit
 INFRA_TRIES = 3
+PATIENCE_S = 10          # so long smaller steps may pass one that does not fit; then what runs has to end for it
+GROWS_S = 30             # so long after its start a step's memory may not show yet in what the machine has free
+RED_BEFORE = "red before with the same inputs"
+NO_TEST = "ran no test"
 
 
 # ---------------------------------------------------------------- one step
@@ -54,6 +58,7 @@ class Limits:
     report: str             # path for $PIPE_REPORT; the file does not exist yet
     stop: threading.Event   # set: end the step at once
     net: bool = False
+    alive: str = ""         # a file to hold locked (flock, shared) while anything of the step may live: who takes over the run waits for it
 
 
 @dataclasses.dataclass
@@ -87,11 +92,11 @@ def run_step(step, view, out, limits):
     ram_mb = max(16, int(limits.ram_gb * 1024))
     # The watcher ends a step that is over its limit. The kernel's own limit lies a little higher, for what grows faster than
     # it looks: a kill by the kernel shows up in counters of the whole machine, which other people's jobs may read.
-    prefix, scope = scope_command(ram_mb + max(ram_mb // 4, 256))
     env.setdefault("PIPE_MARK", os.urandom(8).hex())
+    prefix, scope = scope_command(ram_mb + max(ram_mb // 4, 256), env["PIPE_MARK"])
     argv = [f"{view.src}/{step.run[0]}", *step.run[1:]]
     task = {"argv": argv, "cwd": view.src, "env": env, "log": limits.log, "limit_s": limits.limit_s, "ram_mb": ram_mb,
-            "scope": scope, "disks": [out, limits.tmp]}
+            "scope": scope, "disks": [out, limits.tmp], "alive": limits.alive}
     p = subprocess.Popen([*prefix, sys.executable, "-I", "-S", f"{HERE}/supervise.py"], stdin=subprocess.PIPE,
                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True, env=_scope_env())
     said, errors, late, began = b"", b"", None, time.monotonic()
@@ -126,40 +131,56 @@ def run_step(step, view, out, limits):
         p.wait()
         p.stdout.close()
         p.stderr.close()
+    text = errors.decode(errors="replace").strip().splitlines()
     try:
-        return Ended(**json.loads(said))
+        ended = Ended(**json.loads(said.split(b"\n")[0]))
+        if ended.why == "machinery" and text:
+            ended.note += f": {text[-1]}"
+        return ended
     except ValueError:
-        # the watcher died (somebody killed it, or the memory limit took it): end what it can no longer end
+        # nothing of supervise.py is left (somebody killed both its processes, or it never came up): end what it can no longer end
         if scope:
-            subprocess.run(["systemctl", *(["--user"] if scope_kind() == "user" else []), "kill", "--signal=KILL", scope], env=_scope_env(),
-                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
-        left = sweep(env["PIPE_MARK"])
+            end_scopes(scope)
+        sweep(env["PIPE_MARK"])
         why = "stopped" if limits.stop.is_set() else "machinery"
-        text = errors.decode(errors="replace").strip().splitlines()
-        return Ended(why, None, wall_s=round(time.monotonic() - began, 3), left=left,
+        return Ended(why, None, wall_s=round(time.monotonic() - began, 3),
                      note=f"the step's watcher ended without an answer (exit {p.returncode})" + (f": {text[-1]}" if text else ""))
 
 
 _scopes = None
+_asking = threading.Lock()
 
 
 def scope_kind():
     """"user" or "system" where systemd can give a step its own scope with a memory limit, else "" (a container, for example)."""
     global _scopes
-    if _scopes is None:
-        _scopes = os.environ.get("PIPE_SCOPES", "auto")  # "none" switches them off
-        if _scopes == "auto":
-            _scopes = ""
-            if shutil.which("systemd-run") and os.path.exists("/sys/fs/cgroup/cgroup.controllers"):
-                kind = "system" if os.geteuid() == 0 else "user"
-                r = subprocess.run([*_scope_words(kind), "-p", "MemoryMax=64M", "true"], env=_scope_env(), stdin=subprocess.DEVNULL,
-                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
-                _scopes = kind if r.returncode == 0 else ""
-        elif _scopes == "none":
-            _scopes = ""
-        elif _scopes not in ("user", "system"):
-            raise PipeError(f"PIPE_SCOPES is {_scopes!r}, must be auto, none, user or system")
-    return _scopes
+    with _asking:  # the first steps start side by side, and all of them need the answer
+        if _scopes is None:
+            said = os.environ.get("PIPE_SCOPES") or "auto"  # "none" switches them off
+            if said not in ("auto", "none", "user", "system"):
+                raise PipeError(f"PIPE_SCOPES is {said!r}, must be auto, none, user or system")
+            if said == "auto":
+                said = "none"
+                if shutil.which("systemd-run") and os.path.exists("/sys/fs/cgroup/cgroup.controllers"):
+                    kind = "system" if os.geteuid() == 0 else "user"
+                    if _systemd([*_scope_words(kind), "-p", "MemoryMax=64M", "true"]):
+                        said = kind
+            _scopes = "" if said == "none" else said
+        return _scopes
+
+
+def _systemd(argv):
+    try:
+        return subprocess.run(argv, env=_scope_env(), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                              timeout=30).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):  # OSError: there is no such program here
+        return False
+
+
+def end_scopes(name):
+    """Ends everything in the scopes of this name; it may hold a *."""
+    if scope_kind():
+        _systemd(["systemctl", *(["--user"] if scope_kind() == "user" else []), "kill", "--signal=KILL", name])
 
 
 def _scope_env():
@@ -186,18 +207,23 @@ def _scope_words(kind):
     return words
 
 
-def scope_command(ram_mb):
+def scope_name(mark):
+    return f"{os.environ.get('PIPE_SCOPE_NAME', 'pipe-step-')}{mark}"
+
+
+def scope_command(ram_mb, mark):
     kind = scope_kind()
     if not kind:
         return [], ""
-    name = f"{os.environ.get('PIPE_SCOPE_NAME', 'pipe-step-')}{os.getpid()}-{os.urandom(4).hex()}.scope"
+    name = f"{scope_name(mark)}-{os.urandom(3).hex()}.scope"
     return [*_scope_words(kind), f"--unit={name}", "-p", f"MemoryMax={ram_mb}M", "-p", "MemorySwapMax=0", "--"], name
 
 
 def sweep(mark):
-    """Ends every process whose PIPE_MARK begins so. For the case that a step's watcher was killed, or engine and watcher at once."""
+    """Ends every process whose PIPE_MARK begins so, and returns how many it could not end. For the case that engine and watcher were
+    killed at once. Only what a step of this very run started has such a mark; what cleared its environment is only found by its scope."""
     import supervise
-    count, needle = 0, f"PIPE_MARK={mark}".encode()
+    found, needle = [], f"PIPE_MARK={mark}".encode()
     for _ in range(200):
         found = []
         for pid, (_, started) in supervise.processes().items():
@@ -209,11 +235,10 @@ def sweep(mark):
                 continue
         if not found:
             break
-        count = max(count, len(found))
         for pid, started in found:
             supervise.end(pid, started)
         time.sleep(0.02)
-    return count
+    return len(found)
 
 
 # ---------------------------------------------------------------- what an end means
@@ -239,24 +264,32 @@ def judge(ended, report, limits, bad_report="", bad_outputs=""):
     if bad_report or bad_outputs:
         return "BROKEN", bad_report or bad_outputs
     if ended.exit == 0:
+        tests = report.get("tests")
+        if said in (None, "PASS") and tests and not tests["run"]:
+            why = ", ".join(f"{n} {k}" for k, n in (tests.get("why") or {}).items()) if isinstance(tests.get("why"), dict) else ""
+            text = f"{NO_TEST} ({message or str(tests.get('skipped', 0)) + ' skipped' + (': ' + why if why else '')})"
+            return ("PASS", text) if said else ("UNSURE", f"{text}, so it proves nothing")  # with a PASS the step says itself that this is in order
         return (said if said else "PASS"), message
     if said in ("UNSURE", "INFRA", "BROKEN"):
         return said, message or f"exit {ended.exit}"
-    return "FAIL", message or f"exit {ended.exit}"
+    crashed = ended.exit - 128 if 128 < (ended.exit or 0) < 160 else 0  # how a shell passes on that a program of it crashed
+    return "FAIL", message or f"exit {ended.exit}" + (f", a program in it ended by signal {crashed} ({signal.strsignal(crashed) or 'unknown'})" if crashed else "")
 
 
 def decide(kind, tries):
-    """What follows from the tries so far, each {verdict, view, message}. Returns ("end", verdict, message) or
+    """What follows from the tries so far, each {verdict, view, message, seen?}. Returns ("end", verdict, message) or
     ("again", view, message). One retry rule, README.md: INFRA again at most twice; a red step once more, alone and with the
     whole repository in view, so that a red test, a flaky one and a forgotten input can be told apart."""
     last = tries[-1]
     v, message = last["verdict"], last["message"]
-    if v in ("BROKEN", "STOPPED", "UNSURE"):
+    if v in ("BROKEN", "STOPPED"):
         return "end", v, message
+    if v == "UNSURE":
+        return "end", *settle(tries, v, message)
     if v == "INFRA":
         if sum(t["verdict"] == "INFRA" for t in tries) < INFRA_TRIES and kind != "effect":
             return "again", last["view"], message
-        return "end", v, message
+        return "end", *settle(tries, v, message)
     answers = [t for t in tries if t["verdict"] in ("PASS", "FAIL")]
     red = [t for t in answers if t["verdict"] == "FAIL"]
     if v == "PASS":
@@ -270,8 +303,27 @@ def decide(kind, tries):
     if len(answers) == 1:
         return "again", "whole", message
     if any(t["verdict"] == "PASS" for t in answers):
-        return "end", "BROKEN", "an input is missing in src: green with the whole repository in view, red with its declared files"
+        text = "an input is missing in src: green with the whole repository in view, red with its declared files"
+        seen = next((t.get("seen") for t in answers if t["verdict"] == "PASS"), None)
+        if seen:
+            text += f". It reads: {', '.join(seen[:6])}" + (f" and {len(seen) - 6} more" if seen[6:] else "")
+        elif seen is None:
+            text += ". Its name is not known here: this disk does not note reads"
+        else:
+            text = "red with its declared files, green with the whole repository in view, red again. It read no file that src does not name: " \
+                   "either it only looks whether one is there, or it changes its answer by itself"
+        return "end", "BROKEN", text
     return "end", "FAIL", message
+
+
+def settle(tries, verdict, message):
+    """(verdict, message) of a step that gets no further try: one that was red never ends as anything milder."""
+    red = next((t["message"] for t in tries if t["verdict"] == "FAIL"), None)
+    if red is None or verdict == "FAIL":
+        return verdict, message
+    if any(t["verdict"] == "PASS" for t in tries):
+        return "UNSURE", f"red, then green, and no further answer ({message}). First: {red}"
+    return "FAIL", f"{red} (its second try gave no answer: {message})"
 
 
 # ---------------------------------------------------------------- the engine
@@ -288,13 +340,17 @@ class Task:
         self.result = None
         self.lock = None
         self.way = 0.0           # seconds from its start to the end of everything that waits for it
-        self.grant = (0, 0.0)
+        self.ready = False       # what it needs is there: it only waits for room
+        self.since = 0.0         # when its try began
+        self.held = 0.0          # since when there is no room for it
+        self.grant = (0, 0.0)    # cores and GB while it runs
         self.looked = 0.0
         # only with a door (far.py)
         self.away = None         # where it is while it runs, if not here
         self.sought = False      # the shared store was asked for it
         self.waits = None        # since when it waits for the machine that runs effects
-        self.held = False        # another machine will take it, only not yet
+        self.promised = False    # another machine will take it, only not yet
+        self.unasked = False     # a cold run leaves it out on purpose
         self.lost = 0            # how often it went away and nothing came back
         self.note = ""           # why it cannot run elsewhere
 
@@ -315,8 +371,11 @@ class Engine:
         self.tasks = {}
         self.halt = None         # (verdict, text): why no new step is started
         self.alone = None        # the step that runs with nothing beside it
-        self.whole = threading.Lock()
-        self.copies = threading.Lock()
+        self.files = {}          # step -> its files of the repository, a submodule as all of its files
+        self.looks = {}          # file of the run's source folder -> how it looks as long as nobody writes into it
+        self.whole = None        # the same for the folder with the whole repository, once a red step needed it
+        self.laying = threading.Lock()
+        self.copies = {}         # copy of an input folder's file -> [lock, how it looks]
         self.began = time.monotonic()
 
     def halt_now(self):
@@ -327,6 +386,11 @@ class Engine:
     def image(self, step):
         return keys.image_of(step, self.machine.name)
 
+    def cache_image(self, step):
+        """What a cache's content was made with: the build image, or this machine as it is now."""
+        image = self.image(step)
+        return keys.this_machine(self.machine.name) if image.startswith("unsealed") else image
+
     def reuses(self, t):
         """May its result come from a store?"""
         return t.step.reused and not self.fresh and t.step.name not in self.anew
@@ -335,15 +399,17 @@ class Engine:
 
     def go(self, steps, afterwards=None):
         """Runs these steps (dependencies first). Returns the run's verdict. afterwards() may name steps that are wrong all the same."""
+        if not steps:
+            raise PipeError("there is no step to run, and nothing is not green")
         self.tasks = {s.name: Task(s) for s in steps}
         for t in reversed(list(self.tasks.values())):
             t.way += self.estimate(t.step.name) or t.step.est_s
             for d in t.step.deps:
                 self.tasks[d].way = max(self.tasks[d].way, t.way)
-        sweep(self.run.mark)  # if this run's engine was killed, its steps are being ended just now
-        for d in ("work", "src", "whole"):
+        self._take_over()
+        for d in ("work", "src", "whole", "in"):
             make_away(f"{self.run.path}/{d}")
-        self.tree.export(f"{self.run.path}/src", sorted({p for s in steps for p in s.src}))
+        self.lay_sources(steps)
         for name, r in (self.given or {}).items():
             if name in self.tasks:
                 self.tasks[name].state, self.tasks[name].result, self.tasks[name].key = "done", r, r["key"]
@@ -362,6 +428,21 @@ class Engine:
             except queue.Empty:
                 self._accepted()
         return self._close(afterwards)
+
+    def lay_sources(self, steps):
+        """The run's source folder: every file that one of these steps names."""
+        self.files = {s.name: self.tree.expand(s.src) for s in steps}
+        src = f"{self.run.path}/src"
+        self.looks = {p: _look(f"{src}/{p}") for p in self.tree.export(src, sorted({p for s in steps for p in s.src}))}
+
+    def _take_over(self):
+        """If this run's last engine was killed, its steps are being ended just now. Waits for that, and ends what is left where the
+        watchers were killed too."""
+        end_scopes(f"{scope_name(self.run.mark)}-*")
+        left = sweep(self.run.mark)
+        if left or not self.run.steps_ended(wait_s=60):
+            raise infra(f"steps of the engine that ran {self.run.name} before are still alive and cannot be ended: look for processes with "
+                        f"PIPE_MARK={self.run.mark}-… in their environment, end them, then start the same command again")
 
     def _resume(self):
         """What ended in this run before the engine was killed or stopped stays ended."""
@@ -392,94 +473,108 @@ class Engine:
             t.material = keys.material(t.step, self.tree, self.folders, {d.step.name: d.result["digest"] for d in deps},
                                        image=self.image(t.step))
             t.key = self.store.put_bytes(t.material)
+            t.tries = self.run.red_tries(t.step.name, t.key)
+            if t.tries:  # it was red before the engine was stopped or killed: that still counts
+                _, view, _ = decide(t.step.kind, t.tries)
+                t.state, t.next = "again", (view, 1.0)
         return True
 
     def _start_ready(self):
-        """Longest remaining way first. What does not fit now lets smaller ones pass."""
+        """Longest remaining way first. What does not fit now lets smaller ones pass, but not for ever."""
         while not self.stop.is_set() and not self.halt:
-            ready = []
-            for t in self.tasks.values():
-                if t.state != "waiting" or (t.lock is None and time.monotonic() - t.looked < 0.4 and t.looked):
-                    continue
-                bad = [d for d in t.step.deps if self.tasks[d].state == "skipped" or
-                       (self.tasks[d].state == "done" and not self._passed(self.tasks[d]))]
-                if bad:
-                    if any(self.tasks[d].state == "done" and self.tasks[d].result["verdict"] == "UNSURE" for d in bad):
-                        continue  # a person may still accept it
-                    t.state = "skipped"
-                    self.run.journal.write("skip", step=t.step.name, because=bad)
-                elif self._make_key(t):
-                    ready.append(t)
-            ready.sort(key=lambda t: -t.way)
+            changed = any([self._look_at(t) for t in self.tasks.values() if t.state == "waiting" and not t.ready])
+            if self.alone or self.halt:
+                return
             again = [t for t in self.tasks.values() if t.state == "again"]
             alone = [t for t in again if not t.step.gate]
-            ready = [t for t in again if t.step.gate] + ready
-            if self.alone:
-                return
-            if not any([self._start(t) for t in ready]):
-                if alone and not self._here():
-                    self._start(alone[0], alone=True)
+            waiting = [t for t in self.tasks.values() if t.state == "waiting" and t.ready]
+            running = [t for t in self.tasks.values() if t.state == "running" and t.away is None]
+            full = False
+            for t in [t for t in again if t.step.gate] + sorted(waiting, key=lambda t: -t.way):
+                if self.halt:
+                    return
+                if (self.far and self.far.give(t)) if full else self._start(t, running):
+                    changed = True
+                elif t.held and time.monotonic() - t.held > PATIENCE_S:
+                    full = True  # nothing smaller goes past it any more, only to other machines
+            if not changed:
+                if alone and not running and not self.halt:
+                    self._start(alone[0], running, alone=True)
                 return
 
-    def _here(self):
-        """The steps that run on this machine."""
-        return [x for x in self.tasks.values() if x.state == "running" and x.away is None]
+    def _look_at(self, t):
+        """A step that waits: must it be left out, does it need no run? True if that ended it; else it may be ready."""
+        s = t.step
+        bad = [d for d in s.deps if self.tasks[d].state == "skipped" or (self.tasks[d].state == "done" and not self._passed(self.tasks[d]))]
+        if bad:
+            if any(self.tasks[d].state == "done" and self.tasks[d].result["verdict"] == "UNSURE" for d in bad):
+                return False  # a person may still accept it
+            t.state, t.unasked = "skipped", all(self.tasks[d].unasked for d in bad)
+            self.run.journal.write("skip", step=s.name, because=bad)
+            return True
+        if self.given is not None and s.kind == "effect":
+            t.state, t.unasked = "skipped", True
+            self.run.journal.write("skip", step=s.name, because=["a cold run has no effects"])
+            return True
+        if not self._make_key(t):
+            return False
+        lacks = [n for n in s.needs if not self.machine.offers(n)]
+        if s.problem:
+            self._finish(t, "BROKEN", s.problem)
+        elif t.state != "again" and self.reuses(t) and (self._take(t) or (self.far and self.far.seek(t))):
+            pass
+        elif lacks:
+            return self._elsewhere(t, f"this machine does not offer {', '.join(lacks)}: start it on one that does, or add --has", lacks)
+        elif t.state != "again":
+            t.ready = True
+        return not t.ready
+
+    def _elsewhere(self, t, text, lacks=()):
+        """A step that this machine cannot run. True if something about it changed, False if it waits for a machine that can."""
+        other = self.far.elsewhere(t, lacks) if self.far else None
+        t.promised = other is False
+        if other is None:
+            self._finish(t, *settle(t.tries, "INFRA", text + t.note), t.tries[-1] if t.tries else None)
+        return other is not False
 
     def mine(self, t):
         """Takes the lock on a result that others may make too. False while another engine of this machine makes it: look again
-        soon. When it was made in the meantime, it is taken."""
+        soon. When it was made in the meantime, it is taken, and the step is done."""
         if not self.reuses(t) or t.lock is not None:
             return True
-        t.lock = self.store.try_lock(t.step.name, t.key)
-        t.looked = time.monotonic()
-        if t.lock is None:
+        if t.looked and time.monotonic() - t.looked < 0.4:
             return False
-        self._take(t)
+        t.looked = time.monotonic()
+        t.lock = self.store.try_lock(t.step.name, t.key)
+        if t.lock is None:
+            t.held = 0.0
+            return False
+        if not t.tries:
+            self._take(t)
         return True
 
-    def _start(self, t, alone=False):
-        """Starts a step if it fits. True if something about it changed."""
+    def _start(self, t, running, alone=False):
+        """Starts a step if there is room for it beside the running ones, here or on another machine. True if something about it changed."""
         s = t.step
-        if t.state == "waiting" and not t.tries:
-            if self.given is not None and s.kind == "effect":
-                t.state = "skipped"
-                self.run.journal.write("skip", step=s.name, because=["a cold run has no effects"])
-                return True
-            if s.problem:
-                self._finish(t, "BROKEN", s.problem)
-                return True
-            if self.reuses(t) and (self._take(t) or (self.far and self.far.seek(t))):
-                return True
-        lacks = [n for n in s.needs if not self.machine.offers(n)]
-        if lacks:
-            other = self.far.elsewhere(t, lacks) if self.far else None
-            text = f"this machine does not offer {', '.join(lacks)}"
-            t.held = other is False
-            if other is None and t.tries:  # it ran elsewhere
-                last = t.tries.pop()
-                self._finish(t, last["verdict"], f"{last['message']} (not run a second time: {text})", last)
-            elif other is None:
-                self._finish(t, "INFRA", f"{text}: start it on one that does, or add --has{t.note}")
-            return other is not False
-        running = self._here()
         view, more = t.next
-        want = min(s.cores, self.cores)
+        want, ram = min(s.cores, self.cores), s.ram_gb * more
+        lacks = [n for n in s.needs if not self.machine.offers(n)]
+        if lacks:  # it ran elsewhere before
+            return self._elsewhere(t, f"this machine does not offer {', '.join(lacks)}", lacks)
+        if ram > self.ram_gb and not running:
+            return self._elsewhere(t, f"needs {ram:g} GB of memory, this machine has {self.ram_gb:g} for the engine: start it on a bigger one")
+        if view == "whole" and any(x.next[0] == "whole" for x in running):
+            return False  # what a step reads there is told by the files' read times: one at a time
         cores = min(want, int(self.cores * OVERSELL) - sum(x.grant[0] for x in running))
-        ram = s.ram_gb * more
-        if cores < (want + 1) // 2:
-            return bool(self.far) and self.far.give(t)
-        room = self.ram_gb - sum(x.grant[1] for x in running)
-        if ram > room or (running and ram > self.machine.free_gb()):
-            if running:
-                return bool(self.far) and self.far.give(t)
-            other = self.far.elsewhere(t) if self.far else None
-            t.held = other is False
-            if other is None:
-                self._finish(t, "INFRA", f"needs {ram:g} GB of memory, this machine has {self.ram_gb:g} for the engine: start it on a bigger one")
-            return other is not False
+        young = sum(x.grant[1] for x in running if time.monotonic() - x.since < GROWS_S)
+        if cores < (want + 1) // 2 or ram > self.ram_gb - sum(x.grant[1] for x in running) or (running and ram + young > self.machine.free_gb()):
+            if self.far and self.far.give(t):
+                return True
+            t.held = t.held or time.monotonic()
+            return False
         low = self.run.disk_low()
         if low and not running:
-            self.store.trim()
+            self._trim()
             low = self.run.disk_low()
             if low:
                 self._halt("INFRA", low)
@@ -490,7 +585,8 @@ class Engine:
             return False
         if t.state == "done":
             return True
-        t.state, t.away, t.grant = "running", None, (cores, ram)
+        t.state, t.away, t.grant, t.since, t.held = "running", None, (cores, ram), time.monotonic(), 0.0
+        running.append(t)
         self.alone = t if alone else None
         self.started(t, view, cores, ram)
         threading.Thread(target=self._work, args=(t, view, cores, ram), daemon=True, name=s.name).start()
@@ -500,7 +596,7 @@ class Engine:
         self.run.journal.write("start", step=t.step.name, key=t.key, **{"try": len(t.tries) + 1}, cores=cores, ram_gb=round(ram, 3), view=view)
 
     def _waits_for_others(self):
-        return any(t.state == "waiting" and t.key and (t.step.reused or t.held) and not self.halt for t in self.tasks.values())
+        return not self.halt and any(t.promised or (t.looked and t.lock is None) for t in self.tasks.values() if t.state in ("waiting", "again"))
 
     def _take(self, t):
         r = self.store.result(t.step.name, t.key)
@@ -553,26 +649,21 @@ class Engine:
         for d in ("view/dep", "view/in", "out", "tmp", "home"):
             os.makedirs(f"{work}/{d}")
         try:
-            v, watched = self._lay_view(t, view, f"{work}/view")
-            limits = Limits(cores=cores, ram_gb=ram, limit_s=s.limit_s, env=self._env(s, cores, ram), log=f"{work}/log.txt",
-                            caches={c: self.store.cache(c, self.image(s)) for c in s.cache}, tmp=f"{work}/tmp",
-                            home=f"{work}/home", report=f"{work}/report.json", stop=self.cut, net=s.net)
-            with open(limits.log, "wb"):
-                pass
+            v, must = self._lay_view(t, view, f"{work}/view")
+            limits = Limits(cores=cores, ram_gb=ram, limit_s=s.limit_s, env=self._env(s, cores, ram), log=self.run.new_log(s.name),
+                            caches={c: self.store.cache(c, self.cache_image(s)) for c in s.cache}, tmp=f"{work}/tmp",
+                            home=f"{work}/home", report=f"{work}/report.json", stop=self.cut, net=s.net, alive=self.run.alive_path)
             for c, folder in limits.caches.items() if self.packs else ():
-                self.packs.fill(c, self.image(s), folder)
+                self.packs.fill(c, self.cache_image(s), folder)
             began = formats.now()
             e = run_step(s, v, f"{work}/out", limits)
             if s.verify and e.why == "exit" and e.exit == 0:
                 e2 = run_step(dataclasses.replace(s, run=s.verify), v, f"{work}/out", dataclasses.replace(limits, tmp=_fresh(limits.tmp)))
-                e2.wall_s, e2.cpu_s = e.wall_s + e2.wall_s, e.cpu_s + e2.cpu_s
-                e2.note = "verify: the outside world is not what the step says it made"
+                e2.wall_s, e2.cpu_s, e2.left = e.wall_s + e2.wall_s, e.cpu_s + e2.cpu_s, e.left + e2.left
+                if e2.why == "exit":
+                    e2.note = "verify: the outside world is not what the step says it made"
                 e = e2
-            spoiled = [p for p, was in watched.items() if _look(p) != was]
-            if spoiled:
-                self._halt("BROKEN", f"{s.name} wrote into files that other steps read")
-                raise PipeError(f"it wrote into its inputs ({os.path.relpath(spoiled[0], work)}): inputs are read only. The run ends here, since "
-                                f"other steps may have read them; mend the step and start again")
+            spoiled = next((p for p, look in must.items() if _look(p) != look), "")
             bad_report, bad_outputs, outputs, report = "", "", [], {}
             try:
                 report = formats.read_report(limits.report)
@@ -587,11 +678,16 @@ class Engine:
                     f.write(f"\npipe: {e.left} processes were still there when the step had ended, and were ended\n".encode())
             verdict, message = judge(e, report, limits, bad_report, bad_outputs)
             for c, folder in limits.caches.items() if self.packs and verdict == "PASS" else ():
-                self.packs.keep(c, self.image(s), folder)
+                self.packs.keep(c, self.cache_image(s), folder)
             if e.note.startswith("verify") and verdict == "FAIL":
                 message = f"{e.note} ({message})"
+            if spoiled:
+                self._halt("BROKEN", f"an input of {s.name} was written to")
+                name = spoiled.removeprefix(f"{work}/").removeprefix(f"{self.run.path}/")
+                verdict, message = "BROKEN", (f"it, or a step that ran beside it, wrote into an input ({name}): inputs are read only. The run ends "
+                                              f"here, since other steps may have read that file; mend the step and start again")
             log, _ = self.store.put_file(limits.log)
-            seen = self._seen(s) if view == "whole" and verdict == "PASS" else ()
+            seen = self._seen(s, v) if view == "whole" and verdict == "PASS" else None
             return {"verdict": verdict, "exit": e.exit, "began": began, "wall_s": e.wall_s, "cpu_s": e.cpu_s, "peak_mb": e.peak_mb,
                     "ram_gb": round(ram, 2), "view": view, "message": message, "log": f"sha256:{log}", "outputs": outputs,
                     "report": report, "why": e.why, "seen": seen}
@@ -608,86 +704,84 @@ class Engine:
         return env
 
     def _lay_view(self, t, view, to):
-        """The step's read-only folders. Returns the View and {file: how it looked} to see afterwards if the step wrote into one."""
-        s, watched = t.step, {}
+        """The step's read-only folders. Returns the View and {file: how it must still look afterwards}. The files are links that steps
+        share, so what one of them writes in place is seen here by every step that read it, also by one that started later."""
+        s, must = t.step, {}
         src = f"{to}/src"
         if view == "whole":
             src = self._whole()
+            must.update({f"{src}/{p}": look for p, look in self.whole.items()})
         else:
-            for p in s.src:
-                if self.tree.files[p][0] != "160000":
-                    link(f"{self.run.path}/src/{p}", f"{src}/{p}")
+            link_all((f"{self.run.path}/src/{p}", f"{src}/{p}") for p in self.files[s.name])
+            must.update({f"{src}/{p}": self.looks[p] for p in self.files[s.name]})
         for name, paths in s.inputs:
             folder = self.folders[name]
-            changed = folder.changed(paths)
-            if changed:
-                raise infra(f"{folder.path}/{changed[0]} is not what it was when the run began: let nothing write into the folder, then "
-                            f"start the same command again")
             for p in (folder.files if view == "whole" else paths):
-                self._link_input(folder, p, f"{to}/in/{name}/{p}")
-            if view != "whole":
-                watched.update({f"{to}/in/{name}/{p}": None for p in paths})
+                must[f"{to}/in/{name}/{p}"] = self._lay_input(folder, p, f"{to}/in/{name}/{p}")
+                if view == "whole":
+                    _unread(f"{to}/in/{name}/{p}")
         for d in s.deps:
             os.makedirs(f"{to}/dep/{d}", exist_ok=True)
             if not self.store.lay_out(self.tasks[d].result, f"{to}/dep/{d}"):
                 raise infra(f"an output of {d} is gone from the store or damaged: start the same command again and it is made anew")
-            watched.update({f"{to}/dep/{d}/{o['path']}": None for o in self.tasks[d].result["outputs"]})
-        if view != "whole":
-            watched.update({f"{src}/{p}": None for p in s.src if self.tree.files[p][0] != "160000"})
+            must.update({p: _look(p) for p in (f"{to}/dep/{d}/{o['path']}" for o in self.tasks[d].result["outputs"])})
         read_only(to)
-        return View(src, f"{to}/dep", f"{to}/in"), {p: _look(p) for p in watched}
+        return View(src, f"{to}/dep", f"{to}/in"), must
 
-    def _link_input(self, folder, path, to):
-        """A link to the given folder's file. Where the disk or the owner does not allow that, one copy per run, linked from then on."""
-        source = f"{folder.path}/{path}"
-        if folder.files[path][0] == "link":
-            os.makedirs(os.path.dirname(to), exist_ok=True)
-            os.symlink(os.readlink(source), to)
-            return
-        os.makedirs(os.path.dirname(to), exist_ok=True)
-        try:
-            os.link(source, to)
-        except OSError as e:
-            if e.errno not in (errno.EXDEV, errno.EPERM, errno.EMLINK, errno.EOPNOTSUPP):
-                raise
-            copy = f"{self.run.path}/in/{folder.name}/{path}"
-            with self.copies:
-                if not os.path.exists(copy):
-                    os.makedirs(os.path.dirname(copy), exist_ok=True)
-                    shutil.copy2(source, f"{copy}.tmp")
-                    os.replace(f"{copy}.tmp", copy)
-            os.link(copy, to)
+    def _lay_input(self, folder, path, to):
+        """A file of an input folder: never the folder's own file, which a step could change, but a copy that this run makes once and links
+        from then on. Returns how it looks."""
+        source, copy = f"{folder.path}/{path}", f"{self.run.path}/in/{folder.name}/{path}"
+        with self.laying:
+            mine = self.copies.setdefault(copy, [threading.Lock(), None])
+        with mine[0]:
+            if mine[1] is None:
+                os.makedirs(os.path.dirname(copy), exist_ok=True)
+                if os.path.lexists(copy):  # from a try that went wrong half way
+                    os.unlink(copy)
+                if folder.files[path][0] == "link":
+                    os.symlink(os.readlink(source), copy)
+                else:
+                    stores.copy(source, copy)
+                    os.chmod(copy, 0o555 if folder.files[path][0] == "755" else 0o444)
+                    os.utime(copy, ns=(time.time_ns(), folder.files[path][1][1]))
+                if folder.changed([path]):
+                    raise infra(f"{source} is not what it was when the run began: let nothing write into the folder, then start the same command again")
+                mine[1] = _look(copy)
+        link_all([(copy, to)])
+        return mine[1]
 
     def _whole(self):
         """The whole repository, for the second run of a red step. Every file's read time is set back, so that afterwards the ones
-        the step opened can be told."""
+        the step opened can be told. A submodule that is not checked out here is left out."""
         path = f"{self.run.path}/whole"
-        with self.whole:
-            if not os.path.exists(f"{path}.ok"):
+        with self.laying:
+            if self.whole is None:
                 make_away(path)
-                self.tree.export(path, sorted(self.tree.files))
+                found = self.tree.export(path, sorted(p for p in self.tree.files if self.tree.has(p)))
                 read_only(path)
-                with open(f"{path}.ok", "w", encoding="ascii"):
-                    pass
-            for p, (mode, _) in self.tree.files.items():
-                if mode not in ("160000", "120000"):
-                    s = os.stat(f"{path}/{p}")
-                    os.utime(f"{path}/{p}", ns=(0, s.st_mtime_ns))
+                self.whole = {p: _look(f"{path}/{p}") for p in found}
+            for p in self.whole:
+                _unread(f"{path}/{p}")
         return path
 
-    def _seen(self, s):
-        """Files of the whole view that were read and that the step does not declare. () where the disk does not note reads."""
-        declared, out = set(s.src), []
-        for p, (mode, _) in self.tree.files.items():
-            if p not in declared and mode not in ("160000", "120000") and os.stat(f"{self.run.path}/whole/{p}").st_atime_ns:
-                out.append(p)
-        return tuple(sorted(out))
+    def _seen(self, s, view):
+        """Files of the whole view that were read and that the step does not declare. None where the disk does not note reads."""
+        def read(path):
+            was = os.lstat(path)
+            return stat.S_ISREG(was.st_mode) and was.st_atime_ns != 0
+        if not read(f"{view.src}/{s.run[0]}"):  # the script was read for certain
+            return None
+        declared = set(self.files[s.name])
+        out = [p for p in self.whole if p not in declared and read(f"{view.src}/{p}")]
+        for name, paths in s.inputs:
+            out += [f"{name}:{p}" for p in self.folders[name].files if p not in set(paths) and read(f"{view.inputs}/{name}/{p}")]
+        return sorted(out)
 
     def _collect(self, s, out, ended):
         """The step's outputs into the store. A step that passed must have made exactly what it declares."""
         made = []
-        for base, dirs, files in os.walk(out):
-            os.chmod(base, 0o755)
+        for base, dirs, files in stores.open_walk(out):
             made += [os.path.relpath(os.path.join(base, n), out) for n in [*files, *(d for d in dirs if os.path.islink(os.path.join(base, d)))]]
         good = ended.why == "exit" and ended.exit == 0
         rules = {p: graphs.pattern(p) for p in s.out}
@@ -705,6 +799,8 @@ class Engine:
             mode = os.lstat(full).st_mode
             if stat.S_ISLNK(mode):
                 target = os.fsencode(os.readlink(full))
+                if formats.link_leaves(p, os.readlink(full)):
+                    raise PipeError(f"its output {p} is a link that leads out of its outputs, to {os.readlink(full)}")
                 outputs.append({"path": p, "mode": "link", "sha256": self.store.put_bytes(target), "size": len(target)})
             elif stat.S_ISREG(mode):
                 os.chmod(full, 0o644)
@@ -721,17 +817,20 @@ class Engine:
     def _take_in(self, t, tried):
         """tried is None when it was away and nothing came of it: it is looked at again as if it had never gone."""
         if tried is None:
-            t.state, t.away, t.grant = "waiting", None, (0, 0.0)
+            t.state, t.away, t.grant, t.ready = "waiting", None, (0, 0.0), False
             return
         t.tries.append(tried)
-        self.alone = None
+        if self.alone is t:
+            self.alone = None
         if self.cut.is_set() and not self.stop.is_set() and tried["verdict"] == "STOPPED":
             t.state = "skipped"
             self._unlock(t)
             self.run.journal.write("skip", step=t.step.name, because=[self.halt[1]])
             return
         what, *more = decide(t.step.kind, t.tries)
-        if self.stop.is_set() and tried["verdict"] != "PASS":
+        if what == "again":  # kept before anything else: a red try must not be forgotten if the engine ends here
+            self.run.keep_tries(t.step.name, t.key, t.tries)
+        if self.stop.is_set() and (what == "again" or tried["verdict"] == "INFRA"):
             what, more = "end", ["STOPPED", "stopped"]
         if what == "again":
             view, message = more
@@ -744,19 +843,19 @@ class Engine:
             self.run.journal.write("again", step=t.step.name, verdict=tried["verdict"], message=message)
             self.say(f"{tried['verdict']:<7} {t.step.name}  {message}  (runs once more)")
             return
-        verdict, message = more
-        if verdict == "BROKEN" and len(t.tries) > 1:
-            seen = next((x["seen"] for x in t.tries if x.get("seen")), ())
-            message += f". It reads: {', '.join(seen[:6])}" + (f" and {len(seen) - 6} more" if seen[6:] else "") if seen else \
-                ". Its name is not known here: this disk does not note reads"
-        self._finish(t, verdict, message, tried)
+        self._finish(t, *more, tried)
 
     def _finish(self, t, verdict, message, tried=None):
         s = t.step
+        if verdict == "FAIL" and t.tries and t.tries[-1]["verdict"] != "FAIL":  # the red try is the answer, not the one after it
+            tried = next(x for x in t.tries if x["verdict"] == "FAIL")
         tried = tried or self._no_try(t, "declared", s.ram_gb, message, verdict)
         report = tried["report"]
+        before = self.store.result(s.name, t.key) if t.key else None
+        if verdict == "PASS" and before and before["verdict"] in ("FAIL", "UNSURE"):  # a person started it again: not for this engine to judge, but to say
+            message = f"{RED_BEFORE}: {before['verdict']}, {before['began']} on {before['machine']}"
         findings = report.get("findings", [])
-        if message and verdict != "PASS" and not any(f["message"] == message for f in findings):
+        if message and (verdict != "PASS" or message.startswith(RED_BEFORE)) and not any(f["message"] == message for f in findings):
             findings = [{"message": message}, *findings]
         fields = {k: report[k] for k in formats.LAB_FIELDS if k in report}
         r = formats.new_result(
@@ -773,7 +872,9 @@ class Engine:
         t.state, t.result = "done", r
         self._unlock(t)
         self.run.journal.write("end", step=s.name, key=r["key"], verdict=verdict, wall_s=r["wall_s"], message=message)
-        self.say(f"{verdict:<7} {s.name}  {r['wall_s']:.1f} s" + (f"  {message}" if message and verdict != "PASS" else "") +
+        if verdict not in ("STOPPED", "INFRA"):
+            self.run.forget_tries(s.name)
+        self.say(f"{verdict:<7} {s.name}  {r['wall_s']:.1f} s" + (f"  {message}" if message and (verdict != "PASS" or message.startswith(RED_BEFORE)) else "") +
                  (f"  (on {tried['machine']})" if "machine" in tried else ""))
         self._gate(t)
         if self.far:
@@ -792,37 +893,50 @@ class Engine:
         self.run.read_accepts()
 
     def _close(self, afterwards=None):
-        forgotten = False
         for t in self.tasks.values():
             if t.state in ("waiting", "again") and not self.stop.is_set():
-                if t.tries:  # its second try could not be started any more
-                    self._finish(t, t.tries[-1]["verdict"], t.tries[-1]["message"] + " (not run a second time)", t.tries.pop())
+                if t.tries:  # its next try could not be started any more
+                    last = t.tries[-1]
+                    self._finish(t, *settle(t.tries, last["verdict"], f"{last['message']}; not run once more"), last)
                     continue
                 bad = [d for d in t.step.deps if not self._passed(self.tasks[d])]
                 self.run.journal.write("skip", step=t.step.name, because=bad or [self.halt[1] if self.halt else "not started"])
-                forgotten |= not bad and not self.halt
         verdicts = ["PASS" if self._passed(t) else t.result["verdict"] for t in self.tasks.values() if t.state == "done"]
         if self.stop.is_set():
             verdicts.append("STOPPED")
         elif self.halt:
             verdicts.append(self.halt[0])
-        elif forgotten:  # a fault of the engine: a run that left out a step without a reason is never green
-            verdicts.append("INFRA")
         if afterwards and not self.stop.is_set() and afterwards():
             verdicts.append("FAIL")
         verdict = formats.worst(verdicts)
+        open_ = [t.step.name for t in self.tasks.values() if t.state != "done" and not t.unasked]
+        if verdict == "PASS" and open_:  # must not happen; if it does, it is not green
+            verdict = "INFRA"
+            self.say(f"pipe itself failed: it ended without a reason before {', '.join(open_[:5])}")
         self.run.journal.write("done", verdict=verdict, exit=formats.EXIT[verdict], wall_s=round(time.monotonic() - self.began, 1))
-        for d in ("src", "whole", "work", "in"):
-            make_away(f"{self.run.path}/{d}")
-        if os.path.exists(f"{self.run.path}/whole.ok"):
-            os.unlink(f"{self.run.path}/whole.ok")
-        self.store.trim()
+        self._trim()
+        try:
+            self.run.clear_work()
+        except (OSError, PipeError) as e:
+            self.say(f"left behind: {e}")
         return verdict
 
+    def _trim(self):
+        """Makes room in the store. What goes wrong with that changes no verdict."""
+        try:
+            self.store.trim()
+        except (OSError, PipeError) as e:
+            self.say(f"the store was not tidied: {e}")
 
-def link(src, to):
-    os.makedirs(os.path.dirname(to), exist_ok=True)
-    os.link(src, to, follow_symlinks=False)
+
+def link_all(pairs):
+    made = set()
+    for src, to in pairs:
+        folder = os.path.dirname(to)
+        if folder not in made:
+            os.makedirs(folder, exist_ok=True)
+            made.add(folder)
+        os.link(src, to, follow_symlinks=False)
 
 
 def read_only(folder):
@@ -839,6 +953,13 @@ def _look(path):
         return None
 
 
+def _unread(path):
+    """Sets a file's read time to 1970."""
+    s = os.lstat(path)
+    if stat.S_ISREG(s.st_mode):
+        os.utime(path, ns=(0, s.st_mtime_ns))
+
+
 def _fresh(folder):
     make_away(folder)
     os.makedirs(folder)
@@ -849,8 +970,8 @@ def make_away(path):
     """Removes a folder that has read-only folders in it."""
     if not os.path.lexists(path):
         return
-    for base, _, _ in os.walk(path):
-        os.chmod(base, 0o755)
+    for _ in stores.open_walk(path):
+        pass
     shutil.rmtree(path, ignore_errors=True)
     if os.path.lexists(path):
-        raise infra(f"cannot remove {path}: does something still write there?")
+        raise infra(f"cannot remove {path}: does something still write there, or does a file in it belong to somebody else?")

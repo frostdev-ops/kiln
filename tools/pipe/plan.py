@@ -7,7 +7,7 @@ import statistics
 
 import graph as graphs
 import keys
-from execute import OVERSELL
+from execute import OVERSELL, PATIENCE_S
 from formats import EXIT, PipeError
 from shared import shareable
 
@@ -155,18 +155,21 @@ def forecast(rows, machine, more=0):
     left = {n: d - done for n, d in left.items() if n not in done}
     rooms = [[int(machine.cores * OVERSELL), machine.ram_gb] for _ in range(1 + more)]
     pc = [1 << 20, 1e9]
-    now, running = 0.0, []
+    now, running, held = 0.0, [], {}
     while left or running:
+        full = False   # one waits too long for room here: nothing smaller goes past it, only to helpers
         for n in sorted((n for n, d in left.items() if not d), key=lambda n: -ways[n]):
             s = by_name[n].step
             want = min(s.cores, machine.cores)
-            for room in [pc] if "pc" in s.needs and not machine.offers("pc") else rooms[:1] if s.inputs else rooms:
+            for room in [pc] if "pc" in s.needs and not machine.offers("pc") else rooms[full:1] if s.inputs else rooms[full:]:
                 grant = min(want, room[0])
                 if grant >= (want + 1) // 2 and s.ram_gb <= room[1]:
                     room[0], room[1] = room[0] - grant, room[1] - s.ram_gb
                     heapq.heappush(running, (now + by_name[n].est_s, n, grant, s.ram_gb, id(room), room))
                     del left[n]
                     break
+            else:
+                full |= now - held.setdefault(n, now) > PATIENCE_S
         if not running:
             break
         now, n, grant, gb, _, room = heapq.heappop(running)

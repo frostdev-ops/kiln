@@ -27,7 +27,7 @@ class Worker:
     def go(self):
         """Until the run says stop, or nothing is heard of it any more. Returns why it ended."""
         e = self.engine
-        e.tree.export(f"{e.run.path}/src", sorted({p for s in self.steps.values() if s.kind in self.kinds for p in s.src}))
+        e.lay_sources([s for s in self.steps.values() if s.kind in self.kinds])
         heard, told, why = time.monotonic(), 0.0, ""
         while not why:
             if time.monotonic() - told > BEAT_S:
