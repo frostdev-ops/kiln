@@ -2239,7 +2239,11 @@
         "stiffness": { "type": "number", "default": 10000, "description": "Known to work in [1, 1000000]; values outside warn." },
         "bendStiffness": { "type": "number", "default": 5, "description": "Known to work in [0, 1000000]; values outside warn." },
         "particleRadius": { "type": "number", "minimum": 0, "maximum": 65.535, "default": 0, "description": "Metres, stored in u16 millimetres (known to work in [0, 1] m; larger values up to 65.535 m warn)." },
-        "colliders": { "type": "array", "items": { "$ref": "#/$defs/chainSphere" }, "description": "Spheres the chain does not pass through, in bind pose (metres, glTF axes). Up to 4 work; above that the game uses none of them (the cook warns). Since 0.2.0-dev.33.28." }
+        "colliders": { "type": "array", "items": { "$ref": "#/$defs/chainSphere" }, "description": "Spheres the chain does not pass through, in bind pose (metres, glTF axes). Up to 4 work; above that the game uses none of them (the cook warns). Since 0.2.0-dev.33.28." },
+        "gravityScale": { "type": "number", "minimum": 0, "maximum": 2.55, "default": 1, "description": "How much of the game's gravity pulls the chain (the game keeps hundredths). Since 0.2.0-dev.33.34, not yet seen in a real game." },
+        "angleLimit": { "type": "number", "minimum": 0, "maximum": 180, "description": "Degrees a joint may bend away from its rest, the same at every joint. Not given: no limit. Since 0.2.0-dev.33.34, not yet seen in a real game." },
+        "reach": { "anyOf": [{ "type": "number", "minimum": 0 }, { "type": "array", "items": { "type": "number", "minimum": 0 }, "minItems": 1, "maxItems": 7 }], "description": "Metres a joint may move from where the animated pose has it: one number, or one per joint after the root (the last stands for those after it). Not given: 1, 2, 3, 3, 3, 3, 3. Since 0.2.0-dev.33.34, not yet seen in a real game." },
+        "inertia": { "type": "number", "minimum": 0, "maximum": 2, "default": 0.2, "description": "How much of the body's own motion the joints take over. Since 0.2.0-dev.33.34, not yet seen in a real game." }
       }
     },
     "chainSphere": {
