@@ -34,6 +34,9 @@ static void words() {
     CHECK(parsed(R"({"unlockedBy": "start"})", &ok, &err).kind == ru::Spec::Kind::Start && ok);
     ru::Spec k = parsed(R"({"unlockedBy": "knowledge:horn_made", "unlock": "always"})", &ok, &err);
     CHECK(ok && k.kind == ru::Spec::Kind::Knowledge && k.knowledge == "horn_made" && k.words == "knowledge:horn_made");
+    // "unlock" is read in any case, here as for a recipe without "unlockedBy"
+    CHECK(parsed(R"({"unlockedBy": "start", "unlock": "Always"})", &ok, &err).kind == ru::Spec::Kind::Start && ok);
+    CHECK((parsed(R"({"unlockedBy": "start", "unlock": "Base"})", &ok, &err), !ok));
     ru::Spec p = parsed(R"({"unlockedBy": "pickup:Material_T1_Wood_Logs"})", &ok, &err);
     CHECK(ok && p.kind == ru::Spec::Kind::Pickup && p.items.size() == 1 && p.items[0] == "Material_T1_Wood_Logs");
     p = parsed(R"({"unlockedBy": "pickup:a.b , 0x1234abcd"})", &ok, &err);

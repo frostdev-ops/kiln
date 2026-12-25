@@ -801,7 +801,8 @@ public override void OnLoad()   // register early: the registries take them when
   - `"start"`: listed from the start.
   - `"knowledge:<name>"`: a player who has that knowledge: your mod's (its `quests/*.json` `"knowledge"`), another mod's
     (`"knowledge:other-mod:name"`) or any knowledge by its id (`"knowledge:0x…"`, what `Knowledge.Resolve` gives for the
-    game's own). A knowledge of a mod has to be in every player's game, as that mod is there.
+    game's own). A knowledge of a mod has to be in every player's game, as that mod is there. Check the name: a knowledge that no
+    mod defines is one nobody has, so the recipe stays hidden.
   - `"pickup:<item>"`, `"pickup:a,b"`: a player who has picked up one of these items (name, `"0x…"` id or GUID). The game
     keeps one record per item and character; with several items Kiln asks the client's game about each of them
     (`kiln.knowledge` `local_watch`) and stands the requirement on one the player has. An item a mod registers counts

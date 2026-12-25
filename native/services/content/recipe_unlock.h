@@ -44,8 +44,13 @@ inline bool parse(const nlohmann::ordered_json& j, Spec* out, std::string* err) 
     auto fail = [&](const std::string& why) { return *err = "\"unlockedBy\": " + why, false; };
     if (!it->is_string()) return fail(std::string("must be ") + kForms);
     const std::string s = it->get<std::string>();
-    if (const auto u = j.find("unlock"); u != j.end() && u->is_string() && u->get<std::string>() != "always" && !u->get<std::string>().empty())
-        return fail("says what unlocks the recipe: leave \"unlock\" out (or \"always\"), not \"" + u->get<std::string>() + "\"");
+    if (const auto u = j.find("unlock"); u != j.end() && u->is_string()) {
+        std::string old = u->get<std::string>();  // in any case, as a recipe without "unlockedBy" is read
+        for (char& c : old)
+            if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+        if (!old.empty() && old != "always")
+            return fail("says what unlocks the recipe: leave \"unlock\" out (or \"always\"), not \"" + u->get<std::string>() + "\"");
+    }
     out->words = s;
     if (s == "start") {
         out->kind = Spec::Kind::Start;
