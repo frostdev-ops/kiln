@@ -871,7 +871,7 @@
       "evidence": [
         "native/core/abi/services/kiln_body_physics.h:59",
         "native/services/visuals/body_physics.cpp:606",
-        "native/core/src/api.cpp:438-448",
+        "native/core/src/api.cpp:439-449",
         "native/services/visuals/visuals.cpp:1594",
         "managed/services/Kiln.Visuals/Looks/BodyPhysicsNative.cs:10"
       ],
@@ -900,7 +900,7 @@
       "evidence": [
         "native/core/abi/services/kiln_own_bones.h:92",
         "native/services/visuals/own_pose.cpp:585",
-        "native/core/src/api.cpp:456",
+        "native/core/src/api.cpp:457",
         "native/services/visuals/visuals.cpp:1598",
         "managed/services/Kiln.Visuals/Bones/OwnBonesNative.cs:13"
       ],
@@ -926,7 +926,7 @@
       "evidence": [
         "native/core/abi/services/kiln_creature_model.h:18",
         "native/services/visuals/creature_model.cpp:588",
-        "native/core/src/api.cpp:456",
+        "native/core/src/api.cpp:457",
         "native/services/visuals/visuals.cpp:1596",
         "managed/services/Kiln.Visuals/CreatureModelNative.cs:10"
       ],
