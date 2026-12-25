@@ -9531,7 +9531,7 @@
         },
         {
           "title": "Darker nights",
-          "text": "Mods can set how much light a night has. Torches, lanterns and spells stay as bright as before. Experimental.",
+          "text": "Mods can set how much light a night has. Torches, lanterns and spells should stay as bright as before.",
           "area": "content",
           "kind": "new",
           "gamePending": true
