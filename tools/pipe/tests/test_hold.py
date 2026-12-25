@@ -95,6 +95,40 @@ class Hold(Several):
             self.assertEqual("STOPPED", self.lines(machine)[-1]["verdict"])
             self.door.cut("")
 
+    def test_what_killed_ones_left_is_tidied(self):
+        """The folder of a killed helper goes when the next one starts, the rest after a time. What is in use stays."""
+        import fcntl
+        import tempfile
+        from unittest import mock
+
+        import hold
+        place, temp, ago = f"{self.home}/tidy", f"{self.home}/temp", time.time() - 15 * 86400
+
+        def folder(path, old=False, closed=False):
+            os.makedirs(f"{path}/in")
+            if closed:
+                os.chmod(path, 0o555)
+            if old:
+                os.utime(path, (ago, ago))
+            return path
+        boxes = {n: folder(f"{place}/.post/{n}", n.startswith("old")) for n in ("killed", "busy", "old", "old-busy")}
+        work = {n: folder(hold.work_folder(place, b), closed=True) for n, b in boxes.items() if n in ("killed", "busy")}
+        rest = {n: folder(f"{where}/{n}", "old" in n) for where, n in ((f"{place}/.trees", "old"), (f"{place}/.trees", "new"), (place, ".work-old"), (place, ".work-new"),
+                                                                     (place, "run-old"), (temp, "pipe-tree-old"), (temp, "pipe-tree-new"), (temp, "other-old"))}
+        for n in ("busy", "old-busy"):
+            f = open(f"{boxes[n]}/lock", "w")
+            self.addCleanup(f.close)
+            fcntl.flock(f, fcntl.LOCK_EX)
+        self.addCleanup(os.chmod, work["busy"], 0o755)
+        os.utime(boxes["old"], (ago, ago))
+        os.utime(boxes["old-busy"], (ago, ago))
+        with mock.patch.dict(os.environ, PIPE_RUNS=place), mock.patch.object(tempfile, "tempdir", temp):
+            hold.tidy(self.repo)
+        there = lambda d: sorted(n for n, p in d.items() if os.path.exists(p))
+        self.assertEqual(["busy", "killed", "old-busy"], there(boxes))
+        self.assertEqual(["busy"], there(work))
+        self.assertEqual([".work-new", "new", "other-old", "pipe-tree-new", "run-old"], there(rest))
+
     def test_a_target_that_does_not_exist_is_said_at_once(self):
         p = self.start("one", "hold", "--post", self.box("one"), "--unit", "t3", "--", "run", "nothing", PIPE_DETACH="process")
         self.ended(p, "one")

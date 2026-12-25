@@ -299,7 +299,8 @@ def cmd_work(a):
     with Loaded([]) as l:
         steps = plans.choose(l.graph, a.target)
         store, line = Store(where), posts.Line(post)
-        run = runs_.Run(os.path.join(os.path.abspath(os.path.expanduser(folder)), f".work-{keys.key_of(post.folder.encode())[:12]}"))
+        run = runs_.Run(hold.work_folder(os.path.abspath(os.path.expanduser(folder)), post.folder))
+        hold.tidy(l.tree.repo)
         execute.sweep(run.mark)   # what an earlier helper with this post box left, if it was killed
         execute.make_away(run.path)
         os.makedirs(run.path)

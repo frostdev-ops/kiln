@@ -217,7 +217,8 @@ carries over any connection. The connection, the door and every helper may go aw
 - **Helpers** (`far.py`, `work.py`): `pipe work TARGET` on another machine with the same commit. It gets a step when there is no room for it at home, or
   when home does not offer what it needs. Never: steps with input folders, second tries of red steps, unsealed builds. It works out the
   key itself and refuses another one. Silent for 60 s (`PIPE_HELPER_SILENT_S`): given up, its steps run at home, which counts as no try.
-  Without a word from the run for 300 s (`PIPE_HOME_SILENT_S`) it ends itself.
+  Without a word from the run for 300 s (`PIPE_HOME_SILENT_S`) it ends itself. The folder of a killed helper goes when the next `pipe work` or
+  `pipe hold` starts on that machine; post boxes, checkouts and scratch folders of dead engines go after 14 days.
 - **Effects** run on the helper with `--kinds effect --has pc`. Until it is there they wait, at most two hours (`PIPE_PC_WAIT_S`); then `INFRA`, and the same
   command goes on later. If that machine is started anew in the middle of an effect, the effect is run again: **an effect must stand being
   repeated, and first read back what is there.**

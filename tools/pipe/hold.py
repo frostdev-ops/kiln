@@ -5,11 +5,14 @@ The engine gets a checkout of its own beside the runs and a systemd unit of its 
 ends; the engine goes on. Started again with the same post box, it finds the engine and waits again.
 """
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
 
 import execute
+import keys
 import post as posts
 import runs
 from formats import PipeError, infra
@@ -97,13 +100,36 @@ def hold(folder, unit, argv, repo, commit, say=print):
 
 
 def tidy(repo, days=runs.KEEP_DAYS):
-    """Post boxes and checkouts of runs that ended long ago."""
+    """What killed helpers left at once, and after a time the post boxes and checkouts of ended runs and what killed engines left."""
     place = os.path.abspath(os.path.expanduser(os.environ.get("PIPE_RUNS") or "~/kiln-runs"))
-    gone = 0
-    for kind in (".post", ".trees"):
-        for e in os.scandir(f"{place}/{kind}") if os.path.isdir(f"{place}/{kind}") else ():
-            if time.time() - e.stat().st_mtime > days * 86400 and not (kind == ".post" and posts.Post(e.path).held()):
-                execute.make_away(e.path)
-                gone += 1
-    if gone:
+    entries = lambda folder: list(os.scandir(folder)) if os.path.isdir(folder) else []
+    for e in entries(f"{place}/.post"):
+        work = work_folder(place, e.path)
+        if os.path.lexists(work) and not posts.Post(e.path).held():   # a helper holds its box before it makes its folder
+            try:
+                execute.make_away(work)
+            except PipeError:
+                pass   # a step of it is just ending: another day
+    old = [e.path for kind in (".post", ".trees") for e in entries(f"{place}/{kind}")
+           if _old(e, days) and not (kind == ".post" and posts.Post(e.path).held())]
+    old += [e.path for e in entries(place) if e.name.startswith(".work-") and _old(e, days)]   # of a box that lay somewhere else
+    for path in old:
+        execute.make_away(path)
+    if old:
         subprocess.run(["git", "-C", repo, "worktree", "prune"], capture_output=True)
+    for e in entries(tempfile.gettempdir()):
+        if e.name.startswith("pipe-tree-") and _old(e, days):
+            shutil.rmtree(e.path, ignore_errors=True)
+
+
+def _old(entry, days):
+    try:
+        s = entry.stat(follow_symlinks=False)
+    except FileNotFoundError:
+        return False   # somebody else tidies too
+    return s.st_uid == os.getuid() and time.time() - s.st_mtime > days * 86400
+
+
+def work_folder(place, post):
+    """Where the helper with this post box works. It is there only while the helper is."""
+    return f"{place}/.work-{keys.key_of(os.path.abspath(post).encode())[:12]}"
