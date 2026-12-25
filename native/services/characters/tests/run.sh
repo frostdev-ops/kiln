@@ -14,6 +14,9 @@ python3 -I "$here/character_editor_sigdb_test.py"
 # The character editor native UI & draft preview anchors (char-2-creator; offline always, archived clients when present).
 python3 -I "$here/character_editor_ui_sigdb_test.py"
 flags=(-std=c++20 -O1 -g -pthread -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all)
+# The local character a game client plays (local_character_core.h), on a fake memory.
+g++ "${flags[@]}" "$here/local_character_test.cpp" -o "$out/local_character"
+"$out/local_character"
 g++ "${flags[@]}" -I"$here/../../../core/abi" "$here/server_transport_test.cpp" "$here/../server_transport.cpp" -o "$out/transport"
 # kiln::RawHook intentionally retains each continuation until process exit (kiln_hook.hpp).
 ASAN_OPTIONS=detect_leaks=0 "$out/transport"

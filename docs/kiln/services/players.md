@@ -456,6 +456,16 @@ if (me.IsOk && WorldConcurrent.Read<Ecs.CharacterSetup>(me.Value, "CharacterSetu
 ## On a joined client: what else is there (0.2.0-dev.32.12)
 `Players` is the server world's list: on a client that joined someone else's server there is no server world, and `Players`
 is empty. What a joined client can read instead:
+- **Your own character** (since 1.0): `Client.TryGetCharacter(out var me)` gives the character this player plays, its
+  `me.Id` (the game's CharacterId, the same on every server and world and after a rename, so it is the key to keep the
+  player's own data under; a copy of a character is a new one) and `me.Name`. It is read from the main menu's selection, so
+  it works on any server, a vanilla one too. False in the menu and while loading, on a dedicated server and on a game build
+  Kiln has not measured (capability `characters.local`). Not yet tried in a running game.
+
+  ```csharp
+  if (Client.TryGetCharacter(out var me))
+      _file = $"progress-{me.Id:N}.json";   // one file per character, whatever server it plays on
+  ```
 - **Time of day:** `ClientTime` ([time.md](time.md#on-a-game-client-the-clients-own-clock-since-020-dev3212)).
 - **Other players' positions:** the characters the server sends to this client are entities of its client world, under
   their server ids, with `RenderTransform` and `CharacterSetup` (the game's own client programs draw them from those):

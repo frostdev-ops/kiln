@@ -14,6 +14,7 @@
 #include "character_editor.h"
 #include "kiln_api.h"
 #include "kiln_characters.h"
+#include "local_character.h"
 #include "server_transport.h"
 #include "services/kiln_players.h"
 
@@ -194,7 +195,7 @@ KilnResult KILN_CALL t_simulate(uint32_t slot, uint64_t account, const uint8_t* 
 
 const KilnCharactersApi kTable = {
     {sizeof(KilnCharactersApi), KILN_CHARACTERS_VERSION}, &t_status, &t_by_handle, &t_by_slot, &t_simulate,
-    &server_characters::availability, &server_characters::enable,
+    &server_characters::availability, &server_characters::enable, &local_characters::local,
 };
 }  // namespace
 
@@ -226,5 +227,6 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     }
     server_characters::initialize(api, owner, g_off_id >= 0 && !g_sim, g_sim);
     kiln::chareditor::initialize(api, owner);
+    local_characters::initialize(api, owner);
     return api->register_service(owner, KilnStr{KILN_CHARACTERS_SERVICE, sizeof(KILN_CHARACTERS_SERVICE) - 1}, &kTable);
 }

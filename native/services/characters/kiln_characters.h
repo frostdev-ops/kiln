@@ -73,6 +73,18 @@ typedef struct KilnCharacterExchange {
 } KilnCharacterExchange;
 typedef size_t(KILN_CALL* KilnCharacterDispatch)(KilnCharacterExchange* exchange);
 
+/* The character the player plays on this computer (since 1.0, game clients): the game's CharacterId and name, read from
+ * the main menu's character selection. */
+typedef struct KilnCharacterLocal {
+    uint32_t size;    /* set to sizeof(KilnCharacterLocal) before calling */
+    uint32_t session; /* the client world session (KilnClientState.client_session) the character plays */
+    uint32_t slot;    /* its slot in the character list, 1..16 */
+    uint32_t steam;   /* 1: a Steam Cloud slot, 0: a local one */
+    uint8_t id[16];   /* CharacterId, Windows GUID layout */
+    uint32_t name_len;
+    char name[124];   /* UTF-8, name_len bytes, no NUL */
+} KilnCharacterLocal;
+
 typedef struct KilnCharactersApi {
     KilnServiceHeader header; /* { sizeof(KilnCharactersApi), KILN_CHARACTERS_VERSION } */
     KilnResult(KILN_CALL* status)(KilnCharactersStatus* out);
@@ -86,6 +98,11 @@ typedef struct KilnCharactersApi {
     /* Appended in 0.2.0-dev.32.38. Dedicated startup only. Enable publishes all hooks together for process lifetime. */
     KilnResult(KILN_CALL* availability)(KilnStr* reason, uint32_t* enabled);
     KilnResult(KILN_CALL* enable)(KilnCharacterDispatch dispatch);
+    /* Appended in 1.0 (check header.size >= offsetof(KilnCharactersApi, local) + sizeof(void*)). Any thread. The character
+     * the player plays in the world the game client is in (hosting or joined; any server, a vanilla one too).
+     * KILN_ERR_UNAVAILABLE: not a game client, or this build's character selection is unknown; KILN_ERR_NOT_FOUND: in the
+     * main menu or loading, or the selection could not be read. */
+    KilnResult(KILN_CALL* local)(KilnCharacterLocal* out);
 } KilnCharactersApi;
 
 #ifdef __cplusplus

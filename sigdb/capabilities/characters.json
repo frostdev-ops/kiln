@@ -2,6 +2,39 @@
   "format": 1,
   "area": "characters",
   "capabilities": {
+    "characters.local": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.characters",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "kiln.client",
+          "kiln.characters"
+        ],
+        "literals": [
+          "native/services/characters/local_character_core.h: 16 character slots, storages 0 local and 1 Steam Cloud, slot id storage << 8 | index + 1",
+          "native/services/characters/local_character_core.h: the record name is a pointer followed by a u64 length at +8"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "emf/PregameState",
+          "mode": "observe",
+          "at": "native/services/characters/local_character.cpp:79"
+        }
+      ],
+      "api": [
+        "kiln.characters.local"
+      ],
+      "evidence": [
+        "docs/re/characters.md:349"
+      ],
+      "confidence": "checked",
+      "note": "static only: not tried in a running game yet."
+    },
     "characters.id": {
       "kind": "sigdb-feature",
       "sides": [

@@ -345,3 +345,15 @@ the character. Which path can carry them?
 
 ## 8. Open questions
 The derivation of `accountIdHash` from the platform id remains unknown.
+
+## 9. The character on a client **[dis]**
+
+The client names its character from the save system's selection when it logs in: `0x84d880` takes the selected slot
+(`0xde3ab0`) and copies its id into the login message's `characterId` (above). In the main menu the pregame holds that save
+system (`pregame + 0x140`), with the selected slot id (`u16` at `+0x7024e`, valid byte at `+0x70250`; low byte the index
+plus one, high byte 0 local or 1 Steam Cloud) and one `CharacterRecord` per slot (from `+0x2ad8`, `0x560` bytes each,
+`0x5600` between the storages; name `{char*, u64}` at `+0x10`, `CharacterId` at `+0x130`), the same numbers on clients
+27234833 and 27410447 (features `characters.local`, `devbridge.load_world`). Start Play can free the pregame inside its own
+handler, so `kiln.characters` reads the selection before each `pregameState` call and keeps the last one: in a world it is
+the character that entered it (`native/services/characters/local_character.cpp`, `kiln.characters` `local`, since 1.0).
+Read only; not yet seen in a running game.

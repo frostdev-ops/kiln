@@ -1,2 +1,20 @@
 #nullable enable
 static Kiln.GameInput.IsHeldInGame(Kiln.GameAction action) -> bool
+Kiln.LocalCharacter
+Kiln.LocalCharacter.ClientWorldSession.get -> uint
+Kiln.LocalCharacter.ClientWorldSession.init -> void
+Kiln.LocalCharacter.Deconstruct(out System.Guid Id, out string! Name, out uint ClientWorldSession) -> void
+Kiln.LocalCharacter.Equals(Kiln.LocalCharacter other) -> bool
+Kiln.LocalCharacter.Id.get -> System.Guid
+Kiln.LocalCharacter.Id.init -> void
+Kiln.LocalCharacter.LocalCharacter() -> void
+Kiln.LocalCharacter.LocalCharacter(System.Guid Id, string! Name, uint ClientWorldSession) -> void
+Kiln.LocalCharacter.Name.get -> string!
+Kiln.LocalCharacter.Name.init -> void
+const Kiln.Client.CharacterCapability = "characters.local" -> string!
+override Kiln.LocalCharacter.GetHashCode() -> int
+override Kiln.LocalCharacter.ToString() -> string!
+~override Kiln.LocalCharacter.Equals(object obj) -> bool
+static Kiln.Client.TryGetCharacter(out Kiln.LocalCharacter character) -> bool
+static Kiln.LocalCharacter.operator !=(Kiln.LocalCharacter left, Kiln.LocalCharacter right) -> bool
+static Kiln.LocalCharacter.operator ==(Kiln.LocalCharacter left, Kiln.LocalCharacter right) -> bool
