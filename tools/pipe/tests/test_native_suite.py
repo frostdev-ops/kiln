@@ -145,6 +145,18 @@ class NativeSuites(MadeUp):
         self.assertIn("exit 7: FAILED: 1 != 2", out)
         self.assertNotIn("left something out", out)
 
+    def test_the_words_for_a_part_left_out(self):
+        out = ["cases: SKIP the graph: none given", "code_clone: SKIP the footer: no copy", "SKIPPED, not tested here: a case about memory",
+               "hover sigdb: no client exe: skipped", "view sigdb: 12 passed; no client exe, resolve checks skipped", "sight: skipped, no capstone here",
+               "NOTE no exe here for client 1: skipped", "glow: spirv-val not on PATH (skipped validator step)", "(no screenshot tool: skipped)",
+               "style: no TTF found: the atlas part is skipped", "note: not checked, no copy here: 1", "tags: DIR not set, the game's own data is not checked",
+               "note: no ajv found; the schema check was not run"]
+        kept = ["PASS the nearest node wins; node 0 is skipped", "ok the writer: skipped", "-- 18: skipped puts", "FAIL the row is not checked",
+                "[ OK ] one is skipped", "fold: 3 sets (2 observations with skipped writes), the same trace", "all 12 checks passed"]
+        self.suite("a", "#!/bin/bash\ncat <<'END'\n" + "\n".join(out + kept) + "\nEND\n")
+        self.check()
+        self.assertEqual(out, [x if x in out else "SKIP" + x for x in self.result(self.step())["facts"]["left_out"]])
+
     def test_another_test_that_compiles(self):
         """with-compilers.sh: the test's own report and its end stay as they are, and what the compilers did is added."""
         shutil.copy2(f"{KILN}/pipeline/run/with-compilers.sh", f"{self.repo}/pipeline/run/with-compilers.sh")
