@@ -9,9 +9,9 @@ setup=$(launcher "$1" _x64-setup.exe)
 export WINEPREFIX=$TMPDIR/pfx WINEDEBUG=-all WINEDLLOVERRIDES="mscoree,mshtml=;winemenubuilder.exe=d"
 mkdir "$WINEPREFIX"
 wine wineboot -i >/dev/null 2>&1 || true
-# tell the installer WebView2 is there, so it downloads nothing (the selftest does not use it)
-wine reg add 'HKLM\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}' \
-  /v pv /t REG_SZ /d 120.0.0.0 /f >/dev/null 2>&1 || true
+# tell the installer WebView2 is there, so it downloads nothing (the selftest does not use it). It looks under HKLM first and then here; under
+# HKLM the key would sit where a 32-bit reg (Ubuntu's Wine) and the 32-bit setup do not agree
+wine reg add 'HKCU\SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}' /v pv /t REG_SZ /d 120.0.0.0 /f >/dev/null 2>&1 || true
 wine "$setup" /S || echo "the setup ended $?"
 wineserver -w
 exe=$(find "$WINEPREFIX/drive_c" -iname kiln-launcher.exe -path '*Kiln*' | head -1)

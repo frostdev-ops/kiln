@@ -76,9 +76,9 @@ check_nsis() { # [setup prefix-name distribution]: default the direct build in $
   sleep 1
   mkdir -p "$ck/$ck_pfx" "$ck/wine-home"
   ck_wine wineboot -i >/dev/null 2>&1
-  # tell the installer WebView2 is there, so it downloads nothing (the selftest does not use it)
-  ck_wine reg add 'HKLM\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}' \
-    /v pv /t REG_SZ /d 120.0.0.0 /f >/dev/null 2>&1
+  # tell the installer WebView2 is there, so it downloads nothing (the selftest does not use it). It looks under HKLM first and then here; under
+  # HKLM the key would sit where a 32-bit reg (Ubuntu's Wine) and the 32-bit setup do not agree
+  ck_wine reg add 'HKCU\SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}' /v pv /t REG_SZ /d 120.0.0.0 /f >/dev/null 2>&1
   ck_wine "$setup_exe" /S
   env WINEPREFIX="$ck/$ck_pfx" wineserver -w
   exe=$(find "$ck/$ck_pfx/drive_c" -iname kiln-launcher.exe -path '*Kiln*' | head -1)

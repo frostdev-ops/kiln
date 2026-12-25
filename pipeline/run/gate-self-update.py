@@ -259,8 +259,8 @@ def setup():
     def launchers():
         return sorted(p for p in glob.glob(f"{prefix}/drive_c/**/kiln-launcher.exe", recursive=True))
     wine("wineboot", "-i")
-    # as if WebView2 were there, so that the setups download nothing (check-nsis.sh)
-    wine("reg", "add", r"HKLM\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}", "/v", "pv", "/t", "REG_SZ", "/d", "120.0.0.0", "/f")
+    # as if WebView2 were there, so that the setups download nothing (check-nsis.sh says why under HKCU)
+    wine("reg", "add", r"HKCU\SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}", "/v", "pv", "/t", "REG_SZ", "/d", "120.0.0.0", "/f")
     code = wine(last, "/S")
     if len(before := launchers()) != 1:
         return report("INFRA", f"the last release's setup ended with {code} and left {len(before)} launchers")
