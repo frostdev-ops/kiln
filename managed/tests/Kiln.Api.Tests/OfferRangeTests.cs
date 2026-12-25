@@ -189,28 +189,26 @@ public sealed class OfferRangeTests : KilnTest
         Assert.Equal([9], _w.Entities[Creature][Offers.CheckPlayerInRange]);
     }
 
-    // The press is checked against the prompt the player sees: as far as the game holds it lit (off beyond its distance and 2), it is
-    // taken. A press that does nothing with a prompt on the screen is what this is about.
+    // How far a press counts. The server's own game hands on a press only from a player within 1.25 m of the entity's body
+    // (docs/re/gameplay.md), so what is asked here is the mod's range, measured to the entity's position, and 2 m.
     private bool Refused(uint player) => Offers.RejectRequest(player, Offers.CurrentOffer(Creature));
 
-    private static int Reach(byte range) => range + 6;  // whole metres: what Offers writes, the game's off at it and 2 more
-
     [Theory]
-    [InlineData(1, 0)]
-    [InlineData(4, 0)]
-    [InlineData(32, 0)]
-    [InlineData(4, 3)]
-    public void A_press_is_taken_for_as_long_as_the_game_holds_the_prompt_lit(byte range, int farAway)
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(4)]
+    [InlineData(32)]
+    public void A_press_at_the_end_of_a_body_as_long_as_the_range_is_taken(byte range)
     {
+        var random = new Random(range);
         var mod = NewMod("a");
-        for (uint p = 2; p < 2 + farAway; p++) Player(p, new WorldPosition(5000, 10, 5000));
-        var random = new Random(range * 10 + farAway);
-        for (var i = 0; i < 40; i++)
+        for (var i = 0; i < 200; i++)
         {
             double Any() => random.NextDouble() * 2 - 1;
-            var (x, y, z) = (Any(), Any() * 0.2, Any());
+            var (x, y, z) = (Any(), Any(), Any());
             var length = Math.Sqrt(x * x + y * y + z * z);
             var at = new WorldPosition(-40 + Any(), 10 + Any(), 70 + Any());
+            WorldPosition Away(double d) => new(at.X + x / length * d, at.Y + y / length * d, at.Z + z / length * d);
             _w.Spawn(Creature);
             Offers.Reset();
             Offers.World = _w;
@@ -218,36 +216,30 @@ public sealed class OfferRangeTests : KilnTest
             Player(1, at);
             Add(mod, range);
             Run(3);
-            Assert.True(Lit);
-            // walks away: lit, then dark
-            for (var d = 0.5; d < range + 14; d += 0.25)
-            {
-                _w.Positions[1] = new WorldPosition(at.X + x / length * d, at.Y + y / length * d, at.Z + z / length * d);
-                Run(2);
-                if (Lit) Assert.False(Refused(1), $"lit and refused at {d} m: {at} and {_w.Positions[1]}");
-                if (Squared(_w.Positions[1], at) > (long)Reach(range) * Reach(range))
-                    Assert.True(Refused(1), $"taken past its reach at {d} m: {at} and {_w.Positions[1]}");
-            }
-            Assert.False(Lit);
+            _w.Positions[1] = Away(range + 1.25);  // as far from that end as the game lets a player press
+            Assert.False(Refused(1), $"{at} and {_w.Positions[1]}");
+            _w.Positions[1] = Away(range + 1.99);  // and it ran on for a step
+            Assert.False(Refused(1), $"{at} and {_w.Positions[1]}");
+            _w.Positions[1] = Away(range + 2.01);
+            Assert.True(Refused(1), $"{at} and {_w.Positions[1]}");
         }
     }
 
-    // A moving animal and a late press: what the player saw at the range arrives a few metres on.
     [Theory]
-    [InlineData(4, 4.0)]
-    [InlineData(4, 5.5)]
-    [InlineData(4, 6.5)]
-    [InlineData(4, 9.5)]
-    [InlineData(1, 3.0)]
-    [InlineData(32, 36.0)]
-    public void A_press_a_little_past_the_range_is_taken(byte range, double distance)
+    [InlineData(2, 4.0, false)]
+    [InlineData(2, 4.1, true)]
+    [InlineData(2, 8.0, true)]
+    [InlineData(4, 8.0, true)]
+    [InlineData(255, 257.0, false)]
+    [InlineData(255, 257.1, true)]
+    public void The_range_stays_a_limit(byte range, double distance, bool refused)
     {
-        _w.Positions[Creature] = new WorldPosition(100.5, 10.5, 100.5);
-        Player(1, new WorldPosition(100.5, 10.5, 100.5));
-        Add(NewMod("a"), range);
+        _w.Positions[Creature] = new WorldPosition(100, 10, 100);
+        Player(1, new WorldPosition(100, 10, 100));
+        Add(NewMod("shop"), range);
         Run(3);
-        _w.Positions[1] = new WorldPosition(100.5, 10.5, 100.5 + distance);
-        Assert.False(Refused(1));
+        _w.Positions[1] = new WorldPosition(100, 10, 100 + distance);
+        Assert.Equal(refused, Refused(1));
     }
 
     private string[] Said(string part)
@@ -256,7 +248,7 @@ public sealed class OfferRangeTests : KilnTest
     }
 
     [Fact]
-    public void A_press_from_past_the_reach_is_turned_down_and_said_once_for_a_prompt()
+    public void A_press_turned_down_for_its_distance_is_said_once_for_a_prompt()
     {
         const uint other = 501;
         _w.Spawn(other);
@@ -266,33 +258,34 @@ public sealed class OfferRangeTests : KilnTest
         Add(mod, 4);
         As(mod, () => Offers.Add(new EntityId(other), null, OfferVerbs.Pet, _ => { }, new OfferOptions { RangeMeters = 4 }));
         Run(3);
-        _w.Positions[1] = new WorldPosition(113, 10, 100);
+        Assert.False(Refused(1));
+        Assert.Empty(Said("turned down"));
+        _w.Positions[1] = new WorldPosition(106.02, 10, 100);
         Assert.True(Refused(1));
         Assert.True(Refused(1));
         Assert.True(Offers.RejectRequest(1, Offers.CurrentOffer(other)));
         var line = Assert.Single(Said("turned down"));
-        Assert.Contains("13 m", line);
+        Assert.Contains("6.1 m", line);  // never "6 m" beside a limit of 6
         Assert.Contains("RangeMeters", line);
         Assert.Contains("fox", line);
+        // another prompt of the same mod has a line of its own, with its words
+        Assert.True(As(mod, () => Offers.Remove(new EntityId(other))));
+        Run(3);
+        As(mod, () => Offers.Add(new EntityId(other), "Feed", 0, _ => { }, new OfferOptions { RangeMeters = 4 }));
+        Run(3);
+        Assert.True(Offers.RejectRequest(1, Offers.CurrentOffer(other)));
+        Assert.Equal(2, Said("turned down").Length);
+        Assert.Single(Said("\"Feed\""));
     }
 
-    [Theory]
-    [InlineData(100, 4, 1)]
-    [InlineData(9, 4, 1)]
-    [InlineData(8, 4, 0)]
-    [InlineData(100, 255, 0)]
-    [InlineData(32, 32, 0)]
-    public void An_entitys_own_range_check_that_lights_past_the_presses_is_said_once(byte own, byte range, int lines)
+    [Fact]
+    public void An_entitys_own_range_check_is_nothing_to_warn_about()
     {
-        const uint other = 501;
-        _w.Spawn(other);
-        _w.Entities[Creature][Offers.CheckPlayerInRange] = [own];
-        _w.Entities[other][Offers.CheckPlayerInRange] = [own];
-        var mod = NewMod("giant");
-        Add(mod, range);
-        As(mod, () => Offers.Add(new EntityId(other), null, OfferVerbs.Pet, _ => { }, new OfferOptions { RangeMeters = range }));
-        Run(3);
-        Assert.Equal(lines, Said("range check").Length);
+        // The game's own templates have 100 there. It lights the offer from farther off, but shows it only at the body.
+        _w.Entities[Creature][Offers.CheckPlayerInRange] = [100];
+        Add(NewMod("giant"), 4);
+        Run(40);
+        Assert.Empty(Said("offer on entity"));
     }
 
     [Theory]

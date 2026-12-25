@@ -42,9 +42,6 @@ public sealed class OfferLifecycleTests : ContractTest
             Components.TryGetValue(Offers.InteractionOfferRuntime, out var bytes)
                 ? (BitConverter.ToUInt32(bytes, 8), BitConverter.ToUInt32(bytes, 16), BitConverter.ToUInt32(bytes, 40)) : null;
 
-        public byte? ReadRange(uint entity) =>
-            Components.TryGetValue(Offers.CheckPlayerInRange, out var bytes) ? bytes[0] : null;
-
         public int Change(ulong owner, uint entity, uint hash, byte[]? data, bool add)
         {
             if (_changes.Count >= Capacity) return 5; // KILN_ERR_BUFFER_TOO_SMALL
@@ -142,10 +139,8 @@ public sealed class OfferLifecycleTests : ContractTest
             Assert.NotNull(entry);
             _world.HostPosition = null;
             Assert.True(Offers.RejectRequest(7, entry));
-            _world.HostPosition = new(17.5, 0, 0);
+            _world.HostPosition = new(12.01, 0, 0);  // the range and the 2 m on top
             Assert.True(Offers.RejectRequest(7, entry));
-            _world.HostPosition = new(10.01, 0, 0);  // past the range, and the game still holds the prompt lit
-            Assert.False(Offers.RejectRequest(7, entry));
             _world.HostPosition = new(0, 0, 4.4);
             Assert.False(Offers.RejectRequest(7, entry));
             Offers.OnAccepted(7, Target.Value);
