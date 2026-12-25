@@ -35,6 +35,12 @@ inline uint64_t cpu_ns() {
     clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t);
     return static_cast<uint64_t>(t.tv_sec) * 1000000000u + static_cast<uint64_t>(t.tv_nsec);
 }
+// The time that went by. A step that waits or sleeps computes nothing, so its cost shows only here; the fastest of many steps is one that
+// no other work on the machine held up.
+inline uint64_t clock_ns() {
+    return static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
+}
 inline int finish(const char* suite) {
     std::printf("%s: %d passed, %d failed\n", suite, g_pass, g_fail);
     return g_fail ? 1 : 0;

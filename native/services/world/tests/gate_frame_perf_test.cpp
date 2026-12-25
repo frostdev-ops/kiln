@@ -6,7 +6,8 @@
 // in the next Pre), with kiln.world's tracked-write bounds (512 per update, 4,096 open). Prints median / p99 / max per step;
 // checks what applies on the host: the reads' share per read, 512 writes per step within the 1.0 ms turn budget with nothing
 // left waiting, and 2,000 per step carried over in order (512 apply per step: kiln.world's update) with nothing refused.
-// All times, the Gate's own budget too, are what the thread computed (cpu_ns), so other work on the machine does not count.
+// The times, the Gate's own budget too, are what the thread computed (cpu_ns), so other work on the machine does not count;
+// the fastest turn is held to the budget by the clock too, where a turn that waits or sleeps shows.
 // Run by test-gate-frame.sh (perf part); the numbers go to the lane's report.
 #include "transform_fixture.h"
 #include <algorithm>
@@ -94,6 +95,7 @@ int main() {
         for (uint32_t e = 100; e < 2100; ++e) f.world.spawn(e);
         const KilnOwner m = f.mod("scaler");
         Dist turn, pre_and_step;
+        double fastest = 1e9;  // turn, us by the clock
         std::vector<uint64_t> tickets, all;
         // 2,000 a step for 30 steps (60,000: inside the binder's 65,536 and the results' bound), then the rest drains
         const int load_steps = per_step == 512 ? 120 : 30;
@@ -106,9 +108,11 @@ int main() {
             f.world.pre();
             f.b->pre(f.steps);
             const double pre = static_cast<double>(cpu_ns() - t0) / 1000.0;
+            const uint64_t c0 = clock_ns();
             t0 = cpu_ns();
             f.g->turn(KILN_WORLD_SERVER, f.steps);
             turn.us.push_back(static_cast<double>(cpu_ns() - t0) / 1000.0);
+            fastest = std::min(fastest, static_cast<double>(clock_ns() - c0) / 1000.0);
             t0 = cpu_ns();
             f.world.step();
             pre_and_step.us.push_back(pre + static_cast<double>(cpu_ns() - t0) / 1000.0);
@@ -131,6 +135,7 @@ int main() {
         }
         const std::string what = std::to_string(per_step) + " ONCE frame writes / step";
         line((what + ": the Gate turn").c_str(), turn);
+        std::printf("perf %-52s fastest %7.1f us\n", "  by the clock", fastest);
         line((what + ": results (Pre) + fake step").c_str(), pre_and_step);
         KilnGateStatus st{};
         st.size = sizeof st;
@@ -143,6 +148,7 @@ int main() {
         check(refused == 0, what + ": nothing refused or dropped (carried over in order)");
         if (per_step == 512) {
             check(turn.pct(0.5) < 1000.0, what + ": the turn within its 1.0 ms budget (median)");
+            check(fastest < 1000.0, what + ": the fastest turn within it by the clock too");
             check(applied == tickets.size() && st.queued == 0 && f.b->waiting() == 0,
                   "512 frame writes / step (kiln.world's tracked writes per update): all applied, none waiting");
         } else {
