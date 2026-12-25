@@ -45,7 +45,7 @@
         "KilnQueriesApi"
       ],
       "evidence": [
-        "native/services/queries/queries.cpp:784-810",
+        "native/services/queries/queries.cpp:806-832",
         "native/services/queries/path.cpp:137-157"
       ],
       "confidence": "checked",
@@ -208,8 +208,8 @@
       ],
       "evidence": [
         "managed/services/Kiln.Queries/QueriesCapabilities.cs:67",
-        "native/services/queries/queries.cpp:335-359",
-        "native/services/queries/queries.cpp:761-764"
+        "native/services/queries/queries.cpp:337-361",
+        "native/services/queries/queries.cpp:783-786"
       ],
       "confidence": "checked",
       "note": "kiln.world find(CurrentTransform) and position() per entity; read only. kiln.queries also honors a capability hold on this row."
@@ -782,7 +782,7 @@
         "sigdb/symbols/server.d/placement-colliders.json:82-96",
         "native/services/queries/placement_colliders.cpp:35-55",
         "native/services/queries/placement_colliders.cpp:78-97",
-        "native/services/queries/queries.cpp:548-556"
+        "native/services/queries/queries.cpp:567-575"
       ],
       "confidence": "checked",
       "note": "The hosted or dedicated server world reads overlaps into a bounded caller-owned buffer. A hit can block placement. An empty result needs separate evidence of residency and shape registration before the query can establish clearance."
@@ -822,8 +822,8 @@
         "native/services/queries/residency.cpp:57-95",
         "native/services/queries/residency.cpp:135-153",
         "native/services/queries/residency.cpp:214-229",
-        "native/services/queries/queries.cpp:548-556",
-        "native/services/queries/queries.cpp:577"
+        "native/services/queries/queries.cpp:567-575",
+        "native/services/queries/queries.cpp:596"
       ],
       "confidence": "checked",
       "note": "In a hosted or dedicated server world both sides of the overlap call need the same world and step, loaded scene tiles and available terrain resources. A busy lock leaves residency unverified."
@@ -847,10 +847,10 @@
         "Queries.RevalidateBodyPlacement"
       ],
       "evidence": [
-        "native/services/queries/queries.cpp:398-415",
-        "native/services/queries/queries.cpp:433",
-        "native/services/queries/queries.cpp:517",
-        "native/services/queries/queries.cpp:717-730",
+        "native/services/queries/queries.cpp:427-435",
+        "native/services/queries/queries.cpp:452",
+        "native/services/queries/queries.cpp:536",
+        "native/services/queries/queries.cpp:739-752",
         "managed/services/Kiln.Queries/BodyPlacement.cs:166"
       ],
       "confidence": "checked",

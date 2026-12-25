@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MIT
+// gate: binder localUi (what this client's player is doing: screens, text input, menu tab, world loading; reads only)
+// gate: raw-function resolves the non-function global data pointer ui/Root via api->symbol
 // kiln.ui.activity (kiln_ui_activity.h): what the player of this client is doing, as one answer.
 //
 // Idle until a mod reads it: no hook, no world tick, no lookup. The first read subscribes the client world's Pre (the

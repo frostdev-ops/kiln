@@ -103,7 +103,7 @@
       "evidence": [
         "native/services/creatures/anim_state.cpp:522-543",
         "native/services/creatures/anim_state.cpp:459-484",
-        "docs/re/npc-internals.md:227-262"
+        "docs/re/npc-internals.md:228-263"
       ],
       "confidence": "checked",
       "note": "the After stage on locomotion_animation; an absent program or field makes the row unavailable with its name"
