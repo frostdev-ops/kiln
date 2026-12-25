@@ -159,6 +159,8 @@ Kiln.AltarPlacementCheck.Shroud.get -> Kiln.ShroudReading?
 Kiln.AltarPlacementCheck.Shroud.init -> void
 Kiln.AltarPlacementCheck.Limits.get -> Kiln.BaseLimits?
 Kiln.AltarPlacementCheck.Limits.init -> void
+Kiln.AltarPlacementCheck.AltarLimit.get -> int?
+Kiln.AltarPlacementCheck.AltarLimit.init -> void
 Kiln.AltarPlacementCheck.OverlappingBases.get -> System.Collections.Generic.IReadOnlyList<Kiln.PlayerBase!>?
 Kiln.AltarPlacementCheck.OverlappingBases.init -> void
 Kiln.AltarPlacementCheck.Equals(Kiln.AltarPlacementCheck? other) -> bool

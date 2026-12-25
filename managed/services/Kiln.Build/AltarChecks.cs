@@ -3,6 +3,7 @@
 // build cursor's own test, the altar limit as the cursor counts it, water, and the bases the new zone would reach.
 // docs/kiln/services/build.md "May an altar stand here"; docs/re/build.md section 7, "Placement checks".
 using System.Numerics;
+using System.Runtime.InteropServices;
 
 namespace Kiln;
 
@@ -82,6 +83,11 @@ public sealed record AltarPlacementCheck
     /// <summary>The altar count and limit read (<see cref="Build.BaseLimits"/>); null when they could not be.</summary>
     public BaseLimits? Limits { get; init; }
 
+    /// <summary>How many altars the game allows now: its own answer at the world's Flame level, with every mod's change of
+    /// it. <see cref="Kiln.BaseLimits.EffectiveCount"/> is the number in the game's table, and the game allows no more than
+    /// 16 of it unless a mod raises that too. Null when the game could not be asked.</summary>
+    public int? AltarLimit { get; init; }
+
     /// <summary>The bases whose build zone the new altar's first zone would meet. The game does not refuse that: it makes
     /// them one base. Null when the zones or the first level's size could not be read.</summary>
     public IReadOnlyList<PlayerBase>? OverlappingBases { get; init; }
@@ -146,7 +152,7 @@ public static partial class Build
         }
         catch (KilnUnavailableException) { }
 
-        return AltarRules.Judge(placement, position, shroud, stops, water, limits, bases);
+        return AltarRules.Judge(placement, position, shroud, stops, water, limits, bases, AltarLimitNative.Read());
     }
 
     private static string AltarItem()
@@ -192,8 +198,12 @@ internal static class AltarRules
     // Kiln does not know): docs/re/build.md section 7.
     public static bool AsksShroud(string inhibitCheck) => inhibitCheck is not ("None" or "Lenient");
 
+    // The most altars the game's own check allows, whatever its table says (docs/re/build.md section 13).
+    private const int BuiltInCap = 16;
+
+    // allowed: the game's own altar limit now; null when it could not be asked.
     public static AltarPlacementCheck Judge(PlacementCheck placement, WorldPosition position, ShroudReading? shroud, bool? shroudStops,
-        bool? water, BaseLimits? limits, IReadOnlyList<PlayerBase>? bases)
+        bool? water, BaseLimits? limits, IReadOnlyList<PlayerBase>? bases, int? allowed)
     {
         var refused = AltarRefusal.None;
         var unknown = AltarRefusal.None;
@@ -210,8 +220,11 @@ internal static class AltarRules
             if (water == true) refused |= AltarRefusal.Water;
             else if (water is null) unknown |= AltarRefusal.Water;
         }
+        // The game allows min(the table's number, 16), and a mod can raise that 16. With no answer from the game, a table
+        // above 16 leaves it open from 16 altars on.
         if (limits is null) unknown |= AltarRefusal.AltarLimit;
-        else if (limits.CurrentAltars >= limits.EffectiveCount) refused |= AltarRefusal.AltarLimit;
+        else if (limits.CurrentAltars >= (allowed ?? limits.EffectiveCount)) refused |= AltarRefusal.AltarLimit;
+        else if (allowed is null && limits.CurrentAltars >= BuiltInCap) unknown |= AltarRefusal.AltarLimit;
 
         IReadOnlyList<PlayerBase>? overlapping = null;
         if (bases is not null && limits?.EffectiveSizes.FirstOrDefault(s => s.AltarLevel == 1)?.Size is { } size)
@@ -223,7 +236,42 @@ internal static class AltarRules
         }
         return new AltarPlacementCheck
         {
-            Placement = placement, Refused = refused, Unknown = unknown, Shroud = shroud, Limits = limits, OverlappingBases = overlapping,
+            Placement = placement, Refused = refused, Unknown = unknown, Shroud = shroud, Limits = limits, AltarLimit = allowed,
+            OverlappingBases = overlapping,
         };
+    }
+}
+
+/// <summary>The altar limit as the game's own check answers it now, from kiln.rules.base_count
+/// (native/core/abi/services/kiln_base_count.h).</summary>
+internal static unsafe class AltarLimitNative
+{
+    [StructLayout(LayoutKind.Sequential)]
+    private struct State  // KilnBaseCountState, 208 bytes
+    {
+        public uint Size, Status;
+        public int Limit, Hard, Room, Counted, LeftOut;
+        public uint Named;
+        public ulong Steps, Skipped;
+        public fixed byte Detail[160];
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Table
+    {
+        public ServiceHeader Header;
+        public delegate* unmanaged[Cdecl]<uint*, uint, int> SetFn;
+        public delegate* unmanaged[Cdecl]<State*, int> StateFn;
+    }
+
+    private static Table* s_table;
+
+    /// <summary>Null without kiln.rules, on a game build where it cannot ask, and before the world runs. Tick thread.</summary>
+    internal static int? Read()
+    {
+        if (s_table == null) s_table = Services.Get<Table>("kiln.rules.base_count", 1);
+        if (s_table == null || s_table->Header.Size < sizeof(Table) || s_table->StateFn == null) return null;
+        var s = new State { Size = (uint)sizeof(State) };
+        return s_table->StateFn(&s) == BuildNative.Ok && s.Limit >= 0 ? s.Limit : null;
     }
 }

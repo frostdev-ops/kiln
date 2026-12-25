@@ -1093,7 +1093,7 @@ else if (spot.OverlappingBases is { Count: > 0 }) Log.Info("An altar here would 
 |---|---|
 | `OutsidePlayableArea`, `NoBuildZone`, `NpcNoBuildZone` | the game's zone checks, as `CheckPlacement` runs them |
 | `Shroud` | the game's shroud sample at the spot, judged as its build cursor judges it |
-| `AltarLimit` | the altars the game counts against the limit at the world's Flame level (`Build.BaseLimits`), as its build cursor compares them |
+| `AltarLimit` | the altars the game counts, against the limit its own check gives at the world's Flame level, with every mod's change of it (the check's `AltarLimit`; null when the game could not be asked) |
 | `Water` | water in the placement box, for an item that does not allow it (the Flame Altar allows it) |
 
 `Allowed` is false when a reason applies, true when none does and each could be judged, and null when none was found but something could not be judged: `Unknown` says what. The shroud is unknown where its data is not loaded, and in shroud a Flame has cleared (`Shroud.Kind` is `Cleared`): there the game also asks a Flame level Kiln does not read.
