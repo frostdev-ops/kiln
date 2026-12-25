@@ -11,7 +11,7 @@ Kiln's own whole copies of resources, prompts and the template read.
 data mods, which this driver installs and, where a file has to be made from the game's data, writes on the lab's machine.
 Prints PASS/FAIL/SKIP/INFO/ERROR lines, a table and "RESULT passed" (exit 0), "RESULT failed" (1) or
 "RESULT incomplete" (3: a question couldn't be asked). One point never stops the others.
---only villager,rules runs some points. --plant "leave nograph nopoints range keepaggro wrongclip stillclip" makes the lab mod do the wrong
+--only villager,rules runs some points. --plant "leave nograph nopoints range keepaggro wrongclip oneidle stillclip" makes the lab mod do the wrong
 thing, --fault "rules buffs patch own join sync cook" makes a data mod or a question wrong: each must turn a check red.
 """
 import argparse

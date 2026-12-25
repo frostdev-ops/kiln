@@ -8,6 +8,7 @@
 //   range      the prompts get a range of 5 (6.5 m is then taken)
 //   keepaggro  Aggro is not taken off (the "gone" check must fail)
 //   wrongclip  the second villager is asked for another state (the "same pose" checks must fail)
+//   oneidle    neither villager is asked where one should be, and the blend is held at 0 twice
 //   stillclip  the copy's idle-only state is played for rock-throw (the movement check must fail)
 using System.Globalization;
 using Kiln;

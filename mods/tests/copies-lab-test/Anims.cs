@@ -286,7 +286,7 @@ public sealed partial class CopiesLabMod
     private async Task SideBySide(EntityId v, EntityId w, string name, Anim a, Anim? wrong)
     {
         var both = await Pair(v, w, a, Plant("wrongclip") && wrong is not null ? wrong : a);
-        var one = await Pair(v, w, a, null);
+        var one = await Pair(v, w, Plant("oneidle") ? null : a, null);
         var none = await Pair(v, w, null, null);
         Info($"{name}: two villagers differ by (metres between two slots; median, worst of 16 steps): both asked {F(both.Median)} {F(both.Worst)}, one asked {F(one.Median)} {F(one.Worst)}, neither {F(none.Median)} {F(none.Worst)}");
         Check(both.Ok && both.Median <= 0.05, $"{name}: two villagers asked for it hold the same pose: {F(both.Median)} m apart ({both.Refused})");
@@ -374,7 +374,7 @@ public sealed partial class CopiesLabMod
             }
             var zero = await At(0);
             var again = (await At(0)).Max(f => Away(zero, f));
-            var apart = (await At(Plant("leave") ? 0 : 1)).Max(f => Away(zero, f));
+            var apart = (await At(Plant("leave") || Plant("oneidle") ? 0 : 1)).Max(f => Away(zero, f));
             Check(apart > Math.Max(0.05, again * 2),
                 $"the blend's two ends change a distance between slots by {F(apart)} m (held at 0 a second time: {F(again)} m, so more than {F(Math.Max(0.05, again * 2))} m counts)");
         }
