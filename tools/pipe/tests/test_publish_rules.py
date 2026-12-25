@@ -38,8 +38,9 @@ class Rules(Prepared):
         self.assertIn(f"{DATA} does not exist", w.prepare(want=4).out)
 
     def test_every_step_of_the_table_belongs_to_a_target(self):
-        with open(f"{KILN}/pipeline/checks/publish.toml", "rb") as f, open(f"{KILN}/pipeline/steps.toml", "rb") as g:
-            table, targets = tomllib.load(f)["step"], tomllib.load(g)["target"]
+        with open(f"{KILN}/pipeline/checks/publish.toml", "rb") as f:
+            doc = tomllib.load(f)
+        table, targets = doc["step"], doc["target"]
         named = {s for t in ("publish-checks", "publish-ready", "publish", "publish-undo") for s in targets[t]["steps"]}
         self.assertEqual({"server-image", "publish-ask"}, set(table) - named, "a step that no target names is never run, and nobody would see it")
         # and whatever acts is killed at 20 moments by the kills_*.py; the six Nexus files share one script

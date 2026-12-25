@@ -10,7 +10,7 @@ import subprocess
 import tomllib
 import unittest
 
-from tests.made_up import PIPE, MadeUp, keep_what_fits
+from tests.made_up import PIPE, MadeUp
 
 import graph as graphs
 import keys
@@ -46,7 +46,6 @@ class TheCatalogue(MadeUp):
                 for x in (e["run"].split()[0], *e["src"]):  # a file for each pattern: what is in it does not matter here
                     if ":" not in x and not os.path.exists(f"{self.repo}/{x.replace('*', 'x')}"):
                         self.write(x.replace("*", "x"), "", 0o755)
-        keep_what_fits(self.repo)
         self.commit()
         self.rel = f"{self.home}/release"
         for f in FILES:

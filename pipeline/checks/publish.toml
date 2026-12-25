@@ -5,6 +5,27 @@
 # The data files are named as docs/kiln/release-notes/* (the notes lie there too): before the first one exists, *.toml would match nothing.
 schema = 1
 
+[target.publish-checks]
+why   = "what must hold before a receipt is written"
+steps = ["check-sums", "check-deb-direct", "check-bundle", "check-cli", "check-glibc", "check-glibc-rest", "check-updates", "check-release-data",
+         "check-version-places", "check-server-image", "publish-ground"]
+
+[target.publish-ready]
+why   = "everything before go"
+steps = ["publish-closing", "publish-site-commit", "check-site-public", "check-commit-words", "publish-branch", "publish-draft",
+         "publish-upload", "publish-site-stage", "publish-nexus-ready", "publish-before"]
+
+[target.publish]
+why   = "everything a release needs to be finished"
+steps = ["publish-ground-unmoved", "publish-folder", "publish-github", "publish-manifests", "publish-feed", "publish-api", "publish-mcp",
+         "publish-site", "publish-main", "publish-site-source", "publish-image", "publish-nexus-launcher-windows",
+         "publish-nexus-launcher-linux", "publish-nexus-launcher-deb", "publish-nexus-runtime", "publish-nexus-server",
+         "publish-nexus-sdk", "publish-nexus-page", "publish-tidy", "publish-symbols"]
+
+[target.publish-undo]
+why   = "what undo takes back"
+steps = ["publish-undo-manifests", "publish-undo-github", "publish-undo-image", "publish-undo-site", "publish-undo-links"]
+
 # ---- before the receipt: is this a release at all?
 
 [step.check-release-data]

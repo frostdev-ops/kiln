@@ -20,7 +20,7 @@ import types
 import urllib.parse
 from pathlib import Path
 
-from tests.made_up import GIT, PIPE, keep_what_fits
+from tests.made_up import GIT, PIPE
 
 import execute
 import formats
@@ -430,7 +430,6 @@ class World:
             os.makedirs(os.path.dirname(f"{self.kiln}/{p}"), exist_ok=True)
             shutil.copy(f"{KILN}/{p}", f"{self.kiln}/{p}")
             os.chmod(f"{self.kiln}/{p}", os.stat(f"{KILN}/{p}").st_mode | 0o200)  # in a step they are read only
-        keep_what_fits(self.kiln)
         for name in ("sums", "deb", "bundle", "cli", "glibc"):  # they have tests of their own, and need a real build
             put(f"{self.kiln}/pipeline/run/check-{name}.sh", "#!/bin/sh\necho looked\n", 0o755)
         path = f"{self.kiln}/pipeline/run/check-updates.sh"   # all of it but the signatures: nobody can sign here
