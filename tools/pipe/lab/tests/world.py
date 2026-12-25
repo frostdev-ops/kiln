@@ -139,7 +139,7 @@ class World(unittest.TestCase):
 
     def make_parts(self):
         have = parts.Parts(self.store)
-        exe = (Path(__file__).with_name("fake_server.py")).read_text(encoding="utf-8").replace("@REPO@", str(self.repo))
+        exe = (Path(__file__).with_name("fake_server.py")).read_text(encoding="utf-8").replace("@REPO@", str(self.repo)).replace("@TESTS@", str(Path(__file__).parent))
         game = self.tmp / "made/game"
         put(game / "enshrouded_server.exe", f"#!{sys.executable} -I\n{exe}", 0o755)
         put(game / "enshrouded_server.kfc", "the game's data\n" * 100)

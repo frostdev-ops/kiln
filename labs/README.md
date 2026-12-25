@@ -6,6 +6,7 @@ Each folder here is one scenario:
     labs/combat.hits/scenario.toml   what is set up, what is done, what must be true
     labs/combat.hits/steps.py        only when it needs steps or functions of its own
     labs/combat.hits/mods/<mod>/     lab mods that only this scenario uses (sources; the lab builds them)
+    labs/combat.hits/files/          files that go into the server's folder as they lie there: mods of another loader, mods/<mod>/…
     labs/mods/<mod>/                 lab mods that several scenarios use; the repository's mods/tests/ are found too
 
     python3 -I tools/pipe/lab check                 is every scenario right? About a second, no server
@@ -70,7 +71,7 @@ expect = "swings(A) == 3"
 | `gate` | true: one of the labs a release has to pass. It needs a `[[control]]` |
 | `needs = ["steady"]` | the answer means nothing below 54 server steps a second: then it is UNSURE |
 | `faults = "why"` | this scenario makes Kiln catch a fault on purpose. Without it "Kiln caught no fault" is one more fact of every scenario |
-| `[server]` | exactly one of `new = true`, `world` and `save`; `mods`; `rows`; `kiln = "last"`: the first start has the last released Kiln; `config = { "kiln/config/x.json" = { … } }`, files written before the start (not the two with the lab's ports) |
+| `[server]` | exactly one of `new = true`, `world` and `save`; `mods`; `rows`; `kiln = "last"`: the first start has the last released Kiln; `config = { "kiln/config/x.json" = { … } }`, files written before the start (not the two with the lab's ports); `also = ["name"]`: files that are not in the repository, which `run --also name=FOLDER` brings, laid out as in the server's folder |
 | `[[player]]` | `name`; `kind = "bot"`; `group` (`admin`, or `least`); `join = false`: comes with a `join` step; `ready`: `spawned` or `intro_over` |
 | `[[step]]` | `do` and the verb's fields; `who`; `as`: a name for what it gives; `until`: goes on once an event or a line came, or after `within_s` |
 | `[[fact]]` | what must be true |
@@ -94,7 +95,7 @@ UNSURE.
 | `give` | who, item, [count] | an item through the game's own inventory |
 | `use` | who, item, [at] | uses an item as from the hotbar, thrown ones towards `at` |
 | `say` | who, text | types a chat line |
-| `command` | who, line | runs a command of Kiln or a lab mod, without the `/` |
+| `command` | who, line, [mod], [within_s] | runs a command of Kiln or a lab mod, without the `/`. With `mod` it waits until that mod wrote `DONE`, as `probe` does, and `as` keeps what the mod told: a line `LOOK {json}` is `name.LOOK`, the last of each kind |
 | `move` | who, to | is put somewhere |
 | `look` | who, at | looks at a place |
 | `drive` | who, [x], [y], [jump], [sprint], [sneak], [glider] | movement keys held until the next `drive`; without fields all are let go |
@@ -115,7 +116,7 @@ UNSURE.
 | `pause` | seconds, why | nothing happens |
 | `mark` | name | a mark in the events |
 | `note` | values | works expressions out now and keeps them: `values = { before = "len(bag)" }` |
-| `restart` | [end], [without], [config], [back_to], [kiln] | the server ends (`"stop"` saves, `"kill"` does not) and starts again; `without`: mods left out this time; `back_to = 1`: on the world that start 1 left; `kiln = "last"` or `"this"`: from now on with the last release, or with the Kiln that is judged. Its files change as an update changes them: settings, world, mods and Kiln's data stay |
+| `restart` | [end], [without], [config], [back_to], [new], [kiln], [over], [anyway] | the server ends (`"stop"` saves, `"kill"` does not) and starts again; `without`: mods left out this time; `back_to = 1`: on the world that start 1 left; `new = true`: another server, with a new world; `kiln = "last"` or `"this"`: from now on with the last release, or with the Kiln that is judged. Its files change as an update changes them: settings, world, mods and Kiln's data stay. `over = true`: as somebody does it who unzips the server pack over the old one, so what only the old one had stays there. `anyway = true`: it goes on when the server crashed while it stopped, for a scenario that asks about that |
 
 ## What `expect` can say
 
@@ -181,7 +182,10 @@ def lamp(record):
 
 `check` reads it without running it and finds sleeps, names that do not exist (verbs, events, items, what a bot can do), wrong arguments and
 loops that never ask `lab` for anything. Everything that waits goes through
-`lab` (`lab.wait`, `lab.probe`, `lab.settle`, `lab.pause`), so that the server's pings are answered and its end is noticed.
+`lab` (`lab.wait`, `lab.probe`, `lab.settle`, `lab.until`, `lab.pause`), so that the server's pings are answered and its end is noticed.
+
+A bot has no Kiln in its game. Where the player's own game matters, `lab.game_of(who, channel, version, heard)` stands in for it on one channel:
+what the server sends to this player comes to `heard(game, msg, body)`, and `game.send(channel, msg, body)` is the player's (`gate-storage`).
 
 ## A lab mod
 
@@ -222,8 +226,8 @@ a port that is taken, a server killed from outside) asks nobody. The evidence of
 
 ## Parts
 
-The game, Wine, a Wine prefix, Kiln as it is installed (`runtime`), built lab mods, the game's boot data, worlds, and tools that no release
-has: each is a folder in the store with a name and the hash of every file. A lab gets links to them. They are looked at before each start
+The game, Wine, a Wine prefix, Kiln as it is installed (`runtime`), built lab mods, the game's boot data, worlds, tools that no release
+has, and files that an owner puts into the server's folder: each is a folder in the store with a name and the hash of every file. A lab gets links to them. They are looked at before each start
 and after each stop; when a byte is not what it was, the part is dropped and the run is INFRA.
 
     python3 -I tools/pipe/lab part add game/1234567 FOLDER

@@ -31,7 +31,7 @@ TOP = {"schema": (int, True), "id": (str, True), "about": (str, True), "level": 
        "limit_s": ((int, float), True), "needs": (list, False), "faults": (str, False), "server": (dict, True), "player": (list, False),
        "step": (list, True), "fact": (list, True), "control": (list, False)}
 SERVER = {"new": (bool, False), "world": (str, False), "save": (str, False), "mods": (list, True), "rows": (list, False), "config": (dict, False),
-          "kiln": (str, False)}
+          "kiln": (str, False), "also": (list, False)}
 PLAYER = {"name": (str, True), "kind": (str, True), "group": (str, False), "join": (bool, False), "ready": (str, False)}
 STEP = {"do": (str, True), "who": (str, False), "as": (str, False), "until": (dict, False)}
 UNTIL = {"event": "event?", "line": "text?", "count": "whole?", "within_s": "seconds", "where": "where?"}
@@ -68,6 +68,7 @@ class Scenario:
     new: bool = False
     world: str = ""        # the name of a world part
     kiln: str = "this"     # the Kiln of the first start
+    also: list = field(default_factory=list)  # names of folders that `run --also NAME=FOLDER` gives it, for the server's folder
     mods: list = field(default_factory=list)
     rows: list = field(default_factory=list)
     config: dict = field(default_factory=dict)
@@ -80,6 +81,12 @@ class Scenario:
     def script(self):
         path = self.folder / "steps.py"
         return path if path.is_file() else None
+
+    @property
+    def files(self):
+        """Its folder files/, whose files go into the server's folder as they lie there, or None."""
+        path = self.folder / "files"
+        return path if path.is_dir() else None
 
     @property
     def steady(self):
@@ -219,7 +226,7 @@ class Reader:
         if len(ways) != 1:
             self.wrong("[server] needs exactly one of new = true, world = \"name\" and save = \"name\"" + (f", not {' and '.join(ways)}" if ways else ""), "server")
         s.new, s.world = bool(got.get("new")), got.get("world") or got.get("save") or ""
-        for k in ("mods", "rows"):
+        for k in ("mods", "rows", "also"):
             xs = got.get(k, [])
             for x in xs:
                 if not isinstance(x, str):
@@ -230,15 +237,24 @@ class Reader:
         s.kiln = got.get("kiln", "this")
         if s.kiln not in KILNS:
             self.wrong(f"[server] kiln {s.kiln!r}: it is {verbs.TYPES['kiln']}", "server", key="kiln")
+        for p in sorted(s.files.rglob("*")) if s.files else ():
+            if p.is_file() and (why := bad_file(p.relative_to(s.files).as_posix(), "", mods=True)):
+                self.wrong(f"files/{p.relative_to(s.files).as_posix()} {why}", "server")
+        for x in s.also:
+            if not ID.fullmatch(x):
+                self.wrong(f"[server] also {x!r}: small letters, digits, dots and dashes only", "server", key="also")
         s.config = got.get("config", {})
         for rel, content in s.config.items():
             if why := bad_file(rel, content):
                 self.wrong(f"[server] config {rel!r}: {why}", "server", key="config")
 
 
-def bad_file(rel, content):
+def bad_file(rel, content, mods=False):
+    """Why the lab writes no such file, or None. mods: it may be a mod's."""
     if not rel or rel.startswith(("/", "\\")) or ".." in Path(rel).parts or "\\" in rel or ":" in rel:
         return "is a path inside the server's folder, with /"
+    if mods and rel.startswith(("mods/", "kiln/mods/")):
+        return None
     if rel.endswith((".exe", ".dll", ".kfc")):
         return "is a program or the game's data, not a setting"
     if os.path.normpath(rel).lower() in THE_LABS:
@@ -425,6 +441,10 @@ class Checker:
                 self.step_wrong(st, f"it waits {st['fields'].get('seconds', '?')} s without an event, because: {st['fields'].get('why', '?')}", level="note")
             if do == "restart" and any(m not in self.s.mods for m in st["fields"].get("without") or [] if isinstance(m, str)):
                 self.step_wrong(st, "without names a mod that is not in [server] mods", "without")
+            if do == "restart" and st["fields"].get("over") and "kiln" not in st["fields"]:
+                self.step_wrong(st, "over goes with kiln = \"this\" or \"last\": which files are unzipped?", "over")
+            if do == "restart" and st["fields"].get("new") and "back_to" in st["fields"]:
+                self.step_wrong(st, "the world is either new or that of an earlier start: new or back_to", "new")
         if st["until"] is not None:
             for k in st["until"]:
                 if k not in UNTIL:

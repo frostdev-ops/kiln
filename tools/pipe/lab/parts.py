@@ -5,8 +5,8 @@
     <store>/part/<kind>/<key>/MANIFEST.json   every file with size, mode and SHA-256, every link, every empty folder; the same on every machine
     <store>/part/<kind>/<key>/SEEN.json       how the files looked here when they were last hashed (size, time, inode)
 
-Kinds: game (Steam build), wine (release tag), prefix, runtime (Kiln as it is installed), labmods, snapshot, world, and tools (files
-that no release has). A lab gets hard links to a part's files, so a server that writes through one would change the part. That is
+Kinds: game (Steam build), wine (release tag), prefix, runtime (Kiln as it is installed), labmods, snapshot, world, tools (files
+that no release has) and files (what an owner puts into the server's folder: finished mods, mods of other loaders). A lab gets hard links to a part's files, so a server that writes through one would change the part. That is
 why a part is looked at before each start and after each stop. A changed part is dropped and the run is INFRA: nobody can say what
 it ran on.
 """
@@ -27,7 +27,7 @@ import time
 from .play import Broken, Machine
 
 PART_SCHEMA = 1
-KINDS = ("game", "wine", "prefix", "runtime", "labmods", "snapshot", "world", "tools")
+KINDS = ("game", "wine", "prefix", "runtime", "labmods", "snapshot", "world", "tools", "files")
 NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.@+-]{0,120}")
 WHOLE_BYTES = 1 << 30   # parts up to this size are hashed whole once in every run
 FULL_DAYS = 1.0         # larger ones once a day; in between a file is hashed when its size, time or inode changed
@@ -118,13 +118,13 @@ class Parts:
         """Puts the files of a folder into the store under this name. The part appears whole or not at all. take: the folder is ours, move it."""
         with self.lock(kind, key):
             have = self.get(kind, key)
-            if have and not take and (digest_of(self._table(Path(source))) != have.digest or {**have.facts, **(facts or {})} != have.facts):
+            if have and not take and (digest_of(self.table(Path(source))) != have.digest or {**have.facts, **(facts or {})} != have.facts):
                 raise Broken(f"there is a part {kind}/{key} already, with other files or facts. A key stands for one content: take another key, or drop "
                              f"the old part first (pipe lab part drop {kind}/{key})")
             return have or self._add(kind, key, Path(source), facts or {}, take)
 
     @staticmethod
-    def _table(source, called=None):
+    def table(source, called=None):
         """What a manifest says about each file of a folder."""
         if not source.is_dir():
             raise Broken(f"{source} is no folder")
@@ -175,7 +175,7 @@ class Parts:
                 os.rename(source, tmp / "files")
             else:
                 shutil.copytree(source, tmp / "files", symlinks=True)
-            files = self._table(tmp / "files", source)
+            files = self.table(tmp / "files", source)
             for rel, f in files.items():
                 if "sha256" in f:
                     os.chmod(tmp / "files" / rel, int(f["mode"], 8))
@@ -221,7 +221,7 @@ class Parts:
         """Drops what lab runs made by themselves and no run used for some days. What a person named stays. used: this run's own parts."""
         used = {p.name for p in used}
         for p in list(self.all()):
-            days = KEPT_DAYS if p.kind in ("runtime", "tools", "labmods") and HASHED.fullmatch(p.key) else BROUGHT_DAYS if MADE_HERE in p.facts else None
+            days = KEPT_DAYS if p.kind in ("runtime", "tools", "labmods", "files") and HASHED.fullmatch(p.key) else BROUGHT_DAYS if MADE_HERE in p.facts else None
             with contextlib.suppress(OSError):
                 if p.name in used:
                     os.utime(p.home / "SEEN.json")

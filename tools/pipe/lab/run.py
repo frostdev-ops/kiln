@@ -26,7 +26,7 @@ import formats
 from . import judge, scenario as scenarios, server as servers
 from .expect import Wrong
 from .mods import BuildFailed, Mods
-from .parts import Parts, canonical
+from .parts import Parts, canonical, digest_of
 from .play import Broken, CHANNEL_MODS, Lab, Machine, NotDone, ServerGone, Stopped
 from .ready import Maker, PIN, pinned
 
@@ -53,7 +53,7 @@ class Setup:
         self.grace_s, self.keep_lab = grace_s, keep_lab
         self.parts = Parts(store, say)
         self.room = room or servers.Room(self.runs / ".room")
-        self.chosen = {}
+        self.chosen, self.also = {}, {}  # also: name -> the part that --also gave
         self.stop = threading.Event()
         self.maker = Maker(self.repo, self.parts, say, self.stop.is_set)
 
@@ -136,7 +136,17 @@ class Setup:
                 raise Machine("the scenario starts the last release too, and nobody named it: --last FOLDER, an installed Kiln, and --last-tools")
             if set(s.mods) & set(CHANNEL_MODS):
                 self.has_bots(kiln, "--last-tools" if reference or k == "last" else "--tools")
-        return servers.Parted(c["game"], c["wine"], c["prefix"], kilns, {m: mods[m] for m in s.mods}, self.snapshot(), world, s.kiln)
+        more = [self.files_of(s.files)] if s.files else []
+        for name in s.also:
+            if name not in self.also:
+                raise Broken(f"the scenario needs files that are not in the repository: --also {name}=FOLDER, laid out as in the server's folder")
+            more.append(self.also[name])
+        return servers.Parted(c["game"], c["wine"], c["prefix"], kilns, {m: mods[m] for m in s.mods}, self.snapshot(), world, s.kiln, more)
+
+    def files_of(self, folder, name=""):
+        """The part of a folder whose files go into the server's folder."""
+        key = digest_of(self.parts.table(folder))[:24]
+        return self.parts.add("files", f"{name}@{key}" if name else key, folder)
 
 
 def script_of(s):
@@ -435,7 +445,7 @@ def run_all(found, setup, known, once=False):
     home = setup.runs / f"lab-{time.strftime('%Y%m%d-%H%M%S', time.gmtime())}-{os.urandom(3).hex()}"
     home.mkdir(parents=True)
     sweep(setup.runs, home)
-    setup.parts.tidy(setup.chosen.values())
+    setup.parts.tidy([*setup.chosen.values(), *setup.also.values()])
     setup.say(f"run {home}")
     wanted = {}
     for s in found:

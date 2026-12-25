@@ -69,10 +69,11 @@ def say(lab, who, text):
     return who.bot.say(text)
 
 
-@verb(who="must", line="text")
-def command(lab, who, line):
-    """The player runs a command of Kiln or a lab mod, without the /."""
-    return lab.command(who, line)
+@verb(who="must", line="text", mod="mod?", within_s="seconds?")
+def command(lab, who, line, mod=None, within_s=30):
+    """The player runs a command of Kiln or a lab mod, without the /. With `mod` the step waits until that mod wrote DONE, as `probe` does, and
+    keeps what it told until then: a line "LOOK {json}" as .LOOK, the last of each kind."""
+    return lab.command(who, line, mod, within_s)
 
 
 @verb(who="must", to="place")
@@ -205,11 +206,17 @@ def note(lab, values):
     return lab.note(values)
 
 
-@verb(end="end?", without="mods?", config="files?", back_to="start?", kiln="kiln?")
-def restart(lab, end="stop", without=(), config=None, back_to=None, kiln=None):
+@verb(end="end?", without="mods?", config="files?", back_to="start?", kiln="kiln?", over="yes?", new="yes?", anyway="yes?")
+def restart(lab, end="stop", without=(), config=None, back_to=None, kiln=None, over=False, new=False, anyway=False):
     """The server ends (stop: it saves; kill: at once, it saves nothing) and starts again, on the same world or on the one that start
     `back_to` left. Mods in `without` are left out this time. kiln = "this" or "last": from now on with the Kiln that is judged, or with the
-    last release, as an update changes it. Players who were there join again."""
+    last release, as an update changes it; with over = true as somebody does who unzips the server pack over the old one. new = true: another
+    server, whose world is new. anyway = true: it goes on when the server crashed while it stopped, for a scenario that asks about that. Players who
+    were there join again."""
     if end not in ("stop", "kill"):
         raise Broken(f'end = "{end}": it is "stop" or "kill"')
-    return lab.restart(end, tuple(without), config or {}, back_to, kiln)
+    if over and not kiln:
+        raise Broken('over = true goes with kiln = "this" or "last": which files are unzipped?')
+    if new and back_to is not None:
+        raise Broken("new and back_to: the world is either new or that of an earlier start")
+    return lab.restart(end, tuple(without), config or {}, back_to, kiln, over, new, anyway)

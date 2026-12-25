@@ -262,9 +262,10 @@ class Parted:
     """The parts one scenario is put together from. kilns: name -> Kiln, those that its starts ask for by name ("this", "last"); empty for the
     game without Kiln."""
 
-    def __init__(self, game, wine, prefix, kilns, mods, snapshot=None, world=None, now="this"):
+    def __init__(self, game, wine, prefix, kilns, mods, snapshot=None, world=None, now="this", more=()):
+        """more: folders whose files go into the server's folder as they lie there, as an owner puts them (mods of other loaders, finished mods)."""
         self.game, self.wine, self.prefix, self.kilns = game, wine, prefix, kilns
-        self.mods, self.snapshot, self.world, self.now = mods, snapshot, world, now
+        self.mods, self.snapshot, self.world, self.now, self.more = mods, snapshot, world, now, list(more)
 
     @property
     def kiln(self):
@@ -272,11 +273,11 @@ class Parted:
         return self.kilns.get(self.now)
 
     def all(self):
-        return [p for p in (self.game, self.wine, self.prefix, *(p for k in self.kilns.values() for p in k.parts), *self.mods.values(), self.snapshot, self.world) if p]
+        return [p for p in (self.game, self.wine, self.prefix, *(p for k in self.kilns.values() for p in k.parts), *self.mods.values(), self.snapshot, self.world, *self.more) if p]
 
     def told(self):
         more = {f"{name}/{p.kind}": p for name, k in self.kilns.items() if name != "this" for p in k.parts}
-        both = {p.kind if p.kind != "labmods" else f"labmods/{p.key.split('@')[0]}": p for p in self.all() if p not in more.values()}
+        both = {p.kind if p.kind not in ("labmods", "files") else f"{p.kind}/{p.key.split('@')[0]}": p for p in self.all() if p not in more.values()}
         return {name: f"{p.key} {p.digest[:16]}" for name, p in {**both, **more}.items()}
 
 
@@ -299,7 +300,8 @@ class Bench:
     def lay_out(self):
         self.look("before the start")
         p, k = self.parted, self.folder / "kiln"
-        self.parts.lay(p.game, self.folder, copy=["*.kfc"])
+        patched = any(f.startswith("mods/") for x in p.more for f in x.manifest["files"])  # by a loader that changes the game's data
+        self.parts.lay(p.game, self.folder, copy=["*.kfc", *(["*.kfc_resources"] if patched else [])])
         if p.kiln:
             self.lay_kiln()
         self.parts.lay(p.prefix, self.prefix, copy=written_in_prefix)
@@ -307,6 +309,8 @@ class Bench:
             self.parts.lay(p.snapshot, k / "data/boot-gamedata" / p.snapshot.key.split("@")[0])
         if p.world:
             self.parts.lay(p.world, self.folder / "savegame", copy=["*"])
+        for x in p.more:
+            self.parts.lay(x, self.folder, copy=["*"])  # a loader and a mod may write beside a mod
         (self.folder / "logs").mkdir(exist_ok=True)
         q, lab = self.ports
         self.put("enshrouded_server.json", dict(name=f"lab {self.scenario.id}", saveDirectory="./savegame", logDirectory="./logs", ip="127.0.0.1", queryPort=q,
@@ -315,11 +319,15 @@ class Bench:
         if not p.kiln:
             return
         self.put("kiln/config/network.json", dict(labPort=lab))
-        had = seen_json(self.folder / "kiln/kiln.json")
-        self.put("kiln/kiln.json", {**had, "server": {**had.get("server", {}), "policy": "any"}})
+        self.open_to_bots()
         for rel, content in self.scenario.config.items():
             self.put(rel, content)
         self.put_mods(())
+
+    def open_to_bots(self):
+        """The one setting of a lab: players without Kiln may join."""
+        had = seen_json(self.folder / "kiln/kiln.json")
+        self.put("kiln/kiln.json", {**had, "server": {**had.get("server", {}), "policy": "any"}})
 
     def lay_kiln(self):
         kiln = self.parted.kiln
@@ -327,9 +335,10 @@ class Bench:
         for t in kiln.tools:
             self.parts.lay(t, self.folder)
 
-    def change_kiln(self, name):
-        """Another Kiln takes the place of the one that ran, as an update does it: its files go, the new ones come. The settings (kiln.json and
-        config/), the world, the mods and what Kiln keeps about them stay."""
+    def change_kiln(self, name, over=False):
+        """Another Kiln takes the place of the one that ran, as Kiln's updaters do it: its files go, the new ones come. The settings (kiln.json and
+        config/), the world, the mods and what Kiln keeps about them stay. over: as an owner does it who unzips the server pack over the old one:
+        what the new one has not stays there, and its kiln.json replaces the owner's."""
         if name not in self.parted.kilns:
             raise Broken(f"kiln = {name!r}: this scenario's starts have {', '.join(self.parted.kilns)}")
         if name == self.parted.now:
@@ -337,8 +346,10 @@ class Bench:
         old, self.parted.now, kept = self.parted.kiln, name, []
         for rel in old.files | self.parted.kiln.files:
             path = self.folder / rel
+            if over and rel not in self.parted.kiln.files:
+                continue
             if path.is_file() or path.is_symlink():
-                if rel == "kiln/kiln.json" or rel.startswith("kiln/config/"):
+                if not over and rel == "kiln/kiln.json" or rel.startswith("kiln/config/"):
                     kept.append((path, path.with_name(path.name + ".kept")))
                     os.replace(*kept[-1])
                 else:
@@ -346,6 +357,8 @@ class Bench:
         self.lay_kiln()
         for path, aside in kept:
             os.replace(aside, path)
+        if over:
+            self.open_to_bots()
 
     def put(self, rel, content):
         """Writes a file of the lab's own. It takes the place of a link to a part's file and never writes through it."""
@@ -455,9 +468,13 @@ class Bench:
             if mod not in order:
                 why = next((x for x in log.splitlines() if mod in x and x.startswith(("[E", "[W"))), "kiln.log does not say why")
                 raise Broken(f"the lab mod {mod} did not load: {why[:300]}")
-        brought = {f.split("/")[2] for f in self.parted.kiln.runtime.manifest["files"] if f.startswith("kiln/mods/")}
-        if strange := [x for x in order if x not in mods and x not in brought]:
+        brought = {f.split("/")[2] for p in (self.parted.kiln.runtime, *self.parted.more) for f in p.manifest["files"] if f.startswith("kiln/mods/")}
+        if strange := [x for x in order if x not in mods and x not in brought and x not in self.old_mods()]:
             raise Machine(f"mods are loaded that neither the scenario names nor Kiln brought: {', '.join(strange)}")
+
+    def old_mods(self):
+        """The mods that the release before brought, when an update was unzipped over it."""
+        return {f.split("/")[2] for k in self.parted.kilns.values() for f in k.runtime.manifest["files"] if f.startswith("kiln/mods/")}
 
     def alive(self):
         """Whether the server's process is there. Raises Machine when it is gone and that says nothing about the server."""
@@ -501,15 +518,17 @@ class Bench:
                 raise ServerGone(f"the server ended by itself (code {end['ended']}) before it was asked to")
             lab.all_told()
 
-    def restart(self, lab, end="stop", without=(), config=None, back_to=None, kiln=None):
+    def restart(self, lab, end="stop", without=(), config=None, back_to=None, kiln=None, over=False, new=False, anyway=False):
         lab.there()
         self.stop(lab, end)
-        if self.unclean:
+        if self.unclean and not anyway:
             raise NotDone(f"{self.unclean}. So its world is not what a stop leaves")
         if kiln:
-            self.change_kiln(kiln)
+            self.change_kiln(kiln, over)
         self.look("after a stop")
         self.keep_world(self.record.start)
+        if new:
+            self.empty_world()
         if back_to is not None:
             self.back_to(back_to)
         self.put_mods(without)
@@ -528,14 +547,18 @@ class Bench:
                 if (self.folder / rel).is_dir():
                     shutil.copytree(self.folder / rel, self.worlds / f"start-{n}" / rel, ignore=shutil.ignore_patterns("boot-gamedata", AGENT))
 
-    def back_to(self, n):
-        kept = self.worlds / f"start-{n}"
-        if not kept.is_dir():
-            raise Broken(f"the world of start {n} was not kept: back_to must name an earlier start")
+    def empty_world(self):
         for rel in self.WORLD:
             for p in (self.folder / rel).iterdir() if (self.folder / rel).is_dir() else ():
                 if p.name not in ("boot-gamedata", AGENT):
                     shutil.rmtree(p) if p.is_dir() and not p.is_symlink() else p.unlink()
+
+    def back_to(self, n):
+        kept = self.worlds / f"start-{n}"
+        if not kept.is_dir():
+            raise Broken(f"the world of start {n} was not kept: back_to must name an earlier start")
+        self.empty_world()
+        for rel in self.WORLD:
             if (kept / rel).is_dir():
                 shutil.copytree(kept / rel, self.folder / rel, dirs_exist_ok=True)
 

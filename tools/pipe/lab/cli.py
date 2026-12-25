@@ -60,6 +60,7 @@ def parser():
     q.add_argument("--tools", metavar="KEY|DIR", help="what no release has (kiln/services/kiln-labbot.dll): a part, or a folder that becomes one")
     q.add_argument("--last", metavar="KEY|DIR", help="the last released Kiln as it is installed: a red is played again on it, and says whose fault it is")
     q.add_argument("--last-tools", metavar="KEY|DIR", help="as --tools, of the last release's build")
+    q.add_argument("--also", action="append", default=[], metavar="NAME=DIR", help="files for the server's folder that a scenario asks for ([server] also)")
     machine(q)
     q = sub("ready", "brings what every lab needs on this machine, the game, Wine and a prefix, when it is not there")
     machine(q)
@@ -201,7 +202,7 @@ def folder_part(setup, kind, text, how, option=""):
             fresh(text)
         elif not Path(text).is_dir():
             raise Broken(f"--{option.replace('/', '-')}{kind} {text}: there is no such folder")
-        text = setup.parts.add(kind, part_store.digest_of(setup.parts._table(Path(text)))[:24], text).key
+        text = setup.parts.add(kind, part_store.digest_of(setup.parts.table(Path(text)))[:24], text).key
     return setup.choose(kind, text, how, option)
 
 
@@ -234,6 +235,11 @@ def run(repo, a):
                 folder_part(setup, "tools", a.last_tools, "It is built from the last release's commit.", "last/")
         elif a.last_tools:
             raise Broken("--last-tools goes with --last")
+        for x in a.also:
+            name, _, folder = x.partition("=")
+            if not Path(folder or "/nonexistent").is_dir():
+                raise Broken(f"--also {x}: NAME=FOLDER, and the folder is there")
+            setup.also[name] = setup.files_of(Path(folder), name)
         home, results = runner.run_all(chosen, setup, known, once=a.once or engine)
         where = hand_over(home)
     worst = formats.worst(r["verdict"] for r in results)
