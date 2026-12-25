@@ -61,7 +61,7 @@ def parser():
     q = sub("part", "the parts on this machine")
     q.add_argument("op", choices=["list", "add", "check", "drop"])
     q.add_argument("args", nargs="*", metavar="KIND/KEY [FOLDER]")
-    q.add_argument("--fact", action="append", default=[], metavar="NAME=VALUE", help="for add: what is known about it (stamp=…, exe_sha256=…)")
+    q.add_argument("--fact", action="append", default=[], metavar="NAME=VALUE", help="for add: what is known about it (stamp=…, exe_sha256=…, for a prefix wine=…)")
     sub("words", "every verb, function and event a scenario can use")
     return p
 
@@ -218,8 +218,8 @@ def run(repo, a):
         for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
             signal.signal(s, lambda *_: setup.stop.set())
         setup.choose("game", a.game, "It is made when a new game build comes out.")
-        setup.choose("wine", a.wine, "It is made once for each machine image.")
-        setup.choose("prefix", a.prefix, "It is made once for each machine image.")
+        setup.choose_wine(a.wine)
+        setup.choose("prefix", a.prefix)
         if a.tools:
             folder_part(setup, "tools", a.tools, "It comes from the build of Kiln, beside the release.")
         folder_part(setup, "runtime", a.runtime, "Make it with the build, or name an installed Kiln with --runtime FOLDER.")

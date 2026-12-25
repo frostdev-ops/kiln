@@ -149,7 +149,7 @@ class World(unittest.TestCase):
         put(wine / "bin/wine", '#!/bin/sh\nexec "$@"\n', 0o755)
         put(wine / "bin/wineserver", "#!/bin/sh\nexit 0\n", 0o755)
         have.add("wine", "fake-1", wine)
-        have.add("prefix", "p1", put(self.tmp / "made/prefix/system.reg", "REGEDIT4\n").parent)
+        have.add("prefix", "p1", put(self.tmp / "made/prefix/system.reg", "REGEDIT4\n").parent, dict(wine="fake-1"))
         kiln = self.tmp / "made/runtime"
         put(kiln / "dinput8.dll", "kiln\n")
         put(kiln / "kiln/kiln.json", '{"server": {"policy": "refuse"}}')

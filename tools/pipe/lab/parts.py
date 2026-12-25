@@ -289,9 +289,11 @@ class Parts:
 
     # ---- putting it into a lab ----
     def lay(self, part, to, copy=(), only=None):
-        """The part's files in the folder `to`: hard links, and real copies of what matches `copy` (the server writes to those)."""
+        """The part's files in the folder `to`: hard links, and real copies of what matches `copy` (the server writes to those): patterns, or a
+        function of path and size."""
         import fnmatch
         to, made = Path(to), set()
+        copied = copy if callable(copy) else lambda rel, size: any(fnmatch.fnmatch(rel, p) for p in copy)
         for rel, f in part.manifest["files"].items():
             if only is not None and not any(fnmatch.fnmatch(rel, p) for p in only):
                 continue
@@ -304,7 +306,7 @@ class Parts:
                     os.symlink(f["to"], dst)
                 elif f["mode"] == "folder":
                     dst.mkdir(exist_ok=True)
-                elif any(fnmatch.fnmatch(rel, p) for p in copy):
+                elif copied(rel, f["size"]):
                     shutil.copyfile(src, dst)
                     os.chmod(dst, 0o755 if f["mode"] == "555" else 0o644)
                 else:

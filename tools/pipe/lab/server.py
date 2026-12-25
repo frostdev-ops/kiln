@@ -233,6 +233,11 @@ def end_all(folder, seconds=10.0):
     return sorted(was.values())
 
 
+def written_in_prefix(rel, size):
+    """What Wine and Windows programs may write in a prefix: the registry, the user's folders, every small file. The rest is Wine's own, over a GB."""
+    return not rel.startswith("drive_c/windows/") or size <= 65536
+
+
 class Parted:
     """The parts one scenario is put together from."""
 
@@ -270,7 +275,7 @@ class Bench:
         self.parts.lay(p.runtime, self.folder, copy=["kiln/*.json", "kiln/config/*"])  # Kiln writes its settings itself
         for t in p.tools:
             self.parts.lay(t, self.folder)
-        self.parts.lay(p.prefix, self.prefix, copy=["*"])
+        self.parts.lay(p.prefix, self.prefix, copy=written_in_prefix)
         if p.snapshot:
             self.parts.lay(p.snapshot, k / "data/boot-gamedata" / p.snapshot.key.split("@")[0])
         if p.world:
@@ -308,10 +313,11 @@ class Bench:
 
     # ---- a start ----
     def env(self):
-        """The server sees none of the runner's own settings. The engine finds what a step started by its mark, so that one stays."""
+        """The server sees none of the runner's own settings. The engine finds what a step started by its mark, so that one stays. The last two
+        are the server image's: without fsync GE-Proton runs the game at a third of its speed. Ubuntu's Wine knows neither."""
         env = {k: v for k, v in os.environ.items() if k == "PIPE_MARK" or not k.startswith(OURS) and k != "DISPLAY"}
         return {**env, "WINEPREFIX": str(self.prefix), "WINEDEBUG": "-all", "WINEDLLOVERRIDES": "mshtml=;dinput8=n,b;winedbg.exe=d",
-                "WAYLAND_DISPLAY": "kiln-no-display"}
+                "WAYLAND_DISPLAY": "kiln-no-display", "WINEFSYNC": "1", "PROTON_DISABLE_LSTEAMCLIENT": "1"}
 
     def start(self, lab):
         """Starts the server and waits until the world runs, the mods are loaded and the control channel answers."""
@@ -330,6 +336,7 @@ class Bench:
             lab.event("server.started", pid=self.keeper.pid)
             lab.doing = "it came up" if n == 1 else "it came up again"
             self.wait_ready(lab, began)
+            self.record.health["fsync"] = b"fsync: up and running" in (Path(self.evidence) / "server-output.txt").read_bytes()  # the Wine server says so
             lab.settled(time.monotonic() - began)
 
     def wait_ready(self, lab, began):

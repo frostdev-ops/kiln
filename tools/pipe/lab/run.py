@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import sys
 import threading
@@ -26,6 +27,7 @@ from .mods import BuildFailed, Mods
 from .parts import Parts, canonical
 from .play import Broken, CHANNEL_MODS, Lab, Machine, NotDone, ServerGone, Stopped
 
+WINE_PIN = ("docker/server/Dockerfile", re.compile(r"^ARG GE_PROTON_TAG=(\S+)", re.M))  # the server image's Wine
 LAB_TOOLS = "kiln/services/kiln-labbot.dll"  # no release has it; without it no bot can join
 EVIDENCE_DAYS = 30
 
@@ -48,19 +50,30 @@ class Setup:
 
     def choose(self, kind, key=None, how=""):
         """The part of this kind that the run uses: the one named, or the only one there is."""
-        have = [p for p in self.parts.all() if p.kind == kind]
+        have, of = [p for p in self.parts.all() if p.kind == kind], ""
+        if kind == "prefix":  # another Wine would first rebuild it, in the middle of the server's start
+            wine = self.chosen["wine"].key
+            have, of = [p for p in have if p.facts.get("wine") == wine], f" made with wine/{wine}"
+            how = f"Make one with that Wine and add it with --fact wine={wine}."
         if key:
-            got = [p for p in have if p.key == key] or [p for p in have if p.digest.startswith(key)]
+            got = [p for p in have if p.key == key] or [p for p in have if len(key) >= 8 and p.digest.startswith(key)]
             if len(got) != 1:
-                raise Machine(f"this machine has no part {kind}/{key}; it has {', '.join(p.key for p in have) or 'none of that kind'}. {how}")
+                raise Machine(f"this machine has no part {kind}/{key}{of}; it has {', '.join(p.key for p in have) or 'none of that kind'}. {how}")
         else:
             got = have
             if not got:
-                raise Machine(f"this machine has no part of the kind {kind}. {how}")
+                raise Machine(f"this machine has no part of the kind {kind}{of}. {how}")
             if len(got) > 1:
                 raise Broken(f"this machine has several parts of the kind {kind}: name one with --{kind}: {', '.join(p.key for p in got)}")
         self.chosen[kind] = got[0]
         return got[0]
+
+    def choose_wine(self, key=None):
+        """The Wine named, else the one KILN_LAB_WINE names (9: Ubuntu's Wine 9.0), else the server image's, for labs should run as players' servers do."""
+        file, pin = WINE_PIN
+        pinned = pin.search((self.repo / file).read_text(encoding="utf-8")) if (self.repo / file).is_file() else None
+        return self.choose("wine", key or os.environ.get("KILN_LAB_WINE") or (pinned[1] if pinned else None),
+                           f"The server image's Wine is meant ({file}); KILN_LAB_WINE or --wine names another.")
 
     def snapshot(self):
         """The game's boot data for this game build, when a lab made it before. Without it a start takes minutes longer, and nothing else changes."""

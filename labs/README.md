@@ -217,6 +217,11 @@ A name stands for one content: adding other files under it is refused. The folde
 ever ran; it becomes a part under the hash of its files, and so does the one of `--tools`. Those are dropped when no run used them for 5 days.
 The store and the runs must lie on one file system.
 
+A lab runs under the Wine of Kiln's server image: the part `wine/<GE_PROTON_TAG of docker/server/Dockerfile>`, the archive's folder `files`, with
+fsync. `KILN_LAB_WINE=9` or `--wine 9` takes `wine/9` instead, Ubuntu's Wine 9.0, for labs about that Wine. A prefix belongs to the Wine that made
+it: `part add prefix/NAME FOLDER --fact wine=<key of the Wine>`, and no other opens it. The result names the Wine (`parts`), whether fsync was on,
+the server's steps a second and the machine's load (`health`).
+
 A lab mod is built once for its sources and the Kiln it is compiled against, and its part holds only its own files. What Kiln's projects compile to is
 kept beside the parts, so after a change in one mod only that mod is compiled.
 

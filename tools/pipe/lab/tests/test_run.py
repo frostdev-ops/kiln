@@ -10,7 +10,7 @@ from unittest import mock
 import world
 from world import HITS, SHORT, STAMP, plain, put
 import formats
-from lab import run as runner
+from lab import parts, run as runner
 
 
 class Runs(world.Running):
@@ -115,6 +115,33 @@ class Runs(world.Running):
         code, said = self.pipe("run")
         self.assertEqual(code, 3)
         self.assertIn("prefix", said)
+
+    def test_the_wine_is_the_server_images(self):
+        have, prefix = parts.Parts(self.store), self.tmp / "made/prefix"
+        wine = self.tmp / "made/ge"
+        put(wine / "bin/wine", '#!/bin/sh\n[ "$WINEFSYNC$PROTON_DISABLE_LSTEAMCLIENT" = 11 ] && echo "wineserver: fsync: up and running." >&2\nexec "$@"\n', 0o755)
+        put(wine / "bin/wineserver", "#!/bin/sh\nexit 0\n", 0o755)
+        have.add("wine", "GE-1", wine)
+        self.scenario(SHORT)
+        self.assertIn("several parts of the kind wine", self.pipe("run")[1])
+        put(self.repo / "docker/server/Dockerfile", "FROM x\nARG GE_PROTON_TAG=GE-1\nARG GE_PROTON_ARCHIVE=GE-1.tar.gz\n")
+        code, said = self.pipe("run")  # p1 was made with the other Wine
+        self.assertEqual(code, 3)
+        self.assertIn("no part of the kind prefix made with wine/GE-1", said)
+        self.assertIn("--fact wine=GE-1", said)
+        self.assertIn("no part prefix/p1 made with wine/GE-1", self.pipe("run", "--prefix", "p1")[1])
+        have.add("prefix", "p2", prefix, dict(wine="GE-1"))
+        for wine, want, fsync in ((None, "GE-1", True), ("fake-1", "fake-1", False)):
+            with self.subTest(wine), mock.patch.dict(os.environ, {"KILN_LAB_WINE": wine} if wine else {}):
+                old = set(self.runs.glob("lab-*"))
+                code, said = self.pipe("run")
+                self.assertEqual(code, 0, said)
+                r = json.loads(next((set(self.runs.glob("lab-*")) - old).pop().glob("*/result.json")).read_text())
+                self.assertEqual((r["parts"]["wine"].split()[0], r["health"]["fsync"]), (want, fsync))
+        with mock.patch.dict(os.environ, KILN_LAB_WINE="9"):  # a short name is no beginning of a hash
+            code, said = self.pipe("run")
+        self.assertEqual(code, 3)
+        self.assertIn("no part wine/9; it has GE-1, fake-1", said)
 
     def test_bots_need_the_lab_tools(self):
         put(self.tmp / "plain/dinput8.dll", "kiln\n")

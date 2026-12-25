@@ -11,7 +11,7 @@ import unittest
 from unittest import mock
 
 import world
-from lab import parts
+from lab import parts, server
 from lab.play import Broken, Machine
 
 
@@ -71,6 +71,19 @@ class Store(world.World):
         with self.assertRaises(parts.Damaged) as e:
             self.again().check(p)
         self.assertIn("drive/Temp was a folder and is a file", str(e.exception))
+
+    def test_a_prefix_is_not_copied_whole(self):
+        """Wine's own libraries are over a GB. What a lab may write is its own all the same."""
+        big, small = "x" * 70000, "small"
+        for rel, text in (("drive_c/windows/system32/kernel32.dll", big), ("drive_c/windows/win.ini", small), ("drive_c/users/steamuser/big.dat", big), ("system.reg", big)):
+            world.put(self.tmp / "pfx" / rel, text)
+        p, lab = self.parts.add("prefix", "1", self.tmp / "pfx"), self.tmp / "lab"
+        self.parts.lay(p, lab, copy=server.written_in_prefix)
+        links = {rel for rel in p.manifest["files"] if (lab / rel).is_file() and os.path.samefile(lab / rel, p / rel)}
+        self.assertEqual(links, {"drive_c/windows/system32/kernel32.dll"})
+        for rel in ("drive_c/windows/win.ini", "drive_c/users/steamuser/big.dat", "system.reg"):
+            world.put(lab / rel, "written by the server")
+        self.again().check(p)
 
     def test_a_changed_byte(self):
         def change():
