@@ -153,8 +153,7 @@ class Verdicts(unittest.TestCase):
                 ("UNSURE", self.says("done", "", [good], [], steady=40.0, needs_steady=True)), ("UNSURE", self.says("done", "", [bad], [], needs_steady=True)),
                 ("PASS", self.says("done", "", [good], [], steady=59.0, needs_steady=True)), ("PASS", self.says("done", "", [good], [], steady=40.0)),
                 ("STOPPED", self.says("stopped", "x", [bad], [])), ("BROKEN", self.says("broken", "x", [bad], [])), ("INFRA", self.says("machine", "x", [bad], [])),
-                ("UNSURE", self.says("gone", "x", [bad], [])), ("FAIL", self.says("gone", "x", [good], [], reference="up")),
-                ("UNSURE", self.says("gone", "x", [bad], [], reference="old")), ("INFRA", self.says("gone", "x", [bad], [], reference="bare"))):
+                ("UNSURE", self.says("gone", "x", [bad], []))):  # with the last release asked: test_last.py
             self.assertEqual(want, got)
 
     def test_second_tries(self):

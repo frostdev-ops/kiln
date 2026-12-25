@@ -11,7 +11,8 @@ TYPES = {
     "text": "a text", "number": "a number", "whole": "a whole number from 1", "seconds": "seconds, more than 0", "yes": "true or false", "item": "an item's name",
     "template": "a template's name", "place": "[x, y, z], or { near = \"name\", by = [x, y, z] }", "thing": "the name of a player or of what a step made",
     "event": "an event of EVENTS.md", "where": "an expression about the event's fields", "values": "a table of name = expression",
-    "mods": "a list of mod ids", "mod": "a mod of [server] mods", "start": "the number of an earlier start", "files": "a table of file = content", "end": '"stop" or "kill"', "axis": "a number from -1 to 1",
+    "mods": "a list of mod ids", "mod": "a mod of [server] mods", "start": "the number of an earlier start", "files": "a table of file = content", "end": '"stop" or "kill"', "kiln": '"this" or "last"',
+    "axis": "a number from -1 to 1",
     "blow": '"light", "heavy" or "special"',
 }
 
@@ -204,10 +205,11 @@ def note(lab, values):
     return lab.note(values)
 
 
-@verb(end="end?", without="mods?", config="files?", back_to="start?")
-def restart(lab, end="stop", without=(), config=None, back_to=None):
+@verb(end="end?", without="mods?", config="files?", back_to="start?", kiln="kiln?")
+def restart(lab, end="stop", without=(), config=None, back_to=None, kiln=None):
     """The server ends (stop: it saves; kill: at once, it saves nothing) and starts again, on the same world or on the one that start
-    `back_to` left. Mods in `without` are left out this time. Players who were there join again."""
+    `back_to` left. Mods in `without` are left out this time. kiln = "this" or "last": from now on with the Kiln that is judged, or with the
+    last release, as an update changes it. Players who were there join again."""
     if end not in ("stop", "kill"):
         raise Broken(f'end = "{end}": it is "stop" or "kill"')
-    return lab.restart(end, tuple(without), config or {}, back_to)
+    return lab.restart(end, tuple(without), config or {}, back_to, kiln)

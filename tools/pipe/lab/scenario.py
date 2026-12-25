@@ -30,13 +30,15 @@ MOST_S = 1800
 TOP = {"schema": (int, True), "id": (str, True), "about": (str, True), "level": (str, True), "touches": (list, True), "gate": (bool, False),
        "limit_s": ((int, float), True), "needs": (list, False), "faults": (str, False), "server": (dict, True), "player": (list, False),
        "step": (list, True), "fact": (list, True), "control": (list, False)}
-SERVER = {"new": (bool, False), "world": (str, False), "save": (str, False), "mods": (list, True), "rows": (list, False), "config": (dict, False)}
+SERVER = {"new": (bool, False), "world": (str, False), "save": (str, False), "mods": (list, True), "rows": (list, False), "config": (dict, False),
+          "kiln": (str, False)}
 PLAYER = {"name": (str, True), "kind": (str, True), "group": (str, False), "join": (bool, False), "ready": (str, False)}
 STEP = {"do": (str, True), "who": (str, False), "as": (str, False), "until": (dict, False)}
 UNTIL = {"event": "event?", "line": "text?", "count": "whole?", "within_s": "seconds", "where": "where?"}
 ASKED = {"id": (str, True), "expect": (str, True)}
 TYPE_NAMES = {int: "a whole number", str: "a text", bool: "true or false", list: "a list", dict: "a table", (int, float): "a number"}
 GROUPS = ("admin", "least")
+KILNS = ("this", "last")  # the Kiln that is judged, and the last release
 THE_LABS = ("enshrouded_server.json", "kiln/config/network.json")  # the ports of this lab stand there
 ONLY_ITEMS = ("Weapon_", "Armor_", "Ammo_", "Food_", "Consumable_", "Tool_", "Shield_", "Ring_", "Backpack_")  # nothing but an item is called so
 
@@ -65,6 +67,7 @@ class Scenario:
     faults: str = ""       # why faults are expected here; "" = none are
     new: bool = False
     world: str = ""        # the name of a world part
+    kiln: str = "this"     # the Kiln of the first start
     mods: list = field(default_factory=list)
     rows: list = field(default_factory=list)
     config: dict = field(default_factory=dict)
@@ -81,6 +84,14 @@ class Scenario:
     @property
     def steady(self):
         return "steady" in self.needs
+
+    @property
+    def kilns(self):
+        """The Kilns that its starts have."""
+        asked = {self.kiln, *(st["fields"].get("kiln") for st in self.steps if st["do"] == "restart")}
+        if self.script:
+            asked |= set(re.findall(r"""kiln\s*=\s*["'](\w+)["']""", self.script.read_text(encoding="utf-8")))
+        return [k for k in KILNS if k in asked]
 
 
 class Places:
@@ -216,6 +227,9 @@ class Reader:
             setattr(s, k, [x for x in xs if isinstance(x, str)])
             for x in {x for x in s.__dict__[k] if s.__dict__[k].count(x) > 1}:
                 self.wrong(f"[server] {k} names {x!r} twice", "server", key=k)
+        s.kiln = got.get("kiln", "this")
+        if s.kiln not in KILNS:
+            self.wrong(f"[server] kiln {s.kiln!r}: it is {verbs.TYPES['kiln']}", "server", key="kiln")
         s.config = got.get("config", {})
         for rel, content in s.config.items():
             if why := bad_file(rel, content):
@@ -498,7 +512,7 @@ class Checker:
         if t == "start":
             now = 1 + sum(o["do"] == "restart" for o in self.s.steps[:st["n"] - 1])
             return None if 1 <= v <= now else f"there was no start {v} yet: this step ends start {now}"
-        if t == "end" and v not in ("stop", "kill") or t == "blow" and v not in ("light", "heavy", "special"):
+        if t == "end" and v not in ("stop", "kill") or t == "kiln" and v not in KILNS or t == "blow" and v not in ("light", "heavy", "special"):
             return "must be " + verbs.TYPES[t]
         if t == "files":
             return next((f"{rel!r}: {why}" for rel, content in v.items() if (why := bad_file(rel, content))), None)

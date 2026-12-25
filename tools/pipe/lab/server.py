@@ -246,18 +246,38 @@ def written_in_prefix(rel, size):
     return not rel.startswith("drive_c/windows/") or size <= 65536
 
 
-class Parted:
-    """The parts one scenario is put together from."""
+class Kiln:
+    """A Kiln as it is installed, and the files that go with it and are in no release (tools)."""
 
-    def __init__(self, game, wine, prefix, runtime, mods, snapshot=None, world=None, tools=()):
-        self.game, self.wine, self.prefix, self.runtime = game, wine, prefix, runtime
-        self.mods, self.snapshot, self.world, self.tools = mods, snapshot, world, tuple(tools)
+    def __init__(self, runtime, tools=()):
+        self.runtime, self.tools = runtime, tuple(tools)
+        self.parts = (runtime, *self.tools)
+
+    @property
+    def files(self):
+        return {f for p in self.parts for f in p.manifest["files"]}
+
+
+class Parted:
+    """The parts one scenario is put together from. kilns: name -> Kiln, those that its starts ask for by name ("this", "last"); empty for the
+    game without Kiln."""
+
+    def __init__(self, game, wine, prefix, kilns, mods, snapshot=None, world=None, now="this"):
+        self.game, self.wine, self.prefix, self.kilns = game, wine, prefix, kilns
+        self.mods, self.snapshot, self.world, self.now = mods, snapshot, world, now
+
+    @property
+    def kiln(self):
+        """The Kiln of the start that runs, or comes next."""
+        return self.kilns.get(self.now)
 
     def all(self):
-        return [p for p in (self.game, self.wine, self.prefix, self.runtime, *self.mods.values(), self.snapshot, self.world, *self.tools) if p]
+        return [p for p in (self.game, self.wine, self.prefix, *(p for k in self.kilns.values() for p in k.parts), *self.mods.values(), self.snapshot, self.world) if p]
 
     def told(self):
-        return {p.kind if p.kind != "labmods" else f"labmods/{p.key.split('@')[0]}": f"{p.key} {p.digest[:16]}" for p in self.all()}
+        more = {f"{name}/{p.kind}": p for name, k in self.kilns.items() if name != "this" for p in k.parts}
+        both = {p.kind if p.kind != "labmods" else f"labmods/{p.key.split('@')[0]}": p for p in self.all() if p not in more.values()}
+        return {name: f"{p.key} {p.digest[:16]}" for name, p in {**both, **more}.items()}
 
 
 class Bench:
@@ -280,9 +300,8 @@ class Bench:
         self.look("before the start")
         p, k = self.parted, self.folder / "kiln"
         self.parts.lay(p.game, self.folder, copy=["*.kfc"])
-        self.parts.lay(p.runtime, self.folder, copy=["kiln/*.json", "kiln/config/*"])  # Kiln writes its settings itself
-        for t in p.tools:
-            self.parts.lay(t, self.folder)
+        if p.kiln:
+            self.lay_kiln()
         self.parts.lay(p.prefix, self.prefix, copy=written_in_prefix)
         if p.snapshot:
             self.parts.lay(p.snapshot, k / "data/boot-gamedata" / p.snapshot.key.split("@")[0])
@@ -293,12 +312,40 @@ class Bench:
         self.put("enshrouded_server.json", dict(name=f"lab {self.scenario.id}", saveDirectory="./savegame", logDirectory="./logs", ip="127.0.0.1", queryPort=q,
                                                 slotCount=max(4, len(self.scenario.players)), voiceChatMode="Proximity", enableVoiceChat=False, enableTextChat=True,
                                                 userGroups=[dict(name=name, password=secrets.token_hex(8), **{r: may for r in RIGHTS}, reservedSlots=0) for name, may in GROUPS.items()]))
+        if not p.kiln:
+            return
         self.put("kiln/config/network.json", dict(labPort=lab))
         had = seen_json(self.folder / "kiln/kiln.json")
         self.put("kiln/kiln.json", {**had, "server": {**had.get("server", {}), "policy": "any"}})
         for rel, content in self.scenario.config.items():
             self.put(rel, content)
         self.put_mods(())
+
+    def lay_kiln(self):
+        kiln = self.parted.kiln
+        self.parts.lay(kiln.runtime, self.folder, copy=["kiln/*.json", "kiln/config/*"])  # Kiln writes its settings itself
+        for t in kiln.tools:
+            self.parts.lay(t, self.folder)
+
+    def change_kiln(self, name):
+        """Another Kiln takes the place of the one that ran, as an update does it: its files go, the new ones come. The settings (kiln.json and
+        config/), the world, the mods and what Kiln keeps about them stay."""
+        if name not in self.parted.kilns:
+            raise Broken(f"kiln = {name!r}: this scenario's starts have {', '.join(self.parted.kilns)}")
+        if name == self.parted.now:
+            return
+        old, self.parted.now, kept = self.parted.kiln, name, []
+        for rel in old.files | self.parted.kiln.files:
+            path = self.folder / rel
+            if path.is_file() or path.is_symlink():
+                if rel == "kiln/kiln.json" or rel.startswith("kiln/config/"):
+                    kept.append((path, path.with_name(path.name + ".kept")))
+                    os.replace(*kept[-1])
+                else:
+                    path.unlink()
+        self.lay_kiln()
+        for path, aside in kept:
+            os.replace(aside, path)
 
     def put(self, rel, content):
         """Writes a file of the lab's own. It takes the place of a link to a part's file and never writes through it."""
@@ -325,7 +372,7 @@ class Bench:
         n = self.record.start + 1
         self.keep(n - 1)
         with self.room.memory(lab.stop_asked) as free:
-            self.record.health.setdefault("starts", []).append(dict(start=n, free_gb=round(free, 1), load=round(os.getloadavg()[0], 1), foreign=foreign({os.getpid()})))
+            self.record.health.setdefault("starts", []).append(dict(start=n, kiln=self.parted.now if self.parted.kiln else "none", free_gb=round(free, 1), load=round(os.getloadavg()[0], 1), foreign=foreign({os.getpid()})))
             self.unclean = ""
             wine, began = self.parted.wine.files, time.monotonic()
             lab.agent, lab.counted = AGENT in self.scenario.mods and AGENT not in self.out, None
@@ -343,7 +390,7 @@ class Bench:
     def wait_ready(self, lab, began):
         mods = [m for m in self.scenario.mods if m not in self.out]
         channel = any(m in mods for m in (AGENT, OLD_AGENT))
-        up, looked, ran_at, off = {"world.running", "mods.done"}, 0, None, ""
+        up, looked, ran_at, off = {"world.running", "mods.done"} if self.parted.kiln else {"world.running"}, 0, None, ""
         want = up | ({"channel.open"} if channel else set())
         while True:
             lab.turn()
@@ -381,8 +428,10 @@ class Bench:
 
     def check_identity(self, log, all_of_it=False):
         """The server that runs is the one that was meant: Kiln's own stamp and the game's hash against the parts. all_of_it: both must have been told."""
+        if not self.parted.kiln:  # the game alone has nobody who tells
+            return
         now = self.record.health["starts"][-1]
-        for pattern, part, fact in ((STAMP, self.parted.runtime, "stamp"), (IMAGE, self.parted.game, "exe_sha256")):
+        for pattern, part, fact in ((STAMP, self.parted.kiln.runtime, "stamp"), (IMAGE, self.parted.game, "exe_sha256")):
             got, want = pattern.search(log), part.facts.get(fact)
             if got:
                 now[fact] = got[1]
@@ -406,7 +455,7 @@ class Bench:
             if mod not in order:
                 why = next((x for x in log.splitlines() if mod in x and x.startswith(("[E", "[W"))), "kiln.log does not say why")
                 raise Broken(f"the lab mod {mod} did not load: {why[:300]}")
-        brought = {f.split("/")[2] for f in self.parted.runtime.manifest["files"] if f.startswith("kiln/mods/")}
+        brought = {f.split("/")[2] for f in self.parted.kiln.runtime.manifest["files"] if f.startswith("kiln/mods/")}
         if strange := [x for x in order if x not in mods and x not in brought]:
             raise Machine(f"mods are loaded that neither the scenario names nor Kiln brought: {', '.join(strange)}")
 
@@ -452,11 +501,13 @@ class Bench:
                 raise ServerGone(f"the server ended by itself (code {end['ended']}) before it was asked to")
             lab.all_told()
 
-    def restart(self, lab, end="stop", without=(), config=None, back_to=None):
+    def restart(self, lab, end="stop", without=(), config=None, back_to=None, kiln=None):
         lab.there()
         self.stop(lab, end)
         if self.unclean:
             raise NotDone(f"{self.unclean}. So its world is not what a stop leaves")
+        if kiln:
+            self.change_kiln(kiln)
         self.look("after a stop")
         self.keep_world(self.record.start)
         if back_to is not None:

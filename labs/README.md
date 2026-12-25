@@ -70,7 +70,7 @@ expect = "swings(A) == 3"
 | `gate` | true: one of the labs a release has to pass. It needs a `[[control]]` |
 | `needs = ["steady"]` | the answer means nothing below 54 server steps a second: then it is UNSURE |
 | `faults = "why"` | this scenario makes Kiln catch a fault on purpose. Without it "Kiln caught no fault" is one more fact of every scenario |
-| `[server]` | exactly one of `new = true`, `world` and `save`; `mods`; `rows`; `config = { "kiln/config/x.json" = { … } }`, files written before the start (not the two with the lab's ports) |
+| `[server]` | exactly one of `new = true`, `world` and `save`; `mods`; `rows`; `kiln = "last"`: the first start has the last released Kiln; `config = { "kiln/config/x.json" = { … } }`, files written before the start (not the two with the lab's ports) |
 | `[[player]]` | `name`; `kind = "bot"`; `group` (`admin`, or `least`); `join = false`: comes with a `join` step; `ready`: `spawned` or `intro_over` |
 | `[[step]]` | `do` and the verb's fields; `who`; `as`: a name for what it gives; `until`: goes on once an event or a line came, or after `within_s` |
 | `[[fact]]` | what must be true |
@@ -115,7 +115,7 @@ UNSURE.
 | `pause` | seconds, why | nothing happens |
 | `mark` | name | a mark in the events |
 | `note` | values | works expressions out now and keeps them: `values = { before = "len(bag)" }` |
-| `restart` | [end], [without], [config], [back_to] | the server ends (`"stop"` saves, `"kill"` does not) and starts again; `without`: mods left out this time; `back_to = 1`: on the world that start 1 left |
+| `restart` | [end], [without], [config], [back_to], [kiln] | the server ends (`"stop"` saves, `"kill"` does not) and starts again; `without`: mods left out this time; `back_to = 1`: on the world that start 1 left; `kiln = "last"` or `"this"`: from now on with the last release, or with the Kiln that is judged. Its files change as an update changes them: settings, world, mods and Kiln's data stay |
 
 ## What `expect` can say
 
@@ -193,9 +193,9 @@ An ordinary mod with `kiln.mod.json`. A probe that works by itself logs `KIND {j
 | Verdict | Exit | When |
 |---|---|---|
 | PASS | 0 | every fact and control holds, no step waited in vain, and the server stopped with code 0 when asked |
-| FAIL | 1 | every control holds, a fact does not, and the same again in a second run |
-| UNSURE | 2 | a control does not hold, a fact was not seen, a step could not be done, red and then green, the facts hold but a step waited in vain or the server crashed while it stopped, or the server was gone and nobody asked yet whether the last release does it too |
-| INFRA | 3 | the machine, a part that is not what it was, events that were lost on the way, or a fault of the lab runner |
+| FAIL | 1 | every control holds and a fact does not, or the server is gone; the last release does it right here; and the same again in a second run |
+| UNSURE | 2 | a control does not hold, a fact was not seen, a step could not be done, red and then green, the facts hold but a step waited in vain or the server crashed while it stopped, or the server was gone and the last release gave no answer |
+| INFRA | 3 | the machine, a part that is not what it was, events that were lost on the way, a fault of the lab runner; or the last release is red here in the same way |
 | BROKEN | 4 | the scenario, its script or its lab mod is wrong |
 | STOPPED | 5 | somebody stopped it |
 
@@ -203,6 +203,22 @@ A run keeps its evidence: the scenario, the logs of every start, all events, wha
 that was asked wrongly costs a second and not another server. It is removed after 30 days.
 
 Only FAIL says that Kiln is broken. The result says so in a sentence, with the line of the fact and the code it is about.
+
+### Kiln or the lab?
+
+    python3 -I tools/pipe/lab run ID --runtime FOLDER --tools FOLDER --last FOLDER --last-tools FOLDER
+
+`--last` is the last released Kiln as it is installed. When a lab is red, or its server is gone, that Kiln plays the same scenario on the same
+machine, and the facts of both are compared:
+
+| The last release | Verdict |
+|---|---|
+| does right what is wrong here, or its server lasts and ours is gone | FAIL: Kiln is broken |
+| gets the same facts wrong, or its server is gone too | INFRA: another machine has to say. It may be this one, the lab, or a fault older than the release; it never becomes green by itself. When both servers are gone, the game without Kiln is started as well, and the message says whether that one lasts |
+| gives no answer: a control does not hold there, a lab mod does not load in it | a wrong fact stays FAIL, a server that is gone stays UNSURE |
+
+Without `--last` a wrong fact is FAIL and a server that is gone is UNSURE. What was wrong before Kiln came into it (a scenario with a mistake,
+a port that is taken, a server killed from outside) asks nobody. The evidence of these starts is in `last/` and `bare/` beside the run's own.
 
 ## Parts
 
@@ -213,13 +229,18 @@ and after each stop; when a byte is not what it was, the part is dropped and the
     python3 -I tools/pipe/lab part add game/1234567 FOLDER
     python3 -I tools/pipe/lab run ID --runtime FOLDER --tools FOLDER
 
+**A fresh machine needs no hand.** `run` brings what is missing, and `python3 -I tools/pipe/lab ready` does it before anybody waits: the server
+image's Wine from the address and SHA-512 in `docker/server/Dockerfile`, a prefix that this Wine makes, and the dedicated server, from the folder
+that `--game-from` or `KILN_LAB_GAME` names or from Steam without an account (`steamcmd`, some 8 GB). When there are several game builds, a lab
+takes the newest that this commit knows (`sigdb/builds/server`). A part that came like this is dropped when no run used it for 30 days.
+
 A name stands for one content: adding other files under it is refused. The folder of `--runtime` is Kiln as it is unpacked, where no server
 ever ran; it becomes a part under the hash of its files, and so does the one of `--tools`. `kiln-labbot.dll` in there has to come from the very
 build of that Kiln: Kiln hooks nothing for the library of another build. Those are dropped when no run used them for 5 days.
 The store and the runs must lie on one file system.
 
 A lab runs under the Wine of Kiln's server image: the part `wine/<GE_PROTON_TAG of docker/server/Dockerfile>`, the archive's folder `files`, with
-fsync. `KILN_LAB_WINE=9` or `--wine 9` takes `wine/9` instead, Ubuntu's Wine 9.0, for labs about that Wine. A prefix belongs to the Wine that made
+fsync. `KILN_LAB_WINE=9` or `--wine 9` takes `wine/9` instead, Ubuntu's Wine 9.0, for labs about that Wine; somebody has to add that part. A prefix belongs to the Wine that made
 it: `part add prefix/NAME FOLDER --fact wine=<key of the Wine>`, and no other opens it. The result names the Wine (`parts`), whether fsync was on,
 the server's steps a second and the machine's load (`health`).
 

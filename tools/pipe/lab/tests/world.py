@@ -157,6 +157,18 @@ class World(unittest.TestCase):
         put(kiln / "kiln/stamp.json", json.dumps(dict(stamp=STAMP)))
         have.add("runtime", "r1", kiln, dict(stamp=STAMP))
 
+    def kiln(self, name, stamp=STAMP, **faults):
+        """A folder with a Kiln as it is installed, for --runtime and --last, that has these faults (fake_server.py)."""
+        folder = self.tmp / "kilns" / name
+        parts._remove(folder)
+        shutil.copytree(self.tmp / "made/runtime", folder)
+        put(folder / "kiln/stamp.json", json.dumps(dict(stamp=stamp)))
+        put(folder / "kiln/services/kiln-world.dll", f"MZ\0{stamp.removeprefix('Kiln ')}\0")
+        put(folder / "kiln/services/kiln-labbot.dll", f"MZ\0{stamp.removeprefix('Kiln ')}\0")
+        if faults:
+            put(folder / "kiln/fake-build.json", json.dumps(faults))
+        return folder
+
     # ---- scenarios ----
     def scenario(self, text, script=None, mods=None, **fake):
         """Writes a scenario into the repository's labs/. fake: how the fake server misbehaves (kiln/config/fake.json)."""
@@ -207,7 +219,7 @@ class Running(World):
 
     def tearDown(self):
         self.assertEqual(self.left_behind(), [])
-        self.assertEqual([str(p) for p in self.runs.glob("lab-*/*/try-*/lab")], [])  # the servers' folders are gone, the evidence stays
+        self.assertEqual([str(p) for p in self.runs.glob("lab-*/*/try-*/lab*")], [])  # the servers' folders are gone, the evidence stays
         formats_ok = [formats.check_result({k: v for k, v in r.items() if k != "message"}) for r in getattr(self, "found", [])]
         self.assertEqual(len(formats_ok), len(getattr(self, "found", [])))
 

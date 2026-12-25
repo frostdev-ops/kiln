@@ -3,7 +3,7 @@
 
 world.py puts it into a `game` part as enshrouded_server.exe, and the `wine` part's bin/wine just runs it. So the runner starts, watches
 and stops it exactly as it does the real one. How it misbehaves stands in kiln/config/fake.json, which a scenario writes with
-[server] config or restart's config:
+[server] config or restart's config. A Kiln (a runtime part) may have its own faults in kiln/fake-build.json, and the game (a game part) in fake-game.json:
 
     boot_s        how long the start takes                      rate          server steps a second (60)
     die           [when, exit code, n]: "start", or the nth (1) time of an op
@@ -50,13 +50,14 @@ def load(rel, empty):
 
 class Server:
     def __init__(self):
-        self.how = load("kiln/config/fake.json", {})
+        self.how = {**load("fake-game.json", {}), **load("kiln/fake-build.json", {}), **load("kiln/config/fake.json", {})}
         self.port = load("kiln/config/network.json", {}).get("labPort")
         self.mods = sorted(p.parent.name for p in (HERE / "kiln/mods").glob("*/kiln.mod.json"))
         self.agent = "lab-agent" in self.mods and not self.how.get("silent")
         for d in ("logs", "kiln/logs", "kiln/state", "kiln/data/lab-agent", "savegame"):
             (HERE / d).mkdir(parents=True, exist_ok=True)
-        self.game, self.log = open("logs/enshrouded_server.log", "a", newline=""), open("kiln/logs/kiln.log", "a")
+        kiln = Path("dinput8.dll").exists()  # without it this is the bare game, and nobody writes Kiln's log
+        self.game, self.log = open("logs/enshrouded_server.log", "a", newline=""), open("kiln/logs/kiln.log" if kiln else os.devnull, "a")
         self.events = open("kiln/data/lab-agent/events.jsonl", "a") if self.agent else None
         self.world = load("savegame/world0.ksd", dict(id="00000000-1111-2222-3333-444444444444", revision=0, note=""))
         self.bots, self.things, self.later, self.ending, self.last = {}, {}, [], False, 0

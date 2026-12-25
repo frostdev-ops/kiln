@@ -21,18 +21,8 @@ class Faults(world.Running):
         r, said = self.lab(HITS, die=["swing", 139])
         self.assertEqual(r["verdict"], "UNSURE", said)
         self.assertRegex(r["message"], r"ended by itself \(code 139\) while .*step 2 \(swing\).*; the last line of its log: \S")
-        self.assertIn("reference", r["message"])
+        self.assertIn("name it with --last", r["message"])
         self.assertTrue((Path(r["evidence"]) / "boot-1/kiln.log").is_file())
-
-    def test_a_reference_start_decides(self):
-        """The place where the reference start comes in: here a function that says what it would have found."""
-        folder = self.scenario(HITS, die=["start", 1])
-        for said, want, words in (("up", "FAIL", "The last release starts here"), ("old", "UNSURE", "in the last release too"), ("bare", "INFRA", "without Kiln")):
-            setup, known, found = self.setup_of(folder, reference=lambda s, record, said=said: said)
-            _, results = runner.run_all(found, setup, known, once=True)
-            self.assertEqual(results[0]["verdict"], want)
-            self.assertIn(words, results[0]["message"])
-            self.assertRegex(results[0]["message"], r"ended by itself \(code 1\) while it came up")
 
     def test_a_hang(self):
         began = time.monotonic()

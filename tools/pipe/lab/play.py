@@ -427,8 +427,8 @@ class Lab:
             if t1 - t0 >= 5:
                 self.record.health["starts"][-1]["steps_per_s"] = round((b["step"] - a["step"]) / (t1 - t0), 1)
 
-    def restart(self, end="stop", without=(), config=None, back_to=None):
-        return self.bench.restart(self, end, without, config, back_to)
+    def restart(self, end="stop", without=(), config=None, back_to=None, kiln=None):
+        return self.bench.restart(self, end, without, config, back_to, kiln)
 
     # ---- the steps ----
     def run(self, extra):
