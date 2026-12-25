@@ -125,7 +125,7 @@ class World(unittest.TestCase):
         self.addCleanup(env.stop)
         for name in ("PIPE_REPORT", "PIPE_CORES", "PIPE_RAM_GB"):
             os.environ.pop(name, None)
-        for target, name, value in ((play, "INTRO_S", 0.3), (play, "ANSWER_S", 2.0), (server, "AGENT_S", 1.0), (server, "START_S", 4.0)):
+        for target, name, value in ((play, "INTRO_S", 0.3), (play, "ANSWER_S", 2.0), (server, "AGENT_S", 1.0), (server, "START_S", 4.0), (server, "ROWS_S", 1.0)):
             p = mock.patch.object(target, name, value)
             p.start()
             self.addCleanup(p.stop)

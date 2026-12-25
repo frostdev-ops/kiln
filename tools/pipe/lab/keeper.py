@@ -1,10 +1,11 @@
 # SPDX-License-Identifier: MIT
 """Holds one server: starts it, ends it when told, and leaves nothing behind, whatever happens to the runner.
 
-    python3 -I keeper.py '{"cmd": [...], "cwd": "...", "out": "...", "after": [...] | null}'
+    python3 -I keeper.py '{"cmd": [...], "cwd": "...", "out": "...", "after": [...] | null, "boss": the runner's process}'
 
 It reads one word a line on stdin (stop, kill) and writes one JSON object a line on stdout: {"pid"} when the server's process is there,
-{"ended", "how", "cpu_s", "peak_mb", "left"} when nothing of it is left. When stdin ends, the runner is gone: then the server ends too.
+{"ended", "how", "cpu_s", "peak_mb", "left", "stuck"} when nothing of it is left, or when what is left cannot be ended (stuck: its names).
+When stdin ends or the runner is no longer this process's parent, the runner is gone: then the server ends too.
 It is a process of its own because a runner that is killed cannot end anything any more. Wine's processes detach themselves from
 their parents; this one is made the parent of all of them (a "subreaper"), so none gets away.
 """
@@ -19,6 +20,7 @@ import sys
 import time
 
 GRACE_S = 60.0                  # a stop saves the world first
+STUCK_S = 20.0                  # what a kill has not ended by then waits for a disk or a driver, and nobody can end it
 SERVER = "enshrouded_serv"      # the kernel cuts a process name after 15 letters
 PR_SET_PDEATHSIG, PR_SET_CHILD_SUBREAPER = 1, 36
 
@@ -68,7 +70,7 @@ def main(spec):
         signal.signal(s, signal.SIG_IGN)  # a Ctrl-C at the runner's terminal: the runner decides, not we
     asked = []
     signal.signal(signal.SIGTERM, lambda *_: asked.append("kill"))
-    me, code, how, stop_at = os.getpid(), None, "itself", None
+    me, how, stop_at, kill_at = os.getpid(), "itself", None, None
 
     def child():
         signal.signal(signal.SIGINT, signal.SIG_DFL)
@@ -81,7 +83,7 @@ def main(spec):
         with open(spec["out"], "ab") as out:
             server = subprocess.Popen(spec["cmd"], cwd=spec["cwd"], stdin=subprocess.DEVNULL, stdout=out, stderr=out, start_new_session=True, preexec_fn=child)
     except OSError as exc:
-        say(ended=None, how="not started", why=str(exc), cpu_s=0, peak_mb=0, left=0)
+        say(ended=None, how="not started", why=str(exc), cpu_s=0, peak_mb=0, left=0, stuck=[])
         return
     say(pid=server.pid)
 
@@ -97,6 +99,8 @@ def main(spec):
             asked += [w.decode(errors="replace").strip() for w in words] + (["kill"] if closed else [])
         elif closed:
             time.sleep(0.1)
+        if kill_at is None and os.getppid() != spec["boss"]:  # a second way to see it, should the first one ever fail
+            asked.append("kill")
         while asked:
             word = asked.pop(0)
             if word == "stop" and stop_at is None:
@@ -104,22 +108,22 @@ def main(spec):
                 for p in names():
                     send(p, signal.SIGINT)
             elif word == "kill":
-                how = "kill"
+                how, kill_at = "kill", kill_at or time.monotonic()
                 for p in names():
                     send(p, signal.SIGKILL)
         if how == "stop" and time.monotonic() - stop_at > spec.get("grace_s", GRACE_S):
-            how = "forced"
+            how, kill_at = "forced", time.monotonic()
             for p in names():
                 send(p, signal.SIGKILL)
-            stop_at = time.monotonic() + 1e9
-    code = server.returncode
+        if kill_at and time.monotonic() - kill_at > STUCK_S:
+            break
     if spec.get("after"):  # wineserver -k: Wine's own way to end what the server left running
         try:
             subprocess.run(spec["after"], cwd=spec["cwd"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=15)
         except (OSError, subprocess.TimeoutExpired):
             pass
     end, left = time.monotonic() + 3, set()
-    while now := below(me):
+    while (now := below(me)) and time.monotonic() < end + STUCK_S:
         if time.monotonic() > end:  # what does not go by itself
             left |= set(now)
             for p in now:
@@ -128,7 +132,7 @@ def main(spec):
         reap()
     reap()
     use = resource.getrusage(resource.RUSAGE_CHILDREN)
-    say(ended=code, how=how, cpu_s=round(use.ru_utime + use.ru_stime, 2), peak_mb=use.ru_maxrss // 1024, left=len(left))
+    say(ended=server.returncode, how=how, cpu_s=round(use.ru_utime + use.ru_stime, 2), peak_mb=use.ru_maxrss // 1024, left=len(left), stuck=sorted(now.values()))
 
 
 def reap():

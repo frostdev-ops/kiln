@@ -6,14 +6,18 @@ and stops it exactly as it does the real one. How it misbehaves stands in kiln/c
 [server] config or restart's config:
 
     boot_s        how long the start takes                      rate          server steps a second (60)
-    die           [when, exit code]: when = "start" or an op    hang          when: it stops answering and working
+    die           [when, exit code, n]: "start", or the nth (1) time of an op
+    hang          when: it stops answering and working
     killed        when: ends by SIGKILL, as if from outside     deaf          true: a stop is not heard
     lose          so many of a swing's hits get lost            flaky         a file: hits are lost only while it does not exist
-    refuses       [op]: "unknown op"                            fault         true: writes a fault line
+    refuses       [op]: "unknown op"                            fault         a fault line: "native" or "mod"
     without_mod   a mod that does not load                      row_off       a capability row that is off
     stamp         another build stamp                           silent        true: the agent writes nothing
     writes        a file of the game that it writes into        child         true: leaves a process behind
+    drops         a kind of event: counted and never written    exit          the exit code after a stop
+    order         the load order that the log tells, or false: none
     port_taken    true: the lab port cannot be opened           never         true: a swing's blows never begin
+    listener      what goes wrong while the mod hit-listener listens: "loses" the hits, hears "nothing", or its command is "dead"
     replay        [file]: one recorded kiln.log for each start, written instead of its own mods' lines
 A mod's file says.txt holds lines that the mod "logs" once the world runs.
 """
@@ -52,7 +56,9 @@ class Server:
         self.game, self.log = open("logs/enshrouded_server.log", "a", newline=""), open("kiln/logs/kiln.log", "a")
         self.events = open("kiln/data/lab-agent/events.jsonl", "a") if self.agent else None
         self.world = load("savegame/world0.ksd", dict(id="00000000-1111-2222-3333-444444444444", revision=0, note=""))
-        self.bots, self.things, self.later, self.ending = {}, {}, [], False
+        self.bots, self.things, self.later, self.ending, self.last = {}, {}, [], False, 0
+        self.moments = []
+        self.listening, self.trouble = "hit-listener" in self.mods, self.how.get("listener")
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.sock.settimeout(0.01)
 
@@ -71,13 +77,15 @@ class Server:
 
     def tell(self, name, /, **fields):
         if self.agent:
+            self.last += 1
+        if self.agent and name != self.how.get("drops"):
             self.events.write(json.dumps(dict(event=name, step=self.step(), utc=time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime()), **fields)) + "\n")
             self.events.flush()
 
     def when(self, moment):
         """What goes wrong at the start or at an operation."""
-        code = self.how.get("die", ["", 0])
-        if code[0] == moment:
+        code, self.moments = self.how.get("die", ["", 0]), self.moments + [moment]
+        if code[0] == moment and self.moments.count(moment) == (code[2:] or [1])[0]:
             self.log.flush()
             os._exit(code[1])
         if self.how.get("killed") == moment:
@@ -111,10 +119,11 @@ class Server:
         good = [m for m in self.mods if m != self.how.get("without_mod")]
         for m in set(self.mods) - set(good):
             self.say("host", f"{m}: entry assembly could not be loaded: it asks for a member that is not there", "E")
-        rows = ["kiln.labbot", "combat.hits"]
+        rows = ["kiln.labbot", "combat.hits", "labbot.join", "spawn.create", "items.equip"]
         (HERE / "kiln/state/capabilities.json").write_text(json.dumps(dict(format=1, capabilities=[
             dict(name=r, state="unavailable" if r == self.how.get("row_off") else "available", reasonText="switched off" if r == self.how.get("row_off") else "") for r in rows])))
-        self.say("host", f"mods: {len(good)} loaded, {len(self.mods) - len(good)} failed, 0 skipped; load order: {', '.join(good)}")
+        order = self.how.get("order", ", ".join(good) or "-")
+        self.say("host", f"mods: {len(good)} loaded, {len(self.mods) - len(good)} failed, 0 skipped" + (f"; load order: {order}" if order else ""))
         self.tell("mods.done", loaded=len(good), failed=len(self.mods) - len(good), skipped=0)
         self.say("service:kiln-saves.dll", f"saves: world loaded: slot 0x0001 (world0.ksd), {self.world['id']}, revision {self.world['revision']}")
         if self.how.get("port_taken"):
@@ -129,8 +138,10 @@ class Server:
         self.play("[game_server] Switching state from LoadEcsScene to Run after 1.0s")
         self.tell("world.running")
         self.tell("registry.done")
-        if self.how.get("fault"):
+        if self.how.get("fault") == "native":
             self.say("mod:lab", "tick handler faulted (0xC0000005) and is off now", "E")
+        if self.how.get("fault") == "mod":
+            self.say("host", "mod lab threw in OnTick (1/5): System.NullReferenceException: Object reference not set", "E")
         if replay := self.how.get("replay"):
             text = Path(replay[starts - 1]).read_text(errors="replace")
             self.log.write("".join(x + "\n" for x in text.splitlines() if "[mod:" in x or "] saves: " in x or x.startswith("[E ")))
@@ -167,6 +178,7 @@ class Server:
                 self.frame(data, addr)
         self.save()
         self.play("[app] Trigger gameflow shutdown, exit: Ctrl_C")
+        sys.exit(self.how.get("exit", 0))
 
     # ---- the channel ----
     def frame(self, data, addr):
@@ -236,6 +248,12 @@ class Server:
 
     def op_command(self, q):
         b, word = self.bot(q), q["line"].split()
+        if word[0] == "listen" and "hit-listener" in self.mods:
+            if self.trouble == "dead":
+                return dict(found=True, done=True, output=["?"])
+            self.listening = word[1] == "on"
+            self.tell("hit-listener.listening", on=self.listening)
+            return dict(found=True, done=True, output=[word[1]])
         if word[0] not in ("lab", "admin"):
             return dict(found=False)
         if word[0] == "admin" and b["group"] != "admin":
@@ -256,7 +274,7 @@ class Server:
         return dict(destroyed=self.things.pop(q["entity"], None) is not None)
 
     def op_clock(self, q):
-        return dict(step=self.step())
+        return dict(step=self.step(), last=self.last)
 
     def op_settle(self, q):
         return dict(step=self.step() + q["steps"], after=q["steps"] / self.how.get("rate", 60))
@@ -268,6 +286,11 @@ class Server:
     def op_arm(self, q):
         self.bot(q)["arm"] = q["item"]
         return dict(slot=0)
+
+    def op_block(self, q):
+        if q["on"] and not (self.listening and self.trouble == "loses"):
+            self.later.append((time.monotonic() + 0.1, lambda: self.tell("block.done", bot=q["id"], by=q["target"], damage=0, stamina=9)))
+        return dict(id=q["id"], on=q["on"])
 
     def op_health(self, q):
         return dict(health=self.things[q["entity"]]["health"], max=1000.0)
@@ -286,7 +309,10 @@ class Server:
             if self.how.get("never"):
                 self.tell("swing.done", bot=b["id"], weapon="", blow=n + 1, started=False, error="the bot sits")
                 return
-            if n >= lost and q["target"] in self.things:
+            gone = self.listening and self.trouble == "loses"
+            if self.listening and self.trouble not in ("loses", "nothing"):
+                self.tell("hit-listener.heard", by=b["entity"], target=q["target"], impact=n)
+            if n >= lost and not gone and q["target"] in self.things:
                 t = self.things[q["target"]]
                 t["health"] -= 25.0
                 self.tell("hit.done", by=b["entity"], target=q["target"], damage=25.0, health=t["health"])

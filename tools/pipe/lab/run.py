@@ -107,7 +107,7 @@ def play(s, setup, parted, folder, evidence):
     shutil.copytree(s.folder, evidence / "scenario", ignore=shutil.ignore_patterns("mods", "__pycache__"))
     record = judge.Record(evidence, agent=judge.AGENT in s.mods)
     use = dict(cpu_s=0.0, peak_mb=0)
-    end, why, clean = "done", "", True
+    end, why, unclean = "done", "", ""
 
     def one(f):
         """Runs a part of the course; says how it ended."""
@@ -126,10 +126,12 @@ def play(s, setup, parted, folder, evidence):
             return "early", f"{lab.doing}: {exc}"
         except OSError as exc:
             return "machine", f"{type(exc).__name__}: {exc}"
-        except Exception as exc:  # what steps.py or the runner did not expect: a mistake in a script, with its place
-            at = next((f"{Path(x.filename).name}:{x.lineno}" for x in reversed(traceback.extract_tb(exc.__traceback__))), "?")
+        except Exception as exc:  # what steps.py did not expect, with its place; or the runner itself
             (evidence / "error.txt").write_text(traceback.format_exc(), encoding="utf-8")
-            return "broken", f"{lab.doing}: {type(exc).__name__}: {exc} ({at})"
+            at = [x for x in traceback.extract_tb(exc.__traceback__) if s.script and x.filename == str(s.script)]
+            if at:
+                return "broken", f"{lab.doing}: {type(exc).__name__}: {exc} ({at[-1].filename.rsplit('/', 1)[-1]}:{at[-1].lineno})"
+            return "machine", f"{lab.doing}: the lab runner itself failed: {type(exc).__name__}: {exc} (error.txt beside the evidence has the place)"
 
     with setup.room.slot(setup.say, setup.stop.is_set), setup.room.ports() as ports:
         lab = Lab(s, record, None, None)
@@ -147,31 +149,39 @@ def play(s, setup, parted, folder, evidence):
             end, why = one(course)
             if bench.keeper:
                 after, words = one(lambda: bench.stop(lab, "stop" if end in ("done", "early") else "kill"))
-                clean = bench.clean or end not in ("done", "early")
+                unclean = bench.unclean if end in ("done", "early") else ""
                 if after != "done" and end in ("done", "early"):
                     end, why = after, words
         finally:
-            with contextlib.suppress(Exception):
-                bench.close(lab)
+            after, words = one(lambda: bench.close(lab))
+            if after == "machine" and end not in ("stopped", "machine"):
+                end, why = after, words
         # what a server wrote through a link would be in every later lab
         after, words = one(lambda: bench.look("after the stop"))
         if after == "machine" and end not in ("stopped", "machine"):
             end, why = after, words
         use.update(cpu_s=bench.cpu_s, peak_mb=bench.peak_mb)
-    return end, why, record, clean, use
+    return end, why, record, unclean, use
 
 
 def steps_a_second(record):
-    """The slowest start's rate, or None: counted by the agent, else from Kiln's own minute lines."""
-    rates = [x["steps_per_s"] for x in record.health.get("starts", []) if "steps_per_s" in x]
-    if not rates:
-        for n in record.starts():
-            with contextlib.suppress(OSError, ValueError, KeyError, IndexError):
-                rates.append(float(json.loads(record.file(n, "tick-stats.jsonl").read_text().splitlines()[-1])["rate"]))
-    return min(rates) if rates else None
+    """The slowest start's rate: counted by the agent, else from Kiln's own minute lines. None when one start has neither."""
+    rates = []
+    for x in record.health.get("starts", []):
+        try:
+            rates.append(x["steps_per_s"] if "steps_per_s" in x else
+                         float(json.loads(record.file(x["start"], "tick-stats.jsonl").read_text().splitlines()[-1])["rate"]))
+        except (OSError, ValueError, KeyError, IndexError, TypeError):
+            return None
+    return min(rates, default=None)
 
 
-def judged(s, record, end, why, clean=True, reference=None):
+def late(record):
+    """The first step whose `until` waited in vain, in words, or ""."""
+    return next((f"step {x['n']} ({x['do']}) went on in vain: {x['why']}" for x in record.steps if x.get("outcome") == "late"), "")
+
+
+def judged(s, record, end, why, unclean="", reference=None):
     """(verdict, message, facts, controls) of what a run left behind."""
     facts, controls = [], []
     try:
@@ -182,7 +192,7 @@ def judged(s, record, end, why, clean=True, reference=None):
             at = next((f" ({Path(x.filename).name}:{x.lineno})" for x in reversed(traceback.extract_tb(exc.__traceback__))), "")
             return "BROKEN", str(exc) if isinstance(exc, (Wrong, Broken)) else f"a function for expect ended with {type(exc).__name__}: {exc}{at}", [], []
     said = reference(s, record) if end == "gone" and reference else None
-    verdict, message = judge.decide(end, why, facts, controls, clean, steps_a_second(record), s.steady, said)
+    verdict, message = judge.decide(end, why, facts, controls, unclean, steps_a_second(record), s.steady, said, late(record))
     return verdict, message, facts, controls
 
 
@@ -191,21 +201,23 @@ def one_run(s, setup, mods, home, n):
     began, clock = formats.now(), time.monotonic()
     folder, evidence = home / f"try-{n}/lab", home / f"try-{n}/evidence"
     folder.mkdir(parents=True)
-    parted, record, clean, use = None, judge.Record(evidence), True, dict(cpu_s=0.0, peak_mb=0)
+    parted, record, unclean, use = None, judge.Record(evidence), "", dict(cpu_s=0.0, peak_mb=0)
     try:
         parted = setup.parted(s, mods)
-        end, why, record, clean, use = play(s, setup, parted, folder, evidence)
-    except Machine as exc:
-        end, why = "machine", str(exc)
+        end, why, record, unclean, use = play(s, setup, parted, folder, evidence)
     except Stopped as exc:
         end, why = "stopped", str(exc)
+    except Broken as exc:
+        end, why = "broken", str(exc)
+    except (Machine, OSError) as exc:
+        end, why = "machine", str(exc)
     finally:
         if not setup.keep_lab:
             _remove(folder)
     evidence.mkdir(parents=True, exist_ok=True)
-    verdict, message, facts, controls = judged(s, record, end, why, clean, setup.reference)
+    verdict, message, facts, controls = judged(s, record, end, why, unclean, setup.reference)
     record.health["steps_per_s"] = steps_a_second(record)
-    record.end = dict(end=end, why=why, clean=clean)
+    record.end = dict(end=end, why=why, unclean=unclean)
     record.save(evidence / "record.json")
     parts = parted.told() if parted else {}
     result = result_of(s, setup, verdict, message, facts, controls, parts, record, began=began, wall_s=round(time.monotonic() - clock, 1), cpu_s=use["cpu_s"],
@@ -323,7 +335,13 @@ def run_all(found, setup, known, once=False):
             write_result(home / s.id / "result.json", r)
             setup.say(line_of(r))
             return r
-        return tries(s, setup, mods, home / s.id, once, alone)
+        try:
+            return tries(s, setup, mods, home / s.id, once, alone)
+        except Exception as exc:  # a full disk, or a fault of the runner: the other scenarios keep their results
+            traceback.print_exc()
+            r = result_of(s, setup, "INFRA", f"the lab runner itself failed: {type(exc).__name__}: {exc}", [], [], {}, judge.Record())
+            setup.say(line_of(r))
+            return r
     with ThreadPoolExecutor(max(1, setup.room.slots)) as pool:
         return home, list(pool.map(one, found))
 
@@ -339,9 +357,10 @@ def sweep(runs, home):
     for old in Path(runs).glob("lab-*"):
         if old == home or not (left := list(old.glob("*/try-*/lab"))):
             continue
-        with contextlib.suppress(OSError), open(old / ".held", "a") as g:
+        with contextlib.suppress(OSError, Machine), open(old / ".held", "a") as g:
             fcntl.flock(g, fcntl.LOCK_EX | fcntl.LOCK_NB)
             for x in left:
+                servers.end_all(x)
                 _remove(x)
 
 
@@ -352,7 +371,7 @@ def again_from(folder, repo, use=None):
     s = scenarios.Reader(use or folder / "scenario", repo).read()
     if s is None:
         raise Broken(f"{use or folder / 'scenario'} has no scenario that can be read")
-    return judged(s, record, record.end["end"], record.end["why"], record.end["clean"])
+    return judged(s, record, record.end["end"], record.end["why"], record.end["unclean"])
 
 
 def _remove(folder):

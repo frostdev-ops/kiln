@@ -10,7 +10,7 @@ from pathlib import Path
 import re
 import time
 
-from . import expect
+from . import expect, seen
 
 
 class Broken(Exception):
@@ -36,7 +36,7 @@ class Stopped(Exception):
 INTRO_S = 20.0       # a new character's first-time spawn scene takes 17.7 s of game time; only used where no agent tells its end
 KEEP_ALIVE_S = 20.0  # Kiln forgets a lab script that it heard nothing from for 60 s
 JOIN_S = 90.0
-ANSWER_S = 15.0      # a question to the server that has no answer by then: it hangs
+ANSWER_S = 30.0      # a question to the server that has no answer by then: it hangs
 AGENT, OLD_AGENT = "lab-agent", "labbot-test"
 CHANNEL_MODS = (AGENT, OLD_AGENT)
 WATCHING = ("wait", "probe", "settle", "pause", "mark", "note", "position", "inventory")  # steps that do nothing: a wait after them still counts from the step before
@@ -49,6 +49,7 @@ SAID = [
      lambda m: dict(loaded=int(m[1]), failed=int(m[2]), skipped=int(m[3]))),
     ("kiln", re.compile(r"saves: world written: revision (\d+)"), "world.saved", lambda m: dict(revision=int(m[1]))),
     ("kiln", re.compile(r"^(?=.*faulted \(0x)\[\w [^\]]*\] \[([^\]]*)\] (.*)"), "fault", lambda m: dict(mod=m[1], text=m[2][:300])),
+    ("kiln", re.compile(r"^\[E [^\]]*\] \[[^\]]*\] mod (\S+) ((?:threw|fault) in .*)"), "fault", lambda m: dict(mod=m[1], text=m[2][:300])),
 ]
 
 
@@ -109,7 +110,8 @@ class Lab:
         self.end, self.limit = None, limit_s or scenario.limit_s
         self.since = (0, 0)  # the last step that did something began here: what `wait` and `until` count
         self.tails, self.names, self.stop_asked = {}, {}, lambda: False
-        self.told, self.agent_spoke = set(), False  # what this start's logs have said; whether the agent wrote an event
+        self.told, self.agent_spoke = set(), 0  # what this start's logs have said; how many events the agent wrote
+        self.agent_last = None  # how many it says it wrote
         self.doing = "the server came up"
         record.players = list(self.players)
 
@@ -120,7 +122,7 @@ class Lab:
         self.tails = dict(game=Tail(folder / "logs/enshrouded_server.log"), kiln=Tail(folder / "kiln/logs/kiln.log"),
                           agent=Tail(folder / f"kiln/data/{AGENT}/events.jsonl"))
         self.record.begin_start(start, self.tails["kiln"])
-        self.since, self.names, self.told, self.agent_spoke = self.mark_here(), {}, set(), False
+        self.since, self.names, self.told, self.agent_spoke, self.agent_last = self.mark_here(), {}, set(), 0, None
 
     def settled(self, seconds):
         """The server is up."""
@@ -172,15 +174,15 @@ class Lab:
                 for where, pattern, event, fields in SAID:
                     if where == name and (m := pattern.search(line)):
                         self.told.add(event)
-                        if not self.agent or event == "fault":  # the agent tells the rest itself, with its server step; faults in native code it never sees
+                        if not self.agent or event == "fault":  # the agent tells the rest itself, with its server step. It never sees faults in native code
                             self.event(event, "log", **fields(m))
         for line in self.tails["agent"].new() if "agent" in self.tails else ():
             try:
-                e = json.loads(line)
+                e = seen.strict(line)
                 name = e.pop("event")
             except (ValueError, KeyError, TypeError, AttributeError):
                 raise Broken(f"{AGENT} wrote a line that is no event: {line[:200]!r}") from None
-            self.agent_spoke = True
+            self.agent_spoke += 1
             self.event(name, "agent", **{k: v for k, v in e.items() if k not in ("from", "n", "start")})
 
     def turn(self, seconds=0.05):
@@ -344,8 +346,13 @@ class Lab:
         return out
 
     def clock(self):
-        """(server step, monotonic time), or None where no agent can tell."""
-        return (self.ask("clock")["step"], time.monotonic()) if self.agent and self.labbot else None
+        """(the agent's answer, monotonic time), or None where no agent can tell."""
+        return (self.ask("clock"), time.monotonic()) if self.agent and self.labbot else None
+
+    def all_told(self):
+        """Raises when an event that the agent counted did not arrive: a fact that counts events would be wrong either way."""
+        if self.agent_last is not None and self.agent_spoke < self.agent_last:
+            raise Machine(f"the mod {AGENT} told {self.agent_last} events in start {self.record.start}, and only {self.agent_spoke} are in its file")
 
     # ---- players come and go ----
     def join(self, who):
@@ -409,9 +416,11 @@ class Lab:
     def count_steps(self):
         """How many steps a second the server made since its players were ready; only where the agent can tell."""
         with contextlib.suppress(NotDone, Broken, ServerGone, TypeError):
-            (a, t0), (b, t1) = self.counted, self.clock()
+            b, t1 = self.clock()
+            self.agent_last = b.get("last")
+            a, t0 = self.counted
             if t1 - t0 >= 5:
-                self.record.health["starts"][-1]["steps_per_s"] = round((b - a) / (t1 - t0), 1)
+                self.record.health["starts"][-1]["steps_per_s"] = round((b["step"] - a["step"]) / (t1 - t0), 1)
 
     def restart(self, end="stop", without=(), config=None, back_to=None):
         return self.bench.restart(self, end, without, config, back_to)
@@ -454,6 +463,6 @@ class Lab:
 
     def keep(self, name, got):
         try:
-            self.kept[name] = json.loads(json.dumps(got))
+            self.kept[name] = json.loads(json.dumps(got, allow_nan=False))
         except (TypeError, ValueError):
             raise Broken(f"what the step gave for as = {name!r} is no plain value: {type(got).__name__}") from None
