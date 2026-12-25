@@ -21,6 +21,13 @@
 - `static TryGetState(out ClientDayTime state) -> bool` — Like `ClientTime.State`, without throwing: false when there is no client clock now (`ClientTime.WhyNot`).
 - `static WhyNot() -> string?` — Why there is no client clock now; null when there is one.
 
+## CloudDrift `0.2.79` — Where the cloud layer over the whole world drifts and how fast: the game's own numbers (`Time.CloudDrift`).
+- `CloudDrift()`
+- `CloudDrift(Vector3 Direction, float Speed, float Heading)`
+- `Direction { get; init; } -> Vector3` — Unit vector of where the clouds go TO: x east, y 0, z north.
+- `Heading { get; init; } -> float` — The same direction as a compass heading in degrees: 0 north (+z), 90 east (+x), below 360.
+- `Speed { get; init; } -> float` — Metres per second of the weather's clock (the day/night clock); 10 to 35 in the game's data.
+
 ## DayStartedEvent — The day phase began (the clock passed `DayTimeState.DayStart`, also by a set or sleeping).
 - `Hours { get; } -> double` — The time of day when Kiln noticed (hours, 0..24; `DayTimeState.Hours`).
 - `State { get; } -> DayTimeState` — The clock when Kiln noticed.
@@ -44,13 +51,39 @@
 - `WeatherAvailable { get; init; } -> bool` — Whether `Time.ResetWeather` can work.
 - `WeatherLayers { get; init; } -> int` — Number of weather layers (0 = unknown).
 
+## KilnWind `0.2.79` — Kiln's own "how windy is it" at one place (`Time.KilnWindAt`).
+- `KilnWind()`
+- `KilnWind(float Strength, KilnWindForce Force, Vector3? Direction, float? Heading)`
+- `Direction { get; init; } -> Vector3?` — Unit vector of where the wind blows TO: x east, y 0, z north.
+- `DisplayName { get; } -> string` — The word for `KilnWind.Force`, in English: "Calm", "Breezy", "Strong" or "Storm".
+- `Force { get; init; } -> KilnWindForce` — The word for `Strength`.
+- `Heading { get; init; } -> float?` — The same direction as a compass heading in degrees: 0 north (+z), 90 east (+x), below 360.
+- `Strength { get; init; } -> float` — 0..1 by the rule under `Time.KilnWindAt`.
+
+## KilnWindForce `0.2.79` — Kiln's word for its own wind number (`KilnWind.Force`).
+enum: Calm, Breezy, Strong, Storm
+
 ## NightStartedEvent — The night phase began (see `DayStartedEvent`).
 - `Hours { get; } -> double` — The time of day when Kiln noticed (hours, 0..24; `DayTimeState.Hours`).
 - `State { get; } -> DayTimeState` — The clock when Kiln noticed.
 
+## PlaceWeather `0.2.79` — The game's weather at one place (`Time.WeatherAt`): the four weights its own fires and wet players ask for, 0..1 each, adding up to 1.
+- `PlaceWeather()`
+- `PlaceWeather(float Clear, float Rain, float Snow, float Blizzard)`
+- `Blizzard { get; init; } -> float` — How much blizzard.
+- `Clear { get; init; } -> float` — What is left without rain, snow or blizzard.
+- `DisplayName { get; } -> string` — The name of `PlaceWeather.Kind`, in English: "Clear", "Rain", "Snow" or "Blizzard".
+- `Kind { get; } -> PlaceWeatherKind` — The weather with the largest weight there (of two equal ones the first in the order clear, rain, snow, blizzard).
+- `Rain { get; init; } -> float` — How much rain.
+- `Snow { get; init; } -> float` — How much snow.
+
+## PlaceWeatherKind `0.2.79` — One of the game's four weathers (its `WeatherState`).
+enum: Clear, Rain, Snow, Blizzard
+
 ## Time — The server world's time of day (service `kiln.time`).
 - `static Available { get; } -> bool` — True when the native service is loaded and usable on this game build (capability `kiln.time`).
 - `static CanSetSpeed { get; } -> bool` — True when this build can hold the clock's speed (`Time.SetSpeed`, `Time.SetCycle`; capability `time.speed`).
+- `static CloudDrift { get; } -> CloudDrift?` `0.2.79` — The drift of the cloud layer over the whole world: the game's own numbers, a new heading and speed with each cloud...
 - `static Cycle { get; } -> TimeCycle` — The day and night cycle as the held speed shows it.
 - `static DayLength { get; } -> TimeSpan` — Real time the day phase lasts (game setting `dayTimeDuration`; `DayTimeState.DayLength`).
 - `static readonly FastCycle -> TimeSpan` — A whole day and night takes this long in `TimeCycle.Fast`.
@@ -58,6 +91,7 @@
 - `static Format(double hours) -> string` — "HH:mm" for hours 0..24.
 - `static HeldSpeed { get; } -> double?` — The clock speed Kiln holds (0 = stopped, 1 = the game's normal speed), or null when the game decides (1, faster...
 - `static IsDay { get; } -> bool` — True in the day phase, as of the last step (`DayTimeState.IsDay`).
+- `static KilnWindAt(WorldPosition position) -> KilnWind?` `0.2.79` — Kiln's OWN "how windy is it here".
 - `static readonly MaxWeatherDuration -> TimeSpan` `0.2.2` — The longest duration `Time.SetWeather` takes (game time).
 - `static NightLength { get; } -> TimeSpan` — Real time the night phase lasts (game setting `nightTimeDuration`; `DayTimeState.NightLength`).
 - `static OfDay { get; set; } -> double` — Time of day in hours, 0..24 (e.g. 13.5 = 13:30).
@@ -75,8 +109,10 @@
 - `static TryGetState(out DayTimeState state) -> bool` — Like `Time.State`, without throwing.
 - `static TryParse(string? text, out double hours) -> bool` — Parses "7", "7.5", "07:30", "7:30:15", "7pm", "7:30 am", "noon", "midnight", "dawn" (6:00), "dusk" (18:00).
 - `static Weather { get; } -> IReadOnlyList<WeatherLayer>` `0.2.2` — Every weather layer: what runs there, until when, whether Kiln holds it, and what it can run.
+- `static WeatherAt(WorldPosition position) -> PlaceWeather?` `0.2.79` — The game's own weather at a world position: clear, rain, snow and blizzard weights, as its fires and wet players...
 - `static WeatherChoiceAvailable { get; } -> bool` `0.2.2` — True when the weather can be chosen right now: capability `time.weather_choose`, and the server's weather ran at...
 - `static WeatherPhenomena { get; } -> IReadOnlyList<WeatherPhenomenon>` `0.2.2` — The game's weather table (the server's `WeatherSystemResource`): every phenomenon with its name, layer, effect...
+- `static WindAvailable { get; } -> bool` `0.2.79` — True when this game build can answer `Time.CloudDrift`, `Time.WeatherAt` and `Time.KilnWindAt` (capability `time.wind`).
 
 ## TimeCycle — The day and night cycle (`Time.SetCycle`).
 enum: Normal, Stopped, Fast

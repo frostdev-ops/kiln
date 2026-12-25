@@ -8938,7 +8938,7 @@
     },
     "gameFunctions": {
       "id": 54,
-      "version": "0.1.49",
+      "version": "0.1.50",
       "since": "0.1.0",
       "history": [
         {
@@ -9090,6 +9090,9 @@
         },
         {
           "version": "0.1.49"
+        },
+        {
+          "version": "0.1.50"
         }
       ],
       "fields": {
@@ -13848,7 +13851,8 @@
           "symbol": "speed/GraphEval",
           "modes": [],
           "taps": [
-            "entry"
+            "entry",
+            "poseReady"
           ],
           "thread": "jobWorker",
           "params": [
@@ -13873,6 +13877,18 @@
               "writes": [
                 "deltaSeconds:f32@xmm3"
               ]
+            },
+            {
+              "name": "poseReady",
+              "mode": "observe",
+              "checked": true,
+              "reads": [
+                "instance:opaquePtr@rdi",
+                "poseStack:opaquePtr@rcx",
+                "graph:constOpaquePtr@r14",
+                "pass:u8@r15b"
+              ],
+              "writes": []
             }
           ]
         },

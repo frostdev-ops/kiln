@@ -10,7 +10,8 @@ mkdir -p "$out"
 cxx=${CXX:-$(command -v g++ || command -v clang++)}
 
 flags=(-std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-sanitize-recover=undefined
-       '-D__try=try' '-D__except(...)=catch (...)' -D__fastcall= -I"$here/stubs" -I"$abi" -I"$here/..")
+       '-D__try=try' '-D__except(...)=catch (...)' -D__fastcall= -I"$here/stubs" -I"$abi" -I"$here/.."
+       -I"$here/../../../third_party")
 # The newest client build's offsets, as sigdb has them.
 python3 -I - "$here/../../../../sigdb/builds/client" > "$out/chain_offsets.inc" <<'PY'
 import json, pathlib, sys
@@ -22,7 +23,7 @@ for name, value in sorted(constants.items()):
 PY
 objects=()
 jobs=()
-for source in "$here/ready_test.cpp" "$here"/../{visuals,visuals_core,model_ref,creature_attachments,body_scale,body_physics,body_attach,body_masks,creature_model}.cpp; do
+for source in "$here/ready_test.cpp" "$here"/../{visuals,visuals_core,model_ref,creature_attachments,body_scale,body_physics,body_attach,body_masks,creature_model,own_pose,bone_layer,body_places,body_regions}.cpp; do
     object=$out/$(basename "$source" .cpp).o
     objects+=("$object")
     "$cxx" "${flags[@]}" -I"$out" -c "$source" -o "$object" &

@@ -759,7 +759,12 @@ bool Store::prepare_equipment_visuals(const VisualLayout& layout, const VisualMe
     if (!out_pending) return false;
     out_pending->active = false;
     out_pending->body_only = false;
-    if (!layout.equipment_valid || active_count() == 0 || !mem.copy_in || !mem.copy_out ||
+    out_pending->placed_only = false;
+    out_pending->placed_hides = 0;
+    out_pending->placed_fits = 0;
+    out_pending->placed_entity = 0;
+    const PlacedMasksFn placed_masks = placed_masks_.load(std::memory_order_acquire);
+    if (!layout.equipment_valid || (active_count() == 0 && !placed_masks) || !mem.copy_in || !mem.copy_out ||
         !mem.current_entity_id || !mem.item_registry_find || !out_slots_ptr || !in_out_hide_mask || !params) {
         return false;
     }
@@ -774,11 +779,17 @@ bool Store::prepare_equipment_visuals(const VisualLayout& layout, const VisualMe
         return false;
     }
 
-    if (!copy_entity_effective(entity_id, &out_pending->ov)) return false;
+    const bool placed = placed_masks && placed_masks(entity_id, &out_pending->placed_hides, &out_pending->placed_fits,
+                                                     placed_masks_user_);
+    bool overridden = active_count() != 0 && copy_entity_effective(entity_id, &out_pending->ov);
     // An entity with only body tints still takes this resolve, for the preview's body records (the slots stay the game's).
-    const bool body_tints = layout.preview_valid && layout.preview_body_count > 0 && out_pending->ov.has_body_colors;
-    if (!out_pending->ov.has_any_equipment && !body_tints) return false;
-    out_pending->body_only = !out_pending->ov.has_any_equipment;
+    const bool body_tints = overridden && layout.preview_valid && layout.preview_body_count > 0 &&
+                            out_pending->ov.has_body_colors;
+    if (overridden && !out_pending->ov.has_any_equipment && !body_tints) overridden = false;
+    if (!overridden && !placed) return false;
+    out_pending->placed_entity = entity_id;
+    out_pending->placed_only = !overridden;
+    out_pending->body_only = overridden && !out_pending->ov.has_any_equipment;
 
     uint32_t orig_hide_mask = 0;
     if (!mem.copy_in(reinterpret_cast<uintptr_t>(in_out_hide_mask), &orig_hide_mask, sizeof(orig_hide_mask), mem.user)) {
@@ -803,6 +814,28 @@ void Store::finish_equipment_visuals(const VisualLayout& layout, const VisualMem
     if (!pending.active) return;
     const EntityEffective& ov = pending.ov;
 
+    // The parts' own masks go on top of whatever the slots (the game's or the overrides') come to.
+    const auto tell_added = [&](uint32_t worn) {
+        if (placed_added_) placed_added_(pending.placed_entity, pending.placed_hides & ~worn, placed_masks_user_);
+    };
+    const auto placed_only_masks = [&] {
+        uint32_t mask = 0;
+        if (pending.placed_hides && mem.copy_in(reinterpret_cast<uintptr_t>(in_out_hide_mask), &mask, sizeof(mask), mem.user)) {
+            tell_added(mask);
+            mask |= pending.placed_hides;
+            (void)mem.copy_out(reinterpret_cast<uintptr_t>(in_out_hide_mask), &mask, sizeof(mask), mem.user);
+        }
+        if (pending.placed_fits && opt_out_blend_mask &&
+            mem.copy_in(reinterpret_cast<uintptr_t>(opt_out_blend_mask), &mask, sizeof(mask), mem.user)) {
+            mask |= pending.placed_fits;
+            (void)mem.copy_out(reinterpret_cast<uintptr_t>(opt_out_blend_mask), &mask, sizeof(mask), mem.user);
+        }
+    };
+    if (pending.placed_only) {
+        placed_only_masks();
+        return;
+    }
+
     GameVisualSpan span{};
     if (!mem.copy_in(reinterpret_cast<uintptr_t>(out_slots_ptr), &span, sizeof(span), mem.user)) return;
     if (!span.data || span.count < layout.slot_count || layout.slot_count == 0 || layout.slot_count > kMaxEngineVisualSlots) {
@@ -813,6 +846,7 @@ void Store::finish_equipment_visuals(const VisualLayout& layout, const VisualMem
             t_preview_stash.array = span.data;
             stash_preview_body(layout, ov);
         }
+        placed_only_masks();
         return;
     }
 
@@ -924,6 +958,9 @@ void Store::finish_equipment_visuals(const VisualLayout& layout, const VisualMem
         hide |= (1u << layout.visual_slot_indices[KILN_VISUAL_MAIN_HAND]);
     }
 
+    if (pending.placed_hides) tell_added(hide);
+    hide |= pending.placed_hides;
+    blend |= pending.placed_fits;
     (void)mem.copy_out(reinterpret_cast<uintptr_t>(in_out_hide_mask), &hide, sizeof(hide), mem.user);
     if (opt_out_blend_mask) {
         (void)mem.copy_out(reinterpret_cast<uintptr_t>(opt_out_blend_mask), &blend, sizeof(blend), mem.user);

@@ -27,6 +27,15 @@ pub const KILN_VISUALS_MODEL_REASON_NO_OWN_MODEL: i32 = 6;
 pub const KILN_VISUALS_MODEL_REASON_SKELETON: i32 = 2;
 pub const KILN_VISUALS_MODEL_REASON_UNKNOWN_MODEL: i32 = 1;
 pub const KILN_VISUALS_MODEL_REFUSED: i32 = 3;
+pub const KILN_VISUALS_PLACED_BEARD_GRADIENT: i32 = 4;
+pub const KILN_VISUALS_PLACED_DRAWN: i32 = 0;
+pub const KILN_VISUALS_PLACED_HAIR_GRADIENT: i32 = 2;
+pub const KILN_VISUALS_PLACED_HIDDEN: i32 = 1;
+pub const KILN_VISUALS_PLACED_NOT_IN_FIRST_PERSON: i32 = 1;
+pub const KILN_VISUALS_PLACED_NOT_LOADED: i32 = 2;
+pub const KILN_VISUALS_PLACED_NO_POSE: i32 = 3;
+pub const KILN_VISUALS_PLACED_SCENE_FULL: i32 = 4;
+pub const KILN_VISUALS_PLACED_UNAVAILABLE: i32 = 5;
 pub const KILN_VISUALS_SERVICE: &[u8] = b"kiln.visuals\0";
 pub const KILN_VISUALS_VERSION: u32 = 2;
 pub const KILN_VISUAL_ARMS: i32 = 2;
@@ -176,6 +185,52 @@ pub struct KilnVisualsCreatureModelState {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnVisualsPlacedModel {
+    pub fits: u32,
+    pub model: [u8; 16],
+    pub bone_set: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnVisualsPlacedPartDef {
+    pub item_id: u32,
+    pub place_id: u32,
+    pub hidden_with: u32,
+    pub hidden_by: u32,
+    pub hidden_for: u32,
+    pub flags: u32,
+    pub hides: u32,
+    pub adds_fits: u32,
+    pub models: *const KilnVisualsPlacedModel,
+    pub model_count: u32,
+    pub region_count: u32,
+    pub regions: *const u8,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnVisualsPlacedPart {
+    pub place_id: u32,
+    pub item_id: u32,
+    pub flags: u32,
+    pub color0: u32,
+    pub color1: u32,
+    pub color2: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnVisualsPlacedPartState {
+    pub place_id: u32,
+    pub item_id: u32,
+    pub state: u32,
+    pub bone_set: u32,
+    pub model: [u8; 16],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnVisualsApi {
     pub header: KilnServiceHeader,
     pub set: Option<unsafe extern "C" fn(KilnOwner, *const KilnVisualOverride) -> KilnResult>,
@@ -197,4 +252,7 @@ pub struct KilnVisualsApi {
     pub creature_models: Option<unsafe extern "C" fn(KilnOwner, *const KilnVisualsCreatureModel, u32, u32, u32) -> KilnResult>,
     pub creature_model_state: Option<unsafe extern "C" fn(u32, *mut KilnVisualsCreatureModelState) -> KilnResult>,
     pub model_guid: Option<unsafe extern "C" fn(u32, KilnStr, *mut u8) -> KilnResult>,
+    pub placed_part_defs: Option<unsafe extern "C" fn(KilnOwner, *const KilnVisualsPlacedPartDef, u32, u32) -> KilnResult>,
+    pub placed_parts: Option<unsafe extern "C" fn(KilnOwner, u32, *const KilnVisualsPlacedPart, u32, u32, *const u8, u32) -> KilnResult>,
+    pub placed_part_state: Option<unsafe extern "C" fn(u32, *mut KilnVisualsPlacedPartState, u32, *mut u32) -> KilnResult>,
 }

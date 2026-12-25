@@ -64,6 +64,30 @@ for sanitizer in address,undefined thread; do
     "$out/creature-model-$sanitizer"
 done
 
+# Parts in mods' places (body_places_core.h): variants, the hidden rules, one step to the next, the references on models
+for sanitizer in address,undefined thread; do
+    "$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize="$sanitizer" -pthread \
+        -I"$abi" -I"$here/.." "$here/body_places_test.cpp" -o "$out/body-places-$sanitizer"
+    "$out/body-places-$sanitizer"
+done
+
+# Hidden body regions (body_regions_core.h): the cook's region files joined into one model (data/: a made-up head and two
+# files tools/modelcook/cook/region.py wrote), every file cut short, what is left out, and the blend list an instance gets
+"$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -pthread \
+    -I"$abi" -I"$here/.." "$here/body_regions_test.cpp" -o "$out/body-regions-asan"
+"$out/body-regions-asan" "$here/data"
+# the service around it (body_regions.cpp) against fake core services: the mods' files, kiln.assets, the instance's list
+"$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -pthread \
+    -I"$abi" -I"$here/.." -I"$here/../../../third_party" "$here/body_regions_service_test.cpp" "$here/../body_regions.cpp" \
+    -o "$out/body-regions-service"
+"$out/body-regions-service" "$here/data" "$out/body-regions-mods"
+# the stage both share (body_places.cpp) with a game as strict as the real one: the slots rewritten each step, poses that
+# keep their instances in a list, characters that come, go, change and wear a hood, first person, a world's end
+"$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -pthread -I"$here/stubs" \
+    -I"$abi" -I"$here/.." -I"$here/../../../third_party" "$here/body_places_stage_test.cpp" "$here/../body_places.cpp" \
+    "$here/../body_regions.cpp" -o "$out/body-places-stage"
+"$out/body-places-stage" "$here/data" "$out/body-places-mods"
+
 # Body shapes (char-1b-body, body_scale_core.h): table, owner rows, drawn scale, label copies; lock-free reads under TSan
 "$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -pthread \
     -I"$abi" -I"$here/.." "$here/body_scale_test.cpp" -o "$out/body-scale-asan"
@@ -93,6 +117,38 @@ done
 "$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -pthread \
     -I"$abi" -I"$here/.." "$here/body_masks_test.cpp" -o "$out/body-masks-asan"
 "$out/body-masks-asan"
+
+# Bone clips (bone_clip_core.h): the .kbclip reader against cut and lying files, sampling and blending
+"$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -pthread \
+    -I"$abi" -I"$here/.." "$here/bone_clip_test.cpp" -o "$out/bone-clip-asan"
+"$out/bone-clip-asan"
+
+# Bones of a mod's own (own_pose_core.h): sets, the extra pose's lifetime against a fake game, motion on top, where a
+# bone is; the lookups of other threads against the pose stage under TSan
+"$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -pthread \
+    -I"$abi" -I"$here/.." "$here/own_pose_test.cpp" -o "$out/own-pose-asan"
+"$out/own-pose-asan"
+"$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=thread -pthread \
+    -I"$abi" -I"$here/.." "$here/own_pose_test.cpp" -o "$out/own-pose-tsan"
+"$out/own-pose-tsan" --threads-only
+# The bone layer on the player's own bones (bone_layer_core.h, body_proportions_core.h): which evaluation it acts in, what it
+# never touches, clips and turns by code, lengths and thickness; its published tables read while written under TSan
+"$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -pthread \
+    -I"$abi" -I"$here/.." "$here/bone_layer_test.cpp" -o "$out/bone-layer-asan"
+"$out/bone-layer-asan"
+"$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=thread -pthread \
+    -I"$abi" -I"$here/.." "$here/bone_layer_test.cpp" -o "$out/bone-layer-tsan"
+"$out/bone-layer-tsan" --threads-only
+"$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -pthread \
+    -I"$abi" -I"$here/.." "$here/body_proportions_test.cpp" -o "$out/body-proportions-asan"
+"$out/body-proportions-asan"
+# The rows the managed side hands over (data/bone_rows.txt) and those it is handed (bone_drawn_rows.txt), byte for byte: the
+# managed tests BoneSeamTests.cs and BoneRowBytesTests.cs read the same two files
+"$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -pthread \
+    -I"$abi" -I"$here/.." "$here/bone_rows_test.cpp" -o "$out/bone-rows"
+"$out/bone-rows" "$here/data/bone_rows.txt" "$here/data/bone_drawn_rows.txt"
+# Both bone services as they ship in one made-up client, and the readers of mods' bone files over the cook's (bone_service_test.sh)
+KILN_OUT=$KILN_OUT bash "$here/bone_service_test.sh"
 
 # The whole service in a game's start order: what on_ready decides before kiln.world's has run (ready_test.sh)
 KILN_OUT=$KILN_OUT bash "$here/ready_test.sh"

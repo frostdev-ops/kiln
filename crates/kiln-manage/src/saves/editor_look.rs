@@ -275,14 +275,74 @@ impl LookShape {
 }
 
 /// Kiln's look layer: a body type other than 0 and 1 (None: the game's), [`Field::IDS`] (0: the game's field), the body
-/// size (`Shape`, None: the game's) and the custom body parts (`Parts`, Kiln.Visuals LookOverlayValue: a BodyPartSlot name
-/// -> its item, 0 hides the slot; None: none). Any field a newer Kiln adds is not read: it stays as it is, byte for byte.
+/// size (`Shape`, None: the game's), the custom body parts (`Parts`, Kiln.Visuals LookOverlayValue: a BodyPartSlot name
+/// -> its item, 0 hides the slot; None: none) and the parts in mods' places (`Places`: a place's full name -> [`LookPlace`];
+/// None: none; since Kiln 0.2.0-dev.33.34). Any field a newer Kiln adds is not read: it stays as it is, byte for byte, and
+/// so does `Regions` (the regions of the body a mod's code hides).
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct LookLayer { pub body: Option<u8>, pub ids: [u32; 9], pub shape: Option<LookShape>, pub parts: Option<BTreeMap<String, u32>> }
+pub struct LookLayer { pub body: Option<u8>, pub ids: [u32; 9], pub shape: Option<LookShape>, pub parts: Option<BTreeMap<String, u32>>,
+    pub places: Option<BTreeMap<String, LookPlace>> }
+
+/// What one place wears (Kiln.Visuals LookPlaceValue): the part's item and its up to three colours (0xRRGGBB; unset: the
+/// character's own). Members a newer Kiln adds are kept as they are (`rest`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct LookPlace {
+    pub part: u32,
+    /// Empty when no colour is set.
+    pub colors: Vec<Option<u32>>,
+    pub rest: serde_json::Map<String, Value>,
+}
+
+impl LookPlace {
+    fn read(value: &Value) -> Result<Self> {
+        let bad = || Error::invalid("invalid Kiln look layer");
+        let number = |v: &Value| v.as_u64().and_then(|n| u32::try_from(n).ok()).ok_or_else(bad);
+        let mut place = LookPlace { part: 0, colors: Vec::new(), rest: Default::default() };
+        for (k, v) in value.as_object().ok_or_else(bad)? {
+            if k.eq_ignore_ascii_case("part") {
+                place.part = number(v)?;
+            } else if k.eq_ignore_ascii_case("colors") {
+                match v {
+                    Value::Null => {}
+                    Value::Array(list) => {
+                        for c in list {
+                            place.colors.push(if c.is_null() { None } else { Some(number(c)?) });
+                        }
+                    }
+                    _ => return Err(bad()),
+                }
+            } else {
+                place.rest.insert(k.clone(), v.clone());
+            }
+        }
+        if place.colors.iter().all(Option::is_none) {
+            place.colors.clear();
+        } else if place.colors.len() < 3 {
+            place.colors.resize(3, None);
+        }
+        Ok(place)
+    }
+
+    fn to_json(&self) -> String {
+        let mut out = format!("{{\"part\":{}", self.part);
+        if !self.colors.is_empty() {
+            let colors: Vec<String> = self.colors.iter().map(|c| c.map_or("null".to_owned(), |c| c.to_string())).collect();
+            out.push_str(&format!(",\"colors\":[{}]", colors.join(",")));
+        }
+        for (k, v) in &self.rest {
+            out.push_str(&format!(",{}:{}", serde_json::to_string(k).unwrap_or_default(), v));
+        }
+        out.push('}');
+        out
+    }
+}
 
 /// The layer's members that hold the custom body parts and the body size.
 const PARTS: &str = "Parts";
 const SHAPE: &str = "Shape";
+const PLACES: &str = "Places";
+/// The members the layer writes only when they are set.
+const OPTIONAL: [&str; 3] = [SHAPE, PARTS, PLACES];
 /// The body part slots a layer's `Parts` names (Kiln.Visuals BodyPartSlot; hair and beard have fields of their own).
 pub const PART_SLOTS: [&str; 13] =
     ["Head", "EyeBrow", "Neck", "Collar", "Chest", "Waist", "Crotch", "UpperArms", "LowerArms", "Hands", "UpperLegs", "LowerLegs", "Feet"];
@@ -290,6 +350,7 @@ pub const PART_SLOTS: [&str; 13] =
 impl LookLayer {
     pub fn is_empty(&self) -> bool {
         self.body.is_none() && self.ids.iter().all(|v| *v == 0) && self.shape.is_none() && self.parts.as_ref().is_none_or(BTreeMap::is_empty)
+            && self.places.as_ref().is_none_or(BTreeMap::is_empty)
     }
 
     /// The layer in `value` (an object of LookOverlayValue's fields, names in any case; missing: 0 / null).
@@ -322,6 +383,14 @@ impl LookLayer {
             }
             Some(_) => return Err(bad()),
         }
+        match get(PLACES) {
+            None | Some(Value::Null) => {}
+            Some(Value::Object(m)) => {
+                let places = m.iter().map(|(name, v)| Ok((name.clone(), LookPlace::read(v)?))).collect::<Result<BTreeMap<_, _>>>()?;
+                if !places.is_empty() { layer.places = Some(places); }
+            }
+            Some(_) => return Err(bad()),
+        }
         Ok(layer)
     }
 
@@ -337,12 +406,43 @@ impl LookLayer {
                 return Err(Error::invalid(format!("\"{slot}\" is no body part slot Kiln's look layer has")));
             }
         }
+        // a new or changed place is a mod's ("mod:place"), wears a part and names colours as 0xRRGGBB; one `before` has, as
+        // it is, stays
+        for (name, place) in self.places.iter().flatten() {
+            if before.places.as_ref().and_then(|p| p.get(name)) == Some(place) { continue; }
+            if !name.split_once(':').is_some_and(|(m, n)| !m.is_empty() && !n.is_empty()) {
+                return Err(Error::invalid(format!("\"{name}\" is no name of a mod's place (mod:place)")));
+            }
+            if place.part == 0 {
+                return Err(Error::invalid(format!("the place {name} names no part")));
+            }
+            if place.colors.iter().flatten().any(|c| *c > 0x00ff_ffff) {
+                return Err(Error::invalid(format!("a colour of the place {name} is not 0xRRGGBB")));
+            }
+        }
         Ok(())
     }
 
     /// The `Parts` member's JSON (None: no parts, the member is not written).
     fn parts_json(&self) -> Option<String> {
         self.parts.as_ref().filter(|p| !p.is_empty()).map(|p| serde_json::to_string(p).unwrap_or_else(|_| "{}".into()))
+    }
+
+    /// The `Places` member's JSON (None: no places, the member is not written).
+    fn places_json(&self) -> Option<String> {
+        self.places.as_ref().filter(|p| !p.is_empty()).map(|p| {
+            let members: Vec<String> = p.iter().map(|(name, v)| format!("{}:{}", serde_json::to_string(name).unwrap_or_default(), v.to_json())).collect();
+            format!("{{{}}}", members.join(","))
+        })
+    }
+
+    /// The JSON of one of the [`OPTIONAL`] members (None: not written).
+    fn optional_json(&self, name: &str) -> Option<String> {
+        match name {
+            SHAPE => self.shape.as_ref().map(LookShape::to_json),
+            PARTS => self.parts_json(),
+            _ => self.places_json(),
+        }
     }
 
     /// A field's JSON value (`Body`: null when unset).
@@ -353,12 +453,13 @@ impl LookLayer {
         }
     }
 
-    /// The JSON Kiln writes: every field, `Body` null when unset, `Shape` and `Parts` only when set.
+    /// The JSON Kiln writes: every field, `Body` null when unset, `Shape`, `Parts` and `Places` only when set.
     pub fn to_json(&self) -> String {
         let mut out = format!("{{\"Body\":{}", self.body.map_or("null".to_owned(), |b| b.to_string()));
         for (i, f) in Field::IDS.iter().enumerate() { out.push_str(&format!(",\"{}\":{}", f.layer_name(), self.ids[i])); }
         if let Some(shape) = &self.shape { out.push_str(&format!(",\"{SHAPE}\":{}", shape.to_json())); }
         if let Some(parts) = self.parts_json() { out.push_str(&format!(",\"{PARTS}\":{parts}")); }
+        if let Some(places) = self.places_json() { out.push_str(&format!(",\"{PLACES}\":{places}")); }
         out.push('}');
         out
     }
@@ -426,6 +527,22 @@ fn cut_member(text: &str, at: usize, key: &str) -> Result<(usize, usize)> {
     Ok(if k + 1 < list.len() { (list[k].1, list[k + 1].1) } else if k > 0 { (list[k - 1].3, list[k].3) } else { (list[k].1, list[k].3) })
 }
 
+/// The spans to cut to take the members `keys` out of the object at `at`: neighbours at once, with the commas that go with
+/// them (cut one by one, the last member and the one before it would overlap).
+fn cut_members(text: &str, at: usize, keys: &[&str]) -> Result<Vec<(usize, usize)>> {
+    let list = members(text, at)?;
+    let gone = |i: usize| keys.contains(&list[i].0.as_str());
+    let (mut i, mut out) = (0, Vec::new());
+    while i < list.len() {
+        if !gone(i) { i += 1; continue; }
+        let mut j = i;
+        while j + 1 < list.len() && gone(j + 1) { j += 1; }
+        out.push(if j + 1 < list.len() { (list[i].1, list[j + 1].1) } else if i > 0 { (list[i - 1].3, list[j].3) } else { (list[i].1, list[j].3) });
+        i = j + 1;
+    }
+    Ok(out)
+}
+
 /// The edit that adds the member `key: value` at the end of the object at `at`.
 fn add_member(text: &str, at: usize, key: &str, value: &str) -> Result<(usize, usize, String)> {
     let key = serde_json::to_string(key)?;
@@ -438,8 +555,11 @@ fn add_member(text: &str, at: usize, key: &str, value: &str) -> Result<(usize, u
 /// The layer field a member name is (Kiln reads them in any case), or None for a field this launcher doesn't know.
 fn layer_field(key: &str) -> Option<Field> { Field::ALL.into_iter().find(|f| key.eq_ignore_ascii_case(f.layer_name())) }
 
-/// A layer member this launcher reads and writes: a look field, the body size or the body parts.
-fn known_member(key: &str) -> bool { layer_field(key).is_some() || key.eq_ignore_ascii_case(PARTS) || key.eq_ignore_ascii_case(SHAPE) }
+/// Which of the [`OPTIONAL`] members a member name is, in any case.
+fn optional_member(key: &str) -> Option<&'static str> { OPTIONAL.into_iter().find(|n| key.eq_ignore_ascii_case(n)) }
+
+/// A layer member this launcher reads and writes: a look field, the body size, the body parts or the places.
+fn known_member(key: &str) -> bool { layer_field(key).is_some() || optional_member(key).is_some() }
 
 /// A new sidecar for a character that has none: CharacterSync's envelope with only the look layer.
 fn new_sidecar(id: &str, layer: &LookLayer) -> String {
@@ -495,20 +615,21 @@ fn build_sidecar(text: Option<&str>, id: &str, layer: Option<&LookLayer>) -> Res
     match (look, layer) {
         (Some(look), _) if members(text, look.0)?.iter().any(|m| !known_member(&m.0)) => {
             let new = layer.cloned().unwrap_or_default();
-            // each known member's value in place, the body size and parts taken out when unset and added when new
+            // each known member's value in place, the body size, parts and places taken out when unset and added when new
             let fields = members(text, look.0)?;
             let has = |name: &str| fields.iter().any(|m| m.0.eq_ignore_ascii_case(name));
+            let mut gone: Vec<&str> = Vec::new();
             for (key, _, start, end) in &fields {
                 if let Some(f) = layer_field(key) {
                     edits.push((*start, *end, new.value_json(f)));
-                } else if key.eq_ignore_ascii_case(PARTS) || key.eq_ignore_ascii_case(SHAPE) {
-                    let value = if key.eq_ignore_ascii_case(PARTS) { new.parts_json() } else { new.shape.as_ref().map(LookShape::to_json) };
-                    match value {
+                } else if let Some(name) = optional_member(key) {
+                    match new.optional_json(name) {
                         Some(v) => edits.push((*start, *end, v)),
-                        None => { let (a, b) = cut_member(text, look.0, key)?; edits.push((a, b, String::new())); }
+                        None => gone.push(key),
                     }
                 }
             }
+            for (a, b) in cut_members(text, look.0, &gone)? { edits.push((a, b, String::new())); }
             let mut added = String::new();
             for f in Field::ALL {
                 let unset = if f == Field::Body { new.body.is_none() } else { new.ids[f.index()] == 0 };
@@ -516,11 +637,10 @@ fn build_sidecar(text: Option<&str>, id: &str, layer: Option<&LookLayer>) -> Res
                     added.push_str(&format!(", \"{}\": {}", f.layer_name(), new.value_json(f)));
                 }
             }
-            if let (false, Some(s)) = (has(SHAPE), &new.shape) {
-                added.push_str(&format!(", \"{SHAPE}\": {}", s.to_json()));
-            }
-            if let (false, Some(p)) = (has(PARTS), new.parts_json()) {
-                added.push_str(&format!(", \"{PARTS}\": {p}"));
+            for name in OPTIONAL {
+                if let (false, Some(v)) = (has(name), new.optional_json(name)) {
+                    added.push_str(&format!(", \"{name}\": {v}"));
+                }
             }
             if !added.is_empty() {
                 // after the last member (the layer has one: an unknown one)
@@ -966,6 +1086,14 @@ mod tests {
     }
 
     #[test]
+    fn members_at_the_end_of_a_newer_layer_are_taken_out_together() {
+        // the size and the parts, both after a member this launcher doesn't know, taken out in one write
+        let f = Fixture::new(r#"{"look": {"Scale": 2, "Shape": {"Height": 0.9}, "Parts": {"Chest": 7}}}"#);
+        f.write().unwrap();
+        assert!(f.sidecar().contains(r#""kiln-looks": {"look": {"Scale": 2}}"#), "{}", f.sidecar());
+    }
+
+    #[test]
     fn custom_body_parts_are_read_kept_and_taken_out_with_the_mod_looks() {
         // Kiln.Visuals writes Parts only when there are some (slot name -> item, 0 hides the slot) and Shape when set
         let l = LookLayer::read(&serde_json::json!({"Hair": 1, "Parts": {"Chest": 7, "Hands": 0}})).unwrap();
@@ -1001,6 +1129,60 @@ mod tests {
         // a slot Kiln has no part for is refused, and nothing is written
         let mut f = Fixture::new(LAYER);
         f.request.look = Some(r#"{"Hair":3735928559,"Parts":{"Beard":7}}"#.into());
+        assert!(f.write().is_err());
+        assert_eq!(f.sidecar(), f.expected());
+    }
+
+    #[test]
+    fn places_are_read_written_and_kept_with_what_this_launcher_does_not_know() {
+        let l = LookLayer::read(&serde_json::json!({"places": {
+            "fox:tail": {"Part": 7, "COLORS": [16777215, null, 0], "tilt": 1},
+            "fox:ears": {"part": 9, "colors": [null, null, null]}}})).unwrap();
+        // the form Kiln reads: the places by full name, `part`, `colors` only when one is set
+        assert_eq!(l.to_json(), r#"{"Body":null,"Voice":0,"Preset":0,"Hair":0,"Beard":0,"HairColor":0,"BeardColor":0,"Skin":0,"EyeBrows":0,"Eyes":0,"Places":{"fox:ears":{"part":9},"fox:tail":{"part":7,"colors":[16777215,null,0],"tilt":1}}}"#);
+        assert_eq!(LookLayer::read(&serde_json::from_str(&l.to_json()).unwrap()).unwrap(), l);
+        assert!(!l.is_empty());
+        for none in [serde_json::json!({"Places": {}}), serde_json::json!({"Places": null})] {
+            assert!(LookLayer::read(&none).unwrap().is_empty(), "{none}");
+        }
+        for bad in [serde_json::json!({"Places": [1]}), serde_json::json!({"Places": {"a:b": 7}}), serde_json::json!({"Places": {"a:b": {"part": -1}}}),
+            serde_json::json!({"Places": {"a:b": {"part": 1, "colors": 5}}}), serde_json::json!({"Places": {"a:b": {"part": 1, "colors": ["red"]}}})] {
+            assert!(LookLayer::read(&bad).is_err(), "{bad}");
+        }
+        // a new or changed place names a mod's place, a part and 0xRRGGBB colours; one the layer had stays as it is
+        let none = LookLayer::default();
+        let placed = |name: &str, part: u32, colour: u32| LookLayer::read(&serde_json::json!({"Places": {name: {"part": part, "colors": [colour]}}})).unwrap();
+        placed("fox:tail", 7, 0x00ff_ffff).check_new(&none).unwrap();
+        for bad in [placed("tail", 7, 1), placed(":tail", 7, 1), placed("fox:", 7, 1), placed("fox:tail", 0, 1), placed("fox:tail", 7, 0x0100_0000)] {
+            assert!(bad.check_new(&none).is_err(), "{}", bad.to_json());
+            bad.check_new(&bad).unwrap();
+        }
+    }
+
+    #[test]
+    fn places_are_written_beside_a_member_this_launcher_only_keeps() {
+        const HIDDEN: &str = r#"{"look": {"Regions": ["fox:ears"], "Places": {"fox:tail": {"part": 7}}}}"#;
+        // one changed, one added
+        let mut f = Fixture::new(HIDDEN);
+        f.request.look = Some(r#"{"Places":{"fox:tail":{"part":8,"colors":[1,null,null]},"fox:wings":{"part":9}}}"#.into());
+        f.write().unwrap();
+        assert!(f.sidecar().contains(r#""kiln-looks": {"look": {"Regions": ["fox:ears"], "Places": {"fox:tail":{"part":8,"colors":[1,null,null]},"fox:wings":{"part":9}}}}"#), "{}", f.sidecar());
+        // all taken off: the places go, what a mod's code hides stays
+        let f = Fixture::new(HIDDEN);
+        f.write().unwrap();
+        assert!(f.sidecar().contains(r#""kiln-looks": {"look": {"Regions": ["fox:ears"]}}"#), "{}", f.sidecar());
+        // the first place beside it
+        let mut f = Fixture::new(r#"{"look": {"Regions": ["fox:ears"]}}"#);
+        f.request.look = Some(r#"{"Places":{"fox:tail":{"part":7}}}"#.into());
+        f.write().unwrap();
+        assert!(f.sidecar().contains(r#""kiln-looks": {"look": {"Regions": ["fox:ears"], "Places": {"fox:tail":{"part":7}}}}"#), "{}", f.sidecar());
+        // into a layer it knows whole: written as Kiln writes it; a place that names no part is refused
+        let mut f = Fixture::new(LAYER);
+        f.request.look = Some(r#"{"Places":{"fox:tail":{"part":7}}}"#.into());
+        f.write().unwrap();
+        assert!(f.sidecar().contains(r#""Eyes":0,"Places":{"fox:tail":{"part":7}}}}"#), "{}", f.sidecar());
+        let mut f = Fixture::new(LAYER);
+        f.request.look = Some(r#"{"Places":{"fox:tail":{"part":0}}}"#.into());
         assert!(f.write().is_err());
         assert_eq!(f.sidecar(), f.expected());
     }

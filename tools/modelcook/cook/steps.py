@@ -7,6 +7,7 @@ import json
 import os
 import re
 import struct
+from dataclasses import replace
 from pathlib import Path
 
 from kfc.archive import ResourceKey
@@ -60,6 +61,19 @@ def game_target(k, t, guid):
     return SK.Target.from_game(Decoder(t, max_array=1 << 26).decode(ht, k.read(key)), key.guid)
 
 
+def player_target(k, t):
+    """The player's skeleton with its parents, for a mod's own bones to hang below (cook/boneset.py). game_target leaves them out: nothing of the game's swings."""
+    ht = t.get("keen::ModelHierarchyResource")
+    key = ResourceKey(PLAYER_SKELETON, ht["hash"], 0)
+    if not k.has(key):
+        raise StepError(f"the player's skeleton {PLAYER_SKELETON} is not in this game")
+    value = Decoder(t, max_array=1 << 26).decode(ht, k.read(key))
+    out = SK.Target.from_game(value, key.guid)
+    out.parents = [None if p == 0xFFFF else p for p in value["jointParentIndices"][:len(out)]]
+    out.hierarchy = value
+    return out
+
+
 def _graph_slots(value):
     """(skeleton, slotBoneIndexMapping) of a decoded AnimationGraphResource2_0."""
     for v in (value, *[x for x in value.values() if isinstance(x, dict)]):
@@ -83,19 +97,25 @@ def slot_joints(k, t, skeleton):
 
 
 def attach_joint(k, t, target, name):
-    """What "attach" says: a slot's name, as the game calls them (any case), or j<index>."""
+    """What "attach" says: a slot's name, as the game calls them (any case), j<index>, or a bone of the mod's own."""
     if isinstance(name, str) and name[:1] in "jJ" and name[1:].isdigit():
         return int(name[1:])
-    slots = slot_joints(k, t, target.guid)
+    slots = slot_joints(k, t, target.game_guid or target.guid)
     for slot, joint in slots.items():
         if slot.lower() == str(name).lower():
             return joint
+    if target.game_joints is not None:
+        if target.index.get(name, -1) >= target.game_joints:
+            return target.index[name]
+        own = target.names[target.game_joints:]
+        raise StepError(f"attach: {name!r} is neither a bone of the set ({', '.join(own[:8])}{' ...' if len(own) > 8 else ''}) nor a slot of the player's skeleton "
+                        f"({', '.join(sorted(slots)) or 'none'}), and no j<index> either")
     raise StepError(f"attach: {name!r} is not a slot of skeleton {target.guid}; there are {', '.join(sorted(slots)) or 'none'}, or say j<index>")
 
 
 def player_reference(k, t, out, body="male"):
     """The player's skeleton as a glTF to weight against, from the installed game, with a body in it to model around unless body is None. Joints are named j<index>, and j<index>_<slot> where a
-    slot sits. The body is a mesh node named reference_body, which a cook leaves out, so an author can export the whole scene. Returns what it wrote: {"joints", "named", "body_parts", "vertices"}."""
+    slot sits. The body is a mesh node named reference_body, which a cook leaves out of a model (`kiln pack` warns of a file that still holds it). Returns what it wrote: {"joints", "named", "body_parts", "vertices"}."""
     from kfc import mesh as M
     h = M.load_hierarchy(k, t, PLAYER_SKELETON)
     names = {i: f"j{i}" for i in range(h["jointCount"])}
@@ -158,7 +178,7 @@ def _target_id(target):
     if target is None:
         return None
     bind = tuple(x for m in target.bind for row in m for x in row)
-    return target.guid, tuple(target.names), bind, tuple(target.parents or ()), target.source
+    return target.guid, tuple(target.names), bind, tuple(target.parents or ()), target.source, target.joint_count, (target.bone_set or {}).get("name")
 
 
 def mesh_id(gltf_files, base=None, target=None, attach=None, pixel_sizes=None, bounds=None, global_scale=None, physics=None, features=frozenset(), mod=None,
@@ -176,6 +196,8 @@ def joint_index(target, name):
     j = target.index.get(name)
     if j is None and (m := re.fullmatch(r"j(\d+)(_.*)?", name)):
         j = int(m[1])
+        if target.game_joints is not None and j >= target.game_joints:  # a bone of the mod's own goes by its name
+            return None
     return j if j is not None and 0 <= j < len(target) else None
 
 
@@ -191,6 +213,8 @@ def _collider_skin(target, joint, where):
         raise StepError(f"{where}.joint: {joint!r} is not a joint of skeleton {target.guid} ({target.source}, {len(target)} joints)")
     if j > 255:
         raise StepError(f"{where}.joint: {joint!r} is joint {j}: a collider's skin holds joints below 256")
+    if j >= target.joint_count:  # every bone of a set that only swings: the pose a ball follows has the player's joints alone
+        raise StepError(f"{where}.joint: {joint!r} is a bone of your own that swings, and a ball follows the animated pose: put it on a bone of the player's")
     return {"jointIndices": [j, 0, 0, 0], "jointWeights": [255, 0, 0, 0]}
 
 
@@ -264,6 +288,11 @@ def _cloth(t, doc, lod0, physics, target, features, global_scale, swinging=None,
         prim = doc["primitives"][pi]
         if prim.get("morphs"):
             raise StepError(f"{c.where}: the primitive has morph targets ({', '.join(sorted(prim['morphs']))}): cloth with morph targets is not written in this version")
+        if target is not None and target.joint_count < len(target):  # a set's bones that all swing are not in the pose the cloth's simulation reads
+            beyond = next((j for inf in prim["influences"] for j, _ in inf if j >= target.joint_count), None)
+            if beyond is not None:
+                raise StepError(f"{c.where}: the cloth is weighted to {target.names[beyond]!r}, which swings by itself, and cloth follows the animated pose only: "
+                                "weight it to the player's bones, or give the set one bone that does not swing (it then has a pose of its own)")
         sw_hits = {}
         for v, inf in enumerate((prim.get("influences") or []) if swinging else []):
             for j, _ in inf:
@@ -299,14 +328,20 @@ def _chains(t, physics, target, attach, lods, features, global_scale, mod, anima
                         "it writes no chains for this build. The mod's other models cook as before")
     if target is None:
         raise StepError(f"{where}.chains: bone chains swing joints of the model's skeleton: the model is not skinned (name its \"skeleton\")")
-    if attach is not None:
+    if attach is not None and not all(c.from_set for c in physics.chains):
         raise StepError(f"{where}.chains: the model is attached to one joint (\"attach\"), so no vertex follows a chain's joints")
     warns = []
     if global_scale not in (None, 1.0):
         warns.append(f"{where}.chains: the model's globalScale is {global_scale:g}: chains are known to work at scale 1; non-unit scale is untested with chains")
     try:
         plan = CH.plan(physics, target, where)
-        warns.extend(plan.warnings)
+        # A bone set's lines are every model's of the set: a model takes the ones it has weight on, and what is said of a line was said of the set
+        weighted = {j for lod in lods for p in lod for inf in p["influences"] for j, _ in inf}
+        kept = [x for x in plan.chains if not x[0].from_set or weighted.intersection(x[1])]
+        if not kept:
+            return None
+        warns.extend(w for w in plan.warnings if any(w.startswith(f"{c.where}:") for c, _, _ in kept if not c.from_set))
+        plan = CH.Plan(kept)
         for j in plan.simulated:
             name = target.names[j]
             if name in (animated or {}):
@@ -353,12 +388,18 @@ def _exact_box(lods):
     return {"min": dict(zip("xyz", map(float, mn))), "max": dict(zip("xyz", map(float, mx)))}
 
 
+def _own_physics(physics):
+    """A model's physics without a bone set's lines, which are said of the set and asked for by nothing else."""
+    return replace(physics, chains=tuple(c for c in physics.chains if not c.from_set)) if physics is not None else None
+
+
 def _asked(side, attach, physics):
     """What the side file says of the step beside the model itself."""
     if attach is not None:
         side["attach"] = str(attach)
-    if physics is not None:  # what Kiln.Blocks checks a body's cloth and chains against (physics.spec_hash): a body asks for what was cooked, or is refused
-        side["physics"] = {"spec": PH.spec_hash(physics), "cloth": len(physics.cloth), "chains": len(physics.chains)}
+    asked = _own_physics(physics)
+    if asked is not None and (asked.cloth or asked.chains):  # what Kiln.Blocks checks a body's cloth and chains against (physics.spec_hash): a body asks for what was cooked, or is refused
+        side["physics"] = {"spec": PH.spec_hash(asked), "cloth": len(asked.cloth), "chains": len(asked.chains)}
     return json.dumps(side, indent=1).encode() + b"\n"
 
 
@@ -439,7 +480,7 @@ def model(k, t, gltf_files, base, guid=None, mode=None, name=None, material=None
             slot_of(key)
     warnings += [w for w in SK.check_limits(lods, pixel_sizes, materials, skinned=target is not None) if w not in warnings]
     if physics is not None:
-        warnings += [w for w in PH.warnings(physics) if w not in warnings]
+        warnings += [w for w in PH.warnings(_own_physics(physics)) if w not in warnings]
     name = name or Path(gltf_files[0]).stem
     if made is None:
         morphs = []
@@ -457,9 +498,10 @@ def model(k, t, gltf_files, base, guid=None, mode=None, name=None, material=None
         skin = None
         if target is not None:
             if global_scale is None:
+                of = target.game_guid or target.guid  # a bone set's skeleton is the player's size
                 global_scale = base_desc["globalScale"] if base_desc.get("hierarchy") == target.guid else \
-                    shared.once(("scale", target.guid), lambda: global_scale_of(k, t, target.guid)) if k.by_guid(target.guid) else 1.0
-            skin = {"hierarchy": target.guid, "hierarchyJointCount": len(target), "globalScale": global_scale}
+                    shared.once(("scale", of), lambda: global_scale_of(k, t, of)) if k.by_guid(of) else 1.0
+            skin = {"hierarchy": target.guid, "hierarchyJointCount": target.joint_count, "globalScale": global_scale}
         chains = _chains(t, physics, target, attach, lods, features, global_scale, mod, animated) if physics is not None and physics.chains else None
         if chains:
             warnings += [w for w in chains["warnings"] if w not in warnings]
@@ -507,6 +549,8 @@ def model(k, t, gltf_files, base, guid=None, mode=None, name=None, material=None
     if target is not None:
         side = {"format": 1, "tool": "modelcook", "guid": out_guid, "name": name, "skeleton": target.guid, "joints": desc["skinningMap"], "lods": len(desc["lods"]),
                 "materials": [m["material"] for m in materials], "boundingBox": exact_box, "globalScale": desc["globalScale"], "morphs": morphs}
+        if target.bone_set is not None:  # which set it was cooked for, which Kiln.Blocks checks a look against
+            side["boneSet"] = target.bone_set
         files[f"{subdir}/{stem}.model.json"] = _asked(side, attach, physics)
     return files, entries, report
 
@@ -555,6 +599,17 @@ def gltf_blocks(gltf_file, mod_dir, stem, out):
     files = dict(images)
     files[f"blocks/{stem}.materials.json"] = MB.blocks_file(blocks, Path(gltf_file).name).encode()
     return names, blocks, files, warnings
+
+
+def region(k, t, spec, subdir="cooked", shared=None, say=None):
+    """A region of the game's body that a mod hides (cook/region.py, the "bodyRegions" blocks): one file per model of its slot. It serves nothing through kiln.assets,
+    so it has no entries: kiln.visuals reads the files of a mod's assets/cooked. Returns (files {relative name: bytes}, [], report)."""
+    from . import region as RG
+    try:
+        files, report = RG.cook(k, t, spec, shared, say)
+    except RG.RegionError as e:
+        raise StepError(str(e)) from e
+    return {f"{subdir}/{name}": data for name, data in files.items()}, [], report
 
 
 def sha256(b):

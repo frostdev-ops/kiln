@@ -204,8 +204,44 @@
           "propertyNames": { "$ref": "#/$defs/name" },
           "additionalProperties": { "$ref": "#/$defs/name" },
           "description": "Custom body-part overrides keyed by BodyPartSlot name (e.g. chest, head, eyeBrow, hands) to a CharacterCatalog part name, mod block key (mod:name), or \"none\" to hide."
+        },
+        "shape": { "$ref": "#/$defs/shape" }
+      }
+    },
+    "shape": {
+      "type": "object", "additionalProperties": false,
+      "description": "The body shape (Kiln's BodyShape): factors of the game's size. A factor left out follows height.",
+      "properties": {
+        "height": { "$ref": "#/$defs/factor" },
+        "width": { "$ref": "#/$defs/factor" },
+        "labels": { "$ref": "#/$defs/factor" },
+        "colliders": { "$ref": "#/$defs/factor" },
+        "step": { "$ref": "#/$defs/factor" },
+        "camera": { "$ref": "#/$defs/factor" },
+        "proportions": {
+          "type": "object", "additionalProperties": false,
+          "description": "Since 0.2.0-dev.33.34. The length and thickness of parts of the body; bones names single bones (j40, j17_Head) and groups, and wins over the parts.",
+          "properties": {
+            "head": { "$ref": "#/$defs/boneSize" },
+            "neck": { "$ref": "#/$defs/boneSize" },
+            "torso": { "$ref": "#/$defs/boneSize" },
+            "arms": { "$ref": "#/$defs/boneSize" },
+            "hands": { "$ref": "#/$defs/boneSize" },
+            "legs": { "$ref": "#/$defs/boneSize" },
+            "feet": { "$ref": "#/$defs/boneSize" },
+            "bones": {
+              "type": "object",
+              "propertyNames": { "pattern": "^(j[0-9]{1,3}(_[A-Za-z]+)?|Hips|Spine|Shoulders|Neck|Head|ArmL|ArmR|HandL|HandR|LegL|LegR|FootL|FootR|Arms|Hands|Legs|Feet|Body)$" },
+              "additionalProperties": { "$ref": "#/$defs/boneSize" }
+            }
+          }
         }
       }
+    },
+    "factor": { "type": "number", "exclusiveMinimum": 0 },
+    "boneSize": {
+      "type": "object", "additionalProperties": false,
+      "properties": { "length": { "$ref": "#/$defs/factor" }, "thickness": { "$ref": "#/$defs/factor" } }
     },
     "spawn": {
       "oneOf": [

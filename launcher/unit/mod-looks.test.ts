@@ -192,3 +192,25 @@ test("each pick needs a Kiln runtime that reads it; an older one would drop it",
     expect(M.runtimeReads("0.2.0", what)).toBe(true);
   }
 });
+
+test("mods' places: offered with the parts mods have for them; a race clears them; Kiln 0.2.0-dev.33.34 is needed", () => {
+  const m = readModLooks({
+    placed: [
+      { id: hex(0x7f00f001), key: "tails:plain", mod: "tails", place: "tails:back" },
+      { id: hex(0x7f00f002), key: "tails:gone", mod: "tails", place: "tails:back", enabled: false },
+      { id: hex(0x7f00f003), key: "tails:front", mod: "tails", place: "tails:Front" },
+      { id: hex(0x7f00f004), key: "tails:secret", mod: "tails", place: "tails:hidden" },
+    ],
+    places: [{ key: "tails:Back", mod: "tails", name: "Back" }, { key: "tails:front", mod: "tails", name: "Front" },
+      { key: "tails:empty", mod: "tails", name: "Empty" }, { key: "tails:hidden", mod: "tails", name: "Hidden", unlock: "Mods only" }],
+  });
+  // a place with nothing to pick and one only mods fill are not offered; nor is a disabled part
+  expect(M.placeGroups(m).map((g: any) => [g.place.key, g.parts.map((p: any) => p.key)])).toEqual([["tails:Back", ["tails:plain"]], ["tails:front", ["tails:front"]]]);
+  expect(M.MIN_KILN.places).toBe("0.2.0-dev.33.34");
+  expect(M.pickNeeds("places", null)).toBe("0.2.0-dev.33.34");
+  const worn = L.withPlace(null, "tails:Back", 0x7f00f001, [0x102030, null, null]);
+  expect(worn.places).toEqual({ "tails:Back": { part: 0x7f00f001, colors: [0x102030, null, null] } });
+  // a race names every look itself: what the places held goes
+  const race = mods().presets.get(MOD.race);
+  expect(M.pickRace(look(), worn, race, catalog, mods()).layer?.places ?? null).toBeNull();
+});
