@@ -227,6 +227,10 @@ GateDeclaration said = Gate.DeclareInPlace(CharacterState.OutsideCountdown);
 if (!said.Ok) throw new InvalidOperationException(said.Reason);
 ```
 
+A minimum hold on `outsideCountdown` keeps the countdown from ever running out. A mod that only wants a longer warning
+adds its time once and lets the game count down: its native code wraps `players.outsideZoneTick`, writes after the
+original on the first tick outside, and says so with `DeclareInPlace`.
+
 Not yet seen in a running game: every one of these places is read from the game's code and tested against a stand-in.
 
 ### A mod's own code in the step: `declare_in_place` (since 1.0)
