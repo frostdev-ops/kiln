@@ -465,8 +465,8 @@ struct ResItem {
 struct BlobItem {
     KilnOwner owner;
     HashK hash;
-    // The copy in memory; null once Kiln's content file has the bytes at `offset` (assets.disk_container), which is then
-    // the only copy (blob_bytes_locked reads it).
+    // The copy in memory. Null when the bytes are on disk only (blob_bytes_locked reads them): in `file`, or, once Kiln's
+    // content file has them (assets.disk_container), at `offset` there.
     const uint8_t* bytes;
     size_t size;
     bool is_override;
@@ -481,6 +481,8 @@ struct BlobItem {
     // along when removed; and what Kiln says and knows about the game's reads of it.
     HashK alias_of{};
     SoundNote* note = nullptr;
+    // The mod's cooked file Kiln reads the bytes from, in place of a copy (blob_file.h).
+    std::shared_ptr<const BlobFile> file{};
     std::string for_mod{};  // the mod a service's blob is for (store_blob_for), for store_memory_json only
 };
 // A reference another Kiln service declared (kiln_assets.h ref_declare): an asset registry entry of its own (a VFX block, a
@@ -664,7 +666,7 @@ void rebuild_content_locked(bool admitting = false) {
         if (!on_disk) cursor += disk::align_up(b.size);
         // the last registration of a hash is served, a generation-1 one over every generation-0 one (two stacks)
         if (auto [g, fresh] = gen_of.try_emplace(b.hash, b.gen); fresh || b.gen >= g->second) cs->entries[b.hash] = off, g->second = b.gen;
-        cs->extents.push_back({off, b.size, b.bytes, b.note});
+        cs->extents.push_back({off, b.size, b.bytes, b.note, b.file});
     }
     std::sort(cs->extents.begin(), cs->extents.end(), [](const Extent& a, const Extent& b) { return a.offset < b.offset; });
     const ContentSnap* old = g_content.exchange(cs.release(), std::memory_order_seq_cst);
@@ -1292,21 +1294,26 @@ bool read_published(const HashK& h, uint64_t offset, uint8_t* dst, size_t n, std
     return false;
 }
 
-// A registration's bytes for a reader under g_mu: the copy in memory, or read back into `keep`. Null and *why when the
-// content file does not give them.
+// A registration's bytes for a reader under g_mu: the copy in memory, or read into `keep` from where they are. Null and
+// *why when the file does not give them.
 const uint8_t* blob_bytes_locked(const BlobItem& b, std::vector<uint8_t>* keep, std::string* why) {
     if (b.bytes) return b.bytes;
     keep->resize(b.size ? b.size : 1);
-    return read_published(b.hash, b.offset, keep->data(), b.size, why) ? keep->data() : nullptr;
+    if (!b.file) return read_published(b.hash, b.offset, keep->data(), b.size, why) ? keep->data() : nullptr;
+    if (b.file->read(0, keep->data(), b.size, why)) return keep->data();
+    report_unreadable(*b.file, *why);
+    return nullptr;
 }
 
 // Precedence (unchanged by provenance): the content snapshot serves, for each hash, the last registration of it in g_blobs, a
 // generation-1 one over every generation-0 one (two stacks); an owner's second registration of a hash replaces its first in
 // place (keeps its place, takes a new sequence, origin and generation).
-// `have`: the registration these bytes are already in (a sound's copy under the game's hash): its copy in memory or its
-// place in the content file is used again, and nothing is copied or written.
+// `have`: the registration these bytes are already in (a sound's copy under the game's hash): its copy in memory, its
+// file or its place in the content file is used again, and nothing is copied or written. `file`: the mod's cooked file
+// that holds `data` and is not written while the game runs.
 KilnResult add_blob_locked(KilnOwner owner, const void* data, size_t len, const HashK* fixed, bool is_override,
-                           HashK* out, uint32_t gen, const BlobItem* have = nullptr) {
+                           HashK* out, uint32_t gen, const BlobItem* have = nullptr,
+                           std::shared_ptr<const BlobFile> file = nullptr) {
     if (len > UINT32_MAX) return KILN_ERR_INVALID_ARGUMENT;  // ContentHash.size and BCryptHash's length
     const HashK h = fixed ? *fixed : content_hash_of(data, len);
     if (is_override && fixed && fixed->size != len) return KILN_ERR_INVALID_ARGUMENT;
@@ -1323,8 +1330,9 @@ KilnResult add_blob_locked(KilnOwner owner, const void* data, size_t len, const 
     const uint8_t* copy = nullptr;
     uint64_t offset = 0;
     if (have) {
-        copy = have->bytes, offset = have->offset;  // read before g_blobs grows
+        copy = have->bytes, offset = have->offset, file = have->file;  // read before g_blobs grows
     } else if (c) {
+        file = nullptr;  // the content file is the copy
         // The disk container (assets.disk_container): the bytes are written and read back before anything advertises
         // them, and the file is the only copy Kiln keeps. A failure (a full disk, a write error) refuses the registration
         // here; the earlier registration of the same hash, if any, stays served, and the offset is never used again.
@@ -1339,8 +1347,15 @@ KilnResult add_blob_locked(KilnOwner owner, const void* data, size_t len, const 
             return KILN_ERR_UNAVAILABLE;
         }
     } else {
-        copy = keep_copy(data, len);
-        if (!copy) return KILN_ERR_INTERNAL;
+        // Kiln keeps no copy of bytes a mod's file holds: the game's reads are answered from the file.
+        if (std::string why; file && !holds(*file, static_cast<const uint8_t*>(data), len, &why)) {
+            LOGW("assets: %s is kept in memory: %s", file->name.c_str(), why.c_str());
+            file = nullptr;
+        }
+        if (!file) {
+            copy = keep_copy(data, len);
+            if (!copy) return KILN_ERR_INTERNAL;
+        }
     }
     const uint32_t origin = current_origin();
     RegCtx ctx = ctx_now("blob");
@@ -1356,12 +1371,13 @@ KilnResult add_blob_locked(KilnOwner owner, const void* data, size_t len, const 
             b.ctx = std::move(ctx);
             b.gen = gen;
             b.offset = offset;
+            b.file = std::move(file);
             if (out) *out = h;
             return KILN_OK;
         }
     const auto note = g_sound_notes.find(h);
     g_blobs.push_back({owner, h, copy, len, is_override, origin, ++g_next_sequence, std::move(ctx), gen, offset, {},
-                       note == g_sound_notes.end() ? nullptr : note->second});
+                       note == g_sound_notes.end() ? nullptr : note->second, std::move(file)});
     if (out) *out = h;
     return KILN_OK;
 }
@@ -2347,8 +2363,8 @@ KilnResult resource_list_json(uint32_t type, std::string& json, size_t& count) {
     return KILN_OK;
 }
 
-// The content file holds every blob, read back: their copies in memory go. The snapshot that still hands them out is
-// replaced first and its readers waited for (rebuild_content_locked). hooks.cpp copies after its guard, but answers no
+// The content file holds every blob, read back: their copies in memory go, and the files they were read from are closed.
+// The snapshot that still hands them out is replaced first and its readers waited for (rebuild_content_locked). hooks.cpp copies after its guard, but answers no
 // read in a start whose content is in this file (on_io_create_override gives the game one of the two containers).
 void release_copies_locked() {
     std::unordered_set<const uint8_t*> gone;
@@ -2356,6 +2372,7 @@ void release_copies_locked() {
     for (BlobItem& b : g_blobs) {
         if (b.bytes && gone.insert(b.bytes).second) bytes += b.size;
         b.bytes = nullptr;
+        b.file = nullptr;
     }
     rebuild_content_locked();
     for (const uint8_t* p : gone) ::operator delete(const_cast<uint8_t*>(p));
@@ -2372,15 +2389,23 @@ bool store_disk_admit(disk::Container* c, std::string* why) {
     drain_retired_locked();
     if (disk::active().load()) return *why = "a disk generation is already in use", false;
     uint64_t cursor = 0;
-    std::unordered_map<const uint8_t*, uint64_t> written;  // a sound's copy under the game's hash has its blob's bytes
+    std::unordered_map<const void*, uint64_t> written;  // a sound's copy under the game's hash has its blob's bytes
+    std::vector<uint8_t> staged;                        // a blob read from its file
     for (BlobItem& b : g_blobs) {
-        if (const auto w = written.find(b.bytes); b.size && w != written.end()) {
+        const void* const same = b.bytes ? static_cast<const void*>(b.bytes) : b.file.get();
+        if (const auto w = written.find(same); b.size && w != written.end()) {
             b.offset = w->second;
             continue;
         }
+        std::string unread;
+        const uint8_t* const bytes = blob_bytes_locked(b, &staged, &unread);
+        if (!bytes) {
+            *why = "blob " + hash_str(b.hash) + ": " + unread;
+            return false;
+        }
         b.offset = cursor;
-        const disk::Result r = c->publish(cursor, b.bytes, b.size);
-        written.emplace(b.bytes, cursor);
+        const disk::Result r = c->publish(cursor, bytes, b.size);
+        written.emplace(same, cursor);
         cursor += disk::extent_span(b.size);
         if (!r.ok()) {
             *why = "blob " + hash_str(b.hash) + ": " + r.text();
@@ -2447,7 +2472,7 @@ void report_unreadable(const BlobFile& file, const std::string& why) {
              "missing until the next start", file.name.c_str(), why.c_str());
 }
 
-KilnResult op_blob_add(KilnOwner owner, const void* data, size_t len, KilnContentHash* out) {
+KilnResult op_blob_add(KilnOwner owner, const void* data, size_t len, KilnContentHash* out, std::shared_ptr<const BlobFile> file) {
     if (!data && len) return KILN_ERR_INVALID_ARGUMENT;
     if (!content_hooks_on()) return KILN_ERR_UNAVAILABLE;
     const RegCtx* scope = RegScope::current();
@@ -2456,7 +2481,7 @@ KilnResult op_blob_add(KilnOwner owner, const void* data, size_t len, KilnConten
     drain_retired_locked();
     if (retired_locked(owner, "blob")) return KILN_ERR_REVOKED;
     HashK h;
-    KilnResult r = add_blob_locked(owner, data, len, nullptr, false, &h, gen);
+    KilnResult r = add_blob_locked(owner, data, len, nullptr, false, &h, gen, nullptr, std::move(file));
     if (r == KILN_OK) {
         rebuild_content_locked();
         sounds_of_blob_locked(owner, h, gen, true);
@@ -2466,7 +2491,8 @@ KilnResult op_blob_add(KilnOwner owner, const void* data, size_t len, KilnConten
     return r;
 }
 
-KilnResult op_blob_override(KilnOwner owner, const KilnContentHash* hash, const void* data, size_t len) {
+KilnResult op_blob_override(KilnOwner owner, const KilnContentHash* hash, const void* data, size_t len,
+                            std::shared_ptr<const BlobFile> file) {
     if (!hash || (!data && len)) return KILN_ERR_INVALID_ARGUMENT;
     if (!content_hooks_on()) return KILN_ERR_UNAVAILABLE;
     HashK h;
@@ -2476,7 +2502,7 @@ KilnResult op_blob_override(KilnOwner owner, const KilnContentHash* hash, const 
     StoreLock lock;
     drain_retired_locked();
     if (retired_locked(owner, "blob override")) return KILN_ERR_REVOKED;
-    KilnResult r = add_blob_locked(owner, data, len, &h, true, nullptr, gen);
+    KilnResult r = add_blob_locked(owner, data, len, &h, true, nullptr, gen, nullptr, std::move(file));
     if (r == KILN_OK) {
         rebuild_content_locked();
         sounds_of_blob_locked(owner, h, gen, false);
@@ -2524,7 +2550,8 @@ KilnResult op_blob_read(const KilnContentHash* hash, void* buffer, size_t cap, s
     std::memcpy(&h, hash, 16);
     uint64_t at = 0;
     size_t size = 0;
-    bool in_file = false;
+    bool on_disk = false;
+    std::shared_ptr<const BlobFile> from;
     {
         ReadGuard g;
         if (const ContentSnap* cs = g_content.load(kEbrLoad)) {
@@ -2539,14 +2566,17 @@ KilnResult op_blob_read(const KilnContentHash* hash, void* buffer, size_t cap, s
                             std::memcpy(buffer, e.data, e.size);
                             return KILN_OK;
                         }
-                        at = e.offset, size = e.size, in_file = true;
+                        at = e.offset, size = e.size, from = e.file, on_disk = true;
                         break;
                     }
         }
     }
-    if (in_file) {  // read outside the guard: a writer waits for readers, and a published extent never changes
+    if (on_disk) {  // read outside the guard: a writer waits for readers, and what a file holds here never changes
         std::string unread;
-        return read_published(h, at, static_cast<uint8_t*>(buffer), size, &unread) ? KILN_OK : KILN_ERR_INTERNAL;
+        if (!from) return read_published(h, at, static_cast<uint8_t*>(buffer), size, &unread) ? KILN_OK : KILN_ERR_INTERNAL;
+        if (from->read(0, static_cast<uint8_t*>(buffer), size, &unread)) return KILN_OK;
+        report_unreadable(*from, unread);
+        return KILN_ERR_INTERNAL;
     }
     // the game's own blob: find it in the content map and read its bytes from the container. Only those bytes: a container
     // (enshrouded_NNN.dat) is about 1 GB, and reading all of it for kiln.ui's 85 KB font took 24.6 s on a player's hard
