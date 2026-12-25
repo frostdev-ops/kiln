@@ -570,7 +570,10 @@ struct Layout {
     int64_t grav_actor = 0;  // gravity_apply_velocity_actor: the Actor slot, rbp + (int8)
     int64_t input_camera_rot = -1;  // PlayerInput: the camera's orientation (fromClient.camera), the plane's fallback pitch
     int64_t input_stick = -1;       // PlayerInput: fromClient.movementStick (float2, y forward), for the plane's pitch
-    int64_t move_z = -1;            // ActorInput: the forward axis of the move the control program made of that stick
+    // what tells a mod's Movement hold from the game's own cap on that stick (glide_math.h plane_stick), all three or none:
+    int64_t move_z = -1;        // ActorInput: the forward axis of the move the control program made of it
+    int64_t glide_motion = -1;  // the glide step's iterator: DynamicLocomotion*
+    int64_t dive_ready = -1;    // DynamicLocomotion: u8, 1 once the stick has been let go in this glide
     int64_t tx_operator = 0;                // InventoryTx: the acting entity
     int64_t arg_offset = 0, arg_base = 0, arg_stride = 0;
     int64_t programs_table = 0, programs_stride = 0, programs_count = 0;
@@ -790,6 +793,16 @@ bool safe_velocity(float* v, const float* game, float boost = 0.0f) {
     return finite3(v);
 }
 
+// The stick for the plane's pitch, from the glide step's iterator
+void read_plane_stick(const uint8_t* it, const uint8_t* input, const uint8_t* actor_input, float out[2]) {
+    float pressed[2], move = 0.0f;
+    std::memcpy(pressed, input + L.input_stick, sizeof pressed);
+    const uint8_t* motion =
+        actor_input && L.glide_motion >= 0 ? *reinterpret_cast<const uint8_t* const*>(it + L.glide_motion) : nullptr;
+    if (motion) std::memcpy(&move, actor_input + L.move_z, sizeof move);
+    kiln_glide::plane_stick(pressed, motion ? &move : nullptr, motion ? motion + L.dive_ready : nullptr, out);
+}
+
 void glide_post(uint8_t* it, const GlidePre& g) {
     const auto* ai = *reinterpret_cast<const uint8_t* const*>(it + L.glide_input);
     if (ai && *reinterpret_cast<const uint16_t*>(ai + L.input_trigger) == kAbortTrigger && g.trigger != kAbortTrigger)
@@ -858,11 +871,7 @@ void glide_post(uint8_t* it, const GlidePre& g) {
                 st.view[0] = st.view[1] = st.view[2] = 0.0f;
         }
         if (L.input_stick >= 0) {
-            float pressed[2], move = 0.0f;
-            std::memcpy(pressed, g.input + L.input_stick, sizeof pressed);
-            const bool moved = ai && L.move_z >= 0;
-            if (moved) std::memcpy(&move, ai + L.move_z, sizeof move);
-            kiln_glide::plane_stick(pressed, moved ? &move : nullptr, st.stick);
+            read_plane_stick(it, g.input, ai, st.stick);
             st.has_stick = true;
         }
         pr.lift = s.glide_lift;
@@ -2453,7 +2462,11 @@ void install() {
         }
         // the movement stick for the plane's pitch (S up, W down): optional (without it the camera's pitch, as before)
         if (feat("rules.glide_stick") && cst("rules/input.stick", &L.input_stick)) {
-            if (!cst("rules/rot.move_z", &L.move_z)) L.move_z = -1;  // a held-back stick still pitches without it
+            if (!(cst("rules/rot.move_z", &L.move_z) && cst("rules/glide.dynloco", &L.glide_motion) &&
+                  cst("rules/motion.glide_dive_ready", &L.dive_ready))) {
+                L.move_z = L.glide_motion = L.dive_ready = -1;
+                LOGI("gliding: on this build S and W still pitch a boosted glider while a mod holds the player's movement");
+            }
             LOGI("gliding: a boosted glider pitches with the movement stick (PlayerInput +0x%llx; S climbs, W dives)",
                  static_cast<unsigned long long>(L.input_stick));
         } else {

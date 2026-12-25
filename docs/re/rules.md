@@ -607,6 +607,12 @@ what the wrappers answered. The turn needs no call at all, and so does not chang
 | `rules/GlideTurnStep` | `0x271c6e` | `0x827de` |
 | `rules/GlideDiveArm` | `0x2e493d` | `0xcf2dd` |
 
+**The same byte tells a Movement hold from the cap.** The hold (`playerHolds/Movement`) clears the move the program makes
+of the stick (`ActorInput.desiredLocalMoveInput`), and so does the cap for a forward from before the glide. The program
+takes a cleared move for a stick let go and writes the 1 in the same step; under the cap the byte is still 0. The plane
+path of a boosted glider (`glide_math.h` `plane_stick`) reads the raw stick and centres it only for a move of 0 with the
+byte at 1. The glide step has the component in its iterator (`glide.dynloco`, +0xf8).
+
 Read in the disassembly, not seen at runtime.
 
 ## 8. The character's collision step (NoClip) **[refl] [dis] [cap]**

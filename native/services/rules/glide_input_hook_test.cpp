@@ -210,6 +210,32 @@ int main() {
     }
     check(in::turns() == 4, "changed steps are counted");
 
+    // ---- the plane's stick, read where the glide step finds it ----
+    {
+        alignas(16) uint8_t it[0x100]{}, input[0x40]{}, actor_input[0x40]{}, motion[0x200]{};
+        const auto before = L;
+        L.input_stick = 0x20, L.move_z = 0x10, L.glide_motion = 0xf8, L.dive_ready = kReady;
+        uint8_t* m = motion;
+        std::memcpy(it + L.glide_motion, &m, sizeof m);
+        const float pressed[2] = {0.25f, 1.0f};
+        std::memcpy(input + L.input_stick, pressed, sizeof pressed);
+        auto forward = [&](float move, uint8_t ready, const uint8_t* ai) {
+            std::memcpy(actor_input + L.move_z, &move, sizeof move);
+            motion[kReady] = ready;
+            float out[2] = {};
+            read_plane_stick(it, input, ai, out);
+            return out[0] == 0.25f ? out[1] : -100.0f;
+        };
+        check(forward(0, 0, actor_input) == 1.0f, "the game holds back a forward from before the glide: the plane dives by it");
+        check(forward(1, 1, actor_input) == 1.0f && forward(0, 1, actor_input) == 0.0f, "a mod's hold centres it");
+        check(forward(0, 1, nullptr) == 1.0f, "no ActorInput: as pressed");
+        L.move_z = L.glide_motion = L.dive_ready = -1;
+        float out[2] = {};
+        read_plane_stick(it, input, actor_input, out);
+        check(out[1] == 1.0f, "a build without the offsets: as pressed");
+        L = before;
+    }
+
     // ---- diving on a held forward ----
     {
         Character game, rule;

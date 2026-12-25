@@ -28,6 +28,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 
 namespace kiln_glide {
 
@@ -100,13 +101,17 @@ inline float path_pitch(const Step& s) {
     return std::min(y, kMaxClimbPitch);
 }
 
-// The stick a boosted glider pitches by: PlayerInput's movement stick as pressed. `move_z` is the forward axis of the
-// move the game's control program made of it (ActorInput; null where its offset is not known). A mod's Movement hold
-// (players.action_hold_movement) clears that move and leaves the stick, and it is what the game's own glider pitches
-// by: where it says "no forward or back", the plane's stick is centred too.
-inline void plane_stick(const float pressed[2], const float* move_z, float out[2]) {
+// The stick a boosted glider pitches by: PlayerInput's movement stick as pressed, centred while a mod holds Movement
+// (players.action_hold_movement). The hold clears the move the game's control program makes of the stick (`move_z`, its
+// forward axis in ActorInput) and leaves the stick itself. A move of 0 alone is no hold: the game also caps a forward
+// that was held when the glider opened at 0, until the stick has been let go once in this glide (`dive_ready`, the byte
+// of DynamicLocomotion that says so), and a boosted glider dives by that forward. While a hold is on, the game takes the
+// cleared move for a stick let go and sets dive_ready in the same step. Null where a build does not have the two: the
+// stick as pressed.
+inline void plane_stick(const float pressed[2], const float* move_z, const uint8_t* dive_ready, float out[2]) {
+    const bool held = move_z && dive_ready && *move_z == 0.0f && *dive_ready != 0;
     out[0] = pressed[0];
-    out[1] = move_z && *move_z == 0.0f ? 0.0f : pressed[1];
+    out[1] = held ? 0.0f : pressed[1];
 }
 
 // The path's pitch (sine) from the stick, ramped from the actual incoming velocity. A previous lift impulse cannot be
