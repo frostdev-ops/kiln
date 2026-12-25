@@ -148,7 +148,10 @@ class Maker:
         have = next((p for p in self.parts.all() if p.kind == "game" and p.facts.get("exe_sha256") == facts["exe_sha256"]), None)
         if have:
             return have
-        key = build_of(source) or str(known_builds(self.repo).get(facts["exe_sha256"]) or f"exe-{facts['exe_sha256'][:16]}")
+        before = installed(source)
+        if before and not whole(before):
+            raise Machine(f"Steam is not done with the game in {source} (StateFlags {before.get('StateFlags', 'missing')}): start again when it is, or name another folder")
+        key = before.get("buildid") or str(known_builds(self.repo).get(facts["exe_sha256"]) or f"exe-{facts['exe_sha256'][:16]}")
         self.say(f"takes the game (build {key}) from a folder of this machine")
         with self.parts.folder() as tmp:
             tree = tmp / "tree"
@@ -157,6 +160,8 @@ class Maker:
                 if x.name not in NOT_THE_GAMES:
                     self._heed()
                     shutil.copytree(x, tree / x.name, symlinks=True) if x.is_dir() and not x.is_symlink() else shutil.copy2(x, tree / x.name, follow_symlinks=False)
+            if installed(source) != before or file_hash(tree / "enshrouded_server.exe") != facts["exe_sha256"] or file_hash(exe) != facts["exe_sha256"]:
+                raise Machine(f"the game in {source} was changed while it was copied: start again")
             return self._add(key, tree, facts)
 
     def _from_steam(self):
@@ -171,12 +176,13 @@ class Maker:
             env = {**os.environ, "HOME": os.environ.get("HOME") or home()}
             said = self._run([cmd, "+@NoPromptForPassword", "1", "+@sSteamCmdForcePlatformType", "windows", "+force_install_dir", tree, "+login", "anonymous",
                               "+app_info_update", "1", "+app_update", APP, "validate", "+quit"], STEAM_S, "steamcmd", env, code=False)
-            if not (tree / "enshrouded_server.exe").is_file() or not (key := build_of(tree)):
+            got = installed(tree)
+            if not (tree / "enshrouded_server.exe").is_file() or not whole(got):  # after a cut download the manifest is there, and some of the files
                 raise Machine(f"steamcmd brought no whole game: {' / '.join(said.splitlines()[-4:])[-600:]}")
             facts = {"exe_sha256": file_hash(tree / "enshrouded_server.exe"), MADE_HERE: "yes"}
             for x in NOT_THE_GAMES & set(os.listdir(tree)):
                 shutil.rmtree(tree / x) if (tree / x).is_dir() else (tree / x).unlink()
-            return self._add(key, tree, facts)
+            return self._add(got["buildid"], tree, facts)
 
     def _add(self, key, tree, facts):
         known = known_builds(self.repo)
@@ -219,11 +225,17 @@ def home():
     return pwd.getpwuid(os.getuid()).pw_dir
 
 
-def build_of(folder):
-    """Steam's build number of an installed game, or ""."""
+def installed(folder):
+    """What Steam wrote down about an installed game: { buildid, StateFlags }, or {}."""
     try:
         text = (Path(folder) / f"steamapps/appmanifest_{APP}.acf").read_text(encoding="utf-8", errors="replace")
     except OSError:
-        return ""
-    got = re.search(r'"buildid"\s+"(\d+)"', text)
-    return got[1] if got else ""
+        return {}
+    return dict(re.findall(r'"(buildid|StateFlags)"\s+"(\d+)"', text))
+
+
+def whole(got):
+    """Whether Steam says of `installed` that every file is there and that it changes nothing now. 4: installed; 2, 8, 16, 64: there is an update, encrypted,
+    locked, running; every other bit is a download or an update that is not over, or files that are missing."""
+    flags = int(got.get("StateFlags", 0))
+    return bool(int(got.get("buildid", 0))) and flags & 4 == 4 and not flags & ~(2 | 4 | 8 | 16 | 64)

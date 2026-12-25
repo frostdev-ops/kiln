@@ -29,7 +29,7 @@ while [ $# -gt 0 ]; do [ "$1" = +force_install_dir ] && to=$2; shift; done
 [ "$BUILD" ] || { echo "ERROR! Failed to install app '2278520' (Missing configuration)"; exit 8; }
 mkdir -p "$to/steamapps" "$to/logs"
 cp "$GAME"/* "$to/"
-printf '"AppState"\n{\n\t"buildid"\t\t"%s"\n}\n' "$BUILD" >"$to/steamapps/appmanifest_2278520.acf"
+printf '"AppState"\n{\n\t"StateFlags"\t\t"%s"\n\t"buildid"\t\t"%s"\n}\n' "${STATE-4}" "$BUILD" >"$to/steamapps/appmanifest_2278520.acf"
 '''
 
 
@@ -140,12 +140,36 @@ class Fresh(world.Running):
         self.assertEqual(code, 3, said)
         self.assertIn("--game-from FOLDER or KILN_LAB_GAME", said)
 
+    def test_half_a_game_is_none(self):
+        """A cut download and an update that Steam is in the middle of: the program is there, and who knows which other files."""
+        for build, state in (("0", "1026"), ("2000", "1026"), ("2000", "38"), ("0", "4")):
+            with mock.patch.dict(os.environ, BUILD=build, STATE=state):
+                code, said = self.pipe("ready")
+            self.assertEqual(code, 3, said)
+            self.assertIn("steamcmd brought no whole game", said)
+        folder = shutil.copytree(self.tmp / "made/game", self.tmp / "installed")
+        manifest = world.put(folder / "steamapps/appmanifest_2278520.acf", '"StateFlags"\t\t"1030"\n"buildid"\t\t"2000"\n')
+        code, said = self.pipe("ready", "--game-from", folder)
+        self.assertEqual(code, 3, said)
+        self.assertIn("Steam is not done with the game in", said)
+        manifest.write_text('"StateFlags"\t\t"4"\n"buildid"\t\t"2000"\n')
+
+        def meanwhile(source, to, **kw):
+            manifest.write_text('"StateFlags"\t\t"1030"\n"buildid"\t\t"2000"\n')
+            return copy(source, to, **kw)
+        copy = shutil.copy2
+        with mock.patch.object(ready.shutil, "copy2", meanwhile):
+            code, said = self.pipe("ready", "--game-from", folder)
+        self.assertEqual(code, 3, said)
+        self.assertIn("was changed while it was copied", said)
+        self.assertEqual([x for x in self.have() if x.startswith("game")], [])
+
     def test_the_game_from_a_folder(self):
         """Another tool of this machine has the server, with its Kiln, its world and its logs: only the game is taken, and nothing is shared with that folder."""
         folder = shutil.copytree(self.tmp / "made/game", self.tmp / "installed")
         for x in ("kiln/kiln.json", "savegame/world0.ksd", "logs/a.log", "dinput8.dll", "enshrouded_server.json"):
             world.put(folder / x, "{}")
-        world.put(folder / "steamapps/appmanifest_2278520.acf", '"buildid"\t\t"2000"\n')
+        world.put(folder / "steamapps/appmanifest_2278520.acf", '"StateFlags"\t\t"6"\n"buildid"\t\t"2000"\n')
         with mock.patch.dict(os.environ, KILN_LAB_GAME=str(folder)):
             code, said = self.pipe("ready")
         self.assertEqual(code, 0, said)
