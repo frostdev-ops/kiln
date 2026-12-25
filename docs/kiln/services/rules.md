@@ -1121,7 +1121,8 @@ jumps.Dispose();
   little. A falling character leaves a jump in the air going up at least this fast. It also holds for the game's own
   double jump when `AirJumps` is unset. Negative and NaN are refused.
 - Only while the game has the character falling (`LocomotionState.Falling`): on the ground, sliding, climbing, swimming,
-  gliding, flying or dead, the game's own rules stand.
+  gliding, flying or dead, the game's own rules stand. A player on a creature's seat counts as falling too, but the seat
+  holds their jump key ([ride seats](ride-seats.md#seat-lifecycle-and-operator-control)), so they do not jump.
 - **The glider.** The game keeps the glider shut while its double jump is possible. Under `AirJumps` it may open at any
   time, and the press decides: when one key is both the jump and the glider (the game's default), it jumps while a jump is
   left and opens the glider after the last; the glider's own key opens it with jumps left too. With 250 or more a shared
