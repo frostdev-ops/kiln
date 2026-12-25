@@ -8,6 +8,7 @@ catalogue file and later part of the pipeline builds on. Tests hold it: `pipe ru
 ```
 pipe plan   TARGET              what would run and why, forecast, everything missing; builds and changes nothing
 pipe run    TARGET [--here] [--fresh] [--keep-going] [--only STEP]     the same command again resumes
+pipe get    TARGET[@COMMIT] --to DIR    what a target makes, as files in DIR: out of the store, or made here first
 pipe status [RUN] [--json]      the answer in the first line; red steps, what runs, what waits
 pipe why    STEP [RUN]          key, inputs, and which input changed since the last result
 pipe log    STEP [RUN]
@@ -16,7 +17,13 @@ pipe accept STEP --reason "…"   a person decides an UNSURE step of the last ru
 A TARGET is a `[target.x]`, a step, or an entry with `discover` (all its steps). For `plan` and `run`: `--input NAME=DIR` gives a folder outside
 the repository, `--cores N` and `--ram-gb N` limit the engine, `--has TAG` says what this machine offers. Without them the engine takes the
 share of the job it runs in: `PIPE_CORES`, else `CMAKE_BUILD_PARALLEL_LEVEL`, and never more than its control group allows; else the whole
-machine. `check`, `lab`, `get`, `go`, `undo` and `prove` answer "not built yet" (exit 4).
+machine. `check`, `lab`, `go`, `undo` and `prove` answer "not built yet" (exit 4).
+
+`pipe get` brings the outputs of the steps that a target names (its checks are not run). Without `@COMMIT` it means the working tree as it is, with
+its changes; with it that commit, whatever is checked out. Several callers of the same thing wait for one build and then each get their
+own copy: ordinary files, 644 or 755, that they may change. In DIR it takes away what an earlier `get` put there (`.pipe-get.json` is the
+list), leaves everything else, and refuses (exit 4, nothing changed) when a file that is not from it is in the way. If the build is not green, its
+exit code comes back and DIR stays as it was. A commit that is built in another image than this pipe's is refused.
 
 Folders: store `~/kiln-store` (`PIPE_STORE`), runs `~/kiln-runs` (`PIPE_RUNS`). Machine name and class in results:
 `PIPE_MACHINE` (else the host name), `PIPE_CLASS` (else cores and memory, `16c64g`).
@@ -105,6 +112,7 @@ other steps read the same file. The files of an input folder are copies, so the 
 | `PIPE_REPORT` | a file it may write, see below |
 | `PIPE_CORES` `PIPE_RAM_GB` | its share. `CMAKE_BUILD_PARALLEL_LEVEL` and `CARGO_BUILD_JOBS` are set from it |
 | `PIPE_MARK` | different for every try; everything the step starts can be found by it. Not in a sealed step: its container has the label `kiln.run` |
+| `PIPE_SUBMODULES` | only with a submodule in `src`: `{"third/x": {"commit": "…", "date": 1766600000, "inside": {"path/below": "<commit>"}}}` |
 | `PIPE_STEP` | its name; with `stamp`: `PIPE_VERSION`, `PIPE_COMMIT`, `PIPE_DATE` (seconds since 1970) |
 
 Exit 0 is PASS, everything else FAIL. A step that knows better writes `$PIPE_REPORT`, a JSON object with any of `verdict`,
@@ -133,8 +141,9 @@ never taken on another machine, nor after this one's PATH, system packages or a 
 A dirty tree counts with its new files, as git sees them: `.gitignore` holds, and so does `.git/info/exclude` (a new file named there is
 unseen). Files marked assume-unchanged or skip-worktree count. The bytes are the work tree's; where git changes them on checkout (`eol=crlf`,
 `ident`), that is part of the mode. Refused: git filters (LFS), and links that lead out of the repository or an input folder.
-A submodule is named by its own path without a pattern below it, and counts with its commit: all of its files are in the view. It must be checked
-out (else `INFRA`) and without changes (else `BROKEN`).
+A submodule is named by its own path without a pattern below it, and counts with its commit: all of its files are in the view, and those of the
+submodules in it. It must be without changes (else `BROKEN`). One that is not checked out stops only a step that has to run (`INFRA`): what the
+store has is taken all the same.
 
 ### A result: `rec/<step>/<key>.json` in the store
 ```json

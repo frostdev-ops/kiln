@@ -86,6 +86,7 @@ def make(graph, target, steps, tree, folders, store, machine, fresh=False, keep_
             continue
         if lacks:
             missing.append((EXIT["INFRA"], f"{s.name}: this machine does not offer {', '.join(lacks)}; start it on one that does, or add --has"))
+        missing += [(EXIT["INFRA"], f"{s.name}: {why}") for why in (tree.away(p) for p in s.src if tree.files[p][0] == keys.SUBMODULE) if why]
         if key is None:
             because = "after " + ", ".join(d for d in s.deps if d not in digests)[:60]
         elif fresh:

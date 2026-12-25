@@ -382,9 +382,11 @@ class Engine:
         self._take_over()
         for d in ("work", "src", "whole", "in"):
             make_away(f"{self.run.path}/{d}")
-        self.files = {s.name: self.tree.expand(s.src) for s in steps}
+        # a submodule that is not here stops the step that has to run (_lay_view), not one that the store has
+        gone = {p for p in {p for s in steps for p in s.src} if self.tree.files[p][0] == keys.SUBMODULE and self.tree.away(p)}
+        self.files = {s.name: self.tree.expand(p for p in s.src if p not in gone) for s in steps}
         src = f"{self.run.path}/src"
-        self.looks = {p: _look(f"{src}/{p}") for p in self.tree.export(src, sorted({p for s in steps for p in s.src}))}
+        self.looks = {p: _look(f"{src}/{p}") for p in self.tree.export(src, sorted({p for s in steps for p in s.src} - gone))}
         self._resume()
         while True:
             self._start_ready()
@@ -644,12 +646,18 @@ class Engine:
         env.update({n: os.environ[n] for n in s.env if n in os.environ})
         if s.stamp:
             env.update(PIPE_VERSION=self.tree.version(), PIPE_COMMIT=self.tree.commit, PIPE_DATE=str(self.tree.commit_time()))
+        subs = self.tree.submodules(s.src)
+        if subs:
+            env["PIPE_SUBMODULES"] = json.dumps(subs, sort_keys=True)
         return env
 
     def _lay_view(self, t, view, to):
         """The step's read-only folders. Returns the View and {file: how it must still look afterwards}. The files are links that steps
         share, so what one of them writes in place is seen here by every step that read it, also by one that started later."""
         s, must = t.step, {}
+        for p in s.src:
+            if self.tree.files[p][0] == keys.SUBMODULE:
+                self.tree.inside(p)  # raises if it is not here
         src = f"{to}/src"
         if view == "whole":
             src = self._whole()
