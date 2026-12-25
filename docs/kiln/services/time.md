@@ -138,7 +138,7 @@ if (Time.WindAvailable)
 ```
 d        = clamp01((drift - 10) / 25), and 0 when there is no drift
 strength = clamp01(0.10 + 0.40 * d + 0.30 * (rain + snow) + 0.65 * blizzard)
-force    = Calm below 0.25, Breezy below 0.55, Strong below 0.75, Storm from 0.75
+force    = Calm below 0.25, Breezy below 0.55, Strong below 0.75, Storm from 0.75  (0.00001 below a limit counts as reached)
 ```
 
 `drift` is `CloudDrift.Speed`; `rain`, `snow` and `blizzard` are `WeatherAt`'s weights at the place. The direction is
