@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // gate: binder hosted (kiln-enshwick: Enshwick mods as Gate sub-owners enshwick:<folder>; Enshwick's own loader runs them, their code is best effort, D13)
+// gate: raw-function calls the start export of the Enshwick loader DLL Kiln loaded, not a game function
 // kiln-enshwick.dll: a Kiln plugin (<game>/kiln/plugins/) that hosts Enshwick's own loader (enshwick.dll, MIT, built
 // from source) in place of Enshwick's powrprof.dll stub, so every Enshwick mod (DLL, Luau, data pack) runs unchanged
 // next to Kiln. In on_ready (main thread, before the game's entry point, the moment the stub would start the loader):
@@ -9,9 +10,9 @@
 //   3. copy the profile's enabled Enshwick mods into <game>/mods/<folder>/ (the only folder the loader reads), with a
 //      marker; remove copies the profile no longer enables; never touch folders the player installed;
 //   4. pick the loader (the game's own mods/enshwick/enshwick.dll, else the copy Kiln ships in kiln/plugins/enshwick/)
-//      and call its start export (enshwick_start_v3, or an alpha's enshwick_start) on a thread, as the stub does. On
-//      the dedicated server the main thread
-//      waits here until the loader has armed its hooks (release) or 10 s pass, as the stub's entry hold does;
+//      and call its start export (enshwick_start_v3, or an alpha's enshwick_start) on a thread, as the stub does.
+//      On the dedicated server the main thread waits here until the loader has armed its hooks (release) or 10 s
+//      pass, as the stub's entry hold does;
 //   5. write <state>/enshwick.json and copy the loader's key log lines into kiln.log.
 // Docs: docs/kiln/engines/enshwick.md.
 #include <windows.h>
