@@ -206,6 +206,29 @@ public sealed partial class PlayerStorageStoreTests
     }
 
     [Fact]
+    public void An_old_copy_put_back_stays_older_though_it_does_not_show_the_last_one_either()
+    {
+        using var heard = new Heard();
+        using var p = new Traveller();
+        p.Enter("A", server: true);
+        Learn(p, "0");
+        p.Backpack = "a0";
+        p.Put("mod:bag", 1);
+        p.Save();
+        var old = CharacterSidecar.Load(p.Key.Id);
+        p.Leave();
+        VisitA(p, arrives: true, closed: true, last: 3);
+        CharacterSidecar.Apply(p.Key.Id, old.Revision, old.Mods.ToDictionary(m => m.Key, m => m.Value.ToDictionary(kv => kv.Key,
+            kv => (System.Text.Json.JsonElement?)System.Text.Json.JsonDocument.Parse(kv.Value).RootElement)), null);
+        var sent = CharacterStore.SentOf(p.Key);
+        p.Enter("A", server: true);
+        Assert.Contains("its copy is older", Assert.Single(heard.Offers));
+        Assert.Equal("1", Learned(p));
+        Assert.Equal(sent, CharacterStore.RevisionOf(p.Key));
+        Assert.Equal<Stack>([1, 3], All(p));
+    }
+
+    [Fact]
     public void A_damaged_storage_in_their_copy_does_not_stop_the_rest_of_it()
     {
         using var p = new Traveller();

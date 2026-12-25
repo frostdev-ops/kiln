@@ -706,7 +706,6 @@ internal static class CharacterSync
         {
             CharacterStore.Replace(s.Key, clean);
             CharacterStore.SetRevision(s.Key, revision);
-            CharacterStore.SetLeft(s.Key, 0);  // this number is theirs now, also where it is the one sent last
         }
         s.Speaks = !s.ServerOwned;
         s.Acked = Canon(Flat(clean));
