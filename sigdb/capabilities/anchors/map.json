@@ -1,32 +1,72 @@
 {
-  "format": 1,
+  "format": 2,
   "area": "map",
-  "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/map.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
+  "comment": "Written by tools/capdeps/capdeps.py --fix. Each citation of sigdb/capabilities/map.json -> snippets of the code it was written for, which must still be inside what it names. sigdb/capabilities/README.md, Snippets.",
   "anchors": {
-    "managed/services/Kiln.Map/MapCapabilities.cs:15": "public const string Clicks",
-    "managed/services/Kiln.Map/MapCapabilities.cs:16": "public const string Menu",
-    "managed/services/Kiln.Map/MapCapabilities.cs:17": "public const string Actions",
-    "native/core/src/services/ui_map_canvas.cpp:70-78": "void KILN_CALL on_canvas_grid",
-    "native/core/src/services/ui_map_canvas.cpp:95-107": "void KILN_CALL on_terrain_submitted",
-    "native/core/src/services/ui_map_canvas.cpp:210-229": "bool canvas_lod_ready",
-    "native/core/src/services/ui_map_canvas.cpp:501-529": "bool restore() const",
-    "native/core/src/services/ui_map_canvas.cpp:534-628": "CanvasDrew canvas_draw_one",
-    "native/core/src/services/ui_map_canvas.cpp:589": "if (!env().write || !env().write(rect_at, it",
-    "native/core/src/services/ui_map_canvas.cpp:692-774": "void on_canvas_close_impl",
-    "native/core/src/services/ui_map_canvas.cpp:842-903": "void map_canvas_plan",
-    "native/core/src/services/ui_map_canvas.cpp:908": "? env().hook_mid(g_cs",
-    "native/core/src/services/ui_map_canvas.cpp:911": "rc = env().hook_mid(g_cs.grid_gate",
-    "native/core/src/services/ui_map_canvas.cpp:912": "if (rc == KILN_OK) rc",
-    "native/core/src/services/ui_map_pan.cpp:93-150": "void on_pan_merge_impl",
-    "native/core/src/services/ui_map_pan.cpp:131-136": "wrote = env().write &&",
-    "native/core/src/services/ui_map_pan.cpp:164-186": "void KILN_CALL map_world_event",
-    "native/core/src/services/ui_map_pan.cpp:190-220": "void map_pan_plan() {",
-    "native/core/src/services/ui_map_pan.cpp:226": "env().hook_mid ? env",
-    "native/core/tests/map_canvas_pan_sigdb_test.py:171": "# 2. canvases",
-    "native/core/tests/map_canvas_pan_sigdb_test.py:481": "# 3. pan limits",
-    "native/core/tests/ui_map_canvas_test.inc:622": "void draws() {",
-    "native/core/tests/ui_map_canvas_test.inc:1035": "void pan() {",
-    "sigdb/symbols/client.d/map-canvas.json:182": "\"map.canvas\": {",
-    "sigdb/symbols/client.d/map-pan.json:51": "\"map.pan_bounds\": {"
+    "managed/services/Kiln.Map/MapCapabilities.cs#MapCaps.Actions": [
+      "public const string Actions"
+    ],
+    "managed/services/Kiln.Map/MapCapabilities.cs#MapCaps.Clicks": [
+      "public const string Clicks"
+    ],
+    "managed/services/Kiln.Map/MapCapabilities.cs#MapCaps.Menu": [
+      "public const string Menu"
+    ],
+    "native/core/src/services/ui_map_canvas.cpp#CanvasBindings::restore": [
+      "bool restore() const"
+    ],
+    "native/core/src/services/ui_map_canvas.cpp#canvas_draw_one": [
+      "CanvasDrew canvas_draw_one",
+      "if (!env().write || !env().write(rect_at, it"
+    ],
+    "native/core/src/services/ui_map_canvas.cpp#canvas_lod_ready": [
+      "bool canvas_lod_ready"
+    ],
+    "native/core/src/services/ui_map_canvas.cpp#map_canvas_hook": [
+      "? env().hook_mid(g_cs",
+      "rc = env().hook_mid(g_cs.grid_gate",
+      "if (rc == KILN_OK) rc"
+    ],
+    "native/core/src/services/ui_map_canvas.cpp#map_canvas_plan": [
+      "void map_canvas_plan"
+    ],
+    "native/core/src/services/ui_map_canvas.cpp#on_canvas_close_impl": [
+      "void on_canvas_close_impl"
+    ],
+    "native/core/src/services/ui_map_canvas.cpp#on_canvas_grid": [
+      "void KILN_CALL on_canvas_grid"
+    ],
+    "native/core/src/services/ui_map_canvas.cpp#on_terrain_submitted": [
+      "void KILN_CALL on_terrain_submitted"
+    ],
+    "native/core/src/services/ui_map_pan.cpp#map_pan_hook": [
+      "env().hook_mid ? env"
+    ],
+    "native/core/src/services/ui_map_pan.cpp#map_pan_plan": [
+      "void map_pan_plan() {"
+    ],
+    "native/core/src/services/ui_map_pan.cpp#map_world_event": [
+      "void KILN_CALL map_world_event"
+    ],
+    "native/core/src/services/ui_map_pan.cpp#on_pan_merge_impl": [
+      "void on_pan_merge_impl",
+      "wrote = env().write &&"
+    ],
+    "native/core/tests/map_canvas_pan_sigdb_test.py#run": [
+      "# 2. canvases",
+      "# 3. pan limits"
+    ],
+    "native/core/tests/ui_map_canvas_test.inc#draws": [
+      "void draws() {"
+    ],
+    "native/core/tests/ui_map_canvas_test.inc#pan": [
+      "void pan() {"
+    ],
+    "sigdb/symbols/client.d/map-canvas.json#map.canvas": [
+      "\"map.canvas\": {"
+    ],
+    "sigdb/symbols/client.d/map-pan.json#map.pan_bounds": [
+      "\"map.pan_bounds\": {"
+    ]
   }
 }
