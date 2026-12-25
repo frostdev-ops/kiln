@@ -63,7 +63,9 @@ CanvasSites g_cs;                          // map_canvas_plan's (inst_mu), read 
 std::atomic<int> g_canvas_plan{0};         // 0 not planned, 1 planned, -1 off (CanvasState::why says why)
 std::atomic<bool> g_canvas_hooked{false};  // the mid is in
 thread_local bool t_canvas_call = false;
-std::atomic<bool> g_can_turn{false};  // kTurnRow planned (and, once hooked, installed)
+std::atomic<bool> g_can_turn{false};     // kTurnRow planned, and its mids not refused
+std::atomic<bool> g_turn_wanted{false};  // a canvas asked to be turned: only then do kTurnRow's mids go in
+std::atomic<bool> g_turn_hooked{false};  // they are in
 thread_local bool t_turning = false;  // Kiln's own draw of a turned canvas is running
 thread_local mapcanvas::Turn t_turn;
 // MapCanvasDraw can return normally before emitting terrain. Only its post-submit mid on our draw list counts.
@@ -780,6 +782,8 @@ void on_canvas_close_impl() {
             d.why = KILN_MAP_CANVAS_WHY_MAP_NOT_READY;
         else if (mapcanvas::bearing_of(d.rotation) != 0 && !g_can_turn.load())
             d.state = KILN_MAP_CANVAS_SKIPPED, d.why = KILN_MAP_CANVAS_WHY_NO_ROTATION;
+        else if (mapcanvas::bearing_of(d.rotation) != 0 && !g_turn_hooked.load(std::memory_order_acquire))
+            d.why = KILN_MAP_CANVAS_WHY_NO_FRAME;  // the first turned canvas: its mids go in at this frame's end
         else {
             d.ready = true;
             if (mapcanvas::bearing_of(d.rotation) != 0)
@@ -883,6 +887,7 @@ void canvas_fill(MapCanvas& c, const KilnMapCanvasDesc& d, std::string&& name) {
     c.world = d.world;
     c.clip[0] = d.clip_x, c.clip[1] = d.clip_y, c.clip[2] = d.clip_width, c.clip[3] = d.clip_height;
     c.rotation = d.rotation;
+    if (mapcanvas::bearing_of(d.rotation) != 0) g_turn_wanted.store(true, std::memory_order_release);
 }
 
 }  // namespace
@@ -994,18 +999,6 @@ void map_canvas_plan() {
 
 void map_canvas_hook() {
     if (g_canvas_plan.load(std::memory_order_acquire) != 1 || g_canvas_hooked.load()) return;
-    // Turned canvases first: no canvas draws before the HUD mid below is in.
-    if (g_can_turn.load()) {
-        KilnResult turned = env().hook_mid
-            ? env().hook_mid(g_cs.quad_turn, "map.canvas/MapQuadTurn", &on_quad_turn)
-            : KILN_ERR_UNAVAILABLE;
-        if (turned == KILN_OK) turned = env().hook_mid(g_cs.edge_gate, "map.canvas/MapCanvasEdgeGate", &on_frame_art);
-        if (turned != KILN_OK) {
-            g_can_turn = false;
-            logf(KILN_LOG_ERROR, "kiln.map: installing a turned canvas's hook failed (%d): canvases stay north up", turned);
-            if (env().row_off) env().row_off(kTurnRow, "installing a map canvas turn hook failed (kiln.log)");
-        }
-    }
     KilnResult rc = env().hook_mid
         ? env().hook_mid(g_cs.submitted, "map.canvas/MapTerrainSubmitted", &on_terrain_submitted)
         : KILN_ERR_UNAVAILABLE;
@@ -1022,6 +1015,26 @@ void map_canvas_hook() {
     logf(KILN_LOG_INFO, "kiln.map: map canvases draw on the play HUD (map.canvas)");
 }
 
+// The turn's mids, at the first UI tick after a canvas asked to be turned. MapTerrainQuad draws the game's own images
+// too, so nothing goes into it for mods whose canvases stay north up.
+void map_canvas_turn_tick() {
+    if (!g_turn_wanted.load(std::memory_order_acquire) || g_turn_hooked.load(std::memory_order_relaxed) || !g_can_turn.load() ||
+        !g_canvas_hooked.load() || g_canvas_plan.load(std::memory_order_acquire) != 1)
+        return;
+    KilnResult rc = env().hook_mid
+        ? env().hook_mid(g_cs.quad_turn, "map.canvas/MapQuadTurn", &on_quad_turn)
+        : KILN_ERR_UNAVAILABLE;
+    if (rc == KILN_OK) rc = env().hook_mid(g_cs.edge_gate, "map.canvas/MapCanvasEdgeGate", &on_frame_art);
+    if (rc != KILN_OK) {
+        g_can_turn = false;
+        logf(KILN_LOG_ERROR, "kiln.map: installing a turned canvas's hook failed (%d): canvases stay north up", rc);
+        if (env().row_off) env().row_off(kTurnRow, "installing a map canvas turn hook failed (kiln.log)");
+        return;
+    }
+    g_turn_hooked.store(true, std::memory_order_release);
+    logf(KILN_LOG_INFO, "kiln.map: a mod turns a map canvas (map.canvas_rotation)");
+}
+
 void map_canvas_owner_retired(KilnOwner owner) {
     std::lock_guard lk(canvas_mu());
     std::erase_if(canvases().list, [owner](const MapCanvas& c) { return c.owner == owner; });
@@ -1036,7 +1049,7 @@ void map_canvas_reset_for_tests() {
     t_canvas_call = t_hud_seen = t_hud_drew = t_hud_limited = false;
     g_use = mapcanvas::HeldUse{};
     g_limit_logged = g_cut_logged = false;
-    g_can_turn = false;
+    g_can_turn = g_turn_wanted = g_turn_hooked = false;
     t_turning = false;
 }
 

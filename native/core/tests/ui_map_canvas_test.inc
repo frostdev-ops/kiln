@@ -1310,10 +1310,27 @@ void turned() {
     KilnMapCanvasDesc d = desc("Minimap", {1000, 1000, 2000, 2000}, 1600, 40, 280, 280);
     d.rotation = std::nanf("");
     CHECK(t->canvas_create(9, &d, &h) == KILN_ERR_INVALID_ARGUMENT, "a rotation that is not finite is refused");
-    d.rotation = 90;
-    CHECK(t->canvas_create(9, &d, &h) == KILN_OK, "a turned canvas");
+    // a mod whose canvas stays north up (a full turn is north up too) puts nothing into the game's image drawing
+    d.rotation = 360;
+    CHECK(t->canvas_create(9, &d, &h) == KILN_OK, "a canvas that is not turned");
     fake::tick();
-    CHECK((info(0).flags & KILN_MAP_CANVAS_CAN_ROTATE) != 0, "info(0): this build can turn a canvas");
+    drawn.clear();
+    frame(g);
+    fake::tick();
+    CHECK(drawn.size() == 1 && ctl::mid_at(kSubmitted) && !ctl::mid_at(kTurn) && !ctl::mid_at(kEdges),
+          "canvases draw, and the turn's two mids stay out");
+    CHECK((info(0).flags & KILN_MAP_CANVAS_CAN_ROTATE) != 0, "info(0): this build can turn a canvas, before one is");
+    // the first turn: its mids go in at the next UI tick, and until then the canvas waits instead of drawing north up
+    d.rotation = 90;
+    CHECK(t->canvas_update(h, &d) == KILN_OK, "a turned canvas");
+    drawn.clear();
+    frame(g);
+    CHECK(drawn.empty() && info(h).state == KILN_MAP_CANVAS_WAITING && info(h).why == KILN_MAP_CANVAS_WHY_NO_FRAME,
+          "one frame's wait for the mids");
+    fake::tick();
+    CHECK(ctl::mid_at(kTurn) && ctl::mid_at(kEdges) && fake::hooks_outside_tick == 0, "both mids went in at the UI tick");
+    fake::tick();
+    CHECK(std::count_if(fake::mids.begin(), fake::mids.end(), [](const auto& m) { return m.target == kTurn; }) == 1, "once");
     frame(g);
     CHECK(drawn.size() == 1 && near(drawn[0].angle, -3.14159265 / 2), "the quad turns by -bearing");
     if (drawn.size() == 1) {
@@ -1359,8 +1376,42 @@ void turned() {
               std::memcmp(drawn[0].window, g_ui.parent, sizeof drawn[0].window) == 0,
           "a canvas that is not turned is drawn as before");
 
+    // a round minimap that turns (kiln#329): every piece the same turn and the same quad, only its clip differs, and the
+    // window's rectangle is the game's again after all of them
+    reset();
+    d = desc("Round minimap", {1000, 1000, 2000, 2000}, 1600, 40, 280, 280);
+    d.flags = KILN_MAP_CANVAS_ROUND;
+    d.rotation = 30;
+    CHECK(t->canvas_create(9, &d, &h) == KILN_OK, "a round canvas, turned");
+    fake::tick();
+    drawn.clear();
+    frame(g);
+    float pieces[mapcanvas::kRoundPieces][4];
+    const float round_clip[4] = {1600, 40, 280, 280};
+    const int n = mapcanvas::round_pieces(round_clip, pieces);
+    bool all = drawn.size() == static_cast<size_t>(n);
+    for (size_t i = 0; all && i < drawn.size(); ++i)
+        all = near(drawn[i].angle, -3.14159265 / 6) && std::memcmp(drawn[i].clip, pieces[i], sizeof pieces[i]) == 0 &&
+              std::memcmp(drawn[i].quad, drawn[0].quad, sizeof drawn[i].quad) == 0 &&
+              std::memcmp(drawn[i].window, drawn[0].window, sizeof drawn[i].window) == 0 && drawn[i].art == 0;
+    CHECK(all, "every piece of the circle turned alike, about the circle's centre (%d of %d drawn)", static_cast<int>(drawn.size()), n);
+    std::memcpy(root_after, g_ui.root + 0x114, sizeof root_after);
+    CHECK(std::memcmp(root_after, g_ui.parent, sizeof root_after) == 0 && g_ui.depth() == 1, "and everything is put back");
+
+    // a turn mid the game's code refuses: only turning is off
+    reset();
+    fake::refused_mid = kEdges;
+    CHECK(t->canvas_create(9, &d, &h) == KILN_OK, "a turned canvas whose mid is refused");
+    fake::tick();
+    drawn.clear();
+    frame(g);
+    CHECK(drawn.empty() && info(h).why == KILN_MAP_CANVAS_WHY_NO_ROTATION && !(info(0).flags & KILN_MAP_CANVAS_CAN_ROTATE),
+          "it says that canvases cannot be turned here");
+    fake::refused_mid = 0;
+
     reset();
     fake::rows.erase("map.canvas_rotation");
+    d = desc("Minimap", {1000, 1000, 2000, 2000}, 1600, 40, 280, 280);
     d.rotation = 90;
     KilnHandle h2 = 0;
     KilnMapCanvasDesc north = desc("North", {1000, 1000, 2000, 2000}, 20, 20, 100, 100);

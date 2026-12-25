@@ -90,7 +90,8 @@ take, and passes 0 for the map. For the length of Kiln's own draw of a turned ca
 (`ui/MapQuadTurn`, in `ui/MapTerrainQuad`) sets the angle and moves the quad's rectangle so the turn is about the canvas's
 centre. The game loads map tiles for what its window holds, so Kiln widens that rectangle to the turned view for the same
 draw and puts it back. The art the game paints past the map's edges is cut to upright rectangles, so a turned canvas
-leaves it out (`ui/MapCanvasEdgeGate`). There is no second render target and there are no extra draws; the added work is
+leaves it out (`ui/MapCanvasEdgeGate`). Both links go in with the first canvas a mod turns, and that canvas shows a frame
+later (`why` says so until then); without a turned canvas the game's functions stay untouched. There is no second render target and there are no extra draws; the added work is
 a sine and cosine per map quad. **Not yet timed or seen in a game.**
 
 Only the map turns. What a mod draws over it keeps upright: place it with `MapCanvasView.ToUi`, which turns with the view.
