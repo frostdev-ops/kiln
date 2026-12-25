@@ -103,6 +103,12 @@ def patience(lab):
         self.assertEqual(r["verdict"], "UNSURE", said)
         self.assertIn("the moon in the window: not within 0.3 s", r["message"])
 
+    def test_a_probe_that_fails_without_a_word(self):
+        step = 'do = "probe"\nmod = "quiet"\nwithin_s = 5'
+        r, said = self.lab(plain(mods=["quiet"]).replace('do = "mark"\nname = "here"', step), mods={"quiet": "FAILED\n"})
+        self.assertEqual(r["verdict"], "UNSURE", said)
+        self.assertIn("the probe quiet could not do its work: it does not say why", r["message"])
+
     def test_a_command_that_its_mod_ends(self):
         text = HITS.replace('do  = "swing"\nat  = "dummy"\ntimes = 3\nuntil = { event = "swing.done", count = 3, within_s = 5 }',
                             'do = "command"\nline = "lab hello"\nmod = "quiet"\nwithin_s = 0.5\nas = "got"').replace('mods = ["lab-agent"]', 'mods = ["lab-agent", "quiet"]')

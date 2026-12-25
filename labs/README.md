@@ -182,7 +182,8 @@ def lamp(record):
 
 `check` reads it without running it and finds sleeps, names that do not exist (verbs, events, items, what a bot can do), wrong arguments and
 loops that never ask `lab` for anything. Everything that waits goes through
-`lab` (`lab.wait`, `lab.probe`, `lab.settle`, `lab.until`, `lab.pause`), so that the server's pings are answered and its end is noticed.
+`lab` (`lab.wait`, `lab.probe`, `lab.settle`, `lab.until`, `lab.pause`), so that the server's pings are answered and its end is noticed. `lab.ends(mod)` tells
+without waiting whether a probe is done, for a player who does something meanwhile (`gate-own-mods`).
 
 A bot has no Kiln in its game. Where the player's own game matters, `lab.game_of(who, channel, version, heard)` stands in for it on one channel:
 what the server sends to this player comes to `heard(game, msg, body)`, and `game.send(channel, msg, body)` is the player's (`gate-storage`).

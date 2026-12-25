@@ -285,14 +285,18 @@ class Lab:
                 raise NotDone(f"{what}: not within {within_s:g} s")
             self.turn()
 
-    def probe(self, mod, within_s, times=1):
+    def ends(self, mod, since=None):
+        """What a probe mod wrote as its end so far: [("DONE" or "FAILED", why)]."""
+        self.read()
+        return re.findall(rf"\[mod:{re.escape(mod)}\] (?:[\w.-]+: )?(DONE|FAILED)\b ?(.*)", self.tails["kiln"].text[(since or self.since)[1]:])
+
+    def probe(self, mod, within_s, times=1, since=None):
         """A probe mod's own end: "... DONE" goes on, "... FAILED" ends the scenario with what it said."""
-        ends, end = re.compile(rf"\[mod:{re.escape(mod)}\] (?:[\w.-]+: )?(DONE|FAILED)\b ?(.*)"), time.monotonic() + within_s
+        since, end = since or self.since, time.monotonic() + within_s
         while True:
-            self.read()
-            got = ends.findall(self.tails["kiln"].text, self.since[1])
-            if failed := next((x[1] for x in got if x[0] == "FAILED"), None):
-                raise NotDone(f"the probe {mod} could not do its work: {failed[:400]}")
+            got = self.ends(mod, since)
+            if failed := [why for word, why in got if word == "FAILED"]:
+                raise NotDone(f"the probe {mod} could not do its work: {failed[0][:400] or 'it does not say why'}")
             if len(got) >= times:
                 return dict(count=len(got))
             if time.monotonic() > end:

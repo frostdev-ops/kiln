@@ -120,6 +120,14 @@ class Counting(unittest.TestCase):
         with self.assertRaises(Wrong):
             self.ask("hits(3) == 0")
 
+    def test_a_count_says_what_was_counted(self):
+        self.log.text += "[E 2] [kiln] hook 3 is off\n"
+        found = lambda: expect.judge(expect.parse("len(errors()) == 0"), self.record.scope())
+        self.assertEqual(found()[0], False)
+        self.assertRegex(found()[1], r"^len\(errors\(\)\) is 1 \(.*hook 3 is off.*\)$")
+        self.log.text += "[E 3] [kiln] hook 4 is off\n"
+        self.assertRegex(found()[1], r"^len\(errors\(\)\) is 2 \(.*hook 3 is off.*, \.\.\.\)$")
+
     def test_a_log_that_is_not_there(self):
         self.assertIs(self.ask('said("no such word") == 0 and len(errors()) == 0'), True)
         for text in ('said("x", 2) == 0', "len(errors(2)) == 0", 'len(lines("probe", "WRONG")) == 0', "len(saved(3)) == 0", "world(2) == none", 'row("a") == "absent"'):
