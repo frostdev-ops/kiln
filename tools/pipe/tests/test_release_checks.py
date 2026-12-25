@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 """The checks on the finished files (pipeline/run/check-*.sh) against a small made-up release folder, with one fault planted per check."""
+import hashlib
 import io
 import json
 import os
@@ -17,7 +18,10 @@ V = "1.2.3-dev.4"
 KILNCTL = f'''#!/bin/sh
 [ "$1" = --version ] && {{ echo "kilnctl {V}"; exit; }}
 [ "$1 $2" = "bundle verify" ] || exit 9
-exec python3 -c 'import sys, zipfile; sys.exit(zipfile.ZipFile(sys.argv[1]).testzip())' "$3"
+exec python3 -c 'import hashlib, sys, zipfile
+z = zipfile.ZipFile(sys.argv[1])
+for name, h in (l.split() for l in z.read("manifest").decode().splitlines()):
+    if hashlib.sha256(z.read(name)).hexdigest() != h: sys.exit(name + ": not what the manifest says")' "$3"
 '''
 
 
@@ -80,9 +84,13 @@ class TheFiveChecks(MadeUp):
         self.put("sdk/library-check/Kiln.LibraryCheck", self.program, 0o755)
         self.put("samples/hello.txt", b"hello\n")
         self.put("windows/newer.elf", self.newer)  # not looked at: nothing for Linux is in windows/
-        with zipfile.ZipFile(f"{self.rel}/runtime/kiln-runtime-{V}.zip", "w") as z:
-            z.writestr("kiln/a.txt", "a" * 1000)
+        self.runtime(b"a" * 1000)
         self.sums()
+
+    def runtime(self, text):
+        with zipfile.ZipFile(f"{self.rel}/runtime/kiln-runtime-{V}.zip", "w") as z:
+            z.writestr("kiln/a.txt", text)
+            z.writestr("manifest", f"kiln/a.txt {hashlib.sha256(b'a' * 1000).hexdigest()}\n")
 
     def put(self, path, data, mode=0o644):
         with open(f"{self.rel}/{path}", "wb") as f:
@@ -122,14 +130,19 @@ class TheFiveChecks(MadeUp):
         self.sums()
         self.red(["check-deb-direct"], "Version '1.2.2', expected '1.2.3-dev.4'")
 
-    def test_a_broken_runtime_zip(self):
+    def test_a_runtime_that_is_not_what_its_manifest_says(self):
+        self.runtime(b"b" * 1000)
+        self.sums()
+        self.red(["check-bundle"], "kiln/a.txt: not what the manifest says")
+
+    def test_a_damaged_runtime_zip(self):
         path = f"{self.rel}/runtime/kiln-runtime-{V}.zip"
         with open(path, "rb") as f:
             data = f.read()
         with open(path, "wb") as f:
             f.write(data.replace(b"a" * 100, b"a" * 99 + b"b", 1))
         self.sums()
-        self.red(["check-bundle"], "kiln/a.txt")
+        self.red(["check-bundle", "check-glibc-rest"], "kiln/a.txt")  # the glibc check unpacks it too
 
     def test_a_program_that_says_something_else(self):
         self.put("sdk/kiln", b"#!/bin/sh\necho 'error while loading shared libraries'\n", 0o755)
