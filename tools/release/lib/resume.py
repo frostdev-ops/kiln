@@ -132,6 +132,8 @@ RELEASE_ONLY = (
     "tools/pipe/**", "pipeline/steps.toml", "pipeline/checks/**", "pipeline/run/check-*", "pipeline/run/pc-*", "pipeline/run/private-display.sh",
     "pipeline/run/release-time.sh", "pipeline/run/release-version.sh", "pipeline/run/runtime-version.sh", "pipeline/run/rustc-threads.sh", "pipeline/run/selftest-report.py",
     "pipeline/run/third-party-compiler.py", "pipeline/run/updater-key.sh",
+    # what the engine's own release does on the PC: release.sh runs none of it
+    "pipeline/run/deliver.py", "pipeline/run/sign.py", "pipeline/run/signed-names.txt", "pipeline/run/site-pages.py",
     "tools/release/lib/pipe-checks.sh", "tools/release/lib/pipe_checks.py", "tools/release/linux-build/start-*",
     "tools/release/linux-build/ends-with-caller.sh",
     # the labs on real servers (the word gate)
