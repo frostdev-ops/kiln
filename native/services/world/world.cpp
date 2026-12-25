@@ -224,6 +224,7 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
     ecs_writes_drain();  // committed-write events of the steps since the last Pre, after their gates were released
     area_pre();          // kiln.world.area: leases past their time end; the hooks see the live ones
     travel_pre();        // kiln.world.travel: a hook that could not go in last tick
+    cast_pre();          // its casts: what became of each
     relevance_range_pre();  // kiln.world.relevance: report capability row changes from worker faults
 }
 

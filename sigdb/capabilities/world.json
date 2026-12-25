@@ -123,11 +123,11 @@
             "world/programs.table"
           ],
           "literals": [
-            "native/services/world/world_internal.h:60 EngineDesc 0x188 (program descriptor layout compiled in; only flags/interval/names offsets are checked against sigdb)",
+            "native/services/world/world_internal.h:61 EngineDesc 0x188 (program descriptor layout compiled in; only flags/interval/names offsets are checked against sigdb)",
             "native/services/world/wraps.h:14 kEntryUpdateAt 0x28",
             "native/services/world/teleport.cpp:39 Teleport size 80"
           ],
-          "at": "native/services/world/world.cpp:576",
+          "at": "native/services/world/world.cpp:577",
           "layouts": [
             "keen::ecs::DynamicAggro@size",
             "keen::ecs::SelectedTargets@size"
@@ -139,7 +139,7 @@
       ],
       "evidence": [
         "native/core/abi/services/kiln_world.h:48",
-        "native/services/world/world.cpp:533-582"
+        "native/services/world/world.cpp:534-583"
       ],
       "confidence": "checked",
       "note": "The highest class of its table: an available table admits every member; the per-path detail is in the rows (world.programs, world.queue, world.teleport, systems.wraps, world.tracked_writes, world.ecs_write, world.named_write, kiln.internal.world.aitarget). It does not register at all when neither world.entities nor world.programs resolved."
@@ -197,7 +197,7 @@
             "world/programs.table"
           ],
           "literals": [
-            "native/services/world/world_internal.h:60 EngineDesc 0x188 (program descriptor layout compiled in; only flags/interval/names offsets are checked against sigdb)"
+            "native/services/world/world_internal.h:61 EngineDesc 0x188 (program descriptor layout compiled in; only flags/interval/names offsets are checked against sigdb)"
           ],
           "at": "native/services/world/programs.cpp:981-990"
         }
@@ -207,7 +207,7 @@
       ],
       "evidence": [
         "native/services/world/wraps.cpp:941-949",
-        "native/services/world/world.cpp:544",
+        "native/services/world/world.cpp:545",
         "managed/services/Kiln.Systems/Define.cs:155-180"
       ],
       "confidence": "checked"
@@ -781,7 +781,7 @@
             "world/programs.max"
           ],
           "literals": [
-            "native/services/world/world_internal.h:60 EngineDesc 0x188 (program descriptor layout compiled in; only flags/interval/names offsets are checked against sigdb)",
+            "native/services/world/world_internal.h:61 EngineDesc 0x188 (program descriptor layout compiled in; only flags/interval/names offsets are checked against sigdb)",
             "native/services/world/programs.cpp:906 world+0 finalized byte (table closed)"
           ],
           "at": "native/services/world/programs.cpp:981-990"
@@ -796,7 +796,7 @@
         "native/services/world/world.cpp:142-149",
         "native/services/world/programs.cpp:899-988",
         "native/services/world/programs.cpp:1071",
-        "native/services/world/world_internal.h:46-63"
+        "native/services/world/world_internal.h:47-64"
       ],
       "confidence": "checked",
       "note": "The detour calls the original first and then registers Kiln's programs into the same table (a steering hook: it adds programs the game then runs). The descriptor struct is Kiln's compiled 0x188-byte copy of the engine's; resolve() turns programs off when world/desc.flags, world/desc.interval or world/programs.names disagree with it."
@@ -829,7 +829,7 @@
             "storage.kind"
           ],
           "literals": [
-            "native/services/world/world_internal.h:60 EngineDesc 0x188 (program descriptor layout compiled in; only flags/interval/names offsets are checked against sigdb)",
+            "native/services/world/world_internal.h:61 EngineDesc 0x188 (program descriptor layout compiled in; only flags/interval/names offsets are checked against sigdb)",
             "native/services/world/programs.cpp:906 world+0 finalized byte"
           ],
           "at": "native/services/world/programs.cpp:936-946"
@@ -2077,7 +2077,8 @@
           "kiln.types"
         ],
         "features": [
-          "world.travel_rules"
+          "world.travel_rules",
+          "world.travel_casts"
         ],
         "enums": [
           "keen::actor::StateFlag.Falling",
@@ -2099,13 +2100,19 @@
         "KilnWorldTravelApi.set",
         "KilnWorldTravelApi.set_local",
         "KilnWorldTravelApi.check",
+        "KilnWorldTravelApi.cast",
+        "KilnWorldTravelApi.cast_read",
+        "KilnWorldTravelApi.cast_of",
+        "KilnWorldTravelApi.cast_set_target",
+        "KilnWorldTravelApi.cast_cancel",
+        "KilnWorldTravelApi.cast_watch",
         "Teleport.CanTravel"
       ],
       "evidence": [
-        "native/services/world/travel.cpp:218-261"
+        "native/services/world/travel.cpp:220-263"
       ],
       "confidence": "checked",
-      "note": "check() reads the player's Actor and EnvironmentSensor and calls the game's travel check without any hook on it; set and set_local only record grants and place world.travel_rules' hooks, whose writes are on those rows (set refuses while the row is off)."
+      "note": "check() reads the player's Actor and EnvironmentSensor and calls the game's travel check without any hook on it; set and set_local only record grants and place world.travel_rules' hooks, whose writes are on those rows (set refuses while the row is off). The cast members drive world.travel_casts, whose hooks and writes are on that row."
     },
     "world.travel_rules": {
       "kind": "sigdb-feature",
@@ -2133,12 +2140,12 @@
         {
           "symbol": "players/TravelRefusal",
           "mode": "steer",
-          "at": "native/services/world/travel.cpp:119-129"
+          "at": "native/services/world/travel.cpp:112-122"
         },
         {
           "symbol": "world/TravelGateRet",
           "mode": "steer",
-          "at": "native/services/world/travel.cpp:135-146"
+          "at": "native/services/world/travel.cpp:128-139"
         }
       ],
       "writes": [
@@ -2152,7 +2159,7 @@
             "world/travel.mask",
             "storage.kind"
           ],
-          "at": "native/services/world/travel.cpp:135-139"
+          "at": "native/services/world/travel.cpp:128-132"
         }
       ],
       "api": [
@@ -2162,7 +2169,7 @@
       ],
       "evidence": [
         "sigdb/symbols/server.d/world-travel.json:6-24",
-        "native/services/world/travel.cpp:95-139",
+        "native/services/world/travel.cpp:88-132",
         "native/services/world/travel_core.h:21-42"
       ],
       "confidence": "checked",
@@ -2193,7 +2200,7 @@
         {
           "symbol": "world/TravelStateTest",
           "mode": "steer",
-          "at": "native/services/world/travel.cpp:153-170"
+          "at": "native/services/world/travel.cpp:147-164"
         }
       ],
       "writes": [
@@ -2206,7 +2213,7 @@
           "constants": [
             "world/travel.actor"
           ],
-          "at": "native/services/world/travel.cpp:153-170"
+          "at": "native/services/world/travel.cpp:147-164"
         }
       ],
       "api": [
@@ -2214,11 +2221,102 @@
         "PlayerRules.TravelWhileFalling"
       ],
       "evidence": [
-        "sigdb/symbols/server.d/world-travel.json:25-33",
-        "native/services/world/travel.cpp:153-170"
+        "sigdb/symbols/server.d/world-travel.json:42-50",
+        "native/services/world/travel.cpp:147-164"
       ],
       "confidence": "checked",
       "note": "Hooked only when the first grant asks for it."
+    },
+    "world.travel_casts": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.world",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "kiln.world",
+          "world.travel_rules",
+          "world.teleport"
+        ],
+        "constants": [
+          "world/travel.ctx",
+          "world/travel.mask",
+          "storage.kind"
+        ],
+        "enums": [
+          "keen::ecs::TeleporterType.Normal",
+          "keen::actor::StateFlag.Dead"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "world/TravelAsk",
+          "mode": "steer",
+          "at": "native/services/world/cast.cpp:109-140"
+        },
+        {
+          "symbol": "world/TravelStarted",
+          "mode": "observe",
+          "at": "native/services/world/cast.cpp:143-160"
+        },
+        {
+          "symbol": "world/TravelPassEnd",
+          "mode": "steer",
+          "at": "native/services/world/cast.cpp:162-174"
+        },
+        {
+          "symbol": "world/TravelGateRet",
+          "mode": "steer",
+          "at": "native/services/world/cast.cpp:369-376"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the travel request in one player's input (target entity, teleporter type, action count), written before the player system compares the count and put back, with the control's consumed count, before the system leaves that player",
+          "via": [
+            "world/TravelAsk",
+            "world/TravelPassEnd"
+          ],
+          "at": "native/services/world/cast_core.h:59-81"
+        },
+        {
+          "what": "the travel check's answer byte, in the caller's own frame, in a pass that carries a cast's request: cleared, so a mod's cast starts where the game would refuse a map travel",
+          "via": [
+            "world/TravelGateRet"
+          ],
+          "constants": [
+            "world/travel.mask"
+          ],
+          "at": "native/services/world/cast.cpp:369-376"
+        },
+        {
+          "what": "the game's pending Teleport component at the landing: the cast's target (with yaw and ground search), or applied, so nobody is moved",
+          "constants": [
+            "world/teleport.applied",
+            "world/teleport.find_ground",
+            "world/teleport.target_entity"
+          ],
+          "layouts": [
+            "keen::ecs::Teleport.targetTransform"
+          ],
+          "at": "native/services/world/cast.cpp:259-283"
+        }
+      ],
+      "api": [
+        "Teleport.Cast",
+        "Teleport.CurrentCast",
+        "TeleportCastEvent"
+      ],
+      "evidence": [
+        "sigdb/symbols/server.d/world-travel.json:60-63",
+        "native/services/world/cast_core.h:46-81",
+        "native/services/world/cast.cpp:218-245"
+      ],
+      "confidence": "checked",
+      "note": "Hooked only when the first cast or watcher asks. A request is in the input only between two places of one player's pass. Embervale Teleport and Town Portals (Greeneye0, MIT) showed the way; docs/re/world.md 'The travel action'."
     }
   }
 }

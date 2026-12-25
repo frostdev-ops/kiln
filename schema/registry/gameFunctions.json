@@ -30875,6 +30875,84 @@
       ],
       "params": [],
       "returns": "void"
+    },
+    {
+      "id": "world.travelCasts",
+      "displayName": "World: Travel Casts",
+      "side": "both",
+      "thread": "jobWorker",
+      "symbol": "world/TravelAsk",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "capability": "world.travel_casts",
+      "doc": "Scope anchor for the three places in the player system where a travel request is read, started and left. Kiln's own way: Teleport.Cast and TeleportCastEvent.",
+      "taps": [
+        {
+          "name": "ask",
+          "symbol": "world/TravelAsk",
+          "mode": "observe",
+          "checked": true,
+          "mutatesMemory": true,
+          "capability": "world.travel_casts",
+          "reads": [
+            {
+              "name": "input",
+              "reg": "rdi",
+              "type": "opaquePtr"
+            },
+            {
+              "name": "control",
+              "reg": "r13",
+              "type": "opaquePtr"
+            },
+            {
+              "name": "programCtx",
+              "reg": "rsi",
+              "type": "opaquePtr"
+            }
+          ],
+          "notes": "Before the player system compares the input's travel request count with the control's. No register is modified, but writes a mod's cast into the input's travel request."
+        },
+        {
+          "name": "started",
+          "symbol": "world/TravelStarted",
+          "mode": "observe",
+          "checked": true,
+          "capability": "world.travel_casts",
+          "reads": [
+            {
+              "name": "input",
+              "reg": "rdi",
+              "type": "opaquePtr"
+            },
+            {
+              "name": "programCtx",
+              "reg": "rsi",
+              "type": "opaquePtr"
+            }
+          ],
+          "notes": "After the player system started the travel action."
+        },
+        {
+          "name": "passEnd",
+          "symbol": "world/TravelPassEnd",
+          "mode": "observe",
+          "checked": true,
+          "mutatesMemory": true,
+          "capability": "world.travel_casts",
+          "reads": [
+            {
+              "name": "frameBase",
+              "reg": "rbp",
+              "type": "opaquePtr"
+            }
+          ],
+          "notes": "Where every path of the player system's step leaves a player. No register is modified, but puts back what a cast wrote into the input and the control."
+        }
+      ],
+      "params": [],
+      "returns": "void"
     }
   ]
 }

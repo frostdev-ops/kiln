@@ -1,7 +1,7 @@
 {
   "format": 1,
   "side": "server",
-  "comment": "world.travel_rules: the two places in the player system where a travel request is judged. Air Time, Deshrouded and Embervale Teleport (Greeneye0, MIT) showed them. Found on client 27410447 and server 27410843; the client reads these rows too.",
+  "comment": "world.travel_rules: the two places in the player system where a travel request is judged. world.travel_casts: the three places where Kiln puts a travel request into that pass, sees the travel action start and takes the request out again. Air Time, Deshrouded and Embervale Teleport (Greeneye0, MIT) showed them. Found on client 27410447 and server 27410843; the client reads these rows too.",
   "symbols": {
     "world/TravelGateRet": {
       "comment": "The instruction after the player system's one call of players/TravelRefusal: cmp byte [rbp + world/travel.mask], 0, then the input's target is loaded (mov ebx, [rdi + 0x174]). Kiln takes away the refusals a player's travel rules waive here, so the answer is per player. Offset 5 is the instruction after the 5-byte call.",
@@ -11,6 +11,23 @@
           "offset": 5
         }
       ]
+    },
+    "world/TravelAsk": {
+      "comment": "cmp [rdi + 0x17c], eax: the player system compares the input's action count with the control's consumed one (eax, control in r13, input in rdi, ProgramContext in rsi). A different count is a new travel request: Kiln writes one in here (target entity +0x174, teleporter type +0x178, count +0x17c) for a player who is to cast",
+      "find": [{"pattern": "48 8B B5 {world/travel.ctx:d32} 48 8B 7D ?? 41 8B 45 54 39 87 7C 01 00 00", "offset": 15}]
+    },
+    "world/TravelStarted": {
+      "comment": "movzx ecx, byte [rdi + 0x178], right after the player system started the travel action (0x1cc90f15) for the request: the game took it. rdi is the input, rsi the ProgramContext",
+      "find": [
+        {
+          "pattern": "41 B9 15 0F C9 1C 66 C7 44 24 20 ?? ?? 49 8B D4 48 8B 08 48 89 8D ?? ?? 00 00 48 8D 8D ?? ?? 00 00 E8 ?? ?? ?? ?? 0F B6 8F 78 01 00 00",
+          "offset": 38
+        }
+      ]
+    },
+    "world/TravelPassEnd": {
+      "comment": "mov rbx, [rbp + world/travel.ctx], where every way through one player's pass of the player system meets before it asks the iterator for the next player: Kiln takes its request out of the input again",
+      "find": [{"pattern": "48 8B 9D {world/travel.ctx:d32} 48 8D 55 F0 48 8B CB 41 B8 ?? ?? 00 00 E8 ?? ?? ?? ?? 84 C0 0F 85"}]
     },
     "@world/TravelGateRet.ctx": {
       "comment": "the travel request is judged with the ProgramContext in rsi: the loop's way back to it loads rsi from its frame slot (rbp + world/travel.ctx) and then compares the input's action count (+0x17c) with the control's (+0x54). Kiln reads rsi at both places above",
@@ -39,6 +56,10 @@
     "world.travel_rules.glide": {
       "symbols": ["world/TravelStateTest", "combat/ActorStateTest"],
       "constants": ["world/travel.actor"]
+    },
+    "world.travel_casts": {
+      "symbols": ["world/PlayerSystem", "world/TravelAsk", "world/TravelStarted", "world/TravelPassEnd", "world/TravelGateRet", "world/CurrentEntityId", "items/JobStorage"],
+      "constants": ["world/travel.ctx", "world/travel.mask", "storage.kind"]
     }
   }
 }

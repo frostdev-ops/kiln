@@ -15,6 +15,7 @@
 #include "kiln_api.h"
 #include "services/kiln_types.h"
 #include "services/kiln_world.h"
+#include "services/kiln_world_travel.h"
 
 namespace kw {
 
@@ -366,6 +367,26 @@ void travel_ready();                                  // on_ready: the state nam
 void travel_pre();                                    // server and client Pre: a hook the game would not take yet
 void travel_world_event(const KilnWorldEvent* event);  // a server world stops: its players' grants end
 KilnResult travel_register(const KilnApi* api, KilnOwner owner);  // after kiln.world's own table
+// a row of kiln.world.travel in kiln.caps: available, or why not
+void travel_report_row(const char* row, bool on, bool faulted, const char* what, const char* why);
+int travel_world_kind(void* program_ctx);  // the world a player system step is in: 0 the server world, -1 unreadable
+uint64_t travel_dead_bit();                // keen::actor::StateFlag.Dead by name (after travel_ready); 0: unknown
+bool travel_gate_place();                  // the hook on the player system's travel gate, put in if it is not
+
+// ---- cast.cpp: kiln.world.travel's casts (since 1.0) ----
+void cast_ready(bool gate);                    // on_ready, from travel_ready: whether casts work here
+uint32_t cast_parts();                         // KILN_WORLD_TRAVEL_CAST, or 0
+void cast_pre();                               // server Pre
+void cast_world_stopping();                    // the server world stops: its casts end
+void cast_owner_retiring(KilnOwner owner);     // its casts are cancelled, its watcher is gone
+bool cast_in_pass();                           // this thread's pass of the player system carries a cast's request
+void cast_at_gate(uint8_t* answer);            // the travel gate's answer byte, for that request
+KilnResult KILN_CALL cast_request(KilnOwner owner, const KilnTravelCastRequest* req, uint64_t* out);
+KilnResult KILN_CALL cast_read(uint64_t cast, KilnTravelCast* out);
+KilnResult KILN_CALL cast_of(KilnEntity player, KilnTravelCast* out);
+KilnResult KILN_CALL cast_set_target(uint64_t cast, const KilnVec3* target);
+KilnResult KILN_CALL cast_cancel(uint64_t cast);
+KilnResult KILN_CALL cast_watch(KilnOwner owner, KilnTravelCastFn fn, void* user);
 
 // ---- relevance_range.cpp: kiln.world.relevance, per-template horizontal visibility range (since 1.0) ----
 void relevance_range_resolve();

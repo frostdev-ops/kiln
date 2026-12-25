@@ -47,7 +47,79 @@ enum {
     KILN_WORLD_TRAVEL_GRANT = 1u << 0,       /* the Shroud, falling and under-water grants */
     KILN_WORLD_TRAVEL_GRANT_GLIDE = 1u << 1, /* a travel may also start while another action runs: the glider, a long fall */
     KILN_WORLD_TRAVEL_CHECK = 1u << 2,       /* check() */
+    KILN_WORLD_TRAVEL_CAST = 1u << 3,        /* the casts below */
 };
+
+/* ---- casts: the game's own travel action ----
+ * A cast is what the game does when a player travels from the map or an altar: the character plays the travel action
+ * for a few seconds, then the game moves them. cast() makes a player do it to a place of the caller's choosing;
+ * cast_watch() reports every cast, the game's own included, and lets a watcher change where it goes or stop it.
+ *
+ * Kiln writes the player's travel request into the player system's own pass and puts back what was there in the same
+ * pass, so nothing of it is left when the game refuses, the player leaves or dies, or two callers ask at once. A player
+ * has one cast at a time, as the game has.
+ *
+ * Cancel takes effect when the game would move the player: the character plays the action to its end and stays. A cast
+ * the game breaks off (the character jumped, dodged or was interrupted) ends CANCELED when no move came within 7 s. */
+
+/* KilnTravelCast.state */
+enum {
+    KILN_CAST_WAITING = 1,  /* asked for; the game has not taken it yet */
+    KILN_CAST_CASTING = 2,  /* the character plays the travel action */
+    KILN_CAST_LANDING = 3,  /* the game moves them in its next step: the last moment to change the target */
+    KILN_CAST_ARRIVED = 4,
+    KILN_CAST_CANCELED = 5, /* see end */
+};
+/* KilnTravelCast.end: why a cast is CANCELED */
+enum {
+    KILN_CAST_END_NONE = 0,
+    KILN_CAST_END_REFUSED = 1,     /* the game would not start it: the character was busy, or a travel rule (refusal) */
+    KILN_CAST_END_BY_MOD = 2,      /* cast_cancel, a replacing cast, or its owner unloaded */
+    KILN_CAST_END_HIT = 3,         /* broken off, and the player lost health meanwhile */
+    KILN_CAST_END_MOVED = 4,       /* broken off, and the player moved */
+    KILN_CAST_END_INTERRUPTED = 5, /* broken off for no reason Kiln could see */
+    KILN_CAST_END_DIED = 6,
+    KILN_CAST_END_LEFT = 7,        /* the player left */
+    KILN_CAST_END_MOUNTED = 8,     /* got on a creature */
+    KILN_CAST_END_STOPPED = 9,     /* the server world stopped */
+};
+/* KilnTravelCast.flags */
+enum {
+    KILN_CAST_F_FROM_GAME = 1u << 0,  /* the game's own travel (map, altar), not asked for by cast() */
+    KILN_CAST_F_HAS_TARGET = 1u << 1, /* target is known (the game's own: from LANDING on) */
+    KILN_CAST_F_CHANGED = 1u << 2,    /* the target was set by cast_set_target or a replacing cast */
+};
+/* KilnTravelCastRequest.flags */
+enum {
+    KILN_CAST_REPLACE = 1u << 0,       /* a running cast of this player gets this target instead of an error */
+    KILN_CAST_RESPECT_RULES = 1u << 1, /* the game may refuse it as it refuses a map travel (Shroud, falling, water) */
+    KILN_CAST_FIND_GROUND = 1u << 2,   /* the game's own ground search near the target */
+    KILN_CAST_FACE_YAW = 1u << 3,      /* face yaw_deg on arrival */
+};
+
+typedef struct KilnTravelCastRequest {
+    uint32_t size; /* sizeof(KilnTravelCastRequest) */
+    uint32_t flags;
+    KilnEntity player;
+    float yaw_deg;
+    KilnVec3 target;
+} KilnTravelCastRequest; /* 40 bytes */
+
+typedef struct KilnTravelCast {
+    uint32_t size; /* set by the caller of cast_read/cast_of: sizeof(KilnTravelCast) */
+    uint32_t state;
+    uint64_t id;
+    KilnEntity player;
+    uint32_t flags;
+    uint32_t end;
+    uint32_t refusal; /* KILN_TRAVEL_REFUSED_* when the game's travel rules refused it */
+    KilnVec3 target;  /* valid with KILN_CAST_F_HAS_TARGET */
+    KilnVec3 from;    /* where the player stood when it started */
+} KilnTravelCast;     /* 80 bytes */
+
+/* Server tick thread. `cast` is valid for the call. During a CASTING or LANDING report a watcher may call
+ * cast_set_target and cast_cancel. */
+typedef void(KILN_CALL* KilnTravelCastFn)(const KilnTravelCast* cast, void* user);
 
 typedef struct KilnWorldTravelCheck {
     uint32_t size;         /* set by the caller: sizeof(KilnWorldTravelCheck) */
@@ -71,10 +143,31 @@ typedef struct KilnWorldTravelApi {
     /* What a travel of `player` would get now. KILN_ERR_UNAVAILABLE: check() does not work on this build.
      * KILN_ERR_WRONG_THREAD: not the tick thread. A player that can't be read gives KILN_OK with known 0. */
     KilnResult(KILN_CALL* check)(KilnEntity player, KilnWorldTravelCheck* out);
+
+    /* Casts (see above), all on the server world's tick thread; KILN_ERR_UNAVAILABLE without the CAST part.
+     * cast: make req->player cast toward req->target. *out_cast is the new cast. KILN_ERR_UNAVAILABLE with *out_cast
+     * not 0: the player already casts (that one's id) and the request has no KILN_CAST_REPLACE.
+     * KILN_ERR_INVALID_ARGUMENT: player 0, a target outside the world, unknown flags, or a player seated on a
+     * creature. The cast may still end CANCELED: watch it or read it. */
+    KilnResult(KILN_CALL* cast)(KilnOwner owner, const KilnTravelCastRequest* req, uint64_t* out_cast);
+    /* A cast by id, also a while after it ended. KILN_ERR_NOT_FOUND: no such cast (or long over). */
+    KilnResult(KILN_CALL* cast_read)(uint64_t cast, KilnTravelCast* out);
+    /* The running cast of a player. KILN_ERR_NOT_FOUND: none that Kiln knows of (the game's own are known only while
+     * somebody watches). */
+    KilnResult(KILN_CALL* cast_of)(KilnEntity player, KilnTravelCast* out);
+    /* Change where a running cast goes, the game's own too. KILN_ERR_NOT_FOUND: it is over. */
+    KilnResult(KILN_CALL* cast_set_target)(uint64_t cast, const KilnVec3* target);
+    /* Stop a running cast: the player is not moved. KILN_ERR_NOT_FOUND: it is over. */
+    KilnResult(KILN_CALL* cast_cancel)(uint64_t cast);
+    /* Every state change of every cast from now on goes to fn (one per owner; fn null stops). The hooks go in with the
+     * first watcher or cast. */
+    KilnResult(KILN_CALL* cast_watch)(KilnOwner owner, KilnTravelCastFn fn, void* user);
 } KilnWorldTravelApi;
 
 #ifdef __cplusplus
 }
 static_assert(sizeof(KilnWorldTravelCheck) == 24, "kiln.world.travel check record");
+static_assert(sizeof(KilnTravelCastRequest) == 40, "kiln.world.travel cast request");
+static_assert(sizeof(KilnTravelCast) == 80, "kiln.world.travel cast record");
 #endif
 #endif /* KILN_WORLD_TRAVEL_H */

@@ -6,7 +6,8 @@
 // keen::actor::StateFlag by name. Where the game judges a travel request, and which refusals to lift there, were shown by
 // Air Time, Deshrouded and Embervale Teleport (Greeneye0, MIT); docs/re/world.md "When travel is allowed".
 //
-// Nothing is hooked until somebody grants something (set, set_local); check() only reads and calls the game's check.
+// Nothing is hooked until somebody grants something (set, set_local) or casts; check() only reads and calls the game's
+// check. The table also carries the casts (cast.cpp), which share the gate's hook.
 #include <windows.h>
 
 #include <atomic>
@@ -52,7 +53,7 @@ int64_t g_mask_at = -1, g_actor_at = -1, g_storage_kind = -1;
 uint64_t g_fog_at = 0;
 
 std::mutex g_place_mu;
-std::atomic<bool> g_grant_in{false}, g_glide_in{false};
+std::atomic<bool> g_grant_in{false}, g_glide_in{false}, g_gate_in{false};
 bool g_answer_in = false;  // under g_place_mu
 int g_grant_tries = 0, g_glide_tries = 0;
 
@@ -65,16 +66,8 @@ bool tick_thread() { return g_api->on_tick_thread() && !game_in_slice(); }
 uint32_t parts_now() { return g_parts.load(std::memory_order_acquire) & ~g_off.load(std::memory_order_acquire); }
 
 void report_rows() {
-    if (!g_api->service) return;
-    const auto* caps = static_cast<const KilnCapsApi*>(
-        g_api->service(KilnStr{KILN_CAPS_SERVICE, sizeof(KILN_CAPS_SERVICE) - 1}, KILN_CAPS_VERSION));
-    if (!caps || caps->header.size < offsetof(KilnCapsApi, report) + sizeof(void*) || !caps->report) return;
-    auto row = [&](const char* name, uint32_t part, const char* what, const char* why) {
-        const bool on = (parts_now() & part) != 0, faulted = (g_off.load() & g_parts.load() & part) != 0;
-        const std::string text = on ? std::string(what) : std::string(faulted ? "its hook faulted or did not go in (kiln.log)" : why);
-        caps->report(g_owner, KilnStr{name, std::strlen(name)}, on ? KILN_CAP_AVAILABLE : KILN_CAP_UNAVAILABLE,
-                     on ? KILN_CAP_REASON_NONE : faulted ? KILN_CAP_REASON_FAULTED : KILN_CAP_REASON_SYMBOL_MISSING,
-                     KilnStr{text.data(), text.size()});
+    auto row = [](const char* name, uint32_t part, const char* what, const char* why) {
+        travel_report_row(name, (parts_now() & part) != 0, (g_off.load() & g_parts.load() & part) != 0, what, why);
     };
     row(kRow, kGrant, "a player's travel rules out of the Shroud, while falling and under water", g_why_grant);
     row(kGlideRow, kGlide, "a player's travel rules while gliding", g_why_glide);
@@ -135,11 +128,12 @@ struct GateCtx {
 void gate_body(void* c) {
     auto& x = *static_cast<GateCtx*>(c);
     uint8_t* answer = x.frame + g_mask_at;
-    *answer = travel::answer_for_player(*answer, grants_for(x.program), g_bits, g_last);
+    if (g_last.fresh) *answer = travel::answer_for_player(*answer, grants_for(x.program), g_bits, g_last);
+    cast_at_gate(answer);  // after the player's rules: what a cast that keeps them is refused for
 }
 void on_gate(const GateTap::Event& ev) {
-    // only right after a call of the check on this thread: nothing to do otherwise
-    if (!g_last.fresh || !ev.frameBase || (g_off.load(std::memory_order_relaxed) & kGrant)) return;
+    // only right after a call of the check on this thread, or with a cast's request in this pass
+    if ((!g_last.fresh && !cast_in_pass()) || !ev.frameBase || (g_off.load(std::memory_order_relaxed) & kGrant)) return;
     GateCtx c{ev.programCtx, static_cast<uint8_t*>(ev.frameBase)};
     unsigned long code = 0;
     if (!seh_call(&gate_body, &c, &code)) part_off(kGrant, "the player system's travel hook faulted", code);
@@ -169,6 +163,19 @@ void on_start(StartTap::ModifyEvent& ev) {
     else if (c.may) ev.mayStart = 1;
 }
 
+bool install(gf::Subscription sub) {
+    if (!sub) return false;
+    sub.detach();
+    return true;
+}
+
+// Under g_place_mu.
+bool gate_in() {
+    if (!g_gate_in.load() && install(GateTap::observe<&on_gate>(g_owner, 0, 0, "world/TravelGateRet")))
+        g_gate_in.store(true, std::memory_order_release);
+    return g_gate_in.load();
+}
+
 // Hooks go in once somebody grants something, and stay. Any thread; serialized.
 void place() {
     if (!g_grants.any()) return;
@@ -177,16 +184,11 @@ void place() {
         ((have & kGlide) == 0 || g_glide_in.load(std::memory_order_acquire)))
         return;
     std::lock_guard lock(g_place_mu);
-    auto install = [](gf::Subscription sub) {
-        if (!sub) return false;
-        sub.detach();
-        return true;
-    };
     if ((have & kGrant) && !g_grant_in.load()) {
         // the check's hook first: the player system's place does nothing until it has seen an answer
         if (!g_answer_in)
             g_answer_in = install(gf::players::travelRefusal::after(g_owner, &on_answer, 0, 0, "players/TravelRefusal"));
-        if (g_answer_in && install(GateTap::observe<&on_gate>(g_owner, 0, 0, "world/TravelGateRet"))) {
+        if (g_answer_in && gate_in()) {
             g_grant_in.store(true, std::memory_order_release);
             KW_I("world.travel_rules: the travel check is hooked (the first travel rule)");
         } else if (++g_grant_tries >= kPlaceTries) {
@@ -205,7 +207,7 @@ void place() {
 
 // ---- the table ------------------------------------------------------------------------------------------------------
 
-uint32_t KILN_CALL t_parts() { return parts_now(); }
+uint32_t KILN_CALL t_parts() { return parts_now() | cast_parts(); }
 
 KilnResult refuse_unsupported(uint32_t grants) {
     if (grants & ~static_cast<uint32_t>(KILN_TRAVEL_ALL_GRANTS)) return KILN_ERR_INVALID_ARGUMENT;
@@ -256,11 +258,38 @@ KilnResult KILN_CALL t_check(KilnEntity player, KilnWorldTravelCheck* out) {
 }
 
 const KilnWorldTravelApi kTravelTable = {
-    {sizeof(KilnWorldTravelApi), KILN_WORLD_TRAVEL_VERSION}, &t_parts, &t_set, &t_set_local, &t_check};
+    {sizeof(KilnWorldTravelApi), KILN_WORLD_TRAVEL_VERSION}, &t_parts, &t_set, &t_set_local, &t_check,
+    &cast_request, &cast_read, &cast_of, &cast_set_target, &cast_cancel, &cast_watch};
 
-void KILN_CALL travel_owner_retiring(KilnOwner owner, void*) { g_grants.drop_owner(owner); }
+void KILN_CALL travel_owner_retiring(KilnOwner owner, void*) {
+    g_grants.drop_owner(owner);
+    cast_owner_retiring(owner);
+}
 
 }  // namespace
+
+// ---- shared with cast.cpp -------------------------------------------------------------------------------------------
+
+void travel_report_row(const char* name, bool on, bool faulted, const char* what, const char* why) {
+    if (!g_api->service) return;
+    const auto* caps = static_cast<const KilnCapsApi*>(
+        g_api->service(KilnStr{KILN_CAPS_SERVICE, sizeof(KILN_CAPS_SERVICE) - 1}, KILN_CAPS_VERSION));
+    if (!caps || caps->header.size < offsetof(KilnCapsApi, report) + sizeof(void*) || !caps->report) return;
+    const std::string text = on ? std::string(what) : std::string(faulted ? "its hook faulted or did not go in (kiln.log)" : why);
+    caps->report(g_owner, KilnStr{name, std::strlen(name)}, on ? KILN_CAP_AVAILABLE : KILN_CAP_UNAVAILABLE,
+                 on ? KILN_CAP_REASON_NONE : faulted ? KILN_CAP_REASON_FAULTED : KILN_CAP_REASON_SYMBOL_MISSING,
+                 KilnStr{text.data(), text.size()});
+}
+
+int travel_world_kind(void* program_ctx) { return world_kind_of(program_ctx); }
+
+uint64_t travel_dead_bit() { return g_bits.dead; }
+
+bool travel_gate_place() {
+    if (g_gate_in.load(std::memory_order_acquire)) return true;
+    std::lock_guard lock(g_place_mu);
+    return gate_in();
+}
 
 // ---- boot (world.cpp) -------------------------------------------------------------------------------------------------
 
@@ -306,6 +335,7 @@ void travel_ready() {
 
     g_parts.store(parts, std::memory_order_release);
     report_rows();
+    cast_ready((parts & kGrant) != 0);
     KW_I("world.travel_rules: %s, gliding %s, check %s (nothing hooked until a travel rule asks)",
          parts & kGrant ? "on" : g_why_grant, parts & kGlide ? "on" : g_why_glide, parts & kCheck ? "on" : "off");
 }
@@ -313,7 +343,9 @@ void travel_ready() {
 void travel_pre() { place(); }  // server and client Pre: a hook the game would not take last tick
 
 void travel_world_event(const KilnWorldEvent* event) {
-    if (event && event->kind == KILN_WORLD_SERVER && event->event == KILN_WORLD_STOPPING) g_grants.drop_world();
+    if (!event || event->kind != KILN_WORLD_SERVER || event->event != KILN_WORLD_STOPPING) return;
+    g_grants.drop_world();
+    cast_world_stopping();
 }
 
 KilnResult travel_register(const KilnApi* api, KilnOwner owner) {
