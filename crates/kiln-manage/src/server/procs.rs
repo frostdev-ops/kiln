@@ -57,16 +57,29 @@ fn is_server(pid: u32) -> bool {
     String::from_utf8_lossy(argv0).to_ascii_lowercase().ends_with("enshrouded_server.exe")
 }
 
+/// The environment block of a process that runs in the prefix `want` ([`canon`]).
+fn environ_in(pid: u32, want: &Path) -> Option<Vec<u8>> {
+    let env = fs::read(format!("/proc/{pid}/environ")).ok()?;
+    parse_environ(&env, "WINEPREFIX").is_some_and(|v| canon(&os_path(v)) == want).then_some(env)
+}
+
+/// Wine's own `wineserver` processes for `prefix`, each with its value of the variable `key`.
+pub fn wineservers(prefix: &Path, key: &str) -> Vec<(u32, Option<String>)> {
+    let want = canon(prefix);
+    pids()
+        .into_iter()
+        .filter(|&p| fs::read_to_string(format!("/proc/{p}/comm")).is_ok_and(|c| c.starts_with("wineserver")) && alive(p))
+        .filter_map(|p| Some((p, parse_environ(&environ_in(p, &want)?, key).map(|v| String::from_utf8_lossy(v).into_owned()))))
+        .collect()
+}
+
 /// Server processes running in `prefix`.
 pub fn find_servers(prefix: &Path) -> Vec<u32> {
     let want = canon(prefix);
     let mut v: Vec<u32> = pids()
         .into_iter()
         .filter(|&p| is_server(p))
-        .filter(|&p| {
-            let Ok(env) = fs::read(format!("/proc/{p}/environ")) else { return false };
-            parse_environ(&env, "WINEPREFIX").is_some_and(|v| canon(&os_path(v)) == want)
-        })
+        .filter(|&p| environ_in(p, &want).is_some())
         .filter(|&p| alive(p))
         .collect();
     v.sort();
@@ -155,6 +168,16 @@ pub fn uses_ntsync(pid: u32) -> bool {
         .any(|fd| fs::read_link(fd.path()).is_ok_and(|l| l == Path::new("/dev/ntsync")))
 }
 
+/// Whether the process maps the shared memory of Wine's fsync (`/dev/shm/wine-<prefix>-fsync`).
+pub fn uses_fsync(pid: u32) -> bool {
+    fs::read_to_string(format!("/proc/{pid}/maps")).is_ok_and(|m| m.lines().any(maps_fsync))
+}
+
+fn maps_fsync(line: &str) -> bool {
+    let path = line.split_once('/').map(|(_, p)| p.strip_suffix(" (deleted)").unwrap_or(p));
+    path.and_then(|p| p.rsplit('/').next()).is_some_and(|n| n.starts_with("wine-") && n.ends_with("-fsync"))
+}
+
 /// Seconds since the process started.
 #[cfg(unix)]
 pub fn uptime(pid: u32) -> Option<Duration> {
@@ -170,4 +193,18 @@ pub fn uptime(pid: u32) -> Option<Duration> {
 #[cfg(not(unix))]
 pub fn uptime(_pid: u32) -> Option<Duration> {
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::maps_fsync;
+
+    #[test]
+    fn fsync_is_seen_in_the_maps() {
+        assert!(maps_fsync("7f0a1000-7f0a2000 rw-s 00000000 00:1b 12 /dev/shm/wine-9a2f01-fsync"));
+        assert!(maps_fsync("7f0a1000-7f0a2000 rw-s 00000000 00:1b 12 /dev/shm/wine-9a2f01-fsync (deleted)"));
+        assert!(!maps_fsync("7f0a1000-7f0a2000 rw-s 00000000 00:1b 12 /dev/shm/wine-9a2f01-esync"));
+        assert!(!maps_fsync("7f0a1000-7f0a2000 r-xp 00000000 08:01 12 /opt/wine/lib/ntdll.so"));
+        assert!(!maps_fsync("7f0a1000-7f0a2000 rw-p 00000000 00:00 0"));
+    }
 }

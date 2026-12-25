@@ -398,7 +398,6 @@ fn the_foreground_runner_writes_the_profile_again_before_wine() {
         wine: kiln_manage::wine::WineSpec::Path(bin.join("wine")),
         query_port: 15637,
         backup_dir: s.root.join("backups"),
-        require_ntsync: false,
         stop_timeout: std::time::Duration::from_secs(5),
         kiln: kiln_manage::server::instance::Kiln {
             source: s.root.join("src"),

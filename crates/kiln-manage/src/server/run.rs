@@ -535,8 +535,10 @@ fn start_kilnctl(instance: &ServerInstance, logs: StartLogs, pre: &[String], pro
         progress.report(None, "creating the Wine prefix");
         make_prefix(&inst)?;
     }
+    unix_runner::end_leftover_wineserver(&runner, &inst, Duration::from_secs(10))?;
     let note = format!("{} ./{} in {} (prefix {}, wine {})", runner.wine.display(), super::game::EXE, inst.dir.display(), inst.prefix.display(), runner.label);
-    let notes: Vec<String> = std::iter::once(note).chain(pre.iter().cloned()).collect();
+    let sync = crate::wine_sync::expected(&runner, &inst).text();
+    let notes: Vec<String> = [note, sync].into_iter().chain(pre.iter().cloned()).collect();
     let (run_log, log) = super::console::open_capture(instance, &notes)?;
     std::fs::create_dir_all(inst.dir.join("logs")).ok();
     let mut cmd = runner.command(&inst);
@@ -1346,6 +1348,32 @@ mod unix_runner {
         }
     }
 
+    /// Before a start: ends a `wineserver` that outlived its server (a crash, a killed kilnctl) and was started with the
+    /// other fsync setting, by an older Kiln say. GE-Proton 9 and 10 refuse to join it ("fsync_init", exit 1), GE-Proton
+    /// 11 joins and the server stays slow. Without a server in the prefix it ends by itself in seconds; after `wait` it
+    /// gets `wineserver -k`. A server that appears meanwhile is another start's: it is left alone.
+    pub(super) fn end_leftover_wineserver(runner: &Runner, inst: &Instance, wait: Duration) -> Result<()> {
+        use crate::wine_sync::{FSYNC_ENV, fsync_on};
+        let want = fsync_on(wine::effective(inst, FSYNC_ENV).as_deref());
+        let left = procs::wineservers(&inst.prefix, FSYNC_ENV);
+        let Some(&(pid, _)) = left.iter().find(|(_, v)| fsync_on(v.as_deref()) != want) else { return Ok(()) };
+        log(format!("wineserver pid {pid} is left from an earlier run with another fsync setting: waiting for its end"));
+        let t0 = Instant::now();
+        while procs::alive(pid) {
+            if let Some(p) = procs::find_server(&inst.prefix) {
+                return Err(Error::new(ErrorCode::Conflict, format!("{} is already running (pid {p})", inst.name)));
+            }
+            if t0.elapsed() >= wait {
+                log(format!("wineserver pid {pid} still there after {} s: wineserver -k", wait.as_secs()));
+                let _ = runner.wineserver(inst).arg("-k").status();
+                procs::wait_gone(pid, Duration::from_secs(10));
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(200));
+        }
+        Ok(())
+    }
+
     fn spawn(runner: &Runner, inst: &Instance) -> Result<Child> {
         let mut cmd = runner.command(inst);
         super::headless(&mut cmd);
@@ -1423,6 +1451,7 @@ mod unix_runner {
             let (cfg, cfg_err) = super::super::supervise::SupervisorConfig::read(&inst.dir);
             super::super::supervise::write_kilnctl_started(&inst.dir, &run_id, &cfg, cfg_err.as_deref());
         }
+        end_leftover_wineserver(&runner, inst, Duration::from_secs(10))?;
         install_handlers();
         log(format!(
             "starting {}: {} ./{} in {} (prefix {}, UDP {}, wine {})",
@@ -1434,6 +1463,7 @@ mod unix_runner {
             inst.query_port,
             runner.label
         ));
+        log(crate::wine_sync::expected(&runner, inst).text());
         let spawned = spawn(&runner, &launched);
         drop(prepared);
         let mut child = spawned?;
@@ -1666,6 +1696,71 @@ mod restart_tests {
         assert_eq!(new_run_id("a").len(), 32);
     }
 
+    /// A wineserver without a server, from a run with the other fsync setting, is ended before a start; one with the same
+    /// setting stays, and so does another prefix's.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_leftover_wineserver_with_another_fsync_setting_is_ended_before_a_start() {
+        let root = temp("leftover");
+        let bin = root.join("wine/bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        // the wineserver of this Wine: `-k` ends the one of its prefix, else it stays until its input closes
+        let script = b"#!/bin/sh\nif [ \"$1\" = -k ]; then kill \"$(cat \"$WINEPREFIX/pid\")\"; else read -r x; fi\n";
+        for f in ["wine", "wineserver"] {
+            std::fs::write(bin.join(f), script).unwrap();
+            std::fs::set_permissions(bin.join(f), std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let inst = super::super::instance::Instance {
+            name: "srv".into(),
+            file: root.join("srv.toml"),
+            dir: root.join("server"),
+            prefix: root.join("pfx"),
+            wine: crate::wine::WineSpec::Path(bin.join("wine")),
+            query_port: 15997,
+            backup_dir: root.join("backups"),
+            stop_timeout: Duration::from_secs(5),
+            kiln: super::super::instance::Kiln {
+                source: root.join("src"),
+                build: root.join("out"),
+                policy: Default::default(),
+                policy_explicit: false,
+                samples: false,
+            },
+            env: [("WINEFSYNC".to_string(), "1".to_string())].into(),
+            steamcmd: None,
+            control_port: None,
+        };
+        let runner = crate::wine::resolve(&inst.wine, &root).unwrap();
+        let start = |prefix: &Path, fsync: Option<&str>| {
+            std::fs::create_dir_all(prefix).unwrap();
+            let mut c = std::process::Command::new(bin.join("wineserver"));
+            c.env("WINEPREFIX", prefix).env_remove("WINEFSYNC").stdin(std::process::Stdio::piped());
+            if let Some(v) = fsync {
+                c.env("WINEFSYNC", v);
+            }
+            let child = c.spawn().unwrap();
+            std::fs::write(prefix.join("pid"), child.id().to_string()).unwrap();
+            let t0 = Instant::now();
+            while !super::super::procs::wineservers(prefix, "WINEFSYNC").iter().any(|(p, _)| *p == child.id()) {
+                assert!(t0.elapsed() < Duration::from_secs(10), "the stand-in never showed up");
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            child
+        };
+        let mut other = start(&root.join("other"), None);
+        for (left, ended) in [(None, true), (Some("0"), true), (Some("1"), false)] {
+            let mut ws = start(&inst.prefix, left);
+            unix_runner::end_leftover_wineserver(&runner, &inst, Duration::from_millis(300)).unwrap();
+            assert_eq!(super::super::procs::alive(ws.id()), !ended, "WINEFSYNC {left:?}");
+            let _ = ws.kill();
+            let _ = ws.wait();
+        }
+        assert!(super::super::procs::alive(other.id()), "another prefix");
+        let _ = other.kill();
+        let _ = other.wait();
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     /// (0.2.0-dev.32.9) `kilnctl run` of a server whose world loads without Kiln's mods backs it up before Wine starts,
     /// into `<backup_dir>/<name>-before-mods-off/`; a backup that fails ends the run before Wine starts.
     #[test]
@@ -1690,7 +1785,6 @@ mod restart_tests {
             wine: crate::wine::WineSpec::Path(bin.join("wine")),
             query_port: 15998,
             backup_dir: root.join("backups"),
-            require_ntsync: false,
             stop_timeout: Duration::from_secs(5),
             kiln: super::super::instance::Kiln {
                 source: root.join("src"),
@@ -1747,7 +1841,6 @@ mod restart_tests {
             wine: crate::wine::WineSpec::Path(bin.join("wine")),
             query_port: 15999,
             backup_dir: root.join("backups"),
-            require_ntsync: false,
             stop_timeout: Duration::from_secs(5),
             kiln: super::super::instance::Kiln {
                 source: root.join("src"),

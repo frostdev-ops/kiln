@@ -77,8 +77,9 @@ launch and No starts the game with Kiln idle. Dedicated servers warn in the cons
 `verified-only` keeps Kiln idle on unverified builds. Build-record holds apply in every policy.
 
 ## Tick model
-The dedicated server steps its server world (kind 0) every ~40.9 ms (24.5 Hz); the game's 60 Hz clock advances 2-3
-per step. Per step:
+The dedicated server steps its server world (kind 0) up to 60 times a second (every 16.7 ms) with players online, and
+every ~40.9 ms (24.5 Hz) when it is empty. The game's 60 Hz clock advances 1 per step at full speed, 2-3 on an empty
+server. Per step:
 - **Pre**: posted tasks, then Pre subscribers. No job of the world is running.
 - **step**: the original SimStep.
 - **Post** (only while someone subscribed): `WaitWorldJobs(world)`, then Post subscribers. The server's SimStep

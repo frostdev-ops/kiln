@@ -5,18 +5,19 @@ The server is a Windows program, so it runs under Wine. Kiln does not need Proto
 ## Choice of Wine
 | Runner | What it is | Use |
 |---|---|---|
-| **GE-Proton's bundled wine** (default) | `GE-Proton*/files/bin/wine`, called directly; no `proton` script, no Steam folder needed | Pinned, self-contained build (wine 11.0 staging in GE-Proton 11-11) with ntsync; the same Wine on every host |
-| distro wine-staging | `/usr/bin/wine` (11.20 on Arch at the time of writing) | Works the same; version moves with the distro |
+| **GE-Proton's bundled wine** (default) | `GE-Proton*/files/bin/wine`, called directly; no `proton` script, no Steam folder needed | Pinned, self-contained build (wine 11.0 staging in GE-Proton 11-11) with ntsync and fsync; the same Wine on every host |
+| distro wine-staging | `/usr/bin/wine` (11.20 on Arch at the time of writing) | Works the same; version moves with the distro. No fsync: slow with players online without `/dev/ntsync` |
 | full Proton launcher | `proton run` with `STEAM_COMPAT_*` set | Only for A/B checks; needs the Steam client folder |
 
 A dedicated server renders nothing, so Proton's extras (DXVK, vkd3d, game fixes, Steam runtime) bring nothing.
 Measured on the same install and world (probe only, 10 s windows): plain wine step p50 0.73 ms / p99 1.09 ms,
-Proton p50 0.74 ms / p99 1.31 ms. Both step the server world at 24.5 Hz.
+Proton p50 0.74 ms / p99 1.31 ms. Both step the empty server's world at 24.5 Hz, which is the game's own pace without
+players; with a player online it aims for 60.
 
 ## Install and prefix
 ```sh
 steamcmd +@sSteamCmdForcePlatformType windows +force_install_dir <dir> +login anonymous +app_update 2278520 validate +quit
-export WINEPREFIX=<prefix> WINEDEBUG=-all WINEDLLOVERRIDES="mshtml=;dinput8=n,b"
+export WINEPREFIX=<prefix> WINEDEBUG=-all WINEDLLOVERRIDES="mshtml=;dinput8=n,b" WINEFSYNC=1
 unset DISPLAY WAYLAND_DISPLAY
 wine wineboot -i
 wine reg add 'HKCU\Software\Wine\Drivers' /v Graphics /d null /f   # headless: null display driver
@@ -32,7 +33,14 @@ wine reg add 'HKCU\Software\Wine\Drivers' /v Graphics /d null /f   # headless: n
 - Kiln starts .NET without AVX-512 under Wine (since 0.2.0-dev.33.27, whatever `DOTNET_EnableAVX512` says). Wine does not
   carry those registers when a garbage collection stops a thread, and calculations then went on with wrong values. The
   game's own code is not affected.
-- ntsync: `/dev/ntsync` must exist (kernel 6.14+); GE-Proton's wine prints `ntsync: up and running`.
+- **Fast sync, ntsync or fsync.** With players online the game's threads wake each other thousands of times a second. Wine
+  hands that to the kernel in one of two ways, and without either the server reaches only a third of its speed:
+  - ntsync: Linux 6.14 or newer, with `/dev/ntsync` open to the server's user. Wine takes it by itself.
+  - fsync: Linux 5.16 or newer and GE-Proton. Wine takes it only when `WINEFSYNC=1` is set, which `kilnctl` and the Docker
+    image do since 0.2.0-dev.33.34. Set it yourself when you start Wine by hand, for `wine` and every other program you run
+    in the prefix: GE-Proton 9 and 10 refuse to join a running server that has the other setting.
+
+  `kilnctl preflight` and `kilnctl status` say which one is used.
 
 ## Start / stop
 - Start: `cd <dir> && wine ./enshrouded_server.exe` (foreground; logs in `<dir>/logs/`). The world reaches

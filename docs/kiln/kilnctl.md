@@ -4,7 +4,7 @@
 the same steps as the lab script (`tools/lab/lab.sh`), with checks, as one binary and
 a systemd user unit. The runner decisions are in [linux-server.md](linux-server.md): GE-Proton's bundled wine called
 directly (default) or distro wine, no `proton` script, no Steam client, SteamCMD for the game files, null graphics
-driver, ntsync.
+driver, ntsync or fsync.
 
 Source: `runner/kilnctl` (Rust, MIT, a member of the root Cargo workspace next to `crates/kiln-manage` and the
 launcher backend). Units: `runner/systemd/`. The reusable logic lives in `crates/kiln-manage`
@@ -46,7 +46,7 @@ required.
 | `wine` | `"ge"` | `"ge"` newest GE-Proton; `"ge:GE-Proton11-11-x86_64"` that one (a name or a GE folder path); `"system"` wine + wineserver on `PATH`; or a path to a wine binary (its `wineserver` next to it), a GE folder or a wine `bin/` folder. `init --wine ge` pins the newest installed GE-Proton (`ge:<name>`), so installing a newer GE-Proton never swaps the Wine under an existing prefix |
 | `query_port` | `15637` | UDP query port; must equal `queryPort` in `enshrouded_server.json` (preflight fails otherwise) |
 | `backup_dir` | `<dir>.backups` | Savegame tars |
-| `require_ntsync` | `true` | `false` turns a missing/unusable `/dev/ntsync` into a preflight warning |
+| `require_ntsync` | | Read and ignored since 0.2.0-dev.33.34: a server starts with ntsync, with fsync or, with a warning, with neither |
 | `stop_timeout` | `90` | Seconds `stop` (and `run` after its launcher exits) wait for the save; 10-900 |
 | `[kiln] source` | the tree kilnctl was built from | Kiln checkout: `tools/deploy-server.sh`, `sigdb/`, `tools/sigport/sigdb_check.py` |
 | `[kiln] build` | `<source>/native/build` | Kiln build output (`KILN_OUT`) that `deploy` lays out |
@@ -83,7 +83,7 @@ runtime opens assemblies through it, and every managed load then fails with `0x8
 | `start <name> [--systemd] [--timeout S]` | Preflight, then `kilnctl run` detached (`setsid`, output appended to `~/.local/state/kiln/<name>.run.log`, rotated at 8 MB); waits for `LoadEcsScene to Run` in the game log written after the start (default 300 s). `--systemd` starts `kiln@<name>` instead and waits the same way. Already running: says so, exit 0. (0.2.0-dev.32.15) Before the preflight, when Kiln is installed: one build pack sync, as `build-packs`, bounded at 5 s to reach frostdev.io and 30 s in all (a failure is one line; the start goes on) |
 | `build-packs <name>` | (0.2.0-dev.32.15) Reads the build pack index on frostdev.io and keeps the instance's server folder in step with it: removes withdrawn packs and packs for another Kiln, installs the newest pack for the server exe when the instance's Kiln has no verified record of it, lands its engine profile ([build-packs.md](build-packs.md)). One line per step; exit 0 when the index was read or none is published yet (404). Needs the `crucible` https client |
 | `stop <name> [--timeout S]` | If `kiln@<name>` is active: `systemctl --user stop` (so `Restart=on-failure` does not bring it back). Otherwise SIGINT to the server, wait up to `stop_timeout`, `wineserver -w`. Reports whether a save was written during the stop. On timeout: SIGKILL + `wineserver -k`, exit 1 |
-| `status <name>` | Install/build id, prefix, wine version, pid, uptime, world state (last `Switching state` line), UDP bound, ntsync in use (an fd on `/dev/ntsync`), unit state, Kiln policy and its build line from `kiln.log`, the registry edits that wait for a restart (since 0.2.0-dev.31.17: `registry  2 registry edits wait for a restart: <mod> balance.levelCap, ...` from `kiln/state/registry.json`'s `RestartRequired` rows, `kiln_manage::registry_restart`), the Gate's line (since 0.2.0-dev.32: `gate      12 holds (3 mods), 2 old-SDK layers below new ones, 0 drifted`, from registry.json's Gate members; absent before the Gate), save, backups. Exit 0 running, 3 stopped |
+| `status <name>` | Install/build id, prefix, wine version, pid, uptime, world state (last `Switching state` line), UDP bound, the sync Wine uses (`sync`: ntsync, fsync or neither, read from the running process), unit state, Kiln policy and its build line from `kiln.log`, the registry edits that wait for a restart (since 0.2.0-dev.31.17: `registry  2 registry edits wait for a restart: <mod> balance.levelCap, ...` from `kiln/state/registry.json`'s `RestartRequired` rows, `kiln_manage::registry_restart`), the Gate's line (since 0.2.0-dev.32: `gate      12 holds (3 mods), 2 old-SDK layers below new ones, 0 drifted`, from registry.json's Gate members; absent before the Gate), save, backups. Exit 0 running, 3 stopped |
 | `logs <name> [-n N] [-f] [--kiln\|--run]` | Game log (CRs stripped), `kiln/logs/kiln.log`, or the detached runner's output |
 | `supervise <server folder> [--steamcmd PATH]` | (0.2.0-dev.31.31, Windows) A plain dedicated server's supervisor: starts the server without a window, then starts it again after a restart Kiln.Admin asked for or a crash, with the backoff and limit of its `kiln/data/kiln-admin/supervisor.json`, SteamCMD first when asked; Ctrl-C stops the server with its save. On Linux the unit `kiln@<name>` does this. [launcher/servers.md](launcher/servers.md) "Supervision" (and the Task Scheduler entry) |
 | `backup <name>` | `tar -czf <backup_dir>/<name>-savegame-<UTC stamp>.tar.gz` of the save folder (`saveDirectory`). While the server runs, a tar that sees the save change (GNU tar exit 1) is retried up to 3 times |
@@ -181,7 +181,7 @@ report their mods and worlds as before and note the section as absent, per file.
 | Check | Fails when |
 |---|---|
 | wine | the runner does not resolve (no GE-Proton, no wine on PATH, missing `wineserver`) |
-| ntsync | `/dev/ntsync` is missing, not a character device, or cannot be opened read-write (a warning with `require_ntsync = false`) |
+| sync | never; a warning when Wine can use neither ntsync (`/dev/ntsync`) nor fsync (`futex_waitv`): the server will be slow with players online |
 | exe | `enshrouded_server.exe` is missing or not a PE file |
 | prefix | the prefix is incomplete or Graphics is not `null` |
 | process | a server already runs in this prefix, or any server runs in this folder with another prefix |

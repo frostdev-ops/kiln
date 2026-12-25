@@ -228,7 +228,7 @@ pub fn env(inst: &Instance) -> Vec<(String, String)> {
         ("WINEPREFIX".into(), inst.prefix.display().to_string()),
         ("WINEDEBUG".into(), "-all".into()),
         ("WINEDLLOVERRIDES".into(), DLL_OVERRIDES.into()),
-        ("WINEFSYNC".into(), "1".into()),
+        (crate::wine_sync::FSYNC_ENV.into(), crate::wine_sync::fsync_default().into()),
         ("KILN_INSTANCE".into(), inst.name.clone()),
     ];
     for (k, val) in &inst.env {
@@ -323,6 +323,36 @@ mod tests {
         assert_eq!(ge_version("GE-Proton"), None);
         assert!(ge_version("GE-Proton11-11-x86_64") > ge_version("GE-Proton11-7-x86_64"));
         assert!(ge_version("GE-Proton10-4") > ge_version("GE-Proton9-27"));
+    }
+
+    /// Every Wine call asks for fsync where this system allows it; the instance's `[env]` goes over that.
+    #[test]
+    fn fsync_is_asked_for_and_the_instance_overrides_it() {
+        let mut inst = Instance {
+            name: "srv".into(),
+            file: "/i/srv.toml".into(),
+            dir: "/i/server".into(),
+            prefix: "/i/pfx".into(),
+            wine: WineSpec::GeLatest,
+            query_port: 15637,
+            backup_dir: "/i/backups".into(),
+            stop_timeout: std::time::Duration::from_secs(90),
+            kiln: crate::server::instance::Kiln {
+                source: "/i/src".into(),
+                build: "/i/out".into(),
+                policy: Default::default(),
+                policy_explicit: false,
+                samples: false,
+            },
+            env: Default::default(),
+            steamcmd: None,
+            control_port: None,
+        };
+        let want = if crate::wine_sync::fsync_check().is_ok() { "1" } else { "0" };
+        assert_eq!(effective(&inst, "WINEFSYNC").as_deref(), Some(want));
+        inst.env.insert("WINEFSYNC".into(), "0".into());
+        let set: Vec<_> = env(&inst).into_iter().filter(|(k, _)| k == "WINEFSYNC").collect();
+        assert_eq!(set, [("WINEFSYNC".to_string(), "0".to_string())], "once, the instance's");
     }
 
     #[test]

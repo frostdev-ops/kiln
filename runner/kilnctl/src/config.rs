@@ -97,7 +97,6 @@ mod tests {
         assert_eq!(i.backup_dir, PathBuf::from("/home/u/srv/x.backups"));
         assert_eq!(i.wine, WineSpec::GeLatest);
         assert_eq!(i.query_port, DEFAULT_PORT);
-        assert!(i.require_ntsync);
         assert_eq!(i.stop_timeout, Duration::from_secs(90));
         assert_eq!(i.kiln.policy, Policy::Ask);
         if i.kiln.source.as_os_str().is_empty() {
@@ -151,7 +150,6 @@ WINEDEBUG = "+seh"
         assert_eq!(i.wine, WineSpec::Ge("GE-Proton11-11-x86_64".into()));
         assert_eq!(i.query_port, 25760);
         assert_eq!(i.backup_dir, PathBuf::from("/home/u/bk"));
-        assert!(!i.require_ntsync);
         assert_eq!(i.stop_timeout, Duration::from_secs(120));
         assert_eq!(i.kiln.source, PathBuf::from("/src/kiln"));
         assert_eq!(i.kiln.build, PathBuf::from("/src/kiln/.out/w"));
