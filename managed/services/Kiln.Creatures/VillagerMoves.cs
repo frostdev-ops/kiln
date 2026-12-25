@@ -112,6 +112,7 @@ internal static class VillagerMoves
     /// (<see cref="WhyNotOn"/> says which).</summary>
     internal static AnimationGraphInfo? GraphOfVillager(EntityId e) => TemplateGraph(e).Graph is { } g ? GraphInfo(g) : null;
     internal static Func<AnimationGraphInfo, uint, bool> EntersIn = static (g, id) => g.Enters(id);
+    internal static Action<string> Say = static text => RegistryReads.LogOnce(LogLevel.Warn, text);
     // The source names the style: Arsenals.DefineFor replaces what the same owner and source wrote before, so one source for every
     // style would remove the first style's arsenal when the second is written.
     internal static Func<Guid, ArsenalSpec, string, Guid> Write = (id, spec, source) =>
@@ -133,7 +134,7 @@ internal static class VillagerMoves
         if (s.Landing.Count == 0)
             return $"{s.Key}'s moves cannot land on a villager in this build: each of its hits needs the player's weapon tag " +
                    "(keen::ItemSequence.sequenceEntityTag), which a villager's body does not carry yet";
-        if (graph is not null && (graph.Graph != PlayerAnimStates.VillagerGraphId || graph.Source == AnimationGraphSource.Mod))
+        if (graph is not null && Own(graph))
         {
             var missing = s.Landing.Where(m => !EntersIn(graph, m.StateId)).Select(m => $"{m.State} (0x{m.StateId:x8})").Distinct().ToList();
             return missing.Count == 0 ? null
@@ -150,18 +151,47 @@ internal static class VillagerMoves
     }
 
     /// <summary>Why <paramref name="key"/>'s moves cannot play on this villager, or null when they can: <see cref="WhyNot"/> with the
-    /// graph he uses. No graph on his template, or one that cannot be read here, is a reason of its own: he would stand still.
-    /// Only where Kiln cannot tell his graph at all (capability creatures.animation) is the villagers' graph judged for him.</summary>
+    /// graph he uses. No graph on his template is a reason of its own: he would stand still. Where Kiln cannot tell which graph
+    /// that is (capability creatures.animation) or cannot read it, nothing is refused for it and kiln.log says so once.</summary>
     [TickThreadOnly]
     internal static string? WhyNotOn(EntityId villager, string key)
     {
         if (Find(key) is not { Landing.Count: > 0 }) return WhyNot(key);
         var (known, graph) = TemplateGraph(villager);
-        if (!known) return WhyNot(key);
+        if (!known) return Unsure(Untold);
         if (graph is not { } g) return $"this villager's template has no animation graph: the moves of {key} would not play";
         if (GraphInfo(g) is { } info) return WhyNot(key, info);
-        return g == PlayerAnimStates.VillagerGraphId ? WhyNot(key)
-            : $"this villager's template names the animation graph {g:D}, which cannot be read here: the moves of {key} would not play";
+        return g == PlayerAnimStates.VillagerGraphId ? WhyNot(key) : Unsure(Unreadable(g));
+    }
+
+    /// <summary>What one villager's graph enters, for a use with no order to refuse (the downed poses): his template's graph,
+    /// judged as <see cref="WhyNot"/> judges it. Null: his template names no graph. Where Kiln cannot tell or read it, the
+    /// villagers' graph is judged.</summary>
+    [TickThreadOnly]
+    internal static Func<uint, bool>? EnteredBy(EntityId villager)
+    {
+        var (known, graph) = TemplateGraph(villager);
+        AnimationGraphInfo? info = null;
+        if (!known) Unsure(Untold);
+        else if (graph is not { } g) return null;
+        else if ((info = GraphInfo(g)) is null && g != PlayerAnimStates.VillagerGraphId) Unsure(Unreadable(g));
+        if (info is not null && Own(info)) return id => EntersIn(info, id);
+        var merged = Graph() == PlayerAnimGraphState.Merged;
+        return id => merged && Enters(id);
+    }
+
+    // A villager's own graph is asked when it is not the villagers' graph, or a mod serves its own in its place.
+    private static bool Own(AnimationGraphInfo g) => g.Graph != PlayerAnimStates.VillagerGraphId || g.Source == AnimationGraphSource.Mod;
+
+    private const string Untold = "cannot tell which animation graph a villager's template names";
+
+    private static string Unreadable(Guid graph) => $"the animation graph {graph:D} that a villager's template names cannot be read here";
+
+    private static string? Unsure(string what)
+    {
+        Say($"villager combat: {what}. Nothing is refused for that: a villager who then fights without moving has a graph " +
+            "without the player's combat states");
+        return null;
     }
 
     /// <summary>The arsenal of a style: what <c>EnemyArsenalReference.arsenal</c> of a fighting villager is set to. Attacks in the

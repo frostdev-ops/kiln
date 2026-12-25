@@ -1655,6 +1655,8 @@ public sealed class VillagerCombatStyleTests : IDisposable
     private readonly Func<EntityId, (bool Known, Guid? Graph)> _graphOf = VillagerMoves.TemplateGraph;
     private readonly Func<Guid, AnimationGraphInfo?> _graphInfo = VillagerMoves.GraphInfo;
     private readonly Func<AnimationGraphInfo, uint, bool> _entersIn = VillagerMoves.EntersIn;
+    private readonly Action<string> _say = VillagerMoves.Say;
+    private readonly List<string> _said = [];
     private readonly List<(Guid Id, string Source)> _written = [];
     private static readonly EntityId Him = new(4660);
 
@@ -1664,6 +1666,7 @@ public sealed class VillagerCombatStyleTests : IDisposable
         VillagerMoves.Graph = () => PlayerAnimGraphState.Merged;
         VillagerMoves.Enters = _ => true;
         VillagerMoves.TemplateGraph = _ => (false, null);
+        VillagerMoves.Say = _said.Add;
         VillagerMoves.Write = (id, _, source) =>
         {
             _written.Add((id, source));
@@ -1680,6 +1683,7 @@ public sealed class VillagerCombatStyleTests : IDisposable
         VillagerMoves.TemplateGraph = _graphOf;
         VillagerMoves.GraphInfo = _graphInfo;
         VillagerMoves.EntersIn = _entersIn;
+        VillagerMoves.Say = _say;
         VillagerMoves.Reset();
     }
 
@@ -1706,7 +1710,7 @@ public sealed class VillagerCombatStyleTests : IDisposable
     }
 
     [Fact]
-    public void AVillagerWithoutAGraphOrWithOneThatCannotBeReadIsRefused()
+    public void AVillagerWithoutAGraphIsRefusedAndTheVillagersOwnGraphIsJudgedByTheMerge()
     {
         var game = new GameVillagerCombat();
         VillagerMoves.GraphInfo = _ => null;
@@ -1714,20 +1718,75 @@ public sealed class VillagerCombatStyleTests : IDisposable
         Assert.Contains("has no animation graph", game.Moves(Him, VillagerFightStyle.Unarmed, out var none));
         Assert.Equal(Guid.Empty, none);
         Assert.Null(VillagerMoves.GraphOfVillager(Him));
-        // a data rule's graph that is not served here, or that this kiln.playeranim cannot be asked about
-        var other = new Guid("0d8e1b7a-1111-2222-3333-444455556666");
-        VillagerMoves.TemplateGraph = _ => (true, other);
-        Assert.Contains($"{other:D}, which cannot be read here", game.Moves(Him, VillagerFightStyle.Unarmed, out _));
         // a style that has no moves here keeps its own reason
         Assert.Equal(VillagerMoves.WhyNot("hammer"), game.Moves(Him, VillagerFightStyle.Hammer, out _));
         Assert.Empty(_written);
-        // the villagers' own graph is judged by the merge, and so is he whose graph cannot be told (as before this was asked)
+        // the villagers' own graph is judged by the merge
         VillagerMoves.TemplateGraph = _ => (true, PlayerAnimStates.VillagerGraphId);
-        Assert.Null(game.Moves(Him, VillagerFightStyle.Unarmed, out _));
-        VillagerMoves.TemplateGraph = _ => (false, null);
         Assert.Null(game.Moves(Him, VillagerFightStyle.Unarmed, out _));
         VillagerMoves.Graph = () => PlayerAnimGraphState.Off;
         Assert.Equal(VillagerMoves.WhyNot("unarmed"), game.Moves(Him, VillagerFightStyle.Unarmed, out _));
+        Assert.Empty(_said);
+    }
+
+    [Fact]
+    public void AGraphThatCannotBeToldOrReadTakesTheOrderAndSaysSo()
+    {
+        var game = new GameVillagerCombat();
+        // a data rule's graph that is not served here, or that this kiln.playeranim cannot be asked about
+        var other = new Guid("0d8e1b7a-1111-2222-3333-444455556666");
+        VillagerMoves.GraphInfo = _ => null;
+        VillagerMoves.TemplateGraph = _ => (true, other);
+        Assert.Null(game.Moves(Him, VillagerFightStyle.Unarmed, out var arsenal));
+        Assert.Equal(VillagerMoves.Find("unarmed")!.Arsenal, arsenal);
+        Assert.Null(game.Moves(Him, VillagerFightStyle.Unarmed, out _));
+        Assert.Contains($"{other:D}", Assert.Single(_said.Distinct()));
+        // he whose graph cannot be told, while the villagers' graph has no moves: taken too, and said
+        _said.Clear();
+        VillagerMoves.TemplateGraph = _ => (false, null);
+        VillagerMoves.Graph = () => PlayerAnimGraphState.Off;
+        Assert.Null(game.Moves(Him, VillagerFightStyle.Unarmed, out _));
+        Assert.Contains("cannot tell", Assert.Single(_said));
+        // a style whose hits cannot land is refused whatever the graph
+        Assert.NotNull(game.Moves(Him, VillagerFightStyle.Hammer, out _));
+    }
+
+    [Fact]
+    public void ADownedVillagerPlaysWhatTheGraphOnHisTemplateEnters()
+    {
+        var copy = new AnimationGraphInfo(new Guid("0d8e1b7a-1111-2222-3333-444455556666"), AnimationGraphSource.Mod, "othermod", "879f3c947c7cb635");
+        var find = VillagerDownedPoses.Find;
+        try
+        {
+            VillagerDownedPoses.Find = name => name switch
+            {
+                "SM_Main/Die_FullBody" => [new PlayerAnimGameState("SM_Main", "Die_FullBody", PlayerAnimStateKind.State, [0x5e840c07u])],
+                "SM_Die_Idle_Fullbody/Death_Loop" => [new PlayerAnimGameState("SM_Die_Idle_Fullbody", "Death_Loop", PlayerAnimStateKind.State, [0x7af03811u])],
+                _ => [],
+            };
+            VillagerMoves.TemplateGraph = _ => (true, copy.Graph);
+            VillagerMoves.GraphInfo = g => g == copy.Graph ? copy : null;
+            // the merge is off and his own copy has the fall only: he falls, without the lying loop
+            VillagerMoves.Graph = () => PlayerAnimGraphState.Off;
+            VillagerMoves.EntersIn = (_, id) => id == 0x5e840c07u;
+            Assert.Equal((0x5e840c07u, 0u), VillagerDownedPoses.Resolve(Him));
+            // the merge is on and his own graph has neither: nothing is asked of him
+            VillagerMoves.Graph = () => PlayerAnimGraphState.Merged;
+            VillagerMoves.EntersIn = (_, _) => false;
+            Assert.Equal((0u, 0u), VillagerDownedPoses.Resolve(Him));
+            // his template names no graph
+            VillagerMoves.TemplateGraph = _ => (true, null);
+            Assert.Equal((0u, 0u), VillagerDownedPoses.Resolve(Him));
+            // the villagers' own graph: the merge
+            VillagerMoves.TemplateGraph = _ => (true, PlayerAnimStates.VillagerGraphId);
+            Assert.Equal((0x5e840c07u, 0x7af03811u), VillagerDownedPoses.Resolve(Him));
+            VillagerMoves.Graph = () => PlayerAnimGraphState.Untouched;
+            Assert.Equal((0u, 0u), VillagerDownedPoses.Resolve(Him));
+        }
+        finally
+        {
+            VillagerDownedPoses.Find = find;
+        }
     }
 
     [Fact]
@@ -1750,6 +1809,7 @@ public sealed class VillagerCombatStyleTests : IDisposable
         Assert.Equal(3, _written.Count);
         // the villager graph without the merge: every style is refused with the merge's reason
         VillagerMoves.Reset();
+        VillagerMoves.TemplateGraph = _ => (true, PlayerAnimStates.VillagerGraphId);
         VillagerMoves.Graph = () => PlayerAnimGraphState.Untouched;
         Assert.Equal(VillagerMoves.WhyNot("unarmed"), game.Moves(Him, VillagerFightStyle.Unarmed, out _));
         // the arsenal writer's refusal is the order's
@@ -1761,44 +1821,38 @@ public sealed class VillagerCombatStyleTests : IDisposable
     [Fact]
     public void DownedPosesResolveFromLiveGraphAndVerifyVillagerEntry()
     {
-        var origGraph = VillagerDownedPoses.Graph;
-        var origFind = VillagerDownedPoses.Find;
-        var origEnters = VillagerDownedPoses.Enters;
+        var find = VillagerDownedPoses.Find;
+        VillagerMoves.TemplateGraph = _ => (true, PlayerAnimStates.VillagerGraphId);
+        VillagerMoves.GraphInfo = _ => null;
         try
         {
-            VillagerDownedPoses.Reset();
-            VillagerDownedPoses.Graph = () => PlayerAnimGraphState.Untouched;
+            VillagerMoves.Graph = () => PlayerAnimGraphState.Untouched;
             VillagerDownedPoses.Find = _ => [new PlayerAnimGameState("SM_Main", "Die_FullBody", PlayerAnimStateKind.State, [0x5e840c07u])];
-            VillagerDownedPoses.Enters = _ => true;
-            Assert.Equal((0u, 0u), VillagerDownedPoses.Resolve());
+            VillagerMoves.Enters = _ => true;
+            Assert.Equal((0u, 0u), VillagerDownedPoses.Resolve(Him));
 
-            VillagerDownedPoses.Reset();
-            VillagerDownedPoses.Graph = () => PlayerAnimGraphState.Merged;
+            VillagerMoves.Graph = () => PlayerAnimGraphState.Merged;
             VillagerDownedPoses.Find = name => name switch
             {
                 "SM_Main/Die_FullBody" => [new PlayerAnimGameState("SM_Main", "Die_FullBody", PlayerAnimStateKind.State, [0x5e840c07u])],
                 "SM_Die_Idle_Fullbody/Death_Loop" => [new PlayerAnimGameState("SM_Die_Idle_Fullbody", "Death_Loop", PlayerAnimStateKind.State, [0x7af03811u])],
                 _ => [],
             };
-            VillagerDownedPoses.Enters = id => id is 0x5e840c07u or 0x7af03811u;
-            Assert.Equal((0x5e840c07u, 0x7af03811u), VillagerDownedPoses.Resolve());
+            VillagerMoves.Enters = id => id is 0x5e840c07u or 0x7af03811u;
+            Assert.Equal((0x5e840c07u, 0x7af03811u), VillagerDownedPoses.Resolve(Him));
 
             // Fallback to SM_Main/Die_Idle_Fullbody when Death_Loop is absent
-            VillagerDownedPoses.Reset();
             VillagerDownedPoses.Find = name => name switch
             {
                 "SM_Main/Die_FullBody" => [new PlayerAnimGameState("SM_Main", "Die_FullBody", PlayerAnimStateKind.State, [0x5e840c07u])],
                 "SM_Main/Die_Idle_Fullbody" => [new PlayerAnimGameState("SM_Main", "Die_Idle_Fullbody", PlayerAnimStateKind.State, [0x7af03811u, 0x0ec76e67u])],
                 _ => [],
             };
-            Assert.Equal((0x5e840c07u, 0x7af03811u), VillagerDownedPoses.Resolve());
+            Assert.Equal((0x5e840c07u, 0x7af03811u), VillagerDownedPoses.Resolve(Him));
         }
         finally
         {
-            VillagerDownedPoses.Graph = origGraph;
-            VillagerDownedPoses.Find = origFind;
-            VillagerDownedPoses.Enters = origEnters;
-            VillagerDownedPoses.Reset();
+            VillagerDownedPoses.Find = find;
         }
     }
 }
