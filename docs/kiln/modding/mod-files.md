@@ -20,9 +20,11 @@ the immutable snapshot taken at load; separate calls to `Open` have independent 
 
 Keep settings under `kiln/config/` through Kiln's configuration API. For writable state and your own caches, retain the
 existing `Context.DataDirectory` name: it is `kiln/data/<id>/`, not the mod's install location. Since 0.2.0-dev.33.35 the
-first read of the property makes that folder (not inside [`OnBoot`](onboot.md)). Create your own subfolders before
-writing to them, and the folder itself if your mod also runs on an older Kiln or writes from `OnBoot`. Neither updates nor reloads delete your state. Never write into the `.kiln` file or Kiln's host-owned content
-cache. Do not use `Context.Info.Directory` or an assembly's `Location` to construct paths into a package.
+first read of the property makes that folder (not inside [`OnBoot`](onboot.md)). To tell a first start, look for a file
+of yours: the folder is there as soon as you ask where it is. Create your own subfolders before writing to them, and the
+folder itself if your mod also runs on an older Kiln or writes from `OnBoot`. Neither updates nor reloads delete your
+state. Never write into the `.kiln` file or Kiln's host-owned content cache. Do not use `Context.Info.Directory` or an
+assembly's `Location` to construct paths into a package.
 
 A `.kiln` is a standard zip with the unchanged `kiln.mod.json` at its root. Folder installs remain supported. When a
 folder and a package declare the same id, the folder wins; the log and Mods page explain the conflict.
