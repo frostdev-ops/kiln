@@ -269,7 +269,10 @@ Before a release goes out, its finished files have to pass the labs `labs/gate-*
 | `gate-loaders` | EML, ShroudForge and Enshwick mods that do not load any more |
 | `gate-own-mods` | our published mods that do not load beside each other, and a villager that a mod asked for something and that stood still without a reason (0.2.0-dev.33.33) |
 
-Each is a step of the engine ([pipeline/checks/gate.toml](../pipeline/checks/gate.toml)), and all of them run side by side. The two Kilns, this one and the
+`gate-self-update` and its kind are no labs with a game in them but steps of the same target: the last released launcher and the last `kilnctl` update themselves and a server to the new
+release ([docs/kiln/launcher/releasing.md](../docs/kiln/launcher/releasing.md)).
+
+Each lab is a step of the engine ([pipeline/checks/gate.toml](../pipeline/checks/gate.toml)), and all of them run side by side. The two Kilns, this one and the
 last released one ([last-release.toml](../pipeline/checks/last-release.toml)), are laid out from their release files and never from a build folder. The players' library
 `kiln-labbot.dll` is in no release: the step `gate-labbot` builds it from the release's own source archive, with the stamp that its runtime names. It lies
 beside the server's files only in the lab.

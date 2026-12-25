@@ -169,6 +169,130 @@ class LabStep(Folder):
         self.assertEqual("BROKEN", self.lab(4, "mods")[1])
 
 
+class SelfUpdate(unittest.TestCase):
+    """What the container saw, and what it means."""
+    IT = module("gate-self-update")
+    NEW = "0.2.0-dev.9.2"
+    MANIFEST = {"version": NEW, "kiln": {"channel": "dev", "runtime": f"{NEW}+20261225.abc1234"}, "platforms": {"linux-x86_64-appimage": {"sha256": "a" * 64}}}
+
+    def seen(self, **changes):
+        log = ["update: Kiln Launcher 0.2.0-dev.9.1 (pid 7, Appimage, updates in place), channel dev", f"update: automatic check (dev): frostdev.io offers {self.NEW}",
+               f"update: {self.NEW} from frostdev.io is in place; it runs after a restart", f"update: restarting into {self.NEW}", f"update: updated from 0.2.0-dev.9.1 to {self.NEW}"]
+        return {**dict(source="frostdev", new=self.NEW, game_before="0.2.0-dev.9.1+x", game_install=0, started=True, offered=True, pressed=True, heard=True, buttons=[], in_place=True,
+                       restarted=True, runs=True, updated=True, file="a" * 64, game_after=self.MANIFEST["kiln"]["runtime"], log=log,
+                       settings={"savesKeep": 7, "updateCheck": True, "updateChannel": "dev"}, asked=[[1, "https://frostdev.io/kiln/updates/dev/latest.json", 200]]), **changes}
+
+    def judged(self, **changes):
+        return self.IT.judge(self.seen(**changes), self.MANIFEST)
+
+    def test_a_good_one(self):
+        verdict, message, facts = self.judged()
+        self.assertEqual(("PASS", 9), (verdict, len(facts)), message)
+
+    def test_what_is_the_releases_fault_is_red(self):
+        for changes, words in (
+                (dict(offered=False, log=["update: automatic check (dev): up to date (frostdev.io)"]), "does not offer 0.2.0-dev.9.2: update: automatic check (dev): up to date"),
+                (dict(in_place=False, restarted=False, runs=False, updated=False, log=["update: install failed: frostdev.io: the signature does not match the file"]), "it downloads this"),
+                (dict(file="b" * 64), "the file is the one that the manifest names"), (dict(runs=False, updated=False), "this release's launcher runs after it"),
+                (dict(game_after="0.2.0-dev.9.1+x"), "this release's Kiln is in the game"),
+                (dict(settings={"savesKeep": 3, "updateCheck": True, "updateChannel": "dev"}), "the player's settings are kept"),
+                (dict(source="github", asked=[[1, "https://github.com/frostdev-ops/kiln/releases/download/updates-dev/latest.json", 200]]), "it comes from GitHub")):
+            with self.subTest(words):
+                verdict, message, _ = self.judged(**changes)
+                self.assertEqual(("FAIL", True), (verdict, words in message), message)
+
+    def test_what_says_nothing_about_the_release_is_not_red(self):
+        for want, changes, words in (("INFRA", dict(started=False), "does not start here"), ("INFRA", dict(trouble="no display"), "no display"),
+                                     ("INFRA", dict(game_install=1), "stand-in for the game"), ("UNSURE", dict(asked=[]), "asked for no manifest"),
+                                     ("UNSURE", dict(asked=[[1, "https://frostdev.io/kiln/updates/stable/latest.json", 404]]), "it asked for https://frostdev.io/kiln/updates/stable"),
+                                     ("UNSURE", dict(pressed=False, buttons=['["Later", "Play"]']), 'the buttons that were seen: ["Later", "Play"]')):
+            with self.subTest(words):
+                verdict, message, _ = self.judged(**changes)
+                self.assertEqual((want, True), (verdict, words in message), message)
+
+    def test_versions_sort_as_releases_do(self):
+        versions = ["0.2.0-dev.9", "0.2.0-dev.10", "0.2.0-dev.33", "0.2.0-dev.33.9", "0.2.0-dev.33.10", "0.2.0", "0.2.1-dev.1", "1.0.0"]
+        self.assertEqual(versions, sorted(reversed(versions), key=self.IT.number))
+
+    def test_the_addresses_are_the_launchers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            url = "https://frostdev.io/kiln/downloads/1/linux/Kiln.AppImage"
+            for f in ("frostdev.io/dev", "frostdev.io/beta", "github"):
+                os.makedirs(f"{tmp}/updates/{f}")
+                Path(f"{tmp}/updates/{f}/latest.json").write_text(json.dumps({"platforms": {"a": {"url": url}, "b": {"url": "https://x.invalid/not-in-the-folder.exe"}}}))
+            os.makedirs(f"{tmp}/linux")
+            Path(f"{tmp}/linux/Kiln.AppImage").write_text("x")
+            inside = module("gate-self-update-inside")
+            found = inside.feeds(tmp, "dev")
+            self.assertEqual({"https://frostdev.io/kiln/updates/dev/latest.json", "https://frostdev.io/kiln/updates/beta/latest.json",
+                              "https://github.com/frostdev-ops/kiln/releases/download/updates-dev/latest.json", url}, set(found))
+            self.assertIn("https://github.com/frostdev-ops/kiln/releases/latest/download/latest.json", inside.feeds(tmp, "stable"))
+        feed = (REPO / "launcher/src-tauri/src/selfupdate/feed.rs").read_text(encoding="utf-8")
+        for address in ("https://frostdev.io/kiln/updates/{channel}/latest.json", inside.GITHUB + "latest/download/latest.json", inside.GITHUB + "download/updates-dev/latest.json"):
+            self.assertIn(f'"{address}"', feed)
+
+
+class ServerUpdate(Folder):
+    """The server's half, with a kilnctl that is a script."""
+
+    CTL = """#!/usr/bin/env python3
+import json, os, sys, zipfile
+bundle, folder, fault = sys.argv[3], sys.argv[5], FAULT
+receipt = folder + "/kiln/.install.json"
+before = json.load(open(receipt)) if os.path.exists(receipt) else None
+with zipfile.ZipFile(bundle) as z:
+    m = json.loads(z.read("kiln-runtime.json"))
+    mine = [f["path"] for f in m["files"] if f["component"] == "core"]
+    if before and fault == "refuses":
+        sys.exit("kilnctl: no")
+    for p in (before or {}).get("files", []):
+        if fault != "leftover":
+            os.remove(f"{folder}/{p}")
+    for p in mine:
+        if not (before and fault == "forgets" and p.endswith("core.dll")):
+            z.extract(p, folder)
+if before and fault == "eats":
+    os.remove(folder + "/kiln/config/theirs.json")
+json.dump({"runtime": {"version": m["version"] if not (before and fault == "receipt") else "x"}, "files": mine}, open(receipt, "w"))
+print("installed")
+"""
+
+    @staticmethod
+    def runtime(version, files):
+        listed = [dict(path=p, component=c, size=len(t), sha256=__import__("hashlib").sha256(t.encode()).hexdigest()) for p, (c, t) in files.items()]
+        about = dict(format=1, version=version, kiln=version, git="abc1234", created="2026-12-25T04:01:08Z", files=listed,
+                     components=dict(core=dict(sides=["server", "client"], default=True), ui=dict(sides=["client"], default=True)))
+        return packed({**{p: t for p, (_, t) in files.items()}, "kiln-runtime.json": json.dumps(about)})
+
+    def update(self, last="", new=""):
+        core = {"dinput8.dll": ("core", "a"), "kiln/core.dll": ("core", "a"), "kiln/ui.dll": ("ui", "a")}
+        self.put("dep/fetch-last-runtime/kiln-runtime-1.0.zip", self.runtime("1.0", {**core, "kiln/old.dll": ("core", "a")}))
+        self.put("in/release/runtime/kiln-runtime-1.1.zip", self.runtime("1.1", {**core, "kiln/core.dll": ("core", "b"), "kiln/new.dll": ("core", "b")}))
+        self.put("dep/fetch-last-kilnctl/kilnctl", self.CTL.replace("FAULT", repr(last)))
+        self.put("in/release/runtime/kilnctl", self.CTL.replace("FAULT", repr(new)))
+        r = self.step(RUN / "gate-self-update.py", "server", "linux")
+        said = json.loads((self.home / "report.json").read_text()) if (self.home / "report.json").exists() else self.fail(r.stderr)
+        self.assertEqual({"PASS": 0, "FAIL": 1, "INFRA": 3}[said["verdict"]], r.returncode)
+        return said["verdict"], said["message"]
+
+    def test_a_good_one(self):
+        self.assertEqual(("PASS", "a server's Kiln goes from 1.0 to 1.1: 10 facts hold"), self.update())
+
+    def test_each_fault_is_named_with_the_program_that_made_it(self):
+        for fault, words in (("refuses", "kilnctl says that it went well"), ("leftover", "no file of the last release is left over"), ("forgets", "every file is this release's"),
+                             ("eats", "the owner's settings, mods, data and world are as they were"), ("receipt", "the receipt names this release")):
+            for who, by in ((dict(new=fault), "this kilnctl"), (dict(last=fault), "the last kilnctl")):
+                with self.subTest(fault=fault, by=by):
+                    self.setUp()
+                    verdict, message = self.update(**who)
+                    self.assertEqual(("FAIL", True), (verdict, f"{by}: {words}" in message), message)
+
+    def test_a_last_release_that_cannot_be_installed_here(self):
+        with_broken = self.CTL.replace("import json,", "raise SystemExit('no such glibc')\nimport json,")
+        self.CTL = with_broken
+        self.assertEqual("INFRA", self.update()[0])
+
+
 class LastRelease(unittest.TestCase):
     LAST = module("last-release")
 

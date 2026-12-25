@@ -5,7 +5,8 @@ schema = 1
 
 [target.release-gate]
 why   = "the labs that a finished release must pass on real servers: pipe run release-gate --input release=FOLDER"
-steps = ["last-release-current", "gate-lab"]
+steps = ["last-release-current", "gate-lab", "gate-self-update", "gate-self-update-github", "gate-self-update-server", "gate-self-update-server-wine",
+         "gate-self-update-setup"]
 
 [check.last-release-current]
 run      = "pipeline/run/rule.py pipeline/run/last-release.py"
@@ -166,3 +167,83 @@ class    = "release"
 owner    = "labs"
 protects = "that a release does on a real server what the last one did"
 why      = "on a real server: {dir}"
+
+# ---- players and servers of the last release update themselves to this one. These wait for the finished folder: it is the manifests and signatures of the
+# release that they are about, and the folder is the last thing that is made.
+
+[check.gate-self-update]
+run      = "pipeline/run/gate-self-update.py launcher frostdev"
+src      = ["pipeline/run/gate-self-update-inside.py", "tools/release/linux-build/*", "release:updates/**", "release:linux/*.AppImage", "release:windows/*-setup.exe"]
+deps     = ["fetch-last-appimage", "fetch-last-kilnctl", "fetch-last-runtime"]
+out      = ["*.log", "*.xwd", "facts.json"]
+needs    = ["docker"]
+cores    = 3
+ram_gb   = 4
+limit_s  = 700
+est_s    = 75
+tier     = "release"
+class    = "release"
+owner    = "release"
+protects = "that a player of the last release gets this one"
+why      = "the last released launcher finds this release at its real address and updates itself and the game's Kiln"
+
+[check.gate-self-update-github]
+run      = "pipeline/run/gate-self-update.py launcher github"
+src      = ["pipeline/run/gate-self-update-inside.py", "tools/release/linux-build/*", "release:updates/**", "release:linux/*.AppImage", "release:windows/*-setup.exe"]
+deps     = ["fetch-last-appimage", "fetch-last-kilnctl", "fetch-last-runtime"]
+out      = ["*.log", "*.xwd", "facts.json"]
+needs    = ["docker"]
+cores    = 3
+ram_gb   = 4
+limit_s  = 700
+est_s    = 75
+tier     = "release"
+class    = "release"
+owner    = "release"
+protects = "that a player of the last release gets this one while frostdev.io does not answer"
+why      = "the same from GitHub, when frostdev.io does not answer"
+
+[check.gate-self-update-server]
+run      = "pipeline/run/gate-self-update.py server linux"
+src      = ["tools/release/lib/serverpack.py", "release:runtime/kiln-runtime-*.zip", "release:runtime/kilnctl"]
+deps     = ["fetch-last-kilnctl", "fetch-last-runtime", "stage:cli", "stage:runtime"]
+ram_gb   = 2
+limit_s  = 300
+est_s    = 15
+tier     = "release"
+class    = "release"
+owner    = "release"
+protects = "that a server of the last release updates and keeps what is its owner's"
+why      = "kilnctl puts this release over the last one in a server's folder"
+
+[check.gate-self-update-server-wine]
+run      = "pipeline/run/gate-self-update-wine.sh server wine"
+src      = ["pipeline/run/gate-self-update.py", "pipeline/run/private-display.sh", "tools/release/lib/serverpack.py", "release:runtime/kiln-runtime-*.zip",
+            "release:runtime/kilnctl.exe"]
+deps     = ["fetch-last-kilnctl-exe", "fetch-last-runtime", "stage:cli", "stage:runtime"]
+needs    = ["wine", "wineserver", "winepath", "Xvfb"]
+cores    = 2
+ram_gb   = 3
+limit_s  = 600
+est_s    = 60
+tier     = "release"
+class    = "release"
+owner    = "release"
+protects = "the same on Windows"
+why      = "kilnctl.exe does the same under Wine"
+
+[check.gate-self-update-setup]
+run      = "pipeline/run/gate-self-update-wine.sh setup"
+src      = ["pipeline/run/gate-self-update.py", "pipeline/run/private-display.sh", "pipeline/run/selftest-report.py", "release:windows/*-setup.exe"]
+deps     = ["fetch-last-setup", "stage:launcher-windows"]
+needs    = ["wine", "wineserver", "Xvfb"]
+env      = ["KILN_NEXUS_ENABLED", "KILN_NEXUS_OAUTH_CLIENT_ID", "KILN_NEXUS_OAUTH_REDIRECT_URI"]
+cores    = 2
+ram_gb   = 3
+limit_s  = 600
+est_s    = 70
+tier     = "release"
+class    = "release"
+owner    = "release"
+protects = "that a player on Windows gets this release over the last one"
+why      = "this release's setup installs over the last one under Wine, as the updater starts it (the launcher's window is not seen there)"

@@ -452,6 +452,12 @@ export PIPE_STORE=<work>/pipe/store PIPE_RUNS=<work>/pipe/gate-runs
 tools/pipe/pipe accept 'gate-lab/labs/gate-start/scenario.toml' --reason "what you saw"
 ```
 
+The gate also updates the last release to this one (`gate-self-update*`): the last released launcher, on a clean Ubuntu without a network, finds the staged
+manifests at their real addresses (a server in the container answers for frostdev.io and github.com), gets the word "Update" and does the rest by
+itself, up to its Kiln in the game; once more with frostdev.io away; `kilnctl` puts this runtime over the last one in a server's folder, on Linux and under Wine; and this setup
+installs over the last one under Wine. The launcher's window on Windows is not looked at: Wine has no WebView2. These begin when the files they read are finished, the launcher's when the whole
+folder is. The container is a third kept image (`linux-build/start-image.sh --update`).
+
 What a lab that was not green left behind is in `<work>/checks/gate/` (after a build on a rented machine in `<work>/remote/gate/`). The machine gets the game's
 server by itself, from Steam or from the folder that `KILN_LAB_GAME` names there. **After a release** `pipeline/run/last-release.py --set <release folder>` makes it the one that the
 next is held against; until that is committed, the line "the last release that a new one is held against is the newest one" is red.

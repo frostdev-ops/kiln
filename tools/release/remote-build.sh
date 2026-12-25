@@ -170,6 +170,9 @@ if [[ " ${KILN_PIPE_STAGES:-} " == *" checks "* ]]; then
   mapfile -t start_images < <("$here/linux-build/start-image.sh")
   ((${#start_images[@]} == 2)) || die "no images for the start test (tools/release/linux-build/start-image.sh)"
 fi
+if [[ " ${KILN_PIPE_STAGES:-} " == *" gate "* ]]; then
+  start_images+=("$("$here/linux-build/start-image.sh" --update)") || die "no image for the self-update (tools/release/linux-build/start-image.sh --update)"
+fi
 for i in "$image" kiln-osslsigncode:1 "${start_images[@]}"; do
   if ! grep -qF "have image $i" "$r/prepare.log"; then
     docker save "$i" | zstd -q -3 -T2 | on "zstd -dc | docker load -q" >/dev/null || die "cannot send the image $i"

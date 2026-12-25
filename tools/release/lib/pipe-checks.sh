@@ -41,6 +41,7 @@ pipe_run() (   # TARGET ARG...
 # once per machine; a release on a rented machine gets the images from the one that starts it. Without them two checks say so.
 pipe_images() {
   "$here/linux-build/start-image.sh" >>"$log" 2>&1 || note "the images of the start test are not here and cannot be built (see $log)"
+  ! pipe_gate || "$here/linux-build/start-image.sh" --update >>"$log" 2>&1 || note "the image of the self-update is not here and cannot be built (see $log)"
 }
 
 # With the word files too, release.sh calls this once its stages are planned: a run beside the build, whose checks begin when the stages
