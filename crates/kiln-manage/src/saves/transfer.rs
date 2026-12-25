@@ -1833,12 +1833,6 @@ struct PlannedImport {
     world_files_omitted: bool,
 }
 
-/// One key per target file: Windows paths are the same in any case.
-#[cfg(feature = "zip")]
-fn path_key(p: &Path) -> String {
-    if cfg!(windows) { p.to_string_lossy().to_lowercase() } else { p.to_string_lossy().into_owned() }
-}
-
 #[cfg(feature = "zip")]
 fn build_import_plan(
     install: &GameInstall,

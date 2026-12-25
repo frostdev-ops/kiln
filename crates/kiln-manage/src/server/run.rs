@@ -2050,7 +2050,6 @@ mod restart_tests {
             wine: crate::wine::WineSpec::Path(bin.join("wine")),
             query_port: 15997,
             backup_dir: root.join("backups"),
-            require_ntsync: false,
             stop_timeout: Duration::from_secs(5),
             kiln: super::super::instance::Kiln {
                 source: root.join("src"),
