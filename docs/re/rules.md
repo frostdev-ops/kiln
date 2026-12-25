@@ -519,6 +519,60 @@ server 26430253 `0xa0ff4`, 27054986 `0xa2384`. Embervale (MIT) patches this func
 +0x25e; Kiln's sites are elsewhere. **[dis]** The rising threshold (xmm8) was not read: Kiln treats "not above 0" as
 falling. Not seen at runtime: a client prediction falling slowly.
 
+### 7.4 Jumps in the air: `players/JumpStep` **[dis] [cap]**
+Since 1.0 (`rules/AirJump*`, sigdb/symbols/server.d/rules-air.json). The game's one jump in the air is `players/JumpStep`
+(rcx = its answer, byte 0 = 0 for a jump and 0x1e for none; rdx = the character's `DynamicLocomotion`): it wants
+`jumpCount` (+0x155) at most 1, the skill, and 0.2 to 0.85 s since `airJumpFrom` (+0xb0, `takeOffTime`). It only reads the
+component. The bookkeeping writes `lastJumpTime` (+0xb8) for every jump and `takeOffTime` only for jump types 10 to 13
+(not the double jumps, 2 to 4), so the time Kiln offers is the later of the two, and at most 0.5 s ago.
+Two callers: the jump-type chooser, and `player_can_trigger_glider`, which keeps the glider shut while it answers a jump.
+The bookkeeping after a jump adds one to `jumpCount` (+0x155) and the jump's impulse to the velocity. Kiln's four mid
+hooks:
+
+| Site | Where | What | client 27410447 | server 27410843 |
+|---|---|---|---|---|
+| `rules/AirJumpOffer` | the chooser's call to `players/JumpStep` | rdx swapped for a copy that says what the rule allows | `0x42abcf` | `0x1c81ef` |
+| `rules/AirJumpGlideOffer` | the glider check's test of `jumpCount` | rdi swapped the same way; after it rdi is only passed to `players/JumpStep`, then restored from the stack | `0x427dad` | `0x1c53cd` |
+| `rules/AirJumpSkill` | after the skill test inside `players/JumpStep` | al = 1 when rsi is the copy | `0x42959a` | `0x1c6bba` |
+| `rules/AirJumpCommit` | the bookkeeping, before it counts | `jumpCount` made 1 for a jump out of a fall with none before it; velocity y held to `AirJumpSpeed` | `0x428349` | `0x1c5969` |
+
+The method is Air Time's (Greeneye0, MIT); Air Time changes the code at its places, Kiln only swaps registers there and
+writes the two values. Not seen at runtime.
+
+### 7.5 The updraft: `rules/UpdraftSpent` and `rules/UpdraftStart` **[refl] [dis]**
+Since 1.0 (sigdb/symbols/server.d/rules-updraft.json). The player's action step starts an updraft when jump is pressed
+while hang gliding, the ability allows it and `DynamicLocomotion.flags` bit 0x40 (`IsUpdraftDepleted`, +0xf8) is clear.
+It calls `abilities/StartSequence` with sequence 0 (the game's selector picks by trigger 10 and input 32) and, on the
+same path, sets the bit (`or word [rax+0xf8], 0x40`). The bit is state, not recomputed each step: the only clear found on
+the server is one system's `and word [rax+0xf8], 0xffbf` next to its write of the character's position. Kiln's two mid
+hooks:
+
+| Site | Where | What | client 27410447 | server 27410843 |
+|---|---|---|---|---|
+| `rules/UpdraftSpent` | the test of the bit | rax swapped for a byte of this thread's own that says what the rule allows | `0x2e2c20` | `0xcd5c0` |
+| `rules/UpdraftStart` | the start call's last instructions | for a further updraft: r9d = the updraft's sequence, the trigger 24 (ExternalAbortAndOverride) | `0x2e2f06` | `0xcd8a6` |
+
+A further updraft has to be named: after the first, the selector picks no sequence for the jump press. The number comes
+from kiln.gamedata (`Movement_Tool_HangGlider_Updraft_Skill`). Ending one (`KilnPlayerStateApi.updraft`) resets the
+actor's action and empties the pushes of `keen::ecs::Impulse.impulses` whose `keepAliveMask` is exactly HangGliding
+(1<<37) and which go straight up, the ones Air Time drops to cut an updraft short. The method is Air Time's (Greeneye0,
+MIT). Not seen at runtime.
+
+### 7.6 The landing roll: `rules/LandingRoll` and `rules/LandingRollOther` **[dis]**
+Since 1.0 (sigdb/symbols/server.d/rules-roll.json). The player's action step has two branches that start the same
+sequence, `0xd977c78b`, with trigger 24 (ExternalAbortAndOverride) when a glide ends on the ground. Each is
+`mov r9d, 0xd977c78b` / `mov word [rsp+0x20], 0x18` / `call abilities/TriggerSequence`, the answer 24 bytes at rcx.
+Kiln's mid hook is on the 7-byte store: for a player with `NoLandingRoll` it zeroes the answer, sets rax = rcx and
+continues 12 bytes on, past the call. ProgramContext is in r13.
+
+| Site | client 27410447 | server 27410843 |
+|---|---|---|
+| `rules/LandingRoll` | `0x2e4da6` | `0xcf746` |
+| `rules/LandingRollOther` | `0x2e5b09` | `0xd04a9` |
+
+The two calls are Air Time's (Greeneye0, MIT), which replaces them; Kiln steps over them so that other chains on the
+same call keep their place. Not seen at runtime.
+
 ## 8. The character's collision step (NoClip) **[refl] [dis] [cap]**
 
 How a character moves in one step, as the program catalog and the disassembly of both exes show it (the per-entity

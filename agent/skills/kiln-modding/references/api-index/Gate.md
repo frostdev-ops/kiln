@@ -11,9 +11,11 @@
 
 ## CharacterState `1.0.0` — One character's live values while it plays on this server: its progression (level, experience, skill points, skill nodes), its knowledge, Kiln's per-player rules and...
 - `static AddExperience(GateKey key, long amount, long? source = null) -> GateAction` — Grants experience the way the game's quest rewards do: the game counts it in its next step and levels up.
+- `static readonly AirJumpsUsed -> GateField<int>` — How many of the character's jumps in the air it has used since it last stood on the ground (0: none; a jump from the...
 - `static readonly Experience -> GateField<int>` — Experience into the current level.
 - `static readonly ExperienceNeeded -> GateField<int>` — What the current level needs for the next one (0 until the game has set it).
 - `static GiveSkillPoints(GateKey key, long points) -> GateAction` — Gives skill points as the game's own skill-point knowledge (+1 each, as many as the game has).
+- `static readonly GliderBlocked -> GateField<bool>` — Whether the game does not let the character's glider open right now.
 - `static GrantKnowledge(GateKey key, long id, long? value = null) -> GateAction` — Grants a knowledge entry through the game's knowledge path.
 - `static readonly Health -> GateField<int>` — The character's health: creatureState.health of the entity it plays is this value (playerState claims a player's...
 - `static readonly Knowledge -> GateField<string>` — The knowledge entries the character knows (GameKnowledgeId).
@@ -28,6 +30,7 @@
 - `static readonly SkillPoints -> GateField<int>` — Skill points available: the total less what the unlocked nodes cost (negative: over budget, the next join gives back...
 - `static readonly SkillPointsTotal -> GateField<int>` — Skill points from the level and from skill-point knowledge.
 - `static Unlock(GateKey key, long node, bool? force = null) -> GateAction` — Unlocks a skill node (or one more level of a node with levels) through the game's own unlock, with its link and cost...
+- `static readonly UpdraftUsed -> GateField<bool>` — Whether the glider's updraft is used up until the character stands on the ground again.
 
 ## CharacterState.Attributes `1.0.0` — The `attributes` fields.
 - `static readonly BodyHeat -> GateField<double>` — The character's body heat: creatureState.attributes.bodyHeat of the entity it plays is this value (one stack, kept...

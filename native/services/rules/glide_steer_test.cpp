@@ -521,6 +521,26 @@ int main() {
         check(finite && steer_top <= 1750.01f && plane_top <= 1750.01f, "x50: never faster than 1750 m/s, always finite");
         check(steer_end < 60 && plane_end < 60, "x50: letting go coasts back to a plain glide within 10 s");
     }
+    {
+        // the pull-up factor (GlideSteerRule.PullUpFactor): only the step that raises the nose, never past the limit
+        const float rate = 70 * kD, dt = 1.0f / 60.0f, max = rate * dt;
+        const float g = game_step(5 * kD, -1, 0, rate, dt);
+        check(near(steer_step(g, 5 * kD, max, -1, 0, 85, 2), -2 * max), "pull-up x2: S raises the nose twice as fast");
+        check(near(steer_step(g, 5 * kD, max, -0.5f, 0, 85, 2), -max), "pull-up x2: half a stick is half of it");
+        check(near(-84.5f * kD + steer_step(game_step(-84.5f * kD, -1, 0, rate, dt), -84.5f * kD, max, -1, 0, 85, 10), -85 * kD),
+              "pull-up x10: never past the limit");
+        bool same = true;
+        for (const float z : {0.0f, 1.0f, 0.5f, -0.05f})
+            for (const float pitch : {-40 * kD, 5 * kD, 30 * kD}) {
+                const float base = game_step(pitch, z, 0, rate, dt);
+                if (steer_step(base, pitch, max, z, 0, 85, 5) != steer_step(base, pitch, max, z, 0, 85)) same = false;
+            }
+        check(same, "pull-up: a centred stick and a dive are as before");
+        for (const float bad : {0.0f, -1.0f, NAN, INFINITY})
+            if (steer_step(g, 5 * kD, max, -1, 0, 85, bad) != steer_step(g, 5 * kD, max, -1, 0, 85)) same = false;
+        check(same, "pull-up: 0, a negative or not a number is the game's rate");
+        check(steer_step(g, 5 * kD, max, -1, 1, 85, 3) == g, "pull-up: another input mode keeps the game's step");
+    }
     std::printf("glide steer math: %d PASS, %d FAIL\n", g_pass, g_fail);
     return g_fail ? EXIT_FAILURE : EXIT_SUCCESS;
 }

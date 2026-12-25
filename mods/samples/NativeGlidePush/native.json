@@ -1,0 +1,13 @@
+{
+  // Sample: a native mod whose own code runs in the game's glide step. Loads on the server and in a player's game.
+  "$schema": "https://kiln.invalid/schema/native.schema.json",
+  "format": 1,
+  "id": "native-glide-push-sample",
+  "name": "Glide push sample",
+  "version": "1.0.0",
+  "side": "both",
+  "dlls": ["kiln-native-glide-push.dll"],
+  "phase": "boot",
+  "init": "kiln_native_init",
+  "kiln": ">=0.2.0-dev"
+}
