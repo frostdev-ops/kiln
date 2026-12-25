@@ -379,7 +379,7 @@ class OnThePC(OneCheck):
 
 
 class TheSignatures(OneCheck):
-    TOOLS = {"7z": SEVEN, "osslsigncode": '#!/bin/sh\n[ "$1 $2" = "verify -in" ] && grep -q signed "$3"\n'}
+    TOOLS = {"7z": SEVEN, "osslsigncode": '#!/bin/sh\n[ "$1 $2 $4 $6" = "verify -CAfile -TSA-CAfile -in" ] && grep -q "BEGIN CERTIFICATE" "$3" && grep -q signed "$7"\n'}
     SETUP = [("kiln-launcher.exe", b"MZ signed"), ("python/python3.dll", b"MZ signed"), ("$PLUGINSDIR/MicrosoftEdgeWebview2Setup.exe", b"MZ")]
 
     def setUp(self):

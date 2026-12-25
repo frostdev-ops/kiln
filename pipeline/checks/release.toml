@@ -448,7 +448,7 @@ why     = "the NuGet feed in sdk/feed: its index.json at https://frostdev.io/kil
 
 [check.check-authenticode-files]
 run     = "pipeline/run/check-authenticode.sh files"
-src     = ["pipeline/run/runtime-version.sh", "tools/release/authenticode.sh", "tools/release/lib/signed-once.sh", "release:runtime/kiln-runtime-*.zip", "release:**/*.exe", "release:**/*.dll"]
+src     = ["pipeline/run/runtime-version.sh", "tools/release/authenticode.sh", "tools/release/authenticode-root.pem", "tools/release/lib/signed-once.sh", "release:runtime/kiln-runtime-*.zip", "release:**/*.exe", "release:**/*.dll"]
 needs   = ["osslsigncode"]
 tier    = "release"
 class   = "release"
@@ -462,7 +462,7 @@ why     = "Authenticode signatures verify"
 
 [check.check-authenticode-direct]
 run     = "pipeline/run/check-authenticode.sh setup windows"
-src     = ["pipeline/run/runtime-version.sh", "tools/release/authenticode.sh", "tools/release/lib/signed-once.sh", "release:runtime/kiln-runtime-*.zip", "release:windows/*-setup.exe"]
+src     = ["pipeline/run/runtime-version.sh", "tools/release/authenticode.sh", "tools/release/authenticode-root.pem", "tools/release/lib/signed-once.sh", "release:runtime/kiln-runtime-*.zip", "release:windows/*-setup.exe"]
 deps    = ["stage:launcher-windows", "stage:runtime"]
 needs   = ["osslsigncode", "7z"]
 tier    = "release"
@@ -477,7 +477,7 @@ why     = "Authenticode signatures verify"
 
 [check.check-authenticode-nexus]
 run     = "pipeline/run/check-authenticode.sh setup nexus/windows"
-src     = ["pipeline/run/runtime-version.sh", "tools/release/authenticode.sh", "tools/release/lib/signed-once.sh", "release:runtime/kiln-runtime-*.zip", "release:nexus/windows/*-setup.exe"]
+src     = ["pipeline/run/runtime-version.sh", "tools/release/authenticode.sh", "tools/release/authenticode-root.pem", "tools/release/lib/signed-once.sh", "release:runtime/kiln-runtime-*.zip", "release:nexus/windows/*-setup.exe"]
 deps    = ["stage:launcher-windows", "stage:runtime"]
 needs   = ["osslsigncode", "7z"]
 only    = ["stable", "dev"]
@@ -493,7 +493,7 @@ why     = "Authenticode signatures verify"
 
 [check.check-authenticode-runtime]
 run     = "pipeline/run/check-authenticode.sh runtime"
-src     = ["pipeline/run/runtime-version.sh", "tools/release/authenticode.sh", "tools/release/lib/signed-once.sh", "release:runtime/kiln-runtime-*.zip"]
+src     = ["pipeline/run/runtime-version.sh", "tools/release/authenticode.sh", "tools/release/authenticode-root.pem", "tools/release/lib/signed-once.sh", "release:runtime/kiln-runtime-*.zip"]
 deps    = ["stage:runtime"]
 needs   = ["osslsigncode", "unzip"]
 tier    = "release"
