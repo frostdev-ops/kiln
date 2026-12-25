@@ -433,10 +433,11 @@
         {
           "if": { "properties": { "op": { "const": "graph" } }, "required": ["op"] },
           "then": {
-            "description": "States, blends and layers -> <out>/graph_<name>.bin (AnimationGraphResource2_0) and <name>.graph.json. More than 34 states nest by themselves.",
+            "description": "States, blends and layers -> <out>/graph_<name>.bin (AnimationGraphResource2_0) and <name>.graph.json. More than 34 states nest by themselves. Or, since 0.2.0-dev.33.32, \"from\" and \"add\": one of the game's graphs with states of yours added.",
             "required": ["name", "skeleton"],
-            "anyOf": [ { "required": ["states"] }, { "required": ["raw"] } ],
-            "not": { "anyOf": [ { "required": ["raw", "flightRoles"] }, { "required": ["raw", "feet"] } ] },
+            "anyOf": [ { "required": ["states"] }, { "required": ["raw"] }, { "required": ["from", "add"] } ],
+            "dependentRequired": { "from": ["add"], "add": ["from"] },
+            "not": { "anyOf": [ { "required": ["raw", "flightRoles"] }, { "required": ["raw", "feet"] }, { "required": ["from", "states"] }, { "required": ["from", "raw"] }, { "required": ["from", "layers"] }, { "required": ["from", "entry"] }, { "required": ["from", "slots"] }, { "required": ["from", "flightRoles"] }, { "required": ["from", "feet"] } ] },
             "properties": {
               "op": {}, "tool": {}, "comment": {},
               "name": { "type": "string", "minLength": 1 },
@@ -446,6 +447,26 @@
               "slots": { "type": "object", "description": "keen::AttachmentSlot name -> joint.", "additionalProperties": { "type": "string" } },
               "entry": { "type": "string", "description": "The first state. Default: the engine's Idle, else the first." },
               "raw": { "$ref": "#/$defs/path", "description": "A graph as tools/kfc decodes it, for what states cannot say." },
+              "from": { "type": "string", "pattern": "^@", "description": "An input of the recipe: one of the game's animation graphs (AnimationGraphResource2_0), read from the game that cooks. Everything of the graph is kept; \"add\" puts your states beside its own. Not with states, layers, entry, slots, raw, flightRoles or feet. Since 0.2.0-dev.33.32." },
+              "add": {
+                "type": "object",
+                "minProperties": 1,
+                "description": "With \"from\": new state name -> the clip it plays and the state of the graph it is like. Since 0.2.0-dev.33.32.",
+                "additionalProperties": {
+                  "type": "object",
+                  "required": ["like", "clip"],
+                  "properties": {
+                    "comment": {},
+                    "like": { "type": "string", "minLength": 1, "description": "A state of the graph, \"State\", \"Machine/State\" or \"Machine/State#2\" as animcook.py graph-states lists them: yours is asked for by its own id the way that one is, from the states that one is entered from, and goes on the way it does." },
+                    "clip": { "type": "string", "minLength": 1, "description": "A clip an earlier step of this recipe made, or an input of type keen::JointAnimation." },
+                    "blendIn": { "type": "number", "minimum": 0, "description": "Seconds faded into the state. Default: the other state's; 0 with sync." },
+                    "loop": { "type": "boolean", "description": "Default: the clip's." },
+                    "speed": { "type": "number", "exclusiveMinimum": 0, "description": "Default: the other state's." },
+                    "sync": { "type": "boolean", "default": false, "description": "Takes over the place in the stride: begins as far through its clip as the state before it was. While the two are faded neither moves on." }
+                  },
+                  "additionalProperties": false
+                }
+              },
               "feet": {
                 "type": "object",
                 "description": "The game's own foot solver on the graph, and the legs it needs: kiln-blocks.schema.json's animationFeet, where each setting is listed. Not for a raw graph. Since 0.2.0-dev.33.28.",

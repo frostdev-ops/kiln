@@ -1027,6 +1027,7 @@ public static unsafe class ContentSync
             return false;
         }
         json = WithoutMachineLocal(json, MachineLocal(), out _);
+        json = UncheckedReferences.Apart(json);
         var eligible = EligibleMods();
         json = WithDefinitions(json, eligible, out var defCount);
         json = OfferTextSync.WithDefinitions(json);
@@ -1889,6 +1890,7 @@ public static unsafe class ContentSync
             _appliedGeneration = generation;
             return;
         }
+        UncheckedReferences.Back(server);
         TakeItemIndex(server);
         if (server["buffs"] is JsonObject buffs && buffs["add"] is JsonArray { Count: > 0 })
         {

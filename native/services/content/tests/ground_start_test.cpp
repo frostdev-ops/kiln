@@ -1401,6 +1401,7 @@ bool resolve(Root, Node, const std::string&, std::vector<Resolved>*, std::string
 uint32_t apply_value(KilnOwner, uint64_t, uint32_t, const GEntry&, const std::string&, const gjson&, const std::string&,
                      std::vector<std::string>*) { return 0; }
 void forget_added(KilnOwner, uintptr_t) {}
+void forget_named_ids(KilnOwner) {}
 void after_changes() {}
 void sync_template_fields(const GEntry&, gjson&, const std::string&) {}
 void sequence_clone_entries(GRegistry&, const uint8_t[16], const std::string&, uintptr_t, uint32_t, size_t) {}
