@@ -18,6 +18,7 @@ class Hold(Prepared):
         self.assertEqual(0, w.pipe("hold", V, "--reason", "the owner said wait", "--by", "owner").code)
         r = w.go(want=5)
         self.assertIn("the owner said wait (owner)", r.out)
+        self.assertIsNone(w.status()["go"], "a go that was refused is not kept for later")
         self.nothing_public(w)
         self.assertRegex(w.pipe("status", V).out, "^ON HOLD")
         self.assertEqual(0, w.pipe("hold", V, "--lift").code)
