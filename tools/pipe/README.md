@@ -81,12 +81,12 @@ Both tables take the same fields. An unknown field, table or option ends the com
 | `why` | one line: what it makes or proves. For a check it is the text of its PASS/FAIL line. `{NAME:x-*.zip}` = what the one `*` stands for in the one file of that input folder (a release's version, for example) | must be there |
 | `kind` | `build` `pack` `check` `lab` `effect` `fetch` | `check` in a `[check]` table, else must be there |
 | `src` | patterns of the files it reads. `*` stays inside a folder, `**` crosses folders, `!x` takes files out, `NAME:x` is a file of the input folder NAME. `SUBMODULE.commit` is a file with the commit a submodule is pinned to. A pattern without a file is an error, also when `!` took its last one | `[]` |
-| `deps` | steps whose outputs it reads (an entry with `discover` = all its steps) | `[]` |
+| `deps` | steps whose outputs it reads (an entry with `discover` = all its steps). `STEP:bin/{name}/**` takes only the outputs that match: only they are laid out and count in the key; a pattern without a file is `BROKEN` | `[]` |
 | `out` | patterns of the outputs it leaves in `$PIPE_OUT`. Others are refused, a pattern without a file is refused | `[]` |
 | `discover` | patterns; one step `ENTRY/NAME` per file found; finding none is an error; in an input folder, a pattern without a file is a step `ENTRY` that is `BROKEN`, also beside others that find some. The file counts as read | |
 | `name` | `stem` (file name without its ending) or `path` (all of it, `/` allowed) | `stem` |
-| `reads` | more patterns, or the name of a file beside the hit that holds `schema = 1` and `reads = […]` | |
-| `split` | `project` `class` `file` `spec` `none`. Kept and shown; `{shard}` is `all` until splitting is built | `none` |
+| `reads` | more patterns, or the name of a file beside the hit that holds `schema = 1` and `reads = […]`, and `deps = […]` if the hit needs more than the entry names | |
+| `split`, `shards` | `class` `file` or `spec` with `shards = 4`: four steps `ENTRY/NAME@1of4`… that run side by side, see "Shards". `project` and `none`: one step, `{shard}` is `all` | `none` |
 | `needs` | what the machine must offer: a program on PATH or a tag given with `--has`. `pc` only for `effect`. Name compilers and the like here if the step is not sealed: its key knows a program outside the system's packages only by this | `[]` |
 | `env` | names of environment values it may see; they are in the key | `[]` |
 | `private` | names of environment values it may see that no key, plan or journal shows; without them it is `INFRA`. Only for `check`, `lab`, `effect`: they always run | `[]` |
@@ -98,7 +98,7 @@ Both tables take the same fields. An unknown field, table or option ends the com
 | `ram_gb` | hard limit: the step is ended when it uses more | 2 |
 | `limit_s` | hard limit | 600; build, pack, fetch 3600 |
 | `est_s` | until results are known | 10 |
-| `tier` `class` `owner` `protects` | `edit merge full release nightly`; `pure timing network device release`; free text | |
+| `tier` `class` `owner` `protects` | `edit merge full release nightly`; `pure timing network device release`; free text. A `timing` step measures time: it runs with nothing beside it, after everything that can run without it | |
 
 Other tables of `steps.toml`: `[settings]` with `unnamed_paths = "fail"|"off"` (a repository path that no step names makes
 `plan` fail), `stamped = [patterns of step names]` and `shared_caches = [names]`: caches that travel to other machines, only for those whose
@@ -133,6 +133,16 @@ where systemd gives one (`PIPE_SCOPES=none` switches that off; `PIPE_SCOPE_NAME`
 that orphans fall back to. In a scope that holds for everything; without one, a process that clears its environment is found as long as the
 engine or one of the step's two watcher processes lives.
 
+### Shards
+
+`split = "class"` with `shards = 4` makes of each project the steps `ENTRY/NAME@1of4` to `@4of4`, and `ENTRY/NAME`, which starts nothing:
+the engine adds the shards up there. Every shard's script finds out all units (classes, files, specs) of the project and runs its
+own: `tools/pipe/shards.py {shard} "$PIPE_DEP/.times.json" <units` prints them (Python: `shards.pick`; both need `formats.py` beside it).
+`.times.json` holds the last known seconds of each unit, from the last green `ENTRY/NAME` in the store of the machine with the engine; the times are in
+the shard's key, and go along when a helper takes the shard. A step with `class = "timing"` never goes to a helper.
+A shard reports `"tests":{"run":9,"skipped":0,"units":{"A":[3,1.2]},"whole":{"A":3,"B":6}}`: what it ran (cases, seconds) and all cases there are.
+`ENTRY/NAME` is `BROKEN` when a unit ran in no shard or in two, ran fewer cases than there are, or when two shards see another whole.
+
 ### The key
 
 SHA-256 of this canonical JSON (sorted keys, no spaces, UTF-8), which is itself kept in the store under that hash:
@@ -141,11 +151,11 @@ SHA-256 of this canonical JSON (sorted keys, no spaces, UTF-8), which is itself 
  "src":[["path","mode","<git blob id>"]],"inputs":{"release":[["path","mode","<sha256>"]]},"deps":{"native":"<output digest>"},
  "image":"<digest>","env":{"NAME":"value or null"},"sha256":null,"stamp":null}
 ```
-A dependency counts with the digest of its **output**. `cores`, `ram_gb`, `limit_s`, `cache`, `why` and the like are not in it.
+A dependency counts with the digest of its **output**, or of the part the step takes. `cores`, `ram_gb`, `limit_s`, `cache`, `why` and the like are not in it.
 So the same bytes have to come out of any number of cores and of an empty cache (`pipeline/image/README.md`, "In a step"). How the engine and the
 seal start a step is not in it either: whoever changes something there that a step can notice raises `KEY_SCHEMA` in `formats.py`.
 `build` and `pack` steps run in the build image (`seal.py`, `pipeline/image/README.md`), and `image` is its digest; `PIPE_SEAL=none` runs them
-outside it, and then no `effect` of the run gives out what they made (`INFRA`). A step that runs outside the image has `image = "unsealed"`; a build or pack step has `unsealed:<machine>:<12 digits>` there, so its result is
+outside it, and then no `effect` of the run gives out what they made (`INFRA`). A shard's key also holds `"times"`. A step that runs outside the image has `image = "unsealed"`; a build or pack step has `unsealed:<machine>:<12 digits>` there, so its result is
 never taken on another machine, nor after this one's PATH, system packages or a program in its `needs` changed.
 
 A dirty tree counts with its new files, as git sees them: `.gitignore` holds, and so does `.git/info/exclude` (a new file named there is
@@ -178,7 +188,7 @@ only steps see, with the commit and a line end; for it the submodule need not be
 
 The command ends with the exit of the worst step, in this order: STOPPED, FAIL, BROKEN, INFRA, UNSURE, PASS.
 The second run of a red step sees the whole repository. Green there and red again with its declared files means that an
-input is missing in `src`: `BROKEN`. Green both times: `UNSURE`. Red again: `FAIL`.
+input is missing in `src`: `BROKEN`. Green both times: `UNSURE`, and its `findings` name what was red the first time. Red again: `FAIL`.
 A red try is never forgotten: red and then `UNSURE` or `INFRA` is `FAIL`, and it counts after the run was stopped or killed too. A new run that
 is green where the last result for the same inputs was red is `PASS`, with "red before with the same inputs" among its findings and in `status`.
 What somebody accepted counts as passed; `status` lists it, and the check's PASS line names the step, the reason and the person.

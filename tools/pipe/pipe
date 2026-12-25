@@ -246,7 +246,7 @@ def cmd_plan(a):
     machine = runs_.Machine(a.cores, a.ram_gb, a.has)
     store = Store(places()[0], create=False)
     with Loaded(a.input) as l:
-        steps = pick(l, a.target, a.only, a.anew, a.ahead)
+        steps = plans.with_times(pick(l, a.target, a.only, a.anew, a.ahead), store, machine.cls)
         plans.hash_inputs(steps, l.folders, min(8, machine.cores))
         door = Door(a.post, store) if a.post else None
         p = plans.make(l.graph, a.target, steps, l.tree, l.folders, store, machine, a.fresh, anew=a.anew, shared=door and door.shared,
@@ -282,6 +282,7 @@ def start(l, machine, target, *, only=(), fresh=False, keep_going=False, anew=()
     if l.graph.unnamed and l.graph.unnamed_rule == "fail":
         raise PipeError("some repository paths belong to no step, so a change of them would go unseen: pipe plan names them")
     store = Store(where)
+    steps = plans.with_times(steps, store, machine.cls)
     door = Door(post, store) if post else None
     store_runs = runs_.Runs(folder)
     inputs = plans.hash_inputs(steps, l.folders, min(8, machine.cores))
@@ -464,20 +465,20 @@ def cmd_why(a):
     if not given and all_.all():
         given = [f"{k}={v}" for k, v in all_.all()[0].plan()["inputs"].items() if os.path.isdir(v)]
     with Loaded(given) as l:
-        steps = l.graph.wanted(a.step)
+        steps = plans.with_times(l.graph.wanted(a.step), store, machine.cls)
         plans.hash_inputs(steps, l.folders, min(8, machine.cores))
         named = set(l.graph.entries.get(a.step, [a.step]))
-        digests = {}
+        made = {}
         for s in steps:
-            lacks = [d for d in s.deps if d not in digests]
+            lacks = [d for d in s.deps if d not in made]
             if s.problem or lacks:
                 if s.name in named:
                     print(f"{s.name}: " + (s.problem or f"its key is known once {', '.join(lacks)} is made: pipe run {s.name}"))
                 continue
-            material = keys.material(s, l.tree, l.folders, digests, image=keys.image_of(s, machine.name))
+            material = keys.material(s, l.tree, l.folders, keys.digests_for(s, made), image=keys.image_of(s, machine.name))
             old = store.result(s.name, keys.key_of(material))
             if old and old["verdict"] == "PASS":
-                digests[s.name] = old["digest"]
+                made[s.name] = old
             if s.name in named:
                 print(report.why(s, material, store))
     return 0
