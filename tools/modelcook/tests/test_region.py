@@ -165,6 +165,98 @@ class Shape(unittest.TestCase):
                 self.assertNotIn("\n", str(e.exception))
 
 
+# Flat strips on the +x side of the ball, as hair is made: (x of the root, x of the tip, y, z, drawn from both sides). SLAB holds x from 0.115 to 0.165.
+SLAB = {"center": [0.14, 1.7, 0.0], "radii": [0.025, 0.1, 0.1]}
+WITHIN = (0.12, 0.16, 1.70, 0.0, False)  # all of it inside
+ROOTED = (0.13, 0.31, 1.69, 0.0, False)  # its root inside, most of it not
+TIP = (0.05, 0.125, 1.71, 0.0, False)  # only its end inside
+AWAY = (0.20, 0.26, 1.70, 0.03, False)
+TWICE = (0.12, 0.16, 1.70, -0.03, True)
+
+
+def cards(spec, quads=6):
+    """(a glTF primitive of strips, the vertex numbers of each) - two vertices wide, quads long; drawn from both sides with vertices of each side's own."""
+    positions, uvs, indices, numbers = [], [], [], []
+    for x0, x1, y, z, twice in spec:
+        start = len(positions)
+        for side in range(2 if twice else 1):
+            first = len(positions)
+            for q in range(quads + 1):
+                x = round(x0 + (x1 - x0) * q / quads, 6)
+                positions += [(x, y, round(z - 0.003, 6)), (x, y, round(z + 0.003, 6))]
+                uvs += [(q / quads, 0.0), (q / quads, 1.0)]
+            for q in range(quads):
+                a = first + 2 * q
+                indices += [a, a + 1, a + 2, a + 2, a + 1, a + 3] if side == 0 else [a, a + 2, a + 1, a + 2, a + 3, a + 1]
+        numbers.append(set(range(start, len(positions))))
+    normals = [(0.0, 1.0, 0.0)] * len(positions)
+    return {"positions": positions, "normals": normals, "uvs": uvs, "tangents": G.compute_tangents(positions, normals, uvs, indices), "indices": indices,
+            "influences": [[(HEAD_JOINT, 255)]] * len(positions)}, numbers
+
+
+def numbers_of(patch):
+    return {struct.unpack_from("<I", x)[0] for x in patch.moved}
+
+
+class LooseStrips(unittest.TestCase):
+    def strips(self, *spec):
+        prim, numbers = cards(spec)
+        return render_model(HEAD_A, [prim]), numbers
+
+    def test_a_strip_goes_whole_when_half_of_it_or_its_root_is_inside_and_there_is_no_patch(self):
+        m, (within, rooted, tip, away, twice) = self.strips(WITHIN, ROOTED, TIP, AWAY, TWICE)
+        region = parsed(volumes=[SLAB])
+        p = RG.patch(m, region, hierarchy())
+        self.assertEqual((p.vertices, p.stream, p.deltas, p.triangles, p.folded), (0, b"", b"", [0], 0))
+        self.assertEqual(numbers_of(p), within | rooted | twice)  # not the one with only its end inside, nor the one away
+        self.assertEqual(p.strips, 3)
+        data = RG.encode(HEAD_A, region.shape_id(), m, p)
+        f, after, _, _ = joined(m, data)
+        self.assertEqual((f["patch_vertices"], f["lods"]), (0, [[]]))
+        where = [after[v] for v, _ in f["moved"]]
+        self.assertLess(radius(where[0]), 0.5 * RADIUS)  # inside the head, where no triangle of theirs is seen
+        self.assertLess(max(math.dist(where[0], w) for w in where), 3e-4)
+        self.assertEqual(RG.encode(HEAD_A, region.shape_id(), m, RG.patch(self.strips(WITHIN, ROOTED, TIP, AWAY, TWICE)[0], region, hierarchy())), data)
+        self.assertEqual((len(data), hashlib.sha256(data).hexdigest()), GOLDEN_STRIPS)
+
+    def test_strips_with_only_their_ends_inside_stay(self):
+        m, _ = self.strips(TIP, AWAY)
+        self.assertEqual(RG.patch(m, parsed(volumes=[SLAB]), hierarchy()), "only ends of loose strips reach into the region: they stay as they are")
+
+    def test_on_strips_over_a_cap_the_strips_go_and_the_cap_stays_without_a_word(self):
+        # a cap with more vertices inside than the strips have, under far more triangles of strips
+        cap = ball(bumps=False, lat=10, lon=14)
+        hair, numbers = cards([WITHIN, ROOTED] + [(0.2, 0.26, round(1.6 + 0.008 * n, 3), 0.0, False) for n in range(30)])
+        m = render_model(HEAD_A, [cap, hair])
+        far_side = {"center": [-0.12, 1.7, 0.0], "radii": [0.13, 0.2, 0.2]}
+        patched(self, [m])
+        files, report = RG.cook(None, None, parsed(volumes=[SLAB, far_side]))
+        f = RG.decode(files[next(iter(files))])
+        self.assertEqual(f["group"], RG.groups_of(m)[1].offset)
+        self.assertEqual((f["patch_vertices"], {v for v, _ in f["moved"]}), (0, numbers[0] | numbers[1]))
+        self.assertEqual(report["warnings"], [])
+
+    def test_strips_on_a_skin_stay_and_are_said(self):
+        lashes, _ = cards([WITHIN, ROOTED, TWICE])
+        patched(self, [render_model(HEAD_A, [ball(), lashes])])
+        files, report = RG.cook(None, None, parsed(volumes=[SIDES, SLAB]))
+        self.assertGreater(RG.decode(files[next(iter(files))])["patch_vertices"], 0)
+        self.assertEqual(len(report["warnings"]), 1, report["warnings"])
+        self.assertIn("in another part of its own", report["warnings"][0])
+
+    def test_skin_and_strips_of_one_part_each_go_their_way(self):
+        skin = ball()
+        hair, (rooted,) = cards([ROOTED])
+        first = len(skin["positions"])
+        both = {k: list(skin[k]) + list(hair[k]) for k in ("positions", "normals", "uvs", "tangents", "influences")}
+        both["indices"] = skin["indices"] + [first + i for i in hair["indices"]]
+        region = parsed(volumes=[SIDES])
+        alone = RG.patch(render_model(HEAD_A, [skin]), region, hierarchy())
+        p = RG.patch(render_model(HEAD_A, [both]), region, hierarchy())
+        self.assertEqual((p.vertices, p.triangles, p.strips), (alone.vertices, alone.triangles, 1))
+        self.assertEqual(numbers_of(p), numbers_of(alone) | {first + i for i in rooted})
+
+
 class Schema(unittest.TestCase):
     def test_the_schema_names_the_slots_the_cook_takes(self):
         s = json.loads((HERE.parents[2] / "schema" / "cook.schema.json").read_text())
@@ -495,6 +587,7 @@ class RealHeads(unittest.TestCase):
             self.assertGreater(x["vertices"], 100, x)
 
 
+GOLDEN_STRIPS = (744, "3b262494ebce84ba45591e69d6b7fb8811772f544c83b48aaa9a8c85ea3ee6ee")
 GOLDEN = (7110, "d27fd662ab255e503370f92b87baf36e7219263fbb7bc5c0f720314849c0da79")
 
 if __name__ == "__main__":

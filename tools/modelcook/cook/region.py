@@ -27,7 +27,9 @@ The file, <model guid>.<shape guid>.region, little-endian:
 
 The shape's GUID follows from the region's content (shape_text), so equal regions of two mods are one shape.
 
-The fill is made for a skin. Over loose strips (hair, beards) it turns over on itself, which the cook warns about.
+Loose strips (hair, a beard: open pieces with much edge for their size) are not filled, the fill turns over on itself on them. A strip goes
+as a whole when half of it or its root is inside the region, folded away to a point inside the head, and stays as it is otherwise. So a model
+of strips gets no patch: patch_vertices 0, and only moved vertices. No slot is named for this, the triangles say it.
 
 The same bytes on Python 3.10 to 3.14: no sum() on floats (3.12 changed it), sets are only read sorted, only the standard library."""
 import hashlib
@@ -55,6 +57,10 @@ ZERO_GUID = "00000000-0000-0000-0000-000000000000"
 WELD = 1e5  # vertices within 0.01 mm are one point of the surface
 RINGS = 3  # rings around the region that the fill holds fixed
 HALF = 128  # of the 255 the four weights of a vertex add to: "at least half"
+# A connected piece is a loose strip with 3 open edges or more to 10 triangles: the game's hair cards have 5 to 20, a hair cap or a braid under 2
+OPEN, PER = 3, 10
+SKULL = 0.10  # the middle of the skull, up the head bone: of a strip's two ends the one nearer it is on the scalp (93 % of the game's hair strips, all of its beards')
+ROOT = 0.005  # the vertices this much farther than a strip's nearest one are its root too
 _HEAD = struct.Struct("<4sHH16s16s16s")
 _COUNTS = struct.Struct("<III")
 _MOVED = struct.Struct("<I3eH")
@@ -426,6 +432,56 @@ def fill(at, nb, free):
     return out
 
 
+# ---- loose strips ----
+
+def _triangles(indices):
+    return [tuple(indices[i:i + 3]) for i in range(0, len(indices) - 2, 3)]
+
+
+def _welded(positions, used):
+    """{vertex: welded point}: the vertices at one place are one point of the surface."""
+    ids = {}
+    return {i: ids.setdefault(_weld(positions[i]), len(ids)) for i in used}
+
+def _strips(tris, wid):
+    """The connected pieces of the surface that are loose strips, each as its welded points. A triangle drawn from both sides counts once."""
+    nb = _neighbours(tris, wid)
+    pieces = _components(nb, nb)
+    piece = {p: n for n, points in enumerate(pieces) for p in points}
+    size, edges, open_edges = [0] * len(pieces), {}, [0] * len(pieces)
+    for a, b, c in sorted({tuple(sorted((wid[a], wid[b], wid[c]))) for a, b, c in tris}):
+        if a == b or b == c:
+            continue
+        size[piece[a]] += 1
+        for edge in ((a, b), (b, c), (a, c)):
+            edges[edge] = edges.get(edge, 0) + 1
+    for (a, _), n in edges.items():
+        if n == 1:
+            open_edges[piece[a]] += 1
+    return [points for n, points in enumerate(pieces) if size[n] and open_edges[n] * PER >= size[n] * OPEN]
+
+
+def _skull(picked, rows, smap, hierarchy):
+    """The point a strip's root is the nearest end to, when what is picked hangs on the head or neck. None elsewhere: no root is judged."""
+    joint = _main_joint(picked, rows, smap) if rows is not None and hierarchy is not None else None
+    head = BB.GROUPS["Head"]
+    if joint not in (*head, *BB.GROUPS["Neck"]) or head[0] >= len(hierarchy["skinToJointMatrices"]):
+        return None
+    at, d = _axis(hierarchy, head[0])
+    return (at[0] + d[0] * SKULL, at[1] + d[1] * SKULL, at[2] + d[2] * SKULL)
+
+
+def _rooted(strip, positions, picked, skull):
+    """Whether most of the root of a strip is inside the region."""
+    far = {}
+    for i in strip:
+        x, y, z = positions[i][0] - skull[0], positions[i][1] - skull[1], positions[i][2] - skull[2]
+        far[i] = math.sqrt(x * x + y * y + z * z)
+    near = min(far.values())
+    root = [i for i in strip if far[i] <= near + ROOT]
+    return 2 * len([i for i in root if i in picked]) > len(root)
+
+
 # ---- the inner point ----
 
 def _axis(hierarchy, joint):
@@ -448,16 +504,21 @@ def _axis(hierarchy, joint):
     return at, (0.0, 1.0, 0.0)
 
 
+def _main_joint(vertices, rows, smap):
+    """The joint these vertices are weighted to the most (the lowest number among equals)."""
+    weight = {}
+    for i in vertices:
+        for j, w in _skeleton_weights(rows, smap, i):
+            weight[j] = weight.get(j, 0) + w
+    return max(sorted(weight), key=lambda j: weight[j]) if weight else None
+
+
 def inner_point(picked, positions, rows, smap, hierarchy, fallback):
     """The mean of the picked vertices moved onto the line of the bone they are mostly weighted to: well inside the model. A model without a skin
     takes `fallback`, the middle of its vertices."""
     if rows is None or hierarchy is None:
         return fallback
-    weight = {}
-    for i in picked:
-        for j, w in _skeleton_weights(rows, smap, i):
-            weight[j] = weight.get(j, 0) + w
-    joint = max(sorted(weight), key=lambda j: weight[j]) if weight else None
+    joint = _main_joint(picked, rows, smap)
     if joint is None or joint >= len(hierarchy["skinToJointMatrices"]):
         return fallback
     at, d = _axis(hierarchy, joint)
@@ -507,36 +568,61 @@ def patch(m, region, hierarchy=None):
     """The patch of one model: a Patch, or a string saying why this model is left as it is."""
     groups = groups_of(m)
     smap = m.desc.get("skinningMap") or []
-    found, other = [], 0
+    found = []
     readable = [g for g in groups if g.mesh["vertexFormat"] == "PNTCT" and g.mesh["positionQuantization"] == "x21y21z21_unorm" and g.mesh["vertexStride"] == 24]
     if not readable:
         return "its vertices are in a format no patch can be made for"
+    triangles = in_strips = 0
     for g in readable:
         mesh = g.mesh
         data = M.decode_group(m, dict(mesh, vertexCount=g.count))
         used = sorted({i for idx in g.lods.values() for i in idx})
+        wid = _welded(data["positions"], used)
+        tris = _triangles(g.lods.get(0, []))
+        strips = _strips(tris, wid)
+        loose = {p for points in strips for p in points}
+        triangles += len(tris)
+        in_strips += len([t for t in tris if wid[t[0]] in loose])
         rows = _skin_rows(m, g)
         picked = pick(region, data["positions"], used, rows, smap)
         if picked:
-            found.append((g, data, rows, picked))
+            found.append((g, data, rows, picked, used, wid, strips, loose))
     if not found:
         return "nothing of it is inside the region"
     plain = [f for f in found if not f[0].cloth]
     if not plain:
         return "its vertices inside the region move with cloth"
-    g, data, rows, picked = max(plain, key=lambda f: (len(f[3]), -f[0].offset))
-    other = sum(len(f[3]) for f in found if f[0] is not g)
+    # One part of the model is changed. Of a model made of strips (hair on a cap) it is the one whose strips reach into the region the most: what lies
+    # under them stays. Of any other the one with the most vertices inside.
+    hairy = 2 * in_strips > triangles
+    loose_picked = {f[0].offset: len([i for i in f[3] if f[5][i] in f[7]]) for f in plain}
+    stranded = [f for f in plain if loose_picked[f[0].offset]] if hairy else []
+    chosen = max(stranded or plain, key=lambda f: (loose_picked[f[0].offset] if stranded else len(f[3]), -f[0].offset))
+    g, data, rows, picked, used, wid, strips, loose = chosen
+    other = sum(len([i for i in f[3] if not hairy or f[5][i] in f[7]]) for f in found if f is not chosen)
 
     positions = data["positions"]
-    lod_tris = {li: [tuple(idx[i:i + 3]) for i in range(0, len(idx) - 2, 3)] for li, idx in g.lods.items()}
-    used = sorted({i for idx in g.lods.values() for i in idx})
-    ids, wid = {}, {}
-    for i in used:
-        wid[i] = ids.setdefault(_weld(positions[i]), len(ids))
+    lod_tris = {li: _triangles(idx) for li, idx in g.lods.items()}
     at = {}
     for i in used:
         at.setdefault(wid[i], positions[i])
-    hit = {wid[i] for i in picked}
+    # loose strips are taken whole or left; the rest of what is picked is skin, which gets the patch
+    surface = [i for i in picked if wid[i] not in loose]
+    members_of = {}
+    for i in used:
+        if wid[i] in loose:
+            members_of.setdefault(wid[i], []).append(i)
+    inside, gone, taken = set(picked), [], 0
+    skull = _skull(picked, rows, smap, hierarchy)
+    for points in strips:
+        strip = [i for p in points for i in members_of[p]]
+        n = len([i for i in strip if i in inside])
+        if n and (2 * n >= len(strip) or skull is not None and _rooted(strip, positions, inside, skull)):
+            gone += strip
+            taken += 1
+    if not surface and not gone:
+        return "only ends of loose strips reach into the region: they stay as they are"
+    hit = {wid[i] for i in surface}
     # the surface the fill runs on: LOD 0, plus what a coarser LOD alone draws of the region
     solve = list(lod_tris.get(0, []))
     seen = {i for tri in solve for i in tri}
@@ -575,7 +661,7 @@ def patch(m, region, hierarchy=None):
         for p in comp:
             union[root(p)] = root(comp[0])
     members = {}
-    for i in sorted(picked):
+    for i in sorted(surface):
         members.setdefault(root(wid[i]), []).append(i)
     middle = _mean([positions[i] for i in used])
     sc, off = _scale(m), _offset(m)
@@ -600,7 +686,7 @@ def patch(m, region, hierarchy=None):
             fresh[i] = _unit((side * a[0], side * a[1], side * a[2]), normals[i][:3])
     all_positions = [new_at.get(i, positions[i]) for i in range(g.count)]
     all_normals = [fresh.get(i, normals[i][:3]) for i in range(g.count)]
-    tangents = G.compute_tangents(all_positions, all_normals, data["uvs"], [i for tri in lod_tris.get(0, []) for i in tri])
+    tangents = G.compute_tangents(all_positions, all_normals, data["uvs"], [i for tri in lod_tris.get(0, []) for i in tri]) if fresh else None
 
     # the patch's vertices as a group holds them
     n = g.count
@@ -614,8 +700,8 @@ def patch(m, region, hierarchy=None):
         st = m.desc["skinningData"]["start"] + 8 * g.mesh["skinVertexOffset"]
         skin_at = m.data[st:st + 8 * n]
     for v in verts:
-        inside = inner[root(wid[v])]
-        vp += struct.pack("<II", *M.pack_pos21(inside, sc, off))
+        folded_at = inner[root(wid[v])]
+        vp += struct.pack("<II", *M.pack_pos21(folded_at, sc, off))
         if v in fresh:
             tx, ty, tz, _ = tangents[v]
             w = 1 if data["tangents"][v][3] >= 0 else -1
@@ -628,18 +714,22 @@ def patch(m, region, hierarchy=None):
         vuv += raw[20 * n + 4 * v:20 * n + 4 * v + 4]
         skin += skin_at[8 * v:8 * v + 8] if skin_at is not None else bytes(8)
         q = new_at[v]
-        deltas += struct.pack("<3e", q[0] - inside[0], q[1] - inside[1], q[2] - inside[2])
+        deltas += struct.pack("<3e", q[0] - folded_at[0], q[1] - folded_at[1], q[2] - folded_at[2])
+    # the strips that go are folded away to one point inside the head
+    targets = {v: inner[root(wid[v])] for v in surface}
+    if gone:
+        away = inner_point(sorted(i for i in gone if i in inside), positions, rows, smap, hierarchy, middle)
+        targets.update({v: away for v in gone})
     moved = []
-    for v in sorted(picked):
-        inside = inner[root(wid[v])]
-        q = positions[v]
-        moved.append(_MOVED.pack(v, inside[0] - q[0], inside[1] - q[1], inside[2] - q[2], 0))
+    for v in sorted(targets):
+        to, q = targets[v], positions[v]
+        moved.append(_MOVED.pack(v, to[0] - q[0], to[1] - q[1], to[2] - q[2], 0))
     lods = []
     for li in range(len(m.desc["lods"])):
         idx = [local[i] for tri in patch_tris.get(li, []) for i in tri]
         lods.append(struct.pack(f"<I{len(idx)}H", len(idx), *idx))
     return Patch(group=g.offset, vertices=len(verts), stream=bytes(vp + vn + vt + vc + vuv), skin=bytes(skin), deltas=bytes(deltas),
-                 moved=moved, lods=lods, picked=len(picked), other=other, folded=_folded(patch_tris.get(0, []), new_at, fresh, normals, side),
+                 moved=moved, lods=lods, picked=len(picked), strips=taken, other=other, folded=_folded(patch_tris.get(0, []), new_at, fresh, normals, side),
                  triangles=[len(patch_tris.get(li, [])) for li in range(len(m.desc["lods"]))])
 
 
@@ -748,7 +838,7 @@ def cook(k, t, region, shared=None, say=None):
             continue
         data = encode(m.guid, shape, m, p)
         files[f"{m.guid}.{text}.region"] = data
-        made.append({"model": m.guid, "items": names, "vertices": p.picked, "patchVertices": p.vertices, "moved": len(p.moved),
+        made.append({"model": m.guid, "items": names, "vertices": p.picked, "strips": p.strips, "patchVertices": p.vertices, "moved": len(p.moved),
                      "triangles": p.triangles, "folded": p.folded, "bytes": len(data)})
         if p.other:
             warnings.append(f"{where}: {names[0] if names else m.guid} has {p.other} vertex(es) of the region in another part of its own (another "
@@ -760,7 +850,7 @@ def cook(k, t, region, shared=None, say=None):
     over = [x for x in made if x["folded"]]
     if over:
         warnings.append(f"{where}: on {len(over)} of {len(made)} {region.slot} models the patch turns over on itself ({sum(x['folded'] for x in over)} triangles): "
-                        "look at it in the game. The patch does not follow loose strips well, as hair and beards are made of")
+                        "look at it in the game")
     report = {"op": "region", "name": region.name, "of": region.slot, "guid": text, "text": region.shape_text(), "models": made, "left": left,
               "warnings": warnings, "ok": True, "checks": {}}
     return files, report
