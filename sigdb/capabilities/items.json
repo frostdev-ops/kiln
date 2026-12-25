@@ -5589,7 +5589,7 @@
         {
           "symbol": "fishing/WaitForLootFishAddItemCall",
           "mode": "steer",
-          "at": "native/services/items/fishing.cpp:260"
+          "at": "native/services/items/fishing.cpp:262"
         }
       ],
       "writes": [
@@ -5603,7 +5603,7 @@
           "constants": [
             "fishing/additem.count_sp"
           ],
-          "at": "native/services/items/fishing.cpp:212-252"
+          "at": "native/services/items/fishing.cpp:214-254"
         }
       ],
       "api": [
@@ -5614,7 +5614,7 @@
       ],
       "evidence": [
         "sigdb/symbols/server.d/fishing.json:1-60",
-        "native/services/items/fishing.cpp:251-275",
+        "native/services/items/fishing.cpp:253-277",
         "docs/re/fishing.md:50-85"
       ],
       "confidence": "checked",
@@ -5647,7 +5647,7 @@
           "constants": [
             "fishing/additem.count_sp"
           ],
-          "at": "native/services/items/fishing.cpp:212-252"
+          "at": "native/services/items/fishing.cpp:214-254"
         }
       ],
       "api": [
@@ -5656,7 +5656,7 @@
       ],
       "evidence": [
         "native/core/abi/services/kiln_fishing.h:1-126",
-        "native/services/items/fishing.cpp:365-430"
+        "native/services/items/fishing.cpp:367-432"
       ],
       "confidence": "checked",
       "note": "Published by kiln-items.dll next to kiln.items. Server-authoritative fishing catch count factors, layered catch rules and cancelable FishCaughtEvent."
