@@ -9646,6 +9646,13 @@
           "area": "content",
           "kind": "fix",
           "gamePending": true
+        },
+        {
+          "title": "Less memory on Windows 11",
+          "text": "Kiln no longer keeps a second copy of mods' models, pictures and sounds in memory.",
+          "area": "core",
+          "kind": "improved",
+          "gamePending": true
         }
       ]
     },
