@@ -183,6 +183,7 @@ def material(step, tree, folders, dep_digests, *, image, env=os.environ):
     if missing:
         raise ValueError(f"{step.name}: no output digest of {missing}")
     script = step.script
+    split = {"times": dict(step.times)} if step.shard not in ("", "sum") else {}  # they decide which units a shard runs
     return canonical({
         "schema": KEY_SCHEMA, "step": step.name, "run": list(step.run), "script": [script, *tree.files[script]],
         "out": list(step.out), "src": [[p, *tree.files[p]] for p in step.src],
@@ -190,7 +191,7 @@ def material(step, tree, folders, dep_digests, *, image, env=os.environ):
         "deps": {d: dep_digests[d] for d in step.deps}, "image": image, "env": {n: env.get(n) for n in step.env},
         "sha256": step.sha256 or None,
         "stamp": {"version": tree.version(), "commit": tree.commit, "date": tree.commit_time(),
-                  "tree": tree.tree if tree.dirty else None} if step.stamp else None,
+                  "tree": tree.tree if tree.dirty else None} if step.stamp else None, **split,
     })
 
 
@@ -220,4 +221,6 @@ def differences(old, new):
     rows("output of", old["deps"], new["deps"], lambda a, b: f"{a[:12]} -> {b[:12]}")
     rows("environment", old["env"], new["env"], lambda a, b: f"{a!r} -> {b!r}")
     rows("stamp", old["stamp"] or {}, new["stamp"] or {}, lambda a, b: f"{a} -> {b}")
+    if old.get("times") != new.get("times"):
+        out.append("the times it was split by: changed")
     return out

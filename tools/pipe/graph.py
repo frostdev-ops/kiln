@@ -13,6 +13,7 @@ import shlex
 import tomllib
 
 from formats import KINDS, REUSED, STEP_NAME, STEPS_SCHEMA, PipeError
+from shards import SPLITS
 
 STEPS_FILE = "pipeline/steps.toml"
 CHECKS = re.compile(r"pipeline/checks/[^/]+\.toml")
@@ -21,7 +22,7 @@ NOT_ENTRIES = ("pipeline/checks/not-a-check.toml",)  # the list of test-like fil
 TEXT, TEXTS, NUMBER, YES = "a text", "a list of texts", "a number above 0", "true or false"
 FIELDS = {
     "run": TEXT, "why": TEXT, "kind": TEXT, "src": TEXTS, "deps": TEXTS, "out": TEXTS, "discover": TEXTS, "name": TEXT,
-    "reads": TEXTS, "split": TEXT, "needs": TEXTS, "env": TEXTS, "stamp": YES, "net": YES, "sha256": TEXT, "verify": TEXT,
+    "reads": TEXTS, "split": TEXT, "shards": NUMBER, "needs": TEXTS, "env": TEXTS, "stamp": YES, "net": YES, "sha256": TEXT, "verify": TEXT,
     "cache": TEXTS, "cores": NUMBER, "ram_gb": NUMBER, "limit_s": NUMBER, "est_s": NUMBER, "tier": TEXT, "class": TEXT,
     "owner": TEXT, "protects": TEXT,
 }
@@ -62,7 +63,8 @@ class Step:
     cls: str = ""
     owner: str = ""
     protects: str = ""
-    split: str = "none"
+    shard: str = ""       # with split: "2of4", or "sum" for the step that adds the shards up and starts nothing
+    times: tuple = ()     # ((unit, seconds), …) as last known, for a shard: plan.with_times
     problem: str = ""     # it can't run: BROKEN with this text
 
     @property
@@ -292,6 +294,15 @@ def _rules(d, bad):
         for k in ("name", "reads", "split"):
             if k in e and "discover" not in e:
                 bad.append(f"{at}: {k} goes with discover")
+        if e.get("split") in SPLITS:
+            if type(e.get("shards")) is not int or e["shards"] < 2:
+                bad.append(f"{at}: split = \"{e['split']}\" needs shards, a whole number above 1")
+            if "{shard}" not in str(e.get("run")):
+                bad.append(f"{at}: split = \"{e['split']}\" needs {{shard}} in run, or every shard runs everything")
+            if kind != "check" or "out" in e:
+                bad.append(f"{at}: split = \"{e['split']}\" is for checks without outputs: only tests can be added up")
+        elif "shards" in e:
+            bad.append(f"{at}: shards goes with split = {' or '.join(SPLITS)}")
         if "cores" in e and type(e["cores"]) is not int:
             bad.append(f"{at}: cores is a whole number")
         for k in ("run", "verify"):
@@ -432,9 +443,10 @@ def expand(d, tree, inputs, read=None):
             step = _step(name, path, e, folder, hit, files, repo, read, bad, "" if hit else problem)
             if step.name in steps:
                 bad.append(f"{at}: two files give the step {step.name}; set name = \"path\"")
-            steps[step.name] = step
-            entries[name].append(step.name)
             named.update(step.src)
+            for one in _shards(step, e):
+                steps[one.name] = one
+                entries[name].append(one.name)
 
     for n, s in steps.items():
         deps = {}  # step -> the patterns of its outputs; an empty list stands for all of them
@@ -474,7 +486,8 @@ def _step(name, path, e, folder, hit, files, repo, read, bad, problem):
         part = re.sub(r"[^A-Za-z0-9_.@+/-]", "_", stem if e.get("name", "stem") == "stem" else hit)
         part = "/".join(x if re.match(r"[A-Za-z0-9_]", x) else "_" + x for x in part.split("/"))
         step_name = f"{name}/{part}"
-        words = {"name": part, "path": hit, "dir": hit.rpartition("/")[0] or ".", "shard": "all"}
+        words = {"name": part, "path": hit, "dir": hit.rpartition("/")[0] or ".",
+                 "shard": "{shard}" if e.get("split") in SPLITS else "all"}  # _shards puts the number in
 
     def fill(text, safe=lambda x: x):
         def one(m):
@@ -509,8 +522,16 @@ def _step(name, path, e, folder, hit, files, repo, read, bad, problem):
         cache=tuple(e.get("cache", ())), stamp=e.get("stamp", False), net=e.get("net", False), sha256=e.get("sha256", ""),
         verify=verify, cores=e.get("cores", 1), ram_gb=e.get("ram_gb", 2),
         limit_s=e.get("limit_s", 3600 if kind in REUSED else 600), est_s=e.get("est_s", 10), tier=e.get("tier", ""),
-        cls=e.get("class", ""), owner=e.get("owner", ""), protects=e.get("protects", ""), split=e.get("split", "none"),
-        problem=problem or lacks)
+        cls=e.get("class", ""), owner=e.get("owner", ""), protects=e.get("protects", ""), problem=problem or lacks)
+
+
+def _shards(step, e):
+    """The step itself, or with split its shards and then the step that adds them up under the step's own name."""
+    if e.get("split") not in SPLITS or step.problem:
+        return [step]
+    shards = [dataclasses.replace(step, name=f"{step.name}@{i}of{e['shards']}", shard=f"{i}of{e['shards']}",
+                                  run=tuple(w.replace("{shard}", f"{i}of{e['shards']}") for w in step.run)) for i in range(1, e["shards"] + 1)]
+    return [*shards, dataclasses.replace(step, shard="sum", deps=tuple(s.name for s in shards), needs=(), est_s=0, cls="")]
 
 
 def _beside(path, text, bad):

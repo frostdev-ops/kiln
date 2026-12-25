@@ -40,7 +40,7 @@ Both tables take the same fields. An unknown field, table or option ends the com
 | `discover` | patterns; one step `ENTRY/NAME` per file found. The file counts as read | |
 | `name` | `stem` (file name without its ending) or `path` (all of it, `/` allowed) | `stem` |
 | `reads` | more patterns, or the name of a file beside the hit that holds `schema = 1` and `reads = […]`, and `deps = […]` if the hit needs more than the entry names | |
-| `split` | `project` `class` `file` `spec` `none`. Kept and shown; `{shard}` is `all` until splitting is built | `none` |
+| `split`, `shards` | `class` `file` or `spec` with `shards = 4`: four steps `ENTRY/NAME@1of4`… that run side by side, see "Shards". `project` and `none`: one step, `{shard}` is `all` | `none` |
 | `needs` | what the machine must offer: a program on PATH or a tag given with `--has`. `pc` only for `effect` | `[]` |
 | `env` | names of environment values it may see; they are in the key | `[]` |
 | `stamp` | `true`: it sees version, commit and date. Only steps that `[settings] stamped` names | `false` |
@@ -81,6 +81,15 @@ When a step ends, everything it started is ended too: also what called `setsid` 
 where systemd gives one (`PIPE_SCOPES=none` switches that off; `PIPE_SCOPE_NAME` is the beginning of the scopes' names), else below a watcher
 that orphans fall back to.
 
+### Shards
+
+`split = "class"` with `shards = 4` makes of each project the steps `ENTRY/NAME@1of4` to `@4of4`, and `ENTRY/NAME`, which starts nothing:
+the engine adds the shards up there. Every shard's script finds out all units (classes, files, specs) of the project and runs its
+own: `tools/pipe/shards.py {shard} "$PIPE_DEP/.times.json" <units` prints them (Python: `shards.pick`; both need `formats.py` beside it).
+`.times.json` holds the last known seconds of each unit, from the last green `ENTRY/NAME`; the times are in the shard's key.
+A shard reports `"tests":{"run":9,"skipped":0,"units":{"A":[3,1.2]},"whole":{"A":3,"B":6}}`: what it ran (cases, seconds) and all cases there are.
+`ENTRY/NAME` is `BROKEN` when a unit ran in no shard or in two, ran fewer cases than there are, or when two shards see another whole.
+
 ### The key
 
 SHA-256 of this canonical JSON (sorted keys, no spaces, UTF-8), which is itself kept in the store under that hash:
@@ -90,7 +99,7 @@ SHA-256 of this canonical JSON (sorted keys, no spaces, UTF-8), which is itself 
  "image":"<digest>","env":{"NAME":"value or null"},"sha256":null,"stamp":null}
 ```
 A dependency counts with the digest of its **output**, or of the part the step takes. `cores`, `ram_gb`, `limit_s`, `cache`, `why` and the like are not in it.
-A step that runs outside the image has `image = "unsealed"`; a build or pack step also names its machine there, so its
+A shard's key also holds `"times"`. A step that runs outside the image has `image = "unsealed"`; a build or pack step also names its machine there, so its
 result is never taken on another one. A dirty tree counts with its new files; `.gitignore` holds.
 
 ### A result: `rec/<step>/<key>.json` in the store

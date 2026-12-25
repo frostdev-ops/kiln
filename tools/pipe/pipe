@@ -114,7 +114,7 @@ def cmd_plan(a):
     machine = runs_.Machine(a.cores, a.ram_gb, a.has)
     store = Store(places()[0], create=False)
     with Loaded(a.input) as l:
-        steps = plans.choose(l.graph, a.target, a.only)
+        steps = plans.with_times(plans.choose(l.graph, a.target, a.only), store, machine.cls)
         plans.hash_inputs(steps, l.folders, min(8, machine.cores))
         p = plans.make(l.graph, a.target, steps, l.tree, l.folders, store, machine, a.fresh)
         print(report.plan(p, machine, l.tree))
@@ -126,10 +126,11 @@ def cmd_run(a):
     machine = runs_.Machine(a.cores, a.ram_gb, a.has)
     where, folder = places()
     with Loaded(a.input) as l:
-        steps = plans.choose(l.graph, a.target, a.only)
+        chosen = plans.choose(l.graph, a.target, a.only)
         if l.graph.unnamed and l.graph.unnamed_rule == "fail":
             raise PipeError("some repository paths belong to no step, so a change of them would go unseen: pipe plan names them")
         store = Store(where)
+        steps = plans.with_times(chosen, store, machine.cls)
         store_runs = runs_.Runs(folder)
         inputs = plans.hash_inputs(steps, l.folders, min(8, machine.cores))
         looks = plans.make(l.graph, a.target, steps, l.tree, l.folders, store, machine, a.fresh)
@@ -220,7 +221,7 @@ def cmd_why(a):
     if not given and all_.all():
         given = [f"{k}={v}" for k, v in all_.all()[0].plan()["inputs"].items() if os.path.isdir(v)]
     with Loaded(given) as l:
-        steps = l.graph.wanted(a.step)
+        steps = plans.with_times(l.graph.wanted(a.step), store, machine.cls)
         plans.hash_inputs(steps, l.folders, min(8, machine.cores))
         named = set(l.graph.entries.get(a.step, [a.step]))
         made = {}

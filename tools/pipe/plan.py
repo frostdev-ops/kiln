@@ -7,6 +7,7 @@ import statistics
 
 import graph as graphs
 import keys
+import shards
 from execute import OVERSELL
 from formats import EXIT, PipeError, outputs_digest
 
@@ -53,6 +54,21 @@ def choose(graph, target, only=()):
                 raise PipeError(f"--only {o}: {s.name} is not part of {target}")
             names[s.name] = s
     return [s for s in steps if s.name in names]
+
+
+def with_times(steps, store, cls):
+    """The steps, each shard with the last known seconds of its project's units: on this class of machine, else on any."""
+    known, out = {}, []
+    for s in steps:
+        whole = s.name.rpartition("@")[0]
+        if s.shard in ("", "sum"):
+            out.append(s)
+            continue
+        if whole not in known:
+            last = store.last(whole, verdict="PASS", cls=cls) or store.last(whole, verdict="PASS")
+            known[whole] = tuple(sorted(shards.units_of(last[0]).items())) if last else ()
+        out.append(dataclasses.replace(s, times=known[whole]))
+    return out
 
 
 def hash_inputs(steps, folders, threads):

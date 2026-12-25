@@ -22,6 +22,7 @@ import traceback
 import formats
 import graph as graphs
 import keys
+import shards
 import store as stores
 from formats import PipeError, infra
 
@@ -408,6 +409,9 @@ class Engine:
             if s.problem:
                 self._finish(t, "BROKEN", s.problem)
                 return True
+            if s.shard == "sum":
+                self._add_up(t)
+                return True
             if s.reused and not self.fresh and self._take(t):
                 return True
             lacks = [n for n in s.needs if not self.machine.offers(n)]
@@ -448,6 +452,12 @@ class Engine:
         self.run.journal.write("start", step=s.name, key=t.key, **{"try": len(t.tries) + 1}, cores=cores, ram_gb=round(ram, 3), view=view)
         threading.Thread(target=self._work, args=(t, view, cores, ram), daemon=True, name=s.name).start()
         return True
+
+    def _add_up(self, t):
+        faults, tests = shards.add_up([self.tasks[d].result for d in t.step.deps])
+        verdict, message = ("BROKEN", faults[0]) if faults else ("PASS", "")
+        tried = {**self._no_try(t, "declared", 0.0, message, verdict), "report": {"tests": tests, "findings": [{"message": f} for f in faults[:50]]}}
+        self._finish(t, verdict, message, tried)
 
     def _waits_for_others(self):
         return any(t.state == "waiting" and t.key and t.step.reused and not self.halt for t in self.tasks.values())
@@ -558,6 +568,10 @@ class Engine:
             for p in s.src:
                 if self.tree.files[p][0] != "160000":
                     link(f"{self.run.path}/src/{p}", f"{src}/{p}")
+        if s.shard:
+            os.makedirs(f"{to}/dep", exist_ok=True)
+            with open(f"{to}/dep/{shards.TIMES}", "w", encoding="utf-8") as f:
+                json.dump(dict(s.times), f)
         for name, paths in s.inputs:
             folder = self.folders[name]
             changed = folder.changed(paths)
