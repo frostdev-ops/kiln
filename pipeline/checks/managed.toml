@@ -46,6 +46,7 @@ why     = "every managed project, its mods and its tests"
 
 [check.managed-tests]
 discover = ["managed/tests/*/*.csproj", "managed/Kiln.Analyzers/tests/*/*.csproj", "managed/services/Kiln.DevTools/tests/*.csproj",
+            "mods/samples/Paperwing/tests/Paperwing.Tests.csproj", "mods/tests/registry-proof-test/host-tests/RegistryProofTest.Tests.csproj",
             "!managed/tests/Kiln.TestKit.Tests/*", "!managed/tests/Kiln.Saves.Tests/*", "!managed/tests/Kiln.Sdk.Tests/*", "!managed/tests/Kiln.Rules.Tests/*"]
 run      = "pipeline/run/dotnet-test.sh {name} {shard}"
 src      = ["VERSION", "managed/tests/*/*.timing", "managed/tests/skips.txt", "pipeline/run/dotnet_test.py", "pipeline/run/dotnet-env.sh"]

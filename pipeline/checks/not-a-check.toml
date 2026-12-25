@@ -55,8 +55,6 @@ schema = 1
 
 # .NET projects beside a mod, outside the one managed build.
 "mods/samples/SampleTests/SampleTests.csproj" = "a sample for mod authors: its tests run inside the game"
-"mods/samples/Paperwing/tests/Paperwing.Tests.csproj" = "tests a sample that the managed build does not build yet"
-"mods/tests/registry-proof-test/host-tests/RegistryProofTest.Tests.csproj" = "tests a lab mod that the managed build does not build yet"
 "native/plugins/shroudlink/tests/nearby/Nearby.Tests.csproj" = "tests a bridge that the managed build does not build yet"
 
 # Red today, on the commit this list was written for. Each is a fault to repair: then take the line out here and let its entry find it.

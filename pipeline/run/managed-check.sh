@@ -39,6 +39,8 @@ if (($#)); then
 else
   projects=("${libraries[@]}" managed/Kiln.Host/Kiln.Host.csproj
     managed/tests/*/*.csproj managed/Kiln.Analyzers/tests/*/*.csproj managed/services/Kiln.DevTools/tests/*.csproj
+    mods/samples/Paperwing/tests/Paperwing.Tests.csproj
+    mods/tests/registry-proof-test/host-tests/RegistryProofTest.Tests.csproj
     managed/Kiln.Analyzers/tools/ApiScan/ApiScan.csproj tools/release/apicompat-report/ApiCompatReport.csproj)
   # A test project in any other folder would never run, and nothing would say so.
   other=$(grep -rl --include='*.csproj' 'Include="xunit\.v3"' managed | grep -vxF "$(printf '%s\n' "${projects[@]}")") || true

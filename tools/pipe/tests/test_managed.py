@@ -119,7 +119,8 @@ class Managed(MadeUp):
                   "managed/Kiln.Testing/Kiln.Testing.csproj", "managed/Kiln.Testing/PublicAPI.Shipped.txt",
                   "managed/tests/X.Tests/X.Tests.csproj", "managed/tests/X.Tests/A.cs", "managed/Kiln.Analyzers/tests/Y.Tests/Y.Tests.csproj",
                   "managed/services/Kiln.DevTools/tests/Kiln.DevTools.Tests.csproj", "managed/Kiln.Analyzers/tools/ApiScan/ApiScan.csproj",
-                  "tools/release/apicompat-report/ApiCompatReport.csproj"):
+                  "tools/release/apicompat-report/ApiCompatReport.csproj", "mods/samples/Paperwing/tests/Paperwing.Tests.csproj",
+                  "mods/tests/registry-proof-test/host-tests/RegistryProofTest.Tests.csproj"):
             self.write(p, "x\n")
         self.commit()
 
@@ -134,7 +135,7 @@ class TheBuild(Managed):
             run = "pipeline/run/managed-check.sh"
             why = "all"
             kind = "build"
-            src = ["managed/**", "tools/release/**", "pipeline/run/dotnet-env.sh", "pipeline/run/dotnet_errors.py", "pipeline/run/unpack.py"]
+            src = ["managed/**", "mods/**", "tools/release/**", "pipeline/run/dotnet-env.sh", "pipeline/run/dotnet_errors.py", "pipeline/run/unpack.py"]
             deps = ["fetch-check-nuget"]
             out = ["bin/**", "api/*"]
             ''') for n in names) + textwrap.dedent('''
@@ -160,7 +161,8 @@ class TheBuild(Managed):
         self.steps_of("managed-check")
         self.pipe("run", "all", want=0)
         got = self.outputs("managed-check")
-        self.assertEqual({"Lib", "Kiln.Testing", "Kiln.Host", "X.Tests", "Y.Tests", "Kiln.DevTools.Tests", "ApiScan", "ApiCompatReport"},
+        self.assertEqual({"Lib", "Kiln.Testing", "Kiln.Host", "X.Tests", "Y.Tests", "Kiln.DevTools.Tests", "Paperwing.Tests",
+                          "RegistryProofTest.Tests", "ApiScan", "ApiCompatReport"},
                          {p.split("/")[1] for p in got if p.startswith("bin/")})
         self.assertEqual({"api/Lib.dll": "Libdll", "api/Lib.xml": "Libxml", "api/Lib.sources": "nowarn \nmanaged/x.cs\n", "api/Kiln.Host.dll": "Kiln.Hostdll"},
                          {p: t for p, t in got.items() if p.startswith("api/")}, "what the checks of the API read")
@@ -220,14 +222,16 @@ class TheBuild(Managed):
         self.assertIn("managed-check  managed/tests/X.Tests/A.cs:12  CS0103: The name 'x' does not exist", self.pipe("status").stdout)
 
     def test_every_project_that_is_built_has_a_step(self):
-        """The folders of test projects stand in the build's script and in the checks: the same ones."""
+        """The folders of test projects stand in the build's script and in the checks: the same ones. The build has two tools besides."""
         with open(f"{KILN}/pipeline/run/managed-check.sh", encoding="utf-8") as f:
             built = re.search(r"managed/Kiln\.Host/Kiln\.Host\.csproj\n\s*(managed/[^)]*)\)", f.read())[1].split()
         with open(f"{KILN}/pipeline/checks/managed.toml", "rb") as f:
             checks = tomllib.load(f)["check"]
         folder = lambda p: p.removeprefix("!").rpartition("/")[0]  # noqa: E731
         found, long = checks["managed-tests"]["discover"], checks["managed-long"]["discover"]
-        self.assertEqual(sorted(built), sorted(p for p in found if p[0] != "!"))
+        tools = {"managed/Kiln.Analyzers/tools/ApiScan/ApiScan.csproj", "tools/release/apicompat-report/ApiCompatReport.csproj"}
+        self.assertLessEqual(tools, set(built))
+        self.assertEqual(sorted(set(built) - tools), sorted(p for p in found if p[0] != "!"))
         self.assertEqual(sorted(map(folder, long)), sorted(folder(p) for p in found if p[0] == "!"), "left out here, run there")
 
     def test_the_build_sees_a_new_file_in_the_root(self):
