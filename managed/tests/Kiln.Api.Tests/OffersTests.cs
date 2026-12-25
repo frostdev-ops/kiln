@@ -27,6 +27,9 @@ internal sealed class FakeOfferWorld : IOfferWorld
             ? (BitConverter.ToUInt32(b, 8), BitConverter.ToUInt32(b, 16), BitConverter.ToUInt32(b, 40))
             : null;
 
+    public byte? ReadRange(uint e) =>
+        Entities.TryGetValue(e, out var c) && c.TryGetValue(Offers.CheckPlayerInRange, out var b) ? b[0] : null;
+
     public int Change(ulong owner, uint e, uint h, byte[]? data, bool add)
     {
         if (Queue.Count >= Room) return 5;  // KILN_ERR_BUFFER_TOO_SMALL
@@ -155,7 +158,9 @@ public sealed class OffersTests : KilnTest
 
         var e = new GameplayNative.Event { Kind = GameplayNative.Interact, Actor = guest, Target = Prop };
         Assert.Equal(GameplayNative.Keep, Gameplay.Dispatch(&e));
-        _w.Positions[Prop] = new WorldPosition(3, 0, 3);
+        _w.Positions[Prop] = new WorldPosition(3, 0, 3);  // 6 m: past the range, and the game still holds the prompt lit
+        Assert.Equal(GameplayNative.Keep, Gameplay.Dispatch(&e));
+        _w.Positions[Prop] = new WorldPosition(3, 0, -3);  // 12 m: it is dark from there
         Assert.Equal(GameplayNative.Cancel, Gameplay.Dispatch(&e));
         _w.Positions.Remove(guest);
         Assert.Equal(GameplayNative.Cancel, Gameplay.Dispatch(&e));

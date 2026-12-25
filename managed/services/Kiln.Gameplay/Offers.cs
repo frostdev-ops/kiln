@@ -37,7 +37,9 @@ public sealed record OfferOptions
 {
     /// <summary>The interaction sequence (<see cref="OfferSequences"/>); 0 = Touch.</summary>
     public uint Sequence { get; init; }
-    /// <summary>How close the player must be, in metres (1..255); 0 = 32.</summary>
+    /// <summary>The prompt's range in metres (1..255); 0 = 32. A press is taken as far as the game holds the prompt lit, 6 m
+    /// past this measured between whole metres (the game's own leeway), so that a prompt a player sees never does nothing.
+    /// Since 0.2.0-dev.33.33; before, a press from farther than this was turned down with nothing said.</summary>
     public byte RangeMeters { get; init; }
     /// <summary>Other offers nearby win the prompt (the game's reduceInteractionWeight).</summary>
     public bool LowPriority { get; init; }
@@ -119,6 +121,8 @@ public static class Offers
     }
 
     private static readonly Dictionary<uint, Entry> Entries = new();
+    /// <summary>The prompts (mod, words, range) whose distance warning is in the log; once each in a world.</summary>
+    private static readonly HashSet<(string Mod, uint Verb, byte Range)> Warned = [];
     private static readonly HashSet<ModContext> Watched = new(ReferenceEqualityComparer.Instance);
     private static IDisposable? _tick;
     private static int _tickGeneration = -1;
@@ -281,10 +285,26 @@ public static class Offers
     // The game turns PlayerInRange (and with it the prompt) on at 2 m less than this number and off at 2 m more, and it
     // measures between whole metres, which reads up to 1.73 m too far. 4 m on top: a player within the range always counts,
     // also one who stands still (docs/re/gameplay.md, "Who sets PlayerInRange").
-    private const int RangeMargin = 4;
+    private const int RangeMargin = 4, GameLeeway = 2;
 
     /// <summary>CheckPlayerInRange (1 byte, distanceInMeter): the offer's range and the game's margin.</summary>
     internal static byte[] RangeBytes(Spec s) => [(byte)Math.Min(s.Range + RangeMargin, byte.MaxValue)];
+
+    /// <summary>From how far a press is taken, in whole metres: where the game lets <see cref="RangeBytes"/>' prompt go.
+    /// One rule for the light and the press, so that a lit prompt is never one that does nothing.</summary>
+    internal static int PressReach(Spec s) => RangeBytes(s)[0] + GameLeeway;
+
+    // The game's own measure (docs/re/gameplay.md, "Who sets PlayerInRange"): whole metres, three axes. NaN is not within.
+    private static bool Within(WorldPosition a, WorldPosition b, int reach)
+    {
+        double x = Math.Floor(a.X) - Math.Floor(b.X), y = Math.Floor(a.Y) - Math.Floor(b.Y), z = Math.Floor(a.Z) - Math.Floor(b.Z);
+        return x * x + y * y + z * z <= (double)reach * reach;
+    }
+
+    private static void WarnOnce(Entry e, string what)
+    {
+        if (Warned.Add((ModInvoke.Name(e.Owner), e.Spec.Verb, e.Spec.Range))) Log(e, what);
+    }
 
     private static void SyncWorld()
     {
@@ -293,6 +313,7 @@ public static class Offers
         // advances only on the next boot, so drop the previous server's handlers in Idle.
         if (_worldSession == session && Lifecycle.Phase != ServerPhase.Idle) return;
         _worldSession = session;
+        Warned.Clear();
         if (Entries.Count == 0) return;
         var hadCustom = Entries.Values.Any(static e => e.Spec.Text != null);
         Entries.Clear();
@@ -426,6 +447,9 @@ public static class Offers
             rc = AddComponent(ClientInteractionOffer, new byte[12]);
         if (rc == 0 && !w.Has(entity, CheckPlayerInRange))
             rc = AddComponent(CheckPlayerInRange, RangeBytes(spec));
+        else if (rc == 0 && w.ReadRange(entity) is { } own && own + GameLeeway > PressReach(spec))
+            WarnOnce(entry, $"is on an entity with a range check of its own, which holds the prompt lit up to {own + GameLeeway} m; a press is taken " +
+                            $"up to {PressReach(spec)} m. Whoever sees it from farther off presses for nothing: give OfferOptions.RangeMeters {own - RangeMargin}");
         var reason = rc == 0 ? "" : rc == QueueFull ? NoRoom : $"changing components was refused (kiln error {rc})";
         if (rc != 0)
         {
@@ -616,8 +640,11 @@ public static class Offers
         if (entry == null) return false;
         if (entry.Pending.Count > 0 || entry.Removing || entry.Lost || entry.Owner is { Alive: false } || !HasSupport(entry)) return true;
         var w = World;
-        return w.Position(guest) is not { } from || w.Position(entry.Entity) is not { } to ||
-               !(from.DistanceTo(to) <= entry.Spec.Range);
+        if (w.Position(guest) is not { } from || w.Position(entry.Entity) is not { } to) return true;
+        if (Within(from, to, PressReach(entry.Spec))) return false;
+        WarnOnce(entry, FormattableString.Invariant($"turned down a press from {from.DistanceTo(to):0.#} m: it takes one up to {PressReach(entry.Spec)} m (RangeMeters {entry.Spec.Range}). ") +
+                        "Raise OfferOptions.RangeMeters if a player is meant to press from there");
+        return true;
     }
 
     /// <summary>An accepted interaction (the game's InteractionAcceptedEvent): runs the owner's handler.</summary>
@@ -637,6 +664,7 @@ public static class Offers
     {
         Entries.Clear();
         Watched.Clear();
+        Warned.Clear();
         _tick?.Dispose();
         _tick = null;
         _tickGeneration = -1;
@@ -659,6 +687,8 @@ internal interface IOfferWorld
     EntityRef Reference(uint entity);
     /// <summary>InteractionOfferRuntime's (defaultSequence, defaultVerbId, offerId), or null when the entity has none.</summary>
     (uint Sequence, uint Verb, uint Id)? ReadRuntime(uint entity);
+    /// <summary>CheckPlayerInRange.distanceInMeter, or null when the entity has none.</summary>
+    byte? ReadRange(uint entity);
     /// <summary>Queues an add (data) or a remove; 0 = queued, else the kiln error.</summary>
     int Change(ulong owner, uint entity, uint hash, byte[]? data, bool add);
 }
@@ -749,6 +779,14 @@ internal sealed unsafe class NativeOfferWorld : IOfferWorld
         var p = (byte*)W->Component(entity, Offers.InteractionOfferRuntime, &size);
         if (p == null || size < layout.Size) return null;
         return (*(uint*)(p + layout.Offsets[0]), *(uint*)(p + layout.Offsets[1]), *(uint*)(p + layout.Offsets[2]));
+    }
+
+    public byte? ReadRange(uint entity)
+    {
+        if (W == null) return null;
+        uint size = 0;
+        var p = (byte*)W->Component(entity, Offers.CheckPlayerInRange, &size);
+        return p != null && size >= 1 ? *p : null;
     }
 
     public int Change(ulong owner, uint entity, uint hash, byte[]? data, bool add)
