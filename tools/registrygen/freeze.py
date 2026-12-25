@@ -89,7 +89,7 @@ LOCK_DOC = ("Every registry and field name Kiln's registry schemas have publishe
             "hand.")
 
 # format 2's keys beside format 1's contract keys (rg.CONTRACT_KEYS, rg.FUNCTION_CONTRACT_KEYS)
-FIELD_EXTRAS = ("registry", "holds", "cadence", "holdLimit", "save", "replicates", "transactional",
+FIELD_EXTRAS = ("registry", "holds", "cadence", "holdLimit", "inStep", "save", "replicates", "transactional",
                 "unit", "formula", "nullValue", "modAttributeKeys")
 FUNCTION_EXTRAS = ("capability", "tapCapabilities", "callingConvention", "sret", "parameterOptions", "tapOptions", "order")
 DECLARED_EXTRAS = ("registry", "default", "unit", "elementUnit")
@@ -175,6 +175,8 @@ def instance_extras(spec):
         c["cadence"] = spec.get("cadence")
     if spec.get("holdLimit") is not None:
         c["holdLimit"] = spec["holdLimit"]
+    if spec.get("inStep"):
+        c["inStep"] = True
     c["save"] = spec.get("save", "world")
     c["replicates"] = spec.get("replicates", "none")
     if spec.get("transactional"):
@@ -380,7 +382,7 @@ def _extra_change(k, a, b, old):
         return f"cadence {b} (new holds)", None
     elif k == "replicates" and (a or "none") == "none":
         return f"replicates none -> {b}", None
-    elif k in ("transactional", "modAttributeKeys") and not a and b:
+    elif k in ("transactional", "modAttributeKeys", "inStep") and not a and b:
         return k, None
     elif k in ("tapCapabilities", "tapOptions") and isinstance(b, list) and b[:len(a or [])] == (a or []):
         return f"{k} appended", None

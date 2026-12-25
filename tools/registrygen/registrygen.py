@@ -666,7 +666,7 @@ FIELD_KEYS = {"type", "doc", "applies", "ops", "readOnly", "min", "max", "unit",
               "maxItems", "minItems", "formula", "side", "since", "typeName", "optional", "fixedLength", "lengthField", "lengthOffset", "joinedClient",
               "nullValue", "csName", "keys", "tier", "addsKeys", "modAttributeKeys",
               # instance registries (the Gate, DESIGN 2.1)
-              "holds", "cadence", "holdLimit", "save", "replicates", "state", "reason", "transactional"}
+              "holds", "cadence", "holdLimit", "inStep", "save", "replicates", "state", "reason", "transactional"}
 
 # ---------------------------------------------------------------- instance registries (the Gate, DESIGN 2.1-2.3)
 
@@ -676,7 +676,7 @@ INSTANCE_KEYS = {"entity": "KILN_GATE_KEY_ENTITY", "character": "KILN_GATE_KEY_C
                  "language": "KILN_GATE_KEY_ID"}
 HOLD_KINDS = ("pin", "min", "max", "range")
 CADENCES = ("step", "change", "inline")
-INSTANCE_ONLY = ("holds", "cadence", "holdLimit", "save", "replicates")
+INSTANCE_ONLY = ("holds", "cadence", "holdLimit", "inStep", "save", "replicates")
 NAME_OR_DOT = re.compile(r"^[a-z][A-Za-z0-9]*$")
 
 
@@ -836,6 +836,8 @@ def check_instance_fields(reg):
             errs.append(f"{q}: cadence is for a field with holds")
         if sp.get("holdLimit") not in (None, "step"):
             errs.append(f"{q}: holdLimit is \"step\" (the game acts on the field inside one step) or absent")
+        if "inStep" in sp and (sp["inStep"] is not True or not holds):
+            errs.append(f"{q}: inStep is true (a hold can be applied inside the game's step) or absent, on a field with holds")
         if sp.get("save", "world") not in ("world", "session"):
             errs.append(f"{q}: save is world or session")
         if sp.get("replicates", "none") not in ("game", "kiln", "none"):
@@ -852,7 +854,7 @@ def check_instance_fields(reg):
 # ---------------------------------------------------------------- the asset registry (the Gate, DESIGN 6.1)
 
 ASSET_KEYS = {"asset": "KILN_GATE_KEY_ASSET"}
-ASSET_ONLY = ("holds", "cadence", "holdLimit", "save", "replicates", "state", "reason")
+ASSET_ONLY = ("holds", "cadence", "holdLimit", "inStep", "save", "replicates", "state", "reason")
 
 
 def check_assets(d, name):
@@ -2910,6 +2912,8 @@ def gate_flags(reg, r):
         f.append("KILN_GATE_FIELD_TRANSACTIONAL")
     if r.spec.get("holdLimit") == "step":
         f.append("KILN_GATE_F_HOLD_STEP_LIMIT")
+    if r.spec.get("inStep"):
+        f.append("KILN_GATE_F_IN_STEP")
     if r.kind in ("list", "flags"):
         f.append("KILN_GATE_F_LIST")
     return " | ".join(f) or "0u"
@@ -3185,6 +3189,9 @@ def render_gate_cs(reg):
                 bits.append("holds " + ", ".join(r.spec["holds"]) + f" ({r.spec.get('cadence')})")
             if r.spec.get("holdLimit") == "step":
                 bits.append("the game acts on it inside one step: a hold restores it after the step")
+            if r.spec.get("inStep"):
+                bits.append("held inside the game's step only" if r.spec.get("cadence") == "inline"
+                            else "GateCadence.Inline holds it inside the game's step")
             if cs == "string":
                 bits.append(gate_json_note(r))
             tail = f" ({'; '.join(bits)})" if bits else ""
@@ -3222,6 +3229,9 @@ def render_gate_doc(reg, lock):
             notes.append("read-only")
         if r.spec.get("holdLimit") == "step":
             notes.append("the game acts on it inside one step: a min hold does not prevent what the game did meanwhile")
+        if r.spec.get("inStep"):
+            notes.append("held inside the game's step only, never written" if r.spec.get("cadence") == "inline"
+                         else "cadence inline holds it inside the game's step")
         if r.spec.get("replicates"):
             notes.append(f"replicated by {r.spec['replicates']}")
         if r.spec.get("state", "unproven") == "unproven":

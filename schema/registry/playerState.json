@@ -395,9 +395,10 @@
           ],
           "cadence": "step",
           "replicates": "game",
-          "doc": "The character's stamina: creatureState.attributes.stamina of the entity it plays is this value (one stack, kept by character).",
+          "doc": "The character's stamina: creatureState.attributes.stamina of the entity it plays is this value (one stack, kept by character). A hold with cadence INLINE applies inside the game's own step (new in 1.0, not yet seen in a running game): the game's actions never read less than a min hold allows.",
           "state": "proven",
-          "joinedClient": "now"
+          "joinedClient": "now",
+          "inStep": true
         },
         "mana": {
           "transactional": true,
@@ -413,9 +414,10 @@
           ],
           "cadence": "step",
           "replicates": "game",
-          "doc": "The character's mana: creatureState.attributes.mana of the entity it plays is this value (one stack, kept by character).",
+          "doc": "The character's mana: creatureState.attributes.mana of the entity it plays is this value (one stack, kept by character). A hold with cadence INLINE applies inside the game's own step (new in 1.0, not yet seen in a running game): the game's actions never read less than a min hold allows.",
           "state": "proven",
-          "joinedClient": "now"
+          "joinedClient": "now",
+          "inStep": true
         },
         "bodyHeat": {
           "transactional": true,
@@ -454,6 +456,106 @@
           "joinedClient": "now"
         }
       }
+    },
+    "velocity": {
+      "type": "struct",
+      "fields": {
+        "x": {
+          "type": "float",
+          "min": -1000,
+          "max": 1000,
+          "ops": "number",
+          "holds": [
+            "pin",
+            "min",
+            "max",
+            "range"
+          ],
+          "cadence": "inline",
+          "inStep": true,
+          "save": "session",
+          "replicates": "kiln",
+          "doc": "The character's velocity along x (across the ground), in metres a second. The game makes it anew every step, so it takes holds only: a hold applies inside the game's step, before and after the game moves the character. New in 1.0, not yet seen in a running game.",
+          "state": "proven",
+          "joinedClient": "serverOnly"
+        },
+        "y": {
+          "type": "float",
+          "min": -1000,
+          "max": 1000,
+          "ops": "number",
+          "holds": [
+            "pin",
+            "min",
+            "max",
+            "range"
+          ],
+          "cadence": "inline",
+          "inStep": true,
+          "save": "session",
+          "replicates": "kiln",
+          "doc": "The character's velocity up (negative: falling), in metres a second. The game makes it anew every step, so it takes holds only: a hold applies inside the game's step, before and after the game moves the character. New in 1.0, not yet seen in a running game.",
+          "state": "proven",
+          "joinedClient": "serverOnly"
+        },
+        "z": {
+          "type": "float",
+          "min": -1000,
+          "max": 1000,
+          "ops": "number",
+          "holds": [
+            "pin",
+            "min",
+            "max",
+            "range"
+          ],
+          "cadence": "inline",
+          "inStep": true,
+          "save": "session",
+          "replicates": "kiln",
+          "doc": "The character's velocity along z (across the ground), in metres a second. The game makes it anew every step, so it takes holds only: a hold applies inside the game's step, before and after the game moves the character. New in 1.0, not yet seen in a running game.",
+          "state": "proven",
+          "joinedClient": "serverOnly"
+        }
+      }
+    },
+    "outsideCountdown": {
+      "type": "float",
+      "min": 0,
+      "max": 86400,
+      "ops": "number",
+      "holds": [
+        "pin",
+        "min",
+        "max",
+        "range"
+      ],
+      "cadence": "inline",
+      "inStep": true,
+      "save": "session",
+      "replicates": "kiln",
+      "doc": "Seconds left before the game takes a character who is outside the world's bounds back. A hold changes it only while the character is outside, inside the game's step; it takes holds only. New in 1.0, not yet seen in a running game.",
+      "state": "proven",
+      "joinedClient": "serverOnly"
+    },
+    "pendingFallDamage": {
+      "type": "float",
+      "min": 0,
+      "max": 100,
+      "ops": "number",
+      "holds": [
+        "pin",
+        "min",
+        "max",
+        "range"
+      ],
+      "cadence": "inline",
+      "inStep": true,
+      "save": "session",
+      "replicates": "none",
+      "doc": "What a fall that is about to hurt would take, as a fraction of the character's health (1 = all of it). A hold changes it only while such a fall is pending, inside the game's step, and never makes one; max 0 = no fall damage. It takes holds only. New in 1.0, not yet seen in a running game.",
+      "state": "proven",
+      "joinedClient": "serverOnly"
     }
   },
   "actions": {

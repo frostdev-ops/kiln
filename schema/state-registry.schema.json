@@ -1340,7 +1340,7 @@
                 },
                 "kind": {
                   "type": "string",
-                  "description": "once, action, list, or hold:<pin|min|max|range>."
+                  "description": "once, action, list, hold:<pin|min|max|range>, or inPlace (since 1.0: the mod declared that its own code writes the field in the game's step; Kiln applies and puts back nothing, keys is 0)."
                 },
                 "generation": {
                   "enum": [

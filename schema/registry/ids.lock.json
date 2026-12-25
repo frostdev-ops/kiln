@@ -8747,6 +8747,7 @@
             "range"
           ],
           "cadence": "step",
+          "inStep": true,
           "save": "world",
           "replicates": "game",
           "transactional": true
@@ -8768,6 +8769,7 @@
             "range"
           ],
           "cadence": "step",
+          "inStep": true,
           "save": "world",
           "replicates": "game",
           "transactional": true
@@ -8903,6 +8905,111 @@
           "cadence": "step",
           "save": "world",
           "replicates": "none"
+        },
+        "velocity.x": {
+          "id": 36,
+          "since": "1.0.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "joinedClient": "serverOnly",
+          "min": -1000,
+          "max": 1000,
+          "holds": [
+            "max",
+            "min",
+            "pin",
+            "range"
+          ],
+          "cadence": "inline",
+          "inStep": true,
+          "save": "session",
+          "replicates": "kiln"
+        },
+        "velocity.y": {
+          "id": 37,
+          "since": "1.0.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "joinedClient": "serverOnly",
+          "min": -1000,
+          "max": 1000,
+          "holds": [
+            "max",
+            "min",
+            "pin",
+            "range"
+          ],
+          "cadence": "inline",
+          "inStep": true,
+          "save": "session",
+          "replicates": "kiln"
+        },
+        "velocity.z": {
+          "id": 38,
+          "since": "1.0.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "joinedClient": "serverOnly",
+          "min": -1000,
+          "max": 1000,
+          "holds": [
+            "max",
+            "min",
+            "pin",
+            "range"
+          ],
+          "cadence": "inline",
+          "inStep": true,
+          "save": "session",
+          "replicates": "kiln"
+        },
+        "outsideCountdown": {
+          "id": 39,
+          "since": "1.0.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "joinedClient": "serverOnly",
+          "min": 0,
+          "max": 86400,
+          "holds": [
+            "max",
+            "min",
+            "pin",
+            "range"
+          ],
+          "cadence": "inline",
+          "inStep": true,
+          "save": "session",
+          "replicates": "kiln"
+        },
+        "pendingFallDamage": {
+          "id": 40,
+          "since": "1.0.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "joinedClient": "serverOnly",
+          "min": 0,
+          "max": 100,
+          "holds": [
+            "max",
+            "min",
+            "pin",
+            "range"
+          ],
+          "cadence": "inline",
+          "inStep": true,
+          "save": "session",
+          "replicates": "none"
         }
       },
       "retired": {},
@@ -8918,7 +9025,8 @@
         "names": {
           "types": {
             "rules": "Rules",
-            "attributes": "Attributes"
+            "attributes": "Attributes",
+            "velocity": "Velocity"
           },
           "enums": {},
           "properties": {}
