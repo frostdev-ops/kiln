@@ -15,6 +15,11 @@
 
 #include <thread>
 
+// on_world_event's route to the live fog (fog_live.cpp), which these cases' world stops do not look at
+namespace kc {
+void fog_client_event(uint32_t, uint32_t) {}
+}  // namespace kc
+
 namespace {
 
 int64_t g_us = 0;                   // the made-up clock of a step's parts
