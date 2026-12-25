@@ -116,6 +116,8 @@
 #   DLLs equal this machine's but for the PDB id) and the runtime stage builds only the rest (KILN_NATIVE_PREBUILT).
 # The Windows launcher builds (direct, Nexus) run beside the Linux ones once the notices are complete (their frontend in
 #   launcher/dist-windows); KILN_RELEASE_SERIAL_LAUNCHERS=1 runs them one after the other.
+# The direct Linux launcher is compiled once: its AppImage is only packed again when the notices are complete.
+#   KILN_LAUNCHER_COMPILE_ONCE=0 compiles it again there, as before.
 # NuGet: the builds restore into a private package cache, $work/nuget-packages (KILN_RELEASE_NUGET_PACKAGES), never
 #   ~/.nuget/packages: a trial run of a version leaves no kiln.* packages of it behind for later local builds.
 # One run at a time per work folder and per KILN_GLIBC_DIR (lib/run-locks.sh): each run holds <work>/.release.lock and
@@ -1076,6 +1078,9 @@ note "runtime $runtime_version"
 # ---------------------------------------------------------------- 5. launcher
 resources() { python3 -c 'import json,sys; print(json.dumps({"bundle":{"resources":{sys.argv[1]:"THIRD-PARTY-NOTICES.txt",sys.argv[2]:"LICENSE.txt"}}}))' "$1" "$src/LICENSE"; }
 lin=$KILN_OUT/bundles/linux
+# the direct Linux launcher as compiled: launcher-linux-final packs it again and compiles nothing. A copy of its own: the
+# Nexus build puts its program in the same place of the cargo folder.
+lin_program=$work/launcher-program/kiln-launcher
 if stage_run launcher-linux; then
 step "launcher: Linux"
 # the notices as the runtime stage wrote them: the AppImage's libraries are added to them below
@@ -1100,9 +1105,10 @@ unsquashfs -q -n -o "$(python3 "$lib/release.py" offset "$appimage")" -d "$work/
 (cd "$src" && linux python3 "$lib/notices.py" --src "$src" --out "$notices" \
   --append-appimage --appimage-root "$work/appimage-root/r") | tee -a "$log"
 rm -rf "$work/appimage-root"
-# its files: the notices, the deb and the rpm (the AppImage is made again with the notices, in launcher-linux-final)
+install -D -m 755 "$lin/kiln-launcher" "$lin_program"
+# its files: the notices, the program, the deb and the rpm (the AppImage is made again with the notices, in launcher-linux-final)
 mapfile -t made < <(ls "$lin"/*.deb "$lin"/*.rpm 2>/dev/null)
-stage_done launcher-linux -- "$notices" "${made[@]}"
+stage_done launcher-linux -- "$notices" "$lin_program" "${made[@]}"
 fi
 # The SDK packages and the VS Code extension (dotnet, node; nothing the launchers build or read) are made beside the
 # launcher builds, into their own log, and collected before the sample mods (which share the dotnet artifacts folder).
@@ -1173,7 +1179,14 @@ fi
 # folders are emptied first: the direct build's files must not be taken.
 if stage_run launcher-linux-final; then
 step "launcher: Linux, the AppImage with the complete notices"
-(cd "$src" && quiet linux tools/launcher/build-linux.sh --bundles appimage --runtime "$runtime_zip" --version "$version" --config "$(resources "$notices")")
+once=(--bundle-only "$lin_program")
+if [[ ${KILN_LAUNCHER_COMPILE_ONCE:-} == 0 ]]; then once=()
+# a build stamped by an older release.sh kept no program, and an older commit's build-linux.sh cannot pack alone
+elif [[ ! -f $lin_program ]] || ! grep -q -- '--bundle-only)' "$src/tools/launcher/build-linux.sh"; then
+  once=()
+  note "launcher: no program to pack again: the AppImage's launcher is compiled a second time"
+fi
+(cd "$src" && quiet linux tools/launcher/build-linux.sh --bundles appimage --runtime "$runtime_zip" --version "$version" --config "$(resources "$notices")" "${once[@]}")
 made=("$(ls -t "$lin"/*.AppImage | head -1)")
 if ((nexus_build)); then
 step "launcher: Nexus Mods build, Linux (no self-update)"

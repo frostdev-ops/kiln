@@ -360,7 +360,10 @@ shipped projects, `native/third_party`, the fonts, `licenses/`, the .NET runtime
 inside the AppImage (owners and licences from the system's package manager). The host generates the base notices;
 the container appends only its AppImage library notices, preserving the host's NuGet licences. The AppImage and
 later launcher builds include the appended notices; the initial deb/rpm and runtime zip have the base notices
-(`kiln/THIRD-PARTY-NOTICES.txt` in the runtime).
+(`kiln/THIRD-PARTY-NOTICES.txt` in the runtime). For the AppImage with the complete notices the direct Linux launcher is
+packed again, not compiled again: the notices are a file beside the program (`tools/launcher/build-linux.sh
+--bundle-only`; `KILN_LAUNCHER_COMPILE_ONCE=0` compiles it a second time, as before; test:
+`python3 -I tools/release/test_launcher_once.py`).
 
 The checks (all run; the script fails at the end if one failed): SHA256SUMS; the updater signatures against the
 launcher's built-in key and version; the AppImage's `--selftest` on a private X display; the NSIS setup installed
@@ -462,7 +465,7 @@ compare with.
 | cli | `<work>/linux-bin/{kilnctl,kiln}`, `<work>/win-bin/{kilnctl,kiln}.exe` (signed) | Cargo.toml/.lock, VERSION, crates, runner/kilnctl, templates, schema, what the crates embed (launcher/src/i18n and data, native/core/gates, the cook tools, ...) |
 | eml-inspect | `<work>/linux-bin/kiln-eml-inspect` | gpl/kiln-eml |
 | runtime | `<work>/dist` (the runtime zip), `<work>/stage`, `<work>/symbols`, the runtime's notices | native, managed, mods, gpl, third_party, sigdb, regmap, runtime, services, tests, licenses, LICENSE, CREDITS.md, tools/package, sigport, typegen, emf, registrygen, notices.py, plugins.py |
-| launcher-linux | the notices with the AppImage's libraries, the deb, the rpm | launcher, branding, tools/launcher, tools/winres, lib/release.py |
+| launcher-linux | the notices with the AppImage's libraries, the program as compiled, the deb, the rpm | launcher, branding, tools/launcher, tools/winres, lib/release.py |
 | launcher-windows | the setups (direct, Nexus) | (the stages above) |
 | launcher-linux-final | the AppImage with the complete notices, the Nexus AppImage and deb | (the stages above) |
 | sdk | `$KILN_OUT/nuget`, `$KILN_OUT/mdk-stage`, the vsix | tools/vscode, apicompat.sh, apicompat-report |
