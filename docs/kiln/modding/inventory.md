@@ -691,7 +691,8 @@ items themselves (`InstanceData`), and build a fresh set from what the player ha
 ## Extra equipment slots
 
 Use `Items.RegisterEquipmentSlot` for one item the player wears, such as a charm or a second ring. Kiln draws
-the slot on the Character tab and shows matching backpack items below it. The server mod declares the slot once
+the slot on the Character tab: in a panel with the matching backpack items below it, or, for a player who uses the
+full-screen Equipment Manager, as a box beside the game's own. The server mod declares the slot once
 during `OnLoad`. Here `charm` is the `ItemId` supplied by your mod's item definition.
 
 ```csharp
