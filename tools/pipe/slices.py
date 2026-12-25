@@ -95,11 +95,12 @@ def inside():
     return slices[-1] if parent() in slices[:-1] else ""
 
 
-def take(pid, scope, ram_mb):
+def take(pid, scope, ram_mb, weight=0):
     """Puts a process, which does nothing yet, into a scope of its own in this slice. Returns "" or what went wrong. The process stays
-    this one's child with this user's uid: only systemd's part of it needs root."""
+    this one's child with this user's uid: only systemd's part of it needs root. weight: its CPUWeight, 0 = systemd's own."""
     props = [("PIDs", "au", "1", str(pid)), ("Slice", "s", inside()), ("MemoryMax", "t", str(ram_mb << 20)), ("MemorySwapMax", "t", "0"),
              ("CollectMode", "s", "inactive-or-failed"), ("TimeoutStopUSec", "t", "2000000"),
+             *([("CPUWeight", "t", str(weight))] if weight else []),
              ("OOMPolicy", "s", "continue")]   # the kernel ends one process for memory. What that means for the step, its watcher says
     code, _, errors = _run("sudo", "-n", "busctl", "call", "org.freedesktop.systemd1", "/org/freedesktop/systemd1", "org.freedesktop.systemd1.Manager",
                            "StartTransientUnit", "ssa(sv)a(sa(sv))", scope, "fail", str(len(props)), *(w for p in props for w in p), "0")

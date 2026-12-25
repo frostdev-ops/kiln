@@ -166,7 +166,8 @@ exit 0 `UNSURE`, since a check that ran nothing proves nothing. If that is in or
 `"verdict": "PASS"` itself; then the step is green and `status` names it. A check that is green and did not check all it could here gives a
 `message` that begins with `left out: `; `status` names it too. Nothing is ever read out of a log.
 When a step ends, everything it started is ended too (a sealed step that exits 0 and leaves something at work is `BROKEN`): also what called `setsid` or lost its parent. Each step runs in a systemd scope of its own
-where systemd gives one (`PIPE_SCOPES=none` switches that off; `PIPE_SCOPE_NAME` is the beginning of the scopes' names), else below a watcher
+where systemd gives one (`PIPE_SCOPES=none` switches that off; `PIPE_SCOPE_NAME` is the beginning of the scopes' names; the steps of the entries in `PIPE_FIRST`
+get their processor time before everything else on the machine, for a server that must not run slow), else below a watcher
 that orphans fall back to. In a scope that holds for everything; without one, a process that clears its environment is found as long as the
 engine or one of the step's two watcher processes lives.
 
@@ -212,7 +213,7 @@ only steps see, with the commit and a line end; for it the submodule need not be
  "log":"sha256:…","again":"pipe run …","reused_from":null,"tries":[]}
 ```
 `exit` is null when the step never started or did not end by itself. `seal` is `docker` or `none`. `tests` may be null. A finding always has `message`.
-`tries` holds the earlier tries of the same run: `{verdict, exit, began, wall_s, peak_mb, ram_gb, view, message, log}`.
+`tries` holds the earlier tries of the same run: `{verdict, exit, began, wall_s, peak_mb, ram_gb, view, message, log, outputs}`.
 `digest` is the SHA-256 of the outputs' `[path, mode, sha256]` lines as canonical JSON. Labs add `facts controls parts health evidence`.
 A lab step talks to its server over 127.0.0.1 and needs no network: a container without one (`--network none`) has a loopback of its own.
 

@@ -4,7 +4,8 @@
 the whole way of a request with a stand-in for SSH, the signer and tools/run's folders, and how the folder comes back. No key,
 no network.
 Run: python3 -I tools/release/test_remote_release.py"""
-import contextlib, fcntl, io, json, os, shutil, struct, subprocess, sys, tempfile, textwrap, time, unittest, zipfile
+import contextlib, fcntl, io, json, os, re, shutil, struct, subprocess, sys, tempfile, textwrap, time, unittest, zipfile
+from pathlib import Path
 from unittest import mock
 here = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(here, "lib"))
@@ -493,6 +494,38 @@ class FetchTest(unittest.TestCase):
                                  ("sleep 0.3", "sleep 0.6; exit 0", "0 0"), ("sleep 50", "sleep 0.5; exit 1", "143 1")):   # (setsid has made the group by then)
             r = self.sh(f"setsid bash -c '{job}' & a=$!\nbash -c '{relay}' & b=$!\nwatch_build $a $b\necho $rc $rrc")
             self.assertEqual((0, want + "\n"), (r.returncode, r.stdout), (job, relay, r.stderr))
+
+
+class BeforeTheMachine(unittest.TestCase):
+    """What remote-build.sh says before it asks for a machine. The runner that is named does not exist: it ends there at the latest."""
+
+    def test_a_gate_against_an_older_release_than_the_last_one(self):
+        top = Path(__file__).resolve().parents[2]
+        if not (top / "pipeline/run/last-release.py").exists():
+            self.skipTest("a checkout without the release gate")
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            shutil.copytree(top / "tools/release", repo / "tools/release", ignore=shutil.ignore_patterns("__pycache__", "test_*"))
+            for f in ("pipeline/run/last-release.py", "pipeline/checks/last-release.toml"):
+                (repo / f).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy(top / f, repo / f)
+            (repo / "tools/pipe").mkdir()
+            (repo / "tools/pipe/pipe").write_text("")
+            (repo / "tools/pipe/pipe").chmod(0o755)
+            (Path(tmp) / "notes.md").write_text("x")
+
+            def said(words):
+                r = subprocess.run(["bash", str(repo / "tools/release/remote-build.sh"), "9.9.9-dev.9", "--commit", "HEAD", "--out", f"{tmp}/o", "--work", f"{tmp}/w", "--notes",
+                                    f"{tmp}/notes.md"], capture_output=True, text=True, timeout=60, env={
+                                        "PATH": os.environ["PATH"], "HOME": tmp, "KILN_GLIBC_DIR": "x", "KILN_API_BASELINE": "x", "KILN_SITE_DIR": "x", "KILN_NEXUS_ENABLED": "0",
+                                        "KILN_REMOTE": "hz9", "KILN_PIPE_STAGES": words})
+                self.assertEqual(1, r.returncode, r.stderr)
+                return r.stderr.strip()
+            self.assertEqual("remote-build: no runner hz9", said("checks gate files"))
+            pin = repo / "pipeline/checks/last-release.toml"
+            pin.write_text(re.sub(r"(0\.2\.0-dev\.33)\.\d+", r"\1.1", pin.read_text(encoding="utf-8")), encoding="utf-8")
+            self.assertRegex(said("checks gate files"), "(?s)holds a new Kiln against the last one: .*last-release.py --set")
+            self.assertEqual("remote-build: no runner hz9", said("checks files"))
 
 
 if __name__ == "__main__":

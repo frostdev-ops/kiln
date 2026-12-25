@@ -360,6 +360,15 @@ class NothingStaysBehind(SmallBuild):
         for i in range(6):
             self.assertRegex(self.pipe("log", f"n{i}", want=0).stdout, r"/pipe-step-[0-9a-f-]+\.scope", kind)
 
+    def test_steps_that_go_before_the_rest_of_the_machine(self):
+        self.scopes()
+        self.write("run/weight.sh", """#!/bin/sh\necho "weight $(cat "/sys/fs/cgroup$(sed -n 's/^0:://p' /proc/self/cgroup)/cpu.weight")"\n""")
+        self.steps("".join(f'[step.{n}]\nrun = "run/weight.sh"\nwhy = "{n}"\nkind = "check"\n' for n in ("a", "ab")) +
+                   '[target.t]\nwhy = "t"\nsteps = ["a", "ab"]\n')
+        self.pipe("run", "t", want=0, PIPE_SCOPES="auto", PIPE_FIRST="x a")
+        self.assertIn("weight 1000\n", self.pipe("log", "a", want=0).stdout)
+        self.assertRegex(self.pipe("log", "ab", want=0).stdout, r"weight (?!1000\n)\d+\n")
+
 
 if __name__ == "__main__":
     unittest.main()

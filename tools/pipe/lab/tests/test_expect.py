@@ -120,6 +120,14 @@ class Counting(unittest.TestCase):
         with self.assertRaises(Wrong):
             self.ask("hits(3) == 0")
 
+    def test_a_count_says_what_was_counted(self):
+        self.log.text += "[E 2] [kiln] hook 3 is off\n"
+        found = lambda: expect.judge(expect.parse("len(errors()) == 0"), self.record.scope())
+        self.assertEqual(found()[0], False)
+        self.assertRegex(found()[1], r"^len\(errors\(\)\) is 1 \(.*hook 3 is off.*\)$")
+        self.log.text += "[E 3] [kiln] hook 4 is off\n"
+        self.assertRegex(found()[1], r"^len\(errors\(\)\) is 2 \(.*hook 3 is off.*, \.\.\.\)$")
+
     def test_a_log_that_is_not_there(self):
         self.assertIs(self.ask('said("no such word") == 0 and len(errors()) == 0'), True)
         for text in ('said("x", 2) == 0', "len(errors(2)) == 0", 'len(lines("probe", "WRONG")) == 0', "len(saved(3)) == 0", "world(2) == none", 'row("a") == "absent"'):
@@ -153,9 +161,12 @@ class Verdicts(unittest.TestCase):
                 ("UNSURE", self.says("done", "", [good], [], steady=40.0, needs_steady=True)), ("UNSURE", self.says("done", "", [bad], [], needs_steady=True)),
                 ("PASS", self.says("done", "", [good], [], steady=59.0, needs_steady=True)), ("PASS", self.says("done", "", [good], [], steady=40.0)),
                 ("STOPPED", self.says("stopped", "x", [bad], [])), ("BROKEN", self.says("broken", "x", [bad], [])), ("INFRA", self.says("machine", "x", [bad], [])),
-                ("UNSURE", self.says("gone", "x", [bad], [])), ("FAIL", self.says("gone", "x", [good], [], reference="up")),
-                ("UNSURE", self.says("gone", "x", [bad], [], reference="old")), ("INFRA", self.says("gone", "x", [bad], [], reference="bare"))):
+                ("UNSURE", self.says("gone", "x", [bad], []))):  # with the last release asked: test_last.py
             self.assertEqual(want, got)
+
+    def test_a_slow_server_hides_nothing(self):
+        _, text = judge.decide("done", "", [self.good, self.bad], [self.good], steady=40.0, needs_steady=True)
+        self.assertEqual(text, "the server made 40 steps a second and the scenario needs 54. Seen to be wrong meanwhile: bad: f")
 
     def test_second_tries(self):
         def r(v, m=""):

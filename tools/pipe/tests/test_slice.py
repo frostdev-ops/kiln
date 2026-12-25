@@ -56,6 +56,17 @@ class Names(unittest.TestCase):
         with mock.patch.dict(os.environ, PIPE_SLICE=""):
             self.assertFalse(self.limited())
 
+    def test_a_step_that_goes_first_says_so_to_systemd(self):
+        asked = []
+        for weight, want in ((0, []), (1000, ["CPUWeight", "t", "1000"])):
+            with mock.patch.object(slices, "_run", side_effect=lambda *w, **_: asked.append(w) or (0, "", "")), \
+                    mock.patch.object(slices, "group", return_value="/a/x.scope"), mock.patch.object(slices, "inside", return_value="a"):
+                self.assertEqual("", slices.take(1, "x.scope", 100, weight))
+            words = list(asked[-1])
+            at = words.index("CPUWeight") if "CPUWeight" in words else len(words)
+            self.assertEqual(want, words[at:at + 3])
+            self.assertEqual(str((len(words) - words.index("fail") - 4) // 3), words[words.index("fail") + 1], "busctl wants the number of properties")
+
     def test_no_more_memory_than_the_slice_allows(self):
         with mock.patch.object(runs, "_group_text", lambda g, name: str(28 * GB) if (g, name) == ("/sys/fs/cgroup/a.slice", "memory.max") else "max"), \
                 mock.patch.object(runs, "_groups", return_value=["/sys/fs/cgroup/a.slice/b", "/sys/fs/cgroup/a.slice", "/sys/fs/cgroup"]):

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""combat.weapon-hits, the scenario that guards the releases, on the stand-in server: red for each way in which a listener costs hits, and
+"""gate-weapon-hits, the scenario that guards the releases, on the stand-in server: red for each way in which a listener costs hits, and
 never red when the bot or the lab's own mod did not do its part."""
 import json
 import re
@@ -7,7 +7,7 @@ import unittest
 
 import world
 
-HOME = "labs/combat.weapon-hits"
+HOME = "labs/gate-weapon-hits"
 
 
 CASES = {  # what goes wrong on the server: (the verdict, words of its message, whether the controls hold)
@@ -16,7 +16,13 @@ CASES = {  # what goes wrong on the server: (the verdict, words of its message, 
     "the-mod-hears-none": (dict(listener="nothing"), "FAIL", "2 hits of 2 blows, 0 heard by the mod", True),
     "one-hit-is-lost": (dict(listener="once", rate=90), "FAIL", "1 hits of 2 blows", True),
     "one-hit-is-lost-without-a-listener-too": (dict(listener="both"), "PASS", "7 facts hold", True),
+    "half-the-hits-are-lost": (dict(listener="half", rate=90), "FAIL", "1 hits of 2 blows", True),
+    # a slow server can take a hit away, never all of them and never give one
+    "healthy-on-a-slow-server": (dict(rate=30), "PASS", "7 facts hold", True),
     "one-hit-is-lost-on-a-slow-server": (dict(listener="once", rate=30), "PASS", "7 facts hold", True),
+    "half-the-hits-are-lost-on-a-slow-server": (dict(listener="half", rate=30), "UNSURE", "and below 54 a blow can pass its target", True),
+    "hits-are-lost-on-a-slow-server": (dict(listener="loses", rate=30), "FAIL", "0 hits of 2 blows, 2 heard by the mod, none when it struck again", True),
+    "the-mod-hears-none-on-a-slow-server": (dict(listener="nothing", rate=30), "FAIL", "2 hits of 2 blows, 0 heard by the mod", True),
     "the-bot-never-strikes": (dict(never=True), "UNSURE", "a control does not hold", False),
     "it-strikes-only-without-a-listener": (dict(listener="sits"), "UNSURE", "the game began 0 of 2 blows (the bot sits)", True),
     "the-mod-does-not-answer": (dict(listener="dead"), "UNSURE", "hit-listener.listening came 0 times", None),
@@ -36,7 +42,7 @@ class WeaponHits(world.Running):
         # the stand-in strikes in 30 ms, so the waits in vain may be a tenth of what a real server needs
         script = re.sub(r"within_s=(\d+)", lambda m: f"within_s={int(m[1]) / 10:g}", (world.REPO / HOME / "steps.py").read_text(encoding="utf-8"))
         for case, (fake, *_) in CASES.items():
-            self.scenario(text.replace('"combat.weapon-hits"', f'"combat.{case}"', 1), script, **fake)
+            self.scenario(text.replace('"gate-weapon-hits"', f'"combat.{case}"', 1), script, **fake)
         _, said = self.run_lab("--once")
         got = {r["step"].removeprefix("lab/combat."): r for r in self.found}
         self.assertEqual(set(got), set(CASES))

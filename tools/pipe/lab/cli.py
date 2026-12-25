@@ -10,6 +10,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
 import traceback
 
 import formats
@@ -39,6 +40,10 @@ def parser():
         q = subs.add_parser(name, help=text, description=text, allow_abbrev=False)
         q.add_argument("--labs", action="append", default=[], metavar="DIR", help="another folder of scenarios")
         return q
+    def machine(q):
+        for kind in ("game", "wine", "prefix"):
+            q.add_argument(f"--{kind}", metavar="KEY", help=f"which {kind} part")
+        q.add_argument("--game-from", metavar="DIR", help="a folder with the dedicated server, to take the game from when this machine has no part of it (or KILN_LAB_GAME)")
     q = sub("check", "what is wrong with scenarios, before any machine is used")
     q.add_argument("id", nargs="*")
     q.add_argument("--compile", action="store_true", help="build their lab mods too")
@@ -53,8 +58,12 @@ def parser():
     q.add_argument("--keep-lab", action="store_true", help="the server's folder stays")
     q.add_argument("--runtime", metavar="KEY|DIR", help="Kiln as it is installed: a part, or a folder that becomes one")
     q.add_argument("--tools", metavar="KEY|DIR", help="what no release has (kiln/services/kiln-labbot.dll): a part, or a folder that becomes one")
-    for kind in ("game", "wine", "prefix"):
-        q.add_argument(f"--{kind}", metavar="KEY", help=f"which {kind} part")
+    q.add_argument("--last", metavar="KEY|DIR", help="the last released Kiln as it is installed: a red is played again on it, and says whose fault it is")
+    q.add_argument("--last-tools", metavar="KEY|DIR", help="as --tools, of the last release's build")
+    q.add_argument("--also", action="append", default=[], metavar="NAME=DIR", help="files for the server's folder that a scenario asks for ([server] also)")
+    machine(q)
+    q = sub("ready", "brings what every lab needs on this machine, the game, Wine and a prefix, when it is not there")
+    machine(q)
     q = sub("judge", "judges the evidence of a run again, without a server")
     q.add_argument("dir")
     q.add_argument("--with", dest="use", metavar="DIR", help="another version of the scenario's folder")
@@ -186,15 +195,15 @@ def fresh(folder):
         raise Broken(f"{folder} holds {used}: a server ran there, or it is the game's own folder. Unpack Kiln into an empty folder and name that")
 
 
-def folder_part(setup, kind, text, how):
-    """--runtime and --tools: the key of a part, or a folder, which becomes a part under the hash of its files."""
+def folder_part(setup, kind, text, how, option=""):
+    """--runtime, --tools, --last and --last-tools: the key of a part, or a folder, which becomes a part under the hash of its files."""
     if text and (os.sep in text or Path(text).is_dir()):
         if kind == "runtime":
             fresh(text)
         elif not Path(text).is_dir():
-            raise Broken(f"--{kind} {text}: there is no such folder")
-        text = setup.parts.add(kind, part_store.digest_of(setup.parts._table(Path(text)))[:24], text).key
-    return setup.choose(kind, text, how)
+            raise Broken(f"--{option.replace('/', '-')}{kind} {text}: there is no such folder")
+        text = setup.parts.add(kind, part_store.digest_of(setup.parts.table(Path(text)))[:24], text).key
+    return setup.choose(kind, text, how, option)
 
 
 def run(repo, a):
@@ -215,14 +224,22 @@ def run(repo, a):
         setup = runner.Setup(repo, tree_of(repo, scratch), store(), runs(), say, keep_lab=a.keep_lab)
         if a.side:
             setup.room.slots = min(max(1, a.side), setup.room.slots)
-        for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
-            signal.signal(s, lambda *_: setup.stop.set())
-        setup.choose("game", a.game, "It is made when a new game build comes out.")
-        setup.choose_wine(a.wine)
-        setup.choose("prefix", a.prefix)
+        heed_signals(setup)
+        setup.choose_machine(a.game, a.wine, a.prefix, a.game_from)
         if a.tools:
             folder_part(setup, "tools", a.tools, "It comes from the build of Kiln, beside the release.")
         folder_part(setup, "runtime", a.runtime, "Make it with the build, or name an installed Kiln with --runtime FOLDER.")
+        if a.last:
+            folder_part(setup, "runtime", a.last, "It is the last release's server pack, unpacked.", "last/")
+            if a.last_tools:
+                folder_part(setup, "tools", a.last_tools, "It is built from the last release's commit.", "last/")
+        elif a.last_tools:
+            raise Broken("--last-tools goes with --last")
+        for x in a.also:
+            name, _, folder = x.partition("=")
+            if not Path(folder or "/nonexistent").is_dir():
+                raise Broken(f"--also {x}: NAME=FOLDER, and the folder is there")
+            setup.also[name] = setup.files_of(Path(folder), name)
         home, results = runner.run_all(chosen, setup, known, once=a.once or engine)
         where = hand_over(home)
     worst = formats.worst(r["verdict"] for r in results)
@@ -232,6 +249,20 @@ def run(repo, a):
     one = first if len(results) == 1 else {}
     return report(worst, first["message"], findings=[f for r in results for f in r["findings"]], evidence=where,
                   tests=dict(run=len(results), skipped=0, why={}), **{k: one[k] for k in ("facts", "controls", "parts", "health") if k in one})
+
+
+def heed_signals(setup):
+    for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        signal.signal(s, lambda *_: setup.stop.set())
+
+
+def ready(repo, a):
+    began = time.monotonic()
+    setup = runner.Setup(repo, None, store(), runs(), say)
+    heed_signals(setup)
+    setup.choose_machine(a.game, a.wine, a.prefix, a.game_from)
+    print(f"ready after {time.monotonic() - began:.1f} s: {', '.join(p.name for p in setup.chosen.values())}")
+    return 0
 
 
 def report(verdict, message, **fields):
@@ -316,7 +347,7 @@ def main(argv):
     try:
         a = parser().parse_args(argv)
         repo = repo_of()
-        return dict(check=check, run=run, list=list_, judge=judge_, part=part, words=words)[a.what](repo, a)
+        return dict(check=check, run=run, list=list_, ready=ready, judge=judge_, part=part, words=words)[a.what](repo, a)
     except (Broken, expect.Wrong) as exc:
         verdict, text = "BROKEN", str(exc)
     except (Stopped, KeyboardInterrupt) as exc:

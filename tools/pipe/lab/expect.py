@@ -408,8 +408,15 @@ def explain(node, scope, want=True):
         guilty = [explain(k, scope, want) for k, v in parts if v is not want]
         return "; ".join(g for g in guilty if g)
     if node.kind == "compare":
-        return ", ".join(dict.fromkeys(f"{k.words} is {show(value(k, scope))}" for k in node.kids if k.kind != "value"))
+        return ", ".join(dict.fromkeys(f"{k.words} is {show(value(k, scope))}{the_first(k, scope)}" for k in node.kids if k.kind != "value"))
     return f"{node.words} is {show(value(node, scope))}"
+
+
+def the_first(node, scope):
+    """What was counted, for a len() that is not 0: `len(errors())` is 1 tells nobody which error it was."""
+    if node.kind == "call" and node.value == "len" and isinstance(v := value(node.kids[0], scope), (list, tuple)) and v:
+        return f" ({show(v[0], 300)}{', ...' if len(v) > 1 else ''})"
+    return ""
 
 
 def judge(node, scope):

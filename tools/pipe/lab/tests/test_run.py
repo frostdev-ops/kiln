@@ -125,11 +125,10 @@ class Runs(world.Running):
         self.scenario(SHORT)
         self.assertIn("several parts of the kind wine", self.pipe("run")[1])
         put(self.repo / "docker/server/Dockerfile", "FROM x\nARG GE_PROTON_TAG=GE-1\nARG GE_PROTON_ARCHIVE=GE-1.tar.gz\n")
-        code, said = self.pipe("run")  # p1 was made with the other Wine
+        code, said = self.pipe("run", "--prefix", "p1")  # it was made with the other Wine
         self.assertEqual(code, 3)
-        self.assertIn("no part of the kind prefix made with wine/GE-1", said)
+        self.assertIn("no part prefix/p1 made with wine/GE-1", said)
         self.assertIn("--fact wine=GE-1", said)
-        self.assertIn("no part prefix/p1 made with wine/GE-1", self.pipe("run", "--prefix", "p1")[1])
         have.add("prefix", "p2", prefix, dict(wine="GE-1"))
         for wine, want, fsync in ((None, "GE-1", True), ("fake-1", "fake-1", False)):
             with self.subTest(wine), mock.patch.dict(os.environ, {"KILN_LAB_WINE": wine} if wine else {}):

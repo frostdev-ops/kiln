@@ -259,7 +259,7 @@ class TheSwitch(MadeUp):
 
     AROUND = """checks=1 cur_stage=checks
                 stage_run() { true; }; step() { :; }; stage_done() { echo "stamped $*"; }; resume_py() { echo "not stamped"; }
-                note() { echo "$*" >>"$log"; }
+                note() { echo "$*" >>"$log"; }; end_tree() { [[ $# == 0 ]]; }
                 """
 
     def stage(self, want=0, **env):
@@ -321,7 +321,17 @@ class TheSwitch(MadeUp):
         self.commit()
         self.assertIn("sources are not the ones of", self.refused(f"full=$(git -C {self.repo} rev-parse HEAD~2)"))
 
-    def go(self, steps, before="", words="checks"):
+    def test_a_build_on_a_rented_machine_may_have_the_same_newer_files(self):
+        """remote-build.sh refuses a checkout with anything else newer than the release: with a list that is shorter than the steps' own, a repaired lab
+        could not be used for a --resume."""
+        lists = []
+        for name in ("lib/pipe-checks.sh", "remote-build.sh"):
+            with open(f"{RELEASE}/{name}", encoding="utf-8") as f:
+                lists.append(sorted(re.findall(r"':\(exclude\)([^']+)'", f.read())))
+        self.assertEqual(lists[0], lists[1])
+        self.assertIn("labs", lists[0])
+
+    def go(self, steps, before="", words="checks", killed=False):
         """Stage 10 of release.sh with the word, the real pipe-checks.sh and the real engine, on made-up checks. -> (its lines, release.log)"""
         os.makedirs(f"{self.home}/here/linux-build", exist_ok=True)
         with open(f"{self.home}/here/linux-build/start-image.sh", "w", encoding="ascii") as f:
@@ -334,10 +344,11 @@ class TheSwitch(MadeUp):
         self.write(".gitignore", "__pycache__/\n")
         self.steps(steps)
         self.commit()
-        return self.go_on(before, words)
+        return self.go_on(before, words, killed)
 
-    def go_on(self, before="", words="checks"):
-        """The same again, as release.sh --resume does it. It must end like release.sh: 1 and no stamp with a red line, else 0 and a stamp."""
+    def go_on(self, before="", words="checks", killed=False):
+        """The same again, as release.sh --resume does it. It must end like release.sh: 1 and no stamp with a red line, else 0 and a stamp.
+        killed: `before` kills it, and that is all that is asked."""
         r = bash(f"""{self.HERE} repo={self.repo} full=$(git -C {self.repo} rev-parse HEAD) here={self.home}/here lib={RELEASE}/lib
                      out={self.home}/out work={self.home}/work log={self.home}/log; mkdir -p "$work"; : >"$log"
                      {self.AROUND}
@@ -348,6 +359,8 @@ class TheSwitch(MadeUp):
                  KILN_PIPE_STAGES=words, **{k: v for k, v in self.env().items() if k not in ("PIPE_STORE", "PIPE_RUNS")})
         with open(f"{self.home}/log", encoding="utf-8") as f:
             log = f.read()
+        if killed:
+            return self.assertEqual(-9, r.returncode, r.stdout + r.stderr + log)
         lines = r.stdout.splitlines()
         results = [x for x in lines if x.startswith(("PASS  ", "FAIL  "))]
         red = any(x.startswith("FAIL") for x in results)
@@ -561,6 +574,110 @@ class TheSwitch(MadeUp):
                 self.assertIn("  | it is broken", log)
                 open(f"{self.home}/mended", "w").close()
                 self.assertEqual([self.BOTH[0], f"{self.BOTH[1]} (red before: FAIL)"], self.short(self.go_on(*second)[0]))
+
+    # ------------------------------------------------------------ the word gate: the labs on real servers, a run of their own
+
+    def gate(self, script="true", more=""):
+        """The same release with two labs behind the stage of the samples."""
+        labs = "".join(f"""[check.gate-lab-{n}]\nrun = "pipeline/run/lab-{n}.sh"\nsrc = ["release:samples/*"]\ndeps = ["stage:samples"]\nkind = "lab"\n"""
+                       f"""out = ["lab/**"]\ntier = "release"\nclass = "release"\nowner = "x"\nprotects = "x"\nwhy = "lab {n}"\n""" for n in "ab")
+        when = f"[[ -e {self.home}/work/early/lists/folder.json ]] && echo late >>{self.home}/gate-count || echo early >>{self.home}/gate-count\n"
+        self.write("pipeline/run/lab-a.sh", "#!/usr/bin/env bash\nmkdir $PIPE_OUT/lab; echo a server >$PIPE_OUT/lab/kiln.log\n" + when + script + "\n")
+        self.write("pipeline/run/lab-b.sh", "#!/usr/bin/env bash\nmkdir $PIPE_OUT/lab; echo a server >$PIPE_OUT/lab/kiln.log; echo ${PIPE_FIRST:-} \n")
+        self.write("pipeline/checks/gate.toml", 'schema = 1\n[target.release-gate]\nwhy = "x"\nsteps = ["gate-lab-a", "gate-lab-b"]\n' + labs + more)
+        return self.two()
+
+    LABS = ["PASS  lab a", "PASS  lab b"]
+    LABS_ENDED = """for ((i = 0; i < 300; i++)); do [[ $(grep -shE '"ev": "(end|again)".*gate-lab-' $work/pipe/gate-runs/*/journal.jsonl | wc -l) -ge 2 ]] && break; sleep 0.1; done"""
+
+    def gate_count(self):
+        with open(f"{self.home}/gate-count", encoding="ascii") as f:
+            return f.read().split()
+
+    def test_the_labs_run_beside_the_build_and_their_lines_follow_the_checks(self):
+        lines, log = self.go(self.gate(), self.early(self.ENDED + "\n" + self.LABS_ENDED), "checks files gate")
+        self.assertEqual((self.BOTH + self.LABS, ["early"], ["early"]), (lines, self.count(), self.gate_count()), log)
+        self.assertIn("gate: the labs begin when the runtime is finished", log)
+        self.assertFalse(os.path.exists(f"{self.home}/work/checks/gate"), "only what is not green leaves its evidence")
+
+    def test_the_labs_without_the_word_files_and_none_without_their_own(self):
+        lines, _ = self.go(self.gate(), 'mkdir -p $out/samples; echo "a sample" >$out/samples/a.zip', "checks gate")
+        self.assertEqual(self.BOTH + self.LABS, lines)
+        self.afresh()
+        self.assertEqual(self.BOTH, self.go_on('mkdir -p $out/samples; echo a >$out/a.txt; echo "a sample" >$out/samples/a.zip', "checks")[0])
+
+    def test_a_red_lab_stops_the_release_and_the_others_are_played_all_the_same(self):
+        lines, _ = self.go(self.gate("echo the dog did not come; exit 1"), self.early(self.ENDED + "\n" + self.LABS_ENDED), "checks files gate")
+        self.assertEqual(self.BOTH + [f"FAIL  lab a (see pipe log gate-lab-a) (see {self.home}/log)", "PASS  lab b"], lines)
+        with open(f"{self.home}/work/checks/gate/gate-lab-a/lab/kiln.log", encoding="ascii") as f:
+            self.assertEqual("a server\n", f.read())
+
+    def test_a_lab_that_cannot_say_needs_somebodys_word(self):
+        said = """echo '{"verdict": "UNSURE", "message": "the server was slow"}' >$PIPE_REPORT; exit 1"""
+        before = 'mkdir -p $out/samples; echo "a sample" >$out/samples/a.zip'
+        lines, _ = self.go(self.gate(said), before, "checks gate")
+        self.assertEqual(self.BOTH + [f"FAIL  lab a (see pipe log gate-lab-a) [UNSURE] (see {self.home}/log)", "PASS  lab b"], lines)
+        self.pipe("accept", "gate-lab-a", "--reason", "looked at by hand", "--by", "somebody", want=0, PIPE_RUNS=f"{self.home}/work/pipe/gate-runs",
+                  PIPE_STORE=f"{self.home}/work/pipe/store")
+        self.assertEqual("PASS  lab a (accepted: gate-lab-a: looked at by hand, somebody)", self.go_on(before, "checks gate")[0][2])
+
+    def test_no_answer_of_the_labs_beside_the_build_is_asked_for_again(self):
+        """The build may have been what made the server slow: the labs alone are played again, not the checks."""
+        slow = f"""[[ -e {self.home}/work/early/lists/folder.json ]] || echo '{{"verdict": "UNSURE", "message": "slow"}}' >$PIPE_REPORT; true"""
+        lines, log = self.go(self.gate(slow), self.early(self.ENDED + "\n" + self.LABS_ENDED), "checks files gate")
+        self.assertEqual((self.BOTH + ["PASS  lab a (red before: UNSURE)", "PASS  lab b"], ["early"], ["early", "late"]),
+                         (self.short(lines), self.count(), self.gate_count()), log)
+        with open(f"{self.home}/work/checks/gate/early/gate-lab-a/lab/kiln.log", encoding="ascii") as f:
+            self.assertEqual("a server\n", f.read())
+        self.assertEqual(["early"], os.listdir(f"{self.home}/work/checks/gate"), "the green ones leave nothing")
+
+    def test_a_lab_that_is_red_once_leaves_what_it_was_red_with(self):
+        """Red and then green beside the build, green on the finished folder: the fault that comes and goes can still be looked at."""
+        once = f"""[[ -e {self.home}/was-red ]] || {{ touch {self.home}/was-red; echo the dog did not come >$PIPE_OUT/lab/kiln.log; exit 1; }}"""
+        lines, log = self.go(self.gate(once), self.early(self.ENDED + "\n" + self.LABS_ENDED), "checks files gate")
+        self.assertEqual((self.BOTH + ["PASS  lab a (red before: UNSURE)", "PASS  lab b"], "early"), (self.short(lines), self.gate_count()[0]), log)
+        said = {}
+        for f in ("lab", "red-1/lab"):
+            with open(f"{self.home}/work/checks/gate/early/gate-lab-a/{f}/kiln.log", encoding="ascii") as text:
+                said[f] = text.read()
+        self.assertEqual({"lab": "a server\n", "red-1/lab": "the dog did not come\n"}, said)
+
+    def killed_while_a_lab_plays(self, words, before, again, first):
+        """release.sh is killed when lab a has begun for the first time (`first`: what the lab does then); --resume has to end with every line green."""
+        self.go(self.gate(f"[[ -e {self.home}/lab ]] && exit 0; echo $$ >{self.home}/lab; {first}"), before, words, killed=True)
+        with open(f"{self.home}/lab", encoding="ascii") as f:
+            lab = f.read().strip()
+        with open(glob.glob(f"{self.home}/work/pipe/gate-runs/*/journal.jsonl")[0], encoding="utf-8") as f:
+            engine = next(json.loads(x) for x in f if '"ev": "begin"' in x)["pid"]
+        end = time.monotonic() + 15
+        while "files" in words and any(os.path.exists(f"/proc/{p}") for p in (lab, engine)):
+            self.assertLess(time.monotonic(), end, "a lab of a build that is gone is still played")
+            time.sleep(0.1)
+        lines, log = self.go_on(again, words)
+        self.assertEqual(self.BOTH + self.LABS, self.short(lines), log)
+        return self.gate_count()
+
+    PLAYS = "until [[ -s {0}/lab ]]; do sleep 0.1; done"
+
+    def test_a_release_that_is_killed_while_the_labs_play_beside_the_build(self):
+        kill = self.PLAYS.format(self.home) + "; exec >&-; kill -9 $$"
+        self.assertEqual(2, len(self.killed_while_a_lab_plays("checks files gate", self.early(kill), self.early(self.ENDED + "\n" + self.LABS_ENDED), "sleep 50")))
+
+    def test_a_release_that_is_killed_while_it_waits_for_the_labs(self):
+        kill = f"({self.PLAYS.format(self.home)}; sleep 1; kill -9 $$) >&- 2>&- &"
+        self.assertEqual(2, len(self.killed_while_a_lab_plays("checks files gate", self.early(self.ENDED, last=kill), self.early(self.ENDED + "\n" + self.LABS_ENDED), "sleep 50")))
+
+    def test_a_release_that_is_killed_while_the_labs_play_on_the_finished_folder(self):
+        """The engine plays on by itself, and the next command follows it: no lab is played twice."""
+        before = f"""mkdir -p $out/samples; echo "a sample" >$out/samples/a.zip; ({self.PLAYS.format(self.home)}; kill -9 $$) >&- 2>&- &"""
+        self.assertEqual(1, len(self.killed_while_a_lab_plays("checks gate", before, "", "sleep 4")))
+
+    def test_a_build_that_is_no_release_does_not_pass_for_one_with_labs(self):
+        os.makedirs(f"{self.home}/here")
+        with open(f"{self.home}/here/checks.sh", "w", encoding="ascii") as f:
+            f.write('run_checks() { results+=("PASS  by run_checks"); }\n')
+        lines, _ = self.go(self.gate(), "launcher_only=1", "checks gate")
+        self.assertEqual(["PASS  by run_checks", "FAIL  the labs of the release gate did not run: they are for a release, and this is a build of the launcher alone"], lines)
 
     def test_a_build_that_the_steps_do_not_fit_gets_its_files_early_and_no_check(self):
         self.go(self.two(), "", "checks")
