@@ -377,6 +377,8 @@ def by_hand(argv):
         for d in ("src", "dep", "in", "out", "tmp", "home"):
             os.mkdir(f"{tmp}/{d}")
         for p in files if o.whole else src:
+            if os.path.isdir(f"{REPO}/{p}") and not os.path.islink(f"{REPO}/{p}"):
+                continue  # git lists a submodule as one entry
             os.makedirs(os.path.dirname(f"{tmp}/src/{p}"), exist_ok=True)
             shutil.copy2(f"{REPO}/{p}", f"{tmp}/src/{p}", follow_symlinks=False)
         for kind, folder in (("dep", "dep"), ("input", "in")):
