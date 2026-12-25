@@ -8,7 +8,6 @@ from concurrent.futures import ThreadPoolExecutor
 import contextlib
 import fcntl
 import hashlib
-import importlib.util
 import json
 import os
 from pathlib import Path
@@ -17,6 +16,7 @@ import sys
 import threading
 import time
 import traceback
+import types
 
 import formats
 
@@ -27,6 +27,7 @@ from .parts import Parts, canonical
 from .play import Broken, CHANNEL_MODS, Lab, Machine, NotDone, ServerGone, Stopped
 
 LAB_TOOLS = "kiln/services/kiln-labbot.dll"  # no release has it; without it no bot can join
+EVIDENCE_DAYS = 30
 
 
 def class_of():
@@ -49,7 +50,7 @@ class Setup:
         """The part of this kind that the run uses: the one named, or the only one there is."""
         have = [p for p in self.parts.all() if p.kind == kind]
         if key:
-            got = [p for p in have if p.key == key or p.digest.startswith(key)]
+            got = [p for p in have if p.key == key] or [p for p in have if p.digest.startswith(key)]
             if len(got) != 1:
                 raise Machine(f"this machine has no part {kind}/{key}; it has {', '.join(p.key for p in have) or 'none of that kind'}. {how}")
         else:
@@ -81,10 +82,10 @@ def script_of(s):
     if not s.script:
         return {}, dict(judge.FUNCTIONS)
     name = "lab_steps_" + hashlib.sha256(str(s.script).encode()).hexdigest()[:12]
-    spec = importlib.util.spec_from_file_location(name, s.script)
-    module = importlib.util.module_from_spec(spec)
+    module = types.ModuleType(name)
+    module.__file__ = str(s.script)
     try:
-        spec.loader.exec_module(module)
+        exec(compile(s.script.read_bytes(), str(s.script), "exec"), vars(module))  # not imported: that would leave its compiled form in the repository
     except Exception as exc:
         raise Broken(f"steps.py cannot be loaded: {type(exc).__name__}: {exc}") from None
     own = {n: f for n, f in vars(module).items() if callable(f) and not n.startswith("_") and getattr(f, "__module__", "") == name}
@@ -141,7 +142,9 @@ def play(s, setup, parted, folder, evidence):
         def course():
             verbs, _ = script_of(s)
             lab.lib = bot_client(setup.repo)
+            lab.heed()
             bench.lay_out()
+            lab.heed()
             bench.start(lab)
             lab.everybody(first=True)
             lab.run(verbs)
@@ -307,11 +310,28 @@ def line_of(r):
     return f"{r['verdict']:7} {r['step'].removeprefix('lab/')} ({took}): {r['message']}"
 
 
+MEANS = {"PASS": "Kiln does here what it should.", "FAIL": "Kiln is broken here, or the scenario asks for what Kiln never promised.",
+         "UNSURE": "This says nothing about Kiln, neither good nor bad.", "INFRA": "The machine or a part of the lab failed. Nothing is known about Kiln.",
+         "BROKEN": "The lab itself is wrong: its scenario, its script or its mod. Nothing is known about Kiln.", "STOPPED": "Somebody stopped it."}
+
+
+def told(s, r):
+    """A result for a person who wants to know whether Kiln is broken, and where."""
+    out = [line_of(r)]
+    if r["verdict"] != "PASS":
+        at = r["findings"][0] if r["findings"] else {}
+        out += [f"        {MEANS[r['verdict']]}"]
+        out += [f"        what is asked: {at['file']}:{at.get('line', 1)}"] if at.get("file") else []
+        out += [f"        the code it is about: {', '.join(s.touches)}"] if r["verdict"] in ("FAIL", "UNSURE") else []
+    return "\n".join(out)
+
+
 def run_all(found, setup, known, once=False):
     """Every scenario; returns their results in the order given. A lab mod that does not compile makes all that need it BROKEN."""
     home = setup.runs / f"lab-{time.strftime('%Y%m%d-%H%M%S', time.gmtime())}-{os.urandom(3).hex()}"
     home.mkdir(parents=True)
     sweep(setup.runs, home)
+    setup.parts.tidy()
     setup.say(f"run {home}")
     wanted = {}
     for s in found:
@@ -321,7 +341,7 @@ def run_all(found, setup, known, once=False):
                 raise Broken(f"two scenarios of this run have different mods called {m}: {wanted[m]} and {folder}; run them one after the other")
     mods, broken = {}, None
     try:
-        mods = Mods(setup.repo, setup.parts, setup.tree.files, setup.say).get(wanted)
+        mods = Mods(setup.repo, setup.parts, setup.tree.files, setup.say, setup.stop.is_set).get(wanted)
     except BuildFailed as exc:
         broken = exc
         (home / "mods-build.txt").write_text(exc.output, encoding="utf-8")
@@ -350,27 +370,31 @@ _held = []
 
 
 def sweep(runs, home):
-    """Holds this run's folder, and removes the server folders of runs whose runner was killed. Their evidence stays."""
+    """Holds this run's folder, and removes the server folders of runs whose runner was killed. Evidence stays for EVIDENCE_DAYS."""
     f = open(home / ".held", "w")
     fcntl.flock(f, fcntl.LOCK_EX)
     _held.append(f)  # as long as this process lives
     for old in Path(runs).glob("lab-*"):
-        if old == home or not (left := list(old.glob("*/try-*/lab"))):
-            continue
-        with contextlib.suppress(OSError, Machine), open(old / ".held", "a") as g:
-            fcntl.flock(g, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            for x in left:
-                servers.end_all(x)
-                _remove(x)
+        with contextlib.suppress(OSError, Machine):
+            left, aged = list(old.glob("*/try-*/lab")), time.time() - old.stat().st_mtime > EVIDENCE_DAYS * 86400
+            if old == home or not left and not aged:
+                continue
+            with open(old / ".held", "a") as g:
+                fcntl.flock(g, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                for x in left:
+                    servers.end_all(x)
+                    _remove(x)
+                if aged:
+                    _remove(old)
 
 
 def again_from(folder, repo, use=None):
     """Judges kept evidence again, with the scenario that lies in it or another version of it. (verdict, message, facts, controls)"""
     folder = Path(folder)
     record = judge.Record.load(folder)
-    s = scenarios.Reader(use or folder / "scenario", repo).read()
-    if s is None:
-        raise Broken(f"{use or folder / 'scenario'} has no scenario that can be read")
+    s, problems = scenarios.questions(use or folder / "scenario", repo)
+    if problems:
+        raise Broken("; ".join(map(str, problems[:3])) + (f"; {len(problems) - 3} more" if len(problems) > 3 else ""))
     return judged(s, record, record.end["end"], record.end["why"], record.end["unclean"])
 
 

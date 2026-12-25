@@ -63,6 +63,22 @@ class Check(world.World):
             ('near = "A"', 'near = "dummy"', "dummy", ""),
             ("by = [2, 0, 0]", "by = [2, 0]", "by", ""),
             ("[[fact]]", "[[facts]]", "facts", "fact"),
+            ("times = 3", "times = 0", "times", "from 1"),
+            ("within_s = 5", "within_s = 0", "within_s", "more than 0"),
+            ("within_s = 5", "within_s = inf", "within_s", "more than 0"),
+            ("limit_s = 20", "limit_s = nan", "limit_s", ""),
+            ("by = [2, 0, 0]", "by = [2, 0, nan]", "by", ""),
+            ("new  = true", 'new  = true\nconfig = { "kiln/config/network.json" = "" }', "network.json", "the lab writes this file itself"),
+            ("new  = true", 'new  = true\nconfig = { "./Enshrouded_Server.json" = "" }', "Enshrouded_Server.json", "the lab writes this file itself"),
+            ('expect = "hits(dummy) == 3"', 'expect = "hits(dummy) >= 0"', "never below 0", ""),
+            ('expect = "hits(dummy) == 3"', 'expect = "0 <= hits(dummy)"', "never below 0", ""),
+            ('expect = "hits(dummy) == 3"', 'expect = "hits(dummy) > -1"', "never below 0", ""),
+            ('expect = "hits(dummy) == 3"', 'expect = "hits(dummy) == 3 or true"', "always holds", ""),
+            ('expect = "hits(dummy) == 3"', 'expect = "len([1, 2]) == 2"', "asks nothing", ""),
+            ('expect = "hits(dummy) == 3"', 'expect = "said(\\"x\\", 2) == 0"', "no start 2", "starts 1 times"),
+            ('expect = "hits(dummy) == 3"', 'expect = "len(errors(0)) == 0"', "no start 0", ""),
+            ('expect = "hits(dummy) == 3"', 'expect = "item_count(dummy, \\"Weapon_T1_1H_Swrod_01\\") == 1"', "Weapon_T1_1H_Swrod_01", "Weapon_T1_1H_Sword_01"),
+            ('id = "three blows were made"', 'id = "Kiln caught no fault"', "Kiln caught no fault", "by itself"),
         ]
         for old, new, names, proposes in cases:
             with self.subTest(new):
@@ -71,6 +87,16 @@ class Check(world.World):
                 self.assertIn(names, got)
                 self.assertIn(proposes, got)
                 self.assertRegex(got, r"(?m)^labs/combat\.hits/scenario\.toml:\d+: ")
+
+    def test_facts_that_can_fail_are_left_alone(self):
+        for text in ("hits(dummy) >= 1", "hits(dummy) > 0", "damage(dummy) <= 0", "hits(dummy) - 3 >= 0", "swings(A) >= hits(dummy)", 'said("x", 1) == 0'):
+            with self.subTest(text):
+                self.assertEqual(self.wrong(HITS.replace("hits(dummy) == 3", text.replace('"', '\\"'))), "")
+
+    def test_a_gate_needs_a_control(self):
+        text = HITS.replace("limit_s = 20", "limit_s = 20\ngate = true")
+        self.assertEqual(self.wrong(text), "")
+        self.assertIn("no [[control]]", self.wrong(text.partition("[[control]]")[0]))
 
     def test_the_line_is_the_right_one(self):
         got = self.wrong(HITS.replace("times = 3", "tims = 3"))
@@ -107,9 +133,32 @@ class Check(world.World):
                             ("def own(lab):\n    return undefined_name\n", "undefined_name"), ("def own(lab)\n", "no Python"), ("def own(x):\n    pass\n", "own"),
                             ("def own(lab):\n    lab.pause(1)\n", "why"), ("import subprocess\ndef own(lab):\n    pass\n", "subprocess"),
                             ("def own(lab, more):\n    pass\n", "needs more"), ("def swing(lab):\n    pass\ndef own(lab):\n    pass\n", "already"),
-                            ("def own(lab):\n    pass\ndef hits(record):\n    pass\n", "already")):
+                            ("def own(lab):\n    pass\ndef hits(record):\n    pass\n", "already"),
+                            ("from time import sleep as nap\ndef own(lab):\n    nap(3)\n", "no sleep"), ("import asyncio\ndef own(lab):\n    pass\n", "asyncio"),
+                            ("import os\ndef own(lab):\n    os.system('ls')\n", "os.system"), ("def own(lab):\n    lab.do('swng', 'A', at='dummy')\n", "'swing'"),
+                            ("def own(lab):\n    lab.do('swing', 'A', at='dummy', tims=3)\n", "'times'"), ("def own(lab):\n    lab.do('swing', 'A')\n", "at is missing"),
+                            ("def own(lab):\n    lab.do('swing', at='dummy')\n", "who does it"), ("def own(lab):\n    lab.wait('swing.dun', within_s=1)\n", "swing.done"),
+                            ("def own(lab):\n    lab.came(event='hit.dun')\n", "hit.done"), ("def own(lab):\n    lab.bots['A'].bot.mov_to(1)\n", "move_to"),
+                            ("def own(lab):\n    lab.labbot.spwn_fixture('x')\n", "spawn_fixture"), ("def own(lab):\n    lab.player('A').bot.stay(2)\n", "no sleep"),
+                            ("def own(lab):\n    end = time.monotonic() + 5\n    while time.monotonic() < end:\n        pass\n", "this loop never asks"),
+                            ("def own(lab):\n    return 'Weapon_T1_1H_Swrod_01'\n", "Weapon_T1_1H_Sword_01")):
             with self.subTest(body):
                 self.assertIn(names, self.script(body))
+
+    def test_what_steps_py_may_do(self):
+        good = """def own(lab, what):
+    lab.do("swing", "A", at="dummy", times=2)
+    lab.wait("swing.done", count=2, within_s=5)
+    while lab.came("hit.done", within_s=1) < 1:
+        lab.settle(10)
+    lab.player("A").bot.move_to(1, 2, 3)
+    lab.labbot.spawn_fixture("X", 1, 2, 3)
+    lab.pause(1, "no event tells it")
+    return "SOME_WORD"
+"""
+        self.assertEqual(self.script(good, 'do = "own"\nwhat = { a = ["Weapon_T1_1H_Sword_01"] }\n'), "")
+        self.assertIn("waits without an event", "\n".join(map(str, self.last)))  # a pause is shown to everybody
+        self.assertIn("Weapon_T1_1H_Swrod_01", self.script(good, 'do = "own"\nwhat = { a = ["Weapon_T1_1H_Swrod_01"] }\n'))
 
     def test_a_mod_that_cannot_be_used(self):
         text = HITS.replace('mods = ["lab-agent"]', 'mods = ["lab-agent", "probe"]')

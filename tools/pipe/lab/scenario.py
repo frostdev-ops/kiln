@@ -6,13 +6,15 @@ server or runs the scenario's script; the script is only read.
 """
 import ast
 from dataclasses import dataclass, field
-import functools
+import inspect
 import json
 import os
 from pathlib import Path
 import re
 import subprocess
 import tomllib
+
+import graph
 
 from . import expect, judge, seen, verbs
 from .expect import Wrong, like
@@ -31,10 +33,12 @@ TOP = {"schema": (int, True), "id": (str, True), "about": (str, True), "level": 
 SERVER = {"new": (bool, False), "world": (str, False), "save": (str, False), "mods": (list, True), "rows": (list, False), "config": (dict, False)}
 PLAYER = {"name": (str, True), "kind": (str, True), "group": (str, False), "join": (bool, False), "ready": (str, False)}
 STEP = {"do": (str, True), "who": (str, False), "as": (str, False), "until": (dict, False)}
-UNTIL = {"event": "event?", "line": "text?", "count": "whole?", "within_s": "number", "where": "where?"}
+UNTIL = {"event": "event?", "line": "text?", "count": "whole?", "within_s": "seconds", "where": "where?"}
 ASKED = {"id": (str, True), "expect": (str, True)}
 TYPE_NAMES = {int: "a whole number", str: "a text", bool: "true or false", list: "a list", dict: "a table", (int, float): "a number"}
 GROUPS = ("admin", "least")
+THE_LABS = ("enshrouded_server.json", "kiln/config/network.json")  # the ports of this lab stand there
+ONLY_ITEMS = ("Weapon_", "Armor_", "Ammo_", "Food_", "Consumable_", "Tool_", "Shield_", "Ring_", "Backpack_")  # nothing but an item is called so
 
 
 @dataclass(frozen=True)
@@ -105,6 +109,7 @@ class Reader:
 
     def __init__(self, folder, repo):
         self.folder, self.repo, self.found = Path(folder), Path(repo), []
+        self.name = self.folder.name  # what the id must be; "" for a scenario in the evidence of a run
         self.path = self.folder / "scenario.toml"
         self.file = _short(self.path, self.repo)
         self.places = Places("")
@@ -155,8 +160,8 @@ class Reader:
             self.wrong(f"level {s.level!r} is {LEVELS[s.level]}, and that is not built: this runner knows level \"server\"", key="level")
         if s.id and not ID.fullmatch(s.id):
             self.wrong(f"id {s.id!r}: small letters, digits, dots and dashes only", key="id")
-        elif s.id and s.id != self.folder.name:
-            self.wrong(f"id is {s.id!r} but the folder is called {self.folder.name!r}: they must be the same", key="id")
+        elif s.id and self.name and s.id != self.name:
+            self.wrong(f"id is {s.id!r} but the folder is called {self.name!r}: they must be the same", key="id")
         if not 0 < s.limit_s <= MOST_S:
             self.wrong(f"limit_s must be more than 0 and at most {MOST_S}", key="limit_s")
         for x in s.needs:
@@ -222,6 +227,8 @@ def bad_file(rel, content):
         return "is a path inside the server's folder, with /"
     if rel.endswith((".exe", ".dll", ".kfc")):
         return "is a program or the game's data, not a setting"
+    if os.path.normpath(rel).lower() in THE_LABS:
+        return "the lab writes this file itself: the ports of this server stand in it"
     if not isinstance(content, (str, dict)):
         return "its content is a text, or a table that is written as JSON"
     return None
@@ -282,6 +289,22 @@ class Known:
             return {r[1] for r in rows if len(r) > 1} | {r[0] for r in rows}
         return self._once("items", read)
 
+    def no_item(self, text):
+        """Why a text of steps.py, or of a step that it defines, must be a mistyped item, or None."""
+        if not text.startswith(ONLY_ITEMS) or text in self.items or not WORD.fullmatch(text) or self.in_code([text]):
+            return None
+        return f"the game has no item {text!r}" + like(text, self.items)
+
+    @property
+    def bots(self):
+        """What the bots' client has: class -> its methods and fields, read from tools/labbot/labbot.py."""
+        def read():
+            tree = ast.parse((self.repo / "tools/labbot/labbot.py").read_text(encoding="utf-8"))
+            return {c.name: {x.name for x in c.body if isinstance(x, ast.FunctionDef)}
+                    | {x.attr for x in ast.walk(c) if isinstance(x, ast.Attribute) and isinstance(x.ctx, ast.Store) and getattr(x.value, "id", "") == "self"}
+                    for c in tree.body if isinstance(c, ast.ClassDef)}
+        return self._once("bots", read)
+
     def in_code(self, words):
         """Those of `words` that stand somewhere in the repository between quotes or in its catalogues."""
         words = sorted(set(words))
@@ -325,6 +348,7 @@ class Checker:
         self.r, self.s, self.known = reader, scenario, known
         self.verbs, self.functions = {}, {}   # those of steps.py: name -> (must, may) and name -> (fewest, most)
         self.made = {}                        # name -> number of the step that makes it
+        self.starts = 1 + sum(st["do"] == "restart" for st in scenario.steps)  # None when steps.py makes some too
 
     def all(self):
         s = self.s
@@ -418,6 +442,9 @@ class Checker:
         for k in st["fields"]:
             if k not in must and k not in may and may != "any":
                 self.step_wrong(st, f"the function {st['do']} in steps.py has no parameter {k!r}" + like(k, [*must, *may]), k)
+        for text in _texts(st["fields"]):
+            if why := self.known.no_item(text):
+                self.step_wrong(st, why)
         for k in must:
             if k != "who" and k not in st["fields"]:
                 self.step_wrong(st, f"the function {st['do']} in steps.py needs {k}")
@@ -445,7 +472,7 @@ class Checker:
 
     def bad(self, t, v, st, templates):
         """Why a value is not of this type, or None."""
-        number = isinstance(v, (int, float)) and not isinstance(v, bool)
+        number = _number(v)
         if t == "place":
             if isinstance(v, dict):
                 if set(v) - {"near", "by"} or "near" not in v or not _three(v.get("by", [0, 0, 0])):
@@ -454,7 +481,7 @@ class Checker:
             return None if _three(v) else "must be " + verbs.TYPES["place"]
         if t == "thing":
             return self.thing(v, st)
-        ok = {"number": number, "whole": number and isinstance(v, int) and v >= 0, "start": number and isinstance(v, int), "yes": isinstance(v, bool), "axis": number and -1 <= v <= 1,
+        ok = {"number": number, "whole": number and isinstance(v, int) and v >= 1, "seconds": number and 0 < v <= MOST_S, "start": number and isinstance(v, int), "yes": isinstance(v, bool), "axis": number and -1 <= v <= 1,
               "mods": isinstance(v, list) and all(isinstance(x, str) for x in v), "values": isinstance(v, dict) and v, "files": isinstance(v, dict)}
         if not ok.get(t, isinstance(v, str) and bool(v)):
             return "must be " + verbs.TYPES[t]
@@ -489,7 +516,7 @@ class Checker:
         names = {*(p.get("name") for p in self.s.players), *self.made, *more}
         try:
             tree = expect.parse(text)
-            found = expect.problems(tree, names, self.functions)
+            found = expect.problems(tree, names, self.functions, judge.PLAIN)
             for n in expect.walk(tree):
                 found += self.call(n)
         except Wrong as exc:
@@ -497,8 +524,19 @@ class Checker:
         return f"{text!r}: " + "; ".join(why for _, why in sorted(found, key=lambda x: x[0])) if found else None
 
     def call(self, n):
-        """What only a look at a call's arguments shows: events and rows that do not exist, mods that are not there."""
-        if n.kind != "call" or not n.kids or n.kids[0].kind != "value" or not isinstance(n.kids[0].value, str):
+        """What only a look at a call's arguments shows: events and rows that do not exist, mods that are not there, starts that never were."""
+        if n.kind != "call":
+            return []
+        out, takes = [], list(inspect.signature(judge.FUNCTIONS[n.value]).parameters)[1:] if n.value in judge.FUNCTIONS else []
+        given = {name: k.value for name, k in zip(takes, n.kids) if k.kind == "value"}
+        if "start" in given and self.starts and (expect.kind_of(given["start"]) != "number" or given["start"] not in range(1, self.starts + 1)):
+            out.append((n.at, f"{n.value}(): there is no start {expect.show(given['start'])}: the server of this scenario starts {self.starts} times"))
+        if n.value == "item_count" and isinstance(given.get("item"), str) and given["item"] not in self.known.items:
+            out.append((n.at, f"the game has no item {given['item']!r}" + like(given["item"], self.known.items)))
+        return out + self.first_word(n)
+
+    def first_word(self, n):
+        if not n.kids or n.kids[0].kind != "value" or not isinstance(n.kids[0].value, str):
             return []
         first, out = n.kids[0].value, []
         if n.value == "count":
@@ -524,20 +562,22 @@ class Checker:
         ids = {}
         for table, xs in (("fact", self.s.facts), ("control", self.s.controls)):
             for n, x in enumerate(xs, 1):
+                if x.get("id") == judge.FAULTS:
+                    self.r.wrong(f"[[{table}]] {n}: {x['id']!r} is a fact that the lab adds to every scenario by itself", table, n, "id")
                 if x.get("id") in ids:
                     self.r.wrong(f"[[{table}]] {n}: the id {x['id']!r} is taken by [[{ids[x['id']]}]]", table, n, "id")
                 elif "id" in x:
                     ids[x["id"]] = f"{table}"
-                if "expect" in x and (why := self.expression(x["expect"])):
+                if "expect" in x and (why := self.expression(x["expect"]) or judge.always(expect.parse(x["expect"]))):
                     self.r.wrong(f"[[{table}]] {n}: {why}", table, n, "expect")
         if self.s.gate and not self.s.controls:
-            self.r.wrong("it guards a release and has no [[control]]: nothing shows that it can fail", key="gate", level="note")
+            self.r.wrong("it guards a release and has no [[control]]: nothing would show that its facts mean anything", key="gate")
 
     # ---- the rest ----
     def touches(self):
         files = self.known.files
         for x in self.s.touches:
-            if not isinstance(x, str) or not any(map(pattern_of(x).fullmatch, files)):
+            if not isinstance(x, str) or not any(map(graph.pattern(x).fullmatch, files)):
                 self.r.wrong(f"touches {x!r} is no file of this repository", key="touches")
         if not self.s.touches and not any(p.text.startswith("touches") for p in self.r.found):
             self.r.wrong("touches is empty: which files should make this lab run?", key="touches")
@@ -607,7 +647,9 @@ class Checker:
             self.r.found.append(Problem(file, getattr(node, "lineno", 1), text, level))
 
         try:
-            tree = ast.parse(path.read_text(encoding="utf-8"), str(path))
+            text = path.read_text(encoding="utf-8")
+            tree = ast.parse(text, str(path))
+            self.starts = None if re.search(r"""\.restart\(|["']restart["']""", text) else self.starts
         except (SyntaxError, UnicodeDecodeError, ValueError) as exc:
             self.r.found.append(Problem(file, getattr(exc, "lineno", None) or 1, f"is no Python: {getattr(exc, 'msg', exc)}"))
             return
@@ -631,14 +673,17 @@ class Checker:
                 self.functions[f.name] = (len(must) - 1, 99 if a.vararg else len(names) - 1)
             else:
                 wrong(f"{f.name}: a step's function begins with the parameter `lab`, one for `expect` with `record`, a helper's name with _", f)
-        Script(tree, wrong).look()
+        Script(tree, wrong, self).look()
+
+
+NO_SLEEP = "no sleep in a lab: wait for an event (lab.wait), for server steps (lab.settle), or say why (lab.pause)"
 
 
 class Script(ast.NodeVisitor):
     """What the nine Python errors of two days in the old labs were: sleeps, names that do not exist, calls that the bot client has not."""
 
-    def __init__(self, tree, wrong):
-        self.tree, self.wrong = tree, wrong
+    def __init__(self, tree, wrong, checker):
+        self.tree, self.wrong, self.checker, self.bots = tree, wrong, checker, checker.known.bots
         self.lab = {n for n in dir(Lab) if not n.startswith("_")} | {"record", "kept", "players", "labbot", "scenario", "agent", "bench"}
 
     def look(self):
@@ -649,7 +694,7 @@ class Script(ast.NodeVisitor):
             if isinstance(n, (ast.Import, ast.ImportFrom)):
                 known |= {(a.asname or a.name).split(".")[0] for a in n.names}
                 for a in n.names:
-                    self.imported(n, a.name)
+                    self.imported(n, a.name if isinstance(n, ast.Import) else f"{n.module or ''}.{a.name}")
             elif isinstance(n, (ast.FunctionDef, ast.ClassDef)):
                 known.add(n.name)
             elif isinstance(n, ast.Name) and not isinstance(n.ctx, ast.Load):
@@ -669,20 +714,54 @@ class Script(ast.NodeVisitor):
                 if n.value.id == "seen" and not hasattr(seen, n.attr):
                     self.wrong(f"seen has no {n.attr!r}" + like(n.attr, dir(seen)), n)
                 if n.attr == "sleep":
-                    self.wrong("no sleep in a lab: wait for an event (lab.wait), for server steps (lab.settle), or say why (lab.pause)", n)
-            if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in ("sleep", "eval", "exec"):
+                    self.wrong(NO_SLEEP, n)
+                if n.value.id == "os" and n.attr.startswith(("system", "popen", "spawn", "exec", "fork", "posix_spawn", "kill")):
+                    self.wrong(f"os.{n.attr}: a lab's script talks to its server through `lab` and starts or ends nothing by itself", n)
+            if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Attribute):  # who.bot.x, lab.labbot.x
+                of = {"bot": "Bot", "labbot": "Lab"}.get(n.value.attr)
+                if of and n.attr not in self.bots.get(of, ()):
+                    self.wrong(f"{n.value.attr} has no {n.attr!r}" + like(n.attr, self.bots.get(of, ())) + " (tools/labbot/labbot.py)", n)
+                elif of == "Bot" and n.attr == "stay":
+                    self.wrong(NO_SLEEP, n)
+            if isinstance(n, ast.Constant) and isinstance(n.value, str) and (why := self.checker.known.no_item(n.value)):
+                self.wrong(why, n)
+            if isinstance(n, ast.FunctionDef) and any(a.arg == "lab" for a in n.args.args):
+                for loop in (x for x in ast.walk(n) if isinstance(x, ast.While)):
+                    if not any(isinstance(x, ast.Name) and x.id == "lab" for x in ast.walk(loop)):
+                        self.wrong("this loop never asks `lab` for anything: nobody answers the server in it, and it does not end when the server does", loop)
+            if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in ("sleep", "eval", "exec", "__import__"):
                 self.wrong(f"no {n.func.id}() in a lab", n)
             if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and isinstance(n.func.value, ast.Name) and n.func.value.id == "lab":
                 self.called(n)
 
     def imported(self, node, name):
-        if name.split(".")[0] in ("subprocess", "socket", "threading", "multiprocessing"):
+        if name == "time.sleep":
+            self.wrong(NO_SLEEP, node)
+        if name.split(".")[0] in ("subprocess", "socket", "threading", "multiprocessing", "asyncio", "concurrent", "importlib", "ctypes", "signal"):
             self.wrong(f"imports {name}: a lab's script talks to its server through `lab` and starts nothing of its own", node)
 
     def called(self, n):
-        """lab.f(...) with the arguments that f takes."""
-        import inspect
-        f = getattr(Lab, n.func.attr, None)
+        """lab.f(...) with the arguments that f takes, and the verb or event that stands there as a word."""
+        f, given = getattr(Lab, n.func.attr, None), {k.arg: k.value for k in n.keywords if k.arg}
+        word = n.args[0] if n.args else given.get({"do": "name", "wait": "event", "came": "event"}.get(n.func.attr))
+        word = word.value if isinstance(word, ast.Constant) and isinstance(word.value, str) else None
+        if n.func.attr == "pause":
+            self.wrong("it waits without an event (lab.pause)", n, "note")
+        if word and n.func.attr in ("wait", "came") and (why := self.checker.event(word)):
+            self.wrong(why, n)
+        if word and n.func.attr == "do":
+            verb = verbs.VERBS.get(word)
+            if not verb:
+                self.wrong(f"there is no verb {word!r}" + like(word, verbs.VERBS), n)
+            elif len(given) == len(n.keywords):
+                for k in given:
+                    if k not in verb.fields and k != "who":
+                        self.wrong(f"{word} has no field {k!r}" + like(k, verb.fields), n)
+                for k in verb.must:
+                    if k not in given:
+                        self.wrong(f"{word}: {k} is missing", n)
+                if verb.who == "must" and len(n.args) < 2 and "who" not in given:
+                    self.wrong(f"{word}: who does it? lab.do({word!r}, \"a player's name\", ...)", n)
         if not inspect.isfunction(f) or any(isinstance(a, ast.Starred) for a in n.args) or any(k.arg is None for k in n.keywords):
             return
         try:
@@ -691,27 +770,39 @@ class Script(ast.NodeVisitor):
             self.wrong(f"lab.{n.func.attr}: {exc}", n)
 
 
+def _number(v):
+    """TOML has inf and nan too, and those are no numbers here."""
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and abs(v) < 1e12
+
+
 def _three(v):
-    return isinstance(v, list) and len(v) == 3 and all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in v)
+    return isinstance(v, list) and len(v) == 3 and all(map(_number, v))
 
 
-@functools.lru_cache(maxsize=None)
-def pattern_of(pattern):
-    """The pattern language of pipeline/steps.toml as a regular expression: * stays inside a folder, ** crosses folders."""
-    out, i = "", 0
-    while i < len(pattern):
-        if pattern.startswith("**/", i):
-            out, i = out + "(?:.*/)?", i + 3
-        elif pattern.startswith("**", i):
-            out, i = out + ".*", i + 2
-        else:
-            out, i = out + {"*": "[^/]*", "?": "[^/]"}.get(pattern[i], re.escape(pattern[i])), i + 1
-    return re.compile(out)
+def _texts(v):
+    """Every text in a step's fields, however deep."""
+    if isinstance(v, str):
+        yield v
+    for x in v.values() if isinstance(v, dict) else v if isinstance(v, list) else ():
+        yield from _texts(x)
 
 
 def folders(labs):
     """The scenario folders below the given folders of labs."""
     return [p.parent for home in labs for p in sorted(Path(home).glob("*/scenario.toml"))]
+
+
+def questions(folder, repo):
+    """(Scenario or None, [Problem]) of a scenario whose run is over: only what its questions need is looked at. Its mods and files may be gone."""
+    reader = Reader(folder, repo)
+    reader.name = "" if reader.folder.name == "scenario" else reader.name
+    s = reader.read()
+    if s is not None:
+        checker = Checker(reader, s, Known(repo, []))
+        checker.made = {st["as"]: st["n"] for st in s.steps if st["as"]}
+        checker.script()
+        checker.asked()
+    return s, [p for p in reader.found if p.level == "wrong"]
 
 
 def load(folder, repo, known=None):

@@ -87,6 +87,7 @@ def twice(record, x):
         code, said = self.pipe("run")
         self.assertEqual(code, 4)
         self.assertRegex(said, r"ValueError.*steps\.py:4")
+        self.assertEqual(list((self.repo / "labs").rglob("__pycache__")), [])  # it is a source folder, and the evidence is made of it
 
     # ---- several at once, and other runners ----
     def test_side_by_side(self):

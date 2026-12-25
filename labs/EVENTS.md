@@ -25,7 +25,14 @@ have no `step`, and `settle` cannot be used. When both are there, the agent's co
 taken from both: the agent sees the exceptions of C# mods, Kiln's log has the faults in native code, which the agent never sees.
 
 A lab mod can tell events of its own through the agent: `Mods.Send("lab-agent", "event", "{\"event\": \"done\", \"count\": 3}")` is the
-event `<the mod's id>.done`.
+event `<the mod's id>.done`. Its `step` is the one in which the agent read the message, up to one later than the mod's own.
+
+What to know when a scenario counts events:
+
+- `fault` may come twice for one fault, from the agent and from the log. Count it only against 0.
+- `bot.left` comes for a bot that never got into the world too. `count("bot.left", "who == 'A'")` is safe, since only players who were there have a name.
+- `events` gives at most 500 events for one question. The runner does not use it: it reads the file, which has them all, and compares their
+  number with the agent's own count (`clock`) before it says anything.
 
 ## The events
 

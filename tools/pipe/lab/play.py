@@ -194,11 +194,14 @@ class Lab:
         else:
             time.sleep(seconds)
         self.read()
-        if self.stop_asked():
-            raise Stopped(f"stopped while {self.doing}")
+        self.heed()
         self.there()
         if self.end is not None and time.monotonic() > self.end:
             raise NotDone(f"the scenario ran longer than its {self.limit:g} s (limit_s), while {self.doing}")
+
+    def heed(self):
+        if self.stop_asked():
+            raise Stopped(f"stopped while {self.doing}")
 
     def there(self):
         """Raises when the server is gone."""

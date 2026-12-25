@@ -5,10 +5,12 @@ import os
 from pathlib import Path
 import signal
 import unittest
+from unittest import mock
 
 import world
 from world import HITS, SHORT, STAMP, plain, put
 import formats
+from lab import run as runner
 
 
 class Runs(world.Running):
@@ -122,8 +124,41 @@ class Runs(world.Running):
         self.assertIn("kiln-labbot.dll", r["message"])
         put(self.tmp / "tools/kiln/services/kiln-labbot.dll", "lab only\n")
         self.assertEqual(self.pipe("part", "add", "tools/t1", self.tmp / "tools")[0], 0)
-        code, said = self.pipe("run", "--runtime", self.tmp / "plain", "--tools", "t1")
-        self.assertEqual(code, 0, said)
+        for tools in ("t1", self.tmp / "tools"):  # a part, or a folder that becomes one
+            code, said = self.pipe("run", "--runtime", self.tmp / "plain", "--tools", tools)
+            self.assertEqual(code, 0, said)
+
+    def test_a_kiln_that_ran_already_is_no_fresh_one(self):
+        """Its settings and its world would be in every lab."""
+        put(self.tmp / "used/dinput8.dll", "kiln\n")
+        put(self.tmp / "used/kiln/logs/kiln.log", "")
+        self.scenario(HITS)
+        for args in (["run", "--runtime", self.tmp / "used"], ["part", "add", "runtime/used", self.tmp / "used"]):
+            code, said = self.pipe(*args)
+            self.assertEqual(code, 4, said)
+            self.assertIn("kiln/logs", said)
+        self.assertIn("no such folder", self.pipe("run", "--tools", self.tmp / "nowhere")[1])
+
+    def test_a_fault_of_the_runner_is_no_red(self):
+        """Python ends with 1 when it gives up, and 1 is what says that Kiln is broken."""
+        self.scenario(HITS)
+        with mock.patch.object(runner, "run_all", side_effect=OSError(5, "Input/output error")):
+            code, said = self.pipe("run")
+        self.assertEqual(code, 3, said)
+        self.assertIn("INFRA: the lab runner itself failed", said)
+        self.scenario(plain())
+        real = runner.one_run
+        with mock.patch.object(runner, "one_run", side_effect=lambda s, *a: 1 / 0 if s.id == "combat.hits" else real(s, *a)):
+            code, said = self.pipe("run")
+        self.assertEqual(code, 3, said)
+        self.assertRegex(said, r"(?m)^PASS +plain\.start")  # the other scenario keeps its result
+
+    def test_no_more_servers_than_the_machine_has_room_for(self):
+        self.scenario(HITS)
+        with mock.patch.dict(os.environ, PIPE_CORES="6"), mock.patch.object(runner, "run_all", side_effect=OSError) as f:
+            for side, want in ((None, 2), ("1", 1), ("9", 2)):
+                self.pipe("run", *(["--side", side] if side else []))
+                self.assertEqual(f.call_args.args[1].room.slots, want)
 
     # ---- judging again ----
     def test_evidence_can_be_judged_again(self):
@@ -133,6 +168,21 @@ class Runs(world.Running):
         other = put(self.tmp / "other/combat.hits/scenario.toml", SHORT.replace("hits(dummy) == 3", "hits(dummy) == 2")).parent
         self.assertEqual(self.pipe("judge", r["evidence"], "--with", other)[0], 0)
         self.assertEqual(self.pipe("judge", self.tmp)[0], 4)
+        put(other / "scenario.toml", SHORT.replace("hits(dummy) == 3", "hits(dumy) == 3"))  # a typo is a mistake, not "not seen"
+        code, said = self.pipe("judge", r["evidence"], "--with", other)
+        self.assertEqual((code, "dummy" in said), (4, True), said)
+        Path(r["evidence"], "record.json").write_text("{")
+        self.assertEqual(self.pipe("judge", r["evidence"])[0], 3)
+
+    def test_the_result_in_plain_words(self):
+        r, said = self.lab(SHORT, "--once", lose=1)
+        self.assertIn("Kiln is broken here", said)
+        self.assertRegex(said, r"what is asked: labs/combat\.hits/scenario\.toml:\d+")
+        self.assertIn("the code it is about: native/services/combat/**", said)
+        self.scenario(HITS, die=["swing", 1])
+        self.assertIn("says nothing about Kiln", self.pipe("run")[1])
+        self.scenario(HITS)
+        self.assertNotIn("what is asked", self.pipe("run")[1])
 
     # ---- as a step of the engine ----
     def test_the_report_for_the_engine(self):
@@ -146,6 +196,21 @@ class Runs(world.Running):
         self.assertEqual((code, got["verdict"], [f["ok"] for f in got["facts"]]), (1, "FAIL", [False, True]), said)
         self.assertEqual(len(list(self.runs.glob("lab-*/*/try-*"))), 1)  # the second try is the engine's
         self.assertTrue(Path(got["evidence"]).is_dir())
+
+    def test_a_lab_step_finds_the_parts_and_leaves_its_evidence_as_outputs(self):
+        self.scenario(SHORT)
+        out, tmp, report = self.tmp / "out", self.tmp / "step-tmp", self.tmp / "report.json"
+        out.mkdir(), tmp.mkdir()
+        step = dict(PIPE_PARTS=str(self.store / "part"), PIPE_STORE=str(self.tmp / "nowhere"), PIPE_OUT=str(out), TMPDIR=str(tmp), PIPE_REPORT=str(report))
+        with mock.patch.dict(os.environ, step):
+            code, said = self.pipe("run", "combat.hits")
+        self.assertEqual(code, 0, said)
+        self.assertTrue((out / "lab/combat.hits/try-1/evidence/boot-1/kiln.log").is_file())
+        self.assertEqual(sorted(p.name for p in out.iterdir()), ["lab"])
+        self.assertFalse(self.runs.exists())
+        self.assertIn("lab/", formats.read_report(str(report))["evidence"])
+        with mock.patch.dict(os.environ, {**step, "PIPE_PARTS": str(self.store)}):
+            self.assertEqual(self.pipe("run", "combat.hits")[0], 4)
 
 
 if __name__ == "__main__":

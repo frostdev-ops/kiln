@@ -321,6 +321,24 @@ def last(record, xs):
     return xs[-1] if xs else Unseen("the last of nothing")
 
 
+PLAIN = ("item_count", "seen", "len", "sum", "min", "max", "abs", "round", "near", "first", "last")  # these look at their arguments only
+NEVER_BELOW_0 = ("hits", "damage", "swings", "count", "said", "item_count", "len", "abs")
+
+
+def always(tree):
+    """Why an expression holds whatever happens, or None. A fact that cannot fail proves nothing."""
+    for n in expect.walk(tree):
+        if n.kind == "or" and any(k.kind == "value" and k.value is True for k in n.kids):
+            return "`or true` always holds"
+        for sign, a, b in zip(n.value, n.kids, n.kids[1:]) if n.kind == "compare" else ():
+            if sign in ("<", "<="):
+                sign, a, b = {"<": ">", "<=": ">="}[sign], b, a
+            low = -1 if b.kind == "neg" else b.value if b.kind == "value" and expect.kind_of(b.value) == "number" else 1
+            if a.kind == "call" and a.value in NEVER_BELOW_0 and (sign == ">=" and low <= 0 or sign == ">" and low < 0):
+                return f"{a.words} is never below 0, so this holds whatever happens"
+    return None
+
+
 # ---- the verdict --------------------------------------------------------------------------------------------------------------
 
 def answer(asked, record, functions=None):

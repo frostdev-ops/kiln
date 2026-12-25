@@ -5,10 +5,12 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
 import signal
 import subprocess
 import sys
 import tempfile
+import traceback
 
 import formats
 import keys
@@ -50,7 +52,8 @@ def parser():
     q.add_argument("--side", type=int, metavar="N", help="at most N servers at a time")
     q.add_argument("--keep-lab", action="store_true", help="the server's folder stays")
     q.add_argument("--runtime", metavar="KEY|DIR", help="Kiln as it is installed: a part, or a folder that becomes one")
-    for kind in ("game", "wine", "prefix", "tools"):
+    q.add_argument("--tools", metavar="KEY|DIR", help="what no release has (kiln/services/kiln-labbot.dll): a part, or a folder that becomes one")
+    for kind in ("game", "wine", "prefix"):
         q.add_argument(f"--{kind}", metavar="KEY", help=f"which {kind} part")
     q = sub("judge", "judges the evidence of a run again, without a server")
     q.add_argument("dir")
@@ -93,11 +96,27 @@ def repo_of(start="."):
 
 
 def store():
+    """The store whose part/ holds the parts. In a lab step of the engine PIPE_PARTS names that folder."""
+    if parts := os.environ.get("PIPE_PARTS"):
+        if Path(parts).name != "part":
+            raise Broken(f"PIPE_PARTS={parts}: it is the folder `part` of a store")
+        return str(Path(parts).parent)
     return os.environ.get("PIPE_STORE") or "~/kiln-store"
 
 
 def runs():
+    """In a step of the engine its own TMPDIR, which goes with the step; the evidence is copied to its outputs (`hand_over`)."""
+    if os.environ.get("PIPE_PARTS"):
+        return os.environ["TMPDIR"] + "/labs"
     return os.environ.get("PIPE_RUNS") or "~/kiln-runs"
+
+
+def hand_over(home):
+    """The evidence of a run as outputs of the engine's step (out = ["lab/**"]). Returns where it lies for whoever reads the result."""
+    if not os.environ.get("PIPE_PARTS"):
+        return str(home)
+    shutil.copytree(home, Path(os.environ["PIPE_OUT"]) / "lab", ignore=shutil.ignore_patterns(".held"), dirs_exist_ok=True)
+    return "the step's outputs: lab/"
 
 
 def say(text):
@@ -158,16 +177,24 @@ def check(repo, a):
     return formats.EXIT["BROKEN" if bad(problems) else "PASS"]
 
 
-def runtime_part(setup, text):
-    """--runtime: the key of a part, or a folder with an installed Kiln, which becomes a part under the hash of its files."""
+def fresh(folder):
+    """Raises when a folder is no Kiln as it is installed, or not only that: what a server wrote there would be in every lab."""
+    folder = Path(folder)
+    if not (folder / "kiln").is_dir() or not (folder / "dinput8.dll").is_file():
+        raise Broken(f"{folder}: an installed Kiln has the folder kiln and the file dinput8.dll")
+    if used := next((x for x in ("kiln/logs", "kiln/state", "kiln/data", "kiln/crash-reports", "savegame", "logs", "enshrouded_server.exe") if (folder / x).exists()), None):
+        raise Broken(f"{folder} holds {used}: a server ran there, or it is the game's own folder. Unpack Kiln into an empty folder and name that")
+
+
+def folder_part(setup, kind, text, how):
+    """--runtime and --tools: the key of a part, or a folder, which becomes a part under the hash of its files."""
     if text and (os.sep in text or Path(text).is_dir()):
-        folder = Path(text)
-        if not (folder / "kiln").is_dir() or not (folder / "dinput8.dll").is_file():
-            raise Broken(f"--runtime {text}: an installed Kiln has the folder kiln and the file dinput8.dll")
-        names = sorted(p for p in folder.rglob("*") if p.is_file())
-        key = part_store.hashlib.sha256(part_store.canonical([[p.relative_to(folder).as_posix(), part_store.file_hash(p)] for p in names])).hexdigest()[:24]
-        text = setup.parts.add("runtime", key, folder).key
-    return setup.choose("runtime", text, "Make it with the build, or name an installed Kiln with --runtime FOLDER.")
+        if kind == "runtime":
+            fresh(text)
+        elif not Path(text).is_dir():
+            raise Broken(f"--{kind} {text}: there is no such folder")
+        text = setup.parts.add(kind, part_store.digest_of(setup.parts._table(Path(text)))[:24], text).key
+    return setup.choose(kind, text, how)
 
 
 def run(repo, a):
@@ -187,23 +214,23 @@ def run(repo, a):
     with tempfile.TemporaryDirectory(prefix="lab-tree-") as scratch:
         setup = runner.Setup(repo, tree_of(repo, scratch), store(), runs(), say, keep_lab=a.keep_lab)
         if a.side:
-            setup.room.slots = max(1, a.side)
+            setup.room.slots = min(max(1, a.side), setup.room.slots)
         for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
             signal.signal(s, lambda *_: setup.stop.set())
         setup.choose("game", a.game, "It is made when a new game build comes out.")
         setup.choose("wine", a.wine, "It is made once for each machine image.")
         setup.choose("prefix", a.prefix, "It is made once for each machine image.")
         if a.tools:
-            setup.choose("tools", a.tools)
-        runtime_part(setup, a.runtime)
+            folder_part(setup, "tools", a.tools, "It comes from the build of Kiln, beside the release.")
+        folder_part(setup, "runtime", a.runtime, "Make it with the build, or name an installed Kiln with --runtime FOLDER.")
         home, results = runner.run_all(chosen, setup, known, once=a.once or engine)
+        where = hand_over(home)
     worst = formats.worst(r["verdict"] for r in results)
-    for r in results if len(results) > 1 else ():
-        print(runner.line_of(r))
-    print(f"{worst}: {len(results)} scenario{'s' * (len(results) != 1)}, evidence in {home}")
+    print("\n".join(runner.told(s, r) for s, r in zip(chosen, results)))
+    print(f"{worst}: {len(results)} scenario{'s' * (len(results) != 1)}, evidence in {where}")
     first = next(r for r in results if r["verdict"] == worst)
     one = first if len(results) == 1 else {}
-    return report(worst, first["message"], findings=[f for r in results for f in r["findings"]], evidence=str(home),
+    return report(worst, first["message"], findings=[f for r in results for f in r["findings"]], evidence=where,
                   tests=dict(run=len(results), skipped=0, why={}), **{k: one[k] for k in ("facts", "controls", "parts", "health") if k in one})
 
 
@@ -251,6 +278,8 @@ def part(repo, a):
         facts = dict(x.split("=", 1) for x in a.fact if "=" in x)
         if len(facts) != len(a.fact):
             raise Broken("--fact is NAME=VALUE")
+        if kind == "runtime":
+            fresh(a.args[1])
         exe = Path(a.args[1]) / "enshrouded_server.exe"
         if kind == "game" and "exe_sha256" not in facts and exe.is_file():
             facts["exe_sha256"] = part_store.file_hash(exe)
@@ -290,11 +319,14 @@ def main(argv):
         return dict(check=check, run=run, list=list_, judge=judge_, part=part, words=words)[a.what](repo, a)
     except (Broken, expect.Wrong) as exc:
         verdict, text = "BROKEN", str(exc)
-    except Stopped as exc:
-        verdict, text = "STOPPED", str(exc)
+    except (Stopped, KeyboardInterrupt) as exc:
+        verdict, text = "STOPPED", str(exc) or "stopped"
     except Machine as exc:
         verdict, text = "INFRA", str(exc)
     except formats.PipeError as exc:
         verdict, text = exc.verdict, str(exc)
+    except Exception as exc:  # a file that cannot be read, or a fault of this program. Python would end with 1 here, and that means "Kiln is broken"
+        traceback.print_exc()
+        verdict, text = "INFRA", f"the lab runner itself failed: {type(exc).__name__}: {exc}"
     print(f"{verdict}: {text}", file=sys.stderr)
     return report(verdict, text)

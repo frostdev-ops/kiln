@@ -234,8 +234,8 @@ def walk(node):
         yield from walk(k)
 
 
-def problems(node, names, functions):
-    """[(at, text)]. names: what a bare name may be; functions: name -> (fewest, most) arguments."""
+def problems(node, names, functions, plain=()):
+    """[(at, text)]. names: what a bare name may be; functions: name -> (fewest, most) arguments; plain: those that look at their arguments only."""
     out = []
     for n in walk(node):
         if n.kind == "name" and n.value not in names:
@@ -248,7 +248,7 @@ def problems(node, names, functions):
                 if not few <= len(n.kids) <= most:
                     want = str(few) if few == most else f"{few} to {most}"
                     out.append((n.at, f"{n.value}() takes {want} argument{'s' * (most != 1)}, not {len(n.kids)}"))
-    if not any(n.kind in ("name", "call") for n in walk(node)):
+    if not any(n.kind == "name" or n.kind == "call" and n.value not in plain for n in walk(node)):
         out.append((node.at, "it asks nothing about the server: it would always give the same answer"))
     return out
 

@@ -20,7 +20,7 @@ why      = "every lab scenario can be run: no mistake in its files"
 [check.lab-tests]
 discover = "tools/pipe/lab/tests/test_*.py"
 run      = "pipeline/run/lab-tests.sh {name}"
-src      = ["tools/pipe/*.py", "tools/pipe/lab/**", "labs/EVENTS.md", "labs/README.md", "tools/labbot/labbot.py", "tools/nettest/nettest.py",
+src      = ["tools/pipe/*.py", "tools/pipe/lab/**", "labs/EVENTS.md", "labs/README.md", "labs/combat.weapon-hits/**", "tools/labbot/labbot.py", "tools/nettest/nettest.py",
             "managed/services/Kiln.Items/Data/items.tsv", "managed/**/*.csproj", "managed/**/*.props", "managed/**/*.targets"]
 needs    = ["git"]
 cores    = 1

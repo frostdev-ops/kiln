@@ -17,7 +17,9 @@ and stops it exactly as it does the real one. How it misbehaves stands in kiln/c
     drops         a kind of event: counted and never written    exit          the exit code after a stop
     order         the load order that the log tells, or false: none
     port_taken    true: the lab port cannot be opened           never         true: a swing's blows never begin
-    listener      what goes wrong while the mod hit-listener listens: "loses" the hits, hears "nothing", or its command is "dead"
+    listener      what goes wrong while the mod hit-listener listens: it "loses" the hits that it heard, it hears "nothing",
+                  the bot "sits" and strikes no blow, or its command is "dead"
+    without_command  true: hit-listener has no command
     replay        [file]: one recorded kiln.log for each start, written instead of its own mods' lines
 A mod's file says.txt holds lines that the mod "logs" once the world runs.
 """
@@ -248,7 +250,7 @@ class Server:
 
     def op_command(self, q):
         b, word = self.bot(q), q["line"].split()
-        if word[0] == "listen" and "hit-listener" in self.mods:
+        if word[0] == "listen" and "hit-listener" in self.mods and not self.how.get("without_command"):
             if self.trouble == "dead":
                 return dict(found=True, done=True, output=["?"])
             self.listening = word[1] == "on"
@@ -306,11 +308,11 @@ class Server:
             Path(f).write_text("the first run was here")
 
         def blow(n):
-            if self.how.get("never"):
+            if self.how.get("never") or self.listening and self.trouble == "sits":
                 self.tell("swing.done", bot=b["id"], weapon="", blow=n + 1, started=False, error="the bot sits")
                 return
             gone = self.listening and self.trouble == "loses"
-            if self.listening and self.trouble not in ("loses", "nothing"):
+            if self.listening and self.trouble != "nothing":
                 self.tell("hit-listener.heard", by=b["entity"], target=q["target"], impact=n)
             if n >= lost and not gone and q["target"] in self.things:
                 t = self.things[q["target"]]

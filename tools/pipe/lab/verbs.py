@@ -8,7 +8,7 @@ from .play import Broken
 
 VERBS = {}
 TYPES = {
-    "text": "a text", "number": "a number", "whole": "a whole number", "yes": "true or false", "item": "an item's name",
+    "text": "a text", "number": "a number", "whole": "a whole number from 1", "seconds": "seconds, more than 0", "yes": "true or false", "item": "an item's name",
     "template": "a template's name", "place": "[x, y, z], or { near = \"name\", by = [x, y, z] }", "thing": "the name of a player or of what a step made",
     "event": "an event of EVENTS.md", "where": "an expression about the event's fields", "values": "a table of name = expression",
     "mods": "a list of mod ids", "mod": "a mod of [server] mods", "start": "the number of an earlier start", "files": "a table of file = content", "end": '"stop" or "kill"', "axis": "a number from -1 to 1",
@@ -168,13 +168,13 @@ def save(lab):
 
 # ---- the scenario's own course --------------------------------------------------------------------------------------------------
 
-@verb(event="event?", line="text?", count="whole?", within_s="number", where="where?")
+@verb(event="event?", line="text?", count="whole?", within_s="seconds", where="where?")
 def wait(lab, within_s, event=None, line=None, count=1, where=None):
     """The scenario goes on once this event came, or this text stands in kiln.log. If it does not come, the scenario ends there: UNSURE."""
     return lab.wait(event=event, line=line, count=count, within_s=within_s, where=where)
 
 
-@verb(mod="mod", within_s="number", times="whole?")
+@verb(mod="mod", within_s="seconds", times="whole?")
 def probe(lab, mod, within_s, times=1):
     """A probe mod works by itself and ends with the line DONE or FAILED; the scenario goes on at DONE and ends at FAILED."""
     return lab.probe(mod, within_s, times)
@@ -186,7 +186,7 @@ def settle(lab, steps):
     return lab.settle(steps)
 
 
-@verb(seconds="number", why="text")
+@verb(seconds="seconds", why="text")
 def pause(lab, seconds, why):
     """Nothing happens for some seconds. Only where no event tells the end; the checker lists every pause with its reason."""
     return lab.pause(seconds, why)
