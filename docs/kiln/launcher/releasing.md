@@ -320,6 +320,14 @@ example the tests read.
   signatures and SHA256SUMS. Without the file the build prints "Windows files unsigned", and README.txt explains the
   SmartScreen warning.
 
+  Tauri also has Python's programs and DLLs and NSIS's plugins signed, one by one and again for each setup: 32 of the 41
+  single calls of 0.2.0-dev.33.33. They stay the same bytes until their version changes, so each is signed once and kept in
+  `~/.cache/kiln-release/signed/<of the account and profile>/` under its SHA-256 before and after
+  (`lib/signed-once.sh`): release.sh has the missing ones signed in one call, and Tauri's calls find them there. Only a
+  signature that verifies is kept, a damaged file is noticed and signed again, and the folder can be deleted at any time (do so
+  when signatures of the account were revoked). Kiln's own files are signed every time. `KILN_SIGN_ONCE=0`: every file for
+  every setup, as before. Test: `python3 -I tools/release/test_signed_once.py`.
+
 ## The release folder
 `tools/release/release.sh VERSION` exports the commit with `git archive` (uncommitted work never gets in), builds
 everything (`KILN_RELEASE_NICE=1`: at the lowest priority), signs, writes the manifests and checks the result:
@@ -592,6 +600,9 @@ length of the build, for tools that start jobs on the machine by themselves and 
   anything, and checks and signs its own copy. What it cannot judge is the code inside Kiln's own files: they are what the
   machine built, so nobody else may have access to it. A
   runtime with a **new** DLL or program needs its path named: `KILN_REMOTE_SIGN_NEW="kiln/plugins/x/kiln-x.dll"`.
+- **Other people's files are signed once per version of theirs** ("Keys" above): the machine asks for Python's files and the
+  NSIS plugins together, once per run, and the PC answers with its kept ones when it has them. The PC takes no signed file
+  from the machine, and sends a kept one only when it is the asked file but for its signature.
 - **Nothing is signed while another job runs there.** From the start of the build the script holds every slot of the
   machine; jobs that were there first are waited for, never stopped. `<work>/remote/signed.jsonl` lists each signed file with
   its SHA-256 before and after.

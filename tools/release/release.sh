@@ -76,6 +76,8 @@
 #   ~/.config/kiln-release/authenticode.env exists (tools/release/authenticode.sh). Neither is ever printed.
 #   On a rented machine (tools/release/remote-build.sh) this script finds no key: KILN_SIGN_RELAY names the folder where it
 #   asks the PC for each signature.
+#   Other people's files in the Windows setups (Python's, NSIS's plugins) are signed once per version of theirs and kept
+#   (lib/signed-once.sh); a run asks for all of them together. KILN_SIGN_ONCE=0: each one for every setup, as before.
 # Checks it runs on its own output (all of them; it fails at the end when one failed): SHA256SUMS, the updater
 #   signatures against the launcher's built-in key, the AppImage's --selftest on a private display, the NSIS setup
 #   installed silently under Wine + --selftest (both for the Nexus build too, which must say distribution nexus), the
@@ -919,6 +921,21 @@ if stage_run cook-tools; then
   stage_done cook-tools -- "$KILN_COOK_HELPERS"
 fi
 if ((!skip_windows)); then step "the pinned Python (Windows launcher)"; quiet "$src/tools/package/fetch-python.sh"; fi
+# Python's programs and DLLs and NSIS's plugins, which Tauri signs one by one in every setup (its nsis bundler: the
+# resources named .exe or .dll, NSIS_PLUGIN_FILES): signed together here, in copies, and found by authenticode.sh then.
+# (nsis_tauri_utils.dll is not here yet: Tauri fetches it while it packs. It is kept from its first signature on.)
+if ((signing && !skip_windows)) && [[ ${KILN_SIGN_ONCE:-} != 0 && ${plan[launcher-windows]:-run} == run ]]; then
+  step "Authenticode: Python's files and NSIS's plugins"
+  # on a rented machine they are kept in the run's own folder; the PC keeps its own and sends the machine what it asks for
+  [[ -z ${KILN_SIGN_RELAY:-} ]] || export KILN_SIGNED_ONCE=$work/signed-once/kept
+  rm -rf "$work/signed-once/new" && mkdir -p "$work/signed-once/new"
+  find "$src/.cache/python-win-x64/root" -maxdepth 1 -type f \( -name '*.dll' -o -name '*.exe' \) -exec cp -t "$work/signed-once/new" {} +
+  for f in NSISdl StartMenu System nsDialogs; do
+    f=${NSIS_PATH:-/usr/share/nsis}/Plugins/x86-unicode/$f.dll
+    if [[ -f $f ]]; then cp "$f" "$work/signed-once/new/"; fi
+  done
+  "$here/authenticode.sh" sign-once "$work/signed-once/new/"* | tee -a "$log"
+fi
 # this run's own copies of the CLIs, taken right after their build: the runtime bundle, the folder and the checks use
 # these, never the cargo target folder (KILN_GLIBC_DIR/cargo can be shared with other builds). The Windows ones are
 # signed here, in their copies (the cargo target keeps cargo's files).

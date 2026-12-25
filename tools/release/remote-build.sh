@@ -57,8 +57,8 @@ if [[ -z $test ]]; then
   other=$(git -C "$repo" diff --name-only "$full" HEAD -- . ':(exclude)tools/release' ':(exclude)docs/kiln/launcher/releasing.md')
   [[ -z $other ]] || die "this checkout has more than newer release tools on top of $commit: $(head -5 <<<"$other" | tr '\n' ' ')"
 fi
-key=$HOME/.config/kiln-release/updater.key signer=("$here/authenticode.sh" sign)
-if [[ -n $test ]]; then key=$test/updater.key signer=("$test/sign"); fi
+key=$HOME/.config/kiln-release/updater.key signer=("$here/authenticode.sh" sign) once=$here/authenticode.sh
+if [[ -n $test ]]; then key=$test/updater.key signer=("$test/sign") once=""; fi
 [[ -f $key && -f $key.password ]] || die "no updater key at $key (+ .password)"
 [[ -n $test ]] || "$here/authenticode.sh" available || die "no authenticode.env: a release's Windows files are signed"
 python3 -I "$here/roadmap.py" check "$version" >/dev/null 2>&1 || die "the roadmap has no entry for $version (roadmap.py check $version)"
@@ -191,7 +191,7 @@ json.dump({"ssh": sys.argv[3:3 + n], "signer": sys.argv[3 + n:], "host": "$host"
   "relay": "$base/$name/relay", "vm_work": "$vm_work", "vm_out": "$base/$name/out", "out": "$got", "version": "$version",
   "tmp": "$r/tmp", "log": "$r/signed.jsonl", "pid": $job, "last_runtime": "$last_runtime",
   "allow_new": "${KILN_REMOTE_SIGN_NEW:-}".split(),
-  "foreign_zips": ["$pyzip"],
+  "signer_once": ["$once", "sign-once"] if "$once" else None, "foreign_zips": ["$pyzip"],
   "foreign_dirs": ["$nsis/share/nsis/Plugins/x86-unicode", "$r/last"], "key": "$key", "tauri": ["$tauri"]},
   open(sys.argv[1], "w"), indent=1)
 PY

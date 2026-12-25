@@ -116,6 +116,11 @@ class PolicyTest(unittest.TestCase):
         self.ok(p, f, pe(b"python"))
         self.no(p, f, pe(b"pythoN"), "not the file this PC has")
         self.no(p, REL + "nsis/x64/Plugins/x86-unicode/System.dll", pe(b"else"), "not the file this PC has")
+        for name in ("python3.dll", "python.exe"):              # release.sh's copies, asked for together: once each
+            self.ok(p, W + "/signed-once/new/" + name, pe(b"python"))
+            self.no(p, W + "/signed-once/new/" + name, pe(b"python"), "1 time(s)")
+        self.no(p, W + "/signed-once/new/System.dll", pe(b"else"), "not the file this PC has")
+        self.no(p, W + "/signed-once/kept/python3.dll", pe(b"python"), "not on the list")
 
     def test_audit(self):
         with tempfile.TemporaryDirectory() as d:
@@ -167,6 +172,7 @@ class RelayTest(unittest.TestCase):
         open(d + "/pc/key.password", "w").write("pw\n")
         with zipfile.ZipFile(d + "/pc/last.zip", "w") as z:
             z.writestr("dxgi.dll", b"")
+        self.more = {}
         self.procs = []
         self.addCleanup(lambda: [(p.kill(), p.wait()) for p in self.procs if p.poll() is None])
 
@@ -186,7 +192,7 @@ class RelayTest(unittest.TestCase):
         c = {"ssh": ["bash", d + "/bin/ssh"], "host": "vm", "signer": [d + "/bin/signer"], "runner": "hz2", "tools": d + "/tools",
              "relay": d + "/vm/relay", "vm_work": self.work, "vm_out": self.out, "out": d + "/pc/out", "version": "1.0.0",
              "tmp": d + "/tmp", "log": d + "/pc/signed.jsonl", "pid": job.pid, "last_runtime": d + "/pc/last.zip", "allow_new": [],
-             "foreign_zips": [], "foreign_dirs": [], "key": d + "/pc/key", "tauri": [d + "/bin/tauri"]}
+             "foreign_zips": [], "foreign_dirs": [d + "/pc/others"], "key": d + "/pc/key", "tauri": [d + "/bin/tauri"], **self.more}
         json.dump(c, open(d + "/pc/relay.json", "w"))
         relay = subprocess.Popen([sys.executable, "-I", here + "/lib/sign_relay.py", "serve", d + "/pc/relay.json"],
                                  stdout=open(d + "/pc/relay.log", "w"), stderr=subprocess.STDOUT)
@@ -232,6 +238,42 @@ class RelayTest(unittest.TestCase):
         self.assertEqual(sr.sha(open(exe, "rb").read()), rows[0]["out"])
         self.assertFalse(os.path.exists(self.d + "/tmp"))
         self.assertEqual(APP + b"app", open(self.d + "/pc/out/linux/" + os.path.basename(app), "rb").read())
+
+    def others(self):
+        """Python's file here and there, asked for by authenticode.sh as in release.sh, twice; then Kiln's own file."""
+        os.makedirs(self.d + "/pc/others")
+        os.makedirs(self.work + "/signed-once/new")
+        f, exe = self.work + "/signed-once/new/python3.dll", self.work + "/win-bin/kiln.exe"
+        for p, b in ((self.d + "/pc/others/python3.dll", b"python"), (f, b"python"), (f + ".2", b"python"), (exe, b"exe")):
+            with open(p, "wb") as out:
+                out.write(pe(b))
+        return f, exe, (f"export KILN_SIGNED_ONCE={self.work}/signed-once/kept\nsign() {{ bash {here}/authenticode.sh \"$@\"; }}\n"
+                        f'sign sign-once "{f}" && mv "{f}.2" "{f}" && sign sign-once "{f}" && sign sign "{exe}"\n')
+
+    def test_other_peoples_files_go_to_the_signer_that_keeps_them_and_are_asked_for_once(self):
+        self.file("bin/once", f'echo "$@" >>{self.d}/pc/once; exec {self.d}/bin/signer "$@"\n')
+        self.more = {"signer_once": [self.d + "/bin/once", "sign-once"]}
+        self.file("bin/signer", '[[ $1 != sign-once ]] || shift\nfor f in "$@"; do python3 -I %s/bin/sign.py "$f" || exit 1; done\n' % self.d)
+        f, exe, script = self.others()
+        job, relay = self.start(script)
+        said = job.communicate(timeout=40)[0]
+        self.assertEqual((0, 0), (job.returncode, relay.wait(timeout=20)), said + self.log())
+        self.assertIn("python3.dll was signed before", said)
+        self.assertTrue(sr.has_signature(open(f, "rb").read()) and sr.has_signature(open(exe, "rb").read()))
+        self.assertEqual([f, exe], [json.loads(l)["path"] for l in open(self.d + "/pc/signed.jsonl")])
+        self.assertEqual(1, len(open(self.d + "/pc/once").readlines()))   # Kiln's own file did not go there
+
+    def test_a_kept_file_that_is_another_one_is_not_sent(self):
+        self.file("bin/once", f'shift; python3 -I - "$1" <<<\'import sys; b=open(sys.argv[1],"rb").read().replace(b"python", b"pythoN"); '
+                  f'open(sys.argv[1],"wb").write(b)\' && exec {self.d}/bin/signer "$1"\n')
+        self.more = {"signer_once": [self.d + "/bin/once", "sign-once"]}
+        f, _, script = self.others()
+        job, relay = self.start(script)
+        said = job.communicate(timeout=40)[0]
+        self.assertEqual(3, relay.wait(timeout=20), said + self.log())
+        self.assertIn("python3.dll: another file after signing", said)
+        self.assertFalse(sr.has_signature(open(f, "rb").read()))
+        self.assertFalse(os.path.exists(self.work + "/signed-once/kept"))
 
     def test_a_cut_connection_signs_once(self):
         exe = self.work + "/win-bin/kiln.exe"

@@ -123,7 +123,7 @@ RELEASE_ONLY = (
     "tools/release/lib/compare_samples.py", "tools/release/lib/compare_release.py", "tools/release/lib/rust_versions.py",
     # building on a rented machine: who signs and how the folder comes back (lib/remote-vm.sh, the toolchain there, is not here)
     "tools/release/remote-build.sh", "tools/release/remote-verify.sh", "tools/release/lib/remote-fetch.sh",
-    "tools/release/lib/sign_relay.py", "tools/release/lib/sign-relay.sh",
+    "tools/release/lib/sign_relay.py", "tools/release/lib/sign-relay.sh", "tools/release/lib/signed-once.sh",
     "tools/release/lib/pe_equiv.py", "tools/release/test_*.py", "tools/release/testdata/**",
     "tools/test-nexus-disabled.sh",
 )
