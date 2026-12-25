@@ -1,0 +1,18 @@
+# How a release is built: the tests of its steps in pipeline/steps.toml ([target.release]) that need no compiler and no key.
+schema = 1
+
+[check.release-step-tests]
+discover = "pipeline/run/tests/release_*.py"
+run      = "pipeline/run/runtime-tests.sh {name}"
+src      = ["pipeline/run/**", "pipeline/steps.toml", "tools/pipe/**", "tools/release/**", "launcher/package.json", "launcher/bun.lock", "launcher/bunfig.toml",
+            "launcher/packages/**", "launcher/src-tauri/tauri.conf.json"]
+needs    = ["git"]
+cores    = 1
+ram_gb   = 1
+tier     = "merge"
+class    = "pure"
+limit_s  = 120
+est_s    = 10
+owner    = "release"
+protects = "that nothing but what this release built gets our signature, and that its folder has every file it must have"
+why      = "the steps that make a release: {name}"

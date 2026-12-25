@@ -270,7 +270,7 @@ class PrivateFile(unittest.TestCase):
 
     def test_the_example_shows_every_value(self):
         p = release.Private(f"{KILN}/tools/release/private.example.toml")
-        self.assertEqual(set(release.PRIVATE), set(p.values))
+        self.assertEqual({k for k, v in release.PRIVATE.items() if not v[1].startswith("for a test: ")}, set(p.values))
 
     def test_the_example_is_made_up(self):
         with open(f"{KILN}/tools/release/private.example.toml", encoding="utf-8") as f:

@@ -19,6 +19,11 @@ start = "make-release-elsewhere $VERSION"        # started in the checkout; done
 to    = "~/kiln-releases/built"
 runs  = ["~/runs-of-other-machines"]   # their answers count too: no folder is released that no whole green run of release-checks saw
 
+[sign]                                 # only the machine with the keys signs; it answers the steps of `pipe run release`, wherever they run
+updater = "~/keys/updater.key"         # and ~/keys/updater.key.password; the certificate's login is where tools/release/authenticode.sh looks
+kept    = "~/kiln-releases/signed-files"
+# A build with keys made for a test names its own signer: command, check and updater_pub (tools/pipe/release.py). Nobody can use such a release.
+
 [secrets]
 files = ["~/keys/updater.key", "~/keys/upload.env"]      # what is in these must be in no file of a release
 
