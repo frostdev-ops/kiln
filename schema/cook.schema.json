@@ -233,7 +233,10 @@
             "properties": {
               "op": {}, "tool": {}, "comment": {},
               "name": { "type": "string", "minLength": 1, "description": "The region's name, as a look's hidesRegions has it." },
-              "of": { "type": "string", "minLength": 1, "description": "The body part slot whose models the region is cut from: Head, Hair, Beard, EyeBrow, ..." },
+              "of": {
+                "type": "string", "x-kiln-caseInsensitive": true, "description": "The body part slot whose models the region is cut from.",
+                "enum": ["Head", "Hair", "EyeBrow", "Beard", "Neck", "Collar", "Chest", "Waist", "Crotch", "UpperArms", "LowerArms", "Hands", "UpperLegs", "LowerLegs", "Feet"]
+              },
               "volumes": {
                 "type": "array", "minItems": 1,
                 "description": "Ellipsoids in the rest pose of `kiln skeleton player`: metres, y up, +z forward.",

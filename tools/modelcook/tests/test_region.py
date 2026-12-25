@@ -165,6 +165,13 @@ class Shape(unittest.TestCase):
                 self.assertNotIn("\n", str(e.exception))
 
 
+class Schema(unittest.TestCase):
+    def test_the_schema_names_the_slots_the_cook_takes(self):
+        s = json.loads((HERE.parents[2] / "schema" / "cook.schema.json").read_text())
+        rule = next(x for x in s["$defs"]["modelStep"]["allOf"] if x["if"]["properties"]["op"]["const"] == "region")
+        self.assertEqual(rule["then"]["properties"]["of"]["enum"], list(RG.SLOTS))
+
+
 class Patching(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
