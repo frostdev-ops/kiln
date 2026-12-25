@@ -57,6 +57,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "../core_version.h"
 #include "../crash.h"
 #include "../gates.h"
 #include "../image.h"

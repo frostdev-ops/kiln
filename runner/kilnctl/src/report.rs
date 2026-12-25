@@ -25,7 +25,7 @@ pub fn run(a: ReportArgs) -> Result<i32> {
             other mods' files by their path in the zip (game/BuildingTools.log; see --contents) or {}", report::EXCLUDE_OTHER_MODS);
     }
     let mut input = ReportInput {
-        tool: format!("kilnctl {}", kiln_manage::VERSION),
+        tool: format!("kilnctl {}", kiln_manage::version()),
         dirs: data_dirs().ok(),
         exclude: a.exclude.clone(),
         ..Default::default()

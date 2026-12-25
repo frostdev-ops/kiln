@@ -199,9 +199,9 @@
         }
       ],
       "evidence": [
-        "native/core/src/boot.cpp:1144-1148",
+        "native/core/src/boot.cpp:1145-1149",
         "native/core/src/log.cpp:220-225",
-        "native/core/src/api.cpp:189-192"
+        "native/core/src/api.cpp:190-193"
       ],
       "confidence": "checked",
       "note": "AddLogListener is no read: it writes Kiln's callback into the game's listener list through the game's own function (no layout of Kiln's; the call shape rests on that function's bytes). The listener itself only records, but the registration is a write into the game: class 3."

@@ -93,7 +93,7 @@ fn world(name: &str) -> Option<World> {
     let _ = std::fs::remove_dir_all(&root.0);
     std::fs::create_dir_all(root.0.join("game")).unwrap();
     let repo = root.0.join("repo");
-    put(repo.join("VERSION"), &format!("{}\n", kiln_manage::VERSION));
+    put(repo.join("VERSION"), &format!("{}\n", kiln_manage::version()));
     put(repo.join("tools/modelcook/modelcook.py"), STAND_IN);
     for script in ["tools/impact/impact.py", "tools/soundcook/soundcook.py", "tools/animcook/animcook.py"] {
         put(repo.join(script), "");
