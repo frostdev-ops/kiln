@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Shell scenes (preview.sh --shell-scene mods-pair...) of the Mods page with a mod whose author ships a gameplay part for
 // another engine and a Kiln part holding its settings ("settingsFor" in kiln.mod.json): one row, its detail naming both, the
-// row of a pair whose Kiln part failed, and a settings part whose gameplay mod is off. The scene's own small profile and
+// row of a pair whose Kiln part failed or whose both parts did, and a settings part whose gameplay mod is off. The scene's own small profile and
 // engine report, read by the real ModCatalog. Output: $KILN_OUT/preview/shell/<scene>.png.
 using System.Text.Json;
 
@@ -9,7 +9,7 @@ namespace Kiln.UiPreview;
 
 internal static unsafe class PairScenes
 {
-    internal enum Show { Pair, Failed, GameOff }
+    internal enum Show { Pair, Failed, BothFailed, GameOff }
 
     private sealed record Part(string Engine, string Id, string Name, string Version, string About);
 
@@ -63,7 +63,7 @@ internal static unsafe class PairScenes
                 id = p.Id, name = p.Name, version = p.Version, authors = new[] { "Lantern Works" }, description = p.About,
             }));
             if (p.Engine != "kiln") continue;
-            var failed = show == Show.Failed && p.Id == "waystones-settings";
+            var failed = (show is Show.Failed or Show.BothFailed) && p.Id == "waystones-settings";
             kilnMods.Add(new KilnModInput(p.Id, p.Name, p.Version, folder, ModSide.Client, failed ? ModState.Failed : ModState.Loaded,
                 failed ? "Needs Workshop Library 1.0 or newer, which is not installed." : null, [], failed ? -1 : kilnMods.Count)
             {
@@ -91,9 +91,10 @@ internal static unsafe class PairScenes
         File.WriteAllText(Path.Combine(state, "greeneye.json"), JsonSerializer.Serialize(new
         {
             format = 1, pid = Environment.ProcessId, status = "running",
-            mods = Mods.Where(p => p.Engine == "greeneye" && !Off(p)).Select(p => new
+            mods = Mods.Where(p => p.Engine == "greeneye" && !Off(p)).Select(p => (Part: p, Bad: show == Show.BothFailed && p.Id == "waystones")).Select(x => new
             {
-                id = p.Id, name = p.Name, version = p.Version, state = "loaded", folder = FolderOf(p), side = "client",
+                id = x.Part.Id, name = x.Part.Name, version = x.Part.Version, state = x.Bad ? "failed" : "loaded",
+                reason = x.Bad ? "it was made for another version of the game" : null, folder = FolderOf(x.Part), side = "client",
             }).ToArray(),
         }));
 
