@@ -1,4 +1,9 @@
 {
+  "equipment_manager": {
+    "right_click_to_unequip": "Haz clic derecho para quitarlo.",
+    "more_slots": "Más espacios: {0}",
+    "reach_slots": "Pulsa el stick derecho para llegar a estos espacios."
+  },
   "toolspage": {
     "community_functions": "Funciones de la comunidad · hooks activos",
     "function_off": "No disponible",

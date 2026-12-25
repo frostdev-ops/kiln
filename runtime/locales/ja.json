@@ -1,4 +1,9 @@
 {
+  "equipment_manager": {
+    "right_click_to_unequip": "右クリックで外します。",
+    "more_slots": "ほかのスロット: {0}",
+    "reach_slots": "右スティックを押し込むと、このスロットを操作できます。"
+  },
   "toolspage": {
     "community_functions": "コミュニティ関数 · 有効なフック",
     "function_off": "利用不可",
