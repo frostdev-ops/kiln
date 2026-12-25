@@ -15,7 +15,7 @@ import type {
   SchemaSnapshot, ServerInstance, ServerSpec, ServerStatus, Task, TaskState, StartMode, StartSettings, StartSetup, RunnerInfo, BuildCheck,
 } from "./commands";
 import type { SfBackend, SfBackendCard, SfBackendPreview, SfResolution, SfSetting } from "./commands";
-import type { Preflight, StartWarning, StartFailure, HealthLog, HealthLogEntry, LogErrors } from "./commands";
+import type { CrashSkip, Preflight, StartWarning, StartFailure, HealthLog, HealthLogEntry, LogErrors } from "./commands";
 import type { DataRestoreBase, EngineStatus, OpenedFile } from "./commands";
 import type { DoctorFinding, DoctorRecord, DoctorScan } from "./commands";
 import type { AssetsStatus } from "./commands";
@@ -1066,6 +1066,13 @@ const WIN_MOCK = MODE === "windows-start";
 
 /** `?modsFailed`: the last start's mods that did not start (HadToRegister's start of 2026-12-01 on build 27063612), for the
  *  Play page's notice (shell/ModStartNotice.tsx). Off by default: the example start has none. */
+// the crash guard's skipped list (`?crashSkipped`): Try again takes a row off it, as launch_try_again does
+let crashSkips: CrashSkip[] = typeof location !== "undefined" && new URLSearchParams(location.search).has("crashSkipped")
+  ? [
+      { side: "client", kind: "greeneye", id: "hollow-halls-progression", name: "Hollow Halls Progression", since: "2026-12-01T18:00:00Z" },
+      { side: "client", kind: "native", id: "find", name: "find", since: "2026-12-01T18:00:00Z" },
+    ]
+  : [];
 const MODS_FAILED = typeof location !== "undefined" && new URLSearchParams(location.search).has("modsFailed");
 const MODS_FAILED_EXAMPLE: StartFailure[] = [
   { id: "hollow-halls-progression", name: "Hollow Halls Progression", source: "greeneye", sourceName: "Greeneye Loader",
@@ -3520,6 +3527,13 @@ const handlers: Record<string, Handler> = {
     const boot = bootFor(S(a.gameId));
     if (!boot) return null;
     return live(S(a.gameId)) ? { log: { errors: 0, first: [], groups: [], ungrouped: 0 }, entries: [], truncated: false } : mockHealthLog(mockKilnLog());
+  },
+
+  launch_crash_skips: (): CrashSkip[] => crashSkips.map((s) => ({ ...s })),
+  launch_try_again: (a): boolean => {
+    const before = crashSkips.length;
+    crashSkips = crashSkips.filter((s) => !(s.side === S(a.side) && s.kind === S(a.kind) && s.id === S(a.id)));
+    return crashSkips.length < before;
   },
 
   // logs
