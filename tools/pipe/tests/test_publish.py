@@ -9,7 +9,9 @@ import tempfile
 import time
 import unittest
 
-from tests.world import API, BANNER, GITHUB, KILN, KINDS, MOD, OLD, OLDER, V, World, nexus_tests, put, read, run
+from tests.world import API, BANNER, GITHUB, KILN, KINDS, MOD, OLD, OLDER, V, World, module, nexus_tests, put, read, run
+
+last_release = module("last_release", f"{KILN}/pipeline/run/last-release.py")
 
 
 class AWholeRelease(unittest.TestCase):
@@ -159,25 +161,36 @@ class AWholeRelease(unittest.TestCase):
 
 
 class TheClosingCommit(unittest.TestCase):
-    """What of the repository it changes: the roadmap, and the package that the API is compared with where the commit knows one."""
+    """What of the repository it changes: the roadmap, and where the commit has them the package that the API is compared with and the files that
+    the labs hold a new Kiln against."""
 
-    def closing(self, package_version, api=True):
+    def closing(self, package_version, api=True, lacks=""):
         with tempfile.TemporaryDirectory(prefix="pipe-test-") as d:
             feature = {"title": "A", "text": "B.", "area": "core", "kind": "fix"}
             put(f"{d}/r/tools/release/roadmap/roadmap.json", json.dumps({"released": [{"version": OLD, "date": "2026-12-01", "title": "Old", "summary": "Old.", "patch": True, "features": [feature]}],
                 "upcoming": [{"version": V, "status": "next", "title": "New", "summary": "New.", "patch": True, "features": [feature]}], "later": [], "milestones": []}, indent=2) + "\n")
             if api:
-                put(f"{d}/r/pipeline/checks/api.toml", read(f"{KILN}/pipeline/checks/api.toml"))
-            put(f"{d}/api.nupkg", nexus_tests.zip_bytes({"Kiln.Api.nuspec": f"<id>Kiln.Api</id><version>{package_version}</version>".encode()}))
+                for name in ("api", "last-release"):
+                    put(f"{d}/r/pipeline/checks/{name}.toml", read(f"{KILN}/pipeline/checks/{name}.toml"))
+            put(f"{d}/release/SHA256SUMS", "".join(f"{n:064x}  {path.format(V)}\n" for n, (path, _) in enumerate(last_release.FILES.values()) if not lacks or lacks not in path))
+            put(f"{d}/release/sdk/Kiln.Api.{V}.nupkg", nexus_tests.zip_bytes({"Kiln.Api.nuspec": f"<id>Kiln.Api</id><version>{package_version}</version>".encode()}))
             for args in (("init", "-q"), ("add", "-A"), ("commit", "-qm", "x")):
                 run("git", *args, cwd=f"{d}/r")
             top = run("git", "rev-parse", "HEAD", cwd=f"{d}/r")
             r = subprocess.run([sys.executable, "-I", f"{KILN}/tools/release/lib/publish_git.py", "closing", f"{d}/r", top, top, V, "2026-12-25", "2026-12-25T00:00:00Z", "A <a@example.invalid>",
-                                f"{d}/out.json", f"{d}/api.nupkg"], capture_output=True, text=True)
-            return r, run("git", "diff", "--name-only", top, json.loads(read(f"{d}/out.json"))["commit"], cwd=f"{d}/r").split() if r.returncode == 0 else None
+                                f"{d}/out.json", f"{d}/release"], capture_output=True, text=True)
+            new = json.loads(read(f"{d}/out.json"))["commit"] if r.returncode == 0 else None
+            self.pins = run("git", "show", f"{new}:pipeline/checks/last-release.toml", cwd=f"{d}/r") if new and api else ""
+            return r, run("git", "diff", "--name-only", top, new, cwd=f"{d}/r").split() if new else None
 
-    def test_both_files(self):
-        self.assertEqual(["pipeline/checks/api.toml", "tools/release/roadmap/roadmap.json"], self.closing(V)[1])
+    def test_all_three_files(self):
+        self.assertEqual(["pipeline/checks/api.toml", "pipeline/checks/last-release.toml", "tools/release/roadmap/roadmap.json"], self.closing(V)[1])
+        self.assertIn(f"/downloads/{V}/runtime/kiln-runtime-{V}.zip", self.pins)
+
+    def test_a_release_that_lacks_a_file_of_the_labs(self):
+        r, _ = self.closing(V, lacks="-setup.exe")
+        self.assertNotEqual(0, r.returncode)
+        self.assertIn(f"the SHA256SUMS of {V} do not name windows/kiln-launcher_{V}_x64-setup.exe", r.stdout + r.stderr)
 
     def test_a_commit_from_before_the_pipeline(self):
         self.assertEqual(["tools/release/roadmap/roadmap.json"], self.closing(V, api=False)[1])
