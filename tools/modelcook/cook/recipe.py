@@ -87,10 +87,10 @@ from pathlib import Path
 from kfc.adding import sum  # match Python 3.14 float rounding across 3.10+
 from kfc.archive import ResourceKey
 
-from . import boneset as BS, cookpaths as CP, features as FT, material as MB, physics as PH, pool, reuse as RU, shared as SH, steps as S, worn as W
+from . import boneclip as BC, boneset as BS, cookpaths as CP, features as FT, material as MB, physics as PH, pool, reuse as RU, shared as SH, steps as S, worn as W
 from .gltf import external_buffers
 
-OPS = ("model", "visual", "worn", "boneSet")
+OPS = ("model", "visual", "worn", "boneSet", "boneClip")
 TOOL = "modelcook"
 HIERARCHY = "keen::ModelHierarchyResource"
 KNOWN_TOOLS = ("modelcook", "soundcook", "animcook")
@@ -211,6 +211,8 @@ def load(path, given=None):
                 _check_bounds(i, st["bounds"])
         if tool == TOOL and st.get("op") == "boneSet" and not all(isinstance(st.get(x), str) and st[x] for x in ("name", "model")):
             raise RecipeError(f"step {i} (boneSet): name and model, the glTF file relative to the mod's folder")
+        if tool == TOOL and st.get("op") == "boneClip" and not all(isinstance(st.get(x), str) and st[x] for x in ("name", "gltf")):
+            raise RecipeError(f"step {i} (boneClip): name and gltf, the file relative to the mod's folder")
     # what the mod's blocks ask for; a step of the recipe that names the same file says more, and wins
     own_worn = [st for st in doc.get("steps", []) if st.get("op") == "worn"]
     named = {st.get("model") for st in own_worn}
@@ -219,9 +221,11 @@ def load(path, given=None):
     except W.WornError as e:
         raise RecipeError(str(e)) from e
     sets = {st.get("name") for st in doc.get("steps", []) if st.get("op") == "boneSet" and tool_of(doc, st) == TOOL}
+    clips = {st.get("name") for st in doc.get("steps", []) if st.get("op") == "boneClip" and tool_of(doc, st) == TOOL}
     # (modelcook's whatever the file's own tool is: without the name a recipe of animcook's or soundcook's would give them to that tool, which has no such step)
     doc["steps"] = doc.get("steps", []) + [dict(st, tool=TOOL) for st in looks if st["model"] not in named] \
-        + [dict(st, tool=TOOL) for st in BS.steps_from_blocks(_mod_dir(p)) if st["name"] not in sets]
+        + [dict(st, tool=TOOL) for st in BS.steps_from_blocks(_mod_dir(p)) if st["name"] not in sets] \
+        + [dict(st, tool=TOOL) for st in BC.steps_from_blocks(_mod_dir(p)) if st["name"] not in clips]
     # the models of placed things the blocks show; a model step of the recipe for the same file says more, and wins
     from . import placed as PL
     gltfs = {(p.parent / st["gltf"]).resolve() for st in doc["steps"] if st.get("op") == "model" and "gltf" in st}
@@ -494,10 +498,10 @@ def sources_of(doc, path=None):
     """The files a cook of this recipe's own steps reads, relative to the recipe: a change in one means a new cook."""
     out = set(doc.get("blocksSources", []))
     for _, st in own_steps(doc):
-        if st.get("op") in ("worn", "boneSet") and path is not None:
+        if st.get("op") in ("worn", "boneSet", "boneClip") and path is not None:
             mod_dir = _mod_dir(path)
             base = Path(path).resolve().parent
-            for f in [st["model"], *st.get("lods", [])]:
+            for f in [st["gltf" if st["op"] == "boneClip" else "model"], *st.get("lods", [])]:
                 out.add(_rel(mod_dir / f, base))
             for f in sorted((mod_dir / "blocks").glob("*.json")):
                 out.add(_rel(f, base))  # the look's fields and its materials
@@ -589,16 +593,16 @@ def _mesh_bytes(jobs):
 
 def _bone_sets(doc, p, mod_dir, k, t):
     """The bone sets of the recipe's "boneSet" steps (cook/boneset.py), read before any model is cooked on one: {name: OwnSet}, and the player's
-    skeleton they hang on."""
+    skeleton they hang on, which "boneClip" steps need too."""
     steps = [(i, st) for i, st in own_steps(doc) if st["op"] == "boneSet"]
-    if not steps:
+    if not steps and not any(st["op"] == "boneClip" for _, st in own_steps(doc)):
         return {}, None
     from anicook import recipe as anim_recipe
     try:
         mod = anim_recipe.mod_id(doc, p)
         player = S.player_target(k, t)
     except (anim_recipe.RecipeError, S.StepError) as e:
-        raise RecipeError(f"boneSets: {e}") from e
+        raise RecipeError(f"{'boneSets' if steps else 'boneClips'}: {e}") from e
     out, numbers = {}, {}
     for i, st in steps:
         where = st.get("from") or f"step {i} (boneSet)"
@@ -619,6 +623,30 @@ def _bone_sets(doc, p, mod_dir, k, t):
                 raise RecipeError(f"{where}: a skeleton step of this mod is named {name!r} too, and both would write {name}.skeleton: rename one of them")
         out[name] = s
     return out, player
+
+
+def _bone_clip(doc, p, mod_dir, i, st, sets, player, numbers):
+    """What a "boneClip" step makes (cook/boneclip.py): (its bytes, its line of the report). numbers: {number: clip} of the clips before it."""
+    from anicook import recipe as anim_recipe
+    where = st.get("from") or f"step {i} (boneClip)"
+    name = st["name"]
+    try:
+        mod = anim_recipe.mod_id(doc, p)
+    except anim_recipe.RecipeError as e:
+        raise RecipeError(f"{where}: {e}") from e
+    full = f"{mod}:{name}"
+    number = BS.number(full)
+    if number in numbers:
+        if numbers[number] == full:
+            raise RecipeError(f"{where}: two steps name the clip {name!r}")
+        raise RecipeError(f"{where}: {full} and {numbers[number]} come to the same number in the game ({number:#010x}): rename one of them")
+    numbers[number] = full
+    try:
+        data, said = BC.read(mod_dir / _name(st["gltf"], mod_dir), player, mod, name, sets, st.get("animation"), st.get("set"), st.get("bones"),
+                             st.get("keepsDirection"), st.get("loop", True), where)
+    except (BC.BoneClipError, BS.BoneSetError) as e:
+        raise RecipeError(str(e) if str(e).startswith(where) else f"{where}: {e}") from e
+    return data, {"op": "boneClip", "number": number, "ok": True, **said}
 
 
 def _set_of(i, st, sets):
@@ -750,11 +778,16 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
     plan, unreadable = [], None
     sets, player = _bone_sets(doc, p, mod_dir, k, t)
     targets = {name: s.target(player) for name, s in sets.items()}
+    clip_numbers = {}
     try:
         for i, st in own_steps(doc):
             if st["op"] == "worn":
                 st = W.as_model_step(st, base_dir.resolve(), mod_dir)
             op = st["op"]
+            if op == "boneClip":
+                data, said = _bone_clip(doc, p, mod_dir, i, st, sets, player, clip_numbers)
+                plan.append({"i": i, "op": op, "st": st, "deferred": False, "blocks": [], "made": ({f"{out}/{st['name']}.kbclip": data}, [], said)})
+                continue
             if op == "boneSet":
                 s = sets[st["name"]]
                 said = {"op": op, "name": s.full, "number": s.number, "bones": len(s.names), "swinging": len(s.swinging), "ok": True, "warnings": s.warnings}

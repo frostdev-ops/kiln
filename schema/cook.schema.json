@@ -147,7 +147,7 @@
       "type": "object",
       "required": ["op"],
       "properties": {
-        "op": { "enum": ["model", "visual", "worn", "boneSet"], "x-kiln-message": "modelcook steps are \"model\", \"visual\", \"worn\" or \"boneSet\" (a sound step needs \"tool\": \"soundcook\")" },
+        "op": { "enum": ["model", "visual", "worn", "boneSet", "boneClip"], "x-kiln-message": "modelcook steps are \"model\", \"visual\", \"worn\", \"boneSet\" or \"boneClip\" (a sound step needs \"tool\": \"soundcook\")" },
         "tool": { "$ref": "#/$defs/stepTool" }
       },
       "allOf": [
@@ -223,6 +223,25 @@
             },
             "x-kiln-unknownKeys": "warning",
             "x-kiln-unknownKeysMessage": "unknown key in a boneSet step (modelcook ignores it)"
+          }
+        },
+        {
+          "if": { "properties": { "op": { "const": "boneClip" } }, "required": ["op"] },
+          "then": {
+            "description": "A clip for the player's bones or a bone set's, from one animation of a glTF. A \"boneClips\" entry of a blocks/*.json needs no step. <out>/<name>.kbclip.",
+            "required": ["name", "gltf"],
+            "properties": {
+              "op": {}, "tool": {}, "comment": {},
+              "name": { "type": "string", "pattern": "^[A-Za-z0-9_.-]+$", "description": "The clip's name: mod:name in the game." },
+              "gltf": { "$ref": "#/$defs/modPath", "description": "The animated glTF file, made from `kiln skeleton player` (with the set's bones for a set)." },
+              "animation": { "type": "string", "minLength": 1, "description": "Which animation, when the file has several." },
+              "set": { "type": "string", "minLength": 1, "description": "The bone set whose bones it moves: a name under \"boneSets\"." },
+              "bones": { "oneOf": [ { "type": "array", "items": { "type": "string" } }, { "type": "object", "additionalProperties": { "type": "number", "minimum": 0, "maximum": 1 } } ], "description": "The bones and groups it moves, each 1 or with a weight. Left out: every bone the animation moves." },
+              "keepsDirection": { "type": "array", "items": { "type": "string" }, "description": "Bones of the player's that keep the direction the game gave them." },
+              "loop": { "type": "boolean", "description": "Default true." }
+            },
+            "x-kiln-unknownKeys": "warning",
+            "x-kiln-unknownKeysMessage": "unknown key in a boneClip step (modelcook ignores it)"
           }
         },
         {
