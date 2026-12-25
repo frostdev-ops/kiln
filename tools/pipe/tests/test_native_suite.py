@@ -131,6 +131,14 @@ class NativeSuites(MadeUp):
         self.assertEqual(4, len(self.check(KILN_PLAIN_COMPILERS="1")[0]), "without the launcher every call compiles")
         self.assertEqual(0, self.result(self.step())["facts"]["compiler"]["compiled"])
 
+    def test_a_suite_may_change_what_it_copies_and_not_the_sources(self):
+        self.write(f"native/{self.unit}/data/a/x.json", "1\n")
+        self.suite("a", f'set -e\ncp -r native/{self.unit}/data "$KILN_OUT/data"\necho 2 >"$KILN_OUT/data/a/x.json"\ntouch "$KILN_OUT/data/a/new"\n'
+                        f'cat native/{self.unit}/data/a/x.json\nif echo 3 >native/{self.unit}/data/a/x.json; then exit 5; fi\n'
+                        f'if touch native/{self.unit}/data/a/new; then exit 6; fi\nif cp gone here; then exit 7; fi\necho "all of it"\n')
+        self.check()
+        self.assertIn("all of it", self.said())
+
     def test_what_its_end_means(self):
         self.suite("a", "#!/bin/bash\necho 'SKIP the signatures: no copy of the game here'\necho SKIP: more\necho done\n")
         self.suite("b", "#!/bin/bash\necho no graphics chip here\necho\nexit 77\n")
