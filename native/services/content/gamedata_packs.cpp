@@ -403,7 +403,8 @@ bool drop_adds(KilnOwner owner, uintptr_t header) {
 
 // parse_leaf as a rule's or a code write's value takes it: a reference whose target Kiln cannot confirm is taken, and kiln.log
 // says so once a rule, or once a mod for code (`where`: the first entry and path it is on). *keep: not this one, a joined server's
-// value whose target this game lacks (the mod is not here): the game's own stays, as before a target was taken unconfirmed.
+// value whose target this game lacks (the mod is not here): the game's own stays, as before a target was taken unconfirmed. A
+// graph that is not there is refused still (RefSay::needed), with parse_leaf's own words in *err.
 bool parse_rule_leaf(KilnOwner owner, uint64_t seq, const Field& f, const gjson& value, const uint8_t* orig, uint8_t* out, bool* reset,
                      bool* keep, std::string* err, const std::string& source, const std::string& where) {
     *keep = false;
@@ -419,10 +420,11 @@ bool parse_rule_leaf(KilnOwner owner, uint64_t seq, const Field& f, const gjson&
     RefSay say;
     say.brief = true;
     if (!parse(&say)) return false;
+    const bool sync = is_sync_seq(seq), code = seq & kCodeSeq;
+    if (say.needed && !sync) return false;
     const std::string guid = guid_text(out);
     g_unconfirmed.insert({f.type_name, guid});
     if (say.warning.empty() && say.note.empty()) return true;
-    const bool sync = is_sync_seq(seq), code = seq & kCodeSeq;
     *keep = sync && !say.warning.empty();
     if (!g_said_refs.insert((code ? std::to_string(owner) : source) + "|" + f.type_name + "|" + guid).second) return true;
     say = {};

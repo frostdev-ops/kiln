@@ -240,7 +240,8 @@ which only sizes the search for candidates; see [creatures.md](creatures.md), "S
     type the game does not list, a voxel model of the other kind, a drop table nothing has. A type only the game's
     editor has (a loca tag, a workshop, an entity tag) gets an information line: nothing has such a resource, so nothing can be checked. **A wrong UI image stops the game when it draws it**, and the warning says so. A dedicated server
     has no pictures, sounds or models and says nothing about those; clients do. Still refused: a name Kiln does not
-    find, a buff that is not loaded and a skill node the world's tree lacks.
+    find, a buff that is not loaded, a skill node the world's tree lacks, and an animation graph nothing has (a creature
+    without its graph stands still, so it keeps the one it had).
   - **On joined clients** a reference of the server's that this game cannot confirm (the mod that brings the picture or model is
     not installed here) is not written: the game keeps its own there, with one warning
     ([sync.md](../sync.md#content-sync)).
