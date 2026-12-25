@@ -27,6 +27,7 @@
 #include <mutex>
 #include <string_view>
 
+#include "../chat/hidden_lines.h"  // kLineType: hidden lines are not chat
 #include "chat_log.h"
 #include "game_functions/chat.g.h"
 #include "kiln_call_site.hpp"
@@ -126,7 +127,8 @@ bool from_client_receive(uintptr_t ret) {
 }
 
 void on_chat_log_add(const kiln::gate::functions::chat::chatLogAdd::Event& ev) {
-    if (ev.cancelled()) return;
+    // A hidden line (type 255: a mod's message, never drawn) is not chat: never kept, whether or not a mod here reads it.
+    if (ev.cancelled() || ev.type == kiln::hidden::kLineType) return;
     if (!g_on.load(std::memory_order_relaxed) || !(t_local > 0 || from_client_receive(ev.caller()))) return;
     uint8_t code = 1;
     StrView v{};
