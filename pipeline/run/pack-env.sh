@@ -19,6 +19,7 @@ tar -xf "$PIPE_DEP/fetch-pack-tools/files.tar" -C "$work/tools"
 tauri=$HOME/.cache/tauri
 install -D -m 755 -t "$tauri" "$work"/tools/{AppRun-x86_64,linuxdeploy-07333c6-x86_64.AppImage,linuxdeploy-plugin-appimage.AppImage}
 install -D -m 644 -t "$tauri/NSIS/Plugins/x86-unicode/additional" "$work/tools/nsis_tauri_utils.dll"
+install -m 644 "${NSIS_PATH:?}/NSIS.exe" "$tauri/NSIS/"   # by this file Tauri sees that its NSIS is there and the right one; it runs the makensis on PATH
 export LDAI_RUNTIME_FILE=$work/tools/appimage-runtime-x86_64   # else the plugin downloads the newest one at every pack
 
 steady() { touch -h -d "@$SOURCE_DATE_EPOCH" "$@"; }
