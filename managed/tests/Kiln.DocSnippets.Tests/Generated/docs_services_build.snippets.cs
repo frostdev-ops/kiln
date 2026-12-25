@@ -17,6 +17,7 @@ namespace DocSnippets.docs_services_build_5
         {
 #line 599 "docs/kiln/services/build.md"
 // A pasted chest stays empty unless the server owner turns fresh loot on.
+if (!Capabilities.Is("kiln.build")) return;
 var loot = freshLoot ? PropLoot.Fresh : PropLoot.None;
 var chest = Build.PlaceProp("LootChest_Random_wood", at, options: new BuildOptions { Loot = loot });
 if (freshLoot && Build.LootOf(chest) is { Node: 0 })
@@ -41,20 +42,21 @@ namespace DocSnippets.docs_services_build_6
     {
         public async Task Run()
         {
-#line 808 "docs/kiln/services/build.md"
+#line 809 "docs/kiln/services/build.md"
+if (!Capabilities.Is("kiln.build")) return;
+if (!Capabilities.Is("build.transactions")) return;
 var group = Build.BeginTransaction(new BuildOptions { Label = "gatehouse" });
 try
 {
-    Build.Write(walls, wallCells, group.Options);
-    Build.Write(roof, roofCells, group.Options);
-    group.Commit();
+    BuildResult done = Build.Write(walls, wallCells, group.Options);
+    if (done.Ok) done = Build.Write(roof, roofCells, group.Options);
+    if (done.Ok) { group.Commit(); return; }
+    Warn(done.Reason);
 }
-catch (BuildException)
-{
-    var taken = await group.Rollback();
-    if (taken is { Complete: false }) Warn(taken.Reason);
-    group.Dispose();   // what a refused or canceled rollback left is kept, as one history entry
-}
+catch (BuildException e) { Warn(e.Message); }
+var taken = await group.Rollback();
+if (taken is { Complete: false }) Warn(taken.Reason);
+group.Dispose();   // what a refused or canceled rollback left is kept, as one history entry
 #line default
         }
     }
@@ -71,7 +73,8 @@ namespace DocSnippets.docs_services_build_11
     {
         public async Task Run()
         {
-#line 1100 "docs/kiln/services/build.md"
+#line 1102 "docs/kiln/services/build.md"
+if (!Capabilities.Is("build.placement")) return;
 var spot = Build.CheckAltarPlacement(at);
 if (spot.Allowed == false) Log.Info($"No altar here: {spot.DisplayName}");
 else if (spot.Allowed is null) Log.Info($"Could not check: {AltarRefusals.DisplayName(spot.Unknown)}");

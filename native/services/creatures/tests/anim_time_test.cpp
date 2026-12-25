@@ -862,7 +862,7 @@ void while_it_is_evaluated() {
     put(c.def(2), 99u);
     g.logs.clear();
     CHECK(ask().status == KILN_CLIP_TIME_INSIDE_STEP && g.logs.empty());
-    put(c.def(2), 2u);
+    put(c.def(99), 2u);
     put(c.inst.at + 0x420, 8u);  // counted
     CHECK(near(ask().share, 0.25f));
 
