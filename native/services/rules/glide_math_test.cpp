@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <limits>
 
 #include "glide_math.h"
@@ -551,6 +552,107 @@ int main() {
         s.heading[1] = -0.5f;
         plane_step(s, q, out);
         check(out[1] == -2.0f, "the game's glide pointing down still descends");
+    }
+    {
+        // the shape: nothing set, nothing changes (every state a rule that never sets it can meet)
+        Step s;
+        s.heading[2] = 1, s.dt = 1.0f / 60.0f, s.v0[2] = 20;
+        const Params none = creative();
+        const float cases[][3] = {{0, 0, 5}, {0, -30, 4}, {0, -3, 40}, {0, 5, 0}, {3, -2, -7}};
+        bool same = true;
+        for (const auto& c : cases)
+            for (const float nose : {0.0f, -0.9f}) {
+                s.heading[1] = nose;
+                float out[3] = {c[0], c[1], c[2]};
+                if (shape_step(s, none, out) || out[0] != c[0] || out[1] != c[1] || out[2] != c[2]) same = false;
+            }
+        check(same, "shape: without minSpeed and diveThrust nothing changes");
+    }
+    {
+        // the lowest speed over the ground: reached at kFloorAccel, only forward, off in a fast fall and against a wall
+        Params p;
+        p.min_speed = 12;
+        Step s;
+        s.heading[2] = 1, s.dt = 1.0f / 60.0f;
+        float v[3] = {0, -2, 5};
+        float first = 0;
+        for (int i = 0; i < 120; ++i) {
+            std::memcpy(s.v0, v, sizeof v);
+            shape_step(s, p, v);
+            if (i == 0) first = v[2];
+        }
+        check(std::fabs(first - 5.25f) < 1e-3f, "shape: the lowest speed comes up at 15 m/s^2, not at once");
+        check(std::fabs(v[2] - 12) < 1e-3f && v[0] == 0 && v[1] == -2, "shape: the lowest speed is reached and held");
+        float falling[3] = {0, -20, 5}, half[3] = {0, -12, 5}, wall[3] = {0, -2, 0.05f}, fast[3] = {0, -2, 30};
+        std::memcpy(s.v0, falling, sizeof falling);
+        check(!shape_step(s, p, falling), "shape: a fall of 20 m/s has no lowest speed");
+        std::memcpy(s.v0, half, sizeof half);
+        s.v0[2] = 12;
+        shape_step(s, p, half);
+        check(std::fabs(half[2] - 6) < 1e-3f, "shape: a fall of 12 m/s keeps half of it");
+        std::memcpy(s.v0, wall, sizeof wall);
+        check(!shape_step(s, p, wall), "shape: a glider that hit something is not pushed");
+        std::memcpy(s.v0, fast, sizeof fast);
+        check(!shape_step(s, p, fast), "shape: a faster glider is never slowed");
+    }
+    {
+        // extra speed in a dive: only with the nose down and falling, up to its cap, never a slowing
+        Params p;
+        p.dive_thrust = 10, p.dive_max = 50;
+        Step s;
+        s.dt = 1.0f / 60.0f;
+        s.heading[1] = -0.5f, s.heading[2] = std::sqrt(0.75f);
+        float v[3] = {0, -10, 17.32f};
+        for (int i = 0; i < 600; ++i) {
+            std::memcpy(s.v0, v, sizeof v);
+            shape_step(s, p, v);
+        }
+        check(std::fabs(len3(v) - 50) < 0.01f, "shape: a dive gains speed up to diveMaxSpeed and stays there");
+        float level[3] = {0, -1, 20}, climbing[3] = {0, 3, 20}, over[3] = {0, -40, 60};
+        std::memcpy(s.v0, climbing, sizeof climbing);
+        check(!shape_step(s, p, climbing), "shape: no dive thrust while the glider rises");
+        std::memcpy(s.v0, over, sizeof over);
+        check(!shape_step(s, p, over), "shape: a glider over diveMaxSpeed is left as it is");
+        s.heading[1] = -0.1f, s.heading[2] = 0.99f;
+        std::memcpy(s.v0, level, sizeof level);
+        check(!shape_step(s, p, level), "shape: no dive thrust with the nose near level");
+        // without its own cap: the boost's dive top, twice maxSpeed
+        p.dive_max = 0, p.max_speed = 15;
+        s.heading[1] = -0.5f, s.heading[2] = std::sqrt(0.75f);
+        float w[3] = {0, -10, 17.32f};
+        for (int i = 0; i < 600; ++i) {
+            std::memcpy(s.v0, w, sizeof w);
+            shape_step(s, p, w);
+        }
+        check(std::fabs(len3(w) - 30) < 0.01f, "shape: diveMaxSpeed 0 is the boost's own dive top");
+    }
+    {
+        // the whole step as glide_post runs it, on the server and on the player's prediction: the same bits every step,
+        // and a dive cap over the plane's own dive top is kept by the next step
+        Params p = creative();
+        p.min_speed = 14, p.dive_thrust = 20, p.dive_max = 100;
+        float server[3] = {0, 0, 11}, client[3] = {0, 0, 11};
+        bool same = true;
+        float top = 0;
+        for (int i = 0; i < 900; ++i) {
+            const Stick stick = i < 600 ? kForward : kBack;
+            for (float* v : {server, client}) {
+                Step s;
+                s.heading[1] = i < 600 ? -0.7f : 0.3f, s.heading[2] = std::sqrt(1.0f - s.heading[1] * s.heading[1]);
+                s.dt = 1.0f / 60.0f;
+                s.has_stick = true, s.stick[1] = stick.y;
+                s.boost = i % 120 < 60;
+                game(s, v);
+                float out[3];
+                plane_step(s, p, out);
+                shape_step(s, p, out);
+                std::memcpy(v, out, sizeof out);
+            }
+            if (std::memcmp(server, client, sizeof server) != 0) same = false;
+            top = std::max(top, len3(server));
+        }
+        check(same, "shape: the server and the player's prediction fly the same path, step for step");
+        check(top > 80 && top <= 100.01f, "shape: a diveMaxSpeed over the plane's dive top is reached and held");
     }
     std::printf("glide math: %d PASS, %d FAIL\n", g_pass, g_fail);
     return g_fail ? EXIT_FAILURE : EXIT_SUCCESS;

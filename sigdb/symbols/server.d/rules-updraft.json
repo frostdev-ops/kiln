@@ -1,0 +1,35 @@
+{
+  "format": 1,
+  "side": "server",
+  "comment": "PlayerRules.UpdraftsPerFlight: the two places of the player's action step that start the glider's updraft, statically matched in the server build 27410843 and the client build 27410447. The method is Greeneye0's Air Time's (MIT, Copyright (c) 2026 Greeneye0).",
+  "symbols": {
+    "rules/UpdraftSpent": {
+      "comment": "The player's action step, jump pressed while gliding: its test of LocomotionFlags.IsUpdraftDepleted (bit 0x40), the only thing that keeps a second updraft from starting. rax = the DynamicLocomotion, rsi = the ProgramContext.",
+      "find": [
+        { "pattern": "F6 80 {players/motion.flags:d32} 40 0F 85 ?? ?? ?? ?? 48 8D 95 ?? ?? 00 00 66 44 89 6D ?? 48 8B CE E8 {gameplay/ProgramTime:rel32}" }
+      ]
+    },
+    "rules/UpdraftStart": {
+      "comment": "The same branch, right before it calls abilities/StartSequence: r9d = the sequence (0: chosen by the trigger), [rsp+0x20] = the trigger (u16), [rsp+0x28] = the input, r8 = the request (the start time at +8), rsi = the ProgramContext.",
+      "find": [
+        { "pattern": "48 8D 44 24 60 48 89 44 24 30 4C 8D 85 ?? ?? 00 00 C6 44 24 28 20 48 8D 8D ?? ?? 00 00 45 8B CD 66 44 89 64 24 20 0F 29 74 24 60 89 7C 24 70 E8 {abilities/StartSequence:rel32}", "offset": 38 }
+      ]
+    }
+  },
+  "constants": {
+    "players/motion.flags": { "min_votes": 1, "comment": "DynamicLocomotion.flags (u8, keen::ecs::LocomotionFlags; bit 0x40 = IsUpdraftDepleted)." }
+  },
+  "features": {
+    "rules.updrafts": {
+      "symbols": [
+        "rules/UpdraftSpent",
+        "rules/UpdraftStart",
+        "abilities/StartSequence",
+        "gameplay/ProgramTime"
+      ],
+      "constants": [
+        "players/motion.flags"
+      ]
+    }
+  }
+}

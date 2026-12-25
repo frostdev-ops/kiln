@@ -333,4 +333,5 @@ pub struct KilnPlayerStateApi {
     pub release_gear_visibility: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, *const KilnPlayerInputSession, u32) -> KilnResult>,
     pub auto_collect: Option<unsafe extern "C" fn(KilnEntity, *mut u32) -> KilnResult>,
     pub set_auto_collect: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, *const KilnPlayerInputSession, u32) -> KilnResult>,
+    pub updraft: Option<unsafe extern "C" fn(KilnEntity, u32, *mut u32, *mut u32) -> KilnResult>,
 }

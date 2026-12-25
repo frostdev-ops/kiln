@@ -72,7 +72,7 @@ namespace DocSnippets.docs_services_gate_3
     {
         public async Task Run()
         {
-#line 265 "docs/kiln/services/gate.md"
+#line 267 "docs/kiln/services/gate.md"
 // a lunge of a quarter second; `forward` is the way it goes, along the ground
 var key = PlayerKeys.Of(player);
 if (Capabilities.Is("tasks.pool")) Context.Tasks.Run("lunge", async ctx =>

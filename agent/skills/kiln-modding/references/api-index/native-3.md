@@ -351,7 +351,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_players.h `KilnPlayersApi.character_name` @112 `0.2.47` — Appended for mod API 0.2.47.
 
 ## services/kiln_playerstate.h — service `kiln.playerstate`
-### KilnPlayerStateApi — 256 bytes
+### KilnPlayerStateApi — 264 bytes
 - kiln_playerstate.h `KilnPlayerStateApi.status` @8 `0.2.9`
 - kiln_playerstate.h `KilnPlayerStateApi.source_info` @16 `0.2.9` — The sources (index 1..KILN_PLAYERSTATE_SOURCES-1) and the names of their values, as this build has them.
 - kiln_playerstate.h `KilnPlayerStateApi.enum_entry` @24 `0.2.9`
@@ -383,6 +383,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_playerstate.h `KilnPlayerStateApi.release_gear_visibility` @232 `0.2.62` — since 0.2.0-dev.33.4: check header.size ---- release_gear_visibility: server world thread (Pre/Post) only.
 - kiln_playerstate.h `KilnPlayerStateApi.auto_collect` @240 `1.0.0` — The player's own game option "auto-collect loose loot" (PlayerSettingFlags.AutoCollectLooseLoot), which...
 - kiln_playerstate.h `KilnPlayerStateApi.set_auto_collect` @248 `1.0.0`
+- kiln_playerstate.h `KilnPlayerStateApi.updraft` @256 `1.0.0` — The glider's updraft on a player.
 
 ## services/kiln_preview.h — service `kiln.preview`
 ### KilnPreviewApi — 72 bytes

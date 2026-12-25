@@ -1,3 +1,33 @@
 #nullable enable
 Kiln.AltarClassStatus.ModUnloaded = 4 -> Kiln.AltarClassStatus
 Kiln.RuleZoneStatus.ModUnloaded = 5 -> Kiln.RuleZoneStatus
+Kiln.EffectiveRules.AirJumps.get -> int?
+Kiln.EffectiveRules.AirJumps.init -> void
+Kiln.EffectiveRules.AirJumpSpeed.get -> double?
+Kiln.EffectiveRules.AirJumpSpeed.init -> void
+Kiln.EffectiveRules.UpdraftsPerFlight.get -> int?
+Kiln.EffectiveRules.UpdraftsPerFlight.init -> void
+Kiln.EffectiveRules.NoLandingRoll.get -> bool
+Kiln.EffectiveRules.NoLandingRoll.init -> void
+Kiln.PlayerRules.AirJumps.get -> int?
+Kiln.PlayerRules.AirJumps.init -> void
+Kiln.PlayerRules.AirJumpSpeed.get -> double?
+Kiln.PlayerRules.AirJumpSpeed.init -> void
+Kiln.PlayerRules.UpdraftsPerFlight.get -> int?
+Kiln.PlayerRules.UpdraftsPerFlight.init -> void
+Kiln.PlayerRules.NoLandingRoll.get -> bool?
+Kiln.PlayerRules.NoLandingRoll.init -> void
+Kiln.RulesStatus.AirJumps.get -> bool
+Kiln.RulesStatus.AirJumps.init -> void
+Kiln.RulesStatus.Updrafts.get -> bool
+Kiln.RulesStatus.Updrafts.init -> void
+Kiln.RulesStatus.NoLandingRoll.get -> bool
+Kiln.RulesStatus.NoLandingRoll.init -> void
+Kiln.GlideBoostRule.MinSpeed.get -> double
+Kiln.GlideBoostRule.MinSpeed.init -> void
+Kiln.GlideBoostRule.DiveThrust.get -> double
+Kiln.GlideBoostRule.DiveThrust.init -> void
+Kiln.GlideBoostRule.DiveMaxSpeed.get -> double
+Kiln.GlideBoostRule.DiveMaxSpeed.init -> void
+Kiln.GlideSteerRule.PullUpFactor.get -> double
+Kiln.GlideSteerRule.PullUpFactor.init -> void

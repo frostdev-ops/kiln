@@ -136,6 +136,8 @@ public sealed unsafe class CreativeEffectsIntegrationTests
             nameof(PlayerRules.IgnoreTerrainMaterial), nameof(PlayerRules.BuildInWater),
             nameof(PlayerRules.PlayerCompassDistance), nameof(PlayerRules.PlayerNameplateDistance), nameof(PlayerRules.PlayerNearDistance),
             nameof(PlayerRules.NoGlider), nameof(PlayerRules.FallSpeed),
+            nameof(PlayerRules.AirJumps), nameof(PlayerRules.AirJumpSpeed), nameof(PlayerRules.UpdraftsPerFlight),  // 1.0: movement, a mod's choice
+            nameof(PlayerRules.NoLandingRoll),
             nameof(PlayerRules.ActiveAltarPlacement),
             nameof(PlayerRules.DigRadius), nameof(PlayerRules.RakeRadius), nameof(PlayerRules.OvergrowthRadius),
             nameof(PlayerRules.DecayRadius), nameof(PlayerRules.MineAnyMaterial)];

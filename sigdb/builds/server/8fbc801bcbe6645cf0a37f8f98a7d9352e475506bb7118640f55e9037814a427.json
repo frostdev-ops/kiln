@@ -44,9 +44,9 @@
     }
   },
   "declared": {
-    "symbols": 1548,
-    "constants": 1583,
-    "features": 354
+    "symbols": 1560,
+    "constants": 1590,
+    "features": 357
   },
   "features": {
     "abilities.attributes": true,
@@ -295,6 +295,7 @@
     "routines.rest_worker": true,
     "rules.active_altar_placement": true,
     "rules.active_altar_removal": true,
+    "rules.air_jumps": true,
     "rules.base_count": true,
     "rules.consume": true,
     "rules.consume_buff": true,
@@ -315,12 +316,14 @@
     "rules.glide_stick": true,
     "rules.glide_view": true,
     "rules.landing": true,
+    "rules.landing_roll": true,
     "rules.mine_any": true,
     "rules.no_glider": true,
     "rules.noclip": true,
     "rules.shroud": true,
     "rules.storage": true,
     "rules.tool_radius": true,
+    "rules.updrafts": true,
     "rules.zone": true,
     "saves.buffer": true,
     "saves.load": true,
@@ -1085,6 +1088,14 @@
     "routines/UpdateImportantLocations": "0x1fdeb0",
     "routines/VillagerWorker": "0x1fb350",
     "rules/ActorStateTest": "0x3c620",
+    "rules/AirJumpCommit": "0x1c5969",
+    "rules/AirJumpGlideOffer": "0x1c53cd",
+    "rules/AirJumpImpulse": "0x1c56f5",
+    "rules/AirJumpOffer": "0x1c81ef",
+    "rules/AirJumpSkill": "0x1c6bba",
+    "rules/AirJumpStamp": "0x1c56c6",
+    "rules/AirJumpState": "0x1c5304",
+    "rules/AirJumpTime": "0x1c6b3f",
     "rules/AltarCursorMain": "0x9fce0",
     "rules/AltarCursorMainReturn": "0xa0f1d",
     "rules/AltarPlacementCapture": "0xa0346",
@@ -1122,6 +1133,8 @@
     "rules/GliderAllowed": "0xc93e5",
     "rules/InputStickRead": "0xcf279",
     "rules/InventoryPay": "0x19d040",
+    "rules/LandingRoll": "0xcf746",
+    "rules/LandingRollOther": "0xd04a9",
     "rules/LocoNextState": "0x1c8370",
     "rules/LocoStateWrite": "0x1e31ff",
     "rules/QuatRotate": "0x3c900",
@@ -1132,6 +1145,8 @@
     "rules/ShroudDrain": "0xc3a35",
     "rules/StepDelta": "0x6649f0",
     "rules/TerrainDamage": "0x230360",
+    "rules/UpdraftSpent": "0xcd5c0",
+    "rules/UpdraftStart": "0xcd8a6",
     "rules/UpgradeStoragePaid": "0x1aa852",
     "rules/ZoneFlag": "0x9e44e",
     "saves/CapturesDone": "0x721640",
@@ -2244,6 +2259,7 @@
     "players/info.stride": "0xa0",
     "players/input_applied.packet_clock": "0x4",
     "players/input_applied.stack_destination": "0x30",
+    "players/jump.impulseY": "0x3c",
     "players/know.block_capacity": "0x10",
     "players/know.block_stride": "0x90",
     "players/know.block_valid": "0x8a",
@@ -2256,6 +2272,12 @@
     "players/know.single": "0xd2",
     "players/know.skill_points": "0x38",
     "players/know.system": "0x8",
+    "players/motion.airJumpFrom": "0xb0",
+    "players/motion.flags": "0xf8",
+    "players/motion.jumpCount": "0x155",
+    "players/motion.jumpTime": "0xb8",
+    "players/motion.jumpType": "0x154",
+    "players/motion.state": "0x59",
     "players/outsideZone.countdown": "0x20",
     "players/outsideZone.flags": "0x34",
     "players/outsideZone.outsideBit": "0x20000",
@@ -6524,6 +6546,32 @@
         "rules.zone": "static"
       }
     },
+    "rules-air": {
+      "level": "static",
+      "date": "2026-12-25",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "rules/AirJumpCommit": "static",
+        "rules/AirJumpGlideOffer": "static",
+        "rules/AirJumpImpulse": "static",
+        "rules/AirJumpOffer": "static",
+        "rules/AirJumpSkill": "static",
+        "rules/AirJumpStamp": "static",
+        "rules/AirJumpState": "static",
+        "rules/AirJumpTime": "static"
+      },
+      "constants": {
+        "players/jump.impulseY": "static",
+        "players/motion.airJumpFrom": "static",
+        "players/motion.jumpCount": "static",
+        "players/motion.jumpTime": "static",
+        "players/motion.jumpType": "static",
+        "players/motion.state": "static"
+      },
+      "features": {
+        "rules.air_jumps": "static"
+      }
+    },
     "rules-base-count": {
       "level": "static",
       "date": "2026-12-15",
@@ -6547,6 +6595,34 @@
       },
       "features": {
         "rules.base_count": "static"
+      }
+    },
+    "rules-roll": {
+      "level": "static",
+      "date": "2026-12-25",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "rules/LandingRoll": "static",
+        "rules/LandingRollOther": "static"
+      },
+      "constants": {},
+      "features": {
+        "rules.landing_roll": "static"
+      }
+    },
+    "rules-updraft": {
+      "level": "static",
+      "date": "2026-12-25",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "rules/UpdraftSpent": "static",
+        "rules/UpdraftStart": "static"
+      },
+      "constants": {
+        "players/motion.flags": "static"
+      },
+      "features": {
+        "rules.updrafts": "static"
       }
     },
     "saves": {

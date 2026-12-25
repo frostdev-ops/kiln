@@ -19,15 +19,21 @@ bool same(const KilnRulesPlayer& a, const KilnRulesPlayer& b) { return std::memc
 int main() {
     check(offsetof(KilnRulesPlayer, fall_speed) == 68 && offsetof(KilnRulesPlayer, active_altar_placement) == 72,
           "ABI appends scoped placement after the earlier 72-byte layout");
-    check(sizeof(KilnRulesPlayer) == 100 && offsetof(KilnRulesPlayer, dig_radius) == 76 &&
+    check(offsetof(KilnRulesPlayer, air_jumps) == 100 && offsetof(KilnRulesPlayer, air_jump_speed) == 104 &&
+              offsetof(KilnRulesPlayer, updrafts) == 108 && offsetof(KilnRulesPlayer, glide_min_speed) == 112 &&
+              offsetof(KilnRulesPlayer, glide_dive_thrust) == 116 && offsetof(KilnRulesPlayer, glide_dive_max) == 120 &&
+              offsetof(KilnRulesPlayer, glide_pull_up) == 124 && sizeof(KilnRulesPlayer) == 128,
+          "ABI appends the jumps in the air, their speed, the updrafts and the glide's shape after the 100-byte layout (1.0)");
+    check(offsetof(KilnRulesPlayer, dig_radius) == 76 &&
               offsetof(KilnRulesPlayer, rake_radius) == 80 && offsetof(KilnRulesPlayer, overgrowth_radius) == 84 &&
               offsetof(KilnRulesPlayer, decay_radius) == 88,
           "ABI appends the four tool radius factors after the 76-byte layout (0.2.0-dev.32.16)");
     check(offsetof(KilnRulesPlayer, flight_vertical_speed) == 92 && offsetof(KilnRulesPlayer, flight_vertical_sprint) == 96,
           "ABI appends the flight's vertical speed and sprint factor after the 92-byte layout (0.2.0-dev.33.23)");
-    check(sizeof(KilnRulesStatus) == 280 && offsetof(KilnRulesStatus, tools_scaled) == 256 &&
-              offsetof(KilnRulesStatus, tools_skipped) == 264 && offsetof(KilnRulesStatus, mine_any) == 272,
-          "the status appends the tool tuning counters after the 256-byte layout");
+    check(sizeof(KilnRulesStatus) == 288 && offsetof(KilnRulesStatus, tools_scaled) == 256 &&
+              offsetof(KilnRulesStatus, tools_skipped) == 264 && offsetof(KilnRulesStatus, mine_any) == 272 &&
+              offsetof(KilnRulesStatus, hooks2) == 280,
+          "the status appends the tool tuning counters after the 256-byte layout, hooks2 after the 280-byte one");
     check(KILN_RULES_MINE_ANY == 0x400000u && KILN_RULES_HOOK_TOOL_RADIUS == 0x4000000u && KILN_RULES_HOOK_MINE_ANY == 0x8000000u,
           "the tool tuning flag and hook bits take the next free bits");
     {  // since 0.2.0-dev.32.17: two lanes took 0x4000000 (LANDING, TOOL_RADIUS); every status hook bit is its own
@@ -56,7 +62,7 @@ int main() {
             KILN_RULES_IGNORE_TOO_FAR, KILN_RULES_IGNORE_OCCUPIED, KILN_RULES_IGNORE_SURFACE_ANGLE,
             KILN_RULES_IGNORE_TERRAIN_MATERIAL, KILN_RULES_IGNORE_WATER, KILN_RULES_NO_GLIDER,
             KILN_RULES_IGNORE_ACTIVE_ALTAR_REMOVAL, KILN_RULES_MINE_ANY, KILN_RULES_GLIDE_STRENGTH, KILN_RULES_FLIGHT_KEY,
-            KILN_RULES_FLIGHT_ON};
+            KILN_RULES_FLIGHT_ON, KILN_RULES_AIR_JUMPS};
         uint32_t seen = 0;
         bool own = true;
         for (uint32_t f : flags) {
@@ -203,6 +209,150 @@ int main() {
         store(g_players[9], nullptr);
         check(!player_rules(9, &got) && got.flight_vertical_speed == 8 && got.flight_vertical_sprint == 2.5f,
               "a player without rules reads 8 m/s and x2.5");
+    }
+    {  // since 1.0: jumps in the air and the speed of one from a fall (108 bytes); an older caller keeps the game's rule
+        KilnRulesPlayer older = kDefault;
+        older.flags = KILN_RULES_AIR_JUMPS;  // a flag without the fields: no jumps in the air at all
+        older.air_jumps = 7, older.air_jump_speed = 9;
+        bool kept = true;
+        for (uint32_t size : {24u, 92u, 100u, 103u}) {
+            older.size = size;
+            kept = kept && read_in(&older, &out) && out.size == sizeof out && out.air_jumps == 0 && out.air_jump_speed == 0.0f;
+        }
+        check(kept, "an ABI input without the whole fields carries no jumps and no speed");
+        older.size = 104;
+        check(read_in(&older, &out) && out.air_jumps == 7 && out.air_jump_speed == 0.0f, "104 bytes carry the count alone");
+        older.size = 108;
+        check(read_in(&older, &out) && out.air_jumps == 7 && out.air_jump_speed == 9.0f, "108 bytes carry both");
+        check(is_default(kDefault) && kDefault.air_jumps == 0 && kDefault.air_jump_speed == 0.0f,
+              "the default rules leave the game's double jump");
+        auto v = kDefault;
+        v.flags = KILN_RULES_AIR_JUMPS;
+        check(!is_default(v), "no jumps in the air at all is a rule (the flag with a count of 0)");
+        v = kDefault;
+        v.air_jump_speed = 6;
+        check(!is_default(v), "a speed for a jump from a fall is a rule");
+        v = kDefault;
+        v.air_jumps = 3;  // without the flag the count means nothing
+        store(g_players[7], &v);
+        check(!load(g_players[7], &out) || out.air_jumps == 0, "a count without its flag is not kept");
+        check(!kiln_rules_bridge::any_air(), "and places no hook");
+        const float given[] = {NAN, INFINITY, -INFINITY, -1.0f, -0.0f, 0.0f, 6.0f, 1e30f};
+        const float speed[] = {0, 0, 0, 0, 0, 0, 6.0f, 1e30f};
+        bool all = true;
+        for (int i = 0; i < 8; ++i) {
+            v = kDefault;
+            v.flags = KILN_RULES_AIR_JUMPS;
+            v.air_jumps = 1000000;  // no upper bound here; air_math reads a high count as "never runs out"
+            v.air_jump_speed = given[i];
+            store(g_players[7], &v);
+            all = all && load(g_players[7], &out) && out.air_jumps == 1000000 && out.air_jump_speed == speed[i];
+        }
+        check(all, "the speed is held natively: not finite or not above 0 = the game's own; no upper bound on either");
+        check(kiln_rules_bridge::any_air(), "a live rule is seen lock-free");
+        store(g_players[7], &v);  // the same rule again does not count twice
+        v = kDefault;
+        v.air_jump_speed = 6;  // the speed alone keeps the hooks
+        store(g_players[7], &v);
+        check(kiln_rules_bridge::any_air(), "a speed alone is live too");
+        store(g_players[7], nullptr);
+        check(!kiln_rules_bridge::any_air(), "and both are forgotten when the rule ends");
+
+        kiln_rules_store::Store st;
+        KilnRulesPlayer managed = kDefault, one = kDefault, two = kDefault, before{}, after{};
+        managed.flags = KILN_RULES_AIR_JUMPS, managed.air_jumps = 2, managed.air_jump_speed = 4;
+        one.flags = KILN_RULES_AIR_JUMPS, one.air_jumps = 5;
+        two.flags = KILN_RULES_AIR_JUMPS, two.air_jumps = 1, two.air_jump_speed = 7;
+        const uint32_t all_hooks = 0xFFFFFFFFu;
+        auto snap = st.set_managed(1, &managed, KILN_RULES_CLIENT_ALL, all_hooks);
+        check(snap.air_jumps == 2 && snap.air_jump_speed == 4, "layers: the managed layer alone");
+        st.set_native(10, 1, &one, all_hooks, &before, &after);
+        st.set_native(20, 1, &two, all_hooks, &before, &after);
+        check(after.air_jumps == 5 && after.air_jump_speed == 7, "layers: the most jumps and the fastest jump win");
+        const KilnRulesExternal ext = st.get_external(1);
+        check((ext.native_extra_mask & (KILN_RULES_EXT_AIR_JUMPS | KILN_RULES_EXT_AIR_JUMP_SPEED)) ==
+                      (KILN_RULES_EXT_AIR_JUMPS | KILN_RULES_EXT_AIR_JUMP_SPEED) &&
+                  ext.values.air_jumps == 5 && ext.values.air_jump_speed == 7,
+              "layers: get_external reports the native layers' jumps");
+        snap = st.set_managed(1, &managed, KILN_RULES_CLIENT_ALL & ~KILN_RULES_CLIENT_AIR_JUMPS, all_hooks);
+        check(!(snap.flags & KILN_RULES_AIR_JUMPS) && snap.air_jumps == 0 && snap.air_jump_speed == 0,
+              "a player whose game can't predict it gets the game's own double jump");
+        snap = st.set_managed(1, &managed, 0u, all_hooks);
+        check(!(snap.flags & KILN_RULES_AIR_JUMPS) && snap.air_jump_speed == 0, "a player without Kiln the same");
+        KilnRulesPlayer none = kDefault;
+        none.flags = KILN_RULES_AIR_JUMPS;
+        kiln_rules_store::Store st2;
+        snap = st2.set_managed(1, &none, KILN_RULES_CLIENT_ALL, all_hooks);
+        check((snap.flags & KILN_RULES_AIR_JUMPS) && snap.air_jumps == 0, "layers: zero jumps alone stays a rule");
+        st2.set_native(10, 1, &one, all_hooks, &before, &after);
+        check(after.air_jumps == 5, "layers: another owner's higher count wins over zero");
+    }
+    {  // since 1.0: the glide boost's shape (124 bytes): lowest speed and extra speed in a dive
+        KilnRulesPlayer older = kDefault;
+        older.flags = KILN_RULES_GLIDE_BOOST;
+        older.glide_min_speed = 12, older.glide_dive_thrust = 10, older.glide_dive_max = 90;
+        bool kept = true;
+        for (uint32_t size : {24u, 100u, 112u}) {
+            older.size = size;
+            kept = kept && read_in(&older, &out) && out.glide_min_speed == 0 && out.glide_dive_thrust == 0 && out.glide_dive_max == 0;
+        }
+        check(kept, "an ABI input without the whole fields has no glide shape");
+        older.size = 116;
+        check(read_in(&older, &out) && out.glide_min_speed == 12 && out.glide_dive_thrust == 0, "116 bytes carry the lowest speed alone");
+        older.glide_pull_up = 3, older.size = 124;
+        check(read_in(&older, &out) && out.glide_pull_up == 0, "124 bytes carry no pull-up");
+        older.size = sizeof older;
+        check(read_in(&older, &out) && out.glide_pull_up == 3, "128 bytes carry the pull-up");
+        check(read_in(&older, &out) && out.glide_min_speed == 12 && out.glide_dive_thrust == 10 && out.glide_dive_max == 90,
+              "the current struct carries the whole shape");
+
+        KilnRulesPlayer v = kDefault;
+        v.flags = KILN_RULES_GLIDE_BOOST;
+        v.glide_min_speed = 5000, v.glide_dive_thrust = NAN, v.glide_dive_max = -3;
+        store(g_local, &v);
+        load(g_local, &out);
+        check(out.glide_min_speed == 120 && out.glide_dive_thrust == 0 && out.glide_dive_max == 0,
+              "the shape is bounded like the boost: 120 m/s, and not a number or a negative is none");
+        store(g_local, nullptr);
+
+        kiln_rules_store::Store st;
+        const uint32_t all_hooks = 0xFFFFFFFFu;
+        KilnRulesPlayer managed = kDefault, one = kDefault, two = kDefault, before{}, after{};
+        managed.flags = KILN_RULES_GLIDE_BOOST, managed.glide_min_speed = 8, managed.glide_dive_thrust = 4;
+        one.flags = KILN_RULES_GLIDE_BOOST, one.glide_min_speed = 14, one.glide_dive_max = 40;
+        two.flags = KILN_RULES_GLIDE_BOOST, two.glide_min_speed = 11, two.glide_dive_thrust = 9, two.glide_dive_max = 50;
+        auto snap = st.set_managed(1, &managed, KILN_RULES_CLIENT_ALL, all_hooks);
+        check(snap.glide_min_speed == 8 && snap.glide_dive_thrust == 4, "layers: the managed layer's shape");
+        st.set_native(10, 1, &one, all_hooks, &before, &after);
+        st.set_native(20, 1, &two, all_hooks, &before, &after);
+        check(after.glide_min_speed == 14 && after.glide_dive_thrust == 9 && after.glide_dive_max == 50,
+              "layers: of each value the largest wins");
+        const KilnRulesExternal ext = st.get_external(1);
+        check((ext.native_extra_mask & KILN_RULES_EXT_GLIDE_BOOST_PARAMS) && ext.values.glide_min_speed == 14 &&
+                  ext.values.glide_dive_thrust == 9 && ext.values.glide_dive_max == 50,
+              "layers: get_external reports the native layers' shape");
+        snap = st.set_managed(1, &managed, KILN_RULES_CLIENT_ALL & ~KILN_RULES_CLIENT_GLIDE_SHAPE, all_hooks);
+        check((snap.flags & KILN_RULES_GLIDE_BOOST) && snap.glide_min_speed == 0 && snap.glide_dive_thrust == 0 &&
+                  snap.glide_dive_max == 0,
+              "a player whose game can't predict the shape gets the boost without it");
+        snap = st.set_managed(1, &managed, 0u, all_hooks);
+        check(!(snap.flags & KILN_RULES_GLIDE_BOOST) && snap.glide_min_speed == 0, "a player without Kiln gets none of it");
+        KilnRulesPlayer steered = kDefault, quick = kDefault;
+        steered.flags = KILN_RULES_GLIDE_STEER, steered.glide_pull_up = 2;
+        quick.flags = KILN_RULES_GLIDE_STEER, quick.glide_pull_up = 3;
+        kiln_rules_store::Store st3;
+        snap = st3.set_managed(1, &steered, KILN_RULES_CLIENT_ALL, all_hooks);
+        check(snap.glide_pull_up == 2, "layers: the managed layer's pull-up");
+        st3.set_native(10, 1, &quick, all_hooks, &before, &after);
+        check(after.glide_pull_up == 3, "layers: the largest pull-up wins");
+        snap = st3.set_managed(1, &steered, KILN_RULES_CLIENT_ALL & ~KILN_RULES_CLIENT_GLIDE_SHAPE, all_hooks);
+        check((snap.flags & KILN_RULES_GLIDE_STEER) && snap.glide_pull_up == 0,
+              "a player whose game can't predict it steers at the game's rate");
+        KilnRulesPlayer bare = kDefault;
+        bare.glide_min_speed = 9, bare.glide_dive_thrust = 9;
+        kiln_rules_store::Store st2;
+        st2.set_managed(1, &bare, KILN_RULES_CLIENT_ALL, all_hooks);
+        check(st2.get_effective(1, all_hooks).glide_min_speed == 0, "the shape without the boost is nothing");
     }
     {
         auto scoped = kDefault;

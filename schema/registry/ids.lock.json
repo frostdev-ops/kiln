@@ -9073,6 +9073,41 @@
           "inStep": true,
           "save": "session",
           "replicates": "kiln"
+        },
+        "airJumpsUsed": {
+          "id": 44,
+          "since": "1.0.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "joinedClient": "serverOnly",
+          "min": 0,
+          "max": 250,
+          "save": "session",
+          "replicates": "game"
+        },
+        "updraftUsed": {
+          "id": 45,
+          "since": "1.0.0",
+          "kind": "bool",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false,
+          "joinedClient": "serverOnly",
+          "save": "session",
+          "replicates": "game"
+        },
+        "gliderBlocked": {
+          "id": 46,
+          "since": "1.0.0",
+          "kind": "bool",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "joinedClient": "serverOnly",
+          "save": "session",
+          "replicates": "game"
         }
       },
       "retired": {},
@@ -44380,6 +44415,24 @@
             "ignoreTameAnimalLimit"
           ]
         },
+        "airJumpSpeed": {
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "joinedClient": "now",
+          "min": 0,
+          "max": 1.7976931348623157e+308
+        },
+        "airJumps": {
+          "kind": "int",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "joinedClient": "now",
+          "min": 0,
+          "max": 2147483647
+        },
         "buildCost": {
           "kind": "float",
           "applies": "now",
@@ -44687,6 +44740,13 @@
           "readOnly": false,
           "joinedClient": "now"
         },
+        "noLandingRoll": {
+          "kind": "bool",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false,
+          "joinedClient": "now"
+        },
         "overgrowthRadius": {
           "kind": "float",
           "applies": "now",
@@ -44738,6 +44798,15 @@
           "ops": "set",
           "readOnly": false,
           "joinedClient": "now"
+        },
+        "updraftsPerFlight": {
+          "kind": "int",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "joinedClient": "now",
+          "min": 0,
+          "max": 2147483647
         }
       },
       "retired": {}
