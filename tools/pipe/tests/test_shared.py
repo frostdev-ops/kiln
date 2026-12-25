@@ -2,6 +2,7 @@
 """The shared store: what one machine built is taken on another, and a fault in it costs time and nothing else."""
 import json
 import os
+import time
 import unittest
 
 from tests.made_up_door import SeveralMachines
@@ -41,7 +42,7 @@ class SharedStore(SeveralMachines):
         self.assertEqual("two", self.where("two").get("prog"))
 
     def test_without_the_door_everything_is_built_here(self):
-        self.home_run(connect=False)
+        self.home_run(connect=False, PIPE_DOOR_FIRST_S="0.5")
         self.assertEqual({"header", "prog", "says", "unit"}, set(self.where()))
         self.assertEqual({}, self.bucket.objects)
 
@@ -63,6 +64,22 @@ class SharedStore(SeveralMachines):
         self.home_run()
         wrote = {n.split("/")[0] for method, n in self.bucket.asked if method == "PUT"}
         self.assertEqual({"incoming"}, wrote)
+
+    def test_a_door_that_comes_a_moment_later(self):
+        self.home_run()
+        self.door.cut("")
+        p = self.home_run(machine="two", connect=False, wait=False)
+        time.sleep(1)
+        self.door.connect("", self.box("two"))
+        self.ended(p, "two")
+        self.assertEqual({"says", "unit"}, set(self.where("two")))
+
+    def test_a_door_that_never_comes(self):
+        self.home_run(connect=False, PIPE_DOOR_FIRST_S="0.5")
+        self.assertIn("goes on alone", self.said("one"))
+        self.home_run("all", "--cold", machine="two", connect=False, want=3, PIPE_DOOR_FIRST_S="0.5")
+        self.assertIn("the proof needs the release's results", self.said("two"))
+        self.assertNotIn("Traceback", self.said("two"))
 
     def test_anew_takes_it_from_no_store(self):
         self.home_run()

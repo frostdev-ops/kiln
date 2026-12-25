@@ -43,6 +43,12 @@ class Cold(Several):
         self.assertEqual(2, self.ran("sign"))
         self.assertEqual("two", self.where("two")["after"])
 
+        del self.door.before["sign"]
+        self.door.cut("")
+        self.home_run("all", "--cold", machine="three")
+        self.assertEqual(2, self.ran("sign"))
+        self.assertEqual({"header": "same", "prog": "same", "after": "unknown"}, {e["step"]: e["answer"] for e in self.lines("three") if e["ev"] == "cold"})
+
 
 if __name__ == "__main__":
     unittest.main()

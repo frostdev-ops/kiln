@@ -227,11 +227,11 @@ carries over any connection. The connection, the door and every helper may go aw
   bytes first, then `tools/release/lib/compare_release.py`. One `different` makes the run `FAIL`.
 
 The post box: `out/<n>.json` to the door, kept until it says `ack`; `in/<n>.json` from it; `door` (its time: when the door was last heard;
-over 20 s ago means away), `lock`, `pipe`, `run`, `end.json`. Every message has `"schema": 1`. `pipe talk` writes and reads one JSON object a line:
+over 20 s ago means away; an engine waits up to 30 s for its first word), `lock`, `pipe`, `run`, `end.json`. Every message has `"schema": 1`. `pipe talk` writes and reads one JSON object a line:
 
 | To the door | |
 |---|---|
-| `{"mail": n, "message": {…}}` | a message; answer `{"ack": n}` |
+| `{"mail": n, "message": {…}}` | a message; answer `{"ack": n}`, to a question only after its answer: a door that dies before is asked again |
 | `{"plan": {…}, "folder": "…"}`, `{"journal": bytes, "text": "…"}`, `{"result": {…}, "log": "…"}` | the run, as it goes; `--begin BYTES` goes on where an earlier connection ended |
 | `{"engine": "works" or "none", "end": {"exit": 1, "error": "…"}}`, `{"beat": 1}` | |
 

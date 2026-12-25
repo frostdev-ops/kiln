@@ -26,6 +26,7 @@ import time
 from formats import POST_SCHEMA, write_atomic
 
 SILENT_S = float(os.environ.get("PIPE_DOOR_SILENT_S", 20))   # so long without a word, and the door counts as away
+FIRST_S = float(os.environ.get("PIPE_DOOR_FIRST_S", 30))     # so long an engine waits for its first word
 BEAT_S = 4.0
 LOG_TAIL = 200_000       # bytes of a red step's log that go to the door
 

@@ -153,6 +153,11 @@ class Door:
         self.post = posts.Post(folder)
         self.line = posts.Line(self.post)
         self.shared = shared_.Shared(store, self.line, say)
+        until = time.monotonic() + posts.FIRST_S   # the run may be started a moment before the connection stands
+        while not self.post.there() and time.monotonic() < until:
+            time.sleep(0.05)
+        if not self.post.there():
+            say(f"nothing was heard of the door for {posts.FIRST_S:g} s: this machine goes on alone")
 
     def times(self, steps, cls):
         try:
@@ -247,7 +252,10 @@ def cmd_run(a):
         if a.cold:
             store = Store(f"{run.path}/store")
             door.shared.store = store
-            before = cold.made(door.line, steps)
+            try:
+                before = cold.made(door.line, steps)
+            except posts.Away as e:
+                raise formats.infra(f"the proof needs the release's results, and the door did not give them: {e}") from None
             given = {s.name: before[s.name] for s in steps if s.kind == "effect" and s.name in before
                      and door.shared.fetch({o["sha256"]: o["size"] for o in before[s.name]["outputs"]})}
         if door:

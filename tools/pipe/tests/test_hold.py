@@ -66,7 +66,7 @@ class Hold(Several):
 
     def test_an_engine_that_dies_is_started_again(self):
         self.slow(3)
-        p = self.start("one", "hold", "--post", self.box("one"), "--unit", "t2", "--", "run", "all", "--cores", "2", PIPE_DETACH="process")
+        p = self.start("one", "hold", "--post", self.box("one"), "--unit", "t2", "--", "run", "all", "--cores", "2", PIPE_DETACH="process", PIPE_DOOR_FIRST_S="1")
         self.until(lambda: any(e["ev"] == "start" and e["step"].startswith("slow") for e in self.lines()), "a slow step")
         os.kill(self.lines()[0]["pid"], 9)
         self.ended(p, "one")
