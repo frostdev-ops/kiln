@@ -1959,11 +1959,7 @@
         },
         "fits": { "$ref": "#/$defs/fits" },
         "hides": { "type": "array", "items": { "$ref": "#/$defs/bodyPart" }, "uniqueItems": true, "description": "What is not drawn while this is worn. Nothing else is hidden." },
-        "attach": {
-          "type": "string",
-          "anyOf": [ { "enum": ["Head", "Chest", "Pelvis", "FootL", "FootR", "HandL", "HandR", "HandPalmL", "HandPalmR", "KneeL", "KneeR", "ArmL", "Block"] }, { "pattern": "^[jJ][0-9]+$" } ],
-          "description": "A rigid model: a mesh with no skin, on this slot or j<index>. Its origin is the joint."
-        },
+        "attach": { "type": "string", "description": "A rigid model: a mesh with no skin, on this slot or j<index>, and with bones also on a bone of the set. Its origin is the joint." },
         "bones": {
           "type": "string",
           "description": "The bone set this model is weighted to, by its block name (boneSets). Without it: the player's bones only. Since 0.2.0-dev.33.34."
@@ -1986,6 +1982,8 @@
           "description": "A PNG in the mod's folder, or item:<name>. Default: the game draws the model."
         }
       },
+      "if": { "required": ["bones"] },
+      "else": { "properties": { "attach": { "anyOf": [ { "enum": ["Head", "Chest", "Pelvis", "FootL", "FootR", "HandL", "HandR", "HandPalmL", "HandPalmR", "KneeL", "KneeR", "ArmL", "Block"] }, { "pattern": "^[jJ][0-9]+$" } ] } } },
       "additionalProperties": false
     },
     "armorLook": {

@@ -76,6 +76,16 @@ class Target:
         self.guid, self.names, self.bind, self.source = guid, list(names), bind, source
         self.parents = list(parents) if parents is not None else None
         self.index = {n: i for i, n in enumerate(self.names)}
+        self.joint_count = len(self.names)  # what a model cooked on it says its skeleton has
+        # these four are a bone set's (with_own): the joints that are the game's, the rest being the mod's own; the game's skeleton it starts
+        # with; and what <stem>.model.json says of the set
+        self.game_joints = self.game_guid = self.bone_set = None
+
+    def with_own(self, names, bind, parents, guid, joint_count, source):
+        """This skeleton, whose parents are known, with a mod's own joints after its own (cook/boneset.py)."""
+        t = Target(guid, self.names + list(names), list(self.bind) + list(bind), source, self.parents + list(parents))
+        t.joint_count, t.game_joints, t.game_guid = joint_count, len(self.names), self.guid
+        return t
 
     def __len__(self):
         return len(self.names)
@@ -84,11 +94,17 @@ class Target:
         """The skeleton joint a glTF node stands for: by name, or by the joint index tools/kfc's export keeps in the node's extras."""
         name = doc["node_names"][node]
         j = self.index.get(name)
-        if j is None:
-            j = doc["node_extras"][node].get("keen_joint")
+        if j is not None:
+            return j
+        limit = len(self.names)
+        if self.game_joints is not None:  # a bone set's: only a name of the player's stands for another, never a bone of the mod's own
+            if not re.match(r"j\d", name):
+                return None
+            limit = self.game_joints
+        j = doc["node_extras"][node].get("keen_joint")
         if j is None and (m := re.match(r"j(\d+)_", name)):  # `kiln skeleton player` names the joints it knows: j17_Head
             j = int(m[1])
-        return j if isinstance(j, int) and 0 <= j < len(self.names) else None
+        return j if isinstance(j, int) and 0 <= j < limit else None
 
     @classmethod
     def from_skeleton(cls, sk, guid):
@@ -225,6 +241,10 @@ def bind(doc, target):
             for s in _used_slots(p):
                 node = skin["joints"][s]
                 j = target.joint_of(doc, node)
+                if j is None and target.game_joints is not None:
+                    own = target.names[target.game_joints:]
+                    raise SkinError(f"{where}: joint {doc['node_names'][node]!r} has weights and is neither a bone of the player's nor one of the set's "
+                                    f"({', '.join(own[:6])}{' ...' if len(own) > 6 else ''}): add the bone to the set's file, or take its weight off this mesh")
                 if j is None:
                     raise SkinError(f"{where}: joint {doc['node_names'][node]!r} has weights and is not in the skeleton ({target.source}, {len(target)} joints: "
                                     f"{', '.join(target.names[:6])}{' ...' if len(target) > 6 else ''})")
@@ -320,6 +340,9 @@ def _check_rest(doc, target, rest):
         return []
     off.sort(reverse=True)
     names = ", ".join(f"{doc['node_names'][n]} ({d:.3f})" for d, _, n in off[:5])
+    if target.game_joints is not None:
+        return [f"{doc['file']}: {len(off)} bones are not where {target.source} has them (largest difference first: {names}): cooked as given, but the game "
+                "poses the mesh from the bones as they are there, so vertices shift by the difference. Weight the mesh on the bones of the set's file, unmoved"]
     return [f"{doc['file']}: {len(off)} joints are not where skeleton {target.guid} ({target.source}) has them (largest difference first: {names}): "
             "cooked as given, but the game poses the mesh from that skeleton's bind pose, so vertices shift by the difference "
             f"(known to work within {BIND_TOLERANCE:g}). On one of the game's skeletons, start from an export of it (tools/kfc: model GUID --gltf F --skin)"]
