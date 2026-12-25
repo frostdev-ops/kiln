@@ -162,7 +162,8 @@ nonzero exit into `UNSURE`, `INFRA` or `BROKEN`, never into `PASS`. `tests.run` 
 exit 0 `UNSURE`, since a check that ran nothing proves nothing. If that is in order (a suite that skips itself where it cannot run), the report says
 `"verdict": "PASS"` itself; then the step is green and `status` names it. Nothing is ever read out of a log.
 When a step ends, everything it started is ended too (a sealed step that exits 0 and leaves something at work is `BROKEN`): also what called `setsid` or lost its parent. Each step runs in a systemd scope of its own
-where systemd gives one (`PIPE_SCOPES=none` switches that off; `PIPE_SCOPE_NAME` is the beginning of the scopes' names), else below a watcher
+where systemd gives one (`PIPE_SCOPES=none` switches that off; `PIPE_SCOPE_NAME` is the beginning of the scopes' names; the steps of the entries in `PIPE_FIRST`
+get their processor time before everything else on the machine, for a server that must not run slow), else below a watcher
 that orphans fall back to. In a scope that holds for everything; without one, a process that clears its environment is found as long as the
 engine or one of the step's two watcher processes lives.
 
