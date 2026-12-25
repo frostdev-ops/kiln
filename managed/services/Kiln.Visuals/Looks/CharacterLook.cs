@@ -289,12 +289,25 @@ public sealed record CharacterLook
         init => _parts = SnapshotParts(value);
     }
 
+    private IReadOnlyDictionary<BodyPlaceRef, PlacedPart> _places = BodyPlaces.Nothing;
+
+    /// <summary>What the character wears in mods' places (<see cref="BodyPlaces"/>): one part per place, any number of
+    /// places. Kiln's look layer only, as <see cref="Parts"/>: the 38-byte form (<see cref="Encode"/>) has no place for it,
+    /// and players without Kiln don't see it. Prefer <see cref="WithPlace"/>, <see cref="WithoutPlace"/> and
+    /// <see cref="WithoutPlaces"/> to edit. Since 0.2.0-dev.33.34 (experimental, not yet seen in a real game).</summary>
+    public IReadOnlyDictionary<BodyPlaceRef, PlacedPart> Places
+    {
+        get => _places;
+        init => _places = SnapshotPlaces(value);
+    }
+
     /// <summary>A short name of the look, never null or empty: its preset, body, skin and hair
     /// ("Preset 07 (Female), Skin 03, Hair: Pony Bun, Hair Colour 12"), plus the count of custom body parts when any are
     /// set, then the shape when it isn't the game's size (", Height 1.2"). Any thread.</summary>
     public string DisplayName =>
         $"{Preset.DisplayName} ({Body}), {Skin.DisplayName}, {Hair.DisplayName}, {HairColor.DisplayName}" +
         (_parts.Count == 0 ? "" : $", {_parts.Count} custom {(_parts.Count == 1 ? "part" : "parts")}") +
+        (_places.Count == 0 ? "" : $", {_places.Count} in places") +
         (_shape.IsNormal ? "" : $", {_shape.DisplayName}");
 
     /// <summary>The item in body slot <paramref name="slot"/>: <see cref="Hair"/> for <see cref="BodyPartSlot.Hair"/>,
@@ -353,6 +366,52 @@ public sealed record CharacterLook
     /// <returns>The new look.</returns>
     public CharacterLook WithoutParts() => _parts.Count == 0 ? this : this with { Parts = EmptyParts };
 
+    /// <summary>What a place holds (null: nothing).</summary>
+    /// <param name="place">The place.</param>
+    public PlacedPart? Place(BodyPlaceRef place) => place.Key is not null && _places.TryGetValue(place, out var p) ? p : null;
+
+    /// <summary>The look with <paramref name="part"/> in <paramref name="place"/>, over what was there. A part of
+    /// <see cref="LookItemRef.None"/> leaves the place empty.</summary>
+    /// <param name="place">The place.</param>
+    /// <param name="part">The part and its colours.</param>
+    /// <returns>The new look.</returns>
+    public CharacterLook WithPlace(BodyPlaceRef place, PlacedPart part)
+    {
+        ArgumentNullException.ThrowIfNull(part);
+        ArgumentException.ThrowIfNullOrEmpty(place.Key, nameof(place));
+        if (part.Part.IsNone) return WithoutPlace(place);
+        var next = new Dictionary<BodyPlaceRef, PlacedPart>(_places) { [place] = part };
+        return this with { Places = next };
+    }
+
+    /// <summary>The look with <paramref name="place"/> empty.</summary>
+    /// <param name="place">The place.</param>
+    /// <returns>The new look.</returns>
+    public CharacterLook WithoutPlace(BodyPlaceRef place)
+    {
+        if (place.Key is null || !_places.ContainsKey(place)) return this;
+        var next = new Dictionary<BodyPlaceRef, PlacedPart>(_places);
+        next.Remove(place);
+        return this with { Places = next };
+    }
+
+    /// <summary>The look with every place empty.</summary>
+    /// <returns>The new look.</returns>
+    public CharacterLook WithoutPlaces() => _places.Count == 0 ? this : this with { Places = BodyPlaces.Nothing };
+
+    private static IReadOnlyDictionary<BodyPlaceRef, PlacedPart> SnapshotPlaces(IReadOnlyDictionary<BodyPlaceRef, PlacedPart>? value)
+    {
+        if (value is null || value.Count == 0) return BodyPlaces.Nothing;
+        var copy = new Dictionary<BodyPlaceRef, PlacedPart>(value.Count);
+        foreach (var (place, part) in value)
+        {
+            if (string.IsNullOrEmpty(place.Key)) throw new ArgumentException("Places holds a place without a name", nameof(value));
+            if (part is null || part.Part.IsNone) continue;
+            copy[place] = part;
+        }
+        return copy.Count == 0 ? BodyPlaces.Nothing : copy.AsReadOnly();
+    }
+
     /// <inheritdoc />
     public bool Equals(CharacterLook? other)
     {
@@ -361,10 +420,13 @@ public sealed record CharacterLook
         if (Body != other.Body || Voice != other.Voice || Preset != other.Preset || Hair != other.Hair ||
             Beard != other.Beard || HairColor != other.HairColor || BeardColor != other.BeardColor ||
             Skin != other.Skin || EyeBrows != other.EyeBrows || Eyes != other.Eyes ||
-            NewProportions != other.NewProportions || Shape != other.Shape || _parts.Count != other._parts.Count)
+            NewProportions != other.NewProportions || Shape != other.Shape || _parts.Count != other._parts.Count ||
+            _places.Count != other._places.Count)
             return false;
         foreach (var (slot, item) in _parts)
             if (!other._parts.TryGetValue(slot, out var o) || o != item) return false;
+        foreach (var (place, part) in _places)
+            if (!other._places.TryGetValue(place, out var o) || o != part) return false;
         return true;
     }
 
@@ -388,6 +450,10 @@ public sealed record CharacterLook
         foreach (var (slot, item) in _parts)
             partsHash ^= HashCode.Combine(slot, item);
         hc.Add(partsHash);
+        var placesHash = 0;
+        foreach (var (place, part) in _places)
+            placesHash ^= HashCode.Combine(place, part);
+        hc.Add(placesHash);
         return hc.ToHashCode();
     }
 
@@ -490,18 +556,31 @@ public sealed record CharacterLook
 
     /// <summary>The look with <paramref name="preset"/> applied the way the game's creator applies a preset tile: the
     /// preset's body type, voice, hairstyle, beard and five colours, and the preset itself, clearing any custom
-    /// <see cref="Parts"/> overrides. <see cref="NewProportions"/> stays (presets don't carry it). A preset
-    /// <see cref="CharacterCatalog"/> doesn't know only changes <see cref="Preset"/> and clears <see cref="Parts"/>.</summary>
+    /// <see cref="Parts"/> overrides and every place (a mod's preset that names places fills those).
+    /// <see cref="NewProportions"/> stays (presets don't carry it). A preset <see cref="CharacterCatalog"/> doesn't know only
+    /// changes <see cref="Preset"/> and clears <see cref="Parts"/> and <see cref="Places"/>.</summary>
     /// <param name="preset">The preset.</param>
     /// <returns>The new look.</returns>
     public CharacterLook WithPreset(CharacterPresetRef preset)
     {
-        if (CharacterCatalog.Preset(preset) is not { } p) return this with { Preset = preset, Parts = EmptyParts };
+        if (CharacterCatalog.Preset(preset) is not { } p)
+            return this with { Preset = preset, Parts = EmptyParts, Places = BodyPlaces.Nothing };
         return this with
         {
             Preset = preset, Body = p.Body, Voice = p.Voice, Hair = p.Hair, Beard = p.Beard, HairColor = p.HairColor,
             BeardColor = p.BeardColor, Skin = p.Skin, EyeBrows = p.EyeBrows, Eyes = p.Eyes, Parts = EmptyParts,
+            Places = PresetPlaces(preset),
         };
+    }
+
+    /// <summary>The places a mod's preset names, with the parts loaded now (a part no loaded mod has is left out).</summary>
+    private static IReadOnlyDictionary<BodyPlaceRef, PlacedPart> PresetPlaces(CharacterPresetRef preset)
+    {
+        if (ModLooks.Preset(preset.Value)?.Places is not { Count: > 0 } named) return BodyPlaces.Nothing;
+        var places = new Dictionary<BodyPlaceRef, PlacedPart>(named.Count);
+        foreach (var (place, part) in named)
+            if (BodyPlaceCatalog.FindPart(part) is { } p) places[new BodyPlaceRef(BodyPlaceCatalog.ResolvePlace(place))] = new PlacedPart(new LookItemRef(p.Item));
+        return places;
     }
 
     /// <summary>The look of a new character made from <paramref name="preset"/>: <see cref="WithPreset"/> on an empty look,

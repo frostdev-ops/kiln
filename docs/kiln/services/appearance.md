@@ -260,7 +260,7 @@ Appearance.Set(player.Entity, Appearance.Of(player.Entity)!.WithPreset(new Chara
 | Block | Fields |
 |---|---|
 | `CharacterColorBlock` (`characterColors`) | `Kind` (`skin`, `hair`, `beard`, `eyes`, `eyeBrows`), `Color` (`#rrggbb`), `Tips` (hair and beard: the colour at the tips; default the colour), `Base` (the game colour of the kind the bytes keep; default the closest), `Unlock`, `Was` |
-| `CharacterPresetBlock` (`characterPresets`) | `Base` (a game preset, required: every field left out is its), `Group` (the mod's word for it: "Race", "Ancestry"; Kiln gives it no meaning), `Body`, `Voice`, `Hair`, `Beard` (`none` for none), `HairColor`, `BeardColor`, `Skin`, `EyeBrows`, `Eyes` (a mod's block or a game name), `Parts` (head and neck to feet items, kept for a later phase: nothing draws them yet), `Preview`, `Unlock`, `Data` (any JSON: the mod's own, read back as `CharacterPresetInfo.Data`), `Was` |
+| `CharacterPresetBlock` (`characterPresets`) | `Base` (a game preset, required: every field left out is its), `Group` (the mod's word for it: "Race", "Ancestry"; Kiln gives it no meaning), `Body`, `Voice`, `Hair`, `Beard` (`none` for none), `HairColor`, `BeardColor`, `Skin`, `EyeBrows`, `Eyes` (a mod's block or a game name), `Parts` (head and neck to feet items, kept for a later phase: nothing draws them yet), `Places` (parts in mods' [places](#places-and-parts), since 0.2.0-dev.33.34: `{ "my-mod:back": "my-mod:pack" }`, or block names of this mod), `Preview`, `Unlock`, `Data` (any JSON: the mod's own, read back as `CharacterPresetInfo.Data`), `Was` |
 | `HairBlock`, `BeardBlock` | `Colors` (the colours a picker offers it in: mod colours or the game's), `Unlock`, `Preview` |
 
 Colours and presets are server data (`clients: none`): a Kiln client draws a mod's colour from the colour itself, sent with
@@ -285,6 +285,45 @@ files are; a missing or broken one is left out with an error, and the block stay
 
 A block removed from a mod leaves the layer's id in place: nothing draws it until the mod is back, and the bytes show its
 base. Body shape is not part of a preset yet.
+
+## Places and parts
+
+Since 0.2.0-dev.33.34, experimental (`KILNX037`), not yet seen in a real game. A mod can put parts of its own on the
+character beside the game's 15 body slots, any number of them: a **place** holds one part, a mod makes as many places as
+it wants, and any mod can offer parts for any place. A part is a `BodyPartBlock` that names a `Place` instead of one of
+the game's slots. How to write the blocks and make the models: [cosmetics.md](../modding/cosmetics.md#body-parts-since-020-dev3318-experimental-kilnx037).
+
+```csharp
+var places = BodyPlaces.All;                                   // every place of the loaded mods, with its parts
+var parts = BodyPlaces.PartsFor("my-mod:back");                // also the registry kiln:bodyPlaces
+BodyPlaces.Set(player.Entity, "my-mod:back", "my-mod:pack");   // server: saved and sent
+BodyPlaces.Set(player.Entity, "my-mod:back", "my-mod:pack",
+    new PartColors { Main = new Color(184, 69, 44) });         // with a colour of the part's own
+var worn = BodyPlaces.Of(player.Entity);                       // server and client
+BodyPlaces.Clear(player.Entity, "my-mod:back");
+
+BodyPlaces.TryOn(player.Entity, "my-mod:back", parts[0].Id);   // client: only on this PC, not saved
+BodyPlaces.EndTryOn(player.Entity);
+var state = BodyPlaces.StateOf(player.Entity, "my-mod:back");  // client: drawn, or why not
+
+BodyRegions.Hide(player.Entity, "my-mod:ears");                // server: a region of the game's own body
+BodyRegions.Show(player.Entity, "my-mod:ears");
+var hidden = BodyRegions.HiddenOn(player.Entity);              // each with who asks for it
+```
+
+- **Saved and sent.** What a character wears is in Kiln's look layer: saved with the character, restored on join and
+  respawn, sent to players who have Kiln. The game's own bytes don't change, so players without Kiln, and an older Kiln,
+  see the plain character. A layer without places is saved byte for byte as before. The parts of a mod that isn't loaded
+  stay saved and come back with it.
+- **A change of the look.** `Set`, `Clear` and `ClearAll` go through `CharacterLookChangingEvent` (a handler may edit
+  `CharacterLook.Places` or cancel) and `CharacterLookChangedEvent`, like `Appearance.Set`. `CharacterLook.Places`,
+  `WithPlace`, `WithoutPlace` and `WithoutPlaces` change them with the rest of a look. A preset change (the barber's too)
+  takes the places' parts off; `WithPreset` with a mod's preset puts that preset's own `Places` on. Hidden regions asked
+  for with `BodyRegions.Hide` stay until `Show`.
+- **On a client**, `BodyPartsShownEvent` says when what a character shows on this PC changed: the server's list, or a
+  `TryOn`.
+- **Capabilities:** `visuals.body_places` (drawing parts) and `visuals.body_regions` (hiding regions). `Capabilities.Why`
+  tells why one is off on a given game build. Saving and sending work without them.
 
 ## Server characters
 
@@ -445,7 +484,9 @@ save editor that shows a character's look puts the layer's set fields over the b
   one a character joins with gets its base).
 - No picker of Kiln's shows `Preview`s or asks `Unlock` yet: today only mods read them, through `CharacterCatalog` (a
   mod's `EditorTab` can show them).
-- A preset's `Parts` are kept, not drawn.
+- A preset's `Parts` are kept, not drawn (its `Places` are).
+- Parts in mods' places and hidden regions are drawn in the world only: the equipment screen's paper doll,
+  `Ui.CreateCharacterPreview`, the character creator and the barber show the character without them.
 - The barber is watched on the server tick, not stopped before it applies: a canceled change may show for a moment.
 
 RE: [character-editor-body.md](../../re/character-editor-body.md) (body colours, scale),

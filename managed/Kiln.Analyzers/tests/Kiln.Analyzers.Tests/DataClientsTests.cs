@@ -87,6 +87,8 @@ public sealed class DataClientsTests
         { "cosmetics", """{ "name": "Hat", "look": { "model": "item:Armor_Hat", "female": "hat_f.gltf" } }""", "mod" },
         { "cosmetics", """{ "name": "Hat", "look": { "model": "item:Armor_Hat" }, "icon": "hat.png" }""", "mod" },
         { "wornLooks", """{ "model": "item:Armor_Hat" }""", "kiln" },
+        { "bodyPlaces", """{ "name": "Back" }""", "kiln" },
+        { "bodyRegions", """{ "name": "Ears", "of": "head", "bone": "head" }""", "mod" },
         { "looks", """{ "model": "item:Ember_Sword" }""", "kiln" },
         { "weaponStats", """{ "level": 5 }""", "kiln" },
         { "armorStats", """{ "level": 5 }""", "kiln" },

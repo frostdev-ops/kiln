@@ -229,6 +229,7 @@ internal static partial class Compiler
             var dir = BlocksBridge.ModDirectory(owner);
             if (dir.Length > 0 && !File.Exists(Path.Combine(dir, look.Lods[i]))) throw new BlockError(ctx.Block, $"{path}.lods[{i}]", $"\"{look.Lods[i]}\" is not in the mod's folder");
         }
+        if (look.HidesRegions is { Count: > 0 }) ctx.Warn($"{path}.hidesRegions", "counts only on a body part, hair or a beard: armor and cosmetics don't hide regions of the body");
         var variants = WornVariants(ctx, d.Low, look, owner, slot, path);
         if (look.Female != null || look.Variants.Count > 0)
         {
@@ -257,6 +258,7 @@ internal static partial class Compiler
             if (icon.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) ctx.Need(ClientsLevel.Mod, $"{path}.icon", "a PNG icon has to be on every player's game: nothing can send it (an item's icon, \"item:<name>\", asks no more than kiln)");
             d.Icon = BlockIcons.ItemIcon(ctx, icon, $"{path}.icon", owner);
         }
+        WriteWornBones(worn, look, owner);
         d.Low.Json["worn"] = worn;
     }
 

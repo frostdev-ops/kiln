@@ -1,0 +1,17 @@
+{
+  // Parts in places of a mod's own (docs/kiln/services/appearance.md "Places and parts"): a place holds one part beside the
+  // game's 15 slots, and any mod can offer parts for it. These two reuse game models (no new art): a second layer over the
+  // character's own hair or beard, in its hair or beard colour. Try it with /look place, or the "Looks" tab. Needs Kiln
+  // 0.2.0-dev.33.34; not yet seen in a real game.
+  "format": 1,
+  "bodyPlaces": {
+    "layer": { "name": "Second Layer", "description": "A second hairpiece over the character's own." }
+  },
+  "bodyParts": {
+    "pixie-layer": {
+      "name": "Pixie Layer", "place": "layer", "look": { "like": "VC_Hair_04_01_pixie" },
+      "hiddenFor": [ "hat", "hood" ], "gradient": "hair"
+    },
+    "stubble-layer": { "name": "Stubble Layer", "place": "layer", "look": { "like": "VC_Beard12_stubble" }, "gradient": "beard" }
+  }
+}

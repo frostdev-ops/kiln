@@ -1,4 +1,64 @@
 #nullable enable
+[KILNX037]Kiln.BodyPartsShownEvent
+[KILNX037]Kiln.BodyPartsShownEvent.Character.get -> Kiln.EntityId
+[KILNX037]Kiln.BodyPartsShownEvent.DisplayName.get -> string!
+[KILNX037]Kiln.BodyPartsShownEvent.HiddenRegions.get -> System.Collections.Generic.IReadOnlyList<Kiln.BodyRegionRef>!
+[KILNX037]Kiln.BodyPartsShownEvent.Parts.get -> System.Collections.Generic.IReadOnlyDictionary<Kiln.BodyPlaceRef, Kiln.PlacedPart!>!
+[KILNX037]Kiln.BodyPartsShownEvent.TryOn.get -> bool
+[KILNX037]Kiln.BodyPlaceInfo
+[KILNX037]Kiln.BodyPlaceInfo.Description.get -> string?
+[KILNX037]Kiln.BodyPlaceInfo.DisplayName.get -> string!
+[KILNX037]Kiln.BodyPlaceInfo.ModId.get -> string!
+[KILNX037]Kiln.BodyPlaceInfo.Parts.get -> System.Collections.Generic.IReadOnlyList<Kiln.PlacedPartInfo!>!
+[KILNX037]Kiln.BodyPlaceInfo.Place.get -> Kiln.BodyPlaceRef
+[KILNX037]Kiln.BodyPlaceInfo.Unlock.get -> Kiln.LookUnlock!
+[KILNX037]Kiln.BodyPlaceRef
+[KILNX037]Kiln.BodyPlaceRef.BodyPlaceRef() -> void
+[KILNX037]Kiln.BodyPlaceRef.BodyPlaceRef(string! Key) -> void
+[KILNX037]Kiln.BodyPlaceRef.Deconstruct(out string! Key) -> void
+[KILNX037]Kiln.BodyPlaceRef.DisplayName.get -> string!
+[KILNX037]Kiln.BodyPlaceRef.Equals(Kiln.BodyPlaceRef other) -> bool
+[KILNX037]Kiln.BodyPlaceRef.Key.get -> string!
+[KILNX037]Kiln.BodyPlaceRef.Key.init -> void
+[KILNX037]Kiln.BodyPlaces
+[KILNX037]Kiln.BodyProportions
+[KILNX037]Kiln.BodyProportions.<Clone>$() -> Kiln.BodyProportions!
+[KILNX037]Kiln.BodyProportions.Arms.get -> Kiln.BoneSize?
+[KILNX037]Kiln.BodyProportions.Arms.init -> void
+[KILNX037]Kiln.BodyProportions.BodyProportions() -> void
+[KILNX037]Kiln.BodyProportions.Bones.get -> System.Collections.Generic.IReadOnlyDictionary<string!, Kiln.BoneSize!>!
+[KILNX037]Kiln.BodyProportions.Bones.init -> void
+[KILNX037]Kiln.BodyProportions.DisplayName.get -> string!
+[KILNX037]Kiln.BodyProportions.Equals(Kiln.BodyProportions? other) -> bool
+[KILNX037]Kiln.BodyProportions.Feet.get -> Kiln.BoneSize?
+[KILNX037]Kiln.BodyProportions.Feet.init -> void
+[KILNX037]Kiln.BodyProportions.Hands.get -> Kiln.BoneSize?
+[KILNX037]Kiln.BodyProportions.Hands.init -> void
+[KILNX037]Kiln.BodyProportions.Head.get -> Kiln.BoneSize?
+[KILNX037]Kiln.BodyProportions.Head.init -> void
+[KILNX037]Kiln.BodyProportions.IsNormal.get -> bool
+[KILNX037]Kiln.BodyProportions.Legs.get -> Kiln.BoneSize?
+[KILNX037]Kiln.BodyProportions.Legs.init -> void
+[KILNX037]Kiln.BodyProportions.Neck.get -> Kiln.BoneSize?
+[KILNX037]Kiln.BodyProportions.Neck.init -> void
+[KILNX037]Kiln.BodyProportions.Torso.get -> Kiln.BoneSize?
+[KILNX037]Kiln.BodyProportions.Torso.init -> void
+[KILNX037]Kiln.BodyRegionInfo
+[KILNX037]Kiln.BodyRegionInfo.DisplayName.get -> string!
+[KILNX037]Kiln.BodyRegionInfo.ModId.get -> string!
+[KILNX037]Kiln.BodyRegionInfo.Of.get -> Kiln.BodyPartSlot
+[KILNX037]Kiln.BodyRegionInfo.Region.get -> Kiln.BodyRegionRef
+[KILNX037]Kiln.BodyRegionRef
+[KILNX037]Kiln.BodyRegionRef.BodyRegionRef() -> void
+[KILNX037]Kiln.BodyRegionRef.BodyRegionRef(string! Key) -> void
+[KILNX037]Kiln.BodyRegionRef.Deconstruct(out string! Key) -> void
+[KILNX037]Kiln.BodyRegionRef.DisplayName.get -> string!
+[KILNX037]Kiln.BodyRegionRef.Equals(Kiln.BodyRegionRef other) -> bool
+[KILNX037]Kiln.BodyRegionRef.Key.get -> string!
+[KILNX037]Kiln.BodyRegionRef.Key.init -> void
+[KILNX037]Kiln.BodyRegions
+[KILNX037]Kiln.BodyShape.Proportions.get -> Kiln.BodyProportions?
+[KILNX037]Kiln.BodyShape.Proportions.init -> void
 [KILNX037]Kiln.BoneClipEndedEvent
 [KILNX037]Kiln.BoneClipEndedEvent.Character.get -> Kiln.EntityId
 [KILNX037]Kiln.BoneClipEndedEvent.Clip.get -> string!
@@ -34,6 +94,16 @@
 [KILNX037]Kiln.BoneSetInfo.DisplayName.get -> string!
 [KILNX037]Kiln.BoneSetInfo.Mod.get -> string!
 [KILNX037]Kiln.BoneSetInfo.Name.get -> string!
+[KILNX037]Kiln.BoneSize
+[KILNX037]Kiln.BoneSize.<Clone>$() -> Kiln.BoneSize!
+[KILNX037]Kiln.BoneSize.BoneSize(float Length = 1, float Thickness = 1) -> void
+[KILNX037]Kiln.BoneSize.Deconstruct(out float Length, out float Thickness) -> void
+[KILNX037]Kiln.BoneSize.DisplayName.get -> string!
+[KILNX037]Kiln.BoneSize.Equals(Kiln.BoneSize? other) -> bool
+[KILNX037]Kiln.BoneSize.Length.get -> float
+[KILNX037]Kiln.BoneSize.Length.init -> void
+[KILNX037]Kiln.BoneSize.Thickness.get -> float
+[KILNX037]Kiln.BoneSize.Thickness.init -> void
 [KILNX037]Kiln.BoneTurn
 [KILNX037]Kiln.BoneTurn.<Clone>$() -> Kiln.BoneTurn!
 [KILNX037]Kiln.BoneTurn.BoneTurn() -> void
@@ -49,6 +119,12 @@
 [KILNX037]Kiln.BoneTurn.Weight.get -> float
 [KILNX037]Kiln.BoneTurn.Weight.init -> void
 [KILNX037]Kiln.CharacterBones
+[KILNX037]Kiln.CharacterLook.Place(Kiln.BodyPlaceRef place) -> Kiln.PlacedPart?
+[KILNX037]Kiln.CharacterLook.Places.get -> System.Collections.Generic.IReadOnlyDictionary<Kiln.BodyPlaceRef, Kiln.PlacedPart!>!
+[KILNX037]Kiln.CharacterLook.Places.init -> void
+[KILNX037]Kiln.CharacterLook.WithPlace(Kiln.BodyPlaceRef place, Kiln.PlacedPart! part) -> Kiln.CharacterLook!
+[KILNX037]Kiln.CharacterLook.WithoutPlace(Kiln.BodyPlaceRef place) -> Kiln.CharacterLook!
+[KILNX037]Kiln.CharacterLook.WithoutPlaces() -> Kiln.CharacterLook!
 [KILNX037]Kiln.DrawnBone
 [KILNX037]Kiln.DrawnBone.Deconstruct(out Kiln.WorldPosition Position, out System.Numerics.Quaternion Rotation, out System.Numerics.Vector3 LocalPosition, out System.Numerics.Quaternion LocalRotation, out System.Numerics.Vector3 LocalScale) -> void
 [KILNX037]Kiln.DrawnBone.DrawnBone() -> void
@@ -64,6 +140,51 @@
 [KILNX037]Kiln.DrawnBone.Position.init -> void
 [KILNX037]Kiln.DrawnBone.Rotation.get -> System.Numerics.Quaternion
 [KILNX037]Kiln.DrawnBone.Rotation.init -> void
+[KILNX037]Kiln.HiddenRegion
+[KILNX037]Kiln.HiddenRegion.By.get -> string!
+[KILNX037]Kiln.HiddenRegion.By.init -> void
+[KILNX037]Kiln.HiddenRegion.Deconstruct(out Kiln.BodyRegionRef Region, out string! By) -> void
+[KILNX037]Kiln.HiddenRegion.DisplayName.get -> string!
+[KILNX037]Kiln.HiddenRegion.Equals(Kiln.HiddenRegion other) -> bool
+[KILNX037]Kiln.HiddenRegion.HiddenRegion() -> void
+[KILNX037]Kiln.HiddenRegion.HiddenRegion(Kiln.BodyRegionRef Region, string! By) -> void
+[KILNX037]Kiln.HiddenRegion.Region.get -> Kiln.BodyRegionRef
+[KILNX037]Kiln.HiddenRegion.Region.init -> void
+[KILNX037]Kiln.PartColors
+[KILNX037]Kiln.PartColors.<Clone>$() -> Kiln.PartColors!
+[KILNX037]Kiln.PartColors.Deconstruct(out Kiln.Color? Main, out Kiln.Color? Second, out Kiln.Color? Third) -> void
+[KILNX037]Kiln.PartColors.DisplayName.get -> string!
+[KILNX037]Kiln.PartColors.Equals(Kiln.PartColors? other) -> bool
+[KILNX037]Kiln.PartColors.Main.get -> Kiln.Color?
+[KILNX037]Kiln.PartColors.Main.init -> void
+[KILNX037]Kiln.PartColors.PartColors(Kiln.Color? Main = null, Kiln.Color? Second = null, Kiln.Color? Third = null) -> void
+[KILNX037]Kiln.PartColors.Second.get -> Kiln.Color?
+[KILNX037]Kiln.PartColors.Second.init -> void
+[KILNX037]Kiln.PartColors.Third.get -> Kiln.Color?
+[KILNX037]Kiln.PartColors.Third.init -> void
+[KILNX037]Kiln.PlacedPart
+[KILNX037]Kiln.PlacedPart.<Clone>$() -> Kiln.PlacedPart!
+[KILNX037]Kiln.PlacedPart.Colors.get -> Kiln.PartColors?
+[KILNX037]Kiln.PlacedPart.Colors.init -> void
+[KILNX037]Kiln.PlacedPart.Deconstruct(out Kiln.LookItemRef Part, out Kiln.PartColors? Colors) -> void
+[KILNX037]Kiln.PlacedPart.DisplayName.get -> string!
+[KILNX037]Kiln.PlacedPart.Equals(Kiln.PlacedPart? other) -> bool
+[KILNX037]Kiln.PlacedPart.Part.get -> Kiln.LookItemRef
+[KILNX037]Kiln.PlacedPart.Part.init -> void
+[KILNX037]Kiln.PlacedPart.PlacedPart(Kiln.LookItemRef Part, Kiln.PartColors? Colors = null) -> void
+[KILNX037]Kiln.PlacedPartInfo
+[KILNX037]Kiln.PlacedPartInfo.BlockKey.get -> string!
+[KILNX037]Kiln.PlacedPartInfo.DisplayName.get -> string!
+[KILNX037]Kiln.PlacedPartInfo.Id.get -> Kiln.LookItemRef
+[KILNX037]Kiln.PlacedPartInfo.ModId.get -> string!
+[KILNX037]Kiln.PlacedPartInfo.Place.get -> Kiln.BodyPlaceRef
+[KILNX037]Kiln.PlacedPartState
+[KILNX037]Kiln.PlacedPartState.Drawn = 0 -> Kiln.PlacedPartState
+[KILNX037]Kiln.PlacedPartState.Hidden = 1 -> Kiln.PlacedPartState
+[KILNX037]Kiln.PlacedPartState.NoPose = 3 -> Kiln.PlacedPartState
+[KILNX037]Kiln.PlacedPartState.NotLoaded = 2 -> Kiln.PlacedPartState
+[KILNX037]Kiln.PlacedPartState.SceneFull = 4 -> Kiln.PlacedPartState
+[KILNX037]Kiln.PlacedPartState.Unavailable = 5 -> Kiln.PlacedPartState
 [KILNX037]Kiln.PlayingBoneClip
 [KILNX037]Kiln.PlayingBoneClip.<Clone>$() -> Kiln.PlayingBoneClip!
 [KILNX037]Kiln.PlayingBoneClip.Clip.get -> string!
@@ -80,22 +201,72 @@
 [KILNX037]Kiln.PlayingBoneClip.StartedMs.init -> void
 [KILNX037]Kiln.PlayingBoneClip.Weight.get -> float
 [KILNX037]Kiln.PlayingBoneClip.Weight.init -> void
+[KILNX037]const Kiln.BodyPlaces.Capability = "visuals.body_places" -> string!
+[KILNX037]const Kiln.BodyRegions.Capability = "visuals.body_regions" -> string!
+[KILNX037]const Kiln.CharacterBody.ProportionsCapability = "visuals.body_proportions" -> string!
 [KILNX037]const Kiln.CharacterBones.LayerCapability = "visuals.bone_layer" -> string!
 [KILNX037]const Kiln.CharacterBones.OwnBonesCapability = "visuals.own_bones" -> string!
+[KILNX037]override Kiln.BodyPlaceInfo.ToString() -> string!
+[KILNX037]override Kiln.BodyPlaceRef.GetHashCode() -> int
+[KILNX037]override Kiln.BodyPlaceRef.ToString() -> string!
+[KILNX037]override Kiln.BodyProportions.Equals(object? obj) -> bool
+[KILNX037]override Kiln.BodyProportions.GetHashCode() -> int
+[KILNX037]override Kiln.BodyProportions.ToString() -> string!
+[KILNX037]override Kiln.BodyRegionInfo.ToString() -> string!
+[KILNX037]override Kiln.BodyRegionRef.GetHashCode() -> int
+[KILNX037]override Kiln.BodyRegionRef.ToString() -> string!
 [KILNX037]override Kiln.BoneClipInfo.ToString() -> string!
 [KILNX037]override Kiln.BonePlayOptions.Equals(object? obj) -> bool
 [KILNX037]override Kiln.BonePlayOptions.GetHashCode() -> int
 [KILNX037]override Kiln.BonePlayOptions.ToString() -> string!
 [KILNX037]override Kiln.BoneSetInfo.ToString() -> string!
+[KILNX037]override Kiln.BoneSize.Equals(object? obj) -> bool
+[KILNX037]override Kiln.BoneSize.GetHashCode() -> int
+[KILNX037]override Kiln.BoneSize.ToString() -> string!
 [KILNX037]override Kiln.BoneTurn.Equals(object? obj) -> bool
 [KILNX037]override Kiln.BoneTurn.GetHashCode() -> int
 [KILNX037]override Kiln.BoneTurn.ToString() -> string!
 [KILNX037]override Kiln.DrawnBone.GetHashCode() -> int
+[KILNX037]override Kiln.HiddenRegion.GetHashCode() -> int
+[KILNX037]override Kiln.PartColors.Equals(object? obj) -> bool
+[KILNX037]override Kiln.PartColors.GetHashCode() -> int
+[KILNX037]override Kiln.PartColors.ToString() -> string!
+[KILNX037]override Kiln.PlacedPart.Equals(object? obj) -> bool
+[KILNX037]override Kiln.PlacedPart.GetHashCode() -> int
+[KILNX037]override Kiln.PlacedPart.ToString() -> string!
+[KILNX037]override Kiln.PlacedPartInfo.ToString() -> string!
 [KILNX037]override Kiln.PlayingBoneClip.Equals(object? obj) -> bool
 [KILNX037]override Kiln.PlayingBoneClip.GetHashCode() -> int
 [KILNX037]override Kiln.PlayingBoneClip.ToString() -> string!
+[KILNX037]static Kiln.BodyPlaceRef.implicit operator Kiln.BodyPlaceRef(string! key) -> Kiln.BodyPlaceRef
+[KILNX037]static Kiln.BodyPlaceRef.operator !=(Kiln.BodyPlaceRef left, Kiln.BodyPlaceRef right) -> bool
+[KILNX037]static Kiln.BodyPlaceRef.operator ==(Kiln.BodyPlaceRef left, Kiln.BodyPlaceRef right) -> bool
+[KILNX037]static Kiln.BodyPlaces.All.get -> System.Collections.Generic.IReadOnlyList<Kiln.BodyPlaceInfo!>!
+[KILNX037]static Kiln.BodyPlaces.Clear(Kiln.EntityId character, Kiln.BodyPlaceRef place) -> bool
+[KILNX037]static Kiln.BodyPlaces.ClearAll(Kiln.EntityId character) -> bool
+[KILNX037]static Kiln.BodyPlaces.EndTryOn(Kiln.EntityId character) -> void
+[KILNX037]static Kiln.BodyPlaces.Find(string! name) -> Kiln.BodyPlaceInfo?
+[KILNX037]static Kiln.BodyPlaces.FindPart(string! name) -> Kiln.PlacedPartInfo?
+[KILNX037]static Kiln.BodyPlaces.Of(Kiln.EntityId character) -> System.Collections.Generic.IReadOnlyDictionary<Kiln.BodyPlaceRef, Kiln.PlacedPart!>!
+[KILNX037]static Kiln.BodyPlaces.PartsFor(Kiln.BodyPlaceRef place) -> System.Collections.Generic.IReadOnlyList<Kiln.PlacedPartInfo!>!
+[KILNX037]static Kiln.BodyPlaces.Set(Kiln.EntityId character, Kiln.BodyPlaceRef place, Kiln.LookItemRef part, Kiln.PartColors? colors = null) -> bool
+[KILNX037]static Kiln.BodyPlaces.Set(Kiln.EntityId character, Kiln.BodyPlaceRef place, string! part, Kiln.PartColors? colors = null) -> bool
+[KILNX037]static Kiln.BodyPlaces.StateOf(Kiln.EntityId character, Kiln.BodyPlaceRef place) -> Kiln.PlacedPartState
+[KILNX037]static Kiln.BodyPlaces.TryOn(Kiln.EntityId character, Kiln.BodyPlaceRef place, Kiln.LookItemRef? part, Kiln.PartColors? colors = null) -> bool
+[KILNX037]static Kiln.BodyProportions.operator !=(Kiln.BodyProportions? left, Kiln.BodyProportions? right) -> bool
+[KILNX037]static Kiln.BodyProportions.operator ==(Kiln.BodyProportions? left, Kiln.BodyProportions? right) -> bool
+[KILNX037]static Kiln.BodyRegionRef.implicit operator Kiln.BodyRegionRef(string! key) -> Kiln.BodyRegionRef
+[KILNX037]static Kiln.BodyRegionRef.operator !=(Kiln.BodyRegionRef left, Kiln.BodyRegionRef right) -> bool
+[KILNX037]static Kiln.BodyRegionRef.operator ==(Kiln.BodyRegionRef left, Kiln.BodyRegionRef right) -> bool
+[KILNX037]static Kiln.BodyRegions.All.get -> System.Collections.Generic.IReadOnlyList<Kiln.BodyRegionInfo!>!
+[KILNX037]static Kiln.BodyRegions.Find(string! name) -> Kiln.BodyRegionInfo?
+[KILNX037]static Kiln.BodyRegions.HiddenOn(Kiln.EntityId character) -> System.Collections.Generic.IReadOnlyList<Kiln.HiddenRegion>!
+[KILNX037]static Kiln.BodyRegions.Hide(Kiln.EntityId character, Kiln.BodyRegionRef region) -> bool
+[KILNX037]static Kiln.BodyRegions.Show(Kiln.EntityId character, Kiln.BodyRegionRef region) -> bool
 [KILNX037]static Kiln.BonePlayOptions.operator !=(Kiln.BonePlayOptions? left, Kiln.BonePlayOptions? right) -> bool
 [KILNX037]static Kiln.BonePlayOptions.operator ==(Kiln.BonePlayOptions? left, Kiln.BonePlayOptions? right) -> bool
+[KILNX037]static Kiln.BoneSize.operator !=(Kiln.BoneSize? left, Kiln.BoneSize? right) -> bool
+[KILNX037]static Kiln.BoneSize.operator ==(Kiln.BoneSize? left, Kiln.BoneSize? right) -> bool
 [KILNX037]static Kiln.BoneTurn.Euler(float x, float y, float z) -> Kiln.BoneTurn!
 [KILNX037]static Kiln.BoneTurn.To(System.Numerics.Quaternion direction) -> Kiln.BoneTurn!
 [KILNX037]static Kiln.BoneTurn.operator !=(Kiln.BoneTurn? left, Kiln.BoneTurn? right) -> bool
@@ -113,52 +284,17 @@
 [KILNX037]static Kiln.CharacterBones.Stop(Kiln.EntityId character, string! clip, float? fade = null) -> bool
 [KILNX037]static Kiln.DrawnBone.operator !=(Kiln.DrawnBone left, Kiln.DrawnBone right) -> bool
 [KILNX037]static Kiln.DrawnBone.operator ==(Kiln.DrawnBone left, Kiln.DrawnBone right) -> bool
+[KILNX037]static Kiln.HiddenRegion.operator !=(Kiln.HiddenRegion left, Kiln.HiddenRegion right) -> bool
+[KILNX037]static Kiln.HiddenRegion.operator ==(Kiln.HiddenRegion left, Kiln.HiddenRegion right) -> bool
+[KILNX037]static Kiln.PartColors.operator !=(Kiln.PartColors? left, Kiln.PartColors? right) -> bool
+[KILNX037]static Kiln.PartColors.operator ==(Kiln.PartColors? left, Kiln.PartColors? right) -> bool
+[KILNX037]static Kiln.PlacedPart.operator !=(Kiln.PlacedPart? left, Kiln.PlacedPart? right) -> bool
+[KILNX037]static Kiln.PlacedPart.operator ==(Kiln.PlacedPart? left, Kiln.PlacedPart? right) -> bool
 [KILNX037]static Kiln.PlayingBoneClip.operator !=(Kiln.PlayingBoneClip? left, Kiln.PlayingBoneClip? right) -> bool
 [KILNX037]static Kiln.PlayingBoneClip.operator ==(Kiln.PlayingBoneClip? left, Kiln.PlayingBoneClip? right) -> bool
+~[KILNX037]override Kiln.BodyPlaceRef.Equals(object obj) -> bool
+~[KILNX037]override Kiln.BodyRegionRef.Equals(object obj) -> bool
 ~[KILNX037]override Kiln.DrawnBone.Equals(object obj) -> bool
 ~[KILNX037]override Kiln.DrawnBone.ToString() -> string
-[KILNX037]Kiln.BodyProportions
-[KILNX037]Kiln.BodyProportions.<Clone>$() -> Kiln.BodyProportions!
-[KILNX037]Kiln.BodyProportions.Arms.get -> Kiln.BoneSize?
-[KILNX037]Kiln.BodyProportions.Arms.init -> void
-[KILNX037]Kiln.BodyProportions.BodyProportions() -> void
-[KILNX037]Kiln.BodyProportions.Bones.get -> System.Collections.Generic.IReadOnlyDictionary<string!, Kiln.BoneSize!>!
-[KILNX037]Kiln.BodyProportions.Bones.init -> void
-[KILNX037]Kiln.BodyProportions.DisplayName.get -> string!
-[KILNX037]Kiln.BodyProportions.Equals(Kiln.BodyProportions? other) -> bool
-[KILNX037]Kiln.BodyProportions.Feet.get -> Kiln.BoneSize?
-[KILNX037]Kiln.BodyProportions.Feet.init -> void
-[KILNX037]Kiln.BodyProportions.Hands.get -> Kiln.BoneSize?
-[KILNX037]Kiln.BodyProportions.Hands.init -> void
-[KILNX037]Kiln.BodyProportions.Head.get -> Kiln.BoneSize?
-[KILNX037]Kiln.BodyProportions.Head.init -> void
-[KILNX037]Kiln.BodyProportions.IsNormal.get -> bool
-[KILNX037]Kiln.BodyProportions.Legs.get -> Kiln.BoneSize?
-[KILNX037]Kiln.BodyProportions.Legs.init -> void
-[KILNX037]Kiln.BodyProportions.Neck.get -> Kiln.BoneSize?
-[KILNX037]Kiln.BodyProportions.Neck.init -> void
-[KILNX037]Kiln.BodyProportions.Torso.get -> Kiln.BoneSize?
-[KILNX037]Kiln.BodyProportions.Torso.init -> void
-[KILNX037]Kiln.BodyShape.Proportions.get -> Kiln.BodyProportions?
-[KILNX037]Kiln.BodyShape.Proportions.init -> void
-[KILNX037]Kiln.BoneSize
-[KILNX037]Kiln.BoneSize.<Clone>$() -> Kiln.BoneSize!
-[KILNX037]Kiln.BoneSize.BoneSize(float Length = 1, float Thickness = 1) -> void
-[KILNX037]Kiln.BoneSize.Deconstruct(out float Length, out float Thickness) -> void
-[KILNX037]Kiln.BoneSize.DisplayName.get -> string!
-[KILNX037]Kiln.BoneSize.Equals(Kiln.BoneSize? other) -> bool
-[KILNX037]Kiln.BoneSize.Length.get -> float
-[KILNX037]Kiln.BoneSize.Length.init -> void
-[KILNX037]Kiln.BoneSize.Thickness.get -> float
-[KILNX037]Kiln.BoneSize.Thickness.init -> void
-[KILNX037]const Kiln.CharacterBody.ProportionsCapability = "visuals.body_proportions" -> string!
-[KILNX037]override Kiln.BodyProportions.Equals(object? obj) -> bool
-[KILNX037]override Kiln.BodyProportions.GetHashCode() -> int
-[KILNX037]override Kiln.BodyProportions.ToString() -> string!
-[KILNX037]override Kiln.BoneSize.Equals(object? obj) -> bool
-[KILNX037]override Kiln.BoneSize.GetHashCode() -> int
-[KILNX037]override Kiln.BoneSize.ToString() -> string!
-[KILNX037]static Kiln.BodyProportions.operator !=(Kiln.BodyProportions? left, Kiln.BodyProportions? right) -> bool
-[KILNX037]static Kiln.BodyProportions.operator ==(Kiln.BodyProportions? left, Kiln.BodyProportions? right) -> bool
-[KILNX037]static Kiln.BoneSize.operator !=(Kiln.BoneSize? left, Kiln.BoneSize? right) -> bool
-[KILNX037]static Kiln.BoneSize.operator ==(Kiln.BoneSize? left, Kiln.BoneSize? right) -> bool
+~[KILNX037]override Kiln.HiddenRegion.Equals(object obj) -> bool
+~[KILNX037]override Kiln.HiddenRegion.ToString() -> string
