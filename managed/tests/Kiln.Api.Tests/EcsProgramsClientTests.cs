@@ -97,6 +97,34 @@ public sealed unsafe class EcsProgramsClientTests : KilnTest
     }
 
     [Fact]
+    public void A_declared_program_with_no_client_reservation_says_why_and_not_to_declare_it()
+    {
+        var mod = NewMod("writer");
+        Directory.CreateDirectory(mod.Info.Directory);
+        File.WriteAllText(Path.Combine(mod.Info.Directory, "kiln.programs.json"),
+            """{"format":1,"programs":{"refused":{"world":"both"},"late":{"world":"client"},"predicted_late":{"world":"prediction"},"server_only":{}}}""");
+        using var budget = new EcsProgramsTests.FakeRefusals(Backend, "a server mod has no client-world program", WorldKind.Client);
+        string Reason(string key, WorldKind world)
+        {
+            var r = As(mod, () => EcsPrograms.TryBind(key, _ => { }, world));
+            Assert.False(r.Ok);
+            Assert.Null(r.Handle);
+            return r.Reason!;
+        }
+        Assert.Equal("'refused': kiln.world refused it: a server mod has no client-world program", Reason("refused", WorldKind.Client));
+        foreach (var (key, world) in new[] { ("late", WorldKind.Client), ("predicted_late", WorldKind.Prediction) })
+        {
+            var late = Reason(key, world);
+            Assert.Contains($"declares it, but kiln.world reserved nothing for the {world} world", late);
+            Assert.Contains("Restart the game", late);
+            Assert.DoesNotContain("declare it in", late);
+        }
+        Assert.Contains("\"world\": \"client\" (or \"both\")", Reason("server_only", WorldKind.Client));
+        Assert.Contains("\"world\": \"prediction\"", Reason("late", WorldKind.Prediction));
+        Assert.Contains("\"world\": \"client\"", Reason("never_declared", WorldKind.Client));
+    }
+
+    [Fact]
     public void A_name_the_running_client_world_lacks_binds_but_answers_its_refusal()
     {
         _native.States["lacking"] = (2, "events_in: unknown event 'ServerEvent'");

@@ -4292,7 +4292,9 @@
         "stoppedHint": "Działający serwer trzyma te pliki otwarte: najpierw go zatrzymaj, a potem uruchom ponownie.",
         "write": "Zapisz na serwerze",
         "written": "Zapisano na serwerze",
-        "restartHost": "Zrestartuj serwer w panelu hostingu, aby wczytać zmianę."
+        "restartHost": "Zrestartuj serwer w panelu hostingu, aby wczytać zmianę.",
+        "bootOldKilnTitle": "Niektóre mody mogą potrzebować nowszego Kiln na tym serwerze",
+        "bootOldKiln": "Te mody uruchamiają się razem z serwerem: {mods}. Jeśli czytają wtedy dane gry, Kiln na tym serwerze ({kiln}) nie może im ich dać i części tych modów mogą nie działać. Zaktualizuj Kiln na serwerze do {needs} lub nowszego, przed zapisaniem tej zmiany lub po nim."
       },
       "drop": {
         "title": "Dodaj mody do serwera",

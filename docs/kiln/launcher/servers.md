@@ -731,6 +731,13 @@ deleted under that name (`may_delete_stored`); never in the game folder itself. 
 whose server folder is elsewhere (EMF's `emf/mods`, Shrouded Engine Tweaks', GreenEye's, Shroudlink's, Ember's) are
 refused with the reason; place those by hand.
 
+**Mods that run at start** (`"boot": true`) on a rented server can read the game's data then. Nobody can run
+`kiln boot-snapshot` there, and a Kiln of 0.2.0-dev.33.34 or newer on the server needs no snapshot (it reads the game's
+own files; [../modding/boot-snapshot.md](../modding/boot-snapshot.md)). When a change puts such a mod on a server with an
+older Kiln and no snapshot in `kiln/data/boot-gamedata`, the plan warns, names the mods and the server's version, and can
+be written all the same (`Plan.bootOldKiln`). The manifest does not say whether a mod reads game data at start, so the
+warning says "if"; it is not shown when Kiln's version on the server is unknown.
+
 **How a change works** (no second copy of the Mods page's logic):
 1. A pull brings the mirror `<data>/servers/rented/<id>/mirror` to the host's state: `kiln/mods`, `kiln/native`,
    `kiln/eml/mods`, `kiln/disabled`, `kiln/kept-mod-files`, `mods`, and the single files `kiln/.install.json`,

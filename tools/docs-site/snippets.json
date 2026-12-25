@@ -220,6 +220,10 @@
       "7": { "wrap": "method" },
       "8": { "wrap": "method", "stubs": ["ModAttribute echo", "Kiln.Registry.RegistryStage registry"] }
     } },
+    "docs/kiln/services/time.md": { "cover": "listed", "fences": {
+      "4": { "wrap": "method", "stubs": ["WorldPosition place"] },
+      "5": { "wrap": "method", "stubs": ["EntityId player", "WorldPosition flame", "void PutOut() { }"] }
+    } },
     "docs/kiln/services/player-state.md": { "cover": "listed", "fences": {
       "3": { "wrap": "method", "stubs": ["EntityId player"] },
       "4": { "wrap": "file" }
@@ -420,6 +424,9 @@
     "docs/kiln/modding/model-presentation.md": { "cover": "all", "fences": { "1": { "wrap": "file" } } },
     "docs/kiln/modding/scene-textures-and-surfaces.md": { "cover": "all", "fences": {
       "1": { "wrap": "file" }
+    } },
+    "docs/kiln/services/nightlight.md": { "cover": "all", "fences": {
+      "1": { "wrap": "method", "stubs": ["EntityId player"] }
     } }
   }
 }

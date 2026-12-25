@@ -1,0 +1,3 @@
+{ "format": 1, "gameTree": { "nodes": [
+  { "guid": "c0b1e500-0000-4000-8000-0000000000e1", "name": "copies_lab_node", "like": "0xcfa5985b", "from": ["0xcfa5985b"],
+    "offset": [170, -40], "cost": 1, "texts": { "en": { "name": "Lab Node", "description": "Lab." } } } ] } }

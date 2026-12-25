@@ -4486,7 +4486,9 @@
         "stoppedHint": "A running server holds these files open: stop it first, and start it again afterwards.",
         "write": "Write to the server",
         "written": "Written to the server",
-        "restartHost": "Restart the server from your host's panel to load the change."
+        "restartHost": "Restart the server from your host's panel to load the change.",
+        "bootOldKilnTitle": "Some mods may need a newer Kiln on this server",
+        "bootOldKiln": "These mods start together with the server: {mods}. If they read the game's data then, this server's Kiln ({kiln}) can't give it to them, and parts of them may not work. Update Kiln on the server to {needs} or newer, before or after writing this change."
       },
       "drop": {
         "title": "Add mods to the server",

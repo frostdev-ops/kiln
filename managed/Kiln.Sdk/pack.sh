@@ -35,19 +35,26 @@ build() {
   { grep -E '(^|: )error' "$log" | sort -u | head -20 || tail -25 "$log"; } >&2
   rm -f "$log"; return 1
 }
-build "$repo/managed/Kiln.Api/Kiln.Api.csproj"
-build "$repo/managed/Kiln.Testing/Kiln.Testing.csproj"
-# Kiln.Game (KilnServices "Game") is part of the SDK: a failed build stops the pack, with its error lines.
-game_log=$out/pack-kiln-game.log
-if ! dotnet build "$repo/managed/Kiln.Game/Kiln.Game.csproj" -c Release -o "$stage" --artifacts-path "$out/dotnet" -v q -nologo \
-     -p:GenerateDocumentationFile=true -p:KilnPackNoWarn='CS1591%3BCS1573' >"$game_log" 2>&1; then
-  { grep -E '(^|: )error' "$game_log" | sort -u || tail -25 "$game_log"; } >&2
-  echo "pack: Kiln.Game failed to build (log: $game_log); it is part of Kiln.Api, so the pack stops" >&2
-  exit 1
+# All of them as one solution (tools/package/one_solution.py); when that fails (or with KILN_ONE_SOLUTION=0) each project
+# builds alone, as before, so the failing ones are named.
+if ! python3 -I "$repo/tools/package/one_solution.py" sdk -p:GenerateDocumentationFile=true -p:KilnPackNoWarn='CS1591%3BCS1573' \
+    --to "$stage" "$repo/managed/Kiln.Api/Kiln.Api.csproj" "$repo/managed/Kiln.Testing/Kiln.Testing.csproj" \
+    "$repo/managed/Kiln.Game/Kiln.Game.csproj" "$repo"/managed/services/*/*.csproj; then
+  echo "pack: building each managed project alone" >&2
+  build "$repo/managed/Kiln.Api/Kiln.Api.csproj"
+  build "$repo/managed/Kiln.Testing/Kiln.Testing.csproj"
+  # Kiln.Game (KilnServices "Game") is part of the SDK: a failed build stops the pack, with its error lines.
+  game_log=$out/pack-kiln-game.log
+  if ! dotnet build "$repo/managed/Kiln.Game/Kiln.Game.csproj" -c Release -o "$stage" --artifacts-path "$out/dotnet" -v q -nologo \
+       -p:GenerateDocumentationFile=true -p:KilnPackNoWarn='CS1591%3BCS1573' >"$game_log" 2>&1; then
+    { grep -E '(^|: )error' "$game_log" | sort -u || tail -25 "$game_log"; } >&2
+    echo "pack: Kiln.Game failed to build (log: $game_log); it is part of Kiln.Api, so the pack stops" >&2
+    exit 1
+  fi
+  for proj in "$repo"/managed/services/*/*.csproj; do
+    build "$proj" || echo "pack: WARNING: $(basename "$proj" .csproj) failed to build; not in Kiln.Api" >&2
+  done
 fi
-for proj in "$repo"/managed/services/*/*.csproj; do
-  build "$proj" || echo "pack: WARNING: $(basename "$proj" .csproj) failed to build; not in Kiln.Api" >&2
-done
 # The API compat gate (tools/release/apicompat.sh): the staged DLLs against the last release's (KILN_API_BASELINE, a folder
 # or a Kiln.Api .nupkg). A break stops the pack before any package is written; unset, it warns loudly and the pack goes on.
 # A service of the last release that failed to build above (a PublicAPI record error is a build error) is not staged, and

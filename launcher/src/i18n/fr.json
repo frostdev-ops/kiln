@@ -3794,7 +3794,9 @@
         "stoppedHint": "Un serveur en marche garde ces fichiers ouverts : arrête-le d'abord, puis redémarre-le ensuite.",
         "write": "Écrire sur le serveur",
         "written": "Écrit sur le serveur",
-        "restartHost": "Redémarre le serveur depuis le panneau de ton hébergeur pour charger le changement."
+        "restartHost": "Redémarre le serveur depuis le panneau de ton hébergeur pour charger le changement.",
+        "bootOldKilnTitle": "Certains mods ont peut-être besoin d'un Kiln plus récent sur ce serveur",
+        "bootOldKiln": "Ces mods démarrent en même temps que le serveur : {mods}. S'ils lisent alors les données du jeu, le Kiln de ce serveur ({kiln}) ne peut pas les leur fournir, et certaines parties de ces mods risquent de ne pas fonctionner. Mets Kiln à jour sur le serveur vers {needs} ou plus récent, avant ou après l'écriture de ce changement."
       },
       "drop": {
         "title": "Ajouter des mods au serveur",

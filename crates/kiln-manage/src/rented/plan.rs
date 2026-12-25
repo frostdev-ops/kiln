@@ -94,6 +94,26 @@ pub struct Plan {
     /// The host's listing of every touched place when the plan was made: a host that changed since is refused.
     #[serde(default)]
     pub base: BTreeMap<String, (u64, Option<i64>)>,
+    /// Set when the change puts a boot-phase mod on a server that can give it no game data: a warning, the plan stands.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub boot_old_kiln: Option<BootOldKiln>,
+}
+
+/// The first Kiln whose OnBoot reads the game's own files where there is no boot snapshot
+/// (native/core/src/services/boot_service.cpp): an older one needs the snapshot for any game data.
+pub const OWN_FILES_SINCE: &str = "0.2.0-dev.33.34";
+
+/// The server's Kiln is older than [`OWN_FILES_SINCE`] and no boot snapshot is there, so these mods' OnBoot reads of
+/// game data find nothing.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BootOldKiln {
+    /// The boot mods the change puts there, by their names.
+    pub mods: Vec<String>,
+    /// The server's Kiln.
+    pub kiln: String,
+    /// The first Kiln that needs no snapshot.
+    pub needs: String,
 }
 
 impl Plan {

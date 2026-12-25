@@ -27,6 +27,8 @@
     <ProjectReference Include="../Kiln.Client/Kiln.Client.csproj" Private="false" />
     <ProjectReference Include="../Kiln.Network/Kiln.Network.csproj" Private="false" />
     <ProjectReference Include="../Kiln.World/Kiln.World.csproj" Private="false" />
+    <!-- PlayerLeftEvent: a player's night light holds end when they leave. -->
+    <ProjectReference Include="../Kiln.Players/Kiln.Players.csproj" Private="false" />
     <ProjectReference Include="../Kiln.Ui/Kiln.Ui.csproj" Private="false" />
     <!-- Templates' parameter blocks (Vfx.SetParameters on a GameDataEntry, GameDataClone.WithVfxParameters). -->
     <ProjectReference Include="../Kiln.Content/Kiln.Content.csproj" Private="false" />

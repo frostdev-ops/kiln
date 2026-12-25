@@ -3276,7 +3276,9 @@
         "stoppedHint": "Un servidor en marcha mantiene abiertos estos archivos: detenlo primero e inícialo de nuevo después.",
         "write": "Escribir en el servidor",
         "written": "Escrito en el servidor",
-        "restartHost": "Reinicia el servidor desde el panel de tu proveedor para cargar el cambio."
+        "restartHost": "Reinicia el servidor desde el panel de tu proveedor para cargar el cambio.",
+        "bootOldKilnTitle": "Algunos mods pueden necesitar un Kiln más reciente en este servidor",
+        "bootOldKiln": "Estos mods arrancan junto con el servidor: {mods}. Si en ese momento leen los datos del juego, el Kiln de este servidor ({kiln}) no puede dárselos y es posible que partes de esos mods no funcionen. Actualiza Kiln en el servidor a {needs} o posterior, antes o después de escribir este cambio."
       },
       "drop": {
         "title": "Añadir mods al servidor",
