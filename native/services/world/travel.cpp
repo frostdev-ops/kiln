@@ -102,8 +102,7 @@ uint32_t grants_for(void* ctx) {
     if (kind != 0) return g_grants.local();  // kiln-game-value: sigdb storage.kind: its 0 is the server world
     uint32_t entity = 0;
     const auto res = gf::world::currentEntityId::call(g_owner, ctx, &entity);
-    if (!res.ok() || !entity || pairs::is_rider(entity)) return 0;
-    return g_grants.of(entity);
+    return res.ok() ? travel::on_foot(g_grants, entity, pairs::is_rider(entity)) : 0;
 }
 
 bool actor_has(void* actor, uint64_t bit) {
@@ -261,7 +260,7 @@ KilnResult KILN_CALL t_check(KilnEntity player, KilnWorldTravelCheck* out) {
     // the game's own, without any hook on it: the grants are applied below
     if (!gf::players::travelRefusal::call_unhooked(g_owner, &answer, fog, state).ok()) return KILN_OK;
     out->mounted = pairs::is_rider(player) ? 1 : 0;
-    out->grants = out->mounted ? 0 : g_grants.of(player);
+    out->grants = travel::on_foot(g_grants, player, out->mounted != 0);
     out->game_refused = travel::refusals(answer, state, g_bits);
     out->refused = travel::with_grants(out->game_refused, out->grants, state, g_bits);
     out->known = 1;

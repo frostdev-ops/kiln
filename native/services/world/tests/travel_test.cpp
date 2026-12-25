@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: MIT
 // travel_core.h on the host: each grant waives its own refusal and no other, a glide is not a fall, the local grants of a
-// hosting game never reach a guest, and owners' grants count together and end with their owner.
+// hosting game never reach a guest, owners' grants count together and end with their owner, and nobody on a creature has
+// any.
 #include <cstdio>
 #include <cstdlib>
 
+#include "../rider_pairs.h"
 #include "../travel_core.h"
 
 using namespace kw::travel;
@@ -131,9 +133,46 @@ void owners() {
     CHECK(g.of(1) == (KILN_TRAVEL_FROM_SHROUD | KILN_TRAVEL_UNDER_WATER));
 }
 
+// The four switches are for a player on foot. The seat table is the one the hooks and check() ask.
+void nobody_on_a_creature() {
+    using kw::pairs::is_rider;
+    Grants g;
+    for (const uint32_t player : {16u, 17u, 18u}) CHECK(g.set(1, player, KILN_TRAVEL_ALL_GRANTS));
+    const auto has = [&](uint32_t player) { return on_foot(g, player, is_rider(player)); };
+    CHECK(!is_rider(16) && has(16) == KILN_TRAVEL_ALL_GRANTS);
+
+    const kw::pairs::Pair seats[] = {{17, 100}, {16, 200}};  // 16 and 17 each on a creature, 18 beside them
+    kw::pairs::publish(seats);
+    CHECK(is_rider(16) && is_rider(17) && !is_rider(18));
+    CHECK(!is_rider(100) && !is_rider(200) && !is_rider(0));  // whom one sits on is no rider
+    CHECK(has(16) == 0 && has(17) == 0 && has(18) == KILN_TRAVEL_ALL_GRANTS);
+    // none of the grants reaches the game's answer: in the air on a creature it stays the game's
+    LastAnswer last;
+    const uint8_t seen = answer_for_local(kAnswerFalling, 0, kFalls, kBits, last);
+    CHECK(answer_for_player(seen, has(17), kBits, last) == kAnswerFalling);
+    CHECK(!may_start(has(17), kFalls, kBits) && may_start(has(18), kFalls, kBits));
+
+    const kw::pairs::Pair left[] = {{16, 200}};  // 17 got off
+    kw::pairs::publish(left);
+    CHECK(has(16) == 0 && has(17) == KILN_TRAVEL_ALL_GRANTS);
+    kw::pairs::publish({});
+    CHECK(!is_rider(16) && has(16) == KILN_TRAVEL_ALL_GRANTS);
+    CHECK(on_foot(g, 0, false) == 0);
+}
+
+// What a travel that passed the game's check and still did not start is refused for.
+void a_busy_character() {
+    CHECK(busy_refusal(kStanding, kBits) == 0);
+    CHECK(busy_refusal(kFalls, kBits) == KILN_TRAVEL_REFUSED_FALLING);
+    CHECK(busy_refusal(kGlidesFalling, kBits) == KILN_TRAVEL_REFUSED_GLIDING);
+    CHECK(busy_refusal(kFalls, StateBits{}) == 0);
+}
+
 }  // namespace
 
 int main() {
+    nobody_on_a_creature();
+    a_busy_character();
     flags_one_by_one();
     a_start_during_another_action();
     the_read();

@@ -171,6 +171,10 @@ private:
     std::atomic<uint32_t> count_{0}, local_{0};
 };
 
+// The switches are for a player on foot: whoever sits on a creature, on the ground or in the air, has none of them and
+// gets the game's own answer.
+inline uint32_t on_foot(const Grants& grants, uint32_t entity, bool rider) { return entity && !rider ? grants.of(entity) : 0; }
+
 // The client's map asks the game's check for the local player on its main thread, and the player system asks it for
 // every player on job threads: the local grants are applied to every call, and the player system's own place takes
 // them back before it applies the player's. One of these per thread.

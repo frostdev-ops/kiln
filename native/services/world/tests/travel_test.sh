@@ -8,5 +8,5 @@ out=${KILN_OUT:-$here/../../../build}/world-host-test
 mkdir -p "$out"
 cxx=${CXX:-$(command -v clang++ || command -v g++)}
 "$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -pthread -fsanitize=address,undefined -fno-sanitize-recover=undefined \
-    -I"$here/../../../core/abi" -o "$out/travel_test" "$here/travel_test.cpp"
+    -I"$here/../../../core/abi" -o "$out/travel_test" "$here/travel_test.cpp" "$here/../rider_pairs.cpp"
 "$out/travel_test"
