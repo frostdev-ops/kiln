@@ -684,6 +684,12 @@ internal sealed partial class ModManager
         uint gameplayRequested = 0;
         var source = _packages.Sources.GetValueOrDefault(directory);
         var sourceDirectory = source?.Directory ?? directory;
+        // the crash guard: written down until OnBoot returns; a mod whose last start never returned stays out of this boot
+        if (!BeginStart(manifest, sourceDirectory, source?.Package, out var startMark))
+        {
+            why = $"its OnBoot did not run: the mod is {NativeStartGuard.Reason}";
+            return false;
+        }
         var alc = new ModLoadContext(manifest.Id, sourceDirectory, loaded: assembly => {
             GameplayBuildDemand.Demand(_host, GameplayBuildDemand.UsesOf(assembly));
             var demand=GameplayBuildDemand.GroupsFor(assembly) & ~gameplayRequested;
@@ -733,6 +739,7 @@ internal sealed partial class ModManager
         }
         finally
         {
+            EndStart(startMark);
             alc.Unload();
         }
     }

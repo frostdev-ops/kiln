@@ -122,8 +122,15 @@ internal static unsafe class GameTreePrepareHost
         ulong persistentOwner = 0;
         GameTreeContext? gctx = null;
         ModContext? modCtx = null;
+        ulong startMark = 0;
         try
         {
+            // the crash guard: a mod whose last start never returned gets no OnGameTree either
+            if (!mods.BeginStart(manifest, src.InstalledDirectory, src.Package, out startMark))
+            {
+                log(LogLevel.Warn, $"skills: {manifest.Id}.OnGameTree did not run: the mod is {NativeStartGuard.Reason}");
+                return;
+            }
             alc = new ModLoadContext(manifest.Id + ":gametree", src.InstalledDirectory, package: src.Package);
             var entryPath = Path.Combine(src.InstalledDirectory, manifest.EntryAssembly);
             var asm = alc.LoadFile(entryPath);
@@ -173,6 +180,7 @@ internal static unsafe class GameTreePrepareHost
         }
         finally
         {
+            mods.EndStart(startMark);
             try { alc?.Unload(); }
             catch { }
         }

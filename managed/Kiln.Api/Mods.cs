@@ -477,6 +477,25 @@ public static class Mods
         return ModsBackend.Current?.Send(sender, targetId, method, payload) ?? false;
     }
 
+    /// <summary>The mods Kiln skips on this side because their last start never returned (the game may have crashed
+    /// while they were starting): every loader's, not only .NET mods. Empty when there are none. Any thread.
+    /// Since 1.0.</summary>
+    public static IReadOnlyList<SkippedStart> SkippedStarts => ModsBackend.Current?.SkippedStarts ?? [];
+
+    /// <summary>"Try again" for one of <see cref="SkippedStarts"/>: takes it off the list, so it starts at the next
+    /// start. A .NET mod can be started at once with <see cref="ReloadAsync"/> after this. Any thread. Since 1.0.</summary>
+    /// <param name="kind">The entry's <see cref="SkippedStart.Kind"/>.</param>
+    /// <param name="id">The entry's <see cref="SkippedStart.Id"/>.</param>
+    /// <returns>False when it was not listed, and for a late call (the calling mod has unloaded), which does
+    /// nothing.</returns>
+    public static bool TryAgain(string kind, string id)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(kind);
+        ArgumentException.ThrowIfNullOrEmpty(id);
+        if (!ModContext.TryCaller("Mods.TryAgain", out _)) return false;
+        return ModsBackend.Current?.TryAgain(kind, id) ?? false;
+    }
+
     /// <summary>Reloads a mod from disk at the start of the next step, together with every mod that depends on it
     /// (dependents unload first and load again after it). Completes on the tick thread; if the caller itself is part
     /// of the reload, its continuation is dropped with its old instance.</summary>
@@ -723,6 +742,8 @@ internal interface IModsBackend
     bool Send(ModContext? sender, string targetId, string method, object? payload);
     Task<ModOperationResult> Request(ModOperation op, string arg);
     void Request(ModOperation op, string arg, Action<ModOperationResult> done, ModContext? caller);
+    IReadOnlyList<SkippedStart> SkippedStarts => [];
+    bool TryAgain(string kind, string id) => false;
 }
 
 internal static class ModsBackend
