@@ -183,7 +183,8 @@ public sealed partial class CopiesLabMod
         Check(!p.StillAsked && p.After < floor, $"{name}: after it the body is {F(p.After)} m from rest at its nearest and the graph {(p.StillAsked ? "STILL asks for it" : "asks for it no more")}");
     }
 
-    private static string Enters(AnimationGraphInfo? g, uint id) => g is null ? "no graph" : g.Enters(id) ? "yes" : "no";
+    // (no 33.33 type in a signature: the class has to load on the release before)
+    private static string Said(bool? b) => b is null ? "no graph" : b.Value ? "yes" : "no";
 
     // ---- the villagers ----
 
@@ -261,7 +262,7 @@ public sealed partial class CopiesLabMod
             var (r2, n2) = await Rest(copy);
             var id = PlayerAnimStates.IdOf(shout.State);
             var g = _graphs.TryGetValue("villagecopy", out var cg) ? PlayerAnimStates.AnimationGraph(cg) : null;
-            Check(g is not null && !g.Enters(id), $"the copy under its own guid does not get another state for villagers: it enters warshout: {Enters(g, id)}");
+            Check(g is not null && !g.Enters(id), $"the copy under its own guid does not get another state for villagers: it enters warshout: {Said(g?.Enters(id))}");
             var p = await Play(copy, shout, r2, 60);
             Info($"warshout asked of the copy's villager: ok {p.Ok}, \"{p.Refused}\", moved {F(p.Moved)} m (idle {F(n2)} m)");
         }
@@ -287,9 +288,9 @@ public sealed partial class CopiesLabMod
         }
         var id = PlayerAnimStates.IdOf(a.State);
         var info = PlayerAnimStates.AnimationGraph(thrower);
-        Check(info is not null && info.Enters(id), $"the Vukah copy {thrower} is served ({info?.Source} {info?.Mod}) and compares rock-throw's id: {Enters(info, id)}");
+        Check(info is not null && info.Enters(id), $"the Vukah copy {thrower} is served ({info?.Source} {info?.Mod}) and compares rock-throw's id: {Said(info?.Enters(id))}");
         var game = PlayerAnimStates.AnimationGraph(new Guid(VukahGraph));
-        Check(game is not null && !game.Enters(id), $"the game's Vukah graph is untouched: it does not ({Enters(game, id)})");
+        Check(game is not null && !game.Enters(id), $"the game's Vukah graph is untouched: it does not ({Said(game?.Enters(id))})");
         var named = Content.Templates.Get("CL_Vukah_Thrower")?.GetJson(GraphField)?.ToJsonString();
         Check(named?.Contains(thrower.ToString(), StringComparison.OrdinalIgnoreCase) == true, $"CL_Vukah_Thrower's graph is the copy: {named}");
         var none = Content.Templates.Get("CL_Vukah_NoGraph")?.GetJson(GraphField)?.ToJsonString();
@@ -299,7 +300,7 @@ public sealed partial class CopiesLabMod
             var g = PlayerAnimStates.AnimationGraph(cg);
             var move = PlayerAnimStates.FindGameStates("Block_FullBody").SelectMany(s => s.Ids).ToList();
             var has = move.Count(i => g?.Enters(i) == true);
-            Check(g is not null && g.Enters(PlayerAnimStates.IdOf(cheer.State)), $"the villagers' copy enters its added state: {Enters(g, PlayerAnimStates.IdOf(cheer.State))}");
+            Check(g is not null && g.Enters(PlayerAnimStates.IdOf(cheer.State)), $"the villagers' copy enters its added state: {Said(g?.Enters(PlayerAnimStates.IdOf(cheer.State)))}");
             Info($"the villagers' copy compares {has} of {move.Count} id(s) of Kiln's Block_FullBody move; VillagerEnters: {move.Count(PlayerAnimStates.VillagerEnters)}");
         }
 
