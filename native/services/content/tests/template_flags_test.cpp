@@ -779,6 +779,7 @@ bool resolve(Root, Node, const std::string&, std::vector<Resolved>*, std::string
 bool boot_copy_components(const TType*, const std::vector<CopySource>&, std::vector<uint8_t>*, size_t*, std::string*, size_t) { return true; }
 void configs_scan() {}
 void forget_added(KilnOwner, uintptr_t) {}
+void forget_named_ids(KilnOwner) {}  // gamedata_packs.cpp's (33.33, data rules' references): none here
 void after_changes() {
     std::string err;
     store_flush(&err);
