@@ -157,6 +157,7 @@ internal static class ServiceNames
         "kiln.ui.widgets",
         "kiln.vfx",
         "kiln.visuals",
+        "kiln.wind",
         "kiln.window_clock",
         "kiln.world",
         "kiln.world.area",
