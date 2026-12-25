@@ -39,6 +39,7 @@ constexpr std::string_view kClientSettingsType = "keen::ecs::ClientPlayerSetting
 constexpr std::string_view kSettingFlagsType = "keen::ecs::PlayerSettingFlags";
 constexpr std::string_view kSettingsField = "fromClientSettings";
 constexpr std::string_view kSettingsFlagsField = "flags";
+constexpr std::string_view kAutoCollectFlag = "AutoCollectLooseLoot";
 constexpr std::string_view kCapabilityRow = "players.gear_visibility";
 constexpr uint64_t kCapRefreshEverySteps = 25;
 
@@ -135,8 +136,13 @@ void resolve_settings_locked(const KilnTypesApi* t) {
     std::array<int64_t, kGearSlotCount> bits{};
     for (size_t i = 0; i < kGearSlots.size(); ++i) bits[i] = game_enum::value(t, kSettingFlagsType, kGearSlots[i].flag_name);
     SettingsLayout resolved{};
-    if (validate_settings_layout(input_size, settings_off, settings_size, flags_off, flags_size, bits, &resolved, &g_settings_why))
-        g_settings = resolved;
+    if (!validate_settings_layout(input_size, settings_off, settings_size, flags_off, flags_size, bits, &resolved, &g_settings_why))
+        return;
+    const int64_t collect = game_enum::value(t, kSettingFlagsType, kAutoCollectFlag);
+    bool own_bit = collect >= 0 && collect < 16;
+    for (const uint8_t bit : resolved.bits) own_bit = own_bit && bit != collect;
+    if (own_bit) resolved.collect_bit = static_cast<int>(collect);
+    g_settings = resolved;
 }
 
 // Resolves PlayerState.playerStateMask and all five PlayerFlags.Hide* bits by name via kiln.types.
@@ -703,6 +709,87 @@ KilnResult KILN_CALL release(KilnOwner owner, KilnEntity entity, const KilnPlaye
     return KILN_OK;
 }
 
+namespace {
+// The checks of a call that reads or changes what is held for one player; *live is the player's connection.
+KilnResult server_player(KilnEntity entity, uint64_t* world_session, KilnPlayerInputSession* live) {
+    if (!g_api) return KILN_ERR_UNAVAILABLE;
+    if (!g_api->on_world_thread(KILN_WORLD_SERVER)) {
+        if (g_api->on_world_thread(KILN_WORLD_CLIENT) && g_api->world(KILN_WORLD_SERVER) == 0) return KILN_ERR_UNAVAILABLE;
+        return KILN_ERR_WRONG_THREAD;
+    }
+    if (!has_program_check()) return KILN_ERR_UNAVAILABLE;
+    if (g_world->in_program()) return KILN_ERR_WRONG_THREAD;
+    if (!players_records_api_present()) return KILN_ERR_UNAVAILABLE;
+    {
+        std::lock_guard lock(g_mutex);
+        if (g_server_world == 0 || g_world_session == 0 || g_api->world(KILN_WORLD_SERVER) != g_server_world)
+            return KILN_ERR_UNAVAILABLE;
+        *world_session = g_world_session;
+    }
+    return query_live_session(entity, *world_session, live);
+}
+
+bool read_settings_guarded(const uint8_t* flags, uint16_t* out) {
+    __try {
+        std::memcpy(out, flags, sizeof *out);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+}  // namespace
+
+KilnResult KILN_CALL auto_collect(KilnEntity entity, uint32_t* out) {
+    if (!out) return KILN_ERR_INVALID_ARGUMENT;
+    *out = 0;
+    if (!entity || entity > KILN_PLAYERS_MAX_SLOTS) return KILN_ERR_INVALID_ARGUMENT;
+    uint64_t world_session = 0;
+    KilnPlayerInputSession live{};
+    if (const KilnResult rc = server_player(entity, &world_session, &live); rc != KILN_OK) return rc;
+    current_layout();  // resolves the settings layout once kiln.types has the game's types
+    std::lock_guard lock(g_mutex);
+    if (g_world_session != world_session || !g_settings.valid || g_settings.collect_bit < 0) return KILN_ERR_UNAVAILABLE;
+    const SettingsHold& hold = g_holds[entity - 1];
+    if (hold.collect != KILN_AUTO_COLLECT_MODE_OWN && same_session(hold.session, live)) {
+        *out = KILN_AUTO_COLLECT_HELD | (hold.collect == KILN_AUTO_COLLECT_MODE_ON ? KILN_AUTO_COLLECT_ON : 0u);
+        return KILN_OK;
+    }
+    uint64_t size = 0;
+    const uint8_t* input = playerstate::player_input_bytes(g_server_world, entity, &size);
+    if (!input) return KILN_ERR_NOT_FOUND;
+    uint16_t raw = 0;
+    if (size != g_settings.input_size || !read_settings_guarded(input + g_settings.flags_offset, &raw)) return KILN_ERR_UNAVAILABLE;
+    *out = (raw & (1u << g_settings.collect_bit)) ? KILN_AUTO_COLLECT_ON : 0u;
+    return KILN_OK;
+}
+
+KilnResult KILN_CALL set_auto_collect(KilnOwner owner, KilnEntity entity, const KilnPlayerInputSession* session, uint32_t mode) {
+    if (!entity || entity > KILN_PLAYERS_MAX_SLOTS || mode > KILN_AUTO_COLLECT_MODE_ON) return KILN_ERR_INVALID_ARGUMENT;
+    if (!caller_alive(owner)) return KILN_ERR_REVOKED;
+    uint64_t world_session = 0;
+    KilnPlayerInputSession live{};
+    if (const KilnResult rc = server_player(entity, &world_session, &live); rc != KILN_OK) return rc;
+    if (session && !same_session(*session, live)) return KILN_ERR_NOT_FOUND;
+    current_layout();
+    std::lock_guard lock(g_mutex);
+    if (g_world_session != world_session) return KILN_ERR_UNAVAILABLE;
+    SettingsHold& hold = g_holds[entity - 1];
+    if (mode == KILN_AUTO_COLLECT_MODE_OWN) {
+        if (same_session(hold.session, live)) {
+            hold.collect = KILN_AUTO_COLLECT_MODE_OWN;
+            hold.collect_owner = 0;
+            if (hold_empty(hold)) hold = {};
+        }
+        return KILN_OK;
+    }
+    if (!g_settings.valid || g_settings.collect_bit < 0 || !g_hold_point) return KILN_ERR_UNAVAILABLE;
+    if (!same_session(hold.session, live)) hold = SettingsHold{live, 0, 0, {}};
+    hold.collect = static_cast<uint8_t>(mode);
+    hold.collect_owner = owner;
+    g_holds_active.store(true);
+    return KILN_OK;
+}
+
 void set_hold_point(bool available) {
     std::lock_guard lock(g_mutex);
     g_hold_point = available;
@@ -737,6 +824,11 @@ void hold_point(uintptr_t world) {
         bool any = false;
         for (uint32_t slot = 0; slot < g_holds.size(); ++slot) {
             SettingsHold& hold = g_holds[slot];
+            if (hold.collect != KILN_AUTO_COLLECT_MODE_OWN && !caller_alive(hold.collect_owner)) {
+                hold.collect = KILN_AUTO_COLLECT_MODE_OWN;  // the mod that held it unloaded: the player's own again
+                hold.collect_owner = 0;
+                if (hold_empty(hold)) hold = {};
+            }
             if (hold_empty(hold)) continue;
             const KilnEntity entity = slot + 1;
             KilnPlayerInputSession live{};
@@ -762,8 +854,8 @@ void hold_point(uintptr_t world) {
     if (!dropped || !g_api->log) return;
     for (uint32_t slot = 0; slot < 64; ++slot) {
         if ((dropped & (uint64_t{1} << slot)) == 0) continue;
-        const std::string line = "playerstate: gear visibility: the Hide settings of player entity " +
-                                 std::to_string(slot + 1) + " could not be written; Kiln stopped holding its slots";
+        const std::string line = "playerstate: the held game settings of player entity " + std::to_string(slot + 1) +
+                                 " could not be written; Kiln stopped holding them (Hide slots, auto-collect)";
         g_api->log(g_owner, KILN_LOG_WARN, KilnStr{line.data(), line.size()});
     }
 }

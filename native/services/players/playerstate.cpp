@@ -1483,6 +1483,8 @@ const KilnPlayerStateApi kTable = {
     &gear::read,                // since dev.33
     &gear::write,
     &gear::release,             // since 0.2.0-dev.33.4
+    &gear::auto_collect,        // since 1.0
+    &gear::set_auto_collect,
 };
 
 void constant(const char* name, int64_t* out) {

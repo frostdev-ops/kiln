@@ -18,6 +18,11 @@ KilnResult KILN_CALL write(KilnOwner owner, KilnEntity entity, const KilnPlayerI
 // thread only; a non-NULL session must match the live connection. Nothing is written now.
 KilnResult KILN_CALL release(KilnOwner owner, KilnEntity entity, const KilnPlayerInputSession* session, uint32_t mask);
 
+// The player's "auto-collect loose loot" option as the server applies it, and a request's hold on it (1.0; the same
+// copy of the player's settings as the Hide slots). Server world thread, outside a program. See KilnPlayerStateApi.
+KilnResult KILN_CALL auto_collect(KilnEntity entity, uint32_t* out);
+KilnResult KILN_CALL set_auto_collect(KilnOwner owner, KilnEntity entity, const KilnPlayerInputSession* session, uint32_t mode);
+
 // The hold on the player's own Hide settings (0.2.0-dev.33.4; see gear_visibility.cpp's header comment).
 // playerstate.cpp: whether the point after the game's input copy is subscribed (call before the first write).
 void set_hold_point(bool available);
