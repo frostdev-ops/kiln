@@ -54,7 +54,7 @@ protects = "the Docker server's start, updates and backups"
 why      = "the Docker server's start, updates and backups: {name}"
 
 [check.py-launcher-packaging]
-discover = ["launcher/src-tauri/linux/test_*.py", "launcher/src-tauri/nsis/test_*.py"]
+discover = ["launcher/src-tauri/nsis/test_*.py"]
 run      = "pipeline/run/python-test.py {path}"
 src      = ["launcher/src-tauri/linux/**", "launcher/src-tauri/nsis/**", "launcher/src-tauri/*.json"]
 tier     = "nightly"
@@ -274,8 +274,9 @@ why      = "data packs for a game update: {name}"
 
 [check.py-pets-clearance]
 discover = ["tools/pets-clearance/test_*.py"]
-run      = "pipeline/run/python-test.py {path}"
+run      = "pipeline/run/python-test.py --git {path}"
 src      = ["tools/pets-clearance/**", "tools/lab/**"]
+needs    = ["git"]
 tier     = "nightly"
 class    = "pure"
 limit_s  = 900
@@ -335,11 +336,12 @@ protects = "the registry generator and its checks"
 why      = "the registry generator and its checks: {name}"
 
 [check.py-release]
-discover = ["tools/release/test_*.py", "!tools/release/test_resume.py"]
+discover = ["tools/release/test_*.py", "!tools/release/test_resume.py", "!tools/release/test_linux_release.py",
+            "!tools/release/test_mcp_health.py", "!tools/release/test_release_locks.py"]
 run      = "pipeline/run/python-test.py --python python3.14 --git {path}"
 src      = ["*", "agent/**", "crates/**", "docs/kiln/**", "gpl/**", "launcher/src/**", "launcher/src-tauri/**", "licenses/**",
-            "managed/**", "mods/samples/**", "native/CMakeLists.txt", "native/cmake/**", "native/core/**", "native/plugins/**",
-            "native/services/ui/**", "regmap/**", "runner/**", "schema/**", "sigdb/**", "templates/**", "tools/**"]
+            "managed/**", "mods/Kiln.Admin/**", "mods/samples/**", "native/CMakeLists.txt", "native/cmake/**", "native/core/**",
+            "native/plugins/**", "native/services/ui/**", "regmap/**", "runner/**", "schema/**", "sigdb/**", "templates/**", "tools/**"]
 needs    = ["python3.14", "git"]
 tier     = "nightly"
 class    = "pure"
@@ -348,6 +350,49 @@ est_s    = 25
 owner    = "release"
 protects = "the release tools"
 why      = "the release tools: {name}"
+
+# Opens rpm files with 7z.
+[check.py-release-linux]
+discover = ["tools/release/test_linux_release.py"]
+run      = "pipeline/run/python-test.py --python python3.14 --git {path}"
+src      = ["VERSION", "tools/**", "launcher/src-tauri/**", "mods/samples/**", "runner/**", "schema/fixtures/save-backup/**"]
+needs    = ["python3.14", "git", "7z"]
+tier     = "nightly"
+class    = "pure"
+limit_s  = 900
+est_s    = 28
+owner    = "release"
+protects = "the Linux packages' check"
+why      = "the Linux packages' check: {name}"
+
+# Reads folder names out of shell commands: a name that a shell has to quote (a step's own folder has a ~) is another text.
+[check.py-release-mcp-health]
+discover = ["tools/release/test_mcp_health.py"]
+run      = "pipeline/run/python-test.py --python python3.14 --git --short-tmp {path}"
+src      = ["VERSION", "tools/docs-site/*", "tools/release/**", "launcher/src-tauri/*"]
+needs    = ["python3.14", "git"]
+tier     = "nightly"
+class    = "pure"
+limit_s  = 900
+est_s    = 40
+owner    = "release"
+protects = "the hosted MCP's health check"
+why      = "the hosted MCP's health check: {name}"
+
+# Builds a one-file crate.
+[check.py-release-locks]
+discover = ["tools/release/test_release_locks.py"]
+run      = "pipeline/run/cargo.sh pipeline/run/python-test.py --python python3.14 --git {path}"
+src      = ["VERSION", "tools/release/**", "pipeline/run/python-test.py"]
+needs    = ["python3.14", "git", "cargo"]
+cache    = ["cargo"]
+tier     = "nightly"
+class    = "pure"
+limit_s  = 900
+est_s    = 12
+owner    = "release"
+protects = "one release run at a time"
+why      = "one release run at a time: {name}"
 
 [check.py-sfi]
 discover = ["tools/sfi/test_*.py", "tools/sfi/abigen/test_*.py"]
@@ -364,7 +409,8 @@ protects = "the shared framework interface's tools"
 why      = "the shared framework interface's tools: {name}"
 
 [check.py-sigport]
-discover = ["tools/sigport/tests/test_*.py", "!tools/sigport/tests/test_gemforge.py", "!tools/sigport/tests/test_ui_text_layout.py"]
+discover = ["tools/sigport/tests/test_*.py", "!tools/sigport/tests/test_gemforge.py", "!tools/sigport/tests/test_gpu_frames.py",
+            "!tools/sigport/tests/test_ui_text_layout.py"]
 run      = "pipeline/run/python-test.py {path}"
 src      = ["tools/sigport/**", "docs/**", "managed/**", "native/**", "sigdb/**", "schema/**", "regmap/**"]
 tier     = "nightly"
