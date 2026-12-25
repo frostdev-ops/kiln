@@ -20,7 +20,7 @@ internal static class LeftOutBlocks
     internal static readonly HashSet<Type> Plain =
     [
         typeof(AbilityBlock), typeof(AIBlock), typeof(AnimationBlock), typeof(ArmorBlock), typeof(AttackBlock), typeof(BeardBlock),
-        typeof(BedBlock), typeof(BehaviourBlock), typeof(BodyBlock), typeof(BodyPartBlock), typeof(CharacterColorBlock),
+        typeof(BedBlock), typeof(BehaviourBlock), typeof(BodyBlock), typeof(BodyPartBlock), typeof(BodyPlaceBlock), typeof(BodyRegionBlock), typeof(CharacterColorBlock),
         typeof(CharacterPresetBlock), typeof(ContainerBlock), typeof(CosmeticBlock), typeof(DoorBlock), typeof(EffectBlock),
         typeof(HairBlock), typeof(HudLineBlock), typeof(ItemBlock), typeof(KeyBindingBlock), typeof(NpcMotionsBlock),
         typeof(PerkBlock), typeof(PetBlock), typeof(PropBlock), typeof(RarityRollBlock), typeof(RarityUpgradeBlock),
@@ -105,6 +105,8 @@ internal static class LeftOutBlocks
             MaterialBlock b => (Guid.TryParse(b.Replaces, out var replaced) ? replaced : Of("material", b.Was), dotted),
             ScreenEffectBlock b => (Of("screen", b.Was), dotted),
             SoundBlock => (Compiler.SoundCue(mod, BlocksBridge.ModDirectory(mod), name).Cue, name),
+            BodyPlaceBlock b => (Of("body-place", b.Was), Key(b.Was)),
+            BodyRegionBlock b => (Of("body-region", b.Was), Key(b.Was)),
             CharacterColorBlock b => (Of("character-color", b.Was), colon),
             CharacterPresetBlock b => (Of("character-preset", b.Was), colon),
             WindowBlock => (Of("window"), colon),

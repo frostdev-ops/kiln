@@ -66,7 +66,9 @@ internal static partial class Compiler
     private static void CheckWorn(BlockContext ctx, WornLook l)
     {
         if (l.Like == null && l.Model == null) throw new BlockError(ctx.Block, "model", "a look says what it is: a model, or an item it looks like");
-        if (l.Attach is { } a && !Attachable.Contains(a) && !(a.Length > 1 && a[0] is 'j' or 'J' && a[1..].All(char.IsAsciiDigit)))
+        // on a bone set of a mod's, attach may name one of its bones; the cook checks the name
+        if (l.Bones != null && (l.Model == null || !IsGltf(l.Model))) throw new BlockError(ctx.Block, "bones", "bones say which skeleton a glTF of yours is weighted to: it needs a model file");
+        if (l.Attach is { } a && l.Bones == null && !Attachable.Contains(a) && !(a.Length > 1 && a[0] is 'j' or 'J' && a[1..].All(char.IsAsciiDigit)))
             throw new BlockError(ctx.Block, "attach", $"\"{a}\" is not a slot; there are {string.Join(", ", Attachable.Order())}, or say j<index>");
         if (l.Attach != null && (l.Model == null || !IsGltf(l.Model))) throw new BlockError(ctx.Block, "attach", "attach says where a glTF of yours sits: it needs a model file");
         if (l.Lods is { Count: > 0 } && (l.Model == null || !IsGltf(l.Model))) throw new BlockError(ctx.Block, "lods", "levels of detail are files of a glTF of yours: it needs a model file");
@@ -209,6 +211,7 @@ internal static partial class Compiler
             var dir = BlocksBridge.ModDirectory(owner);
             if (dir.Length > 0 && !File.Exists(Path.Combine(dir, look.Lods[i]))) throw new BlockError(ctx.Block, $"{path}.lods[{i}]", $"\"{look.Lods[i]}\" is not in the mod's folder");
         }
+        if (look.HidesRegions is { Count: > 0 }) ctx.Warn($"{path}.hidesRegions", "counts only on a body part, hair or a beard: armor and cosmetics don't hide regions of the body");
         var variants = WornVariants(ctx, d.Low, look, owner, slot, path);
         if (look.Female != null || look.Variants.Count > 0)
         {
