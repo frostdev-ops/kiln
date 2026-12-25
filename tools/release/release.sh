@@ -76,6 +76,8 @@
 #   ~/.config/kiln-release/authenticode.env exists (tools/release/authenticode.sh). Neither is ever printed.
 #   On a rented machine (tools/release/remote-build.sh) this script finds no key: KILN_SIGN_RELAY names the folder where it
 #   asks the PC for each signature.
+#   Other people's files in the Windows setups (Python's, NSIS's plugins) are signed once per version of theirs and kept
+#   (lib/signed-once.sh); a run asks for all of them together. KILN_SIGN_ONCE=0: each one for every setup, as before.
 # Checks it runs on its own output (all of them; it fails at the end when one failed): SHA256SUMS, the updater
 #   signatures against the launcher's built-in key, the AppImage's --selftest on a private display, the NSIS setup
 #   installed silently under Wine + --selftest (both for the Nexus build too, which must say distribution nexus), the
@@ -91,7 +93,7 @@
 #   new API only with a raised Kiln.Mods.ApiVersion; after a release whose checks passed, the Unshipped.txt lines move
 #   into Shipped.txt in the working tree (to commit). The builds get the full version (VERSION in the export).
 # The agent API index (agent/skills/kiln-modding/references/api-index/, tools/docs-site/api_index.py), before the export: regenerated
-#   from the checked-out tree (its PublicAPI record, the XML docs of a Release build in $work/api-index, KILN_API_XML=DIR to use
+#   from the checked-out tree (its PublicAPI record, the XML docs of the doc gate's build in $work/api-index, KILN_API_XML=DIR to use
 #   docs built elsewhere, and managed/api-history.tsv) in the release form: --release-api with the commit's mod API, so the lines
 #   this release ships carry it (a plain checkout shows them `upcoming`: Codex R4-09). A release exports a commit, so when the index
 #   changed the release stops at once and says to commit it; run again then. After the promote below it is generated once more
@@ -100,9 +102,12 @@
 # The stage/bundle gate (tools/release/test_stage_bundle.py), right after kilnctl is built: stage.sh's sigdb/regmap step
 #   and every component's manifest entry judged by this run's real `kilnctl bundle create` before the long stage
 #   (tools/check.sh runs the same gate, with the real kilnctl only when one is built); a skipped kilnctl case fails it.
-# The doc gate: the API reference build (tools/docs-site/build.sh, in the assemble step) runs with KILN_DOCS_STRICT=1: a public name with no XML
+# The doc gate: the API reference build (tools/docs-site/build.sh, in the preflight; the assemble step takes its site) runs with KILN_DOCS_STRICT=1: a public name with no XML
 #   summary fails the release (undocumented-baseline.txt names none). tools/check.sh holds it current in every commit (stage `docs`),
-#   and the preflight runs the same gate before anything is compiled (--preflight-only above).
+#   and the preflight runs the same gate (--preflight-only above). KILN_DOCS_ONCE=0: the index and
+#   the gate each compile the documented projects and the site is built in the assemble step, as before.
+# The API index and the doc gate run beside the first compiles (log: $work/gates.log); when one of them is red the run stops at
+#   its next step, and never makes the folder. KILN_GATES_BACKGROUND=0: they run first, before the export, as before.
 # KILN_API_BASELINE: the last release's Kiln.Api .nupkg (or it unzipped) for pack.sh's API compat gate; unset: a loud
 #   warning, at the start and in the closing text, and the release goes on.
 # Builds run one at a time (they share Cargo's build directory); KILN_RELEASE_NICE=1 runs them at the lowest priority.
@@ -116,6 +121,10 @@
 #   DLLs equal this machine's but for the PDB id) and the runtime stage builds only the rest (KILN_NATIVE_PREBUILT).
 # The Windows launcher builds (direct, Nexus) run beside the Linux ones once the notices are complete (their frontend in
 #   launcher/dist-windows); KILN_RELEASE_SERIAL_LAUNCHERS=1 runs them one after the other.
+# The direct Linux launcher is compiled once: its AppImage is only packed again when the notices are complete.
+#   KILN_LAUNCHER_COMPILE_ONCE=0 compiles it again there, as before.
+# The Windows setups store the runtime zip as it is; KILN_SETUP_STORE_RUNTIME=0 compresses it a second time, as before
+#   (tools/launcher/build-windows.sh; the setup is then about 2.5 % smaller and takes about 100 s longer to pack).
 # NuGet: the builds restore into a private package cache, $work/nuget-packages (KILN_RELEASE_NUGET_PACKAGES), never
 #   ~/.nuget/packages: a trial run of a version leaves no kiln.* packages of it behind for later local builds.
 # One run at a time per work folder and per KILN_GLIBC_DIR (lib/run-locks.sh): each run holds <work>/.release.lock and
@@ -283,14 +292,37 @@ if ((!preflight_only)); then
   printf '%s\n' "$out" >"$stamps/out"
 fi
 mkdir -p "$stamps"
-remote_pid=""
+remote_pid="" gates_pid=""
+# end_tree PID...: ends processes and all they started, so none of them works on in $work (or holds the run's locks) after the
+# run. They are stopped first, until no new one shows up; then asked to end, and killed after 5 seconds.
+tree_of() {
+  local p
+  echo "$1"
+  # (of every thread: dotnet starts its programs from others than the first)
+  for p in $(cat "/proc/$1/task/"*/children 2>/dev/null); do tree_of "$p"; done
+}
+end_tree() {
+  local p i seen=0 all=()
+  (($#)) || return 0
+  while mapfile -t all < <(for p in "$@"; do tree_of "$p"; done); kill -STOP "${all[@]}" 2>/dev/null || true; ((${#all[@]} != seen)); do
+    seen=${#all[@]}
+  done
+  kill "${all[@]}" 2>/dev/null || true
+  kill -CONT "${all[@]}" 2>/dev/null || true
+  for ((i = 0; i < 50; i++)); do
+    for p in "${all[@]}"; do
+      # (Z: it has ended, and its parent has not looked yet)
+      if [[ $(sed -n 's/^State:[[:space:]]*\(.\).*/\1/p' "/proc/$p/status" 2>/dev/null) == [!Z] ]]; then sleep 0.1; continue 2; fi
+    done
+    return 0
+  done
+  kill -9 "${all[@]}" 2>/dev/null || true
+}
 cleanup_release() {
+  # the jobs that work beside the run (kiln-win1's builds, the Windows launchers, the SDK, the gates), when it stops before
+  # they are collected
+  end_tree ${remote_pid:-} ${native_pid:-} ${win_pid:-} ${sdk_pid:-} ${gates_pid:-}
   rm -rf -- "$work/appimage-root"
-  # the kiln-win1 sample build (KILN_BUILD_REMOTE), when the release stops before it is collected
-  if [[ -n $remote_pid ]]; then kill "$remote_pid" 2>/dev/null || true; fi
-  if [[ -n ${native_pid:-} ]]; then kill "$native_pid" 2>/dev/null || true; fi
-  if [[ -n ${win_pid:-} ]]; then kill "$win_pid" 2>/dev/null || true; fi
-  if [[ -n ${sdk_pid:-} ]]; then kill "$sdk_pid" 2>/dev/null || true; fi
 }
 trap cleanup_release EXIT
 trap 'exit 130' INT
@@ -304,7 +336,7 @@ else : >"$log"; fi
 # KILN_RELEASE_NICE=1: build at the lowest CPU and IO priority (on a machine someone is using)
 if [[ ${KILN_RELEASE_NICE:-} == 1 ]]; then low() { nice -n 19 ionice -c 3 "$@"; }; else low() { "$@"; }; fi
 t0=$(date +%s)
-step() { printf '\n== %s (%ss)\n' "$*" $(($(date +%s) - t0)) | tee -a "$log"; }
+step() { gates_seen; printf '\n== %s (%ss)\n' "$*" $(($(date +%s) - t0)) | tee -a "$log"; }
 note() { echo "$*" | tee -a "$log"; }
 # cur_stage: the stage this shell builds (stage_run). A failure through die marks it failed (<stage>.failed: its build
 # folders are consistent); one that cuts the run off (a signal, a crash) leaves <stage>.started, and --resume then
@@ -317,6 +349,18 @@ die() {
   exit 1
 }
 quiet() { "$@" >>"$log" 2>&1 || { tail -40 "$log" >&2; die "failed: $*"; }; }
+# gates_seen [wait]: once the API index and the doc gate in the background (gates_pid) have ended, takes their log into $log and
+# stops the run when they were red. Every step looks; wait: waits for them. Only in the run's own shell, not in a job of it.
+gates_seen() {
+  [[ -n $gates_pid && $BASHPID == "$$" ]] || return 0
+  if [[ ${1:-} != wait ]] && jobs -rp | grep -qx "$gates_pid"; then return 0; fi
+  local rc=0
+  wait "$gates_pid" || rc=$?
+  gates_pid=""
+  cat "$work/gates.log" >>"$log"
+  ((rc == 0)) || { tail -40 "$work/gates.log" >&2; die "the API index or the doc gate stopped the release (above; log: $work/gates.log)"; }
+  note "the API index and the doc gate: passed"
+}
 
 # ---------------------------------------------------------------- the commit
 if ((worktree)); then
@@ -424,9 +468,15 @@ fi
 # build, a launcher-only build and --commit of a revision with another API export the committed index as it is (tools/check.sh's
 # `index` stage holds it current in every commit). --resume of the same commit takes the earlier run's word for it (stamp
 # api-index); its XML build stays in $work/api-index for the second run below.
-api_index=$repo/agent/skills/kiln-modding/references/api-index api_index_xml=""
+# This part decides (index_gate, docs_gate); run_gates below does the work.
+api_index=$repo/agent/skills/kiln-modding/references/api-index api_index_xml="" index_gate=0 docs_gate=0
+# The API index and the doc gate read one build of the documented projects, and the doc gate builds the modding site that the
+# folder gets. KILN_DOCS_ONCE=0: a build for each of them and the site built in the assemble step, as before. (So too when
+# KILN_RELEASE_OVERLAY brings another tools/docs-site: it is copied over the export only later.)
+docs_once=1
+if [[ ${KILN_DOCS_ONCE:-} == 0 || -e ${KILN_RELEASE_OVERLAY:-$work/no-overlay}/tools/docs-site ]]; then docs_once=0; fi
+docs_site=$work/preflight/site
 if ((!launcher_only)) && ((!worktree)) && [[ $channel != beta ]] && [[ -f $repo/tools/docs-site/api_index.py ]]; then
-  step "agent API index"
   api_inputs=(managed native/core/abi crates/sfi/kiln-abi agent/skills/kiln-modding tools/docs-site/api_index.py)
   if ! git -C "$repo" diff --quiet "$commit" HEAD -- "${api_inputs[@]}"; then
     note "API index: the checkout's API inputs are not those of $commit: not regenerated, the committed index is exported"
@@ -437,80 +487,126 @@ if ((!launcher_only)) && ((!worktree)) && [[ $channel != beta ]] && [[ -f $repo/
     note "API index: current (checked for $KILN_GIT by the run before: reused)"
   else
     api_index_xml=${KILN_API_XML:-$work/api-index/artifacts/bin}
-    # the release form: the mod API this release ships (its unshipped lines carry it; Codex R4-09)
-    api_release=$("$here/api-gate.sh" api-version "$commit") || die "no mod API in $commit's managed/Kiln.Api/Mods.cs"
-    if [[ -n ${KILN_API_XML:-} ]]; then
-      quiet low python3 -I "$repo/tools/docs-site/api_index.py" --xml "$KILN_API_XML" --release-api "$api_release"
-    else
-      quiet low python3 -I "$repo/tools/docs-site/api_index.py" --build-dir "$work/api-index" --release-api "$api_release"
-    fi
-    if [[ -n $(git -C "$repo" status --porcelain -- "$api_index") ]]; then
-      git -C "$repo" status --short -- "$api_index" | head -20 | tee -a "$log"
-      die "the agent API index was out of date and is regenerated in $repo (above): commit it, new and removed parts included (git -C $repo add -A -- agent/skills/kiln-modding/references/api-index && git -C $repo commit -m 'skill: regenerate the API index' -- agent/skills/kiln-modding/references/api-index) and run the release again"
-    fi
-    resume_py done --work "$work" --stage api-index --commit "$full" --key "$preflight_key" || die "cannot stamp the API index check"
-    note "API index: current"
+    index_gate=1
   fi
 fi
 
 # ---------------------------------------------------------------- the doc gate, early
-# The assemble step builds the modding site with KILN_DOCS_STRICT=1, after every compile: a public type or member with no
-# XML summary stops the release there. The same gate here, before any of it: the managed projects with a PublicAPI record
+# A public type or member with no XML summary stops the release (KILN_DOCS_STRICT=1). Found early here: the
+# managed projects with a PublicAPI record
 # (the SDK's assemblies: Kiln.Api, Kiln.Testing, Kiln.Game, Kiln.TestKit, the services) built for their XML docs as
-# pack.sh builds them (GenerateDocumentationFile), then tools/docs-site/build.sh --gate-only (docfx metadata, then
-# undocumented.py strict, the same messages) over their DLLs and XML docs, as tools/check.sh's stage `docs` does. In
+# pack.sh builds them (GenerateDocumentationFile), then tools/docs-site/build.sh over their DLLs and XML docs: the modding
+# site, which the assemble step takes, or with --preflight-only just the gate in it (--gate-only: docfx metadata, then
+# undocumented.py strict, the same messages), as tools/check.sh's stage `docs` does. In
 # <work>/preflight, from an export of its own: a --preflight-only run never touches a build that --resume could go on
-# with. About two minutes; --resume of the same commit reuses a gate that passed (stamp preflight-docs).
+# with. --resume of the same commit reuses a gate that passed (stamp preflight-docs) and its site (docs-site).
 if ((!launcher_only)) && { ((worktree)) && [[ -f $repo/tools/docs-site/build.sh ]] || { ((!worktree)) && git -C "$repo" cat-file -e "$full:tools/docs-site/build.sh" 2>/dev/null; }; }; then
   if ((resume)) && resume_py check --work "$work" --stage preflight-docs --commit "$full" --key "$preflight_key"; then
     note "doc gate: passed for $KILN_GIT in the run before (reused)"
   else
-    step "doc gate: the SDK assemblies' XML docs (tools/docs-site/build.sh --gate-only, KILN_DOCS_STRICT=1)"
-    pf=$work/preflight
-    resume_py begin --work "$work" --stage preflight-docs
-    cur_stage=preflight-docs
-    export_tree "$pf/src"
-    # newer than any earlier build in $pf/dotnet (the export has the commit's times; lib/run-locks.sh)
-    fresh_mtimes "$pf/src" "$(date +%s)" || die "cannot set the preflight export's file times ($pf/src)"
-    mapfile -t pf_gated < <(find "$pf/src/managed" -name PublicAPI.Shipped.txt -not -path '*/bin/*' -not -path '*/obj/*' | LC_ALL=C sort)
-    ((${#pf_gated[@]})) || die "doc gate: no managed project in $commit has a PublicAPI.Shipped.txt"
-    pf_projects=()
-    for f in "${pf_gated[@]}"; do
-      p=("${f%/*}"/*.csproj)
-      [[ ${#p[@]} == 1 && -f ${p[0]} ]] || die "doc gate: ${f%/*} has a PublicAPI.Shipped.txt but not exactly one .csproj"
-      pf_projects+=("${p[0]}")
-    done
-    { echo '<Solution>'
-      for p in "${pf_projects[@]}"; do echo "  <Project Path=\"$(realpath --relative-to="$pf" "$p")\" />"; done
-      echo '</Solution>'; } >"$pf/gated.slnx"
-    quiet low dotnet build "$pf/gated.slnx" -c Release --artifacts-path "$pf/dotnet" -v q -nologo \
-      -p:ShouldUnsetParentConfigurationAndPlatform=false -p:GenerateDocumentationFile=true -p:KilnPackNoWarn='CS1591%3BCS1573'
-    ds=$pf/docstage noxml=()
-    rm -rf "$ds" && mkdir -p "$ds"
-    for p in "${pf_projects[@]}"; do
-      n=$(basename "$p" .csproj) d=$pf/dotnet/bin/$(basename "$p" .csproj)/release
-      if [[ -f $d/$n.dll && -f $d/$n.xml ]]; then cp "$d/$n.dll" "$d/$n.xml" "$ds/"; else noxml+=("$n"); fi
-    done
-    # Kiln.Host only lets docfx resolve Kiln.TestKit's references (docfx.json leaves it out of the reference)
-    [[ -f $pf/dotnet/bin/Kiln.Host/release/Kiln.Host.dll ]] && cp "$pf/dotnet/bin/Kiln.Host/release/Kiln.Host.dll" "$ds/"
-    ((${#noxml[@]})) && note "WARNING: doc gate: no XML docs for ${noxml[*]} (not judged here)"
-    if ! KILN_OUT="$pf/out" KILN_DOCS_STAGE="$ds" KILN_DOCS_STRICT=1 "$pf/src/tools/docs-site/build.sh" --gate-only >"$pf/docs-gate.log" 2>&1; then
-      cat "$pf/docs-gate.log" >>"$log"
-      if grep -q '^undocumented: ' "$pf/docs-gate.log"; then
-        sed -n '/^undocumented: /,/^KILN_DOCS_STRICT/p' "$pf/docs-gate.log" >&2
-        die "the doc gate failed (above): the assemble step's docs build would stop on these names after every compile; write their doc comments, commit, and run again"
-      fi
-      tail -15 "$pf/docs-gate.log" >&2
-      die "the doc gate could not run (above; log $pf/docs-gate.log)"
-    fi
-    grep '^undocumented: ' "$pf/docs-gate.log" | tee -a "$log"
-    resume_py done --work "$work" --stage preflight-docs --commit "$full" --key "$preflight_key" || die "cannot stamp the doc gate"
-    cur_stage=""
+    docs_gate=1
   fi
 else
   note "doc gate: no modding site in this build (--launcher-only, or no tools/docs-site/build.sh): nothing to check"
 fi
-note "preflight: passed ($(($(date +%s) - t0))s)"
+# the documented projects' build, its DLLs and XML docs in $ds
+pf=$work/preflight ds=$work/preflight/docstage docs_out=$work/preflight/dotnet site_args=(--gate-only)
+if ((docs_once)); then docs_out=$work/api-index/artifacts; fi   # where the index and remote-build.sh look for the XML docs
+# the whole site only for a run that ships it: the names that have no docs stop both alike
+if ((docs_once && !preflight_only)); then site_args=("$docs_site"); fi
+compile_docs() {
+  step "the SDK assemblies' XML docs (for the $( ((docs_once && index_gate)) && echo 'API index and the ')doc gate)"
+  # nothing of an earlier run: a build that was cut off, or a project that is gone since
+  if ((docs_once)); then rm -rf -- "$docs_out"; fi
+  resume_py begin --work "$work" --stage preflight-docs
+  cur_stage=preflight-docs
+  export_tree "$pf/src"
+  (cd "$pf/src" && find . -type f -printf '%P\0') >"$pf/src-files"   # for the site's guide pages, as $work/src-files
+  # newer than any earlier build in $docs_out (the export has the commit's times; lib/run-locks.sh)
+  fresh_mtimes "$pf/src" "$(date +%s)" || die "cannot set the preflight export's file times ($pf/src)"
+  mapfile -t pf_gated < <(find "$pf/src/managed" -name PublicAPI.Shipped.txt -not -path '*/bin/*' -not -path '*/obj/*' | LC_ALL=C sort)
+  ((${#pf_gated[@]})) || die "doc gate: no managed project in $commit has a PublicAPI.Shipped.txt"
+  pf_projects=()
+  for f in "${pf_gated[@]}"; do
+    p=("${f%/*}"/*.csproj)
+    [[ ${#p[@]} == 1 && -f ${p[0]} ]] || die "doc gate: ${f%/*} has a PublicAPI.Shipped.txt but not exactly one .csproj"
+    pf_projects+=("${p[0]}")
+  done
+  { echo '<Solution>'
+    for p in "${pf_projects[@]}"; do echo "  <Project Path=\"$(realpath --relative-to="$pf" "$p")\" />"; done
+    echo '</Solution>'; } >"$pf/gated.slnx"
+  quiet low dotnet build "$pf/gated.slnx" -c Release --artifacts-path "$docs_out" -v q -nologo \
+    -p:ShouldUnsetParentConfigurationAndPlatform=false -p:GenerateDocumentationFile=true -p:KilnPackNoWarn='CS1591%3BCS1573'
+  noxml=()
+  rm -rf "$ds" && mkdir -p "$ds"
+  for p in "${pf_projects[@]}"; do
+    n=$(basename "$p" .csproj) d=$docs_out/bin/$(basename "$p" .csproj)/release
+    if [[ ! -f $d/$n.dll || ! -f $d/$n.xml ]]; then noxml+=("$n"); continue; fi
+    # with the DLLs it needs, which docfx looks into, as in pack.sh's stage (but Kiln.TestKit's: it has a stage of its own there)
+    if ((docs_once)) && [[ $n != Kiln.TestKit ]]; then
+      for f in "$d"/*.dll; do [[ -e $ds/${f##*/} ]] || cp "$f" "$ds/"; done
+    fi
+    cp "$d/$n.dll" "$d/$n.xml" "$ds/"
+  done
+  # Kiln.Host only lets docfx resolve Kiln.TestKit's references (docfx.json leaves it out of the reference)
+  if [[ -f $docs_out/bin/Kiln.Host/release/Kiln.Host.dll ]]; then cp "$docs_out/bin/Kiln.Host/release/Kiln.Host.dll" "$ds/"; fi
+  if ((${#noxml[@]})); then
+    note "WARNING: doc gate: no XML docs for ${noxml[*]} (not judged here)"
+    site_args=(--gate-only)   # a site without them is not the release's
+  fi
+}
+check_api_index() {
+  step "agent API index"
+  # the release form: the mod API this release ships (its unshipped lines carry it; Codex R4-09)
+  api_release=$("$here/api-gate.sh" api-version "$commit") || die "no mod API in $commit's managed/Kiln.Api/Mods.cs"
+  if [[ -n ${KILN_API_XML:-} ]] || ((docs_once && docs_gate)); then
+    quiet low python3 -I "$repo/tools/docs-site/api_index.py" --xml "$api_index_xml" --release-api "$api_release"
+  else
+    quiet low python3 -I "$repo/tools/docs-site/api_index.py" --build-dir "$work/api-index" --release-api "$api_release"
+  fi
+  if [[ -n $(git -C "$repo" status --porcelain -- "$api_index") ]]; then
+    git -C "$repo" status --short -- "$api_index" | head -20 | tee -a "$log"
+    die "the agent API index was out of date and is regenerated in $repo (above): commit it, new and removed parts included (git -C $repo add -A -- agent/skills/kiln-modding/references/api-index && git -C $repo commit -m 'skill: regenerate the API index' -- agent/skills/kiln-modding/references/api-index) and run the release again"
+  fi
+  resume_py done --work "$work" --stage api-index --commit "$full" --key "$preflight_key" || die "cannot stamp the API index check"
+  note "API index: current"
+}
+check_docs() {
+  step "doc gate: tools/docs-site/build.sh$([[ ${site_args[0]} == --gate-only ]] && echo " --gate-only" || echo ", the modding site"), KILN_DOCS_STRICT=1"
+  rm -rf "$docs_site"
+  if ! KILN_OUT="$pf/out" KILN_DOCS_STAGE="$ds" KILN_DOCS_STRICT=1 KILN_DOCS_TRACKED="$pf/src-files" KILN_SDK_VERSION="$version" \
+      low "$pf/src/tools/docs-site/build.sh" "${site_args[@]}" >"$pf/docs-gate.log" 2>&1; then
+    cat "$pf/docs-gate.log" >>"$log"
+    if grep -q '^undocumented: [0-9]' "$pf/docs-gate.log"; then
+      sed -n '/^undocumented: [0-9]/,/^KILN_DOCS_STRICT/p' "$pf/docs-gate.log" >&2
+      die "the doc gate failed (above): the release's docs build stops on these names; write their doc comments, commit, and run again"
+    fi
+    tail -15 "$pf/docs-gate.log" >&2
+    die "the doc gate or the modding site could not be built (above; log $pf/docs-gate.log)"
+  fi
+  grep '^undocumented: ' "$pf/docs-gate.log" | tee -a "$log"
+  resume_py done --work "$work" --stage preflight-docs --commit "$full" --key "$preflight_key" || die "cannot stamp the doc gate"
+  if [[ ${site_args[0]} != --gate-only ]]; then
+    resume_py done --work "$work" --stage docs-site --commit "$full" --key "$preflight_key" "$docs_site" || die "cannot stamp the modding site"
+  fi
+  cur_stage=""
+}
+run_gates() {
+  local log=$log
+  if [[ ${1:-} == bg ]]; then log=$work/gates.log; : >"$log"; fi
+  if ((docs_gate && docs_once)); then compile_docs; fi
+  if ((index_gate)); then check_api_index; fi
+  if ((docs_gate && !docs_once)); then compile_docs; fi
+  if ((docs_gate)); then check_docs; fi
+}
+# Beside the first compiles, which need nothing of them; gates_seen (above) collects them. KILN_GATES_BACKGROUND=0: here, as before.
+if ((!preflight_only && (index_gate || docs_gate))) && [[ ${KILN_GATES_BACKGROUND:-} != 0 ]]; then
+  run_gates bg & gates_pid=$!
+  note "preflight: passed but for the API index and the doc gate, which run beside the build (log: $work/gates.log) ($(($(date +%s) - t0))s)"
+else
+  run_gates
+  note "preflight: passed ($(($(date +%s) - t0))s)"
+fi
 if ((preflight_only)); then
   note "--preflight-only: nothing built (log: $log)"
   exit 0
@@ -768,6 +864,11 @@ fi
 feed_url=${KILN_FEED_URL:-https://frostdev.io/kiln/downloads/$name/sdk/feed/}
 stage_keys=(--stage-key "sdk:baseline=$baseline_sum" --stage-key "folder:notes=$notes_sum"
             --stage-key "folder:feed=$feed_url" --stage-key "folder:out=$out" --stage-key "folder:site=$site_sum")
+# the switches that decide how a stage makes its files (0: off, anything else is on)
+stage_keys+=(--stage-key "launcher-linux-final:compile_once=$([[ ${KILN_LAUNCHER_COMPILE_ONCE:-} == 0 ]] || echo 1)")
+stage_keys+=(--stage-key "launcher-windows:store_runtime=$([[ ${KILN_SETUP_STORE_RUNTIME:-} == 0 ]] || echo 1)")
+stage_keys+=(--stage-key "launcher-windows:sign_once=$([[ ${KILN_SIGN_ONCE:-} == 0 ]] || echo 1)")
+stage_keys+=(--stage-key "folder:docs_once=$docs_once")
 order=(cook-tools cli)
 [[ -f $src/gpl/kiln-eml/kiln-eml/src/kiln_eml_inspect.rs ]] && order+=(eml-inspect)
 order+=(runtime launcher-linux)
@@ -915,6 +1016,22 @@ if stage_run cook-tools; then
   stage_done cook-tools -- "$KILN_COOK_HELPERS"
 fi
 if ((!skip_windows)); then step "the pinned Python (Windows launcher)"; quiet "$src/tools/package/fetch-python.sh"; fi
+# Python's programs and DLLs and NSIS's plugins, which Tauri signs one by one in every setup (its nsis bundler: the
+# resources named .exe or .dll, NSIS_PLUGIN_FILES): signed together here, in copies, and found by authenticode.sh then.
+# (nsis_tauri_utils.dll is not here yet: Tauri fetches it while it packs. It is kept from its first signature on.)
+if ((signing && !skip_windows)) && [[ ${KILN_SIGN_ONCE:-} != 0 && ${plan[launcher-windows]:-run} == run ]]; then
+  step "Authenticode: Python's files and NSIS's plugins"
+  # on a rented machine they are kept in this run's own folder; the PC keeps its own and sends the machine what it asks for.
+  # Never a folder of an earlier run: it may have been a comparison build with another certificate.
+  [[ -z ${KILN_SIGN_RELAY:-} ]] || export KILN_SIGNED_ONCE=$work/signed-once/kept
+  rm -rf "$work/signed-once" && mkdir -p "$work/signed-once/new"
+  find "$src/.cache/python-win-x64/root" -maxdepth 1 -type f \( -name '*.dll' -o -name '*.exe' \) -exec cp -t "$work/signed-once/new" {} +
+  for f in NSISdl StartMenu System nsDialogs; do
+    f=${NSIS_PATH:-/usr/share/nsis}/Plugins/x86-unicode/$f.dll
+    if [[ -f $f ]]; then cp "$f" "$work/signed-once/new/"; fi
+  done
+  "$here/authenticode.sh" sign-once "$work/signed-once/new/"* | tee -a "$log"
+fi
 # this run's own copies of the CLIs, taken right after their build: the runtime bundle, the folder and the checks use
 # these, never the cargo target folder (KILN_GLIBC_DIR/cargo can be shared with other builds). The Windows ones are
 # signed here, in their copies (the cargo target keeps cargo's files).
@@ -1076,6 +1193,9 @@ note "runtime $runtime_version"
 # ---------------------------------------------------------------- 5. launcher
 resources() { python3 -c 'import json,sys; print(json.dumps({"bundle":{"resources":{sys.argv[1]:"THIRD-PARTY-NOTICES.txt",sys.argv[2]:"LICENSE.txt"}}}))' "$1" "$src/LICENSE"; }
 lin=$KILN_OUT/bundles/linux
+# the direct Linux launcher as compiled: launcher-linux-final packs it again and compiles nothing. A copy of its own: the
+# Nexus build puts its program in the same place of the cargo folder.
+lin_program=$work/launcher-program/kiln-launcher
 if stage_run launcher-linux; then
 step "launcher: Linux"
 # the notices as the runtime stage wrote them: the AppImage's libraries are added to them below
@@ -1100,9 +1220,10 @@ unsquashfs -q -n -o "$(python3 "$lib/release.py" offset "$appimage")" -d "$work/
 (cd "$src" && linux python3 "$lib/notices.py" --src "$src" --out "$notices" \
   --append-appimage --appimage-root "$work/appimage-root/r") | tee -a "$log"
 rm -rf "$work/appimage-root"
-# its files: the notices, the deb and the rpm (the AppImage is made again with the notices, in launcher-linux-final)
+install -D -m 755 "$lin/kiln-launcher" "$lin_program"
+# its files: the notices, the program, the deb and the rpm (the AppImage is made again with the notices, in launcher-linux-final)
 mapfile -t made < <(ls "$lin"/*.deb "$lin"/*.rpm 2>/dev/null)
-stage_done launcher-linux -- "$notices" "${made[@]}"
+stage_done launcher-linux -- "$notices" "$lin_program" "${made[@]}"
 fi
 # The SDK packages and the VS Code extension (dotnet, node; nothing the launchers build or read) are made beside the
 # launcher builds, into their own log, and collected before the sample mods (which share the dotnet artifacts folder).
@@ -1173,7 +1294,16 @@ fi
 # folders are emptied first: the direct build's files must not be taken.
 if stage_run launcher-linux-final; then
 step "launcher: Linux, the AppImage with the complete notices"
-(cd "$src" && quiet linux tools/launcher/build-linux.sh --bundles appimage --runtime "$runtime_zip" --version "$version" --config "$(resources "$notices")")
+once=(--bundle-only "$lin_program")
+if [[ ${KILN_LAUNCHER_COMPILE_ONCE:-} == 0 ]]; then once=()
+# a build stamped by an older release.sh kept no program, a pack that failed may have left Tauri's mark for the kind of
+# package written over (build-linux.sh), and an older commit's build-linux.sh cannot pack alone
+elif [[ ! -f $lin_program ]] || ! grep -aq __TAURI_BUNDLE_TYPE_VAR_UNK "$lin_program" \
+    || ! grep -q -- '--bundle-only)' "$src/tools/launcher/build-linux.sh"; then
+  once=()
+  note "launcher: no program to pack again: the AppImage's launcher is compiled a second time"
+fi
+(cd "$src" && quiet linux tools/launcher/build-linux.sh --bundles appimage --runtime "$runtime_zip" --version "$version" --config "$(resources "$notices")" "${once[@]}")
 made=("$(ls -t "$lin"/*.AppImage | head -1)")
 if ((nexus_build)); then
 step "launcher: Nexus Mods build, Linux (no self-update)"
@@ -1337,6 +1467,7 @@ done
 for c in "${!older[@]}"; do
   built_from="$built_from; its stages ${older[$c]} as built at $c, since none of their inputs changed"
 done
+gates_seen wait   # no folder, and nothing signed for the updater, without them
 if stage_run folder; then
 step "assemble $out"
 # the folder is made whole: whatever a run before left in it goes
@@ -1390,7 +1521,10 @@ quiet python3 -I "$src/mods/samples/Community/Local/export.py" \
   "$out/sdk/Kiln.Sdk.$sdk_version.nupkg" "$out/sdk/kiln-library-examples-$version.zip"
 cp "$vsix" "$out/sdk/"
 # the modding site (guide + API reference, DocFX) in sdk/api/, when the export has its build script
-if [[ -f $src/tools/docs-site/build.sh ]]; then
+if ((docs_once)) && resume_py check --work "$work" --stage docs-site --commit "$full" --key "$preflight_key"; then
+  note "modding site: the one the doc gate built and checked"
+  cp -a "$docs_site" "$out/sdk/api"
+elif [[ -f $src/tools/docs-site/build.sh ]]; then
   export KILN_DOCS_TRACKED=$work/src-files
   # strict: a public type or member without an XML summary (undocumented.py against undocumented-baseline.txt, which names
   # none) stops the release here; the same gate runs in tools/check.sh (stage `docs`), so it is found before the release

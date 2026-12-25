@@ -27,6 +27,8 @@ from unittest.mock import patch
 import zipfile
 
 HERE = Path(os.environ.get("KILN_RELEASE_TEST_ROOT", Path(__file__).resolve().parent))
+# the release's own machines have it (lib/remote-vm.sh); a machine for tests may not
+needs_7z = unittest.skipUnless(shutil.which("7z"), "no 7z here: it unpacks archives inside archives and rpm files")
 PUBLIC_CLIENT_ID = "unit-test-registration"
 PUBLIC_REDIRECT_URI = "http://127.0.0.1:8089/callback"
 
@@ -315,6 +317,7 @@ class LinuxReleaseTests(unittest.TestCase):
             _, error = release.elf_glibc("elf")
         self.assertIsNotNone(error)
 
+    @needs_7z
     def test_nested_extensionless_archives_and_tar_are_checked(self):
         data = self.elf().read_bytes()
         for _ in range(6):
@@ -361,9 +364,12 @@ class LinuxReleaseTests(unittest.TestCase):
             z.writestr(info, "/bin/true")
         self.assertTrue(any("symlink" in p for p in self.scan(p).problems))
 
+    @needs_7z
     def test_rpm_compressed_payload_is_actually_checked(self):
         for compression in ("gzip", "zstd"):
             with self.subTest(compression=compression):
+                if compression == "zstd" and sys.version_info < (3, 14):
+                    self.skipTest("Python 3.14 packs zstd")
                 p = self.dir / f"probe-{compression}.rpm"
                 p.write_bytes(rpm_fixture(self.elf().read_bytes(), compression))
                 s = self.scan(p)
