@@ -287,7 +287,9 @@ public static unsafe class HiddenLines
     public static IDisposable OnServer(string channel, Action<HiddenLine> handler, bool keep = false) =>
         Listen("HiddenLines.OnServer", Chat.Caps.Service, SideServer, keep ? Keep : 0, channel, handler);
 
-    private static IDisposable Listen(string api, string capability, uint side, uint flags, string channel, Action<HiddenLine> handler)
+    // asKiln: Kiln's own listener, whichever mod's call leads here, so it stays when that mod unloads.
+    private static IDisposable Listen(string api, string capability, uint side, uint flags, string channel, Action<HiddenLine> handler,
+        bool asKiln = false)
     {
         Check(channel, 0);
         ArgumentNullException.ThrowIfNull(handler);
@@ -298,7 +300,8 @@ public static unsafe class HiddenLines
             throw ServiceCaps.Unavailable(capability, $"{api}: this Kiln has no hidden lines");
         }
         // A late call (code of a mod that already unloaded) adds nothing; an unload racing the add takes it back.
-        if (!ModCalls.TryCaller(api, out var owner, handler)) return new Subscription(null);
+        ModContext? owner = null;
+        if (!asKiln && !ModCalls.TryCaller(api, out owner, handler)) return new Subscription(null);
         var listener = new Listener { Id = Interlocked.Increment(ref _nextId), Handler = handler, Owner = owner };
         var name = Encoding.ASCII.GetBytes(channel);
         if (!ModCalls.Register(owner, () => Add(t, listener, capability, side, flags, name, api), () => Remove(listener)))
@@ -484,26 +487,19 @@ public static unsafe class HiddenLines
             lock (_gate)
             {
                 if (_listening is not null) return;
-                var original = ModContext.CurrentMod;
-                ModContext.CurrentMod = null;
                 try
                 {
-                    using var noModFlow = ModAttribution.WithoutModFlow();
                     _listening = HiddenLines.Listen("NetChannel.UseHiddenLines", Chat.Caps.Hidden, SideClient, 0,
                         NetHiddenFallback.Lines, static line =>
                         {
                             if (line.Origin == HiddenLineOrigin.Player) NetHiddenFallback.Receive(line.Data, line.Sender);
-                        });
+                        }, asKiln: true);
                 }
                 catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException)
                 {
                     Backend.Current.Log(0, LogLevel.Warn,
                         $"kiln.chat: Kiln.Network cannot use hidden lines here ({e.Message})");
                     _listening = new Subscription(null);  // said once
-                }
-                finally
-                {
-                    ModContext.CurrentMod = original;
                 }
             }
         }

@@ -300,9 +300,11 @@ public sealed unsafe class HiddenLinesTests : KilnTest
         var fake = Fake();
         NetHiddenFallback.Carrier = new HiddenLines.NetworkCarrier();
         var got = new List<(uint N, NetContext Context)>();
-        var channel = As(NewMod("pinger"), () => Channel("test:hidden-carried", got).UseHiddenLines());
+        var asker = NewMod("pinger");
+        var channel = As(asker, () => Channel("test:hidden-carried", got).UseHiddenLines());
         var sub = Assert.Single(fake.Subs);
         Assert.Equal((1u, "kiln.net"), (sub.Side, sub.Channel));
+        Assert.Equal(0ul, Assert.Single(fake.SubOwners));  // Kiln's own listener, not the asking mod's
 
         Server(NetPeerState.Vanilla);
         Assert.True(channel.SendToServer(new Ping(3)));
@@ -314,6 +316,8 @@ public sealed unsafe class HiddenLinesTests : KilnTest
         fake.Arrive(side: 1, from: 0, entity: 12, "kiln.net", sent.Data);
         Assert.Equal(3u, Assert.Single(got).N);
         Assert.Single(fake.Subs);  // one listener, whoever asked
+        asker.Retire();
+        Assert.Single(fake.Subs);  // and it stays when the asking mod unloads
     }
 
     // ---- the fake ----
@@ -329,6 +333,7 @@ public sealed unsafe class HiddenLinesTests : KilnTest
         public readonly List<(uint To, string Channel, byte[] Data)> SentTo = [];
         public readonly List<(ulong Handle, uint Side, uint Flags, string Channel, nint Fn, nint User)> Subs = [];
         public readonly List<(uint Side, uint Refused)> Refused = [];
+        public readonly List<ulong> SubOwners = [];
         public int Result;
 
         public FakeHidden(Dictionary<string, nint> tables)
@@ -410,6 +415,7 @@ public sealed unsafe class HiddenLinesTests : KilnTest
         {
             var f = _current!;
             var h = ++f._next;
+            f.SubOwners.Add(owner);
             f.Subs.Add((h, side, flags, channel.ToString(), (nint)fn, (nint)user));
             *handle = h;
             return 0;
