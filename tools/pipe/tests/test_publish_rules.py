@@ -39,6 +39,16 @@ class Rules(Prepared):
         w.commit("no release yet")
         self.assertIn(f"{DATA} does not exist", w.prepare(want=4).out)
 
+    def test_a_build_with_keys_made_for_a_test_never_goes_out(self):
+        w = self.world(self.fresh)
+        with open(f"{w.kiln}/{DATA}", "a", encoding="utf-8") as f:
+            f.write('[test_keys]\nauthenticode = "-----BEGIN CERTIFICATE-----"\nupdater = "x"\n')
+        r = w.pipe("plan", f"release:{V}")
+        self.assertEqual(1, r.code, r.out)
+        self.assertIn("it is signed with keys made for a test, so it can be built and checked, and never goes out", r.out)
+        w.commit("tried")
+        self.assertIn("never goes out", w.prepare(want=4).out)
+
     def test_every_step_of_the_table_belongs_to_a_target(self):
         with open(f"{KILN}/pipeline/checks/publish.toml", "rb") as f:
             doc = tomllib.load(f)

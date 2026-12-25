@@ -82,6 +82,17 @@ class DataFile(unittest.TestCase):
             with self.subTest(text):
                 self.wrong(GOOD + text, needle)
 
+    def test_a_build_with_keys_made_for_a_test(self):
+        """Its two signature checks get the public halves from the data file, the same on every machine. Every other build has none, whatever the shell says."""
+        off, pem = '[build]\nnexus = "off"\n', "-----BEGIN CERTIFICATE-----\nQUJD\n-----END CERTIFICATE-----\n"
+        keys = f"[test_keys]\nauthenticode = \'\'\'\n{pem}\'\'\'\nupdater = \"QUJD\"\n"
+        both = lambda text: tuple(release.build_values(release.parse_data(text, V))[k] for k in ("KILN_TEST_SIGNER", "KILN_TEST_UPDATER"))  # noqa: E731
+        self.assertEqual((pem, "QUJD"), both(GOOD + off + keys))
+        self.assertEqual((None, None), both(GOOD + off))
+        for text in ("[test_keys]\nauthenticode = \"-----BEGIN CERTIFICATE-----\"\n", keys.replace("CERTIFICATE", "PRIVATE KEY"), "test_keys = true\n" + GOOD):
+            with self.subTest(text):
+                self.wrong(text if GOOD in text else GOOD + text, "test_keys must be a table with authenticode (a certificate, PEM) and updater")
+
     def test_what_a_test_build_says(self):
         """Names and links carry -beta.3, the updater's signatures +beta.3, and the programs the plain version."""
         def data(build):

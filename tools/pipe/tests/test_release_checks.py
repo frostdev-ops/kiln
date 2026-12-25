@@ -398,6 +398,11 @@ class TheSignatures(OneCheck):
         for d in ("windows", "nexus/windows"):
             self.assertIn("2 files", self.check("check-authenticode.sh", "setup", d, want=0))
 
+    def test_a_release_with_keys_made_for_a_test(self):
+        """Held against the certificate of the data file and nothing else: the repository's root would let the second one through."""
+        self.assertIn("made for this test", self.check("check-authenticode.sh", "files", want=0, KILN_TEST_SIGNER="-----BEGIN CERTIFICATE-----"))
+        self.assertIn("authenticode FAILED", self.check("check-authenticode.sh", "files", want=1, KILN_TEST_SIGNER="another file"))
+
     def test_a_dll_in_the_setup_that_nobody_signed(self):
         self.setup("windows", [*self.SETUP, ("runtime/new.dll", b"MZ")])
         self.assertIn("runtime/new.dll", self.check("check-authenticode.sh", "setup", "windows", want=1))

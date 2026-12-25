@@ -114,6 +114,9 @@ DATA = {  # field: (what it must be, must it be there)
     "accept": ((lambda v: isinstance(v, list), "[[accept]] tables"), False),
     "unchecked": (LINE, False),
     "build": ((lambda v: isinstance(v, dict), "a table that says what `pipe run release` builds into the programs"), False),
+    "test_keys": ((lambda v: isinstance(v, dict) and set(v) == {"authenticode", "updater"} and TEXT[0](v["authenticode"]) and LINE[0](v["updater"])
+                   and v["authenticode"].strip().startswith("-----BEGIN CERTIFICATE-----"),
+                   "a table with authenticode (a certificate, PEM) and updater (a public key), one line"), False),
 }
 
 
@@ -164,7 +167,7 @@ def parse_data(text, version):
         bad += _build_faults(d["build"], version)
     if bad:
         raise PipeError(f"{where}:\n  " + "\n  ".join(bad))
-    return {"summary": "", "must_say": [], "accept": [], "unchecked": "", "build": {}, **d}
+    return {"summary": "", "must_say": [], "accept": [], "unchecked": "", "build": {}, "test_keys": {}, **d}
 
 
 def _build_faults(b, version):
@@ -197,6 +200,8 @@ def build_values(d):
     return {"KILN_RELEASE_VERSION": plain, "KILN_RELEASE_NAME": d["version"], "KILN_RELEASE_BUILD_ID": build_id(d["version"]), "KILN_RELEASE_CHANNELS": ",".join(d["channels"]),
             "KILN_LAUNCHER_CHANNEL": "beta" if beta else "", "KILN_LAUNCHER_BETA": beta, "KILN_LAUNCHER_BASE_RELEASE": b.get("after", ""),
             "KILN_NEXUS_ENABLED": "0" if "nexus" in b else "1", "KILN_NEXUS_OAUTH_CLIENT_ID": b.get("nexus_client"), "KILN_NEXUS_OAUTH_REDIRECT_URI": b.get("nexus_redirect"),
+            # a build that is signed with keys made for a test: its signatures are held against those, and it can never go out (publish.faults_of)
+            "KILN_TEST_SIGNER": d["test_keys"].get("authenticode"), "KILN_TEST_UPDATER": d["test_keys"].get("updater"),
             "KILN_BUILD_HOME": SEALED_HOME,   # the one that no file may name
             # of the machine's own: a search for secrets with the real ones is the publishing machine's (pipeline/checks/pc.toml)
             "KILN_SECRET_FILES": None, "KILN_GLIBC_DIR": None, "KILN_LINUX_IMAGE": None}

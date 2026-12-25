@@ -328,7 +328,8 @@ it is pinned to, are there for the names: which steps there are must be known wh
 ends the run (`BROKEN`). `pipe run release-checks --input release=DIR` looks at a finished folder as before.
 
 What such a run builds is the release of the newest data file. Its `[build]` table and its version are all that the steps learn about it
-(`release.build_values`: `KILN_RELEASE_NAME`, `KILN_NEXUS_ENABLED`, …; a step names what it reads in `env`). The engine sets these and nothing of the machine's
+(`release.build_values`: `KILN_RELEASE_NAME`, `KILN_NEXUS_ENABLED`, …; a step names what it reads in `env`). A build that only tries the pipeline is signed with
+made-up keys: `[test_keys]` holds their public halves, the checks of the signatures use those, and `pipe run release:VERSION` refuses such a data file. The engine sets these and nothing of the machine's
 own, so every machine of the run has the same keys, and anyone with the commit can work them out again. Before the first step it wants the data file, the notes
 and every place that names the version in order; it signs and delivers nothing of a checkout with changes that are in no commit, asks for the hold before every step, and `[[accept]]` counts as when publishing. `pipe plan release` shows
 all that with the open sign-offs, and says `NOT A FRESH MACHINE` when a commit that is not in this release, or an uncommitted change, has run there before.

@@ -137,7 +137,10 @@ def faults_of(tree, version):
     read = reader(tree)
     bad = release.data_faults(read, version)
     if not any(path == release.data_path(version) for path, _ in bad):
-        bad += release.place_faults(read, version, release.parse_data(read(release.data_path(version)), version)["api"])
+        data = release.parse_data(read(release.data_path(version)), version)
+        bad += release.place_faults(read, version, data["api"])
+        if data["test_keys"]:
+            bad.append((release.data_path(version), "test_keys: it is signed with keys made for a test, so it can be built and checked, and never goes out"))
     newest = release.newest(tree.files)
     if newest != version and release.data_path(version) in tree.files:
         bad.append((release.data_path(newest), f"a data file for a later release: this commit is {newest}'s, and its places are checked for that one"))

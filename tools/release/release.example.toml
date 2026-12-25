@@ -8,6 +8,7 @@ headline = "One line for the launcher's Play page"     # at most 160 characters
 summary  = "A sentence for the status feed"            # may be left out: then the first line of the manifest's notes
 must_say = ["a sentence that must be in the notes"]    # may be left out: promises to somebody, checked word for word
 hold     = ""                         # a reason stops `pipe run` before it sends anything out, and every `pipe go`, until the channel manifests are out
+# test_keys = {authenticode = "-----BEGIN CERTIFICATE-----…", updater = "…"}     # only for a build that tries the pipeline: what its made-up keys sign with. It can never go out
 # unchecked = "why"                   # only for a release that goes out without a green `pipe check --full`, or `pipe check --base` the one before, of its commit
 # sign_off = []                       # instead of the tables below, when the release waits for nobody
 
