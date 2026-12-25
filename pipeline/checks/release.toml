@@ -364,8 +364,7 @@ why     = "the NuGet feed in sdk/feed: its index.json at https://frostdev.io/kil
 
 [check.check-authenticode-files]
 run     = "pipeline/run/check-authenticode.sh files"
-src     = ["pipeline/run/release-version.sh", "tools/release/authenticode.sh", "release:SHA256SUMS", "release:runtime/kilnctl.exe",
-           "release:sdk/kiln.exe", "release:sdk/library-check/**", "release:windows/*-setup.exe", "release:nexus/windows/*-setup.exe"]
+src     = ["pipeline/run/release-version.sh", "tools/release/authenticode.sh", "release:SHA256SUMS", "release:**/*.exe", "release:**/*.dll"]
 needs   = ["osslsigncode"]
 tier    = "release"
 class   = "release"
