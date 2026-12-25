@@ -3,7 +3,7 @@
 `pipe` runs a graph of steps on the machine it is started on. A step has declared inputs, a command, outputs and needs.
 Python 3.12, standard library only, Linux, git. No service, no database. This page is the contract that every script,
 catalogue file and later part of the pipeline builds on. Tests hold it: `pipe run pipe-tests`, or in `tools/pipe`:
-`python3 -m unittest tests.test_graph` (one file; without a file name: all). `pipe run pipe-kills` kills every publish step at 20 moments.
+`python3 -m unittest tests.test_graph` (one file; without a file name: all). `pipe run pipe-kills` kills every publish step at every call to the outside, at 20 moments at least.
 
 ```
 pipe plan   TARGET              what would run and why, forecast, everything missing; builds and changes nothing

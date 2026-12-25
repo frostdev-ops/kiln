@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Kills every publish step at 20 moments and starts it again. The world must then look exactly as if nobody had killed it: one upload,
+"""Kills every publish step at 20 moments or more and starts it again. The world must then look exactly as if nobody had killed it: one upload,
 one tag, one release, nothing half done. The kills_*.py take one part each, so they can run beside each other."""
 import concurrent.futures
 import hashlib
@@ -51,10 +51,9 @@ def picture(w):
 
 
 def moments(count, wall):
-    """20 different ones: every call to the outside (before it, and after it took effect), and between them by the clock."""
-    if count >= TRIES:
-        return [("at", 1 + i * (count - 1) // (TRIES - 1)) for i in range(TRIES)]
-    rest = TRIES - count
+    """Every call to the outside (before it, and after it took effect), none left out: the one right after an upload arrived is what this is
+    for. And between them by the clock, until there are 20."""
+    rest = max(TRIES - count, 0)
     return [("at", i) for i in range(1, count + 1)] + [("after", round(wall * i / (rest + 1), 3)) for i in range(1, rest + 1)]
 
 
@@ -116,7 +115,7 @@ class Kills(unittest.TestCase):
             self.state.note("undo", receipt=self.rid, by="test")
 
     def kill_all(self, names):
-        """Each step in turn: once untouched, for its picture and its moments; then 20 kills of it, each in a copy of the world before it."""
+        """Each step in turn: once untouched, for its picture and its moments; then its kills, each in a copy of the world before it."""
         tasks, bad = [], []
         for n in names:
             kept, wall = self.before(n), self.pass_(n)
