@@ -40,3 +40,41 @@ override Kiln.ClientPlayer.ToString() -> string!
 static Kiln.Client.TryGetOtherPlayers(out System.Collections.Generic.IReadOnlyList<Kiln.ClientPlayer!>! players) -> bool
 static Kiln.ClientPlayer.operator !=(Kiln.ClientPlayer? left, Kiln.ClientPlayer? right) -> bool
 static Kiln.ClientPlayer.operator ==(Kiln.ClientPlayer? left, Kiln.ClientPlayer? right) -> bool
+Kiln.GameAction.Glide = 9 -> Kiln.GameAction
+Kiln.GameMovement
+Kiln.GameMovement.Deconstruct(out System.Numerics.Vector2 Player, out System.Numerics.Vector2 Game, out bool Shared) -> void
+Kiln.GameMovement.Equals(Kiln.GameMovement other) -> bool
+Kiln.GameMovement.Game.get -> System.Numerics.Vector2
+Kiln.GameMovement.Game.init -> void
+Kiln.GameMovement.GameMovement() -> void
+Kiln.GameMovement.GameMovement(System.Numerics.Vector2 Player, System.Numerics.Vector2 Game, bool Shared) -> void
+Kiln.GameMovement.Player.get -> System.Numerics.Vector2
+Kiln.GameMovement.Player.init -> void
+Kiln.GameMovement.Shared.get -> bool
+Kiln.GameMovement.Shared.init -> void
+Kiln.GameTapOrHoldDecision
+Kiln.GameTapOrHoldDecision.Hold = 2 -> Kiln.GameTapOrHoldDecision
+Kiln.GameTapOrHoldDecision.Tap = 1 -> Kiln.GameTapOrHoldDecision
+Kiln.GameTapOrHoldOptions
+Kiln.GameTapOrHoldOptions.Decided.get -> System.Action<Kiln.GameTapOrHoldDecision>?
+Kiln.GameTapOrHoldOptions.Decided.init -> void
+Kiln.GameTapOrHoldOptions.GameTapOrHoldOptions() -> void
+Kiln.GameTapOrHoldOptions.Hold.get -> System.Collections.Generic.IReadOnlyCollection<Kiln.GameAction>!
+Kiln.GameTapOrHoldOptions.Hold.init -> void
+Kiln.GameTapOrHoldOptions.HoldTime.get -> System.TimeSpan
+Kiln.GameTapOrHoldOptions.HoldTime.init -> void
+Kiln.GameTapOrHoldOptions.Source.get -> System.Collections.Generic.IReadOnlyCollection<Kiln.GameAction>!
+Kiln.GameTapOrHoldOptions.Source.init -> void
+Kiln.GameTapOrHoldOptions.Tap.get -> System.Collections.Generic.IReadOnlyCollection<Kiln.GameAction>!
+Kiln.GameTapOrHoldOptions.Tap.init -> void
+Kiln.GameTapOrHoldOptions.TapGap.get -> System.TimeSpan
+Kiln.GameTapOrHoldOptions.TapGap.init -> void
+Kiln.GameTapOrHoldOptions.When.get -> System.Func<bool>?
+Kiln.GameTapOrHoldOptions.When.init -> void
+override Kiln.GameMovement.GetHashCode() -> int
+static Kiln.GameInput.Movement.get -> Kiln.GameMovement?
+static Kiln.GameInput.TapOrHold(Kiln.GameTapOrHoldOptions! options) -> System.IDisposable!
+static Kiln.GameMovement.operator !=(Kiln.GameMovement left, Kiln.GameMovement right) -> bool
+static Kiln.GameMovement.operator ==(Kiln.GameMovement left, Kiln.GameMovement right) -> bool
+~override Kiln.GameMovement.Equals(object obj) -> bool
+~override Kiln.GameMovement.ToString() -> string
