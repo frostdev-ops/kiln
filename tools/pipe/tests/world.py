@@ -754,7 +754,7 @@ why = "no secret in any file"
                 limits = execute.Limits(cores=2, ram_gb=2, limit_s=60, env=dict(env), log=f"{work}/log.{i}", caches={}, tmp=f"{work}/tmp", home=f"{work}/home",
                                         report=f"{work}/report.json", stop=self.stop, net=False)
                 put(f"{work}/log.{i}")
-                ended = execute.run_step(types.SimpleNamespace(run=argv, name=step.name), view, f"{work}/out", limits)
+                ended = execute.run_step(types.SimpleNamespace(run=argv, name=step.name, entry=step.entry), view, f"{work}/out", limits)
                 if ended.why != "exit" or ended.exit != 0:
                     break
         finally:
