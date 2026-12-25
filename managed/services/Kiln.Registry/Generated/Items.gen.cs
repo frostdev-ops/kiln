@@ -187,6 +187,31 @@ public sealed partial class ItemEntry : IRegistryEntry
     /// <summary>The kind of ammunition the item is (an arrow, a spell, a bait) or, for a weapon or a rod, the kind it shoots (a bow: arrow, a staff: spell); none for every other item. Select by it with a where: {"ammunition": "spell"}.</summary>
     [RegistryField("items.ammunition", RegistryApplies.Now, JoinedClient = "serverOnly")]
     public RegistryAmmunition Ammunition => (RegistryAmmunition)RegistryCells.Enum(_c, ItemFields.Ammunition, _i, RegistryAmmunitionNames.All);
+
+    /// <summary>How a fishing rod weights non-fish catches (fishing rods; other items hold defaults the game ignores). Read on the server on every cast.</summary>
+    public ItemFishingRod FishingRod => new(_c, _i);
+
+    /// <summary>Per-fish weight boosts carried by a fishing bait item (restart; Kiln keeps the written list sorted by item id so every boost matches during a fishing roll).</summary>
+    public ItemFishingBait FishingBait => new(_c, _i);
+}
+
+/// <summary>Fish weight multipliers applied when casting with this bait (supports adding, removing and replacing entries at GameStart).</summary>
+public sealed partial class ItemFishingBaitBoost
+{
+    private readonly IRegistryCells _c;
+    private readonly int _i;
+    internal ItemFishingBaitBoost(IRegistryCells cells, int index) { _c = cells; _i = index; }
+
+    /// <summary>The element's index in its list.</summary>
+    public int Index => _i;
+
+    /// <summary>The fish item boosted by this bait.</summary>
+    [RegistryField("items.fishingBait.boosts[].item", RegistryApplies.Restart, JoinedClient = "serverOnly")]
+    public RegistryId Item { get => RegistryCells.Id(_c, ItemFields.FishingBaitBoostsItem, _i); set => RegistryCells.Set(_c, ItemFields.FishingBaitBoostsItem, _i, value); }
+
+    /// <summary>Weight multiplier applied to that fish while using this bait.</summary>
+    [RegistryField("items.fishingBait.boosts[].weightFactor", RegistryApplies.Restart, JoinedClient = "serverOnly")]
+    public double WeightFactor { get => RegistryCells.Double(_c, ItemFields.FishingBaitBoostsWeightFactor, _i); set => RegistryCells.Set(_c, ItemFields.FishingBaitBoostsWeightFactor, _i, value); }
 }
 
 /// <summary>The item's level range. New copies are made inside it. Lowering the maximum preserves saved copies above it through Kiln's level guard; raising the minimum is refused.</summary>
@@ -489,6 +514,34 @@ public sealed partial class ItemGlider
     public double RollSpeed { get => RegistryCells.Double(_c, ItemFields.GliderRollSpeed, _i); set => RegistryCells.Set(_c, ItemFields.GliderRollSpeed, _i, value); }
 }
 
+/// <summary>How a fishing rod weights non-fish catches (fishing rods; other items hold defaults the game ignores). Read on the server on every cast.</summary>
+public sealed partial class ItemFishingRod
+{
+    private readonly IRegistryCells _c;
+    private readonly int _i;
+    internal ItemFishingRod(IRegistryCells cells, int index) { _c = cells; _i = index; }
+
+    /// <summary>Multiplier on boot/shoe catch chance when fishing with this rod (0 disables shoe weight scaling; 1 = normal).</summary>
+    [RegistryField("items.fishingRod.shoeWeightFactor", RegistryApplies.Now, JoinedClient = "serverOnly")]
+    public double ShoeWeightFactor { get => RegistryCells.Double(_c, ItemFields.FishingRodShoeWeightFactor, _i); set => RegistryCells.Set(_c, ItemFields.FishingRodShoeWeightFactor, _i, value); }
+
+    /// <summary>Multiplier on trash/treasure catch chance when fishing with this rod (1 = normal).</summary>
+    [RegistryField("items.fishingRod.trashWeightFactor", RegistryApplies.Now, JoinedClient = "serverOnly")]
+    public double TrashWeightFactor { get => RegistryCells.Double(_c, ItemFields.FishingRodTrashWeightFactor, _i); set => RegistryCells.Set(_c, ItemFields.FishingRodTrashWeightFactor, _i, value); }
+}
+
+/// <summary>Per-fish weight boosts carried by a fishing bait item (restart; Kiln keeps the written list sorted by item id so every boost matches during a fishing roll).</summary>
+public sealed partial class ItemFishingBait
+{
+    private readonly IRegistryCells _c;
+    private readonly int _i;
+    internal ItemFishingBait(IRegistryCells cells, int index) { _c = cells; _i = index; }
+
+    /// <summary>Fish weight multipliers applied when casting with this bait (supports adding, removing and replacing entries at GameStart).</summary>
+    [RegistryField("items.fishingBait.boosts", RegistryApplies.Restart, JoinedClient = "serverOnly")]
+    public RegistryEntryList<ItemFishingBaitBoost> Boosts => new(_c, ItemFields.FishingBaitBoosts, static (c, i) => new ItemFishingBaitBoost(c, i), static (c, i) => RegistryCells.Snapshot(c, i, ItemFields.FishingBaitBoostsElement));
+}
+
 /// <summary>The values of items.rarity and loot.fixedRarity.</summary>
 public enum RegistryRarity
 {
@@ -750,4 +803,10 @@ internal static class ItemFields
     internal const int PlacedMaterial = 0x0001004a;
     internal const int PlacedTerrain = 0x0001004b;
     internal const int Ammunition = 0x0001004c;
+    internal const int FishingRodShoeWeightFactor = 0x0001005a;
+    internal const int FishingRodTrashWeightFactor = 0x0001005b;
+    internal const int FishingBaitBoosts = 0x0001005c;
+    internal const int FishingBaitBoostsItem = 0x0001005d;
+    internal const int FishingBaitBoostsWeightFactor = 0x0001005e;
+    internal static readonly (string Field, int Id)[] FishingBaitBoostsElement = { ("item", FishingBaitBoostsItem), ("weightFactor", FishingBaitBoostsWeightFactor) };
 }

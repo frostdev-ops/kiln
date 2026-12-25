@@ -59,37 +59,38 @@ struct Registry {
 inline constexpr uint32_t kRegistrySchema = 1;
 
 inline constexpr Registry kRegistries[] = {
-    {1, "items", "1.0.0", false, true, "hidden", true, 0, 89, 4096u, "", "GameStart only. Retains records and usable saved copies in inventory, equipment and containers; hides random loot and dependent recipes, and disables direct-drop slots without resizing. Whole removal is refused for unproven drop/recipe dependencies, missing group metadata or a group with no surviving spawnable stack. Removal wins later registry chance/weight conflicts.", "name|description"},
-    {2, "recipes", "1.0.0", false, true, "hidden", true, 89, 10, 4096u, "", "GameStart only. Hides the recipe from station lists and the all-recipes/crafting view. Keeps the recipe record, id lookup and already-running crafts."},
-    {3, "loot", "1.0.0", false, true, "disabled", true, 99, 6, 4096u, "GameStart only. Makes an item the same mod adds (items add, the same id) drop as random loot like another item: its labels, rarities and where it drops, with the stack sizes given. Loot entries need random loot of new items on the build (content.loot_new).", "GameStart only. Excludes the entry from random-loot candidates, retaining its record and item. Recipes, direct drops and already-owned copies are unchanged."},
-    {4, "drops", "1.0.0", false, true, "", true, 105, 6, 4096u, "GameStart only. A drop table of the mod's own: a copy of a game table (its stacks, with their counts and chances) under the mod's id, served to the game as a table of its own, so the game's table never changes. Its stacks are edited like any table's (counts, chances, weights; appended stacks), or cleared/replaced at GameStart so only the mod's own harvest stacks remain (plant harvests read the table's direct stacks and ignore chance and count.min). A crop's growth stage the mod clones through kiln.gamedata names it by its id (docs/kiln/services/gamedata.md, drop tables). A copy of another added table is refused (kiln#198). Since 0.2.0-dev.32.25.", "Drop tables are never removed: templates name them by GUID. Set a stack's chance to 0 instead."},
-    {5, "balance", "1.0.0", false, false, "", true, 111, 71, 4096u, "", ""},
-    {6, "arsenals", "1.0.0", false, false, "", true, 182, 6, 4096u, "", ""},
-    {7, "creatures", "1.0.0", false, true, "", true, 188, 47, 4096u, "GameStart only. A copy of a game creature's template (its components, behaviour, loot and values) under the mod's id, made by kiln.gamedata's template clones; the fields given are the entry's own. A copy of another added creature is refused. Template clones a mod makes through kiln.gamedata or a block are entries of their mod too.", ""},
-    {8, "perks", "1.0.0", false, true, "", true, 235, 25, 4096u, "GameStart only. A copy of a game perk under the mod's id (kiln.gamedata's perk clones); items name it in their perks. The clones of perks a mod makes through kiln.gamedata or a perk block are entries of their mod too.", "", "name|description"},
-    {9, "skills", "1.0.0", false, true, "", false, 260, 8, 4096u, "GameStart only. A node of the game's tree like a game node (its effect, kind, class and levels) under the mod's id, made by Kiln's skill tree service (kiln.skills) and built into the tree when a world loads; links (given at the add, else the like node's) name the nodes it is unlocked from. Every character's save stays valid with or without the mod (a node that is gone is taken off before the game checks the tree). A node like a root is refused: a mod's node is never a new root.", "A game node is never removed: a character whose save holds it, or a node it links to, would get the game's free reset of the whole tree at the next join."},
-    {10, "stations", "1.0.0", false, true, "", false, 268, 2, 4096u, "GameStart only. A crafting station of the mod's own like a game station, placed by the item given in item (an item a mod adds): the recipes that name it as their station are its recipes (a workshop of the mod's own). The game reads its stations once at start, so an added station is there from the next start a mod's recipe names it.", "A station is never removed: every placed one in a saved world names it. Hide its recipes instead (recipes remove with where station)."},
-    {11, "abilities", "1.0.0", false, true, "", false, 270, 48, 4096u, "GameStart only. A copy of a game ability's timed sequence under the mod's id (kiln.gamedata's sequence clones); the fields given are the entry's own. Sequence clones a mod makes through kiln.gamedata or an ability block are entries of their mod too.", "Abilities are never removed: items and creatures play them by their sequences."},
-    {12, "buffs", "1.0.0", false, true, "", false, 318, 7, 4096u, "GameStart only. A copy of a game buff's record (its program, configs and look) under the mod's id, made by kiln.gamedata's buff clones (they take a record of the process's buff room). Buff clones a mod makes through kiln.gamedata or a status block are entries of their mod too.", "Buffs are never removed: a character's save and a running effect name a buff by its id.", "name|description"},
-    {13, "difficulty", "1.0.0", false, false, "", true, 325, 54, 4096u, "", ""},
-    {14, "world", "1.0.0", false, false, "", true, 379, 14, 4096u, "", ""},
-    {15, "limits", "1.0.0", false, false, "", false, 393, 2, 4096u, "", ""},
-    {16, "lootRules", "1.0.0", false, false, "", true, 395, 5, 4096u, "", ""},
-    {17, "randomLoot", "1.0.0", false, false, "", true, 400, 16, 16384u, "", ""},
-    {18, "impacts", "1.0.0", false, true, "", true, 416, 5, 4096u, "GameStart only. A copy of a game impact's template under the mod's id (kiln.gamedata's template clones); the fields given are the entry's own. The impact runs its like's program: what it does stays its like's. Template clones a mod makes through kiln.gamedata or Kiln.Blocks (projectiles, areas) are entries of their mod too.", "Impacts are never removed: an ability or item that spawns one names it."},
-    {19, "storage", "1.0.0", false, false, "", false, 421, 6, 4096u, "Containers are the game's templates: a mod adds a new container as a template of its own (a kiln.gamedata template clone or a placeable block), and gives it crafting stock here by its id.", "A template is never removed: every container of it placed in a saved world needs it. Set craftingStock to false to take a container out of the base's crafting stock."},
-    {20, "materials", "1.0.0", false, false, "", false, 427, 5, 4096u, "A mod adds a building material with a buildingMaterials block (BuildingMaterialBlock): kiln.worldtables gives it one of the 49 free ids and keeps worlds' cells of it while its mod is away.", "A game material is never removed: every saved world's cells name it."},
-    {21, "terrainMaterials", "1.0.0", false, false, "", false, 432, 5, 4096u, "A mod adds a terrain material with a terrainMaterials block (TerrainMaterialBlock): kiln.worldtables gives it one of the 11 free terrain ids and keeps worlds' cells of it while its mod is away.", "A game material is never removed: every saved world's cells name it."},
-    {22, "spawns", "1.0.0", false, false, "", true, 437, 10, 4096u, "A spawner is a template placed in the world's scene: a mod adds one as a template of its own (a kiln.gamedata clone) placed by its own code.", "A spawner is never removed: the world's scene places it."},
-    {45, "movement", "1.0.0", false, false, "", true, 447, 14, 4096u, "A player template is the game's: the game makes every player's character from game:1_player, so a template a mod adds would make no character.", "A player template is never removed: every player's character is made from it."},
-    {46, "difficultyPresets", "1.0.0", false, false, "", true, 461, 39, 4096u, "Only the four named preset identities are supported by the game; Custom is a separate settings mode, not an added preset.", "The game must be able to find each named preset when a server starts or a world session is established."},
-    {47, "difficultyUi", "1.0.0", false, false, "", true, 500, 29, 4096u, "The menu's sliders are the game's: a mod changes their steps, it cannot add a slider.", "The menu reads every slider's steps: one cannot be removed, and its list keeps one step at least."},
-    {48, "fog", "1.0.0", false, false, "", true, 529, 17, 4096u, "The game has one fog setting: a mod changes its values, it cannot add another.", "The game's renderer needs its fog setting: it cannot be removed."},
-    {49, "mapZoom", "1.0.0", false, false, "", true, 546, 2, 4096u, "The map has one set of zoom levels: a mod changes their scales, it cannot add another set.", "The map needs its zoom levels: they cannot be removed."},
-    {50, "intro", "1.0.0", false, false, "", true, 548, 4, 4096u, "The game has one start-up sequence: a mod changes its timing, it cannot add another.", "The game plays its start-up sequence at every start: it cannot be removed."},
-    {51, "mapMarkerLooks", "1.0.0", false, false, "", true, 552, 1, 4096u, "The kinds of map markers are the game's: a mod changes how the map treats one, it cannot add a kind here.", "Every kind of marker stays the game's: one cannot be removed."},
-    {53, "knowledge", "1.0.0", false, false, "", false, 553, 2, 4096u, "", ""},
-    {675, "lore", "1.0.0", false, false, "", false, 555, 0, 4096u, "Lore notes are the game's own; change a note's title or text with SetTexts.", "Character saves record the pages a player has found by their ids.", "name|description"},
+    {1, "items", "1.0.0", false, true, "hidden", true, 0, 94, 4096u, "", "GameStart only. Retains records and usable saved copies in inventory, equipment and containers; hides random loot and dependent recipes, and disables direct-drop slots without resizing. Whole removal is refused for unproven drop/recipe dependencies, missing group metadata or a group with no surviving spawnable stack. Removal wins later registry chance/weight conflicts.", "name|description"},
+    {2, "recipes", "1.0.0", false, true, "hidden", true, 94, 10, 4096u, "", "GameStart only. Hides the recipe from station lists and the all-recipes/crafting view. Keeps the recipe record, id lookup and already-running crafts."},
+    {3, "loot", "1.0.0", false, true, "disabled", true, 104, 6, 4096u, "GameStart only. Makes an item the same mod adds (items add, the same id) drop as random loot like another item: its labels, rarities and where it drops, with the stack sizes given. Loot entries need random loot of new items on the build (content.loot_new).", "GameStart only. Excludes the entry from random-loot candidates, retaining its record and item. Recipes, direct drops and already-owned copies are unchanged."},
+    {4, "drops", "1.0.0", false, true, "", true, 110, 6, 4096u, "GameStart only. A drop table of the mod's own: a copy of a game table (its stacks, with their counts and chances) under the mod's id, served to the game as a table of its own, so the game's table never changes. Its stacks are edited like any table's (counts, chances, weights; appended stacks), or cleared/replaced at GameStart so only the mod's own harvest stacks remain (plant harvests read the table's direct stacks and ignore chance and count.min). A crop's growth stage the mod clones through kiln.gamedata names it by its id (docs/kiln/services/gamedata.md, drop tables). A copy of another added table is refused (kiln#198). Since 0.2.0-dev.32.25.", "Drop tables are never removed: templates name them by GUID. Set a stack's chance to 0 instead."},
+    {5, "balance", "1.0.0", false, false, "", true, 116, 71, 4096u, "", ""},
+    {6, "arsenals", "1.0.0", false, false, "", true, 187, 6, 4096u, "", ""},
+    {7, "creatures", "1.0.0", false, true, "", true, 193, 47, 4096u, "GameStart only. A copy of a game creature's template (its components, behaviour, loot and values) under the mod's id, made by kiln.gamedata's template clones; the fields given are the entry's own. A copy of another added creature is refused. Template clones a mod makes through kiln.gamedata or a block are entries of their mod too.", ""},
+    {8, "perks", "1.0.0", false, true, "", true, 240, 25, 4096u, "GameStart only. A copy of a game perk under the mod's id (kiln.gamedata's perk clones); items name it in their perks. The clones of perks a mod makes through kiln.gamedata or a perk block are entries of their mod too.", "", "name|description"},
+    {9, "skills", "1.0.0", false, true, "", false, 265, 8, 4096u, "GameStart only. A node of the game's tree like a game node (its effect, kind, class and levels) under the mod's id, made by Kiln's skill tree service (kiln.skills) and built into the tree when a world loads; links (given at the add, else the like node's) name the nodes it is unlocked from. Every character's save stays valid with or without the mod (a node that is gone is taken off before the game checks the tree). A node like a root is refused: a mod's node is never a new root.", "A game node is never removed: a character whose save holds it, or a node it links to, would get the game's free reset of the whole tree at the next join."},
+    {10, "stations", "1.0.0", false, true, "", false, 273, 2, 4096u, "GameStart only. A crafting station of the mod's own like a game station, placed by the item given in item (an item a mod adds): the recipes that name it as their station are its recipes (a workshop of the mod's own). The game reads its stations once at start, so an added station is there from the next start a mod's recipe names it.", "A station is never removed: every placed one in a saved world names it. Hide its recipes instead (recipes remove with where station)."},
+    {11, "abilities", "1.0.0", false, true, "", false, 275, 48, 4096u, "GameStart only. A copy of a game ability's timed sequence under the mod's id (kiln.gamedata's sequence clones); the fields given are the entry's own. Sequence clones a mod makes through kiln.gamedata or an ability block are entries of their mod too.", "Abilities are never removed: items and creatures play them by their sequences."},
+    {12, "buffs", "1.0.0", false, true, "", false, 323, 7, 4096u, "GameStart only. A copy of a game buff's record (its program, configs and look) under the mod's id, made by kiln.gamedata's buff clones (they take a record of the process's buff room). Buff clones a mod makes through kiln.gamedata or a status block are entries of their mod too.", "Buffs are never removed: a character's save and a running effect name a buff by its id.", "name|description"},
+    {13, "difficulty", "1.0.0", false, false, "", true, 330, 54, 4096u, "", ""},
+    {14, "world", "1.0.0", false, false, "", true, 384, 14, 4096u, "", ""},
+    {15, "limits", "1.0.0", false, false, "", false, 398, 2, 4096u, "", ""},
+    {16, "lootRules", "1.0.0", false, false, "", true, 400, 5, 4096u, "", ""},
+    {17, "randomLoot", "1.0.0", false, false, "", true, 405, 16, 16384u, "", ""},
+    {18, "impacts", "1.0.0", false, true, "", true, 421, 5, 4096u, "GameStart only. A copy of a game impact's template under the mod's id (kiln.gamedata's template clones); the fields given are the entry's own. The impact runs its like's program: what it does stays its like's. Template clones a mod makes through kiln.gamedata or Kiln.Blocks (projectiles, areas) are entries of their mod too.", "Impacts are never removed: an ability or item that spawns one names it."},
+    {19, "storage", "1.0.0", false, false, "", false, 426, 6, 4096u, "Containers are the game's templates: a mod adds a new container as a template of its own (a kiln.gamedata template clone or a placeable block), and gives it crafting stock here by its id.", "A template is never removed: every container of it placed in a saved world needs it. Set craftingStock to false to take a container out of the base's crafting stock."},
+    {20, "materials", "1.0.0", false, false, "", false, 432, 5, 4096u, "A mod adds a building material with a buildingMaterials block (BuildingMaterialBlock): kiln.worldtables gives it one of the 49 free ids and keeps worlds' cells of it while its mod is away.", "A game material is never removed: every saved world's cells name it."},
+    {21, "terrainMaterials", "1.0.0", false, false, "", false, 437, 5, 4096u, "A mod adds a terrain material with a terrainMaterials block (TerrainMaterialBlock): kiln.worldtables gives it one of the 11 free terrain ids and keeps worlds' cells of it while its mod is away.", "A game material is never removed: every saved world's cells name it."},
+    {22, "spawns", "1.0.0", false, false, "", true, 442, 10, 4096u, "A spawner is a template placed in the world's scene: a mod adds one as a template of its own (a kiln.gamedata clone) placed by its own code.", "A spawner is never removed: the world's scene places it."},
+    {45, "movement", "1.0.0", false, false, "", true, 452, 14, 4096u, "A player template is the game's: the game makes every player's character from game:1_player, so a template a mod adds would make no character.", "A player template is never removed: every player's character is made from it."},
+    {46, "difficultyPresets", "1.0.0", false, false, "", true, 466, 39, 4096u, "Only the four named preset identities are supported by the game; Custom is a separate settings mode, not an added preset.", "The game must be able to find each named preset when a server starts or a world session is established."},
+    {47, "difficultyUi", "1.0.0", false, false, "", true, 505, 29, 4096u, "The menu's sliders are the game's: a mod changes their steps, it cannot add a slider.", "The menu reads every slider's steps: one cannot be removed, and its list keeps one step at least."},
+    {48, "fog", "1.0.0", false, false, "", true, 534, 17, 4096u, "The game has one fog setting: a mod changes its values, it cannot add another.", "The game's renderer needs its fog setting: it cannot be removed."},
+    {49, "mapZoom", "1.0.0", false, false, "", true, 551, 2, 4096u, "The map has one set of zoom levels: a mod changes their scales, it cannot add another set.", "The map needs its zoom levels: they cannot be removed."},
+    {50, "intro", "1.0.0", false, false, "", true, 553, 4, 4096u, "The game has one start-up sequence: a mod changes its timing, it cannot add another.", "The game plays its start-up sequence at every start: it cannot be removed."},
+    {51, "mapMarkerLooks", "1.0.0", false, false, "", true, 557, 1, 4096u, "The kinds of map markers are the game's: a mod changes how the map treats one, it cannot add a kind here.", "Every kind of marker stays the game's: one cannot be removed."},
+    {53, "knowledge", "1.0.0", false, false, "", false, 558, 2, 4096u, "", ""},
+    {675, "lore", "1.0.0", false, false, "", false, 560, 0, 4096u, "Lore notes are the game's own; change a note's title or text with SetTexts.", "Character saves record the pages a player has found by their ids.", "name|description"},
+    {679, "fishing", "1.0.0", false, false, "", false, 560, 27, 4096u, "The catches, spots and spawn tables are the game's own; edit them.", "The game's spots name their spawn tables, and catch items name their catch templates."},
 };
 
 inline constexpr Field kFields[] = {
@@ -182,6 +183,11 @@ inline constexpr Field kFields[] = {
     {0x0001004au, "items", "placedMaterial", Kind::Ref, Kind::Ref, false, false, 0.0, 0.0, 0u, "", "materials", "", true, Applies::Now, Ops::None, "", "", true, 0u, "", 0, Side::Both, "serverOnly"},
     {0x0001004bu, "items", "placedTerrain", Kind::Ref, Kind::Ref, false, false, 0.0, 0.0, 0u, "", "terrainMaterials", "", true, Applies::Now, Ops::None, "", "", true, 0u, "", 0, Side::Both, "serverOnly"},
     {0x0001004cu, "items", "ammunition", Kind::Enum, Kind::Enum, false, false, 0.0, 0.0, 0u, "none|arrow|spell|fishingBait", "", "", true, Applies::Now, Ops::None, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x0001005au, "items", "fishingRod.shoeWeightFactor", Kind::Float, Kind::Float, true, true, 0.0, 1000.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x0001005bu, "items", "fishingRod.trashWeightFactor", Kind::Float, Kind::Float, true, true, 0.0, 1000.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x0001005cu, "items", "fishingBait.boosts", Kind::List, Kind::Struct, false, false, 0.0, 0.0, 512u, "", "", "", false, Applies::Restart, Ops::List, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x0001005du, "items", "fishingBait.boosts[].item", Kind::Ref, Kind::Ref, false, false, 0.0, 0.0, 0u, "", "items", "fishingBait.boosts", false, Applies::Restart, Ops::Set, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x0001005eu, "items", "fishingBait.boosts[].weightFactor", Kind::Float, Kind::Float, true, true, 0.0, 1000.0, 0u, "", "", "fishingBait.boosts", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
     {0x00020001u, "recipes", "inputs", Kind::List, Kind::Struct, false, false, 0.0, 0.0, 32u, "", "", "", false, Applies::Now, Ops::List, "", "", false, 0u, "", 0, Side::Both, "now"},
     {0x00020002u, "recipes", "inputs[].item", Kind::Ref, Kind::Ref, false, false, 0.0, 0.0, 0u, "", "items", "inputs", false, Applies::Now, Ops::Set, "", "", true, 0u, "", 0, Side::Both, "now"},
     {0x00020003u, "recipes", "inputs[].category", Kind::Ref, Kind::Ref, false, false, 0.0, 0.0, 0u, "", "inputCategories", "inputs", false, Applies::Now, Ops::Set, "", "", true, 0u, "", 0, Side::Both, "now"},
@@ -648,6 +654,33 @@ inline constexpr Field kFields[] = {
     {0x00330001u, "mapMarkerLooks", "fastTravelAction", Kind::Bool, Kind::Bool, false, false, 0.0, 0.0, 0u, "", "", "", false, Applies::Restart, Ops::Set, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
     {0x00350001u, "knowledge", "skillPoints", Kind::Int, Kind::Int, true, true, 0.0, 255.0, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "restart"},
     {0x00350002u, "knowledge", "kind", Kind::Enum, Kind::Enum, false, false, 0.0, 0.0, 0u, "shroudRoot|elixirWell", "", "", true, Applies::Restart, Ops::None, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x02a70001u, "fishing", "kind", Kind::Enum, Kind::Enum, false, false, 0.0, 0.0, 0u, "catch|spot|table", "", "", true, Applies::Now, Ops::None, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x02a70002u, "fishing", "isFish", Kind::Bool, Kind::Bool, false, false, 0.0, 0.0, 0u, "", "", "", true, Applies::Now, Ops::None, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x02a70003u, "fishing", "wait.min", Kind::Time, Kind::Time, true, true, 0.0, 3600.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "s", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x02a70004u, "fishing", "wait.max", Kind::Time, Kind::Time, true, true, 0.0, 3600.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "s", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x02a70005u, "fishing", "biteAttempts.min", Kind::Int, Kind::Int, true, true, 0.0, 255.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x02a70006u, "fishing", "biteAttempts.max", Kind::Int, Kind::Int, true, true, 0.0, 255.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x02a70007u, "fishing", "fights", Kind::Int, Kind::Int, true, true, 0.0, 255.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x02a70008u, "fishing", "endurance", Kind::Float, Kind::Float, true, true, 0.0, 10000.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x02a70009u, "fishing", "power", Kind::Float, Kind::Float, true, true, 0.0, 10000.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x02a7000au, "fishing", "speed", Kind::Float, Kind::Float, true, true, 0.0, 10000.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x02a7000bu, "fishing", "outbreak.min", Kind::Time, Kind::Time, true, true, 0.0, 3600.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "s", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x02a7000cu, "fishing", "outbreak.max", Kind::Time, Kind::Time, true, true, 0.0, 3600.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "s", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x02a7000du, "fishing", "qteWindow", Kind::Time, Kind::Time, true, true, 0.0, 3600.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "s", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x02a7000eu, "fishing", "advancedMinigame", Kind::Bool, Kind::Bool, false, false, 0.0, 0.0, 0u, "", "", "", false, Applies::Now, Ops::Set, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x02a7000fu, "fishing", "catchCountFactor", Kind::Float, Kind::Float, true, true, 0.0, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x02a70010u, "fishing", "spotRadius", Kind::Float, Kind::Float, true, true, 0.0, 1000.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "m", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x02a70011u, "fishing", "spawnTable", Kind::Ref, Kind::Ref, false, false, 0.0, 0.0, 0u, "", "fishing", "", false, Applies::Now, Ops::Set, "", "", true, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x02a70012u, "fishing", "fish", Kind::List, Kind::Struct, false, false, 0.0, 0.0, 512u, "", "", "", false, Applies::Restart, Ops::List, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x02a70013u, "fishing", "fish[].item", Kind::Ref, Kind::Ref, false, false, 0.0, 0.0, 0u, "", "items", "fish", false, Applies::Restart, Ops::Set, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x02a70014u, "fishing", "fish[].weight", Kind::Float, Kind::Float, true, true, 0.0, 100000.0, 0u, "", "", "fish", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x02a70015u, "fishing", "fish[].timeOfDay", Kind::Enum, Kind::Enum, false, false, 0.0, 0.0, 0u, "allDay|day|night", "", "fish", false, Applies::Restart, Ops::Set, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x02a70016u, "fishing", "shoes", Kind::List, Kind::Struct, false, false, 0.0, 0.0, 512u, "", "", "", false, Applies::Restart, Ops::List, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x02a70017u, "fishing", "shoes[].item", Kind::Ref, Kind::Ref, false, false, 0.0, 0.0, 0u, "", "items", "shoes", false, Applies::Restart, Ops::Set, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x02a70018u, "fishing", "shoes[].chance", Kind::Float, Kind::Float, true, true, 0.0, 100.0, 0u, "", "", "shoes", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x02a70019u, "fishing", "shoes[].timeOfDay", Kind::Enum, Kind::Enum, false, false, 0.0, 0.0, 0u, "allDay|day|night", "", "shoes", false, Applies::Restart, Ops::Set, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x02a7001au, "fishing", "canSpawnTrash", Kind::Bool, Kind::Bool, false, false, 0.0, 0.0, 0u, "", "", "", false, Applies::Restart, Ops::Set, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x02a7001bu, "fishing", "trashChance", Kind::Float, Kind::Float, true, true, 0.0, 100.0, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
 };
 
 // The fewest values a list takes where its schema says so (minItems; 0.2.0-dev.33.17: a difficultyUi slider needs a step,
@@ -814,6 +847,11 @@ inline constexpr uint32_t items_altarSlot = 0x00010049u;
 inline constexpr uint32_t items_placedMaterial = 0x0001004au;
 inline constexpr uint32_t items_placedTerrain = 0x0001004bu;
 inline constexpr uint32_t items_ammunition = 0x0001004cu;
+inline constexpr uint32_t items_fishingRod_shoeWeightFactor = 0x0001005au;
+inline constexpr uint32_t items_fishingRod_trashWeightFactor = 0x0001005bu;
+inline constexpr uint32_t items_fishingBait_boosts = 0x0001005cu;
+inline constexpr uint32_t items_fishingBait_boosts_item = 0x0001005du;
+inline constexpr uint32_t items_fishingBait_boosts_weightFactor = 0x0001005eu;
 inline constexpr uint32_t recipes_inputs = 0x00020001u;
 inline constexpr uint32_t recipes_inputs_item = 0x00020002u;
 inline constexpr uint32_t recipes_inputs_category = 0x00020003u;
@@ -1280,6 +1318,33 @@ inline constexpr uint32_t intro_menuFade = 0x00320004u;
 inline constexpr uint32_t mapMarkerLooks_fastTravelAction = 0x00330001u;
 inline constexpr uint32_t knowledge_skillPoints = 0x00350001u;
 inline constexpr uint32_t knowledge_kind = 0x00350002u;
+inline constexpr uint32_t fishing_kind = 0x02a70001u;
+inline constexpr uint32_t fishing_isFish = 0x02a70002u;
+inline constexpr uint32_t fishing_wait_min = 0x02a70003u;
+inline constexpr uint32_t fishing_wait_max = 0x02a70004u;
+inline constexpr uint32_t fishing_biteAttempts_min = 0x02a70005u;
+inline constexpr uint32_t fishing_biteAttempts_max = 0x02a70006u;
+inline constexpr uint32_t fishing_fights = 0x02a70007u;
+inline constexpr uint32_t fishing_endurance = 0x02a70008u;
+inline constexpr uint32_t fishing_power = 0x02a70009u;
+inline constexpr uint32_t fishing_speed = 0x02a7000au;
+inline constexpr uint32_t fishing_outbreak_min = 0x02a7000bu;
+inline constexpr uint32_t fishing_outbreak_max = 0x02a7000cu;
+inline constexpr uint32_t fishing_qteWindow = 0x02a7000du;
+inline constexpr uint32_t fishing_advancedMinigame = 0x02a7000eu;
+inline constexpr uint32_t fishing_catchCountFactor = 0x02a7000fu;
+inline constexpr uint32_t fishing_spotRadius = 0x02a70010u;
+inline constexpr uint32_t fishing_spawnTable = 0x02a70011u;
+inline constexpr uint32_t fishing_fish = 0x02a70012u;
+inline constexpr uint32_t fishing_fish_item = 0x02a70013u;
+inline constexpr uint32_t fishing_fish_weight = 0x02a70014u;
+inline constexpr uint32_t fishing_fish_timeOfDay = 0x02a70015u;
+inline constexpr uint32_t fishing_shoes = 0x02a70016u;
+inline constexpr uint32_t fishing_shoes_item = 0x02a70017u;
+inline constexpr uint32_t fishing_shoes_chance = 0x02a70018u;
+inline constexpr uint32_t fishing_shoes_timeOfDay = 0x02a70019u;
+inline constexpr uint32_t fishing_canSpawnTrash = 0x02a7001au;
+inline constexpr uint32_t fishing_trashChance = 0x02a7001bu;
 }  // namespace field
 
 }  // namespace kc::registry::gen

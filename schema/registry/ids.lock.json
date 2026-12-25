@@ -1111,6 +1111,60 @@
           "min": -86400,
           "max": 86400,
           "unit": "s"
+        },
+        "fishingRod.shoeWeightFactor": {
+          "id": 90,
+          "since": "1.0.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "joinedClient": "serverOnly",
+          "min": 0,
+          "max": 1000
+        },
+        "fishingRod.trashWeightFactor": {
+          "id": 91,
+          "since": "1.0.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "joinedClient": "serverOnly",
+          "min": 0,
+          "max": 1000
+        },
+        "fishingBait.boosts": {
+          "id": 92,
+          "since": "1.0.0",
+          "kind": "list",
+          "applies": "restart",
+          "ops": "list",
+          "readOnly": false,
+          "joinedClient": "serverOnly",
+          "element": "struct",
+          "maxItems": 512
+        },
+        "fishingBait.boosts[].item": {
+          "id": 93,
+          "since": "1.0.0",
+          "kind": "ref",
+          "applies": "restart",
+          "ops": "set",
+          "readOnly": false,
+          "joinedClient": "serverOnly",
+          "registry": "items"
+        },
+        "fishingBait.boosts[].weightFactor": {
+          "id": 94,
+          "since": "1.0.0",
+          "kind": "float",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "joinedClient": "serverOnly",
+          "min": 0,
+          "max": 1000
         }
       },
       "retired": {},
@@ -1152,7 +1206,10 @@
             "buff": "ItemBuff",
             "bonus": "ItemBonus",
             "restore": "ItemRestore",
-            "glider": "ItemGlider"
+            "glider": "ItemGlider",
+            "fishingRod": "ItemFishingRod",
+            "fishingBait": "ItemFishingBait",
+            "fishingBait.boosts[]": "ItemFishingBaitBoost"
           },
           "enums": {
             "rarity": "RegistryRarity",
@@ -38914,6 +38971,363 @@
         "names": {
           "types": {},
           "enums": {},
+          "properties": {}
+        }
+      }
+    },
+    "fishing": {
+      "id": 679,
+      "version": "1.0.0",
+      "since": "1.0.0",
+      "history": [
+        {
+          "version": "1.0.0"
+        }
+      ],
+      "fields": {
+        "kind": {
+          "id": 1,
+          "since": "1.0.0",
+          "kind": "enum",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "joinedClient": "serverOnly",
+          "values": [
+            "catch",
+            "spot",
+            "table"
+          ]
+        },
+        "isFish": {
+          "id": 2,
+          "since": "1.0.0",
+          "kind": "bool",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "joinedClient": "serverOnly"
+        },
+        "wait.min": {
+          "id": 3,
+          "since": "1.0.0",
+          "kind": "time",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "joinedClient": "serverOnly",
+          "min": 0,
+          "max": 3600,
+          "unit": "s"
+        },
+        "wait.max": {
+          "id": 4,
+          "since": "1.0.0",
+          "kind": "time",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "joinedClient": "serverOnly",
+          "min": 0,
+          "max": 3600,
+          "unit": "s"
+        },
+        "biteAttempts.min": {
+          "id": 5,
+          "since": "1.0.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "joinedClient": "serverOnly",
+          "min": 0,
+          "max": 255
+        },
+        "biteAttempts.max": {
+          "id": 6,
+          "since": "1.0.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "joinedClient": "serverOnly",
+          "min": 0,
+          "max": 255
+        },
+        "fights": {
+          "id": 7,
+          "since": "1.0.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "joinedClient": "serverOnly",
+          "min": 0,
+          "max": 255
+        },
+        "endurance": {
+          "id": 8,
+          "since": "1.0.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "joinedClient": "serverOnly",
+          "min": 0,
+          "max": 10000
+        },
+        "power": {
+          "id": 9,
+          "since": "1.0.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "joinedClient": "serverOnly",
+          "min": 0,
+          "max": 10000
+        },
+        "speed": {
+          "id": 10,
+          "since": "1.0.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "joinedClient": "serverOnly",
+          "min": 0,
+          "max": 10000
+        },
+        "outbreak.min": {
+          "id": 11,
+          "since": "1.0.0",
+          "kind": "time",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "joinedClient": "serverOnly",
+          "min": 0,
+          "max": 3600,
+          "unit": "s"
+        },
+        "outbreak.max": {
+          "id": 12,
+          "since": "1.0.0",
+          "kind": "time",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "joinedClient": "serverOnly",
+          "min": 0,
+          "max": 3600,
+          "unit": "s"
+        },
+        "qteWindow": {
+          "id": 13,
+          "since": "1.0.0",
+          "kind": "time",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "joinedClient": "serverOnly",
+          "min": 0,
+          "max": 3600,
+          "unit": "s"
+        },
+        "advancedMinigame": {
+          "id": 14,
+          "since": "1.0.0",
+          "kind": "bool",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false,
+          "joinedClient": "serverOnly"
+        },
+        "catchCountFactor": {
+          "id": 15,
+          "since": "1.0.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "joinedClient": "serverOnly",
+          "min": 0,
+          "max": 3.4028234663852886e+38
+        },
+        "spotRadius": {
+          "id": 16,
+          "since": "1.0.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "joinedClient": "serverOnly",
+          "min": 0,
+          "max": 1000,
+          "unit": "m"
+        },
+        "spawnTable": {
+          "id": 17,
+          "since": "1.0.0",
+          "kind": "ref",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false,
+          "joinedClient": "serverOnly",
+          "optional": true,
+          "registry": "fishing"
+        },
+        "fish": {
+          "id": 18,
+          "since": "1.0.0",
+          "kind": "list",
+          "applies": "restart",
+          "ops": "list",
+          "readOnly": false,
+          "joinedClient": "serverOnly",
+          "element": "struct",
+          "maxItems": 512
+        },
+        "fish[].item": {
+          "id": 19,
+          "since": "1.0.0",
+          "kind": "ref",
+          "applies": "restart",
+          "ops": "set",
+          "readOnly": false,
+          "joinedClient": "serverOnly",
+          "registry": "items"
+        },
+        "fish[].weight": {
+          "id": 20,
+          "since": "1.0.0",
+          "kind": "float",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "joinedClient": "serverOnly",
+          "min": 0,
+          "max": 100000
+        },
+        "fish[].timeOfDay": {
+          "id": 21,
+          "since": "1.0.0",
+          "kind": "enum",
+          "applies": "restart",
+          "ops": "set",
+          "readOnly": false,
+          "joinedClient": "serverOnly",
+          "values": [
+            "allDay",
+            "day",
+            "night"
+          ]
+        },
+        "shoes": {
+          "id": 22,
+          "since": "1.0.0",
+          "kind": "list",
+          "applies": "restart",
+          "ops": "list",
+          "readOnly": false,
+          "joinedClient": "serverOnly",
+          "element": "struct",
+          "maxItems": 512
+        },
+        "shoes[].item": {
+          "id": 23,
+          "since": "1.0.0",
+          "kind": "ref",
+          "applies": "restart",
+          "ops": "set",
+          "readOnly": false,
+          "joinedClient": "serverOnly",
+          "registry": "items"
+        },
+        "shoes[].chance": {
+          "id": 24,
+          "since": "1.0.0",
+          "kind": "float",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "joinedClient": "serverOnly",
+          "min": 0,
+          "max": 100
+        },
+        "shoes[].timeOfDay": {
+          "id": 25,
+          "since": "1.0.0",
+          "kind": "enum",
+          "applies": "restart",
+          "ops": "set",
+          "readOnly": false,
+          "joinedClient": "serverOnly",
+          "values": [
+            "allDay",
+            "day",
+            "night"
+          ]
+        },
+        "canSpawnTrash": {
+          "id": 26,
+          "since": "1.0.0",
+          "kind": "bool",
+          "applies": "restart",
+          "ops": "set",
+          "readOnly": false,
+          "joinedClient": "serverOnly"
+        },
+        "trashChance": {
+          "id": 27,
+          "since": "1.0.0",
+          "kind": "float",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "joinedClient": "serverOnly",
+          "min": 0,
+          "max": 100
+        }
+      },
+      "retired": {},
+      "stability": "stable",
+      "frozen": "1.0.0",
+      "contract": {
+        "kind": "definitions",
+        "typeName": "Fishing",
+        "side": "both",
+        "ids": {
+          "game": "game:<the entry's stable name>",
+          "mod": "(none: edit existing catch templates, spots and spawn tables)",
+          "rule": "Catch templates and fishing spot templates share the stable id of their template in lower case (for example game:fish_t1_common_01 or game:_fishinglocation_generic_default). Spawn tables are named game:table_<spot template name> from the fishing spot template that uses each table (for example game:table__fishinglocation_generic_default), or game:table_<first 8 hex digits of its GUID> when no spot references it. Clash suffixes (~<8 hex>) are pinned once assigned."
+        },
+        "entry": {
+          "add": false,
+          "remove": false
+        },
+        "raw": "refused",
+        "editsPerCall": 4096,
+        "traits": [
+          "catch",
+          "fish",
+          "spot",
+          "table"
+        ],
+        "aliases": {},
+        "names": {
+          "types": {
+            "wait": "FishingWait",
+            "biteAttempts": "FishingBiteAttempts",
+            "outbreak": "FishingOutbreak",
+            "fish[]": "FishingSpawnEntry",
+            "shoes[]": "FishingShoeEntry"
+          },
+          "enums": {
+            "kind": "FishingEntryKind",
+            "fish[].timeOfDay": "FishingTimeOfDay",
+            "shoes[].timeOfDay": "FishingTimeOfDay"
+          },
           "properties": {}
         }
       }
