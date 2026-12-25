@@ -662,8 +662,8 @@
     "sigdb/symbols/server.d/time.json:246-253": "\"@weather/SampleAt.site\":",
     "sigdb/symbols/server.d/time.json:441": "\"weather.sample\": {",
     "sigdb/symbols/server.d/ui-entity-check.json:385-400": "\"qualification\": {",
-    "tools/sigport/tests/test_client_actionbar_input.py:161": "def test_every_pattern_matches_once_and_captures_the_offset",
-    "tools/sigport/tests/test_client_actionbar_input.py:198": "def test_the_page_swap_question_is_in_the_update_before_the_read",
+    "tools/sigport/tests/test_client_actionbar_input.py:164": "def test_every_pattern_matches_once_and_captures_the_offset",
+    "tools/sigport/tests/test_client_actionbar_input.py:201": "def test_the_page_swap_question_is_in_the_update_before_the_read",
     "tools/sigport/tests/test_client_play_input.py:141": "def test_the_stick_pattern_captures_the_reflected_offset",
     "tools/sigport/tests/test_xp_line.py:213-252": "def test_the_centre_ring_and_the_door_message"
   }

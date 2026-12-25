@@ -468,7 +468,7 @@
       "evidence": [
         "sigdb/symbols/client.d/client-actionbar.json:1",
         "native/core/src/services/client_game_input_service.cpp:545-570",
-        "tools/sigport/tests/test_client_actionbar_input.py:198"
+        "tools/sigport/tests/test_client_actionbar_input.py:201"
       ],
       "confidence": "checked",
       "note": "read only: locates the action-bar update's question about ActionbarSwapPage and where the input mapper keeps an action's binding down; what answers it is client.actionbar_page_hold's"
@@ -524,7 +524,7 @@
       "evidence": [
         "sigdb/symbols/client.d/client-actionbar.json:1",
         "native/core/src/services/client_game_input_service.cpp:489-507",
-        "tools/sigport/tests/test_client_actionbar_input.py:161"
+        "tools/sigport/tests/test_client_actionbar_input.py:164"
       ],
       "confidence": "checked",
       "note": "read only: locates the action bar's selection input and its two captures; the write that uses it is client.actionbar_hold's"
