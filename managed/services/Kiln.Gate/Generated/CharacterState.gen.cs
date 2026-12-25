@@ -112,6 +112,8 @@ public static class CharacterState
     }
     /// <summary>How many of the character's jumps in the air it has used since it last stood on the ground (0: none; a jump from the ground does not count). Read any time. A write sets it: less gives jumps back, more takes them away (rules.airJumps says how many there are). The game clears it on the ground, and a write there changes nothing. New in 1.0, not yet seen in a running game.</summary>
     public static readonly global::Kiln.GateField<int> AirJumpsUsed = new("playerState", "airJumpsUsed");
+    /// <summary>Whether the glider's updraft is used up until the character stands on the ground again. Read any time. A write sets it: false gives the updraft back, true takes it away. Under rules.updraftsPerFlight the game keeps it set from the first updraft of the flight, and the number of updrafts given is Kiln's count: false starts that count again. New in 1.0, not yet seen in a running game.</summary>
+    public static readonly global::Kiln.GateField<bool> UpdraftUsed = new("playerState", "updraftUsed");
     /// <summary>Grants experience the way the game's quest rewards do: the game counts it in its next step and levels up. The receipt has only the values read after the change: none of them when the character left first. The game finishes it in a later step (its result is pending first).</summary>
     public static global::Kiln.GateAction AddExperience(global::Kiln.GateKey key, long amount, long? source = null)
     {

@@ -9086,6 +9086,17 @@
           "max": 250,
           "save": "session",
           "replicates": "game"
+        },
+        "updraftUsed": {
+          "id": 45,
+          "since": "1.0.0",
+          "kind": "bool",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false,
+          "joinedClient": "serverOnly",
+          "save": "session",
+          "replicates": "game"
         }
       },
       "retired": {},
@@ -42890,6 +42901,15 @@
           "ops": "set",
           "readOnly": false,
           "joinedClient": "now"
+        },
+        "updraftsPerFlight": {
+          "kind": "int",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "joinedClient": "now",
+          "min": 0,
+          "max": 2147483647
         }
       },
       "retired": {}

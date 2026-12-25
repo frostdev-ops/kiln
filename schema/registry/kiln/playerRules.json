@@ -258,6 +258,14 @@
       "doc": "The least upward speed, m/s, of a jump in the air made while falling (0 or no value = the game's own). The largest across rule sets. Since 1.0.",
       "joinedClient": "now"
     },
+    "updraftsPerFlight": {
+      "type": "int",
+      "min": 0,
+      "max": 2147483647,
+      "ops": "number",
+      "doc": "How many updrafts the glider gives in one flight (1 = the game's; 0 = none; no value = the game's one). The largest across rule sets. Since 1.0.",
+      "joinedClient": "now"
+    },
     "characterFlight": {
       "type": "enum",
       "values": [
