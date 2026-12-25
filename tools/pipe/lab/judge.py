@@ -429,7 +429,7 @@ ELSEWHERE = "So it is not new in this Kiln, or it is this machine: another one h
 
 def played(last):
     """Why the last release gave no answer, or ""."""
-    if last["end"] not in ("done", "early", "gone"):
+    if last["end"] not in ("done", "gone"):  # early: what it did not get to is no fact that does not hold
         return last["why"]
     off = [c for c in last["controls"] if c["ok"] is not True] if last["end"] == "done" else []
     return f"a control does not hold there: {_some(off)}" if off else ""

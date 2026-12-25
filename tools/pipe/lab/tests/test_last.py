@@ -101,6 +101,13 @@ class Last(world.Running):
                 self.assertIn(words, r["message"])
                 parts._remove(self.runs)
 
+    def test_a_last_release_that_stopped_halfway_excuses_nothing(self):
+        """No hit there either, but because nobody struck: it did not get to the end of the scenario."""
+        waits = SHORT.replace("[[fact]]", '[[step]]\ndo = "wait"\nevent = "hit.done"\nwithin_s = 0.6\n[[fact]]', 1)
+        r, said = self.judge(waits, dict(lose=1), dict(never=True))
+        self.assertEqual(r["verdict"], "FAIL", said)
+        self.assertRegex(r["message"], r"The last release \(.*\) gave no answer: step 3 \(wait\): ")
+
     def test_it_dies_only_in_the_last_release(self):
         r, said = self.judge(SHORT, dict(lose=1), dict(die=["swing", 5]))
         self.assertEqual(r["verdict"], "INFRA", said)
@@ -259,7 +266,7 @@ class Order(unittest.TestCase):
         def said(last):
             return judge.decide("done", "", [dict(id="f", ok=False, found="0")], [dict(id="c", ok=True, found="")], last=last)[0]
         self.assertEqual(said(None), "FAIL")
-        for how, want in ((dict(), "FAIL"), (dict(ok=False), "INFRA"), (dict(ok=None), "FAIL"), (dict(ok=False, control=False), "FAIL"), (dict(ok=False, end="early"), "INFRA"),
+        for how, want in ((dict(), "FAIL"), (dict(ok=False), "INFRA"), (dict(ok=None), "FAIL"), (dict(ok=False, control=False), "FAIL"), (dict(ok=False, end="early"), "FAIL"),
                           (dict(end="gone"), "INFRA"), (dict(ok=False, end="machine"), "FAIL"), (dict(ok=False, end="broken"), "FAIL")):
             with self.subTest(how):
                 self.assertEqual(said(self.last(**how)), want)
