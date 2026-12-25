@@ -103,8 +103,9 @@ folder matches the server. The other fields of the boot kinds name no file: a mo
 sound or a VFX a name.
 
 ## Reading the game's data
-`boot.GameData.Read(key)` reads one record of the game's data as shipped, from a snapshot made before the start
-([boot-snapshot.md](boot-snapshot.md)): `item:<debugName>`, `template:<debugName>`, `skill:0x<8 hex digits>`,
+`boot.GameData.Read(key)` reads one record of the game's data as shipped, from a snapshot made before the start or,
+since 0.2.0-dev.33.34, where there is none, from the game's own files, as on a rented server
+([boot-snapshot.md](boot-snapshot.md); reading the files is not yet seen in a real game): `item:<debugName>`, `template:<debugName>`, `skill:0x<8 hex digits>`,
 `material:<name>`, `resource:<GUID>/<type hash>/<part>` (any resource of the game, of any type; the type also by its
 qualified name: `resource:<GUID>/keen::SceneResource/0`). It answers `BootDataResult`, with the record as camelCase JSON.
 
@@ -126,7 +127,8 @@ Bulk asset types (animations, meshes, world chunks, effects) are listed but thei
   instead: `item:`, `template:`, `resource:` and the `names:` lists of items, templates and resources answer, `skill:`,
   `material:`, `names:skills` and `names:materials` answer unavailable with the reason
   ([boot-gamedata.md](boot-gamedata.md), "In a ShroudForge kiln-mode start").
-- Without a snapshot of this game build, `mods.boot.game_data` is unavailable and `Read` throws
+- When there is no snapshot of this game build and the game's files cannot be read either (before
+  0.2.0-dev.33.34: whenever there is no snapshot), `mods.boot.game_data` is unavailable and `Read` throws
   `KilnUnavailableException`. The row's reason says what to run.
 - One record is at most 4 MiB; one mod reads at most 16 MiB in all.
 - It shows the game's own values: not another loader's patches, and not resource patches (they are written later).

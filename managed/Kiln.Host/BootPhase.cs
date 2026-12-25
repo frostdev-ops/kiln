@@ -114,7 +114,7 @@ internal sealed unsafe class BootGameData(KilnBootApi* table, ulong author) : IR
                 case KilnAbi.ErrInvalidArgument: throw new ArgumentException($"\"{key}\" is not a game-data query (item:, template:, skill:0x..., material:, resource:, names:<kind>)", nameof(key));
                 default:
                     if (!Kiln.Capabilities.Is("mods.boot.game_data")) throw ServiceCaps.Unavailable("mods.boot.game_data");
-                    return new BootDataResult(false, $"Unavailable: kiln.boot could not answer {key} (rc {rc}): a type the view cannot decode, or the budget is spent", null);
+                    return new BootDataResult(false, $"Unavailable: kiln.boot could not answer {key} (rc {rc}): a type the view cannot decode, or the budget is spent (kiln.log says why)", null);
             }
         }
     }
