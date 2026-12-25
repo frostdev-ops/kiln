@@ -1,0 +1,171 @@
+# SPDX-License-Identifier: MIT
+"""The build image's recipe: complete, consistent with itself and with the versions the rest of the repository names. No Docker."""
+import hashlib
+import json
+import os
+import pathlib
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+IMAGE = pathlib.Path(__file__).resolve().parents[1]
+REPO = IMAGE.parents[1]
+if str(IMAGE) not in sys.path:
+    sys.path.insert(1, str(IMAGE))
+import image  # noqa: E402
+
+GOOD = """schema = 1
+[base]
+image = "x@sha256:1"
+apt_snapshot = "20260101T000000Z"
+[[rust.part]]
+name = "linux"
+version = "1.0.0"
+commit = "0"
+pinned_in = "a"
+makes = "b"
+[[file]]
+name = "a/b.zip"
+url = "https://example.invalid/b.zip"
+sha256 = "%s"
+why = "c"
+""" % ("0" * 64)
+
+
+class Lock(unittest.TestCase):
+    def said(self, text):
+        with tempfile.TemporaryDirectory() as tmp:
+            (pathlib.Path(tmp) / "lock.toml").write_text(text)
+            try:
+                image.lock(pathlib.Path(tmp))
+            except image.ImageError as e:
+                return str(e)
+        return ""
+
+    def test_a_good_one_and_every_bad_one(self):
+        self.assertEqual("", self.said(GOOD))
+        for old, new, words in (('sha256 = "0', 'sha256 = "G', "64 small hex digits"), ("https://", "http://", "not https"),
+                                ('why = "c"', "", "needs name, url, sha256, why"), ("a/b.zip", "../b.zip", "not a path inside"),
+                                ("a/b.zip", "/b.zip", "not a path inside"), ("x@sha256:1", "x:22.04", "not named by digest"),
+                                ('makes = "b"', "", "needs name, version, commit, pinned_in, makes"), ("schema = 1", "schema = 2", "format 2")):
+            with self.subTest(new=new, words=words):
+                self.assertIn(words, self.said(GOOD.replace(old, new, 1)))
+        twice = GOOD + GOOD[GOOD.index("[[file]]"):]
+        self.assertIn("stands there twice", self.said(twice))
+
+    def test_ours_is_good_and_the_dockerfile_takes_every_file_of_it_and_no_other(self):
+        d = image.lock()
+        names = {f["name"] for f in d["file"]}
+        text = (IMAGE / "Dockerfile").read_text()
+        taken = set(re.findall(r"/dl/([\w.\-]+)", text)) - {"rust-parts.txt"}
+        tops = {n.partition("/")[0] for n in names}
+        self.assertEqual(tops, taken)
+
+    def test_every_rust_part_has_its_four_files_and_its_list(self):
+        d = image.lock()
+        names = {f["name"] for f in d["file"]}
+        for p in d["rust"]["part"]:
+            with self.subTest(part=p["name"]):
+                self.assertIn(f"rust/dist/channel-rust-{p['version']}.toml", names)
+                have = {n.rpartition("/")[2] for n in names if f"-{p['version']}-" in n}
+                self.assertEqual({f"{c}-{p['version']}-{t}.tar.xz" for c, t in (
+                    ("rustc", "x86_64-unknown-linux-gnu"), ("cargo", "x86_64-unknown-linux-gnu"),
+                    ("rust-std", "x86_64-unknown-linux-gnu"), ("rust-std", "x86_64-pc-windows-msvc"))}, have)
+
+    def test_the_versions_are_the_ones_the_release_scripts_name(self):
+        """As long as a release is built by both ways, both use the same compilers."""
+        d = image.lock()
+        parts = {p["name"]: p["version"] for p in d["rust"]["part"]}
+        script = (REPO / "tools/release/lib/remote-vm.sh").read_text()
+        docker = (REPO / "tools/release/linux-build/Dockerfile").read_text()
+        self.assertEqual(parts["windows"], re.search(r"^RUST_WINDOWS=(\S+)$", script, re.M)[1])
+        self.assertEqual(parts["linux"], re.search(r"^ARG RUST_VERSION=(\S+)$", docker, re.M)[1])
+        urls = " ".join(f["url"] for f in d["file"])
+        for name, form in (("LLVM", "/LLVM-{}-Linux"), ("DOTNET", "/dotnet-sdk-{}-linux"), ("CMAKE", "/cmake-{}-linux")):
+            with self.subTest(tool=name):
+                self.assertIn(form.format(re.search(rf"^{name}=(\S+)", script, re.M)[1]), urls)
+
+    def test_a_file_that_somebody_replaced_is_refused_and_not_kept(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(image, "STORE", pathlib.Path(tmp) / "store"):
+            src, to = pathlib.Path(tmp) / "x", pathlib.Path(tmp) / "to"
+            src.write_bytes(b"new")
+            f = {"name": "a/x", "url": src.as_uri(), "sha256": hashlib.sha256(b"old").hexdigest(), "why": ""}
+            with self.assertRaisesRegex(image.ImageError, "a/x: .*lock.toml says"):
+                image.fetch([f], to)
+            self.assertEqual([], os.listdir(image.STORE / "dl"))
+            f["sha256"] = hashlib.sha256(b"new").hexdigest()
+            image.fetch([f], to)
+            self.assertEqual(b"new", (to / "a/x").read_bytes())
+            (image.STORE / "dl" / f["sha256"]).unlink()
+            (image.STORE / "dl" / f["sha256"]).write_bytes(b"torn")  # a damaged download is fetched again
+            image.fetch([f], pathlib.Path(tmp) / "to2")
+            self.assertEqual(b"new", (pathlib.Path(tmp) / "to2/a/x").read_bytes())
+
+
+class Compiler(unittest.TestCase):
+    """third-party-compiler.py: the compiler's commit in a finished file against the one of the file's part."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dep = pathlib.Path(tmp.name)
+        self.commit = {p["name"]: p["commit"] for p in image.lock()["rust"]["part"]}
+
+    def check(self, *args, **files):
+        for name, commits in files.items():
+            (self.dep / "s").mkdir(exist_ok=True)
+            (self.dep / "s" / name).write_bytes(b"MZ\0" + b"\0".join(b"/rustc/%s/library/core/src/x.rs" % c.encode() for c in commits))
+        r = subprocess.run([sys.executable, REPO / "pipeline/run/third-party-compiler.py", *args], capture_output=True, text=True,
+                           env={**os.environ, "PIPE_DEP": str(self.dep), "PIPE_REPORT": str(self.dep / "r.json")})
+        return r.returncode, r.stdout + r.stderr
+
+    def test_right_wrong_mixed_and_nothing_to_look_at(self):
+        w, x = self.commit["windows"], self.commit["linux"]
+        code, said = self.check("enshwick=s/e", "linux=s", e=[self.commit["enshwick"]] * 2)
+        self.assertEqual(1, code, said)  # the folder holds only a Windows file
+        self.assertEqual(0, self.check("enshwick=s/e")[0])
+        code, said = self.check("enshwick=s/e", e=[x])  # what the release 33.32 shipped
+        self.assertEqual(1, code)
+        self.assertRegex(said, r"s/e was built with Rust 1\.99\.1; the part enshwick wants Rust 1\.100\.1 \(Enshwick's own")
+        self.assertEqual("FAIL", json.loads((self.dep / "r.json").read_text())["verdict"])
+        self.assertIn("Rust 1.100.1 and Rust 1.99.1", self.check("windows=s/e", e=[w, x])[1])
+        self.assertIn("an unknown Rust (fffffffff)", self.check("windows=s/e", e=["f" * 40])[1])
+        self.assertIn("no Rust at all", self.check("windows=s/e", e=[])[1])
+        code, said = self.check("windows=s")
+        self.assertEqual(1, code)
+        self.assertIn("nothing was checked", said)
+        self.assertIn("s/gone is not there", self.check("windows=s/gone")[1])
+        self.assertIn("must be PART=PATH", self.check("mac=s")[1])
+
+
+class Built(unittest.TestCase):
+    def test_the_pinned_digest_belongs_to_the_recipe_and_the_known_steps_to_the_digest(self):
+        contents = image.pinned()["contents"]  # raises when pipeline/image was changed and not built again
+        self.assertRegex(contents, "^[0-9a-f]{64}$")
+        known = image.read_toml(IMAGE / "known" / "known.toml")
+        self.assertEqual(contents, known["contents"], "image.py known --pin was not run after image.py build --pin")
+        self.assertEqual(5, len(known["step"]))
+
+    def test_a_changed_recipe_is_said(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            here = pathlib.Path(tmp)
+            (here / "tools").mkdir()
+            for name in image.RECIPE:
+                (here / name).write_text(name)
+            with self.assertRaisesRegex(image.ImageError, "built.toml is missing"):
+                image.pinned(here)
+            (here / "built.toml").write_text(f'schema = 1\nrecipe = "{image.recipe(here)}"\ncontents = "c"\n')
+            self.assertEqual("c", image.pinned(here)["contents"])
+            for name in image.RECIPE:
+                with self.subTest(name=name):
+                    (here / name).write_text("changed")
+                    with self.assertRaisesRegex(image.ImageError, "has changed since the image was built"):
+                        image.pinned(here)
+                    (here / name).write_text(name)
+
+
+if __name__ == "__main__":
+    unittest.main()
