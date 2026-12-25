@@ -546,6 +546,8 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_world.h `KilnWorldApi.template_component` @664 `0.2.37` — The template value of component 'hash' for the entity: the data its template gives every entity spawned...
 ### KilnWorldBoundedFindApi — 680 bytes
 - kiln_world.h `KilnWorldBoundedFindApi.find_bounded` @672 `0.2.58`
+### KilnWorldTemplateReadApi — 688 bytes
+- kiln_world.h `KilnWorldTemplateReadApi.template_read` @680 `upcoming` — template_component as a guarded copy: the value's first 'capacity' bytes into 'out' (NULL with capacity 0...
 
 ## services/kiln_world_area.h — service `kiln.world.area`
 ### KilnWorldAreaApi — 56 bytes
