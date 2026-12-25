@@ -184,9 +184,11 @@ public sealed unsafe class TeleportCastTests
             Assert.Equal((TravelNative.CastWaitForGround | TravelNative.CastLandAnyway, 2500u), (_asked.Flags, _asked.WaitMs));
             Assert.Throws<ArgumentOutOfRangeException>(() =>
             {
-                Teleport.Cast(P, There, new TeleportCastOptions { WaitForGround = true, GroundWait = TimeSpan.FromSeconds(61) });
+                Teleport.Cast(P, There, new TeleportCastOptions { WaitForGround = true, GroundWait = TimeSpan.Zero });
             });
             Assert.Equal(2, _casts);
+            Teleport.Cast(P, There, new TeleportCastOptions { WaitForGround = true, GroundWait = TimeSpan.FromMinutes(2) });
+            Assert.Equal((120_000u, 3), (_asked.WaitMs, _casts));
         }, parts: TravelNative.CastPart | TravelNative.WaitPart);
         With(() =>
         {

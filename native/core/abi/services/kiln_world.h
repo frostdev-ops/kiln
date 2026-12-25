@@ -230,8 +230,8 @@ typedef struct KilnTeleportRequest {
     KilnEntity spawn_point; /* optional: an entity with PlayerSpawnPoint (flame altar, spire): the game lands the entity
                                on one of its landing pads, as when respawning there */
     uint32_t flags;         /* KILN_TELEPORT_* */
-    uint32_t wait_ms;       /* (since 1.0) with KILN_TELEPORT_WAIT_FOR_GROUND: the longest wait (0: 10000; at most
-                               60000); otherwise 0 */
+    uint32_t wait_ms;       /* (since 1.0) with KILN_TELEPORT_WAIT_FOR_GROUND: the longest wait (0: 10000); otherwise
+                               0 */
     KilnTeleportFn callback; /* may be NULL */
     void* user;
 } KilnTeleportRequest;

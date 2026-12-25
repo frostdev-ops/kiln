@@ -24,7 +24,7 @@ enum class State : uint8_t {
 // What the game's apply step does with one pending traveller.
 enum class Verdict : uint8_t { Pass, Skip, Abandon };
 
-inline constexpr uint32_t kDefaultWaitMs = 10000, kMaxWaitMs = 60000;
+inline constexpr uint32_t kDefaultWaitMs = 10000;
 inline constexpr uint8_t kReadyReadings = 2;  // steps in a row the destination has to be loaded
 inline constexpr double kOtherPlace = 32.0;   // metres: further than this from the last reading is another destination
 // kiln-game-value: not a game value: how long "it stayed" can still be read after the game dropped the teleport
@@ -68,7 +68,7 @@ public:
         h->entity = entity;
         h->serial = ++serial_;
         h->source = source;
-        h->wait_ms = bounded(wait_ms);
+        h->wait_ms = wait_ms ? wait_ms : kDefaultWaitMs;
         h->land_anyway = land_anyway;
         h->expires = now + arm_ms;
         count_.store(static_cast<uint32_t>(holds_.size()), std::memory_order_release);
@@ -197,7 +197,6 @@ public:
     }
 
 private:
-    static uint32_t bounded(uint32_t wait_ms) { return wait_ms ? std::min(wait_ms, kMaxWaitMs) : kDefaultWaitMs; }
     static bool apart(const Spot& a, const Spot& b) {
         const double dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z;
         return !(dx * dx + dy * dy + dz * dz <= kOtherPlace * kOtherPlace);

@@ -121,7 +121,7 @@ typedef struct KilnTravelCastRequest {
     KilnEntity player;
     float yaw_deg;
     KilnVec3 target;
-    uint32_t wait_ms;  /* with KILN_CAST_WAIT_FOR_GROUND: the longest wait (0: 10000; at most 60000) */
+    uint32_t wait_ms;  /* with KILN_CAST_WAIT_FOR_GROUND: the longest wait (0: 10000) */
     uint32_t reserved; /* 0 */
 } KilnTravelCastRequest; /* 48 bytes */
 

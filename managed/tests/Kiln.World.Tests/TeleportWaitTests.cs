@@ -131,9 +131,13 @@ public sealed unsafe class TeleportWaitTests
             WaitForGround = true, GroundWait = TimeSpan.FromSeconds(2.5), OnGroundTimeout = TeleportGroundTimeout.Land,
         });
         Assert.Equal((24u, 2500u), (_flags, _waitMs));
-        foreach (var wrong in new[] { TimeSpan.Zero, TimeSpan.FromSeconds(61), TimeSpan.FromSeconds(-1) })
+        foreach (var wrong in new[] { TimeSpan.Zero, TimeSpan.FromSeconds(-1) })
             Assert.Throws<ArgumentOutOfRangeException>(() => Ask(new TeleportOptions { WaitForGround = true, GroundWait = wrong }));
         Assert.Equal(2, _teleports);
+        Teleport.To(P, There, new TeleportOptions { WaitForGround = true, GroundWait = TimeSpan.FromMinutes(10) });
+        Assert.Equal(600_000u, _waitMs);  // long is not wrong
+        Teleport.To(P, There, new TeleportOptions { WaitForGround = true, GroundWait = TimeSpan.MaxValue });
+        Assert.Equal((uint.MaxValue, 4), (_waitMs, _teleports));
     }, parts: TravelNative.WaitPart);
 
     [Fact]

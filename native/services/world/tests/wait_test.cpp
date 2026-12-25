@@ -163,11 +163,11 @@ void disarm_and_forget() {
 
 void limits() {
     Holds h;
-    h.arm(7, Source::Kiln, kMaxWaitMs * 10, false, 3000, 0);
+    h.arm(7, Source::Kiln, 600000, false, 3000, 0);  // ten minutes are ten minutes
     h.at_apply(7, kThere, false, 0);
-    step(h, kMaxWaitMs - 1, true, false);
+    step(h, 599999, true, false);
     CHECK(state_of(h, 7) == State::Waiting);
-    step(h, kMaxWaitMs, true, false);
+    step(h, 600000, true, false);
     CHECK(state_of(h, 7) == State::Stay);
     Holds full;
     for (uint32_t e = 1; e <= Holds::Max; ++e) CHECK(full.at_apply(e, kThere, true, 0) == Verdict::Skip);

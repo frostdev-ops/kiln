@@ -82,7 +82,7 @@ public sealed record TeleportCastOptions
     /// <see cref="Teleport.CanWaitForGround"/> the cast is refused.</summary>
     public bool WaitForGround { get; init; }
 
-    /// <summary>With <see cref="WaitForGround"/>: the longest wait, up to 60 s. Null: 10 s.</summary>
+    /// <summary>With <see cref="WaitForGround"/>: the longest wait, as <see cref="TeleportOptions.GroundWait"/>. Null: 10 s.</summary>
     public TimeSpan? GroundWait { get; init; }
 
     /// <summary>With <see cref="WaitForGround"/>: what happens when the destination has not loaded in time.</summary>

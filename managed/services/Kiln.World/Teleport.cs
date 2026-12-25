@@ -31,7 +31,8 @@ public sealed record TeleportOptions
     /// (<see cref="GroundWait"/>) and an end (<see cref="OnGroundTimeout"/>). Since 1.0.</summary>
     public bool WaitForGround { get; init; }
 
-    /// <summary>With <see cref="WaitForGround"/>: the longest wait, up to 60 s. Null: 10 s. Since 1.0.</summary>
+    /// <summary>With <see cref="WaitForGround"/>: the longest wait, from 1 ms. Null: 10 s. Above 60 s the log gets a line. Since
+    /// 1.0.</summary>
     public TimeSpan? GroundWait { get; init; }
 
     /// <summary>With <see cref="WaitForGround"/>: what happens when the destination has not loaded in time. Since
@@ -134,13 +135,17 @@ public static unsafe partial class Teleport
 
     internal const string NoGroundWait = "waiting for the ground doesn't work on this game build or in this Kiln (world.teleport_wait)";
 
+    private static int _longWaitSaid;
+
     // The wait's limit in milliseconds: 0 for the default.
     internal static uint GroundWaitMs(TimeSpan? wait, string parameter)
     {
         if (wait is not { } w) return 0;
-        if (w < TimeSpan.FromMilliseconds(1) || w > TimeSpan.FromSeconds(60))
-            throw new ArgumentOutOfRangeException(parameter, w, "a wait for the ground is 1 ms to 60 s");
-        return (uint)w.TotalMilliseconds;
+        if (w < TimeSpan.FromMilliseconds(1)) throw new ArgumentOutOfRangeException(parameter, w, "a wait for the ground is 1 ms or longer");
+        if (w > TimeSpan.FromSeconds(60) && Interlocked.Exchange(ref _longWaitSaid, 1) == 0)
+            Backend.Current.Log(0, LogLevel.Warn, $"kiln.world: a teleport waits up to {w.TotalSeconds:0} s for its destination " +
+                "(GroundWait): a place that never loads keeps it open that long (said once)");
+        return (uint)Math.Min(w.TotalMilliseconds, uint.MaxValue);
     }
 
     /// <summary>Teleports <paramref name="entity"/> to <paramref name="target"/> (metres).</summary>

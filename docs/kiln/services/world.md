@@ -94,7 +94,7 @@ var r = await Teleport.To(player, far, new TeleportOptions { WaitForGround = tru
 if ((r.Flags & TeleportFlags.NotLoaded) != 0) Log.Info("the place did not load in time: not moved");
 ```
 
-- The wait is 10 s unless `GroundWait` says otherwise (up to 60 s). `OnGroundTimeout` says what happens then: `Stay`
+- The wait is 10 s unless `GroundWait` says otherwise (above 60 s the log gets a line). `OnGroundTimeout` says what happens then: `Stay`
   (the default: not moved, `Failed` with `TeleportFlags.NotLoaded`) or `Land` (moved as without the option). Nobody is
   ever left in the air waiting. Where a build cannot do it, `Teleport.CanWaitForGround` is false and such a teleport is
   refused. A player's own rules can ask for it on the game's travels:
