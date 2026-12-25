@@ -67,6 +67,7 @@ mv "$art"/bin/* "$PIPE_OUT/bin/"
 lists=$(find "$PIPE_OUT/bin" -name '*.txt' -exec grep -lF "$art/bin/" {} +) || true
 [[ -z $lists ]] || sed -i "s|$art/bin/|@bin@/|g" $lists
 # Whatever still names the build's folder (as UTF-8, or as UTF-16 in an assembly) would send a test to a place that is gone.
-wide=$(printf %s "$TMPDIR" | sed 's/./&\\x00/g')
-bad=$(cd "$PIPE_OUT" && find bin -type f -print0 | LC_ALL=C xargs -0 -P "$PIPE_CORES" -n 100 grep -laP "\Q$TMPDIR\E|\Q$PWD/\E|$wide") || true
+wide() { sed 's/./\\Q&\\E\\x00/g' <<<"$1"; }
+names="\Q$TMPDIR\E|\Q$PWD/\E|$(wide "$TMPDIR")|$(wide "$PWD/")"
+bad=$(cd "$PIPE_OUT" && find bin -type f -print0 | LC_ALL=C xargs -0 -P "$PIPE_CORES" -n 100 grep -laP "$names") || true
 [[ -z $bad ]] || { echo "managed-check: these outputs name the folder they were built in:"; head -20 <<<"$bad"; exit 1; } >&2
