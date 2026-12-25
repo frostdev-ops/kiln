@@ -203,6 +203,10 @@ A small message takes its size plus 0x38 bytes. A full heap gives `[session] Dro
 sit two limits a bigger heap does not move: 4,096 waiting messages per channel (`Failed to store received message on
 channel`, the packet is acknowledged) and 64 ticks of world updates. Players' logs: joins that held the main thread for 2
 to 7 s filled 1 MiB after 1.2 to 2.8 s (at about 0.75 MiB/s); all of them joined.
+With the larger heap the channel limit is the first one met, and there a reliable message is lost for good where the full
+heap would have made the sender repeat it. That needs over 4,096 waiting messages on one reliable channel. The game's line does
+not name the channel; by the sizes refused in those four joins under 5 % came again as a repeat, some 260 a second at most, so
+a reliable channel should stay below it for longer than any wait seen **[guess]**.
 
 kiln.net makes a client's session with 8 MiB (sigdb `net.receive_store`, `native/services/net/receive_store_hook.cpp`): a
 function hook on the create (`0xa6f5a0` on 27410447, one caller, the config at r8) that writes the config's +0x20 for the

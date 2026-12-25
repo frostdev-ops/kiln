@@ -821,8 +821,8 @@ Since 0.2.0-dev.33.36 (docs/re/network.md "The store for received messages"; not
   loads.
 - When the game refuses a message all the same, kiln.log warns once per world, with how long the game's main thread had
   stood still and the longest Kiln step in that time (which need not be the cause): `net: the game refused messages: its
-  store for received messages (8 MiB) was full. ...`. Past about 2 s of waiting the game's own limits (4,096 messages per channel, 64 ticks of world
-  updates) still drop world updates.
+  store for received messages (8 MiB) was full. ...`. Past about 2 s of waiting the game's own limits (4,096 messages per
+  channel, 64 ticks of world updates) still drop world updates.
 
 ## The game's session watch and the receive budget
 Since 0.2.0-dev.32.9, on a dedicated server (docs/re/network.md "The receive livelock"):
