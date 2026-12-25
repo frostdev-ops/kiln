@@ -25,6 +25,8 @@ CASES = {  # what goes wrong on the server: (the verdict, words of its message, 
     "the-mod-hears-none-on-a-slow-server": (dict(listener="nothing", rate=30), "FAIL", "2 hits of 2 blows, 0 heard by the mod", True),
     "the-bot-never-strikes": (dict(never=True), "UNSURE", "a control does not hold", False),
     "it-strikes-only-without-a-listener": (dict(listener="sits"), "UNSURE", "the game began 0 of 2 blows (the bot sits)", True),
+    "something-is-in-the-way": (dict(in_the_way=True), "UNSURE", "sword: 0 hits of 2 blows, 2 on something else, none when it struck again", False),
+    "the-first-creature-does-not-fight": (dict(lazy=True), "PASS", "7 facts hold", True),
     "the-mod-does-not-answer": (dict(listener="dead"), "UNSURE", "hit-listener.listening came 0 times", None),
     "no-mod-has-the-command": (dict(without_command=True), "BROKEN", "no mod of this lab has the command /listen", None),
 }
@@ -54,6 +56,8 @@ class WeaponHits(world.Running):
                 if controls is not None:
                     self.assertEqual(all(c["ok"] is True for c in r["controls"]), controls)
         self.assertEqual([f["ok"] for f in got["hits-are-lost"]["facts"]], [False] * 6 + [True])  # every weapon and the guard, and no fault
+        self.assertEqual(got["the-first-creature-does-not-fight"]["health"]["creatures_replaced"], ["alone"])
+        self.assertNotIn("creatures_replaced", got["healthy"]["health"])
         again = {case: [x.partition(" at ")[0] for x in r["health"].get("struck_again", [])] for case, r in got.items()}
         self.assertEqual({k: v for k, v in again.items() if k in ("healthy", "hits-are-lost", "one-hit-is-lost") and v}, {})
         self.assertEqual(again["one-hit-is-lost-on-a-slow-server"], ["sword beside: 1 of 2 hit"])

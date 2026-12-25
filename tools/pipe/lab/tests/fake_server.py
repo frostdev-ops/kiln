@@ -20,7 +20,8 @@ and stops it exactly as it does the real one. How it misbehaves stands in kiln/c
     listener      what goes wrong while the mod hit-listener listens: it "loses" the hits that it heard, it hears "nothing",
                   the bot "sits" and strikes no blow, its command is "dead", or one hit is lost "once", or
                   "both" one with and one without it, or every second one of a swing's, "half"
-    without_command  true: hit-listener has no command
+    without_command  true: hit-listener has no command            lazy          true: the first creature that a guard waits for never strikes
+    in_the_way    true: a swing's hits land on something else
     builds        {"this": {...}, "last": {...}}: what goes wrong only in that Kiln; `build` in its fake-build.json says which one it is
     idle          Kiln does nothing, for this reason              unverified    true: Kiln does not know this build of the game
     errors        [text]: error lines of a start
@@ -368,6 +369,8 @@ class Server:
         return dict(slot=0)
 
     def op_block(self, q):
+        if q["on"] and self.how.pop("lazy", False):
+            return dict(id=q["id"], on=True)
         if q["on"] and not (self.listening and self.trouble == "loses"):
             self.later.append((time.monotonic() + 0.1, lambda: self.tell("block.done", bot=q["id"], by=q["target"], damage=0, stamina=9)))
         return dict(id=q["id"], on=q["on"])
@@ -394,7 +397,9 @@ class Server:
                 self.trouble = "once" if self.trouble == "both" else ""
             if self.listening and self.trouble != "nothing":
                 self.tell("hit-listener.heard", by=b["entity"], target=q["target"], impact=n)
-            if n >= lost and not gone and q["target"] in self.things:
+            if self.how.get("in_the_way"):
+                self.tell("hit.done", by=b["entity"], target=1, damage=25.0, health=900.0)
+            elif n >= lost and not gone and q["target"] in self.things:
                 t = self.things[q["target"]]
                 t["health"] -= 25.0
                 self.tell("hit.done", by=b["entity"], target=q["target"], damage=25.0, health=t["health"])
