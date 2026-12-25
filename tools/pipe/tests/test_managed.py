@@ -32,6 +32,8 @@ if a[0] in ("restore", "build"):
         to = f"{art}/bin/{name}/release"
         os.makedirs(to)
         for x in ("dll", "xml", "pdb"): open(f"{to}/{name}.{x}", "w").write(name + x)
+        if "-p:KilnWriteSources=true" in a and os.path.exists(os.path.dirname(path) + "/PublicAPI.Shipped.txt"):
+            open(f"{to}/{name}.sources", "w").write("nowarn \nmanaged/x.cs\n")
         open(f"{to}/Other.dll", "w").write("a copy")
         open(f"{to}/.msCoverageSourceRootsMapping_{name}", "w").write(art)
         if "Tests" in name: open(f"{to}/mods.txt", "w").write(f"{art}/bin/Mod/release/Mod.dll\n")
@@ -89,7 +91,8 @@ class Managed(MadeUp):
         os.chmod(f"{self.home}/tools/dotnet", 0o755)
         for p in ("managed/services/Lib/Lib.csproj", "managed/services/Lib/PublicAPI.Shipped.txt", "managed/Kiln.Host/Kiln.Host.csproj",
                   "managed/tests/X.Tests/X.Tests.csproj", "managed/tests/X.Tests/A.cs", "managed/Kiln.Analyzers/tests/Y.Tests/Y.Tests.csproj",
-                  "managed/services/Kiln.DevTools/tests/Kiln.DevTools.Tests.csproj"):
+                  "managed/services/Kiln.DevTools/tests/Kiln.DevTools.Tests.csproj", "managed/Kiln.Analyzers/tools/ApiScan/ApiScan.csproj",
+                  "tools/release/apicompat-report/ApiCompatReport.csproj"):
             self.write(p, "x\n")
         self.commit()
 
@@ -104,8 +107,8 @@ class TheBuild(Managed):
             run = "pipeline/run/managed-check.sh"
             why = "all"
             kind = "build"
-            src = ["managed/**", "pipeline/run/dotnet-env.sh"]
-            out = ["bin/**"]
+            src = ["managed/**", "tools/release/**", "pipeline/run/dotnet-env.sh"]
+            out = ["bin/**", "api/*"]
             cache = ["nuget"]
             ''') for n in names) + f'[target.all]\nwhy = "all"\nsteps = {json.dumps(names)}\n')
 
@@ -120,7 +123,10 @@ class TheBuild(Managed):
         self.steps_of("managed-check")
         self.pipe("run", "all", want=0)
         got = self.outputs("managed-check")
-        self.assertEqual({"Lib", "Kiln.Host", "X.Tests", "Y.Tests", "Kiln.DevTools.Tests"}, {p.split("/")[1] for p in got})
+        self.assertEqual({"Lib", "Kiln.Host", "X.Tests", "Y.Tests", "Kiln.DevTools.Tests", "ApiScan", "ApiCompatReport"},
+                         {p.split("/")[1] for p in got if p.startswith("bin/")})
+        self.assertEqual({"api/Lib.dll": "Libdll", "api/Lib.xml": "Libxml", "api/Lib.sources": "nowarn \nmanaged/x.cs\n", "api/Kiln.Host.dll": "Kiln.Hostdll"},
+                         {p: t for p, t in got.items() if p.startswith("api/")}, "what the checks of the API read")
         self.assertEqual(["Lib.dll", "Lib.pdb", "Lib.xml"], sorted(p.split("/")[3] for p in got if "/Lib/" in p), "a library leaves its own files")
         self.assertIn("bin/Kiln.Host/release/Other.dll", got)
         self.assertEqual("@bin@/Mod/release/Mod.dll\n", got["bin/X.Tests/release/mods.txt"])

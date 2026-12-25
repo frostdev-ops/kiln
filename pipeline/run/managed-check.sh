@@ -3,7 +3,9 @@
 #
 # Every project with a PublicAPI.Shipped.txt (so the PublicApiAnalyzers see it), Kiln.Host and every unit test project, as one
 # solution, so that each project is built once. Leaves bin/<project>/release/…: the whole folder of Kiln.Host, the tests and the
-# mods they need, and DLL, XML and PDB of a library (each test has its own copy of the libraries it uses).
+# mods they need, and DLL, XML and PDB of a library (each test has its own copy of the libraries it uses). Leaves api/ for the
+# checks of the API: DLL, XML and list of source files (<project>.sources) of every library, and Kiln.Host.dll, which docfx
+# needs beside them. A change that touches only tests leaves api/ as it was, and those checks have nothing to do.
 #
 # The build must not know where it ran, since the tests run elsewhere: the paths in the assemblies lead from a test's own folder
 # (bin/<project>/release) to ../../../src, and lists of assemblies say @bin@ for the folder bin. dotnet-test.sh lays both out.
@@ -23,7 +25,8 @@ if (($#)); then
   projects=("$@")
 else
   projects=("${libraries[@]}" managed/Kiln.Host/Kiln.Host.csproj
-    managed/tests/*/*.csproj managed/Kiln.Analyzers/tests/*/*.csproj managed/services/Kiln.DevTools/tests/*.csproj)
+    managed/tests/*/*.csproj managed/Kiln.Analyzers/tests/*/*.csproj managed/services/Kiln.DevTools/tests/*.csproj
+    managed/Kiln.Analyzers/tools/ApiScan/ApiScan.csproj tools/release/apicompat-report/ApiCompatReport.csproj)
 fi
 {
   echo '<Solution>'
@@ -36,7 +39,7 @@ export SOURCE_DATE_EPOCH=946684800 KILN_GIT=0000000
 export PathMap="$PWD/=../../../src/,$art/=../../../art/" KilnTestRepository=../../../src/
 export KILN_OUT=$art          # where mods built in the repository put Kiln's build tasks
 options=("$TMPDIR/check.slnx" --artifacts-path "$art" -v q -nologo -nodeReuse:false "-m:$PIPE_CORES"
-  -p:Configuration=Release -p:ShouldUnsetParentConfigurationAndPlatform=false -p:EnableSourceControlManagerQueries=false)
+  -p:Configuration=Release -p:ShouldUnsetParentConfigurationAndPlatform=false -p:EnableSourceControlManagerQueries=false -p:KilnWriteSources=true)
 
 # One restore at a time in a packages folder. NuGet's own locks lie in TMPDIR, which every step has for itself: two restores that
 # unpack the same package at once end with "Could not find file …/packages/…". -o: what dotnet leaves running must not hold the lock.
@@ -51,17 +54,20 @@ SECONDS=0
 dotnet build "${options[@]}" --no-restore
 echo "build: ${SECONDS}s, ${#projects[@]} projects named, $(find "$art/bin" -mindepth 1 -maxdepth 1 | wc -l) built"
 
-mkdir "$PIPE_OUT/bin"
+mkdir "$PIPE_OUT/bin" "$PIPE_OUT/api"
 for f in "${libraries[@]}"; do
   n=$(basename "$f" .csproj)
   from=$art/bin/$n/release to=$PIPE_OUT/bin/$n/release
   [[ -d $from ]] || continue
   mkdir -p "$to"
+  mv "$from/$n.sources" "$PIPE_OUT/api/"
+  for x in dll xml; do [[ ! -f $from/$n.$x ]] || cp "$from/$n.$x" "$PIPE_OUT/api/"; done
   for x in dll xml pdb; do [[ ! -f $from/$n.$x ]] || mv "$from/$n.$x" "$to/"; done
   rm -rf "$art/bin/$n"
 done
 # lists of coverage tools: they name the folder of the build, and no test reads them
 find "$art/bin" -name '.msCoverageSourceRootsMapping_*' -delete
+[[ ! -f $art/bin/Kiln.Host/release/Kiln.Host.dll ]] || cp "$art/bin/Kiln.Host/release/Kiln.Host.dll" "$PIPE_OUT/api/"
 mv "$art"/bin/* "$PIPE_OUT/bin/"
 
 lists=$(find "$PIPE_OUT/bin" -name '*.txt' -exec grep -lF "$art/bin/" {} +) || true
@@ -69,5 +75,5 @@ lists=$(find "$PIPE_OUT/bin" -name '*.txt' -exec grep -lF "$art/bin/" {} +) || t
 # Whatever still names the build's folder (as UTF-8, or as UTF-16 in an assembly) would send a test to a place that is gone.
 wide() { sed 's/./\\Q&\\E\\x00/g' <<<"$1"; }
 names="\Q$TMPDIR\E|\Q$PWD/\E|$(wide "$TMPDIR")|$(wide "$PWD/")"
-bad=$(cd "$PIPE_OUT" && find bin -type f -print0 | LC_ALL=C xargs -0 -P "$PIPE_CORES" -n 100 grep -laP "$names") || true
+bad=$(cd "$PIPE_OUT" && find bin api -type f -print0 | LC_ALL=C xargs -0 -P "$PIPE_CORES" -n 100 grep -laP "$names") || true
 [[ -z $bad ]] || { echo "managed-check: these outputs name the folder they were built in:"; head -20 <<<"$bad"; exit 1; } >&2

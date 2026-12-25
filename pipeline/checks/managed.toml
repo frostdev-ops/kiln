@@ -14,9 +14,10 @@ src     = ["pipeline/run/dotnet-env.sh", "VERSION", "agent/skills/kiln-modding/r
            "native/cmake/clang-cl-xwin.cmake", "native/services/content/tests/fixtures/drops_sync.json",
            "crates/kiln-manage/src/catalog/testdata/client.json", "crates/sfi/kiln-abi/abi-manifest.json",
            "launcher/src-tauri/icons/128x128.png", "launcher/src/assets/mod-icons/default-*.png",
-           "launcher/src/data/vendor-components.json", "launcher/src/editor/data/skills.json"]
+           "launcher/src/data/vendor-components.json", "launcher/src/editor/data/skills.json",
+           "tools/release/apicompat-report/**"]
 kind    = "build"
-out     = ["bin/**"]
+out     = ["bin/**", "api/*"]
 needs   = ["dotnet", "python3"]
 cache   = ["nuget"]
 cores   = 16
