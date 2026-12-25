@@ -1714,6 +1714,7 @@ uninstalled byte-identically; the resolver parity fixtures (schema/fixtures/reso
 JSONC edits (comments kept, range refused); zstd round trip; play-once render/decide/expiry; Z: path translation
 (not on Windows); on Windows profile activation with native paths in folders with spaces and non-ASCII names
 (profile.json, chain.ini [profile], UTF-8) and the process lookup by image path (+ the registry's Steam roots, listed).
+`versions`: the launcher's own version (what the self-update compares) and Kiln's; a release build fails when they differ.
 Exit 0 when every check passes; the JSON report lists each check with its detail. Release builds are GUI programs on
 Windows: `--selftest` attaches to the console it was started from, so `kiln-launcher.exe --selftest --out r.json` prints
 there too (cmd does not wait for GUI programs; `start /wait` does).
