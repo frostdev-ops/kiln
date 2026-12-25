@@ -1386,6 +1386,10 @@ public sealed class RidersLabTestMod : Mod
         await Steps(25);
         Say("INFO", $"size {F(Size(_bot))}");
         if (Plant("keep")) await World.SetTransformScale(_bot, Scale3.Uniform(1));
+        // Only now, after the reading (ending a ride restores the size too): the unload gave the last mount its AI
+        // back, and one of them killed the bot (12-24).
+        Combat.Heal(_bot, 100000);
+        await Clearing(Pos(_bot));
     }
 
     private async Task<(RideSnapshot Ride, EntityId Mount)> Board(float size, bool groundBlows)
@@ -1393,6 +1397,7 @@ public sealed class RidersLabTestMod : Mod
         var mount = await Put(MountName, await On(Pos(_bot), 3, 0, 0.3));
         await Steps(50);
         Creatures.Of(mount).AiEnabled = false;
+        Combat.Heal(_bot, 100000);  // a "tamed" mount bites while its AI is still on
         await World.SetTransformScale(mount, Scale3.Uniform(size));
         await Steps(50);
         return (await BoardOn(mount, groundBlows), mount);
@@ -1499,6 +1504,7 @@ public sealed class RidersLabTestMod : Mod
             var mount = await Put(MountName, await On(me, 3, 0, 0.3));
             await Steps(50);
             Creatures.Of(mount).AiEnabled = false;
+            Combat.Heal(_bot, 100000);
             await World.SetTransformScale(mount, Scale3.Uniform(1));
             await Steps(50);
             var before = await Mount(mount);
