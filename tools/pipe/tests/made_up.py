@@ -19,12 +19,11 @@ GIT = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid", "GIT_COM
 
 
 def release_steps():
-    """Kiln's pipeline/steps.toml without the part that builds the runtime: a made-up repository does not have its sources, and what is
-    tested in one starts from a finished release."""
+    """Kiln's pipeline/steps.toml without the parts that build the runtime and the Rust programs: a made-up repository does not have
+    their sources, and what is tested in one starts from a finished release."""
     with open(f"{os.path.dirname(os.path.dirname(PIPE))}/pipeline/steps.toml", encoding="utf-8") as f:
-        text = f.read()
-    before, runtime = text.split("# ---- the runtime:", 1)
-    return before + "# ---- the checks" + runtime.split("# ---- the checks", 1)[1]
+        parts = re.split(r"(?m)^(?=# ---- )", f.read())
+    return "".join(p for p in parts if not p.startswith(("# ---- the runtime:", "# ---- the Rust programs:")))
 
 
 class MadeUp(unittest.TestCase):

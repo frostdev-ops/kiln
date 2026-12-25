@@ -1,0 +1,18 @@
+# The steps of the Rust programs (pipeline/steps.toml, [target.programs]).
+schema = 1
+
+[check.rust-step-tests]
+discover = "pipeline/run/tests/rust_*.py"
+run      = "pipeline/run/runtime-tests.sh {name}"
+src      = ["pipeline/run/tests/rust_*.py", "pipeline/run/*.sh", "pipeline/run/rust-stubs.py", "pipeline/run/bun-packages.py", "pipeline/run/fetch.py",
+            "pipeline/run/unpack.py", "pipeline/steps.toml", "crates/kiln-manage/build.rs", "tools/pipe/**"]
+needs    = ["git"]
+cores    = 1
+ram_gb   = 1
+tier     = "merge"
+class    = "pure"
+limit_s  = 120
+est_s    = 5
+owner    = "pipeline"
+protects = "that no release gets a Rust program with an old version, source, crate, feature, compiler or embedded file"
+why      = "the steps of the Rust programs: {name}"
