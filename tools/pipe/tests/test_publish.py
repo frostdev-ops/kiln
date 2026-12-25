@@ -24,6 +24,11 @@ class AWholeRelease(unittest.TestCase):
         self.assertEqual(0, plan.code, plan.out)
         self.assertIn("in order", plan.out)
         self.assertIn("sign-off OPEN  the labs", plan.out)
+        # what will happen, in words, what is public from where on, and what nobody can take back
+        order = [plan.out.index(x) for x in ("the draft is the release, and its tag names the commit", "the channel manifests name this release on both hosts", "from here on it is public",
+                                             "the tags name this release's image".replace("the tags", "the server image's tags"), "what nobody can take back")]
+        self.assertEqual(sorted(order), order, plan.out)
+        self.assertIn("who may say go: a patch: the standing permission", plan.out)
         self.assertRegex(w.pipe("status", V).out, "^NOT PREPARED")
 
         # everything before "go": nobody sees any of it
@@ -86,7 +91,7 @@ class AWholeRelease(unittest.TestCase):
         self.assertEqual({V}, set(w.manifests().values()))
         for ch in ("dev", "beta"):
             self.assertEqual(read(f"{w.release}/updates/frostdev.io/{ch}/latest.json"), read(f"{w.web}/updates/{ch}/latest.json"))
-        self.assertEqual(OLD, json.loads(read(f"{w.web}/updates/stable/latest.json"))["version"], "a channel moved that the release does not name")
+        self.assertFalse(os.path.exists(f"{w.web}/updates/stable"), "a channel moved that the release does not name")
         # the download folder: all of the release but nexus/ and updates/, and the receipt
         d = f"{w.web}/downloads/{V}"
         run("sha256sum", "--quiet", "-c", "SHA256SUMS", cwd=d)

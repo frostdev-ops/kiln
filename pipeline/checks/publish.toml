@@ -19,6 +19,19 @@ ram_gb  = 1
 limit_s = 60
 est_s   = 1
 
+[step.check-updates]
+run     = "pipeline/run/check-updates.sh"
+why     = "the launchers are signed for this build, and every update manifest offers them as they are"
+kind    = "check"
+src     = ["tools/pipe/release.py", "tools/pipe/formats.py", "pipeline/run/release-version.sh", "tools/release/lib/release.py",
+           "launcher/src-tauri/tauri.conf.json", "docs/kiln/release-notes/*", "release:SHA256SUMS", "release:linux/*", "release:windows/*",
+           "release:updates/**"]
+tier    = "release"
+class   = "release"
+ram_gb  = 2
+limit_s = 300
+est_s   = 4
+
 # It needs the commit alone: `pipe plan release:VERSION` says the same before anything is built, and a build can have it as its first step.
 [step.check-version-places]
 run     = "pipeline/run/check-release-data.sh places"
@@ -74,6 +87,23 @@ ram_gb  = 1
 limit_s = 180
 est_s   = 6
 
+# `pipe run publish-ask --input release=DIR`, on the machine that publishes: every login, address and command of the private file is tried
+# and nothing is changed anywhere. In no target: a person starts it before the first release this way, and when a service behaves oddly.
+[step.publish-ask]
+run     = "pipeline/run/publish-ask.sh"
+why     = "every real service answers, and says what the steps expect of it"
+kind    = "check"
+src     = ["pipeline/run/publish-lib.sh", "tools/pipe/release.py", "tools/pipe/formats.py", "pipeline/run/release-version.sh",
+           "release:SHA256SUMS", "docs/kiln/release-notes/*", "tools/release/lib/publish_github.py", "tools/release/lib/publish_registry.py",
+           "tools/release/lib/publish_nexus.py", "tools/release/lib/release.py", "tools/release/nexus.py", "docker/server/scripts/oci_push.py",
+           "tools/status/**"]
+private = ["KILN_RELEASE_PRIVATE"]
+tier    = "release"
+class   = "release"
+ram_gb  = 1
+limit_s = 600
+est_s   = 20
+
 # ---- before "go": everything that can be ready is ready, and nobody sees it
 
 [step.publish-closing]
@@ -124,10 +154,10 @@ est_s   = 2
 
 [step.check-commit-words]
 run     = "pipeline/run/check-commit-words.sh"
-why     = "no attribution line, banned word or unpublished mod in the commits, the notes and the headline"
+why     = "no attribution line, banned word or unpublished mod in the commits, the notes and the receipt"
 kind    = "check"
 src     = ["pipeline/run/publish-lib.sh", "tools/pipe/release.py", "tools/pipe/formats.py", "receipt:receipt.json", "receipt:notes.md",
-           "tools/release/lib/publish_git.py"]
+           "release:RELEASE-NOTES.md", "tools/release/lib/publish_git.py"]
 deps    = ["publish-closing", "publish-site-commit"]
 private = ["KILN_RELEASE_PRIVATE"]
 tier    = "release"
@@ -342,7 +372,8 @@ run     = "pipeline/run/publish-site.sh"
 verify  = "pipeline/run/publish-site.sh --verify"
 why     = "the staged site is live, and the private site's main has it"
 kind    = "effect"
-src     = ["pipeline/run/publish-lib.sh", "tools/pipe/release.py", "tools/pipe/formats.py", "receipt:receipt.json"]
+src     = ["pipeline/run/publish-lib.sh", "tools/pipe/release.py", "tools/pipe/formats.py", "receipt:receipt.json",
+           "tools/release/lib/publish_git.py"]
 deps    = ["publish-manifests", "publish-site-commit"]
 private = ["KILN_RELEASE_PRIVATE"]
 needs   = ["pc"]
@@ -356,7 +387,8 @@ run     = "pipeline/run/publish-main.sh"
 verify  = "pipeline/run/publish-main.sh --verify"
 why     = "Kiln's main has the release and its closing commit"
 kind    = "effect"
-src     = ["pipeline/run/publish-lib.sh", "tools/pipe/release.py", "tools/pipe/formats.py", "receipt:receipt.json"]
+src     = ["pipeline/run/publish-lib.sh", "tools/pipe/release.py", "tools/pipe/formats.py", "receipt:receipt.json",
+           "tools/release/lib/publish_git.py"]
 deps    = ["publish-manifests", "publish-closing"]
 private = ["KILN_RELEASE_PRIVATE"]
 needs   = ["pc"]
@@ -371,7 +403,8 @@ run     = "pipeline/run/publish-site-source.sh"
 verify  = "pipeline/run/publish-site-source.sh --verify"
 why     = "the public site's main has this release's files"
 kind    = "effect"
-src     = ["pipeline/run/publish-lib.sh", "tools/pipe/release.py", "tools/pipe/formats.py", "receipt:receipt.json"]
+src     = ["pipeline/run/publish-lib.sh", "tools/pipe/release.py", "tools/pipe/formats.py", "receipt:receipt.json",
+           "tools/release/lib/publish_git.py"]
 deps    = ["publish-manifests", "publish-site-commit"]
 private = ["KILN_RELEASE_PRIVATE"]
 needs   = ["pc"]

@@ -3,8 +3,9 @@
 # and kept, since packing the samples again would give other bytes.
 . pipeline/run/publish-lib.sh
 need kiln.repo kiln.github
-files=$STATE/github
-draft() { gh_ draft "$P_kiln_github" "v$V" "$BUILD" "Kiln $V" "$PIPE_IN/receipt/notes.md" "$files" "$@"; }
+files=$STATE/github title="Kiln $V"
+[[ $V != *-beta.* ]] || title="Kiln ${V%-beta.*} beta ${V##*-beta.} (test build)"
+draft() { gh_ draft "$P_kiln_github" "v$V" "$BUILD" "$title" "$PIPE_IN/receipt/notes.md" "$files" "$@"; }
 look() {
   [[ -d $files ]] || not_yet "the files are not laid out yet"
   draft --look

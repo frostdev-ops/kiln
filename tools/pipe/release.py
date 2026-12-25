@@ -8,13 +8,18 @@ The steps' scripts start it as a program:
   release.py get FILE A.B               one value out of a JSON file
   release.py check data VERSION         the release's data file and its notes
   release.py check places               the places that name the version and the API number of the newest data file
+  release.py check updates VERSION      the manifests of the release's folder offer its launchers, whole and signed
   release.py report VERDICT TEXT        the step's answer in one line ($PIPE_REPORT)
   release.py ground FOLDER MAIN SITE LIVE PUBLIC     what the release stands on, as JSON
   release.py moved FILE [KEY…]          exit 1 when that is not what the receipt says any more; KEYs are this release's own work already
+  release.py ahead FILE                 prints the build that the manifest in FILE names, when it is newer than this release
+  release.py files FILE                 address and size of every file that the manifest in FILE offers
   release.py stopped                    exit 1 and the reason, when the release is on hold or was taken back
-  release.py note public                a line in the ledger
+  release.py public                     the same question, and when nothing stops it the ledger's line "public", as one
 """
+import contextlib
 import datetime
+import fcntl
 import glob
 import hashlib
 import json
@@ -37,12 +42,31 @@ NOTES = "docs/kiln/release-notes"
 CHANNELS = ("stable", "dev", "beta")
 NEXUS_FILES = ("launcher-windows", "launcher-linux", "launcher-deb", "runtime", "server", "sdk")
 HEADLINE_MAX = 160              # feed.py cuts a longer one
-VERSION = re.compile(r"\d+\.\d+\.\d+(-dev\.\d+(\.\d+)?)?")
+VERSION = re.compile(r"(\d+)\.(\d+)\.(\d+)(?:-dev\.(\d+)(?:\.(\d+))?)?(?:-beta\.([1-9]\d{0,8}))?")   # 1.0.0-beta.2 is the test build 2 of 1.0.0
 PATCH = re.compile(r"\d+\.\d+\.(0-dev\.\d+\.[1-9]\d*|[1-9]\d*)")   # what a standing permission may cover
 
 
 def is_version(text):
     return bool(VERSION.fullmatch(text or ""))
+
+
+def build_id(version):
+    """What the manifests and the signatures of a release call it: a test build is 1.0.0+beta.2 there, and 1.0.0-beta.2 in names and tags."""
+    return re.sub(r"-(beta\.\d+)$", r"+\1", version)
+
+
+def named(build):
+    """The other way round."""
+    return build.replace("+", "-")
+
+
+def order(version):
+    """For sorting, as the launcher's updater does: 1.0.0-dev.2 < 1.0.0-dev.10 < 1.0.0-beta.1 < 1.0.0."""
+    m = VERSION.fullmatch(named(version))
+    if not m:
+        raise PipeError(f"{version!r} is not a version that can be compared")
+    dev, beta = m[4] is not None, m[6] is not None
+    return [int(x) for x in m.group(1, 2, 3)], not dev, [int(x) for x in m.group(4, 5) if x], not beta, int(m[6] or 0)
 
 
 def data_path(version):
@@ -56,10 +80,6 @@ def notes_path(version):
 def newest(paths):
     """The release a commit is made for: the highest version that has a data file in it, or None."""
     versions = [p.removeprefix(f"{NOTES}/").removesuffix(".toml") for p in paths if p.startswith(f"{NOTES}/") and p.endswith(".toml")]
-
-    def order(v):  # 1.0.0-dev.2 < 1.0.0-dev.10 < 1.0.0
-        base, _, pre = v.partition("-")
-        return [int(x) for x in base.split(".")], not pre, [int(x) for x in re.findall(r"\d+", pre)]
     return max(filter(is_version, versions), default=None, key=order)
 
 
@@ -105,10 +125,17 @@ def parse_data(text, version):
         bad.append(f"version is {d.get('version')!r}, but the file is {version}'s")
     if len(str(d.get("headline", ""))) > HEADLINE_MAX:
         bad.append(f"headline has {len(d['headline'])} characters, the launcher shows {HEADLINE_MAX}")
+    if isinstance(d.get("channels"), list):
+        if "-beta." in version and d["channels"] != ["beta"]:
+            bad.append(f"channels must be [\"beta\"]: {version} is a test build")
+        elif "-beta." not in version and ("stable" in d["channels"]) != ("-" not in version):
+            bad.append(f"channels: only a version without -dev or -beta goes to stable, and it always does; {version} is {'not ' if '-' in version else ''}one")
     n = d.get("nexus")
     if isinstance(n, dict):
-        if set(n) != {"banner", "files"} or not LINE[0](n.get("banner")) or not TEXTS[0](n.get("files")):
-            bad.append("nexus needs exactly banner (one line of text) and files (a list of texts)")
+        if set(n) != {"banner", "files"} or not TEXTS[0](n.get("files")) or not (LINE[0](n.get("banner")) or (n["files"] == [] and n["banner"] == "")):
+            bad.append("nexus needs exactly banner (one line of text) and files (a list of texts); without files the banner may be \"\", and nothing on the page changes")
+        elif n["files"] and "-beta." in version:
+            bad.append("nexus.files must be []: a test build never goes to Nexus")
         else:
             bad += [f"nexus.files names {x!r}; known: {', '.join(NEXUS_FILES)}" for x in n["files"] if x not in NEXUS_FILES]
     for a in d.get("accept", []) if isinstance(d.get("accept"), list) else []:
@@ -172,6 +199,9 @@ def place_faults(read, version, api):
         (f"{refs}/setup.md", rf"\(`{q(api)}`\)", "the API number", api),
         *((path, pattern.replace("@", q(api)), "the API number", api) for path, pattern in API_PLACES),
     ]
+    beta = "-beta." in version  # a test build is announced nowhere: only the API number in the code must be its own
+    if beta:
+        wanted = wanted[-len(API_PLACES):]
     out = []
     for path, pattern, what, say in wanted:
         text = read(path)
@@ -179,6 +209,8 @@ def place_faults(read, version, api):
             out.append((path, "it does not exist"))
         elif not re.search(pattern, text, re.M):
             out.append((path, f"{what} does not say {say}"))
+    if beta:
+        return out
     text = read("tools/release/roadmap/roadmap.json")
     try:
         road = json.loads(text or "")
@@ -187,6 +219,39 @@ def place_faults(read, version, api):
         rows = None
     if rows is None or version not in rows:
         out.append(("tools/release/roadmap/roadmap.json", f"{version} is neither the next entry nor a released one"))
+    return out
+
+
+def update_faults(folder, version, channels):
+    """[(file, text)]: what a launcher would stumble over. Every manifest names this build, and each file it offers is in the folder with that
+    size, hash and signature."""
+    out = []
+    for path in [f"updates/frostdev.io/{ch}/latest.json" for ch in channels] + ["updates/github/latest.json"]:
+        try:
+            m = json.loads(_read_here(f"{folder}/{path}") or "null")
+            if m is None:
+                out.append((path, "it does not exist, and the release goes to this channel"))
+                continue
+            if m["version"] != build_id(version):
+                out.append((path, f"it names {m['version']}, not {build_id(version)}"))
+            if not m["platforms"]:
+                out.append((path, "it offers no file"))
+            for kind, p in m["platforms"].items():
+                _, web, inside = p["url"].partition(f"/downloads/{version}/")
+                _, hub, name = p["url"].partition(f"/releases/download/v{version}/")
+                file = inside if web else f"{'windows' if name.endswith('.exe') else 'linux'}/{name}"
+                sig = _read_here(f"{folder}/{file}.sig") if web or hub else None
+                if not (web or hub) or path.startswith("updates/github/") != bool(hub):
+                    out.append((path, f"{kind}: {p['url']} is not where this version's files will be"))
+                elif sig is None or not os.path.isfile(f"{folder}/{file}"):
+                    out.append((path, f"{kind}: {file} or its signature is not in the folder"))
+                else:
+                    with open(f"{folder}/{file}", "rb") as f:
+                        sha = hashlib.file_digest(f, "sha256").hexdigest()
+                    if (p["size"], p["sha256"], p["signature"].strip()) != (os.path.getsize(f"{folder}/{file}"), sha, sig.strip()):
+                        out.append((path, f"{kind}: size, SHA-256 or signature are not those of {file}"))
+        except (ValueError, KeyError, TypeError, AttributeError) as e:
+            out.append((path, f"it is no manifest: {e!r}"))
     return out
 
 
@@ -322,13 +387,35 @@ class State:
     def folder(self, receipt):
         return f"{self.path}/{receipt[:12]}"
 
-    def note(self, ev, **fields):
+    @contextlib.contextmanager
+    def _alone(self):
         os.makedirs(self.path, exist_ok=True)
+        fd = os.open(f"{self.path}/ledger.lock", os.O_RDWR | os.O_CREAT, 0o644)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            yield
+        finally:
+            os.close(fd)
+
+    def _write(self, ev, **fields):
         j = formats.Journal(self.ledger, LEDGER)
         try:
             j.write(ev, **fields)
         finally:
             j.close()
+
+    def note(self, ev, **fields):
+        with self._alone():
+            self._write(ev, **fields)
+
+    def go_public(self, receipt):
+        """The last question whether something stops the release, and the line that says it is public, as one: a hold is said before it, and
+        wins, or after it, and is told that it came too late. Returns what stops it, or ""."""
+        with self._alone():
+            no = self.stopped()
+            if not no:
+                self._write("public", receipt=receipt)
+        return no
 
     def now(self):
         """Everything the ledger says, as it stands."""
@@ -426,9 +513,23 @@ def load_receipt(path):
 RECEIPT = "receipt/receipt.json"    # in $PIPE_IN
 
 
-def image_tags(channels):
-    """What names the server image besides its version: one tag per channel, and latest, unless the release is for the beta channel alone."""
-    return [*channels, *([] if set(channels) == {"beta"} else ["latest"])]
+def image_tags(channels, stable_is_out):
+    """What names the server image besides its version: one tag per channel, and latest. Who runs latest gets the stable release once there
+    is one, and until then the dev release; never a beta."""
+    return [*channels, *(["latest"] if "stable" in channels or ("dev" in channels and not stable_is_out) else [])]
+
+
+def left_alone(data):
+    """{step: why it does nothing for this release}. Said here once, for the steps themselves (publish-lib.sh) and for the plan a person reads."""
+    out = {}
+    if data["channels"] == ["beta"]:
+        out = dict.fromkeys(("check-site-public", "publish-site-stage", "publish-api", "publish-mcp", "publish-site", "publish-main", "publish-site-source",
+                             "publish-tidy"), "a release for the beta channel alone leaves it as it is")
+    files = data["nexus"]["files"]
+    out.update({f"publish-nexus-{k}": f"nexus.files does not name {k}: its last version stays" for k in NEXUS_FILES if k not in files})
+    if not files:
+        out.update(dict.fromkeys(("publish-nexus-ready", "publish-nexus-page"), "nexus.files is empty: nothing on the page changes"))
+    return out
 
 
 def shell(version=None):
@@ -441,8 +542,10 @@ def shell(version=None):
         version, data, state, g = r["version"], r["release"], State(p["state"], r["version"]), r["ground"]
         n = state.now()
         out = {"RECEIPT": rid, "ID": rid[:12], "BUILD": r["commit"], "TOP": r["top"], "DAY": r["day"], "MADE": r["made"], "MAIN0": g["main"], "SITE0": g["site"],
-               "LIVE0": g["live"], "PUB0": g["public"], "STATE": state.folder(rid), "SHARED": state.path, "GONE": "yes" if n["go"] else "", "EVER": "yes" if n["ever_public"] else ""}
-    out.update(V=version, API=data["api"], CHANNELS=data["channels"], IMAGE_TAGS=image_tags(data["channels"]),
+               "LIVE0": g["live"], "PUB0": g["public"], "STATE": state.folder(rid), "SHARED": state.path, "GONE": "yes" if n["go"] else "", "EVER": "yes" if n["ever_public"] else "",
+               "IMAGE_TAGS": image_tags(data["channels"], g["channels"]["web-stable"] or g["channels"]["github-stable"])}
+    left = left_alone(data).get(os.environ.get("PIPE_STEP", ""), "")
+    out.update(V=version, SIGNED_AS=build_id(version), API=data["api"], CHANNELS=data["channels"], BETA="yes" if data["channels"] == ["beta"] else "", LEFT_ALONE=left,
                HEADLINE=data["headline"], SUMMARY=data["summary"], NEXUS_FILES=data["nexus"]["files"], BANNER=data["nexus"]["banner"])
     for k in p.values:
         v = p[k]
@@ -463,13 +566,13 @@ def ground(folder, main, site, live, public):
     return out
 
 
-def moved(was, now, version, day, ever_public):
+def moved(was, now, version, day, ever_public, channels):
     """Which of the grounds are not what the receipt says. A commit that is this release's own does not count (the caller blanks it),
-    nor does the day once the pages were out with it."""
+    nor does the day once the pages were out with it, nor a channel that the release does not name."""
     names = {"main": "Kiln's main", "site": "the private site's main", "live": "what is live on the site", "public": "the public site's main"}
     out = [f"{name} moved from {was[k][:12] or 'nothing'} to {now[k][:12] or 'nothing'}" for k, name in names.items() if now[k] and now[k] != was[k]]
     out += [f"the channel manifest {k} named {was['channels'][k] or 'nothing'} and names {v or 'nothing'} now"
-            for k, v in now["channels"].items() if v not in (was["channels"][k], version)]
+            for k, v in now["channels"].items() if v not in (was["channels"][k], build_id(version)) and k.partition("-")[2] in channels]
     if not ever_public and new_york_day() != day:
         out.append(f"the pages were made for {day}, and in New York it is {new_york_day()} now")
     return out
@@ -509,6 +612,8 @@ def main(argv):
                 raise PipeError(f"no release has a data file in {NOTES}: tools/release/release.example.toml shows one", "FAIL")
             print(f"the newest data file is {version}'s")
             faults = place_faults(_read_here, version, parse_data(_read_here(data_path(version)), version)["api"])
+        elif a[0] == "updates":
+            faults = update_faults(f"{os.environ['PIPE_IN']}/release", a[1], parse_data(_read_here(data_path(a[1])) or "", a[1])["channels"])
         else:
             faults = data_faults(_read_here, a[1])
         for path, text in faults:
@@ -526,20 +631,36 @@ def main(argv):
         with open(a[0], encoding="utf-8") as f:
             now = json.load(f)
         now.update({k: "" for k in a[1:]})  # these are this release's own already
-        out = moved(r["ground"], now, r["version"], r["day"], State(private()["state"], r["version"]).now()["ever_public"])
-        if out:
+        ever = State(private()["state"], r["version"]).now()["ever_public"]
+        out = moved(r["ground"], now, r["version"], r["day"], ever, r["release"]["channels"])
+        if out and ever:  # nobody could prepare it again: the steps that are left look at what they change, and leave what is newer
+            print(f"since the release was prepared, {'; '.join(out)}. It was public already, so it goes on: each step that is left leaves what is newer")
+        elif out:
             text = f"since the release was prepared, {'; '.join(out)}: pipe run release:{r['version']} makes the closing commits and pages anew, with a new receipt"
             report("FAIL", text)
             print(text)
             return 1
-        print("nothing moved since the release was prepared")
-    elif what in ("stopped", "note"):
+        else:
+            print("nothing moved since the release was prepared")
+    elif what == "ahead":
+        text = _read_here(a[0])
+        if not text:  # no manifest there, or no answer
+            return 0
+        try:
+            there = json.loads(text)["version"]
+        except (ValueError, KeyError, TypeError):
+            raise PipeError("a channel's manifest names no version that can be read: look at it, nothing is put in its place") from None
+        r, _ = load_receipt(f"{os.environ['PIPE_IN']}/{RECEIPT}")
+        if order(there) > order(r["version"]):
+            print(there)
+    elif what == "files":
+        with open(a[0], encoding="utf-8") as f:
+            for x in {(p["url"], p["size"]): 0 for p in json.load(f).get("platforms", {}).values()}:
+                print(*x)
+    elif what in ("stopped", "public"):
         r, rid = load_receipt(f"{os.environ['PIPE_IN']}/{RECEIPT}")
         state = State(private()["state"], r["version"])
-        if what == "note":
-            state.note(a[0], receipt=rid)
-            return 0
-        no = state.stopped()
+        no = state.go_public(rid) if what == "public" else state.stopped()
         print(no, end="")
         return 1 if no else 0
     else:

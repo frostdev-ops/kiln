@@ -26,6 +26,8 @@ CHECKS, READY, GO, UNDO = "publish-checks", "publish-ready", "publish", "publish
 INPUTS = ("release", "image", "symbols")
 SCOPES = "kiln-build-publish-"      # the machine that publishes also builds: the names of its scopes say so
 AFTER_BUILD = re.compile(r"(docs|tools|pipeline|agent)/.*")   # what may change between the commit that was built and the one that is released
+SENDS = {"publish-branch", "publish-draft", "publish-upload", "publish-site-stage"}   # before "go", and yet they leave this machine: a hold stops them too
+BY_DATA = "[[accept]] in the release's data file"
 PUBLISHING = re.compile(rf"(pipeline|tools/pipe|tools/release)/.*|{release.NOTES}/[^/]+\.toml")   # and after the receipt
 
 
@@ -95,7 +97,7 @@ def excuse(accepts, earlier=None):
         reasons = [lines.get((result["step"], f.get("file"))) for f in findings]
         if not all(reasons):
             return None
-        return {"reason": "; ".join(dict.fromkeys(reasons)), "by": "[[accept]] in the release's data file"}
+        return {"reason": "; ".join(dict.fromkeys(reasons)), "by": BY_DATA}
     return ask
 
 
@@ -158,13 +160,16 @@ def plan(pipe, a):
             data = release.parse_data(reader(l.tree)(release.data_path(version)) or "", version)
         except PipeError:
             data = {"accept": [], "hold": "", "sign_off": []}
+        if data.get("channels"):
+            print(f"Kiln {version} for {', '.join(data['channels'])}, API {data['api']}: \"{data['headline']}\"")
         for x in data["accept"]:
             print(f"accepted {x['check']}: {x['file']}: {x['reason']}")
         code = EXIT["FAIL"] if faults else 0
         if os.environ.get(release.PRIVATE_ENV):
             p = release.private()
             state = release.State(p["state"], version)
-            print(state.hold(l.tree.repo) or "nothing holds it")
+            held = state.hold(l.tree.repo)
+            print(f"{held}: nothing leaves this machine until that is lifted" if held else "nothing holds it")
             build, n = l.tree.commit, state.now()
             if n["receipt"]:  # what is prepared from this commit names the one that was built
                 r = release.load_receipt(f"{state.folder(n['receipt'])}/in/receipt.json")[0]
@@ -173,17 +178,15 @@ def plan(pipe, a):
                 with contextlib.suppress(PipeError):  # a run says why
                     build = built_from(l, version)
             say_signs(state.signs(data["sign_off"], build))
-            if p.get("standing_go") and release.PATCH.fullmatch(version):
-                print("a patch: pipe go needs no --receipt (standing_go in the private file)")
+            print(f"who may say go: {who_may(version, p.get('standing_go'))}")
         else:
             if data["hold"]:
                 print(f"on hold: {data['hold']}")
             for s in data["sign_off"]:
                 print(f"sign-off {s['name']}: {s['file']}; whether it is there shows on the machine with the private file")
-        entries = graphs.declared(l.tree).entries
-        for target, when in ((READY, "before go"), (GO, "after go")):
-            names = l.graph.targets[target][1]
-            print(f"{when}: {len(names)} steps, {report.span(sum(entries[n][1].get('est_s', 10) for n in names))} of work: {', '.join(names)}")
+        say_steps(l, data)
+        if data.get("channels"):
+            print("what nobody can take back once it is out, not even pipe undo:\n" + "\n".join(lasting(version, data)))
         lacks = [k for k in INPUTS[:2] if k not in l.folders]
         if lacks:
             print("the checks before the receipt: give " + " ".join(f"--input {k}=DIR" for k in lacks) + " to see them")
@@ -196,10 +199,42 @@ def plan(pipe, a):
         return max([code, *(c for c, _ in p.missing)])
 
 
+def say_steps(l, data):
+    """What each step will do, in a person's words: before go, after it, and where it becomes public."""
+    entries = graphs.declared(l.tree).entries
+    left = release.left_alone(data) if data.get("channels") else {}
+    for target, when in ((READY, "before go, seen by nobody but for the branch on GitHub with the commits and the notes"), (GO, "after go")):
+        names = l.graph.targets[target][1]
+        print(f"{when}: {len(names)} steps, {report.span(sum(entries[n][1].get('est_s', 10) for n in names if n not in left))} of work")
+        for n in names:
+            print(f"  {'-' if n in left else '*'} {n.removeprefix('publish-'):<24} {'NOT DONE: ' + left[n] if n in left else entries[n][1]['why']}")
+            if n == "publish-manifests":
+                print("  ==== from here on it is public, a hold comes too late, and only pipe undo helps; the rest goes side by side ====")
+
+
+def lasting(version, data):
+    """What stays after an undo. Said before go, and again by undo."""
+    files = data["nexus"]["files"]
+    return ["  players who have it already keep it: only a newer version reaches them",
+            f"  the commits in the branches, the tag v{version}, the download folder and the image's tag {version} stay; a version never gets other files, so a repair is the next version",
+            "  who was told is told: GitHub writes to everybody who watches the repository",
+            *([f"  {len(files)} files on Nexus, the changelog and the page's text there: hide the files and put the text back by hand (nexus/page-before.bbcode in the "
+               "release's private folder has it)"] if files else []),
+            *([] if data["channels"] == ["beta"] else ["  the hosted MCP server's program (its data goes back), and the old releases that went to the archive"])]
+
+
+def who_may(version, standing):
+    if standing and release.PATCH.fullmatch(version):
+        return "a patch: the standing permission of the private file covers it, or somebody names its receipt"
+    return "somebody who names its receipt; no standing permission covers it"
+
+
 def say_signs(signs):
     """Every sign-off, there or open. True when none is open."""
     for s, lacks in signs:
         print(f"sign-off OPEN  {s['name']}: {lacks}" if lacks else f"sign-off there {s['name']}: {s['file']}")
+        if not any("{commit}" in x for x in s["must_say"]):
+            print(f"               it counts for any build, also a later one: its must_say has no {{commit}} ({s['name']})")
     return not any(lacks for _, lacks in signs)
 
 
@@ -233,11 +268,17 @@ def run(pipe, a):
         formats.write_atomic(f"{folder}/inputs.json", json.dumps({k: os.path.realpath(v) for k, v in given.items()}).encode())
         state.note("prepare", receipt=rid)
         with pipe.Loaded([*a.input, f"receipt={folder}/in"]) as l:
-            code, _ = pipe.start(l, machine, READY, excuse=excuse(data["accept"], earlier(pipe, READY)))
+            same_files(l, release.load_receipt(f"{folder}/in/receipt.json")[0])
+            code, _ = pipe.start(l, machine, READY, excuse=excuse(data["accept"], earlier(pipe, READY)),
+                                 before=lambda step: state.hold(l.tree.repo) if step.name in SENDS else "")
         if code:
+            held = state.hold(l.tree.repo)
+            if held:
+                print(f"\n{held}\nno further step sends anything out. Once the hold is lifted, the same command again goes on")
             return code
         state.note("ready", receipt=rid)
-    print(f"\nready: Kiln {version}. Nothing of it is public.\n{state.hold(l.tree.repo) or 'nothing holds it'}")
+    print(f"\nready: Kiln {version}. No launcher is offered it, and no page names it; its branch on GitHub shows the commits and the notes.\n"
+          f"{state.hold(l.tree.repo) or 'nothing holds it'}\nwho may say go: {who_may(version, release.private().get('standing_go'))}")
     say_signs(state.signs(data["sign_off"], built))
     print(f"publish it: pipe go {version} --receipt {rid[:12]}")
     return 0
@@ -289,10 +330,13 @@ def write_receipt(pipe, l, done, state, version, data, built):
         steps.append({"step": s["step"], "kind": s["kind"], "key": r["key"], "digest": r["digest"], "verdict": r["verdict"], "class": r["class"], "image": r["image"],
                       "env": env, "began": r["began"], "wall_s": r["wall_s"],
                       "built": r["reused_from"] is None, "reused_from": r["reused_from"] and {k: r["reused_from"][k] for k in ("commit", "began")},
-                      "accepted": {k: s["accepted"][k] for k in ("reason", "by")} if "accepted" in s else None})
+                      # the receipt is public: who that person is stays in the run
+                      "accepted": {"reason": s["accepted"]["reason"], "by": BY_DATA if s["accepted"]["by"] == BY_DATA else "a person, with pipe accept"}
+                      if "accepted" in s else None})
     ground = next(o for o in done.result("publish-ground")["outputs"] if o["path"] == "ground.json")
     new = {"schema": release.SCHEMA, "kind": "kiln-release-receipt", "version": version, "made": formats.now(), "day": release.new_york_day(),
            "commit": built, "top": l.tree.commit, "tree": l.tree.tree, "api": data["api"], "release": data,
+           "go": who_may(version, release.private().get("standing_go")),
            "notes": {"path": release.notes_path(version), "sha256": keys.key_of(notes)}, "ground": json.loads(store.read(ground["sha256"])), "steps": steps,
            "files": [{"path": p, "mode": m, "sha256": h, "size": n, "signature": f"{p}.sig" if f"{p}.sig" in signed else None} for p, m, h, n in rows.pop("release")],
            "inputs": {k: [{"path": p, "mode": m, "sha256": h, "size": n} for p, m, h, n in v] for k, v in rows.items()}}
@@ -318,6 +362,21 @@ def _lasting(receipt):
     r = {k: v for k, v in receipt.items() if k != "made"}
     r["steps"] = [{k: s[k] for k in ("step", "key", "digest", "accepted")} for s in receipt["steps"]]
     return r
+
+
+def other_files(name, folder, want):
+    """What is not the same in this folder, hashed now, and in the receipt."""
+    folder.hash(sorted(folder.files))
+    return [f"{name}:{p}: " + ("the receipt does not have it" if p not in want else "it is gone" if p not in folder.sums else "it is another file")
+            for p in sorted(set(want) | set(folder.sums)) if want.get(p) != folder.sums.get(p)]
+
+
+def same_files(l, r):
+    """What goes out is what was checked: every folder is hashed again right before."""
+    bad = [x for name, rows in {"release": r["files"], **r["inputs"]}.items() for x in other_files(name, l.folders[name], Named(rows).sums)]
+    if bad:
+        raise PipeError(f"these are not the files that were checked: {bad[0]}{f' (and {len(bad) - 1} more)' if bad[1:] else ''}. Put the checked ones back, or "
+                        f"pipe run release:{r['version']} checks these and makes a new receipt", "FAIL")
 
 
 class Named:
@@ -366,11 +425,7 @@ def prove(pipe, a):
     for name, path in runs_.folders_of(a.input).items():
         if name not in folders:
             raise PipeError(f"--input {name}: the receipt knows {', '.join(folders)}")
-        f = keys.Folder(name, path)
-        f.hash(sorted(f.files))
-        want = folders[name].sums
-        bad += [f"{name}:{p}: " + ("the receipt does not have it" if p not in want else "it is gone" if p not in f.sums else "it is another file")
-                for p in sorted(set(want) | set(f.sums)) if want.get(p) != f.sums.get(p)]
+        bad += other_files(name, keys.Folder(name, path), folders[name].sums)
     print(f"receipt {rid[:12]}: Kiln {r['version']}, built from {r['commit'][:12]}, checked at {r['top'][:12]}, made {r['made']}")
     for s in r["steps"]:
         if s["accepted"]:
@@ -396,6 +451,7 @@ def go(pipe, a):
             given = [f"{k}={v}" for k, v in json.load(f).items()]
         with pipe.Loaded([*given, f"receipt={state.folder(rid)}/in"]) as l:
             same_checkout(l, r)
+            same_files(l, r)
             rows = {s["step"]: s for s in r["steps"]}
             lacks = [s.name for s in l.graph.wanted(CHECKS) if not (s.name in rows and (rows[s.name]["verdict"] == "PASS" or rows[s.name]["accepted"]))]
             if lacks:
@@ -408,7 +464,7 @@ def go(pipe, a):
                 print(f"nothing was done: go can't be given while a sign-off is open. Once it is there: pipe go {version} --receipt {rid[:12]}")
                 return EXIT["STOPPED"]
             steps = [s for x in l.graph.targets[GO][1] for s in l.graph.entries[x]]
-            state.note("go", receipt=rid, by=a.by or runs_._person(), checkout=l.tree.repo, steps=steps)
+            state.note("go", receipt=rid, by=(a.by or runs_._person()) + ("" if a.receipt else ", with the standing permission"), checkout=l.tree.repo, steps=steps)
             over = threading.Event()
 
             def watch(engine):
@@ -436,7 +492,12 @@ def go(pipe, a):
             return EXIT["STOPPED"]
         held = "" if n["public"] else state.hold(l.tree.repo)
         if held:
-            print(f"\n{held}\nno launcher is offered {version}. Once the hold is lifted: pipe go {version} --receipt {rid[:12]}")
+            print(f"\n{held}\nno launcher is offered {version}.")
+            out = [text for s, text in (("publish-folder", f"the download folder downloads/{version}, which no page links"),
+                                        ("publish-github", f"the release v{version} on GitHub, and who watches the repository was told")) if n["done"].get(s) == "PASS"]
+            if out:
+                print(f"but this is out already: {'; '.join(out)}. pipe undo {version} makes it a draft again")
+            print(f"Once the hold is lifted: pipe go {version} --receipt {rid[:12]}")
             return EXIT["STOPPED"]
         if n["open"]:
             print(f"\nNOT FINISHED: Kiln {version} is {'public' if n['public'] else 'not public'}, open: {', '.join(n['open'])}\n"
@@ -485,6 +546,7 @@ def later(r, p):
     """What only shows after a while. It never holds a release back; somebody looks."""
     out = ["look later:"]
     if p.get("nexus.page") and r["release"]["nexus"]["files"]:
+        out.append(f"  the version at the top of the page is {r['version']}: {p['nexus.page']}")
         out.append(f"  the scan result of {len(r['release']['nexus']['files'])} new files: {p['nexus.page']}?tab=files")
     for f in r["files"]:
         if f["path"].startswith("windows/") and f["path"].endswith(".exe"):
@@ -502,24 +564,33 @@ def undo(pipe, a):
     if not rid:
         raise PipeError(f"no go was ever given for {version} here: there is nothing to take back")
     state.note("undo", receipt=rid, by=a.by or runs_._person())   # from now on a go that runs starts no step
-    with working(state, "pipe undo", wait=5) as alone:
-        if not alone:
-            pipe.say("pipe go still ends its last step: the manifests go back meanwhile")
-        with pipe.Loaded([f"receipt={state.folder(rid)}/in"]) as l:
-            def after(step, verdict):
-                if step.name == "publish-undo-manifests" and verdict == "PASS":
-                    pipe.say(f"no launcher is offered {version} any more, {time.monotonic() - began:.1f} s after the command")
-            code, _ = pipe.start(l, machine, UNDO, more=formats.now(ms=True), after=after)
-        if code:
-            print(f"\nNOT TAKEN BACK to the end: pipe undo {version} goes on")
-            return code
-        state.note("undone", receipt=rid)
+    alone, code = False, 0
+    for wait in (5, 600):  # a second time only when a go was still at it: what its last step did while the first undo looked goes back too
+        with working(state, "pipe undo", wait=wait) as alone:
+            if not alone:
+                pipe.say("pipe go still ends its last step: the manifests go back meanwhile" if wait == 5 else "pipe go does not end")
+                if wait != 5:
+                    break
+            with pipe.Loaded([f"receipt={state.folder(rid)}/in"]) as l:
+                def after(step, verdict):
+                    if step.name == "publish-undo-manifests" and verdict == "PASS":
+                        pipe.say(f"no launcher is offered {version} any more, {time.monotonic() - began:.1f} s after the command")
+                code, _ = pipe.start(l, machine, UNDO, more=formats.now(ms=True), after=after)
+            if alone and not code:
+                state.note("undone", receipt=rid)
+        if alone or code:
+            break
+    if code or not alone:
+        print(f"\nNOT TAKEN BACK to the end: pipe undo {version} goes on")
+        return code or EXIT["UNSURE"]
     r, _ = release.load_receipt(f"{state.folder(rid)}/in/receipt.json")
-    print(f"\nTAKEN BACK: Kiln {version}, {time.monotonic() - began:.0f} s\nwhat cannot be taken back:")
-    print("  players who have it already keep it: only a newer version reaches them")
-    if r["release"]["nexus"]["files"] and any(s.startswith("publish-nexus") and v == "PASS" for s, v in n["done"].items()):
-        print("  its files on Nexus: hide them there by hand")
-    print("  its commits in the branches, its tag and its download folder stay; a version never gets other files, so a repair is the next version")
+    print(f"\nTAKEN BACK: Kiln {version}, {time.monotonic() - began:.0f} s\nwhat cannot be taken back, as far as it was out:\n" + "\n".join(lasting(version, r["release"])))
+    with contextlib.suppress(FileNotFoundError):
+        with open(f"{state.folder(rid)}/undo-lacks", encoding="utf-8") as f:
+            lacks = f.read().strip()
+        if lacks:
+            print(f"\nLOOK: the build that players are offered now does not have all of its files on the web server:\n{lacks}\nPut them back there, or bring out the next version soon")
+            return EXIT["UNSURE"]
     return 0
 
 
@@ -560,7 +631,7 @@ def describe(state):
         (True, "BEING PREPARED")) if true)
     accepted = [{"check": x["check"], "file": x["file"], "reason": x["reason"]} for x in r["release"]["accept"]] if r else []
     accepted += [{"check": s["step"], "file": "", "reason": f"{s['accepted']['reason']} ({s['accepted']['by']})"} for s in (r or {"steps": []})["steps"]
-                 if s["accepted"] and s["accepted"]["by"] != "[[accept]] in the release's data file"]
+                 if s["accepted"] and s["accepted"]["by"] != BY_DATA]
     return {"schema": release.SCHEMA, "version": state.version, "answer": answer, "receipt": n["receipt"], "made": r and r["made"], "commit": r and r["commit"],
             "public": n["public"], "held": held, "open": n["open"] if n["go"] else [], "done": sorted(s for s, v in n["done"].items() if v == "PASS"), "steps": n["steps"],
             "red": sorted(s for s, v in n["done"].items() if v != "PASS"), "accepted": accepted,

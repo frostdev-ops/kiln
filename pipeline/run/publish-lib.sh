@@ -7,6 +7,7 @@ set -euo pipefail
 rel() { python3 -I tools/pipe/release.py "$@"; }
 vars=$(rel shell ${version:-})   # before the receipt is written, the step says which version
 eval "$vars"
+if [[ -n $LEFT_ALONE ]]; then echo "$LEFT_ALONE"; exit 0; fi   # release.py, left_alone: not a step of this release
 self=("$0")                      # how the script calls itself; one with an argument adds it
 
 refuse() { rel report FAIL "$*"; echo "REFUSE: $*"; exit 1; }
@@ -42,14 +43,29 @@ prepare() {
 }
 
 # ---- the web server
+ssh_options=(-o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=4)   # a dead connection ends after a minute
 remote() { # a command there; no answer from ssh itself is not an answer of the command
   local rc=0
-  ssh -o BatchMode=yes -o ConnectTimeout=15 "$P_host_name" "$@" || rc=$?
+  ssh "${ssh_options[@]}" "$P_host_name" "$@" || rc=$?
   ((rc != 255)) || no_answer "the web server does not answer (ssh): see the log, then start the same command again"
   return "$rc"
 }
-upload() { rsync -a --chmod=D755,F644 -e "ssh -o BatchMode=yes -o ConnectTimeout=15" ${P_host_rsync[@]+"${P_host_rsync[@]}"} "$@"; }
+upload() { rsync -a --chmod=D755,F644 -e "ssh ${ssh_options[*]}" ${P_host_rsync[@]+"${P_host_rsync[@]}"} "$@"; }
 web() { curl -fsS --connect-timeout 15 --max-time 60 "$P_host_web/$1?$(date +%s%N)"; }
+web_or_none() { # the same; nothing when the server says that there is no such file
+  local rc=0
+  web "$1" || rc=$?
+  ((rc == 0 || rc == 22)) || no_answer "the web server does not answer (http): see the log, then start the same command again"
+}
+lacking() { # FILE: the files that this manifest offers and the web server does not have whole
+  local url size have
+  rel files "$1" >"$TMPDIR/files"
+  while read -r url size; do
+    url=$P_host_web/downloads/${url#*/downloads/}
+    have=$(curl -fsSIL --connect-timeout 15 --max-time 60 "$url" | tr -d '\r' | sed -n 's/^[Cc]ontent-[Ll]ength: *//p' | tail -1) || have=   # an error page has a length too
+    [[ $have == "$size" ]] || echo "$url: ${have:-no} bytes, not $size"
+  done <"$TMPDIR/files"
+}
 sha() { sha256sum | cut -d' ' -f1; }
 q() { printf '%q' "$1"; }
 
@@ -65,15 +81,23 @@ push_forward() { # repo remote branch commit: never forced
   git -C "$1" push -q "$2" "$4:refs/heads/$3" || refuse "$3 did not take ${4:0:12}: it moved, or pushing is not allowed (see the log). Nothing is ever forced"
 }
 
+onto() { # repo remote branch commit: push the commit; when the branch moved, its merge with it. Only for a release that is public already
+  local at new
+  at=$(tip "$1" "$2" "$3")
+  bring "$1" "$2" "$3" "$at"
+  new=$(python3 -I tools/release/lib/publish_git.py onto "$1" "$at" "$4" "$V" "$MADE" "$P_author")
+  push_forward "$1" "$2" "$3" "$new"
+}
+
 gh_() { python3 -I tools/release/lib/publish_github.py "$@"; }
 registry() { need registry.image registry.env; python3 -I tools/release/lib/publish_registry.py "$P_registry_image" "${P_registry_url:-}" "$P_registry_env" "$@"; }
 nexus() {
   need nexus.api nexus.mod nexus.page nexus.env nexus.state
-  python3 -I - "$TMPDIR/nexus.json" "$PIPE_IN/release" "$V" "$API" "$BANNER" "$PIPE_IN/receipt/notes.md" "$STATE/nexus" "$P_nexus_api" "$P_nexus_mod" "$P_nexus_page" \
+  python3 -I - "$TMPDIR/nexus.json" "$PIPE_IN/release" "$V" "$API" "$BANNER" "${notes:-$PIPE_IN/receipt/notes.md}" "$STATE/nexus" "$P_nexus_api" "$P_nexus_mod" "$P_nexus_page" \
     "$P_nexus_env" "$P_nexus_state" "${NEXUS_FILES[@]}" <<'PY'
 import json, os, sys
 names = ("release", "version", "api_number", "banner", "notes", "keep", "api", "mod", "page", "env", "state")
-c = dict(zip(names, sys.argv[2:13]), files=sys.argv[13:], settle_s=60, single_part_max=100 << 20, poll_s=3)
+c = dict(zip(names, sys.argv[2:13]), files=sys.argv[13:], settle_s=180, single_part_max=100 << 20, poll_s=3)
 if c["api"].startswith("http://"):  # a test's own server on this machine
     c.update(settle_s=6, single_part_max=4000, poll_s=0.01)
 json.dump(c, open(sys.argv[1], "w"))
@@ -98,6 +122,23 @@ channel() { # the web server's manifest of a channel; nothing when the channel i
   local f
   f=$(q "$P_host_root/updates/$1/latest.json")
   remote "if test -f $f; then cat $f; fi"
+}
+# The channels that name this release now. A newer one may be out in the others by the time a step is made up for: what follows a channel
+# (the feed, the image tags, the page on Nexus) is that release's then.
+ours() {
+  local ch
+  for ch in "${CHANNELS[@]}"; do
+    channel "$ch" >"$TMPDIR/ours.json"
+    if [[ -s $TMPDIR/ours.json && $(rel get "$TMPDIR/ours.json" version) == "$SIGNED_AS" ]]; then echo "$ch"; fi
+  done
+}
+put_feed() { # FILE WAS: the new feed, only onto the one it was made from: somebody may have announced something in between
+  local f new
+  f=$(q "$P_host_root/status/feed.json") new=$(q "$P_host_root/status/feed.json.new-$ID")
+  remote "mkdir -p $(q "$P_host_root/status")"
+  upload "$1" "$P_host_name:$P_host_root/status/feed.json.new-$ID"
+  remote "test \"\$(cat $f 2>/dev/null | sha256sum | cut -d' ' -f1)\" = $2 && chmod 644 $new && mv -f $new $f" ||
+    refuse "somebody changed the feed at this very moment: start the same command again"
 }
 closing() { rel get "$PIPE_DEP/publish-closing/closing.json" "$1"; }
 site() { rel get "$PIPE_DEP/publish-site-commit/site.json" "$1"; }

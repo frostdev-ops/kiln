@@ -5,7 +5,7 @@
   publish_registry.py IMAGE URL ENV_FILE push TAR TAG…       the tags name the image in TAR
   publish_registry.py IMAGE URL ENV_FILE look TAR TAG…       exit 1 when one of them does not
   publish_registry.py IMAGE URL ENV_FILE save FILE TAG…      what the tags name now: {tag: {digest, type, manifest}}
-  publish_registry.py IMAGE URL ENV_FILE back FILE [--look]  the tags name again what FILE says
+  publish_registry.py IMAGE URL ENV_FILE back FILE VERSION [--look]  the tags that name VERSION's image name again what FILE says
 URL may be "" (https://<host of IMAGE>). The token stays in this process.
 """
 import base64
@@ -98,17 +98,20 @@ def main(argv):
     elif what == "back":
         with open(path, encoding="utf-8") as f:
             saved = json.load(f)
+        mine = (r.manifest(tags[0]) or ("",))[0]  # its own tag is pushed first: without it no other tag names this release's image
         for t, v in saved.items():
-            if v is None:
-                print(f"the tag {t} is new with this release: it stays")
+            there = (r.manifest(t) or ("",))[0]
+            if not mine or there != mine or (v and v["digest"] == mine):
+                print(f"{t} does not name {tags[0]}'s image{', it stays' if there else ''}")
                 continue
-            if (r.manifest(t) or ("",))[0] == v["digest"]:
+            if v is None:
+                print(f"THE TAG {t} IS NEW WITH THIS RELEASE AND STILL NAMES IT: a registry forgets no tag by itself, remove it by hand")
                 continue
             if look:
-                print(f"{t} does not name the image from before")
+                print(f"{t} still names {tags[0]}'s image")
                 return 1
             r.client.upload_manifest(t, v["type"], base64.b64decode(v["manifest"]))
-        print("the tags name the image from before")
+        print(f"no tag that was there before names {tags[0]}'s image")
     return 0
 
 

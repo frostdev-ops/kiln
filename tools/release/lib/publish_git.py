@@ -5,8 +5,10 @@ the same commit, so a step that was killed makes it again instead of a second on
 
   publish_git.py closing REPO TOP MAIN VERSION DAY MADE AUTHOR OUT      the roadmap says "released"
   publish_git.py public PRIVATE COMMIT REPO BASE VERSION MADE AUTHOR OUT PATTERN…   the public site gets the listed files
-  publish_git.py check-public PRIVATE COMMIT REPO BASE NEW -- PATTERN… -- UNLISTED…
-  publish_git.py words LISTS.json NAME=REPO:FROM..TO… -- FILE…           no such word in commit messages and texts
+  publish_git.py check-public PRIVATE COMMIT REPO BASE NEW
+  publish_git.py words NAME=REPO:REMOTE:FROM..TO… -- FILE…               no such word in texts and in commits that REMOTE does not have
+  publish_git.py onto REPO TIP COMMIT VERSION MADE AUTHOR                 what a branch at TIP gets so that it holds COMMIT
+The two checks read their lists from the private file themselves: a command line shows in the machine's process list.
 """
 import json
 import os
@@ -81,6 +83,26 @@ def keep(out, value):
     print(json.dumps(value))
 
 
+def merged(git, one, other, message, by_hand):
+    """Both as one commit, `one` first. Nobody is asked anything: what does not merge by itself is a person's to do."""
+    r = subprocess.run(["git", "-C", git.repo, "merge-tree", "--write-tree", "--name-only", one, other], capture_output=True, text=True, env=git.env)
+    if r.returncode:
+        raise Fail(f"{by_hand[0]} ({', '.join(x for x in r.stdout.split(chr(10) * 2)[0].splitlines()[1:6])}): {by_hand[1]}")
+    return git("commit-tree", r.stdout.split()[0], "-p", one, "-p", other, "-F", "-", data=message.encode())
+
+
+def onto(repo, tip, commit, version, made, author):
+    git = Git(repo, author, made)
+    if git.holds(tip, commit):
+        print(commit)
+    elif git.holds(commit, tip):
+        print(tip)
+    else:  # somebody pushed since "go"; the release is public, so it is not prepared again
+        print(merged(git, tip, commit, f"Merge the release of Kiln {version}\n",
+                     ("the branch moved since \"go\" and does not merge with the release's commit by itself",
+                      f"merge {commit[:12]} into it by hand in {repo}, push that, then start the same command again")))
+
+
 def closing(repo, top, main, version, day, made, author, out):
     git = Git(repo, author, made)
     for c in (top, main):
@@ -88,11 +110,8 @@ def closing(repo, top, main, version, day, made, author, out):
             raise Fail(f"{c[:12]} is not in the local clone of Kiln: git fetch there")
     base = top
     if not git.holds(main, top):  # others' work landed after the build: it stays, the release is merged into it
-        r = subprocess.run(["git", "-C", repo, "merge-tree", "--write-tree", "--name-only", main, top], capture_output=True, text=True, env=git.env)
-        if r.returncode:
-            raise Fail(f"main moved after the build and does not merge with it by itself ({', '.join(r.stdout.splitlines()[1:6])}): merge main into the "
-                       "release branch by hand, then prepare again")
-        base = git("commit-tree", r.stdout.split()[0], "-p", main, "-p", top, "-F", "-", data=f"Merge the release of Kiln {version}\n".encode())
+        base = merged(git, main, top, f"Merge the release of Kiln {version}\n",
+                      ("main moved after the build and does not merge with it by itself", "merge main into the release branch by hand, then prepare again"))
     with tempfile.TemporaryDirectory() as tmp:
         path = f"{tmp}/roadmap.json"
         with open(path, "wb") as f:
@@ -149,16 +168,14 @@ def check_public(private, commit, repo, base, new, patterns, unlisted):
     return bad
 
 
-def words(lists, ranges, files):
+def words(lists, ranges, files):  # lists: {"attribution": [pattern…], "banned": …, "unpublished": …}
     """check-commit-words. A finding never repeats the word: the lists are private, and what a check prints gets copied around."""
-    with open(lists, encoding="utf-8") as f:
-        lists = json.load(f)
     texts = []
     for r in ranges:
         name, rest = r.split("=", 1)
-        repo, span = rest.rsplit(":", 1)
+        repo, remote, span = rest.rsplit(":", 2)
         git = Git(repo)
-        texts += [(f"commit {c[:12]} of {name}", git("show", "-s", "--format=%B", c), True) for c in git("rev-list", span).split()]
+        texts += [(f"commit {c[:12]} of {name}", git("show", "-s", "--format=%B", c), True) for c in git("rev-list", span, "--not", f"--remotes={remote}").split()]
     for path in files:
         with open(path, encoding="utf-8") as f:
             texts.append((os.path.basename(path), f.read(), False))
@@ -183,16 +200,6 @@ def findings(bad, what):
     return 0
 
 
-def split(args):
-    parts = [[]]
-    for a in args:
-        if a == "--":
-            parts.append([])
-        else:
-            parts[-1].append(a)
-    return parts
-
-
 def main(argv):
     what, *a = argv
     if what == "closing":
@@ -200,11 +207,13 @@ def main(argv):
     elif what == "public":
         public(*a)
     elif what == "check-public":
-        first, patterns, unlisted = split(a)
-        return findings(check_public(*first, patterns, unlisted), "the public site's commit")
+        p = release.private()
+        return findings(check_public(*a, p["public.files"], p.get("public.unlisted", [])), "the public site's commit")
     elif what == "words":
-        first, files = split(a)
-        return findings(words(first[0], first[1:], files), "")
+        p, i = release.private(), a.index("--")
+        return findings(words({k: p[f"words.{k}"] for k in ("attribution", "banned", "unpublished")}, a[:i], a[i + 1:]), "")
+    elif what == "onto":
+        onto(*a)
     else:
         raise Fail(f"publish_git.py {what}: unknown")
     return 0
@@ -213,7 +222,7 @@ def main(argv):
 if __name__ == "__main__":
     try:
         sys.exit(main(sys.argv[1:]))
-    except Fail as e:
+    except (Fail, release.PipeError) as e:
         release.report("FAIL", str(e))
-        print(f"REFUSE: {e}")
+        print(f"REFUSE: {e}", file=sys.stderr)
         sys.exit(1)

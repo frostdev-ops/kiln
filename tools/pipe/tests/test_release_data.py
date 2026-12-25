@@ -1,9 +1,12 @@
 # SPDX-License-Identifier: MIT
 """The two files of a release: the data file with everything a person decides, and the private file. And the places that name a version."""
+import hashlib
+import json
 import os
 import subprocess
 import sys
 import tempfile
+import threading
 import tomllib
 import unittest
 
@@ -130,9 +133,84 @@ class Places(unittest.TestCase):
 
 class ImageTags(unittest.TestCase):
     def test_a_release_for_beta_alone_is_not_latest(self):
-        self.assertEqual(["dev", "beta", "latest"], release.image_tags(["dev", "beta"]))
-        self.assertEqual(["beta"], release.image_tags(["beta"]), "who runs latest gets no beta")
-        self.assertEqual(["stable", "latest"], release.image_tags(["stable"]))
+        self.assertEqual(["dev", "beta", "latest"], release.image_tags(["dev", "beta"], ""))
+        self.assertEqual(["dev", "beta"], release.image_tags(["dev", "beta"], "1.0.0"), "who runs latest got the stable one, and keeps it")
+        self.assertEqual(["beta"], release.image_tags(["beta"], ""), "who runs latest gets no beta")
+        self.assertEqual(["stable", "latest"], release.image_tags(["stable"], "1.0.0"))
+
+
+class Versions(unittest.TestCase):
+    ORDER = ["0.2.0-dev.33.9", "0.2.0-dev.33.34", "0.2.0-dev.34", "1.0.0-dev.2", "1.0.0-dev.10-beta.1", "1.0.0-dev.10", "1.0.0-beta.2", "1.0.0-beta.10", "1.0.0", "1.0.1-beta.1", "1.0.1"]
+
+    def test_the_order(self):
+        self.assertEqual(self.ORDER, sorted(reversed(self.ORDER), key=release.order))
+        self.assertEqual(self.ORDER, sorted(reversed(self.ORDER), key=lambda v: release.order(release.build_id(v))))
+        for v in ("1.0", "1.0.0-rc.1", "1.0.0-beta.0", "", "latest"):
+            self.assertFalse(release.is_version(v), v)
+            with self.assertRaises(formats.PipeError):
+                release.order(v)
+
+    def test_the_two_names_of_a_test_build(self):
+        self.assertEqual(("1.0.0+beta.2", "1.0.0-beta.2"), (release.build_id("1.0.0-beta.2"), release.named("1.0.0+beta.2")))
+        self.assertEqual(V, release.build_id(V))
+
+    def test_a_test_build_goes_to_beta_and_nowhere_else(self):
+        v = "1.0.0-beta.2"
+        good = GOOD.replace(V, v).replace('["dev", "beta"]', '["beta"]').replace('files = ["runtime"]', "files = []").replace('banner = "x"', 'banner = ""')
+        d = release.parse_data(good, v)
+        left = release.left_alone(d)
+        for step in ("publish-api", "publish-mcp", "publish-site-stage", "publish-site", "publish-main", "publish-site-source", "publish-tidy", "publish-nexus-page", "publish-nexus-sdk"):
+            self.assertIn(step, left)
+        for step in ("publish-manifests", "publish-github", "publish-image", "publish-feed", "publish-folder", "publish-symbols"):
+            self.assertNotIn(step, left)
+        for text, needle in ((good.replace('["beta"]', '["dev", "beta"]'), 'channels must be ["beta"]'), (good.replace("files = []", 'files = ["sdk"]').replace('banner = ""', 'banner = "x"'), "never goes to Nexus")):
+            with self.assertRaisesRegex(formats.PipeError, needle.replace("[", r"\[").replace("]", r"\]")):
+                release.parse_data(text, v)
+
+    def test_stable_is_for_versions_without_a_suffix(self):
+        with self.assertRaisesRegex(formats.PipeError, "only a version without -dev or -beta goes to stable"):
+            release.parse_data(GOOD.replace('["dev", "beta"]', '["stable", "dev"]'), V)
+        with self.assertRaisesRegex(formats.PipeError, "and it always does"):
+            release.parse_data(GOOD.replace(V, "1.0.0"), "1.0.0")
+
+
+class Updates(unittest.TestCase):
+    """The manifests against the files they offer, one fault at a time."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.at = tmp.name
+        self.write("linux/a.AppImage", "launcher")
+        self.write("linux/a.AppImage.sig", "signed\n")
+        for path, url in (("updates/frostdev.io/dev/latest.json", f"https://web.invalid/kiln/downloads/{V}/linux/a.AppImage"),
+                          ("updates/github/latest.json", f"https://github.com/x/y/releases/download/v{V}/a.AppImage")):
+            self.write(path, json.dumps({"version": V, "platforms": {"linux": {"url": url, "size": 8, "sha256": hashlib.sha256(b"launcher").hexdigest(), "signature": "signed"}}}))
+
+    def write(self, path, text):
+        os.makedirs(os.path.dirname(f"{self.at}/{path}"), exist_ok=True)
+        with open(f"{self.at}/{path}", "w", encoding="utf-8") as f:
+            f.write(text)
+
+    def faults(self, channels=("dev",)):
+        return " | ".join(f"{p}: {t}" for p, t in release.update_faults(self.at, V, channels))
+
+    def test_each_fault(self):
+        self.assertEqual("", self.faults())
+        self.assertIn("updates/frostdev.io/beta/latest.json: it does not exist", self.faults(("dev", "beta")))
+        for path in ("updates/frostdev.io/dev/latest.json", "updates/github/latest.json"):
+            with open(f"{self.at}/{path}", encoding="utf-8") as f:
+                good = f.read()
+            for old, new, needle in ((f'"version": "{V}"', '"version": "0.2.0-dev.33.33"', "it names 0.2.0-dev.33.33"), (f"{V}/", "0.2.0-dev.33.33/", "is not where this version's files will be"),
+                                     ('"size": 8', '"size": 9', "are not those of linux/a.AppImage"), ('"signature": "signed"', '"signature": "other"', "are not those of"),
+                                     ("a.AppImage", "b.AppImage", "is not in the folder"), ('"platforms"', '"platform"', "it is no manifest")):
+                with self.subTest(f"{path}: {needle}"):
+                    self.write(path, good.replace(old, new))
+                    self.assertIn(f"{path}: ", self.faults())
+                    self.assertIn(needle, self.faults())
+                    self.write(path, good)
+        self.write("linux/a.AppImage", "launchex")
+        self.assertEqual(2, self.faults().count("are not those of"))
 
 
 class Moved(unittest.TestCase):
@@ -142,13 +220,14 @@ class Moved(unittest.TestCase):
         was = {"main": "a" * 40, "site": "b" * 40, "live": "c" * 40, "public": "d" * 40, "channels": {"web-dev": "0.2.0-dev.33.33", "github-dev": "0.2.0-dev.33.33", "web-stable": ""}}
         today = release.new_york_day()
         def moved(day=today, ever_public=False, channels=None, **now):
-            return release.moved(was, {**was, **now, "channels": {**was["channels"], **(channels or {})}}, V, day, ever_public)
+            return release.moved(was, {**was, **now, "channels": {**was["channels"], **(channels or {})}}, V, day, ever_public, ["dev", "beta"])
         self.assertEqual([], moved())
         for k, name in (("main", "Kiln's main"), ("site", "the private site's main"), ("live", "what is live on the site"), ("public", "the public site's main")):
             self.assertEqual([f"{name} moved from {was[k][:12]} to {'e' * 12}"], moved(**{k: "e" * 40}))
             self.assertEqual([], moved(**{k: ""}), "blank: it is this release's own")
         self.assertEqual(["the channel manifest web-dev named 0.2.0-dev.33.33 and names 0.2.0-dev.33.40 now"], moved(channels={"web-dev": "0.2.0-dev.33.40"}))
         self.assertEqual([], moved(channels={"web-dev": V}), "this release's own")
+        self.assertEqual([], moved(channels={"web-stable": "1.0.0"}), "a channel that this release does not go to")
         self.assertIn("the pages were made for 2026-01-01", moved(day="2026-01-01")[0])
         self.assertEqual([], moved(day="2026-01-01", ever_public=True))
 
@@ -228,6 +307,20 @@ class Ledger(unittest.TestCase):
         self.assertEqual("", s.stopped(self.at))
         s.note("undo", receipt="a" * 64, by="x")
         self.assertIn("takes this release back", s.stopped(self.at))
+
+    def test_a_hold_and_the_first_manifest_at_the_same_moment(self):
+        """Whoever is first has the ledger for itself: the question "is it on hold" and the line "public" are one."""
+        s, said = self.s, []
+        with s._alone():
+            t = threading.Thread(target=lambda: said.append(s.go_public("a" * 64)))
+            t.start()
+            t.join(0.3)
+            self.assertEqual([], said, "it asked while somebody else was writing")
+            s._write("hold", reason="wait", by="x")
+        t.join()
+        self.assertEqual((["on hold: wait (x)"], False), (said, s.now()["public"]))
+        s.note("lift", by="x")
+        self.assertEqual(("", True), (s.go_public("a" * 64), s.now()["public"]))
 
     def test_a_sign_off_is_a_file_that_says_the_right_thing(self):
         wanted, build = [{"name": "the labs", "file": "ok.txt", "must_say": ["OK by", "{commit}"]}], "0123456789abcdef"

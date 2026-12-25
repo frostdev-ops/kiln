@@ -6,6 +6,7 @@ for ssh and over HTTP on this machine), git remotes, a site, GitHub (a stand-in 
 Every call to the outside is two moments, before it takes effect and after it did but before the caller hears of it. A test can stop
 time at any of them and kill the step there."""
 import copy
+import hashlib
 import http.server
 import importlib.util
 import json
@@ -28,6 +29,7 @@ import keys
 
 KILN = os.path.dirname(os.path.dirname(PIPE))
 OLDER, OLD, V, API = "1.2.0-dev.4.0", "1.2.0-dev.4.1", "1.2.0-dev.4.2", "0.2.7"
+STABLE = "1.1.0"   # is out in the stable channel, in a world that has one
 HOST, GITHUB = "test-host", "example/kiln"
 BANNER = "Fewer surprises."
 
@@ -128,6 +130,14 @@ if argv[0] == "api":
     if m:
         n, p = int(m[1]), int(m[2])
         print(json.dumps([show(r) for r in reversed(load()["releases"])][n * (p - 1):n * p])); sys.exit()
+    m = re.fullmatch(rf"repos/{REPO}/releases/(latest|tags/(.+))", argv[1])
+    if m:
+        out = [r for r in load()["releases"] if not r["draft"] and (r["tag_name"] == m[2] if m[2] else not r["prerelease"])]
+        r = next((r for r in out if r["id"] == load().get("latest")), out[-1] if out else None)
+        if not r: print('{"message":"Not Found","status":"404"}'); die("gh: Not Found (HTTP 404)")
+        print(json.dumps(show(r))); sys.exit()
+    if argv[1] == f"repos/{REPO}":
+        print(json.dumps({"full_name": REPO, "permissions": {"push": not os.path.exists(f"{WORLD}/gh-reads-only")}})); sys.exit()
     m = re.fullmatch(rf"repos/{REPO}/git/ref/tags/(.+)", argv[1])
     if m:
         r = git("rev-parse", "-q", "--verify", f"refs/tags/{m[1]}^{{commit}}")
@@ -182,10 +192,12 @@ elif what == "edit":
     for k, to in (("target", "target_commitish"), ("title", "name")):
         if k in o: r[to] = o[k]
     if "notes-file" in o: r["body"] = open(o["notes-file"]).read()
-    if o.get("latest"): r["prerelease"] = False
     if "prerelease" in o: r["prerelease"] = o["prerelease"]
     if o.get("draft") is False: publish()
     elif o.get("draft"): r["draft"] = True
+    if o.get("latest"):
+        if r["draft"] or r["prerelease"]: die("HTTP 422: Validation Failed: a draft or a pre-release cannot be the latest release")
+        d["latest"] = r["id"]
 elif what == "upload":
     for f in files: upload(f)
 elif what == "delete-asset":
@@ -216,10 +228,13 @@ def read(path):
 
 
 class World:
-    """World(folder) makes everything as it is before a release; World(folder, like=other.keep(…)) is a copy with servers of its own."""
+    """World(folder) makes everything as it is before a release; World(folder, like=other.keep(…)) is a copy with servers of its own.
+    v and channels: the release that is made in it. stable: one is out in the stable channel already."""
 
-    def __init__(self, base, like=None):
+    def __init__(self, base, like=None, v=V, channels=("dev", "beta"), stable=False):
         self.base = os.path.realpath(base)
+        self.v, self.channels, self.stable = (like.v, like.channels, like.stable) if like else (v, tuple(channels), stable)
+        self.plain, self.build_id = self.v.partition("-beta.")[0], self.v.replace("-beta.", "+beta.")
         self.kiln, self.web, self.release, self.state = (f"{self.base}/{x}" for x in ("kiln", "web", "release", "state"))
         self.receipt = ""
         self._lock, self.moments, self.kill_at, self.dead = threading.Lock(), [], 0, threading.Event()
@@ -272,6 +287,9 @@ class World:
             def log_message(self, *a):
                 pass
 
+            def do_HEAD(self):
+                self.do_GET()
+
             def do_GET(self):
                 path = urllib.parse.unquote(self.path.split("?")[0])
                 if path.startswith("/_moment/"):
@@ -293,7 +311,8 @@ class World:
                 self.send_header("Content-Length", str(len(data)))
                 self.end_headers()
                 try:
-                    self.wfile.write(data)
+                    if self.command == "GET":
+                        self.wfile.write(data)
                 except (BrokenPipeError, ConnectionResetError):
                     pass  # the step that asked was killed
         return Handler
@@ -372,10 +391,11 @@ class World:
     def _outside(self):
         for name in ("kiln", "site", "public"):
             run("git", "init", "-q", "--bare", "-b", "main", f"{self.base}/remote/{name}.git")
-        for v in (OLDER, OLD):
+        for v in (OLDER, OLD, *([STABLE] if self.stable else [])):
             put(f"{self.web}/downloads/{v}/sdk/api/index.html", v)
-        for ch in ("stable", "dev", "beta"):
-            put(f"{self.web}/updates/{ch}/latest.json", json.dumps({"version": OLD, "where": "web"}, indent=1) + "\n")
+            put(f"{self.web}/downloads/{v}/linux/launcher", v)
+        for ch, v in self.out().items():
+            put(f"{self.web}/updates/{ch}/latest.json", json.dumps(self.old_manifest(v, f"https://test.example.invalid/downloads/{v}/linux/launcher"), indent=1) + "\n")
         put(f"{self.web}/status/feed.json", json.dumps({"format": 1, "updatedAt": "2026-12-01T00:00:00Z", "poll": {"minSeconds": 60, "maxSeconds": 180}, "announcements": [],
             "latest": {ch: {"version": OLD, "publishedAt": "2026-12-01T00:00:00Z", "summary": None, "notesUrl": None} for ch in ("dev", "beta")}}, indent=2) + "\n")
         os.symlink(f"downloads/{OLD}/sdk/api", f"{self.web}/api")
@@ -385,7 +405,7 @@ class World:
         put(f"{self.base}/registry.env", f"REGISTRY_PUSH_USER={self.registry.expected_user}\nREGISTRY_PUSH_TOKEN={self.registry.expected_password}\n", 0o600)
         put(f"{self.base}/nexus.env", f"NEXUS_API_KEY={KEY}\n", 0o600)
         old = json.dumps({"schemaVersion": 2, "mediaType": "application/vnd.oci.image.manifest.v1+json", "config": {"digest": "sha256:0"}, "layers": []}).encode()
-        for tag in ("dev", "latest", OLD):
+        for tag in ("dev", "latest", OLD, *(["stable"] if self.stable else [])):
             self.registry.manifests["kiln/server", tag] = ("application/vnd.oci.image.manifest.v1+json", old)
         self.registry.manifests["kiln/server", oci_tests._sha256_digest(old)] = ("application/vnd.oci.image.manifest.v1+json", old)
         self.registry.blobs["sha256:0"] = b""
@@ -393,6 +413,14 @@ class World:
         self.nexus.description = PAGE
         self.nexus.polls_before_available = 0
         self.nexus.files = [{"id": f"F{i}", "name": KINDS[k][1], "versions": 5} for i, k in enumerate(("launcher-linux", "launcher-windows", "sdk"), 1)]
+
+    def out(self):
+        """{channel: the version that is out in it before this release}"""
+        return {"dev": OLD, "beta": OLD, **({"stable": STABLE} if self.stable else {})}
+
+    @staticmethod
+    def old_manifest(v, url):
+        return {"version": v, "platforms": {"linux-x86_64": {"url": url, "size": len(v), "sha256": "0" * 64, "signature": "old"}}}
 
     def _checkout(self):
         """The parts of Kiln's own repository that publishing reads: the real scripts, and small made-up sources."""
@@ -404,11 +432,13 @@ class World:
             os.chmod(f"{self.kiln}/{p}", os.stat(f"{KILN}/{p}").st_mode | 0o200)  # in a step they are read only
         for name in ("sums", "deb", "bundle", "cli", "glibc"):  # they have tests of their own, and need a real build
             put(f"{self.kiln}/pipeline/run/check-{name}.sh", "#!/bin/sh\necho looked\n", 0o755)
+        path = f"{self.kiln}/pipeline/run/check-updates.sh"   # all of it but the signatures: nobody can sign here
+        put(path, "".join(line for line in read(path).splitlines(True) if "release.py verify" not in line), 0o755)
         put(f"{self.kiln}/tools/mcp-host/deploy.sh", "#!/bin/sh\n", 0o755)
         feature = {"title": "A thing", "text": "It works.", "area": "core", "kind": "fix"}
         put(f"{self.kiln}/tools/release/roadmap/roadmap.json", json.dumps({
             "released": [{"version": OLD, "date": "2026-12-01", "title": "Old", "summary": "Old.", "patch": True, "features": [feature]}],
-            "upcoming": [{"version": V, "status": "next", "title": "New", "summary": "New.", "patch": True, "features": [feature]}], "later": [], "milestones": []}, indent=2,
+            "upcoming": [{"version": self.v, "status": "next", "title": "New", "summary": "New.", "patch": self.v == V, "features": [feature]}], "later": [], "milestones": []}, indent=2,
             ensure_ascii=False) + "\n")
         for path, line in (("managed/Kiln.Api/Mods.cs", f'    public const string ApiVersion = "{API}";'), ("managed/Kiln.Api/PublicAPI.Shipped.txt", f'const Kiln.Mods.ApiVersion = "{API}" -> string!'),
                            ("managed/Kiln.Sdk/Sdk/Kiln.Version.props", f"<KilnModApiVersion>{API}</KilnModApiVersion>"), ("crates/kiln-manage/src/profile.rs", f'pub const KILN_API: &str = "{API}";')):
@@ -419,43 +449,54 @@ class World:
         self.build = self.git("rev-parse", "HEAD")
         self.git("push", "-q", "origin", "main")
         refs = f"{self.kiln}/agent/skills/kiln-modding/references"
-        put(f"{refs}/versions.md", f"**Current:** Kiln {V}, mod API {API}, MDK packs {V}.\n\n| Kiln | API |\n|---|---|\n| dev.4.2 | {API} |\n")
-        put(f"{refs}/setup.md", f'full MDK pack version: `{V}` for this release, the matching SDK (`{API}`)\n<Project Sdk="Kiln.Sdk/{V}">\n')
-        put(f"{self.kiln}/docs/kiln/release-notes/{V}.md", f"# Kiln {V}\n\nFewer surprises than before.\n\n- One thing works.\n- Another thing works.\n")
+        named = OLD if self.v != self.plain else self.v   # a test build is announced nowhere
+        put(f"{refs}/versions.md", f"**Current:** Kiln {named}, mod API {API}, MDK packs {named}.\n\n| Kiln | API |\n|---|---|\n| {named.split('-')[-1]} | {API} |\n")
+        put(f"{refs}/setup.md", f'full MDK pack version: `{named}` for this release, the matching SDK (`{API}`)\n<Project Sdk="Kiln.Sdk/{named}">\n')
+        put(f"{self.kiln}/docs/kiln/release-notes/{self.v}.md", f"# Kiln {self.v}\n\nFewer surprises than before.\n\n- One thing works.\n- Another thing works.\n")
         self.data()
-        self.commit(f"{V}: notes, roadmap, the skill's row")
+        self.commit(f"{self.v}: notes, roadmap, the skill's row")
         self.top = self.git("rev-parse", "HEAD")
 
-    def data(self, hold="", channels=("dev", "beta"), accept="", **more):
-        fields = {"headline": "Fewer surprises", **more}
-        put(f"{self.kiln}/docs/kiln/release-notes/{V}.toml", f'schema = 1\nversion = "{V}"\napi = "{API}"\nchannels = {json.dumps(list(channels))}\n' +
-            "".join(f"{k} = {json.dumps(v)}\n" for k, v in fields.items()) + f'hold = "{hold}"\n\n[nexus]\nbanner = "{BANNER}"\nfiles = {json.dumps(list(KINDS))}\n'
+    def data(self, hold="", accept="", **more):
+        fields, files = {"headline": "Fewer surprises", **more}, [] if self.v != self.plain else list(KINDS)
+        put(f"{self.kiln}/docs/kiln/release-notes/{self.v}.toml", f'schema = 1\nversion = "{self.v}"\napi = "{API}"\nchannels = {json.dumps(list(self.channels))}\n' +
+            "".join(f"{k} = {json.dumps(v)}\n" for k, v in fields.items()) + f'hold = "{hold}"\n\n[nexus]\nbanner = "{BANNER if files else ""}"\nfiles = {json.dumps(files)}\n'
             f'\n[[sign_off]]\nname = "the labs"\nfile = "hold-check.txt"\nmust_say = ["OK by", "{{commit}}"]\n{accept}')
 
     def sign(self, build=None):
         """The person's file that this release waits for."""
-        put(f"{self.state}/{V}/hold-check.txt", f"OK by somebody. Build commit {(build or self.build)[:10]}, labs read.\n")
+        put(f"{self.state}/{self.v}/hold-check.txt", f"OK by somebody. Build commit {(build or self.build)[:10]}, labs read.\n")
 
     def _folders(self):
-        d = nexus_tests.NexusTests.release(types.SimpleNamespace(tmp=self.base), V, server=True)
+        d = nexus_tests.NexusTests.release(types.SimpleNamespace(tmp=self.base), self.plain, server=True)
         os.rename(d, self.release)
-        put(f"{self.release}/README.txt", f"Kiln {V}\nBuilt 2026-12-25 from commit {self.build[:7]} (dev channel).\n")
+        if self.v != self.plain:   # a test build: its launchers carry its number, everything else the version's
+            shutil.rmtree(f"{self.release}/nexus")
+            for p in Path(self.release).glob("*/kiln-launcher_*"):
+                p.rename(str(p).replace(f"_{self.plain}_", f"_{self.v}_"))
+            put(f"{self.release}/RELEASE-NOTES.md", f"# Kiln {self.v}\n\nA test build.\n")
+        put(f"{self.release}/README.txt", f"Kiln {self.v}\nBuilt 2026-12-25 from commit {self.build[:7]} ({self.channels[0]} channel).\n")
         put(f"{self.release}/THIRD-PARTY-NOTICES.txt", "notices\n")
         put(f"{self.release}/samples/hello.txt", "hello\n")
         put(f"{self.release}/sdk/kiln-vscode.vsix", os.urandom(200))
         put(f"{self.release}/source/third-party-source.tar.xz", "source\n")
-        put(f"{self.release}/sdk/kiln-mcp-data-{V}.zip", nexus_tests.zip_bytes({"a.md": b"a"}))
-        manifest = {"version": V, "notes": "Kiln, a small release", "pub_date": "2026-12-25T06:00:00Z", "platforms": {}}
-        put(f"{self.release}/updates/github/latest.json", json.dumps({**manifest, "where": "github"}, indent=1))
-        for ch in ("dev", "beta"):
-            put(f"{self.release}/updates/frostdev.io/{ch}/latest.json", json.dumps({**manifest, "where": ch}, indent=1))
+        put(f"{self.release}/sdk/kiln-mcp-data-{self.plain}.zip", nexus_tests.zip_bytes({"a.md": b"a"}))
+        def manifest(address, flat, where):
+            files = {k: next(Path(self.release).glob(p)) for k, p in (("linux-x86_64", "linux/*.AppImage"), ("windows-x86_64", "windows/*.exe"))}
+            return json.dumps({"version": self.build_id, "notes": "Kiln, a small release", "pub_date": "2026-12-25T06:00:00Z", "where": where,
+                               **({"kiln": {"beta": self.v.rpartition(".")[2]}} if self.v != self.plain else {}), "platforms": {
+                k: {"url": f"{address}/{p.name if flat else p.relative_to(self.release)}", "size": p.stat().st_size, "sha256": hashlib.sha256(p.read_bytes()).hexdigest(),
+                    "signature": read(f"{p}.sig")} for k, p in files.items()}}, indent=1)
+        put(f"{self.release}/updates/github/latest.json", manifest(f"https://github.com/{GITHUB}/releases/download/v{self.v}", True, "github"))
+        for ch in self.channels:
+            put(f"{self.release}/updates/frostdev.io/{ch}/latest.json", manifest(f"https://test.example.invalid/downloads/{self.v}", False, ch))
         run("python3", "-I", f"{KILN}/tools/release/lib/release.py", "sums", self.release)
         put(f"{self.base}/symbols/linux/kilnctl.debug", os.urandom(3000))
         put(f"{self.base}/symbols/windows/kiln.pdb", os.urandom(2000))
         os.makedirs(f"{self.base}/image")
         oci_tests.make_oci_layout_tar(Path(f"{self.base}/image/image.tar"), layer_blobs=[os.urandom(500), os.urandom(700)])
-        run("bash", "-c", f"sha256sum image.tar >image.tar.sha256; (cd ../release/runtime && sha256sum kilnctl kiln-runtime-{V}.zip) >inputs.sha256; "
-            f"(echo {V}; cat inputs.sha256) >image-check.txt", cwd=f"{self.base}/image")
+        run("bash", "-c", f"sha256sum image.tar >image.tar.sha256; (cd ../release/runtime && sha256sum kilnctl kiln-runtime-{self.plain}.zip) >inputs.sha256; "
+            f"(echo {self.plain}; cat inputs.sha256) >image-check.txt", cwd=f"{self.base}/image")
 
     def _sites(self):
         for name in ("site", "public"):
@@ -484,9 +525,11 @@ class World:
         put(f"{self.base}/port", str(self.port))
         if not os.path.exists(f"{self.base}/github/state.json"):
             put(f"{self.base}/github/state.json", '{"next": 1, "releases": [], "tags_made": []}')
-            for ch in ("dev", "beta"):
-                put(f"{self.base}/old/{ch}/latest.json", json.dumps({"version": OLD, "where": "github"}))
-                self.gh("release", "create", f"updates-{ch}", "--repo", GITHUB, "--prerelease", "--target", self.build, "--title", ch, "--notes", ch, f"{self.base}/old/{ch}/latest.json")
+            for ch, v in self.out().items():
+                path = f"{self.base}/old/{ch}/latest.json"
+                put(path, json.dumps(self.old_manifest(v, f"https://github.com/{GITHUB}/releases/download/v{v}/launcher")))
+                self.gh("release", "create", *([f"v{v}"] if ch == "stable" else [f"updates-{ch}", "--prerelease"]), "--repo", GITHUB, "--target", self.build, "--title", ch, "--notes", ch, path)
+            run("git", "-C", f"{self.base}/remote/kiln.git", "update-ref", f"refs/tags/v{OLD}", self.build)
         os.makedirs(f"{self.base}/home", exist_ok=True)
         self.private()
 
@@ -541,16 +584,16 @@ class World:
         return [x for k in ("release", "image", "symbols") for x in ("--input", f"{k}={self.base}/{k}")]
 
     def prepare(self, want=0):
-        r = self.pipe("run", f"release:{V}", *self.inputs())
+        r = self.pipe("run", f"release:{self.v}", *self.inputs())
         if r.code != want:
-            raise AssertionError(f"pipe run release:{V} ended {r.code}, not {want}:\n{r.out}\n{self.red_logs()}")
+            raise AssertionError(f"pipe run release:{self.v} ended {r.code}, not {want}:\n{r.out}\n{self.red_logs()}")
         if want == 0:
             self.receipt = r.out.rsplit("--receipt ", 1)[1].split()[0]
             self.sign()
         return r
 
     def go(self, *args, want=0, receipt=None):
-        r = self.pipe("go", V, "--receipt", receipt or self.receipt, *args)
+        r = self.pipe("go", self.v, "--receipt", receipt or self.receipt, *args)
         if want is not None and r.code != want:
             raise AssertionError(f"pipe go ended {r.code}, not {want}:\n{r.out}\n{self.red_logs()}")
         return r
@@ -561,7 +604,7 @@ class World:
         return "\n".join(f"--- {s['step']}\n{self.pipe('log', s['step']).out[-1500:]}" for s in d.get("steps", []) if s.get("verdict") not in ("PASS", None))
 
     def status(self):
-        return json.loads(self.pipe("status", V, "--json").out)
+        return json.loads(self.pipe("status", self.v, "--json").out)
 
     def releases(self, tag):
         return [r for r in json.loads(read(f"{self.base}/github/state.json"))["releases"] if r["tag_name"] == tag]
@@ -576,9 +619,9 @@ class World:
     def manifests(self):
         """{channel: version} as a launcher sees them, web server and GitHub."""
         out = {}
-        for ch in ("dev", "beta"):
+        for ch in self.out():
             out[f"web-{ch}"] = json.loads(read(f"{self.web}/updates/{ch}/latest.json"))["version"]
-            r = self.releases(f"updates-{ch}")[0]
+            r = json.loads(self.gh("api", f"repos/{GITHUB}/releases/latest")) if ch == "stable" else self.releases(f"updates-{ch}")[0]
             out[f"github-{ch}"] = json.loads(read(f"{self.base}/github/assets/{r['id']}/latest.json"))["version"]
         return out
 
@@ -589,14 +632,15 @@ class World:
     # ------------------------------------------------------------ copies, for many tries of one step
 
     IN_MEMORY = ("nexus", "registry")
-    PLACES = ("private.toml", "port", f"state/{V}/ledger.jsonl", "bin/ssh", "bin/git", "bin/gh", "bin/curl")
+    PLACES = ("private.toml", "port", "bin/ssh", "bin/git", "bin/gh", "bin/curl")
 
     def keep(self, folder):
         """Everything as it is now, in a folder outside this world."""
         shutil.rmtree(folder, ignore_errors=True)
         run("cp", "-a", self.base, folder)
         memory = {k: {n: copy.deepcopy(v) for n, v in vars(getattr(self, k)).items() if n != "lock"} for k in self.IN_MEMORY}
-        return types.SimpleNamespace(folder=folder, was=self.base, memory=memory, site0=self.site0, build=self.build, top=self.top, receipt=self.receipt, old_image=self.old_image)
+        return types.SimpleNamespace(folder=folder, was=self.base, memory=memory, site0=self.site0, build=self.build, top=self.top, receipt=self.receipt, old_image=self.old_image,
+                                     v=self.v, channels=self.channels, stable=self.stable)
 
     def take(self, kept):
         """This world becomes a copy of what keep() gave, with its own folder and servers."""
@@ -606,7 +650,7 @@ class World:
             for n, v in kept.memory[k].items():
                 setattr(getattr(self, k), n, copy.deepcopy(v))
         self.site0, self.build, self.top, self.receipt, self.old_image = kept.site0, kept.build, kept.top, kept.receipt, kept.old_image
-        for p in [*self.PLACES, *(str(x.relative_to(self.base)) for x in Path(self.base).glob("state/*/*/inputs.json"))]:
+        for p in [*self.PLACES, *(str(x.relative_to(self.base)) for g in ("state/*/*/inputs.json", "state/*/ledger.jsonl") for x in Path(self.base).glob(g))]:
             if os.path.exists(f"{self.base}/{p}"):
                 put(f"{self.base}/{p}", read(f"{self.base}/{p}").replace(kept.was, self.base), os.stat(f"{self.base}/{p}").st_mode & 0o777)
         put(f"{self.base}/port", str(self.port))
@@ -627,7 +671,7 @@ class World:
         os.makedirs(f"{self.base}/in")
         for k in ("release", "image", "symbols"):
             run("cp", "-al", f"{self.base}/{k}", f"{self.base}/in/{k}")
-        run("cp", "-a", f"{self.state}/{V}/{self.receipt[:12]}/in", f"{self.base}/in/receipt")
+        run("cp", "-a", f"{self.state}/{self.v}/{self.receipt[:12]}/in", f"{self.base}/in/receipt")
 
     def step(self, step, kill_at=0, kill_after=0.0):
         """Runs a step and its verify as the engine does. kill_at: at that moment; kill_after: after so many seconds.

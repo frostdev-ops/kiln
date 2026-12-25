@@ -3,5 +3,4 @@
 # history is near it, and no public file names a page that nobody is to find.
 . pipeline/run/publish-lib.sh
 need site.repo public.repo public.files public.unlisted
-python3 -I tools/release/lib/publish_git.py check-public "$P_site_repo" "$(site private)" "$P_public_repo" "$PUB0" "$(site public)" -- "${P_public_files[@]}" -- \
-  ${P_public_unlisted[@]+"${P_public_unlisted[@]}"}
+python3 -I tools/release/lib/publish_git.py check-public "$P_site_repo" "$(site private)" "$P_public_repo" "$PUB0" "$(site public)"

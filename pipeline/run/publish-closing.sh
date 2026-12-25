@@ -8,6 +8,11 @@ look() {
   git -C "$P_kiln_repo" cat-file -e "$(rel get "$PIPE_OUT/closing.json" commit)^{commit}" || not_yet "the commit is not in the clone"
 }
 act() {
+  if [[ -n $BETA ]]; then   # nothing to close: a beta is announced nowhere, and main stays as it is
+    git -C "$P_kiln_repo" cat-file -e "$TOP^{commit}" 2>/dev/null || refuse "the local clone of Kiln has no ${TOP:0:12}: fetch it there"
+    printf '{"commit": "%s"}' "$TOP" >"$PIPE_OUT/closing.json"
+    return
+  fi
   bring "$P_kiln_repo" "$P_kiln_remote" "$P_kiln_main" "$MAIN0"
   git -C "$P_kiln_repo" cat-file -e "$TOP^{commit}" 2>/dev/null || refuse "the local clone of Kiln has no ${TOP:0:12}: fetch it there"
   python3 -I tools/release/lib/publish_git.py closing "$P_kiln_repo" "$TOP" "$MAIN0" "$V" "$DAY" "$MADE" "$P_author" "$PIPE_OUT/closing.json"

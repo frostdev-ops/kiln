@@ -100,7 +100,7 @@ why     = "every Linux ELF needs glibc 2.35 at most (objdump -p requirements, ar
 
 [target.publish-checks]
 why   = "what must hold before a receipt is written"
-steps = ["check-sums", "check-deb-direct", "check-bundle", "check-cli", "check-glibc", "check-glibc-rest", "check-release-data",
+steps = ["check-sums", "check-deb-direct", "check-bundle", "check-cli", "check-glibc", "check-glibc-rest", "check-updates", "check-release-data",
          "check-version-places", "check-server-image", "publish-ground"]
 
 [target.publish-ready]

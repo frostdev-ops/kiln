@@ -215,22 +215,32 @@ Everything about one release is data. The steps (`pipeline/checks/publish.toml`,
 ```sh
 pipe plan release:VERSION                            # before anything is built, on the commit that will be
 pipe run server-image --input release=DIR            # on a machine with docker; its outputs are the image folder
+pipe run publish-ask --input release=DIR             # asks every real service once and changes nothing
 pipe run release:VERSION --input release=DIR --input image=DIR --input symbols=DIR
 pipe go VERSION --receipt 0123456789ab
 ```
 
 0. **`pipe plan release:VERSION`** needs the commit alone. It exits 1 for a fault in the data file, the notes, or a place that names another version or API number
    (`check-version-places`, which takes the version from the newest data file, so a build can have it as its first step), and shows every sign-off as there or open.
+   Then it says in words what each step will do, what it leaves out for this release, from where on it is public, who may say go, and what nobody can take back.
 1. **`pipe run release:VERSION`** runs `publish-checks`, writes the receipt, then runs `publish-ready`: the closing commits (made, not pushed), the draft on
    GitHub, the download folder under a hidden name, the site staged, the Nexus texts and archives, and what was out before (for undo). HEAD must be the commit that was built
    plus commits that change only `docs/`, `tools/`, `pipeline/` and `agent/`. The same release gives the same receipt, so the command can be repeated.
+   One thing of it can be seen: the branch on GitHub, with the commits and the notes.
 2. **`pipe go VERSION --receipt ID`** publishes exactly those files. Another build has another receipt, so an old "go" can't publish it. First the ground is compared
-   with the receipt (Kiln's main, both sites, the live page, the channels, the day); then folder, GitHub, the channel manifests (public from here), and everything else side by side.
+   with the receipt (the files themselves, Kiln's main, both sites, the live page, the release's channels, the day); then folder, GitHub, the channel manifests (public from here), and everything else side by side.
    Without `--receipt` it only takes a patch, and only when the private file has `standing_go = "patches"`.
 3. **Finished** is a release when every step of `[target.publish]` was read back. Anything that was left out, red or forgotten is `open` in `pipe status VERSION`.
 
 **The hold** wins over every go until the first channel manifest is out: `pipe hold`, or `hold = "…"` in the data file on the disk. `go` asks before every step,
-and the manifests step asks once more right before each file.
+and the manifests step asks once more right before each file; that question and the line "public" in the ledger are one, so a hold is in time or is told that it is not.
+Before "go" it stops `pipe run` at the first step that sends something out. A stable release is a pre-release on GitHub until the manifests step, since GitHub's "latest" is the stable channel.
+
+**A release for the beta channel alone** (`channels = ["beta"]`, a version like `1.0.0-beta.2`) moves the beta manifests, the feed's beta line and the image's beta tag, and nothing else:
+`release.py`, `left_alone`, lists what is not done for it, and the plan says so. Its manifests and signatures call it `1.0.0+beta.2`. Its SDK stays out of the download folder.
+
+**Once it is public** nobody can prepare it again, so `go` always goes on: a branch that moved gets a merge, never a forced push; a channel that names a newer release is left alone, and so
+is all that follows the channels (feed, image tags, Nexus); a site that somebody else put live stays, and the step says what to do by hand.
 
 **Sign-offs** are what the release waits for from a person: `[[sign_off]]` in the data file names a file in the release's private folder (`<state>/VERSION/`) and what it must say.
 `{commit}` stands for the first 10 digits of the commit that was built, so an OK for an older build does not count. While one is open, `go` can't be given, also not by a
@@ -239,8 +249,8 @@ standing permission. `sign_off = []` says that there is none; leaving it out is 
 **Killed, stopped, red:** start the same command again. Each step looks first (`--look`), acts only on what is missing, and is read back (`verify`). Before a Nexus upload,
 which nobody can take back, the page's number of versions is written down; the next try compares it and knows whether the upload arrived.
 
-**`pipe undo VERSION`** stops a go that runs, puts the manifests back, then GitHub's release (a draft again), the image tags, the site, the feed and the links. It says what
-it can't take back.
+**`pipe undo VERSION`** stops a go that runs, puts the manifests back, then GitHub's release (a draft again), the image tags, the site, the feed and the links; only where they still
+name this release. It says what it can't take back, and ends with 2 when the build that players are offered now lacks files on the web server.
 
 **Exceptions** name one check, one file and a reason. `pipe accept STEP --release VERSION --reason "…"` writes them for what a red check found.
 
@@ -248,9 +258,9 @@ it can't take back.
 the step with a clear text when the private file has no such value. A script defines `look` and `act` and ends with `effect "$@"`; a step from before "go" ends with `prepare "$@"`
 and only looks while a go runs. A new step also needs its line in a target of `steps.toml`; a test says so.
 
-The receipt: `{schema, kind, version, made, day, commit, top, tree, api, release, notes, ground, steps, files, inputs}`. `commit` was built, `top` was checked and is pushed; `release` is
-the data file; each row of `steps` has `step kind key digest verdict class image env began wall_s built reused_from accepted`, each row of `files` and `inputs.NAME`
-`path mode sha256 size`. No machine, folder or address is in it: it goes to GitHub and into the download folder.
+The receipt: `{schema, kind, version, made, day, commit, top, tree, api, release, go, notes, ground, steps, files, inputs}`. `commit` was built, `top` was checked and is pushed; `release` is
+the data file; `go` says who may say go; each row of `steps` has `step kind key digest verdict class image env began wall_s built reused_from accepted`, each row of `files` and `inputs.NAME`
+`path mode sha256 size`. No machine, folder, address or person is in it: it goes to GitHub and into the download folder. A reason given to `pipe accept` is in it, word for word.
 
 The ledger, `<state>/VERSION/ledger.jsonl`, has lines like the journal's: `receipt prepare ready go step public finished undo undone hold lift`. One command at a time works on a release;
 `undo` and `hold` don't wait for it.

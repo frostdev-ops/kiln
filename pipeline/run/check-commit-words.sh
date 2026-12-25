@@ -1,15 +1,8 @@
 #!/usr/bin/env bash
-# The messages of every commit this release pushes, its notes and its data file: no attribution line, no banned word, no name of a mod
-# that is not published. The three lists are private; a finding names the entry, never the word.
+# Everything a person wrote that this release makes public: the messages of the commits it pushes, its notes and those in its folder, and the
+# receipt with all of the data file in it. No attribution line, no banned word, no name of a mod that is not published. The three lists are
+# private: publish_git.py reads them itself, so that no command line holds them, and a finding names the entry, never the word.
 . pipeline/run/publish-lib.sh
-need words.attribution words.banned words.unpublished kiln.repo public.repo
-python3 -I - "$TMPDIR/lists.json" "${#P_words_attribution[@]}" "${#P_words_banned[@]}" ${P_words_attribution[@]+"${P_words_attribution[@]}"} \
-  ${P_words_banned[@]+"${P_words_banned[@]}"} ${P_words_unpublished[@]+"${P_words_unpublished[@]}"} <<'PY'
-import json, sys
-a, b = int(sys.argv[2]), int(sys.argv[3])
-w = sys.argv[4:]
-json.dump({"attribution": w[:a], "banned": w[a:a + b], "unpublished": w[a + b:]}, open(sys.argv[1], "w"))
-PY
-printf '%s\n' "$HEADLINE" "$SUMMARY" "$BANNER" >"$TMPDIR/$V.toml"
-python3 -I tools/release/lib/publish_git.py words "$TMPDIR/lists.json" "kiln=$P_kiln_repo:$MAIN0..$(closing commit)" "public-site=$P_public_repo:$PUB0..$(site public)" -- \
-  "$PIPE_IN/receipt/notes.md" "$TMPDIR/$V.toml"
+need words.attribution words.banned words.unpublished kiln.repo kiln.remote public.repo public.remote
+python3 -I tools/release/lib/publish_git.py words "kiln=$P_kiln_repo:$P_kiln_remote:$MAIN0..$(closing commit)" "public-site=$P_public_repo:$P_public_remote:$PUB0..$(site public)" -- \
+  "$PIPE_IN/receipt/notes.md" "$PIPE_IN/release/RELEASE-NOTES.md" "$PIPE_IN/receipt/receipt.json"

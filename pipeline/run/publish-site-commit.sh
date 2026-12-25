@@ -5,10 +5,15 @@
 need site.repo site.remote site.main site.update site.files public.repo public.remote public.main public.files author
 look() {
   [[ -s $PIPE_OUT/site.json ]] || not_yet "not made in this run"
+  [[ -z $BETA ]] || { echo "a beta changes nothing on the site"; return; }
   git -C "$P_site_repo" cat-file -e "$(rel get "$PIPE_OUT/site.json" private)^{commit}" || not_yet "the commit is not in the clone"
 }
 act() {
   local s=$TMPDIR/site command bad tree new patterns name mail
+  if [[ -n $BETA ]]; then
+    printf '{"private": "%s", "public": "%s"}' "$SITE0" "$PUB0" >"$PIPE_OUT/site.json"
+    return
+  fi
   bring "$P_site_repo" "$P_site_remote" "$P_site_main" "$SITE0"
   bring "$P_public_repo" "$P_public_remote" "$P_public_main" "$PUB0"
   git clone -q --shared --no-checkout "$P_site_repo" "$s"

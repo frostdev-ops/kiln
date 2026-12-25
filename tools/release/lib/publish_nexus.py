@@ -6,13 +6,20 @@ before each POST the file's number of versions is written down: a step that was 
   publish_nexus.py CONFIG.json ready          save the page's text, make the new one, the changelog and the archives (reads only)
   publish_nexus.py CONFIG.json file KIND      one new version of that file
   publish_nexus.py CONFIG.json page           the changelog and the page's text
+  publish_nexus.py CONFIG.json ask            what the page says now, and the text this release would give it (reads only)
 With --look: change nothing, exit 1 and say what is missing.
+NOT TRIED against the real page yet as a step: how long after a POST the page still shows the old number of versions. For settle_s seconds
+after a POST whose answer was lost nothing is sent again; were the page slower than that, a file could get its version twice.
 CONFIG: {release, version, api_number, banner, notes, keep, files, api, mod, page, env, state, settle_s, single_part_max, poll_s}
 """
+import contextlib
 import difflib
+import fcntl
+import hashlib
 import json
 import os
 import re
+import shutil
 import sys
 import time
 
@@ -43,6 +50,16 @@ def short(version):
     return version.split("-dev.")[-1]
 
 
+def slug(version):
+    """The name of the release's page on the site, as publish-feed.sh gives it: dev-33-34, 1-0-0"""
+    return version.split("-", 1)[-1].replace(".", "-")
+
+
+def sha(path):
+    with open(path, "rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+
 def new_text(live, version, api, banner):
     """The page's text for this release: in the box at the top, the four lines that name the release change, and nothing else."""
     lines = live.split("\n")
@@ -59,8 +76,8 @@ def new_text(live, version, api, banner):
             line, what = f"[b][color=#F9C74F]New in {n}[/color][/b] {banner}", "new"
         elif line.startswith("[b][color=#F9C74F]Mod authors[/color][/b] Mod API "):
             line, what = re.sub(r"Mod API \[b\][\d.]+\[/b\] \(use the [\w.-]+ SDK\)", f"Mod API [b]{api}[/b] (use the {n} SDK)", line), "api"
-        elif f"/tag/v{old}]" in line and f"dev-{o.replace('.', '-')}]" in line:
-            line, what = line.replace(f"dev-{o.replace('.', '-')}]", f"dev-{n.replace('.', '-')}]").replace(f"/tag/v{old}]", f"/tag/v{version}]") \
+        elif f"/tag/v{old}]" in line and f"/{slug(old)}]" in line:
+            line, what = line.replace(f"/{slug(old)}]", f"/{slug(version)}]").replace(f"/tag/v{old}]", f"/tag/v{version}]") \
                 .replace(f"What's new in {o}", f"What's new in {n}"), "links"
         else:
             continue
@@ -109,6 +126,16 @@ class Page:
 
     # ------------------------------------------------------------ before "go"
 
+    def ask(self):
+        c = self.c
+        live, files = plain(self.mod().get("description")), self.files()
+        new = new_text(live, c["version"], c["api_number"], c["banner"]) if c["files"] else live
+        print("\n".join(difflib.unified_diff(live.splitlines(), new.splitlines(), "the page now", "after this release", lineterm="", n=0)))
+        for kind in c["files"]:
+            f = files.get(nexus.KINDS[kind][1])
+            print(f"{kind}: " + (f"{f['versions_count']} versions, one more comes" if f else "NOT ON THE PAGE: a new file would be made there"))
+        return f"{len(self.changelogs())} changelogs of {c['version']} are there"
+
     def ready(self):
         c = self.c
         live, before, new = plain(self.mod().get("description")), self.text("page-before.bbcode"), self.text("page.bbcode")
@@ -142,6 +169,7 @@ class Page:
             if kind in nexus.LAUNCHER_KINDS:
                 nexus.validate_launcher_archive(z, REPO)
             os.makedirs(self.path(f"files/{kind}"), exist_ok=True)
+            self.write(f"files/{kind}.sha256", sha(z))
             os.replace(z, self.path(f"files/{kind}/{os.path.basename(z)}"))
             print(f"{kind}: {os.path.basename(z)}")
         return f"the page's text, the changelog and {len(c['files'])} archives are ready"
@@ -149,7 +177,9 @@ class Page:
     def archive(self, kind):
         folder = self.path(f"files/{kind}")
         names = [n for n in os.listdir(folder) if not n.endswith(".tmp")] if os.path.isdir(folder) else []
-        return f"{folder}/{names[0]}" if names else None
+        if not names or sha(f"{folder}/{names[0]}") != self.text(f"files/{kind}.sha256"):  # not made, or not what was made
+            return None
+        return f"{folder}/{names[0]}"
 
     # ------------------------------------------------------------ after "go"
 
@@ -178,7 +208,20 @@ class Page:
             time.sleep(min(left, 2))
         return left > 0
 
+    @contextlib.contextmanager
+    def turn(self):
+        """One upload after the other, as always: six at once is something nobody ever tried there."""
+        with open(self.path("upload.lock"), "w", encoding="utf-8") as f:
+            fcntl.flock(f, fcntl.LOCK_EX)
+            yield
+
     def file(self, kind):
+        if self.look:
+            return self.one_file(kind)
+        with self.turn():
+            return self.one_file(kind)
+
+    def one_file(self, kind):
         c = self.c
         category, name, about = nexus.KINDS[kind]
         done = self.record(kind)
@@ -203,7 +246,7 @@ class Page:
             raise Missing(f"{kind} has no version of this release")
         z = self.archive(kind)
         if not z:
-            raise nexus.Fail(f"the archive of {kind} is not there: pipe run release:{c['version']} makes it")
+            raise nexus.Fail(f"the archive of {kind} is not there, or it was changed after it was made ({self.path(f'files/{kind}')})")
         have = self.files().get(name)
         body = {"upload_id": nexus.upload(self.api, z, c["single_part_max"], poll_s=c["poll_s"]), "name": name, "version": c["version"], "description": about,
                 "file_category": category, "allow_mod_manager_download": False, "primary_mod_manager_download": False,
@@ -218,10 +261,8 @@ class Page:
         return self.uploaded(kind, name, version, before + 1)
 
     def uploaded(self, kind, name, version, after):
+        shutil.rmtree(self.path(f"files/{kind}"), ignore_errors=True)  # first of all: without it nothing can go up a second time
         self.write(f"{kind}.json", json.dumps({"version": str(version), "after": after, "at": time.time()}))
-        z = self.archive(kind)
-        if z:
-            os.unlink(z)
         return f"{name}: version {version} added"
 
     def page(self):
@@ -262,7 +303,7 @@ def main(argv):
     path, what, *a = [x for x in argv if x != "--look"]
     with open(path, encoding="utf-8") as f:
         page = Page(json.load(f), look)
-    print({"ready": page.ready, "file": page.file, "page": page.page}[what](*a))
+    print({"ready": page.ready, "ask": page.ask, "file": page.file, "page": page.page}[what](*a))
 
 
 if __name__ == "__main__":

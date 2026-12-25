@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # The download folder on the web server under a name nobody links to, every file checked there. publish-folder renames it after "go".
-# Out of it stay nexus/ (only Nexus gets it) and updates/ (the manifests go last); its SHA256SUMS lists what is there.
+# Out of it stay nexus/ (only Nexus gets it), updates/ (the manifests go last) and a beta's sdk/; its SHA256SUMS lists what is there.
 # A "go" that ended before the release was public may have given an earlier receipt's folder its name already: it is hidden again.
 . pipeline/run/publish-lib.sh
 need host.name host.root
 to=$(hidden) final=$P_host_root/downloads/$V
+out='nexus|updates' sdk=()
+[[ -z $BETA ]] || { out+='|sdk'; sdk=(--exclude /sdk/); }
 {
-  grep -Ev '^[0-9a-f]+  (nexus|updates)/' "$PIPE_IN/release/SHA256SUMS"
+  grep -Ev '^[0-9a-f]+  ('"$out"')/' "$PIPE_IN/release/SHA256SUMS"
   printf '%s  receipt.json\n' "$(sha <"$PIPE_IN/receipt/receipt.json")"
 } >"$TMPDIR/SHA256SUMS"
 want=$(sha <"$TMPDIR/SHA256SUMS")
@@ -23,7 +25,7 @@ act() {
   local old
   [[ -n $EVER ]] || remote "if test -d $(q "$final"); then rm -rf -- $(q "$to") && mv -T $(q "$final") $(q "$to"); fi"
   remote "mkdir -p $(q "$to") && rm -f $(q "$to.ok")"
-  upload --delete --exclude /updates/ --exclude /nexus/ --exclude /SHA256SUMS --exclude /receipt.json "$PIPE_IN/release/" "$P_host_name:$to/"
+  upload --delete --exclude /updates/ --exclude /nexus/ ${sdk[@]+"${sdk[@]}"} --exclude /SHA256SUMS --exclude /receipt.json "$PIPE_IN/release/" "$P_host_name:$to/"
   upload "$PIPE_IN/receipt/receipt.json" "$TMPDIR/SHA256SUMS" "$P_host_name:$to/"
   remote "cd $(q "$to") && sha256sum --quiet -c SHA256SUMS && test \$(find . -type f | wc -l) = \$((\$(wc -l <SHA256SUMS) + 1)) && printf %s $want >$(q "$to.ok")" ||
     refuse "what arrived on the web server is not the release (the log names the files): start the same command again"

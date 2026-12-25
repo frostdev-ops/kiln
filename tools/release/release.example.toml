@@ -3,16 +3,16 @@
 schema   = 1
 version  = "0.2.0-dev.33.34"
 api      = "0.2.79"
-channels = ["dev", "beta"]            # stable, dev, beta: which channels name this release
+channels = ["dev", "beta"]            # stable, dev, beta: which channels name this release. A test build (1.0.0-beta.2): exactly ["beta"]
 headline = "One line for the launcher's Play page"     # at most 160 characters
 summary  = "A sentence for the status feed"            # may be left out: then the first line of the manifest's notes
 must_say = ["a sentence that must be in the notes"]    # may be left out: promises to somebody, checked word for word
-hold     = ""                         # a reason stops every `pipe go`, also one that runs, until the channel manifests are out
+hold     = ""                         # a reason stops `pipe run` before it sends anything out, and every `pipe go`, until the channel manifests are out
 # sign_off = []                       # instead of the tables below, when the release waits for nobody
 
 [nexus]
 banner = "What the box at the top of the Nexus page says about this release."
-files  = ["launcher-windows", "launcher-linux", "launcher-deb", "runtime", "server", "sdk"]     # which files get a new version
+files  = ["launcher-windows", "launcher-linux", "launcher-deb", "runtime", "server", "sdk"]     # which files get a new version; [] leaves the page alone
 
 [[sign_off]]                          # what a person must have written before "go": a file in the release's private folder.
 name     = "the labs on these files"  # `pipe plan` shows each one as there or open, long before anything is built

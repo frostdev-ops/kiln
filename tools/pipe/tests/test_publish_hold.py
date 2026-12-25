@@ -24,6 +24,20 @@ class Hold(Prepared):
         self.assertEqual(0, w.pipe("hold", V, "--lift").code)
         self.assertIn("FINISHED", w.go().out)
 
+    def test_a_hold_before_anything_was_sent(self):
+        """Said before the release is prepared: then nothing leaves this machine, and the branch with the notes is not seen on GitHub either."""
+        w = self.world(self.fresh)
+        w.pipe("hold", V, "--reason", "the owner said wait", "--by", "owner")
+        self.assertIn("the owner said wait (owner): nothing leaves this machine", w.pipe("plan", f"release:{V}").out)
+        self.assertIn("no further step sends anything out", w.prepare(want=5).out)
+        self.assertFalse(os.path.exists(f"{w.base}/log/push"), "something was pushed")
+        self.assertEqual([], w.releases(f"v{V}"))
+        self.assertEqual([], [n for n in os.listdir(f"{w.web}/downloads") if n.startswith(".")])
+        self.assertEqual([w.site0], os.listdir(f"{w.base}/live/releases"))
+        w.pipe("hold", V, "--lift")
+        w.prepare()
+        w.go()
+
     def test_a_hold_in_the_data_file_on_the_disk_wins_too(self):
         w = self.world(self.ready)
         w.data(hold="not before Friday")
@@ -44,6 +58,8 @@ class Hold(Prepared):
         put(f"{w.base}/bin/gh", gh.replace('elif what == "edit":\n', f'elif what == "edit":\n    open({ledger!r}, "a").write({line!r} + "\\n")\n'), 0o755)
         r = w.go(want=5)
         self.assertIn("on hold: stop (owner)", r.out)
+        self.assertIn(f"but this is out already: the download folder downloads/{V}", r.out)
+        self.assertIn(f"the release v{V} on GitHub", r.out)
         self.assertEqual({OLD}, set(w.manifests().values()))
         self.assertEqual({}, w.nexus.uploads)
         put(f"{w.base}/bin/gh", gh, 0o755)
