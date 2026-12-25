@@ -1,0 +1,49 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""makensis for the Windows launcher's setup (build-windows.sh puts this folder first on PATH): the Kiln runtime, a zip
+already, is stored in the setup as it is instead of being compressed a second time, which was most of the packing time.
+
+Tauri has no setting for it, so this changes the script Tauri wrote for this one setup, in two places, and then runs the
+real makensis ($KILN_MAKENSIS) with the same arguments:
+  - LZMA over each file instead of one stream over all of them (/SOLID): only then can a file be left alone
+  - SetCompress off before the runtime's File line, SetCompress auto after it
+Each place has to be there exactly once. When a new Tauri writes its script another way this stops, and says so.
+The setup is about 2.5 % larger. KILN_SETUP_STORE_RUNTIME=0: Tauri's script as it is (build-windows.sh)."""
+import os
+import re
+import sys
+
+SOLID = re.compile(rb'^([ \t]*)SetCompressor /SOLID "lzma"([ \t]*\r?)$', re.M)
+RUNTIME = re.compile(rb'^([ \t]*)(File /a "/oname=runtime[\\/]kiln-runtime\.zip" "[^"\r\n]+")([ \t]*)(\r?)$', re.M)
+
+
+def stop(why):
+    sys.exit("makensis (tools/launcher/nsis-store-runtime): %s. KILN_SETUP_STORE_RUNTIME=0 packs the setup without this step." % why)
+
+
+def store_runtime(text):
+    for what, pattern in (('SetCompressor /SOLID "lzma"', SOLID), ("the File line of runtime/kiln-runtime.zip", RUNTIME)):
+        n = len(pattern.findall(text))
+        if n != 1:
+            stop("Tauri's installer script has %s %d times, not once; did its template change (@tauri-apps/cli in launcher/bun.lock)?" % (what, n))
+    text = SOLID.sub(rb'\1SetCompressor "lzma"\2', text)
+    return RUNTIME.sub(lambda m: b"%sSetCompress off%s\n%s%s%s%s\n%sSetCompress auto%s" % (
+        m[1], m[4], m[1], m[2], m[3], m[4], m[1], m[4]), text)
+
+
+def main():
+    real, args = os.environ.get("KILN_MAKENSIS", ""), sys.argv[1:]
+    if not os.path.isfile(real) or os.path.samefile(real, __file__):
+        stop("KILN_MAKENSIS does not name the real makensis: '%s'" % real)
+    if args and args[-1].endswith(".nsi"):
+        with open(args[-1], "rb") as f:
+            text = f.read()
+        text = store_runtime(text)
+        with open(args[-1], "wb") as f:
+            f.write(text)
+        print("the runtime is stored in the setup, not compressed again", flush=True)
+    os.execv(real, [real, *args])
+
+
+if __name__ == "__main__":
+    main()
