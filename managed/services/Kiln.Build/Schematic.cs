@@ -57,7 +57,8 @@ public sealed class PasteOptions
     public bool Props { get; init; } = true;
 
     /// <summary>The loot every container the paste places gives (<see cref="PropLoot"/>; Fresh: each from the nearest
-    /// loaded spawner's node). Default <see cref="PropLoot.Template"/>. Since 1.0.</summary>
+    /// loaded spawner's node). Default <see cref="PropLoot.Template"/>. On a game build whose layout Kiln does not have any
+    /// other value places no prop (<see cref="PasteResult.PropsFailed"/>). Since 1.0.</summary>
     public PropLoot Loot { get; init; }
 
     /// <summary>Remove building props (UsedItem) already inside the target box first.</summary>
@@ -562,6 +563,7 @@ public sealed class Schematic
     public async Task<PasteResult> PasteAt(CellPos corner, PasteOptions? options = null)
     {
         var o = options ?? new PasteOptions();
+        if (!Enum.IsDefined(o.Loot)) throw new ArgumentOutOfRangeException(nameof(options), o.Loot, "PasteOptions.Loot is not a PropLoot value");
         var box = new CellBox(corner.X, corner.Y, corner.Z, SizeX, SizeY, SizeZ);
         var bo = new BuildOptions { Flags = o.Flags, Actor = o.Actor, Journal = o.Journal, Transaction = o.Transaction, Label = o.Label ?? $"paste {Name}".Trim(), Loot = o.Loot };
         if (!await Build.Load(box, o.LoadTimeout)) return new PasteResult(box, Build.NotLoaded(box), 0, 0, 0, 0, []);

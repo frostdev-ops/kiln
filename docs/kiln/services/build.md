@@ -605,9 +605,16 @@ if (freshLoot && Build.LootOf(chest) is { Node: 0 })
 
 - A prop that holds no loot container is placed as usual, whatever the value.
 - `LootNode` with any other value than `Fresh` is an `ArgumentException`. On a game build whose layout Kiln does not
-  have, anything but `Template` is a `BuildException` and nothing is placed.
+  have, anything but `Template` is a `BuildException` and nothing is placed; a paste counts its props in `PropsFailed`.
+- A transaction's or job's `Options` carry the choice it was opened with; a paste that joins it takes its own
+  `PasteOptions.Loot`. A [schematic site](#plan-a-schematic-site) and a structure of a data pack place their containers
+  as `Template`.
 - `Build.LootOf(entity)` reads it back, for chests of the world too: the node, and whether the loot has rolled.
-- **Undo and redo** put an emptied chest back emptied. Other containers come back as their template's own, as before.
+- A `Fresh` chest is like one of the world: it can roll again when the game renews its node's loot. `None` never does. To
+  choose the items yourself, use a [loot chest policy](loot-chests.md).
+- **Undo and redo** put a removed container back in the state it was in. One that has rolled comes back with the items it
+  still held and gives nothing more, also when the game would have renewed it; one nobody has opened yet still rolls, from
+  the same node. Where the game build takes no choice it comes back as its template's own, and `Reason` says so.
 - Kiln writes the choice before the game has looked at the new chest. The game skips a container whose rolled mark
   matches its node's loot version, and node 0 never changes ([RE notes](../../re/content.md)).
 - Server side only: clients of any Kiln version see what the server's chest holds.
@@ -815,7 +822,9 @@ catch (BuildException)
 
 `Rollback` takes back what the group has written so far and closes it. It works as an undo does: cells, props, water and
 recorded state, at the job pace, in turn with undos and redos. What someone else changed since is left alone
-(`CellsKept`, and `Reason` says so), as it is by an undo. No history entry is made and nothing can be redone. A write
+(`CellsKept`, and `Reason` says so), as it is by an undo. No history entry is made and nothing can be redone, also when
+something could not be put back (a removed prop the game refuses, items that do not fit): `Complete` is false and `Reason`
+names it, so read them. A write
 that failed partway is taken back too, as far as the cells could still be read. The task answers an `UndoResult` with
 `Id` 0, and each run posts a `BuildEditEvent` of kind `Undo` with `ReversedId` 0.
 
@@ -823,6 +832,8 @@ Pass `BuildHistoryOptions` to ask protected zones and player bases first, to can
 is refused, canceled or fails leaves the group open with what is left: call `Rollback` again to go on, or `Commit` it to
 keep the rest as one history entry (an undo of that entry takes back what is left). Once a rollback has begun to write, no
 more edits join the group. A `Dispose` or the mod's unload while it runs waits for it; `Commit` refuses until it ends.
+A run that ended before it wrote anything leaves the group as it was, open for more edits too. A group whose server world has
+ended (a game client that hosts one world after another) is closed and writes nothing: `Rollback` answers not complete.
 `CheckUndo` and the history lists are about committed entries only. A group with a water edit still running refuses
 until that is awaited, and a job's group is the job's to roll back (`BuildJob.Cancel`).
 

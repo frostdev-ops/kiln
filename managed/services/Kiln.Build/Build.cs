@@ -761,6 +761,9 @@ public static partial class Build
         var entry = own && o.Journal ? Journal.Begin(BuildEditKind.PlaceProp, o) : into;
         var (rc, id) = SubmitProp(t, template, name, position, rotation, itemId, o);
         if (rc == BuildNative.Revoked) return EntityId.None;  // zone / base / altar: refused
+        if (rc == BuildNative.Unavailable && o.Loot != PropLoot.Template)
+            throw new BuildException($"kiln.build place prop {name ?? template.ToString()}: unavailable (this game build takes no "
+                + "BuildOptions.Loot, or the world is not running); see kiln.log", rc);
         Check(rc, $"place prop {name ?? template.ToString()}");
         var e = new EntityId(id);
         // A reversal's inverse records the id at once (since 1.0; the reversal reserved the room), so an exception from here
@@ -843,19 +846,19 @@ public static partial class Build
         // 0.2.0-dev.32.18), read before the game destroys it, so undo puts them back on the prop it recreates.
         var states = into is null ? null : JournalStates.Removing(info.Entity);
         var items = into is null ? null : JournalItems.Snapshot(info);
-        var emptied = into is not null && GivesNothing(info.Entity);  // since 1.0: it comes back giving nothing
+        var loot = into is null ? default : LootToKeep(info.Entity);  // since 1.0: so that no chest comes back full
         // A reversal's inverse records it before the removal (since 1.0), so an exception after the game destroyed the prop
         // (out of memory included) never loses it; taken back when the prop is still there.
         var first = into is { Literal: true };
         var mark = first ? into!.States.Count : 0;
-        if (first) into!.AddRemoved(info, states, items, emptied);
+        if (first) into!.AddRemoved(info, states, items, loot);
         var rc = BuildNative.By(t, out var owner) is var by && by != null ? by->PropRemoveBy(owner, info.Entity.Value) : t->PropRemove(info.Entity.Value);
         if (first && rc != BuildNative.Ok && (rc == BuildNative.NotFound || Prop(info.Entity) is not null)) into!.DropRemoved(info, mark);
         if (rc == BuildNative.NotFound) return false;
         // A removal that answers an error can still have destroyed the prop: recorded then too (since 1.0).
-        if (!first && into is not null && rc != BuildNative.Ok && Prop(info.Entity) is null) into.AddRemoved(info, states, items, emptied);
+        if (!first && into is not null && rc != BuildNative.Ok && Prop(info.Entity) is null) into.AddRemoved(info, states, items, loot);
         Check(rc, "remove prop");
-        if (!first) into?.AddRemoved(info, states, items, emptied);
+        if (!first) into?.AddRemoved(info, states, items, loot);
         return true;
     }
 

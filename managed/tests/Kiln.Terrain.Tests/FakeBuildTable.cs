@@ -409,7 +409,7 @@ internal static unsafe class FakeBuildTable
             Cells.Clear(); Props.Clear(); TemplateScales.Clear(); WaterBases = []; BaseReadsAvailable = true; BasesResultOverride = null; BasesCalls = 0;
             FailAfterFirstCell = FailWrites = HidePropInfo = LoseReadback = DenyDryProp = UnverifiedWrite = false;
             ZoneAfterWrites = -1; FailRemoveAfter = -1; ReleaseCalls = 0;
-            FailPlaceAfter = -1;
+            FailPlaceAfter = -1; NoLootChoice = false;
             PatchNotLoadedAt = -1; PatchRefusal = 0; PatchRefusalZone = 0; PatchFaultAt = -1;
             _loaded = true;
             _commits = 0;
@@ -467,6 +467,9 @@ internal static unsafe class FakeBuildTable
     public static float LastPlaceScale;
     /// <summary>The loot choice and node the last prop_place was asked with (KilnBuildProp.loot, .loot_node).</summary>
     public static uint LastPlaceLoot, LastPlaceLootNode;
+    /// <summary>This game build takes no loot choice: prop_place answers "unavailable" to one, as the native service does
+    /// when it cannot read the loot components' layout. Cleared by <see cref="Reset"/>.</summary>
+    public static bool NoLootChoice;
     /// <summary>Templates with a scale of their own (a ScaleComponent's uniformScale), the scale a prop placed without
     /// one gets. Cleared by <see cref="Reset"/>.</summary>
     public static readonly Dictionary<Guid, float> TemplateScales = new();
@@ -492,6 +495,7 @@ internal static unsafe class FakeBuildTable
     {
         *id = 0;
         if ((*(uint*)(p + 4) & BuildNative.FDryRun) != 0) return DenyDryProp ? BuildNative.Revoked : Ok;
+        if (NoLootChoice && *(uint*)p >= 120 && *(uint*)(p + 112) != 0) return BuildNative.Unavailable;
         if (FailPlaceAfter == 0) return BuildNative.Revoked;
         if (FailPlaceAfter > 0) FailPlaceAfter--;
         *id = ++_nextProp;

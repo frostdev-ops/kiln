@@ -81,6 +81,63 @@ public sealed class BuildPropLootTests : IDisposable
         kiln.Run(() => Assert.Null(Build.LootOf(EntityId.None)));
     }
 
+    // A chest that has rolled gives nothing more after an undo; one nobody has opened still rolls, from the same node.
+    [Theory]
+    [InlineData(3u, 7u, null, 1u, 0u)]
+    [InlineData(0u, 7u, null, 2u, 7u)]
+    [InlineData(0u, 0u, 9u, 2u, 9u)]   // a chest of the world: the new one has no SceneLootNodeId
+    public async Task A_chest_keeps_its_loot_state_through_undo_and_redo(uint version, uint node, uint? sceneNode, uint loot, uint from)
+    {
+        using var kiln = Start();
+        const string owner = "player:93184";
+        var chest = kiln.Run(() => Build.PlaceProp(Guid.NewGuid(), At, options: new BuildOptions { Journal = false }));
+        Container(chest, version, node, sceneNode);
+        Assert.True(kiln.Run(() => Build.RemoveProp(chest, Options(93184))));
+        await kiln.Run(() => Build.Undo(owner));
+        Assert.Equal((loot, from), (FakeBuildTable.LastPlaceLoot, FakeBuildTable.LastPlaceLootNode));
+
+        // the redo removes the new one, and the next undo puts it back with what that one had
+        Container(FakeBuildTable.LastPlaced, version: loot == 1 ? 1u : 0u, node: from);
+        await kiln.Run(() => Build.Redo(owner));
+        await kiln.Run(() => Build.Undo(owner));
+        Assert.Equal((loot, from), (FakeBuildTable.LastPlaceLoot, FakeBuildTable.LastPlaceLootNode));
+    }
+
+    [Fact]
+    public async Task A_group_carries_the_choice_and_an_undo_of_it_keeps_the_loot_state()
+    {
+        using var kiln = Start();
+        var chest = kiln.Run(() => Build.PlaceProp(Guid.NewGuid(), At, options: new BuildOptions { Journal = false }));
+        Container(chest, version: 1, node: 7);
+        kiln.Run(() =>
+        {
+            using var group = Build.BeginTransaction(Options(93185, PropLoot.Fresh, 0x26ad4));
+            Build.PlaceProp(Guid.NewGuid(), At, options: group.Options);
+            Assert.Equal((2u, 0x26ad4u), (FakeBuildTable.LastPlaceLoot, FakeBuildTable.LastPlaceLootNode));
+            Assert.True(Build.RemoveProp(chest, group.Options));
+        });
+        await kiln.Run(() => Build.Undo("player:93185"));
+        Assert.Equal((1u, 0u), (FakeBuildTable.LastPlaceLoot, FakeBuildTable.LastPlaceLootNode));
+    }
+
+    // A game build that takes no loot choice must not keep the chest itself from coming back.
+    [Fact]
+    public async Task Where_no_choice_can_be_made_a_placement_says_so_and_an_undo_still_puts_the_chest_back()
+    {
+        using var kiln = Start();
+        var chest = kiln.Run(() => Build.PlaceProp(Guid.NewGuid(), At, options: new BuildOptions { Journal = false }));
+        Container(chest, version: 1, node: 0);
+        Assert.True(kiln.Run(() => Build.RemoveProp(chest, Options(93186))));
+        FakeBuildTable.NoLootChoice = true;
+        var no = kiln.Run(() => Assert.Throws<BuildException>(() => Build.PlaceProp(Guid.NewGuid(), At, options: Options(93187, PropLoot.None))));
+        Assert.Contains("BuildOptions.Loot", no.Message);
+        var before = FakeBuildTable.LastPlaced;
+        var undo = (await kiln.Run(() => Build.Undo("player:93186")))!;
+        Assert.NotEqual(before, FakeBuildTable.LastPlaced);
+        Assert.Equal((false, 1), (undo.Complete, undo.PropsRestored));
+        Assert.Contains("template's own loot", undo.Reason);
+    }
+
     [Fact]
     public async Task An_emptied_chest_comes_back_emptied_and_any_other_as_its_template()
     {

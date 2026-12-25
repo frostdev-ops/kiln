@@ -99,8 +99,10 @@ internal sealed partial class JournalEntry(BuildEditKind kind, string owner, boo
     // Since 0.2.0-dev.32.18 (JournalItems.cs): the items each removed container held, by the id it had; and for a container
     // this entry's reversal put back, what it held right after (null: not known), compared before it is removed again.
     public readonly Dictionary<EntityId, JournalInventory> RemovedItems = new();
-    // Removed containers that gave nothing for good (Build.GivesNothing): put back as PropLoot.None. Since 1.0.
-    public HashSet<EntityId>? Emptied;
+    // The loot a removed container is put back with (Build.LootToKeep), where that is not its template's own. Since 1.0.
+    public Dictionary<EntityId, (PropLoot Loot, uint Node)>? RemovedLoot;
+    public (PropLoot Loot, uint Node) LootOfRemoved(EntityId entity) =>
+        RemovedLoot is not null && RemovedLoot.TryGetValue(entity, out var loot) ? loot : (PropLoot.Template, 0u);
     public readonly Dictionary<EntityId, string?> PlacedItems = new();
     // Since 1.0: the reversal of this entry a run has begun and history has not recorded. The next run of the entry goes on
     // with it, so nothing is written or put back twice and its inverse stays whole.
@@ -220,19 +222,20 @@ internal sealed partial class JournalEntry(BuildEditKind kind, string owner, boo
         _boundsStale = true;
         Removed.RemoveAt(Removed.Count - 1);
         RemovedItems.Remove(p.Entity);
-        Emptied?.Remove(p.Entity);
+        RemovedLoot?.Remove(p.Entity);
         States.RemoveRange(states, States.Count - states);
     }
 
     // states, items: what goes with the prop (since 0.2.0-dev.32.18; JournalStates.OnRemoval, JournalItems.Snapshot),
     // recorded with its removal.
-    public void AddRemoved(PlacedProp p, List<JournalStatePatch>? states = null, JournalInventory? items = null, bool emptied = false)
+    public void AddRemoved(PlacedProp p, List<JournalStatePatch>? states = null, JournalInventory? items = null,
+        (PropLoot Loot, uint Node) loot = default)
     {
         // Placed then removed in one entry: neither is recorded, nor state patches or items on it (JournalStates.cs).
         if (ForgetPlaced(p.Entity)) return;
         if (states is not null) States.AddRange(states);
         if (items is not null) RemovedItems[p.Entity] = items;
-        if (emptied) (Emptied ??= new()).Add(p.Entity);
+        if (loot.Loot != PropLoot.Template) (RemovedLoot ??= new())[p.Entity] = loot;
         Removed.Add(p);
         BoundCell(Build.CellOf(p.Position));
     }
@@ -252,7 +255,7 @@ internal sealed partial class JournalEntry(BuildEditKind kind, string owner, boo
         }
         States.AddRange(other.States);
         foreach (var p in other.Removed)
-            AddRemoved(p, null, other.RemovedItems.GetValueOrDefault(p.Entity), other.Emptied?.Contains(p.Entity) == true);
+            AddRemoved(p, null, other.RemovedItems.GetValueOrDefault(p.Entity), other.LootOfRemoved(p.Entity));
     }
 }
 
@@ -658,12 +661,10 @@ internal sealed partial class JournalReversal
                 // hiding the loss.
                 var (scale, lost) = Build.PutBackScale(p);
                 var recorded = Inverse.Placed.Count;
-                var loot = entry.Emptied?.Contains(p.Entity) == true ? PropLoot.None : PropLoot.Template;
                 EntityId id;
                 try
                 {
-                    id = Build.PlacePropCore(p.Template, null, p.Position, p.Rotation, p.ItemId == 0 ? uint.MaxValue : p.ItemId,
-                        new BuildOptions { Flags = BuildFlags.InBases | BuildFlags.AllowAltars, Journal = false, Scale = scale, Loot = loot }, Inverse);
+                    id = PutBack(p, scale);
                 }
                 finally
                 {
@@ -685,6 +686,24 @@ internal sealed partial class JournalReversal
         }
         if (!_pourDone) return StepWaterTurn(gate);
         return StepItems();
+    }
+
+    // A removed prop as it was, a container with the loot state it had (Build.LootToKeep).
+    private EntityId PutBack(PlacedProp p, float? scale)
+    {
+        EntityId Place(PropLoot choice, uint from) =>
+            Build.PlacePropCore(p.Template, null, p.Position, p.Rotation, p.ItemId == 0 ? uint.MaxValue : p.ItemId,
+                new BuildOptions { Flags = BuildFlags.InBases | BuildFlags.AllowAltars, Journal = false, Scale = scale, Loot = choice, LootNode = from }, Inverse);
+        var (loot, node) = entry.LootOfRemoved(p.Entity);
+        if (loot == PropLoot.Template) return Place(loot, 0);
+        try { return Place(loot, node); }
+        catch (BuildException e) when (e.Code == BuildNative.Unavailable)
+        {
+            // This game build takes no loot choice: the container itself is not lost over it. (No world: this throws too.)
+            var id = Place(PropLoot.Template, 0);
+            Incomplete($"a container ({p.DisplayName}) was put back with its template's own loot: this game build takes no loot choice");
+            return id;
+        }
     }
 
     // The water's turn: the recorded patches, then what the water level kept them from (JournalWaterSweep.cs).

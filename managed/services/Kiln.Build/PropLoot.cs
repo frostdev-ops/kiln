@@ -42,6 +42,7 @@ public static partial class Build
     [RequiresCapability("kiln.build")]
     public static PropLootState? LootOf(EntityId entity)
     {
+        Ensure("Build.LootOf");
         if (entity.IsNone) return null;
         // RandomLootContainer: spawnedLootVersion +0, parentNodeId +4; SceneLootNodeId (a chest of the world): id +0, which
         // the game prefers when it is there.
@@ -51,11 +52,17 @@ public static partial class Build
         return new PropLootState(entity, node, BinaryPrimitives.ReadUInt32LittleEndian(r) != 0);
     }
 
-    // A container that gives nothing for good (placed with PropLoot.None, or one without a node that has rolled): undo and
-    // redo put it back as PropLoot.None, so an emptied chest never comes back full.
-    internal static bool GivesNothing(EntityId entity)
+    // The loot undo and redo put a removed container back with. One that has rolled gives nothing more (its items come back
+    // by themselves, JournalItems.cs), so an emptied chest never comes back full; one that has not keeps its node, which the
+    // new entity would not have of itself; anything else is its template's own.
+    internal static (PropLoot Loot, uint Node) LootToKeep(EntityId entity)
     {
-        try { return LootOf(entity) is { Rolled: true, Node: 0 }; }
-        catch (Exception e) when (e is not OutOfMemoryException) { return false; }
+        try
+        {
+            return LootOf(entity) is not { } loot ? default
+                : loot.Rolled ? (PropLoot.None, 0u)
+                : loot.Node != 0 ? (PropLoot.Fresh, loot.Node) : default;
+        }
+        catch (Exception e) when (e is not OutOfMemoryException) { return default; }
     }
 }

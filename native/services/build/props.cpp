@@ -695,7 +695,7 @@ KilnResult prop_place(const KilnBuildProp* p, KilnEntity* out) {
             g_spawn->header.size >= offsetof(KilnSpawnApi, loot_node_at) + sizeof g_spawn->loot_node_at &&
             g_spawn->loot_node_at) {
             if (g_spawn->loot_node_at(&p->position, &loot_node) != KILN_OK) loot_node = 0;
-            if (!loot_node) KB_I("prop %s: no loot node near; its container may give nothing", ti.name);
+            if (!loot_node) KB_D("prop %s: no loot node near; its container may give nothing", ti.name);
         }
         if (!set_loot(id, loot, loot_node)) {
             g_spawn->destroy(id);
