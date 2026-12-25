@@ -221,7 +221,7 @@ Journal lines: `{"schema":1,"t":"2026-12-25T01:35:49.123Z","ev":"…", …}`. Th
 `complete.py` (the entry `catalogue`) fails when a file that looks like a test, or a tool that takes `--check`, belongs to no entry
 of `pipeline/checks`. It belongs to one that discovers it, names it in `run` or `covers`, or whose scripts name it. The rest stands in
 `pipeline/checks/not-a-check.toml`: `schema = 1`, `[files]`, `"pattern" = "the reason, a sentence"`. A line there that matches nothing,
-or a file that an entry runs, is a finding too.
+or a file that an entry discovers or names, is a finding too; a script that only names such a file does not count.
 
 ## The functions others call
 ```python

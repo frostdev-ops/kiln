@@ -269,6 +269,13 @@ class Forgotten(MadeUp):
         self.assertIn("'d/*.py' matches no file", got[0])
         self.assertIn("'a/*.py' belongs to unit", got[1])
 
+    def test_a_reason_counts_more_than_a_name_in_a_message(self):
+        self.write("a/test_one.py", 'skip("far/build_test.sh builds the tool")\n')
+        self.write("far/build_test.sh", 'run("inner_test.py")\n')
+        self.write("far/inner_test.py", "")
+        self.excuse('"far/build_test.sh" = "needs a compiler that no machine has"\n')
+        self.assertEqual(["far/inner_test.py"], [x.split(":")[0] for x in self.found()])  # nor does it bring what the script would run
+
     def test_an_entry_says_who_and_when(self):
         self.write("pipeline/checks/b.toml", 'schema = 1\n[check.other]\nrun = "run/unit.sh"\nwhy = "w"\ntier = "full"\ncovers = ["gone/*.py"]\n')
         got = self.found()

@@ -7,8 +7,10 @@ no Windows SDK, libclang package, Windows executable, or handwritten C layout is
 """
 import argparse
 import ast
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import struct
@@ -209,7 +211,7 @@ def ir_integer(ir, name):
 
 def generate_header(root, relative, clang, tmp):
     header = root / relative
-    source = tmp / 'header.c'
+    source = tmp / (relative.stem + '.c')
     source.write_text('#include "' + relative.as_posix() + '"\n')
     tree = json.loads(run(clang, root, source, '-Xclang', '-ast-dump=json', '-fsyntax-only'))
     records, aliases, constants, helpers, opaque = [], [], [], [], []
@@ -363,11 +365,14 @@ def generate(root, clang):
         raise GenerationError('missing native/core/abi/kiln_api.h')
     outputs, inventory, names = {}, {}, {}
     assertions = [BANNER, '#[cfg(target_pointer_width = "64")]\nconst _: () = {\n']
-    with tempfile.TemporaryDirectory(prefix='kiln-abigen-') as directory:
+    # The time goes into clang, four runs a header: several headers at once, taken in their order.
+    cores = int(os.environ.get('PIPE_CORES') or min(8, os.cpu_count() or 1))
+    with tempfile.TemporaryDirectory(prefix='kiln-abigen-') as directory, ThreadPoolExecutor(cores) as pool:
         tmp = Path(directory)
-        for relative in headers:
+        made = [pool.submit(generate_header, root, relative, clang, tmp) for relative in headers]
+        for relative, one in zip(headers, made):
             try:
-                text, records, layouts, ignored = generate_header(root, relative, clang, tmp)
+                text, records, layouts, ignored = one.result()
             except GenerationError as error:
                 raise GenerationError(relative.as_posix() + ': ' + str(error)) from error
             core = relative.name == 'kiln_api.h'

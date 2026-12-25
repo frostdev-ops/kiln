@@ -5,7 +5,7 @@ complete.py FOLDER     exit 0: every one belongs to an entry or stands in not-a-
 
 A file belongs to an entry when the entry discovers it, names it in `run` or `covers`, or when a script that belongs to
 one names it: by its path, by its file name if the file lies beside or below the script, or by a file name that is there only once.
-A comment names nothing.
+A comment names nothing. A file with a reason is not taken by its name alone: a script may name it in a message.
 """
 import json
 import os
@@ -61,7 +61,7 @@ class Repo:
         return self.texts[path]
 
 
-def owned(repo, declared, wanted):
+def owned(repo, declared, wanted, excused):
     """{path: entry} for the wanted files that belong to one, and what the entries get wrong."""
     out, bad, todo = {}, [], []
     names = {}
@@ -102,7 +102,7 @@ def owned(repo, declared, wanted):
         for word in set(WORD.findall(COMMENT.sub("", repo.text(path)))):
             base = word.rpartition("/")[2]
             for p in names.get(base, ()):
-                if p != path and (word.endswith(p) or p.startswith(here + "/") or len(names[base]) == 1):
+                if p != path and p not in excused and (word.endswith(p) or p.startswith(here + "/") or len(names[base]) == 1):
                     take(p, out[path])
     return out, bad
 
@@ -124,12 +124,12 @@ def findings(folder):
     declared = graph.parse({p: repo.text(p) for p in repo.files.paths
                             if p == graph.STEPS_FILE or (graph.CHECKS.fullmatch(p) and p not in graph.NOT_ENTRIES)})
     wanted = {p: why for p in repo.files.paths for why in [looks(p, repo.text)] if why}
-    mine, bad = owned(repo, declared, wanted)
     allowed, wrong = reasons(repo)
+    named = {pattern: [p for p in repo.files.match(pattern) if p in wanted] for pattern in allowed}
+    mine, bad = owned(repo, declared, wanted, {p for hits in named.values() for p in hits})
     bad += wrong
     excused = set()
-    for pattern in allowed:
-        hits = [p for p in repo.files.match(pattern) if p in wanted]
+    for pattern, hits in named.items():
         if not hits:
             bad.append((NOT, f"{pattern!r} matches no file that looks like a check any more: remove the line"))
         elif all(p in mine for p in hits):
