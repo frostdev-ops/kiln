@@ -103,7 +103,7 @@ checks in the file and writes from it: [models.md](models.md#own-bones).
 `"look": { "model": "models/braid.glb", "bones": "braid" }`. The set is one of the same mod: another mod's models can't be
 cooked on it. A set whose bones **all swing** works wherever the player's own models
 do: armour, cosmetics, hair, beards and body parts. A set with bones that don't swing is worn as a body part with a place of its
-own ([cosmetics.md](cosmetics.md)); the game's own slots refuse it with an
+own ([cosmetics.md](cosmetics.md#parts-in-places-of-your-own-since-020-dev3334)); the game's own slots refuse it with an
 error. A glTF file is used with one set, or with none, everywhere it appears.
 
 ## Clips
