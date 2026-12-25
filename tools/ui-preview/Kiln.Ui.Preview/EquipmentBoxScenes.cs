@@ -34,12 +34,13 @@ internal static unsafe class EquipmentBoxScenes
             KilnText.Directory = PlatesSettings.RuntimeLocales();
             PlayerLook.Use(look with { Language = "de" });
         }
-        if (gameUi != 1)
-            EquipmentBoxes.GameScale = () =>
-            {
-                var s = UiGameLook.Scale;
-                return s with { PixelsPerUnit = s.PixelsPerUnit * gameUi, CanvasWidth = s.CanvasWidth / gameUi, CanvasHeight = s.CanvasHeight / gameUi };
-            };
+        EquipmentBoxes.GameScale = () =>
+        {
+            // Without the game nobody has read its canvas, and then no box is drawn: this scene says it was read.
+            var s = UiGameLook.Scale;
+            var (w, h) = EquipmentPanel.Canvas(r.W, r.H, s);
+            return s with { PixelsPerUnit = s.PixelsPerUnit * gameUi, CanvasWidth = w / gameUi, CanvasHeight = h / gameUi, FromGame = true };
+        };
         EquipmentOverlayHost.Install(static () => default);  // the player's Equipment Manager is on
         PlayerStorageMirror.ReceiveSheet(EquipmentScenes.Sample(slots, fits: true));
         EquipmentBoxes.Tick(screen, true);

@@ -530,7 +530,7 @@ public sealed unsafe partial class EquipmentOverlayIntegrationTests
         try
         {
             Assert.Single(_boxes);
-            _ = Ui.Confirm("Title", "Question", "Yes", "No", TestContext.Current.CancellationToken);
+            FakeConfirm.Ask(TestContext.Current.CancellationToken);
             Assert.True(UiConfirm.GameDialogUp);
             _boxRight = "test:a";
             Paint();
