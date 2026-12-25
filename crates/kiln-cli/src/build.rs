@@ -299,16 +299,18 @@ fn refused_at_install(stage: &Path, project: &Path) -> Vec<String> {
     said
 }
 
-/// Whether soundcook would still write steps into the folder's assets/cook.json. False where it cannot be asked (no
-/// cook tools or Python here): nothing is said then.
+/// Whether soundcook would still write steps into the folder's assets/cook.json: only where it says so itself. False
+/// where it cannot be asked (no cook tools or Python here), fails or takes too long: nothing is said then.
 fn sound_steps_stale(stage: &Path) -> bool {
     use kiln_manage::cook;
     if !cook::has_sound_blocks(stage) {
         return false;
     }
     let Ok(tools) = tools::cook_tools_without_zstd() else { return false };
-    let opts = cook::CookOptions { check: true, strict: true, ..Default::default() };
-    matches!(cook::sound_blocks(&tools, stage, &opts, &mut |_| {}), Ok(false))
+    let opts = cook::CookOptions { check: true, strict: true, limits: cook::Limits::LAUNCHER, ..Default::default() };
+    let mut behind = false;  // a script that breaks ends with 1 too, without this line
+    let current = cook::sound_blocks(&tools, stage, &opts, &mut |line| behind |= line.contains("behind the blocks"));
+    behind && matches!(current, Ok(false))
 }
 
 fn lint(dir: &Path) -> Vec<Diagnostic> {
@@ -817,6 +819,19 @@ mod package_cook_tests {
 
         std::fs::write(stage.join("assets/assets.json"), r#"{ "format": 1, "entries": [ { "file": "cooked/fox.bin" } ] }"#).unwrap();
         assert!(refused_at_install(&stage, &t).is_empty(), "listed: the player's cook adds nothing for it");
+
+        // sound blocks whose steps the recipe lacks; one that can't be read is no reason to say anything, or to stop
+        for sub in ["blocks", "audio"] {
+            std::fs::create_dir_all(stage.join(sub)).unwrap();
+        }
+        std::fs::write(stage.join("audio/a.wav"), "RIFF").unwrap();
+        std::fs::write(stage.join("blocks/s.json"), r#"{ "format": 1, "sounds": { "hum": { "clips": ["audio/a.wav"] } } }"#).unwrap();
+        let said = refused_at_install(&stage, &t);
+        assert!(said.len() == 2 && said[0].contains("lacks steps of the mod's sound blocks"), "{said:?}");
+        std::fs::write(stage.join("assets/cook.json"), "{ \"format\": 1, \"blockSounds\": [").unwrap();
+        assert!(!sound_steps_stale(&stage));
+        std::fs::write(stage.join("assets/cook.json"), recipe).unwrap();
+        std::fs::remove_dir_all(stage.join("blocks")).unwrap();
 
         std::fs::write(stage.join("assets/assets.json"), r#"{ "format": 1, "entries": [] }"#).unwrap();
         std::fs::create_dir_all(stage.join("assets/cooked")).unwrap();

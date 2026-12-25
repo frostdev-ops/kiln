@@ -1106,8 +1106,9 @@ Fix: cook with `--update-manifest`. soundcook writes its own entries, so sound s
 A `.kiln` is read-only: a player's cook may fill `assets/cooked` and nothing else. When it would change the package's own
 `assets/assets.json` or `assets/cook.json`, the launcher refuses the package at install. Since 1.0 `kiln pack` says so
 where it can tell from the files: this warning, and sound blocks whose steps `assets/cook.json` lacks (that second check
-needs the cook tools' Python). It still makes the package. It does not look at every kind of step (a `worn` step, a model
-step without a `stem`, animation steps), so `kiln cook` on the project before `kiln pack` is still the way to be sure.
+needs the cook tools' Python). It still makes the package. It does not look at everything (the entries of sound and
+animation steps in `assets.json`, a `worn` step, a model step without a `stem`, `blocks/*.materials.json`), so `kiln cook`
+on the project before `kiln pack` is still the way to be sure.
 
 ### KL513 cook-stem
 Error. Two steps write the same output: a `stem` used twice (the outputs overwrite each other), or a sound, cue or
