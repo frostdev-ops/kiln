@@ -19,8 +19,9 @@ lists the whole mod; a missing directory returns an empty list. `Exists` tests f
 the immutable snapshot taken at load; separate calls to `Open` have independent stream positions.
 
 Keep settings under `kiln/config/` through Kiln's configuration API. For writable state and your own caches, retain the
-existing `Context.DataDirectory` name: it is `kiln/data/<id>/`, not the mod's install location. Create directories before
-writing. Neither updates nor reloads delete your state. Never write into the `.kiln` file or Kiln's host-owned content
+existing `Context.DataDirectory` name: it is `kiln/data/<id>/`, not the mod's install location. Since 0.2.0-dev.33.35 the
+first read of the property makes that folder (not inside [`OnBoot`](onboot.md)). Create your own subfolders before
+writing to them, and the folder itself if your mod also runs on an older Kiln or writes from `OnBoot`. Neither updates nor reloads delete your state. Never write into the `.kiln` file or Kiln's host-owned content
 cache. Do not use `Context.Info.Directory` or an assembly's `Location` to construct paths into a package.
 
 A `.kiln` is a standard zip with the unchanged `kiln.mod.json` at its root. Folder installs remain supported. When a
