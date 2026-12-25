@@ -19,6 +19,9 @@
 # receipt in kiln/state/cook-receipts: kiln cook <mod> --game <server>; docs/kiln/modding/cooking.md): refuse it, load it
 # with a warning (Kiln's default), or load it. Without --cooked the server's kiln.json keeps what it says.
 # KILN_OUT (default <repo>/native/build) holds all build output; parallel builds each use their own.
+# KILN_BUILD_FROM=pipe: this script compiles nothing itself. `pipe get runtime` puts the build of exactly this tree into $KILN_OUT, which must
+# not hold a build made another way: out of this machine's store, or built once however many deploys wait for it. Needs Docker and
+# Python 3.12 (tools/pipe/README.md). Without it everything is built here, as always.
 set -euo pipefail
 repo=$(cd "$(dirname "$0")/.." && pwd)
 server=${1:?usage: $0 <server dir> [--policy ask|any|verified-only] [--cooked local|warn|any] [--samples] [--loader-samples] [--no-build]}
@@ -66,7 +69,10 @@ fi
 out=${KILN_OUT:-$repo/native/build}
 export KILN_OUT=$out
 warn() { echo "deploy: WARNING: $*" >&2; }
-if ((build)); then
+if ((build)) && [[ ${KILN_BUILD_FROM:-} == pipe ]]; then
+  (cd "$repo" && tools/pipe/pipe get runtime --to "$out") || { echo "deploy: pipe get runtime failed (see above); without KILN_BUILD_FROM=pipe the build is made here" >&2; exit 1; }
+  if ((loader_samples)); then "$repo/mods/samples/build.sh" >/dev/null || warn "loader samples failed to build"; fi
+elif ((build)); then
   # Core targets must build; each service and mod builds on its own, so one broken service only drops
   # that service from this deploy.
   "$repo/native/build.sh" kiln-core kiln-proxy kiln-native-hello >/dev/null
