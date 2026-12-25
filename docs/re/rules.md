@@ -573,6 +573,35 @@ continues 12 bytes on, past the call. ProgramContext is in r13.
 The two calls are Air Time's (Greeneye0, MIT), which replaces them; Kiln steps over them so that other chains on the
 same call keep their place. Not seen at runtime.
 
+### 7.7 The steered glider's turn and the held dive: `rules/GlideTurnStep` and `rules/GlideDiveArm` **[dis]**
+Since 1.0 (sigdb/symbols/server.d/rules-glide-input.json; `native/services/rules/glide_input.cpp`).
+
+**Turn.** `actor_rotation`'s glider branch builds the yaw target from the stick (`glider.yaw_speed` x deg2rad x x x dt),
+and holds the step toward it to `yaw_speed` x deg2rad x dt. At `rules/GlideTurnStep`, the instruction after that clamp,
+xmm7 is the step in radians and xmm15 the old yaw. Kiln's mid hook multiplies xmm7 for a player with
+`GlideSteer.TurnFactor`. It is the same frame as `rules/GlideSteer` (context at `rbp + rot.ctx`, PlayerInput at
+`rbp + (int8)rot.player_input`). The yaw speed is read twice (the target and the clamp): one place behind both scales
+them together.
+
+**Dive.** `player_control_locomotion` asks `combat.actorStateTest` whether the actor is gliding
+(`players.controlLocomotion#glidingCheck`). While it is, and until `DynamicLocomotion`'s byte at
+`motion.glide_dive_ready` is 1, it caps the stick's forward axis at 0; the byte turns 1 once the axis is at most 0.5
+(or in stick input mode 1), and 0 when not gliding. `rules/GlideDiveArm` is the instruction after the call (al = the
+answer, r13 = the ProgramContext, DynamicLocomotion at `rbp + (int8)glide_dive.motion`): Kiln's mid hook writes the 1
+for a gliding player with `GlideSteer.DiveOnHeldForward`.
+
+A wrapper of that named call gets only the callee's two arguments (the actor and the state), so it has neither the
+context nor the motion component: hence a hook of Kiln's own behind the call. The two work together, the hook seeing
+what the wrappers answered. The turn needs no call at all, and so does not change the item lookup
+(`world.actorRotation#gliderItem`).
+
+| Site | client 27410447 | server 27410843 |
+|---|---|---|
+| `rules/GlideTurnStep` | `0x271c6e` | `0x827de` |
+| `rules/GlideDiveArm` | `0x2e493d` | `0xcf2dd` |
+
+Read in the disassembly, not seen at runtime.
+
 ## 8. The character's collision step (NoClip) **[refl] [dis] [cap]**
 
 How a character moves in one step, as the program catalog and the disassembly of both exes show it (the per-entity

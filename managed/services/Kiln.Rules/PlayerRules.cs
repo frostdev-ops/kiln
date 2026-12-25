@@ -767,7 +767,7 @@ public sealed record GlideSteerRule
     public double MaxClimbAngle { get; init; } = AngleLimit;
 
     /// <summary>x the game's pitch rate while S raises the nose (default 1: the game's, 85 to 70 degrees a second for T1
-    /// to T4; 2 pulls up twice as fast). Only the pull-up: turning, diving and letting go are the game's. More than 0, no
+    /// to T4; 2 pulls up twice as fast). Only the pull-up (turning has <see cref="TurnFactor"/>): diving and letting go are the game's. More than 0, no
     /// upper limit. Among rule sets the largest wins. Since 1.0.</summary>
     public double PullUpFactor { get; init; } = 1;
 
