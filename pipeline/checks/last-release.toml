@@ -4,9 +4,9 @@ schema = 1
 
 [step.fetch-last-server]
 kind   = "fetch"
-run    = "pipeline/run/fetch.py file https://frostdev.io/kiln/downloads/0.2.0-dev.33.34/runtime/kiln-server-0.2.0-dev.33.34.zip"
+run    = "pipeline/run/fetch.py file https://frostdev.io/kiln/downloads/0.2.0-dev.33.35/runtime/kiln-server-0.2.0-dev.33.35.zip"
 net    = true
-sha256 = "6028d3aa459a6f97c951bae5a07d48c636b658c76bed40fcdb3e9009f264196c"
+sha256 = "8b9cb55c61537a6b67facff34cb737865af818b2570a6289897a0d9d8fa6a41f"
 out    = ["*"]
 ram_gb = 1
 est_s  = 10
@@ -14,9 +14,9 @@ why    = "the server pack of the last release"
 
 [step.fetch-last-runtime]
 kind   = "fetch"
-run    = "pipeline/run/fetch.py file https://frostdev.io/kiln/downloads/0.2.0-dev.33.34/runtime/kiln-runtime-0.2.0-dev.33.34.zip"
+run    = "pipeline/run/fetch.py file https://frostdev.io/kiln/downloads/0.2.0-dev.33.35/runtime/kiln-runtime-0.2.0-dev.33.35.zip"
 net    = true
-sha256 = "7720034bf60b09ca03036258e58bacd4213f53ea87a4f8038cea054b6e43cd8e"
+sha256 = "372cbc811b1e6d30253d0581ff09491cd41c41ceca01950489403e9a8f4b3c43"
 out    = ["*"]
 ram_gb = 1
 est_s  = 10
@@ -24,9 +24,9 @@ why    = "the runtime of the last release"
 
 [step.fetch-last-source]
 kind   = "fetch"
-run    = "pipeline/run/fetch.py file https://frostdev.io/kiln/downloads/0.2.0-dev.33.34/source/kiln-0.2.0-dev.33.34-src.tar.gz"
+run    = "pipeline/run/fetch.py file https://frostdev.io/kiln/downloads/0.2.0-dev.33.35/source/kiln-0.2.0-dev.33.35-src.tar.gz"
 net    = true
-sha256 = "25bc3a07db2e3499ddcc217e3a91161327bb508012f779f33e0cd7b53a713112"
+sha256 = "9a1e4b0b109a7f9a7c3c580ac5486f78821c64d31c5a74ec0b35760414f02107"
 out    = ["*"]
 ram_gb = 1
 est_s  = 10
@@ -34,9 +34,9 @@ why    = "the sources of the last release"
 
 [step.fetch-last-kilnctl]
 kind   = "fetch"
-run    = "pipeline/run/fetch.py file https://frostdev.io/kiln/downloads/0.2.0-dev.33.34/runtime/kilnctl"
+run    = "pipeline/run/fetch.py file https://frostdev.io/kiln/downloads/0.2.0-dev.33.35/runtime/kilnctl"
 net    = true
-sha256 = "be201e8987713dfb64ef8995e13863e69e52c506883ad00721a1169d6541f93b"
+sha256 = "616e7631e5135d4333dc6cd7bc7d186faee87615d895865bdcf26d65faaaf61b"
 out    = ["*"]
 ram_gb = 1
 est_s  = 10
@@ -44,9 +44,9 @@ why    = "kilnctl for Linux of the last release"
 
 [step.fetch-last-kilnctl-exe]
 kind   = "fetch"
-run    = "pipeline/run/fetch.py file https://frostdev.io/kiln/downloads/0.2.0-dev.33.34/runtime/kilnctl.exe"
+run    = "pipeline/run/fetch.py file https://frostdev.io/kiln/downloads/0.2.0-dev.33.35/runtime/kilnctl.exe"
 net    = true
-sha256 = "5834d93bd29c49c30bbebed303225c8e7e183e16da41e73ed9800f8bbcf1e738"
+sha256 = "8c2738768d387a5e79394ebefac62060a32a0ccb7927b7bda0e34ebbcd8cec5c"
 out    = ["*"]
 ram_gb = 1
 est_s  = 10
@@ -54,9 +54,9 @@ why    = "kilnctl for Windows of the last release"
 
 [step.fetch-last-appimage]
 kind   = "fetch"
-run    = "pipeline/run/fetch.py file https://frostdev.io/kiln/downloads/0.2.0-dev.33.34/linux/kiln-launcher_0.2.0-dev.33.34_amd64.AppImage"
+run    = "pipeline/run/fetch.py file https://frostdev.io/kiln/downloads/0.2.0-dev.33.35/linux/kiln-launcher_0.2.0-dev.33.35_amd64.AppImage"
 net    = true
-sha256 = "2b4ec9399dc9914c577de0d97f20ae7fdf2d1e1466f6bb6958d35acf2cc85757"
+sha256 = "112f759f751246fd6425fab44c971b75a516b1663be95c74eaf2345d75c36117"
 out    = ["*"]
 ram_gb = 1
 est_s  = 10
@@ -64,9 +64,9 @@ why    = "the launcher for Linux of the last release"
 
 [step.fetch-last-setup]
 kind   = "fetch"
-run    = "pipeline/run/fetch.py file https://frostdev.io/kiln/downloads/0.2.0-dev.33.34/windows/kiln-launcher_0.2.0-dev.33.34_x64-setup.exe"
+run    = "pipeline/run/fetch.py file https://frostdev.io/kiln/downloads/0.2.0-dev.33.35/windows/kiln-launcher_0.2.0-dev.33.35_x64-setup.exe"
 net    = true
-sha256 = "19631ab493439383097f24d02e829382fb9ad6c4998663fbc685cb43244a4129"
+sha256 = "ad9f67b23d699e5836bb1ef33cf1254b71004a6e2708fce9500d8356f609b635"
 out    = ["*"]
 ram_gb = 1
 est_s  = 10
