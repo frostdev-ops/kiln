@@ -182,7 +182,7 @@ env     = ["KILN_RELEASE_VERSION"]
 stamp   = true
 cores   = 16
 ram_gb  = 12
-est_s   = 300
+est_s   = 250
 why     = "the .NET host, the services, Kiln.Game with its variant per game build, Hello and Kiln.Admin"
 
 [step.sfi]
@@ -198,7 +198,7 @@ env     = ["KILN_RELEASE_VERSION"]
 stamp   = true
 cores   = 8
 ram_gb  = 6
-est_s   = 120
+est_s   = 110
 why     = "kiln-sfi.dll, Kiln's interpreter for ShroudForge mods"
 
 [step.third-party-eml]
@@ -211,7 +211,7 @@ kind    = "build"
 out     = ["cmake/bin/plugins/kiln-eml.dll", "eml-inspect/windows-x86_64/kiln-eml-inspect.exe"]
 cores   = 8
 ram_gb  = 6
-est_s   = 180
+est_s   = 200
 why     = "kiln-eml.dll and its archive inspector for Windows (GPL-3)"
 
 [step.third-party-eml-inspect-linux]
@@ -223,7 +223,7 @@ kind    = "build"
 out     = ["eml-inspect/linux-x86_64/kiln-eml-inspect"]
 cores   = 8
 ram_gb  = 6
-est_s   = 90
+est_s   = 120
 why     = "kiln-eml's archive inspector for Linux (GPL-3)"
 
 [step.third-party-shroudlink]
@@ -234,7 +234,7 @@ kind    = "build"
 out     = ["cmake/bin/plugins/kiln-shroudlink.dll"]
 cores   = 8
 ram_gb  = 4
-est_s   = 60
+est_s   = 30
 why     = "kiln-shroudlink.dll: shroudlink's server core as a Kiln plugin"
 
 [step.third-party-enshwick]
@@ -244,9 +244,9 @@ src     = ["pipeline/run/runtime-env.sh", "pipeline/run/unpack.py", "pipeline/ru
 deps    = ["fetch-enshwick", "fetch-enshwick-crates"]
 kind    = "build"
 out     = ["enshwick-runtime/*"]
-cores   = 8
+cores   = 4
 ram_gb  = 10
-est_s   = 120
+est_s   = 450
 why     = "Enshwick's own loader, from its pinned source"
 
 [step.third-party-shroudforge]
@@ -257,7 +257,7 @@ kind    = "build"
 out     = ["shroudforge-build/shroudforge/**"]
 cores   = 16
 ram_gb  = 12
-est_s   = 400
+est_s   = 200
 why     = "ShroudForge's runtime (GPL-3), from Kiln's fork at its pinned commit"
 
 [step.third-party-prepass]
@@ -268,7 +268,7 @@ kind    = "build"
 out     = ["prepass/win/bin/kiln-prepass.exe"]
 cores   = 8
 ram_gb  = 4
-est_s   = 30
+est_s   = 10
 why     = "kiln-prepass.exe, which runs ShroudForge's asset pass before the game starts"
 
 [step.runtime-stage]
@@ -284,7 +284,7 @@ env     = ["KILN_RELEASE_VERSION"]
 stamp   = true
 cores   = 2
 ram_gb  = 4
-est_s   = 30
+est_s   = 15
 why     = "the runtime as it goes into a bundle: a folder per component"
 
 [step.third-party-compiler]
