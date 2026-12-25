@@ -6,6 +6,8 @@
 // and Draw callbacks on the render thread (draw(), from the overlay); a mutex keeps them apart.
 #pragma once
 #include <cstdint>
+#include <filesystem>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -50,6 +52,12 @@ struct ModReport {
 };
 std::vector<ModReport> modReports();
 void onModsReported(void (*fn)());  // after every load (start and reload()), on the thread that loaded them
+// Kiln's crash guard around one mod's init.lua (kiln.start_guard; plugin.cpp): *skip true when its last start never
+// returned (it is then reported "skipped" with kCrashSkipped), else the start is written down while the returned object
+// lives. Unset: no guard.
+inline constexpr const char* kCrashSkipped = "skipped, the game may have crashed while it was starting";
+using StartMark = std::shared_ptr<void> (*)(const std::string& name, const std::filesystem::path& folder, bool* skip);
+void setStartMark(StartMark mark);
 // At a start, before the registry's stage (on_ready, after configure): each installed SET mod's widened settings bounds
 // (storeFile: kiln/state/settings-bounds.json, its "set" rows, which kiln.settings keeps for the values the mod set outside the
 // game's range) as that mod's layer in the difficulty registry (SET-NOLIMITS; docs/kiln/set.md).

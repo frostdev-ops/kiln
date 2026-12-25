@@ -20,6 +20,7 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <sstream>
 #include <string>
@@ -35,6 +36,7 @@
 #include "services/kiln_profile.h"
 #include "services/kiln_ui.h"
 #include "../../compat/game_functions_compat.h"
+#include "../../compat/start_guard.h"
 #include "game_functions/combat.g.h"
 #include "game_functions/set.g.h"
 
@@ -162,13 +164,23 @@ void write_state(const std::string& status, const std::string& reason, const std
     if (ec) log(KILN_LOG_WARN, "kiln-set: cannot write " + u8(file) + ": " + ec.message());
 }
 
+// rt::setStartMark: Kiln's crash guard around one mod's init.lua.
+std::shared_ptr<void> mark_start(const std::string& name, const std::filesystem::path& folder, bool* skip) {
+    auto mark = std::make_shared<kcompat::StartGuard>(kcompat::Host{g_api, g_owner, "set"}, "set", name, name,
+                                                      kcompat::script_files(folder));
+    *skip = mark->skip();
+    return mark;
+}
+
 // rt::onModsReported: after every mod load.
 void on_mods_reported() {
     const auto mods = rt::modReports();
     // a mod folder with an init.lua, loaded or not ("skipped": none): "SET tools" in the game's menus (a mod added while the
     // game runs and loaded by reload() puts it there then; at start on_ready already did). A load that found none (every
     // SET mod removed while the game ran) takes it out again, as the next start would.
-    if (std::any_of(mods.begin(), mods.end(), [](const auto& m) { return m.status == "loaded" || m.status == "failed"; }))
+    if (std::any_of(mods.begin(), mods.end(), [](const auto& m) {
+            return m.status == "loaded" || m.status == "failed" || m.reason == rt::kCrashSkipped;
+        }))
         setui::modsInstalled();
     else
         setui::modsGone();
@@ -368,6 +380,7 @@ void KILN_CALL on_ready(void*) {
     // SET-NOLIMITS: the SET mods' widened settings bounds, as their layers, before the registry's stage
     rt::keepSettingsBounds(g_api, u8(g_state / "settings-bounds.json"));
     rt::onModsReported(&on_mods_reported);
+    rt::setStartMark(&mark_start);
     g_initialized = true;
     // what this game build's record qualifies (KilnApi.feature "qualified/<name>"; docs/kiln/set.md "Game builds")
     auto qualified = [](const char* q) { return g_api->feature && g_api->feature(KilnStr{q, std::strlen(q)}); };

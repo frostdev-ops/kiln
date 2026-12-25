@@ -1064,16 +1064,8 @@ int script_mark_begin(const char* id, const wchar_t* folder, uint64_t* ticket) {
     *ticket = 0;
     if (!id || !folder) return 1;
     try {
-        // the files whose change lets a skipped script load again
-        std::vector<std::filesystem::path> files;
-        std::error_code ec;
-        for (std::filesystem::recursive_directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec)) {
-            const std::wstring ext = it->path().extension().wstring();
-            if (it->is_regular_file(ec) && (ext == L".lua" || ext == L".json")) files.push_back(it->path());
-        }
-        std::ranges::sort(files);
-        if (files.size() > 64) files.resize(64);
-        auto guard = std::make_unique<kcompat::StartGuard>(kcompat::Host{g_api, g_owner, "emf"}, "emf", id, id, files);
+        auto guard = std::make_unique<kcompat::StartGuard>(kcompat::Host{g_api, g_owner, "emf"}, "emf", id, id,
+                                                          kcompat::script_files(folder));
         const bool skip = guard->skip();
         {
             std::lock_guard lock(g_mods_mutex);  // emf.json says it

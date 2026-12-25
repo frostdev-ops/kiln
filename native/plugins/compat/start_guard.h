@@ -4,6 +4,7 @@
 // older kiln-core) every mod simply starts.
 #pragma once
 
+#include <algorithm>
 #include <filesystem>
 #include <string>
 #include <vector>
@@ -15,6 +16,20 @@ namespace kcompat {
 
 // The words the state files, the log and the Mods page use.
 inline constexpr const char* kCrashSkippedReason = "skipped, the game may have crashed while it was starting";
+
+// A script mod's files (its .lua and .json ones, at most 64), for StartGuard: a changed one lets it start again.
+inline std::vector<std::filesystem::path> script_files(const std::filesystem::path& folder) {
+    std::vector<std::filesystem::path> files;
+    std::error_code ec;
+    for (std::filesystem::recursive_directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec)) {
+        const auto ext = it->path().extension();
+        std::error_code type;
+        if (it->is_regular_file(type) && (ext == ".lua" || ext == ".json")) files.push_back(it->path());
+    }
+    std::sort(files.begin(), files.end());
+    if (files.size() > 64) files.resize(64);
+    return files;
+}
 
 class StartGuard {
 public:
