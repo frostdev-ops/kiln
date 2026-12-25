@@ -101,7 +101,7 @@
     "native/services/content/loot_roll.cpp:203": "loot_subs().context =",
     "native/services/content/menulayout.h:133-134": "uint32_t gs = 0x38, ss",
     "native/services/content/newcontent.cpp:2665": "g_shown_roots.set(d.",
-    "native/services/content/newcontent.cpp:2837": "if (const uintptr_t ui = g_api->singleton(world, KilnStr{\"G38UiPlayData\", 13})) set_u32",
+    "native/services/content/newcontent.cpp:2909": "if (const uintptr_t ui = g_api->singleton(world, KilnStr{\"G38UiPlayData\", 13})) set_u32",
     "native/services/content/newcontent.cpp:2995": "void on_lootitems_after",
     "native/services/content/newcontent.cpp:4854": "void on_menu_before(",
     "native/services/content/newcontent.cpp:4934-4935": "rdv(ui + N.ui_version,",
