@@ -357,3 +357,19 @@ plus one, high byte 0 local or 1 Steam Cloud) and one `CharacterRecord` per slot
 handler, so `kiln.characters` reads the selection before each `pregameState` call and keeps the last one: in a world it is
 the character that entered it (`native/services/characters/local_character.cpp`, `kiln.characters` `local`, since 1.0).
 Read only; not yet seen in a running game.
+
+## 10. The players a client knows of **[dis]**
+
+`player_ui` (the client's UI update; clients 27234833 and 27410447 at `0x2bb458`) builds G38UiPlayData's player list each
+step, the one the name plates and the map's player markers read. Its loop (`0x2bdf10` to `0x2be5f3`) walks the client
+world's `BasicPlayerInfos`, 16 records of `0xa0` bytes (entity id at `+0`, an account key at `+8`, permissions at
+`+0x9d`), and appends one record of `0x240` bytes to `{+0x467890 data, +0x467898 count}` for every slot whose entity is
+**in the client world** (`0x2bdf2d`). The record: entity id `+0`, position `+0x10` (three floats, metres, from the 32.32
+world position), name `{char*, u64}` at `+0xc0`, level `+0x1f8`. The local player's entity id is at G38UiPlayData `+0x20`.
+So a player in the game whose character the server does not send to this client has a `BasicPlayerInfos` record and no
+list record: in the game, not loaded. Whether the game's servers send far players' characters is not measured. After that
+loop a second pass can append records for further entities (empty names); Kiln takes only the records of roster slots.
+
+`kiln.characters` `client_players` (since 1.0, `native/services/characters/client_players.cpp`, capability
+`characters.client_players`) copies both at the end of each client-world step and keeps the names it has seen, by account
+key, until the world changes. Nothing is hooked or written; not yet seen in a running game.

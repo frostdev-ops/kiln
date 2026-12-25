@@ -1,0 +1,150 @@
+{
+  "side": "client",
+  "comment": "The players a game client knows of (kiln.characters client_players, 1.0; docs/re/characters.md): the UI's player list in G38UiPlayData and the client world's BasicPlayerInfos. Read only, nothing is hooked.",
+  "symbols": {
+    "players/client.ListAppend": {
+      "comment": "player_ui (the client's UI update) appends one record per BasicPlayerInfos slot whose character is in the client world to G38UiPlayData's player list {data, count}, which the name plates and the map's player markers read (27410447 0x2bdf3a).",
+      "find": [
+        {
+          "pattern": "48 8B 96 {players/list.count:d32} 48 8D 8E {players/list.data:d32} 48 FF C2 45 33 C0 E8 ?? ?? ?? ?? 84 C0 75 04 33 C0 EB ?? 48 8B 86 ?? ?? ?? ?? 33 D2 48 8B 9E ?? ?? ?? ?? 41 B8 {players/list.stride:d32}"
+        }
+      ]
+    },
+    "@players/client.ListName": {
+      "comment": "The same loop copies the record's name {char*, length} for the local player, whose entity id G38UiPlayData keeps.",
+      "find": [
+        {
+          "pattern": "8B 46 {players/list.local:d8} 39 04 39 75 ?? 0F 10 83 {players/list.name:d32} 0F 11 46",
+          "scope": {
+            "symbol": "players/client.ListAppend",
+            "size": 640
+          }
+        }
+      ]
+    },
+    "@players/client.ListPosition": {
+      "comment": "The record's position: the character's 32.32 fixed-point world position as three floats.",
+      "find": [
+        {
+          "pattern": "F3 0F 10 E0 0F 57 C0 0F C6 E4 C9 0F 11 63 {players/list.position:d8} F3 48 0F 2A 00",
+          "scope": {
+            "symbol": "players/client.ListAppend",
+            "size": 1024
+          }
+        }
+      ]
+    },
+    "@players/client.Roster": {
+      "comment": "The loop's end: BasicPlayerInfos is 16 records of one stride, each starting with the player's entity id (0: free).",
+      "find": [
+        {
+          "pattern": "48 81 C7 {players/roster.stride:d32} 48 89 7C 24 ?? 48 81 FF {players/roster.bytes:d32} 0F 82",
+          "scope": {
+            "symbol": "players/client.ListAppend",
+            "size": 1792
+          }
+        }
+      ]
+    },
+    "@players/client.RosterAccount": {
+      "comment": "The slot's account key, copied into the list record (the game keys its own name cache by it).",
+      "find": [
+        {
+          "pattern": "48 8B 4C 38 {players/roster.account:d8} 48 89 4B 08",
+          "scope": {
+            "symbol": "players/client.ListAppend",
+            "size": 256
+          }
+        }
+      ]
+    }
+  },
+  "constants": {
+    "players/list.data": {
+      "min_votes": 1
+    },
+    "players/list.count": {
+      "min_votes": 1
+    },
+    "players/list.stride": {
+      "min_votes": 1
+    },
+    "players/list.local": {
+      "min_votes": 1
+    },
+    "players/list.name": {
+      "min_votes": 1
+    },
+    "players/list.position": {
+      "min_votes": 1
+    },
+    "players/roster.stride": {
+      "min_votes": 1
+    },
+    "players/roster.bytes": {
+      "min_votes": 1
+    },
+    "players/roster.account": {
+      "min_votes": 1
+    }
+  },
+  "features": {
+    "characters.client_players": {
+      "comment": "The player list of a game client (kiln.characters client_players).",
+      "symbols": [
+        "players/client.ListAppend",
+        "@players/client.ListName",
+        "@players/client.ListPosition",
+        "@players/client.Roster",
+        "@players/client.RosterAccount"
+      ],
+      "constants": [
+        "players/list.data",
+        "players/list.count",
+        "players/list.stride",
+        "players/list.local",
+        "players/list.name",
+        "players/list.position",
+        "players/roster.stride",
+        "players/roster.bytes",
+        "players/roster.account"
+      ],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6",
+            "steam_build": 27234833,
+            "constants": {
+              "players/list.data": 4618384,
+              "players/list.count": 4618392,
+              "players/list.stride": 576,
+              "players/list.local": 32,
+              "players/list.name": 192,
+              "players/list.position": 16,
+              "players/roster.stride": 160,
+              "players/roster.bytes": 2560,
+              "players/roster.account": 8
+            }
+          },
+          {
+            "exe_sha256": "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478",
+            "steam_build": 27410447,
+            "constants": {
+              "players/list.data": 4618384,
+              "players/list.count": 4618392,
+              "players/list.stride": 576,
+              "players/list.local": 32,
+              "players/list.name": 192,
+              "players/list.position": 16,
+              "players/roster.stride": 160,
+              "players/roster.bytes": 2560,
+              "players/roster.account": 8
+            }
+          }
+        ]
+      }
+    }
+  }
+}

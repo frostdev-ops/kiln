@@ -17,6 +17,10 @@ flags=(-std=c++20 -O1 -g -pthread -Wall -Wextra -Werror -fsanitize=address,undef
 # The local character a game client plays (local_character_core.h), on a fake memory.
 g++ "${flags[@]}" "$here/local_character_test.cpp" -o "$out/local_character"
 "$out/local_character"
+# The players a game client knows of (client_players_core.h) on a fake memory, and its anchors on the client exes.
+g++ "${flags[@]}" "$here/client_players_test.cpp" -o "$out/client_players"
+"$out/client_players"
+python3 -I "$here/characters_client_sigdb_test.py"
 g++ "${flags[@]}" -I"$here/../../../core/abi" "$here/server_transport_test.cpp" "$here/../server_transport.cpp" -o "$out/transport"
 # kiln::RawHook intentionally retains each continuation until process exit (kiln_hook.hpp).
 ASAN_OPTIONS=detect_leaks=0 "$out/transport"
