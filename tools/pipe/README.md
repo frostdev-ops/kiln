@@ -233,7 +233,8 @@ carries over any connection. The connection, the door and every helper may go aw
   `pipe hold` starts on that machine; post boxes, checkouts and scratch folders of dead engines go after 14 days.
 - **Effects** run on the helper with `--kinds effect --has pc`. Until it is there they wait, at most two hours (`PIPE_PC_WAIT_S`); then `INFRA`, and the same
   command goes on later. If that machine is started anew in the middle of an effect, the effect is run again: **an effect must stand being
-  repeated, and first read back what is there.**
+  repeated, and first read back what is there.** The same machine does a step only once at a time, and an effect that was green there not again,
+  also when a run that was moved asks a second time.
 - **`pipe hold`** gives the engine a checkout and a systemd unit of its own and waits. It can be started again and finds the engine;
   an engine that died without an answer is started again, at most three times in all. Its own exit is 0 once there is an answer.
   A unit that everybody forgot ends after 8 hours (`PIPE_UNIT_MAX_S`), as if it was stopped.

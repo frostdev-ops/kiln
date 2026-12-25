@@ -3,9 +3,12 @@
 import os
 import signal
 import subprocess
+import threading
 import time
 import unittest
+from types import SimpleNamespace
 
+import work
 from tests.made_up_door import SLOW, Several
 
 
@@ -123,6 +126,33 @@ class Helpers(Several):
         self.door._say(self.door.talks["two"], message={"schema": 1, "do": self.do()})
         self.until(lambda: said, "it still answers")
         self.assertEqual([], [p for p in os.listdir(self.home) if "escaped" in p])
+
+    def test_a_step_that_is_asked_for_twice(self):
+        """A run that was moved asks again for what this machine does for it already: never both at once, and an effect only one time."""
+        began, now, most = [], [0], [0]
+
+        def tried(t, *_):
+            began.append(t.step.name)
+            now[0] += 1
+            most[0] = max(most[0], now[0])
+            time.sleep(0.2)
+            now[0] -= 1
+            return {"verdict": "PASS", "wall_s": 0.2, "message": "", "outputs": [], "log": None}
+        sent = []
+        machine = SimpleNamespace(cls="c", name="m", offers=lambda n: True)
+        engine = SimpleNamespace(machine=machine, cores=2, ram_gb=2, tried=tried, stop=threading.Event())
+        line = SimpleNamespace(post=SimpleNamespace(send=lambda **m: sent.append(m)))
+        steps = [SimpleNamespace(name="sign", kind="effect", needs=[]), SimpleNamespace(name="check", kind="check", needs=[])]
+        w = work.Worker(engine, line, None, steps, {"effect", "check"}, say=lambda _: None)
+        w._refuse, w._sent = lambda *_: "", lambda _: True
+        asked = [threading.Thread(target=w._one, args=({"n": f"{s.name}{i}", "step": s.name, "key": "0" * 64, "cores": 1, "ram_gb": 1},)) for s in steps for i in range(2)]
+        for t in asked:
+            t.start()
+        for t in asked:
+            t.join()
+        self.assertEqual(["check", "check", "sign"], sorted(began))
+        self.assertEqual(2, most[0], "one of each, side by side")
+        self.assertEqual({"sign0", "sign1", "check0", "check1"}, {m["ended"]["n"] for m in sent})
 
     def test_a_helper_whose_answers_cannot_be_right(self):
         """Its step runs here, and the run goes on."""

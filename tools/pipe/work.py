@@ -19,6 +19,8 @@ class Worker:
         self.engine, self.line, self.shared, self.say = engine, line, shared, say
         self.steps, self.kinds = {s.name: s for s in steps}, kinds
         self.running = {}        # number -> step name
+        self.once = {s.name: threading.Lock() for s in steps}   # a run that was moved asks for a step again that is still at work here
+        self.happened = {}       # (step, key) -> the green try of an effect: it is not done a second time, whoever asks
         self.over = threading.Event()
         needs = {n for s in steps for n in s.needs}
         m = engine.machine
@@ -70,7 +72,10 @@ class Worker:
             t = Task(step)
             t.key = do["key"]
             self.say(f"runs    {name}  ({do['cores']} cores)")
-            tried = e.tried(t, "declared", do["cores"], do["ram_gb"])
+            with self.once[name]:
+                tried = self.happened.get((name, t.key)) or e.tried(t, "declared", do["cores"], do["ram_gb"])
+                if step.kind == "effect" and tried["verdict"] == "PASS":
+                    self.happened[name, t.key] = tried
             self.say(f"{tried['verdict']:<7} {name}  {tried['wall_s']:.1f} s" + (f"  {tried['message']}" if tried["message"] and tried["verdict"] != "PASS" else ""))
             tried["machine"], tried["class"] = e.machine.name, e.machine.cls
             if not e.stop.is_set() and self._sent(tried):
