@@ -190,7 +190,7 @@ pub fn plan_at(dirs: &DataDirs, id: &str, layout: Layout, s: &mut Session, versi
         install_id: match &old { Some(o) => o.install_id.clone(), None => crate::util::uuid_v4()? },
         installed: old.as_ref().map(|o| o.installed.clone()).unwrap_or_else(|| now.clone()),
         updated: old.as_ref().map(|_| now.clone()),
-        installer: Some(format!("kiln-launcher {} (rented server)", crate::VERSION)),
+        installer: Some(format!("kiln-launcher {} (rented server)", crate::version())),
         runtime: ReceiptRuntime { version: manifest.version.clone(), sha256: bundle_sha, components: choice.components.clone(), deselected: Some(choice.deselected.clone()) },
         side: RunSide::Server,
         platform: None,

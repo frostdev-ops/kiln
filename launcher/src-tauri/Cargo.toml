@@ -44,6 +44,7 @@ embed-resource = "3"
 
 [dependencies]
 kiln-manage = { path = "../../crates/kiln-manage", features = ["full", "web-panel", "rented", "datapack-links", "control-client"] }
+kiln-stamp = { path = "../../crates/kiln-stamp" }
 # tray-icon: the tray icon and "Keep running in the tray when closed" (src/tray.rs; Linux loads libayatana-appindicator3
 # at run time, the AppImage and the deb bring it, src/tray.rs checks it loads before making the icon)
 tauri = { version = "2.12", features = ["tray-icon"] }
@@ -81,6 +82,7 @@ gtk = "0.18"
 libc = "0.2"
 
 [dev-dependencies]
+kiln-manage = { path = "../../crates/kiln-manage", features = ["test-version"] }
 # selfupdate tests drive the real updater plugin on a mock app
 tauri = { version = "2.12", features = ["test"] }
 # deck/browse tests: a real .7z in the file browser (the same crate and version kiln-manage reads them with)

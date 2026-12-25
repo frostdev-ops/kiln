@@ -2635,6 +2635,7 @@ dependencies = [
  "hyper",
  "hyper-util",
  "kiln-manage",
+ "kiln-stamp",
  "libc",
  "rmcp",
  "serde",
@@ -2657,6 +2658,7 @@ dependencies = [
  "hyper",
  "hyper-util",
  "kiln-manage",
+ "kiln-stamp",
  "libc",
  "rmcp",
  "semver",
@@ -2690,6 +2692,7 @@ dependencies = [
  "hyper-util",
  "image-webp",
  "jsonc-parser",
+ "kiln-manage",
  "libc",
  "libm",
  "memchr",
@@ -2721,6 +2724,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "kiln-stamp"
+version = "0.2.0-dev"
+
+[[package]]
 name = "kilnctl"
 version = "0.2.0-dev"
 dependencies = [
@@ -2728,6 +2735,7 @@ dependencies = [
  "clap",
  "embed-resource",
  "kiln-manage",
+ "kiln-stamp",
  "libc",
  "serde",
  "serde_json",

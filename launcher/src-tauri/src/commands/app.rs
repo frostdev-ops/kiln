@@ -549,7 +549,7 @@ pub async fn app_info(app: AppHandle) -> Result<AppInfo, Error> {
         nexus_enabled: kiln_manage::nexus::enabled(),
         // the release version (tools/release sets it at build time; a plain build is VERSION)
         version: app.package_info().version.to_string(),
-        kiln: kiln_manage::VERSION.into(),
+        kiln: kiln_manage::version().into(),
         platform: std::env::consts::OS.into(),
         arch: std::env::consts::ARCH.into(),
         data_dir,

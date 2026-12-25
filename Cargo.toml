@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: MIT
-# Kiln's Rust workspace: kiln-manage (shared library), kilnctl (Linux server runner), the launcher backend.
+# Kiln's Rust workspace: kiln-manage (shared library), kiln-stamp (Kiln's version, put into each program's main),
+# kilnctl (Linux server runner), the launcher backend.
 # Build dirs for parallel builds: CARGO_TARGET_DIR=$KILN_OUT/cargo; default ./target.
 [workspace]
 resolver = "3"
-members = ["crates/kiln-manage", "crates/kiln-cli", "runner/kilnctl", "launcher/src-tauri"]
+members = ["crates/kiln-manage", "crates/kiln-stamp", "crates/kiln-cli", "runner/kilnctl", "launcher/src-tauri"]
 # crates/sfi is its own workspace; kiln-manage's sfi-scan feature uses two of its crates as path dependencies.
 exclude = ["crates/sfi"]
 

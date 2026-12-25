@@ -399,7 +399,7 @@ fn standalone_cli_works_without_companion_and_checker_enforces_manifest_and_vers
     assert_eq!(missing["ok"], false);
     let msg = missing["error"]["message"].as_str().unwrap();
     assert!(msg.contains("Kiln.LibraryCheck"), "{msg}");
-    assert!(msg.contains(&format!("kiln-library-check-{}.zip", kiln_manage::VERSION)), "{msg}");
+    assert!(msg.contains(&format!("kiln-library-check-{}.zip", kiln_manage::version())), "{msg}");
 
     let required = [
         "Kiln.LibraryCheck.dll",
@@ -447,7 +447,7 @@ fn standalone_cli_works_without_companion_and_checker_enforces_manifest_and_vers
         }
     };
 
-    stage(kiln_manage::VERSION, true, true);
+    stage(kiln_manage::version(), true, true);
     if !cfg!(all(target_os = "linux", target_arch = "x86_64")) {
         let other = kiln_at(&cli, &["checker", "--verify-bundle"], 1);
         assert!(other["error"]["message"].as_str().unwrap().contains("does not include platform"), "{other}");
@@ -455,7 +455,7 @@ fn standalone_cli_works_without_companion_and_checker_enforces_manifest_and_vers
     }
     let ok = kiln_at(&cli, &["checker", "--verify-bundle"], 0);
     assert_eq!(ok["ok"], true);
-    assert_eq!(ok["kiln"], kiln_manage::VERSION);
+    assert_eq!(ok["kiln"], kiln_manage::version());
     assert_eq!(ok["api"], kiln_manage::profile::KILN_API);
     assert_eq!(ok["bindingPin"], kiln_manage::community_libraries::LOCAL_PIN);
     assert_eq!(ok["manifestVerified"], true);
@@ -468,7 +468,7 @@ fn standalone_cli_works_without_companion_and_checker_enforces_manifest_and_vers
     assert!(tampered["error"]["message"].as_str().unwrap().contains("SHA-256"), "{tampered}");
 
     // Unlisted extra file fails closed.
-    stage(kiln_manage::VERSION, true, true);
+    stage(kiln_manage::version(), true, true);
     std::fs::write(dir.join("Extra.dll"), b"extra").unwrap();
     let extra = kiln_at(&cli, &["checker", "--verify-bundle"], 1);
     assert!(extra["error"]["message"].as_str().unwrap().contains("unlisted"), "{extra}");
@@ -483,7 +483,7 @@ fn standalone_cli_works_without_companion_and_checker_enforces_manifest_and_vers
     assert!(wrong_ver_live["error"]["message"].as_str().unwrap().contains("version mismatch"), "{wrong_ver_live}");
 
     // Missing manifest fails closed under --verify-bundle, passes live dev check without --verify-bundle.
-    stage(kiln_manage::VERSION, true, false);
+    stage(kiln_manage::version(), true, false);
     let no_manifest = kiln_at(&cli, &["checker", "--verify-bundle"], 1);
     assert!(no_manifest["error"]["message"].as_str().unwrap().contains("manifest.json"), "{no_manifest}");
     let dev_ok = kiln_at(&cli, &["checker"], 0);
@@ -508,7 +508,7 @@ fn staged_companion_archive_runs_real_install_verify_blocks_and_refuses_missing_
     let mismatched_sdk = std::path::PathBuf::from(std::env::var_os("KILN_MISMATCHED_CHECKER_SDK").unwrap());
     let local_pkgs = std::path::PathBuf::from(std::env::var_os("KILN_LOCAL_PACKAGES").unwrap());
     let blocks_pkgs = std::path::PathBuf::from(std::env::var_os("KILN_LOCAL_BLOCKS_PACKAGES").unwrap());
-    let companion_zip = staged_sdk.join(format!("kiln-library-check-{}.zip", kiln_manage::VERSION));
+    let companion_zip = staged_sdk.join(format!("kiln-library-check-{}.zip", kiln_manage::version()));
     assert!(companion_zip.is_file(), "missing {}", companion_zip.display());
 
     let local_files = [("guild", "1.0.0"), ("ledger", "1.0.0"), ("shop", "1.0.0"),

@@ -51,6 +51,8 @@ fn mcp_argument(args: &[String]) -> bool {
 }
 
 fn main() {
+    // Kiln's version, before anything can ask for it (kiln_manage::buildinfo)
+    kiln_manage::buildinfo::set(kiln_stamp::version!());
     // `<launcher> --cook-clips`: hidden compiled skeletal clip cooker for animcook. Checked on raw OS strings before
     // `args()` (never panics on non-UTF-8 argv[0]), before single-instance locking, update checks, or any window.
     let args_os: Vec<std::ffi::OsString> = std::env::args_os().collect();

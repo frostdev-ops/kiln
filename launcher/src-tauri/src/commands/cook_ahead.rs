@@ -659,7 +659,7 @@ print('ok: 1 file(s)')
         let serial = crate::folder::test_serial();
         let root = kiln_manage::library::TempDir::new(&std::env::temp_dir(), "cook-world").unwrap();
         let repo = root.path().join("repo");
-        put(repo.join("VERSION"), &format!("{}\n", kiln_manage::VERSION));
+        put(repo.join("VERSION"), &format!("{}\n", kiln_manage::version()));
         put(repo.join("tools/modelcook/modelcook.py"), STAND_IN);
         for script in ["tools/impact/impact.py", "tools/soundcook/soundcook.py", "tools/animcook/animcook.py", "tools/kfc/kfc/__init__.py"] {
             put(repo.join(script), "");

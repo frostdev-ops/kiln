@@ -436,7 +436,7 @@ pub fn run(args: &[String]) -> i32 {
         format: 1,
         ok: failed == 0,
         launcher: env!("CARGO_PKG_VERSION"),
-        kiln: kiln_manage::VERSION,
+        kiln: kiln_manage::version(),
         distribution: crate::distribution::CURRENT.as_str(),
         build_marker: crate::distribution::build_marker(),
         release_build: option_env!("KILN_RELEASE_BUILD").is_some(),

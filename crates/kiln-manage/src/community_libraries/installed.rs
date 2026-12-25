@@ -121,7 +121,7 @@ mod tests {
             steam_flavor: None, path_mode: PathMode::Copy, source: "manual".into(),
         };
         fs::write(stage.join(bundle::MANIFEST), json!({
-            "format":1, "kiln":crate::VERSION, "abi":1, "api":LOCAL_API, "dotnet":"10.0.14",
+            "format":1, "kiln":crate::version(), "abi":1, "api":LOCAL_API, "dotnet":"10.0.14",
             "components":{"core":{"sides":["server","client"],"default":true}},
             "config":["kiln/kiln.json"]
         }).to_string()).unwrap();
@@ -261,7 +261,7 @@ mod tests {
                 steam_flavor: None, path_mode: PathMode::Copy, source: "manual".into(),
             };
             fs::write(stage.join(bundle::MANIFEST), json!({
-                "format":1, "kiln":crate::VERSION, "abi":1, "api":api, "dotnet":"10.0.14",
+                "format":1, "kiln":crate::version(), "abi":1, "api":api, "dotnet":"10.0.14",
                 "components":{"core":{"sides":["server","client"],"default":true}},
                 "config":["kiln/kiln.json"]
             }).to_string()).unwrap();
@@ -365,7 +365,7 @@ mod tests {
             steam_flavor: None, path_mode: PathMode::Copy, source: "manual".into(),
         };
         fs::write(stage.join(bundle::MANIFEST), json!({
-            "format":1, "kiln":crate::VERSION, "abi":1, "api":LOCAL_API, "dotnet":"10.0.14",
+            "format":1, "kiln":crate::version(), "abi":1, "api":LOCAL_API, "dotnet":"10.0.14",
             "components":{"core":{"sides":["server","client"],"default":true}},
             "config":["kiln/kiln.json"]
         }).to_string()).unwrap();

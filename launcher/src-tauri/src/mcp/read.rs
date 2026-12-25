@@ -209,7 +209,7 @@ async fn status(ctx: Arc<Ctx>, a: Value) -> Result<Value, Error> {
     let data = crate::folder::current().located().map(|l| l.dirs.root.display().to_string()).ok();
     Ok(json!({
         "launcher": {
-            "version": ctx.host.version(), "kiln": kiln_manage::VERSION, "platform": std::env::consts::OS, "arch": std::env::consts::ARCH,
+            "version": ctx.host.version(), "kiln": kiln_manage::version(), "platform": std::env::consts::OS, "arch": std::env::consts::ARCH,
             "distribution": crate::distribution::CURRENT, "dataFolder": data,
         },
         "games": games,
