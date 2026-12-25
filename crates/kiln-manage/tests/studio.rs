@@ -4,7 +4,6 @@
 #![cfg(feature = "zip")]
 
 use kiln_manage::library::{self, LibraryRef};
-use kiln_manage::manifest::ModKind;
 use kiln_manage::modpack::pack::{self, Credit, Dep, Env, Need, PartSide};
 use kiln_manage::modpack::studio::{self, CaptureChoice, NewPack, Visibility};
 use kiln_manage::modpack::ModpackSource;
@@ -731,7 +730,7 @@ fn a_mod_and_its_settings_part_stay_a_pair_in_a_pack_made_and_installed_again() 
         v
     };
     let paired = || {
-        let all = library::list(&friend, Some(ModKind::Kiln)).unwrap();
+        let all = library::list(&friend, None).unwrap(); // the launcher's own call: pairs are linked across every kind
         let of = |id: &str| {
             let entry: Vec<_> = all.iter().filter(|e| e.id == id).collect();
             assert_eq!(entry.len(), 1, "{id}");
