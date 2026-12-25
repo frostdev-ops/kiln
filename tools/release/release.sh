@@ -850,6 +850,7 @@ stage_keys=(--stage-key "sdk:baseline=$baseline_sum" --stage-key "folder:notes=$
 # the switches that decide how a stage makes its files (0: off, anything else is on)
 stage_keys+=(--stage-key "launcher-linux-final:compile_once=$([[ ${KILN_LAUNCHER_COMPILE_ONCE:-} == 0 ]] || echo 1)")
 stage_keys+=(--stage-key "launcher-windows:store_runtime=$([[ ${KILN_SETUP_STORE_RUNTIME:-} == 0 ]] || echo 1)")
+stage_keys+=(--stage-key "launcher-windows:sign_once=$([[ ${KILN_SIGN_ONCE:-} == 0 ]] || echo 1)")
 order=(cook-tools cli)
 [[ -f $src/gpl/kiln-eml/kiln-eml/src/kiln_eml_inspect.rs ]] && order+=(eml-inspect)
 order+=(runtime launcher-linux)
@@ -1002,9 +1003,10 @@ if ((!skip_windows)); then step "the pinned Python (Windows launcher)"; quiet "$
 # (nsis_tauri_utils.dll is not here yet: Tauri fetches it while it packs. It is kept from its first signature on.)
 if ((signing && !skip_windows)) && [[ ${KILN_SIGN_ONCE:-} != 0 && ${plan[launcher-windows]:-run} == run ]]; then
   step "Authenticode: Python's files and NSIS's plugins"
-  # on a rented machine they are kept in the run's own folder; the PC keeps its own and sends the machine what it asks for
+  # on a rented machine they are kept in this run's own folder; the PC keeps its own and sends the machine what it asks for.
+  # Never a folder of an earlier run: it may have been a comparison build with another certificate.
   [[ -z ${KILN_SIGN_RELAY:-} ]] || export KILN_SIGNED_ONCE=$work/signed-once/kept
-  rm -rf "$work/signed-once/new" && mkdir -p "$work/signed-once/new"
+  rm -rf "$work/signed-once" && mkdir -p "$work/signed-once/new"
   find "$src/.cache/python-win-x64/root" -maxdepth 1 -type f \( -name '*.dll' -o -name '*.exe' \) -exec cp -t "$work/signed-once/new" {} +
   for f in NSISdl StartMenu System nsDialogs; do
     f=${NSIS_PATH:-/usr/share/nsis}/Plugins/x86-unicode/$f.dll

@@ -298,7 +298,8 @@ class NewCommit(Scratch):
                             ("launcher/src/i18n/en.json", "cli"), ("managed/Kiln.Api/Mods.cs", "runtime"),
                             ("crates/kiln-cli/src/main.rs", "cli"), ("tools/soundcook/soundcook.py", "cook-tools"),
                             ("gpl/kiln-eml/Cargo.toml", "eml-inspect"),
-                            ("tools/release/lib/sample-outdirs.proj", "samples"), ("VERSION", "cli")):
+                            ("tools/release/lib/sample-outdirs.proj", "samples"), ("VERSION", "cli"),
+                            ("tools/release/lib/signed-once.sh", "launcher-windows")):
             with self.subTest(path=path):
                 c = self.commit(path)
                 rows = self.plan(c, repo=self.repo)
@@ -640,6 +641,7 @@ class ReleaseKeys(Scratch):
         for name, stage in (
                 ("KILN_LAUNCHER_COMPILE_ONCE", "launcher-linux-final"),
                 ("KILN_SETUP_STORE_RUNTIME", "launcher-windows"),
+                ("KILN_SIGN_ONCE", "launcher-windows"),
         ):
             with self.subTest(name=name):
                 after = self.keys(env_overrides={name: "0"})

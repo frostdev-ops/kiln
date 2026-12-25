@@ -323,9 +323,11 @@ example the tests read.
   Tauri also has Python's programs and DLLs and NSIS's plugins signed, one by one and again for each setup: 32 of the 41
   single calls of 0.2.0-dev.33.33. They stay the same bytes until their version changes, so each is signed once and kept in
   `~/.cache/kiln-release/signed/<of the account and profile>/` under its SHA-256 before and after
-  (`lib/signed-once.sh`): release.sh has the missing ones signed in one call, and Tauri's calls find them there. Only a
-  signature that verifies is kept, a damaged file is noticed and signed again, and the folder can be deleted at any time (do so
-  when signatures of the account were revoked). Kiln's own files are signed every time. `KILN_SIGN_ONCE=0`: every file for
+  (`lib/signed-once.sh`): release.sh has the missing ones signed in one call, and Tauri's calls find them there. Before each
+  use the kept file has to have its SHA-256, a signature that verifies, a timestamp (the account's certificates last three
+  days, the timestamp keeps the signature good after that) and the signer of the account's last signature; else it goes and
+  the file is signed again. The folder can be deleted at any time: do so when signatures of the account were revoked, since
+  osslsigncode does not ask for revocations. Kiln's own files are signed every time. `KILN_SIGN_ONCE=0`: every file for
   every setup, as before. Test: `python3 -I tools/release/test_signed_once.py`.
 
 ## The release folder
@@ -491,7 +493,7 @@ compare with.
 | eml-inspect | `<work>/linux-bin/kiln-eml-inspect` | gpl/kiln-eml |
 | runtime | `<work>/dist` (the runtime zip), `<work>/stage`, `<work>/symbols`, the runtime's notices | native, managed, mods, gpl, third_party, sigdb, regmap, runtime, services, tests, licenses, LICENSE, CREDITS.md, tools/package, sigport, typegen, emf, registrygen, notices.py, plugins.py |
 | launcher-linux | the notices with the AppImage's libraries, the program as compiled, the deb, the rpm | launcher, branding, tools/launcher, tools/winres, lib/release.py |
-| launcher-windows | the setups (direct, Nexus) | (the stages above) |
+| launcher-windows | the setups (direct, Nexus) | lib/signed-once.sh |
 | launcher-linux-final | the AppImage with the complete notices, the Nexus AppImage and deb | (the stages above) |
 | sdk | `$KILN_OUT/nuget`, `$KILN_OUT/mdk-stage`, the vsix | tools/vscode, apicompat.sh, apicompat-report |
 | samples | `<work>/samples` | lib/sample-outdirs.proj, lib/remote-win1.sh |
@@ -614,7 +616,8 @@ length of the build, for tools that start jobs on the machine by themselves and 
   runtime with a **new** DLL or program needs its path named: `KILN_REMOTE_SIGN_NEW="kiln/plugins/x/kiln-x.dll"`.
 - **Other people's files are signed once per version of theirs** ("Keys" above): the machine asks for Python's files and the
   NSIS plugins together, once per run, and the PC answers with its kept ones when it has them. The PC takes no signed file
-  from the machine, and sends a kept one only when it is the asked file but for its signature.
+  from the machine, and sends a kept one only when it is the asked file but for its signature. The machine's own copies are
+  one run's: they go before the next run asks.
 - **Nothing is signed while another job runs there.** From the start of the build the script holds every slot of the
   machine; jobs that were there first are waited for, never stopped. `<work>/remote/signed.jsonl` lists each signed file with
   its SHA-256 before and after.

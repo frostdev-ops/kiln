@@ -93,7 +93,7 @@ STAGES = (
     ("launcher-linux", ("launcher/**", "branding/**", "tools/launcher/**", "tools/winres/**",
                         "tools/release/lib/release.py")),
     # the Windows launchers (direct, Nexus): what they read is listed above
-    ("launcher-windows", ()),
+    ("launcher-windows", ("tools/release/lib/signed-once.sh",)),
     # the AppImage again with the complete notices, the Nexus Linux build
     ("launcher-linux-final", ()),
     # the SDK packages and the VS Code extension
@@ -123,7 +123,7 @@ RELEASE_ONLY = (
     "tools/release/lib/compare_samples.py", "tools/release/lib/compare_release.py", "tools/release/lib/rust_versions.py",
     # building on a rented machine: who signs and how the folder comes back (lib/remote-vm.sh, the toolchain there, is not here)
     "tools/release/remote-build.sh", "tools/release/remote-verify.sh", "tools/release/lib/remote-fetch.sh",
-    "tools/release/lib/sign_relay.py", "tools/release/lib/sign-relay.sh", "tools/release/lib/signed-once.sh",
+    "tools/release/lib/sign_relay.py", "tools/release/lib/sign-relay.sh",
     "tools/release/lib/pe_equiv.py", "tools/release/test_*.py", "tools/release/testdata/**",
     "tools/test-nexus-disabled.sh",
 )

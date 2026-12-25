@@ -3,7 +3,7 @@
 """Other people's files in the Windows setups are signed once per version of theirs (tools/release/lib/signed-once.sh,
 authenticode.sh sign and sign-once). The account, the signer and osslsigncode are stand-ins: no key, no network.
 Run: python3 -I tools/release/test_signed_once.py"""
-import os, re, subprocess, tempfile, unittest
+import hashlib, os, re, subprocess, tempfile, unittest
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 PYTHON = [n + ".dll" for n in ("libcrypto-3", "libffi-8", "libssl-3", "libtommath", "python3", "python314", "sqlite3", "vcruntime140",
@@ -18,12 +18,17 @@ class Base(unittest.TestCase):
         self.d = Path(os.path.realpath(tmp.name))
         for n in ("bin", "home", "run", "calls"):
             (self.d / n).mkdir()
-        self.tool("curl", 'echo \'{"access_token": "none"}\'')
-        # each call: a file with the names it signed. A signature is a line at the end, another one each time
+        self.tool("curl", 'cat >/dev/null; echo \'{"access_token": "none"}\'')   # (it reads the secret, as curl does)
+        # each call: a file with the names it signed. A signature is a line at the end, another one each time, with its signer
+        # ($T/signer) and its timestamp (none with $T/untimed). osslsigncode's words are those of 2.5
         self.tool("jsign", 'while [[ $1 == --* ]]; do case $1 in --replace) shift ;; *) shift 2 ;; esac; done\n'
                   '[[ ! -e $T/fail ]] || exit 1\nc=$(mktemp "$T/calls/XXXXXX")\n'
-                  'for f in "$@"; do basename "$f" >>"$c"; echo "signature $RANDOM$RANDOM" >>"$f"; done')
-        self.tool("osslsigncode", '[[ ! -e $T/bad ]] && grep -q "^signature" "$3"')
+                  'for f in "$@"; do basename "$f" >>"$c"; echo "signature $RANDOM$RANDOM$([[ -e $T/untimed ]] || echo " timed") by $(<"$T/signer")" >>"$f"; done')
+        self.tool("osslsigncode", '[[ ! -e $T/bad ]] && s=$(grep "^signature" "$3") || exit 1\n'
+                  'printf "\\nSigner\\x27s certificate:\\n\\tSigner #0:\\n\\t\\tSubject: /CN=%s\\n\\t\\tIssuer : /CN=ca\\n" "${s##* by }"\n'
+                  'printf "\\nNumber of certificates: 2\\n\\tSigner #0:\\n\\t\\tSubject: /CN=ca\\n"\n'
+                  '[[ $s != *timed* ]] || printf "\\nThe signature is timestamped: Dec 25 04:13:44 2026 GMT\\n"\necho Succeeded')
+        (self.d / "signer").write_text("us\n")
         self.account("one")
 
     def tool(self, name, text):
@@ -58,7 +63,7 @@ class Base(unittest.TestCase):
         return p
 
     def kept(self):
-        return sorted((self.d / "home/.cache/kiln-release/signed").glob("*/*"))
+        return sorted(p for p in (self.d / "home/.cache/kiln-release/signed").glob("*/*") if p.name != "signer")
 
 
 class Kept(Base):
@@ -101,8 +106,58 @@ class Kept(Base):
         r = self.sh("sign-once", f)
         self.assertIn("is damaged", r.stderr)
         self.assertEqual([1], self.calls())
-        self.assertRegex(f.read_text(), r"^bytes\nsignature \d+\n$")
+        self.assertRegex(f.read_text(), r"^bytes\nsignature \d+ timed by us\n$")
         self.assertEqual(1, len(self.kept()))
+
+    def again(self):
+        """a.dll is asked for once more after a release has signed a file of Kiln's: signed anew, and nothing old is left."""
+        old = self.kept()
+        self.sh("sign", self.file("release/kiln.exe"))
+        f = self.file("new/a.dll")
+        r = self.sh("sign-once", f)
+        self.assertEqual([1, 1], self.calls())
+        self.assertIn("it is signed again", r.stderr)
+        self.assertEqual([], [p for p in old if p.exists()])
+        return f.read_text()
+
+    def test_a_kept_signature_of_another_signer_is_not_used(self):
+        self.sh("sign-once", self.file("new/a.dll"))
+        self.calls()
+        (self.d / "signer").write_text("us renamed\n")
+        self.assertIn("by us renamed", self.again())
+        self.assertIn("was signed before", self.sh("sign-once", self.file("new/a.dll")).stdout)
+
+    def test_a_kept_signature_that_no_longer_verifies_is_not_used(self):
+        self.sh("sign-once", self.file("new/a.dll"))
+        self.calls()
+        (self.d / "bad").touch()                       # as with a certificate that was taken back
+        self.again()
+        self.assertEqual([], self.kept())
+
+    def test_a_signature_without_a_timestamp_is_not_kept_and_not_used(self):
+        (self.d / "untimed").touch()
+        self.assertIn("not kept for the next time", self.sh("sign-once", self.file("new/a.dll")).stderr)
+        self.assertEqual([], self.kept())
+        (self.d / "untimed").unlink()
+        self.sh("sign-once", self.file("new/a.dll"))
+        self.calls()
+        kept = self.kept()[0]                          # one from elsewhere under a name that fits its bytes
+        text = b"bytes\nsignature 1 by us\n"
+        kept.unlink()
+        kept.with_name(kept.name.split(".")[0] + "." + hashlib.sha256(text).hexdigest()).write_bytes(text)
+        self.assertIn(" timed by us", self.again())
+
+    def test_nothing_is_used_while_the_signer_is_not_known(self):
+        self.sh("sign-once", self.file("new/a.dll"))
+        self.calls()
+        (self.kept()[0].parent / "signer").unlink()
+        self.assertIn("it is signed again", self.sh("sign-once", self.file("new/a.dll")).stderr)
+        self.assertEqual([1], self.calls())
+
+    def test_only_the_owner_reads_and_writes_the_kept_files(self):
+        self.sh("sign-once", self.file("new/a.dll"))
+        kept = self.kept()[0]
+        self.assertEqual((0o700, 0o600), (kept.parent.stat().st_mode & 0o777, kept.stat().st_mode & 0o777))
 
     def test_another_account_and_the_switch_sign_again(self):
         f = self.file("new/a.dll")
@@ -159,7 +214,7 @@ class Release(Base):
             self.sh("sign", self.file(rel + "bundle/nsis/K-setup.exe", "setup " + kind), **env)
         for files in setups:
             for n, text in files.items():
-                self.assertRegex(text, r"^\w+ %s\nsignature \d+\n$" % re.escape(n))
+                self.assertRegex(text, r"^\w+ %s\nsignature \d+ timed by us\n$" % re.escape(n))
         if not env:
             self.assertEqual(*setups)
         return self.calls()
@@ -171,6 +226,25 @@ class Release(Base):
         self.assertEqual([1] * 6, self.release())               # the next release of the same Python and NSIS
         before = self.release(KILN_SIGN_ONCE="0")
         self.assertEqual([1] * 38, before)                      # as it was
+
+
+    def test_a_rented_machine_never_takes_a_file_that_an_earlier_run_kept(self):
+        text = (HERE / "release.sh").read_text()
+        start = text.index("if ((signing && !skip_windows)) && [[ ${KILN_SIGN_ONCE:-} != 0")
+        step = text[start:text.index("\nfi\n", start) + 4]
+        self.file("work/src/.cache/python-win-x64/root/python3.dll")
+        planted = self.file("work/signed-once/kept/" + hashlib.sha256(b"bytes\n").hexdigest() + "." + hashlib.sha256(b"theirs").hexdigest(), "theirs")
+        here = self.d / "here"
+        (here / "lib").mkdir(parents=True)
+        self.tool("asked", 'printf "%s\\n" "$KILN_SIGNED_ONCE" "$@" >"$T/asked"')
+        (here / "authenticode.sh").symlink_to(self.d / "bin/asked")
+        subprocess.run(["bash", "-c", "set -euo pipefail\nstep() { :; }\ndeclare -A plan=()\n" + step], check=True, timeout=60,
+                       env={"PATH": os.environ["PATH"], "T": str(self.d), "here": str(here), "src": str(self.d / "work/src"),
+                            "work": str(self.d / "work"), "log": "/dev/null", "signing": "1", "skip_windows": "0",
+                            "NSIS_PATH": str(self.d / "nsis"), "KILN_SIGN_RELAY": "x"})
+        self.assertEqual([str(self.d / "work/signed-once/kept"), "sign-once", str(self.d / "work/signed-once/new/python3.dll")],
+                         (self.d / "asked").read_text().split())
+        self.assertFalse(planted.exists())
 
 
 if __name__ == "__main__":
