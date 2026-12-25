@@ -55,6 +55,7 @@ protects = "that both programs of the launcher use one build of its library"
 why      = "the launcher's library is one build for the direct and the Nexus Mods program"
 
 [check.rust-tests]
+# Tier nightly: red with every feature on (kiln-manage and kiln-cli), and not yet known which tests. The report names them.
 # the last one: two tests of what kiln-manage says without a feature (the command line ships without sfi-scan)
 run      = "pipeline/run/rust-tests.sh test --locked --no-fail-fast -- '-p kiln-manage --all-features' '-p kilnctl' '-p kiln-cli' '-p kiln-stamp' '-p kiln-manage --lib -- without_the_feature needs_the_feature'"
 src      = ["Cargo.toml", "Cargo.lock", "VERSION", "LICENSE", "README.md", ".github/workflows/nuget-publish.yml", "agent/**", "crates/**", "docker/**",
@@ -84,13 +85,14 @@ cores    = 16
 ram_gb   = 16
 limit_s  = 2700
 est_s    = 600
-tier     = "nightly"
+tier     = "full"
 class    = "pure"
 owner    = "launcher"
 protects = "the launcher's own half in Rust"
 why      = "the Rust tests of the launcher"
 
 [check.rust-sfi]
+# Tier nightly: a race between two tests of runtime_02 is mended, but the whole step was not run again since.
 run      = "pipeline/run/cargo-each.sh test --locked --no-fail-fast -- '--manifest-path crates/sfi/Cargo.toml --workspace'"
 src      = ["VERSION", "LICENSE", "crates/**", "native/core/abi/**", "native/plugins/**", "native/services/**", "schema/**", "tools/sfi/**", "gpl/**",
             "mods/tests/**",
@@ -120,7 +122,7 @@ cores    = 16
 ram_gb   = 8
 limit_s  = 1800
 est_s    = 240
-tier     = "nightly"
+tier     = "full"
 class    = "pure"
 owner    = "engines"
 protects = "Lua mods"
