@@ -15,6 +15,7 @@ import subprocess
 import sys
 import threading
 import time
+import zipfile
 
 from . import seen
 from .judge import AGENT
@@ -241,6 +242,15 @@ def wine_env(prefix):
             "WAYLAND_DISPLAY": "kiln-no-display", "WINEFSYNC": "1", "PROTON_DISABLE_LSTEAMCLIENT": "1"}
 
 
+def _packed_id(package):
+    """The id of the mod in a .kiln package."""
+    try:
+        with zipfile.ZipFile(package) as z:
+            return json.loads(z.read("kiln.mod.json").decode("utf-8-sig"))["id"]
+    except (OSError, KeyError, ValueError, zipfile.BadZipFile) as exc:
+        raise Broken(f"{package.name} is no .kiln package: {exc!r}") from None
+
+
 def written_in_prefix(rel, size):
     """What Wine and Windows programs may write in a prefix: the registry, the user's folders, every small file. The rest is Wine's own, over a GB."""
     return not rel.startswith("drive_c/windows/") or size <= 65536
@@ -314,6 +324,7 @@ class Bench:
         self.put("enshrouded_server.json", dict(name=f"lab {self.scenario.id}", saveDirectory="./savegame", logDirectory="./logs", ip="127.0.0.1", queryPort=q,
                                                 slotCount=max(4, len(self.scenario.players)), voiceChatMode="Proximity", enableVoiceChat=False, enableTextChat=True,
                                                 userGroups=[dict(name=name, password=secrets.token_hex(8), **{r: may for r in RIGHTS}, reservedSlots=0) for name, may in GROUPS.items()]))
+        self.brought()  # a package that is none is found before a server starts
         self.put_mods(())
         if not p.kiln:
             return
@@ -483,9 +494,14 @@ class Bench:
             if mod not in order:
                 why = next((x for x in log.splitlines() if mod in x and x.startswith(("[E", "[W"))), "kiln.log does not say why")
                 raise Broken(f"the lab mod {mod} did not load: {why[:300]}")
-        brought = {f.split("/")[2] for p in (self.parted.kiln.runtime, *self.parted.more) for f in p.manifest["files"] if f.startswith("kiln/mods/")}
+        brought = {f.split("/")[2] for f in self.parted.kiln.runtime.manifest["files"] if f.startswith("kiln/mods/")} | self.brought()
         if strange := [x for x in order if x not in mods and x not in brought and x not in self.old_mods()]:
             raise Machine(f"mods are loaded that neither the scenario names nor Kiln brought: {', '.join(strange)}")
+
+    def brought(self):
+        """The ids of the Kiln mods among an owner's files, as folders and as .kiln packages."""
+        found = {(p, f.split("/")[2]) for p in self.parted.more for f in p.manifest["files"] if f.startswith("kiln/mods/")}
+        return {_packed_id(p.files / "kiln/mods" / name) if name.endswith(".kiln") else name for p, name in found}
 
     def old_mods(self):
         """The mods that the release before brought, when an update was unzipped over it."""

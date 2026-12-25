@@ -6,7 +6,7 @@ gate    = true
 touches = ["managed/Kiln.Host/**", "managed/Kiln.Api/**", "managed/services/**", "native/services/**", "labs/mods/gate-villager/**"]
 limit_s = 300
 
-# The mods come from outside, as players get them: run --also own-mods=FOLDER, with kiln/mods/<id>/ in it. The release's own steps fetch them
+# The mods come from outside, as players get them: run --also own-mods=FOLDER, with kiln/mods/<id>.kiln or kiln/mods/<id>/ in it. The release's own steps fetch them
 [server]
 new  = true
 mods = ["lab-agent", "gate-villager"]

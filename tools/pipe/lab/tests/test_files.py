@@ -62,6 +62,13 @@ class Files(world.Running):
         self.assertEqual(r["verdict"], "PASS", said)
         self.assertEqual(r["health"]["starts"][0]["mods"], ["finished"])
 
+    def test_a_package_that_is_none(self):
+        self.scenario(plain(also=["ours"]))
+        world.put(self.tmp / "theirs/kiln/mods/ours.kiln", "half a download")
+        code, said = self.pipe("run", "--also", f"ours={self.tmp}/theirs")
+        self.assertEqual(code, 4, said)
+        self.assertIn("ours.kiln is no .kiln package", said)
+
     def test_they_go_and_come_back(self):
         """What an owner put there is taken out for one start, and in for the next. What the server wrote beside it stays."""
         script = '''

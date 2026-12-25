@@ -1,7 +1,5 @@
 # SPDX-License-Identifier: MIT
 """Our own mods as players have them, a player who plays beside them, and what became of a mod's requests to a villager."""
-import json
-
 from lab import seen
 from lab.expect import NotSeen
 
@@ -9,9 +7,8 @@ SOON_S = 3.0  # a request may be about to begin this long without a word
 
 
 def brought(lab):
-    """The ids of the mods that lie in the server's folder and are not the lab's own."""
-    mods = {json.loads(f.read_text(encoding="utf-8-sig"))["id"] for f in (lab.bench.folder / "kiln/mods").glob("*/kiln.mod.json")}
-    return sorted(mods - set(lab.scenario.mods))
+    """The ids of the mods that came with --also own-mods."""
+    return sorted(lab.bench.brought())
 
 
 def plays(lab, player, at, rounds, asks, line, mod):

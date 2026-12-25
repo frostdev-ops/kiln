@@ -38,6 +38,7 @@ import signal
 import socket
 import sys
 import time
+import zipfile
 
 REPO = "@REPO@"
 sys.path[:0] = [REPO + "/tools/nettest", "@TESTS@"]
@@ -62,7 +63,8 @@ class Server:
         self.how = {**load("fake-game.json", {}), **load("kiln/fake-build.json", {}), **load("kiln/config/fake.json", {})}
         self.how.update(self.how.get("builds", {}).get(self.how.get("build", "this"), {}))
         self.port = load("kiln/config/network.json", {}).get("labPort")
-        self.mods = sorted(p.parent.name for p in (HERE / "kiln/mods").glob("*/kiln.mod.json"))
+        packed = [json.loads(zipfile.ZipFile(p).read("kiln.mod.json"))["id"] for p in (HERE / "kiln/mods").glob("*.kiln")]
+        self.mods = sorted([p.parent.name for p in (HERE / "kiln/mods").glob("*/kiln.mod.json")] + packed)
         self.agent = "lab-agent" in self.mods and not self.how.get("silent")
         for d in ("logs", "kiln/logs", "kiln/state", "kiln/data/lab-agent", "savegame"):
             (HERE / d).mkdir(parents=True, exist_ok=True)

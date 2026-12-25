@@ -5,6 +5,7 @@ import json
 import re
 import shutil
 import unittest
+import zipfile
 
 import world
 
@@ -104,8 +105,9 @@ class Gates(world.Running):
                 shutil.copytree(files, folder / "files")
         last = self.kiln("last", "Kiln 0.2.0-fake+20251201.1234567", build="last")
         world.put(last / "kiln/services/only-last.dll", "a service that this Kiln has no more")
-        for mod in ("first", "second"):
-            world.put(self.tmp / "ours/kiln/mods" / mod / "kiln.mod.json", json.dumps(dict(id=mod, version="1.0.0")))
+        world.put(self.tmp / "ours/kiln/mods/first/kiln.mod.json", json.dumps(dict(id="first", version="1.0.0")))
+        with zipfile.ZipFile(self.tmp / "ours/kiln/mods/the-second-1.0.kiln", "w") as z:  # as most of ours come
+            z.writestr("kiln.mod.json", json.dumps(dict(id="second", version="1.0.0")))
         also = ["--also", f"own-mods={self.tmp}/ours"] if "own-mods" in text else []
         self.run_lab("--once", "--runtime", self.kiln("this", build="this"), "--last", last, *also)
         got = {r["step"].removeprefix("lab/x."): r for r in self.found}
