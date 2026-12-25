@@ -52,8 +52,6 @@ public sealed class WorldFindsLiveTests : IDisposable
 
     private static readonly WorldBox Everything = new(0, 0, 1024, 1024);
 
-    public void Dispose() => WorldIndex.Reset();
-
     private static readonly string NotLoaded = $"{EntityId.None} opened= looted= toggled=";
     private static string State(WorldFind f) => $"{f.Entity} opened={f.Opened} looted={f.Looted} toggled={f.Toggled}";
 
