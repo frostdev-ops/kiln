@@ -318,12 +318,11 @@ internal static unsafe class NightLightRelay
         static bool Fine(float v) => float.IsFinite(v) && v >= 0;
     }
 
-    /// <summary>The connection to the server is gone: so is what it held.</summary>
+    /// <summary>The connection to the server is gone: so is what it held, at once. Also a host's own, whose world is over.</summary>
     internal static void Forget()
     {
         lock (Lock)
         {
-            if (_received is null) return;
             _received = null;
             _fade = 0;
         }

@@ -234,6 +234,19 @@ public sealed unsafe class NightLightContractTests : FakeTableTest
         Assert.False(NightLight.State.Held);
     }
 
+    [Fact]
+    public void A_host_that_leaves_its_world_draws_the_games_night_again()
+    {
+        var hosting = true;
+        NightLightRelay.LocalState = () => (hosting, EntityId.None);
+        NightLight.Hold(0);
+        Assert.Equal(0, Set[^1].Moon);
+        hosting = false;  // the main menu: no client world steps to notice
+        NightLightRelay.Forget();
+        Assert.True(Set[^1].GameNight);
+        Assert.True(NightLight.State.Held);  // the mod still holds it, for the next world it hosts
+    }
+
     // ---- the server's way to a player ----
 
     private sealed class Loop : INetTransport
