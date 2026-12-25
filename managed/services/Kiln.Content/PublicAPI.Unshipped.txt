@@ -5,3 +5,4 @@ Kiln.RecipeDefinition.WorkshopNameTag.get -> uint?
 Kiln.RecipeDefinition.WorkshopNameTag.init -> void
 Kiln.RecipeDefinition.UnlockedBy.get -> string?
 Kiln.RecipeDefinition.UnlockedBy.init -> void
+Kiln.ContentDefinition.UnlockedBy.get -> string?

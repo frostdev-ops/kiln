@@ -343,6 +343,11 @@ public sealed record ContentDefinition(ContentKind Kind, Guid Guid, uint Id, str
     /// <summary>The normalized definition (the data-pack form).</summary>
     public string? DefinitionJson { get; init; }
 
+    /// <summary>A recipe's <see cref="RecipeDefinition.UnlockedBy"/> words (<c>"unlockedBy"</c> of the definition); null for a
+    /// recipe without them, for an item, and while <see cref="DefinitionJson"/> is not given (right after Register). Since 1.0.</summary>
+    public string? UnlockedBy => Kind == ContentKind.Recipes && DefinitionJson is { } text && JsonNode.Parse(text)?["unlockedBy"] is JsonValue v
+                                 && v.TryGetValue(out string? words) ? words : null;
+
     /// <summary>The kind, the name, the id, the state and the worlds, for logs.</summary>
     public override string ToString() => $"{Kind} {Name} (0x{Id:x8}, {State}{(Worlds.Count > 0 ? " in " + string.Join("+", Worlds) : "")})";
 }

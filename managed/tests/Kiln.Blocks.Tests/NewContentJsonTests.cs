@@ -49,6 +49,17 @@ public sealed class NewContentJsonTests
         Assert.Throws<ArgumentException>(() => NewContent.ToJson(def with { Unlock = RecipeUnlock.LikeBase }));
     }
 
+    [Fact]
+    public void A_definition_reads_its_UnlockedBy_back()
+    {
+        var json = NewContent.ToJson(Tea(null) with { UnlockedBy = "knowledge:horn_made" }).ToJsonString();
+        var def = new ContentDefinition(ContentKind.Recipes, Guid.Empty, 1, "MyMod_Herb_Tea", "registered", [], null, null) { DefinitionJson = json };
+        Assert.Equal("knowledge:horn_made", def.UnlockedBy);
+        Assert.Null((def with { DefinitionJson = null }).UnlockedBy);
+        Assert.Null((def with { Kind = ContentKind.Items }).UnlockedBy);
+        Assert.Null((def with { DefinitionJson = NewContent.ToJson(Tea(null)).ToJsonString() }).UnlockedBy);
+    }
+
     private static RecipeDefinition Tea(int? water, IReadOnlyDictionary<string, object>? fields = null) => new()
     {
         Guid = Guid.Parse("1f0c8a52-3b7e-4d21-9a6c-2e5d8b4f7a10"), Name = "MyMod_Herb_Tea", Station = "0x6b8247d6",

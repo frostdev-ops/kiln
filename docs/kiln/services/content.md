@@ -806,6 +806,7 @@ public override void OnLoad()   // register early: the registries take them when
     keeps one record per item and character; with several items Kiln asks the client's game about each of them
     (`kiln.knowledge` `local_watch`) and stands the requirement on one the player has. An item a mod registers counts
     from the next start of the game (Kiln writes the record for it then).
+  `NewContent.Definitions()` reads it back (`ContentDefinition.UnlockedBy`).
   A player whose Kiln is older than 1.0 (on a 1.0 server, or with a 1.0 data pack) ignores `unlockedBy` and lists the
   recipe as `Always` does. A 1.0 client on an older server sees no `unlockedBy` and behaves as before.
   ```csharp
