@@ -4,6 +4,8 @@ schema = 1
 [settings]
 # Off while only the first steps live here: a path that no step's src names does not stop `pipe plan` yet.
 unnamed_paths = "off"
+# the steps that carry Kiln's version, commit and date
+stamped = ["rust-stamped-*"]
 
 [input.release]
 why = "the finished release folder: linux/, runtime/, sdk/, …, SHA256SUMS"
@@ -16,6 +18,191 @@ why = "the debug symbols of the release's programs"
 
 [input.receipt]
 why = "receipt.json and notes.md of the release; pipe gives this folder itself"
+
+# ---- the Rust programs: kilnctl, kiln, the direct launcher and the Nexus Mods one, for Linux and for Windows, as they are compiled:
+# unsigned, in no package. pipeline/run/rust-env.sh says how one compile is cut into steps. After a change to Cargo.lock or to
+# launcher/bun.lock: pipeline/run/fetch.py update fetch-rust-crates (fetch-launcher-bun), on a machine with a network.
+
+[target.programs]
+why   = "kilnctl, kiln and both launchers for Linux and Windows, and what holds of them before they are packed"
+steps = ["rust-stamped-linux", "rust-stamped-windows", "check-programs-linux", "check-programs-windows"]
+
+[step.fetch-rust-crates]
+run     = "pipeline/run/fetch.py crates Cargo.lock"
+src     = ["Cargo.lock"]
+kind    = "fetch"
+net     = true
+sha256  = "4e3951599a96f0f003f62a538155aa47239bb8cdc1a396ee873c0cc37445e1c0"
+out     = ["*"]
+ram_gb  = 1
+est_s   = 5
+why     = "the crates of the Rust programs"
+
+[step.fetch-launcher-bun]
+run     = "pipeline/run/bun-packages.py fetch launcher/bun.lock"
+src     = ["pipeline/run/fetch.py", "launcher/bun.lock"]
+kind    = "fetch"
+net     = true
+sha256  = "a5bbc27044eb1570d936d757ed6c80dc66399569e41bf6a16f79bdbd50182da1"
+out     = ["*"]
+ram_gb  = 1
+est_s   = 5
+why     = "the packages of the launcher's pages"
+
+[step.launcher-web]
+run     = "pipeline/run/launcher-web.sh"
+src     = ["pipeline/run/runtime-env.sh", "pipeline/run/bun-packages.py", "pipeline/run/fetch.py", "launcher/**", "!launcher/src-tauri/**",
+           "!launcher/tests/**", "!launcher/unit/**", "!launcher/unit-tests/**", "!launcher/scripts/**",
+           # what the pages show from elsewhere: the logo, the credits, the examples of the preview without a launcher
+           "branding/logo/*.svg", "CREDITS.md", "schema/examples/*.json", "schema/registry/ids.lock.json"]
+deps    = ["fetch-launcher-bun"]
+kind    = "build"
+out     = ["dist/**"]
+cores   = 4
+ram_gb  = 3
+est_s   = 35
+why     = "the launcher's pages, the same in every launcher"
+
+[step.cook-helper]
+run     = "pipeline/run/cook-helper.sh"
+src     = ["pipeline/run/runtime-env.sh", "pipeline/run/rust-link.py", "tools/soundcook/native/**", "native/third_party/**", "native/cmake/**"]
+kind    = "build"
+out     = ["cook-helpers/kiln-soundcook", "cook-helpers/kiln-soundcook.exe"]
+cores   = 4
+ram_gb  = 2
+est_s   = 15
+why     = "the cook tools' sound helper, which kiln and the launcher carry inside"
+
+[step.rust-deps-linux]
+run     = "pipeline/run/rust-deps.sh linux"
+src     = ["pipeline/run/runtime-env.sh", "pipeline/run/rust-env.sh", "pipeline/run/rust-stubs.py", "pipeline/run/unpack.py",
+           "tools/launcher/shipped-runtime.sh", "Cargo.toml", "Cargo.lock", "crates/*/Cargo.toml", "crates/sfi/*/Cargo.toml",
+           "runner/kilnctl/Cargo.toml", "launcher/src-tauri/**/Cargo.toml"]
+deps    = ["fetch-rust-crates"]
+kind    = "build"
+out     = ["target.tar.zst"]
+cores   = 16
+ram_gb  = 12
+est_s   = 240
+why     = "every crate of others in the Rust programs, compiled for Linux"
+
+[step.rust-deps-windows]
+run     = "pipeline/run/rust-deps.sh windows"
+src     = ["pipeline/run/runtime-env.sh", "pipeline/run/rust-env.sh", "pipeline/run/rust-stubs.py", "pipeline/run/unpack.py", "pipeline/run/rust-link.py",
+           "tools/launcher/shipped-runtime.sh", "Cargo.toml", "Cargo.lock", "crates/*/Cargo.toml", "crates/sfi/*/Cargo.toml",
+           "runner/kilnctl/Cargo.toml", "launcher/src-tauri/**/Cargo.toml"]
+deps    = ["fetch-rust-crates"]
+kind    = "build"
+out     = ["target.tar.zst"]
+cores   = 16
+ram_gb  = 12
+est_s   = 240
+why     = "every crate of others in the Rust programs, compiled for Windows"
+
+[step.rust-sources]
+run     = "pipeline/run/rust-sources.sh"
+src     = ["Cargo.toml", "Cargo.lock", "crates/kiln-manage/**", "crates/kiln-cli/**", "crates/kiln-stamp/**", "!crates/*/tests/**",
+           "crates/sfi/Cargo.toml", "crates/sfi/sfi-package/**", "crates/sfi/sfi-policy/**", "!crates/sfi/*/tests/**", "crates/sfi/kiln-abi/abi-manifest.json",
+           "runner/**", "!runner/kilnctl/tests/**", "launcher/src-tauri/**", "!launcher/src-tauri/tests/**", "tools/launcher/shipped-runtime.sh",
+           # what only the programs read: they come with rust-stamped-*, and a change in one of them compiles no library again
+           "!crates/kiln-cli/src/main.rs", "!runner/kilnctl/src/main.rs", "!launcher/src-tauri/build.rs", "!launcher/src-tauri/src/main.rs",
+           "!launcher/src-tauri/src/this_program.rs", "!launcher/src-tauri/tauri*.json", "!launcher/src-tauri/capabilities/**",
+           # the cook tools, whole: kiln-manage's build script takes what it finds there and names only the main files
+           "tools/animcook/**", "tools/impact/**", "tools/kfc/**", "tools/modelcook/**", "tools/soundcook/**", "tools/bootsnap/**",
+           "!tools/*/tests/**", "!tools/*/lab/**", "!tools/*/samples/**", "!tools/soundcook/native/**",
+           # single files that the sources embed (include_str!, include_bytes!)
+           "branding/logo/kiln.ico", "launcher/src/data/vendor-components.json", "launcher/src/data/vendor-licenses/*.txt",
+           "managed/Kiln.Host/Kiln.Libraries.json", "managed/Kiln.Sdk/Sdk/Kiln.Version.props", "managed/services/Kiln.Visuals/Data/character-looks.tsv",
+           "mods/Kiln.Admin/kiln.mod.json", "native/core/gates/sfi.json", "native/services/vfx/expand.h", "native/services/vfx/cook/vfxcook.h",
+           "schema/**", "templates/**", "tools/package/admin.json", "tools/vscode/scripts/fetch-netcoredbg.mjs", "tools/winres/winres.rs"]
+kind    = "pack"
+out     = ["sources.tar"]
+est_s   = 2
+why     = "the sources of Kiln's Rust libraries and what they embed"
+
+[step.rust-linux]
+run     = "pipeline/run/rust.sh linux"
+src     = ["pipeline/run/runtime-env.sh", "pipeline/run/rust-env.sh", "pipeline/run/rust-stubs.py", "pipeline/run/unpack.py"]
+deps    = ["fetch-rust-crates", "rust-deps-linux", "rust-sources", "cook-helper"]
+kind    = "build"
+out     = ["target.tar.zst"]
+env     = ["KILN_NEXUS_ENABLED", "KILN_NEXUS_OAUTH_CLIENT_ID", "KILN_NEXUS_OAUTH_REDIRECT_URI"]
+cores   = 8
+ram_gb  = 12
+est_s   = 240
+why     = "Kiln's own Rust libraries for Linux, for every version and both kinds of launcher"
+
+[step.rust-windows]
+run     = "pipeline/run/rust.sh windows"
+src     = ["pipeline/run/runtime-env.sh", "pipeline/run/rust-env.sh", "pipeline/run/rust-stubs.py", "pipeline/run/unpack.py", "pipeline/run/rust-link.py"]
+deps    = ["fetch-rust-crates", "rust-deps-windows", "rust-sources", "cook-helper"]
+kind    = "build"
+out     = ["target.tar.zst"]
+env     = ["KILN_NEXUS_ENABLED", "KILN_NEXUS_OAUTH_CLIENT_ID", "KILN_NEXUS_OAUTH_REDIRECT_URI"]
+cores   = 8
+ram_gb  = 12
+est_s   = 240
+why     = "Kiln's own Rust libraries for Windows, for every version and both kinds of launcher"
+
+[step.rust-stamped-linux]
+run     = "pipeline/run/rust-stamped.sh linux"
+src     = ["pipeline/run/runtime-env.sh", "pipeline/run/rust-env.sh", "pipeline/run/rust-stubs.py", "pipeline/run/unpack.py",
+           "VERSION", "tools/release/version.sh", "agent/skills/kiln-modding/references/versions.md", "crates/kiln-cli/src/main.rs",
+           "runner/kilnctl/src/main.rs", "launcher/src-tauri/build.rs", "launcher/src-tauri/src/main.rs", "launcher/src-tauri/src/this_program.rs",
+           "launcher/src-tauri/tauri*.json", "launcher/src-tauri/capabilities/**"]
+deps    = ["fetch-rust-crates", "rust-deps-linux", "rust-sources", "rust-linux", "cook-helper", "launcher-web"]
+kind    = "build"
+out     = ["cli/kilnctl", "cli/kiln", "direct/kiln-launcher", "nexus/kiln-launcher"]
+env     = ["KILN_RELEASE_VERSION", "KILN_NEXUS_ENABLED", "KILN_NEXUS_OAUTH_CLIENT_ID", "KILN_NEXUS_OAUTH_REDIRECT_URI",
+           "KILN_LAUNCHER_CHANNEL", "KILN_LAUNCHER_BETA", "KILN_LAUNCHER_BASE_RELEASE"]
+stamp   = true
+cores   = 8
+ram_gb  = 8
+est_s   = 40
+why     = "kilnctl, kiln and both launchers for Linux, with their version"
+
+[step.rust-stamped-windows]
+run     = "pipeline/run/rust-stamped.sh windows"
+src     = ["pipeline/run/runtime-env.sh", "pipeline/run/rust-env.sh", "pipeline/run/rust-stubs.py", "pipeline/run/unpack.py", "pipeline/run/rust-link.py",
+           "VERSION", "tools/release/version.sh", "agent/skills/kiln-modding/references/versions.md", "crates/kiln-cli/src/main.rs",
+           "runner/kilnctl/src/main.rs", "launcher/src-tauri/build.rs", "launcher/src-tauri/src/main.rs", "launcher/src-tauri/src/this_program.rs",
+           "launcher/src-tauri/tauri*.json", "launcher/src-tauri/capabilities/**"]
+deps    = ["fetch-rust-crates", "rust-deps-windows", "rust-sources", "rust-windows", "cook-helper", "launcher-web"]
+kind    = "build"
+out     = ["cli/kilnctl.exe", "cli/kilnctl.pdb", "cli/kiln.exe", "cli/kiln.pdb", "direct/kiln-launcher.exe", "direct/kiln_launcher.pdb",
+           "nexus/kiln-launcher.exe", "nexus/kiln_launcher.pdb"]
+env     = ["KILN_RELEASE_VERSION", "KILN_NEXUS_ENABLED", "KILN_NEXUS_OAUTH_CLIENT_ID", "KILN_NEXUS_OAUTH_REDIRECT_URI",
+           "KILN_LAUNCHER_CHANNEL", "KILN_LAUNCHER_BETA", "KILN_LAUNCHER_BASE_RELEASE"]
+stamp   = true
+cores   = 8
+ram_gb  = 8
+est_s   = 40
+why     = "kilnctl, kiln and both launchers for Windows, with their version and debug files"
+
+[check.check-programs-linux]
+run     = "pipeline/run/check-programs.sh linux"
+src     = ["pipeline/run/updater-key.sh", "pipeline/run/third-party-compiler.py", "pipeline/image/lock.toml", "launcher/src-tauri/tauri.conf.json",
+           "tools/release/lib/release.py"]
+deps    = ["rust-stamped-linux"]
+needs   = ["objdump"]
+tier    = "release"
+class   = "pure"
+ram_gb  = 2
+limit_s = 120
+est_s   = 5
+why     = "the Rust programs for Linux: no self-update in the Nexus Mods launcher, all of it in the direct one; glibc 2.35 at most; the pinned Rust"
+
+[check.check-programs-windows]
+run     = "pipeline/run/check-programs.sh windows"
+src     = ["pipeline/run/updater-key.sh", "pipeline/run/third-party-compiler.py", "pipeline/image/lock.toml", "launcher/src-tauri/tauri.conf.json",
+           "tools/release/lib/release.py"]
+deps    = ["rust-stamped-windows"]
+tier    = "release"
+class   = "pure"
+ram_gb  = 2
+limit_s = 120
+est_s   = 5
+why     = "the Rust programs for Windows: no self-update in the Nexus Mods launcher, all of it in the direct one; the pinned Rust"
 
 # ---- the checks on the finished files (moved out of tools/release/checks.sh; `why` is the text of the PASS/FAIL line)
 
