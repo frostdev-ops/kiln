@@ -1269,7 +1269,8 @@ nothing to act on.
 
 KILN121 knows `OnBoot`: `Mod.OnBoot` is marked `[RequiresCapability("mods.boot")]`, and an override has the rows of what
 it overrides, so `BootDefinitions.For(boot)` in `OnBoot` needs no check. `boot.GameData.Read` still asks for
-`mods.boot.game_data`, which is off where no snapshot of this game build was made.
+`mods.boot.game_data`, which is off where Kiln has no game data to give (no boot snapshot of this game build and, since
+0.2.0-dev.33.34, no way to read the game's files either).
 
 <a id="kiln170"></a><a id="kiln171"></a><a id="kiln172"></a><a id="kiln173"></a><a id="kiln174"></a>
 ## KILN170 to KILN174: an `[ImpactNative]` method the generator cannot make

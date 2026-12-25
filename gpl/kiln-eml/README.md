@@ -831,6 +831,18 @@ container whose change time is put back too (possible on Windows with `SetFileIn
 (file systems without a change time, such as FAT and exFAT, or a write within the same timestamp tick as the last look
 where the kernel has no fine-grained change times).
 
+## Reader of the game's files for kiln.boot (`kiln_eml_boot_files_service`)
+
+`kiln-eml/src/boot_files.rs` and `boot_files/` (kiln-eml's own code; `walk.rs` and `kinds.rs` are ports of Kiln's MIT
+`tools/bootsnap/bootdata/{live,kinds}.py`). Since 0.2.0-dev.33.34. `Mod.OnBoot`'s game-data reads where there is no boot
+snapshot: the executable's reflection (`kfc` `TypeRegistry::load_from_executable`), the archive's index and the chunks a
+query needs (`.kfc.bak` pair where a loader patched the files), and the snapshot's answers. A C table of four functions
+(`open`, `query`, `held_bytes`, `close`; MIT header `native/core/src/services/boot_files_eml.h`) that kiln-core.dll binds
+with `GetProcAddress`. It reads only: no startup pass, no grant, no install lock, no file written, and it works the same
+when kiln-eml stands aside for another loader. It holds at most 160 MiB of resources (96 MiB of one type) and three
+8 MiB chunks, all let go at `close`. Tests: `cargo test -p kiln-eml --lib boot_files`; `real_game_equals_its_snapshot` (ignored) compares a
+whole game folder with the answers of its snapshot.
+
 ## Updating to a new EML release
 
 Copy the eight crates from the new tag over `eml/`, re-apply the listed changes (search `kiln-eml:` in the old copy),
