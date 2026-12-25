@@ -67,6 +67,7 @@ class TheFiveChecks(MadeUp):
         lines = ["schema = 1", "[settings]", 'unnamed_paths = "off"', "[input.release]", 'why = "x"', "[target.release-checks]", 'why = "x"',
                  f"steps = {json.dumps(list(wanted))}"]
         files = set()
+        wanted["check-glibc"]["discover"] = ["release:**/*.deb"]  # there is no made-up AppImage
         for name, e in wanted.items():
             lines += [f"[step.{name}]", *(f"{k} = {json.dumps(v, ensure_ascii=False)}" for k, v in e.items())]
             files |= {e["run"].split()[0], *(p for p in e["src"] if ":" not in p)}

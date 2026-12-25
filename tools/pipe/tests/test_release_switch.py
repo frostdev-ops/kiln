@@ -6,6 +6,7 @@ import os
 import re
 import shutil
 import subprocess
+import tomllib
 import unittest
 
 from tests.made_up import PIPE, MadeUp
@@ -38,7 +39,12 @@ class TheCatalogue(MadeUp):
         for p in ("pipeline/steps.toml", "pipeline/checks/release.toml"):
             os.makedirs(os.path.dirname(f"{self.repo}/{p}"), exist_ok=True)
             shutil.copy(f"{KILN}/{p}", f"{self.repo}/{p}")
-        shutil.copytree(f"{KILN}/pipeline/run", f"{self.repo}/pipeline/run")
+            with open(f"{KILN}/{p}", "rb") as f:
+                entries = tomllib.load(f)
+            for e in (*entries.get("step", {}).values(), *entries.get("check", {}).values()):
+                for x in (e["run"].split()[0], *e["src"]):  # a file for each pattern: what is in it does not matter here
+                    if ":" not in x and not os.path.exists(f"{self.repo}/{x.replace('*', 'x')}"):
+                        self.write(x.replace("*", "x"), "", 0o755)
         self.commit()
         self.rel = f"{self.home}/release"
         for f in FILES:
@@ -173,7 +179,7 @@ class TheSwitch(MadeUp):
 
     def one(self, name, script, more=""):
         self.write(f"pipeline/run/{name}.sh", "#!/usr/bin/env bash\n" + script + "\n")
-        return (f'[step.{name}]\nrun = "pipeline/run/{name}.sh"\nsrc = ["release:a.txt"]\ntier = "release"\nclass = "release"\n'
+        return (f'[step.{name}]\nrun = "pipeline/run/{name}.sh"\nsrc = ["release:a.txt"]\nkind = "check"\ntier = "release"\nclass = "release"\n'
                 f'why = "the text of {name}"\n{more}\n')
 
     HEAD = '[input.release]\nwhy = "x"\n[target.release-checks]\nwhy = "x"\nsteps = [%s]\n'
