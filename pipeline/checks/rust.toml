@@ -21,7 +21,7 @@ protects = "that no release gets a Rust program with an old version, source, cra
 why      = "the steps and the checks of the Rust programs: {name}"
 
 [check.crates-alone]
-run      = "pipeline/run/cargo-each.sh check --locked -- '-p kiln-manage --lib' '-p kilnctl'"
+run      = "pipeline/run/cargo-each.sh check --locked -- '-p kiln-manage --lib' '-p kiln-manage --features runtime-pack --example runtime-pack' '-p kilnctl'"
 src      = ["Cargo.toml", "Cargo.lock", "VERSION", "LICENSE", "agent/skills/**", "crates/**", "launcher/src-tauri/**", "launcher/src/data/**",
             "launcher/src/i18n/**", "managed/Kiln.Host/*", "managed/Kiln.Sdk/**", "managed/services/Kiln.Visuals/Data/**", "mods/Kiln.Admin/**",
             "mods/samples/Community/**", "native/core/gates/**", "native/plugins/emf/tests/**", "native/services/content/tests/**",
@@ -38,7 +38,7 @@ tier     = "full"
 class    = "pure"
 owner    = "launcher"
 protects = "that each program of the release compiles on its own features"
-why      = "kiln-manage without features, and kilnctl"
+why      = "kiln-manage without features and with runtime-pack, and kilnctl"
 
 [check.one-library]
 run      = "pipeline/run/cargo.sh pipeline/run/python-test.py tools/launcher/test_one_library.py"

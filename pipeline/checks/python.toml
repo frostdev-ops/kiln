@@ -236,7 +236,8 @@ why      = "the lab's player: {name}"
 [check.py-mock-admin]
 discover = ["tools/launcher/test_*.py", "!tools/launcher/test_one_library.py"]
 run      = "pipeline/run/python-test.py {path}"
-src      = ["tools/launcher/**"]
+src      = ["tools/launcher/**", "tools/docs-site/api_index.py", "sigdb/symbols/**", "schema/registry/**", "managed/**/PublicAPI.*.txt",
+            "managed/**/*.csproj", "crates/kiln-manage/src/usage_counts/mod.rs", "launcher/src-tauri/usage/names.json"]
 tier     = "full"
 class    = "pure"
 limit_s  = 900
