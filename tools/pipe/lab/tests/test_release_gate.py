@@ -301,7 +301,9 @@ class SetupUpdate(Folder):
 import glob, json, os, shutil, sys
 prefix, args, fault = os.environ["WINEPREFIX"], sys.argv[1:], os.environ.get("FAULT", "")
 home = prefix + "/drive_c/users/player/AppData/Local"
-if args[0] == "wineboot":
+if args[0] == "--version":
+    print("wine-9.9")
+elif args[0] == "wineboot":
     os.makedirs(home), os.makedirs(prefix + "/drive_c/users/Public/AppData/Local")
 elif args[0].endswith("-setup.exe"):
     new = args[1:] == ["/P", "/UPDATE"]
@@ -327,12 +329,14 @@ elif "--selftest" in args:
         self.put("dep/fetch-last-setup/kiln-launcher_1.0_x64-setup.exe", "1.0")
         self.put("in/release/windows/kiln-launcher_1.1_x64-setup.exe", "1.1")
         r = self.step(RUN / "gate-self-update.py", "setup", PATH=f"{self.home}/bin:{os.environ['PATH']}", FAULT=fault)   # without a word about how the release was built
+        self.said = r.stdout
         said = json.loads((self.home / "report.json").read_text()) if (self.home / "report.json").exists() else self.fail(r.stderr)
         self.assertEqual({"PASS": 0, "FAIL": 1, "INFRA": 3}[said["verdict"]], r.returncode)
         return said["verdict"], said["message"]
 
     def test_a_good_one(self):
         self.assertEqual(("PASS", "the setup of 1.1 over the last release's: 5 facts hold"), self.update())
+        self.assertIn("under wine-9.9\n", self.said)   # which one it was is the first question after a red
 
     def test_a_program_that_does_not_end_is_no_word_about_the_release(self):
         it, said = module("gate-self-update"), []
