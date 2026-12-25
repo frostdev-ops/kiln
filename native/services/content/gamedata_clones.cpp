@@ -118,8 +118,7 @@ struct Def {
     std::string state = "pending", problem;
     std::vector<std::string> warnings;
     std::vector<std::string> parse_notes;
-    std::string room_note;    // a warning: perks: registered past the game's own perk room in the server world (0.2.0-dev.33); buffs:
-                              // which lists had no room for a copy and are still the base's (0.2.0-dev.33.33)
+    std::string room_note;    // a warning: perks: past the game's own perk room (0.2.0-dev.33); buffs: lists still the base's for want of room (33.33)
     uintptr_t data = 0;       // the clone's live bytes (kiln.assets' copy; buffs: its record in Kiln's collection)
     std::set<uintptr_t> worlds;
     struct Registration { std::string reason; unsigned attempts = 0; bool permanent = false; };
