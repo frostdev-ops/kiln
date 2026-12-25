@@ -1017,7 +1017,7 @@ void layer_init(const KilnApi* api, KilnOwner owner) {
 }
 
 KilnResult layer_register(const KilnApi* api, KilnOwner owner) {
-    return api->register_service(owner, ks(KILN_BONE_LAYER_SERVICE), &kTable);
+    return api->register_service(owner, KilnStr{KILN_BONE_LAYER_SERVICE, sizeof(KILN_BONE_LAYER_SERVICE) - 1}, &kTable);
 }
 
 void layer_ready(const KilnCapsApi* caps, const KilnWorldApi* world) {
