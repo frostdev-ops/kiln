@@ -87,6 +87,14 @@ void fresh(const char* name) {
     g_thread = 1;
 }
 
+// a game without mods: the guard reads and leaves the disk as it was
+void idle() {
+    fresh("idle");
+    auto a = process(10);
+    check(a->skipped().empty(), "nothing is skipped on a fresh install");
+    check(fs::is_empty(g_root), "with no mod to start, nothing is written");
+}
+
 void crash_then_skip() {
     fresh("crash");
     auto a = process(10);
@@ -270,6 +278,7 @@ void fingerprints() {
 }  // namespace
 
 int main() {
+    idle();
     crash_then_skip();
     changed_file();
     try_again();
