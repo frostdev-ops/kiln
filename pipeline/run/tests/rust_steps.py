@@ -97,8 +97,8 @@ PLANTS = {
     "launcher/bun.lock": {"fetch-launcher-bun", "launcher-web"} | STAMPED,
     "branding/logo/kiln.svg": {"launcher-web"} | STAMPED,
     "CREDITS.md": {"launcher-web"} | STAMPED,
-    # how Windows programs are linked: also the sound helper, which the libraries for Linux wait for (the same bytes there: then nothing more runs)
-    "pipeline/run/rust-link.py": {"cook-helper", "rust-deps-windows"} | both("rust") | STAMPED,
+    # how Windows programs are linked. The sound helper is not: CMake takes its own linker (cook-helper.sh)
+    "pipeline/run/rust-link.py": {f"{n}-windows" for n in ("rust-deps", "rust", "rust-stamped", "check-programs")},
 }
 # what no program holds: nothing runs again
 NOTHING = ("crates/kiln-manage/tests/a.rs", "runner/kilnctl/tests/a.rs", "launcher/tests/a.spec.ts", "launcher/src-tauri/tests/a.rs",
