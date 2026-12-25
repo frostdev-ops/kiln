@@ -14,6 +14,10 @@
 //   rl bushes full|noitems|itemsfirst   the other half: the bushes alone (as rl bush, nothing killed first)
 //   rl tpl <n>           n ripe hazelnut bushes, one read of their template's DefaultInventory each, a step and 3 s
 //                        after the spawn (kiln.world's internal read, by reflection)
+//   rl fresh <age> <n> mix|bushes   public harvest calls only (TargetOf, Hit, HitWith) on n nodes, <age> steps
+//                        after they were spawned
+//   rl land <places>     the same calls on the nodes the WORLD loads: the bot teleports into land not loaded yet and every
+//                        node is asked about in the step it appears, then 1, 2, 5 and 20 steps later
 //   rl pub <n>           the same bushes asked only through the public Harvesting.TargetOf, a step, 1 s and 4 s after
 //   rl seat <size> <way> a ride on a creature of that size; way: end, die, own (the rider was small before) or stay
 //   rl scale             the bot's size now
@@ -54,6 +58,7 @@ public sealed class RidersLabTestMod : Mod
     private ulong _pressed;        // the ones written last, to take out again
     private EntityId _guardState;  // whose Actor gets the Blocking state bit written (a guard no input can raise)
     private EntityId _unguard;     // whose written bit is taken out again
+    private long _now;              // steps since the mod loaded
     private Func<int, double, bool>? _each;
     private int _eachStep;
     private TaskCompletionSource? _eachDone;
@@ -76,6 +81,7 @@ public sealed class RidersLabTestMod : Mod
 
     private void Pre(in TickInfo tick)
     {
+        _now++;
         _wall.Enqueue(tick.WallDeltaMs);
         while (_wall.Count > 300) _wall.Dequeue();
         if (!_bot.IsNone && (_press != 0 || _pressed != 0))
@@ -145,7 +151,7 @@ public sealed class RidersLabTestMod : Mod
                 await Steps(100);
             }
             Combat.Heal(_bot, 100000);
-            if (args[0] is not ("bushes" or "tpl" or "pub")) await Clearing(Pos(_bot));
+            if (args[0] is not ("bushes" or "tpl" or "pub" or "fresh" or "land")) await Clearing(Pos(_bot));
             switch (args[0])
             {
                 case "ground": await Ground(); break;
@@ -154,6 +160,8 @@ public sealed class RidersLabTestMod : Mod
                 case "bushes": await Bushes(args.Length > 1 ? args[1] : "full"); break;
                 case "tpl": await Template(int.Parse(args[1], CultureInfo.InvariantCulture)); break;
                 case "pub": await Public(int.Parse(args[1], CultureInfo.InvariantCulture)); break;
+                case "fresh": await Fresh(int.Parse(args[1], CultureInfo.InvariantCulture), int.Parse(args[2], CultureInfo.InvariantCulture), args[3]); break;
+                case "land": await Land(int.Parse(args[1], CultureInfo.InvariantCulture)); break;
                 case "kills": await Kills(int.Parse(args[1], CultureInfo.InvariantCulture), int.Parse(args[2], CultureInfo.InvariantCulture), args[3]); break;
                 case "flight": await Flight(); break;
                 case "arm": await Arm(); break;
@@ -517,6 +525,117 @@ public sealed class RidersLabTestMod : Mod
         }
         Check(true, $"Harvesting.TargetOf on {bushes.Count} fresh bushes three times over, the server runs on");
         Clear();
+    }
+
+    // ---- public harvest calls only: on fresh nodes and on nodes the world loads ----
+
+    private static readonly (string Name, string Template)[] NodeKinds =
+        [("hazel", Hazel), ("coffee fruit", CoffeeFruit), ("bare coffee", CoffeeBare), ("tree", TreeA), ("rock", Rock), ("copper", Copper)];
+
+    private static readonly string[] CallNames = ["TargetOf", "Hit by the bot", "HitWith nobody", "HitWith nobody, no drops"];
+
+    /// <summary>One public harvest call, logged before it is made: the last such line names the one that ended a server.</summary>
+    private HarvestStatus Ask(EntityId e, int how, string what)
+    {
+        Say("CALL", $"{CallNames[how]} on {what} entity {e}");
+        return how switch
+        {
+            0 => Harvesting.TargetOf(e).Status,
+            1 => Harvesting.Hit(e, _bot).Status,
+            2 => Harvesting.HitWith(e, new HarvestHit()).Status,
+            _ => Harvesting.HitWith(e, new HarvestHit { Drops = HarvestDrops.None }).Status,
+        };
+    }
+
+    private static string Tally(Dictionary<string, int> answers) =>
+        string.Join(", ", answers.OrderByDescending(a => a.Value).Select(a => $"{a.Value} {a.Key}"));
+
+    private static void Count(Dictionary<string, int> answers, string key) => answers[key] = answers.GetValueOrDefault(key) + 1;
+
+    private async Task Fresh(int age, int count, string mode)
+    {
+        var kinds = mode == "bushes" ? NodeKinds[..3] : NodeKinds;
+        var home = Pos(_bot);
+        List<WorldPosition> spots = [];
+        for (var i = 0; spots.Count < count && i < count * 4; i++)
+        {
+            try { spots.Add(await On(home, -14 + 2 * (i % 15), -14 + 2 * (i / 15), 0.05)); }
+            catch (InvalidOperationException) { }  // rock up to the top
+        }
+        var born = _now;
+        List<long> arrived = [];
+        async Task<EntityId> One(int i)
+        {
+            var e = await Put(kinds[i % kinds.Length].Template, spots[i]);
+            arrived.Add(_now);
+            return e;
+        }
+        var ids = await Task.WhenAll(Enumerable.Range(0, spots.Count).Select(One).ToList());
+        if (age > 0) await Steps(age);
+        Say("INFO", $"{ids.Length} nodes; the spawns answered {arrived.Min() - born} to {arrived.Max() - born} step(s) after the call; " +
+                    $"asked {_now - born} step(s) after it (age {age})");
+        Dictionary<string, int> answers = [];
+        for (var i = 0; i < ids.Length; i++)
+            Count(answers, Ask(ids[i], i / kinds.Length % 4, kinds[i % kinds.Length].Name).ToString());
+        Say("INFO", $"age {age}: {ids.Length} public calls answered: {Tally(answers)}");
+        await Steps(60);
+        answers = [];
+        for (var i = 0; i < ids.Length; i++)
+            if (World.Exists(ids[i])) Count(answers, Ask(ids[i], 0, kinds[i % kinds.Length].Name).ToString());
+        Say("INFO", $"60 steps later, TargetOf on those still there: {Tally(answers)}");
+        Check(true, $"age {age}: {ids.Length} public harvest calls on fresh nodes, and again 60 steps later; the server runs on");
+        Clear();
+    }
+
+    private async Task Land(int places)
+    {
+        var home = Pos(_bot);
+        (int X, int Z)[] away = [(600, 0), (0, 600), (-600, 0), (0, -600), (600, 600), (-600, -600), (1200, 0), (0, 1200)];
+        int[] ages = [0, 1, 2, 5, 20];
+        var asked = new HashSet<EntityId>(World.Find("DynamicMiningNode"));
+        var waiting = new Dictionary<EntityId, (long First, int Next)>();
+        var calls = 0;
+        Dictionary<string, int> answers = [];
+        for (var p = 0; p < places; p++)
+        {
+            if (PlayerStates.Is(_bot, PlayerStateId.Dead)) await Players.Revive(_bot, 1);
+            Combat.Heal(_bot, 100000);
+            var target = new WorldPosition(home.X + away[p % away.Length].X, home.Y + 40, home.Z + away[p % away.Length].Z);
+            var fresh = 0;
+            var move = Teleport.To(_bot, target, new TeleportOptions { FindGround = true, Checkpoint = true });
+            await Drive((step, _) =>
+            {
+                Combat.Heal(_bot, 100000);
+                foreach (var e in World.Find("DynamicMiningNode").Concat(World.Find("DefaultInventory")))
+                {
+                    if (asked.Add(e)) { waiting[e] = (_now, 0); fresh++; }
+                }
+                foreach (var (e, w) in waiting.ToList())
+                {
+                    if (_now - w.First < ages[w.Next]) continue;
+                    if (!World.Exists(e)) { waiting.Remove(e); continue; }
+                    // TargetOf in every age; the hits only at the oldest, so a node is there to be asked again
+                    Count(answers, Ask(e, 0, $"place {p + 1}, age {ages[w.Next]},").ToString());
+                    calls++;
+                    if (w.Next + 1 < ages.Length) waiting[e] = (w.First, w.Next + 1);
+                    else
+                    {
+                        waiting.Remove(e);
+                        if (calls % 3 == 0) { Ask(e, 1 + calls / 3 % 3, $"place {p + 1}, age 20,"); calls++; }
+                    }
+                }
+                return step >= 400;
+            });
+            var moved = await move;
+            Say("INFO", $"place {p + 1}: {(moved.Ok ? $"the bot moved {F(Flat(moved.Position, home))} m from where it began" : moved.Reason)}; " +
+                        $"{fresh} nodes appeared, {calls} public calls so far");
+            var near = World.Find("DynamicMiningNode").Where(e => World.Transform(e) is { } t && Flat(t.Position, Pos(_bot)) < 250).ToList();
+            foreach (var e in near) { Count(answers, Ask(e, 0, $"place {p + 1}, all at once,").ToString()); calls++; }
+            Say("INFO", $"place {p + 1}: all {near.Count} nodes within 250 m asked about in one step");
+        }
+        Say("INFO", $"answers over {calls} public calls: {Tally(answers)}");
+        Check(true, $"{calls} public harvest calls on nodes the world loaded at {places} places; the server runs on");
+        await Teleport.To(_bot, home with { Y = home.Y + 0.5 }, new TeleportOptions { FindGround = true, Checkpoint = true });
     }
 
     private async Task Kills(int count, int rounds, string how)

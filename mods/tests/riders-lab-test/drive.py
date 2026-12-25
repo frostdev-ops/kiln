@@ -17,7 +17,8 @@
   models   a creature's chosen model: accepted by the server and sent to a player's game
 Only when asked with --only (they cut what ended a lab server on 12-24 in two): kills (n creatures and the world's, killed
 in one step), killspread (the same, a few steps apart), bushes (the nine bushes alone; --bushes noitems|itemsfirst), tpl
-(40 ripe bushes' templates read directly), pub (the same bushes asked through Harvesting.TargetOf only).
+(40 ripe bushes' templates read directly), pub (the same bushes asked through Harvesting.TargetOf only), sweep
+(--sweep "fresh <age> <n> mix;land <places>" --repeat <r>: public harvest calls only, a fresh server start for each).
 Whenever the server process is gone, what it left (exit code, Wine's output, crash reports, dumps, the machine's memory)
 is copied to <out>/dead-start<n>/ before anything starts again; <out>/memory.log has its memory once a second.
 Prints PASS/FAIL/SKIP/INFO/ERROR lines, a table, and "RESULT passed" (exit 0), "RESULT failed" (1) or "RESULT incomplete"
@@ -43,11 +44,13 @@ sys.path.insert(0, str(ROOT / "tools/labbot"))
 import labbot  # noqa: E402
 
 POINTS = ["trees", "bush", "flight", "blows", "attacks", "ball", "seats", "strike", "models"]
-EXTRA = ["kills", "killspread", "bushes", "tpl", "pub"]  # only when asked
+EXTRA = ["kills", "killspread", "bushes", "tpl", "pub", "sweep"]  # only when asked
 ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 ap.add_argument("--plant", default="", help="words the lab mod does the wrong thing on")
 ap.add_argument("--only", default=",".join(POINTS), help="points to run")
 ap.add_argument("--bushes", choices=["full", "noitems", "itemsfirst"], default="full", help="what the bushes point reads")
+ap.add_argument("--sweep", default="fresh 0 200 mix", help="for the sweep point: /rl commands, ; between, each on a fresh start")
+ap.add_argument("--repeat", type=int, default=1, help="how often the sweep's list is run")
 ap.add_argument("--kills", default="24 5", help="creatures spawned, and rounds, for kills and killspread")
 ap.add_argument("--ball", choices=["once", "twice"], default="once", help="how often a Ball Lightning tick must land with a handler")
 a = ap.parse_args()
@@ -274,6 +277,30 @@ def tpl():
 
 def pub():
     rl("pub 40", 200)
+
+
+def sweep():
+    """Each command on a server started fresh for it: did the server end, and after how many public calls."""
+    todo = [c.strip() for c in a.sweep.split(";") if c.strip()]
+    ended = {c: [0, 0] for c in todo}
+    for n, c in enumerate(todo * a.repeat):
+        if n or bot is None or pid() is None:
+            stop()
+            start()
+        since, died = len(lines()), False
+        try:
+            rl(c, 600)
+        except Broken:
+            if pid() is not None:
+                raise
+            autopsy()
+            died = True
+        calls = sum("riders-lab-test: CALL " in ln for ln in lines()[since:])
+        ended[c][0] += died
+        ended[c][1] += 1
+        say("SWEEP", f"'{c}' (start {starts}): {'THE SERVER ENDED' if died else 'ran through'}, {calls} public calls made")
+    for c, (e, n) in ended.items():
+        check(e == 0, f"'{c}': the server ended in {e} of {n} starts")
 
 
 def kills():
