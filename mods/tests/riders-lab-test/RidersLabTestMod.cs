@@ -12,6 +12,9 @@
 //   rl kills <n> <rounds> once|each|spread   n creatures and the world's within 80 m killed: in one step, one after
 //                        another, or a few steps apart (the server ended on 12-24; this is one half of what it did)
 //   rl bushes full|noitems|itemsfirst   the other half: the bushes alone (as rl bush, nothing killed first)
+//   rl tpl <n>           n ripe hazelnut bushes, one read of their template's DefaultInventory each, a step and 3 s
+//                        after the spawn (kiln.world's internal read, by reflection)
+//   rl pub <n>           the same bushes asked only through the public Harvesting.TargetOf, a step, 1 s and 4 s after
 //   rl seat <size> <way> a ride on a creature of that size; way: end, die, own (the rider was small before) or stay
 //   rl scale             the bot's size now
 //   rl strike            whether a rider strikes, with and without RideSeat.GroundBlows
@@ -142,13 +145,15 @@ public sealed class RidersLabTestMod : Mod
                 await Steps(100);
             }
             Combat.Heal(_bot, 100000);
-            if (args[0] != "bushes") await Clearing(Pos(_bot));
+            if (args[0] is not ("bushes" or "tpl" or "pub")) await Clearing(Pos(_bot));
             switch (args[0])
             {
                 case "ground": await Ground(); break;
                 case "trees": await Trees(); break;
                 case "bush": await Bush(); break;
                 case "bushes": await Bushes(args.Length > 1 ? args[1] : "full"); break;
+                case "tpl": await Template(int.Parse(args[1], CultureInfo.InvariantCulture)); break;
+                case "pub": await Public(int.Parse(args[1], CultureInfo.InvariantCulture)); break;
                 case "kills": await Kills(int.Parse(args[1], CultureInfo.InvariantCulture), int.Parse(args[2], CultureInfo.InvariantCulture), args[3]); break;
                 case "flight": await Flight(); break;
                 case "arm": await Arm(); break;
@@ -457,6 +462,61 @@ public sealed class RidersLabTestMod : Mod
         await Bush();
         _noItems = false;
         Check(true, $"the bushes alone ({how}): the server still runs 12 s after nine of them were spawned and read");
+    }
+
+    /// <summary>n ripe hazelnut bushes on open ground, spawned in one step.</summary>
+    private async Task<List<EntityId>> RipeBushes(int n)
+    {
+        var home = Pos(_bot);
+        List<WorldPosition> spots = [];
+        for (var i = 0; spots.Count < n && i < n * 4; i++)
+        {
+            try { spots.Add(await On(home, 4 + 2 * (i % 8), -14 + 2 * (i / 8), 0.1)); }
+            catch (InvalidOperationException) { }  // rock up to the top
+        }
+        List<Task<EntityId>> made = [.. spots.Select(at => Put(Hazel, at))];
+        return [.. await Task.WhenAll(made)];
+    }
+
+    private async Task Template(int n)
+    {
+        var bushes = await RipeBushes(n);
+        Say("INFO", $"{bushes.Count} ripe bushes; DefaultInventory's reflected size {GameTypes.Find("DefaultInventory")?.Size}");
+        await Steps(1);
+        foreach (var when in new[] { "a step after the spawn", "3 s later" })
+        {
+            for (var i = 0; i < bushes.Count; i++)
+            {
+                var e = bushes[i];
+                var has = World.Has(e, "DefaultInventory");
+                Say("INFO", $"{when}: bush {i + 1} (entity {e}) Has={has}, reading its template now");
+                var t = TemplateRead!.Invoke(null, [e, "DefaultInventory"]) as byte[];
+                Say("INFO", $"{when}: bush {i + 1} template {(t is null ? "null" : $"{t.Length} bytes {Convert.ToHexString(t.AsSpan(0, Math.Min(t.Length, 16)))}")}");
+            }
+            await Seconds(3);
+        }
+        Check(true, $"{bushes.Count} template reads twice over, the server runs on");
+        Clear();
+    }
+
+    private async Task Public(int n)
+    {
+        var bushes = await RipeBushes(n);
+        await Steps(1);
+        foreach (var (when, wait) in new[] { ("a step after the spawn", 1.0), ("1 s later", 3.0), ("4 s later", 1.0) })
+        {
+            Dictionary<HarvestStatus, int> answers = [];
+            for (var i = 0; i < bushes.Count; i++)
+            {
+                Say("INFO", $"{when}: asking about bush {i + 1} (entity {bushes[i]})");
+                var status = Harvesting.TargetOf(bushes[i]).Status;
+                answers[status] = answers.GetValueOrDefault(status) + 1;
+            }
+            Say("INFO", $"{when}: TargetOf on {bushes.Count} bushes: {string.Join(", ", answers.Select(a => $"{a.Value} {a.Key}"))}");
+            await Seconds(wait);
+        }
+        Check(true, $"Harvesting.TargetOf on {bushes.Count} fresh bushes three times over, the server runs on");
+        Clear();
     }
 
     private async Task Kills(int count, int rounds, string how)

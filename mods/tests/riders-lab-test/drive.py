@@ -16,7 +16,8 @@
   strike   RideSeat.GroundBlows, as far as a lab bot can strike
   models   a creature's chosen model: accepted by the server and sent to a player's game
 Only when asked with --only (they cut what ended a lab server on 12-24 in two): kills (n creatures and the world's, killed
-in one step), killspread (the same, a few steps apart), bushes (the nine bushes alone; --bushes noitems|itemsfirst).
+in one step), killspread (the same, a few steps apart), bushes (the nine bushes alone; --bushes noitems|itemsfirst), tpl
+(40 ripe bushes' templates read directly), pub (the same bushes asked through Harvesting.TargetOf only).
 Whenever the server process is gone, what it left (exit code, Wine's output, crash reports, dumps, the machine's memory)
 is copied to <out>/dead-start<n>/ before anything starts again; <out>/memory.log has its memory once a second.
 Prints PASS/FAIL/SKIP/INFO/ERROR lines, a table, and "RESULT passed" (exit 0), "RESULT failed" (1) or "RESULT incomplete"
@@ -42,7 +43,7 @@ sys.path.insert(0, str(ROOT / "tools/labbot"))
 import labbot  # noqa: E402
 
 POINTS = ["trees", "bush", "flight", "blows", "attacks", "ball", "seats", "strike", "models"]
-EXTRA = ["kills", "killspread", "bushes"]  # only when asked
+EXTRA = ["kills", "killspread", "bushes", "tpl", "pub"]  # only when asked
 ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 ap.add_argument("--plant", default="", help="words the lab mod does the wrong thing on")
 ap.add_argument("--only", default=",".join(POINTS), help="points to run")
@@ -265,6 +266,14 @@ def bush():
 
 def bushes():
     rl(f"bushes {a.bushes}", 200)
+
+
+def tpl():
+    rl("tpl 40", 200)
+
+
+def pub():
+    rl("pub 40", 200)
 
 
 def kills():
