@@ -37,6 +37,18 @@ export function packRows(mods: readonly StudioMod[], library: readonly LibraryEn
   });
 }
 
+/** The Credits tab's rows: one for a pair, its credit written to both parts. When the two are credited differently
+ *  (`of`: what is saved or identified) each keeps a row, the settings part's marked as such (`part`). */
+export function creditRows(mods: readonly StudioMod[], library: readonly LibraryEntry[] | null | undefined, profile: Profile | null | undefined,
+  of: (m: StudioMod) => { author?: string | null; source?: string | null } | undefined): { mods: StudioMod[]; part: boolean }[] {
+  return packRows(mods, library, profile).flatMap(({ mod, settings }) => {
+    if (!settings) return [{ mods: [mod], part: false }];
+    const a = of(mod), b = of(settings);
+    const differ = !!(a?.author || a?.source) && !!(b?.author || b?.source) && ((a.author ?? "") !== (b.author ?? "") || (a.source ?? "") !== (b.source ?? ""));
+    return differ ? [{ mods: [mod], part: false }, { mods: [settings], part: true }] : [{ mods: [mod, settings], part: false }];
+  });
+}
+
 /** The choices after one change of a row: `parts` are the mod and, when it is in the pack, its settings part. A part
  *  whose own files name one side keeps it: a client-only settings part does not go to a server with its mod. */
 export function withChoice(mods: Record<string, StudioModChoice>, parts: readonly StudioMod[], change: { dep?: Dep; sides?: Sides }): Record<string, StudioModChoice> {

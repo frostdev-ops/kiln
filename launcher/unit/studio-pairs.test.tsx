@@ -9,7 +9,8 @@ import { emptyMods } from "../src/api/kinds";
 import { displayRows } from "../src/shell/mods";
 import { modRows, pairsListed } from "../src/shell/pairs";
 import ModsTab from "../src/studio/ModsTab";
-import { addRefs, addableRows, packRows, withChoice } from "../src/studio/pairs";
+import CreditsTab from "../src/studio/CreditsTab";
+import { addRefs, addableRows, creditRows, packRows, withChoice } from "../src/studio/pairs";
 import { sk, useAnalysis } from "../src/studio/state";
 
 const hash = (s: string) => `kdh1:${s.padEnd(64, "0").slice(0, 64)}`;
@@ -128,4 +129,28 @@ test("add from the Library: one entry for a pair, one tick adds both, a left out
   // the settings part is in the pack: its mod is still offered, alone
   const half = addableRows(library, [sm("kiln", "radiance-controls", "Radiance")], profile({ kiln: [pm("radiance-controls")] }), "");
   expect(half.map((r) => [r.entry.id, r.settings])).toEqual([["radiance", null]]);
+});
+
+test("one credit row for a pair, two when the parts are credited differently", () => {
+  const p = profile({ kiln: [pm("radiance-controls")], greeneye: [pm("radiance")] });
+  const mods = [sm("kiln", "radiance-controls", "Radiance"), sm("greeneye", "radiance", "Radiance")];
+  const library = [radiance, radianceSettings];
+  const by = (map: Record<string, { author: string; source: string }>) => creditRows(mods, library, p, (m) => map[m.id])
+    .map((r) => ({ ids: r.mods.map((m) => m.id), part: r.part }));
+  const one = { author: "a", source: "https://example.test/a" };
+  expect(by({})).toEqual([{ ids: ["radiance", "radiance-controls"], part: false }]);
+  expect(by({ radiance: one })).toEqual([{ ids: ["radiance", "radiance-controls"], part: false }]);
+  expect(by({ radiance: one, "radiance-controls": { author: "b", source: "https://example.test/b" } }))
+    .toEqual([{ ids: ["radiance"], part: false }, { ids: ["radiance-controls"], part: true }]);
+  // the tab draws them so
+  const studio: Studio = {
+    dir: "", mods, credits: {}, profileName: p.name, layerFiles: 0, revision: "one",
+    source: { format: 1, kind: "pack-source", id: "pack1", name: "Pack", version: "1.0.0", profile: p.id, mods: {}, overrides: [], visibility: "link", created: "", updated: "" },
+  };
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity, gcTime: Infinity } } });
+  qc.setQueryData(qk.library(null), library);
+  qc.setQueryData(qk.profile(p.id), p);
+  useAnalysis.getState().set("pack1", { stamp: "one" });
+  const html = renderToStaticMarkup(<QueryClientProvider client={qc}><CreditsTab studio={studio} /></QueryClientProvider>);
+  expect([...html.matchAll(/data-testid="studio-credit-([^"]+)"/g)].map((m) => m[1])).toEqual(["radiance"]);
 });
