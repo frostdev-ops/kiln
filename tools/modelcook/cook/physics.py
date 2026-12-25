@@ -28,6 +28,8 @@ reads a single vertex, and a model that both name is refused rather than one of 
   skeleton, 2 to 8 joints, no branches.
 - A chain's `colliders` (since 0.2.0-dev.33.28): spheres the chain does not pass through, written like a cloth's.
   Above 4 per chain the game uses none of them: the cook warns. It reads no capsules.
+- A chain's `gravityScale`, `angleLimit`, `reach` and `inertia` (since 0.2.0-dev.33.34) set what the cook otherwise
+  leaves at the values of CONFIG (cook/chains.py). A chain that gives none of them is written and hashed as before.
 
 Everything else of the game's cloth and chain tuning is fixed in v1 (models.md#physics lists it). What this format cannot say
 (sleeves, simulated morph targets, per-vertex stiffness, a second cloth LOD) is refused where it would be asked for.
@@ -72,6 +74,9 @@ MAX_COLLIDER_SPHERES = 32  # spheres + 2 x capsules; above it the client uses no
 MAX_ID = 2**31 - 1  # Kiln.Blocks' ModelClothBlock.ParticleIds are ints
 CHAIN_JOINTS = (2, 8)  # both setup paths build fixed 8-particle storage; more overruns it (client 0xe7e30)
 MAX_CHAIN_SPHERES = 4  # a chain with more gets none of them (client 0xee3d3): said, not refused. Capsules are never uploaded
+MAX_GRAVITY_SCALE = 2.55  # ChainConfig2.gravityScale is a u8 of hundredths
+MAX_INERTIA = 2.0  # ChainConfig2.linearInertia* is a u16 reading 0 to 2
+REACH_LINKS = 7  # ChainConfig2.motionRadius has one place per joint after the root
 WELD_M = 1e-6  # welded seam copies agree in bind position within this
 MIN_AREA = 1e-12  # m^2: a triangle at or below it is degenerate (the fabric's rule)
 
@@ -142,12 +147,24 @@ class Chain:
     particle_radius: float = CHAIN_DEFAULTS["particleRadius"]
     colliders: tuple = ()
     where: str = field(default="", compare=False)
+    gravity_scale: float | None = None  # these four: None = not given, the game's usual value (cook/chains.py CONFIG)
+    angle_limit: float | None = None
+    reach: tuple | None = None
+    inertia: float | None = None
+    from_set: bool = field(default=False, compare=False)  # a bone set's swing line: written only into models with weight on it
+
+    def tuning(self):
+        """[(field, value)] of the optional fields that are given, in the order the spec hash writes them."""
+        given = (("gravityScale", self.gravity_scale), ("angleLimit", self.angle_limit),
+                 ("reach", None if self.reach is None else list(self.reach)), ("inertia", self.inertia))
+        return [(k, v) for k, v in given if v is not None]
 
     def to_json(self):
         out = {"rootJoint": self.root_joint, "tipJoint": self.tip_joint, "particleMassKg": self.particle_mass_kg, "damping": self.damping,
                "stiffness": self.stiffness, "bendStiffness": self.bend_stiffness, "particleRadius": self.particle_radius}
         if self.colliders:  # left out when there are none, as before there were any
             out["colliders"] = [c.to_json() for c in self.colliders]
+        out.update(self.tuning())  # and these, the same way
         return out
 
 
@@ -380,8 +397,25 @@ def parse_chain_colliders(v, where):
     return tuple(out)
 
 
+def _held(v, where, hi, why):
+    """A value of 0 to `hi`, which is all its field holds."""
+    v = _float(v, where)
+    if not math.isfinite(v) or not 0 <= v <= hi:
+        raise PhysicsError(f"{where}: {v:g} is outside [0, {hi:g}]: {why}")
+    return v
+
+
+def _reach(v, where):
+    """One number for every link, or one per link from the root; the last stands for the links after it."""
+    values = v if isinstance(v, list) else [v]
+    if not 1 <= len(values) <= REACH_LINKS:
+        raise PhysicsError(f"{where}: {len(values)} values: one number, or a list of 1 to {REACH_LINKS} (one per joint after the root)")
+    return tuple(_f32(x, f"{where}[{i}]" if isinstance(v, list) else where, nonneg=True) for i, x in enumerate(values))
+
+
 def parse_chain(v, where):
-    _keys(v, where, ("rootJoint", "tipJoint", "particleMassKg", "damping", "stiffness", "bendStiffness", "particleRadius", "colliders"), ("rootJoint", "tipJoint"))
+    _keys(v, where, ("rootJoint", "tipJoint", "particleMassKg", "damping", "stiffness", "bendStiffness", "particleRadius", "colliders",
+                     "gravityScale", "angleLimit", "reach", "inertia"), ("rootJoint", "tipJoint"))
     root, tip = _name(v["rootJoint"], _at(where, "rootJoint")), _name(v["tipJoint"], _at(where, "tipJoint"))
     if root == tip:
         raise PhysicsError(f"{_at(where, 'tipJoint')}: {tip!r} is the root too: a chain has {CHAIN_JOINTS[0]} to {CHAIN_JOINTS[1]} joints")
@@ -393,7 +427,14 @@ def parse_chain(v, where):
                  particle_radius=_f32(v.get("particleRadius", CHAIN_DEFAULTS["particleRadius"]), _at(where, "particleRadius"), nonneg=True,
                                       max_val=MAX_PARTICLE_RADIUS_M, max_why="particleRadius is u16 millimetres, at most 65535 mm"),
                  colliders=parse_chain_colliders(v.get("colliders", []), _at(where, "colliders")),
-                 where=where)
+                 where=where,
+                 gravity_scale=None if v.get("gravityScale") is None else _held(v["gravityScale"], _at(where, "gravityScale"), MAX_GRAVITY_SCALE,
+                                                                                "the game keeps it as a byte of hundredths"),
+                 angle_limit=None if v.get("angleLimit") is None else _held(v["angleLimit"], _at(where, "angleLimit"), 180.0,
+                                                                            "degrees a joint may bend away from its rest"),
+                 reach=None if v.get("reach") is None else _reach(v["reach"], _at(where, "reach")),
+                 inertia=None if v.get("inertia") is None else _held(v["inertia"], _at(where, "inertia"), MAX_INERTIA,
+                                                                     "how much of the body's own motion the joints take over"))
 
 
 def parse_model(key, v, source, where=None):
@@ -511,7 +552,8 @@ def merge(*parts):
 # count>:<bytes>; n; null, l<count>[<items>]. A model is l2[cloth, chains]; a cloth entry l9[mesh, primitive, particleIds|n, pin, massKg,
 # gravity, damping, stiffness, colliders]; a sphere l6[s"sphere", x, y, z, radius, joint|n]; a capsule l3[s"capsule", end a, end b], an end
 # l5[x, y, z, radius, joint|n]; a chain l7[rootJoint, tipJoint, particleMassKg, damping, stiffness, bendStiffness, particleRadius], and l8
-# with a list of its spheres (l5[x, y, z, radius, joint|n]) when it has any.
+# with a list of its spheres (l5[x, y, z, radius, joint|n]) when it has any. A chain that gives gravityScale, angleLimit, reach or inertia is
+# l9: the seven, the list of its spheres (l0 when none) and a list of l2[name, value] of the given ones in that order (reach: a list).
 
 SPEC = "kiln-physics-1;"
 
@@ -544,8 +586,15 @@ def spec_bytes(mp):
     cloth = [[c.mesh, c.primitive, list(c.particle_ids) if c.particle_ids is not None else None, list(c.pin), c.mass_kg, c.gravity, c.damping, c.stiffness,
               [["sphere"] + _sphere_spec(x) if isinstance(x, Sphere) else ["capsule", _sphere_spec(x.a), _sphere_spec(x.b)] for x in c.colliders]]
              for c in mp.cloth]
-    chains = [[c.root_joint, c.tip_joint, c.particle_mass_kg, c.damping, c.stiffness, c.bend_stiffness, c.particle_radius]
-              + ([[_sphere_spec(x) for x in c.colliders]] if c.colliders else []) for c in mp.chains]
+    chains = []
+    for c in mp.chains:
+        row = [c.root_joint, c.tip_joint, c.particle_mass_kg, c.damping, c.stiffness, c.bend_stiffness, c.particle_radius]
+        spheres, tuning = [_sphere_spec(x) for x in c.colliders], [list(x) for x in c.tuning()]
+        if tuning:
+            row += [spheres, tuning]
+        elif spheres:
+            row.append(spheres)
+        chains.append(row)
     out = bytearray(SPEC.encode())
     _spec([cloth, chains], out)
     return bytes(out)

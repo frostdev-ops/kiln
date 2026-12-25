@@ -354,6 +354,39 @@ public sealed class ServerCharacterCodecTests
         Assert.Equal(new[] { "clear-all" }, log);
     }
 
+    private sealed class ShapeLooks : IServerCharacterLooks
+    {
+        public readonly List<ShapeFactors> Checked = [];
+        public void Validate(AppearanceNames names) { }
+        public byte[] Apply(AppearanceNames names, byte[] current) => (byte[])current.Clone();
+        public void ValidateShape(ShapeFactors shape) => Checked.Add(shape);
+    }
+
+    [Fact]
+    public void AShapesProportionsAreTypedAndCheckedWithTheProfile()
+    {
+        var looks = new ShapeLooks();
+        var codec = new ServerCharacterCodec { LooksOverride = looks };
+        void Validate(string shape) => codec.Validate(CharacterPart.Appearance, Set("{\"shape\":" + shape + "}"));
+
+        Validate("{\"height\":0.8}");
+        Assert.Empty(looks.Checked);                       // no proportions: no look catalog is needed
+        Validate("{\"height\":0.8,\"proportions\":{\"legs\":{\"length\":0.75,\"thickness\":1.3},\"head\":{}," +
+                 "\"bones\":{\"j40\":{\"length\":1.2}}}}");
+        var proportions = Assert.Single(looks.Checked).Proportions!;
+        Assert.Equal(new SizeFactors(0.75f, 1.3f), proportions.Legs);
+        Assert.Equal(new SizeFactors(), proportions.Head);
+        Assert.Equal(new SizeFactors(1.2f), proportions.Bones!["j40"]);
+
+        foreach (var bad in new[]
+        {
+            "{\"proportions\":{\"legs\":{\"length\":0}}}", "{\"proportions\":{\"bones\":{\"j40\":{\"thickness\":-1}}}}",
+            "{\"proportions\":{\"bones\":{\"j40\":null}}}", "{\"proportions\":{\"wings\":{}}}",
+            "{\"proportions\":{\"legs\":{\"width\":2}}}",
+        })
+            Assert.ThrowsAny<Exception>(() => Validate(bad));
+    }
+
     [Fact]
     public void NamedAppearancePartsValidateAndCommitLookOverlayWithoutDirtyingGameBytes()
     {

@@ -589,6 +589,29 @@ public sealed class AppearanceTests : IDisposable
     }
 
     [Fact]
+    public void A_change_of_proportions_is_a_shape_change_and_an_equal_set_is_none()
+    {
+        Spawn(P, CharacterLook.FromPreset(Preset().Id));
+        AppearanceRuntime.Pump(1);
+        _changed.Clear();
+        static BodyShape Shape(float length) => new()
+        {
+            Proportions = new() { Bones = new Dictionary<string, BoneSize> { ["Legs"] = new(length) } },
+        };
+        Assert.True(CharacterBody.Set(P, Shape(0.75f)));
+        Assert.Equal(Shape(0.75f), CharacterBody.Of(P)!);
+        Assert.Equal(0.75f, _host.Store[Key].Shape!.Proportions!.Bones!["Legs"].Length);   // carried with the character
+        Assert.Equal((P.Value, Shape(0.75f)), Assert.Single(_host.Shapes));
+        Assert.True(CharacterBody.Set(P, Shape(0.75f)));                                   // another dictionary, the same shape
+        Assert.Single(_host.Shapes);
+        Assert.True(CharacterBody.Set(P, Shape(0.5f)));
+        Assert.Equal(2, _host.Shapes.Count);
+        Assert.Equal(Shape(0.5f), _changed[^1].Look.Shape);
+        Assert.True(CharacterBody.Reset(P));
+        Assert.Null(CharacterBody.Of(P)!.Proportions);
+    }
+
+    [Fact]
     public void A_shape_change_can_be_canceled_or_edited_and_set_from_a_handler_edits_it()
     {
         var look = Preset().Look;

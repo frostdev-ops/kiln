@@ -18,6 +18,7 @@
 #include "game_functions/preview.g.h"
 #include "game_functions/visuals.g.h"
 #include "game_functions/world.g.h"
+#include "services/kiln_bone_layer.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_creature_model.h"
 #include "services/kiln_types.h"
@@ -29,11 +30,14 @@
 #include "body_masks.h"
 #include "body_physics.h"
 #include "body_scale.h"
+#include "bone_layer.h"
 #include "creature_attachments.h"
 #include "creature_model.h"
 #include "model_ref.h"
+#include "own_pose_service.h"
 #include "seh.h"
 #include "services/kiln_model_ref.h"
+#include "services/kiln_own_bones.h"
 #include "visuals_core.h"
 
 namespace {
@@ -919,6 +923,8 @@ void KILN_CALL owner_retiring(KilnOwner owner, void*) {
     kbs::body_retire(owner);
     kbp::physics_retire(owner);
     kcm::creatures_retire(owner);
+    kbl::layer_retire(owner);
+    kop::retire(owner);
     g_store.retire_owner(owner);
     sync_visual_hooks();
 }
@@ -954,6 +960,7 @@ KilnResult KILN_CALL api_clear_owner(KilnOwner owner) {
     kbs::body_retire(owner);
     kbp::physics_retire(owner);
     kcm::creatures_retire(owner);
+    kop::retire(owner);
     const KilnResult rc = g_store.clear_owner(owner);
     if (rc == KILN_OK) sync_visual_hooks();
     return rc;
@@ -1039,6 +1046,8 @@ void KILN_CALL on_unload(void*) {
     kba::attach_unload();
     kbm::body_masks_unload();
     kbp::physics_unload();
+    kbl::layer_unload();
+    kop::unload();
     kiln::retire::shut_down();
 }
 
@@ -1066,6 +1075,8 @@ void KILN_CALL on_ready(void*) {
     kba::attach_ready(g_caps, g_world);  // body-width-attach: held items on unevenly scaled bodies (client only)
     kbp::physics_ready(g_caps, g_world);  // char-1b2-body: colliders, step height, camera
     kcm::creatures_ready(g_caps);
+    kop::ready(g_caps, g_world);  // bones of mods' own (client only)
+    kbl::layer_ready(g_caps, g_world);  // bone clips, turns by code and body proportions (client only)
     if (g_api->size >= offsetof(KilnApi, side) + sizeof g_api->side && g_api->side && g_api->side() == KILN_SIDE_SERVER) {
         report_cap("visuals.attachment_draw", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE, "client drawing only");
     } else if (kiln_caps_held(g_caps, ks("visuals.attachment_draw"))) {
@@ -1514,7 +1525,7 @@ void KILN_CALL on_ready(void*) {
 } // namespace
 
 extern "C" KILN_EXPORT const char* KILN_CALL kiln_service_manifest(void) {
-    return "{\"format\":1,\"sides\":[\"server\",\"client\"],\"services\":[\"" KILN_VISUALS_SERVICE "\",\"" KILN_MODEL_REF_SERVICE "\",\"" KILN_BODY_PHYSICS_SERVICE "\",\"" KILN_CREATURE_MODEL_SERVICE "\"]}";
+    return "{\"format\":1,\"sides\":[\"server\",\"client\"],\"services\":[\"" KILN_VISUALS_SERVICE "\",\"" KILN_MODEL_REF_SERVICE "\",\"" KILN_BODY_PHYSICS_SERVICE "\",\"" KILN_CREATURE_MODEL_SERVICE "\",\"" KILN_OWN_BONES_SERVICE "\",\"" KILN_BONE_LAYER_SERVICE "\"]}";
 }
 
 extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api, KilnOwner owner, KilnPluginInfo* info) {
@@ -1529,6 +1540,8 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     kba::attach_init(api, owner);
     kbm::body_masks_init(api, owner);
     kbp::physics_init(api, owner);
+    kop::init(api, owner);
+    kbl::layer_init(api, owner);
     gf::bind_from(api);
     info->id = ks(KILN_VISUALS_SERVICE);
     info->version = ks("2");
@@ -1551,5 +1564,9 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
         logf(KILN_LOG_WARN, "visuals: kiln.internal.body_physics could not be registered; body colliders, step height and camera stay vanilla");
     if (kcm::creatures_register(api, owner) != KILN_OK)
         logf(KILN_LOG_WARN, "visuals: kiln.internal.creature_model could not be registered; an unchanged creature is logged without the reason");
+    if (kop::register_service(api, owner) != KILN_OK)
+        logf(KILN_LOG_WARN, "visuals: kiln.internal.own_bones could not be registered; mods' own bones don't move");
+    if (kbl::layer_register(api, owner) != KILN_OK)
+        logf(KILN_LOG_WARN, "visuals: kiln.internal.bone_layer could not be registered; characters' bones stay the game's");
     return KILN_OK;
 }

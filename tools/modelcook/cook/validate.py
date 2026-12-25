@@ -73,7 +73,7 @@ def _check_skin(d, blob, target, checks, problems, report, palette=None, groups_
                       "globalScale": d["globalScale"]}
     if target is None:
         return
-    checks["skeleton_matches"] = target.guid == d["hierarchy"] and len(target) == d["hierarchyJointCount"]
+    checks["skeleton_matches"] = target.guid == d["hierarchy"] and target.joint_count == d["hierarchyJointCount"]
     # Drawn at the skeleton's bind pose every joint's pose x inverse bind is the identity, so what the shader computes is the stored vertex. How far a vertex is from the joint that
     # moves it most tells a good binding from a scrambled one (docs/re/models.md 5). It is for reading: props and hair of the game's own have every vertex far from their one joint.
     m = kmesh.RenderModel(guid="cooked", desc=d, data=blob, groups=groups_decoded)

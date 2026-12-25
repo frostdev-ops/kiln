@@ -53,3 +53,11 @@
 [KILNX037]Kiln.BoneClipBlock.Order.init -> void
 [KILNX037]Kiln.BoneClipBlock.Was.get -> string?
 [KILNX037]Kiln.BoneClipBlock.Was.init -> void
+[KILNX037]Kiln.ModelChainBlock.AngleLimit.get -> double?
+[KILNX037]Kiln.ModelChainBlock.AngleLimit.init -> void
+[KILNX037]Kiln.ModelChainBlock.GravityScale.get -> double?
+[KILNX037]Kiln.ModelChainBlock.GravityScale.init -> void
+[KILNX037]Kiln.ModelChainBlock.Inertia.get -> double?
+[KILNX037]Kiln.ModelChainBlock.Inertia.init -> void
+[KILNX037]Kiln.ModelChainBlock.Reach.get -> System.Collections.Generic.IReadOnlyList<double>?
+[KILNX037]Kiln.ModelChainBlock.Reach.init -> void

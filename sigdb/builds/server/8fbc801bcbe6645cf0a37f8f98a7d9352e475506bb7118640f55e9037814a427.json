@@ -44,7 +44,7 @@
     }
   },
   "declared": {
-    "symbols": 1400,
+    "symbols": 1401,
     "constants": 1484,
     "features": 339
   },
@@ -412,6 +412,7 @@
     "abilities/SpecialAbilityUpdate": "0x5b270",
     "abilities/TriggerSequence": "0x37850",
     "altar/WorkshopCheck": "0x8bedb",
+    "anim/GraphPoseReady": "0x76e321",
     "assets/AsyncIoCreate": "0x5afa20",
     "assets/ContentSubmit": "0x836d50",
     "assets/KfcContentMap": "0xa75a30",
@@ -2913,6 +2914,16 @@
       "features": {
         "visuals.body_colliders": "static"
       }
+    },
+    "bone-layer": {
+      "level": "static",
+      "date": "2026-12-25",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "anim/GraphPoseReady": "static"
+      },
+      "constants": {},
+      "features": {}
     },
     "build": {
       "level": "static",

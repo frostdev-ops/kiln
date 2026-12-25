@@ -15,7 +15,7 @@
 //            label editor.look.preview.actions.<action>; act(action) does it) and a progress bar (0..1). The character
 //            view's comes from components/CharacterPreview.tsx (char3d/preview-state.js); a renderer without one always
 //            mounts
-//   scene    = { look, base, mods, colors, styles, parts, shape, view, yaw, model, modelState }
+//   scene    = { look, base, mods, colors, styles, parts, places, shape, view, yaw, model, modelState }
 //     look    the look a Kiln client draws: the game's ids {body, preset, voice, hair, beard, hairColor, beardColor, skin,
 //             eyeBrows, eyes, newProportions} with Kiln's look layer over them (a mod's id where the layer sets one); in a
 //             server profile, the ids its names resolve to over the capture's (or the preset's) look
@@ -27,7 +27,8 @@
 //             (modded/looks.json, the save editor), or null (unknown)
 //     styles  {hair, beard}: Kiln's style names in English ("Pony Bun"), 'mod' for a mod's, null for none
 //     parts   custom body parts {slot: item} or null: in a save the layer's item ids (0 hides the slot), in a profile the
-//             names ("mod:block", "none"); shape {height, width, ...} factors or null (the game's size)
+//             names ("mod:block", "none"); places: the parts in mods' places (the layer's Places) or null; shape {height,
+//             width, ...} factors or null (the game's size)
 //     view    'body' | 'head' | 'eyes': the creator's cameras CREATOR_VIEWS names (characterCustomizationPregame
 //             fullBody, head, eyeColorView: FbUiCharacterView lookAt, distance, pitch, yaw, fov). The game's space is
 //             left-handed: in three.js the camera's yaw is negated (the study's yaw sign -1)
@@ -351,11 +352,11 @@ function useLookData(want) {
 }
 
 /**
- * The viewport. Props: `look`, `base`, `mods`, `colors`, `styles`, `parts`, `shape` (the scene, above), `view`,
+ * The viewport. Props: `look`, `base`, `mods`, `colors`, `styles`, `parts`, `places`, `shape` (the scene, above), `view`,
  * `onView(view)`; `yaw` and `onYaw(yaw)` (uncontrolled when `yaw` is left out); `compact` (a small view: no buttons, no
  * turning); `label`; `onRenderer(name | 'placeholder')`.
  */
-export function LookViewport({ look, base = null, mods = NO_MODS, colors, styles = null, parts = null, shape = null, view = 'body', onView, yaw: yawProp, onYaw, onRenderer, compact = false, label, deckId = 'look-view' }) {
+export function LookViewport({ look, base = null, mods = NO_MODS, colors, styles = null, parts = null, places = null, shape = null, view = 'body', onView, yaw: yawProp, onYaw, onRenderer, compact = false, label, deckId = 'look-view' }) {
   useLanguage();
   const uid = React.useId().replace(/:/g, '');
   const r = useRenderer();
@@ -375,10 +376,10 @@ export function LookViewport({ look, base = null, mods = NO_MODS, colors, styles
   const live = r && !broke && status.draw ? r : null;
   React.useEffect(() => { onRenderer?.(live ? live.name : 'placeholder'); }, [live, onRenderer]);
   const data = useLookData(!!live);
-  const steady = useSteady({ look, base: base ?? look, mods, colors, styles, parts, shape });
+  const steady = useSteady({ look, base: base ?? look, mods, colors, styles, parts, places, shape });
   // what the renderer draws (look-parts.js): only while one draws, again only when the look's content or the data change
   const model = React.useMemo(() => (live && data.index
-    ? resolveModel({ look: steady.look, base: steady.base, mods: steady.mods, parts: steady.parts, shape: steady.shape }, data.index, data.mods)
+    ? resolveModel({ look: steady.look, base: steady.base, mods: steady.mods, parts: steady.parts, places: steady.places, shape: steady.shape }, data.index, data.mods)
     : null), [live, data, steady]);
   const modelState = data.state === 'ready' ? 'ready' : data.state === 'none' ? 'none' : 'loading';
   const scene = React.useMemo(() => ({ ...steady, view, yaw, model, modelState }), [steady, view, yaw, model, modelState]);

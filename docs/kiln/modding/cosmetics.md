@@ -55,7 +55,7 @@ A piece has no armour, no stats and no tooltip rows. It is made at one level and
 | `Fits` | Flags this piece raises, so that the rest of the character changes to suit it |
 | `Hides` | Body parts, or another slot's piece, not drawn while this is worn |
 | `Lods`, `PixelSizes` | Coarser files of `Model`, and when each shows |
-| `Materials` | A glTF material's name, or `"*"`, to a [material block](materials.md) or a game material's GUID. One it leaves out becomes a block of its own. Since 0.2.0-dev.33.34, the launcher's 3D appearance preview also reads `Materials` on mod body parts and draws any mapped game material with the game's skin/eyebrow/eye tinting and hair/beard gradients |
+| `Materials` | A glTF material's name, or `"*"`, to a [material block](materials.md) or a game material's GUID. One it leaves out becomes a block of its own. Names are compared exactly, upper and lower case too. Since 0.2.0-dev.33.34 the launcher's 3D appearance preview reads `Materials` on mod body parts too (see *Skin tinting* below) |
 | `Icon` | A PNG in the mod's folder, or `item:<name>`. Default: the game draws the model |
 
 `wornLooks` in `blocks/*.json` holds looks to name from several pieces. Armor takes one too: `ArmorBlock.Look`, and an armor set's slots ([item-blocks.md](item-blocks.md)).
@@ -99,7 +99,7 @@ BodyParts.Clear(player, BodyPartSlot.Hands);
 - **Fit variants and morph targets (since 0.2.0-dev.33.34):** `Hair` accepts `Female`, `Hat`, `Hood` and `Jaw01`..`Jaw16`; `Beard`, `EyeBrow`, `Head`, and the other 11 body slots accept `Female` and `Jaw01`..`Jaw16`. The head's `JawNN` flag drives both morph targets and `Variants` on every body slot (`visuals.body_masks`; checked statically and in host tests, not yet seen in a real game). Game items don't change.
 - **Jaw shapes in pick lists:** outside beards, jaw shapes are drawn while some character wears a custom hair or body part. Before that, a mod style you look at in the barber or on the character screen shows its plain or `Female` shape.
 - **Older Kiln (0.2.0-dev.33.33 and before):** `JawNN` morph targets on every slot but the beard are ignored there, and the plain or `Female` shape is drawn. `Variants` with a `JawNN` flag on those slots are refused (a data block is left out with the mod's error; a mod that defines one in code fails to load), so a mod that uses them asks for this Kiln: code built with the 0.2.0-dev.33.34 SDK does by itself (mod API 0.2.79), and a data-only mod writes `"apiVersion": "0.2.79"`. Parts without Jaw variants are the same on older and newer Kiln.
-- **Skin tinting in the launcher preview (since 0.2.0-dev.33.34):** A mod body part whose `Look.Materials` maps a glTF material name (or `"*"`) to a game material GUID (such as the game's skin or face material) is drawn with that game material in the launcher's Editor > Appearance 3D preview and tints live with the character's skin, eyebrow, and eye colours.
+- **Skin tinting in the launcher preview (since 0.2.0-dev.33.34):** A mod body part whose `Look.Materials` maps a glTF material name (or `"*"`) to a game material GUID (such as the game's skin or face material) is drawn with that game material in the launcher's Editor > Appearance 3D preview and tints live with the character's skin, eyebrow, and eye colours. The preview has the materials the game's own characters are made of (skin, faces, eyes, hair, beards). A part mapped to another game material or to a material block shows the glTF's own material there. Which mapping counts is the cook's rule: a step in `assets/cook.json` for the file, else the look.
 - **`clients` level**: `kiln` when reusing a game item's model, `mod` when shipping a glTF/GLB model or PNG icon. Players without Kiln still see the character's vanilla-valid base look. See [Appearance](../services/appearance.md) and `mods/samples/CharacterLooks`.
 
 ## Making the model
@@ -136,7 +136,7 @@ The cook doesn't read code. A look written only in code needs a step in `assets/
 { "format": 1, "tool": "modelcook", "steps": [
   { "op": "worn", "model": "models/wander-cape.gltf", "attach": "Chest", "materials": { "*": "wander_wool" } } ] }
 ```
-`model`, `lods` and `attach` say what the look says; paths are relative to the mod's folder. A step for a file a look also names wins. A look in code whose file a data file also names needs no step, as the sample's hood. Code can name a block of its own mod's data files, and the other way round ([blocks.md](blocks.md)).
+`model`, `lods`, `attach` and `materials` say what the look says; paths are relative to the mod's folder. A step for a file a look also names wins. A look in code whose file a data file also names needs no step, as the sample's hood. Code can name a block of its own mod's data files, and the other way round ([blocks.md](blocks.md)).
 
 The model's GUID follows from `<mod>:model:<path without the extension>`, and the block works out the same, so there's nothing to copy between them. The cooked files are `assets/cooked/<path with _ for />.bin`, `.blob` and `.model.json`.
 

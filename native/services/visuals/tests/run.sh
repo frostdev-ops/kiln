@@ -94,6 +94,31 @@ done
     -I"$abi" -I"$here/.." "$here/body_masks_test.cpp" -o "$out/body-masks-asan"
 "$out/body-masks-asan"
 
+# Bone clips (bone_clip_core.h): the .kbclip reader against cut and lying files, sampling and blending
+"$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -pthread \
+    -I"$abi" -I"$here/.." "$here/bone_clip_test.cpp" -o "$out/bone-clip-asan"
+"$out/bone-clip-asan"
+
+# Bones of a mod's own (own_pose_core.h): sets, the extra pose's lifetime against a fake game, motion on top, where a
+# bone is; the lookups of other threads against the pose stage under TSan
+"$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -pthread \
+    -I"$abi" -I"$here/.." "$here/own_pose_test.cpp" -o "$out/own-pose-asan"
+"$out/own-pose-asan"
+"$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=thread -pthread \
+    -I"$abi" -I"$here/.." "$here/own_pose_test.cpp" -o "$out/own-pose-tsan"
+"$out/own-pose-tsan" --threads-only
+# The bone layer on the player's own bones (bone_layer_core.h, body_proportions_core.h): which evaluation it acts in, what it
+# never touches, clips and turns by code, lengths and thickness; its published tables read while written under TSan
+"$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -pthread \
+    -I"$abi" -I"$here/.." "$here/bone_layer_test.cpp" -o "$out/bone-layer-asan"
+"$out/bone-layer-asan"
+"$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=thread -pthread \
+    -I"$abi" -I"$here/.." "$here/bone_layer_test.cpp" -o "$out/bone-layer-tsan"
+"$out/bone-layer-tsan" --threads-only
+"$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -pthread \
+    -I"$abi" -I"$here/.." "$here/body_proportions_test.cpp" -o "$out/body-proportions-asan"
+"$out/body-proportions-asan"
+
 # The whole service in a game's start order: what on_ready decides before kiln.world's has run (ready_test.sh)
 KILN_OUT=$KILN_OUT bash "$here/ready_test.sh"
 

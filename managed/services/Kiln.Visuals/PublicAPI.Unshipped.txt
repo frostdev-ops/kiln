@@ -117,3 +117,48 @@
 [KILNX037]static Kiln.PlayingBoneClip.operator ==(Kiln.PlayingBoneClip? left, Kiln.PlayingBoneClip? right) -> bool
 ~[KILNX037]override Kiln.DrawnBone.Equals(object obj) -> bool
 ~[KILNX037]override Kiln.DrawnBone.ToString() -> string
+[KILNX037]Kiln.BodyProportions
+[KILNX037]Kiln.BodyProportions.<Clone>$() -> Kiln.BodyProportions!
+[KILNX037]Kiln.BodyProportions.Arms.get -> Kiln.BoneSize?
+[KILNX037]Kiln.BodyProportions.Arms.init -> void
+[KILNX037]Kiln.BodyProportions.BodyProportions() -> void
+[KILNX037]Kiln.BodyProportions.Bones.get -> System.Collections.Generic.IReadOnlyDictionary<string!, Kiln.BoneSize!>!
+[KILNX037]Kiln.BodyProportions.Bones.init -> void
+[KILNX037]Kiln.BodyProportions.DisplayName.get -> string!
+[KILNX037]Kiln.BodyProportions.Equals(Kiln.BodyProportions? other) -> bool
+[KILNX037]Kiln.BodyProportions.Feet.get -> Kiln.BoneSize?
+[KILNX037]Kiln.BodyProportions.Feet.init -> void
+[KILNX037]Kiln.BodyProportions.Hands.get -> Kiln.BoneSize?
+[KILNX037]Kiln.BodyProportions.Hands.init -> void
+[KILNX037]Kiln.BodyProportions.Head.get -> Kiln.BoneSize?
+[KILNX037]Kiln.BodyProportions.Head.init -> void
+[KILNX037]Kiln.BodyProportions.IsNormal.get -> bool
+[KILNX037]Kiln.BodyProportions.Legs.get -> Kiln.BoneSize?
+[KILNX037]Kiln.BodyProportions.Legs.init -> void
+[KILNX037]Kiln.BodyProportions.Neck.get -> Kiln.BoneSize?
+[KILNX037]Kiln.BodyProportions.Neck.init -> void
+[KILNX037]Kiln.BodyProportions.Torso.get -> Kiln.BoneSize?
+[KILNX037]Kiln.BodyProportions.Torso.init -> void
+[KILNX037]Kiln.BodyShape.Proportions.get -> Kiln.BodyProportions?
+[KILNX037]Kiln.BodyShape.Proportions.init -> void
+[KILNX037]Kiln.BoneSize
+[KILNX037]Kiln.BoneSize.<Clone>$() -> Kiln.BoneSize!
+[KILNX037]Kiln.BoneSize.BoneSize(float Length = 1, float Thickness = 1) -> void
+[KILNX037]Kiln.BoneSize.Deconstruct(out float Length, out float Thickness) -> void
+[KILNX037]Kiln.BoneSize.DisplayName.get -> string!
+[KILNX037]Kiln.BoneSize.Equals(Kiln.BoneSize? other) -> bool
+[KILNX037]Kiln.BoneSize.Length.get -> float
+[KILNX037]Kiln.BoneSize.Length.init -> void
+[KILNX037]Kiln.BoneSize.Thickness.get -> float
+[KILNX037]Kiln.BoneSize.Thickness.init -> void
+[KILNX037]const Kiln.CharacterBody.ProportionsCapability = "visuals.body_proportions" -> string!
+[KILNX037]override Kiln.BodyProportions.Equals(object? obj) -> bool
+[KILNX037]override Kiln.BodyProportions.GetHashCode() -> int
+[KILNX037]override Kiln.BodyProportions.ToString() -> string!
+[KILNX037]override Kiln.BoneSize.Equals(object? obj) -> bool
+[KILNX037]override Kiln.BoneSize.GetHashCode() -> int
+[KILNX037]override Kiln.BoneSize.ToString() -> string!
+[KILNX037]static Kiln.BodyProportions.operator !=(Kiln.BodyProportions? left, Kiln.BodyProportions? right) -> bool
+[KILNX037]static Kiln.BodyProportions.operator ==(Kiln.BodyProportions? left, Kiln.BodyProportions? right) -> bool
+[KILNX037]static Kiln.BoneSize.operator !=(Kiln.BoneSize? left, Kiln.BoneSize? right) -> bool
+[KILNX037]static Kiln.BoneSize.operator ==(Kiln.BoneSize? left, Kiln.BoneSize? right) -> bool
