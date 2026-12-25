@@ -508,6 +508,7 @@ Kiln.ClientBase.ClientBase(Kiln.WorldPosition Min, Kiln.WorldPosition Max, Syste
 Kiln.ClientBase.CraftingStorage.get -> System.Collections.Generic.IReadOnlyList<Kiln.EntityId>!
 Kiln.ClientBase.CraftingStorage.init -> void
 Kiln.ClientBase.Deconstruct(out Kiln.WorldPosition Min, out Kiln.WorldPosition Max, out System.Collections.Generic.IReadOnlyList<Kiln.EntityId>! CraftingStorage, out bool PlayerInside) -> void
+Kiln.ClientBase.<Clone>$() -> Kiln.ClientBase!
 Kiln.ClientBase.DisplayName.get -> string!
 Kiln.ClientBase.Equals(Kiln.ClientBase? other) -> bool
 Kiln.ClientBase.InBox(Kiln.WorldPosition p) -> bool
@@ -530,3 +531,26 @@ static Kiln.ClientBase.operator !=(Kiln.ClientBase? left, Kiln.ClientBase? right
 static Kiln.ClientBase.operator ==(Kiln.ClientBase? left, Kiln.ClientBase? right) -> bool
 static Kiln.ClientBases.Standing(out Kiln.ClientBase? base) -> Kiln.ClientBaseState
 static Kiln.ClientBases.TryGetAll(out System.Collections.Generic.IReadOnlyList<Kiln.ClientBase!>! bases) -> bool
+Kiln.ClientAltar
+Kiln.ClientAltar.ClientAltar(Kiln.EntityId Entity, Kiln.WorldPosition Position, bool IsPreferredSpawn, string? Name) -> void
+Kiln.ClientAltar.Deconstruct(out Kiln.EntityId Entity, out Kiln.WorldPosition Position, out bool IsPreferredSpawn, out string? Name) -> void
+Kiln.ClientAltar.<Clone>$() -> Kiln.ClientAltar!
+Kiln.ClientAltar.DisplayName.get -> string!
+Kiln.ClientAltar.Entity.get -> Kiln.EntityId
+Kiln.ClientAltar.Entity.init -> void
+Kiln.ClientAltar.Equals(Kiln.ClientAltar? other) -> bool
+Kiln.ClientAltar.IsPreferredSpawn.get -> bool
+Kiln.ClientAltar.IsPreferredSpawn.init -> void
+Kiln.ClientAltar.Name.get -> string?
+Kiln.ClientAltar.Name.init -> void
+Kiln.ClientAltar.Position.get -> Kiln.WorldPosition
+Kiln.ClientAltar.Position.init -> void
+Kiln.ClientPlaces
+const Kiln.ClientPlaces.Capability = "places.client" -> string!
+override Kiln.ClientAltar.Equals(object? obj) -> bool
+override Kiln.ClientAltar.GetHashCode() -> int
+override Kiln.ClientAltar.ToString() -> string!
+static Kiln.ClientAltar.operator !=(Kiln.ClientAltar? left, Kiln.ClientAltar? right) -> bool
+static Kiln.ClientAltar.operator ==(Kiln.ClientAltar? left, Kiln.ClientAltar? right) -> bool
+static Kiln.ClientPlaces.TryGetAltars(out System.Collections.Generic.IReadOnlyList<Kiln.ClientAltar!>! altars) -> bool
+static Kiln.ClientPlaces.TryGetGraves(out System.Collections.Generic.IReadOnlyList<Kiln.WorldPosition>! graves) -> bool

@@ -46,11 +46,11 @@ lists for crafting from storage, and which one the player stands in. A server mo
 
 ```csharp
 var where = ClientBases.Standing(out var home);
-if (where == ClientBaseState.Inside)
+if (where == ClientBaseState.Outside)
+    HideStorage();
+else if (where == ClientBaseState.Inside && Capabilities.Is(ClientItems.ReadCapability))
     foreach (var chest in home!.CraftingStorage)
         Show(chest, ClientItems.Read(chest), ClientItems.ContainerName(chest));
-else if (where == ClientBaseState.Outside)
-    HideStorage();
 ```
 
 `Standing` answers `Unknown` until the player is in a world (and for the first frame after the first call of the game);
@@ -59,3 +59,24 @@ else if (where == ClientBaseState.Outside)
 players planted. A small flame altar lists none, and ordinary chests are never listed: find those with
 `ClientItems.FindInventories` and `ClientBase.InBox`. A chest the server has not sent this client reads as null: unknown,
 not empty.
+
+## Graves and flame altars
+
+`ClientPlaces` reads the places the game's map keeps for this player: where their graves are, and the flame altars, with
+the preferred spawn altar marked and the name a player gave an altar.
+
+```csharp
+if (ClientPlaces.TryGetGraves(out var graves))
+    foreach (var grave in graves)
+        PointAt("Your grave", grave);
+if (ClientPlaces.TryGetAltars(out var altars))
+    foreach (var altar in altars)
+        PointAt(altar.IsPreferredSpawn ? "Home: " + altar.DisplayName : altar.DisplayName, altar.Position);
+```
+
+False means this client cannot tell (no character in a world, a dedicated server, a game build Kiln has not measured); an
+empty list means there is none. Both read the game's memory when called, on the game's main thread. An altar's `Name` is
+null when nobody named it, and also while the altar is not loaded on this client; `DisplayName` always has something to
+show. Who placed an altar is not known on a joined client. The game's other map markers (points of interest, quests,
+players' pins) are `MapGameMarkers` of `Kiln.Map`.
+

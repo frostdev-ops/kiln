@@ -44,7 +44,8 @@
     "docs/kiln/modding/animations.md": { "cover": "all", "fences": { "1": { "wrap": "members" }, "2": { "wrap": "file" }, "3": { "wrap": "file" }, "4": { "wrap": "file" }, "5": { "wrap": "file" } } },
     "docs/kiln/modding/client-reads.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "stubs": ["void ShowMyHud() { }", "void HideMyHud() { }"] },
-      "2": { "wrap": "method", "stubs": ["void Show(EntityId chest, InventoryContents? items, string? name) { }", "void HideStorage() { }"] }
+      "2": { "wrap": "method", "stubs": ["void Show(EntityId chest, InventoryContents? items, string? name) { }", "void HideStorage() { }"] },
+      "3": { "wrap": "method", "stubs": ["void PointAt(string label, WorldPosition at) { }"] }
     } },
     "docs/kiln/modding/game-input.md": { "cover": "all", "fences": {
       "1": { "wrap": "file" },

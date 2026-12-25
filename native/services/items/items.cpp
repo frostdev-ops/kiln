@@ -91,6 +91,7 @@ struct QueueIdleFlags {
 #include "gems.h"
 #include "stations.h"
 #include "client_bases.h"
+#include "client_places.h"
 #include "client_items.h"
 #include "basestock.h"
 #include "dyes.h"
@@ -2824,6 +2825,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     client_stations_publish(api, owner);  // kiln.stations.client: also where it is off (status says why)
     client_items_publish(api, owner);     // kiln.items.client (0.2.0-dev.32.13): also where it is off (status says why)
     client_bases::publish(api, owner);    // kiln.bases.client (1.0): idle until a mod asks
+    client_places::publish(api, owner);   // kiln.places.client (1.0): graves and altars, read when a mod asks
     basestock_publish(api, owner);        // kiln.internal.basestock (0.2.0-dev.32.3): also where the overlay is off
     gear_publish_internal(api, owner);    // kiln.internal.items (live-balance 4c): durability follows the balance rows
     // kiln.items.inventory_kinds (0.2.0-dev.31): its find answers as find_inventories does where reads are off

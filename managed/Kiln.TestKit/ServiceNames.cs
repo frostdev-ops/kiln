@@ -92,6 +92,7 @@ internal static class ServiceNames
         "kiln.pacing",
         "kiln.pets",
         "kiln.pins",
+        "kiln.places.client",
         "kiln.player_action_holds",
         "kiln.playeranim",
         "kiln.players",

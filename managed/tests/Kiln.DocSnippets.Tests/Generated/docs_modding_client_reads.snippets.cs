@@ -39,11 +39,34 @@ namespace DocSnippets.docs_modding_client_reads_2
         {
 #line 48 "docs/kiln/modding/client-reads.md"
 var where = ClientBases.Standing(out var home);
-if (where == ClientBaseState.Inside)
+if (where == ClientBaseState.Outside)
+    HideStorage();
+else if (where == ClientBaseState.Inside && Capabilities.Is(ClientItems.ReadCapability))
     foreach (var chest in home!.CraftingStorage)
         Show(chest, ClientItems.Read(chest), ClientItems.ContainerName(chest));
-else if (where == ClientBaseState.Outside)
-    HideStorage();
+#line default
+        }
+    }
+}
+
+namespace DocSnippets.docs_modding_client_reads_3
+{
+    using static DocSnippets.docs_modding_client_reads_3.Stubs;
+    internal static class Stubs
+    {
+        public static void PointAt(string label, WorldPosition at) { }
+    }
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+#line 69 "docs/kiln/modding/client-reads.md"
+if (ClientPlaces.TryGetGraves(out var graves))
+    foreach (var grave in graves)
+        PointAt("Your grave", grave);
+if (ClientPlaces.TryGetAltars(out var altars))
+    foreach (var altar in altars)
+        PointAt(altar.IsPreferredSpawn ? "Home: " + altar.DisplayName : altar.DisplayName, altar.Position);
 #line default
         }
     }

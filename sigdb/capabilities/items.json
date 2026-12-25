@@ -61,6 +61,54 @@
       "confidence": "checked",
       "note": "The bases a game client knows. Registered on both sides; a dedicated server's table answers unavailable."
     },
+    "places.client": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.items",
+      "class": 1,
+      "inputs": {
+        "literals": [
+          "native/services/items/client_places_core.h:50 positions are 32.32 fixed-point values; Kiln's own bound of the world",
+          "native/services/items/client_places_core.h:29 Kiln's own bounds: a count past them is a layout that no longer holds"
+        ]
+      },
+      "hooks": [],
+      "api": [
+        "Kiln.ClientPlaces"
+      ],
+      "evidence": [
+        "native/services/items/client_places_core.h:72",
+        "native/services/items/client_places_core.h:93",
+        "sigdb/symbols/client.d/client-places.json:4"
+      ],
+      "confidence": "checked",
+      "note": "Reads only, once a mod asks: the graves and flame altars in the client's G38UiPlayData. The layouts are GreeneyeDS's Embervale Teleport's and Town Portals' (fixed values in sigdb). Not tried in a running game yet."
+    },
+    "kiln.places.client": {
+      "kind": "service",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.items",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "places.client"
+        ]
+      },
+      "api": [
+        "Kiln.ClientPlaces"
+      ],
+      "evidence": [
+        "native/core/abi/services/kiln_client_places.h:1",
+        "native/services/items/client_places.cpp:88"
+      ],
+      "confidence": "checked",
+      "note": "A game client's graves and flame altars. Registered on both sides; a dedicated server's table answers unavailable."
+    },
     "combat.health": {
       "kind": "sigdb-feature",
       "sides": [
