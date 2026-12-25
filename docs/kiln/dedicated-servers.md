@@ -442,15 +442,24 @@ Every Enshrouded update changes the server program. Kiln checks the build at eve
 
 ### A mod that was starting when the server stopped (since 1.0)
 
-Before a mod starts, Kiln writes down which one, and takes the note away when the start returns. If the server stops in
-between, the next start leaves that mod out, and `kiln.log` says so:
+Before a mod starts, Kiln writes down which one, and takes the note away when the start returns. If the server crashes in
+between and Kiln sees it, the next start leaves that mod out, and `kiln.log` says so:
 
 ```
-crash guard: Night Raids (greeneye): skipped, the game may have crashed while it was starting (<time>). It is tried again when its file changes; ...
+crash guard: Night Raids (greeneye): skipped, the game crashed while it was starting (<time>). It is tried again when its file changes; ...
 ```
 
-It says "may have" because a power cut or a killed process during a start leaves the same note. To start the mod again, do
-one of these:
+A power cut, a killed process or a crash that leaves no trace also ends a start. Then the next start tries the mod once more,
+with a line in the log. If that start is cut off too, the mod is left out from then on: "skipped, its start was cut off twice
+(the game crashed, was closed or was ended)".
+
+Kiln never leaves a mod out when a world would pay for it. If one of this server's worlds was last saved with things of the
+mod that the game drops without it (stations that work on their own, plants, water sources, pets, villagers), the mod is
+started all the same, and the log names the world and the things. Then update the mod, or switch it off yourself: Kiln copies
+the world before its next save. A world last saved before 1.0 does not say which things those are, so all of the mod's count
+until it was saved once with 1.0.
+
+To start a skipped mod again, do one of these:
 
 - replace its files (an update does this);
 - delete `kiln/state/start-guard/server/skipped.json`, or only that mod's entry in it, then restart the server;
@@ -458,7 +467,9 @@ one of these:
 
 `kiln/state/native.json` names the skipped mods too, under `startSkipped`. Each server folder has its own list, so two
 servers on one machine never read each other's, and a player's client on the same PC has a list of its own. A world that
-opens without a skipped mod is a world that misses a mod (below).
+opens without a skipped mod is a world that misses a mod (below); what the mod changed in it and saved waits for the mod. Two
+kinds of mod stop more than themselves: with a skipped mod for Enshrouded ModLoader no world starts, and a skipped mod with
+`"boot": "required"` stops the server's start (exit code `0x4B01`). Both say so, with the reason, in `kiln.log`.
 
 ### A start that misses one mod (since 1.0)
 
