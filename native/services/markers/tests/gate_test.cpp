@@ -1031,12 +1031,18 @@ void reads_local() {
     CHECK_EQ(m->list_client(nullptr, 0, &count), KILN_OK);
     const uint32_t all = count;
     CHECK(all >= 4u);
-    std::vector<uint8_t> buf(400 * std::max<size_t>(all + 1, 3), 0x77);
-    const uint32_t stride = 400;
+    std::vector<uint8_t> buf(408 * std::max<size_t>(all + 1, 3), 0x77);
+    // a caller's record from before map_scale (392 bytes): the fields up to pad, nothing past its stride
+    const uint32_t old_stride = 392;
+    std::memcpy(buf.data(), &old_stride, sizeof old_stride);
+    CHECK_EQ(m->list_client(reinterpret_cast<KilnMarkerRecord*>(buf.data()), 2, &count), KILN_OK);
+    CHECK(record_at(buf, 0).size == 392u && record_at(buf, 392).size == 392u && buf[784] == 0x77);
+    std::fill(buf.begin(), buf.end(), uint8_t{0x77});
+    const uint32_t stride = 408;
     std::memcpy(buf.data(), &stride, sizeof stride);
     CHECK_EQ(m->list_client(reinterpret_cast<KilnMarkerRecord*>(buf.data()), 2, &count), KILN_OK);
     CHECK_EQ(count, all);  // the full count, two written
-    CHECK(record_at(buf, 0).size == 400u && record_at(buf, 400).size == 400u && buf[392] == 0x77 && buf[799] == 0x77 && buf[800] == 0x77);
+    CHECK(record_at(buf, 0).size == 408u && record_at(buf, 408).size == 408u && buf[400] == 0x77 && buf[815] == 0x77 && buf[816] == 0x77);
     CHECK_EQ(m->list_client(reinterpret_cast<KilnMarkerRecord*>(buf.data()), all + 1, &count), KILN_OK);
     CHECK_EQ(count, all);
     std::vector<std::string> mine;
