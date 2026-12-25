@@ -1,7 +1,7 @@
 // (0.2.0-dev.32.37) The players' pack picker (pages/servers/playersPack.ts): which Library mods it offers and in what order.
 import { describe, expect, test } from "bun:test";
 import type { LibraryEntry, LibraryVersion } from "../src/api/commands";
-import { clientOnly, pickRows } from "../src/pages/servers/playersPack";
+import { clientOnly, partsOf, pickPairs, pickRows } from "../src/pages/servers/playersPack";
 
 const v = (version: string, side: LibraryVersion["side"]): LibraryVersion => ({ version, hash: "kdh1:" + version, side } as LibraryVersion);
 const e = (kind: LibraryEntry["kind"], id: string, name: string, side: LibraryVersion["side"] = "both"): LibraryEntry => ({ kind, id, name, versions: [v("1.0.0", side)] });
@@ -26,6 +26,17 @@ describe("players' pack picker", () => {
   test("offers what the server does not run, client-only first, never pack or player layers", () => {
     const rows = pickRows(lib, [{ kind: "kiln", id: "isle-icons" }]);
     expect(rows.map((r) => r.id)).toEqual(["hud-plus", "fov", "zeta-loot"]);
+  });
+
+  test("a mod and its settings part are one card; the part stands alone when the server runs its mod", () => {
+    const part = { kind: "kiln", id: "radiance-controls", name: "Radiance",
+      versions: [{ ...v("1.0.0", "client"), settingsFor: { engine: "greeneye", id: "radiance" } }] } as LibraryEntry;
+    const pair = [e("greeneye", "radiance", "Radiance", "client"), part, e("kiln", "worst-map-hd", "Radiance")];
+    expect([...partsOf(pair)]).toEqual([["kiln/radiance-controls", "greeneye/radiance"]]);
+    const rows = pickPairs(pair, []);
+    expect(rows.map((r) => [r.entry.id, r.part?.id ?? null, r.settings])).toEqual([["radiance", "radiance-controls", false], ["worst-map-hd", null, false]]);
+    expect(pickPairs(pair, [], "radiance-controls").map((r) => r.entry.id)).toEqual(["radiance"]);
+    expect(pickPairs(pair, [{ kind: "greeneye", id: "radiance" }]).map((r) => [r.entry.id, r.settings])).toEqual([["radiance-controls", true], ["worst-map-hd", false]]);
   });
 
   test("filters by name or id", () => {
