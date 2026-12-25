@@ -331,7 +331,7 @@ class TheSwitch(MadeUp):
         self.assertEqual(lists[0], lists[1])
         self.assertIn("labs", lists[0])
 
-    def go(self, steps, before="", words="checks"):
+    def go(self, steps, before="", words="checks", killed=False):
         """Stage 10 of release.sh with the word, the real pipe-checks.sh and the real engine, on made-up checks. -> (its lines, release.log)"""
         os.makedirs(f"{self.home}/here/linux-build", exist_ok=True)
         with open(f"{self.home}/here/linux-build/start-image.sh", "w", encoding="ascii") as f:
@@ -344,10 +344,11 @@ class TheSwitch(MadeUp):
         self.write(".gitignore", "__pycache__/\n")
         self.steps(steps)
         self.commit()
-        return self.go_on(before, words)
+        return self.go_on(before, words, killed)
 
-    def go_on(self, before="", words="checks"):
-        """The same again, as release.sh --resume does it. It must end like release.sh: 1 and no stamp with a red line, else 0 and a stamp."""
+    def go_on(self, before="", words="checks", killed=False):
+        """The same again, as release.sh --resume does it. It must end like release.sh: 1 and no stamp with a red line, else 0 and a stamp.
+        killed: `before` kills it, and that is all that is asked."""
         r = bash(f"""{self.HERE} repo={self.repo} full=$(git -C {self.repo} rev-parse HEAD) here={self.home}/here lib={RELEASE}/lib
                      out={self.home}/out work={self.home}/work log={self.home}/log; mkdir -p "$work"; : >"$log"
                      {self.AROUND}
@@ -358,6 +359,8 @@ class TheSwitch(MadeUp):
                  KILN_PIPE_STAGES=words, **{k: v for k, v in self.env().items() if k not in ("PIPE_STORE", "PIPE_RUNS")})
         with open(f"{self.home}/log", encoding="utf-8") as f:
             log = f.read()
+        if killed:
+            return self.assertEqual(-9, r.returncode, r.stdout + r.stderr + log)
         lines = r.stdout.splitlines()
         results = [x for x in lines if x.startswith(("PASS  ", "FAIL  "))]
         red = any(x.startswith("FAIL") for x in results)
@@ -638,6 +641,36 @@ class TheSwitch(MadeUp):
             with open(f"{self.home}/work/checks/gate/early/gate-lab-a/{f}/kiln.log", encoding="ascii") as text:
                 said[f] = text.read()
         self.assertEqual({"lab": "a server\n", "red-1/lab": "the dog did not come\n"}, said)
+
+    def killed_while_a_lab_plays(self, words, before, again, first):
+        """release.sh is killed when lab a has begun for the first time (`first`: what the lab does then); --resume has to end with every line green."""
+        self.go(self.gate(f"[[ -e {self.home}/lab ]] && exit 0; echo $$ >{self.home}/lab; {first}"), before, words, killed=True)
+        with open(f"{self.home}/lab", encoding="ascii") as f:
+            lab = f.read().strip()
+        with open(glob.glob(f"{self.home}/work/pipe/gate-runs/*/journal.jsonl")[0], encoding="utf-8") as f:
+            engine = next(json.loads(x) for x in f if '"ev": "begin"' in x)["pid"]
+        end = time.monotonic() + 15
+        while "files" in words and any(os.path.exists(f"/proc/{p}") for p in (lab, engine)):
+            self.assertLess(time.monotonic(), end, "a lab of a build that is gone is still played")
+            time.sleep(0.1)
+        lines, log = self.go_on(again, words)
+        self.assertEqual(self.BOTH + self.LABS, self.short(lines), log)
+        return self.gate_count()
+
+    PLAYS = "until [[ -s {0}/lab ]]; do sleep 0.1; done"
+
+    def test_a_release_that_is_killed_while_the_labs_play_beside_the_build(self):
+        kill = self.PLAYS.format(self.home) + "; exec >&-; kill -9 $$"
+        self.assertEqual(2, len(self.killed_while_a_lab_plays("checks files gate", self.early(kill), self.early(self.ENDED + "\n" + self.LABS_ENDED), "sleep 50")))
+
+    def test_a_release_that_is_killed_while_it_waits_for_the_labs(self):
+        kill = f"({self.PLAYS.format(self.home)}; sleep 1; kill -9 $$) >&- 2>&- &"
+        self.assertEqual(2, len(self.killed_while_a_lab_plays("checks files gate", self.early(self.ENDED, last=kill), self.early(self.ENDED + "\n" + self.LABS_ENDED), "sleep 50")))
+
+    def test_a_release_that_is_killed_while_the_labs_play_on_the_finished_folder(self):
+        """The engine plays on by itself, and the next command follows it: no lab is played twice."""
+        before = f"""mkdir -p $out/samples; echo "a sample" >$out/samples/a.zip; ({self.PLAYS.format(self.home)}; kill -9 $$) >&- 2>&- &"""
+        self.assertEqual(1, len(self.killed_while_a_lab_plays("checks gate", before, "", "sleep 4")))
 
     def test_a_build_that_is_no_release_does_not_pass_for_one_with_labs(self):
         os.makedirs(f"{self.home}/here")
