@@ -20478,7 +20478,8 @@
           ],
           "capability": "combat.action_speed",
           "tapCapabilities": [
-            "combat.action_speed"
+            "combat.action_speed",
+            "visuals.bone_layer"
           ],
           "callingConvention": "win64",
           "sret": false,
@@ -20486,6 +20487,11 @@
             {
               "symbol": "speed/GraphEval",
               "mutatesMemory": false,
+              "order": null
+            },
+            {
+              "symbol": "anim/GraphPoseReady",
+              "mutatesMemory": true,
               "order": null
             }
           ],
@@ -36716,7 +36722,7 @@
         },
         "decisions.buildPropLoop": {
           "id": 654,
-          "since": "0.1.50",
+          "since": "1.0.0",
           "kind": "function",
           "side": "both",
           "stability": "service",
@@ -36760,7 +36766,7 @@
         },
         "decisions.buildCursorTransform": {
           "id": 655,
-          "since": "0.1.50",
+          "since": "1.0.0",
           "kind": "function",
           "side": "both",
           "stability": "service",
@@ -36786,7 +36792,7 @@
         },
         "render.allocateBindlessRange": {
           "id": 656,
-          "since": "0.1.50",
+          "since": "1.0.0",
           "kind": "function",
           "side": "client",
           "stability": "internal",
@@ -37227,7 +37233,7 @@
         },
         "markers.mapIconDraw": {
           "id": 674,
-          "since": "0.1.50",
+          "since": "1.0.0",
           "kind": "function",
           "side": "client",
           "stability": "internal",
@@ -37254,7 +37260,7 @@
         },
         "creatures.exportJoints": {
           "id": 676,
-          "since": "0.1.50",
+          "since": "1.0.0",
           "kind": "function",
           "side": "both",
           "stability": "internal",
@@ -43734,6 +43740,83 @@
   },
   "retiredRegistries": {},
   "declared": {
+    "kiln:bodyPlaces": {
+      "version": "1.0.0",
+      "since": "0.1.0",
+      "history": [
+        {
+          "version": "0.1.0"
+        },
+        {
+          "version": "1.0.0",
+          "freeze": true
+        }
+      ],
+      "stability": "stable",
+      "frozen": "1.0.0",
+      "contract": {
+        "kind": "definitions",
+        "typeName": "KilnBodyPlace",
+        "declaredBy": "kiln",
+        "backend": "binder",
+        "side": "both",
+        "ids": {
+          "game": "game:<slot>: the BodyPartSlot's name in lower case (game:head, game:upperarms)",
+          "mod": "<mod>:<place>",
+          "rule": "A place's full name, as saved looks have it, in lower case."
+        },
+        "entry": {
+          "add": false,
+          "remove": false
+        },
+        "raw": "refused",
+        "entries": [
+          "game:beard",
+          "game:chest",
+          "game:collar",
+          "game:crotch",
+          "game:eyebrow",
+          "game:feet",
+          "game:hair",
+          "game:hands",
+          "game:head",
+          "game:lowerarms",
+          "game:lowerlegs",
+          "game:neck",
+          "game:upperarms",
+          "game:upperlegs",
+          "game:waist"
+        ],
+        "names": {
+          "types": {},
+          "enums": {},
+          "properties": {}
+        },
+        "editsPerCall": 4096,
+        "traits": []
+      },
+      "fields": {
+        "game": {
+          "kind": "bool",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "joinedClient": "serverOnly",
+          "default": false
+        },
+        "parts": {
+          "kind": "int",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "joinedClient": "serverOnly",
+          "min": 0,
+          "max": 65535,
+          "default": 0
+        }
+      },
+      "retired": {}
+    },
     "kiln:clearance": {
       "version": "1.0.0",
       "since": "0.1.0",
