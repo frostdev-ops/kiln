@@ -145,7 +145,9 @@ public static unsafe partial class Knowledge
     /// <paramref name="timeout"/> (default 10 minutes; a server's world can take that long to load) with the report of then.
     /// Any thread; completion does not marshal back to the tick thread. A timeout ends only this wait, not the shared read;
     /// there is no cancellation token. The read (including Partial or Off) is retained for this process, not reset on world
-    /// changes; restart after a game update or changes to the source data. Since 0.2.0-dev.32.13.</summary>
+    /// changes; restart after a game update or changes to the source data. A server that stops before the read ended ends it:
+    /// this completes then with the state still <see cref="KnowledgeCategoryState.Reading"/>, and a later ask (another world of
+    /// a player's own) reads again. Since 0.2.0-dev.32.13.</summary>
     public static Task<KnowledgeCategoryReport> WhenCategorized(TimeSpan? timeout = null)
     {
         KnowledgeCategoryIndex.EnsureStarted();
@@ -200,6 +202,9 @@ internal static class KnowledgeCategoryIndex
     /// <summary>Tests: the sources to read (null: the game's, <see cref="KnowledgeCategorySources"/>).</summary>
     internal static IKnowledgeCategoryInputs? Inputs { get; set; }
 
+    private static CancellationTokenSource _reading = new();   // ends the read running now; a new one for each
+    private static EventSubscription? _atStop;
+
     /// <summary>How long the read waits for a world's knowledge objects before it gives up (a server's world can take minutes).</summary>
     internal static TimeSpan ObjectsWait = TimeSpan.FromMinutes(30);
 
@@ -220,21 +225,45 @@ internal static class KnowledgeCategoryIndex
         return e.TryGetValue(id, out var x) ? (x.Category, x.ViaQuery, x.Reason) : (KnowledgeCategory.Unknown, KnowledgeCategory.Unknown, _unknown);
     }
 
-    /// <summary>Starts the read once (any thread); cheap afterwards.</summary>
+    /// <summary>Starts the read once (any thread); cheap afterwards. Nothing starts while the server stops.</summary>
     public static void EnsureStarted()
     {
         if (_thread is not null) return;
         lock (Lock)
         {
-            if (_thread is not null) return;
+            if (_thread is not null || Lifecycle.Phase == ServerPhase.Stopping) return;
+            GameReads.AtServerStop(ref _atStop, static _ => Stop());
+            _reading = new CancellationTokenSource();
+            var end = _reading.Token;
             _report = Waiting("starting");
-            _thread = new Thread(Run) { IsBackground = true, Name = "kiln knowledge categories", Priority = ThreadPriority.BelowNormal };
+            _thread = new Thread(() => Run(end)) { IsBackground = true, Name = "kiln knowledge categories", Priority = ThreadPriority.BelowNormal };
             _thread.Start();
+        }
+    }
+
+    // The server stops and the game closes its data next: a read still under way ends between two reads, the one in flight is
+    // waited for, and those awaiting it are answered now with what there is (nothing). The next ask reads again.
+    private static void Stop()
+    {
+        lock (Lock)
+        {
+            if (_thread is not { } thread || _done.Task.IsCompleted) return;
+            _reading.Cancel();
+            if (!thread.Join(GameReads.StopWait))
+                QuestsInternals.Info($"knowledge categories: a read of the game's data did not end within {GameReads.StopWait.TotalSeconds:0} s of the server's stop");
+            if (_done.Task.IsCompleted) return;   // it had read them all
+            var done = _done;
+            _done = new TaskCompletionSource<KnowledgeCategoryReport>(TaskCreationOptions.RunContinuationsAsynchronously);
+            _thread = null;
+            _report = Waiting("not read: the server stopped first; the next ask reads them");
+            ReportRow();
+            done.TrySetResult(_report);
         }
     }
 
     public static async Task<KnowledgeCategoryReport> WhenDone(TimeSpan timeout)
     {
+        if (_thread is null) return _report;   // nothing reads (the server is stopping): there is nothing to wait for
         try
         {
             // WaitAsync disposes its timeout timer when the shared read wins (including an already completed read).
@@ -293,15 +322,20 @@ internal static class KnowledgeCategoryIndex
         finally { _done.TrySetResult(r); }
     }
 
-    private static void Run()
+    private static void Run(CancellationToken end)
     {
+        GameReads.EndsWith(end);
         var sw = Stopwatch.StartNew();
         try
         {
             var inputs = Inputs ?? new KnowledgeCategorySources();
             var build = new KnowledgeCategoryBuilder();
             var sources = new List<KnowledgeCategorySource>();
-            void Step(string what) => _report = Waiting(what);
+            void Step(string what)
+            {
+                GameReads.ThrowIfEnded();
+                _report = Waiting(what);
+            }
             inputs.Read(build, sources, Step);
             Step("waiting for a world's knowledge objects");
             var until = DateTime.UtcNow + ObjectsWait;
@@ -319,8 +353,9 @@ internal static class KnowledgeCategoryIndex
                         $"no world's knowledge objects within {ObjectsWait.TotalMinutes:0} minutes", 0, 0, Empty, Empty, sources, sw.Elapsed.TotalSeconds));
                     return;
                 }
-                Thread.Sleep(500);
+                GameReads.Pause(500);
             }
+            GameReads.ThrowIfEnded();
             var missing = sources.Where(s => !s.Read).ToList();
             var read = string.Join(", ", sources.Where(s => s.Read).Select(s => s.Name));
             var unknown = "no source Kiln reads names it (read: " + (read.Length > 0 ? read : "none") + ")" +
@@ -335,6 +370,10 @@ internal static class KnowledgeCategoryIndex
             QuestsInternals.Info($"knowledge categories: {report}");
             foreach (var s in sources) QuestsInternals.Info($"knowledge categories: source {s}");
             Finish(report);
+        }
+        catch (Exception) when (end.IsCancellationRequested)
+        {
+            QuestsInternals.Info("knowledge categories: the server is stopping, so their read ended early");
         }
         catch (Exception e)
         {
