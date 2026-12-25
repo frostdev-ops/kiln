@@ -1,17 +1,19 @@
 # SPDX-License-Identifier: MIT
 """Blows with each weapon, first while no mod listens to hits and then while one does.
 
-What `blows` keeps is { weapon: { alone: BLOWS, beside: BLOWS } }, alone and beside a listener. BLOWS is { asked, begun, hits, heard, why }:
-how many blows were asked for, how many the game began, how many hits on the target its server took, how many of them the listening mod
-heard, and why one did not begin.
+What `blows` keeps is { weapon: { alone: BLOWS, beside: BLOWS } }, alone and beside a listener. BLOWS is { asked, begun, hits, heard, again,
+why }: how many blows were asked for, how many the game began, how many hits on the target its server took, how many of them the listening
+mod heard, how often all of it was done again, and why one did not begin. What was done again stands in the result, health.struck_again.
 """
 from datetime import datetime
 
 from lab import seen
 
 HALVES = {"alone": "off", "beside": "on"}
-TRIES = 2  # a weapon can pass its target within one long step, whatever mods there are. So blows that miss on a slow server or in a save are struck once more
-SLOW = 50  # server steps a second
+# A weapon can pass its target within one long step, whatever mods there are, so blows that missed are struck once more. Beside a listener only when
+# the server was slow or the same weapon missed without a listener too: else a miss is what this scenario is there to find.
+TRIES = 2
+SLOW = 54  # server steps a second
 
 
 def _listen(lab, who, half):
@@ -23,12 +25,12 @@ def _listen(lab, who, half):
     lab.read()
 
 
-def _slow(events):
-    """Whether the server was slow, or saved the world, between the marks before and after these blows."""
+def _pace(events):
+    """The server's steps a second between the marks before and after these blows."""
     marks = [e for e in events if e["event"] == "mark"]
     a, b = marks[0], marks[-1]
     seconds = (datetime.fromisoformat(b["utc"]) - datetime.fromisoformat(a["utc"])).total_seconds()
-    return b["step"] - a["step"] < SLOW * seconds or any(e["event"] == "world.saved" for e in events)
+    return round((b["step"] - a["step"]) / max(seconds, 0.001), 1)
 
 
 def blows(lab, who, at, weapons, times, needs=()):
@@ -42,7 +44,7 @@ def blows(lab, who, at, weapons, times, needs=()):
         out[name] = {}
         for half in HALVES:
             _listen(lab, who, half)
-            for _ in range(TRIES):
+            for again in range(TRIES):
                 since = lab.mark_here()
                 lab.mark(f"{name} {half}")
                 lab.do("swing", who.name, at=at, times=times)
@@ -54,10 +56,12 @@ def blows(lab, who, at, weapons, times, needs=()):
                 lab.came("mark", count=2, within_s=5, since=since)
                 new = lab.record.events[since[0]:]
                 done = [e for e in new if e["event"] == "swing.done" and e["bot"] == who.bot.id]
-                out[name][half] = dict(asked=times, begun=sum(e["started"] for e in done), hits=hits, heard=heard,
+                out[name][half] = dict(asked=times, begun=sum(e["started"] for e in done), hits=hits, heard=heard, again=again,
                                        why=next((e["error"] for e in done if e.get("error")), ""))
-                if hits >= times or not _slow(new):
+                pace = _pace(new)
+                if hits >= times or again == TRIES - 1 or half == "beside" and pace >= SLOW and not out[name]["alone"]["again"]:
                     break
+                lab.record.health.setdefault("struck_again", []).append(f"{name} {half}: {hits} of {times} hit at {pace:g} steps a second")
     return out
 
 

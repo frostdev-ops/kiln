@@ -18,8 +18,8 @@ and stops it exactly as it does the real one. How it misbehaves stands in kiln/c
     order         the load order that the log tells, or false: none
     port_taken    true: the lab port cannot be opened           never         true: a swing's blows never begin
     listener      what goes wrong while the mod hit-listener listens: it "loses" the hits that it heard, it hears "nothing",
-                  the bot "sits" and strikes no blow, its command is "dead", or one hit is lost: just "once",
-                  or while the world "saves"
+                  the bot "sits" and strikes no blow, its command is "dead", or one hit is lost "once", or
+                  "both" one with and one without it
     without_command  true: hit-listener has no command
     replay        [file]: one recorded kiln.log for each start, written instead of its own mods' lines
 A mod's file says.txt holds lines that the mod "logs" once the world runs.
@@ -315,11 +315,9 @@ class Server:
             if self.how.get("never") or self.listening and self.trouble == "sits":
                 self.tell("swing.done", bot=b["id"], weapon="", blow=n + 1, started=False, error="the bot sits")
                 return
-            gone = self.listening and self.trouble in ("loses", "once", "saves")
-            if gone and self.trouble == "saves":
-                self.save()
+            gone = self.trouble == "both" or self.listening and self.trouble in ("loses", "once")
             if gone and self.trouble != "loses":
-                self.trouble = ""
+                self.trouble = "once" if self.trouble == "both" else ""
             if self.listening and self.trouble != "nothing":
                 self.tell("hit-listener.heard", by=b["entity"], target=q["target"], impact=n)
             if n >= lost and not gone and q["target"] in self.things:

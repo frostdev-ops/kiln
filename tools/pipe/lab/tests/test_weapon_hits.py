@@ -12,10 +12,10 @@ HOME = "labs/combat.weapon-hits"
 
 CASES = {  # what goes wrong on the server: (the verdict, words of its message, whether the controls hold)
     "healthy": ({}, "PASS", "7 facts hold", True),
-    "hits-are-lost": (dict(listener="loses"), "FAIL", "0 hits of 2 blows, 2 heard by the mod", True),
+    "hits-are-lost": (dict(listener="loses", rate=90), "FAIL", "0 hits of 2 blows, 2 heard by the mod", True),
     "the-mod-hears-none": (dict(listener="nothing"), "FAIL", "2 hits of 2 blows, 0 heard by the mod", True),
-    "one-hit-is-lost": (dict(listener="once"), "FAIL", "1 hits of 2 blows", True),
-    "one-hit-is-lost-in-a-save": (dict(listener="saves"), "PASS", "7 facts hold", True),
+    "one-hit-is-lost": (dict(listener="once", rate=90), "FAIL", "1 hits of 2 blows", True),
+    "one-hit-is-lost-without-a-listener-too": (dict(listener="both"), "PASS", "7 facts hold", True),
     "one-hit-is-lost-on-a-slow-server": (dict(listener="once", rate=30), "PASS", "7 facts hold", True),
     "the-bot-never-strikes": (dict(never=True), "UNSURE", "a control does not hold", False),
     "it-strikes-only-without-a-listener": (dict(listener="sits"), "UNSURE", "the game began 0 of 2 blows (the bot sits)", True),
@@ -48,6 +48,10 @@ class WeaponHits(world.Running):
                 if controls is not None:
                     self.assertEqual(all(c["ok"] is True for c in r["controls"]), controls)
         self.assertEqual([f["ok"] for f in got["hits-are-lost"]["facts"]], [False] * 6 + [True])  # every weapon and the guard, and no fault
+        again = {case: [x.partition(" at ")[0] for x in r["health"].get("struck_again", [])] for case, r in got.items()}
+        self.assertEqual({k: v for k, v in again.items() if k in ("healthy", "hits-are-lost", "one-hit-is-lost") and v}, {})
+        self.assertEqual(again["one-hit-is-lost-on-a-slow-server"], ["sword beside: 1 of 2 hit"])
+        self.assertEqual(again["one-hit-is-lost-without-a-listener-too"], ["sword alone: 1 of 2 hit", "sword beside: 1 of 2 hit"])
 
 
 if __name__ == "__main__":
