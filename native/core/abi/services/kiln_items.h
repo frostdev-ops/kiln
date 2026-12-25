@@ -1579,6 +1579,63 @@ typedef struct KilnItemsConfigState {
 
 /* ---------------------------------------------------------------------------------------------- the table ---- */
 
+/* ---- loot (1.0, appended to KilnItemsApi) ---- */
+#define KILN_LOOT_GROUND 1u  /* a loose item on the ground */
+#define KILN_LOOT_CORPSE 2u
+#define KILN_LOOT_CHEST 4u
+#define KILN_LOOT_PLANT 8u
+#define KILN_LOOT_COUNTED_ANY 0u   /* KilnLootRule.counted: whatever taking it counts for */
+#define KILN_LOOT_COUNTED_ONLY 1u  /* only what counts for a quest or a collection */
+#define KILN_LOOT_COUNTED_NEVER 2u /* only what counts for neither */
+#define KILN_LOOT_LEFT_FILTER 1u  /* KilnLootLeft.why: a "leave it" rule */
+#define KILN_LOOT_LEFT_LIMIT 2u   /* the player carries the rule's amount */
+#define KILN_LOOT_LEFT_COUNTED 3u /* a "leave it" rule for what counts for a quest or a collection */
+#define KILN_LOOT_CAN_FILTER_GROUND 1u
+#define KILN_LOOT_CAN_FILTER_CONTAINERS 2u
+#define KILN_LOOT_CAN_REACH 4u
+#define KILN_LOOT_CAN_INSTANT 8u
+#define KILN_LOOT_CAN_KNOWLEDGE 16u
+#define KILN_LOOT_PENDING 0xffffffffu
+#define KILN_LOOT_MAX_FILTERS 64u
+#define KILN_LOOT_MAX_ITEMS 8192u /* item and loot node ids of one filter's rules together */
+
+/* What a rule matches (all of what it names; a mask or list left 0 matches all, one entry of a list is enough) and what
+ * happens: take_up_to 0 leaves it, else it is taken while the player carries fewer. size = sizeof. */
+typedef struct KilnLootRule {
+    uint32_t size;
+    uint32_t sources;    /* KILN_LOOT_GROUND.. mask */
+    uint32_t categories; /* bit n: ItemCategory n */
+    uint32_t rarities;   /* bit n: rarity n (a gear piece's own rarity where it has one) */
+    uint32_t counted;    /* KILN_LOOT_COUNTED_* */
+    uint32_t take_up_to;
+    uint32_t item_count;
+    uint32_t node_count;
+    const KilnItemId* items;
+    const uint32_t* nodes; /* loot node ids (keen::ecs::SceneLootNodeId of the thing) */
+} KilnLootRule;
+
+typedef struct KilnLootPlayer {
+    uint32_t size;
+    uint32_t instant; /* 1: items in reach are taken at once instead of flying to the player */
+    float reach[4];   /* metres: ground, corpses, chests, plants; 0: the game's */
+} KilnLootPlayer;
+
+typedef struct KilnLootLeft {
+    KilnItemId item;
+    uint32_t source; /* KILN_LOOT_GROUND.. */
+    uint32_t why;    /* KILN_LOOT_LEFT_* */
+    uint32_t rule;   /* the rule's index in its filter */
+    uint64_t filter; /* the filter's handle */
+    uint64_t step;   /* GetTickCount64 of the last time it was left */
+} KilnLootLeft;
+
+/* One knowledge change (keen::KnowledgeUnlockOperation's fields). */
+typedef struct KilnLootKnowledge {
+    uint32_t knowledge;
+    uint32_t type;
+    uint32_t value;
+} KilnLootKnowledge;
+
 typedef struct KilnItemsApi {
     KilnServiceHeader header; /* { sizeof(KilnItemsApi), KILN_ITEMS_VERSION } */
 
@@ -1877,6 +1934,33 @@ typedef struct KilnItemsApi {
      * UNAVAILABLE on missing qualification/world/singletons/hooks, WRONG_THREAD off the tick thread. */
     KilnResult(KILN_CALL* item_configs_read)(KilnEntity entity, uint32_t stamp, KilnItemsConfigState* out);
     KilnResult(KILN_CALL* item_configs_write)(KilnOwner owner, const KilnItemsConfigState* request);
+    /* Appended to v9 (1.0): the loot of the server world (check header.size >= offsetof(loot_knowledge_take) + 8). Game
+     * work runs on the loot system's job workers; every call here is any thread, lock-guarded, and costs the game nothing
+     * until one of them asked for something (the hooks go in then).
+     *
+     * loot_status: which parts this build can do (KILN_LOOT_CAN_*), and whether it has been asked yet: 0 before.
+     * loot_filter_add / _end: what automatic collecting leaves (player 0: every player). Several filters: "leave" wins,
+     *   the smallest amount wins. Items the player collects by hand (the E key) are never filtered. INVALID_ARGUMENT on a
+     *   null or empty rule list, a bad rule or more than KILN_LOOT_MAX_ITEMS listed ids, UNAVAILABLE when this build
+     *   cannot filter anything or KILN_LOOT_MAX_FILTERS filters are in force.
+     * loot_player_set: one player's reach (metres; 0: the game's) and instant pickup; NULL or all zero clears. The last
+     *   call wins (Kiln.Rules combines the rules of several mods before it calls).
+     * loot_left: what filters left of this player's loot, newest last (at most 32); returns the rows written.
+     * loot_mark_container: the next loot of `container` (a KILN_LOOT_CORPSE, _CHEST or _PLANT) by `player`, within
+     *   500 ms, takes only what the filters let through; the rest stays in it. NOT_FOUND when no filter holds for the
+     *   player (nothing to mark).
+     * loot_knowledge_ask: what taking `entity` would teach `player` (quest steps, collections, map pieces); answered by
+     *   the player's next loot pass. loot_knowledge_take: *count = KILN_LOOT_PENDING until then, NOT_FOUND for an unknown
+     *   ticket or one older than 5 s; an answered ticket is taken once. */
+    uint32_t(KILN_CALL* loot_status)(void);
+    KilnResult(KILN_CALL* loot_filter_add)(KilnOwner owner, KilnEntity player, const KilnLootRule* rules, uint32_t count,
+                                          uint64_t* handle);
+    KilnResult(KILN_CALL* loot_filter_end)(KilnOwner owner, uint64_t handle);
+    KilnResult(KILN_CALL* loot_player_set)(KilnOwner owner, KilnEntity player, const KilnLootPlayer* settings);
+    uint32_t(KILN_CALL* loot_left)(KilnEntity player, KilnLootLeft* rows, uint32_t capacity);
+    KilnResult(KILN_CALL* loot_mark_container)(KilnOwner owner, KilnEntity container, KilnEntity player, uint32_t source);
+    KilnResult(KILN_CALL* loot_knowledge_ask)(KilnOwner owner, KilnEntity player, KilnEntity entity, uint64_t* ticket);
+    KilnResult(KILN_CALL* loot_knowledge_take)(uint64_t ticket, KilnLootKnowledge* rows, uint32_t capacity, uint32_t* count);
 } KilnItemsApi;
 
 #ifdef __cplusplus

@@ -89,9 +89,9 @@
     }
   },
   "declared": {
-    "symbols": 3039,
-    "constants": 3021,
-    "features": 596
+    "symbols": 3043,
+    "constants": 3022,
+    "features": 600
   },
   "features": {
     "abilities.attributes": true,
@@ -304,6 +304,10 @@
     "items.give_equip.instance_ammo": true,
     "items.instances": true,
     "items.lock_sources": true,
+    "items.loot.filter": true,
+    "items.loot.instant": true,
+    "items.loot.knowledge": true,
+    "items.loot.reach": true,
     "items.move": true,
     "items.move.pickup": true,
     "items.names": true,
@@ -1193,6 +1197,10 @@
     "items/AreaDepositTriggerSystem": "0x279070",
     "items/AreaDepositTriggerSystem.DepositEventsCall": "0x279188",
     "items/AreaDepositTriggerSystem.StationPropCall": "0x2791f2",
+    "items/AreaLootBoxSite": "0x2f4be7",
+    "items/AreaLootKnowledge": "0x2f55a2",
+    "items/AreaLootPullSite": "0x2f5506",
+    "items/AreaLootRadiusSite": "0x2f4ef1",
     "items/AreaLootSystem": "0x2f4b80",
     "items/AreaLootSystem.LootSearchCall": "0x2f4e53",
     "items/ArmorSlot": "0x387cf0",
@@ -3604,6 +3612,7 @@
     "items/item.gem_override": "0x798",
     "items/item.max_stack": "0x14",
     "items/item.pid_entity": "0x550",
+    "items/loot.ctx_knowledge": "0x4b0",
     "items/op.amount": "0x24",
     "items/op.emptied": "0x30",
     "items/op.item": "0x8",
@@ -9526,6 +9535,26 @@
         "items.transfer": "static",
         "items.transfer.sort": "static",
         "items.volume": "static"
+      }
+    },
+    "items-loot": {
+      "level": "static",
+      "date": "2026-12-25",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "items/AreaLootBoxSite": "static",
+        "items/AreaLootKnowledge": "static",
+        "items/AreaLootPullSite": "static",
+        "items/AreaLootRadiusSite": "static"
+      },
+      "constants": {
+        "items/loot.ctx_knowledge": "static"
+      },
+      "features": {
+        "items.loot.filter": "static",
+        "items.loot.instant": "static",
+        "items.loot.knowledge": "static",
+        "items.loot.reach": "static"
       }
     },
     "items-toolwear": {
