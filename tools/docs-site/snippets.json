@@ -213,10 +213,10 @@
       "2": { "wrap": "method", "stubs": ["Villager miller", "WorldPosition market", "WorldPosition millstone", "EntityId chest", "EntityId shelf", "ItemId grain", "Task<RoutineJobOutcome> Grind(RoutineJob job) => Task.FromResult(RoutineJobOutcome.Done)"] }
     } },
     "docs/kiln/services/queries.md": { "cover": "listed", "fences": {
+      "9": { "wrap": "method", "stubs": ["WorldPosition center"] },
       "3": { "wrap": "method" },
       "5": { "wrap": "method", "stubs": ["System.Collections.Generic.List<WorldPosition> hooves", "void Plant(WorldPosition hoof, double height) { }", "double heading", "WorldPosition chest", "WorldPosition ahead", "void FoldWings(double free) { }"] },
-      "6": { "wrap": "method", "stubs": ["WorldPosition place", "void SpawnHerd(WorldPosition at) { }"] },
-      "9": { "wrap": "method", "stubs": ["WorldPosition center"] }
+      "6": { "wrap": "method", "stubs": ["WorldPosition place", "void SpawnHerd(WorldPosition at) { }"] }
     } },
     "docs/kiln/services/gate.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "stubs": ["EntityId wolf"] }
