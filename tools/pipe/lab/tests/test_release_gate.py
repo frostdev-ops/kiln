@@ -294,6 +294,62 @@ print("installed")
         self.assertEqual("INFRA", self.update()[0])
 
 
+class SetupUpdate(Folder):
+    """The Windows setup's half, with a Wine that is a script: a setup is a file whose text is the version that it installs."""
+
+    WINE = """#!/usr/bin/env python3
+import glob, json, os, shutil, sys
+prefix, args, fault = os.environ["WINEPREFIX"], sys.argv[1:], os.environ.get("FAULT", "")
+home = prefix + "/drive_c/users/player/AppData/Local"
+if args[0] == "wineboot":
+    os.makedirs(home), os.makedirs(prefix + "/drive_c/users/Public/AppData/Local")
+elif args[0].endswith("-setup.exe"):
+    new = args[1:] == ["/P", "/UPDATE"]
+    if fault == ("refuses" if new else "last refuses"):
+        sys.exit(2)
+    if not (new and fault == "leaves the old one"):
+        to = home + ("/Elsewhere" if new and fault == "goes elsewhere" else "/Kiln Launcher")
+        os.makedirs(to, exist_ok=True)
+        shutil.copy(args[0], to + "/kiln-launcher.exe")
+    if new and fault == "eats the settings":
+        os.remove(home + "/Kiln/settings.json")
+        open(home + "/Kiln/settings.json", "w").write("{}")
+elif "--selftest" in args:
+    says = open(args[0]).read()
+    red = fault == "a red check"
+    json.dump(dict(ok=not red, distribution="direct", releaseBuild=True, kiln=says, checks=[dict(name="data_dirs", ok=not red, detail="x")]),
+              open(args[-1].removeprefix("Z:").replace(chr(92), "/"), "w"))
+"""
+
+    def update(self, fault=""):
+        self.put("bin/wine", self.WINE).chmod(0o755)
+        self.put("bin/wineserver", "#!/bin/sh\n").chmod(0o755)
+        self.put("dep/fetch-last-setup/kiln-launcher_1.0_x64-setup.exe", "1.0")
+        self.put("in/release/windows/kiln-launcher_1.1_x64-setup.exe", "1.1")
+        r = self.step(RUN / "gate-self-update.py", "setup", PATH=f"{self.home}/bin:{os.environ['PATH']}", FAULT=fault)   # without a word about how the release was built
+        said = json.loads((self.home / "report.json").read_text()) if (self.home / "report.json").exists() else self.fail(r.stderr)
+        self.assertEqual({"PASS": 0, "FAIL": 1, "INFRA": 3}[said["verdict"]], r.returncode)
+        return said["verdict"], said["message"]
+
+    def test_a_good_one(self):
+        self.assertEqual(("PASS", "the setup of 1.1 over the last release's: 5 facts hold"), self.update())
+
+    def test_a_program_that_does_not_end_is_no_word_about_the_release(self):
+        it, said = module("gate-self-update"), []
+        it.report = lambda verdict, message, facts=(): said.append((verdict, message)) or 3
+        it.setup = lambda: (_ for _ in ()).throw(subprocess.TimeoutExpired(["wine", "/x/y-setup.exe", "/S"], 180))
+        self.assertEqual((3, [("INFRA", "wine y-setup.exe S did not end in 180 s")]), (it.main(("setup",)), said))
+
+    def test_each_fault_is_named(self):
+        for fault, want, words in (("refuses", "FAIL", "the setup ends well"), ("leaves the old one", "FAIL", "it is another one"), ("goes elsewhere", "FAIL", "where the last one was"),
+                                   ("eats the settings", "FAIL", "the player's settings are kept"), ("a red check", "FAIL", "passes its --selftest"),
+                                   ("last refuses", "INFRA", "left 0 launchers")):
+            with self.subTest(fault):
+                self.setUp()
+                verdict, message = self.update(fault)
+                self.assertEqual((want, True), (verdict, words in message), message)
+
+
 class LastRelease(unittest.TestCase):
     LAST = module("last-release")
 

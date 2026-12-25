@@ -223,6 +223,19 @@ def server(where):
 
 # ---------------------------------------------------------------- the Windows setup
 
+def installed(file, version):
+    """(ok, what it says) of the --selftest report of the launcher that the setup left. Which Nexus registration it was built with is
+    check-nsis's question: that one runs in the release and knows its settings, this one runs on any folder."""
+    try:
+        with open(file, encoding="utf-8") as f:
+            r = json.load(f)
+        bad = [f"{c['name']}: {c['detail']}" for c in r["checks"] if c["ok"] is not True]
+        good = r["ok"] is True and bool(r["checks"]) and not bad and (r["distribution"], r["releaseBuild"], r["kiln"]) == ("direct", True, version)
+        return good, "; ".join([f"Kiln {r['kiln']}, {r['distribution']}, {len(r['checks'])} checks", *bad])
+    except (OSError, ValueError, KeyError) as e:
+        return False, f"no report: {e!r}"
+
+
 def setup():
     release, tmp = f"{os.environ['PIPE_IN']}/release", os.environ["TMPDIR"]
     prefix = f"{tmp}/pfx"
@@ -259,21 +272,23 @@ def setup():
         facts.append(fact("it is another one", hashlib.sha256(open(after[0], "rb").read()).hexdigest() != was, "changed or not"))
         answer = f"{tmp}/selftest.json"
         code = wine(after[0], "--selftest", "--out", "Z:" + answer.replace("/", "\\"))
-        r = subprocess.run([sys.executable, "-I", f"{HERE}/selftest-report.py", answer, "direct", version], capture_output=True, text=True) if os.path.exists(answer) else None
-        facts.append(fact("the installed launcher passes its --selftest and says this version", code == 0 and r is not None and r.returncode == 0,
-                          (r.stdout + r.stderr).strip().splitlines()[-3:] if r else f"exit {code}, no report"))
+        good, says = installed(answer, version)
+        facts.append(fact("the installed launcher passes its --selftest and says this version", code == 0 and good, f"exit {code}, {says}"))
     with open(data, encoding="utf-8") as f:
         kept = f.read()
     facts.append(fact("the player's settings are kept", kept == text, kept.strip()))
     return report(*of_facts(facts, f"the setup of {version} over the last release's"), facts)
 
 
+def main(what):
+    ways = {("launcher", "frostdev"): launcher, ("launcher", "github"): launcher, ("server", "linux"): server, ("server", "wine"): server, ("setup",): setup}
+    if what not in ways:
+        sys.exit(__doc__)
+    try:
+        return ways[what](*what[1:])
+    except subprocess.TimeoutExpired as e:   # it stops the release as a red does, and says that the machine may have been slow
+        return report("INFRA", f"{' '.join(os.path.basename(str(x)) for x in e.cmd[:3])} did not end in {e.timeout:.0f} s")
+
+
 if __name__ == "__main__":
-    what = sys.argv[1:]
-    if what in (["launcher", "frostdev"], ["launcher", "github"]):
-        sys.exit(launcher(what[1]))
-    if what in (["server", "linux"], ["server", "wine"]):
-        sys.exit(server(what[1]))
-    if what == ["setup"]:
-        sys.exit(setup())
-    sys.exit(__doc__)
+    sys.exit(main(tuple(sys.argv[1:])))

@@ -234,10 +234,9 @@ why      = "kilnctl.exe does the same under Wine"
 
 [check.gate-self-update-setup]
 run      = "pipeline/run/gate-self-update-wine.sh setup"
-src      = ["pipeline/run/gate-self-update.py", "pipeline/run/private-display.sh", "pipeline/run/selftest-report.py", "release:windows/*-setup.exe"]
+src      = ["pipeline/run/gate-self-update.py", "pipeline/run/private-display.sh", "release:windows/*-setup.exe"]
 deps     = ["fetch-last-setup", "stage:launcher-windows"]
 needs    = ["wine", "wineserver", "Xvfb"]
-env      = ["KILN_NEXUS_ENABLED", "KILN_NEXUS_OAUTH_CLIENT_ID", "KILN_NEXUS_OAUTH_REDIRECT_URI"]
 cores    = 2
 ram_gb   = 3
 limit_s  = 600
