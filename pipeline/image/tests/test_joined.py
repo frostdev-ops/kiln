@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 """The engine itself, as a person starts it, with build steps in the build image. Skipped, and says so, on a machine without the image."""
 import os
+import shutil
 import subprocess
 import sys
 import unittest
@@ -23,6 +24,8 @@ class Joined(seal_tests.Sealed):
         self.m = made_up.MadeUp()
         self.m.setUp()
         self.addCleanup(self.m.doCleanups)
+        os.makedirs(f"{self.m.store}/image")  # the image was read whole once already, for SEAL: 10 s that a new store would take again
+        shutil.copy(seal.images().STORE / f"{seal_tests.SEAL.image.removeprefix('sha256:')}.json", f"{self.m.store}/image")
         self.m.steps("""
             [step.lib]
             run = "make.sh"
