@@ -49,6 +49,10 @@ done
 [[ -n $version && -n $commit && -n $out && -n $work && -s $notes ]] || die "VERSION, --commit, --out, --work and --notes are needed"
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-dev\.[0-9.]+)?$ ]] || die "a release version, not '$version' (a test build for the beta channel: release.sh here)"
 for v in KILN_GLIBC_DIR KILN_API_BASELINE KILN_SITE_DIR KILN_NEXUS_ENABLED; do [[ -n ${!v:-} ]] || die "$v is not set"; done
+for w in ${KILN_PIPE_STAGES:-}; do   # (as release.sh asks there, before the machine is made ready for it)
+  [[ $w == files || ($w == checks && -x $repo/tools/pipe/pipe) ]] \
+    || die "KILN_PIPE_STAGES: '$w' is not understood here (the words: files; checks, when the checkout has tools/pipe)"
+done
 runner=${KILN_REMOTE:-hz2} tools=${KILN_REMOTE_TOOLS:-/mnt/Dongus/kiln-wave/tools} test=${KILN_REMOTE_TEST:-}
 [[ $runner =~ ^hz[1-5]$ && -x $tools/$runner ]] || die "no runner $runner"
 for d in "$out" "$work" "$KILN_GLIBC_DIR"; do [[ $d == /mnt/?*/?* ]] || die "$d: --out, --work and KILN_GLIBC_DIR have to be under /mnt/"; done
