@@ -7,12 +7,12 @@ usage: pipe_checks.py TOOLS_PIPE TARGET EXIT_CODE SINCE CHECKS_DIR LOG [FOLDER L
 Prints what every step printed, for release.log: indented, so that no line of a step looks like a check's result. Writes
 CHECKS_DIR/TARGET.results: one PASS or FAIL line per check, in the target's order; an answer that is neither (INFRA, UNSURE, BROKEN,
 NOT RUN) is a FAIL that names it. Puts the logs and pictures of the start tests into CHECKS_DIR/start-ubuntu22[-nexus], and what a lab of the
-gate that is not green left into CHECKS_DIR/gate/.
+gate that is not green left into CHECKS_DIR/gate/ (a red try before or after the one that counts: red-1/ in there).
 It ends well only if that file is there, whole, and from a run that was at work after SINCE (seconds since 1970): the last run in
 PIPE_RUNS may be the one of an earlier try, when tools/pipe could not start this time. LOG is only named in the lines.
 FOLDER LIST: the run was one beside the build (KILN_PIPE_STAGES, word files). It counts only if it is an answer about the files of the finished
 FOLDER: every check green, or one red for good, and the files are those of LIST, the last list. Else the last line on stderr says why not,
-and the checks run once more on that folder."""
+and the checks run once more on that folder; what the labs left until then is in CHECKS_DIR/gate/early/."""
 import datetime
 import os
 import sys
@@ -28,6 +28,17 @@ def kept_in(step, verdict):
     if step["step"].startswith("gate-") and step["kind"] in ("check", "lab") and verdict != "PASS":
         return "gate/" + (step["step"].split("/")[-2] if step["step"].endswith("/scenario.toml") else step["step"])
     return START.get(step["step"])
+
+
+def keep(step, r, store, checks, early=False):
+    """What a step left, for people, into its folder. Of a lab that was red and then green the red try is what they want to see."""
+    to = kept_in(step, r["verdict"])
+    if not to or early and not to.startswith("gate/"):
+        return
+    to = os.path.join(checks, to.replace("gate/", "gate/early/", 1) if early else to)
+    reds = [t for t in r["tries"] if t["verdict"] == "FAIL" and t.get("outputs")] if step["step"].startswith("gate-") else []
+    if not all([store.lay_out(r, to), *(store.lay_out(t, os.path.join(to, f"red-{i}")) for i, t in enumerate(reds, 1))]):
+        print(f"  | (its pictures and logs are no longer in {os.environ['PIPE_STORE']})")
 
 
 def results(lines, code, log="release.log"):
@@ -75,6 +86,9 @@ def main(tools, target, code, since, checks, log, folder=None, listed=None):
     if folder:
         why = no_answer(run, lines, int(code))
         if why:
+            for s in plan["steps"]:   # the next run may be green, and this is all that is left of a fault that comes and goes
+                if r := run.result(s["step"]):
+                    keep(s, r, store, checks, early=True)
             raise SystemExit(f"pipe_checks.py: {why}")
         try:
             early_files.same(listed, folder)
@@ -87,8 +101,7 @@ def main(tools, target, code, since, checks, log, folder=None, listed=None):
         print(f"-- {s['step']}: {r['verdict']}, {r['wall_s']:.1f} s")
         for line in report.log(run, s["step"], store).splitlines():
             print("  | " + line)
-        if (to := kept_in(s, r["verdict"])) and not store.lay_out(r, os.path.join(checks, to)):
-            print(f"  | (its pictures and logs are no longer in {os.environ['PIPE_STORE']})")
+        keep(s, r, store, checks)
     sys.stdout.flush()
     write_atomic(os.path.join(checks, target + ".results"), "".join(x + "\n" for x in results(lines, int(code), log)).encode())
 

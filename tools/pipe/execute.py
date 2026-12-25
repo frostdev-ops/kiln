@@ -1072,7 +1072,7 @@ class Engine:
             seal="none" if image.startswith("unsealed") else "docker", began=tried["began"], wall_s=tried["wall_s"],
             cpu_s=tried["cpu_s"], peak_mb=tried["peak_mb"], outputs=tried["outputs"], tests=report.get("tests"),
             findings=findings, log=tried["log"], again=self.run.again(s.name),
-            tries=[{k: x[k] for k in ("verdict", "exit", "began", "wall_s", "peak_mb", "ram_gb", "view", "message", "log")}
+            tries=[{k: x[k] for k in ("verdict", "exit", "began", "wall_s", "peak_mb", "ram_gb", "view", "message", "log", "outputs")}
                    for x in t.tries if x is not tried],
             **{"class": tried.get("class", self.machine.cls)}, **fields)
         if verdict != "STOPPED" and t.key:

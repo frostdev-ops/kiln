@@ -259,7 +259,7 @@ class TheSwitch(MadeUp):
 
     AROUND = """checks=1 cur_stage=checks
                 stage_run() { true; }; step() { :; }; stage_done() { echo "stamped $*"; }; resume_py() { echo "not stamped"; }
-                note() { echo "$*" >>"$log"; }
+                note() { echo "$*" >>"$log"; }; end_tree() { [[ $# == 0 ]]; }
                 """
 
     def stage(self, want=0, **env):
@@ -601,7 +601,7 @@ class TheSwitch(MadeUp):
         lines, _ = self.go(self.gate(), 'mkdir -p $out/samples; echo "a sample" >$out/samples/a.zip', "checks gate")
         self.assertEqual(self.BOTH + self.LABS, lines)
         self.afresh()
-        self.assertEqual(self.BOTH, self.go_on('mkdir -p $out/samples; echo "a sample" >$out/samples/a.zip', "checks")[0])
+        self.assertEqual(self.BOTH, self.go_on('mkdir -p $out/samples; echo a >$out/a.txt; echo "a sample" >$out/samples/a.zip', "checks")[0])
 
     def test_a_red_lab_stops_the_release_and_the_others_are_played_all_the_same(self):
         lines, _ = self.go(self.gate("echo the dog did not come; exit 1"), self.early(self.ENDED + "\n" + self.LABS_ENDED), "checks files gate")
@@ -624,6 +624,20 @@ class TheSwitch(MadeUp):
         lines, log = self.go(self.gate(slow), self.early(self.ENDED + "\n" + self.LABS_ENDED), "checks files gate")
         self.assertEqual((self.BOTH + ["PASS  lab a (red before: UNSURE)", "PASS  lab b"], ["early"], ["early", "late"]),
                          (self.short(lines), self.count(), self.gate_count()), log)
+        with open(f"{self.home}/work/checks/gate/early/gate-lab-a/lab/kiln.log", encoding="ascii") as f:
+            self.assertEqual("a server\n", f.read())
+        self.assertEqual(["early"], os.listdir(f"{self.home}/work/checks/gate"), "the green ones leave nothing")
+
+    def test_a_lab_that_is_red_once_leaves_what_it_was_red_with(self):
+        """Red and then green beside the build, green on the finished folder: the fault that comes and goes can still be looked at."""
+        once = f"""[[ -e {self.home}/was-red ]] || {{ touch {self.home}/was-red; echo the dog did not come >$PIPE_OUT/lab/kiln.log; exit 1; }}"""
+        lines, log = self.go(self.gate(once), self.early(self.ENDED + "\n" + self.LABS_ENDED), "checks files gate")
+        self.assertEqual((self.BOTH + ["PASS  lab a (red before: UNSURE)", "PASS  lab b"], "early"), (self.short(lines), self.gate_count()[0]), log)
+        said = {}
+        for f in ("lab", "red-1/lab"):
+            with open(f"{self.home}/work/checks/gate/early/gate-lab-a/{f}/kiln.log", encoding="ascii") as text:
+                said[f] = text.read()
+        self.assertEqual({"lab": "a server\n", "red-1/lab": "the dog did not come\n"}, said)
 
     def test_a_build_that_is_no_release_does_not_pass_for_one_with_labs(self):
         os.makedirs(f"{self.home}/here")

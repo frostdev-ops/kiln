@@ -458,7 +458,8 @@ itself, up to its Kiln in the game; once more with frostdev.io away; `kilnctl` p
 installs over the last one under Wine. The launcher's window on Windows is not looked at: Wine has no WebView2. These begin when the files they read are finished, the launcher's when the whole
 folder is. The container is a third kept image (`linux-build/start-image.sh --update`).
 
-What a lab that was not green left behind is in `<work>/checks/gate/` (after a build on a rented machine in `<work>/remote/gate/`). The machine gets the game's
+What a lab that was not green left behind is in `<work>/checks/gate/` (after a build on a rented machine in `<work>/remote/gate/`): `gate-start/`, a red try of
+it that was followed by a green one in `gate-start/red-1/`, and in `early/` what the run beside the build left when the labs were played again on the finished folder. The machine gets the game's
 server by itself, from Steam or from the folder that `KILN_LAB_GAME` names there. **After a release** `pipeline/run/last-release.py --set <release folder>` makes it the one that the
 next is held against; until that is committed, the line "the last release that a new one is held against is the newest one" is red.
 

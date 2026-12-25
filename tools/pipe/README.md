@@ -209,7 +209,7 @@ only steps see, with the commit and a line end; for it the submodule need not be
  "log":"sha256:…","again":"pipe run …","reused_from":null,"tries":[]}
 ```
 `exit` is null when the step never started or did not end by itself. `seal` is `docker` or `none`. `tests` may be null. A finding always has `message`.
-`tries` holds the earlier tries of the same run: `{verdict, exit, began, wall_s, peak_mb, ram_gb, view, message, log}`.
+`tries` holds the earlier tries of the same run: `{verdict, exit, began, wall_s, peak_mb, ram_gb, view, message, log, outputs}`.
 `digest` is the SHA-256 of the outputs' `[path, mode, sha256]` lines as canonical JSON. Labs add `facts controls parts health evidence`.
 A lab step talks to its server over 127.0.0.1 and needs no network: a container without one (`--network none`) has a loopback of its own.
 
