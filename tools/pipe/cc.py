@@ -20,8 +20,8 @@ with their SHA-256. A result counts only while
     checksums of the sources are in the debug information;
   - no file has appeared that the compiler would have found first: for every #include, the places where it looks before the one where
     it found the file; and what __has_include asked for is there, or not there, as it was.
-Not kept, but compiled each time: what asks for the time of day (__DATE__), calls with options that read or write more files
-than these lists say (PASS_GNU, PASS_CL), and a file that changed while it was compiled. A result is an object with the
+Not kept, but compiled each time: what asks for the time of day (__DATE__), what includes a file by the value of a macro, calls with
+options that read or write more files than these lists say (PASS_GNU, PASS_CL), and a file that changed while it was compiled. A result is an object with the
 messages that belonged to it; its bytes are checked before they are used."""
 import fcntl
 import hashlib
@@ -45,11 +45,12 @@ MORE = (r"save-temps|gsplit-dwarf|ftime-trace|ftest-coverage|-coverage|fprofile|
 PASS_GNU = re.compile(rf"@|--config|-(?:E$|S$|M|{MORE})")
 PASS_CL = re.compile(rf"@|--config|[-/](?:Y[cu]|F[pAaRrx]|P$|EP?$|ifc|sourceDependencies|analyze|exportHeader|headerUnit|reference|scanDependencies|"
                      rf"showIncludes)|(?:[-/]clang:)?-(?:{MORE})|[-/]clang:-(?:E$|S$|M)")
+BY_ITSELF = ("stdc-predef.h",)  # what gcc includes without being told
 SOURCES = (".cpp", ".cc", ".cxx", ".c")
 # the folders that are searched, in this order: iquote (only for "x"), I, then the systems' own
 SEARCH = re.compile(r"(?:[-/]clang:-|[-/])(I|imsvc|external:I|isystem|iquote|idirafter)(.*)", re.S)
 ORDER = {"iquote": 0, "I": 1, "external:I": 2, "isystem": 2, "imsvc": 3, "idirafter": 4}
-INCLUDE = re.compile(rb"(?m)^[ \t]*#[ \t]*(?:include|include_next|import)\b[ \t]*(?:(\"[^\"\n]+)\"|(<[^>\n]+)>|\S)")
+INCLUDE = re.compile(rb"(?m)^[ \t]*#[ \t]*(?:include|include_next|import)\b[ \t]*(?:(\"[^\"\n]+)\"|(<[^>\n]+)>|([A-Za-z_]\w*)|([/\\$\x80-\xff?]))")
 HAS_INCLUDE = re.compile(rb"__has_include(?:_next)?\b(?:\s*\(\s*(\"[^\"\n]+|<[^>\n]+)[>\"]\s*\))?")
 ASKS_IF_KNOWN = re.compile(rb"(?:defined\s*\(?|#\s*ifn?def)\s*__has_include(?:_next)?\b")
 CLOCK = re.compile(rb"\b(?:__DATE__|__TIME__|__TIMESTAMP__)\b")
@@ -146,8 +147,8 @@ class Files:
         return bool(self.fixed) and path.startswith(self.fixed) and "/../" not in path
 
     def look(self, path):
-        """{"sha", "names": what it includes, "asks": what it asks for with __has_include (each with its " or < in front), "odd": why its units
-        cannot be kept} or None if it is not there."""
+        """{"sha", "names": what it includes, "asks": what it asks for with __has_include (each with its " or < in front), "macros": what stands
+        in place of a name in an #include, "odd": why its units cannot be kept} or None if it is not there."""
         try:
             s = os.stat(path)
         except OSError:
@@ -166,14 +167,15 @@ class Files:
                 data = f.read()
         except OSError:
             return None
-        info = {"sha": hashlib.sha256(data).hexdigest(), "names": [], "asks": [], "odd": ""}
+        info = {"sha": hashlib.sha256(data).hexdigest(), "names": [], "asks": [], "macros": [], "odd": ""}
         if len(data) < 32 << 20 and b"\0" not in data[:4096]:
             known = len(ASKS_IF_KNOWN.findall(data))
-            named, asked = [a or b for a, b in INCLUDE.findall(data)], HAS_INCLUDE.findall(data)
-            info["names"], info["asks"] = (sorted({x.decode("utf-8", "surrogateescape") for x in xs if x}) for xs in (named, asked))
+            found, asked = INCLUDE.findall(data), HAS_INCLUDE.findall(data)
+            info["names"], info["asks"], info["macros"] = (sorted({x.decode("utf-8", "surrogateescape") for x in xs if x})
+                                                           for xs in ([a or b for a, b, _, _ in found], asked, [m for _, _, m, _ in found]))
             if sum(1 for x in asked if not x) > known:
                 info["odd"] = "__has_include with a name that is not written out"
-            elif not all(named):
+            elif any(other for _, _, _, other in found):
                 info["odd"] = "#include with a name that is not written out"
             elif CLOCK.search(data):
                 info["odd"] = "it asks for the time"
@@ -217,8 +219,26 @@ def join(folder, name):
     return f"{folder}/{name}" if folder and not name.startswith("/") else name
 
 
+def valued(macros, call, listed):
+    """The first of these macros that something gives a value: a file that was read, an option, the environment. Without a value an
+    `#include NAME` cannot have been reached: it would be an error. And that stays so while files, options and environment are the same."""
+    for m in macros:
+        if m.startswith("__") or any(m in a for a in (*call.cmd, *(os.environ.get(n, "") for n in ENV))):
+            return m
+    define = re.compile(rb"(?m)^\s*(?:#|%:|\?\?=)[^\S\n]*define\s+(" + b"|".join(re.escape(m.encode()) for m in macros) + rb")\b") if macros else None
+    for p in listed if macros else ():
+        with open(p, "rb") as f:
+            data = re.sub(rb"(?:\\|\?\?/)\r?\n", b"", f.read())
+        if any(m.encode() in data for m in macros):
+            m = define.search(data) or define.search(re.sub(rb"(?s)/\*.*?\*/", b" ", data))
+            if m:
+                return m[1].decode()
+    return ""
+
+
 def guards(call, listed, files):
-    """What must stay as it is for the compiler to find the same files again: ({folder: names that are not there}, [files that are])."""
+    """What must stay as it is for the compiler to find the same files again: ({folder: names that are not there}, [files that are], [files of
+    the list that none of the #includes explains])."""
     chosen = {os.path.normpath(p): p for p in listed}
     absent, present = {}, set()
     above = {}  # file -> the files that include it
@@ -243,6 +263,9 @@ def guards(call, listed, files):
                 absent.setdefault(d, set()).add(name)
 
     quoted, angled = [d for d, _ in call.search], [d for d, only in call.search if not only]
+    for n in BY_ITSELF:
+        if any(os.path.basename(p) == n for p in listed):
+            walk(os.path.normpath(call.source), n, False, angled)
     for at, p in chosen.items():
         if files.is_fixed(p):
             # not read: its name is what is left of its path below the folder where it was found
@@ -271,7 +294,17 @@ def guards(call, listed, files):
                 todo += [x for x in above.get(f, ()) if x not in seen]
                 seen.update(todo)
             walk(at, name, ask, dict.fromkeys([*(os.path.dirname(chosen[f]) for f in todo), *quoted]))
-    return {d: sorted(names) for d, names in absent.items()}, sorted(present)
+    # Every file of the list has an #include that leads to it. In the compiler's own folders, which no option names, one with that name will do
+    ends = {re.sub(r"^(?:\.\.?/)+", "", os.path.normpath(n[1:])) for p in chosen.values() if not files.is_fixed(p) for n in files.look(p)["names"]} | set(BY_ITSELF)
+    here, lost = [f"{os.path.abspath(d)}/" for d in (os.path.dirname(call.source), *quoted)], []
+    for at, p in chosen.items():
+        full = os.path.abspath(p)
+        if at in above or files.is_fixed(p) or full == os.path.abspath(call.source) or any(a.endswith(p) for a in call.cmd):
+            continue
+        parts = full.split("/")
+        if full.startswith(tuple(here)) or not any("/".join(parts[n:]) in ends for n in range(1, len(parts))):
+            lost.append(p)
+    return {d: sorted(names) for d, names in absent.items()}, sorted(present), lost
 
 
 # ---------------------------------------------------------------- the cache
@@ -363,7 +396,12 @@ class Cache:
             for x in (a, a.rpartition("=")[2], a.rpartition(":")[2]):
                 if x and os.path.isfile(x) and os.path.abspath(x) not in known | {os.path.abspath(call.obj), os.path.abspath(call.dep)}:
                     return f"{x}, named by an option, is not on the compiler's own list"
-        absent, present = guards(call, listed, self.files)
+        name = valued(sorted({m for p in ours for m in self.files.look(p)["macros"]}), call, listed)
+        if name:
+            return f"#include with a name that is not written out: {name}"
+        absent, present, lost = guards(call, listed, self.files)
+        if lost:
+            return f"{lost[0]} was read, and no #include of it was found"
         with open(call.obj, "rb") as f:
             obj = f.read()
         with open(call.dep, encoding="utf-8", errors="surrogateescape") as f:
@@ -528,7 +566,7 @@ def total(path):
     made = [r for r in rows if r["did"] != "taken" and r["did"] != "linked"]
     print(json.dumps({"taken": sum(r["did"] == "taken" for r in rows), "compiled": len(made),
                       "compiler_cpu_s": round(sum(r["cpu"] for r in rows), 1), "launcher_cpu_s": round(sum(r["own"] for r in rows), 1),
-                      "not_kept": sorted({f"{r['source']}: {r['unkept']}" for r in made if r.get("unkept")})[:20],
+                      "not_kept": sum(bool(r.get("unkept")) for r in made), "not_kept_why": sorted({f"{r['source']}: {r['unkept']}" for r in made if r.get("unkept")})[:20],
                       "which": sorted({r["source"] for r in made})[:80], "why": sorted({r.get("why", "") for r in made})[:20]}))
     return 0
 

@@ -175,6 +175,32 @@ class WhatIsTaken(Folder):
         self.expect("compiled", *self.cl("a.cpp", "-DLIST=name.txt"))
         self.assertIn("name.txt, named by an option", self.did()["unkept"])
 
+    def test_a_macro_for_a_name(self):
+        self.write("inc/a.h", "#define A 1\n/* like this:\n   #include ...\n*/\n#if defined(USER_H)\n#include USER_H\n#endif\n")
+        self.write("inc/u.h", "#undef A\n#define A 2\n")
+        self.expect("compiled", *self.a)
+        self.expect("taken", *self.a)  # nothing gives it a value, so it is off
+        for n, line in enumerate(('#define USER_H "u.h"', '#define \\\n  USER_H "u.h"', '/* x */ # /* y */ define /* z */ USER_H "u.h"', '%:define USER_H <u.h>')):
+            with self.subTest(line):
+                self.write("a.cpp", f'{line}\n#include "a.h"\nint f() {{ return A; }}\n// {n}\n')
+                self.expect("compiled", *self.a)
+                self.assertIn("not written out: USER_H", self.did()["unkept"])
+        self.write("a.cpp", '#include "a.h"\nint f() { return A; }\n')
+        self.expect("taken", *self.a)
+        self.expect("compiled", *self.cl("a.cpp", '-DUSER_H="u.h"', search=["first", "inc"]))
+        self.assertIn("not written out: USER_H", self.did()["unkept"])
+        self.write("first/u.h", "#undef A\n#define A 3\n")
+        self.expect("compiled", *self.cl("a.cpp", '-DUSER_H="u.h"', search=["first", "inc"]))
+
+    def test_an_include_that_is_not_seen(self):
+        self.write("a.cpp", '/* */ #include "a.h"\nint f() { return A; }\n')
+        self.expect("compiled", *self.a)
+        self.assertIn("inc/a.h was read, and no #include of it was found", self.did()["unkept"])
+        self.write("a.cpp", "int f() { return A; }\n")
+        forced = self.cl("a.cpp", "-include", "inc/a.h")
+        self.expect("compiled", *forced)
+        self.expect("taken", *forced)
+
     def test_options_with_more_files(self):
         for more in ("/Ycx.h", "/clang:-save-temps", "-fprofile-use=x", "/FAx", "@x", "-gsplit-dwarf", "/clang:-MMD", "/showIncludes"):
             self.assertTrue(cc.cl_call("clang-cl", self.cl("a.cpp", more)[1:]).why, more)
@@ -252,7 +278,7 @@ class WhatIsTaken(Folder):
         self.expect("compiled", *self.a)
         self.expect("taken", *self.a)
         s = json.loads(self.call("--sum", self.log).stdout)
-        self.assertEqual((1, 1, ["a.cpp"], []), (s["compiled"], s["taken"], s["which"], s["not_kept"]))
+        self.assertEqual((1, 1, ["a.cpp"], 0), (s["compiled"], s["taken"], s["which"], s["not_kept"]))
 
 
 class Gnu(Folder):
