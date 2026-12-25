@@ -8,6 +8,7 @@ unnamed_paths = "off"
 stamped = ["native", "managed-runtime", "sfi", "runtime-stage", "rust-stamped-*"]
 # what one machine compiled saves the next one the work: tools/pipe/cc.py names each object by everything it was made from
 shared_caches = ["cc-native"]
+unsealed_caches = ["cc-tests"]   # the native tests, which run outside the image
 
 [input.release]
 why = "the finished release folder: linux/, runtime/, sdk/, …, SHA256SUMS"

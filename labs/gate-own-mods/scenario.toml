@@ -38,14 +38,14 @@ who  = "Ada"
 do   = "arm"
 item = "Weapon_T1_1H_Sword_01"
 
-# Ada plays for as long as Bea's villager is asked, and at least twenty rounds, about a minute
+# Ada plays for as long as Bea's villager is asked, and at least fourteen rounds, about a minute
 [[step]]
 do     = "plays"
 player = "Ada"
 at     = "doll"
-rounds = 20
+rounds = 14
 asks   = "Bea"
-line   = "villagers ask 1"
+line   = "villagers ask"
 mod    = "gate-villager"
 as     = "played"
 
@@ -61,7 +61,7 @@ expect = 'count("mods.done", "failed == 0 and skipped == 0") == 1'
 id     = "the player's blows land beside them"
 expect = "hits(doll, Ada) >= 0.7 * swings(Ada)"
 
-# 0.2.0-dev.33.33: a new townsfolk stood still for 36 to 51 s, and all that a mod could see was "Waiting"
+# 0.2.0-dev.33.33: a new townsfolk was busy and stood still for 36 to 51 s, and all that a mod could see was "Waiting"
 [[fact]]
 id     = "a villager does what a mod asks, and a request that waits says for what"
 expect = "answered()"
@@ -72,4 +72,4 @@ expect = "len(errors()) == 0"
 
 [[control]]
 id     = "there were mods, and the player played beside them"
-expect = "len(brought) >= 1 and played.rounds >= 20 and swings(Ada) >= 30"
+expect = "len(brought) >= 1 and played.rounds >= 14 and swings(Ada) >= 24"

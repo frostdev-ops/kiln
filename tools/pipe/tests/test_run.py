@@ -129,7 +129,7 @@ class ASmallBuild(SmallBuild):
         for o in self.result("x")["outputs"]:
             with open(f"{self.store}/blob/{o['sha256'][:2]}/{o['sha256']}", encoding="utf-8") as f:
                 got[o["path"]] = f.read().split()
-        self.assertEqual({"CARGO_BUILD_JOBS", "CMAKE_BUILD_PARALLEL_LEVEL", "HOME", "LANG", "PATH", "PIPE_CACHE", "PIPE_CORES", "PIPE_DEP", "PIPE_IN",
+        self.assertEqual({"CARGO_BUILD_JOBS", "CMAKE_BUILD_PARALLEL_LEVEL", "HOME", "LANG", "PATH", "PIPE_ALL_CORES", "PIPE_CACHE", "PIPE_CORES", "PIPE_DEP", "PIPE_IN",
                           "PIPE_MARK", "PIPE_OUT", "PIPE_OUT_PATTERNS", "PIPE_RAM_GB", "PIPE_REPORT", "PIPE_SRC", "PIPE_STEP", "SOME", "TMPDIR", "TZ"},
                          set(got["env"]) - {"PWD", "SHLVL", "_", "OLDPWD"})
         self.assertEqual(["./run/x.sh", "./src/value.txt"], got["files"])
@@ -141,6 +141,63 @@ class ASmallBuild(SmallBuild):
         self.one('echo "$PIPE_STEP in $TMPDIR"; [ "$(printf %q "$TMPDIR")" = "$TMPDIR" ]', 'discover = ["tests/*.txt"]')
         self.pipe("run", "x", want=0)
         self.assertEqual({"x/a", "x/b"}, set(self.verdicts()))
+
+    def alike(self, *scripts, more=""):
+        """Checks a, b, … that see the same files, one after another."""
+        for name, script in zip("abcd", scripts):
+            self.write(f"run/{name}.sh", f"#!/bin/bash\n{script}\n")
+        self.steps(STEPS + "".join(f'\n[step.{n}]\nrun = "run/{n}.sh"\nwhy = "{n}"\nkind = "check"\nsrc = ["run/*", "src/**"]\n{more}' for n, _ in zip("abcd", scripts)) +
+                   f'\n[target.alike]\nwhy = "t"\nsteps = {json.dumps(list("abcd"[:len(scripts)]))}\n')
+
+    def test_checks_with_the_same_files_share_a_folder(self):
+        say = 'pwd; [ "$PWD" = "$PIPE_SRC" ] || exit; ! touch src/new 2>/dev/null || exit; stat -c %h src/value.txt; ls -d src/main.cpp'
+        self.alike(say, say, say)
+        self.pipe("run", "alike", "--cores", "1", want=0)
+        said = {self.pipe("log", n, want=0).stdout for n in "abc"}
+        self.assertEqual(1, len(said), said)
+        self.assertRegex(said.pop(), r"/views/1\n\d+\nsrc/main.cpp\n$")
+        self.assertFalse(os.path.exists(f"{self.runs}/{self.newest_run()}/views"), "it is gone with the run")
+        self.write("run/c.sh", "#!/bin/sh\npwd\n")
+        self.steps(STEPS + '\n[step.c]\nrun = "run/c.sh"\nwhy = "c"\nkind = "check"\nsrc = ["src/**"]\n')
+        self.pipe("run", "c", want=0)
+        self.assertRegex(self.pipe("log", "c", want=0).stdout, r"/work/c.1/view/src\n$", "alone it has its own")
+
+    def test_a_check_that_leaves_something_in_the_shared_folder(self):
+        for spoil, what in (("chmod u+w src; echo 1 >src/more.txt", "views/1/src"), ("chmod u+w src; rm src/word.h", "views/1/src"),
+                            ("chmod u+w . src src/value.txt; echo 43 >src/value.txt", "views/1/src/value.txt")):
+            with self.subTest(spoil):
+                self.alike(spoil, "sleep 0.1")
+                r = self.pipe("run", "alike", "--cores", "1", want=4)
+                self.assertRegex(r.stdout, rf"wrote into an input \({what}[/a-z.]*\)")
+
+    def test_one_that_writes_there_and_is_ended_by_its_limit(self):
+        self.alike("chmod u+w src src/value.txt; echo 43 >src/value.txt; touch written; sleep 30", 'until [ "$(cat src/value.txt)" = 43 ]; do sleep 0.05; done', "true",
+                   more="limit_s = 2\n")
+        r = self.pipe("run", "alike", "--cores", "2", "--keep-going", want=4)
+        self.assertRegex(r.stdout, r"BROKEN  a  .*wrote into an input \(views/1/src/value.txt\)")
+        self.assertNotIn("PASS", {self.verdicts().get(n) for n in "bc"}, "what ran beside it, and after it, proves nothing")
+        self.alike("true", "cat src/value.txt", "true")
+        self.pipe("run", "alike", want=0)
+        self.assertEqual("42\n", self.pipe("log", "b", want=0).stdout, "the next run has the files as they are")
+
+    def test_one_that_writes_beside_a_check_with_other_files(self):
+        self.write("run/c.sh", "#!/bin/bash\nsleep 0.6\ncat src/value.txt\n")
+        self.alike("sleep 0.2; chmod u+w src src/value.txt; echo 43 >src/value.txt", "true")
+        with open(f"{self.repo}/pipeline/steps.toml", encoding="utf-8") as f:
+            text = f.read()
+        self.write("pipeline/steps.toml", text.replace('steps = ["a", "b"]', 'steps = ["a", "b", "c"]') +
+                   '\n[step.c]\nrun = "run/c.sh"\nwhy = "c"\nkind = "check"\nsrc = ["run/c.sh", "src/value.txt"]\nram_gb = 0.25\nlimit_s = 50\n')
+        self.pipe("run", "alike", "--cores", "4", "--keep-going", want=4)
+        self.assertEqual("BROKEN", self.verdicts()["a"])
+        if self.verdicts()["c"] == "PASS":
+            self.assertEqual("42\n", self.pipe("log", "c", want=0).stdout)
+
+    def test_a_red_one_there_is_looked_at_again_in_a_folder_of_its_own(self):
+        self.write("other/file.txt", "x\n")
+        self.alike("cat other/file.txt", "sleep 0.2; ! test -e other", "true")
+        r = self.pipe("run", "alike", "--cores", "4", "--keep-going", want=4)
+        self.assertRegex(r.stdout, r"BROKEN  a  .*an input is missing in src: green with the whole repository in view")
+        self.assertEqual({"a": "BROKEN", "b": "PASS", "c": "PASS"}, {n: self.verdicts()[n] for n in "abc"})
 
     def test_only_a_lab_step_gets_the_parts(self):
         self.write("run/parts.sh", '#!/bin/sh\necho "${PIPE_PARTS-none}" >"$PIPE_OUT/said"\n')
@@ -194,6 +251,14 @@ class TimingSteps(SmallBuild):
         self.assertEqual(set(names), {s for ev, s in lines[:8]})
         self.assertEqual("start", lines[1][0], "the others run side by side")
         self.assertEqual([("start", "a1"), ("end", "a1"), ("start", "a2"), ("end", "a2")], lines[8:])
+
+    def test_one_that_has_no_room_here_does_not_end_the_run_before_the_others(self):
+        self.write("run/ok.sh", "#!/bin/sh\n")
+        self.steps("".join(f'[step.{n}]\nrun = "run/ok.sh"\nwhy = "{n}"\nkind = "check"\nclass = "timing"\nest_s = {est}\nram_gb = {ram}\n'
+                           for n, est, ram in (("a1", 300, 4000), ("a2", 200, 0.25), ("a3", 100, 0.25))) + '[target.t]\nwhy = "t"\nsteps = ["a1", "a2", "a3"]\n')
+        self.commit()
+        out = self.pipe("run", "t", "--keep-going", want=3).stdout
+        self.assertEqual(["INFRA", "PASS", "PASS"], [e["verdict"] for e in events(self) if e["ev"] == "end"], out)
 
 
 class APartOfADependency(SmallBuild):

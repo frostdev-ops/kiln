@@ -169,6 +169,7 @@ class Seal:
         env = {**limits.env, "HOME": "/k/home", "TMPDIR": "/tmp", "PIPE_SRC": "/k/src", "PIPE_DEP": "/k/dep", "PIPE_IN": "/k/in",
                "PIPE_OUT": "/k/out", "PIPE_CACHE": "/k/cache", "PIPE_REPORT": "/k/end/report.json"}
         env.pop("PATH", None)  # the image's own
+        env.pop("PIPE_ALL_CORES", None)  # of the machine: only for what steps outside the image share
         run = env.pop("PIPE_MARK", "").rpartition("-")[0]  # other in every try: it must not get into an output. The label carries it
         mounts = [(view.src, "/k/src", True), (view.dep, "/k/dep", True), (view.inputs, "/k/in", True), (out, "/k/out", False),
                   (limits.home, "/k/home", False), (limits.tmp, "/tmp", False), (end, "/k/end", False), (f"{end}/passwd", "/etc/passwd", True),

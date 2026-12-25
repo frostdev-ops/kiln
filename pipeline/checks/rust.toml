@@ -88,9 +88,8 @@ owner    = "launcher"
 protects = "the launcher's own half in Rust"
 why      = "the Rust tests of the launcher"
 
-# Left out, red today: the licence guard's scan of the sources finds "kfc" in a comment and a message of kiln-sfi's tests.
 [check.rust-sfi]
-run      = "pipeline/run/cargo-each.sh test --locked --no-fail-fast -- '--manifest-path crates/sfi/Cargo.toml --workspace -- --skip rust_sources_do_not_reference_the_forbidden_crate'"
+run      = "pipeline/run/cargo-each.sh test --locked --no-fail-fast -- '--manifest-path crates/sfi/Cargo.toml --workspace'"
 src      = ["VERSION", "LICENSE", "crates/**", "native/core/abi/**", "native/plugins/**", "native/services/**", "schema/**", "tools/sfi/**", "gpl/**",
             "mods/tests/**",
             "pipeline/run/cargo.sh"]
@@ -107,9 +106,8 @@ owner    = "framework"
 protects = "the shared framework interface"
 why      = "the Rust tests of crates/sfi"
 
-# Left out, red today: the rule on file locks does not know the two mutexes of archive_service/read.rs (slot, self.lists).
 [check.rust-eml]
-run      = "pipeline/run/cargo-each.sh test --locked --no-fail-fast -- '--manifest-path gpl/kiln-eml/Cargo.toml --workspace -- --skip every_file_lock_and_process_of_kiln_eml_goes_through_the_gate'"
+run      = "pipeline/run/cargo-each.sh test --locked --no-fail-fast -- '--manifest-path gpl/kiln-eml/Cargo.toml --workspace'"
 src      = ["VERSION", "LICENSE", "gpl/**", "crates/sfi/**", "native/core/src/*.h", "native/core/abi/**", "native/plugins/**",
             "native/services/**", "schema/**", "tools/**",
             "pipeline/run/cargo.sh"]

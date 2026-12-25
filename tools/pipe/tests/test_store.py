@@ -535,6 +535,14 @@ class TheKey(MadeUp):
         self.assertRegex(image("1", seal="auto"), "^[0-9a-f]{64}$")
         self.assertEqual(image("1", seal="auto"), image("22", seal="auto"))
         self.assertEqual("unsealed", image("1", kind="check", seal="auto"))
+        with mock.patch.object(keys, "PACKAGES", (f"{self.home}/status",)):
+            seen = []
+            for text in ("a package\n", "a package\nand another\n"):
+                with open(f"{self.home}/status", "w", encoding="ascii") as f:
+                    f.write(text)
+                seen.append([image("1", needs=(), seal=s) for s in ("none", "test")])
+            self.assertNotEqual(seen[0][0], seen[1][0], "somebody installed a package")
+            self.assertEqual(seen[0][1], seen[1][1], "no step of the engine's tests uses one")
 
     def test_a_link_that_leads_out_of_the_folder(self):
         os.symlink("/etc/hostname", f"{self.home}/rel/far")

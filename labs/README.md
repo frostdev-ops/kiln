@@ -92,6 +92,7 @@ UNSURE.
 |---|---|---|
 | `join` | who | the player joins; only for one with `join = false` |
 | `leave` | who, [drop] | the player logs out, or with `drop = true` is cut off |
+| `own_game` (agent) | who | the player's own game has Kiln in this start and brings nothing. Without it the server waits 15 s for what a bot's game might bring, until it gives the character its extra storage back |
 | `give` | who, item, [count] | an item through the game's own inventory |
 | `use` | who, item, [at] | uses an item as from the hotbar, thrown ones towards `at` |
 | `say` | who, text | types a chat line |

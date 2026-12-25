@@ -67,6 +67,9 @@ def report(file):
         out["message"] = f"{len(red)} of {out['tests']['run']} tests red: {str(red[0][0])[:200]}"
     elif why and not out["tests"]["run"]:
         out["message"] = f"every test was skipped: {why.most_common(1)[0][0][:200]}"
+    elif why:   # execute.py LEFT_OUT: green, and the status says that it did not check everything
+        others = f" and {len(why) - 1} other reason{'s' if len(why) > 2 else ''}" if len(why) > 1 else ""
+        out["message"] = f"left out: {sum(why.values())} of {sum(why.values()) + out['tests']['run']} tests: {why.most_common(1)[0][0][:200]}{others}"
     with open(path, "w", encoding="utf-8") as f:
         json.dump(out, f)
 
