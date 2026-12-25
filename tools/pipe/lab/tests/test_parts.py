@@ -49,6 +49,29 @@ class Store(world.World):
         self.assertIsNone(self.again().get("game", "1"))  # it is dropped, so the next run makes it new
         self.assertEqual(self.parts.add("game", "1", self.src).digest, self.part.digest)
 
+    def test_an_empty_folder_belongs_to_it(self):
+        """Wine's prefix has some that the game needs (Temp, LocalLow). A part that lost them made every real server end while it started."""
+        (self.src / "drive/Temp").mkdir(parents=True)
+        p = self.parts.add("prefix", "1", self.src)
+        self.assertEqual(self.again().check(p), dict(files=4, hashed=4))
+        for copy in ((), ("*",)):
+            to = self.tmp / f"lab{len(copy)}"
+            self.parts.lay(p, to, copy=copy)
+            self.assertTrue((to / "drive/Temp").is_dir())
+            world.put(to / "drive/Temp/x", "written by the server")  # into the lab's own folder, not the part's
+        self.again().check(p)
+        self.assertNotEqual(p.digest, self.part.digest)  # else a part without it would pass for this one
+        world.put(p / "drive/Temp/x", "")
+        with self.assertRaises(parts.Damaged) as e:
+            self.again().check(p)
+        self.assertIn("drive/Temp/x is new in it", str(e.exception))
+        p = self.parts.add("prefix", "1", self.src)
+        os.rmdir(p / "drive/Temp")
+        world.put(p / "drive/Temp", "a file now")
+        with self.assertRaises(parts.Damaged) as e:
+            self.again().check(p)
+        self.assertIn("drive/Temp was a folder and is a file", str(e.exception))
+
     def test_a_changed_byte(self):
         def change():
             os.chmod(self.part / "a.exe", 0o755)

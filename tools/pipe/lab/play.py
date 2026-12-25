@@ -207,7 +207,9 @@ class Lab:
         """Raises when the server is gone."""
         if not self.bench.alive():
             self.read()
-            raise ServerGone(f"the server ended by itself while {self.doing}")
+            last = next((x for x in reversed(self.tails["game"].text.splitlines()) if x.strip()), "")
+            raise ServerGone(f"the server ended by itself (code {self.bench.keeper.ended()['ended']}) while {self.doing}"
+                             + (f"; the last line of its log: {last[:200]}" if last else ""))
 
     def call(self, f, *args, **kw):
         """A question to the server; its refusals sorted into the scenario's mistakes and the rest."""

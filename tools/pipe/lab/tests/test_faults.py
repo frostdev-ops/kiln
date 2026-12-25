@@ -19,7 +19,7 @@ class Faults(world.Running):
     def test_a_crash_without_a_reference_is_unsure(self):
         r, said = self.lab(HITS, die=["swing", 139])
         self.assertEqual(r["verdict"], "UNSURE", said)
-        self.assertIn("step 2 (swing)", r["message"])
+        self.assertRegex(r["message"], r"ended by itself \(code 139\) while .*step 2 \(swing\).*; the last line of its log: \S")
         self.assertIn("reference", r["message"])
         self.assertTrue((Path(r["evidence"]) / "boot-1/kiln.log").is_file())
 
@@ -31,6 +31,7 @@ class Faults(world.Running):
             _, results = runner.run_all(found, setup, known, once=True)
             self.assertEqual(results[0]["verdict"], want)
             self.assertIn(words, results[0]["message"])
+            self.assertRegex(results[0]["message"], r"ended by itself \(code 1\) while it came up")
 
     def test_a_hang(self):
         began = time.monotonic()

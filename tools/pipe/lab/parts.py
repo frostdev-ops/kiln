@@ -2,7 +2,7 @@
 """Parts: what a lab is put together from. A folder with a name, a key and a manifest, read-only, on this machine for good.
 
     <store>/part/<kind>/<key>/files/...       the part itself
-    <store>/part/<kind>/<key>/MANIFEST.json   every file with size, mode and SHA-256; the same on every machine
+    <store>/part/<kind>/<key>/MANIFEST.json   every file with size, mode and SHA-256, every link, every empty folder; the same on every machine
     <store>/part/<kind>/<key>/SEEN.json       how the files looked here when they were last hashed (size, time, inode)
 
 Kinds: game (Steam build), wine (release tag), prefix, runtime (Kiln as it is installed), labmods, snapshot, world, and tools (files
@@ -45,8 +45,8 @@ def canonical(value):
 
 
 def digest_of(files):
-    """The one hash of a part: over the sorted [path, mode, sha256 or link target]."""
-    return hashlib.sha256(canonical(sorted([p, f["mode"], f.get("sha256") or f["to"]] for p, f in files.items()))).hexdigest()
+    """The one hash of a part: over the sorted [path, mode, sha256 or link target or nothing (an empty folder)]."""
+    return hashlib.sha256(canonical(sorted([p, f["mode"], f.get("sha256") or f.get("to", "")] for p, f in files.items()))).hexdigest()
 
 
 def file_hash(path):
@@ -60,9 +60,12 @@ def _look(path):
 
 
 def _walk(root):
-    """Every file and link below root, as relative paths with /. A socket or device is a mistake."""
+    """Every file, link and empty folder below root, as relative paths with /. A socket or device is a mistake. Empty folders count:
+    without those of a Wine prefix (Temp, AppData/LocalLow) the game ends while it starts."""
     root = str(root)
     for here, folders, names in os.walk(root):
+        if not folders and not names and here != root:
+            yield os.path.relpath(here, root).replace(os.sep, "/"), here
         for n in [*names, *(d for d in folders if os.path.islink(os.path.join(here, d)))]:
             full = os.path.join(here, n)
             mode = os.lstat(full).st_mode
@@ -126,7 +129,7 @@ class Parts:
         found = sorted(_walk(source))
         if not found:
             raise Broken(f"{called or source} holds no file: that is no part")
-        return {rel: dict(mode="link", size=0, to=os.readlink(full)) if sha is None else
+        return {rel: dict(mode="link", size=0, to=os.readlink(full)) if os.path.islink(full) else dict(mode="folder", size=0) if sha is None else
                 dict(mode="555" if os.stat(full).st_mode & 0o100 else "444", size=os.path.getsize(full), sha256=sha)
                 for (rel, full), sha in zip(found, _hashes([full for _, full in found]))}
 
@@ -171,7 +174,7 @@ class Parts:
                 shutil.copytree(source, tmp / "files", symlinks=True)
             files = self._table(tmp / "files", source)
             for rel, f in files.items():
-                if f["mode"] != "link":
+                if "sha256" in f:
                     os.chmod(tmp / "files" / rel, int(f["mode"], 8))
             manifest = dict(schema=PART_SCHEMA, kind=kind, key=key, digest=digest_of(files), size=sum(f["size"] for f in files.values()),
                             made=datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"), facts=facts, files=files)
@@ -243,14 +246,16 @@ class Parts:
         ask = [rel for rel in look if whole or look[rel] != seen["files"].get(rel)]
         for rel, sha in zip(ask, _hashes([have[rel] for rel in ask])):
             f = want[rel]
-            if sha is None:
-                if f["mode"] != "link" or os.readlink(have[rel]) != f["to"]:
-                    bad.append(f"{rel} is another link")
+            was, now = ("file" if "sha256" in f else f["mode"]), "file" if sha else "link" if os.path.islink(have[rel]) else "folder"
+            if was != now:
+                bad.append(f"{rel} was a {was} and is a {now}")
+            elif now == "link" and os.readlink(have[rel]) != f["to"]:
+                bad.append(f"{rel} is another link")
             elif sha != f.get("sha256"):
-                bad.append(f"{rel} has changed (it had {f['size']} bytes and hash {str(f.get('sha256'))[:12]}, it has {look[rel][0]} bytes and hash {sha[:12]})")
+                bad.append(f"{rel} has changed (it had {f['size']} bytes and hash {f['sha256'][:12]}, it has {look[rel][0]} bytes and hash {sha[:12]})")
         if bad:
             raise self._damaged(part, bad, when)
-        loose = [rel for rel in look if want[rel]["mode"] != "link" and stat.S_IMODE(os.lstat(have[rel]).st_mode) != int(want[rel]["mode"], 8)]
+        loose = [rel for rel in look if "sha256" in want[rel] and stat.S_IMODE(os.lstat(have[rel]).st_mode) != int(want[rel]["mode"], 8)]
         for rel in loose:
             os.chmod(have[rel], int(want[rel]["mode"], 8))
         if loose:
@@ -297,6 +302,8 @@ class Parts:
             try:
                 if f["mode"] == "link":
                     os.symlink(f["to"], dst)
+                elif f["mode"] == "folder":
+                    dst.mkdir(exist_ok=True)
                 elif any(fnmatch.fnmatch(rel, p) for p in copy):
                     shutil.copyfile(src, dst)
                     os.chmod(dst, 0o755 if f["mode"] == "555" else 0o644)
@@ -316,9 +323,9 @@ class Parts:
 
 
 def _hashes(paths):
-    """SHA-256 of each file, None for a link. Several at once: hashing lets other threads run."""
+    """SHA-256 of each file, None for a link or a folder. Several at once: hashing lets other threads run."""
     with ThreadPoolExecutor(4) as pool:
-        yield from pool.map(lambda p: None if os.path.islink(p) else file_hash(p), paths)
+        yield from pool.map(lambda p: None if os.path.islink(p) or os.path.isdir(p) else file_hash(p), paths)
 
 
 def _write(path, value):
