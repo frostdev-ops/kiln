@@ -3,7 +3,8 @@
 """The commits a release makes, written with git's own objects: no working tree is touched, and the same receipt always gives
 the same commit, so a step that was killed makes it again instead of a second one.
 
-  publish_git.py closing REPO TOP MAIN VERSION DAY MADE AUTHOR OUT      the roadmap says "released"
+  publish_git.py closing REPO TOP MAIN VERSION DAY MADE AUTHOR OUT API   the roadmap says "released", and the next changes are compared with
+                                                                         the API of this release's Kiln.Api package (the file API)
   publish_git.py public PRIVATE COMMIT REPO BASE VERSION MADE AUTHOR OUT PATTERN…   the public site gets the listed files
   publish_git.py check-public PRIVATE COMMIT REPO BASE NEW
   publish_git.py words NAME=REPO:REMOTE:FROM..TO… -- FILE…               no such word in texts and in commits that REMOTE does not have
@@ -22,7 +23,7 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, f"{HERE}/../../pipe")
 import release  # noqa: E402
 
-ROADMAP = "tools/release/roadmap/roadmap.json"
+ROADMAP, API = "tools/release/roadmap/roadmap.json", "pipeline/checks/api.toml"
 
 
 class Fail(Exception):
@@ -103,7 +104,7 @@ def onto(repo, tip, commit, version, made, author):
                       f"merge {commit[:12]} into it by hand in {repo}, push that, then start the same command again")))
 
 
-def closing(repo, top, main, version, day, made, author, out):
+def closing(repo, top, main, version, day, made, author, out, package):
     git = Git(repo, author, made)
     for c in (top, main):
         if not git.has(c):
@@ -112,15 +113,20 @@ def closing(repo, top, main, version, day, made, author, out):
     if not git.holds(main, top):  # others' work landed after the build: it stays, the release is merged into it
         base = merged(git, main, top, f"Merge the release of Kiln {version}\n",
                       ("main moved after the build and does not merge with it by itself", "merge main into the release branch by hand, then prepare again"))
+    there = [p for p in (ROADMAP, API) if p in git.files(base)]
     with tempfile.TemporaryDirectory() as tmp:
-        path = f"{tmp}/roadmap.json"
-        with open(path, "wb") as f:
-            f.write(git("cat-file", "blob", f"{base}:{ROADMAP}", raw=True))
-        r = subprocess.run([sys.executable, "-I", f"{HERE}/../roadmap.py", "--source", path, "ship", version, "--date", day], capture_output=True, text=True)
-        if r.returncode:
-            raise Fail(f"roadmap.py ship: {(r.stderr or r.stdout).strip()}")
-        blob = git("hash-object", "-w", path)
-    commit = git.commit(base, {ROADMAP: ("100644", blob)}, f"Kiln roadmap: {version} released\n")
+        for p in there:
+            os.makedirs(os.path.dirname(f"{tmp}/{p}"), exist_ok=True)
+            with open(f"{tmp}/{p}", "wb") as f:
+                f.write(git("cat-file", "blob", f"{base}:{p}", raw=True))
+        baseline = f"{HERE}/../../../pipeline/run/api-baseline.py"
+        for script, *args in ((f"{HERE}/../roadmap.py", "--source", f"{tmp}/{ROADMAP}", "ship", version, "--date", day),
+                              *(((baseline, "--set", os.path.abspath(package)), (baseline,)) if API in there else ())):
+            r = subprocess.run([sys.executable, "-I", script, *args], capture_output=True, text=True, cwd=tmp)
+            if r.returncode:
+                raise Fail(f"{os.path.basename(script)} {args[0] if args else ''}: {(r.stderr or r.stdout).strip()}")
+        changes = {p: ("100644", git("hash-object", "-w", f"{tmp}/{p}")) for p in there}
+    commit = git.commit(base, changes, f"Kiln roadmap: {version} released\n")
     git("update-ref", f"refs/pipe/release/{version}", commit)
     keep(out, {"commit": commit, "base": base, "main": main, "day": day})
 

@@ -11,6 +11,7 @@ import http.server
 import importlib.util
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -425,7 +426,7 @@ class World:
     def _checkout(self):
         """The parts of Kiln's own repository that publishing reads: the real scripts, and small made-up sources."""
         put(f"{self.kiln}/pipeline/steps.toml", release_steps())
-        for p in ("pipeline/checks/publish.toml", "docker/server/scripts/oci_push.py", "launcher/src-tauri/tauri.conf.json", "tools/pipe/release.py",
+        for p in ("pipeline/checks/publish.toml", "pipeline/run/api-baseline.py", "pipeline/run/fetch.py", "docker/server/scripts/oci_push.py", "launcher/src-tauri/tauri.conf.json", "tools/pipe/release.py",
                   "tools/pipe/formats.py", "tools/release/nexus.py", "tools/release/roadmap.py", "tools/release/github-draft.sh", "tools/status/feed.py", "tools/docs-site/latest.py",
                   *(str(p.relative_to(KILN)) for g in ("pipeline/run/*.sh", "tools/release/templates/*", "tools/release/lib/*.py", "tools/release/lib/*.sh") for p in Path(KILN).glob(g))):
             os.makedirs(os.path.dirname(f"{self.kiln}/{p}"), exist_ok=True)
@@ -436,6 +437,7 @@ class World:
         path = f"{self.kiln}/pipeline/run/check-updates.sh"   # all of it but the signatures: nobody can sign here
         put(path, "".join(line for line in read(path).splitlines(True) if "release.py verify" not in line), 0o755)
         put(f"{self.kiln}/tools/mcp-host/deploy.sh", "#!/bin/sh\n", 0o755)
+        put(f"{self.kiln}/pipeline/checks/api.toml", re.search(r"(?s)^schema = 1\n.*?(?=^\[step\.apicompat-tool)", read(f"{KILN}/pipeline/checks/api.toml"), re.M)[0])
         feature = {"title": "A thing", "text": "It works.", "area": "core", "kind": "fix"}
         put(f"{self.kiln}/tools/release/roadmap/roadmap.json", json.dumps({
             "released": [{"version": OLD, "date": "2026-12-01", "title": "Old", "summary": "Old.", "patch": True, "features": [feature]}],
@@ -478,6 +480,7 @@ class World:
             put(f"{self.release}/RELEASE-NOTES.md", f"# Kiln {self.v}\n\nA test build.\n")
         put(f"{self.release}/README.txt", f"Kiln {self.v}\nBuilt 2026-12-25 from commit {self.build[:7]} ({self.channels[0]} channel).\n")
         put(f"{self.release}/THIRD-PARTY-NOTICES.txt", "notices\n")
+        put(f"{self.release}/sdk/Kiln.Api.{self.plain}.nupkg", nexus_tests.zip_bytes({"Kiln.Api.nuspec": f"<id>Kiln.Api</id><version>{self.plain}</version>".encode()}))
         put(f"{self.release}/samples/hello.txt", "hello\n")
         put(f"{self.release}/sdk/kiln-vscode.vsix", os.urandom(200))
         put(f"{self.release}/source/third-party-source.tar.xz", "source\n")

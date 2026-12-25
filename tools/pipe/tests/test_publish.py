@@ -3,11 +3,13 @@
 import json
 import os
 import re
+import subprocess
+import sys
 import tempfile
 import time
 import unittest
 
-from tests.world import API, BANNER, GITHUB, KINDS, MOD, OLD, OLDER, V, World, put, read, run
+from tests.world import API, BANNER, GITHUB, KILN, KINDS, MOD, OLD, OLDER, V, World, nexus_tests, put, read, run
 
 
 class AWholeRelease(unittest.TestCase):
@@ -112,6 +114,12 @@ class AWholeRelease(unittest.TestCase):
         self.assertEqual(w.top, w.remote("kiln", "main^"))
         road = json.loads(run("git", "-C", f"{w.base}/remote/kiln.git", "show", "main:tools/release/roadmap/roadmap.json"))
         self.assertEqual(V, road["released"][0]["version"])
+        api = run("git", "-C", f"{w.base}/remote/kiln.git", "show", "main:pipeline/checks/api.toml")
+        self.assertIn(f"/v{V}/Kiln.Api.{V}.nupkg", api)
+        self.assertIn(run("sha256sum", f"{w.release}/sdk/Kiln.Api.{V}.nupkg").split()[0], api)
+        with tempfile.TemporaryDirectory(dir=w.base) as after:
+            run("git", "clone", "-q", f"{w.base}/remote/kiln.git", after)
+            self.assertIn(f"compared with Kiln.Api {V}, the last release", run("python3", "-I", f"{after}/pipeline/run/api-baseline.py", cwd=after))
         public = run("git", "-C", f"{w.base}/remote/public.git", "ls-tree", "-r", "--name-only", "main").split()
         self.assertIn(f"content/notes/{V}.md", public)
         self.assertIn("README.md", public)
@@ -142,6 +150,36 @@ class AWholeRelease(unittest.TestCase):
         had = {"launcher-linux": 5, "launcher-windows": 5, "sdk": 5}
         now = {f["name"]: f["versions"] for f in self.w.nexus.files}
         return {k: now.get(KINDS[k][1], 0) - had.get(k, 0) for k in KINDS}
+
+
+class TheClosingCommit(unittest.TestCase):
+    """What of the repository it changes: the roadmap, and the package that the API is compared with where the commit knows one."""
+
+    def closing(self, package_version, api=True):
+        with tempfile.TemporaryDirectory(prefix="pipe-test-") as d:
+            feature = {"title": "A", "text": "B.", "area": "core", "kind": "fix"}
+            put(f"{d}/r/tools/release/roadmap/roadmap.json", json.dumps({"released": [{"version": OLD, "date": "2026-12-01", "title": "Old", "summary": "Old.", "patch": True, "features": [feature]}],
+                "upcoming": [{"version": V, "status": "next", "title": "New", "summary": "New.", "patch": True, "features": [feature]}], "later": [], "milestones": []}, indent=2) + "\n")
+            if api:
+                put(f"{d}/r/pipeline/checks/api.toml", read(f"{KILN}/pipeline/checks/api.toml"))
+            put(f"{d}/api.nupkg", nexus_tests.zip_bytes({"Kiln.Api.nuspec": f"<id>Kiln.Api</id><version>{package_version}</version>".encode()}))
+            for args in (("init", "-q"), ("add", "-A"), ("commit", "-qm", "x")):
+                run("git", *args, cwd=f"{d}/r")
+            top = run("git", "rev-parse", "HEAD", cwd=f"{d}/r")
+            r = subprocess.run([sys.executable, "-I", f"{KILN}/tools/release/lib/publish_git.py", "closing", f"{d}/r", top, top, V, "2026-12-25", "2026-12-25T00:00:00Z", "A <a@example.invalid>",
+                                f"{d}/out.json", f"{d}/api.nupkg"], capture_output=True, text=True)
+            return r, run("git", "diff", "--name-only", top, json.loads(read(f"{d}/out.json"))["commit"], cwd=f"{d}/r").split() if r.returncode == 0 else None
+
+    def test_both_files(self):
+        self.assertEqual(["pipeline/checks/api.toml", "tools/release/roadmap/roadmap.json"], self.closing(V)[1])
+
+    def test_a_commit_from_before_the_pipeline(self):
+        self.assertEqual(["tools/release/roadmap/roadmap.json"], self.closing(V, api=False)[1])
+
+    def test_a_package_of_another_release(self):
+        r, _ = self.closing(OLD)
+        self.assertNotEqual(0, r.returncode)
+        self.assertIn(f"compared with Kiln.Api {OLD}, but the last release is {V}", r.stdout + r.stderr)
 
 
 if __name__ == "__main__":

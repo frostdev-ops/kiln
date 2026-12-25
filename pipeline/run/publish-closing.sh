@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The closing commit, made with git's own objects in the local clone: the roadmap says "released". Always the same commit for the same
-# receipt, so making it again changes nothing. publish-main pushes it after "go".
+# The closing commit, made with git's own objects in the local clone: the roadmap says "released", and the API checks compare with the
+# package of this release. Always the same commit for the same receipt, so making it again changes nothing. publish-main pushes it after "go".
 . pipeline/run/publish-lib.sh
 need kiln.repo kiln.remote kiln.main author
 look() {
@@ -15,6 +15,7 @@ act() {
   fi
   bring "$P_kiln_repo" "$P_kiln_remote" "$P_kiln_main" "$MAIN0"
   git -C "$P_kiln_repo" cat-file -e "$TOP^{commit}" 2>/dev/null || refuse "the local clone of Kiln has no ${TOP:0:12}: fetch it there"
-  python3 -I tools/release/lib/publish_git.py closing "$P_kiln_repo" "$TOP" "$MAIN0" "$V" "$DAY" "$MADE" "$P_author" "$PIPE_OUT/closing.json"
+  python3 -I tools/release/lib/publish_git.py closing "$P_kiln_repo" "$TOP" "$MAIN0" "$V" "$DAY" "$MADE" "$P_author" "$PIPE_OUT/closing.json" \
+    "$PIPE_IN/release/sdk/Kiln.Api.$V.nupkg"
 }
 effect "$@"
