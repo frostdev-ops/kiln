@@ -30,8 +30,10 @@
 // 1.0 appends the jumps in the air and their speed to message 0 (written only when a rule has them; the fields before them
 // are then written too, to keep their places; an older message ends before them: none, the game's own double jump) and the
 // feature bit FeatureAirJumps to message 2 (this game has the jump's hooks). A server sends neither to a game that did not
-// confirm them. The updrafts per flight follow the jumps the same way (feature bit FeatureUpdrafts). NoLandingRoll is a
-// bit of message 0's flags: a server sends it only to a game that confirmed FeatureLandingRoll.
+// confirm them. The updrafts per flight follow the jumps the same way (feature bit FeatureUpdrafts), then the glide's
+// shape: lowest speed, dive thrust, dive speed, pull-up factor (feature bit FeatureGlideShape). NoLandingRoll is a bit of
+// message 0's flags: a server sends it only to a game that confirmed FeatureLandingRoll. What comes next goes behind the
+// pull-up factor, and whoever writes it writes everything before it too.
 namespace Kiln;
 
 internal static unsafe class RulesNet
