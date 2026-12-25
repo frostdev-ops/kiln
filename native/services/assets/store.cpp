@@ -402,7 +402,7 @@ struct LostChanges {
     Changes by;
 };
 struct CoveredChanges {
-    SkippedPut put;  // the mod's
+    PutNote put;  // the mod's
     const uint8_t* bytes;
     size_t size;
     struct Under {
@@ -1054,13 +1054,6 @@ void note_covered_locked(const ResItem& put, std::string_view mod) {
     if (!c.under.empty()) t_covered.push_back(std::move(c));
 }
 
-std::string name_for_log(KilnOwner owner, const std::string& mod) {
-    std::string who = mod, label;
-    if (who.empty()) who = owner_mod(owner, &label);
-    if (who.empty()) who = !label.empty() ? label : "owner " + std::to_string(static_cast<unsigned long long>(owner));
-    return who;
-}
-
 // A resource for a log line: its type, its own name when its type has a "name" or "debugName" string (kiln.types), its asset id.
 std::string resource_words(const Key& k, const uint8_t* bytes, size_t size) {
     std::string type = type_name(k.type), name;
@@ -1200,7 +1193,7 @@ void log_covered() {
         std::string by = changes_by(lost, false);
         if (const std::string at_worlds = changes_by(lost, true); !at_worlds.empty()) by += (by.empty() ? "" : ", ") + at_worlds;
         LOGW("assets: %s replaced %s whole after the changes of %s were made in it: its copy is served without them",
-             name_for_log(c.put.owner, c.put.mod).c_str(), resource_words(c.put.key, c.bytes, c.size).c_str(), by.c_str());
+             put_by(c.put.owner, c.put.mod).c_str(), resource_words(c.put.key, c.bytes, c.size).c_str(), by.c_str());
     }
 }
 
