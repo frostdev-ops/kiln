@@ -1921,7 +1921,17 @@ fn build_import_plan(
             } else {
                 entry.rel.rsplit('/').next().unwrap_or(&entry.rel).to_string()
             };
-            restore_path(&target_dir.path, &target_rel)?
+            let mut target = restore_path(&target_dir.path, &target_rel)?;
+            // two save folders of the other PC can each have an old copy of this name: both are kept, the later one a folder
+            // deeper
+            if let Some(name) = super::old_copy_name(&entry.rel) {
+                let mut n = 2;
+                while targets.contains(&path_key(&target)) {
+                    target = restore_path(&target_dir.path, &format!("{}/{n}/{name}", super::OLD_COPIES_FOLDER))?;
+                    n += 1;
+                }
+            }
+            target
         } else {
             return Err(Error::new(
                 ErrorCode::Schema,
