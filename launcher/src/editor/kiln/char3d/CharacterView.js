@@ -353,16 +353,11 @@ function makeView({ host, canvas, gpu, renderer, scene3, stage: stage0, ctx, opt
     }
     return null;
   }
-  /** The target material ref a mod part's `materials` mapping gives to a glTF piece (exact name, case-insensitive, or "*"). */
+  /** The target material ref a mod part's `materials` mapping gives to a glTF piece: its name as the file spells it (the cook
+   *  compares it so), else "*". */
   function mappedMaterialRef(materials, materialName) {
     if (!materials || typeof materials !== 'object') return null;
-    if (materialName) {
-      if (typeof materials[materialName] === 'string') return materials[materialName];
-      const lower = materialName.toLowerCase();
-      for (const [k, v] of Object.entries(materials)) {
-        if (k !== '*' && k.toLowerCase() === lower && typeof v === 'string') return v;
-      }
-    }
+    if (materialName && typeof materials[materialName] === 'string') return materials[materialName];
     return typeof materials['*'] === 'string' ? materials['*'] : null;
   }
   /** A mod part's meshes: its glTF (gltf.js) skinned on the character's skeleton in the still pose. When `part.materials`
@@ -388,6 +383,8 @@ function makeView({ host, canvas, gpu, renderer, scene3, stage: stage0, ctx, opt
         const ref = mappedMaterialRef(part.materials, pc.materialName);
         const found = ref ? findArtMaterial(ref) : null;
         if (found) {
+          // the game's material is lit by vertex normals: a file without them gets its own worked out, as the cook does
+          if (!pc.geometry.getAttribute('normal')) pc.geometry.computeVertexNormals();
           const smFlags = submeshFlagsFor(found.id);
           const baseDesc = materialDesc(found.mat, smFlags);
           const desc = item && !tints ? untinted(baseDesc) : baseDesc;

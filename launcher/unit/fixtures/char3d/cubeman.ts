@@ -232,11 +232,12 @@ const translate = (t: V3) => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, t[0], t[1], t[
  *  - sleeves/models/sleeve.gltf: a red sleeve skinned to a node named `j3_Arm` (the cube-man's arm joint, as `kiln skeleton
  *    player` names joints) under `j1`, its buffer and picture in files beside it (bin/sleeve.bin, ../tex/white.png);
  *    sleeve-off.gltf: the same bound to an arm 0.1 m higher than the skeleton's (refused, as the cook refuses it);
+ *    sleeve-plain.gltf: the same without normals (the cook works them out);
  *  - evil/*.gltf: models that name files they may not: a web address, another mod's folder, an absolute path, a host;
  *  - own/models: bones of a mod's own at rest, 0.4 m above the head joint: sway.glb weighted to the bone `tip`, charm.glb
  *    rigid for `attach: "tip"`, which only the bone set's model (rig.glb) has. */
 export const MOD_HAT = { url: "modded/looks/hats/hat.glb", lift: 0.38, morph: 0.05, colour: [0, 1, 0] };
-export const MOD_SLEEVE = { url: "modded/looks/sleeves/models/sleeve.gltf", offPose: "modded/looks/sleeves/models/sleeve-off.gltf", centre: [0.6, 1.35, 0] as V3, size: [0.66, 0.19, 0.19] as V3, colour: [1, 0, 0] };
+export const MOD_SLEEVE = { url: "modded/looks/sleeves/models/sleeve.gltf", offPose: "modded/looks/sleeves/models/sleeve-off.gltf", noNormals: "modded/looks/sleeves/models/sleeve-plain.gltf", centre: [0.6, 1.35, 0] as V3, size: [0.66, 0.19, 0.19] as V3, colour: [1, 0, 0] };
 export const MOD_OWN = { skinned: "modded/looks/own/models/sway.glb", rigid: "modded/looks/own/models/charm.glb", rig: "modded/looks/own/models/rig.glb", bone: "tip", at: [0, 1.9, 0] as V3, side: 0.1 };
 export const MOD_EVIL = ["http://127.0.0.1:9/evil.bin", "../../hats/hat.glb", "/etc/passwd", "//127.0.0.1:9/evil.bin", "%2e%2e/%2e%2e/hats/hat.glb", "file:///etc/passwd"];
 function modModels(files: Map<string, Uint8Array>) {
@@ -260,9 +261,10 @@ function modModels(files: Map<string, Uint8Array>) {
   }
   // the sleeve: a .gltf with its buffer and picture in files of its own; and the same sleeve bound to an arm 0.1 m higher
   // than the character's (its joint is not at the skeleton's bind pose: the cook refuses it, so the view does)
-  const sleeve = (url: string, bin: string, armY: number) => {
+  const sleeve = (url: string, bin: string, armY: number, normals = true) => {
     const gb = new GBin();
     const b = gltfBox(gb, MOD_SLEEVE.centre, MOD_SLEEVE.size);
+    if (!normals) delete (b.attributes as Partial<typeof b.attributes>).NORMAL;
     const joints = gb.add(Array.from({ length: b.count }, () => [0, 0, 0, 0]).flat(), "VEC4", "u16");
     const weights = gb.add(Array.from({ length: b.count }, () => [1, 0, 0, 0]).flat(), "VEC4", "f32");
     const ibm = gb.add(translate([-0.3, -armY, 0]), "MAT4", "f32");
@@ -281,6 +283,7 @@ function modModels(files: Map<string, Uint8Array>) {
   };
   sleeve(MOD_SLEEVE.url, "bin/sleeve.bin", 1.35);
   sleeve(MOD_SLEEVE.offPose, "bin/sleeve-off.bin", 1.45);
+  sleeve(MOD_SLEEVE.noNormals, "bin/sleeve-plain.bin", 1.35, false);
   files.set("modded/looks/sleeves/tex/white.png", white);
   // bones of the mod's own: j1 (the spine) > j2_Head (the head joint) > tip, a bone the character has not
   {
@@ -342,8 +345,9 @@ export const tintOf = (c: number[]) => c.map((v) => Math.round(Math.min(1, Math.
 export type DrawOptions = { gender?: string; jaw?: boolean; hair?: string | null; beard?: boolean; gltf?: boolean; clothes?: boolean; legTints?: number[][] | null;
   /** a mod hairstyle: its model url (MOD_EVIL's `modded/looks/evil/m<i>.gltf`: refused, the preset's hair instead) */
   modHair?: string | null;
-  /** the upper arms as a mod's sleeve (MOD_SLEEVE, skinned on the arm joint); "off": the one bound to another pose */
-  modArm?: boolean | "off";
+  /** the upper arms as a mod's sleeve (MOD_SLEEVE, skinned on the arm joint); "off": the one bound to another pose;
+   *  "plain": the one without normals */
+  modArm?: boolean | "off" | "plain";
   /** parts in mods' places on bones of their own (MOD_OWN): the skinned one and the rigid one; "plain": not said to be
    *  on own bones (a loader that is not told refuses both) */
   own?: boolean | "plain";
@@ -480,7 +484,7 @@ export function makeCubeman({ bc = false }: { bc?: boolean } = {}): Cubeman {
       mask: [...(gender === "female" ? ["Female"] : []), ...(jaw ? ["Jaw03"] : [])], hidden: [],
       parts: [
         part("chest", "chest", gender === "female" ? ["Female"] : []), { ...part("lowerLegs", "legs", [], null, clothes ? "item" : "body"), ...(clothes && legTints ? { tints: legTints } : {}) },
-        modArm ? { slot: "upperArms", item: "i-sleeve", name: "a mod sleeve", source: "mod", mod: "sleeves", gradient: null, tint: "body", model: { kind: "gltf", url: modArm === "off" ? MOD_SLEEVE.offPose : MOD_SLEEVE.url, attach: null, ...(modArmMaterials ? { materials: modArmMaterials } : {}) }, morphs: [] } : part("upperArms", "arm"),
+        modArm ? { slot: "upperArms", item: "i-sleeve", name: "a mod sleeve", source: "mod", mod: "sleeves", gradient: null, tint: "body", model: { kind: "gltf", url: modArm === "off" ? MOD_SLEEVE.offPose : modArm === "plain" ? MOD_SLEEVE.noNormals : MOD_SLEEVE.url, attach: null, ...(modArmMaterials ? { materials: modArmMaterials } : {}) }, morphs: [] } : part("upperArms", "arm"),
         part("head", "head"),
         ...(beard ? [part("beard", "beard", jaw ? ["Jaw03"] : [], "beard")] : []),
         ...(modHair ? [{ slot: "hair", item: "i-modhair", name: "a mod hairstyle", source: "mod", mod: "evil", gradient: "hair", tint: "body", model: { kind: "gltf", url: modHair, attach: null }, morphs: [] }]

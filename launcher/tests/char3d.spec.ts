@@ -763,6 +763,17 @@ test("mod body part with materials mapping draws with the game's skin shader and
   await page.evaluate((d) => (window as unknown as Win).__cv.set({ model: d }), cm.draw({ modArm: true, modArmMaterials: { red: "cube_body_tint" } }));
   await drawn(page);
   near((await pixelAt(page, sampleAt))!, lin255(M.tintAlbedo(skinAlbedo, [1, 0, 0], [skin, brows, eyes], 1)));
+  // a name in another case, or another material's, maps nothing: the cook compares the glTF's own spelling
+  for (const materials of [{ Red: bodyMatGuid }, { blue: bodyMatGuid }]) {
+    await page.evaluate((d) => (window as unknown as Win).__cv.set({ model: d }), cm.draw({ modArm: true, modArmMaterials: materials }));
+    await drawn(page);
+    expect((await stats(page)).parts.find((p: { slot: string }) => p.slot === "upperArms").meshes).toEqual(["upperArms:mod:sleeve"]);
+  }
+  // a file without normals gets its own worked out, as the cook does: lit like any part, not black
+  await page.evaluate((d) => (window as unknown as Win).__cv.set({ model: d }), cm.draw({ modArm: "plain", modArmMaterials: { "*": bodyMatGuid } }));
+  await drawn(page);
+  await page.evaluate(() => (window as unknown as Win).__cv.view.debug.setDebug("vnormal"));
+  expect((await pixelAt(page, sampleAt))![2]).toBeGreaterThan(220);
   // dispose frees both the mod glTF and the pooled game material cleanly
   const leftover = await page.evaluate(() => { const v = (window as unknown as Win).__cv.view; v.dispose(); return v.debug.leftover; });
   expect(leftover).toEqual({ geometries: 0, textures: 0 });
