@@ -2126,11 +2126,12 @@ void pad_lost(uint32_t slot) {
 }
 
 // Lets go of a pad that went while its slot was busy. Whoever leaves a note tries this itself, and whoever had the slot
-// looks after it let go of the lock: one of the two finds the note with the lock free.
+// looks after it let go of the lock: one of the two finds the note with the lock free. A poll from inside a press handler
+// leaves it to the poll that called the handler: that one may have more presses to hand over, and the releases come after.
 void slot_settle(uint32_t slot) {
     while (g_xinput_gone[slot].load() || g_reader_gone[slot].load()) {
         std::unique_lock mine(g_slot_mu[slot], std::try_to_lock);
-        if (!mine) return;
+        if (!mine || g_pad_buttons.stepping(slot)) return;
         const bool xinput = g_xinput_gone[slot].exchange(false);
         const uint32_t turn = g_reader_gone[slot].exchange(0);
         const kiln::ui::PadOwner now = pad_owner(slot);
