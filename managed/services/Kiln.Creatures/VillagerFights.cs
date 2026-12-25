@@ -976,7 +976,7 @@ internal sealed partial class VillagerFights
     internal bool Rearm(EntityId e)
     {
         Sync();
-        if (!_all.TryGetValue(e, out var f) || _game.Moves(f.Options.Style, out var arsenal) is not null) return false;
+        if (!_all.TryGetValue(e, out var f) || _game.Moves(e, f.Options.Style, out var arsenal) is not null) return false;
         try
         {
             _game.Arsenal(e, f.Options.Style, arsenal, f.Options.Range);

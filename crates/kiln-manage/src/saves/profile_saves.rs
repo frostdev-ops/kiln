@@ -2791,7 +2791,7 @@ mod tests {
     #[test]
     fn a_power_cut_at_any_step_of_a_save_switch_keeps_both_versions_of_an_old_copy() {
         // the incoming set by place: three files of `local`, then the character and the world in Steam's folder
-        let steps = (0..5).flat_map(|i| [Step::Preserved(i), Step::Installed(i)]);
+        let steps = (0..5).flat_map(|i| [RestoreStep::EntryInstall(i), RestoreStep::EntryInstalled(i)]);
         for (n, step) in steps.into_iter().enumerate() {
             let (mut env, own) = two_worlds(&format!("old-power-{n}"));
             let old = env.root.join("Saved Games/keen games/Enshrouded/default/migrated");
