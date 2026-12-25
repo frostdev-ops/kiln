@@ -598,10 +598,11 @@ KILN_OUT=<build dir> tools/typegen/build-game.sh <host dir>
 # build-game: server-f0d824be7fcd <- sigdb/types/server/f0d824be….json
 ```
 
-It runs `dotnet build managed/Kiln.Game -c Release -p:KilnGameDump=<dump> -p:KilnGameVariant=<side>-<sha12>` for one
-variant after the other (each in its own folders, `$KILN_OUT/dotnet/bin/Kiln.Game/release_<variant>/`; Kiln.Api and
-Kiln.World are built once), copies each `Kiln.Game.dll` (and its pdb) into `<host dir>/game/<variant>/`, and replaces
-`<host dir>/game/` as a whole, so a build that is no longer verified loses its folder. A variant that fails to build
+It builds `managed/Kiln.Game` in Release with `KilnGameDump=<dump>` and `KilnGameVariant=<side>-<sha12>` once per
+variant, all in one MSBuild call (`$KILN_OUT/build-game/variants.proj`, log `variants.log`; each variant in its own
+folders, `$KILN_OUT/dotnet/bin/Kiln.Game/release_<variant>/`; Kiln.Api and Kiln.World are built once). When that call
+fails, or with `KILN_ONE_SOLUTION=0`, it runs `dotnet build` for one variant after the other. It copies each `Kiln.Game.dll` (and its pdb) into `<host dir>/game/<variant>/`, and replaces
+`<host dir>/game/` as a whole, so a build that is no longer verified loses its folder. A variant that fails to build alone
 stops it with the build's error lines and the log's path (`$KILN_OUT/build-game/<variant>.log`). It reads the dumps
 and records only: no exe is read or named. On the committed dumps (game svn 1287369) it makes two 3,563,520-byte dlls,
 `client-5d9ef2f140b8` and `server-f0d824be7fcd`, the program views of §4.5 included (measured 2026-11-15 on the tree of
