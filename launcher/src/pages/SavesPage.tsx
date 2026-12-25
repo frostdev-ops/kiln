@@ -247,10 +247,12 @@ export default function SavesPage() {
           />
         )}
         {oldCopies.data?.map((c) => (
-          <div key={c.folder} data-testid="saves-old-copies" className="k-row k-muted" style={{ gap: 8, flexWrap: "wrap", padding: "10px 16px" }}>
+          <div key={c.folder} data-testid="saves-old-copies" className="k-row k-muted" style={{ gap: 8, flexWrap: "wrap", padding: "10px 8px" }}>
             <span>{t("saves.oldCopies", { count: c.count })}</span>
-            <span className="k-mono" style={{ overflowWrap: "anywhere", minWidth: 0 }}>{c.folder}</span>
-            <Button size="s" onClick={() => api.appOpenPath(c.folder).catch((e) => toast.error(e))}>{t("saves.oldCopiesOpen")}</Button>
+            <span className="k-row" style={{ gap: 8, minWidth: 0 }}>
+              <span className="k-mono" style={{ overflowWrap: "anywhere", minWidth: 0 }}>{c.folder}</span>
+              <Button size="s" onClick={() => api.appOpenPath(c.folder).catch((e) => toast.error(e))}>{t("saves.oldCopiesOpen")}</Button>
+            </span>
           </div>
         ))}
       </Card>
