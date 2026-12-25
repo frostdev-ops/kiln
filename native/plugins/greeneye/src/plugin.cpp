@@ -44,6 +44,7 @@ kcompat::Host H{nullptr, 0, "greeneye"};
 uint32_t g_side = KILN_SIDE_SERVER;
 std::mutex g_file_mu;
 FILE* g_file = nullptr;  // logs/greeneye-loader.log: the loader.log Greeneye's mod authors ask for, in Kiln's logs
+fs::path g_log_file;     // its path; empty = it could not be rolled over and grows until the next start
 std::mutex g_mod_ids_mu;
 std::vector<std::string> g_mod_ids;  // ModLog index -> id
 std::string g_stepped_aside;
@@ -134,6 +135,19 @@ struct Entry {
 };
 std::vector<Entry> g_entries;
 
+// A long session keeps its last 10 to 20 MB: the full file becomes greeneye-loader.old.log (in place of the one before)
+// and a fresh one takes over (Greeneye Loader 1.2.3's limit). Under g_file_mu.
+void roll_log() {
+    constexpr long long kFull = 10ll * 1024 * 1024;
+    if (g_log_file.empty() || _ftelli64(g_file) <= kFull) return;
+    const fs::path old = g_log_file.parent_path() / L"greeneye-loader.old.log";
+    std::fclose(g_file);
+    const bool moved = MoveFileExW(g_log_file.c_str(), old.c_str(), MOVEFILE_REPLACE_EXISTING) != 0;
+    g_file = _wfsopen(g_log_file.c_str(), moved ? L"w" : L"a", _SH_DENYWR);
+    if (g_file && moved) std::fputs("[log continued: the earlier part is in greeneye-loader.old.log]\n", g_file);
+    if (!moved) g_log_file.clear();
+}
+
 void file_line(const std::string& text) {
     std::lock_guard lock(g_file_mu);
     if (!g_file) return;
@@ -141,6 +155,7 @@ void file_line(const std::string& text) {
     GetLocalTime(&t);
     std::fprintf(g_file, "[%02d:%02d:%02d.%03d] %s\n", t.wHour, t.wMinute, t.wSecond, t.wMilliseconds, text.c_str());
     std::fflush(g_file);
+    roll_log();
 }
 
 // mod.json: greeneye_json.h (FindKey, JsonString, JsonBool, JsonInt, the reader Greeneye Loader uses).
@@ -461,8 +476,11 @@ void KILN_CALL on_ready(void*) {
     // 3. start
     {
         std::lock_guard lock(g_file_mu);
-        g_file = _wfsopen((H.path(KILN_PATH_LOGS) / L"greeneye-loader.log").c_str(), L"w", _SH_DENYWR);
+        g_log_file = H.path(KILN_PATH_LOGS) / L"greeneye-loader.log";
+        g_file = _wfsopen(g_log_file.c_str(), L"w", _SH_DENYWR);
     }
+    // what a later copy of Greeneye Loader (1.2.4 and newer) says it leaves the mods to
+    SetEnvironmentVariableA("GREENEYE_LOADER", (std::string(kUpstreamVersion) + " as kiln-greeneye").c_str());
     g_hot = kcompat::exists(folder / L"hotreload.enable");
     Log("kiln-greeneye %s (GreeneyeHost API %u, as Greeneye Loader %s) on %s: %s; %zu mod(s)%s", kPluginVersion,
         kGreeneyeApiVersion, kUpstreamVersion, g_side == KILN_SIDE_SERVER ? "the server" : "the client",
@@ -504,6 +522,7 @@ void KILN_CALL on_ready(void*) {
     // frame commits there. A kiln.gate.functions subscriber runs inside Kiln's link, after the mods' links (they hold
     // their leases while it runs): Poll() would wait and RetireDue() would skip, so it is not used here.
     hot::InstallSafePoint();
+    hot::WriteHookList();
     hot::StartWatcher();
     if (g_hot && g_side == KILN_SIDE_CLIENT) {
         KilnHandle h = 0;
