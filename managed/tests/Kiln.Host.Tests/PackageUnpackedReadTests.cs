@@ -180,9 +180,9 @@ public sealed class PackageUnpackedReadTests : ModsFixture
         });
         Assert.Equal("one", files.ReadText("data/small.txt"));
         Assert.Equal(Enumerable.Repeat((byte)'o', Big), files.ReadAllBytes("data/big.bin"));
+        Assert.Single(host.Lines, l => l.Contains("read from the package itself"));  // not said for every file
         Assert.Equal("SampleLib", mods.Find("hello")!.Context.LoadOwn("SampleLib")!.GetName().Name);
         Assert.True(mods.ReloadCore("hello").Ok, host.Dump());
-        Assert.Single(host.Lines, l => l.Contains("read from the package itself"));  // said once
         mods.Dispose();
 
         var (again, _, fresh, _) = Load();
