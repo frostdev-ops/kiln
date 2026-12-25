@@ -35,9 +35,10 @@ def dep(step):
 
 
 def number(version):
-    """A release's version as it sorts: 0.2.0-dev.33.9 < 0.2.0-dev.33.10 < 0.2.0."""
-    base, _, pre = version.partition("-dev")
-    return [int(x) for x in base.split(".")], not pre, [int(x) for x in re.findall(r"\d+", pre)]
+    """A release's version as it sorts: 0.2.0-dev.33.9 < 0.2.0-dev.33.10+beta.2 < 0.2.0-dev.33.10 < 0.2.0. A test build stands below its release, as in feed.rs."""
+    name, _, beta = version.partition("+beta.")
+    base, _, pre = name.partition("+")[0].partition("-")
+    return [int(x) for x in base.split(".")], not pre, [int(x) for x in re.findall(r"\d+", pre)], not beta, int(beta or 0)
 
 
 def report(verdict, message, facts=()):

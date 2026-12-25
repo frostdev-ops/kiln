@@ -29,6 +29,8 @@ GAME = "/player/steam/steamapps/common/Enshrouded"
 LOG = "/player/data/logs/launcher.log"
 BUTTON = "Update"
 SETTINGS = {"updateCheck": True, "savesKeep": 7}
+PATIENCE = 120   # s for one thing that the launcher does by itself. It has seconds of its own to do most of them; a machine that packs a release meanwhile is slow, and a
+                 # wait costs nothing where it does it
 
 
 def feeds(root, channel):
@@ -179,24 +181,24 @@ def main():
         return session.poll() is None
     try:
         n = re.escape(new)
-        facts["started"] = until(r"Kiln Launcher \S+ \(pid \d+", 90, alive)
-        facts["offered"] = facts["started"] and until(rf"automatic check \([a-z]+\): \S+ offers {n}\b", 45, alive)
+        facts["started"] = until(r"Kiln Launcher \S+ \(pid \d+", PATIENCE, alive)
+        facts["offered"] = facts["started"] and until(rf"automatic check \([a-z]+\): \S+ offers {n}\b", PATIENCE, alive)
         screen("1-offer")
         if facts["offered"]:
             with open("/player/bus", encoding="ascii") as f:
                 env["DBUS_SESSION_BUS_ADDRESS"] = f.read().strip()
-            p = subprocess.run([sys.executable, "-I", os.path.abspath(__file__), "press"], capture_output=True, text=True, timeout=90, **player)
+            p = subprocess.run([sys.executable, "-I", os.path.abspath(__file__), "press"], capture_output=True, text=True, timeout=PATIENCE + 60, **player)
             print(p.stdout + p.stderr, flush=True)
             facts["pressed"], facts["buttons"] = p.returncode == 0, p.stdout.strip().splitlines()[-1:]
         if facts.get("pressed"):
             facts["heard"] = until("update: install requested", 5, alive)
-            facts["in_place"] = until(rf"{n} from \S+ is in place", 120, alive)
+            facts["in_place"] = until(rf"{n} from \S+ is in place", PATIENCE, alive)
             screen("2-in-place")
             facts["file"] = sha256(app)
-            facts["restarted"] = facts["in_place"] and until(rf"restarting into {n}\b", 40, alive)
-            facts["runs"] = facts["restarted"] and until(rf"Kiln Launcher {n} \(pid \d+", 90)
-            facts["updated"] = facts["runs"] and until(rf"updated from \S+ to {n}\b", 10)
-            end = time.monotonic() + 90
+            facts["restarted"] = facts["in_place"] and until(rf"restarting into {n}\b", PATIENCE, alive)
+            facts["runs"] = facts["restarted"] and until(rf"Kiln Launcher {n} \(pid \d+", PATIENCE)
+            facts["updated"] = facts["runs"] and until(rf"updated from \S+ to {n}\b", 30)
+            end = time.monotonic() + PATIENCE
             while facts["updated"] and receipt() == facts["game_before"] and time.monotonic() < end:
                 time.sleep(0.5)
             until(r"runtime_install-\S+ done", 10 if facts["updated"] else 0)
@@ -221,12 +223,12 @@ def main():
 
 
 def press():
-    """Looks for a button with exactly this name in every program of the session, for half a minute, and presses it until the log says that it was heard."""
+    """Looks for a button with exactly this name in every program of the session, for as long as PATIENCE, and presses it until the log says that it was heard."""
     import gi
     gi.require_version("Atspi", "2.0")
     from gi.repository import Atspi
     Atspi.init()
-    seen, end = [], time.monotonic() + 45
+    seen, end = [], time.monotonic() + PATIENCE
 
     def buttons(node, depth=0):
         if node is None or depth > 60:

@@ -211,7 +211,8 @@ class SelfUpdate(unittest.TestCase):
                 self.assertEqual((want, True), (verdict, words in message), message)
 
     def test_versions_sort_as_releases_do(self):
-        versions = ["0.2.0-dev.9", "0.2.0-dev.10", "0.2.0-dev.33", "0.2.0-dev.33.9", "0.2.0-dev.33.10", "0.2.0", "0.2.1-dev.1", "1.0.0"]
+        versions = ["0.2.0-dev.9", "0.2.0-dev.10", "0.2.0-dev.33", "0.2.0-dev.33.9", "0.2.0-dev.33.10+beta.2", "0.2.0-dev.33.10", "0.2.0", "0.2.1-dev.1", "1.0.0-beta.1",
+                    "1.0.0-beta.2", "1.0.0"]
         self.assertEqual(versions, sorted(reversed(versions), key=self.IT.number))
 
     def test_the_addresses_are_the_launchers(self):
