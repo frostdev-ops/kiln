@@ -36,6 +36,7 @@ enum: Unknown, Queued, Pressed, Dispatched, TimedOut, Cancelled
 
 ## Client — The game client: side, session state, the local player, and the client world's tick.
 - `static Available { get; } -> bool` — True when the kiln.client service is there (any Kiln with hooks enabled).
+- `const CharacterCapability = "characters.local" -> string` `1.0.0` — The capability row: the character this player plays can be read (a game client of a measured build; off on a...
 - `static ClientWorldSession { get; } -> uint` — Client worlds since the game started (one per hosted or joined game).
 - `static ClientWorldSteps { get; } -> ulong` — Client-world steps since the game started.
 - `static ClipboardAvailable { get; } -> bool` `0.2.40` — `Client.CopyToClipboard` can copy here: a game client on a system with a clipboard Kiln writes (Windows, and Proton...
@@ -51,10 +52,13 @@ enum: Unknown, Queued, Pressed, Dispatched, TimedOut, Cancelled
 - `static LocalPlayer { get; } -> EntityId` — The local player's entity, `EntityId.None` in the menu, while loading, before the player spawned, or on a server.
 - `static NextTick() -> Client.NextTickAwaitable` — `await Client.NextTick()` continues on the main thread at the next client-world step.
 - `static OpenUrl(string url) -> Task<UrlOpenResult>` `0.2.30` — Asks the player (a Kiln dialog showing the full host and "Open" / "Copy" / "Cancel") and opens `url` in the system...
+- `const PlayersCapability = "characters.client_players" -> string` `1.0.0` — The capability row: the other players of the world can be listed on a game client (a measured build; off on a...
 - `static Post(Action work) -> void` — Runs `work` on the game's main thread before the client world's next step.
 - `static ServerWorldSession { get; } -> uint` — Server worlds since the game started (one per hosted game).
 - `static State { get; } -> ClientState` — What runs right now.
 - `static Tick -> TickHandler?` — One client-world step (about 60 a second while in game; nothing in the menu), on the game's main thread.
+- `static TryGetCharacter(out LocalCharacter character) -> bool` `1.0.0` — The character the local player plays in the world the game is in (hosting or joined, a server without Kiln or the...
+- `static TryGetOtherPlayers(out IReadOnlyList<ClientPlayer> players) -> bool` `1.0.0` — The other players in the world, as this game client knows them: hosting or joined, a server without Kiln or the mod too.
 
 ## Client.NextTickAwaitable — What `Client.NextTick` returns: await it to continue on the main thread at the next client-world step.
 - `GetAwaiter() -> Client.NextTickAwaitable.Awaiter` — The awaiter that posts the continuation to the next client-world step.
@@ -64,6 +68,14 @@ enum: Unknown, Queued, Pressed, Dispatched, TimedOut, Cancelled
 - `IsCompleted { get; } -> bool` — Always false: the continuation never runs inline.
 - `OnCompleted(Action continuation) -> void` — Queues `continuation` to run on the main thread at the next client-world step.
 - `UnsafeOnCompleted(Action continuation) -> void` — The same as `Awaiter.OnCompleted`: queues `continuation` for the next client-world step.
+
+## ClientPlayer `1.0.0` — Another player, as a game client knows them (`Client.TryGetOtherPlayers`).
+- `ClientPlayer(EntityId Entity, string Name, bool IsLoaded, WorldPosition? Position)`
+- `DisplayName { get; } -> string` — What to show: `ClientPlayer.Name`, or "Player" and the entity's number while the name is not known.
+- `Entity { get; init; } -> EntityId` — The player's entity: the same id in the server's world, so a client and the mod's server side can talk about the...
+- `IsLoaded { get; init; } -> bool` — The character is in this client's world (the server sends it here): its position is known and its entity can be read...
+- `Name { get; init; } -> string` — The character's name; "" while this client has not seen it since it entered the world.
+- `Position { get; init; } -> WorldPosition?` — Where the character is; null unless `IsLoaded`.
 
 ## ClientState — What runs in this process.
 enum: Menu, DedicatedServer, Hosting, Remote
@@ -108,6 +120,7 @@ enum: PrimaryAttack, SecondaryAttack, Block, Dodge, Jump, Interact, Sneak `0.2.5
 - `static HeldItem { get; } -> ItemId?` `0.2.45` — The item the local player held at the last sample, or null.
 - `static HotbarSlot { get; } -> int?` `0.2.71` — The local player's selected action bar (hotbar) slot, or null when Kiln has no read of it.
 - `static IsHeld(GameAction action) -> bool` — Whether `action` was held at the last sample.
+- `static IsHeldInGame(GameAction action) -> bool` `1.0.0` — Whether `action` is down in what the game itself gets: held by the player's keys or controller, or by any mod.
 - `static OnSample(GameInputHandler handler) -> IDisposable` — Calls `handler` for each local input sample until the returned handle is disposed.
 - `static OnSampleWith(GameInputHandler handler, GameInputOptions options) -> IDisposable` `0.2.68` — Calls `handler` for each local input sample until the returned handle is disposed, with `options`.
 - `static Play(GameInputOptions options = GameInputOptions.None) -> GameInputPlayer` `0.2.68` — A new `GameInputPlayer`: presses, holds and releases of the local player's actions, a direction for them and the...
@@ -157,6 +170,14 @@ enum: None, Gate, Skipped, Changed, NoPlayer, WorldEnded, Ended, Unsupported, Bl
 - `Player { get; } -> EntityId` — The local player.
 - `Press(GameAction action) -> void` — Sets `action` for this sample.
 - `Release(GameAction action) -> void` — Clears `action` for this sample.
+
+## LocalCharacter `1.0.0` — The character a player plays on this computer (`Client.TryGetCharacter`).
+- `LocalCharacter()`
+- `LocalCharacter(Guid Id, string Name, uint ClientWorldSession)`
+- `ClientWorldSession { get; init; } -> uint` — The world it is playing (`Client.ClientWorldSession`).
+- `DisplayName { get; } -> string` — What to show: `LocalCharacter.Name`, or "Character" when there is none; never null.
+- `Id { get; init; } -> Guid` — The game's CharacterId: the same for this character on every server and world, across restarts and a rename, so it...
+- `Name { get; init; } -> string` — Its name as the game's character list shows it (not the platform's user name); "" when the game has none.
 
 ## UrlOpenResult `0.2.30` — What `Client.OpenUrl` did.
 enum: Opened, Declined, Refused, Unavailable

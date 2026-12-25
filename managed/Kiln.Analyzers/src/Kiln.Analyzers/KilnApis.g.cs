@@ -1452,6 +1452,7 @@ internal static partial class KilnApis
         "P:Kiln.ClientItems.ReadsAvailable=items.client_reads,kiln.items.client", // ClientItemsNative.T != null: Services.Get("kiln.items.client"); Is("items.client_reads")
         "P:Kiln.ClientSkills.CanRequest=client.skill_input", // Is("client.skill_input")
         "P:Kiln.ClientTime.Available=time.client", // [CapabilityGuard("time.client")]
+        "P:Kiln.ClientWeather.Available=time.client_weather", // [CapabilityGuard("time.client_weather")]
         "P:Kiln.Combat.Available=kiln.combat", // CombatNative.T != null: Services.Get("kiln.combat")
         "P:Kiln.Combat.HitsAvailable=kiln.combat", // CombatNative.T != null: Services.Get("kiln.combat")
         "P:Kiln.Commands.DoubledPrefixAvailable=chat.double_prefix", // [CapabilityGuard("chat.double_prefix")]

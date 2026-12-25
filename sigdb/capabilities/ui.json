@@ -392,11 +392,11 @@
       "writes": [
         {
           "what": "kiln.ui's crafting-menu extension point (tabs, subcategories): content.recipe_menu's hook",
-          "at": "native/core/abi/services/kiln_ui.h:1788"
+          "at": "native/core/abi/services/kiln_ui.h:1800"
         }
       ],
       "evidence": [
-        "native/core/abi/services/kiln_ui.h:1788"
+        "native/core/abi/services/kiln_ui.h:1800"
       ],
       "confidence": "guess",
       "note": "kiln.ui's crafting-menu extension point (tabs, subcategories): content.recipe_menu's hook"
@@ -417,8 +417,8 @@
         ]
       },
       "evidence": [
-        "native/services/ui/ui.cpp:1052",
-        "native/services/ui/ui.cpp:1168-1170",
+        "native/services/ui/ui.cpp:1054",
+        "native/services/ui/ui.cpp:1170-1172",
         "native/services/ui/owner_retire.cpp:35-40",
         "native/services/ui/hud_panels.h:31-38",
         "native/core/src/api.cpp:441-444",
@@ -442,8 +442,8 @@
       },
       "evidence": [
         "native/services/ui/ui.cpp:788-795",
-        "native/services/ui/ui.cpp:1164",
-        "managed/Kiln.Host/GameplayBuildDemand.cs:49-55"
+        "native/services/ui/ui.cpp:1166",
+        "managed/Kiln.Host/GameplayBuildDemand.cs:63-69"
       ],
       "confidence": "checked",
       "note": "Kiln.Host tells kiln.ui before the game's entry point that an installed mod uses character overlays, so the overlay is linked into the model G-buffer shaders. It only sets a flag."
@@ -805,7 +805,7 @@
       },
       "evidence": [
         "native/core/abi/services/kiln_ui_hudpanels.h:51-65",
-        "native/services/ui/ui.cpp:1169-1171",
+        "native/services/ui/ui.cpp:1171-1173",
         "native/services/ui/hud_panels.h:62-69",
         "managed/services/Kiln.Ui/UiHudNativePanels.cs:176-188",
         "native/services/ui/game.cpp:960-966"
@@ -1009,7 +1009,7 @@
         ]
       },
       "evidence": [
-        "native/core/abi/services/kiln_ui.h:1741"
+        "native/core/abi/services/kiln_ui.h:1753"
       ],
       "confidence": "guess",
       "note": "kiln.ui's UI tick after the game's UI frame (a callback point, no game writes of its own)"
@@ -1100,14 +1100,14 @@
         {
           "symbol": "render/client.CameraWritten",
           "mode": "observe",
-          "at": "native/services/ui/render.cpp:432"
+          "at": "native/services/ui/render.cpp:436"
         }
       ],
       "api": [
         "Render.WorldToScreen"
       ],
       "evidence": [
-        "native/services/ui/render.cpp:419-434"
+        "native/services/ui/render.cpp:423-438"
       ],
       "confidence": "checked",
       "note": "the game's camera read at render/client.CameraWritten for world-space drawing; the log line says read only"
@@ -2681,7 +2681,7 @@
       ],
       "evidence": [
         "managed/services/Kiln.Ui/UiCapabilities.cs:255",
-        "native/services/ui/render.cpp:368"
+        "native/services/ui/render.cpp:372"
       ],
       "confidence": "checked",
       "note": "images over four-cornered areas in Kiln's overlay (kiln.render v6 image_quad), WorldDraw.Image's planes in the world; the camera is render.camera's row"

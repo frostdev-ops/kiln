@@ -345,7 +345,7 @@
         {
           "symbol": "markers/MapDeleteRead",
           "mode": "steer",
-          "at": "native/services/markers/surfaces.cpp:1313"
+          "at": "native/services/markers/surfaces.cpp:1315"
         }
       ],
       "api": [
@@ -355,7 +355,7 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/markers-map-delete.json:1-5",
-        "native/services/markers/surfaces.cpp:1271-1286",
+        "native/services/markers/surfaces.cpp:1273-1288",
         "native/services/markers/link.cpp:108-117",
         "native/services/markers/tests/map_delete_sigdb_test.py:1-20"
       ],
@@ -382,15 +382,15 @@
             "markers/pin_colors.count"
           ],
           "literals": [
-            "native/services/markers/map_list.cpp:212-217 the scheme bytes 0-7 (keen::CustomMapMarkerColorScheme) of the game's 8 custom-marker colours and their bundle colours, compiled in; only the count is checked against markers/pin_colors.count"
+            "native/services/markers/map_list.cpp:228-233 the scheme bytes 0-7 (keen::CustomMapMarkerColorScheme) of the game's 8 custom-marker colours and their bundle colours, compiled in; only the count is checked against markers/pin_colors.count"
           ],
-          "at": "native/services/markers/map_list.cpp:83"
+          "at": "native/services/markers/map_list.cpp:99"
         }
       ],
       "evidence": [
         "native/services/markers/surfaces.cpp:356-376",
-        "native/services/markers/map_list.cpp:205-256",
-        "native/services/markers/map_list.cpp:83"
+        "native/services/markers/map_list.cpp:221-272",
+        "native/services/markers/map_list.cpp:99"
       ],
       "confidence": "checked",
       "note": "a row's pin colour scheme byte written into its map entry (guards only, no calls or hooks)"
@@ -406,7 +406,7 @@
         {
           "symbol": "markers/MapIconDraw",
           "mode": "steer",
-          "at": "native/services/markers/pin_size.cpp:171"
+          "at": "native/services/markers/pin_size.cpp:228"
         }
       ],
       "writes": [
@@ -417,7 +417,7 @@
             "markers/entry.own_pin",
             "markers/entry.size"
           ],
-          "at": "native/services/markers/pin_size.cpp:110"
+          "at": "native/services/markers/pin_size.cpp:148"
         }
       ],
       "api": [
@@ -428,7 +428,7 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/markers.json:1-5",
-        "native/services/markers/pin_size.cpp:144",
+        "native/services/markers/pin_size.cpp:201",
         "native/services/markers/tests/pin_size_test.cpp:1-21",
         "tools/sigport/tests/test_markers_map_pin_size.py:1-5"
       ],
@@ -690,8 +690,8 @@
         "MapGameMarkers.Current"
       ],
       "evidence": [
-        "native/services/markers/surfaces.cpp:794-851",
-        "native/services/markers/surfaces.cpp:922-958",
+        "native/services/markers/surfaces.cpp:796-853",
+        "native/services/markers/surfaces.cpp:924-960",
         "native/core/abi/services/kiln_markers_map.h:15-31"
       ],
       "confidence": "checked",
@@ -719,7 +719,7 @@
         {
           "symbol": "markers/ReplicateHiddenTest",
           "mode": "steer",
-          "at": "native/services/markers/surfaces.cpp:763-766"
+          "at": "native/services/markers/surfaces.cpp:765-768"
         }
       ],
       "api": [
