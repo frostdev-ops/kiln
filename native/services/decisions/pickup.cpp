@@ -166,9 +166,9 @@ void ready() {
         return not_in("a constant of the walk-over helper's arguments did not resolve (events/pickup.*)", KILN_CAP_REASON_SYMBOL_MISSING, KILN_LOG_WARN);
     if (std::string layout_why; !pickup::drop_layout(kiln::game_enum::types(api), c, &g_drop, &layout_why))
         return not_in(layout_why.c_str(), KILN_CAP_REASON_SYMBOL_MISSING, KILN_LOG_WARN);
-    if (g_drop.template_fallback && !gf::world::getTemplateComponent::is_resolved())
-        return not_in("GetTemplateComponent did not resolve: the samples could not read a drop's template item where this build's helper "
-                      "falls back to it", KILN_CAP_REASON_SYMBOL_MISSING, KILN_LOG_WARN);
+    if (g_drop.template_fallback && (!gf::world::getTemplateComponent::is_resolved() || !api->feature(ks("world.template_values"))))
+        return not_in("GetTemplateComponent or world.template_values did not resolve: the samples could not read a drop's template item "
+                      "where this build's helper falls back to it", KILN_CAP_REASON_SYMBOL_MISSING, KILN_LOG_WARN);
     if (!host::world_layout_known())
         return not_in("the world layout constants world.storage, storage.kind and items/storage.next_id did not resolve: the hook could not tell the server world "
                       "from a hosting client's client and prediction worlds",

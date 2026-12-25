@@ -25,8 +25,8 @@
     "native/services/decisions/pickup.cpp:42": "constexpr uint32_t kRangeReceiver",
     "native/services/decisions/pickup.cpp:95-118": "void pickup_body(void",
     "native/services/decisions/pickup.cpp:103": "std::memset(out, 0, 8",
-    "native/services/decisions/pickup.cpp:156-196": "void ready() {",
-    "native/services/decisions/pickup.cpp:199": "auto sub = gf::decisions",
+    "native/services/decisions/pickup.cpp:154-194": "void ready() {",
+    "native/services/decisions/pickup.cpp:197": "auto sub = gf::decisions",
     "native/services/decisions/pickup_core.h:116-160": "inline bool drop_layout"
   }
 }
