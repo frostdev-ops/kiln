@@ -98,7 +98,7 @@ class Gates(unittest.TestCase):
                      TEXT.index("# ---------------------------------------------------------------- 1. export")]
         a = TEXT.index("if ((docs_once)) && resume_py check")
         folder = TEXT[a:TEXT.index("\nfi\n", a) + 4]
-        last = re.search(r"^gates_seen wait.*\nif stage_run folder; then$", TEXT, re.M).group(0).splitlines()[0]
+        last = re.search(r"^gates_seen wait.*\nearly_stage preflight\nif stage_run folder; then$", TEXT, re.M).group(0).splitlines()[0]
         script = "\n".join([
             "set -euo pipefail", f"repo={self.repo} here={self.d}/here lib={HERE}/lib work={self.work} out={self.out} src={self.work}/src",
             "stamps=$work/stamps log=$work/release.log t0=$(date +%s) cur_stage='' version=1.2.3 launcher_only=0 worktree=0 channel=dev",
