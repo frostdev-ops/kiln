@@ -373,7 +373,7 @@ carries over any connection. The connection, the door and every helper may go aw
   buildx starts (its own option does nothing where Docker uses systemd): `docker run` one, as `server-image.sh` does.
 - **What a run is worth**: the door writes `"door": {"trust": "release" or "", "exit": N}` into the `plan.json` that it keeps: whether the run took its files only from
   what releases made, and how the door ended it (`null` until then). Everything else there is what another machine says. A release counts a run that a door brought only with
-  `release` and 0 (`known.py`); a run without this field was made on this machine.
+  `release` and 0 (`known.py`); in the folders of `build.runs` a run without this field counts for nothing.
 - **The machine of a run is lost**: the same command on another one, with the same door, goes on. Builds come from the shared store. The door
   tells what was found before (`before`): a red or unsure step keeps its answer, a red try still counts, an effect that happened is not done
   again; checks that passed run once more. A step that was red in an earlier run with the same inputs says so.

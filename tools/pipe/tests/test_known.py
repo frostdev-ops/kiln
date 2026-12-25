@@ -142,6 +142,10 @@ exit 1
         self.w.check_whole(want=1)
         self.assertIn("its answer is FAIL", self.asked(NONE))
 
+    def door_said(self, place="runs-of-the-door", trust="release", code=0):
+        for path in glob.glob(f"{self.w.base}/{place}/*/plan.json"):
+            put(path, json.dumps({**json.loads(read(path)), "door": {"trust": trust, "exit": code}}))
+
     def test_what_the_door_brought(self):
         """A run of another machine: this store knows nothing of it, and the folder with its results is enough."""
         self.w.check_whole()
@@ -150,6 +154,8 @@ exit 1
             for n in ("accept.jsonl", "alive", "made"):
                 shutil.rmtree(f"{self.w.base}/runs-of-the-door/{p}/{n}", ignore_errors=True)
         shutil.rmtree(f"{self.w.base}/store")
+        self.assertIn("its door says nothing about it", self.asked(NONE))   # an older door, or somebody who copied a folder there
+        self.door_said()
         self.assertIn("nobody knows the environment of check-each/", self.asked(NONE))   # no [build] in the data file, so no commit says it
         self.addCleanup(self.w.git, "reset", "-q", "--hard", self.w.git("rev-parse", "HEAD"))
         with open(f"{self.w.kiln}/docs/kiln/release-notes/{V}.toml", "a", encoding="utf-8") as f:
@@ -158,16 +164,15 @@ exit 1
         self.w.check_whole()
         shutil.rmtree(f"{self.w.base}/runs-of-the-door")
         os.rename(f"{self.w.base}/runs", f"{self.w.base}/runs-of-the-door")
+        self.door_said()
         shutil.rmtree(f"{self.w.base}/store")
         self.asked("checked as a whole", 0)
 
     def test_what_the_door_says_stands_above_the_run(self):
         """Any run may write into the part of the shared store that is not a release's, and a journal says what a machine wants it to say."""
         self.w.check_whole()
-        for door, why in (({"trust": "", "exit": 0}, "it was no run for a release"), ({"trust": "release", "exit": 3}, "its door ended it with 3"),
-                          ({"trust": "release", "exit": None}, "its door has not ended it"), ({"trust": "release", "exit": 0}, None)):
-            for path in glob.glob(f"{self.w.base}/runs/*/plan.json"):
-                put(path, json.dumps({**json.loads(read(path)), "door": door}))
+        for trust, code, why in (("", 0, "it was no run for a release"), ("release", 3, "its door ended it with 3"), ("release", None, "its door has not ended it"), ("release", 0, None)):
+            self.door_said("runs", trust, code)
             self.assertIn(why or "checked as a whole", self.asked(NONE if why else "checked as a whole", 1 if why else 0))
 
     def test_a_release_without_its_full_check(self):
@@ -242,18 +247,18 @@ class Proved(unittest.TestCase):
         self.assertIn("1 keys hold a value of the machine and are taken as said", r.out)
 
     def test_the_checks_before_the_freeze(self):
-        """The receipt names the full check, and the one of what was touched since the release before. Without them it is made too, and says so."""
+        """The receipt names the full check, and the one of what was touched since the release before. A release without them says why, and the receipt is made too."""
         self.assertEqual([], self.receipt["before_freeze"])
         l = types.SimpleNamespace(tree=types.SimpleNamespace(repo=self.w.kiln, env=None, commit=self.w.git("rev-parse", "HEAD")))
-        built, places = self.receipt["commit"], [f"{self.w.base}/before"]
+        built, places = self.receipt["commit"], [f"{self.w.base}/before", f"{self.w.base}/before-elsewhere"]
         first = self.w.git("rev-list", "--max-parents=0", "HEAD").splitlines()[0]
         full, touched = "pipe check --full", f"pipe check --base v{OLD}"
         self.w.git("tag", "-f", f"v{OLD}", built)
         self.w.git("tag", "-f", f"v{V}", built)       # not the one before, and a test build is none
         self.w.git("tag", "-f", "v99.0.0", built)
 
-        def made(name, target, commit=built, answer="PASS", dirty=False, **more):
-            run = f"{places[0]}/{name}"
+        def made(name, target, commit=built, answer="PASS", dirty=False, place=0, **more):
+            run = f"{places[place]}/{name}"
             put(f"{run}/plan.json", json.dumps({"target": target, "commit": commit, "dirty": dirty, "steps": [{"step": "x"}], "answer": answer, **more}))
         real, state = known.runs_.Runs, known.report.state
         self.addCleanup(setattr, known.runs_, "Runs", real)
@@ -261,7 +266,8 @@ class Proved(unittest.TestCase):
         known.runs_.Runs = lambda place: types.SimpleNamespace(all=lambda: [types.SimpleNamespace(name=n, plan=lambda n=n: json.loads(read(f"{place}/{n}/plan.json")))
                                                                             for n in sorted(os.listdir(place))])
         known.report.state = lambda run: {"answer": run.plan()["answer"]}
-        os.makedirs(places[0])
+        for place in places:
+            os.makedirs(place)
         self.assertEqual(([], {full: [], touched: []}), known.before_freeze(l, built, V, places))
         made("a-red", "check:full", answer="FAIL")
         made("b-dirty", "check:full", dirty=True)
@@ -270,18 +276,20 @@ class Proved(unittest.TestCase):
         made("e-young", "check:changed", base=["0" * 40])
         made("ea-any-lane", "check:full", door={"trust": "", "exit": 0})
         made("eb-refused", "check:changed", base=[built], door={"trust": "release", "exit": 3})
+        made("ec-nothing-said", "check:full", place=1)
         found, open_ = known.before_freeze(l, built, V, places)
         self.assertEqual([], found)
-        for command, whys in ((full, ("a-red: its answer is FAIL", "b-dirty: it looked at a checkout with changes", "c-elsewhere: its commit ", "ea-any-lane: it was no run for a release")),
+        for command, whys in ((full, ("a-red: its answer is FAIL", "b-dirty: it looked at a checkout with changes", "c-elsewhere: its commit ", "ea-any-lane: it was no run for a release",
+                                      "ec-nothing-said: its door says nothing about it")),
                               (touched, ("d-no-base: it compared with something younger", "e-young: it compared with something younger", "eb-refused: its door ended it with 3"))):
             self.assertEqual(len(whys), len(open_[command]))
             for why, said in zip(whys, open_[command]):
                 self.assertTrue(said.startswith(why), said)
-        made("f-full", "check:full", door={"trust": "release", "exit": 0})
+        made("f-full", "check:full", place=1, door={"trust": "release", "exit": 0})
         made("g-touched", "check:changed", base=[built])
         found, open_ = known.before_freeze(l, built, V, places)
         self.assertEqual({}, open_)
-        self.assertEqual([("f-full", full, []), ("g-touched", touched, [built])], [(r["run"], r["asked"], r["base"]) for r in found])
+        self.assertEqual([("f-full", full, []), ("g-touched", touched, [built])], sorted((r["run"], r["asked"], r["base"]) for r in found))
 
     def test_one_source_line(self):
         w = self.w

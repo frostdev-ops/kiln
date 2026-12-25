@@ -112,11 +112,16 @@ def accepts(tree):
     return release.parse_data(tree.read(release.data_path(version)).decode("utf-8", "replace"), version)["accept"] if version else []
 
 
-def refused(plan):
+def runs_in(places):
+    """[(run, whether a door brought it)]. places: the folder of this machine's own runs, then those where a door keeps the runs of other machines"""
+    return [(r, i > 0) for i, place in enumerate(places) for r in runs_.Runs(place).all()]
+
+
+def refused(plan, brought):
     """Why a run that a door brought does not count for a release, or "". Its journal is what another machine says; `door` in plan.json is what the door says."""
     door = plan.get("door")
-    if door is None:   # made on this machine
-        return ""
+    if door is None:
+        return "its door says nothing about it: whether it was a run for a release, and how it ended" if brought else ""
     if door.get("trust") != "release":
         return "it was no run for a release, so it may have used what any other run left in the shared store"
     if door.get("exit") != 0:
@@ -144,14 +149,14 @@ def find(l, built, store, places, scratch):
             seen[commit] = tree, graphs.load(tree, {"release": folder}), release.build_values(data) if data["build"] else None, accepts(tree)
         return seen[commit]
 
-    def lacks(run, p, target, now):
+    def lacks(run, brought, p, target, now):
         """Why this run does not count, or "" and its rows. now: the steps that target has in this checkout"""
         names = {s["step"] for s in p["steps"]}
         left_out = sorted(now - names)
         if left_out:
             return f"it left out {left_out[0]}{f' and {len(left_out) - 1} more' if left_out[1:] else ''}", None
-        if refused(p):
-            return refused(p), None
+        if refused(p, brought):
+            return refused(p, brought), None
         if p["dirty"]:
             return "it looked at a checkout with changes that are in no commit", None
         answer = report.state(run)["answer"]
@@ -192,12 +197,12 @@ def find(l, built, store, places, scratch):
     def newest(target):
         """(its newest whole green run or None, what the others lack)"""
         now, near = {s.name for s in l.graph.wanted(target)}, []
-        for run in [r for place in places for r in runs_.Runs(place).all()]:
+        for run, brought in runs_in(places):
             try:
                 p = run.plan()
                 if not now & {s["step"] for s in p["steps"]}:
                     continue
-                why, found = lacks(run, p, target, now)
+                why, found = lacks(run, brought, p, target, now)
             except PipeError as e:
                 why, found = str(e).splitlines()[0], None
             if found:
@@ -235,7 +240,7 @@ def before_freeze(l, built, version, places):
     if last:
         asked["check:changed"] = f"pipe check --base {tags[last]}"
 
-    def lacks(run, p):
+    def lacks(run, brought, p):
         answer = report.state(run)["answer"]
         if p["dirty"]:
             return "it looked at a checkout with changes that are in no commit"
@@ -245,16 +250,16 @@ def before_freeze(l, built, version, places):
             return f"its commit {p['commit'][:12]} is not one between the build ({built[:12]}) and this checkout"
         if p["target"] == "check:changed" and not (p.get("base") and all(within(b, tags[last]) for b in p["base"])):
             return f"it compared with something younger than {tags[last]}"
-        return refused(p)
+        return refused(p, brought)
 
     out, near = {}, {}
-    for run in [r for place in places for r in runs_.Runs(place).all()]:
+    for run, brought in runs_in(places):
         with contextlib.suppress(PipeError):
             p = run.plan()
             what = p["target"]
             if what not in asked or what in out:
                 continue
-            why = lacks(run, p)
+            why = lacks(run, brought, p)
             if why:
                 near.setdefault(what, []).append(f"{run.name}: {why}")
             else:
