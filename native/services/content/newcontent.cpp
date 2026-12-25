@@ -63,6 +63,7 @@
 #include "nlohmann/json.hpp"
 #include "pre_parts.h"
 #include "recipe_knowledge.h"  // the recipes a mod registered, for kiln.knowledge's boot build
+#include "recipe_unlock.h"  // "unlockedBy": the words, the requirement and the client's watch of "any of" pickups
 #include "recipe_water.h"
 #include "../recipe_list.h"  // a workshop's recipe list: its numbers from the running code, and the checked writes
 #include "registry_entries.h"
@@ -1085,6 +1086,9 @@ struct Def {
     int64_t water = -1;    // recipes: "water", RecipeInfo.waterCharges (charges per craft, recipe_water.h), < 0 = the template's
     std::vector<std::pair<uint32_t, int>> props;  // recipes: "props": crafting props that must be near, {id, place (the bit of requiredPropsMask)}, besides the base recipe's
     bool unlock_base = false;
+    recipe_unlock::Spec unlocked_by;      // recipes: "unlockedBy" (since 1.0); Kind None: "unlock" as above
+    uint32_t unlock_knowledge = 0;        // "knowledge:": its id
+    std::vector<uint32_t> unlock_items;   // "pickup:": the items' ids, as the last build resolved them
     KilnOwner owner = 0;
     std::string owner_label, source, text;  // text: the normalized definition (to see whether a redefinition changes it)
     std::string mod;                        // the owning mod's id ("mod <id>" / "pack <id>" owners)
@@ -1147,6 +1151,9 @@ bool initialize_registry(Def& d, uintptr_t address, const Schema& schema, const 
 std::vector<DefPtr> g_defs;         // in definition order
 uint64_t g_export_changes = 0;     // store_mutex: real mutations remain visible even after an A -> B -> A change
 std::atomic<uint64_t> g_version{1};  // +1 per change of the definitions
+// "unlockedBy" of several pickups: +1 per such recipe built (the client's watch is made again) and per requirement it moved
+// (the menu's copy of the recipes is made again).
+std::atomic<uint64_t> g_unlock_generation{0}, g_unlock_moves{0};
 
 // What item_definition_version and item_definitions answer from (definition_rows.h). Changed where a definition is, in the same hold
 // of store_mutex(). The null item is not in it, as it is not in the listing.
@@ -1926,6 +1933,70 @@ bool crafted_query(uint8_t* q, uint32_t size, uint32_t recipe, std::string* why)
     return true;
 }
 
+// keen::KnowledgeQueryData and its enums from the game's reflection, for "unlockedBy".
+recipe_unlock::Layout unlock_layout() {
+    recipe_unlock::Layout K;
+    K.id = field_offset("keen::KnowledgeQueryData", "knowledgeOrQueryId");
+    K.value = field_offset("keen::KnowledgeQueryData", "compareValue");
+    K.compare = field_offset("keen::KnowledgeQueryData", "compareOperator");
+    K.type = field_offset("keen::KnowledgeQueryData", "type");
+    K.explicit_player = field_offset("keen::KnowledgeQueryData", "isExplicitPlayerKnowledgeQuery");
+    const auto value_of = [](const char* type, const char* name) -> int64_t {
+        std::vector<std::pair<std::string, int64_t>> values;
+        if (enum_values(type, &values))
+            for (const auto& [n, v] : values)
+                if (n == name) return v;
+        return -1;
+    };
+    K.greater = value_of("keen::CompareOperator", "GreaterThan");
+    K.less = value_of("keen::CompareOperator", "LessThan");
+    K.equals = value_of("keen::CompareOperator", "Equals");
+    K.simple_count = value_of("keen::KnowledgeQueryDataType", "SimpleCount");
+    K.simple_flag = value_of("keen::KnowledgeQueryDataType", "SimpleFlag");
+    return K;
+}
+
+// "unlockedBy": the recipe's knowledge requirement written into `q` (cleared here). "start" asks about a game item every game
+// has (the wood logs: their knowledge object exists in every game), a comparison that always holds. "pickup:" of several items
+// stands on the first one here; a client then moves it to the one its player has (recipe_unlock::AnyWatch).
+bool write_unlock(Def& d, WorldState& ws, uint8_t* q, uint32_t size, std::string* why) {
+    if (d.unlocked_by.kind == recipe_unlock::Spec::Kind::None) return true;
+    const recipe_unlock::Layout K = unlock_layout();
+    if (!K.fits(size)) {
+        *why = "\"unlockedBy\": the game's reflection does not describe keen::KnowledgeQueryData as Kiln knows it";
+        return false;
+    }
+    std::memset(q, 0, size);
+    d.unlock_items.clear();
+    switch (d.unlocked_by.kind) {
+    case recipe_unlock::Spec::Kind::Start: {
+        NameRec wood{};
+        if (!resolve_item(ws, "Material_T1_Wood_Logs", &wood)) {
+            *why = "\"unlockedBy\": the game's wood logs are not in this world's items";
+            return false;
+        }
+        recipe_unlock::write(q, K, recipe_unlock::Ask::Exists, wood.id);
+        return true;
+    }
+    case recipe_unlock::Spec::Kind::Knowledge:
+        recipe_unlock::write(q, K, recipe_unlock::Ask::Has, d.unlock_knowledge);
+        return true;
+    case recipe_unlock::Spec::Kind::Pickup:
+        for (const std::string& name : d.unlocked_by.items) {
+            NameRec item{};
+            if (!resolve_item(ws, name, &item)) {
+                *why = "\"unlockedBy\": item " + name + " not found";
+                return false;
+            }
+            d.unlock_items.push_back(item.id);
+        }
+        recipe_unlock::write(q, K, recipe_unlock::Ask::PickedUp, d.unlock_items.front());
+        if (d.unlock_items.size() > 1) g_unlock_generation.fetch_add(1);
+        return true;
+    default: return true;
+    }
+}
+
 uintptr_t build_recipe(Def& d, WorldState& ws, std::string* why) {
     PhaseTimer pt(PH_BUILD_RECIPE);
     uintptr_t tmpl = 0;
@@ -2096,6 +2167,7 @@ uintptr_t build_recipe(Def& d, WorldState& ws, std::string* why) {
         if (!recipe_water::write(p, d.water, wf ? static_cast<int64_t>(wf->offset) : -1, wf ? wf->bytes : 0, why)) return 0;
     }
     if (!d.unlock_base) std::memset(p + L.r_know, 0, L.know_size);  // no knowledge needed (docs: "Unlock")
+    if (!write_unlock(d, ws, p + L.r_know, L.know_size, why)) return 0;
     std::memset(p + L.r_done, 0, L.know_size);                       // no "crafted once" tracking, unless asked for:
     if (d.track_crafted) {
         std::string w;
@@ -4938,6 +5010,32 @@ void client_diag(uintptr_t world) {
     }
 }
 
+// The client asks the game which of a recipe's "pickup:" items its player has and stands the requirement on that one
+// (recipe_unlock.h). Only the client: the crafting menu alone reads the requirement.
+void unlock_watch_step(uintptr_t world) {
+    static recipe_unlock::AnyWatch watch;
+    static std::vector<recipe_unlock::AnyRecipe> recipes;
+    static uint64_t listed = 0;
+    const uint64_t generation = g_unlock_generation.load(std::memory_order_acquire);
+    if (generation == 0) return;  // no such recipe this process
+    if (generation != listed) {
+        std::unique_lock lock(store_mutex(), std::try_to_lock);
+        if (!lock) return;  // a job thread has it: the next step
+        const int64_t id_at = unlock_layout().id;
+        recipes.clear();
+        for (const DefPtr& d : g_defs)
+            if (d->kind == KILN_CONTENT_RECIPES && !d->orphan && d->info && d->info_version == d->version && d->unlock_items.size() > 1 && id_at >= 0)
+                recipes.push_back({reinterpret_cast<uint8_t*>(d->info + L.r_know + static_cast<uintptr_t>(id_at)), d->unlock_items});
+        listed = generation;
+    }
+    const auto* know = static_cast<const KilnKnowledgeApi*>(
+        g_api->service(KilnStr{KILN_KNOWLEDGE_SERVICE, std::strlen(KILN_KNOWLEDGE_SERVICE)}, KILN_KNOWLEDGE_VERSION));
+    if (!watch.step(know, g_owner, listed, [] { return recipes; })) return;
+    g_unlock_moves.fetch_add(1, std::memory_order_acq_rel);
+    if (N.ui_refresh)
+        if (const uintptr_t ui = g_api->singleton(world, KilnStr{"G38UiPlayData", 13})) set_u32(ui + N.ui_version, 0xFFFFFFFFu);
+}
+
 void KILN_CALL on_client_pre(const KilnTickInfo* t, void*) {
     // probing owners belongs to the server tick while a server world runs here
     const uintptr_t w = g_api->world(KILN_WORLD_CLIENT);
@@ -4947,6 +5045,7 @@ void KILN_CALL on_client_pre(const KilnTickInfo* t, void*) {
     sync_world(KILN_WORLD_CLIENT, w, true);
     game_texts_sync(KILN_WORLD_CLIENT, g_ws[KILN_WORLD_CLIENT], true);
     item_names_step(w);  // item_name()'s copy (since 0.2.0-dev.32.17): only when the items, the language or a table changed
+    unlock_watch_step(w);
     missing_prepare_step();  // the lacking set and the null item's copies (once a second, when the index or the registry changed)
     const bool fresh = templates_changed(KILN_WORLD_CLIENT);
     // its own clones only: a clone the hosted server world has is written in the server world's Pre (retry_kitbash)
@@ -6476,6 +6575,7 @@ struct ExtCache {
     uintptr_t ext = 0;
     uint64_t ext_count = 0;
     uint64_t visibility = 0;
+    uint64_t unlocks = 0;  // g_unlock_moves: a "pickup:" requirement moved to another item
 };
 ExtCache g_ext[2];
 
@@ -6497,14 +6597,15 @@ void on_all_after(gf::content::recipeAll::AfterEvent& ev) {
     if (added.empty() && visibility->recipes.empty()) return;
     std::sort(added.begin(), added.end());
     ExtCache& c = g_ext[g_ws[KILN_WORLD_CLIENT].rreg == rreg ? 0 : 1];
-    if (c.reg != rreg || c.src != r->data || c.count != r->count || c.added != added || c.visibility != visibility->generation || (!c.ext && c.ext_count)) {
+    const uint64_t moves = g_unlock_moves.load(std::memory_order_acquire);
+    if (c.reg != rreg || c.src != r->data || c.count != r->count || c.added != added || c.visibility != visibility->generation || c.unlocks != moves || (!c.ext && c.ext_count)) {
         std::string why;
         const auto filtered = registry::filter_array(r->data, r->count, L.recipe.size, L.r_id, added, L.recipe_relocs, visibility->recipes, filter_io(), &why);
         if (!filtered) {
             LOGW("registry: crafting recipe view refused: %s; returning no recipes", why.c_str());
             r->data = 0; r->count = 0; return;
         }
-        c = ExtCache{rreg, r->data, r->count, added, filtered->data, filtered->count, visibility->generation};
+        c = ExtCache{rreg, r->data, r->count, added, filtered->data, filtered->count, visibility->generation, moves};
         LOGI("new content: the crafting UI sees %zu recipe(s) after registry visibility", filtered->count);
     }
     r->data = c.ext;
@@ -8393,6 +8494,7 @@ KilnResult nc_define(KilnOwner owner, uint32_t kind, const std::string& text, bo
         const std::string u = lower(str_of(j, "unlock"));
         if (!u.empty() && u != "always" && u != "base") return fail("\"unlock\" must be \"always\" or \"base\"");
         d->unlock_base = u == "base";
+        if (!recipe_unlock::parse(j, &d->unlocked_by, &err)) return fail(err);
         if (j.contains("props")) {
             if (!j["props"].is_array() || j["props"].size() > 8) return fail("\"props\" must be a list of at most 8 crafting props: {\"id\", \"index\"}");
             for (const json& x : j["props"]) {
@@ -8414,6 +8516,10 @@ KilnResult nc_define(KilnOwner owner, uint32_t kind, const std::string& text, bo
     d->mod = mod_of_label(d->owner_label);
     if (d->placeholder && j["placeholder"].contains("mod") && j["placeholder"]["mod"].is_string())
         d->mod = j["placeholder"]["mod"].get<std::string>();
+    if (d->unlocked_by.kind == recipe_unlock::Spec::Kind::Knowledge) {
+        std::string werr;
+        if (!recipe_unlock::knowledge_id(d->unlocked_by.knowledge, def_mod(*d), &d->unlock_knowledge, &werr)) return fail(werr);
+    }
     if (j.contains("registryFields")) {
         if (!j["registryFields"].is_object() || !j.contains("registryId") || !j["registryId"].is_string())
             return fail("registryFields requires a stable registryId and an object of Kiln fields");
