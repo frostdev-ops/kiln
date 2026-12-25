@@ -13,6 +13,7 @@ import subprocess
 import time
 
 import formats
+import slices
 from formats import PLAN_SCHEMA, PipeError, canonical, write_atomic
 from store import free_bytes, least_free
 
@@ -33,6 +34,8 @@ class Machine:
         share = [int(env[k]) for k in ("PIPE_CORES", "CMAKE_BUILD_PARALLEL_LEVEL") if re.fullmatch("[1-9][0-9]*", env.get(k, ""))][:1]
         self.cores = cores or max(1, min(have, _group_cores(), *share))
         self.ram_gb = ram_gb or float(env.get("PIPE_RAM_GB") or max(1, int(self.free_gb() * 0.9)))
+        if slices.inside():   # what was promised to this run may be more than all jobs of this machine get together
+            self.ram_gb = min(self.ram_gb, int(_group_most() / GB * 100) / 100)
         self.cls = env.get("PIPE_CLASS") or f"{have}c{round(self._mem('MemTotal') / GB)}g"
         self.has = set(has)
         self._offers = {}
@@ -85,6 +88,16 @@ def _group_free():
             cache = sum(int(line.split()[1]) for line in _group_text(g, "memory.stat").splitlines() if line.startswith(("inactive_file ", "active_file ")))
             free.append(max(0, int(most) - int(used) + cache))
     return min(free)
+
+
+def _group_most():
+    """Bytes that the tightest memory limit of these groups allows, whoever uses them."""
+    return min([float("inf"), *(int(x) for x in (_group_text(g, "memory.max").strip() for g in _groups()) if x.isdigit())])
+
+
+def limits_reached():
+    """How often one of these groups was at its own memory limit so far. A container beside this process in its slice is below the same ones."""
+    return sum(int(line.split()[1]) for g in _groups() for line in _group_text(g, "memory.events.local").splitlines() if line.startswith("oom "))
 
 
 def _group_cores():

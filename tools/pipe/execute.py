@@ -22,6 +22,7 @@ import traceback
 import formats
 import graph as graphs
 import keys
+import slices
 import store as stores
 from formats import PipeError, infra
 
@@ -91,12 +92,18 @@ def run_step(step, view, out, limits):
     # The watcher ends a step that is over its limit. The kernel's own limit lies a little higher, for what grows faster than
     # it looks: a kill by the kernel shows up in counters of the whole machine, which other people's jobs may read.
     env.setdefault("PIPE_MARK", os.urandom(8).hex())
-    prefix, scope = scope_command(ram_mb + max(ram_mb // 4, 256), env["PIPE_MARK"])
+    most_mb = ram_mb + max(ram_mb // 4, 256)
+    prefix, scope = scope_command(most_mb, env["PIPE_MARK"])
+    below = scope_kind() == "slice"
     argv = [f"{view.src}/{step.run[0]}", *step.run[1:]]
     task = {"argv": argv, "cwd": view.src, "env": env, "log": limits.log, "limit_s": limits.limit_s, "ram_mb": ram_mb,
-            "scope": scope, "disks": [out, limits.tmp], "alive": limits.alive}
+            "scope": scope, "disks": [out, limits.tmp], "alive": limits.alive, "rather": slices.RATHER if below else 0}
     p = subprocess.Popen([*prefix, sys.executable, "-I", "-S", f"{HERE}/supervise.py"], stdin=subprocess.PIPE,
                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True, env=_scope_env())
+    wrong = slices.take(p.pid, scope, most_mb) if below else ""
+    if wrong:   # it has not been told what to do yet, so nothing of the step was started
+        p.communicate()
+        return Ended("machinery", None, note=f"systemd gave the step no scope of its own in {slices.inside()}: {wrong}")
     said, errors, late, began = b"", b"", None, time.monotonic()
     try:
         p.stdin.write(json.dumps(task).encode() + b"\n")
@@ -150,13 +157,18 @@ _asking = threading.Lock()
 
 
 def scope_kind():
-    """"user" or "system" where systemd can give a step its own scope with a memory limit, else "" (a container, for example)."""
+    """"user" or "system" where systemd can give a step its own scope with a memory limit, else "" (a container, for example). "slice": in a
+    slice below the limit of all jobs of this machine, which a user's own systemd cannot use (slices.py)."""
     global _scopes
     with _asking:  # the first steps start side by side, and all of them need the answer
         if _scopes is None:
             said = os.environ.get("PIPE_SCOPES") or "auto"  # "none" switches them off
-            if said not in ("auto", "none", "user", "system"):
-                raise PipeError(f"PIPE_SCOPES is {said!r}, must be auto, none, user or system")
+            if said not in ("auto", "none", "user", "system", "slice"):
+                raise PipeError(f"PIPE_SCOPES is {said!r}, must be auto, none, user, system or slice")
+            if said in ("auto", "slice") and slices.inside() and slices.sudo():
+                said = "slice"
+            elif said == "slice":
+                raise PipeError(f"PIPE_SCOPES is slice, but pipe is not in a slice below {slices.parent()}, or sudo asks for a password")
             if said == "auto":
                 said = "none"
                 if shutil.which("systemd-run") and os.path.exists("/sys/fs/cgroup/cgroup.controllers"):
@@ -178,7 +190,7 @@ def _systemd(argv):
 def end_scopes(name):
     """Ends everything in the scopes of this name; it may hold a *."""
     if scope_kind():
-        _systemd(["systemctl", *(["--user"] if scope_kind() == "user" else []), "kill", "--signal=KILL", name])
+        _systemd([*{"user": ["systemctl", "--user"], "slice": ["sudo", "-n", "systemctl"]}.get(scope_kind(), ["systemctl"]), "kill", "--signal=KILL", name])
 
 
 def _scope_env():
@@ -210,10 +222,13 @@ def scope_name(mark):
 
 
 def scope_command(ram_mb, mark):
+    """(what comes before the command, the scope's name). In a slice nothing comes before it: slices.take() puts the process into the scope."""
     kind = scope_kind()
     if not kind:
         return [], ""
     name = f"{scope_name(mark)}-{os.urandom(3).hex()}.scope"
+    if kind == "slice":
+        return [], name
     return [*_scope_words(kind), f"--unit={name}", "-p", f"MemoryMax={ram_mb}M", "-p", "MemorySwapMax=0", "--"], name
 
 

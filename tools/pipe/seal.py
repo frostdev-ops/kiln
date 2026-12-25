@@ -28,6 +28,8 @@ import threading
 import time
 
 import execute
+import runs
+import supervise
 from formats import PipeError, infra
 
 SEALED = ("build", "pack")
@@ -135,9 +137,11 @@ class Seal:
             if limits.alive:
                 fcntl.flock(alive, fcntl.LOCK_SH)
             with open(limits.log, "ab") as log:
-                start = log.tell()
+                start, reached = log.tell(), runs.limits_reached()
                 ended = self._watch(self._command(name, step, view, out, limits, end, trace=whole), name, end, out, limits, log, alive)
                 ended = self._read(ended, end, limits, start)
+                if ended.why == "memory" and self.parent and runs.limits_reached() > reached:   # not the step's limit, or not only
+                    ended.why, ended.note = "machinery", supervise.NO_MEMORY
                 if whole:
                     opened = self._opened(end, step, view, undeclared)
                     if ended.why == "exit" and ended.exit == 0:

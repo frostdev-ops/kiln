@@ -187,7 +187,8 @@ class Hold(Several):
         from unittest import mock
 
         import hold
-        with mock.patch.object(hold.subprocess, "run") as run, mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": self.home}), mock.patch("hold.os.path.exists", return_value=True):
+        with mock.patch.object(hold.subprocess, "run") as run, mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": self.home, "PIPE_SLICE": ""}), \
+                mock.patch("hold.os.path.exists", return_value=True):
             run.return_value.returncode = 0
             hold.start("u", self.repo, ["run", "all"], f"{self.home}/log")
         words = run.call_args.args[0]
