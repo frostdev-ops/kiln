@@ -98,7 +98,7 @@ public static partial class Coverage
             "(a new world at 06:00; day 06:00 to 18:00 in KilnHarness.Time.DayLength, 30 min by default, night in NightLength, 12 min), " +
             "times the speed a mod holds (Time.SetSpeed); Time.State, OfDay, IsDay, Set (forward, or the game's reset), SetCycle, " +
             "TimeSetEvent and the day and night events as Kiln.Time polls the clock; KilnHarness.Time.Calls records mods' changes. " +
-            "Offline: the weather (its table, layers, choice and reset), the sync probe, sleeping, saving the time with the world",
+            "Offline: the weather (its table, layers, choice and reset), the wind (`time.wind`), the sync probe, sleeping, saving the time with the world",
             [TimeAbi.Service, .. TimeFake.Features, .. TimeFake.OfflineRows]);
         Row("Quests (Kiln.Quests' engine)", CoverageKind.Real,
             "a quest a mod defines (Quests.Define, quests/*.json) is started, advanced and completed for a fake player through " +

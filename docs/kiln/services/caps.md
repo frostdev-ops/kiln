@@ -1129,3 +1129,10 @@ release unless the row says so.
 |---|---|---|---|---|
 | `tools.callbacks` | service row | kiln.tools | - | Registering a callback through `register_action` is unavailable (`reserved`). [Declarative tool actions](tool-actions.md) have their own `tools.actions` rows. |
 | `eml.archive.codec` | service row | kiln-eml | - | The [archive table](eml-archive.md) leaves `value_decode`, `value_encode` and `loaded_field` empty. This group is unavailable (`reserved`). Archive reads and attributes have separate rows. |
+
+## Rows added in 0.2.0-dev.33.34
+
+| Row | Kind | Reported by | Unconfirmed | What it says |
+|---|---|---|---|---|
+| `time.wind` | sigdb feature | core; Kiln.Time lowers it when `kiln.wind` is not there | static on 5 server and 6 client builds, not seen in a game | how windy it is: `Time.CloudDrift`, `Time.WeatherAt`, `Time.KilnWindAt` (guard `Time.WindAvailable`; [time.md](time.md#how-windy-is-it-since-020-dev3334)) |
+| `kiln.wind` | service | core (kiln-time.dll) | - | the wind's own table is here (`native/core/abi/services/kiln_wind.h`); not published while `time.wind` is off |

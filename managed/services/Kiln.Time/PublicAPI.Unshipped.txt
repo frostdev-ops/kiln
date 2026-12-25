@@ -1,1 +1,70 @@
 #nullable enable
+Kiln.CloudDrift
+Kiln.CloudDrift.CloudDrift() -> void
+Kiln.CloudDrift.CloudDrift(System.Numerics.Vector3 Direction, float Speed, float Heading) -> void
+Kiln.CloudDrift.Deconstruct(out System.Numerics.Vector3 Direction, out float Speed, out float Heading) -> void
+Kiln.CloudDrift.Equals(Kiln.CloudDrift other) -> bool
+Kiln.CloudDrift.Direction.get -> System.Numerics.Vector3
+Kiln.CloudDrift.Direction.init -> void
+Kiln.CloudDrift.Speed.get -> float
+Kiln.CloudDrift.Speed.init -> void
+Kiln.CloudDrift.Heading.get -> float
+Kiln.CloudDrift.Heading.init -> void
+override Kiln.CloudDrift.GetHashCode() -> int
+~override Kiln.CloudDrift.ToString() -> string
+static Kiln.CloudDrift.operator !=(Kiln.CloudDrift left, Kiln.CloudDrift right) -> bool
+static Kiln.CloudDrift.operator ==(Kiln.CloudDrift left, Kiln.CloudDrift right) -> bool
+~override Kiln.CloudDrift.Equals(object obj) -> bool
+Kiln.PlaceWeather
+Kiln.PlaceWeather.PlaceWeather() -> void
+Kiln.PlaceWeather.PlaceWeather(float Clear, float Rain, float Snow, float Blizzard) -> void
+Kiln.PlaceWeather.Deconstruct(out float Clear, out float Rain, out float Snow, out float Blizzard) -> void
+Kiln.PlaceWeather.Equals(Kiln.PlaceWeather other) -> bool
+Kiln.PlaceWeather.Clear.get -> float
+Kiln.PlaceWeather.Clear.init -> void
+Kiln.PlaceWeather.Rain.get -> float
+Kiln.PlaceWeather.Rain.init -> void
+Kiln.PlaceWeather.Snow.get -> float
+Kiln.PlaceWeather.Snow.init -> void
+Kiln.PlaceWeather.Blizzard.get -> float
+Kiln.PlaceWeather.Blizzard.init -> void
+Kiln.PlaceWeather.DisplayName.get -> string!
+Kiln.PlaceWeather.Kind.get -> Kiln.PlaceWeatherKind
+override Kiln.PlaceWeather.GetHashCode() -> int
+~override Kiln.PlaceWeather.ToString() -> string
+static Kiln.PlaceWeather.operator !=(Kiln.PlaceWeather left, Kiln.PlaceWeather right) -> bool
+static Kiln.PlaceWeather.operator ==(Kiln.PlaceWeather left, Kiln.PlaceWeather right) -> bool
+~override Kiln.PlaceWeather.Equals(object obj) -> bool
+Kiln.KilnWind
+Kiln.KilnWind.KilnWind() -> void
+Kiln.KilnWind.KilnWind(float Strength, Kiln.KilnWindForce Force, System.Numerics.Vector3? Direction, float? Heading) -> void
+Kiln.KilnWind.Deconstruct(out float Strength, out Kiln.KilnWindForce Force, out System.Numerics.Vector3? Direction, out float? Heading) -> void
+Kiln.KilnWind.Equals(Kiln.KilnWind other) -> bool
+Kiln.KilnWind.Strength.get -> float
+Kiln.KilnWind.Strength.init -> void
+Kiln.KilnWind.Force.get -> Kiln.KilnWindForce
+Kiln.KilnWind.Force.init -> void
+Kiln.KilnWind.Direction.get -> System.Numerics.Vector3?
+Kiln.KilnWind.Direction.init -> void
+Kiln.KilnWind.Heading.get -> float?
+Kiln.KilnWind.Heading.init -> void
+Kiln.KilnWind.DisplayName.get -> string!
+override Kiln.KilnWind.GetHashCode() -> int
+~override Kiln.KilnWind.ToString() -> string
+static Kiln.KilnWind.operator !=(Kiln.KilnWind left, Kiln.KilnWind right) -> bool
+static Kiln.KilnWind.operator ==(Kiln.KilnWind left, Kiln.KilnWind right) -> bool
+~override Kiln.KilnWind.Equals(object obj) -> bool
+Kiln.KilnWindForce
+Kiln.KilnWindForce.Calm = 0 -> Kiln.KilnWindForce
+Kiln.KilnWindForce.Breezy = 1 -> Kiln.KilnWindForce
+Kiln.KilnWindForce.Strong = 2 -> Kiln.KilnWindForce
+Kiln.KilnWindForce.Storm = 3 -> Kiln.KilnWindForce
+Kiln.PlaceWeatherKind
+Kiln.PlaceWeatherKind.Clear = 0 -> Kiln.PlaceWeatherKind
+Kiln.PlaceWeatherKind.Rain = 1 -> Kiln.PlaceWeatherKind
+Kiln.PlaceWeatherKind.Snow = 2 -> Kiln.PlaceWeatherKind
+Kiln.PlaceWeatherKind.Blizzard = 3 -> Kiln.PlaceWeatherKind
+static Kiln.Time.CloudDrift.get -> Kiln.CloudDrift?
+static Kiln.Time.KilnWindAt(Kiln.WorldPosition position) -> Kiln.KilnWind?
+static Kiln.Time.WeatherAt(Kiln.WorldPosition position) -> Kiln.PlaceWeather?
+static Kiln.Time.WindAvailable.get -> bool

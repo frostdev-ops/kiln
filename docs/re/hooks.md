@@ -29,7 +29,7 @@ be masked to their width, especially stack slots whose upper bytes are not initi
 
 OptS32 is 8 B / align 4: s32 value `+0`, has byte `+4`. Null item yields `{18,1}`; missing Volume sets only has=0.
 AttrRef is 16 B / align 8: error byte `+0` (0 or `0x1f`), zero u32 `+4`, pointer `+8`.
-WeatherSample is 16 B / align 4, **four floats** at `+0/+4/+8/+0xc`, meanings not decoded; its fourth argument is
+WeatherSample is 16 B / align 4, **four floats** at `+0/+4/+8/+0xc`, the weights {clear, rain, snow, blizzard} ([wind.md](wind.md)); its fourth argument is
 a **64-bit time value**, not a Time pointer. Systems VERIFY corrected the weather prototype and RegisterNative's
 success-byte return. Weather call-site capture and preconditions are in [world.md](world.md), Weather sampling ABI.
 These memory results/pointers are borrowed from the caller/world, not safe to retain across callbacks or teardown.
