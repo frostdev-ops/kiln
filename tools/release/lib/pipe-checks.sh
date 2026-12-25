@@ -24,7 +24,7 @@ pipe_checks_refused() {
 }
 
 pipe_checks() {
-  local why rc=0 target
+  local why rc since target
   why=$(pipe_checks_refused)
   if [[ -n $why ]]; then
     note "the checks run one after another, not in tools/pipe: $why"
@@ -35,15 +35,16 @@ pipe_checks() {
   fi
   rm -rf "$work/checks" && mkdir -p "$work/checks"
   # in this release's own work folder: a run holds a copy of the release's files (about 2 GB) until it ends
-  export PIPE_STORE=$work/pipe/store PIPE_RUNS=$work/pipe/runs KILN_BUILD_HOME=$HOME
-  export KILN_SECRET_FILES=$key.password:$key:${KILN_AUTHENTICODE_ENV:-$HOME/.config/kiln-release/authenticode.env}:$HOME/.config/kiln-release/nexus.env
+  local -x PIPE_STORE=$work/pipe/store PIPE_RUNS=$work/pipe/runs KILN_BUILD_HOME=$HOME
+  local -x KILN_SECRET_FILES=$key.password:$key:${KILN_AUTHENTICODE_ENV:-$HOME/.config/kiln-release/authenticode.env}:$HOME/.config/kiln-release/nexus.env
   # once per machine; a release on a rented machine gets the images from the one that starts it. Without them two checks say so.
   "$here/linux-build/start-image.sh" >>"$log" 2>&1 || note "the images of the start test are not here and cannot be built (see $log)"
   for target in release-checks ${rpm:+check-rpm}; do
+    rc=0 since=$(date +%s.%N)
     (cd "$repo" && tools/pipe/pipe run "$target" --here --input "release=$out") >"$work/checks/$target.txt" 2>&1 || rc=$?
-    sed 's/^/  | /' "$work/checks/$target.txt" >>"$log"
-    python3 -I "$lib/pipe_checks.py" "$repo/tools/pipe" "$target" "$rc" "$work/checks" >>"$log" 2>&1 || true
-    if [[ -s $work/checks/$target.results ]]; then mapfile -t -O "${#results[@]}" results < <(sed "/^FAIL/s|\$| (see $log)|" "$work/checks/$target.results")
+    sed 's/^/  | /' "$work/checks/$target.txt" >>"$log" || true # it is there for people; the lines below come from the run's own files
+    if python3 -I "$lib/pipe_checks.py" "$repo/tools/pipe" "$target" "$rc" "$since" "$work/checks" "$log" >>"$log" 2>&1; then
+      mapfile -t -O "${#results[@]}" results <"$work/checks/$target.results"
     else results+=("FAIL  $target gave no results: tools/pipe ended with $rc (see $log)"); fi
   done
 }

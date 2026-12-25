@@ -1557,6 +1557,13 @@ check() { # title command...
   local check_title=$1; shift
   if "$@" >>"$log" 2>&1; then results+=("PASS  $check_title"); else results+=("FAIL  $check_title (see $log)"); fi
 }
+# No pipe into grep -q here: grep leaves at the first FAIL, a printf that is still writing then dies of it, and with pipefail that reads
+# as "no FAIL".
+any_failed() {
+  local r
+  for r in "${results[@]}"; do [[ $r != FAIL* ]] || return 0; done
+  return 1
+}
 if ((checks)); then
   if stage_run checks; then
     step "checks"
@@ -1569,9 +1576,10 @@ if ((checks)); then
       source "$here/checks.sh"
       run_checks
     fi
+    ((${#results[@]})) || results=("FAIL  no check ran (see $log)")
     printf '%s\n' "${results[@]}" | tee -a "$log"
     # stamped when every check passed (with the results, for a resumed run to show); a failed one runs again
-    if printf '%s\n' "${results[@]}" | grep -q '^FAIL'; then resume_py fail --work "$work" --stage checks || true; cur_stage=""
+    if any_failed; then resume_py fail --work "$work" --stage checks || true; cur_stage=""
     else stage_done checks --data "results=$(printf '%s\n' "${results[@]}")"; fi
   else
     mapfile -t results < <(resume_py get --work "$work" --stage checks results)
@@ -1587,7 +1595,7 @@ if ((worktree)); then
   note "API record: a test build of the working tree; the Unshipped.txt lines stay"
 elif [[ $channel == beta ]]; then
   note "API record: a test build ($name) ships no API; the Unshipped.txt lines stay for the release"
-elif ((!checks)) || printf '%s\n' "${results[@]}" | grep -q '^FAIL'; then
+elif ((!checks)) || any_failed; then
   note "API record: not promoted (the checks failed or did not run); after a good release run tools/release/api-gate.sh promote --release $version"
 elif resume_py check --work "$work" --stage api-record --commit "$full" --key "$stamps/key"; then
   # promoted by the run this one resumes: the working tree's API files are no longer the commit's, as they should be
@@ -1660,4 +1668,4 @@ if ((api_moved)); then
     git -C "$repo" commit -m "api: ship the API of $version" -- ':(glob)managed/**/PublicAPI.*.txt' managed/api-history.tsv agent/skills/kiln-modding/references/api-index
 EOF
 fi
-if printf '%s\n' "${results[@]}" | grep -q '^FAIL'; then exit 1; fi
+if any_failed; then exit 1; fi

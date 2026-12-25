@@ -26,7 +26,7 @@ FILES = f"""README.txt THIRD-PARTY-NOTICES.txt linux/kiln-launcher_{V}_amd64.App
  nexus/README.txt runtime/kiln-runtime-{V}.zip runtime/kiln-server-{V}.zip runtime/kilnctl runtime/kilnctl.exe runtime/kiln@.service
  runtime/deeper/a.zip sdk/kiln sdk/kiln.exe sdk/Kiln.Sdk.{V}.nupkg sdk/kiln-library-check-{V}.zip sdk/library-check/a.dll sdk/api/index.html
  sdk/api/a/b.html sdk/feed/index.json sdk/x.vsix samples/a.zip samples/deep/b.zip source/kiln-{V}-src.tar.gz source/other-src.tar.gz
- updates/github/latest.json a-new-folder/a-new-file.bin a-new-folder/kiln-launcher_9_amd64.deb""".split()
+ updates/github/latest.json a-new-folder/a-new-file.bin a-new-folder/.hidden a-new-folder/kiln-launcher_9_amd64.deb a-new-program.exe""".split()
 
 
 def bash(text, **env):
@@ -93,11 +93,11 @@ class TheCatalogue(MadeUp):
         self.assertEqual({*FILES, "SHA256SUMS"}, set(seen), "a file that no scan step names is never looked at")
         self.assertEqual({}, {f: s for f, s in seen.items() if len(s) > 1})
 
-    def test_a_scan_step_names_the_same_files_in_both_tries(self):
+    def test_a_step_names_the_same_files_in_both_tries(self):
         """All of what its src names when it sees only that, and no other when it sees the whole release (a red step's second try)."""
         self.write("bin/python3", f'#!/bin/sh\nshift 3\nprintf "%s\\n" "$@" >{self.home}/asked\n', 0o755)
-        steps = [s for s in self.graph.steps.values() if s.entry.startswith("check-scan")]
-        self.assertLess(8, len(steps))
+        steps = [s for s in self.graph.steps.values() if s.entry.startswith(("check-scan", "check-glibc"))]
+        self.assertLess(12, len(steps))
         for s in steps:
             own = sorted({*dict(s.inputs)["release"]} - {"SHA256SUMS"})  # the list itself is not looked at
             for view, files in (("own", dict(s.inputs)["release"]), ("whole", [*FILES, "SHA256SUMS"])):
@@ -111,7 +111,21 @@ class TheCatalogue(MadeUp):
                     self.assertEqual(0, r.returncode, r.stdout + r.stderr)
                     with open(f"{self.home}/asked", encoding="utf-8") as f:
                         asked = f.read().splitlines()
-                    self.assertEqual([f"{root}/release", *own], asked[:asked.index("--tmp")])
+                    asked = asked[:next(i for i, x in enumerate(asked) if x.startswith("--"))]
+                    self.assertEqual([f"{root}/release", *own], [asked[0], *(x.removeprefix(f"{root}/release/") for x in asked[1:])])
+
+    def test_every_program_that_lies_in_the_folder_has_its_signature_checked(self):
+        self.assertEqual({f for f in FILES if f.endswith((".exe", ".dll"))},
+                         {f for f in dict(self.graph.steps["check-authenticode-files"].inputs)["release"] if f != "SHA256SUMS"})
+
+    def test_the_tag_of_enshwick_and_the_rust_it_pins_move_together(self):
+        """Enshwick's own rust-toolchain.toml is not in this repository, and a release only sees at its end that the two don't fit."""
+        with open(f"{KILN}/native/plugins/enshwick/tools/build-runtime.sh", encoding="utf-8") as f:
+            tag = re.search(r'^TAG="(.+)"$', f.read(), re.M)[1]
+        with open(f"{KILN}/pipeline/image/lock.toml", "rb") as f:
+            rust = {p["name"]: p["version"] for p in tomllib.load(f)["rust"]["part"]}["enshwick"]
+        self.assertEqual(("v1.0.0", "1.100.1"), (tag, rust), "read the channel in rust-toolchain.toml at Enshwick's new tag, and write it into "
+                                                             "pipeline/image/lock.toml (its commit too) and here")
 
     def test_every_check_of_this_file_is_asked_for(self):
         """check-rpm is not: only a stable release has an rpm, and pipe-checks.sh asks for it then."""
@@ -132,19 +146,29 @@ class TheCatalogue(MadeUp):
 
 
 class TheSwitch(MadeUp):
-    def stage(self, **env):
-        """release.sh's stage 10 with stand-ins for the two ways."""
+    @staticmethod
+    def stage_10():
+        """Stage 10 as it stands in release.sh, and the script's last line."""
         with open(f"{RELEASE}/release.sh", encoding="utf-8") as f:
             text = f.read()
-        stage = re.search(r"^# -+ 10\. checks\n(.*?)^# The API record:", text, re.S | re.M)[1]
+        last = text.rstrip().splitlines()[-1]
+        assert "exit 1" in last, last
+        return re.search(r"^# -+ 10\. checks\n(.*?)^# The API record:", text, re.S | re.M)[1] + "\n" + last
+
+    AROUND = """checks=1 cur_stage=checks
+                stage_run() { true; }; step() { :; }; stage_done() { echo "stamped $*"; }; resume_py() { echo "not stamped"; }
+                note() { echo "$*" >>"$log"; }
+                """
+
+    def stage(self, want=0, **env):
+        """release.sh's stage 10 with stand-ins for the two ways."""
         os.makedirs(f"{self.home}/here/lib", exist_ok=True)
         for f, name in (("checks.sh", "run_checks"), ("lib/pipe-checks.sh", "pipe_checks")):
             with open(f"{self.home}/here/{f}", "w", encoding="ascii") as out:
-                out.write(f'{name}() {{ results+=("PASS  by {name}"); [[ -z ${{RED:-}} ]] || results+=("FAIL  x"); }}\n')
-        r = bash(f"""here={self.home}/here lib={self.home}/here/lib log={self.home}/log checks=1 work=/nowhere cur_stage=checks
-                     stage_run() {{ true; }}; step() {{ :; }}; stage_done() {{ echo "stamped $*"; }}; resume_py() {{ echo "not stamped"; }}
-                     {stage}""", **env)
-        self.assertEqual(0, r.returncode, r.stderr)
+                out.write(f'{name}() {{ [[ -n ${{NONE:-}} ]] || results+=("PASS  by {name}"); [[ -z ${{RED:-}} ]] || results+=("FAIL  x")\n'
+                          'for ((i = 0; i < ${MANY:-0}; i++)); do results+=("PASS  check $i"); done; }\n')
+        r = bash(f"here={self.home}/here lib={self.home}/here/lib log={self.home}/log work=/nowhere\n{self.AROUND}{self.stage_10()}", **env)
+        self.assertEqual(want, r.returncode, r.stderr)
         return r.stdout
 
     def test_without_the_word_the_old_checks_run(self):
@@ -156,7 +180,16 @@ class TheSwitch(MadeUp):
             self.assertEqual("PASS  by pipe_checks\nstamped checks --data results=PASS  by pipe_checks\n", self.stage(KILN_PIPE_STAGES=v), v)
 
     def test_a_red_line_leaves_the_stage_open(self):
-        self.assertEqual("PASS  by pipe_checks\nFAIL  x\nnot stamped\n", self.stage(KILN_PIPE_STAGES="checks", RED="1"))
+        self.assertEqual("PASS  by pipe_checks\nFAIL  x\nnot stamped\n", self.stage(KILN_PIPE_STAGES="checks", RED="1", want=1))
+        self.assertEqual("PASS  by run_checks\nFAIL  x\nnot stamped\n", self.stage(RED="1", want=1))
+
+    def test_a_red_line_before_many_others_is_seen(self):
+        """`printf … | grep -q FAIL` is not: grep leaves at the first one, printf dies of that, and with pipefail that reads as "no FAIL"."""
+        self.assertTrue(self.stage(KILN_PIPE_STAGES="checks", RED="1", MANY="20000", want=1).endswith("PASS  check 19999\nnot stamped\n"))
+
+    def test_checks_that_say_nothing_are_red(self):
+        for env in ({}, {"KILN_PIPE_STAGES": "checks"}):
+            self.assertEqual(f"FAIL  no check ran (see {self.home}/log)\nnot stamped\n", self.stage(NONE="1", want=1, **env))
 
     # ------------------------------------------------------------ pipe-checks.sh itself
 
@@ -186,8 +219,8 @@ class TheSwitch(MadeUp):
         self.commit()
         self.assertIn("sources are not the ones of", self.refused(f"full=$(git -C {self.repo} rev-parse HEAD~2)"))
 
-    def go(self, steps, after=""):
-        """pipe_checks with the real engine on made-up checks. -> (results, release.log)"""
+    def go(self, steps, before=""):
+        """Stage 10 of release.sh with the word, the real pipe-checks.sh and the real engine, on made-up checks. -> (its lines, release.log)"""
         os.makedirs(f"{self.home}/here/linux-build", exist_ok=True)
         with open(f"{self.home}/here/linux-build/start-image.sh", "w", encoding="ascii") as f:
             f.write("#!/bin/sh\necho two images\n")
@@ -199,16 +232,28 @@ class TheSwitch(MadeUp):
         self.write(".gitignore", "__pycache__/\n")
         self.steps(steps)
         self.commit()
+        return self.go_on(before)
+
+    def go_on(self, before=""):
+        """The same again, as release.sh --resume does it. It must end like release.sh: 1 and no stamp with a red line, else 0 and a stamp."""
         r = bash(f"""{self.HERE} repo={self.repo} full=$(git -C {self.repo} rev-parse HEAD) here={self.home}/here lib={RELEASE}/lib
-                     out={self.home}/out work={self.home}/work log={self.home}/log; mkdir -p "$work"
-                     note() {{ echo "$*" | tee -a "$log"; }}
-                     source {RELEASE}/lib/pipe-checks.sh
-                     {after}
-                     pipe_checks
-                     printf '%s\\n' "${{results[@]}}" """, **{k: v for k, v in self.env().items() if k not in ("PIPE_STORE", "PIPE_RUNS")})
-        self.assertEqual(0, r.returncode, r.stderr + r.stdout)
+                     out={self.home}/out work={self.home}/work log={self.home}/log; mkdir -p "$work"; : >"$log"
+                     {self.AROUND}
+                     stage_done() {{ echo stamped; }}
+                     {before}
+                     {self.stage_10()}
+                     [[ ! -v PIPE_RUNS && ! -v KILN_SECRET_FILES ]] || echo "they stay set for the rest of release.sh" """,
+                 KILN_PIPE_STAGES="checks", **{k: v for k, v in self.env().items() if k not in ("PIPE_STORE", "PIPE_RUNS")})
         with open(f"{self.home}/log", encoding="utf-8") as f:
-            return r.stdout.splitlines(), f.read()
+            log = f.read()
+        lines = r.stdout.splitlines()
+        results = [x for x in lines if x.startswith(("PASS  ", "FAIL  "))]
+        red = any(x.startswith("FAIL") for x in results)
+        self.assertTrue(results, r.stdout + r.stderr + log)
+        self.assertEqual(1 if red else 0, r.returncode, r.stdout + r.stderr)
+        self.assertEqual([*results, "not stamped" if red else "stamped"], lines, r.stdout)
+        self.assertEqual(results, [x for x in log.splitlines() if re.match("(PASS|FAIL)  ", x)])  # remote-verify.sh counts the lines that begin so
+        return results, log
 
     def one(self, name, script, more=""):
         self.write(f"pipeline/run/{name}.sh", "#!/usr/bin/env bash\n" + script + "\n")
@@ -228,7 +273,6 @@ class TheSwitch(MadeUp):
                           f"FAIL  the text of check-c (see pipe log check-c) (see {self.home}/log)",
                           f"FAIL  the text of check-d (see pipe log check-d) [UNSURE] (see {self.home}/log)"], lines)
         self.assertIn("  | FAIL  what is wrong", log)
-        self.assertNotRegex(log, r"(?m)^(PASS|FAIL)  ")  # remote-verify.sh counts the lines that begin so
         with open(f"{self.home}/work/checks/start-ubuntu22/screen.png", encoding="ascii") as f:
             self.assertEqual("a picture\n", f.read())
 
@@ -237,17 +281,60 @@ class TheSwitch(MadeUp):
         self.assertEqual([f"FAIL  release-checks gave no results: tools/pipe ended with 4 (see {self.home}/log)"], lines)
         self.assertIn("pipeline/steps.toml", log)
 
+    def test_all_green(self):
+        lines, _ = self.go(self.HEAD % '"check-a"' + self.one("check-a", "true"))
+        self.assertEqual(["PASS  the text of check-a"], lines)
+
+    def test_an_engine_that_cannot_start_does_not_show_the_run_before(self):
+        text = self.HEAD % '"check-a"' + self.one("check-a", "true")
+        self.assertEqual(["PASS  the text of check-a"], self.go(text)[0])
+        self.assertEqual([f"FAIL  release-checks gave no results: tools/pipe ended with 4 (see {self.home}/log)"], self.go(text + "[step.check-b]\nrun = 5\n")[0])
+
+    def test_an_engine_that_is_killed(self):
+        kill = f"""kill -9 "$(sed -n 's/.*"ev": "begin".*"pid": \\([0-9]*\\).*/\\1/p' {self.home}/work/pipe/runs/*/journal.jsonl | tail -1)"; sleep 20"""
+        text = self.HEAD % '"check-a", "check-b"' + self.one("check-a", "true") + self.one("check-b", kill, 'deps = ["check-a"]')
+        lines, _ = self.go(text)
+        self.assertEqual(["PASS  the text of check-a", f"FAIL  the text of check-b (see pipe log check-b) [NOT RUN] (see {self.home}/log)"], lines)
+
+    def test_machine_trouble_is_a_fail_and_the_next_try_goes_on(self):
+        trouble = f"""[[ ! -e {self.home}/mended ]] || exit 0; echo '{{"verdict": "INFRA", "message": "no network"}}' >$PIPE_REPORT; exit 1"""
+        text = self.HEAD % '"check-a", "check-b"' + self.one("check-a", f"echo once >>{self.home}/count") + self.one("check-b", trouble)
+        lines, _ = self.go(text)
+        self.assertEqual(["PASS  the text of check-a", f"FAIL  the text of check-b (see pipe log check-b) [INFRA] (see {self.home}/log)"], lines)
+        open(f"{self.home}/mended", "w").close()
+        self.assertEqual(["PASS  the text of check-a", "PASS  the text of check-b"], self.go_on()[0])
+        with open(f"{self.home}/count", encoding="ascii") as f:
+            self.assertEqual("once\n", f.read())
+
+    def test_somebody_accepts_what_a_check_could_not_decide(self):
+        text = self.HEAD % '"check-a", "check-b"' + self.one("check-a", "true")
+        text += self.one("check-b", """echo '{"verdict": "UNSURE", "message": "x"}' >$PIPE_REPORT; exit 1""")
+        self.assertEqual(f"FAIL  the text of check-b (see pipe log check-b) [UNSURE] (see {self.home}/log)", self.go(text)[0][1])
+        self.pipe("accept", "check-b", "--reason", "looked at by hand", "--by", "somebody", want=0, PIPE_RUNS=f"{self.home}/work/pipe/runs",
+                  PIPE_STORE=f"{self.home}/work/pipe/store")
+        self.assertEqual(["PASS  the text of check-a", "PASS  the text of check-b (accepted: check-b: looked at by hand, somebody)"], self.go_on()[0])
+        with open(f"{self.home}/out/a.txt", "a", encoding="ascii") as f:  # other files: nobody has looked at those
+            f.write("b\n")
+        self.assertEqual(f"FAIL  the text of check-b (see pipe log check-b) [UNSURE] (see {self.home}/log)", self.go_on()[0][1])
+
+    def test_half_a_file_of_results_is_a_fail(self):
+        """As a full disk leaves it."""
+        half = 'python3() { [[ $* != *pipe_checks.py* ]] || { echo "PASS  the text of check-a" >"$work/checks/release-checks.results"; return 1; }; }'
+        text = self.HEAD % '"check-a", "check-b"' + self.one("check-a", "true") + self.one("check-b", "exit 1")
+        self.assertEqual([f"FAIL  release-checks gave no results: tools/pipe ended with 1 (see {self.home}/log)"], self.go(text, before=half)[0])
+
     def test_all_green_but_an_engine_that_ended_badly_is_a_fail(self):
         spec = importlib.util.spec_from_file_location("pipe_checks", f"{RELEASE}/lib/pipe_checks.py")
         m = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(m)
-        self.assertEqual(["PASS  a"], m.results(["PASS  a"], 0))
-        self.assertEqual(["PASS  a", "FAIL  the checks in tools/pipe ended with exit code 3"], m.results(["PASS  a"], 3))
-        self.assertEqual(["FAIL  b [NOT RUN]"], m.results(["NOT RUN  b"], 1))
+        self.assertEqual(["PASS  a"], m.results(["PASS  a"], 0, "LOG"))
+        self.assertEqual(["PASS  a", "FAIL  the checks in tools/pipe ended with exit code 3 (see LOG)"], m.results(["PASS  a"], 3, "LOG"))
+        self.assertEqual(["FAIL  b [NOT RUN] (see LOG)"], m.results(["NOT RUN  b"], 1, "LOG"))
+        self.assertEqual(["FAIL  the checks in tools/pipe ended with exit code 0 and looked at nothing (see LOG)"], m.results([], 0, "LOG"))
 
     def test_an_rpm_is_asked_for_when_there_is_one(self):
         text = self.HEAD % '"check-a"' + self.one("check-a", "true") + self.one("check-rpm", "echo no kiln-launcher in it; exit 1")
-        lines, _ = self.go(text, after="rpm=x.rpm")
+        lines, _ = self.go(text, before="rpm=x.rpm")
         self.assertEqual(["PASS  the text of check-a", f"FAIL  the text of check-rpm (see pipe log check-rpm) (see {self.home}/log)"], lines)
 
 
