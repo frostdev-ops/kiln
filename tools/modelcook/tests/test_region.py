@@ -33,9 +33,9 @@ GAME = os.environ.get("KILN_GAME")
 HEAD_A, HEAD_B = "aaaaaaaa-1111-4000-8000-000000000001", "aaaaaaaa-1111-4000-8000-000000000002"
 HIERARCHY = "bbbbbbbb-2222-4000-8000-000000000001"
 CENTER, RADIUS, CAP, BUMP = (0.0, 1.7, 0.0), 0.1, 0.4, 0.03  # a ball; a bump of BUMP metres within CAP radians of each side
-HEAD_JOINT, EAR_JOINT = 17, 20  # both in the "Head" group of bodybones
+HEAD_JOINT, BUMP_JOINT = 17, 20  # both in the "Head" group of bodybones
 MATERIAL = {"material": "71165a08-1a37-495c-9cb9-39cd1145ebf0", "renderEffectId": "Pbr", "materialFlags": []}
-EARS = {"center": [0.115, 1.7, 0.0], "radii": [0.03, 0.048, 0.048], "mirror": True}
+SIDES = {"center": [0.115, 1.7, 0.0], "radii": [0.03, 0.048, 0.048], "mirror": True}
 
 
 def ball(lift=0.0, bumps=True, lat=30, lon=40, step=1):
@@ -51,8 +51,8 @@ def ball(lift=0.0, bumps=True, lat=30, lon=40, step=1):
             positions.append(tuple(round(CENTER[i] + d[i] * r + (lift if i == 1 else 0.0), 6) for i in range(3)))
             normals.append(tuple(round(x, 6) for x in d))
             uvs.append((b / lon, a / lat))
-            influences.append([(EAR_JOINT, 200), (HEAD_JOINT, 55)] if from_side < CAP else
-                              [(HEAD_JOINT, 155), (EAR_JOINT, 100)] if from_side < CAP + 0.1 else [(HEAD_JOINT, 255)])
+            influences.append([(BUMP_JOINT, 200), (HEAD_JOINT, 55)] if from_side < CAP else
+                              [(HEAD_JOINT, 155), (BUMP_JOINT, 100)] if from_side < CAP + 0.1 else [(HEAD_JOINT, 255)])
     at = lambda a, b: a * (lon + 1) + b
 
     def triangles(n):
@@ -89,14 +89,14 @@ def head(guid=HEAD_A, **kw):
 
 
 def hierarchy():
-    """The joints the inner point is taken from: the ear joint straight above the head joint, on the ball's middle line."""
+    """The joints the inner point is taken from: the bumps' joint straight above the head joint, on the ball's middle line."""
     def matrix(y):
         axis = lambda x, yy, z: {"x": x, "y": yy, "z": z}
         return {"rot": {"x": axis(1.0, 0.0, 0.0), "y": axis(0.0, 1.0, 0.0), "z": axis(0.0, 0.0, 1.0)}, "pos": axis(0.0, -y, 0.0)}
 
     parents = [0xFFFF] + [0] * 101
-    parents[HEAD_JOINT], parents[EAR_JOINT] = 16, HEAD_JOINT
-    return {"skinToJointMatrices": [matrix({16: 1.55, HEAD_JOINT: 1.62, EAR_JOINT: 1.7}.get(j, 0.0)) for j in range(102)], "jointParentIndices": parents}
+    parents[HEAD_JOINT], parents[BUMP_JOINT] = 16, HEAD_JOINT
+    return {"skinToJointMatrices": [matrix({16: 1.55, HEAD_JOINT: 1.62, BUMP_JOINT: 1.7}.get(j, 0.0)) for j in range(102)], "jointParentIndices": parents}
 
 
 def parsed(folder=HERE, **spec):
@@ -148,14 +148,14 @@ class Shape(unittest.TestCase):
     def test_the_slot_is_written_as_the_game_has_it_and_the_rest_is_in_the_text(self):
         with tempfile.TemporaryDirectory() as tmp:
             TW.write_gltf(Path(tmp) / "m.gltf", {})
-            r = parsed(Path(tmp), of="head", model="m.gltf", bone="j20", volumes=[EARS, dict(EARS, mirror=False)])
+            r = parsed(Path(tmp), of="head", model="m.gltf", bone="j20", volumes=[SIDES, dict(SIDES, mirror=False)])
             sha = hashlib.sha256((Path(tmp) / "m.gltf").read_bytes()).hexdigest()
         self.assertEqual(r.shape_text(), f"kiln-region-1|Head|1150,17000,0,300,480,480,1;1150,17000,0,300,480,480,0;|{sha}|j20")
 
     def test_what_is_unclear_is_said_in_one_line_with_the_region(self):
         with tempfile.TemporaryDirectory() as tmp:
-            for spec, said in (({"of": "Elbow", "volumes": [EARS]}, "\"of\" is 'Elbow'"), ({}, "nothing says which part"),
-                               ({"volumes": [{"center": [0, 0, 0], "radii": [0.1, 0, 0.1]}]}, "volumes[0]"), ({"volumes": EARS}, "\"volumes\" is a list"),
+            for spec, said in (({"of": "Elbow", "volumes": [SIDES]}, "\"of\" is 'Elbow'"), ({}, "nothing says which part"),
+                               ({"volumes": [{"center": [0, 0, 0], "radii": [0.1, 0, 0.1]}]}, "volumes[0]"), ({"volumes": SIDES}, "\"volumes\" is a list"),
                                ({"bone": "Tentacles"}, "\"bone\" is 'Tentacles'"), ({"model": "../x.glb"}, "a .glb or .gltf file in the mod's folder"),
                                ({"model": "x.png"}, "a .glb or .gltf file")):
                 with self.assertRaises(RG.RegionError) as e:
@@ -176,7 +176,7 @@ class Patching(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.m = head()
-        cls.region = parsed(volumes=[EARS])
+        cls.region = parsed(volumes=[SIDES])
         cls.p = RG.patch(cls.m, cls.region, hierarchy())
         cls.data = RG.encode(HEAD_A, cls.region.shape_id(), cls.m, cls.p)
         cls.f, cls.after, cls.folded, cls.out = joined(cls.m, cls.data)
@@ -239,13 +239,13 @@ class Patching(unittest.TestCase):
             self.assertLess(max(math.dist(copies[0], c) for c in copies), 2e-4)
 
     def test_the_same_bytes_every_time(self):
-        again = RG.patch(head(), parsed(volumes=[EARS]), hierarchy())
+        again = RG.patch(head(), parsed(volumes=[SIDES]), hierarchy())
         self.assertEqual(RG.encode(HEAD_A, self.region.shape_id(), self.m, again), self.data)
         # a fixed file: the same on every Python and every machine the tests run on
         self.assertEqual((len(self.data), hashlib.sha256(self.data).hexdigest()), GOLDEN)
 
     def test_a_one_sided_volume_takes_the_side_the_file_shows(self):
-        p = RG.patch(self.m, parsed(volumes=[dict(EARS, mirror=False)]), hierarchy())
+        p = RG.patch(self.m, parsed(volumes=[dict(SIDES, mirror=False)]), hierarchy())
         xs = [self.before[struct.unpack_from("<I", x)[0]][0] for x in p.moved]
         self.assertTrue(xs and all(x < 0 for x in xs))  # +x of the glTF file is -x of the game's
 
@@ -323,7 +323,7 @@ class EveryModelOfTheSlot(unittest.TestCase):
     def test_a_file_for_each_model_it_hits_and_the_rest_is_said(self):
         patched(self, [head(), head(HEAD_B, lift=1.0)])
         said = []
-        region = parsed(volumes=[EARS])
+        region = parsed(volumes=[SIDES])
         files, report = RG.cook(None, None, region, say=said.append)
         name = f"{HEAD_A}.{guid_text(region.shape_id())}.region"
         self.assertEqual(list(files), [name])
@@ -339,7 +339,7 @@ class EveryModelOfTheSlot(unittest.TestCase):
         self.assertIn("region 'sides': it hides nothing on any of the 2 Head models of this game: nothing of it is inside the region", str(e.exception))
         self.assertNotIn("\n", str(e.exception))
         with self.assertRaises(RG.RegionError) as e:
-            RG.cook(None, None, parsed(of="Beard", volumes=[EARS]))
+            RG.cook(None, None, parsed(of="Beard", volumes=[SIDES]))
         self.assertIn("this game has no Beard model", str(e.exception))
 
     def test_an_open_mesh_and_another_material_are_warned_about(self):
@@ -349,7 +349,7 @@ class EveryModelOfTheSlot(unittest.TestCase):
         patched(self, [render_model(HEAD_A, [half(True), half(False)])])
         with tempfile.TemporaryDirectory() as tmp:
             box(Path(tmp) / "box.gltf", (0.0853, 1.6517, -0.0513), (0.2, 1.7483, 0.0487), faces=5)
-            _, report = RG.cook(None, None, parsed(Path(tmp), model="box.gltf", volumes=[EARS]))
+            _, report = RG.cook(None, None, parsed(Path(tmp), model="box.gltf", volumes=[SIDES]))
         self.assertTrue(any("is not a closed mesh" in w for w in report["warnings"]), report["warnings"])
 
 
@@ -397,11 +397,11 @@ class Recipes(unittest.TestCase):
         return [f"{g}.{shape}.region" for g in (HEAD_A, HEAD_B)]
 
     def test_a_block_needs_no_step_and_its_files_stay_in_cooked(self):
-        self.blocks(sides={"of": "Head", "volumes": [EARS]})
+        self.blocks(sides={"of": "Head", "volumes": [SIDES]})
         report = self.cook()
-        self.assertEqual(self.files(), self.names(volumes=[EARS]))
+        self.assertEqual(self.files(), self.names(volumes=[SIDES]))
         self.assertEqual([(s["op"], s["name"], len(s["models"])) for s in report["steps"]], [("region", "sides", 2)])
-        self.assertEqual(sorted(o["file"] for o in report["outputs"] if o["file"].endswith(".region")), [f"cooked/{n}" for n in self.names(volumes=[EARS])])
+        self.assertEqual(sorted(o["file"] for o in report["outputs"] if o["file"].endswith(".region")), [f"cooked/{n}" for n in self.names(volumes=[SIDES])])
         # nothing of the game's data leaves the computer: assets/cooked is what `kiln package` leaves out, and no entry of the manifest names these
         manifest = self.mod / "assets" / "assets.json"
         self.assertNotIn(".region", manifest.read_text() if manifest.exists() else "")
@@ -409,9 +409,9 @@ class Recipes(unittest.TestCase):
         self.assertFalse(R.needs_cook(self.recipe))
 
     def test_a_region_that_changed_or_went_takes_its_old_files_with_it(self):
-        self.blocks(sides={"of": "Head", "volumes": [EARS]})
+        self.blocks(sides={"of": "Head", "volumes": [SIDES]})
         self.cook()
-        wider = dict(EARS, radii=[0.03, 0.05, 0.05])
+        wider = dict(SIDES, radii=[0.03, 0.05, 0.05])
         self.blocks(sides={"of": "Head", "volumes": [wider]})
         self.assertTrue(R.needs_cook(self.recipe))
         self.cook()
@@ -423,25 +423,25 @@ class Recipes(unittest.TestCase):
         self.assertEqual(self.files(), ["mine.region"])
 
     def test_a_dedicated_server_makes_none(self):
-        self.blocks(sides={"of": "Head", "volumes": [EARS]})
+        self.blocks(sides={"of": "Head", "volumes": [SIDES]})
         report = self.cook(self.server)
         self.assertEqual((self.files(), report["steps"][0]["skipped"]), ([], R.SKIPPED))
 
     def test_a_players_cook_goes_on_without_a_region_that_fails(self):
-        self.blocks(sides={"of": "Head", "volumes": [EARS]}, nothing={"of": "Head", "volumes": [{"center": [5, 0, 0], "radii": [0.1, 0.1, 0.1]}]},
-                    wrong={"of": "Elbow", "volumes": [EARS]})
+        self.blocks(sides={"of": "Head", "volumes": [SIDES]}, nothing={"of": "Head", "volumes": [{"center": [5, 0, 0], "radii": [0.1, 0.1, 0.1]}]},
+                    wrong={"of": "Elbow", "volumes": [SIDES]})
         with self.assertRaisesRegex(steps.StepError, "region 'nothing': it hides nothing"):
             self.cook()
         with mock.patch.dict(os.environ, {AB.LEAVE_OUT: "1"}):
             report = AB.leaving_out(self.mod, lambda: R.run(self.recipe, self.k, self.t, update_manifest=True))
         self.assertTrue(report["ok"])
-        self.assertEqual(self.files(), self.names(volumes=[EARS]))
+        self.assertEqual(self.files(), self.names(volumes=[SIDES]))
         said = json.loads((self.mod / "assets" / "cooked" / "left-out.json").read_text())
         self.assertEqual(sorted(said), ["bodyRegions nothing", "bodyRegions wrong"])
 
     def test_a_step_of_the_recipe_wins_over_the_block_of_its_name(self):
-        self.blocks(sides={"of": "Head", "volumes": [EARS]})
-        wider = dict(EARS, radii=[0.03, 0.05, 0.05])
+        self.blocks(sides={"of": "Head", "volumes": [SIDES]})
+        wider = dict(SIDES, radii=[0.03, 0.05, 0.05])
         self.recipe.write_text(json.dumps({"format": 1, "tool": "modelcook", "out": "cooked", "steps": [{"op": "region", "name": "sides", "of": "Head", "volumes": [wider]}]}))
         self.cook()
         self.assertEqual(self.files(), self.names(volumes=[wider]))

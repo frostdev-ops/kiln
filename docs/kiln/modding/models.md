@@ -512,7 +512,7 @@ the reason. A file an earlier cook made of a region that has changed or gone is 
 - Cloth is not patched.
 - The patch does not move with the model's own shapes (the ones a hood or hat uses).
 - A piece that lies in the region as a whole (nothing of it sticks out to join) is only folded away.
-- Try your volumes on several heads: ears and noses differ from head to head, and a volume that is too tight leaves a rim.
+- Try your volumes on several heads: their shapes differ, and a volume that is too tight leaves a rim or a hollow.
 
 ## Physics
 Since 0.2.0-dev.31 the cook writes **cloth** (a primitive the game simulates as cloth: a banner, a cape, a skirt) and **bone chains** (2 to 8 joints
