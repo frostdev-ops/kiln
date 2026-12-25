@@ -41,7 +41,7 @@ ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "tools/labbot"))
 import labbot  # noqa: E402
 
-ALL = ["two", "more", "release", "leave", "stop", "hard", "turns", "hosted"]
+ALL = ["two", "more", "release", "leave", "stop", "hard", "turns", "rejoin", "hosted"]
 ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 ap.add_argument("--only", default=",".join(ALL), help="points to ask, of: " + ", ".join(ALL))
 ap.add_argument("--old-a", default="head", choices=["head", "3331", "3332"], help="the files world A runs on in 'two'")
@@ -959,11 +959,62 @@ def turns():
     p.leave()
 
 
+def rejoin():
+    """The same player leaves and joins again while the server keeps running: at once, and after a while."""
+    for version, world in (("head", "E"), ("3332", "F")):
+        for wait in (2, 45):
+            where = f"rejoin on {version} after {wait} s"
+            try:
+                rejoin_one(version, world, wait, where)
+            except Incomplete as e:
+                check(False, f"{where}: {e}")
+
+
+def rejoin_one(version, world, wait, where):
+    name = f"Rejoin{world}{wait}"
+    start(version, world)
+    p = Player(name)
+    p.join().ready()
+    first = items(p, 5, f"{name} first")
+    p.put("bag", first)
+    p.save()
+    same(p.state()["storage"], first, f"{where}: first visit: the storage holds what was put in")
+    since = len(lines())
+    p.leave()
+    p.wait(r"saves-lab-test: SAVED (PlayerLeft|Unknown) True", since)
+    end = time.time() + wait
+    while time.time() < end:
+        server["control"].call("status")
+        time.sleep(1)
+    since = len(lines())
+    p.join().ready()
+    arrived = p.state()
+    same(arrived["storage"], first, f"{where}: the storage on arrival")
+    more_ = items(p, 3, f"{name} second")
+    try:
+        p.put("bag", more_)
+    except Incomplete as e:
+        info(f"{where}: putting more in: {e}")
+    revision = p.save()
+    doc = server_document(world, p.character, revision)["current"]
+    check(doc["worldRev"] == revision, f"{where}: save {revision} captured the character (its document says {doc['worldRev']})")
+    same(p.copy(), {**first, **more_}, f"{where}: the player's copy after that save")
+    refused = sum("refused freeze" in line for line in lines()[since:])
+    check(not refused, f"{where}: no refused freeze in kiln.log ({refused})")
+    p.leave()
+    stop()
+    start(version, world)
+    p.join().ready()
+    same(p.state()["storage"], {**first, **more_}, f"{where}: after a server restart, everything is there")
+    p.leave()
+    stop()
+
+
 def hosted():
     info("not asked: the notice to a hosting player and a hosted world closed right after its last save need a hosted world (a game client); a dedicated server has no local player")
 
 
-RUN = {"two": two, "more": more, "release": release, "leave": leave, "stop": stop_release, "hard": hard, "turns": turns, "hosted": hosted}
+RUN = {"two": two, "more": more, "release": release, "leave": leave, "stop": stop_release, "hard": hard, "turns": turns, "rejoin": rejoin, "hosted": hosted}
 
 try:
     for point in ALL:
