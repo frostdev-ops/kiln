@@ -13,7 +13,7 @@ internal sealed partial class ModManager
     private bool _startComplete;
 
     // This state moves from file-only preflight into the real manager. It has no reference to a mod
-    // instance or load context. Keep just one compressed snapshot, not a second copy for native startup.
+    // instance or load context. Its packages are unpacked: names, sizes and digests stay, not their bytes.
     internal sealed class PreparedPackages
     {
         internal readonly Dictionary<string, ModFiles> Files = new(StringComparer.Ordinal);
@@ -82,6 +82,8 @@ internal sealed partial class ModManager
             _packages.Leases[root] = ModPackageCache.Materialize(package, root);
             if (staging && _startComplete) (_provisionalRoots ??= new(StringComparer.Ordinal)).Add(root);
         }
+        package.Warn = why => _host.Log(LogLevel.Warn, why);
+        package.ReadFrom(root);  // the unpacked files are what is read from now on; the package's bytes go
         if (!_packages.Files.TryGetValue(root, out var files) || !SourceComparer.Equals(_packages.Sources[root].Directory, candidate.Directory))
         {
             _packages.Sources[root] = candidate;
@@ -105,6 +107,7 @@ internal sealed partial class ModManager
     {
         _provisionalRoots?.Remove(root);
         if (_packages.Files.Remove(root, out var files)) files.RetirePackage();
+        if (_packages.Sources.TryGetValue(root, out var source)) source.Package?.Retire();
         _packages.Sources.Remove(root);
         if (_packages.Leases.Remove(root, out var lease)) lease.Dispose();
     }
