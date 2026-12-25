@@ -13,7 +13,7 @@ Kiln.LocalCharacter.Name.get -> string!
 Kiln.LocalCharacter.Name.init -> void
 const Kiln.Client.CharacterCapability = "characters.local" -> string!
 override Kiln.LocalCharacter.GetHashCode() -> int
-override Kiln.LocalCharacter.ToString() -> string!
+~override Kiln.LocalCharacter.ToString() -> string
 ~override Kiln.LocalCharacter.Equals(object obj) -> bool
 static Kiln.Client.TryGetCharacter(out Kiln.LocalCharacter character) -> bool
 static Kiln.LocalCharacter.operator !=(Kiln.LocalCharacter left, Kiln.LocalCharacter right) -> bool
