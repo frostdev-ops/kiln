@@ -84,6 +84,7 @@ internal static class ServiceNames
         "kiln.mod-values",
         "kiln.net",
         "kiln.net.holds",
+        "kiln.nightlight",
         "kiln.npcai",
         "kiln.npcspeech",
         "kiln.pacing",

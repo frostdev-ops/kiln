@@ -51,6 +51,7 @@ native/services/items/storage.cpp	symbol_lookup 1
 native/services/items/wear.cpp	symbol_lookup 1
 native/services/net/net.cpp	symbol_lookup 2
 native/services/net/steam_messages.cpp	fn_cast 10
+native/services/nightlight/nightlight.cpp	raw_hook 1, symbol_lookup 1
 native/services/npcspeech/npcspeech.cpp	symbol_lookup 2
 native/services/players/action_holds.cpp	raw_hook 3, symbol_lookup 3
 native/services/players/player_input.cpp	raw_hook 1, symbol_lookup 1

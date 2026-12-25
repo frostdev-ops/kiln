@@ -524,6 +524,7 @@ internal static class VfxStartup
         {
             VfxRelay.Start();
             ScreenRelay.Start();
+            NightLightRelay.Start();
             VfxCaps.Rows.Ensure();
             ServiceTick.Add("kiln vfx names", VfxNames.Drain);
             // the budget's CapacityChangedEvent and the VFX definitions' DefinitionRegistrationChangedEvent: read every 25 steps while

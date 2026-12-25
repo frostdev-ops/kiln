@@ -412,6 +412,9 @@
     "docs/kiln/modding/model-presentation.md": { "cover": "all", "fences": { "1": { "wrap": "file" } } },
     "docs/kiln/modding/scene-textures-and-surfaces.md": { "cover": "all", "fences": {
       "1": { "wrap": "file" }
+    } },
+    "docs/kiln/services/nightlight.md": { "cover": "all", "fences": {
+      "1": { "wrap": "method", "stubs": ["EntityId player"] }
     } }
   }
 }
