@@ -215,7 +215,7 @@ internal static class LootCollector
 internal sealed class KilnLootCollectWorld : ILootCollectWorld
 {
     private const uint Harvest = 0x5e09f8d2, Pick = 0x02e92eeb;  // offer verb ids (Collect is OfferVerbs.Collect)
-    // kiln-game-value: keen::ecs::Inventory is 8 stacks of 12 bytes, as kiln.items reads it (items.cpp); the component's size is checked before a read
+    // kiln-game-value: kept: keen::ecs::Inventory is 8 stacks of 12 bytes, as kiln.items reads it (items.cpp); the component's size is checked before a read (1.0 loot lane)
     private const int Stacks = 8, StackBytes = 12;               // keen::ecs::Inventory
 
     private static readonly ReflectedShape OfferShape = new("keen::ecs::InteractionOfferRuntime", ("isOffered", 1), ("isDisabled", 1),

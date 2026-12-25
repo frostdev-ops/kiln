@@ -61,7 +61,7 @@ constexpr uint32_t kHashItemState = fnv("keen::ecs::ItemState");
 constexpr uint32_t kHashPlayerInput = fnv("keen::ecs::PlayerInput");
 constexpr uint32_t kHashOffer = fnv("keen::ecs::InteractionOfferRuntime");
 
-// kiln-game-value: keen::ecs::Inventory is 8 stacks, as items.cpp reads it; the component's size is checked before a read
+// kiln-game-value: kept: keen::ecs::Inventory is 8 stacks, as items.cpp reads it; the component's size is checked before a read (1.0 loot lane)
 constexpr uint32_t kStacks = 8;        // keen::ecs::Inventory: 8 stacks of {u32 item, u32 count, u32 item entity}
 constexpr uint32_t kRowBytes = 16;     // kiln-game-value: kept: the search's row {u32 entity, f32 distance squared}, sigdb-pinned
 constexpr uint32_t kMaxPlayers = 1023;
@@ -253,7 +253,7 @@ struct Pass {
     Judge judge;
 };
 thread_local Pass t_pass;
-// kiln-game-value: not read from the game: only a first guess, replaced by what the radius site reads
+// kiln-game-value: not a game value: only a first guess, replaced by what the radius site reads
 std::atomic<float> g_game_radius{3.5f};  // the game's usual radius, as the radius site last saw it
 
 void note_left(uint32_t player, const Left* lefts, size_t n) {
