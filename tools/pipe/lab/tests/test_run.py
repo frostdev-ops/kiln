@@ -149,7 +149,12 @@ class Runs(world.Running):
         r, said = self.lab(HITS, "--runtime", str(self.tmp / "plain"))
         self.assertEqual(r["verdict"], "INFRA", said)
         self.assertIn("kiln-labbot.dll", r["message"])
-        put(self.tmp / "tools/kiln/services/kiln-labbot.dll", "lab only\n")
+        put(self.tmp / "plain/kiln/services/kiln-world.dll", f"MZ\0{STAMP.removeprefix('Kiln ')}\0")
+        put(self.tmp / "other/kiln/services/kiln-labbot.dll", "MZ\x000.2.0-fake+20260102.1234567\0")
+        code, said = self.pipe("run", "--runtime", str(self.tmp / "plain"), "--tools", str(self.tmp / "other"))
+        self.assertEqual(code, 3, said)
+        self.assertIn("is of the build 0.2.0-fake+20260102.1234567, and this Kiln is 0.2.0-fake+20260101.abcdef1", said)
+        put(self.tmp / "tools/kiln/services/kiln-labbot.dll", f"MZ\0{STAMP.removeprefix('Kiln ')}\0")
         self.assertEqual(self.pipe("part", "add", "tools/t1", self.tmp / "tools")[0], 0)
         for tools in ("t1", self.tmp / "tools"):  # a part, or a folder that becomes one
             code, said = self.pipe("run", "--runtime", self.tmp / "plain", "--tools", tools)

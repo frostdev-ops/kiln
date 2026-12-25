@@ -29,7 +29,13 @@ from .play import Broken, CHANNEL_MODS, Lab, Machine, NotDone, ServerGone, Stopp
 
 WINE_PIN = ("docker/server/Dockerfile", re.compile(r"^ARG GE_PROTON_TAG=(\S+)", re.M))  # the server image's Wine
 LAB_TOOLS = "kiln/services/kiln-labbot.dll"  # no release has it; without it no bot can join
+BUILD = re.compile(rb"\d+\.\d+\.\d+[\w.-]*\+(?:\d{8}|nogit)\.\w+")  # the build that each of Kiln's own libraries says it is of
 EVIDENCE_DAYS = 30
+
+
+def build_of(part, *files):
+    """The first build that one of these files of a part says it is of, or ""."""
+    return next((m[0].decode() for f in files if (m := BUILD.search((part / f).read_bytes()))), "")
 
 
 def class_of():
@@ -87,6 +93,11 @@ class Setup:
         if set(s.mods) & set(CHANNEL_MODS) and not any(LAB_TOOLS in p.manifest["files"] for p in [c["runtime"], *tools]):
             raise Machine(f"the scenario has bots, and neither part {c['runtime'].name} nor a tools part has {LAB_TOOLS}. No release has it: "
                           "bring it as a part (pipe lab part add tools NAME FOLDER) and name it with --tools")
+        for t in [t for t in tools if LAB_TOOLS in t.manifest["files"]]:  # Kiln hooks nothing for a service of another build, and no bot could join
+            its, kilns = build_of(t, LAB_TOOLS), build_of(c["runtime"], *(f for f in c["runtime"].manifest["files"] if f.startswith("kiln/services/") and f.endswith(".dll")))
+            if its and kilns and its != kilns:
+                raise Machine(f"{LAB_TOOLS} in part {t.name} is of the build {its}, and this Kiln is {kilns}: Kiln takes only a library of its own build. "
+                              "Bring the one that was built together with this Kiln")
         return servers.Parted(c["game"], c["wine"], c["prefix"], c["runtime"], {m: mods[m] for m in s.mods}, self.snapshot(), world, tools)
 
 

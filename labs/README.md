@@ -214,7 +214,8 @@ and after each stop; when a byte is not what it was, the part is dropped and the
     python3 -I tools/pipe/lab run ID --runtime FOLDER --tools FOLDER
 
 A name stands for one content: adding other files under it is refused. The folder of `--runtime` is Kiln as it is unpacked, where no server
-ever ran; it becomes a part under the hash of its files, and so does the one of `--tools`. Those are dropped when no run used them for 5 days.
+ever ran; it becomes a part under the hash of its files, and so does the one of `--tools`. `kiln-labbot.dll` in there has to come from the very
+build of that Kiln: Kiln hooks nothing for the library of another build. Those are dropped when no run used them for 5 days.
 The store and the runs must lie on one file system.
 
 A lab runs under the Wine of Kiln's server image: the part `wine/<GE_PROTON_TAG of docker/server/Dockerfile>`, the archive's folder `files`, with
