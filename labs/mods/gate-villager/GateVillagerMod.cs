@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: MIT
 // Does a villager do what a mod asks of it, and when it does not, does anybody know why? In 0.2.0-dev.33.33's own lab one stood still for about
-// 45 s while its request only said "Waiting": it was busy with an action of the game's own, and nothing told so.
-//   villagers ask <n> <s>   puts up to n townsfolk round the player and asks each for an attack of this mod: as soon as it has an action of the
-//                           game's own, or when s seconds went by without one
-// Each request is one line ASKED { n, asked_s, busy, refused, end, waited_s, silent_s, busy_with, reason }: when it was asked, whether it was busy
-// then, how the request ended, how long it waited (it is given up after 10 s), for how much of that at a stretch Kiln gave no reason, and which
-// action of the game's own the villager had then. At the end DONE, or FAILED and why.
+// 45 s while its request only said "Waiting": it was busy with an action that the request did not begin, and nothing told so.
+//   villagers ask   puts a townsfolk beside the player and asks it twice for an attack of this mod: as it stands there, and in the middle of an
+//                   action of 8 s. A villager's own actions come by chance (12 were asked in 33.34's lab, and none had to wait), so this mod begins
+//                   that one itself, past Kiln's requests: for the second request it is as one of the game's
+// Each request is one line ASKED { n, busy, refused, end, waited_s, silent_s, busy_with, reason }: whether the villager was busy then, how the
+// request ended, how long it waited, for how much of that at a stretch Kiln gave no reason, and which other action the villager had then.
+// At the end DONE, or FAILED and why.
 using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json.Nodes;
@@ -15,33 +16,36 @@ namespace GateVillager;
 
 public sealed class GateVillagerMod : Mod
 {
-    private const string Townsfolk = "8f86c68d-363a-4c6f-91c9-91c35056bbeb", State = "shout", Sequence = "gate-shout";
+    private const string Townsfolk = "8f86c68d-363a-4c6f-91c9-91c35056bbeb", State = "shout", Sequence = "gate-shout", Busy = "gate-busy";
     private const string Clip = "b198a7fe-6893-47a9-84d9-4a39518513d1", Like = "SM_Attack_Sword_Shield_FullBody/Attack_Sword_Shield_01";  // the game's own
-    private const double LongestS = 10, ActionS = 1.5;
+    private const double LongestS = 30, ActionS = 1.5, BusyS = 8;
     private static readonly (double X, double Z)[] Round = [(3, 0), (-3, 0), (0, 3), (0, -3), (5, 5), (-5, 5), (5, -5), (-5, -5)];
 
     public override void OnBoot(BootContext boot)
     {
         var r = PlayerAnimStates.Define(new(State, Clip, Like) { Villagers = true });
         Log.Info($"BOOT the state: {r.Status} {r.Reason}");
-        if (!ActorAnimations.DefineSequence(boot, Sequence, PlayerAnimStates.GuidOf(Context.Info.Id, State), TimeSpan.FromSeconds(ActionS)))
-            Log.Info("BOOT the action was not declared");
+        foreach (var (name, seconds) in new[] { (Sequence, ActionS), (Busy, BusyS) })
+            if (!ActorAnimations.DefineSequence(boot, name, PlayerAnimStates.GuidOf(Context.Info.Id, State), TimeSpan.FromSeconds(seconds)))
+                Log.Info($"BOOT the action {name} was not declared");
     }
 
     public override void OnLoad() => Commands.Register("villagers", c =>
     {
-        if (c.Count != 3 || c.Args[0] != "ask" || !c.Source.IsPlayer) throw new CommandException("villagers ask <n> <s>, by a player");
-        _ = Run(c.Source.Player, int.Parse(c.Args[1], CultureInfo.InvariantCulture), double.Parse(c.Args[2], CultureInfo.InvariantCulture));
-    }, CommandPermission.Everyone, "ask <n> <s>", "lab: asks villagers for an action");
+        if (c.Count != 1 || c.Args[0] != "ask" || !c.Source.IsPlayer) throw new CommandException("villagers ask, by a player");
+        _ = Run(c.Source.Player);
+    }, CommandPermission.Everyone, "ask", "lab: asks a villager for an action");
 
-    private async Task Run(EntityId player, int most, double patience)
+    private async Task Run(EntityId player)
     {
         List<EntityId> villagers = [];
         try
         {
             var gone = await Stand(World.Position(player) ?? throw new InvalidOperationException("the player stands nowhere"), villagers);
             if (villagers.Count == 0) throw new InvalidOperationException($"no place beside the player holds a townsfolk: {gone}");
-            await Task.WhenAll(villagers.Take(most).Select((v, i) => Ask(v, i + 1, patience)));
+            await Ask(villagers[0], 1);
+            await MakeBusy(villagers[0]);
+            await Ask(villagers[0], 2);
             Log.Info("DONE");
         }
         catch (Exception e) { Log.Info($"FAILED {e.GetType().Name}: {e.Message.ReplaceLineEndings(" ")}"); }
@@ -79,17 +83,24 @@ public sealed class GateVillagerMod : Mod
         return string.Join(", ", gone);
     }
 
-    private async Task Ask(EntityId villager, int n, double patience)
+    /// <summary>The villager is in the middle of an action that no request of ActorAnimations began.</summary>
+    private async Task MakeBusy(EntityId villager)
     {
-        var life = Stopwatch.StartNew();
-        while (Own(villager).Length == 0 && life.Elapsed.TotalSeconds < patience && World.Exists(villager)) await Steps(3);
-        if (!World.Exists(villager)) return;  // something killed it: it was not asked
-        double asked = Math.Round(life.Elapsed.TotalSeconds, 1);
+        var action = PlayerAnimStates.GuidOf(Context.Info.Id, "actor-animation/" + Busy);  // as DefineSequence names it
+        var said = SequencePlayResult.Busy;
+        for (var n = 0; n < 600 && (said = Abilities.TryPlaySequence(villager, action, SequenceOptions.Default)) == SequencePlayResult.Busy; n++) await Steps(1);
+        if (said != SequencePlayResult.Started) throw new InvalidOperationException($"the villager could not be made busy: {said}");
+        for (var n = 0; n < 60 && Own(villager).Length == 0; n++) await Steps(1);
+        if (Own(villager).Length == 0) throw new InvalidOperationException("the villager was made busy and has no action");
+    }
+
+    private async Task Ask(EntityId villager, int n)
+    {
         var had = Own(villager);
         var request = ActorAnimations.Play(villager, Sequence);
         if (request.Lease is not { } lease)
         {
-            Log.Info("ASKED " + new JsonObject { ["n"] = n, ["asked_s"] = asked, ["busy"] = had.Length > 0, ["refused"] = request.Reason ?? "without a reason" }.ToJsonString());
+            Log.Info("ASKED " + new JsonObject { ["n"] = n, ["busy"] = had.Length > 0, ["refused"] = request.Reason ?? "without a reason" }.ToJsonString());
             return;
         }
         var watch = Stopwatch.StartNew();
@@ -108,7 +119,7 @@ public sealed class GateVillagerMod : Mod
         }
         Log.Info("ASKED " + new JsonObject
         {
-            ["n"] = n, ["asked_s"] = asked, ["busy"] = had.Length > 0, ["refused"] = null, ["end"] = lease.Status.ToString(), ["waited_s"] = Math.Round(waited, 1), ["silent_s"] = Math.Round(silent, 1),
+            ["n"] = n, ["busy"] = had.Length > 0, ["refused"] = null, ["end"] = lease.Status.ToString(), ["waited_s"] = Math.Round(waited, 1), ["silent_s"] = Math.Round(silent, 1),
             ["busy_with"] = busy, ["reason"] = reason,
         }.ToJsonString());
         ActorAnimations.Release(lease);

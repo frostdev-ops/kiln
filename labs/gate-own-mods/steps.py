@@ -51,7 +51,9 @@ def answered(record):
         if a["refused"]:
             j.fact(f"{what} was refused: {a['refused']}", False)
             continue
-        busy = f"the villager was busy with the game's action {a['busy_with']}" if a["busy_with"] else "the villager had no action of its own"
+        busy = f"the villager was busy with another action, {a['busy_with']}" if a["busy_with"] else "the villager had no other action"
+        if a["busy"] and a["waited_s"] <= SOON_S:
+            j.fact(f"{what} came in the middle of another action and waited only {a['waited_s']:g} s", None)
         j.fact(f"{what} waited {a['silent_s']:g} s and gave no reason ({busy})", a["silent_s"] <= SOON_S)
         j.fact(f"{what} ended as {a['end']} after {a['waited_s']:g} s" + (f": {a['reason']}" if a["reason"] else ""), a["end"] == "Completed" or a["end"] == "Waiting" and bool(a["reason"]))
     return j

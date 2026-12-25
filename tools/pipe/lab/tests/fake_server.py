@@ -28,8 +28,8 @@ and stops it exactly as it does the real one. How it misbehaves stands in kiln/c
     chokes_on     a file: when it is there, a mod fails
     keeper        what goes wrong with the lab mod gate-keeper: fake_keeper.py
     loaders       what goes wrong with the mods of other loaders: fake_loaders.py
-    villager      what a request to a villager comes to (gate-villager): it is "mute" for 45 s as in 0.2.0-dev.33.33, "waits" as long and says
-                  why, "refused", "left" by another action, or there is "nowhere" for the villager to stand
+    villager      what a request to a busy villager comes to (gate-villager), which else waits 8 s and says why: it is "mute" as in
+                  0.2.0-dev.33.33, "refused", "left" by another action, comes at "once", or there is "nowhere" for the villager to stand
     replay        [file]: one recorded kiln.log for each start, written instead of its own mods' lines
 A mod's file says.txt holds lines that the mod "logs" once the world runs.
 """
@@ -329,16 +329,15 @@ class Server:
 
     def villager(self):
         how = self.how.get("villager")
-        asked = dict(n=1, asked_s=7.1, busy=True, refused=None, end="Completed", waited_s=0.1, silent_s=0.1, busy_with="", reason="")
-        if how in ("mute", "waits"):
-            asked.update(waited_s=45.2, silent_s=45.2 if how == "mute" else 0.1, busy_with="A1B2 (3)", reason="" if how == "mute" else "it plays an action of the game's own")
-        if how == "refused":
-            asked = dict(n=1, asked_s=7.1, busy=True, refused="the action is not declared")
-        if how == "left":
-            asked["end"] = "Interrupted"
-        if how != "nowhere":
-            self.say("mod:gate-villager", f"ASKED {json.dumps(asked)}")
-        self.say("mod:gate-villager", "FAILED InvalidOperationException: no place holds it" if how == "nowhere" else "DONE")
+        if how == "nowhere":
+            self.say("mod:gate-villager", "FAILED InvalidOperationException: no place holds it")
+            return
+        idle = dict(n=1, busy=False, refused=None, end="Completed", waited_s=0.1, silent_s=0.1, busy_with="", reason="")
+        asked = dict(idle, n=2, busy=True, waited_s=8.1, busy_with="A1B2 (3)", reason="it plays another action")
+        asked.update(dict(mute=dict(silent_s=8.1, reason=""), refused=dict(refused="the action is not declared"), left=dict(end="Interrupted"), once=dict(waited_s=0.2)).get(how, {}))
+        for x in (idle, asked):
+            self.say("mod:gate-villager", f"ASKED {json.dumps(x)}")
+        self.say("mod:gate-villager", "DONE")
 
     def op_standin(self, q):
         if self.keeper:

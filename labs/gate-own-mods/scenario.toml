@@ -45,7 +45,7 @@ player = "Ada"
 at     = "doll"
 rounds = 20
 asks   = "Bea"
-line   = "villagers ask 4 40"
+line   = "villagers ask"
 mod    = "gate-villager"
 as     = "played"
 
@@ -61,7 +61,7 @@ expect = 'count("mods.done", "failed == 0 and skipped == 0") == 1'
 id     = "the player's blows land beside them"
 expect = "hits(doll, Ada) >= 0.7 * swings(Ada)"
 
-# 0.2.0-dev.33.33: a new townsfolk stood still for 36 to 51 s, and all that a mod could see was "Waiting"
+# 0.2.0-dev.33.33: a new townsfolk was busy and stood still for 36 to 51 s, and all that a mod could see was "Waiting"
 [[fact]]
 id     = "a villager does what a mod asks, and a request that waits says for what"
 expect = "answered()"
