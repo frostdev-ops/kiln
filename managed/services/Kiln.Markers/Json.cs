@@ -93,6 +93,7 @@ public sealed partial record MarkerSpec
         var showIcon = true;
         if (json.TryGetProperty("showIcon", out var si))
             showIcon = si.ValueKind is JsonValueKind.True or JsonValueKind.False ? si.GetBoolean() : throw Bad("showIcon", "must be a boolean");
+        var cur = ModContext.CurrentMod;  // whose marker a warning about a size names
         float? scale = null;
         if (json.TryGetProperty("scale", out var sc) && sc.ValueKind != JsonValueKind.Null)
         {
@@ -100,14 +101,12 @@ public sealed partial record MarkerSpec
             var d = sc.TryGetDouble(out var parsed)
                 ? parsed
                 : (sc.GetRawText().StartsWith('-') ? double.NegativeInfinity : double.PositiveInfinity);
-            var cur = ModContext.CurrentMod;
             scale = (float)MarkerScale.NormalizeDouble(d, "MarkerSpec.FromJson", cur?.Owner ?? 0, cur?.Info.Id);
         }
         float? mapScale = null;
         if (json.TryGetProperty("mapScale", out var mc) && mc.ValueKind != JsonValueKind.Null)
         {
             if (mc.ValueKind != JsonValueKind.Number) throw Bad("mapScale", "must be a number");
-            var cur = ModContext.CurrentMod;
             var d = mc.TryGetSingle(out var parsed)
                 ? parsed
                 : (mc.GetRawText().StartsWith('-') ? float.NegativeInfinity : float.PositiveInfinity);
