@@ -46,7 +46,7 @@
   "declared": {
     "symbols": 1587,
     "constants": 1613,
-    "features": 369
+    "features": 370
   },
   "features": {
     "abilities.attributes": true,
@@ -211,6 +211,7 @@
     "items.received": true,
     "items.recipe": true,
     "items.rename": true,
+    "items.salvage": true,
     "items.scan": true,
     "items.sort_workspace_growth": true,
     "items.storage": true,
@@ -5244,7 +5245,8 @@
         "items.loot.filter": "static",
         "items.loot.instant": "static",
         "items.loot.knowledge": "static",
-        "items.loot.reach": "static"
+        "items.loot.reach": "static",
+        "items.salvage": "static"
       }
     },
     "items-toolwear": {
