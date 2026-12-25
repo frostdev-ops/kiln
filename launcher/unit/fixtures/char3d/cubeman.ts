@@ -235,7 +235,7 @@ const translate = (t: V3) => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, t[0], t[1], t[
  *    sleeve-plain.gltf: the same without normals (the cook works them out);
  *  - evil/*.gltf: models that name files they may not: a web address, another mod's folder, an absolute path, a host;
  *  - own/models: bones of a mod's own at rest, 0.4 m above the head joint: sway.glb weighted to the bone `tip`, charm.glb
- *    rigid for `attach: "tip"`, which only the bone set's model (rig.glb) has. */
+ *    rigid for `attach: "tip"`, which the bone set's model (rig.glb) has there; its own file has an old copy elsewhere. */
 export const MOD_HAT = { url: "modded/looks/hats/hat.glb", lift: 0.38, morph: 0.05, colour: [0, 1, 0] };
 export const MOD_SLEEVE = { url: "modded/looks/sleeves/models/sleeve.gltf", offPose: "modded/looks/sleeves/models/sleeve-off.gltf", noNormals: "modded/looks/sleeves/models/sleeve-plain.gltf", centre: [0.6, 1.35, 0] as V3, size: [0.66, 0.19, 0.19] as V3, colour: [1, 0, 0] };
 export const MOD_OWN = { skinned: "modded/looks/own/models/sway.glb", rigid: "modded/looks/own/models/charm.glb", rig: "modded/looks/own/models/rig.glb", bone: "tip", at: [0, 1.9, 0] as V3, side: 0.1 };
@@ -307,6 +307,10 @@ function modModels(files: Map<string, Uint8Array>) {
         ...(skins ? { skins } : {}), meshes: [{ name: "part", primitives: [{ attributes, indices: b.indices }] }],
         buffers: [{ byteLength: bin.length }], bufferViews: gb.views, accessors: gb.accessors,
       };
+      if (!skinned) {
+        json.nodes.push({ name: "j2_Head", translation: [0, 1.5, 0], children: [2] }, { name: MOD_OWN.bone, translation: [0, 0.9, 0] });
+        json.scenes[0].nodes.push(1);
+      }
       files.set(url, glb(json, bin));
     };
     own(MOD_OWN.skinned, bones, MOD_OWN.at, true);
