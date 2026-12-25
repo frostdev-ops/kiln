@@ -89,6 +89,7 @@ bool g_server = false;
 std::atomic<bool> g_supported{false};  // ready(): the calls and kiln.world's stages; off for good after a refusal
 std::atomic<bool> g_installed{false};
 std::atomic<bool> g_posted{false};  // sync_stage waits for the client world's next step
+std::atomic<bool> g_off_thread{false};  // told once
 
 Table& g_table = *new Table();  // never destroyed: the program's threads may outlive the plugin's statics
 
@@ -197,10 +198,15 @@ uint32_t KILN_CALL stage_entity(uint64_t* iter, uint32_t, KilnEntity entity, voi
 }
 
 void KILN_CALL on_stage(KilnGameSlice* slice, void*) {
-    // the program is chunked and pinned: its slices run one after another on the client world's thread
-    if (!g_installed.load(std::memory_order_acquire) || !slice || slice->world_kind != KILN_WORLD_CLIENT || !slice->count ||
-        !slice->thread_is_world)
+    if (!g_installed.load(std::memory_order_acquire) || !slice || slice->world_kind != KILN_WORLD_CLIENT || !slice->count)
         return;
+    // the program is chunked and pinned: its slices run one after another on the client world's thread
+    if (!slice->thread_is_world) {
+        if (!g_off_thread.exchange(true))
+            logf(KILN_LOG_WARN, "own bones: the game runs its pose program off the client world's thread here; mods' own "
+                                "bones don't move");
+        return;
+    }
     if (g_table.idle()) {
         uint64_t since = g_idle_since.load(std::memory_order_relaxed);
         if (!since) g_idle_since.store(slice->step, std::memory_order_relaxed);
