@@ -25,6 +25,9 @@ constexpr float kWarnFactorThreshold = 100.0f;
 constexpr uint32_t kWarnCountThreshold = 100u;
 constexpr uint32_t kHoldTimeoutSteps = 10u;
 constexpr size_t kMaxPendingHolds = 256u;
+// The game asks again on the next step. A verdict not collected after this many ticks belongs to a player who logged out or
+// left the state in between: it is dropped, so it neither decides that player's next catch nor keeps its place in the queue.
+constexpr uint32_t kUncollectedTicks = 60u;
 
 using Guid = std::array<uint8_t, 16>;
 
@@ -125,6 +128,7 @@ struct PendingCatch {
     uint32_t initial_count = 1;
     Guid spawn_table_guid{};
     uint32_t wait_steps = 0;
+    uint32_t resolved_ticks = 0;
     bool dispatched = false;
     bool resolved = false;
     bool canceled = false;
@@ -391,11 +395,17 @@ class Engine {
             std::lock_guard lk(mu_);
             if (pending_.empty()) return 0;
             subs = subs_;
-            for (auto& [k, pc] : pending_) {
+            for (auto it = pending_.begin(); it != pending_.end();) {
+                PendingCatch& pc = it->second;
+                if (pc.resolved && ++pc.resolved_ticks > kUncollectedTicks) {
+                    it = pending_.erase(it);
+                    continue;
+                }
                 if (!pc.dispatched && !pc.resolved) {
                     pc.dispatched = true;
                     batch.push_back(pc);
                 }
+                ++it;
             }
         }
         if (batch.empty()) return 0;
@@ -412,7 +422,8 @@ class Engine {
             std::memcpy(ev.spawn_table_guid, pc.spawn_table_guid.data(), 16);
 
             for (const SubscriberRecord& s : subs) {
-                if (s.fn) s.fn(&ev, s.user);
+                // a handler may have taken this one away since (a mod unloading another)
+                if (s.fn && subscribed(s.handle)) s.fn(&ev, s.user);
             }
 
             std::lock_guard lk(mu_);
@@ -451,6 +462,11 @@ class Engine {
     }
 
    private:
+    bool subscribed(uint64_t handle) const {
+        std::lock_guard lk(mu_);
+        return std::any_of(subs_.begin(), subs_.end(), [handle](const SubscriberRecord& s) { return s.handle == handle; });
+    }
+
     bool needs_hook_locked() const {
         if (!rules_.empty() || !subs_.empty()) return true;
         for (const auto& [g, p] : reg_factors_) {
