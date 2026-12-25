@@ -46,6 +46,7 @@ public static unsafe class ClientPlaces
         public ServiceHeader Header;
         public delegate* unmanaged[Cdecl]<NativePlace*, uint, uint*, int> Graves;
         public delegate* unmanaged[Cdecl]<NativePlace*, uint, uint*, int> Altars;
+        public delegate* unmanaged[Cdecl]<uint*, int> TrackedQuest;
     }
 
     private const int Ok = 0, WrongThread = 4, BufferTooSmall = 5;
@@ -93,6 +94,26 @@ public static unsafe class ClientPlaces
                 (native[i].Flags & PreferredSpawn) != 0, NameOf(entity));
         }
         altars = list;
+        return true;
+    }
+
+    /// <summary>The quest the player has set as tracked in the journal (the one the game's map follows), as the game
+    /// numbers it; 0 with true when none is tracked. <c>Journal.Find(uint)</c> of Kiln.Quests names it when the number is
+    /// a journal quest's entry id (not yet seen in a running game). False when this client cannot tell: no character yet,
+    /// a dedicated server, or a game build Kiln has not measured. The game's main thread. Since 1.0.</summary>
+    /// <exception cref="InvalidOperationException">Not on the game's main thread.</exception>
+    [ClientMainThread, ClientOnly]
+    public static bool TryGetTrackedQuest(out uint questId)
+    {
+        questId = 0;
+        var t = Places;
+        if (t == null || t->TrackedQuest == null || Client.LocalPlayer.IsNone) return false;
+        uint id = 0;
+        var rc = t->TrackedQuest(&id);
+        if (rc == WrongThread) throw new InvalidOperationException(
+            "ClientPlaces must be read on the game's main thread (Client.Tick or Client.Post)");
+        if (rc != Ok) return false;
+        questId = id;
         return true;
     }
 

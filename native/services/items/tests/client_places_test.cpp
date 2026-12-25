@@ -37,15 +37,16 @@ constexpr Constant kConstants[] = {
     {"places/client.graves", 0x40},       {"places/client.altars", 0x80},         {"places/client.grave_stride", 160},
     {"places/client.grave_position", 16}, {"places/client.base_stride", 3016},    {"places/client.base_altars", 40},
     {"places/client.base_altar_count", 48}, {"places/client.altar_stride", 72},   {"places/client.altar_entity", 0},
-    {"places/client.altar_position", 40}, {"places/client.altar_preferred", 64},
+    {"places/client.altar_position", 40}, {"places/client.altar_preferred", 64},   {"places/client.tracked_quest", 0x20},
 };
+bool quest_feature = true;
 
 KilnResult KILN_CALL fake_constant(KilnStr name, int64_t* out) {
     for (const Constant& c : kConstants)
         if (std::string_view(name.ptr, name.len) == c.name) return *out = c.value, KILN_OK;
     return KILN_ERR_NOT_FOUND;
 }
-bool KILN_CALL fake_feature(KilnStr) { return true; }
+bool KILN_CALL fake_feature(KilnStr name) { return quest_feature || std::string_view(name.ptr, name.len) != "places.client.quest"; }
 uint32_t KILN_CALL fake_side() { return side_now; }
 bool KILN_CALL fake_on_thread(uint32_t) { return client_thread; }
 uintptr_t KILN_CALL fake_world(uint32_t) { return client_world; }
@@ -162,12 +163,33 @@ int main() {
     CHECK(table->graves(out, 8, &n) == KILN_ERR_INVALID_ARGUMENT);
     CHECK(table->graves(out, 8, nullptr) == KILN_ERR_INVALID_ARGUMENT);
 
+    // the tracked quest: read when asked, 0 for none, unknown without a world
+    uint32_t quest = 7;
+    put(play, 0x20, uint32_t{0x1234});
+    CHECK(table->tracked_quest(&quest) == KILN_OK && quest == 0x1234);
+    put(play, 0x20, uint32_t{0});
+    CHECK(table->tracked_quest(&quest) == KILN_OK && quest == 0);
+    client_world = 0, quest = 7;
+    CHECK(table->tracked_quest(&quest) == KILN_ERR_NOT_FOUND && quest == 0);
+    client_world = 0x20000;
+    client_thread = false;
+    CHECK(table->tracked_quest(&quest) == KILN_ERR_WRONG_THREAD);
+    client_thread = true;
+    CHECK(table->tracked_quest(nullptr) == KILN_ERR_INVALID_ARGUMENT);
+    // a build where the quest is not found keeps graves and altars
+    quest_feature = false;
+    client_places::publish(&api, 7);
+    out[0].size = sizeof(KilnClientPlace);
+    CHECK(table->tracked_quest(&quest) == KILN_ERR_UNAVAILABLE && table->graves(out, 8, &n) != KILN_ERR_UNAVAILABLE);
+    quest_feature = true;
+
     // a dedicated server registers the table and reads nothing
     side_now = KILN_SIDE_SERVER;
     client_places::g_known = false;
     client_places::publish(&api, 7);
     out[0].size = sizeof(KilnClientPlace);
-    CHECK(table->graves(out, 8, &n) == KILN_ERR_UNAVAILABLE && table->altars(out, 8, &n) == KILN_ERR_UNAVAILABLE);
+    CHECK(table->graves(out, 8, &n) == KILN_ERR_UNAVAILABLE && table->altars(out, 8, &n) == KILN_ERR_UNAVAILABLE &&
+          table->tracked_quest(&quest) == KILN_ERR_UNAVAILABLE);
 
     std::puts("client_places_test: ok");
     return 0;

@@ -21,6 +21,7 @@ const KilnApi* g_api = nullptr;
 KilnOwner g_owner = 0;
 Layout g_layout;
 bool g_known = false;  // set once at the start: a game client on a measured build
+int64_t g_quest_at = -1;  // where G38UiPlayData keeps the tracked quest; -1: not measured (its own sigdb feature)
 std::atomic<bool> g_told{false};
 
 void warn(const char* text) {
@@ -75,7 +76,20 @@ KilnResult KILN_CALL t_altars(KilnClientPlace* out, uint32_t capacity, uint32_t*
     return read(&altars<bool (*)(void*, uintptr_t, size_t)>, out, capacity, count);
 }
 
-const KilnClientPlacesApi kTable = {{sizeof(KilnClientPlacesApi), KILN_CLIENT_PLACES_VERSION}, &t_graves, &t_altars};
+KilnResult KILN_CALL t_tracked_quest(uint32_t* quest) {
+    if (!quest) return KILN_ERR_INVALID_ARGUMENT;
+    *quest = 0;
+    if (!g_api || g_quest_at < 0) return KILN_ERR_UNAVAILABLE;
+    if (!g_api->on_world_thread(KILN_WORLD_CLIENT)) return KILN_ERR_WRONG_THREAD;
+    const uintptr_t world = g_api->world(KILN_WORLD_CLIENT);
+    const uintptr_t ui = world ? g_api->singleton(world, KilnStr{"G38UiPlayData", 13}) : 0;
+    uint32_t id = 0;
+    if (!ui || !guarded_read(&id, ui + static_cast<uintptr_t>(g_quest_at), sizeof id)) return KILN_ERR_NOT_FOUND;
+    *quest = id;
+    return KILN_OK;
+}
+
+const KilnClientPlacesApi kTable = {{sizeof(KilnClientPlacesApi), KILN_CLIENT_PLACES_VERSION}, &t_graves, &t_altars, &t_tracked_quest};
 
 bool cst(const char* name, int64_t* out) {
     return g_api->constant && g_api->constant(KilnStr{name, std::strlen(name)}, out) == KILN_OK;
@@ -106,6 +120,13 @@ KilnResult publish(const KilnApi* api, KilnOwner owner) {
             warn("items: places: the client's map lists are not readable on this build: a mod reads them as unknown");
         }
     }
+    static constexpr char kQuestFeature[] = "places.client.quest";
+    int64_t quest = -1;
+    g_quest_at = -1;
+    if (api->side() == KILN_SIDE_CLIENT && api->feature && api->world && api->singleton && api->on_world_thread &&
+        api->feature(KilnStr{kQuestFeature, sizeof kQuestFeature - 1}) && cst("places/client.tracked_quest", &quest) && quest > 0 &&
+        quest < 0x1000000)
+        g_quest_at = quest;
     return api->register_service(owner, KilnStr{KILN_CLIENT_PLACES_SERVICE, sizeof(KILN_CLIENT_PLACES_SERVICE) - 1}, &kTable);
 }
 

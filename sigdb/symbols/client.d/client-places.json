@@ -15,6 +15,13 @@
         { "pattern": "03 86 {places/client.altars:d32} 80 BB ?? ?? ?? ?? 00" },
         { "pattern": "03 86 {places/client.altars:d32} 80 BE ?? ?? ?? ?? 00" }
       ]
+    },
+    "@places/client.TrackedQuest": {
+      "comment": "Where G38UiPlayData keeps the tracked quest's id, u32 (the patterns are GreeneyeDS's Worst Map's, MIT, Copyright (c) 2026 Greeneye0).",
+      "find": [
+        { "pattern": "8B 86 {places/client.tracked_quest:d32} 89 03 49 89 5E 08" },
+        { "pattern": "39 81 {places/client.tracked_quest:d32} 75 ?? B3 01 EB ??" }
+      ]
     }
   },
   "constants": {
@@ -28,13 +35,19 @@
     "places/client.altar_stride": { "value": 72, "comment": "bytes of one altar (0x48)" },
     "places/client.altar_entity": { "value": 0, "comment": "altar +0x00: u32 entity id" },
     "places/client.altar_position": { "value": 40, "comment": "altar +0x28: the position, three 32.32 fixed-point values" },
-    "places/client.altar_preferred": { "value": 64, "comment": "altar +0x40: u8, the preferred spawn altar" }
+    "places/client.altar_preferred": { "value": 64, "comment": "altar +0x40: u8, the preferred spawn altar" },
+    "places/client.tracked_quest": { "min_votes": 1, "comment": "G38UiPlayData -> u32, the tracked quest's id" }
   },
   "features": {
     "places.client": {
       "comment": "kiln.places.client: the player's graves and the flame altars, on a game client.",
       "symbols": ["@places/client.Graves", "@places/client.Altars"],
       "constants": ["places/client.graves", "places/client.altars", "places/client.grave_stride", "places/client.grave_position", "places/client.base_stride", "places/client.base_altars", "places/client.base_altar_count", "places/client.altar_stride", "places/client.altar_entity", "places/client.altar_position", "places/client.altar_preferred"]
+    },
+    "places.client.quest": {
+      "comment": "kiln.places.client: the tracked quest, on a game client. On its own: a build where it cannot be found keeps graves and altars.",
+      "symbols": ["@places/client.TrackedQuest"],
+      "constants": ["places/client.tracked_quest"]
     }
   }
 }

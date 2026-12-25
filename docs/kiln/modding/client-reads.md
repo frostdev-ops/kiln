@@ -80,6 +80,11 @@ null when nobody named it, and also while the altar is not loaded on this client
 show. Who placed an altar is not known on a joined client. The game's other map markers (points of interest, quests,
 players' pins) are `MapGameMarkers` of `Kiln.Map`.
 
+`ClientPlaces.TryGetTrackedQuest` answers the quest the player has set as tracked in the journal, the one the game's map
+follows, as the number the game keeps for it (0: none is tracked). `Journal.Find` of `Kiln.Quests` names it when the
+number is a journal quest's entry id; that has not been seen in a running game yet. What the player has found and which
+quests are done is `LocalJournal`, the explored map `MapFog`, the recipes `LocalJournal` with `Content.Recipes`.
+
 Whether a chest of the world has been looted is `ClientPlaces.IsChestLooted`:
 
 ```csharp

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-// ClientPlaces (1.0): the graves and flame altars a game client knows, from kiln.places.client (kiln_client_places.h:
-// KilnClientPlace, 40 bytes, and the table { header, graves, altars }). Native side: client_places_test.cpp.
+// ClientPlaces (1.0): the graves, flame altars and tracked quest a game client knows, from kiln.places.client (kiln_client_places.h:
+// KilnClientPlace, 40 bytes, and the table { header, graves, altars, tracked_quest }). Native side: client_places_test.cpp.
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -61,12 +61,45 @@ public sealed unsafe class ClientPlacesContractTests : FakeTableTest
         Backend.Tables.Remove("kiln.items.client");  // no name can be read: an altar stays listed without one
         Backend.Tables.Remove("kiln.places.client");
         if (!there) return;
-        var size = sizeof(ServiceHeader) + 2 * sizeof(nint);
+        var size = sizeof(ServiceHeader) + 3 * sizeof(nint);
         var t = (byte*)NativeMemory.AllocZeroed((nuint)size);
         *(ServiceHeader*)t = new ServiceHeader { Size = (uint)size, Version = 1 };
         *(delegate* unmanaged[Cdecl]<byte*, uint, uint*, int>*)(t + sizeof(ServiceHeader)) = &FakeGraves;
         *(delegate* unmanaged[Cdecl]<byte*, uint, uint*, int>*)(t + sizeof(ServiceHeader) + sizeof(nint)) = &FakeAltars;
+        *(delegate* unmanaged[Cdecl]<uint*, int>*)(t + sizeof(ServiceHeader) + 2 * sizeof(nint)) = &FakeQuest;
         Backend.Tables["kiln.places.client"] = (nint)t;
+    }
+
+    private static uint _quest;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeQuest(uint* quest)
+    {
+        if (quest == null) return 1;
+        *quest = _rc == 0 ? _quest : 0;
+        return _rc;
+    }
+
+    [Fact]
+    public void The_tracked_quest_is_a_number_none_or_unknown()
+    {
+        (_rc, _quest, _player) = (0, 0x1234, 7);
+        Serve(there: true);
+        Assert.True(ClientPlaces.TryGetTrackedQuest(out var quest));
+        Assert.Equal(0x1234u, quest);
+        _quest = 0;  // known: none is tracked
+        Assert.True(ClientPlaces.TryGetTrackedQuest(out quest));
+        Assert.Equal(0u, quest);
+        (_rc, _quest) = (3, 9);  // not measured on this build
+        Assert.False(ClientPlaces.TryGetTrackedQuest(out quest));
+        Assert.Equal(0u, quest);
+        (_rc, _player) = (0, 0);  // no character in a world
+        Assert.False(ClientPlaces.TryGetTrackedQuest(out _));
+        (_rc, _player) = (4, 7);
+        Assert.Throws<InvalidOperationException>(() => ClientPlaces.TryGetTrackedQuest(out _));
+        (_rc, _player) = (0, 7);
+        Serve(there: false);
+        Assert.False(ClientPlaces.TryGetTrackedQuest(out _));
     }
 
     [Fact]

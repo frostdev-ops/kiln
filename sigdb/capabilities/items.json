@@ -86,6 +86,25 @@
       "confidence": "checked",
       "note": "Reads only, once a mod asks: the graves and flame altars in the client's G38UiPlayData. The layouts are GreeneyeDS's Embervale Teleport's and Town Portals' (fixed values in sigdb). Not tried in a running game yet."
     },
+    "places.client.quest": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.items",
+      "class": 1,
+      "inputs": {},
+      "hooks": [],
+      "api": [
+        "ClientPlaces.TryGetTrackedQuest"
+      ],
+      "evidence": [
+        "native/services/items/client_places.cpp:79",
+        "sigdb/symbols/client.d/client-places.json:19"
+      ],
+      "confidence": "checked",
+      "note": "Reads only, once a mod asks: the tracked quest's id in the client's G38UiPlayData, found by GreeneyeDS's Worst Map's patterns. Not tried in a running game yet."
+    },
     "kiln.places.client": {
       "kind": "service",
       "sides": [
@@ -96,7 +115,8 @@
       "class": 1,
       "inputs": {
         "capabilities": [
-          "places.client"
+          "places.client",
+          "places.client.quest"
         ]
       },
       "api": [
@@ -104,7 +124,7 @@
       ],
       "evidence": [
         "native/core/abi/services/kiln_client_places.h:1",
-        "native/services/items/client_places.cpp:88"
+        "native/services/items/client_places.cpp:102"
       ],
       "confidence": "checked",
       "note": "A game client's graves and flame altars. Registered on both sides; a dedicated server's table answers unavailable."

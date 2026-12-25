@@ -554,4 +554,5 @@ static Kiln.ClientAltar.operator !=(Kiln.ClientAltar? left, Kiln.ClientAltar? ri
 static Kiln.ClientAltar.operator ==(Kiln.ClientAltar? left, Kiln.ClientAltar? right) -> bool
 static Kiln.ClientPlaces.TryGetAltars(out System.Collections.Generic.IReadOnlyList<Kiln.ClientAltar!>! altars) -> bool
 static Kiln.ClientPlaces.TryGetGraves(out System.Collections.Generic.IReadOnlyList<Kiln.WorldPosition>! graves) -> bool
+static Kiln.ClientPlaces.TryGetTrackedQuest(out uint questId) -> bool
 static Kiln.ClientPlaces.IsChestLooted(Kiln.EntityId chest) -> bool?

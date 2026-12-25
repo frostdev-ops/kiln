@@ -30,6 +30,11 @@ typedef struct KilnClientPlacesApi {
     KilnResult(KILN_CALL* graves)(KilnClientPlace* out, uint32_t capacity, uint32_t* count);
     /* Every flame altar the client's altar list has, results as graves(). */
     KilnResult(KILN_CALL* altars)(KilnClientPlace* out, uint32_t capacity, uint32_t* count);
+    /* The quest the player has set as tracked in the journal (the one the game's map follows), as the game keeps its id;
+     * *quest = 0: none. KILN_ERR_NOT_FOUND: unknown (no client world). KILN_ERR_UNAVAILABLE: a dedicated server, or not
+     * measured on this game build (sigdb places.client.quest, on its own: graves and altars work without it).
+     * KILN_ERR_WRONG_THREAD: not the client world's thread. */
+    KilnResult(KILN_CALL* tracked_quest)(uint32_t* quest);
 } KilnClientPlacesApi;
 
 #endif
