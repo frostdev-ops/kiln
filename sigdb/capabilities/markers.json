@@ -569,12 +569,12 @@
         {
           "symbol": "net/CreateTemplateMiss",
           "mode": "observe",
-          "at": "native/services/net/net.cpp:2298"
+          "at": "native/services/net/net.cpp:2359"
         },
         {
           "symbol": "net/CreateTemplateCall",
           "mode": "steer",
-          "at": "native/services/net/net.cpp:2299"
+          "at": "native/services/net/net.cpp:2360"
         }
       ],
       "writes": [
@@ -588,14 +588,14 @@
             "net/create.parent"
           ],
           "literals": [
-            "native/services/net/net.cpp:2297 resume at call + 0x11 (after the call and its test, which the pattern fixes)"
+            "native/services/net/net.cpp:2358 resume at call + 0x11 (after the call and its test, which the pattern fixes)"
           ],
-          "at": "native/services/net/net.cpp:2297"
+          "at": "native/services/net/net.cpp:2358"
         }
       ],
       "evidence": [
-        "native/services/net/net.cpp:2285-2316",
-        "native/services/net/net.cpp:1435-1509",
+        "native/services/net/net.cpp:2346-2377",
+        "native/services/net/net.cpp:1441-1515",
         "native/services/net/create_guard.cpp:22-40"
       ],
       "confidence": "checked",
@@ -609,8 +609,8 @@
       "producer": "kiln.net",
       "class": 1,
       "evidence": [
-        "native/services/net/net.cpp:2310-2317",
-        "sigdb/symbols/client.d/net.json:290"
+        "native/services/net/net.cpp:2371-2378",
+        "sigdb/symbols/client.d/net.json:355"
       ],
       "confidence": "checked",
       "note": "a probe only: on a build where the game itself drops a create of an unknown template, kiln.net says so in its log; nothing is hooked or written"
