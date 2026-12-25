@@ -245,14 +245,14 @@ public static partial class WorldFinds
 {
     // Every member that reads what WorldFinds keeps asks this first: false for a mod that is gone, whose late call answers
     // with nothing. The member takes its calling assembly itself, only when the mod on the thread is not known yet.
-    private static bool Known => WorldFindsUsers.Knows(ModContext.CurrentMod);
+    private static bool Known(string api) => WorldFindsUsers.Knows(api);
 
     /// <summary>True once every chunk of the shipped world is indexed. Asking starts the index.</summary>
     [AnyThread]
     public static bool Ready
     {
         [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
-        get => (Known || WorldFindsUsers.Enter("WorldFinds.Ready", Assembly.GetCallingAssembly()))
+        get => (Known("WorldFinds.Ready") || WorldFindsUsers.Enter("WorldFinds.Ready", Assembly.GetCallingAssembly()))
                && PlacedIndex.Started().State == WorldIndexState.Ready;
     }
 
@@ -262,7 +262,7 @@ public static partial class WorldFinds
     public static WorldIndexState State
     {
         [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
-        get => Known || WorldFindsUsers.Enter("WorldFinds.State", Assembly.GetCallingAssembly())
+        get => Known("WorldFinds.State") || WorldFindsUsers.Enter("WorldFinds.State", Assembly.GetCallingAssembly())
             ? PlacedIndex.Started().State
             : WorldIndexState.NotStarted;
     }
@@ -273,7 +273,7 @@ public static partial class WorldFinds
     [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static Task<bool> WhenReady(TimeSpan? timeout = null)
     {
-        if (!Known && !WorldFindsUsers.Enter("WorldFinds.WhenReady", Assembly.GetCallingAssembly())) return Task.FromResult(false);
+        if (!Known("WorldFinds.WhenReady") && !WorldFindsUsers.Enter("WorldFinds.WhenReady", Assembly.GetCallingAssembly())) return Task.FromResult(false);
         var index = PlacedIndex.Started();
         return Task.Run(() => index.Wait(timeout ?? TimeSpan.FromMinutes(2)));
     }
@@ -286,7 +286,7 @@ public static partial class WorldFinds
     public static bool Pending(WorldBox box)
     {
         if (!box.IsValid) throw new ArgumentException("box must be finite with min <= max", nameof(box));
-        if (!Known && !WorldFindsUsers.Enter("WorldFinds.Pending", Assembly.GetCallingAssembly())) return false;
+        if (!Known("WorldFinds.Pending") && !WorldFindsUsers.Enter("WorldFinds.Pending", Assembly.GetCallingAssembly())) return false;
         var index = PlacedIndex.Started();
         if (WorldIndex.Scene is not { Width: > 0 } scene) return index.State == WorldIndexState.Building;
         var pending = false;
@@ -311,7 +311,7 @@ public static partial class WorldFinds
     {
         if (!box.IsValid) throw new ArgumentException("box must be finite with min <= max", nameof(box));
         ArgumentNullException.ThrowIfNull(kind);
-        if (!Known && !WorldFindsUsers.Enter("WorldFinds.InBox", Assembly.GetCallingAssembly())) return [];
+        if (!Known("WorldFinds.InBox") && !WorldFindsUsers.Enter("WorldFinds.InBox", Assembly.GetCallingAssembly())) return [];
         var list = Placed(box, kind);
         if (includeState) ReadLiveStates(list);
         return list;
@@ -329,7 +329,7 @@ public static partial class WorldFinds
         if (!double.IsFinite(radius) || radius < 0)
             throw new ArgumentOutOfRangeException(nameof(radius), radius, "radius must be finite and non-negative");
         ArgumentNullException.ThrowIfNull(kind);
-        if (!Known && !WorldFindsUsers.Enter("WorldFinds.Near", Assembly.GetCallingAssembly())) return [];
+        if (!Known("WorldFinds.Near") && !WorldFindsUsers.Enter("WorldFinds.Near", Assembly.GetCallingAssembly())) return [];
         var list = Placed(WorldBox.Around(at, radius), kind);
         list.RemoveAll(f => WorldCatalogBuilder.Horizontal(f.Position, at) > radius);
         list.Sort((a, b) => WorldCatalogBuilder.Horizontal(a.Position, at).CompareTo(WorldCatalogBuilder.Horizontal(b.Position, at)));
@@ -346,7 +346,7 @@ public static partial class WorldFinds
     public static WorldFind RefreshState(WorldFind find)
     {
         ArgumentNullException.ThrowIfNull(find);
-        if (!Known && !WorldFindsUsers.Enter("WorldFinds.RefreshState", Assembly.GetCallingAssembly())) return find;
+        if (!Known("WorldFinds.RefreshState") && !WorldFindsUsers.Enter("WorldFinds.RefreshState", Assembly.GetCallingAssembly())) return find;
         Services.RequireTickThread("WorldFinds.RefreshState");
         var list = new List<WorldFind> { find with { Entity = EntityId.None, Opened = null, Looted = null, Toggled = null } };
         ReadLiveStates(list);

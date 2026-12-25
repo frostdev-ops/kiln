@@ -20,8 +20,9 @@ internal static class WorldFindsUsers
     internal static bool Any => _kiln || !Users.IsEmpty;
 
     /// <summary>True when the mod whose callback runs on this thread asked before: the cheap check in front of
-    /// <see cref="Enter"/>, whose <paramref name="mod"/> costs the member a look at its calling assembly.</summary>
-    internal static bool Knows(ModContext? mod) => mod is not null && Users.ContainsKey(mod);
+    /// <see cref="Enter"/>, which needs the member's calling assembly. False for a late call.</summary>
+    internal static bool Knows(string api) =>
+        ModContext.TryCaller(api, out var mod) && mod is not null && Users.ContainsKey(mod);
 
     /// <summary>Notes the calling mod. False for a mod that is gone (logged once): the member answers with nothing.</summary>
     internal static bool Enter(string api, Assembly calling)

@@ -53,7 +53,7 @@ public static partial class WorldFinds
     public static bool TerrainAvailable
     {
         [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
-        get => (Known || WorldFindsUsers.Enter("WorldFinds.TerrainAvailable", Assembly.GetCallingAssembly()))
+        get => (Known("WorldFinds.TerrainAvailable") || WorldFindsUsers.Enter("WorldFinds.TerrainAvailable", Assembly.GetCallingAssembly()))
                && ShippedCavesRuntime.Model(out _) is not null;
     }
 
@@ -62,7 +62,7 @@ public static partial class WorldFinds
     public static string TerrainUnavailableReason
     {
         [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
-        get => !Known && !WorldFindsUsers.Enter("WorldFinds.TerrainUnavailableReason", Assembly.GetCallingAssembly()) ? ModGone
+        get => !Known("WorldFinds.TerrainUnavailableReason") && !WorldFindsUsers.Enter("WorldFinds.TerrainUnavailableReason", Assembly.GetCallingAssembly()) ? ModGone
             : ShippedCavesRuntime.Model(out var why) is not null ? "" : why;
     }
 
@@ -84,7 +84,7 @@ public static partial class WorldFinds
             throw new ArgumentOutOfRangeException(nameof(minHeadroom), minHeadroom, "minHeadroom must be finite and non-negative");
         if (!double.IsFinite(maxSearchHeight) || maxSearchHeight <= 0)
             throw new ArgumentOutOfRangeException(nameof(maxSearchHeight), maxSearchHeight, "maxSearchHeight must be finite and positive");
-        if (!Known && !WorldFindsUsers.Enter("WorldFinds.RoofAt", Assembly.GetCallingAssembly())) return null;
+        if (!Known("WorldFinds.RoofAt") && !WorldFindsUsers.Enter("WorldFinds.RoofAt", Assembly.GetCallingAssembly())) return null;
         return Roof(at, minHeadroom, maxSearchHeight);
     }
 
@@ -101,7 +101,7 @@ public static partial class WorldFinds
     [AnyThread]
     [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static bool UnderTerrainRoof(WorldPosition at) =>
-        (Known || WorldFindsUsers.Enter("WorldFinds.UnderTerrainRoof", Assembly.GetCallingAssembly()))
+        (Known("WorldFinds.UnderTerrainRoof") || WorldFindsUsers.Enter("WorldFinds.UnderTerrainRoof", Assembly.GetCallingAssembly()))
         && Roof(at, 2.0, 256.0) is { UnderRoof: true };
 
     /// <summary>Reads a 2D cave / terrain-overhang mask over <paramref name="area"/> at <paramref name="columns"/> x
@@ -133,7 +133,7 @@ public static partial class WorldFinds
             throw new ArgumentOutOfRangeException(nameof(minHeadroom), minHeadroom, "minHeadroom must be finite and positive");
         if (!double.IsFinite(minRoofThickness) || minRoofThickness <= 0)
             throw new ArgumentOutOfRangeException(nameof(minRoofThickness), minRoofThickness, "minRoofThickness must be finite and positive");
-        if (!Known && !WorldFindsUsers.Enter("WorldFinds.ReadCaveMask", Assembly.GetCallingAssembly())) return null;
+        if (!Known("WorldFinds.ReadCaveMask") && !WorldFindsUsers.Enter("WorldFinds.ReadCaveMask", Assembly.GetCallingAssembly())) return null;
         if (total > 262_144 && Interlocked.Exchange(ref _warnedLargeCaveMask, 1) == 0)
             QuestsInternals.Warn($"world finds: ReadCaveMask requested {columns}x{rows} ({total:N0} cells); large masks should run on a background task");
         var model = ShippedCavesRuntime.Model(out _);

@@ -54,7 +54,7 @@ public static partial class WorldFinds
     public static bool WaterAvailable
     {
         [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
-        get => (Known || WorldFindsUsers.Enter("WorldFinds.WaterAvailable", Assembly.GetCallingAssembly()))
+        get => (Known("WorldFinds.WaterAvailable") || WorldFindsUsers.Enter("WorldFinds.WaterAvailable", Assembly.GetCallingAssembly()))
                && ShippedWaterRuntime.Model(out _) is not null;
     }
 
@@ -63,7 +63,7 @@ public static partial class WorldFinds
     public static string WaterUnavailableReason
     {
         [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
-        get => !Known && !WorldFindsUsers.Enter("WorldFinds.WaterUnavailableReason", Assembly.GetCallingAssembly()) ? ModGone
+        get => !Known("WorldFinds.WaterUnavailableReason") && !WorldFindsUsers.Enter("WorldFinds.WaterUnavailableReason", Assembly.GetCallingAssembly()) ? ModGone
             : ShippedWaterRuntime.Model(out var why) is not null ? "" : why;
     }
 
@@ -72,7 +72,7 @@ public static partial class WorldFinds
     [AnyThread]
     [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static ShippedWaterHit? WaterAt(WorldPosition at) =>
-        Known || WorldFindsUsers.Enter("WorldFinds.WaterAt", Assembly.GetCallingAssembly()) ? Water(at) : null;
+        Known("WorldFinds.WaterAt") || WorldFindsUsers.Enter("WorldFinds.WaterAt", Assembly.GetCallingAssembly()) ? Water(at) : null;
 
     private static ShippedWaterHit? Water(WorldPosition at)
     {
@@ -86,7 +86,7 @@ public static partial class WorldFinds
     [AnyThread]
     [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static bool InWater(WorldPosition at) =>
-        (Known || WorldFindsUsers.Enter("WorldFinds.InWater", Assembly.GetCallingAssembly())) && Water(at) is not null;
+        (Known("WorldFinds.InWater") || WorldFindsUsers.Enter("WorldFinds.InWater", Assembly.GetCallingAssembly())) && Water(at) is not null;
 
     /// <summary>Every vertical water layer at horizontal position (<paramref name="x"/>, <paramref name="z"/>) in the shipped
     /// world (0 to 6 layers, lowest first), empty when dry or when water data is unavailable. Any thread. Since 1.0.</summary>
@@ -94,7 +94,7 @@ public static partial class WorldFinds
     [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static IReadOnlyList<ShippedWaterHit> WaterColumnsAt(double x, double z)
     {
-        if (!Known && !WorldFindsUsers.Enter("WorldFinds.WaterColumnsAt", Assembly.GetCallingAssembly())) return [];
+        if (!Known("WorldFinds.WaterColumnsAt") && !WorldFindsUsers.Enter("WorldFinds.WaterColumnsAt", Assembly.GetCallingAssembly())) return [];
         if (!double.IsFinite(x) || !double.IsFinite(z)) return [];
         var model = ShippedWaterRuntime.Model(out _);
         if (model is null) return [];
@@ -119,7 +119,7 @@ public static partial class WorldFinds
         var total = (long)columns * rows;
         if (total > MaxMaskCells)
             throw new ArgumentOutOfRangeException(nameof(columns), $"a mask has at most {MaxMaskCells} cells");
-        if (!Known && !WorldFindsUsers.Enter("WorldFinds.ReadWaterMask", Assembly.GetCallingAssembly())) return null;
+        if (!Known("WorldFinds.ReadWaterMask") && !WorldFindsUsers.Enter("WorldFinds.ReadWaterMask", Assembly.GetCallingAssembly())) return null;
         if (total > 1024 * 1024 && Interlocked.Exchange(ref _warnedLargeWaterMask, 1) == 0)
             QuestsInternals.Warn($"world finds: ReadWaterMask requested {columns}x{rows} ({total:N0} cells); large masks should run on a background task");
         var model = ShippedWaterRuntime.Model(out _);
