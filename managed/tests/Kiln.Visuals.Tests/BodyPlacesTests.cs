@@ -402,6 +402,21 @@ public sealed class BodyPlacesTests : IDisposable
     }
 
     [Fact]
+    public void An_arrival_a_handler_edits_in_the_games_bytes_is_no_barbers_change()
+    {
+        KeyJustKnown();
+        _changing.Clear();   // the join that came before the key
+        var skin = CharacterCatalog.SkinColors[^1].Id;
+        _handler = e => e.Look = e.Look with { Skin = skin };
+        AppearanceRuntime.Pump(1);
+        _handler = null;
+        AppearanceRuntime.Pump(1);
+        Assert.Single(_changing);
+        Assert.Equal(skin, CharacterLook.DecodeComponent(_host.Setups[P.Value]).Skin);
+        SavedLookIsStillThere();
+    }
+
+    [Fact]
     public void A_look_set_before_the_key_and_the_first_pump_never_covers_the_saved_one()
     {
         Spawn(P, Preset().Look);
