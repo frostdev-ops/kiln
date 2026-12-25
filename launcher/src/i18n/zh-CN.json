@@ -3537,8 +3537,8 @@
         "write": "写入服务器",
         "written": "已写入服务器",
         "restartHost": "请在服务商面板中重启服务器以载入更改。",
-        "bootOldKilnTitle": "此服务器需要更新版本的 Kiln",
-        "bootOldKiln": "会在服务器启动时读取游戏数据的模组：{mods}。此服务器的 Kiln（{kiln}）无法向它们提供数据。请在写入此更改之前或之后，将服务器上的 Kiln 更新到 {needs} 或更新版本。"
+        "bootOldKilnTitle": "部分模组可能需要在此服务器上使用更新版本的 Kiln",
+        "bootOldKiln": "这些模组会随服务器一起启动：{mods}。如果它们在启动时读取游戏数据，此服务器的 Kiln（{kiln}）无法向它们提供数据，这些模组的部分功能可能无法使用。请在写入此更改之前或之后，将服务器上的 Kiln 更新到 {needs} 或更新版本。"
       },
       "drop": {
         "title": "向服务器添加模组",

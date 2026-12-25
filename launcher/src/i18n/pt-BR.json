@@ -3277,8 +3277,8 @@
         "write": "Gravar no servidor",
         "written": "Gravado no servidor",
         "restartHost": "Reinicie o servidor pelo painel da hospedagem para carregar a mudança.",
-        "bootOldKilnTitle": "Este servidor precisa de um Kiln mais recente",
-        "bootOldKiln": "Mods que leem os dados do jogo enquanto o servidor inicia: {mods}. O Kiln deste servidor ({kiln}) não consegue fornecê-los. Atualize o Kiln no servidor para {needs} ou mais recente, antes ou depois de gravar esta alteração."
+        "bootOldKilnTitle": "Alguns mods podem precisar de um Kiln mais recente neste servidor",
+        "bootOldKiln": "Estes mods iniciam junto com o servidor: {mods}. Se eles lerem os dados do jogo nesse momento, o Kiln deste servidor ({kiln}) não consegue fornecê-los, e partes desses mods podem não funcionar. Atualize o Kiln no servidor para {needs} ou mais recente, antes ou depois de gravar esta alteração."
       },
       "drop": {
         "title": "Adicionar mods ao servidor",

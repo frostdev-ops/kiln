@@ -3277,8 +3277,8 @@
         "write": "Auf den Server schreiben",
         "written": "Auf den Server geschrieben",
         "restartHost": "Starte den Server im Panel deines Hosters neu, um die Änderung zu laden.",
-        "bootOldKilnTitle": "Dieser Server braucht ein neueres Kiln",
-        "bootOldKiln": "Mods, die beim Serverstart die Spieldaten lesen: {mods}. Das Kiln dieses Servers ({kiln}) kann sie ihnen nicht geben. Aktualisiere Kiln auf dem Server auf {needs} oder neuer, vor oder nach dem Schreiben dieser Änderung."
+        "bootOldKilnTitle": "Manche Mods brauchen auf diesem Server vielleicht ein neueres Kiln",
+        "bootOldKiln": "Diese Mods starten zusammen mit dem Server: {mods}. Falls sie dabei Spieldaten lesen, kann das Kiln dieses Servers ({kiln}) sie ihnen nicht geben, und Teile dieser Mods funktionieren vielleicht nicht. Aktualisiere Kiln auf dem Server auf {needs} oder neuer, vor oder nach dem Schreiben dieser Änderung."
       },
       "drop": {
         "title": "Mods zum Server hinzufügen",

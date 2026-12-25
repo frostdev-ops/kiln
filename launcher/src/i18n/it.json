@@ -4249,8 +4249,8 @@
         "write": "Scrivi sul server",
         "written": "Scritto sul server",
         "restartHost": "Riavvia il server dal pannello del tuo host per caricare la modifica.",
-        "bootOldKilnTitle": "Questo server richiede un Kiln più recente",
-        "bootOldKiln": "Mod che leggono i dati del gioco mentre il server si avvia: {mods}. Il Kiln di questo server ({kiln}) non può fornirli. Aggiorna Kiln sul server a {needs} o più recente, prima o dopo aver scritto questa modifica."
+        "bootOldKilnTitle": "Alcune mod potrebbero richiedere un Kiln più recente su questo server",
+        "bootOldKiln": "Queste mod si avviano insieme al server: {mods}. Se in quel momento leggono i dati del gioco, il Kiln di questo server ({kiln}) non può fornirli e alcune parti di queste mod potrebbero non funzionare. Aggiorna Kiln sul server a {needs} o più recente, prima o dopo aver scritto questa modifica."
       },
       "drop": {
         "title": "Aggiungi mod al server",
