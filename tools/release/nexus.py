@@ -125,32 +125,35 @@ class Api:
             raise Fail(f"{method} {path}: HTTP {e.code}: {detail}") from None
         except urllib.error.URLError as e:
             raise Fail(f"{method} {path}: {e.reason}") from None
+        except (OSError, http.client.HTTPException) as e:  # the connection broke while the answer came
+            raise Fail(f"{method} {path}: no whole answer: {e or type(e).__name__}") from None
+
+
+def presigned(method, url, data, headers, what):
+    """(status, headers, body) of a storage URL. No API key: these hosts are not Nexus's API."""
+    u = urllib.parse.urlsplit(url)
+    conn = (http.client.HTTPSConnection if u.scheme == "https" else http.client.HTTPConnection)(u.netloc, timeout=600)
+    try:
+        conn.request(method, u.path + ("?" + u.query if u.query else ""), body=data, headers={**headers, "Content-Length": str(len(data))})
+        r = conn.getresponse()
+        return r.status, {k.lower(): v for k, v in r.getheaders()}, r.read()
+    except (OSError, http.client.HTTPException) as e:
+        raise Fail(f"{what}: no whole answer: {e or type(e).__name__}") from None
+    finally:
+        conn.close()
 
 
 def put_presigned(url, data, headers):
-    """PUT to a storage URL. No API key: these hosts are not Nexus's API."""
-    u = urllib.parse.urlsplit(url)
-    conn = (http.client.HTTPSConnection if u.scheme == "https" else http.client.HTTPConnection)(u.netloc, timeout=600)
-    path = u.path + ("?" + u.query if u.query else "")
-    conn.request("PUT", path, body=data, headers={**headers, "Content-Length": str(len(data))})
-    r = conn.getresponse()
-    body = r.read()
-    headers = {k.lower(): v for k, v in r.getheaders()}
-    conn.close()
-    if r.status not in (200, 201, 204):
-        raise Fail(f"upload to storage: HTTP {r.status}: {body[:300]!r}")
+    status, headers, body = presigned("PUT", url, data, headers, "upload to storage")
+    if status not in (200, 201, 204):
+        raise Fail(f"upload to storage: HTTP {status}: {body[:300]!r}")
     return headers
 
 
 def post_presigned(url, data, headers):
-    u = urllib.parse.urlsplit(url)
-    conn = (http.client.HTTPSConnection if u.scheme == "https" else http.client.HTTPConnection)(u.netloc, timeout=600)
-    conn.request("POST", u.path + ("?" + u.query if u.query else ""), body=data, headers={**headers, "Content-Length": str(len(data))})
-    r = conn.getresponse()
-    body = r.read()
-    conn.close()
-    if r.status not in (200, 201, 204) or b"<Error>" in body:
-        raise Fail(f"completing the multipart upload: HTTP {r.status}: {body[:300]!r}")
+    status, _, body = presigned("POST", url, data, headers, "completing the multipart upload")
+    if status not in (200, 201, 204) or b"<Error>" in body:
+        raise Fail(f"completing the multipart upload: HTTP {status}: {body[:300]!r}")
 
 
 # ---------------------------------------------------------------- the files

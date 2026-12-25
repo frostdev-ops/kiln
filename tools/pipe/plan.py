@@ -3,11 +3,12 @@
 import dataclasses
 import heapq
 import json
+import os
 import statistics
 
 import graph as graphs
 import keys
-from execute import OVERSELL, PATIENCE_S
+from execute import OVERSELL, PATIENCE_S, no_private
 from formats import EXIT, PipeError
 from shared import shareable
 
@@ -106,6 +107,9 @@ def make(graph, target, steps, tree, folders, store, machine, fresh=False, *, an
             continue
         if lacks:
             missing.append((EXIT["INFRA"], f"{s.name}: this machine does not offer {', '.join(lacks)}; start it on one that does, or add --has"))
+        lacks = [n for n in s.private if not os.environ.get(n)]
+        if lacks:
+            missing.append((EXIT["INFRA"], f"{s.name}: {no_private(lacks)}"))
         if key is None:
             because = "after " + ", ".join(d for d in s.deps if d not in digests)[:60]
         elif again:
