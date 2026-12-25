@@ -5,6 +5,7 @@ Run a Kiln-modded Enshrouded dedicated server in Docker with coordinated SteamCM
 - Image: `registry.frostdev.io/kiln/server:latest`
 - Tags: `latest`, `dev`, `beta`, and pinned release tags such as `0.2.0-dev.32.33`
 - Base stack: Ubuntu 24.04, SteamCMD, pinned `GE-Proton11-11` Wine (`Graphics=null`), [`kilnctl`](kilnctl.md), and the Kiln server runtime
+- Wine comes unmodified from [GE-Proton11-11](https://github.com/GloriousEggroll/proton-ge-custom/tree/GE-Proton11-11), which has its source and build steps (LGPL 2.1 or later). Parts that a server without graphics doesn't need are left out. The image says the same in `/usr/share/doc/ge-proton/README`
 
 Enshrouded's own game files (`enshrouded_server.exe` and `.kfc`) are never baked into the container image. SteamCMD downloads and updates app `2278520` inside your persistent `/data` mount at runtime.
 
