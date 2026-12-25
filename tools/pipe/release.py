@@ -25,6 +25,7 @@ import json
 import os
 import re
 import shlex
+import subprocess
 import sys
 import time
 import tomllib
@@ -606,11 +607,23 @@ def working(state, who, wait=0.0):
 
 
 def held_in_data(checkout, version):
-    """`hold` of the data file as it is on the disk now. A file that cannot be read holds the release too."""
+    """`hold` of the data file as it is on the disk now; the engine's checkout on a machine (hold.py) and the door's leave it out on purpose, there it is the
+    commit's. A file that cannot be read holds the release too."""
     try:
-        with open(f"{checkout}/{data_path(version)}", "rb") as f:
-            hold = tomllib.load(f).get("hold", "")
-    except (OSError, tomllib.TOMLDecodeError) as e:
+        try:
+            with open(f"{checkout}/{data_path(version)}", "rb") as f:
+                data = f.read()
+        except FileNotFoundError:
+            def git(*args):
+                return subprocess.run(["git", "-C", checkout, *args], capture_output=True, check=True).stdout
+            try:
+                if not git("ls-files", "-t", "--", data_path(version)).startswith(b"S "):   # S: skip-worktree
+                    raise
+                data = git("show", f":{data_path(version)}")
+            except subprocess.CalledProcessError as e:
+                raise OSError(e.stderr.decode(errors="replace").strip()) from None
+        hold = tomllib.loads(data.decode()).get("hold", "")
+    except (OSError, ValueError) as e:   # ValueError: no TOML, no UTF-8
         return f"{data_path(version)} cannot be read, so nobody knows whether it holds the release: {e}"
     return hold if isinstance(hold, str) else f"hold in {data_path(version)} is not a text: {hold!r}"
 

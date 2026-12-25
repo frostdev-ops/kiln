@@ -29,6 +29,8 @@ class Saved:
         images, contents = seal.images(), seal.digest()
         there = self._there(contents)
         if not self._here(images):
+            if not shutil.which("docker"):
+                raise infra("no Docker on this machine, and this step runs in the build image: ask for a machine with Docker (tools/run pipe run TARGET --need docker)")
             if there:
                 self._load(there[-1])
             r = subprocess.run([sys.executable, f"{images.HERE}/image.py", "build"], stdin=subprocess.DEVNULL)   # looks first, whatever was loaded

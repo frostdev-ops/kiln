@@ -95,6 +95,11 @@ class TheImage(MadeUp):
     def built(self):
         return os.path.exists(f"{self.home}/built")
 
+    def test_a_machine_without_docker_says_so(self):
+        with mock.patch.object(saved.shutil, "which", return_value=None), self.assertRaisesRegex(PipeError, "no Docker on this machine.*--need docker"):
+            self.saved.bring()
+        self.assertFalse(self.built())
+
     def test_the_first_machine_builds_it_and_the_next_one_gets_it(self):
         self.bring()
         self.assertTrue(self.built())
