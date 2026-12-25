@@ -189,6 +189,24 @@ void resend_body(void* c) {
     }
 }
 
+// After a fault nobody comes back here for them: a player held at 0 gets their factor back now.
+struct GiveUp {
+    uint8_t* storage;
+    uint32_t slot;
+};
+void give_up_body(void* c) {
+    const auto& x = *static_cast<GiveUp*>(c);
+    uint8_t* states = nullptr;
+    uint64_t count = 0;
+    if (!send_states(x.storage, &states, &count)) return;
+    uint8_t* at = kw_area::send_factor_at(states, count, x.slot, g_lay);
+    if (!at) return;
+    float current = NAN;
+    std::memcpy(&current, at, sizeof current);
+    const float back = g_resends.give_up(x.slot, current);
+    if (!std::isnan(back)) std::memcpy(at, &back, sizeof back);
+}
+
 void on_observers(gf::world::observerList::BeforeEvent& ev) {
     auto* storage = static_cast<uint8_t*>(ev.storage);
     // before the leases' points: they read the factor this writes
@@ -196,6 +214,10 @@ void on_observers(gf::world::observerList::BeforeEvent& ev) {
         unsigned long code = 0;
         if (!seh_call(&resend_body, storage, &code)) {
             if (!g_resend_off.exchange(true)) KW_E("world.resend: writing a send factor faulted (exception 0x%08lx); off until the server restarts", code);
+            for (uint32_t slot = 0; slot < kw_area::kResendSlots && g_resends.any(); ++slot) {  // each alone: one of them faulted
+                GiveUp x{storage, slot};
+                (void)seh_call(&give_up_body, &x, &code);
+            }
             g_resends.clear();
         }
     }

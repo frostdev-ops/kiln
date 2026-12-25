@@ -374,6 +374,13 @@ void resends() {
     CHECK(r.start(3, 7, 0.1f, 2000));
     r.retire(7);
     CHECK(std::isnan(r.step(3, 0.1f, 2016)) && !r.any());
+    // the hook goes off after a fault: who is held at 0 gets the old factor back at once, nobody else is written to
+    CHECK(r.start(3, 7, 0.8f, 2100) && r.start(4, 7, 0.9f, 2100) && r.start(5, 7, 0.7f, 2100));
+    CHECK(r.step(3, 0.8f, 2100) == 0.0f && r.step(4, 0.9f, 2100) == 0.0f);
+    CHECK(r.give_up(3, 0.1f) == 0.8f && std::isnan(r.give_up(3, 0.1f)));
+    CHECK(std::isnan(r.give_up(4, 0.5f)));  // the game set another meanwhile
+    CHECK(std::isnan(r.give_up(5, 0.7f)));  // no 0 was written yet
+    CHECK(std::isnan(r.give_up(6, 0.1f)) && std::isnan(r.give_up(64, 0.1f)) && !r.any());
     // the owner retires: back at the next step, before the time is up; another owner's goes on
     CHECK(r.start(3, 7, 1.0f, 3000) && r.start(4, 9, 1.0f, 3000));
     CHECK(r.step(3, 1.0f, 3000) == 0.0f);

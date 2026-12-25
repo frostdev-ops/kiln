@@ -423,6 +423,16 @@ public:
         for (One& r : slots_)
             if (r.on && r.owner == owner) r.ending = true;
     }
+    // The hook goes off after a fault, so no step will end this one: it ends here. What to write over the factor read now
+    // (`current`), NaN: nothing.
+    float give_up(uint32_t slot, float current) {
+        if (slot >= kResendSlots) return NAN;
+        std::lock_guard lock(mu_);
+        One& r = slots_[slot];
+        if (!r.on) return NAN;
+        end(r);
+        return r.begun && current <= kResendOursMax ? r.saved : NAN;
+    }
     // The factor a running resend will put back; NaN when none runs for the slot.
     float saved(uint32_t slot) const {
         if (slot >= kResendSlots) return NAN;
