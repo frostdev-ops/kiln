@@ -242,6 +242,7 @@ def guards(call, listed, files):
     chosen = {os.path.normpath(p): p for p in listed}
     absent, present = {}, set()
     above = {}  # file -> the files that include it
+    seen_there = set()  # files that a __has_include finds: clang has them on its list even if nothing includes them
     asked = []
 
     def walk(at, name, ask, dirs):
@@ -252,6 +253,7 @@ def guards(call, listed, files):
                 p = os.path.normpath(join(d, name))
                 if ask:
                     present.add(join(d, name))
+                    seen_there.add(p)
                     break
                 if p in chosen:
                     above.setdefault(p, set()).add(at)
@@ -294,12 +296,13 @@ def guards(call, listed, files):
                 todo += [x for x in above.get(f, ()) if x not in seen]
                 seen.update(todo)
             walk(at, name, ask, dict.fromkeys([*(os.path.dirname(chosen[f]) for f in todo), *quoted]))
-    # Every file of the list has an #include that leads to it. In the compiler's own folders, which no option names, one with that name will do
+    # Every file of the list has an #include or __has_include that leads to it. In the compiler's own folders, which no option names, one
+    # with that name will do
     ends = {re.sub(r"^(?:\.\.?/)+", "", os.path.normpath(n[1:])) for p in chosen.values() if not files.is_fixed(p) for n in files.look(p)["names"]} | set(BY_ITSELF)
     here, lost = [f"{os.path.abspath(d)}/" for d in (os.path.dirname(call.source), *quoted)], []
     for at, p in chosen.items():
         full = os.path.abspath(p)
-        if at in above or files.is_fixed(p) or full == os.path.abspath(call.source) or any(a.endswith(p) for a in call.cmd):
+        if at in above or at in seen_there or files.is_fixed(p) or full == os.path.abspath(call.source) or any(a.endswith(p) for a in call.cmd):
             continue
         parts = full.split("/")
         if full.startswith(tuple(here)) or not any("/".join(parts[n:]) in ends for n in range(1, len(parts))):

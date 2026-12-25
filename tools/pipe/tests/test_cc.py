@@ -161,6 +161,15 @@ class WhatIsTaken(Folder):
         self.expect("compiled", *self.a)
         self.assertIn("inc/maybe.h is gone", self.did()["why"])
 
+    def test_a_header_that_was_only_asked_for_is_on_clangs_list(self):
+        self.program("clang-cl", CLANG_CL.replace("exec g++", "g++") + "for a; do case $a in -MF*) sed -i '$ s|$| inc/maybe.h|' \"${a#-MF}\" ;; esac; done\n")
+        self.write("inc/a.h", '#if __has_include(<maybe.h>)\n#define A 2\n#else\n#define A 1\n#endif\n')
+        self.write("inc/maybe.h", "")
+        self.expect("compiled", *self.a)
+        self.expect("taken", *self.a)
+        self.write("first/maybe.h", "")
+        self.expect("compiled", *self.a)
+
     def test_a_name_says_what_a_result_was_made_from(self):
         self.write("a.cpp", '#if __has_include("maybe.h")\nint f() { return 1; }\n#else\nint f() { return 2; }\n#endif\n')
         self.expect("compiled", *self.a)

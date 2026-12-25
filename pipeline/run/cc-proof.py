@@ -5,8 +5,9 @@ the cache against the compiler itself: exactly the units that read the header mu
 
     cc-proof.py BUILD-FOLDER REPORT [PLANTS]      after a build with the launcher (native.sh proof)
 
-What a unit reads comes from the compiler's /showIncludes, not from the lists that the cache keeps. Three kinds of change: a line more in a
-header; a file of the same name in a folder that is searched earlier; and one real build after a change, with Ninja."""
+What a unit reads comes from the compiler's /showIncludes, not from the lists that the cache keeps. The compiler's own dependency list names a
+little more: a header that a __has_include finds and nothing includes. A change of such a one may compile its unit again. Three kinds of
+change: a line more in a header; a file of the same name in a folder that is searched earlier; and one real build after a change, with Ninja."""
 import collections
 import concurrent.futures
 import json
@@ -49,6 +50,17 @@ def reads(unit):
     return sorted({os.path.realpath(os.fsdecode(p.strip())) for p in NOTE.findall(r.stderr)} - {""})
 
 
+def asks(unit, read):
+    """What the compiler's dependency list has beyond reads(): found by a __has_include, not included."""
+    args, folder = unit
+    os.chdir(folder)
+    args = [a for a in args if not a[1:].startswith("clang:-M") and a[:3] != "/Fo" and a not in ("/c", "-c")]
+    os.makedirs(TMP, exist_ok=True)
+    dep = f"{TMP}/{os.getpid()}.d"
+    subprocess.run([*args[:1], "/E", "/clang:-MD", f"/clang:-MF{dep}", *args[1:]], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+    return sorted({p for p in map(os.path.realpath, cc.read_list(dep)) if not p.lower().endswith(cc.SOURCES)} - set(read))
+
+
 def finds(unit):
     """Does the cache have a result for this unit as the files are now?"""
     args, folder = unit
@@ -83,6 +95,10 @@ def main(build, report, plants="200"):
         every = units(build)
         name = lambda i: os.path.relpath(next(a for a in reversed(every[i][0]) if a.lower().endswith(cc.SOURCES)), SRC)
         lists = list(pool.map(reads, every))
+        askers = collections.defaultdict(set)
+        for i, files in enumerate(pool.map(asks, every, lists)):
+            for p in files:
+                askers[p].add(i)
         users = collections.defaultdict(set)
         for i, files in enumerate(lists):
             for p in files:
@@ -93,10 +109,10 @@ def main(build, report, plants="200"):
         if len(never) > len(every) // 20:
             raise SystemExit(f"cc-proof: {len(never)} of {len(every)} units are not in the cache after the build, {name(min(never))} for one: nothing can be proven")
 
-        def held(what, expected):
+        def held(what, expected, may):
             got = ask() - never
-            if got != expected - never:
-                stale, needless = sorted(expected - never - got), sorted(got - expected)
+            if expected - never - got or got - expected - may:
+                stale, needless = sorted(expected - never - got), sorted(got - expected - may)
                 wrong.append({"change": what, "taken though changed": [name(i) for i in stale][:5], "compiled needlessly": [name(i) for i in needless][:5]})
 
         headers = sorted(users)
@@ -106,7 +122,7 @@ def main(build, report, plants="200"):
         hit = 0
         for n, p in enumerate(chosen):
             with Planted(p, f"\n// planted {n}\n".encode() if n % 2 else f"\n#define KILN_PLANTED_{n} {n}\n".encode()):
-                held(f"a line in {os.path.relpath(p, SRC)}", users[p])
+                held(f"a line in {os.path.relpath(p, SRC)}", users[p], askers[p])
             hit += len(users[p])
 
         # a file of that name where the compiler looks before: of the units that read the header, those that now read the new one
@@ -150,13 +166,15 @@ def main(build, report, plants="200"):
             subprocess.run([f"{SRC}/native/build.sh", *json.loads(os.environ["CC_PROOF_TARGETS"])], check=True, env={**os.environ, "CC_LOG": log}, stdout=subprocess.DEVNULL)
         with open(log, encoding="utf-8") as f:
             made = {os.path.relpath(os.path.realpath(r["source"]), SRC) for r in map(json.loads, f) if r["did"] != "taken" and r["source"].startswith("/") and "CMakeFiles" not in r["source"]}
-        expected = {name(i) for i in users[middle] | never}
-        if made != expected:
-            wrong.append({"change": f"Ninja, a line in {os.path.relpath(middle, SRC)}", "taken though changed": sorted(expected - made)[:5], "compiled needlessly": sorted(made - expected)[:5]})
+        expected, may = ({name(i) for i in found} for found in (users[middle] | never, askers[middle]))
+        if expected - made or made - expected - may:
+            wrong.append({"change": f"Ninja, a line in {os.path.relpath(middle, SRC)}", "taken though changed": sorted(expected - made)[:5],
+                          "compiled needlessly": sorted(made - expected - may)[:5]})
     finally:
         shutil.rmtree(build, ignore_errors=True)
         os.rename(aside, build)
     said = {"units": len(every), "headers": len(headers), "plants": len(chosen), "units they reach": hit, "new files in front": shadows,
+            "headers that are only asked for": {os.path.relpath(p, SRC): len(found) for p, found in sorted(askers.items())},
             "ninja": {"header": os.path.relpath(middle, SRC), "compiled": len(made)}, "never kept": [name(i) for i in sorted(never)], "wrong": wrong}
     with open(report, "w", encoding="utf-8") as f:
         f.write(json.dumps(said, indent=1) + "\n")
