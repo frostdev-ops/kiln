@@ -12,7 +12,7 @@
       ]
     },
     "night/client.LightDone": {
-      "comment": "Kiln's mid link: after the world path's last store of the sun's and the moon's fade (other light modes jump past). rdi is the output block. Also captures the two fades' places.",
+      "comment": "Kiln's mid link: right after the world path's store of the moon's fade, 17 bytes before the place where the other light modes jump in: a hook can take 14. rdi is the output block. Also captures the two fades' places.",
       "find": [
         {
           "scope": {
@@ -20,7 +20,7 @@
             "size": 2560
           },
           "pattern": "F3 44 0F 11 5F {night/light.sun_fade:d8} 44 0F 28 9C 24 ?? ?? ?? ?? F3 44 0F 11 A7 {night/light.moon_fade:d32} 44 0F 28 A4 24 ?? ?? ?? ?? F2 0F 11 6F ?? 89 47 ??",
-          "offset": 33
+          "offset": 24
         }
       ],
       "site": {

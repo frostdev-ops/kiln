@@ -15,7 +15,11 @@ draws. This test proves from each build's code what the five mid links rely on:
   7. the fog link: the store of the fog's own light is straight code from where both paths of the update join, and nothing in
      the update stores there afterwards;
   8. the captured offsets agree with each other (the fog's three floats, the eye's bins) and fit their blocks;
-  9. a lost probe turns off only the feature that lists it.
+  9. Kiln's default exposure limit (night.h) is what the game's own curve gives where the game stops its second exposure;
+ 10. a lost probe turns off only the feature that lists it.
+
+A hook takes up to 14 bytes (an absolute jump when no trampoline is near): no branch may land inside them at any site, and they
+end inside the function.
 
 Usage: nightlight_sigdb_test.py [--client=<enshrouded.exe> ...]: the given exes, else every archived static copy
 (client-*/enshrouded.exe). Reads the files only; launches nothing.
@@ -25,6 +29,7 @@ import argparse
 import copy
 import hashlib
 import json
+import re
 import struct
 import sys
 from pathlib import Path
@@ -41,9 +46,11 @@ from sigdb_check import Resolver  # noqa: E402
 import sides  # noqa: E402
 
 DOC = ROOT / "sigdb/symbols/client.d/night-light.json"
+NIGHT_H = ROOT / "native/services/nightlight/night.h"
 ARCHIVE = Path("/mnt/Dongus/kiln-wave/sfi/out/binaries")  # the archived static copies (runners get them synced)
 LEVERS, FOG = "render.night_light", "render.night_fog_glow"
 N = "night/client."
+LINK_BYTES = 14  # the most a kiln.hooks mid link replaces
 
 
 class Exe:
@@ -123,8 +130,14 @@ def index_at(code, rva):
 
 
 def lands_inside(code, site):
-    """Branches into the five bytes a hook replaces (their first byte excluded: that is the site itself)."""
-    return [i for i in code if (t := branch(i)) is not None and site < t < site + 5]
+    """Branches into the bytes a hook may replace (their first byte excluded: that is the site itself), and whether those bytes
+    leave the function's straight code: a ret or the end of a part before the last of them."""
+    k, end = index_at(code, site), site
+    while end < site + LINK_BYTES:
+        assert k < len(code) and code[k].address == end and not code[k].group(CS_GRP_RET), f"{site:#x}: the hook's bytes leave the code"
+        end += code[k].size
+        k += 1
+    return [i for i in code if (t := branch(i)) is not None and site < t < end]
 
 
 def check_light(x, s, c):
@@ -140,7 +153,7 @@ def check_light(x, s, c):
     assert world <= site and code[at + 1].address < world, (hex(world), hex(site))
     others = code[at + 2:w]  # every other mode's code
     exits = {branch(i) for i in others if branch(i) is not None and not world > branch(i) >= code[at + 2].address}
-    assert exits and all(t >= site + 5 for t in exits), ("light: another mode reaches the site", [hex(t) for t in exits])
+    assert exits and all(t >= site + LINK_BYTES for t in exits), ("light: another mode reaches the site", [hex(t) for t in exits])
     assert not (others[-1].mnemonic not in ("jmp", "ret", "int3")), "light: another mode falls into the world path"
     assert not any(branch(i) is not None and world <= branch(i) <= site for i in code[:at] ), "light: a second way in"
     five = [(c["night/light.active"], 12), (c["night/light.clouds"], 12), (c["night/light.moon"], 12),
@@ -179,13 +192,13 @@ def check_eye(x, s, c):
     h, d = index_at(code, hist), index_at(code, done)
     assert not lands_inside(code, hist) and not lands_inside(code, done), "eye: a branch lands inside a site"
     # the histogram: a "no new histogram" jump goes past the link, and nothing before it looks into a bin
-    skips = [i for i in code[:h] if i.mnemonic == "je" and branch(i) > hist + 5]
+    skips = [i for i in code[:h] if i.mnemonic == "je" and branch(i) >= hist + LINK_BYTES]
     assert skips, "eye: the histogram link is not behind the new-histogram test"
     flag = next(i for i in code[:h] if i.mnemonic == "cmp" and i.op_str.startswith("byte ptr [rcx + "))
     assert flag.operands[1].imm == 0
     assert not any(touches(i, "rdi", bins, bins + 1024) for i in code[:h]), "eye: a bin is read before the link"
     assert not any(i.group(CS_GRP_CALL) for i in code[:h]), "eye: a call before the histogram link"
-    assert not any(branch(i) is not None and hist <= branch(i) < hist + 5 for i in code), "eye: a branch to the histogram link"
+    assert not any(branch(i) is not None and hist <= branch(i) < hist + LINK_BYTES for i in code), "eye: a branch to the histogram link"
     # the exposure: the last stores, then the link, then the function's only ret
     rets = [n for n, i in enumerate(code) if i.group(CS_GRP_RET)]
     assert len(rets) == 1 and rets[0] > d, ("eye: the rets", rets, d)
@@ -198,6 +211,23 @@ def check_eye(x, s, c):
     assert [i.op_str for i in code[:d] if sets_register(i, "rdi")] == ["rdi, rcx"], "eye: rdi is not the object"
 
 
+def check_limit(x, s):
+    """The curve from the average brightness (log2) to the exposure, and the average the second exposure stops at."""
+    used = []
+    for i in x.code(s[N + "EyeExposure"]):
+        for op in i.operands:
+            if op.type == X86_OP_MEM and op.mem.base and i.reg_name(op.mem.base) == "rip" and i.mnemonic in ("movss", "mulss"):
+                used.append(struct.unpack_from("<f", x.img, i.address + i.size + op.mem.disp)[0])
+    curve = [-9.0, 4.0, -12.0, -7.0, -5.2, 0.1104167, 1.8958334, -0.25, 0.5232323, 0.250808, 0.12, -3.0, 0.18]
+    at = next(k for k, v in enumerate(used) if v == -9.0)
+    got = used[at:at + len(curve)]
+    assert all(abs(a - b) < 1e-5 for a, b in zip(got, curve, strict=True)), ("eye: the curve's numbers", got)
+    floor = -7.0
+    limit = 0.18 / 2 ** (floor - (0.1104167 * floor - 1.8958334))
+    ours = float(re.search(r"kDefaultEyeLimit = ([0-9.]+)f;", NIGHT_H.read_text())[1])
+    assert abs(limit - ours) < 1e-4, ("night.h's default limit", ours, limit)
+
+
 def check_fog(x, s, c, cached):
     start, site = s["fog/client.FogUpdate"], s[N + "FogGlowStored"]
     code = x.code(start)
@@ -207,7 +237,7 @@ def check_fog(x, s, c, cached):
     assert j < k, "fog: the store is not behind the join of the two paths"
     tail = code[j:k]
     assert not any(i.group(CS_GRP_JUMP) or i.group(CS_GRP_CALL) or i.group(CS_GRP_RET) for i in tail), "fog: the tail branches"
-    assert not any(branch(i) is not None and cached < branch(i) < site + 5 for i in code), "fog: a branch into the tail"
+    assert not any(branch(i) is not None and cached < branch(i) < site + LINK_BYTES for i in code), "fog: a branch into the tail"
     assert any(stores(i, "r14", glow, glow + 8) for i in tail) and any(stores(i, "r14", glow + 8, glow + 12) for i in tail)
     later = [i for i in code[k:] if stores(i, "r14", glow, glow + 12)]
     assert not later, ("fog: stored again after the site", [hex(i.address) for i in later])
@@ -229,6 +259,7 @@ def check_client(path, doc, merged):
     check_light(x, s, c)
     check_sky(x, s, c)
     check_eye(x, s, c)
+    check_limit(x, s)
     check_fog(x, s, c, s["fog/client.FogCached"])
     for probe in [n for n in doc["symbols"] if n.startswith("@")]:
         cut = copy.deepcopy(merged)

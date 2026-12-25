@@ -28,7 +28,8 @@ typedef struct KilnNightLight {
     float sky;              /* the moon's light in the visible sky and the sky cube */
     float ambient;          /* the sky light bounced into shade */
     float fog_glow;         /* the light the fog gives off by itself */
-    float eye_limit;        /* the highest exposure the game's automatic exposure may reach at night; 0 or less: Kiln's default */
+    float eye_limit;        /* the highest exposure the game's automatic exposure may reach at night; 0 or less: Kiln's default, which
+                             * never takes more from the exposure than the strengths above take from the night's light */
 } KilnNightLight;
 
 typedef struct KilnNightLightStatus {
@@ -37,14 +38,15 @@ typedef struct KilnNightLightStatus {
     uint8_t fog_available;  /* and the fog glow lever */
     uint8_t hooked;         /* the hooks are placed (from the first set on); 0 with available 1 after a set: call set again */
     uint8_t drawing;        /* a picture of the world went through them in the last second */
-    float moon, sky, ambient, fog_glow; /* the values applied now (they ease after a set); all 1: the game's own night */
+    float moon, sky, ambient, fog_glow; /* the values drawn now (they ease after a set); 1 where a lever is off or not hooked yet */
     float eye_limit;        /* the exposure limit in force now, as set or Kiln's default */
     float eye_share;        /* how much of the limit applies, 0 none .. 1 all */
     float night;            /* 0 day .. 1 night in the last picture of the world; -1: none seen */
     float eye_brightness;   /* the game's average picture brightness (log2), of the last picture of the world */
     float eye_exposure;     /* the exposure the game chose for it, before Kiln's limit */
     float eye_used;         /* the exposure the picture was drawn with */
-    uint8_t eye_known;      /* 1: the three numbers above were read */
+    float eye_black;        /* the part of the picture that was black, 0..1: the game counts black as bright once it is over 28 % */
+    uint8_t eye_known;      /* 1: the four numbers above were read */
     uint8_t reserved[3];
     char reason[160];       /* why something is off; empty when nothing is */
 } KilnNightLightStatus;

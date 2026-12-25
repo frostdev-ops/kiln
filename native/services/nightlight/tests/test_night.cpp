@@ -114,12 +114,15 @@ void targets() {
     CHECK(knl::target(1, 1, 1, 1, 1.5f, &v) && v.eye_limit == 1.5f && v.eye_share == 1);  // a named limit applies in full
     CHECK(!knl::changes_nothing(v));
 
-    CHECK(values(1, 1, 1, 1).eye_share == 0);
-    CHECK(near(values(0.75f, 1, 1, 1).eye_share, 0.5f));
-    CHECK(near(values(1, 0.75f, 1, 1).eye_share, 0.5f));
-    CHECK(near(values(1, 1, 0.75f, 1).eye_share, 0.5f));
-    CHECK(values(0.5f, 1, 1, 1).eye_share == 1);
-    CHECK(values(0, 0, 0, 0).eye_share == 1);
+    CHECK(v.eye_least == 0);
+
+    // Kiln's own limit leaves the part of the exposure that the darkest part of the picture keeps of its light
+    CHECK(values(1, 1, 1, 1).eye_share == 0 && values(1, 1, 1, 1).eye_least == 1);
+    for (const knl::Values& one : {values(0.75f, 1, 1, 1), values(1, 0.75f, 1, 1), values(1, 1, 0.75f, 1)})
+        CHECK(one.eye_share == 1 && one.eye_least == 0.75f);
+    CHECK(values(1, 0.5f, 0.5f, 1).eye_least == 0.25f);  // the ambient light is made from the sky's
+    CHECK(values(3, 0.5f, 1, 1).eye_least == 0.5f && values(0.5f, 3, 1, 1).eye_least == 0.5f);
+    CHECK(values(0, 0, 0, 0).eye_share == 1 && values(0, 0, 0, 0).eye_least == 0);
     CHECK(values(1, 1, 1, 0).eye_share == 0);  // the fog's glow alone does not hold the eye back
 }
 
@@ -241,6 +244,11 @@ void sky_light() {
     CHECK(again.writes == 0 && again.reads == 0);
     knl::Frame none;
     CHECK(knl::on_sky(again, Memory::kBase, o, &none) == knl::Result::Ok && again.reads == 0);
+    // a picture of the world without an eye (the game skips a missing one), then an icon's: the icon's eye is not the night's
+    block = light(0, 1);
+    CHECK(knl::on_light(block, Memory::kBase, o, values(0, 0, 1, 1), &frame, &night) == knl::Result::Ok);
+    CHECK(knl::on_sky(again, Memory::kBase, o, &frame) == knl::Result::Ok && frame.eye_pending);
+    CHECK(knl::on_sky(again, Memory::kBase, o, &frame) == knl::Result::Ok && !frame.eye_pending);
 
     block = light(1, 0);  // by day
     CHECK(knl::on_light(block, Memory::kBase, o, values(1, 1, 0, 1), &frame, &night) == knl::Result::Ok);
@@ -275,34 +283,42 @@ void histogram() {
     {
         Memory m = eye();
         const Memory before = m;
-        CHECK(knl::on_eye_histogram(m, Memory::kBase, o, picture(values(0, 0, 1, 1), 1)) == knl::Result::Ok);
+        float black = -1;
+        CHECK(knl::on_eye_histogram(m, Memory::kBase, o, picture(values(0, 0, 1, 1), 1), &black) == knl::Result::Ok);
+        CHECK(near(black, 1000.0f / 36190.0f));  // as the game counted it
         CHECK(m.u(0x60) == 0 && m.u(0x64) == 1011);
         CHECK(same_but(before, m, {{0x60, 8}}));
     }
     {  // part of the way with the night and with the darkening
         Memory m = eye();
-        CHECK(knl::on_eye_histogram(m, Memory::kBase, o, picture(values(0, 0, 1, 1), 0.5f)) == knl::Result::Ok);
+        float black = -1;
+        CHECK(knl::on_eye_histogram(m, Memory::kBase, o, picture(values(0, 0, 1, 1), 0.5f), &black) == knl::Result::Ok);
         CHECK(m.u(0x60) == 500 && m.u(0x64) == 511);
         Memory part = eye();
-        CHECK(knl::on_eye_histogram(part, Memory::kBase, o, picture(values(0.75f, 1, 1, 1), 1)) == knl::Result::Ok);
-        CHECK(part.u(0x60) == 500 && part.u(0x64) == 511);
+        CHECK(knl::on_eye_histogram(part, Memory::kBase, o, picture(values(0.75f, 1, 1, 1), 1), &black) == knl::Result::Ok);
+        CHECK(part.u(0x60) == 750 && part.u(0x64) == 261);
     }
     for (const auto& frame : {picture(values(1, 1, 1, 1), 1), picture(values(0, 0, 0, 0), 0), picture(values(2, 2, 2, 2), 1),
                               picture(values(1, 1, 1, 1, 1.0f), 1), knl::Frame{}}) {
         Memory m = eye();
-        CHECK(knl::on_eye_histogram(m, Memory::kBase, o, frame) == knl::Result::Ok);
-        CHECK(m.writes == 0);
+        float black = -1;
+        CHECK(knl::on_eye_histogram(m, Memory::kBase, o, frame, &black) == knl::Result::Ok);
+        CHECK(m.writes == 0 && (black >= 0) == frame.eye_pending);
     }
+    float black = -1;
+    Memory empty;  // the game leaves it out as well
+    CHECK(knl::on_eye_histogram(empty, Memory::kBase, o, picture(values(0, 0, 0, 0), 1), &black) == knl::Result::Ok);
+    CHECK(empty.writes == 0 && black == -1);
     Memory full = eye();
     full.u(0x60, 10), full.u(0x64, UINT32_MAX - 5);
-    CHECK(knl::on_eye_histogram(full, Memory::kBase, o, picture(values(0, 0, 0, 0), 1)) == knl::Result::Strange);
+    CHECK(knl::on_eye_histogram(full, Memory::kBase, o, picture(values(0, 0, 0, 0), 1), &black) == knl::Result::Strange);
     CHECK(full.writes == 0);
     Memory broken = eye();
     broken.fail_reads = 0;
-    CHECK(knl::on_eye_histogram(broken, Memory::kBase, o, picture(values(0, 0, 0, 0), 1)) == knl::Result::Fault);
+    CHECK(knl::on_eye_histogram(broken, Memory::kBase, o, picture(values(0, 0, 0, 0), 1), &black) == knl::Result::Fault);
     broken = eye();
     broken.fail_writes = 0;
-    CHECK(knl::on_eye_histogram(broken, Memory::kBase, o, picture(values(0, 0, 0, 0), 1)) == knl::Result::Fault);
+    CHECK(knl::on_eye_histogram(broken, Memory::kBase, o, picture(values(0, 0, 0, 0), 1), &black) == knl::Result::Fault);
 }
 
 Memory exposure(float average, float main, float second, uint8_t automatic = 1) {
@@ -317,20 +333,40 @@ Memory exposure(float average, float main, float second, uint8_t automatic = 1) 
 
 void eye_done() {
     const knl::Offsets o = offsets();
-    CHECK(knl::limited(8, 2, 0) == 8);
-    CHECK(knl::limited(8, 2, 1) == 2);
-    CHECK(near(knl::limited(8, 2, 0.5f), 4));  // half way in stops
-    CHECK(knl::limited(1, 2, 1) == 1);         // never above the game's
-    CHECK(knl::limited(8, 0, 1) == 8);
+    CHECK(knl::limited(8, 2, 0, 0) == 8);
+    CHECK(knl::limited(8, 2, 1, 0) == 2);
+    CHECK(near(knl::limited(8, 2, 0.5f, 0), 4));  // half way in stops
+    CHECK(knl::limited(1, 2, 1, 0) == 1);         // never above the game's
+    CHECK(knl::limited(8, 0, 1, 0) == 8);
+    CHECK(knl::limited(8, 2, 1, 0.5f) == 4 && knl::limited(8, 2, 1, 0.1f) == 2);  // at least that part of the game's
+    CHECK(knl::limited(8, 2, 1, 1) == 8 && knl::limited(1, 2, 1, 0.5f) == 1);
+    {  // Kiln's own limit starts without a jump: a hold just under 1 changes next to nothing, however dark the place
+        knl::Frame frame = picture(values(0.98f, 0.98f, 1, 1), 1);
+        Memory m = exposure(-10, 12.4f, 3.6f);
+        knl::EyeSeen seen;
+        CHECK(knl::on_eye_done(m, Memory::kBase, o, &frame, &seen) == knl::Result::Ok);
+        CHECK(near(seen.used, 12.4f * 0.98f) && near(m.f(0x44), 1 / (12.4f * 0.98f)) && m.f(0x40) == 3.6f);
+        // and comes in with the night: half of it at half the moon's fade
+        frame = picture(values(0.5f, 0.5f, 1, 1), 0.5f);
+        m = exposure(-10, 12.4f, 3.6f);
+        CHECK(knl::on_eye_done(m, Memory::kBase, o, &frame, &seen) == knl::Result::Ok && near(seen.used, 12.4f * 0.75f));
+    }
+    {  // a limit next to nothing: the inverse is the game's 1, not infinite
+        knl::Frame frame = picture(values(1, 1, 1, 1, 1e-39f), 1);
+        Memory m = exposure(-8, 6.71f, 3.62f);
+        knl::EyeSeen seen;
+        CHECK(knl::on_eye_done(m, Memory::kBase, o, &frame, &seen) == knl::Result::Ok);
+        CHECK(m.f(0x3c) == 1e-39f && m.f(0x44) == 1);
+    }
     {
         knl::Frame frame = picture(values(0.25f, 0.25f, 1, 1), 1);
         Memory m = exposure(-8, 6.71f, 3.62f);
         const Memory before = m;
         knl::EyeSeen seen;
         CHECK(knl::on_eye_done(m, Memory::kBase, o, &frame, &seen) == knl::Result::Ok);
-        CHECK(m.f(0x3c) == knl::kDefaultEyeLimit && m.f(0x40) == knl::kDefaultEyeLimit);
+        CHECK(m.f(0x3c) == knl::kDefaultEyeLimit && m.f(0x40) == 3.62f);  // the second is the game's own already
         CHECK(near(m.f(0x44), 1.0f / knl::kDefaultEyeLimit));
-        CHECK(same_but(before, m, {{0x3c, 12}}));
+        CHECK(same_but(before, m, {{0x3c, 4}, {0x44, 4}}));
         CHECK(seen.known && seen.average == -8 && seen.exposure == 6.71f && seen.used == knl::kDefaultEyeLimit);
         // once per picture
         Memory again = exposure(-8, 6.71f, 3.62f);
@@ -381,7 +417,7 @@ void eye_done() {
     }
     for (int i = 0; i < 3; ++i) {
         knl::Frame frame = picture(values(0, 0, 0, 0), 1);
-        Memory m = exposure(-9, 12.4f, 3.6f);
+        Memory m = exposure(-9, 12.4f, 5.0f);  // a second one above the limit, so all three are written
         m.fail_writes = i;
         knl::EyeSeen seen;
         CHECK(knl::on_eye_done(m, Memory::kBase, o, &frame, &seen) == knl::Result::Fault);

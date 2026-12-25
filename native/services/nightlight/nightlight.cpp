@@ -30,7 +30,7 @@
 namespace {
 
 // Kiln.Vfx's mirror (NightLightNative.cs) checks the same sizes.
-static_assert(sizeof(KilnNightLight) == 24 && sizeof(KilnNightLightStatus) == 212 && sizeof(KilnNightLightApi) == 24);
+static_assert(sizeof(KilnNightLight) == 24 && sizeof(KilnNightLightStatus) == 216 && sizeof(KilnNightLightApi) == 24);
 
 constexpr uint64_t kWorldPictureMs = 500;  // the fog link acts while pictures of the world are being drawn
 
@@ -53,7 +53,7 @@ std::mutex g_place_mutex;  // g_placed, g_fog_placed
 size_t g_placed = 0;
 bool g_fog_placed = false;
 
-std::atomic<float> g_night{-1}, g_average{0}, g_exposure{0}, g_used{0};
+std::atomic<float> g_night{-1}, g_average{0}, g_exposure{0}, g_used{0}, g_black{0};
 std::atomic<uint64_t> g_drawn_ms{0};
 std::atomic<bool> g_eye_known{false};
 thread_local knl::Frame t_frame;
@@ -134,7 +134,9 @@ void KILN_CALL on_sky_done(KilnRegisters* r, void*) {
 void KILN_CALL on_eye_histogram(KilnRegisters* r, void*) {
     if (!acting()) return;
     Guarded memory;
-    fail(knl::on_eye_histogram(memory, r->rdi, g_off, t_frame), "the automatic exposure's histogram", g_dead);
+    float black = -1;
+    fail(knl::on_eye_histogram(memory, r->rdi, g_off, t_frame, &black), "the automatic exposure's histogram", g_dead);
+    if (black >= 0) g_black.store(black, std::memory_order_relaxed);
 }
 
 void KILN_CALL on_eye_done(KilnRegisters* r, void*) {
@@ -249,8 +251,10 @@ KilnResult KILN_CALL nl_status(KilnNightLightStatus* out) {
     s.fog_available = s.available && g_fog_available && !g_fog_dead.load(std::memory_order_relaxed);
     s.hooked = g_live.load(std::memory_order_acquire);
     const uint64_t drawn = g_drawn_ms.load(std::memory_order_acquire);
-    s.drawing = s.hooked && drawn && GetTickCount64() - drawn <= 1000;
-    const knl::Values v = values_now();
+    s.drawing = s.available && s.hooked && drawn && GetTickCount64() - drawn <= 1000;
+    // what is drawn, not what was asked for: the game's own night while a part of the levers is off or not placed yet
+    knl::Values v = s.available && s.hooked ? values_now() : knl::Values{};
+    if (!s.fog_available || !g_fog_live.load(std::memory_order_acquire)) v.fog_glow = 1;
     s.moon = v.moon;
     s.sky = v.sky;
     s.ambient = v.ambient;
@@ -263,6 +267,7 @@ KilnResult KILN_CALL nl_status(KilnNightLightStatus* out) {
         s.eye_brightness = g_average.load(std::memory_order_relaxed);
         s.eye_exposure = g_exposure.load(std::memory_order_relaxed);
         s.eye_used = g_used.load(std::memory_order_relaxed);
+        s.eye_black = g_black.load(std::memory_order_relaxed);
     }
     {
         std::lock_guard lock(g_mutex);

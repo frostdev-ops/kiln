@@ -12,26 +12,31 @@
 
 namespace knl {
 
-// [guess] The exposure of the game's own normal night. Nobody has read it in a running game yet (ClientNightLight.Eye gives it).
-constexpr float kDefaultEyeLimit = 2.5f;
+// Kiln's default limit: the exposure the game's own curve gives at an average brightness of 2^-7, 0.18 / 2^(-7 - (0.110417 * -7 -
+// 1.895833)). The game stops its second exposure at that average (docs/re/night-light.md; nightlight_sigdb_test.py reads the numbers
+// from every archived build). Whether it is the exposure of an ordinary night, only the running game can show (ClientNightLight.Eye).
+constexpr float kDefaultEyeLimit = 3.62337f;
+constexpr float kLeastInverted = 1e-6f;  // the game's own rule for the exposure's inverse: 1 for an exposure below this
 
 // The night being drawn. All 1 with eye_share 0: the game's own.
 struct Values {
     float moon = 1, sky = 1, ambient = 1, fog_glow = 1;
     float eye_limit = kDefaultEyeLimit;  // the highest exposure at night
     float eye_share = 0;                 // how much of that limit applies, 0..1
+    float eye_least = 1;                 // the least part of the game's exposure the limit leaves, 0..1
 };
 
 inline bool changes_nothing(const Values& v) {
     return v.moon == 1 && v.sky == 1 && v.ambient == 1 && v.fog_glow == 1 && v.eye_share == 0;
 }
 
-// How much the eye has to be held back for a darkening: nothing at the game's own night, fully from half strength down, so a hold
-// near 1 starts without a jump.
-inline float share_for(const Values& v) {
-    const float s = std::min(std::min(v.moon, v.sky), v.ambient);
-    return std::clamp((1.0f - s) / 0.5f, 0.0f, 1.0f);
-}
+// The least part of its light any point of the picture keeps under these strengths, 0..1 (the fog's glow aside: a clear night has
+// none). It bounds what a darkening can do to the eye: no point was brighter than 1 / this before, and the game's exposure never
+// falls faster than the brightness rises, so without the night light it would have been at least this part of what it is now.
+inline float darkest(const Values& v) { return std::min({1.0f, v.moon, v.sky, v.sky * v.ambient}); }
+
+// `strength` where the night is complete, 1 by day.
+inline float at_night(float strength, float night) { return night >= 1 ? strength : 1.0f + (strength - 1.0f) * night; }
 
 // What a caller asked for as a target; false: refused (NaN, infinite, or a negative strength). eye_limit 0 or less: the default.
 inline bool target(float moon, float sky, float ambient, float fog_glow, float eye_limit, Values* out) {
@@ -44,14 +49,17 @@ inline bool target(float moon, float sky, float ambient, float fog_glow, float e
     v.ambient = ambient;
     v.fog_glow = fog_glow;
     v.eye_limit = eye_limit > 0 ? eye_limit : kDefaultEyeLimit;
-    v.eye_share = eye_limit > 0 ? 1.0f : share_for(v);  // a limit a caller names applies in full
+    // a limit a caller names applies in full; Kiln's own never takes more from the exposure than the night light took from the picture,
+    // so it starts without a jump at a hold near 1 and leaves a place the moon doesn't reach most of its exposure
+    v.eye_least = eye_limit > 0 ? 0.0f : darkest(v);
+    v.eye_share = v.eye_least < 1 ? 1.0f : 0.0f;
     *out = v;
     return true;
 }
 
 inline bool same(const Values& a, const Values& b) {
     return a.moon == b.moon && a.sky == b.sky && a.ambient == b.ambient && a.fog_glow == b.fog_glow && a.eye_limit == b.eye_limit &&
-           a.eye_share == b.eye_share;
+           a.eye_share == b.eye_share && a.eye_least == b.eye_least;
 }
 
 // The way from the values being drawn to the last target, linear in time.
@@ -71,6 +79,7 @@ struct Ease {
         v.fog_glow = mix(from.fog_glow, to.fog_glow);
         v.eye_limit = mix(from.eye_limit, to.eye_limit);
         v.eye_share = mix(from.eye_share, to.eye_share);
+        v.eye_least = mix(from.eye_least, to.eye_least);
         return v;
     }
     void set(const Values& next, double now, double seconds) {
@@ -108,6 +117,8 @@ struct Frame {
     bool sky_pending = false, eye_pending = false;
 };
 
+constexpr size_t kBins = 256;
+
 struct EyeSeen {
     bool known = false;
     float average = 0, exposure = 0, used = 0;
@@ -124,7 +135,7 @@ inline bool exposure_value(float e) { return std::isfinite(e) && e > 0 && e < 1e
 // `c` times a factor that goes from 1 by day to `strength` at night. False: nothing changes.
 inline bool scale(float c[3], float night, float strength) {
     if (!(night > 0) || strength == 1) return false;
-    const float f = night >= 1 ? strength : 1.0f + (strength - 1.0f) * night;
+    const float f = at_night(strength, night);
     for (int i = 0; i < 3; ++i) c[i] *= f;
     return true;
 }
@@ -166,7 +177,10 @@ Result on_light(Mem& m, uintptr_t block, const Offsets& o, const Values& v, Fram
 // After the light factors of the same picture are filled. `factors`: that block.
 template <class Mem>
 Result on_sky(Mem& m, uintptr_t factors, const Offsets& o, Frame* frame) {
-    if (!frame->sky_pending) return Result::Ok;  // no world light before it: an icon or a menu scene
+    if (!frame->sky_pending) {  // no world light before it: an icon or a menu scene
+        *frame = Frame{};       // and what a picture of the world left here is not this one's (the game skips a missing eye)
+        return Result::Ok;
+    }
     frame->sky_pending = false;
     if (!(frame->night > 0) || frame->v.ambient == 1) return Result::Ok;
     float c[3];
@@ -177,27 +191,30 @@ Result on_sky(Mem& m, uintptr_t factors, const Offsets& o, Frame* frame) {
 }
 
 // Before the eye averages a new histogram: its black bin counts as bright when more of the picture is black than the eye leaves out,
-// so black moves into the darkest real bin while the night is darkened.
+// so black moves into the darkest real bin, by as much as the night is darkened. `black`: the part of the picture that was black.
 template <class Mem>
-Result on_eye_histogram(Mem& m, uintptr_t eye, const Offsets& o, const Frame& frame) {
+Result on_eye_histogram(Mem& m, uintptr_t eye, const Offsets& o, const Frame& frame, float* black) {
     if (!frame.eye_pending) return Result::Ok;
-    const float amount = share_for(frame.v) * frame.night;
-    if (!(amount > 0)) return Result::Ok;
-    uint32_t bins[2];
+    uint32_t bins[kBins];
     if (!m.read(eye + o.eye_bins, bins, sizeof bins)) return Result::Fault;
-    const uint32_t moved = amount >= 1 ? bins[0] : static_cast<uint32_t>(static_cast<double>(bins[0]) * amount);
+    uint64_t all = 0;
+    for (const uint32_t n : bins) all += n;
+    if (all > UINT32_MAX) return Result::Strange;  // a picture has nowhere near 4 billion pixels
+    if (!all) return Result::Ok;                   // the game leaves an empty histogram out too
+    *black = static_cast<float>(static_cast<double>(bins[0]) / static_cast<double>(all));
+    const uint32_t moved = static_cast<uint32_t>(static_cast<double>(bins[0]) * (1.0f - at_night(darkest(frame.v), frame.night)));
     if (!moved) return Result::Ok;
-    if (bins[1] > UINT32_MAX - moved) return Result::Strange;  // a picture has nowhere near 4 billion pixels
     bins[0] -= moved;
     bins[1] += moved;
-    return m.write(eye + o.eye_bins, bins, sizeof bins) ? Result::Ok : Result::Fault;
+    return m.write(eye + o.eye_bins, bins, 2 * sizeof bins[0]) ? Result::Ok : Result::Fault;
 }
 
-// The exposure to draw with, `amount` of the way (in stops) from the game's to the limit. Never above the game's.
-inline float limited(float exposure, float limit, float amount) {
+// The exposure to draw with, `amount` of the way (in stops) from the game's to the limit, but at least `least` of the game's. Never
+// above the game's.
+inline float limited(float exposure, float limit, float amount, float least) {
     if (!(amount > 0) || !(limit > 0) || !(exposure > limit)) return exposure;
-    if (amount >= 1) return limit;
-    return exposure * std::pow(limit / exposure, amount);
+    const float held = amount >= 1 ? limit : exposure * std::pow(limit / exposure, amount);
+    return std::min(exposure, std::max(held, exposure * least));
 }
 
 // After the eye has set the picture's exposure.
@@ -216,10 +233,11 @@ Result on_eye_done(Mem& m, uintptr_t eye, const Offsets& o, Frame* frame, EyeSee
     seen->average = average;
     seen->exposure = seen->used = main;
     if (!automatic) return Result::Ok;  // the game asked for a fixed exposure: not the eye's to limit
-    const float amount = frame->v.eye_share * frame->night;
-    const float next = limited(main, frame->v.eye_limit, amount), next_second = limited(second, frame->v.eye_limit, amount);
+    const float amount = frame->v.eye_share * frame->night, least = at_night(frame->v.eye_least, frame->night);
+    const float next = limited(main, frame->v.eye_limit, amount, least);
+    const float next_second = limited(second, frame->v.eye_limit, amount, least);
     if (next != main) {
-        const float inverse = 1.0f / next;
+        const float inverse = next < kLeastInverted ? 1.0f : 1.0f / next;
         if (!m.write(eye + o.eye_main, &next, sizeof next) || !m.write(eye + o.eye_inverse, &inverse, sizeof inverse))
             return Result::Fault;
         seen->used = next;

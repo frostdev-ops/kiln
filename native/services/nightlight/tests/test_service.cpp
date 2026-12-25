@@ -236,6 +236,7 @@ void no_fog() {
     CHECK(status().available && !status().fog_available && std::strstr(status().reason, "fog glow"));
     CHECK(set(0, 0, 1, 0) == KILN_OK);
     CHECK(g_places == 4 && status().hooked);
+    CHECK(status().moon == 0 && status().fog_glow == 1);  // what is drawn, not what was asked for
 }
 
 void placement() {
@@ -257,6 +258,7 @@ void placement() {
     g_unchecked_at = 2;  // the third link finds a thread it cannot check
     CHECK(set(0.5f, 0.5f, 1, 0.5f) == KILN_OK);
     CHECK(g_links.size() == 2 && !status().hooked && status().available);
+    CHECK(status().moon == 1 && status().fog_glow == 1 && status().eye_share == 0);  // nothing of it is drawn yet
     Picture p = midnight();
     const Picture untouched = p;
     draw(p);
@@ -299,14 +301,14 @@ void pictures() {
     draw(p);
     CHECK(near(get(p.light + 0x0c), 0.025f) && near(get(p.light + 0x40), 0.05f) && near(get(p.light + 0x58), 0.075f));
     CHECK(std::memcmp(p.factors, untouched.factors, sizeof p.factors) == 0);  // ambient 1
-    CHECK(get(p.eye + 0x3c) == 2.5f && get(p.eye + 0x40) == 2.5f && near(get(p.eye + 0x44), 0.4f));
+    CHECK(get(p.eye + 0x3c) == 3.62337f && get(p.eye + 0x40) == 3.62f && near(get(p.eye + 0x44), 1 / 3.62337f));
     CHECK(near(get(p.fog + 0xe4), 0.125f));
     uint32_t bins[2];
     std::memcpy(bins, p.eye + 0x60, sizeof bins);
-    CHECK(bins[0] == 0 && bins[1] == 1000);
+    CHECK(bins[0] == 225 && bins[1] == 775);  // as much of the black as the night lost of its light
     s = status();
-    CHECK(s.moon == 0.25f && s.sky == 0.25f && s.ambient == 1 && s.fog_glow == 0.25f && s.eye_share == 1 && s.eye_limit == 2.5f);
-    CHECK(s.eye_exposure == 6.71f && s.eye_used == 2.5f);
+    CHECK(s.moon == 0.25f && s.sky == 0.25f && s.ambient == 1 && s.fog_glow == 0.25f && s.eye_share == 1 && s.eye_limit == 3.62337f);
+    CHECK(s.eye_exposure == 6.71f && s.eye_used == 3.62337f && near(s.eye_black, 0.9f));
 
     CHECK(set(1, 1, 0.5f, 1, 1.25f) == KILN_OK);  // ambient alone, with a limit of its own
     p = midnight();
@@ -346,6 +348,7 @@ void pictures() {
 void dead_after(const char* where) {
     const KilnNightLightStatus s = status();
     CHECK(!s.available && !s.fog_available && std::strstr(s.reason, where));
+    CHECK(s.moon == 1 && s.sky == 1 && s.ambient == 1 && s.fog_glow == 1 && s.eye_share == 0 && !s.drawing);  // the game's own night
     CHECK(logged(KILN_LOG_ERROR, where));
     CHECK(set(0, 0, 1, 0) == KILN_ERR_UNAVAILABLE);
     Picture p = midnight();
@@ -393,6 +396,7 @@ void fog_fault() {
     call(kFog, 0x100);
     const KilnNightLightStatus s = status();
     CHECK(s.available && !s.fog_available && std::strstr(s.reason, "the fog's glow"));
+    CHECK(s.moon == 0.25f && s.fog_glow == 1);
     Picture next = midnight();
     const Picture untouched = next;
     draw(next);
