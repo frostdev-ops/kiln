@@ -490,9 +490,10 @@ public sealed class AppearanceTests : IDisposable
         Assert.Equal(new LookItemRef(ModHair), ev.Old!.Hair);
         Assert.Equal(new LookItemRef(ModBeard), ev.Look.Beard);
         Assert.Empty(_changed);
-        Assert.Equal(ModHair, _host.Store[Key].Hair);                 // the old overlay goes back to the carried data
-        Assert.Equal(0u, _host.Store[Key].Beard);
+        Assert.Equal(ModBeard, _host.Store[Key].Beard);               // what arrived stays saved, and the old look shows
+        Assert.Equal(0u, _host.Store[Key].Hair);
         Assert.Equal(new LookItemRef(ModHair), Appearance.Of(P)!.Hair);
+        Assert.NotEqual(new LookItemRef(ModBeard), Appearance.Of(P)!.Beard);
 
         // an edit is written over what arrived
         _host.Store[Key] = new LookOverlayValue { Beard = ModBeard };

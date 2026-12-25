@@ -266,7 +266,14 @@ internal interface IAppearanceHost
     /// <summary>The character's carried overlay, or null.</summary>
     LookOverlayValue? LoadOverlay(CharacterKey character);
 
-    /// <summary>Stores the character's carried overlay (null: removes it).</summary>
+    /// <summary>As <see cref="LoadOverlay"/>. False: one is saved and can't be read, which is not the same as none.</summary>
+    bool TryLoadOverlay(CharacterKey character, out LookOverlayValue? overlay)
+    {
+        overlay = LoadOverlay(character);
+        return true;
+    }
+
+    /// <summary>Stores the character's carried overlay (null: removes it). One that can't be read is kept beside it.</summary>
     void SaveOverlay(CharacterKey character, LookOverlayValue? value);
 
     /// <summary>Draws <paramref name="entry"/> in one of the entity's body slots (Hair, Beard, Skin, EyeBrows, Eyes) on Kiln
@@ -385,15 +392,30 @@ internal sealed class LiveAppearanceHost : IAppearanceHost
 
     public CharacterKey KeyOf(EntityId entity)
     {
-        try { return CharacterData.KeyOf(entity); }
+        try
+        {
+            var key = CharacterData.KeyOf(entity);
+            // Not known yet, so a look set now waits for the saved one (SavedLooks.InitialLayer): while the world's saved data
+            // isn't read (a hosted world before its load, a busy folder), finding none would count as none saved; and before
+            // the character's id came, the key is their account's, whose record every character of theirs would share.
+            if (key.IsNone || !SavesRuntime.WorldDataReady) return CharacterKey.None;
+            return key.IsAccountOnly && PlayerCharacters.Status is { Resolved: true, Records: true } ? CharacterKey.None : key;
+        }
         catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or ArgumentException) { return CharacterKey.None; }
     }
 
-    public LookOverlayValue? LoadOverlay(CharacterKey character) => As(() =>
-        CharacterData.Carried.TryGet<LookOverlayValue>(character, KeyName, out var v) ? v.Copy() : null);
+    public LookOverlayValue? LoadOverlay(CharacterKey character) => TryLoadOverlay(character, out var value) ? value : null;
+
+    public bool TryLoadOverlay(CharacterKey character, out LookOverlayValue? overlay)
+    {
+        var read = As(() => (Ok: SavedLooks.TryRead(character, out var v), Value: v));
+        overlay = read.Value;
+        return read.Ok;
+    }
 
     public void SaveOverlay(CharacterKey character, LookOverlayValue? value) => As(() =>
     {
+        if (!SavedLooks.MakeRoom(character)) return false;
         if (value is null || value.IsEmpty) CharacterData.Carried.Remove(character, KeyName);
         else CharacterData.Carried.Set(character, KeyName, value.Copy());
         return true;
@@ -511,6 +533,9 @@ internal static class AppearanceRuntime
         public required byte[] Bytes;
         public required CharacterLook Game;
         public LookOverlayValue? Overlay;
+        /// <summary>The saved layer while it isn't the one that shows: it is arriving, or a handler canceled that. A change
+        /// goes into it too (<see cref="SaveLocked"/>). Null: <see cref="Overlay"/> is the saved one.</summary>
+        public LookOverlayValue? Kept;
         public CharacterKey Key;
         public readonly VisualOverride?[] Drawn = new VisualOverride?[DrawnSlots.Length];
         public BodyShape DrawnShape = BodyShape.Normal;
@@ -521,6 +546,8 @@ internal static class AppearanceRuntime
     private sealed class Other
     {
         public required LookOverlayValue Overlay;
+        /// <summary>A player's, from before Kiln saw them and knew their character (<see cref="Join"/> takes it over).</summary>
+        public bool Player;
         public readonly VisualOverride?[] Drawn = new VisualOverride?[DrawnSlots.Length];
         public readonly LookPartDraw[] DrawnParts = new LookPartDraw[VisualsNative.BodyPartSlotCount];
         public BodyShape DrawnShape = BodyShape.Normal;
@@ -568,7 +595,8 @@ internal static class AppearanceRuntime
         }
     }
 
-    /// <summary>A client's carried data came in: its overlay is read again at the next pump.</summary>
+    /// <summary>A client's carried data came in: its overlay is read again at the next pump, or before a mod's call that
+    /// comes first (<see cref="ReadSaved"/>).</summary>
     internal static void OnImported(CharacterKey character)
     {
         lock (Gate) Reload.Add(character);
@@ -592,8 +620,9 @@ internal static class AppearanceRuntime
 
     private static void EnsureImportWatch()
     {
-        if (_importedSub is not null || !ReferenceEquals(_host, LiveAppearanceHost.Instance)) return;
-        try { _importedSub = Events.On<CharacterImportedEvent>(e => OnImported(e.Character), EventPriority.Monitor); }
+        if (_importedSub is not null) return;
+        // Before every mod's handler: one that dresses the player there must find the copy that came in still to be read.
+        try { _importedSub = Events.OnBeforeMods<CharacterImportedEvent>(e => OnImported(e.Character)); }
         catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException) { _importedSub = Disposable.Empty; }
     }
 
@@ -651,7 +680,8 @@ internal static class AppearanceRuntime
 
     // A player slot can be occupied again between pumps. Retire the old look, including an in-flight
     // setup write, before consulting it for the new character. A temporarily unavailable key proves nothing.
-    private static CharacterKey CurrentKey(EntityId entity)
+    // The saved layer is read here too (ReadSaved); the pump does that itself, once it has the component.
+    private static CharacterKey CurrentKey(EntityId entity, bool pump = false)
     {
         var key = _host.KeyOf(entity);
         if (key.IsNone) return key;
@@ -664,7 +694,38 @@ internal static class AppearanceRuntime
                 DrawLocked(entity, null, old.Drawn, old.DrawnParts, ref old.DrawnShape);
             }
         }
+        if (!pump) ReadSaved(entity, key);
         return key;
+    }
+
+    // Takes in the saved layer of a player Kiln holds a look for, when the key has just become known or a copy came from
+    // their game: the pump does, and so does a mod's call that comes first, before it builds a change on the layer Kiln
+    // holds and saves that over the saved one.
+    private static void ReadSaved(EntityId entity, CharacterKey key)
+    {
+        Seen? s;
+        bool first;
+        lock (Gate)
+        {
+            // not from a handler of the character's own change: the change in hand saves at its end
+            if (Deciding.ContainsKey(entity.Value) || !SeenPlayers.TryGetValue(entity.Value, out s)) return;
+            first = s.Key.IsNone;   // the character became known after the look did
+            if (first) s.Key = key;
+            if (s.Key.IsNone || (!Reload.Remove(s.Key) && !first)) return;
+        }
+        Arrived(entity, s, first);
+    }
+
+    // Saves the layer a change leaves, before Seen.Overlay takes it. While another layer is saved than the one that shows
+    // (Seen.Kept), only what the change changes goes into the saved one.
+    private static void SaveLocked(Seen s, CharacterKey key, LookOverlayValue? now)
+    {
+        if (s.Kept is { } kept)
+        {
+            now = SavedLooks.WithEdits(kept, s.Overlay, now);
+            s.Kept = now ?? new();
+        }
+        _host.SaveOverlay(key, now);
     }
 
     private static LookOverlayValue? OverlayOf(EntityId entity, CharacterKey key)
@@ -672,7 +733,8 @@ internal static class AppearanceRuntime
         lock (Gate)
         {
             if (SeenPlayers.TryGetValue(entity.Value, out var s)) return s.Overlay;
-            if (Others.TryGetValue(entity.Value, out var o)) return o.Overlay;
+            // a session overlay, from before the key was known, never goes over the saved layer
+            if (key.IsNone && Others.TryGetValue(entity.Value, out var o)) return o.Overlay;
         }
         return key.IsNone ? null : _host.LoadOverlay(key);
     }
@@ -921,8 +983,8 @@ internal static class AppearanceRuntime
         {
             if (SeenPlayers.TryGetValue(entity.Value, out var s))
             {
+                if (!key.IsNone) SaveLocked(s, key, stored);
                 s.Overlay = stored;
-                if (!key.IsNone) _host.SaveOverlay(key, stored);
                 DrawLocked(entity, s);
                 return true;
             }
@@ -932,9 +994,10 @@ internal static class AppearanceRuntime
             _host.SaveOverlay(key, stored);
             return true;
         }
+        var player = _host.Players.Contains(entity);
         lock (Gate)
         {
-            if (!Others.TryGetValue(entity.Value, out var other)) other = new Other { Overlay = overlay };
+            if (!Others.TryGetValue(entity.Value, out var other)) other = new Other { Overlay = overlay, Player = player };
             other.Overlay = overlay;
             DrawLocked(entity, stored, other);
             if (stored is null) Others.Remove(entity.Value);
@@ -1202,8 +1265,8 @@ internal static class AppearanceRuntime
                 var changed = !overlay.SameAs(s.Overlay);
                 s.Bytes = newBytes;
                 s.Game = newGame;
+                if (changed && !key.IsNone) SaveLocked(s, key, stored);
                 s.Overlay = stored;
-                if (changed && !key.IsNone) _host.SaveOverlay(key, stored);
                 DrawLocked(entity, s);
                 return true;
             }
@@ -1214,9 +1277,10 @@ internal static class AppearanceRuntime
             if (!overlay.SameAs(_host.LoadOverlay(key))) _host.SaveOverlay(key, stored);
             return true;
         }
+        var player = _host.Players.Contains(entity);
         lock (Gate)
         {
-            if (!Others.TryGetValue(entity.Value, out var other)) other = new Other { Overlay = overlay };
+            if (!Others.TryGetValue(entity.Value, out var other)) other = new Other { Overlay = overlay, Player = player };
             other.Overlay = overlay;
             DrawLocked(entity, overlay.IsEmpty ? null : overlay, other);
             if (overlay.IsEmpty) Others.Remove(entity.Value);
@@ -1352,15 +1416,13 @@ internal static class AppearanceRuntime
 
     private static void PumpPlayer(EntityId p)
     {
-        var key = CurrentKey(p);
+        var key = CurrentKey(p, pump: true);
         var bytes = PumpRead(p, out var failed);
         if (GameOf(bytes) is not { } game) return;
         Seen? s;
-        bool reload;
         lock (Gate)
         {
             SeenPlayers.TryGetValue(p.Value, out s);
-            reload = s is not null && !s.Key.IsNone && Reload.Remove(s.Key);
             if (s is not null && failed)
             {
                 // Kiln's write was refused (the host logged why): the game's bytes are the look, not a barber's change
@@ -1374,26 +1436,32 @@ internal static class AppearanceRuntime
             Join(p, key, bytes!, game);
             return;
         }
-        if (s.Key.IsNone && !key.IsNone)
-        {
-            s.Key = key;   // the character became known after the look did
-            reload = true;
-        }
-        if (!bytes.AsSpan().SequenceEqual(s.Bytes))
-        {
-            Barber(p, s, bytes!, game);
-            return;
-        }
-        if (reload) Arrived(p, s);
+        // The saved layer first: a barber's change in the same tick is made over it, not over what Kiln held before.
+        var before = s.Bytes;
+        ReadSaved(p, key);
+        // The key can be gone for a moment. Whose change it is shows when it is back: another player may have the entity now.
+        if (key.IsNone && !s.Key.IsNone) return;
+        // An arrival a handler edited wrote the component: `bytes` are from before that, and are no barber's change.
+        if (s.Bytes.AsSpan().SequenceEqual(before) && !bytes.AsSpan().SequenceEqual(s.Bytes)) Barber(p, s, bytes!, game);
     }
 
     private static void Join(EntityId p, CharacterKey key, byte[] bytes, CharacterLook game)
     {
-        var overlay = key.IsNone ? null : _host.LoadOverlay(key);
-        if (overlay is { IsEmpty: true }) overlay = null;
+        var carried = key.IsNone ? null : _host.LoadOverlay(key);
+        if (carried is { IsEmpty: true }) carried = null;
+        Other? early;   // what a mod set before this first look at the player, with no key to save it under
+        lock (Gate) Others.Remove(p.Value, out early);
+        var overlay = early is { Player: true } ? SavedLooks.InitialLayer(early.Overlay, carried) : carried;
+        if (!key.IsNone && !SavedLooks.Same(overlay, carried)) _host.SaveOverlay(key, overlay);
         var s = new Seen { Bytes = bytes, Game = game, Overlay = overlay, Key = key };
         lock (Gate)
         {
+            if (early is not null)
+            {
+                early.Drawn.CopyTo(s.Drawn, 0);
+                early.DrawnParts.CopyTo(s.DrawnParts, 0);
+                s.DrawnShape = early.DrawnShape;
+            }
             SeenPlayers[p.Value] = s;
             DrawLocked(p, s);
         }
@@ -1438,24 +1506,35 @@ internal static class AppearanceRuntime
     }
 
     /// <summary>The player's carried overlay arrived (or changed) after the look: a Join change from the overlay Kiln held to
-    /// the carried one. Cancel keeps the overlay it had (and puts it back in the carried data); an edit is written.</summary>
-    private static void Arrived(EntityId p, Seen s)
+    /// the carried one. Cancel keeps showing the overlay it had, and the carried one stays saved for the next join; an edit is
+    /// written. <paramref name="first"/>: the character has just become known, and what was set before is joined with it.</summary>
+    private static void Arrived(EntityId p, Seen s, bool first)
     {
-        var stored = _host.LoadOverlay(s.Key);
-        if (stored is { IsEmpty: true }) stored = null;
-        if (stored is null ? s.Overlay is null : stored.SameAs(s.Overlay)) return;
+        // one that can't be read stays saved as it is, and the look Kiln holds goes on
+        if (!_host.TryLoadOverlay(s.Key, out var carried) && !first) return;
+        if (carried is { IsEmpty: true }) carried = null;
+        var stored = first ? SavedLooks.InitialLayer(s.Overlay, carried) : carried;
+        if (!SavedLooks.Same(stored, carried)) _host.SaveOverlay(s.Key, stored);
+        lock (Gate) s.Kept = null;
+        if (SavedLooks.Same(stored, s.Overlay)) return;
         var old = s.Overlay is { } o ? o.Over(s.Game) : s.Game;
         var look = stored is { } n ? n.Over(s.Game) : s.Game;
+        // A handler can hide or show a region meanwhile: that goes into the layer that arrives, never over it.
+        lock (Gate) s.Kept = stored?.Copy() ?? new();
         if (RaiseChanging(p, LookChangeSource.Join, old, look, null) is { } ev)
         {
             if (ev.Canceled)
             {
+                if (carried is not null) return;
+                // nothing is saved that could be offered again: the layer it had goes back
+                lock (Gate) s.Kept = null;
                 _host.SaveOverlay(s.Key, s.Overlay);
                 return;
             }
+            stored = s.Kept is { IsEmpty: false } kept ? kept : null;
             if (ev.Look != look)
             {
-                lock (Gate) s.Overlay = stored;   // the carried copy as it is now: the write saves what differs from it
+                lock (Gate) (s.Kept, s.Overlay) = (null, stored);   // the carried copy as it is now: the write saves what differs from it
                 if (Write(p, s.Key, s.Bytes, s.Game, ev.Look, out var edited))
                 {
                     Changed(p, LookChangeSource.Join, old, edited);
@@ -1465,10 +1544,22 @@ internal static class AppearanceRuntime
         }
         lock (Gate)
         {
-            s.Overlay = stored;
+            (s.Kept, s.Overlay) = (null, stored);
             DrawLocked(p, s);
         }
         Changed(p, LookChangeSource.Join, old, look);
+    }
+
+    /// <summary><paramref name="layer"/> with the regions hidden and shown between <paramref name="before"/> and
+    /// <paramref name="now"/>; itself when there are none.</summary>
+    internal static LookOverlayValue? WithRegionEdits(LookOverlayValue? layer, List<string>? before, List<string>? now)
+    {
+        var (was, has) = (before ?? [], now ?? []);
+        if (was.ToHashSet(StringComparer.Ordinal).SetEquals(has)) return layer;
+        var next = layer?.Copy() ?? new LookOverlayValue();
+        List<string> regions = [.. (next.Regions ?? []).Except(was.Except(has)).Union(has.Except(was))];
+        next.Regions = regions.Count == 0 ? null : regions;
+        return next.IsEmpty ? null : next;
     }
 
     private static void Barber(EntityId p, Seen s, byte[] bytes, CharacterLook game)
@@ -1535,11 +1626,13 @@ internal static class AppearanceRuntime
         }
         lock (Gate)
         {
+            // a handler can hide or show a region meanwhile, which is no edit of the look
+            overlay = WithRegionEdits(overlay, overlay?.Regions, s.Overlay?.Regions);
             var changed = overlay is null ? s.Overlay is not null : !overlay.SameAs(s.Overlay);
+            if (changed && !s.Key.IsNone) SaveLocked(s, s.Key, overlay);
             s.Bytes = bytes;
             s.Game = game;
             s.Overlay = overlay;
-            if (changed && !s.Key.IsNone) _host.SaveOverlay(s.Key, overlay);
             DrawLocked(p, s);
         }
         Changed(p, LookChangeSource.Barber, old, look);
