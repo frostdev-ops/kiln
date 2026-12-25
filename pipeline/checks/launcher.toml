@@ -4,7 +4,7 @@ schema = 1
 
 [check.launcher-unit]
 run      = "pipeline/run/launcher.sh test ./unit ./unit-tests ./scripts"
-src      = ["launcher/**", "!launcher/tests/**/*.spec.ts", "branding/logo/**", "agent/**", "crates/**", "docs/**", "managed/**", "mods/**", "native/services/**",
+src      = ["launcher/**", "!launcher/tests/**/*.spec.ts", "branding/logo/**", "agent/**", "crates/**", "docs/**", "managed/**", "mods/**", "native/services/**", "native/core/abi/services/**",
             "native/plugins/shroudforge/src/plugin.cpp", "regmap/**", "schema/**", "sigdb/types/**", "sigdb/builds/**", "templates/**",
             "tests/fixtures/**", "tools/launcher/**", "tools/release/**", "runtime/locales/**", "CREDITS.md", "VERSION"]
 covers   = ["launcher/unit/**/*.test.ts", "launcher/unit/**/*.test.tsx", "launcher/unit-tests/*.test.ts", "launcher/scripts/*.test.ts",
