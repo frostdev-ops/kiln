@@ -104,6 +104,9 @@ bool seh_listener(KilnCreatureListenerFn f, const KilnCreatureEvent* ev, uint32_
 
 // Convenience on the tick thread (world() resolved).
 void* component(KilnEntity e, uint32_t hash, uint32_t* size = nullptr);
+// The entity's template value through kiln.world's checked template_component: its own template's, never another
+// component's slot; null when its template gives none. The pointer is the game's: read it with seh_read.
+const void* template_value(KilnEntity e, uint32_t hash);
 bool entity_exists(KilnEntity e);
 bool template_guid(KilnEntity e, uint8_t out[16]);
 
