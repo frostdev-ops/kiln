@@ -493,7 +493,7 @@
         },
         {
           "name": "build.placement",
-          "members": 2
+          "members": 3
         },
         {
           "name": "build.read",
@@ -509,7 +509,7 @@
         },
         {
           "name": "build.transactions",
-          "members": 3
+          "members": 4
         },
         {
           "name": "build.water",
@@ -521,7 +521,7 @@
         },
         {
           "name": "kiln.build",
-          "members": 53
+          "members": 55
         },
         {
           "name": "queries.water_lakes",
@@ -1023,7 +1023,7 @@
         },
         {
           "name": "kiln.hooks",
-          "members": 8
+          "members": 9
         }
       ],
       "samples": [

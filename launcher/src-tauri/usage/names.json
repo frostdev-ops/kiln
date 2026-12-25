@@ -26,6 +26,7 @@
 "abilities/TriggerSequence",
 "altar/WorkshopCheck",
 "anim/ExportJoints",
+"anim/TimeWalk",
 "assets/AsyncIoCreate",
 "assets/ContentSubmit",
 "assets/KfcContentMap",
