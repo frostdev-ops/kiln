@@ -1425,6 +1425,19 @@ LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
                     enqueue(h, kRawMouseMsg, pw, pl);
                     if (release_only && owned_up) return pass_raw_without(h, m, w, l, ms, owned_up);
                     if (release_only) break;
+                    // a release whose record holds motion or a notch too: the game gets the release alone (not one whose
+                    // press is in this record: it saw no press)
+                    constexpr USHORT kPressed = RI_MOUSE_LEFT_BUTTON_DOWN | RI_MOUSE_RIGHT_BUTTON_DOWN | RI_MOUSE_MIDDLE_BUTTON_DOWN |
+                                                RI_MOUSE_BUTTON_4_DOWN | RI_MOUSE_BUTTON_5_DOWN;
+                    const USHORT up = static_cast<USHORT>(ms.usButtonFlags & kUp & ~owned_up & ~((ms.usButtonFlags & kPressed) << 1));
+                    if (up && g_game_raw_read_hooked) {
+                        const RawEdit outer = t_raw_edit;
+                        t_raw_edit = {reinterpret_cast<HRAWINPUT>(l), static_cast<USHORT>(~up)};
+                        t_look = {reinterpret_cast<HRAWINPUT>(l), 0, 0, true};  // LookScope puts the outer one back
+                        const LRESULT r = CallWindowProcW(g_chain.below, h, m, w, l);
+                        t_raw_edit = outer;
+                        return r;
+                    }
                     DefWindowProcW(h, m, w, l);
                     return 0;
                 } else if (ri->header.dwType == RIM_TYPEMOUSE && (ri->data.mouse.usButtonFlags & kRawButtonFlags) &&
@@ -2165,6 +2178,8 @@ kiln::ui::PadOwner pad_owner(uint32_t slot) {
     return g_pad_owners.of(slot);
 }
 
+share::HeldFor g_menu_held[4];  // Menu / Start under a whole-pad share; under g_slot_mu[slot]
+
 // The pad of `slot` is gone (unplugged, or its source left the slot): everything it held is let go, and the slot is
 // nobody's. When a release handler polled the slot itself and another source took it meanwhile, that one's state stays.
 // (XInput polled well inside its own release: its state comes back with its next poll.)
@@ -2172,6 +2187,7 @@ kiln::ui::PadOwner pad_owner(uint32_t slot) {
 void pad_lost(uint32_t slot) {
     const uint32_t turn = pad_owner(slot).turn;
     device_pad(slot, nullptr);
+    g_menu_held[slot] = {};  // Menu was let go too: the time it is held starts again with the next pad
     bool ignored = false;
     pad_presses(slot, {}, false, &ignored, false); // disconnect is a release, not a permanently held binding
     std::lock_guard<std::mutex> lk(g_pad_mu);
@@ -2225,7 +2241,6 @@ struct PadShown {
     bool idle = false, escape = false;
     bool menu = false;  // Menu / Start held long enough under a whole-pad share (the caller tells input_share.cpp)
 };
-share::HeldFor g_menu_held[4];  // under g_slot_mu[slot]
 
 // One good poll of the pad in `slot`, from either source. `turn`: the caller's ownership of the slot (PadOwners); when a
 // press handler polled the slot itself and another source took it meanwhile, nothing of this poll is kept there. The

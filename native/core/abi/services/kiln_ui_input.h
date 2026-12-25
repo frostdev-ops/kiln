@@ -337,7 +337,8 @@ typedef struct KilnUiShareInfo {
 } KilnUiShareInfo;     /* 144 bytes */
 
 /* A share ended (not by share_end, not by its mod's unload): `end` is KILN_UI_SHARE_END_*. On the thread that saw the
- * reason (the game window's, the game's UI thread, a controller poll's): no waiting, no game calls. */
+ * reason (the game window's, the game's UI thread, a controller poll's): no waiting, no game calls. It may take, set and
+ * end shares. Never called after share_end of that share returned, and none starts once its owner is revoked. */
 typedef void(KILN_CALL* KilnUiShareEndFn)(KilnHandle share, uint32_t end, void* user);
 
 typedef struct KilnUiInputApi {
@@ -407,9 +408,11 @@ typedef struct KilnUiInputApi {
     KilnResult(KILN_CALL* share_take)(KilnOwner owner, const KilnUiShare* share, KilnUiShareEndFn end, void* user,
                                       KilnHandle* out);
     /* New channels and values for a live share (why and its place in the order stay). NOT_FOUND: ended. A panel added here
-     * belongs to the screen the share was taken on. INVALID_ARGUMENT as share_take. Any thread. */
+     * belongs to the screen open now. INVALID_ARGUMENT as share_take. Any thread. */
     KilnResult(KILN_CALL* share_set)(KilnHandle share, const KilnUiShare* values);
-    /* Gives it back, without a call to its end function. NOT_FOUND: not a live share (it may have ended). Any thread. */
+    /* Gives it back, without a call to its end function. NOT_FOUND: not a live share (it may have ended; an end function of
+     * it that runs on another thread is over when this returns, except from inside a kiln.ui callback, which never
+     * waits). Any thread. */
     KilnResult(KILN_CALL* share_end)(KilnHandle share);
     /* The live shares, oldest first, at most `cap` into `out` (an array of `item_size` bytes each, item_size >=
      * sizeof(KilnUiShareInfo); out NULL with cap 0 only counts); *count how many are live. INVALID_ARGUMENT: count NULL,
