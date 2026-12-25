@@ -2,6 +2,7 @@
 #define KILN_TIME_HOST_TEST
 #include "time.cpp"
 #include <cstdlib>
+#include <limits>
 #include <thread>
 #include <vector>
 
@@ -506,6 +507,62 @@ void owner_hold_tests() {
           "everyone's goes with a release only");
 }
 
+// client_weather's copy (v6): the last sample, and a revision that goes up only when a reader would see something else
+void client_weather_tests() {
+    static_assert(offsetof(KilnTimeApi, client_weather) == offsetof(KilnTimeApi, reset_weather_by) + sizeof(void*),
+                  "v6 appends client_weather after v5's last member");
+    static_assert(sizeof(KilnTimeClientWeather) == 124, "the record Kiln.Time mirrors");
+    ClientWeatherCopy w;
+    KilnTimeClientWeather out{};
+    out.size = sizeof out;
+    check(w.get(&out) == KILN_ERR_UNAVAILABLE && out.game_client == 1 && out.revision == 0 && std::strstr(out.detail, "no client world"),
+          "before a client world ran: unavailable, revision 0, and why");
+    const float dry[4] = {1.0f, 0.0f, 0.0f, 0.0f};
+    w.publish(dry);
+    auto read = [&] {
+        out = KilnTimeClientWeather{};
+        out.size = sizeof out;
+        return w.get(&out);
+    };
+    check(read() == KILN_OK && out.clear == 1.0f && out.revision == 1 && out.detail[0] == 0, "the first sample is revision 1");
+    const float drizzle[4] = {0.995f, 0.005f, 0.0f, 0.0f};
+    w.publish(drizzle);
+    check(read() == KILN_OK && out.rain == 0.005f && out.revision == 1, "a move under 0.01 is readable and keeps the revision");
+    const float drizzle2[4] = {0.989f, 0.011f, 0.0f, 0.0f};
+    w.publish(drizzle2);
+    check(read() == KILN_OK && out.revision == 2, "small moves add up against the last revision's values");
+    const float nearly[4] = {0.0f, 0.0f, 0.4999f, 0.5001f};
+    const float other[4] = {0.0f, 0.0f, 0.5001f, 0.4999f};
+    w.publish(nearly);
+    check(read() == KILN_OK && out.revision == 3, "snow and blizzard");
+    w.publish(other);
+    check(read() == KILN_OK && out.revision == 4 && out.snow > out.blizzard, "another strongest kind is a change, however small");
+    w.clear("no local player yet");
+    check(read() == KILN_ERR_UNAVAILABLE && out.revision == 5 && out.clear == 0.0f && std::strstr(out.detail, "local player"),
+          "the read stopping is a change, and the weights are zero");
+    w.clear("the client world stopped");
+    check(read() == KILN_ERR_UNAVAILABLE && out.revision == 5, "still stopped: no new revision");
+    w.publish(dry);
+    check(read() == KILN_OK && out.revision == 6, "the read starting again is a change");
+    const float bad[4] = {std::numeric_limits<float>::quiet_NaN(), 0.0f, 0.0f, 0.0f};
+    w.publish(bad);
+    check(read() == KILN_ERR_UNAVAILABLE && std::strstr(out.detail, "not one kiln.time reads"), "a sample that is not a number is refused");
+    const float big[4] = {0.0f, 2.0f, 0.0f, 0.0f};
+    w.publish(big);
+    check(read() == KILN_ERR_UNAVAILABLE, "a share over 1 is refused");
+    w.publish(dry);
+    check(w.get(&out, false) == KILN_ERR_UNAVAILABLE && std::strstr(out.detail, "world.lifecycle"),
+          "losing the destroy hook invalidates the sample");
+    check(w.get(nullptr) == KILN_ERR_INVALID_ARGUMENT, "no record: invalid argument");
+    KilnTimeClientWeather small{};
+    small.size = 8;
+    check(w.get(&small) == KILN_ERR_INVALID_ARGUMENT, "a record smaller than v6's: invalid argument");
+    ClientWeatherCopy server;
+    server.set_game_client(false);
+    server.clear("not a game client: a dedicated server has no local player");
+    check(server.get(&out) == KILN_ERR_UNAVAILABLE && out.game_client == 0, "a dedicated server says it has no local player");
+}
+
 int main() {
     // An old caller's prefix has exactly the old layout; the added pointers never change get/set/weather offsets.
     struct OldApi { KilnServiceHeader header; decltype(KilnTimeApi::get) get;
@@ -554,6 +611,7 @@ int main() {
     gate_stack_tests();
     gate_scale_journal_tests();
     client_clock_tests();
+    client_weather_tests();
     owner_hold_tests();
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }

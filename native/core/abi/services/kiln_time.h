@@ -14,9 +14,9 @@ extern "C" {
 #endif
 
 #define KILN_TIME_SERVICE "kiln.time"
-#define KILN_TIME_VERSION 5u  /* v2 (0.2.0-dev.27): weather_table, weather_layers, weather_set, weather_room, weather_change_seq,
+#define KILN_TIME_VERSION 6u  /* v2 (0.2.0-dev.27): weather_table, weather_layers, weather_set, weather_room, weather_change_seq,
                                  weather_changes; v3 (0.2.0-dev.32): set_time_of_day_by, set_time_scale_by; v4
-                                 (0.2.0-dev.32.12): client_get; v5 (1.0): a hold for each owner; check header.size */
+                                 (0.2.0-dev.32.12): client_get; v5 (1.0): a hold for each owner; v6 (1.0): client_weather; check header.size */
 
 /* set_time_of_day modes */
 enum {
@@ -198,6 +198,22 @@ typedef struct KilnTimeClientState {
     char detail[96];             /* why there is no clock (KILN_ERR_UNAVAILABLE), NUL-terminated; "" with one */
 } KilnTimeClientState;
 
+/* v6: what the game's client shows at the local player (client_weather): the game's own weather sample (rain, snow,
+ * blizzard and the rest, clear) of the client's weather system at the player's position, taken a few times a second.
+ * Fog and clouds are not part of the game's sample. */
+typedef struct KilnTimeClientWeather {
+    uint32_t size;       /* in: sizeof(KilnTimeClientWeather) the caller knows; out: what was filled */
+    uint32_t revision;   /* goes up when the strongest of the four changes, one moves by 0.01 or more, or the read
+                            starts or stops; 0 before the first read of the process */
+    float clear;         /* the four are shares of 0..1 and add up to 1 */
+    float rain;
+    float snow;
+    float blizzard;
+    uint8_t game_client; /* 1: this process is a game client; 0: a dedicated server, which never has a local player */
+    uint8_t reserved[3];
+    char detail[96];     /* why there is no read (KILN_ERR_UNAVAILABLE), NUL-terminated; "" with one */
+} KilnTimeClientWeather;
+
 typedef struct KilnTimeApi {
     KilnServiceHeader header; /* { sizeof(KilnTimeApi), KILN_TIME_VERSION } */
     /* Current state. Any thread (reads only). KILN_ERR_UNAVAILABLE until the world has been created. */
@@ -287,6 +303,15 @@ typedef struct KilnTimeApi {
     KilnResult(KILN_CALL* weather_change_owner)(uint64_t seq, KilnOwner* out_owner);
     /* reset_weather naming its caller, so that the changes its rolls make name it. Errors as reset_weather. */
     KilnResult(KILN_CALL* reset_weather_by)(KilnOwner owner);
+
+    /* ---- v6, since 1.0: the local player's weather on a game client (check header.size) ---- */
+
+    /* The last sample (at most a few tenths of a second old). Any thread; reads only. Set out->size first. Works on a
+     * client that joined a server, a vanilla one too, and on a host. KILN_ERR_UNAVAILABLE: none now, out->detail says
+     * why (not a game client; no client world; no local player yet; this game build lacks feature weather.sample or
+     * time.weather). out->revision and out->game_client are set then too, the weights are zero.
+     * KILN_ERR_INVALID_ARGUMENT: out is null or out->size is too small. */
+    KilnResult(KILN_CALL* client_weather)(KilnTimeClientWeather* out);
 } KilnTimeApi;
 
 #ifdef __cplusplus
