@@ -266,7 +266,10 @@ void test_ai_target_field_contract() {
     for (uint32_t cadence : {KILN_GATE_CADENCE_CHANGE, KILN_GATE_CADENCE_INLINE}) {
         uint64_t ticket = 0; const auto handle = f.pin_target(m, 11, vi(200), &ticket, 0, KILN_GATE_PIN, cadence);
         const auto r = res(*f.g, ticket);
-        check(!handle && r.outcome == KILN_GATE_REFUSED && std::string(r.reason) == "gate:no_hold: ai.target has no such cadence (STEP, or its own)",
+        const std::string why = cadence == KILN_GATE_CADENCE_INLINE
+            ? "gate:no_hold: ai.target cannot be held inside the game's step (cadence STEP, or its own)"
+            : "gate:no_hold: ai.target has no such cadence (STEP, or its own)";
+        check(!handle && r.outcome == KILN_GATE_REFUSED && std::string(r.reason) == why,
               "test_ai_target_field_contract: only STEP cadence is admitted");
     }
     check(f.world.target_reads == reads && f.world.target_life_reads == life && f.world.target_marks == marks,
