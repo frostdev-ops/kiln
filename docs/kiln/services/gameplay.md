@@ -129,8 +129,8 @@ The game does not say which cells its own tools changed, so no `BuildEvent` box 
 a client that joined gets none, as before.
 
 **What no event tells.** Some cells change without a `BuildEvent` or a `BuildEditEvent`: a player's own building undo
-(the hammer's), the crater of an explosion or of a thrown bomb, and the terrain a creature breaks. A mod that must
-never miss a change looks over its area now and then as well. A rollback (an open group's or a canceled job's) and a write
+(the hammer's), the crater of an explosion or of a thrown bomb (`Terrain.Damage` too), and the terrain a creature breaks.
+A mod that must never miss a change looks over its area now and then as well. A rollback (an open group's or a canceled job's) and a write
 that failed partway are `BuildEditEvent`s with their cells, like any other edit of Kiln's.
 
 ## Protection zones
