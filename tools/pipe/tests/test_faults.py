@@ -97,6 +97,15 @@ class Faults(SmallBuild):
         self.assertIsNone(self.result("prog")["reused_from"])
         self.assertEqual(o, self.result("prog")["outputs"][0])
 
+    def test_red_then_green_names_what_was_red(self):
+        self.one(f"""mkdir {self.home}/seen 2>/dev/null || exit 0
+                     echo '{{"message":"not equal","findings":[{{"test":"A.b","file":"a.cs","line":8,"message":"not equal"}}]}}' >"$PIPE_REPORT"; exit 1""")
+        res, out = self.run_one(2)
+        self.assertEqual("UNSURE", res["verdict"])
+        self.assertEqual(["red, then green with the same inputs. First: A.b: not equal", "not equal"], [f["message"] for f in res["findings"]])
+        self.assertEqual({"test": "A.b", "file": "a.cs", "line": 8, "message": "not equal"}, res["findings"][1])
+        self.assertIn("First: A.b: not equal", out)
+
     def test_red_then_green_is_unsure_until_a_person_decides(self):
         state = f"{self.home}/once"
         self.one(f'[ -e {state} ] || {{ touch {state}; echo first; exit 1; }}; echo later', 'out = []',

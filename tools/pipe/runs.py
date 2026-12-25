@@ -18,7 +18,7 @@ from store import free_bytes
 
 GB = 1 << 30
 KEEP_RUNS, KEEP_DAYS = 20, 14
-WORK = ("work", "src", "whole", "in")   # what a run needs only while an engine is at work in it
+WORK = ("work", "src", "whole", "in", "cache")   # what a run needs only while an engine is at work in it
 RESERVED = ("pc", "game-server", "windows", "mac")   # never guessed from a program on PATH
 
 
