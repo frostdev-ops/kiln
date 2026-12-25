@@ -5,6 +5,7 @@
 // (MIT, Copyright (c) 2026 Greeneye0).
 #pragma once
 #include <cstdint>
+#include <cstring>
 
 namespace kiln_updraft {
 
@@ -66,6 +67,34 @@ constexpr void record(Flight& f, int64_t now) {
     for (int i = (f.kept < kRecent ? f.kept : kRecent - 1); i > at; --i) f.recent[i] = f.recent[i - 1];
     f.recent[at] = now;
     if (f.kept < kRecent) ++f.kept;
+}
+
+// The pushes waiting on a character (keen::ecs::Impulse.impulses, four ImpulseData): where the fields are in the
+// component. The updraft's lift is a few of them, straight up and kept alive by hang gliding.
+struct Lifts {
+    uint32_t base = 0, stride = 0;  // the first ImpulseData in the component; one ImpulseData's size
+    uint32_t impulse = 0, mask = 0;  // in an ImpulseData: the float3 impulse; the keepAliveMask (u64)
+};
+inline constexpr uint32_t kImpulses = 4;
+
+// How many of `component`'s (size bytes) pushes are an updraft's: straight up and kept alive by exactly `hanging`. With
+// `take` each of them is emptied, the way the game empties one that ran out.
+inline uint32_t lifts(uint8_t* component, uint64_t size, const Lifts& at, uint64_t hanging, bool take) {
+    uint32_t n = 0;
+    if (!component || !hanging || at.stride < 16 || at.impulse + 12u > at.stride || at.mask + 8u > at.stride) return 0;
+    for (uint32_t i = 0; i < kImpulses; ++i) {
+        const uint64_t off = at.base + static_cast<uint64_t>(i) * at.stride;
+        if (off + at.stride > size) break;
+        uint8_t* one = component + off;
+        float v[3];
+        uint64_t mask = 0;
+        std::memcpy(v, one + at.impulse, sizeof v);
+        std::memcpy(&mask, one + at.mask, sizeof mask);
+        if (mask != hanging || v[0] != 0.0f || v[2] != 0.0f || !(v[1] > 0.0f)) continue;
+        ++n;
+        if (take) std::memset(one, 0, at.stride);
+    }
+    return n;
 }
 
 }  // namespace kiln_updraft

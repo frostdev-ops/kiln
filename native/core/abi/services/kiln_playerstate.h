@@ -419,6 +419,14 @@ typedef struct KilnPlayerStateApi {
     KilnResult(KILN_CALL* auto_collect)(KilnEntity entity, uint32_t* out);
     KilnResult(KILN_CALL* set_auto_collect)(KilnOwner owner, KilnEntity entity, const KilnPlayerInputSession* session,
                                             uint32_t mode);
+    /* ---- since 1.0: check header.size ----
+     * The glider's updraft on a player. Server world thread, outside a program.
+     * *action = 1 while the actor runs the updraft's action; *lifts = how many of the updraft's upward pushes are waiting
+     * or running on the character (those the game keeps alive while it hang glides and that go straight up).
+     * end != 0 also ends it: the action stops as the game ends one whose keep-alive failed, and those pushes are taken
+     * away. The speed the character already has stays. The player's own game follows what the server says.
+     * KILN_ERR_NOT_FOUND: no such actor. KILN_ERR_UNAVAILABLE: this build lacks a part it needs. */
+    KilnResult(KILN_CALL* updraft)(KilnEntity entity, uint32_t end, uint32_t* lifts, uint32_t* action);
 } KilnPlayerStateApi;
 
 #ifdef __cplusplus

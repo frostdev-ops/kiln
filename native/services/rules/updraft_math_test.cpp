@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // updraft_math.h: how the updrafts of one flight are counted, and what the game's test is told.
 #include <cstdio>
+#include <cstring>
 
 #include "updraft_math.h"
 
@@ -64,6 +65,35 @@ int main() {
     Flight big;
     d = decide(big, true, 5 * kS, UINT32_MAX);
     check(d.allowed, "a very large rule");
+
+    // the pushes on a character: only the updraft's (straight up, kept alive by hang gliding)
+    constexpr Lifts at{16, 40, 0, 32};
+    constexpr uint64_t hanging = 1ull << 37;
+    uint8_t comp[176] = {};
+    const auto put = [&](uint32_t i, float x, float y, float z, uint64_t mask) {
+        const float v[3] = {x, y, z};
+        std::memcpy(comp + 16 + i * 40, v, sizeof v);
+        std::memcpy(comp + 16 + i * 40 + 32, &mask, sizeof mask);
+        comp[16 + i * 40 + 16] = 1;  // a start time
+    };
+    put(0, 0, 20, 0, hanging);             // the lift
+    put(1, 3, 20, 0, hanging);             // sideways too: something else's
+    put(2, 0, 20, 0, hanging | 1u << 3);   // kept alive by more: something else's
+    put(3, 0, -5, 0, hanging);             // downward
+    uint8_t before[176];
+    std::memcpy(before, comp, sizeof comp);
+    check(lifts(comp, sizeof comp, at, hanging, false) == 1 && std::memcmp(comp, before, sizeof comp) == 0,
+          "one of four is the updraft's, and counting writes nothing");
+    check(lifts(comp, sizeof comp, at, hanging, true) == 1, "taken");
+    bool emptied = true;
+    for (int i = 16; i < 56; ++i) emptied = emptied && comp[i] == 0;
+    check(emptied && std::memcmp(comp + 56, before + 56, sizeof comp - 56) == 0, "that one emptied, the others and the rest as before");
+    check(lifts(comp, sizeof comp, at, hanging, false) == 0, "none left");
+    put(3, 0, 8, 0, hanging);
+    check(lifts(comp, 100, at, hanging, true) == 0, "a component shorter than the entry: not read");
+    check(lifts(nullptr, 176, at, hanging, true) == 0 && lifts(comp, sizeof comp, Lifts{}, hanging, true) == 0 &&
+              lifts(comp, sizeof comp, at, 0, true) == 0,
+          "no component, no layout, no bit: nothing");
 
     std::printf("%s\n", failures ? "updraft_math: FAILED" : "updraft_math: all passed");
     return failures != 0;
