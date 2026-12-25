@@ -74,7 +74,7 @@ A service says which sides it serves in Kiln's own code, and the core reports it
   takes its row back. A malformed manifest, one that lists this side, or a DLL that failed for another reason
   (an error, a fault, a stamp mismatch) keeps today's rows. Kiln's own client-only DLLs export one: kiln-ui (with
   kiln.ui.tick, .input, .widgets, .chrome, .blocks, .theme, kiln.render, kiln.preview), kiln-vfx, kiln-audio,
-  kiln-screen, kiln-npcspeech and kiln-steamguard; `test-caps.sh` checks each manifest against the tables the DLL
+  kiln-screen, kiln-nightlight, kiln-npcspeech and kiln-steamguard; `test-caps.sh` checks each manifest against the tables the DLL
   can register, comparing the actual string names (including literals and expanded service-name macros), not just
   the macro identifiers. Unrecognized registration syntax fails that check. The export is Kiln-internal, not part of
   the native plugin ABI. Its full signature is `extern "C" KILN_EXPORT const char* KILN_CALL kiln_service_manifest(void)`.
@@ -320,6 +320,7 @@ merges the mods' blocks at boot, so a table published after it would have missed
 | `audio.relay` | managed, session | Kiln.Audio, at its start (the first service tick) and every 25 steps | server side: a sound, track or voice line reaches someone (`Sound.Available`, `Voiceover.Available` there): a Kiln client with the `kiln:audio` channel is connected, or this host's own client plays. Pending while nobody listens; unavailable without the channel (`needs kiln.net`); `wrong-side` in a client that only joined |
 | `vfx.relay` | managed, session | Kiln.Vfx, likewise | the same for `Vfx.Available` and the `kiln:vfx` channel |
 | `screen.relay` | managed, session | Kiln.Vfx, likewise | server side: the `kiln:screen` channel is open (`ScreenEffects.Available` there) |
+| `nightlight.relay` | managed, session | Kiln.Vfx, likewise | server side: the `kiln:nightlight` channel is open (`NightLight.Available` there) |
 | `gameplay.entity_events` | native, static API alias | kiln.gameplay (managed fallback on older tables) | lifecycle demand can be accepted, including pending (`Gameplay.EntityEventsAvailable`); see `gameplay.entities_hooks` for delivery state |
 | `gameplay.spawn_replace` | native, static API alias | kiln.gameplay (managed fallback on older tables) | natural-spawn replacement registration is supported; see `gameplay.spawn_hooks` for activation/refusal |
 | `gameplay.*` (ten), `build.*` (five), `skills.functions`, `skills.login_guard`, `skills.shadow`, `skills.tree_load` | sigdb features | core; Kiln.Gameplay, Kiln.Build and Kiln.Skills lower theirs when their service is not loaded | what kiln.gameplay, kiln.build and kiln.skills serve |

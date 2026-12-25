@@ -4,14 +4,14 @@ A mod can make the game's nights darker (or brighter) while torches, lanterns, s
 holds it for everyone or for one player; a client mod for its own player. Since 0.2.0-dev.33.34.
 
 **Experimental: not yet seen in a real game.** It was built by reading the game client's code. How dark a number looks, whether the
-stars and the moon's disc get darker, how a foggy night looks and what the default exposure limit should be are open
+stars and the moon's disc get darker, how a foggy night looks and whether the default exposure limit suits an ordinary night are open
 ([docs/re/night-light.md](../../re/night-light.md)).
 
 | Layer | Where |
 |---|---|
 | C table | `native/core/abi/services/kiln_nightlight.h` (`kiln.nightlight` v1) |
 | Native | `native/services/nightlight/` → `kiln/services/kiln-nightlight.dll`. Client only |
-| Managed | `managed/services/Kiln.Vfx/` (`NightLight`, `ClientNightLight`, `NightLightOptions`, `NightLightState`, `NightLightEye`) |
+| Managed | `managed/services/Kiln.Vfx/` (`NightLight`, `ClientNightLight`, `NightLightOptions`, `NightLightState`, `NightLightDrawn`, `NightLightEye`) |
 | Network | Kiln channel `kiln:nightlight` v1, `required: false` |
 | Signatures | `sigdb/symbols/client.d/night-light.json` (features `render.night_light`, `render.night_fog_glow`) |
 | Tests | `native/services/nightlight/tests/run.sh`, `managed/tests/Kiln.Contract.Tests/NightLightContractTests.cs` |
@@ -26,6 +26,7 @@ NightLight.Release();                                          // this mod's hol
 
 ClientNightLight.Hold(0.25f);                                  // client mod: this screen only
 NightLightState now = ClientNightLight.State;                  // what is in force here, and whose it is
+NightLightDrawn drawn = ClientNightLight.Drawn;                // what this screen draws right now
 NightLightEye eye = ClientNightLight.Eye;                      // the game's automatic exposure in the last picture
 ```
 
@@ -35,7 +36,7 @@ NightLightEye eye = ClientNightLight.Eye;                      // the game's aut
 | `Sky` | 1 | the moon's light in the visible sky and the sky cube (the bounced light follows it) |
 | `Ambient` | 1 | a factor of its own on the bounced sky light |
 | `FogGlow` | 1 | the light the fog gives off by itself (rain and fog at night) |
-| `EyeLimit` | null | the highest exposure the game's automatic exposure may reach at night; null: Kiln's default |
+| `EyeLimit` | null | the highest exposure the game's automatic exposure may reach at night; null: Kiln's default (below) |
 | `Fade` | 2 s | the way there, and back again when the hold ends (at most 1 hour) |
 
 Every strength: 1 is the game's own night, 0 is none of that light, above 1 is brighter (Kiln warns once). `NightLightOptions.Of(x)`
@@ -48,17 +49,22 @@ A negative or not-a-number strength, an `EyeLimit` of 0 or less and a negative `
 - On a player's screen a client mod's hold goes before the server's.
 - A mod's holds end when it unloads. A player's holds end when that player leaves. Holds for everyone outlive a hosted world.
 - `NightLight.State` is what is in force for a player without a hold of their own, `StateFor(player)` for that player;
-  `ClientNightLight.State` is what is drawn here. Each has `Held`, the values, `EyeLimit`, `HeldBy` (the mod id, or empty),
-  `DisplayName` (the mod's name, or "The game's night"), `FromServer` and `OwnHold` (the calling mod's own hold).
+  `ClientNightLight.State` is what is in force here. Each has `Held`, the values asked for, `EyeLimit`, `HeldBy` (the mod id, or
+  empty), `DisplayName` (the mod's name, or "The game's night"), `FromServer` and `OwnHold` (the calling mod's own hold).
+- `ClientNightLight.Drawn` is what the screen has got to: the strengths after the fade so far, and 1 wherever the game's own light is
+  drawn (nothing held, the night light off here, its hooks not placed yet, a lost connection, the main menu).
+- A hold's `Fade` is the way to it and, when it ends, the way back, also to the hold beneath. The same night held again with a
+  shorter fade gets there sooner; with a longer one it stays on its way.
 - Any thread.
 
 ## Who sees what
 - The server side (a dedicated server, or a hosting client) sends each Kiln client what is in force for its player, when that
   changes, on `kiln:nightlight`. The message carries the values, so a player needs Kiln and not the mod. A player who joins gets it
-  within about a second. A client drops it when it leaves the server.
+  within about a second. A client drops it at once when it leaves the server, and a hosting client when it leaves its world.
 - **A player without Kiln, or with an older Kiln, sees the game's night.**
 - **Enemies see as well as before.** Only what is drawn changes; `sight.nightFactor` is the server's own value.
-- `NightLight` called in a game that joined a server changes nothing there (one warning); use `ClientNightLight`.
+- `NightLight` called in a game that joined a server changes nothing there (one warning, and `NightLight.Available` is false); use
+  `ClientNightLight`.
 
 ## What changes in the picture
 - Night only. The strengths are weighted by the game's own fade of the moon, which begins as the sun goes under the horizon, so
@@ -67,11 +73,15 @@ A negative or not-a-number strength, an `EyeLimit` of 0 or less and a negative `
 - Torches, lanterns, spells and glowing materials have lights and factors of their own, which are not touched. The HUD is drawn
   over the picture.
 - **The automatic exposure.** The game brightens a dark picture, which would take most of the darkening back and make torches
-  glare. While a night is darkened Kiln limits the exposure at night (fully from half strength down, part of it between 1 and 0.5)
-  and counts pure black as dark. The limit applies to the whole picture wherever the player is, so **a cave or a windowless room can
-  look darker at night than in the game**, although its own lights are untouched.
-- **Kiln's default limit is a guess** (2.5) until somebody has read `ClientNightLight.Eye` on an ordinary night in the game. Read
-  `Exposure` there (a hold with every strength 1 starts the reading without changing anything) and set `EyeLimit` to it.
+  glare. While a night is darkened Kiln limits the exposure at night and counts pure black as dark, by as much as the night is
+  darkened.
+- **Kiln's default limit** is 3.62, the exposure where the game stops the second one it computes (at an average brightness of
+  1/128 of full white). An exposure of 3.62 or less stays the game's. A higher one becomes 3.62, but never less than the game's times the
+  lowest strength: a hold at 0.9 takes a tenth from it at most, so a hold near 1 changes the picture little.
+- The limit applies to the whole picture wherever the player is, so **a very dark cave or windowless room can look darker at night
+  than in the game**, although its own lights are untouched: by the same rule, and at the darkest the exposure is 29 % of the game's.
+- To choose a limit of your own, read `ClientNightLight.Eye.Exposure` on an ordinary night (a hold with every strength 1 starts the
+  reading without changing anything) and set `EyeLimit` to it. A limit you name applies in full, in a cave too.
 - Above 1 the exposure may take much of the brightening back.
 - Not checked: the map, under water, the Shroud (its own fog colour probably stays).
 
