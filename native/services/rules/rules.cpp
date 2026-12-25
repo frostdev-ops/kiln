@@ -136,6 +136,7 @@ std::atomic<uint32_t> g_noglider_slots{0};  // NO_GLIDER's and a fall_speed othe
 std::atomic<uint32_t> g_fall_slots{0};
 std::atomic<uint32_t> g_air_slots{0};  // AIR_JUMPS or air_jump_speed: exact live count (air.cpp's hooks come and go with it)
 std::atomic<uint32_t> g_updraft_slots{0};  // UPDRAFTS: the same (updraft.cpp)
+std::atomic<uint32_t> g_roll_slots{0};     // NO_LANDING_ROLL: the same (roll.cpp)
 std::atomic<uint32_t> g_altar_slots{0};  // any live snapshot requesting scoped placement or removal
 std::atomic<uint32_t> g_tune_slots{0};   // live snapshots with a tool radius other than 1 (tool tuning's fast path)
 // Exact live counts + lock-free active bitmask for lazy hook subscription and line-1 callback gating.
@@ -283,6 +284,8 @@ bool store_slot(Slot& s, const KilnRulesPlayer* r) {
         const auto jumps = [](const KilnRulesPlayer& p) { return (p.flags & KILN_RULES_AIR_JUMPS) || p.air_jump_speed > 0.0f; };
         const bool was_air = jumps(s.value), now_air = jumps(d);
         const bool was_updraft = (s.value.flags & KILN_RULES_UPDRAFTS) != 0, now_updraft = (d.flags & KILN_RULES_UPDRAFTS) != 0;
+        const bool was_roll = (s.value.flags & KILN_RULES_NO_LANDING_ROLL) != 0;
+        const bool now_roll = (d.flags & KILN_RULES_NO_LANDING_ROLL) != 0;
         const bool was_tune = kiln_tool_tuning::any_radius(s.value), now_tune = kiln_tool_tuning::any_radius(d);
         const uint32_t was_k = rule_kinds_of(s.value);
         const uint32_t now_k = rule_kinds_of(d);
@@ -305,6 +308,7 @@ bool store_slot(Slot& s, const KilnRulesPlayer* r) {
         if (now_tune && !was_tune) g_tune_slots.fetch_add(1, std::memory_order_relaxed);
         if (now_air && !was_air) g_air_slots.fetch_add(1, std::memory_order_relaxed);
         if (now_updraft && !was_updraft) g_updraft_slots.fetch_add(1, std::memory_order_relaxed);
+        if (now_roll && !was_roll) g_roll_slots.fetch_add(1, std::memory_order_relaxed);
         inc_kind(kRuleFly, g_fly_slots);
         inc_kind(kRuleZone, g_zone_slots);
         inc_kind(kRuleGlideSink, g_glide_sink_slots);
@@ -323,6 +327,7 @@ bool store_slot(Slot& s, const KilnRulesPlayer* r) {
         if (was_tune && !now_tune) g_tune_slots.fetch_sub(1, std::memory_order_relaxed);
         if (was_air && !now_air) g_air_slots.fetch_sub(1, std::memory_order_relaxed);
         if (was_updraft && !now_updraft) g_updraft_slots.fetch_sub(1, std::memory_order_relaxed);
+        if (was_roll && !now_roll) g_roll_slots.fetch_sub(1, std::memory_order_relaxed);
         dec_kind(kRuleFly, g_fly_slots);
         dec_kind(kRuleZone, g_zone_slots);
         dec_kind(kRuleGlideSink, g_glide_sink_slots);
@@ -1752,6 +1757,16 @@ void place_updraft() {
     }
 }
 
+// NoLandingRoll's hooks (roll.cpp), the same way
+void place_roll() {
+    if (kiln_rules_roll::tick() < 0) {
+        g_hooks2 &= ~KILN_RULES_HOOK2_LANDING_ROLL;
+        std::lock_guard lock(g_detail_mu);
+        g_detail = g_detail == "every hook installed" ? "off on this build: no landing roll (hook failed)"
+                                                      : g_detail + ", no landing roll (hook failed)";
+    }
+}
+
 void KILN_CALL on_pre(const KilnTickInfo* t, void*) {
     if (kiln_rules_steer::tick() < 0) {
         g_hooks &= ~KILN_RULES_HOOK_GLIDE_STEER;
@@ -1762,6 +1777,7 @@ void KILN_CALL on_pre(const KilnTickInfo* t, void*) {
     place_falls();
     place_air();
     place_updraft();
+    place_roll();
     kiln_rules_flight::refresh();
     kiln_rules_noclip::tick();
     resolve_build_programs();
@@ -1776,6 +1792,7 @@ void KILN_CALL on_client_pre(const KilnTickInfo*, void*) {
         place_falls();
         place_air();
         place_updraft();
+        place_roll();
     }
 }
 
@@ -1884,6 +1901,7 @@ void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
         kiln_rules_falls::world_started();
         kiln_rules_air::world_started();
         kiln_rules_updraft::world_started();
+        kiln_rules_roll::world_started();
     }
     if (ev->kind == KILN_WORLD_CLIENT && (ev->event == KILN_WORLD_STARTED || ev->event == KILN_WORLD_STOPPING))
         kiln_rules_creative::reset_map();
@@ -2109,7 +2127,8 @@ void fill_status(KilnRulesStatus* out) {
     out->refunds_scaled = S.refunds.load();
     out->digs_scaled = S.digs.load();
     out->faults = S.faults.load() + kiln_rules_steer::faults() + kiln_rules_cursor::faults() + kiln_rules_falls::faults() +
-                  kiln_rules_tuning::faults() + kiln_rules_air::faults() + kiln_rules_updraft::faults();
+                  kiln_rules_tuning::faults() + kiln_rules_air::faults() + kiln_rules_updraft::faults() +
+                  kiln_rules_roll::faults();
     out->zone_forced = S.zone.load();
     out->shroud_held = S.shroud.load();
     out->glide_changed = S.glide.load();
@@ -2427,6 +2446,11 @@ void install() {
         g_hooks2 |= kiln_rules_updraft::install(g_api, g_owner, updraft_off);
         if (!updraft_off.empty()) note(updraft_off.c_str());
     }
+    {  // since 1.0: NoLandingRoll (the roll of a glide's landing), placed while a rule set has it (roll.cpp)
+        std::string roll_off;
+        g_hooks2 |= kiln_rules_roll::install(g_api, g_owner, roll_off);
+        if (!roll_off.empty()) note(roll_off.c_str());
+    }
     {
         std::string view_off;
         g_hooks |= kiln_rules_view_ranges::install(g_api, g_owner, view_off);  // rejects dedicated servers itself
@@ -2613,6 +2637,7 @@ bool any_no_glider() { return g_noglider_slots.load(std::memory_order_relaxed) !
 bool any_fall_speed() { return g_fall_slots.load(std::memory_order_relaxed) != 0; }
 bool any_air() { return g_air_slots.load(std::memory_order_relaxed) != 0; }
 bool any_updraft() { return g_updraft_slots.load(std::memory_order_relaxed) != 0; }
+bool any_landing_roll() { return g_roll_slots.load(std::memory_order_relaxed) != 0; }
 bool fall_gravity_armed() { return g_grav_armed.load(std::memory_order_acquire); }
 bool any_tool_radius() { return g_tune_slots.load(std::memory_order_relaxed) != 0; }
 void set_local_rules_hook(void (*fn)()) { g_on_local_rules_changed.store(fn, std::memory_order_release); }

@@ -49,6 +49,9 @@ grep -q "void hk_damage_after" "$out/rules_terrain_damage.inc"
     -o "$out/updraft_hook_test" "$here/updraft_hook_test.cpp" "$out/game_functions_core.o"
 "$out/updraft_hook_test"
 "$cxx" -std=c++20 -O2 -Wall -Wextra -Wno-unused-function -pthread -I"$here/tests/stubs" -I"$here/../../core/abi" -I"$here/../../core/src" \
+    -o "$out/roll_hook_test" "$here/roll_hook_test.cpp" "$out/game_functions_core.o"
+"$out/roll_hook_test"
+"$cxx" -std=c++20 -O2 -Wall -Wextra -Wno-unused-function -pthread -I"$here/tests/stubs" -I"$here/../../core/abi" -I"$here/../../core/src" \
     -o "$out/landing_hook_test" "$here/landing_hook_test.cpp" "$out/game_functions_core.o"
 "$out/landing_hook_test"
 "$cxx" -std=c++20 -O2 -Wall -Wextra -Wno-unused-function -pthread -I"$here/tests/stubs" -I"$here/../../core/abi" -I"$here/../../core/src" \

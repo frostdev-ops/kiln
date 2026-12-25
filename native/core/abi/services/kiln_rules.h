@@ -150,6 +150,8 @@ enum {
     KILN_RULES_AIR_JUMPS = 0x10000000u,
     /* since 1.0 (HOOK2_UPDRAFTS): updrafts below counts; without the bit the game's one updraft stands */
     KILN_RULES_UPDRAFTS = 0x20000000u,
+    /* since 1.0 (HOOK2_LANDING_ROLL): no roll at the end of a braced landing out of a glide; the landing stays */
+    KILN_RULES_NO_LANDING_ROLL = 0x40000000u,
 };
 
 /* KilnRulesPlayer.active_altar_placement: ordinary object and hammer placement within a single active altar. */
@@ -293,6 +295,7 @@ enum {
 enum {
     KILN_RULES_HOOK2_AIR_JUMPS = 0x01u, /* the game's double jump (AIR_JUMPS, air_jump_speed) */
     KILN_RULES_HOOK2_UPDRAFTS = 0x02u,  /* the glider's updraft (UPDRAFTS) */
+    KILN_RULES_HOOK2_LANDING_ROLL = 0x04u, /* the roll of a braced landing (NO_LANDING_ROLL) */
 };
 
 /* map_reveal modes (client) */

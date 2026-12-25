@@ -291,9 +291,11 @@ inline KilnRulesPlayer apply_client_mask(const KilnRulesPlayer& effective, uint3
         h.flight_vertical_sprint = flight_math::kFast;
         no_air_jumps();
         no_updrafts();
+        h.flags &= ~KILN_RULES_NO_LANDING_ROLL;
     }
     if (!(client_mask & KILN_RULES_CLIENT_AIR_JUMPS)) no_air_jumps();
     if (!(client_mask & KILN_RULES_CLIENT_UPDRAFTS)) no_updrafts();
+    if (!(client_mask & KILN_RULES_CLIENT_LANDING_ROLL)) h.flags &= ~KILN_RULES_NO_LANDING_ROLL;
     if (!(client_mask & KILN_RULES_CLIENT_FLIGHT)) {
         h.flags &= ~kFlightFlags;
         h.flight_vertical_speed = flight_math::kClimb;
@@ -825,6 +827,10 @@ public:
                 out.native_extra_mask |= KILN_RULES_EXT_UPDRAFTS;
                 out.values.flags |= KILN_RULES_UPDRAFTS;
                 out.values.updrafts = std::max(out.values.updrafts, v.updrafts);
+            }
+            if (v.flags & KILN_RULES_NO_LANDING_ROLL) {
+                out.native_extra_mask |= KILN_RULES_EXT_NO_LANDING_ROLL;
+                out.values.flags |= KILN_RULES_NO_LANDING_ROLL;
             }
         }
 

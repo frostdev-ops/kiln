@@ -83,7 +83,8 @@ enum {
     KILN_RULES_CLIENT_NOCLIP_HOLD = 1u << 7,   /* NoClipTrack.Restoring: keep NOCLIP on in server hooks */
     KILN_RULES_CLIENT_AIR_JUMPS = 1u << 8,     /* CanPredictAirJumps */
     KILN_RULES_CLIENT_UPDRAFTS = 1u << 9,      /* CanPredictUpdrafts */
-    KILN_RULES_CLIENT_ALL = 0x37Fu             /* all client prediction bits, without NOCLIP_HOLD */
+    KILN_RULES_CLIENT_LANDING_ROLL = 1u << 10, /* CanPredictLandingRoll */
+    KILN_RULES_CLIENT_ALL = 0x77Fu             /* all client prediction bits, without NOCLIP_HOLD */
 };
 
 /* Extra policy flags in KilnRulesPolicyNative.allow_extra. */
@@ -117,6 +118,7 @@ enum {
     KILN_RULES_EXT_AIR_JUMPS = 1u << 18,
     KILN_RULES_EXT_AIR_JUMP_SPEED = 1u << 19,
     KILN_RULES_EXT_UPDRAFTS = 1u << 20,
+    KILN_RULES_EXT_NO_LANDING_ROLL = 1u << 21,
 };
 
 /* Server policy limits mirrored from Kiln.Rules' rules.json (RulesLimits). */

@@ -461,6 +461,36 @@ def check_updrafts(side, image, doc, symbols, constants, baseline):
         only_off(missing(image, doc, symbols, name), "a missing " + name)
 
 
+def check_landing_roll(side, image, doc, symbols, baseline):
+    # NoLandingRoll (roll.cpp; rules-roll.json): two mid hooks in the player's action step, each right before one of the
+    # two calls of TriggerSequence that start the roll of a glide's landing. A changed pattern turns only
+    # rules.landing_roll off.
+    feature = "rules.landing_roll"
+    check(baseline.get(feature) is True, side + " " + feature + " resolves")
+    decoder = Cs(CS_ARCH_X86, CS_MODE_64)
+    wanted = ("rules/LandingRoll", "rules/LandingRollOther")
+    for name in wanted:
+        site = symbols[name]["rva"]
+        _, start, _ = strategy(image, doc, symbols, name)
+        found = next((i for i in decoder.disasm(image.img[start:site + 16], start) if i.address == site), None)
+        check(found is not None and found.mnemonic == "mov" and found.op_str == "word ptr [rsp + 0x20], 0x18",
+              f"{side} {name}: the hook is on the trigger's store at an instruction boundary ({site:#x})")
+        # 7 bytes of the store, then the 5 of the call the hook steps over
+        call = site + 7
+        target = call + 5 + int.from_bytes(image.img[call + 1:call + 5], "little", signed=True)
+        check(image.img[call] == 0xE8 and target == symbols["abilities/TriggerSequence"]["rva"],
+              f"{side} {name}: the call right after it is abilities/TriggerSequence")
+    check(symbols[wanted[0]]["rva"] != symbols[wanted[1]]["rva"], side + " the two branches are two places")
+
+    def only_off(edits, why):
+        _, _, features = Resolver(changed(image, edits), doc).run()
+        check(not features[feature] and all(features[n] == ok for n, ok in baseline.items() if n != feature),
+              side + " " + why + " turns only " + feature + " off")
+
+    for name in wanted:
+        only_off(missing(image, doc, symbols, name), "a missing " + name)
+
+
 def check_tuning(side, image, doc, symbols, constants, baseline):
     # Tool tuning (tuning.cpp; docs/re/rules.md 4.1, since 0.2.0-dev.32.16): rules.tool_radius links on gameplay/TerraformImpact
     # and reads the Terraforming native's argument places (static constants); rules.mine_any rides rules.dig's TerrainDamage
@@ -1281,6 +1311,7 @@ def run(side, path):
         check_air_jumps(side, image, tree.doc, symbols, constants, features)
     if needs(side, off, "rules.updrafts"):
         check_updrafts(side, image, tree.doc, symbols, constants, features)
+        check_landing_roll(side, image, tree.doc, symbols, features)
     if needs(side, off, "rules.mine_any", "rules.dig"):
         check_tuning(side, image, tree.doc, symbols, constants, features)
     check_view_ranges(side, path, image, record, off)
