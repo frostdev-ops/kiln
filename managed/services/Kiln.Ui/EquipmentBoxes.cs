@@ -14,9 +14,12 @@ internal static class EquipmentBoxes
     // The Character page's own slot grid in the game's UI units from the canvas middle, as the game draws it at 16:9
     // (docs/re/game-ui.md "The Character page's layout"). The boxes stand on that grid, left of the tool and ring slots:
     // column 1 is the first one left of them, rows 3 and 4 are theirs, and above those the stat labels reach 616 units out.
-    // kiln-game-value: kept: measured on a picture of the page, not in the game's data; only places Kiln's boxes beside the game's (kiln#408, for the lane's review)
+    // kiln-game-value: kept: measured on a picture of the page, not in the game's data; only places Kiln's boxes beside the game's (kiln#408, reviewed)
     private const float Side = 127, ColumnStep = 138, ToolColumn = -566, FirstRow = -401, RowStep = 172,
         ClearOfLabels = 640, UnderTabs = 80, EdgeMargin = 8, ClearOfMiddle = 160;
+
+    private const int LastRow = 4;
+    private const long StatusMs = 4000, OpenMs = 1500;
 
     private static readonly int[] RowOrder = [3, 4, 2, 1, 0];
     private static readonly Color Clear = new(0, 0, 0, 0);
@@ -45,6 +48,12 @@ internal static class EquipmentBoxes
     /// <summary>The move gate the boxes submit to; null is <see cref="EquipmentMoves"/>' own (tests give their own).</summary>
     internal static EquipmentMoves.Gate? Moves;
 
+    /// <summary>The game's canvas (tests give their own).</summary>
+    internal static Func<UiScaleInfo> GameScale = static () => UiGameLook.Scale;
+
+    /// <summary>Milliseconds, for how long a text stays (tests give their own).</summary>
+    internal static Func<long> Clock = static () => Environment.TickCount64;
+
     internal static EquipmentPanel.Visit? Current => Volatile.Read(ref _current);
 
     /// <summary>Render thread: the rectangle around the boxes of this overlay frame (null: none drawn), for the panels beside
@@ -58,6 +67,9 @@ internal static class EquipmentBoxes
     // None while the page is open over them: it has to be the only one holding input.
     internal static uint Capture =>
         Current is { Focused: true } v && !EquipmentOverlayVisit.Active && ValidSheet(v) != null ? 1u : 0u;
+
+    // Not over a question of the game's, a mod's entity screen or the HUD editor either: a box could be under the pointer there.
+    private static bool Eligible(GameScreen screen) => EquipmentOverlayHost.EligibleScreen(screen);
 
     internal static void Close() => Close(Current);
 
@@ -77,7 +89,7 @@ internal static class EquipmentBoxes
     {
         var visit = Current;
         var sheet = PlayerStorageMirror.Sheet;
-        var generation = available && sheet is { Slots.Length: > 0 } ? EquipmentPanel.TickMenu(screen) : 0;
+        var generation = available && sheet is { Slots.Length: > 0 } && Eligible(screen) ? EquipmentPanel.TickMenu(screen) : 0;
         if (generation == 0 || sheet == null)
         {
             Close(visit);
@@ -95,16 +107,26 @@ internal static class EquipmentBoxes
     internal static void PanelBeside(ulong frame) => _panelAt = frame;
 
     /// <summary>A panel left of the page stays off the boxes: capped to the room above them, or put under them where nothing
-    /// is left above. Returns its top and the height it may take (0: as tall as it likes).</summary>
-    internal static (float Y, float Room) KeepOff(float x, float y, float w, float screenH, float scale, EquipmentPanel.Box boxes)
+    /// is left above. Returns its top and the height it may take (0: as tall as it likes). <paramref name="used"/>, the height
+    /// taken on that side so far, grows by how far the panel went down: the next one goes under it, not on it.</summary>
+    internal static (float Y, float Room) KeepOff(float x, float y, float w, float screenH, float scale, EquipmentPanel.Box boxes,
+        ref float used)
     {
         if (x + w <= boxes.X || x >= boxes.X + boxes.W) return (y, 0);
         float gap = 8 * scale, least = 96 * scale;
         var room = boxes.Y - gap - y;
         if (room >= least) return (y, room);
-        y = boxes.Y + boxes.H + gap;
+        var top = y;
+        y = Math.Max(y, boxes.Y + boxes.H + gap);  // lower still under an earlier panel
+        used += y - top;
         return (y, Math.Max(least, screenH - y - gap));
     }
+
+    /// <summary>Whether the measured page can be placed: only on the game's own canvas, and only while that has the
+    /// window's shape. Not read (yet), or the last one from before a resize: no boxes rather than boxes in a wrong place.</summary>
+    internal static bool Known(float screenW, float screenH, UiScaleInfo game) =>
+        game.FromGame && game.CanvasWidth > 0 && game.CanvasHeight > 0 &&
+        Math.Abs(screenW * game.CanvasHeight / (screenH * game.CanvasWidth) - 1) < .02f;
 
     /// <summary>The boxes for <paramref name="slots"/> slots on an overlay of <paramref name="screenW"/> x
     /// <paramref name="screenH"/> pixels with the game's canvas <paramref name="game"/>, in reading order, each the size of
@@ -156,7 +178,8 @@ internal static class EquipmentBoxes
         if (Current is not { } visit) return;
         if (!(ui.Width >= 1 && ui.Height >= 1)) return;  // a minimised window: the visit goes on
         if (EquipmentOverlayVisit.Active) return;  // the page covers the menu; the visit and what was chosen wait
-        var check = EquipmentPanel.LiveMenu(visit.Generation, Available(ui) && ValidSheet(visit) != null);
+        var check = EquipmentPanel.LiveMenu(visit.Generation,
+            Available(ui) && ValidSheet(visit) != null && Eligible(EquipmentPanel.CurrentScreen()));
         var sheet = ValidSheet(visit);
         if (check == EquipmentPanel.MenuCheck.Closed || sheet == null)
         {
@@ -164,15 +187,21 @@ internal static class EquipmentBoxes
             return;
         }
         if (!ReferenceEquals(visit, Current)) return;
-        Return(visit);
-        var confirmed = check == EquipmentPanel.MenuCheck.Confirmed;
         var input = UiWidgets.Input;
+        Return(visit, input.Device == UiInputDevice.Gamepad);
+        var confirmed = check == EquipmentPanel.MenuCheck.Confirmed;
         var mouseDown = ui.ButtonHeld() || ui.ButtonHeld(UiMouseButton.Right);
         var mousePressed = visit.Input(input.PadHeld, mouseDown, confirmed);
         if (OpenWished(visit, mouseDown || input.PadHeld != 0)) return;
 
+        var game = GameScale();
+        if (!Known(ui.Width, ui.Height, game))
+        {
+            if (visit.Focused) visit.Focus(false);  // nothing to reach
+            return;
+        }
         var panel = _panelAt is { } at && ui.FrameNumber - at <= 1;
-        var spots = Place(ui.Width, ui.Height, UiGameLook.Scale, sheet.Slots.Length, panel);
+        var spots = Place(ui.Width, ui.Height, game, sheet.Slots.Length, panel);
         if (spots.Length == 0)
         {
             if (visit.Focused) visit.Focus(false);  // nothing to reach
@@ -185,6 +214,13 @@ internal static class EquipmentBoxes
         var around = Around(spots);
         Drawn = around;
         var focused = visit.Focused && ReferenceEquals(visit, Current);
+        // Kiln draws above the game: no box where the game's item tooltip is. All of them while the player is in the boxes.
+        var popups = focused ? null : UiNative.ReadPopups();
+        var units = (X: ui.Width / game.CanvasWidth, Y: ui.Height / game.CanvasHeight);
+        var shown = Array.FindAll(spots, s => !Covered(s.Box, units, popups));
+        // The window spans all boxes, and between them are the game's stat labels: it takes the mouse only on a box.
+        var pointed = ui.Pointer is { } p && Array.Exists(shown, s =>
+            p.X >= s.Box.X && p.X < s.Box.X + s.Box.W && p.Y >= s.Box.Y && p.Y < s.Box.Y + s.Box.H);
         var depth = ui.LookDepth;
         ui.PushWindowLook(null, UiStyle.Player, null);
         try
@@ -196,35 +232,39 @@ internal static class EquipmentBoxes
             ui.NextWindowSize(around.W, around.H, 1);
             var flags = Flags;
             if (!focused) flags |= ImGuiFlags.NoFocusOnAppearing | ImGuiFlags.NoNav;
+            if (!pointed) flags |= ImGuiFlags.NoMouseInputs;
             if (focused && visit.FocusFrames == 2) ui.FocusNextWindow();
             var show = ui.BeginWindowNoClose("###kiln.equipment.boxes", flags);
             string? name = null;
             try
             {
-                if (show) name = Boxes(ui, visit, sheet, spots, around, confirmed, focused);
+                if (show) name = Boxes(ui, visit, sheet, spots, shown, around, confirmed, focused);
                 if (visit.Focused && ReferenceEquals(visit, Current))
                 {
                     if (show && visit.FocusFrames > 0 && --visit.FocusFrames == 0) ui.ShowFocus();
                     var back = ui.KeyPressed(UiKey.Escape) | ui.KeyPressed(UiKey.GamepadB, claim: true) | ui.MouseBackPressed();
-                    var clickedOut = mousePressed && ui.Pointer is { } p && !Ui.Crafting.Inside(ui.WindowRect, p.X, p.Y);
-                    if ((back && !UiWidgets.HeldBack(ui.FrameNumber)) || clickedOut) visit.Focus(false);
+                    if ((back && !UiWidgets.HeldBack(ui.FrameNumber)) || (mousePressed && !pointed)) visit.Focus(false);
                 }
             }
             finally { ui.EndWindow(); }
-            Line(ui, sheet, around, name ?? (input.Device == UiInputDevice.Gamepad && !visit.Focused
-                ? KilnText.T("equipment_manager.reach_slots") : null));
+            Line(ui, sheet, around, spots[^1].Row == LastRow, units, popups,
+                name ?? (input.Device == UiInputDevice.Gamepad && !visit.Focused ? KilnText.T("equipment_manager.reach_slots") : null));
         }
         finally { ui.RestoreLooks(depth); }
     }
 
-    // Back from the page to the same menu: the box it was opened from is selected, and the pad is on it again.
-    private static void Return(EquipmentPanel.Visit visit)
+    private static bool Covered(EquipmentPanel.Box b, (float X, float Y) units, UiNative.Popups? popups) =>
+        UiInventoryBridge.UnderPopup(new UiRect(b.X / units.X, b.Y / units.Y, b.W / units.X, b.H / units.Y), popups);
+
+    // Back from the page to the same menu: the box it was opened from is selected, and the pad is on it again. A player who
+    // took the mouse meanwhile gets no focus: it would hold the input from the game.
+    private static void Return(EquipmentPanel.Visit visit, bool pad)
     {
         if (_trip is not { } trip) return;
         _trip = null;
         if (trip.Generation != visit.Generation) return;
         visit.Selected = trip.Key;
-        if (trip.Pad) visit.Focus(true);
+        if (trip.Pad && pad) visit.Focus(true);
     }
 
     private static bool OpenWished(EquipmentPanel.Visit visit, bool held)
@@ -235,13 +275,18 @@ internal static class EquipmentBoxes
             _wish = null;
             return false;
         }
-        if (Environment.TickCount64 > wish.Until)
+        var now = Clock();
+        if (held)
         {
-            _wish = null;
-            (_said, _saidUntil) = (KilnText.T("equipment_manager.cannot_open"), Environment.TickCount64 + 1400);
+            _wish = wish with { Until = now + OpenMs };  // the time to open counts from the release
             return false;
         }
-        if (held) return false;
+        if (now > wish.Until)
+        {
+            _wish = null;
+            (_said, _saidUntil) = (KilnText.T("equipment_manager.cannot_open"), now + 1400);
+            return false;
+        }
         // The page opens only while nothing else holds the input: let go first, and ask again in a later frame.
         if (visit.Focused)
         {
@@ -254,22 +299,25 @@ internal static class EquipmentBoxes
         return true;
     }
 
-    // Returns the name of the box the pad or the keyboard is on.
-    private static string? Boxes(UiDraw ui, EquipmentPanel.Visit visit, EquipmentSheet sheet, Spot[] spots,
+    // Draws the shown ones of all boxes. Returns the name of the one the pad or the keyboard is on.
+    private static string? Boxes(UiDraw ui, EquipmentPanel.Visit visit, EquipmentSheet sheet, Spot[] spots, Spot[] shown,
         EquipmentPanel.Box around, bool confirmed, bool focused)
     {
         var active = visit.Armed && confirmed;
         var names = EquipmentView.SlotNames(sheet.Slots);
-        var pack = visit.DragKind(sheet, true);
         var hidden = sheet.Slots.Length - spots.Length + 1;
-        // A slot that went away while the page is open leaves no box selected.
-        if (visit.Selected is { } was && !Array.Exists(spots, s => Key(sheet, s) == was)) visit.Selected = null;
+        // A slot that went away leaves no box selected; the pad or the keyboard goes to the first one.
+        if (visit.Selected is { } was && !Array.Exists(spots, s => Key(sheet, s) == was))
+        {
+            visit.Selected = null;
+            if (focused) visit.FocusFrames = 2;
+        }
         using var row = ui.PushColor(UiColorSlot.Header, Clear);
         using var over = ui.PushColor(UiColorSlot.HeaderHovered, Clear);
         using var held = ui.PushColor(UiColorSlot.HeaderActive, Clear);
         using var ring = ui.PushColor(UiColorSlot.NavCursor, Clear);  // the box draws its own focus
         string? focusedName = null;
-        foreach (var spot in spots)
+        foreach (var spot in shown)
         {
             var more = spot.Slot == More;
             var index = more ? spots.Length - 1 : spot.Slot;  // the "more" box opens the page at the first hidden slot
@@ -295,12 +343,7 @@ internal static class EquipmentBoxes
                 EquipmentStyle.Text(ui, UiLayer.Window, rect.X + (rect.Width - size.Width) / 2,
                     rect.Y + (rect.Height - size.Height) / 2, count, EquipmentStyle.Ivory, font);
             }
-            else
-            {
-                // The same gate and server checks as on the page: a drag names an item of this very sheet.
-                if (active && int.TryParse(ui.DropTarget(pack), out var choice)) Move(visit, sheet, index, choice);
-                if (active && !empty && ui.ItemClicked(UiMouseButton.Right)) Move(visit, sheet, index, -1);
-            }
+            else if (active && !empty && ui.ItemClicked(UiMouseButton.Right)) TakeOff(visit, sheet, index);
             if (item.Hovered)
                 ui.Tooltip(more ? label : empty ? $"{label}\n{holds}"
                     : $"{label}\n{holds}\n{KilnText.T("equipment_manager.right_click_to_unequip")}");
@@ -308,7 +351,7 @@ internal static class EquipmentBoxes
             if (active && hit)
             {
                 visit.Selected = key;
-                _wish = new(visit, key, s.FullId, visit.Focused, Environment.TickCount64 + 1500);
+                _wish = new(visit, key, s.FullId, visit.Focused, Clock() + OpenMs);
             }
         }
         return focusedName;
@@ -335,35 +378,41 @@ internal static class EquipmentBoxes
         return new(left, top, right - left, bottom - top);
     }
 
-    private static void Move(EquipmentPanel.Visit visit, EquipmentSheet sheet, int slot, int choice)
+    // Through the page's own gate, so with the same server checks as there.
+    private static void TakeOff(EquipmentPanel.Visit visit, EquipmentSheet sheet, int slot)
     {
         // Asked again when it is sent, on a host from the server's tick: nothing here may draw.
         bool CanAct() => ReferenceEquals(visit, Current) && visit.Armed && !EquipmentOverlayVisit.Active &&
             ReferenceEquals(PlayerStorageMirror.Sheet, sheet) && ValidSheet(visit) != null &&
-            EquipmentPanel.LiveMenu(visit.Generation, true) != EquipmentPanel.MenuCheck.Closed;
-        if (Moves is { } gate) gate.Submit(sheet, slot, choice, CanAct);
-        else EquipmentMoves.Submit(sheet, slot, choice, CanAct);
-        _statusUntil = Environment.TickCount64 + 4000;  // say what became of it, a refusal too
+            EquipmentPanel.LiveMenu(visit.Generation, Eligible(EquipmentPanel.CurrentScreen())) != EquipmentPanel.MenuCheck.Closed;
+        if (Moves is { } gate) gate.Submit(sheet, slot, -1, CanAct);
+        else EquipmentMoves.Submit(sheet, slot, -1, CanAct);
+        _statusUntil = Clock() + StatusMs;  // say what became of it, a refusal too
     }
 
     // One line under the boxes: what became of the last click or move, else the name of the box the pad is on or how to
-    // reach the boxes with it. It ends before the middle of the page, where the game's own button is.
-    private static void Line(UiDraw ui, EquipmentSheet sheet, EquipmentPanel.Box around, string? other)
+    // reach the boxes with it. Under the game's last slot row it ends before the middle of the page, where the game's own
+    // button is; higher up (lastRow false) it stays left of the game's tool and ring slots.
+    private static void Line(UiDraw ui, EquipmentSheet sheet, EquipmentPanel.Box around, bool lastRow, (float X, float Y) units,
+        UiNative.Popups? popups, string? other)
     {
-        var now = Environment.TickCount64;
+        var now = Clock();
+        // The time to read an answer starts when it is here, not while the server still works on it.
+        if (now < _statusUntil && (Moves?.Pending(sheet) ?? EquipmentMoves.Pending(sheet))) _statusUntil = now + StatusMs;
         var line = now < _saidUntil ? _said
             : now < _statusUntil ? (Moves?.Status(sheet) ?? EquipmentMoves.Status(sheet)).Message : null;
         if (string.IsNullOrEmpty(line)) line = other;
         if (string.IsNullOrEmpty(line)) return;
         var font = .8f * NavigationHeader.BodyFont(ui);
-        var (canvasW, _) = EquipmentPanel.Canvas(ui.Width, ui.Height, UiGameLook.Scale);
-        float ux = ui.Width / canvasW, pad = font * .4f;
-        var wrap = Math.Max(font * 6, ui.Width / 2 - ClearOfMiddle * ux - around.X - 2 * pad);
+        float pad = font * .4f, edge = EdgeMargin * units.X;
+        var right = ui.Width / 2 + (lastRow ? -ClearOfMiddle : ToolColumn - EdgeMargin) * units.X;
+        var wrap = Math.Max(font * 6, right - (lastRow ? around.X : edge) - 2 * pad);
         var size = EquipmentStyle.Measure(ui, line, font, wrap);
-        var y = Math.Min(around.Y + around.H + pad, ui.Height - size.Height - 2 * pad);
-        ui.DrawRect(UiLayer.Foreground, around.X, y, around.X + size.Width + 2 * pad, y + size.Height + pad,
-            EquipmentStyle.Night.WithAlpha(238), 3);
-        EquipmentStyle.Text(ui, UiLayer.Foreground, around.X + pad, y + pad / 2, line, EquipmentStyle.Silver, font, wrap: wrap);
+        var box = new EquipmentPanel.Box(Math.Max(edge, Math.Min(around.X, right - size.Width - 2 * pad)),
+            Math.Min(around.Y + around.H + pad, ui.Height - size.Height - 2 * pad), size.Width + 2 * pad, size.Height + pad);
+        if (Covered(box, units, popups)) return;
+        ui.DrawRect(UiLayer.Foreground, box.X, box.Y, box.X + box.W, box.Y + box.H, EquipmentStyle.Night.WithAlpha(238), 3);
+        EquipmentStyle.Text(ui, UiLayer.Foreground, box.X + pad, box.Y + pad / 2, line, EquipmentStyle.Silver, font, wrap: wrap);
     }
 
     internal static void ResetForTests()
@@ -371,6 +420,8 @@ internal static class EquipmentBoxes
         Volatile.Write(ref _current, null);
         Drawn = null;
         Moves = null;
+        GameScale = static () => UiGameLook.Scale;
+        Clock = static () => Environment.TickCount64;
         _wish = null;
         _trip = null;
         _said = null;

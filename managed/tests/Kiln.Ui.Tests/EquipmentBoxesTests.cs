@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using ConfirmTestSuite;
 using Kiln.FakeUi;
 using Xunit;
 
@@ -94,17 +95,34 @@ public sealed class EquipmentBoxLayoutTests
     public void APanelOnThatSideIsCappedAboveTheBoxesOrPutUnderThem()
     {
         var boxes = new EquipmentPanel.Box(118, 658, 265, 300);
-        Assert.Equal((139f, 0f), EquipmentBoxes.KeepOff(400, 139, 260, 1080, 1, boxes));    // beside, not over: as it likes
-        Assert.Equal((139f, 511f), EquipmentBoxes.KeepOff(68, 139, 260, 1080, 1, boxes));   // above them
-        Assert.Equal((966f, 106f), EquipmentBoxes.KeepOff(68, 700, 260, 1080, 1, boxes));   // nothing left above
+        var used = 110f;
+        Assert.Equal((139f, 0f), EquipmentBoxes.KeepOff(400, 139, 260, 1080, 1, boxes, ref used));    // beside, not over: as it likes
+        Assert.Equal((139f, 511f), EquipmentBoxes.KeepOff(68, 139, 260, 1080, 1, boxes, ref used));   // above them
+        Assert.Equal(110f, used);
+        Assert.Equal((966f, 106f), EquipmentBoxes.KeepOff(68, 700, 260, 1080, 1, boxes, ref used));   // nothing left above
+        Assert.Equal(110f + 266, used);  // the next panel goes under this one
+        Assert.Equal((1000f, 96f), EquipmentBoxes.KeepOff(68, 1000, 260, 1080, 1, boxes, ref used));  // under that one, not back up
+        Assert.Equal(110f + 266, used);
     }
+
+    [Theory]
+    [InlineData(1920, 1080, 1920, 1080, true, true)]
+    [InlineData(1366, 768, 1920, 1080, true, true)]    // not quite 16:9
+    [InlineData(3440, 1440, 2580, 1080, true, true)]
+    [InlineData(1920, 1080, 1920, 1080, false, false)] // never read, or not in the last second
+    [InlineData(3440, 1440, 1920, 1080, true, false)]  // still the one from before the window changed
+    [InlineData(1280, 800, 1920, 1080, true, false)]
+    [InlineData(1920, 1080, 0, 0, true, false)]
+    public void ThePlaceIsKnownOnlyOnTheGamesOwnCanvasInTheWindowsShape(float w, float h, float canvasW, float canvasH, bool read, bool known) =>
+        Assert.Equal(known, EquipmentBoxes.Known(w, h, new(1, 1, 1, 1, 1, canvasW, canvasH, read)));
 }
 
 // The boxes' behaviour, on the real page-opening path of the overlay's harness.
 public sealed unsafe partial class EquipmentOverlayIntegrationTests
 {
     private readonly List<string> _boxes = [];  // the boxes of the last paint, by slot id ("more" for the last one)
-    private string? _boxClick, _boxHover, _boxFocus, _boxRight, _boxDrop, _boxLast, _boxDropKind, _pageSlot;
+    private string? _boxClick, _boxHover, _boxFocus, _boxRight, _boxLast, _pageSlot;
+    private long _clock = 1000;
 
     private static EquipmentSheet BoxSheet(uint seq, string? worn, string[] ids) => new(9, seq,
         [.. ids.Select(id => new ExtraEquipmentSlotView("test:" + id, id, "Accessories", new(11),
@@ -117,11 +135,11 @@ public sealed unsafe partial class EquipmentOverlayIntegrationTests
     {
         EquipmentBoxes.ResetForTests();
         UiWidgets.ResetBackForTests();
+        EquipmentBoxes.GameScale = static () => new(1, 1, 1, 1, 1, 1920, 1080, true);
         ref var t = ref FakeUiTable.Table->Base;
         t.SelectableEx = &BoxSelectable;
         t.GetItem = &BoxItem;
         t.Base.IsItemClicked = &BoxClicked;
-        _drag->DropTarget = &BoxDrop;
         PlayerStorageMirror.ReceiveSheet(_sheet = BoxSheet(2, null, ids));
     }
 
@@ -157,18 +175,6 @@ public sealed unsafe partial class EquipmentOverlayIntegrationTests
         return 1;
     }
 
-    // one drop: the pack's first item, on the box named
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static byte BoxDrop(NativeStr kind, byte* buffer, nuint capacity, nuint* length)
-    {
-        _fake._boxDropKind = kind.ToString();
-        if (_fake._boxDrop is not { } on || on != _fake._boxLast || capacity == 0) return 0;
-        _fake._boxDrop = null;
-        buffer[0] = (byte)'0';
-        *length = 1;
-        return 1;
-    }
-
     private void Step()
     {
         Tick();
@@ -178,6 +184,7 @@ public sealed unsafe partial class EquipmentOverlayIntegrationTests
     private void Paint()
     {
         _boxes.Clear();
+        _front = null;
         FakeUiTable.Texts.Clear();
         _ui.Frame = new UiNative.Frame { Width = 1920, Height = 1080, DpiScale = 1, Number = _ui.FrameNumber + 1 };
         EquipmentBoxes.Draw(_ui);
@@ -191,6 +198,45 @@ public sealed unsafe partial class EquipmentOverlayIntegrationTests
         Step();
         Paint();
         Paint();
+    }
+
+    private void PressPad(uint button)
+    {
+        _padHeld = button;
+        Paint();
+        _padHeld = 0;
+        Paint();
+    }
+
+    // into the boxes with the right stick, to box "id", A on it, and the page is open
+    private void OpenWithThePad(string id)
+    {
+        PressPad(WidgetsNative.PadRStick);
+        Paint();
+        _boxFocus = id;  // the pad moves there
+        Paint();
+        Assert.Equal(id, EquipmentBoxes.Current!.Selected);
+        _boxClick = id;
+        _padHeld = WidgetsNative.PadA;
+        Paint();
+        Assert.False(EquipmentOverlayVisit.Active);
+        _padHeld = 0;
+        Paint();  // let go: first the focus
+        Assert.False(EquipmentBoxes.Current!.Focused);
+        Step();
+        Paint();
+        Assert.True(EquipmentOverlayVisit.Active);
+        _boxFocus = null;
+    }
+
+    // The gate the boxes send to, on the test's clock.
+    private void WithGate(string? worn, params string[] ids)
+    {
+        WithBoxes(ids);
+        PlayerStorageMirror.ReceiveSheet(_sheet = BoxSheet(3, worn, ids));
+        EquipmentBoxes.Clock = () => _clock;
+        EquipmentBoxes.Moves = new(() => new(ClientState.Remote, _menu.World, 0, new(1)), () => _clock, static (_, _, _, _) => false);
+        Arm();
     }
 
     // Notes the slot the open page is at. The page draws only with its keyboard monitor and the capture's status.
@@ -328,52 +374,242 @@ public sealed unsafe partial class EquipmentOverlayIntegrationTests
         SeeThePage();
         _pad = true;
         Arm();
-        _padHeld = WidgetsNative.PadRStick;
-        Paint();
+        PressPad(WidgetsNative.PadRStick);
         var visit = Assert.IsType<EquipmentPanel.Visit>(EquipmentBoxes.Current);
         Assert.True(visit.Focused);
         Assert.Equal(1u, EquipmentBoxes.Capture);
         Assert.Equal(1u, UiEngine.CaptureWanted());
-        _padHeld = 0;
-        Paint();
         FakeUiTable.Pressed.Add(UiKey.GamepadB);  // out again: no trap
         Paint();
         FakeUiTable.Pressed.Clear();
         Assert.False(visit.Focused);
         Assert.Equal(0u, UiEngine.CaptureWanted());
 
-        _padHeld = WidgetsNative.PadRStick;
-        Paint();
-        Assert.True(visit.Focused);
-        _padHeld = 0;
-        Paint();
-        Paint();
-        _boxFocus = "test:b";  // the pad moves to b
-        Paint();
-        Assert.Equal("test:b", visit.Selected);
-        _boxClick = "test:b";
-        _padHeld = WidgetsNative.PadA;
-        Paint();
-        Assert.False(EquipmentOverlayVisit.Active);
-        _padHeld = 0;
-        Paint();  // let go: first the focus
-        Assert.False(visit.Focused);
-        Step();
-        Paint();
-        Assert.True(EquipmentOverlayVisit.Active);
+        OpenWithThePad("test:b");
         PaintScreen(0, capture: true, 1920, 1080);
         Assert.Equal("test:b", _pageSlot);
 
         EquipmentOverlayVisit.Cancel("test");
-        _boxFocus = null;
         Step();
         Paint();
         Assert.True(EquipmentBoxes.Current!.Focused);
-        Assert.Equal("test:b", EquipmentBoxes.Current.Selected);
+        Assert.Equal("test:b", EquipmentBoxes.Current!.Selected);
     }
 
     [Fact]
-    public void ARightClickTakesAnItemOffAndADropPutsOneOnThroughThePagesMoveGate()
+    public void APlayerWhoTookTheMouseOnThePageGetsNoControllerFocusBack()
+    {
+        WithBoxes("a", "b");
+        SeeThePage();
+        _pad = true;
+        Arm();
+        OpenWithThePad("test:b");
+        _pad = false;
+        EquipmentOverlayVisit.Cancel("test");
+        Step();
+        Paint();
+        Assert.Equal("test:b", EquipmentBoxes.Current!.Selected);
+        Assert.False(EquipmentBoxes.Current!.Focused);
+        Assert.Equal(0u, UiEngine.CaptureWanted());
+    }
+
+    [Fact]
+    public void TheRightStickWithAnotherButtonIsLeftToThePlayersShortcut()
+    {
+        WithBoxes("a");
+        _pad = true;
+        Arm();
+        var visit = EquipmentBoxes.Current!;
+        foreach (var last in new[] { WidgetsNative.PadRStick, WidgetsNative.PadX })  // either may come up first
+        {
+            _padHeld = WidgetsNative.PadRStick;
+            Paint();
+            _padHeld = WidgetsNative.PadRStick | WidgetsNative.PadX;
+            Paint();
+            PressPad(last);
+            Assert.False(visit.Focused);
+        }
+        PressPad(WidgetsNative.PadRStick);  // alone it is the boxes' again
+        Assert.True(visit.Focused);
+    }
+
+    [Fact]
+    public void ASlotThatGoesWhileThePadIsOnItLeavesThePadOnTheFirstBox()
+    {
+        WithBoxes("a", "b", "c");
+        _pad = true;
+        Arm();
+        PressPad(WidgetsNative.PadRStick);
+        Paint();
+        _boxFocus = "test:c";
+        Paint();
+        Assert.Equal("test:c", EquipmentBoxes.Current!.Selected);
+        _boxFocus = null;
+        var placed = new List<int>();
+        FakeUiTable.OnFocusKeyboardHere = _ => placed.Add(_boxes.Count);  // before the box with this index
+        PlayerStorageMirror.ReceiveSheet(_sheet = BoxSheet(3, null, ["a", "b"]));
+        Paint();
+        Assert.True(EquipmentBoxes.Current!.Focused);
+        Assert.Equal(new[] { 0 }, placed.ToArray());
+    }
+
+    [Fact]
+    public void HoldingAForLongStillOpensThePageWhenItIsLetGo()
+    {
+        WithBoxes("a");
+        SeeThePage();
+        EquipmentBoxes.Clock = () => _clock;
+        _pad = true;
+        Arm();
+        _padHeld = WidgetsNative.PadA;
+        _boxClick = "test:a";
+        Paint();
+        _clock += 3000;
+        Paint();
+        Assert.False(EquipmentOverlayVisit.Active);
+        _padHeld = 0;
+        Step();
+        Paint();
+        Assert.True(EquipmentOverlayVisit.Active);
+        EquipmentOverlayVisit.Cancel("test");
+    }
+
+    [Fact]
+    public void TheMouseBelongsToTheGameBesideTheBoxesAndNoBoxIsOnTheGamesItemTooltip()
+    {
+        WithBoxes("a", "b", "c");  // a and b side by side, c under b
+        Arm();
+        (_x, _y) = (180, 890);     // left of c, inside the rectangle around the three
+        Paint();
+        Assert.Equal(3, _boxes.Count);
+        Assert.NotEqual(0u, _windowFlags & ImGuiFlags.NoMouseInputs);
+        (_x, _y) = (300, 700);     // on b
+        Paint();
+        Assert.Equal(0u, _windowFlags & ImGuiFlags.NoMouseInputs);
+
+        _popup = UiNative.PopupTooltip;
+        _popupRects = 1;
+        _popupAt = new() { X = 250, Y = 600, Width = 400, Height = 200 };
+        Paint();
+        Assert.Equal(new[] { "test:a", "test:c" }, _boxes.ToArray());
+        Assert.NotEqual(0u, _windowFlags & ImGuiFlags.NoMouseInputs);  // the pointer is on the tooltip, not on b
+        EquipmentBoxes.Current!.Focus(true);  // the player is in the boxes: all of them
+        Paint();
+        Assert.Equal(3, _boxes.Count);
+    }
+
+    [Fact]
+    public void WithoutTheGamesCanvasThereIsNoBoxAndNothingHoldsTheInput()
+    {
+        WithBoxes("a");
+        _pad = true;
+        Arm();
+        PressPad(WidgetsNative.PadRStick);
+        Assert.Equal(1u, UiEngine.CaptureWanted());
+        EquipmentBoxes.GameScale = static () => new(1, 1, 1, 1, 1, 1920, 1080, false);
+        Paint();
+        Assert.Empty(_boxes);
+        Assert.Null(EquipmentBoxes.Drawn);
+        Assert.Equal(0u, UiEngine.CaptureWanted());
+        EquipmentBoxes.GameScale = static () => new(1, 1, 1, 1, 1, 1920, 1080, true);
+        Paint();
+        Assert.Single(_boxes);
+    }
+
+    [Fact]
+    public void AQuestionOfTheGamesClosesTheBoxesAndNothingMovesUnderIt()
+    {
+        WithGate("a", "a");
+        FakeConfirm.Install();
+        UiConfirm.ResetForTests();
+        UiKeyDispatch.ResetForTests();
+        ConfirmPanel.ResetForTests();
+        try
+        {
+            Assert.Single(_boxes);
+            _ = Ui.Confirm("Title", "Question", "Yes", "No", TestContext.Current.CancellationToken);
+            Assert.True(UiConfirm.GameDialogUp);
+            _boxRight = "test:a";
+            Paint();
+            Assert.Empty(_boxes);
+            Assert.Empty(_picks);
+            Step();
+            Assert.Null(EquipmentBoxes.Current);
+            FakeConfirm.Deliver(UiConfirm.No);
+            UiKeyDispatch.Drain();
+            Step();
+            Assert.NotNull(EquipmentBoxes.Current);
+        }
+        finally
+        {
+            ConfirmPanel.ResetForTests();
+            UiConfirm.ResetForTests();
+            UiKeyDispatch.ResetForTests();
+            FakeConfirm.Free();
+        }
+    }
+
+    [Fact]
+    public void TwoQuickRightClicksSendOneMoveAndThePlayerReadsThatNoAnswerCame()
+    {
+        const string waiting = "Waiting for the server…", none = "The server didn't answer. Try again.";
+        WithGate("a", "a", "b");
+        _boxRight = "test:a";
+        Paint();
+        _boxRight = "test:a";
+        Paint();
+        Assert.Equal(new EquipmentPick(9, 3, 0, -1), Assert.Single(_picks));
+        for (var i = 0; i < 9; ++i, _clock += 500)
+        {
+            Paint();
+            Assert.Contains(waiting, FakeUiTable.Texts);
+        }
+        _clock += 500;  // five seconds
+        Paint();
+        Assert.Contains(none, FakeUiTable.Texts);
+        _clock += 2500;
+        Paint();
+        Assert.Contains(none, FakeUiTable.Texts);  // long enough to read it
+        _clock += 2000;
+        Paint();
+        Assert.DoesNotContain(none, FakeUiTable.Texts);
+        Assert.Single(_picks);
+    }
+
+    [Theory]
+    [InlineData(ItemsStatus.NoRoom, "No room in your backpack. Free a slot first.")]
+    [InlineData(ItemsStatus.Refused, "The server refused this move.")]
+    public void ThePlayerReadsWhyAnItemStaysOn(ItemsStatus answer, string text)
+    {
+        WithGate("a", "a", "b");
+        _boxRight = "test:a";
+        Paint();
+        Assert.Single(_picks);
+        PlayerStorageMirror.ReceiveSheet(_sheet = BoxSheet(4, "a", ["a", "b"]) with { Result = answer });
+        Paint();
+        Assert.Contains(text, FakeUiTable.Texts);
+    }
+
+    [Fact]
+    public void TheLineStaysOffTheGamesSlotsBesideItAndOffTheMiddleBelowThem()
+    {
+        const string hint = "Press the right stick to reach these slots.";
+        WithBoxes("a");  // one box, in the row of the game's tool slots, which begin at 394
+        _pad = true;
+        Arm();
+        Assert.Contains(hint, FakeUiTable.Texts);
+        var line = Assert.IsType<UiRect>(_front);
+        Assert.True(line.Y >= 655 + 127 && line.X + line.Width < 394, line.ToString());
+
+        PlayerStorageMirror.ReceiveSheet(_sheet = BoxSheet(3, null, ["a", "b", "c"]));  // c is in the last row
+        Paint();
+        Assert.Contains(hint, FakeUiTable.Texts);
+        line = Assert.IsType<UiRect>(_front);
+        Assert.True(line.Y >= 827 + 127 && line.Y + line.Height <= 1080 && line.X + line.Width <= 960 - 160 + .01f, line.ToString());
+    }
+
+    [Fact]
+    public void ARightClickTakesAnItemOffThroughThePagesMoveGate()
     {
         WithBoxes("a", "b");
         PlayerStorageMirror.ReceiveSheet(_sheet = BoxSheet(3, "a", ["a", "b"]));
@@ -389,11 +625,9 @@ public sealed unsafe partial class EquipmentOverlayIntegrationTests
         Assert.Equal(new EquipmentPick(9, 3, 0, -1), Assert.Single(_picks));
 
         PlayerStorageMirror.ReceiveSheet(_sheet = BoxSheet(4, null, ["a", "b"]));  // the server's answer
-        _boxDrop = "test:b";
+        _boxRight = "test:a";
         Paint();
-        Assert.Equal(new EquipmentPick(9, 4, 1, 0), _picks[^1]);
-        Assert.Equal(2, _picks.Count);
-        Assert.Equal(UiDragKinds.Of("", EquipmentBoxes.Current!.DragKind(_sheet, true)), _boxDropKind);
+        Assert.Single(_picks);  // off already
 
         // the menu went: no box, so no move
         PlayerStorageMirror.ReceiveSheet(_sheet = BoxSheet(5, "a", ["a", "b"]));
@@ -401,7 +635,7 @@ public sealed unsafe partial class EquipmentOverlayIntegrationTests
         _boxRight = "test:a";
         Paint();
         Assert.Null(EquipmentBoxes.Current);
-        Assert.Equal(2, _picks.Count);
+        Assert.Single(_picks);
     }
 
     [Fact]

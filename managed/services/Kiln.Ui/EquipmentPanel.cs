@@ -17,13 +17,15 @@ internal static class EquipmentPanel
     // The UI tick and the render callback can run on different threads. A visit owns
     // one menu generation and storage view, retiring focus, selection and drags when
     // the player leaves Character, the menu reopens, or the sheet empties/changes view.
-    // <paramref name="current"/>: whether a visit is still the live one, for EquipmentBoxes' own; the panel's by default.
+    // current: whether a visit is still the live one, for EquipmentBoxes' own; the panel's by default. The boxes take the
+    // right stick when it comes up and nothing else was pressed with it: it may be the player's shortcut for the Equipment
+    // page (right stick and X, EquipmentLauncher), which works on this page too.
     internal sealed class Visit(uint view, ulong generation, Func<Visit, bool>? current = null)
     {
         internal readonly uint View = view;
         internal readonly ulong Generation = generation;
         private readonly long _id = Interlocked.Increment(ref _visits);
-        private bool _stick, _neutral, _mouseWas;
+        private bool _stick, _chord, _neutral, _mouseWas;
         internal bool Armed { get; private set; }
         internal volatile bool Focused;
         internal int FocusFrames;
@@ -39,7 +41,7 @@ internal static class EquipmentPanel
             var stick = (pad & PadButtons.RightStick) != 0;
             if (!confirmed)
             {
-                if (!stick) _stick = false;
+                if (!stick && current == null) _stick = false;
                 return mousePressed;
             }
             // Ignore a press carried across tabs and its release frame.
@@ -49,7 +51,16 @@ internal static class EquipmentPanel
                 return false;
             }
             Armed = true;
-            if (stick && !_stick) Focus(!Focused);
+            if (current == null)
+            {
+                if (stick && !_stick) Focus(!Focused);
+            }
+            else if (stick) _chord |= (pad & ~PadButtons.RightStick) != 0;
+            else
+            {
+                if (_stick && !_chord) Focus(!Focused);
+                _chord = false;
+            }
             _stick = stick;
             return mousePressed;
         }

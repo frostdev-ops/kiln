@@ -39,6 +39,9 @@ public sealed unsafe partial class EquipmentOverlayIntegrationTests : IStorageMi
     private float _x = 1700, _y = 55;
     private bool _opaqueBackground, _opaqueWindow;
     private int _windows, _rects;
+    private uint _windowFlags;             // of the last window begun
+    private UiNative.PopupRect _popupAt;   // the first of _popupRects
+    private UiRect? _front;                // the last rectangle drawn over the windows
     private static EquipmentOverlayIntegrationTests _fake = null!;
 
     public EquipmentOverlayIntegrationTests()
@@ -85,6 +88,7 @@ public sealed unsafe partial class EquipmentOverlayIntegrationTests : IStorageMi
         EquipmentOverlayHost.Shutdown();
         _manager.Dispose();
         EquipmentPanel.Tick(GameScreen.None);
+        EquipmentBoxes.ResetForTests();
         EquipmentPanel.CurrentScreen = _oldScreen;
         EquipmentPanel.CharacterTab = _oldTab;
         PlayerStorageMirror.ResetForTests();
@@ -120,7 +124,7 @@ public sealed unsafe partial class EquipmentOverlayIntegrationTests : IStorageMi
         void* user, ulong* handle) { *handle = 72; return UiNative.Ok; }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static byte Begin(NativeStr name, byte* open, uint flags) { ++_fake._windows; return _fake._shown ? (byte)1 : (byte)0; }
+    private static byte Begin(NativeStr name, byte* open, uint flags) { ++_fake._windows; _fake._windowFlags = flags; return _fake._shown ? (byte)1 : (byte)0; }
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static void End() => --_fake._windows;
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -141,6 +145,7 @@ public sealed unsafe partial class EquipmentOverlayIntegrationTests : IStorageMi
         p->Frame = _fake._screen.Frame;
         p->Flags = _fake._popup;
         p->Count = _fake._popupRects;
+        p->R0 = _fake._popupAt;
         return UiNative.Ok;
     }
 
@@ -169,6 +174,7 @@ public sealed unsafe partial class EquipmentOverlayIntegrationTests : IStorageMi
     private static void Rect(uint layer, float x0, float y0, float x1, float y1, uint c, float r, float t)
     {
         ++_fake._rects;
+        if (layer == (uint)UiLayer.Foreground) _fake._front = new(x0, y0, x1 - x0, y1 - y0);
         if (x0 <= 0 && y0 <= 0 && x1 >= _fake._ui.Width && y1 >= _fake._ui.Height &&
             r == 0 && t == 0 && (c & 255) == 255)
         {

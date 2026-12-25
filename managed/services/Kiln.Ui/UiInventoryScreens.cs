@@ -365,7 +365,7 @@ internal static unsafe class UiInventoryScreens
                     EquipmentBoxes.PanelBeside(ui.FrameNumber);
                     if (EquipmentBoxes.Drawn is { } boxes)
                     {
-                        (y, var room) = EquipmentBoxes.KeepOff(x, y, w, ui.Height, scale, boxes);
+                        (y, var room) = EquipmentBoxes.KeepOff(x, y, w, ui.Height, scale, boxes, ref u);
                         var cap = UiNative.WindowConstraintsSlot;
                         if (room > 0 && cap != null) cap(w, 0, w, room);
                     }
