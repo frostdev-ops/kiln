@@ -29,20 +29,20 @@ template = "Prop_Castle_TargetDummy_TrainingDoll_01"
 at       = { near = "Ada", by = [0, 0.2, -7] }
 as       = "far_doll"
 
-# each weapon: two blows while no mod listens, then two while one does
+# each weapon: two blows while no mod listens, then two while one does. No pickaxe: a bot's button begins no blow with it (docs/re/labbot.md)
 [[step]]
 who    = "Ada"
 do     = "blows"
 at     = "doll"
 times  = 2
-weapons = { sword = "Weapon_T1_1H_Sword_01", axe = "Weapon_T1_1H_Axe_01", mace = "Weapon_T1_1H_Mace_Craft", greatsword = "Weapon_T1_2H_GreatSword_01", greataxe = "Weapon_T1_2H_GreatAxe_01", hammer = "Weapon_T1_2H_Hammer_01", daggers = "Weapon_T1_2H_Daggers_01_DPS", wand = "Weapon_T1_1H_Wand_01_Fire", felling_axe = "Tool_T1_Axe_Scrap_Grassland", pickaxe = "Tool_T1_Pickaxe_Scrap_Grassland" }
+weapons = { sword = "Weapon_T1_1H_Sword_01", axe = "Weapon_T1_1H_Axe_01", mace = "Weapon_T1_1H_Mace_Craft", greatsword = "Weapon_T1_2H_GreatSword_01", greataxe = "Weapon_T1_2H_GreatAxe_01", hammer = "Weapon_T1_2H_Hammer_01", daggers = "Weapon_T1_2H_Daggers_01_DPS", wand = "Weapon_T1_1H_Wand_01_Fire", felling_axe = "Tool_T1_Axe_Scrap_Grassland" }
 as     = "close_by"
 
 [[step]]
 who    = "Ada"
 do     = "blows"
 at     = "far_doll"
-times  = 2
+times  = 1    # a new character has mana for three shots of the staff
 needs  = ["Ammo_T1_Arrow_Flint_lvl5", "Ammo_T1_Spell_Fire_Bolt_lvl5"]
 weapons = { bow = "Weapon_T1_2H_Bow_01", staff = "Weapon_T1_2H_Staff_01" }
 as     = "far_off"
@@ -69,8 +69,8 @@ id     = "a wand lands beside a listener"
 expect = 'landed("beside", close_by, "wand")'
 
 [[fact]]
-id     = "tools land beside a listener"
-expect = 'landed("beside", close_by, "felling_axe", "pickaxe")'
+id     = "a tool lands beside a listener"
+expect = 'landed("beside", close_by, "felling_axe")'
 
 [[fact]]
 id     = "a bow's and a staff's shots land beside a listener"
@@ -94,4 +94,4 @@ expect = "guarded.alone >= 1"
 
 [[control]]
 id     = "a mod listened in the second half of each weapon and of the guard, and none in the first"
-expect = 'count("hit-listener.listening", "on == true") == 13 and count("hit-listener.listening", "on == false") == 13'
+expect = 'count("hit-listener.listening", "on == true") == 12 and count("hit-listener.listening", "on == false") == 12'

@@ -291,8 +291,13 @@ no selected target, so turning its camera is enough and its body is never writte
 
 **Bows and staves** (`0x2131a0`). The weapon in hand is aimed with `Block` and drawn with `MainhandAction` or its hold; the
 one in the `RangedWeapon` slot is aimed with `RangedCombatArm` and drawn with `RangedCombatShoot`. (`Block` aims only while
-`PlayerInput` +0x5b1 says keyboard and mouse, 0, which is a bot's.) A staff fires at once, a bow only in the last 250 ms of
-its draw: the button stays down until the shot has left.
+`PlayerInput` +0x5b1 says keyboard and mouse, 0, which is a bot's.) A staff casts while the button is held, once it is charged. A
+bow keeps its arrow as long as the button is held (8 s seen) **[lab]**: it leaves when the button goes up at full draw,
+`NetworkRangedWeapon.weaponParameters.chargeDuration` after the draw began. A new character has mana for three fire bolts **[lab]**.
+
+**Two blows that never begin [lab, server 27410843, 5 of 5 each].** The first tap of a new character after its first scene, although
+its states say `AbilityCanTriggerPrimary`; the next one, two seconds later, does begin a blow. So the lab agent presses up to three times and
+says how often (`presses`). And any tap with a pickaxe in hand; why is open.
 
 **Blocking.** `Block` held with a shield worn gives the state `Blocking` **[lab]**. The guard takes a blow only from within
 80 degrees of the camera's direction, so the camera is kept on the attacker.

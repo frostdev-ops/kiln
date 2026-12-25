@@ -49,6 +49,7 @@ public sealed partial class LabBotTestMod
         _bits = LoadBits();
         _hit = LoadHits();
         _choice = LoadChoice();
+        _ranged = LoadRanged();
         Events.On<ModsLoadedEvent>(e => Raise("mods.done", new()
         {
             ["loaded"] = e.Loaded.Count,

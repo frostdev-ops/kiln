@@ -47,7 +47,7 @@ What to know when a scenario counts events:
 | `bot.intro_over` | `bot`, `seconds`, `scene` | agent | the first-time spawn scene of a new character (17.7 s) is over: it can use items and fight. `scene` is false for a character that was in this world before: it has none |
 | `bot.died` | `bot`, `by` | agent | the bot's health reached zero |
 | `bot.left` | `bot`, `reason` | agent, runner | the bot is gone from the world |
-| `swing.done` | `bot`, `weapon`, `blow`, `started`, `hits`, `distance`, `sequence`, `trigger`, `error` | agent | one blow of a bot is over, whether it hit or not. A blow that never began ends too, with `started` false and `error`, and so do those after it; `swings()` does not count them. An arrow may still fly: with a bow wait for `hit.done` |
+| `swing.done` | `bot`, `weapon`, `blow`, `started`, `hits`, `distance`, `sequence`, `trigger`, `presses`, `error` | agent | one blow of a bot is over, whether it hit or not. A blow that never began ends too, with `started` false and `error`, and so do those after it; `swings()` does not count them. An arrow may still fly: with a bow wait for `hit.done` |
 | `hit.done` | `by`, `target`, `damage`, `health`, `impact` | agent | the game's server took a hit: once for each blow and target. `health` is the target's, afterwards, or null when it is gone. Heals, terrain and buildings are left out |
 | `block.done` | `bot`, `by`, `damage`, `stamina` | agent | the bot blocked a blow. `damage` is what still went through, `stamina` what the guard cost |
 | `world.saved` | `revision` | agent, log | the world file was written |

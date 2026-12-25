@@ -7,7 +7,8 @@
 //   swing {id, target | at, times?, kind?, weapon?}   `times` (1) blows, one after the other, at an entity or a place.
 //                                kind: "light" (the button tapped, the default), "heavy" (held) or "special" (the
 //                                weapon's skill). A bow or staff aims, draws and shoots instead. The answer comes at
-//                                once: {started, weapon, last}; each blow ends with the event `swing.done`
+//                                once: {started, weapon, last}; each blow ends with the event `swing.done`, whose `presses`
+//                                says how often the button was pressed before the game began it (3 at most)
 //   block {id, on, target?}      the guard is up (towards the target, kept there) or down, once the game says so
 // Every hit on a creature or player is the event `hit.done`, or `block.done` when a bot's guard took it, counted from the
 // game's own HitEvent. docs/re/labbot.md, "Blows and guards", says how the game takes a button to a blow.
@@ -23,6 +24,7 @@ public sealed partial class LabBotTestMod
     private const double ToStart = 2;         // from the button to the blow's first step
     private const double ToEnd = 10;          // the longest blow
     private const double ToDraw = 8;          // aiming and drawing the slowest bow
+    private const int Presses = 3;            // the first tap after a new character's first scene begins nothing: a player clicks again
 
     // the actions of a player that are blows, by what started them
     private static readonly PlayerStateId[] BlowTriggers =
@@ -44,6 +46,7 @@ public sealed partial class LabBotTestMod
     private (int At, Func<string, int?> BitOf)? _bits;
     private (int Version, int Index, int Bars)? _choice;  // PlayerInput's action bar choice, SlotSelection's bars
     private (GameType Type, HitLayout Layout)? _hit;
+    private (int Kind, int Draw)? _ranged;    // NetworkRangedWeapon: bow (0) or staff, and how long its draw takes
 
     // ---- what this game build calls things ----
 
@@ -68,6 +71,16 @@ public sealed partial class LabBotTestMod
         if (client is { } c && choice is { } a && version is { } v && index is { } i && bars is { } b)
             return (c.Offset + a.Offset + v.Offset, c.Offset + a.Offset + i.Offset, b.Offset);
         Fault("lab-agent", "this game build has no PlayerInput.fromClient.actionbarSelectionAction or no SlotSelection.actionbarEntityIds: bots cannot take a weapon in hand");
+        return null;
+    }
+
+    private (int, int)? LoadRanged()
+    {
+        var weapon = GameTypes.Find("NetworkRangedWeapon")?.Field("weaponParameters");
+        var kind = weapon?.Type.Resolved.Field("weaponType");
+        var draw = weapon?.Type.Resolved.Field("chargeDuration");
+        if (weapon is { } w && kind is { } k && draw is { } d) return (w.Offset + k.Offset, w.Offset + d.Offset);
+        Fault("lab-agent", "this game build has no NetworkRangedWeapon.weaponParameters with weaponType and chargeDuration: bots cannot shoot a bow");
         return null;
     }
 
@@ -300,14 +313,19 @@ public sealed partial class LabBotTestMod
         var button = kind == "special" ? Button.Special : Button.Attack;
         var before = PlayerStates.Read(f.Bot.Entity)?.Action;
         f.Landed.Clear();
-        f.Buttons.Press(button);
         PlayerAction? blow = null;
         bool Begun() => (blow = PlayerStates.Read(f.Bot.Entity)?.Action) is { } a && IsBlow(a) && !IsSame(a, before);
-        if (kind == "heavy") await Until(f.Bot, "swing", ToStart, Begun);
-        else await Until(f.Bot, "swing", ToStart, () => f.Buttons.HeldFor(button) >= Click);
-        f.Buttons.Release(button);
-        if (!await Until(f.Bot, "swing", ToStart, Begun))
-            return $"the button was pressed and the game began no blow within {ToStart} s (states: {TryStates(f.Bot.Entity)})";
+        var begun = false;
+        for (var press = 1; press <= Presses && !begun; press++)
+        {
+            done["presses"] = press;
+            f.Buttons.Press(button);
+            if (kind == "heavy") await Until(f.Bot, "swing", ToStart, Begun);
+            else await Until(f.Bot, "swing", ToStart, () => f.Buttons.HeldFor(button) >= Click);
+            f.Buttons.Release(button);
+            begun = await Until(f.Bot, "swing", ToStart, Begun);
+        }
+        if (!begun) return $"the button was pressed {Presses} times and the game began no blow within {ToStart} s of any (states: {TryStates(f.Bot.Entity)})";
         done["sequence"] = blow!.SequenceName;
         done["trigger"] = blow.Trigger.ToString();
         if (!await Until(f.Bot, "swing", ToEnd, () => Ended(PlayerStates.Read(f.Bot.Entity)?.Action, blow)))
@@ -325,15 +343,25 @@ public sealed partial class LabBotTestMod
         f.Buttons.Press(aim);
         if (!await Until(f.Bot, "swing", ToStart, () => PlayerStates.Is(f.Bot.Entity, PlayerStateId.InRangeCombat)))
             return Lowered($"the bot does not aim within {ToStart} s");
-        f.Buttons.Press(Button.Attack);  // held: the game lets the shot go when it is drawn
-        if (!await Until(f.Bot, "swing", ToDraw, () => f.Shot))
+        // held: a staff casts when it is charged, a bow lets go of its arrow when the button goes up at full draw
+        f.Buttons.Press(Button.Attack);
+        double? since = null;
+        if (!await Until(f.Bot, "swing", ToDraw, () => f.Shot || Drawn()))
             return Lowered($"the bot aims and no shot left within {ToDraw} s (has it arrows, a spell, mana?)");
         done["sequence"] = PlayerStates.Read(f.Bot.Entity)?.Action?.SequenceName;
         f.Buttons.Release(Button.Attack);
+        if (!await Until(f.Bot, "swing", ToStart, () => f.Shot)) return Lowered($"the bow was drawn and let go, and no arrow left within {ToStart} s");
         f.Buttons.Release(aim);
         if (!await Until(f.Bot, "swing", ToEnd, () => !PlayerStates.Is(f.Bot.Entity, PlayerStateId.InRangeCombat)))
             return $"the shot left and the bot still aims after {ToEnd} s";
         return "";
+
+        bool Drawn()
+        {
+            if (!PlayerStates.Is(f.Bot.Entity, PlayerStateId.InRangeCombatPreparing)) since = null;
+            else since ??= _clock;
+            return since is { } began && BowDraw(f.Bot.Entity) is { } draw && _clock - began >= draw + Click;
+        }
 
         string Lowered(string why)
         {
@@ -341,6 +369,10 @@ public sealed partial class LabBotTestMod
             return $"{why} (states: {TryStates(f.Bot.Entity)})";
         }
     }
+
+    // how long the bow in use takes to its full draw, in seconds; null for a staff
+    private double? BowDraw(EntityId bot) =>
+        _ranged is { } at && World.ReadBytes(bot, "NetworkRangedWeapon") is { } weapon && weapon[at.Kind] == 0 ? BitConverter.ToInt64(weapon, at.Draw) / 1e9 : null;
 
     private static bool IsBlow(PlayerAction a) => Array.IndexOf(BlowTriggers, a.Trigger) >= 0;
 

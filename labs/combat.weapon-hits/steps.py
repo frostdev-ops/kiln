@@ -32,7 +32,7 @@ def blows(lab, who, at, weapons, times, needs=()):
             _listen(lab, who, half)
             since = lab.mark_here()
             lab.do("swing", who.name, at=at, times=times)
-            lab.came("swing.done", where=f"bot == {who.bot.id}", count=times, within_s=12 * times, since=since)
+            lab.came("swing.done", where=f"bot == {who.bot.id}", count=times, within_s=14 * times + 12, since=since)  # the longest that the agent tries
             these = f"by == {who.bot.entity} and target == {number}"
             hits = lab.came("hit.done", where=these, count=times, within_s=2, since=since)  # a shot still flies
             heard = lab.came("hit-listener.heard", where=these, count=times, within_s=1, since=since) if half == "beside" else 0
@@ -67,7 +67,7 @@ def landed(record, half, kept, *weapons):
         if not b:
             j.fact(f"{name}: not tried", None)
         elif b["begun"] < b["asked"]:
-            j.fact(f"{name}: the game began {b['begun']} of {b['asked']} blows ({b['why']})", None)
+            j.fact(f"{name}: the game began {b['begun']} of {b['asked']} blows ({b['why'].partition(' (states: ')[0]})", None)  # the states are in the events
         else:
             j.fact(f"{name}: {b['hits']} hits of {b['asked']} blows" + (f", {b['heard']} heard by the mod" if half == "beside" else ""),
                    b["hits"] >= b["asked"] and (half == "alone" or b["heard"] >= b["asked"]))
