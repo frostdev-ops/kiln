@@ -426,21 +426,6 @@ constexpr size_t kHierarchyAt = 0x80, kJointsAt = 0x108, kModelBytes = 0x110;
 const Type kModelType{KILN_TYPE_STRUCT, kModelBytes, nullptr,
                       {{"boundingBox", {0x10, &kBox}}, {"materials", {0x5c, &kBlob}}, {"meshes", {0x6c, &kBlob}},
                        {"lods", {0x74, &kBlob}}, {"hierarchy", {kHierarchyAt, &kReference}}, {"jointCount", {kJointsAt, &kU16}}}};
-const Type kVisualEqEnum{KILN_TYPE_ENUM, 1, nullptr,
-                         {{"BodyPart_Head", {0, nullptr}}, {"BodyPart_Hair", {1, nullptr}},
-                          {"BodyPart_EyeBrow", {2, nullptr}}, {"BodyPart_Beard", {3, nullptr}},
-                          {"BodyPart_Feet", {14, nullptr}}}};
-const Type kEqData{KILN_TYPE_STRUCT, 0x500, nullptr,
-                   {{"slot", {0x04, &kU8}}, {"hideMask", {0x1c, &kU32}}, {"visualModels", {0x3bc, &kU32}}}};
-const Type kItemInfo{KILN_TYPE_STRUCT, 0x600, nullptr, {{"equipment", {0x100, &kEqData}}}};
-const Type kBlendFlags{KILN_TYPE_ENUM, 4, nullptr,
-                       {{"Female", {0, nullptr}}, {"Hat", {1, nullptr}}, {"Hood", {2, nullptr}},
-                        {"Jaw01", {3, nullptr}}, {"Jaw02", {4, nullptr}}, {"Jaw03", {5, nullptr}},
-                        {"Jaw04", {6, nullptr}}, {"Jaw05", {7, nullptr}}, {"Jaw06", {8, nullptr}},
-                        {"Jaw07", {9, nullptr}}, {"Jaw08", {10, nullptr}}, {"Jaw09", {11, nullptr}},
-                        {"Jaw10", {12, nullptr}}, {"Jaw11", {13, nullptr}}, {"Jaw12", {14, nullptr}},
-                        {"Jaw13", {15, nullptr}}, {"Jaw14", {16, nullptr}}, {"Jaw15", {17, nullptr}},
-                        {"Jaw16", {18, nullptr}}}};
 const Type* type_of(const KilnType* t) { return reinterpret_cast<const Type*>(t); }
 const KilnType* handle_of(const Type* t) { return reinterpret_cast<const KilnType*>(t); }
 KilnTypesApi g_types{};
