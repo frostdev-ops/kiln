@@ -88,7 +88,7 @@ compositions.
 | `list[3]` | element 3 of a list that exists (counted from 0) |
 | `list[*]` | every element of the list, however many this game build has |
 
-A path must end in a number, a bool, an enum or, since 0.2.0-dev.33.32, a reference to another resource
+A path must end in a number, a bool, an enum or, since 0.2.0-dev.33.33, a reference to another resource
 ([References](#references)). Strings (a name, a text) and whole structs cannot be set. A list is emptied with `clear`, has elements taken out with `remove`, is given new values with `replace` and made longer
 with `append`; a template's
 components are changed with `addComponents`, `removeComponents` and `copyComponents` (below).
@@ -110,7 +110,7 @@ numbers are rounded. A bool or an enum member takes a plain value only.
 
 ## References
 
-Since 0.2.0-dev.33.32 `set` also writes a reference: a field that points at another resource, such as a model's
+Since 0.2.0-dev.33.33 `set` also writes a reference: a field that points at another resource, such as a model's
 material, an effect's texture, the item in a table row or a template's model. It takes what a
 [data rule](../services/gamedata.md) takes for such a field:
 
@@ -359,7 +359,7 @@ Paths are compared as the game reads them: case does not matter, `list[03]` is `
 ### A resource another mod replaces whole
 
 A patch is written into the copy Kiln serves. When a mod replaces that resource whole (`"mode": "override"` in
-`assets.json`, `Assets.Override`), the patch goes into the replacement and the game gets both (since 0.2.0-dev.33.32;
+`assets.json`, `Assets.Override`), the patch goes into the replacement and the game gets both (since 0.2.0-dev.33.33;
 before, the whole copy of a mod built for the Gate hid the patch). Neither mod has to do anything for it. What still loses:
 
 - **The replacing mod is removed, unloaded or reloaded while the game runs.** The patched copy is made of its bytes and goes

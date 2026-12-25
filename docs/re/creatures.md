@@ -137,7 +137,8 @@ EMF flags for the relevant components:
   ```
   This is the same kind of allocation as the item/recipe data kiln.content writes (docs/re/content.md §3).
 - **Per-entity template slot [dis] [rt].** `GetTemplateComponent` `0x64fae0` → `0x64fa00`:
-  - type index t from the template map (`registry+0x30`, `0x64dc40`);
+  - type index t from the map of all components (`registry+0x30`, `0x64dc40`; it says nothing about a template part:
+    [world.md](world.md#template-values-020-dev3333-server-27410843-client-27410447));
   - entity record from the entity map (`storage+0x148`, `0x650c50`);
   - pointer = `*(record+0x20 chunk + archetype(record+0x18)[0x584 + 2t] + record+0x30 index × 8)`.
   That 8-byte slot is per entity. Pointing it at a private copy changes the template data for that entity only:
@@ -760,9 +761,10 @@ the old server 1273043 and the client exe 26404966) and checked by `mods/tests/c
   `+0x10` bits / `+0x18` cap / `+0x30` keys / `+0x5c` count) right before the behaviour update and passes the result in
   the context. A private `EnemyArsenalReference` copy therefore swaps one creature's arsenal live: `enemy01 looks up
   A's new arsenal 50x in 2 s (and B's own 50x)`.
-- **Template slot layout [dis] [cap].** `GetTemplateComponent` `0x64fae0`: type index from the template component map
+- **Template slot layout [dis] [cap].** `GetTemplateComponent` `0x64fae0`: type index from the map of all components
   (`registry+0x30`, `0x64dc40`), then `0x64fa00`: entity map `storage+0x148` (`0x650c50`, cap `+0x10`, values `+0x40`),
-  record `+0x18` archetype (template-component bitset at `+0`, column offsets `+0x584 + 2·type`), `+0x20` chunk,
+  record `+0x18` archetype (one bitset at `+0` for both parts of a component, column offsets `+0x584 + 2·type`, 0 without
+  a template part: [world.md](world.md#template-values-020-dev3333-server-27410843-client-27410447)), `+0x20` chunk,
   `+0x30` index; slot = `chunk + column + index·8`. Chunk moves (teleport adds/removes the `Teleport` component) carry
   the slot value: the copy was read `125x` across them, while the DynamicEnemy01BehaviorState pointer changed twice.
 - **Readiness bit [cap].** `actor_is_ready_for_gameplay` `0x7d1a0`: `mov rcx,[rbx+0xbf8]; shr rcx,0x32; and cl,1`

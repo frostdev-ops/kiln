@@ -231,6 +231,7 @@ pub fn run() {
             commands::saves::saves_restore,
             commands::saves::saves_delete,
             commands::saves::saves_slots,
+            commands::saves::saves_old_copies,
             commands::saves::saves_archives,
             commands::saves::saves_archive,
             commands::saves::saves_archive_slots,

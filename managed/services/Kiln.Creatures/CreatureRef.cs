@@ -600,7 +600,11 @@ public readonly unsafe struct CreatureRef
 /// ("aggroSetup.viewRange", "combatSetup.cooldownGroups[0].cooldown", "guardSetup.canGuardPlayer",
 /// "fleeSetup.maxFleeDuration"). The first <see cref="Set(string, string)"/> gives the entity its own copy of that component; other
 /// creatures of the template keep the shared data. Paths may name the component first
-/// ("Aggro.applyEnemyValue", "EnemyScaling.enemyLevelScaling.health"); without one it is Enemy01BehaviorState.</summary>
+/// ("Aggro.applyEnemyValue", "EnemyScaling.enemyLevelScaling.health"); without one it is Enemy01BehaviorState.
+/// <para>Only components whose values a template gives have such settings: Enemy01BehaviorState, EnemyArsenalReference,
+/// Aggro, EnemyScaling, EnemyAiming, FleeSensor, EnemyPhases, HitReactionBehavior, Locomotion, PathWalker, SubEntities and
+/// the like. One that exists only per creature (Health, Movement, FriendSensor) has none: <see cref="Get(string)"/> and
+/// <see cref="Set(string, string)"/> throw <see cref="NotSupportedException"/>, as for a component this creature lacks.</para></summary>
 public readonly unsafe struct AiAccess
 {
     private readonly EntityId _e;
@@ -613,7 +617,7 @@ public readonly unsafe struct AiAccess
 
     private static readonly string[] KnownComponents =
         ["Enemy01BehaviorState", "EnemyArsenalReference", "Aggro", "EnemyScaling", "EnemyAiming", "FleeSensor",
-         "FriendSensor", "EnemyPhases", "HitReactionBehavior", "Locomotion", "PathWalker", "SubEntities"];
+         "EnemyPhases", "HitReactionBehavior", "Locomotion", "PathWalker", "SubEntities"];
 
     internal static (string component, string path) Split(string path)
     {

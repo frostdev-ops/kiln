@@ -159,10 +159,12 @@ internal sealed class PlayerStorageStore(WorldStore owner)
         /// <summary>What the join restored, and the highest number this server had then: what a late copy is judged by.</summary>
         internal List<string> Arrived = [];
         internal long ArrivedRevision;
+        /// <summary>Held stacks that are not in the player's copy, since they do not fit (<see cref="PlayerStorageDocument.WriteCarried"/>).</summary>
+        internal int Left;
         /// <summary>The player's own copy, offered in time, stays as they brought it (<see cref="StaysApart"/>).</summary>
         internal bool Apart;
         internal JsonArray? LastQuarantine;
-        internal string HeldReason = "changed elsewhere since this server's copy";
+        internal string HeldReason = PlayerStorageDocument.StaleReason;
         internal CharacterKey Character;
         internal Dictionary<string, int> Bands = new(StringComparer.Ordinal);
         internal string Registration = "";
@@ -213,6 +215,7 @@ internal sealed class PlayerStorageStore(WorldStore owner)
             {
                 2 => "more items than slots", 3 => "the storage's filter refuses them", _ => "storage or item not registered",
             };
+            if (bag?["parkReason"] is not null && bag["records"]!.AsArray().Count(r => r?["waits"] is not null) is > 0 and var waits) reason += $"; {waits} of them only wait for their mod";
             lines.Add($"  {key}: {bag?["records"]?.AsArray().Count ?? 0} stack(s) parked ({reason}); release: /{PlayerStorageCommand.Name} release {visit.Token} {key}");
         }
         if (visit.Document.Data["quarantine"]!.AsArray().Count is var quarantined and > 0)
@@ -304,12 +307,20 @@ internal sealed class PlayerStorageStore(WorldStore owner)
     {
         // (what this server sent last is its own, also when its pairs no longer show it: a visit of many saves without an offer)
         var covered = theirs.CurrentPairId == CharacterStore.StorageSentOf(character) || visit.Document.Covers(theirs, visit.Arrived);
+        // (what they hold is here too: this storage goes on for theirs, with what their copy says about other worlds)
+        if (covered) visit.Document.MergeSeen(theirs);
         var kept = CharacterStore.KeptOf(character);
         var known = kept > 0 && theirs.Revision >= kept;
         // (every copy sent from here has a number this server had reached before the join)
         var elsewhere = known || (!visit.Local && theirs.FromHome) || (late && theirs.Revision > visit.ArrivedRevision);
         CharacterStore.SetKept(character, covered || !elsewhere ? 0 : known ? kept : Math.Max(1, theirs.Revision));
         return !covered && (late || elsewhere);
+    }
+
+    /// <summary>An update of the character's storage is in their copy.</summary>
+    internal void Arrived(CharacterKey character, string? storage)
+    {
+        if (storage is not null) _visits.GetValueOrDefault(character)?.Document.Arrived(storage);
     }
 
     /// <summary>Whether the last join left the player's own copy with them.</summary>
@@ -392,6 +403,23 @@ internal sealed class PlayerStorageStore(WorldStore owner)
         }
         foreach (var copy in servers) document.MergeReturns(copy);
         document.MergeReturns(client); // Evidence can withhold an untrusted copy, never add its item records or counter.
+        // The player's copy counts from here on. What only this server had is not lost with that: an admin can give it back.
+        var held = new List<(string Key, int Stacks)>();
+        var (known, lost, had) = (true, 0, 0);
+        if (choice?.Source == "client")
+        {
+            document.Share(document.Revision, PlayerStorageDocument.HeldId(document.Data["current"]!.AsObject()));
+            if (servers.MaxBy(d => d.Revision) is { } replaced)
+            {
+                var only = replaced.OnlyHere(client!, SavesRuntime.WorldId, CharacterStore.KeptOf(character) > 0, out known);
+                if (only.Count != 0) held = document.Hold(only, player.Value);
+                lost = only.Sum(b => b.Bag["records"]!.AsArray().Count) - held.Sum(h => h.Stacks);
+                had = replaced.Held().Count - held.Sum(h => h.Stacks) - lost;
+                document.MergeQuarantine(replaced);
+            }
+        }
+        else if (server is null) document.Share(0, PlayerStorageDocument.NoItems);
+        else if (!server.KeepsShared) document.ShareWith(trustClient ? client : null);
         foreach (var old in _visits.Where(v => v.Key != character && v.Value.Player == player).Select(v => v.Key).ToArray()) _visits.Remove(old);
         var visit = _visits[character] = new Visit(player, document) { Local = local, Character = character, Name = name,
             Notice = choice is { Paired: false } ? "Storage restored without a matching character save (newest revision). See kiln.log for the source." : null,
@@ -415,9 +443,23 @@ internal sealed class PlayerStorageStore(WorldStore owner)
             SavesRuntime.Log(LogLevel.Warn, $"player-storage: {character}: the player's own copy (revision {client!.Revision}) was not chosen and holds storage this server has not had; the player keeps it and gets no storage from here this visit");
         if (choice?.Source == "client")
         {
-            // Two copies went separate ways, and the player's is the one that counts now: what only this server had goes.
-            if (!local && (client!.FromHome || CharacterStore.KeptOf(character) > 0) && server is not null && server.Held() is { Count: > 0 } lost)
-                SavesRuntime.Log(LogLevel.Warn, $"player-storage: {character}: the player's own copy is loaded in place of the storage this server had kept apart from it ({lost.Count} stack(s), revision {server.Revision}); only older saves of this world have that");
+            string Copies() => $"the player's own copy (revision {client!.Revision}) replaces this server's (revision {servers.Max(d => d.Revision)})";
+            if (held.Count + lost != 0) visit.Notice = "The extra storage you brought is used here now.";
+            if (held.Count != 0)
+            {
+                SavesRuntime.Log(LogLevel.Warn, $"player-storage: {character}: {Copies()}, and the two went separate ways: what only this server had is held for an admin. Before a release, look at what the player carries: after a crash the same items can be there too");
+                var (who, back) = local ? ("you", "take it back") : ("an admin", "give it back");
+                visit.Notice += $" What only this server had for you ({held.Sum(h => h.Stacks)} stack(s)) is held: {who} can look at it with /playerstorage list {visit.Token} and {back} with /playerstorage release {visit.Token} {(held.Count == 1 ? held[0].Key : "<key>")}.";
+                foreach (var (key, stacks) in held)
+                    SavesRuntime.Log(LogLevel.Warn, $"player-storage: player {name ?? "(name unknown)"}, character {character}, key {key}: {stacks} stacks held ({PlayerStorageDocument.StaleReason}); admin release: /playerstorage release {visit.Token} {key}");
+            }
+            if (lost != 0)
+            {
+                visit.Notice += $" {lost} stack(s) only this server had for you have no room beside it. They are kept in this server's data, and no command gives them back.";
+                SavesRuntime.Log(LogLevel.Warn, $"player-storage: {character}: {Copies()}. {lost} stack(s) only this server had have no room beside it ({PlayerStorageDocument.MaxStorages} storages): their bytes are in quarantine, and no command gives them back");
+            }
+            if (!known && had > 0)
+                SavesRuntime.Log(LogLevel.Warn, $"player-storage: {character}: {Copies()}. Whether it ever had {had} stack(s) of this server's is not known, and they are not held: an older Kiln saved this server's, the world was put back to an older save, or they came here with another copy of the player's than this one. Older saves of this world have them");
             CharacterStore.SetKept(character, 0);
         }
         if (visit.Withheld)
@@ -466,11 +508,14 @@ internal sealed class PlayerStorageStore(WorldStore owner)
             visit.Withheld ? new Dictionary<string, int>() : Native.Registrations, visit.Document.Data["quarantine"]!.AsArray(), visit.Player.Value);
         if (visit.Withheld)
             foreach (var bag in parked.Select(x => x.Value).OfType<JsonObject>())
+            {
+                foreach (var record in bag["records"]!.AsArray().OfType<JsonObject>()) record.Remove("waits");  // all of it is held now
                 if (PlayerStorageDocument.ParkReason(bag) <= (visit.HeldReason == "returned outside Kiln" ? 19 : 17))
                 {
                     bag["parkReason"] = visit.HeldReason;
                     bag["nativeParkReason"] = visit.HeldReason == "returned outside Kiln" ? 19 : 17;
                 }
+            }
         Native.Restore(visit.Player, active, paired, source, visit.Document.Revision);
         Native.Park(visit.Player, parked);
         current["storages"] = active;
@@ -516,11 +561,18 @@ internal sealed class PlayerStorageStore(WorldStore owner)
             foreach (var entry in frozen.Quarantine)
                 if (!next.Data["quarantine"]!.AsArray().Any(old => JsonNode.DeepEquals(old, entry))) next.Data["quarantine"]!.AsArray().Add(entry?.DeepClone());
         next.Data["current"]!["source"] = visit.Local && current["source"]?.GetValue<string>() != "server" ? "local" : "server";
+        next.SavedHere();
         var serverJson = next.Write(32, PlayerStorageDocument.ServerMaxBytes);
         string? clientJson = null;
         if (!ServerCharacters.Enabled)
         {
-            try { clientJson = next.Write(8); }
+            try
+            {
+                clientJson = next.WriteCarried(SavesRuntime.WorldId, out var left);
+                if (left > visit.Left)
+                    SavesRuntime.Log(LogLevel.Warn, $"player-storage: {character}: {left} held stack(s) do not fit into the player's own copy beside the storage in use, and stay on this server only");
+                visit.Left = left;
+            }
             catch (InvalidDataException e)
             {
                 _carriedBlocked[generation] = $"character {character}: carried storage unchanged: {e.Message}";
@@ -579,7 +631,17 @@ internal sealed class PlayerStorageStore(WorldStore owner)
             var same = before.Select(Bytes).SequenceEqual(after.Select(Bytes));
             var merged = (JsonObject)old.DeepClone();
             merged["slots"] = now["slots"]!.DeepClone();
-            if (!same) merged["records"] = new JsonArray(after.Select(r => before.FirstOrDefault(o => Bytes(o) == Bytes(r))?.DeepClone() ?? r!.DeepClone()).ToArray());
+            // What is new on a free place of a held list lay in the storage until its mod stopped: it waits for that mod only.
+            var places = before.Select(r => r?["s"]?.ToJsonString()).ToHashSet();
+            var joined = PlayerStorageDocument.ParkReason(old) >= 16;
+            JsonNode Row(JsonNode? r)
+            {
+                if (before.FirstOrDefault(o => Bytes(o) == Bytes(r)) is { } known) return known.DeepClone();
+                var row = r!.DeepClone();
+                if (joined && !places.Contains(row["s"]?.ToJsonString())) row["waits"] = 1;
+                return row;
+            }
+            if (!same) merged["records"] = new JsonArray(after.Select(Row).ToArray());
             if (now["parkReason"] is { } held) merged["parkReason"] = held.DeepClone();
             else merged.Remove("parkReason");
             if (now["nativeParkReason"] is { } reason) merged["nativeParkReason"] = reason.DeepClone();

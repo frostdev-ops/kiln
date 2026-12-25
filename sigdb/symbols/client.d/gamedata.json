@@ -95,6 +95,18 @@
         }
       ]
     },
+    "@gamedata/RegisterTemplateInfo.template_spans": {
+      "comment": "Stores the template-value span {entries, count} into TemplateInfo + tmplinfo.tpl_spans and copies count << tpl_span_shift bytes into it: the list CreateEntity fills an entity's template slots from, entries {u16 typeIndex +0, value pointer +8}.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "gamedata/RegisterTemplateInfo",
+            "size": 3072
+          },
+          "pattern": "49 C1 E0 {gamedata/tmplinfo.tpl_span_shift:d8} 0F 10 00 41 0F 11 84 24 {gamedata/tmplinfo.tpl_spans:d32} 49 8B 8C 24 {gamedata/tmplinfo.tpl_spans:d32} E8 ?? ?? ?? ??"
+        }
+      ]
+    },
     "@gamedata/RegisterTemplateInfo.dynamic_default": {
       "comment": "Pushes a template component's default dynamic entry {u16 typeIndex +0, data pointer +8} into the dynamic-component span list before copying into TemplateInfo.",
       "find": [
@@ -459,6 +471,12 @@
     "gamedata/tmplinfo.dyn_span_shift": {
       "min_votes": 1
     },
+    "gamedata/tmplinfo.tpl_spans": {
+      "min_votes": 2
+    },
+    "gamedata/tmplinfo.tpl_span_shift": {
+      "min_votes": 1
+    },
     "gamedata/tmap.map": {
       "min_votes": 1
     },
@@ -656,6 +674,21 @@
       "constants": [
         "gamedata/tmplinfo.dyn_spans",
         "gamedata/tmplinfo.dyn_span_shift"
+      ]
+    },
+    "world.template_values": {
+      "symbols": [
+        "GetTemplateComponent",
+        "gamedata/RegisterTemplateInfo",
+        "@gamedata/RegisterTemplateInfo.template_spans"
+      ],
+      "constants": [
+        "gamedata/tmplinfo.tpl_spans",
+        "gamedata/tmplinfo.tpl_span_shift",
+        "spawn/record.template",
+        "spawn/record.id",
+        "world/registry.templates",
+        "world/storage.entities"
       ]
     }
   }

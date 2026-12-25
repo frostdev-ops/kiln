@@ -137,6 +137,39 @@ public sealed class TextsTests : IDisposable
     }
 
     [Fact]
+    public void Threads_asking_an_English_name_at_the_first_use_all_get_it()
+    {
+        // DisplayNames finds this catalog (Kiln.Content's Texts) by reflection at the first ask. It marked the look-up as made before
+        // it was, so a thread asking meanwhile read no catalog and answered null (kiln#387).
+        var file = Path.Combine(_dir, "client.json");
+        File.WriteAllBytes(file, Catalog((0x5001, "Arcane <b>Proliferation</b>")));
+        Environment.SetEnvironmentVariable("KILN_CATALOG", file);
+        Assert.True(Texts.Preload().Wait(TimeSpan.FromSeconds(30)) && Texts.Available);
+        const int threads = 8, rounds = 300;
+        var wrong = 0;
+        try
+        {
+            for (var round = 0; round < rounds; round++)
+            {
+                DisplayNames.ResetForTests();  // each round is a first use: no look-up made yet
+                using var start = new Barrier(threads);
+                var asking = Enumerable.Range(0, threads).Select(_ => new Thread(() =>
+                {
+                    start.SignalAndWait();
+                    if (DisplayNames.GameText(0x5001, "en-us") != "Arcane Proliferation") Interlocked.Increment(ref wrong);
+                })).ToArray();
+                foreach (var t in asking) t.Start();
+                foreach (var t in asking) t.Join();
+            }
+        }
+        finally
+        {
+            DisplayNames.ResetForTests();
+        }
+        Assert.True(wrong == 0, $"{wrong} of {threads * rounds} first asks answered no name");
+    }
+
+    [Fact]
     public void A_file_path_in_the_environment_works_too()
     {
         var file = Path.Combine(_dir, "mine.json");

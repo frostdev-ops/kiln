@@ -118,7 +118,7 @@ struct Def {
     std::string state = "pending", problem;
     std::vector<std::string> warnings;
     std::vector<std::string> parse_notes;
-    std::string room_note;    // perks: registered past the game's own perk room in the server world (a warning; 0.2.0-dev.33)
+    std::string room_note;    // a warning: perks: past the game's own perk room (0.2.0-dev.33); buffs: lists still the base's for want of room (33.33)
     uintptr_t data = 0;       // the clone's live bytes (kiln.assets' copy; buffs: its record in Kiln's collection)
     std::set<uintptr_t> worlds;
     struct Registration { std::string reason; unsigned attempts = 0; bool permanent = false; };
@@ -428,11 +428,14 @@ void apply_fields(Def& d, const GEntry& e) {
     // A clone of a clone takes what the definitions before it say, oldest first, then its own.
     std::vector<std::string> errs;
     const LayerModScope as_mod(d.mod);  // the definitions' owner is shared: these layers are d's mod's
-    for (auto c = chain.rbegin(); c != chain.rend(); ++c)
+    const DefiningMod defining(d.mod);
+    for (auto c = chain.rbegin(); c != chain.rend(); ++c) {
+        forget_named_ids(g_defs_owner);  // an id a definition before this one names gives way to this one's reference
         for (auto& [path, v] : (*c)->fields.items()) {
             if (path.empty() || path[0] == '@') continue;
             if (apply_value(g_defs_owner, 1, d.section, e, path, v, "definition " + d.name, &errs)) g_defs_layered.insert(key);
         }
+    }
     d.applied_fields = errs.empty() ? std::move(inputs) : gjson{};
     d.applied_addr = e.addr;
     d.applied_mod = d.mod;
@@ -2800,6 +2803,17 @@ void register_buff(Def& d, uintptr_t world) {
         std::memcpy(rec.data() + fid->offset, &id, 4);
         dress(d, B.type, rec.data(), rec.size());
         put_words(dst, rec.data(), rec.size());
+        // its lists become its own: the copy points at its base's, and a value set on the clone would change the base and every
+        // other clone of it (kiln#387). One with no memory near it for a copy stays the base's, as all of them did before
+        // 0.2.0-dev.33.33, and the clone says so: a buff that worked is not refused for want of room.
+        d.room_note.clear();
+        if (std::string shared; gd_own_buff_lists && !gd_own_buff_lists(dst, &shared)) {
+            d.room_note = "these lists are still its base's, so a value set in one changes the base buff and its other clones too (" + shared + ")";
+            static uint32_t said = 0;
+            if (++said <= 8)
+                LOGW("gamedata: buff %s: %s%s", d.name.c_str(), d.room_note.c_str(),
+                     said == 8 ? "; any more like it say so in their definition's warnings only" : "");
+        }
         d.data = dst;
         d.rebuild = false;
     }
@@ -3798,7 +3812,7 @@ void clones_world_reset() {
         if (d.state == "registered" || d.state == "waiting") d.state = "pending";  // the next world registers them again
         if (d.section == KILN_GD_SEQUENCES && d.data) { d.state = "pending"; d.problem.clear(); }
         d.sequence_failures.clear();
-        d.room_note.clear();
+        if (d.section != KILN_GD_BUFFS) d.room_note.clear();  // a buff's is about its record, which stays
         d.worlds.clear();  // a new world may get the same address
         d.probed.clear();
         d.lookup_found.clear();

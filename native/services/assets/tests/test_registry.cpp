@@ -231,6 +231,7 @@ int main() {
     }
     const std::string one = store_registry_entry(item_id);
     check(!one.empty() && json::parse(one)["layers"][0]["origin"] == "gate", "store_registry_entry gives the entry: " + one.substr(0, 120));
+    check(store_registry_entry(ak(item)) == one, "by the resource's key: the same entry");
     check(store_registry_entry(fresh_id).empty(), "no entry, no JSON");
     const uint64_t g0 = store_registry_generation();
     op_revert_owner(mod_a);
@@ -850,6 +851,61 @@ int main() {
         std::printf("COST 100,000 reads: of the game's own copy %.1f ms, of a copy Kiln serves %.1f ms\n", game_ms, kiln_ms);
         op_revert_owner(mod_a);
         op_revert_owner(mod_b);
+    }
+
+    std::puts("-- 14: a pin composed over another owner's copy (kiln.playeranim: the villagers' graph over a mod's)");
+    {
+        const KilnOwner anim = 111;
+        g_names[anim] = {"", "kiln.playeranim", 1, true, true, {}};
+        constexpr uint32_t kPin = KILN_ASSET_PUT_OVERRIDE | KILN_ASSET_PUT_PIN;
+        const auto id = [](int i) { return "game:resource.b5ce8765/e0000006-0000-4000-8000-00000000000" + std::to_string(i); };
+        const auto refused = [](KilnOwner o, const Key& k, const std::string& bytes, uint32_t flags, const std::string& a, const std::string& b) {
+            const size_t from = g_log.size();
+            return put(o, k, bytes, flags) == KILN_ERR_UNAVAILABLE && logged(from, a, b);
+        };
+        const Key one = own_key(6, 0);
+        over(gen1, one, "WHOLE");
+        compose(anim, one, "+moves", kPin);
+        expect(one, "WHOLE+moves", "made from the served copy: taken, and served");
+        r = report();
+        check(layers_text(entry(r, id(0))) == "new-mod, kiln.playeranim*" && rivals(r, id(0)).empty(),
+              "one mod and Kiln's merge in its copy: both layers named, no conflict listed: " + rivals(r, id(0)));
+        check(refused(newer, one, "NEWER", KILN_ASSET_PUT_OVERRIDE, "pinned for this process", "") && refused(anim, one, "AGAIN", kPin, "pinned for this process", ""),
+              "pinned: no later put of anyone's");
+        op_revert_owner(gen1);
+        op_revert_owner(anim);
+        expect(one, "WHOLE+moves", "the mod goes, the service too: what is pinned stays served");
+        const Key two = own_key(6, 1);
+        over(gen1, two, "WHOLE");
+        over(mod_a, two, "OLD-A");
+        compose(content, two, "+patch");
+        compose(anim, two, "+moves", kPin);
+        expect(two, "WHOLE+patch+moves", "two mods, and Kiln's own changes in the served copy: over all of them");
+        check(rivals(report(), id(1)) == "new-mod over retex-a", "listed between the two mods: " + rivals(report(), id(1)));
+        clear();
+        expect(two, "WHOLE+patch+moves", "and it stays when all of them go");
+        const Key blind = own_key(6, 2);
+        data(blind);
+        std::thread([&] { over(gen1, blind, "WHOLE"); }).join();
+        check(refused(anim, blind, "G+moves", kPin, "pin refused", "has an item of that key"), "made from the game's own copy, a mod's came meanwhile: refused");
+        expect(blind, "WHOLE", "the mod's copy stays served");
+        const Key late = own_key(6, 3);
+        over(gen1, late, "WHOLE");
+        const std::string was = data(late);
+        std::thread([&] { over(newer, late, "NEWER"); }).join();
+        check(refused(anim, late, was + "+moves", kPin, "pin refused", "not made from the copy served now"), "another mod's copy is served meanwhile: refused");
+        expect(late, "NEWER", "nothing is added");
+        compose(anim, late, "+moves", kPin);
+        expect(late, "NEWER+moves", "read again: taken");
+        const Key mods_own = own_key(6, 4);
+        over(gen1, mods_own, "WHOLE");
+        const std::string theirs = data(mods_own);
+        check(refused(mod_a, mods_own, theirs + "+mine", kPin, "pin refused", "has an item of that key"), "only for Kiln's own services");
+        const Key skipped = own_key(6, 5);
+        check(put(gen1, skipped, "NEW", KILN_ASSET_PUT_NEW) == KILN_OK, "a \"new\" resource of a key the game has: the game does not take it");
+        compose(anim, skipped, "+moves", kPin);
+        expect(skipped, "G+moves", "and it refuses no pin");
+        clear();
     }
 
     if (g_fail)

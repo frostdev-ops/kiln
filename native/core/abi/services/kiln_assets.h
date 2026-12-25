@@ -139,6 +139,11 @@ enum {
  *   it (UI texture keys). revert_owner, and the revoke of the pinning owner, take that owner's other resources off and
  *   leave the pinned one served. A pin is refused (KILN_ERR_UNAVAILABLE, nothing added) while another owner has an
  *   item of the key: the later item of a key is the one served, so the pin could not hold.
+ *   Since 0.2.0-dev.33.33 with KILN_ASSET_PUT_OVERRIDE one such pin is taken: the calling thread read the key's served
+ *   copy (resource_read or resource_data) before, and that copy is still the one served. The pinned bytes then stand
+ *   right above it and are served from then on; the copy stays beneath, and may go without them. So a service that
+ *   merges into whatever is served reads, merges and pins on one thread (kiln.playeranim, the villager graph over a
+ *   mod's own copy of it). An item the game does not take (a "new" one of a key it has) refuses no pin.
  *  The player graph is reserved at all times: the key {GUID 21319e83-5087-4fff-8795-22997843649e,
  *   keen::anim_graph::runtime_graph::AnimationGraphResource2_0 (0xa345050e), part 0} takes only a put that carries
  *   KILN_ASSET_PUT_PIN. Every other put of it (a code call, an assets.json "resource" entry, a field override through

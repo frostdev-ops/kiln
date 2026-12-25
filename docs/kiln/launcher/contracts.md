@@ -1603,6 +1603,7 @@ Shared types (TypeScript names, defined in `commands.ts`; Rust in kiln-manage un
 | saves | `saves_backup` | gameId, note: string \| null | `SaveBackup` |
 | saves | `saves_restore` | gameId, backupId: string | null (game_running while it runs) |
 | saves | `saves_delete` | gameId, backupId: string | null |
+| saves | `saves_old_copies` | gameId | `OldSaveCopies[]` {folder, count} (0.2.0-dev.33.33: the `migrated` folders that hold saves of the old format. The game moved them there when it changed its save format and doesn't read them again: they are not in `saves_list` or `saves_slots` and don't count as used slots. Every backup holds them, those in Steam's `remote/migrated` too, which Steam's cloud doesn't have. An archive made from one (`SaveArchive.fromOldCopies`) goes back into that folder only, without Kiln's records of its day, and never over a different file: `saves_archive_slots` says `occupied` then and `saves_archive_restore` answers `conflict`, `allowOverwrite` or not) |
 | registry | `registry_pack_level_cap` | gameId | number \| null; read-only literal `balance.levelCap` from this install's enabled Kiln packs (including allowed drop-ins), even before the first start. Relative, conditional, conflicting or unreadable pack edits return null; the character editor then uses the applied registry report, then 50. |
 | editor | `editor_list_saves` | - | `EditorSaveFile[]` |
 | editor | `editor_file_info` | path: string | `EditorFileInfo` |

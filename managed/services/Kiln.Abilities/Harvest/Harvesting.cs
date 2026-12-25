@@ -17,8 +17,9 @@ public enum HarvestStatus
     /// (<see cref="Harvesting.TargetOf"/>).</summary>
     Ok = 0,
     /// <summary>Nothing to harvest with a hit: not a plant, bush, tree, rock or ore vein (the game's resource nodes), a
-    /// creature, a crop still growing, or one that is gathered by hand (with E: <c>Gameplay.Inject.Loot</c>) or keeps what
-    /// it gives in an inventory of its own (the game pays nothing for a hit on those).</summary>
+    /// creature, a crop still growing, or one that is gathered by hand (with E: <c>Gameplay.Inject.Loot</c>). Also a node with
+    /// an inventory of its own, such as a hazelnut bush with fruit, while it has just appeared: the game pays for a hit on it
+    /// once it has filled that inventory, normally a step later, so ask again then.</summary>
     NotHarvestable = 1,
     /// <summary>The entity (or its current growth stage) is not in the server world: gone, or never loaded. From
     /// <see cref="Harvesting.HitWith"/> also: the creature said to have struck is not.</summary>

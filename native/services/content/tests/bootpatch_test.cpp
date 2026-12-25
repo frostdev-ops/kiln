@@ -342,6 +342,12 @@ void reference_sets() {
     check(faults.empty() && bytes_at(32, 0) && u32_at(48) == 0 && bytes_at(104, 0) && u32_at(120) == 0, "the id of no reference is 0");
     check(bytes_at(52, 0) && u32_at(68) == 0x07070707, "an id that was not the reference's stays");
     vanilla_id(48, 0x07070707), vanilla_id(120, 0x07070707);
+    // and it is the game's own that says so, not what an earlier patch of the mod left (as for a data rule)
+    const std::vector<uint8_t> game = g_refs_vanilla;
+    std::fill_n(g_refs_vanilla.begin() + 32, 16, uint8_t(0));  // no sequence, its id from elsewhere
+    run(docs_of({{"a", "k1", doc({{"cast.sequence", A}})}, {"a", "k2", doc({{"cast.sequence", "none"}})}}));
+    check(faults.empty() && bytes_at(32, 0) && u32_at(48) == 0x07070707, "none after the mod's own reference: the game's id from elsewhere is back");
+    g_refs_vanilla = game;
     // the patch's own id beside its own reference is the author's, though "item" sorts before "itemRef"
     run(docs_of({{"a", "k1", doc({{"item", 5}, {"itemRef", A}})}}));
     check(faults.empty() && bytes_at(104, 0xaa) && u32_at(120) == 5, "an id the patch sets itself stays");

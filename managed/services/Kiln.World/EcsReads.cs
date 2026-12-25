@@ -22,14 +22,14 @@ internal unsafe struct EcsReadsTable
     public delegate* unmanaged[Cdecl]<ulong, EcsObjectRefNative*, byte*, int> TemplateUuid;
 }
 
-/// <summary>kiln.world's table as far as template_component (kiln_world.h, 672 bytes since 0.2.0-dev.32.9; abi.json
-/// "KilnWorldApiTemplateComponent"): every member before it, then the one member. A caller uses it only when
-/// header.size covers it.</summary>
+/// <summary>kiln.world's table as far as template_read (kiln_world.h, 688 bytes since 0.2.0-dev.33.33; abi.json
+/// "KilnWorldTemplateReadApi"): every member before it, then the one member. A caller uses it only when header.size
+/// covers it.</summary>
 [StructLayout(LayoutKind.Sequential)]
-internal unsafe struct TemplateComponentTable
+internal unsafe struct TemplateReadTable
 {
-    public fixed long Before[83];   // 0..664: the v4 table, the ECS reads and writes, the named services, ecs_registration, ecs_compare_exchange_by
-    public delegate* unmanaged[Cdecl]<uint, uint, uint*, void*> TemplateComponent;
+    public fixed long Before[85];   // 0..680: the v4 table with its appended members up to template_component, then find_bounded
+    public delegate* unmanaged[Cdecl]<uint, uint, void*, uint, uint*, int> TemplateRead;
 }
 
 [StructLayout(LayoutKind.Sequential)]

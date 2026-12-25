@@ -541,6 +541,13 @@ def sync_definitions(p):
         "all": {"sync": 1, "kind": "pose", "loop": False, "timed": 1, "clip": "x"}}}))
 
 
+def villager_definitions(p):
+    move = {"like": "Parry_FullBody", "clip": "x"}
+    p("villagers", json.dumps({"format": 1, "states": {
+        "yes": dict(move, villagers=True), "no": dict(move, villagers=False), "word": dict(move, villagers="yes"), "null": dict(move, villagers=None),
+        "one": dict(move, villagers=1), "pose": dict(move, kind="pose", villagers=True), "all": {"villagers": 1, "speed": 0, "extra": 1}}}))
+
+
 def blend_definitions(p):
     two = {"-1": "x", "1": "z"}
 
@@ -608,7 +615,8 @@ def definitions(out):
                                "clips": None if s.blend is None else [[wtf(ref), guid] for ref, guid in s.clips()],
                                "blends": None if s.blend is None else
                                [[wtf(b.name), b.number, b.own, b.smoothing, b.circular, [x[0] for x in b.items]] for b in s.blend.blends()],
-                               "numbers": [[wtf(n), number] for n, number in s.numbers()], "timed": s.timed, "sync": s.sync}
+                               "numbers": [[wtf(n), number] for n, number in s.numbers()], "timed": s.timed, "sync": s.sync,
+                               "villagers": s.villagers}
                               for s in ms.states]
         except PS.DefinitionError as e:
             case["error"] = wtf(definition_error(e))
@@ -641,6 +649,7 @@ def definitions(out):
     blend_definitions(p)
     timed_definitions(p)
     sync_definitions(p)
+    villager_definitions(p)
     p("a state twice", '{"format": 1, "states": {"a": {"clip": "x", "like": "L"}, "b": {"clip": "x", "like": "L"}, "a": {"clip": "y", "like": "L"}}}')
     p("a key twice in a state", '{"format": 1, "states": {"a": {"clip": "x", "clip": "y", "like": "L"}}}')
     for i, text in enumerate(["{", '{"format": 1, "states": {},}', '// c\n{"format": 1, "states": {}}', '{"format": 1, "states": {"a": {"clip": "x", "like": "L", "speed": NaN}}}',

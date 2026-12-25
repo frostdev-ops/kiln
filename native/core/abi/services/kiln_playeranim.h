@@ -82,7 +82,25 @@ typedef struct KilnPaState {
     /* Since 0.2.0-dev.33.31. A caller built before it gives the smaller size and gets what that holds. */
     uint32_t sync;     /* 1: a pose that begins as far through its clip as the pose before it (its "sync") */
     uint32_t reserved; /* 0 */
+    /* Since 0.2.0-dev.33.33. */
+    uint32_t villagers;       /* 1: the mod asks for this state in the villagers' graph too (its "villagers") */
+    uint32_t villager_status; /* KILN_PA_LIVE ... of it in the villagers' graph; read it only when villagers is 1 */
+    KilnStr villager_reason;  /* why it is not in the villagers' graph; empty when it is, or when villagers is 0 */
 } KilnPaState;
+
+/* Whose animation graph a resource is, as this side serves it: KilnPaGraphInfo.source. */
+enum {
+    KILN_PA_SOURCE_GAME = 0, /* the game's own */
+    KILN_PA_SOURCE_KILN = 1, /* Kiln's merge (into the game's graph, or into a mod's: KilnPaGraphInfo.mod) */
+    KILN_PA_SOURCE_MOD = 2,  /* a mod's graph in place of, or beside, the game's */
+};
+
+typedef struct KilnPaGraphInfo {
+    uint32_t size;   /* set by the caller */
+    uint32_t source; /* KILN_PA_SOURCE_* */
+    KilnStr mod;     /* MOD: that mod; KILN: the mod whose graph Kiln merged into; empty otherwise */
+    KilnStr hash;    /* of the served bytes, as graph_hash (for Kiln's own merge that one); "0000000000000000" for the game's own */
+} KilnPaGraphInfo;
 
 /* Qualified once on the server tick; every animation operation rechecks the entity. */
 typedef struct KilnPaTarget {
@@ -207,6 +225,16 @@ typedef struct KilnPlayerAnimApi {
     /* Server tick outside programs. The server world's clock in this step, in nanoseconds: what KilnPaSequence.time counts.
      * KILN_ERR_UNAVAILABLE when it cannot be read. */
     KilnResult(KILN_CALL* clock)(int64_t* now);
+
+    /* ---- any animation graph (appended in 0.2.0-dev.33.33; check header.size before calling) ---- */
+    /* Any thread. guid: an animation graph resource (game byte order), such as the one a creature's template names.
+     * KILN_ERR_NOT_FOUND: there is no such graph; KILN_ERR_UNAVAILABLE: it cannot be asked yet (the game's resource
+     * service isn't up). */
+    KilnResult(KILN_CALL* graph_info)(const uint8_t guid[16], KilnPaGraphInfo* out);
+    /* Any thread. *out = 1 when the served graph enters a state on this state-input id (the FNV-1a-32 of the state GUID a
+     * sequence's SetAnimationEvent names), 0 when it does not. An overlay's id is not such an id. KILN_ERR_NOT_FOUND: no
+     * such graph; KILN_ERR_UNAVAILABLE: this build's graph cannot be read. */
+    KilnResult(KILN_CALL* graph_enters)(const uint8_t guid[16], uint32_t state_id, uint32_t* out);
 } KilnPlayerAnimApi;
 
 #ifdef __cplusplus

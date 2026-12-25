@@ -33,7 +33,12 @@ player's graph nests its melee machines:
     used_rule / inputs / syncNodes follow; the villager's own nodes stay byte for byte, except Main (whose states and global
     transitions grow, and whose Run global transition accepts Sprint too when absent), Walk's SelectPoseByBool (whose male and female
     inputs become speed-driven Walk-to-Run-to-Sprint BlendSpace_1D nodes on the game's smoothed speed parameter 0x251ea4f4) and Run's
-    SelectPoseByBool (whose male and female inputs become speed-driven Run-to-Sprint BlendSpace_1D nodes synced with Walk's)."""
+    SelectPoseByBool (whose male and female inputs become speed-driven Run-to-Sprint BlendSpace_1D nodes synced with Walk's).
+ 8. a villager graph with one of Kiln's nodes in it is a copy that was made with these moves (a cook's copy of the game's graph has them,
+    and so has a dump from a running game): it is served as it is, its bytes untouched, when the moves in it are whole: Kiln's combat nodes
+    there and linked as rule 3 links them, Main entering the wrapper on the list, every id of rule 3 on the list, every transplanted
+    state entered as the player's graph enters it, every node of rule 2 there. What else the copy holds or changed (states of its own,
+    other blend times, its walk) is its author's. The report has "already": true and counts nothing as added."""
 import copy
 import hashlib
 import struct
@@ -104,6 +109,11 @@ USES = {
                                         "animationGenderAlternative", "animationHash", "animationGenderAlternativeHash",
                                         "hasSequences", "inputId"),
 }
+
+
+# Rule 8: Kiln's combat nodes and their kinds.
+KINDS = {"machine": "StateMachine", "layer": "LayerBlend", "pose": "PoseResult", "wrapper": "StateMachineState",
+         "list": "IdParameterEqualsConstantList"}
 
 
 class MergeOff(PG.MergeOff):
@@ -259,8 +269,8 @@ def _sprint_clip(gp):
     return cur
 
 
-def _find(gv, gp, types):
-    """Rule 1. -> (Main, [(state, machine, entry)], overlay machine, villager layer over Main, loco dict)."""
+def _find(gv, gp, types, already=False):
+    """Rule 1. -> (Main, [(state, machine, entry)], overlay machine, villager layer over Main, loco dict; None when `already`)."""
     if gv.value["hierarchy"] != gp.value["hierarchy"]:
         raise MergeOff(f"the villager's graph is on skeleton {gv.value['hierarchy']}, the player's on {gp.value['hierarchy']}")
     main = _one([m for m in gv.machines if m["debugName"] == VILLAGER_MAIN and m["parentStateMachineStateId"]["value"] == 0],
@@ -287,6 +297,8 @@ def _find(gv, gp, types):
         raise MergeOff("the player's graph has no IdParameterEqualsConstantList or PoseResult to copy")
     if "BlendSpace_1D" not in gv.first or not gv.first["BlendSpace_1D"]["value"]["items"]:
         raise MergeOff("the villager's graph has no BlendSpace_1D to copy")
+    if already:
+        return main, picked, overlay, layer, None
     _, walk_pose, walk_sel, walk_a, walk_b, walk_key = _gender_pose(gv, VILLAGER_WALK)
     run_state, run_pose, run_sel, run_a, run_b, run_key = _gender_pose(gv, VILLAGER_RUN)
     if walk_key != run_key:
@@ -318,6 +330,53 @@ def _find(gv, gp, types):
             "run_sel": run_sel, "run_a": run_a, "run_b": run_b, "sprint": sprint, "a_female": not walk_key[0], "run_gt_idx": run_gt_idx,
             "run_entry_id": run_entry_id}
     return main, picked, overlay, layer, loco
+
+
+def _already(gv, gp, types, report):
+    """Rule 8. False when the graph holds none of Kiln's nodes; True when it holds the moves whole."""
+    if not any(node_id(r) in gv.by_id for r in ROLES):
+        return False
+    here = {r: gv.by_id.get(node_id(r)) for r in KINDS}
+    broken = "the graph holds Kiln's moves already, but not whole: "
+    for r, kind in KINDS.items():
+        if here[r] is None or here[r]["type"] != kind:
+            raise MergeOff(f"{broken}no {kind} kiln.villager.{r}")
+    main, picked, overlay, _, _ = _find(gv, gp, types, already=True)
+
+    def entered(machine, sid, cond):
+        return {"value": sid} in machine["states"] and any(e["toState"]["value"] == sid and e["conditionNode"]["value"] == cond
+                                                            for e in machine["globalTransitions"][:machine["numGlobalTransitions"]])
+
+    for r, field, to in (("wrapper", "poseResult", node_id("pose")), ("pose", "input", node_id("layer")), ("layer", "base", node_id("machine")),
+                         ("layer", "layer", overlay["id"]["value"])):
+        if here[r][field]["value"] != to:
+            raise MergeOff(f"{broken}{field} of kiln.villager.{r} is {_h(here[r][field]['value'])}, not {_h(to)}")
+    if not entered(main, node_id("wrapper"), node_id("list")):
+        raise MergeOff(f"{broken}{VILLAGER_MAIN} does not enter {NAME}")
+    entry_ids = []
+    for state, machine, entry in picked:
+        where = f"{machine['debugName']}/{state['debugName']}"
+        if not entered(here["machine"], state["id"]["value"], entry["conditionNode"]["value"]):
+            raise MergeOff(f"{broken}{NAME} does not enter {where} as the player's graph does")
+        for x in _entry_ids(gp, gp.by_id.get(entry["conditionNode"]["value"]), f"the player's state {where}"):
+            if x not in entry_ids:
+                entry_ids.append(x)
+    used = {x["value"] for x in here["list"]["values"]} & {x["value"] for x in gv.value["usedInputIds"]["parameterIds"]}
+    for x in entry_ids:
+        if x not in used:
+            raise MergeOff(f"{broken}{NAME} is not entered on {_h(x)}")
+    reached = _closure(gp, [x for state, _, entry in picked for x in (state["id"]["value"], entry["conditionNode"]["value"])] + [overlay["id"]["value"]])
+    for v in gp.nodes:
+        x = v["id"]["value"]
+        if x in reached and (x not in gv.by_id or gv.by_id[x]["type"] != v["type"]):
+            raise MergeOff(f"{broken}the {v['type']} {_h(x)} of the player's graph is not in it")
+    report["machine"] = VILLAGER_MAIN
+    report["states"] = [f"{m['debugName']}/{s['debugName']}" for s, m, _ in picked]
+    report["styles"] = [k for k, _ in STYLES]
+    report["entryIds"] = len(entry_ids)
+    report["copies"] = len(reached)
+    report["already"] = True
+    return True
 
 
 def _check_villager_used(gv):
@@ -490,6 +549,8 @@ def merge(villager_raw, player_raw, types):
             gv, gp = PG.Graph(value), PG.Graph(player)
         except PG.MergeOff as e:
             raise MergeOff(str(e)) from None
+        if _already(gv, gp, types, report):
+            return _finish(report, "merged", raw=villager_raw, out=villager_raw)
         _check_villager_used(gv)
         main, picked, overlay, layer, loco = _find(gv, gp, types)
         out = _build(gv, gp, types, main, picked, overlay, layer, loco, report)

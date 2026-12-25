@@ -95,7 +95,7 @@ One resource patch of his template, owned by the first mod that names him:
   never fights by itself, also where a mod's order or Kiln's brain switch is not there.
 
 The body is written into the template Kiln serves, so a mod that replaces that template whole keeps the body (since
-0.2.0-dev.33.32, [assets.md](assets.md)); remove that mod and the body is back at the next start.
+0.2.0-dev.33.33, [assets.md](assets.md)); remove that mod and the body is back at the next start.
 
 His faction (the players' side), home, bed, routine, dialogue and every component of his own stay. No loot, no XP
 source, no fall, drowning or spawn-time components. Health and level are per villager and not saved: Kiln sets them again

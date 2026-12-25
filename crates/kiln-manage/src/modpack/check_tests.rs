@@ -340,6 +340,34 @@ fn the_stored_form_is_assembled_and_checked() {
     std::fs::remove_dir_all(&d).ok();
 }
 
+/// Since 0.2.0-dev.33.31 the game leaves one broken block out and loads the mod's other blocks, and `kiln lint` calls
+/// such a block an error (KL314, KL327). The pack check warns: it must not refuse what the game only leaves a block out of.
+/// A file the lint refuses for itself is an error as before.
+#[test]
+fn a_layer_block_the_game_would_leave_out_warns_and_does_not_refuse_the_pack() {
+    let d = tmp("leftout");
+    let a = kiln("a", &[("content/x.json", &content(json!({"format": 1, "items": {"X": {"weight": 1}}})))], json!({}));
+    let gltf = content(json!({"asset": {"version": "2.0"}, "animations": [{"name": "Idle"}]}));
+    let blocks = content(json!({"format": 1,
+        "vfx": {"spark": {"light": {"radius": 2}}},
+        "effects": {"good": {"vfx": "spark"}, "bad": {"vfx": "spork"}},
+        "animations": {"fox-moves": {"clips": "models/fox.gltf", "idle": "Idle", "walk": "Wlak"}}}));
+    let layered = |tag: &str, blocks: &[u8]| {
+        let layer = kiln("pack.test-pack", &[("blocks/a.json", blocks), ("models/fox.gltf", &gltf)], json!({"loadAfter": ["a"]}));
+        let p = d.join(format!("{tag}.kilnpack"));
+        whole(&p, &index(&[&a], Some(&layer), json!({})), &[&a], Some(&layer), &[]);
+        check(Input::Pack(&p), &opts(&d)).unwrap()
+    };
+    let r = layered("left-out", &blocks);
+    assert!(r.ok && r.complete, "{:#?}", r.findings);
+    for code in [crate::lint::codes::BLOCK_REF, crate::lint::codes::BLOCK_COOK] {
+        assert!(codes(&r, Level::Warning).iter().any(|c| c == code), "{code}: {:#?}", r.findings);
+    }
+    let broken = layered("broken", &content(json!({"format": 1, "effects": {"bad": {"vfx": 5}}})));
+    assert!(!broken.ok, "{:#?}", broken.findings);
+    std::fs::remove_dir_all(&d).ok();
+}
+
 #[test]
 fn identification_order_and_flags() {
     let mk = |id: &str, hash: &str, credit: Option<Value>| -> PackMod {

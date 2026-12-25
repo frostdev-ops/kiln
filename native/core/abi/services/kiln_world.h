@@ -1403,10 +1403,14 @@ typedef struct KilnWorldApi {
      * what the game's own programs read through a `tpl` slot (the game's GetTemplateComponent: the template resource's
      * data, shared and read-only), with the component type's reflected size (kiln.types) in *size. Server world, tick
      * thread or inside a Kiln program's update, and never inside a wrap stage, as component(). NULL (*size 0) when the
-     * entity has no template value of that component, kiln.types does not know the hash, GetTemplateComponent did not
-     * resolve on this build, or there is no server world. The bytes are the template's: never write through the
-     * pointer, and copy what you keep (it is valid for the current step). Kiln.Game's per-build aliases read a
-     * template's value through it where the game does (docs/kiln/typegen.md §7). */
+     * entity has no template value of that component (its template doesn't list one, whatever the entity itself has),
+     * kiln.types does not know the hash, a part of the read did not resolve on this build (capability
+     * world.template_values), or there is no server world. Never a pointer that cannot be read (since 0.2.0-dev.33.33;
+     * before, a component without a template part, such as DefaultInventory, could answer one); for a component added to
+     * the living entity, or taken off and put back, the template's own value and not what the game's slot then points at
+     * (docs/re/world.md). The bytes are the template's: never write through the pointer, and copy what you keep (it is
+     * valid for the current step), or let template_read below copy it. Kiln.Game's per-build aliases read a template's
+     * value through it where the game does (docs/kiln/typegen.md §7). */
     const void*(KILN_CALL* template_component)(KilnEntity entity, uint32_t hash, uint32_t* size);
 } KilnWorldApi;
 
@@ -1417,6 +1421,17 @@ typedef struct KilnWorldBoundedFindApi {
     KilnResult(KILN_CALL* find_bounded)(uint32_t hash, KilnEntity* out, uint32_t capacity, uint32_t max_slots,
                                        uint32_t* out_count);
 } KilnWorldBoundedFindApi;
+
+/* Additive extension of kiln.world v4, since 0.2.0-dev.33.33 (the table is 688 bytes with it; check base.base.header.size). */
+typedef struct KilnWorldTemplateReadApi {
+    KilnWorldBoundedFindApi base;
+    /* template_component as a guarded copy: the value's first `capacity` bytes into `out` (NULL with capacity 0: only
+     * the size), all of its bytes in *size (NULL allowed; 0 unless KILN_OK). KILN_ERR_NOT_FOUND where
+     * template_component answers NULL for the entity and component; KILN_ERR_WRONG_THREAD off the tick thread or inside
+     * a wrap stage; KILN_ERR_UNAVAILABLE without a server world, or where world.template_values did not resolve;
+     * KILN_ERR_INVALID_ARGUMENT for entity or hash 0, or a capacity without `out`. */
+    KilnResult(KILN_CALL* template_read)(KilnEntity entity, uint32_t hash, void* out, uint32_t capacity, uint32_t* size);
+} KilnWorldTemplateReadApi;
 
 enum {
     KILN_WORLD_CAP_WRITE_OTHER = 1u << 0,
@@ -1486,5 +1501,7 @@ static_assert(offsetof(KilnWorldApi, ecs_compare_exchange_by) == 656,
               "kiln.world ecs_compare_exchange_by appends at 656 (table 664 bytes, x64; G5b)");
 static_assert(offsetof(KilnWorldApi, template_component) == 664 && sizeof(KilnWorldApi) == 672,
               "kiln.world template_component appends at 664 (table 672 bytes, x64; 0.2.0-dev.32.9)");
+static_assert(offsetof(KilnWorldTemplateReadApi, template_read) == 680 && sizeof(KilnWorldTemplateReadApi) == 688,
+              "kiln.world template_read appends at 680 (table 688 bytes, x64; 0.2.0-dev.33.33)");
 #endif
 #endif
