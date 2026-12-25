@@ -9,6 +9,7 @@ import graph as graphs
 import keys
 from execute import OVERSELL, PATIENCE_S
 from formats import EXIT, PipeError
+from shared import shareable
 
 
 @dataclasses.dataclass
@@ -31,12 +32,15 @@ class Plan:
     seconds: float
 
 
-def estimate(store, step, cls):
-    """Median of the last five passes on this class of machine, else on any, else est_s."""
+def estimate(store, step, cls, times=None):
+    """Median of the last five passes on this class of machine, else on any, else what the door knows (times: {step: seconds}),
+    else est_s."""
     for want in (cls, None):
         found = [r["wall_s"] for r in store.last(step.name, 5, verdict="PASS", cls=want) if r["reused_from"] is None]
         if found:
             return statistics.median(found), True
+    if times and step.name in times:
+        return times[step.name], True
     return step.est_s, False
 
 
@@ -55,6 +59,17 @@ def choose(graph, target, only=()):
     return [s for s in steps if s.name in names]
 
 
+def ahead(steps):
+    """What can be made before the release's commit exists: everything that is built and does not see version, commit or date,
+    directly or through a dependency."""
+    names, out = set(), []
+    for s in steps:
+        if s.reused and not s.stamp and not s.problem and not s.inputs and set(s.deps) <= names:
+            names.add(s.name)
+            out.append(s)
+    return out
+
+
 def hash_inputs(steps, folders, threads):
     """Reads the files of the input folders that these steps name."""
     wanted = {}
@@ -67,8 +82,8 @@ def hash_inputs(steps, folders, threads):
             for name, paths in wanted.items()}
 
 
-def make(graph, target, steps, tree, folders, store, machine, fresh=False, keep_unnamed=True):
-    """Call hash_inputs first."""
+def make(graph, target, steps, tree, folders, store, machine, fresh=False, *, anew=(), shared=None, times=None):
+    """Call hash_inputs first. shared: the store behind the door (shared.Shared), whose door also brings the machine for effects."""
     rows, digests, missing = [], {}, []
     for s in steps:
         key, material = None, None
@@ -76,11 +91,16 @@ def make(graph, target, steps, tree, folders, store, machine, fresh=False, keep_
             material = keys.material(s, tree, folders, digests, image=keys.image_of(s, machine.name))
             key = keys.key_of(material)
         old = store.result(s.name, key) if key else None
-        est, measured = estimate(store, s, machine.cls)
+        again = fresh or s.name in anew
+        there = False
+        if shared and key and not again and not (old and store.usable(old)) and shareable(s, keys.image_of(s, machine.name)):
+            far = shared.look(s.name, key)
+            old, there = far or old, far is not None
+        est, measured = estimate(store, s, machine.cls, times)
         if s.problem:
             missing.append((EXIT["BROKEN"], f"{s.name}: {s.problem}"))
-        lacks = [n for n in s.needs if not machine.offers(n)]
-        if s.reused and old and not fresh and store.usable(old):
+        lacks = [n for n in s.needs if not machine.offers(n) and not (shared and n == "pc")]
+        if s.reused and old and not again and (there or store.usable(old)):
             digests[s.name] = old["digest"]
             rows.append(Row(s, key, "take", f"stored: made on {old['machine']}, {old['began']}", 0.0, True))
             continue
@@ -89,8 +109,8 @@ def make(graph, target, steps, tree, folders, store, machine, fresh=False, keep_
         missing += [(EXIT["INFRA"], f"{s.name}: {why}") for why in (tree.away(p) for p in s.src if tree.files[p][0] == keys.SUBMODULE) if why]
         if key is None:
             because = "after " + ", ".join(d for d in s.deps if d not in digests)[:60]
-        elif fresh:
-            because = "--fresh"
+        elif again:
+            because = "--fresh" if fresh else "--anew"
         elif s.reused:
             because = what_changed(store, s, material)
         elif old:
@@ -122,8 +142,9 @@ def what_changed(store, step, material):
     return "; ".join(lines[:2]) + (f" and {len(lines) - 2} more" if lines[2:] else "")
 
 
-def forecast(rows, machine):
-    """(seconds, steps that never fit): the engine's own rule played through with the estimates."""
+def forecast(rows, machine, more=0):
+    """(seconds, steps that never fit): the engine's own rule played through with the estimates. more: so many helpers like this
+    machine. Effects that it does not offer run on a machine of their own."""
     ways, by_name = {}, {r.step.name: r for r in rows}
     for r in reversed(rows):
         ways[r.step.name] = ways.get(r.step.name, 0.0) + r.est_s
@@ -133,22 +154,27 @@ def forecast(rows, machine):
     left = {r.step.name: set(r.step.deps) for r in rows if r.step not in impossible}
     done = {r.step.name for r in rows if r.action == "take"} | {s.name for s in impossible}
     left = {n: d - done for n, d in left.items() if n not in done}
-    cores, ram, now, running, held = int(machine.cores * OVERSELL), machine.ram_gb, 0.0, [], {}
+    rooms = [[int(machine.cores * OVERSELL), machine.ram_gb] for _ in range(1 + more)]
+    pc = [1 << 20, 1e9]
+    now, running, held = 0.0, [], {}
     while left or running:
+        full = False   # one waits too long for room here: nothing smaller goes past it, only to helpers
         for n in sorted((n for n, d in left.items() if not d), key=lambda n: -ways[n]):
             s = by_name[n].step
             want = min(s.cores, machine.cores)
-            grant = min(want, cores)
-            if grant >= (want + 1) // 2 and s.ram_gb <= ram:
-                cores, ram = cores - grant, ram - s.ram_gb
-                heapq.heappush(running, (now + by_name[n].est_s, n, grant, s.ram_gb))
-                del left[n]
-            elif now - held.setdefault(n, now) > PATIENCE_S:
-                break
+            for room in [pc] if "pc" in s.needs and not machine.offers("pc") else rooms[full:1] if s.inputs else rooms[full:]:
+                grant = min(want, room[0])
+                if grant >= (want + 1) // 2 and s.ram_gb <= room[1]:
+                    room[0], room[1] = room[0] - grant, room[1] - s.ram_gb
+                    heapq.heappush(running, (now + by_name[n].est_s, n, grant, s.ram_gb, id(room), room))
+                    del left[n]
+                    break
+            else:
+                full |= now - held.setdefault(n, now) > PATIENCE_S
         if not running:
             break
-        now, n, grant, gb = heapq.heappop(running)
-        cores, ram = cores + grant, ram + gb
+        now, n, grant, gb, _, room = heapq.heappop(running)
+        room[0], room[1] = room[0] + grant, room[1] + gb
         for d in left.values():
             d.discard(n)
     return now, impossible

@@ -5,6 +5,8 @@ import os
 import subprocess
 import sys
 
+from tests.made_up_door import SeveralMachines
+
 from . import made_up
 
 STEPS = '''
@@ -189,3 +191,15 @@ class Get(made_up.MadeUp):
         self.assertIn("tool: third/x is a submodule and not here: git submodule update --init third/x", self.pipe("plan", "program").stdout)
         r = self.pipe("get", "program", "--to", self.to, want=3)
         self.assertIn("third/x is a submodule and not here", r.stdout)
+
+
+class FromAnotherMachine(SeveralMachines):
+    def test_what_the_shared_store_has_is_not_built_again(self):
+        self.home_run()
+        self.door.cut("")
+        self.door.connect("", self.box("two"))
+        self.until(lambda: os.path.exists(f"{self.box('two')}/door"), "the door's first word")
+        to = f"{self.home}/to"
+        self.ended(self.start("two", "get", "prog", "--to", to, "--post", self.box("two"), "--cores", "2", "--ram-gb", "2"), "two")
+        self.assertEqual({}, self.where("two"), "nothing was started there")
+        self.assertEqual("42\n", subprocess.run([f"{to}/bin/prog"], check=True, capture_output=True, text=True).stdout)

@@ -12,11 +12,12 @@ import os
 import shutil
 import time
 
-from formats import SHA256, STORE_SCHEMA, PipeError, canonical, check_result, infra, write_atomic
+from formats import SHA256, STORE_SCHEMA, PipeError, bad_outputs, canonical, check_result, infra, link_leaves, write_atomic
 from keys import file_hash
 
 DAY = 86400
 CAP_GB = 60
+CACHE_GB, CACHE_DAYS = 40, 14
 KEPT_DAMAGED = 14 * DAY
 FICLONE = 0x40049409   # linux/fs.h: a file that shares the other one's blocks (btrfs, xfs)
 
@@ -26,6 +27,12 @@ class Store:
         """create=False: only looks (pipe plan) and leaves everything as it is; a store that is not there is empty."""
         self.looks = not create
         self.root = os.path.abspath(os.path.expanduser(root))
+        # What a release may take is what releases made: the results and object caches of all other runs lie beside those. The files
+        # themselves are one set, since each is checked by its hash
+        self.trust = os.environ.get("PIPE_TRUST", "")
+        if self.trust not in ("", "release"):
+            raise PipeError(f"PIPE_TRUST is {self.trust!r}, must be release or nothing")
+        self.rec, self.caches = (f"{self.root}/{d}" + (f".{self.trust}" if self.trust else "") for d in ("rec", "cache"))
         self.damaged = []     # hashes whose blob was not what its name says
         self._checked = {}    # path -> stat of a blob whose hash this process has checked
         fmt = f"{self.root}/format"
@@ -46,6 +53,7 @@ class Store:
         if create:
             for d in ("blob", "rec", "tmp", "lock", "cache", "part"):
                 os.makedirs(f"{self.root}/{d}", exist_ok=True)
+            os.makedirs(self.rec, exist_ok=True)
 
     # ------------------------------------------------------------ bytes
 
@@ -54,20 +62,25 @@ class Store:
             raise ValueError(f"not a SHA-256: {sha!r}")
         return f"{self.root}/blob/{sha[:2]}/{sha}"
 
-    def _tmp(self):
+    def tmp(self):
+        """A name for a new file that becomes a blob, or goes."""
         return f"{self.root}/tmp/{os.getpid()}-{os.urandom(6).hex()}"
+
+    def adopt(self, tmp, sha):
+        """Keeps a file written under tmp(), whose hash the writer has checked while writing."""
+        self._settle(tmp, self._path(sha))
 
     def put_bytes(self, data):
         sha = hashlib.sha256(data).hexdigest()
         path = self._path(sha)
         if self.get(sha) is None:
-            tmp = self._tmp()
+            tmp = self.tmp()
             try:
                 with open(tmp, "xb") as f:
                     f.write(data)
                 self._settle(tmp, path)
             finally:
-                _gone(tmp)
+                gone(tmp)
         return sha
 
     def put_file(self, path, sha=None):
@@ -75,12 +88,12 @@ class Store:
         sha = sha or file_hash(path)
         size, to = os.path.getsize(path), self._path(sha)
         if self.get(sha) is None:  # also when a damaged one lies there: what was just made takes its place
-            tmp = self._tmp()
+            tmp = self.tmp()
             try:
                 link_or_copy(path, tmp)
                 self._settle(tmp, to)
             finally:
-                _gone(tmp)
+                gone(tmp)
         return sha, size
 
     def _settle(self, tmp, path):
@@ -137,13 +150,13 @@ class Store:
 
     def put_result(self, r):
         check_result(r)
-        folder = f"{self.root}/rec/{r['step']}"
+        folder = f"{self.rec}/{r['step']}"
         os.makedirs(folder, exist_ok=True)
         write_atomic(f"{folder}/{r['key']}.json", json.dumps(r, ensure_ascii=False, indent=1).encode() + b"\n")
 
     def result(self, step, key):
-        """The record, or None: not there, damaged, or of another format."""
-        return self._record(f"{self.root}/rec/{step}/{key}.json", step)
+        """The record, or None: not there, damaged, or of another format. What a release made is good for everybody."""
+        return self._record(f"{self.rec}/{step}/{key}.json", step) or (None if self.trust else self._record(f"{self.root}/rec.release/{step}/{key}.json", step))
 
     @staticmethod
     def _record(path, step):
@@ -156,7 +169,7 @@ class Store:
 
     def last(self, step, n=1, verdict=None, cls=None, among=100):
         """The newest n records of a step, newest first; those of a verdict or a machine class are looked for among the newest 100."""
-        folder = f"{self.root}/rec/{step}"
+        folder = f"{self.rec}/{step}"
         try:
             names = [e for e in os.scandir(folder) if e.name.endswith(".json")]
         except FileNotFoundError:
@@ -172,18 +185,28 @@ class Store:
 
     def usable(self, r):
         """A PASS whose every output is still here, whole."""
-        return r["verdict"] == "PASS" and all(self.get(o["sha256"]) for o in r["outputs"])
+        return r["verdict"] == "PASS" and all(self.get(o["sha256"]) and (o["mode"] != "link" or self._target(o)) for o in r["outputs"])
+
+    def _target(self, o):
+        """Where a link among the outputs points to, or None if that is out of them: no step of ours keeps such a link (execute.py)."""
+        data = self.read(o["sha256"]) if o["size"] < 4096 else None
+        target = os.fsdecode(data) if data and b"\0" not in data else ""
+        return target if target and not link_leaves(o["path"], target) else None
 
     def lay_out(self, r, folder):
         """Puts a result's outputs into a folder, read only. False if a blob is missing or damaged: make them again."""
+        if bad_outputs(r["outputs"]):   # a record is checked when it is read; this is for what came another way
+            raise PipeError(f"outputs that cannot be laid out: {bad_outputs(r['outputs'])}")
         for o in r["outputs"]:
             blob, to = self.get(o["sha256"]), os.path.join(folder, o["path"])
             if blob is None:
                 return False
             os.makedirs(os.path.dirname(to), exist_ok=True)
             if o["mode"] == "link":
-                with open(blob, "rb") as f:
-                    os.symlink(os.fsdecode(f.read()), to)
+                target = self._target(o)
+                if target is None:
+                    return False
+                os.symlink(target, to)
             elif o["mode"] == "755":  # a link would share the blob's mode
                 copy(blob, to)
                 os.chmod(to, 0o555)
@@ -192,8 +215,10 @@ class Store:
         return True
 
     def cache(self, name, image):
-        path = f"{self.root}/cache/{name}/{hashlib.sha256(image.encode()).hexdigest()[:16]}"
+        path = f"{self.caches}/{name}/{hashlib.sha256(image.encode()).hexdigest()[:16]}"
         os.makedirs(path, exist_ok=True)
+        with open(f"{path}.used", "wb"):   # when it was used last: what reads the folder changes the folder's own times
+            pass
         return path
 
     # ------------------------------------------------------------ several engines, and room
@@ -220,30 +245,53 @@ class Store:
         for folder, age in (("tmp", DAY), ("damaged", KEPT_DAMAGED)):
             for e in os.scandir(f"{self.root}/{folder}") if os.path.isdir(f"{self.root}/{folder}") else ():
                 if now - _mtime(e.path) > age:
-                    _gone(e.path)
-        for base, _, files in os.walk(f"{self.root}/rec"):
-            for n in files:
-                if n.endswith(".tmp") and now - _mtime(f"{base}/{n}") > DAY:
-                    _gone(f"{base}/{n}")
+                    _remove(e.path) if e.is_dir(follow_symlinks=False) else gone(e.path)
+        for kept in ("rec", "rec.release"):
+            for base, _, files in os.walk(f"{self.root}/{kept}"):
+                for n in files:
+                    if n.endswith(".tmp") and now - _mtime(f"{base}/{n}") > DAY:
+                        gone(f"{base}/{n}")
         for e in os.scandir(f"{self.root}/lock"):
             if now - _mtime(e.path) > DAY:
                 fd = os.open(e.path, os.O_RDWR)
                 try:
                     fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                    _gone(e.path)
+                    gone(e.path)
                 except BlockingIOError:
                     pass
                 finally:
                     os.close(fd)
 
+    def _trim_caches(self):
+        """A cache goes as a whole, since what lies in it may belong together: when no step used it for two weeks, and the one unused for
+        longest while all of them take more than CACHE_GB. What was used in the last day stays: a step may be at work in it."""
+        caches = []
+        names = [n for d in ("cache", "cache.release") if os.path.isdir(f"{self.root}/{d}") for n in os.scandir(f"{self.root}/{d}")]
+        for name in names:
+            for e in os.scandir(name.path) if name.is_dir() else ():
+                if e.is_dir(follow_symlinks=False):
+                    caches.append((_mtime(f"{e.path}.used") or e.stat().st_mtime, _size(e.path), e.path))
+        total = sum(size for _, size, _ in caches)
+        for used, size, path in sorted(caches):
+            idle = time.time() - used
+            if idle < DAY or (idle < CACHE_DAYS * DAY and total <= CACHE_GB * 1e9):
+                break
+            gone(f"{path}.packed")   # first, or a later cache of this name would count as filled (packs.py)
+            gone(f"{path}.used")
+            tmp = self.tmp()
+            os.rename(path, tmp)
+            _remove(tmp)
+            total -= size
+
     def trim(self):
         """Removes what was not used for longest until the blobs are under the store's cap (GB, in the file `cap`). What was used
-        in the last day stays, so a running engine loses nothing; and a blob that is gone is only a miss. cache/ and part/ do not count."""
+        in the last day stays, so a running engine loses nothing; and a blob that is gone is only a miss. part/ belongs to the labs, which tidy it themselves."""
         fd = self.try_lock("trim")
         if fd is None:
             return 0
         try:
             self._sweep()
+            self._trim_caches()
             try:
                 with open(f"{self.root}/cap", encoding="utf-8") as f:
                     cap = float(f.read()) * 1e9
@@ -263,7 +311,7 @@ class Store:
             for when, size, path in sorted(blobs):
                 if total - freed <= cap or time.time() - when < DAY:
                     break
-                _gone(path)
+                gone(path)
                 freed += size
             return freed
         finally:
@@ -296,6 +344,12 @@ def free_bytes(path):
     return s.f_bavail * s.f_frsize
 
 
+def least_free(path):
+    """So many bytes stay free on every disk that pipe writes to."""
+    s = os.statvfs(path)
+    return min(0.05 * s.f_blocks * s.f_frsize, 20e9)
+
+
 def disk_full(e, where):
     return infra(f"the disk of {where} is full ({e.strerror}): make room, then start the same command again; what is done stays done")
 
@@ -313,6 +367,37 @@ def _touch(path):
         pass
 
 
+def _size(folder):
+    """What the files in it take on the disk."""
+    total = 0
+    for base, _, files in os.walk(folder):
+        for n in files:
+            try:
+                total += os.lstat(f"{base}/{n}").st_blocks * 512
+            except FileNotFoundError:
+                continue
+    return total
+
+
+def open_walk(folder):
+    """os.walk that also gets into folders which a step closed, by opening them."""
+    os.chmod(folder, 0o755)
+    for base, dirs, files in os.walk(folder):
+        for d in dirs:
+            if not os.path.islink(f"{base}/{d}"):
+                try:
+                    os.chmod(f"{base}/{d}", 0o755)
+                except (FileNotFoundError, PermissionError):
+                    pass
+        yield base, dirs, files
+
+
+def _remove(folder):
+    for _ in open_walk(folder):
+        pass
+    shutil.rmtree(folder, ignore_errors=True)
+
+
 def _mtime(path):
     try:
         return os.stat(path).st_mtime
@@ -320,7 +405,7 @@ def _mtime(path):
         return 0.0
 
 
-def _gone(path):
+def gone(path):
     try:
         os.unlink(path)
     except FileNotFoundError:
