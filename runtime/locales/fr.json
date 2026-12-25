@@ -1971,6 +1971,10 @@
     "close": "Fermer",
     "tooltip": "{0}  ({1}/{2}, coût {3})",
     "paused": "Le jeu est en pause : ceci s'applique quand vous reprenez.",
+    "trimmed": {
+      "one": "Vos compétences coûtent maintenant plus que vos points de compétence : {count} niveau de compétence a été rendu. Le reste ne change pas.",
+      "other": "Vos compétences coûtent maintenant plus que vos points de compétence : {count} niveaux de compétence ont été rendus. Le reste ne change pas."
+    },
     "effect": {
       "attribute": "attribut {0} +{1}/niveau",
       "buff": "buff {0}",

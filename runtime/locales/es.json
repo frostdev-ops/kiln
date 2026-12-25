@@ -1971,6 +1971,10 @@
     "close": "Cerrar",
     "tooltip": "{0}  ({1}/{2}, coste {3})",
     "paused": "El juego está en pausa: esto se aplica al reanudar.",
+    "trimmed": {
+      "one": "Tus habilidades cuestan ahora más que tus puntos de habilidad, así que se ha devuelto {count} nivel de habilidad. El resto se queda como está.",
+      "other": "Tus habilidades cuestan ahora más que tus puntos de habilidad, así que se han devuelto {count} niveles de habilidad. El resto se queda como está."
+    },
     "effect": {
       "attribute": "atributo {0} +{1}/nivel",
       "buff": "efecto {0}",

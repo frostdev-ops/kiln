@@ -93,6 +93,14 @@ void set_pool_active_cb(void (*cb)(bool));
 bool backfill_missing_pools(const void* unlocked, void* tree);
 bool record_login_reset_notice(const void* unlocked);
 void record_login_reset_notice_entity(KilnEntity entity);
+// A tree over its points that the login guard gave levels back from (trim_afford.h): the player is told how many. False: whose
+// list it is isn't known yet (the caller asks again by entity).
+bool record_login_trim_notice(const void* unlocked, int levels);
+void record_login_trim_notice_entity(KilnEntity entity, int levels);
+// The list is a client world's: the server's own check decides what a tree keeps.
+bool client_list(const void* unlocked);
+// How many of the player's learned shadow nodes have no way to a root with this native list (a native node one hangs on goes last).
+int stranded_shadow(const void* unlocked, const uint32_t* ids, const uint8_t* levels, int slots);
 KilnResult t_pool_define(KilnStr pool_id, KilnStr display_name);
 KilnResult t_pool_remove(KilnStr pool_id);
 KilnResult t_pool_set_node(uint32_t node, KilnStr pool_id);

@@ -55,6 +55,7 @@
 #include "login_diagnostic.h"
 #include "save_repair.h"
 #include "tree.h"
+#include "trim_afford.h"
 
 namespace fs = std::filesystem;
 using namespace kiln::skills;
@@ -1111,9 +1112,13 @@ struct StripPending {
     uint64_t seq;
     uintptr_t comp;
     bool repair = false;  // kiln#236: the repair of a saved tree for the edited tree (not unknown ids)
+    bool trimmed = false;  // levels given back from a tree over its points (trim_afford.h)
 };
 std::vector<StripPending> g_strip_pending;
 std::vector<uintptr_t> g_reset_notice_pending;  // over-budget login resets when shadow::owner_of was idle
+std::vector<std::pair<uintptr_t, int>> g_trim_notice_pending;  // the same for trees that only gave levels back (list, levels)
+std::mutex g_trim_mu;
+trim::Sessions g_trim;  // trees over their points, while their levels are given back one by one (g_trim_mu)
 uint64_t g_strip_seq = 0;
 std::atomic<uint64_t> g_stripped{0};
 std::atomic<uint64_t> g_step{0};
@@ -1302,6 +1307,150 @@ void enqueue_reset_notice(const void* u) {
     if (g_reset_notice_pending.size() < 64) g_reset_notice_pending.push_back(reinterpret_cast<uintptr_t>(u));
 }
 
+const uint8_t* login_list(uint8_t* iter);
+// ---- a tree over its points (trim_afford.h): a level comes off instead of the game's reset of the whole tree ----
+// SEH part: asks the game for write access to the list, as the strip and the repair do.
+bool take_write(uint8_t* iter, const uint8_t* u) {
+    __try {
+        const auto wr = gf::skills::writeAccess::call(g_owner, iter + L.login_unlocked);
+        return wr.ok() && static_cast<const uint8_t*>(wr.value) == u;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+// SEH part: the list's ids and level bytes, as read_list read them.
+bool put_list(uint8_t* u, const trim::List& l) {
+    __try {
+        std::memcpy(u + kU_Ids, l.ids, sizeof l.ids);
+        std::memcpy(u + kU_Levels, l.levels, sizeof l.levels);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+// SEH part: the list as it is, whether or not the game counts it `initialized` yet.
+bool get_list(const uint8_t* u, trim::List& l) {
+    __try {
+        std::memcpy(l.ids, u + kU_Ids, sizeof l.ids);
+        std::memcpy(l.levels, u + kU_Levels, sizeof l.levels);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+// The game's own sum of spent points for the list as it is written now, as its join check counts it.
+std::optional<int> spent_now(uint8_t* ui, uint8_t* u, void* tree) {
+    const auto rebuilt = gf::skills::uiRebuild::call(g_owner, ui, u, tree);
+    if (!rebuilt.ok() || !rebuilt.value) return std::nullopt;
+    const auto spent = gf::skills::pointsSpent::call(g_owner, ui, ui + kUi_Levels, tree);
+    if (!spent.ok()) return std::nullopt;
+    return spent.value;
+}
+
+// The copy, before anything of a tree is given back: a file under Kiln's data folder, and kiln.log.
+void keep_copy(const trim::List& l) {
+    const std::string text = trim::copy_text(l);
+    std::string path = "not written";
+    try {
+        if (const std::string data = api_path(KILN_PATH_DATA); !data.empty()) {
+            static std::atomic<uint32_t> count{0};
+            SYSTEMTIME t{};
+            GetLocalTime(&t);
+            char name[64];
+            std::snprintf(name, sizeof name, "%04u%02u%02u-%02u%02u%02u-%u.txt", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond,
+                          ++count);
+            const fs::path dir = fs::path(widen(data)) / L"kiln.skills" / L"trees";
+            fs::create_directories(dir);
+            std::ofstream out(dir / name, std::ios::binary);
+            out << "# A character's skill tree that cost more than its skill points, as it was before (node id, level)\n" << text;
+            out.flush();
+            if (out) path = data + "\\kiln.skills\\trees\\" + name;
+        }
+    } catch (...) {
+    }
+    SI("a joining character's skill tree costs more than its skill points. The tree as it was (node id, level; the copy: %s):",
+       path.c_str());
+    std::string line;
+    int n = 0;
+    for (size_t at = 0, end; at < text.size(); at = end + 1) {
+        end = text.find('\n', at);
+        line += (line.empty() ? "" : ", ") + text.substr(at, end - at);
+        if (++n % 20 == 0 || end + 1 >= text.size()) {
+            SI("  %s", line.c_str());
+            line.clear();
+        }
+    }
+}
+
+// The join check says no for the points alone. True: the list is one level shorter and the check is to be asked again (it judges,
+// every step, until it passes). False: the list is as it was, and the game's answer stands.
+bool trim_one(uint8_t* iter, uint8_t* u, void* tree, uint8_t* ui) {
+    if (!g_guard_on.load(std::memory_order_relaxed) || shadow::client_list(u)) return false;
+    std::shared_ptr<const repair::Graph> graph;
+    {
+        std::lock_guard lock(g_repair_mu);
+        graph = g_repair;
+    }
+    trim::List now;
+    uint8_t* list = nullptr;
+    if (!graph || !read_list(iter, now.ids, now.levels, &list) || list != u) return false;
+    const auto at = reinterpret_cast<uintptr_t>(u);
+    std::lock_guard lock(g_trim_mu);
+    bool fresh = false;
+    trim::Session& session = g_trim.open(at, now, &fresh);
+    if (fresh) keep_copy(now);
+    if (session.rounds >= trim::kMaxRounds || !take_write(iter, u)) {
+        g_trim.drop(at);
+        return false;
+    }
+    const int stranded = shadow::stranded_shadow(u, now.ids, now.levels, trim::kSlots);
+    const auto strands = [&](const trim::List& after) {
+        repair::Plan plan;
+        if (!shadow::repair_plan_for(u, after.ids, after.levels, trim::kSlots, &plan))
+            plan = repair::plan(*graph, after.ids, after.levels, trim::kSlots);
+        return !plan.strip.empty() || shadow::stranded_shadow(u, after.ids, after.levels, trim::kSlots) > stranded;
+    };
+    // the game's sum is read from the list itself: each candidate is written and counted, then the step taken is what stays
+    const auto step = trim::choose(trim::candidates(*graph, now, strands), now, [&](const trim::List& trial) -> std::optional<int> {
+        return put_list(u, trial) ? spent_now(ui, u, tree) : std::nullopt;
+    });
+    if (step) session.take(*step);
+    const bool written = put_list(u, step ? session.after : now);
+    gf::skills::uiRebuild::call(g_owner, ui, u, tree);
+    if (step && written) return true;
+    g_trim.drop(at);
+    return false;
+}
+
+// The check passed a list: what the rounds before gave back is recorded (GameNodesRefundedEvent) and the player is told.
+void trim_passed(uint8_t* iter) {
+    std::optional<trim::Session> done;
+    const uint8_t* u = login_list(iter);
+    {
+        std::lock_guard lock(g_trim_mu);
+        trim::List now;
+        if (g_trim.empty() || !u || !get_list(u, now)) return;
+        done = g_trim.close(reinterpret_cast<uintptr_t>(u), now);
+    }
+    if (!done) return;
+    const auto given = done->given();
+    const int levels = done->levels_given();
+    g_stripped.fetch_add(given.size());
+    const bool told = shadow::record_login_trim_notice(u, levels);
+    std::lock_guard lock(g_strip_mu);
+    if (!told && g_trim_notice_pending.size() < 64) g_trim_notice_pending.emplace_back(reinterpret_cast<uintptr_t>(u), levels);
+    for (size_t first = 0; first < given.size(); first += 16) {
+        KilnSkillsStrip s{};
+        s.seq = ++g_strip_seq;
+        s.step = g_step.load();
+        for (size_t k = first; k < given.size() && s.count < 16; ++k, ++s.count)
+            s.ids[s.count] = given[k].first, s.levels[s.count] = given[k].second;
+        if (g_strips.size() < 32) g_strips.push_back(s);
+        else g_strips[s.seq % 32] = s;
+        g_strip_pending.push_back({s.seq, reinterpret_cast<uintptr_t>(u), false, true});
+    }
+}
+
 // The check judged and said no: kiln.log says why. kiln#395: a "not linked to a root" is answered by rescue_list first, and then
 // becomes the game's own "not ready yet" (as on_login_before answers its waits): the caller keeps `initialized` 0, resets nothing
 // and asks again next step, with every mod's hook in the check.
@@ -1346,6 +1495,13 @@ void handle_failed_check(uint8_t* out, uint8_t* iter) {
     // or character arriving from another server with the same pool mod), backfill unlocked pool-assigned nodes into
     // PoolLedger and ask the join check again instead of resetting the tree.
     if (rebuilt && connected && levels && !foreign && shadow::backfill_missing_pools(u, tree)) {
+        out[0] = 1;
+        std::memset(out + 4, 0, 4);
+        out[8] = 0;
+        return;
+    }
+    // over the points alone (a mod that made skills cheaper is gone, a cost was raised): a level at a time, not the whole tree
+    if (rebuilt && connected && levels && !foreign && trim_one(iter, u, tree, ui)) {
         out[0] = 1;
         std::memset(out + 4, 0, 4);
         out[8] = 0;
@@ -1450,7 +1606,11 @@ void on_login_after(gf::skills::loginCheck::AfterEvent& ev) {
     const LoginCheckFrame& top = t_login_check.frames[t_login_check.depth - 1];
     if (top.out != ev.out || top.iter != ev.iter) return;
     --t_login_check.depth;
-    if (!ev.cancelled() && !ev.unwinding()) handle_failed_check(static_cast<uint8_t*>(ev.out), static_cast<uint8_t*>(ev.iter));
+    if (!ev.cancelled() && !ev.unwinding()) {
+        handle_failed_check(static_cast<uint8_t*>(ev.out), static_cast<uint8_t*>(ev.iter));
+        const auto* out = static_cast<const uint8_t*>(ev.out);
+        if (out && out[0] == 0 && out[8] != 0) trim_passed(static_cast<uint8_t*>(ev.iter));
+    }
     shadow::native_costs_only(false);
 }
 
@@ -2326,12 +2486,14 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
     shadow::pre_server();
     std::vector<StripPending> todo;
     std::vector<uintptr_t> notices;
+    std::vector<std::pair<uintptr_t, int>> trimmed;
     {
         std::lock_guard lock(g_strip_mu);
         todo.swap(g_strip_pending);
         notices.swap(g_reset_notice_pending);
+        trimmed.swap(g_trim_notice_pending);
     }
-    if ((todo.empty() && notices.empty()) || !W) return;
+    if ((todo.empty() && notices.empty() && trimmed.empty()) || !W) return;
     KilnEntity players[64];
     uint32_t n = 0;
     if (W->find(H_PLAYERSTATE, players, 64, &n) != KILN_OK) n = std::min<uint32_t>(n, 64);
@@ -2340,6 +2502,15 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
             uint32_t sz = 0;
             if (reinterpret_cast<uintptr_t>(W->component(players[i], H_UNLOCKED, &sz)) == comp) {
                 shadow::record_login_reset_notice_entity(players[i]);
+                break;
+            }
+        }
+    }
+    for (const auto& [comp, given] : trimmed) {
+        for (uint32_t i = 0; i < n && i < 64; ++i) {
+            uint32_t sz = 0;
+            if (reinterpret_cast<uintptr_t>(W->component(players[i], H_UNLOCKED, &sz)) == comp) {
+                shadow::record_login_trim_notice_entity(players[i], given);
                 break;
             }
         }
@@ -2358,7 +2529,11 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
         }
         std::string ids;
         for (uint32_t k = 0; k < s.count && k < 16; ++k) ids += (k ? ", " : "") + hex32(s.ids[k]) + " L" + std::to_string(s.levels[k] >> 5);
-        if (p.repair)
+        if (p.trimmed)
+            SI("player entity %u joined with a skill tree over its points: %s (levels given back) are taken out so the game's "
+               "check passes; the rest of the tree stays",
+               who, ids.c_str());
+        else if (p.repair)
             SI("player entity %u joined with a tree the game's join check would reset whole (saved under other edits of the skill tree: "
                "a mod's that changed or is gone): %s (levels taken back) are taken out so it passes; their points are free again, the "
                "rest of the tree stays",
@@ -2375,6 +2550,10 @@ void KILN_CALL on_client_pre(const KilnTickInfo*, void*) { shadow::pre_client();
 void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
     if (ev->event != KILN_WORLD_STOPPING) return;
     if (ev->kind == KILN_WORLD_SERVER) shadow::server_world_stopping();
+    if (ev->kind == KILN_WORLD_SERVER) {
+        std::lock_guard lock(g_trim_mu);
+        g_trim.clear();
+    }
     if (ev->kind == KILN_WORLD_CLIENT) shadow::client_world_stopping();
     const uintptr_t T = g_api->singleton(ev->world, kstr("g38_skilltree::SkillTree"));
     std::lock_guard lock(g_mu);
