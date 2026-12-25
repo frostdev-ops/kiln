@@ -1316,6 +1316,31 @@ void test_a_top_speed_that_is_refused_changes_nothing() {
     CHECK(set_number(kModOwner, 999, KILN_CF_TOP_SPEED, 5) == KILN_ERR_NOT_FOUND);
 }
 
+// The Gate's factor stays above every mod's: a mod's own value is still looked at, warned about and kept beneath it.
+void test_a_speed_set_beneath_the_gates_is_checked_too() {
+    kcr::test::reset_state();
+    auto& e = kcr::test::g_w.add_entity(85);
+    give_speeds(e);
+    KilnCreatureValue gate{};
+    gate.number = 2;
+    CHECK(kcr::layer_gate_set(85, KILN_CF_SPEED, 0, &gate) == KILN_OK && speeds_are(e, -1, 2));
+    for (const double bad : {-1.0, std::numeric_limits<double>::quiet_NaN(), 1e39})
+        CHECK(set_number(kModOwner, 85, KILN_CF_SPEED, bad) == KILN_ERR_INVALID_ARGUMENT);
+    CHECK(speeds_are(e, -1, 2));
+    kcr::g_log.clear();
+    CHECK(set_number(kModOwner, 85, KILN_CF_SPEED, 30) == KILN_OK);
+    CHECK(speeds_are(e, -1, 2) && kcr::g_log.size() == 1);
+    // a top speed beside a factor somebody else was warned about says nothing about the factor
+    CHECK(set_number(kVillagerOwner, 85, KILN_CF_TOP_SPEED, 4) == KILN_OK && kcr::g_log.size() == 1);
+    CHECK(speeds_are(e, 4, 2));
+    CHECK(kcr::layer_gate_set(85, KILN_CF_SPEED, 0, nullptr) == KILN_OK);
+    CHECK(speeds_are(e, 4, 30));
+    CHECK(set_number(kVillagerOwner, 85, KILN_CF_TOP_SPEED, 5) == KILN_OK && kcr::g_log.size() == 1);
+    // a refused value leaves what the same mod had set
+    CHECK(set_number(kModOwner, 85, KILN_CF_SPEED, -1) == KILN_ERR_INVALID_ARGUMENT);
+    CHECK(speeds_are(e, 5, 30));
+}
+
 void test_a_top_speed_ends_with_the_creature() {
     kcr::test::reset_state();
     kcr::L.actor_state = 8;
@@ -1366,6 +1391,7 @@ int main() {
     test_a_component_without_template_settings_is_said_once();
     test_a_top_speed_beside_the_speed_factor();
     test_a_top_speed_that_is_refused_changes_nothing();
+    test_a_speed_set_beneath_the_gates_is_checked_too();
     test_a_top_speed_ends_with_the_creature();
     kcr::test::free_all_copies();
     std::printf("scaling: %d checks, %d failures\n", checks, failures);

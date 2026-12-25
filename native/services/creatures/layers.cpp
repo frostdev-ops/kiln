@@ -20,6 +20,7 @@
 #include <cstdio>
 #include <limits>
 #include <map>
+#include <optional>
 #include <unordered_set>
 #include <malloc.h>
 #ifndef NOMINMAX
@@ -563,14 +564,16 @@ const FieldState* field_of(const EntityState& st, uint32_t field) {
 double top_layer(const FieldState* fs, double none) { return fs && !fs->stack.empty() ? fs->stack.back().v.number : none; }
 
 // Writes every speed of the body from its own: none above the top speed, the sprint at it, then the factor on all of them.
-bool write_speeds(EntityState& st, bool warn, KilnOwner warn_owner) {
+// `tried`: a value `owner` just set for one of the two, in place of the layer that counts for it now, warned about here.
+bool write_speeds(EntityState& st, uint32_t tried = 0, double value = 0, KilnOwner owner = 0) {
     const FieldState* factors = field_of(st, KILN_CF_SPEED);
     const FieldState* tops = field_of(st, KILN_CF_TOP_SPEED);
     const FieldState* own = factors ? factors : tops;
     if (!own) return false;
     uint32_t n = 0;
     auto* c = static_cast<uint8_t*>(component(st.e, H::Movement, &n));
-    const double factor = top_layer(factors, 1.0), top = top_layer(tops, -1.0);
+    const double factor = tried == KILN_CF_SPEED ? value : top_layer(factors, 1.0);
+    const double top = tried == KILN_CF_TOP_SPEED ? value : top_layer(tops, -1.0);
     if (!c || n < 8 + 4 * 16 || !std::isfinite(factor) || factor < 0.0) return false;
     float speeds[std::size(kSpeedSlots)];
     for (size_t i = 0; i < std::size(kSpeedSlots); ++i) {
@@ -580,12 +583,12 @@ bool write_speeds(EntityState& st, bool warn, KilnOwner warn_owner) {
         speeds[i] = static_cast<float>(speed * factor);
         if (!std::isfinite(speeds[i])) return false;
     }
-    if (warn && factor > 20.0)
-        warn_field_once(warn_owner, KILN_CF_SPEED,
+    if (tried == KILN_CF_SPEED && factor > 20.0)
+        warn_field_once(owner, KILN_CF_SPEED,
                         "creature speed factor %.6g exceeds the tested 0..20 range; extreme speeds can break pathing or tunnel through geometry",
                         factor);
-    if (warn && top > kTriedTopSpeed)
-        warn_field_once(warn_owner, KILN_CF_TOP_SPEED,
+    if (tried == KILN_CF_TOP_SPEED && top > kTriedTopSpeed)
+        warn_field_once(owner, KILN_CF_TOP_SPEED,
                         "creature top speed %.6g m/s is beyond what Kiln has tried (%.0f m/s); a very fast body can go through "
                         "walls or run ahead of the world's loading", top, kTriedTopSpeed);
     for (size_t i = 0; i < std::size(kSpeedSlots); ++i) wrc(c, n, 8 + 4 * kSpeedSlots[i], speeds[i]);
@@ -597,7 +600,7 @@ bool write_speeds(EntityState& st, bool warn, KilnOwner warn_owner) {
 void apply(EntityState& st, uint32_t field, uint32_t index, FieldState& fs) {
     const KilnEntity e = st.e;
     if (is_speed(field)) {
-        write_speeds(st, false, 0);
+        write_speeds(st);
         return;
     }
     if (is_mask(field)) {
@@ -800,7 +803,12 @@ KilnResult layer_set(KilnOwner owner, KilnEntity e, uint32_t field, uint32_t ind
         }
     }
     auto it = std::find_if(fs.stack.begin(), fs.stack.end(), [&](const Layer& l) { return l.owner == owner; });
-    if (it != fs.stack.end()) fs.stack.erase(it);
+    const auto had_at = it - fs.stack.begin();
+    std::optional<Layer> had;  // what this owner had set before: it stays when the new value is refused
+    if (it != fs.stack.end()) {
+        had = *it;
+        fs.stack.erase(it);
+    }
     // an owner's layer goes beneath the Gate's (the Gate's layer stays on top: creatureState's two stacks)
     const bool under_gate = owner != kGateLayer && !fs.stack.empty() && fs.stack.back().owner == kGateLayer;
     const size_t at = under_gate ? fs.stack.size() - 1 : fs.stack.size();
@@ -811,13 +819,15 @@ KilnResult layer_set(KilnOwner owner, KilnEntity e, uint32_t field, uint32_t ind
         apply(*st, field, index, fs);
         ok = true;
     } else if (is_speed(field)) {
-        ok = write_speeds(*st, true, owner);  // the top layers: the Gate's where it is on top
+        ok = write_speeds(*st, field, v->number, owner);
+        if (ok && under_gate) apply(*st, field, index, fs);
     } else {
         ok = write_field(e, field, index, *v, &fs, true, owner);
         if (ok && under_gate) apply(*st, field, index, fs);
     }
     if (!ok) {
         fs.stack.erase(fs.stack.begin() + static_cast<std::ptrdiff_t>(at));
+        if (had) fs.stack.insert(fs.stack.begin() + had_at, *had);
         apply(*st, field, index, fs);
         if (fs.stack.empty()) st->fields.erase(key(field, index));
         drop_if_empty(e);
