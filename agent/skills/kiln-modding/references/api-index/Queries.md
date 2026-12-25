@@ -74,6 +74,19 @@ enum: Unresolved, Blocked, PendingBudget, Candidate
 - `static operator ==(CastShape left, CastShape right) -> bool`
 - `YawDegrees { get; } -> double` — A box turned about the vertical: 0 its z side along +Z, 90 along +X (as `YawDegrees` elsewhere).
 
+## CellBoxReading `1.0.0` — The game's own half-metre cells in a box (`Queries.ReadCells`).
+- `CellBoxReading()`
+- `CellBoxReading(bool Ok, string? Reason, WorldPosition Origin, double CellSize)`
+- `Cells { get; init; } -> ReadOnlyMemory<ushort>` — The packed cells, x first, then y, then z: the material in the low byte (1 to 127 terrain, 128 and up a building's...
+- `CellSize { get; init; } -> double` — Metres along one side of a cell.
+- `Ok { get; init; } -> bool` — True when every cell of the box was read.
+- `Origin { get; init; } -> WorldPosition` — The low corner of the first cell, in metres.
+- `Reason { get; init; } -> string?` — Why nothing is known; null when `CellBoxReading.Ok`.
+- `SizeX { get; init; } -> int` — Cells along x; 0 when not `CellBoxReading.Ok`.
+- `SizeY { get; init; } -> int` — Cells along y, the height; 0 when not `CellBoxReading.Ok`.
+- `SizeZ { get; init; } -> int` — Cells along z; 0 when not `CellBoxReading.Ok`.
+- `this[int x, int y, int z] { get; } -> ushort` — The cell `x`, `y`, `z` counted from `CellBoxReading.Origin`.
+
 ## CropPart `0.2.50` — What an entity is to a planted crop (`Crops.Of`).
 enum: Unknown, None, Stage, Crop
 
@@ -192,16 +205,20 @@ enum: Voxels, Doors
 - `static CollidersInSphere(WorldPosition center, double radius, EntityId exclude = default(EntityId), int max = 4096) -> EntityQueryResult` `1.0.0` — The entities with a registered collider whose origin is at most `radius` metres from `center`, nearest first.
 - `static EntitiesInBox(WorldPosition center, WorldPosition halfExtents, EntityId exclude = default(EntityId), int max = 4096) -> EntityQueryResult` — The entities whose origin is inside the box around `center` that reaches `halfExtents` along each world axis...
 - `static EntitiesInSphere(WorldPosition center, double radius, EntityId exclude = default(EntityId), int max = 4096) -> EntityQueryResult` — The entities whose origin is at most `radius` metres from `center`, nearest first.
+- `static EntitiesInSphereWith(string component, WorldPosition center, double radius, EntityId exclude = default(EntityId), int max = 4096) -> EntityQueryResult` `1.0.0` — As `Queries.EntitiesInSphere`, of the entities that also have the per-entity component `component` (a name as...
 - `static FindPath(QueryPathRequest request, CancellationToken cancellationToken = default(CancellationToken)) -> Task<QueryPathResult>` — `Queries.RequestPath` as a task.
 - `static GroundBelow(WorldPosition from, double maxDown = 100, byte realm = 0) -> VoxelRayResult` — The first voxel surface below `from`, at most `maxDown` metres down: a roof or a floor above the terrain is that...
 - `static GroundHeight(WorldKind world, WorldPosition from, double maxDown = 4) -> GroundHeightReading` `0.2.74` — How high the ground is at or under `from`, at most `maxDown` metres down, in the server's world or in the world the...
+- `static IsAreaLoaded(WorldKind world, WorldPosition center, double radius = 16) -> bool?` `1.0.0` — Whether the game has loaded the ground of the square of `radius` metres round `center`, at its height: what a mod...
 - `static LineOfSightBetween(WorldPosition from, WorldPosition to, LineOfSight sight = LineOfSight.Voxels, byte realm = 0) -> VoxelSightResult` `0.2.56` — Whether anything of `sight` stands between two points, and how far along (since 0.2.0-dev.32.37).
 - `const MaxBodyPlacementExclusions = 8 -> int` `0.2.58` — The maximum number of explicit entity exclusions, in addition to the body.
 - `const MaxBodyPlacementRays = 10 -> int` `0.2.58` — The maximum number of voxel rays asked by one placement check.
 - `const MaxCastLength = 64 -> double` `0.2.74` — The longest `Queries.ShapeCast`, in metres.
 - `const MaxCastSize = 4 -> double` `0.2.74` — The largest ball radius and box half size of `Queries.ShapeCast`, in metres.
+- `const MaxCellsPerSide = 128 -> int` `1.0.0` — The most cells along one side of `Queries.ReadCells`: 64 m.
 - `const MaxColliderExtent = 256 -> double` `1.0.0` — The largest radius or half-extent, in metres, accepted by `Queries.CollidersInSphere`, `Queries.CollidersInBox`...
 - `const MaxEntities = 4096 -> int` — The most entities an overlap returns.
+- `const MaxLoadedRadius = 64 -> double` `1.0.0` — The largest radius of `Queries.IsAreaLoaded`, in metres.
 - `const MaxPathDistance = 200 -> double` — The farthest apart `From` and `To` of a path request may be, in metres.
 - `const MaxRayLength = 256 -> double` — The longest ray, in metres.
 - `const MaxWaterPoints = 1024 -> int` `0.2.42` — The former water grid point limit, no longer enforced.
@@ -211,6 +228,7 @@ enum: Voxels, Doors
 - `static PropsInSphere(WorldPosition center, double radius, EntityId exclude = default(EntityId), int max = 4096) -> EntityQueryResult` `1.0.0` — Props with a registered collider whose origin is at most `radius` metres from `center`, nearest first.
 - `static RaycastVoxels(WorldPosition from, WorldPosition to, byte realm = 0) -> VoxelRayResult` — The first voxel surface on the segment from `from` to `to`.
 - `static RayUsage() -> RayBudgetUsage?` `1.0.0` — What the shared ray budget (64 rays and 500 microseconds of ray time a server step by default, for every mod and...
+- `static ReadCells(WorldKind world, WorldPosition from, int sizeX, int sizeY, int sizeZ) -> CellBoxReading` `1.0.0` — The game's own half-metre cells of a box as they are now, in the server's world or in the world the player's own...
 - `static RequestPath(QueryPathRequest request) -> QueryPathTicket` — Asks for a walking route.
 - `static RevalidateBodyPlacement(BodyPlacementCandidate candidate, BodyPlacementRequest request) -> BodyPlacementResult` `0.2.58` — Repeats the checks with the supplied current request.
 - `static ShapeCast(WorldKind world, WorldPosition from, WorldPosition to, CastShape shape) -> ShapeCastReading` `0.2.74` — How far a ball or a box is free on the straight way from `from` to `to` (its middle), in the server's world or in...

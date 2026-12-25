@@ -218,6 +218,11 @@ public sealed class SeatsAttachmentsAnimationsLateCallTests : ContractTest
             Assert.Equal(["show False", "show False", "show False", "show False"], Shapes(old, () => $"show {ActorAnimations.ShowGraphInput(actor, 7, 1f)}"));
             Assert.Equal(["hide False", "hide False", "hide False", "hide False"], Shapes(old, () => $"hide {ActorAnimations.HideGraphInput(actor)}"));
             Assert.Equal(["screen ", "screen ", "screen ", "screen "], Shapes(old, () => $"screen {ActorAnimations.ScreenGraphOf(actor)}"));
+            // where in its clip a creature is (1.0): nothing read on either side
+            Assert.Equal(["time Unavailable", "time Unavailable", "time Unavailable", "time Unavailable"],
+                Shapes(old, () => $"time {ActorAnimations.TimeOf(actor).Status}"));
+            Assert.Equal(["time Unavailable", "time Unavailable", "time Unavailable", "time Unavailable"],
+                Shapes(old, () => $"time {ActorAnimations.ScreenTimeOf(actor).Status}"));
             var boot = Old("boot-animator", 86);
             boot.EndBoot();
             Assert.Equal(refused, Under(boot, boot, () => Request(ActorAnimations.Play(actor, "wave"))));

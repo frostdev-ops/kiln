@@ -168,6 +168,38 @@ enum: None, Wood, Stone, Metal
 - `Category { get; init; } -> uint` — The ingredient category's id.
 - `Index { get; init; } -> int` — The option's index in the category (`IngredientCategory.Options`).
 
+## ClientAltar `1.0.0` — A flame altar as a game client's map knows it.
+- `ClientAltar(EntityId Entity, WorldPosition Position, bool IsPreferredSpawn, string? Name)`
+- `DisplayName { get; } -> string` — What to show: `ClientAltar.Name`, or "Flame Altar at 120, -340" by its place on the ground.
+- `Entity { get; init; } -> EntityId` — The altar's entity; none when the client's list names none.
+- `IsPreferredSpawn { get; init; } -> bool` — It is the player's preferred spawn altar.
+- `Name { get; init; } -> string?` — The name a player gave it with the Rename button; null when it has none, or when this client cannot read it (the...
+- `Position { get; init; } -> WorldPosition` — Where it stands.
+
+## ClientBase `1.0.0` — A base as a game client knows it.
+- `ClientBase(WorldPosition Min, WorldPosition Max, IReadOnlyList<EntityId> CraftingStorage, bool PlayerInside)`
+- `CraftingStorage { get; init; } -> IReadOnlyList<EntityId>` — The containers the base's flame altar lists for crafting from storage, as entities of the client's world...
+- `DisplayName { get; } -> string` — What to show: "Base at 120, -340", by the middle of the box on the ground.
+- `InBox(WorldPosition p) -> bool` — Whether `p` lies in the base's box.
+- `Max { get; init; } -> WorldPosition` — The opposite corner.
+- `Min { get; init; } -> WorldPosition` — The corner of the base's box with the smallest coordinates.
+- `PlayerInside { get; init; } -> bool` — The local player stands in the box.
+
+## ClientBases `1.0.0` — The bases this game client knows, hosting or joined, without Kiln or the mod on the server.
+- `const Capability = "bases.client" -> string` — The capability row: a game client's bases can be read on this game build.
+- `static Standing(out ClientBase? base) -> ClientBaseState` — The base the local player stands in, with `base` set when the answer is `ClientBaseState.Inside`.
+- `static TryGetAll(out IReadOnlyList<ClientBase> bases) -> bool` — Every base the client knows.
+
+## ClientBaseState `1.0.0` — Whether the local player stands in a base (`ClientBases.Standing`).
+enum: Unknown, Outside, Inside
+
+## ClientPlaces `1.0.0` — Places a game client knows: the player's graves, the flame altars and whether a chest has been looted, hosting or joined, without Kiln or the mod on the server.
+- `const Capability = "places.client" -> string` — The capability row: a game client's graves and altars can be read on this game build.
+- `static IsChestLooted(EntityId chest) -> bool?` — Whether a chest of the world has been looted, as this client knows it: true when the game says it is empty, false...
+- `static TryGetAltars(out IReadOnlyList<ClientAltar> altars) -> bool` — Every flame altar the client's altar list has, with the preferred spawn altar marked.
+- `static TryGetGraves(out IReadOnlyList<WorldPosition> graves) -> bool` — Where the player's graves are, as the game's map has them (where the body lies, to be picked up).
+- `static TryGetTrackedQuest(out uint questId) -> bool` — The quest the player has set as tracked in the journal (the one the game's map follows), as the game numbers it; 0...
+
 ## ClientStationInfo `0.2.22` — One production station as the game client's own station cache has it (`ClientStations`).
 - `ClientStationInfo(EntityId Station, uint Workshop, uint SelectedRecipe, BaseId Base, WorldPosition Position, StationState State, StationNeeds Needs, IReadOnlyList<CategoryChoice> SelectedChoices, bool UseAllOptions, int CraftsLoaded, int Water, int WaterMax, bool NeedsEnergy, TimeSpan? CraftDuration, TimeSpan? CraftRemaining, TimeSpan? Remaining, float? Progress, IReadOnlyList<StationStack>? Outputs, ulong Step)`
 - `Base { get; init; } -> BaseId` — The base the client grouped it under.
@@ -509,20 +541,3 @@ enum: Ok, NotAChest, NotPersistent, NoPolicy, NoLock, Busy
 - `Chest { get; } -> EntityId` — The chest.
 - `Item { get; } -> ItemId` — The item taken.
 - `Player { get; } -> EntityId` — The player who paid.
-
-## MaterialTableChangedEvent `0.2.4` — A committed material-table hash change, or a deferred pool definition.
-- `Deferred { get; } -> bool` — A next-start definition changed; no live table capacity was consumed.
-- `Groups { get; } -> IReadOnlyList<Guid>` — Affected pool GUIDs, copied at observation.
-- `Materials { get; } -> IReadOnlyList<Guid>` — Affected material GUIDs, copied at observation.
-- `NewHash { get; } -> string` — The committed table hash; unchanged for a deferred definition.
-- `OldHash { get; } -> string` — The previously observed table hash.
-
-## MaterialTweakBlock — Changes a game material in place: `Material = GameMaterials.StoneRough, Strength = new() { Hardness = Hardness.Unbreakable }`.
-- `Material { get; init; } -> string` — The game material: a `GameMaterials` name, `Cell<id>`, or the material's GUID.
-- `Strength { get; init; } -> PartRef<StrengthBlock>?` — What it takes to dig it.
-- `Surface { get; init; } -> PartRef<SurfaceBlock>?` — New pictures for it: a layer written here replaces the game's, the rest stays.
-
-## MenuBlock — The crafting menu a station or villager opens.
-- `Like { get; init; } -> StationKind?` — The station whose menu it opens.
-- `Tabs { get; init; } -> IReadOnlyList<StationMenuTabBlock>?` `0.2.17` — The menu in tabs of its own: each tab a name, the icon of a tab of the menu it is `MenuBlock.Like` (or...
-- `Workshop { get; init; } -> string?` `1.0.0` — A game workshop id (`"0x..."`, such as a `GameWorkshops` constant) whose menu it borrows tabs and icons from...

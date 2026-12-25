@@ -597,6 +597,7 @@ chest of the world has. `BuildOptions.Loot` (and `PasteOptions.Loot`) says what 
 
 ```csharp
 // A pasted chest stays empty unless the server owner turns fresh loot on.
+if (!Capabilities.Is("kiln.build")) return;
 var loot = freshLoot ? PropLoot.Fresh : PropLoot.None;
 var chest = Build.PlaceProp("LootChest_Random_wood", at, options: new BuildOptions { Loot = loot });
 if (freshLoot && Build.LootOf(chest) is { Node: 0 })
@@ -802,22 +803,23 @@ History already committed is never changed by this, so an undo never skips a ste
 #### Taking back an open group (since 1.0)
 
 A mod that builds something in several writes can take the whole lot back when a part of it cannot be done, also when
-it keeps no history (`BuildHistoryDepth.Entries` 0).
+it keeps no history (`BuildHistoryDepth.Entries` 0). A write that is refused says so in its result; one that fails throws.
 
 ```csharp
+if (!Capabilities.Is("kiln.build")) return;
+if (!Capabilities.Is("build.transactions")) return;
 var group = Build.BeginTransaction(new BuildOptions { Label = "gatehouse" });
 try
 {
-    Build.Write(walls, wallCells, group.Options);
-    Build.Write(roof, roofCells, group.Options);
-    group.Commit();
+    BuildResult done = Build.Write(walls, wallCells, group.Options);
+    if (done.Ok) done = Build.Write(roof, roofCells, group.Options);
+    if (done.Ok) { group.Commit(); return; }
+    Warn(done.Reason);
 }
-catch (BuildException)
-{
-    var taken = await group.Rollback();
-    if (taken is { Complete: false }) Warn(taken.Reason);
-    group.Dispose();   // what a refused or canceled rollback left is kept, as one history entry
-}
+catch (BuildException e) { Warn(e.Message); }
+var taken = await group.Rollback();
+if (taken is { Complete: false }) Warn(taken.Reason);
+group.Dispose();   // what a refused or canceled rollback left is kept, as one history entry
 ```
 
 `Rollback` takes back what the group has written so far and closes it. It works as an undo does: cells, props, water and
@@ -1097,6 +1099,7 @@ if (Build.PlacementAvailable)
 `Build.CheckAltarPlacement(position, rotation, item)` places nothing. It says whether a Flame Altar may stand at a spot, with every reason against it. Leave `item` out for the game's Flame Altar.
 
 ```csharp
+if (!Capabilities.Is("build.placement")) return;
 var spot = Build.CheckAltarPlacement(at);
 if (spot.Allowed == false) Log.Info($"No altar here: {spot.DisplayName}");
 else if (spot.Allowed is null) Log.Info($"Could not check: {AltarRefusals.DisplayName(spot.Unknown)}");

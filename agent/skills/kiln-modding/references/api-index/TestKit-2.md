@@ -1,12 +1,5 @@
 # TestKit (Kiln.TestKit): part 2 of 3
 
-## TestKit.FakeVoxelRay `0.2.3` — A voxel ray a mod asked for (`Queries.RaycastVoxels`, `GroundBelow`, `VoxelLineOfSight`, a brain's sight).
-- `FakeVoxelRay()`
-- `FakeVoxelRay(WorldPosition From, WorldPosition To, byte Realm)`
-- `From { get; init; } -> WorldPosition` — Where the ray starts.
-- `Realm { get; init; } -> byte` — The realm the ray was cast in (0: the overworld).
-- `To { get; init; } -> WorldPosition` — Where the ray ends.
-
 ## TestKit.FakeWorld `0.2.2` — The fake world of a harness (`KilnHarness.Entities`): entities with components laid out by Kiln.Game's types, under the real Kiln.World.
 - `All { get; } -> IReadOnlyList<EntityId>` — Every entity made here (and every fake player's entity that was given a component), by id.
 - `BusyReads { get; set; } -> int` `0.2.16` — The next `value` frame-quiet reads from tasks (`ReadMode.FrameQuiet`) answer `ReadStatus.Busy`, as when a server...
@@ -273,6 +266,7 @@
 - `ClearLogs() -> void` — Empties `HarnessInput.Game` and `HarnessInput.Others`.
 - `Down(KeyChord chord, int controller = 0) -> bool` — A new press of `chord`'s key with its modifiers (a "Pad:" chord on `controller`).
 - `Down(uint code, int controller = 0, KeyMods mods = KeyMods.None, Vector2? at = null) -> bool` — A new press of `code` (a key's virtual key, 0x01/0x02 the left/right button, 0x04..0x06 the middle and side buttons...
+- `EndShares(GameInputShareEnd why) -> void` `1.0.0` — Ends input shares (`GameInput.Share`) as the game would for `why`: the focus, the world and death end every share; a...
 - `FocusLost() -> void` — The game window lost the focus: every owner of a key or mouse button hears the end of its presses (KeyOwnEnd.Focus)...
 - `Game { get; } -> IReadOnlyList<string>` — What reached the game, in order: "down 2", "repeat 41", "up 20d@1" (hex codes, "@" a controller other than 0).
 - `HiddenFromGame(uint code, int controller = 0) -> bool` — The game is not told `code` is held although it is: an owned (or nobody's) press it never saw go down.

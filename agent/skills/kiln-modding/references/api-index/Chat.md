@@ -346,6 +346,47 @@ enum: Console, Player, Remote
 
 ## GreedyAttribute — A string parameter that takes the rest of the line.
 
+## HiddenLine `1.0.0` — One hidden message that arrived (`HiddenLines.On`, `HiddenLines.OnServer`).
+- `AccountId { get; } -> ulong` — The sender's account id hash, as chat lines carry it.
+- `Channel { get; } -> string` — The channel it was sent on.
+- `Connection { get; } -> uint` — The connection handle the server stamped the line with.
+- `Data { get; } -> ReadOnlyMemory<byte>` — The message's bytes, whole.
+- `OnServer { get; } -> bool` — True when a player's line reached the server here; false when this game client got it.
+- `Origin { get; } -> HiddenLineOrigin` — Another player, this game itself, or the server.
+- `Sender { get; } -> EntityId` — The sender's player entity, the same id on the server and on every client; `EntityId.None` when this side does not...
+- `SenderName { get; } -> string` — The sender's name; "" when this side does not know it (on a client also for this game's own player).
+- `Text { get; } -> string` — `HiddenLine.Data` read as UTF-8.
+
+## HiddenLineOrigin `1.0.0` — Who sent a `HiddenLine`.
+enum: Player, Echo, Server
+
+## HiddenLines `1.0.0` — Hidden lines: short messages between the client half and the server half of a mod, or between the mod on two players' games, that travel as chat lines the chat window...
+- `static Broadcast(string channel, ReadOnlySpan<byte> data) -> bool` — A server's message to every connected player.
+- `static Broadcast(string channel, string text) -> bool` — A server's message to every connected player.
+- `const MaxBytes = 4096 -> int` — The most bytes in one message.
+- `const MaxChannelLength = 32 -> int` — The longest channel name.
+- `static On(string channel, Action<HiddenLine> handler) -> IDisposable` — The messages of one channel that reach this game client: other players', your own coming back, and the server's.
+- `static OnServer(string channel, Action<HiddenLine> handler, bool keep = false) -> IDisposable` — The messages of one channel that players send to this server (dedicated, or the world this game hosts).
+- `static Send(string channel, ReadOnlySpan<byte> data) -> bool` — A game client's message to everyone on the server, this game included (it comes back as `HiddenLineOrigin.Echo`).
+- `static Send(string channel, string text) -> bool` — A game client's message to everyone on the server, this game included (it comes back as `HiddenLineOrigin.Echo`).
+- `static SendTo(EntityId player, string channel, ReadOnlySpan<byte> data) -> bool` — A server's message to one player.
+- `static SendTo(EntityId player, string channel, string text) -> bool` — A server's message to one player.
+- `static Status { get; } -> HiddenLinesStatus` — Whether hidden lines work here now, and why not.
+
+## HiddenLinesState `1.0.0` — Whether hidden lines work on one side (`HiddenLines.Status`).
+enum: Works, NotInGame, Refused, Unsupported
+
+## HiddenLinesStatus `1.0.0` — Where hidden lines stand (`HiddenLines.Status`).
+- `HiddenLinesStatus(HiddenLinesState Client, string ClientReason, HiddenLinesState Server, string ServerReason, int Waiting, long Sent, long Received, long Dropped)`
+- `Client { get; init; } -> HiddenLinesState` — Sending and receiving in this game client.
+- `ClientReason { get; init; } -> string` — Why `Client` is not `HiddenLinesState.Works`; "" when it is.
+- `Dropped { get; init; } -> long` — Lines and half messages dropped: refused, floods, broken parts.
+- `Received { get; init; } -> long` — Messages handed to a mod.
+- `Sent { get; init; } -> long` — Lines sent since the game started.
+- `Server { get; init; } -> HiddenLinesState` — The server running in this process.
+- `ServerReason { get; init; } -> string` — Why `Server` is not `HiddenLinesState.Works`; "" when it is.
+- `Waiting { get; init; } -> int` — Lines waiting to go out.
+
 ## LiteralNode — A fixed word: the command name (root) or a subcommand.
 - `Alias(params string[] names) -> LiteralNode` — Other words for this subcommand (on the root: the command's aliases).
 - `Aliases { get; } -> IReadOnlyList<string>` — The other words for this subcommand.

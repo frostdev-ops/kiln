@@ -215,6 +215,7 @@ internal static partial class KilnApis
         "M:Kiln.Build.BreakBox(Kiln.CellBox,Kiln.BlockBreakOptions)", // Build.BreakBox(CellBox, BlockBreakOptions?): Services.RequireTickThread
         "M:Kiln.Build.CellOf(Kiln.WorldPosition)", // Build.CellOf(WorldPosition): via Build.G.get
         "M:Kiln.Build.CenterOf(Kiln.CellPos)", // Build.CenterOf(CellPos): via Build.G.get
+        "M:Kiln.Build.CheckAltarPlacement(Kiln.WorldPosition,System.Numerics.Quaternion,System.String)", // Build.CheckAltarPlacement(WorldPosition, Quaternion, string?): Services.RequireTickThread
         "M:Kiln.Build.CheckPlacement(System.String,Kiln.WorldPosition,System.Numerics.Quaternion)", // Build.CheckPlacement(string, WorldPosition, Quaternion): via Build.CheckPlacementZones(WorldPosition, WorldPosition, WorldPosition, WorldPosition)
         "M:Kiln.Build.CheckPlacementZones(Kiln.WorldPosition,Kiln.WorldPosition,Kiln.WorldPosition,Kiln.WorldPosition)", // Build.CheckPlacementZones(WorldPosition, WorldPosition, WorldPosition, WorldPosition): via Build.Require(string)
         "M:Kiln.Build.CheckUndo(System.Int64,Kiln.BuildHistoryOptions)", // Build.CheckUndo(long, BuildHistoryOptions): via Build.Ensure(string)
@@ -229,6 +230,7 @@ internal static partial class KilnApis
         "M:Kiln.Build.Keep(Kiln.CellBox)", // Build.Keep(CellBox): via Build.Require(string)
         "M:Kiln.Build.KeptChunks", // Build.KeptChunks(): via Build.Require(string)
         "M:Kiln.Build.Load(Kiln.CellBox,System.Nullable{System.TimeSpan})", // Build.Load(CellBox, TimeSpan?): via Build.IsLoaded(CellBox)
+        "M:Kiln.Build.LootOf(Kiln.EntityId)", // Build.LootOf(EntityId): via Build.Ensure(string)
         "M:Kiln.Build.Paint(Kiln.BuildShape,System.Byte,Kiln.BuildOptions)", // Build.Paint(BuildShape, byte, BuildOptions?): via Build.RunShape(ShapeOp, BuildShape, byte, byte, double, float, int, BuildOptions?)
         "M:Kiln.Build.PlaceOnce(System.String,Kiln.Schematic,Kiln.WorldPosition,Kiln.PasteOptions)", // Build.PlaceOnce(string, Schematic, WorldPosition, PasteOptions?): via Build.PlaceOnceCore(string, Func<Task<(bool Ok, PasteResult? Paste, PlaceOnceRecord Record)>>, ModContext?)
         "M:Kiln.Build.PlaceOnce(System.String,System.Func{System.Threading.Tasks.Task{System.Boolean}})", // Build.PlaceOnce(string, Func<Task<bool>>): via Build.PlaceOnceCore(string, Func<Task<(bool Ok, PasteResult? Paste, PlaceOnceRecord Record)>>, ModContext?)
@@ -241,8 +243,9 @@ internal static partial class KilnApis
         "M:Kiln.Build.PropColliderBounds(Kiln.EntityId)", // Build.PropColliderBounds(EntityId): via Build.ReadPropBounds(EntityId, PropExtent)
         "M:Kiln.Build.Props(Kiln.CellBox,Kiln.PropFilter)", // Build.Props(CellBox, PropFilter): via Build.Props(WorldPosition, WorldPosition, PropFilter)
         "M:Kiln.Build.Props(Kiln.WorldPosition,Kiln.WorldPosition,Kiln.PropFilter)", // Build.Props(WorldPosition, WorldPosition, PropFilter): via Build.Require(string)
-        "M:Kiln.Build.PropsOverlapping(Kiln.WorldPosition,Kiln.WorldPosition,Kiln.PropExtent,Kiln.PropFilter)", // Build.PropsOverlapping(WorldPosition, WorldPosition, PropExtent, PropFilter): Services.RequireTickThread
+        "M:Kiln.Build.PropsOverlapping(Kiln.WorldPosition,Kiln.WorldPosition,Kiln.PropExtent,Kiln.PropFilter)", // Build.PropsOverlapping(WorldPosition, WorldPosition, PropExtent, PropFilter): via Build.Overlapping(WorldPosition, WorldPosition, PropExtent, PropFilter, string)
         "M:Kiln.Build.RaiseStructureEvent(System.String,Kiln.PlaceStructureOptions)", // Build.RaiseStructureEvent(string, PlaceStructureOptions?): via BuildStructures.Require(string)
+        "M:Kiln.Build.RaycastProps(Kiln.WorldPosition,Kiln.WorldPosition,Kiln.PropExtent,Kiln.PropFilter)", // Build.RaycastProps(WorldPosition, WorldPosition, PropExtent, PropFilter): via Build.Overlapping(WorldPosition, WorldPosition, PropExtent, PropFilter, string)
         "M:Kiln.Build.Read(Kiln.CellBox)", // Build.Read(CellBox): via Build.TryRead(CellBox, out Voxel[])
         "M:Kiln.Build.ReadAsync(Kiln.CellBox,System.Nullable{System.TimeSpan})", // Build.ReadAsync(CellBox, TimeSpan?): via Build.Load(CellBox, TimeSpan?)
         "M:Kiln.Build.ReadCell(Kiln.CellPos)", // Build.ReadCell(CellPos): via Build.Read(CellBox)
@@ -273,10 +276,13 @@ internal static partial class KilnApis
         "M:Kiln.Build.get_Bases", // Build.Bases.get: via Build.Require(string)
         "M:Kiln.Build.get_Grid", // Build.Grid.get: via Build.Require(string)
         "M:Kiln.Build.get_Structures", // Build.Structures.get: via BuildStructures.Require(string)
+        "M:Kiln.BuildEventCells.ChangedCells(Kiln.BuildEvent)", // BuildEventCells.ChangedCells(BuildEvent): via BuildEventCells.Cells(BuildEvent, out string)
+        "M:Kiln.BuildEventCells.ChangedCellsReason(Kiln.BuildEvent)", // BuildEventCells.ChangedCellsReason(BuildEvent): via BuildEventCells.Cells(BuildEvent, out string)
         "M:Kiln.BuildJob.Cancel", // BuildJob.Cancel(): Services.RequireTickThread
         "M:Kiln.BuildJob.Hold", // BuildJob.Hold(): Services.RequireTickThread
         "M:Kiln.BuildTransaction.Commit", // BuildTransaction.Commit(): Services.RequireTickThread
         "M:Kiln.BuildTransaction.Dispose", // BuildTransaction.Dispose(): via BuildTransaction.Commit()
+        "M:Kiln.BuildTransaction.Rollback(Kiln.BuildHistoryOptions,System.Nullable{System.TimeSpan})", // BuildTransaction.Rollback(BuildHistoryOptions?, TimeSpan?): Services.RequireTickThread
         "M:Kiln.Camera.End(Kiln.CameraLease)", // Camera.End(CameraLease): via Camera.RequireLeaseThread(CameraLease, string)
         "M:Kiln.Camera.Kick(Kiln.CameraLease,System.Numerics.Vector3,System.TimeSpan,System.TimeSpan)", // Camera.Kick(CameraLease, Vector3, TimeSpan, TimeSpan): via Camera.RequireLeaseThread(CameraLease, string)
         "M:Kiln.Camera.Set(Kiln.EntityId,Kiln.CameraOverride)", // Camera.Set(EntityId, CameraOverride): Services.RequireTickThread
@@ -508,6 +514,7 @@ internal static partial class KilnApis
         "M:Kiln.CreatureRef.get_SpeedFactor", // CreatureRef.SpeedFactor.get: via CreatureRef.GetRaw(uint, uint)
         "M:Kiln.CreatureRef.get_State", // CreatureRef.State.get: via CreatureRef.Inspect()
         "M:Kiln.CreatureRef.get_Target", // CreatureRef.Target.get: via CreatureRef.Inspect()
+        "M:Kiln.CreatureRef.get_TopSpeed", // CreatureRef.TopSpeed.get: via Creatures.Tick(string)
         "M:Kiln.CreatureRef.get_XpFactor", // CreatureRef.XpFactor.get: via CreatureRef.GetRaw(uint, uint)
         "M:Kiln.CreatureRef.set_AiEnabled(System.Boolean)", // CreatureRef.AiEnabled.set: via Creatures.Tick(string)
         "M:Kiln.CreatureRef.set_Arsenal(System.Guid)", // CreatureRef.Arsenal.set: via AiAccess.Set(string, string)
@@ -517,6 +524,7 @@ internal static partial class KilnApis
         "M:Kiln.CreatureRef.set_Level(System.Int32)", // CreatureRef.Level.set: via CreatureRef.SetNumber(uint, double, string, uint)
         "M:Kiln.CreatureRef.set_Scale(System.Single)", // CreatureRef.Scale.set: via CreatureRef.SetNumber(uint, double, string, uint)
         "M:Kiln.CreatureRef.set_SpeedFactor(System.Single)", // CreatureRef.SpeedFactor.set: via CreatureRef.SetNumber(uint, double, string, uint)
+        "M:Kiln.CreatureRef.set_TopSpeed(System.Nullable{System.Single})", // CreatureRef.TopSpeed.set: via Creatures.Tick(string)
         "M:Kiln.CreatureRef.set_XpFactor(System.Single)", // CreatureRef.XpFactor.set: via CreatureRef.SetNumber(uint, double, string, uint)
         "M:Kiln.CreatureVisualAttachment.Change(Kiln.CreatureVisualHandle)", // CreatureVisualAttachment.Change(CreatureVisualHandle): via CreatureVisuals.Change(CreatureVisualAttachment, CreatureVisualHandle)
         "M:Kiln.CreatureVisualAttachment.Remove", // CreatureVisualAttachment.Remove(): via CreatureVisuals.Remove(CreatureVisualAttachment)
@@ -1016,20 +1024,23 @@ internal static partial class KilnApis
         "M:Kiln.Queries.CheckBodyPlacement(Kiln.BodyPlacementRequest)", // Queries.CheckBodyPlacement(BodyPlacementRequest): via Queries.CheckBodyPlacementCore(BodyPlacementCandidate?, BodyPlacementRequest, string)
         "M:Kiln.Queries.CollidersInBox(Kiln.WorldPosition,Kiln.WorldPosition,Kiln.EntityId,System.Int32)", // Queries.CollidersInBox(WorldPosition, WorldPosition, EntityId, int): via Queries.ColliderOverlap(QueriesNative.EntityRequest, WorldPosition, int, string)
         "M:Kiln.Queries.CollidersInSphere(Kiln.WorldPosition,System.Double,Kiln.EntityId,System.Int32)", // Queries.CollidersInSphere(WorldPosition, double, EntityId, int): via Queries.ColliderOverlap(QueriesNative.EntityRequest, WorldPosition, int, string)
-        "M:Kiln.Queries.EntitiesInBox(Kiln.WorldPosition,Kiln.WorldPosition,Kiln.EntityId,System.Int32)", // Queries.EntitiesInBox(WorldPosition, WorldPosition, EntityId, int): via Queries.Overlap(QueriesNative.EntityRequest, WorldPosition, int, string)
-        "M:Kiln.Queries.EntitiesInSphere(Kiln.WorldPosition,System.Double,Kiln.EntityId,System.Int32)", // Queries.EntitiesInSphere(WorldPosition, double, EntityId, int): via Queries.Overlap(QueriesNative.EntityRequest, WorldPosition, int, string)
+        "M:Kiln.Queries.EntitiesInBox(Kiln.WorldPosition,Kiln.WorldPosition,Kiln.EntityId,System.Int32)", // Queries.EntitiesInBox(WorldPosition, WorldPosition, EntityId, int): via Queries.Overlap(QueriesNative.EntityRequest, WorldPosition, int, string, string?)
+        "M:Kiln.Queries.EntitiesInSphere(Kiln.WorldPosition,System.Double,Kiln.EntityId,System.Int32)", // Queries.EntitiesInSphere(WorldPosition, double, EntityId, int): via Queries.Overlap(QueriesNative.EntityRequest, WorldPosition, int, string, string?)
+        "M:Kiln.Queries.EntitiesInSphereWith(System.String,Kiln.WorldPosition,System.Double,Kiln.EntityId,System.Int32)", // Queries.EntitiesInSphereWith(string, WorldPosition, double, EntityId, int): via Queries.Overlap(QueriesNative.EntityRequest, WorldPosition, int, string, string?)
         "M:Kiln.Queries.FindPath(Kiln.QueryPathRequest,System.Threading.CancellationToken)", // Queries.FindPath(QueryPathRequest, CancellationToken): via Queries.Submit(QueryPathRequest, string, string)
         "M:Kiln.Queries.GroundBelow(Kiln.WorldPosition,System.Double,System.Byte)", // Queries.GroundBelow(WorldPosition, double, byte): via Queries.Ray(WorldPosition, WorldPosition, byte, string, string)
         "M:Kiln.Queries.GroundHeight(Kiln.WorldKind,Kiln.WorldPosition,System.Double)", // Queries.GroundHeight(WorldKind, WorldPosition, double): via Queries.CellWorld(WorldKind, string)
+        "M:Kiln.Queries.IsAreaLoaded(Kiln.WorldKind,Kiln.WorldPosition,System.Double)", // Queries.IsAreaLoaded(WorldKind, WorldPosition, double): via Queries.CellWorld(WorldKind, string)
         "M:Kiln.Queries.LineOfSightBetween(Kiln.WorldPosition,Kiln.WorldPosition,Kiln.LineOfSight,System.Byte)", // Queries.LineOfSightBetween(WorldPosition, WorldPosition, LineOfSight, byte): Services.RequireTickThread
         "M:Kiln.Queries.PropsInBox(Kiln.WorldPosition,Kiln.WorldPosition,Kiln.EntityId,System.Int32)", // Queries.PropsInBox(WorldPosition, WorldPosition, EntityId, int): via Queries.ColliderOverlap(QueriesNative.EntityRequest, WorldPosition, int, string)
         "M:Kiln.Queries.PropsInSphere(Kiln.WorldPosition,System.Double,Kiln.EntityId,System.Int32)", // Queries.PropsInSphere(WorldPosition, double, EntityId, int): via Queries.ColliderOverlap(QueriesNative.EntityRequest, WorldPosition, int, string)
         "M:Kiln.Queries.RayUsage", // Queries.RayUsage(): Services.RequireTickThread
         "M:Kiln.Queries.RaycastVoxels(Kiln.WorldPosition,Kiln.WorldPosition,System.Byte)", // Queries.RaycastVoxels(WorldPosition, WorldPosition, byte): via Queries.Ray(WorldPosition, WorldPosition, byte, string, string)
+        "M:Kiln.Queries.ReadCells(Kiln.WorldKind,Kiln.WorldPosition,System.Int32,System.Int32,System.Int32)", // Queries.ReadCells(WorldKind, WorldPosition, int, int, int): via Queries.CellWorld(WorldKind, string)
         "M:Kiln.Queries.RequestPath(Kiln.QueryPathRequest)", // Queries.RequestPath(QueryPathRequest): via Queries.Submit(QueryPathRequest, string, string)
         "M:Kiln.Queries.RevalidateBodyPlacement(Kiln.BodyPlacementCandidate,Kiln.BodyPlacementRequest)", // Queries.RevalidateBodyPlacement(BodyPlacementCandidate, BodyPlacementRequest): via Queries.CheckBodyPlacementCore(BodyPlacementCandidate?, BodyPlacementRequest, string)
         "M:Kiln.Queries.ShapeCast(Kiln.WorldKind,Kiln.WorldPosition,Kiln.WorldPosition,Kiln.CastShape)", // Queries.ShapeCast(WorldKind, WorldPosition, WorldPosition, CastShape): via Queries.CellWorld(WorldKind, string)
-        "M:Kiln.Queries.ShroudAt(Kiln.WorldPosition)", // Queries.ShroudAt(WorldPosition): Services.RequireTickThread
+        "M:Kiln.Queries.ShroudAt(Kiln.WorldPosition)", // Queries.ShroudAt(WorldPosition): via Queries.ShroudSample(WorldPosition, string)
         "M:Kiln.Queries.VoxelLineOfSight(Kiln.EntityId,Kiln.EntityId,Kiln.VoxelSightOptions)", // Queries.VoxelLineOfSight(EntityId, EntityId, VoxelSightOptions?): Services.RequireTickThread
         "M:Kiln.Queries.VoxelLineOfSightBetween(Kiln.WorldPosition,Kiln.WorldPosition,Kiln.VoxelSightOptions)", // Queries.VoxelLineOfSightBetween(WorldPosition, WorldPosition, VoxelSightOptions?): Services.RequireTickThread
         "M:Kiln.Queries.WaterArea(Kiln.WorldPosition,System.Double,System.Double,System.Double)", // Queries.WaterArea(WorldPosition, double, double, double): Services.RequireTickThread

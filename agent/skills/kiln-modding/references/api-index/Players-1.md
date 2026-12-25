@@ -77,6 +77,9 @@ enum: Overview, Basics, Damage, Protection, Other
 - `static Find(ulong steamOrAccountId) -> BanEntry?` — The entry that holds now for this Steam id or account id, or null.
 - `static Remove(ulong steamOrAccountId) -> bool` — Removes every entry that names this Steam id or account id.
 
+## BodyFooting `1.0.0` — What carries a body right now, by the game's own actor flags: a creature, an NPC or a player (`Creatures.FootingOf`).
+enum: Unknown, Standing, InAir, Swimming
+
 ## ExperienceSource — Where experience came from (the game's ExperienceSourceType; the client's "+XP" line may show it).
 enum: None, Exploration, Lore, Quest, Combat, Mining, ItemSetCompleted
 
@@ -582,10 +585,3 @@ enum: Unavailable, Stale, Fresh
 - `IsDoubleJump { get; } -> bool` — The jump was a double jump (`PlayerJumpEvent.Type` is one of the `JumpDouble*` states).
 - `Player { get; } -> Player` — The player who jumped.
 - `Type { get; } -> PlayerStateId` — `PlayerStateId.JumpDefault`, `PlayerStateId.JumpDoubleDefault`, ...
-
-## PlayerKickedEvent `0.2.2` — Kiln kicked a player: `Players.Kick`, a ban, or a `PlayerLoginEvent` handler that refused.
-- `Banned { get; } -> bool` — True when Kiln's ban list refused the connection.
-- `By { get; } -> string?` — The mod that kicked; null for Kiln (a ban, a login refusal) or the console.
-- `Name { get; } -> string` — The player's name, "" when unknown.
-- `Player { get; } -> PlayerRef` — The player (Steam id 0 when the connection named only an account).
-- `Reason { get; } -> string` — What the player was told.
