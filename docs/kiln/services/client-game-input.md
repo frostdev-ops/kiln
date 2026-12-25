@@ -102,15 +102,22 @@ clear the family.
 once, so [tap or hold](#tap-or-hold-since-10) can tell them apart. `Glide`'s bit is named, not numbered; on a build
 without it `Glide` is never held, and a request that names it is refused (`KILN_ERR_UNAVAILABLE`).
 
-**The button itself (since 1.0).** `SecondaryAttack` and `Block` say what the game does with an input; a mod that aims
-something of its own wants the button. `SecondaryButton` is the right mouse button with keyboard and mouse (the input of
-the `Block` binding: a player who moved Block moved this too) and the aim trigger on a controller, decided at each sample
-by the device, the same with a sword, a bow, a wand, a tool or an empty hand. Read it like any action (`IsHeld`,
-`IsHeldInGame`, `WasPressed`, the sample's edges). Reading takes nothing from the game: the item still blocks or aims. To
-keep it from the game, release it or hold it released (`ToolInput`'s `HoldActions`), which takes that input only. A play or
-a press of it presses that input, and the item does with it what it does with the real button. A player who set block or
-aim to toggle still reads as the button is pressed here: the toggle is applied after the sample. A server reads a player's
-as `PlayerInputButtons.SecondaryButton` ([player state](player-state.md#server-input-samples)).
+**One button to aim with (since 1.0).** `SecondaryAttack` and `Block` are the game's aim and block; a mod that aims
+something of its own wants one button on every device. `SecondaryButton` is the right mouse button with keyboard and
+mouse (the input of the `Block` binding: a player who moved Block moved this too) and the aim trigger on a controller,
+decided at each sample by the device, the same with a sword, a bow, a wand, a tool or an empty hand. Read it like any
+action (`IsHeld`, `IsHeldInGame`, `WasPressed`, the sample's edges). Reading takes nothing from the game: the item still
+blocks or aims. To keep it from the game, release it or hold it released (`ToolInput`'s `HoldActions`), which takes that
+input only. A play or a press of it presses that input, and the item does with it what it does with the real button. A
+player who set block or aim to toggle still reads as the button is pressed here: the toggle is applied after the sample.
+A server reads a player's as `PlayerInputButtons.SecondaryButton` ([player
+state](player-state.md#server-input-samples)).
+
+One limit: it reads the game's input, not the finger. A press the game has used up counts as up until the next press, and
+cancelling a running action uses up both `Block` and the aim. By default the right mouse button is also the game's cancel,
+so a right click that cancels something ends `SecondaryButton` while the button is still down, on the client and on the
+server. The input itself does not depend on the item, riding or gliding. Read from the game's code, not yet seen in a
+running game.
 
 **The aim (since 0.2.0-dev.33.22, kiln#359).** The game has two aim inputs, and the right mouse button is not
 `RangedCombatArm`: with keyboard and mouse it writes `Block`, and the game aims the bow, staff or wand in hand by that bit

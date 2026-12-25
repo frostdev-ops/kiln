@@ -58,14 +58,15 @@ public enum GameAction
     Glide,
     /// <summary>The right mouse button and the controller's aim trigger as themselves, whatever is in the hand. Since Kiln
     /// 1.0.</summary>
-    /// <remarks>With keyboard and mouse it is the input of the game's <c>Block</c> binding (the right mouse button unless the
-    /// player moved it), with a controller the game's <c>RangedCombatArm</c> (the trigger); decided at each sample. Unlike
-    /// <see cref="SecondaryAttack"/> it does not change with the item, and unlike <see cref="Block"/> it is the trigger on a
-    /// controller: read it to aim something of your own. It reads the input and does not take it from the game; <see cref="GameInputSample.Release"/> or a hold does,
-    /// and then the item's own block or aim does not happen either. A build whose reflection lacks the input record's device
-    /// never reads it as held, and a <see cref="GameInputPlayer"/> step there answers
-    /// <see cref="GameInputRefusal.Unsupported"/>. A server reads a player's with <c>PlayerStates.InputOf</c>
-    /// (Kiln.Players, <c>PlayerInputButtons.SecondaryButton</c>).</remarks>
+    /// <remarks>With keyboard and mouse it is the input of the game's <c>Block</c> binding (the right mouse button unless
+    /// the player moved it), with a controller the game's <c>RangedCombatArm</c> (the trigger); decided at each sample.
+    /// Unlike <see cref="SecondaryAttack"/> it does not change with the item, and unlike <see cref="Block"/> it is the
+    /// trigger on a controller: read it to aim something of your own. Once the game has used a press to cancel an action it
+    /// reads as up until the next press. It reads the input and does not take it from the game;
+    /// <see cref="GameInputSample.Release"/> or a hold does, and then the item's own block or aim does not happen either. A
+    /// build whose reflection lacks the input record's device never reads it as held, and a <see cref="GameInputPlayer"/>
+    /// step there answers <see cref="GameInputRefusal.Unsupported"/>. A server reads a player's with
+    /// <c>PlayerStates.InputOf</c> (Kiln.Players, <c>PlayerInputButtons.SecondaryButton</c>).</remarks>
     SecondaryButton,
 }
 
