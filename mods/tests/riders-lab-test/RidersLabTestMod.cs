@@ -151,7 +151,7 @@ public sealed class RidersLabTestMod : Mod
                 await Steps(100);
             }
             Combat.Heal(_bot, 100000);
-            if (args[0] is "arm" or "attacks" or "ball") await Back(0);  // these need room: the bot back where it stood
+            if (args[0] is "arm" or "attacks" or "swings" or "ball") await Back(0);  // these need room: the bot back where it stood
             else if (args[0] is not ("bushes" or "tpl" or "pub" or "fresh" or "land")) await Clearing(Pos(_bot));
             switch (args[0])
             {
@@ -172,6 +172,7 @@ public sealed class RidersLabTestMod : Mod
                 case "seat": await Seat(float.Parse(args[1], CultureInfo.InvariantCulture), args[2]); break;
                 case "scale": await Scale(); break;
                 case "rides": await Rides(); break;
+                case "swings": await Swings(); break;
                 case "strike": await Strike(); break;
                 case "model": await Model(args[1]); break;
                 default: Say("ERROR", "no such command"); break;
@@ -1201,14 +1202,16 @@ public sealed class RidersLabTestMod : Mod
         Dictionary<uint, List<Offer>> offers = [];
         var how = "watch";
         var doubled = Plant("double");
+        // any creature's blow counts, a wild one's as much as the two the lab put there
         using var landed = Events.On<EntityDamagedEvent>(e =>
         {
-            if (e.Target != _bot || !foes.Contains(e.Attacker)) return;
+            if (e.Target != _bot || e.Attacker == _bot || e.Attacker.IsNone) return;
             damaged[e.ImpactId] = damaged.GetValueOrDefault(e.ImpactId) + (doubled && how == "through" ? 2 : 1);
         });
 
         // what kiln.combat saw and did meanwhile: whether the attackers swung at all, and where a hit went
         static ulong[] Counts() => Combat.Status is { } s ? [s.HitsSeen, s.HitsHeld, s.HitsReleased, s.HitsCanceled, s.RepeatHits] : [0, 0, 0, 0, 0];
+        ulong[] last = [0, 0, 0, 0, 0];
         async Task Phase(string name, int seconds)
         {
             how = name;
@@ -1219,10 +1222,10 @@ public sealed class RidersLabTestMod : Mod
             await Drive((i, dt) =>
             {
                 if (i % 12 == 0) Combat.Heal(_bot, 100000);
-                // the attackers back at striking distance: a blow pushes the bot, and one standing inside 1.3 m never swings
+                // the attackers back at striking distance: a blow pushes the bot, and one can stay stuck on the terrain
                 if (i % 100 == 0)
                     for (var n = 0; n < foes.Count; n++)
-                        if (World.Exists(foes[n]) && Flat(Pos(foes[n]), Pos(_bot)) is < 1.3 or > 6)
+                        if (World.Exists(foes[n]) && Flat(Pos(foes[n]), Pos(_bot)) > 3.5)
                             _ = Teleport.To(foes[n], Pos(_bot) with { X = Pos(_bot).X + (n == 0 ? 2.2 : -2.2) }, new TeleportOptions { FindGround = true });
                 if (i % 100 == 0)
                     foreach (var foe in foes)
@@ -1234,6 +1237,7 @@ public sealed class RidersLabTestMod : Mod
                         string.Join(" and ", foes.Select(f => World.Exists(f) ? $"{F(Flat(Pos(f), Pos(_bot)))} m off" : "gone")));
             var d = Counts().Zip(was, (now, then) => now - then).ToArray();
             Say("INFO", $"{name}: kiln.combat saw {d[0]} hit(s), held {d[1]}, let {d[2]} go, canceled {d[3]}, {d[4]} repeat(s); {damaged.Count} blow(s) landed");
+            last = d;
             await Steps(10);
         }
 
@@ -1244,7 +1248,7 @@ public sealed class RidersLabTestMod : Mod
 
         void Handler(EntityHurtEvent e)
         {
-            if (e.Target != _bot || !foes.Contains(e.Attacker)) return;
+            if (e.Target != _bot || e.Attacker == _bot || e.Attacker.IsNone) return;
             if (!offers.TryGetValue(e.ImpactId, out var list)) offers[e.ImpactId] = list = [];
             list.Add(new Offer(e.Step, Plant("repeat") ? !e.IsRepeat : e.IsRepeat));
             if (how == "cancel") e.Cancel();
@@ -1260,6 +1264,7 @@ public sealed class RidersLabTestMod : Mod
                    $"{offers.Values.Count(l => l.Count > 1)} blows offered twice or more, {damaged.Values.Count(v => v > 1)} landed twice or more, {repeats} marked IsRepeat";
         if (damaged.Count < 3) Say("SKIP", "one blow lands once: fewer than 3 blows came, nothing was asked: " + text);
         else Check(offered == 1 && hit == 1 && repeats == 0, text);
+        var (through, held, gone) = (damaged.Count, last[1], last[2] + last[3]);
 
         await Phase("cancel", 20);
         var wrong = 0;
@@ -1287,7 +1292,11 @@ public sealed class RidersLabTestMod : Mod
         // the handler gone again: blows that come now and did not under it were kept from the player by it
         sub.Dispose();
         await Phase("again", 20);
-        Say("INFO", $"the handler gone, 20 s: {damaged.Count} blows landed");
+        var bare = blows + damaged.Count;
+        text = $"a handler that does nothing keeps no blow from the player: without one {blows} and {damaged.Count} blows in 2 x 20 s, " +
+               $"with one {through} in 30 s; meanwhile kiln.combat held {held} hit(s) and let {gone} go";
+        if (bare < 4) Say("SKIP", "blows under a handler: fewer than 4 came without one, nothing was asked: " + text);
+        else Check(through / 30.0 >= bare / 40.0 / 3 && (held == 0 || gone > 0), text);
         Clear();
     }
 
@@ -1557,6 +1566,71 @@ public sealed class RidersLabTestMod : Mod
             return t >= 3;
         });
         return seen;
+    }
+
+    // the player's own side of the same: what a swing at a creature does, without a handler, with one that does nothing,
+    // and without again
+    private async Task Swings()
+    {
+        await Items.Give(_bot, "Weapon_T1_1H_Sword_01");
+        await Steps(25);
+        var home = Pos(_bot);
+        EntityId foe = default;
+        var hits = 0;
+        using var landed = Events.On<EntityDamagedEvent>(e => { if (e.Target == foe && e.Attacker == _bot) hits++; });
+        static ulong[] Counts() => Combat.Status is { } s ? [s.HitsSeen, s.HitsHeld, s.HitsReleased, s.HitsCanceled, s.RepeatHits] : [0, 0, 0, 0, 0];
+
+        async Task<(int Hits, int Lost, ulong[] Kiln)> Round(int swings, WorldPosition at)
+        {
+            var was = Counts();
+            hits = 0;
+            var lost = 0;
+            for (var i = 0; i < swings; i++)
+            {
+                await Teleport.To(foe, at, new TeleportOptions { FindGround = true });  // a blow pushes it away
+                Combat.Heal(foe, 100000);
+                await Steps(10);
+                var before = Combat.TryGetHealth(foe, out var h) ? h.Current : 0;
+                await Swing();
+                lost += before - (Combat.TryGetHealth(foe, out h) ? h.Current : 0);
+            }
+            return (hits, lost, Counts().Zip(was, (now, then) => now - then).ToArray());
+        }
+
+        // the side the bot strikes to: the first one where a swing lands, asked without a handler
+        WorldPosition? spot = null;
+        foreach (var (x, z) in new[] { (1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0) })
+        {
+            WorldPosition at;
+            try { at = await On(home, 1.3 * x, 1.3 * z, 0.2); }
+            catch (InvalidOperationException) { continue; }
+            foe = await Put(Fighter, at);
+            await Steps(50);
+            Creatures.Of(foe).AiEnabled = false;
+            if ((await Round(2, at)).Hits > 0) { spot = at; break; }
+            Clear();
+        }
+        if (spot is not { } where)
+        {
+            Say("SKIP", "a player's swing at a creature: no swing of this bot hit it even without a handler, so nothing was asked");
+            return;
+        }
+
+        var bare = await Round(6, where);
+        (int Hits, int Lost, ulong[] Kiln) with;
+        using (Events.On<EntityHurtEvent>(_ => { }))
+        {
+            await Steps(5);
+            with = await Round(6, where);
+        }
+        await Steps(5);
+        var again = await Round(6, where);
+        foreach (var (name, r) in new[] { ("no handler", bare), ("handler that does nothing", with), ("handler gone", again) })
+            Say("INFO", $"{name}, 6 swings: {r.Hits} hit(s) landed, {r.Lost} health lost; kiln.combat saw {r.Kiln[0]}, held {r.Kiln[1]}, let {r.Kiln[2]} go, canceled {r.Kiln[3]}, {r.Kiln[4]} repeat(s)");
+        var text = $"a player's swings at a creature land with a handler that does nothing as without: {bare.Hits} and {again.Hits} hit(s) without, {with.Hits} with, of 6 swings each";
+        if (bare.Hits < 3 || again.Hits < 3) Say("SKIP", "a player's swing under a handler: fewer than 3 of 6 swings landed without one, nothing was asked: " + text);
+        else Check(with.Hits * 2 >= Math.Min(bare.Hits, again.Hits), text);
+        Clear();
     }
 
     private async Task Strike()

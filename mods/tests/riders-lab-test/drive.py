@@ -9,7 +9,9 @@
   bush     readings only: the bushes gathered by hand, what they carry before and after a blow and without one
   flight   a flying creature held at a place, following a moving one, PositionAhead, released in flight
   blows    blockable hits of a damage kind on the guarding bot and on a creature
-  attacks  creatures attack the bot: how often one blow lands, EntityHurtEvent.IsRepeat
+  attacks  creatures attack the bot: blows still land under a handler that does nothing, how often one blow lands,
+           EntityHurtEvent.IsRepeat
+  swings   the bot swings at a creature without a handler, with one that does nothing, and without again
   ball     the game's Ball Lightning on a creature, without and with a hit handler: how often each tick lands
            (--ball once, the default, is what a player must get; --ball twice is what 33.30 and before do)
   seats    the rider's size after getting off, the mount's death, unloading the mod, and a server stop and rejoin
@@ -43,7 +45,7 @@ ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "tools/labbot"))
 import labbot  # noqa: E402
 
-POINTS = ["trees", "bush", "flight", "blows", "attacks", "ball", "seats", "strike", "models"]
+POINTS = ["trees", "bush", "flight", "blows", "attacks", "swings", "ball", "seats", "strike", "models"]
 EXTRA = ["kills", "killspread", "bushes", "tpl", "pub", "sweep"]  # only when asked
 ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 ap.add_argument("--plant", default="", help="words the lab mod does the wrong thing on")
@@ -325,6 +327,10 @@ def blows():
 
 def attacks():
     rl("attacks", 240)
+
+
+def swings():
+    rl("swings", 240)
 
 
 def ball():
