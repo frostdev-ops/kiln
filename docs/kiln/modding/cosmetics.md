@@ -50,6 +50,7 @@ A piece has no armour, no stats and no tooltip rows. It is made at one level and
 | `Like` | A game item, or one of this mod, whose whole look this takes: models, what it hides, its fits. What else the look says wins |
 | `Attach` | For a mesh with no skin: the slot it sits on (`WornAttach.Head`, `Chest`, `Pelvis`, `FootLeft`, `HandRight`, ...) or `j<index>` |
 | `Female` | A second file for a female body, instead of a morph target |
+| `Bones` | The [bone set](character-bones.md) the model is weighted to, by block name: bones of your own on the player. Since 0.2.0-dev.33.34, not yet seen in a real game |
 | `Variants` | Whole models for what the character wears or is: `[Fit.Shield] = "models/coat-shield.glb"` |
 | `Fits` | Flags this piece raises, so that the rest of the character changes to suit it |
 | `Hides` | Body parts, or another slot's piece, not drawn while this is worn |

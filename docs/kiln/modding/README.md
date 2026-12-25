@@ -48,6 +48,7 @@ generated [../status.generated.md](../status.generated.md) (a snapshot of 2026-1
 | [prop-geometry-and-attachments.md](prop-geometry-and-attachments.md) | Find props by their model box and list a creature's rigid attachments (since 0.2.0-dev.33.3) |
 | [controlled-creatures.md](controlled-creatures.md) | Controlled creatures, scripted ground/flight movement, named attachment points, visual bounds, gaits, and ride seats |
 | [ui-blocks.md](ui-blocks.md) | Windows, HUD lines and key bindings as blocks, in C# or JSON: rows on your config and a few game values, buttons that run a command, set a value, cast an ability or open a window; server validation and the client checklist; `mods/samples/UiBlocks` |
+| [character-bones.md](character-bones.md) | Bones of a mod's own on the player, swinging or animated; clips and code turns over the player's own bones (`boneSets`, `boneClips`, `CharacterBones`) |
 | [cosmetics.md](cosmetics.md) | Pieces for the vanity slots on models of your own: skinned or on one joint, both bodies from one file, `kiln skeleton player` |
 | [model-presentation.md](model-presentation.md) | Model particles (since 0.2.0-dev.33.3): a game model as a VFX particle that spins, drifts and circles |
 | [impact.md](impact.md) | Impact programs: tools/impact (dis/asm/lint/clone/cook), Kiln natives, packaging into kiln.assets |
