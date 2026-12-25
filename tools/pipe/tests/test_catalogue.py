@@ -491,6 +491,15 @@ class Forgotten(MadeUp):
         r = subprocess.run([sys.executable, f"{PIPE}/complete.py", self.repo], capture_output=True, text=True, env={**os.environ, **GIT})
         self.assertEqual((0, "2 files look like a check; 2 belong to an entry, 0 have a reason not to; 0 findings\n"), (r.returncode, r.stdout))
 
+    def test_a_test_that_python_never_comes_to(self):
+        start, one = 'if __name__ == "__main__":\n    unittest.main()\n', "class A(unittest.TestCase):\n    def test_a(self):\n        pass\n"
+        for text, name in ((f"{one}\n\n{start}", None), (f"{one}\n\n{start}\n\nDONE = 1\n", None), (f"{start}\n\n{one}", "A"),
+                           (f"{one}\n\n{start}\n    def test_b(self):\n        pass\n", "test_b"), (f"{one}\n\n{start}\n\n{one.replace('A(', 'B(')}", "B")):
+            with self.subTest(text):
+                self.write("a/test_one.py", text)
+                self.assertEqual([f"a/test_one.py: {name} stands below the line that starts the tests, so it never runs: move that line to the end of the file"]
+                                 if name else [], self.found())
+
     def test_a_new_file_without_an_entry(self):
         for path, text in (("c/test_new.py", ""), ("c/new_test.py", ""), ("native/x/tests/new_test.sh", ""), ("native/x/test-new.sh", ""), ("native/x/test-new.py", ""), ("c/new-test.mjs", ""),
                            ("launcher/tests/new.spec.ts", ""), ("c/New.Tests.csproj", ""), ("crates/a/tests/new.rs", ""), ("schema/tests/new.mjs", ""),
