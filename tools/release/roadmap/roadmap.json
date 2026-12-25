@@ -9596,6 +9596,41 @@
     {
       "version": "0.2.0-dev.33.35",
       "status": "next",
+      "title": "A warning before a world gets too big",
+      "summary": "Kiln says in its log when a world gets too big to save, and a Linux server that hangs while stopping ends sooner. Several small faults are repaired too.",
+      "patch": true,
+      "features": [
+        {
+          "title": "Worlds that get too big to save",
+          "text": "From 70 % of the room the game has for a save, the log says how full it is and what helps.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Linux servers that hang while stopping",
+          "text": "Once the world is saved, such a server is ended after 30 seconds with a clean exit.",
+          "area": "servers",
+          "kind": "fix"
+        },
+        {
+          "title": "Mod progress after leaving a server",
+          "text": "Progress from other worlds is kept when the last copy from a server missed your game.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Commands in a world's first seconds",
+          "text": "A command that takes an item says when the game's items are not read yet.",
+          "area": "content",
+          "kind": "fix"
+        }
+      ]
+    },
+    {
+      "version": "0.2.0-dev.33.36",
+      "status": "planned",
       "title": "Bug fixes",
       "summary": "The next patch: fixes from players' reports as each is reviewed.",
       "patch": true,
