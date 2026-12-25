@@ -229,7 +229,7 @@ class SeveralMachines(SmallBuild):
     def place(self, name, **more):
         """The environment of a machine."""
         return self.env(PIPE_STORE=f"{self.home}/{name}/store", PIPE_RUNS=f"{self.home}/{name}/runs", PIPE_MACHINE=name, PIPE_DOOR_SILENT_S="3",
-                        PIPE_HELPER_SILENT_S="4", PIPE_SCOPES="none", **more)
+                        PIPE_HELPER_SILENT_S="4", **{"PIPE_SCOPES": "none", **more})
 
     def box(self, name):
         return f"{self.home}/{name}/box"
