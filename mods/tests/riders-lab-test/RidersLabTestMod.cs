@@ -1118,8 +1118,10 @@ public sealed class RidersLabTestMod : Mod
             });
             lag.Sort();
             var median = lag[lag.Count / 2];
-            // two steps ahead with this step's length: off by the difference when the next one is longer or shorter
-            Check(refused == 0 && median <= 0.06 && lag[^1] <= 0.175,
+            // two steps ahead with this step's length: off by the difference when the next one is longer or shorter, and a
+            // rented server's steps differ by up to four sixtieths of a second (224 mm here). A planted wrong aim is 335 mm
+            // off at the median
+            Check(refused == 0 && median <= 0.06 && lag[^1] <= 0.3,
                 $"a place moving at {F(velocity.Length())} m/s, aimed two steps ahead: distance from it over {lag.Count} steps median {Mm(median)}, worst {Mm(lag[^1])}");
             ahead.Sort();
             Check(ahead.Count > 200 && none <= 3 && ahead[^1] <= 0.002,
