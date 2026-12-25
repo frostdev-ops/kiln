@@ -2005,8 +2005,6 @@
       "type": "object",
       "description": "What something looks like on the body: a model of your own or a game item's, what it hides and how the rest of the character fits around it.",
       "anyOf": [ { "required": ["model"] }, { "required": ["like"] } ],
-      "if": { "required": ["bones"] },
-      "else": { "properties": { "attach": { "anyOf": [ { "enum": ["Head", "Chest", "Pelvis", "FootL", "FootR", "HandL", "HandR", "HandPalmL", "HandPalmR", "KneeL", "KneeR", "ArmL", "Block"] }, { "pattern": "^[jJ][0-9]+$" } ] } } },
       "properties": {
         "like": { "$ref": "#/$defs/itemRef", "description": "A game item, or an item of this mod, whose whole look this takes. What else the look says wins." },
         "model": { "$ref": "#/$defs/wornModel", "description": "Skinned on the player's skeleton, or a plain mesh with attach. A morph target named Female is the shape on a female body." },
