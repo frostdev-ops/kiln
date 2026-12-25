@@ -857,7 +857,7 @@
       ],
       "evidence": [
         "native/services/net/receive_store_hook.cpp:58-83",
-        "native/services/net/receive_store.h:44-61",
+        "native/services/net/receive_store.h:48-65",
         "docs/re/network.md:188-217"
       ],
       "confidence": "checked",
@@ -872,7 +872,7 @@
       "class": 1,
       "inputs": {
         "literals": [
-          "native/services/net/receive_store.h:22 the name the parent heap holds, Game_ClientPermanent: its fill is read only then"
+          "native/services/net/receive_store.h:26 the name the parent heap holds, Game_ClientPermanent: its fill is read only then"
         ]
       },
       "evidence": [

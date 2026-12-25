@@ -91,11 +91,20 @@ inline std::string made_line(const Plan& p) {
     }
 }
 
-// The game's own line when a received message finds no room.
-inline bool is_drop_line(std::string_view line) { return line.find("Drop received message! Out of Memory") != std::string_view::npos; }
+// The game's own lines when a received message, or a part of a large one, finds no room. Every line of a client's game log comes
+// by here (Kiln's log thread, no game thread waits): one search for most of them.
+inline bool is_drop_line(std::string_view line) {
+    constexpr std::string_view from = "[session] ";
+    const size_t at = line.find(from);
+    if (at == std::string_view::npos) return false;
+    line.remove_prefix(at + from.size());
+    return line.starts_with("Drop received message! Out of Memory") ||
+           line.starts_with("Failed to allocate target message for oversize mess");
+}
 
-// Kiln's warning. size: what the store was made with (0: not known). held_ms: how long the game's main thread did not read
-// around then (0: no long wait was seen); part/part_ms: the longest Kiln step in that wait (empty/0: none of 50 ms or more).
+// Kiln's warning: what happened, not whose fault it is. size: what the store was made with (0: not known). held_ms: how long the
+// game's main thread stood still around then (0: no long wait was seen); part/part_ms: the longest Kiln step in that wait
+// (empty/0: none of 50 ms or more), and said to be the smaller part of the wait when it is.
 inline std::string drop_warning(uint64_t size, uint64_t held_ms, std::string_view part, double part_ms) {
     std::string s = "net: the game refused messages: its store for received messages";
     if (size) s += " (" + size_text(size) + ")";
@@ -104,13 +113,13 @@ inline std::string drop_warning(uint64_t size, uint64_t held_ms, std::string_vie
     if (!held_ms) {
         s += "The game's main thread was not seen to wait then";
     } else {
-        std::snprintf(b, sizeof b, "The game's main thread did not read it for %.1f s", held_ms / 1000.0);
+        std::snprintf(b, sizeof b, "The game's main thread stood still for %.1f s then", held_ms / 1000.0);
         s += b;
         if (part.empty())
-            s += "; no Kiln step of 50 ms or more ran on that thread then";
+            s += "; no Kiln step of 50 ms or more ran on it in that time";
         else {
-            std::snprintf(b, sizeof b, "; the longest Kiln step then: \"%.*s\" (%.0f ms)", static_cast<int>(part.size()), part.data(),
-                          part_ms);
+            std::snprintf(b, sizeof b, "; the longest Kiln step in that time: \"%.*s\" (%.0f ms%s)", static_cast<int>(part.size()),
+                          part.data(), part_ms, part_ms * 2 < static_cast<double>(held_ms) ? ", less than half of it" : "");
             s += b;
         }
     }

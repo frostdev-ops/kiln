@@ -53,14 +53,20 @@ void lines() {
     check(has(full, "stays 1 MiB") && has(full, "had 190 of 210 MiB in use") && has(full, "less than 4 MiB"), "too little room, said");
 
     const std::string w = rs::drop_warning(8 * M, 2233, "kiln.content: registries ready check", 1447.4);
-    check(has(w, "its store for received messages (8 MiB) was full") && has(w, "did not read it for 2.2 s") &&
+    check(has(w, "its store for received messages (8 MiB) was full") && has(w, "main thread stood still for 2.2 s then") &&
               has(w, "\"kiln.content: registries ready check\" (1447 ms)") && has(w, "(Said once per world.)"),
           "the warning names the wait and the Kiln step");
     const std::string none = rs::drop_warning(M, 3100, "", 0);
-    check(has(none, "did not read it for 3.1 s; no Kiln step of 50 ms or more"), "a wait without a Kiln step");
+    check(has(none, "stood still for 3.1 s then; no Kiln step of 50 ms or more"), "a wait without a Kiln step");
+    const std::string small_part = rs::drop_warning(M, 3100, "mod.example in Pre", 60);
+    check(has(small_part, "\"mod.example in Pre\" (60 ms, less than half of it)"), "a short step is not made the cause of a long wait");
     const std::string free_thread = rs::drop_warning(0, 0, "", 0);
     check(!has(free_thread, "MiB") && has(free_thread, "was not seen to wait"), "no wait seen, no size known");
     check(rs::is_drop_line("[session] Drop received message! Out of Memory"), "the game's line");
+    check(rs::is_drop_line("[session] Failed to allocate target message for oversize messsage, because of out of memory. Message size: 3698."),
+          "a part of a large message without room is the same full store (a player's first line)");
+    check(rs::is_drop_line("[E 00:01:45,805] 12x: [session] Drop received message! Out of Memory"), "with what the game puts before it");
+    check(!rs::is_drop_line("a player wrote: Drop received message! Out of Memory"), "not the words alone");
     check(!rs::is_drop_line("[session] Failed to store received message on channel 'x'."), "the channel limit is another line");
     check(!rs::is_drop_line("[session] Ack reliable received (out of memory)"), "nor another out of memory line");
 }
