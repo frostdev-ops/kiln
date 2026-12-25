@@ -65,8 +65,10 @@ import json
 import math
 import os
 import re
-import subprocess
 import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import folder  # noqa: E402
 
 # The code paths that bind game memory. (prefix, extensions); then EXCLUDE drops paths that do not.
 SCOPE = (
@@ -84,7 +86,7 @@ SCOPE = (
 EXCLUDE = re.compile(
     r'(^|/)(tests?|third_party|spikes|cook|Generated|bin|obj)/|_test\.(cpp|h|hpp|rs)$|(^|/)tests?\.rs$|'
     r'\.g\.(cs|h|hpp)$|\.gen\.cs$|(^|/)build\.rs$')
-SOURCE_ROOTS = ('native', 'managed', 'mods')  # what `git ls-files` lists for SCOPE
+SOURCE_ROOTS = ('native', 'managed', 'mods')  # the folders SCOPE lies in
 KINDS = ('offset', 'layout', 'enum', 'build', 'bytes', 'float')
 ANNOTATION = re.compile(r'kiln-game-value:\s*(.*?)\s*(?:\*/)?\s*$')
 ANNOTATION_FORMS = ('sigdb ', 'kiln.types ', 'record ', 'not a game value:', 'kept:')
@@ -500,10 +502,8 @@ def hits_in(code, comment, above='', cont=None, cases=None, near=None):
 
 
 def sources(root, only=None):
-    files = subprocess.run(['git', '-C', root, 'ls-files', *SOURCE_ROOTS], capture_output=True, text=True,
-                           check=True).stdout.split()
     out = []
-    for f in files:
+    for f in folder.files(root, SOURCE_ROOTS):
         if only and not any(f == p or f.startswith(p.rstrip('/') + '/') for p in only):
             continue
         if EXCLUDE.search(f):
@@ -675,7 +675,7 @@ def main(argv=None):
         load_game_types(a.root)
         files = sources(a.root, a.paths)
         allow, findings = allowlist(a.root)
-    except (OSError, subprocess.CalledProcessError) as e:
+    except (OSError, folder.subprocess.CalledProcessError) as e:
         print('game-values: could not run: %s' % e)
         return 2
     counts = collections.Counter()
