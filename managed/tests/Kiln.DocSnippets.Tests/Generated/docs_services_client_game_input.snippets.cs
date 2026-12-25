@@ -42,7 +42,7 @@ namespace DocSnippets.docs_services_client_game_input_2
     {
         public async Task Run()
         {
-#line 200 "docs/kiln/services/client-game-input.md"
+#line 205 "docs/kiln/services/client-game-input.md"
 
 
 
@@ -59,6 +59,46 @@ if (!held.Ok) Log.Info($"heavy attack: {held.Reason}");
 var dodge = await player.Press(GameAction.Dodge, new Vector2(-1f, 0f), samples: 2);
 if (!dodge.Ok) Log.Info($"dodge: {dodge.Reason}");
 if (await player.SelectSlot(2) is { Ok: false } slot) Log.Info($"slot: {slot.Reason}");
+#line default
+        }
+    }
+}
+
+namespace DocSnippets.docs_services_client_game_input_3
+{
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+#line 338 "docs/kiln/services/client-game-input.md"
+if (GameInput.Movement is { } m) Log.Info($"the player pushes {m.Player}, the game goes on with {m.Game}");
+#line default
+        }
+    }
+}
+
+namespace DocSnippets.docs_services_client_game_input_4
+{
+    using static DocSnippets.docs_services_client_game_input_4.Stubs;
+    internal static class Stubs
+    {
+        public static bool InTheAir() => false;
+    }
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+#line 353 "docs/kiln/services/client-game-input.md"
+var split = GameInput.TapOrHold(new()
+{
+    Source = [GameAction.Jump, GameAction.Glide],   // what the jump key carries in the air
+    Tap = [GameAction.Jump],                        // let go quickly: a jump
+    Hold = [GameAction.Glide],                      // keep it down: the glider
+    TapGap = TimeSpan.FromMilliseconds(200),        // the game takes a new jump only 200 ms after the last
+    When = () => InTheAir(),
+    Decided = d => Log.Info($"{d}"),
+});
+// split.Dispose() when the mod switches it off
 #line default
         }
     }

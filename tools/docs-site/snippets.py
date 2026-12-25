@@ -135,8 +135,16 @@ def emit(page, n, entry, start, lines):
 def generate(root):
     """{file name: text} of the generated files, and the problems of the manifest against the pages"""
     root = Path(root)
-    man = json.loads((root / MANIFEST).read_text(encoding="utf-8"))
-    files, problems = {}, []
+    twice = []
+
+    def once(pairs):
+        # JSON keeps only the last of two equal keys: a page or fence entered twice would lose the first entry without a word
+        names = [k for k, _ in pairs]
+        twice.extend(sorted({k for k in names if names.count(k) > 1}))
+        return dict(pairs)
+
+    man = json.loads((root / MANIFEST).read_text(encoding="utf-8"), object_pairs_hook=once)
+    files, problems = {}, [f"{MANIFEST}: {k!r} is there twice; JSON keeps only the last, so join the two entries" for k in twice]
     for page, spec in sorted(man.get("pages", {}).items()):
         p = root / page
         if not p.is_file():

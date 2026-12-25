@@ -2,22 +2,22 @@
 // tools/docs-site/snippets.json and run python3 -I tools/docs-site/snippets.py
 #pragma warning disable CS1591
 
-namespace DocSnippets.docs_services_players_9
+namespace DocSnippets.docs_services_players_2
 {
-    public sealed partial class Snippet { private string _file = ""; }
+    using static DocSnippets.docs_services_players_2.Stubs;
+    internal static class Stubs
+    {
+        public static EntityId player => default!;
+    }
     public sealed partial class Snippet : Mod
     {
         public async Task Run()
         {
-#line 462 "docs/kiln/services/players.md"
-// server or host (tick thread): any player's character
-if (Ecs.TryGet(player.Entity, out Ecs.CharacterSetup cs))
-    Log.Info($"{player.Name}: {cs.gender}, voice pack 0x{cs.voicePackId.value:x8}");
-
-// a game client, a joined one too (inside a Kiln task or on the tick): the local player's character in the client world
-var me = WorldConcurrent.Open(Client.LocalPlayer, WorldKind.Client);
-if (me.IsOk && WorldConcurrent.Read<Ecs.CharacterSetup>(me.Value, "CharacterSetup") is { IsOk: true } read)
-    Log.Info($"I play a {read.Value.gender} character");
+#line 85 "docs/kiln/services/players.md"
+var now = PlayerStates.AutoCollectOf(player);             // null: not in game
+if (now is { On: true })
+    PlayerStates.SetAutoCollect(player, false);           // held until released
+PlayerStates.ReleaseAutoCollect(player);                  // the player's own menu option decides again
 #line default
         }
     }
@@ -25,6 +25,7 @@ if (me.IsOk && WorldConcurrent.Read<Ecs.CharacterSetup>(me.Value, "CharacterSetu
 
 namespace DocSnippets.docs_services_players_10
 {
+    public sealed partial class Snippet { private string _file = ""; }
     public sealed partial class Snippet : Mod
     {
         public async Task Run()
@@ -32,6 +33,21 @@ namespace DocSnippets.docs_services_players_10
 #line 491 "docs/kiln/services/players.md"
 if (Client.TryGetCharacter(out var me))
     _file = $"progress-{me.Id:N}.json";   // one file per character, whatever server it plays on
+#line default
+        }
+    }
+}
+
+namespace DocSnippets.docs_services_players_11
+{
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+#line 502 "docs/kiln/services/players.md"
+if (Client.TryGetOtherPlayers(out var others))
+    foreach (var friend in others)
+        Log.Info(friend.Position is { } at ? $"{friend.DisplayName} at {at.X:0}, {at.Z:0}" : $"{friend.DisplayName} is far away");
 #line default
         }
     }
