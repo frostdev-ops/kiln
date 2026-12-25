@@ -252,6 +252,13 @@ class Proved(unittest.TestCase):
         l = types.SimpleNamespace(tree=types.SimpleNamespace(repo=self.w.kiln, env=None, commit=self.w.git("rev-parse", "HEAD")))
         built, places = self.receipt["commit"], [f"{self.w.base}/before", f"{self.w.base}/before-elsewhere"]
         first = self.w.git("rev-list", "--max-parents=0", "HEAD").splitlines()[0]
+        self.addCleanup(self.w.git, "reset", "-q", "--hard", l.tree.commit)
+        self.w.data(accept='\n[[accept]]\ncheck = "y"\nfile = "f"\nfinding = "z"\nreason = "r"\n')
+        self.w.commit("y is accepted")
+        accepts = self.w.git("rev-parse", "HEAD")
+        self.w.data()
+        self.w.commit("and no more")
+        l.tree.commit = self.w.git("rev-parse", "HEAD")
         full, touched = "pipe check --full", f"pipe check --base v{OLD}"
         self.w.git("tag", "-f", f"v{OLD}", built)
         self.w.git("tag", "-f", f"v{V}", built)       # not the one before, and a test build is none
@@ -263,9 +270,14 @@ class Proved(unittest.TestCase):
         real, state = known.runs_.Runs, known.report.state
         self.addCleanup(setattr, known.runs_, "Runs", real)
         self.addCleanup(setattr, known.report, "state", state)
-        known.runs_.Runs = lambda place: types.SimpleNamespace(all=lambda: [types.SimpleNamespace(name=n, plan=lambda n=n: json.loads(read(f"{place}/{n}/plan.json")))
+        known.runs_.Runs = lambda place: types.SimpleNamespace(all=lambda: [types.SimpleNamespace(name=n, plan=lambda n=n: json.loads(read(f"{place}/{n}/plan.json")),
+                                                                                                          events=lambda n=n: json.loads(read(f"{place}/{n}/plan.json")).get("said", []))
                                                                             for n in sorted(os.listdir(place))])
-        known.report.state = lambda run: {"answer": run.plan()["answer"]}
+        known.report.state = lambda run: {"answer": run.plan()["answer"], "steps": run.plan().get("ended", [])}
+
+        def red(step, by, reason="a busy machine", verdict="FAIL"):
+            return {"ended": [{"step": "x", "state": "ended", "verdict": "PASS", "key": "k"}, {"step": step, "state": "ended", "verdict": verdict, "key": "k"}],
+                    "said": [{"ev": "accept", "step": step, "key": "k", "reason": reason, "by": by}] if by else []}
         for place in places:
             os.makedirs(place)
         self.assertEqual(([], {full: [], touched: []}), known.before_freeze(l, built, V, places))
@@ -277,19 +289,29 @@ class Proved(unittest.TestCase):
         made("ea-any-lane", "check:full", door={"trust": "", "exit": 0})
         made("eb-refused", "check:changed", base=[built], door={"trust": "release", "exit": 3})
         made("ec-nothing-said", "check:full", place=1)
+        made("ed-here", "check:full")
+        made("ee-red", "check:full", trust="release", **red("y", ""))
+        made("ef-gone", "check:changed", base=[built], commit=accepts, trust="release", **red("y", known.release.BY_DATA))
         found, open_ = known.before_freeze(l, built, V, places)
         self.assertEqual([], found)
         for command, whys in ((full, ("a-red: its answer is FAIL", "b-dirty: it looked at a checkout with changes", "c-elsewhere: its commit ", "ea-any-lane: it was no run for a release",
-                                      "ec-nothing-said: its door says nothing about it")),
-                              (touched, ("d-no-base: it compared with something younger", "e-young: it compared with something younger", "eb-refused: its door ended it with 3"))):
+                                      "ed-here: it was no run for a release",
+                                      "ee-red: y was FAIL, and nothing says who", "ec-nothing-said: its door says nothing about it")),
+                              (touched, ("d-no-base: it compared with something younger", "e-young: it compared with something younger", "eb-refused: its door ended it with 3",
+                                         "ef-gone: y was accepted there by an [[accept]] that this checkout's data file has no more"))):
             self.assertEqual(len(whys), len(open_[command]))
             for why, said in zip(whys, open_[command]):
                 self.assertTrue(said.startswith(why), said)
         made("f-full", "check:full", place=1, door={"trust": "release", "exit": 0})
-        made("g-touched", "check:changed", base=[built])
+        made("g-touched", "check:changed", base=[built], trust="release", **red("y", "somebody", "in quarantine until 2027-01-08: a busy machine"))
         found, open_ = known.before_freeze(l, built, V, places)
         self.assertEqual({}, open_)
+        self.assertEqual({full: [], touched: [{"step": "y", "verdict": "FAIL", "reason": "in quarantine until 2027-01-08: a busy machine"}]}, {r["asked"]: r["excused"] for r in found})
         self.assertEqual([("f-full", full, []), ("g-touched", touched, [built])], sorted((r["run"], r["asked"], r["base"]) for r in found))
+        l.tree.commit = accepts      # the data file has the line: the run that stands on it counts
+        os.remove(f"{places[0]}/g-touched/plan.json")
+        os.rmdir(f"{places[0]}/g-touched")
+        self.assertEqual({full: "f-full", touched: "ef-gone"}, {r["asked"]: r["run"] for r in known.before_freeze(l, built, V, places)[0]})
 
     def test_one_source_line(self):
         w = self.w

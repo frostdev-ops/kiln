@@ -329,6 +329,8 @@ def full_check(pipe, l, built, data):
     found, open_ = known.before_freeze(l, built, version, run_folders(pipe))
     for r in found:
         pipe.say(f"before the freeze: {r['asked']}, green in {r['run']} @{r['commit'][:7]}, {r['steps']} steps")
+        for x in r["excused"]:
+            pipe.say(f"  not green there, and accepted: {x['step']} was {x['verdict']}: {x['reason']}")
     if open_ and not data["unchecked"]:
         how = release.private().get("build.check", "").replace("$VERSION", version)
         raise PipeError(f"a release needs green checks of its commit, and nobody knows of these ({built[:12]}):" + "".join(

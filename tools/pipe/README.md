@@ -496,7 +496,8 @@ The receipt: `{schema, kind, version, made, day, commit, top, tree, api, release
 that a release asks for before it is built: `pipe check --full`, and `pipe check --base vLAST`, which brings the tier `touched` for everything since the release before (`--full` takes no
 `--base`). They run on other machines, whose runs are found in the folders of `build.runs` in the private file. Without a green one on the commit that was built, or on a later one of the release,
 `pipe run release:VERSION` ends red before anything is signed, and says what the newest runs lack and how to start one (`build.check`). A release that has to go without says why in its data file:
-`unchecked = "…"`; that line is in the receipt. `checked` is `[{run, target, commit, steps}]`:
+`unchecked = "…"`; that line is in the receipt. A run on this machine counts only with `PIPE_TRUST=release`. What was red in such a run and accepted
+(by a person, the quarantine, or an `[[accept]]` that the data file still has) is said, and is in the receipt as `excused`. `checked` is `[{run, target, commit, steps}]`:
 the runs that saw the folder whole, one for the checks and one for the labs, or one alone; if a run made the folder, its `steps` are the whole way there from the sources. `steps` are those of `publish-checks`. `commit` was built, `top` was checked and is pushed; `release` is
 the data file; `go` says who may say go; each row of `steps` has `step kind key digest takes verdict class image env began wall_s built reused_from accepted` (`takes`: the digest of the part, where a step takes only a part of
 another's outputs), each row of `files` and `inputs.NAME`

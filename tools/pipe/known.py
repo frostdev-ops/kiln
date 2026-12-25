@@ -129,6 +129,14 @@ def refused(plan, brought):
     return ""
 
 
+def excused(run, steps):
+    """[{"step", "verdict", "reason", "by"}]: what was red or unsure in a run that ended green all the same: a person accepted it, the release's data file, or
+    the quarantine. steps: those of report.state"""
+    said = {(e["step"], e["key"]): e for e in run.events() if e["ev"] == "accept"}   # the door brings the journal, not accept.jsonl
+    red = [(s, s.get("accepted") or said.get((s["step"], s["key"])) or {"reason": "", "by": ""}) for s in steps if s["state"] == "ended" and s["verdict"] != "PASS"]
+    return [{"step": s["step"], "verdict": s["verdict"], "reason": by["reason"], "by": by["by"]} for s, by in red]
+
+
 def find(l, built, store, places, scratch):
     """The newest whole green run of each of WHOLE on exactly the files of the release folder: [{"run", "target", "commit", "steps": [rows]}],
     one alone when one run has it all. Raises, with what the runs that came nearest lack. places: the folders with runs, of this machine and
@@ -240,8 +248,12 @@ def before_freeze(l, built, version, places):
     if last:
         asked["check:changed"] = f"pipe check --base {tags[last]}"
 
-    def lacks(run, brought, p):
-        answer = report.state(run)["answer"]
+    def data(commit):
+        """The [[accept]] tables that a commit has for this release."""
+        r = git("show", f"{commit}:{release.data_path(version)}")
+        return release.parse_data(r.stdout, version)["accept"] if r.returncode == 0 else []
+
+    def lacks(run, brought, p, answer, red):
         if p["dirty"]:
             return "it looked at a checkout with changes that are in no commit"
         if answer not in ("PASS", "ACCEPTED"):
@@ -250,7 +262,16 @@ def before_freeze(l, built, version, places):
             return f"its commit {p['commit'][:12]} is not one between the build ({built[:12]}) and this checkout"
         if p["target"] == "check:changed" and not (p.get("base") and all(within(b, tags[last]) for b in p["base"])):
             return f"it compared with something younger than {tags[last]}"
-        return refused(p, brought)
+        if refused(p, brought):
+            return refused(p, brought)
+        if not p.get("door") and p.get("trust") != "release":
+            return "it was no run for a release, so it may have used what any run on this machine left in its store (PIPE_TRUST=release, as the door sets it)"
+        for x in red:
+            if not x["reason"]:
+                return f"{x['step']} was {x['verdict']}, and nothing says who accepted that"
+            if x["by"] == release.BY_DATA and any(a["check"] == x["step"] and a not in data(l.tree.commit) for a in data(p["commit"])):
+                return f"{x['step']} was accepted there by an [[accept]] that this checkout's data file has no more"
+        return ""
 
     out, near = {}, {}
     for run, brought in runs_in(places):
@@ -259,9 +280,12 @@ def before_freeze(l, built, version, places):
             what = p["target"]
             if what not in asked or what in out:
                 continue
-            why = lacks(run, brought, p)
+            state = report.state(run)
+            red = excused(run, state["steps"])
+            why = lacks(run, brought, p, state["answer"], red)
             if why:
                 near.setdefault(what, []).append(f"{run.name}: {why}")
             else:
-                out[what] = {"run": run.name, "asked": asked[what], "commit": p["commit"], "base": p.get("base", []), "steps": len(p["steps"])}
+                out[what] = {"run": run.name, "asked": asked[what], "commit": p["commit"], "base": p.get("base", []), "steps": len(p["steps"]),
+                             "excused": [{k: x[k] for k in ("step", "verdict", "reason")} for x in red]}
     return list(out.values()), {command: near.get(what, []) for what, command in asked.items() if what not in out}
