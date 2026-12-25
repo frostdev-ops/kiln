@@ -34,9 +34,11 @@ internal static unsafe class RulesNative
     // since 1.0: AirJumps counts (with a count of 0 the character has no jump in the air at all)
     public const uint AirJumps = 0x10000000; // kiln-game-value: not a game value: Kiln's own C ABI flag bit (kiln_rules.h)
     public const uint Updrafts = 0x20000000; // kiln-game-value: not a game value: Kiln's own C ABI flag bit (kiln_rules.h)
+    public const uint NoLandingRoll = 0x40000000; // kiln-game-value: not a game value: Kiln's own C ABI flag bit (kiln_rules.h)
     // KilnRulesStatus.hooks2 (since 1.0): the first word's bits are all taken
     public const uint Hook2AirJumps = 0x01; // kiln-game-value: not a game value: Kiln's own C ABI status bit (kiln_rules.h)
     public const uint Hook2Updrafts = 0x02; // kiln-game-value: not a game value: Kiln's own C ABI status bit (kiln_rules.h)
+    public const uint Hook2LandingRoll = 0x04; // kiln-game-value: not a game value: Kiln's own C ABI status bit (kiln_rules.h)
 
     // KilnRulesStatus.hooks
     public const uint HookFly = 0x01, HookCursor = 0x02, HookCosts = 0x04, HookDig = 0x08, HookZone = 0x10, HookShroud = 0x20,
@@ -290,7 +292,7 @@ internal static unsafe class RulesInternalNative
     // Client prediction & NoClip restore mask
     public const uint ClientPredict = 1u << 0, ClientFlight = 1u << 1, ClientNoClip = 1u << 2, ClientSteer = 1u << 3,
         ClientFall = 1u << 4, ClientLevitate = 1u << 5, ClientFlightSpeeds = 1u << 6, ClientNoClipHold = 1u << 7,
-        ClientAirJumps = 1u << 8, ClientUpdrafts = 1u << 9, ClientAll = 0x37Fu;
+        ClientAirJumps = 1u << 8, ClientUpdrafts = 1u << 9, ClientLandingRoll = 1u << 10, ClientAll = 0x77Fu;
 
     // Policy extra flags
     public const uint PolicyAltarPlacement = 1u << 0, PolicyAltarRemoval = 1u << 1, PolicyMineAny = 1u << 2,
@@ -302,7 +304,8 @@ internal static unsafe class RulesInternalNative
         ExtFallSpeed = 1u << 7, ExtAltarPlacement = 1u << 8, ExtAltarRemoval = 1u << 9, ExtDigRadius = 1u << 10,
         ExtRakeRadius = 1u << 11, ExtOvergrowthRadius = 1u << 12, ExtDecayRadius = 1u << 13, ExtMineAny = 1u << 14,
         ExtFlightBaseOnly = 1u << 15, ExtFlightPose = 1u << 16, ExtFlightSpeeds = 1u << 17,
-        ExtAirJumps = 1u << 18, ExtAirJumpSpeed = 1u << 19, ExtUpdrafts = 1u << 20;
+        ExtAirJumps = 1u << 18, ExtAirJumpSpeed = 1u << 19, ExtUpdrafts = 1u << 20,
+        ExtNoLandingRoll = 1u << 21;
 
     [StructLayout(LayoutKind.Sequential)]
     public struct Policy
@@ -501,14 +504,22 @@ internal readonly record struct RulesNativePart(uint Flags, float BuildCost, flo
     /// <summary>Without them: for a game that has not confirmed its updraft hooks. Since 1.0.</summary>
     public RulesNativePart WithoutUpdrafts => this with { Flags = Flags & ~RulesNative.Updrafts, Updrafts = 0 };
 
+    /// <summary>No roll when a glide ends on the ground (the player's game predicts it). Since 1.0.</summary>
+    public bool HasNoLandingRoll => (Flags & RulesNative.NoLandingRoll) != 0;
+
+    /// <summary>Without it: for a game that has not confirmed its landing-roll hooks. Since 1.0.</summary>
+    public RulesNativePart WithoutNoLandingRoll => this with { Flags = Flags & ~RulesNative.NoLandingRoll };
+
     /// <summary>Rules the player's game predicts (the glide, character flight, NoClip, the fall speed, the jumps in the
-    /// air, the updrafts): held back from a game without Kiln's rules channel, which would fight the server every step. NoGlider is not among them: the
+    /// air, the updrafts, the landing roll): held back from a game without Kiln's rules channel, which would fight the server every step. NoGlider is not among them: the
     /// server's answer stands for every game (one without the hook predicts the glider opening and is corrected).</summary>
-    public bool HasPredicted => HasGlide || HasFallSpeed || HasAirJumps || HasUpdrafts || (Flags & (FlightFlags | RulesNative.NoClip)) != 0;
+    public bool HasPredicted => HasGlide || HasFallSpeed || HasAirJumps || HasUpdrafts || HasNoLandingRoll ||
+        (Flags & (FlightFlags | RulesNative.NoClip)) != 0;
 
     public RulesNativePart WithoutPredicted => WithoutGlide with
     {
-        Flags = Flags & ~(GlideFlags | FlightFlags | RulesNative.NoClip | RulesNative.AirJumps | RulesNative.Updrafts),
+        Flags = Flags & ~(GlideFlags | FlightFlags | RulesNative.NoClip | RulesNative.AirJumps | RulesNative.Updrafts |
+            RulesNative.NoLandingRoll),
         FallSpeed = 1f, AirJumps = 0, AirJumpSpeed = 0f, Updrafts = 0,
         FlightVerticalSpeed = DefaultFlightVerticalSpeed, FlightVerticalSprint = DefaultFlightVerticalSprint,
     };
@@ -523,5 +534,6 @@ internal readonly record struct RulesNativePart(uint Flags, float BuildCost, flo
         ((Flags & RulesNative.AirJumps) != 0 ? $", jumps in the air {AirJumps}" : "") +
         (AirJumpSpeed > 0f ? $", a jump from a fall at {AirJumpSpeed} m/s" : "") +
         (HasUpdrafts ? $", updrafts per flight {Updrafts}" : "") +
+        (HasNoLandingRoll ? ", no landing roll" : "") +
         (Landing != 0 ? $", protected teleport {Landing}" : "");
 }

@@ -271,6 +271,14 @@ public sealed record PlayerRules
     /// 1.0.</summary>
     public int? UpdraftsPerFlight { get; init; }
 
+    /// <summary>The character does not roll on its own when a glide ends on the ground; the landing itself is the game's,
+    /// as are its fall damage rules. <c>true</c> takes the roll away,
+    /// <c>false</c> says it stays, <c>null</c> (the default) says nothing. Combined as a switch: an explicit false from any
+    /// rule set wins. The roll is started in the player's game too, so it applies to a player only once their game
+    /// confirmed it has the hooks; until then that player rolls as in the game. Denied where this server's build has no
+    /// hook (<c>noLandingRollUnavailable</c>; <see cref="RulesStatus.NoLandingRoll"/>). Since 1.0.</summary>
+    public bool? NoLandingRoll { get; init; }
+
     // ---- character flight (needs Kiln in the player's game: the flight runs in the game's prediction too) ----
 
     /// <summary>The character itself flies (not the building spark): airborne, it takes off; jump climbs, sneak sinks,
@@ -487,6 +495,7 @@ public sealed record PlayerRules
         NoGlider = other.NoGlider ?? NoGlider, FallSpeed = other.FallSpeed ?? FallSpeed,
         AirJumps = other.AirJumps ?? AirJumps, AirJumpSpeed = other.AirJumpSpeed ?? AirJumpSpeed,
         UpdraftsPerFlight = other.UpdraftsPerFlight ?? UpdraftsPerFlight,
+        NoLandingRoll = other.NoLandingRoll ?? NoLandingRoll,
         Water = other.Water ?? Water,
         CharacterFlight = other.CharacterFlight ?? CharacterFlight,
         CharacterFlightTakeoff = other.CharacterFlightTakeoff ?? CharacterFlightTakeoff,
@@ -799,6 +808,9 @@ public sealed record EffectiveRules
     /// <summary>The updrafts per flight in force (<see cref="PlayerRules.UpdraftsPerFlight"/>); null is the game's one.
     /// Since 1.0.</summary>
     public int? UpdraftsPerFlight { get; init; }
+    /// <summary>The character does not roll when a glide ends on the ground (<see cref="PlayerRules.NoLandingRoll"/>).
+    /// Since 1.0.</summary>
+    public bool NoLandingRoll { get; init; }
     /// <summary>The water refill in force (<see cref="PlayerRules.Water"/>); null when no rule set asks for one.</summary>
     public WaterRule? Water { get; init; }
     /// <summary>The character flight mode in force (<see cref="PlayerRules.CharacterFlight"/>); <see cref="CharacterFlightMode.Off"/> when none.</summary>
@@ -874,6 +886,7 @@ public sealed record EffectiveRules
                              !Invulnerable && !NoFallDamage && MinHealth == 0 && MinStamina == 0 && MinMana == 0 && !FreezeShroudTimer &&
                              MinShroudTime == 0 && !UnlimitedGliding && GlideSink == 1 && GlideBoost is null && GlideSteer is null &&
                              !NoGlider && FallSpeed == 1 && AirJumps is null && AirJumpSpeed is null && UpdraftsPerFlight is null &&
+                             !NoLandingRoll &&
                              Water is null &&
                              CharacterFlight == CharacterFlightMode.Off && !NoClip && SkillCost == 1 &&
                              PlayerCompassDistance is null && PlayerNameplateDistance is null && PlayerNearDistance is null;
@@ -895,7 +908,7 @@ public sealed record EffectiveRules
         (FlightArmed && CharacterFlightTakeoff == CharacterFlightTakeoff.FlightKey && FlightOn ? RulesNative.FlightOn : 0) | (NoClip ? RulesNative.NoClip : 0) | (NoGlider ? RulesNative.NoGlider : 0) |
         (FlightArmed || NoClip ? PoseBits(FlightPose) : 0) |
         (MineAnyMaterial ? RulesNative.MineAny : 0) | (AirJumps is not null ? RulesNative.AirJumps : 0) |
-        (UpdraftsPerFlight is not null ? RulesNative.Updrafts : 0),
+        (UpdraftsPerFlight is not null ? RulesNative.Updrafts : 0) | (NoLandingRoll ? RulesNative.NoLandingRoll : 0),
         Single(BuildCost), Single(BuildRefund), Single(DigDamage), (float)MinShroudTime, Single(GlideSink),
         Single(GlideBoost?.Thrust ?? 0), Single(GlideBoost?.MaxSpeed ?? 0), Single(GlideBoost?.Lift ?? 0),
         Single(GlideBoost?.Coast ?? 0), Single(GlideBoost?.Climb ?? 0), (float)(GlideSteer?.MaxClimbAngle ?? 0),
@@ -987,6 +1000,7 @@ public sealed record EffectiveRules
         if (AirJumps is { } n) parts.Add(n >= 250 ? "jumps in the air: no limit" : $"jumps in the air: {n}");
         if (AirJumpSpeed is { } up and > 0) parts.Add($"a jump from a fall at {up:0.##} m/s or more");
         if (UpdraftsPerFlight is { } u) parts.Add($"updrafts per flight: {u}");
+        if (NoLandingRoll) parts.Add("no landing roll");
         if (Water is { } w) parts.Add("water: " + w);
         if (CharacterFlight != CharacterFlightMode.Off)
             parts.Add((CharacterFlight == CharacterFlightMode.BuildingArea ? "character flight (building areas" : "character flight (anywhere") +
@@ -1119,6 +1133,7 @@ internal static class RulesMath
             AirJumps = Largest(sets.Select(s => s.Rules.AirJumps)),
             AirJumpSpeed = LargestSpeed(sets.Select(s => s.Rules.AirJumpSpeed)),
             UpdraftsPerFlight = Largest(sets.Select(s => s.Rules.UpdraftsPerFlight)),
+            NoLandingRoll = Switch(r => r.NoLandingRoll),
             Water = Water(sets.Select(s => s.Rules.Water)),
             CharacterFlight = Flight(sets.Select(s => s.Rules.CharacterFlight)),
             CharacterFlightTakeoff = Takeoff(sets.Select(s => s.Rules.CharacterFlightTakeoff)) ?? pick,

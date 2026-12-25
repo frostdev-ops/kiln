@@ -163,6 +163,7 @@ public static unsafe class Rules
             ActiveAltarRemoval = (s.Hooks & RulesNative.HookActiveAltarRemoval) != 0,
             NoGlider = (s.Hooks & RulesNative.HookNoGlider) != 0, FallSpeed = (s.Hooks & RulesNative.HookFallSpeed) != 0,
             AirJumps = (s.Hooks2 & RulesNative.Hook2AirJumps) != 0, Updrafts = (s.Hooks2 & RulesNative.Hook2Updrafts) != 0,
+            NoLandingRoll = (s.Hooks2 & RulesNative.Hook2LandingRoll) != 0,
             ToolRadius = (s.Hooks & RulesNative.HookToolRadius) != 0, MineAnyMaterial = (s.Hooks & RulesNative.HookMineAny) != 0,
             ToolsScaled = s.ToolsScaled, ToolsSkipped = s.ToolsSkipped, MineAnyHits = s.MineAny,
             MapReveal = (s.Hooks & RulesNative.HookMap) != 0,
@@ -355,6 +356,10 @@ public sealed record RulesStatus(bool Flight, bool Placement, bool Costs, bool M
     /// <summary>The hooks behind updrafts per flight (<see cref="PlayerRules.UpdraftsPerFlight"/>) are available on this
     /// build. They go in while a rule set has it (a failure then turns this false). Since 1.0.</summary>
     public bool Updrafts { get; init; }
+
+    /// <summary>The hooks behind <see cref="PlayerRules.NoLandingRoll"/> are available on this build. They go in while a
+    /// rule set has it (a failure then turns this false). Since 1.0.</summary>
+    public bool NoLandingRoll { get; init; }
 
     /// <summary>The terraforming link of the tool radius rules (<see cref="PlayerRules.DigRadius"/> and the others;
     /// TerraformImpact) is installed. Since 0.2.0-dev.32.16.</summary>

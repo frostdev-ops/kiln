@@ -28,7 +28,8 @@
 // 1.0 appends the jumps in the air and their speed to message 0 (written only when a rule has them; the fields before them
 // are then written too, to keep their places; an older message ends before them: none, the game's own double jump) and the
 // feature bit FeatureAirJumps to message 2 (this game has the jump's hooks). A server sends neither to a game that did not
-// confirm them. The updrafts per flight follow the jumps the same way (feature bit FeatureUpdrafts).
+// confirm them. The updrafts per flight follow the jumps the same way (feature bit FeatureUpdrafts). NoLandingRoll is a
+// bit of message 0's flags: a server sends it only to a game that confirmed FeatureLandingRoll.
 namespace Kiln;
 
 internal static unsafe class RulesNet
@@ -59,6 +60,9 @@ internal static unsafe class RulesNet
     /// <summary>Message 2's second word (since 1.0): this game has the updraft's hooks (KILN_RULES_HOOK2_UPDRAFTS).</summary>
     internal const uint FeatureUpdrafts = 0x4;  // kiln-game-value: not a game value: Kiln's own kiln:rules wire bit (message 2's features word)
     private static readonly HashSet<NetPeer> UpdraftPeers = new();  // since 1.0: games that predict a rule's updrafts
+    /// <summary>Message 2's second word (since 1.0): this game has the landing roll's hooks (KILN_RULES_HOOK2_LANDING_ROLL).</summary>
+    internal const uint FeatureLandingRoll = 0x8;  // kiln-game-value: not a game value: Kiln's own kiln:rules wire bit (message 2's features word)
+    private static readonly HashSet<NetPeer> LandingRollPeers = new();  // since 1.0: games that leave out a landing's roll
     internal const uint PredictedHooks = RulesNative.HookGlideSteer | RulesNative.HookNoClip | RulesNative.HookFallSpeed |
         RulesNative.HookLanding |  // since 0.2.0-dev.32.17: not predicted, but this game reports its landing (message 3)
         RulesNative.HookFlightKey |  // since 0.2.0-dev.32.37: this game's flight reads the flight key's bits
@@ -108,6 +112,12 @@ internal static unsafe class RulesNet
     internal static bool UpdraftsReady(NetPeer? peer)
     {
         lock (Lock) return peer is { State: NetPeerState.Ready } && UpdraftPeers.Contains(peer);
+    }
+
+    /// <summary>The player's game leaves out the landing roll as message 0 says (since 1.0).</summary>
+    internal static bool LandingRollReady(NetPeer? peer)
+    {
+        lock (Lock) return peer is { State: NetPeerState.Ready } && LandingRollPeers.Contains(peer);
     }
 
     internal static bool LevitateReady(NetPeer? peer)
@@ -242,6 +252,8 @@ internal static unsafe class RulesNet
             else AirJumpPeers.Remove(peer);
             if ((features & FeatureUpdrafts) != 0 && peer.State == NetPeerState.Ready) UpdraftPeers.Add(peer);
             else UpdraftPeers.Remove(peer);
+            if ((features & FeatureLandingRoll) != 0 && peer.State == NetPeerState.Ready) LandingRollPeers.Add(peer);
+            else LandingRollPeers.Remove(peer);
             if ((hooks & RulesNative.HookLanding) != 0 && peer.State == NetPeerState.Ready) LandingPeers.Add(peer);
             else
             {
@@ -276,11 +288,12 @@ internal static unsafe class RulesNet
     internal static ClientHooks ReadClientHooks(ref NetReader r) => new(r.UInt32(), r.Remaining >= 4 ? r.UInt32() : 0u);
 
     /// <summary>Message 2's features for this game's hooks: the flight speeds with the flight hook (the native flight and
-    /// this Kiln.Rules ship together), and the jumps in the air and the updrafts with their hooks (hooks2).</summary>
+    /// this Kiln.Rules ship together), and the jumps in the air, the updrafts and the landing roll with their hooks (hooks2).</summary>
     internal static uint ClientFeatures(uint hooks, uint hooks2 = 0) =>
         ((hooks & RulesNative.HookFlight) != 0 ? FeatureFlightSpeeds : 0) |
         ((hooks2 & RulesNative.Hook2AirJumps) != 0 ? FeatureAirJumps : 0) |
-        ((hooks2 & RulesNative.Hook2Updrafts) != 0 ? FeatureUpdrafts : 0);
+        ((hooks2 & RulesNative.Hook2Updrafts) != 0 ? FeatureUpdrafts : 0) |
+        ((hooks2 & RulesNative.Hook2LandingRoll) != 0 ? FeatureLandingRoll : 0);
 
     /// <summary>Message 3 (since 0.2.0-dev.32.17): what the player's game read of its own landing for protected teleport
     /// <paramref name="Trip"/> (the id message 0 carries). The rest is the game's KilnRulesLanding for its local player
@@ -498,7 +511,8 @@ internal static unsafe class RulesNet
                     lock (Lock)
                     {
                         FlightPeers.Clear(); SteerPeers.Clear(); NoClipPeers.Clear(); FallPeers.Clear(); LandingPeers.Clear(); Reports.Clear();
-                        FlightKeyPeers.Clear(); LevitatePeers.Clear(); FlightSpeedPeers.Clear(); AirJumpPeers.Clear(); UpdraftPeers.Clear(); Inputs.Clear();
+                        FlightKeyPeers.Clear(); LevitatePeers.Clear(); FlightSpeedPeers.Clear(); AirJumpPeers.Clear(); UpdraftPeers.Clear(); LandingRollPeers.Clear();
+                        Inputs.Clear();
                         _hostReport = null;
                         _hostInput = default;
                     }
@@ -560,6 +574,7 @@ internal static unsafe class RulesNet
                 ((part.Flags & RulesNative.AirJumps) != 0 ? $", jumps in the air {part.AirJumps}" : "") +
                 (part.AirJumpSpeed > 0f ? $", a jump from a fall at {part.AirJumpSpeed} m/s" : "") +
                 (part.HasUpdrafts ? $", updrafts per flight {part.Updrafts}" : "") +
+                (part.HasNoLandingRoll ? ", no landing roll" : "") +
                 (part.HasFlightSpeeds ? $", flight up and down {part.FlightVerticalSpeed} m/s, x{part.FlightVerticalSprint} with sprint" : ""));
         }
     }

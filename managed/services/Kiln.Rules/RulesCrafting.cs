@@ -40,6 +40,7 @@ internal static class RulesCrafting
         var noFall = rules.FallSpeed != 1 && (hooks & RulesNative.HookFallSpeed) == 0;
         var noAirJumps = (rules.AirJumps is not null || rules.AirJumpSpeed is not null) && (hooks2 & RulesNative.Hook2AirJumps) == 0;
         var noUpdrafts = rules.UpdraftsPerFlight is not null && (hooks2 & RulesNative.Hook2Updrafts) == 0;
+        var noRoll = rules.NoLandingRoll && (hooks2 & RulesNative.Hook2LandingRoll) == 0;
         var noAltarPlacement = rules.ActiveAltarPlacement != ActiveAltarPlacementRules.None &&
             (hooks & RulesNative.HookActiveAltarPlacement) == 0;
         var noAltarRemoval = rules.IgnoreActiveAltarRemovalInhibitors && (hooks & RulesNative.HookActiveAltarRemoval) == 0;
@@ -47,7 +48,7 @@ internal static class RulesCrafting
             (hooks & RulesNative.HookToolRadius) == 0;
         var noMineAny = rules.MineAnyMaterial && (hooks & RulesNative.HookMineAny) == 0;
         if (!noCraft && !noKeep && !noFly && !noSteer && !noClip && !noGlider && !noFall && !noAltarPlacement && !noAltarRemoval &&
-            !noRadius && !noMineAny && !noAirJumps && !noUpdrafts)
+            !noRadius && !noMineAny && !noAirJumps && !noUpdrafts && !noRoll)
             return rules;
         var denied = rules.Denied.ToList();
         if (noCraft) denied.Add("freeCraftingUnavailable");
@@ -59,6 +60,7 @@ internal static class RulesCrafting
         if (noFall) denied.Add("fallSpeedUnavailable");
         if (noAirJumps) denied.Add("airJumpsUnavailable");
         if (noUpdrafts) denied.Add("updraftsUnavailable");
+        if (noRoll) denied.Add("noLandingRollUnavailable");
         if (noAltarPlacement) denied.Add("activeAltarPlacementUnavailable");
         if (noAltarRemoval) denied.Add("activeAltarRemovalUnavailable");
         if (noRadius) denied.Add("toolRadiusUnavailable");
@@ -68,6 +70,7 @@ internal static class RulesCrafting
             NoGlider = rules.NoGlider && !noGlider, FallSpeed = noFall ? 1 : rules.FallSpeed,
             AirJumps = noAirJumps ? null : rules.AirJumps, AirJumpSpeed = noAirJumps ? null : rules.AirJumpSpeed,
             UpdraftsPerFlight = noUpdrafts ? null : rules.UpdraftsPerFlight,
+            NoLandingRoll = rules.NoLandingRoll && !noRoll,
             NoClip = rules.NoClip && !noClip,
             ActiveAltarPlacement = noAltarPlacement ? ActiveAltarPlacementRules.None : rules.ActiveAltarPlacement,
             IgnoreActiveAltarRemovalInhibitors = rules.IgnoreActiveAltarRemovalInhibitors && !noAltarRemoval,
