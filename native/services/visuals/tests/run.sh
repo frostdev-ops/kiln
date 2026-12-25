@@ -71,6 +71,12 @@ for sanitizer in address,undefined thread; do
     "$out/body-places-$sanitizer"
 done
 
+# Hidden body regions (body_regions_core.h): the cook's region files joined into one model (data/: a made-up head and two
+# files tools/modelcook/cook/region.py wrote), every file cut short, what is left out, and the blend list an instance gets
+"$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -pthread \
+    -I"$abi" -I"$here/.." "$here/body_regions_test.cpp" -o "$out/body-regions-asan"
+"$out/body-regions-asan" "$here/data"
+
 # Body shapes (char-1b-body, body_scale_core.h): table, owner rows, drawn scale, label copies; lock-free reads under TSan
 "$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -pthread \
     -I"$abi" -I"$here/.." "$here/body_scale_test.cpp" -o "$out/body-scale-asan"
