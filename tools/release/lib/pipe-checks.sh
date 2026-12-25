@@ -34,7 +34,7 @@ pipe_checks() {
     return
   fi
   rm -rf "$work/checks" && mkdir -p "$work/checks"
-  # beside the release folder, so that the engine can link its files instead of copying them
+  # in this release's own work folder: a run holds a copy of the release's files (about 2 GB) until it ends
   export PIPE_STORE=$work/pipe/store PIPE_RUNS=$work/pipe/runs KILN_BUILD_HOME=$HOME
   export KILN_SECRET_FILES=$key.password:$key:${KILN_AUTHENTICODE_ENV:-$HOME/.config/kiln-release/authenticode.env}:$HOME/.config/kiln-release/nexus.env
   # once per machine; a release on a rented machine gets the images from the one that starts it. Without them two checks say so.
