@@ -39,6 +39,7 @@ MAX_OWN = 255 - GAME_JOINTS  # 153: chains and colliders hold joint numbers in a
 HIERARCHY = "keen::ModelHierarchyResource"
 MOVED_M = 0.002  # a bone of the player's further than this from where the game has it is said
 NAME = re.compile(r"[A-Za-z0-9_]+", re.ASCII)
+BODY = "reference_body"  # what `kiln skeleton player` names the game's body it puts in to model around
 PLAYERS_NAMES = re.compile(r"j\d", re.ASCII)  # j and a digit: the player's bones
 
 
@@ -74,7 +75,7 @@ class Bones:
     own: list  # nodes, parents first, siblings in the file's order
     world: list
     loose: list  # nodes that look like bones and hang on none of the player's
-    bodies: list  # meshes of the game's own body in the file (reference_*, as `kiln skeleton player` writes one)
+    bodies: list  # the nodes of the game's own body in the file
 
 
 def read_bones(path):
@@ -132,12 +133,12 @@ def read_bones(path):
         if joint[i] is not None or parent[i] in held:
             held.add(i)
     loose = [i for i in order if names[i] and not holds[i] and i not in held]
-    bodies = [names[i] for i, n in enumerate(nodes) if "mesh" in n and names[i].startswith(gltf.REFERENCE)]
+    bodies = [names[i] for i, n in enumerate(nodes) if "mesh" in n and names[i].startswith(BODY)]
     return Bones(fname, doc, buffers, names, above, player, own, world, loose, bodies)
 
 
 def body_warning(fname, bodies):
-    """The game's own body, left in a file that a package ships: [] or the one line that says so. kiln pack says it too (KILN047)."""
+    """The game's own body, left in a file that a package ships: [] or the one line that says so. kiln pack says it too (KILN048)."""
     if not bodies:
         return []
     return [f"{fname}: it still holds {', '.join(repr(b) for b in bodies[:3])}, the game's own body, and a mod's files ship with it: delete it from the file before "

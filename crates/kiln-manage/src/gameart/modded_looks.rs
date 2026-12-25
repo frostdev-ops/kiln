@@ -239,7 +239,8 @@ fn named_models(tree: &ModTree) -> Vec<Named> {
                 let file = step.get("gltf").and_then(|g| g.as_str().or_else(|| g.as_array().and_then(|a| a.first()).and_then(Value::as_str)));
                 let name = step.get("name").and_then(Value::as_str).map(model_name).or_else(|| file.map(model_name));
                 if let Some(n) = name {
-                    out.push((n, attach, (!mats.is_empty() || step.get("base").is_none()).then_some(mats), None));
+                    let bones = step.get("bones").and_then(Value::as_str).map(|b| Some(b.trim().to_string()));
+                    out.push((n, attach, (!mats.is_empty() || step.get("base").is_none()).then_some(mats), bones));
                 }
             }
             _ => {}
@@ -257,15 +258,23 @@ fn named_models(tree: &ModTree) -> Vec<Named> {
     out
 }
 
-/// The model file of each of the mod's bone sets its blocks files give (`boneSets.<name>.model`).
+/// The model file of each of the mod's bone sets, as its cook takes them (cook/recipe.py): a "boneSet" step of its recipe
+/// (a set declared in code), else the last `boneSets.<name>.model` of its blocks files.
 fn bone_set_models(tree: &ModTree) -> HashMap<String, String> {
     let mut out = HashMap::new();
     for f in block_files(tree) {
         let Some(doc) = read_jsonc(tree, &f, MAX_BLOCKS) else { continue };
         for (name, set) in doc.get("boneSets").and_then(Value::as_object).into_iter().flatten() {
             if let Some(m) = set.get("model").and_then(Value::as_str) {
-                out.entry(name.clone()).or_insert_with(|| m.to_string());
+                out.insert(name.clone(), m.to_string());
             }
+        }
+    }
+    let recipe = read_jsonc(tree, "assets/cook.json", MAX_BLOCKS);
+    for step in recipe.as_ref().and_then(|r| r.get("steps")).and_then(Value::as_array).into_iter().flatten() {
+        let text = |k: &str| step.get(k).and_then(Value::as_str);
+        if let (Some("boneSet"), Some(name), Some(m)) = (text("op"), text("name"), text("model")) {
+            out.insert(name.to_string(), m.to_string());
         }
     }
     out
@@ -341,7 +350,7 @@ struct Models<'a> {
     by_guid: HashMap<String, NamedModel>,
     /// GUID a look of this mod has for a model -> the model's name and the other GUID its cooked file says
     strays: HashMap<String, (String, String)>,
-    /// GUID of a model on bones of the mod's own -> the set's name (empty: only its cooked file says so)
+    /// GUID of a model on bones of the mod's own -> the set's name, also as `mod:set` (empty: an old cooked file says no more)
     boned: HashMap<String, String>,
     rigs: HashMap<String, String>,
     done: HashMap<String, Value>,
@@ -387,7 +396,8 @@ impl<'a> Models<'a> {
             let Some(file) = lower.get(&key) else { continue };
             let attach = hints.get(&key).cloned().or_else(|| v.get("attach").and_then(Value::as_str).map(str::to_string));
             let mats = mat_hints.get(&key).cloned().or_else(|| sidecar_single_material(&v));
-            let set = bone_hints.get(&key).cloned().flatten();
+            let cooked_on = v.get("boneSet").and_then(|b| b.get("name")).and_then(Value::as_str).map(str::to_string);
+            let set = bone_hints.get(&key).cloned().flatten().or(cooked_on);
             if set.is_some() || v.get("boneSet").is_some_and(Value::is_object) {
                 boned.insert(guid.to_ascii_lowercase(), set.unwrap_or_default());
             }
@@ -461,7 +471,8 @@ impl<'a> Models<'a> {
                         if let Some(set) = self.boned.get(&guid).cloned() {
                             e["bones"] = json!(true);
                             // where the set's bones are, for a rigid model on one of them
-                            let rig = self.rigs.get(&set).cloned().filter(|_| e["attach"].is_string());
+                            let short = set.rsplit(':').next().unwrap_or_default();
+                            let rig = self.rigs.get(short).cloned().filter(|_| e["attach"].is_string());
                             if let Some((url, _)) = rig.and_then(|f| self.copy(&f, problems)) {
                                 e["rig"] = json!(url);
                             }
@@ -1061,6 +1072,39 @@ mod tests {
         put(&only.join("blocks/a.json"), br#"{ "bodyPlaces": { "back": { "name": "Back" } } }"#);
         let v = build(&[ModSource { id: "stands".into(), dir: only, origin: "profile".into() }], Some(&game), &root.join("out2/modded"));
         assert_eq!(v["mods"][0]["pending"], json!(true), "{v}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// The bone set a rigid model sits on is found as the cook finds it: by its full name too, from a "boneSet" step of the
+    /// recipe (a set in code) before a block of that name, from the last block of a name, and from the cooked file alone.
+    #[test]
+    fn a_rigid_models_bone_set_is_the_cooks() {
+        let root = tmp("rigs");
+        let (game, dir, id) = (root.join("game"), root.join("mods/fox"), "fox");
+        for m in ["full", "code", "step", "twice", "set-a", "set-b", "set-c", "set-d"] {
+            put(&dir.join(format!("models/{m}.glb")), &glb(&json!({ "asset": { "version": "2.0" } })));
+        }
+        put(&dir.join("blocks/a.json"), br#"{ "boneSets": { "a": { "model": "models/set-a.glb" }, "b": { "model": "models/set-a.glb" },
+            "d": { "model": "models/set-a.glb" } },
+            "bodyParts": { "full": { "place": "p", "look": { "model": "models/full.glb", "bones": "fox:a", "attach": "x" } },
+                "twice": { "place": "p", "look": { "model": "models/twice.glb", "bones": "d", "attach": "x" } } } }"#);
+        put(&dir.join("blocks/b.json"), br#"{ "boneSets": { "d": { "model": "models/set-d.glb" } } }"#);
+        put(&dir.join("assets/cook.json"), br#"{ "format": 1, "tool": "modelcook", "steps": [
+            { "op": "boneSet", "name": "b", "model": "models/set-b.glb" }, { "op": "boneSet", "name": "c", "model": "models/set-c.glb" },
+            { "op": "model", "gltf": "../models/step.glb", "name": "models/step", "material": "m", "bones": "b", "attach": "x" }] }"#);
+        let g = |m: &str| derive_guid(id, "model", &format!("models/{m}"));
+        // a look in code: no file but the cooked one names its set
+        put(&dir.join("assets/cooked/models_code.model.json"), serde_json::to_vec(&json!({ "format": 1, "guid": g("code"), "name": "models/code",
+            "attach": "x", "boneSet": { "name": "fox:c", "number": 7 } })).unwrap().as_slice());
+        let blocks: Map<String, Value> = ["full", "code", "step", "twice"].iter().enumerate().map(|(i, m)| (m.to_string(), json!({
+            "items": [{ "guid": format!("{}1111111-2222-3333-4444-555555555555", i + 4), "name": m }],
+            "worn": { "model": g(m) }, "placedPart": { "place": "fox:p" } }))).collect();
+        put(&report_path(&game, id), serde_json::to_vec(&json!({ "format": 1, "mod": id, "blocks": blocks })).unwrap().as_slice());
+        let v = build(&[ModSource { id: id.into(), dir, origin: "profile".into() }], Some(&game), &root.join("out/modded"));
+        for (m, set) in [("full", "set-a"), ("code", "set-c"), ("step", "set-b"), ("twice", "set-d")] {
+            let p = v["placed"].as_array().unwrap().iter().find(|p| p["key"] == format!("fox:{m}")).unwrap_or_else(|| panic!("{m}: {v}"));
+            assert_eq!((p["model"]["bones"].clone(), p["model"]["rig"].clone()), (json!(true), json!(format!("modded/looks/fox/models/{set}.glb"))), "{m}: {p}");
+        }
         let _ = std::fs::remove_dir_all(&root);
     }
 

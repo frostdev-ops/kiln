@@ -57,5 +57,20 @@ public sealed class WornBonesTests
         Assert.Contains("whose bone stalk_0 does not swing by itself", e.Problem);
         Assert.Contains("swing", e.Problem);
     }
+
+    [Fact]
+    public void The_step_an_uncooked_look_in_code_is_told_to_add_says_all_the_look_says()
+    {
+        var look = new WornLook
+        {
+            Model = "models/plume.glb", Female = "models/plume_f.glb", Attach = "stalk_2", Bones = "tufts", Lods = ["models/plume_far.glb"], PixelSizes = [0, 0.01],
+            Materials = new Dictionary<string, string> { ["*"] = "plume", ["Größe <1>"] = "tip" },
+        };
+        Assert.Equal("""{"op":"worn","model":"models/plume.glb","attach":"stalk_2","bones":"tufts","lods":["models/plume_far.glb"],"pixelSizes":[0,0.01],"materials":{"*":"plume","Größe <1>":"tip"}}""",
+            Compiler.WornStep(look, "models/plume.glb", isModel: true));
+        Assert.Equal("""{"op":"worn","model":"models/plume_f.glb","attach":"stalk_2","bones":"tufts","materials":{"*":"plume","Größe <1>":"tip"}}""",
+            Compiler.WornStep(look, "models/plume_f.glb", isModel: false));
+        Assert.Equal("""{"op":"worn","model":"models/a.glb"}""", Compiler.WornStep(new WornLook { Model = "models/a.glb" }, "models/a.glb", isModel: true));
+    }
 #pragma warning restore KILNX037
 }
