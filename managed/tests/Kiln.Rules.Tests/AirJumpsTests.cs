@@ -29,8 +29,8 @@ public class AirJumpsTests
         Assert.Null(PlayerRules.Creative.AirJumps);
         Assert.Null(PlayerRules.Creative.AirJumpSpeed);
         var native = RulesNative.Of(Combine().Native);
-        Assert.Equal(112, Marshal.SizeOf<RulesNative.Player>());
-        Assert.Equal(112u, native.Size);
+        Assert.Equal(124, Marshal.SizeOf<RulesNative.Player>());
+        Assert.Equal(124u, native.Size);
         Assert.Equal(100, (int)Marshal.OffsetOf<RulesNative.Player>(nameof(RulesNative.Player.AirJumps)));
         Assert.Equal(104, (int)Marshal.OffsetOf<RulesNative.Player>(nameof(RulesNative.Player.AirJumpSpeed)));
         Assert.Equal(280, (int)Marshal.OffsetOf<RulesNative.Status>(nameof(RulesNative.Status.Hooks2)));

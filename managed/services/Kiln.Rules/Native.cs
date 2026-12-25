@@ -118,6 +118,9 @@ internal static unsafe class RulesNative
         public uint AirJumps;  // since 1.0 (size 108); jumps in the air, read only with the AirJumps flag
         public float AirJumpSpeed;  // m/s, least upward speed of a jump from a fall; 0 = the game's own
         public uint Updrafts;  // since 1.0 (size 112); updrafts per flight, read only with the Updrafts flag
+        public float GlideMinSpeed;  // since 1.0 (size 124); the boost's shape, read with GlideBoost; 0 = none
+        public float GlideDiveThrust;
+        public float GlideDiveMax;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -269,6 +272,7 @@ internal static unsafe class RulesNative
         DigRadius = p.DigRadius, RakeRadius = p.RakeRadius, OvergrowthRadius = p.OvergrowthRadius, DecayRadius = p.DecayRadius,
         FlightVerticalSpeed = p.FlightVerticalSpeed, FlightVerticalSprint = p.FlightVerticalSprint,
         AirJumps = (uint)Math.Max(p.AirJumps, 0), AirJumpSpeed = p.AirJumpSpeed, Updrafts = (uint)Math.Max(p.Updrafts, 0),
+        GlideMinSpeed = p.GlideMinSpeed, GlideDiveThrust = p.GlideDiveThrust, GlideDiveMax = p.GlideDiveMax,
     };
 
     public static string Text(byte* p, int max)
@@ -292,7 +296,7 @@ internal static unsafe class RulesInternalNative
     // Client prediction & NoClip restore mask
     public const uint ClientPredict = 1u << 0, ClientFlight = 1u << 1, ClientNoClip = 1u << 2, ClientSteer = 1u << 3,
         ClientFall = 1u << 4, ClientLevitate = 1u << 5, ClientFlightSpeeds = 1u << 6, ClientNoClipHold = 1u << 7,
-        ClientAirJumps = 1u << 8, ClientUpdrafts = 1u << 9, ClientLandingRoll = 1u << 10, ClientAll = 0x77Fu;
+        ClientAirJumps = 1u << 8, ClientUpdrafts = 1u << 9, ClientLandingRoll = 1u << 10, ClientGlideShape = 1u << 11, ClientAll = 0xF7Fu;
 
     // Policy extra flags
     public const uint PolicyAltarPlacement = 1u << 0, PolicyAltarRemoval = 1u << 1, PolicyMineAny = 1u << 2,
@@ -437,7 +441,7 @@ internal readonly record struct RulesNativePart(uint Flags, float BuildCost, flo
     float DigRadius = 1f, float RakeRadius = 1f, float OvergrowthRadius = 1f, float DecayRadius = 1f, uint Landing = 0,
     float FlightVerticalSpeed = RulesNativePart.DefaultFlightVerticalSpeed,
     float FlightVerticalSprint = RulesNativePart.DefaultFlightVerticalSprint, int AirJumps = 0, float AirJumpSpeed = 0f,
-    int Updrafts = 0)
+    int Updrafts = 0, float GlideMinSpeed = 0f, float GlideDiveThrust = 0f, float GlideDiveMax = 0f)
 {
     // since 0.2.0-dev.33.23: the flight's vertical speed (m/s) and sprint factor before the rule (flight_math.h kClimb, kFast)
     public const float DefaultFlightVerticalSpeed = 8f, DefaultFlightVerticalSprint = 2.5f;
@@ -455,8 +459,15 @@ internal readonly record struct RulesNativePart(uint Flags, float BuildCost, flo
     public RulesNativePart WithoutGlide => this with
     {
         Flags = Flags & ~GlideFlags, GlideSink = 1f, GlideThrust = 0f, GlideMaxSpeed = 0f, GlideLift = 0f, GlideCoast = 0f,
-        GlideClimb = 0f, GlideSteerLimit = 0f,
+        GlideClimb = 0f, GlideSteerLimit = 0f, GlideMinSpeed = 0f, GlideDiveThrust = 0f, GlideDiveMax = 0f,
     };
+
+    /// <summary>The boost's shape: a lowest speed or extra speed in a dive (which the player's game predicts). Since 1.0.</summary>
+    public bool HasGlideShape => GlideMinSpeed > 0f || GlideDiveThrust > 0f || GlideDiveMax > 0f;
+
+    /// <summary>The boost without its shape: for a game that does not read it (its prediction would fly without it while
+    /// the server's character does not). Since 1.0.</summary>
+    public RulesNativePart WithoutGlideShape => this with { GlideMinSpeed = 0f, GlideDiveThrust = 0f, GlideDiveMax = 0f };
 
     /// <summary>Without glider steering: for a game that has not confirmed it predicts the steering hook, the glide
     /// (GlideBoost's plane path included) runs as before steering existed.</summary>
@@ -534,6 +545,7 @@ internal readonly record struct RulesNativePart(uint Flags, float BuildCost, flo
         ((Flags & RulesNative.AirJumps) != 0 ? $", jumps in the air {AirJumps}" : "") +
         (AirJumpSpeed > 0f ? $", a jump from a fall at {AirJumpSpeed} m/s" : "") +
         (HasUpdrafts ? $", updrafts per flight {Updrafts}" : "") +
+        (HasGlideShape ? $", glide at least {GlideMinSpeed} m/s, dive {GlideDiveThrust} m/s² up to {GlideDiveMax} m/s" : "") +
         (HasNoLandingRoll ? ", no landing roll" : "") +
         (Landing != 0 ? $", protected teleport {Landing}" : "");
 }

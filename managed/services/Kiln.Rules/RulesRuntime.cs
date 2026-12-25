@@ -558,6 +558,9 @@ internal static unsafe class RulesRuntime
                         Lift = Math.Max(boost.Lift, ext.Values.GlideLift),
                         Coast = Math.Max(boost.Coast, ext.Values.GlideCoast),
                         Climb = Math.Max(boost.Climb, ext.Values.GlideClimb),
+                        MinSpeed = Math.Max(boost.MinSpeed, ext.Values.GlideMinSpeed),
+                        DiveThrust = Math.Max(boost.DiveThrust, ext.Values.GlideDiveThrust),
+                        DiveMaxSpeed = Math.Max(boost.DiveMaxSpeed, ext.Values.GlideDiveMax),
                     };
                 }
             }
@@ -901,6 +904,7 @@ internal static unsafe class RulesRuntime
         if (part.HasFallSpeed && !CanPredictFall(s.Entity)) part = part.WithoutFallSpeed;
         if (part.HasAirJumps && !CanPredictAirJumps(s.Entity)) part = part.WithoutAirJumps;
         if (part.HasUpdrafts && !CanPredictUpdrafts(s.Entity)) part = part.WithoutUpdrafts;
+        if (part.HasGlideShape && !CanPredictGlideShape(s.Entity)) part = part.WithoutGlideShape;
         if (part.HasNoLandingRoll && !CanPredictLandingRoll(s.Entity)) part = part.WithoutNoLandingRoll;
         if (steer && s.SteerSaid != ((part.Flags & RulesNative.GlideSteer) != 0))
         {
@@ -944,6 +948,7 @@ internal static unsafe class RulesRuntime
         if (CanPredictFall(s.Entity)) m |= RulesInternalNative.ClientFall;
         if (CanPredictAirJumps(s.Entity)) m |= RulesInternalNative.ClientAirJumps;
         if (CanPredictUpdrafts(s.Entity)) m |= RulesInternalNative.ClientUpdrafts;
+        if (CanPredictGlideShape(s.Entity)) m |= RulesInternalNative.ClientGlideShape;
         if (CanPredictLandingRoll(s.Entity)) m |= RulesInternalNative.ClientLandingRoll;
         if (CanPredictLevitate(s.Entity)) m |= RulesInternalNative.ClientLevitate;
         if (CanPredictFlightSpeeds(s.Entity)) m |= RulesInternalNative.ClientFlightSpeeds;
@@ -993,6 +998,9 @@ internal static unsafe class RulesRuntime
     internal static bool CanPredictAirJumps(EntityId player) => ClientOf(player) is RulesClient.Host or RulesClient.Simulated ||
         Network.Available && RulesNet.AirJumpsReady(Network.PeerOf(player));
 
+    // the glide boost's shape, the same way as the jumps in the air
+    internal static bool CanPredictGlideShape(EntityId player) => ClientOf(player) is RulesClient.Host or RulesClient.Simulated ||
+        Network.Available && RulesNet.GlideShapeReady(Network.PeerOf(player));
     // UpdraftsPerFlight, the same way as the jumps in the air
     internal static bool CanPredictUpdrafts(EntityId player) => ClientOf(player) is RulesClient.Host or RulesClient.Simulated ||
         Network.Available && RulesNet.UpdraftsReady(Network.PeerOf(player));
@@ -1064,6 +1072,7 @@ internal static unsafe class RulesRuntime
         if (part.HasFallSpeed && !CanPredictFall(s.Entity)) part = part.WithoutFallSpeed;
         if (part.HasAirJumps && !CanPredictAirJumps(s.Entity)) part = part.WithoutAirJumps;
         if (part.HasUpdrafts && !CanPredictUpdrafts(s.Entity)) part = part.WithoutUpdrafts;
+        if (part.HasGlideShape && !CanPredictGlideShape(s.Entity)) part = part.WithoutGlideShape;
         if (part.HasNoLandingRoll && !CanPredictLandingRoll(s.Entity)) part = part.WithoutNoLandingRoll;
         if (s.ClientSent && part == s.Client) return;
         bool host;

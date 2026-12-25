@@ -78,6 +78,7 @@ public static unsafe class Rules
         // the retired instance (its own Apply, or a protected teleport it asked for), after the checks (R6, rule (b))
         if (mod is { Alive: false } && ModContext.LateCall("Rules.Apply", mod)) return RuleSet.Late(scope, rules, mod, label);
         RulesRuntime.Start();
+        foreach (var warning in rules.Warnings()) RulesRuntime.Log(LogLevel.Warn, warning);
         var set = new RuleSet(scope, rules, mod?.Info.Id ?? "kiln", label, duration is { } d ? DateTime.UtcNow + d : null);
         made?.Invoke(set);
         RulesRuntime.Add(set, mod);

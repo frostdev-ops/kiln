@@ -23,3 +23,9 @@ Kiln.RulesStatus.Updrafts.get -> bool
 Kiln.RulesStatus.Updrafts.init -> void
 Kiln.RulesStatus.NoLandingRoll.get -> bool
 Kiln.RulesStatus.NoLandingRoll.init -> void
+Kiln.GlideBoostRule.MinSpeed.get -> double
+Kiln.GlideBoostRule.MinSpeed.init -> void
+Kiln.GlideBoostRule.DiveThrust.get -> double
+Kiln.GlideBoostRule.DiveThrust.init -> void
+Kiln.GlideBoostRule.DiveMaxSpeed.get -> double
+Kiln.GlideBoostRule.DiveMaxSpeed.init -> void
