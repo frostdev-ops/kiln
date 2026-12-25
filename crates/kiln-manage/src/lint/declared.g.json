@@ -355,6 +355,24 @@
       "ignoreTameAnimalLimit"
      ]
     },
+    "airJumpSpeed": {
+     "applies": "now",
+     "joinedClient": "now",
+     "max": 1.7976931348623157e+308,
+     "min": 0,
+     "ops": "number",
+     "readOnly": false,
+     "type": "float"
+    },
+    "airJumps": {
+     "applies": "now",
+     "joinedClient": "now",
+     "max": 2147483647,
+     "min": 0,
+     "ops": "number",
+     "readOnly": false,
+     "type": "int"
+    },
     "buildCost": {
      "applies": "now",
      "joinedClient": "serverOnly",
@@ -662,6 +680,13 @@
      "readOnly": false,
      "type": "bool"
     },
+    "noLandingRoll": {
+     "applies": "now",
+     "joinedClient": "now",
+     "ops": "set",
+     "readOnly": false,
+     "type": "bool"
+    },
     "overgrowthRadius": {
      "applies": "now",
      "joinedClient": "serverOnly",
@@ -748,6 +773,15 @@
      "ops": "set",
      "readOnly": false,
      "type": "bool"
+    },
+    "updraftsPerFlight": {
+     "applies": "now",
+     "joinedClient": "now",
+     "max": 2147483647,
+     "min": 0,
+     "ops": "number",
+     "readOnly": false,
+     "type": "int"
     }
    },
    "version": "1.0.0"
