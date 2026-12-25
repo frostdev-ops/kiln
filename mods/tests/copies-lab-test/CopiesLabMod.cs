@@ -35,8 +35,6 @@ public sealed partial class CopiesLabMod : Mod
         if (Mods.Side != ModSide.Server) return;
         Directory.CreateDirectory(Context.DataDirectory);
         Looks();
-        try { _strip = EcsPrograms.Bind("strip", Strip); }
-        catch (Exception e) { Note($"no world program: {e.Message.ReplaceLineEndings(" ")}"); }
         try { BootAnims(null); }
         catch (Exception e) { Note($"{e.GetType().Name}: {e.Message.ReplaceLineEndings(" ")}"); }
         _ = Asked();
@@ -106,6 +104,7 @@ public sealed partial class CopiesLabMod : Mod
         finally
         {
             Clear();
+            _idle.Clear();
             Say("END", "");
             _busy = false;
         }

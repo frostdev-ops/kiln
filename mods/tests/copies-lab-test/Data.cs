@@ -140,6 +140,16 @@ public sealed partial class CopiesLabMod
     /// <summary>Takes the component off (<paramref name="data"/> null) or puts it on with these bytes.</summary>
     private async Task<bool> Component(EntityId e, string component, byte[]? data)
     {
+        // bound when first needed: the program runs only once the server's world does
+        if (_strip is null)
+        {
+            try { _strip = EcsPrograms.Bind("strip", Strip); }
+            catch (Exception x)
+            {
+                Info($"no world program: {x.Message.ReplaceLineEndings(" ")}");
+                return false;
+            }
+        }
         var c = new Change(e, component, data);
         _changes.Enqueue(c);
         await Until(() => c.Result != 0, 100);

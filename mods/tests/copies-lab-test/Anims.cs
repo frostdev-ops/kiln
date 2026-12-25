@@ -153,23 +153,31 @@ public sealed partial class CopiesLabMod
         return far;
     }
 
-    /// <summary>Several rest snapshots, not one: 180 steps of the idle, then 90 more say how far the idle itself gets from
-    /// those.</summary>
+    private readonly Dictionary<EntityId, List<float[]>> _idle = [];
+
+    private async Task Snapshots(EntityId e, List<float[]> into, int steps)
+    {
+        for (var i = 0; i < steps; i++)
+        {
+            await Steps(1);
+            into.Add(Read(e));
+        }
+    }
+
+    /// <summary>Everything this body's idle was seen to do (450 snapshots at first, 90 more each time), and how far the
+    /// newest 90 were from all the ones before them.</summary>
     private async Task<(List<float[]> seen, double noise)> Rest(EntityId e)
     {
-        var seen = new List<float[]>();
-        for (var i = 0; i < 180; i++)
+        if (!_idle.TryGetValue(e, out var seen))
         {
-            await Steps(1);
-            seen.Add(Read(e));
+            seen = _idle[e] = [];
+            await Snapshots(e, seen, 450);
         }
-        var noise = 0.0;
-        for (var i = 0; i < 90; i++)
-        {
-            await Steps(1);
-            noise = Math.Max(noise, Away(seen, Read(e)));
-        }
-        return (seen, noise);
+        var fresh = new List<float[]>();
+        await Snapshots(e, fresh, 90);
+        var noise = fresh.Max(f => Away(seen, f));
+        seen.AddRange(fresh);
+        return (seen.ToList(), noise);
     }
 
     private static double Floor(double noise) => Math.Max(0.08, noise * 2);
@@ -217,11 +225,17 @@ public sealed partial class CopiesLabMod
 
     // the same measure on something that must read as not moved: the check above can fail
     private void NotMoved(string what, Played p) =>
-        Check(!p.Ok || p.Moved <= Floor(p.Noise),
-            $"control: {what} reads as not moved: {(p.Ok ? $"{F(p.Moved)} m, not over {F(Floor(p.Noise))} m (asked on {p.Asked} steps)" : $"refused: {p.Refused}")}");
+        Check(p.Ok && p.Moved <= Floor(p.Noise),
+            $"control: {what} reads as not moved: {(p.Ok ? $"{F(p.Moved)} m, not over {F(Floor(p.Noise))} m (asked on {p.Asked} steps)" : $"it could not be asked: {p.Refused}")}");
 
     // (no 33.33 type in a signature: the class has to load on the release before)
     private static string Said(bool? b) => b is null ? "no graph" : b.Value ? "yes" : "no";
+
+    private void Hold(EntityId e)
+    {
+        try { Creatures.Of(e).AiEnabled = false; }
+        catch (Exception x) { Info($"{e}: no AI switch: {x.Message.ReplaceLineEndings(" ")}"); }
+    }
 
     // ---- the villagers ----
 
@@ -230,8 +244,9 @@ public sealed partial class CopiesLabMod
         var info = PlayerAnimStates.AnimationGraph(new Guid(VillagerGraph));
         Info($"the villagers' graph: {PlayerAnimStates.VillagerGraph}, hash {PlayerAnimStates.VillagerGraphHash}, served from {info?.Source} {info?.Mod}");
         Check(PlayerAnimStates.VillagerGraph == PlayerAnimGraphState.Merged, $"the villagers' graph is Merged (it is {PlayerAnimStates.VillagerGraph})");
-        Check(info is { Source: AnimationGraphSource.Mod, Mod: "copies-lab-village" },
-            $"402df515 is served from the mod that ships a copy of it ({info?.Source} {info?.Mod})");
+        // Kiln's merge into a mod's copy says Source Kiln with that mod's name (AnimationGraphInfo)
+        Check(info is { Source: AnimationGraphSource.Kiln, Mod: "copies-lab-village" },
+            $"402df515 is served from the copy of the mod that replaces it, with the other mods' states merged in ({info?.Source} {info?.Mod})");
         foreach (var name in new[] { "warshout", "highguard", "kneel", "lean", "clocked", "stride" })
         {
             var f = PlayerAnimStates.Find(Context.Info.Id, name);
@@ -253,6 +268,7 @@ public sealed partial class CopiesLabMod
         var v = await Put(Townfolk, home with { X = home.X + 14 });
         await Steps(120);
         Villagers.Of(v)?.Stay();
+        Hold(v);
         await Steps(120);
         var (first, noise) = await Rest(v);
         Info($"a townfolk {v}: {first[0].Length / 3} slots, the idle gets {F(noise)} m from itself, plays {Villagers.Of(v)?.AnimationGraph}");
@@ -264,42 +280,37 @@ public sealed partial class CopiesLabMod
         if (_anims.TryGetValue("staffcast", out var none)) NotMoved("staffcast, which the villagers' graph has no state for,", await Play(v, none));
         else Check(false, "staffcast: no sequence");
 
-        // the blend: held at 0 and at 1
+        // the blend: held at 0, at 0 again and at 1, each with its own play (a hold stays until it is let go)
         if (_anims.TryGetValue("lean", out var lean))
         {
-            var request = ActorAnimations.Play(v, lean.Sequence);
-            Check(request.Ok, $"lean (a blended pose) plays on a villager: {request.Reason}");
-            if (request.Ok)
+            var input = ActorAnimations.GraphInputId("cl-lean");
+            async Task<List<float[]>> At(float value)
             {
-                var input = ActorAnimations.GraphInputId("cl-lean");
-                async Task<List<float[]>> At(float value)
-                {
-                    ActorAnimations.HoldGraphInput(v, input, value);
-                    await Steps(30);
-                    var read = ActorAnimations.GraphInputOf(v, input);
-                    Info($"lean held at {value}: GraphInputOf says {read}");
-                    var seen = new List<float[]>();
-                    for (var i = 0; i < 60; i++)
-                    {
-                        await Steps(1);
-                        seen.Add(Read(v));
-                    }
-                    return seen;
-                }
-                var zero = await At(0);
-                var again = (await At(0)).Max(f => Away(zero, f));
-                var apart = (await At(Plant("leave") ? 0 : 1)).Max(f => Away(zero, f));
-                Check(apart > Math.Max(0.05, again * 2),
-                    $"the blend's two ends put a slot {F(apart)} m apart (held at 0 a second time: {F(again)} m, so more than {F(Math.Max(0.05, again * 2))} m counts)");
-                ActorAnimations.Release(request.Lease!);
+                var play = ActorAnimations.Play(v, lean.Sequence);
+                Check(play.Ok, $"lean (a blended pose) plays on a villager: {play.Reason}");
+                var hold = ActorAnimations.HoldGraphInput(v, input, value);
+                await Steps(30);
+                var read = ActorAnimations.GraphInputOf(v, input);
+                Check(hold.Ok && read == value, $"lean held at {value}: the villager's graph is given {read} ({hold.Reason})");
+                var seen = new List<float[]>();
+                await Snapshots(v, seen, 30);
+                if (hold.Lease is { } h) ActorAnimations.Release(h);
+                if (play.Lease is { } p) ActorAnimations.Release(p);
                 await Steps(60);
+                return seen;
             }
+            var zero = await At(0);
+            var again = (await At(0)).Max(f => Away(zero, f));
+            var apart = (await At(Plant("leave") ? 0 : 1)).Max(f => Away(zero, f));
+            Check(apart > Math.Max(0.05, again * 2),
+                $"the blend's two ends put a slot {F(apart)} m apart (held at 0 a second time: {F(again)} m, so more than {F(Math.Max(0.05, again * 2))} m counts)");
         }
 
         // templates pointed elsewhere
         var copy = await Put("CL_Townfolk_Copy", home with { X = home.X + 18 });
         await Steps(150);
         Villagers.Of(copy)?.Stay();
+        Hold(copy);
         await Steps(90);
         var copyGraph = Villagers.Of(copy)?.AnimationGraph;
         Info($"CL_Townfolk_Copy plays {copyGraph}");
@@ -350,14 +361,18 @@ public sealed partial class CopiesLabMod
 
         var home = Pos(_bot);
         var copy = await Put(Plant("nograph") ? Vukah : "CL_Vukah_Thrower", home with { X = home.X + 30 });
-        var plain = await Put(Vukah, home with { X = home.X + 30, Z = home.Z + 8 });
         await Steps(60);
-        foreach (var e in new[] { copy, plain }) Creatures.Of(e).AiEnabled = false;
+        Hold(copy);
         await Steps(120);
         _anims.TryGetValue("still", out var still);
         // planted "stillclip": the idle-only state stands in for rock-throw, so the movement check is seen to fail
         var thrown = Plant("stillclip") && still is not null ? still : a;
         Judge("rock-throw on the copy", thrown, await Play(copy, thrown, 130));
+        // spawned after the throws, well away: a rock thrown at its neighbour would end it
+        var plain = await Put(Vukah, home with { X = home.X + 30, Z = home.Z + 24 });
+        await Steps(60);
+        Hold(plain);
+        await Steps(120);
         NotMoved("the same asked of a Vukah on the game's graph", await Play(plain, a, 130));
         if (still is not null)
         {
@@ -374,6 +389,7 @@ public sealed partial class CopiesLabMod
             var v = await Put("CL_Townfolk_Copy", home with { X = home.X + 14 });
             await Steps(150);
             Villagers.Of(v)?.Stay();
+            Hold(v);
             await Steps(90);
             Judge("cheer on a villager of the copy", c, await Play(v, c));
         }
