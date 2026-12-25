@@ -467,7 +467,20 @@ public sealed unsafe partial class UiDraw
         return new PopScope(2);
     }
 
-    /// <summary>Ends a <see cref="PushColor"/> (kind 1) or <see cref="PushVar"/> (kind 2).</summary>
+    /// <summary>Struck-through text until the scope ends: <c>using (ui.Strikethrough()) ui.Text("Sold out");</c>. Every line
+    /// the text calls draw gets a bar through it in the text's colour, wrapped lines too, in every font, size and game
+    /// style: <c>Text</c>, <c>TextWrapped</c>, <c>TextDisabled</c>, <c>DrawText</c>, <see cref="StyledText"/> and
+    /// <c>UiKit.Text</c>. Widgets' own labels (buttons, tabs, window titles) are not struck, and measuring is unchanged.
+    /// Scopes nest; one your callback leaves open ends with it. A kiln-ui without it draws the text plain. Since 1.0.</summary>
+    public PopScope Strikethrough()
+    {
+        var f = UiNative.TextStrikeSlot;
+        if (f == null) return new PopScope(0);
+        f(1);
+        return new PopScope(3);
+    }
+
+    /// <summary>Ends a <see cref="PushColor"/> (kind 1), <see cref="PushVar"/> (kind 2) or <see cref="Strikethrough"/> (kind 3).</summary>
     public readonly struct PopScope(int kind) : IDisposable
     {
         /// <summary>Takes the colour or spacing off again.</summary>
@@ -475,6 +488,7 @@ public sealed unsafe partial class UiDraw
         {
             if (kind == 1) UiNative.T3->PopColor(1);
             else if (kind == 2) UiNative.T3->PopVar(1);
+            else if (kind == 3 && UiNative.TextStrikeSlot is var f && f != null) f(0);
         }
     }
 

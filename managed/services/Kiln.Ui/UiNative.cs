@@ -1438,6 +1438,30 @@ internal static unsafe class UiNative
     /// <summary>Tests: a wheel_rings_shown slot in place of kiln.ui's.</summary>
     internal static delegate* unmanaged[Cdecl]<byte> WheelRingsShownOverride;
 
+    /// <summary>The tail after wheel_rings_shown: text_strike at 1168 (the table is 1176 bytes).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct TableTextStrike
+    {
+        public TableWheelRings Base;
+        public delegate* unmanaged[Cdecl]<byte, void> TextStrike;
+    }
+
+    /// <summary>kiln.ui's text_strike (struck-through text), or null on a kiln.ui without it. Tests:
+    /// <see cref="TextStrikeOverride"/>.</summary>
+    internal static delegate* unmanaged[Cdecl]<byte, void> TextStrikeSlot
+    {
+        get
+        {
+            if (TextStrikeOverride != null) return TextStrikeOverride;
+            var t = T;
+            if (t == null || t->Header.Size < (uint)sizeof(TableTextStrike)) return null;
+            return ((TableTextStrike*)t)->TextStrike;
+        }
+    }
+
+    /// <summary>Tests: a text_strike slot in place of kiln.ui's.</summary>
+    internal static delegate* unmanaged[Cdecl]<byte, void> TextStrikeOverride;
+
     /// <summary>KILN_UI_GLYPHS_* (kiln_ui.h look_info): the overlay's glyphs of a Chinese, Japanese, Korean or Cyrillic language.</summary>
     public const byte GlyphsLatin = 0, GlyphsLoading = 1, GlyphsReady = 2, GlyphsFailed = 3;
 
@@ -1654,6 +1678,7 @@ internal static unsafe class UiNative
         ClaimBackOverride = null;
         WindowHoveredOverride = null;
         TableSortSpecsOverride = null;
+        TextStrikeOverride = null;
         UiNativeDrawScope.ResetForTests();
         ModIcons.ResetForTests();
 

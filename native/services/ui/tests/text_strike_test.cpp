@@ -68,6 +68,8 @@ static void check_lines(const Added& a, float x, float y, float size, size_t lin
         for (const Quad& g : a.glyphs)
             if (g.color == bar.color && std::floor(((g.y0 + g.y1) * 0.5f - y) / size) == line) right = std::max(right, g.x1);
         CHECK(right >= 0 && std::fabs(bar.x1 - right) <= size * 0.5f);
+        if (!(right >= 0 && std::fabs(bar.x1 - right) <= size * 0.5f))
+            std::printf("  line %.0f at y %.0f: bar %.1f..%.1f, glyphs end at %.1f\n", line, bar.y0, bar.x0, bar.x1, right);
     }
 }
 
@@ -90,7 +92,7 @@ int main() {
     ImGui::CreateContext();
     ImGuiIO& io = ImGui::GetIO();
     io.IniFilename = nullptr;
-    io.DisplaySize = ImVec2(1280, 720);
+    io.DisplaySize = ImVec2(1280, 8000);  // ImGui draws no line below the clip rect: the narrow wraps need them all
     io.DeltaTime = 1.0f / 60;
     io.Fonts->AddFontDefault();
     unsigned char* pixels = nullptr;

@@ -1912,3 +1912,5 @@ static Kiln.UiWidgets.Input.get -> Kiln.UiWidgetInput
 ~override Kiln.UiWidgetState.Equals(object obj) -> bool
 *REMOVED*~[KILNX033]override Kiln.UiWidgetState.ToString() -> string
 ~override Kiln.UiWidgetState.ToString() -> string
+Kiln.UiDraw.Strikethrough() -> Kiln.UiDraw.PopScope
+Kiln.RenderDraw.Strikethrough() -> Kiln.UiDraw.PopScope
