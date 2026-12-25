@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""`pipe hold`: starts a run that outlives the connection it was started over, and waits for its end.
+"""`pipe unit` (the door says `pipe hold --post`): starts a run that outlives the connection it was started over, and waits for its end.
 
 The engine gets a checkout of its own beside the runs and a systemd unit of its own. If the connection ends, only this program
 ends; the engine goes on. Started again with the same post box, it finds the engine and waits again.

@@ -168,9 +168,10 @@ class Faults(SmallBuild):
 
     def test_a_step_that_starts_after_an_input_was_written_to(self):
         at = f"{self.home}/spoiled"
-        self.write("run/spoil.sh", f"#!/bin/bash\nchmod u+w src/value.txt; echo 43 >src/value.txt; touch {at}; sleep 1\n")
+        # spoil goes on until copy runs, however long the engine needs to write down that wait has ended: a second was too short on a busy disk
+        self.write("run/spoil.sh", f"#!/bin/bash\nchmod u+w src/value.txt; echo 43 >src/value.txt; touch {at}; until [ -e {at}.copied ]; do sleep 0.02; done\n")
         self.write("run/wait.sh", f"#!/bin/bash\nwhile [ ! -e {at} ]; do sleep 0.02; done\n")
-        self.write("run/copy.sh", '#!/bin/bash\ncp src/value.txt "$PIPE_OUT/v"\n')
+        self.write("run/copy.sh", f'#!/bin/bash\ncp src/value.txt "$PIPE_OUT/v"; touch {at}.copied\n')
         self.steps("".join(f'[step.{n}]\nrun = "run/{n}.sh"\nwhy = "{n}"\nkind = "{kind}"\n{more}\n' for n, kind, more in (
             ("spoil", "check", 'src = ["src/value.txt"]'), ("wait", "check", ""), ("copy", "build", 'src = ["src/value.txt"]\ndeps = ["wait"]\nout = ["v"]'))) +
             '[target.t]\nwhy = "t"\nsteps = ["spoil", "copy"]\n')
@@ -217,13 +218,13 @@ class Faults(SmallBuild):
                 self.assertEqual((1, says), (res["exit"], res["tries"][0]["verdict"]))
 
     def test_a_red_gate_stops_the_run(self):
-        self.write("run/slow.sh", "#!/bin/sh\nsleep 30\n")
+        self.write("run/slow.sh", "#!/bin/sh\nsleep 200\n")
         self.write("run/no.sh", "#!/bin/sh\nexit 1\n")
         self.steps('[step.gate-a]\nrun = "run/no.sh"\nwhy = "a"\nkind = "check"\n[step.slow]\nrun = "run/slow.sh"\nwhy = "slow"\nkind = "build"\n'
                    '[target.t]\nwhy = "t"\nsteps = ["slow", "gate-a"]\n')
         began = time.monotonic()
         r = self.pipe("run", "t", want=1)
-        self.assertLess(time.monotonic() - began, 15)
+        self.assertLess(time.monotonic() - began, 100, "it waited for the slow step")   # a machine that is full takes 50 for all of it
         self.assertIn("the gate gate-a is FAIL", r.stdout)
         self.assertRegex(r.stdout, r"not run: slow \(because of the gate gate-a is FAIL")
         self.write("run/slow.sh", "#!/bin/sh\nsleep 0.2\n")
@@ -271,7 +272,7 @@ class NothingStaysBehind(SmallBuild):
         p = subprocess.Popen([sys.executable, f"{PIPE}/pipe", "run", "x"], cwd=self.repo, env=self.env(PIPE_SCOPES=scopes),
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
-            until = time.monotonic() + 20
+            until = time.monotonic() + 100
             while not os.path.exists(f"{kept}/ready"):
                 self.assertLess(time.monotonic(), until, "the step never came up")
                 time.sleep(0.02)

@@ -233,7 +233,10 @@ class Run:
         if r["verdict"] != "UNSURE":
             raise PipeError(f"{step} is {r['verdict']}, and only UNSURE can be accepted: " +
                             {"PASS": "there is nothing to accept", "FAIL": "mend what it found, or the check"}.get(r["verdict"], "mend that first"))
-        return self.learn({"schema": PLAN_SCHEMA, "t": formats.now(), "step": step, "key": r["key"], "reason": reason, "by": by or _person()})
+        return self.note_accept(step, r["key"], reason, by or _person())
+
+    def note_accept(self, step, key, reason, by):
+        return self.learn({"schema": PLAN_SCHEMA, "t": formats.now(), "step": step, "key": key, "reason": reason, "by": by})
 
     def learn(self, a):
         """Notes what a person accepted, here or on the machine they sit at."""

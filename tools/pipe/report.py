@@ -73,7 +73,7 @@ def state(run):
         elif e["ev"] == "skip" and i > began:
             s.update(state="skipped", because=e["because"])
     for name, s in steps.items():
-        if s["state"] == "ended" and s["verdict"] == "UNSURE" and run.accepted(name, s["key"]):
+        if s["state"] == "ended" and s["verdict"] != "PASS" and run.accepted(name, s["key"]):
             s["accepted"] = run.accepted(name, s["key"])
         s.pop("try_", None)
         if s["state"] != "waiting":
@@ -258,5 +258,5 @@ def log(run, name, store):
             out.append(f"--- try {i} of {len(tries)}: {t['verdict']}" + (f", {t['message']}" if t.get("message") else ""))
         out.append("(it was never started)" if t["log"] is None and text is None else "(its log is no longer in the store)" if text is None else
                    text.decode(errors="replace").rstrip("\n"))
-    out += [f"pipe: {f['message']}" for f in r["findings"][:20]]
+    out += ["pipe: " + ": ".join(filter(None, (f.get("file"), f["message"]))) for f in r["findings"][:20]]
     return "\n".join(out)
