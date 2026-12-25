@@ -11646,10 +11646,17 @@
       "one": "Kiln is skipping {count} mod",
       "other": "Kiln is skipping {count} mods"
     },
-    "why": "The game may have crashed while this was starting. Kiln tries a mod again when its files change.",
+    "why": "Kiln tries a mod again when its files change.",
+    "crashed": "The game crashed while it was starting.",
+    "cutOff": "Its start was cut off twice: the game crashed, was closed or was ended.",
     "label": "Mods Kiln is skipping",
     "tryAgain": "Try again",
     "nextStart": "{mod} starts again the next time the game starts.",
-    "gone": "{mod} is not on the skipped list any more."
+    "gone": "{mod} is not on the skipped list any more.",
+    "keptTitle": {
+      "one": "{count} mod stops the game at its start, but a world needs it",
+      "other": "{count} mods stop the game at their start, but a world needs them"
+    },
+    "kept": "Without it, a world could lose things: {world}. Update the mod or switch it off; Kiln then copies the world first."
   }
 }

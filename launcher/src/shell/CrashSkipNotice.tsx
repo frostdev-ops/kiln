@@ -1,6 +1,7 @@
-// The mods Kiln's crash guard leaves out (`launch_crash_skips`, kiln_manage::crash_skips): the game stopped while their
-// start code was running, so the next starts skip them. Unlike ModStartNotice this is not about one start: it stays until
-// the player presses Try again or the mod's files change. On the Play page for a game and on a server's Overview.
+// The mods Kiln's crash guard leaves out (`launch_crash_skips`, kiln_manage::crash_skips): the game crashed in their start,
+// or their start was cut off twice; each row says which. Unlike ModStartNotice this is not about one start: it stays until
+// the player presses Try again or the mod's files change. Below it the mods that would be skipped but are started all the
+// same, because a world could lose things of them. On the Play page for a game and on a server's Overview.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import * as api from "../api/commands";
 import type { CrashSkip, LogTarget } from "../api/commands";
@@ -21,19 +22,37 @@ export function CrashSkipNotice({ target }: { target: LogTarget }) {
     onError: (e) => { toast.error(e); },
     onSettled: () => qc.invalidateQueries({ queryKey: crashSkipsKey(target) }),
   });
-  const rows = skips.data ?? [];
-  if (!rows.length) return null;
+  const rows = (skips.data ?? []).filter((s) => !s.keptBy);
+  const kept = (skips.data ?? []).filter((s) => s.keptBy);
+  const why = (s: CrashSkip) => (s.why === "cut-off" ? t("crashSkip.cutOff") : t("crashSkip.crashed"));
   return (
-    <Banner tone="warn" title={t("crashSkip.title", { count: rows.length })}>
-      <span>{t("crashSkip.why")}</span>
-      <ul className="k-modstart" aria-label={t("crashSkip.label")} data-testid="crash-skip-notice">
-        {rows.map((s) => (
-          <li key={`${s.side}:${s.kind}:${s.id}`} title={`${s.id} · ${s.kind} · ${s.side}`}>
-            <span className="k-modstart-name">{s.name}</span>
-            <Button size="s" disabled={again.isPending} onClick={() => again.mutate(s)}>{t("crashSkip.tryAgain")}</Button>
-          </li>
-        ))}
-      </ul>
-    </Banner>
+    <>
+      {rows.length > 0 && (
+        <Banner tone="warn" title={t("crashSkip.title", { count: rows.length })}>
+          <span>{t("crashSkip.why")}</span>
+          <ul className="k-modstart" aria-label={t("crashSkip.label")} data-testid="crash-skip-notice">
+            {rows.map((s) => (
+              <li key={`${s.side}:${s.kind}:${s.id}`} title={`${s.id} · ${s.kind} · ${s.side}`}>
+                <span className="k-modstart-name">{s.name}</span>
+                <span className="k-modstart-why">{why(s)}</span>
+                <Button size="s" disabled={again.isPending} onClick={() => again.mutate(s)}>{t("crashSkip.tryAgain")}</Button>
+              </li>
+            ))}
+          </ul>
+        </Banner>
+      )}
+      {kept.length > 0 && (
+        <Banner tone="warn" title={t("crashSkip.keptTitle", { count: kept.length })}>
+          <ul className="k-modstart" aria-label={t("crashSkip.keptTitle", { count: kept.length })} data-testid="crash-kept-notice">
+            {kept.map((s) => (
+              <li key={`${s.side}:${s.kind}:${s.id}`} title={`${s.id} · ${s.kind} · ${s.side}`}>
+                <span className="k-modstart-name">{s.name}</span>
+                <span className="k-modstart-why">{why(s)} {t("crashSkip.kept", { world: s.keptBy ?? "" })}</span>
+              </li>
+            ))}
+          </ul>
+        </Banner>
+      )}
+    </>
   );
 }

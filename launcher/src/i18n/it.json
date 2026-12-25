@@ -11725,5 +11725,23 @@
       "unknownFit": "Kiln non può sapere se {name} {version} va bene per questo server."
     },
     "whereHint": "Kiln cerca lì le versioni più nuove e scarica da lì quando aggiorna la mod."
+  },
+  "crashSkip": {
+    "title": {
+      "one": "Kiln sta saltando {count} mod",
+      "other": "Kiln sta saltando {count} mod"
+    },
+    "why": "Kiln riprova una mod quando i suoi file cambiano.",
+    "crashed": "Il gioco è andato in crash mentre si avviava.",
+    "cutOff": "Il suo avvio si è interrotto due volte: il gioco è andato in crash o è stato chiuso.",
+    "label": "Mod che Kiln salta",
+    "tryAgain": "Riprova",
+    "nextStart": "{mod} si avvierà di nuovo al prossimo avvio del gioco.",
+    "gone": "{mod} non è più nell'elenco delle mod saltate.",
+    "keptTitle": {
+      "one": "{count} mod interrompe l'avvio del gioco, ma un mondo ne ha bisogno",
+      "other": "{count} mod interrompono l'avvio del gioco, ma un mondo ne ha bisogno"
+    },
+    "kept": "Senza di essa un mondo potrebbe perdere delle cose: {world}. Aggiorna la mod o disattivala; Kiln copia prima il mondo."
   }
 }

@@ -1381,8 +1381,8 @@ export interface BootState {
   failed?: StartFailure[];
   preferSystem32?: PreferSystem32 | null;
 }
-/** One mod Kiln's crash guard skips (`launch_crash_skips`; kiln_manage::crash_skips): the game stopped while its start
- *  code was running. */
+/** One mod Kiln's crash guard skips (`launch_crash_skips`; kiln_manage::crash_skips): the game crashed in its start, or its
+ *  start was cut off twice. With `keptBy` it is started all the same. */
 export interface CrashSkip {
   /** `client` or `server`: whose list it is on. */
   side: string;
@@ -1392,6 +1392,10 @@ export interface CrashSkip {
   /** The mod's display name, else its id. */
   name: string;
   since: string;
+  /** `crashed` (Kiln saw the game crash) or `cut-off` (cut off twice, and Kiln saw no crash). */
+  why: string;
+  /** Not skipped, because this world could lose these things of it ("3ad85aea: Big Forge"). */
+  keptBy?: string;
 }
 /** kiln.log's error lines of the run that wrote boot.json (`launch_state.log`). */
 export interface LogErrors {

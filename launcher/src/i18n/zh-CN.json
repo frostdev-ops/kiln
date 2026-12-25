@@ -11465,5 +11465,21 @@
       "unknownFit": "Kiln 无法判断 {name} {version} 是否适合此服务器。"
     },
     "whereHint": "Kiln 会在那里查找新版本，更新模组时也从那里下载。"
+  },
+  "crashSkip": {
+    "title": {
+      "other": "Kiln 正在跳过 {count} 个模组"
+    },
+    "why": "模组文件变化后，Kiln 会再次尝试启动它。",
+    "crashed": "它启动时游戏崩溃了。",
+    "cutOff": "它的启动连续中断了两次：游戏崩溃了或被关闭了。",
+    "label": "Kiln 正在跳过的模组",
+    "tryAgain": "重试",
+    "nextStart": "{mod} 将在下次启动游戏时重新启动。",
+    "gone": "{mod} 已不在跳过列表中。",
+    "keptTitle": {
+      "other": "{count} 个模组会中断游戏启动，但有世界需要它"
+    },
+    "kept": "没有它，世界可能会丢失内容：{world}。请更新或关闭该模组；关闭后，Kiln 会先复制世界。"
   }
 }

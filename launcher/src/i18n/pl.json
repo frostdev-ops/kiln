@@ -12317,5 +12317,27 @@
       "unknownFit": "Kiln nie potrafi stwierdzić, czy {name} {version} pasuje do tego serwera."
     },
     "whereHint": "Kiln szuka tam nowszych wersji i stamtąd je pobiera, gdy aktualizuje moda."
+  },
+  "crashSkip": {
+    "title": {
+      "one": "Kiln pomija {count} mod",
+      "few": "Kiln pomija {count} mody",
+      "many": "Kiln pomija {count} modów",
+      "other": "Kiln pomija {count} moda"
+    },
+    "why": "Kiln próbuje ponownie, gdy zmienią się pliki moda.",
+    "crashed": "Gra uległa awarii podczas jego uruchamiania.",
+    "cutOff": "Jego start przerwano dwa razy: gra uległa awarii albo została zamknięta.",
+    "label": "Mody pomijane przez Kiln",
+    "tryAgain": "Spróbuj ponownie",
+    "nextStart": "{mod} uruchomi się ponownie przy następnym starcie gry.",
+    "gone": "{mod} nie jest już na liście pominiętych modów.",
+    "keptTitle": {
+      "one": "{count} mod przerywa start gry, ale świat go potrzebuje",
+      "few": "{count} mody przerywają start gry, ale świat ich potrzebuje",
+      "many": "{count} modów przerywa start gry, ale świat ich potrzebuje",
+      "other": "{count} moda przerywa start gry, ale świat ich potrzebuje"
+    },
+    "kept": "Bez niego świat mógłby stracić rzeczy: {world}. Zaktualizuj mod albo go wyłącz; Kiln najpierw skopiuje świat."
   }
 }

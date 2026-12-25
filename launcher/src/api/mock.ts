@@ -1069,8 +1069,9 @@ const WIN_MOCK = MODE === "windows-start";
 // the crash guard's skipped list (`?crashSkipped`): Try again takes a row off it, as launch_try_again does
 let crashSkips: CrashSkip[] = typeof location !== "undefined" && new URLSearchParams(location.search).has("crashSkipped")
   ? [
-      { side: "client", kind: "greeneye", id: "hollow-halls-progression", name: "Hollow Halls Progression", since: "2026-12-01T18:00:00Z" },
-      { side: "client", kind: "native", id: "find", name: "find", since: "2026-12-01T18:00:00Z" },
+      { side: "client", kind: "greeneye", id: "hollow-halls-progression", name: "Hollow Halls Progression", since: "2026-12-01T18:00:00Z", why: "crashed" },
+      { side: "client", kind: "native", id: "find", name: "find", since: "2026-12-01T18:00:00Z", why: "cut-off" },
+      { side: "client", kind: "kiln", id: "big-forge", name: "Big Forge", since: "2026-12-01T18:00:00Z", why: "crashed", keptBy: "3ad85aea: Big Forge" },
     ]
   : [];
 const MODS_FAILED = typeof location !== "undefined" && new URLSearchParams(location.search).has("modsFailed");
@@ -3532,7 +3533,7 @@ const handlers: Record<string, Handler> = {
   launch_crash_skips: (): CrashSkip[] => crashSkips.map((s) => ({ ...s })),
   launch_try_again: (a): boolean => {
     const before = crashSkips.length;
-    crashSkips = crashSkips.filter((s) => !(s.side === S(a.side) && s.kind === S(a.kind) && s.id === S(a.id)));
+    crashSkips = crashSkips.filter((s) => s.keptBy || !(s.side === S(a.side) && s.kind === S(a.kind) && s.id === S(a.id)));
     return crashSkips.length < before;
   },
 
