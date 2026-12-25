@@ -47,7 +47,7 @@ The table assumes a working ring and successful file setup.
 |---|---|---|
 | `"auto"` (default) | kept | from Kiln's file since 0.2.0-dev.33.20 |
 | `"disk"` (since 0.2.0-dev.33.3) | kept | from Kiln's file |
-| `"off"`, `"0"`, `"false"` | always hidden (Kiln before 0.2.0-dev.32.37) | from memory |
+| `"off"`, `"0"`, `"false"` | always hidden (Kiln before 0.2.0-dev.32.37) | from Kiln's answers ([where they are](assets.md#where-a-mods-blobs-are-10)) |
 | `"on"`, `"1"`, `"true"` | never hidden | files Kiln serves for mods may not load |
 
 Since 0.2.0-dev.33.20 `"auto"` requests the same file as `"disk"`. Kiln leaves your settings file unchanged.

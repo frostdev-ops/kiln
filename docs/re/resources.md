@@ -26,9 +26,9 @@ Ghidra over scratch copies of both exes, the clean-room KFC4 reader `tools/kfc`,
   resources up through those slots, so hooking the slot targets covers every lookup.
 - **Content blobs** are looked up by `keen::ContentHash {u32 size, hash0, hash1, hash2}` in the KFC content map, then
   read from the container file by the async IO queue (IOCP + `ReadFile`).
-- kiln.assets serves new/overridden resources and blobs **from memory**: it answers the key/handle lookups, adds one
-  extra container to the IO queue (an empty file), rewrites the content map so mod hashes point into that container,
-  and answers the game's `ReadFile` on that one handle from memory. No game file is touched.
+- kiln.assets serves new/overridden resources **from memory** and blobs from memory or from the mod's own file: it
+  answers the key/handle lookups, adds one extra container to the IO queue (an empty file), rewrites the content map so
+  mod hashes point into that container, and answers the game's `ReadFile` on that one handle. No game file is touched.
 
 ## 1. The resource service object `S` and its slots **[dis] [cap]**
 `S` is created once at app start by the resource-system init (`ResourceInit`, client 0x107f2d0 [server 0x828510]), the
@@ -126,8 +126,24 @@ worker thread issues `ReadFile` with an `OVERLAPPED` offset and drains completio
    an empty `kiln/data/assets/kiln-content.dat`. Its index is the old container count. **[rt]** "async IO queue … 10
    game container(s) + Kiln's as #10".
 2. IAT hooks on `CreateFileW` / `CreateIoCompletionPort` / `ReadFile` (same technique as kiln.ui): Kiln records the one
-   handle of its container and the IOCP it joins, and answers only that handle's `ReadFile` from memory (serving the
-   requested byte range from the mod blobs), posting the completion to the IOCP exactly as a real overlapped read does.
+   handle of its container and the IOCP it joins, and answers only that handle's `ReadFile` (serving the requested
+   byte range from the mod blobs), posting the completion to the IOCP exactly as a real overlapped read does. A range
+   in memory is answered at once; a range in a mod's file (1.0) returns `ERROR_IO_PENDING` and a worker thread of
+   Kiln's reads it and posts the completion.
+   How the game takes a read that pends (client 27410447 [server 27410843], the same in both) **[dis]**: the reader
+   thread (0xf5f600 [server 0x5ac6b0]) issues each queued `ReadFile` without a byte-count pointer and with only the
+   offset set in its `OVERLAPPED` (so no event), carries on when it fails with `ERROR_IO_PENDING`, then waits in
+   `GetQueuedCompletionStatus`, with no time limit, and finds the request by the `OVERLAPPED` it gets back. Its two
+   cancel routines (0xf60050, 0xf602a0 [server 0x5ad100, 0x5ad350]) call `CancelIoEx` per request; when that fails, as
+   it does for a read Kiln holds (Windows has nothing to cancel), they log it and leave the request in place until its
+   completion arrives.
+   Where those bytes go and how the queue ends **[dis]**: each request names one of a fixed set of buffers the queue was
+   given when it was made (server 0x5b1160), and an offset in it. The queue's teardown (0xf67e50 [server 0x5b5160]) stops
+   the reader, waits until it has left, then closes every container handle and the port, which is where Kiln waits for
+   its own reads, and only then frees the queue. It waits for no outstanding read itself. In the server's shutdown
+   (0x836940) no free of a read buffer was found ahead of that; the allocator behind the buffers was not traced, and the
+   client's shutdown above the queue was not read. All of this is read from the code; no game or server has been run
+   against a read that pends.
    **[rt]** "the game opened Kiln's container (handle …)", "Kiln's container joined the IO completion port … (key 10)";
    assets-test read a 4096-byte blob back byte-for-byte through this path.
    **The Windows 11 I/O ring (0.2.0-dev.31.29, KR-KZRX).** The game's AsyncIo init (client 26430625 0x140f3f700, called
