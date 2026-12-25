@@ -1184,7 +1184,7 @@ why     = "the tool that reads a crash"
 [step.library-examples]
 like    = "programs-linux"
 run     = "pipeline/run/release-folder.sh library-examples"
-src     = ["mods/samples/Community/**"]
+src     = ["mods/samples/Community/**", "LICENSE"]
 deps    = ["sdk-packages:release/sdk/*"]
 out     = ["release/sdk/kiln-library-examples-*.zip"]
 est_s   = 3
