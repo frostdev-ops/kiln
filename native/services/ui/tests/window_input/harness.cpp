@@ -3909,7 +3909,8 @@ void pad_locks(int which) {
     using Lines = std::vector<std::string>;
     constexpr int kCross = 1, kCircle = 2;
     constexpr int kA = 0x1000, kB = 0x2000, kX = 0x4000;
-    const std::string a_down = "vk=524 down=1", a_up = "vk=524 down=0", b_down = "vk=525 down=1";
+    const std::string a_down = "vk=524 down=1", a_up = "vk=524 down=0", b_down = "vk=525 down=1",
+                      b_up = "vk=525 down=0";
     check(patch_import("GetProcAddress", reinterpret_cast<void*>(&wine_proc), reinterpret_cast<void**>(&g_real_proc)),
           "locks: this exe answers as under Wine (no real controller is looked for)");
     HMODULE m = LoadLibraryW(L"xinput1_4.dll");
@@ -4080,6 +4081,26 @@ void pad_locks(int which) {
         other.join();
         check(seen == 0 && took() == Lines{a_down, a_up}, "locks: back meanwhile: A waits (0x%x), and was let go once", seen);
         check(poll(0) == kA && took() == Lines{a_down} && state(0).connected, "locks: then it is a press again");
+    } else if (which == 9) {
+        // unplugged and plugged again while the mod is busy with the first of two presses, then the mod polls that
+        // controller itself: it is let go after the second press, never before it
+        set(kA | kB);
+        int nested = -2;
+        mod.then = [&] {
+            inside.set();
+            go.wait();
+            nested = poll(0);
+        };
+        other = std::thread([&] { first = poll(0); });
+        inside.wait();
+        plug(0);
+        poll(0);
+        plug(1);
+        go.set();
+        other.join();
+        check(nested >= 0 && took() == Lines{a_down, b_down, a_up, b_up}, "locks: back meanwhile: two presses, then their releases");
+        set(0), poll(0);
+        check(took().empty(), "locks: and nothing is left down");
     } else {
         // a wired DualSense has controller 0, A down; an XInput controller takes it on another thread
         plug(0), poll(0);
