@@ -47,7 +47,7 @@ def arguments(argv):
         c.add_argument("--cores", type=int, help="promise steps this many cores (default: the share of the job or step pipe runs in, else all)")
         c.add_argument("--ram-gb", type=float, help="promise steps this much memory (default: 90 %% of what is free)")
         c.add_argument("--has", action="append", default=[], metavar="TAG", help="something this machine offers that no program on PATH shows")
-        c.add_argument("--fresh", action="store_true", help="take nothing from the store, and nothing out of its object caches")
+        c.add_argument("--fresh", action="store_true", help="take nothing from the store")
         c.add_argument("--only", action="append", default=[], metavar="STEP", help="only this step of the target, and what it needs")
 
     for name, text in (("plan", "what would run and why; builds and changes nothing"), ("run", "run it here; the same command again resumes")):
