@@ -199,6 +199,14 @@ internal static partial class KilnApis
         "M:Kiln.Blocks.Define(System.String,Kiln.BuildingMaterialPoolBlock,Kiln.DefinitionRegistrationOptions)", // Blocks.Define(string, BuildingMaterialPoolBlock, DefinitionRegistrationOptions): Game.AssertTickThread
         "M:Kiln.Blocks.Define(System.String,Kiln.VfxBlock,Kiln.DefinitionRegistrationOptions)", // Blocks.Define(string, VfxBlock, DefinitionRegistrationOptions): Services.RequireTickThread
         "M:Kiln.Blocks.UseGroundAim(System.String)", // Blocks.UseGroundAim(string): Services.RequireTickThread
+        "M:Kiln.BodyPlaces.Clear(Kiln.EntityId,Kiln.BodyPlaceRef)", // BodyPlaces.Clear(EntityId, BodyPlaceRef): via AppearanceRuntime.SetPlace(EntityId, string, PlacedPart?, string)
+        "M:Kiln.BodyPlaces.ClearAll(Kiln.EntityId)", // BodyPlaces.ClearAll(EntityId): via AppearanceRuntime.ClearPlacesOf(EntityId, string)
+        "M:Kiln.BodyPlaces.Of(Kiln.EntityId)", // BodyPlaces.Of(EntityId): via AppearanceRuntime.Of(EntityId)
+        "M:Kiln.BodyPlaces.Set(Kiln.EntityId,Kiln.BodyPlaceRef,Kiln.LookItemRef,Kiln.PartColors)", // BodyPlaces.Set(EntityId, BodyPlaceRef, LookItemRef, PartColors?): via AppearanceRuntime.SetPlace(EntityId, string, PlacedPart?, string)
+        "M:Kiln.BodyPlaces.Set(Kiln.EntityId,Kiln.BodyPlaceRef,System.String,Kiln.PartColors)", // BodyPlaces.Set(EntityId, BodyPlaceRef, string, PartColors?): via BodyPlaces.Set(EntityId, BodyPlaceRef, LookItemRef, PartColors?)
+        "M:Kiln.BodyRegions.HiddenOn(Kiln.EntityId)", // BodyRegions.HiddenOn(EntityId): via AppearanceRuntime.HiddenOn(EntityId)
+        "M:Kiln.BodyRegions.Hide(Kiln.EntityId,Kiln.BodyRegionRef)", // BodyRegions.Hide(EntityId, BodyRegionRef): via AppearanceRuntime.SetRegion(EntityId, string, bool, string)
+        "M:Kiln.BodyRegions.Show(Kiln.EntityId,Kiln.BodyRegionRef)", // BodyRegions.Show(EntityId, BodyRegionRef): via AppearanceRuntime.SetRegion(EntityId, string, bool, string)
         "M:Kiln.Boss.KilledBy(Kiln.Player)", // Boss.KilledBy(Player): via ProgressFact.Holds(EntityId)
         "M:Kiln.Boss.get_Killed", // Boss.Killed.get: via ProgressFact.Holds(EntityId)
         "M:Kiln.Build.Add(Kiln.BuildShape,System.Byte,Kiln.BuildOptions)", // Build.Add(BuildShape, byte, BuildOptions?): via Build.RunShape(ShapeOp, BuildShape, byte, byte, double, float, int, BuildOptions?)
@@ -276,6 +284,9 @@ internal static partial class KilnApis
         "M:Kiln.CharacterBody.Of(Kiln.EntityId)", // CharacterBody.Of(EntityId): via Appearance.Of(EntityId)
         "M:Kiln.CharacterBody.Reset(Kiln.EntityId)", // CharacterBody.Reset(EntityId): via CharacterBody.Set(EntityId, BodyShape)
         "M:Kiln.CharacterBody.Set(Kiln.EntityId,Kiln.BodyShape)", // CharacterBody.Set(EntityId, BodyShape): via AppearanceRuntime.SetShape(EntityId, BodyShape)
+        "M:Kiln.CharacterBones.Play(Kiln.EntityId,System.String,Kiln.BonePlayOptions)", // CharacterBones.Play(EntityId, string, BonePlayOptions?): via CharacterBones.RequireServer(string)
+        "M:Kiln.CharacterBones.SetPlace(Kiln.EntityId,System.String,System.Single)", // CharacterBones.SetPlace(EntityId, string, float): via CharacterBones.RequireServer(string)
+        "M:Kiln.CharacterBones.Stop(Kiln.EntityId,System.String,System.Nullable{System.Single})", // CharacterBones.Stop(EntityId, string, float?): via CharacterBones.RequireServer(string)
         "M:Kiln.CharacterData.Carried.Contains(Kiln.CharacterKey,System.String)", // CharacterData.Carried.Contains(CharacterKey, string): via CharacterStore.Contains(string, CharacterKey, string, string)
         "M:Kiln.CharacterData.Carried.Get``1(Kiln.CharacterKey,System.String)", // CharacterData.Carried.Get<T>(CharacterKey, string): via CharacterStore.Get<T>(string, CharacterKey, string, string)
         "M:Kiln.CharacterData.Carried.Get``1(Kiln.EntityId,System.String)", // CharacterData.Carried.Get<T>(EntityId, string): via CharacterData.Carried.Get<T>(CharacterKey, string)
