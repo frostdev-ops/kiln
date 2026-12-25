@@ -122,17 +122,25 @@ thresholds, by pattern) is in all 5 server and 6 client builds kept, from 264302
   that (255 at most).
 - **What a player sees is narrower.** `interaction_query_new` (S `0xa9170`, C `0x2ad240`) takes a lit offer as a candidate only
   within 1.25 m of the entity's collision shape (2.5 m round the building spark in build mode): S `0xa4720`, `0xa50f0`,
-  distance S `0xa44a0`; C `0x2a8410`. So the margin shows no prompt 2 to 6 m outside the range. The other limit is the
-  body: the game measures to the nearest collision shape, `Offers` to the entity's position.
+  distance S `0xa44a0`; C `0x2a8410`, `0x2a8de0`, distance C `0x2a8190`. So the margin shows no prompt 2 to 6 m outside the
+  range.
+- **Who picks what a press is for [static]** (server 27410843). Not the client. The server runs `interaction_query_new` itself (flags
+  0): from the player's own `CurrentTransform` (S `0xa931c`; the spark's in build mode, S `0xa936f`) it tests what is near and
+  writes the best into `SelectedTargets`, slot 2 (S `0xa9c0d`; the other callers of the slots' writer S `0x16c010` and of
+  S `0x163de0` name slots 3 to 7, 12 and 14; code that writes the component without them was not looked for). From
+  `PlayerInput` the test takes the camera, for the 35 degrees of view.
+  The press (`player_control_action_sequence` S `0xca800`, S `0xb54b0`) reads the host from that slot (S `0xb5572`) and sends
+  `AcceptOfferedInteractionEvent` with it (S `0xb55be`). The two other senders are the special interactions (S `0xb8d99`, slot 12)
+  and an NPC's (S `0x202ba7`). So a player's press reaches Kiln only from 1.25 m off the entity's body, and what lies side by
+  side or behind a wall is decided before.
 - **The offered mark stays [static]** (server 27410843, S `0xa8c90` read whole; the program lists of sigdb). `interaction_offer`
-  is the only program that writes `ClientInteractionOffer` (its `isOffered` at +8 is what a client's query reads) and it runs
+  is the only program that writes `ClientInteractionOffer` (`isOffered` at +8, which the HUD's `player_ui` reads) and it runs
   only on entities with `PlayerInRange`. So the component going off puts nothing out: a prompt, once lit, ends by the
-  candidate's own geometry above. The mark is the entity's, not a player's.
-- **`Offers` takes a press up to `d + 2` whole metres** (since 0.2.0-dev.33.33): the same measure and number at which the
-  game lets the component go, so a lit prompt is never one that does nothing. Before, it asked for the range in true
-  metres. A press is sure to be taken up to a true distance of range + 4.2 m (whole metres read at most 1.73 m too far),
-  and a body that reaches `e` m from its position shows the prompt up to `e` + 1.25 m: only with `e` above about
-  range + 3 m can one still be shown and declined.
+  candidate's own geometry above. The mark is the entity's, not a player's: it can't be taken back for one of them. Only the
+  pick is the player's own, and the query writes it anew every step.
+- **`Offers` takes a press up to range + 2 m** (since 0.2.0-dev.33.33; before, up to the range), in true metres between the
+  two positions: 1.25 m for the above, the rest for what moves between the pick and the press. A body that reaches `e` m
+  from its position is pressed from at most `e` + 1.25 m, so with a range of `e` no prompt is shown and then declined.
 - **The game's own data** (server 27410843, 12454 templates): every template with an offer has `CheckPlayerInRange`, at 100
   (1983), 32 (604), 5 (40), 4 (22) or 255 (21), never 0. 362 of the 1724 looks a prop can start from have neither. A component
   Kiln adds to a template starts zeroed, so a placed block's offer gets 32 there.
