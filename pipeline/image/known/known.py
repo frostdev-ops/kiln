@@ -53,9 +53,9 @@ def main(pin=False, keep=None):
         with concurrent.futures.ThreadPoolExecutor(len(STEPS)) as pool:
             for name, (ended, made, log) in zip(STEPS, pool.map(lambda n: make(seal, n, tmp, cores), STEPS)):
                 got[name] = made
-                if ended.why != "exit" or ended.exit or not made:
+                if ended.why != "exit" or ended.exit or ended.left or not made:  # left: the engine takes no output of such a step
                     red += 1
-                    print(f"FAIL  {name}: {ended.why} {ended.exit} {ended.note}\n" + "\n".join(log.splitlines()[-40:]))
+                    print(f"FAIL  {name}: {ended.why} {ended.exit}, {ended.left} processes left {ended.note}\n" + "\n".join(log.splitlines()[-40:]))
                     continue
                 other = [f for f in made if made[f] != want.get("step", {}).get(name, {}).get(f)] if want else []
                 red += bool(other)

@@ -11,8 +11,9 @@ import os
 import stat
 import sys
 
-# what Docker puts over the image while it runs; nothing of the image can hide there
-MOUNTED = {"/proc", "/sys", "/dev", "/k", "/.dockerenv", "/etc/hostname", "/etc/hosts", "/etc/resolv.conf", "/etc/mtab"}
+# what Docker puts over the image while it runs; nothing of the image can hide there. /k is not among them: a file of the image
+# beside the folders that are mounted in it would be seen by every step
+MOUNTED = {"/proc", "/sys", "/dev", "/.dockerenv", "/etc/hostname", "/etc/hosts", "/etc/resolv.conf", "/etc/mtab"}
 
 
 def walk(top):

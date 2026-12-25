@@ -8,6 +8,8 @@ import re
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from unittest import mock
 
@@ -64,6 +66,19 @@ class Lock(unittest.TestCase):
         tops = {n.partition("/")[0] for n in names}
         self.assertEqual(tops, taken)
 
+    def test_only_apt_goes_online_and_all_its_packages_are_of_one_day(self):
+        runs = re.split(r"^RUN ", (IMAGE / "Dockerfile").read_text(), flags=re.M)[1:]
+        runs = [re.split(r"(?<!\\)\n", r)[0] for r in runs]
+        self.assertGreater(len(runs), 8)
+        for r in runs:
+            with self.subTest(run=r[:70]):
+                self.assertNotEqual("--network=none" in r, "apt-get " in r)
+        day, first = runs[0].index("[snapshot=${APT_SNAPSHOT:?}]"), runs[0].index("apt-get ")
+        self.assertLess(day, first, "a package comes from today's archive: the image cannot be built again next month")
+
+    def test_every_program_of_the_image_is_part_of_the_recipe(self):
+        self.assertEqual({f"tools/{p.name}" for p in (IMAGE / "tools").iterdir()}, {n for n in image.RECIPE if n.startswith("tools/")})
+
     def test_every_rust_part_has_its_four_files_and_its_list(self):
         d = image.lock()
         names = {f["name"] for f in d["file"]}
@@ -103,6 +118,78 @@ class Lock(unittest.TestCase):
             (image.STORE / "dl" / f["sha256"]).write_bytes(b"torn")  # a damaged download is fetched again
             image.fetch([f], pathlib.Path(tmp) / "to2")
             self.assertEqual(b"new", (pathlib.Path(tmp) / "to2/a/x").read_bytes())
+
+
+class Machine(unittest.TestCase):
+    """What building and removing images does on a machine, with a made-up Docker."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        p = mock.patch.object(image, "STORE", pathlib.Path(tmp.name))
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_the_current_image_and_the_last_one_before_it_stay_and_what_is_in_use(self):
+        ids = {n: f"sha256:{n * 64}" for n in "abcdef"}
+        for age, n in enumerate("abcdef"):  # a is the current one, b the one before it
+            image.note(ids[n], "json").write_text("{}")
+            os.utime(image.note(ids[n], "json"), (1e9 - age, 1e9 - age))
+        image.note(ids["b"], "lock").touch()
+        tags = {n: [f"kiln-build:{n}", f"kiln-build:recipe-{n}"] for n in "abcde"} | {"c": ["kiln-build:c", "somebody:else"], "f": None}
+        removed = []
+
+        def docker(*args):
+            if args[:2] == ("image", "ls"):
+                self.assertIn("label=kiln.image.recipe", args)
+                return "\n".join([*ids.values(), ids["c"]])
+            if args[:2] == ("image", "inspect"):
+                return json.dumps([{"RepoTags": tags[args[2][7]]}])
+            if "kiln-build:e" in args:
+                raise image.ImageError("a container uses it")
+            removed.extend(args[2:])
+        with mock.patch.object(image, "docker", docker):
+            fd = image.hold(ids["d"])  # an engine runs steps in it
+            os.utime(image.note(ids["d"], "lock"), (1, 1))
+            image.tidy(ids["a"])
+            os.close(fd)
+        self.assertEqual({"kiln-build:c", ids["f"]}, set(removed))
+        self.assertEqual({"a", "b", "d", "e"}, {p.name[0] for p in image.STORE.glob("*.json")})
+
+    def test_two_jobs_that_want_the_image_build_it_once(self):
+        built, there = [], threading.Event()
+
+        def ready():
+            if not there.is_set():
+                raise image.NotHere("not here")
+            return "sha256:1", "c" * 64, {}
+
+        def one(*_):
+            built.append(1)
+            time.sleep(0.3)
+            there.set()
+        with mock.patch.multiple(image, ready=ready, _build=one, room=lambda: None, pinned=lambda: {"contents": "c" * 64}):
+            jobs = [threading.Thread(target=image.build) for _ in range(2)]
+            for j in jobs:
+                j.start()
+            for j in jobs:
+                j.join()
+        self.assertEqual([1], built)
+
+    def test_a_disk_that_is_too_small_is_said_before_anything_is_downloaded(self):
+        with mock.patch.multiple(image, docker=lambda *_: "/", pinned=lambda: {"contents": "c" * 64}, ready=mock.Mock(side_effect=image.NotHere),
+                                 NEEDS_GB=1e9, fetch=mock.Mock(side_effect=AssertionError)):
+            with self.assertRaisesRegex(image.ImageError, "the disk of / has [0-9]+ GB free, a build of the image needs"):
+                image.build()
+
+    def test_the_slice_that_a_container_is_put_into(self):
+        for groups, want in (("0::/user.slice/user-1000.slice/session-4.scope", "user-1000.slice"), ("0::/some.slice/some-jobs.slice/a.scope", "some-jobs.slice"),
+                             ("0::/user.slice/user-1000.slice/user@1000.service/app.slice/a.scope", None), ("0::/", None), ("1:cpu:/x.slice", None)):
+            with self.subTest(groups=groups), mock.patch.object(image, "open", mock.mock_open(read_data=groups + "\n"), create=True):
+                with mock.patch.object(image, "docker", lambda *_: "systemd\n"):
+                    self.assertEqual(["--cgroup-parent", want] if want else [], image.cgroup_parent())
+                with mock.patch.object(image, "docker", lambda *_: "cgroupfs\n"):
+                    self.assertEqual([], image.cgroup_parent())
 
 
 class Compiler(unittest.TestCase):
