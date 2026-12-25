@@ -21,7 +21,7 @@ Signatures are the common ones; the XML docs and the generated API reference ([d
   longer counted). A SummonBlock's summons are in
   group `"<mod>:<block>"`. A summon a mod spawns itself can also carry the game's own link, `DespawnLink`
   `{parentEntityId, despawnOnDeath}`, through `SpawnOptions.Components`. Guide: `docs/kiln/services/abilities.md` "Summons".
-- World: positions are `WorldPosition` in metres; teleport and entity reads (`Teleport.To` moves at once, without the game's travel animation; 1.0+ `Teleport.Cast` plays it: [below](#teleports-and-fast-travel-10)); dev.27+ `World.Query` gives entity sets.
+- World: positions are `WorldPosition` in metres; teleport and entity reads (`Teleport.To` moves at once, without the game's travel animation; the cast that plays it is new in 1.0: [below](#teleports-and-fast-travel-10)); dev.27+ `World.Query` gives entity sets.
   Writes: [below](#tracked-world-writes-dev27). dev.28+ voxel rays, ground, line of sight, paths (Kiln.Queries), terrain
   overlays (Kiln.Terrain) and `World.SetTransformScale`: [gameplay.md](gameplay.md). Reads from a Kiln task:
   `WorldConcurrent` ([tasks.md](tasks.md)).
