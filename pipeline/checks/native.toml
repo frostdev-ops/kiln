@@ -3,7 +3,7 @@
 # not-a-check.toml says what they need. The *_sigdb_test.py files beside them are run by the suites that name them.
 # All of them are compiled by g++ 16 through tools/pipe/cc.py (pipeline/run/host-compilers.sh): the suites always run, and of what they compile
 # only what changed is compiled again. A suite that exits with 77 says why it cannot run here, and `pipe status` lists it.
-# Each sees native/ and the game data, and the ones in native-wide the rest too: so a change of the docs or of C# starts 16 of them, not all.
+# Each sees native/ and the game data, and the ones in native-wide the rest too: so a change of the docs or of C# starts 18 of them, not all.
 schema = 1
 
 [check.native-suites]
@@ -23,9 +23,10 @@ discover = ["native/**/tests/**/*_test.sh", "native/**/tests/**/run.sh", "native
             "!native/services/items/tests/run.sh", "!native/services/net/tests/steam_standin/run.sh", "!native/services/repl/tests/run.sh",
             "!native/services/skills/tests/run.sh", "!native/services/ui/tests/run.sh",
             # they read more than native/ and the game data: native-wide
-            "!native/core/tests/test-hooks-fingerprint.sh",
+            "!native/core/tests/test-hooks-fingerprint.sh", "!native/core/tests/test-service-access.sh",
             "!native/core/tests/test-mod-files.sh", "!native/core/tests/test-sigdisk.sh", "!native/services/abilities/tests/run.sh",
             "!native/services/combat/tests/max_health_test.sh", "!native/services/combat/tests/run.sh",
+            "!native/services/content/tests/itemfind_test.sh",
             "!native/services/content/tests/missing_item_texts_test.sh", "!native/services/engine/tests/run.sh",
             "!native/services/items/tests/storage_logic_test.sh", "!native/services/markers/tests/run.sh",
             "!native/services/playeranim/tests/run.sh", "!native/services/ui/tests/chat_privacy_test.sh",
@@ -59,10 +60,12 @@ why      = "native suite {name}"
 discover = [
     "native/core/tests/test-hooks-fingerprint.sh",                             # tools/sigport
     "native/core/tests/test-mod-files.sh",                                     # managed/Kiln.Host
+    "native/core/tests/test-service-access.sh",                                # every name of managed/**/*.cs
     "native/core/tests/test-sigdisk.sh",                                       # tools/sigport
     "native/services/abilities/tests/run.sh",                                  # tools/impact
     "native/services/combat/tests/max_health_test.sh",                         # tools/kfc
     "native/services/combat/tests/run.sh",                                     # tools/kfc
+    "native/services/content/tests/itemfind_test.sh",                          # runtime/
     "native/services/content/tests/missing_item_texts_test.sh",                # runtime/locales
     "native/services/engine/tests/run.sh",                                     # tools/engine
     "native/services/items/tests/storage_logic_test.sh",                       # tests/fixtures
