@@ -115,9 +115,11 @@ internal sealed record ModColor(string Mod, string Block, uint Id, string Name, 
 
 /// <summary>A mod's preset (CharacterPresetBlock): <paramref name="Look"/> is the look it gives (its own fields over its Base
 /// preset's), <paramref name="Parts"/> its body part items (item names, by <c>keen::VisualEquippedItems</c> ordinal: Head 0,
-/// Neck 4 .. Feet 14), kept for the lane that draws body parts (PROPOSAL 3.6): nothing draws them yet.</summary>
+/// Neck 4 .. Feet 14), kept for the lane that draws body parts (PROPOSAL 3.6): nothing draws them yet.
+/// <paramref name="Places"/> are the mods' places it fills: place (full name) to part (block key or short name).</summary>
 internal sealed record ModPreset(string Mod, string Block, uint Id, string Name, string? Group, CharacterPresetRef Base,
-    CharacterLook Look, IReadOnlyDictionary<int, string> Parts, string? Preview, JsonElement? Data, LookUnlock Unlock);
+    CharacterLook Look, IReadOnlyDictionary<int, string> Parts, string? Preview, JsonElement? Data, LookUnlock Unlock,
+    IReadOnlyDictionary<string, string>? Places = null);
 
 /// <summary>A mod's hairstyle or beard (HairBlock, BeardBlock): its item, the game style it is like (the bytes' base, 0: none
 /// known), the colours it is offered in (empty: any), its preview PNG and its block's <c>Name</c> (null: the item's

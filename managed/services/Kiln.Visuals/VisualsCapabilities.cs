@@ -18,6 +18,8 @@ internal static unsafe class VisualsCaps
     public const string BodyParts = Visuals.BodyPartsCapability;
     public const string BodyColors = Visuals.BodyColorsCapability;
     public const string HairColors = Visuals.HairColorsCapability;
+    public const string BodyPlaces = Kiln.BodyPlaces.Capability;
+    public const string BodyRegions = Kiln.BodyRegions.Capability;
 
     internal static readonly ServiceCapRows Rows = new(Service, Report, everySteps: 300);
 
@@ -54,7 +56,7 @@ internal static unsafe class VisualsCaps
             ServiceCaps.LowerFeatures(Service, Equipment, Glider, Colors, Body, BodyParts, BodyColors, HairColors,
                 CreatureAttachments.ListCapability,
                 CreatureAttachments.VisibilityCapability, "visuals.attachment_draw", "visuals.model_ref",
-                CreatureModels.Capability);
+                CreatureModels.Capability, BodyPlaces, BodyRegions);
         }
         else if (VisualsNative.T2 == null)
         {
@@ -97,6 +99,17 @@ internal static unsafe class VisualsCaps
             ServiceCaps.LowerOff(CreatureModels.Capability, CapabilityReason.ServiceOlder,
                 "kiln.visuals is older than creature models (0.2.0-dev.33.28)");
         else if (here) ServiceCaps.TakeBackOff(CreatureModels.Capability);
+        if (here && VisualsNative.TPlaced == null)
+        {
+            const string older = "kiln.visuals is older than parts in mods' places (0.2.0-dev.33.34)";
+            ServiceCaps.LowerOff(BodyPlaces, CapabilityReason.ServiceOlder, older);
+            ServiceCaps.LowerOff(BodyRegions, CapabilityReason.ServiceOlder, older);
+        }
+        else if (here)
+        {
+            ServiceCaps.TakeBackOff(BodyPlaces);
+            ServiceCaps.TakeBackOff(BodyRegions);
+        }
         if (here && VisualsNative.TryStatus(out var st))
         {
             var detail = VisualsNative.DetailText(in st);

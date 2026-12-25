@@ -21,7 +21,7 @@ import { readExactCharacter, writeExactCharacter } from '../shared/character-exa
 import { inventoryWitness } from '../shared/storage-witness.mjs';
 import { planStorageReturn, storageView } from '../shared/player-storage.mjs';
 import { vanillaStackLimit } from '../shared/storage-catalog.mjs';
-import { layerJson, layerShape, lookSize, readLayer, readLook, sameLayer, sameLook, writeLook } from '../shared/character-look.mjs';
+import { layerJson, layerRegions, layerShape, lookSize, readLayer, readLook, sameLayer, sameLook, writeLook } from '../shared/character-look.mjs';
 import { lookBuild, lookCatalog, lookProblems } from '../kiln/looks.js';
 
 // Kiln: commands reject with a KilnError {code, message}; the editor shows e.message, so wrap it in an Error.
@@ -88,7 +88,7 @@ async function load(path, includeStorage = false) {
   let knowledge = null;
   const pk = save.blocks.find((b) => b.name === 'player_knowledge');
   try { if (pk?.payload) knowledge = know.parseBlock(pk.payload); } catch (e) { knowledge = null; }
-  let storage = null, storageSnapshot = null, lookLayer = null, lookLayerError = null, lookShape = null;
+  let storage = null, storageSnapshot = null, lookLayer = null, lookLayerError = null, lookShape = null, lookRegions = [];
   if (includeStorage) {
     try {
       storageSnapshot = await wrap(kiln.editorStorageRead(path, useGameSel.getState().gameId));
@@ -96,6 +96,7 @@ async function load(path, includeStorage = false) {
         const sidecar = JSON.parse(storageSnapshot.text);
         try { lookLayer = readLayer(sidecar.mods?.['kiln-looks']?.look); } catch (e) { lookLayerError = e.message; }
         lookShape = layerShape(sidecar.mods?.['kiln-looks']?.look);
+        lookRegions = layerRegions(sidecar.mods?.['kiln-looks']?.look);
         if (sidecar.mods?.['kiln-items']?.storage) {
           const exact = readExactCharacter(pc.payload, pc.head.readUInt32LE(10));
           storage = { ...await storageView(exact, sidecar, storageSnapshot.character), local: storageSnapshot.local };
@@ -104,7 +105,7 @@ async function load(path, includeStorage = false) {
       }
     } catch (e) { storage = { hasStorage: true, canReturn: false, groups: [], error: e.message }; }
   }
-  return { save, character, knowledge, error, bytes, storage, storageSnapshot, look, lookSize: lookSize(version), lookLayer, lookLayerError, lookShape };
+  return { save, character, knowledge, error, bytes, storage, storageSnapshot, look, lookSize: lookSize(version), lookLayer, lookLayerError, lookShape, lookRegions };
 }
 
 function publicModel(path, modified, s) {
@@ -120,7 +121,7 @@ function publicModel(path, modified, s) {
     inventoryUnsure: !!c?._invUnsure,
     storage: s.storage,
     // Kiln: the Appearance tab (kiln/Appearance.jsx)
-    look: s.look, lookSize: s.lookSize, lookLayer: s.lookLayer, lookLayerError: s.lookLayerError, lookShape: s.lookShape,
+    look: s.look, lookSize: s.lookSize, lookLayer: s.lookLayer, lookLayerError: s.lookLayerError, lookShape: s.lookShape, lookRegions: s.lookRegions,
     blocks: s.save.blocks.map((b) => ({ name: b.name, size: b.payload ? b.payload.length : b.size })),
   };
 }

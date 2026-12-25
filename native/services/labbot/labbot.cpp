@@ -305,6 +305,7 @@ struct Slot {
 std::recursive_mutex g_mu;  // the bots; GameServer thread steps them, any thread reads info/list
 Slot g_slots[KILN_LABBOT_MAX];
 labbot::SpentMachines g_spent;  // every machine index a bot held in this server session: never given again (bot.h)
+labbot::Visits g_visits;        // the handles of each join (bot.h)
 uint32_t g_next_id = 1;
 std::atomic<uintptr_t> g_gs{0};
 std::atomic<uint64_t> g_step{0};
@@ -621,8 +622,7 @@ KilnResult KILN_CALL t_join(KilnOwner owner, const KilnLabBotJoin* rq, uint32_t*
     b.new_character = true;
     b.entry.slot = static_cast<uint32_t>(slot);
     b.entry.machine_index = static_cast<uint32_t>(machine);
-    b.entry.player = labbot::player_handle(static_cast<uint32_t>(slot));
-    b.entry.machine = labbot::machine_handle(static_cast<uint32_t>(machine));
+    g_visits.number(b.entry);
     b.entry.group = group;
     b.entry.account = b.account;
     b.phase = Phase::Connecting;

@@ -58,10 +58,23 @@ bool flying(const void* slots) {
     return (flags & kFlying) != 0;
 }
 
+// How deep the body stands in soft ground (ServerSubmerge.submergeDepth), 0 without the component or when it can't be
+// read. The step hands the shape's code the same component from the same slot, later in this call.
+float depth_in_ground(const void* slots) {
+    if (g_config.submerge_slot < 0 || g_config.submerge_depth < 0) return 0;
+    const uint8_t* submerge = nullptr;
+    std::memcpy(&submerge, static_cast<const uint8_t*>(slots) + g_config.submerge_slot, sizeof submerge);
+    if (!submerge) return 0;
+    float depth = 0;
+    std::memcpy(&depth, submerge + g_config.submerge_depth, sizeof depth);
+    return std::isfinite(depth) && depth > 0 ? depth : 0;
+}
+
 // On the ground and in a jump: seats lower than this count as low. 0.1 m above the top of the collision shape, the
 // flattened ball the step moves: with a rider in it, the mount is pushed into the ground. Read from the config this
-// step got, {Locomotion*, MovementColliderConfig*}. No seat is low when it cannot be read.
-float low_line(const void* arg5) {
+// step got, {Locomotion*, MovementColliderConfig*}. No seat is low when it cannot be read. In soft ground the game
+// lifts the shape: its floor is then the depth + 0.1, where that is more than the step height.
+float low_line(const void* arg5, const void* slots) {
     constexpr float none = -std::numeric_limits<float>::infinity();
     if (!arg5 || g_config.shape_height < 0 || g_config.shape_step < 0) return none;
     const auto* config = static_cast<const uint8_t*>(static_cast<const void* const*>(arg5)[1]);
@@ -70,8 +83,9 @@ float low_line(const void* arg5) {
     std::memcpy(&height, config + g_config.shape_height, sizeof height);
     std::memcpy(&step, config + g_config.shape_step, sizeof step);
     if (!std::isfinite(height) || !std::isfinite(step) || height <= 0 || step < 0) return none;
-    // kiln-game-value: kept: 0.25 is fixed in the movement shape's code (read for ridden flight, on 27410843:
-    // docs/re/rider-mount-contact.md), no member or build value holds it; 0.1 m is Kiln's own margin
+    // kiln-game-value: kept: 0.25, and 0.1 over the depth, are fixed in the movement shape's code (read on 27410843:
+    // docs/re/rider-mount-contact.md), no member or build value holds them; the last 0.1 m is Kiln's own margin
+    if (const float depth = depth_in_ground(slots); depth > 0) step = std::max(step, depth + 0.1f);  // 0: firm ground
     return std::max(height, step + 0.25f) + 0.1f;
 }
 
@@ -87,7 +101,7 @@ void before(gf::rules::resolveActorCollider::BeforeEvent& event) {
     // In flight every rider is left out, also one whose seat's height is not known.
     t_step = {event.writeSlots, riders, 0, flying(event.writeSlots)};
     if (t_step.flying) return;
-    t_step.below = low_line(event.arg5);
+    t_step.below = low_line(event.arg5, event.writeSlots);
     if (std::none_of(riders.begin(), riders.end(), left_out)) t_step = {};
 }
 

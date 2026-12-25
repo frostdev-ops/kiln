@@ -238,3 +238,33 @@ test("the body parts tab sets, hides and gives back one slot at a time", () => {
   expect(mixed).toMatchObject({ hair: 0x7f00beef, shape: { Height: 1.1 }, parts: { Feet: 3 } });
   expect(L.clearLayer(mixed, ["parts"])).toMatchObject({ hair: 0x7f00beef, shape: { Height: 1.1 }, parts: null });
 });
+
+test("mods' places: read in any case, written as Kiln reads them, set and taken out one at a time", () => {
+  const read = L.readLayer({ places: { "fox:tail": { Part: 7, Colors: [0xffffff, null, 0], tilt: 1 }, "fox:ears": { part: 9, colors: [null, null, null] } } });
+  expect(L.layerPlaces(read)).toEqual([["fox:tail", { tilt: 1, part: 7, colors: [0xffffff, null, 0] }], ["fox:ears", { part: 9, colors: null }]]);
+  const json = L.layerJson(read);
+  expect(json.Places).toEqual({ "fox:tail": { part: 7, colors: [0xffffff, null, 0], tilt: 1 }, "fox:ears": { part: 9 } });
+  expect(L.sameLayer(read, L.readLayer(json))).toBe(true);
+  expect(L.layerJson(L.readLayer({ Hair: 1 }))).not.toHaveProperty("Places");
+  expect(L.readLayer({ Places: {} })).toBeNull();
+  for (const bad of [[1], { "a:b": 7 }, { "a:b": { part: -1 } }, { "a:b": { part: 1, colors: 5 } }, { "a:b": { part: 1, colors: ["red"] } }])
+    expect(() => L.readLayer({ Places: bad })).toThrow();
+
+  const one = L.withPlace(null, "fox:tail", 7);
+  expect(one.places).toEqual({ "fox:tail": { part: 7, colors: null } });
+  expect(L.layerEmpty(one)).toBe(false);
+  // a colour, then another part: the colour stays with the place
+  const red = L.withPlace(one, "fox:tail", 7, [0xff0000]);
+  expect(red.places["fox:tail"]).toEqual({ part: 7, colors: [0xff0000, null, null] });
+  expect(L.sameLayer(one, red)).toBe(false);
+  expect(L.withPlace(red, "fox:tail", 8).places["fox:tail"]).toEqual({ part: 8, colors: [0xff0000, null, null] });
+  expect(L.withPlace(red, "fox:tail", 7, null).places["fox:tail"]).toEqual({ part: 7, colors: null });
+  // none: the place goes, and an empty layer with it; the rest of the layer stays
+  expect(L.withPlace(red, "fox:tail", null)).toBeNull();
+  const mixed = L.withPlace(L.readLayer({ Hair: 0x7f00beef, Parts: { Feet: 3 } }), "fox:ears", 9);
+  expect(mixed).toMatchObject({ hair: 0x7f00beef, parts: { Feet: 3 }, places: { "fox:ears": { part: 9 } } });
+  expect(L.clearLayer(mixed, ["places"])).toMatchObject({ hair: 0x7f00beef, parts: { Feet: 3 }, places: null });
+  expect(L.clearLayer(one, ["places"])).toBeNull();
+  expect(L.withShape(one, { height: 1.1 }).places).toEqual(one.places);
+  expect(L.withPart(one, "Chest", 5).places).toEqual(one.places);
+});

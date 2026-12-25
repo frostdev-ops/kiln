@@ -29,7 +29,11 @@ A mod's blocks: spells, weapons, wands, armor, items, stations, statuses, effect
 | `behaviours` | object |  | Behaviours: attacks, rules, a brain. |
 | `blueprints` | object |  | New shapes for the game's building materials, half a metre a cell: a table each game merges at its start, so needs "clients": "mod". |
 | `bodies` | object |  | Bodies, for creatures and NPCs to name. |
-| `bodyParts` | object |  | Custom humanoid body parts on the existing player rig (head, chest, hands, eyebrows, etc.). A look with files of the mod's own needs "clients": "mod". |
+| `bodyParts` | object |  | Custom humanoid body parts on the existing player rig: in one of the game's 15 slots (part), or in a place of a mod's (place, since 0.2.0-dev.33.34). A look with files of the mod's own needs "clients": "mod". |
+| `bodyPlaces` | object |  | Places on the character for parts of a mod's own, one part each, as many as the mod wants; any mod can offer parts for them (BodyPlaceBlock, experimental KILNX037, since 0.2.0-dev.33.34). |
+| `bodyRegions` | object |  | Regions of the game's own body parts that a worn part can hide (look.hidesRegions) or code (BodyRegions.Hide), as the ears of the head (BodyRegionBlock, experimental KILNX037, since 0.2.0-dev.33.34). Made on each player's PC from their own game files: needs "clients": "mod". |
+| `boneClips` | object |  | Clips for the player's bones and a bone set's (Kiln.Blocks BoneClipBlock). Needs "clients": "mod". |
+| `boneSets` | object |  | Bones of a mod's own on the player's skeleton (Kiln.Blocks BoneSetBlock). Needs "clients": "mod". |
 | `buffTags` | object |  | What kind of buff a buff is, beside Kiln's table from the game's data (since 0.2.0-dev.32.37): a buff by id (0x<8 hex digits>, game:buff_<8 hex digits> or a GUID) -> its tags. A status of this mod says its own (tags). |
 | `buildingMaterialPools` | object |  |  |
 | `buildingMaterials` | object |  | New building materials: an id and a GUID in the game's tables, and a block item. 49 fit across all mods. Needs "clients": "mod". |
@@ -330,6 +334,10 @@ The game's own foot solver under the creature, so that its feet stand on the gro
 | `leaveBelow` | number | yes | Leave below this speed, in metres per second. Each threshold increases with gait speed. |
 | `state` | string | yes | Case-sensitive state name on the cooked graph. min length 1 Pattern `\S`. |
 
+## anyFit
+
+Type: `"female"` \| `"hat"` \| `"hood"` \| `"noArmor"` \| `"shield"` \| `"tight"` \| `"armsTight01"` \| `"legsBeltTight"` \| `"legsFeetTight"` \| `"legsFeetTight01"` \| `"jaw01"` \| `"jaw02"` \| `"jaw03"` \| `"jaw04"` \| `"jaw05"` \| `"jaw06"` \| `"jaw07"` \| `"jaw08"` \| `"jaw09"` \| `"jaw10"` \| `"jaw11"` \| `"jaw12"` \| `"jaw13"` \| `"jaw14"` \| `"jaw15"` \| `"jaw16"`
+
 ## applies
 
 A status put on the target.
@@ -522,20 +530,37 @@ Type: `"head"` \| `"hair"` \| `"eyeBrow"` \| `"beard"` \| `"neck"` \| `"collar"`
 
 ## bodyPartBlock
 
-A custom humanoid body part on the existing player rig: a worn look targeting one of the 15 BodyPartSlot slots.
+A custom humanoid body part on the existing player rig: a worn look in one of the 15 BodyPartSlot slots (part), or in a place of a mod's (place).
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
 | `description` | string |  |  |
+| `gradient` | `"none"` \| `"hair"` \| `"beard"` |  | A part in a place: takes the gradient of the character's hair or beard colour (a game material shows it). |
+| `hiddenBy` | array of [bodyPart](#bodypart) |  | A part in a place: not drawn while any of these equipment slots draws something. |
+| `hiddenFor` | [anyFit](#anyfit) or array of [anyFit](#anyfit) |  | A part in a place: not drawn while any of these fits is raised ("hood"). |
+| `hiddenWith` | array of [bodyPart](#bodypart) |  | A part in a place: not drawn while the game hides any of these on the character. |
+| `hideInFirstPerson` | boolean |  | A part in a place: not drawn on the player's own character in first person. |
 | `look` | [wornLookRef](#wornlookref) | yes |  |
 | `name` | string | yes | min length 1 |
-| `part` | [bodyPartSlot](#bodypartslot) | yes |  |
+| `part` | [bodyPartSlot](#bodypartslot) |  |  |
+| `place` | string |  | The place it goes in (bodyPlaces): a block of this mod by name, or "mod-id:name". Since 0.2.0-dev.33.34. min length 1 Pattern `\S`. |
 | `tweak` | [tweak](#tweak) |  |  |
 | `was` | [name](#name) |  |  |
 
 ## bodyPartSlot
 
 Type: `"head"` \| `"hair"` \| `"eyeBrow"` \| `"beard"` \| `"neck"` \| `"collar"` \| `"chest"` \| `"waist"` \| `"crotch"` \| `"upperArms"` \| `"lowerArms"` \| `"hands"` \| `"upperLegs"` \| `"lowerLegs"` \| `"feet"`
+
+## bodyPlace
+
+A place on the character that holds one body part (BodyPlaceBlock, experimental KILNX037).
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `description` | string |  |  |
+| `name` | string | yes | The place's name on pickers. min length 1 |
+| `unlock` | [lookUnlock](#lookunlock) |  |  |
+| `was` | [name](#name) |  |  |
 
 ## bodyPoint
 
@@ -546,6 +571,19 @@ Type: `"head"` \| `"hair"` \| `"eyeBrow"` \| `"beard"` \| `"neck"` \| `"collar"`
 | `seat` | object |  | Optional upright rider capsule for rest-pose clearance warnings, with its base at the point. Height includes caps and must be at least twice the radius. |
 | `slot` | string | yes | The engine slot declared on a named joint in this body's slots object. |
 
+## bodyRegion
+
+A region of one of the game's body parts that can be hidden (BodyRegionBlock, experimental KILNX037), written in the rest pose of kiln skeleton player's GLB: metres, y up, +z forward. Several of volumes, model and bone count together.
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `bone` | string |  | A joint of the player's skeleton: everything weighted at least half to it. min length 1 |
+| `model` | string |  | A closed mesh of the mod's own that holds the region, in the same space. Pattern `\.([gG][lL][bB]\|[gG][lL][tT][fF])$`. A file that must exist. |
+| `name` | string | yes | The region's name. min length 1 |
+| `of` | [bodyPartSlot](#bodypartslot) | yes | Which of the game's body parts it is on: every model of that slot gets it. |
+| `volumes` | array of [regionVolume](#regionvolume) |  | Ellipsoids that hold the region. |
+| `was` | [name](#name) |  |  |
+
 ## bodyVisualBounds
 
 Visual extents relative to the body's root in unscaled game-space metres. Independent of navigation size and colliders.
@@ -554,6 +592,41 @@ Visual extents relative to the body's root in unscaled game-space metres. Indepe
 |---|---|---|---|
 | `max` | array of number | yes | Maximum [x, y, z] on the body's local axes. Every axis must be at least its minimum, with a positive extent on one or more axes. min items 3 max items 3 |
 | `min` | array of number | yes | Minimum [x, y, z] on the body's local axes. min items 3 max items 3 |
+
+## boneClipBlock
+
+A clip for bones: a bone set's own, the player's, or both, laid over what the game plays. Since 0.2.0-dev.33.34.
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `animation` | string |  | The animation's name in the file; left out when the file has one. |
+| `bones` | [boneNames](#bonenames) or object |  | The bones the clip moves: a list, or each with a weight from 0 to 1. Left out: all the file moves. |
+| `fade` | number |  | Seconds it blends in and out. Default `0.2`. min 0 |
+| `gltf` | string | yes | The glTF file that holds the animation. Pattern `\.([gG][lL][bB]\|[gG][lL][tT][fF])$`. |
+| `keepsDirection` | [boneNames](#bonenames) |  | Bones that keep the direction the game gave them. |
+| `loop` | boolean |  | Default `true`. |
+| `name` | string |  | The clip's name as players read it. |
+| `order` | integer |  | A higher order lies over a lower one. |
+| `set` | string |  | The bone set whose own bones the clip may move, by block name. |
+| `speed` | number |  | Default `1`. min 0 |
+| `was` | [name](#name) |  |  |
+| `weight` | number |  | Default `1`. min 0 max 1 |
+| `while` | string |  | "always", or a player state or action: Kiln plays the clip while the player is in it. |
+
+## boneNames
+
+Type: array of string
+
+## boneSetBlock
+
+Bones of a mod's own on the player's skeleton, read from one glTF file made from kiln skeleton player. Since 0.2.0-dev.33.34.
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `model` | string | yes | The glTF file whose armature has the player's bones and the mod's. Pattern `\.([gG][lL][bB]\|[gG][lL][tT][fF])$`. |
+| `name` | string |  | The set's name as players read it. |
+| `swing` | array of [modelChain](#modelchain) |  | Lines of own bones the game swings by itself. |
+| `was` | [name](#name) |  |  |
 
 ## buffTag
 
@@ -687,6 +760,7 @@ A character preset (CharacterPresetBlock, experimental KILNX037). Every field le
 | `hairColor` | [lookRef](#lookref) |  | A hair colour block or one of the game's hair colours. |
 | `name` | string | yes | The preset's name on every picker. min length 1 |
 | `parts` | object |  | Body part items by part (head, and neck to feet), kept for the lane that draws body parts: nothing draws them yet. |
+| `places` | object |  | Parts in mods' places, by place (a bodyPlaces block of this mod by name, or "mod-id:name"): the part's bodyParts block (this mod's by name, or "mod-id:name"). A preset empties every place it doesn't name. Since 0.2.0-dev.33.34. |
 | `preview` | [iconPng](#iconpng) |  | The preset's picture for pickers: a PNG in the mod's folder. |
 | `skin` | [lookRef](#lookref) |  | A skin colour block or one of the game's skin colours. |
 | `unlock` | [lookUnlock](#lookunlock) |  |  |
@@ -1304,11 +1378,15 @@ A chain of 2 to 8 joints the game swings (Kiln.Blocks ModelChainBlock).
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
+| `angleLimit` | number |  | Degrees a joint may bend away from its rest, the same at every joint. Not given: no limit. Since 0.2.0-dev.33.34, not yet seen in a real game. min 0 max 180 |
 | `bendStiffness` | number |  | Known to work in [0, 1000000]; values outside warn. Default `5`. |
 | `colliders` | array of [chainSphere](#chainsphere) |  | Spheres the chain does not pass through, in bind pose (metres, glTF axes). Up to 4 work; above that the game uses none of them (the cook warns). Since 0.2.0-dev.33.28. |
 | `damping` | number |  | Known to work in [0, 0.99]; values outside warn. Default `0.01`. |
+| `gravityScale` | number |  | How much of the game's gravity pulls the chain (the game keeps hundredths). Since 0.2.0-dev.33.34, not yet seen in a real game. Default `1`. min 0 max 2.55 |
+| `inertia` | number |  | How much of the body's own motion the joints take over. Since 0.2.0-dev.33.34, not yet seen in a real game. Default `0.2`. min 0 max 2 |
 | `particleMassKg` | number |  | One moving joint's mass. Known to work in [0.001, 100] kg; values outside warn. Default `1`. |
 | `particleRadius` | number |  | Metres, stored in u16 millimetres (known to work in [0, 1] m; larger values up to 65.535 m warn). Default `0`. min 0 max 65.535 |
+| `reach` | number or array of number |  | Metres a joint may move from where the animated pose has it: one number, or one per joint after the root (the last stands for those after it). Not given: 1, 2, 3, 3, 3, 3, 3. Since 0.2.0-dev.33.34, not yet seen in a real game. |
 | `rootJoint` | string | yes | The first joint that swings; its parent stays animated. min length 1 |
 | `stiffness` | number |  | Known to work in [1, 1000000]; values outside warn. Default `10000`. |
 | `tipJoint` | string | yes | The last joint, below the root along one branch. min length 1 |
@@ -1855,6 +1933,16 @@ How something is crafted.
 A block of this mod by name, or "other-mod:name". min length 1
 
 Type: string
+
+## regionVolume
+
+One ellipsoid of a body region.
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `center` | array of number | yes | The middle, in metres: x, y (up), z (forward). min items 3 max items 3 |
+| `mirror` | boolean |  | Also the same volume on the other side of the body (x mirrored). |
+| `radii` | array of number | yes | The half widths along x, y and z, in metres. min items 3 max items 3 |
 
 ## requires
 
@@ -2866,10 +2954,12 @@ What something looks like on the body: a model of your own or a game item's, wha
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
-| `attach` | string |  | A rigid model: a mesh with no skin, on this slot or j<index>. Its origin is the joint. |
+| `attach` | string |  | A rigid model: a mesh with no skin, on this slot or j<index>; with bones, also one of the bone set's bones by name. Its origin is the joint. min length 1 |
+| `bones` | string |  | The bone set this model is weighted to, by its block name (boneSets). Without it: the player's bones only. Since 0.2.0-dev.33.34. |
 | `female` | [wornModel](#wornmodel) |  | A second file for a female body, instead of a morph target. |
 | `fits` | [fits](#fits) |  |  |
 | `hides` | array of [bodyPart](#bodypart) |  | What is not drawn while this is worn. Nothing else is hidden. |
+| `hidesRegions` | array of string |  | Regions of the body (bodyRegions) not drawn while this is worn on a body part, hair or a beard: a block of the mod that wrote the look by name, or "mod-id:name". Armor and cosmetics hide none. Since 0.2.0-dev.33.34. |
 | `icon` | string |  | A PNG in the mod's folder, or item:<name>. Default: the game draws the model. |
 | `like` | [itemRef](#itemref) |  | A game item, or an item of this mod, whose whole look this takes. What else the look says wins. |
 | `lods` | array of string |  | Coarser files of model, from the next level on. |

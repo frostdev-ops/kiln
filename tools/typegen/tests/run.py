@@ -878,7 +878,7 @@ def test_generate_auto_applies_the_committed_table_of_27054986():
 
 # --- verified-build inventory failures must not publish a partial set of variants ------------------------------------
 
-def build_game_case(name, corrupt=None, verified=True):
+def build_game_case(name, corrupt=None, verified=True, **env):
     repo = work("build-game-" + name)
     script = os.path.join(repo, "tools", "typegen", "build-game.sh")
     os.makedirs(os.path.dirname(script))
@@ -896,24 +896,35 @@ def build_game_case(name, corrupt=None, verified=True):
     os.makedirs(previous)
     with open(os.path.join(previous, "Kiln.Game.dll"), "wb") as f:
         f.write(b"previous variant")
-    # No managed build: the stub records whether inventory errors reached the build/publish stage at all.
+    # No managed build: the stub records whether inventory errors reached the build/publish stage at all. It takes the one
+    # call for all variants (a variants.proj, "together"; STUB_TOGETHER_FAILS: prints it and exits 1) and the call for one variant.
     bin_dir = os.path.join(repo, "bin")
     os.makedirs(bin_dir)
     dotnet = os.path.join(bin_dir, "dotnet")
     with open(dotnet, "w", encoding="utf-8", newline="\n") as f:
         f.write('''#!/usr/bin/env bash
 set -eu
-printf 'build\\n' >> "$KILN_OUT/invocations"
+variants=
 for a in "$@"; do
-  case $a in -p:KilnGameVariant=*) variant=${a#*=} ;; esac
+  case $a in
+    -p:KilnGameVariant=*) variants=${a#*=} call=$variants ;;
+    *.proj) variants=$(sed -n 's/.*;KilnGameVariant=\\([a-z0-9-]*\\)".*/\\1/p' "$a") call=together ;;
+  esac
 done
-dir=$KILN_OUT/dotnet/bin/Kiln.Game/release_$variant
-mkdir -p "$dir"
-printf 'test assembly' > "$dir/Kiln.Game.dll"
+printf '%s\\n' "$call" >> "$KILN_OUT/invocations"
+if [[ $call == together && -n ${STUB_TOGETHER_FAILS:-} ]]; then
+  mkdir -p "$KILN_OUT/dotnet/obj/Kiln.Game/half" && echo "x.targets(1,1): error $STUB_TOGETHER_FAILS"; exit 1
+fi
+if [[ $call == "${STUB_BROKEN:-}" ]]; then echo "x.cs(1,1): error CS1002: broken"; exit 1; fi
+for variant in $variants; do
+  dir=$KILN_OUT/dotnet/bin/Kiln.Game/release_$variant
+  mkdir -p "$dir"
+  printf 'test assembly' > "$dir/Kiln.Game.dll"
+done
 ''')
     os.chmod(dotnet, 0o755)
     out = os.path.join(repo, "build")
-    env = dict(os.environ, KILN_OUT=out, PATH=bin_dir + os.pathsep + os.environ["PATH"])
+    env = {**os.environ, "KILN_ONE_SOLUTION": "1", "KILN_OUT": out, "PATH": bin_dir + os.pathsep + os.environ["PATH"], **env}
     result = subprocess.run(["bash", script, host], capture_output=True, text=True, env=env)
     return result, host, out
 
@@ -934,13 +945,38 @@ def test_build_game_refuses_an_unreadable_build_record_after_a_valid_build():
     inventory_refused("builds")
 
 
-def test_build_game_publishes_the_complete_verified_inventory():
-    p, host, out = build_game_case("valid")
+EACH_ALONE = "".join("server-" + d * 12 + "\n" for d in "01")
+
+
+def build_game_publishes(name, invocations, **env):
+    p, host, out = build_game_case(name, **env)
     assert p.returncode == 0, p.stdout + p.stderr
     assert sorted(os.listdir(os.path.join(host, "game"))) == ["server-" + d * 12 for d in "01"]
     for digit in "01":
         assert read(os.path.join(host, "game", "server-" + digit * 12, "Kiln.Game.dll")) == b"test assembly"
-    assert read(os.path.join(out, "invocations")) == b"build\nbuild\n"
+    assert read(os.path.join(out, "invocations")).decode() == invocations
+    return p, out
+
+
+def test_build_game_publishes_the_complete_verified_inventory():
+    build_game_publishes("valid", "together\n")
+
+
+def test_build_game_builds_each_variant_alone_when_the_one_build_fails_or_is_switched_off():
+    for name, error, half in (("fallback", "CS1002: broken", True), ("killed", 'MSB6006: "csc" exited with code 137.', False)):
+        p, out = build_game_publishes(name, "together\n" + EACH_ALONE, STUB_TOGETHER_FAILS=error)
+        assert "error " + error in p.stderr and "building each alone" in p.stderr, p.stderr
+        # after a killed process no half-written file is taken over
+        assert os.path.isdir(os.path.join(out, "dotnet", "obj", "Kiln.Game", "half")) == half
+    build_game_publishes("switched-off", EACH_ALONE, KILN_ONE_SOLUTION="0")
+
+
+def test_build_game_names_the_variant_that_fails_and_keeps_the_previous_ones():
+    bad = "server-" + "1" * 12
+    p, host, out = build_game_case("broken", STUB_TOGETHER_FAILS="CS1002: broken", STUB_BROKEN=bad)
+    assert p.returncode != 0, p.stdout
+    assert f"build-game: Kiln.Game for {bad} " in p.stderr and "error CS1002: broken" in p.stderr, p.stderr
+    assert read(os.path.join(host, "game", "previous", "Kiln.Game.dll")) == b"previous variant"
 
 
 def test_build_game_refuses_an_empty_verified_inventory_without_replacing_variants():

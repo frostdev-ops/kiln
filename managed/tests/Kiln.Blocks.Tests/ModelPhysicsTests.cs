@@ -87,6 +87,42 @@ public sealed class ModelPhysicsTests : IDisposable
             Assert.Equal(field, Assert.Throws<BlockError>(() => NpcPhysics.Check(ctx, Body(bad), "body")).Field);
     }
 
+#pragma warning disable KILNX037  // the four optional fields of 0.2.0-dev.33.34
+    // tools/modelcook/tests/test_chains.py hashes the same two requests to the same values
+    [Fact]
+    public void The_four_fields_a_chain_may_give_are_part_of_the_request_as_the_cook_writes_it()
+    {
+        static BodyBlock Body(ModelChainBlock chain) => new() { Model = "m.gltf", Chains = [chain] };
+        var plain = new ModelChainBlock { RootJoint = "a", TipJoint = "b" };
+        var allFour = plain with { GravityScale = 0.2, AngleLimit = 40, Reach = [0.1, 0.25], Inertia = 0.5 };
+        var oneAndASphere = plain with { Reach = [0.5], Colliders = [new ClothSphereBlock(0.2, 1.4, 0.1, 0.12, "spine")] };
+        Assert.Equal("7f7e0d38227865caa6a39a07dd65e6086d6d0b8fcb07410c9193024c1b247e06", NpcPhysics.SpecHash(Body(allFour)));
+        Assert.Equal("ae42f3043bf4574a76b77db09ad8c3a90f49c199d9cfd3f29fa5ecf76a2a82e8", NpcPhysics.SpecHash(Body(oneAndASphere)));
+        const string json = """
+            { "model": "m.gltf", "chains": [ { "rootJoint": "a", "tipJoint": "b", "reach": 0.5,
+              "colliders": [ { "type": "sphere", "x": 0.2, "y": 1.4, "z": 0.1, "radius": 0.12, "joint": "spine" } ] } ] }
+            """;
+        Assert.Equal(NpcPhysics.SpecBytes(Body(oneAndASphere)), NpcPhysics.SpecBytes(BlockJson.Parse<BodyBlock>(json)));
+        Assert.Equal(NpcPhysics.SpecBytes(Body(allFour)), NpcPhysics.SpecBytes(BlockJson.Parse<BodyBlock>(
+            """{ "model": "m.gltf", "chains": [ { "rootJoint": "a", "tipJoint": "b", "gravityScale": 0.2, "angleLimit": 40, "reach": [0.1, 0.25], "inertia": 0.5 } ] }""")));
+
+        var ctx = new BlockContext(Mod("m"), "pendant");
+        NpcPhysics.Check(ctx, Body(allFour), "body");
+        NpcPhysics.Check(ctx, Body(plain with { GravityScale = 2.55, AngleLimit = 180, Reach = [0, 0, 0, 0, 0, 0, 0], Inertia = 2 }), "body");
+        foreach (var (bad, field) in new (ModelChainBlock, string)[]
+        {
+            (plain with { GravityScale = 2.6 }, "body.chains[0].gravityScale"),
+            (plain with { GravityScale = -0.1 }, "body.chains[0].gravityScale"),
+            (plain with { AngleLimit = 181 }, "body.chains[0].angleLimit"),
+            (plain with { Inertia = double.NaN }, "body.chains[0].inertia"),
+            (plain with { Reach = [] }, "body.chains[0].reach"),
+            (plain with { Reach = [1, 1, 1, 1, 1, 1, 1, 1] }, "body.chains[0].reach"),
+            (plain with { Reach = [1, -1] }, "body.chains[0].reach[1]"),
+        })
+            Assert.Equal(field, Assert.Throws<BlockError>(() => NpcPhysics.Check(ctx, Body(bad), "body")).Field);
+    }
+#pragma warning restore KILNX037
+
     [Fact]
     public void The_json_form_round_trips_and_names_each_collider_by_type()
     {

@@ -146,6 +146,21 @@ int main() {
         }
     }
 
+    // A fault a guard of the native runtime took: the runtime runs on. Its own read is an information line, a game
+    // function that failed a warning; both name the guard, the access and the place.
+    {
+        Fault fault;
+        fault.code = 0xC0000005;
+        fault.params = 2;
+        fault.info[1] = 0x2196303D000;
+        const Survived own = survived("EcsImplementation::guarded_copy", fault, Where{"kfc-runtime.dll", 0x2291EB});
+        check(own.own && has(own.text, "read of 0x2196303D000) at kfc-runtime.dll+0x2291EB, guarded by EcsImplementation::guarded_copy") &&
+                  has(own.text, "runs on"), "the runtime's own read", own.text);
+        const Survived game = survived("WorldRuntime::safe_destroy", fault, Where{"enshrouded.exe", 0x10});
+        check(!game.own && has(game.text, "a game function") && has(game.text, "enshrouded.exe+0x10"), "a game function", game.text);
+        check(!survived("x", fault, Where{}).own, "in no module: not the runtime's own");
+    }
+
     if (failures) {
         std::printf("%d failure(s)\n", failures);
         return 1;
