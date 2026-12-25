@@ -6,6 +6,7 @@
 #   native.sh proof    the build, then cc-proof.py: does the object cache compile again exactly what a changed header reaches?
 . pipeline/run/runtime-env.sh
 windows_flags
+if [[ ${1:-} == proof ]]; then export KILN_GIT=0000000 SOURCE_DATE_EPOCH=0; fi   # without a commit each configure would write another stamp
 targets=(kiln-core kiln-proxy kiln-native-hello)
 for dir in "$src"/native/services/*/ "$src"/native/plugins/*/; do
   name=$(basename "$dir")
