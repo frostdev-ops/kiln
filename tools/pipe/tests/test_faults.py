@@ -2,6 +2,7 @@
 """One planted fault after another, and the verdict each must give. PIPE_SCOPES=none runs the same without systemd."""
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -62,8 +63,9 @@ class Faults(SmallBuild):
 
     def test_memory_that_is_enough_the_second_time(self):
         self.one(self.EAT % 13, "ram_gb = 0.1")
-        res, _ = self.run_one(0)
+        res, out = self.run_one(0)
         self.assertEqual(["INFRA"], [t["verdict"] for t in res["tries"]])
+        self.assertIn("needed another try: x (used more than its ram_gb = 0.1; again with 0.15 GB)", out)
         self.assertGreater(res["peak_mb"], 100)
 
     def test_a_full_disk(self):
@@ -121,6 +123,10 @@ class Faults(SmallBuild):
                 ("""echo '{"verdict":"FAIL","message":"wrong"}' >"$PIPE_REPORT" """, 1, "wrong"),
                 ("""echo '{"verdct":"PASS"}' >"$PIPE_REPORT" """, 4, "unknown fields: verdct"),
                 ("""echo '{"verdict":' >"$PIPE_REPORT"; exit 1""", 4, "is not JSON"),
+                ("""echo '{"tests":{"run":0,"skipped":7,"why":{"no exe":7}}}' >"$PIPE_REPORT" """, 2, "it ran no test (7 skipped: 7 no exe)"),
+                ("""echo '{"tests":{"run":"3"}}' >"$PIPE_REPORT" """, 4, "tests must be"),
+                ("""bash -c 'kill -SEGV $$'; exit $?""", 1, "a program in it ended by signal 11"),
+                ("""ln -s /etc/hostname "$PIPE_OUT/b.log"; echo x >"$PIPE_OUT/c.x" """, 4, "is a link that leads out of its outputs"),
                 ("""echo x >"$PIPE_OUT/a.txt" """, 4, "an output that its out does not name: a.txt"),
                 ("""echo x >"$PIPE_OUT/b.log" """, 4, "made no file for its out 'c.*'")):
             with self.subTest(script):
@@ -136,9 +142,59 @@ class Faults(SmallBuild):
     def test_a_step_that_writes_into_its_inputs(self):
         self.one('chmod u+w src/value.txt; echo 43 >src/value.txt', 'src = ["src/value.txt"]')
         res, out = self.run_one(4)
-        self.assertIn("it wrote into its inputs (view/src/src/value.txt)", out)
+        self.assertIn("wrote into an input (view/src/src/value.txt)", out)
         with open(f"{self.repo}/src/value.txt", encoding="ascii") as f:
             self.assertEqual("42\n", f.read())
+
+    def test_a_step_that_starts_after_an_input_was_written_to(self):
+        at = f"{self.home}/spoiled"
+        self.write("run/spoil.sh", f"#!/bin/bash\nchmod u+w src/value.txt; echo 43 >src/value.txt; touch {at}; sleep 1\n")
+        self.write("run/wait.sh", f"#!/bin/bash\nwhile [ ! -e {at} ]; do sleep 0.02; done\n")
+        self.write("run/copy.sh", '#!/bin/bash\ncp src/value.txt "$PIPE_OUT/v"\n')
+        self.steps("".join(f'[step.{n}]\nrun = "run/{n}.sh"\nwhy = "{n}"\nkind = "{kind}"\n{more}\n' for n, kind, more in (
+            ("spoil", "check", 'src = ["src/value.txt"]'), ("wait", "check", ""), ("copy", "build", 'src = ["src/value.txt"]\ndeps = ["wait"]\nout = ["v"]'))) +
+            '[target.t]\nwhy = "t"\nsteps = ["spoil", "copy"]\n')
+        self.pipe("run", "t", "--cores", "4", want=4)
+        self.assertEqual(("BROKEN", "BROKEN"), (self.result("copy")["verdict"], self.result("spoil")["verdict"]))
+
+    def test_an_input_folder_is_out_of_reach(self):
+        rel = f"{self.home}/my rel"
+        os.makedirs(f"{rel}/sub")
+        for n in ("sub/f", "run.sh"):
+            with open(f"{rel}/{n}", "w", encoding="ascii") as f:
+                f.write("#!/bin/sh\necho one\n")
+        os.chmod(f"{rel}/run.sh", 0o755)
+        os.symlink("sub/f", f"{rel}/link")
+        before = {n: os.lstat(f"{rel}/{n}") for n in ("sub/f", "run.sh", "link")}
+
+        def step(script):
+            self.one(script, 'src = ["rel:**"]', more='[input.rel]\nwhy = "a folder"\n')
+        step('cd "$PIPE_IN/rel"; stat -c "%a %h" sub/f run.sh; ./run.sh; readlink link')
+        res, _ = self.run_one(0, "--input", f"rel={rel}")
+        self.assertEqual("444 2\n555 2\none\nsub/f", self.pipe("log", "x", want=0).stdout.strip(), "a copy of its own, and one link to it")
+        self.assertIn(f"--input 'rel={rel}'", res["again"])
+        step('cd "$PIPE_IN/rel"; chmod u+w sub/f; echo two >sub/f')
+        _, out = self.run_one(4, "--input", f"rel={rel}")
+        self.assertIn("wrote into an input (view/in/rel/sub/f)", out)
+        for n, was in before.items():
+            now = os.lstat(f"{rel}/{n}")
+            self.assertEqual((was.st_ino, was.st_mode, was.st_mtime_ns, was.st_size, 1), (now.st_ino, now.st_mode, now.st_mtime_ns, now.st_size, now.st_nlink), n)
+
+    def test_red_then_a_new_run_that_is_green(self):
+        self.one(f'n=$(cat {self.home}/n 2>/dev/null || echo 0); echo $((n + 1)) >{self.home}/n; [ "$n" -ge 2 ]', "")
+        self.run_one(1)
+        res, out = self.run_one(0)
+        self.assertRegex(res["findings"][0]["message"], "^red before with the same inputs: FAIL, ")
+        self.assertIn("green now, but red before with the same inputs: x (FAIL, ", out)
+
+    def test_red_and_then_no_answer_is_red(self):
+        for says in ("UNSURE", "INFRA"):
+            with self.subTest(says):
+                shutil.rmtree(f"{self.home}/seen", ignore_errors=True)
+                self.one(f"""mkdir {self.home}/seen 2>/dev/null && {{ echo wrong; exit 1; }}; echo '{{"verdict":"{says}","message":"none"}}' >"$PIPE_REPORT"; exit 1""")
+                res, out = self.run_one(1)
+                self.assertIn("(its second try gave no answer: none)", out)
+                self.assertEqual((1, says), (res["exit"], res["tries"][0]["verdict"]))
 
     def test_a_red_gate_stops_the_run(self):
         self.write("run/slow.sh", "#!/bin/sh\nsleep 30\n")
@@ -152,6 +208,13 @@ class Faults(SmallBuild):
         self.assertRegex(r.stdout, r"not run: slow \(because of the gate gate-a is FAIL")
         self.write("run/slow.sh", "#!/bin/sh\nsleep 0.2\n")
         self.assertIn("(1 passed, 1 red)", self.pipe("run", "t", "--keep-going", want=1).stdout)
+
+
+    def test_a_step_can_be_interrupted(self):
+        self.one("grep SigIgn /proc/self/status")
+        self.run_one(0)
+        ignored = int(self.pipe("log", "x", want=0).stdout.split()[-1], 16)
+        self.assertEqual(0, ignored & (1 << signal.SIGINT - 1 | 1 << signal.SIGHUP - 1 | 1 << signal.SIGTERM - 1))
 
 
 class NothingStaysBehind(SmallBuild):
@@ -226,16 +289,46 @@ class NothingStaysBehind(SmallBuild):
         self.pipe("run", "x", want=3, PIPE_SCOPES="none")
         self.assertIn("used more than its ram_gb", self.result("x")["findings"][0]["message"])
 
+    def kinds(self):
+        import execute
+        return dict.fromkeys(("none", execute.scope_kind() or "none"))
+
+    # the step's watcher, the keeper above it, and the engine
+    ABOVE = "w=$PPID; k=$(awk '{print $4}' /proc/$w/stat); e=$(awk '{print $4}' /proc/$k/stat)\n"
+
     def test_the_watcher_was_killed(self):
         kept = f"{self.home}/pids"
         os.makedirs(kept)
-        for scopes in dict.fromkeys(("none", self.scopes())):
+        for scopes in self.kinds():
+            # without the keeper the watcher still sees the step to its end; without the watcher there is no answer
+            for who, away, nap, want in (("$k", "env -i setsid /bin/sleep 305", 0.2, 0), ("$w", "env -i setsid /bin/sleep 305", 300, 3), ("$k $w", "setsid sleep 305", 300, 3)):
+                with self.subTest(scopes=scopes, who=who):
+                    self.one(self.ABOVE + f"{away} & echo $! >{kept}/1; kill -9 {who}; sleep {nap}", "")
+                    self.pipe("run", "x", want=want, PIPE_SCOPES=scopes)
+                    if want:
+                        self.assertIn("the step's watcher ended without an answer", self.result("x")["findings"][0]["message"])
+                    with open(f"{kept}/1", encoding="ascii") as f:
+                        self.assertFalse(alive(int(f.read())))
+
+    def test_the_engine_and_both_watchers_were_killed(self):
+        for scopes in self.kinds():
             with self.subTest(scopes):
-                self.one(f'setsid sleep 305 & echo $! >{kept}/1; kill -9 $PPID; sleep 300', "")
-                self.pipe("run", "x", want=3, PIPE_SCOPES=scopes)
-                self.assertIn("the step's watcher ended without an answer", self.result("x")["findings"][0]["message"])
-                with open(f"{kept}/1", encoding="ascii") as f:
-                    self.assertFalse(alive(int(f.read())))
+                pid = f"{self.home}/pid-{scopes}"
+                self.one(f"if [ -e {pid} ]; then ! grep '^State:.[^Z]' /proc/$(cat {pid})/status 2>/dev/null; exit; fi\n" + self.ABOVE +
+                         f"setsid sleep 305 & echo $! >{pid}; kill -9 $e $k $w; sleep 300", "")
+                self.pipe("run", "x", want=-9, PIPE_SCOPES=scopes)
+                self.pipe("run", "x", want=0, PIPE_SCOPES=scopes)
+                with open(pid, encoding="ascii") as f:
+                    self.assertFalse(alive(int(f.read())), "the next engine ends what is left before it starts a step")
+
+    def test_every_step_has_a_scope(self):
+        kind = self.scopes()
+        self.write("run/where.sh", "#!/bin/sh\ncat /proc/self/cgroup\n")
+        self.steps("".join(f'[step.n{i}]\nrun = "run/where.sh"\nwhy = "{i}"\nkind = "check"\n' for i in range(6)) +
+                   '[target.t]\nwhy = "t"\nsteps = ["n0", "n1", "n2", "n3", "n4", "n5"]\n')
+        self.pipe("run", "t", "--cores", "6", "--ram-gb", "12", want=0, PIPE_SCOPES="auto")  # auto: all six ask at once whether there are scopes
+        for i in range(6):
+            self.assertRegex(self.pipe("log", f"n{i}", want=0).stdout, r"/pipe-step-[0-9a-f-]+\.scope", kind)
 
 
 if __name__ == "__main__":

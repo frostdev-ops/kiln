@@ -1,11 +1,15 @@
 # SPDX-License-Identifier: MIT
 """Starts one command, watches its limits, and ends everything it started: also what called setsid, or was left behind by a
-parent that ended. execute.run_step starts it, one process per step, inside a systemd scope where there is one.
+parent that ended. execute.run_step starts it, once per step, inside a systemd scope where there is one.
+
+It is two processes: the watcher, which starts the command, and its parent, the keeper, which only waits. If somebody kills the
+watcher, what it can no longer end falls to the keeper, which ends it and answers in its place.
 
 stdin:  one line of JSON (the task), then silence. When stdin closes, the engine is gone or wants the step ended.
 stdout: one line of JSON (how it ended), after nothing of the step is alive any more.
 """
 import ctypes
+import fcntl
 import json
 import os
 import select
@@ -35,9 +39,9 @@ def processes():
             try:
                 with open(f"/proc/{name}/stat", "rb") as f:
                     rest = f.read().rpartition(b")")[2].split()
-            except (FileNotFoundError, ProcessLookupError):
+            except OSError:
                 continue
-            if rest[0] != b"Z":
+            if rest[0] != b"Z" or int(rest[17]) > 1:  # with threads left it lives on, though its first one has ended
                 out[int(name)] = (int(rest[1]), int(rest[19]))
     return out
 
@@ -75,8 +79,10 @@ def end(pid, started):
 class Group:
     """What the step started: this process's descendants, and in a scope of its own also the scope's other members."""
 
-    def __init__(self, scope):
+    def __init__(self, scope, apart=()):
+        """apart: processes of the scope that are not the step's."""
         self.folder = None
+        self.apart = {os.getpid(), *apart}
         if scope:
             with open("/proc/self/cgroup", encoding="utf-8") as f:
                 path = next((line[3:].strip() for line in f if line.startswith("0::")), "")
@@ -100,7 +106,7 @@ class Group:
         if self.folder:
             try:
                 with open(f"{self.folder}/cgroup.procs", encoding="ascii") as f:
-                    pids = {int(x) for x in f.read().split()} - set(found) - {os.getpid()}
+                    pids = {int(x) for x in f.read().split()} - set(found) - self.apart
             except OSError:
                 pids = set()
             if pids:
@@ -125,7 +131,9 @@ class Group:
         return total
 
     def killed_for_memory(self):
-        return bool(self.folder) and int(self._read("memory.events").get("oom_kill", 0)) > 0
+        """Has the kernel ended something of the step: "own" (over the scope's limit), "machine" (no memory left at all) or ""."""
+        said = self._read("memory.events") if self.folder else {}
+        return "" if not int(said.get("oom_kill", 0)) else "own" if int(said.get("oom", 0)) else "machine"
 
     def cpu(self):
         if self.folder:
@@ -171,23 +179,70 @@ def free(paths):
     return min(out, default=FULL)
 
 
+def killed_on_the_machine():
+    """How often the kernel has ended a process for memory since the machine started."""
+    try:
+        with open("/proc/vmstat", encoding="ascii") as f:
+            return next((int(line.split()[1]) for line in f if line.startswith("oom_kill ")), 0)
+    except OSError:
+        return 0
+
+
+def answer(**fields):
+    print(json.dumps({"why": "machinery", "exit": None, **fields}), flush=True)
+
+
 def main():
-    task = json.loads(sys.stdin.buffer.raw.readline())
+    line = sys.stdin.buffer.raw.readline()
+    if not line.endswith(b"\n"):
+        return  # the engine ended before it had said what to do
+    task = json.loads(line)
     subreaper()
-    for s in (signal.SIGINT, signal.SIGHUP):
-        signal.signal(s, signal.SIG_IGN)
+    for s in (signal.SIGINT, signal.SIGHUP, signal.SIGTERM):
+        signal.signal(s, lambda *_: None)  # not SIG_IGN: the step would inherit that, and could never be interrupted
+    if task.get("alive"):  # held as long as anything of the step may live. An engine that takes over the run waits for it
+        fcntl.flock(os.open(task["alive"], os.O_RDWR | os.O_CREAT, 0o644), fcntl.LOCK_SH)
+    if select.select([0], [], [], 0)[0]:
+        answer(why="stopped")
+        return
+    began, keeper = time.monotonic(), os.getpid()
+    group = Group(task["scope"])
+    watcher = os.fork()
+    if watcher == 0:
+        subreaper()  # a child does not inherit it
+        watch(task, Group(task["scope"], apart=(keeper,)))
+        return
+    while True:
+        pid, status = os.waitpid(-1, 0)
+        if pid == watcher:
+            break
+    if os.waitstatus_to_exitcode(status) != 0:
+        left = len(group.members())
+        stuck = clear(group)
+        answer(left=left, wall_s=round(time.monotonic() - began, 3), cpu_s=round(group.cpu(), 3),
+               note=f"the step's watcher ended without an answer ({_how(status)})" + _stuck(stuck))
+
+
+def _how(status):
+    code = os.waitstatus_to_exitcode(status)
+    return f"signal {-code}: somebody killed it" if code < 0 else f"exit {code}"
+
+
+def _stuck(pids):
+    return f"; {len(pids)} processes cannot be ended: {', '.join(map(str, list(pids)[:8]))}" if pids else ""
+
+
+def watch(task, group):
     ended = []
     signal.signal(signal.SIGTERM, lambda *_: ended.append("stopped"))
-    group = Group(task["scope"])
-    began = time.monotonic()
+    began, killed = time.monotonic(), killed_on_the_machine()
     out = {"why": "exit", "exit": None, "signal": 0, "left": 0, "note": ""}
     with open(task["log"], "ab") as log:
         try:
             child = subprocess.Popen(task["argv"], cwd=task["cwd"], env=task["env"], stdin=subprocess.DEVNULL, stdout=log,
                                      stderr=log, start_new_session=True)
         except OSError as e:
-            out.update(why="machinery", note=f"cannot start {task['argv'][0]}: {e.strerror}")
-            print(json.dumps(out), flush=True)
+            answer(note=f"cannot start {task['argv'][0]}: {e.strerror}. Its first line must be #! and a program that this machine has")
             return
     gate = select.poll()
     gate.register(0, select.POLLIN | select.POLLHUP)
@@ -207,6 +262,8 @@ def main():
             ended.append("memory")
         if status is None and time.monotonic() - began > task["limit_s"]:
             ended.append("limit")
+    if status is not None:
+        ended.clear()  # it had ended by itself before anything here could end it: that is the answer
     out["wall_s"] = round(time.monotonic() - began, 3)
     if not ended:
         out["exit"] = os.WEXITSTATUS(status) if os.WIFEXITED(status) else None
@@ -218,18 +275,23 @@ def main():
             reap()
         out["left"] = len(group.members())
     stuck = clear(group)
-    if group.killed_for_memory():
+    by_kernel = group.killed_for_memory()
+    if not by_kernel and 9 in (out["signal"], (out["exit"] or 0) - 128) and killed_on_the_machine() > killed:
+        by_kernel = "machine"
+    if by_kernel == "own":
         ended.insert(0, "memory")
     if ended:
         out.update(why=ended[0], exit=None)
+    elif by_kernel:
+        out.update(why="machinery", exit=None, note="the kernel ended a process of it: the whole machine, or the job that pipe runs in, had no memory left")
     elif out["exit"] != 0 and min(least, free(task["disks"])) < FULL:
         out["why"] = "disk"
     if stuck:
-        out.update(why="machinery", note=f"{len(stuck)} processes cannot be ended: {', '.join(map(str, list(stuck)[:8]))}")
+        out.update(why="machinery", exit=None, note="it ended" + _stuck(stuck))
     import resource
     biggest = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss // 1024
     out.update(cpu_s=round(group.cpu(), 3), peak_mb=max(peak >> 20, biggest))
-    print(json.dumps(out), flush=True)
+    answer(**out)
 
 
 if __name__ == "__main__":
