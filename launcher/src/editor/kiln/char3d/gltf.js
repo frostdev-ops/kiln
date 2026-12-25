@@ -13,7 +13,7 @@
 //  - morph targets by name (the BlendShapeFlags names, any case: Female, Hat, Hood, Jaw01..16 ...), position deltas only;
 //  - meshes named reference_* (the body `kiln skeleton player` puts in to model around) are left out;
 //  - bones of the mod's own (a look's `bones`) are drawn at rest: each hangs on the nearest bone of the character above it,
-//    and a rigid model's `attach` may name one (found in the model's file, else in the bone set's model, `rig`).
+//    and a rigid model's `attach` may name one (found in the bone set's model, `rig`, else in the model's file).
 // Its material is the glTF's own unless the look maps its material name (or "*") to a game material in the character art
 // (CharacterView.js buildModPart, so mod body parts tint with the character's skin/eyebrows/eyes); its textures are
 // scaled down to the art's 1024 cap. Bounded: file sizes, file count, vertices and indices (modfiles.js MOD_LIMITS).
@@ -67,12 +67,13 @@ export async function loadModModel({ url, attach = null, bones = false, rig = nu
       if (total > limits.totalBytes) throw new Error(`mod model ${url}: its files are more than ${limits.totalBytes} bytes`);
       blobs.set(u.uri, URL.createObjectURL(new Blob([bytes])));
     }
-    // a rigid model on a bone of the mod's own: where that bone is at rest, in the model's file or the bone set's
+    // a rigid model on a bone of the mod's own: where the bone set's file has that bone at rest, as the cook takes it, else
+    // the model's own file
     let own = null;
     if (bones && attach != null && attach !== '' && attachJoint(attach, jointCount) == null) {
-      own = restNode(gltfJson(main), String(attach), jointCount);
-      const set = own ? null : modModelPath(rig);
+      const set = modModelPath(rig);
       if (set) own = restNode(gltfJson(new Uint8Array(take(await read(urlPath(set.path), limits.fileBytes), set.path.join('/')))), String(attach), jointCount);
+      own ??= restNode(gltfJson(main), String(attach), jointCount);
     }
     const manager = new THREE.LoadingManager();
     manager.setURLModifier((u) => blobs.get(u) ?? REFUSED);
