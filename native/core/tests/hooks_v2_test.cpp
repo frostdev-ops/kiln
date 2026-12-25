@@ -2314,11 +2314,21 @@ void test_first_install_under_load() {
 // A thread the scheduler stopped right after a function's first instruction sits inside the bytes the first detour
 // replaces. It must resume at the same instruction in the trampoline, not in the middle of the new jump. The test parks
 // threads there deliberately (a suspended thread with a crafted context), so the case does not wait for bad luck.
+// The thread runs first and is stopped in its own loop: one that was created suspended goes through the system's thread
+// start when it is resumed, and until that is done it is not yet at the place it was given.
+std::atomic<int> g_park_loops{0};
+DWORD WINAPI park_loop(LPVOID) {
+    g_park_loops.fetch_add(1);
+    for (;;) YieldProcessor();
+}
 HANDLE park_thread(const void* fn, size_t at, bool pushed_rbx, uint64_t rcx, bool zf) {
     DWORD tid = 0;
-    HANDLE h = CreateThread(nullptr, 0, reinterpret_cast<LPTHREAD_START_ROUTINE>(const_cast<void*>(fn)), nullptr,
-                            CREATE_SUSPENDED, &tid);
+    const int before = g_park_loops.load();
+    HANDLE h = CreateThread(nullptr, 0, &park_loop, nullptr, 0, &tid);
     if (!h) return nullptr;
+    for (DWORD waited = 0; g_park_loops.load() == before; ++waited, Sleep(1))
+        if (waited == kMustEndMs) return TerminateThread(h, 1), CloseHandle(h), nullptr;
+    if (SuspendThread(h) == static_cast<DWORD>(-1)) return TerminateThread(h, 1), CloseHandle(h), nullptr;
     CONTEXT c{};
     c.ContextFlags = CONTEXT_CONTROL | CONTEXT_INTEGER;
     if (!GetThreadContext(h, &c)) return TerminateThread(h, 1), CloseHandle(h), nullptr;
