@@ -1004,8 +1004,11 @@ what that run wrote, so the events of an entry's runs add up to the whole; the `
 run that stopped before it wrote anything posts none. To tell the two apart, look for `ReversedId` when the event comes:
 after a stop the entry is still where it was (`History()` for an undo, `RedoHistory()` for a redo), after the end it has
 left that list. `Result` is set when cells changed and `Changed` is true for every such run that wrote something (before,
-`Result` was always null, and an undo of cells alone read as not changed). A canceled job posts nothing for its rollback:
-each slice it wrote had its own event, and the rollback takes them back.
+`Result` was always null, and an undo of cells alone read as not changed). A canceled or failed job's rollback posts one
+too, when it wrote something, with `ReversedId` 0 (before 1.0, none: only the slices it took back had events).
+
+**A write that fails partway (since 1.0).** When the engine faults in a write, the call throws a `BuildException` and some
+cells may have changed. The event is posted first: `Result.Verified` false, `Changed` true, `ChangedCells` the whole box.
 
 Since 1.0 such an event names the history entry it reversed in `ReversedId` (0 for every other kind; `JournalId` stays 0,
 so "not 0" still means a new entry), and its `Box` is the box round everything the reversal wrote, cells, water and props.
@@ -1014,8 +1017,8 @@ so "not 0" still means a new entry), and its `Box` is the box round everything t
 **The cells that changed (since 1.0).** `Box` is what an edit covered; `ChangedCells` is what it changed, so a mod that
 counts or watches blocks looks only there. It is empty (`CellBox.IsEmpty`) when no cell changed: props, water, another
 service's state, a refusal, a dry run, or a write of what was there already. `ChangedCellsExact` true: the smallest box
-holding every changed cell. False: the edit kept no history (`BuildOptions.Journal` false) or did not read back as asked,
-and the box is the one the edit was for. For the game's own building see [the cells a building action
+holding every changed cell. False: the edit kept no history (`BuildOptions.Journal` false), did not read back as asked or
+failed partway, and the box is the one the edit was for. For the game's own building see [the cells a building action
 changed](gameplay.md#the-cells-a-building-action-changed-since-10).
 
 Player edits with the build hammer are Kiln.Gameplay's `BuildEvent`s, not these.

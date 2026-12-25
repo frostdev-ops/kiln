@@ -346,7 +346,9 @@ public static partial class Build
         var o = options ?? BuildOptions.Default;
         if (!Editing(BuildEditKind.Write, box, o)) return Canceled(box);
         var entry = o.Journal ? Journal.Begin(BuildEditKind.Write, o) : null;
-        var r = WriteCore(box, cells, mask, o, entry);
+        BuildResult r;
+        try { r = WriteCore(box, cells, mask, o, entry); }
+        catch (BuildException e) when (e.Code == BuildNative.Internal) { Faulted(BuildEditKind.Write, box, o); throw; }
         Finish(BuildEditKind.Write, box, o, r, entry);
         return r;
     }
@@ -392,7 +394,9 @@ public static partial class Build
         var o = options ?? BuildOptions.Default;
         if (!Editing(BuildEditKind.Write, box, o)) return Canceled(box);
         var entry = o.Journal ? Journal.Begin(BuildEditKind.Write, o) : null;
-        var r = WriteCore(box, cells, mask, o, entry, expected);
+        BuildResult r;
+        try { r = WriteCore(box, cells, mask, o, entry, expected); }
+        catch (BuildException e) when (e.Code == BuildNative.Internal) { Faulted(BuildEditKind.Write, box, o); throw; }
         Finish(BuildEditKind.Write, box, o, r, entry);
         return r;
     }
@@ -517,7 +521,9 @@ public static partial class Build
             }
             catch (BuildException) { /* the tiles may have gone: what the shape wrote is then not known */ }
         }
-        var result = ToResult(rc, &r, box);
+        BuildResult result;
+        try { result = ToResult(rc, &r, box); }
+        catch (BuildException e) when (e.Code == BuildNative.Internal) { Faulted(kind, box, o); throw; }
         if (entry is not null && before is not null && result.Changed)
         {
             var after = Read(box);
@@ -641,6 +647,14 @@ public static partial class Build
         o.Transaction?.Validate(o);
         if (!Events.HasSubscribers<BuildEditingEvent>()) return true;
         return !Events.Post(new BuildEditingEvent(kind, box, o.Actor, Caller, o.Label)).Canceled;
+    }
+
+    // The event of a write the engine faulted in: its call throws, and some of its cells may have been written (since 1.0).
+    internal static void Faulted(BuildEditKind kind, CellBox box, BuildOptions o)
+    {
+        if ((o.Flags & BuildFlags.DryRun) != 0 || !Events.HasSubscribers<BuildEditEvent>()) return;
+        Events.Post(new BuildEditEvent(kind, box, o.Actor, Caller, o.Label, new BuildResult(0, 0, false, false, box, 0), [], [], 0,
+            historyChanged: true) { Cells = (box, false) });
     }
 
     internal static void Finish(BuildEditKind kind, CellBox box, BuildOptions o, BuildResult? r, JournalEntry? entry)

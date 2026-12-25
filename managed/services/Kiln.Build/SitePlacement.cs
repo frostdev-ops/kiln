@@ -396,7 +396,7 @@ public static partial class Build
         }
         catch (Exception e) when (e is not OutOfMemoryException) { failure = new("Interrupted", e.Message); }
         var heard = Events.HasSubscribers<BuildEditEvent>();
-        var changed = heard ? BuildCells.Changed(plan.Footprint, result, entry) : null;
+        var changed = heard ? BuildCells.Changed(plan.WriteBox, result, entry) : null;
         var journalId = tx.Commit();
         var placed = entry.Placed.ToArray();
         if (heard)

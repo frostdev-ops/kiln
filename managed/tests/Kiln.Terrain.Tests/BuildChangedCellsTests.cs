@@ -73,4 +73,44 @@ public sealed class BuildChangedCellsTests
         var run = Assert.Single(heard, e => e.Kind == BuildEditKind.Undo);
         Assert.Equal((new CellBox(66, 104, 64, 2, 1, 1), true), (run.ChangedCells, run.ChangedCellsExact));
     }
+
+    [Fact]
+    public void A_canceled_jobs_rollback_says_which_cells_it_put_back()
+    {
+        using var kiln = Start();
+        var heard = new List<BuildEditEvent>();
+        using var on = kiln.Run(() => Events.On<BuildEditEvent>(heard.Add));
+        var job = kiln.Run(() => Build.StartJob(Box, (_, _) => Voxel.Of(7), new BuildOptions { Actor = new EntityId(91201), CellsPerTick = 2 }));
+        kiln.Step();
+        Assert.Equal(new CellBox(64, 104, 64, 2, 1, 1), Assert.Single(heard).ChangedCells);
+        kiln.Run(job.Cancel);
+        kiln.StepUntil(() => job.Completed.IsCompleted, 20);
+        Assert.True(job.Completed.Result.RollbackComplete, job.Completed.Result.Reason);
+        Assert.Equal(2, heard.Count);
+        var back = heard[1];
+        Assert.Equal((BuildEditKind.Undo, 0L, 0L), (back.Kind, back.ReversedId, back.JournalId));
+        Assert.Equal((new CellBox(64, 104, 64, 2, 1, 1), true), (back.ChangedCells, back.ChangedCellsExact));
+        Assert.True(back.Changed);
+    }
+
+    [Fact]
+    public void A_write_that_fails_partway_is_told_before_it_throws()
+    {
+        using var kiln = Start();
+        var heard = new List<BuildEditEvent>();
+        kiln.Run(() =>
+        {
+            using var on = Events.On<BuildEditEvent>(heard.Add);
+            FakeBuildTable.FailAfterFirstCell = true;
+            Assert.Throws<BuildException>(() => Build.Write(Box, Row(7, 7, 7, 7)));
+            FakeBuildTable.FailAfterFirstCell = true;
+            Assert.Throws<BuildException>(() => Build.WriteIfUnchanged(Box, Row(8, 8, 8, 8), Row(7, 0, 0, 0)));
+        });
+        Assert.Equal(2, heard.Count);
+        Assert.All(heard, e =>
+        {
+            Assert.Equal((Box, false, true), (e.ChangedCells, e.ChangedCellsExact, e.Changed));
+            Assert.False(e.Result!.Verified);
+        });
+    }
 }

@@ -583,45 +583,54 @@ public sealed class Schematic
             mask = new bool[_cells.Length];
             for (var i = 0; i < mask.Length; i++) mask[i] = _cells[i].Fill > 0;
         }
-        var cells = Build.WriteCore(box, _cells, mask, bo, entry);
+        BuildResult cells;
+        try { cells = Build.WriteCore(box, _cells, mask, bo, entry); }
+        catch (BuildException e) when (e.Code == BuildNative.Internal) { Build.Faulted(BuildEditKind.Paste, box, bo); throw; }
         var placed = new List<EntityId>();
         int failed = 0, cleared = 0, kept = 0;
-        if (!cells.Refused && o.Props)
+        // What was done is recorded and told also when a prop's removal throws (since 1.0): the cells are written by then.
+        try
         {
-            if (o.ClearProps)
-                foreach (var p in Build.Props(box, PropFilter.Placed))
-                {
-                    if ((p.Flags & PropFlags.Altar) != 0) continue;
-                    // never destroy items (since 0.2.0-dev.32.18): checked right before the removal, as RemoveProp does
-                    if (o.KeepFilledContainers && Build.KeptFilled(p) is not null) { kept++; continue; }
-                    if (Build.RemovePropCore(p, entry))
-                    {
-                        cleared++;
-                        JournalStates.Removed(p.Entity, bo.Transaction);  // an open transaction that placed it forgets it (since 0.2.0-dev.32.17)
-                    }
-                }
-            foreach (var p in Props)
+            if (!cells.Refused && o.Props)
             {
-                try
+                if (o.ClearProps)
+                    foreach (var p in Build.Props(box, PropFilter.Placed))
+                    {
+                        if ((p.Flags & PropFlags.Altar) != 0) continue;
+                        // never destroy items (since 0.2.0-dev.32.18): checked right before the removal, as RemoveProp does
+                        if (o.KeepFilledContainers && Build.KeptFilled(p) is not null) { kept++; continue; }
+                        if (Build.RemovePropCore(p, entry))
+                        {
+                            cleared++;
+                            JournalStates.Removed(p.Entity, bo.Transaction);  // an open transaction that placed it forgets it (since 0.2.0-dev.32.17)
+                        }
+                    }
+                foreach (var p in Props)
                 {
-                    var tmp = new JournalEntry(BuildEditKind.Paste, "");
-                    var id = Build.PlacePropCore(p.Template, null, At(p), p.Rotation, p.ItemId, bo, tmp);
-                    if (id.IsNone)
+                    try
+                    {
+                        var tmp = new JournalEntry(BuildEditKind.Paste, "");
+                        var id = Build.PlacePropCore(p.Template, null, At(p), p.Rotation, p.ItemId, bo, tmp);
+                        if (id.IsNone)
+                        {
+                            failed++;
+                            continue;
+                        }
+                        placed.Add(id);
+                        entry?.AddPlaced(id, At(p));
+                    }
+                    catch (Exception e) when (e is BuildException or ArgumentException)
                     {
                         failed++;
-                        continue;
                     }
-                    placed.Add(id);
-                    entry?.AddPlaced(id, At(p));
-                }
-                catch (Exception e) when (e is BuildException or ArgumentException)
-                {
-                    failed++;
                 }
             }
         }
-        if (!o.Journal && (placed.Count > 0 || cleared > 0)) Kiln.Journal.Edited(Kiln.Journal.OwnerOf(bo));
-        Build.Finish(BuildEditKind.Paste, box, bo, cells, entry);
+        finally
+        {
+            if (!o.Journal && (placed.Count > 0 || cleared > 0)) Kiln.Journal.Edited(Kiln.Journal.OwnerOf(bo));
+            Build.Finish(BuildEditKind.Paste, box, bo, cells, entry);
+        }
         return new PasteResult(box, cells, placed.Count, failed, cleared, entry?.Id ?? 0, placed) { PropsKept = kept };
     }
 }
