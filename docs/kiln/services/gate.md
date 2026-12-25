@@ -254,20 +254,20 @@ later ones.
 A lunge that works in both cases holds both:
 
 ```csharp
-// a lunge of a quarter second, in a task of the mod (Context.Tasks.Run): the wait is not on the game's thread.
-// `forward` is the way it goes, along the ground
+// a lunge of a quarter second; `forward` is the way it goes, along the ground
 var key = PlayerKeys.Of(player);
+Context.Tasks.Run("lunge", async ctx =>
+{
+    // nothing animates the body: 12 m/s that way
+    using GateHold x = Gate.Hold(CharacterState.Velocity.X, key, GateHoldKind.Pin, 12 * forward.X, cadence: GateCadence.Inline);
+    using GateHold z = Gate.Hold(CharacterState.Velocity.Z, key, GateHoldKind.Pin, 12 * forward.Z, cadence: GateCadence.Inline);
 
-// nothing animates the body: 12 m/s that way
-using GateHold x = Gate.Hold(CharacterState.Velocity.X, key, GateHoldKind.Pin, 12 * forward.X, cadence: GateCadence.Inline);
-using GateHold z = Gate.Hold(CharacterState.Velocity.Z, key, GateHoldKind.Pin, 12 * forward.Z, cadence: GateCadence.Inline);
+    // an attack's animation carries the body, and the velocity hold does nothing then: the animation goes twice as far
+    using GateHold farX = Gate.Hold(CharacterState.RootMotionScale.X, key, GateHoldKind.Pin, 2, cadence: GateCadence.Inline);
+    using GateHold farZ = Gate.Hold(CharacterState.RootMotionScale.Z, key, GateHoldKind.Pin, 2, cadence: GateCadence.Inline);
 
-// an attack's animation carries the body, and the velocity hold does nothing then: the animation goes twice as far
-using GateHold farX = Gate.Hold(CharacterState.RootMotionScale.X, key, GateHoldKind.Pin, 2, cadence: GateCadence.Inline);
-using GateHold farZ = Gate.Hold(CharacterState.RootMotionScale.Z, key, GateHoldKind.Pin, 2, cadence: GateCadence.Inline);
-
-await Task.Delay(TimeSpan.FromMilliseconds(250));
-// the holds end here: the game's own numbers again
+    await Task.Delay(TimeSpan.FromMilliseconds(250), ctx.Cancellation);
+});   // the holds end with the task's block: the game's own numbers again
 ```
 
 To give one attack its own scale for good, without code, add the game's event to a clone of its sequence instead
