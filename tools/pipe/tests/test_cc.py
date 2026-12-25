@@ -30,7 +30,7 @@ class Folder(unittest.TestCase):
         for d in ("src", "tmp", "bin", "out"):
             os.mkdir(f"{self.home}/{d}")
         self.log = f"{self.home}/log"
-        env = {k: v for k, v in os.environ.items() if k not in cc.ENV and k not in ("PIPE_CORES", "CMAKE_BUILD_PARALLEL_LEVEL")}
+        env = {k: v for k, v in os.environ.items() if k not in (*cc.ENV, *cc.ENV_PASS) and k not in ("PIPE_CORES", "CMAKE_BUILD_PARALLEL_LEVEL")}
         env.update(CC_CACHE=f"{self.home}/cache", CC_LOG=self.log, TMPDIR=f"{self.home}/tmp", PATH=f"{self.home}/bin:{os.environ['PATH']}")
         p = mock.patch.dict(os.environ, env, clear=True)
         p.start()
@@ -235,7 +235,7 @@ class WhatIsTaken(Folder):
     def test_an_include_that_is_not_seen(self):
         self.write("a.cpp", '/* */ #include "a.h"\nint f() { return A; }\n')
         self.expect("compiled", *self.a)
-        self.assertIn("inc/a.h was read, and no #include of it was found", self.did()["unkept"])
+        self.assertIn("an #include that is written in an odd way", self.did()["unkept"])
         self.write("a.cpp", "int f() { return A; }\n")
         forced = self.cl("a.cpp", "-include", "inc/a.h")
         self.expect("compiled", *forced)

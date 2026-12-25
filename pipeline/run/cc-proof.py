@@ -7,7 +7,8 @@ the cache against the compiler itself: exactly the units that read the header mu
 
 What a unit reads comes from the compiler's /showIncludes, not from the lists that the cache keeps. The compiler's own dependency list names a
 little more: a header that a __has_include finds and nothing includes. A change of such a one may compile its unit again. Three kinds of
-change: a line more in a header; a file of the same name in a folder that is searched earlier; and one real build after a change, with Ninja."""
+change: a line more in a header; a new file of the same name where the compiler may look first, in a folder that is searched earlier or beside
+a header on the way (Microsoft's compiler looks there too); and one real build after a change, with Ninja."""
 import collections
 import concurrent.futures
 import itertools
@@ -119,8 +120,9 @@ def main(build, report, plants="200"):
     with concurrent.futures.ProcessPoolExecutor(int(os.environ.get("PIPE_CORES", "8"))) as pool:
         every = units(build)
         name = lambda i: os.path.relpath(next(a for a in reversed(every[i][0]) if a.lower().endswith(cc.SOURCES)), SRC)
-        users, askers = collections.defaultdict(set), collections.defaultdict(set)
+        users, askers, on_the_way = collections.defaultdict(set), collections.defaultdict(set), []
         for i, (opened, listed) in enumerate(pool.map(reads, every, chunksize=2)):
+            on_the_way.append(sorted({os.path.dirname(p) for p in opened if p.startswith(f"{SRC}/")}))
             for p in opened:
                 if p.startswith((f"{SRC}/", f"{build}/")):
                     users[p].add(i)
@@ -154,39 +156,41 @@ def main(build, report, plants="200"):
                 held(f"a line in {os.path.relpath(p, SRC)}", users[p], askers[p])
             hit += len(users[p])
 
-        # a file of that name where the compiler may look before: beside the source, or in a folder of an earlier option. What counts are those
-        # that the compiler then reads (20 of them), or that stop it; one that it does not read has to change nothing
-        shadows = tried = 0
-        for p in dice.sample(headers, len(headers)):
-            if shadows == 20 or tried == 200:
-                break
-            some = sorted(users[p])
-            if len(some) > 12:
-                continue
-            args = every[some[0]][0]
-            search = [d for d, _ in cc.cl_call(args[0], args[1:]).search]
-            at = next((n for n, d in enumerate(search) if p.startswith(os.path.realpath(d) + "/")), None)
-            if at is None:
-                continue
-            below = p[len(os.path.realpath(search[at])) + 1:]
-            news = [f"{d}/{below}" for d in (os.path.dirname(f"{SRC}/{name(some[0])}"), *search[:at]) if os.path.realpath(d).startswith((f"{SRC}/", f"{build}/"))]
-            new = next((x for x in news if not os.path.lexists(x)), None)
-            if not new:
-                continue
-            with open(p, "rb") as f:
-                same = f.read()
-            with Planted(new, same, new=True):
-                now = zip(some, pool.map(reads, [every[i] for i in some], itertools.repeat(True)))
-                expected = {i for i, said in now if not said or os.path.realpath(new) in said[0]} - never
-                got = ask() - never
-            tell(f"a new {os.path.relpath(new, SRC)}: read by {len(expected)} units, {len(got)} units again, {len(expected - got)} taken though changed")
-            # compiled needlessly is allowed here where the compiler looked and an #if was off; taken though changed is not
-            if expected - got or not got <= set(some):
-                wrong.append({"change": f"a new {os.path.relpath(new, SRC)}", "taken though changed": [name(i) for i in sorted(expected - got)][:5],
-                              "compiled needlessly": [name(i) for i in sorted(got - set(some))][:5]})
-            shadows, tried = shadows + bool(expected), tried + 1
-        if not shadows:
-            raise SystemExit(f"cc-proof: none of {tried} new files was read by the compiler: that part proves nothing")
+        # a file of that name where the compiler may look before: beside the source or in a folder of an earlier option, and beside a header on
+        # the way. What counts are those that the compiler then reads (20 of each kind), or that stop it. One that it does not read may compile
+        # a unit for nothing: the cache does not know the way, so it takes every name for possible beside every file
+        new_files = {"in front": [0, 0], "on the way": [0, 0]}  # read by the compiler, tried
+        for kind, count in new_files.items():
+            for p in dice.sample(headers, len(headers)):
+                if count[0] == 20 or count[1] == 150:
+                    break
+                some = sorted(users[p])
+                if len(some) > 12:
+                    continue
+                args = every[some[0]][0]
+                search = [os.path.realpath(d) for d, _ in cc.cl_call(args[0], args[1:]).search]
+                at = next((n for n, d in enumerate(search) if p.startswith(f"{d}/")), None)
+                if at is None:
+                    continue
+                below, beside = p[len(search[at]) + 1:], os.path.dirname(f"{SRC}/{name(some[0])}")
+                where = [beside, *search[:at]] if kind == "in front" else [d for d in on_the_way[some[0]] if d not in (beside, *search)]
+                news = [f"{d}/{below}" for d in where if d.startswith((f"{SRC}/", f"{build}/")) and not os.path.lexists(f"{d}/{below}")]
+                if not news:
+                    continue
+                new = news[0] if kind == "in front" else dice.choice(news)
+                with open(p, "rb") as f:
+                    same = f.read()
+                with Planted(new, same, new=True):
+                    now = zip(some, pool.map(reads, [every[i] for i in some], itertools.repeat(True)))
+                    expected = {i for i, said in now if not said or os.path.realpath(new) in said[0]} - never
+                    got = ask() - never
+                tell(f"a new {os.path.relpath(new, SRC)} {kind}: read by {len(expected)} units, {len(got)} units again, {len(expected - got)} taken though changed")
+                if expected - got:
+                    wrong.append({"change": f"a new {os.path.relpath(new, SRC)}", "taken though changed": [name(i) for i in sorted(expected - got)][:5]})
+                count[0] += bool(expected)
+                count[1] += 1
+        if not new_files["in front"][0]:
+            raise SystemExit(f"cc-proof: none of {new_files['in front'][1]} new files was read by the compiler: that part proves nothing")
         if ask() - never:
             raise SystemExit("cc-proof: after all changes were taken back the cache does not find every unit again")
 
@@ -211,7 +215,7 @@ def main(build, report, plants="200"):
     finally:
         shutil.rmtree(build, ignore_errors=True)
         os.rename(aside, build)
-    said = {"wrong": wrong, "units": len(every), "headers": len(headers), "plants": len(chosen), "units they reach": hit, "new files in front": {"read by the compiler": shadows, "not read": tried - shadows},
+    said = {"wrong": wrong, "units": len(every), "headers": len(headers), "plants": len(chosen), "units they reach": hit, "new files": {k: {"read by the compiler": n, "not read": tried - n} for k, (n, tried) in new_files.items()},
             "headers that are only asked for": {os.path.relpath(p, SRC): len(found) for p, found in sorted(askers.items()) if found},
             "ninja": {"header": os.path.relpath(middle, SRC), "compiled": len(made)}, "never kept": [name(i) for i in sorted(never)]}
     with open(report, "w", encoding="utf-8") as f:

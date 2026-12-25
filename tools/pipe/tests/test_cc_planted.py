@@ -13,8 +13,8 @@ from tests.test_cc import Folder
 
 
 class PlantedChanges(Folder):
-    """Units and headers at random, then 200 changes to headers. After each, exactly the units that the compiler's own list says are
-    compiled again, and what is taken is what the compiler makes."""
+    """Units and headers at random, then 200 changes to headers. After each, the units that the compiler's own list says are compiled again,
+    and what is taken is what the compiler makes. A new file may compile more: its name counts in every folder. A changed one may not."""
     PLANTS = 200
     UNITS = 14
 
@@ -103,7 +103,8 @@ class PlantedChanges(Folder):
                 kept[u] = [*(x for x in kept[u] if x != now), now][-cc.KEEP:]
             got = self.compile_all()
             again += len(got)
-            if got != want:
+            reached = {u for u in self.units if changed in before[u] | after[u]}
+            if want - got or kind in ("comment", "value") and got - reached:
                 wrong.append(f"{k} {kind} {changed}: compiled {sorted(got)}, the compiler's lists say {sorted(want)}")
             before = after
         self.assertEqual([], wrong)

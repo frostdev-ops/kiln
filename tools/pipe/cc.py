@@ -18,11 +18,19 @@ reads. For each unit the cache holds the last few results, and with each the com
 with their SHA-256. A result counts only while
   - every file on that list still has the same bytes. So also a change in a comment compiles again: line numbers and the
     checksums of the sources are in the debug information;
-  - no file has appeared that the compiler would have found first: for every #include, the places where it looks before the one where
-    it found the file; and what __has_include asked for is there, or not there, as it was.
+  - no file has appeared that the compiler could find instead. Every name that an #include or __has_include gives, and every name under which
+    a file of the SDK was found, counts in every folder where the compiler may look for it: beside every file that was read (Microsoft's
+    way) and in all folders that the options name, also behind the one where it was found. That is more than the compiler looks at: a new
+    file of such a name may compile a unit for nothing, never the other way round;
+  - what __has_include found is still there.
 Not kept, but compiled each time: what asks for the time of day (__DATE__), what includes a file by the value of a macro (unless an option
-gives it: -DCONFIG="x.h"), calls with options that read or write more files than these lists say (PASS_GNU, PASS_CL), and a file that
-changed while it was compiled. A result is an object with the messages that belonged to it; its bytes are checked before they are used."""
+gives it: -DCONFIG="x.h") or in a way that is not understood here (odd), calls with options that read or write more files than these lists
+say, or look for headers in more places (PASS, PASS_GNU, PASS_CL) or that ask what processor this is, calls with folders or options in the
+environment (ENV_PASS), and a file that changed or came while it was compiled. A result is an object with the messages that belonged to it; its
+bytes and what is noted about it are checked before they are used. Trouble with the cache itself (a full disk, a damaged file) never stops a
+compile: it is done without the cache, and CC_LOG says why.
+
+What is trusted: that nothing changes below CC_FIXED, and in the compiler's own folders outside it, as long as the cache's name stays."""
 import fcntl
 import hashlib
 import json
@@ -33,26 +41,37 @@ import subprocess
 import sys
 import time
 
-FORMAT = 1
+FORMAT = 2
 KEEP = 4             # results for each unit
 TICK = 10_000_000    # nanoseconds by which a file's time may be behind the clock
-# what the compilers read from the environment
-ENV = ("CL", "_CL_", "INCLUDE", "EXTERNAL_INCLUDE", "CPATH", "C_INCLUDE_PATH", "CPLUS_INCLUDE_PATH", "CCC_OVERRIDE_OPTIONS", "GCC_EXEC_PREFIX",
-       "COMPILER_PATH", "LANG", "LANGUAGE", "LC_ALL", "LC_CTYPE", "LC_MESSAGES", "DEPENDENCIES_OUTPUT", "SUNPRO_DEPENDENCIES", "GCC_COMPARE_DEBUG", "CLANG_NO_DEFAULT_CONFIG")
+# what the compilers read from the environment: values that go into the unit's name …
+ENV = ("LANG", "LANGUAGE", "LC_ALL", "LC_CTYPE", "LC_MESSAGES", "LD_LIBRARY_PATH", "CLANG_NO_DEFAULT_CONFIG")
+# … and those that bring options, folders, programs or files of their own: then nothing is kept
+ENV_PASS = ("CL", "_CL_", "INCLUDE", "EXTERNAL_INCLUDE", "CPATH", "C_INCLUDE_PATH", "CPLUS_INCLUDE_PATH", "CCC_OVERRIDE_OPTIONS", "CCC_ADD_ARGS",
+            "GCC_EXEC_PREFIX", "COMPILER_PATH", "DEPENDENCIES_OUTPUT", "SUNPRO_DEPENDENCIES", "GCC_COMPARE_DEBUG", "LD_PRELOAD", "VCToolsInstallDir",
+            "VCINSTALLDIR", "VSINSTALLDIR", "WindowsSdkDir", "WindowsSDKVersion", "UniversalCRTSdkDir", "UCRTVersion")
 # options with more inputs or outputs than an object and the list of read files
 MORE = (r"save-temps|gsplit-dwarf|ftime-trace|ftest-coverage|-coverage|fprofile|fauto-profile|fplugin|fmodule|fpch|include-pch|emit-|fsyntax-only|dump|"
         r"fdump|aux-info|specs|wrapper|imacros|fsanitize-|fembed|foptimization-record|fsave-optimization-record|fdiagnostics-format|###")
-PASS_GNU = re.compile(rf"@|--config|-(?:E$|S$|M|{MORE})")
-PASS_CL = re.compile(rf"@|--config|[-/](?:Y[cu]|F[pAaRrx]|P$|EP?$|ifc|sourceDependencies|analyze|exportHeader|headerUnit|reference|scanDependencies|"
-                     rf"showIncludes)|(?:[-/]clang:)?-(?:{MORE})|[-/]clang:-(?:E$|S$|M)")
+# options after which headers are looked for in places that are not known here, or that mean another thing on another machine
+PASS = re.compile(r"(?:[-/]clang:)?(?:-i(?!nclude$|quote|dirafter|system|msvc)|-cxx-isystem|-stdlib\+\+-isystem|-I[-=]|-working-directory|-W[ap],|"
+                  r"-m(?:arch|cpu|tune)=native|--(?:config|sysroot|include|imacros|prefix|gcc-|driver-mode))|"
+                  r"[-/](?:clang:-include|vfsoverlay|winsysroot|vctoolsdir|winsdkdir|diasdkdir)")
+PASS_GNU = re.compile(rf"@|-(?:E$|S$|M|B|F|{MORE})")
+PASS_CL = re.compile(rf"@|[-/](?:Y[cu]|F[pAaRrx]|P$|EP?$|ifc|sourceDependencies|analyze|exportHeader|headerUnit|reference|scanDependencies|"
+                     rf"showIncludes)|(?:[-/]clang:)?-(?:{MORE})|[-/]clang:-(?:E$|S$|M|B)")
 BY_ITSELF = ("stdc-predef.h",)  # what gcc includes without being told
 SOURCES = (".cpp", ".cc", ".cxx", ".c")
 # the folders that are searched, in this order: iquote (only for "x"), I, then the systems' own
 SEARCH = re.compile(r"(?:[-/]clang:-|[-/])(I|imsvc|external:I|isystem|iquote|idirafter)(.*)", re.S)
 ORDER = {"iquote": 0, "I": 1, "external:I": 2, "isystem": 2, "imsvc": 3, "idirafter": 4}
-INCLUDE = re.compile(rb"(?m)^[ \t]*#[ \t]*(?:include|include_next|import)\b[ \t]*(?:(\"[^\"\n]+)\"|(<[^>\n]+)>|([A-Za-z_]\w*)|([/\\$\x80-\xff?]))")
-HAS_INCLUDE = re.compile(rb"__has_include(?:_next)?\b(?:\s*\(\s*(\"[^\"\n]+|<[^>\n]+)[>\"]\s*\))?")
+INCLUDE = re.compile(rb"(?m)^[ \t\v\f]*#[ \t\v\f]*(include_next|include|import)\b[ \t\v\f]*(?:(\"[^\"\n]+)\"|(<[^>\n]+)>|([A-Za-z_]\w*)|([/\\$\x80-\xff?]))")
+HAS_INCLUDE = re.compile(rb"__has_include(_next)?\b(?:\s*\(\s*(\"[^\"\n]+|<[^>\n]+)[>\"]\s*\))?")
 ASKS_IF_KNOWN = re.compile(rb"(?:defined\s*\(?|#\s*ifn?def)\s*__has_include(?:_next)?\b")
+# an #include or #embed that INCLUDE and EMBED do not see: behind a comment, or with another sign for the #
+HIDDEN = re.compile(rb"(?m)(?:\*/[^\n]*(?:#|%:)|%:|\?\?=|#[^\S\n]*/\*)[^\n]*\b(?:include|include_next|import|embed)\b")
+# files that are read without an #include, or under another name
+OTHERWISE = re.compile(rb"(?m)\.incbin\b|\.include\s*\\?\"|\binclude_alias\b|\bpragma\s+GCC\s+dependency\b|^\s*(?:export\s+)?import\s*[\"<]")
 CLOCK = re.compile(rb"\b(?:__DATE__|__TIME__|__TIMESTAMP__)\b")
 DEFINED = re.compile(r"(?:[-/]clang:)?[-/]D([A-Za-z_]\w*)=(\"[^\"\\]+)\"")   # not <x.h>: x may be a macro itself
 EMBED = re.compile(rb"(?m)^\s*#\s*embed\b|\b__has_embed\b")
@@ -66,6 +85,13 @@ class Call:
     def __init__(self, cmd, source, obj, dep, search, stack=False, why="", unit=None):
         self.cmd, self.source, self.obj, self.dep, self.search, self.stack, self.why = cmd, source, obj, dep, search, stack, why
         self.unit = unit or cmd
+        self.why = self.why or next((f"{n} is set" for n in ENV_PASS if os.environ.get(n)), "") or \
+            next((f"option {a}" for a in cmd[1:] if a != source and (PASS.match(a) or CLOCK.search(os.fsencode(a)))), "")
+
+    def forced(self):
+        """The headers that options include before the first line."""
+        cmd = self.cmd
+        return [b for a, b in zip(cmd, cmd[1:]) if a in ("-include", "/FI", "-FI") and b] + [a[3:] for a in cmd if a[:3] in ("/FI", "-FI") and a[3:]]
 
 
 def folders(args):
@@ -73,7 +99,8 @@ def folders(args):
     for a in rest:
         m = SEARCH.fullmatch(a)
         if m:
-            found.append((ORDER[m[1]], (m[2] or next(rest, "")).rstrip("/")))
+            d = m[2] or next(rest, "")
+            found.append((ORDER[m[1]], d.rstrip("/") or d[:1]))
     return [(d, order == 0) for order, d in sorted(found, key=lambda x: x[0]) if d]
 
 
@@ -92,7 +119,7 @@ def cl_call(compiler, args):
 
 
 VALUE = {"-I", "-D", "-U", "-include", "-isystem", "-iquote", "-idirafter", "-Xlinker", "-L", "-l", "-Xclang", "-target", "-T", "-u", "-z",
-         "-Xassembler", "-Xpreprocessor", "-arch", "-framework", "-imultilib", "-isysroot", "-iprefix", "-iwithprefix", "-iwithprefixbefore"}
+         "-Xassembler", "-Xpreprocessor", "-arch", "-framework", "--param"}
 
 
 def gnu_calls(compiler, args, tmp):
@@ -100,7 +127,7 @@ def gnu_calls(compiler, args, tmp):
     flags, link, sources, out, i = [], [], [], "", 0
     while i < len(args):
         a = args[i]
-        if a in ("-x", "-") or PASS_GNU.match(a):
+        if a in ("-x", "-") or PASS.match(a) or PASS_GNU.match(a) or a == "-o" and i + 1 == len(args):
             return [], None, f"option {a}"
         if a == "-o":
             out = args[i + 1]
@@ -127,7 +154,8 @@ def gnu_calls(compiler, args, tmp):
         obj = (out or os.path.basename(s).rpartition(".")[0] + ".o") if only else f"{tmp}/{n}.o"
         # g++ does not write the object's name into it, clang-cl does
         unit = [compiler, *flags, "-c", s]
-        calls.append(Call([*unit, "-o", obj, "-MD", "-MF", f"{tmp}/{n}.d"], s, obj, f"{tmp}/{n}.d", search, unit=unit))
+        calls.append(Call([*unit, "-o", obj, "-MD", "-MF", f"{tmp}/{n}.d"], s, obj, f"{tmp}/{n}.d", search,
+                          "clang" in os.path.basename(compiler), unit=unit))  # clang++ for Windows looks like Microsoft's compiler
     if only:
         return calls, None, ""
     return calls, [compiler, *flags, *(calls[x].obj if isinstance(x, int) else x for x in link), *(["-o", out] if out else [])], ""
@@ -135,11 +163,16 @@ def gnu_calls(compiler, args, tmp):
 
 # ---------------------------------------------------------------- files
 
+def own_sha():
+    with open(__file__, "rb") as f:
+        return hashlib.sha256(f.read()).hexdigest()
+
+
 class Files:
     """What is in a file, asked once per change of it: kept below TMPDIR for the other calls of the same build."""
 
     def __init__(self, tmp):
-        self.memo = f"{tmp}/files"
+        self.tmp, self.memo, self.me = tmp, f"{tmp}/files", own_sha()  # what an older cc.py thought of a file does not count
         os.makedirs(self.memo, exist_ok=True)
         self.fixed = tuple(p.rstrip("/") + "/" for p in os.environ.get("CC_FIXED", "").split(":") if p)
         self.lists = {}
@@ -148,61 +181,146 @@ class Files:
         return bool(self.fixed) and path.startswith(self.fixed) and "/../" not in path
 
     def look(self, path):
-        """{"sha", "names": what it includes, "asks": what it asks for with __has_include (each with its " or < in front), "macros": what stands
-        in place of a name in an #include, "odd": why its units cannot be kept} or None if it is not there."""
+        """{"sha", "names": what it includes, "asks": what it asks for with __has_include (each with its " or < in front, and a + before that
+        for include_next), "macros": what stands in place of a name in an #include, "odd": why its units cannot be kept} or None if it is
+        not there."""
         try:
             s = os.stat(path)
         except OSError:
             return None
-        mark = [os.path.abspath(path), s.st_size, s.st_mtime_ns, s.st_ctime_ns, s.st_ino]
-        memo = f"{self.memo}/{hashlib.sha256(mark[0].encode('utf-8', 'surrogateescape')).hexdigest()}"
-        try:
-            with open(memo, encoding="utf-8") as f:
-                had, info = json.load(f)
-            if had == mark:
-                return info
-        except (OSError, ValueError):
-            pass
+        mark = [self.me, os.path.abspath(path), s.st_dev, s.st_ino, s.st_size, s.st_mtime_ns, s.st_ctime_ns]
+        memo = self.memo_of(mark[1])
+        had = self.remembered(memo, mark)
+        if had is not None:
+            return had
         try:
             with open(path, "rb") as f:
                 data = f.read()
         except OSError:
             return None
-        info = {"sha": hashlib.sha256(data).hexdigest(), "names": [], "asks": [], "macros": [], "odd": ""}
-        if len(data) < 32 << 20 and b"\0" not in data[:4096]:
-            known = len(ASKS_IF_KNOWN.findall(data))
-            found, asked = INCLUDE.findall(data), HAS_INCLUDE.findall(data)
-            info["names"], info["asks"], info["macros"] = (sorted({x.decode("utf-8", "surrogateescape") for x in xs if x})
-                                                           for xs in ([a or b for a, b, _, _ in found], asked, [m for _, _, m, _ in found]))
-            if sum(1 for x in asked if not x) > known:
-                info["odd"] = "__has_include with a name that is not written out"
-            elif any(other for _, _, _, other in found):
-                info["odd"] = "#include with a name that is not written out"
-            elif CLOCK.search(data):
-                info["odd"] = "it asks for the time"
-            elif EMBED.search(data):
-                info["odd"] = "#embed"
+        info = {"sha": hashlib.sha256(data).hexdigest(), **includes(data)}
         # changed within the last moments, so perhaps again without a new time: not remembered
         if time.time_ns() - max(s.st_mtime_ns, s.st_ctime_ns) > 5 * TICK:
-            write(memo, json.dumps([mark, info]).encode("utf-8", "surrogateescape"))
+            self.remember(memo, mark, info)
         return info
 
-    def exists(self, folder, name):
-        """folder/name, mostly answered from one listing per folder."""
+    def memo_of(self, what):
+        return f"{self.memo}/{hashlib.sha256(what.encode('utf-8', 'surrogateescape')).hexdigest()}"
+
+    @staticmethod
+    def remembered(memo, mark):
+        try:
+            with open(memo, encoding="utf-8", errors="surrogateescape") as f:
+                had, info = json.load(f)
+            return info if had == mark else None
+        except (OSError, ValueError):
+            return None
+
+    @staticmethod
+    def remember(memo, mark, info):
+        try:
+            write(memo, json.dumps([mark, info]).encode("utf-8", "surrogateescape"))
+        except OSError:
+            pass  # asked again next time
+
+    def compiler(self, real):
+        """[(file, SHA-256)]: the compiler, the programs that do its work (g++ only starts cc1plus and as), and their libraries."""
+        if self.is_fixed(real):
+            return [(real, (self.look(real) or {}).get("sha"))]
+        s = os.stat(real)
+        mark = [self.me, real, s.st_dev, s.st_ino, s.st_size, s.st_mtime_ns, s.st_ctime_ns, os.environ.get("PATH"), os.environ.get("LD_LIBRARY_PATH")]
+        parts = self.remembered(self.memo_of(f"parts of {real}"), mark)
+        if parts is None:
+            parts = [real]
+            for n in () if "clang" in os.path.basename(real) else ("cc1", "cc1plus", "as"):
+                at = shutil.which(os.fsdecode(run([real, f"-print-prog-name={n}"], self.tmp)[1].strip()) or "/")
+                parts += [os.path.realpath(at)] if at else []
+            if shutil.which("ldd"):
+                for p in list(parts):
+                    parts += [os.path.realpath(os.fsdecode(x)) for x in re.findall(rb"(/\S+) \(0x", run(["ldd", p], self.tmp)[1])]
+            parts = sorted(set(parts))
+            self.remember(self.memo_of(f"parts of {real}"), mark, parts)
+        return [(p, (self.look(p) or {}).get("sha")) for p in parts]
+
+    def listing(self, folder):
         if folder not in self.lists:
             try:
                 self.lists[folder] = frozenset(os.listdir(folder or "."))
             except OSError:
                 self.lists[folder] = frozenset()
+        return self.lists[folder]
+
+    def exists(self, folder, name):
+        """folder/name, mostly answered from one listing per folder."""
         first = name.partition("/")[0]
-        return (first in ("", ".", "..") or first in self.lists[folder]) and os.path.isfile(join(folder, name))
+        return (first in UP or first in self.listing(folder)) and os.path.isfile(join(folder, name))
+
+    def which(self, folders, names):
+        """Every folder/name that exists."""
+        by_first = {}
+        for n in names:
+            by_first.setdefault(n.partition("/")[0], []).append(n)
+        firsts, always = frozenset(by_first), [n for n in UP if n in by_first]
+        for d in folders:
+            for first in (*always, *(firsts & self.listing(d))):
+                yield from (join(d, n) for n in by_first[first] if os.path.isfile(join(d, n)))
+
+    def of_sdk(self, paths):
+        """{path: [what this file of the SDK includes, what it asks for]}: once for all calls of a build, they are thousands."""
+        memo, mark = self.memo_of("sdk"), [self.me, self.fixed, os.environ.get("CC_CACHE")]
+        known = self.remembered(memo, mark) or {}
+        new = [p for p in paths if p not in known]
+        for p in new:
+            with open(p, "rb") as f:
+                info = includes(f.read())
+            known[p] = [info["names"], info["asks"]]
+        if new:
+            self.remember(memo, mark, known)
+        return {p: known[p] for p in paths}
+
+
+UP = ("", ".", "..")   # a name that begins so is not in the folder's listing
+
+
+def includes(data):
+    """What a file's text says about other files (Files.look)."""
+    info = {"names": [], "asks": [], "macros": [], "odd": ""}
+    if len(data) >= 32 << 20 or b"\0" in data:
+        return {**info, "odd": "it is no text, or too much of it"}
+    # as the compiler reads it: no byte order mark, one kind of line end, a line that ends in \ goes on in the next
+    data = re.sub(rb"\\[ \t]*\n", b"", data.removeprefix(b"\xef\xbb\xbf").replace(b"\r\n", b"\n").replace(b"\r", b"\n"))
+    found, asked = INCLUDE.findall(data), HAS_INCLUDE.findall(data)
+    text = lambda xs: sorted({x.decode("utf-8", "surrogateescape") for x in xs})
+    info["names"] = text(b"+" * (how == b"include_next") + (a or b) for how, a, b, _, _ in found if a or b)
+    info["asks"] = text(b"+" * bool(how) + x for how, x in asked if x)
+    info["macros"] = text(m for _, _, _, m, _ in found if m)
+    if sum(1 for _, x in asked if not x) > len(ASKS_IF_KNOWN.findall(data)):
+        info["odd"] = "__has_include with a name that is not written out"
+    elif any(other or how == b"include_next" and m for how, _, _, m, other in found):
+        info["odd"] = "#include with a name that is not written out"
+    elif HIDDEN.search(data) or b"??/" in data and b"include" in data:
+        info["odd"] = "an #include that is written in an odd way"
+    elif OTHERWISE.search(data):
+        info["odd"] = "it reads files in another way than #include"
+    elif CLOCK.search(data):
+        info["odd"] = "it asks for the time"
+    elif EMBED.search(data):
+        info["odd"] = "#embed"
+    return info
 
 
 def write(path, data):
-    part = f"{path}.{os.getpid()}.tmp"
-    with open(part, "wb") as f:
-        f.write(data)
-    os.replace(part, path)
+    part = f"{path}.{os.urandom(8).hex()}.tmp"  # not the process's number: two containers have the same ones
+    try:
+        with open(part, "xb") as f:
+            f.write(data)
+        os.replace(part, path)
+    except BaseException:
+        try:
+            os.unlink(part)
+        except OSError:
+            pass
+        raise
 
 
 def read_list(dep):
@@ -221,12 +339,12 @@ def join(folder, name):
 
 
 def valued(macros, call, listed):
-    """(the first of these macros that something gives a value nobody can tell from here: a file that was read, an option, the environment;
+    """(the first of these macros that something gives a value nobody can tell from here: a file that was read or an option;
     {macro: the name of a file that an option gives it, with its " in front}). Without a value an `#include NAME` cannot have been
-    reached: it would be an error. And that stays so while files, options and environment are the same."""
+    reached: it would be an error. And that stays so while files and options are the same."""
     given = {}
     for m in macros:
-        for a in (*call.cmd, *(os.environ.get(n, "") for n in ENV)):
+        for a in call.cmd:
             if m in a:
                 d = DEFINED.fullmatch(a)
                 if not d or d[1] != m or given.setdefault(m, d[2]) != d[2]:
@@ -244,80 +362,96 @@ def valued(macros, call, listed):
     return "", given
 
 
+def tails(path):
+    """a/b/c.h, b/c.h, c.h"""
+    parts = path.strip("/").split("/")
+    return ["/".join(parts[n:]) for n in range(len(parts))]
+
+
+def upless(name):
+    return re.sub(r"^(?:\.\.?/)+", "", os.path.normpath(name))
+
+
 def guards(call, listed, files, given):
-    """What must stay as it is for the compiler to find the same files again: ({folder: names that are not there}, [files that are], [files of
-    the list that none of the #includes explains]). given: the files that stand in macros (valued)."""
-    def names(p):
-        return [*files.look(p)["names"], *(given[m] for m in files.look(p)["macros"] if m in given)]
-
+    """What must stay as it is for the compiler to find the same files again:
+      absent   [[folders, names]]: none of the names is in any of the folders,
+      there    but for these files, which were there and are no news, whether the compiler took them or not (an #if was off),
+      present  what a __has_include found;
+    and the files of the list that none of the #includes explains. given: the files that stand in macros (valued)."""
     chosen = {os.path.normpath(p): p for p in listed}
-    absent, present = {}, set()
-    above = {}  # file -> the files that include it
-    seen_there = set()  # files that a __has_include finds: clang has them on its list even if nothing includes them
-    asked = []
+    ours = [p for p in listed if not files.is_fixed(p)]
+    search = [d for d, _ in call.search]
+    open_ = lambda folders: tuple(dict.fromkeys(d for d in folders if not files.is_fixed(f"{d}/")))
+    # Microsoft's compiler looks for "x" beside the file that asks, then beside the one that includes that one, and so on. Which way led to a
+    # file cannot be told from the list, so each file that was read counts
+    everywhere = open_([*(os.path.dirname(p) for p in ours if call.stack), *search])
+    angled = open_(d for d, only in call.search if not only)
+    there, present, explained, todo = set(), set(), set(), {}
 
-    def walk(at, name, ask, dirs):
-        """Looks for a name as the compiler does and notes every place before the one where it is."""
-        passed = []
-        for d in dirs:
-            if files.exists(d, name):
-                p = os.path.normpath(join(d, name))
-                if ask:
-                    present.add(join(d, name))
-                    seen_there.add(p)
-                    break
-                if p in chosen:
-                    above.setdefault(p, set()).add(at)
-                    break
+    def found(p, ask):
+        there.add(p)
+        if ask:
+            present.add(p)
+        if ask is not None and os.path.normpath(p) in chosen:  # clang has a file that only a __has_include finds on its list
+            explained.add(os.path.normpath(p))
+
+    def look(folders, name, ask):
+        """ask: is it a __has_include? None for a name that nobody wrote down, which explains nothing."""
+        todo.setdefault((folders, ask), set()).add(name)
+
+    def note(at, items, ask):
+        """at: the folder where a "x" is looked for first."""
+        for n in items:
+            after, n = n[0] == "+", n.lstrip("+")
+            quoted, n = n[0] == '"', plain(n)
+            if quoted and not after and files.exists(at, n):
+                found(join(at, n), ask)
+            elif quoted:
+                look((at,), n, ask)
+                look(everywhere, n, ask)
             else:
-                passed.append(d)  # one that is there and was not taken stands below an #if that is off, or is no matter
-        for d in passed:
-            if not files.is_fixed(f"{d}/"):
-                absent.setdefault(d, set()).add(name)
+                look(angled, n, ask)
 
-    quoted, angled = [d for d, _ in call.search], [d for d, only in call.search if not only]
-    for n in BY_ITSELF:
-        if any(os.path.basename(p) == n for p in listed):
-            walk(os.path.normpath(call.source), n, False, angled)
-    for at, p in chosen.items():
-        if files.is_fixed(p):
-            # not read: its name is what is left of its path below the folder where it was found
-            for n, d in enumerate(quoted):
-                if p.startswith(f"{d}/"):
-                    for e in quoted[:n]:
-                        if not files.is_fixed(f"{e}/") and not files.exists(e, p[len(d) + 1:]):
-                            absent.setdefault(e, set()).add(p[len(d) + 1:])
-                    break
-            continue
-        for ask, found in ((False, names(p)), (True, files.look(p)["asks"])):
-            for n in found:
-                if n[0] == "<":
-                    walk(at, n[1:], ask, angled)
-                else:
-                    asked.append((at, n[1:], ask))
-    # beside the file itself, then beside those that include it, which are known once all others are found
-    for at, name, ask in asked:
-        if files.exists(os.path.dirname(chosen[at]), name) or not call.stack:
-            walk(at, name, ask, [os.path.dirname(chosen[at]), *quoted])
-    if call.stack:
-        for at, name, ask in asked:
-            seen, todo = {at}, [at]
-            for f in todo:
-                todo += [x for x in above.get(f, ()) if x not in seen]
-                seen.update(todo)
-            walk(at, name, ask, dict.fromkeys([*(os.path.dirname(chosen[f]) for f in todo), *quoted]))
+    plain = lambda n: n.lstrip("+")[1:].replace("\\", "/") if call.stack else n.lstrip("+")[1:]
+    called = set(BY_ITSELF)
+    for p in ours:
+        info = files.look(p)
+        names = [*info["names"], *(given[m] for m in info["macros"] if m in given)]
+        called.update(map(plain, names))
+        note(os.path.dirname(p), names, False)
+        note(os.path.dirname(p), info["asks"], True)
+    note("", [f'"{n}' for n in call.forced()], False)
+    if any(os.path.basename(p) in BY_ITSELF for p in listed):
+        note("", [f"<{n}" for n in BY_ITSELF], False)
+    # The SDK's files include by name too, and ours come first if they have that name. Where a name stands in a macro there, what is left of the
+    # path below a folder that is searched, or below any "include", is one that led to it
+    sdk = [p for p in listed if files.is_fixed(p)]
+    ends = {t for p in chosen for t in tails(p)}
+    for p, (names, asks) in files.of_sdk(sdk).items():
+        for n in map(plain, names):
+            if upless(n) in ends:  # else it stands below an #if that is off
+                look(everywhere, n, False)
+        for n in map(plain, asks):
+            look(everywhere, n, True)
+        for n in [p[len(d) + 1:] for d in search if p.startswith(f"{d}/")] or tails(p.rpartition("/include/")[2]):
+            look(everywhere, n, None)
+    absent = {}
+    for (folders, ask), names in todo.items():
+        for p in files.which(folders, names):
+            found(p, ask)
+        if not (call.stack and len(folders) == 1 and folders[0] in everywhere):  # else it is said with the others
+            absent.setdefault(folders, set()).update(names)
     # Every file of the list has an #include or __has_include that leads to it. In the compiler's own folders, which no option names, one
     # with that name will do
-    ends = {re.sub(r"^(?:\.\.?/)+", "", os.path.normpath(n[1:])) for p in chosen.values() if not files.is_fixed(p) for n in names(p)} | set(BY_ITSELF)
-    here, lost = [f"{os.path.abspath(d)}/" for d in (os.path.dirname(call.source), *quoted)], []
+    ends = set(map(upless, called))
+    here, lost = tuple(f"{os.path.abspath(d)}/" for d in (os.path.dirname(call.source), *search)), []
     for at, p in chosen.items():
         full = os.path.abspath(p)
-        if at in above or at in seen_there or files.is_fixed(p) or full == os.path.abspath(call.source) or any(a.endswith(p) for a in call.cmd):
+        if at in explained or files.is_fixed(p) or full == os.path.abspath(call.source):
             continue
-        parts = full.split("/")
-        if full.startswith(tuple(here)) or not any("/".join(parts[n:]) in ends for n in range(1, len(parts))):
+        if full.startswith(here) or ends.isdisjoint(tails(full)):
             lost.append(p)
-    return {d: sorted(names) for d, names in absent.items()}, sorted(present), lost
+    return [[list(d), sorted(n)] for d, n in absent.items() if d and n], sorted(there), sorted(present), lost
 
 
 # ---------------------------------------------------------------- the cache
@@ -327,10 +461,11 @@ class Cache:
         self.root, self.files = root, files
 
     def unit(self, call):
-        real = shutil.which(call.cmd[0]) or call.cmd[0]
-        info = self.files.look(real)
-        what = [FORMAT, os.path.realpath(real), info["sha"] if info else None, call.unit, os.getcwd(), {n: os.environ.get(n) for n in ENV},
-                self.files.fixed]
+        real = os.path.realpath(shutil.which(call.cmd[0]) or call.cmd[0])
+        here, said = os.getcwd(), os.environ.get("PWD", "")
+        # the compilers believe PWD if it leads to the same folder, and write that path into the debug information
+        said = said if said != here and os.path.isdir(said) and os.path.samefile(said, here) else ""
+        what = [FORMAT, self.files.me, self.files.compiler(real), call.cmd[0], call.unit, here, said, {n: os.environ.get(n) for n in ENV}, self.files.fixed]
         key = hashlib.sha256(json.dumps(what, sort_keys=True).encode("utf-8", "surrogateescape")).hexdigest()
         return f"{self.root}/{key[:2]}/{key[2:]}"
 
@@ -351,10 +486,11 @@ class Cache:
             info = self.files.look(p)
             if not info or info["sha"] != sha:
                 return f"{p} {'changed' if info else 'is gone'}"
-        for d, names in said["absent"].items():
-            for n in names:
-                if self.files.exists(d, n):
-                    return f"{join(d, n)} is new"
+        there = set(said["there"])
+        for folders, names in said["absent"]:
+            new = next((p for p in self.files.which(folders, names) if p not in there), "")
+            if new:
+                return f"{new} is new"
         return next((f"{p} is gone" for p in said["present"] if not os.path.isfile(p)), "")
 
     def find(self, unit):
@@ -362,10 +498,14 @@ class Cache:
         why = "not seen before"
         for r in self.results(unit):
             try:
-                with open(f"{r}.json", encoding="utf-8", errors="surrogateescape") as f:
-                    said = json.load(f)
-            except (OSError, ValueError):
+                with open(f"{r}.json", "rb") as f:
+                    sha, _, body = f.read().partition(b"\n")
+            except OSError:
                 continue
+            if hashlib.sha256(body).hexdigest().encode() != sha:
+                why = "what is noted about a kept object is damaged"
+                continue
+            said = json.loads(body.decode("utf-8", "surrogateescape"))
             no = self.stale(said)
             if not no:
                 return r, said, ""
@@ -395,8 +535,7 @@ class Cache:
             info = self.files.look(p)
             if not info:
                 return f"{p} is gone"
-            s = os.stat(p)
-            if max(s.st_mtime_ns, s.st_ctime_ns) >= began - TICK:
+            if changed_since(p, began):
                 return f"{p} changed while it was compiled"
             if info["odd"]:
                 return f"{p}: {info['odd']}"
@@ -412,23 +551,41 @@ class Cache:
         name, given = valued(sorted({m for p in ours for m in self.files.look(p)["macros"]}), call, listed)
         if name:
             return f"#include with a name that is not written out: {name}"
-        absent, present, lost = guards(call, listed, self.files, given)
+        absent, there, present, lost = guards(call, listed, self.files, given)
         if lost:
             return f"{lost[0]} was read, and no #include of it was found"
+        for p in there:
+            if changed_since(p, began):
+                return f"{p} came while it was compiled"
+        if present or any(self.files.look(p)["asks"] for p in ours):
+            # a file that a __has_include found may be gone again: then its folder has changed
+            for d in {d for folders, _ in absent for d in folders if os.path.isdir(d or ".")}:
+                if changed_since(d or ".", began, only_content=True):
+                    return f"{d or '.'} changed while a __has_include looked into it"
+        if not call.stack:
+            # g++ takes a second file with the same bytes and #pragma once for the first one: not read again, not on the list
+            had = {sha for _, sha in deps}
+            deps += [[p, sha] for p, sha in ((p, self.files.look(p)["sha"]) for p in there if p not in listed) if sha in had]
         with open(call.obj, "rb") as f:
             obj = f.read()
         with open(call.dep, encoding="utf-8", errors="surrogateescape") as f:
             text = f.read()
-        said = {"schema": FORMAT, "source": call.source, "deps": deps, "absent": absent, "present": present, "list": text,
+        said = {"schema": FORMAT, "source": call.source, "deps": deps, "absent": absent, "there": there, "present": present, "list": text,
                 "obj": hashlib.sha256(obj).hexdigest(), "out": out.decode("utf-8", "surrogateescape"), "err": err.decode("utf-8", "surrogateescape")}
         os.makedirs(unit, exist_ok=True)
         # the name says what the result was made from, so the same name is the same result on every machine (packs.py takes them along)
-        name = f"{unit}/{hashlib.sha256(json.dumps([deps, absent, present], sort_keys=True).encode('utf-8', 'surrogateescape')).hexdigest()[:24]}"
+        name = f"{unit}/{hashlib.sha256(json.dumps([deps, absent, there, present], sort_keys=True).encode('utf-8', 'surrogateescape')).hexdigest()[:24]}"
         write(f"{name}.o", obj)
-        write(f"{name}.json", json.dumps(said).encode("utf-8", "surrogateescape"))
+        body = json.dumps(said).encode("utf-8", "surrogateescape")
+        write(f"{name}.json", hashlib.sha256(body).hexdigest().encode() + b"\n" + body)
         for old in self.results(unit)[KEEP:]:
             drop(old)
         return ""
+
+
+def changed_since(path, began, only_content=False):
+    s = os.stat(path)
+    return max(s.st_mtime_ns, 0 if only_content else s.st_ctime_ns) >= began - TICK
 
 
 def drop(result):
@@ -496,26 +653,38 @@ def say(out, err):
 
 def log(**what):
     if os.environ.get("CC_LOG"):
-        with open(os.environ["CC_LOG"], "a", encoding="utf-8", errors="surrogateescape") as f:
-            f.write(json.dumps(what) + "\n")  # one write of a short line at the end: lines of several calls do not mix
+        try:
+            with open(os.environ["CC_LOG"], "a", encoding="utf-8", errors="surrogateescape") as f:
+                f.write(json.dumps(what) + "\n")  # one write of a short line at the end: lines of several calls do not mix
+        except OSError as e:
+            print(f"cc.py: no line in {os.environ['CC_LOG']}: {e.strerror}", file=sys.stderr)
 
 
 def compile_one(call, cache, tmp, began, tell_failure=True):
+    unit, why, said = "", call.why, None
     if not call.why:
-        unit = cache.unit(call)
-        result, said, why = cache.find(unit)
-        if result and cache.take(result, said, call):
-            say(said["out"].encode("utf-8", "surrogateescape"), said["err"].encode("utf-8", "surrogateescape"))
-            log(did="taken", source=call.source, cpu=0.0, own=own(), wall=time.time() - began)
-            return 0
+        try:
+            unit = cache.unit(call)
+            result, said, why = cache.find(unit)
+            if result and not cache.take(result, said, call):
+                said, why = None, "the kept object is damaged"
+        except Exception as e:  # noqa: BLE001  whatever is wrong with the cache: the compiler is there
+            said, why = None, f"the cache cannot be read: {type(e).__name__}: {e}"
+    if said:
+        say(said["out"].encode("utf-8", "surrogateescape"), said["err"].encode("utf-8", "surrogateescape"))
+        log(did="taken", source=call.source, cpu=0.0, own=own(), wall=time.time() - began)
+        return 0
     start = time.time_ns()
     rc, out, err, cpu = run(call.cmd, tmp)
     if rc == 0 or tell_failure:
         say(out, err)
     kept = call.why
-    if not kept and rc == 0:
-        kept = cache.keep(unit, call, start, out, err)
-    log(did="compiled", source=call.source, cpu=cpu, own=own(), wall=time.time() - began, rc=rc, why=call.why or why or "the kept object is damaged", unkept=kept)
+    if unit and rc == 0:
+        try:
+            kept = cache.keep(unit, call, start, out, err)
+        except Exception as e:  # noqa: BLE001  the object is made; that it could not be kept is no fault of it
+            kept = f"{type(e).__name__}: {e}"
+    log(did="compiled", source=call.source, cpu=cpu, own=own(), wall=time.time() - began, rc=rc, why=why, unkept=kept or ("" if unit or rc else why))
     return rc
 
 
@@ -539,10 +708,10 @@ def main(argv):
     if not root:
         return run(argv, tmp, catch=False)[0]
     cache = Cache(root, Files(tmp))
-    if re.search(r"clang-cl|(^|/)cl(\.exe)?$", compiler):
+    if "clang-cl" in os.path.basename(compiler):  # not cl.exe, whose /Zi writes one .pdb for several objects
         return compile_one(cl_call(compiler, args), cache, tmp, began)
-    mine = f"{tmp}/call.{os.getpid()}"
-    os.makedirs(mine, exist_ok=True)
+    mine = f"{tmp}/call.{os.urandom(8).hex()}"
+    os.mkdir(mine)
     try:
         calls, link, why = gnu_calls(compiler, args, mine)
         if not why and link:
@@ -586,6 +755,7 @@ def total(path):
 
 
 def trim(root, gb):
+    """Drops the results that were not used for the longest time, and what writes that were cut off left behind."""
     found, size = [], 0
     for base, _, names in os.walk(root):
         for n in names:
@@ -594,7 +764,7 @@ def trim(root, gb):
                 s = os.stat(p)
             except FileNotFoundError:
                 continue
-            if n.endswith(".tmp"):
+            if n.endswith(".tmp") or n.endswith(".o") and not os.path.exists(f"{p[:-2]}.json"):
                 if time.time() - s.st_mtime > 86400:
                     os.unlink(p)
             elif n.endswith(".json"):
