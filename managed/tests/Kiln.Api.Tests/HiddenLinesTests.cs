@@ -124,6 +124,21 @@ public sealed unsafe class HiddenLinesTests : KilnTest
     }
 
     [Fact]
+    public void A_listener_removed_while_it_is_still_being_added_leaves_nothing_behind()
+    {
+        var fake = Fake();
+        var heard = 0;
+        fake.Subscribed = () =>
+        {
+            for (var i = 0; i < 5; i++) fake.Arrive(side: 0, from: 0, entity: 0, "mymod", [1]);
+        };
+        // with keep, a subscription nobody hears any more would go on holding the lines back
+        HiddenLines.OnServer("mymod", _ => { heard++; throw new InvalidOperationException("boom"); }, keep: true);
+        Assert.Equal(5, heard);
+        Assert.Empty(fake.Subs);
+    }
+
+    [Fact]
     public void A_mods_listeners_go_when_it_unloads()
     {
         var fake = Fake();
@@ -334,6 +349,7 @@ public sealed unsafe class HiddenLinesTests : KilnTest
         public readonly List<(ulong Handle, uint Side, uint Flags, string Channel, nint Fn, nint User)> Subs = [];
         public readonly List<(uint Side, uint Refused)> Refused = [];
         public readonly List<ulong> SubOwners = [];
+        public Action? Subscribed;  // runs inside the service's subscribe, before it answers
         public int Result;
 
         public FakeHidden(Dictionary<string, nint> tables)
@@ -417,6 +433,7 @@ public sealed unsafe class HiddenLinesTests : KilnTest
             var h = ++f._next;
             f.SubOwners.Add(owner);
             f.Subs.Add((h, side, flags, channel.ToString(), (nint)fn, (nint)user));
+            f.Subscribed?.Invoke();
             *handle = h;
             return 0;
         }

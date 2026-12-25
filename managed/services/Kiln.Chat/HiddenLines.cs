@@ -324,15 +324,25 @@ public static unsafe class HiddenLines
             Chat.Rows.Ensure();
             throw ServiceCaps.Unavailable(capability, $"{api}: hidden lines are not available (kiln error {rc})");
         }
-        listener.Handle = handle;
+        bool gone;  // removed meanwhile (a message came at once and its handler failed too often): nothing may stay behind
+        lock (Lock)
+        {
+            listener.Handle = handle;
+            gone = !Listeners.ContainsKey(listener.Id);
+        }
+        if (gone) t->HiddenUnsubscribe(handle);
     }
 
     private static void Remove(Listener listener)
     {
+        ulong handle;
         lock (Lock)
+        {
             if (!Listeners.Remove(listener.Id)) return;
+            handle = listener.Handle;
+        }
         var t = Chat.HiddenTable();
-        if (t != null && listener.Handle != 0) t->HiddenUnsubscribe(listener.Handle);
+        if (t != null && handle != 0) t->HiddenUnsubscribe(handle);  // 0: Add is still at it and takes it back
     }
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]

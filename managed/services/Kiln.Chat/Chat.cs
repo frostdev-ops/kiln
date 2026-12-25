@@ -500,7 +500,8 @@ public static unsafe partial class Chat
             Check(rc, "Chat.Diagnostics.Inject");
         }
 
-        /// <summary>The newest line in the server's chat inbox, or null when it is empty. Tick thread only.</summary>
+        /// <summary>The newest line in the server's chat inbox, or null when it is empty. Tick thread only. The inbox also holds
+        /// hidden lines (<see cref="HiddenLines"/>): their <see cref="ChatLine.Type"/> is 255, and they are not chat.</summary>
         [TickThreadOnly]
         [RequiresCapability(Caps.Service)]
         public static ChatLine? LastLine()

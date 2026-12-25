@@ -228,7 +228,8 @@ public sealed class NetContext
 
     internal EntityId? HiddenSender { get; init; }
 
-    /// <summary>Sends <paramref name="message"/> back to the sender on the same channel.</summary>
+    /// <summary>Sends <paramref name="message"/> back to the sender on the same channel. A reply to a message that came over
+    /// hidden lines (<see cref="OverHiddenLines"/>) goes to every player.</summary>
     public bool Reply<T>(T message) where T : notnull => Channel.SendTo(Sender, message);
 }
 
