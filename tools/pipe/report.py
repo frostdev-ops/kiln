@@ -5,7 +5,7 @@ import json
 
 import formats
 import keys
-from execute import RED_BEFORE
+from execute import NO_TEST, RED_BEFORE
 from formats import PipeError
 
 WIDTH = 118
@@ -129,6 +129,10 @@ def status(run):
     if before:
         lines.append(cut(f"green now, but {RED_BEFORE}: " + ", ".join(f"{s['step']} ({s['message'].removeprefix(RED_BEFORE + ': ')})" for s in before[:3]) +
                          (f" and {len(before) - 3} more" if before[3:] else "")))
+    empty = [s for s in ended if s["verdict"] == "PASS" and s["message"].startswith(NO_TEST)]
+    if empty:
+        lines.append(cut(f"{NO_TEST}: " + ", ".join(f"{s['step']} {s['message'].removeprefix(NO_TEST + ' ')}" for s in empty[:3]) +
+                         (f" and {len(empty) - 3} more" if empty[3:] else "")))
     second = [s for s in ended if s["verdict"] == "PASS" and s.get("again") and s not in before]
     if second:
         lines.append(cut("needed another try: " + ", ".join(f"{s['step']} ({s['again'][-1]})" for s in second[:3]) +

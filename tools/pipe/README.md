@@ -110,7 +110,8 @@ other steps read the same file. The files of an input folder are copies, so the 
 Exit 0 is PASS, everything else FAIL. A step that knows better writes `$PIPE_REPORT`, a JSON object with any of `verdict`,
 `message`, `tests`, `findings`, `facts`, `controls`, `parts`, `health`, `evidence`. A report can make an exit 0 worse and can turn a
 nonzero exit into `UNSURE`, `INFRA` or `BROKEN`, never into `PASS`. `tests.run` counts what really ran, without the skipped ones: 0 makes an
-exit 0 `UNSURE`, since a check that ran nothing proves nothing. Nothing is ever read out of a log.
+exit 0 `UNSURE`, since a check that ran nothing proves nothing. If that is in order (a suite that skips itself where it cannot run), the report says
+`"verdict": "PASS"` itself; then the step is green and `status` names it. Nothing is ever read out of a log.
 When a step ends, everything it started is ended too: also what called `setsid` or lost its parent. Each step runs in a systemd scope of its own
 where systemd gives one (`PIPE_SCOPES=none` switches that off; `PIPE_SCOPE_NAME` is the beginning of the scopes' names), else below a watcher
 that orphans fall back to. In a scope that holds for everything; without one, a process that clears its environment is found as long as the

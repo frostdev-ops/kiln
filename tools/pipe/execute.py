@@ -32,6 +32,7 @@ INFRA_TRIES = 3
 PATIENCE_S = 10          # so long smaller steps may pass one that does not fit; then what runs has to end for it
 GROWS_S = 30             # so long after its start a step's memory may not show yet in what the machine has free
 RED_BEFORE = "red before with the same inputs"
+NO_TEST = "ran no test"
 
 
 # ---------------------------------------------------------------- one step
@@ -266,7 +267,8 @@ def judge(ended, report, limits, bad_report="", bad_outputs=""):
         tests = report.get("tests")
         if said in (None, "PASS") and tests and not tests["run"]:
             why = ", ".join(f"{n} {k}" for k, n in (tests.get("why") or {}).items()) if isinstance(tests.get("why"), dict) else ""
-            return "UNSURE", f"it ran no test ({tests.get('skipped', 0)} skipped{': ' + why if why else ''}), so it says nothing"
+            text = f"{NO_TEST} ({message or str(tests.get('skipped', 0)) + ' skipped' + (': ' + why if why else '')})"
+            return ("PASS", text) if said else ("UNSURE", f"{text}, so it proves nothing")  # with a PASS the step says itself that this is in order
         return (said if said else "PASS"), message
     if said in ("UNSURE", "INFRA", "BROKEN"):
         return said, message or f"exit {ended.exit}"
