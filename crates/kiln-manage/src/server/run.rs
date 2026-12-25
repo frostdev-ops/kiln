@@ -15,6 +15,9 @@
 
 use super::game::LogWatch;
 use super::instance::{ServerInstance, ServerRunner};
+use super::save_proof::Saved;
+#[cfg(unix)]
+use super::save_proof::{self, End, Watch};
 use super::{ServerState, ServerStatus};
 use crate::task::Progress;
 use crate::{Error, ErrorCode, Result};
@@ -838,26 +841,34 @@ pub fn stop(instance: &ServerInstance, progress: &mut dyn Progress) -> Result<Se
                 return Err(Error::new(ErrorCode::Conflict, format!("{n} player(s) are online: {} is not stopped", instance.id)));
             }
             if cfg!(windows) {
-                stop_windows(instance, &process, timeout, progress)
+                stop_windows(instance, &process, timeout, progress).map(|()| None)
             } else {
-                sigint_and_wait(&process, timeout, progress)
+                stop_steam(instance, &process, timeout, progress)
             }
         }
         ServerRunner::Kilnctl => stop_kilnctl(instance, &process, timeout, progress),
-        ServerRunner::Windows => stop_windows(instance, &process, timeout, progress),
+        ServerRunner::Windows => stop_windows(instance, &process, timeout, progress).map(|()| None),
         ServerRunner::Remote | ServerRunner::Rented | ServerRunner::Control => unreachable!(),
     };
-    if let Err(e) = stopped {
-        // (0.2.0-dev.32.14) a server this user may not end (Windows: it runs as administrator, this launcher does not):
-        // the system refuses the Ctrl-C and the end, Kiln.Admin inside the server can still save and stop it
-        if process.alive() && crate::proc::can_end(p) == Some(false) {
-            admin_stop(instance, &process, timeout, &e, progress)?;
-        } else {
-            return Err(e);
+    let hung = match stopped {
+        Ok(h) => h,
+        Err(e) => {
+            // (0.2.0-dev.32.14) a server this user may not end (Windows: it runs as administrator, this launcher does not):
+            // the system refuses the Ctrl-C and the end, Kiln.Admin inside the server can still save and stop it
+            if process.alive() && crate::proc::can_end(p) == Some(false) {
+                admin_stop(instance, &process, timeout, &e, progress)?;
+                None
+            } else {
+                return Err(e);
+            }
         }
+    };
+    if let Some(s) = &hung {
+        progress.report(Some(1.0), &format!("{} stopped: {}", instance.id, s.hung_text()));
+    } else {
+        let saved = save_dir(instance).ok().and_then(|d| super::game::newest_file(&d)).is_some_and(|(_, t, _)| save_before.is_none_or(|b| t > b));
+        progress.report(Some(1.0), &format!("{} stopped{}", instance.id, if saved { ", world saved" } else { "" }));
     }
-    let saved = save_dir(instance).ok().and_then(|d| super::game::newest_file(&d)).is_some_and(|(_, t, _)| save_before.is_none_or(|b| t > b));
-    progress.report(Some(1.0), &format!("{} stopped{}", instance.id, if saved { ", world saved" } else { "" }));
     let st = status(instance)?;
     if st.pid.is_none() {
         // the run ended: its record goes (a later process with its pid is never taken for it anyway)
@@ -923,31 +934,63 @@ fn stop_endpoint_matches(ep: &crate::admin::protocol::Endpoint, pid: u32, starte
         && matches!(ep.host.as_str(), "127.0.0.1" | "::1")
 }
 
-fn sigint_and_wait(process: &StopProcess, timeout: Duration, progress: &mut dyn Progress) -> Result<()> {
-    let p = process.pid();
-    #[cfg(unix)]
-    {
-        process.signal(libc::SIGINT)?;
-        progress.report(Some(0.2), &format!("SIGINT -> pid {p}; waiting up to {} s for the save", timeout.as_secs()));
-        let began = Instant::now();
-        while process.alive() {
-            if began.elapsed() >= timeout { break; }
-            std::thread::sleep(Duration::from_millis(250));
-        }
-        if process.alive() {
-            return Err(Error::new(ErrorCode::Timeout, format!("pid {p} still runs after {} s", timeout.as_secs())));
-        }
-        Ok(())
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = (p, timeout, progress);
-        Err(Error::new(ErrorCode::Unsupported, "SIGINT is a Unix feature"))
+/// Ends a server that hangs after its save. First the note for the status, the report and `kilnctl run`, and the same line
+/// in the Console. A server that ended by itself just now is as good.
+#[cfg(unix)]
+fn end_hung(instance: &ServerInstance, process: &StopProcess, save: &Saved) -> Result<()> {
+    hung_stop_said(instance, save);
+    match process.signal(libc::SIGKILL) {
+        Err(e) if process.alive() => Err(e),
+        _ => Ok(()),
     }
 }
 
+#[cfg(unix)]
+fn hung_stop_said(instance: &ServerInstance, save: &Saved) {
+    let Some(log) = super::console::capture_path(instance) else { return };
+    save_proof::write_note(&log, save);
+    if let Ok(mut f) = std::fs::OpenOptions::new().append(true).open(&log) {
+        use std::io::Write;
+        let _ = writeln!(f, "kiln-launcher: {}: {}", instance.id, save.hung_text());
+    }
+}
+
+/// SIGINT, then the wait for the end. The save and a hang after it: save_proof.rs.
+#[cfg(unix)]
+fn sigint_and_wait(instance: &ServerInstance, process: &StopProcess, timeout: Duration, progress: &mut dyn Progress) -> Result<End> {
+    let mut watch = Watch::running(instance.local_dir()?, save_dir(instance)?, log_path(instance)?);
+    process.signal(libc::SIGINT)?;
+    progress.report(Some(0.2), &format!("SIGINT -> pid {}; waiting up to {} s for the save", process.pid(), timeout.as_secs()));
+    Ok(save_proof::wait_end(&|| process.alive(), &mut watch, timeout))
+}
+
+/// A Steam install on Linux. Returns the save of a stop that hung after it.
+#[cfg(unix)]
+fn stop_steam(instance: &ServerInstance, process: &StopProcess, timeout: Duration, progress: &mut dyn Progress) -> Result<Option<Saved>> {
+    let late = |more: String| Err(Error::new(ErrorCode::Timeout, format!("pid {} still runs after {} s{more}", process.pid(), timeout.as_secs())));
+    match sigint_and_wait(instance, process, timeout, progress)? {
+        End::Itself => Ok(None),
+        End::Late(None) => late(String::new()),
+        // still busy with something: not ended here, as before
+        End::Late(Some(s)) => late(format!("; the world is saved ({})", s.text())),
+        End::Hung(s) => {
+            end_hung(instance, process, &s)?;
+            if let Some(p) = &instance.prefix {
+                std::thread::sleep(Duration::from_secs(3)); // Wine's own end, when it can still end
+                super::procs::end_wine_leftovers(p);
+            }
+            Ok(Some(s))
+        }
+    }
+}
+
+#[cfg(not(unix))]
+fn stop_steam(_instance: &ServerInstance, _process: &StopProcess, _timeout: Duration, _progress: &mut dyn Progress) -> Result<Option<Saved>> {
+    Err(Error::new(ErrorCode::Unsupported, "SIGINT is a Unix feature"))
+}
+
 #[cfg(all(unix, feature = "server"))]
-fn stop_kilnctl(instance: &ServerInstance, process: &StopProcess, timeout: Duration, progress: &mut dyn Progress) -> Result<()> {
+fn stop_kilnctl(instance: &ServerInstance, process: &StopProcess, timeout: Duration, progress: &mut dyn Progress) -> Result<Option<Saved>> {
     let inst = instance.kilnctl_instance()?;
     let unit = inst.unit();
     let active = crate::hostenv::command("systemctl")
@@ -958,20 +1001,34 @@ fn stop_kilnctl(instance: &ServerInstance, process: &StopProcess, timeout: Durat
         // through systemd, so Restart=on-failure does not bring it back
         progress.report(Some(0.2), &format!("systemctl --user stop {unit}"));
         process.act(|| crate::util::run_status(crate::hostenv::command("systemctl").args(["--user", "stop", &unit]), "systemctl --user stop"))?;
-        return Ok(());
+        // `kilnctl run` ended a hang itself and left the note
+        return Ok(save_proof::read_note(&inst.run_log(), &log_path(instance)?).map(|n| n.save));
     }
-    let r = sigint_and_wait(&process, timeout, progress);
+    let end = sigint_and_wait(instance, process, timeout, progress)?;
     let runner = crate::wine::resolve(&inst.wine, &crate::util::home())?;
-    if r.is_err() {
-        process.signal(libc::SIGKILL)?;
-        return Err(Error::new(ErrorCode::Timeout, format!("{} did not stop in {} s: killed; the save may be incomplete", inst.name, timeout.as_secs())));
-    }
+    let hung = match end {
+        // `kilnctl run` may have been the first to end it
+        End::Itself => save_proof::read_note(&inst.run_log(), &log_path(instance)?).map(|n| n.save),
+        End::Hung(s) | End::Late(Some(s)) => {
+            end_hung(instance, process, &s)?;
+            Some(s)
+        }
+        End::Late(None) => {
+            process.signal(libc::SIGKILL)?;
+            return Err(Error::new(ErrorCode::Timeout, format!("{} did not stop in {} s: killed; the save may be incomplete", inst.name, timeout.as_secs())));
+        }
+    };
     progress.report(Some(0.9), "waiting for wineserver");
-    wineserver_wait(&runner, &inst, Duration::from_secs(30))
+    let waited = wineserver_wait(&runner, &inst, Duration::from_secs(30));
+    if hung.is_some() {
+        super::procs::end_wine_leftovers(&inst.prefix);
+        return Ok(hung);
+    }
+    waited.map(|()| None)
 }
 
 #[cfg(not(all(unix, feature = "server")))]
-fn stop_kilnctl(_instance: &ServerInstance, _process: &StopProcess, _timeout: Duration, _progress: &mut dyn Progress) -> Result<()> {
+fn stop_kilnctl(_instance: &ServerInstance, _process: &StopProcess, _timeout: Duration, _progress: &mut dyn Progress) -> Result<Option<Saved>> {
     Err(Error::new(ErrorCode::Unsupported, "kilnctl instances run on Linux"))
 }
 
@@ -1288,6 +1345,7 @@ pub use unix_runner::*;
 mod unix_runner {
     use super::super::instance::Instance;
     use super::super::procs;
+    use super::super::save_proof::{self, End, Watch};
     use crate::util;
     use crate::wine::{self, Runner};
     use crate::{Error, ErrorCode, Result};
@@ -1333,6 +1391,9 @@ mod unix_runner {
     fn log(msg: impl AsRef<str>) {
         eprintln!("kilnctl: {}", msg.as_ref());
     }
+
+    /// How long Wine's launcher may outlive its server: it ends at once when Wine's own server process still answers.
+    const LAUNCHER_WAIT: Duration = Duration::from_secs(if cfg!(test) { 3 } else { 10 });
 
     /// `wineserver -w` for the instance's prefix, bounded: on timeout `wineserver -k`.
     pub fn wineserver_wait(runner: &Runner, inst: &Instance, timeout: Duration) -> Result<()> {
@@ -1455,6 +1516,10 @@ mod unix_runner {
         let run_id = super::new_run_id(&inst.name);
         let started = SystemTime::now();
         let _ = std::fs::remove_file(super::restart_marker(&inst.dir));  // an earlier run's
+        save_proof::clear_note(&inst.run_log());
+        let log_rel = super::super::game::read_config(&inst.server_json()).map(|c| c.log_dir).unwrap_or_else(|_| "./logs".into());
+        let game_log = super::super::game::host_path(&inst.dir, &inst.prefix, &log_rel).join(super::super::game::LOG);
+        let mut watch = Watch::starting(&inst.dir, save, game_log.clone());
         let mut launched = inst.clone();
         launched.env.insert("KILN_RUN_ID".into(), run_id.clone());
         // (0.2.0-dev.33.3) the control port's TCP port, for Kiln (control-port.md section 9)
@@ -1488,12 +1553,40 @@ mod unix_runner {
         let mut stop_at: Option<Instant> = None;
         let mut forwarded = false;
         let mut fallback = false;
+        // a server that hangs after its save, and Wine's launcher that stays although its server is gone (save_proof.rs)
+        let mut hung: Option<save_proof::Saved> = None;
+        let mut ended_launcher = false;
+        let mut gone: Option<Instant> = None;
+        let mut looked = Instant::now();
         let status = loop {
             if let Some(st) = child.try_wait()? {
                 break st;
             }
+            if looked.elapsed() >= Duration::from_secs(1) {
+                looked = Instant::now();
+                watch.look();
+                if hung.is_none() && let Some(p) = server.filter(|&p| procs::alive(p)) {
+                    let late = || stop_at.is_some_and(|t| t.elapsed() >= inst.stop_timeout).then(|| watch.proven()).flatten();
+                    hung = watch.nothing_left().or_else(late).filter(|_| procs::alive(p));
+                    if let Some(s) = &hung {
+                        log(format!("server pid {p} hangs after its save; SIGKILL"));
+                        save_proof::write_note(&inst.run_log(), s);
+                        let _ = procs::signal(p, libc::SIGKILL);
+                    }
+                }
+            }
+            if server.is_none_or(procs::alive) {
+                gone = None;
+            } else if gone.get_or_insert_with(Instant::now).elapsed() >= LAUNCHER_WAIT {
+                log(format!("the server ended {} s ago, but Wine's launcher (pid {}) waits on; SIGKILL", LAUNCHER_WAIT.as_secs(), child.id()));
+                let _ = child.kill();
+                ended_launcher = true;
+                break child.wait()?;
+            }
             if !server.is_some_and(procs::alive) {
-                let found = procs::find_server(&inst.prefix);
+                // this run's only: another run in the prefix has its own `kilnctl run`
+                let ours = |p: &u32| procs::env_value(*p, "KILN_RUN_ID").is_none_or(|id| id == run_id);
+                let found = procs::find_servers(&inst.prefix).into_iter().find(ours);
                 if let Some(p) = found
                     && server != Some(p)
                 {
@@ -1537,15 +1630,40 @@ mod unix_runner {
             && procs::alive(p)
         {
             log(format!("launcher exited; waiting up to {} s for server pid {p}", inst.stop_timeout.as_secs()));
-            if !procs::wait_gone(p, inst.stop_timeout) {
-                log(format!("server pid {p} still running; SIGKILL"));
-                let _ = procs::signal(p, libc::SIGKILL);
+            match save_proof::wait_end(&|| procs::alive(p), &mut watch, inst.stop_timeout) {
+                End::Itself => {}
+                End::Hung(s) | End::Late(Some(s)) => {
+                    log(format!("server pid {p} hangs after its save; SIGKILL"));
+                    save_proof::write_note(&inst.run_log(), &s);
+                    let _ = procs::signal(p, libc::SIGKILL);
+                    hung = Some(s);
+                }
+                End::Late(None) => {
+                    log(format!("server pid {p} still running; SIGKILL"));
+                    let _ = procs::signal(p, libc::SIGKILL);
+                }
             }
         }
         if let Err(e) = wineserver_wait(&runner, inst, Duration::from_secs(30)) {
             log(format!("{e:#}"));
         }
-        let code = exit_code(status);
+        // `kilnctl stop` or the launcher ended it and left the note, or someone else killed it: the logs and the save decide
+        hung = hung.or_else(|| save_proof::read_note(&inst.run_log(), &game_log).map(|n| n.save));
+        let killed = hung.is_some() || ended_launcher || status.signal() == Some(libc::SIGKILL);
+        if killed {
+            watch.look();
+            hung = hung.or_else(|| watch.proven());
+            let left = procs::end_wine_leftovers(&inst.prefix);
+            if !left.is_empty() {
+                log(format!("ended what Wine left without its server process: {}", left.join(", ")));
+            }
+        }
+        // a save on disk is a clean stop: systemd and restart scripts must not read it as a crash
+        let code = if hung.is_some() { 0 } else { exit_code(status) };
+        if let Some(s) = &hung {
+            save_proof::write_note(&inst.run_log(), s);
+            log(format!("{}: {}", inst.name, s.hung_text()));
+        }
         log(format!(
             "{} exited after {} ({}{})",
             inst.name,
@@ -1837,6 +1955,140 @@ mod restart_tests {
         drop(reaper.join().unwrap());
         assert!(!called.exists(), "wineserver was never called");
         drop(other);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A program that waits as long as its Child is there, with the name /proc knows it by (its file's) and a prefix, like
+    /// one of Wine's.
+    #[cfg(target_os = "linux")]
+    fn named(name: &str, root: &Path, prefix: &Path, run: &str) -> std::process::Child {
+        let link = root.join(crate::util::uuid_v4().unwrap()).join(name);
+        std::fs::create_dir_all(link.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink("/bin/sh", &link).unwrap();
+        let mut c = std::process::Command::new(link);
+        c.args(["-c", "read x"]).stdin(std::process::Stdio::piped()).env("WINEPREFIX", prefix).env("KILN_RUN_ID", run);
+        c.spawn().unwrap()
+    }
+
+    /// A server that saves and then hangs in Steam's shutdown while Wine's launcher waits for it for ever, as in the two
+    /// hangs of 2026-12-25: `kilnctl run` ends both and exits 0 (75 when Kiln.Admin asked for a restart), so no unit or
+    /// script takes it for a crash. Without a proven save nothing changes: the server is left alone, and its end by a
+    /// signal is passed on.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_foreground_runner_ends_a_server_that_hangs_after_its_save() {
+        use super::super::procs;
+        use super::super::save_proof::{self, tests as sp};
+        save_proof::TEST_QUIET.with(|q| q.set(Duration::from_millis(1500)));
+        let root = temp("hung-run");
+        let bin = root.join("wine/bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        for f in ["wine", "wineserver"] {
+            std::fs::write(bin.join(f), b"#!/bin/sh\nexit 0\n").unwrap();
+            std::fs::set_permissions(bin.join(f), std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        for (what, saved, restart, want) in [("saved", true, false, 0), ("saved, a restart asked for", true, true, RESTART_EXIT_CODE), ("not saved", false, false, 137)] {
+            let s = sp::Server::new("run");
+            std::fs::write(s.dir.join(super::super::game::EXE), b"MZ").unwrap();
+            let inst = super::super::instance::Instance {
+                name: format!("km-hung-{}", crate::util::uuid_v4().unwrap()),
+                file: root.join("srv.toml"),
+                dir: s.dir.clone(),
+                prefix: root.join("pfx"),
+                wine: crate::wine::WineSpec::Path(bin.join("wine")),
+                query_port: 15996,
+                backup_dir: root.join("backups"),
+                stop_timeout: Duration::from_secs(5),
+                kiln: super::super::instance::Kiln {
+                    source: root.join("src"),
+                    build: root.join("out"),
+                    policy: Default::default(),
+                    policy_explicit: false,
+                    samples: false,
+                },
+                env: Default::default(),
+                steamcmd: None,
+                control_port: None,
+            };
+            std::fs::create_dir_all(&inst.prefix).unwrap();
+            let (mut server, mut play) = (None, None);
+            let t0 = Instant::now();
+            let code = unix_runner::run_foreground_with(None, &inst, &mut |_, launched| {
+                let srv = named("enshrouded_server.exe", &root, &inst.prefix, &launched.env["KILN_RUN_ID"]);
+                let pid = srv.id();
+                server = Some(srv);
+                if restart {
+                    mark(&launched.dir, &launched.env["KILN_RUN_ID"]);
+                }
+                let (dir, log, folder, prefix) = (s.dir.clone(), s.log(), root.clone(), inst.prefix.clone());
+                play = Some(std::thread::spawn(move || {
+                    let add = |p: &Path, t: &str| {
+                        use std::io::Write;
+                        std::fs::OpenOptions::new().create(true).append(true).open(p).unwrap().write_all(t.as_bytes()).unwrap();
+                    };
+                    std::thread::sleep(Duration::from_millis(1500));
+                    let kiln = dir.join("kiln/logs/kiln.log");
+                    add(&log, sp::BEGAN);
+                    add(&kiln, sp::KILN_BEGAN);
+                    if saved {
+                        std::fs::write(dir.join("savegame/world0.ksd"), sp::world(18, 1798190060)).unwrap();
+                        add(&kiln, sp::KILN_WRITTEN);
+                    }
+                    add(&log, sp::LEFT);
+                    add(&log, sp::STEAM);
+                    (!saved).then(|| {
+                        std::thread::sleep(Duration::from_secs(5));
+                        assert!(procs::alive(pid), "a save that is not proven: nothing is ended");
+                        procs::signal(pid, libc::SIGKILL).unwrap(); // what `kilnctl stop` does after its wait
+                        // the next run in the same prefix is not this run's server
+                        named("enshrouded_server.exe", &folder, &prefix, "another-run")
+                    })
+                }));
+                // Wine's launcher, which no server process of Wine wakes any more
+                Ok(named("start.exe", &root, &inst.prefix, &launched.env["KILN_RUN_ID"]))
+            }, false).unwrap();
+            let next = play.unwrap().join().unwrap();
+            assert_eq!(code, want, "{what}");
+            assert!(t0.elapsed() < Duration::from_secs(40), "{what}: {:?}", t0.elapsed());
+            let mut server = server.unwrap();
+            assert!(!procs::alive(server.id()), "{what}: the server is gone");
+            server.wait().unwrap();
+            if let Some(mut n) = next {
+                assert!(procs::alive(n.id()), "{what}: the next run's server is left alone");
+                n.kill().unwrap();
+                n.wait().unwrap();
+            }
+            let note = save_proof::read_note(&inst.run_log(), &s.log());
+            assert_eq!(note.map(|n| n.save.revision), saved.then_some(18), "{what}: the note for the status");
+            save_proof::clear_note(&inst.run_log());
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// What a dead wineserver leaves: Wine's own helpers in this prefix are ended, nothing else, and nothing at all while a
+    /// wineserver is there.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn only_wines_own_helpers_without_a_wineserver_are_ended() {
+        use super::super::procs;
+        let root = temp("leftovers");
+        let (pfx, elsewhere) = (root.join("pfx"), root.join("other"));
+        for d in [&pfx, &elsewhere] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        let start = |name: &str, prefix: &Path| named(name, &root, prefix, "run");
+        let (mut launcher, mut tool, mut foreign) = (start("start.exe", &pfx), start("mytool.exe", &pfx), start("services.exe", &elsewhere));
+        let ws = FakeWineserver::start(&pfx, true, "60");
+        assert!(procs::end_wine_leftovers(&pfx).is_empty());
+        assert!(procs::alive(launcher.id()), "a wineserver is there: Wine ends them itself");
+        drop(ws);
+        assert_eq!(procs::end_wine_leftovers(&pfx), [format!("start.exe (pid {})", launcher.id())]);
+        launcher.wait().unwrap();
+        assert!(procs::alive(tool.id()) && procs::alive(foreign.id()));
+        for c in [&mut tool, &mut foreign] {
+            let _ = c.kill();
+            let _ = c.wait();
+        }
         let _ = std::fs::remove_dir_all(&root);
     }
 

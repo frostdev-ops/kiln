@@ -47,7 +47,7 @@ required.
 | `query_port` | `15637` | UDP query port; must equal `queryPort` in `enshrouded_server.json` (preflight fails otherwise) |
 | `backup_dir` | `<dir>.backups` | Savegame tars |
 | `require_ntsync` | | Read and ignored since 0.2.0-dev.33.34: a server starts with ntsync, with fsync or, with a warning, with neither |
-| `stop_timeout` | `90` | Seconds `stop` (and `run` after its launcher exits) wait for the save; 10-900 |
+| `stop_timeout` | `90` | Seconds `stop` (and `run` after its launcher exits) wait for the save; 10-900. Since 0.2.0-dev.33.35 a server that hangs after a save proven to be on disk is ended earlier ([below](#a-stop-that-hangs)) |
 | `[kiln] source` | the tree kilnctl was built from | Kiln checkout: `tools/deploy-server.sh`, `sigdb/`, `tools/sigport/sigdb_check.py` |
 | `[kiln] build` | `<source>/native/build` | Kiln build output (`KILN_OUT`) that `deploy` lays out |
 | `[kiln] policy` | `"ask"` | Written to `kiln/kiln.json` on deploy. Servers warn and continue under `"ask"`. Use `"verified-only"` with `policy_explicit = true` to stay idle on an unverified build, or `"any"` for labs. New instances created with `--policy verified-only` set the marker, and deploy writes `server.policy` in `kiln.json`. Older unmarked defaults use `"ask"`. Keep the marker when editing an instance's policy to explicitly replace its existing override. |
@@ -89,8 +89,8 @@ programs may use it.
 | `run <name>` | Foreground server (systemd's `ExecStart`); see "Process model". Since 0.2.0-dev.32.9 a start whose world loads without Kiln's mods (policy `verified-only` on an unverified build, no `kiln/sigdb/server.json`, or `kiln/` without `dinput8.dll` or `kiln/kiln-core.dll`) backs up the savegame folder and Kiln's world records to `<backup_dir>/<name>-before-mods-off/<UTC stamp>/` first and logs where (no new copy when the world is unchanged since the newest one); a failed backup exits 1 before Wine starts, with the folder and the ways out in the line ([dedicated-servers.md](dedicated-servers.md#a-start-without-kilns-mods-backs-up-the-world-first-020-dev329)) |
 | `start <name> [--systemd] [--timeout S]` | Preflight, then `kilnctl run` detached (`setsid`, output appended to `~/.local/state/kiln/<name>.run.log`, rotated at 8 MB); waits for `LoadEcsScene to Run` in the game log written after the start (default 300 s). `--systemd` starts `kiln@<name>` instead and waits the same way. Already running: says so, exit 0. (0.2.0-dev.32.15) Before the preflight, when Kiln is installed: one build pack sync, as `build-packs`, bounded at 5 s to reach frostdev.io and 30 s in all (a failure is one line; the start goes on) |
 | `build-packs <name>` | (0.2.0-dev.32.15) Reads the build pack index on frostdev.io and keeps the instance's server folder in step with it: removes withdrawn packs and packs for another Kiln, installs the newest pack for the server exe when the instance's Kiln has no verified record of it, lands its engine profile ([build-packs.md](build-packs.md)). One line per step; exit 0 when the index was read or none is published yet (404). Needs the `crucible` https client |
-| `stop <name> [--timeout S]` | If `kiln@<name>` is active: `systemctl --user stop` (so `Restart=on-failure` does not bring it back). Otherwise SIGINT to the server, wait up to `stop_timeout`, `wineserver -w`. Reports whether a save was written during the stop. On timeout: SIGKILL + `wineserver -k`, exit 1 |
-| `status <name>` | Install/build id, prefix, wine version, pid, uptime, world state (last `Switching state` line), UDP bound, the sync Wine uses (`sync`: ntsync, fsync or neither, read from the running process), unit state, Kiln policy and its build line from `kiln.log`, the registry edits that wait for a restart (since 0.2.0-dev.31.17: `registry  2 registry edits wait for a restart: <mod> balance.levelCap, ...` from `kiln/state/registry.json`'s `RestartRequired` rows, `kiln_manage::registry_restart`), the Gate's line (since 0.2.0-dev.32: `gate      12 holds (3 mods), 2 old-SDK layers below new ones, 0 drifted`, from registry.json's Gate members; absent before the Gate), save, backups. Exit 0 running, 3 stopped |
+| `stop <name> [--timeout S]` | If `kiln@<name>` is active: `systemctl --user stop` (so `Restart=on-failure` does not bring it back). Otherwise SIGINT to the server, wait up to `stop_timeout`, `wineserver -w`. Reports whether a save was written during the stop. On timeout: SIGKILL + `wineserver -k`, exit 1. Since 0.2.0-dev.33.35 a game that hangs after its save is ended with "the world is saved (...)" and exit 0 ([A stop that hangs](#a-stop-that-hangs)) |
+| `status <name>` | Install/build id, prefix, wine version, pid, uptime, world state (last `Switching state` line), UDP bound, the sync Wine uses (`sync`: ntsync, fsync or neither, read from the running process), unit state, Kiln policy and its build line from `kiln.log`, the registry edits that wait for a restart (since 0.2.0-dev.31.17: `registry  2 registry edits wait for a restart: <mod> balance.levelCap, ...` from `kiln/state/registry.json`'s `RestartRequired` rows, `kiln_manage::registry_restart`), the Gate's line (since 0.2.0-dev.32: `gate      12 holds (3 mods), 2 old-SDK layers below new ones, 0 drifted`, from registry.json's Gate members; absent before the Gate), save, backups. Stopped: `Last stop: the world is saved (...)` when the game hung after its save (0.2.0-dev.33.35). Exit 0 running, 3 stopped |
 | `logs <name> [-n N] [-f] [--kiln\|--run]` | Game log (CRs stripped), `kiln/logs/kiln.log`, or the detached runner's output |
 | `supervise <server folder> [--steamcmd PATH]` | (0.2.0-dev.31.31, Windows) A plain dedicated server's supervisor: starts the server without a window, then starts it again after a restart Kiln.Admin asked for or a crash, with the backoff and limit of its `kiln/data/kiln-admin/supervisor.json`, SteamCMD first when asked; Ctrl-C stops the server with its save. On Linux the unit `kiln@<name>` does this. [launcher/servers.md](launcher/servers.md) "Supervision" (and the Task Scheduler entry) |
 | `backup <name>` | `tar -czf <backup_dir>/<name>-savegame-<UTC stamp>.tar.gz` of the save folder (`saveDirectory`). While the server runs, a tar that sees the save change (GNU tar exit 1) is retried up to 3 times |
@@ -219,6 +219,10 @@ start (adds `gameSettings`). kilnctl never edits an existing file; change the po
 - After the launcher exits, `run` waits for the server process (up to `stop_timeout`), then `wineserver -w` (30 s,
   then `wineserver -k`), and exits with the launcher's status (128 + signal when killed). A crashed server gives a
   non-zero status, which `Restart=on-failure` acts on.
+- **A server that is gone while its launcher stays (0.2.0-dev.33.35).** Wine's launcher ends together with the server. When
+  Wine's own server process has died it can't, and `run` waited for ever. Now `run` ends the launcher 10 s after the server
+  is gone, then the helpers Wine left in this prefix (only Wine's own programs, only while no wineserver runs there). It
+  follows only the server of its own run (`KILN_RUN_ID`), never one another `kilnctl run` started in the prefix.
 - **Restarts asked for by an admin tool (0.2.0-dev.30.9).** `run` gives the server `KILN_RUN_ID` (a new id per run)
   and, when it is a systemd unit's main process (`SYSTEMD_EXEC_PID` is its pid, or `INVOCATION_ID` is set on older
   systemd), `KILN_RESTART=kilnctl`; Kiln.Admin then tells admin tools that a restart comes back. Kiln.Admin's
@@ -235,6 +239,30 @@ start (adds `gameSettings`). kilnctl never edits an existing file; change the po
   `kilnctl update` it does not port Kiln's symbols or boot the lab gate. As a unit's main process `run` also writes
   `kiln/data/kiln-admin/supervisor-state.json` (`via: "kilnctl"`, the run, the last exit and update) for admin tools;
   crash restarts stay systemd's (below), `supervisor.json`'s crash-restart numbers are not used here.
+
+### A stop that hangs
+On Linux a server now and then saves its world and then hangs while it takes Steam down (the last line of its log is
+`start destruction step Init_Steamworks`). Until 0.2.0-dev.33.34 `kilnctl stop` ended it after `stop_timeout` with "the save
+may be incomplete" and exit 1. Since 0.2.0-dev.33.35 `kilnctl stop`, `kilnctl run`, the server image and the Kiln Launcher
+look whether the save is on disk. It counts as saved only when all of this is true:
+- The game left its `Shutdown` state, which ends when no save is pending or running.
+- The save on disk is this stop's: `kiln.log` names the revision and time of its last world write, and the world file has the
+  same two. On a server without Kiln: the game left that state in under 9 s (it gives up after 10 s), logged no failed save,
+  and the file's revision is higher than before the stop.
+- The world file is whole: it is as long as its header says, and the directory at its end is there and points into it.
+- The mods' data of that revision is there, when the revision before had some.
+
+The time that passed never counts as proof. With the proof, Kiln says *the world is saved (world0.ksd, revision 18, 41.9
+KB, 2026-12-25 09:14:20Z). The game then hung while shutting down, so Kiln ended it*, and `stop` and `run` exit 0 (`run`
+exits 75 when an admin tool asked for a restart), so neither systemd nor a restart script takes it for a crash. `status` and
+the support report show it as "Last stop" until the next start. Without the proof everything is as before: the full
+`stop_timeout`, the warning, exit 1.
+
+**How long it waits.** With the proof, 30 s in which no log, save, backup, mod data or `kiln/state` file changes, and only
+while the game is in that one step. Everything that writes comes before it and has its own limit: the mods' `OnUnload`
+(5 s), Kiln.Saves' writer (6 s), the game's save (10 s). After it come only the exit steps of Kiln and of native plugins,
+and these can't run while the step hangs. A game that hangs anywhere else gets the full `stop_timeout`, and is then told
+apart by the same proof.
 
 ## systemd (user units)
 Files in `runner/systemd/`:

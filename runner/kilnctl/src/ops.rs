@@ -256,7 +256,7 @@ fn unit_running(unit: &str) -> bool {
     matches!(unit_state(unit).as_deref(), Some("active" | "activating" | "reloading" | "deactivating"))
 }
 
-fn log_path(inst: &Instance) -> PathBuf {
+pub(crate) fn log_path(inst: &Instance) -> PathBuf {
     let cfg = server::read_config(&inst.server_json()).ok();
     let dir = cfg.map(|c| c.log_dir).unwrap_or_else(|| "./logs".into());
     server::host_path(&inst.dir, &inst.prefix, &dir).join(server::LOG)
@@ -319,7 +319,7 @@ pub fn start(_inst: &Instance, _systemd: bool, _timeout: Duration) -> Result<()>
 }
 
 #[cfg(not(unix))]
-pub fn stop(_inst: &Instance, _timeout: Option<Duration>) -> Result<()> {
+pub fn stop(_inst: &Instance, _timeout: Option<Duration>) -> Result<Stopped> {
     bail!("{}", util::UNIX_ONLY)
 }
 
@@ -379,8 +379,18 @@ fn report_save(inst: &Instance, before: Option<SystemTime>) {
     }
 }
 
+/// How a stop went that did not fail.
+#[cfg_attr(not(unix), allow(dead_code))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Stopped {
+    Clean,
+    /// The world was saved, then the game hung while shutting down and was ended (kiln_manage::server::save_proof).
+    HungAfterSave,
+}
+
 #[cfg(unix)]
-pub fn stop(inst: &Instance, timeout: Option<Duration>) -> Result<()> {
+pub fn stop(inst: &Instance, timeout: Option<Duration>) -> Result<Stopped> {
+    use kiln_manage::server::save_proof::{self, End, Watch};
     let timeout = timeout.unwrap_or(inst.stop_timeout);
     let unit = inst.unit();
     let before = server::newest_file(&save_dir(inst)).map(|(_, t, _)| t);
@@ -391,30 +401,55 @@ pub fn stop(inst: &Instance, timeout: Option<Duration>) -> Result<()> {
         util::run_status(Command::new("systemctl").args(["--user", "stop", &unit]), "systemctl --user stop")?;
         println!("{} stopped after {:.1} s ({unit}: {})", inst.name, t0.elapsed().as_secs_f64(),
             unit_state(&unit).unwrap_or_else(|| "?".into()));
+        if let Some(n) = save_proof::read_note(&inst.run_log(), &log_path(inst)) {
+            println!("{}: {}", inst.name, n.save.hung_text()); // `kilnctl run` ended it
+            return Ok(Stopped::HungAfterSave);
+        }
         report_save(inst, before);
-        return Ok(());
+        return Ok(Stopped::Clean);
     }
     let Some(pid) = procs::find_server(&inst.prefix) else {
         println!("{} is not running", inst.name);
-        return Ok(());
+        return Ok(Stopped::Clean);
     };
     let runner = wine::resolve(&inst.wine, &util::home())?;
+    let mut watch = Watch::running(&inst.dir, save_dir(inst), log_path(inst));
     procs::signal(pid, libc::SIGINT).with_context(|| format!("SIGINT to pid {pid}"))?;
     println!("SIGINT -> pid {pid}; waiting up to {} s for the save", timeout.as_secs());
-    if !procs::wait_gone(pid, timeout) {
-        let _ = procs::signal(pid, libc::SIGKILL);
-        let _ = runner.wineserver(inst).arg("-k").status();
-        bail!("{} still running after {} s: killed (SIGKILL, wineserver -k); the save may be incomplete", inst.name, timeout.as_secs());
+    let hung = match save_proof::wait_end(&|| procs::alive(pid), &mut watch, timeout) {
+        // `kilnctl run` may have been the first to end it
+        End::Itself => save_proof::read_note(&inst.run_log(), &log_path(inst)).map(|n| n.save),
+        End::Hung(save) | End::Late(Some(save)) => {
+            save_proof::write_note(&inst.run_log(), &save);
+            let _ = procs::signal(pid, libc::SIGKILL);
+            Some(save)
+        }
+        End::Late(None) => {
+            let _ = procs::signal(pid, libc::SIGKILL);
+            let _ = runner.wineserver(inst).arg("-k").status();
+            procs::end_wine_leftovers(&inst.prefix);
+            bail!("{} still running after {} s: killed (SIGKILL, wineserver -k); the save may be incomplete", inst.name, timeout.as_secs());
+        }
+    };
+    if let Some(save) = hung {
+        // the time Wine needs to end by itself, then what it left if its own server process is gone too
+        let _ = wineserver_wait(&runner, inst, Duration::from_secs(30));
+        procs::end_wine_leftovers(&inst.prefix);
+        println!("{} stopped after {:.1} s: {}", inst.name, t0.elapsed().as_secs_f64(), save.hung_text());
+        return Ok(Stopped::HungAfterSave);
     }
     let exited = t0.elapsed();
     wineserver_wait(&runner, inst, Duration::from_secs(30))?;
     println!("{} stopped: server exited after {:.1} s, wineserver gone after {:.1} s", inst.name, exited.as_secs_f64(), t0.elapsed().as_secs_f64());
     report_save(inst, before);
-    Ok(())
+    Ok(Stopped::Clean)
 }
 
 pub fn status(inst: &Instance) -> Result<i32> {
     let pid = procs::find_server(&inst.prefix);
+    if pid.is_none() && let Some(n) = kiln_manage::server::save_proof::read_note(&inst.run_log(), &log_path(inst)) {
+        println!("Last stop: {}", n.text());
+    }
     if pid.is_none() && let Some(stop) = crate::run::last_stop(inst) {
         println!("Last start stopped by Kiln: {}\n{}", stop.reason, stop.advice);
     }

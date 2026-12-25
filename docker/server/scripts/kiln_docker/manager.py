@@ -642,6 +642,11 @@ class ServerManager:
             if res.returncode != 0:
                 detail = (res.stderr or res.stdout or "").strip()
                 log_warn(f"kilnctl stop exited {res.returncode}: {detail}")
+            else:
+                # a stop that hung after its save: kilnctl ended the game and says that the world is saved
+                for line in (res.stdout or "").splitlines():
+                    if "the world is saved" in line:
+                        log_warn(line.strip())
         except (OSError, subprocess.TimeoutExpired) as exc:
             log_warn(f"kilnctl stop failed: {exc}")
 

@@ -195,6 +195,13 @@ The process then exits with a code that says so; restarting gives the same stop,
 - Kiln's own tools never restart on it: `kilnctl run` passes the status on and starts nothing again, `kilnctl start`
   waits for the world and reports the failed start, and the Kiln Launcher restarts a server only when you press Restart.
 
+### A stop that hangs after the save
+
+On Linux a server now and then hangs at the very end of its shutdown, after its world was saved. Since 0.2.0-dev.33.35
+`kilnctl`, the server image and the Kiln Launcher check that this stop's save is complete on disk. If it is, they end the
+game after 30 s without any change, say "the world is saved", and report a clean stop (exit status 0). If it can't be proven
+they wait the full time and warn, as before. What counts as proof: [kilnctl.md](kilnctl.md#a-stop-that-hangs).
+
 ### Restarts from an admin tool
 
 Since 0.2.0-dev.30.9 an admin tool (Kilnwarden, through Kiln.Admin's `server_restart`) can restart the server: a

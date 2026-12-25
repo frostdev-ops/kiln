@@ -13,6 +13,7 @@ import unittest
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 import helpers  # noqa: F401
 from helpers import make_env_for_root
@@ -156,6 +157,31 @@ class CronAndManagerTests(unittest.TestCase):
                 json.loads(p.read_text())["reason"] for p in (root / "backups").glob("*.manifest.json")
             )
             self.assertEqual(reasons, ["manual", "shutdown"])
+
+    def test_a_stop_that_hung_after_its_save_says_so_and_warns_of_no_loss(self) -> None:
+        said = (
+            "SIGINT -> pid 77; waiting up to 90 s for the save\n"
+            "enshrouded stopped after 31.4 s: the world is saved (world0.ksd, revision 18, 41.9 KB, 2026-12-25 09:14:20Z). "
+            "The game then hung while shutting down, so Kiln ended it\n"
+        )
+        lost = "enshrouded still running after 90 s: killed (SIGKILL, wineserver -k); the save may be incomplete"
+        for rc, out, err, want in (
+            (0, said, "", [said.splitlines()[1]]),
+            (0, "enshrouded stopped: server exited after 1.2 s\nlast save 2 s ago\n", "", []),
+            (1, "", lost, [f"kilnctl stop exited 1: {lost}"]),
+        ):
+            with self.subTest(rc=rc, out=out), tempfile.TemporaryDirectory() as td:
+                proc = _FakePopenProc()
+
+                def stop(cmd: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
+                    proc.set_exit(0)
+                    return subprocess.CompletedProcess(cmd, rc, out, err)
+
+                mgr = manager.ServerManager(environ=make_env_for_root(Path(td)), run_fn=stop, enable_socket=False)
+                mgr.proc = proc
+                with mock.patch.object(manager, "log_warn") as warn:
+                    mgr._stop_server()
+                self.assertEqual([c.args[0] for c in warn.call_args_list], want)
 
     def test_manager_halts_on_refusal_exit_code_2(self) -> None:
         with tempfile.TemporaryDirectory() as td:

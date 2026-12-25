@@ -135,6 +135,42 @@ pub fn programs_in(prefix: &Path) -> Vec<String> {
     v.into_iter().map(|(p, c)| format!("{c} (pid {p})")).collect()
 }
 
+/// Ends what a killed server leaves in `prefix` when Wine's own server process is gone too: Wine's helpers wait for it
+/// for ever then, `wineserver -k` reaches nothing, and `kilnctl run` would wait for the launcher among them. Only Wine's
+/// own programs, only without a wineserver, and only those still there after two seconds. Returns what was ended.
+#[cfg(target_os = "linux")]
+pub fn end_wine_leftovers(prefix: &Path) -> Vec<String> {
+    let want = canon(prefix);
+    let left = || -> Vec<(u32, String)> {
+        if wineserver(prefix).is_some() {
+            return Vec::new();
+        }
+        pids()
+            .into_iter()
+            .filter(|&p| alive(p) && in_prefix(p, &want))
+            .filter_map(|p| Some((p, fs::read_to_string(format!("/proc/{p}/comm")).ok()?.trim_end().to_string())))
+            .filter(|(_, c)| WINE_OWN.contains(&c.as_str()))
+            .collect()
+    };
+    let first = left();
+    if first.is_empty() {
+        return Vec::new();
+    }
+    std::thread::sleep(Duration::from_secs(2));
+    let mut ended = Vec::new();
+    for (p, c) in left().into_iter().filter(|x| first.contains(x)) {
+        if signal(p, libc::SIGKILL).is_ok() {
+            ended.push(format!("{c} (pid {p})"));
+        }
+    }
+    ended
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn end_wine_leftovers(_prefix: &Path) -> Vec<String> {
+    Vec::new()
+}
+
 /// Server processes running in `prefix`.
 pub fn find_servers(prefix: &Path) -> Vec<u32> {
     let want = canon(prefix);
