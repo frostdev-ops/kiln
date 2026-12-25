@@ -58,8 +58,13 @@ All calls run on the tick thread, on a server.
 - `Status` turns from `Pending` to `Active` a step or two after `Add`, whether or not a player is near. From then on
   the prompt is there for a player within `RangeMeters`, also when nobody moves.
 - `RangeMeters` narrows the game's own reach and never widens it: the game shows a prompt only to a player within about
-  1.25 m of the entity's body. `RangeMeters` is measured to the entity's position, so on a large creature choose at
-  least half its length and 1.25 m: with less, a player at its side can see a prompt that the server then declines.
+  1.25 m of the entity's body (2.5 m in build mode). The server's game looks at that itself and picks what a press
+  is for, so it should hold for a changed client too.
+- `RangeMeters` is measured to the entity's position, and a press counts up to 2 m past it (since 0.2.0-dev.33.33; before,
+  up to the range itself). So on a large creature choose at least how far its body reaches from its position (half its
+  length, if the position is in the middle): then every prompt a player sees can be pressed. With less, a player at its
+  far end sees a prompt that the server declines. Kiln can't hide it there: the game's "offered" mark is the entity's, the
+  same for every player, and stays on once it was on. A handler that needs an exact distance measures it itself.
 - If the entity already had a `CheckPlayerInRange`, that distance decides from where the game offers it; `RangeMeters`
   still decides who may accept.
 - `Replace` does not wait: `Status` says `Pending` until the new offer is on. A player who pressed E on the old one
@@ -73,7 +78,8 @@ All calls run on the tick thread, on a server.
   ones it added. If the game replaced the offer meanwhile, Kiln leaves it alone.
 - When your mod unloads, Kiln removes its offers. Entities that go away drop their offers. When the server world
   closes, including a host returning to the menu, every offer and handler is dropped. Add offers again in the next world.
-- At acceptance, the server checks the guest's distance to the target's current position against `RangeMeters`. The
-  game validates the current offer ID. A nearby player can keep a prompt active for the target; each guest must be in
-  range to accept it.
+- At acceptance, the server checks the guest's distance to the target's current position against `RangeMeters` + 2 m.
+  The game validates the current offer ID. A nearby player can keep a prompt active for the target; each guest must be
+  in range to accept it. A press from farther off is declined, and the log says so once for each prompt of your mod in a
+  world: its words or verb, the distance and the limit. In build mode the distance is the character's, not the spark's.
 - Needs kiln.gameplay with `component_change` and kiln.world (`Offers.Available`).

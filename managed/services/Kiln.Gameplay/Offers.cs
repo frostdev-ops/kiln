@@ -37,7 +37,9 @@ public sealed record OfferOptions
 {
     /// <summary>The interaction sequence (<see cref="OfferSequences"/>); 0 = Touch.</summary>
     public uint Sequence { get; init; }
-    /// <summary>How close the player must be, in metres (1..255); 0 = 32.</summary>
+    /// <summary>How close the player must be to the entity's position, in metres (1..255); 0 = 32. A press counts up to 2 m past
+    /// it (since 0.2.0-dev.33.33): the game lets a player press from about 1.25 m off the entity's body, so a body that reaches
+    /// no farther than this from its position has no prompt that does nothing.</summary>
     public byte RangeMeters { get; init; }
     /// <summary>Other offers nearby win the prompt (the game's reduceInteractionWeight).</summary>
     public bool LowPriority { get; init; }
@@ -119,6 +121,8 @@ public static class Offers
     }
 
     private static readonly Dictionary<uint, Entry> Entries = new();
+    /// <summary>The prompts (mod, words, range) of which a press turned down for its distance is in the log; once each in a world.</summary>
+    private static readonly HashSet<(string Mod, uint Verb, byte Range)> Warned = [];
     private static readonly HashSet<ModContext> Watched = new(ReferenceEqualityComparer.Instance);
     private static IDisposable? _tick;
     private static int _tickGeneration = -1;
@@ -286,6 +290,14 @@ public static class Offers
     /// <summary>CheckPlayerInRange (1 byte, distanceInMeter): the offer's range and the game's margin.</summary>
     internal static byte[] RangeBytes(Spec s) => [(byte)Math.Min(s.Range + RangeMargin, byte.MaxValue)];
 
+    // The server's own game picks what a player presses: only what is within 1.25 m of them by its body (docs/re/gameplay.md,
+    // "Who picks what a press is for"). The range is measured to the entity's position, so the body's length is the mod's to
+    // allow for, and the 1.25 m are ours; the rest of the 2 m is for what a running creature moves until the press gets here.
+    private const int PressMargin = 2;
+
+    /// <summary>From how far a press is taken, in metres to the entity's position.</summary>
+    internal static int PressReach(Spec s) => s.Range + PressMargin;
+
     private static void SyncWorld()
     {
         var session = Lifecycle.ServerSession;
@@ -293,6 +305,7 @@ public static class Offers
         // advances only on the next boot, so drop the previous server's handlers in Idle.
         if (_worldSession == session && Lifecycle.Phase != ServerPhase.Idle) return;
         _worldSession = session;
+        Warned.Clear();
         if (Entries.Count == 0) return;
         var hadCustom = Entries.Values.Any(static e => e.Spec.Text != null);
         Entries.Clear();
@@ -616,8 +629,15 @@ public static class Offers
         if (entry == null) return false;
         if (entry.Pending.Count > 0 || entry.Removing || entry.Lost || entry.Owner is { Alive: false } || !HasSupport(entry)) return true;
         var w = World;
-        return w.Position(guest) is not { } from || w.Position(entry.Entity) is not { } to ||
-               !(from.DistanceTo(to) <= entry.Spec.Range);
+        if (w.Position(guest) is not { } from || w.Position(entry.Entity) is not { } to) return true;
+        var distance = from.DistanceTo(to);
+        if (distance <= PressReach(entry.Spec)) return false;
+        var s = entry.Spec;
+        if (Warned.Add((ModInvoke.Name(entry.Owner), s.Verb, s.Range)))
+            Log(entry, FormattableString.Invariant($"with {(s.Text is { } text ? $"the words \"{text}\"" : $"verb 0x{s.Verb:X8}")} turned down a press from {Math.Ceiling(distance * 10) / 10} m. ") +
+                       $"It takes one up to {PressReach(s)} m from the entity's position (RangeMeters {s.Range} and {PressMargin} m). If the entity's body reaches that far, " +
+                       "give it a larger RangeMeters. This is said once for a prompt");
+        return true;
     }
 
     /// <summary>An accepted interaction (the game's InteractionAcceptedEvent): runs the owner's handler.</summary>
@@ -637,6 +657,7 @@ public static class Offers
     {
         Entries.Clear();
         Watched.Clear();
+        Warned.Clear();
         _tick?.Dispose();
         _tick = null;
         _tickGeneration = -1;
