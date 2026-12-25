@@ -144,11 +144,13 @@ struct CallSite {
     uint8_t original[5] = {}, patched[5] = {};
     safetyhook::Allocation relay;        // near the exe, kept for the process
     uint8_t* stub = nullptr;             // arena: jmp [head]
-    // Where a Kiln detour that sits on the call ends its chain while the call is wrapped: `call [head]; jmp [back]`.
-    // The detour already copied the game's call into its trampoline, so the bytes at the site are the detour's.
+    // Where a Kiln detour that sits on the call ends its chain while the call is wrapped: `push [back]; jmp [head]`, the
+    // game's call without the bytes at the site, which are the detour's. The return address is the game's here too, so an
+    // exception that leaves a wrapper or the callee is unwound through the game's function and a crash report names it.
     uint8_t* moved = nullptr;
     std::atomic<uintptr_t>* back = nullptr;  // cell: site + 5
     bool written = false;                // the patch is on the site (under a detour that came after it, too)
+    bool kept_logged = false;            // kiln.log said that the change could not be taken back
     uint64_t code_token = 0;             // its record in code::registry(), while written
 };
 
@@ -160,7 +162,8 @@ struct Target {
     uint8_t* entry_stub = nullptr;
     std::atomic<uintptr_t>* head = nullptr;
     uintptr_t trampoline = 0;
-    // A detour on a wrapped call ends its chain in that call's `moved` stub instead of its own trampoline (0: its own).
+    // A detour on a wrapped call ends its chain in that call's `moved` stub instead of its own trampoline (0: its own;
+    // end_in_call, divert_call, release_call).
     std::atomic<uintptr_t> tail{0};
     uintptr_t chain_end() const {
         const uintptr_t t = tail.load(std::memory_order_acquire);
@@ -1343,6 +1346,16 @@ void let_go(Target& t) {
            "changed the same bytes, or the threads could not be listed", t.where.text.c_str(), t.brought_by.c_str());
 }
 
+// g_mutex held, before the detour of `t` is written. A detour that goes over a wrapped call ends its chain in the call's
+// `moved` stub: its trampoline holds a copy of the changed call, which works too but returns into the trampoline.
+void end_in_call(Target& t) {
+    State& s = S();
+    const auto it = s.calls.find(t.addr);
+    const bool wrapped = it != s.calls.end() && !it->second->order.empty() && !t.is_brought() &&
+                         t.hook.original_bytes().size() == sizeof it->second->call->patched;
+    t.tail.store(wrapped ? reinterpret_cast<uintptr_t>(it->second->call->moved) : 0, std::memory_order_release);
+}
+
 // g_mutex and the code lock held. Whether the detour take_off() took off can go back as it was: the request brings the same
 // instructions (or none, for a detour Kiln made itself), and the function holds the bytes it was made from.
 bool can_put_back(const Target& t, const Brought* brought) {
@@ -1367,6 +1380,7 @@ Target* target_for(uintptr_t addr, const Place& where, bool* refused_quietly, ui
         if (t->written) return t;
         if (can_put_back(*t, brought)) {
             if (t->is_brought()) t->brought_by = who;
+            end_in_call(*t);  // link_locked publishes it with the new link
             bool remember = false;
             return put_detour(*t, unchecked, no_world, kind, owner, who, why, &remember) ? t : nullptr;
         }
@@ -1509,7 +1523,8 @@ Target* target_for(uintptr_t addr, const Place& where, bool* refused_quietly, ui
         t->hook = std::move(*hook);
         t->trampoline = t->hook.target_address() ? t->hook.trampoline().address() : 0;
     }
-    t->head->store(t->trampoline, std::memory_order_release);
+    end_in_call(*t);
+    t->head->store(t->chain_end(), std::memory_order_release);
     // A failure below frees the trampoline or the brought instructions with the target: nothing was written.
     if (bool remember = false; !put_detour(*t, unchecked, no_world, kind, owner, who, why, &remember)) return fail(remember);
 
@@ -1912,20 +1927,25 @@ Way call_way(uintptr_t site, const uint8_t* original, const CallSite* c, const s
         if (d.is_brought())
             return no(d.brought_by + "'s hook on the call runs its own instructions instead of the call");
         const std::vector<uint8_t>& copied = d.hook.original_bytes();
-        // The hook came after Kiln changed the call: it copied the changed one, so calls already reach the chain.
-        if (c && copied.size() >= 5 && !std::memcmp(copied.data(), c->patched, 5)) return Way::Nothing;
-        if (copied.size() == 5 && !std::memcmp(copied.data(), original, 5))
+        // The hook came after Kiln changed the call: it copied the changed one.
+        const bool over_changed = c && copied.size() >= 5 && !std::memcmp(copied.data(), c->patched, 5);
+        if (copied.size() == 5 && (over_changed || !std::memcmp(copied.data(), original, 5)))
             return c && d.tail.load(std::memory_order_relaxed) == reinterpret_cast<uintptr_t>(c->moved) ? Way::Nothing
                                                                                                     : Way::DetourTail;
+        if (over_changed) return Way::Nothing;  // it copied more than the call: its copy reaches the chain
         const std::string who = link_owners(d);
         return no("a hook on the call" + (who.empty() ? std::string() : " (" + who + ")") +
                   " was placed over a changed call or replaced more than the call");
     }
-    uint8_t live[5] = {};
-    if (!read_guarded(site, live, sizeof live)) return no("the memory at the call cannot be read");
-    if (c && c->written && !std::memcmp(live, c->patched, sizeof live)) return Way::Nothing;
-    if (!std::memcmp(live, original, sizeof live)) return Way::Write;
-    if (!holder.empty()) return no("something stands on the call already: " + holder);
+    // A patch over the call is asked before its bytes: one that left the call as it was would still write the game's
+    // call back over the changed one when it is taken off.
+    if (code::registry().other_record_over_locked(site, 5, c && c->written ? c->code_token : 0))
+        return no("something stands on the call already: " + (holder.empty() ? std::string("a patch") : holder));
+    uint8_t live[kFootprint] = {};  // analyze() reads all of it; the call is the first five
+    if (!read_guarded(site, live, sizeof live) && !read_guarded(site, live, 5))
+        return no("the memory at the call cannot be read");
+    if (c && c->written && !std::memcmp(live, c->patched, 5)) return Way::Nothing;
+    if (!std::memcmp(live, original, 5)) return Way::Write;
     const Dest d = analyze(site, live);
     if (!d.module.empty()) return no("another mod or loader changed the call (it goes to " + dest_text(d) + ")");
     return no("something else changed the call's bytes in memory");
@@ -1984,8 +2004,8 @@ Target* call_for(uintptr_t site, uintptr_t callee, const Place& where, const uin
     }
     {
         Em e(c->moved);
-        e.call_cell(t->head);
-        e.jmp_cell(c->back);
+        e.push_cell(c->back);
+        e.jmp_cell(t->head);
         flush(c->moved, e.size());
     }
     constexpr size_t kRelay = 14;  // FF 25 00000000 <stub>
@@ -2042,7 +2062,8 @@ bool divert_call(Target& t, Way way, std::string* why) {
 }
 
 // A wrapped call with no link left gives the game its call back. Where a detour on the site copied Kiln's changed call,
-// the bytes are the detour's: the change stays, and the head cell already goes straight to the callee.
+// the bytes are the detour's: the change stays, and the head cell already goes straight to the callee. So it does while
+// another module's change is over the call or the threads cannot be listed; sweep() tries again.
 void release_call(Target& t) {
     CallSite& c = *t.call;
     if (Target* const found = detour_on(t.addr)) {
@@ -2055,17 +2076,22 @@ void release_call(Target& t) {
     }
     if (!c.written) return;
     uint8_t now[5] = {};
-    if (!read_guarded(t.addr, now, sizeof now) || std::memcmp(now, c.patched, sizeof now) != 0) return;  // patched over
+    if (!read_guarded(t.addr, now, sizeof now)) return;
+    const bool back = !std::memcmp(now, c.original, sizeof now);  // someone else put the file's bytes back
+    if (!back && std::memcmp(now, c.patched, sizeof now) != 0) return;  // patched over
     code::registry().remove_locked(c.code_token);  // before the bytes go back (code_changes)
     std::string why;
-    if (write_call(t, c.patched, c.original, &why)) {
-        c.written = false;
+    if (back || write_call(t, c.patched, c.original, &why)) {
+        c.written = c.kept_logged = false;
         c.code_token = 0;
+        t.over_present = false;
+        t.over = {};
         return;
     }
     c.code_token = code::registry().add_locked(t.addr, std::vector<uint8_t>(c.original, c.original + 5),
                                                std::vector<uint8_t>(c.patched, c.patched + 5), true);
-    KLOG_W("hooks: the call at %s stays changed and goes straight to the game's function: %s", t.where.text.c_str(),
+    if (std::exchange(c.kept_logged, true)) return;
+    KLOG_W("hooks: the call at %s stays changed for now and goes straight to the game's function: %s", t.where.text.c_str(),
            why.c_str());
 }
 
@@ -2107,14 +2133,16 @@ KilnResult install_call(KilnOwner owner, uintptr_t site, uintptr_t callee, const
     std::lock_guard lock(s.mutex);
     if (!alive()) return done(KILN_ERR_REVOKED);
     auto code_guard = code::registry().lock();
-    Target* t = call_for(site, target, where, file, &text);
-    if (!t) return done(KILN_ERR_UNAVAILABLE);
-    normalize(*t);
-    const bool had_links = !t->order.empty();
-    const Way way = call_way(site, file, t->call.get(), holder, &text);
+    const auto known = s.calls.find(site);
+    Target* t = known == s.calls.end() ? nullptr : known->second;
+    if (t) normalize(*t);
+    const bool had_links = t && !t->order.empty();
+    // Asked before the call point is made: a refused call takes no memory.
+    const Way way = call_way(site, file, t ? t->call.get() : nullptr, holder, &text);
+    if (way != Way::Refused) t = call_for(site, target, where, file, &text);
     const std::string owner_name =
         s.env.owner_name ? s.env.owner_name(owner) : std::string("owner ") + std::to_string(owner);
-    if (way == Way::Refused || !divert_call(*t, way, &text)) {
+    if (way == Way::Refused || !t || !divert_call(*t, way, &text)) {
         static std::set<std::pair<uintptr_t, KilnOwner>> logged;  // under g_mutex
         if (logged.size() < 4096 && logged.insert({site, owner}).second)
             KLOG_W("hooks: wrapping the call \"%s\" at %s by %s refused, nothing written: %s", order.label.c_str(),
@@ -2899,6 +2927,8 @@ void sweep() {
     auto code_guard = code::registry().lock();
     for (Target* t : s.targets)
         if (t->dirty.exchange(false, std::memory_order_acq_rel)) rebuild(*t), let_go(*t);
+    for (const auto& [site, t] : s.calls)
+        if (t->call->written && t->order.empty()) release_call(*t);  // it could not go back when the last wrapper left
 }
 
 size_t check_foreign() {

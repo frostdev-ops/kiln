@@ -4403,9 +4403,17 @@ struct WcSite {
     int (*run)(int);
 };
 WcFn g_wc_a = nullptr, g_wc_b = nullptr, g_wc_c = nullptr, g_wc_p[3] = {};
-std::atomic<uintptr_t> g_wc_ret{0};
-int wc_a(int x) { ran('A'); return g_wc_a(x); }
-int wc_b(int x) { ran('B'); return g_wc_b(x); }
+std::atomic<uintptr_t> g_wc_ret{0}, g_wc_ret_ab{0};
+int wc_a(int x) {
+    g_wc_ret_ab = reinterpret_cast<uintptr_t>(_ReturnAddress());
+    ran('A');
+    return g_wc_a(x);
+}
+int wc_b(int x) {
+    g_wc_ret_ab = reinterpret_cast<uintptr_t>(_ReturnAddress());
+    ran('B');
+    return g_wc_b(x);
+}
 int wc_c(int x) {
     g_wc_ret = reinterpret_cast<uintptr_t>(_ReturnAddress());
     ran('C');
@@ -4540,6 +4548,7 @@ void test_wrapped_calls() {
           "then a wrapper: the hook's bytes stay", why);
     take_order();
     check(s3.run(1) == 102 && take_order() == "tA", "both run");
+    check(g_wc_ret_ab.load() == s3.call + 5, "and the wrapper still returns into the game, not into Kiln's hook");
     A->revoke(ha);
     take_order();
     check(s3.run(1) == 102 && take_order() == "t", "the wrapper removed: the hook runs as before");
@@ -4564,12 +4573,13 @@ void test_wrapped_calls() {
     check(A->mid2(6, s4.call, &ot, tap, nullptr, &ht) == KILN_OK, "then Kiln's hook on the call");
     take_order();
     check(s4.run(1) == 102 && take_order() == "tA", "both run");
+    check(g_wc_ret_ab.load() == s4.call + 5, "and the wrapper returns into the game here too");
     A->revoke(ha);
     take_order();
     check(s4.run(1) == 102 && take_order() == "t", "the wrapper removed: the hook's copy of the call reaches the callee");
     check(wc_wrap(5, s4, 0, "t/wc-b4", &wc_b, &g_wc_b, &hb, &why) == KILN_OK, "wrapped again under the hook", why);
     take_order();
-    check(s4.run(1) == 102 && take_order() == "tB", "both run");
+    check(s4.run(1) == 102 && take_order() == "tB" && g_wc_ret_ab.load() == s4.call + 5, "both run");
     A->revoke(ht);
     A->revoke(hb);
     take_order();
@@ -4604,6 +4614,53 @@ void test_wrapped_calls() {
               why.find("changed the call") != std::string::npos && wc_bytes(s5.call) == other,
           "bytes changed past Kiln refuse it too", why);
     std::memcpy(reinterpret_cast<void*>(s5.call), file5.data(), 5);
+    // a jump through a register is longer than the call: all of it is read, so the module it goes to is named
+    {
+        uint8_t was[13], jump[13] = {0x49, 0xBB, 0, 0, 0, 0, 0, 0, 0, 0, 0x41, 0xFF, 0xE3};  // mov r11, imm64; jmp r11
+        const auto to = reinterpret_cast<uintptr_t>(&wc_pass<0>);
+        std::memcpy(jump + 2, &to, sizeof to);
+        std::memcpy(was, reinterpret_cast<const void*>(s5.call), sizeof was);
+        std::memcpy(reinterpret_cast<void*>(s5.call), jump, sizeof jump);
+        check(wc_wrap(4, s5, 0, "t/wc-a5", &wc_a, &g_wc_a, &ha, &why) == KILN_ERR_UNAVAILABLE &&
+                  why.find("another mod or loader changed the call") != std::string::npos &&
+                  why.find(".exe+0x") != std::string::npos,
+              "a long jump on the call names the module it goes to", why);
+        std::memcpy(reinterpret_cast<void*>(s5.call), was, sizeof was);
+    }
+    // a patch over the call that leaves the call itself as it was: taking it off would write the game's call back
+    std::vector<uint8_t> around(reinterpret_cast<const uint8_t*>(s5.call - 4), reinterpret_cast<const uint8_t*>(s5.call + 5));
+    check(A->patch(5, s5.call - 4, around.data(), around.size(), &patch) == KILN_OK && wc_bytes(s5.call) == file5,
+          "a patch over the call with the call's own bytes");
+    check(wc_wrap(4, s5, 0, "t/wc-a5", &wc_a, &g_wc_a, &ha, &why) == KILN_ERR_UNAVAILABLE &&
+              why.find("a patch of native:beta") != std::string::npos && wc_bytes(s5.call) == file5 &&
+              chain::call_blocker(s5.call, s5.callee) == why,
+          "refuses a wrap too", why);
+    A->unpatch(patch);
+
+    // ---- another module's change over a wrapped call: the game's call comes back once that change is gone ----
+    check(wc_wrap(4, s5, 0, "t/wc-a5", &wc_a, &g_wc_a, &ha, &why) == KILN_OK && s5.run(1) == 102, "free again", why);
+    const std::vector<uint8_t> changed5 = wc_bytes(s5.call);
+    std::memcpy(reinterpret_cast<void*>(s5.call), other.data(), 5);  // past Kiln, over the wrapped call
+    chain::check_foreign();
+    {
+        const std::vector<chain::CallRow> rows = chain::wrapped_calls();
+        check(rows.size() == 1 && rows[0].has_over && rows[0].links.size() == 1, "the list says that the call was changed");
+    }
+    A->revoke(ha);
+    chain::sweep();
+    check(wc_bytes(s5.call) == other, "the last wrapper leaves: someone else's bytes are not touched");
+    std::memcpy(reinterpret_cast<void*>(s5.call), changed5.data(), 5);  // that mod puts back what it found: Kiln's change
+    take_order();
+    check(s5.run(1) == 102 && take_order().empty(), "Kiln's change without a wrapper goes straight to the callee");
+    chain::sweep();
+    check(wc_bytes(s5.call) == file5 && chain::wrapped_calls().empty() && !wc_map_has_calls(),
+          "and the next look gives the game its call back");
+    check(wc_wrap(4, s5, 0, "t/wc-a5", &wc_a, &g_wc_a, &ha, &why) == KILN_OK, "wrapped again", why);
+    std::memcpy(reinterpret_cast<void*>(s5.call), file5.data(), 5);  // past Kiln: the file's bytes
+    A->revoke(ha);
+    check(wc_bytes(s5.call) == file5 && chain::wrapped_calls().empty() &&
+              A->patch(5, s5.call, other.data(), other.size(), &patch) == KILN_OK && A->unpatch(patch) == KILN_OK,
+          "someone else put the game's call back first: nothing of Kiln's is left there", why_refused());
 
     // ---- a call that goes through a jump the linker left ----
     {

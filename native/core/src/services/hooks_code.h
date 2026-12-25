@@ -199,6 +199,12 @@ public:
     }
     // lock() held: whether a Kiln detour or patch is recorded over some byte of [address, address + size).
     bool recorded_over_locked(uintptr_t address, size_t size) const { return recorded_locked(address, size); }
+    // The same without the record `own` (0: none is left out), for a writer whose own change is there.
+    bool other_record_over_locked(uintptr_t address, size_t size, uint64_t own) const {
+        for (const Replacement& x : replacements_)
+            if (x.token != own && !x.installed.empty() && overlaps(address, size, x.address, x.installed.size())) return true;
+        return false;
+    }
     // Patch groups' places (lock() held). reserve_locked adds one place of the group `token` (new_token_locked()).
     uint64_t new_token_locked() { return next_token_++; }
     void reserve_locked(uint64_t token, uintptr_t address, size_t size, const std::string& holder) {

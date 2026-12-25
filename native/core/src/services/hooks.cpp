@@ -1504,6 +1504,14 @@ void note_outside_hookers() {
         if (ti.has_over) tell(ti.over, "hooks over Kiln's detour on");
         if (ti.has_before) tell(ti.before, "hooked before Kiln");
     }
+    for (const chain::CallRow& row : chain::wrapped_calls()) {
+        if (!row.has_over || row.over.own || row.over.module.empty()) continue;
+        const std::string detail = row.over.module + (row.over.path.empty() ? "" : " (" + row.over.path + ")") +
+                                   " changed a call mods wrap through Kiln" +
+                                   (row.symbol.empty() ? std::string() : " (" + row.symbol + ")") +
+                                   ": installed beside Kiln, seen after the fact (state/hooks.json wrapped calls)";
+        t->outside(row.over.module.c_str(), detail.c_str());
+    }
 }
 
 void world_check() {

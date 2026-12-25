@@ -238,7 +238,8 @@ private:
 // Follows a jump written over `at`: `bytes` are the 16 bytes found there. Pure analysis; reads memory it follows
 // through guarded copies.
 Dest analyze(uintptr_t at, const uint8_t* bytes);
-// Takes the links that faulted and were disabled out of their chains (they already forward; this saves the hop).
+// Takes the links that faulted and were disabled out of their chains (they already forward; this saves the hop), and gives
+// back the wrapped calls without a wrapper whose bytes could not go back when the last one left.
 void sweep();
 // The first-world check has run: hooks.json says so ("worldChecked").
 void note_world_checked();
