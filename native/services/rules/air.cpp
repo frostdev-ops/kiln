@@ -61,6 +61,7 @@ struct Offsets {
     int64_t impulse_y = 0;                                       // rsp + this at the bookkeeping
 } O;
 // Bytes of the component the double jump reads: up to and including its count
+// kiln-game-value: not a game value: Kiln's own copy size; the install check refuses a build with a field past it
 inline constexpr size_t kCopy = 0x200;
 
 thread_local uint8_t t_motion[kCopy];
@@ -120,6 +121,8 @@ void offer_body(KilnRegisters& r) {
     KilnRulesPlayer rules;
     if (!air_rules(*reinterpret_cast<void**>(r.rdi), &rules)) return;
     const bool counted = (rules.flags & KILN_RULES_AIR_JUMPS) != 0;
+    // kiln-game-value: kept: the 6th argument's stack slot at the chooser's call, held by the sigdb pattern's bytes
+    // (lane v1-gg-l7-move)
     if (counted) r.rdx = reinterpret_cast<uintptr_t>(copy_offer(motion, load<int64_t>(r.rsp + 0x28), rules.air_jumps));
     t_grant = {motion, rules.air_jump_speed, counted};
 }
@@ -148,9 +151,10 @@ void commit_body(KilnRegisters& r) {
     if (g.counted) motion[O.count] = kiln_air::count_before(motion[O.count]);
     if (g.least > 0.0f && r.r15) {
         const float impulse = load<float>(r.rsp + static_cast<uintptr_t>(O.impulse_y));
+        // kiln-game-value: not a game value: y is the second float of a float3 (x, y, z)
         const float after = load<float>(r.r15 + 4);
         const float want = kiln_air::speed_after(after, impulse, g.least);
-        if (want != after) std::memcpy(reinterpret_cast<void*>(r.r15 + 4), &want, sizeof want);
+        if (want != after) std::memcpy(reinterpret_cast<void*>(r.r15 + 4), &want, sizeof want);  // kiln-game-value: not a game value: the same float
     }
     S.jumps.fetch_add(1, std::memory_order_relaxed);
     if (!g_told.exchange(true))

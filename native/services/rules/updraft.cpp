@@ -140,7 +140,10 @@ void start_body(KilnRegisters& r) {
     if (!p.armed || p.ctx != reinterpret_cast<const void*>(r.rsi)) return;
     if (p.repeat) {
         const uint32_t sequence = g_sequence.load(std::memory_order_relaxed);
+        // kiln-game-value: kept: the call's 5th argument slot (the 6th below), held by the sigdb pattern's bytes (lane
+        // v1-gg-l7-move)
         auto* trigger = reinterpret_cast<uint16_t*>(r.rsp + 0x20);
+        // kiln-game-value: kept: the call's 6th argument slot, held by the sigdb pattern's bytes (lane v1-gg-l7-move)
         const uint8_t input = *reinterpret_cast<const uint8_t*>(r.rsp + 0x28);
         if (!sequence || static_cast<uint32_t>(r.r9) != 0 || *trigger != kiln_updraft::kTriggerJump ||
             input != kiln_updraft::kInputJump)

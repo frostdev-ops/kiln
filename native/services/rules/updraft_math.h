@@ -9,10 +9,10 @@
 
 namespace kiln_updraft {
 
-inline constexpr uint8_t kSpentBit = 0x40;  // keen::ecs::LocomotionFlags.IsUpdraftDepleted
-inline constexpr uint16_t kTriggerJump = 10;      // keen::actor::ActionSequenceTrigger
-inline constexpr uint16_t kTriggerExternal = 24;  // ExternalAbortAndOverride
-inline constexpr uint8_t kInputJump = 32;
+inline constexpr uint8_t kSpentBit = 0x40;  // kiln-game-value: kiln.types keen::ecs::LocomotionFlags.IsUpdraftDepleted
+inline constexpr uint16_t kTriggerJump = 10;      // kiln-game-value: kiln.types keen::actor::ActionSequenceTrigger
+inline constexpr uint16_t kTriggerExternal = 24;  // kiln-game-value: kiln.types keen::actor::ActionSequenceTrigger (ExternalAbortAndOverride)
+inline constexpr uint8_t kInputJump = 32;  // kiln-game-value: kiln.types keen::actor::ActionSequenceInput
 // The soonest one updraft starts after the last (as Air Time)
 inline constexpr int64_t kSpacing = 1'000'000'000;
 inline constexpr int kRecent = 4;

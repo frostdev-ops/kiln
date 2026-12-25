@@ -383,7 +383,7 @@ KilnResult move_get(void*, KilnEntity e, uint32_t which, int32_t* out) {
 }
 KilnResult move_set(void*, KilnEntity e, uint32_t which, int32_t value) {
     if (which >= kiln::gate_players::kMoves) return KILN_ERR_INVALID_ARGUMENT;
-    if (which == kiln::gate_players::kMoveGliderBlocked) return KILN_ERR_UNSUPPORTED;  // the game works it out each step
+    if (which == kiln::gate_players::kMoveGliderBlocked) return KILN_ERR_UNAVAILABLE;  // read only: the game works it out each step
     const bool jumps = which == kiln::gate_players::kMoveAirJumpsUsed;
     uint8_t* at = motion_byte(e, jumps ? g_jump_count_at : g_motion_flags_at);
     if (!at) return KILN_ERR_UNAVAILABLE;
