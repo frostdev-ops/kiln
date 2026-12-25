@@ -9632,6 +9632,13 @@
           "area": "servers",
           "kind": "fix",
           "gamePending": true
+        },
+        {
+          "title": "A mod's own models in effects",
+          "text": "They should show from the first start of the game, without a restart.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
         }
       ]
     },
