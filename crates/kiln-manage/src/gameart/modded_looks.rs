@@ -199,17 +199,20 @@ fn read_materials(v: Option<&Value>) -> BTreeMap<String, String> {
     out
 }
 
+type NamedModel = (String, Option<String>, Option<BTreeMap<String, String>>);
+
 /// The models the mod's own files name, each name as written (the game derives a model's GUID from that, whatever case
 /// the file has) with the `attach` and `materials` mapping they give it: the look in a blocks file that names the file,
 /// or a "worn" / "model" step of its cook recipe (tools/modelcook cook/worn.py: what the cooked sidecar says is from these).
-fn named_models(tree: &ModTree) -> Vec<(String, Option<String>, BTreeMap<String, String>)> {
-    fn take(out: &mut Vec<(String, Option<String>, BTreeMap<String, String>)>, look: &Value) {
+/// The mapping is None where the file doesn't tell it: a model step that leaves the materials to its base model.
+fn named_models(tree: &ModTree) -> Vec<NamedModel> {
+    fn take(out: &mut Vec<NamedModel>, look: &Value) {
         let attach = look.get("attach").and_then(Value::as_str);
         let mats = read_materials(look.get("materials"));
         let files = [look.get("model"), look.get("female")];
         let variants = look.get("variants").and_then(Value::as_object).into_iter().flat_map(Map::values);
         for f in files.into_iter().flatten().chain(variants).filter_map(Value::as_str) {
-            out.push((model_name(f), attach.map(str::to_string), mats.clone()));
+            out.push((model_name(f), attach.map(str::to_string), Some(mats.clone())));
         }
     }
     let mut out = Vec::new();
@@ -227,7 +230,7 @@ fn named_models(tree: &ModTree) -> Vec<(String, Option<String>, BTreeMap<String,
                 let file = step.get("gltf").and_then(|g| g.as_str().or_else(|| g.as_array().and_then(|a| a.first()).and_then(Value::as_str)));
                 let name = step.get("name").and_then(Value::as_str).map(model_name).or_else(|| file.map(model_name));
                 if let Some(n) = name {
-                    out.push((n, attach, mats));
+                    out.push((n, attach, (!mats.is_empty() || step.get("base").is_none()).then_some(mats)));
                 }
             }
             _ => {}
@@ -288,24 +291,20 @@ fn sidecars(tree: &ModTree, mod_id: &str, data: Option<&Path>) -> Vec<Value> {
     texts.iter().filter_map(|b| serde_json::from_slice(b).ok()).collect()
 }
 
-/// If a cooked sidecar's `materials` array names exactly one unique material GUID, map `"*"` to it as a fallback for
-/// mods whose block report predates `worn.materials` and whose block is defined in C# rather than JSON.
-fn sidecar_single_material(v: &Value) -> BTreeMap<String, String> {
-    let mut out = BTreeMap::new();
-    let Some(arr) = v.get("materials").and_then(Value::as_array) else { return out };
-    let mut first: Option<String> = None;
+/// If a cooked sidecar's `materials` array names exactly one unique material GUID, map `"*"` to it, for a model whose
+/// materials no file of the mod tells. Several (which glTF material has which is not in the sidecar): None.
+fn sidecar_single_material(v: &Value) -> Option<BTreeMap<String, String>> {
+    let arr = v.get("materials").and_then(Value::as_array)?;
+    let mut first: Option<&str> = None;
     for item in arr {
-        let Some(s) = item.as_str().map(str::trim).filter(|s| !s.is_empty()) else { return out };
-        match &first {
-            None => first = Some(s.to_string()),
+        let s = item.as_str().map(str::trim).filter(|s| !s.is_empty())?;
+        match first {
+            None => first = Some(s),
             Some(prev) if prev.eq_ignore_ascii_case(s) => {}
-            Some(_) => return out,
+            Some(_) => return None,
         }
     }
-    if let Some(m) = first {
-        out.insert("*".into(), m);
-    }
-    out
+    first.map(|m| BTreeMap::from([("*".to_string(), m.to_string())]))
 }
 
 /// One mod's models: its glTF files by derived GUID and the cooked sidecars', copied once each.
@@ -314,8 +313,9 @@ struct Models<'a> {
     tree: Rc<ModTree>,
     dest: PathBuf,
     url: String,
-    /// GUID (lower case) -> (file relative to the mod, attach, material hints from recipe/blocks/sidecar)
-    by_guid: HashMap<String, (String, Option<String>, BTreeMap<String, String>)>,
+    /// GUID (lower case) -> (file relative to the mod, attach, the materials its cook takes: the recipe's step for the
+    /// file, else the first look in a blocks file that names it, else the cooked sidecar's; None: none of them says)
+    by_guid: HashMap<String, NamedModel>,
     /// GUID a look of this mod has for a model -> the model's name and the other GUID its cooked file says
     strays: HashMap<String, (String, String)>,
     done: HashMap<String, Value>,
@@ -328,7 +328,7 @@ struct Models<'a> {
 impl<'a> Models<'a> {
     fn new(tree: Rc<ModTree>, mod_id: &'a str, folder: &str, out: &Path, data: Option<&Path>) -> Self {
         let files = tree.gltf_files(MAX_WALK, MAX_DEPTH);
-        let mut by_guid: HashMap<String, (String, Option<String>, BTreeMap<String, String>)> = HashMap::new();
+        let mut by_guid: HashMap<String, NamedModel> = HashMap::new();
         let lower: HashMap<String, String> = files.iter().map(|f| (model_name(f).to_ascii_lowercase(), f.clone())).collect();
         let mut hints: HashMap<String, String> = HashMap::new();
         let mut mat_hints: HashMap<String, BTreeMap<String, String>> = HashMap::new();
@@ -338,8 +338,9 @@ impl<'a> Models<'a> {
             if let Some(a) = attach {
                 hints.entry(key.clone()).or_insert_with(|| a.clone());
             }
-            if !mats.is_empty() {
-                mat_hints.entry(key).or_insert_with(|| mats.clone());
+            // the first to name the file, as in the cook, also when it maps nothing (the glTF's own are cooked then)
+            if let Some(m) = mats {
+                mat_hints.entry(key).or_insert_with(|| m.clone());
             }
         }
         let mut strays: HashMap<String, (String, String)> = HashMap::new();
@@ -350,7 +351,7 @@ impl<'a> Models<'a> {
             let key = name.replace('\\', "/").to_ascii_lowercase();
             let Some(file) = lower.get(&key) else { continue };
             let attach = hints.get(&key).cloned().or_else(|| v.get("attach").and_then(Value::as_str).map(str::to_string));
-            let mats = mat_hints.get(&key).cloned().unwrap_or_else(|| sidecar_single_material(&v));
+            let mats = mat_hints.get(&key).cloned().or_else(|| sidecar_single_material(&v));
             by_guid.insert(guid.to_ascii_lowercase(), (file.clone(), attach, mats));
             let ours = derive_guid(mod_id, "model", &name.replace('\\', "/"));
             if !guid.eq_ignore_ascii_case(&ours) {
@@ -363,7 +364,7 @@ impl<'a> Models<'a> {
             let key = name.to_ascii_lowercase();
             if let Some(file) = lower.get(&key) {
                 by_guid.entry(derive_guid(mod_id, "model", name)).or_insert_with(|| {
-                    (file.clone(), hints.get(&key).cloned(), mat_hints.get(&key).cloned().unwrap_or_default())
+                    (file.clone(), hints.get(&key).cloned(), mat_hints.get(&key).cloned())
                 });
             }
         }
@@ -371,7 +372,7 @@ impl<'a> Models<'a> {
             let name = model_name(f);
             let key = name.to_ascii_lowercase();
             by_guid.entry(derive_guid(mod_id, "model", &name)).or_insert_with(|| {
-                (f.clone(), hints.get(&key).cloned(), mat_hints.get(&key).cloned().unwrap_or_default())
+                (f.clone(), hints.get(&key).cloned(), mat_hints.get(&key).cloned())
             });
         }
         Models {
@@ -389,7 +390,9 @@ impl<'a> Models<'a> {
     }
 
     /// A model entry as look-parts.js reads it: `{item}`, `{gltf, morphs, attach[, materials]}`, or null (not found, not copied).
-    /// `item_mats` are the look block's own `worn.materials` (from the block report), which take precedence over hints.
+    /// The materials are the ones the model's cook takes ([`Models::by_guid`]: one cooked model per file, whichever looks
+    /// have it). `item_mats`, the look block's own `worn.materials` (from the block report), count where none of those says:
+    /// a look in code whose file has no step yet.
     fn entry(&mut self, v: Option<&Value>, what: &str, item_mats: &BTreeMap<String, String>, problems: &mut Vec<String>) -> Value {
         let Some(s) = v.and_then(Value::as_str) else { return Value::Null };
         if let Some(name) = s.strip_prefix("item:") {
@@ -420,12 +423,8 @@ impl<'a> Models<'a> {
         };
         let mut e = base;
         if let Some(obj) = e.as_object_mut() {
-            let mats = if !item_mats.is_empty() {
-                Some(item_mats)
-            } else {
-                self.by_guid.get(&guid).map(|(_, _, m)| m).filter(|m| !m.is_empty())
-            };
-            if let Some(mats) = mats {
+            let mats = self.by_guid.get(&guid).and_then(|(_, _, m)| m.as_ref()).unwrap_or(item_mats);
+            if !mats.is_empty() {
                 obj.insert("materials".into(), json!(mats));
             }
         }
@@ -1265,11 +1264,11 @@ mod tests {
         let skin_guid = "00000000-0000-0000-0000-00000000b0d1";
         let face_guid = "00000000-0000-0000-0000-00000000fac3";
         let blank = glb(&json!({ "asset": { "version": "2.0" } }));
-        for name in ["brow", "brow_jaw3", "ears", "horns", "claws", "multi", "shared", "shared_hint"] {
+        for name in ["brow", "brow_jaw3", "ears", "horns", "claws", "multi", "shared", "shared_hint", "bare", "based"] {
             put(&dir.join(format!("models/{name}.glb")), &blank);
         }
         // blocks/*.json gives `ears` its materials and gives `horns` one that assets/cook.json overrides;
-        // `shared_override` gives `shared` a named hint that must NOT bleed into another block's own `worn.materials: {"*": ...}`
+        // `shared_hint` is a file two blocks use: the cook makes one model of it, with the data file's materials
         put(&dir.join("blocks/parts.json"), serde_json::to_vec(&json!({
             "format": 1,
             "bodyParts": {
@@ -1281,7 +1280,11 @@ mod tests {
         // cook.json overrides `horns`
         put(&dir.join("assets/cook.json"), serde_json::to_vec(&json!({
             "format": 1, "tool": "modelcook",
-            "steps": [{ "op": "worn", "model": "models/horns.glb", "materials": { "*": skin_guid } }]
+            "steps": [
+                { "op": "worn", "model": "models/horns.glb", "materials": { "*": skin_guid } },
+                { "op": "worn", "model": "models/bare.glb" },
+                { "op": "model", "gltf": "../models/based.glb", "name": "models/based", "base": "body" }
+            ]
         })).unwrap().as_slice());
         // sidecars: single unique material falls back to "*", multiple distinct materials do not guess
         let claws_guid = derive_guid(id, "model", "models/claws");
@@ -1292,6 +1295,10 @@ mod tests {
         put(&dir.join("assets/cooked/models_multi.model.json"), serde_json::to_vec(&json!({
             "format": 1, "guid": multi_guid, "name": "models/multi", "materials": [skin_guid, face_guid]
         })).unwrap().as_slice());
+        let based_guid = derive_guid(id, "model", "models/based");
+        put(&dir.join("assets/cooked/models_based.model.json"), serde_json::to_vec(&json!({
+            "format": 1, "guid": based_guid, "name": "models/based", "materials": [skin_guid]
+        })).unwrap().as_slice());
         let g = |p: &str| derive_guid(id, "model", p);
         let report = json!({ "format": 1, "mod": id, "blocks": {
             "brow": { "items": [{ "guid": "10000001-0000-4000-8000-000000000001", "name": "Kiln_Brow" }], "bodyPart": "EyeBrow",
@@ -1300,7 +1307,7 @@ mod tests {
             "ears": { "items": [{ "guid": "10000002-0000-4000-8000-000000000002", "name": "Kiln_Ears" }], "bodyPart": "EyeBrow",
                 "worn": { "model": g("models/ears") } },
             "horns": { "items": [{ "guid": "10000003-0000-4000-8000-000000000003", "name": "Kiln_Horns" }], "bodyPart": "Head",
-                "worn": { "model": g("models/horns") } },
+                "worn": { "model": g("models/horns"), "materials": { "*": face_guid } } },
             "claws": { "items": [{ "guid": "10000004-0000-4000-8000-000000000004", "name": "Kiln_Claws" }], "bodyPart": "Hands",
                 "worn": { "model": claws_guid } },
             "multi": { "items": [{ "guid": "10000005-0000-4000-8000-000000000005", "name": "Kiln_Multi" }], "bodyPart": "Hands",
@@ -1310,7 +1317,11 @@ mod tests {
             "shared_b": { "items": [{ "guid": "10000007-0000-4000-8000-000000000007", "name": "Kiln_SharedB" }], "bodyPart": "Hands",
                 "worn": { "model": g("models/shared") } },
             "shared_own": { "items": [{ "guid": "10000008-0000-4000-8000-000000000008", "name": "Kiln_SharedOwn" }], "bodyPart": "Hands",
-                "worn": { "model": g("models/shared_hint"), "materials": { "*": skin_guid } } }
+                "worn": { "model": g("models/shared_hint"), "materials": { "*": skin_guid } } },
+            "bare": { "items": [{ "guid": "10000009-0000-4000-8000-000000000009", "name": "Kiln_Bare" }], "bodyPart": "Hands",
+                "worn": { "model": g("models/bare"), "materials": { "*": skin_guid } } },
+            "based": { "items": [{ "guid": "1000000a-0000-4000-8000-00000000000a", "name": "Kiln_Based" }], "bodyPart": "Hands",
+                "worn": { "model": based_guid, "materials": { "*": face_guid } } }
         } });
         put(&report_path(&game, id), serde_json::to_vec(&report).unwrap().as_slice());
         let out = root.join("out/modded");
@@ -1326,8 +1337,12 @@ mod tests {
         // item-level worn.materials does not leak through the per-model cache onto another block using the same glTF
         assert_eq!(item("shared_a")["model"]["materials"], json!({ "*": skin_guid }));
         assert!(item("shared_b")["model"].get("materials").is_none());
-        // item-level worn.materials replaces fallback per-model hints instead of merging under another block's named key
-        assert_eq!(item("shared_own")["model"]["materials"], json!({ "*": skin_guid }));
+        // what the cook takes them from counts, not what a look in code says: the data file that names the file first ...
+        assert_eq!(item("shared_own")["model"]["materials"], json!({ "Skin": face_guid }));
+        // ... a recipe step without materials (the cook makes them from the glTF's own) ...
+        assert!(item("bare")["model"].get("materials").is_none());
+        // ... and for a step that only names a base model, the cooked file
+        assert_eq!(item("based")["model"]["materials"], json!({ "*": skin_guid }));
         let _ = std::fs::remove_dir_all(&root);
     }
 }
