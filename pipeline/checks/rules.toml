@@ -53,7 +53,7 @@ protects = "the registry API and its pages"
 why      = "the registry schemas are sound, and the files made from them are current"
 
 [check.registry-regmap]
-run      = "pipeline/run/rule.py tools/registrygen/regmap_check.py"
+run      = "pipeline/run/rule.py --message '^regmap_check: (?!.* rows resolved, )' --find '^regmap_check: (?!.* rows resolved, )' tools/registrygen/regmap_check.py"
 src      = ["schema/**", "sigdb/**", "regmap/**", "tools/registrygen/**"]
 tier     = "edit"
 class    = "pure"

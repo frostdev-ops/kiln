@@ -56,7 +56,7 @@ protects = "that the analyzers warn mod authors about what Kiln really refuses"
 why      = "the analyzers' API tables (KilnApis.g.cs) are what the sources give"
 
 [check.api-index]
-run      = "pipeline/run/rule.py tools/docs-site/api_index.py --check --xml $PIPE_DEP/managed-check/api"
+run      = "pipeline/run/rule.py --message 'index is stale' --find '^  [^ ]' tools/docs-site/api_index.py --check --xml $PIPE_DEP/managed-check/api"
 fix      = "pipeline/run/generate.py tools/docs-site/api_index.py --xml $PIPE_DEP/managed-check/api"
 fixes    = ["agent/skills/kiln-modding/references/api-index/*.md"]
 src      = ["pipeline/run/generate.py", "tools/docs-site/*.py", "agent/skills/kiln-modding/**", "managed/**", "native/core/abi/**", "crates/sfi/kiln-abi/abi-manifest.json", "schema/registry/ids.lock.json"]
