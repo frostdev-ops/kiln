@@ -33,6 +33,7 @@ public sealed class WorldFindsTests : IDisposable
         public readonly Guid GlobalMarker = Guid.NewGuid();
 
         public readonly ConcurrentQueue<(int Part, int Thread)> Reads = new();
+        public ManualResetEventSlim? Hold;   // the placed index's reads wait for it
         public int ReadsOnThisThread => Reads.Count(r => r.Thread == Environment.CurrentManagedThreadId);
 
         public string Route => "fake-finds";
@@ -66,6 +67,7 @@ public sealed class WorldFindsTests : IDisposable
         public (Guid[] Templates, List<ScenePlacement> Placements) Chunk(WorldIndex.SceneInfo scene, int part, bool all, Func<Guid, bool>? want, bool withLoot)
         {
             Reads.Enqueue((part, Environment.CurrentManagedThreadId));
+            if (withLoot && all) Hold?.Wait(TimeSpan.FromSeconds(30));
             if (part == 0)
             {
                 return (
@@ -191,6 +193,115 @@ public sealed class WorldFindsTests : IDisposable
 
         // Zero reads on the calling thread
         Assert.Equal(0, fake.ReadsOnThisThread);
+    }
+
+    // ---- What is kept goes with the mods that asked ----
+
+    private static T As<T>(ModContext mod, Func<T> body)
+    {
+        var outer = ModContext.CurrentMod;
+        ModContext.CurrentMod = mod;
+        try { return body(); }
+        finally { ModContext.CurrentMod = outer; }
+    }
+
+    private static ModContext NewMod(string id, ulong owner) =>
+        new(new ModInfo(id, id, "1.0.0", ""), new Logger(owner), "") { Owner = owner };
+
+    private static readonly WorldBox Everything = new(0, 0, 1024, 1024);
+
+    [Fact]
+    public void What_is_kept_is_freed_when_the_last_mod_that_asked_unloads()
+    {
+        SetupFindsWorld();
+        var terrain = SimpleTerrain();
+        ModContext a = NewMod("finds-a", 301), b = NewMod("finds-b", 302), c = NewMod("finds-c", 303);
+
+        As(a, () => WorldFinds.InBox(Everything, WorldFindKind.PearlClams));
+        Assert.True(As(a, () => WorldFinds.WhenReady(TimeSpan.FromSeconds(30))).GetAwaiter().GetResult());
+        Assert.Equal(2, As(b, () => WorldFinds.InBox(Everything, WorldFindKind.PearlClams)).Count);
+        Assert.NotNull(As(a, () => WorldFinds.RoofAt(new(3.5, 10.5, 3.5))));
+        Assert.NotNull(As(b, () => WorldFinds.RoofAt(new(3.5, 10.5, 3.5))));
+        Assert.Equal(1, terrain.ResourceReads);
+
+        a.Retire();   // one that asked is still there: it keeps its answers, nothing is read again
+        Assert.Equal(WorldIndexState.Ready, PlacedIndex.State);
+        Assert.Equal(2, As(b, () => WorldFinds.InBox(Everything, WorldFindKind.PearlClams)).Count);
+        Assert.NotNull(As(b, () => WorldFinds.RoofAt(new(3.5, 10.5, 3.5))));
+        Assert.Equal(1, terrain.ResourceReads);
+
+        b.Retire();
+        Assert.Equal(WorldIndexState.NotStarted, PlacedIndex.State);
+        Assert.Empty(PlacedIndex.Chunks);
+        Assert.Equal(1, terrain.ResourceReads);
+
+        // the next one builds it anew
+        Assert.True(As(c, () => WorldFinds.WhenReady(TimeSpan.FromSeconds(30))).GetAwaiter().GetResult());
+        Assert.Equal(2, As(c, () => WorldFinds.InBox(Everything, WorldFindKind.PearlClams)).Count);
+        Assert.NotNull(As(c, () => WorldFinds.RoofAt(new(3.5, 10.5, 3.5))));
+        Assert.Equal(2, terrain.ResourceReads);
+        c.Retire();
+    }
+
+    [Fact]
+    public void Unloading_while_the_index_is_built_ends_the_wait_at_once_and_leaves_nothing()
+    {
+        var fake = SetupFindsWorld();
+        using var hold = new ManualResetEventSlim();
+        fake.Hold = hold;
+        var a = NewMod("finds-early", 304);
+        As(a, () => WorldFinds.InBox(Everything, WorldFindKind.PearlClams));
+        var ready = As(a, () => WorldFinds.WhenReady(TimeSpan.FromSeconds(20)));
+        var before = fake.Reads.Count;
+        Assert.True(SpinWait.SpinUntil(() => fake.Reads.Count > before - 1 && PlacedIndex.State == WorldIndexState.Building, TimeSpan.FromSeconds(10)));
+
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        a.Retire();   // the tick thread: it must not wait for the read that is under way
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(5), $"the unload took {clock.Elapsed}");
+        Assert.False(ready.WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult());
+        Assert.Equal(WorldIndexState.NotStarted, PlacedIndex.State);
+
+        // the old thread ends and leaves nothing in the index of the mod that asks next
+        var b = NewMod("finds-next", 305);
+        As(b, () => WorldFinds.InBox(Everything, WorldFindKind.PearlClams));
+        hold.Set();
+        Assert.True(As(b, () => WorldFinds.WhenReady(TimeSpan.FromSeconds(30))).GetAwaiter().GetResult());
+        Assert.Equal(FakeFindsWorld.Global + 1, PlacedIndex.Chunks.Count);
+        Assert.Equal(2, As(b, () => WorldFinds.InBox(Everything, WorldFindKind.PearlClams)).Count);
+        b.Retire();
+        Assert.Empty(PlacedIndex.Chunks);
+    }
+
+    [Fact]
+    public void A_gone_mods_late_calls_answer_with_nothing_and_start_nothing()
+    {
+        SetupFindsWorld();
+        var terrain = SimpleTerrain();
+        var mod = NewMod("finds-late", 306);
+        var find = new WorldFind(new(1, 2, 3), "x", Guid.NewGuid(), 0, 0, EntityId.None, null, null, null);
+        var at = new WorldPosition(3.5, 10.5, 3.5);
+        (string Name, Func<object?> Call, object? Nothing)[] calls =
+        [
+            ("Ready", () => WorldFinds.Ready, false),
+            ("State", () => WorldFinds.State, WorldIndexState.NotStarted),
+            ("WhenReady", () => WorldFinds.WhenReady(TimeSpan.FromSeconds(1)).GetAwaiter().GetResult(), false),
+            ("Pending", () => WorldFinds.Pending(Everything), false),
+            ("InBox", () => WorldFinds.InBox(Everything, WorldFindKind.Chests).Count, 0),
+            ("Near", () => WorldFinds.Near(at, 500, WorldFindKind.Chests).Count, 0),
+            ("RefreshState", () => WorldFinds.RefreshState(find), find),
+            ("TerrainAvailable", () => WorldFinds.TerrainAvailable, false),
+            ("RoofAt", () => WorldFinds.RoofAt(at), null),
+            ("UnderTerrainRoof", () => WorldFinds.UnderTerrainRoof(at), false),
+            ("ReadCaveMask", () => WorldFinds.ReadCaveMask(new(0, 0, 16, 16), 4, 4), null),
+            ("WaterAvailable", () => WorldFinds.WaterAvailable, false),
+            ("WaterAt", () => WorldFinds.WaterAt(at), null),
+            ("InWater", () => WorldFinds.InWater(at), false),
+            ("WaterColumnsAt", () => WorldFinds.WaterColumnsAt(3, 3).Count, 0),
+            ("ReadWaterMask", () => WorldFinds.ReadWaterMask(new(0, 0, 16, 16), 4, 4), null),
+        ];
+        foreach (var (name, call, nothing) in calls)
+            Kiln.TestKit.LateCalls.LateCall(mod, () => Assert.True(Equals(nothing, call()), $"{name} answered a gone mod"),
+                () => (PlacedIndex.State, PlacedIndex.Chunks.Count, terrain.ResourceReads));
     }
 
     // ---- Shipped Water: modes 0, 1, 2, 3, 4 + multi-layer + area mask ----
@@ -446,8 +557,38 @@ public sealed class WorldFindsTests : IDisposable
         private readonly Guid _guid = Guid.NewGuid();
         public bool Available => true;
         public AssetKey[] List(uint type) => type == ShippedCavesRuntime.VoxelWorldType ? [new(_guid, type, 0)] : [];
-        public byte[]? ReadResource(AssetKey key) => key.Type == ShippedCavesRuntime.VoxelWorldType && key.Part == 0 ? resBytes : null;
+        public int ResourceReads;
+        public byte[]? ReadResource(AssetKey key)
+        {
+            ResourceReads++;
+            return key.Type == ShippedCavesRuntime.VoxelWorldType && key.Part == 0 ? resBytes : null;
+        }
         public byte[]? ReadBlob(byte[] hash) => hash.AsSpan().SequenceEqual(hash16) ? tileBytes : null;
+    }
+
+    // one 16 m tile: a cave under x 0..7, z 0..7 (floor at 8 m, roof at 16 m), open sky elsewhere
+    private static FakeVoxelSource SimpleTerrain()
+    {
+        var cave = BuildUniformColumn((1, 5, null), (1, 0, null), (1, 5, null));
+        var sky = BuildUniformColumn((1, 5, null));
+        var hash = Enumerable.Range(20, 16).Select(i => (byte)i).ToArray();
+        var source = new FakeVoxelSource(BuildVoxelWorldResource(hash), hash, BuildVoxelTile(2, 2, [cave, sky, sky, sky]));
+        ShippedCavesRuntime.Reset();
+        ShippedCavesRuntime.Source = source;
+        return source;
+    }
+
+    [Fact]
+    public void Roof_checks_take_any_finite_height()
+    {
+        SimpleTerrain();
+        // far above the world: open sky, with the ground below
+        var above = WorldFinds.RoofAt(new(3.5, 1e300, 3.5));
+        Assert.Equal((false, false, 24.0), (above!.Value.UnderRoof, above.Value.InSolid, above.Value.FloorY!.Value));
+        Assert.False(WorldFinds.RoofAt(new(3.5, -1e300, 3.5))!.Value.UnderRoof);
+        // "however far up": the roof is found
+        Assert.Equal(16.0, WorldFinds.RoofAt(new(3.5, 10.5, 3.5), maxSearchHeight: double.MaxValue)!.Value.RoofY);
+        Assert.Null(WorldFinds.RoofAt(new(3.5, 10.5, 3.5), maxSearchHeight: 2)!.Value.RoofY);
     }
 
     [Fact]
