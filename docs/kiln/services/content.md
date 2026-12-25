@@ -1781,7 +1781,7 @@ if (materials?.PlacedBy(heldItem) is { } placed) Log.Info($"{placed.Name}: 1 {It
   "new" mark does (docs/re/content.md 8.4b): Kiln adds the record, and the player object that keeps what the player looked
   at, for every item a mod registers ("New marks").
   Requirement-less recipes whose ingredients are only new items are listed once the character has picked up one
-  ingredient in that world (`Unlock = Always`; `UnlockedBy = "start"` lists them from the start). There is no item codex; collection shelves sort by `collectionInfo`,
+  ingredient in that world (`Unlock = Always`; `UnlockedBy = "start"` lists them from the start). The game has no page that lists every item; collection shelves sort by `collectionInfo`,
   which the clone has (and `model` brings).
 - C#: `ItemDefinition.Loot = new ItemLoot { Like = "...", StackMin = 2, StackMax = 4 }`,
   `Drops = [new ItemDrop("<table GUID>|like:<item>") { CountMin = 3, CountMax = 3, Chance = 1, Weight = 1 }]`.
