@@ -39,14 +39,15 @@ public sealed partial class CopiesLabMod
     private async Task PointsPoint()
     {
         var home = Pos(_bot);
-        var plain = await Put(Vukah, home with { X = home.X + 30 });
-        var copy = await Put(Plant("nopoints") ? "Prop_Deco_Steppeprops_Barrel_01" : "CL_Vukah_Thrower", home with { X = home.X + 30, Z = home.Z + 8 });
+        // inside the levelled ground, so none of the four falls into a drop
+        var plain = await Stand(Vukah, home, 12, 12);
+        var copy = Plant("nopoints") ? await Put("Prop_Deco_Steppeprops_Barrel_01", home with { X = home.X + 12, Z = home.Z + 4 }) : await Stand("CL_Vukah_Thrower", home, 12, 4);
         await Steps(90);
         var (g1, g2) = (Graph(plain), Graph(copy));
         Check(g1 != "none" && g2 != "none" && g1 != g2, $"the two Vukahs are on different graphs: {g1} and {g2}");
         await SamePoints("Vukah", plain, copy, _chest);
-        var stock = await Put(Townfolk, home with { X = home.X + 14 });
-        var villager = await Put("CL_Townfolk_Copy", home with { X = home.X + 14, Z = home.Z + 8 });
+        var stock = await Stand(Townfolk, home, 14, 0);
+        var villager = await Stand("CL_Townfolk_Copy", home, 14, -6);
         await Steps(120);
         var (g3, g4) = (Graph(stock), Graph(villager));
         Check(g3 != "none" && g4 != "none" && g3 != g4, $"the two townfolk are on different graphs: {g3} and {g4}");

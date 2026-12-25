@@ -117,13 +117,23 @@ def logged(pattern, since=0):
     return [ln for ln in lines()[since:] if re.search(pattern, ln)]
 
 
+def logged_in(path, pattern):
+    return [ln for ln in lines(path) if re.search(pattern, ln)]
+
+
 def autopsy():
     d = out / f"dead-start{starts}"
     d.mkdir(parents=True, exist_ok=True)
     for f in (lab / "kiln/state/exit-code.txt", lab.parent / f"{name}.wine.log", klog, slog):
         if f.exists():
             shutil.copy(f, d / f.name)
-    say("DEAD", f"the server ended by itself (start {starts}); logs in {d.name}")
+    code = lab / "kiln/state/exit-code.txt"
+    code = code.read_text().strip() if code.exists() else "unknown"
+    # a stop asked from outside the driver (a Ctrl_C that the server obeyed) is not a death
+    if code == "0" and logged_in(slog, r"Trigger gameflow shutdown, exit: Ctrl_C"):
+        say("STOPPED", f"the server was stopped from outside this driver (Ctrl_C, exit 0; start {starts}): no crash; logs in {d.name}")
+    else:
+        say("DEAD", f"the server ended by itself (start {starts}, exit code {code}); logs in {d.name}")
 
 
 # ---- preparing ----

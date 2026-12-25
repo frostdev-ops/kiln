@@ -254,7 +254,7 @@ public sealed partial class CopiesLabMod
         return far;
     }
 
-    private sealed record Paired(bool Ok, string? Refused, double Median, double Worst);
+    private sealed record Paired(bool Ok, string? Refused, double Median, double Worst, string Detail);
 
     /// <summary>Asks both bodies in the same step (null: left idle) and compares them step by step once the state has
     /// blended in.</summary>
@@ -270,16 +270,24 @@ public sealed partial class CopiesLabMod
             if (!request.Ok) refused = request.Reason;
         }
         await Steps(12);
-        var seen = new List<double>();
+        var mine = new List<float[]>();
+        var theirs = new List<float[]>();
         for (var i = 0; i < 16; i++)
         {
             await Steps(1);
-            seen.Add(Apart(Read(one), Read(two)));
+            mine.Add(Read(one));
+            theirs.Add(Read(two));
         }
+        var busy = $"{Busy(one)} | {Busy(two)}";
         foreach (var l in leases) ActorAnimations.Release(l);
         await Steps(90);
+        var seen = mine.Select((m, i) => Apart(m, theirs[i])).ToList();
+        var steps = string.Join(' ', seen.Select(F));
+        // the same snapshots with one body taken up to four steps later: the best of them
+        var shift = Enumerable.Range(-4, 9).Select(by => (by, median: Enumerable.Range(4, 8).Select(i => Apart(mine[i], theirs[i + by])).Order().ElementAt(4)))
+            .MinBy(x => x.median);
         seen.Sort();
-        return new(refused is null, refused, seen[seen.Count / 2], seen[^1]);
+        return new(refused is null, refused, seen[seen.Count / 2], seen[^1], $"steps [{steps}], best with a shift of {shift.by} steps {F(shift.median)}, at the end {busy}");
     }
 
     // a villager's idle shifts too much to tell a pose from it, so: asked of both, they hold one pose; asked of one, not
@@ -289,6 +297,7 @@ public sealed partial class CopiesLabMod
         var one = await Pair(v, w, Plant("oneidle") ? null : a, null);
         var none = await Pair(v, w, null, null);
         Info($"{name}: two villagers differ by (metres between two slots; median, worst of 16 steps): both asked {F(both.Median)} {F(both.Worst)}, one asked {F(one.Median)} {F(one.Worst)}, neither {F(none.Median)} {F(none.Worst)}");
+        if (both.Median > 0.05 || name == "packwave") Info($"{name}, both asked: {both.Detail}");
         Check(both.Ok && both.Median <= 0.05, $"{name}: two villagers asked for it hold the same pose: {F(both.Median)} m apart ({both.Refused})");
         Check(one.Ok && one.Median > 0.1 && one.Median > both.Median * 3, $"{name}: one asked for it and one left idle do not: {F(one.Median)} m apart ({one.Refused})");
     }
@@ -300,6 +309,46 @@ public sealed partial class CopiesLabMod
         Check(p.Asked > 0, $"{name} ({a.What}): the graph was asked for its id on {p.Asked} steps; the lease ended {p.Ends}");
         Info($"{name}: a distance between two slots got {F(p.Moved)} m from everywhere its own idle had it (the idle itself gets {F(p.Noise)} m)");
         Check(!p.StillAsked && p.After < floor, $"{name}: after it the body is back to {F(p.After)} m of the idle and the graph {(p.StillAsked ? "STILL asks for it" : "asks for it no more")}");
+    }
+
+    // ---- why a request waits ----
+
+    private static string Field(EntityId e, string component, string path)
+    {
+        try { return Reflected.Component(e, component) is { } c ? c.Get<ulong>(path).ToString() : "no " + component; }
+        catch (Exception x) { return x.GetType().Name; }
+    }
+
+    // the four things a sequence request waits on (ActorSequencePlayback.TickSequence, playback.cpp sequence_frame): an
+    // action sequence running, a ranged weapon that is not holstered, an input nothing has taken, a body that can't be read
+    private static string Busy(EntityId e) =>
+        $"action flags {Field(e, "Actor", "currentAction.playbackContext.state")} sequence {Field(e, "Actor", "sequenceRuntimeId.sequenceId")}, " +
+        $"state flags {Field(e, "Actor", "currentState")}, ranged weapon {Field(e, "RangedWeapon", "stateMachine.currentState")}, " +
+        $"input waiting {Field(e, "ActorInput", "triggerContext.sequenceRuntimeId.sequenceId")}, graph asked for {StateNow(e)}";
+
+    /// <summary>One request on a townsfolk that has only just been put down, with what the body is busy with, a line at
+    /// every change, until it plays or about a minute and a half is over.</summary>
+    private async Task Watch(EntityId e, Anim a)
+    {
+        var request = ActorAnimations.Play(e, a.Sequence);
+        Info($"watch {e}: asked on the step it was found standing: ok {request.Ok} \"{request.Reason}\"");
+        var said = "";
+        var last = Read(e);
+        var still = 0;
+        for (var i = 0; i < 1800; i++)
+        {
+            await Steps(1);
+            var now = Read(e);
+            still = Apart(last, now) > 0.0005 ? 0 : still + 1;
+            last = now;
+            var line = $"request {request.Lease?.Status} \"{request.Lease?.Reason}\", body {(still > 30 ? "has not moved for over 30 steps" : "moves")}, {Busy(e)}";
+            if (line != said || i % 150 == 149) Info($"watch {e} step {i}: {line}");
+            said = line;
+            if (request.Lease?.Status != AnimationPlaybackStatus.Waiting && i > 90) break;
+        }
+        if (request.Lease is { } l) ActorAnimations.Release(l);
+        await Steps(90);
+        Info($"watch {e} after letting go: {Busy(e)}");
     }
 
     // ---- the villagers ----
@@ -331,11 +380,13 @@ public sealed partial class CopiesLabMod
 
         var home = Pos(_bot);
         var v = await Stand(Townfolk, home, 14, 0);
+        if (_anims.TryGetValue("warshout", out var early)) await Watch(v, early);
         await Steps(120);
         var (first, noise) = await Rest(v);
         Info($"a townfolk {v}: {first[0].Length} pairs of slots, the idle gets {F(noise)} m from itself, plays {Villagers.Of(v)?.AnimationGraph}");
         // a second townfolk of the same template is taken away at once, so: a clone of it, on the same graph
         var w = await Stand("CL_Townfolk_Twin", home, 14, 3);
+        if (_anims.TryGetValue("warshout", out var late)) await Watch(w, late);
         await Steps(120);
         Check(Villagers.Of(w)?.AnimationGraph is { } twin && twin.Graph == new Guid(VillagerGraph), $"the second townfolk is on the same graph: {Villagers.Of(w)?.AnimationGraph?.Graph}");
         var names = new[] { "warshout", "highguard", "kneel", "clocked", "stride", "packwave" };
@@ -355,30 +406,44 @@ public sealed partial class CopiesLabMod
         }
         else Check(false, "staffcast: no sequence");
 
-        // the blend: held at 0, at 0 again and at 1, each with its own play (a hold stays until it is let go)
+        // the blend: two villagers asked for it in the same step, each held at its own value (a hold stays until let go)
         if (_anims.TryGetValue("lean", out var lean))
         {
             var input = ActorAnimations.GraphInputId("cl-lean");
-            async Task<List<float[]>> At(float value)
+            async Task<(double median, double worst, string given)> Held(float left, float right)
             {
-                var play = ActorAnimations.Play(v, lean.Sequence);
-                Check(play.Ok, $"lean (a blended pose) plays on a villager: {play.Reason}");
-                var hold = ActorAnimations.HoldGraphInput(v, input, value);
+                var leases = new List<AnimationLease>();
+                var holds = new List<AnimationLease>();
+                foreach (var (body, value) in new[] { (v, left), (w, right) })
+                {
+                    var play = ActorAnimations.Play(body, lean.Sequence);
+                    Check(play.Ok, $"lean (a blended pose) plays on a villager: {play.Reason}");
+                    if (play.Lease is { } p) leases.Add(p);
+                    var hold = ActorAnimations.HoldGraphInput(body, input, value);
+                    if (hold.Lease is { } h) holds.Add(h);
+                    else Check(false, $"lean: the input is not held: {hold.Reason}");
+                }
                 await Steps(30);
-                var read = ActorAnimations.GraphInputOf(v, input);
-                Check(hold.Ok && read == value, $"lean held at {value}: the villager's graph is given {read} ({hold.Reason})");
-                var seen = new List<float[]>();
-                await Snapshots(v, seen, 30);
-                if (hold.Lease is { } h) ActorAnimations.Release(h);
-                if (play.Lease is { } p) ActorAnimations.Release(p);
-                await Steps(60);
-                return seen;
+                var (g1, g2) = (ActorAnimations.GraphInputOf(v, input), ActorAnimations.GraphInputOf(w, input));
+                Check(g1 == left && g2 == right, $"lean held at {left} and {right}: the two villagers' graphs are given {g1} and {g2}");
+                var seen = new List<double>();
+                for (var i = 0; i < 16; i++)
+                {
+                    await Steps(1);
+                    seen.Add(Apart(Read(v), Read(w)));
+                }
+                foreach (var h in holds) ActorAnimations.Release(h);
+                foreach (var p in leases) ActorAnimations.Release(p);
+                await Steps(90);
+                seen.Sort();
+                return (seen[seen.Count / 2], seen[^1], $"{g1} {g2}");
             }
-            var zero = await At(0);
-            var again = (await At(0)).Max(f => Away(zero, f));
-            var apart = (await At(Plant("leave") || Plant("oneidle") ? 0 : 1)).Max(f => Away(zero, f));
-            Check(apart > Math.Max(0.05, again * 2),
-                $"the blend's two ends change a distance between slots by {F(apart)} m (held at 0 a second time: {F(again)} m, so more than {F(Math.Max(0.05, again * 2))} m counts)");
+            var same = await Held(0, 0);
+            var ends = await Held(0, Plant("leave") || Plant("oneidle") ? 0 : 1);
+            var needs = Math.Max(0.05, same.median * 3);
+            Info($"lean on two villagers, metres between two slots (median, worst of 16 steps): both held at 0 {F(same.median)} {F(same.worst)}, held at 0 and at 1 {F(ends.median)} {F(ends.worst)}");
+            Check(same.median <= 0.05, $"two villagers leaning at the same value hold the same pose: {F(same.median)} m apart");
+            Check(ends.median > needs, $"the blend's two ends differ: {F(ends.median)} m between a villager held at 0 and one at 1 (more than {F(needs)} m counts)");
         }
 
         // templates pointed elsewhere
