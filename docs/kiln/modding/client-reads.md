@@ -109,14 +109,16 @@ if (GameUserSettings.TryGetVolumes(out var volume))
 var watching = GameUserSettings.OnChanged(RedrawHints);
 ```
 
-Kiln reads the game's settings file (in Steam's `userdata` folder), never on the game's thread: the first call starts the
-read and answers false, and later calls look again after two seconds. `OnChanged` calls you when a binding or a volume
-changes while the player is in a world; dispose it to stop.
+Kiln reads the game's settings file (in Steam's `userdata` folder, of the account Steam says is signed in) and nothing
+else there, never on the game's thread, and never writes it: the first call starts the read and answers false, and later
+calls look again after two seconds. The file is what counts, not the options page: a change shows once the game has saved
+it. `OnChanged` calls you when a binding or a volume changes while the player is in a world; dispose it to stop.
 
 What the answer cannot say is null, not "none". The game saves only what the player changed, and Kiln knows the game's
-default for Interact, Jump, Glide and the two attacks: for another action nobody changed, `Keys` is null. On a controller
-the game's two presets are not in the file, so beyond Interact `Pad` is known only for buttons the player set in their own
-scheme.
+default for Interact, Jump, Glide, Block and the two attacks: for another action nobody changed, `Keys` is null, and also
+for one the player put on something that is no key, such as the mouse wheel. On a controller the game's two presets are not
+in the file, so beyond Interact `Pad` is known only for buttons the player set in their own scheme. `SecondaryAttack` is
+the aim: with keyboard and mouse the game aims with its Block key, so the two have the same `Keys`.
 
 ## A character's voice and look
 

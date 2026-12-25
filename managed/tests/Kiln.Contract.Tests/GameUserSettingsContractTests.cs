@@ -64,6 +64,8 @@ public sealed unsafe class GameUserSettingsContractTests : FakeTableTest
         Assert.Equal(PadButtons.Y, Binding(GameAction.Interact).Pad);
         Assert.Equal("Space", Binding(GameAction.Jump).DisplayName);
         Assert.Equal("Left mouse button", Binding(GameAction.PrimaryAttack).DisplayName);
+        Assert.Equal("Right mouse button", Binding(GameAction.SecondaryAttack).DisplayName);
+        Assert.Equal("Right mouse button", Binding(GameAction.Block).DisplayName);
         var dodge = Binding(GameAction.Dodge);
         Assert.Null(dodge.Keys);  // unknown, not "no key"
         Assert.Null(dodge.Pad);
@@ -92,6 +94,77 @@ public sealed unsafe class GameUserSettingsContractTests : FakeTableTest
         Assert.True(GameUserSettings.TryGetVolumes(out var volumes));
         Assert.InRange(volumes.Master, 0.303f, 0.305f);
         Assert.Equal((0f, 1f), (volumes.Game, volumes.Voice));
+    }
+
+    // Aiming: the game's Block with keyboard and mouse (RangedCombatArm is another key there, Q), RangedCombatArm on a pad
+    [Fact]
+    public void The_aim_is_the_key_or_button_the_game_aims_with()
+    {
+        Write(Settings(
+            keys: Entry("Block", $$"""{ "primary": {{Key("Key", "V")}} }""") + ","
+                + Entry("RangedCombatArm", $$"""{ "primary": {{Key("Key", "Z")}} }"""),
+            pad: Entry("Block", """{ "primary": { "operation": { "id": "ShoulderLeftUpper" } } }""") + ","
+                + Entry("RangedCombatArm", """{ "primary": { "operation": { "id": "ShoulderLeftLower" } } }""")));
+        Assert.Equal([new KeyChord('V', KeyMods.None)], Binding(GameAction.SecondaryAttack).Keys);
+        Assert.Equal([new KeyChord('V', KeyMods.None)], Binding(GameAction.Block).Keys);
+        Assert.Equal(PadButtons.LT, Binding(GameAction.SecondaryAttack).Pad);
+        Assert.Equal(PadButtons.LB, Binding(GameAction.Block).Pad);
+    }
+
+    [Fact]
+    public void An_input_Kiln_has_no_key_for_is_unknown_never_not_bound()
+    {
+        Write(Settings(keys: Entry("Jump", $$"""{ "primary": {{Key("MouseWheel", "Up")}}, "secondary": {{Key("None", "")}} }""") + ","
+            + Entry("Evade", $$"""{ "primary": {{Key("MouseWheel", "Up")}}, "secondary": {{Key("Key", "G")}} }""") + ","
+            + Entry("Glider", $$"""{ "primary": {{Key("Invalid", "")}}, "secondary": {{Key("None", "")}} }""")));
+        Assert.Null(Binding(GameAction.Jump).Keys);
+        Assert.Equal("unknown", Binding(GameAction.Jump).DisplayName);
+        Assert.Equal([new KeyChord('G', KeyMods.None)], Binding(GameAction.Dodge).Keys);
+        Assert.Equal("not bound", Binding(GameAction.Glide).DisplayName);
+    }
+
+    [Fact]
+    public void The_file_is_the_signed_in_accounts_and_the_newest_only_where_Steam_names_none()
+    {
+        var users = Directory.CreateTempSubdirectory("kiln-userdata-");
+        try
+        {
+            string Settle(string account, int year)
+            {
+                var folder = users.CreateSubdirectory(Path.Combine(account, "1203620", "remote"));
+                var file = Path.Combine(folder.FullName, "user_settings.json");
+                File.WriteAllText(file, "{}");
+                File.SetLastWriteTimeUtc(file, new DateTime(year, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+                return file;
+            }
+            var mine = Settle("111", 2020);
+            var newest = Settle("222", 2024);
+            users.CreateSubdirectory("333");  // an account that never played
+            Assert.Equal(mine, GameUserSettings.FileOf(users.FullName, 111));
+            Assert.Null(GameUserSettings.FileOf(users.FullName, 333));
+            Assert.Equal(newest, GameUserSettings.FileOf(users.FullName, 0));
+            Assert.Null(GameUserSettings.FileOf(Path.Combine(users.FullName, "none"), 0));
+        }
+        finally { users.Delete(recursive: true); }
+    }
+
+    // On Windows an open that does not share writing fails while the game has the file open, and the game's own would fail
+    // while Kiln reads.
+    [Fact]
+    public void The_file_is_read_while_the_game_has_it_open_to_write()
+    {
+        Assert.False(GameUserSettings.TryGetVolumes(out _));  // no file: nothing is left of the look before
+        Write(Settings());
+        using var game = new FileStream(_file, FileMode.Open, FileAccess.Write, FileShare.ReadWrite);
+        Assert.True(GameUserSettings.TryGetVolumes(out _));
+    }
+
+    [Fact]
+    public void A_text_that_is_no_text_is_an_unreadable_file_not_an_exception()
+    {
+        Assert.False(GameUserSettings.TryGetVolumes(out _));  // no file: nothing is left of the look before
+        Write("""{ "input": { "gamepad": { "selectedPresetId": "\ud800" } } }""");
+        Assert.False(GameUserSettings.TryGetVolumes(out _));
     }
 
     [Fact]

@@ -17,8 +17,8 @@ namespace Kiln;
 /// 1.0.</summary>
 /// <param name="Action">The action, as <see cref="GameInput"/> names it.</param>
 /// <param name="Keys">The keys and mouse buttons (up to two; the left and right mouse buttons are virtual keys 1 and 2);
-/// empty when the player left it without a key Windows knows; null when this client does not know them: the player never
-/// changed them and Kiln does not know the game's default for this action.</param>
+/// empty when the player left it without one; null when this client does not know them: the player never changed them and
+/// Kiln does not know the game's default for this action, or set only something Kiln has no key for.</param>
 /// <param name="Pad">The controller buttons; null when this client does not know them: the game's controller presets are not
 /// in its settings, so without the player's own scheme only Interact is known.</param>
 public sealed record GameBinding(GameAction Action, IReadOnlyList<KeyChord>? Keys, PadButtons? Pad)
@@ -55,13 +55,15 @@ public static class GameUserSettings
     private static Look? _last;
     private static long _lookedAt = long.MinValue / 2;
     private static int _looking;
-    private static string? _path;
 
     /// <summary>Tests: the settings file, and the looks run on the asking thread.</summary>
     internal static Func<string?>? PathForTests;
 
     /// <summary>The keys and buttons <paramref name="action"/> is bound to. False while this client cannot tell. Any
     /// thread. Since 1.0.</summary>
+    /// <remarks>With keyboard and mouse the game aims a bow, a staff or a wand with its Block key (the right mouse button
+    /// unless the player changed it), so <see cref="GameAction.SecondaryAttack"/> and <see cref="GameAction.Block"/> have the
+    /// same <see cref="GameBinding.Keys"/>; on a controller they are two buttons.</remarks>
     /// <example><code>
     /// if (GameUserSettings.TryGetBinding(GameAction.Interact, out var use))
     ///     hint.Text = "Open: " + use.DisplayName;
@@ -69,10 +71,13 @@ public static class GameUserSettings
     [AnyThread, ClientOnly]
     public static bool TryGetBinding(GameAction action, out GameBinding binding)
     {
+        if (Current() is { } look && look.Bindings.TryGetValue(action, out var found))
+        {
+            binding = found;
+            return true;
+        }
         binding = new GameBinding(action, null, null);
-        if (Current() is not { } look || !look.Bindings.TryGetValue(action, out var found)) return false;
-        binding = found;
-        return true;
+        return false;
     }
 
     /// <summary>The volumes of the game's sound options. False while this client cannot tell. Any thread. Since 1.0.
@@ -171,14 +176,16 @@ public static class GameUserSettings
     {
         try
         {
-            var path = PathForTests != null ? PathForTests() : _path ??= FindInSteam();
+            var path = PathForTests != null ? PathForTests() : FindInSteam();
             if (path == null || !File.Exists(path) || new FileInfo(path).Length > MaxFile)
             {
-                _path = null;  // looked for again at the next look
                 Volatile.Write(ref _last, null);
                 return;
             }
-            var look = Parse(File.ReadAllText(path));
+            // shared with writers: the game may save its settings, or Steam replace them, in the middle of this read
+            using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var reader = new StreamReader(file);
+            var look = Parse(reader.ReadToEnd());
             if (look != null) Volatile.Write(ref _last, look);  // a file the game is writing now: the look before stands
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException or ArgumentException or NotSupportedException)
@@ -187,12 +194,24 @@ public static class GameUserSettings
         }
     }
 
-    // The newest settings file of the Steam accounts that played on this PC.
     private static string? FindInSteam()
     {
         if (!OperatingSystem.IsWindows()) return null;
         if (Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Valve\Steam", "SteamPath", null) is not string steam) return null;
-        var users = Path.Combine(steam, "userdata");
+        var account = Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Valve\Steam\ActiveProcess", "ActiveUser", null) is int id
+            ? unchecked((uint)id) : 0;
+        return FileOf(Path.Combine(steam, "userdata"), account);
+    }
+
+    // The settings file of the Steam account signed in now: another account's would be somebody else's keys, so without a
+    // file of its own nothing is known. Where Steam does not name the account (0), the newest of those that played on this PC.
+    internal static string? FileOf(string users, uint account)
+    {
+        if (account != 0)
+        {
+            var own = Path.Combine(users, account.ToString(CultureInfo.InvariantCulture), "1203620", "remote", "user_settings.json");
+            return File.Exists(own) ? own : null;
+        }
         if (!Directory.Exists(users)) return null;
         string? best = null;
         var bestTime = DateTime.MinValue;
@@ -207,26 +226,27 @@ public static class GameUserSettings
         return best;
     }
 
-    // GameAction -> the game's own action names (keen::GameplayAction), first found wins
-    private static readonly (GameAction Action, string[] Names)[] Actions =
+    // GameAction -> the game's own action names (keen::GameplayAction), first found wins. Aiming is the game's Block with
+    // keyboard and mouse and RangedCombatArm on a controller (docs/re/game-input.md "Aiming").
+    private static readonly (GameAction Action, string[] Keyboard, string[] Pad)[] Actions =
     [
-        (GameAction.PrimaryAttack, ["MainhandAction"]),
-        (GameAction.SecondaryAttack, ["RangedCombatArm"]),
-        (GameAction.Block, ["Block"]),
-        (GameAction.Dodge, ["Evade"]),
-        (GameAction.Jump, ["Jump"]),
-        (GameAction.Interact, ["ContextualAction", "ContextualAction_Tap"]),
-        (GameAction.Sneak, ["Sneak"]),
-        (GameAction.Sprint, ["Sprint"]),
-        (GameAction.Special, ["SpecialAbility", "SpecialAbility_Tap"]),
-        (GameAction.Glide, ["Glider"]),
+        (GameAction.PrimaryAttack, ["MainhandAction"], ["MainhandAction"]),
+        (GameAction.SecondaryAttack, ["Block"], ["RangedCombatArm"]),
+        (GameAction.Block, ["Block"], ["Block"]),
+        (GameAction.Dodge, ["Evade"], ["Evade"]),
+        (GameAction.Jump, ["Jump"], ["Jump"]),
+        (GameAction.Interact, ["ContextualAction", "ContextualAction_Tap"], ["ContextualAction", "ContextualAction_Tap"]),
+        (GameAction.Sneak, ["Sneak"], ["Sneak"]),
+        (GameAction.Sprint, ["Sprint"], ["Sprint"]),
+        (GameAction.Special, ["SpecialAbility", "SpecialAbility_Tap"], ["SpecialAbility", "SpecialAbility_Tap"]),
+        (GameAction.Glide, ["Glider"], ["Glider"]),
     ];
 
     // The game's defaults Kiln knows; the file holds only what the player changed.
     private static uint[]? DefaultKeys(GameAction action) => action switch
     {
         GameAction.PrimaryAttack => [1],
-        GameAction.SecondaryAttack => [2],
+        GameAction.SecondaryAttack or GameAction.Block => [2],
         GameAction.Jump or GameAction.Glide => [0x20],
         GameAction.Interact => ['E'],
         _ => null,
@@ -237,35 +257,42 @@ public static class GameUserSettings
         JsonDocument document;
         try { document = JsonDocument.Parse(text, new JsonDocumentOptions { AllowTrailingCommas = true }); }
         catch (JsonException) { return null; }
-        using (document)
+        try { return Parse(document); }
+        catch (InvalidOperationException) { return null; }  // a string that is no text (half a surrogate pair)
+        finally { document.Dispose(); }
+    }
+
+    private static Look? Parse(JsonDocument document)
+    {
+        var root = document.RootElement;
+        if (root.ValueKind != JsonValueKind.Object) return null;
+        var input = Member(root, "input");
+        var keyboard = Member(Member(Member(input, "keyboardMouse"), "bindings"), "gameplay");
+        var gamepad = Member(input, "gamepad");
+        var selected = Text(Member(gamepad, "selectedPresetId"));
+        var preset = selected is "PresetA" or "PresetB";
+        var custom = Member(gamepad, "bindings");
+        var basis = preset ? selected : Text(Member(custom, "customBasePresetId"));
+        // a preset is the game's own list; the file's list is the Custom scheme's
+        var pad = preset ? default : Member(custom, "gameplay");
+        var bindings = new Dictionary<GameAction, GameBinding>();
+        var key = new StringBuilder();
+        foreach (var (action, names, padNames) in Actions)
         {
-            var root = document.RootElement;
-            if (root.ValueKind != JsonValueKind.Object) return null;
-            var input = Member(root, "input");
-            var keyboard = Member(Member(Member(input, "keyboardMouse"), "bindings"), "gameplay");
-            var gamepad = Member(input, "gamepad");
-            var selected = Text(Member(gamepad, "selectedPresetId"));
-            var preset = selected is "PresetA" or "PresetB";
-            var custom = Member(gamepad, "bindings");
-            var basis = preset ? selected : Text(Member(custom, "customBasePresetId"));
-            // a preset is the game's own list; the file's list is the Custom scheme's
-            var pad = preset ? default : Member(custom, "gameplay");
-            var bindings = new Dictionary<GameAction, GameBinding>();
-            var key = new StringBuilder();
-            foreach (var (action, names) in Actions)
-            {
-                IReadOnlyList<KeyChord>? keys = KeysOf(Entry(keyboard, names)) ?? DefaultKeys(action)?.Select(vk => new KeyChord(vk, KeyMods.None)).ToArray();
-                // Preset A has Interact on Y, Preset B on X; what else a preset binds is not in the file
-                var buttons = PadOf(Entry(pad, names));
-                if (buttons == null && action == GameAction.Interact) buttons = basis == "PresetB" ? PadButtons.X : PadButtons.Y;
-                bindings[action] = new GameBinding(action, keys, buttons);
-                key.Append(keys == null ? "?" : string.Join(',', keys.Select(k => k.VirtualKey))).Append('/')
-                    .Append(buttons is { } b ? ((uint)b).ToString(CultureInfo.InvariantCulture) : "?").Append(';');
-            }
-            var volumes = new GameVolumes(Volume(root, "masterVolume"), Volume(root, "gameVolume"), Volume(root, "voiceVolume"));
-            key.Append(CultureInfo.InvariantCulture, $"{volumes.Master};{volumes.Game};{volumes.Voice}");
-            return new Look(bindings, volumes, key.ToString());
+            var set = Entry(keyboard, names);
+            IReadOnlyList<KeyChord>? keys = set.ValueKind == JsonValueKind.Object
+                ? KeysOf(set)
+                : DefaultKeys(action)?.Select(vk => new KeyChord(vk, KeyMods.None)).ToArray();
+            // Preset A has Interact on Y, Preset B on X; what else a preset binds is not in the file
+            var buttons = PadOf(Entry(pad, padNames));
+            if (buttons == null && action == GameAction.Interact) buttons = basis == "PresetB" ? PadButtons.X : PadButtons.Y;
+            bindings[action] = new GameBinding(action, keys, buttons);
+            key.Append(keys == null ? "?" : string.Join(',', keys.Select(k => k.VirtualKey))).Append('/')
+                .Append(buttons is { } b ? ((uint)b).ToString(CultureInfo.InvariantCulture) : "?").Append(';');
         }
+        var volumes = new GameVolumes(Volume(root, "masterVolume"), Volume(root, "gameVolume"), Volume(root, "voiceVolume"));
+        key.Append(CultureInfo.InvariantCulture, $"{volumes.Master};{volumes.Game};{volumes.Voice}");
+        return new Look(bindings, volumes, key.ToString());
     }
 
     private static JsonElement Member(JsonElement of, string name) =>
@@ -283,19 +310,22 @@ public static class GameUserSettings
         return default;
     }
 
-    // {primary|secondary: {operation: {type, id}}}; null without an entry (the default then stands)
+    // {primary|secondary: {operation: {type, id}}}; an empty slot has the type "None" or "Invalid" and no id. Null when
+    // all the player set is something Kiln has no key for (the mouse wheel): bound, but not known to what.
     private static KeyChord[]? KeysOf(JsonElement action)
     {
-        if (action.ValueKind != JsonValueKind.Object) return null;
         var keys = new List<KeyChord>(2);
+        var other = false;
         foreach (var slot in (ReadOnlySpan<string>)["primary", "secondary"])
         {
             var operation = Member(Member(action, slot), "operation");
-            if (Text(Member(operation, "type")) is { } type && Text(Member(operation, "id")) is { } id &&
-                VirtualKey(type, id) is var vk && vk != 0)
-                keys.Add(new KeyChord(vk, KeyMods.None));
+            if (Text(Member(operation, "type")) is not { } type || type is "None" or "Invalid" ||
+                Text(Member(operation, "id")) is not { Length: > 0 } id) continue;
+            var vk = VirtualKey(type, id);
+            if (vk != 0) keys.Add(new KeyChord(vk, KeyMods.None));
+            else other = true;
         }
-        return [.. keys];
+        return other && keys.Count == 0 ? null : [.. keys];
     }
 
     // every button named anywhere in the entry; null when it names none
