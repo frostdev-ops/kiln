@@ -26,6 +26,7 @@
 
 #include "creative.h"
 #include "game_functions/gameplay.g.h"
+#include "game_functions/world.g.h"
 #include "kiln_hook.hpp"
 #include "services/kiln_gamedata.h"
 #include "updraft_math.h"

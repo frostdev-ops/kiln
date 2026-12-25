@@ -111,7 +111,7 @@ void logf(int level, const char* fmt, ...) {
 
 constexpr KilnRulesPlayer kDefault{sizeof(KilnRulesPlayer), 0, 1.0f, 1.0f, 1.0f, 0, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
                                    0.0f, 0.0f, 0.0f, 1.0f, 0, 1.0f, 1.0f, 1.0f, 1.0f, flight_math::kClimb, flight_math::kFast,
-                                   0, 0.0f};
+                                   0, 0.0f, 0};
 
 // Copy a whole rule set under the lock, then release it before touching game memory. A tick-thread update must not
 // publish a new boost flag alongside the previous speed/sink values to a prediction or program thread.

@@ -20,8 +20,8 @@ int main() {
     check(offsetof(KilnRulesPlayer, fall_speed) == 68 && offsetof(KilnRulesPlayer, active_altar_placement) == 72,
           "ABI appends scoped placement after the earlier 72-byte layout");
     check(offsetof(KilnRulesPlayer, air_jumps) == 100 && offsetof(KilnRulesPlayer, air_jump_speed) == 104 &&
-              sizeof(KilnRulesPlayer) == 108,
-          "ABI appends the jumps in the air and their speed after the 100-byte layout (1.0)");
+              offsetof(KilnRulesPlayer, updrafts) == 108 && sizeof(KilnRulesPlayer) == 112,
+          "ABI appends the jumps in the air, their speed and the updrafts after the 100-byte layout (1.0)");
     check(offsetof(KilnRulesPlayer, dig_radius) == 76 &&
               offsetof(KilnRulesPlayer, rake_radius) == 80 && offsetof(KilnRulesPlayer, overgrowth_radius) == 84 &&
               offsetof(KilnRulesPlayer, decay_radius) == 88,
