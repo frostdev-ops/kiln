@@ -101,7 +101,9 @@ into config values (`"impactValues.ManaCost": 30`).
   `items`, `perks` or `buffs` takes `"name"` / `"description"` too (a text, or `{"en": ..., "de": ...}`); left out, the copy
   shows its like entry's text. An alter edit `{"registry": "items", "select": "<mod>:<id>", "name": {...}}` renames entries a
   mod added (`docs/kiln/modding/registries/README.md#names-and-descriptions-of-added-entries`). dev.29+: room for 4,096 buff
-  clones for all mods together; a pack publishes its buffs in one batch.
+  clones for all mods together; a pack publishes its buffs in one batch. dev.33.33+: every value set on a buff clone is its own;
+  before, one the base already had in a list (`impactValues.<config>`, `uiValues[i]`, `whileApplied[i]`) was written into the game's
+  buff and all its clones. A rule on the base doesn't reach its clones: set the value on each.
 - dev.29.11+: a gem can be cloned through kiln.content with its own `impactValues`, and `"gemSlotOverride": true` lets any
   gear hold a socket ([gameplay.md](gameplay.md#gems-and-the-shroud-forge-kilnabilities-dev2911)).
 - dev.32.25+ (#198): **cloned crop drop tables** use a `drops` registry `"add"` / `"like"` rule (C# `stage.Drops.AddLike`) to clone
