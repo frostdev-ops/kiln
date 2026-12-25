@@ -27,6 +27,8 @@ The file, <model guid>.<shape guid>.region, little-endian:
 
 The shape's GUID follows from the region's content (shape_text), so equal regions of two mods are one shape.
 
+The fill is made for a skin. Over loose strips (hair, beards) it turns over on itself, which the cook warns about.
+
 The same bytes on Python 3.10 to 3.14: no sum() on floats (3.12 changed it), sets are only read sorted, only the standard library."""
 import hashlib
 import heapq
@@ -755,6 +757,10 @@ def cook(k, t, region, shared=None, say=None):
         why = sorted({x["why"] for x in left})
         hint = " (volumes and model are in the rest pose of `kiln skeleton player`: metres, y up, +z forward)" if why == ["nothing of it is inside the region"] else ""
         raise RegionError(f"{where}: it hides nothing on any of the {len(models)} {region.slot} models of this game: {', '.join(why)}{hint}")
+    over = [x for x in made if x["folded"]]
+    if over:
+        warnings.append(f"{where}: on {len(over)} of {len(made)} {region.slot} models the patch turns over on itself ({sum(x['folded'] for x in over)} triangles): "
+                        "look at it in the game. The patch does not follow loose strips well, as hair and beards are made of")
     report = {"op": "region", "name": region.name, "of": region.slot, "guid": text, "text": region.shape_text(), "models": made, "left": left,
               "warnings": warnings, "ok": True, "checks": {}}
     return files, report

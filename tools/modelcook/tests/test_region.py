@@ -342,6 +342,20 @@ class EveryModelOfTheSlot(unittest.TestCase):
             RG.cook(None, None, parsed(of="Beard", volumes=[SIDES]))
         self.assertIn("this game has no Beard model", str(e.exception))
 
+    def test_a_patch_that_turns_over_is_warned_about_once(self):
+        patched(self, [head(), head(HEAD_B)])
+        made = RG.patch
+
+        def turned(*a):
+            p = made(*a)
+            p.folded = 3
+            return p
+
+        with mock.patch.object(RG, "patch", turned):
+            _, report = RG.cook(None, None, parsed(volumes=[SIDES]))
+        self.assertEqual(len(report["warnings"]), 1, report["warnings"])
+        self.assertIn("region 'sides': on 2 of 2 Head models the patch turns over on itself (6 triangles)", report["warnings"][0])
+
     def test_an_open_mesh_and_another_material_are_warned_about(self):
         lower = ball()
         half = lambda up: dict(lower, indices=[i for t in zip(lower["indices"][0::3], lower["indices"][1::3], lower["indices"][2::3])

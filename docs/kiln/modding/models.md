@@ -510,6 +510,8 @@ the reason. A file an earlier cook made of a region that has changed or gone is 
 - A region that touches no model of its slot is an error, in one line that names it. A player's cook goes on without that region.
 - One region hides one part of a model. Where it reaches into a part with another material, those vertices stay, and the cook says so.
 - Cloth is not patched.
+- The patch is made for skin. Hair and beards are loose strips: a region of theirs cooks, but the patch over them looks broken, and the cook
+  warns that it turns over on itself. To get rid of hair or a beard, hide the whole part with the look's `hides`.
 - The patch does not move with the model's own shapes (the ones a hood or hat uses).
 - A piece that lies in the region as a whole (nothing of it sticks out to join) is only folded away.
 - Try your volumes on several heads: their shapes differ, and a volume that is too tight leaves a rim or a hollow.
