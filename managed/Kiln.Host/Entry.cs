@@ -183,7 +183,7 @@ internal sealed record HostConfig(int FaultLimit, double FaultWindowSeconds, int
 
 /// <summary>The managed side of Kiln: the backend behind <see cref="Kiln.Game"/>, and the tick-thread driver of
 /// the mod manager, the lifecycle events, the control folder and the GC pacer.</summary>
-internal sealed unsafe class HostRuntime : IHostServices, IKilnBackend
+internal sealed unsafe partial class HostRuntime : IHostServices, IKilnBackend
 {
     // The control folder is looked at by the clock (a 60 Hz world listed it 2.4x a second at 25 steps) and off the tick
     // thread (HTR, 2026-12-10: Kiln's file polls in the server's Pre held the hosted world for seconds on a slow disk): a
@@ -214,6 +214,9 @@ internal sealed unsafe class HostRuntime : IHostServices, IKilnBackend
     private readonly NativeLibraryGameRegistry? _libraryGameRegistry;
     private readonly StagedProbation? _staged;  // kiln/staged/probation: the verdict on updates applied at this start
     private readonly CrashReports? _crash;
+    // the memory line (MemoryLine.cs) and what the game's own log says about its memory (GameMemoryLines.cs)
+    private readonly GameMemoryLines _gameMemory;
+    private readonly MemoryAccount _memory;
     private readonly KilnBuildInfo _build;
     private readonly HostProfile _profile;
     private readonly string _wine;
@@ -339,6 +342,9 @@ internal sealed unsafe class HostRuntime : IHostServices, IKilnBackend
             TestTimeout = TimeSpan.FromSeconds(_config.TestTimeoutSeconds),
         });
         if (libraries is not null) _libraryWorld = new(_mods, _client);
+        _gameMemory = new(line => Log(LogLevel.Warn, line), ModsOfModel, () => Environment.TickCount64);
+        _memory = new(ReadMemory, MemoryByMod, line => Log(LogLevel.Info, line), Path.Combine(state, "memory.json"),
+            CurrentSide().ToString().ToLowerInvariant(), static (path, text) => OffTickWriter.Write(path, text));
     }
 
     /// <summary>The side this process runs as, from the core (KilnApi.side; KilnBuildInfo.side on the same core).</summary>
@@ -597,6 +603,7 @@ internal sealed unsafe class HostRuntime : IHostServices, IKilnBackend
     // ---- game log mirror (core log thread) ----
     public void EnqueueGameLine(int level, string text)
     {
+        _gameMemory.Line(text);  // before the cap: these lines are counted, however busy the log
         if (Interlocked.Increment(ref _queuedLines) > MaxQueuedGameLines)
         {
             Interlocked.Decrement(ref _queuedLines);
@@ -1316,7 +1323,8 @@ internal sealed unsafe class HostRuntime : IHostServices, IKilnBackend
                $"Game: {Path.GetFileName(Environment.ProcessPath)} sha256 {sha} ({(_build.Verified != 0 ? "verified" : "unverified")} build, " +
                $"hooks {(_build.HooksEnabled != 0 ? "on" : "off")}), side {CurrentSide().ToString().ToLowerInvariant()}\n" +
                $"Process: pid {Environment.ProcessId}, Kiln.Host up {(int)up.TotalHours}h{up.Minutes:00}m{up.Seconds:00}s, step {_step}, " +
-               $"phase {Lifecycle.Phase}, managed heap {GC.GetTotalMemory(false) / 1048576.0:F1} MB\n";
+               $"phase {Lifecycle.Phase}, managed heap {GC.GetTotalMemory(false) / 1048576.0:F1} MB\n" +
+               (_memory?.Last is { } memory ? memory + "\n" : "");
     }
 
     /// <summary>Wine's version when the game runs under Wine (Proton, a server on Linux), else "".</summary>
@@ -1354,11 +1362,13 @@ internal sealed unsafe class HostRuntime : IHostServices, IKilnBackend
         (_gc0, _gc1, _gc2, _gcPause) = (g0, g1, g2, pause);
         foreach (var line in _mods.TakeStats(seconds)) Log(LogLevel.Info, "stats: " + line);
         if (MemoryWarning.Check() is { } shortOfMemory) Log(LogLevel.Warn, shortOfMemory);
+        _gameMemory.Drain();
         // StatsEverySteps is a minute on a dedicated server and 25 s of a hosted world: these two long lines keep to the minute
         var totals = (now - _totalsSince).TotalSeconds;
         if (totals < 55) return;
         _totalsSince = now;
         foreach (var line in PreTiming.TakeTotals()) Log(LogLevel.Info, string.Create(System.Globalization.CultureInfo.InvariantCulture, $"stats: in {totals:F0} s, {line}"));
+        _memory.Minute();
     }
 
     // ---- control folder: kiln/control/<name>.cmd -> <name>.result.json ----

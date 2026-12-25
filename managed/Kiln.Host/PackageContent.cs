@@ -101,6 +101,16 @@ internal sealed partial class ModManager
         return candidate.Manifest is not null ? ContentFiles(candidate).PhysicalDirectory : directory;
     }
 
+    /// <summary>For the memory line: the package snapshot bytes held, by mod id, each snapshot once.</summary>
+    internal List<(string Id, long Bytes)> HeldPackages()
+    {
+        var seen = new HashSet<ModPackage>(ReferenceEqualityComparer.Instance);
+        var held = new List<(string, long)>();
+        foreach (var candidate in _packages.Sources.Values)
+            if (candidate.Package is { } package && seen.Add(package)) held.Add((candidate.Id, package.HeldBytes));
+        return held;
+    }
+
     private void ForgetRoot(string root)
     {
         _provisionalRoots?.Remove(root);
