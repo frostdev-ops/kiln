@@ -49,6 +49,7 @@ ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDe
 ap.add_argument("--plant", default="", help="words the lab mod does the wrong thing on")
 ap.add_argument("--only", default=",".join(POINTS), help="points to run")
 ap.add_argument("--bushes", choices=["full", "noitems", "itemsfirst"], default="full", help="what the bushes point reads")
+ap.add_argument("--no-rides", action="store_true", help="seats: only the size checks, without the four rides first")
 ap.add_argument("--sweep", default="fresh 0 200 mix", help="for the sweep point: /rl commands, ; between, each on a fresh start")
 ap.add_argument("--repeat", type=int, default=1, help="how often the sweep's list is run")
 ap.add_argument("--kills", default="24 5", help="creatures spawned, and rounds, for kills and killspread")
@@ -342,7 +343,8 @@ def stay():
 
 
 def seats():
-    rl("rides", 420)
+    if not a.no_rides:
+        rl("rides", 420)
     for way, factor in (("end", 1.6), ("end", 0.6), ("die", 1.6), ("own", 1.6)):
         rl(f"seat {factor} {way}", 90)
 
