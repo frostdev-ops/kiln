@@ -22,11 +22,11 @@
       "inputs": {
         "capabilities": ["kiln.chat"],
         "literals": [
-          "native/services/chat/hidden.cpp:61 BasicPlayerInfos holds 16 records (checked against players/roster.bytes)"
+          "native/services/chat/hidden.cpp:62 BasicPlayerInfos holds 16 records (checked against players/roster.bytes)"
         ]
       },
       "hooks": [
-        { "symbol": "clientitems/UiCommandLoop", "mode": "observe", "at": "native/services/chat/hidden.cpp:430" },
+        { "symbol": "clientitems/UiCommandLoop", "mode": "observe", "at": "native/services/chat/hidden.cpp:431" },
         { "symbol": "chat/ChatLogAdd", "mode": "steer", "at": "native/services/chat/chat.cpp:368" }
       ],
       "writes": [
@@ -42,23 +42,23 @@
             "clientitems/host.client"
           ],
           "literals": [
-            "native/services/chat/hidden.cpp:60 the UI command is 0x410 bytes, its text at +2",
-            "native/services/chat/hidden.cpp:363 line type 255"
+            "native/services/chat/hidden.cpp:61 the UI command is 0x410 bytes, its text at +2",
+            "native/services/chat/hidden.cpp:364 line type 255"
           ],
-          "at": "native/services/chat/hidden.cpp:360-376"
+          "at": "native/services/chat/hidden.cpp:361-377"
         },
         {
           "what": "a hidden line the client was sent is kept out of its chat: the ChatLogAdd detour forges success and the original is not called",
           "via": ["chat/ChatLogAdd", "chatui/ClientReceiveAddLine"],
           "literals": ["native/services/chat/chat.cpp:79 ChatResult{u8 code @0, u32 value @4} size 8"],
-          "at": "native/services/chat/hidden.cpp:232-243"
+          "at": "native/services/chat/hidden.cpp:233-244"
         }
       ],
       "api": ["HiddenLines.Send", "HiddenLines.On", "HiddenLines.Status"],
       "evidence": [
-        "native/services/chat/hidden.cpp:360-405",
-        "native/services/chat/hidden.cpp:232-243",
-        "native/services/chat/hidden.cpp:453-478"
+        "native/services/chat/hidden.cpp:361-406",
+        "native/services/chat/hidden.cpp:233-244",
+        "native/services/chat/hidden.cpp:454-479"
       ],
       "confidence": "guess",
       "note": "since 1.0. The path is GreeneyeDS's (Radiance, Deshrouded); not yet seen in a game through Kiln. A dedicated server has no game client: the server side of hidden lines rests on chat.receive and chat.send."
@@ -152,9 +152,9 @@
           ],
           "literals": [
             "native/services/chat/chat.cpp:79 ChatResult{u8 code @0, u32 value @4} size 8",
-            "native/services/chat/hidden.cpp:363 line type 255"
+            "native/services/chat/hidden.cpp:364 line type 255"
           ],
-          "at": "native/services/chat/hidden.cpp:206-230"
+          "at": "native/services/chat/hidden.cpp:207-231"
         }
       ],
       "api": [
