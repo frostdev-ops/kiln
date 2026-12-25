@@ -711,6 +711,10 @@ struct FileRecords {
         std::lock_guard lk(mu);
         by_key[key] = std::move(r);
     }
+    void clear() {
+        std::lock_guard lk(mu);
+        by_key.clear();
+    }
 };
 struct CookOptions {
     GameCounts game;
