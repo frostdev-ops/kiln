@@ -269,11 +269,13 @@ class Run:
         return a
 
     def again(self, step):
+        p = self.plan()
         if self._again is None:
-            p = self.plan()
             self._again = "".join(f" --input {shlex.quote(f'{k}={v}')}" for k, v in sorted(p["inputs"].items()))
             self._again += "".join(f" --has {shlex.quote(x)}" for x in p.get("has", []))
-        return f"pipe run {step}{self._again}"
+        if p["target"].startswith("fix:"):
+            return f"pipe fix {step.removesuffix('.fix')}{self._again}"
+        return f"pipe {'check' if p['target'].startswith('check:') else 'run'} {step}{self._again}"
 
     def disk_low(self):
         least, have = least_free(self.path), free_bytes(self.path)

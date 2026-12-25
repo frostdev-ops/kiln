@@ -30,6 +30,8 @@ steps = ["publish-undo-manifests", "publish-undo-github", "publish-undo-image", 
 
 [step.check-release-data]
 run     = "pipeline/run/check-release-data.sh data"
+owner   = "release"
+protects = "that a release says what a person decided about it"
 why     = "the release's data file is whole, and its notes say what they must"
 kind    = "check"
 src     = ["tools/pipe/release.py", "tools/pipe/formats.py", "pipeline/run/release-version.sh", "release:SHA256SUMS",
@@ -42,6 +44,8 @@ est_s   = 1
 
 [step.check-updates]
 run     = "pipeline/run/check-updates.sh"
+owner   = "release"
+protects = "that every launcher is offered the build it can check and start"
 why     = "the launchers are signed for this build, and every update manifest offers them as they are"
 kind    = "check"
 src     = ["tools/pipe/release.py", "tools/pipe/formats.py", "pipeline/run/release-version.sh", "tools/release/lib/release.py",
@@ -56,6 +60,8 @@ est_s   = 4
 # It needs the commit alone: `pipe plan release:VERSION` says the same before anything is built, and a build can have it as its first step.
 [step.check-version-places]
 run     = "pipeline/run/check-release-data.sh places"
+owner   = "release"
+protects = "that one release has one version everywhere"
 why     = "versions.md, setup.md, the roadmap and the four places of the API number name the version of the newest data file"
 kind    = "check"
 src     = ["tools/pipe/release.py", "tools/pipe/formats.py",
@@ -71,6 +77,8 @@ est_s   = 1
 # It makes something, and yet it is no `pack`: those run in the build image, which has neither docker nor a network.
 [step.server-image]
 run     = "pipeline/run/server-image.sh"
+owner   = "release"
+protects = "the server that hosts start from an image"
 why     = "the server image as one archive, made from the release's kilnctl and runtime and started once"
 kind    = "check"
 src     = ["docker/**", "pipeline/run/release-version.sh", "release:SHA256SUMS", "release:runtime/kilnctl", "release:runtime/kiln-runtime-*.zip"]
@@ -85,6 +93,8 @@ est_s   = 200
 
 [step.check-server-image]
 run     = "pipeline/run/check-server-image.sh"
+owner   = "release"
+protects = "the server that hosts start from an image"
 why     = "the server image arrived whole and holds this release's kilnctl and runtime"
 kind    = "check"
 src     = ["pipeline/run/release-version.sh", "release:SHA256SUMS", "release:runtime/kilnctl", "release:runtime/kiln-runtime-*.zip", "image:**"]
@@ -96,6 +106,8 @@ est_s   = 5
 
 [step.publish-ground]
 run     = "pipeline/run/publish-ground.sh"
+owner   = "release"
+protects = "that a release does not undo somebody else's work"
 why     = "what the release stands on outside: Kiln's main, both sites, the live page, the builds the channels name"
 kind    = "check"
 src     = ["pipeline/run/publish-lib.sh", "tools/pipe/release.py", "tools/pipe/formats.py", "pipeline/run/release-version.sh",
@@ -113,6 +125,8 @@ est_s   = 6
 # and nothing is changed anywhere. In no target: a person starts it before the first release this way, and when a service behaves oddly.
 [step.publish-ask]
 run     = "pipeline/run/publish-ask.sh"
+owner   = "release"
+protects = "that publishing does not stop halfway"
 why     = "every real service answers, and says what the steps expect of it"
 kind    = "check"
 src     = ["pipeline/run/publish-lib.sh", "tools/pipe/release.py", "tools/pipe/formats.py", "pipeline/run/release-version.sh",
@@ -162,6 +176,8 @@ est_s   = 15
 
 [step.check-site-public]
 run     = "pipeline/run/check-site-public.sh"
+owner   = "release"
+protects = "that a page nobody listed stays unseen"
 why     = "the public site gets only its listed files, byte for byte, and no word of an unlisted page"
 kind    = "check"
 src     = ["pipeline/run/publish-lib.sh", "tools/pipe/release.py", "tools/pipe/formats.py", "receipt:receipt.json",
@@ -176,6 +192,8 @@ est_s   = 2
 
 [step.check-commit-words]
 run     = "pipeline/run/check-commit-words.sh"
+owner   = "release"
+protects = "that nothing unpublished gets into the public repository"
 why     = "no attribution line, banned word or unpublished mod in the commits, the notes and the receipt"
 kind    = "check"
 src     = ["pipeline/run/publish-lib.sh", "tools/pipe/release.py", "tools/pipe/formats.py", "receipt:receipt.json", "receipt:notes.md",
@@ -279,6 +297,8 @@ est_s   = 5
 
 [step.publish-ground-unmoved]
 run     = "pipeline/run/publish-ground-unmoved.sh"
+owner   = "release"
+protects = "that a release does not undo somebody else's work"
 why     = "nothing the release stands on moved since it was prepared"
 kind    = "check"
 src     = ["pipeline/run/publish-lib.sh", "tools/pipe/release.py", "tools/pipe/formats.py", "receipt:receipt.json",

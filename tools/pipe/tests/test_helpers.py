@@ -3,10 +3,12 @@
 import os
 import signal
 import subprocess
+import textwrap
 import time
 import unittest
 
 from tests.made_up_door import SLOW, Several
+from tests import test_shards
 
 
 class Helpers(Several):
@@ -97,6 +99,49 @@ class Helpers(Several):
         self.home_run()
         self.assertIn("two", self.where().values())
         self.assertLessEqual({"slow1", "slow2"}, {n.split("/")[1] for n in self.bucket.objects if n.startswith("rec/")})
+
+    def test_the_shards_of_a_check_run_split_by_the_times_of_the_run(self):
+        """pipe check with a helper that has other times, or none: both machines must come to the same split."""
+        self.write("t/P.classes", "Long 60\nMid 30\nSmall 20\nTiny 10\n")
+        wait = 'time.sleep(float(open("run/word.txt").read()))\n'
+        self.write("run/part.py", textwrap.dedent(test_shards.InARun.SCRIPT).replace("times = ", wait + "times = ", 1), mode=0o755)
+        self.write("pipeline/checks/t.toml", textwrap.dedent('''
+            schema = 1
+            [check.t]
+            discover = "t/*.classes"
+            run = "run/part.py {path} {shard}"
+            why = "the tests of {name}"
+            src = ["tools/pipe/shards.py", "tools/pipe/formats.py", "run/word.txt"]
+            split = "class"
+            shards = 2
+            cores = 2
+            tier = "full"
+            class = "pure"
+            owner = "o"
+            protects = "p"
+            ram_gb = 0.25
+            '''))
+        self.write("run/word.txt", "0")
+        self.commit()
+        self.ended(self.start("one", "check", "--full", "--cores", "2", "--ram-gb", "2"), "one")   # the times are known here now
+        self.write("run/word.txt", "4")
+        self.commit()
+        h = self.helper("two", "check:full")
+        self.home_run("--full", command="check")
+        self.ended(h, "two")
+        self.assertEqual({"one", "two"}, set(self.where().values()))
+        self.assertEqual([["Long"], ["Mid", "Small", "Tiny"]], [sorted(self.made()[f"t/P@{i}of2"]["tests"]["units"]) for i in (1, 2)])
+        self.assertEqual(120, self.made()["t/P"]["tests"]["run"])
+
+    def test_a_step_that_measures_time_stays_here(self):
+        self.slow(1, SLOW.replace('why = "slow 1"', 'why = "slow 1"\nclass = "timing"').replace('why = "slow 2"', 'why = "slow 2"\nclass = "timing"'))
+        self.helper("two")
+        self.home_run()
+        self.assertEqual({"one"}, set(self.where().values()))
+
+    def test_a_target_that_only_the_run_knows(self):
+        self.assertEqual(4, self.helper("two", "check:changed", connect=False).wait(30))
+        self.assertIn("name the checks, or a tier", self.said("two"))
 
 
 if __name__ == "__main__":

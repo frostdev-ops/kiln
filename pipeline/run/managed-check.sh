@@ -4,7 +4,9 @@
 #
 # Every project with a PublicAPI.Shipped.txt (so the PublicApiAnalyzers see it), Kiln.Host and every unit test project, as one
 # solution, so that each project is built once. Leaves bin/<project>/release/…: the whole folder of Kiln.Host, the tests and the
-# mods they need, and DLL, XML and PDB of a library (each test has its own copy of the libraries it uses).
+# mods they need, and DLL, XML and PDB of a library (each test has its own copy of the libraries it uses). Leaves api/ for the
+# checks of the API: DLL, XML and list of source files (<project>.sources) of every library, and Kiln.Host.dll, which docfx
+# needs beside them. A change that touches only tests leaves api/ as it was, and those checks have nothing to do.
 #
 # The build must not know where it ran, since the tests run elsewhere: the paths in the assemblies lead from a test's own folder
 # (bin/<project>/release) to ../../../src, and lists of assemblies say @bin@ for the folder bin. dotnet-test.sh lays both out.
@@ -36,7 +38,10 @@ if (($#)); then
   projects=("$@")
 else
   projects=("${libraries[@]}" managed/Kiln.Host/Kiln.Host.csproj
-    managed/tests/*/*.csproj managed/Kiln.Analyzers/tests/*/*.csproj managed/services/Kiln.DevTools/tests/*.csproj)
+    managed/tests/*/*.csproj managed/Kiln.Analyzers/tests/*/*.csproj managed/services/Kiln.DevTools/tests/*.csproj
+    mods/samples/Paperwing/tests/Paperwing.Tests.csproj
+    mods/tests/registry-proof-test/host-tests/RegistryProofTest.Tests.csproj
+    managed/Kiln.Analyzers/tools/ApiScan/ApiScan.csproj tools/release/apicompat-report/ApiCompatReport.csproj)
   # A test project in any other folder would never run, and nothing would say so.
   other=$(grep -rl --include='*.csproj' 'Include="xunit\.v3"' managed | grep -vxF "$(printf '%s\n' "${projects[@]}")") || true
   [[ -z $other ]] || stop "no step runs the test project ${other//$'\n'/, }: move it to managed/tests/<name>/, or name its folder in managed-check.sh and in managed.toml"
@@ -52,7 +57,7 @@ export SOURCE_DATE_EPOCH=946684800 KILN_GIT=0000000
 export PathMap="$PWD/=../../../src/,$art/=../../../art/" KilnTestRepository=../../../src/
 export KILN_OUT=$art          # where mods built in the repository put Kiln's build tasks
 options=("$TMPDIR/check.slnx" --artifacts-path "$art" -v q -nologo -nodeReuse:false "-m:$PIPE_CORES"
-  -p:Configuration=Release -p:ShouldUnsetParentConfigurationAndPlatform=false -p:EnableSourceControlManagerQueries=false)
+  -p:Configuration=Release -p:ShouldUnsetParentConfigurationAndPlatform=false -p:EnableSourceControlManagerQueries=false -p:KilnWriteSources=true)
 
 # Each build unpacks the packages into a folder of its own, from the one file that the fetch step brought: two restores that unpack
 # the same package into one folder at once end with "Could not find file …/packages/…".
@@ -90,17 +95,20 @@ done < <({ printf '%s\n' "${projects[@]}"
            (($#)) || printf '%s\n' managed/Kiln.Testing/Kiln.Testing.csproj managed/services/*/*.csproj; } | LC_ALL=C sort -u)
 ((!${#absent[@]})) || stop "not built, though the build is green: ${absent[*]}"
 
-mkdir "$PIPE_OUT/bin"
+mkdir "$PIPE_OUT/bin" "$PIPE_OUT/api"
 for f in "${libraries[@]}"; do
   n=$(basename "$f" .csproj)
   from=$art/bin/$n/release to=$PIPE_OUT/bin/$n/release
   [[ -d $from ]] || continue     # only when single projects were named
   mkdir -p "$to"
+  mv "$from/$n.sources" "$PIPE_OUT/api/"
+  for x in dll xml; do [[ ! -f $from/$n.$x ]] || cp "$from/$n.$x" "$PIPE_OUT/api/"; done
   for x in dll xml pdb; do [[ ! -f $from/$n.$x ]] || mv "$from/$n.$x" "$to/"; done
   rm -rf "$art/bin/$n"
 done
 # lists of coverage tools: they name the folder of the build, and no test reads them
 find "$art/bin" -name '.msCoverageSourceRootsMapping_*' -delete
+[[ ! -f $art/bin/Kiln.Host/release/Kiln.Host.dll ]] || cp "$art/bin/Kiln.Host/release/Kiln.Host.dll" "$PIPE_OUT/api/"
 mv "$art"/bin/* "$PIPE_OUT/bin/"
 # A mod says in its manifest when it was built, down to the second: here always the moment of the stamp, or no two builds are the same.
 find "$PIPE_OUT/bin" -mindepth 3 -maxdepth 3 -name kiln.mod.json -exec sed -i -E \
@@ -112,5 +120,5 @@ lists=$(find "$PIPE_OUT/bin" -name '*.txt' -exec grep -lF "$art/bin/" {} +) || t
 wide() { sed 's/./\\Q&\\E\\x00/g' <<<"$1"; }
 names=
 for p in "$art/" "$NUGET_PACKAGES/" "$PWD/"; do names+="|\Q$p\E|$(wide "$p")"; done
-bad=$(cd "$PIPE_OUT" && find bin -type f -print0 | LC_ALL=C xargs -0 -P "$PIPE_CORES" -n 100 grep -laP "${names:1}") || true
+bad=$(cd "$PIPE_OUT" && find bin api -type f -print0 | LC_ALL=C xargs -0 -P "$PIPE_CORES" -n 100 grep -laP "${names:1}") || true
 [[ -z $bad ]] || stop "these outputs name the folder they were built in: $(head -20 <<<"$bad" | paste -sd' ')"

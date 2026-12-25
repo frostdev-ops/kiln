@@ -33,7 +33,7 @@
         {
           "symbol": "events/DeathBoundary",
           "mode": "steer",
-          "at": "native/services/decisions/death.cpp:200"
+          "at": "native/services/decisions/death.cpp#arm"
         }
       ],
       "writes": [
@@ -46,19 +46,19 @@
             "world/CurrentEntityId"
           ],
           "literals": [
-            "native/services/decisions/death.cpp:39 ActorState Dead = 7 and state 12 (a corpse is never held)",
-            "native/services/decisions/death.cpp:40 [rsp+0x48] at the boundary = the declared slot's Actor"
+            "native/services/decisions/death.cpp#kStateDead ActorState Dead = 7 and state 12 (a corpse is never held)",
+            "native/services/decisions/death.cpp#kActorSlot [rsp+0x48] at the boundary = the declared slot's Actor"
           ],
-          "at": "native/services/decisions/death.cpp:122"
+          "at": "native/services/decisions/death.cpp#death_body"
         }
       ],
       "api": [
         "kiln.decisions set_death_guard (native: kiln.pets, kiln.combat's villager backstop)"
       ],
       "evidence": [
-        "native/services/decisions/decisions.cpp:624-631",
-        "native/services/decisions/death.cpp:275-301",
-        "native/services/creature_control/pets_service.cpp:184"
+        "native/services/decisions/decisions.cpp#on_ready",
+        "native/services/decisions/death.cpp#set_guard",
+        "native/services/creature_control/pets_service.cpp#pets_pre"
       ],
       "confidence": "checked",
       "note": "The native guard seam rides the death hook: a guard's skip is the same RIP change. Reported from the death producer's state."
@@ -73,7 +73,7 @@
       "class": 1,
       "game": false,
       "evidence": [
-        "native/services/decisions/decisions.cpp:643"
+        "native/services/decisions/decisions.cpp#on_ready"
       ],
       "confidence": "checked",
       "note": "Always reported unavailable (player build pieces are not cancelable in this build); nothing reads, writes or hooks the game for it."
@@ -88,7 +88,7 @@
       "class": 1,
       "game": false,
       "evidence": [
-        "native/services/decisions/decisions.cpp:645"
+        "native/services/decisions/decisions.cpp#on_ready"
       ],
       "confidence": "checked",
       "note": "Always reported unavailable (reserved: managed terraform cancel is not in this version); nothing reads, writes or hooks the game for it."
@@ -103,7 +103,7 @@
       "class": 1,
       "game": false,
       "evidence": [
-        "native/services/decisions/decisions.cpp:647"
+        "native/services/decisions/decisions.cpp#on_ready"
       ],
       "confidence": "checked",
       "note": "Always reported unavailable (reserved: no feed of every component store is built in this version); nothing reads, writes or hooks the game for it."
@@ -137,7 +137,7 @@
         {
           "symbol": "events/DeathBoundary",
           "mode": "steer",
-          "at": "native/services/decisions/death.cpp:200"
+          "at": "native/services/decisions/death.cpp#arm"
         }
       ],
       "writes": [
@@ -150,14 +150,14 @@
             "world/CurrentEntityId"
           ],
           "literals": [
-            "native/services/decisions/death.cpp:39 ActorState Dead = 7 and state 12 (a corpse is never held)",
-            "native/services/decisions/death.cpp:40 [rsp+0x48] at the boundary = the declared slot's Actor"
+            "native/services/decisions/death.cpp#kStateDead ActorState Dead = 7 and state 12 (a corpse is never held)",
+            "native/services/decisions/death.cpp#kActorSlot [rsp+0x48] at the boundary = the declared slot's Actor"
           ],
-          "at": "native/services/decisions/death.cpp:122"
+          "at": "native/services/decisions/death.cpp#death_body"
         },
         {
           "what": "a canceled death keeps the entity alive: kiln.combat's health setter writes the survival health",
-          "at": "native/services/decisions/death.cpp:148"
+          "at": "native/services/decisions/death.cpp#FinishPorts::set_health"
         }
       ],
       "api": [
@@ -165,9 +165,9 @@
         "EntityDyingEvent.SurvivalHealth"
       ],
       "evidence": [
-        "native/services/decisions/death.cpp:163-197",
-        "native/services/decisions/death.cpp:119-129",
-        "native/services/decisions/death.cpp:196-228"
+        "native/services/decisions/death.cpp#ready",
+        "native/services/decisions/death.cpp#death_body",
+        "native/services/decisions/death.cpp#arm"
       ],
       "confidence": "checked",
       "note": "Mid-hook at events/DeathBoundary (EAX health, RSI context, RBX Health: register contract fixed by the code bytes). Steering only; the health write is kiln.combat's. The literals sit on the skip decision. events/DeathNextEntity (the skip target) is a rel32 capture inside events/DeathBoundary's pattern with no symbol entry, so it is not in via."
@@ -208,14 +208,14 @@
           "kiln.window_clock"
         ],
         "literals": [
-          "native/services/decisions/pickup.cpp:42 DynamicIsPlayerInRange +4 = receiver (window samples)"
+          "native/services/decisions/pickup.cpp#kRangeReceiver DynamicIsPlayerInRange +4 = receiver (window samples)"
         ]
       },
       "hooks": [
         {
           "symbol": "events/PickupInRange",
           "mode": "steer",
-          "at": "native/services/decisions/pickup.cpp:197"
+          "at": "native/services/decisions/pickup.cpp#arm"
         }
       ],
       "writes": [
@@ -234,10 +234,10 @@
             "keen::ecs::RuntimePickupItem.data"
           ],
           "literals": [
-            "native/services/decisions/pickup.cpp:41 Result8 error = 0x15 ('nothing added')",
-            "native/services/decisions/pickup.cpp:103 Result8 = {u8 error; pad[3]; u32 0}, 8 bytes"
+            "native/services/decisions/pickup.cpp#kNothingAdded Result8 error = 0x15 ('nothing added')",
+            "native/services/decisions/pickup.cpp#pickup_body Result8 = {u8 error; pad[3]; u32 0}, 8 bytes"
           ],
-          "at": "native/services/decisions/pickup.cpp:103"
+          "at": "native/services/decisions/pickup.cpp#pickup_body"
         }
       ],
       "api": [
@@ -245,9 +245,9 @@
         "Decisions.ReevaluatePickup"
       ],
       "evidence": [
-        "native/services/decisions/pickup.cpp:154-194",
-        "native/services/decisions/pickup.cpp:95-118",
-        "native/services/decisions/pickup_core.h:116-160"
+        "native/services/decisions/pickup.cpp#ready",
+        "native/services/decisions/pickup.cpp#pickup_body",
+        "native/services/decisions/pickup_core.h#drop_layout"
       ],
       "confidence": "checked",
       "note": "The drop's item fields are checked by name against reflection (pickup_core.h drop_layout); the itemId/pickupAmount of the 27054986 path are read from the type DynamicRuntimePickupItem.data names at run time (PickupItemData), not listed by name here. events/PickupInRange (the hooked helper) is a capture of @events/RangePickupCall with no symbol entry in sigdb, so the hook is a site and the write has no via a port can prove by name."
@@ -276,8 +276,8 @@
         "ComponentChanges.Watch"
       ],
       "evidence": [
-        "native/services/decisions/component_changes.cpp:7-10",
-        "native/services/decisions/component_changes.cpp:416-441"
+        "native/services/decisions/component_changes.cpp",
+        "native/services/decisions/component_changes.cpp#ready"
       ],
       "confidence": "checked",
       "note": "No hook of its own: reads components through kiln.world at the window calls; Kiln's writers report their own writes (record_write)."
@@ -314,12 +314,12 @@
         {
           "symbol": "events/DeathBoundary",
           "mode": "steer",
-          "at": "native/services/decisions/death.cpp:200"
+          "at": "native/services/decisions/death.cpp#arm"
         },
         {
           "symbol": "events/PickupInRange",
           "mode": "steer",
-          "at": "native/services/decisions/pickup.cpp:197"
+          "at": "native/services/decisions/pickup.cpp#arm"
         }
       ],
       "writes": [
@@ -332,14 +332,14 @@
             "world/CurrentEntityId"
           ],
           "literals": [
-            "native/services/decisions/death.cpp:39 ActorState Dead = 7 and state 12 (a corpse is never held)",
-            "native/services/decisions/death.cpp:40 [rsp+0x48] at the boundary = the declared slot's Actor"
+            "native/services/decisions/death.cpp#kStateDead ActorState Dead = 7 and state 12 (a corpse is never held)",
+            "native/services/decisions/death.cpp#kActorSlot [rsp+0x48] at the boundary = the declared slot's Actor"
           ],
-          "at": "native/services/decisions/death.cpp:122"
+          "at": "native/services/decisions/death.cpp#death_body"
         },
         {
           "what": "a canceled death keeps the entity alive: kiln.combat's health setter writes the survival health",
-          "at": "native/services/decisions/death.cpp:148"
+          "at": "native/services/decisions/death.cpp#FinishPorts::set_health"
         },
         {
           "what": "a refused walk-over pickup returns the helper's own 'nothing added' result without running it: 8 bytes written to the caller's Result8, RAX = out, return to the caller",
@@ -356,10 +356,10 @@
             "keen::ecs::RuntimePickupItem.data"
           ],
           "literals": [
-            "native/services/decisions/pickup.cpp:41 Result8 error = 0x15 ('nothing added')",
-            "native/services/decisions/pickup.cpp:103 Result8 = {u8 error; pad[3]; u32 0}, 8 bytes"
+            "native/services/decisions/pickup.cpp#kNothingAdded Result8 error = 0x15 ('nothing added')",
+            "native/services/decisions/pickup.cpp#pickup_body Result8 = {u8 error; pad[3]; u32 0}, 8 bytes"
           ],
-          "at": "native/services/decisions/pickup.cpp:103"
+          "at": "native/services/decisions/pickup.cpp#pickup_body"
         }
       ],
       "api": [
@@ -369,8 +369,8 @@
         "ItemPickingUpEvent"
       ],
       "evidence": [
-        "native/services/decisions/decisions.cpp:529-553",
-        "native/services/decisions/decisions.cpp:595-649"
+        "native/services/decisions/decisions.cpp#kTable",
+        "native/services/decisions/decisions.cpp#on_ready"
       ],
       "confidence": "checked",
       "note": "The table carries both producers (death: steer; walk-over pickup: an 8-byte result write with compiled-in values)."

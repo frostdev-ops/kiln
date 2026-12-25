@@ -1,33 +1,56 @@
 {
-  "format": 1,
+  "format": 2,
   "area": "chat",
-  "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/chat.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
+  "comment": "Written by tools/capdeps/capdeps.py --fix. Each citation of sigdb/capabilities/chat.json -> snippets of the code it was written for, which must still be inside what it names. sigdb/capabilities/README.md, Snippets.",
   "anchors": {
-    "managed/services/Kiln.Chat/Commands.cs:653-661": "private const string",
-    "managed/services/Kiln.Chat/Console.cs:223-224": "var line = raw.Trim();",
-    "native/services/chat/chat.cpp:75": "static_assert(sizeof",
-    "native/services/chat/chat.cpp:190-218": {"text": "bool read_record(uint8_t", "offset": 1},
-    "native/services/chat/chat.cpp:199": "if (handle == 0 || (",
-    "native/services/chat/chat.cpp:203": "p.reader = at<uint32_t",
-    "native/services/chat/chat.cpp:204": "p.permissions = at<uint8_t",
-    "native/services/chat/chat.cpp:248": "constexpr uint8_t kLineTyped",
-    "native/services/chat/chat.cpp:253-262": "bool add_line(uint8_t",
-    "native/services/chat/chat.cpp:253-285": "bool add_line(uint8_t",
-    "native/services/chat/chat.cpp:263-285": "g_sent.fetch_add(1);",
-    "native/services/chat/chat.cpp:275": "uint32_t size = static_cast",
-    "native/services/chat/chat.cpp:276": "if (size & 3) size =",
-    "native/services/chat/chat.cpp:303-331": "// Is this ChatLogAdd",
-    "native/services/chat/chat.cpp:332-345": "void on_chat_log_add_before",
-    "native/services/chat/chat.cpp:335": "if (g_receive_ret &&",
-    "native/services/chat/chat.cpp:347-353": "void on_server_receive_before",
-    "native/services/chat/chat.cpp:397-405": "if (!sys) {",
-    "native/services/chat/chat.cpp:498-542": "KilnResult KILN_CALL send_tagged(",
-    "native/services/chat/chat.cpp:792-842": "const uintptr_t add =",
-    "native/services/chat/chat.cpp:798-805": {"text": "g_can_send = feat(\"chat", "offset": 1},
-    "native/services/chat/chat.cpp:807-811": "g_can_players = feat",
-    "native/services/chat/chat.cpp:811-823": "cst(\"chat/player.account",
-    "native/services/chat/chat.cpp:814": "g_receive_ret = receive_ok",
-    "native/services/chat/chat.cpp:817": "auto recv_sub = gf::",
-    "native/services/chat/chat.cpp:825": "auto add_sub = gf::chat"
+    "managed/services/Kiln.Chat/Commands.cs#Commands": [
+      "private const string"
+    ],
+    "managed/services/Kiln.Chat/Console.cs#ConsoleControl.Run": [
+      "var line = raw.Trim();"
+    ],
+    "native/services/chat/chat.cpp#add_line": [
+      "bool add_line(uint8_t",
+      "g_sent.fetch_add(1);",
+      "uint32_t size = static_cast",
+      "if (size & 3) size ="
+    ],
+    "native/services/chat/chat.cpp#deliver": [
+      "if (!sys) {"
+    ],
+    "native/services/chat/chat.cpp#from_receive_loop": [
+      "// Is this ChatLogAdd"
+    ],
+    "native/services/chat/chat.cpp#kLineTyped": [
+      "constexpr uint8_t kLineTyped"
+    ],
+    "native/services/chat/chat.cpp#kiln_plugin_main": [
+      "const uintptr_t add =",
+      "g_can_send = feat(\"chat",
+      "g_can_players = feat",
+      "cst(\"chat/player.account",
+      "g_receive_ret = receive_ok",
+      "auto recv_sub = gf::",
+      "auto add_sub = gf::chat"
+    ],
+    "native/services/chat/chat.cpp#on_chat_log_add_before": [
+      "void on_chat_log_add_before",
+      "if (g_receive_ret &&"
+    ],
+    "native/services/chat/chat.cpp#on_server_receive_before": [
+      "void on_server_receive_before"
+    ],
+    "native/services/chat/chat.cpp#read_record": [
+      "bool read_record(uint8_t",
+      "if (handle == 0 || (",
+      "p.reader = at<uint32_t",
+      "p.permissions = at<uint8_t"
+    ],
+    "native/services/chat/chat.cpp#send_tagged": [
+      "KilnResult KILN_CALL send_tagged("
+    ],
+    "native/services/chat/chat.cpp#static_assert": [
+      "static_assert(sizeof"
+    ]
   }
 }

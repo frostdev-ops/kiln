@@ -823,7 +823,7 @@ class Engine:
 
     def _try(self, t, view, cores, ram):
         s, n = t.step, len(t.tries) + 1
-        work = f"{self.run.path}/work/{s.name.replace('/', '~')}.{n}"
+        work = f"{self.run.path}/work/{s.name}.{n}"  # no ~ in it: a shell quotes that, and tests compare paths that a script printed
         make_away(work)
         for d in ("view/dep", "view/in", "out", "tmp", "home"):
             os.makedirs(f"{work}/{d}")
@@ -885,6 +885,8 @@ class Engine:
                "PIPE_MARK": f"{self.run.mark}-{os.urandom(6).hex()}",
                "PIPE_RAM_GB": f"{ram:g}", "CMAKE_BUILD_PARALLEL_LEVEL": str(cores), "CARGO_BUILD_JOBS": str(cores)}
         env.update({n: os.environ[n] for n in (*s.env, *s.private) if n in os.environ})
+        if s.out:
+            env["PIPE_OUT_PATTERNS"] = "\n".join(s.out)
         if s.stamp:
             env.update(PIPE_VERSION=self.tree.version(), PIPE_COMMIT=self.tree.commit, PIPE_DATE=str(self.tree.commit_time()))
         subs = self.tree.submodules(s.src)

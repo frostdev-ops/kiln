@@ -10,7 +10,7 @@
       "game": false,
       "inputs": {},
       "api": ["Commands.DoubledPrefixAvailable", "Commands.Register", "Commands.IsCommandLine"],
-      "evidence": ["managed/services/Kiln.Chat/Commands.cs:653-661", "managed/services/Kiln.Chat/Console.cs:223-224"],
+      "evidence": ["managed/services/Kiln.Chat/Commands.cs#Commands", "managed/services/Kiln.Chat/Console.cs#ConsoleControl.Run"],
       "confidence": "checked",
       "note": "since 0.2.0-dev.32.16; managed parser support for one leading slash in registered names and aliases, no native/game dependency; unregistered doubled-prefix chat keeps its prior pass-through behaviour; console command files keep every // line a comment (not run there)"
     },
@@ -27,9 +27,9 @@
           "kiln.chat"
         ],
         "literals": [
-          "native/services/chat/chat.cpp:199 record index = handle & 0x3F",
-          "native/services/chat/chat.cpp:203 reader = peer & 0x7F",
-          "native/services/chat/chat.cpp:204 entity id <= 1023"
+          "native/services/chat/chat.cpp#read_record record index = handle & 0x3F",
+          "native/services/chat/chat.cpp#read_record reader = peer & 0x7F",
+          "native/services/chat/chat.cpp#read_record entity id <= 1023"
         ]
       },
       "api": [
@@ -38,8 +38,8 @@
         "Chat.TellIfOnline"
       ],
       "evidence": [
-        "native/services/chat/chat.cpp:807-811",
-        "native/services/chat/chat.cpp:190-218"
+        "native/services/chat/chat.cpp#kiln_plugin_main",
+        "native/services/chat/chat.cpp#read_record"
       ],
       "confidence": "checked",
       "note": "reads the GameServer's connection records (gs.players, stride, size, peer/permissions/entity/name/account/state); the GameServer pointer comes from kiln.chat's ChatReceive hook. The reader index read here picks chat.send's MarkSent targets."
@@ -57,14 +57,14 @@
           "kiln.chat"
         ],
         "literals": [
-          "native/services/chat/chat.cpp:814 receive-loop return address = ReceiveAddLine + 5 (E8 rel32 call length)"
+          "native/services/chat/chat.cpp#kiln_plugin_main receive-loop return address = ReceiveAddLine + 5 (E8 rel32 call length)"
         ]
       },
       "hooks": [
         {
           "symbol": "chat/ChatLogAdd",
           "mode": "steer",
-          "at": "native/services/chat/chat.cpp:825"
+          "at": "native/services/chat/chat.cpp#kiln_plugin_main"
         }
       ],
       "writes": [
@@ -77,11 +77,11 @@
             "chat/max_text"
           ],
           "literals": [
-            "native/services/chat/chat.cpp:75 ChatResult{u8 code @0, u32 value @4} size 8",
-            "native/services/chat/chat.cpp:335 line type 0 (typed)",
-            "native/services/chat/chat.cpp:814 receive-loop return address = ReceiveAddLine + 5 (E8 rel32 call length)"
+            "native/services/chat/chat.cpp#static_assert ChatResult{u8 code @0, u32 value @4} size 8",
+            "native/services/chat/chat.cpp#on_chat_log_add_before line type 0 (typed)",
+            "native/services/chat/chat.cpp#kiln_plugin_main receive-loop return address = ReceiveAddLine + 5 (E8 rel32 call length)"
           ],
-          "at": "native/services/chat/chat.cpp:332-345"
+          "at": "native/services/chat/chat.cpp#on_chat_log_add_before"
         },
         {
           "what": "the held line added back to the chat inbox in Pre unless a subscriber consumed it (ChatLogAdd called with the original arguments)",
@@ -92,9 +92,9 @@
             "chat/gs.chat"
           ],
           "literals": [
-            "native/services/chat/chat.cpp:75 StrView{ptr,len} 16 B and OptTime{u64 time,u8 has} 16 B passed to ChatLogAdd"
+            "native/services/chat/chat.cpp#static_assert StrView{ptr,len} 16 B and OptTime{u64 time,u8 has} 16 B passed to ChatLogAdd"
           ],
-          "at": "native/services/chat/chat.cpp:397-405"
+          "at": "native/services/chat/chat.cpp#deliver"
         }
       ],
       "api": [
@@ -102,9 +102,9 @@
         "Commands.Execute"
       ],
       "evidence": [
-        "native/services/chat/chat.cpp:811-823",
-        "native/services/chat/chat.cpp:303-331",
-        "native/services/chat/chat.cpp:397-405"
+        "native/services/chat/chat.cpp#kiln_plugin_main",
+        "native/services/chat/chat.cpp#from_receive_loop",
+        "native/services/chat/chat.cpp#deliver"
       ],
       "confidence": "checked",
       "note": "the 'is this the receive loop's call' test compares caller() with ReceiveAddLine+5: a code-shape literal."
@@ -139,11 +139,11 @@
             "chat/player.account"
           ],
           "literals": [
-            "native/services/chat/chat.cpp:248 line types typed=0, notice=4",
-            "native/services/chat/chat.cpp:75 ChatResult/StrView/OptTime layouts passed to ChatLogAdd",
-            "native/services/chat/chat.cpp:199 a connection record's index = handle & 0x3F"
+            "native/services/chat/chat.cpp#kLineTyped line types typed=0, notice=4",
+            "native/services/chat/chat.cpp#static_assert ChatResult/StrView/OptTime layouts passed to ChatLogAdd",
+            "native/services/chat/chat.cpp#read_record a connection record's index = handle & 0x3F"
           ],
-          "at": "native/services/chat/chat.cpp:253-262"
+          "at": "native/services/chat/chat.cpp#add_line"
         },
         {
           "what": "the new inbox node marked sent for every other reader (MarkSent with the node's pending size), so only the recipient gets the line; the reader picked from the connection record's peer",
@@ -159,11 +159,11 @@
             "chat/player.peer"
           ],
           "literals": [
-            "native/services/chat/chat.cpp:275 pending size = len + 0x17 rounded up to 4",
-            "native/services/chat/chat.cpp:276 at most 32 readers (mask bits)",
-            "native/services/chat/chat.cpp:203 the recipient's reader = peer & 0x7F"
+            "native/services/chat/chat.cpp#add_line pending size = len + 0x17 rounded up to 4",
+            "native/services/chat/chat.cpp#add_line at most 32 readers (mask bits)",
+            "native/services/chat/chat.cpp#read_record the recipient's reader = peer & 0x7F"
           ],
-          "at": "native/services/chat/chat.cpp:263-285"
+          "at": "native/services/chat/chat.cpp#add_line"
         }
       ],
       "api": [
@@ -172,9 +172,9 @@
         "Chat.TellIfOnline"
       ],
       "evidence": [
-        "native/services/chat/chat.cpp:798-805",
-        "native/services/chat/chat.cpp:253-285",
-        "native/services/chat/chat.cpp:498-542"
+        "native/services/chat/chat.cpp#kiln_plugin_main",
+        "native/services/chat/chat.cpp#add_line",
+        "native/services/chat/chat.cpp#send_tagged"
       ],
       "confidence": "checked",
       "note": "inject() only queues a line for chat.receive's Pre delivery; last_line() reads the inbox tail (node.account, node.text, type at node+0)."
@@ -200,12 +200,12 @@
         {
           "symbol": "chat/ServerReceive",
           "mode": "observe",
-          "at": "native/services/chat/chat.cpp:817"
+          "at": "native/services/chat/chat.cpp#kiln_plugin_main"
         },
         {
           "symbol": "chat/ChatLogAdd",
           "mode": "steer",
-          "at": "native/services/chat/chat.cpp:825"
+          "at": "native/services/chat/chat.cpp#kiln_plugin_main"
         }
       ],
       "writes": [
@@ -225,12 +225,12 @@
             "chat/sys.readers"
           ],
           "literals": [
-            "native/services/chat/chat.cpp:75 ChatResult/StrView/OptTime layouts",
-            "native/services/chat/chat.cpp:248 line types 0 and 4",
-            "native/services/chat/chat.cpp:275 pending size len + 0x17 rounded to 4",
-            "native/services/chat/chat.cpp:814 ReceiveAddLine + 5"
+            "native/services/chat/chat.cpp#static_assert ChatResult/StrView/OptTime layouts",
+            "native/services/chat/chat.cpp#kLineTyped line types 0 and 4",
+            "native/services/chat/chat.cpp#add_line pending size len + 0x17 rounded to 4",
+            "native/services/chat/chat.cpp#kiln_plugin_main ReceiveAddLine + 5"
           ],
-          "at": "native/services/chat/chat.cpp:253-285"
+          "at": "native/services/chat/chat.cpp#add_line"
         }
       ],
       "api": [
@@ -240,8 +240,8 @@
         "Chat.Players"
       ],
       "evidence": [
-        "native/services/chat/chat.cpp:792-842",
-        "native/services/chat/chat.cpp:347-353"
+        "native/services/chat/chat.cpp#kiln_plugin_main",
+        "native/services/chat/chat.cpp#on_server_receive_before"
       ],
       "confidence": "checked",
       "note": "the service needs ChatLogAdd, ServerReceive, gs.chat and max_text or it is off; the ServerReceive detour only records the GameServer pointer. Server only (sigdb declares chat on the server)."

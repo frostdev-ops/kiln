@@ -9,6 +9,8 @@ catalogue file and later part of the pipeline builds on. Tests hold it: `pipe ru
 pipe plan   TARGET              what would run and why, forecast, everything missing; builds and changes nothing
 pipe run    TARGET [--here] [--fresh] [--keep-going] [--only STEP]     the same command again resumes
 pipe get    TARGET[@COMMIT] --to DIR    what a target makes, as files in DIR: out of the store, or made here first
+pipe check  [ID…] [--full|--release|--tier T] [--base COMMIT] [--plan]     without an ID: what your changes touch
+pipe fix    ID… [--patch FILE]  makes the generated files a check compares, in the working tree
 pipe status [RUN] [--json]      the answer in the first line; red steps, what runs, what waits. --checks: only the line of every check
 pipe why    STEP [RUN]          key, inputs, and which input changed since the last result
 pipe log    STEP [RUN]
@@ -24,15 +26,15 @@ pipe status VERSION [--json]    how far a release is, what is open
 pipe prove  VERSION | RECEIPT.json [--input NAME=DIR]
 
 pipe work   TARGET --post DIR   take steps of a run whose engine is on another machine      (these three are started by the door,
-pipe unit   --post DIR --unit NAME -- run TARGET …   a run that outlives this connection     see "Several machines")
+pipe unit   --post DIR --unit NAME -- run TARGET … | check …   a run that outlives this connection     see "Several machines")
 pipe talk   DIR                 between a post box and the door
 ```
-A TARGET is a `[target.x]`, a step, or an entry with `discover` (all its steps). For `plan` and `run`: `--input NAME=DIR` gives a folder outside
+A TARGET is a `[target.x]`, a step, or an entry with `discover` (all its steps). For all that start steps: `--input NAME=DIR` gives a folder outside
 the repository, `--cores N` and `--ram-gb N` limit the engine, `--has TAG` says what this machine offers. Without them the engine takes the
 share of the job it runs in: `PIPE_CORES`, else `CMAKE_BUILD_PARALLEL_LEVEL`, and never more than its control group allows; else the whole
 machine. `--anew STEP` takes that step's result from no store. `--ahead` leaves only what is built without version, commit and date: what can be
 made before the release's commit exists. `run --cold --post DIR` is the proof from nothing, `plan --machines N --json` the forecast for 1 to N
-machines. `check` answers "not built yet" (exit 4). Releases have their own part below: "A release".
+machines. Releases have their own part below: "A release".
 
 `pipe get` brings the outputs of the steps that a target names (its checks are not run). Without `@COMMIT` it means the working tree as it is, with
 its changes; with it that commit, whatever is checked out. Several callers of the same thing wait for one build and then each get their
@@ -40,6 +42,23 @@ own copy: ordinary files, 644 or 755, that they may change. In DIR it takes away
 list), leaves everything else, and refuses (exit 4, nothing changed) when a file that is not from it is in the way. If the build is not green, its
 exit code comes back and DIR stays as it was. With `--post DIR` it also takes from the shared store. A commit that is built in another image than this pipe's is refused, and
 so is `PIPE_SEAL=none`; with `--unsealed` that goes, with a loud line and `"unsealed": true` in `.pipe-get.json`.
+
+`pipe check` compares the working tree, new files included, with the commit where the branch left `origin/main` (else `main`, or
+`--base`). It works out the steps of both and compares them one by one. A check is touched when a file it reads differs, is new or went,
+when its entry differs, when the build image changed under something that is built for it, or when something it depends on is touched. If this
+pipe cannot read the step files of then, every check counts as new. The tiers hold each other: `edit` < `merge` < `full` < `nightly`;
+`release` stands alone and needs `--input release=DIR`. `--plan` lists every check there is, by what happens to it.
+
+What was not checked is always said, after the verdict: touched checks of the nightly tier and of a finished release, those whose input folder
+was not given, checks that are gone, changed files that no check reads, and with `--tier` the tiers above it. **A run of nothing is no pass:**
+if a change touches no check of the full check, the command says NOTHING CHECKED and ends with 2, with `--plan` too.
+
+`pipe fix ID` runs the check's `fix` command as a build step, so it sees what the check sees and never the working tree, and then copies
+the files it made to their places; files that match `fixes` and are no longer made are removed. Every file is looked at before the first is
+written: if one was changed while pipe worked, or lies behind a link, nothing is written. A file with changes that are not committed is
+named, and what it held goes to `before/` in the run's folder. `--patch FILE` writes a patch
+for `git apply` instead, for a run on another machine. It is the one build step that does not run in the build image: so it works in any
+checkout, with the tools that the check itself needs.
 
 Folders: store `~/kiln-store` (`PIPE_STORE`), runs `~/kiln-runs` (`PIPE_RUNS`). Machine name and class in results:
 `PIPE_MACHINE` (else the host name), `PIPE_CLASS` (else cores and memory, `16c64g`).
@@ -93,7 +112,7 @@ entry of the same table and file that this one does not name itself: for a step 
 | `src` | patterns of the files it reads. `*` stays inside a folder, `**` crosses folders, `!x` takes files out, `NAME:x` is a file of the input folder NAME. `SUBMODULE.commit` is a file with the commit a submodule is pinned to. A pattern without a file is an error, also when `!` took its last one | `[]` |
 | `deps` | steps whose outputs it reads (an entry with `discover` = all its steps). `STEP:bin/{name}/**` takes only the outputs that match: only they are laid out and count in the key; a pattern without a file is `BROKEN`. `stage:NAME`: a stage whose files it reads, see "A build that still runs" | `[]` |
 | `out` | patterns of the outputs it leaves in `$PIPE_OUT`. Others are refused, a pattern without a file is refused | `[]` |
-| `discover` | patterns; one step `ENTRY/NAME` per file found; finding none is an error; in an input folder, a pattern without a file is a step `ENTRY` that is `BROKEN`, also beside others that find some. The file counts as read | |
+| `discover` | patterns; one step `ENTRY/NAME` per file found; finding none is an error; in an input folder, a pattern without a file is a step `ENTRY` that is `BROKEN`, also beside others that find some. The file counts as read, also when a `!` pattern in `src` leaves out the others of its kind | |
 | `name` | `stem` (file name without its ending) or `path` (all of it, `/` allowed) | `stem` |
 | `reads` | more patterns, or the name of a file beside the hit that holds `schema = 1` and `reads = […]`, and `deps = […]` if the hit needs more than the entry names | |
 | `split`, `shards` | `class` `file` or `spec` with `shards = 4`: four steps `ENTRY/NAME@1of4`… that run side by side, see "Shards". `project` and `none`: one step, `{shard}` is `all` | `none` |
@@ -108,7 +127,9 @@ entry of the same table and file that this one does not name itself: for a step 
 | `ram_gb` | hard limit: the step is ended when it uses more | 2 |
 | `limit_s` | hard limit. Time in which the step stood still (a frozen scope, a machine asleep) does not count | 600; build, pack, fetch 3600 |
 | `est_s` | until results are known | 10 |
-| `tier` `class` `owner` `protects` | `edit merge full release nightly`; `pure timing network device release`; free text. A `timing` step measures time: it runs with nothing beside it, after everything that can run without it | |
+| `tier` `class` `owner` `protects` | `edit merge full release nightly`; `pure timing network device release`; free text. Every entry of `pipeline/checks` has all four. A `timing` step measures time: it runs with nothing beside it, after everything that can run without it | |
+| `fix`, `fixes` | the command that makes the generated files this check compares, and their patterns (repository paths) | |
+| `covers` | files that look like a test, or tools with `--check`, that this entry runs besides what it discovers and names | `[]` |
 
 Other tables of `steps.toml`: `[settings]` with `unnamed_paths = "fail"|"off"` (a repository path that no step names makes
 `plan` fail), `stamped = [patterns of step names]` and `shared_caches = [names]`: caches that travel to other machines, only for those whose
@@ -128,7 +149,7 @@ other steps read the same file. The files of an input folder are copies, so the 
 | `PIPE_SRC` | exactly its declared files (sealed: `/k/src`), read only |
 | `PIPE_DEP` | `$PIPE_DEP/<step>/…`, the outputs of each dependency (`/k/dep`), read only |
 | `PIPE_IN` | `$PIPE_IN/<NAME>/…`, its declared files of an input folder (`/k/in`), read only |
-| `PIPE_OUT` | empty, for its outputs (`/k/out`): files, and links that stay inside it |
+| `PIPE_OUT` | empty, for its outputs (`/k/out`): files, and links that stay inside it. `PIPE_OUT_PATTERNS`: the patterns of its `out`, one on a line |
 | `PIPE_CACHE` | `$PIPE_CACHE/<name>/` (`/k/cache`) |
 | `PIPE_PARTS` | only for `kind = "lab"`: the store's `part/` under its own path (a lab step is not sealed), writable: the game, Wine and Kiln that `pipe lab` puts a server together from. They are not in the key, since a lab always runs; its result names each with its hash (`parts`) |
 | `PIPE_REPORT` | a file it may write, see below |
@@ -310,8 +331,9 @@ carries over any connection. The connection, the door and every helper may go aw
   and never more than the disk has room for.
 - **The build image** (`saved.py`): a machine without it takes it from the shared store (`docker save | zstd`, its SHA-256 checked before
   `docker load`); then `image.py build` compares what Docker has with `built.toml`, and builds it if it is another one or none.
-- **Helpers** (`far.py`, `work.py`): `pipe work TARGET` on another machine with the same commit. It gets a step when there is no room for it at home, or
-  when home does not offer what it needs. Never: steps with input folders, second tries of red steps, unsealed builds. It works out the
+- **Helpers** (`far.py`, `work.py`): `pipe work TARGET` on another machine with the same commit. For a `pipe check` the target is `check:full`,
+  another tier, or `check:ID+ID`. It gets a step when there is no room for it at home, or
+  when home does not offer what it needs. Never: steps with input folders or `class = "timing"`, second tries of red steps, unsealed builds. It works out the
   key itself and refuses another one. Silent for 60 s (`PIPE_HELPER_SILENT_S`): given up, its steps run at home, which counts as no try.
   Without a word from the run for 300 s (`PIPE_HOME_SILENT_S`) it ends itself. A step whose machine or job is being ended under it gave no answer:
   it is not red. The folder of a killed helper goes when the next `pipe work` or
@@ -362,6 +384,13 @@ over 20 s ago means away; an engine waits up to 30 s for its first word), `lock`
 | from a helper: `beat` (every 2 s, with the steps it has), `ended`, `refused`, `bye` | goes to the run's post box with `"from": helper`, which the door adds |
 
 Any answer may be `{"re": id, "no": "why"}`: then the engine does without.
+
+### No check is forgotten
+
+`complete.py` (the entry `catalogue`) fails when a file that looks like a test, or a tool that takes `--check`, belongs to no entry
+of `pipeline/checks`. It belongs to one that discovers it, names it in `run` or `covers`, or whose scripts name it. The rest stands in
+`pipeline/checks/not-a-check.toml`: `schema = 1`, `[files]`, `"pattern" = "the reason, a sentence"`. A line there that matches nothing,
+or a file that an entry discovers or names, is a finding too; a script that only names such a file does not count.
 
 ## A release
 
