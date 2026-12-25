@@ -230,6 +230,7 @@ bool read_in(const KilnRulesPlayer* r, KilnRulesPlayer* out) {
     if (r->size < offsetof(KilnRulesPlayer, flight_vertical_sprint) + sizeof(float)) out->flight_vertical_sprint = flight_math::kFast;
     if (r->size < offsetof(KilnRulesPlayer, air_jumps) + sizeof(uint32_t)) out->air_jumps = 0;
     if (r->size < offsetof(KilnRulesPlayer, air_jump_speed) + sizeof(float)) out->air_jump_speed = 0.0f;
+    if (r->size < offsetof(KilnRulesPlayer, updrafts) + sizeof(uint32_t)) out->updrafts = 0;
     if (r->size < offsetof(KilnRulesPlayer, glide_min_speed) + sizeof(float)) out->glide_min_speed = 0.0f;
     if (r->size < offsetof(KilnRulesPlayer, glide_dive_thrust) + sizeof(float)) out->glide_dive_thrust = 0.0f;
     if (r->size < offsetof(KilnRulesPlayer, glide_dive_max) + sizeof(float)) out->glide_dive_max = 0.0f;
@@ -275,6 +276,7 @@ bool store_slot(Slot& s, const KilnRulesPlayer* r) {
     d.flight_vertical_speed = flight_math::vertical(d.flight_vertical_speed, flight_math::kClimb);
     d.flight_vertical_sprint = flight_math::vertical(d.flight_vertical_sprint, flight_math::kFast);
     if (!(d.flags & KILN_RULES_AIR_JUMPS)) d.air_jumps = 0;
+    if (!(d.flags & KILN_RULES_UPDRAFTS)) d.updrafts = 0;
     d.air_jump_speed = std::isfinite(d.air_jump_speed) && d.air_jump_speed > 0.0f ? d.air_jump_speed : 0.0f;
     g_flags_seen.fetch_or(d.flags, std::memory_order_relaxed);
     bool need_sync = false;

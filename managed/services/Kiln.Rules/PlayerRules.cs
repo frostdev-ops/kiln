@@ -288,7 +288,7 @@ public sealed record PlayerRules
 
     /// <summary>The least upward speed, in metres per second, of a jump in the air made while the character is falling, so
     /// that jumping in a long fall still lifts. Jumps that are still rising keep the game's own push. <c>null</c> (the
-    /// default) or 0 is the game's own; no upper limit. It works with or without <see cref="AirJumps"/>, on the game's own
+    /// default) or 0 is the game's own; no upper limit (above 100 the log gets a line). It works with or without <see cref="AirJumps"/>, on the game's own
     /// double jump too. Among rule sets the largest wins. Held back for a player and denied like <see cref="AirJumps"/>.
     /// Since 1.0.</summary>
     public double? AirJumpSpeed { get; init; }
@@ -554,9 +554,15 @@ public sealed record PlayerRules
         PlayerNearDistance = other.PlayerNearDistance ?? PlayerNearDistance,
     };
 
-    // Values that are taken but fly at the glide's own bound: a line in the log, never a refusal
+    // m/s: from here an AirJumpSpeed gets a line in the log
+    private const double AirJumpSpeedNoted = 100;
+
+    // Values that are taken but fly at the glide's own bound, or that a character may not come back from: a line in the
+    // log, never a refusal
     internal IEnumerable<string> Warnings()
     {
+        if (AirJumpSpeed is > AirJumpSpeedNoted)
+            yield return $"airJumpSpeed: {AirJumpSpeed} m/s is taken as asked; a character thrown up that fast can leave the world";
         if (GlideBoost is not { } g) yield break;
         if (g.MinSpeed > GlideBoostRule.SpeedLimit)
             yield return $"glideBoost.minSpeed: {g.MinSpeed} m/s flies as {GlideBoostRule.SpeedLimit} m/s";

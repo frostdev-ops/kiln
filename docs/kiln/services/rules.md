@@ -1125,10 +1125,11 @@ jumps.Dispose();
   left and opens the glider after the last; the glider's own key opens it with jumps left too. With 250 or more a shared
   key therefore never opens the glider. To choose between the two on one key by how long it is held, use
   [`GameInput.TapOrHold`](client-game-input.md#tap-or-hold-since-10): its long press is the glider's alone.
-- **Very large numbers.** Nothing is refused. A character thrown up at more than about 100 m/s can leave the world, where
-  the game's outside-world warning starts; Kiln logs a line for an `AirJumpSpeed` above that.
+- **Very large numbers.** Nothing is refused. For an `AirJumpSpeed` above 100 m/s Kiln logs one line, because a character
+  thrown up that fast can leave the world.
 - **`playerState.airJumpsUsed`** reads how many jumps in the air the character has taken since the ground, and writes it
-  (0 gives them all back, a large number takes them away). Server side; the game replicates it; not saved.
+  (0 gives them all back, a large number takes them away). Without `AirJumps` it follows the game's own count, which
+  leaves out a double jump made after walking off a ledge. Server side; the game replicates it; not saved.
 
 The server's world and the player's own prediction both run the rule, so a player gets it only once their game confirmed
 its hook (kiln:rules message 2); until then, and for a player without Kiln, the server applies the game's own double

@@ -232,6 +232,10 @@ public sealed class RuleSet : IDisposable
         Game.AssertTickThread();
         var problems = rules.Problems();
         if (problems.Count > 0) throw new ArgumentException(string.Join("; ", problems), nameof(rules));
+        // a value this set already had a line about stays quiet: a mod may update its set every tick
+        static string Member(string warning) => warning[..warning.IndexOf(':')];
+        var told = Rules.Warnings().Select(Member).ToHashSet();
+        foreach (var warning in rules.Warnings().Where(w => !told.Contains(Member(w)))) RulesRuntime.Log(LogLevel.Warn, warning);
         Rules = rules;
         Version++;
         RulesRuntime.Changed(this);
