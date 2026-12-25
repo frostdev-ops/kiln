@@ -31,6 +31,7 @@ import plan as plans  # noqa: E402
 import post as posts  # noqa: E402
 import report  # noqa: E402
 import runs as runs_  # noqa: E402
+import seal  # noqa: E402
 import shared as shared_  # noqa: E402
 import work  # noqa: E402
 from formats import EXIT, PipeError  # noqa: E402
@@ -319,6 +320,8 @@ def cmd_work(a):
         run = runs_.Run(hold.work_folder(os.path.abspath(os.path.expanduser(folder)), post.folder))
         hold.tidy(l.tree.repo)
         execute.sweep(run.mark)   # what an earlier helper with this post box left, if it was killed
+        if any(seal.sealed(s) for s in steps if s.kind in kinds):
+            seal.end_left(run.mark)
         execute.make_away(run.path)
         os.makedirs(run.path)
         shared = shared_.Shared(store, line, say)

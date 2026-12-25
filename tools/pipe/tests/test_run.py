@@ -124,6 +124,30 @@ class ASmallBuild(SmallBuild):
         self.assertEqual(["./run/x.sh", "./src/value.txt"], got["files"])
         self.assertEqual((["header"], ["cc"]), (got["deps"], got["caches"]))
 
+    def test_two_outputs_that_are_one_file(self):
+        self.one('echo "echo hi" >"$PIPE_OUT/a"; chmod 755 "$PIPE_OUT/a"; ln "$PIPE_OUT/a" "$PIPE_OUT/b"', 'out = ["*"]', kind="build")
+        self.pipe("run", "x", want=0)
+        made = self.result("x")["outputs"]
+        self.assertEqual([("a", "755"), ("b", "755")], [(o["path"], o["mode"]) for o in made])
+        blob = f"{self.store}/blob/{made[0]['sha256'][:2]}/{made[0]['sha256']}"
+        self.assertEqual(0o444, os.stat(blob).st_mode & 0o777, "the store's copy can be written to")
+
+    def test_fresh_takes_nothing_out_of_an_object_cache_either(self):
+        self.one('echo >>"$PIPE_CACHE/cc/seen"; cp "$PIPE_CACHE/cc/seen" "$PIPE_OUT/"', 'out = ["seen"]\ncache = ["cc"]', kind="build")
+        for args, size in ((("run", "x"), 1), (("run", "x", "--fresh"), 1), (("run", "x", "--fresh"), 1)):
+            self.pipe(*args, want=0)
+            self.assertEqual(size, self.result("x")["outputs"][0]["size"], args)
+        self.assertFalse(os.path.exists(f"{self.runs}/{self.newest_run()}/cache"))
+
+    def test_no_effect_gives_out_what_was_built_outside_the_image(self):
+        self.one(f"touch {self.home}/given", 'verify = "run/x.sh"\ndeps = ["says"]', kind="effect")
+        said = self.pipe("run", "x", want=3, PIPE_SEAL="none").stdout
+        self.assertIn("it would give out what was built outside the build image (header, prog): run it without PIPE_SEAL=none", said)
+        self.assertIn("What they make counts only on this machine", said)
+        self.assertFalse(os.path.exists(f"{self.home}/given"))
+        self.assertIn("PIPE_SEAL is 'off', must be auto or none", self.pipe("run", "x", want=4, PIPE_SEAL="off").stdout)
+        self.pipe("run", "x", want=0)  # as in every other test here: made-up steps
+
 
 class WhatThePersonSees(SmallBuild):
     def test_status_fits_one_screen_and_begins_with_the_answer(self):

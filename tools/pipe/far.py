@@ -144,21 +144,24 @@ class Far:
     def _listen(self):
         told = 0.0
         while not self._over.wait(0.05):
-            try:
-                for m in self.line.news():
+            for m in self.line.news():
+                try:
                     if m.get("from"):
                         self._heard(m)
                     elif "stop" in m:
                         self.engine.halt_now()
                     elif "accept" in m:
                         self.engine.run.learn(m["accept"])
+                except Exception as e:  # noqa: BLE001 - a bad message must end neither the only listener nor the messages after it
+                    self.say(f"a helper's message was not understood: {type(e).__name__}: {e}")
+            try:
                 self._look()
                 if time.monotonic() - told > BEAT_S and self.line.post.there():
                     told = time.monotonic()
                     for name in list(self.helpers):
                         self.line.post.send(to=name, beat=1)
-            except Exception as e:  # noqa: BLE001 - a bad message must not end the only listener
-                self.say(f"a helper's message was not understood: {type(e).__name__}: {e}")
+            except Exception as e:  # noqa: BLE001
+                self.say(f"the helpers were not looked after: {type(e).__name__}: {e}")
 
     def _heard(self, m):
         name = m["from"]

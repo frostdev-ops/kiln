@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Runs a plan's steps on this machine: which one next, with how much, what its end means, and what is kept of it.
 
-run_step() is the only place where a step is started. The sealed form (seal.py) replaces it and nothing else here.
+Engine._runner() says what starts a step: the seal (seal.py) for what makes something, else run_step().
 """
 import dataclasses
 import errno
@@ -76,11 +76,8 @@ class Ended:
     note: str = ""          # one line for a person, for machinery above all
 
 
-SEAL = "none"            # what a result says about how its step was run
-
-
 def run_step(step, view, out, limits):
-    """The one place where a step is started: graph.Step, View, an empty folder for outputs, Limits -> Ended.
+    """Starts a step that is not sealed: graph.Step, View, an empty folder for outputs, Limits -> Ended.
 
     Not sealed: the step sees its declared files in its own folders and a clean environment, but nothing stops it from
     opening an absolute path. A process of its own (supervise.py) watches it and ends everything it started."""
@@ -409,6 +406,8 @@ class Engine:
             for d in t.step.deps:
                 self.tasks[d].way = max(self.tasks[d].way, t.way)
         self._take_over()
+        if os.environ.get("PIPE_SEAL") == "none":
+            self.say("PIPE_SEAL=none: build and pack steps run outside the build image. What they make counts only on this machine, and no effect gives it out")
         for d in ("work", "src", "whole", "in"):
             make_away(f"{self.run.path}/{d}")
         self.lay_sources(steps)
@@ -440,11 +439,15 @@ class Engine:
     def _take_over(self):
         """If this run's last engine was killed, its steps are being ended just now. Waits for that, and ends what is left where the
         watchers were killed too."""
+        import seal as seals
+        sealed = any(seals.sealed(t.step) for t in self.tasks.values())
         end_scopes(f"{scope_name(self.run.mark)}-*")
-        left = sweep(self.run.mark)
-        if left or not self.run.steps_ended(wait_s=60):
+        left = sweep(self.run.mark) or (sealed and seals.end_left(self.run.mark))
+        # once more after the wait: its last container may just have been in the making
+        if left or not self.run.steps_ended(wait_s=60) or (sealed and seals.end_left(self.run.mark)):
             raise infra(f"steps of the engine that ran {self.run.name} before are still alive and cannot be ended: look for processes with "
-                        f"PIPE_MARK={self.run.mark}-… in their environment, end them, then start the same command again")
+                        f"PIPE_MARK={self.run.mark}-… in their environment, and with `docker ps -a --filter label=kiln.run={self.run.mark}` for "
+                        f"containers, end them, then start the same command again")
 
     def _resume(self):
         """What ended in this run before the engine was killed or stopped stays ended."""
@@ -533,6 +536,8 @@ class Engine:
             self._finish(t, "BROKEN", s.problem)
         elif t.state != "again" and self.reuses(t) and (self._take(t) or (self.far and self.far.seek(t))):
             pass
+        elif open_ := self._unsealed(t):
+            self._finish(t, "INFRA", f"it would give out what was built outside the build image ({', '.join(open_[:3])}): run it without PIPE_SEAL=none")
         elif lacks:
             return self._elsewhere(t, f"this machine does not offer {', '.join(lacks)}: start it on one that does, or add --has", lacks)
         elif t.state != "again":
@@ -562,6 +567,19 @@ class Engine:
         if not t.tries:
             self._take(t)
         return True
+
+    def _unsealed(self, t):
+        """For an effect: the steps behind it whose outputs were built outside the build image. Nobody can say what is in those."""
+        if t.step.kind != "effect" or os.environ.get("PIPE_SEAL") == "test":
+            return []
+        import seal as seals
+        behind, look = set(), list(t.step.deps)
+        while look:
+            name = look.pop()
+            if name not in behind:
+                behind.add(name)
+                look += self.tasks[name].step.deps
+        return sorted(n for n in behind if self.tasks[n].step.kind in seals.SEALED and self.tasks[n].result["seal"] == "none")
 
     def _start(self, t, running, alone=False):
         """Starts a step if there is room for it beside the running ones, here or on another machine. True if something about it changed."""
@@ -631,6 +649,28 @@ class Engine:
 
     # ------------------------------------------------------------ one try, in its own thread
 
+    _seal = None
+
+    def _runner(self, step):
+        """What starts this step: the seal, or run_step for one that is not sealed."""
+        import seal as seals
+        if not seals.sealed(step):
+            return run_step
+        with self.laying:
+            if self._seal is None:
+                self._seal = seals.Seal(self.tree.files)
+        return self._seal.run_step
+
+    def _cache(self, step, name):
+        """The folder of an object cache. What was compiled in the image and outside it never meet, nor what two machines compiled outside it."""
+        import seal as seals
+        sealed = seals.sealed(step)
+        if self.fresh:  # nothing from the store, so nothing out of its caches either: one of them may be what is wrong
+            path = f"{self.run.path}/cache/{'image' if sealed else 'here'}/{name}"
+            os.makedirs(path, exist_ok=True)
+            return path
+        return self.store.cache(name, self.cache_image(step))
+
     def _work(self, t, view, cores, ram):
         self.ended.put((t, self.tried(t, view, cores, ram)))
 
@@ -661,14 +701,15 @@ class Engine:
         try:
             v, must = self._lay_view(t, view, f"{work}/view")
             limits = Limits(cores=cores, ram_gb=ram, limit_s=s.limit_s, env=self._env(s, cores, ram), log=self.run.new_log(s.name),
-                            caches={c: self.store.cache(c, self.cache_image(s)) for c in s.cache}, tmp=f"{work}/tmp",
+                            caches={c: self._cache(s, c) for c in s.cache}, tmp=f"{work}/tmp",
                             home=f"{work}/home", report=f"{work}/report.json", stop=self.cut, net=s.net, alive=self.run.alive_path)
-            for c, folder in limits.caches.items() if self.packs else ():
+            for c, folder in limits.caches.items() if self.packs and not self.fresh else ():
                 self.packs.fill(c, self.cache_image(s), folder)
             began = formats.now()
-            e = run_step(s, v, f"{work}/out", limits)
+            start = self._runner(s)
+            e = start(s, v, f"{work}/out", limits)
             if s.verify and e.why == "exit" and e.exit == 0:
-                e2 = run_step(dataclasses.replace(s, run=s.verify), v, f"{work}/out", dataclasses.replace(limits, tmp=_fresh(limits.tmp)))
+                e2 = start(dataclasses.replace(s, run=s.verify), v, f"{work}/out", dataclasses.replace(limits, tmp=_fresh(limits.tmp)))
                 e2.wall_s, e2.cpu_s, e2.left = e.wall_s + e2.wall_s, e.cpu_s + e2.cpu_s, e.left + e2.left
                 if e2.why == "exit":
                     e2.note = "verify: the outside world is not what the step says it made"
@@ -688,8 +729,11 @@ class Engine:
             if e.left:
                 with open(limits.log, "ab") as f:
                     f.write(f"\npipe: {e.left} processes were still there when the step had ended, and were ended\n".encode())
+                if start is not run_step and e.why == "exit" and e.exit == 0:  # its outputs would be kept for good
+                    bad_outputs = (f"{e.left} processes that it had started were still at work when it had ended, so an output may be half written: "
+                                   "let the script wait for them or end them (their names are in the log)")
             verdict, message = judge(e, report, limits, bad_report, bad_outputs)
-            for c, folder in limits.caches.items() if self.packs and verdict == "PASS" else ():
+            for c, folder in limits.caches.items() if self.packs and not self.fresh and verdict == "PASS" else ():
                 self.packs.keep(c, self.cache_image(s), folder)
             if e.note.startswith("verify") and verdict == "FAIL":
                 message = f"{e.note} ({message})"
@@ -802,16 +846,17 @@ class Engine:
         elif misnamed(s, made):
             raise PipeError(misnamed(s, made))
         outputs = []
+        modes = {p: os.lstat(os.path.join(out, p)).st_mode for p in made}  # all first: two outputs may be one file, and storing the one changes it
         for p in sorted(made):
-            full = os.path.join(out, p)
-            mode = os.lstat(full).st_mode
+            full, mode = os.path.join(out, p), modes[p]
             if stat.S_ISLNK(mode):
                 target = os.fsencode(os.readlink(full))
                 if formats.link_leaves(p, os.readlink(full)):
                     raise PipeError(f"its output {p} is a link that leads out of its outputs, to {os.readlink(full)}")
                 outputs.append({"path": p, "mode": "link", "sha256": self.store.put_bytes(target), "size": len(target)})
             elif stat.S_ISREG(mode):
-                os.chmod(full, 0o644)
+                if not os.access(full, os.R_OK):
+                    os.chmod(full, 0o644)
                 sha, size = self.store.put_file(full)
                 outputs.append({"path": p, "mode": "755" if mode & 0o111 else "644", "sha256": sha, "size": size})
             else:
@@ -866,10 +911,12 @@ class Engine:
         if message and (verdict != "PASS" or message.startswith(RED_BEFORE)) and not any(f["message"] == message for f in findings):
             findings = [{"message": message}, *findings]
         fields = {k: report[k] for k in formats.LAB_FIELDS if k in report}
+        image = keys.image_of(s, self.machine.name)
         r = formats.new_result(
             step=s.name, key=t.key or "0" * 64, verdict=verdict, exit=tried["exit"], commit=self.tree.commit, tree=self.tree.tree,
-            dirty=self.tree.dirty, machine=tried.get("machine", self.machine.name), image=self.image(s), seal=SEAL, began=tried["began"],
-            wall_s=tried["wall_s"], cpu_s=tried["cpu_s"], peak_mb=tried["peak_mb"], outputs=tried["outputs"], tests=report.get("tests"),
+            dirty=self.tree.dirty, machine=tried.get("machine", self.machine.name), image=image,
+            seal="none" if image.startswith("unsealed") else "docker", began=tried["began"], wall_s=tried["wall_s"],
+            cpu_s=tried["cpu_s"], peak_mb=tried["peak_mb"], outputs=tried["outputs"], tests=report.get("tests"),
             findings=findings, log=tried["log"], again=self.run.again(s.name),
             tries=[{k: x[k] for k in ("verdict", "exit", "began", "wall_s", "peak_mb", "ram_gb", "view", "message", "log")}
                    for x in t.tries if x is not tried],
