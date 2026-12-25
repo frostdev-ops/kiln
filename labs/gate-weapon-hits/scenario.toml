@@ -33,11 +33,12 @@ name  = "Dan"
 kind  = "bot"
 ready = "intro_over"
 
-# the game's own training dolls: they stand still and have health for hundreds of blows
+# the game's own training dolls: they stand still and have health for hundreds of blows. The game puts the players on one line, Cleo 8 m from Ada:
+# nothing may stand on it between Cleo and the far doll, or a shot ends there
 [[step]]
 do       = "spawn"
 template = "Prop_Castle_TargetDummy_TrainingDoll_01"
-at       = { near = "Ada", by = [0, 0.2, 1.6] }
+at       = { near = "Ada", by = [1.6, 0.2, 0] }
 as       = "doll_a"
 
 [[step]]
@@ -84,6 +85,14 @@ do  = "leave"
 [[step]]
 who = "Dan"
 do  = "leave"
+
+[[step]]
+do   = "destroy"
+what = "doll_a"
+
+[[step]]
+do   = "destroy"
+what = "far_doll"
 
 # a creature strikes at a raised shield, again without a listener and with one
 [[step]]

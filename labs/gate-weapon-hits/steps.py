@@ -2,9 +2,9 @@
 """Blows with each weapon, first while no mod listens to hits and then while one does.
 
 What `blows` keeps is { weapon: { alone: BLOWS, beside: BLOWS } }, alone and beside a listener. BLOWS is { asked, begun, hits, heard, again,
-pace, ever, why }: how many blows were asked for, how many the game began, how many hits on the target its server took, how many of them the
+pace, ever, stray, why }: how many blows were asked for, how many the game began, how many hits on the target its server took, how many of them the
 listening mod heard, how often all of it was done again, the server's steps a second meanwhile, how many hits there were with the blows that were
-done again, and why one did not begin. What was done again stands in the result, health.struck_again.
+done again, how many hit something else, and why one did not begin. What was done again stands in the result, health.struck_again.
 """
 from datetime import datetime
 
@@ -15,6 +15,7 @@ HALVES = {"alone": "off", "beside": "on"}
 # the server was slow or the same weapon missed without a listener too: else a miss is what this scenario is there to find.
 TRIES = 2
 SLOW = judge.STEADY  # server steps a second
+CREATURES = 3
 
 
 def _listen(lab, who, half):
@@ -48,7 +49,8 @@ def _strike(lab, half, hands, targets, again):
         hits = lab.came("hit.done", where=these, count=times, within_s=2, since=since)  # a shot still flies
         heard = lab.came("hit-listener.heard", where=these, count=times, within_s=1, since=since) if half == "beside" else 0
         done = [e for e in lab.record.events[since[0]:] if e["event"] == "swing.done" and e["bot"] == bot.id]
-        out[name] = dict(asked=times, begun=sum(e["started"] for e in done), hits=hits, heard=heard, again=again, ever=hits,
+        stray = lab.matching("hit.done", None, f"by == {bot.entity} and target != {getattr(target, 'entity', target)}", since)
+        out[name] = dict(asked=times, begun=sum(e["started"] for e in done), hits=hits, heard=heard, again=again, ever=hits, stray=stray,
                          why=next((e["error"] for e in done if e.get("error")), ""))
     lab.mark(f"{half} done")
     lab.came("mark", count=2, within_s=5, since=since)
@@ -82,18 +84,28 @@ def blows(lab, weapons, targets, times, once=(), needs=None):
 
 
 def guard(lab, who, weapon, shield, attacker):
-    """A creature strikes at the player's raised shield; how many blows the guard took, in each half."""
+    """A creature strikes at the player's raised shield; how many blows the guard took, in each half. Whether it fights is the creature's own mind, so
+    one that does nothing makes room for another. How often stands in the result, health.creatures_replaced."""
     lab.do("arm", who.name, item=weapon)
     lab.do("arm", who.name, item=shield)
     x, y, z = who.bot.position()
-    foe, out = lab.labbot.spawn_fixture(attacker, x + 2.5, y + 0.3, z), {}
+    foe, out = None, {}
     for half in HALVES:
         _listen(lab, who, half)
         since = lab.mark_here()
-        lab.ask("block", seconds=45, id=who.bot.id, on=True, target=foe)
-        out[half] = lab.came("block.done", where=f"bot == {who.bot.id}", within_s=30, since=since)
-    lab.ask("block", id=who.bot.id, on=False)
-    lab.labbot.destroy(foe)
+        for _ in range(CREATURES):
+            foe = foe or lab.labbot.spawn_fixture(attacker, x + 2.5, y + 0.3, z)
+            lab.ask("block", seconds=45, id=who.bot.id, on=True, target=foe)
+            out[half] = lab.came("block.done", where=f"bot == {who.bot.id}", within_s=12, since=since)
+            if out[half]:
+                break
+            lab.ask("block", id=who.bot.id, on=False)
+            lab.labbot.destroy(foe)
+            foe = None
+            lab.record.health.setdefault("creatures_replaced", []).append(half)
+    if foe:
+        lab.ask("block", id=who.bot.id, on=False)
+        lab.labbot.destroy(foe)
     return out
 
 
@@ -114,6 +126,8 @@ def landed(record, half, kept, *weapons):
             j.fact(f"{name}: the game began {b['begun']} of {b['asked']} blows ({b['why'].partition(' (states: ')[0]})", None)  # the states are in the events
             continue
         found = f"{name}: {b['hits']} hits of {b['asked']} blows" + (f", {b['heard']} heard by the mod" if half == "beside" else "")
+        if b["hits"] < b["asked"] and b["stray"]:
+            found += f", {b['stray']} on something else"
         if b["hits"] >= b["asked"]:
             j.fact(found, half == "alone" or b["heard"] >= b["asked"])
         elif b["ever"] and b["pace"] < SLOW:
