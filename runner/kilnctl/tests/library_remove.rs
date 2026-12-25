@@ -1,0 +1,150 @@
+//! The actual CLI with isolated data and synthetic native mods: `library remove`, and the profile commands that
+//! change a profile without touching the Library (`profile remove|enable|disable|list|delete`). No game, no
+//! interactive input.
+use kiln_manage::paths::DataDirs;
+use kiln_manage::profile;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+struct Scratch(PathBuf);
+impl Drop for Scratch {
+    fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.0); }
+}
+
+fn scratch(name: &str) -> Scratch {
+    let t = Scratch(std::env::temp_dir().join(format!("kilnctl-{name}-{}", std::process::id())));
+    let _ = std::fs::remove_dir_all(&t.0);
+    std::fs::create_dir_all(&t.0).unwrap();
+    t
+}
+
+/// A native mod folder the Library takes: native.json and its DLL.
+fn native_mod(root: &Path, dir: &str, id: &str, version: &str) -> PathBuf {
+    let src = root.join(dir);
+    std::fs::create_dir_all(&src).unwrap();
+    std::fs::write(src.join("native.json"), serde_json::to_string(&serde_json::json!({
+        "format": 1, "id": id, "version": version, "phase": "early", "dlls": ["mod.dll"]
+    })).unwrap()).unwrap();
+    std::fs::write(src.join("mod.dll"), kiln_manage::pe::build_test_dll(&["kiln_native_init"], version.as_bytes())).unwrap();
+    src
+}
+
+/// `kilnctl` with its own data folder, and nothing of this machine's: (exit code, what it printed).
+fn runner<'a>(root: &'a Path, dirs: &'a DataDirs) -> impl Fn(&[&str]) -> (i32, String) + use<'a> {
+    move |args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_kilnctl")).current_dir(root)
+            .env("KILN_DATA_DIR", &dirs.root).env("HOME", root).env("USERPROFILE", root).env("APPDATA", root)
+            .env("XDG_DATA_HOME", root).env("XDG_STATE_HOME", root).env("XDG_CONFIG_HOME", root)
+            .args(args).output().unwrap();
+        (out.status.code().unwrap_or(-1), format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)))
+    }
+}
+
+/// A version a profile lists stays until `--force`, which leaves the profile's entry behind; `profile remove` drops
+/// that entry without the Library (there is nothing left of it there to take).
+#[test]
+fn library_remove_refuses_a_version_a_profile_lists_then_force_leaves_the_profile_entry() {
+    let t = scratch("remove-refused");
+    let root = &t.0;
+    let dirs = DataDirs::at(root.join("data"));
+    let run = runner(root, &dirs);
+    native_mod(root, "pathlight", "pathlight", "1.0.0");
+    assert_eq!(run(&["library", "import", "pathlight"]).0, 0);
+    assert_eq!(run(&["profile", "create", "Trail"]).0, 0);
+    assert_eq!(run(&["profile", "add", "trail", "native:pathlight"]).0, 0);
+
+    let (code, said) = run(&["library", "remove", "native:pathlight"]);
+    assert_eq!(code, 1, "{said}");
+    assert!(said.contains("refused  native pathlight 1.0.0"), "{said}");
+    assert!(said.contains("trail"), "the profile that holds it is named: {said}");
+    assert_eq!(run(&["library", "list", "native"]).1.lines().filter(|l| l.contains("pathlight")).count(), 1,
+        "the version is still in the Library");
+
+    let (code, said) = run(&["library", "remove", "native:pathlight", "--force"]);
+    assert_eq!(code, 0, "{said}");
+    assert!(said.contains("removed  native pathlight 1.0.0"), "{said}");
+    assert_eq!(run(&["library", "list", "native"]).1.trim(), "", "the Library is empty");
+    assert_eq!(profile::get(&dirs, "trail").unwrap().mods.native.len(), 1, "the profile keeps its entry");
+
+    let (code, said) = run(&["profile", "remove", "trail", "native:pathlight"]);
+    assert_eq!(code, 0, "{said}");
+    assert!(said.contains("dropped native pathlight"), "{said}");
+    assert!(said.contains("kilnctl client activate trail"), "it says what the game waits for: {said}");
+    assert!(profile::get(&dirs, "trail").unwrap().mods.native.is_empty());
+}
+
+/// `--all-versions` takes the whole entry; a named version takes that one and leaves the rest.
+#[test]
+fn library_remove_takes_one_version_or_every_version_of_an_entry() {
+    let t = scratch("remove-versions");
+    let root = &t.0;
+    let dirs = DataDirs::at(root.join("data"));
+    let run = runner(root, &dirs);
+    native_mod(root, "one", "pathlight", "1.0.0");
+    native_mod(root, "two", "pathlight", "2.0.0");
+    native_mod(root, "other", "emberwick", "1.0.0");
+    assert_eq!(run(&["library", "import", "one", "two", "other"]).0, 0);
+
+    // no @version: the newest of the entry
+    let (code, said) = run(&["library", "remove", "native:pathlight"]);
+    assert_eq!(code, 0, "{said}");
+    assert!(said.contains("removed  native pathlight 2.0.0"), "{said}");
+    assert!(run(&["library", "list", "native"]).1.contains("1.0.0"));
+
+    native_mod(root, "two-again", "pathlight", "2.0.0");
+    assert_eq!(run(&["library", "import", "two-again"]).0, 0);
+    let (code, said) = run(&["library", "remove", "native:pathlight", "--all-versions"]);
+    assert_eq!(code, 0, "{said}");
+    assert_eq!(said.matches("removed  native pathlight").count(), 2, "{said}");
+    let left = run(&["library", "list", "native"]).1;
+    assert!(!left.contains("pathlight") && left.contains("emberwick"), "only the other entry is left: {left}");
+
+    let (code, said) = run(&["library", "remove", "native:pathlight@1.0.0", "--all-versions"]);
+    assert_eq!(code, 1, "{said}");
+    assert!(said.contains("--all-versions takes the whole entry"), "{said}");
+}
+
+/// The profile commands that do not touch the Library: on, off, what the profiles are, and a delete that keeps the
+/// folder in the backups.
+#[test]
+fn profile_enable_disable_list_and_delete() {
+    let t = scratch("profile-commands");
+    let root = &t.0;
+    let dirs = DataDirs::at(root.join("data"));
+    let run = runner(root, &dirs);
+    native_mod(root, "pathlight", "pathlight", "1.0.0");
+    assert_eq!(run(&["library", "import", "pathlight"]).0, 0);
+    assert_eq!(run(&["profile", "create", "Trail"]).0, 0);
+    assert_eq!(run(&["profile", "add", "trail", "native:pathlight"]).0, 0);
+    assert!(profile::get(&dirs, "trail").unwrap().mods.native[0].enabled);
+
+    let (code, said) = run(&["profile", "disable", "trail", "native:pathlight"]);
+    assert_eq!(code, 0, "{said}");
+    assert!(said.contains("off native pathlight"), "{said}");
+    assert!(!profile::get(&dirs, "trail").unwrap().mods.native[0].enabled);
+    assert!(run(&["profile", "show", "trail"]).1.contains("(disabled)"));
+
+    let (code, said) = run(&["profile", "enable", "trail", "native:pathlight"]);
+    assert_eq!(code, 0, "{said}");
+    assert!(said.contains("on native pathlight"), "{said}");
+    assert!(profile::get(&dirs, "trail").unwrap().mods.native[0].enabled);
+
+    // a mod the profile does not list is named, and nothing is saved
+    let generation = profile::get(&dirs, "trail").unwrap().generation;
+    let (code, said) = run(&["profile", "disable", "trail", "native:nowhere"]);
+    assert_eq!(code, 1, "{said}");
+    assert!(said.contains("not in the profile"), "{said}");
+    assert_eq!(profile::get(&dirs, "trail").unwrap().generation, generation);
+
+    let (code, listed) = run(&["profile", "list"]);
+    assert_eq!(code, 0, "{listed}");
+    assert!(listed.contains("trail") && listed.contains("Trail") && listed.contains("native 1"), "{listed}");
+
+    let (code, said) = run(&["profile", "delete", "trail"]);
+    assert_eq!(code, 0, "{said}");
+    assert!(profile::get(&dirs, "trail").is_err(), "the profile is gone");
+    let kept: Vec<_> = std::fs::read_dir(dirs.backups().join("profiles")).unwrap().flatten().collect();
+    assert_eq!(kept.len(), 1, "its folder is in the backups");
+    assert!(kept[0].file_name().to_string_lossy().starts_with("trail-"));
+    assert_eq!(run(&["profile", "list"]).1.trim(), "");
+}
