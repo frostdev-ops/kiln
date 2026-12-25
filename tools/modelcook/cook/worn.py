@@ -15,7 +15,7 @@ from pathlib import Path
 
 from kfc import modjson as J
 
-LOOK_KEYS = ("attach", "lods", "pixelSizes", "materials")
+LOOK_KEYS = ("attach", "bones", "lods", "pixelSizes", "materials")
 
 
 def name_of(path):

@@ -1964,6 +1964,10 @@
           "anyOf": [ { "enum": ["Head", "Chest", "Pelvis", "FootL", "FootR", "HandL", "HandR", "HandPalmL", "HandPalmR", "KneeL", "KneeR", "ArmL", "Block"] }, { "pattern": "^[jJ][0-9]+$" } ],
           "description": "A rigid model: a mesh with no skin, on this slot or j<index>. Its origin is the joint."
         },
+        "bones": {
+          "type": "string",
+          "description": "The bone set this model is weighted to, by its block name (boneSets). Without it: the player's bones only. Since 0.2.0-dev.33.34."
+        },
         "lods": {
           "type": "array",
           "items": { "type": "string", "pattern": "\\.([gG][lL][bB]|[gG][lL][tT][fF])$", "x-kiln-file": "mod" },

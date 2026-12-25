@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Cosmetics: what the game's five vanity slots show instead of the armour under them. C# records, and the same shape in blocks/*.json ("cosmetics", and "wornLooks" for a look of its own).
 // A WornLook is a part: armor can wear one as well. docs/kiln/modding/cosmetics.md.
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -193,6 +194,10 @@ public sealed record WornLook : IBlock
     /// <summary>A rigid model: a mesh with no skin, on this slot (<see cref="WornAttach"/>) or <c>j&lt;index&gt;</c>. Its origin is the joint, so it needs no armature.</summary>
     public string? Attach { get; init; }
 
+    /// <summary>The bone set of a mod this model is weighted to, by its block name (<c>boneSets</c>). Null: the player's bones only. Since 0.2.0-dev.33.34, not yet seen in a real game.</summary>
+    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    public string? Bones { get; init; }
+
     /// <summary>Coarser files of <see cref="Model"/>, from the next level on. One level is fine.</summary>
     public IReadOnlyList<string>? Lods { get; init; }
 
@@ -331,7 +336,7 @@ internal sealed class FitVariantsConverter : JsonConverter<IDictionary<Fit, stri
 // A set's slot: a name, or an object that is a worn look when it says what only a worn look says, or names a glTF; otherwise a look.
 internal sealed class ArmorLookConverter : JsonConverter<ArmorLook>
 {
-    private static readonly string[] WornOnly = ["female", "variants", "fits", "hides", "attach", "lods", "pixelSizes", "materials"];
+    private static readonly string[] WornOnly = ["female", "variants", "fits", "hides", "attach", "bones", "lods", "pixelSizes", "materials"];
 
     public override ArmorLook? Read(ref Utf8JsonReader r, Type t, JsonSerializerOptions o)
     {

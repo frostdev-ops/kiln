@@ -1,1 +1,3 @@
 #nullable enable
+[KILNX037]Kiln.WornLook.Bones.get -> string?
+[KILNX037]Kiln.WornLook.Bones.init -> void
