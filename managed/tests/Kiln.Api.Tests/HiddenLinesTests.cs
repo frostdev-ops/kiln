@@ -171,7 +171,7 @@ public sealed unsafe class HiddenLinesTests : KilnTest
         HiddenLines.Follow(new Dictionary<string, string> { [HiddenLines.HandshakeKey] = "" });
         HiddenLines.Follow(new Dictionary<string, string>());  // a 33.x server says nothing
         HiddenLines.Follow(null);
-        Assert.Equal([(1u, 1u), (1u, 0u), (1u, 0u), (1u, 0u)], fake.Refused);
+        Assert.Equal(new[] { (1u, 1u), (1u, 0u), (1u, 0u), (1u, 0u) }, fake.Refused.Select(r => (r.Side, r.Refused)));
     }
 
     // ---- Kiln.Network over hidden lines ----
