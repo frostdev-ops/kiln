@@ -95,6 +95,15 @@ def cut(a, b):
     cut("bool god_listed(", "// A villager with a combat body")
     + cut("// What a held hit counts for", "// kiln.combat.damage: the step")
     + cut("// A held hit and the game's", "// kiln.creature_control's retired-root deny"))
+# Pre's own two halves around the handlers: what is a repeat and what is reported, then what is put back
+(out / "repeat_hold_event.h").write_text(
+    cut("bool is_player_id(", "bool god_listed(") + cut("KilnCombatEvent blank(", "// ====") + cut("struct Group {", "// A creature drop:"))
+hit = Path(sys.argv[1]).with_name("reflected_hit.h").read_text()
+i, j = hit.index("struct MaterialLayout {"), hit.index("inline void read_materials(")
+(out / "repeat_hold_materials.h").write_text(
+    hit[i:hit.index("inline MaterialLayout check_material_layout(", i)] + hit[j:hit.index("// The keen::ecs::HitEventFlags bits", j)])
+(out / "repeat_hold_pre_report.h").write_text(cut("    // HURT / HEAL for held hits.", "    // FALL, regeneration and attribute HEAL"))
+(out / "repeat_hold_pre_decide.h").write_text(cut("    // Apply HURT / HEAL decisions, then queue", "    uint32_t old;\n    bool hold, hold_changed;"))
 PYCODE
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../../core/abi" -I"$out" \
     "$here/repeat_hold_test.cpp" -o "$out/repeat-hold-test"

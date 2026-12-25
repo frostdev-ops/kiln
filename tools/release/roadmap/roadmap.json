@@ -1,6 +1,29 @@
 {
   "released": [
     {
+      "version": "0.2.0-dev.33.32",
+      "date": "2026-12-24",
+      "title": "Hits land again next to mods that react to hits",
+      "summary": "A quick fix for 33.31, where most hits did nothing next to some mods.",
+      "patch": true,
+      "features": [
+        {
+          "title": "Hits next to mods that react to hits",
+          "text": "In 33.31 most hits of enemies and players did nothing while a mod that changes, stops or watches hits was installed. They land again.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Names of mods' items",
+          "text": "An item could show up without its name when several things asked for it at once right after the start. By matenm.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        }
+      ]
+    },
+    {
       "version": "0.2.0-dev.33.31",
       "date": "2026-12-24",
       "title": "Safer worlds, character previews and more player animations",
@@ -9442,7 +9465,7 @@
   ],
   "upcoming": [
     {
-      "version": "0.2.0-dev.33.32",
+      "version": "0.2.0-dev.33.33",
       "status": "next",
       "title": "Bug fixes",
       "summary": "The next patch: fixes from players' reports as each is reviewed.",

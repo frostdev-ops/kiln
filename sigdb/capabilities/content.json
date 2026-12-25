@@ -431,8 +431,8 @@
             "content/loot.items"
           ],
           "literals": [
-            "native/services/content/newcontent.cpp:9033 loot.items must be 0x14",
-            "native/services/content/newcontent.cpp:9033 loot.items must be 0x14"
+            "native/services/content/newcontent.cpp:9097 loot.items must be 0x14",
+            "native/services/content/newcontent.cpp:9097 loot.items must be 0x14"
           ],
           "at": "native/services/content/newcontent.cpp:2881"
         }
@@ -750,8 +750,8 @@
             "content/ui.version_b"
           ],
           "literals": [
-            "native/services/content/newcontent.cpp:2687 singleton name G38UiPlayData",
-            "native/services/content/newcontent.cpp:2687 singleton name G38UiPlayData"
+            "native/services/content/newcontent.cpp:2723 singleton name G38UiPlayData",
+            "native/services/content/newcontent.cpp:2723 singleton name G38UiPlayData"
           ],
           "at": "native/services/content/newcontent.cpp:2723"
         }
