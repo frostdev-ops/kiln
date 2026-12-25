@@ -438,7 +438,7 @@ class Fix(Checks):
 
     test_only_what_the_change_touches = test_nightly_checks_are_named_and_not_run = test_a_changed_entry_and_a_file_that_went = test_a_check_that_runs_only_when_it_is_touched = None
     test_what_a_change_is_compared_with = test_named_checks_and_tiers = test_the_plan_lists_every_check = None
-    test_a_machine_that_cannot_is_no_red_check = None
+    test_a_machine_that_cannot_is_no_red_check = test_a_plan_for_a_door = test_two_commits_to_compare_with = test_a_nightly_check_whose_folder_nobody_gave = None
 
     def folder(self):
         return {p.name: p.read_text("ascii") for p in sorted(pathlib.Path(self.repo, "gen").iterdir())}
