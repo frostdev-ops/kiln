@@ -293,21 +293,36 @@ if ((!preflight_only)); then
 fi
 mkdir -p "$stamps"
 remote_pid="" gates_pid=""
-# end_tree PID: ends a process and all it started, so none of them works on in $work after the run
+# end_tree PID...: ends processes and all they started, so none of them works on in $work (or holds the run's locks) after the
+# run. They are stopped first, until no new one shows up; then asked to end, and killed after 5 seconds.
+tree_of() {
+  local p
+  echo "$1"
+  # (of every thread: dotnet starts its programs from others than the first)
+  for p in $(cat "/proc/$1/task/"*/children 2>/dev/null); do tree_of "$p"; done
+}
 end_tree() {
-  local kids p
-  kids=$(cat "/proc/$1/task/$1/children" 2>/dev/null) || true
-  kill "$1" 2>/dev/null || true
-  for p in $kids; do end_tree "$p"; done
+  local p i seen=0 all=()
+  (($#)) || return 0
+  while mapfile -t all < <(for p in "$@"; do tree_of "$p"; done); kill -STOP "${all[@]}" 2>/dev/null || true; ((${#all[@]} != seen)); do
+    seen=${#all[@]}
+  done
+  kill "${all[@]}" 2>/dev/null || true
+  kill -CONT "${all[@]}" 2>/dev/null || true
+  for ((i = 0; i < 50; i++)); do
+    for p in "${all[@]}"; do
+      # (Z: it has ended, and its parent has not looked yet)
+      if [[ $(sed -n 's/^State:[[:space:]]*\(.\).*/\1/p' "/proc/$p/status" 2>/dev/null) == [!Z] ]]; then sleep 0.1; continue 2; fi
+    done
+    return 0
+  done
+  kill -9 "${all[@]}" 2>/dev/null || true
 }
 cleanup_release() {
+  # the jobs that work beside the run (kiln-win1's builds, the Windows launchers, the SDK, the gates), when it stops before
+  # they are collected
+  end_tree ${remote_pid:-} ${native_pid:-} ${win_pid:-} ${sdk_pid:-} ${gates_pid:-}
   rm -rf -- "$work/appimage-root"
-  # the kiln-win1 sample build (KILN_BUILD_REMOTE), when the release stops before it is collected
-  if [[ -n $remote_pid ]]; then kill "$remote_pid" 2>/dev/null || true; fi
-  if [[ -n ${native_pid:-} ]]; then kill "$native_pid" 2>/dev/null || true; fi
-  if [[ -n ${win_pid:-} ]]; then kill "$win_pid" 2>/dev/null || true; fi
-  if [[ -n ${sdk_pid:-} ]]; then kill "$sdk_pid" 2>/dev/null || true; fi
-  if [[ -n $gates_pid ]]; then end_tree "$gates_pid"; fi
 }
 trap cleanup_release EXIT
 trap 'exit 130' INT

@@ -10,7 +10,7 @@ TEXT = (HERE / "release.sh").read_text(encoding="utf-8")
 INDEX = "agent/skills/kiln-modding/references/api-index"
 DOTNET = r"""echo "dotnet $*" >>"$T/calls"
 if [[ -e $T/hold ]]; then for ((i = 0; i < 100; i++)); do [[ ! -e $T/go ]] || break; sleep 0.05; done; [[ -e $T/go ]] || exit 1; fi
-if [[ -e $T/hang ]]; then bash -c 'echo $$ >"$T/pid.new"; mv "$T/pid.new" "$T/pid"; exec sleep 60'; fi
+if [[ -e $T/hang ]]; then python3 -I "$T/hang"; fi
 while (($#)); do case $1 in *.slnx) sln=$2; sln=$1 ;; --artifacts-path) out=$2 ;; esac; shift; done
 ! grep -rq BROKEN "$(dirname "$sln")/src/managed" || { echo "x.cs(1,1): error CS1002"; exit 1; }
 sed -n 's/.*Path="\(.*\)".*/\1/p' "$sln" | while read -r p; do
@@ -105,7 +105,7 @@ class Gates(unittest.TestCase):
             f"remote_pid='' gates_pid='' commit=HEAD full=$(git -C $repo rev-parse HEAD) KILN_GIT=abc preflight_only={preflight_only} resume={resume}",
             'mkdir -p "$stamps"; : >"$log"; preflight_key=$stamps/preflight.key; echo version=$version >"$preflight_key"',
             'source "$lib/run-locks.sh"', "low() { \"$@\"; }",
-            *map(function, ("resume_py", "die", "quiet", "step", "note", "export_tree", "gates_seen", "end_tree", "cleanup_release")),
+            *map(function, ("resume_py", "die", "quiet", "step", "note", "export_tree", "gates_seen", "tree_of", "end_tree", "cleanup_release")),
             "trap cleanup_release EXIT", gates, body, last,
             'rm -rf "$out"; mkdir -p "$out/sdk"; export KILN_OUT=$work/out KILN_DOCS_STAGE=$work/old-stage KILN_SDK_VERSION=$version',
             'mkdir -p "$src"; cp -a "$repo/tools" "$src/"; mkdir -p "$work/old-stage"; echo old >"$work/old-stage/Kiln.Old.xml"; printf x >"$work/src-files"',
@@ -193,7 +193,7 @@ class DocsOnce(Gates):
         self.assertEqual(["index", "dotnet", "docs", "docs"], self.kinds())
 
 
-ENDED = "while jobs -rp | grep -q .; do sleep 0.05; done"
+ENDED = "while jobs -rp | grep -qx $gates_pid; do sleep 0.05; done"
 
 
 class Background(Gates):
@@ -236,21 +236,37 @@ class Background(Gates):
         out = self.ok(body=f'{ENDED}; job() {{ step "in a job"; echo JOB-DONE; }}; job & wait $!; step next')
         self.assertLess(out.index("JOB-DONE"), out.index("the API index and the doc gate: passed"))
 
+    # starts a program from a thread that is not its first, as dotnet does; the program does not listen when it is asked to end
+    HANG = """import os, subprocess, threading
+threading.Thread(target=lambda: subprocess.run(["bash", "-c", 'trap "" TERM; echo $$ >"$T/pid.new"; mv "$T/pid.new" "$T/pid"; while :; do sleep 1; done'])).start()
+"""
+
+    def ended(self, name):
+        """The process whose number is in the file NAME has ended when release.sh has."""
+        pid = int((self.d / name).read_text())
+        try:
+            if Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] == "Z":
+                return
+        except OSError:
+            return
+        os.kill(pid, signal.SIGKILL)
+        self.fail(f"{name}: still runs after the release stopped")
+
     def test_a_run_that_stops_ends_them_and_all_they_started(self):
-        (self.d / "hang").touch()
+        (self.d / "hang").write_text(self.HANG)
         r = self.run_sh(body='while [[ ! -e $T/pid ]]; do sleep 0.05; done; die "another stage failed"')
         self.assertEqual(1, r.returncode)
-        pid = int((self.d / "pid").read_text())
-        for _ in range(40):
-            try:
-                state = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0]
-            except OSError:
-                return
-            if state == "Z":
-                return
-            time.sleep(0.05)
-        os.kill(pid, signal.SIGKILL)
-        self.fail("the gates' build still runs after the release stopped")
+        self.ended("pid")
+
+    def test_a_red_gate_ends_what_works_beside_the_run(self):
+        self.undocumented()
+        job = "job() { bash -c 'echo $$ >\"$T/%s.new\"; mv \"$T/%s.new\" \"$T/%s\"; sleep 60; true'; echo GOES-ON; }; job & %s_pid=$!\n"
+        r = self.run_sh(body="".join(job % ((n,) * 4) for n in ("remote", "native", "win", "sdk"))
+                        + 'for n in remote native win sdk; do while [[ ! -e $T/$n ]]; do sleep 0.05; done; done\n' + ENDED + '\nstep "next"')
+        self.assertEqual(1, r.returncode)
+        self.assertNotIn("GOES-ON", r.stdout)
+        for n in ("remote", "native", "win", "sdk"):
+            self.ended(n)
 
     def test_an_earlier_runs_build_is_not_read(self):
         old = self.work / "api-index/artifacts/bin/Kiln.Api/release/Kiln.Gone.dll"

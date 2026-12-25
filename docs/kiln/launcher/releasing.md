@@ -464,6 +464,8 @@ is built in the assemble step, as before.
 The index and the doc gate take five minutes, and no compile needs them: in a full run they go on in the background, beside
 the first compiles (log: `<work>/gates.log`, taken into the release's log when they have ended). When one of them is red,
 its message shows at once and the run stops at its next step; the release's folder is never made before both have passed.
+However a run stops, it ends what it had running beside it (the gates, the Windows launchers, the SDK) with every process
+those had started.
 `--preflight-only` and `KILN_GATES_BACKGROUND=0` run them first, before the export, as before.
 
 `tools/release/release.sh $V --notes docs/kiln/release-notes/$V.md --preflight-only` runs the preflight alone: it needs
