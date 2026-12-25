@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MIT
+// gate: binder playerState (what playerState's holds inside the game's step compose is applied here)
+// gate: raw-function players/ControlRowFirst and players/ControlRowMore are places inside a program, not functions: two mid hooks
 // Where each field of step_holds.h is applied in the game's own step, hooked only while some player has a range on it,
 // and the link a joined client gets its own ranges through. Everything on the hooks runs on the game's job workers, for
 // each player: no allocation, no lock that waits, no C# call.
