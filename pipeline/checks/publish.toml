@@ -2,6 +2,7 @@
 # tools/pipe/README.md, "A release", is its page. Hosts, folders, logins and word lists are in no file of this repository: each step
 # reads them from the file that KILN_RELEASE_PRIVATE names (tools/release/private.example.toml shows every value).
 # Every step looks first and does only what is missing, so it can be killed at any moment and started again.
+# The data files are named as docs/kiln/release-notes/* (the notes lie there too): before the first one exists, *.toml would match nothing.
 schema = 1
 
 # ---- before the receipt: is this a release at all?
@@ -11,19 +12,20 @@ run     = "pipeline/run/check-release-data.sh data"
 why     = "the release's data file is whole, and its notes say what they must"
 kind    = "check"
 src     = ["tools/pipe/release.py", "tools/pipe/formats.py", "pipeline/run/release-version.sh", "release:SHA256SUMS",
-           "docs/kiln/release-notes/*.toml", "docs/kiln/release-notes/*.md", "release:RELEASE-NOTES.md"]
+           "docs/kiln/release-notes/*", "release:RELEASE-NOTES.md"]
 tier    = "release"
 class   = "release"
 ram_gb  = 1
 limit_s = 60
 est_s   = 1
 
+# It needs the commit alone: `pipe plan release:VERSION` says the same before anything is built, and a build can have it as its first step.
 [step.check-version-places]
 run     = "pipeline/run/check-release-data.sh places"
-why     = "versions.md, setup.md, the roadmap and the four places of the API number name this version"
+why     = "versions.md, setup.md, the roadmap and the four places of the API number name the version of the newest data file"
 kind    = "check"
-src     = ["tools/pipe/release.py", "tools/pipe/formats.py", "pipeline/run/release-version.sh", "release:SHA256SUMS",
-           "docs/kiln/release-notes/*.toml", "agent/skills/kiln-modding/references/versions.md",
+src     = ["tools/pipe/release.py", "tools/pipe/formats.py",
+           "docs/kiln/release-notes/*", "agent/skills/kiln-modding/references/versions.md",
            "agent/skills/kiln-modding/references/setup.md", "tools/release/roadmap/roadmap.json", "managed/Kiln.Api/Mods.cs",
            "managed/Kiln.Api/PublicAPI.Shipped.txt", "managed/Kiln.Sdk/Sdk/Kiln.Version.props", "crates/kiln-manage/src/profile.rs"]
 tier    = "release"
@@ -62,7 +64,7 @@ run     = "pipeline/run/publish-ground.sh"
 why     = "what the release stands on outside: Kiln's main, both sites, the live page, the builds the channels name"
 kind    = "check"
 src     = ["pipeline/run/publish-lib.sh", "tools/pipe/release.py", "tools/pipe/formats.py", "pipeline/run/release-version.sh",
-           "release:SHA256SUMS", "docs/kiln/release-notes/*.toml", "tools/release/lib/publish_github.py",
+           "release:SHA256SUMS", "docs/kiln/release-notes/*", "tools/release/lib/publish_github.py",
            "tools/release/lib/beta_guard.py", "tools/release/lib/release.py"]
 private = ["KILN_RELEASE_PRIVATE"]
 out     = ["ground.json"]
@@ -162,7 +164,7 @@ needs   = ["pc"]
 tier    = "release"
 class   = "release"
 limit_s = 2400
-est_s   = 50
+est_s   = 60
 
 [step.publish-upload]
 run     = "pipeline/run/publish-upload.sh"
@@ -519,7 +521,7 @@ tier    = "release"
 class   = "release"
 ram_gb  = 1
 limit_s = 3000
-est_s   = 60
+est_s   = 45
 
 [step.publish-symbols]
 run     = "pipeline/run/publish-symbols.sh"

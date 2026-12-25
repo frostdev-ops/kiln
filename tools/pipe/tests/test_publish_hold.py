@@ -51,6 +51,39 @@ class Hold(Prepared):
         w.go()
         self.assertEqual({V}, set(w.manifests().values()))
 
+    def test_a_hold_that_comes_inside_the_manifests_step(self):
+        """The last moment at which it counts: the files lie beside the old ones already, and none has taken their place."""
+        w = self.world(self.ready)
+        ssh = read(f"{w.base}/bin/ssh")
+        line = json.dumps({"schema": 1, "t": "2026-12-25T00:00:00Z", "ev": "hold", "reason": "stop", "by": "owner"})
+        put(f"{w.base}/bin/ssh", ssh.replace("moment ssh before\n", f"[[ $* != *--server*latest.json.new* ]] || echo '{line}' >>'{w.state}/{V}/ledger.jsonl'\nmoment ssh before\n"), 0o755)
+        r = w.go(want=5)
+        self.assertIn("on hold: stop (owner)", r.out)
+        self.assertIn("publish-github", w.status()["done"])
+        self.assertEqual({OLD}, set(w.manifests().values()))
+        put(f"{w.base}/bin/ssh", ssh, 0o755)
+        w.pipe("hold", V, "--lift")
+        self.assertIn("FINISHED", w.go().out)
+
+    def test_go_waits_for_every_sign_off(self):
+        w = self.world(self.ready)
+        path = f"{w.state}/{V}/hold-check.txt"
+        os.unlink(path)
+        self.assertIn(f"sign-off OPEN  the labs: {path} is not written yet", w.pipe("plan", f"release:{V}").out)
+        r = w.go(want=5)
+        self.assertIn("sign-off OPEN  the labs", r.out)
+        self.assertIn("go can't be given while a sign-off is open", r.out)
+        self.nothing_public(w)
+        self.assertRegex(w.pipe("status", V).out, "^WAITS FOR A SIGN-OFF")
+        self.assertEqual(5, w.pipe("go", V).code, "a standing permission does not replace it")
+        w.sign(build="9" * 40)
+        self.assertIn(f"does not say '{w.build[:10]}'", w.go(want=5).out)
+        self.nothing_public(w)
+        w.sign()
+        self.assertIn("sign-off there the labs", w.pipe("plan", f"release:{V}").out)
+        self.assertRegex(w.pipe("status", V).out, "^READY")
+        self.assertIn("FINISHED", w.go().out)
+
     def test_an_old_go_never_publishes_a_new_build(self):
         w = self.world(self.ready)
         old = w.receipt

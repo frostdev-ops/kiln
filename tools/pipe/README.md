@@ -208,16 +208,19 @@ Everything about one release is data. The steps (`pipeline/checks/publish.toml`,
 
 | File | Holds | Format |
 |---|---|---|
-| `docs/kiln/release-notes/VERSION.toml` | what a person decides about this release: channels, headline, the Nexus texts, `hold`, `[[accept]]` | `tools/release/release.example.toml` |
+| `docs/kiln/release-notes/VERSION.toml` | what a person decides about this release: channels, headline, the Nexus texts, `hold`, `[[sign_off]]`, `[[accept]]` | `tools/release/release.example.toml` |
 | the private file, outside every repository, named by `KILN_RELEASE_PRIVATE` | hosts, folders, commands, word lists, and the files that hold logins | `tools/release/private.example.toml` |
 | `receipt.json` | what was checked, from which commit, and every file's SHA-256. Its id is its own SHA-256 | below |
 
 ```sh
+pipe plan release:VERSION                            # before anything is built, on the commit that will be
 pipe run server-image --input release=DIR            # on a machine with docker; its outputs are the image folder
 pipe run release:VERSION --input release=DIR --input image=DIR --input symbols=DIR
 pipe go VERSION --receipt 0123456789ab
 ```
 
+0. **`pipe plan release:VERSION`** needs the commit alone. It exits 1 for a fault in the data file, the notes, or a place that names another version or API number
+   (`check-version-places`, which takes the version from the newest data file, so a build can have it as its first step), and shows every sign-off as there or open.
 1. **`pipe run release:VERSION`** runs `publish-checks`, writes the receipt, then runs `publish-ready`: the closing commits (made, not pushed), the draft on
    GitHub, the download folder under a hidden name, the site staged, the Nexus texts and archives, and what was out before (for undo). HEAD must be the commit that was built
    plus commits that change only `docs/`, `tools/`, `pipeline/` and `agent/`. The same release gives the same receipt, so the command can be repeated.
@@ -228,6 +231,10 @@ pipe go VERSION --receipt 0123456789ab
 
 **The hold** wins over every go until the first channel manifest is out: `pipe hold`, or `hold = "…"` in the data file on the disk. `go` asks before every step,
 and the manifests step asks once more right before each file.
+
+**Sign-offs** are what the release waits for from a person: `[[sign_off]]` in the data file names a file in the release's private folder (`<state>/VERSION/`) and what it must say.
+`{commit}` stands for the first 10 digits of the commit that was built, so an OK for an older build does not count. While one is open, `go` can't be given, also not by a
+standing permission. `sign_off = []` says that there is none; leaving it out is a fault.
 
 **Killed, stopped, red:** start the same command again. Each step looks first (`--look`), acts only on what is missing, and is read back (`verify`). Before a Nexus upload,
 which nobody can take back, the page's number of versions is written down; the next try compares it and knows whether the upload arrived.

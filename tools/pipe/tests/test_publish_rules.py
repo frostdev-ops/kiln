@@ -25,6 +25,18 @@ class Rules(Prepared):
         r = w.go(want=0)
         self.assertEqual([], w.status()["open"])
 
+    def test_a_repository_without_any_data_file(self):
+        """The table must load for everybody, also before a release has the first data file."""
+        w = self.world(self.fresh)
+        os.unlink(f"{w.kiln}/{DATA}")
+        r = w.pipe("plan", f"release:{V}")
+        self.assertEqual(1, r.code, r.out)
+        self.assertIn("a release has one data file", r.out)
+        r = w.prepare(want=4)
+        self.assertIn("in no commit", r.out)
+        w.commit("no release yet")
+        self.assertIn(f"{DATA} does not exist", w.prepare(want=4).out)
+
     def test_every_step_of_the_table_belongs_to_a_target(self):
         with open(f"{KILN}/pipeline/checks/publish.toml", "rb") as f, open(f"{KILN}/pipeline/steps.toml", "rb") as g:
             table, targets = tomllib.load(f)["step"], tomllib.load(g)["target"]

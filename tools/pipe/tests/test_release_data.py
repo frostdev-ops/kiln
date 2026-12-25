@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: MIT
 """The two files of a release: the data file with everything a person decides, and the private file. And the places that name a version."""
 import os
+import subprocess
+import sys
 import tempfile
 import tomllib
 import unittest
@@ -18,10 +20,12 @@ api = "{API}"
 channels = ["dev", "beta"]
 headline = "One line"
 hold = ""
+sign_off = []
 [nexus]
 banner = "x"
 files = ["runtime"]
 '''
+SIGN = '[[sign_off]]\nname = "the labs"\nfile = "ok.txt"\nmust_say = ["OK"]\n'
 
 
 class DataFile(unittest.TestCase):
@@ -47,7 +51,9 @@ class DataFile(unittest.TestCase):
                              (GOOD.replace(f'version = "{V}"', 'version = "0.2.0-dev.33.33"'), f"the file is {V}'s"), (GOOD.replace("schema = 1", "schema = 2"), "schema must be 1"),
                              (GOOD.replace('files = ["runtime"]', 'files = ["runtimes"]'), "nexus.files names 'runtimes'"), (GOOD.replace(f'"{API}"', '"79"'), "a version like"),
                              (GOOD + '[[accept]]\ncheck = "check-*"\nfile = "a"\nreason = "b"\n', "never a pattern"), (GOOD + '[[accept]]\ncheck = "a"\nreason = "b"\n', "exactly check, file and reason"),
-                             ("schema = ", "not valid TOML")):
+                             (GOOD.replace("sign_off = []\n", ""), "sign_off is missing: it must be [[sign_off]] tables, or []"), (GOOD.replace("sign_off = []\n", "") + SIGN.replace("must_say", "says"), "needs exactly name"),
+                             (GOOD.replace("sign_off = []\n", "") + SIGN.replace("ok.txt", "/etc/ok.txt"), "is a plain name"), (GOOD.replace("sign_off = []\n", "") + 2 * SIGN, "name the same file"),
+                             (GOOD.replace("sign_off = []\n", "") + SIGN.replace('["OK"]', "[]"), "needs exactly name"), ("schema = ", "not valid TOML")):
             with self.subTest(needle):
                 self.wrong(text, needle)
 
@@ -69,7 +75,7 @@ class DataFile(unittest.TestCase):
 
 
 class Places(unittest.TestCase):
-    """The rules against this very repository: the newest data in it must pass them, and one stale place must not."""
+    """Every place that names the version or the API number, in small; each stale one must be found."""
 
     def setUp(self):
         refs = "agent/skills/kiln-modding/references"
@@ -90,9 +96,54 @@ class Places(unittest.TestCase):
                 self.assertIn(path, {p for p, _ in release.place_faults(stale.get, V, API)})
                 self.assertIn(path, {p for p, _ in release.place_faults({**self.files, path: None}.get, V, API)})
 
+    def test_the_one_that_stopped_a_release_at_publishing(self):
+        """0.2.0-dev.33.33 was built with setup.md still naming the API number before. The check needs the commit alone, so it can say so before the build."""
+        path = "agent/skills/kiln-modding/references/setup.md"
+        self.files[path] = self.files[path].replace(f"(`{API}`)", "(`0.2.78`)")
+        self.assertEqual([(path, f"the API number does not say {API}")], release.place_faults(self.files.get, V, API))
+        with tempfile.TemporaryDirectory() as d:
+            for p, text in [*self.files.items(), (release.data_path(V), GOOD), (release.data_path("0.2.0-dev.33.9"), "an older one")]:
+                os.makedirs(os.path.dirname(f"{d}/{p}"), exist_ok=True)
+                with open(f"{d}/{p}", "w", encoding="utf-8") as f:
+                    f.write(text)
+            def check():
+                return subprocess.run([sys.executable, "-I", f"{PIPE}/release.py", "check", "places"], cwd=d, capture_output=True, text=True)
+            r = check()
+            self.assertEqual((1, f"the newest data file is {V}'s\n{path}: the API number does not say {API}\n"), (r.returncode, r.stdout))
+            with open(f"{d}/{path}", "w", encoding="utf-8") as f:
+                f.write(self.files[path].replace("0.2.78", API))
+            self.assertEqual(0, check().returncode)
+
+    def test_the_newest_data_file(self):
+        def newest(*versions):
+            return release.newest([release.data_path(v) for v in versions] + ["docs/kiln/release-notes/0.2.0-dev.99.md", "docs/kiln/release-notes/README.toml", "else/9.9.9.toml"])
+        self.assertEqual("0.2.0-dev.33.34", newest("0.2.0-dev.33.9", "0.2.0-dev.33.34", "0.2.0-dev.4.1"))
+        self.assertEqual("0.2.0-dev.34", newest("0.2.0-dev.33.9", "0.2.0-dev.34"))
+        self.assertEqual("1.0.0", newest("1.0.0-dev.3", "1.0.0", "0.9.9"))
+        self.assertEqual("1.0.1", newest("1.0.0", "1.0.1", "1.0.1-dev.8"))
+        self.assertIsNone(newest())
+
     def test_a_similar_number_is_not_enough(self):
         stale = {k: v.replace(f"`{API}`", "`0.2.791`") for k, v in self.files.items()}
         self.assertEqual(["the API number does not say 0.2.79"], [t for _, t in release.place_faults(stale.get, V, API)])
+
+
+class Moved(unittest.TestCase):
+    """What the release stands on outside, then and now."""
+
+    def test_each_ground(self):
+        was = {"main": "a" * 40, "site": "b" * 40, "live": "c" * 40, "public": "d" * 40, "channels": {"web-dev": "0.2.0-dev.33.33", "github-dev": "0.2.0-dev.33.33", "web-stable": ""}}
+        today = release.new_york_day()
+        def moved(day=today, ever_public=False, channels=None, **now):
+            return release.moved(was, {**was, **now, "channels": {**was["channels"], **(channels or {})}}, V, day, ever_public)
+        self.assertEqual([], moved())
+        for k, name in (("main", "Kiln's main"), ("site", "the private site's main"), ("live", "what is live on the site"), ("public", "the public site's main")):
+            self.assertEqual([f"{name} moved from {was[k][:12]} to {'e' * 12}"], moved(**{k: "e" * 40}))
+            self.assertEqual([], moved(**{k: ""}), "blank: it is this release's own")
+        self.assertEqual(["the channel manifest web-dev named 0.2.0-dev.33.33 and names 0.2.0-dev.33.40 now"], moved(channels={"web-dev": "0.2.0-dev.33.40"}))
+        self.assertEqual([], moved(channels={"web-dev": V}), "this release's own")
+        self.assertIn("the pages were made for 2026-01-01", moved(day="2026-01-01")[0])
+        self.assertEqual([], moved(day="2026-01-01", ever_public=True))
 
 
 class PrivateFile(unittest.TestCase):
@@ -170,6 +221,19 @@ class Ledger(unittest.TestCase):
         self.assertEqual("", s.stopped(self.at))
         s.note("undo", receipt="a" * 64, by="x")
         self.assertIn("takes this release back", s.stopped(self.at))
+
+    def test_a_sign_off_is_a_file_that_says_the_right_thing(self):
+        wanted, build = [{"name": "the labs", "file": "ok.txt", "must_say": ["OK by", "{commit}"]}], "0123456789abcdef"
+        def lacks():
+            return self.s.signs(wanted, build)[0][1]
+        self.assertIn("ok.txt is not written yet; it must say 'OK by', '0123456789'", lacks())
+        os.makedirs(self.s.path)
+        for text, needle in (("", "does not say 'OK by', '0123456789'"), ("OK by x, build 9999999999", "does not say '0123456789'"), ("not yet: 0123456789", "does not say 'OK by'"), ("OK by x, build 0123456789", "")):
+            with open(f"{self.s.path}/ok.txt", "w", encoding="utf-8") as f:
+                f.write(text)
+            self.assertIn(needle, lacks())
+            self.assertEqual(bool(needle), bool(lacks()))
+        self.assertEqual([], self.s.signs([], build))
 
     def test_a_torn_line_is_skipped(self):
         self.s.note("hold", reason="wait", by="x")

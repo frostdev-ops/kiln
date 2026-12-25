@@ -139,6 +139,9 @@ def faults_of(tree, version):
     bad = release.data_faults(read, version)
     if not any(path == release.data_path(version) for path, _ in bad):
         bad += release.place_faults(read, version, release.parse_data(read(release.data_path(version)), version)["api"])
+    newest = release.newest(tree.files)
+    if newest != version and release.data_path(version) in tree.files:
+        bad.append((release.data_path(newest), f"a data file for a later release: this commit is {newest}'s, and its places are checked for that one"))
     return bad
 
 
@@ -154,18 +157,26 @@ def plan(pipe, a):
         try:
             data = release.parse_data(reader(l.tree)(release.data_path(version)) or "", version)
         except PipeError:
-            data = {"accept": [], "hold": ""}
+            data = {"accept": [], "hold": "", "sign_off": []}
         for x in data["accept"]:
             print(f"accepted {x['check']}: {x['file']}: {x['reason']}")
         code = EXIT["FAIL"] if faults else 0
         if os.environ.get(release.PRIVATE_ENV):
             p = release.private()
-            held = release.State(p["state"], version).hold(l.tree.repo)
-            print(held or "nothing holds it")
+            state = release.State(p["state"], version)
+            print(state.hold(l.tree.repo) or "nothing holds it")
+            build = l.tree.commit
+            if "release" in l.folders:
+                with contextlib.suppress(PipeError):  # a run says why
+                    build = built_from(l, version)
+            say_signs(state.signs(data["sign_off"], build))
             if p.get("standing_go") and release.PATCH.fullmatch(version):
                 print("a patch: pipe go needs no --receipt (standing_go in the private file)")
-        elif data["hold"]:
-            print(f"on hold: {data['hold']}")
+        else:
+            if data["hold"]:
+                print(f"on hold: {data['hold']}")
+            for s in data["sign_off"]:
+                print(f"sign-off {s['name']}: {s['file']}; whether it is there shows on the machine with the private file")
         entries = graphs.declared(l.tree).entries
         for target, when in ((READY, "before go"), (GO, "after go")):
             names = l.graph.targets[target][1]
@@ -182,6 +193,13 @@ def plan(pipe, a):
         return max([code, *(c for c, _ in p.missing)])
 
 
+def say_signs(signs):
+    """Every sign-off, there or open. True when none is open."""
+    for s, lacks in signs:
+        print(f"sign-off OPEN  {s['name']}: {lacks}" if lacks else f"sign-off there {s['name']}: {s['file']}")
+    return not any(lacks for _, lacks in signs)
+
+
 def run(pipe, a):
     """`pipe run release:VERSION`: the checks, the receipt, and everything that can be ready before "go"."""
     version = release_of(a.target)
@@ -194,8 +212,14 @@ def run(pipe, a):
         raise PipeError("a release needs its folders: add " + " ".join(f"--input {k}=DIR" for k in lacks))
     with working(state, "pipe run"):
         if state.now()["public"]:
-            raise PipeError(f"{version} is public already, and a version never gets other files: pipe go {version} finishes what is open, pipe undo {version} takes it back")
+            raise PipeError(f"{version} is public already, and a version never gets other files: pipe go {version} finishes what is open, "
+                            f"pipe undo {version} takes it back")
         with pipe.Loaded(a.input) as l:
+            newest = release.newest(l.tree.files)
+            if release.data_path(version) not in l.tree.files:
+                raise PipeError(f"{release.data_path(version)} does not exist: a release has one data file (tools/release/release.example.toml shows it)")
+            if newest != version:
+                raise PipeError(f"this commit has a data file for {newest} already, and its places are checked for that one: release {version} from a branch without it")
             built = built_from(l, version)
             data = release.parse_data(reader(l.tree)(release.data_path(version)) or "", version)
             code, done = pipe.start(l, machine, CHECKS, excuse=excuse(data["accept"], earlier(pipe, CHECKS)))
@@ -210,7 +234,9 @@ def run(pipe, a):
         if code:
             return code
         state.note("ready", receipt=rid)
-    print(f"\nready: Kiln {version}. Nothing of it is public.\n{state.hold(l.tree.repo) or 'nothing holds it'}\npublish it: pipe go {version} --receipt {rid[:12]}")
+    print(f"\nready: Kiln {version}. Nothing of it is public.\n{state.hold(l.tree.repo) or 'nothing holds it'}")
+    say_signs(state.signs(data["sign_off"], built))
+    print(f"publish it: pipe go {version} --receipt {rid[:12]}")
     return 0
 
 
@@ -375,6 +401,9 @@ def go(pipe, a):
             if held:
                 print(f"{held}\nnothing was done. The hold wins over every go: pipe hold {version} --lift, or empty hold in {release.data_path(version)}")
                 return EXIT["STOPPED"]
+            if not n["public"] and not say_signs(state.signs(r["release"]["sign_off"], r["commit"])):
+                print(f"nothing was done: go can't be given while a sign-off is open. Once it is there: pipe go {version} --receipt {rid[:12]}")
+                return EXIT["STOPPED"]
             steps = [s for x in l.graph.targets[GO][1] for s in l.graph.entries[x]]
             state.note("go", receipt=rid, by=a.by or runs_._person(), checkout=l.tree.repo, steps=steps)
             over = threading.Event()
@@ -402,8 +431,13 @@ def go(pipe, a):
         if n["undoing"]:
             print(f"\nKiln {version} is taken back by pipe undo")
             return EXIT["STOPPED"]
+        held = "" if n["public"] else state.hold(l.tree.repo)
+        if held:
+            print(f"\n{held}\nno launcher is offered {version}. Once the hold is lifted: pipe go {version} --receipt {rid[:12]}")
+            return EXIT["STOPPED"]
         if n["open"]:
-            print(f"\nNOT FINISHED: Kiln {version} is {'public' if n['public'] else 'not public'}, open: {', '.join(n['open'])}\npipe go {version} --receipt {rid[:12]} goes on")
+            print(f"\nNOT FINISHED: Kiln {version} is {'public' if n['public'] else 'not public'}, open: {', '.join(n['open'])}\n"
+                  f"pipe go {version} --receipt {rid[:12]} goes on")
             return code or EXIT["UNSURE"]
         if not n["finished"]:
             state.note("finished", receipt=rid)
@@ -419,7 +453,8 @@ def named(version, n, asked, standing):
         if not re.fullmatch(r"[0-9a-f]{12,64}", asked):
             raise PipeError(f"--receipt {asked}: at least the first 12 digits of a receipt's id")
         if not n["receipt"].startswith(asked):
-            raise PipeError(f"{asked[:12]} is not the receipt of {version} any more: {n['receipt'][:12]} is. That go was for other files; whoever gave it has to say it again")
+            raise PipeError(f"{asked[:12]} is not the receipt of {version} any more: {n['receipt'][:12]} is. "
+                            "That go was for other files; whoever gave it has to say it again")
     elif standing != "patches" or not release.PATCH.fullmatch(version) or n["undone"]:
         why = "it was taken back once" if n["undone"] else "it is no patch" if standing else "the private file has no standing permission"
         raise PipeError(f"which files? pipe go {version} --receipt {n['receipt'][:12]} names them ({why})")
@@ -506,14 +541,27 @@ def describe(state):
     n = state.now()
     r = release.load_receipt(f"{state.folder(n['receipt'])}/in/receipt.json")[0] if n["receipt"] else None
     held = "" if n["public"] else state.hold((n["go"] or {}).get("checkout"))
-    answer = ("NOT PREPARED" if not r else "BEING TAKEN BACK" if n["undoing"] and n["done"] else "FINISHED" if n["finished"] and not n["open"] else "ON HOLD" if held else
-              "NOT FINISHED" if n["public"] else "TAKEN BACK" if n["undoing"] else "GO WAS GIVEN" if n["go"] else "READY" if n["ready"] == n["receipt"] else "BEING PREPARED")
+    signs = state.signs(r["release"]["sign_off"], r["commit"]) if r else []
+    waits = any(lacks for _, lacks in signs) and not n["public"]
+    prepared = n["ready"] == n["receipt"]
+    answer = next(text for true, text in (
+        (not r, "NOT PREPARED"),
+        (n["undoing"] and n["done"], "BEING TAKEN BACK"),
+        (n["finished"] and not n["open"], "FINISHED"),
+        (held, "ON HOLD"),
+        (n["public"], "NOT FINISHED"),
+        (n["undoing"], "TAKEN BACK"),
+        (n["go"], "GO WAS GIVEN"),
+        (prepared and waits, "WAITS FOR A SIGN-OFF"),
+        (prepared, "READY"),
+        (True, "BEING PREPARED")) if true)
     accepted = [{"check": x["check"], "file": x["file"], "reason": x["reason"]} for x in r["release"]["accept"]] if r else []
     accepted += [{"check": s["step"], "file": "", "reason": f"{s['accepted']['reason']} ({s['accepted']['by']})"} for s in (r or {"steps": []})["steps"]
                  if s["accepted"] and s["accepted"]["by"] != "[[accept]] in the release's data file"]
     return {"schema": release.SCHEMA, "version": state.version, "answer": answer, "receipt": n["receipt"], "made": r and r["made"], "commit": r and r["commit"],
             "public": n["public"], "held": held, "open": n["open"] if n["go"] else [], "done": sorted(s for s, v in n["done"].items() if v == "PASS"), "steps": n["steps"],
-            "red": sorted(s for s, v in n["done"].items() if v != "PASS"), "accepted": accepted, "go": n["go"] and {k: n["go"][k] for k in ("t", "by")}}
+            "red": sorted(s for s, v in n["done"].items() if v != "PASS"), "accepted": accepted,
+            "sign_off": [{"name": s["name"], "file": s["file"], "open": lacks} for s, lacks in signs], "go": n["go"] and {k: n["go"][k] for k in ("t", "by")}}
 
 
 def status(a):
@@ -529,11 +577,16 @@ def status(a):
         print(f"  go: {d['go']['by']}, {d['go']['t']}; {len(d['steps']) - len(d['open'])} of {len(d['steps'])} steps done, {'public' if d['public'] else 'not public'}")
     for s in d["open"]:
         print(f"  open: {s}{' (red)' if s in d['red'] else ''}")
+    for x in d["sign_off"]:
+        print(f"  sign-off  {x['name']}: {'OPEN: ' + x['open'] if x['open'] else x['file'] + ' is there'}")
     for x in d["accepted"]:
         print(f"  accepted  {x['check']}: {x['file'] + ': ' if x['file'] else ''}{x['reason']}")
-    following = {"NOT PREPARED": f"pipe run release:{v} --input release=DIR --input image=DIR --input symbols=DIR", "BEING PREPARED": f"pipe run release:{v} …, the same command again goes on",
-                 "READY": f"pipe go {v} --receipt {d['receipt'][:12]}", "ON HOLD": f"pipe hold {v} --lift", "NOT FINISHED": f"pipe go {v} --receipt {d['receipt'][:12]}",
-                 "GO WAS GIVEN": f"pipe go {v} --receipt {d['receipt'][:12]}", "BEING TAKEN BACK": f"pipe undo {v}"}.get(d["answer"])
+    go = f"pipe go {v} --receipt {(d['receipt'] or '')[:12]}"
+    following = {"NOT PREPARED": f"pipe run release:{v} --input release=DIR --input image=DIR --input symbols=DIR",
+                 "BEING PREPARED": f"pipe run release:{v} …, the same command again goes on",
+                 "WAITS FOR A SIGN-OFF": f"write what is open above, then {go}",
+                 "READY": go, "GO WAS GIVEN": go, "NOT FINISHED": go,
+                 "ON HOLD": f"pipe hold {v} --lift", "BEING TAKEN BACK": f"pipe undo {v}"}.get(d["answer"])
     if following:
         print(f"  next: {following}")
     return 0

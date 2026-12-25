@@ -8,10 +8,16 @@ headline = "One line for the launcher's Play page"     # at most 160 characters
 summary  = "A sentence for the status feed"            # may be left out: then the first line of the manifest's notes
 must_say = ["a sentence that must be in the notes"]    # may be left out: promises to somebody, checked word for word
 hold     = ""                         # a reason stops every `pipe go`, also one that runs, until the channel manifests are out
+# sign_off = []                       # instead of the tables below, when the release waits for nobody
 
 [nexus]
 banner = "What the box at the top of the Nexus page says about this release."
 files  = ["launcher-windows", "launcher-linux", "launcher-deb", "runtime", "server", "sdk"]     # which files get a new version
+
+[[sign_off]]                          # what a person must have written before "go": a file in the release's private folder.
+name     = "the labs on these files"  # `pipe plan` shows each one as there or open, long before anything is built
+file     = "hold-check.txt"
+must_say = ["OK by", "{commit}"]      # {commit}: the first 10 digits of the commit that was built, so an OK for an older build does not count
 
 [[accept]]                            # an exception: one check, one file, the reason. Never a pattern. `pipe accept STEP --release VERSION` writes it
 check  = "check-glibc-rest"

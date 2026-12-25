@@ -14,6 +14,7 @@ from tests.world import KINDS, V, World, read, run
 import release
 
 TRIES, WORKERS = 20, int(os.environ.get("KILL_WORKERS", "4"))
+ONLY = os.environ.get("KILL_ONLY")   # one step's name, while somebody works on its script
 READY = ("publish-closing", "publish-site-commit", "publish-branch", "publish-draft", "publish-upload", "publish-site-stage", "publish-nexus-ready", "publish-before")
 GO = ("publish-folder", "publish-github", "publish-manifests", "publish-feed", "publish-api", "publish-mcp", "publish-site", "publish-main", "publish-site-source",
       "publish-image", "publish-nexus-launcher-linux", "publish-nexus-runtime", "publish-nexus-page", "publish-tidy", "publish-symbols")
@@ -80,17 +81,32 @@ class Kills(unittest.TestCase):
         cls.state.note("prepare", receipt=cls.rid)
         cls.w.lay_in()
         cls.steps = cls.w.graph().steps
+        cls.at, cls.kept = 0, {}   # how far self.w is in ORDER; {step: the world right before it}
         first.close()
 
     def kill(self, part):
         """Runs everything before this part untouched, then kills each step of the part."""
-        first, last = (ORDER.index(n) for n in PARTS[part])
-        for n in ORDER[:first]:
-            self.enter(n)
-            verdict, said, _ = self.w.step(self.steps[n])
-            self.assertEqual("PASS", verdict, f"{n}: {said}")
-        self.enter(ORDER[first])
-        self.kill_all(ORDER[first:last + 1])
+        first, last = PARTS[part]
+        self.before(first)
+        self.kill_all(ORDER[ORDER.index(first):ORDER.index(last) + 1])
+
+    def before(self, name):
+        """The world as it is when this step begins."""
+        while name not in self.kept:
+            n = ORDER[self.at]
+            if n not in self.kept:
+                self.enter(n)
+                self.kept[n] = self.w.keep(f"{self.tmp}/before-{n}")
+            if n != name:
+                self.pass_(n)
+        return self.kept[name]
+
+    def pass_(self, n):
+        """This step, untouched. Returns its seconds."""
+        verdict, said, wall = self.w.step(self.steps[n])
+        self.assertEqual("PASS", verdict, f"{n}: {said}")
+        type(self).at += 1
+        return wall
 
     def enter(self, name):
         if name == GO[0]:
@@ -103,11 +119,10 @@ class Kills(unittest.TestCase):
         """Each step in turn: once untouched, for its picture and its moments; then 20 kills of it, each in a copy of the world before it."""
         tasks, bad = [], []
         for n in names:
-            kept = self.w.keep(f"{self.tmp}/before-{n}")
-            verdict, said, wall = self.w.step(self.steps[n])
-            self.assertEqual("PASS", verdict, f"{n}: {said}")
+            kept, wall = self.before(n), self.pass_(n)
             seen, count = picture(self.w), len(self.w.moments)
-            tasks += [(n, kept, seen, how, at) for how, at in moments(count, wall)]
+            if ONLY in (None, n):
+                tasks += [(n, kept, seen, how, at) for how, at in moments(count, wall)]
         worlds = [World(f"{self.tmp}/copy{i}", like=tasks[0][1]) for i in range(WORKERS)]
         for w in worlds:
             self.addCleanup(w.close)
@@ -131,10 +146,11 @@ class Kills(unittest.TestCase):
             done = [pool.submit(lambda i=i: [one(worlds[i], t) for t in tasks[i::WORKERS]]) for i in range(WORKERS)]
             for d in done:
                 d.result()
-        print(f"\n{len(names)} steps, {len(tasks)} kills, each in the middle of its step; {len(bad)} worlds differ")
+        print(f"\n{len({t[0] for t in tasks})} steps, {len(tasks)} kills, each in the middle of its step; {len(bad)} worlds differ")
         self.assertEqual([], bad, "\n".join(bad[:8]))
 
-    def versions(self):
+    def versions(self, w=None):
+        """How many versions of this release each Nexus file got."""
         had = {"launcher-linux": 5, "launcher-windows": 5, "sdk": 5}
-        now = {f["name"]: f["versions"] for f in self.w.nexus.files}
+        now = {f["name"]: f["versions"] for f in (w or self.w).nexus.files}
         return {k: now.get(KINDS[k][1], 0) - had.get(k, 0) for k in KINDS}

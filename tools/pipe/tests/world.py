@@ -32,7 +32,7 @@ HOST, GITHUB = "test-host", "example/kiln"
 BANNER = "Fewer surprises."
 
 
-def _module(name, path):
+def module(name, path):
     spec = importlib.util.spec_from_file_location(name, path)
     m = importlib.util.module_from_spec(spec)
     sys.modules[name] = m
@@ -41,8 +41,8 @@ def _module(name, path):
 
 
 sys.path[:0] = [f"{KILN}/docker/server/tests", f"{KILN}/docker/server/scripts"]
-nexus_tests = _module("nexus_tests", f"{KILN}/tools/release/test_nexus.py")
-oci_tests = _module("oci_tests", f"{KILN}/docker/server/tests/test_oci_push.py")
+nexus_tests = module("nexus_tests", f"{KILN}/tools/release/test_nexus.py")
+oci_tests = module("oci_tests", f"{KILN}/docker/server/tests/test_oci_push.py")
 KEY, MOD, KINDS = nexus_tests.KEY, nexus_tests.MOD, nexus_tests.nexus.KINDS
 
 PAGE = f"""[quote]
@@ -163,6 +163,7 @@ def publish():
     if git("rev-parse", "-q", "--verify", f"refs/tags/{tag}").returncode:
         if git("cat-file", "-e", r["target_commitish"] + "^{commit}").returncode: die("HTTP 422: Validation Failed: target_commitish is invalid")
         git("update-ref", f"refs/tags/{tag}", r["target_commitish"])
+    if tag not in d["tags_made"]:  # also when an earlier call was killed right between the two
         d["tags_made"].append(tag)
     r["draft"] = False
 
@@ -230,6 +231,7 @@ class World:
         self._registry.__enter__()
         self.port, self.nexus_port = (s.server_address[1] for s in self._servers)
         self._graph = None
+        self.late, self._shown = 0, {}   # after a POST, so many looks at the Nexus page still show what was there before
         if like is None:
             os.makedirs(f"{self.base}/log")
             self._outside()
@@ -307,6 +309,21 @@ class World:
                 if self.acts and not world.moment(f"nexus-{self.command}", "before"):
                     self.close_connection = True
                     return None
+                if world.late and self.command == "POST" and (self.path == "/mod-files" or self.path.endswith(("/versions", "/changelogs"))):
+                    world._shown = {k: [world.late, copy.deepcopy(getattr(mock, k))] for k in ("files", "changelogs")}
+                shown = world._shown.get(self.path.rpartition("/")[2]) if self.command == "GET" else None
+                if shown and shown[0]:
+                    what = self.path.rpartition("/")[2]
+                    shown[0] -= 1
+                    now = getattr(mock, what)
+                    setattr(mock, what, shown[1])
+                    try:
+                        return self._answer(mock)
+                    finally:
+                        setattr(mock, what, now)
+                return self._answer(mock)
+
+            def _answer(self, mock):
                 if self.command == "GET" and self.headers.get("apikey") == KEY:
                     if self.path == f"/mods/{MOD}":  # the site keeps line breaks as "<br />" before each line
                         return self._send(200, {"data": {"id": MOD, "name": "Kiln", "version": "1.0", "status": "published",
@@ -385,6 +402,7 @@ class World:
                   *(str(p.relative_to(KILN)) for g in ("pipeline/run/*.sh", "tools/release/templates/*", "tools/release/lib/*.py", "tools/release/lib/*.sh") for p in Path(KILN).glob(g))):
             os.makedirs(os.path.dirname(f"{self.kiln}/{p}"), exist_ok=True)
             shutil.copy(f"{KILN}/{p}", f"{self.kiln}/{p}")
+            os.chmod(f"{self.kiln}/{p}", os.stat(f"{KILN}/{p}").st_mode | 0o200)  # in a step they are read only
         for name in ("sums", "deb", "bundle", "cli", "glibc"):  # they have tests of their own, and need a real build
             put(f"{self.kiln}/pipeline/run/check-{name}.sh", "#!/bin/sh\necho looked\n", 0o755)
         put(f"{self.kiln}/tools/mcp-host/deploy.sh", "#!/bin/sh\n", 0o755)
@@ -412,7 +430,12 @@ class World:
     def data(self, hold="", channels=("dev", "beta"), accept="", **more):
         fields = {"headline": "Fewer surprises", **more}
         put(f"{self.kiln}/docs/kiln/release-notes/{V}.toml", f'schema = 1\nversion = "{V}"\napi = "{API}"\nchannels = {json.dumps(list(channels))}\n' +
-            "".join(f"{k} = {json.dumps(v)}\n" for k, v in fields.items()) + f'hold = "{hold}"\n\n[nexus]\nbanner = "{BANNER}"\nfiles = {json.dumps(list(KINDS))}\n{accept}')
+            "".join(f"{k} = {json.dumps(v)}\n" for k, v in fields.items()) + f'hold = "{hold}"\n\n[nexus]\nbanner = "{BANNER}"\nfiles = {json.dumps(list(KINDS))}\n'
+            f'\n[[sign_off]]\nname = "the labs"\nfile = "hold-check.txt"\nmust_say = ["OK by", "{{commit}}"]\n{accept}')
+
+    def sign(self, build=None):
+        """The person's file that this release waits for."""
+        put(f"{self.state}/{V}/hold-check.txt", f"OK by somebody. Build commit {(build or self.build)[:10]}, labs read.\n")
 
     def _folders(self):
         d = nexus_tests.NexusTests.release(types.SimpleNamespace(tmp=self.base), V, server=True)
@@ -524,6 +547,7 @@ class World:
             raise AssertionError(f"pipe run release:{V} ended {r.code}, not {want}:\n{r.out}\n{self.red_logs()}")
         if want == 0:
             self.receipt = r.out.rsplit("--receipt ", 1)[1].split()[0]
+            self.sign()
         return r
 
     def go(self, *args, want=0, receipt=None):

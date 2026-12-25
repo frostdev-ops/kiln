@@ -1,10 +1,14 @@
 # SPDX-License-Identifier: MIT
 """What stops a go because the outside is not what the release was prepared on. Each fault is planted in a prepared release of its own."""
+import json
 import os
 import unittest
 
 from tests.prepared import Prepared
-from tests.world import GITHUB, V, put, read, run
+from tests.world import GITHUB, KILN, V, module, put, read, run
+
+publish_git = module("publish_git", f"{KILN}/tools/release/lib/publish_git.py")
+PUBLIC_FILES = ["^src/data/", "^content/"]   # as in the world's private file
 
 
 class Ground(Prepared):
@@ -44,6 +48,38 @@ class Ground(Prepared):
         w.go()
         self.assertIn("A line that somebody wrote by hand.", w.nexus.description)
         self.assertIn(f"Kiln {V} is out", w.nexus.description)
+
+    def test_somebody_changed_the_feed_at_that_moment(self):
+        """The feed is read, changed and put back. What somebody announced in between must not be lost."""
+        w = self.world(self.ready)
+        ssh, feed = read(f"{w.base}/bin/ssh"), f"{w.web}/status/feed.json"
+        put(f"{w.base}/bin/ssh", ssh.replace("moment ssh before\n", f"[[ $* != *--server*feed.json.new* ]] || sed -i 's/{{/{{\"told\": \"meanwhile\",/;1q' {feed}\nmoment ssh before\n"), 0o755)
+        put(feed, json.dumps(json.loads(read(feed))) + "\n")
+        r = w.go(want=1)
+        self.assertIn("somebody changed the feed at this very moment", r.out)
+        self.assertEqual(["publish-feed"], [s for s in w.status()["red"]])
+        put(f"{w.base}/bin/ssh", ssh, 0o755)
+        w.go()
+        now = json.loads(read(feed))
+        self.assertEqual(("meanwhile", V), (now.get("told"), now["latest"]["dev"]["version"]))
+
+    def test_what_would_go_public_is_checked_against_the_list(self):
+        """The commit for the public site is made of listed files only. Should another one ever get there, the check sees it."""
+        w = self.world(self.ready)
+        private, public = f"{w.base}/site", f"{w.base}/public"
+        base, new = run("git", "-C", public, "rev-parse", "origin/main"), run("git", "-C", public, "rev-parse", f"refs/pipe/release/{V}")
+        commit = run("git", "-C", private, "rev-parse", f"refs/pipe/release/{V}")
+        def bad(tip, unlisted=()):
+            return [f"{p}: {t}" for p, t in publish_git.check_public(private, commit, public, base, tip, PUBLIC_FILES, list(unlisted))]
+        self.assertEqual([], bad(new))
+        self.assertIn("names an unlisted page (entry 1", " ".join(bad(new, ["fewer surprises"])))
+        git = publish_git.Git(public, "A <a@example.invalid>", "2026-12-25T00:00:00Z")
+        blob = git("hash-object", "-w", "--stdin", data=b"a plan\n")
+        listed = next(p for p in git.files(new) if git.files(new)[p] != git.files(base).get(p))
+        kept = {p: v for p, v in git.files(new).items() if git.files(base).get(p) != v}
+        self.assertIn("plans/x.md: it changes, but it is not on the list", " ".join(bad(git.commit(base, {**kept, "plans/x.md": ("100644", blob)}, "x"))))
+        self.assertIn(f"{listed}: it is not byte for byte", " ".join(bad(git.commit(base, {**kept, listed: ("100644", blob)}, "x"))))
+        self.assertIn("is not one commit on the public main", " ".join(bad(git.commit(new, {"content/more.md": ("100644", blob)}, "x"))))
 
     def test_the_web_server_does_not_answer(self):
         w = self.world(self.ready)

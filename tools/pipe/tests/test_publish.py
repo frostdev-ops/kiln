@@ -23,6 +23,7 @@ class AWholeRelease(unittest.TestCase):
         plan = w.pipe("plan", f"release:{V}", *w.inputs())
         self.assertEqual(0, plan.code, plan.out)
         self.assertIn("in order", plan.out)
+        self.assertIn("sign-off OPEN  the labs", plan.out)
         self.assertRegex(w.pipe("status", V).out, "^NOT PREPARED")
 
         # everything before "go": nobody sees any of it

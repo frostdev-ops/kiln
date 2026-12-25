@@ -6,7 +6,8 @@ The steps' scripts start it as a program:
   release.py shell [VERSION]            variables for the shell: the release (from its receipt, or VERSION's data file) and the private file (P_…)
   release.py meaning KEY                what a value of the private file is
   release.py get FILE A.B               one value out of a JSON file
-  release.py check data|places VERSION  the release's data file; the places that name the version
+  release.py check data VERSION         the release's data file and its notes
+  release.py check places               the places that name the version and the API number of the newest data file
   release.py report VERDICT TEXT        the step's answer in one line ($PIPE_REPORT)
   release.py ground FOLDER MAIN SITE LIVE PUBLIC     what the release stands on, as JSON
   release.py moved FILE [KEY…]          exit 1 when that is not what the receipt says any more; KEYs are this release's own work already
@@ -14,6 +15,7 @@ The steps' scripts start it as a program:
   release.py note public                a line in the ledger
 """
 import datetime
+import glob
 import hashlib
 import json
 import os
@@ -51,6 +53,16 @@ def notes_path(version):
     return f"{NOTES}/{version}.md"
 
 
+def newest(paths):
+    """The release a commit is made for: the highest version that has a data file in it, or None."""
+    versions = [p.removeprefix(f"{NOTES}/").removesuffix(".toml") for p in paths if p.startswith(f"{NOTES}/") and p.endswith(".toml")]
+
+    def order(v):  # 1.0.0-dev.2 < 1.0.0-dev.10 < 1.0.0
+        base, _, pre = v.partition("-")
+        return [int(x) for x in base.split(".")], not pre, [int(x) for x in re.findall(r"\d+", pre)]
+    return max(filter(is_version, versions), default=None, key=order)
+
+
 def new_york_day(t=None):
     """The day a release's pages show is the New York day it went out."""
     return (t or datetime.datetime.now(datetime.timezone.utc)).astimezone(zoneinfo.ZoneInfo("America/New_York")).date().isoformat()
@@ -71,6 +83,7 @@ DATA = {  # field: (what it must be, must it be there)
     "must_say": (TEXTS, False),
     "nexus": ((lambda v: isinstance(v, dict), "a table with banner and files"), True),
     "hold": ((lambda v: isinstance(v, str), "a text; \"\" when nothing holds it"), True),
+    "sign_off": ((lambda v: isinstance(v, list), "[[sign_off]] tables, or [] when the release waits for nobody"), True),
     "accept": ((lambda v: isinstance(v, list), "[[accept]] tables"), False),
 }
 
@@ -103,6 +116,14 @@ def parse_data(text, version):
             bad.append(f"an [[accept]] needs exactly check, file and reason, each one line of text: {a!r}")
         elif re.search(r"[*?\[\]]", a["check"] + a["file"]):
             bad.append(f"an [[accept]] names one check and one file, never a pattern: {a['check']!r}, {a['file']!r}")
+    signs = d["sign_off"] if isinstance(d.get("sign_off"), list) else []
+    for s in signs:
+        if not isinstance(s, dict) or set(s) != {"name", "file", "must_say"} or not LINE[0](s["name"]) or not TEXTS[0](s["must_say"]) or not s["must_say"]:
+            bad.append(f"a [[sign_off]] needs exactly name (one line of text), file and must_say (a list of texts): {s!r}")
+        elif not re.fullmatch(r"[A-Za-z0-9][\w.-]*", str(s["file"])):
+            bad.append(f"the file of a [[sign_off]] is a plain name, it lies in the release's private folder: {s['file']!r}")
+    if len({str(s.get("file")) for s in signs if isinstance(s, dict)}) < len(signs):
+        bad.append("two [[sign_off]] name the same file")
     if bad:
         raise PipeError(f"{where}:\n  " + "\n  ".join(bad))
     return {"summary": "", "must_say": [], "accept": [], **d}
@@ -340,6 +361,23 @@ class State:
         n["open"] = [s for s in n["steps"] if n["done"].get(s) != "PASS"]
         return n
 
+    def signs(self, wanted, build):
+        """[(sign-off, what is open about it, or "")]. A sign-off is a file that a person wrote into the release's folder. {commit} in what it
+        must say is the commit that was built, so that one for an earlier build does not count."""
+        out = []
+        for s in wanted:
+            path = f"{self.path}/{s['file']}"
+            try:
+                with open(path, encoding="utf-8") as f:
+                    text = f.read()
+                lacks = [x for x in (y.replace("{commit}", build[:10]) for y in s["must_say"]) if x not in text]
+                out.append((s, f"{path} does not say {', '.join(map(repr, lacks))}" if lacks else ""))
+            except FileNotFoundError:
+                out.append((s, f"{path} is not written yet; it must say {', '.join(repr(x.replace('{commit}', build[:10])) for x in s['must_say'])}"))
+            except (OSError, UnicodeDecodeError) as e:
+                out.append((s, f"{path} cannot be read: {e}"))
+        return out
+
     def stopped(self, checkout=None):
         """Why `pipe go` must not take one more step, or "". The hold wins until the first channel manifest is out."""
         n = self.now()
@@ -460,10 +498,14 @@ def main(argv):
             v = v[k]
         print(v)
     elif what == "check":
-        version = a[1]
-        faults = data_faults(_read_here, version)
         if a[0] == "places":
-            faults = place_faults(_read_here, version, parse_data(_read_here(data_path(version)) or "", version)["api"])
+            version = newest(glob.glob(f"{NOTES}/*.toml"))
+            if not version:
+                raise PipeError(f"no release has a data file in {NOTES}: tools/release/release.example.toml shows one", "FAIL")
+            print(f"the newest data file is {version}'s")
+            faults = place_faults(_read_here, version, parse_data(_read_here(data_path(version)), version)["api"])
+        else:
+            faults = data_faults(_read_here, a[1])
         for path, text in faults:
             print(f"{path}: {text}")
         if faults:
