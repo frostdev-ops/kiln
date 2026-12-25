@@ -116,6 +116,13 @@ class Beside(MadeUp):
         time.sleep(1.5)
         self.assertEqual(set(steps), self.ended())
 
+    def begun(self, p):
+        """Waits until this very engine has begun. What has ended says nothing about it when it goes on with the run of one before."""
+        end = time.monotonic() + 30
+        while not any(e["ev"] == "begin" and e["pid"] == p.pid for e in events(self)):
+            self.assertLess(time.monotonic(), end, "it did not begin")
+            time.sleep(0.05)
+
     def keys(self):
         return {e["step"]: e["key"] for e in events(self) if e["ev"] == "end"}
 
@@ -155,6 +162,7 @@ class AsItGoes(Beside):
         for how, code in ((signal.SIGKILL, -9), (signal.SIGTERM, 5)):
             p = self.begin()
             self.until("source", "zip", "each/a-1.0.zip")
+            self.begun(p)   # before that a signal ends it like any program (-15), which is no answer of an engine
             p.send_signal(how)
             self.assertEqual(code, p.wait(20))
         self.assertEqual("it was ended here with SIGTERM", events(self)[-1]["message"])
