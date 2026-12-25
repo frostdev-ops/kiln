@@ -10,6 +10,7 @@ Verifies visuals.own_bones (client.d/own-pose.json) on all 6 measured clients:
   - each target has the shape Kiln calls it with: the three pose calls are the render scene's thunks to one member
     (mov rcx,[rcx+d32]; jmp), GraphJoints writes a span through rcx, GraphReady returns a byte, GraphInstance is a function
   - the pose program stores what Create returns at +4 of the animation graph component, the pose handle Kiln reads
+  - the pose table's submit takes 48 bytes a joint (turn, place, size), the layout Kiln builds
   - a flipped byte in any of the four call sites turns visuals.own_bones off
 Requires Capstone; static in-memory PE inspection only (nothing launched or written).
 """
@@ -111,6 +112,14 @@ def make_case(steam, path):
             self.assertEqual(ready[:3], bytes.fromhex("0fb681"), f"client-{steam}: movzx eax, byte [rcx+d32]")
             self.assertEqual(ready[7], 0xC3, f"client-{steam}: ret")
             self.assertEqual(self.at("GraphInstance", 10), bytes.fromhex("48895c2410564883ec20"), f"client-{steam}: prologue")
+
+        def test_submit_takes_48_bytes_a_joint(self):
+            # the thunk hands on to the pose table's own submit, which scales the count by 48 (lea r8,[rdx+rdx*2]; shl r8,4)
+            thunk = self.rva("ownpose/Submit")
+            target = thunk + 12 + int.from_bytes(self.image.img[thunk + 8:thunk + 12], "little", signed=True)
+            body = self.image.img[target:target + 0x130]
+            self.assertIn(bytes.fromhex("4c8d0452"), body, f"client-{steam}: count x 3")
+            self.assertIn(bytes.fromhex("49c1e004"), body, f"client-{steam}: x 16")
 
         def test_the_pose_handle_is_at_4(self):
             # mov dword ptr [rax+4], ebx: the program keeps what Create returned there

@@ -30,7 +30,7 @@
 
 namespace kop {
 
-// kiln-game-value: the player character's skeleton (hierarchy 87b29df6, 102 joints)
+// kiln-game-value: kept: bone_clip_core.h's count of the player's joints
 constexpr uint32_t kGameJoints = kbc::kGameJoints;
 constexpr uint32_t kMaxOwn = kbc::kMaxJoints - kGameJoints;
 // kiln-game-value: not a game value: the .kbones format's own sizes
@@ -49,6 +49,7 @@ struct Joint {
     float place[4];
     float size[4];
 };
+// kiln-game-value: sigdb ownpose/Submit (the pose table copies count x 48 bytes on all six builds: own_pose_sigdb_test)
 static_assert(sizeof(Joint) == 48, "the game's joint is 48 bytes: turn, place, size");
 
 using Uuid = std::array<uint8_t, 16>;
@@ -72,7 +73,7 @@ struct Set {
         if (!data || size < kSetHeaderBytes) return refuse("the file is shorter than a bone set's header");
         if (std::memcmp(data, "KBN1", 4) != 0) return refuse("it isn't a bone set (no KBN1 at the start)");
         auto u16 = [&](size_t at) { return static_cast<uint16_t>(data[at] | data[at + 1] << 8); };
-        auto u32 = [&](size_t at) { return static_cast<uint32_t>(u16(at)) | static_cast<uint32_t>(u16(at + 2)) << 16; };
+        auto u32 = [&](size_t at) { return static_cast<uint32_t>(u16(at)) | static_cast<uint32_t>(u16(at + 2)) << 16; };  // kiln-game-value: not a game value: .kbones' own
         if (u16(4) != 1) return refuse("it is a bone set of another version than 1");
         if (u16(6) != kGameJoints) return refuse("it was made for a skeleton with another number of joints than 102");
         const uint32_t own = u16(8), flags = u16(10);
@@ -88,7 +89,7 @@ struct Set {
         if (s.skeleton == Uuid{}) return refuse("it names no skeleton");
         for (uint32_t i = 0; i < own; ++i) {
             const size_t at = kSetHeaderBytes + i * kSetBoneBytes;
-            const uint16_t parent = u16(at), bone = u16(at + 2);
+            const uint16_t parent = u16(at), bone = u16(at + 2);  // kiln-game-value: not a game value: .kbones' own
             if (parent >= kGameJoints + i) return refuse("a bone's parent doesn't come before it");
             if (bone & ~1u) return refuse("a bone has flags this Kiln doesn't know");
             float v[10];
