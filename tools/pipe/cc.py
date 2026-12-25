@@ -10,11 +10,13 @@
     CC_CACHE   the cache's folder. Without it every call just runs the compiler
     CC_FIXED   folders, with ":" between them, whose files need no look, because the cache's own name says what is in them (/opt in the
                build image: a step's cache lies under the image's digest)
+    CC_LINKED  folders, with ":" between them, that hold links to files which others link to as well (what pipe lays out for a step). A
+               link more or less changes such a file's inode, so only the time of its content says whether it changed
     CC_LOG     a file that gets a line for each call
     PIPE_CORES or CMAKE_BUILD_PARALLEL_LEVEL: no more compilers than that at once, whoever starts them, as far as they share TMPDIR
 
-A unit is the compiler (its content), the arguments as they stand, the folder it runs in and the environment values that the compiler
-reads. For each unit the cache holds the last few results, and with each the compiler's own list of the files it read (-MD),
+A unit is the compiler (its content), the arguments as they stand, the folder it runs in (as PWD names it, if that is the same folder: so do
+the compilers) and the environment values that the compiler reads. For each unit the cache holds the last few results, and with each the compiler's own list of the files it read (-MD),
 with their SHA-256. A result counts only while
   - every file on that list still has the same bytes. So also a change in a comment compiles again: line numbers and the
     checksums of the sources are in the debug information;
@@ -72,6 +74,8 @@ ASKS_IF_KNOWN = re.compile(rb"(?:defined\s*\(?|#\s*ifn?def)\s*__has_include(?:_n
 HIDDEN = re.compile(rb"(?m)(?:\*/[^\n]*(?:#|%:)|%:|\?\?=|#[^\S\n]*/\*)[^\n]*\b(?:include|include_next|import|embed)\b")
 # files that are read without an #include, or under another name
 OTHERWISE = re.compile(rb"(?m)\.incbin\b|\.include\s*\\?\"|\binclude_alias\b|\bpragma\s+GCC\s+dependency\b|^\s*(?:export\s+)?import\s*[\"<]")
+# comments, and what only looks like one: strings, characters, numbers with a ' in them
+COMMENTS = re.compile(rb'''R"([^()\\\s"]{0,16})\((?s:.*?)\)\1"|"(?:\\.|[^"\\\n])*"|\b\d(?:'?[\w.])*|'(?:\\.|[^'\\\n])*'|//[^\n]*|/\*(?s:.*?)\*/''')
 CLOCK = re.compile(rb"\b(?:__DATE__|__TIME__|__TIMESTAMP__)\b")
 DEFINED = re.compile(r"(?:[-/]clang:)?[-/]D([A-Za-z_]\w*)=(\"[^\"\\]+)\"")   # not <x.h>: x may be a macro itself
 EMBED = re.compile(rb"(?m)^\s*#\s*embed\b|\b__has_embed\b")
@@ -294,7 +298,7 @@ def includes(data):
     info["names"] = text(b"+" * (how == b"include_next") + (a or b) for how, a, b, _, _ in found if a or b)
     info["asks"] = text(b"+" * bool(how) + x for how, x in asked if x)
     info["macros"] = text(m for _, _, _, m, _ in found if m)
-    if sum(1 for _, x in asked if not x) > len(ASKS_IF_KNOWN.findall(data)):
+    if nameless(data) and nameless(COMMENTS.sub(lambda m: b" " if m[0][:1] == b"/" else m[0], data)):
         info["odd"] = "__has_include with a name that is not written out"
     elif any(other or how == b"include_next" and m for how, _, _, m, other in found):
         info["odd"] = "#include with a name that is not written out"
@@ -307,6 +311,11 @@ def includes(data):
     elif EMBED.search(data):
         info["odd"] = "#embed"
     return info
+
+
+def nameless(data):
+    """Does it ask with __has_include for a name that is not written out? Every C++ standard header of GNU's library has the word in a comment."""
+    return sum(1 for _, x in HAS_INCLUDE.findall(data) if not x) > len(ASKS_IF_KNOWN.findall(data))
 
 
 def write(path, data):
@@ -462,10 +471,11 @@ class Cache:
 
     def unit(self, call):
         real = os.path.realpath(shutil.which(call.cmd[0]) or call.cmd[0])
-        here, said = os.getcwd(), os.environ.get("PWD", "")
-        # the compilers believe PWD if it leads to the same folder, and write that path into the debug information
-        said = said if said != here and os.path.isdir(said) and os.path.samefile(said, here) else ""
-        what = [FORMAT, self.files.me, self.files.compiler(real), call.cmd[0], call.unit, here, said, {n: os.environ.get(n) for n in ENV}, self.files.fixed]
+        # the compilers believe PWD if it leads to the same folder, and write that path into the debug information. The other one is in no
+        # object then: a link with one name may lead to another folder in every run
+        here = os.environ.get("PWD", "")
+        here = here if here.startswith("/") and os.path.isdir(here) and os.path.samefile(here, ".") else os.getcwd()
+        what = [FORMAT, self.files.me, self.files.compiler(real), call.cmd[0], call.unit, here, {n: os.environ.get(n) for n in ENV}, self.files.fixed]
         key = hashlib.sha256(json.dumps(what, sort_keys=True).encode("utf-8", "surrogateescape")).hexdigest()
         return f"{self.root}/{key[:2]}/{key[2:]}"
 
@@ -585,6 +595,8 @@ class Cache:
 
 def changed_since(path, began, only_content=False):
     s = os.stat(path)
+    linked = [f"{d}/" for d in os.environ.get("CC_LINKED", "").split(":") if d]
+    only_content = only_content or os.path.normpath(os.path.join(os.environ.get("PWD") or os.getcwd(), path)).startswith(tuple(linked))
     return max(s.st_mtime_ns, 0 if only_content else s.st_ctime_ns) >= began - TICK
 
 

@@ -256,6 +256,17 @@ class Odd(Folder):
                 info = cc.includes(text.encode())
                 self.assertEqual((names, ""), (info["names"], info["odd"]))
 
+    def test_has_include_in_a_comment(self):
+        for text in ("#endif // __has_include", '/* Use "" because of the\n   __has_include argument (GCC PR 80005).  */', "int n = 1'000; // __has_include, isn't it?",
+                     "/* // */ int a; // __has_include(X)", "#ifdef __has_include // __has_include\n#endif", '#if __has_include("x.h") // __has_include\n#endif', 'auto s = "/*"; // __has_include */'):
+            with self.subTest(text):
+                self.assertEqual("", cc.includes(f"{text}\nint b;\n".encode())["odd"])
+        for text in ("/* a */ #if __has_include(LOW)", "/* // */ #if __has_include(LOW)", 'auto s = "/*";\n#if __has_include(LOW)\n#endif // */',
+                     "auto c = '\"', d = '/*';\n#if __has_include(LOW)\n// */", 'auto r = R"x(/* " )x";\n#if __has_include(LOW)\n#endif /* */',
+                     "int n = 1'0; // '/*'\n#if __has_include(LOW)\n#endif /* */", "#define HAS __has_include // __has_include"):
+            with self.subTest(text):
+                self.assertIn("not written out", cc.includes(f"{text}\nint b;\n".encode())["odd"])
+
     def test_an_odd_include_of_a_header_that_another_one_includes_too(self):
         self.write("a.cpp", '#include "m/x.h"\n#include "low.h"\n')
         self.write("m/x.h", '/* */ #include "low.h"\n')
@@ -296,6 +307,47 @@ class Odd(Folder):
             self.both(self.a)
         self.assertIn("first/low.h came while it was compiled", self.why())
         self.taken(self.a, False)
+
+    def test_a_folder_that_a_link_leads_to(self):
+        """A step gets a new folder each time, and works in it through a link that always has the same name."""
+        link = f"{self.home}/room"
+        for n, (low, taken) in enumerate((("low\n", False), ("low\n", True), ("other\n", False), ("low\n", True))):
+            self.write(f"{self.home}/run{n}/a.cpp", '#include "low.h"\n')
+            self.write(f"{self.home}/run{n}/inc/low.h", low)
+            if n:
+                os.unlink(link)
+            os.symlink(f"run{n}", link)
+            os.chdir(link)
+            with mock.patch.dict(os.environ, PWD=link), self.subTest(n):
+                self.taken(self.a, taken)
+        os.chdir(f"{self.home}/run0")
+        with mock.patch.dict(os.environ, PWD=link):   # the link leads to another folder than the one it runs in: so it does not count
+            self.taken(self.a, False)
+
+    def test_links_that_others_make_while_it_is_compiled(self):
+        """Not only a file's content changes its inode, also a link that another step's folder gets."""
+        run = self.run_it
+
+        def slow(*a, **k):
+            made = run(*a, **k)
+            os.link("inc/low.h", f"{self.home}/link{self.n}")
+            return made
+        with mock.patch.object(cc, "run", slow):
+            self.unkept("inc/low.h changed while it was compiled")
+            with mock.patch.dict(os.environ, CC_LINKED=f"{self.home}/elsewhere:{self.home}/src/in"):
+                self.unkept("inc/low.h changed while it was compiled")
+            with mock.patch.dict(os.environ, CC_LINKED=f"{self.home}/elsewhere:{self.home}/src"):
+                self.taken(self.a, False)
+                self.taken(self.a)
+
+        def written(*a, **k):
+            made = run(*a, **k)
+            self.write("inc/low.h", "new\n")
+            return made
+        self.write("inc/low.h", "old\n")
+        with mock.patch.object(cc, "run", written), mock.patch.dict(os.environ, CC_LINKED=f"{self.home}/src"):
+            self.both(self.a)
+            self.assertIn("inc/low.h changed while it was compiled", self.why())
 
     def test_a_file_that_went_after_it_was_asked_for(self):
         self.write("a.cpp", '#if __has_include("maybe.h")\nyes\n#endif\n')
