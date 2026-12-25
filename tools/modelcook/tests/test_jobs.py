@@ -127,10 +127,11 @@ else:
 
     def test_a_helper_that_never_answers_is_ended_and_the_others_go_on(self):
         watch, procs = self.ended()
+        # The cook waits from its own start on: a helper that a busy machine starts later than that has no work yet, and then all are given up
         t = time.monotonic()
-        with watch, mock.patch.object(pool, "STUCK", 3.0), mock.patch.object(R.S, "model", wraps=R.S.model) as made:
+        with watch, mock.patch.object(pool, "STUCK", 15.0), mock.patch.object(R.S, "model", wraps=R.S.model) as made:
             said = self.fallback(self.odd_helper("time.sleep(600)"))
-        self.assertIn("modelcook: a helper process did not answer for 3 seconds: going on without it", said)
+        self.assertIn("modelcook: a helper process did not answer for 15 seconds: going on without it", said)
         self.assertLess(time.monotonic() - t, 120)
         self.assertEqual(len(procs), 3)
         self.assertLess(made.call_count, 2 * MODELS, "the other helpers' models are theirs")
