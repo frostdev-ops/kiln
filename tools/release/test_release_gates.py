@@ -33,6 +33,7 @@ BUILD_SH = r"""#!/usr/bin/env bash
 set -eu
 echo "docs $* release=${KILN_SDK_VERSION:-}" >>"$T/calls"
 (cd "$KILN_DOCS_STAGE" && ls) >"$T/stage"
+[[ $1 != --gate-only ]] || cp "$T/stage" "$T/stage-gate"
 if [[ $KILN_DOCS_STRICT == 1 ]] && grep -l UNDOCUMENTED "$KILN_DOCS_STAGE"/*.xml; then
   printf 'undocumented: 1 public types and members have no XML summary:\n  Kiln.X\nKILN_DOCS_STRICT=1: failing on them\n' >&2; exit 1
 fi
@@ -137,6 +138,7 @@ class DocsOnce(Gates):
         self.assertEqual(["index", "dotnet", "docs", "docs"], [c.split()[0] for c in calls])
         self.assertIn(f"--build-dir {self.work}/api-index", calls[0])
         self.assertIn("docs --gate-only", calls[2])
+        self.assertNotIn("Other.dll", (self.d / "stage-gate").read_text())      # nor another folder for the gate
         self.assertEqual("old\n", (self.out / "sdk/api/index.html").read_text())
 
     def test_the_preflight_alone_builds_no_site(self):
@@ -249,6 +251,13 @@ class Background(Gates):
             time.sleep(0.05)
         os.kill(pid, signal.SIGKILL)
         self.fail("the gates' build still runs after the release stopped")
+
+    def test_an_earlier_runs_build_is_not_read(self):
+        old = self.work / "api-index/artifacts/bin/Kiln.Api/release/Kiln.Gone.dll"
+        old.parent.mkdir(parents=True)
+        old.write_text("gone")
+        self.ok()
+        self.assertNotIn("Kiln.Gone.dll", (self.d / "stage").read_text())
 
 
 if __name__ == "__main__":

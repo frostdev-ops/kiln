@@ -501,6 +501,8 @@ if ((docs_once)); then docs_out=$work/api-index/artifacts; fi   # where the inde
 if ((docs_once && !preflight_only)); then site_args=("$docs_site"); fi
 compile_docs() {
   step "the SDK assemblies' XML docs (for the $( ((docs_once && index_gate)) && echo 'API index and the ')doc gate)"
+  # nothing of an earlier run: a build that was cut off, or a project that is gone since
+  if ((docs_once)); then rm -rf -- "$docs_out"; fi
   resume_py begin --work "$work" --stage preflight-docs
   cur_stage=preflight-docs
   export_tree "$pf/src"
@@ -526,7 +528,7 @@ compile_docs() {
     n=$(basename "$p" .csproj) d=$docs_out/bin/$(basename "$p" .csproj)/release
     if [[ ! -f $d/$n.dll || ! -f $d/$n.xml ]]; then noxml+=("$n"); continue; fi
     # with the DLLs it needs, which docfx looks into, as in pack.sh's stage (but Kiln.TestKit's: it has a stage of its own there)
-    if [[ $n != Kiln.TestKit ]]; then
+    if ((docs_once)) && [[ $n != Kiln.TestKit ]]; then
       for f in "$d"/*.dll; do [[ -e $ds/${f##*/} ]] || cp "$f" "$ds/"; done
     fi
     cp "$d/$n.dll" "$d/$n.xml" "$ds/"
@@ -851,6 +853,7 @@ stage_keys=(--stage-key "sdk:baseline=$baseline_sum" --stage-key "folder:notes=$
 stage_keys+=(--stage-key "launcher-linux-final:compile_once=$([[ ${KILN_LAUNCHER_COMPILE_ONCE:-} == 0 ]] || echo 1)")
 stage_keys+=(--stage-key "launcher-windows:store_runtime=$([[ ${KILN_SETUP_STORE_RUNTIME:-} == 0 ]] || echo 1)")
 stage_keys+=(--stage-key "launcher-windows:sign_once=$([[ ${KILN_SIGN_ONCE:-} == 0 ]] || echo 1)")
+stage_keys+=(--stage-key "folder:docs_once=$docs_once")
 order=(cook-tools cli)
 [[ -f $src/gpl/kiln-eml/kiln-eml/src/kiln_eml_inspect.rs ]] && order+=(eml-inspect)
 order+=(runtime launcher-linux)

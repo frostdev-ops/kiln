@@ -642,6 +642,7 @@ class ReleaseKeys(Scratch):
                 ("KILN_LAUNCHER_COMPILE_ONCE", "launcher-linux-final"),
                 ("KILN_SETUP_STORE_RUNTIME", "launcher-windows"),
                 ("KILN_SIGN_ONCE", "launcher-windows"),
+                ("docs_once", "folder"),
         ):
             with self.subTest(name=name):
                 after = self.keys(env_overrides={name: "0"})
