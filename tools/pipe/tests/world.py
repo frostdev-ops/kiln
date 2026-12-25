@@ -453,7 +453,6 @@ steps = ["gate-lab"]
 [check.gate-ready]
 kind = "lab"
 run = "pipeline/run/gate-lab.sh"
-env = ["KILN_LAB_GAME"]
 why = "the machine has the game"
 [check.gate-lab]
 kind = "lab"
@@ -632,7 +631,7 @@ why = "no secret in any file"
     def check_whole(self, want=0, targets=("release-gate", "release-checks")):
         """What a release folder needs before anything else: a green run of all its labs, and one of all of release-checks (want: how that one ends)."""
         for t in targets:
-            r = self.pipe("run", t, "--input", f"release={self.release}", KILN_LAB_GAME=f"{self.base}/game")
+            r = self.pipe("run", t, "--input", f"release={self.release}")
             if r.code != (want if t == targets[-1] else 0):
                 raise AssertionError(f"pipe run {t} ended {r.code}, not {want}:\n{r.out}")
         return r

@@ -21,6 +21,28 @@ class Helpers(Several):
         self.ended(h, "two")   # it leaves with the run
         self.assertEqual((1, 1), (self.ran(1), self.ran(2)))
 
+    def test_a_lab_goes_to_a_helper_first(self):
+        """Though there is room here, and with the folder where that machine has the game."""
+        self.write("run/lab.sh", f'#!/bin/sh\necho "$KILN_LAB_GAME" >>{self.home}/games\n')
+        labs = "".join(f'''
+[step.lab{n}]
+run = "run/lab.sh {n}"
+why = "lab {n}"
+kind = "lab"
+deps = ["slow1"]
+cores = 1
+ram_gb = 0.25
+''' for n in (1, 2))
+        self.slow(2, SLOW.replace("cores = 2", "cores = 1\nram_gb = 0.25") + labs, target='"slow1", "slow2", "lab1", "lab2"')
+        h = self.helper("two", KILN_LAB_GAME="/a/game")
+        self.home_run(KILN_LAB_GAME="/another")
+        self.assertEqual({"slow1": "one", "slow2": "one", "lab1": "two", "lab2": "two"}, {s: m for s, m in self.where().items() if s[:-1] in ("slow", "lab")})
+        self.ended(h, "two")
+        self.home_run(KILN_LAB_GAME="/another")   # nobody helps
+        self.assertEqual({"one"}, {self.where()[s] for s in ("lab1", "lab2")})
+        with open(f"{self.home}/games", encoding="ascii") as f:
+            self.assertEqual(["/a/game"] * 2 + ["/another"] * 2, f.read().split())
+
     def test_a_helper_that_vanishes(self):
         self.slow(4)
         h = self.helper("two")

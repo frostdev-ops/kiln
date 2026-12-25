@@ -153,8 +153,6 @@ def find(l, built, store, places, scratch):
             if other:
                 return f"{s.name} ran with another {other} than {release.data_path(release.newest(tree.files))} says", None
         bad, untold = again(steps, tree, {"release": folder}, rows, "the run")
-        about = {s.name for s in steps if s.inputs or s.kind not in ("check", "lab")}
-        untold = [n for n in untold if n in about]   # a check that reads nothing of the folder may keep a value of its machine to itself (gate-ready: where the game lies)
         if bad or untold:
             return bad[0] + (f" (and {len(bad) - 1} more)" if bad[1:] else "") if bad else f"nobody knows the environment of {untold[0]} any more", None
         return "", {"run": run.name, "target": p["target"] if whole else target, "commit": p["commit"], "steps": [public(r) for r in rows.values()]}

@@ -29,6 +29,7 @@ import supervise
 from formats import PipeError, infra
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+LAB_ENV = ("KILN_LAB_GAME",)   # where this machine has the game's server. It is in no key: a lab always runs, and its result names the game by its hash
 OVERSELL = 1.25          # so many times the cores are promised at most
 MORE_MEMORY = 1.5        # after a memory limit
 INFRA_TRIES = 3
@@ -613,7 +614,8 @@ class Engine:
             for t in [t for t in again if t.step.gate] + [t for t in waiting if t.step.cls != "timing"]:
                 if self.halt:
                     return
-                if (self.far and self.far.give(t)) if full else self._start(t, running):
+                # a lab goes to a helper first: here is where the compilers are, and the lab mods and the labs stay beside each other there
+                if (full or t.step.kind == "lab") and self.far and self.far.give(t) or not full and self._start(t, running):
                     changed = True
                 elif t.held and time.monotonic() - t.held > PATIENCE_S:
                     full = True  # nothing smaller goes past it any more, only to other machines
@@ -906,7 +908,7 @@ class Engine:
         env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "LANG": "C.UTF-8", "TZ": "UTC", "PIPE_STEP": s.name, "PIPE_CORES": str(cores),
                "PIPE_MARK": f"{self.run.mark}-{os.urandom(6).hex()}",
                "PIPE_RAM_GB": f"{ram:g}", "CMAKE_BUILD_PARALLEL_LEVEL": str(cores), "CARGO_BUILD_JOBS": str(cores)}
-        env.update({n: os.environ[n] for n in (*s.env, *s.private) if n in os.environ})
+        env.update({n: os.environ[n] for n in (*s.env, *s.private, *(LAB_ENV if s.kind == "lab" else ())) if n in os.environ})
         if "docker" in s.needs and self._docker_slice():
             env.update(PATH=f"{HERE}/shims:{env['PATH']}", PIPE_DOCKER_SLICE=self._docker_slice())
         if s.out:

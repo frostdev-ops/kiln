@@ -3,7 +3,7 @@
 runs the effects (`needs = ["pc"]`). All of it may be missing or go away at any time; the engine then does what it can alone.
 
 A helper is `pipe work` on another machine with the same commit (work.py). It gets a step only when there is no room for it
-here, or when this machine does not offer what the step needs. It works out the step's key itself and refuses a step whose key
+here, when this machine does not offer what the step needs, or when it is a lab. It works out the step's key itself and refuses a step whose key
 is another one there. A helper that is silent for SILENT_S is given up: its steps run here, and what it still says is ignored.
 """
 import os

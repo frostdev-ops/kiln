@@ -116,7 +116,6 @@ why     = "our published mods, laid out as an owner puts them into a server"
 run      = "pipeline/run/gate-lab.sh ready"
 src      = ["tools/pipe/pipe", "tools/pipe/*.py", "tools/pipe/lab/**", "tools/labbot/labbot.py", "tools/nettest/nettest.py", "docker/server/Dockerfile", "sigdb/builds/server/**"]
 kind     = "lab"
-env      = ["KILN_LAB_GAME"]
 ram_gb   = 2
 limit_s  = 1800   # a fresh machine gets the game's server from Steam, some 8 GB
 est_s    = 5

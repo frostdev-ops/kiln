@@ -57,7 +57,7 @@ class Refused(unittest.TestCase):
         self.w.check_whole(targets=("release-checks",))
         said = self.asked(NO_LAB + ", so this folder is not released: no run of it is known at all\ncheck it: pipe run release-gate --input release=DIR")
         self.assertNotIn(NONE, said)
-        self.commit_after("pipeline/run/gate-lab.sh", '#!/bin/sh\n[ "$KILN_LAB_GAME" ]\n')   # gate-lab itself sees no such value, so it is red
+        self.commit_after("pipeline/run/gate-lab.sh", "#!/bin/sh\nexit 1\n")
         self.w.check_whole(want=1, targets=("release-gate",))
         said = self.asked(NO_LAB)
         self.assertIn("its answer is FAIL", said)
@@ -167,13 +167,13 @@ class Proved(unittest.TestCase):
         self.assertRegex(checks["run"], "^release-checks-[0-9a-f]{8}-1$")
         self.assertRegex(labs["run"], "^release-gate-[0-9a-f]{8}-1$")
         self.assertEqual({"check-sums", "check-cli", f"check-each/kiln-runtime-{V}", f"check-each/kiln-server-{V}"}, {s["step"] for s in checks["steps"]})
-        self.assertEqual({"gate-ready": None, "gate-lab": {}}, {s["step"]: s["env"] for s in labs["steps"]})   # where the game lies is the machine's
+        self.assertEqual({"gate-ready", "gate-lab"}, {s["step"] for s in labs["steps"]})
         self.assertEqual({"check-sums", "pc-signed", "pc-scan"}, {s["step"] for s in self.receipt["pc-checks"]})
         self.assertNotIn(self.w.base, read(self.path))
         self.assertIsNone(next(s for s in self.receipt["pc-checks"] if s["step"] == "pc-scan")["env"])
         r = self.proof(None, "--input", f"release={self.w.release}")
         self.assertEqual(0, r.code, r.out)
-        self.assertIn("2 keys hold a value of the machine and are taken as said", r.out)
+        self.assertIn("1 keys hold a value of the machine and are taken as said", r.out)
 
     def test_one_source_line(self):
         w = self.w
