@@ -41,6 +41,7 @@ extern uint32_t svc_labbot_available;
 }  // namespace
 namespace kw {
 void rider_recovery_ready();
+bool rider_hooks_wanted();
 namespace rider_fall {
 bool bind_rider(KilnHandle h, const rider_identity::AdmittedRider& rider) { return h == 9 && rider.complete(); }
 bool ready() { return svc_fall_ready; }
@@ -611,10 +612,10 @@ static void player_service_path() {
     svc_riders_expected = true;
     svc_fall_ready = false;
     pre();
-    assert(kw::rock_check::svc_arms == unasked);
+    assert(kw::rock_check::svc_arms == unasked && !kw::rider_hooks_wanted());
     svc_fall_ready = true;
     pre();
-    assert(kw::rock_check::svc_arms == unasked + 1);
+    assert(kw::rock_check::svc_arms == unasked + 1 && kw::rider_hooks_wanted());  // attachments.cpp, rider_focus.cpp
     pre();
     assert(kw::rock_check::svc_arms == unasked + 1);
     svc_riders_expected = false;

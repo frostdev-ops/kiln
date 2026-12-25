@@ -25,6 +25,11 @@ is unavailable, the teleport guard is starting or recovery has paused new rides.
 boarding distance. Root carry requires explicit scale inheritance. Call `RideSeats.Board` on the server tick,
 usually from the owning mod's verified offer callback.
 
+A ride needs a few code hooks, and putting one in holds every thread for a moment. When an installed mod calls
+`RideSeats.Board`, Kiln puts them in while the server starts, so the first ride after a start does not hold a server
+step (not yet seen in a real game). There is nothing to declare. A mod that reaches `Board` only by reflection, or
+seats a player with `Attachments.Attach`, gets them when its first rider sits.
+
 The four-argument `RideSeat` constructor selects a ground root seat (`Flight = null`). A named point can be made explicit with
 `Target = AttachmentTarget.Point(serverSlot)` and `InheritScale = false`. [Resolve the server slot by name](../modding/controlled-creatures.md#attach-a-cosmetic-prop-to-a-joint)
 from the cooked point that matches the live body and use `point.OffsetMetres(parentScale)` for the offset. A point seat

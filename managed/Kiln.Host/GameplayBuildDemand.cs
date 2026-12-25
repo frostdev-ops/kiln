@@ -43,6 +43,39 @@ internal static class GameplayBuildDemand
             host.Log(LogLevel.Warn, $"mod owner {owner}: gameplay.build_hooks request refused: {Kiln.Capabilities.Why("gameplay.build_hooks")}");
     }
 
+    // kiln.internal.world.rides (kiln_world_rides_internal.h): an admitted mod boards riders, so kiln.world puts a ride's
+    // code hooks in at the server's start instead of in the first ride's step.
+    internal static unsafe void ExpectRiders(IHostServices host)
+    {
+        var table = (byte*)host.Service("kiln.internal.world.rides", 1);
+        if (table == null || *(uint*)table < 8 + sizeof(nint) || *(uint*)(table + 4) != 1) return;
+        var expect = *(delegate* unmanaged[Cdecl]<void>*)(table + 8);
+        if (expect != null) expect();
+    }
+
+    // Whether an admitted mod boards riders. The demand pass stops reading a mod once it needs every group, so a helper it
+    // had no use for is read here. An unreadable file says nothing: a ride's hooks then go in when its first rider sits.
+    internal static bool BoardsRiders(IEnumerable<string> entries, MetadataPass pass)
+    {
+        var shared = Path.GetDirectoryName(typeof(ModManager).Assembly.Location)!;
+        foreach (var entry in entries)
+        {
+            try
+            {
+                foreach (var dll in Directory.GetFiles(Path.GetDirectoryName(entry)!, "*.dll"))
+                {
+                    if (pass.BoardsRiders) return true;
+                    var name = Path.GetFileName(dll);
+                    if (name.StartsWith("Kiln.", StringComparison.Ordinal) && File.Exists(Path.Combine(shared, name))) continue;
+                    try { pass.References(dll); }
+                    catch (Exception e) when (e is IOException or BadImageFormatException or UnauthorizedAccessException) { }
+                }
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
+        return pass.BoardsRiders;
+    }
+
     // Cache only metadata, not dependency closure: exports differ between admitted mods. A changed identity is read
     // again. Bounds make uncertain/oversized input conservative demand, never evidence that no hooks are needed.
     internal sealed class MetadataPass
@@ -51,6 +84,8 @@ internal static class GameplayBuildDemand
         private readonly Dictionary<Identity,string[]?> _cache=new();
         private long _bytes;
         internal int AssembliesRead { get; private set; }
+        /// <summary>An assembly read so far calls Kiln.RideSeats.Board, the way a mod seats a rider on a creature.</summary>
+        internal bool BoardsRiders { get; private set; }
         internal string[] References(string path)
         {
             path=Path.GetFullPath(path);
@@ -66,6 +101,7 @@ internal static class GameplayBuildDemand
                 using var stream=File.OpenRead(path);
                 using var pe=new PEReader(stream);
                 var refs=pe.HasMetadata ? ReadReferences(pe.GetMetadataReader()) : [];
+                if(pe.HasMetadata && !BoardsRiders) BoardsRiders=CallsRideBoard(pe.GetMetadataReader());
                 info.Refresh();
                 if(!info.Exists || info.Length!=key.Length || info.LastWriteTimeUtc.Ticks!=key.Written || info.CreationTimeUtc.Ticks!=key.Created)
                     throw new IOException("assembly changed during gameplay metadata pass: "+path);
@@ -78,6 +114,18 @@ internal static class GameplayBuildDemand
             _cache.Values.Where(v => v is not null).SelectMany(v => v!).Distinct(StringComparer.Ordinal).ToArray();
         private static string[] ReadReferences(MetadataReader metadata) => metadata.AssemblyReferences
             .Select(h=>metadata.GetString(metadata.GetAssemblyReference(h).Name)).ToArray();
+        private static bool CallsRideBoard(MetadataReader metadata)
+        {
+            foreach (var handle in metadata.MemberReferences)
+            {
+                var member = metadata.GetMemberReference(handle);
+                if (member.Parent.Kind != HandleKind.TypeReference || !metadata.StringComparer.Equals(member.Name, "Board")) continue;
+                var type = metadata.GetTypeReference((TypeReferenceHandle)member.Parent);
+                if (metadata.StringComparer.Equals(type.Name, "RideSeats") && metadata.StringComparer.Equals(type.Namespace, "Kiln"))
+                    return true;
+            }
+            return false;
+        }
     }
 
     // Startup demand must precede the first world even on dedicated servers, whose ordinary OnLoad runs at Pre.
@@ -167,5 +215,9 @@ internal sealed partial class ModManager
         }
         _bootReferences = metadata.ReferencedNames();
         _host.Log(LogLevel.Info,$"gameplay pre-world demand: {metadata.AssembliesRead} assemblies read in {timer.Elapsed.TotalMilliseconds:F1} ms");
+        // After the names and the line above: looking for a rider may read a helper more.
+        if (GameplayBuildDemand.BoardsRiders(admitted.Where(c => c.Manifest.HasCode)
+                .Select(c => Path.Combine(c.Directory, c.Manifest.EntryAssembly)), metadata))
+            GameplayBuildDemand.ExpectRiders(_host);
     }
 }
