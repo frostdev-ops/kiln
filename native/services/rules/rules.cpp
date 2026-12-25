@@ -77,7 +77,7 @@
 #include "rules_store.h"
 #include "tool_tuning.h"
 
-static_assert(sizeof(KilnRulesPlayer) == 112 && offsetof(KilnRulesPlayer, player_compass_distance) == 56 &&
+static_assert(sizeof(KilnRulesPlayer) == 128 && offsetof(KilnRulesPlayer, player_compass_distance) == 56 &&
               offsetof(KilnRulesPlayer, player_nameplate_distance) == 60 && offsetof(KilnRulesPlayer, player_near_distance) == 64 &&
               offsetof(KilnRulesPlayer, fall_speed) == 68 && offsetof(KilnRulesPlayer, active_altar_placement) == 72 &&
               offsetof(KilnRulesPlayer, dig_radius) == 76 && offsetof(KilnRulesPlayer, decay_radius) == 88 &&

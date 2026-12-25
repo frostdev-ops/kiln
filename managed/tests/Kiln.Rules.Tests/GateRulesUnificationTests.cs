@@ -89,7 +89,7 @@ public sealed class GateRulesUnificationTests
         unsafe
         {
             Assert.Equal(40, sizeof(RulesInternalNative.Policy));
-            Assert.Equal(136, sizeof(RulesInternalNative.External));
+            Assert.Equal(152, sizeof(RulesInternalNative.External));
             Assert.Equal(48, sizeof(RulesInternalNative.GateLayer));
             Assert.Equal(104, sizeof(RulesInternalNative.Api));
         }
