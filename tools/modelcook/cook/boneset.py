@@ -73,6 +73,8 @@ class Bones:
     player: dict  # joint -> node
     own: list  # nodes, parents first, siblings in the file's order
     world: list
+    loose: list  # nodes that look like bones and hang on none of the player's
+    bodies: list  # meshes of the game's own body in the file (reference_*, as `kiln skeleton player` writes one)
 
 
 def read_bones(path):
@@ -117,8 +119,29 @@ def read_bones(path):
     for skin in doc.get("skins", []):
         for i in skin.get("joints", []):
             if isinstance(i, int) and 0 <= i < len(nodes) and not bone[i] and not thing[i]:
+                if not names[i] and any(j is not None for j in joint):
+                    raise BoneSetError(f"{fname}: a bone (node {i}) has no name: give it one of its own")
                 raise BoneSetError(f"{fname}: bone {names[i]!r} hangs on no bone of the player's: parent it to one (or to one of yours that does)")
-    return Bones(fname, doc, buffers, names, above, player, own, world)
+    # what holds no mesh, camera or bone of the player's and hangs on none of them: a second root of an armature, most likely
+    holds = [thing[i] or joint[i] is not None for i in range(len(nodes))]
+    for i in reversed(order):
+        if holds[i] and parent[i] is not None:
+            holds[parent[i]] = True
+    held = set()
+    for i in order:
+        if joint[i] is not None or parent[i] in held:
+            held.add(i)
+    loose = [i for i in order if names[i] and not holds[i] and i not in held]
+    bodies = [names[i] for i, n in enumerate(nodes) if "mesh" in n and names[i].startswith(gltf.REFERENCE)]
+    return Bones(fname, doc, buffers, names, above, player, own, world, loose, bodies)
+
+
+def body_warning(fname, bodies):
+    """The game's own body, left in a file that a package ships: [] or the one line that says so. kiln pack says it too (KILN047)."""
+    if not bodies:
+        return []
+    return [f"{fname}: it still holds {', '.join(repr(b) for b in bodies[:3])}, the game's own body, and a mod's files ship with it: delete it from the file before "
+            "you give the mod to anybody (`kiln skeleton player --body none` writes a skeleton without one)"]
 
 
 @dataclass
@@ -274,6 +297,11 @@ def read(path, player, mod, name, swing=(), was=None, where=""):
                                    "over bones of your own, and hangs on what its root hangs on")
             if joint not in names:
                 raise BoneSetError(f"{c.where}.{key}: {joint!r} is no bone of your own in {bones.file} ({', '.join(names[:6])}{' ...' if len(names) > 6 else ''})")
+    if bones.loose:
+        said = [repr(bones.names[i]) for i in bones.loose]
+        warnings.append(f"{bones.file}: {', '.join(said[:5])}{' ...' if len(said) > 5 else ''} {'hangs' if len(said) == 1 else 'hang'} on no bone of the player's, so "
+                        f"{'it is no bone' if len(said) == 1 else 'they are no bones'} of the set: parent {'it' if len(said) == 1 else 'them'} to one if meant to be")
+    warnings += body_warning(bones.file, bones.bodies)
     out = OwnSet(full, number(full), derive(mod, "bone-set", was or name), names, parents, bind, rest, chains, set(), warnings, where)
     if not chains:
         return out
@@ -297,9 +325,9 @@ def read(path, player, mod, name, swing=(), was=None, where=""):
 
 
 def steps_from_blocks(mod_dir):
-    """The steps the "boneSets" of a mod's blocks/*.json ask for, each name once. A file the block names that isn't there is the block loader's to
-    say: the cook leaves the set out."""
-    out, seen = [], set()
+    """The steps the "boneSets" of a mod's blocks/*.json ask for, each name once: a later definition of a name replaces an earlier one, as the block
+    loader does (kiln lint says so). A file the block names that isn't there is the block loader's to say: the cook leaves the set out."""
+    out = {}
     root = Path(mod_dir).resolve()
     for f in J.files(Path(mod_dir) / "blocks"):
         try:
@@ -309,12 +337,12 @@ def steps_from_blocks(mod_dir):
         sets = doc.get("boneSets") if isinstance(doc, dict) else None
         for name, b in (sets or {}).items() if isinstance(sets, dict) else ():
             model = b.get("model") if isinstance(b, dict) else None
-            if name in seen or not isinstance(model, str) or not (root / model).resolve().is_relative_to(root) or not (root / model).is_file():
+            out.pop(name, None)
+            if not isinstance(model, str) or not (root / model).resolve().is_relative_to(root) or not (root / model).is_file():
                 continue
-            seen.add(name)
             st = {"op": "boneSet", "name": name, "model": model, "from": f"blocks/{f.name}: boneSets.{name}"}
             for k in ("swing", "was"):
                 if b.get(k) is not None:
                     st[k] = b[k]
-            out.append(st)
-    return out
+            out[name] = st
+    return list(out.values())

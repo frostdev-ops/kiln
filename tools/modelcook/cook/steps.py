@@ -107,6 +107,9 @@ def attach_joint(k, t, target, name):
     if target.game_joints is not None:
         if target.index.get(name, -1) >= target.game_joints:
             return target.index[name]
+        own = target.names[target.game_joints:]
+        raise StepError(f"attach: {name!r} is neither a bone of the set ({', '.join(own[:8])}{' ...' if len(own) > 8 else ''}) nor a slot of the player's skeleton "
+                        f"({', '.join(sorted(slots)) or 'none'}), and no j<index> either")
     raise StepError(f"attach: {name!r} is not a slot of skeleton {target.guid}; there are {', '.join(sorted(slots)) or 'none'}, or say j<index>")
 
 

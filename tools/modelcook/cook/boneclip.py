@@ -265,7 +265,10 @@ def read(path, player, mod, name, sets, animation=None, of=None, bones=None, kee
         warnings.append(f"{where}: {len(moved)} bones of {fname} are more than 2 mm from where the game, or the set's file, has them ({', '.join(moved[:5])}): "
                         "the clip is carried onto the bones as they are there")
     if not tracks and not kept:
-        raise BoneClipError(f"{where}{'.bones' if weights is not None else ''}: {chosen!r} of {fname} moves none of the bones the clip may move")
+        other_names = f": it moves {', '.join(repr(n) for n in no_bone[:4])}{' ...' if len(no_bone) > 4 else ''}, which {'is' if len(no_bone) == 1 else 'are'} no bone of " \
+            "the player's. Animate the skeleton `kiln skeleton player` writes, whose bones are named j0, j1_Pelvis, ..., and leave their names" if no_bone else ""
+        raise BoneClipError(f"{where}{'.bones' if weights is not None else ''}: {chosen!r} of {fname} moves none of the bones the clip may move{other_names}")
+    warnings += BS.body_warning(fname, shape.bodies)
     tracks.sort(key=lambda x: x[0])
     return _file(tracks, kept, len(at), steps / FPS, loop, s), {"name": f"{mod}:{name}", "tracks": len(tracks), "keeps": len(kept), "frames": len(at),
                                                                 "seconds": steps / FPS, "warnings": warnings}
@@ -301,9 +304,9 @@ def _file(tracks, kept, frames, seconds, loop, s):
 
 
 def steps_from_blocks(mod_dir):
-    """The steps the "boneClips" of a mod's blocks/*.json ask for, each name once. A file the block names that isn't there is the block
-    loader's to say: the cook leaves the clip out."""
-    out, seen = [], set()
+    """The steps the "boneClips" of a mod's blocks/*.json ask for, each name once, a later definition instead of an earlier one as in the block
+    loader. A file the block names that isn't there is the loader's to say: the cook leaves the clip out."""
+    out = {}
     root = Path(mod_dir).resolve()
     for f in J.files(Path(mod_dir) / "blocks"):
         try:
@@ -313,12 +316,12 @@ def steps_from_blocks(mod_dir):
         clips = doc.get("boneClips") if isinstance(doc, dict) else None
         for name, b in (clips or {}).items() if isinstance(clips, dict) else ():
             gltf = b.get("gltf") if isinstance(b, dict) else None
-            if name in seen or not isinstance(gltf, str) or not (root / gltf).resolve().is_relative_to(root) or not (root / gltf).is_file():
+            out.pop(name, None)
+            if not isinstance(gltf, str) or not (root / gltf).resolve().is_relative_to(root) or not (root / gltf).is_file():
                 continue
-            seen.add(name)
             st = {"op": "boneClip", "name": name, "gltf": gltf, "from": f"blocks/{f.name}: boneClips.{name}"}
             for k in ("animation", "set", "bones", "keepsDirection", "loop"):
                 if b.get(k) is not None:
                     st[k] = b[k]
-            out.append(st)
-    return out
+            out[name] = st
+    return list(out.values())
