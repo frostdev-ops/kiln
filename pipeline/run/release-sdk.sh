@@ -39,6 +39,7 @@ if [[ $1 == library-check-pack ]]; then
   sdk=$PIPE_OUT/release/sdk
   mkdir -p "$sdk"
   cp -r "$PIPE_DEP/library-check/rest" "$sdk/library-check"
+  chmod -R u+w "$sdk/library-check"   # what a step takes is read-only, and its folders are copied that way
   cp "$PIPE_DEP"/sign-library-check/signed/* "$sdk/library-check/"
   chmod 644 "$sdk"/library-check/*
   chmod 755 "$sdk/library-check/Kiln.LibraryCheck"

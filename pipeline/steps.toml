@@ -892,7 +892,7 @@ why     = "a release's Rust programs for Windows: no self-update in the Nexus Mo
 [step.setup-direct]
 run     = "pipeline/run/setup.sh direct"
 src     = ["pipeline/run/runtime-env.sh", "pipeline/run/pack-env.sh", "pipeline/run/setup-sign.py", "pipeline/run/unpack.py", "pipeline/run/bun-packages.py",
-           "pipeline/run/fetch.py", "pipeline/run/rust-stubs.py", "VERSION", "LICENSE", "tools/release/version.sh",
+           "pipeline/run/fetch.py", "pipeline/run/rust-stubs.py", "VERSION", "LICENSE", "tools/release/version.sh", "tools/release/lib/sign_relay.py", "tools/release/lib/pe_equiv.py",
            "agent/skills/kiln-modding/references/versions.md", "tools/package/fetch-python.sh", "tools/launcher/build-windows.sh", "tools/launcher/shipped-runtime.sh",
            "tools/launcher/nsis-store-runtime/makensis", "Cargo.toml", "Cargo.lock", "crates/*/Cargo.toml", "crates/sfi/*/Cargo.toml", "runner/kilnctl/Cargo.toml",
            "launcher/src-tauri/**/Cargo.toml", "launcher/package.json", "launcher/bun.lock", "launcher/bunfig.toml", "launcher/packages/**",
