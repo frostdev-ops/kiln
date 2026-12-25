@@ -8,6 +8,7 @@
 namespace kitems {
 
 void fishing_resolve();
+void fishing_ready();
 void fishing_publish();
 void fishing_pre();
 void fishing_world_stop();

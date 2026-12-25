@@ -2725,6 +2725,7 @@ void KILN_CALL on_ready(void*) {
                  kw::g_transform_source.positions(kw::kTransformMinSize) ? "still read" : "are not read: station bases and client positions are off");
     }
     storage_ready();
+    fishing_ready();  // 1.0 (kiln#331): the item fields fishing.catch_count needs, from kiln.types (it starts after kiln.items)
     note_setup(kiln_component_changes_find(g_api), g_owner);  // 07 S7: this service's writes are named in component watches
     const auto* w = static_cast<const KilnWorldApi*>(g_api->service(KilnStr{KILN_WORLD_SERVICE, std::strlen(KILN_WORLD_SERVICE)}, 1));
     g_world_service.store(w, std::memory_order_release);

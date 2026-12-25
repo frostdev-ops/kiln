@@ -486,6 +486,8 @@ void fishing_resolve() {
               static_cast<long long>(g_lay.item_fishable_set));
 }
 
+void fishing_ready() {}
+
 void fishing_publish() {
     const KilnApi* api = items_api();
     if (!api) return;

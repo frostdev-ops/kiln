@@ -240,6 +240,8 @@ else
 fi
 echo "== fishing_core_test (host ASan/UBSan + TSan)"
 bash "$here/fishing_core_test.sh" || fail=1
+echo "== fishing_runtime_test (host ASan/UBSan: the real fishing.cpp over a fake game)"
+bash "$here/fishing_runtime_test.sh" || fail=1
 echo "== fishing_sigdb_test.py"
 if [[ -n ${KILN_SERVER_EXE:-} || -n ${KILN_SERVER_NEW_EXE:-} || -n ${KILN_CLIENT_EXE:-} || -n ${KILN_CLIENT_NEW_EXE:-} ]]; then
   python3 -I "$here/fishing_sigdb_test.py" ${KILN_SERVER_EXE:+--server "$KILN_SERVER_EXE"} \
