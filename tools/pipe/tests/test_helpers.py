@@ -103,7 +103,8 @@ class Helpers(Several):
     def test_the_shards_of_a_check_run_split_by_the_times_of_the_run(self):
         """pipe check with a helper that has other times, or none: both machines must come to the same split."""
         self.write("t/P.classes", "Long 60\nMid 30\nSmall 20\nTiny 10\n")
-        self.write("run/part.py", textwrap.dedent(test_shards.InARun.SCRIPT), mode=0o755)
+        wait = 'time.sleep(float(open("run/word.txt").read()))\n'
+        self.write("run/part.py", textwrap.dedent(test_shards.InARun.SCRIPT).replace("times = ", wait + "times = ", 1), mode=0o755)
         self.write("pipeline/checks/t.toml", textwrap.dedent('''
             schema = 1
             [check.t]
@@ -113,22 +114,22 @@ class Helpers(Several):
             src = ["tools/pipe/shards.py", "tools/pipe/formats.py", "run/word.txt"]
             split = "class"
             shards = 2
-            needs = ["big"]
+            cores = 2
             tier = "full"
             class = "pure"
             owner = "o"
             protects = "p"
             ram_gb = 0.25
             '''))
-        self.write("run/word.txt", "1")
+        self.write("run/word.txt", "0")
         self.commit()
-        self.ended(self.start("one", "check", "--full", "--has", "big", "--cores", "2", "--ram-gb", "2"), "one")   # the times are known here now
-        self.write("run/word.txt", "2")
+        self.ended(self.start("one", "check", "--full", "--cores", "2", "--ram-gb", "2"), "one")   # the times are known here now
+        self.write("run/word.txt", "4")
         self.commit()
-        h = self.helper("two", "check:full", "--has", "big")
+        h = self.helper("two", "check:full")
         self.home_run("--full", command="check")
         self.ended(h, "two")
-        self.assertEqual({"t/P@1of2": "two", "t/P@2of2": "two"}, self.where())
+        self.assertEqual({"one", "two"}, set(self.where().values()))
         self.assertEqual([["Long"], ["Mid", "Small", "Tiny"]], [sorted(self.made()[f"t/P@{i}of2"]["tests"]["units"]) for i in (1, 2)])
         self.assertEqual(120, self.made()["t/P"]["tests"]["run"])
 
