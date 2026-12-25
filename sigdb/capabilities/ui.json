@@ -477,7 +477,7 @@
       },
       "evidence": [
         "native/services/ui/ui.cpp:1054",
-        "native/services/ui/ui.cpp:1170-1172",
+        "native/services/ui/ui.cpp:1172-1174",
         "native/services/ui/owner_retire.cpp:36-41",
         "native/services/ui/hud_panels.h:31-38",
         "native/core/src/api.cpp:441-444",
@@ -501,7 +501,7 @@
       },
       "evidence": [
         "native/services/ui/ui.cpp:788-795",
-        "native/services/ui/ui.cpp:1166",
+        "native/services/ui/ui.cpp:1168",
         "managed/Kiln.Host/GameplayBuildDemand.cs:63-69"
       ],
       "confidence": "checked",
@@ -864,7 +864,7 @@
       },
       "evidence": [
         "native/core/abi/services/kiln_ui_hudpanels.h:51-65",
-        "native/services/ui/ui.cpp:1171-1173",
+        "native/services/ui/ui.cpp:1173-1175",
         "native/services/ui/hud_panels.h:62-69",
         "managed/services/Kiln.Ui/UiHudNativePanels.cs:176-188",
         "native/services/ui/game.cpp:965-971"

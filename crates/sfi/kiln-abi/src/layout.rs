@@ -10249,6 +10249,16 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_ui::KilnCraftMenuApi, describe) == 40);
     assert!(core::mem::offset_of!(crate::services::kiln_ui::KilnCraftMenuApi, set_add_to) == 48);
     assert!(core::mem::offset_of!(crate::services::kiln_ui::KilnCraftMenuApi, tabs) == 56);
+    assert!(core::mem::size_of::<crate::services::kiln_ui_activity::KilnUiActivity>() == 8);
+    assert!(core::mem::align_of::<crate::services::kiln_ui_activity::KilnUiActivity>() == 4);
+    assert!(core::mem::offset_of!(crate::services::kiln_ui_activity::KilnUiActivity, size) == 0);
+    assert!(core::mem::offset_of!(crate::services::kiln_ui_activity::KilnUiActivity, kind) == 4);
+    assert!(core::mem::offset_of!(crate::services::kiln_ui_activity::KilnUiActivity, area_loaded) == 5);
+    assert!(core::mem::offset_of!(crate::services::kiln_ui_activity::KilnUiActivity, reserved) == 6);
+    assert!(core::mem::size_of::<crate::services::kiln_ui_activity::KilnUiActivityApi>() == 16);
+    assert!(core::mem::align_of::<crate::services::kiln_ui_activity::KilnUiActivityApi>() == 8);
+    assert!(core::mem::offset_of!(crate::services::kiln_ui_activity::KilnUiActivityApi, header) == 0);
+    assert!(core::mem::offset_of!(crate::services::kiln_ui_activity::KilnUiActivityApi, read) == 8);
     assert!(core::mem::size_of::<crate::services::kiln_ui_ammo::KilnUiAmmoRow>() == 16);
     assert!(core::mem::align_of::<crate::services::kiln_ui_ammo::KilnUiAmmoRow>() == 4);
     assert!(core::mem::offset_of!(crate::services::kiln_ui_ammo::KilnUiAmmoRow, item) == 0);

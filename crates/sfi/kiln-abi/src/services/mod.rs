@@ -117,6 +117,7 @@ pub mod kiln_tools;
 pub mod kiln_toolwear;
 pub mod kiln_types;
 pub mod kiln_ui;
+pub mod kiln_ui_activity;
 pub mod kiln_ui_ammo;
 pub mod kiln_ui_blocks;
 pub mod kiln_ui_chest;
