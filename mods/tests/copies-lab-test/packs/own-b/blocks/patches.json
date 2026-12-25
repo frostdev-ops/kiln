@@ -1,0 +1,2 @@
+{ "format": 1, "resourcePatches": { "shelter": { "resource": "8f86c68d-363a-4c6f-91c9-91c35056bbeb", "type": "keen::ecs::TemplateResource",
+  "set": { "Shelter.checkRange": 60 } } } }

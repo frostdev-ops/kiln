@@ -1,10 +1,11 @@
 # SPDX-License-Identifier: MIT
-"""`pipe hold`: starts a run that outlives the connection it was started over, and waits for its end.
+"""`pipe unit` (the door says `pipe hold --post`): starts a run that outlives the connection it was started over, and waits for its end.
 
 The engine gets a checkout of its own beside the runs and a systemd unit of its own. If the connection ends, only this program
 ends; the engine goes on. Started again with the same post box, it finds the engine and waits again.
 """
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -15,11 +16,13 @@ import execute
 import keys
 import post as posts
 import runs
+import slices
 from formats import PipeError, infra
 
-OURS = (b"tools/pipe/", b"tools/release/lib/")
+OURS = (b"tools/pipe/", b"tools/release/lib/", b"pipeline/image/")
 STARTS = 3       # an engine that dies without an answer is started again, it goes on where it was
 UP_S = float(os.environ.get("PIPE_UP_S", 60))
+GONE_S = 75      # so long systemd may take to end a unit of the same name: its TimeoutStopSec, and a little
 LONGEST_S = int(os.environ.get("PIPE_UNIT_MAX_S", 8 * 3600))   # so long the unit lives at most, whoever forgets it
 
 
@@ -49,14 +52,19 @@ def checkout(repo, commit, folder):
         pass
 
 
-def start(unit, folder, argv, log):
-    """Detached: a unit of this user's systemd, which stays when nobody is logged in. PIPE_DETACH=process: a plain process."""
+def start(unit, folder, argv, log, up=lambda: False):
+    """Detached: a unit of this user's systemd, which stays when nobody is logged in; on a machine whose jobs have a limit together a unit of
+    the system, below that limit (slices.py). PIPE_DETACH=process: a plain process. up() says whether the engine is there."""
     env = {k: v for k, v in os.environ.items() if k in ("PATH", "HOME", "LANG", "USER") or k.startswith("PIPE_") and k != "PIPE_MARK"}
     command = [sys.executable, f"{folder}/tools/pipe/pipe", *argv]
     if os.environ.get("PIPE_DETACH") == "process":
         with open(log, "ab") as f:
             subprocess.Popen(command, cwd=folder, env=env, stdin=subprocess.DEVNULL, stdout=f, stderr=f, start_new_session=True)
         return
+    limits = ["-p", "KillMode=mixed", "-p", "TimeoutStopSec=60", "-p", f"RuntimeMaxSec={LONGEST_S}", "-p", f"StandardOutput=append:{log}", "-p",
+              f"StandardError=append:{log}"]
+    if slices.limited():
+        return _start_below(unit, folder, [*limits, *(f"--setenv={k}={v}" for k, v in env.items()), "--", *command], log, up)
     user = env["USER"] if "USER" in env else str(os.getuid())
     subprocess.run(["sudo", "-n", "loginctl", "enable-linger", user], stdin=subprocess.DEVNULL, capture_output=True)
     here = {**os.environ, "XDG_RUNTIME_DIR": os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"}
@@ -64,12 +72,33 @@ def start(unit, folder, argv, log):
         if os.path.exists(f"{here['XDG_RUNTIME_DIR']}/bus"):
             break
         time.sleep(0.1)
-    words = ["systemd-run", "--user", "--quiet", "--collect", f"--unit={unit}", f"--working-directory={folder}", "-p", "KillMode=mixed",
-             "-p", "TimeoutStopSec=60", "-p", f"RuntimeMaxSec={LONGEST_S}", "-p", f"StandardOutput=append:{log}", "-p", f"StandardError=append:{log}"]
-    r = subprocess.run([*words, *(f"--setenv={k}={v}" for k, v in env.items()), "--", *command], env=here, stdin=subprocess.DEVNULL,
-                       capture_output=True, text=True)
+    words = ["systemd-run", "--user", "--quiet", "--collect", f"--unit={unit}", f"--working-directory={folder}", *limits]
+    _systemd_run([*words, *(f"--setenv={k}={v}" for k, v in env.items()), "--", *command], here)
+
+
+def _systemd_run(words, env=None):
+    r = subprocess.run(words, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True)
     if r.returncode:
         raise infra(f"systemd did not start the run as a unit of its own, and it must outlive this connection: {r.stderr.strip()[-300:]}")
+
+
+def _start_below(unit, folder, rest, log, up):
+    """A unit of the system with this user's uid, in a slice of its own below the limit of all jobs. Whatever ends the unit, systemd then
+    starts slices.py, which ends the slice."""
+    of, until = slices.name_of(unit), time.monotonic() + GONE_S
+    while slices.show(unit, "ActiveState") not in ("inactive", "failed", ""):
+        if up():
+            return   # somebody else started it a moment ago
+        if time.monotonic() > until:
+            raise infra(f"{unit} has no engine, and systemd has not ended it after {GONE_S} s")
+        time.sleep(0.2)
+    if slices.show(of, "ActiveState") not in ("inactive", ""):
+        slices.end(of)
+    with open(log, "ab"):   # systemd would make it, as root
+        pass
+    after = shlex.join([sys.executable, "-I", "-S", f"{folder}/tools/pipe/slices.py", of, f"{unit}.service"])
+    _systemd_run(["sudo", "-n", "systemd-run", "--quiet", "--collect", f"--unit={unit}", f"--slice={of}", f"--uid={os.getuid()}", f"--gid={os.getgid()}",
+                  f"--working-directory={folder}", "-p", "OOMPolicy=continue", "-p", f"ExecStopPost={after}", *rest])
 
 
 def hold(folder, unit, argv, repo, commit, say=print):
@@ -83,7 +112,7 @@ def hold(folder, unit, argv, repo, commit, say=print):
                 break
             checkout(repo, commit, trees)
             say(f"starts {unit}" + (" again: its engine ended without an answer" if n else ""))
-            start(unit, trees, argv, f"{post.folder}/engine.log")
+            start(unit, trees, argv, f"{post.folder}/engine.log", post.held)
             until = time.monotonic() + UP_S
             while not post.held() and post.end() is None and time.monotonic() < until:
                 time.sleep(0.05)
@@ -102,6 +131,7 @@ def hold(folder, unit, argv, repo, commit, say=print):
 
 def tidy(repo, days=runs.KEEP_DAYS):
     """What killed helpers left at once, and after a time the post boxes and checkouts of ended runs and what killed engines left."""
+    slices.sweep()
     place = os.path.abspath(os.path.expanduser(os.environ.get("PIPE_RUNS") or "~/kiln-runs"))
     entries = lambda folder: list(os.scandir(folder)) if os.path.isdir(folder) else []
     for e in entries(f"{place}/.post"):

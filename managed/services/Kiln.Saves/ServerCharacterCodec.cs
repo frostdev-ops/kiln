@@ -51,17 +51,36 @@ internal interface IServerCharacterLooks
     Action CommitShape(CharacterKey key, ShapeFactors shape) =>
         throw new NotSupportedException("Kiln.Visuals is unavailable for a server character's body shape.");
 
+    // Throws InvalidDataException for a shape's proportions that name no bone or group of the body.
+    void ValidateShape(ShapeFactors shape) { }
+
     // The character's carried body shape for a captured profile (null: the game's size, or none known).
     ShapeFactors? CaptureShape(CharacterKey key) => null;
 }
 
 // A typed body shape (char-1b-body, Kiln's BodyShape): "appearance": {"set": {"shape": {"height": 1.2, "width": 1.1}}}.
-// Every factor finite and above 0; a factor left out follows the height.
+// Every factor finite and above 0; a factor left out follows the height. Since 0.2.0-dev.33.34 also the proportions:
+// "shape": {"height": 0.8, "proportions": {"legs": {"length": 0.75, "thickness": 1.3}, "bones": {"j40": {"length": 1.2}}}}.
 internal sealed record ShapeFactors(float Height = 1f, float? Width = null, float? Labels = null, float? Colliders = null,
-    float? Step = null, float? Camera = null)
+    float? Step = null, float? Camera = null, ProportionFactors? Proportions = null)
 {
-    internal IEnumerable<float> All() => new float?[] { Height, Width, Labels, Colliders, Step, Camera }.OfType<float>();
+    internal IEnumerable<float> All() => new float?[] { Height, Width, Labels, Colliders, Step, Camera }.OfType<float>()
+        .Concat(Proportions?.All() ?? []);
     internal bool IsNormal => All().All(f => f == 1f);
+}
+
+// One part's or bone's factors of the game's length and thickness (Kiln's BoneSize).
+internal sealed record SizeFactors(float Length = 1f, float Thickness = 1f);
+
+// A typed BodyProportions: parts, and bones or groups by name.
+internal sealed record ProportionFactors(SizeFactors? Head = null, SizeFactors? Neck = null, SizeFactors? Torso = null,
+    SizeFactors? Arms = null, SizeFactors? Hands = null, SizeFactors? Legs = null, SizeFactors? Feet = null,
+    Dictionary<string, SizeFactors>? Bones = null)
+{
+    // a bone written as null has no size: NaN, which the factor check refuses
+    internal IEnumerable<float> All() => new[] { Head, Neck, Torso, Arms, Hands, Legs, Feet }.OfType<SizeFactors>()
+        .Concat(Bones?.Values.Select(b => b ?? new SizeFactors(float.NaN)) ?? [])
+        .SelectMany(s => new[] { s.Length, s.Thickness });
 }
 
 // A typed appearance: names from the look catalog; null leaves that part as it is.
@@ -224,7 +243,11 @@ internal sealed partial class ServerCharacterCodec : IServerCharacterCodec
             case CharacterPart.Appearance:
                 var look = Read<AppearanceValue>(rule);
                 Require(look.Data is null || look.Data.Length == 38, "Appearance data must be the 38 creator bytes.");
-                if (look.Shape is { } shape) CheckShape(shape);
+                if (look.Shape is { } shape)
+                {
+                    CheckShape(shape);
+                    if (shape.Proportions is not null) LookCatalog.ValidateShape(shape);
+                }
                 if (look.Names() is { } named)
                 {
                     foreach (var name in named.All()) CheckName(name);

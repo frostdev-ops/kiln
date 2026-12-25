@@ -440,6 +440,15 @@
         }
       ]
     },
+    "@world/ResolveActorCollider.submerge": {
+      "comment": "since 0.2.0-dev.33.34: where the movement step (rules/ResolveActorCollider) takes the body's ServerSubmerge from, as the slot at the iterator's Actor slot + world/resolve.submerge (server 0x96e4d, client on the same bytes, 27410843 / 27410447). Both its calls of the shape builders pass that address, and server_submerge passes its own ServerSubmerge to the same builders (server 0x91f84 / 0x9200a). kiln.world reads submergeDepth there at the step's entry, for the low seats of a ridden creature (docs/re/rider-mount-contact.md). Part of no feature: without it soft ground counts as firm.",
+      "find": [
+        {
+          "scope": { "symbol": "rules/ResolveActorCollider", "size": 1600 },
+          "pattern": "89 5C 24 30 8B 00 89 44 24 28 48 8B 46 {world/resolve.submerge:d8} 48 89 44 24 20 E8"
+        }
+      ]
+    },
     "world/InsideVoxelCollision": {
       "comment": "since 0.2.0-dev.33.28: bool isInsideVoxelCollision(ProgramContext* rcx, const Actor* rdx, const WorldTransform* r8, VoxelGrid* r9): one point above the player (1.5 m, 0.9 m when low) in a completely filled voxel cell. One caller, player_control_not_predicted, for a player who counts as falling: true starts the emergency teleport in the same step. The teleport for leaving the playable area does not ask it. kiln.world answers false for a player in its care (docs/re/rider-recovery.md, Stock emergency return; server 0x3c130, client 0x2205f0 on 27410843 / 27410447)",
       "find": [
@@ -526,6 +535,9 @@
       "min_votes": 1
     },
     "world/slice.layout": {
+      "min_votes": 1
+    },
+    "world/resolve.submerge": {
       "min_votes": 1
     }
   },

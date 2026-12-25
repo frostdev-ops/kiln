@@ -150,7 +150,7 @@ Width 1.048 on 33.19 drew the body unchanged (1.048, about 5 % larger) with the 
 the tilt alone: at (1.3, 0.75, 1.3) the body draws at 1.3 and the hand slot at 0.75 ("down by the feet"); at (1.3, 1.2,
 1.3) the body draws at 1.3 and the slot at 1.2 ("slightly low"). Kiln's `visuals.body_scale` therefore writes one scale on
 all three axes since bug-body-scale-3319 (`body_scale_core.h` `drawn_scale`): the scale the game would draw the entity at,
-times the shape's height; a `Width` is not drawn (that needs a pose-level path, section 7).
+times the shape's height; this path draws no `Width` (since 0.2.0-dev.33.34 the bones' sizes do, 3.9).
 
 ### 3.2 Colliders: they already follow the scale **[read, S 27410843, C 27410447]**
 
@@ -406,6 +406,23 @@ first link in a run of the game no Kiln code runs in the attachment step. The fi
 from then on each attachment passes the gate's stub, which finds no subscriber and returns (read:
 `native/core/src/services/game_functions_core.cpp`, one install per tap, the `live_subs == 0` return).
 
+### 3.9 Proportions and the drawn width, 0.2.0-dev.33.34 **[design; not yet seen in a real game]**
+
+A model has one scale (3.1) but a joint has three, so the width and `BodyShape.Proportions` are drawn on joints:
+
+- Managed (`Looks/BodyProportions.cs`) resolves the parts, the names and groups and `Width / Height` into one length and
+  one thickness per joint of the player's 102, and hands the joints that aren't (1, 1) to `BoneSinks.Proportions`. A host
+  does that for its own world; joined clients get the list on `kiln:body-proportions` (`Looks/ProportionSync.cs`).
+- Native (`bone_layer`, capability `visuals.body_proportions`): a length moves the joints that follow, in the finished
+  pose of the graph evaluator. A thickness can't go into the pose, where children inherit a joint's scale and a bent
+  elbow would shear the hand: it is multiplied onto the finished matrices, joint by joint.
+- In the pose a joint's place is multiplied by its parent's (length, thickness, thickness), so a thickness also moves the joints
+  that follow out to the sides, without making them thicker. The head (joints 18 to 38 under joint 17) is one block by joint 17's
+  two factors: a single face joint's length is not read. On the matrices the thickness goes across the bone, for the head and
+  the two shoulders (39, 69) on all three axes (`body_proportions_core.h`).
+- A length on a joint that none follows (5, 9, the finger ends, the helpers from 95 up) moves nothing; managed logs the name once.
+- Colliders, step height and camera are untouched by it (3.2 to 3.4 go by `BodyShape`'s factors).
+
 ## 4. R5: the retarget nodes and what selects them
 
 ### 4.1 The graph **[read, kfc: `21319e83-5087-4fff-8795-22997843649e`, 2944 nodes, skeleton `87b29df6...`]**
@@ -541,9 +558,8 @@ feature turns off when its bytes change.
   `World.SetTransformScale` with unequal axes the game's own drawing still puts held items at the per-axis hand, and
   `visuals.body_attach` only turns them (open: make the drawn `RenderTransform` uniform for such holders too, then retire
   the tap).
-- A drawn `Width` separate from the height: the game has no per-axis model scale (3.1). Candidates: a model-space scale of
-  the skinning palette (the copy into the ring buffer, models.md "How the client poses it") together with the same scale
-  on the slot matrices' bone part (C 0x92b3f0), both per entity, on the client.
+- A drawn `Width` separate from the height: answered in 0.2.0-dev.33.34 by a thickness per bone (3.9), not by a model
+  scale; not yet seen in a real game.
 - Slot items modelled along another axis than +y under unequal axes (3.8). Weapons and tools run along +y (models.md),
   which Kiln's y-first split keeps on the hand's line. The game's split keeps z exact instead, so an item whose long axis
   is z or x (bow ammunition, back items, shields: not checked) may now lean off its slot's line by up to the angle the

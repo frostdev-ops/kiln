@@ -201,8 +201,8 @@ def cgroup_parent(build=False):
 
 
 def inside(image, *cmd, **kw):
-    """Runs one of the image's own programs, as root (it reads every file), without a network and without any mount."""
-    return docker("run", "--rm", "--network", "none", "--read-only", "--entrypoint", cmd[0], image, *cmd[1:], **kw)
+    """Runs one of the image's own programs, as root (it reads every file), without a network and without any mount, below the limits of this job."""
+    return docker("run", "--rm", *cgroup_parent(), "--network", "none", "--read-only", "--entrypoint", cmd[0], image, *cmd[1:], **kw)
 
 
 def settings(image):

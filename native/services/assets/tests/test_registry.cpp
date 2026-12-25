@@ -605,6 +605,17 @@ int main() {
         op_revert_owner(gen1);
         expect(item, "GAME-ITEM", "still gone with the copy it was made from");
         clear();
+        // kiln.visuals' hidden regions (body_regions.cpp regions_refresh): over the game's copy, then over a later mod's
+        compose(skills, item, "+regions", KILN_ASSET_PUT_OVERRIDE);
+        over(newer, item, "HEAD");
+        expect(item, "HEAD", "the mod that comes later wins");
+        check(!store_serves(skills, &a), "and the service learns it");
+        compose(skills, item, "+regions", KILN_ASSET_PUT_OVERRIDE);
+        expect(item, "HEAD+regions", "made again in the mod's copy: on top of it");
+        check(store_serves(skills, &a), "and served");
+        op_revert_owner(newer);
+        expect(item, "GAME-ITEM", "that mod gone: its bytes with it");
+        clear();
     }
 
     std::puts("-- 13d: the source put again: the same bytes keep the composed copy, other bytes replace it");

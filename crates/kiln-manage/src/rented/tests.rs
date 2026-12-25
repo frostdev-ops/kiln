@@ -28,7 +28,7 @@ fn write(root: &Path, rel: &str, data: &[u8]) {
 fn plan_of(base: &Path, work: &Path, f: &Fake) -> Plan {
     let changes = plan::diff(base, work).unwrap();
     let mut p = Plan { format: 1, id: "p1".into(), server: "s".into(), created: "now".into(), what: "add".into(), title: "t".into(),
-        changes, upload_bytes: 0, upload_files: 0, notes: vec![], base: Default::default() };
+        changes, upload_bytes: 0, upload_files: 0, notes: vec![], base: Default::default(), boot_old_kiln: None };
     p.base = mirror::fingerprint(&mut session(f), &p.places()).unwrap();
     p
 }
@@ -288,7 +288,7 @@ fn the_engine_receipt_on_the_host_names_no_path_of_this_pc() {
     write(&work, "kiln/state/server-library.json", serde_json::to_string(&serde_json::json!({ key.clone(): { "payload": "x" } })).unwrap().as_bytes());
     let changes = plan::diff(&base, &work).unwrap();
     let mut p = Plan { format: 1, id: "p1".into(), server: "s".into(), created: "now".into(), what: "add".into(), title: "t".into(),
-        changes, upload_bytes: 0, upload_files: 0, notes: vec![], base: Default::default() };
+        changes, upload_bytes: 0, upload_files: 0, notes: vec![], base: Default::default(), boot_old_kiln: None };
     p.base = mirror::fingerprint(&mut session(&f), &p.places()).unwrap();
     push::push(&mut session(&f), &layout, &p, &work, &mut NoProgress).unwrap();
     let there = String::from_utf8(f.read("kiln/state/server-library.json").unwrap()).unwrap();
@@ -508,7 +508,7 @@ fn a_kiln_install_on_a_host_that_refuses_one_temporary_name_puts_that_file_and_t
     let q = super::quirks::Quirks::load(&layout);
     assert!(q.direct_upload);
     assert_eq!(q.refused.as_deref(), Some(EW));
-    assert_eq!(q.learned_by.as_deref(), Some(crate::VERSION));
+    assert_eq!(q.learned_by.as_deref(), Some(crate::version()));
     let v2 = bundle_ew(&dirs, t.path(), "b");
     let p = super::kiln::plan_at(&dirs, "gp", layout.clone(), &mut session(&f), &v2, &mut NoProgress).unwrap();
     assert!(p.notes.iter().any(|n| n.contains("refuses temporary file names")), "{:?}", p.notes);
@@ -681,7 +681,7 @@ fn staged_paths_in_errors_read_as_the_game_folder_path() {
 
 fn learned_direct(layout: &Layout) {
     std::fs::create_dir_all(&layout.root).unwrap();
-    std::fs::write(layout.root.join("host.json"), serde_json::json!({ "directUpload": true, "refused": EW, "learnedBy": crate::VERSION }).to_string()).unwrap();
+    std::fs::write(layout.root.join("host.json"), serde_json::json!({ "directUpload": true, "refused": EW, "learnedBy": crate::version() }).to_string()).unwrap();
 }
 
 /// The update's (or install's) last file, the receipt, never gets through, and the host refuses every `.kiln-rm-` name
@@ -977,4 +977,38 @@ fn without_library_copies(shroudforge: bool, stacks_at: &str) {
     }
     assert!(f.read("kiln/mods/owl/M.dll").is_none() && f.read("kiln/mods/other/M.dll").is_some());
     assert!(!f.tree().iter().any(|p| p.contains("stacks/")), "{:?}", f.tree());
+}
+
+/// A boot-phase mod going to a server whose Kiln only reads a boot snapshot is warned about, once, and the plan stands.
+#[test]
+fn a_boot_mod_for_a_server_whose_kiln_needs_a_snapshot_is_warned_about() {
+    let t = temp("rented-boot-old");
+    let dirs = crate::paths::DataDirs::at(t.path().join("data"));
+    let import = |id: &str, extra: &str| {
+        let d = t.path().join("src").join(id);
+        write(&d, "kiln.mod.json", format!(r#"{{"id":"{id}","name":"Name of {id}","version":"1.0.0","apiVersion":"0.2","entryAssembly":"M.dll"{extra}}}"#).as_bytes());
+        write(&d, "M.dll", id.as_bytes());
+        crate::library::import(&dirs, std::slice::from_ref(&d), &mut NoProgress).unwrap().imported.pop().unwrap()
+    };
+    let early = import("early", r#","boot":true"#);
+    let plain = import("plain", "");
+    let host = |kiln: &str| {
+        let f = Fake::new();
+        let receipt = format!(r#"{{"format":1,"installId":"r1","installed":"2026-12-23T00:00:00Z","runtime":{{"version":"{kiln}","components":["core"]}},"side":"server","files":[]}}"#);
+        f.file("kiln/.install.json", receipt.as_bytes());
+        f
+    };
+    let plan = |f: &Fake, n: &str, entries: Vec<crate::library::LibraryRef>| {
+        super::ops::plan_at(&dirs, n, Layout::new(t.path().join(n)), &mut session(f), &super::ops::Request::Add { entries }, &mut NoProgress).unwrap()
+    };
+    let old = host("0.2.0-dev.33.33");
+    let w = plan(&old, "a", vec![early.clone(), plain.clone()]).boot_old_kiln.expect("warned");
+    assert_eq!((w.mods, w.kiln.as_str(), w.needs.as_str()),
+        (vec!["Name of early".to_string()], "0.2.0-dev.33.33", super::plan::OWN_FILES_SINCE));
+    // no boot mod in the change, a Kiln that reads the game's files, a snapshot on the server: nothing to warn about
+    assert_eq!(plan(&old, "b", vec![plain]).boot_old_kiln, None);
+    assert_eq!(plan(&host("0.2.0-dev.33.34"), "c", vec![early.clone()]).boot_old_kiln, None);
+    let made = host("0.2.0-dev.33.33");
+    made.file("kiln/data/boot-gamedata/0123456789abcdef0123456789abcdef/items.index.json", b"{}");
+    assert_eq!(plan(&made, "d", vec![early]).boot_old_kiln, None);
 }

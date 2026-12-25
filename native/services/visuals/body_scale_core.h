@@ -7,7 +7,7 @@
 //  - Owners: each owner's rows (KilnVisualsBodyShape), the newest row of any owner wins per entity. Writers serialise on
 //    a mutex; every change republishes the whole table (at most kMaxRows entities, calls are rare).
 //  - drawn_scale: the RenderTransform scale the stage writes: the one scale the game draws the entity at, times the
-//    height, on all three axes (the game draws a model at one scale, so a separate width is not drawn).
+//    height, on all three axes (the game draws a model at one scale: a separate width is the bone layer's to draw).
 //  - Labels: one entity's UiOffsets copy scaled by the labels factor from the game's own values, remembered per entity so
 //    the game's values come back when the factor returns to 1, and taken again when the game sets the entity anew.
 #pragma once
@@ -241,9 +241,9 @@ inline float game_drawn_scale(const float s[3]) {
 }
 
 // The RenderTransform scale for a drawn shape: the scale the game would draw the entity at, times the height, on all
-// three axes, so the drawn body and every slot attachment agree. The width is not drawn (the game has no per-axis model
-// scale; it stays on the row for a pose-level path). Set, not multiplied, so a step whose RenderTransform the game did
-// not rewrite never compounds.
+// three axes, so the drawn body and every slot attachment agree. The width is not part of it (the game has no per-axis
+// model scale): body proportions draw it as the thickness of the bones, in the pose (bone_layer.cpp). Set, not
+// multiplied, so a step whose RenderTransform the game did not rewrite never compounds.
 inline void drawn_scale(const float current[3], const Factors& f, float out[3]) {
     const float s = game_drawn_scale(current) * f.height;
     if (!spatial_length(s)) {
@@ -253,8 +253,8 @@ inline void drawn_scale(const float current[3], const Factors& f, float out[3]) 
     out[0] = out[1] = out[2] = s;
 }
 
-// A row whose width is not its height: drawn at its height only (said once in kiln.log).
-inline bool width_not_drawn(const Factors& f) { return f.width != f.height; }
+// A row whose width is not its height: only body proportions draw that (where they are off, said once in kiln.log).
+inline bool width_differs(const Factors& f) { return f.width != f.height; }
 
 // ---- labels: keen::ecs::UiOffsets (healthBarOffset, interactionPromptOffset; each keen::ecs::Offset has localOffset and
 // worldOffset, float3 each) ----

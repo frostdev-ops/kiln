@@ -99,6 +99,8 @@ data):
 
 `op: "visual"` makes a visual template for a new item: a copy of `base` whose ModelResource points at `model`.
 
+`op: "region"` makes the files that hide a part of the player's own body: [Regions of the player's body](#regions-of-the-players-body).
+
 **One recipe for models and sounds.** A step may name its own cooker with `"tool"`, which defaults to the file's
 `tool`, which defaults to `modelcook`. A mod with models and sounds keeps one `cook.json`:
 ```json
@@ -233,7 +235,8 @@ Each model is decoded again with tools/kfc and checked:
 - the content hash matches the blob (kiln.assets' SHA-256 rule);
 - ranges and indices are valid;
 - the materials exist in the game, or are blocks of this mod;
-- the winding is like vanilla's;
+- the model has normals. When more than 5 % of the faces point away from theirs, the cook warns and goes on. A back face with a front twin
+  (the same three places, the other way round: a hair or a leaf lit alike on both sides) doesn't count;
 - the fields, vertex format and renderData category are the same as the base's;
 - positions come back within the quantization step (≈ 1 µm on a sword), normals within 0.5 %, UVs within f16
   precision.
@@ -471,6 +474,49 @@ model; only the behaviour is a copy of the Vukah's.
 
 **Afterwards:** quit the game, then `tools/client/client.sh undeploy --real`. Don't use `level`, `xp` or `skillpoints` for these checks: on a real client they can fire Steam achievements.
 
+## Regions of the player's body
+
+Since 0.2.0-dev.33.34. Not yet seen in a real game.
+
+A **region** is a part of the game's own body that a mod can hide: the ears, say, so that the mod's own can take their place. The mod says
+where the part is. The cook on the player's PC does the rest: for every model of that body slot in the player's game (every head, of both
+sexes) it makes a patch that closes the skin over the part, curved like the skin around it. The player keeps their own face and skin. The
+files are made from the game's data, so they stay in `assets/cooked/` and no package holds them (`kiln pack` stops at one, KILN047).
+
+A `bodyRegions` block needs no step in `cook.json`:
+```json
+{ "format": 1,
+  "bodyRegions": {
+    "human-ears": { "name": "Ears", "of": "Head",
+      "volumes": [ { "center": [0.1, 1.733, -0.024], "radii": [0.034, 0.076, 0.056], "mirror": true } ] } } }
+```
+A region that code defines needs a step, since the cook can't see code: `{ "op": "region", "name": "human-ears", "of": "Head", "volumes": […] }`,
+with the same values as in the code. A step wins over a block of the same name.
+
+- `of`: the body slot whose models the part is cut from: `Head`, `Hair`, `EyeBrow`, `Beard`, `Neck`, `Collar`, `Chest`, `Waist`, `Crotch`,
+  `UpperArms`, `LowerArms`, `Hands`, `UpperLegs`, `LowerLegs` or `Feet`.
+- `volumes`: ellipsoids, each with a `center` and `radii` in metres. They are written in the rest pose of the glTF that
+  `kiln skeleton player` writes: y up, +z forward. `"mirror": true` takes the other side of the body too.
+- `model`: a closed glTF mesh of yours in the same space, for a shape that ellipsoids don't fit. What is inside it is the region.
+- `bone`: a bone of the player (`j17_Head`) or a group (`Head`, `Neck`, `Spine`, `Arms`, `Hands`, `Legs`, `Feet`, `Body`, …): everything
+  weighted at least half to it.
+
+Give at least one of `volumes`, `model` and `bone`; with several, the region is all of them together.
+
+**What the cook writes:** `assets/cooked/<model>.<shape>.region`, one for each model the region touches. `<shape>` follows from the region's
+values and its mesh file, so two mods with the same region share it. The cook report lists the models it patched and the ones it left, with
+the reason. A file an earlier cook made of a region that has changed or gone is deleted. A dedicated server makes none.
+
+**Limits:**
+- A region that touches no model of its slot is an error, in one line that names it. A player's cook goes on without that region.
+- One region hides one part of a model. Where it reaches into a part with another material, those vertices stay, and the cook says so.
+- Cloth is not patched.
+- Hair and beards are loose strips rather than a skin, so they get no patch: a strip goes whole when at least half of it, or its root on the
+  scalp, is inside the region, and otherwise stays as it is (the cap under the hair stays too).
+- The patch does not move with the model's own shapes (the ones a hood or hat uses).
+- A piece that lies in the region as a whole (nothing of it sticks out to join) is only folded away.
+- Try your volumes on several heads: their shapes differ, and a volume that is too tight leaves a rim or a hollow.
+
 ## Physics
 Since 0.2.0-dev.31 the cook writes **cloth** (a primitive the game simulates as cloth: a banner, a cape, a skirt) and **bone chains** (2 to 8 joints
 of the model's own skeleton that swing: a pendant, a tail, a braid) into a mod's models. The game simulates them on each player's machine with its
@@ -483,7 +529,8 @@ recipe that lists them under `"experimental"` still cooks: that key only matters
 
 ### Step by step
 1. **Model it.** Cloth is one glTF primitive of its own (its own material slot in Blender), with real triangles: a quad strip, a cape, a skirt.
-   Chains are a line of bones of **your own skeleton**, each link with a length, nothing hanging below the last. Keep scale 1 everywhere.
+   Chains are a line of bones of **your own skeleton** (or your [own bones on the player](#own-bones)), each link with a length, nothing hanging
+   below the last. Keep scale 1 everywhere.
 2. **Say what moves.** Write the model's entry in `assets/physics.json` (below): for cloth, `pin` per vertex (1 on the edge that holds, 0 on what
    hangs); for a chain, its first and last swinging bone. Or let the Blender helper write it from a painted vertex group
    ([From Blender](#from-blender)). For a creature's body, put the same entries in the body block instead
@@ -519,11 +566,16 @@ One file names every model's physics, by the model file's path in the mod (as a 
 | `damping` (chain) | 0.01, [0, 0.99] | float32; values outside [0, 0.99] warn |
 | `stiffness`, `bendStiffness` (chain) | 10000, [1, 1000000]; 5, [0, 1000000] | the game's own coefficients (float32); values outside warn |
 | `particleRadius` | 0, [0, 1] m | stored in u16 millimetres (up to 65.535 m); values above 1 m warn |
+| `gravityScale` (chain, since 0.2.0-dev.33.34) | 1, [0, 2.55] | how much of gravity pulls on the chain; 0 floats |
+| `angleLimit` (chain, since 0.2.0-dev.33.34) | none, [0, 180] | the degrees each link may bend away from its rest |
+| `reach` (chain, since 0.2.0-dev.33.34) | 1, 2, 3, 3… m | how far each joint may get from where the pose has it: one number, or up to 7 from the root on, the last standing for the joints after it |
+| `inertia` (chain, since 0.2.0-dev.33.34) | 0.2, [0, 2] | how much of the body's own motion the joints take over |
 | `colliders` (chain, since 0.2.0-dev.33.28) | none; up to 4 work ([Limits](#limits)) | spheres `{ "type": "sphere", "x", "y", "z", "radius", "joint" }` the chain does not pass through, written like a cloth's. Spheres only: the game reads no capsule for a chain, and gives a chain with more than 4 none of them (the cook warns) |
 
 Everything else is fixed: cloth wind 2, drag 0.6, lift 0.3, linear inertia 0.6, angular and centrifugal inertia 0.3, tether stiffness 0.6, phase
-compression 0.8 and stretch 1, motion stiffness 1, friction 0.5, solver 300 Hz, motion radii 4 m; chains gravity 9.81, linear inertia 0.2, angular
-and centrifugal inertia 0.2, friction 0.1, drag 0, compression 0.7, stretch 1, motion radii 1, 2, 3, 3, 3, 3, 3 m, no angle limit.
+compression 0.8 and stretch 1, motion stiffness 1, friction 0.5, solver 300 Hz, motion radii 4 m; chains gravity 9.81 (times `gravityScale`), angular
+and centrifugal inertia 0.2, friction 0.1, drag 0, compression 0.7, stretch 1, and, unless the chain gives its own, linear inertia 0.2, motion radii
+1, 2, 3, 3, 3, 3, 3 m and no angle limit.
 
 ### A mane and a tail
 A horse of the mod's own, with a mane of three joints hanging from the second neck joint and a tail of four hanging from the pelvis:
@@ -562,7 +614,7 @@ own joints.
   cloth meshes per model, 255 colliders per model (u8/u16 field widths). A model with cloth has **one LOD** and **no morph target on a cloth
   primitive** in this version. A non-unit `globalScale` or tuning numbers outside the known-to-work ranges warn and cook as asked.
 - **Chains** need a **skeleton of the mod's own** (a skeleton step or a body's model): the game's skeletons, the player's too, are moved by the
-  game's animations, so none of their joints can swing. The root's parent stays animated (the anchor, joint index < 256), a chain is 2 to 8 joints
+  game's animations, so none of their joints can swing; bones of your own on the player's skeleton can ([Own bones](#own-bones)). The root's parent stays animated (the anchor, joint index < 256), a chain is 2 to 8 joints
   (more would overrun the game's fixed storage), no joint swings in two chains, bones are rigid and unit scale in this version, links have a
   length, and the rest shape spans 1 to 65,535 mm (u16). Chains longer than 32.7675 m, children hanging below a swinging joint, clips animating a
   swinging joint, chain collider spheres on a swinging joint, non-unit `globalScale`, and tuning numbers outside the known-to-work ranges all warn
@@ -597,6 +649,78 @@ say (all 320 cloth meshes of the game keep these relations), totals; every swing
 each chain's packed rest shape within half a code of its stored matrices. Engine facts: [docs/re/models.md](../../re/models.md) section 9.
 
 Sample: `mods/samples/ModelPhysics` (a banner from `assets/physics.json` and a three-joint pendant from a body block). Lab test: `mods/tests/model-physics-test` (a dedicated server: the cooked files through kiln.assets and the game's reflection; nothing is drawn there). Guided check `16e-cc16e` with its fixture `mods/tests/model-physics-client` (a banner to place, a worn cape, a creature with a pendant; [client-pass.md](../client-pass.md)).
+
+## Own bones
+Since 0.2.0-dev.33.34, not yet seen in a real game. A mod gives the player's character bones of its own: a **bone set** hangs them below any of the
+player's 102, models are skinned to them as to any bone, and they swing by themselves, are moved by [clips](#clips-for-bones) and code, or both.
+The game goes on playing its own animations on the player's bones. The blocks, the code (`CharacterBones`) and the limits:
+[character-bones.md](character-bones.md).
+
+### The set's file
+1. Write the player's skeleton from your game: `kiln skeleton player player.glb --body none`. A body written with it is the game's: it never goes
+   into your mod.
+2. In Blender, add your bones to the armature below any of the player's. Name them with letters, digits and `_` (`tuft_0`), not `j` and a digit; 1 to
+   153 of them. Keep scale 1 (Ctrl+A, All Transforms).
+3. Keep all 102 of the player's bones, each on its parent. Where one is more than 2 mm from where the game has it, the cook warns: your bones are
+   placed against the game's.
+4. Export as glTF. A mesh in this file isn't read, but it ships with the file: leave `reference_body` out of the export.
+
+Name the file in a blocks file, or declare the set in code and give it a step in `assets/cook.json`
+(`{ "op": "boneSet", "name": "tufts", "model": "models/tufts_bones.gltf", "swing": [ … ] }`):
+```json
+{ "boneSets": {
+    "tufts": { "model": "models/tufts_bones.gltf",
+               "swing": [ { "rootJoint": "tuft_0", "tipJoint": "tuft_2", "particleMassKg": 0.1,
+                            "colliders": [ { "type": "sphere", "x": 0, "y": 1.62, "z": 0, "radius": 0.11, "joint": "j17_Head" } ] } ] } } }
+```
+A line under `swing` is written like a chain of [physics.json](#assetsphysicsjson), with the same numbers and limits (2 to 8 joints a line), over
+bones of your own. It hangs on the bone above `rootJoint`: a bone of the player's, or one of yours that doesn't swing.
+
+### Models on a set
+A look names the set it is weighted to: `"look": { "model": "models/plume.glb", "bones": "tufts" }`. A step of `cook.json` takes `"bones"` too.
+Export the model from the same armature, weighted to the player's bones and yours; it needs none of your bones it has no weight on. `attach` may name a
+bone of the set for a mesh without a skin. Cloth of the model is written in `assets/physics.json` as ever, weighted to bones that don't swing; its
+chains come from the set, so it names none of its own there. One glTF file is cooked on one skeleton: give a second look with another set, or none, a
+copy of the file. A set is of the mod that declares it: another mod's models can't be cooked on it.
+
+**Where a look on a set can be worn** depends on the set:
+
+| The set | Where |
+|---|---|
+| Every bone of yours swings | Anywhere a look goes, the game's own slots too (armor, cosmetics, hair and beards, body parts) |
+| Some bone doesn't swing (for a clip or code to move) | A part in a place of your own (`bodyParts` with `"place"`). In the game's own slots the game poses the model itself, so Kiln refuses the look there and names the bone |
+
+### What the cook writes
+`assets/cooked/<set>.kbones` (your bones, their rest and what swings), and for a set with a bone that doesn't swing `assets/cooked/<set>.skeleton`, the
+player's skeleton with your bones after it, under a GUID that follows from the mod's id and the set's name (`"was"` keeps it through a rename), with
+its entry in `assets.json`. That file is a copy of the game's skeleton, made on each machine from its own game: it is in `assets/cooked/`, which never
+ships (`kiln pack` stops at one, KILN047). A server's cook writes the same files.
+
+## Clips for bones
+Since 0.2.0-dev.33.34, not yet seen in a real game. A clip is one animation of a glTF file, for the player's bones, a set's own, or both: Kiln lays it
+over the game's animation, while a state you name lasts or when code plays it.
+
+Animate the armature of `kiln skeleton player` (with your set's bones added, for those). Export the animation; nothing else in the file is needed.
+
+```json
+{ "boneClips": {
+    "nod": { "gltf": "models/nod.glb", "bones": { "Head": 0.7, "Neck": 0.3 } },
+    "wag": { "gltf": "models/wag.glb", "set": "tufts" } } }
+```
+| Key | Meaning |
+|---|---|
+| `gltf` | The file. A clip holds your motion only, no game data |
+| `animation` | Which animation, when the file has several |
+| `set` | The bone set whose bones it moves too |
+| `bones` | The bones it moves, a list or each with a weight 0 to 1: bones (`j17`, `j17_Head`, a set's bone by name) and groups (`Head`, `Neck`, `Shoulders`, `Spine`, `Hips`, `ArmL`, `ArmR`, `HandL`, `HandR`, `LegL`, `LegR`, `FootL`, `FootR`, `Arms`, `Hands`, `Legs`, `Feet`, `Body`). A single bone's weight wins over its group's. Left out: every bone the animation moves |
+| `keepsDirection` | Bones of the player's that keep the direction the game gave them while the ones above them move |
+| `loop` | Default true |
+
+The cook takes what each bone does relative to its parent, 30 times a second, from where the file has it at rest, and carries it onto the game's own
+bones, so a file whose bone axes an editor turned moves the same way. A bone gets a track when the animation takes it away from its rest; a bone
+`bones` names also when it only holds it there. A swinging bone is left to swing. `j0`, the bone the character stands on, is left out unless `bones`
+names it, and a moving object that is no bone (the armature itself) is left out with a warning. It writes `assets/cooked/<name>.kbclip`, at most
+65,535 frames (36 minutes) and 32 MiB. A recipe step for a clip declared in code: `{ "op": "boneClip", "name": "nod", "gltf": "models/nod.glb" }`.
 
 ## Sample
 `mods/samples/ModelSample`:

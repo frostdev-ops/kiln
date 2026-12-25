@@ -2,11 +2,13 @@
 """A run that outlives the connection it was started over, and effects that wait for their machine."""
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
 import unittest
 
+from tests.made_up import PIPE
 from tests.made_up_door import EFFECT, SLOW, Several
 
 
@@ -183,11 +185,25 @@ class Hold(Several):
         self.assertEqual(os.path.getsize(path), so_far, "nothing of it is missing when the end is told")
         self.assertEqual(os.path.getsize(path), len(text.encode()))
 
+    def test_the_engines_checkout_has_the_recipe_of_the_build_image(self):
+        """The steps' files come from git. The image's digest, and the image where it is not there yet, come from the engine's own folder."""
+        import hold
+        image = "pipeline/image"
+        shutil.copytree(f"{os.path.dirname(os.path.dirname(PIPE))}/{image}", f"{self.repo}/{image}", ignore=shutil.ignore_patterns("__pycache__"))
+        subprocess.run(["chmod", "-R", "u+w", f"{self.repo}/{image}"], check=True)   # inside a step the original is read only
+        self.commit()
+        hold.checkout(self.repo, self.git("rev-parse", "HEAD"), f"{self.home}/tree")
+        r = subprocess.run([sys.executable, "-c", "import sys; sys.path.insert(0, sys.argv[1]); import seal; print(seal.digest())", f"{self.home}/tree/tools/pipe"],
+                           capture_output=True, text=True)
+        self.assertRegex(r.stdout, "^[0-9a-f]{64}\n$", r.stderr[-600:])
+        self.assertEqual([], [p for p in self.git("ls-files", image).split("\n") if not os.path.exists(f"{self.home}/tree/{p}")])
+
     def test_the_unit_has_an_end_of_its_own(self):
         from unittest import mock
 
         import hold
-        with mock.patch.object(hold.subprocess, "run") as run, mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": self.home}), mock.patch("hold.os.path.exists", return_value=True):
+        with mock.patch.object(hold.subprocess, "run") as run, mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": self.home, "PIPE_SLICE": ""}), \
+                mock.patch("hold.os.path.exists", return_value=True):
             run.return_value.returncode = 0
             hold.start("u", self.repo, ["run", "all"], f"{self.home}/log")
         words = run.call_args.args[0]

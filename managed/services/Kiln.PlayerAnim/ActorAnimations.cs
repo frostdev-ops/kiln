@@ -21,8 +21,9 @@ public sealed class AnimationLease
 
     /// <summary>Why the request isn't playing, in words, when Kiln knows more than <see cref="Status"/> says; null while it
     /// plays and when there is nothing to add. A number held with <see cref="ActorAnimations.HoldGraphInput"/> says here that
-    /// another hold wins, that the creature's graph has no place left, or what ended it. Other requests say nothing yet. Read
-    /// on the server tick. Since 0.2.0-dev.33.28.</summary>
+    /// another hold wins, that the creature's graph has no place left, or what ended it. A sequence or pose says here that it
+    /// waits for an action of the game's own (since 0.2.0-dev.33.34; not yet seen in a real game). Other requests say nothing
+    /// yet. Read on the server tick. Since 0.2.0-dev.33.28.</summary>
     [ServerOnly, TickThreadOnly]
     public string? Reason { get; internal set; }
 }
@@ -198,6 +199,7 @@ public static unsafe partial class ActorAnimations
     private static void End(Request request, AnimationPlaybackStatus status)
     {
         request.Lease.Status = status;
+        request.Lease.Reason = null;
         Requests.Remove(request.Lease);
         if (Layers.TryGetValue(request.LayerKey, out var layers)) layers.Requests.Remove(request);
     }

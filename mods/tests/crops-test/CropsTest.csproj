@@ -1,7 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!-- Crops lab test mod (kiln#199): prints "crops-test: PASS|FAIL|INFO ..." lines to kiln.log and ends each phase with
-       "crops-test: DONE phase=<A|B> pass=<n> fail=<n>". No player is needed. Build:
-       dotnet build mods/tests/crops-test -c Release -o $KILN_OUT/mods/crops-test --artifacts-path $KILN_OUT/dotnet -->
+       "crops-test: DONE phase=<A|B> pass=<n> fail=<n>". No player is needed. Build
+       it with dotnet build (Release) into $KILN_OUT/mods/crops-test. No double hyphens in this comment: XML forbids
+       them, and MSBuild then can't load the project. -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>

@@ -82,8 +82,13 @@ test("every change is a plan first: add a drop, switch off, remove and put back,
   const drop = page.getByTestId("rented-drop");
   await expect(drop.locator("li").filter({ hasText: "night-owl" })).toContainText("kiln/mods/night-owl");
   await expect(drop.locator("li").filter({ hasText: "emf-thing" })).toContainText("outside kiln/ and mods/");
+  // the plan warns when a mod runs at start and the server's Kiln is too old to give it game data then
+  await mock(page, "bootOld", { mods: ["Night Owl"], kiln: "0.2.0-dev.33.33", needs: "0.2.0-dev.33.34" });
   await page.getByTestId("rented-drop-next").click();
   const plan = page.getByTestId("rented-plan");
+  await expect(plan.getByRole("status")).toContainText("start together with the server: Night Owl. If they read the game's data then, this server's Kiln (0.2.0-dev.33.33)");
+  await expect(plan.getByRole("status")).toContainText("0.2.0-dev.33.34");
+  await mock(page, "bootOld", null);
   await expect(plan.locator("li[data-op=add]")).toContainText("kiln/mods/night-owl");
   await expect(plan.getByText("A backup of everything this replaces or removes", { exact: false })).toBeVisible();
   expect(await mock<unknown[]>(page, "written")).toHaveLength(0);

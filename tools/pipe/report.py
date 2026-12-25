@@ -73,7 +73,7 @@ def state(run):
         elif e["ev"] == "skip" and i > began:
             s.update(state="skipped", because=e["because"])
     for name, s in steps.items():
-        if s["state"] == "ended" and s["verdict"] == "UNSURE" and run.accepted(name, s["key"]):
+        if s["state"] == "ended" and s["verdict"] != "PASS" and run.accepted(name, s["key"]):
             s["accepted"] = run.accepted(name, s["key"])
         s.pop("try_", None)
         if s["state"] != "waiting":
@@ -187,7 +187,8 @@ def _next(run, s):
 # ---------------------------------------------------------------- after a run
 
 def check_lines(run):
-    """PASS  <why> or FAIL  <why>, one line for all checks of the same text, in the order they are declared."""
+    """PASS  <why> or FAIL  <why>, one line for all checks of the same text, in the order they are declared. A PASS that somebody's
+    `pipe accept` made says so."""
     groups = {}
     for s in state(run)["steps"]:
         if s["kind"] in ("check", "lab"):
@@ -196,7 +197,8 @@ def check_lines(run):
     for why, steps in groups.items():
         bad = [s for s in steps if s["state"] != "ended" or (s["verdict"] != "PASS" and "accepted" not in s)]
         if not bad:
-            out.append(f"PASS  {why}")
+            said = [f"{s['step']}: {s['accepted']['reason']}, {s['accepted']['by']}" for s in steps if "accepted" in s]
+            out.append(" ".join(f"PASS  {why}{' (accepted: ' + '; '.join(said) + ')' if said else ''}".splitlines()))
             continue
         worst = formats.worst(s["verdict"] for s in bad if s["state"] == "ended")
         word = worst if worst != "PASS" else "NOT RUN"
@@ -254,5 +256,5 @@ def log(run, name, store):
             out.append(f"--- try {i} of {len(tries)}: {t['verdict']}" + (f", {t['message']}" if t.get("message") else ""))
         out.append("(it was never started)" if t["log"] is None and text is None else "(its log is no longer in the store)" if text is None else
                    text.decode(errors="replace").rstrip("\n"))
-    out += [f"pipe: {f['message']}" for f in r["findings"][:20]]
+    out += ["pipe: " + ": ".join(filter(None, (f.get("file"), f["message"]))) for f in r["findings"][:20]]
     return "\n".join(out)

@@ -143,7 +143,7 @@ class Joined(seal_tests.Sealed):
             r = self.m.result("lib")
             self.assertEqual((1, None), (r["outputs"][0]["size"], r["reused_from"]), f"PIPE_SEAL={how} got the other's cache, or its result")
         self.assertEqual("docker", r["seal"])
-        self.assertEqual(2, len(os.listdir(f"{self.m.store}/cache/obj")))
+        self.assertEqual(2, len([x for x in os.scandir(f"{self.m.store}/cache/obj") if x.is_dir()]))   # beside each: when it was used last
 
     def test_nothing_is_kept_of_a_step_that_ended_before_its_helpers(self):
         self.one("echo half >$PIPE_OUT/o; (sleep 30; echo whole >$PIPE_OUT/o) & exit 0\n")

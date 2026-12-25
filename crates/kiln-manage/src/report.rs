@@ -3476,10 +3476,10 @@ pub fn build(input: &ReportInput) -> Report {
     let mut cx = Ctx { game: game_dir.as_deref(), red: &red, exclude: &input.exclude, files: Vec::new(), left_out: Vec::new(), total: 0, errors: Vec::new(),
         findings: Vec::new() };
     let mut s = String::new();
-    let tool = if input.tool.is_empty() { format!("kiln-manage {}", crate::VERSION) } else { input.tool.clone() };
+    let tool = if input.tool.is_empty() { format!("kiln-manage {}", crate::version()) } else { input.tool.clone() };
 
     let _ = writeln!(s, "Kiln support report");
-    let _ = writeln!(s, "Written {} by {tool} (kiln-manage {}).", rfc(now), crate::VERSION);
+    let _ = writeln!(s, "Written {} by {tool} (kiln-manage {}).", rfc(now), crate::version());
     if red.is_off() {
         let _ = writeln!(s, "{UNREDACTED_NOTE}");
     } else {

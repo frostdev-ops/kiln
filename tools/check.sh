@@ -86,7 +86,8 @@
 #   crates  kiln-manage and kilnctl compile with the features the release builds them with, each alone (`cargo check`): the
 #           library without features, kilnctl. A build of several packages at once turns every package's features on for all
 #           of them, which hides a module that needs a feature it does not ask for (12-23, cook_ahead). About two minutes; no
-#           cargo on this machine = SKIPPED
+#           cargo on this machine = SKIPPED. First tools/launcher/test_one_library.py (a few seconds): the direct and the
+#           Nexus Mods launcher use the same build of the launcher's library, and only the direct one links the self-update
 #   native  NEVER RUN HERE, said on its own line so a PASSED is not read as covering them: the native host suites
 #           (native/**/tests/*_test.sh, test-*.sh and the run.sh drivers, a few CPU hours in all; a test-*.sh marked
 #           "kiln-suite: off" is not one of them) and the Rust tests (cargo test; kiln-manage
@@ -458,17 +459,17 @@ if ! command -v cargo >/dev/null; then
   result crates SKIPPED 0 "no cargo on this machine: kiln-manage was not compiled feature by feature"
 else
   t=$SECONDS bad=()
-  : >"$work/crates.log"
+  python3 -I "$repo/tools/launcher/test_one_library.py" >"$work/crates.log" 2>&1 || bad+=("tools/launcher/test_one_library.py")
   for args in "-p kiln-manage --lib" "-p kilnctl"; do
     read -ra argv <<<"$args"
     (cd "$repo" && cargo check --locked "${argv[@]}") >>"$work/crates.log" 2>&1 || bad+=("cargo check --locked $args")
   done
   if ((${#bad[@]})); then
-    grep -E '^error' "$work/crates.log" | sort | uniq -c | head -10
-    result crates FAILED $((SECONDS - t)) "does not compile on its own features: $(printf '%s; ' "${bad[@]}")(log: $work/crates.log)"
+    grep -E '^(error|AssertionError)' "$work/crates.log" | sort | uniq -c | head -10
+    result crates FAILED $((SECONDS - t)) "does not compile on its own features, or is not one library: $(printf '%s; ' "${bad[@]}")(log: $work/crates.log)"
     failed+=(crates)
   else
-    result crates OK $((SECONDS - t)) "kiln-manage without features, kilnctl"
+    result crates OK $((SECONDS - t)) "kiln-manage without features, kilnctl; one launcher library"
   fi
 fi
 

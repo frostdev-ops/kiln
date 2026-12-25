@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // The rider doesn't hold the mount back: the production hooks and taps over the real dispatcher, with a stand-in for the
 // game's movement step that chooses a second id, runs its sweep and reads the hit list the way the game does.
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
@@ -27,6 +28,7 @@ using PushTap = gf::world::riderContact::tap_pushLookup;
 constexpr int kStorage = 0x40, kKind = 0x10, kActorState = 0xbf8, kHitCount = 0x1c48, kHitEntity = 4, kStride = 104;
 constexpr int kFound = 0x20;
 constexpr int kShapeHeight = 4, kShapeStep = 12;
+constexpr int kSubmergeSlot = 0x48, kSubmergeDepth = 0;
 constexpr float kLow = 1.0f, kHigh = 1.56f;  // seats on the stand-in's shape, whose top is at 1.10 m
 constexpr uint64_t kGrounded = 1, kFlying = uint64_t{1} << 39;
 constexpr uint32_t kMount = 100, kOther = 101, kRider = 16, kSecondRider = 17, kThirdRider = 18, kStranger = 55;
@@ -155,12 +157,14 @@ void setup(const std::vector<std::string>& missing = {}) {
 }
 
 kw::mount_contact::Config config() {
-    return {&g_world, kStorage, kKind, kActorState, kHitCount, kHitEntity, kStride, kFound, kShapeHeight, kShapeStep};
+    return {&g_world, kStorage,     kKind,      kActorState,   kHitCount,     kHitEntity,
+            kStride,  kFound,       kShapeHeight, kShapeStep,    kSubmergeSlot, kSubmergeDepth};
 }
 void arm() { kw::mount_contact::arm(7, config(), &warn); }
 
 alignas(16) uint8_t g_actor[0x1000]{};
-void* g_slots[4]{g_actor, nullptr, nullptr, nullptr};
+void* g_slots[16]{g_actor};
+float g_submerge[8]{};  // the mount's ServerSubmerge: submergeDepth first
 void actor(uint64_t flags) { std::memcpy(g_actor + kActorState, &flags, sizeof flags); }
 
 // One movement step of `entity` in `job`'s world.
@@ -287,6 +291,72 @@ void low_seats() {
     setup();
     arm();
 }
+
+// In soft ground the game lifts the shape it moves: its floor is the depth + 0.1 where that is more than the step
+// height. A seat that is high on firm ground is then reached by it. Measured in a lab on the real server: a mount with
+// its seat 1.298 m up and 0.72 m ahead of its middle went backwards from about 0.95 m of tar.
+void soft_ground() {
+    void*& component = g_slots[kSubmergeSlot / sizeof(void*)];
+    const auto low = [](float seat, float depth) {
+        g_submerge[0] = depth;
+        sits({{kRider, kMount, seat}});
+        step();
+        const bool out = g_seen_second == kRider;
+        check(g_seen_hits == (out ? Ids{kWall, kStranger} : g_found) && g_moved_whole, "both halves agree in soft ground");
+        return out;
+    };
+    component = g_submerge;
+    g_shape.height = 1.0f, g_shape.step = 0.85f;  // the top at 1.10 on firm ground
+    actor(kGrounded);
+    check(!low(1.30f, 0), "1.30 on firm ground is high");
+    check(low(1.30f, 0.9f), "0.9 m deep it is within 0.1 of the lifted top");
+    check(low(1.30f, 0.95f), "0.95 m deep the shape reaches it");
+    check(low(1.30f, 1.1f), "and deeper");
+    check(!low(1.30f, 0), "out again, it is high again");
+    // Nothing is carried from step to step: each one is judged by the depth it moves with.
+    for (int i = 0; i < 3; ++i) {
+        check(!low(1.30f, 0.84f), "just short of the limit");
+        check(low(1.30f, 0.86f), "just past it");
+    }
+    check(!low(1.21f, 0.74f), "a depth under the step height lifts nothing");
+    check(low(1.298f, 0.95f), "the seat from the lab");
+    check(!low(1.56f, 1.1f) && low(1.56f, 1.2f), "a saddle higher up is reached later");
+    check(low(1.30f - 0.12f, 1.1f), "a seat a mod lowers in soft ground stays left out");
+    actor(0);
+    check(low(1.30f, 1.1f), "the same in a jump");
+    actor(kGrounded);
+
+    // Firm ground: the top is max(height, step + 0.25) for every shape, also a tiny one whose step is under 0.1 m.
+    for (void* ground : {static_cast<void*>(g_submerge), static_cast<void*>(nullptr)})
+        for (const float height : {0.1f, 0.25f, 0.34f, 0.6f, 1.0f, 2.0f})
+            for (const float up : {0.0f, 0.03f, 0.09f, 0.1f, 0.4f, 0.85f}) {
+                component = ground;
+                g_shape.height = height, g_shape.step = up;
+                const float limit = std::max(height, up + 0.25f) + 0.1f;
+                check(low(limit - 0.01f, 0) && !low(limit + 0.01f, 0), "firm ground is judged as before 0.2.0-dev.33.34");
+            }
+    component = g_submerge;
+    g_shape.height = 1.0f, g_shape.step = 0.85f;
+
+    // Unreadable: the ground counts as firm, as before.
+    for (const float bad : {-3.0f, NAN, INFINITY}) {
+        check(!low(1.30f, bad), "a depth that is none lifts nothing");
+        check(low(1.09f, bad), "and takes nothing from a low seat");
+    }
+    component = nullptr;
+    check(!low(1.30f, 1.1f), "a body without the component");
+    component = g_submerge;
+    for (const bool slot : {true, false}) {
+        setup();
+        auto unknown = config();
+        (slot ? unknown.submerge_slot : unknown.submerge_depth) = -1;
+        kw::mount_contact::arm(7, unknown, &warn);
+        check(!low(1.30f, 1.1f) && low(1.09f, 1.1f), "a build that doesn't say where the depth lies: as before");
+    }
+    component = nullptr;
+    setup();
+    arm();
+}
 }  // namespace
 
 int main() {
@@ -393,6 +463,7 @@ int main() {
     step();
     check(g_seen_second == kRider && g_seen_hits == Ids{kWall, kStranger}, "one low rider on the ground");
     low_seats();
+    soft_ground();
     actor(kFlying);
 
     // Nothing outside this mount's own step: another caller of the sweep on the same thread.

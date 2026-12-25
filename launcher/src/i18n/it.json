@@ -4248,7 +4248,9 @@
         "stoppedHint": "Un server in esecuzione tiene aperti questi file. Fermalo prima e riavvialo dopo.",
         "write": "Scrivi sul server",
         "written": "Scritto sul server",
-        "restartHost": "Riavvia il server dal pannello del tuo host per caricare la modifica."
+        "restartHost": "Riavvia il server dal pannello del tuo host per caricare la modifica.",
+        "bootOldKilnTitle": "Alcune mod potrebbero richiedere un Kiln più recente su questo server",
+        "bootOldKiln": "Queste mod si avviano insieme al server: {mods}. Se in quel momento leggono i dati del gioco, il Kiln di questo server ({kiln}) non può fornirli e alcune parti di queste mod potrebbero non funzionare. Aggiorna Kiln sul server a {needs} o più recente, prima o dopo aver scritto questa modifica."
       },
       "drop": {
         "title": "Aggiungi mod al server",
@@ -9184,6 +9186,12 @@
       "modKinds": {"body": "Corpo di una mod", "preset": "Preimpostazione di una mod", "voice": "Voce di una mod", "hair": "Acconciatura di una mod", "beard": "Barba di una mod", "hairColor": "Colore dei capelli di una mod", "beardColor": "Colore della barba di una mod", "skin": "Colore della pelle di una mod", "eyeBrows": "Colore delle sopracciglia di una mod", "eyes": "Colore degli occhi di una mod"},
       "modPart": "Parte del corpo di una mod",
       "partHidden": "Nascosta",
+      "placeNone": "Niente",
+      "colours": "Colori",
+      "colourOwn": "Quello del personaggio",
+      "colourAnother": "Altro colore",
+      "regionsHidden": "Il gioco nasconde anche: {names}. Questa immagine no.",
+      "gearHides": "Vestiti ed equipaggiamento possono nasconderlo nel gioco.",
       "races": "Razze",
       "partGame": "Quella del gioco",
       "pending": "Avvia il gioco una volta perché Kiln legga gli aspetti di {mods}.",
@@ -9196,7 +9204,7 @@
       "gameSize": "Taglia normale",
       "height": "Altezza",
       "width": "Larghezza",
-      "widthSaved": "Larghezza (solo salvata)",
+      "widthHelp": "La larghezza si vede con Kiln {version} o successivo; con versioni precedenti si vede solo l'altezza. L'anteprima qui non la mostra.",
       "widthFollows": "Segue l'altezza",
       "play": "Ascolta la voce",
       "presetHint": "Una preimpostazione cambia tutte le parti.",

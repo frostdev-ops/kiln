@@ -3,7 +3,9 @@
 `Mod.OnBoot` runs before the game has loaded any of its data, so `BootContext.GameData.Read` cannot ask the running
 game. It reads a **snapshot** of the game's data instead: files made before the start, by the Kiln launcher at Play (and at a single start with another profile), by
 `tools/deploy-server.sh`, or by hand with `kiln boot-snapshot --game <dir>`. kiln.boot only reads it. Without a
-snapshot of exactly this game build the capability `mods.boot.game_data` is unavailable and says what to run.
+snapshot of exactly this game build it reads the game's own files (since 0.2.0-dev.33.34,
+[below](#without-a-snapshot-the-games-files)); the capability `mods.boot.game_data` is unavailable only when neither can
+be had, and says what to run.
 
 This page is the contract between the producer (the `kiln boot-snapshot` tool) and the reader (kiln.boot). Format 1.
 
@@ -114,6 +116,23 @@ kiln.boot opens a snapshot without these files (made by an older producer) and s
 is loaded at the first query that needs it (one file of at most 32 MiB). The producer requires both files, so a
 snapshot made without them is made again at the next start through the launcher.
 
+## Without a snapshot: the game's files
+kiln-eml reads the files and kiln.boot asks it through a C table (`native/core/src/services/boot_files_eml.h`, export
+`kiln_eml_boot_files_service`; `gpl/kiln-eml/kiln-eml/src/boot_files.rs`). It reads only: no startup pass, no grant, no
+lock and no write, and it does not matter whether kiln-eml stands aside for another loader. The files are the producer's
+(the `.kfc.bak` pair where one of the same game build is there), with one exception: a `.kfc.bak` made from the installed
+files with changes in it (kiln-eml's own backup rule) is not read, the installed pair is. An archive with another layout
+of a type than the executable has, a resource file shorter than its index says and files that change while they are read
+are refused. The types come from the executable, and a record is
+decoded when it is asked for, with the producer's rules: the same names, the first of two records with one name, enum and
+flag names, configuration names, the same limits and the same resource types without values. The queries and results are
+those of [What kiln.boot answers](#what-kilnboot-answers). The first query opens the files; a failure to open them is not
+tried again in that start, and every query then answers unavailable. The table is closed, and its memory let go, when the
+boot generation ends. `tools/bootsnap/tests/boot_files_answers.py` writes what the producer's snapshot answers, which
+the reader's tests compare with: on a synthetic game in the repository, and on a real one with
+`cargo test -p kiln-eml --lib real_game -- --ignored`. `tools/bootsnap/tests/boot_reader_answers.cpp` asks Kiln's own
+snapshot reader the same questions, so a comparison on a real game needs no second copy of its rules.
+
 ## In a ShroudForge kiln-mode start
 When ShroudForge mods run on Kiln's own interpreter ([shroudforge-kiln-mode.md](../shroudforge-kiln-mode.md)), `OnBoot`
 does not read the snapshot (a same-version ShroudForge or EML change would make it stale). It reads the game data
@@ -162,6 +181,6 @@ live reader reports none (an empty GUID) for the same entry, so compare skills b
 `OnBoot`. An entry whose offset and length do not lie inside its data file, or whose bytes are not one JSON object, is
 refused as unavailable and never read out of range.
 
-Capability `mods.boot.game_data`: available with a matching snapshot. Otherwise unavailable, with the reason "no
-game-data snapshot for this game build: start through the Kiln launcher, or run `kiln boot-snapshot --game <dir>`" and
-the test that failed.
+Capability `mods.boot.game_data`: available with a matching snapshot, or without one when kiln-eml offers its reader of
+the game's files and the game's `.kfc` is there. Otherwise unavailable, with the reason "no game-data snapshot for this
+game build: start through the Kiln launcher, or run `kiln boot-snapshot --game <dir>`" and what failed.

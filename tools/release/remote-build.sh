@@ -55,7 +55,8 @@ git -C "$repo" merge-base --is-ancestor "$full" HEAD || die "$commit is not in t
 [[ -z $(git -C "$repo" status --porcelain) ]] || die "the checkout has uncommitted or untracked files (git status): commit them first"
 ((preflight || resume)) || [[ ! -e $out || -z $(ls -A "$out") ]] || die "$out is not empty"
 if [[ -z $test ]]; then
-  other=$(git -C "$repo" diff --name-only "$full" HEAD -- . ':(exclude)tools/release' ':(exclude)docs/kiln/launcher/releasing.md')
+  other=$(git -C "$repo" diff --name-only "$full" HEAD -- . ':(exclude)tools/release' ':(exclude)tools/pipe' ':(exclude)pipeline' \
+    ':(exclude)tools/test-nexus-disabled.sh' ':(exclude)docs/kiln/launcher/releasing.md')
   [[ -z $other ]] || die "this checkout has more than newer release tools on top of $commit: $(head -5 <<<"$other" | tr '\n' ' ')"
 fi
 key=$HOME/.config/kiln-release/updater.key signer=("$here/authenticode.sh" sign) once=$here/authenticode.sh
@@ -151,7 +152,12 @@ git -C "$KILN_SITE_DIR" archive "${KILN_REMOTE_SITE_REV:-HEAD}" astro.config.mjs
 overlay=""
 if [[ -n $test && -n ${KILN_RELEASE_OVERLAY:-} ]]; then overlay=$rin/overlay; send "$KILN_RELEASE_OVERLAY/" "$host:$overlay/"; fi
 image=$("$here/linux-build/image.sh")
-for i in "$image" kiln-osslsigncode:1; do
+start_images=()   # of the checks in tools/pipe (lib/pipe-checks.sh); built here once
+if [[ " ${KILN_PIPE_STAGES:-} " == *" checks "* ]]; then
+  mapfile -t start_images < <("$here/linux-build/start-image.sh")
+  ((${#start_images[@]} == 2)) || die "no images for the start test (tools/release/linux-build/start-image.sh)"
+fi
+for i in "$image" kiln-osslsigncode:1 "${start_images[@]}"; do
   if ! grep -qF "have image $i" "$r/prepare.log"; then
     docker save "$i" | zstd -q -3 -T2 | on "zstd -dc | docker load -q" >/dev/null || die "cannot send the image $i"
   fi
@@ -167,6 +173,7 @@ args=("$version" --commit "$full" --notes "$rin/notes.md")
 printf '%s\n' "${args[@]}" | on "cat >'$rin/args'"
 build_dir=${CARGO_BUILD_BUILD_DIR:-$(sed -n 's/^build-dir *= *"\(.*\)"/\1/p' "${CARGO_HOME:-$HOME/.cargo}/config.toml" 2>/dev/null || true)}
 {
+  [[ -z ${KILN_PIPE_STAGES:-} ]] || echo "KILN_PIPE_STAGES=$KILN_PIPE_STAGES"
   printf '%s\n' "KILN_VM_WORK=$vm_work" "KILN_GLIBC_DIR=$KILN_GLIBC_DIR" ${build_dir:+"CARGO_BUILD_BUILD_DIR=$build_dir"} \
     "KILN_API_BASELINE=$rin/$(basename "$KILN_API_BASELINE")" "KILN_SITE_DIR=$rin/site" "KILN_NEXUS_ENABLED=$KILN_NEXUS_ENABLED" \
     "KILN_DOCS_STRICT=1" "LANG=${LANG:-C.UTF-8}" "TZ=$(timedatectl show -p Timezone --value)" "KILN_SIGN_RELAY_AUTHENTICODE=1"

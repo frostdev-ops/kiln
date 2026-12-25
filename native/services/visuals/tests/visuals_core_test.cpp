@@ -509,6 +509,87 @@ void test_equipment_visuals_simulation() {
     CHECK_EQ(out_buf[22].dye_item_info, nullptr);
 }
 
+// What a character's parts in mods' places hide and raise goes on top of the slots' own masks, with or without overrides,
+// and only for the character they are on.
+void test_placed_part_masks() {
+    const kvis::VisualLayout layout = make_test_layout();
+    kvis::Store store;
+    FakeWorld world;
+    kvis::VisualMemOps mem{host_copy_in, host_copy_out, host_current_entity_id, host_item_registry_find, &world};
+    FakeItemInfo helm{}, helm_xmog{};
+    helm.item_id = 10; helm.hide_mask = 0x2u; helm.blend_shape_mask = 0x1u;
+    helm_xmog.item_id = 11; helm_xmog.hide_mask = 0x4u; helm_xmog.blend_shape_mask = 0x2u;
+    world.items[helm.item_id] = &helm;
+    world.items[helm_xmog.item_id] = &helm_xmog;
+    int ctx = 1, other = 2, reg = 3;
+    world.ctx_entities[&ctx] = 42;
+    world.ctx_entities[&other] = 43;
+    world.base_slots[15].item_id = helm.item_id;
+    world.base_slots[15].item_info = &helm;
+    FakeResolveParams params{&ctx, &reg}, elsewhere{&other, &reg};
+    kvis::GameVisualSlot out_buf[24]{};
+    kvis::GameVisualSpan span{out_buf, 24};
+    struct Parts {
+        uint32_t entity, hides, fits, added;
+    } parts{42, 0x100u, 0x40u, 0};
+    store.set_placed_masks(
+        [](uint32_t entity, uint32_t* hides, uint32_t* fits, void* user) {
+            const auto* p = static_cast<const Parts*>(user);
+            if (entity != p->entity) return false;
+            *hides = p->hides;
+            *fits = p->fits;
+            return true;
+        },
+        &parts,
+        [](uint32_t entity, uint32_t slots, void* user) {
+            CHECK_EQ(entity, 42u);
+            static_cast<Parts*>(user)->added = slots;
+        });
+    const auto resolve = [&](FakeResolveParams& at, uint32_t* hide, uint32_t* blend) {
+        *hide = 0x1u;
+        if (blend) *blend = 0x8u;
+        store.apply_equipment_visuals(layout, mem, &span, hide, blend, &at, fake_orig_resolve, &world);
+    };
+    uint32_t hide = 0, blend = 0;
+    resolve(params, &hide, &blend);  // no override at all
+    CHECK_EQ(hide, 0x1u | 0x2u | 0x100u);
+    CHECK_EQ(blend, 0x8u | 0x1u | 0x40u);
+    CHECK_EQ(parts.added, 0x100u);
+    CHECK_EQ(out_buf[15].item_info, &helm);
+    // the helm hides one of the two slots itself: only the other is the parts' doing
+    parts.hides = 0x100u | 0x2u;
+    resolve(params, &hide, &blend);
+    CHECK_EQ(hide, 0x1u | 0x2u | 0x100u);
+    CHECK_EQ(parts.added, 0x100u);
+    parts.hides = 0x100u;
+    resolve(elsewhere, &hide, &blend);
+    CHECK_EQ(hide, 0x1u | 0x2u);
+    CHECK_EQ(blend, 0x8u | 0x1u);
+    resolve(params, &hide, nullptr);  // the caller that takes no fits
+    CHECK_EQ(hide, 0x1u | 0x2u | 0x100u);
+
+    CHECK_EQ(store.set(5, [] {
+                 static KilnVisualOverride o = make_ov(42, KILN_VISUAL_HEAD, KILN_VISUAL_ITEM, 11);
+                 return &o;
+             }()),
+             KILN_OK);
+    resolve(params, &hide, &blend);  // beside an override: the override's item masks, and the parts'
+    CHECK_EQ(out_buf[15].item_info, &helm_xmog);
+    CHECK_EQ(hide, 0x1u | 0x4u | 0x100u);
+    CHECK_EQ(blend, 0x8u | 0x2u | 0x40u);
+    parts.hides = 0x100u | 0x4u;
+    resolve(params, &hide, &blend);
+    CHECK_EQ(parts.added, 0x100u);
+    resolve(elsewhere, &hide, &blend);
+    CHECK_EQ(hide, 0x1u | 0x2u);
+
+    store.set_placed_masks(nullptr, nullptr);
+    CHECK_EQ(store.clear_owner(5), KILN_OK);
+    resolve(params, &hide, &blend);
+    CHECK_EQ(hide, 0x1u | 0x2u);
+    CHECK_EQ(blend, 0x8u | 0x1u);
+}
+
 void test_glider_spawn_simulation() {
     const kvis::VisualLayout layout = make_test_layout();
     kvis::Store store;
@@ -2410,6 +2491,20 @@ void test_body_part_slots() {
     CHECK_EQ(store.set_batch(looks, batch, 4), KILN_OK);
     CHECK_EQ(store.body_color_entities(), 0u);
     CHECK_EQ(store.hair_color_entities(), 0u);
+    CHECK_EQ(store.body_mask_entities(), 1u);  // custom body-part ITEMs arm visuals.body_masks
+
+    // A second entity with only HIDE or Beard ITEM does not increment body_mask_entities; Hair ITEM does.
+    const uint32_t other = 9999;
+    KilnVisualOverride hide_brow = make_ov(other, KILN_VISUAL_BODY_EYEBROW, KILN_VISUAL_HIDE);
+    KilnVisualOverride beard_item = make_ov(other, KILN_VISUAL_BEARD, KILN_VISUAL_ITEM, 3001);
+    CHECK_EQ(store.set(mod, &hide_brow), KILN_OK);
+    CHECK_EQ(store.set(mod, &beard_item), KILN_OK);
+    CHECK_EQ(store.body_mask_entities(), 1u);
+    KilnVisualOverride hair_item = make_ov(other, KILN_VISUAL_HAIR, KILN_VISUAL_ITEM, 3002);
+    CHECK_EQ(store.set(mod, &hair_item), KILN_OK);
+    CHECK_EQ(store.body_mask_entities(), 2u);
+    CHECK_EQ(store.clear_entity(mod, other, 0), KILN_OK);
+    CHECK_EQ(store.body_mask_entities(), 1u);
 
     // Not valid yet: vanilla body slots stay intact.
     resolve(layout);
@@ -2474,6 +2569,7 @@ int main(int argc, char** argv) {
     if (!threads_only) {
         test_validation_and_composition();
         test_equipment_visuals_simulation();
+        test_placed_part_masks();
         test_glider_spawn_simulation();
         test_non_player_visual_entities();
         test_non_player_visual_destroy_retry();

@@ -135,6 +135,21 @@ class CookTests(unittest.TestCase):
         self.assertAlmostEqual(got[i][0], -src[i][0], places=5)
         self.assertGreater(mesh.winding_check(mesh.to_rh(tri)), 0.99)
 
+    def test_faces_that_point_away(self):
+        """The backs of hairs, lit like their fronts, don't count; a model turned inside out does."""
+        def away(turn, backs):
+            lod = []
+            for prim in self.doc["primitives"]:
+                I = prim["indices"]
+                back = [i for k in range(0, len(I), 3) for i in (I[k], I[k + 2], I[k + 1])]
+                lod.append(dict(RM.prepare(dict(prim, indices=(back if turn else I) + (back if backs else []))), material_slot=0))
+            desc, blob = RM.build([lod], [MATERIAL], base_desc(), "away")
+            tri = mesh.triangles(mesh.RenderModel("t", desc, blob), 0)
+            return mesh.winding_check(tri), mesh.faces_away(tri)
+        self.assertEqual(away(turn=False, backs=False), (0.0, 0.0))
+        self.assertEqual(away(turn=False, backs=True), (0.5, 0.0))
+        self.assertEqual(away(turn=True, backs=False), (1.0, 1.0))
+
     def test_tangent_handedness_roundtrip(self):
         d = Decoder(TYPES).decode("keen::RenderModel", self.data)
         rh = mesh.to_rh(mesh.triangles(mesh.RenderModel("t", d, self.blob), 0)).submeshes[0]

@@ -52,7 +52,7 @@ _Static_assert(offsetof(KilnVisualColors, color0) == 0, "color0");
 _Static_assert(offsetof(KilnVisualColors, color1) == 4, "color1");
 _Static_assert(offsetof(KilnVisualColors, color2) == 8, "color2");
 _Static_assert(offsetof(KilnVisualColors, reserved) == 12, "reserved");
-_Static_assert(sizeof(KilnVisualsApi) == 160 && offsetof(KilnVisualsApi, creature_drawables) == 96 &&
+_Static_assert(sizeof(KilnVisualsApi) == 184 && offsetof(KilnVisualsApi, creature_drawables) == 96 &&
                offsetof(KilnVisualsApi, attachment_current) == 104 && offsetof(KilnVisualsApi, hide_attachments) == 112,
                "v2 with the independent visibility tail");
 _Static_assert(offsetof(KilnVisualsApi, model_bounds) == 120 && sizeof(KilnVisualsModelBox) == 24 &&
@@ -61,6 +61,17 @@ _Static_assert(sizeof(KilnVisualsAttachmentHide) == 240, "attachment plus expiry
 _Static_assert(offsetof(KilnVisualsApi, body_shapes) == 128, "body_shapes slot (char-1b-body)");
 _Static_assert(offsetof(KilnVisualsApi, creature_models) == 136 && offsetof(KilnVisualsApi, creature_model_state) == 144 &&
                offsetof(KilnVisualsApi, model_guid) == 152, "creature model slots (0.2.0-dev.33.28)");
+_Static_assert(offsetof(KilnVisualsApi, placed_part_defs) == 160 && offsetof(KilnVisualsApi, placed_parts) == 168 &&
+               offsetof(KilnVisualsApi, placed_part_state) == 176, "parts in mods' places (0.2.0-dev.33.34)");
+_Static_assert(sizeof(KilnVisualsPlacedModel) == 24 && offsetof(KilnVisualsPlacedModel, model) == 4 &&
+               offsetof(KilnVisualsPlacedModel, bone_set) == 20, "placed model");
+_Static_assert(sizeof(KilnVisualsPlacedPartDef) == 56 && offsetof(KilnVisualsPlacedPartDef, flags) == 20 &&
+               offsetof(KilnVisualsPlacedPartDef, adds_fits) == 28 && offsetof(KilnVisualsPlacedPartDef, models) == 32 &&
+               offsetof(KilnVisualsPlacedPartDef, model_count) == 40 && offsetof(KilnVisualsPlacedPartDef, regions) == 48,
+               "placed part def");
+_Static_assert(sizeof(KilnVisualsPlacedPart) == 24 && offsetof(KilnVisualsPlacedPart, color0) == 12, "placed part");
+_Static_assert(sizeof(KilnVisualsPlacedPartState) == 32 && offsetof(KilnVisualsPlacedPartState, model) == 16,
+               "placed part state");
 _Static_assert(sizeof(KilnVisualsCreatureModel) == 36 && offsetof(KilnVisualsCreatureModel, template_guid) == 4 &&
                offsetof(KilnVisualsCreatureModel, model_guid) == 20, "creature model row");
 _Static_assert(sizeof(KilnVisualsCreatureModelState) == 48 && offsetof(KilnVisualsCreatureModelState, state) == 4 &&

@@ -23,6 +23,7 @@ import lzma
 import os
 import re
 import shutil
+import socket
 import tarfile
 import tempfile
 import threading
@@ -110,6 +111,38 @@ class OfflineServerTests(unittest.TestCase):
                  patch.object(nexus, "notes_for", return_value="Notes"), \
                  contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
                 self.assertEqual(nexus.run([folder, "--only", "server", "--work", folder]), 2)
+
+
+class BrokenAnswerTests(unittest.TestCase):
+    """The connection ends in the middle of an answer: a Fail in words, not a traceback, whatever was asked."""
+
+    def setUp(self):
+        self.server = socket.create_server(("127.0.0.1", 0))
+        self.addCleanup(self.server.close)
+        self.base = f"http://127.0.0.1:{self.server.getsockname()[1]}"
+        threading.Thread(target=self.half, daemon=True).start()
+
+    def half(self):
+        with contextlib.suppress(OSError):
+            while True:
+                c, _ = self.server.accept()
+                with c:
+                    c.recv(65536)
+                    c.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\n{\"data\":")
+
+    def test_it_is_said_in_words(self):
+        for ask in (lambda: nexus.Api(self.base, KEY, "test", False).call("GET", "/files"),
+                    lambda: nexus.put_presigned(f"{self.base}/part?x=1", b"part", {}),
+                    lambda: nexus.post_presigned(f"{self.base}/end", b"<x/>", {})):
+            with self.assertRaisesRegex(nexus.Fail, "no whole answer") as e:
+                ask()
+            self.assertNotIn(KEY, str(e.exception))
+
+    def test_nobody_answers(self):
+        with socket.create_server(("127.0.0.1", 0)) as s:
+            port = s.getsockname()[1]
+        with self.assertRaisesRegex(nexus.Fail, "no whole answer"):
+            nexus.put_presigned(f"http://127.0.0.1:{port}/part", b"part", {})
 
 
 class Mock:

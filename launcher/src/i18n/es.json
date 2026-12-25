@@ -3276,7 +3276,9 @@
         "stoppedHint": "Un servidor en marcha mantiene abiertos estos archivos: detenlo primero e inícialo de nuevo después.",
         "write": "Escribir en el servidor",
         "written": "Escrito en el servidor",
-        "restartHost": "Reinicia el servidor desde el panel de tu proveedor para cargar el cambio."
+        "restartHost": "Reinicia el servidor desde el panel de tu proveedor para cargar el cambio.",
+        "bootOldKilnTitle": "Algunos mods pueden necesitar un Kiln más reciente en este servidor",
+        "bootOldKiln": "Estos mods arrancan junto con el servidor: {mods}. Si en ese momento leen los datos del juego, el Kiln de este servidor ({kiln}) no puede dárselos y es posible que partes de esos mods no funcionen. Actualiza Kiln en el servidor a {needs} o posterior, antes o después de escribir este cambio."
       },
       "drop": {
         "title": "Añadir mods al servidor",
@@ -7829,6 +7831,12 @@
       "modKinds": {"body": "Cuerpo de un mod", "preset": "Preajuste de un mod", "voice": "Voz de un mod", "hair": "Peinado de un mod", "beard": "Barba de un mod", "hairColor": "Color de pelo de un mod", "beardColor": "Color de barba de un mod", "skin": "Color de piel de un mod", "eyeBrows": "Color de cejas de un mod", "eyes": "Color de ojos de un mod"},
       "modPart": "Parte del cuerpo de un mod",
       "partHidden": "Oculta",
+      "placeNone": "Nada",
+      "colours": "Colores",
+      "colourOwn": "El del personaje",
+      "colourAnother": "Otro color",
+      "regionsHidden": "El juego también oculta: {names}. Esta imagen no.",
+      "gearHides": "La ropa y el equipo pueden ocultarlo en el juego.",
       "races": "Razas",
       "partGame": "La del juego",
       "pending": "Inicia el juego una vez para que Kiln lea los aspectos de {mods}.",
@@ -7841,7 +7849,7 @@
       "gameSize": "Tamaño normal",
       "height": "Altura",
       "width": "Ancho",
-      "widthSaved": "Anchura (solo se guarda)",
+      "widthHelp": "La anchura se ve con Kiln {version} o posterior; con versiones anteriores solo se ve la altura. Esta vista previa no la muestra.",
       "widthFollows": "Sigue la altura",
       "play": "Reproducir voz",
       "presetHint": "Un preajuste cambia todas las partes.",

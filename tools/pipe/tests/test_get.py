@@ -89,7 +89,7 @@ class Get(made_up.MadeUp):
             said = json.loads(self.read(".pipe-get.json"))
             self.assertEqual((True, at == ""), (said["done"], said["dirty"]))
         self.assertEqual(3, self.builds())
-        self.assertIn("knows no commit 'nothing'", self.pipe("get", "program@nothing", "--to", self.to, want=4).stdout)
+        self.assertIn("the commit nothing is not in", self.pipe("get", "program@nothing", "--to", self.to, want=4).stdout)
         self.assertIn("names no commit", self.pipe("get", "program@", "--to", self.to, want=4).stdout)
 
     def test_attributes_of_the_commit(self):

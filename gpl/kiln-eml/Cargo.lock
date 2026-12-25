@@ -854,6 +854,7 @@ dependencies = [
  "tracing-subscriber",
  "windows",
  "zip",
+ "zstd 0.13.3",
 ]
 
 [[package]]
