@@ -1248,6 +1248,7 @@ void test_checked_install() {
         FlushInstructionCache(GetCurrentProcess(), code, 16);
         TerminateThread(inside, 0);
     });
+    h = 0;  // a refusal leaves it as it is
     const KilnResult patched = A->detour_typed_checked(6, T(&tg_asm_patched), &o, &sig, &checked_handler, nullptr, &h);
     other.join();
     CloseHandle(inside);
