@@ -294,6 +294,8 @@ class NewCommit(Scratch):
 
     def test_each_path_rebuilds_from_its_earliest_stage(self):
         for path, first in (("docs/kiln/guide.md", "folder"), ("tools/release/checks.sh", "folder"),
+                            ("pipeline/run/check-scan.sh", "folder"), ("tools/pipe/report.py", "folder"),
+                            ("tools/release/lib/pipe_checks.py", "folder"), ("tools/release/linux-build/start-test.sh", "folder"),
                             ("tools/vscode/package.json", "sdk"), ("launcher/src/App.tsx", "launcher-linux"),
                             ("launcher/src/i18n/en.json", "cli"), ("managed/Kiln.Api/Mods.cs", "runtime"),
                             ("crates/kiln-cli/src/main.rs", "cli"), ("tools/soundcook/soundcook.py", "cook-tools"),
@@ -320,8 +322,8 @@ class NewCommit(Scratch):
         self.assertEqual(rows[-1], ("run", "checks", "-", "after folder"))
 
     def test_a_path_no_stage_lists_rebuilds_everything(self):
-        for path in ("tools/ui-preview/index.html", "a-new-top-level-file", "tools/release/release.sh",
-                     "tools/release/lib/resume.py"):
+        for path in ("tools/ui-preview/index.html", "a-new-top-level-file", "tools/release/release.sh", "tools/release/lib/resume.py",
+                     "pipeline/run/build-something.sh", "pipeline/image/Dockerfile", "tools/release/linux-build/Dockerfile"):
             with self.subTest(path=path):
                 c = self.commit(path)
                 rows = self.plan(c, repo=self.repo)
@@ -560,6 +562,7 @@ class StageGlue(Scratch):
             "stage_keys=()",
             "declare -A plan=([cli]=run [runtime]=reuse) plan_from=([cli]=- [runtime]=c0ffee1)",
             "resume_py() { python3 -I \"$lib/resume.py\" \"$@\"; }",
+            'early_stage() { echo "$1" >>"$work/early"; }',
             extract("die"), extract("stage_run"), extract("stage_done"), body])
         return subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=60)
 
@@ -570,17 +573,20 @@ class StageGlue(Scratch):
         self.assertIn("cur=[]", r.stdout)
         s = resume.read_stamp(self.work, "cli")
         self.assertEqual((s["commit"], s["key"], list(s["outputs"])), ("c1", {"version": "9"}, [str(out)]))
+        self.assertEqual("cli\n", (self.work / "early").read_text(), "given out once it is stamped")
         r = self.bash('if stage_run cli; then die "broken"; fi')
         self.assertEqual(r.returncode, 1)
         self.assertIn("release: broken", r.stderr)
         self.assertIsNone(resume.read_stamp(self.work, "cli"))
         self.assertTrue((self.work / "stamps" / "cli.failed").exists())
+        self.assertEqual("cli\n", (self.work / "early").read_text(), "a stage that died gives nothing out")
 
     def test_a_reused_stage_is_skipped_and_said_so(self):
         r = self.bash('if stage_run runtime; then echo BUILT; fi; echo "cur=[$cur_stage]"')
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertNotIn("BUILT", r.stdout)
         self.assertIn("== runtime: reused, built from c0ffee1", r.stdout)
+        self.assertEqual("runtime\n", (self.work / "early").read_text(), "a resumed release gives out what it keeps")
         self.assertFalse((self.work / "stamps" / "runtime.started").exists())
 
     def test_a_stage_cut_off_stays_started(self):

@@ -4,7 +4,7 @@
 the whole way of a request with a stand-in for SSH, the signer and tools/run's folders, and how the folder comes back. No key,
 no network.
 Run: python3 -I tools/release/test_remote_release.py"""
-import contextlib, fcntl, io, json, os, struct, subprocess, sys, tempfile, textwrap, time, unittest, zipfile
+import contextlib, fcntl, io, json, os, shutil, struct, subprocess, sys, tempfile, textwrap, time, unittest, zipfile
 from unittest import mock
 here = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(here, "lib"))
@@ -238,6 +238,78 @@ class RelayTest(unittest.TestCase):
         self.assertEqual(sr.sha(open(exe, "rb").read()), rows[0]["out"])
         self.assertFalse(os.path.exists(self.d + "/tmp"))
         self.assertEqual(APP + b"app", open(self.d + "/pc/out/linux/" + os.path.basename(app), "rb").read())
+
+    def test_the_updater_key_and_a_file_that_came_early(self):
+        """KILN_PIPE_STAGES with the word files: the copy here is signed when it is the file that the machine asks for, and only then."""
+        name = "kiln-launcher_1.0.0_amd64.AppImage"
+        there, here_ = f"{self.out}/linux/{name}", f"{self.d}/pc/out/linux/{name}"
+        self.more = {"early": True}
+        self.file("bin/ssh", f'shift\nexport HOME={self.d}/home\necho "$*" >>{self.d}/asked\nexec bash -c "$*"\n')
+        os.makedirs(os.path.dirname(here_))
+        for what, copy, fetched in (("the same file", APP + b"app", 0), ("half of it", APP, 1), ("no file", None, 1)):
+            with self.subTest(what):
+                for f in ("go", "asked", "pc/signed.jsonl"):
+                    if os.path.exists(f"{self.d}/{f}"):
+                        os.unlink(f"{self.d}/{f}")
+                shutil.rmtree(self.d + "/vm/relay")
+                os.makedirs(self.d + "/vm/relay/req")
+                os.makedirs(self.d + "/vm/relay/resp")
+                os.makedirs(self.d + "/tmp", exist_ok=True)
+                open(there, "wb").write(APP + b"app")
+                if copy is None:
+                    os.unlink(here_)
+                else:
+                    open(here_, "wb").write(copy)
+                job, relay = self.start(f'relay_sign updater "{there}" && echo signed')
+                self.assertEqual("signed\n", job.communicate(timeout=40)[0])
+                self.assertEqual(0, relay.wait(timeout=20), self.log())
+                self.assertEqual(f"sig of {name}\n", open(there + ".sig").read())
+                asked = [l for l in open(self.d + "/asked") if l.startswith("rsync --server --sender") and l.rstrip().endswith(f"{self.out}/linux/")]
+                self.assertEqual(fetched, len(asked), open(self.d + "/asked").read())
+                self.assertEqual([{"path": there, "updater": sr.sha(APP + b"app")}],
+                                 [{k: json.loads(l)[k] for k in ("path", "updater")} for l in open(self.d + "/pc/signed.jsonl")])
+                # the folder is not the relay's then: what came early stays as it is, and nothing gets a name that is not checked yet
+                self.assertEqual(copy, open(here_, "rb").read() if os.path.exists(here_) else None)
+
+    def test_only_what_was_asked_for_is_signed(self):
+        """The signature is over the bytes that release.sh asked for, whatever becomes of the copy here or of the file there meanwhile."""
+        name, mine, other = "kiln-launcher_1.0.0_amd64.AppImage", APP + b"app", APP + b"another"
+        there, here_ = f"{self.out}/linux/{name}", f"{self.d}/pc/out/linux/{name}"
+        self.more = {"early": True}
+        os.makedirs(os.path.dirname(here_))
+        self.file("bin/tauri", f'f=${{@: -1}}\n[[ ! -e {self.d}/swap ]] || cp {self.d}/swap {here_}.part && mv {here_}.part {here_}\n'
+                               'sha256sum <"$f" | cut -d" " -f1 >"$f.sig"\n')
+        ask = f'relay_sign updater "{there}"'
+        once = f"{ask} && echo signed"
+        # the hash is asked for, and the file is another one when the PC fetches it
+        late = f'sha256sum() {{ command sha256sum; cp {self.d}/other "{there}"; }}; {ask}'
+        for what, copy, swap, script, said, why in (
+                ("the copy here changes while the key signs", "file", True, once, "signed", ""),
+                ("a link to another file lies here", "link", False, once, "signed", ""),
+                ("another file lies here", "other", False, once, "signed", ""),
+                ("the file there changes after it was asked for", None, False, f"{late} || echo refused", "refused", "not the file any more that was asked for"),
+                ("nobody says which bytes are meant", None, False, f"sha256sum() {{ :; }}; {ask} || echo refused", "refused", "asked for without its sha256"),
+                ("it changes there, and is here as it was asked for", "file", False, f"{late} && echo signed", "signed", ""),
+                ("a second one under the same name", "file", False,
+                 f'{ask} && echo signed; cp {self.d}/other "{there}"; {ask} || echo refused', "signed refused", "in this run already")):
+            with self.subTest(what):
+                subprocess.run(["rm", "-rf", *(f"{self.d}/{f}" for f in ("go", "swap", "pc/signed.jsonl", "vm/relay")), here_, there + ".sig"], check=True)
+                for f in ("vm/relay/req", "vm/relay/resp", "tmp"):
+                    os.makedirs(f"{self.d}/{f}", exist_ok=True)
+                for f, data in ((there, mine), (self.d + "/other", other), *([(self.d + "/swap", other)] if swap else [])):
+                    open(f, "wb").write(data)
+                if copy == "link":
+                    os.symlink(self.d + "/other", here_)
+                elif copy:
+                    open(here_, "wb").write(mine if copy == "file" else other)
+                job, relay = self.start(script + "; true")
+                self.assertEqual(said.split(), [x for x in job.communicate(timeout=40)[0].splitlines() if x in ("signed", "refused")], self.log())
+                self.assertEqual(3 if why else 0, relay.wait(timeout=20), self.log())
+                self.assertIn(why, self.log())
+                rows = [json.loads(l)["updater"] for l in open(self.d + "/pc/signed.jsonl")]
+                self.assertEqual([sr.sha(mine)] if "signed" in said else [], rows)
+                if "signed" in said:
+                    self.assertEqual(sr.sha(mine), open(there + ".sig").read().strip())
 
     def others(self):
         """Python's file here and there, asked for by authenticode.sh as in release.sh, twice; then Kiln's own file."""

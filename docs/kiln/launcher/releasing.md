@@ -1064,6 +1064,9 @@ publishing status.
 - The first release creates the files (`POST /mod-files`); later releases add versions (`POST /mod-files/{id}/versions`).
   The file ids are kept in `~/.config/kiln-release/nexus-state.json`; without it, a file of the same name on the page
   is reused. The changelog goes to `POST /mods/{id}/changelogs` (the release notes). A version is uploaded once.
+  What a run has put up is kept there too: when it broke off, run the same command again, and it goes on where it stopped.
+  If the answer to a `POST` was lost, the page's number of versions tells whether it landed. A page that does not show it
+  yet is asked again after ten minutes, and a number that fits neither stops the run for a person to look.
 - The main files carry `update_mod_version`, so the page's version field (it says "1.0" until the first upload)
   becomes the release version. The API can't set that field on its own.
 - `--sync-description` compares the page's description with `docs/kiln/launcher/nexus-description.bbcode` (the site
