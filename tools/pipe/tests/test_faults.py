@@ -223,7 +223,7 @@ class Faults(SmallBuild):
         self.steps('[step.gate-a]\nrun = "run/no.sh"\nwhy = "a"\nkind = "check"\n[step.slow]\nrun = "run/slow.sh"\nwhy = "slow"\nkind = "build"\n'
                    '[target.t]\nwhy = "t"\nsteps = ["slow", "gate-a"]\n')
         began = time.monotonic()
-        r = self.pipe("run", "t", want=1)
+        r = self.pipe("run", "t", "--cores", "2", want=1)   # with one core the slow step has it, and the gate waits
         self.assertLess(time.monotonic() - began, 100, "it waited for the slow step")   # a machine that is full takes 50 for all of it
         self.assertIn("the gate gate-a is FAIL", r.stdout)
         self.assertRegex(r.stdout, r"not run: slow \(because of the gate gate-a is FAIL")
