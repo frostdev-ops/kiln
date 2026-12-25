@@ -28,7 +28,7 @@
 // 1.0 appends the jumps in the air and their speed to message 0 (written only when a rule has them; the fields before them
 // are then written too, to keep their places; an older message ends before them: none, the game's own double jump) and the
 // feature bit FeatureAirJumps to message 2 (this game has the jump's hooks). A server sends neither to a game that did not
-// confirm them.
+// confirm them. The updrafts per flight follow the jumps the same way (feature bit FeatureUpdrafts).
 namespace Kiln;
 
 internal static unsafe class RulesNet
@@ -56,6 +56,9 @@ internal static unsafe class RulesNet
     /// <summary>Message 2's second word (since 1.0): this game has the hooks of a jump in the air (KILN_RULES_HOOK2_AIR_JUMPS).</summary>
     internal const uint FeatureAirJumps = 0x2;  // kiln-game-value: not a game value: Kiln's own kiln:rules wire bit (message 2's features word)
     private static readonly HashSet<NetPeer> AirJumpPeers = new();  // since 1.0: games that predict a jump in the air
+    /// <summary>Message 2's second word (since 1.0): this game has the updraft's hooks (KILN_RULES_HOOK2_UPDRAFTS).</summary>
+    internal const uint FeatureUpdrafts = 0x4;  // kiln-game-value: not a game value: Kiln's own kiln:rules wire bit (message 2's features word)
+    private static readonly HashSet<NetPeer> UpdraftPeers = new();  // since 1.0: games that predict a rule's updrafts
     internal const uint PredictedHooks = RulesNative.HookGlideSteer | RulesNative.HookNoClip | RulesNative.HookFallSpeed |
         RulesNative.HookLanding |  // since 0.2.0-dev.32.17: not predicted, but this game reports its landing (message 3)
         RulesNative.HookFlightKey |  // since 0.2.0-dev.32.37: this game's flight reads the flight key's bits
@@ -99,6 +102,12 @@ internal static unsafe class RulesNet
     internal static bool AirJumpsReady(NetPeer? peer)
     {
         lock (Lock) return peer is { State: NetPeerState.Ready } && AirJumpPeers.Contains(peer);
+    }
+
+    /// <summary>The player's game gives updrafts as message 0 says (since 1.0).</summary>
+    internal static bool UpdraftsReady(NetPeer? peer)
+    {
+        lock (Lock) return peer is { State: NetPeerState.Ready } && UpdraftPeers.Contains(peer);
     }
 
     internal static bool LevitateReady(NetPeer? peer)
@@ -231,6 +240,8 @@ internal static unsafe class RulesNet
             else FlightSpeedPeers.Remove(peer);
             if ((features & FeatureAirJumps) != 0 && peer.State == NetPeerState.Ready) AirJumpPeers.Add(peer);
             else AirJumpPeers.Remove(peer);
+            if ((features & FeatureUpdrafts) != 0 && peer.State == NetPeerState.Ready) UpdraftPeers.Add(peer);
+            else UpdraftPeers.Remove(peer);
             if ((hooks & RulesNative.HookLanding) != 0 && peer.State == NetPeerState.Ready) LandingPeers.Add(peer);
             else
             {
@@ -265,10 +276,11 @@ internal static unsafe class RulesNet
     internal static ClientHooks ReadClientHooks(ref NetReader r) => new(r.UInt32(), r.Remaining >= 4 ? r.UInt32() : 0u);
 
     /// <summary>Message 2's features for this game's hooks: the flight speeds with the flight hook (the native flight and
-    /// this Kiln.Rules ship together), and the jumps in the air with their hooks (hooks2).</summary>
+    /// this Kiln.Rules ship together), and the jumps in the air and the updrafts with their hooks (hooks2).</summary>
     internal static uint ClientFeatures(uint hooks, uint hooks2 = 0) =>
         ((hooks & RulesNative.HookFlight) != 0 ? FeatureFlightSpeeds : 0) |
-        ((hooks2 & RulesNative.Hook2AirJumps) != 0 ? FeatureAirJumps : 0);
+        ((hooks2 & RulesNative.Hook2AirJumps) != 0 ? FeatureAirJumps : 0) |
+        ((hooks2 & RulesNative.Hook2Updrafts) != 0 ? FeatureUpdrafts : 0);
 
     /// <summary>Message 3 (since 0.2.0-dev.32.17): what the player's game read of its own landing for protected teleport
     /// <paramref name="Trip"/> (the id message 0 carries). The rest is the game's KilnRulesLanding for its local player
@@ -385,7 +397,8 @@ internal static unsafe class RulesNet
         float? PlayerCompassDistance = null, float? PlayerNameplateDistance = null, float? PlayerNearDistance = null,
         float FallSpeed = 1f, ActiveAltarPlacementRules ActiveAltarPlacement = ActiveAltarPlacementRules.None, uint Landing = 0,
         float FlightVerticalSpeed = RulesNativePart.DefaultFlightVerticalSpeed,
-        float FlightVerticalSprint = RulesNativePart.DefaultFlightVerticalSprint, int AirJumps = 0, float AirJumpSpeed = 0f);
+        float FlightVerticalSprint = RulesNativePart.DefaultFlightVerticalSprint, int AirJumps = 0, float AirJumpSpeed = 0f,
+        int Updrafts = 0);
 
     internal static void WriteRules(RulesMsg m, NetWriter w)
     {
@@ -396,13 +409,15 @@ internal static unsafe class RulesNet
             .Single(m.FallSpeed);
         // since 0.2.0-dev.33.23 the flight's vertical speeds come last: the fields before them are written to keep their places
         // since 1.0 the jumps in the air follow them, the same way
-        var jumps = (m.Flags & RulesNative.AirJumps) != 0 || m.AirJumpSpeed > 0f;
+        var updrafts = (m.Flags & RulesNative.Updrafts) != 0;
+        var jumps = updrafts || (m.Flags & RulesNative.AirJumps) != 0 || m.AirJumpSpeed > 0f;
         var speeds = jumps || m.FlightVerticalSpeed != RulesNativePart.DefaultFlightVerticalSpeed ||
                      m.FlightVerticalSprint != RulesNativePart.DefaultFlightVerticalSprint;
         if (m.ActiveAltarPlacement != ActiveAltarPlacementRules.None || m.Landing != 0 || speeds) w.UInt32((uint)m.ActiveAltarPlacement);
         if (m.Landing != 0 || speeds) w.UInt32(m.Landing);  // since 0.2.0-dev.32.17
         if (speeds) w.Single(m.FlightVerticalSpeed).Single(m.FlightVerticalSprint);
         if (jumps) w.UInt32((uint)Math.Max(m.AirJumps, 0)).Single(m.AirJumpSpeed);
+        if (updrafts) w.UInt32((uint)Math.Max(m.Updrafts, 0));
     }
 
     // kiln.net may pad a frame by up to 3 zero bytes: a field is read only when all 4 of its bytes are there
@@ -413,14 +428,15 @@ internal static unsafe class RulesNet
         r.Remaining >= 4 ? (ActiveAltarPlacementRules)r.UInt32() : ActiveAltarPlacementRules.None, r.Remaining >= 4 ? r.UInt32() : 0u,
         r.Remaining >= 4 ? r.Single() : RulesNativePart.DefaultFlightVerticalSpeed,
         r.Remaining >= 4 ? r.Single() : RulesNativePart.DefaultFlightVerticalSprint,
-        r.Remaining >= 4 ? (int)Math.Min(r.UInt32(), int.MaxValue) : 0, r.Remaining >= 4 ? r.Single() : 0f);
+        r.Remaining >= 4 ? (int)Math.Min(r.UInt32(), int.MaxValue) : 0, r.Remaining >= 4 ? r.Single() : 0f,
+        r.Remaining >= 4 ? (int)Math.Min(r.UInt32(), int.MaxValue) : 0);
 
     private static float? ReadDistance(ref NetReader r) => r.Remaining >= 4 ? PlayerRules.CleanViewDistance(r.Single()) : null;
 
     internal static RulesMsg MessageOf(RulesNativePart p) => new(p.Flags, p.BuildCost, p.BuildRefund, p.DigDamage, p.ShroudFloor,
         p.GlideSink, p.GlideThrust, p.GlideMaxSpeed, p.GlideLift, p.GlideCoast, p.GlideClimb, p.GlideSteerLimit, p.SkillCost,
         p.SkillDiscount, p.PlayerCompassDistance, p.PlayerNameplateDistance, p.PlayerNearDistance, p.FallSpeed, p.ActiveAltarPlacement,
-        p.Landing, p.FlightVerticalSpeed, p.FlightVerticalSprint, p.AirJumps, p.AirJumpSpeed);
+        p.Landing, p.FlightVerticalSpeed, p.FlightVerticalSprint, p.AirJumps, p.AirJumpSpeed, p.Updrafts);
 
     internal static RulesNativePart PartOf(RulesMsg m) => new(m.Flags, Clean(m.BuildCost), Clean(m.BuildRefund), Clean(m.DigDamage),
         Clean(m.ShroudFloor, 0f), Clean(m.GlideSink), Clean(m.GlideThrust, 0f), Clean(m.GlideMaxSpeed, 0f), Clean(m.GlideLift, 0f),
@@ -431,7 +447,7 @@ internal static unsafe class RulesNet
         m.ActiveAltarPlacement & PlayerRules.KnownActiveAltarPlacementRules, Landing: m.Landing,  // by name: the tool radii (server only, never sent) come before it
         FlightVerticalSpeed: Clean(m.FlightVerticalSpeed, RulesNativePart.DefaultFlightVerticalSpeed),
         FlightVerticalSprint: Clean(m.FlightVerticalSprint, RulesNativePart.DefaultFlightVerticalSprint),
-        AirJumps: Math.Max(m.AirJumps, 0), AirJumpSpeed: Clean(m.AirJumpSpeed, 0f));
+        AirJumps: Math.Max(m.AirJumps, 0), AirJumpSpeed: Clean(m.AirJumpSpeed, 0f), Updrafts: Math.Max(m.Updrafts, 0));
 
     public static bool Open => _channel is not null;
 
@@ -482,7 +498,7 @@ internal static unsafe class RulesNet
                     lock (Lock)
                     {
                         FlightPeers.Clear(); SteerPeers.Clear(); NoClipPeers.Clear(); FallPeers.Clear(); LandingPeers.Clear(); Reports.Clear();
-                        FlightKeyPeers.Clear(); LevitatePeers.Clear(); FlightSpeedPeers.Clear(); AirJumpPeers.Clear(); Inputs.Clear();
+                        FlightKeyPeers.Clear(); LevitatePeers.Clear(); FlightSpeedPeers.Clear(); AirJumpPeers.Clear(); UpdraftPeers.Clear(); Inputs.Clear();
                         _hostReport = null;
                         _hostInput = default;
                     }
@@ -543,6 +559,7 @@ internal static unsafe class RulesNet
                 (part.FallSpeed != 1f ? $", fall speed x{part.FallSpeed}" : "") +
                 ((part.Flags & RulesNative.AirJumps) != 0 ? $", jumps in the air {part.AirJumps}" : "") +
                 (part.AirJumpSpeed > 0f ? $", a jump from a fall at {part.AirJumpSpeed} m/s" : "") +
+                (part.HasUpdrafts ? $", updrafts per flight {part.Updrafts}" : "") +
                 (part.HasFlightSpeeds ? $", flight up and down {part.FlightVerticalSpeed} m/s, x{part.FlightVerticalSprint} with sprint" : ""));
         }
     }

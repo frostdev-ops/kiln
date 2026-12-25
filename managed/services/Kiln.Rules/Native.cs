@@ -33,8 +33,10 @@ internal static unsafe class RulesNative
         FlightPoseLevitate = FlightPoseMask;
     // since 1.0: AirJumps counts (with a count of 0 the character has no jump in the air at all)
     public const uint AirJumps = 0x10000000; // kiln-game-value: not a game value: Kiln's own C ABI flag bit (kiln_rules.h)
+    public const uint Updrafts = 0x20000000; // kiln-game-value: not a game value: Kiln's own C ABI flag bit (kiln_rules.h)
     // KilnRulesStatus.hooks2 (since 1.0): the first word's bits are all taken
     public const uint Hook2AirJumps = 0x01; // kiln-game-value: not a game value: Kiln's own C ABI status bit (kiln_rules.h)
+    public const uint Hook2Updrafts = 0x02; // kiln-game-value: not a game value: Kiln's own C ABI status bit (kiln_rules.h)
 
     // KilnRulesStatus.hooks
     public const uint HookFly = 0x01, HookCursor = 0x02, HookCosts = 0x04, HookDig = 0x08, HookZone = 0x10, HookShroud = 0x20,
@@ -113,6 +115,7 @@ internal static unsafe class RulesNative
         public float FlightVerticalSprint;  // x with sprint held, 2.5 = the earlier factor
         public uint AirJumps;  // since 1.0 (size 108); jumps in the air, read only with the AirJumps flag
         public float AirJumpSpeed;  // m/s, least upward speed of a jump from a fall; 0 = the game's own
+        public uint Updrafts;  // since 1.0 (size 112); updrafts per flight, read only with the Updrafts flag
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -263,7 +266,7 @@ internal static unsafe class RulesNative
         PlayerNearDistance = p.PlayerNearDistance ?? 0, FallSpeed = p.FallSpeed, ActiveAltarPlacement = (uint)p.ActiveAltarPlacement,
         DigRadius = p.DigRadius, RakeRadius = p.RakeRadius, OvergrowthRadius = p.OvergrowthRadius, DecayRadius = p.DecayRadius,
         FlightVerticalSpeed = p.FlightVerticalSpeed, FlightVerticalSprint = p.FlightVerticalSprint,
-        AirJumps = (uint)Math.Max(p.AirJumps, 0), AirJumpSpeed = p.AirJumpSpeed,
+        AirJumps = (uint)Math.Max(p.AirJumps, 0), AirJumpSpeed = p.AirJumpSpeed, Updrafts = (uint)Math.Max(p.Updrafts, 0),
     };
 
     public static string Text(byte* p, int max)
@@ -287,7 +290,7 @@ internal static unsafe class RulesInternalNative
     // Client prediction & NoClip restore mask
     public const uint ClientPredict = 1u << 0, ClientFlight = 1u << 1, ClientNoClip = 1u << 2, ClientSteer = 1u << 3,
         ClientFall = 1u << 4, ClientLevitate = 1u << 5, ClientFlightSpeeds = 1u << 6, ClientNoClipHold = 1u << 7,
-        ClientAirJumps = 1u << 8, ClientAll = 0x17Fu;
+        ClientAirJumps = 1u << 8, ClientUpdrafts = 1u << 9, ClientAll = 0x37Fu;
 
     // Policy extra flags
     public const uint PolicyAltarPlacement = 1u << 0, PolicyAltarRemoval = 1u << 1, PolicyMineAny = 1u << 2,
@@ -299,7 +302,7 @@ internal static unsafe class RulesInternalNative
         ExtFallSpeed = 1u << 7, ExtAltarPlacement = 1u << 8, ExtAltarRemoval = 1u << 9, ExtDigRadius = 1u << 10,
         ExtRakeRadius = 1u << 11, ExtOvergrowthRadius = 1u << 12, ExtDecayRadius = 1u << 13, ExtMineAny = 1u << 14,
         ExtFlightBaseOnly = 1u << 15, ExtFlightPose = 1u << 16, ExtFlightSpeeds = 1u << 17,
-        ExtAirJumps = 1u << 18, ExtAirJumpSpeed = 1u << 19;
+        ExtAirJumps = 1u << 18, ExtAirJumpSpeed = 1u << 19, ExtUpdrafts = 1u << 20;
 
     [StructLayout(LayoutKind.Sequential)]
     public struct Policy
@@ -430,7 +433,8 @@ internal readonly record struct RulesNativePart(uint Flags, float BuildCost, flo
     float FallSpeed = 1f, ActiveAltarPlacementRules ActiveAltarPlacement = ActiveAltarPlacementRules.None,
     float DigRadius = 1f, float RakeRadius = 1f, float OvergrowthRadius = 1f, float DecayRadius = 1f, uint Landing = 0,
     float FlightVerticalSpeed = RulesNativePart.DefaultFlightVerticalSpeed,
-    float FlightVerticalSprint = RulesNativePart.DefaultFlightVerticalSprint, int AirJumps = 0, float AirJumpSpeed = 0f)
+    float FlightVerticalSprint = RulesNativePart.DefaultFlightVerticalSprint, int AirJumps = 0, float AirJumpSpeed = 0f,
+    int Updrafts = 0)
 {
     // since 0.2.0-dev.33.23: the flight's vertical speed (m/s) and sprint factor before the rule (flight_math.h kClimb, kFast)
     public const float DefaultFlightVerticalSpeed = 8f, DefaultFlightVerticalSprint = 2.5f;
@@ -491,15 +495,21 @@ internal readonly record struct RulesNativePart(uint Flags, float BuildCost, flo
     /// own double jump while the server's character does not).</summary>
     public RulesNativePart WithoutAirJumps => this with { Flags = Flags & ~RulesNative.AirJumps, AirJumps = 0, AirJumpSpeed = 0f };
 
+    /// <summary>Changes the updrafts per flight (which the player's game predicts). Since 1.0.</summary>
+    public bool HasUpdrafts => (Flags & RulesNative.Updrafts) != 0;
+
+    /// <summary>Without them: for a game that has not confirmed its updraft hooks. Since 1.0.</summary>
+    public RulesNativePart WithoutUpdrafts => this with { Flags = Flags & ~RulesNative.Updrafts, Updrafts = 0 };
+
     /// <summary>Rules the player's game predicts (the glide, character flight, NoClip, the fall speed, the jumps in the
-    /// air): held back from a game without Kiln's rules channel, which would fight the server every step. NoGlider is not among them: the
+    /// air, the updrafts): held back from a game without Kiln's rules channel, which would fight the server every step. NoGlider is not among them: the
     /// server's answer stands for every game (one without the hook predicts the glider opening and is corrected).</summary>
-    public bool HasPredicted => HasGlide || HasFallSpeed || HasAirJumps || (Flags & (FlightFlags | RulesNative.NoClip)) != 0;
+    public bool HasPredicted => HasGlide || HasFallSpeed || HasAirJumps || HasUpdrafts || (Flags & (FlightFlags | RulesNative.NoClip)) != 0;
 
     public RulesNativePart WithoutPredicted => WithoutGlide with
     {
-        Flags = Flags & ~(GlideFlags | FlightFlags | RulesNative.NoClip | RulesNative.AirJumps), FallSpeed = 1f, AirJumps = 0,
-        AirJumpSpeed = 0f,
+        Flags = Flags & ~(GlideFlags | FlightFlags | RulesNative.NoClip | RulesNative.AirJumps | RulesNative.Updrafts),
+        FallSpeed = 1f, AirJumps = 0, AirJumpSpeed = 0f, Updrafts = 0,
         FlightVerticalSpeed = DefaultFlightVerticalSpeed, FlightVerticalSprint = DefaultFlightVerticalSprint,
     };
 
@@ -512,5 +522,6 @@ internal readonly record struct RulesNativePart(uint Flags, float BuildCost, flo
         (HasFlightSpeeds ? $", flight vertical {FlightVerticalSpeed} m/s x{FlightVerticalSprint} with sprint" : "") +
         ((Flags & RulesNative.AirJumps) != 0 ? $", jumps in the air {AirJumps}" : "") +
         (AirJumpSpeed > 0f ? $", a jump from a fall at {AirJumpSpeed} m/s" : "") +
+        (HasUpdrafts ? $", updrafts per flight {Updrafts}" : "") +
         (Landing != 0 ? $", protected teleport {Landing}" : "");
 }

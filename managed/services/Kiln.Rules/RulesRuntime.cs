@@ -632,6 +632,8 @@ internal static unsafe class RulesRuntime
                 ? Math.Max(r.AirJumps ?? 0, (int)Math.Min(ext.Values.AirJumps, int.MaxValue)) : r.AirJumps,
             AirJumpSpeed = (extra & RulesInternalNative.ExtAirJumpSpeed) != 0 && ext.Values.AirJumpSpeed > 0
                 ? Math.Max(r.AirJumpSpeed ?? 0, ext.Values.AirJumpSpeed) : r.AirJumpSpeed,
+            UpdraftsPerFlight = (extra & RulesInternalNative.ExtUpdrafts) != 0
+                ? Math.Max(r.UpdraftsPerFlight ?? 0, (int)Math.Min(ext.Values.Updrafts, int.MaxValue)) : r.UpdraftsPerFlight,
             ActiveAltarPlacement = (extra & RulesInternalNative.ExtAltarPlacement) != 0
                 ? r.ActiveAltarPlacement | ((ActiveAltarPlacementRules)ext.Values.ActiveAltarPlacement & PlayerRules.KnownActiveAltarPlacementRules)
                 : r.ActiveAltarPlacement,
@@ -896,6 +898,7 @@ internal static unsafe class RulesRuntime
         if (steer && !CanPredictSteer(s.Entity)) part = part.WithoutSteer;
         if (part.HasFallSpeed && !CanPredictFall(s.Entity)) part = part.WithoutFallSpeed;
         if (part.HasAirJumps && !CanPredictAirJumps(s.Entity)) part = part.WithoutAirJumps;
+        if (part.HasUpdrafts && !CanPredictUpdrafts(s.Entity)) part = part.WithoutUpdrafts;
         if (steer && s.SteerSaid != ((part.Flags & RulesNative.GlideSteer) != 0))
         {
             s.SteerSaid = (part.Flags & RulesNative.GlideSteer) != 0;
@@ -937,6 +940,7 @@ internal static unsafe class RulesRuntime
         if (CanPredictSteer(s.Entity)) m |= RulesInternalNative.ClientSteer;
         if (CanPredictFall(s.Entity)) m |= RulesInternalNative.ClientFall;
         if (CanPredictAirJumps(s.Entity)) m |= RulesInternalNative.ClientAirJumps;
+        if (CanPredictUpdrafts(s.Entity)) m |= RulesInternalNative.ClientUpdrafts;
         if (CanPredictLevitate(s.Entity)) m |= RulesInternalNative.ClientLevitate;
         if (CanPredictFlightSpeeds(s.Entity)) m |= RulesInternalNative.ClientFlightSpeeds;
         if (s.Clip is { Restoring: true }) m |= RulesInternalNative.ClientNoClipHold;
@@ -984,6 +988,10 @@ internal static unsafe class RulesRuntime
     // server only for a game that confirmed the jump's hooks (kiln:rules message 2's features word, since 1.0).
     internal static bool CanPredictAirJumps(EntityId player) => ClientOf(player) is RulesClient.Host or RulesClient.Simulated ||
         Network.Available && RulesNet.AirJumpsReady(Network.PeerOf(player));
+
+    // UpdraftsPerFlight, the same way as the jumps in the air
+    internal static bool CanPredictUpdrafts(EntityId player) => ClientOf(player) is RulesClient.Host or RulesClient.Simulated ||
+        Network.Available && RulesNet.UpdraftsReady(Network.PeerOf(player));
 
     // NoClip moves the character in the player's game too: on a dedicated server only for a game that flies (the flight
     // capability) and confirmed its collision hook (kiln:rules message 2). A game without it would collide in its
@@ -1047,6 +1055,7 @@ internal static unsafe class RulesRuntime
         if ((part.Flags & RulesNative.GlideSteer) != 0 && !CanPredictSteer(s.Entity)) part = part.WithoutSteer;
         if (part.HasFallSpeed && !CanPredictFall(s.Entity)) part = part.WithoutFallSpeed;
         if (part.HasAirJumps && !CanPredictAirJumps(s.Entity)) part = part.WithoutAirJumps;
+        if (part.HasUpdrafts && !CanPredictUpdrafts(s.Entity)) part = part.WithoutUpdrafts;
         if (s.ClientSent && part == s.Client) return;
         bool host;
         try

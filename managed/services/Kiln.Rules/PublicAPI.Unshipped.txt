@@ -5,9 +5,15 @@ Kiln.EffectiveRules.AirJumps.get -> int?
 Kiln.EffectiveRules.AirJumps.init -> void
 Kiln.EffectiveRules.AirJumpSpeed.get -> double?
 Kiln.EffectiveRules.AirJumpSpeed.init -> void
+Kiln.EffectiveRules.UpdraftsPerFlight.get -> int?
+Kiln.EffectiveRules.UpdraftsPerFlight.init -> void
 Kiln.PlayerRules.AirJumps.get -> int?
 Kiln.PlayerRules.AirJumps.init -> void
 Kiln.PlayerRules.AirJumpSpeed.get -> double?
 Kiln.PlayerRules.AirJumpSpeed.init -> void
+Kiln.PlayerRules.UpdraftsPerFlight.get -> int?
+Kiln.PlayerRules.UpdraftsPerFlight.init -> void
 Kiln.RulesStatus.AirJumps.get -> bool
 Kiln.RulesStatus.AirJumps.init -> void
+Kiln.RulesStatus.Updrafts.get -> bool
+Kiln.RulesStatus.Updrafts.init -> void
