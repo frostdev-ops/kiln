@@ -5,7 +5,8 @@ set -euo pipefail
 source pipeline/run/release-version.sh
 source pipeline/run/release-time.sh
 runtime=$PIPE_IN/release/runtime
-python3 tools/release/lib/serverpack.py check "$runtime/kiln-server-$version.zip" --runtime "$runtime/kiln-runtime-$version.zip" \
+cp "$runtime/kiln-server-$version.zip" "$TMPDIR"/   # the second build is made beside it
+python3 tools/release/lib/serverpack.py check "$TMPDIR/kiln-server-$version.zip" --runtime "$runtime/kiln-runtime-$version.zip" \
   --readme tools/release/templates/KILN-SERVER-README.txt --version "$version" --epoch "$SOURCE_DATE_EPOCH"
 for u in kiln@.service kiln-backup@.service kiln-backup@.timer kiln-control@.service; do
   cmp "runner/systemd/$u" "$runtime/$u" || { echo "runtime/$u missing or not the source's"; exit 1; }
