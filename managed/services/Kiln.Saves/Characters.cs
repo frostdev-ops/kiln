@@ -194,7 +194,8 @@ public static class CharacterData
         public static bool MigrateFromPlayerData(CharacterKey character, string key, params ulong[] playerIds) =>
             CharacterStore.Migrate(CarriedPrefix, character, key, playerIds, "CharacterData.Carried.MigrateFromPlayerData");
 
-        /// <summary>The revision of this character's carried data on this server (+1 each time a save finds a change).</summary>
+        /// <summary>The revision of this character's carried data on this server (+1 each time a save finds a change,
+        /// and one back when a returning player's copy does not have the last update).</summary>
         public static long Revision(CharacterKey character) => CharacterStore.RevisionOf(character);
     }
 

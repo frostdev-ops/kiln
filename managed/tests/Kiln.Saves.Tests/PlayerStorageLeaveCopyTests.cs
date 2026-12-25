@@ -224,7 +224,7 @@ public sealed partial class PlayerStorageStoreTests
         p.Enter("A", server: true);
         Assert.Contains("its copy is older", Assert.Single(heard.Offers));
         Assert.Equal("1", Learned(p));
-        Assert.Equal(sent, CharacterStore.RevisionOf(p.Key));
+        Assert.Equal(sent + 1, CharacterStore.RevisionOf(p.Key));  // what goes to it now has a number no copy had before
         Assert.Equal<Stack>([1, 3], All(p));
     }
 
