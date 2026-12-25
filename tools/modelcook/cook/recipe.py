@@ -87,9 +87,10 @@ from kfc.adding import sum  # match Python 3.14 float rounding across 3.10+
 from kfc.archive import ResourceKey
 
 from . import cookpaths as CP, features as FT, material as MB, physics as PH, pool, reuse as RU, shared as SH, steps as S, worn as W
+from . import region as RG
 from .gltf import external_buffers
 
-OPS = ("model", "visual", "worn")
+OPS = ("model", "visual", "worn", "region")
 TOOL = "modelcook"
 HIERARCHY = "keen::ModelHierarchyResource"
 KNOWN_TOOLS = ("modelcook", "soundcook", "animcook")
@@ -98,7 +99,7 @@ KNOWN_TOOLS = ("modelcook", "soundcook", "animcook")
 SERVER_KFC = "enshrouded_server.kfc"
 # Types a dedicated server's files never hold: what only a game client draws (none of them is in enshrouded_server.kfc, svn 1287369)
 CLIENT_ONLY_TYPES = ("keen::RenderModel", "keen::RenderMaterialResource", "keen::RenderTextureResource", "keen::UiTextureResource")
-CLIENT_ONLY_OPS = ("model",)  # a worn look and a placed thing are model steps too
+CLIENT_ONLY_OPS = ("model",)  # a worn look and a placed thing are model steps too; a region step (of a client's game files too) is skipped by itself
 SKIPPED = "skipped on a dedicated server: only a game client draws it"
 COOKED = ("assets", "cooked")  # where every cook writes, from the mod's folder
 
@@ -194,6 +195,8 @@ def load(path, given=None):
             raise RecipeError(f"step {i}: tool {tool!r} (known: {', '.join(KNOWN_TOOLS)})")
         if tool == TOOL and st.get("op") not in OPS:
             raise RecipeError(f"step {i}: op {st.get('op')!r} (known: {', '.join(OPS)})")
+        if tool == TOOL and st.get("op") == "region":
+            _check_region(p, i, st)
         if tool == TOOL and st.get("op") == "worn" and "model" not in st:
             raise RecipeError(f"step {i} (worn): model missing: the glTF file, relative to the mod's folder")
         if tool == TOOL and st.get("op") == "model":
@@ -216,6 +219,9 @@ def load(path, given=None):
     from . import placed as PL
     gltfs = {(p.parent / st["gltf"]).resolve() for st in doc["steps"] if st.get("op") == "model" and "gltf" in st}
     doc["steps"] += [st for st in PL.steps_from_blocks(_mod_dir(p), p.parent) if (p.parent / st["gltf"]).resolve() not in gltfs]
+    # the regions of the body the blocks hide (cook/region.py); a region step of the recipe of the same name says more, and wins
+    regions = {st.get("name") for st in doc["steps"] if st.get("op") == "region"}
+    doc["steps"] += [st for st in RG.steps_from_blocks(_mod_dir(p), _left_out()) if st["name"] not in regions]
     return _creature_blocks(doc, p)
 
 
@@ -229,6 +235,35 @@ def _creature_blocks(doc, p):
         return AB.add_to(doc, p)
     except AB.BlocksError as e:
         raise RecipeError(str(e)) from e
+
+
+def _check_region(p, i, st):
+    """A region step the recipe itself has: a name, what it hides, and (cook/region.py) numbers and files that read. A block's is read when it is cooked, so that
+    a player's cook can go on without it."""
+    if not isinstance(st.get("name"), str) or not st["name"]:
+        raise RecipeError(f"step {i} (region): name missing: what messages call the region")
+    if "of" not in st or not any(x in st for x in ("volumes", "model", "bone")):
+        raise RecipeError(f"step {i} (region): \"of\" (the body slot) and one of \"volumes\", \"model\" or \"bone\" say which part of the body it is")
+    try:
+        RG.parse(st, _mod_dir(p), f"step {i} (region)")
+    except RG.RegionError as e:
+        raise RecipeError(str(e)) from e
+
+
+def _left_out():
+    """{(kind, name)} of the blocks this cook goes on without (tools/animcook/anicook/blocks.py `leaving_out`)."""
+    try:
+        from anicook import blocks as AB
+    except ImportError:
+        return {}
+    return AB.left_out()
+
+
+def _blame(AB, doc, st):
+    """The blocks a step of the plan was made from, so a player's cook can go on without them."""
+    if st.get("op") == "region":
+        return [(RG.SECTION, st.get("name"))] if st.get("fromBlocks") else []
+    return AB.blame(doc, st) if AB is not None else []
 
 
 def tool_of(doc, st):
@@ -492,6 +527,15 @@ def sources_of(doc, path=None):
             for f in sorted((mod_dir / "blocks").glob("*.json")):
                 out.add(_rel(f, base))  # the look's fields and its materials
             continue
+        if st.get("op") == "region" and path is not None:
+            mod_dir = _mod_dir(path)
+            base = Path(path).resolve().parent
+            if isinstance(st.get("model"), str) and (mod_dir / st["model"]).is_file():
+                out.add(_rel(mod_dir / st["model"], base))
+            if st.get("fromBlocks"):
+                for f in sorted((mod_dir / "blocks").glob("*.json")):
+                    out.add(_rel(f, base))
+            continue
         if st.get("op") != "model":
             continue
         out.add(st["gltf"])
@@ -608,6 +652,20 @@ def _make_models(k, t, plan, jobs, say):
                 n += 1
                 if made is not None:
                     yield step, made
+            elif "region" in step:
+                spec, subdir = step["region"]
+                try:
+                    made = S.region(k, t, spec, subdir, shared, say)
+                except Exception as e:
+                    e.blocks = step["blocks"]
+                    if not e.blocks or isinstance(e, (OSError, MemoryError)):
+                        raise
+                    from anicook import blocks as AB
+                    if not AB.may_leave_out():
+                        raise
+                    failed.append(e)
+                    continue
+                yield step, made
             elif "visual" in step:
                 args, kwargs = step["visual"]
                 yield step, S.visual(k, t, *args, **kwargs)
@@ -683,6 +741,14 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
             if st["op"] == "worn":
                 st = W.as_model_step(st, base_dir.resolve(), mod_dir)
             op = st["op"]
+            if op == "region":
+                step = {"i": i, "op": op, "st": st, "deferred": False, "blocks": _blame(AB, doc, st)}
+                if server:  # no models here: a client's cook makes the files
+                    step["skipped"] = ([], {"op": op, "step": i, "name": st.get("name"), "ok": True, "skipped": SKIPPED, "warnings": []})
+                else:
+                    step["region"] = (RG.parse(st, mod_dir), _rel(mod_dir.joinpath(*COOKED), base_dir.resolve()))
+                plan.append(step)
+                continue
             try:
                 deferred = AB.body_step(p, st, body_specs) if AB is not None else False
             except AB.BlocksError as error:
@@ -744,18 +810,20 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
                                   dict(name=st.get("name"), stem=st.get("stem"), subdir=out))
             plan.append(step)
     except Exception as e:
-        e.blocks = AB.blame(doc, st) if AB is not None else []
-        if e.blocks and AB.may_leave_out():
+        e.blocks = _blame(AB, doc, st)
+        if e.blocks and AB is not None and AB.may_leave_out():
             raise  # the cook starts over without them: nothing is made first
         unreadable = e
 
     boxes = RU.Shared()  # a server's: one mesh's box for all its looks
     for step, made in _make_models(k, t, plan, jobs, say):
         i, op, st, deferred = step["i"], step["op"], step["st"], step["deferred"]
-        if made is None:  # a model step on a dedicated server
+        if made is None:  # a model or region step on a dedicated server
             generated, said = step["skipped"]
             entries.extend(generated)
             reports.append(said)
+            if op == "region":
+                continue
             if "side" in step:
                 args, kwargs = step["side"]
                 said["sidecar"] = f"{out}/{_stem_of(st)}.model.json"
@@ -869,6 +937,19 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
                     CP.fs_path(gone).unlink()
             except OSError as e:
                 left_over.append(f"{rel}: nothing names this mesh any more, and it could not be deleted ({e.strerror or e}): delete it before you ship the cooked files")
+
+    if not server:  # a region's files are named by its content: what an earlier cook made of a region that changed or is gone goes too
+        for rel, digest in last.items():
+            if not str(rel).endswith(".region") or rel in files:
+                continue
+            try:
+                gone = CP.cooked(p, base_dir / rel, rel)
+                if CP.fs_path(gone).is_file() and S.sha256(CP.fs_path(gone).read_bytes()) == digest:
+                    CP.fs_path(gone).unlink()
+            except CP.Refused:
+                continue
+            except OSError as e:
+                left_over.append(f"{rel}: an earlier cook's region file could not be deleted ({e.strerror or e})")
 
     missing += body_missing
     mismatched += body_mismatched + ([] if update_manifest else eager)
