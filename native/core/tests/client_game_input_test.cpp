@@ -1703,13 +1703,6 @@ void test_held_in_game() {
         held = 0xffffffffu;
         return gi::held_in_game(client(), &held);
     };
-    const auto read_session = [&](uint32_t session) {
-        gi::Env env = client();
-        env.live_session = session;
-        held = 0xffffffffu;
-        gi::held_in_game(env, &held);
-        return held;
-    };
     check(gi::held_in_game(client(), nullptr) == KILN_ERR_INVALID_ARGUMENT, "in game: out NULL");
     check(read() == KILN_OK && held == 0, "in game: nothing before a sample", hex(held));
     g_game->set_digital(B(30));  // the player's own block
@@ -1751,17 +1744,24 @@ void test_held_in_game() {
     gi::session_ended(3);
     check(read() == KILN_OK && held == 0, "in game: gone with the client world", hex(held));
     // a write that fails: what is left in the action word is what the game gets
+    g_live = 4;  // the next client world
+    gi::publish_gate(kOpen);  // that world's Pre
     const KilnHandle dodge = new_play();
-    queue(dodge, with_stick(step_of(KILN_GAME_STEP_HOLD, DO), -1.0f, 0.0f));
-    g_game->set_digital(B(30));
-    g_write_fault_at = g_game->rec() + kStick;  // the stick's write only: the presses are in
-    visit(4);
-    check(g_game->digital() != B(30) && read_session(4) == (A(BL) | A(DO)), "in game: the stick's write failed, the dodge is down", hex(held));
-    g_write_fault_at = g_game->rec() + 936;  // the action word's: the keys alone
-    g_game->set_digital(B(30));
-    visit(4);
-    check(g_game->digital() == B(30) && read_session(4) == A(BL), "in game: the presses' write failed, the keys alone", hex(held));
-    g_write_fault_at = 0;
+    const KilnGameInputStep left = with_stick(step_of(KILN_GAME_STEP_HOLD, DO), -1.0f, 0.0f);
+    queue(dodge, left);
+    const auto again = [&](uintptr_t fault_at) {
+        g_game->set_digital(B(30));
+        g_write_fault_at = fault_at;
+        visit(4);
+        return read() == KILN_OK;
+    };
+    check(again(0) && held == (A(BL) | A(DO)), "in game: the dodge in the next world", hex(held));
+    check(again(g_game->rec() + kStick) && g_game->digital() != B(30) && held == (A(BL) | A(DO)),
+          "in game: the stick's write failed, the dodge is down", hex(held));
+    queue(dodge, left);  // the fault ended the first one
+    const uint64_t faults = gi::stats().faults;
+    check(again(g_game->rec() + 936) && gi::stats().faults == faults + 1 && g_game->digital() == B(30) && held == A(BL),
+          "in game: the presses' write failed, the keys alone", hex(held));
     gi::unsubscribe(dodge);
     const gi::Env server{false, true, 3, &alive};
     held = 7;
