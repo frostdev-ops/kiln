@@ -22,7 +22,7 @@ namespace kiln_rules_store {
 
 inline constexpr KilnRulesPlayer kDefault{
     sizeof(KilnRulesPlayer), 0, 1.0f, 1.0f, 1.0f, 0, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
-    0.0f, 0.0f, 0.0f, 1.0f, 0, 1.0f, 1.0f, 1.0f, 1.0f, flight_math::kClimb, flight_math::kFast};
+    0.0f, 0.0f, 0.0f, 1.0f, 0, 1.0f, 1.0f, 1.0f, 1.0f, flight_math::kClimb, flight_math::kFast, 0, 0.0f};
 
 inline constexpr uint32_t kGateFlagBit[KILN_RULES_FIELD_BOOL_COUNT] = {
     KILN_RULES_FLY_ANYWHERE,            // 0
@@ -130,6 +130,8 @@ inline KilnRulesPlayer sanitize(const KilnRulesPlayer& in) {
     d.decay_radius = kiln_tool_tuning::clean(d.decay_radius);
     d.flight_vertical_speed = flight_math::vertical(d.flight_vertical_speed, flight_math::kClimb);
     d.flight_vertical_sprint = flight_math::vertical(d.flight_vertical_sprint, flight_math::kFast);
+    if (!(d.flags & KILN_RULES_AIR_JUMPS)) d.air_jumps = 0;
+    d.air_jump_speed = std::isfinite(d.air_jump_speed) && d.air_jump_speed > 0.0f ? d.air_jump_speed : 0.0f;
     return d;
 }
 
@@ -139,7 +141,7 @@ inline bool is_default(const KilnRulesPlayer& r) {
            (r.player_nameplate_distance == 0.0f || r.player_nameplate_distance == 70.0f) &&
            (r.player_near_distance == 0.0f || r.player_near_distance == 50.0f) && r.fall_speed == 1.0f &&
            r.active_altar_placement == 0 && !kiln_tool_tuning::any_radius(r) && r.flight_vertical_speed == flight_math::kClimb &&
-           r.flight_vertical_sprint == flight_math::kFast;
+           r.flight_vertical_sprint == flight_math::kFast && r.air_jump_speed == 0.0f;
 }
 
 inline bool hook_supports_field(uint32_t field, uint32_t hooks, bool enforce_hooks) {
@@ -269,6 +271,11 @@ inline KilnRulesPlayer apply_client_mask(const KilnRulesPlayer& effective, uint3
     constexpr uint32_t kFlightFlags =
         KILN_RULES_CHARACTER_FLIGHT | KILN_RULES_FLIGHT_BASE_ONLY | KILN_RULES_FLIGHT_KEY | KILN_RULES_FLIGHT_ON |
         KILN_RULES_FLIGHT_POSE_MASK;
+    const auto no_air_jumps = [&h] {
+        h.flags &= ~KILN_RULES_AIR_JUMPS;
+        h.air_jumps = 0;
+        h.air_jump_speed = 0.0f;
+    };
 
     if (!(client_mask & KILN_RULES_CLIENT_PREDICT)) {
         h.flags &= ~(kGlideFlags | kFlightFlags | KILN_RULES_NOCLIP);
@@ -277,7 +284,9 @@ inline KilnRulesPlayer apply_client_mask(const KilnRulesPlayer& effective, uint3
         h.fall_speed = 1.0f;
         h.flight_vertical_speed = flight_math::kClimb;
         h.flight_vertical_sprint = flight_math::kFast;
+        no_air_jumps();
     }
+    if (!(client_mask & KILN_RULES_CLIENT_AIR_JUMPS)) no_air_jumps();
     if (!(client_mask & KILN_RULES_CLIENT_FLIGHT)) {
         h.flags &= ~kFlightFlags;
         h.flight_vertical_speed = flight_math::kClimb;
@@ -796,6 +805,15 @@ public:
                 out.values.flight_vertical_speed = v.flight_vertical_speed;
                 out.values.flight_vertical_sprint = v.flight_vertical_sprint;
             }
+            if (v.flags & KILN_RULES_AIR_JUMPS) {
+                out.native_extra_mask |= KILN_RULES_EXT_AIR_JUMPS;
+                out.values.flags |= KILN_RULES_AIR_JUMPS;
+                out.values.air_jumps = std::max(out.values.air_jumps, v.air_jumps);
+            }
+            if (v.air_jump_speed > 0.0f) {
+                out.native_extra_mask |= KILN_RULES_EXT_AIR_JUMP_SPEED;
+                out.values.air_jump_speed = std::max(out.values.air_jump_speed, v.air_jump_speed);
+            }
         }
 
         // 2. Gate layer sits on top of Native layers.
@@ -839,6 +857,10 @@ private:
         KilnRulesPlayer r = ent.has_managed ? ent.managed : kDefault;
         for (const NativeLayer& nl : ent.native) {
             const KilnRulesPlayer& v = nl.value;
+            // the most jumps and the fastest jump of every layer
+            if (v.flags & KILN_RULES_AIR_JUMPS)
+                r.air_jumps = (r.flags & KILN_RULES_AIR_JUMPS) ? std::max(r.air_jumps, v.air_jumps) : v.air_jumps;
+            r.air_jump_speed = std::max(r.air_jump_speed, v.air_jump_speed);
             r.flags |= v.flags & ~KILN_RULES_FLIGHT_POSE_MASK;
             if (v.flags & KILN_RULES_FLIGHT_POSE_MASK)
                 r.flags = (r.flags & ~KILN_RULES_FLIGHT_POSE_MASK) | (v.flags & KILN_RULES_FLIGHT_POSE_MASK);

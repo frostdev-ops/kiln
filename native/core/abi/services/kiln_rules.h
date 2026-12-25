@@ -146,6 +146,8 @@ enum {
      * If the current presentation selector is missing or unknown, the regular SUPERMAN look applies when available.
      * No change to movement or gameplay actions. */
     KILN_RULES_FLIGHT_POSE_LEVITATE = 0xC000000u,
+    /* since 1.0 (HOOK2_AIR_JUMPS): air_jumps below counts; without the bit the game's own double jump stands */
+    KILN_RULES_AIR_JUMPS = 0x10000000u,
 };
 
 /* KilnRulesPlayer.active_altar_placement: ordinary object and hammer placement within a single active altar. */
@@ -165,7 +167,7 @@ enum {
 };
 
 typedef struct KilnRulesPlayer {
-    uint32_t size;        /* sizeof(KilnRulesPlayer); KILN_RULES_PLAYER_V1_SIZE (24) and the earlier 48-, 56-, 68-, 72-, 76- and 92-byte layouts are still accepted */
+    uint32_t size;        /* sizeof(KilnRulesPlayer); KILN_RULES_PLAYER_V1_SIZE (24) and the earlier 48-, 56-, 68-, 72-, 76-, 92- and 100-byte layouts are still accepted */
     uint32_t flags;       /* KILN_RULES_* */
     float build_cost;     /* x what placing takes (1 = the game's; 0 = free: also clears "missing materials") */
     float build_refund;   /* x what dismantling and undo give back (1 = the game's) */
@@ -213,6 +215,13 @@ typedef struct KilnRulesPlayer {
      * both, or the client is corrected every step) */
     float flight_vertical_speed;
     float flight_vertical_sprint;
+    /* since 1.0 (size 108): jumps in the air (HOOK2_AIR_JUMPS). air_jumps: with KILN_RULES_AIR_JUMPS, how many jumps the
+     * character has in one time in the air (also out of a fall) instead of the game's learned double jump; 0 = none; 250
+     * and more never run out. air_jump_speed: a character that was falling leaves such a jump going up at least this fast,
+     * m/s (0, negative, non-finite or an older struct = the game's). Server world and the client's prediction world (the
+     * same values on both, or the client is corrected every step) */
+    uint32_t air_jumps;
+    float air_jump_speed;
 } KilnRulesPlayer;
 #define KILN_RULES_PLAYER_V1_SIZE 24u
 
@@ -273,6 +282,12 @@ enum {
     KILN_RULES_HOOK_FLIGHT_RANGED = 0x80000000u,
 };
 
+/* KilnRulesStatus.hooks2 bits (since 1.0): available on this build and side; the hooks go in only while some rule set
+ * asks, on the tick after the first world, and come out again when none does */
+enum {
+    KILN_RULES_HOOK2_AIR_JUMPS = 0x01u, /* the game's double jump (AIR_JUMPS, air_jump_speed) */
+};
+
 /* map_reveal modes (client) */
 enum {
     KILN_RULES_MAP_DEFAULT = 0u, /* the game's own discovery range */
@@ -321,6 +336,9 @@ typedef struct KilnRulesStatus {
     uint64_t tools_skipped;      /* terraforming calls of a player with a tool radius rule left as the game's: their
                                     arguments did not read as the Terraforming native's (a mod's program, another build) */
     uint64_t mine_any;           /* materials MINE_ANY made breakable (a softer hardness answered) */
+    /* since 1.0 (size 288): the hooks word above is full */
+    uint32_t hooks2;             /* KILN_RULES_HOOK2_* available on this build and side */
+    uint32_t reserved2;          /* 0 */
 } KilnRulesStatus;
 
 /* since 0.2.0-dev.27: NoClip as the hook sees it (noclip below) */

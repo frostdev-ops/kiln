@@ -77,12 +77,13 @@
 #include "rules_store.h"
 #include "tool_tuning.h"
 
-static_assert(sizeof(KilnRulesPlayer) == 100 && offsetof(KilnRulesPlayer, player_compass_distance) == 56 &&
+static_assert(sizeof(KilnRulesPlayer) == 108 && offsetof(KilnRulesPlayer, player_compass_distance) == 56 &&
               offsetof(KilnRulesPlayer, player_nameplate_distance) == 60 && offsetof(KilnRulesPlayer, player_near_distance) == 64 &&
               offsetof(KilnRulesPlayer, fall_speed) == 68 && offsetof(KilnRulesPlayer, active_altar_placement) == 72 &&
               offsetof(KilnRulesPlayer, dig_radius) == 76 && offsetof(KilnRulesPlayer, decay_radius) == 88 &&
-              offsetof(KilnRulesPlayer, flight_vertical_speed) == 92 && offsetof(KilnRulesPlayer, flight_vertical_sprint) == 96);
-static_assert(sizeof(KilnRulesStatus) == 280 && offsetof(KilnRulesStatus, detail) == 64 &&
+              offsetof(KilnRulesPlayer, flight_vertical_speed) == 92 && offsetof(KilnRulesPlayer, flight_vertical_sprint) == 96 &&
+              offsetof(KilnRulesPlayer, air_jumps) == 100 && offsetof(KilnRulesPlayer, air_jump_speed) == 104);
+static_assert(sizeof(KilnRulesStatus) == 288 && offsetof(KilnRulesStatus, hooks2) == 280 && offsetof(KilnRulesStatus, detail) == 64 &&
               offsetof(KilnRulesStatus, zone_forced) == 224 && offsetof(KilnRulesStatus, tools_scaled) == 256);
 static_assert(sizeof(KilnRulesLanding) == 32 && offsetof(KilnRulesLanding, fall_speed) == 28);  // since 0.2.0-dev.32.17
 static_assert(offsetof(KilnRulesApi, landing) == offsetof(KilnRulesApi, set_by) + sizeof(void*), "landing appends after set_by");
@@ -108,7 +109,8 @@ void logf(int level, const char* fmt, ...) {
 // ============================================================================================= rules ===========
 
 constexpr KilnRulesPlayer kDefault{sizeof(KilnRulesPlayer), 0, 1.0f, 1.0f, 1.0f, 0, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
-                                   0.0f, 0.0f, 0.0f, 1.0f, 0, 1.0f, 1.0f, 1.0f, 1.0f, flight_math::kClimb, flight_math::kFast};
+                                   0.0f, 0.0f, 0.0f, 1.0f, 0, 1.0f, 1.0f, 1.0f, 1.0f, flight_math::kClimb, flight_math::kFast,
+                                   0, 0.0f};
 
 // Copy a whole rule set under the lock, then release it before touching game memory. A tick-thread update must not
 // publish a new boost flag alongside the previous speed/sink values to a prediction or program thread.
@@ -131,6 +133,7 @@ std::atomic<uint32_t> g_flight_slots{0};
 std::atomic<uint32_t> g_noclip_slots{0};  // NoClip's exact live count, as character flight's
 std::atomic<uint32_t> g_noglider_slots{0};  // NO_GLIDER's and a fall_speed other than 1: exact live counts (falls.cpp)
 std::atomic<uint32_t> g_fall_slots{0};
+std::atomic<uint32_t> g_air_slots{0};  // AIR_JUMPS or air_jump_speed: exact live count (air.cpp's hooks come and go with it)
 std::atomic<uint32_t> g_altar_slots{0};  // any live snapshot requesting scoped placement or removal
 std::atomic<uint32_t> g_tune_slots{0};   // live snapshots with a tool radius other than 1 (tool tuning's fast path)
 // Exact live counts + lock-free active bitmask for lazy hook subscription and line-1 callback gating.
@@ -199,7 +202,7 @@ bool is_default(const KilnRulesPlayer& r) {
            (r.player_nameplate_distance == 0.0f || r.player_nameplate_distance == 70.0f) &&
            (r.player_near_distance == 0.0f || r.player_near_distance == 50.0f) && r.fall_speed == 1.0f &&
            r.active_altar_placement == 0 && !kiln_tool_tuning::any_radius(r) && r.flight_vertical_speed == flight_math::kClimb &&
-           r.flight_vertical_sprint == flight_math::kFast;
+           r.flight_vertical_sprint == flight_math::kFast && r.air_jump_speed == 0.0f;
 }
 
 // A caller's struct, any accepted size, as the current one (the fields an older caller does not know keep defaults).
@@ -220,6 +223,8 @@ bool read_in(const KilnRulesPlayer* r, KilnRulesPlayer* out) {
     if (r->size < offsetof(KilnRulesPlayer, decay_radius) + sizeof(float)) out->decay_radius = 1.0f;
     if (r->size < offsetof(KilnRulesPlayer, flight_vertical_speed) + sizeof(float)) out->flight_vertical_speed = flight_math::kClimb;
     if (r->size < offsetof(KilnRulesPlayer, flight_vertical_sprint) + sizeof(float)) out->flight_vertical_sprint = flight_math::kFast;
+    if (r->size < offsetof(KilnRulesPlayer, air_jumps) + sizeof(uint32_t)) out->air_jumps = 0;
+    if (r->size < offsetof(KilnRulesPlayer, air_jump_speed) + sizeof(float)) out->air_jump_speed = 0.0f;
     // Normalize before set_rules decides whether a non-player entity needs one of its limited extra slots.
     out->active_altar_placement &= KILN_RULES_ALTAR_PLACEMENT_MASK;
     out->size = sizeof *out;
@@ -256,6 +261,8 @@ bool store_slot(Slot& s, const KilnRulesPlayer* r) {
     d.decay_radius = kiln_tool_tuning::clean(d.decay_radius);
     d.flight_vertical_speed = flight_math::vertical(d.flight_vertical_speed, flight_math::kClimb);
     d.flight_vertical_sprint = flight_math::vertical(d.flight_vertical_sprint, flight_math::kFast);
+    if (!(d.flags & KILN_RULES_AIR_JUMPS)) d.air_jumps = 0;
+    d.air_jump_speed = std::isfinite(d.air_jump_speed) && d.air_jump_speed > 0.0f ? d.air_jump_speed : 0.0f;
     g_flags_seen.fetch_or(d.flags, std::memory_order_relaxed);
     bool need_sync = false;
     bool local_vr_changed = false;
@@ -271,6 +278,8 @@ bool store_slot(Slot& s, const KilnRulesPlayer* r) {
             return p.active_altar_placement || (p.flags & KILN_RULES_IGNORE_ACTIVE_ALTAR_REMOVAL);
         };
         const bool was_altar = scoped(s.value), now_altar = scoped(d);
+        const auto jumps = [](const KilnRulesPlayer& p) { return (p.flags & KILN_RULES_AIR_JUMPS) || p.air_jump_speed > 0.0f; };
+        const bool was_air = jumps(s.value), now_air = jumps(d);
         const bool was_tune = kiln_tool_tuning::any_radius(s.value), now_tune = kiln_tool_tuning::any_radius(d);
         const uint32_t was_k = rule_kinds_of(s.value);
         const uint32_t now_k = rule_kinds_of(d);
@@ -291,6 +300,7 @@ bool store_slot(Slot& s, const KilnRulesPlayer* r) {
         if (now_noglider && !was_noglider) g_noglider_slots.fetch_add(1, std::memory_order_relaxed);
         if (now_altar && !was_altar) g_altar_slots.fetch_add(1, std::memory_order_relaxed);
         if (now_tune && !was_tune) g_tune_slots.fetch_add(1, std::memory_order_relaxed);
+        if (now_air && !was_air) g_air_slots.fetch_add(1, std::memory_order_relaxed);
         inc_kind(kRuleFly, g_fly_slots);
         inc_kind(kRuleZone, g_zone_slots);
         inc_kind(kRuleGlideSink, g_glide_sink_slots);
@@ -307,6 +317,7 @@ bool store_slot(Slot& s, const KilnRulesPlayer* r) {
         if (was_noclip && !now_noclip) g_noclip_slots.fetch_sub(1, std::memory_order_relaxed);
         if (was_noglider && !now_noglider) g_noglider_slots.fetch_sub(1, std::memory_order_relaxed);
         if (was_tune && !now_tune) g_tune_slots.fetch_sub(1, std::memory_order_relaxed);
+        if (was_air && !now_air) g_air_slots.fetch_sub(1, std::memory_order_relaxed);
         dec_kind(kRuleFly, g_fly_slots);
         dec_kind(kRuleZone, g_zone_slots);
         dec_kind(kRuleGlideSink, g_glide_sink_slots);
@@ -556,6 +567,7 @@ const KilnHooksApi* g_hooks_v2 = nullptr;
 uintptr_t g_upgrade_ret = 0;
 const KilnClientApi* g_client = nullptr;
 std::atomic<uint32_t> g_hooks{0};
+std::atomic<uint32_t> g_hooks2{0};  // KILN_RULES_HOOK2_*
 std::mutex g_detail_mu;
 std::string g_detail = "starting";
 
@@ -1715,6 +1727,16 @@ void place_falls() {
     }
 }
 
+// AirJumps' hooks (air.cpp): in while a rule set has it, on the same ticks as the falls'
+void place_air() {
+    if (kiln_rules_air::tick() < 0) {
+        g_hooks2 &= ~KILN_RULES_HOOK2_AIR_JUMPS;
+        std::lock_guard lock(g_detail_mu);
+        g_detail = g_detail == "every hook installed" ? "off on this build: jumps in the air (hook failed)"
+                                                      : g_detail + ", jumps in the air (hook failed)";
+    }
+}
+
 void KILN_CALL on_pre(const KilnTickInfo* t, void*) {
     if (kiln_rules_steer::tick() < 0) {
         g_hooks &= ~KILN_RULES_HOOK_GLIDE_STEER;
@@ -1723,6 +1745,7 @@ void KILN_CALL on_pre(const KilnTickInfo* t, void*) {
                                                       : g_detail + ", glider steering (hook failed)";
     }
     place_falls();
+    place_air();
     kiln_rules_flight::refresh();
     kiln_rules_noclip::tick();
     resolve_build_programs();
@@ -1733,7 +1756,10 @@ void KILN_CALL on_pre(const KilnTickInfo* t, void*) {
 void KILN_CALL on_client_pre(const KilnTickInfo*, void*) {
     KilnSessionInfo session{};
     session.size = sizeof session;
-    if (g_api->session && g_api->session(&session) == KILN_OK && session.state == KILN_SESSION_REMOTE) place_falls();
+    if (g_api->session && g_api->session(&session) == KILN_OK && session.state == KILN_SESSION_REMOTE) {
+        place_falls();
+        place_air();
+    }
 }
 
 kiln_rules_store::Store g_store;
@@ -1839,6 +1865,7 @@ void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
         arm_payments();
         kiln_rules_steer::world_started();
         kiln_rules_falls::world_started();
+        kiln_rules_air::world_started();
     }
     if (ev->kind == KILN_WORLD_CLIENT && (ev->event == KILN_WORLD_STARTED || ev->event == KILN_WORLD_STOPPING))
         kiln_rules_creative::reset_map();
@@ -2050,6 +2077,7 @@ void fill_status(KilnRulesStatus* out) {
     std::memset(out, 0, sizeof *out);
     out->size = sizeof *out;
     out->hooks = g_hooks;
+    out->hooks2 = g_hooks2;
     uint32_t n = 0;
     KilnRulesPlayer snapshot;
     for (auto& s : g_players) n += load(s, &snapshot);
@@ -2063,7 +2091,7 @@ void fill_status(KilnRulesStatus* out) {
     out->refunds_scaled = S.refunds.load();
     out->digs_scaled = S.digs.load();
     out->faults = S.faults.load() + kiln_rules_steer::faults() + kiln_rules_cursor::faults() + kiln_rules_falls::faults() +
-                  kiln_rules_tuning::faults();
+                  kiln_rules_tuning::faults() + kiln_rules_air::faults();
     out->zone_forced = S.zone.load();
     out->shroud_held = S.shroud.load();
     out->glide_changed = S.glide.load();
@@ -2371,6 +2399,11 @@ void install() {
         g_hooks |= kiln_rules_falls::install(g_api, g_owner, (g_hooks & KILN_RULES_HOOK_GLIDE) != 0, falls_off);
         if (!falls_off.empty()) note(falls_off.c_str());
     }
+    {  // since 1.0: AirJumps and AirJumpSpeed (the game's double jump), placed while a rule set has them (air.cpp)
+        std::string air_off;
+        g_hooks2 = kiln_rules_air::install(g_api, g_owner, air_off);
+        if (!air_off.empty()) note(air_off.c_str());
+    }
     {
         std::string view_off;
         g_hooks |= kiln_rules_view_ranges::install(g_api, g_owner, view_off);  // rejects dedicated servers itself
@@ -2555,6 +2588,7 @@ int extra_slot(uint32_t entity) {
 }
 bool any_no_glider() { return g_noglider_slots.load(std::memory_order_relaxed) != 0; }
 bool any_fall_speed() { return g_fall_slots.load(std::memory_order_relaxed) != 0; }
+bool any_air() { return g_air_slots.load(std::memory_order_relaxed) != 0; }
 bool fall_gravity_armed() { return g_grav_armed.load(std::memory_order_acquire); }
 bool any_tool_radius() { return g_tune_slots.load(std::memory_order_relaxed) != 0; }
 void set_local_rules_hook(void (*fn)()) { g_on_local_rules_changed.store(fn, std::memory_order_release); }

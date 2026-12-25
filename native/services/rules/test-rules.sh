@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Host checks of rule publication, ABI compatibility, Shroud floors, client ray guards and the flight (its look and ranged
 # weapon since 0.2.0-dev.32.37), NoClip, creative,
-# glider-steering, NoGlider and fall-speed, build-cursor and local-viewer HUD distance hooks, the landing read (0.2.0-dev.32.17), tool tuning, and the altar count's stages.
+# glider-steering, NoGlider and fall-speed, jumps in the air, build-cursor and local-viewer HUD distance hooks, the landing read (0.2.0-dev.32.17), tool tuning, and the altar count's stages.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 out=${KILN_OUT:-$here/../../build}/rules-guards
@@ -38,6 +38,11 @@ grep -q "void hk_damage_after" "$out/rules_terrain_damage.inc"
 "$cxx" -std=c++20 -O2 -Wall -Wextra -Wno-unused-function -pthread -I"$here/tests/stubs" -I"$here/../../core/abi" -I"$here/../../core/src" \
     -o "$out/falls_hook_test" "$here/falls_hook_test.cpp" "$out/game_functions_core.o"
 "$out/falls_hook_test"
+"$cxx" -std=c++20 -O2 -Wall -Wextra -o "$out/air_math_test" "$here/air_math_test.cpp"
+"$out/air_math_test"
+"$cxx" -std=c++20 -O2 -Wall -Wextra -Wno-unused-function -pthread -I"$here/tests/stubs" -I"$here/../../core/abi" -I"$here/../../core/src" \
+    -o "$out/air_hook_test" "$here/air_hook_test.cpp" "$out/game_functions_core.o"
+"$out/air_hook_test"
 "$cxx" -std=c++20 -O2 -Wall -Wextra -Wno-unused-function -pthread -I"$here/tests/stubs" -I"$here/../../core/abi" -I"$here/../../core/src" \
     -o "$out/landing_hook_test" "$here/landing_hook_test.cpp" "$out/game_functions_core.o"
 "$out/landing_hook_test"

@@ -63,6 +63,7 @@ native/services/queries/queries.cpp	symbol_lookup 1
 native/services/queries/water.cpp	symbol_lookup 1
 native/services/recipe_list.h	symbol_lookup 1
 native/services/repl/messages.cpp	symbol_lookup 5
+native/services/rules/air.cpp	raw_hook 1, symbol_lookup 1
 native/services/rules/base_count.cpp	symbol_lookup 4
 native/services/rules/creative.cpp	symbol_lookup 5
 native/services/rules/cursor.cpp	symbol_lookup 2

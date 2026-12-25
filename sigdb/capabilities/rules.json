@@ -1567,6 +1567,112 @@
       ],
       "note": "Installed lazily on the tick thread once a rule set asks for NoGlider (falls.cpp tick()). Also on the path, captured inside sigdb patterns (not declared keys, so not listed in via): rules/CurrentEntityId."
     },
+    "rules.air_jumps": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.rules",
+      "class": 4,
+      "confidence": "checked",
+      "inputs": {
+        "capabilities": [
+          "kiln.rules"
+        ],
+        "symbols": [
+          "players/JumpStep"
+        ],
+        "constants": [
+          "players/motion.jumpCount",
+          "players/motion.jumpType",
+          "players/motion.airJumpFrom",
+          "players/motion.jumpTime",
+          "players/motion.state",
+          "players/jump.impulseY"
+        ],
+        "literals": [
+          "native/services/rules/air_math.h:17 keen::ecs::LocomotionState Falling=2",
+          "native/services/rules/air_math.h:19 keen::actor::JumpType 2..4 are the jumps in the air"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "rules/AirJumpSkill",
+          "mode": "steer",
+          "at": "native/services/rules/air.cpp:218"
+        },
+        {
+          "symbol": "rules/AirJumpCommit",
+          "mode": "steer",
+          "at": "native/services/rules/air.cpp:218"
+        },
+        {
+          "symbol": "rules/AirJumpOffer",
+          "mode": "steer",
+          "at": "native/services/rules/air.cpp:218"
+        },
+        {
+          "symbol": "rules/AirJumpGlideOffer",
+          "mode": "steer",
+          "at": "native/services/rules/air.cpp:218"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the chooser's and the glider check's pointer to the character's motion swapped for a thread's own copy that says what the rule allows (the game's component is not touched)",
+          "via": [
+            "rules/AirJumpOffer",
+            "rules/AirJumpGlideOffer"
+          ],
+          "constants": [
+            "players/motion.jumpCount",
+            "players/motion.airJumpFrom"
+          ],
+          "at": "native/services/rules/air.cpp:119"
+        },
+        {
+          "what": "the double jump's skill answer (al) made 'learned' for that copy and only for it",
+          "via": [
+            "rules/AirJumpSkill"
+          ],
+          "at": "native/services/rules/air.cpp:136"
+        },
+        {
+          "what": "jumpCount before the game adds one, so that a jump out of a fall counts as one in the air",
+          "via": [
+            "rules/AirJumpCommit"
+          ],
+          "constants": [
+            "players/motion.jumpCount",
+            "players/motion.jumpType"
+          ],
+          "at": "native/services/rules/air.cpp:144"
+        },
+        {
+          "what": "the velocity's y after a jump out of a fall raised to AirJumpSpeed",
+          "via": [
+            "rules/AirJumpCommit"
+          ],
+          "constants": [
+            "players/jump.impulseY"
+          ],
+          "at": "native/services/rules/air.cpp:149"
+        }
+      ],
+      "api": [
+        "PlayerRules.AirJumps",
+        "PlayerRules.AirJumpSpeed"
+      ],
+      "evidence": [
+        "sigdb/symbols/server.d/rules-air.json:1",
+        "native/services/rules/air.cpp:7-18",
+        "native/services/rules/air.cpp:110-155",
+        "native/services/rules/air.cpp:178-227",
+        "native/services/rules/air_math.h:20-54"
+      ],
+      "note": "Installed lazily on the tick thread while a rule set carries AirJumps or AirJumpSpeed and taken out again when none does (air.cpp tick()). Also on the path, captured inside sigdb patterns: rules/CurrentEntityId."
+    },
     "rules.noclip": {
       "kind": "sigdb-feature",
       "sides": [
