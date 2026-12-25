@@ -9,7 +9,8 @@
 //   3. copy the profile's enabled Enshwick mods into <game>/mods/<folder>/ (the only folder the loader reads), with a
 //      marker; remove copies the profile no longer enables; never touch folders the player installed;
 //   4. pick the loader (the game's own mods/enshwick/enshwick.dll, else the copy Kiln ships in kiln/plugins/enshwick/)
-//      and call enshwick_start(2, 0, release) on a thread, as the stub does. On the dedicated server the main thread
+//      and call its start export (enshwick_start_v3, or an alpha's enshwick_start) on a thread, as the stub does. On
+//      the dedicated server the main thread
 //      waits here until the loader has armed its hooks (release) or 10 s pass, as the stub's entry hold does;
 //   5. write <state>/enshwick.json and copy the loader's key log lines into kiln.log.
 // Docs: docs/kiln/engines/enshwick.md.
@@ -41,7 +42,7 @@ using kcompat::to_wide;
 
 constexpr const char* kPluginId = "kiln-enshwick";
 constexpr const char* kPluginVersion = "1.0.0";
-constexpr const char* kUpstream = "Enshwick v1.0.0-alpha.14";
+constexpr const char* kUpstream = "Enshwick v1.0.0";
 
 kcompat::Host H{nullptr, 0, "enshwick"};
 std::once_flag g_host_once;
@@ -65,7 +66,7 @@ HANDLE g_claim = nullptr;
 HANDLE g_release_event = nullptr;
 std::atomic<int> g_hold{static_cast<int>(Hold::None)};
 std::atomic<bool> g_flow_done{false};    // run_flow ran (early or ready)
-std::atomic<bool> g_thread_done{false};  // enshwick_start returned
+std::atomic<bool> g_thread_done{false};  // the loader's start returned
 std::string g_phase;
 
 void Log(int level, const char* fmt, ...) {
@@ -126,13 +127,13 @@ bool has_stub_marker(const fs::path& file) {
     return true;
 }
 
-// A loaded module that exports enshwick_start (Enshwick's loader, whatever its path).
+// A loaded module that exports a loader start function (Enshwick's loader, whatever its path).
 bool loader_module_loaded() {
     HMODULE modules[1024];
     DWORD needed = 0;
     if (!K32EnumProcessModules(GetCurrentProcess(), modules, sizeof modules, &needed)) return false;
     for (DWORD i = 0; i < std::min<DWORD>(needed / sizeof(HMODULE), 1024); ++i)
-        if (GetProcAddress(modules[i], kStartExport)) return true;
+        if (start_export_of([&](const char* name) { return GetProcAddress(modules[i], name) != nullptr; })) return true;
     return false;
 }
 
@@ -482,10 +483,22 @@ uint32_t __stdcall kiln_release() {
     return answer;
 }
 
-using StartFn = void(__stdcall*)(uint32_t stub_abi, uint32_t missing_forwards, uint32_t(__stdcall* release)());
-DWORD call_start(StartFn start) {
-    __try { start(kStubAbi, 0, &kiln_release); return 0; }
+// The two start contracts (logic.h): the current export takes (missing_forwards, release), an alpha's (stub_abi,
+// missing_forwards, release).
+using StartFn = void(__stdcall*)(uint32_t missing_forwards, uint32_t(__stdcall* release)());
+using AlphaStartFn = void(__stdcall*)(uint32_t stub_abi, uint32_t missing_forwards, uint32_t(__stdcall* release)());
+DWORD call_start(FARPROC start, bool alpha) {
+    __try {
+        if (alpha) reinterpret_cast<AlphaStartFn>(start)(kStubAbi, 0, &kiln_release);
+        else reinterpret_cast<StartFn>(start)(0, &kiln_release);
+        return 0;
+    }
     __except (EXCEPTION_EXECUTE_HANDLER) { return GetExceptionCode(); }
+}
+
+// The start export a loader file has, without loading it; nullptr for a file that is no loader Kiln can call.
+const char* loader_export(const fs::path& dll) {
+    return start_export_of([&](const char* name) { return kcompat::pe_exports_name(dll, name); });
 }
 
 HMODULE load_loader(const fs::path& dll, DWORD* error, DWORD* fault) {
@@ -544,7 +557,8 @@ void start_thread(fs::path dll, fs::path root) {
     const uint64_t began = GetTickCount64();
     const auto since = fs::file_time_type::clock::now() - std::chrono::seconds(2);
     kcompat::CheckedDll checked;
-    if (!safe_source_path(dll) || !checked.open(root, dll, kStartExport)) {
+    const char* export_name = safe_source_path(dll) ? loader_export(dll) : nullptr;
+    if (!export_name || !checked.open(root, dll, export_name)) {
         set_status("failed", "loader path changed or became unsafe before loading");
         kiln_release(); write_status(); return;
     }
@@ -560,19 +574,20 @@ void start_thread(fs::path dll, fs::path root) {
         write_status();
         return;
     }
-    auto start = reinterpret_cast<StartFn>(GetProcAddress(h, kStartExport));
+    const bool alpha = std::string_view(export_name) == kAlphaStartExport;
+    const FARPROC start = GetProcAddress(h, export_name);
     if (!start) {
-        set_status("failed", path_utf8(dll) + " has no enshwick_start");
+        set_status("failed", path_utf8(dll) + " has no " + export_name);
         Log(KILN_LOG_ERROR, "kiln-enshwick: %s; Enshwick mods stay off", g_reason.c_str());
         kiln_release();
         write_status();
         return;
     }
-    Log(KILN_LOG_INFO, "kiln-enshwick: enshwick_start(stub_abi %u) on its own thread", kStubAbi);
-    // The loader catches its own panics (lib.rs enshwick_start); it calls release once its hooks are armed.
-    fault = call_start(start);
+    Log(KILN_LOG_INFO, "kiln-enshwick: %s on its own thread", export_name);
+    // The loader catches its own panics (lib.rs); it calls release once its hooks are armed.
+    fault = call_start(start, alpha);
     if (fault) {
-        set_status("failed", "enshwick_start faulted (exception " + std::to_string(fault) + ")");
+        set_status("failed", std::string(export_name) + " faulted (exception " + std::to_string(fault) + ")");
         g_thread_done.store(true);
         kiln_release();
         write_status();
@@ -753,11 +768,14 @@ void run_flow(const char* phase) {
         const fs::path bundled_dir = H.path(KILN_PATH_KILN) / L"plugins" / L"enshwick";
         const fs::path bundled_dll = bundled_dir / L"enshwick.dll";
         kcompat::CheckedDll game_checked, bundled_checked;
-        const bool game_ok = safe_source_path(game_dll) && game_checked.open(mods, game_dll, kStartExport);
-        const bool bundled_ok = safe_source_path(bundled_dll) && bundled_checked.open(bundled_dir, bundled_dll, kStartExport);
+        const char* game_export = safe_source_path(game_dll) ? loader_export(game_dll) : nullptr;
+        const char* bundled_export = safe_source_path(bundled_dll) ? loader_export(bundled_dll) : nullptr;
+        const bool game_ok = game_export && game_checked.open(mods, game_dll, game_export);
+        const bool bundled_ok = bundled_export && bundled_checked.open(bundled_dir, bundled_dll, bundled_export);
         const LoaderPick pick = pick_loader(pref, game_ok, bundled_ok);
         if (pick == LoaderPick::None) {
-            set_status("no-loader", "no enshwick.dll exporting enshwick_start in mods/enshwick/ or kiln/plugins/enshwick/ (loader: " + pref + ")");
+            set_status("no-loader", "no enshwick.dll exporting " + std::string(kStartExport) + " (or " + kAlphaStartExport +
+                       ") in mods/enshwick/ or kiln/plugins/enshwick/ (loader: " + pref + ")");
             Log(KILN_LOG_WARN, "kiln-enshwick: %s; Enshwick mods stay off", g_reason.c_str());
             write_status();
             return;

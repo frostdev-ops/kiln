@@ -12,11 +12,21 @@
 
 namespace kenshwick {
 
-// What Enshwick's loader exports and what its powrprof.dll stub passes it (crates/internal/stub/src/lib.rs,
-// crates/internal/loader/src/lib.rs, Enshwick v1.0.0-alpha.14):
-//   enshwick_start(stub_abi, missing_forwards, release), release() -> 1 held until now / 2 hold ran out / 0 none.
-constexpr const char* kStartExport = "enshwick_start";
+// What Enshwick's loader exports and what its powrprof.dll stub passes it (crates/runtime/stub/src/lib.rs,
+// crates/runtime/start/src/lib.rs, Enshwick v1.0.0):
+//   enshwick_start_v3(missing_forwards, release), release() -> 1 held until now / 2 hold ran out / 0 none.
+// Enshwick's export name carries the contract's version. Releases up to 1.0.0-alpha.14 export
+//   enshwick_start(stub_abi 2, missing_forwards, release), which a game's own copy of the loader may still be.
+constexpr const char* kStartExport = "enshwick_start_v3";
+constexpr const char* kAlphaStartExport = "enshwick_start";
 constexpr uint32_t kStubAbi = 2;
+// The first start export of those Kiln can call that `has` answers yes for, the current one first; nullptr for none.
+template <class Has>
+inline const char* start_export_of(Has&& has) {
+    for (const char* name : {kStartExport, kAlphaStartExport})
+        if (has(name)) return name;
+    return nullptr;
+}
 // The stub holds the dedicated server's entry point at most this long (stub/src/gate.rs LONGEST_HOLD).
 constexpr uint32_t kLongestHoldMs = 10000;
 // The stub's per-process claim (stub/src/load.rs MUTEX_PREFIX + pid): the first holder starts the loader.
@@ -132,7 +142,7 @@ inline std::string read_loader_tag(Read&& read) {
 struct StepAsideFacts {
     bool stub_loaded = false;      // a powrprof.dll from the game folder with Enshwick's stub markers is loaded
     bool stub_claimed = false;     // the stub's per-process mutex already exists
-    bool loader_loaded = false;    // a module exporting enshwick_start is already in the process
+    bool loader_loaded = false;    // a module exporting a loader start function is already in the process
     bool claim_failed = false;     // Kiln could not create the claim itself
 };
 inline std::string step_aside_reason(const StepAsideFacts& f) {

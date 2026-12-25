@@ -92,12 +92,12 @@ int main() {
         CHECK(asked == (std::vector<std::wstring>{tag_name, old_name}));
         files[old_name] = "v1.0.0-alpha.13\r\n0123abcd\r\n";  // old name only; a text-mode FTP upload's CRLF
         CHECK(read_loader_tag(read) == "v1.0.0-alpha.13");
-        files[tag_name] = "v1.0.0-alpha.14\n8fa38294\n";  // both: the new name wins, the old one is not read
+        files[tag_name] = "v1.0.0\n196831b6\n";  // both: the new name wins, the old one is not read
         asked.clear();
-        CHECK(read_loader_tag(read) == "v1.0.0-alpha.14");
+        CHECK(read_loader_tag(read) == "v1.0.0");
         CHECK(asked == std::vector<std::wstring>{tag_name});
         files.erase(old_name);  // new name only
-        CHECK(read_loader_tag(read) == "v1.0.0-alpha.14");
+        CHECK(read_loader_tag(read) == "v1.0.0");
         files[tag_name] = "v1.0.0-alpha.15";  // no line end
         CHECK(read_loader_tag(read) == "v1.0.0-alpha.15");
         files[tag_name] = "";  // an empty new file is read as it is: no tag, never the old file's
@@ -157,7 +157,15 @@ int main() {
     CHECK(again.size() == 1 && again[0].act == Act::Keep);
 
     // log mirroring
-    CHECK(worth_mirroring("2026-11-07 INFO enshwick: Enshwick 1.0.0-alpha.14 starting on Wine 10.0"));
+    CHECK(worth_mirroring("2026-11-07 INFO enshwick: Enshwick 1.0.0 starting on Wine 10.0"));
+    // the loader's start export: the current one first, the alpha one for an older copy, none for another DLL
+    const auto only = [](std::initializer_list<std::string_view> have) {
+        return [have](const char* name) { return std::find(have.begin(), have.end(), std::string_view(name)) != have.end(); };
+    };
+    CHECK(std::string_view(start_export_of(only({"enshwick_start_v3"}))) == "enshwick_start_v3");
+    CHECK(std::string_view(start_export_of(only({"enshwick_start"}))) == "enshwick_start");
+    CHECK(std::string_view(start_export_of(only({"enshwick_start", "enshwick_start_v3"}))) == "enshwick_start_v3");
+    CHECK(start_export_of(only({"DllMain"})) == nullptr && start_export_of(only({})) == nullptr);
     CHECK(worth_mirroring("INFO enshwick: ready: 2 of 2 mods running"));
     CHECK(worth_mirroring("INFO enshwick: you.welcome 1.0.0 initialised"));
     CHECK(!worth_mirroring("20:35:26.260Z debug [enshwick] page 0x1000 sealed"));

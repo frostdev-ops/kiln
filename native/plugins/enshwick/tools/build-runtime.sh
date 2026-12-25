@@ -16,8 +16,8 @@
 # --examples also builds the example mods the plugin's lab test runs (hello-c).
 set -euo pipefail
 
-TAG="v1.0.0-alpha.14"
-COMMIT="8fa382949551f0256a6505ed161cb28e5a0ea8f5"
+TAG="v1.0.0"
+COMMIT="196831b65ac046db0590011dccdc8a0c1eca3fc8"
 REPO="https://github.com/enshwick/enshwick.git"
 OUT=""
 EXAMPLES=0
@@ -128,7 +128,9 @@ print("\x1f".join(flags))
 PY
 )"
 export CARGO_ENCODED_RUSTFLAGS
-(cd "$build_src" && nice -n 10 "${CARGO[@]}" build --release --locked --target "$TARGET" "${PKGS[@]}")
+# The pinned source's rust-toolchain.toml names the compiler. RUSTUP_TOOLCHAIN (rented build machines export it) would
+# override that file, and Enshwick 1.0.0 needs a newer compiler than Kiln's own.
+(cd "$build_src" && unset RUSTUP_TOOLCHAIN && nice -n 10 "${CARGO[@]}" build --release --locked --target "$TARGET" "${PKGS[@]}")
 
 mkdir -p "$OUT"
 install -m 644 "$CARGO_TARGET_DIR/$TARGET/release/enshwick_loader.dll" "$OUT/enshwick.dll"
