@@ -50,6 +50,9 @@ struct Slots {
         return input_reader_poll(reader, slot, turn, pad, packet);
     }
     bool captured() { return input_captured(); }
+    void filter(di::State* state) {
+        if (const auto e = share_effective(); e.pad) di::filter(e, state);
+    }
 };
 
 // One of the game's DirectInput pads. The game's input thread only.

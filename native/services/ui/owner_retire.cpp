@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // bugs-1206: kiln-ui's owner-retiring observer (ui.h "owner_retire.cpp"). A revoked owner's frame callbacks, key,
-// window-input, pointer-press and owning subscriptions, screen and UI-tick subscriptions, menu entries, render-frame demand,
+// window-input, pointer-press and owning subscriptions, input shares, screen and UI-tick subscriptions, menu entries, render-frame demand,
 // outlines and open wheel go when the core revokes it, as kiln.render's textures, face batches and character previews
 // already do (render_texture.cpp, faces.cpp, character_preview.cpp): the owner-retiring path of kiln.hooks.
 #include "services/kiln_hooks.h"
@@ -20,6 +20,7 @@ void KILN_CALL owner_retiring(KilnOwner retiring, void*) {
     keys_owner_retired(retiring);
     input_owner_retired(retiring);
     own_owner_retired(retiring);
+    share_owner_retired(retiring);   // its input shares go: the game has its input back
     rumble_owner_retired(retiring);  // kiln#251: its controller rumble effects end
     game_owner_retired(retiring);
     render_owner_retired(retiring);

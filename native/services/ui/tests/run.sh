@@ -20,6 +20,9 @@ bash "$here/run-text-strike.sh"
 bash "$here/pointer_space_test.sh"
 # Native HUD panel registration, current-frame reads and owner retirement without a CLR.
 bash "$here/test-hud-panels.sh"
+# kiln.ui.input shares: who holds what of the game's input, who wins, every way one ends (input_share.h)
+g++ -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined "$here/input_share_test.cpp" -o "$out/input_share_test"
+"$out/input_share_test"
 # Kiln's graphics tools: the frame cap's pacing, kiln.json "graphics", the DLSS render size, when they step aside, NGX's
 # parameter slots (frame_pacer.h, graphics_settings.h, graphics_aside.h, ngx_param.h): plain logic
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../../third_party" "$here/graphics_test.cpp" -o "$out/graphics_test"

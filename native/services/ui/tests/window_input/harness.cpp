@@ -56,6 +56,8 @@
 #include "services/kiln_caps.h"
 #include "services/kiln_client.h"
 #include "services/kiln_hooks.h"
+#include "services/kiln_playerstate.h"
+#include "services/kiln_ui.h"
 #include "services/kiln_ui_input.h"
 #include "ui.h"
 #include "raw_input_source.h"
@@ -131,6 +133,13 @@ KilnResult KILN_CALL outline_clear(KilnOwner o) {
     g_retired.push_back("outline " + std::to_string(o));
     return KILN_OK;
 }
+// game.cpp (not linked here): the game's screen as kiln.ui.input's shares read it, the test's choice
+KilnUiScreen g_test_screen{};
+KilnResult game_screen(KilnUiScreen* out) {
+    *out = g_test_screen;
+    return KILN_OK;
+}
+int64_t game_ingame_hud() { return 1; }  // keen::HudScreenType InGame
 }  // namespace kui
 
 namespace {
@@ -4035,6 +4044,277 @@ void pad_locks(int which) {
     kui::keys_unsubscribe(kh);
 }
 
+// ---- kiln.ui.input shares (input_share.cpp, since 1.0.0): the game's mouse and keys, and every end of a share ----
+std::vector<std::string> g_share_ends;  // "<handle> <why>"
+void KILN_CALL share_ended(KilnHandle h, uint32_t why, void*) {
+    g_share_ends.push_back(std::to_string(h) + " " + std::to_string(why));
+}
+void KILN_CALL share_ended_faulting(KilnHandle, uint32_t, void*) {
+    volatile int* null = nullptr;
+    *null = 0;
+}
+KilnTickFn g_share_tick = nullptr;  // the client world's Pre tick input_share.cpp subscribes (its death watch)
+KilnResult KILN_CALL fake_world_tick(KilnOwner, uint32_t kind, int32_t phase, KilnTickFn fn, void*, KilnHandle* out) {
+    if (kind == KILN_WORLD_CLIENT && phase == KILN_TICK_PRE) g_share_tick = fn;
+    *out = 4242;
+    return KILN_OK;
+}
+uint16_t g_health = 100;
+KilnEntity KILN_CALL fake_local_player() { return 7; }
+uint32_t KILN_CALL fake_side() { return KILN_SIDE_CLIENT; }
+KilnResult KILN_CALL fake_scan(const KilnEntity*, uint32_t, uint32_t, KilnPlayerSnapshot* out) {
+    out->has_vitals = 1;
+    out->health_max = 100;
+    out->health = g_health;
+    return KILN_OK;
+}
+KilnPlayerStateApi g_fake_players{};
+const void* KILN_CALL share_service(KilnStr name, uint32_t) {
+    const std::string n(name.ptr, name.len);
+    if (n == KILN_CLIENT_SERVICE) return &g_fake_client;
+    if (n == KILN_PLAYERSTATE_SERVICE) return &g_fake_players;
+    return nullptr;
+}
+void screen(uint8_t ui_state, uint8_t hud) {
+    kui::g_test_screen = {};
+    kui::g_test_screen.size = sizeof(KilnUiScreen);
+    kui::g_test_screen.available = 1;
+    kui::g_test_screen.ui_state = ui_state;
+    kui::g_test_screen.hud_screen = hud;
+    kui::share_frame(kui::g_test_screen);  // as game.cpp's UI frame does
+}
+void playing() { screen(KILN_UI_STATE_PLAY, 1); }
+KilnHandle take(uint32_t what, float look = 0, KilnUiShareEndFn end = &share_ended, KilnOwner owner = 61) {
+    KilnUiShare s{};
+    s.size = sizeof s;
+    s.what = what;
+    s.mouse_look = look;
+    s.why = {"test", 4};
+    KilnHandle h = 0;
+    const KilnResult rc = kui::input_table()->share_take(owner, &s, end, nullptr, &h);
+    if (rc != KILN_OK) check(false, "share: take %x refused (%d)", what, rc);
+    return h;
+}
+bool ended_once(KilnHandle h, uint32_t why) {
+    const bool ok = g_share_ends == std::vector<std::string>{std::to_string(h) + " " + std::to_string(why)};
+    g_share_ends.clear();
+    return ok;
+}
+uint32_t live_shares() {
+    uint32_t n = 99;
+    kui::input_table()->share_list(nullptr, 0, 0, &n);
+    return n;
+}
+// what the game gets of one mouse motion of 6, -4 and one of the left button's press and release
+std::vector<std::string> motion_and_click() {
+    return run([] {
+        send(WM_INPUT, RIM_INPUT, raw_mouse(0, 6, -4));
+        send(WM_INPUT, RIM_INPUT, raw_mouse(RI_MOUSE_LEFT_BUTTON_DOWN));
+        send(WM_INPUT, RIM_INPUT, raw_mouse(RI_MOUSE_LEFT_BUTTON_UP));
+    }, nullptr).game;
+}
+std::vector<std::string> escape_key() {  // as a real key: its raw record, then its window message
+    return run([] {
+        send(WM_INPUT, RIM_INPUT, raw_key(0x01, RI_KEY_MAKE, VK_ESCAPE));
+        send(WM_KEYDOWN, VK_ESCAPE, key_l(0x01, false, false));
+        send(WM_INPUT, RIM_INPUT, raw_key(0x01, RI_KEY_BREAK, VK_ESCAPE));
+        send(WM_KEYUP, VK_ESCAPE, key_l(0x01, false, true));
+    }, nullptr).game;
+}
+
+KilnApi share_setup() {  // the fake services shares need; returns what was there
+    g_fake_client.header = {sizeof g_fake_client, KILN_CLIENT_VERSION};
+    g_fake_client.state = &fake_client_state;
+    g_fake_players.header = {sizeof g_fake_players, 1};
+    g_fake_players.scan = &fake_scan;
+    g_fake_players.local_player = &fake_local_player;
+    const KilnApi before = g_fake_api;
+    g_fake_api.side = &fake_side;
+    g_fake_api.service = &share_service;
+    g_fake_api.subscribe_world_tick = &fake_world_tick;
+    kui::g_api = &g_fake_api;
+    g_share_ends.clear();
+    fresh();
+    playing();
+    return before;
+}
+void share_teardown(const KilnApi& before) {
+    g_fake_api = before;
+    kui::g_api = nullptr;
+    fresh();
+}
+
+void input_shares() {
+    const KilnApi before = share_setup();
+    const std::vector<std::string> as_it_is = motion_and_click(), esc_as_it_is = escape_key();
+    check(as_it_is.size() == 3 && esc_as_it_is.size() == 4, "share: with none, the game gets the mouse and Escape:%s",
+          join(as_it_is).c_str());
+
+    // mouse look held, halved, given back: only the motion changes
+    KilnHandle h = take(KILN_UI_SHARE_MOUSE_LOOK, 0);
+    std::vector<std::string> got = motion_and_click();
+    check(got.size() == 3 && got[0] == "00ff mouse 0 0 0 0" && got[1] == as_it_is[1] && got[2] == as_it_is[2],
+          "share: mouse look 0 holds the camera, the buttons pass:%s", join(got).c_str());
+    KilnUiShare half{};
+    half.size = sizeof half;
+    half.what = KILN_UI_SHARE_MOUSE_LOOK;
+    half.mouse_look = 0.5f;
+    check(kui::input_table()->share_set(h, &half) == KILN_OK, "share: set");
+    got = motion_and_click();
+    check(got.size() == 3 && got[0] == "00ff mouse 0 3 -2 0", "share: mouse look 0.5 halves it:%s", join(got).c_str());
+    check(kui::input_table()->share_end(h) == KILN_OK && kui::input_table()->share_end(h) == KILN_ERR_NOT_FOUND &&
+              motion_and_click() == as_it_is && g_share_ends.empty(),
+          "share: given back, the game's mouse is as before, no end function for the owner's own end");
+
+    // the mouse as a panel's: nothing of it reaches the game; keys do; Escape ends it and stays out of the game
+    h = take(KILN_UI_SHARE_MOUSE);
+    got = motion_and_click();
+    check(got == std::vector<std::string>{as_it_is[2]},  // a release always passes, so that nothing stays held
+          "share: a panel's mouse does not reach the game:%s", join(got).c_str());
+    got = run([] {
+        send(WM_KEYDOWN, 'W', key_l(0x11, false, false));
+        send(WM_KEYUP, 'W', key_l(0x11, false, true));
+    }, nullptr).game;
+    check(got.size() == 2, "share: the keys stay the game's:%s", join(got).c_str());
+    got = escape_key();
+    check(got.empty() && ended_once(h, KILN_UI_SHARE_END_ESCAPE) && !live_shares(),
+          "share: Escape ends the panel, the game gets neither press nor release:%s", join(got).c_str());
+    check(motion_and_click() == as_it_is && escape_key() == esc_as_it_is, "share: after it, mouse and Escape are the game's");
+
+    // every other end gives the mouse back
+    h = take(KILN_UI_SHARE_MOUSE);
+    send(WM_KILLFOCUS, 0, 0);
+    send(WM_SETFOCUS, 0, 0);
+    check(ended_once(h, KILN_UI_SHARE_END_FOCUS) && motion_and_click() == as_it_is, "share: focus lost");
+
+    h = take(KILN_UI_SHARE_MOUSE_LOOK);
+    ++g_generation;
+    playing();
+    check(ended_once(h, KILN_UI_SHARE_END_WORLD) && motion_and_click() == as_it_is, "share: the player left the world");
+
+    h = take(KILN_UI_SHARE_MOUSE_LOOK);
+    screen(KILN_UI_STATE_PREGAME, 0);  // no world up
+    check(ended_once(h, KILN_UI_SHARE_END_WORLD), "share: back to the main menu");
+    playing();
+
+    h = take(KILN_UI_SHARE_MOUSE);
+    screen(KILN_UI_STATE_PLAY, 5);  // the game opens its map
+    check(ended_once(h, KILN_UI_SHARE_END_SCREEN) && motion_and_click() == as_it_is, "share: the game's own screen ends a panel");
+    playing();
+
+    h = take(KILN_UI_SHARE_MOUSE_LOOK);
+    screen(KILN_UI_STATE_PLAY, 5);
+    check(g_share_ends.empty() && motion_and_click() == as_it_is, "share: a filter is suspended on the game's screens");
+    playing();
+    got = motion_and_click();
+    check(got[0] == "00ff mouse 0 0 0 0", "share: ... and applies again in play:%s", join(got).c_str());
+
+    check(g_share_tick != nullptr, "share: the client world's tick is watched for the player's death");
+    if (g_share_tick) g_share_tick(nullptr, nullptr);
+    check(g_share_ends.empty(), "share: alive");
+    g_health = 0;
+    if (g_share_tick) g_share_tick(nullptr, nullptr);
+    g_health = 100;
+    check(ended_once(h, KILN_UI_SHARE_END_DEATH) && motion_and_click() == as_it_is, "share: the player died");
+
+    take(KILN_UI_SHARE_MOUSE, 0, &share_ended_faulting);
+    send(WM_KILLFOCUS, 0, 0);
+    send(WM_SETFOCUS, 0, 0);
+    check(!live_shares() && motion_and_click() == as_it_is, "share: an end function that faults: the share is over all the same");
+
+    take(KILN_UI_SHARE_MOUSE, 0, &share_ended, 63);
+    kui::share_owner_retired(63);
+    check(!live_shares() && g_share_ends.empty() && motion_and_click() == as_it_is, "share: its mod unloaded");
+
+    const KilnHandle first = take(KILN_UI_SHARE_MOUSE_LOOK, 0, &share_ended, 61);
+    const KilnHandle second = take(KILN_UI_SHARE_MOUSE_LOOK, 1, &share_ended, 62);
+    check(motion_and_click() == as_it_is, "share: two owners, the newer one decides");
+    KilnUiShareInfo info[4] = {};
+    uint32_t n = 0;
+    check(kui::input_table()->share_list(info, sizeof info[0], 4, &n) == KILN_OK && n == 2 && info[0].handle == first &&
+              info[0].owner == 61 && info[0].deciding == 0 && info[1].handle == second &&
+              info[1].deciding == KILN_UI_SHARE_MOUSE_LOOK && std::string(info[1].why) == "test",
+          "share: the list says who holds what and who decides");
+    kui::input_table()->share_end(second);
+    got = motion_and_click();
+    check(got[0] == "00ff mouse 0 0 0 0", "share: ... and the older one decides again:%s", join(got).c_str());
+    kui::input_table()->share_end(first);
+    check(!live_shares() && motion_and_click() == as_it_is, "share: all given back");
+    share_teardown(before);
+}
+
+// The pads' shares through the hooked XInput export (after pad_back_in_menu: the hooks are in, this exe's fake
+// xinput1_4.dll loaded).
+void pad_shares() {
+    HMODULE m = GetModuleHandleW(L"xinput1_4.dll");
+    auto set = m ? reinterpret_cast<void(WINAPI*)(WORD)>(GetProcAddress(m, "KilnFakeXInputSet")) : nullptr;
+    const auto ex = m ? reinterpret_cast<XPollFn>(GetProcAddress(m, MAKEINTRESOURCEA(100))) : nullptr;
+    check(set && ex, "share pad: the test's xinput1_4.dll is loaded");
+    if (!set || !ex) return;
+    const KilnApi before = share_setup();
+    constexpr WORD kStart = 0x0010, kA = 0x1000, kB = 0x2000;
+    auto read = [&] {
+        XPad p{};
+        ex(0, &p);
+        return p;
+    };
+    set(0);
+    read();
+    set(kA);
+    XPad p = read();
+    check(p.buttons == kA && !p.lx && !p.ly && !p.rt, "share pad: with none, as it is");
+
+    KilnHandle h = take(KILN_UI_SHARE_LEFT_STICK | KILN_UI_SHARE_RIGHT_TRIGGER);
+    KilnUiShare values{};
+    values.size = sizeof values;
+    values.what = KILN_UI_SHARE_LEFT_STICK | KILN_UI_SHARE_RIGHT_TRIGGER;
+    values.left_x = -1;
+    values.left_y = 1;
+    values.right_trigger = 1;
+    check(kui::input_table()->share_set(h, &values) == KILN_OK, "share pad: set");
+    p = read();
+    check(p.buttons == kA && p.lx == -32767 && p.ly == 32767 && p.rt == 255 && !p.rx && !p.lt,
+          "share pad: the mod's stick and trigger, the buttons as they are (%d %d %u)", p.lx, p.ly, p.rt);
+    screen(KILN_UI_STATE_PLAY, 5);
+    p = read();
+    check(!p.lx && !p.rt, "share pad: suspended on a game screen");
+    playing();
+    check(kui::input_table()->share_end(h) == KILN_OK, "share pad: given back");
+    p = read();
+    check(!p.lx && !p.ly && !p.rt && p.buttons == kA, "share pad: as it is again");
+    set(0);
+    read();
+
+    h = take(KILN_UI_SHARE_PAD);
+    const size_t keys = kui::g_kiln_keys.size();
+    set(kA | kB);
+    p = read();
+    check(!p.buttons && !escapes(keys), "share pad: the whole pad: idle for the game, B is not Escape");
+    kui::input_table()->share_end(h);
+    check(!read().buttons, "share pad: given back with A and B held: still not the game's");
+    set(0);
+    read();
+    set(kA);
+    check(read().buttons == kA, "share pad: the next A is the game's");
+    set(0);
+    read();
+
+    h = take(KILN_UI_SHARE_PAD);
+    set(kStart);
+    check(!read().buttons && g_share_ends.empty(), "share pad: Menu down");
+    Sleep(1100);
+    check(!read().buttons && ended_once(h, KILN_UI_SHARE_END_MENU_HELD) && !live_shares(),
+          "share pad: Menu held for a second ends the panel");
+    check(!read().buttons, "share pad: ... and the held Menu stays from the game");
+    set(0);
+    read();
+    set(kStart);
+    check(read().buttons == kStart, "share pad: the next Menu is the game's");
+    set(0);
+    read();
+    share_teardown(before);
+}
+
 int main(int argc, char** argv) {
     if (!patch_import("GetRawInputData", reinterpret_cast<void*>(&fake_raw), reinterpret_cast<void**>(&g_real_raw))) {
         std::printf("FAIL this exe imports no GetRawInputData to stand in for\n");
@@ -4152,6 +4432,8 @@ int main(int argc, char** argv) {
     synthetic_escape();
     pad_back_in_menu();
     owned_key_game_saw();
+    input_shares();
+    pad_shares();
     mouse_captured();
     kui::keys_unsubscribe(kiln_ui_h);
     mouse_subscribers();

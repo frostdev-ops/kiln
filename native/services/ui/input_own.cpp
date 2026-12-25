@@ -25,7 +25,7 @@ static_assert(own::kKeys == KILN_UI_OWN_KEYS && own::kMouse == KILN_UI_OWN_MOUSE
                   own::kPad == KILN_UI_OWN_PAD && own::kRepeat == KILN_UI_OWNED_REPEAT && own::kEnd == KILN_UI_OWNED_END,
               "input_own.h's numbers are kiln_ui_input.h's");
 static_assert(sizeof(KilnUiOwnedInput) == 64 && offsetof(KilnUiOwnedInput, x) == 40 && sizeof(KilnUiPadState) == 88 &&
-                  offsetof(KilnUiPadState, polls) == 72 && sizeof(KilnUiInputApi) == 112 &&
+                  offsetof(KilnUiPadState, polls) == 72 && sizeof(KilnUiInputApi) == 144 && offsetof(KilnUiInputApi, share_take) == 112 &&
                   offsetof(KilnUiInputApi, touch_status) == 96 && sizeof(KilnUiRumble) == 24 &&
                   sizeof(KilnUiRumbleState) == 40 && offsetof(KilnUiRumbleState, sets) == 24 &&
                   offsetof(KilnUiRumbleState, backend) == KILN_UI_RUMBLE_STATE_V1_SIZE && sizeof(KilnUiTouchStatus) == 32 &&
@@ -255,6 +255,8 @@ uint32_t own_hidden_mk() { return own::hidden_mk(g_table); }
 
 uint32_t own_pad_owned(uint32_t controller) { return g_table.pad_owned(controller); }
 
+uint32_t own_world_generation() { return generation(); }
+
 void own_focus_lost() {
     if (g_table.empty()) return;
     std::vector<own::Note> notes;
@@ -361,11 +363,20 @@ KilnResult KILN_CALL t_touch_status(uint32_t controller, KilnUiTouchStatus* out)
 KilnResult KILN_CALL t_touch_read(uint64_t after, KilnUiTouchSample* out, uint32_t item_size, uint32_t cap, uint32_t* written) {
     return dualsense_touch_read(after, out, item_size, cap, written);
 }
+// since 1.0.0: sharing input with the game (input_share.cpp)
+KilnResult KILN_CALL t_share_take(KilnOwner o, const KilnUiShare* sh, KilnUiShareEndFn end, void* u, KilnHandle* out) {
+    return share_take(o, sh, end, u, out);
+}
+KilnResult KILN_CALL t_share_set(KilnHandle h, const KilnUiShare* sh) { return share_set(h, sh); }
+KilnResult KILN_CALL t_share_end(KilnHandle h) { return share_release(h); }
+KilnResult KILN_CALL t_share_list(KilnUiShareInfo* out, uint32_t item_size, uint32_t cap, uint32_t* count) {
+    return share_list(out, item_size, cap, count);
+}
 
 const KilnUiInputApi kInputTable = {
     {sizeof(KilnUiInputApi), KILN_UI_INPUT_VERSION}, &t_subscribe_owned, &t_unsubscribe, &t_disown, &t_owns, &t_pad_state,
     &t_rumble_play, &t_rumble_stop, &t_rumble_stop_owner, &t_rumble_state, &t_set_game_rumble, &t_game_rumble,
-    &t_touch_status, &t_touch_read,
+    &t_touch_status, &t_touch_read, &t_share_take, &t_share_set, &t_share_end, &t_share_list,
 };
 }  // namespace
 

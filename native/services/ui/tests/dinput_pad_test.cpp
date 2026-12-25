@@ -5,6 +5,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <string>
 #include <utility>
 #include <vector>
@@ -81,6 +82,8 @@ struct Host {
         return {true, menu, kept | (menu ? held : rest)};
     }
     bool captured() { return menu; }
+    kui::share::Effective shares;  // a mod's share of the sticks and triggers
+    void filter(di::State* s) { di::filter(shares, s); }
     std::string took() {
         std::string all;
         for (const auto& l : log) all += (all.empty() ? "" : " ") + l;
@@ -268,10 +271,55 @@ static void seats() {
     }
 }
 
+// A mod's share of the sticks and triggers (input_share.h) on the DirectInput pad.
+static void shares() {
+    di::State s = rest();
+    s.x = 0x1000, s.y = 0x2000, s.z = 0x3000, s.rz = 0x4000, s.rx = 0xFFFF, s.buttons[6] = 0x80;
+    {  // nobody takes anything: the game reads the same bytes
+        Host h;
+        di::Seat seat;
+        di::State read = s;
+        seat.read(h, 0, &read);
+        CHECK(std::memcmp(&read, &s, sizeof s) == 0);
+    }
+    {  // replaced channels only; up and right are positive as with XInput; the trigger's button follows its axis
+        Host h;
+        di::Seat seat;
+        h.shares.pad = kui::share::kLeftStick | kui::share::kLeftTrigger | kui::share::kRightTrigger;
+        h.shares.v.left_x = 1, h.shares.v.left_y = 1, h.shares.v.right_trigger = 1;
+        di::State read = s;
+        seat.read(h, 0, &read);
+        const PadState p = di::to_pad(read);
+        CHECK(p.lx == 32767 && p.ly == 32767);
+        CHECK(p.lt == 0 && read.buttons[6] == 0 && p.rt == 255 && read.buttons[7] == 0x80);
+        CHECK(read.z == 0x3000 && read.rz == 0x4000);
+        h.shares.pad = kui::share::kRightStick;
+        h.shares.v.right_x = -1, h.shares.v.right_y = -1;
+        read = s;
+        seat.read(h, 0, &read);
+        CHECK(di::to_pad(read).rx == -32767 && di::to_pad(read).ry == -32767 && read.x == 0x1000);
+        h.shares.pad = 0;  // given back: as it is again
+        read = s;
+        seat.read(h, 0, &read);
+        CHECK(std::memcmp(&read, &s, sizeof s) == 0);
+    }
+    {  // Kiln has the pad (a screen or a whole-pad share): idle, whatever the filters say
+        Host h;
+        di::Seat seat;
+        h.menu = true;
+        h.shares.pad = kui::share::kLeftStick;
+        h.shares.v.left_x = 1;
+        di::State read = s, idle = rest();
+        seat.read(h, 0, &read);
+        CHECK(std::memcmp(&read, &idle, sizeof idle) == 0);
+    }
+}
+
 int main() {
     mapping();
     hiding();
     seats();
+    shares();
     if (failures) return EXIT_FAILURE;
     std::puts("dinput_pad_test: ok");
     return EXIT_SUCCESS;

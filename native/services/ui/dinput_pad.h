@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <cstring>
 
+#include "input_share.h"
 #include "pad_keys.h"
 #include "pad_slots.h"
 
@@ -100,6 +101,23 @@ inline void idle(State* s) {
     for (uint32_t& p : s->pov) p = kCentred;
 }
 
+/** A mod's share of the sticks and triggers (input_share.h), written as the game reads this pad. L2 and R2 are axes and
+ *  buttons here; the button follows the axis. */
+inline void filter(const kui::share::Effective& e, State* s) {
+    namespace share = kui::share;
+    const auto right_up = [](float v) { return share::stick_value(v) + 0x8000; };  // kiln-game-value: not a game value: int16's lowest
+    const auto up_down = [](float v) { return 0x7FFF - share::stick_value(v); };   // kiln-game-value: not a game value: int16's highest
+    const auto pull = [s](float v, int button, int32_t* axis) {
+        const uint8_t t = share::trigger_value(v);
+        *axis = t * 257;  // kiln-game-value: not a game value: 0..255 spread over DirectInput's 0..0xFFFF
+        s->buttons[button] = t >= kTriggerThreshold ? 0x80 : 0;
+    };
+    if (e.pad & share::kLeftStick) s->x = right_up(e.v.left_x), s->y = up_down(e.v.left_y);
+    if (e.pad & share::kRightStick) s->z = right_up(e.v.right_x), s->rz = up_down(e.v.right_y);
+    if (e.pad & share::kLeftTrigger) pull(e.v.left_trigger, 6, &s->rx);
+    if (e.pad & share::kRightTrigger) pull(e.v.right_trigger, 7, &s->ry);
+}
+
 /** What became of one poll handed to a slot. */
 struct Fed {
     bool ours = false;    // false: the slot went to another source meanwhile
@@ -114,6 +132,7 @@ struct Fed {
  *    void lost(slot, turn)      lets go of all it holds and gives it back, when it is still this reader's
  *    Fed poll(slot, turn, pad, packet)
  *    bool captured()            Kiln has the input
+ *    void filter(state)         a mod's share of the sticks and triggers (filter() above)
  *  Used on the game's input thread only. */
 class Seat {
 public:
@@ -157,6 +176,7 @@ public:
             idle(s);
         } else {
             hide(hidden_ | later, s);
+            host.filter(s);
         }
     }
 
