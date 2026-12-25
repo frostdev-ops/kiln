@@ -808,6 +808,8 @@ climbs or dives):
   (`PlayerInput.fromClient.movementStick`, sigdb feature `rules.glide_stick`) and simulation step time (capped at 0.25 s).
   The climb and 60-degree caps and the return to the game's glide take priority over that pitch rate. An updraft can
   nudge the pitch up; after it ends, the stick brings the path back toward its target.
+- While a mod holds this player's movement (`PlayerActions.Movement`, player-state.md) S and W do nothing here either:
+  the stick counts as centred.
 - On a game build where the movement stick is not found, the camera's pitch is used as before (a view within about
   5 degrees of level is level flight), and the log says so once at startup.
 - Along the path the speed changes by gravity's share (-9.81 m/s² x sin pitch): climbing costs speed and diving gives it.
