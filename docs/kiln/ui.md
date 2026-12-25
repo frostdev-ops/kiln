@@ -2068,6 +2068,10 @@ usual.
   owned (a notch has no release): an owning listener gets no notches, so listen without `Own` for them.
 - **Threads.** Keys and mouse buttons come on the game's window thread, a controller's buttons on the thread the game
   polls it from, an end for a world change on the game's UI thread. Keep the handler short.
+  When another mod reads XInput from a thread of its own, a controller's buttons can come on that thread instead. Since
+  0.2.0-dev.33.33 a thread that reads a controller waits at most 100 ms for a handler that is still busy with it on another
+  thread. After that the game reads the buttons as they were last decided; one that went down meanwhile comes with the first
+  read after the handler is done, if it is still held.
 - **Where.** It needs kiln.ui.input (Kiln 0.2.0-dev.31.13 or later, on the game client): elsewhere the listener is not
   `Ok` and its `Reason` says so. Native plugins use the same service in C: `kiln_ui_input.h` (`subscribe_owned`,
   `disown`, `owns`), with the rules in `native/services/ui/input_own.h`.
