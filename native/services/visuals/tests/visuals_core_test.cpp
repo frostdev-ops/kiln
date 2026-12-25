@@ -530,8 +530,8 @@ void test_placed_part_masks() {
     kvis::GameVisualSlot out_buf[24]{};
     kvis::GameVisualSpan span{out_buf, 24};
     struct Parts {
-        uint32_t entity, hides, fits;
-    } parts{42, 0x100u, 0x40u};
+        uint32_t entity, hides, fits, added;
+    } parts{42, 0x100u, 0x40u, 0};
     store.set_placed_masks(
         [](uint32_t entity, uint32_t* hides, uint32_t* fits, void* user) {
             const auto* p = static_cast<const Parts*>(user);
@@ -540,7 +540,11 @@ void test_placed_part_masks() {
             *fits = p->fits;
             return true;
         },
-        &parts);
+        &parts,
+        [](uint32_t entity, uint32_t slots, void* user) {
+            CHECK_EQ(entity, 42u);
+            static_cast<Parts*>(user)->added = slots;
+        });
     const auto resolve = [&](FakeResolveParams& at, uint32_t* hide, uint32_t* blend) {
         *hide = 0x1u;
         if (blend) *blend = 0x8u;
@@ -550,7 +554,14 @@ void test_placed_part_masks() {
     resolve(params, &hide, &blend);  // no override at all
     CHECK_EQ(hide, 0x1u | 0x2u | 0x100u);
     CHECK_EQ(blend, 0x8u | 0x1u | 0x40u);
+    CHECK_EQ(parts.added, 0x100u);
     CHECK_EQ(out_buf[15].item_info, &helm);
+    // the helm hides one of the two slots itself: only the other is the parts' doing
+    parts.hides = 0x100u | 0x2u;
+    resolve(params, &hide, &blend);
+    CHECK_EQ(hide, 0x1u | 0x2u | 0x100u);
+    CHECK_EQ(parts.added, 0x100u);
+    parts.hides = 0x100u;
     resolve(elsewhere, &hide, &blend);
     CHECK_EQ(hide, 0x1u | 0x2u);
     CHECK_EQ(blend, 0x8u | 0x1u);
@@ -566,6 +577,9 @@ void test_placed_part_masks() {
     CHECK_EQ(out_buf[15].item_info, &helm_xmog);
     CHECK_EQ(hide, 0x1u | 0x4u | 0x100u);
     CHECK_EQ(blend, 0x8u | 0x2u | 0x40u);
+    parts.hides = 0x100u | 0x4u;
+    resolve(params, &hide, &blend);
+    CHECK_EQ(parts.added, 0x100u);
     resolve(elsewhere, &hide, &blend);
     CHECK_EQ(hide, 0x1u | 0x2u);
 

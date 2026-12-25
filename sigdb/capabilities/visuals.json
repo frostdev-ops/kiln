@@ -61,14 +61,14 @@
           "via": [
             "visuals/ResolveEquipmentVisuals"
           ],
-          "at": "native/services/visuals/visuals_core.cpp:1035"
+          "at": "native/services/visuals/visuals_core.cpp:1042"
         },
         {
           "what": "ResolvedVisualSlot entries (armor 15..19, shield 22, mainhand 23) and recomputed hideMask / blendShapeMask",
           "via": [
             "visuals/ResolveEquipmentVisuals"
           ],
-          "at": "native/services/visuals/visuals_core.cpp:1035"
+          "at": "native/services/visuals/visuals_core.cpp:1042"
         },
         {
           "what": "Server-side held visual entities (MainHand, Shield, rigid headgear) for non-player NPCs lacking Equipment + PlayerState via kiln_visuals_entities command buffer",
@@ -76,7 +76,7 @@
             "items/CommandCreateEntity",
             "items/CmdDestroyEntity"
           ],
-          "at": "native/services/visuals/visuals_core.cpp:1244"
+          "at": "native/services/visuals/visuals_core.cpp:1251"
         }
       ],
       "api": [
@@ -91,10 +91,10 @@
       ],
       "evidence": [
         "native/services/visuals/visuals.cpp:650",
-        "native/services/visuals/visuals_core.cpp:1035",
+        "native/services/visuals/visuals_core.cpp:1042",
         "native/services/visuals/visuals.cpp:555",
-        "native/services/visuals/visuals_core.cpp:1035",
-        "native/services/visuals/visuals_core.cpp:1244",
+        "native/services/visuals/visuals_core.cpp:1042",
+        "native/services/visuals/visuals_core.cpp:1251",
         "managed/services/Kiln.Visuals/Visuals.cs:64"
       ],
       "confidence": "checked",
@@ -126,7 +126,7 @@
           "via": [
             "visuals/ResolveSpawnEntityMid"
           ],
-          "at": "native/services/visuals/visuals_core.cpp:1118"
+          "at": "native/services/visuals/visuals_core.cpp:1125"
         }
       ],
       "api": [
@@ -135,8 +135,8 @@
       ],
       "evidence": [
         "native/services/visuals/visuals.cpp:675",
-        "native/services/visuals/visuals_core.cpp:1118",
-        "native/services/visuals/visuals_core.cpp:1118",
+        "native/services/visuals/visuals_core.cpp:1125",
+        "native/services/visuals/visuals_core.cpp:1125",
         "managed/services/Kiln.Visuals/Visuals.cs:67"
       ],
       "confidence": "checked",
@@ -221,7 +221,7 @@
           "layouts": [
             "keen::ItemInfo.itemColorCombinationSetup"
           ],
-          "at": "native/services/visuals/visuals_core.cpp:1050"
+          "at": "native/services/visuals/visuals_core.cpp:1057"
         },
         {
           "what": "char-1b-body: the skin, eyebrow and eye colours of the body records 0..body/slot.body_last that the original gave the character's colours (a model, the byte set), with the colours the same entity's visuals.body_colors entries draw in the world; each colour the entity sets and no other",
@@ -232,7 +232,7 @@
           "constants": [
             "body/slot.body_last"
           ],
-          "at": "native/services/visuals/visuals_core.cpp:1095"
+          "at": "native/services/visuals/visuals_core.cpp:1102"
         }
       ],
       "api": [
@@ -243,7 +243,7 @@
         "native/services/visuals/visuals.cpp:249",
         "native/services/visuals/visuals.cpp:662",
         "native/services/visuals/visuals_core.cpp:196",
-        "native/services/visuals/visuals_core.cpp:1050",
+        "native/services/visuals/visuals_core.cpp:1057",
         "native/services/visuals/visuals.cpp:1386"
       ],
       "confidence": "checked",
@@ -281,7 +281,7 @@
             "keen::VisualEquippedItems.BodyPart_Hair",
             "keen::VisualEquippedItems.BodyPart_Beard"
           ],
-          "at": "native/services/visuals/visuals_core.cpp:891"
+          "at": "native/services/visuals/visuals_core.cpp:897"
         }
       ],
       "api": [
@@ -290,7 +290,7 @@
       "evidence": [
         "native/services/visuals/visuals.cpp:1238",
         "native/services/visuals/visuals.cpp:1491",
-        "native/services/visuals/visuals_core.cpp:891"
+        "native/services/visuals/visuals_core.cpp:897"
       ],
       "confidence": "checked",
       "note": "VisualSlot.Hair and Beard items and hiding ride the visuals.equipment subscriber (no hook of their own); the indices come from kiln.types and are checked against the client's sigdb body/slot.hair and body/slot.beard where it has them."
@@ -348,7 +348,7 @@
             "keen::VisualEquippedItems.BodyPart_LowerLegs",
             "keen::VisualEquippedItems.BodyPart_Feet"
           ],
-          "at": "native/services/visuals/visuals_core.cpp:912"
+          "at": "native/services/visuals/visuals_core.cpp:918"
         }
       ],
       "api": [
@@ -359,7 +359,7 @@
       "evidence": [
         "native/services/visuals/visuals.cpp:1282",
         "native/services/visuals/visuals.cpp:1501",
-        "native/services/visuals/visuals_core.cpp:912",
+        "native/services/visuals/visuals_core.cpp:918",
         "managed/services/Kiln.Visuals/Visuals.cs:93"
       ],
       "confidence": "checked",
@@ -397,7 +397,7 @@
             "looks/worker.eyebrow_local",
             "looks/worker.eye_local"
           ],
-          "at": "native/services/visuals/visuals_core.cpp:963"
+          "at": "native/services/visuals/visuals_core.cpp:970"
         }
       ],
       "api": [
@@ -406,7 +406,7 @@
       "evidence": [
         "sigdb/symbols/client.d/character-looks.json:1",
         "native/services/visuals/visuals.cpp:1511",
-        "native/services/visuals/visuals_core.cpp:963"
+        "native/services/visuals/visuals_core.cpp:970"
       ],
       "confidence": "checked",
       "note": "Observe tap (kiln.gate.functions visuals.bodyEquipmentWorker.bodyColors, mutatesMemory) linked only while an entity has a VisualSlot.Skin, EyeBrows or Eyes colour; rows without a CharacterSetup are left alone. Static proof on six client builds (native/services/visuals/tests/character_looks_sigdb_test.py)."
@@ -446,7 +446,7 @@
             "body/slot.hair",
             "body/slot.beard"
           ],
-          "at": "native/services/visuals/visuals_core.cpp:995"
+          "at": "native/services/visuals/visuals_core.cpp:1002"
         }
       ],
       "api": [
@@ -455,7 +455,7 @@
       "evidence": [
         "sigdb/symbols/client.d/character-looks.json:1",
         "native/services/visuals/visuals.cpp:1518",
-        "native/services/visuals/visuals_core.cpp:995"
+        "native/services/visuals/visuals_core.cpp:1002"
       ],
       "confidence": "checked",
       "note": "Modify tap (visuals.bodyEquipmentWorker.hairGradient) linked only while an entity has a hair or beard colour with a gradient id; reached only when the CharacterSetup's own hair (beard) colour id is not 0. Static proof on six client builds."
@@ -561,14 +561,14 @@
           "constants": [
             "body/render.instances"
           ],
-          "at": "native/services/visuals/body_places.cpp:213"
+          "at": "native/services/visuals/body_places.cpp:223"
         },
         {
           "what": "The slots a part hides and the fits it raises, ORed into the hide and blend masks ResolveEquipmentVisuals returns for its character.",
           "via": [
             "visuals/ResolveEquipmentVisuals"
           ],
-          "at": "native/services/visuals/visuals_core.cpp:955"
+          "at": "native/services/visuals/visuals_core.cpp:962"
         }
       ],
       "api": [
@@ -578,7 +578,7 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/body-places.json:1",
-        "native/services/visuals/body_places.cpp:638",
+        "native/services/visuals/body_places.cpp:730",
         "docs/re/character-editor-body.md:48"
       ],
       "confidence": "checked",
@@ -635,7 +635,7 @@
       "writes": [
         {
           "what": "At resource readiness, a pinned copy of each game model a mod's region files name: the patches and one blend shape a region joined into its renderData (a new blob). The game's files stay as they are.",
-          "at": "native/services/visuals/body_regions.cpp:268"
+          "at": "native/services/visuals/body_regions.cpp:328"
         },
         {
           "what": "The blend shape list of a slot's render instance on a character with hidden regions: the game's entries, then Kiln's shapes at weight 1, set with the call the equipment worker makes. No game component is written.",
@@ -647,13 +647,13 @@
             "body/instance.blend_count",
             "body/instance.blend_entries"
           ],
-          "at": "native/services/visuals/body_regions.cpp:420"
+          "at": "native/services/visuals/body_regions.cpp:533"
         }
       ],
       "api": [],
       "evidence": [
         "sigdb/symbols/client.d/body-places.json:1",
-        "native/services/visuals/body_regions.cpp:349",
+        "native/services/visuals/body_regions.cpp:418",
         "docs/re/character-editor-body.md:48"
       ],
       "confidence": "checked",

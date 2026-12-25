@@ -8,9 +8,9 @@
 //    (hidden slots, fits, pose) in this step. For each character with a list it creates, binds, places, colours and hides
 //    Kiln's instances; only changes are sent, the transform every step. Kiln's instance handles are its own: the game's
 //    RenderEquipment is only read.
-//  - Client Pre: follows the world (a new world's renderer has none of the instances), puts the stage in while there is
-//    something to draw, and notes which characters are the player's own in first person (PlayerInput, which only the own
-//    character has on a client).
+//  - Client Pre, subscribed only while a character has a list or something of Kiln's is still up: follows the world (a new
+//    world's renderer has none of the instances), puts the stage in while there is something to draw, and notes which
+//    characters are the player's own in first person (PlayerInput, which only the own character has on a client).
 // A dedicated server draws nothing: it accepts every call. Not seen in a real client yet.
 #include "body_places.h"
 
@@ -54,6 +54,7 @@ constexpr int kMakesPerStep = 4, kCheckEvery = 30, kWrapTries = 5;
 constexpr uint32_t kTransformBytes = 56;
 // kiln-game-value: not a game value: bytes for SelectEquipmentModel's result (a GUID and an ok byte at body_masks/result.ok_off)
 constexpr uint32_t kSelectResult = 64;
+constexpr size_t kMaxSaid = 32;  // kiln-game-value: not a game value: log lines about models that did not load
 
 const KilnApi* g_api = nullptr;
 KilnOwner g_owner = 0;
@@ -118,15 +119,24 @@ std::mutex g_stage_mu;
 Runner& g_runner = *new Runner();
 std::vector<std::pair<const void*, void*>> g_leftover;  // model references of a world that went, with their manager
 std::map<std::pair<uint32_t, uint32_t>, Guid> g_item_models;  // (item, fits) -> the item's own model (zero: none)
-std::set<uint32_t> g_raised;  // characters whose slot instances carry a region's shape (body_regions.cpp)
+std::map<uint32_t, uint64_t> g_raised;  // characters whose slots carry a region's shape (body_regions.cpp) -> g_steps then
+uint64_t g_steps = 0;                   // steps the stage began
+std::set<std::pair<uint32_t, uint32_t>> g_failed_said;  // (item, place)
+bool g_full_said = false;
+std::atomic<bool> g_defs_changed{false};
 void* g_models_seen = nullptr;
 int g_makes = 0;
+
+std::mutex g_added_mu;
+std::map<uint32_t, uint32_t> g_added;  // by character: the slots only its parts hide (places_added)
 
 std::mutex g_first_mu;
 std::vector<uint32_t> g_first;  // characters in first person, ascending
 
 KilnHandle g_wrap = 0;  // Pre and unload only
+std::mutex g_sync_mu;  // the two below
 KilnHandle g_pre_sub = 0;
+bool g_posted = false;  // sync_pre waits for the client world's next step
 uint64_t g_session = 0, g_pre = 0;
 int g_wrap_tries = 0;
 
@@ -285,6 +295,13 @@ void* slot(Pass& p, const uint64_t* iter, const Slot& s, uint32_t* size) {
     return s.at < 0 ? nullptr : g_world->game_slice_slot(p.slice, iter, s.list, s.at, size, &writable);
 }
 
+// The slots of the character that only its parts hide.
+uint32_t added_of(uint32_t entity) {
+    std::lock_guard lock(g_added_mu);
+    const auto i = g_added.find(entity);
+    return i == g_added.end() ? 0 : i->second;
+}
+
 // The renderer and the registries hang off the program's singletons: read with the first row.
 bool scene_of(Pass& p, const uint64_t* iter) {
     uint32_t size = 0;
@@ -314,6 +331,11 @@ bool character_of(Pass& p, const uint64_t* iter, const PlanEntity& planned, Char
         !read(equipment + g_lay.hide, &c->hide) || !read(equipment + g_lay.raw_hide, &c->raw_hide) ||
         !read(equipment + g_lay.blend, &c->blend) || !read(equipment + g_lay.pose, &c->pose))
         return false;
+    if (planned.hides) {
+        const uint32_t added = added_of(planned.entity);
+        c->raw_hide &= ~added;
+        if (c->hide != kAllHidden) c->hide &= ~added;
+    }
     // the character's own skin, eyebrow and eye colour: what the game gave the body parts of this character
     uint32_t body = 0;
     for (uint32_t s = 0; s <= g_lay.body_last; ++s)  // BodyPart_Head is the first slot, BodyPart_Feet the last body one
@@ -337,17 +359,35 @@ bool character_of(Pass& p, const uint64_t* iter, const PlanEntity& planned, Char
     return true;
 }
 
-// Hidden regions: the character's own, and those of every part drawn on it now, raised on the slots' instances (the
-// game's own list of the step is already on them). A character that wants none any more has Kiln's shapes taken off.
-void hide_regions(Pass& p, const uint64_t* iter, const PlanEntity* planned, uint32_t entity) {
+// A part that can't be drawn says so once: its author sees nothing else of it.
+void say_missing(uint32_t entity, const std::vector<Seen>& rows) {
+    for (const Seen& r : rows) {
+        if (r.state == kSceneFull && !g_full_said) {
+            g_full_said = true;
+            logf(KILN_LOG_WARN, "visuals: item %u in place %u is not drawn on character %u: the game has no room for one more "
+                                "model now. Kiln tries again; other parts can miss for the same reason", r.item, r.place, entity);
+        }
+        if (!r.failed || g_failed_said.size() >= kMaxSaid || !g_failed_said.emplace(r.item, r.place).second) continue;
+        uint8_t bytes[16];
+        r.model.put(bytes);
+        char model[33];
+        for (int i = 0; i < 16; ++i) std::snprintf(model + i * 2, 3, "%02x", bytes[i]);
+        logf(KILN_LOG_WARN, "visuals: item %u in place %u is not drawn: its model %s is not in this game or did not load",
+             r.item, r.place, model);
+    }
+}
+
+// Hidden regions: the character's own, and those of every part drawn on it now (`rows`: the step's, one for each part),
+// raised on the slots' instances (the game's own list of the step is already on them). A character that wants none any
+// more has Kiln's shapes taken off.
+void hide_regions(Pass& p, const uint64_t* iter, const PlanEntity* planned, const std::vector<Seen>* rows, uint32_t entity) {
     if (!g_lay.last_models) return;
     std::vector<Guid> wanted;
     if (planned) {
         wanted = planned->regions;
-        for (const Seen& s : g_runner.seen(entity))
-            for (const PlanPart& part : planned->parts)
-                if (s.state == kDrawn && part.part.place == s.place && part.def)
-                    wanted.insert(wanted.end(), part.def->regions.begin(), part.def->regions.end());
+        for (size_t i = 0; rows && i < rows->size() && i < planned->parts.size(); ++i)
+            if (const Def* def = planned->parts[i].def.get(); def && (*rows)[i].state == kDrawn)
+                wanted.insert(wanted.end(), def->regions.begin(), def->regions.end());
     }
     if (wanted.empty() && !g_raised.count(entity)) return;
     uint32_t size = 0;
@@ -361,7 +401,7 @@ void hide_regions(Pass& p, const uint64_t* iter, const PlanEntity* planned, uint
     for (uint32_t i = 0; i < kSlots; ++i)
         if (handles[i]) carried |= kbr::regions_apply(p.game.renderer, handles[i], models[i], wanted);
     if (carried)
-        g_raised.insert(entity);
+        g_raised[entity] = g_steps;
     else
         g_raised.erase(entity);
 }
@@ -373,14 +413,27 @@ uint32_t KILN_CALL stage_entity(uint64_t* iter, uint32_t, KilnEntity entity, voi
         for (const auto& [model, manager] : g_leftover)
             if (manager == p.game.models) p.game.release(model);
         g_leftover.clear();
-        if (p.begin) g_runner.begin(p.slice->step, p.plan, p.game);
+        if (p.begin) {
+            if (g_defs_changed.exchange(false)) {
+                g_item_models.clear();
+                g_runner.try_again();
+            }
+            g_runner.begin(p.slice->step, p.plan, p.game);
+            // a character that went away with its region hidden: its slots went with it
+            ++g_steps;
+            std::erase_if(g_raised, [](const auto& r) { return r.second + 1 < g_steps; });
+        }
     }
     const PlanEntity* planned = p.plan ? p.plan->find(entity) : nullptr;
     if (planned || g_raised.count(entity)) {
         if (p.left) --p.left;
         Character c;
-        if (planned && character_of(p, iter, *planned, &c)) g_runner.step(*planned, c, p.game);
-        if (kbr::regions_active()) hide_regions(p, iter, planned, entity);
+        const std::vector<Seen>* rows = nullptr;
+        if (planned && character_of(p, iter, *planned, &c)) {
+            rows = &g_runner.step(*planned, c, p.game);
+            say_missing(entity, *rows);
+        }
+        if (kbr::regions_active()) hide_regions(p, iter, planned, rows, entity);
     }
     return p.left == 0;
 }
@@ -559,14 +612,17 @@ void check_wrap() {
     }
 }
 
+void sync_soon();
+
 void KILN_CALL on_client_pre(const KilnTickInfo* tick, void*) {
     if (!tick || !g_ready.load(std::memory_order_acquire)) {
         unwrap();
+        sync_soon();
         return;
     }
     ++g_pre;
     resolve_layout();
-    if (!g_layout_ok.load(std::memory_order_relaxed)) return;
+    if (!g_layout_ok.load(std::memory_order_relaxed)) return sync_soon();
     const uint64_t session = g_world->game_world_session(KILN_WORLD_CLIENT);
     size_t drawn = 0;
     {
@@ -576,6 +632,8 @@ void KILN_CALL on_client_pre(const KilnTickInfo* tick, void*) {
             g_runner.world_gone([](const void* model) { g_leftover.emplace_back(model, g_models_seen); });
             g_item_models.clear();
             g_raised.clear();
+            std::lock_guard added(g_added_mu);
+            g_added.clear();
         }
         drawn = g_runner.instances() + g_raised.size();
     }
@@ -584,12 +642,46 @@ void KILN_CALL on_client_pre(const KilnTickInfo* tick, void*) {
         if (!g_wrap) wrap();
     } else {
         unwrap();
+        sync_soon();
     }
-    if (g_pre % kCheckEvery == 0) check_wrap();
+    if (g_pre % kCheckEvery == 0) {
+        check_wrap();
+        kbr::regions_refresh();
+    }
     if (!g_note_said && g_wrap && drawn) {
         g_note_said = true;
         logf(KILN_LOG_INFO, "visuals: parts in mods' places drawn here");
     }
+}
+
+// Whether the Pre is needed: a character has a list, or the stage is still in to take things off.
+bool pre_wanted() { return g_ready.load(std::memory_order_acquire) && (g_table.wanted() || g_wrap); }
+
+// The client world's thread, between steps: the Pre is subscribed when the first list comes and gone after the last.
+void KILN_CALL sync_pre(void*) {
+    KilnResult rc = KILN_OK;
+    {
+        std::lock_guard lock(g_sync_mu);
+        g_posted = false;
+        const bool wanted = pre_wanted();
+        if (wanted == (g_pre_sub != 0)) return;
+        if (wanted) {
+            rc = g_api->subscribe_world_tick(g_owner, KILN_WORLD_CLIENT, KILN_TICK_PRE, &on_client_pre, nullptr, &g_pre_sub);
+            if (rc != KILN_OK) g_pre_sub = 0;
+        } else {
+            (void)g_api->unsubscribe(g_pre_sub);
+            g_pre_sub = 0;
+        }
+    }
+    if (rc != KILN_OK) fail("the client world's tick could not be subscribed");
+}
+
+// Any thread, after the table changed, and the Pre itself once it has nothing left to do.
+void sync_soon() {
+    std::lock_guard lock(g_sync_mu);
+    const bool wanted = g_ready.load(std::memory_order_acquire) && g_table.wanted();
+    if (g_posted || wanted == (g_pre_sub != 0)) return;
+    g_posted = g_api->post_world(g_owner, KILN_WORLD_CLIENT, &sync_pre, nullptr) == KILN_OK;
 }
 
 // ---- setup ----
@@ -653,17 +745,13 @@ void places_ready(const KilnCapsApi* caps, const KilnWorldApi* world) {
     }
     if (!world || world->header.size < offsetof(KilnWorldApi, game_world_session) + sizeof world->game_world_session ||
         !world->game_world_session || !world->game_program_find || !world->game_program_list || !world->game_program_wrap ||
-        !world->game_program_unwrap || !world->game_slice_iterate || !world->game_slice_slot || !g_api->subscribe_world_tick) {
+        !world->game_program_unwrap || !world->game_slice_iterate || !world->game_slice_slot || !g_api->subscribe_world_tick ||
+        !g_api->unsubscribe || !g_api->post_world) {
         report(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING,
                "kiln.world is missing or older than the client-world wraps");
         return;
     }
     g_world = world;
-    if (g_api->subscribe_world_tick(g_owner, KILN_WORLD_CLIENT, KILN_TICK_PRE, &on_client_pre, nullptr, &g_pre_sub) !=
-        KILN_OK) {
-        report(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING, "the client world's tick could not be subscribed");
-        return;
-    }
     g_ready.store(true, std::memory_order_release);
     report(KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE,
            !g_can_wait    ? "a part's next model is swapped in before it is loaded on this build"
@@ -673,14 +761,20 @@ void places_ready(const KilnCapsApi* caps, const KilnWorldApi* world) {
 
 bool places_drawn() { return g_ready.load(std::memory_order_acquire); }
 
-void places_retire(KilnOwner owner) { g_table.retire(owner); }
+void places_retire(KilnOwner owner) {
+    g_table.retire(owner);
+    g_defs_changed.store(true);
+}
 
 void places_unload() {
     g_ready.store(false, std::memory_order_release);
     g_server.store(false, std::memory_order_release);
     unwrap();
-    if (g_pre_sub && g_api && g_api->unsubscribe) (void)g_api->unsubscribe(g_pre_sub);
-    g_pre_sub = 0;
+    {
+        std::lock_guard lock(g_sync_mu);
+        if (g_pre_sub) (void)g_api->unsubscribe(g_pre_sub);
+        g_pre_sub = 0;
+    }
     g_table.clear();
     // Instances that are up stay until their world goes: the renderer is only touched from the program's own thread.
 }
@@ -688,7 +782,20 @@ void places_unload() {
 bool places_masks_wanted() { return g_ready.load(std::memory_order_acquire) && g_table.masks_wanted(); }
 
 bool places_masks(uint32_t entity, uint32_t* hides, uint32_t* fits, void*) {
-    return g_ready.load(std::memory_order_acquire) && g_table.masks(entity, hides, fits);
+    if (!g_ready.load(std::memory_order_acquire) || !g_table.masks(entity, hides, fits)) return false;
+    if (*hides) {
+        *hides &= g_runner.hides(entity);  // of the parts that are there; the fits always, a part's own variant can need them
+        places_added(entity, 0, nullptr);  // until the resolve is done
+    }
+    return (*hides | *fits) != 0;
+}
+
+void places_added(uint32_t entity, uint32_t slots, void*) {
+    std::lock_guard lock(g_added_mu);
+    if (slots)
+        g_added[entity] = slots;
+    else
+        g_added.erase(entity);
 }
 
 KilnResult KILN_CALL placed_part_defs(KilnOwner owner, const KilnVisualsPlacedPartDef* defs, uint32_t count,
@@ -724,7 +831,9 @@ KilnResult KILN_CALL placed_part_defs(KilnOwner owner, const KilnVisualsPlacedPa
         in.push_back(std::move(d));
     }
     if (g_server.load(std::memory_order_acquire)) return KILN_OK;
-    return g_table.set_defs(owner, std::move(in));
+    const KilnResult rc = g_table.set_defs(owner, std::move(in));
+    g_defs_changed.store(true);
+    return rc;
 }
 
 KilnResult KILN_CALL placed_parts(KilnOwner owner, uint32_t entity, const KilnVisualsPlacedPart* parts, uint32_t count,
@@ -748,7 +857,9 @@ KilnResult KILN_CALL placed_parts(KilnOwner owner, uint32_t entity, const KilnVi
     shapes.reserve(region_count);
     for (uint32_t i = 0; i < region_count; ++i) shapes.push_back(Guid::of(regions + size_t{i} * 16));
     if (g_server.load(std::memory_order_acquire)) return KILN_OK;
-    return g_table.set_entity(owner, entity, std::move(in), std::move(shapes));
+    const KilnResult rc = g_table.set_entity(owner, entity, std::move(in), std::move(shapes));
+    sync_soon();
+    return rc;
 }
 
 KilnResult KILN_CALL placed_part_state(uint32_t entity, KilnVisualsPlacedPartState* out, uint32_t capacity,

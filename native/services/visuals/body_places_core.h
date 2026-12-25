@@ -6,7 +6,7 @@
 // A place holds one part. A part is a set of variants of models (by the fits a character has), bound to the player's pose
 // or to the pose of a mod's bone set. Kiln keeps one render instance per (character, place) and only calls the game for
 // what changed since the last step, the transform excepted. An instance goes when its place is emptied, when the character
-// was not met in a step, and (without a call) with its world.
+// was not met in a step, when its pose is replaced (a new one is made), and (without a call) with its world.
 //
 // Threads: set_defs, set_entity, retire and states from tick threads; step() only from the render stage, under Runner's own
 // lock (the program's slices can run on several workers). The lock of the table is never held across a call into the game.
@@ -36,7 +36,7 @@ constexpr uint32_t kAllHidden = 0xffffffffu;  // RenderEquipment's hide mask: th
 // (body_places.cpp resolve_layout); the hide masks hold one bit for each
 constexpr uint32_t kSlots = 24;
 // kiln-game-value: not a game value: Kiln's own table bounds (owners together)
-constexpr size_t kMaxEntities = 1024, kMaxParts = 255, kMaxRegions = 255, kMaxDefs = 4096, kMaxModels = 256;
+constexpr size_t kMaxEntities = 1024, kMaxParts = 255, kMaxRegions = 255, kMaxDefs = 1 << 20, kMaxModels = 256;
 // kiln-game-value: not a game value: how many program steps a model may take to load, and how often a full scene is tried
 // again, in steps in which the stage ran
 constexpr uint64_t kLoadSteps = 600, kRetrySteps = 60;
@@ -105,22 +105,26 @@ struct Character {
     bool own_first_person = false;
     uint32_t pose = 0;      // RenderEquipment's pose handle
     uint32_t hide = 0;      // the slots hidden for drawing (kAllHidden: all of the character)
-    uint32_t raw_hide = 0;  // the slots the equipment hides
+    uint32_t raw_hide = 0;  // the slots the equipment hides; in both without what only the parts themselves hide
     uint32_t blend = 0;     // the fits the character has
     uint32_t handles[kSlots]{};
     uint32_t colors[3]{};  // the character's own skin, eyebrow and eye colour, as the game keeps them
     uint32_t hair_gradient = 0, beard_gradient = 0;
 };
 
-// Whether a part is not drawn now (the rules of BodyPartBlock).
-inline bool hidden(const Def& d, const Character& c) {
-    if (c.hide == kAllHidden) return true;
-    if (c.raw_hide & d.hidden_with) return true;
+// Whether something the character wears covers a part (hiddenWith, hiddenBy and hiddenFor of BodyPartBlock). `others`: the
+// slots its other parts hide; its own don't count, or a head that hides the game's could never go under a hood.
+inline bool covered(const Def& d, const Character& c, uint32_t others = 0) {
+    if ((c.raw_hide | others) & d.hidden_with) return true;
     for (uint32_t s = 0; s < kSlots; ++s) {
         if ((d.hidden_by >> s & 1u) && c.handles[s] && !(c.hide >> s & 1u)) return true;
     }
-    if (c.blend & d.hidden_for) return true;
-    return (d.flags & kNotFirstPerson) && c.own_first_person;
+    return (c.blend & d.hidden_for) != 0;
+}
+
+// Whether a part is not drawn now (the rules of BodyPartBlock).
+inline bool hidden(const Def& d, const Character& c, uint32_t others = 0) {
+    return c.hide == kAllHidden || covered(d, c, others) || ((d.flags & kNotFirstPerson) && c.own_first_person);
 }
 
 // ---- the table: defs and the characters' lists, as the tick threads set them ----
@@ -134,6 +138,7 @@ struct PlanEntity {
     std::vector<PlanPart> parts;
     std::vector<Guid> regions;
     uint32_t hides = 0, fits = 0;  // the parts' `hides` and `adds_fits` together
+    uint32_t hides_twice = 0;      // the slots more than one of them hides
 };
 struct Plan {
     std::vector<PlanEntity> list;  // by entity
@@ -263,6 +268,7 @@ private:
             for (const Part& p : l->parts) {
                 auto d = def_locked(p.item);
                 if (d) {
+                    e.hides_twice |= e.hides & d->hides;
                     e.hides |= d->hides;
                     e.fits |= d->adds_fits;
                 }
@@ -292,6 +298,8 @@ private:
 struct Seen {
     uint32_t place = 0, item = 0, state = kNotLoaded, bone_set = 0;
     Guid model;
+    bool there = false;   // it has an instance and nothing worn covers it: the slots it hides are hidden
+    bool failed = false;  // its model is not in this game or did not load
 };
 
 class Runner {
@@ -352,13 +360,14 @@ public:
         }
     }
 
-    // One character the plan names.
+    // One character the plan names. Answers a row for each of its parts, in the plan's order.
     template <class Game>
-    void step(const PlanEntity& planned, const Character& c, Game& game) {
+    const std::vector<Seen>& step(const PlanEntity& planned, const Character& c, Game& game) {
         Met& s = entities_[planned.entity];
         s.seen = count_;
         s.rows.clear();
         s.rows.reserve(planned.parts.size());
+        uint32_t hides = 0;
         for (const PlanPart& p : planned.parts) {
             auto at = std::find_if(s.drawn.begin(), s.drawn.end(), [&](const Drawn& d) { return d.place == p.part.place; });
             if (at == s.drawn.end()) {
@@ -366,11 +375,21 @@ public:
                 at = std::prev(s.drawn.end());
                 at->place = p.part.place;
             }
-            Seen row{p.part.place, p.part.item, kNotLoaded, 0, {}};
-            row.state = one(*at, p, c, game, row);
+            Seen row{p.part.place, p.part.item, kNotLoaded, 0, {}, false, false};
+            const uint32_t others = p.def ? (planned.hides & ~p.def->hides) | planned.hides_twice : 0;
+            row.state = one(*at, p, c, others, game, row);
+            row.failed = at->failed;
+            if (row.there) hides |= p.def->hides;
             s.rows.push_back(row);
         }
-        publish(planned.entity, s.rows);
+        publish(planned.entity, s.rows, hides);
+        return s.rows;
+    }
+
+    // The defs changed (a mod loaded again): a model that did not load is tried once more.
+    void try_again() {
+        for (auto& [entity, s] : entities_)
+            for (Drawn& d : s.drawn) d.failed = false;
     }
 
     // The world is gone: forget everything, call nothing. The references on models are still to be given back (they are
@@ -385,6 +404,7 @@ public:
         count_ = 0;
         std::lock_guard lock(seen_mu_);
         seen_.clear();
+        hides_.clear();
     }
 
     // Takes everything off (the last list went away, or the service is unloading while the world runs).
@@ -395,6 +415,7 @@ public:
         entities_.clear();
         std::lock_guard lock(seen_mu_);
         seen_.clear();
+        hides_.clear();
     }
 
     // Whether begin() already ran for this step.
@@ -413,6 +434,13 @@ public:
         const auto i = seen_.find(entity);
         return i == seen_.end() ? std::vector<Seen>{} : i->second;
     }
+    // The slots the character's parts hide now: those of parts that are there. A part whose model is missing hides nothing,
+    // or the character would have a hole in its place. Any thread.
+    uint32_t hides(uint32_t entity) const {
+        std::lock_guard lock(seen_mu_);
+        const auto i = hides_.find(entity);
+        return i == hides_.end() ? 0 : i->second;
+    }
 
 private:
     struct Met {
@@ -421,13 +449,15 @@ private:
         std::vector<Seen> rows;
     };
 
-    void publish(uint32_t entity, const std::vector<Seen>& rows) {
+    void publish(uint32_t entity, const std::vector<Seen>& rows, uint32_t hides) {
         std::lock_guard lock(seen_mu_);
         seen_[entity] = rows;
+        hides_[entity] = hides;
     }
     void forget(uint32_t entity) {
         std::lock_guard lock(seen_mu_);
         seen_.erase(entity);
+        hides_.erase(entity);
     }
 
     template <class Game>
@@ -459,7 +489,7 @@ private:
 
     // One part of one character; returns its state.
     template <class Game>
-    uint32_t one(Drawn& d, const PlanPart& p, const Character& c, Game& game, Seen& row) {
+    uint32_t one(Drawn& d, const PlanPart& p, const Character& c, uint32_t others, Game& game, Seen& row) {
         const Def* def = p.def.get();
         if (!def) {
             drop(d, game);
@@ -489,6 +519,16 @@ private:
             d.failed = false;
             d.again = 0;
         }
+        if (d.handle && d.pose != pose) {
+            // An instance is never bound to a second pose. A pose the game tears down leaves its instances linked to each
+            // other, and bind takes those links along: two parts bound again can become each other's next, and the game's
+            // render code then walks the pose's list for ever. The game makes a new instance too; the model is held meanwhile.
+            if (d.model == model && !d.held) {
+                d.held = game.acquire(model);
+                d.waiting = count_;
+            }
+            remove_instance(d, game);
+        }
         uint32_t state = kDrawn;
         if (d.handle && d.model == model) {
             release(d, game);
@@ -496,7 +536,8 @@ private:
             // A body of another bone set would be bound to a pose it was not weighted to.
             if (d.handle && d.bone_set != v->bone_set) remove_instance(d, game);
             state = make(d, model, c, game);
-            if (!d.handle) return state;  // nothing to show yet
+            if (d.failed) remove_instance(d, game);  // what is there is another part's
+            if (!d.handle) return state;             // nothing to show yet
         }
         // While the next model loads, the one that is there stays, and follows the character.
         if (state == kDrawn) d.bone_set = v->bone_set;
@@ -520,7 +561,8 @@ private:
                 d.gradient = gradient;
             }
         }
-        const bool shown = !hidden(*def, c);
+        row.there = !covered(*def, c, others);
+        const bool shown = !hidden(*def, c, others);
         if (!d.set || d.visible != (shown ? 1 : 0)) {
             game.visible(d.handle, shown);
             d.visible = shown ? 1 : 0;
@@ -570,6 +612,7 @@ private:
     uint64_t step_ = 0, count_ = 0;
     mutable std::mutex seen_mu_;
     std::map<uint32_t, std::vector<Seen>> seen_;
+    std::map<uint32_t, uint32_t> hides_;  // seen_mu_
 };
 
 }  // namespace kpl
