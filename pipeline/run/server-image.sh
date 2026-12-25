@@ -2,7 +2,7 @@
 # The server image as one archive, from the release's own kilnctl and runtime zip, as docker/server/build.sh makes it; then started once.
 # No secret is needed: publish-image pushes it from elsewhere.
 set -euo pipefail
-. pipeline/run/release-version.sh
+. pipeline/run/runtime-version.sh
 rel=$TMPDIR/rel; mkdir -p "$rel/runtime"
 cp "$PIPE_IN/release/runtime/kilnctl" "$PIPE_IN/release/runtime/kiln-runtime-$version.zip" "$rel/runtime/"
 cp -a docker "$TMPDIR/docker"; chmod -R u+w "$TMPDIR/docker"   # it stages into its own folder

@@ -1,6 +1,6 @@
 # The checks on a finished release folder: pipe run release-checks --input release=FOLDER.
 # Each one is a function of tools/release/checks.sh, moved: `why` is the text of its PASS/FAIL line there. Several steps with the same `why`
-# are parts of one check and make one line together.
+# are parts of one check and make one line together. `only` = the kinds of release that have such files.
 schema = 1
 
 [target.release-checks]
@@ -8,12 +8,12 @@ why   = "what a finished release folder must pass: pipe run release-checks --inp
 # in the order of their lines; the first ones are in steps.toml
 steps = ["check-sums", "check-sig", "check-appimage-direct", "check-appimage-nexus", "check-nsis-direct", "check-wine-cli",
          "check-debug-inspect", "check-nsis-nexus", "check-deb-direct", "check-deb-nexus", "check-updater-absent",
-         "check-updater-absent-installed", "check-updater-present", "check-bundle", "check-plugins", "check-sfi", "check-cli",
+         "check-updater-absent-installed", "check-updater-present", "check-rpm", "check-bundle", "check-plugins", "check-sfi", "check-cli",
          "check-library-check", "check-mcp", "check-cook", "check-server-pack", "check-glibc", "check-glibc-rest", "check-ubuntu-direct",
          "check-ubuntu-nexus", "check-nexus-off-launcher", "check-nexus-off-manage", "check-template-mod", "check-template-library",
          "check-template-boot", "check-vsix", "check-docs", "check-feed", "check-authenticode-files", "check-authenticode-direct",
          "check-authenticode-nexus", "check-authenticode-runtime", "check-scan", "check-scan-api", "check-scan-samples", "check-scan-rest",
-         "check-third-party-compiler", "check-shroudforge-source"]
+         "check-third-party-compiler", "check-shroudforge-source", "check-folder-names", "check-beta-folder"]
 
 [check.check-sig]
 run     = "pipeline/run/check-sig.sh"
@@ -51,6 +51,7 @@ src     = ["pipeline/run/runtime-version.sh", "pipeline/run/private-display.sh",
            "release:nexus/linux/*.AppImage"]
 needs   = ["Xvfb", "dbus-run-session", "fusermount"]
 env     = ["KILN_NEXUS_ENABLED", "KILN_NEXUS_OAUTH_CLIENT_ID", "KILN_NEXUS_OAUTH_REDIRECT_URI"]
+only    = ["stable", "dev"]
 tier    = "release"
 class   = "release"
 cores   = 2
@@ -112,6 +113,7 @@ src     = ["pipeline/run/runtime-version.sh", "pipeline/run/private-display.sh",
 out     = ["kiln-launcher.exe"]
 needs   = ["wine", "wineserver", "winepath", "Xvfb"]
 env     = ["KILN_NEXUS_ENABLED", "KILN_NEXUS_OAUTH_CLIENT_ID", "KILN_NEXUS_OAUTH_REDIRECT_URI"]
+only    = ["stable", "dev"]
 tier    = "release"
 class   = "release"
 cores   = 2
@@ -126,6 +128,7 @@ why     = "Nexus NSIS setup installs silently under Wine and passes --selftest (
 run     = "pipeline/run/check-deb.sh nexus/linux"
 src     = ["pipeline/run/runtime-version.sh", "tools/release/lib/release.py", "release:runtime/kiln-runtime-*.zip", "release:nexus/linux/*.deb"]
 deps    = ["stage:launcher-linux-final", "stage:runtime"]
+only    = ["stable", "dev"]
 tier    = "release"
 class   = "release"
 ram_gb  = 1
@@ -142,6 +145,7 @@ name    = "path"
 run     = "pipeline/run/check-updater.sh absent {path}"
 src     = ["pipeline/run/updater-key.sh", "launcher/src-tauri/tauri.conf.json", "tools/release/lib/release.py"]
 needs   = ["unsquashfs", "7z"]
+only    = ["stable", "dev"]
 tier    = "release"
 class   = "release"
 ram_gb  = 1
@@ -156,6 +160,7 @@ run     = "pipeline/run/check-updater.sh absent-installed"
 src     = ["pipeline/run/updater-key.sh", "launcher/src-tauri/tauri.conf.json", "tools/release/lib/release.py", "release:nexus/**"]
 deps    = ["check-nsis-nexus"]
 needs   = ["7z"]
+only    = ["stable", "dev"]
 tier    = "release"
 class   = "release"
 ram_gb  = 1
@@ -185,6 +190,7 @@ why     = "the direct builds still hold their self-update (feeds, updater key, p
 run     = "pipeline/run/check-rpm.sh"
 src     = ["tools/release/lib/release.py", "release:linux/*.rpm"]
 needs   = ["7z", "zstd"]
+only    = ["stable"]
 tier    = "release"
 class   = "release"
 ram_gb  = 2
@@ -305,6 +311,7 @@ src     = ["pipeline/run/release-version.sh", "tools/release/linux-build/*", "to
 out     = ["*.log", "selftest.json", "windows.txt", "screen.*"]
 needs   = ["docker"]
 env     = ["KILN_NEXUS_ENABLED", "KILN_NEXUS_OAUTH_CLIENT_ID", "KILN_NEXUS_OAUTH_REDIRECT_URI"]
+only    = ["stable", "dev"]
 tier    = "release"
 class   = "network"
 cores   = 2
@@ -473,6 +480,7 @@ run     = "pipeline/run/check-authenticode.sh setup nexus/windows"
 src     = ["pipeline/run/runtime-version.sh", "tools/release/authenticode.sh", "tools/release/lib/signed-once.sh", "release:runtime/kiln-runtime-*.zip", "release:nexus/windows/*-setup.exe"]
 deps    = ["stage:launcher-windows", "stage:runtime"]
 needs   = ["osslsigncode", "7z"]
+only    = ["stable", "dev"]
 tier    = "release"
 class   = "release"
 cores   = 2
@@ -565,7 +573,7 @@ why     = "no game data, home paths, keys, passwords or tokens in any file or ar
 run     = "pipeline/run/check-third-party-compiler.py"
 src     = ["pipeline/run/third-party-compiler.py", "pipeline/image/lock.toml", "tools/release/lib/release.py", "release:SHA256SUMS",
            "release:runtime/kiln-runtime-*.zip", "release:runtime/kilnctl", "release:runtime/kilnctl.exe", "release:sdk/kiln",
-           "release:sdk/kiln.exe", "release:linux/**", "release:windows/**", "release:nexus/**"]
+           "release:sdk/kiln.exe", "release:**/kiln-launcher*"]
 needs   = ["unsquashfs", "7z"]
 tier    = "release"
 class   = "release"
@@ -591,3 +599,29 @@ est_s   = 3
 owner   = "release"
 protects = "the licence of ShroudForge: its source is public"
 why     = "ShroudForge's source is public: the fork's branch holds the pinned commit; version.json, source archive and notices name it"
+
+[check.check-folder-names]
+run     = "pipeline/run/check-folder-names.sh"
+src     = ["pipeline/run/release-version.sh", "release:SHA256SUMS"]
+tier    = "release"
+class   = "release"
+ram_gb  = 1
+limit_s = 60
+est_s   = 1
+owner   = "release"
+protects = "that nobody gets a file of another version"
+why     = "no file of the folder is named after another version"
+
+[check.check-beta-folder]
+run     = "pipeline/run/check-beta-folder.py"
+src     = ["release:**"]
+env     = ["KILN_RELEASE_NAME"]
+only    = ["beta"]
+tier    = "release"
+class   = "release"
+ram_gb  = 1
+limit_s = 60
+est_s   = 1
+owner   = "release"
+protects = "that players who asked for no test build are offered none"
+why     = "a test build has the beta channel's manifests alone, and nothing for Nexus Mods"

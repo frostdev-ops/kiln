@@ -34,7 +34,7 @@ why     = "updater signatures verify against the launcher's key"
 
 # Left out of a build with keys made for a test. What is inside the setups and the runtime zip was looked at where they were built.
 [check.pc-authenticode]
-discover = ["release:runtime/kilnctl.exe", "release:sdk/kiln.exe", "release:windows/*-setup.exe", "release:nexus/windows/*-setup.exe"]
+discover = ["release:runtime/kilnctl.exe", "release:sdk/kiln.exe", "release:**/*-setup.exe"]
 name    = "path"
 run     = "pipeline/run/pc-authenticode.sh {path}"
 src     = ["tools/release/authenticode.sh", "tools/release/lib/signed-once.sh"]
