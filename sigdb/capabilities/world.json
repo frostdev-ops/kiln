@@ -2284,7 +2284,7 @@
       ],
       "evidence": [
         "sigdb/symbols/server.d/world-teleport-wait.json:6-24",
-        "native/services/world/wait_core.h:80-130",
+        "native/services/world/wait_core.h:81-131",
         "native/services/world/wait.cpp:114-127"
       ],
       "confidence": "checked",

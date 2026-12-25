@@ -179,7 +179,7 @@
     "native/services/world/wait.cpp:94-100": "case wait::Verdict::Pass",
     "native/services/world/wait.cpp:103": "ev.nextIp = static_cast",
     "native/services/world/wait.cpp:114-127": "bool pending_teleport",
-    "native/services/world/wait_core.h:80-130": {"text": "// Drops this source", "offset": 2},
+    "native/services/world/wait_core.h:81-131": {"text": "// Drops this source", "offset": 2},
     "native/services/world/world.cpp:85": "F.names = feature(\"world",
     "native/services/world/world.cpp:87": "F.events = feature(\"",
     "native/services/world/world.cpp:88": "F.teleport = feature",
