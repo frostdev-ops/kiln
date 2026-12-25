@@ -89,7 +89,7 @@
     }
   },
   "declared": {
-    "symbols": 3015,
+    "symbols": 3013,
     "constants": 3007,
     "features": 588
   },
@@ -1647,8 +1647,6 @@
     "render/HideThreshold": "0xeaea00",
     "render/ImportImage": "0x1054c70",
     "render/InstanceBind": "0x114220",
-    "render/InstanceCreate": "0xfe9d0",
-    "render/InstanceDelete": "0x111760",
     "render/InstanceFlag": "0x114490",
     "render/InstanceStage": "0x1175c0",
     "render/InstanceTransform": "0x118b60",
@@ -11101,8 +11099,6 @@
       "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
         "render/InstanceBind": "static",
-        "render/InstanceCreate": "static",
-        "render/InstanceDelete": "static",
         "render/InstanceStage": "static",
         "render/InstanceTransform": "static",
         "render/SdfDelete": "static",

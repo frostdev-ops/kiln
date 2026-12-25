@@ -725,8 +725,6 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `ui.errorWindow` | Error Window | client | clientMain | internal | observe, before, after | `-` | `ui/ErrorWindow` | - |
 | `vfx.destroyInstance` | Destroy Effect Instance | client | any | internal | call | `-` | `vfx/DestroyInstance` | - |
 | `vfx.setSettings` | Set Effect Settings | client | any | internal | call | `-` | `vfx/SetSettings` | - |
-| `render.instanceCreate` | Create Render Instance | client | any | internal | call | `-` | `render/InstanceCreate` | - |
-| `render.instanceDelete` | Delete Render Instances | client | any | internal | call | `-` | `render/InstanceDelete` | - |
 | `render.instanceBind` | Bind Render Instances | client | any | internal | call | `-` | `render/InstanceBind` | - |
 | `render.instanceTransform` | Move Render Instances | client | any | internal | call | `-` | `render/InstanceTransform` | - |
 | `render.instanceStage` | Stage Render Instances | client | render | internal | call, observe, before | `-` | `render/InstanceStage` | - |
@@ -1626,7 +1624,7 @@ Marks a render model instance dirty so the renderer re-packs and uploads its GPU
 
 ### `render.createInstance`
 
-Makes a render instance of a model at a place and returns its handle, 0 on failure. guid: the model's 16 bytes. transform: the game's render transform, 56 bytes (position, rotation, scale). It takes the instance's own model reference. Call only from inside a client render program that holds RenderScene (the world's thread).
+Makes a render instance of a model at a place and returns its u32 handle, 0 on failure. guid: the model's 16 bytes. transform: 0x38 bytes: s64[3] world position (32.32 fixed-point metres), f32[4] rotation quaternion, f32[3] scale. The instance takes its own model reference; render.removeInstances gives it back. Watch out: not internally locked. Call only from inside a client render program that holds RenderScene (the world's thread); Kiln refuses the call on the render thread, so a before-hook on render.instanceStage calls the function at its address. Kiln's own way: Ui.World.Outline, Visuals, and CreatureAttachments.
 
 - Stable id: `0x003602ab`
 - Symbol: `visuals/CreateInstance` (client, clientMain, win64)
@@ -1636,7 +1634,7 @@ Makes a render instance of a model at a place and returns its handle, 0 on failu
 
 ### `render.removeInstances`
 
-Removes the render instances of a list of handles and gives their model references back. handles: { u32* data; u64 count }. Call only from inside a client render program that holds RenderScene (the world's thread).
+Removes the render instances of a list of handles from the scene and gives their model references back. handles: { u32* data; u64 count }; a handle whose instance is gone is skipped. Remove your own before your mod unloads. Watch out: not internally locked; the same places and threads as render.createInstance. Kiln's own way: Ui.World.Outline and Visuals.
 
 - Stable id: `0x003602ac`
 - Symbol: `visuals/RemoveInstances` (client, clientMain, win64)
@@ -8742,26 +8740,6 @@ Copies a 0x40-byte settings block (colour, size, brightness; same layout as vfx.
 - Parameters: scene: opaquePtr (rcx), instance: u32 (edx), settings: constOpaquePtr (r8)
 - Returns: `void`
 
-### `render.instanceCreate`
-
-Adds a model instance to the rendered scene and returns its u32 handle. transform is 0x38 bytes: s64[3] world position (32.32 fixed-point metres), f32[4] rotation quaternion, f32[3] scale. Watch out: not internally locked; call only when the render scene is not concurrently staging or drawing (such as in a render.instanceStage before-hook), and pair with render.instanceDelete. Kiln's own way: Ui.World.Outline, Visuals, and CreatureAttachments.
-
-- Stable id: `0x003602d2`
-- Symbol: `render/InstanceCreate` (client, any, win64)
-- Stability: internal; capability: `-`
-- Parameters: scene: opaquePtr (rcx), model: constOpaquePtr (rdx), transform: constOpaquePtr (r8)
-- Returns: `u32`
-
-### `render.instanceDelete`
-
-Removes one or more render instances from scene. handles points to a slice {u32* pointer, usize count}. Watch out: not internally locked; delete instances only when the scene is not concurrently staging or rendering and before unloading. Kiln's own way: Ui.World.Outline and Visuals.
-
-- Stable id: `0x003602d3`
-- Symbol: `render/InstanceDelete` (client, any, win64)
-- Stability: internal; capability: `-`
-- Parameters: scene: opaquePtr (rcx), handles: constOpaquePtr (rdx)
-- Returns: `void`
-
 ### `render.instanceBind`
 
 Binds render instances in handles ({u32* pointer, usize count}) on scene to skeleton group handle group (stored at instance +0x130) so they follow its animated pose. Watch out: not internally locked; call only when the scene is not concurrently staging or rendering, with a live skeleton group handle. Kiln's own way: CreatureAttachments and Visuals.
@@ -8784,7 +8762,7 @@ Updates transforms for render instances on scene. handles ({u32* pointer, usize 
 
 ### `render.instanceStage`
 
-Packs all dirty render instance records on scene for GPU submission once per frame on the render thread. Watch out: runs every rendered frame on the render thread; a before-hook is the safe sync point to create, move, or delete custom render instances before they are staged, so keep work minimal. Kiln's own way: RenderFrameEvent and Ui.World.Outline.
+Packs all dirty render instance records on scene for GPU submission once per frame on the render thread. Watch out: runs every rendered frame on the render thread; a before-hook is the safe sync point to create, move, or delete custom render instances before they are staged (create and delete at the functions' addresses, see render.createInstance), so keep work minimal. Kiln's own way: RenderFrameEvent and Ui.World.Outline.
 
 - Stable id: `0x003602d6`
 - Symbol: `render/InstanceStage` (client, render, win64)

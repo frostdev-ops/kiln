@@ -4313,17 +4313,6 @@ inline constexpr KilnSigArg kParams_Vfx_SetSettings[] = {
     {{"settings", 8}, KILN_SIG_PTR, 8u},
 };
 
-inline constexpr KilnSigArg kParams_Render_InstanceCreate[] = {
-    {{"scene", 5}, KILN_SIG_PTR, 8u},
-    {{"model", 5}, KILN_SIG_PTR, 8u},
-    {{"transform", 9}, KILN_SIG_PTR, 8u},
-};
-
-inline constexpr KilnSigArg kParams_Render_InstanceDelete[] = {
-    {{"scene", 5}, KILN_SIG_PTR, 8u},
-    {{"handles", 7}, KILN_SIG_PTR, 8u},
-};
-
 inline constexpr KilnSigArg kParams_Render_InstanceBind[] = {
     {{"scene", 5}, KILN_SIG_PTR, 8u},
     {{"handles", 7}, KILN_SIG_PTR, 8u},
@@ -6061,8 +6050,6 @@ inline constexpr FuncDesc kFunctions[] = {
     {"ui.errorWindow", "Error Window", "ui/ErrorWindow", "", 0x003602cfu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 1u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"vfx.destroyInstance", "Destroy Effect Instance", "vfx/DestroyInstance", "", 0x003602d0u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"vfx.setSettings", "Set Effect Settings", "vfx/SetSettings", "", 0x003602d1u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 3u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
-    {"render.instanceCreate", "Create Render Instance", "render/InstanceCreate", "", 0x003602d2u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 3u, 0u, KILN_SIG_U32, 4u, false, nullptr, 0u},
-    {"render.instanceDelete", "Delete Render Instances", "render/InstanceDelete", "", 0x003602d3u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"render.instanceBind", "Bind Render Instances", "render/InstanceBind", "", 0x003602d4u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 3u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"render.instanceTransform", "Move Render Instances", "render/InstanceTransform", "", 0x003602d5u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 4u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"render.instanceStage", "Stage Render Instances", "render/InstanceStage", "", 0x003602d6u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL | KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE, 1u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
@@ -6957,8 +6944,6 @@ inline constexpr KilnSig kSigs[] = {
     {sizeof(KilnSig), 1u, kParams_Ui_ErrorWindow, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 2u, kParams_Vfx_DestroyInstance, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 3u, kParams_Vfx_SetSettings, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
-    {sizeof(KilnSig), 3u, kParams_Render_InstanceCreate, KILN_SIG_U32, 4u, 0u, {0, 0, 0, 0, 0, 0, 0}},
-    {sizeof(KilnSig), 2u, kParams_Render_InstanceDelete, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 3u, kParams_Render_InstanceBind, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 4u, kParams_Render_InstanceTransform, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 1u, kParams_Render_InstanceStage, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
