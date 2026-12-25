@@ -866,7 +866,7 @@
       "evidence": [
         "native/core/abi/services/kiln_body_physics.h#KilnBodyPhysicsApi::set_shapes",
         "native/services/visuals/body_physics.cpp#physics_register",
-        "native/core/src/api.cpp#kBodyPhysicsService",
+        "native/core/src/api.cpp#kZoneBoxService",
         "native/services/visuals/visuals.cpp#kiln_plugin_main",
         "managed/services/Kiln.Visuals/Looks/BodyPhysicsNative.cs#BodyPhysicsNative.Service"
       ],

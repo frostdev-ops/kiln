@@ -71,7 +71,7 @@
             "world.storage"
           ],
           "literals": [
-            "native/services/markers/anchors.cpp#LabTransform the engine's SpawnRequest (0x30 bytes, components at +0x18) and transform (56 bytes) as Kiln builds them",
+            "native/services/markers/anchors.cpp#LabRequest the engine's SpawnRequest (0x30 bytes, components at +0x18) and transform (56 bytes) as Kiln builds them",
             "native/services/markers/world_read.h#kServerTransform keen::ecs::CurrentTransform hash 0x027ac564, 56 bytes"
           ],
           "at": "native/services/markers/anchors.cpp#lab_create_raw"
@@ -229,7 +229,7 @@
       ],
       "evidence": [
         "native/services/markers/surfaces.cpp",
-        "native/services/markers/surfaces.cpp#constant"
+        "native/services/markers/surfaces.cpp#map_setup"
       ],
       "confidence": "guess",
       "note": "the native map list's guards: Kiln's admitted map rows are appended to the game's map list and written again after every client SimStep"
@@ -354,7 +354,7 @@
         "MarkerChangedEvent.Cause"
       ],
       "evidence": [
-        "sigdb/symbols/client.d/markers-map-delete.json#format",
+        "sigdb/symbols/client.d/markers-map-delete.json",
         "native/services/markers/surfaces.cpp#on_map_delete",
         "native/services/markers/link.cpp#report_send",
         "native/services/markers/tests/map_delete_sigdb_test.py"
@@ -389,7 +389,7 @@
       ],
       "evidence": [
         "native/services/markers/surfaces.cpp#color_setup",
-        "native/services/markers/map_list.cpp",
+        "native/services/markers/map_list.cpp#nearest_pin_color",
         "native/services/markers/map_list.cpp#encode_entry"
       ],
       "confidence": "checked",
@@ -496,7 +496,7 @@
         }
       ],
       "evidence": [
-        "native/services/markers/pins_watch.cpp#kPinsTable"
+        "native/services/markers/pins_watch.cpp#pins_start"
       ],
       "confidence": "guess",
       "note": "the player's own map pins read from the registry G38UiPlayData publishes; kiln.pins' create/remove change them"
@@ -595,7 +595,7 @@
       ],
       "evidence": [
         "native/services/net/net.cpp#init_create_guard",
-        "native/services/net/net.cpp#create_guid",
+        "native/services/net/net.cpp#on_create_template",
         "native/services/net/create_guard.cpp#CreateGuard::at_call"
       ],
       "confidence": "checked",

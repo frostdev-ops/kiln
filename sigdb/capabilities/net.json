@@ -151,7 +151,7 @@
           "constants": [
             "net/gs.session"
           ],
-          "at": "native/services/net/game.cpp#login_failure"
+          "at": "native/services/net/game.cpp#session_kick"
         },
         {
           "what": "the create guard resumes a client's create path at its failure branch (rip = call + 0x11)",
@@ -174,7 +174,7 @@
             "native/services/net/net.cpp#resend_kept_back options block size 0x20",
             "native/services/net/net.cpp#kLoginGameplayReady kLoginGameplayReady = 2"
           ],
-          "at": "native/services/net/net.cpp#on_machine_login_before"
+          "at": "native/services/net/net.cpp"
         }
       ],
       "api": [
@@ -184,7 +184,7 @@
       ],
       "evidence": [
         "native/services/net/net.cpp#kTable",
-        "native/services/net/net.cpp#resolve_session_fns",
+        "native/services/net/net.cpp#init_server_role",
         "native/services/net/net.cpp#kiln_plugin_main"
       ],
       "confidence": "checked",
@@ -251,8 +251,8 @@
         "NetAdmission.SetMandatoryProtocol"
       ],
       "evidence": [
-        "managed/services/Kiln.Network/Admission.cs#NetAdmission.Row",
-        "managed/services/Kiln.Network/Admission.cs#NetAdmission.IGate",
+        "managed/services/Kiln.Network/Admission.cs#NetAdmission.ReportRows",
+        "managed/services/Kiln.Network/Admission.cs#NetAdmission",
         "managed/services/Kiln.Network/Admission.cs#NetAdmission.DecideVanilla"
       ],
       "confidence": "checked"
@@ -500,7 +500,7 @@
       "evidence": [
         "managed/services/Kiln.Network/EntityHolds.cs#NetHolds.Report",
         "native/services/net/net.cpp#t_holds_status",
-        "native/services/net/net.cpp#recompute_holds_locked",
+        "native/services/net/net.cpp#recompute_withheld_locked",
         "native/services/net/holds.h#held"
       ],
       "note": "Reported by Kiln.Network from kiln.net.holds' status (the queue hook is in: net.withhold). Not run in a game or a lab yet: what a joined game shows of an entity it had before the hold, and the cost of the parent walk on a busy server."
@@ -573,7 +573,7 @@
         "NetAdmission.HoldJoins"
       ],
       "evidence": [
-        "managed/services/Kiln.Network/Admission.cs#NetAdmission.Row",
+        "managed/services/Kiln.Network/Admission.cs#NetAdmission.ReportRows",
         "managed/services/Kiln.Network/Admission.cs#NetAdmission.RequireHoldAll",
         "native/services/net/net.cpp#t_gate_set"
       ],
@@ -653,7 +653,7 @@
       "evidence": [
         "native/services/net/net.cpp#init_server_role",
         "native/services/net/net.cpp#drain_server",
-        "native/services/net/game.cpp#read_machine_slots"
+        "native/services/net/game.cpp#read_records"
       ],
       "confidence": "checked",
       "note": "a game client that hosts a world (the client exe's server role); the mid hook at SyncReturn changes no register, it drains/sends Kiln's channel and runs the gate (writes)"
@@ -692,7 +692,7 @@
             "native/services/net/session_io.h#static_assert ReadRes sizeof 0x28 (SessionRead's result: status, handle, data, size)",
             "native/services/net/net.cpp#on_server_take register contract of the hook site: r14 = channel * 8, rdx session, r8 socket, r9d machine"
           ],
-          "at": "native/services/net/net.cpp#on_server_take"
+          "at": "native/services/net/net.cpp#qpc_ms"
         }
       ],
       "evidence": [
@@ -718,7 +718,7 @@
           "literals": [
             "native/services/net/net.cpp#t_kick login failure reason clamped to 5"
           ],
-          "at": "native/services/net/game.cpp#login_failure"
+          "at": "native/services/net/game.cpp#session_kick"
         }
       ],
       "api": [
@@ -729,7 +729,7 @@
       "evidence": [
         "native/services/net/net.cpp#init_server_role",
         "native/services/net/net.cpp#t_kick",
-        "native/services/net/game.cpp#login_failure"
+        "native/services/net/game.cpp#session_kick"
       ],
       "confidence": "checked"
     },
@@ -809,13 +809,13 @@
           "literals": [
             "native/services/net/health.h#ReceiveBudget the bounds: 512 packets, 64 at least, 25 ms"
           ],
-          "at": "native/services/net/net.cpp#on_recv_entry"
+          "at": "native/services/net/net.cpp#on_recv_next"
         }
       ],
       "evidence": [
         "native/services/net/net.cpp#qpc_ms",
         "native/services/net/net.cpp#init_health",
-        "native/services/net/health.cpp#ReceiveBudget::close",
+        "native/services/net/health.cpp#ReceiveBudget::next",
         "docs/re/network.md#the-receive-livelock-server-d6037fd6--27054986-also-f0d824be-2026-12-01-static-log"
       ],
       "confidence": "checked",
@@ -895,7 +895,7 @@
       "evidence": [
         "native/services/net/net.cpp#init_server_role",
         "native/services/net/net.cpp#drain_server",
-        "native/services/net/game.cpp#read_machine_slots"
+        "native/services/net/game.cpp#read_records"
       ],
       "confidence": "checked",
       "note": "the dedicated server's server role; the mid hook at SyncReturn changes no register, it drains/sends Kiln's channel and runs the gate (writes)"
@@ -934,7 +934,7 @@
             "native/services/net/session_io.h#static_assert ReadRes sizeof 0x28 (SessionRead's result: status, handle, data, size)",
             "native/services/net/net.cpp#on_server_take register contract of the hook site: r14 = channel * 8, rdx session, r8 socket, r9d machine"
           ],
-          "at": "native/services/net/net.cpp#on_server_take"
+          "at": "native/services/net/net.cpp#qpc_ms"
         }
       ],
       "evidence": [
@@ -1008,7 +1008,7 @@
       ],
       "evidence": [
         "native/services/net/net.cpp#init_vanilla_gate",
-        "native/services/net/net.cpp#entity_kiln_only",
+        "native/services/net/net.cpp",
         "native/services/net/net.cpp#recompute_withheld_locked",
         "native/services/net/game.cpp#map_find"
       ],
@@ -1045,7 +1045,7 @@
         "Bans"
       ],
       "evidence": [
-        "managed/services/Kiln.Network/PlayerGate.cs#PlayerGate.Start",
+        "managed/services/Kiln.Network/PlayerGate.cs#PlayerGate",
         "managed/services/Kiln.Network/Network.cs#Network.Kick",
         "managed/services/Kiln.Players/PlayerAdmin.cs#PlayerAdmin.KickCapability",
         "managed/services/Kiln.Network/Engine.cs#NetEngine.RunKick"

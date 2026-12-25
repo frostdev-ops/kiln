@@ -65,10 +65,10 @@
       "auto seq_sub = gf::combat",
       "auto bind_sub = gf::",
       "? gf::combat::graphEval",
-      "auto bow_sub = gf::combat",
-      "return g_seq_on || g_bow_on"
+      "auto bow_sub = gf::combat"
     ],
     "native/services/combat/action_speed.cpp#activate_sampler": [
+      "// ---- the sampler'",
       "auto writer_sub = gf",
       "? gf::combat::impactPrepareHelper",
       "? gf::combat::animGraphSlotsUpdate",
@@ -169,10 +169,8 @@
     "native/services/combat/combat.cpp#on_ready": [
       "g_inline_layout = kc::inlinehit::resolve("
     ],
-    "native/services/combat/combat.cpp#register_deaths": [
-      "LOGW(\"kiln.world refused program kiln_combat_deaths"
-    ],
     "native/services/combat/combat.cpp#register_revives": [
+      "// The revives program",
       "void register_revives"
     ],
     "native/services/combat/combat.cpp#resolve": [

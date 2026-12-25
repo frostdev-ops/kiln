@@ -9,17 +9,8 @@
     "managed/services/Kiln.Time/TimeCapabilities.cs#TimeCaps.Report": [
       "private static void Report"
     ],
-    "native/services/time/time.cpp#LayersFrame": [
-      "struct LayersFrame {"
-    ],
     "native/services/time/time.cpp#OptTime": [
       "struct OptTime {"
-    ],
-    "native/services/time/time.cpp#ScaleFrame": [
-      "struct ScaleFrame {"
-    ],
-    "native/services/time/time.cpp#WeatherTableOffsets": [
-      "struct WeatherTableOffsets"
     ],
     "native/services/time/time.cpp#apply_time_of_day": [
       "KilnResult apply_time_of_day",
@@ -42,6 +33,7 @@
       "KilnResult KILN_CALL get"
     ],
     "native/services/time/time.cpp#kPhenGuid": [
+      "// Fields of the two",
       "constexpr int64_t kPhenGuid"
     ],
     "native/services/time/time.cpp#kiln_plugin_main": [
@@ -58,14 +50,20 @@
     "native/services/time/time.cpp#on_client_post": [
       "void KILN_CALL on_client_post"
     ],
-    "native/services/time/time.cpp#on_send_server_info_before": [
-      "void on_send_server_info_before"
+    "native/services/time/time.cpp#on_send_server_info_after": [
+      "void on_send_server_info_after"
     ],
-    "native/services/time/time.cpp#on_set_scale_after": [
-      "void on_set_scale_after"
+    "native/services/time/time.cpp#on_set_scale_before": [
+      "void on_set_scale_before"
     ],
     "native/services/time/time.cpp#on_set_time_of_day_after": [
       "void on_set_time_of_day_after"
+    ],
+    "native/services/time/time.cpp#on_weather_layers_before": [
+      "void on_weather_layers_before"
+    ],
+    "native/services/time/time.cpp#on_weather_update_after": [
+      "void on_weather_update_after"
     ],
     "native/services/time/time.cpp#on_weather_update_before": [
       "if (g_ws.load(std::memory_order_relaxed"

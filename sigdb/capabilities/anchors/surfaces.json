@@ -19,7 +19,11 @@
     "native/services/surfaces/cook/tables.cpp#kRuleLists": [
       "constexpr size_t kRuleLists"
     ],
+    "native/services/surfaces/cook/tables.cpp#kSlotHeightBlend": [
+      "constexpr uint32_t kSlotHeightBlend"
+    ],
     "native/services/surfaces/cook/tables.cpp#kTexContent": [
+      "// keen::RenderStreamedTexture",
       "constexpr size_t kTexContent"
     ],
     "native/services/surfaces/cook/tables.cpp#read_gi": [

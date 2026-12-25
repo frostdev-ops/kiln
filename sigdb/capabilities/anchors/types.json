@@ -6,7 +6,7 @@
     "native/core/abi/services/kiln_types.h#KILN_TYPES_SERVICE": [
       "#define KILN_TYPES_SERVICE"
     ],
-    "native/core/abi/services/kiln_types.h#KilnTypesApi::status": [
+    "native/core/abi/services/kiln_types.h#KilnTypesApi": [
       "KilnResult(KILN_CALL* status"
     ],
     "native/services/types/runtime.h#append_event": [

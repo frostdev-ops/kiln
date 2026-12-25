@@ -36,17 +36,17 @@
     "native/spikes/devbridge/src/menu_start.cpp#MenuStart::read_name": [
       "if (!read_ptr(field,"
     ],
+    "native/spikes/devbridge/src/menu_start.h": [
+      "constexpr uint8_t kRecordExists"
+    ],
     "native/spikes/devbridge/src/menu_start.h#kNoCharacterSelected": [
       "constexpr uint8_t kNoCharacterSelected"
-    ],
-    "native/spikes/devbridge/src/menu_start.h#kRecordExists": [
-      "constexpr uint8_t kRecordExists"
     ],
     "native/spikes/devbridge/src/menu_start.h#local_slot_id": [
       "constexpr uint16_t local_slot_id"
     ],
-    "native/spikes/devbridge/src/menu_wire.cpp#hex_byte": [
-      "char t[8];"
+    "native/spikes/devbridge/src/menu_wire.cpp#fill_menu_layout": [
+      "std::string fill_menu_layout"
     ],
     "native/spikes/devbridge/src/plugin.cpp#start_bridge": [
       "// load_world and state.character need"

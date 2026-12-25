@@ -9,11 +9,11 @@
     "native/core/abi/services/kiln_pets.h#KILN_PETS_SERVICE": [
       "#define KILN_PETS_SERVICE"
     ],
+    "native/services/creature_control/control.cpp": [
+      "return g_broker->body_retired"
+    ],
     "native/services/creature_control/control.cpp#on_ready": [
       "char why[192] = \"\";"
-    ],
-    "native/services/creature_control/control.cpp#t_body_retired": [
-      "return g_broker->body_retired"
     ],
     "native/services/creature_control/control.cpp#t_next_request": [
       "TICK_ONLY();\nreturn g_broker->next_request(owner, out);"
@@ -21,14 +21,14 @@
     "native/services/creature_control/ground.cpp#drive": [
       "const auto* actor = world->read_other"
     ],
-    "native/services/creature_control/ground.cpp#ground_program_register": [
-      "if (world->register_program"
+    "native/services/creature_control/ground.cpp#ground_program_update": [
+      "void ground_program_update"
     ],
-    "native/services/creature_control/ground_jump.cpp#slice_failed": [
-      "incompatible_slice.compare_exchange_strong"
-    ],
-    "native/services/creature_control/ground_jump.cpp#slice_has_intent": [
+    "native/services/creature_control/ground_jump.cpp": [
       "bool slice_has_intent"
+    ],
+    "native/services/creature_control/ground_jump.cpp#submit_jump": [
+      "uint32_t KILN_CALL submit_jump"
     ],
     "native/services/creature_control/registry.cpp#Broker::can_drive": [
       "return still(key.entity"

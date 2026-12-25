@@ -24,7 +24,7 @@
     "managed/services/Kiln.Client/Client.OpenUrl.cs#Client": [
       "public static unsafe"
     ],
-    "managed/services/Kiln.Creatures/ReflectedShape.cs#ReflectedShape": [
+    "managed/services/Kiln.Creatures/ReflectedShape.cs": [
       "/// <summary>Only a reader"
     ],
     "managed/services/Kiln.Hooks/HooksCapabilities.cs#HooksCaps.ForeignModules": [
@@ -42,7 +42,7 @@
     "managed/services/Kiln.Items/ItemsCapabilities.cs#Items.RefreshMoves": [
       "// items.moves follows"
     ],
-    "managed/services/Kiln.Map/MapGameMarker.cs#MapHoverMarkers.From": [
+    "managed/services/Kiln.Map/MapGameMarker.cs#MapHoverMarkers": [
       "/// <summary>The game marker"
     ],
     "managed/services/Kiln.Network/GateNetNative.cs#GateTables": [
@@ -64,11 +64,11 @@
       "public static NativeStepResult PetStep(EntityId creature)",
       "return NativeTamingRuntime.World.PlaySequence"
     ],
+    "managed/services/Kiln.Taming/NativeTaming.cs#NativeTamingRuntime": [
+      "private static readonly ReflectedShape DynamicShape"
+    ],
     "managed/services/Kiln.Taming/NativeTaming.cs#NativeTamingRuntime.AnimalPetSequence": [
       "internal static readonly Guid AnimalPetSequence"
-    ],
-    "managed/services/Kiln.Taming/NativeTaming.cs#NativeTamingRuntime.DynamicShape": [
-      "private static readonly ReflectedShape DynamicShape"
     ],
     "managed/services/Kiln.Taming/NativeTaming.cs#NativeTamingRuntime.PlayerPetSequence": [
       "internal static readonly Guid PlayerPetSequence"
@@ -185,32 +185,27 @@
     "native/core/src/services/caps.cpp#core_rows": [
       "std::vector<std::string> features"
     ],
-    "native/core/src/services/caps.cpp#drain_verdict": [
-      "\"no world stop is seen"
-    ],
     "native/core/src/services/caps.cpp#drop_fragment_row_locked": [
       "// Takes back the core"
     ],
     "native/core/src/services/caps.cpp#in_core_service": [
       "if (name == compat::"
     ],
-    "native/core/src/services/caps.cpp#refresh_tasks_pool": [
-      "void refresh_tasks_pool"
-    ],
     "native/core/src/services/caps.cpp#render": [
       "if (!boot_started.empty"
     ],
     "native/core/src/services/caps.cpp#set_actionbar_hold_locked": [
+      "// kiln.client.game_input's action",
       "const bool hold = game_input"
     ],
     "native/core/src/services/caps.cpp#set_building_input_locked": [
-      "\"the input producer is ready"
+      "// kiln.client's building input (docs"
     ],
     "native/core/src/services/caps.cpp#set_crosshair_locked": [
-      "set_core_locked(\"client.crosshair"
+      "// kiln.client.crosshair (docs"
     ],
     "native/core/src/services/caps.cpp#set_game_input_locked": [
-      "set_core_locked(\"client.game_input"
+      "// kiln.client.game_input (docs"
     ],
     "native/core/src/services/caps.cpp#set_game_input_stick_locked": [
       "// kiln.client.game_input's play"
@@ -218,19 +213,24 @@
     "native/core/src/services/caps.cpp#set_skill_input_locked": [
       "const bool producer = skill_input"
     ],
+    "native/core/src/services/caps.cpp#set_tasks_pool_locked": [
+      "void set_tasks_pool_locked"
+    ],
     "native/core/src/services/caps.cpp#take_write_locked": [
       "// g_wmutex held: take"
+    ],
+    "native/core/src/services/chat_commands.cpp": [
+      "KilnResult KILN_CALL set"
     ],
     "native/core/src/services/chat_commands.cpp#init": [
       "bool init() {"
     ],
-    "native/core/src/services/chat_commands.cpp#set": [
-      "KilnResult KILN_CALL set"
-    ],
     "native/core/src/services/client.cpp#ensure_link": [
+      "Link ensure_link(const",
       "? gf::client::inputWriter"
     ],
     "native/core/src/services/client.cpp#init": [
+      "bool init() {",
       "if (sigdb::feature(\""
     ],
     "native/core/src/services/client.cpp#kTable": [
@@ -246,7 +246,6 @@
       "g_site = {static_cast<uint32_t>(v"
     ],
     "native/core/src/services/client.cpp#ready_observation": [
-      "g_observation_why = \"hooks",
       "} else if (!sigdb::feature(kObservation"
     ],
     "native/core/src/services/client_build_cursor.cpp#apply": [
@@ -263,8 +262,8 @@
     "native/core/src/services/client_build_cursor.cpp#make_layout": [
       "const char* make_layout"
     ],
-    "native/core/src/services/client_build_cursor_service.cpp#env_of": [
-      "bc::Env env_of(KilnOwner"
+    "native/core/src/services/client_build_cursor_service.cpp#c_begin": [
+      "KilnResult KILN_CALL c_begin"
     ],
     "native/core/src/services/client_build_cursor_service.cpp#install_producer": [
       "// The lazy producer",
@@ -278,6 +277,7 @@
       "struct Transform {"
     ],
     "native/core/src/services/client_building_input.cpp#apply": [
+      "// One visit to the request",
       "void apply(const Observation",
       "const auto write_cursor",
       "if (!write_cursor() ||",
@@ -285,7 +285,6 @@
       "if (!put(l.stock + 4"
     ],
     "native/core/src/services/client_building_input.cpp#clear_verdict": [
-      "// verdict on the player",
       "bool clear_verdict(const",
       "return m.write(m.ctx, o.record + l"
     ],
@@ -302,13 +301,13 @@
     "native/core/src/services/client_crosshair.h#kResultBytes": [
       "constexpr size_t kResultBytes"
     ],
+    "native/core/src/services/client_crosshair_service.cpp#init": [
+      "bool init() {"
+    ],
     "native/core/src/services/client_crosshair_service.cpp#install_producer": [
       "// which is outside them",
       "// At client/CrosshairObserved",
       "? gf::client::cursorTrace"
-    ],
-    "native/core/src/services/client_crosshair_service.cpp#kTable": [
-      "const KilnClientCrosshairApi"
     ],
     "native/core/src/services/client_crosshair_service.cpp#ready_producer": [
       "why = \"hooks are off"
@@ -408,14 +407,18 @@
     "native/core/src/services/game_functions_service.cpp#env_call_with_frame": [
       "bool env_call_with_frame"
     ],
-    "native/core/src/services/game_functions_service.cpp#env_install_entry_hook": [
-      "KilnResult env_install_entry_hook"
+    "native/core/src/services/game_functions_service.cpp#env_install_tap_hook": [
+      "KilnResult env_install_tap_hook"
     ],
     "native/core/src/services/game_functions_service.cpp#init": [
       "bool init() {"
     ],
     "native/core/src/services/gate_service.cpp#init": [
       "g_owner = reg::owner_create"
+    ],
+    "native/core/src/services/hooks.cpp": [
+      "KilnResult KILN_CALL h_read(",
+      "KilnResult KILN_CALL h_detour("
     ],
     "native/core/src/services/hooks.cpp#code_image": [
       "code::Image code_image"
@@ -429,12 +432,6 @@
     "native/core/src/services/hooks.cpp#h_detour": [
       "KilnResult KILN_CALL h_detour("
     ],
-    "native/core/src/services/hooks.cpp#h_patch": [
-      "KilnResult KILN_CALL h_patch"
-    ],
-    "native/core/src/services/hooks.cpp#h_read": [
-      "KilnResult KILN_CALL h_read("
-    ],
     "native/core/src/services/hooks.cpp#h_subscribe_owner_retiring": [
       "KilnResult KILN_CALL h_subscribe_owner_retiring"
     ],
@@ -447,16 +444,19 @@
     "native/core/src/services/hooks.cpp#open_module": [
       "KilnResult open_module"
     ],
+    "native/core/src/services/hooks.cpp#patch_bytes": [
+      "KilnResult patch_bytes"
+    ],
     "native/core/src/services/hooks_protect.cpp#h_protect_code_ranges": [
       "KilnResult KILN_CALL h_protect_code_ranges"
     ],
-    "native/core/src/services/log_time.cpp#l_line_time": [
+    "native/core/src/services/log_time.cpp": [
       "int64_t KILN_CALL l_line_time"
     ],
-    "native/core/src/services/profile.cpp#p_mode": [
+    "native/core/src/services/profile.cpp": [
       "uint32_t KILN_CALL p_mode"
     ],
-    "native/core/src/services/progress.cpp#p_begin": [
+    "native/core/src/services/progress.cpp": [
       "uint64_t KILN_CALL p_begin"
     ],
     "native/core/src/services/tasks.cpp#KILN_SERVICE": [
@@ -465,11 +465,11 @@
     "native/core/src/services/tasks.cpp#h_menu_frame": [
       "// The game's UI frame"
     ],
-    "native/core/src/services/tasks.cpp#h_tick_hop_in": [
-      "KilnResult KILN_CALL h_tick_hop_in"
+    "native/core/src/services/tasks.cpp#post_edge": [
+      "void post_edge(uint32_t"
     ],
-    "native/core/src/services/tasks.cpp#session_started": [
-      "// The core's lifecycle"
+    "native/core/src/services/ui_entity_check.cpp#Layout": [
+      "struct Layout {"
     ],
     "native/core/src/services/ui_entity_check.cpp#ensure": [
       "std::string q;",
@@ -479,9 +479,6 @@
       "// stop before the geometry",
       "auto g_sub = gf::ui::",
       "env().hook_mid(g_l.hook"
-    ],
-    "native/core/src/services/ui_entity_check.cpp#kFeature": [
-      "constexpr const char* kFeature"
     ],
     "native/core/src/services/ui_entity_check.cpp#kHudChest": [
       "constexpr uint8_t kHudChest"
@@ -495,24 +492,25 @@
     "native/core/src/services/ui_entity_check.cpp#on_geometry_impl": [
       "*next_ip = g_l.refusal"
     ],
-    "native/core/src/services/ui_entity_check_service.cpp#call_candidate": [
-      "bool call_candidate("
+    "native/core/src/services/ui_entity_check_service.cpp#call_bool": [
+      "bool call_bool(uintptr_t"
     ],
     "native/core/src/services/ui_item_detail.cpp": [
       "// #120. The only game"
+    ],
+    "native/core/src/services/ui_item_detail.cpp#capture_line": [
+      "// ui/NativeTextLineBody"
     ],
     "native/core/src/services/ui_item_detail.cpp#install": [
       "sig_symbol(\"ui/NativeTextLineBody",
       "auto sub = gf::ui::nativeTextLine"
     ],
-    "native/core/src/services/ui_item_detail.cpp#install_mu": [
-      "std::mutex mu, install_mu"
-    ],
-    "native/core/src/services/ui_item_detail.cpp#item_detail_stat": [
-      "item_detail_stat_begin(c"
+    "native/core/src/services/ui_item_detail.cpp#item_detail_end": [
+      "void item_detail_end"
     ],
     "native/core/src/services/ui_map.cpp": [
-      "// raw link on ui/MapCanvasDraw"
+      "// raw link on ui/MapCanvasDraw",
+      "bool node_rect_of(uintptr_t"
     ],
     "native/core/src/services/ui_map.cpp#control_after_frame": [
       "case KILN_MAP_OP_OPEN_MENU:"
@@ -529,6 +527,7 @@
       "subs.confirm_insert ="
     ],
     "native/core/src/services/ui_map.cpp#install_map": [
+      "// The installer ensure_installed",
       "auto draw_after = gf",
       "if (rc == KILN_OK && g_ml.clip",
       "subs.centering = gf::",
@@ -540,20 +539,17 @@
       "void map_draw_after(uintptr_t view, MapCollect& c) {",
       "const bool ok = env().call_map_focus"
     ],
-    "native/core/src/services/ui_map.cpp#map_view": [
-      "KilnResult KILN_CALL map_view"
-    ],
-    "native/core/src/services/ui_map.cpp#node_rect_of": [
-      "bool node_rect_of(uintptr_t"
+    "native/core/src/services/ui_map.cpp#map_state": [
+      "KilnResult KILN_CALL map_state"
     ],
     "native/core/src/services/ui_map.cpp#on_centering": [
       "void KILN_CALL on_centering"
     ],
     "native/core/src/services/ui_map.cpp#on_close_test": [
-      "void KILN_CALL on_close_test",
       "r->rbx = (r->rbx & ~"
     ],
     "native/core/src/services/ui_map.cpp#on_insertion_body": [
+      "void on_insertion_body",
       "void on_insertion_body()",
       "const uint8_t type =",
       "const bool ok = env().call_map_toggle"
@@ -605,20 +601,23 @@
     "native/core/src/services/ui_map_native.cpp#fog_now": [
       "bool fog_now(uintptr_t"
     ],
-    "native/core/src/services/ui_map_native.cpp#hk_discover": [
-      "void hk_discover(void"
-    ],
     "native/core/src/services/ui_map_native.cpp#map_fog_read": [
       "KilnResult KILN_CALL map_fog_read"
     ],
     "native/core/src/services/ui_map_native.cpp#map_native_draw": [
       "void map_native_draw"
     ],
+    "native/core/src/services/ui_map_native.cpp#map_native_plan": [
+      "void map_native_plan"
+    ],
     "native/core/src/services/ui_map_native.cpp#write_steps": [
       "bool write_steps(uintptr_t"
     ],
-    "native/core/src/services/ui_native_chest.cpp#hk_chest_footer": [
-      "struct Restore { ChestScope* scope"
+    "native/core/src/services/ui_native_chest.cpp#ChestWindowStack": [
+      "struct ChestWindowStack"
+    ],
+    "native/core/src/services/ui_native_chest.cpp#dispatch_chest_presses": [
+      "void dispatch_chest_presses"
     ],
     "native/core/src/services/ui_native_chest.cpp#install_chest": [
       "bool install_chest(uint32_t",
@@ -628,35 +627,33 @@
       "if (rc == KILN_OK) rc = env().hook_mid"
     ],
     "native/core/src/services/ui_native_chest.cpp#on_chest_row_end_impl": [
+      "void on_chest_row_end_impl",
       "if (!env().draw_chest"
     ],
     "native/core/src/services/ui_native_chest.cpp#read_chest": [
-      "!game_read(state + l.play",
-      "return true;"
-    ],
-    "native/core/src/services/ui_native_chest.cpp#t_chest": [
-      "thread_local ChestScope"
+      "!game_read(state + l.play"
     ],
     "native/core/src/services/ui_native_confirm.cpp#ensure": [
       "// True when requests",
       "return *why = \"a dedicated"
-    ],
-    "native/core/src/services/ui_native_confirm.cpp#hk_renderer": [
-      "const text::GameText* no) {"
     ],
     "native/core/src/services/ui_native_confirm.cpp#install_on_tick": [
       "void install_on_tick() {",
       "env().hook_raw(g_renderer",
       "if (!env().hook_mid ||"
     ],
-    "native/core/src/services/ui_native_confirm.cpp#kRow": [
-      "constexpr const char* kRow"
+    "native/core/src/services/ui_native_confirm.cpp#kUnqualified": [
+      "// The dialog's contract"
     ],
     "native/core/src/services/ui_native_confirm.cpp#on_insert_body": [
+      "void on_insert_body()",
       "env().call_confirm(g_renderer"
     ],
     "native/core/src/services/ui_native_entity_nav.cpp": [
       "// What the game does"
+    ],
+    "native/core/src/services/ui_native_entity_nav.cpp#ensure": [
+      "// True when sessions"
     ],
     "native/core/src/services/ui_native_entity_nav.cpp#entity_nav_source_ready": [
       "bool entity_nav_source_ready"
@@ -667,9 +664,6 @@
     "native/core/src/services/ui_native_entity_nav.cpp#kEntryRoom": [
       "constexpr size_t kEntryRoom"
     ],
-    "native/core/src/services/ui_native_entity_nav.cpp#on_tick": [
-      "for (const Event& ev"
-    ],
     "native/core/src/services/ui_native_entity_nav.cpp#steer": [
       "uintptr_t steer(uint8_t",
       "entry[0] = 0; // kiln"
@@ -679,7 +673,12 @@
     ],
     "native/core/src/services/ui_native_entity_screens.cpp": [
       "// mid ui/EntityScreenMerge",
-      "// mid ui/EntityNpcGate"
+      "// mid ui/EntityNpcGate",
+      "// is the reflection",
+      "constexpr const char* kAltarRow"
+    ],
+    "native/core/src/services/ui_native_entity_screens.cpp#ViewField": [
+      "// The fields the client"
     ],
     "native/core/src/services/ui_native_entity_screens.cpp#client_view": [
       "// v2: the press rules",
@@ -707,21 +706,14 @@
     "native/core/src/services/ui_native_entity_screens.cpp#kAltarPagesRow": [
       "// v4 (0.2.0-dev.32."
     ],
-    "native/core/src/services/ui_native_entity_screens.cpp#kAltarRow": [
-      "constexpr const char* kAltarRow"
-    ],
-    "native/core/src/services/ui_native_entity_screens.cpp#kHudNames": [
-      "constexpr const char* kHudNames"
-    ],
     "native/core/src/services/ui_native_entity_screens.cpp#kHudNone": [
-      "// is the reflection",
       "constexpr uint8_t kHudNone"
+    ],
+    "native/core/src/services/ui_native_entity_screens.cpp#kMenuFrames": [
+      "// kiln.ui reports a"
     ],
     "native/core/src/services/ui_native_entity_screens.cpp#kModelsMax": [
       "constexpr uint64_t kModelsMax"
-    ],
-    "native/core/src/services/ui_native_entity_screens.cpp#kNpcRow": [
-      "// constants, each its"
     ],
     "native/core/src/services/ui_native_entity_screens.cpp#kPageKinds": [
       "constexpr uint32_t kPageKinds"
@@ -736,8 +728,7 @@
       "constexpr uint32_t kViewOffer"
     ],
     "native/core/src/services/ui_native_entity_screens.cpp#kViewRow": [
-      "// v2: the client's own",
-      "constexpr const char* kViewRow"
+      "// v2: the client's own"
     ],
     "native/core/src/services/ui_native_entity_screens.cpp#look2": [
       "switch (h.kind) {",
@@ -766,20 +757,23 @@
       "if (l.kinds & (1u << KILN_UI_ENTITY_SCREEN_FACTORY",
       "if (!game_read(play + l.altar_level"
     ],
+    "native/core/src/services/ui_native_entity_screens.cpp#static_assert": [
+      "static_assert(KILN_UI_ENTITY_SCREEN_NPC_CRAFTING"
+    ],
     "native/core/src/services/ui_native_hudline.cpp": [
       "// mid ui/LootLogXpUpdateCall"
     ],
     "native/core/src/services/ui_native_hudline.cpp#call_target": [
       "// The target of the"
     ],
-    "native/core/src/services/ui_native_hudline.cpp#entry_fits": [
-      "// The entry as Kiln"
+    "native/core/src/services/ui_native_hudline.cpp#draw_row": [
+      "bool draw_row(const hudline"
     ],
     "native/core/src/services/ui_native_hudline.cpp#handle_draw_call": [
-      "}\nif (s.kiln && (g_ready.load(std::memory_order_acquire) & KILN_UI_HUDLINE_LINES)) {",
-      "bool failed = false;"
+      "}\nif (s.kiln && (g_ready.load(std::memory_order_acquire) & KILN_UI_HUDLINE_LINES)) {"
     ],
     "native/core/src/services/ui_native_hudline.cpp#handle_update_call": [
+      "void handle_update_call",
       "uint64_t rax = 0;\nif (!env().call_game || !env().call_game(g_l.update_fn, xp_state, 0, &rax)) {",
       "if (!env().call_game || !env().call_game(g_l.update_fn"
     ],
@@ -793,25 +787,24 @@
       "if (l.capacity <= 0 ||"
     ],
     "native/core/src/services/ui_native_hudline.cpp#load_lines": [
+      "bool load_lines(std::",
       "l.size + 4 > bytes)"
     ],
-    "native/core/src/services/ui_native_hudline.cpp#load_update": [
-      "\"module redirected it"
-    ],
     "native/core/src/services/ui_native_hudline.cpp#prepare": [
+      "KilnResult KILN_CALL prepare",
       "if (env().feature_open",
       "refuse(KILN_UI_HUDLINE_BANNER"
     ],
     "native/core/src/services/ui_native_hudline.cpp#push_banner": [
+      "// The banners: those",
       "void push_banner() {",
-      "hudline::Row r;",
-      "e[g_l.e_new] = 1; //",
-      "off(KILN_UI_HUDLINE_BANNER"
+      "e[g_l.e_new] = 1; //"
     ],
     "native/core/src/services/ui_native_tints.cpp": [
       "// The game's SlotAppearance"
     ],
     "native/core/src/services/ui_native_tints.cpp#build_tinted_copy": [
+      "bool build_tinted_copy",
       "std::memcpy(copy.data"
     ],
     "native/core/src/services/ui_native_tints.cpp#hk_tint_options": [
@@ -822,22 +815,18 @@
       "bool install_tints(uint32_t",
       "return env().hook_raw"
     ],
-    "native/core/src/services/ui_native_tints.cpp#tint_swap": [
-      "return (n >> 24) | (("
-    ],
     "native/core/src/services/ui_snapshot_service.cpp#init": [
       "tick::subscribe_world("
     ],
     "native/core/src/services/ui_values.cpp#ensure_installed": [
       "bool ensure_installed"
     ],
-    "native/core/src/services/ui_values_bars.cpp#GameBar::current": [
-      "uint32_t current = 0"
-    ],
     "native/core/src/services/ui_values_bars.cpp#commit": [
+      "// Stop at the first",
       "if (env().write(bar +"
     ],
     "native/core/src/services/ui_values_bars.cpp#install_bars": [
+      "bool install_bars(uint32_t",
       "g_bars.loaded = true",
       "if (!sig_constant(\"ui/bar",
       "auto sub = gf::ui::itemDetailBar",
@@ -846,9 +835,6 @@
     ],
     "native/core/src/services/ui_values_bars.cpp#load_bar": [
       "return ok && b->fraction"
-    ],
-    "native/core/src/services/ui_values_bars.cpp#on_slot": [
-      "void KILN_CALL on_slot"
     ],
     "native/core/src/services/ui_values_copy_stats.inc#apply": [
       "void apply(uintptr_t"
@@ -874,9 +860,6 @@
     "native/core/src/services/ui_values_gemforge.cpp#gem_screen": [
       "bool gem_screen(const"
     ],
-    "native/core/src/services/ui_values_gemforge.cpp#hk_gem_grid": [
-      "void hk_gem_grid(void"
-    ],
     "native/core/src/services/ui_values_gemforge.cpp#install_gemforge": [
       "bool install_gemforge",
       "grid_after = gf::ui::",
@@ -886,11 +869,11 @@
     "native/core/src/services/ui_values_gemforge.cpp#on_gem_end_impl": [
       "// RDI still names the"
     ],
-    "native/core/src/services/ui_values_internal.h": [
-      "} // namespace text"
-    ],
     "native/core/src/services/ui_values_internal.h#CallScope::prev": [
       "CallState* prev;"
+    ],
+    "native/core/src/services/ui_values_internal.h#CallState": [
+      "struct CallState {"
     ],
     "native/core/src/services/ui_values_internal.h#changes_reset_for_tests": [
       "void changes_reset_for_tests"
@@ -912,10 +895,8 @@
     "native/core/src/services/ui_values_lines.cpp#check_caller": [
       "KilnResult check_caller"
     ],
-    "native/core/src/services/ui_values_lines.cpp#collect_once": [
-      "c.collected = true; //"
-    ],
     "native/core/src/services/ui_values_lines.cpp#detail_hook_install": [
+      "bool detail_hook_install",
       "auto after = gf::ui::"
     ],
     "native/core/src/services/ui_values_lines.cpp#hk_item_detail": [
@@ -923,12 +904,6 @@
     ],
     "native/core/src/services/ui_values_lines.cpp#install_lines": [
       "auto sub = gf::ui::itemDetail"
-    ],
-    "native/core/src/services/ui_values_service.cpp#ChildFrameFn": [
-      "using ChildFrameFn ="
-    ],
-    "native/core/src/services/ui_values_service.cpp#Float2": [
-      "struct Float2 {"
     ],
     "native/core/src/services/ui_values_service.cpp#call_click": [
       "bool call_click(KilnUiSlotClickFn"
@@ -950,6 +925,9 @@
       "std::memcpy(obj + d->align_field",
       "if (d->colored) {",
       "}\nif (d->small) {"
+    ],
+    "native/core/src/services/ui_values_service.cpp#end_hud_frame": [
+      "// A row's child frame"
     ],
     "native/core/src/services/ui_values_service.cpp#gemforge_contract": [
       "bool gemforge_contract",
@@ -1041,19 +1019,17 @@
       "// kiln.ui.values: native",
       "// Perks (ui.tooltip"
     ],
-    "native/core/src/services/ui_values_tooltip.cpp#Allowed": [
-      "using Allowed = bool"
-    ],
     "native/core/src/services/ui_values_tooltip.cpp#armor_after_impl": [
       "scale_run(scaled, run.origin"
+    ],
+    "native/core/src/services/ui_values_tooltip.cpp#compact_inline_body": [
+      "bool compact_inline_body"
     ],
     "native/core/src/services/ui_values_tooltip.cpp#draw": [
       "const uint16_t align = has_info ? 0x101"
     ],
-    "native/core/src/services/ui_values_tooltip.cpp#field": [
-      "// An offset inside the"
-    ],
     "native/core/src/services/ui_values_tooltip.cpp#install_lines_natives": [
+      "bool install_lines_natives",
       "auto h1 = gf::ui::itemDetail",
       "if (rc == KILN_OK && g_l.h2)",
       "if (rc == KILN_OK && g_l.append)"
@@ -1080,6 +1056,7 @@
       "constexpr float kScaleMax"
     ],
     "native/core/src/services/ui_values_tooltip.cpp#load_lines_layout": [
+      "bool load_lines_layout",
       "if (!cst(e.name, &o)"
     ],
     "native/core/src/services/ui_values_tooltip.cpp#on_stats_open_impl": [
@@ -1093,9 +1070,6 @@
     ],
     "native/core/src/services/ui_values_tooltip.cpp#power_scaled": [
       "bool power_scaled(uint32_t"
-    ],
-    "native/core/src/services/ui_values_tooltip.cpp#prepare": [
-      "if (g_probe_on.load(std::memory_order_relaxed)) probe_fill"
     ],
     "native/core/src/services/ui_values_tooltip.cpp#run_values": [
       "float run_values(const"
@@ -1116,6 +1090,7 @@
       "rc = env().hook_raw("
     ],
     "native/core/src/services/ui_values_update.cpp#install_update": [
+      "bool install_update(",
       "const KilnResult rc =",
       "if (list >= KUI_HEALTH"
     ],
@@ -1138,7 +1113,7 @@
     "native/core/src/sfi_release_policy.h#kInterpreter": [
       "inline constexpr std::string_view kInterpreter"
     ],
-    "native/core/src/tasks_host.h#KILN_TASKS_HOST_SERVICE": [
+    "native/core/src/tasks_host.h": [
       "#define KILN_TASKS_HOST_SERVICE"
     ],
     "native/core/src/tick.cpp#hk_sim_step": [
@@ -1198,6 +1173,7 @@
       "list[count] = Override{kWeaponGemSlot, 0, g_zero_gem, 12};\n++count;\ngem = true;"
     ],
     "native/services/items/pide.cpp#kCategoryAtFixedLayout": [
+      "// ItemInfo.equipment",
       "constexpr int64_t kCategoryAtFixedLayout"
     ],
     "native/services/items/pide.cpp#kEquipSlotAfterCategory": [
@@ -1213,17 +1189,17 @@
       "const bool sockets =",
       "auto sub = gf::items::createPide::tap_pideSpawn"
     ],
-    "native/services/net/net.cpp#g_steam_caps": [
-      "const KilnCapsApi* g_steam_caps"
+    "native/services/net/net.cpp#report_steam_row": [
+      "void report_steam_row"
     ],
     "native/services/npcspeech/npcspeech.cpp#install_dialog": [
       "auto sub_after = gf::npcdialog::dialogUpdate"
     ],
+    "native/services/npcspeech/npcspeech.cpp#on_update_after": [
+      "void on_update_after"
+    ],
     "native/services/npcspeech/npcspeech.cpp#resolve_dialog": [
       "void resolve_dialog()"
-    ],
-    "native/services/npcspeech/npcspeech.cpp#show_dialog_step": [
-      "// The game's own SetLine"
     ],
     "native/services/npcspeech/npcspeech_core.h#Core::dialog": [
       "auto& f = s.kinds[KILN_SPEECH_KIND_FAREWELL",
@@ -1250,8 +1226,8 @@
       "void on_sys_entry_before",
       "const auto res = kiln::gate::functions::ui::systemMenuEntry"
     ],
-    "native/services/ui/input.cpp#g_ptr_retiring": [
-      "std::unordered_map<KilnHandle, std::shared_ptr<PointerSub"
+    "native/services/ui/input.cpp#guarded_pointer": [
+      "bool guarded_pointer"
     ],
     "native/services/vfx/vfx.cpp#vfx_held": [
       "return kiln_caps_held"
@@ -1262,7 +1238,7 @@
     "sigdb/symbols/client.d/client-actionbar.json": [
       "{\n\"format\": 1,"
     ],
-    "sigdb/symbols/client.d/client-build-cursor.json#client/CursorQueryObserved": [
+    "sigdb/symbols/client.d/client-build-cursor.json": [
       "\"client/CursorQueryObserved\":"
     ],
     "sigdb/symbols/client.d/client-movement.json": [

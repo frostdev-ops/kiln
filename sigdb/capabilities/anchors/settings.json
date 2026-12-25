@@ -12,12 +12,6 @@
     "native/services/settings/game.h#enum": [
       "enum : uint32_t {"
     ],
-    "native/services/settings/settings.cpp#ResendFrame": [
-      "struct ResendFrame {"
-    ],
-    "native/services/settings/settings.cpp#g_daytime_obj": [
-      "// The day/night clock"
-    ],
     "native/services/settings/settings.cpp#kiln_plugin_main": [
       "extern \"C\" KILN_EXPORT",
       "auto sub_after = gf::"
@@ -29,6 +23,12 @@
     ],
     "native/services/settings/settings.cpp#load_world_layout": [
       "if (!g_client || !feature"
+    ],
+    "native/services/settings/settings.cpp#on_send_server_info_before": [
+      "void on_send_server_info_before"
+    ],
+    "native/services/settings/settings.cpp#probe_daytime": [
+      "void probe_daytime(uintptr_t"
     ],
     "native/services/settings/settings.cpp#request_resend": [
       "bool request_resend()"

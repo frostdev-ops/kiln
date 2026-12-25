@@ -6,8 +6,9 @@
 
   --fix     write what can be written without judgement: a citation of a line becomes one of the function around it, a
             citation of a function that was renamed gets the new name, a citation without a snippet gets one, and snippets
-            no citation needs go. What needs a person is listed ("capdeps: LEFT"). Run it before a merge, too: every
-            branch that converts its line citations gets the same names.
+            no citation needs go. What needs a person is listed ("capdeps: LEFT"). A branch with line citations runs it
+            before it merges (every branch gets the same names, so few conflicts are left) or after: resolve the
+            manifests, leave the anchors files as the merge made them, then --fix. It reads both sides' snippets from git.
   --accept  the cited code changed and the entry still holds: the citation's lost snippets are replaced by what is there now.
 
 Errors (exit 1), each one line "capdeps: ERROR <file>: <entry>: <what>":
@@ -43,6 +44,7 @@ import glob
 import json
 import os
 import re
+import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
@@ -213,6 +215,11 @@ def load_types(root):
     return types
 
 
+def repo_path(path, root):
+    """path relative to root with forward slashes on every system: citations, messages and git take that form."""
+    return os.path.relpath(path, root).replace("\\", "/")
+
+
 def source_files(root):
     for d in SRC_DIRS:
         for dp, dn, fn in os.walk(os.path.join(root, d)):
@@ -237,7 +244,7 @@ def scan_code(root):
             for i, ln in enumerate(text.split("\n"), 1):
                 for s in LITERAL.findall(ln):
                     if ROW_LIKE.match(s) and not FILE_LIKE.search(s):
-                        reported.setdefault(s, f"{os.path.relpath(f, root)}:{i}")
+                        reported.setdefault(s, f"{repo_path(f, root)}:{i}")
     return literals, reported
 
 
@@ -245,12 +252,13 @@ def code_rows(root):
     """name -> where, for the rows the code declares outright: services, caps.cpp's core rows, gate names."""
     rows = {}
     for f in sorted(glob.glob(os.path.join(root, "native/**/*.h"), recursive=True)):
-        if "/tests/" in f or "third_party" in f:
+        rel = repo_path(f, root)
+        if "/tests/" in rel or "third_party" in rel:
             continue
         with open(f, encoding="utf-8", errors="replace") as fh:
             t = fh.read()
         for m in re.finditer(r'#define\s+KILN_\w+_SERVICE\s+"([^"]+)"', t):
-            rows.setdefault(m.group(1), f"{os.path.relpath(f, root)}:{t.count(chr(10), 0, m.start()) + 1}")
+            rows.setdefault(m.group(1), f"{rel}:{t.count(chr(10), 0, m.start()) + 1}")
     caps = os.path.join(root, "native/core/src/services/caps.cpp")
     if os.path.isfile(caps):
         with open(caps, encoding="utf-8") as fh:
@@ -264,7 +272,7 @@ def code_rows(root):
         with open(f, encoding="utf-8") as fh:
             t = fh.read()
         for m in re.finditer(r'"name"\s*:\s*"([^"]+)"', t):
-            rows.setdefault(m.group(1), f"{os.path.relpath(f, root)}:{t.count(chr(10), 0, m.start()) + 1}")
+            rows.setdefault(m.group(1), f"{repo_path(f, root)}:{t.count(chr(10), 0, m.start()) + 1}")
     return rows
 
 
@@ -276,7 +284,7 @@ def load_manifest(root, rep):
         base = os.path.basename(f)
         if base == "not-rows.json":
             continue
-        rel = os.path.relpath(f, root)
+        rel = repo_path(f, root)
         try:
             with open(f, encoding="utf-8") as fh:
                 d = json.load(fh)
@@ -567,11 +575,25 @@ class Source:
         return any(a <= ln and ln + more <= b for ln in self.lines_with(snippet) for a, b in ranges)
 
     def named(self, a, b, line):
-        """What lines a-b belong to, or line, the one that matters most, when they reach over several; "" for the file."""
+        """What lines a-b belong to; "" for the file. A long type stands for one line's member, line being the one that matters most.
+        When a-b reach over several: the file if they are half of it, else what holds half of them, else the type around them; with no type
+        around, what holds a quarter of them, else the file."""
+        def held(s):
+            return min(b, s.last) - max(a, s.first) + 1
+
+        def long(s):
+            return s.whole and s.last - s.first >= SMALL_TYPE
         around = [s for s in self.scopes() if s.first <= a and b <= s.last]
-        if around and (not around[0].whole or around[0].last - around[0].first < SMALL_TYPE):
+        if around and not long(around[0]):
             return around[0].name
-        return next((s.name for s in self.scopes() if s.first <= line <= s.last), "")
+        if a == b:
+            return next((s.name for s in self.scopes() if s.first <= line <= s.last), "")
+        if 2 * (b - a + 1) >= len(self):
+            return ""
+        best = max((s for s in self.scopes() if held(s) > 0 and not long(s)), key=lambda s: (held(s), s.first <= line <= s.last), default=None)
+        if best and held(best) * (2 if around else 4) >= b - a + 1:
+            return best.name
+        return around[0].name if around else ""
 
     def home(self, snippets):
         """The one name whose lines hold all the snippets now, or None."""
@@ -661,7 +683,7 @@ def load_anchors(root, rep, areas):
     """area -> {citation: [snippet]} from sigdb/capabilities/anchors/<area>.json."""
     out = {}
     for f in sorted(glob.glob(os.path.join(root, ANCHOR_DIR, "*.json"))):
-        rel = os.path.relpath(f, root)
+        rel = repo_path(f, root)
         area = os.path.basename(f)[:-5]
         try:
             with open(f, encoding="utf-8") as fh:
@@ -760,7 +782,7 @@ def write_anchors(root, area, anchors):
             if fh.read() == text:
                 return
     os.makedirs(os.path.dirname(p), exist_ok=True)
-    with open(p, "w", encoding="utf-8") as fh:
+    with open(p, "w", encoding="utf-8", newline="\n") as fh:
         fh.write(text)
 
 
@@ -806,34 +828,74 @@ def rewrite_manifest(path, change):
         return
     if strip_cites(json.loads(new)) != strip_cites(json.loads(text)):
         raise SystemExit(f"capdeps: {path}: a rewrite would change more than citations; nothing written")
-    with open(path, "w", encoding="utf-8") as fh:
+    with open(path, "w", encoding="utf-8", newline="\n") as fh:
         fh.write(new)
 
 
-def manifests(root):
-    """(area, path, parsed) of every manifest that parses (the check reports the rest)."""
+def manifests(root, bad=None):
+    """(area, path, parsed) of every manifest that parses. The check reports the rest; bad gets a line for each."""
     for f in sorted(glob.glob(os.path.join(root, "sigdb/capabilities/*.json"))):
         if os.path.basename(f) == "not-rows.json":
             continue
         try:
             with open(f, encoding="utf-8") as fh:
                 d = json.load(fh)
-        except (OSError, ValueError):
+        except (OSError, ValueError) as e:
+            if bad is not None:
+                bad.append(f"{repo_path(f, root)}: not JSON ({e}). Marks of a merge? Resolve them first")
             continue
         if isinstance(d, dict) and isinstance(d.get("capabilities"), dict):
             yield os.path.basename(f)[:-5], f, d
 
 
-def old_anchors(root, area):
-    """{line citation: (snippet, its line minus the first cited one)} of an anchors file from the time of line citations."""
+def committed(root, area, places):
+    """An area's anchors file at each of these places of git that has one (":2:" and ":3:" are the sides of a merge that is not
+    finished). None without git: pipe fix works on a copy of the files."""
+    out = []
+    for at in places:
+        try:
+            r = subprocess.run(["git", "-C", root, "show", f"{at}./{ANCHOR_DIR}/{area}.json"], capture_output=True)
+            d = json.loads(r.stdout) if r.returncode == 0 else None
+        except (OSError, ValueError):
+            continue
+        if isinstance(d, dict):
+            out.append(d)
+    return out
+
+
+def old_anchors(docs):
+    """{line citation: (snippet, its line minus the first cited one)} of anchors files from the time of line citations."""
+    out = {}
+    for d in docs:
+        if d.get("format") == 1 and isinstance(d.get("anchors"), dict):
+            for c, v in d["anchors"].items():
+                out.setdefault(c, (v, 0) if isinstance(v, str) else (v["text"], v["offset"]))
+    return out
+
+
+def kept(root, area, cites):
+    """What is known of the code these citations were written for: ({citation: snippets}, old_anchors), or a text that says why not."""
+    p = anchor_path(root, area)
     try:
-        with open(anchor_path(root, area), encoding="utf-8") as fh:
-            d = json.load(fh)
-    except (OSError, ValueError):
-        return {}
-    if not isinstance(d, dict) or d.get("format") != 1 or not isinstance(d.get("anchors"), dict):
-        return {}
-    return {c: (v, 0) if isinstance(v, str) else (v["text"], v["offset"]) for c, v in d["anchors"].items()}
+        with open(p, encoding="utf-8") as fh:
+            docs = [json.load(fh)]
+    except FileNotFoundError:
+        docs = []
+    except (OSError, ValueError) as e:
+        docs = committed(root, area, (":2:", ":3:"))
+        if len(docs) != 2:
+            return f"{repo_path(p, root)}: not JSON ({e}), and git has no two sides of a merge for it: put back the last good one"
+    docs = [d for d in docs if isinstance(d, dict)]
+    have = {}
+    for d in docs:
+        if d.get("format") == 2 and isinstance(d.get("anchors"), dict):
+            for c, v in d["anchors"].items():
+                if parse_cite(c) and isinstance(v, list) and all(good_snippet(t) for t in v):
+                    have[c] = list(dict.fromkeys([*have.get(c, ()), *v]))
+    old = old_anchors(docs)
+    if any(LINE_CITE.match(c) and c not in old for c in cites):  # after a merge the other side's file is here, and the line is another one
+        old = old_anchors([*docs, *committed(root, area, ("HEAD:", "MERGE_HEAD:", "HEAD^1:", "HEAD^2:"))])
+    return have, old
 
 
 def from_line(src, m, old):
@@ -854,7 +916,8 @@ def from_line(src, m, old):
         text, line = found or ("", a)
     name = src.named(a, b, line)
     if name and text and not src.inside(text, src.ranges(name)):   # it reached past the end of what the line is in
-        first, last = next((x, y) for x, y in src.ranges(name) if x <= line <= y)
+        first, last = max(src.ranges(name), key=lambda r: (r[0] <= line <= r[1], min(b, r[1]) - max(a, r[0])))
+        line = min(max(line, first, a), last)
         text = next(filter(None, map(src.snippet, [*range(line, last + 1), *range(line - 1, first - 1, -1)])), None) or src.anchor(first, last)[0]
     return name, None if not text or (not name and (TRIVIAL.match(text) or HEADER.match(text))) else text
 
@@ -863,11 +926,15 @@ def fix(root, source):
     """--fix. -> (citations rewritten, snippets given, [what needs a person])"""
     rewritten = given = 0
     left = []
-    for area, path, d in list(manifests(root)):
-        have, old = load_anchors(root, Report(), {area}).get(area, {}), old_anchors(root, area)
+    for area, path, d in list(manifests(root, left)):
+        cites = {c for e in d["capabilities"].values() for _, c in citations(e)}
+        known = kept(root, area, cites)
+        if isinstance(known, str):
+            left.append(known)
+            continue
+        have, old = known
         change, keep, stuck = {}, {}, False
-        for c in sorted({c for e in d["capabilities"].values() for _, c in citations(e)},
-                        key=lambda c: (lambda m: (m["file"], int(m["line"]), c) if m else (c, 0, c))(LINE_CITE.match(c))):
+        for c in sorted(cites, key=lambda c: (lambda m: (m["file"], int(m["line"]), c) if m else (c, 0, c))(LINE_CITE.match(c))):
             line, p = LINE_CITE.match(c), parse_cite(c)
             src = source(line["file"] if line else p[0]) if line or p else None
             if src is None:
@@ -875,7 +942,7 @@ def fix(root, source):
             if line:
                 got = from_line(src, line, old.get(c))
                 if isinstance(got, str):
-                    left.append(f"{os.path.relpath(path, root)}: {c}: {got}")
+                    left.append(f"{repo_path(path, root)}: {c}: {got}")
                     stuck = True
                     continue
                 new, some = cite(src.path, got[0]), [got[1]] if got[1] else []
@@ -897,7 +964,7 @@ def fix(root, source):
             rewrite_manifest(path, change)
             rewritten += len(change)
             for c, new in change.items():
-                print(f"capdeps: FIX {os.path.relpath(path, root)}: {c} -> {new}")
+                print(f"capdeps: FIX {repo_path(path, root)}: {c} -> {new}")
         write_anchors(root, area, keep)
     return rewritten, given, left
 
@@ -906,16 +973,22 @@ def accept(root, source, cites):
     """--accept: the snippets a citation lost are replaced by one of what it names now. -> the citations no manifest has"""
     unknown = set(cites)
     for area, _, d in list(manifests(root)):
-        have = load_anchors(root, Report(), {area}).get(area, {})
-        for c in sorted(set(cites) & {c for e in d["capabilities"].values() for _, c in citations(e)}):
+        mine = set(cites) & {c for e in d["capabilities"].values() for _, c in citations(e)}
+        if not mine:
+            continue
+        known = kept(root, area, mine)
+        if isinstance(known, str) or known[1]:  # writing it now would lose the snippets of every other citation
+            raise SystemExit(f"capdeps: {known if isinstance(known, str) else f'{area}: its snippets are for citations of lines: --fix first'}")
+        have = known[0]
+        for c in sorted(mine):
             unknown.discard(c)
             p = parse_cite(c)
             src = source(p[0]) if p else None
             ranges = src.ranges(p[1]) if src else []
             if ranges:
-                kept = [t for t in have.get(c, []) if src.inside(t, ranges)]
-                found = None if kept else src.anchor(*ranges[0])
-                have[c] = kept or ([found[0]] if found else [])
+                still = [t for t in have.get(c, []) if src.inside(t, ranges)]
+                found = None if still else src.anchor(*ranges[0])
+                have[c] = still or ([found[0]] if found else [])
         write_anchors(root, area, have)
     return sorted(unknown)
 

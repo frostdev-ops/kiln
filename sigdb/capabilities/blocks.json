@@ -85,14 +85,14 @@
       "writes": [
         {
           "what": "a look's animated held model: a template clone through kiln.gamedata, its cooked model and graph served through kiln.assets",
-          "at": "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs#BlockCapabilities.HeldRow"
+          "at": "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs#BlockCapabilities"
         }
       ],
       "api": [
         "VisualBlock.Animated"
       ],
       "evidence": [
-        "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs#BlockCapabilities.HeldRow",
+        "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs#BlockCapabilities",
         "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs#BlockCapabilities.Ensure"
       ],
       "confidence": "checked",
@@ -124,7 +124,7 @@
         "Blocks.Define (a block of an external kind)"
       ],
       "evidence": [
-        "managed/services/Kiln.Blocks/Kinds/KindCapabilities.cs#KindCapabilities.ApplyRowFor",
+        "managed/services/Kiln.Blocks/Kinds/KindCapabilities.cs#KindCapabilities.Ensure",
         "managed/services/Kiln.Blocks/Kinds/KindApply.cs#KindApply.TryCommit",
         "managed/services/Kiln.Blocks/Blocks.Kinds.cs#Blocks.Apply",
         "managed/services/Kiln.Blocks/ProgramBuilder.cs#ProgramBuilder.VSlot",
@@ -157,7 +157,7 @@
         "Blocks.Apply"
       ],
       "evidence": [
-        "managed/services/Kiln.Blocks/Kinds/KindCapabilities.cs#KindCapabilities.ApplyRow",
+        "managed/services/Kiln.Blocks/Kinds/KindCapabilities.cs#KindCapabilities",
         "managed/services/Kiln.Blocks/Kinds/BlockKinds.cs#BuiltInBlockProductKind",
         "managed/services/Kiln.Blocks/Kinds/KindCapabilities.cs#KindCapabilities.Ensure",
         "managed/services/Kiln.Blocks/Kinds/KindCapabilities.cs#KindCapabilities.RequireApply"
@@ -186,7 +186,7 @@
         "Blocks.Application"
       ],
       "evidence": [
-        "managed/services/Kiln.Blocks/Kinds/KindCapabilities.cs#KindCapabilities.Kinds",
+        "managed/services/Kiln.Blocks/Kinds/KindCapabilities.cs#KindCapabilities",
         "managed/services/Kiln.Blocks/Kinds/KindCapabilities.cs#KindCapabilities.Ensure",
         "managed/services/Kiln.Blocks/Blocks.Kinds.cs#Blocks.Compile"
       ],
@@ -213,7 +213,7 @@
         "Blocks.RegisterKind"
       ],
       "evidence": [
-        "managed/services/Kiln.Blocks/Kinds/KindCapabilities.cs#KindCapabilities.Kinds",
+        "managed/services/Kiln.Blocks/Kinds/KindCapabilities.cs#KindCapabilities",
         "managed/services/Kiln.Blocks/Kinds/KindCapabilities.cs#KindCapabilities.Ensure",
         "managed/services/Kiln.Blocks/Blocks.cs#Blocks.Available",
         "managed/services/Kiln.Blocks/Blocks.Kinds.cs#Blocks.RegisterKind"
@@ -246,7 +246,7 @@
         "WeaponMovesApplicationChangedEvent"
       ],
       "evidence": [
-        "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs#BlockCapabilities.FollowUpsRow",
+        "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs#BlockCapabilities.RequireFollowUps",
         "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs#BlockCapabilities.Ensure",
         "docs/kiln/services/caps.md#rows-added-in-dev28"
       ],
@@ -270,11 +270,11 @@
       "writes": [
         {
           "what": "custom roster NPC bodies published at boot (quests.npc_body)",
-          "at": "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs#BlockCapabilities.NpcBody"
+          "at": "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs#BlockCapabilities.NpcBodyRow"
         }
       ],
       "evidence": [
-        "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs#BlockCapabilities.NpcBody"
+        "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs#BlockCapabilities.NpcBodyRow"
       ],
       "confidence": "checked"
     },
@@ -304,7 +304,7 @@
         "UpgradeStation.Available"
       ],
       "evidence": [
-        "managed/services/Kiln.Blocks/World/UpgradeStations.cs#UpgradeStations.RowOf",
+        "managed/services/Kiln.Blocks/World/UpgradeStations.cs#UpgradeStations.ReportRow",
         "managed/services/Kiln.Blocks/World/UpgradeStations.cs#UpgradeStations.Run"
       ],
       "confidence": "checked",
@@ -334,7 +334,7 @@
         "WeaponBlock.Moves"
       ],
       "evidence": [
-        "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs#BlockCapabilities.WeaponMoves",
+        "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs#BlockCapabilities",
         "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs#BlockCapabilities.Ensure"
       ],
       "confidence": "checked",
@@ -350,7 +350,7 @@
       "class": 1,
       "game": false,
       "evidence": [
-        "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs#BlockCapabilities.RoutinesService"
+        "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs#BlockCapabilities"
       ],
       "confidence": "checked",
       "note": "reserved name: always unavailable (Policy, not in this version); nothing behind it."
@@ -365,7 +365,7 @@
       "class": 1,
       "game": false,
       "evidence": [
-        "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs#BlockCapabilities.RoutinesService"
+        "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs#BlockCapabilities"
       ],
       "confidence": "checked",
       "note": "reserved name: always unavailable (Policy, not in this version); nothing behind it."
@@ -388,7 +388,7 @@
         "InstanceData.Use"
       ],
       "evidence": [
-        "managed/services/Kiln.Saves/InstanceCapabilities.cs",
+        "managed/services/Kiln.Saves/InstanceCapabilities.cs#InstanceCapabilities.Now",
         "managed/services/Kiln.Saves/InstanceStore.cs#InstanceStore.Capability"
       ],
       "confidence": "checked",
@@ -416,7 +416,7 @@
       "evidence": [
         "managed/services/Kiln.Saves/InstanceSync.cs#InstanceSyncRuntime.ReportCapability",
         "managed/services/Kiln.Saves/InstanceSynced.cs#InstanceData.SyncCapability",
-        "managed/services/Kiln.Blocks/Affixes/Affixes.cs#Affixes.Synced"
+        "managed/services/Kiln.Blocks/Affixes/Affixes.cs#Affixes.SyncedItems"
       ],
       "confidence": "checked",
       "note": "the server sends items' instance data to clients on a Kiln channel; follows kiln.net only. Kept in blocks.json (the skeleton's choice); producer is Kiln.Saves."
@@ -635,7 +635,7 @@
         "managed/services/Kiln.Blocks/Notices/Notices.cs#Notices.Capability",
         "managed/services/Kiln.Blocks/Notices/Notices.cs#ReportRow",
         "managed/services/Kiln.Blocks/Notices/NoticeHud.cs",
-        "managed/services/Kiln.Blocks/Notices/NoticeHud.cs#NoticeHud.ReportRows"
+        "managed/services/Kiln.Blocks/Notices/NoticeHud.cs#NoticeLocal"
       ],
       "confidence": "checked",
       "note": "the row follows kiln.net (and a server world); the HUD line and chat are optional paths whose own rows (ui.hud.lines, ui.hud.banner, kiln.chat) decide them, so they are not inputs here."
@@ -835,9 +835,10 @@
         "Places.WhenReady"
       ],
       "evidence": [
-        "managed/services/Kiln.Blocks/World/Places.cs#Places.Capability",
+        "managed/services/Kiln.Blocks/World/Places.cs#Places",
         "managed/services/Kiln.Blocks/World/Places.cs#Places.ReadOnce",
-        "managed/services/Kiln.Blocks/World/Places.cs#PlaceTable.ChunkType"
+        "managed/services/Kiln.Blocks/World/Places.cs#Places.ReportRow",
+        "managed/services/Kiln.Blocks/World/Places.cs#PlaceTable.Types"
       ],
       "confidence": "checked",
       "note": "a read of the world's scene resources through kiln.assets (type hashes by name, Assets.TypeHash), parsed in managed code; a shape it does not know turns the row off."

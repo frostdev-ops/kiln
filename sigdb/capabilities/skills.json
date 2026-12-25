@@ -128,7 +128,7 @@
             "keen::InventorySlotId.slotIndex",
             "keen::ecs::PlayerState@size"
           ],
-          "at": "native/services/skills/skills.cpp#g_req_mu"
+          "at": "native/services/skills/skills.cpp"
         },
         {
           "what": "after the screen hook, shadow-node records written only when their map and three byte captures resolve (record_layout.h); missing writer-only bytes leave shadow hooks and the read-only view unchanged",
@@ -214,7 +214,7 @@
       ],
       "evidence": [
         "native/services/skills/client_view.cpp#init",
-        "native/services/skills/client_view.cpp#fault"
+        "native/services/skills/client_view.cpp#take"
       ],
       "confidence": "checked",
       "note": "copies G38UiPlayData and g38_skilltree::SkillTree (world singletons by name) under SEH; reads only."
@@ -312,9 +312,9 @@
         "SkillTreeCanvas.PanBy"
       ],
       "evidence": [
-        "sigdb/symbols/client.d/skills-canvas.json#format",
+        "sigdb/symbols/client.d/skills-canvas.json",
         "native/services/skills/canvas.cpp#work",
-        "native/services/skills/canvas_logic.h#walk_store"
+        "native/services/skills/canvas_logic.h#read_page"
       ],
       "confidence": "checked",
       "note": "from GreeneyeDS' Find (find-enshrouded, MIT): walks the UI system's state store for the tree and canvas blocks by their per-build hashes and sizes, copies the view and node records under SEH; qualified on client 27063612 (the build Find's offsets are for) and on 27054636 and 27093864 (the same names, values and page code, checked statically). Not run in a game here."
@@ -413,7 +413,7 @@
         "SkillTreeCanvas.CenterOn"
       ],
       "evidence": [
-        "sigdb/symbols/client.d/skills-page.json#format",
+        "sigdb/symbols/client.d/skills-page.json",
         "native/services/skills/page_overflow.cpp#init",
         "native/services/skills/page_overflow_logic.h#Pager"
       ],
@@ -452,7 +452,7 @@
       ],
       "api": [],
       "evidence": [
-        "sigdb/symbols/client.d/skills-burst.json#format",
+        "sigdb/symbols/client.d/skills-burst.json",
         "native/services/skills/purchase_burst.cpp#init",
         "native/services/skills/purchase_burst_logic.h#Patcher::apply"
       ],
@@ -620,7 +620,7 @@
             "@skills/Unlock.calls",
             "@skills/LoginCheck.calls"
           ],
-          "at": "native/services/skills/shadow.cpp#on_is_before"
+          "at": "native/services/skills/shadow.cpp"
         }
       ],
       "api": [
@@ -631,8 +631,7 @@
       ],
       "evidence": [
         "native/services/skills/shadow.cpp",
-        "native/services/skills/shadow.cpp#init",
-        "native/services/skills/shadow.cpp#on_is_before"
+        "native/services/skills/shadow.cpp#init"
       ],
       "confidence": "checked",
       "note": "the Reset detour calls the original with its arguments and only clears Kiln's own levels and ledger; no game memory is written by the shadow table on the server."
@@ -725,7 +724,7 @@
             "native/services/skills/tree.cpp#build ImpactConfig type hashes (Float 0x1836a3c6, Sint32, Uint32, Bool, Scaled*) with the value at +0x4c",
             "native/services/skills/skills.cpp#rebuild_locked asset type hash 0xe4b6994f"
           ],
-          "at": "native/services/skills/skills.cpp#TreeLoadFrame"
+          "at": "native/services/skills/skills.cpp"
         }
       ],
       "api": [
@@ -734,7 +733,7 @@
       ],
       "evidence": [
         "native/services/skills/skills.cpp#kiln_plugin_main",
-        "native/services/skills/skills.cpp#TreeLoadFrame",
+        "native/services/skills/skills.cpp",
         "native/services/skills/tree.cpp"
       ],
       "confidence": "checked",
@@ -784,7 +783,7 @@
         "SkillTreeCanvas.Labels"
       ],
       "evidence": [
-        "sigdb/symbols/client.d/skills-look.json#format",
+        "sigdb/symbols/client.d/skills-look.json",
         "native/services/skills/look.cpp#labels_frame_locked",
         "native/services/skills/look_logic.h#build_labels",
         "native/services/skills/skills.cpp#load_labels"
@@ -848,7 +847,7 @@
         "GameNodeEdit.Color"
       ],
       "evidence": [
-        "sigdb/symbols/client.d/skills-look.json#format",
+        "sigdb/symbols/client.d/skills-look.json",
         "native/services/skills/look.cpp#node_slot",
         "native/services/skills/look_logic.h#node_colors",
         "native/services/skills/skills.cpp#push_colors_locked"
@@ -961,7 +960,7 @@
       "evidence": [
         "sigdb/symbols/client.d/skills-look.json#skills/TreePageDescriptionTag",
         "native/services/skills/skills.cpp#register_texts",
-        "native/services/skills/tooltip_values.h#Layout",
+        "native/services/skills/tooltip_values.h#select",
         "native/services/skills/look.cpp#on_description"
       ],
       "confidence": "checked",

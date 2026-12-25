@@ -106,7 +106,7 @@
         "Content.Drops"
       ],
       "evidence": [
-        "native/services/content/content.cpp#on_acquire_before",
+        "native/services/content/content.cpp#on_acquire_after",
         "native/services/content/content.cpp#resolve"
       ],
       "confidence": "checked",
@@ -177,7 +177,7 @@
       ],
       "evidence": [
         "managed/services/Kiln.Content/ContentCapabilities.cs#ContentCaps.Gear",
-        "managed/services/Kiln.Content/GearStats.cs#GearStats.Level"
+        "managed/services/Kiln.Content/GearStats.cs#GearStats"
       ],
       "confidence": "guess",
       "note": "off only without kiln.content; writes are kiln.content's set_field (by reflected name)"
@@ -674,7 +674,7 @@
       "evidence": [
         "native/services/content/newcontent.cpp#nc_boot",
         "native/services/content/newcontent.cpp#on_menu_before",
-        "native/services/content/newcontent.cpp#g_menu_wanted"
+        "native/services/content/newcontent.cpp#nc_menu_render"
       ],
       "confidence": "checked",
       "note": "nc_menu_render compares the reflected tab and set sizes with what Kiln knows before stationmenus.render says available"
@@ -810,7 +810,7 @@
           "layouts": [
             "keen::ItemInfo.perkReferences"
           ],
-          "at": "managed/services/Kiln.Content/Content.cs#ContentEntry.SetRef"
+          "at": "managed/services/Kiln.Content/Content.cs#ContentEntry"
         }
       ],
       "api": [
@@ -820,7 +820,7 @@
       ],
       "evidence": [
         "managed/services/Kiln.Content/ContentCapabilities.cs#ContentCaps.References",
-        "managed/services/Kiln.Content/Content.cs#ContentEntry.SetRef"
+        "managed/services/Kiln.Content/Content.cs#ContentEntry"
       ],
       "confidence": "checked"
     },
@@ -1311,7 +1311,7 @@
       ],
       "evidence": [
         "native/services/content/gamedata_clones.cpp#perk_free_ready",
-        "native/services/content/gamedata_clones.cpp#map_old_release"
+        "native/services/content/gamedata_clones.cpp#map_old_free"
       ],
       "confidence": "checked",
       "note": "the destroy is the create's first call (server 0x93a630 / client 0xea2c10 on Patch #2): it frees the three arrays through their own allocators and zeroes the header it is given; without this feature the replaced table stays allocated (a few KB per growth), docs/re/gamedata.md \"Perk room\""
@@ -1368,7 +1368,7 @@
       ],
       "evidence": [
         "native/services/content/gamedata_clones.cpp#perk_grow_ready",
-        "native/services/content/gamedata_clones.cpp#perk_map_room",
+        "native/services/content/gamedata_clones.cpp#map_old_release",
         "native/services/content/gamedata_clones.cpp#ensure_perk"
       ],
       "confidence": "checked",
@@ -1792,14 +1792,14 @@
       "writes": [
         {
           "what": "the host side of the registry stage (set_mode, run at resources-ready over the live bytes)",
-          "at": "native/services/content/include/kiln_registry_host.h#KILN_REGISTRY_HOST_SERVICE"
+          "at": "native/services/content/include/kiln_registry_host.h"
         }
       ],
       "api": [
         "RegistryHost"
       ],
       "evidence": [
-        "native/services/content/include/kiln_registry_host.h#KILN_REGISTRY_HOST_SERVICE",
+        "native/services/content/include/kiln_registry_host.h",
         "native/core/src/api.cpp#api_register_service_services"
       ],
       "confidence": "guess",
@@ -1834,7 +1834,7 @@
       ],
       "evidence": [
         "native/core/abi/services/kiln_loot.h",
-        "native/services/content/loot_roll.cpp#t_listen"
+        "native/services/content/loot_roll.cpp#t_status"
       ],
       "confidence": "checked"
     },
@@ -2062,7 +2062,7 @@
         }
       ],
       "evidence": [
-        "regmap/common/abilities.json#regmap",
+        "regmap/common/abilities.json",
         "native/services/content/registry/regmap.cpp#RegMap::mapping"
       ],
       "confidence": "checked",
@@ -2095,7 +2095,7 @@
         }
       ],
       "evidence": [
-        "regmap/common/arsenals.json#regmap",
+        "regmap/common/arsenals.json",
         "native/services/content/registry/regmap.cpp#RegMap::mapping"
       ],
       "confidence": "checked",
@@ -2157,7 +2157,7 @@
         }
       ],
       "evidence": [
-        "regmap/common/balance.json#regmap",
+        "regmap/common/balance.json",
         "native/services/content/registry/regmap.cpp#RegMap::mapping"
       ],
       "confidence": "checked",
@@ -2192,7 +2192,7 @@
         }
       ],
       "evidence": [
-        "regmap/common/buffs.json#regmap",
+        "regmap/common/buffs.json",
         "native/services/content/registry/regmap.cpp#RegMap::mapping"
       ],
       "confidence": "checked",
@@ -2235,7 +2235,7 @@
         }
       ],
       "evidence": [
-        "regmap/common/creatures.json#regmap",
+        "regmap/common/creatures.json",
         "native/services/content/registry/regmap.cpp#RegMap::mapping"
       ],
       "confidence": "checked",
@@ -2268,7 +2268,7 @@
         }
       ],
       "evidence": [
-        "regmap/common/difficulty.json#regmap",
+        "regmap/common/difficulty.json",
         "native/services/content/registry/regmap.cpp#RegMap::mapping"
       ],
       "confidence": "checked",
@@ -2300,7 +2300,7 @@
         }
       ],
       "evidence": [
-        "regmap/common/difficultyPresets.json#regmap",
+        "regmap/common/difficultyPresets.json",
         "native/services/content/registry/regmap.cpp#RegMap::mapping"
       ],
       "confidence": "checked",
@@ -2332,7 +2332,7 @@
         }
       ],
       "evidence": [
-        "regmap/common/difficultyUi.json#regmap",
+        "regmap/common/difficultyUi.json",
         "native/services/content/registry/regmap.cpp#RegMap::mapping"
       ],
       "confidence": "checked",
@@ -2368,7 +2368,7 @@
         }
       ],
       "evidence": [
-        "regmap/common/drops.json#regmap",
+        "regmap/common/drops.json",
         "native/services/content/registry/regmap.cpp#RegMap::mapping"
       ],
       "confidence": "checked",
@@ -2406,7 +2406,7 @@
         }
       ],
       "evidence": [
-        "regmap/common/fog.json#regmap",
+        "regmap/common/fog.json",
         "native/services/content/registry/regmap.cpp#RegMap::mapping"
       ],
       "confidence": "checked",
@@ -2441,7 +2441,7 @@
         }
       ],
       "evidence": [
-        "regmap/common/impacts.json#regmap",
+        "regmap/common/impacts.json",
         "native/services/content/registry/regmap.cpp#RegMap::mapping"
       ],
       "confidence": "checked",
@@ -2473,7 +2473,7 @@
         }
       ],
       "evidence": [
-        "regmap/common/intro.json#regmap",
+        "regmap/common/intro.json",
         "native/services/content/registry/regmap.cpp#RegMap::mapping"
       ],
       "confidence": "checked",
@@ -2525,7 +2525,7 @@
         }
       ],
       "evidence": [
-        "regmap/common/items.json#regmap",
+        "regmap/common/items.json",
         "native/services/content/registry/regmap.cpp#RegMap::mapping"
       ],
       "confidence": "checked",
@@ -2555,7 +2555,7 @@
         }
       ],
       "evidence": [
-        "regmap/common/limits.json#regmap",
+        "regmap/common/limits.json",
         "native/services/content/registry/regmap.cpp#RegMap::mapping"
       ],
       "confidence": "guess",
@@ -2593,7 +2593,7 @@
         }
       ],
       "evidence": [
-        "regmap/common/loot.json#regmap",
+        "regmap/common/loot.json",
         "native/services/content/registry/regmap.cpp#RegMap::mapping"
       ],
       "confidence": "checked",
@@ -2625,7 +2625,7 @@
         }
       ],
       "evidence": [
-        "regmap/common/lootRules.json#regmap",
+        "regmap/common/lootRules.json",
         "native/services/content/registry/regmap.cpp#RegMap::mapping"
       ],
       "confidence": "checked",
@@ -2678,7 +2678,7 @@
         }
       ],
       "evidence": [
-        "regmap/common/mapMarkerLooks.json#regmap",
+        "regmap/common/mapMarkerLooks.json",
         "native/services/content/registry/regmap.cpp#RegMap::mapping"
       ],
       "confidence": "checked",
@@ -2711,7 +2711,7 @@
         }
       ],
       "evidence": [
-        "regmap/common/mapZoom.json#regmap",
+        "regmap/common/mapZoom.json",
         "native/services/content/registry/regmap.cpp#RegMap::mapping"
       ],
       "confidence": "checked",
@@ -2746,7 +2746,7 @@
         }
       ],
       "evidence": [
-        "regmap/common/materials.json#regmap",
+        "regmap/common/materials.json",
         "native/services/content/registry/regmap.cpp#RegMap::mapping"
       ],
       "confidence": "checked",
@@ -2782,7 +2782,7 @@
         }
       ],
       "evidence": [
-        "regmap/common/movement.json#regmap",
+        "regmap/common/movement.json",
         "native/services/content/registry/regmap.cpp#RegMap::mapping"
       ],
       "confidence": "checked",
@@ -2816,7 +2816,7 @@
         }
       ],
       "evidence": [
-        "regmap/common/perks.json#regmap",
+        "regmap/common/perks.json",
         "native/services/content/registry/regmap.cpp#RegMap::mapping"
       ],
       "confidence": "checked",
@@ -2849,7 +2849,7 @@
         }
       ],
       "evidence": [
-        "regmap/common/randomLoot.json#regmap",
+        "regmap/common/randomLoot.json",
         "native/services/content/registry/regmap.cpp#RegMap::mapping"
       ],
       "confidence": "checked",
@@ -2889,7 +2889,7 @@
         }
       ],
       "evidence": [
-        "regmap/common/recipes.json#regmap",
+        "regmap/common/recipes.json",
         "native/services/content/registry/regmap.cpp#RegMap::mapping"
       ],
       "confidence": "checked",
@@ -2924,7 +2924,7 @@
         }
       ],
       "evidence": [
-        "regmap/common/skills.json#regmap",
+        "regmap/common/skills.json",
         "native/services/content/registry/regmap.cpp#RegMap::mapping"
       ],
       "confidence": "checked",
@@ -2956,7 +2956,7 @@
         }
       ],
       "evidence": [
-        "regmap/common/spawns.json#regmap",
+        "regmap/common/spawns.json",
         "native/services/content/registry/regmap.cpp#RegMap::mapping"
       ],
       "confidence": "checked",
@@ -2980,7 +2980,7 @@
         ]
       },
       "evidence": [
-        "regmap/common/stations.json#regmap",
+        "regmap/common/stations.json",
         "native/services/content/registry/regmap.cpp#RegMap::mapping"
       ],
       "confidence": "checked",
@@ -3012,7 +3012,7 @@
         }
       ],
       "evidence": [
-        "regmap/common/storage.json#regmap",
+        "regmap/common/storage.json",
         "native/services/content/registry/regmap.cpp#RegMap::mapping"
       ],
       "confidence": "checked",
@@ -3047,7 +3047,7 @@
         }
       ],
       "evidence": [
-        "regmap/common/terrainMaterials.json#regmap",
+        "regmap/common/terrainMaterials.json",
         "native/services/content/registry/regmap.cpp#RegMap::mapping"
       ],
       "confidence": "checked",
@@ -3084,7 +3084,7 @@
         }
       ],
       "evidence": [
-        "regmap/common/world.json#regmap",
+        "regmap/common/world.json",
         "native/services/content/registry/regmap.cpp#RegMap::mapping"
       ],
       "confidence": "checked",
@@ -3120,7 +3120,7 @@
       ],
       "evidence": [
         "managed/services/Kiln.Content/StationMenuCaps.cs#StationMenuCaps.Report",
-        "native/services/content/newcontent.cpp#g_menu_wanted"
+        "native/services/content/newcontent.cpp#nc_menu_render"
       ],
       "confidence": "checked",
       "note": "game client only (a dedicated server reports WrongSide); the client side only"
@@ -3247,12 +3247,12 @@
       "evidence": [
         "sigdb/symbols/client.d/fog-live.json#render.fog_live",
         "native/services/content/content.cpp#kiln_plugin_main",
-        "native/services/content/registry_live.cpp#fog_client_pre",
+        "native/services/content/registry_live.cpp#fog_client_event",
         "native/services/content/fog_live.cpp#decide",
         "native/services/content/fog_live.cpp#link",
         "native/services/content/registry/fog_render.cpp#derive",
         "native/services/content/registry_live.cpp#fog_route",
-        "native/services/content/tests/fog_live_sigdb_test.py#check_frame"
+        "native/services/content/tests/fog_live_sigdb_test.py#qualified_consumers"
       ],
       "confidence": "checked",
       "note": "Live fog. Each resource offset is the game's reflection of keen::VolumetricFog3Resource mapped through the captured copy that moves it into the renderer's object (fog_render.cpp derive); qualified statically for client 27410447 only (native/services/content/tests/fog_live_sigdb_test.py). Not yet seen in a running client."
@@ -3325,12 +3325,12 @@
       "evidence": [
         "sigdb/symbols/client.d/fog-live.json#render.fog_height",
         "native/services/content/content.cpp#kiln_plugin_main",
-        "native/services/content/registry_live.cpp#fog_client_pre",
+        "native/services/content/registry_live.cpp#fog_client_event",
         "native/services/content/fog_live.cpp#decide",
         "native/services/content/fog_live.cpp#link",
         "native/services/content/registry/fog_render.cpp#derive",
         "native/services/content/registry_live.cpp#fog_height_routed",
-        "native/services/content/tests/fog_live_sigdb_test.py#check_frame"
+        "native/services/content/tests/fog_live_sigdb_test.py#qualified_consumers"
       ],
       "confidence": "checked",
       "note": "Live fog. The height pair has no boot mapping (regmap/common: the game replaces it every frame); its places are the tail's stores captured in fog-live.json, paired with the reflection's heightFogMaterial. Qualified statically for client 27410447 only. Not yet seen in a running client."

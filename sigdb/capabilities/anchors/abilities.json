@@ -31,7 +31,7 @@
     "managed/services/Kiln.Abilities/Explosions/ExplosionCore.cs#ExplosionCore.ProgramConfigs": [
       "if (s.Blockable is { } blockable) cfg[CanBeBlockedKey] = blockable;\nreturn cfg;"
     ],
-    "managed/services/Kiln.Abilities/Explosions/ExplosionGuard.cs#ExplosionGuard.CarrierInput": [
+    "managed/services/Kiln.Abilities/Explosions/ExplosionGuard.cs#ExplosionGuard": [
       "internal static string? CarrierInput"
     ],
     "managed/services/Kiln.Abilities/Explosions/ExplosionGuard.cs#ExplosionGuard.CarrierProgram": [
@@ -46,8 +46,8 @@
     "managed/services/Kiln.Abilities/Explosions/Explosions.cs#ExplosionProgram.VerifyBytes": [
       "// FromKiln includes"
     ],
-    "managed/services/Kiln.Abilities/Explosions/Explosions.cs#ExplosionWorld.ApplyDamageArgc": [
-      "internal static int?"
+    "managed/services/Kiln.Abilities/Explosions/Explosions.cs#ExplosionWorld.GuardInput": [
+      "public string? GuardInput"
     ],
     "managed/services/Kiln.Abilities/Explosions/programs/explosion_guard.kimp": [
       "hit: ecall getTransform"
@@ -96,9 +96,6 @@
     ],
     "native/services/abilities/abilities.cpp#ecs_serial_now": [
       "const bool known = g_world_storage"
-    ],
-    "native/services/abilities/abilities.cpp#g_pin_off": [
-      "int64_t g_pin_off = -"
     ],
     "native/services/abilities/abilities.cpp#holds_pre": [
       "void holds_pre(uintptr_t world) {"
@@ -168,7 +165,7 @@
     "tools/impact/data/natives.json#natives": [
       "\"ItemId\"\n],\n\"dir\": \"in\",\n\"evidence\": {\n\"own\": {},\n\"from\": {"
     ],
-    "tools/impact/tests/test_explosion_program.py#ExplosionGuard.test_unset_keeps_the_complete_base_call_encoding": [
+    "tools/impact/tests/test_explosion_program.py#ExplosionGuard": [
       "def test_unset_keeps_the_complete_base_call_encoding"
     ]
   }

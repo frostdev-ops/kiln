@@ -135,7 +135,7 @@
         "CropStageEvent"
       ],
       "evidence": [
-        "managed/services/Kiln.Queries/QueriesCapabilities.cs#QueriesCaps.Report",
+        "managed/services/Kiln.Queries/QueriesCapabilities.cs#QueriesCaps",
         "managed/services/Kiln.Queries/CropWorld.cs#CropLayouts.Resolve",
         "managed/services/Kiln.Queries/CropWorld.cs#KilnCropWorld.Unavailable",
         "managed/services/Kiln.Queries/CropReads.cs#CropReads.Of",
@@ -178,8 +178,8 @@
       "evidence": [
         "managed/services/Kiln.Queries/QueriesCapabilities.cs#QueriesCaps.Report",
         "managed/services/Kiln.Queries/Doors.cs#DoorReads.Resolve",
-        "managed/services/Kiln.Queries/Doors.cs#DoorReads.Marker",
-        "managed/services/Kiln.Queries/DoorSight.cs#DoorSight.On",
+        "managed/services/Kiln.Queries/Doors.cs#DoorReads.ReadState",
+        "managed/services/Kiln.Queries/DoorSight.cs#DoorSight",
         "managed/services/Kiln.Queries/Queries.cs#Queries.SightWithDoors"
       ],
       "confidence": "checked",
@@ -293,7 +293,7 @@
         "native/services/queries/path.cpp#path_resolve",
         "native/services/queries/path.cpp#path_ready",
         "native/services/queries/path.cpp#each",
-        "native/services/queries/path_core.h#path_layout_supported"
+        "native/services/queries/path_core.h#PathResultLayout"
       ],
       "confidence": "checked",
       "note": "At cb12eff7 the result byte is NOT read at a fixed out[0x24]: it comes from the sigdb constant queries/pathresult.result (server 27054986 moved it to +0x22), validated by path_result_layout; what stays compiled in is the record shape (count +8, counter >= 0x20, width 2/4, buffer 0x28) and the audited query layout array, which refuses any other capture. The program runs through kiln.world (singletons ecs::PathGridSystem, ecs::VoxelGrid, ecs::ColliderSystem; other-read CurrentTransform, SpawnTime). No hooks."
@@ -409,7 +409,7 @@
         "Queries.WaterAvailable"
       ],
       "evidence": [
-        "sigdb/symbols/server.d/queries-water.json#symbols",
+        "sigdb/symbols/server.d/queries-water.json",
         "native/services/queries/water.cpp#t_water"
       ],
       "confidence": "checked",
@@ -554,8 +554,9 @@
         "KilnQueriesApi.water_clear_box"
       ],
       "evidence": [
-        "sigdb/symbols/server.d/water-write.json#symbols",
+        "sigdb/symbols/server.d/water-write.json",
         "native/services/queries/water.cpp#t_water_add",
+        "native/services/queries/water.cpp#t_water_remove",
         "native/services/queries/water_core.h#water_clamp_box"
       ],
       "confidence": "checked",
@@ -604,9 +605,9 @@
       ],
       "evidence": [
         "sigdb/symbols/server.d/queries-ground.json#queries/ResetBoundsSet",
-        "native/services/queries/ground.cpp#note_source",
+        "native/services/queries/ground.cpp#reflect_bounds",
         "native/services/queries/ground.cpp#t_playable_bounds",
-        "native/services/queries/ground_core.h#bounds_layout_ok"
+        "native/services/queries/ground_core.h#box_from_source"
       ],
       "confidence": "checked",
       "note": "The setter's hook only copies box 0 from the source after the game's own set, at the fields kiln.types names (keen::SceneResetPlayersOutOfBounds worldMin/worldMax/margins, keen::WorldPosition x/y/z), once they agree with the setter's own reads of the source (the two captures); it changes no argument, result or flow. The answer is that copy, any thread; dropped when the server world stops. A source that faults when read turns the row off for the process. The sites are EMF's (matenm and the EMF contributors, MIT; kiln#142 G2). Static research only (docs/re/map.md section 15); no game run yet."

@@ -68,9 +68,9 @@
       ],
       "evidence": [
         "native/services/creature_control/control.cpp#refresh_lab_gates",
-        "native/services/creature_control/flight_gate.h#kFlightUnderLedger",
+        "native/services/creature_control/flight_gate.h",
         "native/services/creature_control/tests/flight_runtime_test.cpp#test_flight_ledger_gate",
-        "native/services/creature_control/flight.cpp#collider_ready",
+        "native/services/creature_control/flight.cpp#actor_flags",
         "native/services/creature_control/flight.cpp#store_disabled",
         "native/services/creature_control/flight.cpp#apply_input",
         "native/services/creature_control/tests/flight_runtime_test.cpp#test_registration_and_gamefunctions_current_entity_id",
@@ -107,7 +107,7 @@
       "api": ["CreatureControl.LandFlight", "CreatureControl.Land", "CreatureControl.CheckLanding", "CreatureControl.CancelLanding",
               "RideSeats.Land"],
       "evidence": [
-        "native/services/creature_control/flight.cpp#surface_below",
+        "native/services/creature_control/flight.cpp",
         "native/services/creature_control/flight.cpp#status",
         "native/services/creature_control/flight.cpp#flight_register",
         "native/services/creature_control/tests/flight_test.cpp",
@@ -156,7 +156,7 @@
       "api": ["CreatureControl.StartFlight", "CreatureControl.StartMomentumFlight"],
       "evidence": [
         "schema/registry/kiln/movementProfiles.json",
-        "native/services/creature_control/flight.cpp#declared_profile",
+        "native/services/creature_control/flight.cpp#body_defaults",
         "mods/tests/current-build-riding-test/ProductionFlight.cs"
       ],
       "confidence": "checked",

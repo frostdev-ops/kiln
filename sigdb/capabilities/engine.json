@@ -63,7 +63,7 @@
       ],
       "evidence": [
         "native/services/engine/engine.cpp#kiln_plugin_main",
-        "native/services/engine/engine.cpp#copy",
+        "native/services/engine/engine.cpp#view",
         "native/services/engine/resolve.cpp#resolve_owners",
         "native/services/engine/resolve.cpp#ecs_view",
         "native/services/engine/memory_win.cpp#try_shared"
@@ -121,7 +121,7 @@
       "class": 1,
       "game": false,
       "evidence": [
-        "native/services/engine/engine.cpp#kRaiseSwitch"
+        "native/services/engine/engine.cpp#read_raise_switch"
       ],
       "confidence": "checked",
       "note": "Reads a Kiln data file (kiln/data/kiln.engine/gate-priority-raise) and sets Kiln's own holder-thread priority policy; touches no game memory or code."
@@ -174,7 +174,7 @@
         "KilnEngineApi.gate_stats"
       ],
       "evidence": [
-        "native/services/engine/engine.cpp#identity",
+        "native/services/engine/engine.cpp#gate_stats",
         "native/services/engine/engine.cpp#g_table",
         "native/core/abi/services/kiln_engine.h",
         "native/services/engine/facts_win.cpp"
@@ -259,7 +259,7 @@
       "evidence": [
         "native/services/engine/engine.cpp#g_native",
         "native/services/engine/gate.cpp#gate_acquire",
-        "native/services/engine/gate.cpp#gate_write",
+        "native/services/engine/gate.cpp#gate_track_change",
         "native/services/engine/memory_win.cpp#try_shared",
         "native/services/engine/resource_guard.cpp#guard_acquire",
         "native/services/engine/invoke.cpp#gate_invoke"

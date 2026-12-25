@@ -672,7 +672,7 @@
         "native/services/combat/combat.cpp#g_pets",
         "native/services/combat/combat_internal.h#HitOffsets",
         "native/services/combat/combat.cpp#damage_impl",
-        "native/services/combat/combat.cpp#register_deaths"
+        "native/services/combat/combat.cpp#register_revives"
       ],
       "confidence": "checked",
       "note": "since 0.2.0-dev.32.16 the entity ids come from @combat/HitConclusion.entities (inputs of this row only); Kiln's own damage requests also need the HitCandidate transforms and HitEventFlags bits from kiln.types (read at on_ready): without them damage() refuses alone and the hooks stay on"
@@ -789,7 +789,7 @@
         "ActionSpeed"
       ],
       "evidence": [
-        "native/services/combat/action_speed.cpp#activate",
+        "native/services/combat/action_speed.cpp#activate_sampler",
         "native/services/combat/action_speed.cpp#boot_sampler",
         "native/services/combat/sampler_bind.h#layout_of"
       ],

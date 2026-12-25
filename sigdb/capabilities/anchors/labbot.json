@@ -18,7 +18,13 @@
     "native/services/labbot/bot.h#kSystemsReady": [
       "constexpr uint8_t kSystemsReady"
     ],
-    "native/services/labbot/labbot.cpp#GameEngine::add_player": [
+    "native/services/labbot/labbot.cpp": [
+      "struct View {"
+    ],
+    "native/services/labbot/labbot.cpp#BufferOps": [
+      "// The back buffer of"
+    ],
+    "native/services/labbot/labbot.cpp#GameEngine": [
       "return gf::labbot::addPlayer"
     ],
     "native/services/labbot/labbot.cpp#GameEngine::save": [
@@ -27,8 +33,8 @@
     "native/services/labbot/labbot.cpp#View": [
       "struct View {"
     ],
-    "native/services/labbot/labbot.cpp#g_publish_calls": [
-      "std::atomic<uint64_t> g_publish_calls"
+    "native/services/labbot/labbot.cpp#guarded_put": [
+      "// put_entries / clear_entries"
     ],
     "native/services/labbot/labbot.cpp#kTable": [
       "const KilnLabBotApi kTable"
@@ -44,9 +50,6 @@
     "native/services/labbot/labbot.cpp#resolve": [
       "auto cst = [](const char",
       "if (!g_snap.valid() ||"
-    ],
-    "native/services/labbot/labbot.cpp#session_of": [
-      "uintptr_t session_of"
     ],
     "native/services/labbot/labbot.cpp#t_input": [
       "KilnResult KILN_CALL t_input"

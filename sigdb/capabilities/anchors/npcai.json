@@ -3,9 +3,6 @@
   "area": "npcai",
   "comment": "Written by tools/capdeps/capdeps.py --fix. Each citation of sigdb/capabilities/npcai.json -> snippets of the code it was written for, which must still be inside what it names. sigdb/capabilities/README.md, Snippets.",
   "anchors": {
-    "native/services/npcai/npcai.cpp#kNames": [
-      "const char* const kNames"
-    ],
     "native/services/npcai/npcai.cpp#on_sight": [
       "void on_sight(SightTap",
       "if (g_sight_gate.owns"
@@ -18,6 +15,9 @@
     ],
     "native/services/npcai/npcai.cpp#sight_step": [
       "g_sight_sub = SightTap"
+    ],
+    "native/services/npcai/npcai.cpp#unsub": [
+      "void unsub(KilnHandle"
     ],
     "sigdb/symbols/server.d/npcai-sight.json#npcai/SightRange": [
       "\"npcai/SightRange\": {"

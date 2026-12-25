@@ -7,20 +7,14 @@
       "* This table has data",
       "* engine.attribute_model"
     ],
-    "native/services/engine/engine.cpp#copy": [
-      "KilnResult KILN_CALL copy"
-    ],
     "native/services/engine/engine.cpp#g_native": [
       "const KilnEngineNativeApi"
     ],
     "native/services/engine/engine.cpp#g_table": [
       "const KilnEngineApi g_table"
     ],
-    "native/services/engine/engine.cpp#identity": [
-      "KilnResult KILN_CALL identity"
-    ],
-    "native/services/engine/engine.cpp#kRaiseSwitch": [
-      "constexpr const char"
+    "native/services/engine/engine.cpp#gate_stats": [
+      "KilnResult KILN_CALL gate_stats"
     ],
     "native/services/engine/engine.cpp#kiln_plugin_main": [
       "g_state->facts = gather_facts",
@@ -30,6 +24,12 @@
       "report(caps, \"engine.ecs_read",
       "report(caps, \"engine.ecs_write",
       "const bool model = p"
+    ],
+    "native/services/engine/engine.cpp#read_raise_switch": [
+      "RaiseSwitch read_raise_switch"
+    ],
+    "native/services/engine/engine.cpp#view": [
+      "KilnResult KILN_CALL view"
     ],
     "native/services/engine/gate.cpp#gate_acquire": [
       "if (!mem::add(image,"

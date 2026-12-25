@@ -12,7 +12,7 @@
     "docs/re/rider-mount-contact.md#the-push": [
       "## The push"
     ],
-    "docs/re/rider-realm.md#rider-collision-and-voxel-query-geometry": [
+    "docs/re/rider-realm.md": [
       "Addresses below are RVAs"
     ],
     "docs/re/rider-realm.md#the-recovery-input": [
@@ -30,13 +30,13 @@
     "managed/services/Kiln.Systems/Systems.cs#Systems.Wrap": [
       "[TickThreadOnly, RequiresCapability(\"systems.wraps."
     ],
-    "managed/services/Kiln.World/KeepArea.cs#World.KeepAreaDefaultDuration": [
+    "managed/services/Kiln.World/KeepArea.cs#World": [
       "/// <summary>How long a"
     ],
     "managed/services/Kiln.World/ProgramBudget.cs#ProgramBudgetNative.Capability": [
       "public const string Capability"
     ],
-    "managed/services/Kiln.World/TransformScale.cs#TransformScale.Capability": [
+    "managed/services/Kiln.World/TransformScale.cs#TransformScale": [
       "public const string Capability"
     ],
     "managed/services/Kiln.World/TransformScale.cs#TransformScale.Resolve": [
@@ -45,7 +45,7 @@
     "managed/services/Kiln.World/TransformScale.cs#World.SetTransformScale": [
       "var write = WriteAt("
     ],
-    "managed/services/Kiln.World/WorldCapabilities.cs#WorldCapabilities.Refresh": [
+    "managed/services/Kiln.World/WorldCapabilities.cs#WorldCapabilities": [
       "internal static void Refresh"
     ],
     "managed/services/Kiln.World/WorldConcurrent.cs#WorldConcurrent.Capability": [
@@ -79,17 +79,11 @@
     "native/services/queries/queries.cpp#t_entities": [
       "const KilnResult rc = g_world->find"
     ],
-    "native/services/world/ai_target_codec.h#forget_slot": [
-      "inline bool forget_slot"
+    "native/services/world/ai_target_codec.h#slot_of": [
+      "inline int slot_of(const"
     ],
     "native/services/world/ai_target_layout.h#read_layout": [
       "// The layout of this"
-    ],
-    "native/services/world/area.cpp#CreatureCtx": [
-      "struct CreatureCtx {"
-    ],
-    "native/services/world/area.cpp#RelevanceCtx": [
-      "struct RelevanceCtx {"
     ],
     "native/services/world/area.cpp#a_keep": [
       "KilnResult KILN_CALL a_keep"
@@ -100,10 +94,8 @@
     "native/services/world/area.cpp#area_register": [
       "KilnResult area_register"
     ],
-    "native/services/world/area.cpp#cell_body": [
-      "void cell_body(void*"
-    ],
     "native/services/world/area.cpp#creature_body": [
+      "// Each CREATURES point",
       "uint8_t* data = *reinterpret_cast"
     ],
     "native/services/world/area.cpp#hook_parts": [
@@ -119,8 +111,12 @@
       "void on_observers(gf"
     ],
     "native/services/world/area.cpp#on_unload": [
+      "// The game asks to unload",
       "void on_unload(gf::world",
       "ev.cancel(0);"
+    ],
+    "native/services/world/area.cpp#relevance_body": [
+      "// Each RELEVANT point"
     ],
     "native/services/world/area.cpp#report_row": [
       "void report_row() {"
@@ -128,8 +124,8 @@
     "native/services/world/area_core.h#append_creature_point": [
       "inline bool append_creature_point"
     ],
-    "native/services/world/area_core.h#cell_touches": [
-      "inline bool cell_touches"
+    "native/services/world/area_core.h#cell_corner": [
+      "// The cell's corner"
     ],
     "native/services/world/area_core.h#send_factor": [
       "inline float send_factor",
@@ -172,10 +168,8 @@
     "native/services/world/game_programs.cpp#lab_parallel": [
       "KilnResult KILN_CALL lab_parallel"
     ],
-    "native/services/world/game_programs.cpp#mask_at": [
-      "uint16_t* mask_at(uintptr_t"
-    ],
     "native/services/world/game_programs.cpp#mask_pre": [
+      "void mask_pre(uintptr_t",
       "} else if (m & kForcedBit"
     ],
     "native/services/world/gate_ai_target.h#Backend::Backend": [
@@ -205,8 +199,8 @@
     "native/services/world/lifetime.cpp#lifetime_ready": [
       "void lifetime_ready()"
     ],
-    "native/services/world/lifetime.cpp#t_ready": [
-      "KilnResult KILN_CALL t_ready"
+    "native/services/world/lifetime.cpp#t_current": [
+      "KilnResult KILN_CALL t_current"
     ],
     "native/services/world/named_prod.cpp#named_services_ready": [
       "// on_ready: the exact",
@@ -263,7 +257,6 @@
       "void report_client_row"
     ],
     "native/services/world/programs.cpp#table_closed": [
-      "// main thread in its",
       "// first step: the byte"
     ],
     "native/services/world/programs.cpp#write_other": [
@@ -351,7 +344,7 @@
     "native/services/world/tests/rider_realm_test.cpp#main": [
       "kw::rider_realm::Book"
     ],
-    "native/services/world/transform_layout.h#TransformSource::fits": [
+    "native/services/world/transform_layout.h": [
       "bool fits(int64_t offset"
     ],
     "native/services/world/world.cpp#kiln_plugin_main": [
@@ -396,9 +389,6 @@
     "native/services/world/wraps.cpp#kNotPredicted": [
       "// engine bit 0x40 ("
     ],
-    "native/services/world/wraps.cpp#kPredictionText": [
-      "constexpr const char* kPredictionText"
-    ],
     "native/services/world/wraps.cpp#kTypedText": [
       "constexpr const char* kTypedText"
     ],
@@ -429,12 +419,12 @@
     "native/services/world/wraps.h#kEntryUpdateAt": [
       "constexpr uint32_t kEntryUpdateAt"
     ],
+    "native/services/world/writes.cpp#EngineStore": [
+      "const uint64_t* iter ="
+    ],
     "native/services/world/writes.cpp#EngineStore::formulas": [
       "bool formulas(uint8_t",
       "const auto res = gf::items::attrChanged"
-    ],
-    "native/services/world/writes.cpp#EngineStore::iter": [
-      "const uint64_t* iter ="
     ],
     "native/services/world/writes.cpp#EngineStore::mark": [
       "bool mark(uint32_t entity"
@@ -463,6 +453,10 @@
     "sigdb/symbols/server.d/rider-teleport.json#world.rider_teleport": [
       "\"world.rider_teleport"
     ],
+    "sigdb/symbols/server.d/world-area.json#symbols": [
+      "\"world/ObserverList\":",
+      "\"world/DespawnCheck\":"
+    ],
     "sigdb/symbols/server.d/world-area.json#world.keep_area.cells": [
       "\"world.keep_area.cells"
     ],
@@ -471,12 +465,6 @@
     ],
     "sigdb/symbols/server.d/world-area.json#world.keep_area.relevance": [
       "\"world.keep_area.relevance"
-    ],
-    "sigdb/symbols/server.d/world-area.json#world/DespawnCheck": [
-      "\"world/DespawnCheck\":"
-    ],
-    "sigdb/symbols/server.d/world-area.json#world/ObserverList": [
-      "\"world/ObserverList\":"
     ],
     "sigdb/symbols/server.d/world-area.json#world/SceneCellUnload": [
       "\"world/SceneCellUnload\":"

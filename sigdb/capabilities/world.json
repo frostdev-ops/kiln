@@ -51,7 +51,7 @@
       "evidence": [
         "native/services/world/kiln_world_aitarget_internal.h",
         "native/services/world/ai_target_codec.h",
-        "native/services/world/ai_target_codec.h#forget_slot",
+        "native/services/world/ai_target_codec.h#slot_of",
         "native/services/world/ai_target_layout.h#read_layout",
         "native/services/world/gate_ai_target.h#Backend::Backend",
         "native/services/world/gate_ai_target.h#Backend::write_now",
@@ -354,7 +354,7 @@
         "Systems.PredictionCapability"
       ],
       "evidence": [
-        "native/services/world/wraps.cpp#kPredictionText",
+        "native/services/world/wraps.cpp#report_client_rows",
         "native/services/world/wraps.cpp#prediction_wraps_on"
       ],
       "confidence": "checked"
@@ -787,7 +787,7 @@
       ],
       "evidence": [
         "native/services/world/world.cpp#resolve",
-        "native/services/world/programs.cpp#table_closed",
+        "native/services/world/programs.cpp#on_world",
         "native/services/world/programs.cpp#programs_init",
         "native/services/world/world_internal.h#EngineDesc"
       ],
@@ -893,7 +893,7 @@
       "inputs": {
         "capabilities": ["world.lifecycle", "tick.wait_jobs", "queries.voxel_ray", "kiln.window_clock"]
       },
-      "evidence": ["docs/re/rider-realm.md#rider-collision-and-voxel-query-geometry", "native/services/world/tests/rider_realm_test.cpp#main"],
+      "evidence": ["docs/re/rider-realm.md", "native/services/world/tests/rider_realm_test.cpp#main"],
       "confidence": "checked"
     },
     "kiln.internal.rider_realm": {
@@ -1047,7 +1047,7 @@
       ],
       "evidence": [
         "native/services/world/game_programs.cpp#game_programs_resolve",
-        "native/services/world/game_programs.cpp#mask_at",
+        "native/services/world/game_programs.cpp#mask_pre",
         "native/services/world/game_programs.cpp#lab_parallel"
       ],
       "confidence": "checked",
@@ -1114,7 +1114,7 @@
         "native/services/world/world.cpp#resolve",
         "native/services/world/teleport.cpp#stage",
         "native/services/world/teleport.cpp#teleport_in_program",
-        "native/services/world/transform_layout.h#TransformSource::fits"
+        "native/services/world/transform_layout.h"
       ],
       "confidence": "checked",
       "note": "Since 0.2.0-dev.32.15 the transform fields are read by name through kiln.types, including their scalar kinds, widths and enclosing component bounds. Missing transform fields refuse only teleport/transform operations that read them; position reads and scale writes remain independent. The existing bounded byte codecs refuse fields outside their capacity. Trailing Teleport fields remain sigdb constants."
@@ -1182,8 +1182,8 @@
         "World.WriteAt"
       ],
       "evidence": [
-        "managed/services/Kiln.World/WorldCapabilities.cs#WorldCapabilities.Refresh",
-        "native/services/world/writes.cpp#EngineStore::iter",
+        "managed/services/Kiln.World/WorldCapabilities.cs#WorldCapabilities",
+        "native/services/world/writes.cpp#EngineStore",
         "native/services/world/programs.cpp#write_other",
         "native/services/world/world.cpp#resolve"
       ],
@@ -1230,7 +1230,7 @@
         "World.SetTransformScale"
       ],
       "evidence": [
-        "managed/services/Kiln.World/TransformScale.cs#TransformScale.Capability",
+        "managed/services/Kiln.World/TransformScale.cs#TransformScale",
         "managed/services/Kiln.World/TransformScale.cs#TransformScale.Resolve"
       ],
       "confidence": "checked",
@@ -1384,7 +1384,7 @@
       ],
       "evidence": [
         "native/services/world/area.cpp#report_row",
-        "managed/services/Kiln.World/KeepArea.cs#World.KeepAreaDefaultDuration",
+        "managed/services/Kiln.World/KeepArea.cs#World",
         "managed/services/Kiln.World/WorldRows.cs#WorldRows.Report"
       ],
       "confidence": "checked",
@@ -1437,8 +1437,8 @@
       "evidence": [
         "sigdb/symbols/server.d/world-area.json#world/SceneCellUnload",
         "sigdb/symbols/server.d/world-area.json#world.keep_area.cells",
-        "native/services/world/area.cpp#cell_body",
-        "native/services/world/area_core.h#cell_touches"
+        "native/services/world/area.cpp#on_unload",
+        "native/services/world/area_core.h#cell_corner"
       ],
       "confidence": "checked",
       "note": "Hooked only when the first lease asks for it. Server world only (the storage is compared with kiln.world's server world). Town Portals 2.0.4 (GreeneyeDS / Greeneye0, MIT) showed each site; docs/re/world.md 'Keeping a far area'."
@@ -1501,9 +1501,9 @@
         "World.KeepAreaLoaded (KeepAreaParts.Creatures)"
       ],
       "evidence": [
-        "sigdb/symbols/server.d/world-area.json#world/DespawnCheck",
+        "sigdb/symbols/server.d/world-area.json#symbols",
         "sigdb/symbols/server.d/world-area.json#world.keep_area.creatures",
-        "native/services/world/area.cpp#CreatureCtx",
+        "native/services/world/area.cpp#creature_body",
         "native/services/world/area.cpp#area_ready"
       ],
       "confidence": "checked",
@@ -1567,9 +1567,9 @@
         "World.KeepAreaLoaded (KeepAreaParts.Relevance, with a player slot)"
       ],
       "evidence": [
-        "sigdb/symbols/server.d/world-area.json#world/ObserverList",
+        "sigdb/symbols/server.d/world-area.json#symbols",
         "sigdb/symbols/server.d/world-area.json#world.keep_area.relevance",
-        "native/services/world/area.cpp#RelevanceCtx",
+        "native/services/world/area.cpp#relevance_body",
         "native/services/world/area_core.h#send_factor"
       ],
       "confidence": "checked",
@@ -1645,7 +1645,7 @@
       ],
       "evidence": [
         "native/services/world/kiln_world_lifetime_internal.h",
-        "native/services/world/lifetime.cpp#t_ready",
+        "native/services/world/lifetime.cpp#t_current",
         "native/services/world/lifetime.cpp#lifetime_publish"
       ],
       "confidence": "checked",

@@ -97,11 +97,11 @@
     "native/core/abi/services/kiln_visuals.h#KILN_VISUALS_SERVICE": [
       "#define KILN_VISUALS_SERVICE"
     ],
-    "native/core/src/api.cpp#kBodyPhysicsService": [
-      "constexpr std::string_view kBodyPhysicsService"
-    ],
     "native/core/src/api.cpp#kCreatureModelService": [
       "constexpr std::string_view kCreatureModelService"
+    ],
+    "native/core/src/api.cpp#kZoneBoxService": [
+      "// kiln-gameplay's exact"
     ],
     "native/services/visuals/attachment_visibility.h#VisibilityPlan::apply": [
       "if (snapshot() == rows"

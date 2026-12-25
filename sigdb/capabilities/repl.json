@@ -35,7 +35,7 @@
             "native/services/repl/layout.h#kCtxNewList kCtxNewList 0x8dba0",
             "native/services/repl/layout.h#static_assert Batch.sent at +0x14"
           ],
-          "at": "native/services/repl/loopback.cpp#force_relevant"
+          "at": "native/services/repl/loopback.cpp#capture_batch"
         }
       ],
       "api": [
@@ -72,7 +72,7 @@
           "literals": [
             "native/services/repl/layout.h#kCtxNewList kCtxNewList 0x8dba0"
           ],
-          "at": "native/services/repl/loopback.cpp#force_relevant"
+          "at": "native/services/repl/loopback.cpp#capture_batch"
         }
       ],
       "api": [
@@ -158,7 +158,7 @@
             "native/services/repl/messages.cpp#messages_start dispatch read-result stack offsets -0x68/-0x60",
             "native/services/repl/messages.cpp#messages_start client dispatch stack offsets -0x18/-0x10"
           ],
-          "at": "native/services/repl/messages.cpp#on_alloc_after"
+          "at": "native/services/repl/messages.cpp#on_commit_before"
         },
         {
           "what": "inject: a message allocated, copied and committed on a server peer's machine socket",
@@ -253,7 +253,7 @@
         "KilnReplApi.watch"
       ],
       "evidence": [
-        "native/services/repl/client.cpp#on_store_before",
+        "native/services/repl/client.cpp#decode_after",
         "native/services/repl/client.cpp#client_init",
         "native/services/repl/client.cpp#apply"
       ],
@@ -340,7 +340,7 @@
         "native/services/repl/filter.cpp#on_snapshot_after",
         "native/services/repl/filter.cpp#filter_after",
         "native/services/repl/filter.cpp#filter_start",
-        "native/services/repl/wire.h#Part"
+        "native/services/repl/wire.h#state_parts"
       ],
       "confidence": "checked"
     },
@@ -438,7 +438,7 @@
             "native/services/repl/loopback.cpp#kFakeMax kFakeMax 0x2000 per-message maximum",
             "native/services/repl/layout.h Item12 layout (machine, slot, pad, max4, ...)"
           ],
-          "at": "native/services/repl/loopback.cpp#PrepareCall::items"
+          "at": "native/services/repl/loopback.cpp#prepare_items"
         },
         {
           "what": "forced entities appended to a fake context's newly-relevant list",
@@ -529,7 +529,7 @@
         "native/services/repl/messages.cpp",
         "native/services/repl/messages.cpp#messages_start",
         "native/services/repl/messages.cpp#rx_dispatch",
-        "native/services/repl/msgcore.h#rx_set_size"
+        "native/services/repl/msgcore.h#rx_peer_key"
       ],
       "confidence": "checked"
     },
@@ -575,7 +575,7 @@
         "native/services/repl/messages.cpp",
         "native/services/repl/messages.cpp#messages_start",
         "native/services/repl/messages.cpp#rx_dispatch",
-        "native/services/repl/msgcore.h#rx_set_size"
+        "native/services/repl/msgcore.h#rx_peer_key"
       ],
       "confidence": "checked"
     },
@@ -668,11 +668,11 @@
       ],
       "evidence": [
         "native/services/repl/repl.cpp#resolve_observe",
-        "native/services/repl/repl.cpp#send_step_subs",
+        "native/services/repl/repl.cpp#on_send_step_before",
         "native/services/repl/repl.cpp#read_registry_raw",
-        "native/services/repl/stats.cpp#on_cb_after",
+        "native/services/repl/stats.cpp",
         "native/services/repl/watch.cpp#on_delta_before",
-        "native/services/repl/layout.h#kWriterWorld"
+        "native/services/repl/layout.h"
       ],
       "confidence": "checked",
       "note": "every detour calls the original once and returns its result; the stats and watches only record (reads through the captured WriterArgs, unchanged-counter and state-index offsets, captured_layout.h, and compiled-in registry offsets: layout.h). Send watches and captures also read the entity record's template (spawn/record.template): without it they refuse alone (KILN_ERR_UNAVAILABLE) and the row stays on (0.2.0-dev.32.15)"
@@ -733,8 +733,8 @@
       ],
       "evidence": [
         "native/services/repl/touch.cpp",
-        "native/services/repl/touch.cpp#touch_start",
-        "native/services/repl/touch.cpp#g_batch"
+        "native/services/repl/touch.cpp#touch_ready",
+        "native/services/repl/touch.cpp#touch_each"
       ],
       "confidence": "checked",
       "note": "repl/MarkReplication is reached through the game's WriteOther -> WriteMark inside kiln.world's program, not called by kiln.repl directly"

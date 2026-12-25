@@ -94,8 +94,16 @@ cited code changed. Look whether the entry still holds, correct it if not, and t
 
 - `pipe fix capdeps` (or `capdeps.py --fix`) follows a renamed function, gives new citations their snippet and drops
   snippets no citation needs. You may also write a new citation as `<file>:<line>`: it becomes the name of the function
-  around that line. A branch from the time of line citations runs it **before** it merges;
+  around that line, a range the name of what holds most of it, or the whole file;
 - `capdeps.py --accept '<file>#<name>'` says that the code changed and the entry still holds.
+
+A branch that still has line citations gets the same names as every other branch, in one of two ways:
+
+- it has few of its own: merge, resolve the manifests (its own citations may stay lines), leave the files in `anchors/` as the
+  merge made them, and run `capdeps.py --fix` in that working tree. It finds each line by the snippets of both sides, which it
+  reads from git, so it does not matter that the code moved. (`pipe fix` works on a copy without git: not for this.)
+- it has many: before the merge `git checkout origin/main -- tools/capdeps`, `capdeps.py --fix`, commit, then merge. Only what
+  both sides really changed is left as a conflict.
 
 ## Check
 

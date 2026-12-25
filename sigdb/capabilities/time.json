@@ -64,7 +64,7 @@
           "constants": [
             "time/daytime.scale"
           ],
-          "at": "native/services/time/time.cpp#ScaleFrame"
+          "at": "native/services/time/time.cpp#on_set_scale_before"
         },
         {
           "what": "weather layers cleared, re-rolled or started with a chosen phenomenon",
@@ -199,7 +199,7 @@
           "constants": [
             "time/daytime.scale"
           ],
-          "at": "native/services/time/time.cpp#ScaleFrame"
+          "at": "native/services/time/time.cpp#on_set_scale_before"
         },
         {
           "what": "Kiln's held speed set by calling the original setter (re-anchor, scale, change counter: the game's code)",
@@ -216,7 +216,7 @@
       ],
       "evidence": [
         "native/services/time/time.cpp#kiln_plugin_main",
-        "native/services/time/time.cpp#ScaleFrame",
+        "native/services/time/time.cpp#on_set_scale_before",
         "native/services/time/time.cpp#g_call_set_scale"
       ],
       "confidence": "checked"
@@ -334,7 +334,7 @@
         "Time.State"
       ],
       "evidence": [
-        "native/services/time/time.cpp#on_send_server_info_before",
+        "native/services/time/time.cpp#on_send_server_info_after",
         "native/services/time/time.cpp#kiln_plugin_main"
       ],
       "confidence": "checked",
@@ -389,7 +389,7 @@
         "Time.Weather"
       ],
       "evidence": [
-        "native/services/time/time.cpp#on_set_scale_after",
+        "native/services/time/time.cpp#on_weather_update_after",
         "native/services/time/time.cpp#reset_weather",
         "native/services/time/time.cpp#kiln_plugin_main"
       ],
@@ -475,9 +475,9 @@
       ],
       "evidence": [
         "native/services/time/time.cpp#kiln_plugin_main",
-        "native/services/time/time.cpp#WeatherTableOffsets",
+        "native/services/time/time.cpp#kPhenGuid",
         "native/services/time/time.cpp#run_weather_op",
-        "native/services/time/time.cpp#LayersFrame"
+        "native/services/time/time.cpp#on_weather_layers_before"
       ],
       "confidence": "checked",
       "note": "the resource layout is checked only against literal sizes (weather_layout_ok), not against reflection by name: the WeatherSystem*Resource member offsets are compiled in. WeatherStartPhenomenon is captured as a rel32 call target by the fragment @time.weather_start (not a declared symbol); that fragment stands for it in via."

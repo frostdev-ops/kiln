@@ -33,10 +33,10 @@
         "Water.Column"
       ],
       "evidence": [
-        "managed/services/Kiln.Build/Water.cs#Water.World",
+        "managed/services/Kiln.Build/Water.cs#Water.Available",
         "managed/services/Kiln.Build/Water.cs#Water.Run",
         "managed/services/Kiln.Build/WaterWorld.cs#NativeWaterWrites",
-        "managed/services/Kiln.Build/Journal.cs#JournalReversal.Step"
+        "managed/services/Kiln.Build/Journal.cs#JournalReversal"
       ],
       "confidence": "checked",
       "note": "Since 0.2.0-dev.32.17. Requested base/zone/persistence rules are checked per operation, and again before every undo, redo or rollback water write. WaterBehaviour is read from reflected data by name. No managed game offsets, material-id tables or new native hook. Runtime behavior remains unverified in a game."
@@ -61,7 +61,7 @@
         "Build.SurfaceAsync"
       ],
       "evidence": [
-        "managed/services/Kiln.Build/Surface.cs#Build.SurfaceAvailable",
+        "managed/services/Kiln.Build/Surface.cs#Build.Surface",
         "managed/services/Kiln.Build/Build.cs#Build.ReportCapabilities"
       ],
       "confidence": "checked",
@@ -122,7 +122,7 @@
       ],
       "evidence": [
         "managed/services/Kiln.Build/Build.cs#Build.ReportCapabilities",
-        "managed/services/Kiln.Build/BaseLimits.cs#Build.BaseLimits"
+        "managed/services/Kiln.Build/BaseLimits.cs#Build"
       ],
       "confidence": "checked",
       "note": "reads kiln.base_rules' state JSON and the world's NetworkServerProgress component through World.TryRead with a compiled C# struct; writes nothing"
@@ -398,7 +398,7 @@
       ],
       "evidence": [
         "native/services/build/block_runtime.cpp#block_caps",
-        "native/services/build/block_runtime.cpp#break_box",
+        "native/services/build/block_runtime.cpp#break_box_owned",
         "native/services/build/block_ops.cpp#break_box",
         "managed/services/Kiln.Build/Blocks.cs#Build.BreakBox"
       ],
@@ -468,7 +468,7 @@
         }
       ],
       "evidence": [
-        "native/services/build/drop_fields.h#drop_fields",
+        "native/services/build/drop_fields.h",
         "native/services/build/block_engine_win.cpp#block_drop_read",
         "native/services/build/block_ops.cpp#break_box",
         "native/services/build/tests/block_drops_test.cpp"
@@ -615,7 +615,7 @@
       },
       "evidence": [
         "native/services/build/build.cpp#resolve",
-        "native/services/build/props.cpp#item_material",
+        "native/services/build/props.cpp#item_template",
         "native/services/build/props.cpp#item_info"
       ],
       "confidence": "checked",
@@ -671,15 +671,15 @@
           "via": [
             "build/WaterSaveRecord"
           ],
-          "at": "native/services/build/regions.cpp#t_water_box"
+          "at": "native/services/build/regions.cpp#on_water_save_before"
         }
       ],
       "evidence": [
         "native/services/build/build.cpp#resolve",
         "native/services/build/regions.cpp#on_save_regions_after",
         "native/services/build/regions.cpp#regions_install",
-        "native/services/build/regions.cpp#GameArray",
-        "native/services/build/regions.cpp#water_save_bounds"
+        "native/services/build/regions.cpp#append",
+        "native/services/build/regions.cpp#fix_base_water_save_setting"
       ],
       "confidence": "checked",
       "note": "build/bzs.bases_data is declared but not read by kiln.build"
@@ -724,7 +724,7 @@
         }
       ],
       "evidence": [
-        "native/services/build/regions.cpp#kCallersRow",
+        "native/services/build/regions.cpp#sites_notice",
         "native/services/build/regions.cpp#regions_install"
       ],
       "confidence": "checked"
@@ -840,7 +840,7 @@
       ],
       "evidence": [
         "managed/services/Kiln.Build/Structures.cs#Build.StructuresAvailable",
-        "managed/services/Kiln.Build/Structures.cs#BuildStructures.Rows",
+        "managed/services/Kiln.Build/Structures.cs#BuildStructures.ReportRow",
         "managed/services/Kiln.Build/Structures.cs#BuildStructures.Register",
         "managed/services/Kiln.Build/Structures.cs#BuildStructures.GameWorld",
         "managed/services/Kiln.Content/GameData.cs#GameDataSectionStarter.readonly"
@@ -888,7 +888,7 @@
       ],
       "evidence": [
         "native/services/build/build.cpp#tasks_ready",
-        "native/services/build/voxel_tasks.cpp#has_gate",
+        "native/services/build/voxel_tasks.cpp#Grid::configure",
         "native/services/build/voxel_tasks.cpp#Grid::grid_for_session"
       ],
       "confidence": "checked",
@@ -967,11 +967,11 @@
       ],
       "evidence": [
         "native/services/build/regions.cpp#on_save_regions_after",
-        "native/services/build/voxel_save.cpp#read_sizes",
+        "native/services/build/voxel_save.cpp#LevelLayout",
         "native/services/build/voxel_save.cpp#begin",
         "native/services/build/voxel_save.cpp#same_materials",
         "native/services/build/voxel_save.cpp#after",
-        "native/services/build/voxel_save.h#decode"
+        "native/services/build/voxel_save.h#FlatKeySet::insert"
       ],
       "confidence": "checked",
       "note": "The feature resolves the optional writer gate and both world material offsets. The default compactBaseTerrain handler also needs the world save on the server tick thread and readable baked columns. Any unresolved record keeps its original bytes."
@@ -1070,7 +1070,7 @@
         "native/services/build/voxel_store_dynamic.cpp#kiln_dyn_tlsf_alloc",
         "native/services/build/voxel_store_dynamic.cpp#store_growth_install",
         "native/services/build/voxel_store_dynamic.cpp#voxel_store_dynamic_install",
-        "managed/services/Kiln.Network/VoxelStoreGate.cs#VoxelStoreGate.IsOverVanillaEnvelope"
+        "managed/services/Kiln.Network/VoxelStoreGate.cs#VoxelStoreGate"
       ],
       "confidence": "checked",
       "note": "Since 0.2.0-dev.33.10. Default on (kiln/config/build.json voxelStoreDynamic: true, voxelStoreMaxMiB: 0 = uncapped). Fails closed to stock 38 MiB Solid VoxelStore if any symbol, constant, layout invariant, or 5-slot vtable check fails. Since 0.2.0-dev.33.17 the registry, dispatch vtable and destroy hooks (store_growth.h, store_growth_install) are shared with the Fog store and the water heap (build.water_store_dynamic)."
@@ -1155,7 +1155,7 @@
             "native/services/build/water_store_dynamic.h#kServerHeapName the server heap's name \"WaterData_Server\" (with build/water.heap_size, the one heap Kiln attaches)",
             "native/services/build/water_store_dynamic.h#water_meter_ratio the meter: (used - sub-heap) over (capacity + OS headroom, or the cap) - sub-heap"
           ],
-          "at": "native/services/build/water_store_dynamic.cpp#on_water_heap_create_after"
+          "at": "native/services/build/water_store_dynamic.cpp#on_water_display_create_after"
         },
         {
           "what": "The shared dispatch vtable's Water slots: grow-then-hand-back alloc, routed free, the pools' release line.",
@@ -1167,9 +1167,9 @@
         }
       ],
       "evidence": [
-        "native/services/build/water_store_dynamic.h#engine_config",
+        "native/services/build/water_store_dynamic.h",
         "native/services/build/water_store_dynamic.cpp#world_install",
-        "sigdb/symbols/server.d/build.json#build/WaterHeapCreate",
+        "sigdb/symbols/server.d/build.json#symbols",
         "docs/re/world.md#the-water-store-world-capacity-water-since-020-dev3317"
       ],
       "confidence": "checked",
@@ -1211,8 +1211,8 @@
         }
       ],
       "evidence": [
-        "native/services/build/water_wake.h#FailedSet",
-        "native/services/build/water_wake.cpp#on_maintenance",
+        "native/services/build/water_wake.h",
+        "native/services/build/water_wake.cpp",
         "sigdb/symbols/server.d/build.json#@build/WaterMaintenance.retry",
         "docs/re/world.md#the-water-store-world-capacity-water-since-020-dev3317"
       ],
@@ -1298,9 +1298,9 @@
         }
       ],
       "evidence": [
-        "native/services/build/water_store_dynamic.h#kDisplayHeapName",
+        "native/services/build/water_store_dynamic.h",
         "native/services/build/water_store_dynamic.cpp#display_install",
-        "sigdb/symbols/client.d/build.json#build/WaterDisplayCreate",
+        "sigdb/symbols/client.d/build.json",
         "docs/re/world.md#a-players-water-display-memory-since-020-dev3317"
       ],
       "confidence": "checked",
@@ -1360,9 +1360,9 @@
         }
       ],
       "evidence": [
-        "sigdb/symbols/server.d/build.json#build/FogJobPush",
+        "sigdb/symbols/server.d/build.json#symbols",
         "native/services/build/fog_jobs.h#tail",
-        "native/services/build/fog_jobs.cpp#on_push",
+        "native/services/build/fog_jobs.cpp#on_update",
         "docs/re/build.md#19-the-fog-voxelworlds-16-slot-job-queue-and-the-shroud-over-flame-altar-bases-past-the-16th-3312"
       ],
       "confidence": "checked",

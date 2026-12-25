@@ -156,7 +156,7 @@
             "abilities/TriggerSequence",
             "gameplay/DeliverEvents"
           ],
-          "at": "native/services/players/playerstate.cpp#guarded_reset"
+          "at": "native/services/players/playerstate.cpp#t_cancel_action"
         }
       ],
       "api": [
@@ -400,7 +400,7 @@
         "KILN_PLAYER_IN_GAMEPLAY"
       ],
       "evidence": [
-        "native/services/players/players.cpp#g_gameplay_on",
+        "native/services/players/players.cpp#report_gameplay",
         "native/services/players/players.cpp#on_pre",
         "native/services/players/playerstate.cpp#resolve_all",
         "native/services/players/playerstate.cpp#gameplay_of"
@@ -468,7 +468,7 @@
         "Player.ShowGear"
       ],
       "evidence": [
-        "native/core/abi/services/kiln_playerstate.h#KilnPlayerStateApi::gear_visibility",
+        "native/core/abi/services/kiln_playerstate.h#KilnPlayerStateApi::set_gear_visibility",
         "native/services/players/gear_visibility.cpp#resolve_layout_locked",
         "native/services/players/gear_visibility.cpp#on_world_change",
         "native/services/players/gear_visibility.cpp#on_world_result",
@@ -477,7 +477,7 @@
         "native/services/players/players.cpp#declare_invisible_writes",
         "managed/services/Kiln.Players/PlayerGearVisibility.cs#PlayerGearVisibilityResult.Ok",
         "managed/services/Kiln.Players/PlayerGearVisibility.cs#PlayerGearVisibilityRuntime.CompletePending",
-        "managed/services/Kiln.Players/PlayerGearVisibility.cs#PlayerGearVisibilityRuntime.RecordPersisted"
+        "managed/services/Kiln.Players/PlayerGearVisibility.cs#PlayerGearVisibilityRuntime"
       ],
       "confidence": "checked",
       "note": "Reads five Hide* flags and submits tracked server writes through kiln.world. Confirmation requires a later read of the selected bits in the same session. PlayerState usage 0x10|0x1 is static evidence of replication eligibility. Since 0.2.0-dev.33.4 the requested slots are also held in the server's copy of the player's own Hide settings, because the game copies those into PlayerState every step (player_control_not_predicted; static evidence only). Client rendering and synchronization remain unverified. Kiln.Saves stages confirmed slots in a world-scoped sidecar keyed by account and character. Restart recovery requires the generation containing that record to commit."
@@ -533,7 +533,7 @@
       "writes": [
         {
           "what": "banned or kicked players disconnected (Kiln's ban list enforced through Kiln.Network)",
-          "at": "managed/services/Kiln.Players/PlayerAdmin.cs#Bans"
+          "at": "managed/services/Kiln.Players/PlayerAdmin.cs#Bans.Add"
         }
       ],
       "api": [
@@ -542,7 +542,7 @@
       ],
       "evidence": [
         "managed/services/Kiln.Players/PlayerAdmin.cs",
-        "managed/services/Kiln.Players/PlayerAdmin.cs#Bans"
+        "managed/services/Kiln.Players/PlayerAdmin.cs#Bans.Add"
       ],
       "confidence": "checked",
       "note": "the list is Kiln data; enforcing it disconnects a player (a game effect)"
@@ -858,7 +858,7 @@
       "evidence": [
         "native/services/players/progression.cpp#PlanOps",
         "native/services/players/progression.cpp#apply_skill",
-        "native/services/players/progression.cpp#g_ring"
+        "native/services/players/progression.cpp#observe"
       ],
       "confidence": "checked"
     },
@@ -1093,7 +1093,7 @@
         "Progression.SkillPoints"
       ],
       "evidence": [
-        "native/services/players/progression.cpp#know_block",
+        "native/services/players/progression.cpp#hk_knowledge_points",
         "sigdb/symbols/server.d/progression.json#@players/KnowledgePoints.rewards"
       ],
       "confidence": "checked",
@@ -1123,7 +1123,7 @@
       "evidence": [
         "sigdb/symbols/server.d/progression.json#@players/XpGained.fields",
         "sigdb/symbols/server.d/progression.json#players.xp_gained",
-        "native/services/players/progression.cpp#g_xp_prog",
+        "native/services/players/progression.cpp#register_xp_program",
         "native/services/players/progression.cpp#main"
       ],
       "confidence": "checked",
@@ -1249,7 +1249,7 @@
         }
       ],
       "evidence": [
-        "native/services/players/tests/action_holds_sigdb_test.py#test"
+        "native/services/players/tests/action_holds_sigdb_test.py"
       ],
       "confidence": "checked"
     },
@@ -1271,7 +1271,7 @@
         }
       ],
       "evidence": [
-        "native/services/players/tests/action_holds_sigdb_test.py#test"
+        "native/services/players/tests/action_holds_sigdb_test.py"
       ],
       "confidence": "checked"
     },
@@ -1344,7 +1344,7 @@
         }
       ],
       "evidence": [
-        "native/services/players/tests/action_holds_sigdb_test.py#match",
+        "native/services/players/tests/action_holds_sigdb_test.py#test",
         "mods/tests/action-holds-test/ActionHoldsTestMod.cs#ActionHoldsTestMod.BuildingProbe"
       ],
       "confidence": "checked"
@@ -1367,7 +1367,7 @@
         }
       ],
       "evidence": [
-        "native/services/players/tests/action_holds_sigdb_test.py#test"
+        "native/services/players/tests/action_holds_sigdb_test.py"
       ],
       "confidence": "checked",
       "note": "This row identifies the hint hook; logical Glider input suppression in playerHolds/Frame prevents deployment and stamina cost (verified by mods/tests/action-holds-test)."

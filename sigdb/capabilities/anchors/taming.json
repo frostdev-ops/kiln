@@ -9,14 +9,14 @@
     "managed/services/Kiln.Taming/AnimalProduce.cs#ProduceRuntime.SetTimeLeft": [
       "return World.SetTimer(e, ns);"
     ],
+    "managed/services/Kiln.Taming/NativeTaming.cs#NativeTaming": [
+      "/// <summary>The capability of <"
+    ],
     "managed/services/Kiln.Taming/NativeTaming.cs#NativeTaming.BaitCapability": [
-      "/// <summary>The capability of <",
       "public const string BaitCapability"
     ],
-    "managed/services/Kiln.Taming/NativeTaming.cs#NativeTamingRuntime.ActorShape": [
-      "private static readonly ReflectedShape ActorShape"
-    ],
-    "managed/services/Kiln.Taming/NativeTaming.cs#NativeTamingRuntime.Hosts": [
+    "managed/services/Kiln.Taming/NativeTaming.cs#NativeTamingRuntime": [
+      "private static readonly ReflectedShape ActorShape",
       "private static Dictionary"
     ],
     "managed/services/Kiln.Taming/Taming.cs#Taming.ServiceCapability": [

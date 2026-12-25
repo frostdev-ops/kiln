@@ -92,7 +92,7 @@
         "HammerMaterials.Available"
       ],
       "evidence": [
-        "sigdb/symbols/server.d/gameplay-hammer.json#symbols",
+        "sigdb/symbols/server.d/gameplay-hammer.json",
         "native/services/gameplay/hammer.cpp#on_material",
         "native/services/gameplay/hammer.cpp#hammer_register"
       ],
@@ -172,7 +172,7 @@
       ],
       "evidence": [
         "native/services/gameplay/gameplay.cpp#resolve",
-        "native/services/gameplay/hooks.cpp#BuildPending",
+        "native/services/gameplay/hooks.cpp",
         "native/services/gameplay/hooks.cpp#hooks_install"
       ],
       "confidence": "checked",
@@ -338,7 +338,7 @@
       ],
       "evidence": [
         "native/services/gameplay/gameplay.cpp#resolve",
-        "native/services/gameplay/hooks.cpp#CraftPending",
+        "native/services/gameplay/hooks.cpp#on_craft_after",
         "native/services/gameplay/hooks.cpp#hooks_install"
       ],
       "confidence": "checked",
@@ -377,7 +377,7 @@
       ],
       "evidence": [
         "native/services/gameplay/demand_hooks.cpp#publish",
-        "native/services/gameplay/hooks.cpp#CraftPending",
+        "native/services/gameplay/hooks.cpp#on_craft_after",
         "managed/services/Kiln.Gameplay/Gameplay.cs#Gameplay.HookRows"
       ],
       "confidence": "checked",
@@ -454,7 +454,7 @@
       ],
       "evidence": [
         "native/services/gameplay/gameplay.cpp#resolve",
-        "native/services/gameplay/intercept.cpp"
+        "native/services/gameplay/intercept.cpp#discard_event"
       ],
       "confidence": "checked"
     },
@@ -503,7 +503,7 @@
       ],
       "evidence": [
         "native/services/gameplay/entities.cpp#entities_install",
-        "native/services/gameplay/entities.cpp#on_create_after",
+        "native/services/gameplay/entities.cpp#on_destroy_before",
         "native/services/gameplay/entities.cpp#entities_post"
       ],
       "confidence": "checked",
@@ -663,7 +663,7 @@
       ],
       "evidence": [
         "managed/services/Kiln.Gameplay/GrappleTargets.cs#GrappleTargets.Decide",
-        "managed/services/Kiln.Gameplay/GrappleNet.cs#GrappleHandshake.FromClient",
+        "managed/services/Kiln.Gameplay/GrappleNet.cs#GrappleHandshake",
         "managed/services/Kiln.Gameplay/GrappleNative.cs#GrappleNative.Dispatch"
       ],
       "confidence": "checked",
@@ -726,7 +726,7 @@
         "GrappleTargets.Available"
       ],
       "evidence": [
-        "sigdb/symbols/server.d/grapple.json#gameplay/GrappleSelect",
+        "sigdb/symbols/server.d/grapple.json",
         "native/services/gameplay/tests/grapple_sigdb_test.py#side_check",
         "native/services/gameplay/grapple.cpp#on_pull_check"
       ],
@@ -902,7 +902,7 @@
       "class": 1,
       "game": false,
       "evidence": [
-        "managed/services/Kiln.Gameplay/GameplayCapabilities.cs#Gameplay"
+        "managed/services/Kiln.Gameplay/GameplayCapabilities.cs"
       ],
       "confidence": "checked",
       "note": "Always reported unavailable (reserved: the client prompt is not built in this version); touches nothing."
@@ -922,8 +922,8 @@
       },
       "evidence": [
         "native/services/gameplay/gameplay.cpp#resolve",
-        "native/services/gameplay/intercept.cpp#QueueCtx",
-        "native/services/gameplay/intercept.cpp#read_queue"
+        "native/services/gameplay/intercept.cpp#read_queue",
+        "native/services/gameplay/intercept.cpp#declined_check"
       ],
       "confidence": "checked",
       "note": "Only the DeclinedInteraction delivery check reads it (a diagnostic log line, at most 20 times); nothing is written or steered."
@@ -941,7 +941,7 @@
         "Gameplay.WorkshopRecipes"
       ],
       "evidence": [
-        "native/services/gameplay/recipes.cpp#recipes_init"
+        "native/services/gameplay/recipes.cpp#recipe"
       ],
       "confidence": "checked",
       "note": "Calls the game's RecipeFind and reads the recipe registry (gameplay/recipes.*) under SEH; a workshop's list with the sizes in content/RecipeFinishLoading's running code, when they fit together, else the build record's."
@@ -997,7 +997,7 @@
       ],
       "evidence": [
         "native/services/gameplay/gameplay.cpp#resolve",
-        "native/services/gameplay/hooks.cpp#SpawnPending",
+        "native/services/gameplay/hooks.cpp#on_spawn_before",
         "native/services/gameplay/hooks.cpp#hooks_post"
       ],
       "confidence": "checked"
@@ -1056,7 +1056,7 @@
       ],
       "evidence": [
         "native/services/gameplay/demand_hooks.cpp#publish",
-        "native/services/gameplay/hooks.cpp#SpawnPending",
+        "native/services/gameplay/hooks.cpp#on_spawn_before",
         "managed/services/Kiln.Gameplay/Gameplay.cs#Gameplay.CheckBuildProtection"
       ],
       "confidence": "checked",
@@ -1169,7 +1169,7 @@
       ],
       "evidence": [
         "native/services/gameplay/demand_hooks.cpp#publish",
-        "native/services/gameplay/hooks.cpp#TerraPending",
+        "native/services/gameplay/hooks.cpp#on_terraform_before",
         "managed/services/Kiln.Gameplay/Gameplay.cs#Gameplay.CheckBuildProtection"
       ],
       "confidence": "checked",
@@ -1266,7 +1266,7 @@
       "evidence": [
         "native/services/gameplay/protect.cpp#kind_of",
         "native/services/gameplay/protect.cpp#transfer_judge",
-        "native/services/gameplay/protect_core.h#kTransferTypeDestroy"
+        "native/services/gameplay/protect_core.h#transfer_path"
       ],
       "confidence": "checked"
     },
@@ -1667,7 +1667,7 @@
         "Kiln.HammerMaterials"
       ],
       "evidence": [
-        "native/services/gameplay/hammer.cpp#h_set"
+        "native/services/gameplay/hammer.cpp#kTable"
       ],
       "confidence": "checked",
       "note": "since 0.2.0-dev.32.16; four members (set, clear, get, status); set checks gameplay.hammer_material's link and refuses while it is off"
@@ -1746,7 +1746,7 @@
         "AltarActionEvent"
       ],
       "evidence": [
-        "native/services/gameplay/protect.cpp#object_check_host",
+        "native/services/gameplay/protect.cpp#protect_resolve",
         "native/services/gameplay/protect.cpp#on_items_transfer",
         "native/services/gameplay/protect_core.h#pending"
       ],

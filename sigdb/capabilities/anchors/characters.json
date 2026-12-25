@@ -27,23 +27,21 @@
       "{knowledge_hook, targets",
       "{parse_hook, targets"
     ],
-    "native/services/characters/server_transport.cpp#plan_spawn": [
-      "const char* plan_spawn"
-    ],
     "native/services/characters/server_transport.cpp#qualify": [
       "const char* qualify("
     ],
     "native/services/characters/server_transport.cpp#request_knowledge": [
       "void request_knowledge"
     ],
+    "native/services/characters/server_transport.cpp#send": [
+      "// Only state 3 sends"
+    ],
     "native/services/characters/server_transport.cpp#spawn": [
+      "SpawnResult* spawn(SpawnResult",
       "std::memcpy(record + layout.character"
     ],
     "native/services/characters/server_transport.cpp#swap": [
       "const char* swap(KilnCharacterDispatch"
-    ],
-    "native/services/characters/server_transport.cpp#write": [
-      "void write(Replication"
     ],
     "native/services/characters/server_wire.h#Replication": [
       "uint8_t state, pad1["

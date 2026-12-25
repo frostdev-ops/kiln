@@ -13,20 +13,20 @@
     "native/services/skills/canvas.cpp#work": [
       "void work(bool glide"
     ],
-    "native/services/skills/canvas_logic.h#walk_store": [
-      "template <class On>"
+    "native/services/skills/canvas_logic.h#read_page": [
+      "// Copies the canvas"
     ],
     "native/services/skills/canvas_logic.h#write_glide": [
       "inline bool write_glide"
-    ],
-    "native/services/skills/client_view.cpp#fault": [
-      "std::snprintf(why, sizeof"
     ],
     "native/services/skills/client_view.cpp#init": [
       "g_api = api;"
     ],
     "native/services/skills/client_view.cpp#static_assert": [
       "static_assert(NodeOffsets"
+    ],
+    "native/services/skills/client_view.cpp#take": [
+      "// Reads the tree and"
     ],
     "native/services/skills/look.cpp#hk_visual": [
       "if (!swap_in(at, sizeof mine, mine, &sw))\nturn_off(kColors, g_colors_on, KILN_CAP_REASON_FAULTED, \"a node's glow colours could not be written\");"
@@ -87,6 +87,9 @@
       "Outcome apply(Code& code",
       "if (!code.patch(s.x,"
     ],
+    "native/services/skills/shadow.cpp": [
+      "void on_is_before(gf"
+    ],
     "native/services/skills/shadow.cpp#H_UI": [
       "const uint32_t H_UI ="
     ],
@@ -96,9 +99,6 @@
     "native/services/skills/shadow.cpp#init": [
       "bool init(const KilnApi",
       "g_has_get_component = gf"
-    ],
-    "native/services/skills/shadow.cpp#on_is_before": [
-      "void on_is_before(gf"
     ],
     "native/services/skills/shadow.cpp#sync_shadow_hooks_locked": [
       "gf::Subscription s_is",
@@ -111,14 +111,12 @@
     "native/services/skills/shadow.cpp#write_records": [
       "bool write_records(uintptr_t"
     ],
+    "native/services/skills/skills.cpp": [
+      "struct TreeLoadFrame",
+      "// Where game_request"
+    ],
     "native/services/skills/skills.cpp#Layout::data": [
       "int64_t data = 0x20,"
-    ],
-    "native/services/skills/skills.cpp#TreeLoadFrame": [
-      "struct TreeLoadFrame"
-    ],
-    "native/services/skills/skills.cpp#g_req_mu": [
-      "// Where game_request"
     ],
     "native/services/skills/skills.cpp#handle_failed_check": [
       "void handle_failed_check",
@@ -158,10 +156,8 @@
     "native/services/skills/skills.cpp#t_simulate": [
       "KilnResult KILN_CALL t_simulate"
     ],
-    "native/services/skills/tooltip_values.h#Layout": [
-      "struct Layout {"
-    ],
     "native/services/skills/tooltip_values.h#select": [
+      "// The formatter uses",
       "if (level < it->second"
     ],
     "native/services/skills/tree.cpp": [
@@ -171,13 +167,13 @@
     "native/services/skills/tree.cpp#build": [
       "case 0x1836a3c6u: { float"
     ],
-    "sigdb/symbols/client.d/skills-burst.json#format": [
+    "sigdb/symbols/client.d/skills-burst.json": [
       "\"format\": 1,"
     ],
-    "sigdb/symbols/client.d/skills-canvas.json#format": [
+    "sigdb/symbols/client.d/skills-canvas.json": [
       "\"format\": 1,"
     ],
-    "sigdb/symbols/client.d/skills-look.json#format": [
+    "sigdb/symbols/client.d/skills-look.json": [
       "\"format\": 1,"
     ],
     "sigdb/symbols/client.d/skills-look.json#skills/TreePageDescriptionTag": [
@@ -186,7 +182,7 @@
     "sigdb/symbols/client.d/skills-look.json#skills/TreePageLinkStyle": [
       "\"skills/TreePageLinkStyle\":"
     ],
-    "sigdb/symbols/client.d/skills-page.json#format": [
+    "sigdb/symbols/client.d/skills-page.json": [
       "\"format\": 1,"
     ]
   }

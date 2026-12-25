@@ -57,11 +57,8 @@
     "native/services/tools/hooks/build_area.h#static_assert": [
       "static_assert(sizeof"
     ],
-    "native/services/tools/hooks/presentation.cpp#IdentityFrame": [
-      "struct IdentityFrame"
-    ],
-    "native/services/tools/hooks/presentation.cpp#PreviewFrame": [
-      "struct PreviewFrame {"
+    "native/services/tools/hooks/presentation.cpp#IdentityStack": [
+      "struct IdentityStack"
     ],
     "native/services/tools/hooks/presentation.cpp#RootIdentity::description": [
       "struct RootIdentity {"
@@ -87,11 +84,17 @@
       "kiln_tools_report_hook(KILN_TOOL_HOOK_IDENTITY",
       "if(kiln_tools_hook_installed(KILN_TOOL_HOOK_SELECTOR_BUILDER"
     ],
+    "native/services/tools/hooks/presentation.cpp#on_identity_before": [
+      "void on_identity_before"
+    ],
     "native/services/tools/hooks/presentation.cpp#on_lookup_before": [
       "void on_lookup_before"
     ],
     "native/services/tools/hooks/presentation.cpp#on_preview_after": [
       "if(!ev.cancelled()&&"
+    ],
+    "native/services/tools/hooks/presentation.cpp#on_preview_before": [
+      "void on_preview_before"
     ],
     "native/services/tools/hooks/presentation.cpp#report_caps": [
       "report(\"ui.ammo.list",
@@ -104,9 +107,6 @@
     ],
     "native/services/tools/hooks/presentation.cpp#selector_leave": [
       "if(call->groups&&call"
-    ],
-    "native/services/tools/hooks/terrain_carve.cpp#carve_capability": [
-      "constexpr KilnStr carve_capability"
     ],
     "native/services/tools/hooks/terrain_carve.cpp#kernel_prologue": [
       "constexpr uint8_t kernel_prologue"
@@ -128,14 +128,17 @@
       "void on_kernel_override",
       "const bool ok = ev.call_original"
     ],
+    "native/services/tools/hooks/terrain_carve.cpp#report_capability": [
+      "void report_capability"
+    ],
     "native/services/tools/hooks/terrain_carve.h#brush_size": [
       "constexpr size_t brush_size"
     ],
     "native/services/tools/hooks/terrain_payment.cpp#cell_offset": [
       "constexpr size_t cell_offset"
     ],
-    "native/services/tools/hooks/terrain_payment.cpp#discard_list": [
-      "if (raw) static_cast"
+    "native/services/tools/hooks/terrain_payment.cpp#check_appended_material": [
+      "bool check_appended_material"
     ],
     "native/services/tools/hooks/terrain_payment.cpp#kiln_tools_payment_install": [
       "extern \"C\" bool kiln_tools_payment_install",

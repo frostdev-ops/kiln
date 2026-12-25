@@ -6,7 +6,7 @@
     "managed/services/Kiln.Content/Content.cs#Content.Ready": [
       "public static bool Ready"
     ],
-    "managed/services/Kiln.Content/Content.cs#ContentEntry.SetRef": [
+    "managed/services/Kiln.Content/Content.cs#ContentEntry": [
       "/// (<c>equipment.visualEntity",
       "public IReadOnlyList<string> SetRef("
     ],
@@ -28,7 +28,7 @@
     "managed/services/Kiln.Content/ContentVoxelMaterials.cs#Content.VoxelMaterialsCapability": [
       "/// on both sides where"
     ],
-    "managed/services/Kiln.Content/GearStats.cs#GearStats.Level": [
+    "managed/services/Kiln.Content/GearStats.cs#GearStats": [
       "/// the one <see cref"
     ],
     "managed/services/Kiln.Content/GearStats.cs#GearStats.SetLevels": [
@@ -69,8 +69,8 @@
     "native/services/content/content.cpp#note_table": [
       "e.id = fnv1a(guid, 16"
     ],
-    "native/services/content/content.cpp#on_acquire_before": [
-      "void on_acquire_before"
+    "native/services/content/content.cpp#on_acquire_after": [
+      "void on_acquire_after"
     ],
     "native/services/content/content.cpp#resolve": [
       "void resolve() {",
@@ -125,8 +125,11 @@
     "native/services/content/gamedata_clones.cpp#ensure_perk": [
       "bool ensure_perk(Def"
     ],
+    "native/services/content/gamedata_clones.cpp#map_old_free": [
+      "void map_old_free(const"
+    ],
     "native/services/content/gamedata_clones.cpp#map_old_release": [
-      "void map_old_release",
+      "// The tables earlier",
       "} else if (!g_perk_map_destroy"
     ],
     "native/services/content/gamedata_clones.cpp#map_room": [
@@ -142,9 +145,6 @@
     ],
     "native/services/content/gamedata_clones.cpp#perk_grow_ready": [
       "bool perk_grow_ready"
-    ],
-    "native/services/content/gamedata_clones.cpp#perk_map_room": [
-      "bool perk_map_room(uintptr_t"
     ],
     "native/services/content/gamedata_clones.cpp#probe_buff": [
       "// The game's own lookup"
@@ -199,7 +199,7 @@
     "native/services/content/ground_start.h#Controller::apply": [
       "const uintptr_t ptr_slot"
     ],
-    "native/services/content/include/kiln_registry_host.h#KILN_REGISTRY_HOST_SERVICE": [
+    "native/services/content/include/kiln_registry_host.h": [
       "#define KILN_REGISTRY_HOST_SERVICE"
     ],
     "native/services/content/loot_roll.cpp#body": [
@@ -214,8 +214,8 @@
     "native/services/content/loot_roll.cpp#resolve_slots": [
       "void resolve_slots()"
     ],
-    "native/services/content/loot_roll.cpp#t_listen": [
-      "KilnResult KILN_CALL t_listen"
+    "native/services/content/loot_roll.cpp#t_status": [
+      "KilnResult KILN_CALL t_status"
     ],
     "native/services/content/menulayout.h#Geometry": [
       "uint32_t gs = 0x38, ss"
@@ -235,9 +235,6 @@
     ],
     "native/services/content/newcontent.cpp#g_loca_pool": [
       "// text() / text_info"
-    ],
-    "native/services/content/newcontent.cpp#g_menu_wanted": [
-      "bool g_menu_wanted ="
     ],
     "native/services/content/newcontent.cpp#install_loca_hooks": [
       "static void install_loca_hooks",
@@ -275,6 +272,9 @@
     ],
     "native/services/content/newcontent.cpp#nc_item_name_api": [
       "KilnResult KILN_CALL nc_item_name_api"
+    ],
+    "native/services/content/newcontent.cpp#nc_menu_render": [
+      "// kiln.stationmenus' row"
     ],
     "native/services/content/newcontent.cpp#nc_text_language_api": [
       "KilnResult KILN_CALL nc_text_language_api"
@@ -353,8 +353,8 @@
     "native/services/content/registry/regmap.cpp#load_dir": [
       "if (load_common(json"
     ],
-    "native/services/content/registry_live.cpp#fog_client_pre": [
-      "void fog_client_pre()"
+    "native/services/content/registry_live.cpp#fog_client_event": [
+      "void fog_client_event"
     ],
     "native/services/content/registry_live.cpp#fog_height_routed": [
       "bool fog_height_routed"
@@ -382,8 +382,8 @@
     "native/services/content/store.cpp#set_field": [
       "KilnResult set_field"
     ],
-    "native/services/content/tests/fog_live_sigdb_test.py#check_frame": [
-      "def check_frame(x, symbols"
+    "native/services/content/tests/fog_live_sigdb_test.py#qualified_consumers": [
+      "def qualified_consumers"
     ],
     "native/services/players/playerstate.cpp#guarded_buff": [
       "const uint8_t* guarded_buff"
@@ -395,91 +395,91 @@
       "if (!gf::assets::resourceInit",
       "auto sub = gf::assets"
     ],
-    "regmap/common/abilities.json#regmap": [
+    "regmap/common/abilities.json": [
       "\"regmap\": 1,"
     ],
-    "regmap/common/arsenals.json#regmap": [
+    "regmap/common/arsenals.json": [
       "\"regmap\": 1,"
     ],
-    "regmap/common/balance.json#regmap": [
+    "regmap/common/balance.json": [
       "\"regmap\": 1,"
     ],
-    "regmap/common/buffs.json#regmap": [
+    "regmap/common/buffs.json": [
       "\"regmap\": 1,"
     ],
-    "regmap/common/creatures.json#regmap": [
+    "regmap/common/creatures.json": [
       "\"regmap\": 1,"
     ],
-    "regmap/common/difficulty.json#regmap": [
+    "regmap/common/difficulty.json": [
       "\"regmap\": 1,"
     ],
-    "regmap/common/difficultyPresets.json#regmap": [
+    "regmap/common/difficultyPresets.json": [
       "\"regmap\": 1,"
     ],
-    "regmap/common/difficultyUi.json#regmap": [
+    "regmap/common/difficultyUi.json": [
       "\"regmap\": 1,"
     ],
-    "regmap/common/drops.json#regmap": [
+    "regmap/common/drops.json": [
       "\"regmap\": 1,"
     ],
-    "regmap/common/fog.json#regmap": [
+    "regmap/common/fog.json": [
       "\"regmap\": 1,"
     ],
-    "regmap/common/impacts.json#regmap": [
+    "regmap/common/impacts.json": [
       "\"regmap\": 1,"
     ],
-    "regmap/common/intro.json#regmap": [
+    "regmap/common/intro.json": [
       "\"regmap\": 1,"
     ],
-    "regmap/common/items.json#regmap": [
+    "regmap/common/items.json": [
       "\"regmap\": 1,"
     ],
-    "regmap/common/limits.json#regmap": [
+    "regmap/common/limits.json": [
       "\"regmap\": 1,"
     ],
-    "regmap/common/loot.json#regmap": [
+    "regmap/common/loot.json": [
       "\"regmap\": 1,"
     ],
-    "regmap/common/lootRules.json#regmap": [
+    "regmap/common/lootRules.json": [
       "\"regmap\": 1,"
     ],
-    "regmap/common/mapMarkerLooks.json#regmap": [
+    "regmap/common/mapMarkerLooks.json": [
       "\"regmap\": 1,"
     ],
-    "regmap/common/mapZoom.json#regmap": [
+    "regmap/common/mapZoom.json": [
       "\"regmap\": 1,"
     ],
-    "regmap/common/materials.json#regmap": [
+    "regmap/common/materials.json": [
       "\"regmap\": 1,"
     ],
-    "regmap/common/movement.json#regmap": [
+    "regmap/common/movement.json": [
       "\"regmap\": 1,"
     ],
-    "regmap/common/perks.json#regmap": [
+    "regmap/common/perks.json": [
       "\"regmap\": 1,"
     ],
-    "regmap/common/randomLoot.json#regmap": [
+    "regmap/common/randomLoot.json": [
       "\"regmap\": 1,"
     ],
-    "regmap/common/recipes.json#regmap": [
+    "regmap/common/recipes.json": [
       "\"regmap\": 1,"
     ],
-    "regmap/common/skills.json#regmap": [
+    "regmap/common/skills.json": [
       "\"regmap\": 1,"
     ],
-    "regmap/common/spawns.json#regmap": [
+    "regmap/common/spawns.json": [
       "\"regmap\": 1,"
     ],
-    "regmap/common/stations.json#regmap": [
+    "regmap/common/stations.json": [
       "\"regmap\": 1,"
     ],
-    "regmap/common/storage.json#regmap": [
+    "regmap/common/storage.json": [
       "\"regmap\": 1,"
     ],
-    "regmap/common/terrainMaterials.json#regmap": [
+    "regmap/common/terrainMaterials.json": [
       "\"regmap\": 1,"
     ],
-    "regmap/common/world.json#regmap": [
+    "regmap/common/world.json": [
       "\"regmap\": 1,"
     ],
     "sigdb/symbols/client.d/altar-ui-guard.json#symbols": [

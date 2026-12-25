@@ -31,8 +31,8 @@
     "managed/services/Kiln.Players/JumpTypes.cs#JumpTypes": [
       "// Public JumpType ids"
     ],
-    "managed/services/Kiln.Players/PlayerAdmin.cs#Bans": [
-      "/// Kiln data (<c>kiln"
+    "managed/services/Kiln.Players/PlayerAdmin.cs#Bans.Add": [
+      "/// <summary>Bans a player"
     ],
     "managed/services/Kiln.Players/PlayerAim.cs#PlayerAim.Capability": [
       "internal const string"
@@ -43,11 +43,11 @@
     "managed/services/Kiln.Players/PlayerGearVisibility.cs#PlayerGearVisibilityResult.Ok": [
       "public bool Ok => (Status"
     ],
+    "managed/services/Kiln.Players/PlayerGearVisibility.cs#PlayerGearVisibilityRuntime": [
+      "private static bool RecordPersisted"
+    ],
     "managed/services/Kiln.Players/PlayerGearVisibility.cs#PlayerGearVisibilityRuntime.CompletePending": [
       "internal static void CompletePending"
-    ],
-    "managed/services/Kiln.Players/PlayerGearVisibility.cs#PlayerGearVisibilityRuntime.RecordPersisted": [
-      "private static bool RecordPersisted"
     ],
     "managed/services/Kiln.Players/PlayerInvisible.cs#Players.InvisibleCapability": [
       "internal const string"
@@ -105,8 +105,8 @@
     "native/core/abi/services/kiln_playerstate.h#KILN_PLAYERSTATE_SERVICE": [
       "#define KILN_PLAYERSTATE_SERVICE"
     ],
-    "native/core/abi/services/kiln_playerstate.h#KilnPlayerStateApi::gear_visibility": [
-      "KilnResult(KILN_CALL* gear_visibility"
+    "native/core/abi/services/kiln_playerstate.h#KilnPlayerStateApi::set_gear_visibility": [
+      "KilnResult(KILN_CALL* set_gear_visibility"
     ],
     "native/core/abi/services/kiln_special_ability.h#KILN_SPECIAL_ABILITY_SERVICE": [
       "#define KILN_SPECIAL_ABILITY_SERVICE"
@@ -206,9 +206,6 @@
       "{\"PlayerState\", 11},",
       "const KilnStr progress"
     ],
-    "native/services/players/players.cpp#g_gameplay_on": [
-      "std::atomic<bool> g_gameplay_on"
-    ],
     "native/services/players/players.cpp#kiln_plugin_main": [
       "if (gf::core::registerSingleton",
       "auto sub = gf::core::",
@@ -233,6 +230,9 @@
     "native/services/players/players.cpp#report_admin_rights": [
       "void report_admin_rights"
     ],
+    "native/services/players/players.cpp#report_gameplay": [
+      "void report_gameplay"
+    ],
     "native/services/players/playerstate.cpp#gameplay_of": [
       "int gameplay_of(uintptr_t"
     ],
@@ -255,6 +255,9 @@
       "// kiln.players' gameplay flag:",
       "g_cancel = F.action_reset"
     ],
+    "native/services/players/playerstate.cpp#t_cancel_action": [
+      "KilnResult KILN_CALL t_cancel_action"
+    ],
     "native/services/players/progression.cpp#PlanOps": [
       "struct PlanOps {",
       "KilnEntity e;",
@@ -273,18 +276,20 @@
     "native/services/players/progression.cpp#g_reachable": [
       "const auto r = gf::skills::reachable"
     ],
-    "native/services/players/progression.cpp#g_ring": [
-      "// ------------------------------------------------------------------------------------------------ events"
-    ],
-    "native/services/players/progression.cpp#g_xp_prog": [
-      "// ---- the game's XP"
+    "native/services/players/progression.cpp#hk_knowledge_points": [
+      "void* hk_knowledge_points"
     ],
     "native/services/players/progression.cpp#know_block": [
-      "// The player's knowledge",
       "!g_memcpy(&blocks, reinterpret_cast"
     ],
     "native/services/players/progression.cpp#main": [
       "g_xp_seen_ok = feat(\""
+    ],
+    "native/services/players/progression.cpp#observe": [
+      "// Diff against what"
+    ],
+    "native/services/players/progression.cpp#register_xp_program": [
+      "void register_xp_program"
     ],
     "native/services/players/special_full.cpp#body": [
       "ev.value = kForcedValue"
@@ -298,8 +303,8 @@
     "native/services/players/special_full.cpp#main": [
       "api->register_service"
     ],
-    "native/services/players/tests/action_holds_sigdb_test.py#match": [
-      "pattern.append(token"
+    "native/services/players/tests/action_holds_sigdb_test.py": [
+      "def test(side, exe):"
     ],
     "native/services/players/tests/action_holds_sigdb_test.py#test": [
       "def test(side, exe):",

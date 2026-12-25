@@ -95,7 +95,7 @@
         "native/services/steamguard/steamguard.cpp#on_report_before",
         "native/services/steamguard/steamguard.cpp#verify_at_boot",
         "native/services/steamguard/steamguard.cpp#bk_install",
-        "managed/services/Kiln.Client/SteamGuard.cs#SteamGuard.Capability"
+        "managed/services/Kiln.Client/SteamGuard.cs#SteamGuard.ProtectingCapability"
       ],
       "confidence": "checked",
       "note": "the hook goes in at the first latch or hold, never at boot"

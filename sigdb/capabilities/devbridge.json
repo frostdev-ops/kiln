@@ -16,7 +16,7 @@
           "client.local_player"
         ],
         "literals": [
-          "native/spikes/devbridge/src/menu_start.h#kRecordExists save states 2/3/4, storage 0/1, 10 world and 16 character slots, menu state 2, list loaded 3, Lobby mode 0",
+          "native/spikes/devbridge/src/menu_start.h save states 2/3/4, storage 0/1, 10 world and 16 character slots, menu state 2, list loaded 3, Lobby mode 0",
           "native/spikes/devbridge/src/menu_start.cpp#MenuStart::read_name the name is a pointer followed by a u64 length at +8",
           "native/spikes/devbridge/src/menu_start.cpp#MenuStart::on_menu_state pregame phase 0 enters, 1 handles a command and 2 exits",
           "native/spikes/devbridge/src/menu_start.cpp#MenuStart::frame_a_locked save list jobs use 1 for busy",
@@ -118,7 +118,7 @@
         "native/spikes/devbridge/src/menu_start.cpp#MenuStart::frame_a_locked",
         "native/spikes/devbridge/src/menu_start.cpp#MenuStart::frame_b_locked",
         "native/spikes/devbridge/src/menu_start.cpp#MenuStart::guard",
-        "native/spikes/devbridge/src/menu_wire.cpp#hex_byte"
+        "native/spikes/devbridge/src/menu_wire.cpp#fill_menu_layout"
       ],
       "confidence": "checked",
       "note": "Optional developer bridge only. The client must pass the feature's exact build qualification, have a local player state source and pass the live poster checks. The selected character snapshot uses the same pregame hook."

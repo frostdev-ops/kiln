@@ -27,8 +27,8 @@
     "native/core/tests/map_native_sigdb_test.py#run": [
       "# 3. the hidden-marker"
     ],
-    "native/services/markers/anchors.cpp#LabTransform": [
-      "struct LabTransform {"
+    "native/services/markers/anchors.cpp#LabRequest": [
+      "struct LabRequest {"
     ],
     "native/services/markers/anchors.cpp#anchors_ready": [
       "why[KILN_WORLD_CLIENT] = \"the game"
@@ -50,17 +50,20 @@
     "native/services/markers/link.cpp#report_send": [
       "// markers.map_delete"
     ],
-    "native/services/markers/map_list.cpp": [
-      "// ---- the pin colour"
-    ],
     "native/services/markers/map_list.cpp#encode_entry": [
       "if (row.color && l.has_color"
     ],
     "native/services/markers/map_list.cpp#kPinColors": [
       "const PinColor kPinColors"
     ],
+    "native/services/markers/map_list.cpp#nearest_pin_color": [
+      "uint8_t nearest_pin_color"
+    ],
     "native/services/markers/pins_watch.cpp#kPinsTable": [
       "const KilnPinsApi kPinsTable"
+    ],
+    "native/services/markers/pins_watch.cpp#pins_start": [
+      "void pins_start(bool"
     ],
     "native/services/markers/surfaces.cpp": [
       "// kiln.markers' surfaces"
@@ -68,9 +71,6 @@
     "native/services/markers/surfaces.cpp#color_setup": [
       "// A Map row's Rgba becomes",
       "if (!g.api->feature(str(\"markers.map_pin_color"
-    ],
-    "native/services/markers/surfaces.cpp#constant": [
-      "bool constant(const char"
     ],
     "native/services/markers/surfaces.cpp#delete_setup": [
       "auto sub = gf::markers::mapDeleteRead"
@@ -80,6 +80,9 @@
     ],
     "native/services/markers/surfaces.cpp#game_setup": [
       "void game_setup(bool"
+    ],
+    "native/services/markers/surfaces.cpp#map_setup": [
+      "void map_setup() {"
     ],
     "native/services/markers/surfaces.cpp#on_hidden_test": [
       "void on_hidden_test("
@@ -97,9 +100,6 @@
     "native/services/net/create_guard.cpp#CreateGuard::at_call": [
       "bool CreateGuard::at_call"
     ],
-    "native/services/net/net.cpp#create_guid": [
-      "// The create's template"
-    ],
     "native/services/net/net.cpp#init_create_guard": [
       "// The guard for a Kiln",
       "g_create_resume = call",
@@ -107,13 +107,16 @@
       "s.create_guard = gf::",
       "if (s.create_guard) return"
     ],
+    "native/services/net/net.cpp#on_create_template": [
+      "// The game's create"
+    ],
     "sigdb/symbols/client.d/map-native.json": [
       "{\n\"format\": 1,"
     ],
     "sigdb/symbols/client.d/map-native.json#markers.game_hidden": [
       "\"markers.game_hidden"
     ],
-    "sigdb/symbols/client.d/markers-map-delete.json#format": [
+    "sigdb/symbols/client.d/markers-map-delete.json": [
       "\"format\": 1,"
     ],
     "sigdb/symbols/client.d/net.json#net.create_game_drops": [

@@ -13,8 +13,8 @@
     "native/core/abi/services/kiln_attachments.h#KilnAttachmentsApi": [
       "KilnResult(KILN_CALL* unwatch"
     ],
-    "native/core/src/api.cpp#kCreatureVisualsHostService": [
-      "constexpr std::string_view kCreatureVisualsHostService"
+    "native/core/src/api.cpp#kBodyPhysicsService": [
+      "// kiln-visuals takes Kiln"
     ],
     "native/services/world/attachment_lab_rider.h#lab_rider": [
       "inline bool lab_rider"

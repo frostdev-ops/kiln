@@ -51,8 +51,8 @@
     "native/services/creatures/creatures.cpp#resolve": [
       "if (feat(\"creatures.commands"
     ],
-    "native/services/decisions/component_changes.cpp#off": [
-      "lower(\"events.component_net\", reason"
+    "native/services/decisions/component_changes.cpp#ready": [
+      "// kiln.decisions' on_ready"
     ],
     "native/services/decisions/component_changes.cpp#stop": [
       "lower(\"events.component_net\", KILN_CAP_REASON_FAULTED"

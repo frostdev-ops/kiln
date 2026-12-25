@@ -25,8 +25,8 @@
     "managed/services/Kiln.Blocks/Affixes/Affixes.cs#Affixes.Capability": [
       "internal const string"
     ],
-    "managed/services/Kiln.Blocks/Affixes/Affixes.cs#Affixes.Synced": [
-      "public static IReadOnlyList<RolledAffix>?"
+    "managed/services/Kiln.Blocks/Affixes/Affixes.cs#Affixes.SyncedItems": [
+      "/// <summary>Client: every"
     ],
     "managed/services/Kiln.Blocks/BlockUi.Bindings.cs#BlockUi.Bindings.Capability": [
       "public const string Capability"
@@ -52,6 +52,11 @@
     "managed/services/Kiln.Blocks/Blocks.cs#Blocks.Available": [
       "public static bool Available"
     ],
+    "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs#BlockCapabilities": [
+      "internal const string WeaponMoves",
+      "_ => new Row(CapabilityState",
+      "RoutineAnchors = \"routines"
+    ],
     "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs#BlockCapabilities.Ensure": [
       "if (Interlocked.Exchange",
       "catch (Exception e) when (e is InvalidOperationException or ArgumentException"
@@ -59,20 +64,14 @@
     "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs#BlockCapabilities.FollowUpsRow": [
       "/// Open on both sides"
     ],
-    "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs#BlockCapabilities.HeldRow": [
-      "_ => new Row(CapabilityState"
-    ],
     "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs#BlockCapabilities.MovesRow": [
       "internal static Row MovesRow"
     ],
-    "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs#BlockCapabilities.NpcBody": [
-      "internal const string NpcBody"
+    "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs#BlockCapabilities.NpcBodyRow": [
+      "internal static Row NpcBodyRow"
     ],
-    "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs#BlockCapabilities.RoutinesService": [
-      "RoutineAnchors = \"routines"
-    ],
-    "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs#BlockCapabilities.WeaponMoves": [
-      "internal const string WeaponMoves"
+    "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs#BlockCapabilities.RequireFollowUps": [
+      "/// <summary>Throws <see cref=\"KilnUnavailableException\"/> naming blocks"
     ],
     "managed/services/Kiln.Blocks/Kinds/BlockKinds.cs#BuiltInBlockProductKind": [
       "public enum BuiltInBlockProductKind"
@@ -80,24 +79,20 @@
     "managed/services/Kiln.Blocks/Kinds/KindApply.cs#KindApply.TryCommit": [
       "private static void TryCommit"
     ],
-    "managed/services/Kiln.Blocks/Kinds/KindCapabilities.cs#KindCapabilities.ApplyRow": [
+    "managed/services/Kiln.Blocks/Kinds/KindCapabilities.cs#KindCapabilities": [
+      "internal const string",
       "internal static string"
     ],
-    "managed/services/Kiln.Blocks/Kinds/KindCapabilities.cs#KindCapabilities.ApplyRowFor": [
-      "(false, _) => new BlockCapabilities"
-    ],
     "managed/services/Kiln.Blocks/Kinds/KindCapabilities.cs#KindCapabilities.Ensure": [
+      "/// <summary>Decides",
       "internal static void Ensure",
       "}\ncatch (Exception e) when (e is InvalidOperationException or ArgumentException or NotSupportedException or DllNotFoundException or EntryPointNotFoundException)"
-    ],
-    "managed/services/Kiln.Blocks/Kinds/KindCapabilities.cs#KindCapabilities.Kinds": [
-      "internal const string"
     ],
     "managed/services/Kiln.Blocks/Kinds/KindCapabilities.cs#KindCapabilities.RequireApply": [
       "internal static void RequireApply"
     ],
-    "managed/services/Kiln.Blocks/Notices/NoticeHud.cs#NoticeHud.ReportRows": [
-      "internal static void"
+    "managed/services/Kiln.Blocks/Notices/NoticeHud.cs#NoticeLocal": [
+      "/// <summary>A notice"
     ],
     "managed/services/Kiln.Blocks/Notices/NoticeHud.cs#NoticeLocal.Show": [
       "/// draw, a banner as"
@@ -174,27 +169,25 @@
     "managed/services/Kiln.Blocks/World/LootChests.cs#LootChests.LocksCapability": [
       "public const string LocksCapability"
     ],
-    "managed/services/Kiln.Blocks/World/Places.cs#PlaceTable.ChunkType": [
-      "internal static readonly uint ChunkType"
-    ],
     "managed/services/Kiln.Blocks/World/Places.cs#PlaceTable.EntitySize": [
       "internal const int EntitySize"
     ],
     "managed/services/Kiln.Blocks/World/Places.cs#PlaceTable.Types": [
+      "/// <summary>The marker",
       "[0xd11531d2] = (PlaceKind"
     ],
     "managed/services/Kiln.Blocks/World/Places.cs#Places": [
+      "public const string Capability",
       "\nprivate static readonly object Gate = new();\nprivate static PlaceTable? _table; // published once, whole (Volatile)"
-    ],
-    "managed/services/Kiln.Blocks/World/Places.cs#Places.Capability": [
-      "public const string Capability"
     ],
     "managed/services/Kiln.Blocks/World/Places.cs#Places.GlobalChunkPart": [
       "internal const uint GlobalChunkPart"
     ],
     "managed/services/Kiln.Blocks/World/Places.cs#Places.ReadOnce": [
-      "else if (PlaceTable.",
-      "if (table is not null) ServiceCaps"
+      "else if (PlaceTable."
+    ],
+    "managed/services/Kiln.Blocks/World/Places.cs#Places.ReportRow": [
+      "/// <summary>The row"
     ],
     "managed/services/Kiln.Blocks/World/Stations/BaseMembers.cs#BaseMembers.Available": [
       "public static bool Available"
@@ -211,11 +204,14 @@
     "managed/services/Kiln.Blocks/World/Stations/BaseMembers.cs#Bases.MayBuildAvailable": [
       "public static bool MayBuildAvailable"
     ],
-    "managed/services/Kiln.Blocks/World/UpgradeStations.cs#UpgradeStations.RowOf": [
-      "/// <summary>The row"
+    "managed/services/Kiln.Blocks/World/UpgradeStations.cs#UpgradeStations.ReportRow": [
+      "/// <summary>Reports"
     ],
     "managed/services/Kiln.Blocks/World/UpgradeStations.cs#UpgradeStations.Run": [
       "try { task = Items.UpgradeRarity"
+    ],
+    "managed/services/Kiln.Saves/InstanceCapabilities.cs#InstanceCapabilities.Now": [
+      "/// <summary>The row"
     ],
     "managed/services/Kiln.Saves/InstanceStore.cs#InstanceStore.Capability": [
       "internal const string Capability"

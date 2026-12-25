@@ -85,7 +85,7 @@
       "evidence": [
         "native/core/abi/services/kiln_creature_control.h",
         "native/services/creature_control/types_guard.h#kGuardPaths",
-        "native/services/creature_control/control.cpp#t_body_retired"
+        "native/services/creature_control/control.cpp"
       ],
       "confidence": "checked",
       "note": "every offset is checked against the build's reflection by name (types_guard.cpp); the guard compares with the compiled expected values (types_guard.h:31-51), so a build that moved one keeps the broker off until the table is updated"
@@ -386,7 +386,7 @@
         "CreatureControl.DriveGround"
       ],
       "evidence": [
-        "native/services/creature_control/ground.cpp#ground_program_register",
+        "native/services/creature_control/ground.cpp#ground_program_update",
         "native/services/creature_control/tests/ground_test.cpp#test_ground_feed_cleanup",
         "native/services/creature_control/control.cpp#on_ready",
         "native/services/creature_control/registry.cpp#Broker::can_drive",
@@ -420,14 +420,14 @@
             "keen::ecs::ActorInput.externalTriggerJumpType",
             "keen::ecs::ActorInput.externalTriggerJumpTime"
           ],
-          "at": "native/services/creature_control/ground_jump.cpp#slice_failed"
+          "at": "native/services/creature_control/ground_jump.cpp#submit_jump"
         }
       ],
       "api": [
         "CreatureControl.DriveGround"
       ],
       "evidence": [
-        "native/services/creature_control/ground_jump.cpp#slice_has_intent",
+        "native/services/creature_control/ground_jump.cpp",
         "native/services/creature_control/tests/ground_test.cpp#test_ground_feed_cleanup",
         "native/services/creature_control/control.cpp#on_ready",
         "native/services/creature_control/registry.cpp#Broker::can_drive",

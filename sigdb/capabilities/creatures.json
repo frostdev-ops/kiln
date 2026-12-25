@@ -47,7 +47,7 @@
             "creatures/dyn.disabled_features",
             "creatures/tpl.enabled_features"
           ],
-          "at": "native/services/creatures/ai.cpp#ai_hooks_on"
+          "at": "native/services/creatures/ai.cpp#ai_install"
         }
       ],
       "api": [
@@ -56,7 +56,7 @@
       ],
       "evidence": [
         "native/services/creatures/creatures.cpp#resolve",
-        "native/services/creatures/ai.cpp#ai_hooks_on"
+        "native/services/creatures/ai.cpp#ai_install"
       ],
       "confidence": "guess",
       "note": "the mid handlers' register changes were not read line by line; the feature words are the AI-off layer creature control relies on"
@@ -345,7 +345,7 @@
         "KilnCreaturesStatus.attribute_points_per_level"
       ],
       "evidence": [
-        "sigdb/symbols/server.d/creature-stats.json#symbols",
+        "sigdb/symbols/server.d/creature-stats.json",
         "native/services/creatures/stats.cpp#stats_init",
         "native/services/creatures/stats_values.h#read_stats_values"
       ],
@@ -395,7 +395,7 @@
           "constants": [
             "creatures/dyn.enabled_features"
           ],
-          "at": "native/services/creatures/ai.cpp#ai_hooks_on"
+          "at": "native/services/creatures/ai.cpp#ai_install"
         }
       ],
       "api": [
@@ -553,7 +553,7 @@
         "managed/services/Kiln.Creatures/VillagerFights.cs#VillagerFights.MaybeReturnToPost",
         "managed/services/Kiln.Creatures/VillagerWalks.cs#VillagerWalks.Admit",
         "managed/services/Kiln.Creatures/VillagerWalks.cs#VillagerWalks.CheckDriver",
-        "managed/services/Kiln.Creatures/VillagerWalkDriver.cs#VillagerWalkDriver.Post"
+        "managed/services/Kiln.Creatures/VillagerWalkDriver.cs#VillagerWalkDriver"
       ],
       "confidence": "guess",
       "note": "Observes the combat order returning to its own post. Detours require a generation-safe native driver. Live movement remains unverified."

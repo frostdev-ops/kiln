@@ -418,7 +418,7 @@
         "native/services/ui/ui.cpp#kiln_plugin_main",
         "native/services/ui/owner_retire.cpp#owner_retire_attach",
         "native/services/ui/hud_panels.h#attach",
-        "native/core/src/api.cpp#kHudPanelsHostService",
+        "native/core/src/api.cpp#kPlayerHoldsLinkService",
         "managed/services/Kiln.Ui/UiHudNativePanels.cs#UiHudNativePanels.Start"
       ],
       "confidence": "checked",
@@ -1155,7 +1155,7 @@
       ],
       "evidence": [
         "native/services/tools/ammo_runtime.inl#reveal_setup",
-        "sigdb/symbols/client.d/tools-presentation.json#ui.ammo.cursor"
+        "sigdb/symbols/client.d/tools-presentation.json#features"
       ],
       "confidence": "guess",
       "note": "the ammo list's sites (kiln.ui.ammo, tools presentation); the hooks are in ammo_runtime.inl, not read one by one"
@@ -1180,7 +1180,7 @@
       ],
       "evidence": [
         "native/services/tools/ammo_runtime.inl#reveal_setup",
-        "sigdb/symbols/client.d/tools-presentation.json#ui.ammo.cursor"
+        "sigdb/symbols/client.d/tools-presentation.json#features"
       ],
       "confidence": "guess",
       "note": "the ammo list's sites (kiln.ui.ammo, tools presentation); the hooks are in ammo_runtime.inl, not read one by one"
@@ -1205,7 +1205,7 @@
       ],
       "evidence": [
         "native/services/tools/ammo_runtime.inl#reveal_setup",
-        "sigdb/symbols/client.d/tools-presentation.json#ui.ammo.cursor"
+        "sigdb/symbols/client.d/tools-presentation.json#features"
       ],
       "confidence": "guess",
       "note": "the ammo list's sites (kiln.ui.ammo, tools presentation); the hooks are in ammo_runtime.inl, not read one by one"
@@ -1356,7 +1356,7 @@
             "ui/ScrollLayoutInputTarget",
             "ui/ScrollLayoutWheelTarget"
           ],
-          "at": "native/services/ui/backpack_scroll.cpp#on_scroll_input_target"
+          "at": "native/services/ui/backpack_scroll.cpp#on_scroll_wheel_target"
         }
       ],
       "evidence": [
@@ -1364,10 +1364,11 @@
         "native/services/ui/backpack_scroll.cpp#seh_arm_model_vectors",
         "native/services/ui/backpack_scroll.cpp#wrap_grid_scroll",
         "native/services/ui/backpack_scroll.cpp#before_chest_container",
-        "native/services/ui/backpack_scroll.cpp#on_scroll_input_target",
+        "native/services/ui/backpack_scroll.cpp#on_scroll_wheel_target",
         "native/services/ui/backpack_scroll.cpp#on_storage_scroll_size",
         "native/services/ui/backpack_scroll.cpp#backpack_scroll_install",
-        "sigdb/symbols/client.d/backpack-scroll.json"
+        "sigdb/symbols/client.d/backpack-scroll.json",
+        "native/services/ui/backpack_scroll.cpp#on_scroll_input_eval"
       ],
       "confidence": "checked",
       "note": "native Backpack grid scrolling and >128 slot vector growth across BackpackTab and EntityChestWindow transfer screens (kiln#206, contributed by sdfox945): vanilla backpacks (<=128, fitting in viewport) stay inline and unwrapped; crash-guarded via kiln/state/backpack-scroll.trying/.off; off via kiln.json ui.backpackScroll=false or KILN_BACKPACK_SCROLL=0"
@@ -1718,7 +1719,6 @@
         "sigdb/symbols/client.d/sites-ui-core-client.json",
         "native/core/src/services/ui_native_damagenumbers.cpp#read_sigdb_and_types",
         "native/core/src/services/ui_native_damagenumbers.cpp#read_frame_context",
-        "native/core/src/services/ui_native_damagenumbers.cpp#on_after_anim",
         "native/core/src/services/ui_native_damagenumbers.cpp#ensure_prepared_locked",
         "native/services/ui/tests/ui_damagenumbers_sigdb_test.py"
       ],
@@ -1814,7 +1814,6 @@
         "sigdb/symbols/client.d/sites-ui-core-client.json#ui/EntityNpcGate",
         "native/core/src/services/ui_native_enemybars.cpp#read_sigdb_and_layout",
         "native/core/src/services/ui_native_enemybars.cpp#read_frame_metrics",
-        "native/core/src/services/ui_native_enemybars.cpp#on_enemy_bar_gate",
         "native/core/src/services/ui_native_enemybars.cpp#ensure_ready",
         "native/services/ui/tests/ui_enemybars_sigdb_test.py"
       ],
@@ -1954,7 +1953,7 @@
       "evidence": [
         "sigdb/symbols/client.d/ui-game-hud.json",
         "native/core/src/services/ui_native_gamehud.cpp#load_hints",
-        "native/core/src/services/ui_native_gamehud.cpp#on_bar",
+        "native/core/src/services/ui_native_gamehud.cpp#handle_copied",
         "native/core/src/services/ui_gamehud_core.h"
       ],
       "confidence": "guess",
@@ -2247,7 +2246,7 @@
             "ui/ImageUpload",
             "preview/ImageRelease"
           ],
-          "at": "native/services/ui/native_images.cpp#GameEngine::allocate"
+          "at": "native/services/ui/native_images.cpp#GameEngine"
         },
         {
           "what": "entries of the game's UI image registry for those images: registered once, bound on every use, unregistered after the GPU is done (on the UI thread)",
@@ -2256,7 +2255,7 @@
             "ui/BindImage",
             "ui/UiImageUnregister"
           ],
-          "at": "native/services/ui/native_images.cpp#GameEngine::register_image"
+          "at": "native/services/ui/native_images.cpp#GameEngine::bind"
         }
       ],
       "api": [
@@ -2264,7 +2263,7 @@
       ],
       "evidence": [
         "native/services/ui/native_images.cpp#frame",
-        "native/services/ui/character_preview.cpp#on_record_entry",
+        "native/services/ui/character_preview.cpp#on_record_hook",
         "native/services/ui/game.cpp#game_install"
       ],
       "confidence": "guess",
@@ -2389,7 +2388,7 @@
         "native/core/src/services/ui_native_screenrows.cpp#resolve_screen",
         "native/core/src/services/ui_native_screenrows.cpp#install_screen",
         "native/core/src/services/ui_native_screenrows.cpp#read_hud",
-        "native/core/src/services/ui_native_screenrows.cpp#on_site",
+        "native/core/src/services/ui_native_screenrows.cpp#set_rows",
         "native/core/src/services/ui_values_service.cpp#draw_screen_value_raw",
         "native/services/ui/tests/ui_screen_rows_sigdb_test.py#client_case"
       ],
@@ -2471,7 +2470,7 @@
         "native/core/src/services/ui_native_screenrows.cpp#resolve_screen",
         "native/core/src/services/ui_native_screenrows.cpp#install_screen",
         "native/core/src/services/ui_native_screenrows.cpp#read_hud",
-        "native/core/src/services/ui_native_screenrows.cpp#on_site",
+        "native/core/src/services/ui_native_screenrows.cpp#set_rows",
         "native/core/src/services/ui_values_service.cpp#draw_screen_value_raw",
         "native/services/ui/tests/ui_screen_rows_sigdb_test.py#client_case"
       ],
@@ -2938,7 +2937,7 @@
         "native/services/ui/faces_depth.cpp#tap",
         "native/services/ui/faces.cpp#report_rows",
         "managed/services/Kiln.Ui/UiCapabilities.cs#UiCaps.ReportWorldFaces",
-        "tools/sigport/tests/test_world_faces_depth.py#WorldFacesSignatures.test_resolves_on_every_measured_client"
+        "tools/sigport/tests/test_world_faces_depth.py#WorldFacesSignatures"
       ],
       "confidence": "checked",
       "note": "the game's scene depth for world faces, read where its upscaler pass reads it (FSR 3, DLSS/DLAA or the game's third kind; no pass with anti-aliasing that does not upscale). The links go in only when a batch asks for depth; the service lowers the row when its layout check, a link or the tap fails (a fault stops the tap for the session)"

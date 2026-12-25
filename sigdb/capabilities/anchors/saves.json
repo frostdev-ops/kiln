@@ -6,8 +6,8 @@
     "managed/services/Kiln.Saves/InstanceCapabilities.cs#InstanceCapabilities.ReportCarried": [
       "internal static void ReportCarried"
     ],
-    "managed/services/Kiln.Saves/InstanceData.cs#InstanceData.CarriedCapability": [
-      "internal const string CarriedCapability"
+    "managed/services/Kiln.Saves/InstanceData.cs#InstanceData.CarriedReason": [
+      "internal const string CarriedReason"
     ],
     "managed/services/Kiln.Saves/PlayerStorageNative.cs#PlayerStorageNative.Attach": [
       "internal static bool"
@@ -15,11 +15,8 @@
     "managed/services/Kiln.Saves/PlayerStorageNative.cs#PlayerStorageNative.Park": [
       "var code = _table->Restore"
     ],
-    "managed/services/Kiln.Saves/PlayerStorageStore.cs#PlayerStorageStore.Failed": [
-      "SavesRuntime.Log(LogLevel.Error"
-    ],
-    "native/services/saves/saves.cpp#RequestCtx": [
-      "struct RequestCtx {"
+    "managed/services/Kiln.Saves/PlayerStorageStore.cs#PlayerStorageStore.ReportCapability": [
+      "internal void ReportCapability"
     ],
     "native/services/saves/saves.cpp#apply_staged_restore": [
       "void apply_staged_restore"
@@ -52,11 +49,14 @@
       "rd(inst + static_cast<uintptr_t>(O.inst_slot_valid -"
     ],
     "native/services/saves/saves.cpp#on_request_after": [
+      "void on_request_after",
       "const bool accepted =",
       "call_pump(KILN_SAVE_EVENT_SAVING"
     ],
+    "native/services/saves/saves.cpp#on_write_after": [
+      "void on_write_after("
+    ],
     "native/services/saves/saves.cpp#on_write_before": [
-      "void on_write_before",
       "const ksaves::StageBarrier"
     ],
     "native/services/saves/saves.cpp#read_header": [

@@ -51,7 +51,7 @@
           "literals": [
             "native/services/labbot/labbot.cpp#resolve session snapshot size bounded by 0x2668 and record stride by 0x148 (Kiln's stack copies)"
           ],
-          "at": "native/services/labbot/labbot.cpp#View"
+          "at": "native/services/labbot/labbot.cpp"
         },
         {
           "what": "a bot's PlayerInput client parts (camera position/orientation/distance, ready flag) written through kiln.world",
@@ -133,7 +133,7 @@
             "labbot/recv.login_name_len",
             "labbot/recv.login_character_present"
           ],
-          "at": "native/services/labbot/labbot.cpp#GameEngine::add_player"
+          "at": "native/services/labbot/labbot.cpp#GameEngine"
         },
         {
           "what": "the character upload and save acks through Save2Receive, the final save request",
@@ -156,7 +156,7 @@
           "literals": [
             "native/services/labbot/labbot.cpp#GameEngine::save upload buffer capacity at +0x10 of {data, size, capacity}"
           ],
-          "at": "native/services/labbot/labbot.cpp#View"
+          "at": "native/services/labbot/labbot.cpp#guarded_put"
         },
         {
           "what": "SystemsReady and GameplayReady through the game's MachineLogin with a Kiln-built message",
@@ -230,7 +230,7 @@
             "native/services/labbot/labbot.cpp#resolve session snapshot size bounded by 0x2668 and record stride by 0x148 (Kiln's stack copies)",
             "native/services/labbot/bot.cpp#put_entries machine entry's remote byte set to 1"
           ],
-          "at": "native/services/labbot/labbot.cpp#g_publish_calls"
+          "at": "native/services/labbot/labbot.cpp#BufferOps"
         }
       ],
       "api": [
@@ -240,7 +240,7 @@
       ],
       "evidence": [
         "native/services/labbot/labbot.cpp",
-        "native/services/labbot/labbot.cpp#session_of",
+        "native/services/labbot/labbot.cpp#BufferOps",
         "native/services/labbot/labbot.cpp#resolve"
       ],
       "confidence": "checked",

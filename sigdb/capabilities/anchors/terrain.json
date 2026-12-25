@@ -9,7 +9,7 @@
     "managed/services/Kiln.Terrain/Biomes.cs#BiomeMap.Parse": [
       "public static bool Parse"
     ],
-    "managed/services/Kiln.Terrain/Biomes.cs#Biomes.Capability": [
+    "managed/services/Kiln.Terrain/Biomes.cs#Biomes": [
       "public const string Capability"
     ],
     "managed/services/Kiln.Terrain/Biomes.cs#Biomes.Map": [

@@ -3,9 +3,6 @@
   "area": "pacing",
   "comment": "Written by tools/capdeps/capdeps.py --fix. Each citation of sigdb/capabilities/pacing.json -> snippets of the code it was written for, which must still be inside what it names. sigdb/capabilities/README.md, Snippets.",
   "anchors": {
-    "native/services/pacing/pacing.cpp#capped": [
-      "// rax is the group'"
-    ],
     "native/services/pacing/pacing.cpp#deliver_loop": [
       "void deliver_loop(uint32_t"
     ],
@@ -17,9 +14,6 @@
     ],
     "native/services/pacing/pacing.cpp#on_default_workers": [
       "void on_default_workers"
-    ],
-    "native/services/pacing/pacing.cpp#on_loop_wait": [
-      "void on_loop_wait(const"
     ],
     "native/services/pacing/pacing.cpp#on_server_wait": [
       "void on_server_wait(",

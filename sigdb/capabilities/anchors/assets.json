@@ -14,11 +14,11 @@
     "native/core/abi/services/kiln_assets.h#KILN_ASSETS_SERVICE": [
       "#define KILN_ASSETS_SERVICE"
     ],
-    "native/core/abi/services/kiln_assets_vfx.h#KILN_ASSETS_VFX_SERVICE": [
-      "#define KILN_ASSETS_VFX_SERVICE"
+    "native/core/abi/services/kiln_assets_vfx.h#KilnAssetsVfxApi": [
+      "typedef struct KilnAssetsVfxApi"
     ],
-    "native/services/assets/assets.cpp#disk_admit": [
-      "bool disk_admit(std::string* why)"
+    "native/services/assets/assets.cpp#ioring_decide_now": [
+      "void ioring_decide_now"
     ],
     "native/services/assets/assets.cpp#kVfxTable": [
       "const KilnAssetsVfxApi"
@@ -30,8 +30,10 @@
     "native/services/assets/assets.cpp#texture_override_img": [
       "KilnResult texture_override_img(KilnOwner owner, const KilnAssetKey* key, const Rgba& img, std::string* why) {"
     ],
+    "native/services/assets/assets.h#DataSpan": [
+      "// ------------------------------------------------------------------------------------------- engine"
+    ],
     "native/services/assets/assets.h#DataSpan::data": [
-      "// ------------------------------------------------------------------------------------------- engine",
       "struct DataSpan { //"
     ],
     "native/services/assets/assets.h#KeyOfResult::error": [
@@ -49,14 +51,13 @@
     "native/services/assets/container_disk_win.cpp#disk_container_open": [
       "disk::Container* disk_container_open("
     ],
-    "native/services/assets/container_disk_win.cpp#disk_report_capability": [
-      "void disk_report_capability()"
+    "native/services/assets/container_disk_win.cpp#disk_report_decision": [
+      "// The decision's row"
     ],
     "native/services/assets/hooks.cpp#IoCfg": [
       "struct IoCfg {"
     ],
     "native/services/assets/hooks.cpp#MapView": [
-      "// ---- content: the merged",
       "struct MapView {"
     ],
     "native/services/assets/hooks.cpp#build_merged": [
@@ -64,9 +65,6 @@
     ],
     "native/services/assets/hooks.cpp#g_kfc_header": [
       "int64_t g_kfc_header"
-    ],
-    "native/services/assets/hooks.cpp#g_room_warned": [
-      "std::atomic<bool> g_room_warned"
     ],
     "native/services/assets/hooks.cpp#hk_CloseHandle": [
       "BOOL WINAPI hk_CloseHandle(HANDLE h)"
@@ -112,10 +110,13 @@
     "native/services/assets/hooks.cpp#on_populate_before": [
       "void on_populate_before"
     ],
+    "native/services/assets/hooks.cpp#view_map": [
+      "bool view_map(const void"
+    ],
     "native/services/assets/image.cpp#PF": [
       "enum PF : uint32_t {"
     ],
-    "native/services/assets/kiln_assets_internal.h#KILN_ASSETS_INTERNAL_SERVICE": [
+    "native/services/assets/kiln_assets_internal.h": [
       "#define KILN_ASSETS_INTERNAL_SERVICE"
     ],
     "native/services/assets/loaded.cpp#compare_exchange_named": [

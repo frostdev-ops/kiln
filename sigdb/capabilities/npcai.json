@@ -32,7 +32,7 @@
             "npcai/FactionFriendOpt",
             "npcai/FactionFriendValue"
           ],
-          "at": "native/services/npcai/npcai.cpp#kNames"
+          "at": "native/services/npcai/npcai.cpp#unsub"
         }
       ],
       "api": [
@@ -41,7 +41,7 @@
       ],
       "evidence": [
         "native/core/abi/services/kiln_npcai.h",
-        "native/services/npcai/npcai.cpp#kNames"
+        "native/services/npcai/npcai.cpp#unsub"
       ],
       "confidence": "checked"
     },

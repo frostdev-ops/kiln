@@ -110,7 +110,7 @@
       "evidence": [
         "native/services/worldtables/worldtables.cpp#kiln_plugin_main",
         "native/services/worldtables/reflect.cpp#read_layouts",
-        "native/services/worldtables/reflect.cpp#read_model_layout",
+        "native/services/worldtables/reflect.cpp#read_item_model_refs",
         "native/services/worldtables/worldtables.cpp#merge_locked"
       ],
       "confidence": "guess",
@@ -138,7 +138,7 @@
       ],
       "evidence": [
         "native/services/worldtables/worldtables.cpp#kiln_plugin_main",
-        "native/services/worldtables/worldtables.cpp#t_material_budget",
+        "native/services/worldtables/worldtables.cpp#t_pool_budget",
         "managed/services/Kiln.Blocks/World/MaterialPoolCapacity.cs#WorldTables"
       ],
       "confidence": "checked",
@@ -185,7 +185,7 @@
       "evidence": [
         "native/services/worldtables/reflect.cpp#pool_fields",
         "native/services/worldtables/worldtables.cpp#kiln_plugin_main",
-        "native/services/worldtables/merge.cpp#PoolRows::rows",
+        "native/services/worldtables/merge.cpp#pool_rows",
         "native/services/worldtables/merge.cpp#merge_pools",
         "managed/services/Kiln.Blocks/Blocks.cs#Define"
       ],
@@ -237,7 +237,7 @@
       "evidence": [
         "native/services/worldtables/worldtables.cpp#read_game_shapes",
         "native/services/worldtables/worldtables.cpp#decide_shape_rows",
-        "native/services/worldtables/merge.cpp#scale_cells",
+        "native/services/worldtables/merge.cpp",
         "native/services/worldtables/reflect.cpp#read_item_model_refs",
         "managed/services/Kiln.Blocks/World/ScaledShapeBlocks.cs#Compiler.DefineScaledShape"
       ],
@@ -313,7 +313,7 @@
         "native/services/worldtables/preview.cpp#probe",
         "native/services/worldtables/preview.h#check",
         "native/services/worldtables/worldtables.cpp#decide_shape_rows",
-        "sigdb/symbols/client.d/shape-preview.json#format"
+        "sigdb/symbols/client.d/shape-preview.json"
       ],
       "confidence": "checked",
       "note": "Hooks go in only at a start whose merged shapes include one of game_cells+1..4096 cells; preview::check relates every capture to the others before anything is installed."

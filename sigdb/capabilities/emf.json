@@ -92,12 +92,12 @@
       "writes": [
         {
           "what": "a component change canceled before it replicates",
-          "at": "native/services/decisions/component_changes.cpp#off"
+          "at": "native/services/decisions/component_changes.cpp#ready"
         }
       ],
       "evidence": [
         "native/services/decisions/component_changes.cpp#stop",
-        "native/services/decisions/component_changes.cpp#off"
+        "native/services/decisions/component_changes.cpp#ready"
       ],
       "confidence": "guess",
       "note": "replicated component changes seen and cancelable (dev28-07 cancelable events)"

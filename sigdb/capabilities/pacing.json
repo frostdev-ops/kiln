@@ -62,7 +62,7 @@
       ],
       "evidence": [
         "native/services/pacing/pacing.cpp#kiln_plugin_main",
-        "native/services/pacing/pacing.cpp#on_loop_wait",
+        "native/services/pacing/pacing.cpp#on_server_wait",
         "native/services/pacing/pacing.cpp#install"
       ],
       "confidence": "checked",
@@ -184,7 +184,7 @@
         "Pacing.EffectiveTaskWorkerCaps"
       ],
       "evidence": [
-        "native/services/pacing/pacing.cpp#capped",
+        "native/services/pacing/pacing.cpp#on_default_workers",
         "native/services/pacing/pacing.cpp#t_cap_task_workers"
       ],
       "confidence": "checked"

@@ -18,7 +18,7 @@
       ],
       "evidence": [
         "native/core/abi/services/kiln_types.h#KILN_TYPES_SERVICE",
-        "native/core/abi/services/kiln_types.h#KilnTypesApi::status",
+        "native/core/abi/services/kiln_types.h#KilnTypesApi",
         "native/services/types/scan.h#name",
         "native/services/types/types.cpp#system_hook",
         "native/services/types/types.cpp#system_set_enabled",

@@ -45,7 +45,7 @@
       ],
       "evidence": [
         "native/services/gameplay/gameplay.cpp#resolve",
-        "native/services/gameplay/hooks.cpp#read_terra_args",
+        "native/services/gameplay/hooks.cpp",
         "native/services/gameplay/hooks.cpp#hooks_install"
       ],
       "note": "Producer is kiln.gameplay (gameplay.cpp:525 reads this feature; kiln.rules uses the symbol under rules.dig only): belongs in gameplay.json."
@@ -125,11 +125,10 @@
       ],
       "evidence": [
         "native/services/rules/rules.cpp#t_clear",
-        "native/services/rules/rules.cpp#fill_status",
+        "native/services/rules/rules.cpp#sync_rule_hooks",
         "native/services/rules/rules.cpp#install",
-        "native/services/rules/rules.cpp#g_armed",
         "native/services/rules/rules.cpp#arm_payments",
-        "native/services/rules/game_bits.h#resolve"
+        "native/services/rules/game_bits.h"
       ],
       "note": "Service row = highest class of its hooks (rules.noclip, rules.shroud, rules.glide, rules.flight, rules.costs, rules.dig, rules.cursor_reported are class 4). PlayerInputType Jump/Sprint/Sneak and the CursorFlag waiver bits come from kiln.types by name at on_ready (game_bits.h), not compiled in; without kiln.types they resolve to none and those paths stay inert. keen::actor::StateFlag numbers (Dead 7, HangGliding 37, InFog 13, flight.cpp's set) ARE compiled in."
     },
@@ -198,7 +197,7 @@
         "AltarClasses.UncountedAvailable"
       ],
       "evidence": [
-        "sigdb/symbols/server.d/rules-base-count.json#rules/BaseCount",
+        "sigdb/symbols/server.d/rules-base-count.json",
         "native/services/rules/base_count.cpp#resolve",
         "native/services/rules/base_count.cpp#install",
         "native/services/rules/base_count.cpp#before",
@@ -231,7 +230,7 @@
         }
       ],
       "evidence": [
-        "native/services/rules/rules.cpp#frame_tick",
+        "native/services/rules/rules.cpp#camera_body",
         "native/services/rules/rules.cpp#fill_status"
       ],
       "note": "Read only: logs a broken camera once per session; writes nothing. Its compiled offsets only feed a log line."
@@ -279,7 +278,7 @@
         "PlayerRules.KeepConsumables"
       ],
       "evidence": [
-        "native/services/rules/creative.cpp#Result12::error",
+        "native/services/rules/creative.cpp#keep_removal",
         "native/services/rules/creative.cpp#install"
       ],
       "note": "Installed at the first world; not while Creative Mode (kiln.flame) runs."
@@ -333,10 +332,10 @@
         "PlayerRules.BuildRefund"
       ],
       "evidence": [
-        "native/services/rules/rules.cpp#note_foreign_payment",
+        "native/services/rules/rules.cpp#cached_apply_materials_addr",
         "native/services/rules/rules.cpp#scale",
         "native/services/rules/rules.cpp#refresh_player_from_server",
-        "native/services/rules/rules.cpp#cst"
+        "native/services/rules/rules.cpp"
       ],
       "note": "Which caller is a building program is decided by unwinding the return address to a function start and comparing with the program table's update functions (read at fixed entry offsets)."
     },
@@ -349,7 +348,8 @@
       "class": 1,
       "confidence": "checked",
       "evidence": [
-        "native/services/rules/creative.cpp"
+        "native/services/rules/creative.cpp",
+        "native/services/rules/creative.cpp#menu_dry_run"
       ],
       "note": "No code reads this feature at cb12eff7: the old rules/client.CraftableAmount hook was removed (creative.cpp:18); free crafting's craft buttons go through stations.craft_ui (kiln-items' dry run). The row only says sigdb resolved; nothing is hooked or written."
     },
@@ -844,7 +844,7 @@
         "native/services/rules/flight.cpp#state_body",
         "native/services/rules/flight.cpp#grav_body",
         "native/services/rules/flight.cpp#mover_pre",
-        "native/services/rules/flight.cpp#MoverFrame",
+        "native/services/rules/flight.cpp#hk_mover_before",
         "native/services/rules/flight.cpp#install",
         "native/services/rules/game_bits.h#resolve"
       ],
@@ -1212,9 +1212,9 @@
         "PlayerRules.GlideBoost"
       ],
       "evidence": [
-        "native/services/rules/rules.cpp#glide_rules",
-        "native/services/rules/rules.cpp#safe_velocity",
-        "native/services/rules/rules.cpp#GlideFrame",
+        "native/services/rules/rules.cpp#GlidePre",
+        "native/services/rules/rules.cpp#glide_post",
+        "native/services/rules/rules.cpp#hk_glide_before",
         "native/services/rules/rules.cpp#install"
       ],
       "note": "Also on the write path, captured inside sigdb patterns (not declared keys, so not listed in via): rules/ActorStateTest, rules/CurrentEntityId, rules/QuatRotate, rules/StepDelta."
@@ -1267,8 +1267,8 @@
       ],
       "evidence": [
         "native/services/rules/steer.cpp#steer_body",
-        "native/services/rules/steer.cpp#faults",
-        "native/services/rules/steer.cpp#world_started"
+        "native/services/rules/steer.cpp#install",
+        "native/services/rules/steer.cpp#tick"
       ],
       "note": "Installed lazily on the tick thread once a rule set asks for GlideSteer (steer.cpp tick()). Also on the write path, captured inside sigdb patterns (not declared keys, so not listed in via): rules/CurrentEntityId, rules/GlideSteerEntityId."
     },
@@ -1369,9 +1369,9 @@
         "ProtectedTeleport (Kiln.Rules)"
       ],
       "evidence": [
-        "sigdb/symbols/server.d/rules.json#@rules/ResolveActorCollider.ready",
+        "sigdb/symbols/server.d/rules.json#symbols",
         "sigdb/symbols/server.d/rules.json#rules.landing",
-        "native/services/rules/landing.cpp#install",
+        "native/services/rules/landing.cpp#resolve",
         "native/services/rules/landing.cpp#read",
         "native/services/rules/rules_sigdb_test.py#check_landing"
       ],
@@ -1414,8 +1414,8 @@
         }
       ],
       "evidence": [
-        "native/services/rules/rules.cpp#finite3",
-        "native/services/rules/rules.cpp#client_session_reset",
+        "native/services/rules/rules.cpp#in_world",
+        "native/services/rules/rules.cpp#ray_body",
         "native/services/rules/rules.cpp#t_status"
       ]
     },
@@ -1457,7 +1457,7 @@
         "Creative map reveal (Kiln.Rules CreativeMap)"
       ],
       "evidence": [
-        "native/services/rules/creative.cpp#read_map",
+        "native/services/rules/creative.cpp#sweep_step",
         "native/services/rules/creative.cpp#install"
       ]
     },
@@ -1613,7 +1613,7 @@
       ],
       "evidence": [
         "native/services/rules/noclip.cpp#decide",
-        "native/services/rules/noclip.cpp#ResolveFrame",
+        "native/services/rules/noclip.cpp#hk_resolve_before",
         "native/services/rules/noclip.cpp#install",
         "native/services/rules/noclip.cpp#lower"
       ],
@@ -1833,7 +1833,7 @@
         "managed/services/Kiln.Rules/ProtectedTrips.cs#ProtectedTrips.Full",
         "managed/services/Kiln.Rules/ProtectedTrips.cs#ProtectedTrips.Start",
         "managed/services/Kiln.Rules/ProtectedTrips.cs#ProtectedTrips.Step",
-        "managed/services/Kiln.Rules/RulesCapabilities.cs#RulesCaps.ReportProtectedTeleport"
+        "managed/services/Kiln.Rules/RulesCapabilities.cs#RulesCaps.ProtectedTeleportMissing"
       ],
       "note": "since 0.2.0-dev.32.17. The game writes are the input rows' (rules.no_glider, rules.fall_speed, combat.falls, world.teleport); this row only decides when they start and end. Off, with each missing input named, while any input is off; a joined client without kiln:rules v4's landing report fails a trip closed (Refused with the reason), never a blind wait."
     },
@@ -2031,7 +2031,7 @@
         "PlayerRules.MinShroudTime"
       ],
       "evidence": [
-        "native/services/rules/rules.cpp#hk_grav",
+        "native/services/rules/rules.cpp#shroud_body",
         "native/services/rules/rules.cpp#guard_ray",
         "native/services/rules/rules.cpp#install_client_guards"
       ],
@@ -2065,7 +2065,7 @@
       ],
       "evidence": [
         "managed/services/Kiln.Rules/RulesSkillCost.cs#RulesSkillCost.Capability",
-        "managed/services/Kiln.Rules/RulesSkillCost.cs#RulesSkillCost._data",
+        "managed/services/Kiln.Rules/RulesSkillCost.cs#RulesSkillCost.Set",
         "managed/services/Kiln.Rules/RulesCapabilities.cs#RulesCaps.ReportSkillCost"
       ],
       "note": "The game write itself is kiln.skills' (its row and skills.shadow carry the hook detail)."
@@ -2145,7 +2145,7 @@
       ],
       "evidence": [
         "native/services/rules/rules.cpp#shroud_branch",
-        "native/services/rules/rules.cpp#ApplyFrame",
+        "native/services/rules/rules.cpp#hk_apply_before",
         "native/services/rules/rules.cpp#hk_pay_before",
         "native/services/rules/rules.cpp#sync_rule_hooks"
       ],
@@ -2186,7 +2186,7 @@
           "keen::WorldTransform.position"
         ],
         "literals": [
-          "native/services/rules/tool_tuning.h#kEntityType impact type ids: FNV-1a-32 of the impact type names ecs.EntityId, TerraformingType, impact.DamageTerraformingSetup, float32, WorldTransform (tools/impact/data/types.json)",
+          "native/services/rules/tool_tuning.h impact type ids: FNV-1a-32 of the impact type names ecs.EntityId, TerraformingType, impact.DamageTerraformingSetup, float32, WorldTransform (tools/impact/data/types.json)",
           "native/services/rules/tuning.cpp#install the impact context mirror (abilities/engine.h NativeCtx.data, ImpactVariable.offset and size) checked against arg_base/arg_offset/arg_stride",
           "native/services/rules/tuning.cpp#ZoneBase BuildZoneSystem's base list record (72 bytes: box, id, entity, shape at 0x44) as cursor.cpp reads it, checked against build/zone.stride, tools/area.count and tools/area.shape before the link goes in; Kiln's bound of 4096 bases"
         ]
@@ -2241,13 +2241,13 @@
         "Rules.ToolRadiusAvailable"
       ],
       "evidence": [
-        "native/services/rules/tuning.cpp#TuneFrame",
+        "native/services/rules/tuning.cpp#hk_tune_before",
         "native/services/rules/tuning.cpp#resolve_layout",
         "native/services/rules/tuning.cpp#install",
-        "native/services/rules/tool_tuning.h#root",
+        "native/services/rules/tool_tuning.h",
         "native/services/rules/tuning.cpp#read_bases",
         "native/services/rules/tuning.cpp#resolve_reach",
-        "native/services/rules/tool_tuning.h"
+        "native/services/rules/tool_tuning.h#reach_bounds"
       ],
       "note": "Since 0.2.0-dev.32.16. A link of its own (owner kiln.rules.tuning) on gameplay/TerraformImpact, ordered before kiln.tools, kiln.gameplay and kiln.rules: a Kiln tool family's marker stroke (type 0xff) is no TerraformingType value and passes untouched; gameplay's zone check and rules.dig see the scaled call. Every argument is checked by impact type id and size before it is read or scaled; a call whose radius shares a variable with another argument, or whose values are not finite, runs as the game's. Factors are held 0.25..4 natively (tool_tuning.h:87-90); the 1..4 player range is Shaper's choice, not Kiln's. Reach check (review, work-49): a scaled hit never reaches where an unscaled hit at the same point could not; a base or Kiln zone in the way, or anything unreadable, runs the hit at factor 1 (counted in ToolsSkipped, the reason logged once). Off where the base list's names do not resolve (client 26430625, as tools.build_area)."
     },
@@ -2283,7 +2283,7 @@
         }
       ],
       "evidence": [
-        "managed/services/Kiln.Rules/RulesCapabilities.cs#RulesCaps.Report",
+        "managed/services/Kiln.Rules/RulesCapabilities.cs#RulesCaps",
         "managed/services/Kiln.Rules/RulesCapabilities.cs#RulesCaps.ViewRangesAvailable",
         "native/services/rules/view_ranges.cpp#install"
       ],
@@ -2385,7 +2385,7 @@
       "evidence": [
         "managed/services/Kiln.Rules/RuleZoneCore.cs#RuleZoneRows",
         "managed/services/Kiln.Rules/RuleZoneRuntime.cs#RuleZoneRuntime.Report",
-        "managed/services/Kiln.Rules/RuleZones.cs#RuleZones.Capability"
+        "managed/services/Kiln.Rules/RuleZones.cs#RuleZones"
       ],
       "note": "The row rests on exactly these inputs; each rule's own rows (gameplay.build_hooks, gameplay.terraform_hooks, kiln.rules + rules.no_glider, kiln.combat + kiln.world, gameplay.intercept + gameplay.transfer + gameplay.altar_actions) are checked when a zone is set and in RuleZoneInfo.Enforced, not folded into this row (S5 scope). No game write of its own: the writes go through kiln.gameplay, kiln.rules, kiln.world and kiln.saves."
     },
@@ -2427,7 +2427,7 @@
         "managed/services/Kiln.Rules/AltarClassCore.cs#AltarClassRows.Inputs",
         "managed/services/Kiln.Rules/AltarClassCore.cs#AltarClassRows.Base",
         "managed/services/Kiln.Rules/AltarClassCore.cs#AltarClassRuntime.Report",
-        "managed/services/Kiln.Rules/AltarClasses.cs#AltarClasses.Capability"
+        "managed/services/Kiln.Rules/AltarClasses.cs#AltarClasses"
       ],
       "note": "That a fast travel names the altar itself as TeleportEvent.TargetEntity is not yet seen in a running game."
     },

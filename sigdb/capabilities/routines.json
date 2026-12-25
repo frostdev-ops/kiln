@@ -280,7 +280,7 @@
         "native/services/routines/routines.cpp#decide",
         "native/services/routines/routines.cpp#check_layout",
         "native/services/routines/routines.cpp#ensure_links",
-        "native/services/routines/hooks.cpp#Engine::on_decide",
+        "native/services/routines/hooks.cpp#Engine::enter",
         "native/services/routines/hooks.cpp#Engine::keep_awake"
       ],
       "confidence": "checked",
@@ -340,7 +340,7 @@
       "evidence": [
         "native/services/routines/routines.cpp#decide_keep_home",
         "native/services/routines/routines.cpp#ensure_keep_link",
-        "native/services/routines/hooks.cpp#Engine::snapshot_home"
+        "native/services/routines/hooks.cpp#Engine::keep_home"
       ],
       "confidence": "checked",
       "note": "routines/MarkWritten is a capture with no symbol entry (see routines.decisions)."

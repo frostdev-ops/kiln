@@ -94,8 +94,8 @@
       ],
       "evidence": [
         "native/services/saves/saves.cpp#kiln_plugin_main",
-        "native/services/saves/saves.cpp#RequestCtx",
-        "native/services/saves/saves.cpp#on_write_before",
+        "native/services/saves/saves.cpp#on_request_after",
+        "native/services/saves/saves.cpp#on_write_after",
         "native/services/saves/saves.cpp#issue_pending",
         "native/services/saves/saves.cpp#apply_staged_restore"
       ],
@@ -133,7 +133,7 @@
       "game": false,
       "evidence": [
         "managed/services/Kiln.Saves/InstanceCapabilities.cs#InstanceCapabilities.ReportCarried",
-        "managed/services/Kiln.Saves/InstanceData.cs#InstanceData.CarriedCapability"
+        "managed/services/Kiln.Saves/InstanceData.cs#InstanceData.CarriedReason"
       ],
       "confidence": "checked",
       "note": "Always unavailable by policy (CapabilityReason.Policy); it reads and writes nothing of the game."
@@ -193,7 +193,7 @@
         "Saves.PlayerStoragePersistenceFailure"
       ],
       "evidence": [
-        "managed/services/Kiln.Saves/PlayerStorageStore.cs#PlayerStorageStore.Failed",
+        "managed/services/Kiln.Saves/PlayerStorageStore.cs#PlayerStorageStore.ReportCapability",
         "managed/services/Kiln.Saves/PlayerStorageNative.cs#PlayerStorageNative.Attach",
         "managed/services/Kiln.Saves/PlayerStorageNative.cs#PlayerStorageNative.Park"
       ],
@@ -262,7 +262,7 @@
       ],
       "evidence": [
         "native/services/saves/saves.cpp#kiln_plugin_main",
-        "native/services/saves/saves.cpp#RequestCtx",
+        "native/services/saves/saves.cpp#on_request_after",
         "native/services/saves/saves.cpp#issue_pending"
       ],
       "confidence": "checked",
@@ -329,7 +329,7 @@
       ],
       "evidence": [
         "native/services/saves/saves.cpp#kiln_plugin_main",
-        "native/services/saves/saves.cpp#on_write_before"
+        "native/services/saves/saves.cpp#on_write_after"
       ],
       "confidence": "checked",
       "note": "The detour writes nothing of the game; it is steer because it holds the game's Save2Thread (stage barrier, up to 6 s) before the original runs. The s2 fields are only read."

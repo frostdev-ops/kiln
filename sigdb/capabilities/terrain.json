@@ -67,7 +67,7 @@
         "Biomes.Extent"
       ],
       "evidence": [
-        "managed/services/Kiln.Terrain/Biomes.cs#Biomes.Capability",
+        "managed/services/Kiln.Terrain/Biomes.cs#Biomes",
         "managed/services/Kiln.Terrain/Biomes.cs#Biomes.Map",
         "managed/services/Kiln.Assets/Assets.cs#Assets.ReadResource"
       ],

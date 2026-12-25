@@ -113,11 +113,11 @@
         "Kiln.BuildingInput"
       ],
       "evidence": [
-        "native/core/src/services/caps.cpp#refresh_tasks_pool",
+        "native/core/src/services/caps.cpp#set_building_input_locked",
         "native/core/src/services/client.cpp#read_layout",
-        "native/core/src/services/client.cpp#ready_observation",
+        "native/core/src/services/client.cpp#ensure_link",
         "native/core/src/services/client_input.cpp#visit",
-        "native/core/src/services/client_building_input.cpp#clear_verdict",
+        "native/core/src/services/client_building_input.cpp#apply",
         "native/core/src/services/client_building_input.cpp#resolve_names"
       ],
       "confidence": "checked",
@@ -156,7 +156,7 @@
         "Kiln.Crosshair"
       ],
       "evidence": [
-        "native/core/src/services/caps.cpp#set_building_input_locked",
+        "native/core/src/services/caps.cpp#set_crosshair_locked",
         "native/core/src/services/client_crosshair_service.cpp#install_producer",
         "native/core/src/services/client_crosshair.h"
       ],
@@ -250,7 +250,7 @@
         "native/core/src/services/client_build_cursor_service.cpp#install_producer",
         "native/core/src/services/client_build_cursor.cpp#make_layout",
         "native/core/src/services/client_build_cursor.cpp#apply",
-        "sigdb/symbols/client.d/client-build-cursor.json#client/CursorQueryObserved"
+        "sigdb/symbols/client.d/client-build-cursor.json"
       ],
       "confidence": "checked",
       "note": "since 0.2.0-dev.32.16. The mid link is installed at the first begin of the process; with no session (or no target) it writes nothing. The result's field offsets are per-build sigdb captures checked against each other (make_layout); the position's size and fixed-point scale are compiled in."
@@ -296,7 +296,7 @@
         "BuildCursor.Available"
       ],
       "evidence": [
-        "sigdb/symbols/client.d/client-build-cursor.json#client/CursorQueryObserved",
+        "sigdb/symbols/client.d/client-build-cursor.json",
         "native/core/src/services/client_build_cursor_service.cpp#ready_producer"
       ],
       "confidence": "checked",
@@ -436,7 +436,7 @@
         "GameInputPlayer.StepSlot"
       ],
       "evidence": [
-        "native/core/src/services/caps.cpp#set_game_input_locked",
+        "native/core/src/services/caps.cpp#set_actionbar_hold_locked",
         "native/core/src/services/client_game_input.cpp#hold_actionbar",
         "native/core/src/services/client_game_input.cpp#observe",
         "native/core/src/services/client_game_input.cpp#hold",
@@ -598,7 +598,7 @@
         "GameInputPlayer.StepAmmo"
       ],
       "evidence": [
-        "native/core/src/services/caps.cpp#set_crosshair_locked",
+        "native/core/src/services/caps.cpp#set_game_input_locked",
         "native/core/src/services/client_game_input_service.cpp#resolve_names",
         "native/core/src/services/client_game_input.cpp#resolve_bits",
         "native/core/src/services/client_game_input.cpp#held_kind",
@@ -1172,7 +1172,7 @@
         "GemForgeSockets"
       ],
       "evidence": [
-        "native/services/items/pide.cpp#kWeaponGemSlot",
+        "native/services/items/pide.cpp#kCategoryAtFixedLayout",
         "native/services/items/pide.cpp#apply",
         "native/services/items/pide.cpp#pide_install",
         "native/core/src/services/ui_values_sockets.cpp#widen",
@@ -1484,7 +1484,7 @@
       "class": 1,
       "game": false,
       "evidence": [
-        "native/core/src/services/chat_commands.cpp#set",
+        "native/core/src/services/chat_commands.cpp",
         "native/core/src/services/chat_commands.cpp#init"
       ],
       "confidence": "checked",
@@ -1547,7 +1547,7 @@
         "Kiln.Client"
       ],
       "evidence": [
-        "native/core/src/services/client.cpp#kTable",
+        "native/core/src/services/client.cpp#init",
         "native/core/src/services/client_building_input.cpp#apply"
       ],
       "confidence": "checked",
@@ -1592,7 +1592,7 @@
         "Kiln.BuildCursor"
       ],
       "evidence": [
-        "native/core/src/services/client_build_cursor_service.cpp#env_of"
+        "native/core/src/services/client_build_cursor_service.cpp#c_begin"
       ],
       "confidence": "checked",
       "note": "since 0.2.0-dev.32.16; four members (begin, set, end, status); begin and set check client.build_cursor's producer and refuse while it is off; the hook is the lazy producer installed at the first begin"
@@ -1621,7 +1621,7 @@
         "Kiln.Crosshair"
       ],
       "evidence": [
-        "native/core/src/services/client_crosshair_service.cpp#kTable"
+        "native/core/src/services/client_crosshair_service.cpp#init"
       ],
       "confidence": "checked",
       "note": "one member (get): the observed sample; the hook is the lazy producer installed at the first get"
@@ -1838,7 +1838,7 @@
         {
           "site": "cataloged gameFunctions entries and mid-function taps (schema/registry/gameFunctions.json) via kiln.hooks typed and mid chains",
           "mode": "steer",
-          "at": "native/core/src/services/game_functions_service.cpp#env_install_entry_hook"
+          "at": "native/core/src/services/game_functions_service.cpp#env_install_tap_hook"
         }
       ],
       "writes": [
@@ -1854,7 +1854,7 @@
       ],
       "evidence": [
         "native/core/abi/services/kiln_gate_functions.h#KILN_GATE_FUNCTIONS_SERVICE",
-        "native/core/src/services/game_functions_service.cpp#env_install_entry_hook",
+        "native/core/src/services/game_functions_service.cpp#env_install_tap_hook",
         "native/core/src/services/game_functions_service.cpp#init",
         "native/core/src/services/game_functions_service.cpp#KILN_SERVICE"
       ],
@@ -1883,7 +1883,7 @@
         },
         {
           "what": "byte patches (auto-restoring) at a caller's address",
-          "at": "native/core/src/services/hooks.cpp#h_patch"
+          "at": "native/core/src/services/hooks.cpp#patch_bytes"
         }
       ],
       "api": [
@@ -1892,8 +1892,6 @@
       ],
       "evidence": [
         "native/core/src/services/hooks.cpp",
-        "native/core/src/services/hooks.cpp#h_read",
-        "native/core/src/services/hooks.cpp#h_detour",
         "native/core/src/services/hooks.cpp#kTable"
       ],
       "confidence": "checked",
@@ -2088,8 +2086,8 @@
         ]
       },
       "evidence": [
-        "native/core/src/tasks_host.h#KILN_TASKS_HOST_SERVICE",
-        "native/core/src/services/tasks.cpp#h_tick_hop_in",
+        "native/core/src/tasks_host.h",
+        "native/core/src/services/tasks.cpp#h_menu_frame",
         "native/core/src/api.cpp#kRegistryHostService"
       ],
       "confidence": "checked",
@@ -2183,7 +2181,7 @@
       "class": 1,
       "game": false,
       "evidence": [
-        "native/core/src/services/log_time.cpp#l_line_time",
+        "native/core/src/services/log_time.cpp",
         "native/core/src/log.cpp#current_line_time"
       ],
       "confidence": "checked",
@@ -2232,9 +2230,9 @@
         "Kiln.Map"
       ],
       "evidence": [
-        "native/core/src/services/ui_map.cpp#node_rect_of",
-        "native/core/src/services/ui_map.cpp#hk_map_frame",
-        "native/core/src/services/ui_map.cpp#map_view",
+        "native/core/src/services/ui_map.cpp",
+        "native/core/src/services/ui_map.cpp#install_map",
+        "native/core/src/services/ui_map.cpp#map_state",
         "native/core/src/services/ui_values_service.cpp#init"
       ],
       "confidence": "checked",
@@ -2297,7 +2295,7 @@
       "class": 1,
       "game": false,
       "evidence": [
-        "native/core/src/services/profile.cpp#p_mode"
+        "native/core/src/services/profile.cpp"
       ],
       "confidence": "checked",
       "note": "the boot profile (mods, dirs) read once from Kiln's own files"
@@ -2313,7 +2311,7 @@
       "game": false,
       "evidence": [
         "native/core/abi/services/kiln_progress.h",
-        "native/core/src/services/progress.cpp#p_begin"
+        "native/core/src/services/progress.cpp"
       ],
       "confidence": "checked",
       "note": "Kiln's own Win32 progress window and progress.json; no game memory, code or hook"
@@ -2399,7 +2397,7 @@
       ],
       "evidence": [
         "native/core/src/services/tasks.cpp",
-        "native/core/src/services/tasks.cpp#session_started",
+        "native/core/src/services/tasks.cpp#post_edge",
         "native/core/src/services/tasks.cpp#h_menu_frame"
       ],
       "confidence": "checked",
@@ -2642,7 +2640,7 @@
       },
       "evidence": [
         "native/core/src/services/caps.cpp#take_write_locked",
-        "native/services/net/net.cpp#g_steam_caps"
+        "native/services/net/net.cpp#report_steam_row"
       ],
       "confidence": "checked",
       "note": "kiln.net's Steam peer-to-peer messages: Steam API calls, no game memory"
@@ -2688,7 +2686,7 @@
       ],
       "evidence": [
         "native/services/npcspeech/npcspeech.cpp#resolve_dialog",
-        "native/services/npcspeech/npcspeech.cpp#show_dialog_step",
+        "native/services/npcspeech/npcspeech.cpp#on_update_after",
         "native/services/npcspeech/npcspeech_core.h#Core::dialog",
         "managed/services/Kiln.Blocks/Npc/Speech/SpeechNative.cs#SpeechNative.FarewellCapability"
       ],
@@ -2783,12 +2781,12 @@
         "NativeTaming.Available"
       ],
       "evidence": [
-        "managed/services/Kiln.Taming/NativeTaming.cs#NativeTamingRuntime.DynamicShape",
+        "managed/services/Kiln.Taming/NativeTaming.cs#NativeTamingRuntime",
         "managed/services/Kiln.Taming/NativeTaming.cs#NativeTamingRuntime.Read",
         "managed/services/Kiln.Taming/NativeTaming.cs#NativeTaming.PetStep",
         "managed/services/Kiln.Taming/NativeTaming.cs#NativeTamingRuntime.Remove",
         "managed/services/Kiln.Taming/TamingStartup.cs#TamingCaps.Report",
-        "managed/services/Kiln.Creatures/ReflectedShape.cs#ReflectedShape"
+        "managed/services/Kiln.Creatures/ReflectedShape.cs"
       ],
       "confidence": "checked",
       "note": "a read that steers: DynamicWildlife size and named state/bait/progress offsets come from kiln.types, cached once; only taming.native and its dependent observation are held if that layout is unavailable. The state numbers and sequence GUIDs remain as listed. The unused ate offset was deleted. PlaceBait remains held by taming.native_bait (policy)."
@@ -2823,7 +2821,7 @@
       "class": 1,
       "game": false,
       "evidence": [
-        "native/core/src/services/caps.cpp#drain_verdict",
+        "native/core/src/services/caps.cpp#set_tasks_pool_locked",
         "native/core/src/services/tasks.cpp#KILN_SERVICE"
       ],
       "confidence": "checked",
@@ -2918,9 +2916,9 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/ui.json#ui.chest.buttons",
-        "native/core/src/services/ui_native_chest.cpp#t_chest",
-        "native/core/src/services/ui_native_chest.cpp#read_chest",
-        "native/core/src/services/ui_native_chest.cpp#hk_chest_footer",
+        "native/core/src/services/ui_native_chest.cpp#ChestWindowStack",
+        "native/core/src/services/ui_native_chest.cpp#dispatch_chest_presses",
+        "native/core/src/services/ui_native_chest.cpp#on_chest_row_end_impl",
         "native/core/src/services/ui_native_chest.cpp#install_chest"
       ],
       "confidence": "checked"
@@ -2960,10 +2958,10 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/ui-confirm.json#ui.confirm",
-        "native/core/src/services/ui_native_confirm.cpp#hk_renderer",
+        "native/core/src/services/ui_native_confirm.cpp#on_insert_body",
         "native/core/src/services/ui_native_confirm.cpp#ensure",
         "native/core/src/services/ui_native_confirm.cpp#install_on_tick",
-        "native/core/src/services/ui_native_confirm.cpp#kRow"
+        "native/core/src/services/ui_native_confirm.cpp#kUnqualified"
       ],
       "confidence": "checked",
       "note": "Since 0.2.0-dev.32.6 a build qualifies only by a verified build record (env().build_verified, ui_native_confirm.cpp:244), no longer one compiled-in SHA: on an unrecorded build the row stays off whatever its proof level."
@@ -3018,10 +3016,10 @@
         "sigdb/symbols/server.d/ui-entity-check.json#ui.entity_check",
         "sigdb/symbols/client.d/ui-entity-check.json#ui.entity_check",
         "native/core/src/services/ui_entity_check.cpp",
-        "native/core/src/services/ui_entity_check.cpp#kFeature",
+        "native/core/src/services/ui_entity_check.cpp#Layout",
         "native/core/src/services/ui_entity_check.cpp#ensure",
         "native/core/src/services/ui_entity_check.cpp#install_on_tick",
-        "native/core/src/services/ui_entity_check_service.cpp#call_candidate"
+        "native/core/src/services/ui_entity_check_service.cpp#call_bool"
       ],
       "confidence": "checked",
       "note": "the geometry steer runs only under Kiln's thread flag; the game's own candidates go on unchanged. The lock helpers, GuidToSeq and the sequence lookup are called with their own arguments, read only. Since 86c6d381 the measured builds are sigdb data (the feature's \"qualification\": exact exe SHAs, each with its own measured constants; sigdb::qualified): a build not listed there keeps the row off whatever its proof level, until it is measured."
@@ -3077,7 +3075,6 @@
       "evidence": [
         "sigdb/symbols/client.d/ui-entity-screens.json#ui/EntityScreenMerge",
         "native/core/src/services/ui_native_entity_screens.cpp",
-        "native/core/src/services/ui_native_entity_screens.cpp#kHudNone",
         "native/core/src/services/ui_native_entity_screens.cpp#model",
         "native/core/src/services/ui_native_entity_screens.cpp#merge",
         "native/core/src/services/ui_native_entity_screens.cpp#ensure",
@@ -3128,7 +3125,7 @@
         "native/core/src/services/ui_native_entity_screens.cpp#read_seen2",
         "native/core/src/services/ui_native_entity_screens.cpp#look2",
         "native/core/src/services/ui_native_entity_screens.cpp#ensure",
-        "native/core/src/services/ui_native_entity_screens.cpp#kAltarRow"
+        "native/core/src/services/ui_native_entity_screens.cpp"
       ],
       "confidence": "checked",
       "note": "The measured client builds and every field value measured there are sigdb data since ae803e85 (the feature's \"qualification\", sigdb::qualified): a build not listed keeps the row off whatever its proof level."
@@ -3186,7 +3183,7 @@
       "evidence": [
         "sigdb/symbols/client.d/ui-entity-screens.json#ui/EntityAltarPages",
         "sigdb/symbols/client.d/ui-entity-screens.json#ui.entity_screens.altar_pages",
-        "native/core/src/services/ui_native_entity_screens.cpp#kHudNames",
+        "native/core/src/services/ui_native_entity_screens.cpp#static_assert",
         "native/core/src/services/ui_native_entity_screens.cpp#kAltarPagesRow",
         "native/core/src/services/ui_native_entity_screens.cpp#kPageKinds",
         "native/core/src/services/ui_native_entity_screens.cpp#look2",
@@ -3241,7 +3238,7 @@
         "native/core/src/services/ui_native_entity_screens.cpp#read_seen2",
         "native/core/src/services/ui_native_entity_screens.cpp#look2",
         "native/core/src/services/ui_native_entity_screens.cpp#ensure",
-        "native/core/src/services/ui_native_entity_screens.cpp#kAltarRow"
+        "native/core/src/services/ui_native_entity_screens.cpp"
       ],
       "confidence": "checked",
       "note": "its own constants are only read (the look after the open and the kind's on/off); the write goes through ui.entity_screens' fields The measured client builds and every field value measured there are sigdb data since ae803e85 (the feature's \"qualification\", sigdb::qualified): a build not listed keeps the row off whatever its proof level."
@@ -3293,7 +3290,7 @@
         "native/core/src/services/ui_native_entity_screens.cpp#look2",
         "native/core/src/services/ui_native_entity_screens.cpp#merge",
         "native/core/src/services/ui_native_entity_screens.cpp#ensure",
-        "native/core/src/services/ui_native_entity_screens.cpp#kAltarRow"
+        "native/core/src/services/ui_native_entity_screens.cpp"
       ],
       "confidence": "checked",
       "note": "The measured client builds and every field value measured there are sigdb data since ae803e85 (the feature's \"qualification\", sigdb::qualified): a build not listed keeps the row off whatever its proof level."
@@ -3363,7 +3360,7 @@
         "native/core/src/services/ui_native_entity_nav.cpp",
         "native/core/src/services/ui_native_entity_nav.cpp#steer",
         "native/core/src/services/ui_native_entity_nav.cpp#update",
-        "native/core/src/services/ui_native_entity_nav.cpp#on_tick",
+        "native/core/src/services/ui_native_entity_nav.cpp#ensure",
         "native/core/src/services/ui_native_entity_nav.cpp#entity_nav_source_ready",
         "native/services/ui/tests/ui_entity_screens_nav_sigdb_test.py"
       ],
@@ -3432,7 +3429,7 @@
       "evidence": [
         "sigdb/symbols/client.d/ui-entity-screens.json#ui/EntityNpcWindow",
         "native/core/src/services/ui_native_entity_screens.cpp",
-        "native/core/src/services/ui_native_entity_screens.cpp#kNpcRow",
+        "native/core/src/services/ui_native_entity_screens.cpp#kMenuFrames",
         "native/core/src/services/ui_native_entity_screens.cpp#handle_merge",
         "native/core/src/services/ui_native_entity_screens.cpp#ensure",
         "native/core/src/services/ui_native_entity_screens.cpp#install_on_tick"
@@ -3523,7 +3520,7 @@
         }
       ],
       "evidence": [
-        "native/core/src/services/ui_native_entity_screens.cpp#kViewRow",
+        "native/core/src/services/ui_native_entity_screens.cpp#ViewField",
         "native/core/src/services/ui_native_entity_screens.cpp#client_view",
         "native/core/src/services/ui_native_entity_screens.cpp#merge",
         "native/core/src/services/ui_native_entity_screens.cpp#ensure",
@@ -3576,7 +3573,6 @@
       "evidence": [
         "sigdb/symbols/client.d/gemforge.json#ui.gemforge.inspect",
         "native/core/src/services/ui_values_gemforge.cpp",
-        "native/core/src/services/ui_values_gemforge.cpp#hk_gem_grid",
         "native/core/src/services/ui_values_gemforge.cpp#on_gem_end_impl",
         "native/core/src/services/ui_values_gemforge.cpp#install_gemforge",
         "native/core/src/services/ui_values_service.cpp#gemforge_contract"
@@ -3788,9 +3784,9 @@
       "evidence": [
         "sigdb/symbols/client.d/ui-game-hud.json#@ui/UiChildFrame.fields",
         "native/core/src/services/ui_native_hudline.cpp#load_lines",
-        "native/core/src/services/ui_native_hudline.cpp#entry_fits",
         "native/core/src/services/ui_native_hudline.cpp#push_banner",
-        "native/core/src/services/ui_native_hudline.cpp#handle_draw_call",
+        "native/core/src/services/ui_native_hudline.cpp#draw_row",
+        "native/core/src/services/ui_native_hudline.cpp#prepare",
         "tools/sigport/tests/test_xp_line.py#XpLineSignatures.test_the_centre_ring_and_the_door_message"
       ],
       "confidence": "checked",
@@ -3873,10 +3869,10 @@
         "sigdb/symbols/client.d/ui-game-hud.json#ui/NativeTextLineChildRet",
         "native/core/src/services/ui_native_hudline.cpp",
         "native/core/src/services/ui_native_hudline.cpp#call_target",
-        "native/core/src/services/ui_native_hudline.cpp#load_update",
-        "native/core/src/services/ui_native_hudline.cpp#push_banner",
-        "native/core/src/services/ui_native_hudline.cpp#handle_draw_call",
-        "native/core/src/services/ui_values_service.cpp#ChildFrameFn"
+        "native/core/src/services/ui_native_hudline.cpp#load_lines",
+        "native/core/src/services/ui_native_hudline.cpp#handle_update_call",
+        "native/core/src/services/ui_native_hudline.cpp#prepare",
+        "native/core/src/services/ui_values_service.cpp#end_hud_frame"
       ],
       "confidence": "checked",
       "note": "Kiln.Blocks' notices with NoticePlace.GameLine (managed/services/Kiln.Blocks/Notices/NoticeHud.cs:20)"
@@ -3952,8 +3948,8 @@
       "evidence": [
         "sigdb/symbols/client.d/item-detail.json#ui.item_detail",
         "native/core/src/services/ui_item_detail.cpp",
-        "native/core/src/services/ui_item_detail.cpp#install_mu",
-        "native/core/src/services/ui_item_detail.cpp#item_detail_stat",
+        "native/core/src/services/ui_item_detail.cpp#capture_line",
+        "native/core/src/services/ui_item_detail.cpp#item_detail_end",
         "native/core/src/services/ui_values_tooltip.cpp#on_stats_open_impl",
         "native/core/src/services/ui_values_tooltip.cpp#item_detail_stats_install"
       ],
@@ -4017,7 +4013,7 @@
         "sigdb/symbols/client.d/ui-hooks.json#ui.slots.click",
         "native/core/src/services/ui_values_inventory.cpp#install_clicks",
         "native/core/src/services/ui_values_inventory.cpp#on_pointer",
-        "native/services/ui/input.cpp#g_ptr_retiring"
+        "native/services/ui/input.cpp#guarded_pointer"
       ],
       "confidence": "checked",
       "note": "no hook of its own: rides ui.slots.inspect's three observe hooks (ensure_installed(kListSlots)) and kiln.ui's window-input path (subscribe_pointer_press); the steer is on window messages, not game memory"
@@ -4148,7 +4144,7 @@
       "evidence": [
         "sigdb/symbols/client.d/ui.json#ui.slots.tint",
         "native/core/src/services/ui_native_tints.cpp",
-        "native/core/src/services/ui_native_tints.cpp#tint_swap",
+        "native/core/src/services/ui_native_tints.cpp#build_tinted_copy",
         "native/core/src/services/ui_native_tints.cpp#install_tints"
       ],
       "confidence": "checked"
@@ -4288,11 +4284,11 @@
       "evidence": [
         "sigdb/symbols/client.d/equip-tooltips.json#ui.tooltip.lines",
         "native/core/src/services/ui_values_tooltip.cpp",
-        "native/core/src/services/ui_values_tooltip.cpp#field",
-        "native/core/src/services/ui_values_tooltip.cpp#prepare",
-        "native/core/src/services/ui_values_tooltip.cpp#Allowed",
-        "native/core/src/services/ui_values_service.cpp#Float2",
-        "native/core/src/services/ui_values_internal.h"
+        "native/core/src/services/ui_values_tooltip.cpp#load_lines_layout",
+        "native/core/src/services/ui_values_tooltip.cpp#compact_inline_body",
+        "native/core/src/services/ui_values_tooltip.cpp#install_lines_natives",
+        "native/core/src/services/ui_values_service.cpp#draw_text",
+        "native/core/src/services/ui_values_internal.h#CallState"
       ],
       "confidence": "checked"
     },
@@ -4531,7 +4527,7 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/ui-values.json#ui.values.detail",
-        "native/core/src/services/ui_values_bars.cpp#GameBar::current",
+        "native/core/src/services/ui_values_bars.cpp#commit",
         "native/core/src/services/ui_values_bars.cpp#install_bars",
         "native/core/src/services/ui_values_service.cpp#gemforge_contract",
         "native/core/src/services/ui_values.cpp#ensure_installed"
@@ -4602,8 +4598,9 @@
         "sigdb/symbols/client.d/ui-values.json#ui.values.held",
         "native/core/src/services/ui_values_update.cpp#run_pair",
         "native/core/src/services/ui_values_update.cpp#hk_update",
-        "native/core/src/services/ui_values_update.cpp#pair_layout",
-        "native/core/src/services/ui_values_update.cpp#load_models"
+        "native/core/src/services/ui_values_update.cpp#install_update",
+        "native/core/src/services/ui_values_update.cpp#load_models",
+        "native/core/src/services/ui_values_update.cpp#pair_layout"
       ],
       "confidence": "checked",
       "note": "The held pair's offsets are captured per build (ui/HeldFuelStore) and checked only for shape (pair_layout); kiln.ui.values' measured-layout SHA gate (ui_values_service.cpp:620) still applies."
@@ -4723,8 +4720,7 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/ui-values.json#ui.values.slot",
-        "native/core/src/services/ui_values_bars.cpp#GameBar::current",
-        "native/core/src/services/ui_values_bars.cpp#on_slot",
+        "native/core/src/services/ui_values_bars.cpp#commit",
         "native/core/src/services/ui_values_bars.cpp#install_bars",
         "native/core/src/services/ui_values.cpp#ensure_installed"
       ],
@@ -4768,7 +4764,7 @@
         "sigdb/symbols/client.d/ui-values.json#ui.values.tooltip_lines",
         "native/core/src/services/ui_values_lines.cpp",
         "native/core/src/services/ui_values_lines.cpp#hk_item_detail",
-        "native/core/src/services/ui_values_lines.cpp#collect_once",
+        "native/core/src/services/ui_values_lines.cpp#detail_hook_install",
         "native/core/src/services/ui_values_lines.cpp#check_caller"
       ],
       "confidence": "checked",
@@ -4920,7 +4916,7 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/map-control.json#map.close",
-        "native/core/src/services/ui_map.cpp#on_close_test",
+        "native/core/src/services/ui_map.cpp#on_insertion_body",
         "native/core/tests/map_control_sigdb_test.py"
       ],
       "confidence": "checked",
@@ -5292,7 +5288,7 @@
         {
           "symbol": "rules/client.FogDiscover",
           "mode": "steer",
-          "at": "native/core/src/services/ui_map_native.cpp#hk_discover"
+          "at": "native/core/src/services/ui_map_native.cpp#map_native_plan"
         }
       ],
       "writes": [
@@ -5301,7 +5297,7 @@
           "via": [
             "rules/client.FogDiscover"
           ],
-          "at": "native/core/src/services/ui_map_native.cpp#hk_discover"
+          "at": "native/core/src/services/ui_map_native.cpp#map_native_plan"
         }
       ],
       "api": [
@@ -5403,7 +5399,7 @@
         "native/core/src/services/ui_map.cpp#plan_hover",
         "native/core/src/services/ui_map.cpp#install_map",
         "native/core/tests/map_hover_sigdb_test.py",
-        "managed/services/Kiln.Map/MapGameMarker.cs#MapHoverMarkers.From"
+        "managed/services/Kiln.Map/MapGameMarker.cs#MapHoverMarkers"
       ],
       "confidence": "checked",
       "note": "ge-map-bits (0.2.0-dev.32.12; Greeneye's gap row 5). A mid at the game's hover-card function entry (ui/MapHoverRead): rcx is the live map screen. It copies the tooltip entry's position, type, marker id and loca tag through fault-safe reads at the game's own use, registers untouched. Only copied numbers and their client session survive until frame publication; a session change drops the hover. No game pointer is retained or text pointer read. Qualified for clients 26430625, 27054636, 27063612, 27093864 with their measured fields; static analysis only."

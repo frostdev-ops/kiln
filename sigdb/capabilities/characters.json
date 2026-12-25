@@ -124,7 +124,7 @@
           "literals": [
             "native/services/characters/server_wire.h#Replication Save2 entity, generation, full-map flag and knowledge spans"
           ],
-          "at": "native/services/characters/server_transport.cpp#write"
+          "at": "native/services/characters/server_transport.cpp#send"
         },
         {
           "what": "Request a complete channel 10 player map once for the bound session after its knowledge is ready.",
@@ -164,7 +164,7 @@
             "native/services/characters/server_transport.cpp#SpawnResult Spawn result status and size",
             "native/services/characters/server_transport.cpp#spawn respawn point follows CharacterId by 32 bytes"
           ],
-          "at": "native/services/characters/server_transport.cpp#plan_spawn"
+          "at": "native/services/characters/server_transport.cpp#spawn"
         }
       ],
       "api": [

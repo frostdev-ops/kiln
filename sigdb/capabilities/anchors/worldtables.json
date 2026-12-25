@@ -15,18 +15,18 @@
     "native/core/abi/services/kiln_worldtables.h": [
       "* Ids. A building material"
     ],
-    "native/services/worldtables/merge.cpp#PoolRows::rows": [
-      "struct PoolRows { ArrayView"
+    "native/services/worldtables/merge.cpp": [
+      "bool scale_cells(uint32_t"
     ],
     "native/services/worldtables/merge.cpp#merge_pools": [
       "const size_t at = next",
       "std::memcpy(next.data()+dst"
     ],
+    "native/services/worldtables/merge.cpp#pool_rows": [
+      "// The writer's checks"
+    ],
     "native/services/worldtables/merge.cpp#resolve_scaled": [
       "std::string resolve_scaled"
-    ],
-    "native/services/worldtables/merge.cpp#scale_cells": [
-      "bool scale_cells(uint32_t"
     ],
     "native/services/worldtables/merge.cpp#terrain_pool_items": [
       "if(found || rd<uint32_t"
@@ -63,9 +63,6 @@
     "native/services/worldtables/reflect.cpp#read_layouts": [
       "bool read_layouts(const"
     ],
-    "native/services/worldtables/reflect.cpp#read_model_layout": [
-      "bool read_model_layout"
-    ],
     "native/services/worldtables/reflect.cpp#read_terrain_tables": [
       "if (r.ok && (r.size_of(be"
     ],
@@ -84,14 +81,14 @@
     "native/services/worldtables/worldtables.cpp#read_game_shapes": [
       "void read_game_shapes"
     ],
-    "native/services/worldtables/worldtables.cpp#t_material_budget": [
-      "KilnResult KILN_CALL t_material_budget"
+    "native/services/worldtables/worldtables.cpp#t_pool_budget": [
+      "KilnResult KILN_CALL t_pool_budget"
+    ],
+    "sigdb/symbols/client.d/shape-preview.json": [
+      "\"format\": 1,"
     ],
     "sigdb/symbols/client.d/shape-preview.json#features": [
       "\"features\": {"
-    ],
-    "sigdb/symbols/client.d/shape-preview.json#format": [
-      "\"format\": 1,"
     ]
   }
 }

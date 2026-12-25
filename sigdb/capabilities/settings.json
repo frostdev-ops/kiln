@@ -146,7 +146,7 @@
         "Settings.Status"
       ],
       "evidence": [
-        "native/services/settings/settings.cpp#g_daytime_obj",
+        "native/services/settings/settings.cpp#probe_daytime",
         "native/services/settings/settings.cpp#load_layout"
       ],
       "confidence": "checked",
@@ -251,7 +251,7 @@
       "evidence": [
         "native/services/settings/settings.cpp#load_layout",
         "native/services/settings/settings.cpp#try_init",
-        "native/services/settings/settings.cpp#ResendFrame",
+        "native/services/settings/settings.cpp#on_send_server_info_before",
         "native/services/settings/game.h#enum"
       ],
       "confidence": "checked",

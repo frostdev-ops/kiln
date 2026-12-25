@@ -69,7 +69,7 @@
         "NativeTaming.PlaceBait"
       ],
       "evidence": [
-        "managed/services/Kiln.Taming/NativeTaming.cs#NativeTaming.BaitCapability",
+        "managed/services/Kiln.Taming/NativeTaming.cs#NativeTaming",
         "managed/services/Kiln.Taming/TamingStartup.cs#TamingCaps.Report"
       ],
       "confidence": "checked"
@@ -109,8 +109,7 @@
         "NativeTamingState.TamedBy"
       ],
       "evidence": [
-        "managed/services/Kiln.Taming/NativeTaming.cs#NativeTamingRuntime.ActorShape",
-        "managed/services/Kiln.Taming/NativeTaming.cs#NativeTamingRuntime.Hosts",
+        "managed/services/Kiln.Taming/NativeTaming.cs#NativeTamingRuntime",
         "managed/services/Kiln.Taming/TamingStartup.cs#TamingCaps.Report"
       ],
       "confidence": "checked",

@@ -150,8 +150,8 @@
     "native/core/abi/services/kiln_ui_widgets.h#KILN_UI_WIDGETS_SERVICE": [
       "#define KILN_UI_WIDGETS_SERVICE"
     ],
-    "native/core/src/api.cpp#kHudPanelsHostService": [
-      "constexpr std::string_view kHudPanelsHostService"
+    "native/core/src/api.cpp#kPlayerHoldsLinkService": [
+      "// kiln-players links"
     ],
     "native/core/src/services/ui_gamehud_parts_core.h#Engine::after_open": [
       "void after_open(uintptr_t"
@@ -169,6 +169,7 @@
       "inline Pos apply_position"
     ],
     "native/core/src/services/ui_native_damagenumbers.cpp#ensure_prepared_locked": [
+      "bool ensure_prepared_locked",
       "if (env().hook_raw(sites.game_ui_frame",
       "if (env().hook_raw(sites.do_all",
       "if (env().hook_raw(sites.draw_value",
@@ -185,9 +186,6 @@
     "native/core/src/services/ui_native_damagenumbers.cpp#handle_after_anim": [
       "return;\n}\n*visible = 0; // makes `test al, al; je out` skip ChildFrame, text & Crit!/Weakspot cleanly"
     ],
-    "native/core/src/services/ui_native_damagenumbers.cpp#on_after_anim": [
-      "void KILN_CALL on_after_anim"
-    ],
     "native/core/src/services/ui_native_damagenumbers.cpp#read_frame_context": [
       "void read_frame_context",
       "constexpr uint64_t kFrameNowOffset"
@@ -200,12 +198,12 @@
       "env().write(ptr_len_addr"
     ],
     "native/core/src/services/ui_native_enemybars.cpp#ensure_ready": [
+      "bool ensure_ready(std",
       "g_gf_subs->game_ui_frame_after =",
       "env().hook_raw(g_sites.do_cached_widgets",
       "env().hook_mid(g_sites"
     ],
     "native/core/src/services/ui_native_enemybars.cpp#on_enemy_bar_gate": [
-      "void KILN_CALL on_enemy_bar_gate",
       "regs->rax = reinterpret_cast"
     ],
     "native/core/src/services/ui_native_enemybars.cpp#read_frame_metrics": [
@@ -219,6 +217,7 @@
       "span_ptr = reinterpret_cast<uintptr_t>(&"
     ],
     "native/core/src/services/ui_native_gamehud.cpp#handle_copied": [
+      "void handle_copied(uintptr_t",
       "if (env().write) env"
     ],
     "native/core/src/services/ui_native_gamehud.cpp#install_parts": [
@@ -234,9 +233,6 @@
     ],
     "native/core/src/services/ui_native_gamehud.cpp#load_parts": [
       "bool load_parts(bool"
-    ],
-    "native/core/src/services/ui_native_gamehud.cpp#on_bar": [
-      "void KILN_CALL on_bar"
     ],
     "native/core/src/services/ui_native_gamehud.cpp#prepare": [
       "g_gf_subs->copied = gf",
@@ -280,15 +276,15 @@
       "void install_screen(",
       "if (env().hook_mid_user"
     ],
-    "native/core/src/services/ui_native_screenrows.cpp#on_site": [
-      "void KILN_CALL on_site(KilnRegisters*,"
-    ],
     "native/core/src/services/ui_native_screenrows.cpp#read_hud": [
       "bool read_hud(int32_t",
       "ui != KILN_UI_STATE_PLAY"
     ],
     "native/core/src/services/ui_native_screenrows.cpp#resolve_screen": [
       "bool resolve_screen("
+    ],
+    "native/core/src/services/ui_native_screenrows.cpp#set_rows": [
+      "KilnResult KILN_CALL set_rows"
     ],
     "native/core/src/services/ui_playerbar_edits_core.h#Engine::bar_before": [
       "BarCall bar_before(int"
@@ -345,10 +341,11 @@
       "void on_grid_item_slot"
     ],
     "native/services/ui/backpack_scroll.cpp#on_scroll_input_eval": [
+      "void on_scroll_input_eval",
       "!seh_prepare_stick_params"
     ],
-    "native/services/ui/backpack_scroll.cpp#on_scroll_input_target": [
-      "void on_scroll_input_target"
+    "native/services/ui/backpack_scroll.cpp#on_scroll_wheel_target": [
+      "void on_scroll_wheel_target"
     ],
     "native/services/ui/backpack_scroll.cpp#on_storage_scroll_size": [
       "void on_storage_scroll_size"
@@ -384,8 +381,10 @@
       "sub = gf::visuals::resolveEquipmentVisuals"
     ],
     "native/services/ui/character_preview.cpp#on_record_entry": [
-      "void on_record_entry",
-      "const bool work = g_preview_work"
+      "void on_record_entry"
+    ],
+    "native/services/ui/character_preview.cpp#on_record_hook": [
+      "void on_record_hook("
     ],
     "native/services/ui/character_preview.cpp#on_renderer_init": [
       "uint32_t before = 0;"
@@ -594,11 +593,11 @@
     "native/services/ui/model_colors.cpp#seh_colour": [
       "__declspec(noinline) bool seh_colour"
     ],
-    "native/services/ui/native_images.cpp#GameEngine::allocate": [
+    "native/services/ui/native_images.cpp#GameEngine": [
       "alignas(16) uint8_t scratch"
     ],
-    "native/services/ui/native_images.cpp#GameEngine::register_image": [
-      "const auto res = kiln::gate::functions::ui::imageRegister"
+    "native/services/ui/native_images.cpp#GameEngine::bind": [
+      "// as UiImageRegister"
     ],
     "native/services/ui/native_images.cpp#frame": [
       "void frame(uintptr_t"
@@ -693,7 +692,7 @@
     "sigdb/symbols/client.d/sites-ui-core-client.json#ui/EntityNpcGate": [
       "\"add rcx, ?\""
     ],
-    "sigdb/symbols/client.d/tools-presentation.json#ui.ammo.cursor": [
+    "sigdb/symbols/client.d/tools-presentation.json#features": [
       "\"ui.ammo.cursor\": {"
     ],
     "sigdb/symbols/client.d/ui-damage-numbers.json": [
@@ -723,7 +722,7 @@
     "sigdb/symbols/client.d/world-faces.json#ui.world_faces.depth": [
       "\"ui.world_faces.depth"
     ],
-    "tools/sigport/tests/test_world_faces_depth.py#WorldFacesSignatures.test_resolves_on_every_measured_client": [
+    "tools/sigport/tests/test_world_faces_depth.py#WorldFacesSignatures": [
       "def test_resolves_on_every_measured_client"
     ]
   }

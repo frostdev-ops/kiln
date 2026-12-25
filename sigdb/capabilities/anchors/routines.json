@@ -11,6 +11,7 @@
       "uint8_t home[12] = {};"
     ],
     "native/services/routines/hooks.cpp#Engine::enter": [
+      "void Engine::enter(void",
       "game.set_decision(ctx, native::WantsIdle"
     ],
     "native/services/routines/hooks.cpp#Engine::keep_awake": [
@@ -18,16 +19,11 @@
       "if (common) common[l"
     ],
     "native/services/routines/hooks.cpp#Engine::keep_home": [
+      "// The game's base adoption",
       "std::memcpy(rec, t_auth"
     ],
     "native/services/routines/hooks.cpp#Engine::mark": [
       "game.mark_written(t,"
-    ],
-    "native/services/routines/hooks.cpp#Engine::on_decide": [
-      "void Engine::on_decide"
-    ],
-    "native/services/routines/hooks.cpp#Engine::snapshot_home": [
-      "void Engine::snapshot_home"
     ],
     "native/services/routines/routines.cpp#check_layout": [
       "bool check_layout(std",

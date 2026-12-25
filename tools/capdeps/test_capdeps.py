@@ -5,6 +5,7 @@ import io
 import json
 import os
 import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -20,7 +21,7 @@ REPO = os.path.dirname(os.path.dirname(HERE))
 def write(root, rel, text):
     p = os.path.join(root, rel)
     os.makedirs(os.path.dirname(p), exist_ok=True)
-    with open(p, "w", encoding="utf-8") as fh:
+    with open(p, "w", encoding="utf-8", newline="\n") as fh:  # as the repository has them
         fh.write(text if isinstance(text, str) else json.dumps(text, indent=2))
 
 
@@ -549,6 +550,86 @@ class FromLines(Snippets):
         self.fix()
         self.assertEqual(self.anchors_now()["native/a.cpp#hello"], ["second_call(a, 0x40);"])
         self.assertEqual(self.run_check(write_files=False), 0, self.out)
+
+    def test_a_range_over_several_things_is_named_after_what_holds_most_of_it(self):
+        def body(name, n):
+            return f"void {name}() {{\n" + "".join(f"    {name}_{i}();\n" for i in range(n)) + "}\n"
+        many = "constexpr int kFirst = 1;\n" + body("small", 1) + body("large", 12) + "".join(body(f"f{i}", 3) for i in range(12))  # 78 lines
+        write(self.root, "native/a.cpp", many)
+        methods = "".join(f"    void M{i}() {{\n        call_{i}();\n    }}\n" for i in range(20))
+        write(self.root, "managed/T.cs", "class Before { }\nclass Big {\n" + methods + "}\n" + "// after\n" * 100)
+        write(self.root, "regmap/x.json", json.dumps({"first": 1, "more": {str(i): i for i in range(30)}}, indent=2))
+        for cite, name in (("native/a.cpp:1-18", "native/a.cpp#large"),       # not kFirst, whose line is the first
+                           ("native/a.cpp:19-48", "native/a.cpp"),            # six functions of five lines: none of them
+                           ("native/a.cpp:10-65", "native/a.cpp"), ("regmap/x.json:1-34", "regmap/x.json"),  # the file
+                           ("managed/T.cs:3-20", "managed/T.cs#Big"), ("managed/T.cs:7", "managed/T.cs#Big.M1")):
+            with self.subTest(cite):
+                src = capdeps.source_cache(self.root)(cite.split(":")[0])
+                got, text = capdeps.from_line(src, capdeps.LINE_CITE.match(cite), None)
+                self.assertEqual(capdeps.cite(src.path, got), name)
+                self.assertTrue(src.inside(text, src.ranges(got)), text)
+
+    def git(self, *words, code=0):
+        r = subprocess.run(["git", "-C", self.root, "-c", "user.name=a", "-c", "user.email=a@example.org", "-c", "core.hooksPath=/dev/null",
+                            "-c", "commit.gpgsign=false", *words], capture_output=True, text=True)
+        self.assertEqual(r.returncode, code, r.stdout + r.stderr)
+
+    def merged(self):
+        """A branch with line citations, and a main line that has names and moved the code: the merge stops in both files."""
+        self.lines("native/a.cpp:5")
+        self.old({"native/a.cpp:5": "void hello(int a)"})
+        self.git("init", "-q", "-b", "main")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "lines")
+        self.git("checkout", "-qb", "work")
+        self.lines("native/a.cpp:5", "native/a.cpp:13")
+        self.old({"native/a.cpp:5": "void hello(int a)", "native/a.cpp:13": "int size;"})
+        self.git("commit", "-qam", "one more")
+        self.git("checkout", "-q", "main")
+        self.assertEqual(self.fix()[2], [])
+        write(self.root, "native/a.cpp", self.CODE.replace("// Says hello.\n", "int first() {\n    return 1;\n}\n\n" * 3))
+        self.git("commit", "-qam", "names, and the code moved")
+        self.git("checkout", "-q", "work")
+        self.git("merge", "-q", "main", code=1)
+        return self.read("sigdb/capabilities/items.json")
+
+    def resolve(self):
+        self.lines("native/a.cpp#hello", "native/a.cpp:13")   # the branch's own line stays as it wrote it
+        for e in self.manifest.values():
+            e["evidence"] = [ITEMS if x == f"{ITEMS_CPP}:2" else x for x in e["evidence"]]
+        write(self.root, "sigdb/capabilities/items.json", {"format": 1, "area": "items", "capabilities": self.manifest})
+
+    def test_a_branch_may_convert_its_lines_after_the_merge_too(self):
+        self.assertIn("<<<<<<<", self.merged())
+        rewritten, _, left = self.fix()
+        self.assertEqual((rewritten, len(left)), (0, 1))
+        self.assertIn("items.json: not JSON", left[0])
+        self.assertIn("<<<<<<<", self.read(f"{capdeps.ANCHOR_DIR}/items.json"))   # and nothing is lost
+        self.resolve()
+        self.assertEqual(self.fix()[::2], (1, []))
+        self.assertEqual(self.cited("items.read")["evidence"], ["native/a.cpp#hello", "native/a.cpp#Row::size"])   # line 13 is another function now
+        self.assertEqual(self.anchors_now()["native/a.cpp#hello"], ["void hello(int a)"])
+        self.assertEqual(self.anchors_now()["native/a.cpp#Row::size"], ["int size;"])
+        self.assertEqual(self.run_check(write_files=False), 0, self.out)
+
+    def test_a_merge_that_took_the_main_lines_snippets(self):
+        self.merged()
+        self.resolve()
+        self.git("checkout", "--theirs", f"{capdeps.ANCHOR_DIR}/items.json")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "merged")
+        self.assertEqual(self.fix()[::2], (1, []))
+        self.assertEqual(self.cited("items.read")["evidence"][1], "native/a.cpp#Row::size")
+
+    def test_an_anchors_file_nobody_can_read_is_never_written_over(self):
+        self.old({})
+        self.fix()
+        write(self.root, f"{capdeps.ANCHOR_DIR}/items.json", "<<<<<<< ours\n{}\n")
+        self.assertIn("anchors/items.json: not JSON", self.fix()[2][0])
+        with self.assertRaisesRegex(SystemExit, "put back the last good one"):
+            capdeps.accept(self.root, capdeps.source_cache(self.root), [ITEMS])
+        capdeps.accept(self.root, capdeps.source_cache(self.root), ["a.cpp#b"])   # no citation of this area
+        self.assertEqual(self.read(f"{capdeps.ANCHOR_DIR}/items.json"), "<<<<<<< ours\n{}\n")
 
     def test_hooks_writes_and_literals_are_converted_too(self):
         self.manifest["items.write"]["writes"][0].update(at="native/a.cpp:8", literals=["native/a.cpp:8 0x40 (a.cpp:8)"])

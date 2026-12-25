@@ -3,9 +3,6 @@
   "area": "steamguard",
   "comment": "Written by tools/capdeps/capdeps.py --fix. Each citation of sigdb/capabilities/steamguard.json -> snippets of the code it was written for, which must still be inside what it names. sigdb/capabilities/README.md, Snippets.",
   "anchors": {
-    "managed/services/Kiln.Client/SteamGuard.cs#SteamGuard.Capability": [
-      "/// <summary>Capability"
-    ],
     "managed/services/Kiln.Client/SteamGuard.cs#SteamGuard.Hold": [
       "/// is not there or its"
     ],

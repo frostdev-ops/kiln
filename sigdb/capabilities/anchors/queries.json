@@ -21,11 +21,11 @@
     "managed/services/Kiln.Queries/CropWorld.cs#KilnCropWorld.Unavailable": [
       "public CropsOff? Unavailable"
     ],
-    "managed/services/Kiln.Queries/DoorSight.cs#DoorSight.On": [
+    "managed/services/Kiln.Queries/DoorSight.cs#DoorSight": [
       "internal static Answer"
     ],
-    "managed/services/Kiln.Queries/Doors.cs#DoorReads.Marker": [
-      "internal static string?"
+    "managed/services/Kiln.Queries/Doors.cs#DoorReads.ReadState": [
+      "/// <summary>The door"
     ],
     "managed/services/Kiln.Queries/Doors.cs#DoorReads.Resolve": [
       "private static (DoorLayout"
@@ -42,12 +42,14 @@
     "managed/services/Kiln.Queries/Queries.cs#Queries.VoxelLineOfSight": [
       "[ServerOnly, TickThreadOnly, RequiresCapability(\"queries.line_of_sight"
     ],
+    "managed/services/Kiln.Queries/QueriesCapabilities.cs#QueriesCaps": [
+      "var crops = CropsUnavailable"
+    ],
     "managed/services/Kiln.Queries/QueriesCapabilities.cs#QueriesCaps.Report": [
       "ServiceCaps.Static(LineOfSight",
       "ServiceCaps.Static(Reachability",
       "ServiceCaps.Static(OverlapOrigins",
-      "ServiceCaps.Static(Doors",
-      "var crops = CropsUnavailable"
+      "ServiceCaps.Static(Doors"
     ],
     "native/services/queries/cells.cpp#GameCells": [
       "class GameCells final"
@@ -64,11 +66,11 @@
     "native/services/queries/cells.cpp#static_assert": [
       "static_assert(sizeof(ReadRequest"
     ],
-    "native/services/queries/ground.cpp#note_source": [
-      "void note_source(const"
-    ],
     "native/services/queries/ground.cpp#on_reset_bounds_after": [
       "void on_reset_bounds_after"
+    ],
+    "native/services/queries/ground.cpp#reflect_bounds": [
+      "// kiln.types' layout"
     ],
     "native/services/queries/ground.cpp#t_playable_bounds": [
       "KilnResult KILN_CALL t_playable_bounds"
@@ -79,8 +81,8 @@
       "const auto res = gf::",
       "out->loaded = answer"
     ],
-    "native/services/queries/ground_core.h#bounds_layout_ok": [
-      "inline bool bounds_layout_ok"
+    "native/services/queries/ground_core.h#box_from_source": [
+      "// `source` is a copy"
     ],
     "native/services/queries/ground_core.h#fog_layout_ok": [
       "inline bool fog_layout_ok"
@@ -109,11 +111,13 @@
     "native/services/queries/path.cpp#report_path_off": [
       "void report_path_off"
     ],
+    "native/services/queries/path_core.h#PathResultLayout": [
+      "// What GetPathQueryResult"
+    ],
     "native/services/queries/path_core.h#RawPoint::z": [
       "struct RawPoint { //"
     ],
     "native/services/queries/path_core.h#path_layout_supported": [
-      "inline bool path_layout_supported",
       "return fields == std"
     ],
     "native/services/queries/path_core.h#path_result_layout": [
@@ -219,6 +223,7 @@
       "if (!edit.stage(match"
     ],
     "native/services/queries/water.cpp#t_water_remove": [
+      "KilnResult KILN_CALL t_water_remove",
       "const auto res = gf::queries::waterRemove"
     ],
     "native/services/queries/water_core.h#WaterArea": [
@@ -251,13 +256,13 @@
     "sigdb/symbols/server.d/queries-ground.json#symbols": [
       "\"queries/FogSample\":"
     ],
-    "sigdb/symbols/server.d/queries-water.json#symbols": [
+    "sigdb/symbols/server.d/queries-water.json": [
       "\"symbols\": {"
     ],
     "sigdb/symbols/server.d/water-lakes.json#queries.water_lakes": [
       "\"queries.water_lakes"
     ],
-    "sigdb/symbols/server.d/water-write.json#symbols": [
+    "sigdb/symbols/server.d/water-write.json": [
       "\"symbols\": {"
     ]
   }

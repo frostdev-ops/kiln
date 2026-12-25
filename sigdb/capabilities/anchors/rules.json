@@ -42,7 +42,7 @@
     "managed/services/Kiln.Rules/AltarClassParts.cs#AltarClassRows.Uncounted": [
       "internal static RuleZoneRow Uncounted"
     ],
-    "managed/services/Kiln.Rules/AltarClasses.cs#AltarClasses.Capability": [
+    "managed/services/Kiln.Rules/AltarClasses.cs#AltarClasses": [
       "public const string Capability"
     ],
     "managed/services/Kiln.Rules/ProtectedTrips.cs#ProtectedTrips.Full": [
@@ -72,14 +72,14 @@
     "managed/services/Kiln.Rules/RuleZoneRuntime.cs#RuleZoneRuntime.Report": [
       "internal static RuleZoneRow"
     ],
-    "managed/services/Kiln.Rules/RuleZones.cs#RuleZones.Capability": [
+    "managed/services/Kiln.Rules/RuleZones.cs#RuleZones": [
       "public const string Capability"
     ],
-    "managed/services/Kiln.Rules/RulesCapabilities.cs#RulesCaps.Report": [
+    "managed/services/Kiln.Rules/RulesCapabilities.cs#RulesCaps": [
       "var (viewState, viewReason"
     ],
-    "managed/services/Kiln.Rules/RulesCapabilities.cs#RulesCaps.ReportProtectedTeleport": [
-      "private static void ReportProtectedTeleport"
+    "managed/services/Kiln.Rules/RulesCapabilities.cs#RulesCaps.ProtectedTeleportMissing": [
+      "/// <summary>What ProtectedTeleport"
     ],
     "managed/services/Kiln.Rules/RulesCapabilities.cs#RulesCaps.ReportSkillCost": [
       "// PlayerRules.SkillCost"
@@ -94,10 +94,8 @@
       "public const string ClientCapability"
     ],
     "managed/services/Kiln.Rules/RulesSkillCost.cs#RulesSkillCost.Set": [
+      "/// <summary>Gives kiln",
       "var rc = t->CostSet("
-    ],
-    "managed/services/Kiln.Rules/RulesSkillCost.cs#RulesSkillCost._data": [
-      "private static ModContext?"
     ],
     "native/core/abi/services/kiln_base_count.h#KilnBaseCountApi": [
       "typedef struct KilnBaseCountApi"
@@ -105,14 +103,14 @@
     "native/services/gameplay/gameplay.cpp#resolve": [
       "if (feat(\"gameplay.terraform"
     ],
+    "native/services/gameplay/hooks.cpp": [
+      "void read_terra_args"
+    ],
     "native/services/gameplay/hooks.cpp#hooks_install": [
       "hook_register(KILN_GAMEPLAY_HOOK_TERRAFORM"
     ],
     "native/services/gameplay/hooks.cpp#on_terraform_before": [
       "out[0] = 0x18;"
-    ],
-    "native/services/gameplay/hooks.cpp#read_terra_args": [
-      "void read_terra_args"
     ],
     "native/services/rules/base_count.cpp#after_each": [
       "uint32_t KILN_CALL after_each"
@@ -133,8 +131,7 @@
       "KilnResult KILN_CALL t_state"
     ],
     "native/services/rules/creative.cpp": [
-      "// - craft buttons (",
-      "// ============================================================================================ craft"
+      "// - craft buttons ("
     ],
     "native/services/rules/creative.cpp#Result12::error": [
       "struct Result12 { //"
@@ -151,11 +148,17 @@
       "if (client) {"
     ],
     "native/services/rules/creative.cpp#keep_removal": [
+      "bool keep_removal(Result12",
       "std::memset(out, 0, sizeof"
     ],
+    "native/services/rules/creative.cpp#menu_dry_run": [
+      "// Free crafting's craft buttons are"
+    ],
     "native/services/rules/creative.cpp#read_map": [
-      "bool read_map(void* fow",
       "const auto* f = static_cast<const float"
+    ],
+    "native/services/rules/creative.cpp#sweep_step": [
+      "void sweep_step(void"
     ],
     "native/services/rules/creative.cpp#sync_fog_subs": [
       "g_subs.fog_after = gf"
@@ -230,14 +233,12 @@
       "template <typename Tap",
       "sub = Tap::modify(g_owner"
     ],
-    "native/services/rules/flight.cpp#MoverFrame": [
-      "struct MoverFrame {"
-    ],
     "native/services/rules/flight.cpp#grav_body": [
       "// ---- gravity, after",
       "ev.gravity = 0.0f;"
     ],
     "native/services/rules/flight.cpp#hk_mover_before": [
+      "void hk_mover_before",
       "*f.slot = f.rows;"
     ],
     "native/services/rules/flight.cpp#install": [
@@ -309,6 +310,9 @@
       "void state_body(StateTap",
       "ev.state = shown;"
     ],
+    "native/services/rules/game_bits.h": [
+      "// Reads both tables"
+    ],
     "native/services/rules/game_bits.h#resolve": [
       "// Reads both tables",
       "auto flag = [&](std::"
@@ -316,19 +320,17 @@
     "native/services/rules/glide_steer_math.h#steers_mode": [
       "constexpr bool steers_mode"
     ],
-    "native/services/rules/landing.cpp#install": [
-      "uint32_t install(const"
-    ],
     "native/services/rules/landing.cpp#read": [
       "KilnResult KILN_CALL"
     ],
-    "native/services/rules/noclip.cpp#ResolveFrame": [
-      "struct ResolveFrame {"
+    "native/services/rules/landing.cpp#resolve": [
+      "uint32_t resolve(const"
     ],
     "native/services/rules/noclip.cpp#decide": [
       "uint8_t* decide(void"
     ],
     "native/services/rules/noclip.cpp#hk_resolve_before": [
+      "// resolve_actor_collider",
       "*enabled = 0;"
     ],
     "native/services/rules/noclip.cpp#install": [
@@ -339,13 +341,11 @@
       "// with the reason, so"
     ],
     "native/services/rules/rules.cpp": [
-      "\n// ============================================================================================= cursor =========="
+      "\n// ============================================================================================= cursor ==========",
+      "bool cst(const char*"
     ],
-    "native/services/rules/rules.cpp#ApplyFrame": [
-      "struct ApplyFrame {"
-    ],
-    "native/services/rules/rules.cpp#GlideFrame": [
-      "struct GlideFrame {"
+    "native/services/rules/rules.cpp#GlidePre": [
+      "struct GlidePre {"
     ],
     "native/services/rules/rules.cpp#L": [
       "} L;"
@@ -354,37 +354,25 @@
       "int64_t fog_attr = 0"
     ],
     "native/services/rules/rules.cpp#arm_payments": [
+      "void arm_payments() {",
       "pay && sym(\"rules/UpgradeStoragePaid"
+    ],
+    "native/services/rules/rules.cpp#cached_apply_materials_addr": [
+      "uintptr_t cached_apply_materials_addr"
     ],
     "native/services/rules/rules.cpp#camera_body": [
       "// After the client wrote",
       "// recent frame times"
     ],
-    "native/services/rules/rules.cpp#client_session_reset": [
-      "// A new client session"
-    ],
-    "native/services/rules/rules.cpp#cst": [
-      "bool cst(const char*"
-    ],
     "native/services/rules/rules.cpp#fill_status": [
       "void fill_status(KilnRulesStatus* out) {",
       "out->size = sizeof *out;\nout->hooks = g_hooks;",
-      "out->fly_allowed = S",
       "kiln_rules_tuning::faults",
       "out->shroud_held = S",
       "std::snprintf(out->detail"
     ],
-    "native/services/rules/rules.cpp#finite3": [
-      "bool finite3(const float"
-    ],
     "native/services/rules/rules.cpp#fly_guarded": [
       "fly_body(ev);"
-    ],
-    "native/services/rules/rules.cpp#frame_tick": [
-      "void frame_tick() {"
-    ],
-    "native/services/rules/rules.cpp#g_armed": [
-      "// The creative hooks"
     ],
     "native/services/rules/rules.cpp#g_client": [
       "const KilnClientApi* g_client"
@@ -393,6 +381,7 @@
       "std::string g_detail"
     ],
     "native/services/rules/rules.cpp#glide_post": [
+      "void glide_post(uint8_t",
       "if (!(len > 0.5f && len",
       "const uint64_t held = *reinterpret_cast<const uint64_t*>(g.input + L.input_mask + 8);\nst.boost = kiln_rules_bits::held(held, kiln_rules_bits::g_input.sprint);\nkiln_glide::Params pr;\npr.thrust = s.glide_thrust;\npr.max_speed = s.glide_max_speed;\npr.coast = s.glide_coast;",
       "st.boost = kiln_rules_bits::held(held, kiln_rules_bits::g_input.sprint);\nkiln_glide::Params pr;\npr.thrust = s.glide_thrust;\npr.max_speed = s.glide_max_speed;\npr.coast = s.glide_coast;",
@@ -400,14 +389,14 @@
       "pr.coast = s.glide_coast;\npr.climb = s.glide_climb;\nkiln_glide::steer_boost(st, pr, next);",
       "const uint64_t held = *reinterpret_cast<const uint64_t*>(g.input + L.input_mask + 8);\nst.boost = kiln_rules_bits::held(held, kiln_rules_bits::g_input.sprint);\nkiln_glide::Params pr;\npr.thrust = s.glide_thrust;\npr.max_speed = s.glide_max_speed;\npr.lift = s.glide_lift;"
     ],
-    "native/services/rules/rules.cpp#glide_rules": [
-      "if (local != 0 && !told"
-    ],
     "native/services/rules/rules.cpp#grav_body": [
       "if (!actor) return;"
     ],
     "native/services/rules/rules.cpp#guard_ray": [
       "// Only a non-finite"
+    ],
+    "native/services/rules/rules.cpp#hk_apply_before": [
+      "void hk_apply_before"
     ],
     "native/services/rules/rules.cpp#hk_damage_after": [
       "void hk_damage_after",
@@ -421,7 +410,6 @@
       "void hk_glide_before"
     ],
     "native/services/rules/rules.cpp#hk_grav": [
-      "void hk_grav(GlideGravTap",
       "__try {\ngrav_body(ev);"
     ],
     "native/services/rules/rules.cpp#hk_pay_before": [
@@ -429,6 +417,7 @@
       "// kiln-items.dll is"
     ],
     "native/services/rules/rules.cpp#in_world": [
+      "bool in_world(const double",
       "p[0] <= kWorldSize +"
     ],
     "native/services/rules/rules.cpp#install": [
@@ -448,11 +437,13 @@
       "return !is_default(*"
     ],
     "native/services/rules/rules.cpp#note_foreign_payment": [
-      "return;\n}\nconst auto base = reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));",
-      "const auto base = reinterpret_cast<uintptr_t>(GetModuleHandleW"
+      "return;\n}\nconst auto base = reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));"
     ],
     "native/services/rules/rules.cpp#payment_site": [
       "uintptr_t payment_site"
+    ],
+    "native/services/rules/rules.cpp#ray_body": [
+      "// fill_ui_healthbar"
     ],
     "native/services/rules/rules.cpp#refresh_player_from_server": [
       "// A host: the server",
@@ -461,9 +452,6 @@
     "native/services/rules/rules.cpp#rules_for": [
       "if (kind > 0) return"
     ],
-    "native/services/rules/rules.cpp#safe_velocity": [
-      "// (`boost`: glide_max_speed"
-    ],
     "native/services/rules/rules.cpp#scale": [
       "copy[k] = src[i];"
     ],
@@ -471,6 +459,7 @@
       "bool scale_guarded(uint8_t"
     ],
     "native/services/rules/rules.cpp#shroud_body": [
+      "// fog_resistance_update,",
       "// timer is below 1 after",
       "if (!player_rules(entity, &s))"
     ],
@@ -487,6 +476,7 @@
       "bool sym(const char*"
     ],
     "native/services/rules/rules.cpp#sync_rule_hooks": [
+      "if (!g_api) return;",
       "g_subs.fly = FlyTap::",
       "g_subs.apply_after =",
       "g_subs.damage_after =",
@@ -515,30 +505,26 @@
     "native/services/rules/rules_sigdb_test.py#check_landing": [
       "def check_landing(side"
     ],
-    "native/services/rules/steer.cpp#faults": [
-      "uint64_t faults() { return"
+    "native/services/rules/steer.cpp#install": [
+      "uint32_t install(const"
     ],
     "native/services/rules/steer.cpp#steer_body": [
       "void steer_body(SteerTap",
       "ev.pitchStep = step;"
     ],
     "native/services/rules/steer.cpp#tick": [
+      "int tick() {",
       "g_sub = SteerTap::modify"
     ],
-    "native/services/rules/steer.cpp#world_started": [
-      "void world_started()"
-    ],
     "native/services/rules/tool_tuning.h": [
-      "// ---- reach: a scaled"
+      "constexpr uint32_t kEntityType",
+      "// The acting entity"
     ],
     "native/services/rules/tool_tuning.h#dealt": [
       "inline bool dealt(const"
     ],
-    "native/services/rules/tool_tuning.h#kEntityType": [
-      "constexpr uint32_t kEntityType"
-    ],
-    "native/services/rules/tool_tuning.h#root": [
-      "// The acting entity"
+    "native/services/rules/tool_tuning.h#reach_bounds": [
+      "// The sphere (radius"
     ],
     "native/services/rules/tool_tuning.h#scale": [
       "inline Scaled scale("
@@ -546,11 +532,11 @@
     "native/services/rules/tool_tuning.h#softer": [
       "inline int softer(const"
     ],
-    "native/services/rules/tuning.cpp#TuneFrame": [
-      "struct TuneFrame {"
-    ],
     "native/services/rules/tuning.cpp#ZoneBase": [
       "// BuildZoneSystem's"
+    ],
+    "native/services/rules/tuning.cpp#hk_tune_before": [
+      "void hk_tune_before("
     ],
     "native/services/rules/tuning.cpp#install": [
       "// mine any: inside rules",
@@ -596,11 +582,8 @@
     "native/services/rules/view_ranges.cpp#sync": [
       "sub = Tap::template modify<Handler>(g_subs"
     ],
-    "sigdb/symbols/server.d/rules-base-count.json#rules/BaseCount": [
+    "sigdb/symbols/server.d/rules-base-count.json": [
       "\"rules/BaseCount\": {"
-    ],
-    "sigdb/symbols/server.d/rules.json#@rules/ResolveActorCollider.ready": [
-      "\"@rules/ResolveActorCollider.ready\":"
     ],
     "sigdb/symbols/server.d/rules.json#rules.landing": [
       "\"rules.landing\": {"
@@ -610,6 +593,9 @@
     ],
     "sigdb/symbols/server.d/rules.json#rules/GliderAllowed": [
       "\"rules/GliderAllowed\":"
+    ],
+    "sigdb/symbols/server.d/rules.json#symbols": [
+      "\"@rules/ResolveActorCollider.ready\":"
     ]
   }
 }

@@ -58,7 +58,7 @@
         }
       ],
       "evidence": [
-        "native/services/tools/hooks/terrain_carve.cpp#carve_capability",
+        "native/services/tools/hooks/terrain_carve.cpp#report_capability",
         "native/services/tools/hooks/terrain_carve.cpp#kiln_tools_carve_install",
         "native/services/tools/hooks/terrain_carve.cpp#on_kernel_override",
         "native/services/tools/hooks/terrain_carve.h#brush_size"
@@ -106,7 +106,7 @@
             "native/services/tools/hooks/terrain_payment.h#static_assert Material 24 bytes {reserved[2], item at +16, count at +20}; MaterialList 32 bytes, count at +8 (terrain_payment.h:14)",
             "native/services/tools/hooks/terrain_payment.cpp#kiln_tools_payment_install cost/wrapper prologue bytes compared"
           ],
-          "at": "native/services/tools/hooks/terrain_payment.cpp#discard_list"
+          "at": "native/services/tools/hooks/terrain_payment.cpp#check_appended_material"
         }
       ],
       "evidence": [
@@ -237,7 +237,7 @@
             "native/services/tools/hooks/terrain_payment.h#static_assert Material 24 bytes {reserved[2], item at +16, count at +20}; MaterialList 32 bytes, count at +8 (terrain_payment.h:14)",
             "native/services/tools/hooks/terrain_payment.cpp#kiln_tools_payment_install cost/wrapper prologue bytes compared"
           ],
-          "at": "native/services/tools/hooks/terrain_payment.cpp#discard_list"
+          "at": "native/services/tools/hooks/terrain_payment.cpp#check_appended_material"
         },
         {
           "what": "a tool stroke's new pending history entry is tagged for exact refunds, or discarded (HistoryDiscard) and nulled when it cannot be tagged",
@@ -549,13 +549,13 @@
           "literals": [
             "native/services/tools/hooks/presentation.cpp#RootIdentity::description RootIdentity {u32 item, name, description; u8 present; pad} = 16 bytes"
           ],
-          "at": "native/services/tools/hooks/presentation.cpp#IdentityFrame"
+          "at": "native/services/tools/hooks/presentation.cpp#on_identity_before"
         }
       ],
       "evidence": [
         "native/services/tools/hooks/presentation.cpp#report_caps",
         "native/services/tools/hooks/presentation.cpp#kiln_tools_presentation_install",
-        "native/services/tools/hooks/presentation.cpp#RootIdentity::description"
+        "native/services/tools/hooks/presentation.cpp#IdentityStack"
       ],
       "confidence": "checked",
       "note": "on only where the running exe's build record qualifies tools.presentation (KilnApi.feature(\"qualified/tools.presentation\"); before 0.2.0-dev.32.15 an exact exe sha256 list compiled in)"
@@ -700,7 +700,7 @@
             "native/services/tools/hooks/terrain_payment.h#static_assert Material 24 bytes {reserved[2], item at +16, count at +20}; MaterialList 32 bytes, count at +8 (terrain_payment.h:14)",
             "native/services/tools/hooks/terrain_payment.cpp#kiln_tools_payment_install cost/wrapper prologue bytes compared"
           ],
-          "at": "native/services/tools/hooks/terrain_payment.cpp#discard_list"
+          "at": "native/services/tools/hooks/terrain_payment.cpp#check_appended_material"
         }
       ],
       "evidence": [
@@ -739,7 +739,7 @@
       "evidence": [
         "native/services/tools/hooks/presentation.cpp#report_caps",
         "native/services/tools/hooks/presentation.cpp#kiln_tools_presentation_install",
-        "native/services/tools/hooks/presentation.cpp#PreviewFrame"
+        "native/services/tools/hooks/presentation.cpp#on_preview_before"
       ],
       "confidence": "checked",
       "note": "on only where the running exe's build record qualifies tools.presentation (KilnApi.feature(\"qualified/tools.presentation\"); before 0.2.0-dev.32.15 an exact exe sha256 list compiled in)"

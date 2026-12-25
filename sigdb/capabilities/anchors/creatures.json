@@ -21,7 +21,7 @@
     "managed/services/Kiln.Creatures/VillagerHomes.cs#Villagers.HomeCapability": [
       "/// <summary>The capability"
     ],
-    "managed/services/Kiln.Creatures/VillagerWalkDriver.cs#VillagerWalkDriver.Post": [
+    "managed/services/Kiln.Creatures/VillagerWalkDriver.cs#VillagerWalkDriver": [
       "internal static WorldPosition"
     ],
     "managed/services/Kiln.Creatures/VillagerWalkDriver.cs#VillagerWalkDriver.QueueWorker": [
@@ -50,10 +50,8 @@
     "native/core/abi/services/kiln_creatures.h#KILN_CREATURES_SERVICE": [
       "#define KILN_CREATURES_SERVICE"
     ],
-    "native/services/creatures/ai.cpp#ai_hooks_on": [
-      "bool ai_hooks_on() {"
-    ],
     "native/services/creatures/ai.cpp#ai_install": [
+      "void ai_install() {",
       "gf::creatures::handleCondition::tap_entry::observe"
     ],
     "native/services/creatures/anim_state.cpp#ask_for_stage": [
@@ -104,7 +102,7 @@
     "native/services/creatures/stats_values.h#read_stats_values": [
       "// sym(const char* name"
     ],
-    "sigdb/symbols/server.d/creature-stats.json#symbols": [
+    "sigdb/symbols/server.d/creature-stats.json": [
       "\"symbols\": {"
     ]
   }

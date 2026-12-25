@@ -27,7 +27,7 @@
       ],
       "evidence": [
         "native/services/quests/kiln_knowledge.h#KILN_KNOWLEDGE_SERVICE",
-        "native/services/quests/knowledge.cpp#t_lab_record"
+        "native/services/quests/knowledge.cpp"
       ],
       "confidence": "guess",
       "note": "knowledge reads, grants, revokes and holds (see the quests.* rows)"
@@ -217,7 +217,7 @@
         }
       ],
       "evidence": [
-        "native/services/quests/knowledge.cpp#t_object_count",
+        "native/services/quests/knowledge.cpp#t_object_at",
         "native/services/quests/knowledge.cpp#t_share_status"
       ],
       "confidence": "guess",
@@ -496,7 +496,7 @@
       "evidence": [
         "native/services/quests/summon_room.cpp#summon_room_wanted",
         "native/services/quests/summon_room_core.h#before_grow",
-        "sigdb/symbols/client.d/quests-summon-room.json#format",
+        "sigdb/symbols/client.d/quests-summon-room.json",
         "native/services/quests/tests/summon_room_sigdb_test.py"
       ],
       "confidence": "guess",
@@ -547,7 +547,7 @@
         }
       ],
       "evidence": [
-        "native/services/quests/survivors.cpp#g_layout_ok"
+        "native/services/quests/survivors.cpp#load_layout"
       ],
       "confidence": "guess",
       "note": "the bed assignment's layout: two-sided tracked bed writes use it"
@@ -615,7 +615,7 @@
       "writes": [
         {
           "what": "refuse the server spawn builder or clear the assignment lookup's result",
-          "at": "native/services/quests/summon_staff.cpp#before_place",
+          "at": "native/services/quests/summon_staff.cpp#before_bed",
           "via": ["spawn/ActorSpawnEntity", "survivors/StaffBed"],
           "constants": ["world.storage", "storage.kind", "spawn/actor_params.used_item", "survivors/staff.guid", "survivors/staff.position"]
         }
@@ -637,7 +637,7 @@
       "writes": [
         {
           "what": "cancel an individual Summoning Staff action before the game changes the survivor",
-          "at": "native/services/quests/summon_staff.cpp#before_place",
+          "at": "native/services/quests/summon_staff.cpp#before_bed",
           "via": ["spawn/ActorSpawnEntity", "survivors/StaffBed"]
         }
       ],
@@ -706,7 +706,7 @@
       "evidence": [
         "sigdb/symbols/server.d/quests.json#@quests/ApplyPlayer.xp",
         "sigdb/symbols/server.d/quests.json#quests.grant_no_xp",
-        "native/services/quests/knowledge.cpp#new_state",
+        "native/services/quests/knowledge.cpp#xp_since",
         "native/services/quests/knowledge.cpp#apply_request"
       ],
       "confidence": "checked",
@@ -799,8 +799,8 @@
         "KnowledgeCatchUp"
       ],
       "evidence": [
-        "native/services/quests/knowledge.cpp#apply_request",
-        "native/services/quests/knowledge.cpp#t_events",
+        "native/services/quests/knowledge.cpp#run_catch_ups",
+        "native/services/quests/knowledge.cpp#t_held_ops",
         "native/services/quests/knowledge.cpp#t_configure",
         "native/services/quests/share_core.h"
       ],
@@ -849,12 +849,12 @@
         "KnowledgeShareStatus.WithheldEvents"
       ],
       "evidence": [
-        "native/services/quests/knowledge.cpp#run_catch_ups",
-        "native/services/quests/knowledge.cpp#t_listen",
+        "native/services/quests/knowledge.cpp#catch_up_post",
+        "native/services/quests/knowledge.cpp#t_settings",
         "native/services/quests/knowledge.cpp#t_configure",
-        "native/services/quests/knowledge.cpp#Withheld",
+        "native/services/quests/knowledge.cpp#note_withheld",
         "native/services/quests/knowledge.cpp#post_withheld",
-        "managed/services/Kiln.Quests/KnowledgeEvents.cs#WithheldExperienceKind"
+        "managed/services/Kiln.Quests/KnowledgeEvents.cs#ExperienceWithheldEvent.From"
       ],
       "confidence": "checked",
       "note": "the detour is installed at the first non-empty WithholdExperience, not at load; a failed install turns the row off (faulted)"
@@ -905,7 +905,7 @@
       ],
       "evidence": [
         "sigdb/symbols/server.d/quests.json#quests.quest_rewards",
-        "native/services/quests/knowledge.cpp#QuestCall",
+        "native/services/quests/knowledge.cpp#on_quest_reward_paid",
         "native/services/quests/knowledge.cpp#load_layout",
         "native/services/quests/knowledge.cpp#install_hooks"
       ],
@@ -954,10 +954,10 @@
         "ExperienceWithheldEvent"
       ],
       "evidence": [
-        "native/services/quests/knowledge.cpp#QuestCall",
+        "native/services/quests/knowledge.cpp#on_quest_reward_paid",
         "native/services/quests/knowledge.cpp#experience_guard_set",
         "native/services/quests/knowledge.cpp#report_share_rows",
-        "native/services/players/progression.cpp#g_tags_mu"
+        "native/services/players/progression.cpp#quest_reward"
       ],
       "confidence": "checked",
       "note": "off (symbol-missing) without quests.quest_rewards, faulted when its hooks failed or a reward list did not read; while off, experience_guard refuses quest entry ids (and every id before the journal is read)"

@@ -54,8 +54,8 @@
       "evidence": [
         "native/services/surfaces/surfaces.cpp#on_ready",
         "native/services/surfaces/cook/surface.cpp#surface_layouts",
-        "native/services/surfaces/cook/tables.cpp#kRdbName",
-        "native/services/surfaces/cook/tables.cpp#kLayerEmInt",
+        "native/services/surfaces/cook/tables.cpp#kTexContent",
+        "native/services/surfaces/cook/tables.cpp#kSlotHeightBlend",
         "native/services/surfaces/surfaces.cpp#write_tables"
       ],
       "confidence": "checked",

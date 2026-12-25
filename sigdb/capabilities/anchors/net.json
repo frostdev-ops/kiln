@@ -6,17 +6,17 @@
     "docs/re/network.md#the-receive-livelock-server-d6037fd6--27054986-also-f0d824be-2026-12-01-static-log": [
       "## The receive livelock"
     ],
+    "managed/services/Kiln.Network/Admission.cs#NetAdmission": [
+      "internal interface IGate"
+    ],
     "managed/services/Kiln.Network/Admission.cs#NetAdmission.DecideVanilla": [
       "internal static void DecideVanilla"
     ],
-    "managed/services/Kiln.Network/Admission.cs#NetAdmission.IGate": [
-      "internal interface IGate"
+    "managed/services/Kiln.Network/Admission.cs#NetAdmission.ReportRows": [
+      "// Composed from what"
     ],
     "managed/services/Kiln.Network/Admission.cs#NetAdmission.RequireHoldAll": [
       "private static void RequireHoldAll"
-    ],
-    "managed/services/Kiln.Network/Admission.cs#NetAdmission.Row": [
-      "/// <summary>Capability"
     ],
     "managed/services/Kiln.Network/Engine.cs#NetEngine.RunKick": [
       "var rc = NetAdmission"
@@ -27,7 +27,7 @@
     "managed/services/Kiln.Network/Network.cs#Network.Kick": [
       "[RequiresCapability(\""
     ],
-    "managed/services/Kiln.Network/PlayerGate.cs#PlayerGate.Start": [
+    "managed/services/Kiln.Network/PlayerGate.cs#PlayerGate": [
       "internal static void Start"
     ],
     "managed/services/Kiln.Players/PlayerAdmin.cs#PlayerAdmin.KickCapability": [
@@ -43,18 +43,12 @@
     "native/services/net/game.cpp#entity_template": [
       "if (!valid_ptr(storage"
     ],
-    "native/services/net/game.cpp#login_failure": [
-      "bool login_failure(uintptr_t"
-    ],
     "native/services/net/game.cpp#machine_login": [
       "bool machine_login(uintptr_t",
       "// The game reads the"
     ],
     "native/services/net/game.cpp#map_find": [
       "// The engine's hash"
-    ],
-    "native/services/net/game.cpp#read_machine_slots": [
-      "int read_machine_slots"
     ],
     "native/services/net/game.cpp#read_packet_pool": [
       "bool read_packet_pool"
@@ -69,14 +63,18 @@
     "native/services/net/game.cpp#session_kick": [
       "bool session_kick(uintptr_t"
     ],
-    "native/services/net/health.cpp#ReceiveBudget::close": [
-      "void ReceiveBudget::close"
+    "native/services/net/health.cpp#ReceiveBudget::next": [
+      "bool ReceiveBudget::"
     ],
     "native/services/net/health.h#ReceiveBudget": [
       "static constexpr uint32_t kMaxPackets"
     ],
     "native/services/net/holds.h#held": [
       "// Whether `entity`,"
+    ],
+    "native/services/net/net.cpp": [
+      "void on_machine_login_before",
+      "bool entity_kiln_only"
     ],
     "native/services/net/net.cpp#client_flush": [
       "const uint32_t st = knet::send(session, socket, f"
@@ -86,9 +84,6 @@
     ],
     "native/services/net/net.cpp#end_refused": [
       "KilnResult end_refused"
-    ],
-    "native/services/net/net.cpp#entity_kiln_only": [
-      "bool entity_kiln_only"
     ],
     "native/services/net/net.cpp#gate_pump": [
       "void gate_pump(uintptr_t"
@@ -167,29 +162,23 @@
     "native/services/net/net.cpp#on_machine_login_before": [
       "void on_machine_login_before"
     ],
-    "native/services/net/net.cpp#on_recv_entry": [
-      "void on_recv_entry(const"
+    "native/services/net/net.cpp#on_recv_next": [
+      "void on_recv_next(gf"
     ],
     "native/services/net/net.cpp#on_server_take": [
       "// ServerReceive's machine",
-      "void on_server_take(",
       "if (ev.channelOffset"
     ],
     "native/services/net/net.cpp#qpc_ms": [
       "// The receive budget"
     ],
-    "native/services/net/net.cpp#recompute_holds_locked": [
-      "uint32_t recompute_holds_locked"
-    ],
     "native/services/net/net.cpp#recompute_withheld_locked": [
+      "// Which player slots",
       "// player's slot gets"
     ],
     "native/services/net/net.cpp#resend_kept_back": [
       "void resend_kept_back",
       "uint8_t options[0x20"
-    ],
-    "native/services/net/net.cpp#resolve_session_fns": [
-      "bool resolve_session_fns"
     ],
     "native/services/net/net.cpp#sample_health": [
       "void sample_health(uintptr_t"

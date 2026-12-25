@@ -3,7 +3,7 @@
   "area": "chat",
   "comment": "Written by tools/capdeps/capdeps.py --fix. Each citation of sigdb/capabilities/chat.json -> snippets of the code it was written for, which must still be inside what it names. sigdb/capabilities/README.md, Snippets.",
   "anchors": {
-    "managed/services/Kiln.Chat/Commands.cs#Commands.DoublePrefixCapability": [
+    "managed/services/Kiln.Chat/Commands.cs#Commands": [
       "private const string"
     ],
     "managed/services/Kiln.Chat/Console.cs#ConsoleControl.Run": [
