@@ -106,3 +106,5 @@ case $1 in
     cp -r "$work/library-check" "$PIPE_OUT/rest" ;;
   *) echo "release-sdk: what is $1?" >&2; exit 2 ;;
 esac
+# the build image waits 10 seconds for a compiler server that nobody ends (managed-check.sh does the same)
+[[ -n ${PIPE_MARK:-} ]] || dotnet build-server shutdown --vbcscompiler

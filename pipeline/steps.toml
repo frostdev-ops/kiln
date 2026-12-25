@@ -7,7 +7,7 @@ unnamed_paths = "off"
 # the steps that carry Kiln's version, commit and date
 stamped = ["native", "managed-runtime", "sfi", "runtime-stage", "rust-stamped-*",
            # a release's own (its block is at the end of this file)
-           "source-archive", "runtime-zip", "launcher-*", "setup-direct", "setup-nexus", "sdk-packages", "library-check*", "docs-site", "programs-linux",
+           "source-archive", "runtime-zip", "launcher-*", "setup-direct", "setup-nexus", "sdk-packages", "samples", "library-check*", "docs-site", "programs-linux",
            "server-pack", "mcp-data", "debug-inspect", "library-examples", "feed", "folder-texts", "gate-api-record"]
 # what one machine compiled saves the next one the work: tools/pipe/cc.py names each object by everything it was made from
 shared_caches = ["cc-native"]
@@ -1064,6 +1064,7 @@ src     = ["pipeline/run/runtime-env.sh", "pipeline/run/dotnet-env.sh", "pipelin
 deps    = ["fetch-pack-nuget", "game-catalog"]
 kind    = "build"
 out     = ["release/samples/*.zip"]
+stamp   = true
 cores   = 8
 ram_gb  = 10
 est_s   = 120
