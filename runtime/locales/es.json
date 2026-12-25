@@ -520,7 +520,8 @@
       "restart": "Por reiniciar",
       "not_loaded": "No cargado",
       "do_not_save": "No guardes",
-      "off_this_start": "Omitido esta vez"
+      "off_this_start": "Omitido esta vez",
+      "skipped": "Omitido"
     },
     "list": {
       "range": "{first}–{last} de {count}",
@@ -594,7 +595,10 @@
       "metadata_reason_changing": "el archivo se estaba escribiendo",
       "metadata_reason_missing": "falta el archivo",
       "metadata_reason_archive": "el archivo de paquete no es válido",
-      "metadata_reason_unreadable": "no se pudo leer el archivo"
+      "metadata_reason_unreadable": "no se pudo leer el archivo",
+      "try_again": "Reintentar",
+      "try_again_next_start": "{mod} volverá a iniciarse la próxima vez que se inicie el juego.",
+      "try_again_gone": "{mod} ya no está en la lista de mods omitidos."
     },
     "safety": {
       "do_not_save": "No guardes",
@@ -611,6 +615,11 @@
       "failed": "Falló",
       "not_loaded": "No cargado",
       "missing": "Falta"
+    },
+    "crash_skipped": {
+      "reason": "Omitido: el juego se bloqueó mientras el mod se iniciaba.",
+      "reason_cut_off": "Omitido: su inicio se cortó dos veces. El juego se bloqueó, se cerró o se terminó.",
+      "help": "Kiln lo intenta de nuevo cuando cambian sus archivos. O pulsa Reintentar."
     },
     "engine": {
       "native": "Mods DLL nativos",

@@ -82,8 +82,11 @@ internal sealed record CatalogMod
     /// <c>write-failed</c>: its last change did not apply). Drawn in the attention colour, never as failed.</summary>
     public bool Warn { get; init; }
 
-    /// <summary>The crash guard skips it: its last start never returned (<see cref="Mods.SkippedStarts"/>).</summary>
-    public bool CrashSkipped { get; init; }
+    /// <summary>The crash guard skips it: the game crashed in its start, or its start was cut off twice
+    /// (<see cref="Mods.SkippedStarts"/>).</summary>
+    public bool CrashSkipped => SkippedStartId is not null;
+    // its id as the skip list spells it (what Mods.TryAgain wants)
+    internal string? SkippedStartId { get; init; }
 
     public bool NeedsAttention => State == ModRunState.Failed || Missing || CrashSkipped;
 
@@ -781,7 +784,7 @@ internal static class ModCatalog
         // (last: every other engine's rows are made)
         Guard("shroudtopia", () => ShroudtopiaStoodAside(b));
         // (and last of all, what the crash guard skips, whichever engine made the row)
-        try { CrashSkipped(b.Mods, Kiln.Mods.SkippedStarts.Select(s => (s.Kind, s.Id))); }
+        try { CrashSkipped(b.Mods, Kiln.Mods.SkippedStarts.Select(s => (s.Kind, s.Id, s.CrashSeen))); }
         catch (Exception e) { UiEngine.Log(LogLevel.Warn, "mods page: the skipped list could not be read: " + e.Message); }
 
         var engines = new List<CatalogEngine>();
@@ -836,7 +839,7 @@ internal static class ModCatalog
     private static long _version;
 
     /// <summary>Marks the rows the crash guard skips (pure: tests): the skip list's kind is the row's engine.</summary>
-    internal static void CrashSkipped(IReadOnlyDictionary<string, List<CatalogMod>> rows, IEnumerable<(string Kind, string Id)> skipped)
+    internal static void CrashSkipped(IReadOnlyDictionary<string, List<CatalogMod>> rows, IEnumerable<(string Kind, string Id, bool CrashSeen)> skipped)
     {
         foreach (var s in skipped)
         {
@@ -845,8 +848,9 @@ internal static class ModCatalog
                 if (string.Equals(mods[i].Id, s.Id, StringComparison.OrdinalIgnoreCase))
                     mods[i] = mods[i] with
                     {
-                        CrashSkipped = true, State = ModRunState.NotLoaded, Word = "skipped",
-                        Reason = KilnText.T("catalog.crash_skipped.reason"), Help = KilnText.T("catalog.crash_skipped.help"),
+                        SkippedStartId = s.Id, State = ModRunState.NotLoaded, Word = "skipped",
+                        Reason = KilnText.T(s.CrashSeen ? "catalog.crash_skipped.reason" : "catalog.crash_skipped.reason_cut_off"),
+                        Help = KilnText.T("catalog.crash_skipped.help"),
                     };
         }
     }

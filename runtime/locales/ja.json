@@ -513,7 +513,8 @@
       "restart": "要再起動",
       "not_loaded": "未読み込み",
       "do_not_save": "セーブしないで",
-      "off_this_start": "今回はオフ"
+      "off_this_start": "今回はオフ",
+      "skipped": "スキップ"
     },
     "list": {
       "range": "{count} 件中 {first}–{last}",
@@ -587,7 +588,10 @@
       "metadata_reason_changing": "ファイルの書き込み中でした",
       "metadata_reason_missing": "ファイルが見つかりません",
       "metadata_reason_archive": "パッケージアーカイブが無効です",
-      "metadata_reason_unreadable": "ファイルを読み込めませんでした"
+      "metadata_reason_unreadable": "ファイルを読み込めませんでした",
+      "try_again": "再試行",
+      "try_again_next_start": "{mod} は次回のゲーム起動時にもう一度開始されます。",
+      "try_again_gone": "{mod} はもうスキップ中の一覧にありません。"
     },
     "safety": {
       "do_not_save": "セーブしないで",
@@ -604,6 +608,11 @@
       "failed": "失敗",
       "not_loaded": "未読み込み",
       "missing": "不足"
+    },
+    "crash_skipped": {
+      "reason": "スキップ: このモッドの開始中にゲームがクラッシュしました。",
+      "reason_cut_off": "スキップ: 開始が2回続けて途中で終わりました。ゲームがクラッシュしたか、終了しました。",
+      "help": "ファイルが変わると Kiln がもう一度試します。または「再試行」を押してください。"
     },
     "engine": {
       "native": "ネイティブ DLL モッド",
